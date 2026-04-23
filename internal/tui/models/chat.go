@@ -152,6 +152,9 @@ type ChatModel struct {
 	// Input height (supports dynamic resize)
 	inputHeight int
 
+	// Screen Y offset (header height + any chrome above chat area)
+	screenYOffset int
+
 	// Slash autocomplete popup (rendered above input)
 	slashAutocompletePopup string
 
@@ -318,6 +321,13 @@ func (m *ChatModel) SetSize(width, height int) {
 		m.messages[i].rendered = ""
 		m.messages[i].renderedAt = 0
 	}
+}
+
+// SetScreenYOffset sets the screen Y offset for mouse coordinate transformation.
+// This should be called by the App to inform the ChatModel of any chrome (header, etc.)
+// above the chat area so that mouse coordinates can be properly transformed.
+func (m *ChatModel) SetScreenYOffset(offset int) {
+	m.screenYOffset = offset
 }
 
 // Init initializes the chat model.
@@ -674,6 +684,12 @@ func (m *ChatModel) Update(msg tea.Msg) tea.Cmd {
 
 	switch msg := msg.(type) {
 	case tea.MouseMsg:
+		// First, check if mouse event is in the textarea input area
+		if textareaStartY, _ := m.getTextareaBounds(); textareaStartY >= 0 {
+			// Forward mouse events to textarea handler
+			return m.HandleInputMouse(msg)
+		}
+
 		switch msg := msg.(type) {
 		case tea.MouseWheelMsg:
 			// Handle wheel scrolling - this prevents terminal buffer scroll
@@ -2018,6 +2034,56 @@ func (m *ChatModel) handleMouseRelease(msg tea.MouseMsg) tea.Cmd {
 	return nil
 }
 
+// getTextareaBounds returns the screen Y coordinate range where the textarea input is rendered.
+// Returns (startY, endY) where startY is the first line of the textarea content area
+// and endY is the last line. If bounds cannot be calculated, returns (-1, -1).
+//
+// Layout from top of screen:
+//   - Header/chrome (screenYOffset): variable
+//   - Viewport border top: 1 line
+//   - Viewport content: viewport.Height() lines
+//   - Viewport border bottom/newline: 1 line
+//   - Copy hint (conditional): 0-1 lines
+//   - Attachments (conditional): 0-1 lines
+//   - Input border top + textarea content: dynamic
+//
+// Returns screen-relative coordinates suitable for comparing with mouse events.
+func (m *ChatModel) getTextareaBounds() (startY, endY int) {
+	// Viewport section
+	viewportBorderLines := 2 // top and bottom borders/newlines
+	viewportContentLines := m.viewport.Height()
+
+	// Conditional lines
+	copyHintLines := 0
+	if m.isSelecting && m.hasSelection() {
+		copyHintLines = 1
+	}
+
+	attachmentsLines := 0
+	if len(m.attachments) > 0 {
+		attachmentsLines = 1
+	}
+
+	// Textarea content lines (what we render, not the full textarea.Model height)
+	inputLines := m.textarea.LineCount()
+	if inputLines < 3 {
+		inputLines = 3
+	}
+	if inputLines > 8 {
+		inputLines = 8
+	}
+
+	// Calculate start Y relative to chat area
+	chatRelativeStartY := viewportBorderLines + viewportContentLines + copyHintLines + attachmentsLines
+
+	// Convert to screen-relative by adding the screen offset (header, etc.)
+	startY = m.screenYOffset + chatRelativeStartY
+
+	// Calculate end Y: start + textarea content lines - 1 (inclusive)
+	endY = startY + inputLines - 1
+
+	return startY, endY
+}
 // isClickInViewportArea checks if mouse coordinates are within the viewport area on screen.
 // The viewport is positioned after the header (2 lines) and includes a border.
 // This confines selection to the viewport and prevents interference with other UI elements.
