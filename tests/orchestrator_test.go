@@ -14,7 +14,7 @@ import (
 	"github.com/bhodgens/meept/internal/task"
 	"github.com/bhodgens/meept/pkg/models"
 
-	_ "github.com/mattn/go-sqlite3"
+	_ "modernc.org/sqlite"
 )
 
 // testEnv holds the test environment components.

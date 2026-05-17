@@ -8,7 +8,7 @@ import (
 
 	"github.com/bhodgens/meept/internal/task"
 
-	_ "github.com/mattn/go-sqlite3"
+	_ "modernc.org/sqlite"
 )
 
 // newTestTaskStore creates a task.Store backed by a temporary SQLite database.
