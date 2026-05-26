@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"log/slog"
 
-	intsecurity "github.com/bhodgens/meept/internal/security"
 	"github.com/bhodgens/meept/internal/llm"
+	intsecurity "github.com/bhodgens/meept/internal/security"
 )
 
 // SecurityBeforeToolCall implements BeforeToolCallHook.

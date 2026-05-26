@@ -7,8 +7,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/bhodgens/meept/internal/transport"
 	"github.com/bhodgens/meept/internal/sharedclient"
+	"github.com/bhodgens/meept/internal/transport"
 )
 
 var (
