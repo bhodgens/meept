@@ -20,6 +20,7 @@ import (
 	"github.com/bhodgens/meept/internal/llm"
 	"github.com/bhodgens/meept/internal/memory"
 	"github.com/bhodgens/meept/internal/metrics"
+	"github.com/bhodgens/meept/internal/project"
 	"github.com/bhodgens/meept/internal/queue"
 	"github.com/bhodgens/meept/internal/registry"
 	"github.com/bhodgens/meept/internal/rpc"
@@ -310,6 +311,7 @@ func New(cfg *Config) (daemon *Daemon, err error) {
 		DaemonController: daemonControl,
 		PidFile:          cfg.PIDFile,
 		StateDir:         cfg.StateDir,
+		ProjectManager:   nilSafeProjectManager(components),
 	}, logger)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create service registry: %w", err)
@@ -333,6 +335,13 @@ func New(cfg *Config) (daemon *Daemon, err error) {
 			runtimeHandler := NewRuntimeRPCHandler(svcRegistry.Runtime)
 			runtimeHandler.RegisterRuntimeMethods(rpcServer)
 			logger.Info("Runtime RPC handlers registered")
+		}
+
+		// Project management handlers
+		if components.ProjectManager != nil {
+			projectHandler := rpc.NewProjectHandler(components.ProjectManager, nilSafeSessionStore(components))
+			projectHandler.RegisterProjectMethods(rpcServer)
+			logger.Info("Project RPC handlers registered")
 		}
 	}
 
@@ -918,4 +927,11 @@ func nilSafeRuntimeManager(c *Components) *llm.RuntimeManager {
 		return nil
 	}
 	return c.RuntimeManager
+}
+
+func nilSafeProjectManager(c *Components) *project.ProjectManager {
+	if c == nil {
+		return nil
+	}
+	return c.ProjectManager
 }

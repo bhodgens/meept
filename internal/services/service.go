@@ -11,6 +11,7 @@ import (
 	"github.com/bhodgens/meept/internal/calendar"
 	"github.com/bhodgens/meept/internal/llm"
 	"github.com/bhodgens/meept/internal/memory"
+	"github.com/bhodgens/meept/internal/project"
 	"github.com/bhodgens/meept/internal/queue"
 	"github.com/bhodgens/meept/internal/scheduler"
 	"github.com/bhodgens/meept/internal/selfimprove"
@@ -46,6 +47,7 @@ type ServiceRegistry struct {
 	Calendar     *CalendarService
 	Runtime      *RuntimeService
 	Terminal     *TerminalService
+	Project      *ProjectService
 }
 
 // Config holds dependencies for service instantiation.
@@ -72,6 +74,7 @@ type Config struct {
 	PidFile          string
 	StateDir         string
 	BinPath          string
+	ProjectManager   *project.ProjectManager
 }
 
 // NewRegistry creates all services with their dependencies.
@@ -143,6 +146,11 @@ func NewRegistry(cfg Config, logger *slog.Logger) (*ServiceRegistry, error) {
 	// TerminalService is always available if bus is available
 	if cfg.Bus != nil {
 		reg.Terminal = NewTerminalService(cfg.WorkingDir, cfg.Bus, logger)
+	}
+
+	// ProjectService is available if ProjectManager is configured
+	if cfg.ProjectManager != nil {
+		reg.Project = NewProjectService(cfg.ProjectManager, cfg.SessionStore)
 	}
 
 	return reg, nil
