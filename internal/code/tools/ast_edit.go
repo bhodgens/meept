@@ -38,7 +38,7 @@ Use this tool for batch modifications like:
 - Rename all variable declarations of a type
 - Insert code before/after specific AST node types
 
-The tool returns proposed edits without modifying files. Use resolve_ast_edit to apply.
+The tool returns proposed edits without modifying files. Use preview_only=false to apply.
 
 Parameters:
 - file_path: Source file to edit
@@ -57,7 +57,7 @@ Example rewrite templates:
 func (t *ASTEditTool) Parameters() llm.FunctionParameters {
 	return llm.FunctionParameters{
 		Type: SchemaTypeObject,
-		 Properties: map[string]llm.ParameterProperty{
+		Properties: map[string]llm.ParameterProperty{
 			SchemaPropFilePath: {
 				Type:        SchemaTypeString,
 				Description: "Path to the source file to edit.",
@@ -80,7 +80,7 @@ func (t *ASTEditTool) Parameters() llm.FunctionParameters {
 			},
 			"preview_only": {
 				Type:        SchemaTypeBoolean,
-				Description: "If true, only return preview без applying (default: true).",
+				Description: "If true, only return preview without applying (default: true).",
 			},
 		},
 		Required: []string{SchemaPropFilePath, "rewrite_template"},
@@ -152,14 +152,14 @@ func (t *ASTEditTool) Execute(ctx context.Context, args map[string]any) (any, er
 	edits := make([]map[string]any, len(result.Rewrite.ProposedEdits))
 	for i, edit := range result.Rewrite.ProposedEdits {
 		edits[i] = map[string]any{
-			"start_line":  edit.StartLine,
-			"start_char":  edit.StartChar,
-			"end_line":    edit.EndLine,
-			"end_char":    edit.EndChar,
-			"old_text":    edit.OldText,
-			"new_text":    edit.NewText,
-			"node_kind":   edit.NodeKind,
-			"captures":    edit.Captures,
+			"start_line": edit.StartLine,
+			"start_char": edit.StartChar,
+			"end_line":   edit.EndLine,
+			"end_char":   edit.EndChar,
+			"old_text":   edit.OldText,
+			"new_text":   edit.NewText,
+			"node_kind":  edit.NodeKind,
+			"captures":   edit.Captures,
 		}
 	}
 
