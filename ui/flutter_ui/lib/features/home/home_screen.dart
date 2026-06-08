@@ -88,10 +88,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       ref.read(focusInputRequestProvider.notifier).state = true;
     };
     _leaderController.onFind = () {
-      _showSnack('search: not yet implemented');
+      setState(() => _selectedTab = HomeTab.chat);
+      ref.read(activeToolProvider.notifier).state = 'search';
     };
     _leaderController.onBranches = () {
-      _showSnack('branches: not yet implemented');
+      setState(() => _selectedTab = HomeTab.chat);
+      ref.read(activeToolProvider.notifier).state = 'branches';
     };
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(chatProvider);
