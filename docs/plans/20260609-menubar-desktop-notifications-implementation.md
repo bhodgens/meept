@@ -84,10 +84,18 @@ Implement desktop notifications for the Meept MenuBar app to alert users when:
 
 ### 1. Daemon-Side: Notification Event System
 
-#### Event Types (`internal/daemon/events.go`)
+#### Event Types (`internal/comm/http/events.go`)
 
 ```go
-package daemon
+package http
+
+import (
+    "sync"
+    "time"
+
+    "github.com/google/uuid"
+    "golang.org/x/net/websocket"
+)
 
 // NotificationType represents the type of notification
 type NotificationType string
@@ -121,6 +129,7 @@ type EventEmitter struct {
     buffer      []*NotificationEvent  // Recent events for late subscribers
     maxBuffer   int
     logger      *slog.Logger
+    closed      bool
 }
 
 // NewEventEmitter creates the event emitter
@@ -153,25 +162,31 @@ func (e *EventEmitter) Subscribe() chan *NotificationEvent {
     return ch
 }
 
-// Unsubscribe removes a subscriber
+// Unsubscribe removes a subscriber - FIXED: remove from slice BEFORE closing
 func (e *EventEmitter) Unsubscribe(ch chan *NotificationEvent) {
     e.mu.Lock()
     defer e.mu.Unlock()
 
-    close(ch)
-
+    // Remove from slice FIRST
     for i, sub := range e.subscribers {
         if sub == ch {
             e.subscribers = append(e.subscribers[:i], e.subscribers[i+1:]...)
             break
         }
     }
+
+    // Close AFTER removing to prevent concurrent write to closed channel
+    close(ch)
 }
 
 // Publish sends an event to all subscribers
 func (e *EventEmitter) Publish(event *NotificationEvent) {
     e.mu.Lock()
     defer e.mu.Unlock()
+
+    if e.closed {
+        return  // Don't publish to closed emitter
+    }
 
     // Add to buffer
     e.buffer = append(e.buffer, event)
@@ -190,6 +205,23 @@ func (e *EventEmitter) Publish(event *NotificationEvent) {
     }
 
     e.logger.Debug("Notification published", "type", event.Type, "title", event.Title)
+}
+
+// Close gracefully shuts down the emitter
+func (e *EventEmitter) Close() {
+    e.mu.Lock()
+    defer e.mu.Unlock()
+
+    e.closed = true
+    for _, sub := range e.subscribers {
+        close(sub)
+    }
+    e.subscribers = nil
+}
+
+// generateUUID generates a unique identifier
+func generateUUID() string {
+    return uuid.New().String()
 }
 
 // PublishTaskNotification is a helper for task-related notifications
@@ -211,43 +243,56 @@ func (e *EventEmitter) PublishTaskNotification(taskID, agentID, notifType, title
 }
 ```
 
-**File:** `internal/daemon/events.go` (NEW)
+**File:** `internal/comm/http/events.go` (NEW - NOT `internal/daemon/`)
+
+**Important:**
+- Package is `http` not `daemon` (matches existing server structure)
+- Uses `golang.org/x/net/websocket` (not `gorilla/websocket`)
+- `Unsubscribe` fixed: removes from slice before closing channel
+- Added `Close()` for graceful shutdown
+- UUID via `github.com/google/uuid`
 
 ---
 
 #### Integration with Agent Loop (`internal/agent/orchestrator.go`)
+
+**NOTE:** The actual agent loop logic is in `internal/agent/loop.go` (`AgentLoop` struct), not `Orchestrator`.
+The `Orchestrator` is a higher-level wrapper. Metrics/notification integration should happen in `AgentLoop.runOneIteration()`.
 
 ```go
 // Add notification hooks to the agent loop:
 
 type Orchestrator struct {
     // ... existing fields ...
-    eventEmitter *Daemon.EventEmitter
+    eventEmitter *http.EventEmitter  // NOT *Daemon.EventEmitter
 }
 
 func (o *Orchestrator) Run(ctx context.Context, task *Task) (*TaskResult, error) {
     startTime := time.Now()
 
+    // FIXED: Use time.NewTicker to avoid goroutine leak from time.After in loop
+    longRunningTicker := time.NewTicker(30 * time.Second)
+    defer longRunningTicker.Stop()
+
     // Track if we've notified about long-running task
     notifiedLongRunning := false
 
     go func() {
-        // Check for long-running task notification
         for {
             select {
-            case <-time.After(30 * time.Second):  // Notify after 30s
-                if time.Since(startTime) > 30*time.Second && !notifiedLongRunning {
+            case <-longRunningTicker.C:
+                if !notifiedLongRunning && time.Since(startTime) > 30*time.Second {
                     o.eventEmitter.PublishTaskNotification(
                         task.ID,
                         o.agentID,
-                        string(Daemon.NotificationTypeInfo),
+                        string(http.NotificationTypeInfo),
                         "Task Processing",
                         fmt.Sprintf("Task '%s' is taking longer than expected...", truncate(task.Description, 50)),
                     )
                     notifiedLongRunning = true
                 }
             case <-ctx.Done():
-                return
+                return  // Goroutine exits cleanly on context cancellation
             }
         }
     }()
@@ -259,7 +304,7 @@ func (o *Orchestrator) Run(ctx context.Context, task *Task) (*TaskResult, error)
         o.eventEmitter.PublishTaskNotification(
             task.ID,
             o.agentID,
-            string(Daemon.NotificationTypeError),
+            string(http.NotificationTypeError),
             "Task Failed",
             fmt.Sprintf("Task '%s' failed: %v", truncate(task.Description, 50), err),
         )
@@ -267,7 +312,7 @@ func (o *Orchestrator) Run(ctx context.Context, task *Task) (*TaskResult, error)
         o.eventEmitter.PublishTaskNotification(
             task.ID,
             o.agentID,
-            string(Daemon.NotificationTypeSuccess),
+            string(http.NotificationTypeSuccess),
             "Task Completed",
             fmt.Sprintf("Task '%s' completed successfully", truncate(task.Description, 50)),
         )
@@ -287,6 +332,17 @@ func truncate(s string, maxLen int) string {
 
 **File:** `internal/agent/orchestrator.go` (MODIFY)
 
+**Also update `internal/agent/loop.go` for per-iteration metrics:**
+```go
+// In AgentLoop.runOneIteration(), add after LLM response:
+if al.responseAnalyzer != nil {
+    quality := al.responseAnalyzer.Analyze(response, tokensUsed)
+    al.metricsCollector.RecordAgentTask(&metrics.AgentTaskMetrics{
+        // ... fields ...
+    })
+}
+```
+
 ---
 
 #### HTTP Endpoint for Notifications (`internal/comm/http/notification_handlers.go`)
@@ -295,41 +351,54 @@ func truncate(s string, maxLen int) string {
 package http
 
 import (
+    "context"
     "encoding/json"
     "net/http"
+    "time"
 
-    "github.com/bhodgens/meept/internal/daemon"
-    "github.com/gorilla/websocket"
+    "golang.org/x/net/websocket"
 )
-
-var upgrader = websocket.Upgrader{
-    CheckOrigin: func(r *http.Request) bool {
-        return true  // Allow local connections
-    },
-}
 
 // NotificationHandler handles notification endpoints
 type NotificationHandler struct {
-    eventEmitter *daemon.EventEmitter
+    eventEmitter *EventEmitter
     logger       *slog.Logger
+    apiKey       string  // For authentication
 }
 
 // NewNotificationHandler creates the handler
-func NewNotificationHandler(emitter *daemon.EventEmitter, logger *slog.Logger) *NotificationHandler {
+func NewNotificationHandler(emitter *EventEmitter, logger *slog.Logger, apiKey string) *NotificationHandler {
     return &NotificationHandler{
         eventEmitter: emitter,
         logger:       logger,
+        apiKey:       apiKey,
     }
 }
 
+// verifyAuth checks API key authentication
+func (h *NotificationHandler) verifyAuth(r *http.Request) bool {
+    // Check Bearer token in Authorization header
+    authHeader := r.Header.Get("Authorization")
+    if authHeader != "" {
+        token := authHeader[len("Bearer "):]
+        return token == h.apiKey
+    }
+
+    // Fallback: check query parameter (for WebSocket)
+    queryToken := r.URL.Query().Get("token")
+    return queryToken == h.apiKey
+}
+
 // ServeWebSocket handles WebSocket connections for real-time notifications
-func (h *NotificationHandler) ServeWebSocket(w http.ResponseWriter, r *http.Request) {
-    conn, err := upgrader.Upgrade(w, r, nil)
-    if err != nil {
-        h.logger.Error("WebSocket upgrade failed", "error", err)
+// FIXED: Uses golang.org/x/net/websocket (not gorilla/websocket)
+// FIXED: Requires API key authentication
+func (h *NotificationHandler) ServeWebSocket(ws *websocket.Conn) {
+    // Verify authentication
+    if !h.verifyAuth(ws.Request()) {
+        h.logger.Warn("WebSocket auth failed")
+        ws.Close()
         return
     }
-    defer conn.Close()
 
     // Subscribe to events
     eventCh := h.eventEmitter.Subscribe()
@@ -342,11 +411,11 @@ func (h *NotificationHandler) ServeWebSocket(w http.ResponseWriter, r *http.Requ
             if !ok {
                 return  // Channel closed
             }
-            if err := conn.WriteJSON(event); err != nil {
+            if err := websocket.JSON.Send(ws, event); err != nil {
                 h.logger.Warn("WebSocket write error", "error", err)
                 return
             }
-        case <-r.Context().Done():
+        case <-ws.Request().Context().Done():
             return  // Client disconnected
         }
     }
@@ -354,6 +423,12 @@ func (h *NotificationHandler) ServeWebSocket(w http.ResponseWriter, r *http.Requ
 
 // HTTP polling endpoint (fallback for clients that don't support WebSocket)
 func (h *NotificationHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+    // Verify authentication
+    if !h.verifyAuth(r) {
+        http.Error(w, "unauthorized", http.StatusUnauthorized)
+        return
+    }
+
     // Get events since timestamp
     since := r.URL.Query().Get("since")
     if since == "" {
@@ -395,6 +470,12 @@ func (e *EventEmitter) GetEventsSince(t time.Time) []*NotificationEvent {
 
 **File:** `internal/comm/http/notification_handlers.go` (NEW)
 
+**Key fixes:**
+- Uses `golang.org/x/net/websocket` (matches existing server)
+- WebSocket handler signature changed: `ServeWebSocket(ws *websocket.Conn)` not `ServeWebSocket(w http.ResponseWriter, r *http.Request)`
+- Added `verifyAuth()` for API key authentication (Bearer header or query token)
+- Returns 401 Unauthorized if auth fails
+
 ---
 
 #### Wire into HTTP Server (`internal/comm/http/server.go`)
@@ -405,18 +486,27 @@ func (e *EventEmitter) GetEventsSince(t time.Time) []*NotificationEvent {
 type HTTPServer struct {
     // ... existing fields ...
     notificationHandler *NotificationHandler
+    mux                 *http.ServeMux  // Server's custom mux, NOT global default
 }
 
-func NewHTTPServer(config *ServerConfig, eventEmitter *daemon.EventEmitter, ...) (*HTTPServer, error) {
+func NewHTTPServer(config *ServerConfig, eventEmitter *EventEmitter, logger *slog.Logger, apiKey string) (*HTTPServer, error) {
     // ... existing initialization ...
 
     s := &HTTPServer{
+        mux: http.NewServeMux(),  // Use server's own mux
         // ... existing fields ...
-        notificationHandler: NewNotificationHandler(eventEmitter, logger),
+        notificationHandler: NewNotificationHandler(eventEmitter, logger, apiKey),
     }
 
     // Register routes
     s.registerRoutes()
+
+    // Server listens on s.mux, not http.DefaultServeMux
+    s.server = &http.Server{
+        Addr:    config.Addr,
+        Handler: s.mux,  // IMPORTANT: Not http.DefaultServeMux
+        // ... TLS config ...
+    }
 
     return s, nil
 }
@@ -425,18 +515,30 @@ func (s *HTTPServer) registerRoutes() {
     // ... existing routes ...
 
     // Notification endpoints
+    // FIXED: Use s.mux.Handle, not http.HandleFunc (which registers on global default mux)
     if s.config.WebsocketEnabled {
-        http.HandleFunc("/ws/notifications", s.notificationHandler.ServeWebSocket)
+        s.mux.Handle("/ws/notifications", websocket.Handler(s.notificationHandler.ServeWebSocket))
     }
-    http.HandleFunc("/api/v1/notifications", s.notificationHandler.ServeHTTP)
+    s.mux.HandleFunc("/api/v1/notifications", s.notificationHandler.ServeHTTP)
 }
 ```
 
 **File:** `internal/comm/http/server.go` (MODIFY)
 
+**Key fixes:**
+- Routes registered on `s.mux` (server's custom mux), NOT `http.DefaultServeMux`
+- WebSocket handler wrapped with `websocket.Handler()` adapter
+- API key passed to handler constructor
+
 ---
 
 ### 2. MenuBar App: Notification Reception
+
+**IMPORTANT:** The Menubar app already has `WebSocketManager.swift` at `menubar/MeeptMenuBar/Services/WebSocketManager.swift`.
+**DO NOT create a new file** - extend the existing one to support the notifications endpoint.
+
+The existing `APIClient.swift` uses `https://localhost:8081` with a `LocalhostTrustDelegate` for self-signed TLS.
+The WebSocket connection MUST use `wss://` (TLS) and the same trust delegate.
 
 #### Notification Manager (Swift)
 
@@ -490,11 +592,15 @@ class NotificationManager: ObservableObject {
     }
 
     // Setup WebSocket connection for real-time notifications
+    // FIXED: Use wss:// (TLS) and LocalhostTrustDelegate like APIClient
     private func setupWebSocket() {
         let config = ConfigService.shared.config
+        // FIXED: Use wss:// not ws:// - server requires TLS
         let wsURL = URL(string: "\(config.daemon.httpURL)/ws/notifications")!
+            .withScheme("wss")  // Extend URL to replace http->https, ws->wss
 
-        websocket = WebSocketManager(url: wsURL)
+        // FIXED: Reuse existing WebSocketManager, pass trust delegate for self-signed cert
+        websocket = WebSocketManager(url: wsURL, trustDelegate: LocalhostTrustDelegate())
         websocket?.onMessage = { [weak self] data in
             self?.handleWebSocketMessage(data)
         }
@@ -509,6 +615,12 @@ class NotificationManager: ObservableObject {
         }
 
         DispatchQueue.main.async {
+            // FIXED: Deduplicate by event ID
+            let exists = self.notifications.contains { $0.id == event.id }
+            if exists {
+                return  // Skip duplicate
+            }
+
             self.notifications.append(event)
 
             // Keep only last 50 notifications
@@ -528,15 +640,16 @@ class NotificationManager: ObservableObject {
         let content = UNMutableNotificationContent()
         content.title = event.title
         content.body = event.message
-        content.sound = getsound(for: event.type)
+        content.sound = getNotificationSound(for: event.type)
         content.userInfo = [
             "task_id": event.taskID ?? "",
             "agent_id": event.agentID ?? "",
             "notif_type": event.type,
         ]
 
+        // FIXED: Prefix identifier to avoid collision with stale macOS notifications
         let request = UNNotificationRequest(
-            identifier: event.id,
+            identifier: "meept:\(event.id)",  // Prefix prevents collision
             content: content,
             trigger: nil  // Immediate
         )
@@ -549,7 +662,8 @@ class NotificationManager: ObservableObject {
     }
 
     // Get notification sound based on type
-    private func getsound(for type: String) -> UNNotificationSound? {
+    // FIXED: Renamed from getsound to getNotificationSound (Swift naming conventions)
+    private func getNotificationSound(for type: String) -> UNNotificationSound? {
         switch type {
         case "error", "warning":
             return UNNotificationSound(named: UNNotificationSoundName("alert.aiff"))
@@ -579,8 +693,11 @@ class NotificationManager: ObservableObject {
 
 #### WebSocket Manager (Swift)
 
+**IMPORTANT:** Extend the EXISTING `menubar/MeeptMenuBar/Services/WebSocketManager.swift` - do NOT create a new file.
+The existing `APIClient.swift` uses `LocalhostTrustDelegate` for self-signed TLS - reuse this pattern.
+
 ```swift
-// MeeptMenuBar/Services/WebSocketManager.swift
+// MeeptMenuBar/Services/WebSocketManager.swift (EXTEND EXISTING FILE)
 
 import Foundation
 
@@ -589,17 +706,24 @@ class WebSocketManager: NSObject, URLSessionWebSocketDelegate {
     var onDisconnect: (() -> Void)?
 
     private var webSocket: URLSessionWebSocketTask?
+    private var session: URLSession?  // FIXED: Store session for cleanup
     private let url: URL
+    private let trustDelegate: LocalhostTrustDelegate?  // FIXED: For self-signed TLS
     private var reconnectDelay: TimeInterval = 1.0
+    private var maxReconnectDelay: TimeInterval = 60.0
 
-    init(url: URL) {
+    // FIXED: Added trustDelegate parameter for TLS
+    init(url: URL, trustDelegate: LocalhostTrustDelegate? = nil) {
         self.url = url
+        self.trustDelegate = trustDelegate
         super.init()
     }
 
     func connect() {
-        let session = URLSession(configuration: .default, delegate: self, delegateQueue: nil)
-        webSocket = session.webSocketTask(with: url)
+        // FIXED: Create session once and store it
+        let config = URLSessionConfiguration.default
+        session = URLSession(configuration: config, delegate: self, delegateQueue: nil)
+        webSocket = session?.webSocketTask(with: url)
         webSocket?.resume()
         receiveMessage()
     }
@@ -607,6 +731,9 @@ class WebSocketManager: NSObject, URLSessionWebSocketDelegate {
     func disconnect() {
         webSocket?.cancel(with: .normalClosure, reason: nil)
         webSocket = nil
+        // FIXED: Invalidate session to prevent leak
+        session?.invalidateAndCancel()
+        session = nil
     }
 
     private func receiveMessage() {
