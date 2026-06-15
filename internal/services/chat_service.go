@@ -10,6 +10,7 @@ import (
 	"github.com/bhodgens/meept/internal/agent"
 	"github.com/bhodgens/meept/internal/bus"
 	"github.com/bhodgens/meept/internal/session"
+	"github.com/bhodgens/meept/pkg/id"
 	"github.com/bhodgens/meept/pkg/models"
 )
 
@@ -95,7 +96,7 @@ func (s *ChatService) Chat(ctx context.Context, req ChatRequest) (*ChatResponse,
 		s.logger.Info("Chat request with agent override", "agent_id", req.AgentID, "conversation_id", conversationID)
 	}
 
-	msgID := fmt.Sprintf("svc-chat-%d", time.Now().UnixNano())
+	msgID := id.Generate("svc-chat-")
 	payload := map[string]any{
 		"message":         req.Message,
 		"conversation_id": conversationID,
