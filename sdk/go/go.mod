@@ -1,4 +1,4 @@
-module github.com/GIT_USER_ID/GIT_REPO_ID
+module github.com/bhodgens/meept/sdk/go
 
 go 1.23
 
