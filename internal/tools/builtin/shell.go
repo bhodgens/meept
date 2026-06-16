@@ -15,10 +15,10 @@ import (
 	"time"
 
 	"github.com/bhodgens/meept/internal/llm"
+	"github.com/bhodgens/meept/internal/pty"
 	"github.com/bhodgens/meept/internal/runtime"
 	intsecurity "github.com/bhodgens/meept/internal/security"
 	"github.com/bhodgens/meept/internal/tools"
-	"github.com/bhodgens/meept/internal/pty"
 	"github.com/bhodgens/meept/pkg/models"
 	"github.com/bhodgens/meept/pkg/security"
 )
@@ -31,13 +31,14 @@ const (
 )
 
 // ShellCommandRisk represents the risk level of a shell command.
+//
 //go:generate go run golang.org/x/tools/cmd/stringer -type=ShellCommandRisk
 type ShellCommandRisk int
 
 const (
-	RiskMedium ShellCommandRisk = iota // MEDIUM
-	RiskHigh                           // HIGH
-	RiskCritical                       // CRITICAL
+	RiskMedium   ShellCommandRisk = iota // MEDIUM
+	RiskHigh                             // HIGH
+	RiskCritical                         // CRITICAL
 )
 
 // readOnlyCommands are considered low-risk read operations.
@@ -86,7 +87,7 @@ type ShellExecuteTool struct {
 	defaultTimeout    time.Duration
 	securityOrch      *intsecurity.Orchestrator
 	knownSafeCommands map[string]struct{}
-	containerMgr        *runtime.ContainerManager
+	containerMgr      *runtime.ContainerManager
 	backend           runtime.ExecutionBackend
 	logger            *slog.Logger
 	ptyMgr            *pty.Manager

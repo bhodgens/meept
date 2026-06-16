@@ -19,29 +19,29 @@ import (
 	"github.com/bhodgens/meept/internal/bot"
 	"github.com/bhodgens/meept/internal/bus"
 	"github.com/bhodgens/meept/internal/calendar"
+	"github.com/bhodgens/meept/internal/cluster"
 	"github.com/bhodgens/meept/internal/code/ast"
 	"github.com/bhodgens/meept/internal/code/lsp"
 	codetools "github.com/bhodgens/meept/internal/code/tools"
 	"github.com/bhodgens/meept/internal/comm/telegram"
 	"github.com/bhodgens/meept/internal/comm/web"
 	"github.com/bhodgens/meept/internal/config"
-	"github.com/bhodgens/meept/internal/cluster"
 	"github.com/bhodgens/meept/internal/debug"
 	"github.com/bhodgens/meept/internal/lint"
 	"github.com/bhodgens/meept/internal/llm"
 	"github.com/bhodgens/meept/internal/memory"
-	"github.com/bhodgens/meept/internal/runtime"
 	"github.com/bhodgens/meept/internal/memory/memvid"
 	memsync "github.com/bhodgens/meept/internal/memory/sync"
 	"github.com/bhodgens/meept/internal/memory/vector"
 	"github.com/bhodgens/meept/internal/plan"
 	"github.com/bhodgens/meept/internal/project"
+	"github.com/bhodgens/meept/internal/pty"
 	"github.com/bhodgens/meept/internal/queue"
 	"github.com/bhodgens/meept/internal/repomap"
+	"github.com/bhodgens/meept/internal/runtime"
 	"github.com/bhodgens/meept/internal/scheduler"
 	intsecurity "github.com/bhodgens/meept/internal/security"
 	"github.com/bhodgens/meept/internal/security/taint"
-	"github.com/bhodgens/meept/internal/pty"
 	"github.com/bhodgens/meept/internal/selfimprove"
 	"github.com/bhodgens/meept/internal/session"
 	"github.com/bhodgens/meept/internal/shadow"
@@ -118,9 +118,9 @@ type Components struct {
 	MemoryHandler *memory.Handler
 
 	// Memvid and multi-agent
-	MemvidClient         *memvid.Client
-	AgentRegistry        *agent.AgentRegistry
-	Dispatcher           *agent.Dispatcher
+	MemvidClient  *memvid.Client
+	AgentRegistry *agent.AgentRegistry
+	Dispatcher    *agent.Dispatcher
 
 	// Shadow training
 	ShadowManager *shadow.Manager
@@ -210,11 +210,11 @@ type Components struct {
 	RepoMapGen *repomap.RepoMapGenerator
 
 	// Distributed cluster support
-	ClusterEngine  *cluster.GossipEngine
-	ClusterGitSync *cluster.GitSync
-	ClusterQueue   *queue.ClusterQueue
-	ClusterConfig       *cluster.Config
-	ClusterWireGuard    *cluster.WireGuardManager
+	ClusterEngine    *cluster.GossipEngine
+	ClusterGitSync   *cluster.GitSync
+	ClusterQueue     *queue.ClusterQueue
+	ClusterConfig    *cluster.Config
+	ClusterWireGuard *cluster.WireGuardManager
 
 	// PTY sessions for interactive tool streaming
 	PTYManager *pty.Manager
@@ -1839,7 +1839,7 @@ func (c *Components) Start(ctx context.Context) error {
 			}
 		}
 	}()
-	
+
 	// Start chat handler
 	if err := c.ChatHandler.Start(ctx); err != nil {
 		return err
@@ -3642,9 +3642,9 @@ func (c *Components) registerOAuthProviders(pm *llm.ProviderManager, logger *slo
 		}
 
 		modelCfg := &llm.ModelConfig{
-			ProviderID:   info.Provider,
-			BaseURL:      providerCfg.BaseURL,
-			ModelID:      info.Provider, // Use provider ID as model ID placeholder
+			ProviderID:    info.Provider,
+			BaseURL:       providerCfg.BaseURL,
+			ModelID:       info.Provider, // Use provider ID as model ID placeholder
 			OAuthProvider: info.Provider,
 			ExtraHeaders:  providerCfg.ExtraHeaders,
 		}
