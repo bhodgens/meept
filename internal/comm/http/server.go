@@ -33,6 +33,7 @@ import (
 	"github.com/bhodgens/meept/internal/metrics"
 	"github.com/bhodgens/meept/internal/services"
 	"github.com/bhodgens/meept/pkg/constants"
+	"github.com/bhodgens/meept/pkg/id"
 	"github.com/bhodgens/meept/pkg/models"
 
 	"golang.org/x/net/websocket"
@@ -2215,7 +2216,7 @@ func (s *Server) handleMCPSSE(w http.ResponseWriter, r *http.Request) {
 		defer close(session.eventChan)
 		for msg := range sub.Channel {
 			event := &SSEEvent{
-				ID:   fmt.Sprintf("%d", time.Now().UnixNano()),
+				ID:   id.Generate("mcp-sse-"),
 				Type: msg.Topic,
 				Data: msg.Payload,
 			}
