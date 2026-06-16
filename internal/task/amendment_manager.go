@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/bhodgens/meept/internal/bus"
+	"github.com/bhodgens/meept/pkg/id"
 	"github.com/bhodgens/meept/pkg/models"
 )
 
@@ -206,7 +207,7 @@ func (m *AmendmentManager) publishEvent(topic string, data any) {
 		payload = []byte("{}")
 	}
 	msg := &models.BusMessage{
-		ID:        fmt.Sprintf("amend-%d", time.Now().UnixNano()),
+		ID:        id.Generate("amend-"),
 		Type:      models.MessageTypeEvent,
 		Topic:     topic,
 		Source:    "amendment-manager",
