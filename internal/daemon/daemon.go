@@ -16,9 +16,9 @@ import (
 	"time"
 
 	"github.com/bhodgens/meept/internal/agent"
-	"github.com/bhodgens/meept/internal/calendar"
 	botpkg "github.com/bhodgens/meept/internal/bot"
 	"github.com/bhodgens/meept/internal/bus"
+	"github.com/bhodgens/meept/internal/calendar"
 	"github.com/bhodgens/meept/internal/cluster"
 	"github.com/bhodgens/meept/internal/comm/http"
 	"github.com/bhodgens/meept/internal/config"
