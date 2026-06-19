@@ -6,12 +6,12 @@ This directory contains documentation auto-generated from Go source code using [
 
 | Package | Description |
 |---------|-------------|
-| [tools](tools.md) | github.com/bhodgens/meept/internal/tools |
-| [scheduler](scheduler.md) | github.com/bhodgens/meept/internal/scheduler |
-| [bus](bus.md) | github.com/bhodgens/meept/internal/bus |
-| [security](security.md) | github.com/bhodgens/meept/internal/security |
-| [llm](llm.md) | github.com/bhodgens/meept/internal/llm |
-| [memory](memory.md) | github.com/bhodgens/meept/internal/memory |
-| [skills](skills.md) | github.com/bhodgens/meept/internal/skills |
 | [config](config.md) | github.com/bhodgens/meept/internal/config |
 | [agent](agent.md) | github.com/bhodgens/meept/internal/agent |
+| [security](security.md) | github.com/bhodgens/meept/internal/security |
+| [memory](memory.md) | github.com/bhodgens/meept/internal/memory |
+| [bus](bus.md) | github.com/bhodgens/meept/internal/bus |
+| [llm](llm.md) | github.com/bhodgens/meept/internal/llm |
+| [tools](tools.md) | github.com/bhodgens/meept/internal/tools |
+| [skills](skills.md) | github.com/bhodgens/meept/internal/skills |
+| [scheduler](scheduler.md) | github.com/bhodgens/meept/internal/scheduler |
