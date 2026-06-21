@@ -25,6 +25,7 @@ import (
 	"github.com/bhodgens/meept/internal/project"
 	"github.com/bhodgens/meept/internal/repomap"
 	intsecurity "github.com/bhodgens/meept/internal/security"
+	"github.com/bhodgens/meept/internal/session"
 	"github.com/bhodgens/meept/internal/shadow"
 	"github.com/bhodgens/meept/internal/skills"
 	"github.com/bhodgens/meept/internal/task"
@@ -523,6 +524,8 @@ type AgentLoop struct {
 type sessionStore interface {
 	Get(id string) interface{}
 	SaveMessages(sessionID string, messages interface{}) error
+	UpdateDesignation(sessionID string, status session.DesignationStatus, reason, priority string) error
+	ClearDesignation(sessionID string) error
 }
 
 // branchManager is an interface for branch navigation operations needed by AgentLoop.
