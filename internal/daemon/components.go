@@ -20,8 +20,8 @@ import (
 
 	"github.com/bhodgens/meept/internal/agent"
 	"github.com/bhodgens/meept/internal/agents"
-	bkpkg "github.com/bhodgens/meept/internal/backup"
 	authpkg "github.com/bhodgens/meept/internal/auth"
+	bkpkg "github.com/bhodgens/meept/internal/backup"
 	"github.com/bhodgens/meept/internal/bot"
 	"github.com/bhodgens/meept/internal/bus"
 	"github.com/bhodgens/meept/internal/calendar"
@@ -34,22 +34,22 @@ import (
 	"github.com/bhodgens/meept/internal/config"
 	"github.com/bhodgens/meept/internal/debug"
 	"github.com/bhodgens/meept/internal/employee"
+	"github.com/bhodgens/meept/internal/learning"
 	"github.com/bhodgens/meept/internal/lint"
 	"github.com/bhodgens/meept/internal/llm"
-	"github.com/bhodgens/meept/internal/learning"
 	"github.com/bhodgens/meept/internal/memory"
 	"github.com/bhodgens/meept/internal/memory/memvid"
 	memsync "github.com/bhodgens/meept/internal/memory/sync"
 	"github.com/bhodgens/meept/internal/memory/vector"
 	"github.com/bhodgens/meept/internal/placement"
 	"github.com/bhodgens/meept/internal/plan"
-	"github.com/bhodgens/meept/internal/resources"
-	"github.com/bhodgens/meept/internal/rpc"
 	"github.com/bhodgens/meept/internal/preferences"
 	"github.com/bhodgens/meept/internal/project"
 	"github.com/bhodgens/meept/internal/pty"
 	"github.com/bhodgens/meept/internal/queue"
 	"github.com/bhodgens/meept/internal/repomap"
+	"github.com/bhodgens/meept/internal/resources"
+	"github.com/bhodgens/meept/internal/rpc"
 	"github.com/bhodgens/meept/internal/runtime"
 	"github.com/bhodgens/meept/internal/scheduler"
 	intsecurity "github.com/bhodgens/meept/internal/security"
@@ -1364,6 +1364,9 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 	if embedder != nil {
 		storeOpts = append(storeOpts, session.WithEmbeddingDim(embedder.Dimension()))
 	}
+	if cfg.Session.SQLiteBusyTimeoutMs > 0 {
+		storeOpts = append(storeOpts, session.WithBusyTimeoutMs(cfg.Session.SQLiteBusyTimeoutMs))
+	}
 	sessionStore, err := session.NewSQLiteStore(sessionsDB, logger, storeOpts...)
 	if embedder != nil {
 		logger.Info("Session store embedding dimension wired",
@@ -1391,7 +1394,11 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 		if summarizerLLM == nil {
 			summarizerLLM = c.LLMClient
 		}
-		summarizer = session.NewSummarizer(summarizerLLM, logger.With("component", "summarizer"))
+		summarizerOpts := []session.SummarizerOption{}
+		if cfg.Session.SummaryPromptTruncationLimit > 0 {
+			summarizerOpts = append(summarizerOpts, session.WithPromptTruncationLimit(cfg.Session.SummaryPromptTruncationLimit))
+		}
+		summarizer = session.NewSummarizer(summarizerLLM, logger.With("component", "summarizer"), summarizerOpts...)
 		sessionOpts = append(sessionOpts, session.WithSummarizer(summarizer))
 		logger.Info("Session summarizer enabled",
 			"model_source", func() string {
