@@ -69,6 +69,13 @@ func paletteColor(role string) color.Color {
 	return lipgloss.Color(roleHex(role, fallbackRoles[role]))
 }
 
+// paletteHex resolves a named role to its hex string, with the same
+// cyberpunk fallback as paletteColor. For dynamic producers that return
+// role strings consumed by lipgloss.Color(string) call sites.
+func paletteHex(role string) string {
+	return roleHex(role, fallbackRoles[role])
+}
+
 // fallbackRoles mirrors the historical literals that preceded the unified
 // theming work; used only when the embedded tokens cannot be parsed.
 var fallbackRoles = map[string]string{
