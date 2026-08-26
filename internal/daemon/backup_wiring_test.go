@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
+	bkpkg "github.com/bhodgens/meept/internal/backup"
 	"github.com/bhodgens/meept/internal/bus"
 	"github.com/bhodgens/meept/internal/config"
-	bkpkg "github.com/bhodgens/meept/internal/backup"
 )
 
 func testLogger(t *testing.T) *slog.Logger {

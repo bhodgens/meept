@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bhodgens/meept/internal/bus"
 	bkpkg "github.com/bhodgens/meept/internal/backup"
+	"github.com/bhodgens/meept/internal/bus"
 	"github.com/bhodgens/meept/internal/config"
 	"github.com/bhodgens/meept/internal/memory"
 )
