@@ -12,8 +12,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/bhodgens/meept/internal/llm"
-	"github.com/bhodgens/meept/internal/tui"
 	"github.com/bhodgens/meept/internal/transport"
+	"github.com/bhodgens/meept/internal/tui"
 	"github.com/bhodgens/meept/pkg/id"
 )
 

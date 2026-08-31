@@ -1,8 +1,8 @@
 package memory
 
 import (
-	"github.com/bhodgens/meept/pkg/id"
 	"database/sql"
+	"github.com/bhodgens/meept/pkg/id"
 	"os"
 	"path/filepath"
 	"time"

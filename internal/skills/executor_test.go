@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	intsecurity "github.com/bhodgens/meept/internal/security"
 	"github.com/bhodgens/meept/internal/llm"
+	intsecurity "github.com/bhodgens/meept/internal/security"
 )
 
 // Test helper to create a resolver with test providers config

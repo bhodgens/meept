@@ -1,8 +1,8 @@
 package agent
 
 import (
-	"github.com/bhodgens/meept/pkg/id"
 	"fmt"
+	"github.com/bhodgens/meept/pkg/id"
 	"os"
 	"path/filepath"
 	"strings"

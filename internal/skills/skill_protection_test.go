@@ -5,9 +5,9 @@ import (
 	"context"
 	"testing"
 
+	"github.com/bhodgens/meept/internal/llm"
 	intsecurity "github.com/bhodgens/meept/internal/security"
 	"github.com/bhodgens/meept/internal/security/taint"
-	"github.com/bhodgens/meept/internal/llm"
 
 	"log/slog"
 )
