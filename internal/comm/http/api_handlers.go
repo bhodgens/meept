@@ -12,11 +12,11 @@ import (
 	"time"
 
 	configCli "github.com/bhodgens/meept/internal/config"
+	"github.com/bhodgens/meept/internal/queue"
 	"github.com/bhodgens/meept/internal/services"
 	"github.com/bhodgens/meept/internal/session"
 	"github.com/bhodgens/meept/pkg/id"
 	"github.com/bhodgens/meept/pkg/models"
-	"github.com/bhodgens/meept/internal/queue"
 )
 
 // DispatchSubmitter is the interface for cross-daemon task dispatch.
