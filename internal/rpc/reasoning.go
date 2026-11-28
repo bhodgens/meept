@@ -659,7 +659,7 @@ func saveConfigAtomic(path string, cfg *config.Config) error {
 	}
 	configSaveMu.Lock()
 	defer configSaveMu.Unlock()
-	return atomicWrite(path, data)
+	return atomicWrite(path, data) //nolint:mutexio // configSaveMu serializes this exact write class (RG-8 fallback: no table lock held)
 }
 
 // atomicWrite writes data to path via a temp file then rename. The temp

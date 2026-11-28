@@ -148,17 +148,35 @@ var ioMethods = map[string]bool{
 // table; entries here are sinks, not exemptions).
 //
 // Table entries are the FIXTURE twins (sinkprobe/pkg.SaveConfigAtomic /
-// .AtomicWrite), which the unit tests exercise; the production sinks
-// they mirror are internal/rpc/reasoning.go's saveConfigAtomic and
-// atomicWrite (the meept.json5 atomic persist path; bughunt 2026-11-27
-// M8/D-2). When a new project-local I/O wrapper appears, add its
-// fully-qualified name here and extend the fixtures.
+// .AtomicWrite), which the unit tests exercise, PLUS the production
+// sinks the table exists to catch: github.com/caimlas/meept/internal/rpc
+// .saveConfigAtomic / .atomicWrite (the meept.json5 atomic persist path;
+// bughunt 2026-11-27 M8/D-2, regression RG-9/R2-3 — the production FQNs
+// were missing at first landing, leaving the //nolint on
+// persistLockedLockedConfig dead suppression). When a new project-local
+// I/O wrapper appears, add its fully-qualified name here and extend the
+// fixtures.
 var sinkFuncs = map[string]bool{
 	"bad.saveConfigAtomic":            true, // bad fixture (testdata/src/bad), plain-ident callee shape
 	"sinkprobe/pkg.SaveConfigAtomic":  true, // GOPATH-style fixture (testdata/src/sinkprobe/pkg), qualified-callee shape
 	"sinkprobe/pkg.AtomicWrite":       true,
 	"sinkprobe2/pkg.SaveConfigAtomic": true, // manual-probe fixture (out-of-tree; kept for the probe workflow)
 	"sinkprobe2/pkg.AtomicWrite":      true,
+
+	// Production sinks (RG-9/R2-3): the rpc package's config-atomic-write
+	// wrappers. Callers holding a mutex across these are flagged; the
+	// legit serialized caller (rpc.persistLockedLockedConfig under
+	// GroupsHandler.cfgSaveMu) carries the documented //nolint:mutexio.
+	"github.com/caimlas/meept/internal/rpc.saveConfigAtomic": true,
+	"github.com/caimlas/meept/internal/rpc.atomicWrite":      true,
+	// Fixture twins under the SAME production package path (testdata/
+	// src/github.com/caimlas/meept/internal/rpc): exported Probe-suffixed
+	// mirrors so the analysistest run can drive the production package
+	// path end-to-end (the production names themselves are unexported,
+	// so a fixture cannot redeclare them cross-package — the name half
+	// of the production FQNs is pinned by prod_sinks_pin_test.go).
+	"github.com/caimlas/meept/internal/rpc.SaveConfigAtomicProbe": true,
+	"github.com/caimlas/meept/internal/rpc.AtomicWriteProbe":      true,
 }
 
 func run(pass *analysis.Pass) (any, error) {

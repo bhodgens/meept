@@ -882,7 +882,7 @@ func marshalConfigJSON(cfg *config.Config) ([]byte, error) {
 func (h *GroupsHandler) persistConfigAtomic(data []byte) error {
 	h.cfgSaveMu.Lock()
 	defer h.cfgSaveMu.Unlock()
-	return atomicWrite(h.cfgPath, data)
+	return atomicWrite(h.cfgPath, data) //nolint:mutexio // cfgSaveMu serializes this exact write (M8/RG-3: ordered saves); no table lock is held here
 }
 
 // SaveConfigUnderHandlerMu is the reasoning handler's budget-save seam
@@ -895,7 +895,7 @@ func (h *GroupsHandler) persistConfigAtomic(data []byte) error {
 func (h *GroupsHandler) SaveConfigUnderHandlerMu(data []byte) error {
 	h.cfgSaveMu.Lock()
 	defer h.cfgSaveMu.Unlock()
-	return atomicWrite(h.cfgPath, data)
+	return atomicWrite(h.cfgPath, data) //nolint:mutexio // cfgSaveMu serializes this exact write (RG-8: the caller's marshal ran under h.mu before this call)
 }
 
 // mergeFSRoots unions two fs_root lists preserving order, trimming blanks
