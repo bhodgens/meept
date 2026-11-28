@@ -98,15 +98,26 @@ type GroupsHandler struct {
 	// struct — without it a concurrent mutation tears the slice
 	// mid-marshal. The lock covers the table copy-then-swap plus the
 	// config JSON marshal (M8/D-2: marshal must observe the mutated
-	// instant); the FILE WRITE happens outside it under cfgSaveMu, so
+	// instant) AND the acquisition of cfgSaveMu (RG-3/R2-1: a writer
+	// claims the save lock BEFORE releasing mu, so it can never sit
+	// marshalled-but-unwritten behind a later mutation); the FILE WRITE
+	// itself happens outside mu (write runs after mu.Unlock), so
 	// readers (list/explain/other mutation) block for microseconds of
 	// CPU, never for disk I/O.
 	mu sync.Mutex
 	// cfgSaveMu serializes config FILE WRITES across concurrent
-	// mutations (M8): each writer marshals its post-mutation instant
-	// under mu, releases mu, then writes under this lock — so two
-	// interleaved mutations can never land their writes out of order
-	// (the last writer under mu also writes last to the file).
+	// mutations (M8) and is shared with the reasoning handler's budget
+	// save (RG-8/R2-2) so every meept.json5 writer lands its file in
+	// mutation order: each writer mutates + marshals under mu, claims
+	// cfgSaveMu WHILE STILL HOLDING mu, releases mu, writes, releases
+	// cfgSaveMu. Because the claim happens before mu is released, a
+	// later mutation can never complete its own save in the window
+	// between an earlier writer's marshal and its write — the
+	// last-mutation-wins guarantee the single-mutex version had (the
+	// pre-RG-3 shape released mu first, leaving a window where a slow
+	// writer could persist an OLDER marshal after a NEWER one).
+	// Lock order is uniformly mu -> cfgSaveMu; no path takes them in
+	// the opposite order.
 	cfgSaveMu sync.Mutex
 	// auditRefusal logs denied mutation attempts at debug when non-nil.
 	auditRefusal func(action, reason string)
@@ -266,6 +277,13 @@ func (h *GroupsHandler) snapshotGroupTables() ([]groups.Policy, []groups.Binding
 // No I/O happens under this lock (AGENTS.md mutex-IO rule).
 // groups.list itself uses snapshotGroupTables (M7: one instant for both
 // tables); this helper remains for single-table readers.
+//
+// Pre-existing HEAD state, not a wave regression: 727abb6c7 (M7)
+// migrated groups.list's last caller to snapshotGroupTables and left
+// this helper for single-table readers; no caller has re-appeared
+// since. Disclosed in the fixwave report.
+//
+//lint:ignore U1000 single-table reader retained alongside snapshotGroupTables (M7); no current caller
 func (h *GroupsHandler) groupsPolicies() []groups.Policy {
 	if h.cfg == nil {
 		return nil
@@ -279,6 +297,10 @@ func (h *GroupsHandler) groupsPolicies() []groups.Policy {
 // groupsPolicies: the header copy must not race applyPolicyBinding's
 // swap of g.Bindings. Single-table readers only — groups.list must use
 // snapshotGroupTables so both tables come from one instant (M7).
+//
+// Pre-existing HEAD state, not a wave regression (see groupsPolicies).
+//
+//lint:ignore U1000 single-table reader retained alongside snapshotGroupTables (M7); no current caller
 func (h *GroupsHandler) groupsBindings() []groups.Binding {
 	if h.cfg == nil {
 		return nil
@@ -794,23 +816,38 @@ func (h *GroupsHandler) applyPolicyBinding(subject, policyName string, policy *g
 	// Persist (F3 legacy call shape rides this path too; cfgPath empty
 	// keeps the mutation in-memory only — tests construct handlers
 	// without a config path). Marshal UNDER the lock (the bytes must be
-	// the post-mutation instant), write OUTSIDE it (M8/D-2): the write
-	// is serialized against other writers by h.cfgSaveMu so a slower
-	// earlier write can never land after a faster later one.
+	// the post-mutation instant), then claim cfgSaveMu WHILE STILL
+	// HOLDING mu (RG-3/R2-1: claiming after releasing mu leaves a
+	// window where a slower earlier writer can land its write after
+	// this one), release mu, and write outside it (M8/D-2): readers
+	// never block on disk I/O, and writers land in mutation order.
 	if h.cfgPath != "" {
 		data, err := marshalConfigJSON(h.cfg)
 		if err != nil {
 			h.mu.Unlock()
 			return fmt.Errorf("marshal groups config: %w", err)
 		}
+		h.cfgSaveMu.Lock()
 		h.mu.Unlock()
-		if err := h.persistConfigAtomic(data); err != nil {
+		if err := h.persistLockedLockedConfig(data); err != nil {
+			h.cfgSaveMu.Unlock()
 			return fmt.Errorf("persist groups config: %w", err)
 		}
+		h.cfgSaveMu.Unlock()
 	} else {
 		h.mu.Unlock()
 	}
 	return nil
+}
+
+// persistLockedLockedConfig writes already-marshalled config bytes whose
+// writer holds cfgSaveMu (claimed under mu before it was released — the
+// RG-3 ordering) and releases NOTHING: the caller owns the save lock's
+// release, because the write must complete while the claim is held and
+// error paths differ per call site. Unexported so the ordering contract
+// cannot be bypassed by accident.
+func (h *GroupsHandler) persistLockedLockedConfig(data []byte) error {
+	return atomicWrite(h.cfgPath, data) //nolint:mutexio // the caller holds cfgSaveMu (claimed under mu, RG-3): this exact write is what cfgSaveMu serializes
 }
 
 // marshalConfigJSON renders the live config as JSON bytes (the persist
@@ -827,14 +864,38 @@ func marshalConfigJSON(cfg *config.Config) ([]byte, error) {
 }
 
 // persistConfigAtomic writes already-marshalled config bytes to h.cfgPath
-// atomically (temp file + rename), serialized across concurrent writers by
-// h.cfgSaveMu (M8/D-2: the write runs OUTSIDE h.mu so groups.list readers
-// never block on disk; the writer-serialization lock preserves the
-// last-mutation-wins ordering the single-mutex version had).
+// atomically (temp file + rename) under cfgSaveMu. It serves two shapes:
+//
+//   - the INTRA-handler groups mutation path uses persistLockedLockedConfig
+//     instead (the write half without re-taking the lock) because there the
+//     writer claimed cfgSaveMu while still holding h.mu (RG-3/R2-1) —
+//     re-taking it here would self-deadlock;
+//   - STAND-ALONE writers (reasoning budgets via SaveConfigUnderHandlerMu,
+//     and the persist-lock pins) call this directly with no ordering
+//     counterpart: ordering against groups writers holds because every
+//     groups writer claims cfgSaveMu under h.mu, so a stand-alone writer
+//     that holds h.mu across its cfgSaveMu claim+write (the pin shape)
+//     can never be overtaken.
+//
+// The write runs OUTSIDE h.mu so groups.list readers never block on disk
+// I/O (M8/D-2).
 func (h *GroupsHandler) persistConfigAtomic(data []byte) error {
 	h.cfgSaveMu.Lock()
 	defer h.cfgSaveMu.Unlock()
-	return atomicWrite(h.cfgPath, data) //nolint:mutexio // cfgSaveMu exists to serialize this exact write (M8: ordered saves); h.mu is never held here
+	return atomicWrite(h.cfgPath, data)
+}
+
+// SaveConfigUnderHandlerMu is the reasoning handler's budget-save seam
+// (RG-8/R2-2): it mutates nothing, but orders the caller's already-done
+// marshal-then-write against every groups writer by claiming cfgSaveMu
+// while the CALLER still holds GroupsHandler.mu (the caller acquires
+// h.mu, marshals the post-mutation instant, then calls this). The shared
+// lock is what makes the two handlers' meept.json5 writes mutually
+// ordered; see GroupsHandler.cfgSaveMu for the ordering contract.
+func (h *GroupsHandler) SaveConfigUnderHandlerMu(data []byte) error {
+	h.cfgSaveMu.Lock()
+	defer h.cfgSaveMu.Unlock()
+	return atomicWrite(h.cfgPath, data)
 }
 
 // mergeFSRoots unions two fs_root lists preserving order, trimming blanks
@@ -866,8 +927,8 @@ func mergeFSRoots(existing, add []string) []string {
 // in-memory only (test shape).
 //
 // M8/D-2 lock discipline (same shape as applyPolicyBinding): mutate +
-// marshal under h.mu, release, write the file outside the lock under
-// h.cfgSaveMu.
+// marshal under h.mu, claim cfgSaveMu while still holding h.mu (RG-3),
+// release, write the file outside both locks.
 func (h *GroupsHandler) amendPolicyFSRoots(policyName string, roots []string, add bool) (int, error) {
 	if h.cfg == nil {
 		return 0, fmt.Errorf("config not available")
@@ -914,10 +975,13 @@ func (h *GroupsHandler) amendPolicyFSRoots(policyName string, roots []string, ad
 			h.mu.Unlock()
 			return 0, fmt.Errorf("marshal groups config: %w", err)
 		}
+		h.cfgSaveMu.Lock()
 		h.mu.Unlock()
-		if err := h.persistConfigAtomic(data); err != nil {
+		if err := h.persistLockedLockedConfig(data); err != nil {
+			h.cfgSaveMu.Unlock()
 			return 0, fmt.Errorf("persist groups config: %w", err)
 		}
+		h.cfgSaveMu.Unlock()
 	} else {
 		h.mu.Unlock()
 	}

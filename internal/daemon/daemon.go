@@ -406,6 +406,11 @@ func New(cfg *Config) (daemon *Daemon, err error) {
 	// two MaxOpenConns(1) pools lost rows under cross-pool concurrent
 	// appends. A degraded open (nil store) degrades auditing, never the
 	// gate.
+	// groupsHandlerForReasoning carries the handler out to the reasoning
+	// registration block below (RG-8/R2-2: reasoning.set_budgets must
+	// marshal + persist under the groups handler's mu -> cfgSaveMu
+	// ordering — both handlers share fullCfg and meept.json5).
+	var groupsHandlerForReasoning *rpc.GroupsHandler
 	if rpcServer != nil && proxy != nil && fullCfg != nil && components != nil {
 		groupsAudit := components.ToolGateAudit
 		groupsHandler := rpc.NewGroupsHandler(fullCfg, defaultConfigFilePath(), components.AgentRegistry, components.AuthUsersStore, groupsAudit)
@@ -447,8 +452,8 @@ func New(cfg *Config) (daemon *Daemon, err error) {
 		proxy.SetGroupsHandler(groupsHandler)
 		proxy.RegisterGroupsMethods(rpcServer)
 		logger.Info("Groups RPC handlers registered", "audit_chain", groupsAudit != nil)
+		groupsHandlerForReasoning = groupsHandler
 	}
-
 	// NOTE: skills RPC handler registration moved AFTER
 	// initializeSkillEvolver (below) — it captures components.SkillEvolver
 	// in its closures, and the evolver is constructed only in the plan-system
@@ -1466,6 +1471,10 @@ func New(cfg *Config) (daemon *Daemon, err error) {
 		// routes — previously the methods were never registered, so the
 		// menubar's reasoning settings panel always failed. The handler is
 		// nil-safe per method: missing backing stores degrade to errors.
+		// RG-8/R2-2: SetGroupsHandler wires the GroupsHandler twin sharing
+		// fullCfg + the same meept.json5 path so reasoning budget saves
+		// marshal + persist under the groups handler's mu -> cfgSaveMu
+		// ordering instead of an unordered saveConfigAtomic write.
 		reasoningHandler := rpc.NewReasoningHandler(
 			components.AgentRegistry,
 			fullCfg,
@@ -1473,6 +1482,7 @@ func New(cfg *Config) (daemon *Daemon, err error) {
 			components.ModelsConfig,
 			components.ModelsConfigPath,
 		)
+		reasoningHandler.SetGroupsHandler(groupsHandlerForReasoning)
 		reasoningHandler.RegisterReasoningMethods(rpcServer)
 		logger.Info("Reasoning RPC handlers registered")
 

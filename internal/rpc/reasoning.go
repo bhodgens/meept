@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"github.com/caimlas/meept/internal/agent"
 	"github.com/caimlas/meept/internal/config"
@@ -37,7 +38,21 @@ type ReasoningHandler struct {
 	cfgPath    string // path to meept.json5 (for budgets persistence)
 	modelsCfg  *config.ModelsConfig
 	modelsPath string // path to models.json5 (for model default persistence)
+	// groups is the daemon-wired GroupsHandler twin sharing this
+	// handler's *config.Config and meept.json5 path (RG-8/R2-2): the
+	// budget save marshals + persists under the groups handler's mu /
+	// cfgSaveMu ordering so its write is serialized against every
+	// groups mutation landing on the same file. Nil-safe: unit-test
+	// constructions leave it nil and handleSetBudgets falls back to the
+	// package-level configSaveMu.
+	groups *GroupsHandler
 }
+
+// configSaveMu serializes config file writes when no GroupsHandler twin
+// exists (unit tests / direct construction with no concurrent counterpart
+// — see ReasoningHandler.handleSetBudgets). The daemon path never touches
+// it: there the groups handler's cfgSaveMu owns the ordering.
+var configSaveMu sync.Mutex
 
 // NewReasoningHandler creates a new handler.
 //
@@ -59,6 +74,18 @@ func NewReasoningHandler(
 		modelsCfg:  modelsCfg,
 		modelsPath: modelsPath,
 	}
+}
+
+// SetGroupsHandler wires the daemon's GroupsHandler twin (RG-8/R2-2):
+// the handler sharing this handler's *config.Config and meept.json5
+// path, so handleSetBudgets can marshal + persist under the same mu ->
+// cfgSaveMu ordering every groups mutation uses. Typed-nil safe: a nil
+// handler leaves the package-level configSaveMu fallback in place.
+func (h *ReasoningHandler) SetGroupsHandler(gh *GroupsHandler) {
+	if h == nil || gh == nil {
+		return
+	}
+	h.groups = gh
 }
 
 // RegisterReasoningMethods registers reasoning.* RPC methods on the server.
@@ -268,6 +295,18 @@ func (h *ReasoningHandler) handleGetBudgets(_ context.Context, _ json.RawMessage
 // handleSetBudgets updates the global tier→budget mapping and persists it
 // to the meept.json5 config file.
 //
+// handleSetBudgets mutates the reasoning budget map and persists the
+// config.
+//
+// RG-8/R2-2 save discipline: the budget map lives on the SAME live
+// *config.Config the groups handler mutates and marshals, so this path
+// previously raced it twice — its marshal could observe a groups slice
+// mid-copy-then-swap (the tear class M8 cites), and its unordered write
+// could land after a newer groups save (stale-file shape). The migrated
+// shape mirrors the M8 contract: mutate + marshal under the groups
+// handler's mu, claim cfgSaveMu while still holding mu (RG-3 ordering),
+// write outside both. handler is nil only in tests that never persist.
+//
 // Params: {"low": int, "medium": int, "high": int, "xhigh": int, "max": int}.
 // At least one tier must be present. Zero values clear that tier from the
 // map (falls through to default).
@@ -294,21 +333,65 @@ func (h *ReasoningHandler) handleSetBudgets(_ context.Context, params json.RawMe
 		}
 	}
 
-	// Mutate under config pointer. The ReasoningGlobalConfig.Budgets map
-	// may be nil if it was never initialized.
-	if h.cfg.Reasoning.Budgets == nil {
-		h.cfg.Reasoning.Budgets = make(map[string]int)
-	}
-	for tier, budget := range req {
-		if budget > 0 {
-			h.cfg.Reasoning.Budgets[tier] = budget
-		} else {
-			delete(h.cfg.Reasoning.Budgets, tier)
+	// The daemon wires this handler and its GroupsHandler twin with the
+	// same *config.Config and the same meept.json5 path (daemon.go), so
+	// the budget mutation and its persist ride the groups handler's
+	// lock ordering. A nil groups handler (unit-test construction) has
+	// no concurrent-writer counterpart; fall back to the package-level
+	// save lock, which still serializes the write against concurrent
+	// budget saves. The mutation class is the M8/RG-3 family: marshal
+	// under the table lock, ordered write outside it — never
+	// saveConfigAtomic's marshal-and-write with no lock at all.
+	//
+	// I/O happens inside this function but outside any lock it does not
+	// itself hold: cfgSaveMu is the documented config-save serialization
+	// (mutexio sink-table exemption documented at the sink call).
+	save := func(marshal func() ([]byte, error)) error {
+		data, err := marshal()
+		if err != nil {
+			return fmt.Errorf("marshal config: %w", err)
 		}
+		if h.groups != nil {
+			return h.groups.SaveConfigUnderHandlerMu(data)
+		}
+		configSaveMu.Lock()
+		defer configSaveMu.Unlock()
+		return atomicWrite(h.cfgPath, data) //nolint:mutexio // configSaveMu serializes this exact write class (RG-8)
 	}
 
-	if err := saveConfigAtomic(h.cfgPath, h.cfg); err != nil {
-		return nil, fmt.Errorf("failed to persist config: %w", err)
+	// Mutate under config pointer. The ReasoningGlobalConfig.Budgets map
+	// may be nil if it was never initialized.
+	if h.groups != nil {
+		h.groups.mu.Lock()
+		if h.cfg.Reasoning.Budgets == nil {
+			h.cfg.Reasoning.Budgets = make(map[string]int)
+		}
+		for tier, budget := range req {
+			if budget > 0 {
+				h.cfg.Reasoning.Budgets[tier] = budget
+			} else {
+				delete(h.cfg.Reasoning.Budgets, tier)
+			}
+		}
+		err := save(func() ([]byte, error) { return marshalConfigJSON(h.cfg) })
+		h.groups.mu.Unlock()
+		if err != nil {
+			return nil, fmt.Errorf("failed to persist config: %w", err)
+		}
+	} else {
+		if h.cfg.Reasoning.Budgets == nil {
+			h.cfg.Reasoning.Budgets = make(map[string]int)
+		}
+		for tier, budget := range req {
+			if budget > 0 {
+				h.cfg.Reasoning.Budgets[tier] = budget
+			} else {
+				delete(h.cfg.Reasoning.Budgets, tier)
+			}
+		}
+		if err := save(func() ([]byte, error) { return marshalConfigJSON(h.cfg) }); err != nil {
+			return nil, fmt.Errorf("failed to persist config: %w", err)
+		}
 	}
 
 	return map[string]any{
@@ -556,9 +639,16 @@ func (h *ReasoningHandler) handleListAgents(_ context.Context, _ json.RawMessage
 	return agents, nil
 }
 
-// saveConfigAtomic writes a *config.Config to path atomically (write .tmp,
-// rename). Used for reasoning budget persistence. Uses JSON (not JSON5) —
-// the JSON5 loader accepts plain JSON, so the round-trip works.
+// saveConfigAtomic marshals a *config.Config to path atomically (write
+// .tmp, rename) under the package-level config-save lock. Kept for
+// callers that carry NO table-mutation ordering (its former handleSetBudgets
+// caller migrated to the groups handler's mu -> cfgSaveMu ordering in
+// RG-8/R2-2 — the budget map lives on the same live config the groups
+// handler mutates, so an un-locked marshal here could tear a concurrent
+// copy-then-swap). Uses JSON (not JSON5) — the JSON5 loader accepts plain
+// JSON, so the round-trip works.
+//
+//lint:ignore U1000 canonical atomic-save helper retained for future config-writing RPC paths; its only production caller migrated to SaveConfigUnderHandlerMu in RG-8
 func saveConfigAtomic(path string, cfg *config.Config) error {
 	if path == "" {
 		return fmt.Errorf("empty config path")
@@ -567,6 +657,8 @@ func saveConfigAtomic(path string, cfg *config.Config) error {
 	if err != nil {
 		return fmt.Errorf("marshal config: %w", err)
 	}
+	configSaveMu.Lock()
+	defer configSaveMu.Unlock()
 	return atomicWrite(path, data)
 }
 

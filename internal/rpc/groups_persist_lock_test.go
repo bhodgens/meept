@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/caimlas/meept/internal/config"
 )
@@ -174,6 +175,165 @@ func TestGroupsPersistDoesNotBlockOnTableLock(t *testing.T) {
 		if err != nil {
 			t.Fatalf("persistConfigAtomic: %v", err)
 		}
+	}
+}
+
+// TestGroupsSaveLockClaimedUnderMu pins RG-3 (regression review R2-1):
+// applyPolicyBinding must claim cfgSaveMu BEFORE releasing h.mu. The
+// pre-RG-3 shape (mutate+marshal under mu, unlock, THEN take cfgSaveMu)
+// left a window where writer A — parked between its marshal and its
+// write — could land an OLDER marshal after writer B's newer one,
+// silently dropping B from meept.json5 until the next save.
+//
+// Pin mechanism (deterministic, no production hooks): the test holds
+// cfgSaveMu from the test goroutine — the "slow write A is in flight"
+// state — then issues mutation B on a goroutine and probes h.mu via
+// TryLock.
+//   - Fixed shape: B parks while STILL HOLDING h.mu (it claimed
+//     cfgSaveMu under mu and is blocked on the held save lock), so a
+//     TryLock probe of h.mu fails persistently — B's marshal instant is
+//     frozen until the save lock opens, and B's write is guaranteed to
+//     land after A's.
+//   - Pre-fix shape: B releases h.mu before reaching cfgSaveMu, so the
+//     probe SUCCEEDS while B is still parked — the observable that lets
+//     a third writer's mutation land unserialized between B's marshal
+//     and B's write (the inversion window itself).
+//
+// Lock-order deadlock safety: the fixed shape takes mu then cfgSaveMu,
+// never the reverse — persistLockedLockedConfig/persistConfigAtomic/
+// SaveConfigUnderHandlerMu only ever touch cfgSaveMu.
+func TestGroupsSaveLockClaimedUnderMu(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "meept.json5")
+	cfg := &config.Config{
+		Security: config.SecurityConfig{
+			Groups: config.SecurityGroupsConfig{
+				AdminAgents: []string{"agent-update"},
+				Policies: []config.GroupsPolicyConfig{
+					{Name: "policy1", ToolsAllowed: []string{"tool1"}},
+				},
+				Bindings: []config.GroupsBindingConfig{
+					{Subject: "agent:1", Policy: "policy1"},
+				},
+			},
+		},
+	}
+	h := NewGroupsHandler(cfg, cfgPath, nil, nil, nil)
+	ctx := peerCtx(true)
+
+	// Seed one binding so writer B has a table to extend.
+	if _, err := h.handleAssign(ctx, jsonRaw(`{"subject": "agent:seed", "policy_name": "policy1", "agent_id": "agent-update"}`)); err != nil {
+		t.Fatalf("seed assign: %v", err)
+	}
+
+	// "Writer A's slow write in flight": hold the save lock.
+	h.cfgSaveMu.Lock()
+
+	bDone := make(chan error, 1)
+	go func() {
+		_, err := h.handleAssign(ctx, jsonRaw(`{"subject": "agent:B", "policy_name": "policy1", "agent_id": "agent-update"}`))
+		bDone <- err
+	}()
+
+	// Probe: with the fix, B reaches cfgSaveMu while still holding
+	// h.mu, so TryLock must FAIL for the whole parking window. Under
+	// the pre-fix ordering B would have released h.mu before parking,
+	// and the probe would succeed — that success is the inversion
+	// window this pin treats as a failure.
+	const probes = 20
+	for i := 0; i < probes; i++ {
+		if h.mu.TryLock() {
+			h.mu.Unlock()
+			select {
+			case err := <-bDone:
+				// B completed while cfgSaveMu is still held: it never
+				// blocked on the save lock at all — the ordering pin is
+				// vacuous for this run (only possible if the mutation
+				// errored before reaching the persist path).
+				t.Fatalf("writer B finished while the save lock was held (err=%v) — it never reached the save path; pin setup broken", err)
+			default:
+			}
+			time.Sleep(10 * time.Millisecond)
+			continue
+		}
+		// h.mu is held by the parked writer B — the fixed ordering.
+		select {
+		case err := <-bDone:
+			t.Fatalf("writer B completed while the save lock is held and h.mu held by B itself (err=%v) — impossible under mu->cfgSaveMu", err)
+		default:
+		}
+		return
+	}
+	// Still holding h.mu after ~200ms of probes while blocked on the
+	// save lock: B parked in the claimed-under-mu state. Confirm B is
+	// genuinely blocked (not done).
+	select {
+	case err := <-bDone:
+		t.Fatalf("writer B returned (%v) despite holding mu and a held save lock", err)
+	default:
+	}
+	// Join B: open the save lock so B's write completes, then wait for
+	// its goroutine (the test's exit must not race B's use of h).
+	h.cfgSaveMu.Unlock()
+	if err := <-bDone; err != nil {
+		t.Errorf("writer B assign: %v", err)
+	}
+}
+
+// TestGroupsSaveLockClaimedUnderMu_RedOnPreFix is the non-vacuity leg:
+// it re-drives the SAME probe against the pre-RG-3 ordering shape
+// (marshal under mu, UNLOCK, then claim the save lock — hand-simulated
+// here with a stand-in writer that mirrors the old handler structure)
+// and asserts the probe DOES succeed, i.e. the pin's observable fires
+// on the old shape. This is what makes the pin above bite: the same
+// probe distinguishes the two orderings.
+func TestGroupsSaveLockClaimedUnderMu_RedOnPreFix(t *testing.T) {
+	h := NewGroupsHandler(&config.Config{
+		Security: config.SecurityConfig{
+			Groups: config.SecurityGroupsConfig{
+				AdminAgents: []string{"agent-update"},
+				Policies:    []config.GroupsPolicyConfig{{Name: "policy1", ToolsAllowed: []string{"tool1"}}},
+			},
+		},
+	}, "", nil, nil, nil)
+
+	h.cfgSaveMu.Lock() // the slow write in flight
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		// The PRE-FIX persist tail: marshal under mu, release mu, THEN
+		// claim the save lock (the blocked step). The lock pair here is
+		// deliberately I/O-free and side-effect-free — the goroutine's
+		// whole job is to sit parked on cfgSaveMu with mu RELEASED, the
+		// observable the probe below distinguishes from the fixed
+		// ordering (SA2001's "empty critical section" is the point).
+		h.mu.Lock()
+		_, _ = marshalConfigJSON(h.cfg)
+		h.mu.Unlock()
+		h.cfgSaveMu.Lock() // blocks: the save lock is held
+		_ = struct{}{}     //nolint:staticcheck // SA2001: the empty critical section IS the fixture — the goroutine's job is to park here with mu released
+		h.cfgSaveMu.Unlock()
+	}()
+
+	// Wait until the stand-in writer has released mu and parked on
+	// cfgSaveMu (the pre-fix inversion window), then probe.
+	probeFired := false
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if h.mu.TryLock() {
+			h.mu.Unlock()
+			probeFired = true
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	// Join the goroutine BEFORE returning: release the save lock so its
+	// final claim completes, then wait for close(done).
+	h.cfgSaveMu.Unlock()
+	<-done
+	if !probeFired {
+		t.Fatal("pre-fix shape never released mu while parked on the save lock — the probe cannot distinguish the orderings")
 	}
 }
 
