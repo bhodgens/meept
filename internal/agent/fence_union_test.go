@@ -224,6 +224,58 @@ func TestGroupFenceStage_WorkDirPosture(t *testing.T) {
 	}
 }
 
+// TestUnionFence_CheckCommandSessionDecisive pins owner ruling 4a: with
+// BOTH stages armed, the union's CheckCommand verdict is the SESSION
+// stage's alone. A command whose workdir sits in the session root but
+// OUTSIDE every group root is ADMITTED — under the old both-stage
+// posture the group stage's workdir gate denied it even though the
+// session stage (the jail root) allowed it, a double gate the path
+// union never had. The group fs_roots path bounds still deny an
+// out-of-group-root path via CheckPath (the D1 pin above), and the
+// session stage's substitution refusal still binds.
+func TestUnionFence_CheckCommandSessionDecisive(t *testing.T) {
+	sessionRoot := t.TempDir()
+	groupRoot := t.TempDir()
+	outside := t.TempDir()
+
+	factory := newSessionFenceFactory(testLoggerForFence())
+	sessionStage := factory(sessionRoot, false, "")
+	groupStage := groupFenceStageFor(managedRes(groupRoot), "")
+	union, ok := UnionFence(sessionStage, groupStage).(unionFence)
+	if !ok {
+		t.Fatal("UnionFence(session, group) must yield unionFence (both stages armed)")
+	}
+
+	// THE ruling: session-admitted command (workdir == the jail root)
+	// is allowed even though that root is NOT a group fs_root. Old
+	// posture (group CheckCommand consulted): DENIED — non-vacuity.
+	if err := union.CheckCommand("ls", sessionRoot); err != nil {
+		t.Fatalf("session-admitted command denied via the group stage's workdir gate (owner ruling 4a regression): %v", err)
+	}
+	// The session stage's substitution refusal still binds (the session
+	// stage is decisive, not absent).
+	if err := union.CheckCommand("cat $(ls /etc)", sessionRoot); err == nil {
+		t.Fatal("substitution command admitted — session stage must stay decisive")
+	}
+	// Control: the GROUP stage alone would refuse that workdir — proves
+	// the old posture actually denied and the pin is not vacuous.
+	if err := groupStage.(*GroupFenceStage).CheckCommand("ls", sessionRoot); err == nil {
+		t.Fatal("group stage admitted the session-root workdir — non-vacuity control broken")
+	}
+	// The group fs_roots path bounds still apply via CheckPath: a path
+	// outside the session root AND every group root is denied (same
+	// session stage as composeLoopFence arms — the D1 boundary shape).
+	if err := union.CheckPath(filepath.Join(outside, "w.txt"), "write"); err == nil {
+		t.Fatal("outside path allowed — union CheckPath boundary vacuous")
+	}
+	// And an explicit workdir outside BOTH root sets is refused by the
+	// session stage on the command surface too (the jail is decisive,
+	// not permissive).
+	if err := union.CheckCommand("ls", outside); err == nil {
+		t.Fatal("outside workdir admitted — session jail vacuous")
+	}
+}
+
 // TestPathInRoot_NonVacuity sanity-pins the resolved-comparison helpers:
 // ".." traversal stays blocked (Clean) and a plain outside path is denied.
 func TestPathInRoot_NonVacuity(t *testing.T) {
