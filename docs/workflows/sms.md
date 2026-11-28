@@ -122,13 +122,21 @@ degraded sidecar). Nil on every disabled boot.
   allowlist gate is skipped; the volume caps and every other egress gate
   still run, and each out-of-allowlist consent send logs one Warn naming
   the sender. Since the RX2 fixes the bypass lane is ALSO cap-gated
-  fail-closed: with the shipped `max_messages_per_day: 0` default,
-  `SendConsentReply` refuses with `errors.Is`-checkable
+  fail-closed: `SendConsentReply` refuses with `errors.Is`-checkable
   `ErrSendCapExceeded` and one loud Warn naming the knob BEFORE any HTTP
-  POST — set `voice.messaging.max_messages_per_day` to a positive value
-  to arm TCPA-exception egress (admitting exactly that many bypassed
-  sends per UTC day, refusals consuming no budget; normal `SendSMS2`
-  sends keep 0 = unlimited). STOP/START confirmations from UNKNOWN
+  POST — the consent lane arms its day cap from the DEDICATED
+  `voice.messaging.consent_max_per_day` knob (owner ruling 2a,
+  2026-11-27: default 20, small, never unlimited; `0`/absent resolves to
+  the wiring default). The consent client is constructed SEPARATELY from
+  the chain-send client in `contact_wiring.go` — same credentials, own
+  `WithSendCaps(0, consent_max_per_day)`, own `WithConsentReplyBypass`,
+  no shared durable day counter — so chain volume can never starve TCPA
+  confirmations and vice versa (the RX2 shared-budget gap is closed:
+  `max_messages_per_day` no longer gates the consent lane at all).
+  Admitting exactly that many bypassed sends per UTC day; refusals
+  consume no budget and the opt-out STATE write still lands. Normal
+  `SendSMS2` sends on the chain client keep `max_messages_per_day` with
+  0 = unlimited. STOP/START confirmations from UNKNOWN
   numbers are deduped one per sender per 24h (send only — the opt-out
   state write below stays unconditional; known contacts keep the
   record-flag dedupe instead and never consult that throttle; the
@@ -137,11 +145,10 @@ degraded sidecar). Nil on every disabled boot.
   posture.
   Known gaps (accepted at review): STOP from an UNKNOWN number is not
   persisted (no ghost row — the opt-out is lost if the contact is
-  seeded later), HELP auto-replies go to opted-out contacts too, and
-  consent confirmations share the client's cap budget with the
-  contact-chain send lane (`contact_wiring.go` builds one client for
-  both — a confirmation burst can delay/starve chain sends until the
-  day cap resets).
+  seeded later), and HELP auto-replies go to opted-out contacts too.
+  (Former gap, closed by owner ruling 2a: consent confirmations no
+  longer share the chain client's cap budget — the dedicated
+  `consent_max_per_day` client decouples the lanes.)
 - The toggle is a column-scoped `SetMessagingOptOut` UPDATE on the
   contact row (#158): it writes only `messaging_opt_out` (+
   `updated_at`), so it never round-trips a stale full record. A

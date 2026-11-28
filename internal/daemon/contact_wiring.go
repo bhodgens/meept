@@ -30,6 +30,14 @@ const (
 	// consentPendingTTL bounds a pending #132 confirmation: Resolve
 	// drops older entries (lazy expiry in sms.PendingConfirms).
 	consentPendingTTL = 30 * time.Minute
+	// defaultConsentMaxPerDay (owner ruling 2a, 2026-11-27) is the
+	// consent lane's day cap when voice.messaging.consent_max_per_day
+	// is 0/absent. SMALL and never unlimited: the lane skips the M14
+	// recipient allowlist (arbitrary inbound senders), so this cap is
+	// its only volume bound, and an exhausted cap fails CLOSED — the
+	// courtesy confirmation is refused while the durable opt-out state
+	// write still lands (the state write never consults the cap).
+	defaultConsentMaxPerDay = 20
 )
 
 // ContactChainWiring assembles the employee contact chain (leaf 02 T4):
@@ -64,6 +72,17 @@ type ContactChainWiring struct {
 	// allowedNumbers holds the outbound dial allowlist used by targetAllowed.
 	// Set by BuildContactChain from cfg.Voice.AllowedNumbers; nil = fail closed.
 	allowedNumbers []string
+
+	// smsChainClient / smsConsentClient are the two telnyx clients
+	// BuildContactChain constructed (owner ruling 2a): the CHAIN client
+	// backs the contact channel's telnyx_sms attempt (budget:
+	// max_messages_per_call/max_messages_per_day + the shared durable
+	// counter); the CONSENT client backs the TCPA courtesy lane
+	// (budget: consent_max_per_day, bypass-armed, no durable counter).
+	// Read through the *ForTest accessors by the two-client pins; nil
+	// when messaging is disabled or construction failed.
+	smsChainClient   *telnyx.Client
+	smsConsentClient *telnyx.Client
 
 	SMSConfirms *sms.PendingConfirms
 }
@@ -150,6 +169,24 @@ func (w *ContactChainWiring) SetAllowedNumbersForTest(numbers []string) {
 	w.allowedNumbers = append([]string(nil), numbers...)
 }
 
+// ChainClientForTest / ConsentClientForTest expose the two clients
+// BuildContactChain constructed (owner ruling 2a pins): the pins assert
+// the construction split + per-client cap consumption through the REAL
+// wiring. Nil-safe per repo rule.
+func (w *ContactChainWiring) ChainClientForTest() *telnyx.Client {
+	if w == nil {
+		return nil
+	}
+	return w.smsChainClient
+}
+
+func (w *ContactChainWiring) ConsentClientForTest() *telnyx.Client {
+	if w == nil {
+		return nil
+	}
+	return w.smsConsentClient
+}
+
 // AllowedTargetForTest is the hermetic seam for the allowlist predicate.
 // Production callers go through Run; tests pin the normalization here.
 func (w *ContactChainWiring) AllowedTargetForTest(target string) bool {
@@ -231,7 +268,7 @@ func BuildContactChain(cfg *config.Config, w *VoiceWiring, ledger effects.Ledger
 		return nil, fmt.Errorf("contact wiring: store: %w", err)
 	}
 
-	// telnyx_sms client + consent glue (leaf 04/02 hoist): the leaf-12
+	// telnyx_sms clients + consent glue (leaf 04/02 hoist): the leaf-12
 	// attempt (broker key; disabled config = DisabledSMSAttempt refuses
 	// before any HTTP). Leaf 02-send-leg/02: the attempt sends through
 	// SendSMS2 with a per-message webhook_url derived from
@@ -239,12 +276,17 @@ func BuildContactChain(cfg *config.Config, w *VoiceWiring, ledger effects.Ledger
 	// internal/comm/http registers the messaging webhook on. Empty base
 	// -> empty WebhookURL -> the body key is omitted and Telnyx's
 	// account-level webhook applies (D3: disabled-default posture stays
-	// byte-identical). Leaf 04/02 hoists the construction out of the
-	// attempts closure: the SAME client doubles as the consent hook's
-	// DIRECT sender (the TCPA courtesy-confirmation path that bypasses
-	// the D5 opt-out consult — sms_reply_glue.go), so one key
-	// resolution, one client per enabled messaging block.
+	// byte-identical). Owner ruling 2a (2026-11-27) splits the former
+	// single client into TWO over one key resolution: the CHAIN client
+	// below serves the contact channel (its budget is
+	// max_messages_per_call/max_messages_per_day + the shared durable
+	// counter), and the dedicated CONSENT client (WithConsentReplyBypass,
+	// WithSendCaps(0, consent_max_per_day), no durable counter) serves
+	// ONLY the TCPA courtesy confirmations (sms_reply_glue.go) — two
+	// independent budgets so chain volume can never starve consent
+	// confirmations and vice versa.
 	var smsClient *telnyx.Client
+	var consentClient *telnyx.Client
 	var smsConfirms *sms.PendingConfirms
 	if cfg.Voice.Messaging.Enabled {
 		apiKey := ""
@@ -253,38 +295,75 @@ func BuildContactChain(cfg *config.Config, w *VoiceWiring, ledger effects.Ledger
 				apiKey = v
 			}
 		}
-		client, cerr := telnyx.NewClient(telnyxBaseURL(),
-			telnyx.WithAPIKey(apiKey),
-			telnyx.WithProfileID(cfg.Voice.Messaging.ProfileID),
-			telnyx.WithFromNumber(cfg.Voice.Messaging.FromNumber),
-			// Issue #165: arm the outbound egress gates from the operator's
-			// messaging block. Empty allowlist / zero caps keep the legacy
-			// all/unlimited posture and emit the construction warning.
-			telnyx.WithAllowedNumbers(cfg.Voice.Messaging.AllowedNumbers),
-			telnyx.WithSendCaps(cfg.Voice.Messaging.MaxMessagesPerCall, cfg.Voice.Messaging.MaxMessagesPerDay),
-			// Issue #165 follow-up: share the daemon's durable day counter
-			// with the dialer so the per-day SMS cap survives a restart.
-			// Nil (no capped config) keeps the in-process fallback.
-			telnyx.WithDailySendCounter(w.dailyCounter),
-			// M10: this same client doubles as the consent hook's DIRECT
-			// sender (sms_reply_glue.go). TCPA STOP/START/HELP
-			// confirmations go to arbitrary inbound senders the operator
-			// cannot pre-list, so the recipient-allowlist gate must be
-			// skippable for that path: WithConsentReplyBypass exempts ONLY
-			// SendConsentReply from the allowlist (caps and every other
-			// gate unchanged; each bypassed send logs a Warn).
-			telnyx.WithConsentReplyBypass())
+		messagingOpts := func() []telnyx.Option {
+			return []telnyx.Option{
+				telnyx.WithAPIKey(apiKey),
+				telnyx.WithProfileID(cfg.Voice.Messaging.ProfileID),
+				telnyx.WithFromNumber(cfg.Voice.Messaging.FromNumber),
+				// Issue #165: arm the outbound egress gates from the operator's
+				// messaging block. Empty allowlist / zero caps keep the legacy
+				// all/unlimited posture and emit the construction warning.
+				telnyx.WithAllowedNumbers(cfg.Voice.Messaging.AllowedNumbers),
+				// WithSendCaps is NOT in the shared slice: the CHAIN client's
+				// day cap and the CONSENT client's day cap are independent
+				// knobs (owner ruling 2a) — each construction site arms its
+				// own so one lane's exhausted budget can never starve the
+				// other. WithDailySendCounter is likewise per-client: the
+				// scope key is fixed (telnyx.sms_send), so two clients on one
+				// durable counter file would share one budget and defeat the
+				// split.
+				// Issue #165 follow-up: share the daemon's durable day counter
+				// with the dialer so the per-day SMS cap survives a restart.
+				// Nil (no capped config) keeps the in-process fallback.
+			}
+		}
+		// CHAIN client (issue #165 lanes; contact channel telnyx_sms).
+		chainClient, cerr := telnyx.NewClient(telnyxBaseURL(),
+			append(messagingOpts(),
+				telnyx.WithSendCaps(cfg.Voice.Messaging.MaxMessagesPerCall, cfg.Voice.Messaging.MaxMessagesPerDay),
+				telnyx.WithDailySendCounter(w.dailyCounter),
+			)...)
 		if cerr != nil {
 			log.Warn("contact wiring: telnyx messaging client failed; sms channel skipped", "error", cerr)
 		} else {
-			smsClient = client
+			smsClient = chainClient
 			smsConfirms = sms.NewPendingConfirms(nil, consentPendingTTL)
+			// CONSENT client (owner ruling 2a, 2026-11-27): the TCPA
+			// STOP/START/HELP courtesy lane gets its OWN client — same
+			// credentials and messaging block, but its budget is the
+			// dedicated consent_max_per_day knob (default 20, never
+			// unlimited) instead of the chain client's max_messages_per_day.
+			// The allowlist bypass stays (M10: consent senders are arbitrary
+			// inbound numbers the operator cannot pre-list — that is this
+			// lane's job); caps and every other gate still run, and a
+			// bypassed send still consumes THIS client's consent budget.
+			// The durable counter is deliberately NOT shared (fixed scope
+			// key would fuse the two budgets): the consent cap restarts
+			// in-process, the conservative posture for a courtesy lane.
+			consentMax := cfg.Voice.Messaging.ConsentMaxPerDay
+			if consentMax <= 0 {
+				consentMax = defaultConsentMaxPerDay
+			}
+			cClient, ccerr := telnyx.NewClient(telnyxBaseURL(),
+				append(messagingOpts(),
+					// Chain client keeps WithSendCaps(MaxMessagesPerCall,
+					// MaxMessagesPerDay); the consent lane never touches that
+					// budget. Its per-call cap stays 0 (unlimited): one
+					// inbound webhook leg sends at most one confirmation.
+					telnyx.WithSendCaps(0, consentMax),
+					telnyx.WithConsentReplyBypass(),
+				)...)
+			if ccerr != nil {
+				log.Warn("contact wiring: telnyx consent client failed; consent confirmations disabled", "error", ccerr)
+			} else {
+				consentClient = cClient
+			}
 			// Consent reply glue (leaf 04/02): build the production
 			// ReplyHook over the chain's live parts (ONE contacts.db
-			// handle, the hoisted sender client, the wiring's bus) and
-			// late-arm it through the slot the armed OnInbound closure
-			// reads per event — same D6 timing as setSMSAttempt: the
-			// chain is built AFTER WireVoice returns. Empty StopReply
+			// handle, the DEDICATED consent sender client, the wiring's
+			// bus) and late-arm it through the slot the armed OnInbound
+			// closure reads per event — same D6 timing as setSMSAttempt:
+			// the chain is built AFTER WireVoice returns. Empty StopReply
 			// falls back to the sms-pkg wording defaults; empty
 			// HelpReply keeps HELP silent (the hook's own guards).
 			// Arming is INDEPENDENT of inbound_enabled at the hook
@@ -293,7 +372,7 @@ func BuildContactChain(cfg *config.Config, w *VoiceWiring, ledger effects.Ledger
 			// messaging block is inert until the D3 switch opens.
 			w.setConsentReplyHook(newConsentReplyHook(consentReplyDeps{
 				Contacts:     store,
-				Sender:       client,
+				Sender:       consentClient,
 				Bus:          w.bus,
 				HelpThrottle: voicetelnyx.NewNonceStore(consentHelpWindow, consentHelpMax),
 				// R3-1 fix (bughunt 2026-11-27): the same 24h NonceStore
@@ -309,7 +388,8 @@ func BuildContactChain(cfg *config.Config, w *VoiceWiring, ledger effects.Ledger
 				Logger:            log,
 			}))
 			log.Info("contact wiring: consent reply hook armed",
-				"inbound_enabled", cfg.Voice.Messaging.InboundEnabled)
+				"inbound_enabled", cfg.Voice.Messaging.InboundEnabled,
+				"consent_max_per_day", consentMax)
 		}
 	}
 
@@ -371,10 +451,12 @@ func BuildContactChain(cfg *config.Config, w *VoiceWiring, ledger effects.Ledger
 		runner = runner.WithSinks(contact.ChainSinks{Effects: ledger, Audit: audit})
 	}
 	return &ContactChainWiring{
-		Store:          store,
-		Runner:         runner,
-		SMSConfirms:    smsConfirms,
-		allowedNumbers: cfg.Voice.AllowedNumbers,
+		Store:            store,
+		Runner:           runner,
+		SMSConfirms:      smsConfirms,
+		allowedNumbers:   cfg.Voice.AllowedNumbers,
+		smsChainClient:   smsClient,
+		smsConsentClient: consentClient,
 	}, nil
 }
 
