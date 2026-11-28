@@ -34,13 +34,16 @@ func httptestServerForStub(t *testing.T, stub *send2Stub) *httptest.Server {
 }
 
 // newBypassClient builds a bypass-enabled client against an httptest stub
-// with an EMPTY allowlist (the shipped operator default under M14).
+// with an EMPTY allowlist (the shipped operator default under M14) and a
+// positive per-day cap — the armed posture the M10 pins assume (since the
+// R3-1 fail-closed cap fix, a bypass lane with maxPerDay=0 refuses).
 func newBypassClient(t *testing.T, srvURL string, logs *bytes.Buffer) *Client {
 	t.Helper()
 	c, err := NewClient(srvURL,
 		WithAPIKey("test-key"),
 		WithProfileID(send2Profile),
 		WithFromNumber(send2From),
+		WithSendCaps(0, 200),
 		WithConsentReplyBypass(),
 		WithMessagingLogger(slog.New(slog.NewTextHandler(logs, nil))))
 	if err != nil {
@@ -155,7 +158,7 @@ func TestM10BypassStillConsumesCapBudget(t *testing.T) {
 		WithProfileID(send2Profile),
 		WithFromNumber(send2From),
 		WithAllowedNumbers([]string{validSend2Req().To}), // allowlisted: isolate the cap
-		WithSendCaps(1, 0),
+		WithSendCaps(1, 200),
 		WithConsentReplyBypass(),
 		WithMessagingLogger(slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil))))
 	if err != nil {
@@ -167,5 +170,93 @@ func TestM10BypassStillConsumesCapBudget(t *testing.T) {
 	_, err = c.SendConsentReply(context.Background(), validSend2Req(), "stop")
 	if !errors.Is(err, ErrSendCapExceeded) {
 		t.Fatalf("second capped consent reply err = %v; want ErrSendCapExceeded (cap NOT bypassed)", err)
+	}
+}
+
+// TestM10BypassUnlimitedDayCapRefused is the R3-1 fail-closed cap pin
+// (bughunt 2026-11-27): a bypass-enabled client with maxPerDay=0 (the
+// shipped "0 = unlimited" default) REFUSES the consent send before any
+// HTTP POST with a loud Warn — the allowlist-exempt lane must never run
+// on an unbounded day budget.
+func TestM10BypassUnlimitedDayCapRefused(t *testing.T) {
+	stub := &send2Stub{}
+	srv := httptestServerForStub(t, stub)
+	var logs bytes.Buffer
+	c, err := NewClient(srv.URL,
+		WithAPIKey("test-key"),
+		WithProfileID(send2Profile),
+		WithFromNumber(send2From),
+		WithConsentReplyBypass(), // NO WithSendCaps: maxPerDay stays 0 = unlimited
+		WithMessagingLogger(slog.New(slog.NewTextHandler(&logs, nil))))
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	_, err = c.SendConsentReply(context.Background(), validSend2Req(), "stop")
+	if !errors.Is(err, ErrSendCapExceeded) {
+		t.Fatalf("bypass send with unlimited day cap err = %v; want ErrSendCapExceeded (fail-closed)", err)
+	}
+	if hits := stub.hitCount(); hits != 0 {
+		t.Fatalf("stub POSTs for refused bypass send = %d; want 0 (refusal before dial)", hits)
+	}
+	if warn := logs.String(); !strings.Contains(warn, "bypass lane requires an armed per-day cap") {
+		t.Errorf("fail-closed refusal Warn missing from logs: %s", warn)
+	}
+}
+
+// TestM10BypassArmedDayCapConsumesBudget pins the armed half: with a
+// positive maxPerDay the bypass lane sends normally and the day cap
+// admits exactly that many bypassed sends before refusing.
+func TestM10BypassArmedDayCapConsumesBudget(t *testing.T) {
+	stub := &send2Stub{}
+	srv := httptestServerForStub(t, stub)
+	c, err := NewClient(srv.URL,
+		WithAPIKey("test-key"),
+		WithProfileID(send2Profile),
+		WithFromNumber(send2From),
+		WithSendCaps(0, 2),
+		WithConsentReplyBypass(),
+		WithMessagingLogger(slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil))))
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	for i := 0; i < 2; i++ {
+		if _, err := c.SendConsentReply(context.Background(), validSend2Req(), "stop"); err != nil {
+			t.Fatalf("bypassed send %d with armed day cap: %v; want delivered", i+1, err)
+		}
+	}
+	if hits := stub.hitCount(); hits != 2 {
+		t.Fatalf("stub POSTs after two armed-cap sends = %d; want 2", hits)
+	}
+	_, err = c.SendConsentReply(context.Background(), validSend2Req(), "stop")
+	if !errors.Is(err, ErrSendCapExceeded) {
+		t.Fatalf("third bypassed send err = %v; want ErrSendCapExceeded (day cap admits exactly 2)", err)
+	}
+	if hits := stub.hitCount(); hits != 2 {
+		t.Fatalf("stub POSTs after refused third send = %d; want 2 (refusal consumes no budget)", hits)
+	}
+}
+
+// TestM10UnlimitedDayCapSendSMS2Unchanged pins the lane scoping: the
+// fail-closed refusal is BYPASS-LANE ONLY — the same unlimited-cap
+// client with an explicit allowlist keeps sending normally through
+// SendSMS2 (0 = unlimited stays backward compatible for allowlisted
+// sends).
+func TestM10UnlimitedDayCapSendSMS2Unchanged(t *testing.T) {
+	stub := &send2Stub{}
+	srv := httptestServerForStub(t, stub)
+	c, err := NewClient(srv.URL,
+		WithAPIKey("test-key"),
+		WithProfileID(send2Profile),
+		WithFromNumber(send2From),
+		WithAllowedNumbers([]string{validSend2Req().To}), // allowlisted: no bypass, no refusal
+		WithMessagingLogger(slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil))))
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	if _, err := c.SendSMS2(context.Background(), validSend2Req()); err != nil {
+		t.Fatalf("SendSMS2 with unlimited day cap err = %v; want delivered (legacy 0=unlimited unchanged)", err)
+	}
+	if hits := stub.hitCount(); hits != 1 {
+		t.Fatalf("stub POSTs for unlimited-cap SendSMS2 = %d; want 1", hits)
 	}
 }
