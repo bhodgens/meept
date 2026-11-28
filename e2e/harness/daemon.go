@@ -178,11 +178,14 @@ func WithExtraEnv(env map[string]string) StartOption {
 }
 
 // harnessFenceEnabled is the fence posture the sandbox daemon boots with
-// (bughunt 2026-11-27 F2): the product default flipped to true in
-// DefaultConfig (e3a8a3e8, the #138 session jail) but no e2e suite
+// (bughunt 2026-11-27 F2; RG-7/R3-5): the product default flipped to true
+// in DefaultConfig (e3a8a3e8, the #138 session jail) but no e2e suite
 // exercised any tool under the jail — the harness hardcoded false, so the
 // fence-on path (including the H2/H3/M3/M4 shell arm fixes) had zero e2e
-// coverage. Override per suite with WithConfigOverlay{"projects.fence_enabled":
+// coverage. The knob renders security.fence_enabled — the key the daemon
+// actually arms from (five sites in components.go); the original
+// projects.fence_enabled key has ZERO production readers (RG-7) and was
+// a placebo. Override per suite with WithConfigOverlay{"security.fence_enabled":
 // true}; suites whose scripts assume the fence-off posture override to
 // false explicitly. Default here stays FALSE (config-knob only — flipping
 // the harness default is a product decision, not a fix-wave change).
@@ -311,11 +314,11 @@ func (s *Stack) writeConfigs(sc *startConfig) {
     "enabled": true,
     "base_dir": %q,
     "auto_detect": false,
-    "fence_enabled": %t,
   },
   "security": {
     "audit_db_path": %q,
     "allowed_paths": [%q],
+    "fence_enabled": %t,
   },
   "multiagent": {
     "enabled": true,
@@ -330,9 +333,9 @@ func (s *Stack) writeConfigs(sc *startConfig) {
 		filepath.Join(s.StateDir, "tls", "key.pem"),
 		filepath.Join(s.StateDir, "memory"),
 		filepath.Join(s.StateDir, "projects"),
-		harnessFenceEnabled,
 		filepath.Join(s.StateDir, "audit.db"),
 		workGlob,
+		harnessFenceEnabled,
 	)
 
 	// The harness always parses, injects its default posture, and
