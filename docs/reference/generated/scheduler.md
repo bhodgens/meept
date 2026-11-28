@@ -625,6 +625,19 @@ JobDependencies holds dependencies for extended job types.
 	    // the fence check is skipped (fail-open logged, matching the daemon's
 	    // nil-checker posture) — never judged against an implicit ".".
 	    FenceSessionRoot string
+	    // FenceFactory mints a PER-JOB fence from the job's own persisted
+	    // session root (owner ruling 3b, the F15 handoff item 1). It is
+	    // consulted by NewShellJobWithDeps only when deps.Fence is nil and the
+	    // config is a shell job with a non-empty ShellConfig.SessionRoot — the
+	    // root schedule_create/cron_create stamped at creation time. The
+	    // factory's non-nil result arms BOTH the job's fence and its fenceRoot
+	    // (the implicit-cwd + cmd.Dir source), so a job fires fenced against
+	    // its CREATOR's root even though the daemon boots jobDeps once with no
+	    // per-job root. A factory nil/empty-root result keeps the legacy
+	    // unfenced posture (pre-existing rows carry an empty SessionRoot and
+	    // stay byte-identical). Fence (fixed fence + root) wins when both are
+	    // set: standalone callers arm directly, the daemon arms via factory.
+	    FenceFactory func(sessionRoot string) JobFence
 	    // ResultSink receives settled shell-job execution results (the result
 	    // lane). Nil skips the lane.
 	    ResultSink ResultSink
@@ -1420,6 +1433,8 @@ NewShellJob creates a new shell job. The bus\-only form leaves the guard, fence 
 
 NewShellJobWithDeps is NewShellJob with the execution\-time guard and result sink wired from JobDependencies. deps.Fence \(with deps.FenceSessionRoot\) additionally arms the execution\-time session fence: nil keeps the legacy unfenced posture byte\-identical.
 
+When deps.Fence is unset, deps.FenceFactory is consulted against the job's persisted ShellConfig.SessionRoot \(owner ruling 3b\): a non\-nil mint arms the fence AND the fenceRoot for this job alone — the execution\-time half of the creation\-time session\-root stamp. No SessionRoot \(pre\-existing rows\), no factory, or a nil mint keeps the legacy posture.
+
 <a name="ShellJob.Execute"></a>
 ### func \(\*ShellJob\) Execute
 
@@ -1453,6 +1468,14 @@ ShellJobConfig holds configuration for shell jobs.
 	    // ignores a mismatched field (warn-logged), so a persisted row cannot
 	    // present "echo harmless" to the guard while "evil" executes.
 	    GuardCommand string `json:"guard_command,omitempty"`
+	    // SessionRoot is the creating session's resolved working directory,
+	    // stamped by schedule_create/cron_create at creation time (owner
+	    // ruling 3b). The daemon's JobDependencies.FenceFactory consults it to
+	    // arm the execution-time session fence rooted at the job's OWN root —
+	    // the creator's directory, never the daemon CWD. Empty (every row
+	    // persisted before this field existed) keeps the legacy unfenced
+	    // posture byte-identical: no fence input, no judgment.
+	    SessionRoot string `json:"session_root,omitempty"`
 	}
 
 <a name="Store"></a>
