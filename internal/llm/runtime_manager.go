@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"net/url"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -765,14 +767,29 @@ type RuntimeStatus struct {
 	ProcessGroup string   `json:"process_group,omitempty"`
 	InUseModels  []string `json:"in_use_models,omitempty"`
 	WouldStart   bool     `json:"would_start"`
+	// RunningModels carries the model ids the llama-swap proxy currently
+	// has running (GET /running), populated ONLY for the swap endpoint
+	// (C4). Every other endpoint leaves it nil; a /running fetch error
+	// degrades to an EMPTY list — status never fails.
+	RunningModels []string `json:"running_models,omitempty"`
+}
+
+// swapStatusFetch records one pending GET /running for a swap endpoint's
+// status entry: the statuses slice index and the base URL resolved while
+// m.mu was held (the fetch itself runs after the unlock — no I/O under
+// the mutex).
+type swapStatusFetch struct {
+	statusIdx   int
+	endpointKey string
+	baseURL     string
 }
 
 // Status returns the status of all registered runtimes.
 func (m *RuntimeManager) Status() []RuntimeStatus {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 
 	var statuses []RuntimeStatus
+	var swapFetches []swapStatusFetch
 	for providerID, cfg := range m.configs {
 		status := RuntimeStatus{
 			ProviderID: providerID,
@@ -793,7 +810,23 @@ func (m *RuntimeManager) Status() []RuntimeStatus {
 		}
 		status.InUseModels = m.providerInUseModelsLocked(providerID, cfg)
 		status.WouldStart = len(status.InUseModels) > 0 && cfg.AutoStart
+		// Swap endpoint (C4): the status surface gains the proxy's live
+		// model list from GET /running. The /running fetch does network
+		// I/O and must NOT run under m.mu (mutex-scope rule) — record the
+		// fetch (index + base URL resolved under this lock) and run it
+		// after the unlock below.
+		if m.IsSwapEndpoint(endpointKey) {
+			f := swapStatusFetch{statusIdx: len(statuses), endpointKey: endpointKey}
+			if ep, ok := m.endpoints[endpointKey]; ok && ep != nil && ep.hc != nil {
+				f.baseURL = ep.hc.baseURL
+			}
+			swapFetches = append(swapFetches, f)
+		}
 		statuses = append(statuses, status)
+	}
+	m.mu.Unlock()
+	for _, f := range swapFetches {
+		statuses[f.statusIdx].RunningModels = m.swapRunningModelsFrom(f.endpointKey, f.baseURL)
 	}
 	return statuses
 }
@@ -801,10 +834,10 @@ func (m *RuntimeManager) Status() []RuntimeStatus {
 // StatusForProvider returns the status of a specific provider.
 func (m *RuntimeManager) StatusForProvider(providerID string) (RuntimeStatus, bool) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 
 	cfg, ok := m.configs[providerID]
 	if !ok {
+		m.mu.Unlock()
 		return RuntimeStatus{}, false
 	}
 
@@ -827,6 +860,19 @@ func (m *RuntimeManager) StatusForProvider(providerID string) (RuntimeStatus, bo
 	}
 	status.InUseModels = m.providerInUseModelsLocked(providerID, cfg)
 	status.WouldStart = len(status.InUseModels) > 0 && cfg.AutoStart
+	// Swap endpoint (C4): same /running population as Status(). The fetch
+	// runs AFTER m.mu releases (network I/O must not hold the lock) —
+	// resolve the base URL here, fetch below.
+	swapBase := ""
+	if m.IsSwapEndpoint(endpointKey) {
+		if ep, ok := m.endpoints[endpointKey]; ok && ep != nil && ep.hc != nil {
+			swapBase = ep.hc.baseURL
+		}
+	}
+	m.mu.Unlock()
+	if swapBase != "" {
+		status.RunningModels = m.swapRunningModelsFrom(endpointKey, swapBase)
+	}
 	return status, true
 }
 
@@ -928,6 +974,13 @@ func (m *RuntimeManager) StartProvider(ctx context.Context, providerID string) e
 }
 
 // StopProvider stops a specific provider's runtime (and the shared subprocess).
+//
+// SWAP MAPPING (llama-swap-runtime C4): a provider served by the llama-swap
+// proxy endpoint never gets a process stop — the swap child hosts EVERY
+// registered model, so killing it would take the whole proxy down. Stopping
+// such a provider maps to POST /api/models/unload/<model_id> against the
+// proxy (model id = the first registered key), and the swap process itself
+// keeps running.
 func (m *RuntimeManager) StopProvider(ctx context.Context, providerID string) error {
 	m.mu.Lock()
 	cfg, ok := m.configs[providerID]
@@ -939,10 +992,23 @@ func (m *RuntimeManager) StopProvider(ctx context.Context, providerID string) er
 	if endpointKey == "" {
 		endpointKey = m.providerEndpoint[providerID]
 	}
+	isSwap := m.IsSwapEndpoint(endpointKey)
+	swapModel := ""
+	if isSwap {
+		swapModel = m.swapModelTargetLocked(endpointKey)
+	}
 	ep, ok := m.endpoints[endpointKey]
 	m.mu.Unlock()
 	if !ok {
 		return fmt.Errorf("no endpoint process for provider %s", providerID)
+	}
+	if isSwap {
+		if swapModel == "" {
+			m.logger.Warn("runtime stop on a swap provider found no registered model ids; leaving the proxy running",
+				"provider", providerID, "endpoint_key", endpointKey)
+			return nil
+		}
+		return m.unloadSwapModel(ctx, endpointKey, swapModel)
 	}
 
 	m.logger.Info("Stopping runtime", "provider", providerID, "endpoint_key", endpointKey)
@@ -954,6 +1020,34 @@ func (m *RuntimeManager) StopProvider(ctx context.Context, providerID string) er
 	if ep.hc != nil {
 		ep.hc.Stop()
 	}
+	return nil
+}
+
+// unloadSwapModel POSTs the proxy's unload route for one model id
+// (POST <proxy>/api/models/unload/<model_id>). The swap process keeps
+// running; the model's upstream llama-server is what stops.
+func (m *RuntimeManager) unloadSwapModel(ctx context.Context, endpointKey, modelID string) error {
+	baseURL, ok := m.EndpointBaseURLForEndpoint(endpointKey)
+	if !ok || baseURL == "" {
+		return fmt.Errorf("llama-swap endpoint %s has no registered base URL", endpointKey)
+	}
+	url := strings.TrimRight(baseURL, "/") + "/api/models/unload/" + modelID
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, nil)
+	if err != nil {
+		return fmt.Errorf("build swap unload request: %w", err)
+	}
+	client := &http.Client{Timeout: swapRunningTimeout}
+	resp, err := client.Do(req)
+	if err != nil {
+		return fmt.Errorf("swap unload %s: %w", modelID, err)
+	}
+	if cErr := resp.Body.Close(); cErr != nil {
+		m.logger.Debug("llama-swap unload response close failed", "model_id", modelID, "error", cErr)
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("swap unload %s: status %d", modelID, resp.StatusCode)
+	}
+	m.logger.Info("llama-swap model unloaded", "endpoint_key", endpointKey, "model_id", modelID)
 	return nil
 }
 

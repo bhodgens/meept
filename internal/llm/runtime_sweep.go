@@ -807,7 +807,28 @@ func (m *RuntimeManager) SweepOrphanRuntimes(waitAfterTerm time.Duration, record
 	for _, pid := range confirmed {
 		m.removePIDFileForPid(endpointOf[pid], pid)
 	}
+	// Widened pass (llama-swap-runtime orchestrator Notes decision): reap
+	// llama-swap's own upstream leftovers — ppid==1 llama-server/mlx_lm on
+	// ports 5800-5899 — but ONLY when the llama-swap pid file names a dead
+	// pid (a live proxy reaps its children itself). Confirmed pids ride the
+	// same return so callers report real counts.
+	confirmed = append(confirmed, m.reapSwapOrphans(waitAfterTerm)...)
 	return confirmed
+}
+
+// reapSwapOrphans is the widened-sweep reap half: detect via
+// FindSwapOrphanRuntimes (pid-file gate inside), re-validate and signal via
+// the shared ReapRuntimeProcesses, and return the confirmed-gone pids.
+func (m *RuntimeManager) reapSwapOrphans(waitAfterTerm time.Duration) []int {
+	orphans, err := FindSwapOrphanRuntimes(SwapOrphanSweepPIDFile(), m.listRuntimeProcesses())
+	if err != nil {
+		m.logger.Debug("llama-swap orphan sweep: process scan unavailable; skipping", "error", err)
+		return nil
+	}
+	if len(orphans) == 0 {
+		return nil
+	}
+	return ReapRuntimeProcesses(orphans, waitAfterTerm, m.listRuntimeProcesses(), m.signalRuntime, m.logger)
 }
 
 // hasLiveOwnerAmong reports whether any candidate endpoint whose spawn command
@@ -1005,4 +1026,174 @@ func SweepStaleSpawnRecords(cfgs []*RuntimeConfig, records []SpawnRecord, maxAge
 		pids = append(pids, r.PID)
 	}
 	return pids
+}
+
+// --- llama-swap orphan-sweep widening (llama-swap-runtime tree, 02-daemon-
+// integration leaf 02, orchestrator Notes decision) ---
+//
+// A llama-server or mlx_lm server spawned BY llama-swap is invisible to the
+// config-matching sweep above: its command line matches no meept endpoint
+// spawn_command (llama-swap composes it from its own YAML). Under normal
+// operation that is fine — llama-swap SIGTERMs its upstream children when it
+// exits. The hole is the HARD kill (SIGKILL, crash): the upstreams re-parent
+// to init (ppid==1), each still holds a full model in memory and a port in
+// the swap port range, and nothing ever reaps them.
+//
+// The orchestrator's recorded decision widens the sweep by exactly one
+// predicate, and this file implements it NARROW:
+//
+//	reap a ppid==1 llama-server/mlx_lm process bound to a port in
+//	5800-5899 ONLY when the llama-swap pid file exists AND the pid it
+//	names is verifiably dead; NEVER when that pid is alive.
+//
+// Every guard is load-bearing:
+//   - the pid file must EXIST (no swap proxy was ever registered -> these
+//     ports belong to somebody else entirely);
+//   - the recorded pid must be DEAD (a live proxy owns its children and
+//     reaps them itself — killing them under it would break a working
+//     install);
+//   - the binary name must be llama-server or mlx_lm (command-line match
+//     required by the decision — never an unrelated listener);
+//   - the port must be inside 5800-5899 (the meept swap range; a model
+//     server on any other port is not ours to judge).
+//
+// The detection is report-only; reaping goes through the shared
+// ReapRuntimeProcesses (re-validation before every signal, SIGTERM then
+// SIGKILL, confirmed-gone reporting) so the widened path can never do
+// anything the narrow path could not.
+
+// swapSweepPortMin and swapSweepPortMax bound the llama-swap upstream port
+// range (orchestrator Notes: 5800-5899).
+const (
+	swapSweepPortMin = 5800
+	swapSweepPortMax = 5899
+)
+
+// SwapOrphanSweepPIDFile is the pid file path the widened sweep consults.
+// The daemon's llama-swap registration writes its proxy pid exactly here
+// (internal/daemon/llamaswap_registration.go), so the sweep reads the same
+// file the spawn maintains. internal/llm cannot import internal/config
+// (import cycle via the daemon graph), so the path is composed with os.UserHomeDir
+// semantics matching config.MeeptPath: $MEEPT_HOME else ~/.meept.
+func SwapOrphanSweepPIDFile() string {
+	base := os.Getenv("MEEPT_HOME")
+	if base == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return filepath.Join(os.TempDir(), ".meept-missing-home", "run", "llama-swap.pid")
+		}
+		base = filepath.Join(home, ".meept")
+	}
+	return filepath.Join(base, "run", "llama-swap.pid")
+}
+
+// swapOrphanCandidates returns the ppid==1 llama-server/mlx_lm processes
+// listening inside the swap port range, from the given process table. A
+// process with NO discoverable port is never a candidate (detection needs
+// the port to prove the range bound).
+func swapOrphanCandidates(procs []RuntimeProcInfo) []RuntimeProcInfo {
+	var out []RuntimeProcInfo
+	for _, p := range procs {
+		if p.PPID != 1 || !isSwapOrphanBinary(p.Command) {
+			continue
+		}
+		if port, ok := swapOrphanPort(p.Command); ok && port >= swapSweepPortMin && port <= swapSweepPortMax {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// isSwapOrphanBinary reports whether the command line's binary is one of the
+// llama-swap upstream server shapes (llama-server, mlx_lm.server / mlx_lm).
+// Basename match — a full path like /opt/bin/llama-server is the same binary.
+func isSwapOrphanBinary(command string) bool {
+	fields := strings.Fields(command)
+	if len(fields) == 0 {
+		return false
+	}
+	base := filepath.Base(fields[0])
+	switch base {
+	case "llama-server", "mlx_lm.server", "mlx_lm":
+		return true
+	}
+	return false
+}
+
+// swapOrphanPort extracts the listening port from an upstream command line:
+// --port N / --port=N (llama-server) or --port N (mlx_lm). No port flag ->
+// not discoverable -> never a candidate.
+func swapOrphanPort(command string) (int, bool) {
+	fields := strings.Fields(command)
+	for i, f := range fields {
+		if f == "--port" && i+1 < len(fields) {
+			return parseSwapPort(fields[i+1])
+		}
+		if strings.HasPrefix(f, "--port=") {
+			return parseSwapPort(strings.TrimPrefix(f, "--port="))
+		}
+	}
+	return 0, false
+}
+
+// parseSwapPort parses a port token.
+func parseSwapPort(token string) (int, bool) {
+	p, err := strconv.Atoi(token)
+	if err != nil || p <= 0 || p > 65535 {
+		return 0, false
+	}
+	return p, true
+}
+
+// swapPIDFileDead reads the llama-swap pid file and reports whether it
+// EXISTS and names a verifiably DEAD pid. The three verdicts the caller
+// needs collapse here: (false, "") = no pid file (never sweep), (false,
+// reason) = file exists but its pid is ALIVE (never sweep), (true, "") =
+// the proxy is gone and its upstreams are leftovers.
+func swapPIDFileDead(pidFile string) (bool, string) {
+	if pidFile == "" {
+		return false, "no pid file configured"
+	}
+	pid, err := ParsePIDFile(pidFile)
+	if err != nil {
+		return false, "pid file unreadable: " + err.Error()
+	}
+	if processAlive(pid) {
+		return false, fmt.Sprintf("llama-swap pid %d is alive; its upstreams are its own to manage", pid)
+	}
+	return true, ""
+}
+
+// FindSwapOrphanRuntimes implements the widened detection (report-only, the
+// same posture as FindOrphanRuntimes): ppid==1 llama-server/mlx_lm on ports
+// 5800-5899, gated by the llama-swap pid file existing AND naming a dead
+// pid. pidFile is a parameter so tests can pin every polarity; production
+// callers pass SwapOrphanSweepPIDFile().
+func FindSwapOrphanRuntimes(pidFile string, list RuntimeProcLister) ([]OrphanRuntime, error) {
+	dead, reason := swapPIDFileDead(pidFile)
+	if !dead {
+		if list != nil {
+			// Log WHY the widened sweep stood down at Debug: either there
+			// is nothing to do (no pid file) or the proxy is alive and
+			// owns its children. Never an error.
+			slog.Debug("llama-swap orphan sweep: standing down", "reason", reason)
+		}
+		return nil, nil
+	}
+	if list == nil {
+		list = ListRuntimeProcesses
+	}
+	procs, err := list()
+	if err != nil {
+		return nil, err
+	}
+	var orphans []OrphanRuntime
+	for _, p := range swapOrphanCandidates(procs) {
+		orphans = append(orphans, OrphanRuntime{
+			EndpointKey: "llama-swap-upstream",
+			PID:         p.PID,
+			Command:     p.Command,
+		})
+	}
+	return orphans, nil
 }

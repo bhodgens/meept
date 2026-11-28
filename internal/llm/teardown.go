@@ -200,6 +200,18 @@ type LlamaServerTeardown struct {
 	timeout time.Duration
 	client  *http.Client
 	logger  *slog.Logger
+	// swapDetector classifies the llama-swap proxy endpoint. The concrete
+	// *RuntimeManager implements it via RegisterSwapEndpoint/IsSwapEndpoint
+	// (llama-swap-runtime tree, contract C7); kept as an interface so tests
+	// and future adapters can stand in.
+	swapDetector swapEndpointDetector
+}
+
+// swapEndpointDetector is the swap-marker seam consumed by the erase path:
+// IsSwapEndpoint(endpointKey) reports whether the key is the llama-swap
+// proxy endpoint whose erase must route through /upstream/<model_id>/.
+type swapEndpointDetector interface {
+	IsSwapEndpoint(endpointKey string) bool
 }
 
 // NewLlamaServerTeardown builds the llama-server teardown adapter.
@@ -213,11 +225,12 @@ func NewLlamaServerTeardown(manager *RuntimeManager, endpointsFn func() map[stri
 		timeout = 5 * time.Second
 	}
 	return &LlamaServerTeardown{
-		manager:     manager,
-		endpointsFn: endpointsFn,
-		timeout:     timeout,
-		client:      &http.Client{Timeout: timeout},
-		logger:      logger,
+		manager:      manager,
+		endpointsFn:  endpointsFn,
+		timeout:      timeout,
+		client:       &http.Client{Timeout: timeout},
+		logger:       logger,
+		swapDetector: manager,
 	}
 }
 
@@ -304,6 +317,15 @@ func (t *LlamaServerTeardown) erase(ctx context.Context, sessionID, endpointKey 
 			"session_id", sessionID,
 			"endpoint_key", endpointKey)
 		return nil
+	}
+	// SWAP BRANCH (llama-swap-runtime C4): the endpoint marked as the
+	// llama-swap proxy erases through the /upstream/<model_id>/ passthrough
+	// with its own model resolution, 404 fallback, and skip semantics. The
+	// /v1 strip below is a DIRECT llama-server concern (versioned provider
+	// baseURL) and must not touch this route — the swap path is a root-level
+	// passthrough route on the proxy.
+	if t.swapDetector != nil && t.swapDetector.IsSwapEndpoint(endpointKey) {
+		return t.eraseSwap(ctx, sessionID, endpointKey, baseURL)
 	}
 	// The provider baseURL carries the OpenAI-compatible version prefix
 	// ("/v1") meept's chat clients need; llama-server's slot route lives at
