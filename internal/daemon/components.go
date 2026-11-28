@@ -7087,6 +7087,15 @@ func (c *Components) Start(ctx context.Context) error {
 			// executor can be wired (e.g. no AgentLoop), GoalLoop.Execute
 			// returns a clear "no executor" error and tier-1 employees
 			// surface that at Decide time.
+			//
+			// Regression RG-1 (2026-11-27 wave): the goal-loop lane must
+			// chain the SAME per-session fence factory the chat/dispatch/
+			// step-job/manager sites mint through (single-factory rule) —
+			// without it employeeTurnClone's fence arm is dead on this lane
+			// and employee goal-loop clones run on the template's glob-only
+			// checker. The closure captures the same cfg.Security values the
+			// five sibling sites capture; the gate stays behind
+			// FenceEnabled so fence-off postures are byte-identical.
 			var executor bot.BotExecutor
 			if c.AgentLoop != nil {
 				executor = &agentLoopBotExecutorAdapter{
@@ -7094,6 +7103,13 @@ func (c *Components) Start(ctx context.Context) error {
 					botMgr:    c.BotManager,
 					logger:    c.Logger.With("component", "employee-executor"),
 					sessions:  c.SessionStore,
+				}
+				if c.Config != nil && c.Config.Security.FenceEnabled {
+					executorFenceAllowRead := c.Config.Security.FenceAllowRead
+					executor.(*agentLoopBotExecutorAdapter).WithEmployeeFenceFactory(
+						func(rootPath string, noFence bool, sessionID string) security.FenceStage {
+							return agent.NewSessionFenceStage(rootPath, executorFenceAllowRead, noFence, sessionID, c.Logger)
+						})
 				}
 			}
 
