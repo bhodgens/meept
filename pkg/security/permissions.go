@@ -763,7 +763,16 @@ func (pc *PermissionChecker) CheckPermissionForAgent(action string, details map[
 			// outside the boundary. The tool's arg names differ from the
 			// shell tool's: working_dir (not workdir), command (required,
 			// but guarded anyway so a missing key still fences the path).
+			// RG-12-alias (regression review R7): mirror the H2 shell
+			// arm's dual-key read (permissions.go shell_execute, lines
+			// ~742-748) — "workdir" is the legacy/test alias some
+			// callers set; reading only working_dir let an alias-only
+			// job_start slip the path check while the job actually ran
+			// in that directory.
 			jobDir := details["working_dir"]
+			if jobDir == "" {
+				jobDir = details["workdir"]
+			}
 			if jobDir == "" {
 				jobDir = "."
 			}
@@ -789,7 +798,14 @@ func (pc *PermissionChecker) CheckPermissionForAgent(action string, details map[
 			// out of this lane's scope).
 			tool := details["tool_name"]
 			if tool == "schedule_create" || tool == "cron_create" {
+				// RG-12-alias (regression review R7): same dual-key read
+				// as the job_start arm — the legacy "workdir" alias is
+				// consulted when the tool's canonical working_dir key is
+				// absent, matching the H2 shell arm's shape.
 				jobDir := details["working_dir"]
+				if jobDir == "" {
+					jobDir = details["workdir"]
+				}
 				if jobDir == "" {
 					jobDir = "."
 				}
