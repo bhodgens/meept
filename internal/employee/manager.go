@@ -2167,6 +2167,24 @@ func (m *Manager) SteerEmployee(ctx context.Context, id, content string) (bool, 
 
 	invokeMu := m.acquireInvokeMutex(id)
 	invokeMu.Lock()
+	// RG-5 (2026-11-27 regression wave), mirror of the trigger lane's M15
+	// fail-closed entry check: the loop lookup above does NOT hold the
+	// invoke mutex, so a retire that landed between the lookup and this
+	// lock leaves the steer round mid-flight against a deleted bot.
+	// Retire marks the marker BEFORE DeleteBot, so the marker is the
+	// authoritative predicate — skip the steer closed (same shape as the
+	// trigger lane: logged, "skipped", never an error; steering a retired
+	// employee is not a caller failure).
+	if m.isRetired(id) {
+		invokeMu.Unlock()
+		m.logger.Warn("steer skipped: employee retired mid-flight — failing the raced steer round closed",
+			"employee_id", id, "source", "steer")
+		m.emitMetric("employee.steers", 1, map[string]string{
+			"employee_id": id,
+			"outcome":     "skipped",
+		})
+		return false, nil
+	}
 	// Hold the invoke mutex ONLY across the Steer dispatch (same scope as
 	// triggerViaGoalLoop's Decide call — no other I/O under this lock).
 	queued, steerErr := loop.Steer(ctx, content)
@@ -2181,6 +2199,22 @@ func (m *Manager) SteerEmployee(ctx context.Context, id, content string) (bool, 
 	// path — the trigger re-runs the episode and the assess prompt
 	// carries the steering text.
 	if trigger, ok := loop.drainPendingSteer(); ok {
+		// Fail-closed re-check immediately BEFORE the re-entered Decide.
+		// The trigger lane's twin re-check sits AFTER Decide because that
+		// lane publishes the round result; here the manager's resume path
+		// dispatches Decide itself (decideSteer), so the only effective
+		// suppression point is before the dispatch — a retirement that
+		// landed inside the Steer->drain window must not run a goal round
+		// against the deleted bot at all. Same skip shape, no error (a
+		// raced steer is not a caller failure).
+		if m.isRetired(id) {
+			invokeMu.Unlock()
+			m.emitMetric("employee.steers", 1, map[string]string{
+				"employee_id": id,
+				"outcome":     "skipped",
+			})
+			return false, nil
+		}
 		// Speak context (routing-funnel C4): same round-entry setup as
 		// triggerViaGoalLoop. The first argument is the standing chat
 		// session id, not the raw employee id.

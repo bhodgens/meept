@@ -293,6 +293,73 @@ func TestSteerEmployee_SerializesWithTrigger(t *testing.T) {
 	}
 }
 
+// TestSteerEmployee_RacedRetire_EntryCheckSkipsClosed: regression RG-5
+// (2026-11-27). The steer lane had NO isRetired check — a steer whose loop
+// lookup raced a retire executed against the deleted bot. The manager must
+// fail the raced round CLOSED at the invoke-mutex entry (same M15 posture
+// as the trigger lane): no Decide work, no queued=true, no error.
+func TestSteerEmployee_RacedRetire_EntryCheckSkipsClosed(t *testing.T) {
+	reflector := newStubReflector()
+	loop := NewGoalLoop("emp-steer-retired", testTier1Constitution(), nil, nil).
+		WithReflector(reflector)
+	m := NewManager(nil)
+	m.RegisterGoalLoop("emp-steer-retired", loop)
+	m.markRetired("emp-steer-retired")
+
+	queued, err := m.SteerEmployee(context.Background(), "emp-steer-retired", "nudge")
+	if err != nil {
+		t.Fatalf("raced steer returned error, want nil (skip, not failure): %v", err)
+	}
+	if queued {
+		t.Error("raced steer reported queued=true, want false")
+	}
+	if got := reflector.CallCount(); got != 0 {
+		t.Errorf("reflector ran %d times on a retired employee, want 0", got)
+	}
+	if l := loop.PendingSteerCount(); l != 0 {
+		t.Errorf("raced steer left %d pending trigger(s) on the retired loop, want 0", l)
+	}
+}
+
+// TestSteerEmployee_RacedRetire_DrainWindow_RecheckBeforeDecide pins the
+// SECOND RG-5 half: a steer that PASSED the entry check must re-check the
+// retired marker immediately BEFORE the re-entered Decide — a retire
+// landing inside the Steer->drain window (possible when Retire's bounded
+// invoke-mutex drain gives up on this very steer) must not run a goal
+// round against the deleted bot. The retire is injected deterministically
+// from the goal-lookup hook Steer consults mid-window; the pin asserts the
+// resume Decide never dispatches (reflector untouched) and the drained
+// trigger is dropped, not left pending.
+func TestSteerEmployee_RacedRetire_DrainWindow_RecheckBeforeDecide(t *testing.T) {
+	reflector := newStubReflector()
+	m := NewManager(nil)
+	loop := NewGoalLoop("emp-steer-drainwin", testTier1Constitution(), nil, nil).
+		WithReflector(reflector).
+		WithGoalLookup(goalLookupFunc(func(_ context.Context, _ string) (*Goal, error) {
+			// The retire lands mid-window: the entry check already
+			// passed (no marker yet), and this consult runs INSIDE
+			// Steer, before the drain. A real retire marks the marker
+			// BEFORE DeleteBot, so the flip here mirrors that ordering.
+			m.markRetired("emp-steer-drainwin")
+			return &Goal{ID: "goal-drainwin", EmployeeID: "emp-steer-drainwin", State: GoalActive}, nil
+		}))
+	m.RegisterGoalLoop("emp-steer-drainwin", loop)
+
+	queued, err := m.SteerEmployee(context.Background(), "emp-steer-drainwin", "nudge")
+	if err != nil {
+		t.Fatalf("raced drain steer returned error, want nil: %v", err)
+	}
+	if queued {
+		t.Error("raced drain steer reported queued=true, want false (skip)")
+	}
+	if got := reflector.CallCount(); got != 0 {
+		t.Errorf("resume Decide ran %d reflector call(s) against the retired employee, want 0", got)
+	}
+	if l := loop.PendingSteerCount(); l != 0 {
+		t.Errorf("raced drain left %d pending trigger(s), want 0 (dropped, fail closed)", l)
+	}
+}
+
 // ---------------------------------------------------------------------------
 // RPC surface
 // ---------------------------------------------------------------------------
