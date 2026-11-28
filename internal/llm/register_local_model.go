@@ -29,6 +29,18 @@ func (m *RuntimeManager) RegisterLocalModel(rec ModelRecord) error {
 		return fmt.Errorf("runtime: local model %q path is a directory", rec.File)
 	}
 
+	// llama-swap guard (llama-swap-runtime tree, F10): when a swap endpoint
+	// is registered, a pulled GGUF must NOT build the direct llama-server
+	// endpoint config (llamaSpawnCommand under the local-models provider) —
+	// it queues for the swap YAML merge instead, and the daemon-side seam
+	// (LlamaSwapMergeLocalModel) folds it into the live swap registration.
+	if m.hasSwapEndpoint() {
+		m.QueueSwapLocalModel(rec)
+		slog.Debug("runtime: llama-swap active; queued local model for swap YAML merge instead of a direct endpoint",
+			"model", rec.Name, "path", rec.File)
+		return nil
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
