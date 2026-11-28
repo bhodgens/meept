@@ -82,7 +82,23 @@ type consentReplyDeps struct {
 	// HelpThrottle is a voicetelnyx.NewNonceStore(24h, n) instance —
 	// CheckFresh(from) == "this contact has not HELPed in the window".
 	HelpThrottle *voicetelnyx.NonceStore
-	Confirms     *sms.PendingConfirms
+	// StopStartThrottle is a voicetelnyx.NewNonceStore(24h, n) instance
+	// gating the confirmation SEND for UNKNOWN senders only — the
+	// unknown-sender dedupe (R3-1/G-3, bughunt 2026-11-27): every
+	// unknown STOP/START used to mint one billed confirmation per
+	// inbound text (attacker-shaped STOP storms = unbounded pay-per-
+	// send egress). CheckFresh(from) == "this unknown sender has not
+	// received a STOP/START confirmation in the window". KNOWN
+	// contacts do NOT consult it: their dedupe remains the contact
+	// record's own opt-out flag (a repeat STOP from a set-flag
+	// contact is a no-op by construction). The opt-out STATE write
+	// never consults it — TCPA state must always land, only the
+	// courtesy send dedupes. Nil fails OPEN (a hook built without
+	// the throttle keeps the legacy unthrottled confirmation
+	// posture — the throttle is armed by production wiring, not
+	// required of hand-built hooks).
+	StopStartThrottle *voicetelnyx.NonceStore
+	Confirms          *sms.PendingConfirms
 	// StopReply / HelpReply are cfg [voice.messaging] stop_reply /
 	// help_reply. Empty StopReply falls back to the sms-pkg ported
 	// wording defaults; empty HelpReply keeps HELP SILENT (the auto-
@@ -159,13 +175,16 @@ func consentStop(d consentReplyDeps, log *slog.Logger, msg voicetelnyx.Message) 
 			}
 		case errors.Is(err, contact.ErrUnknownContact):
 			// Polite-unknown posture: confirm the request, create no
-			// record (junk inbound must not mint ghost rows).
+			// record (junk inbound must not mint ghost rows). The
+			// confirmation SEND below is deduped per sender for
+			// exactly this window (R3-1 fix): an unknown-number STOP
+			// storm each used to mint one billed confirmation.
 			log.Info("daemon: STOP from unknown number; confirmation only", "event_id", msg.EventID)
 		default:
 			firstErr = fmt.Errorf("daemon: consent STOP contact lookup: %w", err)
 		}
 	}
-	if err := consentSend(d, log, msg.From, text, "stop"); err != nil && firstErr == nil {
+	if err := consentSend(d, log, msg.From, text, "stop", consentIsUnknown(d, msg.From)); err != nil && firstErr == nil {
 		firstErr = err
 	}
 	return firstErr
@@ -202,7 +221,7 @@ func consentStart(d consentReplyDeps, log *slog.Logger, msg voicetelnyx.Message)
 			firstErr = fmt.Errorf("daemon: consent START contact lookup: %w", err)
 		}
 	}
-	if err := consentSend(d, log, msg.From, text, "start"); err != nil && firstErr == nil {
+	if err := consentSend(d, log, msg.From, text, "start", consentIsUnknown(d, msg.From)); err != nil && firstErr == nil {
 		firstErr = err
 	}
 	return firstErr
@@ -222,7 +241,7 @@ func consentHelp(d consentReplyDeps, log *slog.Logger, msg voicetelnyx.Message) 
 		log.Debug("daemon: HELP throttled; no reply", "event_id", msg.EventID)
 		return nil
 	}
-	return consentSend(d, log, msg.From, d.HelpReply, "help")
+	return consentSend(d, log, msg.From, d.HelpReply, "help", false)
 }
 
 // consentYes implements the #132 dispatch-ack leg: resolve the pending
@@ -249,6 +268,21 @@ func consentYes(d consentReplyDeps, log *slog.Logger, msg voicetelnyx.Message) e
 	return nil
 }
 
+// consentIsUnknown reports whether the sender has NO contact record —
+// the R3-1 dedupe's class test: KNOWN contacts dedupe via the record's
+// opt-out flag (never throttled); UNKNOWN senders are the storm surface
+// the StopStartThrottle exists to bound. Store handle nil (the
+// hook-level degraded posture) treats every sender as unknown.
+func consentIsUnknown(d consentReplyDeps, from string) bool {
+	if d.Contacts == nil {
+		return true
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), consentReplyTimeout)
+	defer cancel()
+	_, err := d.Contacts.GetByPhone(ctx, from)
+	return !errors.Is(err, contact.ErrUnknownContact)
+}
+
 // consentSend is the DIRECT courtesy send (02-glue task 2). It goes
 // through the hook's own telnyx.Client.SendConsentReply — NEVER the
 // contact channel — because the channel consults the D5 MessagingOptOut
@@ -262,12 +296,24 @@ func consentYes(d consentReplyDeps, log *slog.Logger, msg voicetelnyx.Message) e
 // run. Failures return the error for the seam to log; E.164-invalid
 // senders are skipped (SendConsentReply would refuse anyway). `kind` is
 // the consent leg label (stop/start/help) carried into the bypass Warn.
-func consentSend(d consentReplyDeps, log *slog.Logger, to, text, kind string) error {
+func consentSend(d consentReplyDeps, log *slog.Logger, to, text, kind string, unknown bool) error {
 	if d.Sender == nil || text == "" || to == "" {
 		return nil
 	}
 	if !telnyx.ValidE164(to) {
 		log.Debug("daemon: consent reply skipped; non-E.164 sender", "to_len", len(to))
+		return nil
+	}
+	// Unknown-sender confirmation dedupe (R3-1 fix): consult the
+	// per-sender 24h throttle BEFORE the send. The caller resolved
+	// known/unknown already — a KNOWN contact passes unknown=false and
+	// keeps its record-flag dedupe (never throttled here); an UNKNOWN
+	// sender passes unknown=true, so the FIRST confirmation in the
+	// window sends and every repeat inside the window is silent. The
+	// opt-out STATE write above is unconditional — TCPA state must
+	// always land even when the courtesy send dedupes away.
+	if unknown && d.StopStartThrottle != nil && !d.StopStartThrottle.CheckFresh(to) {
+		log.Debug("daemon: duplicate STOP/START from unknown sender; confirmation throttled", "kind", kind)
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
