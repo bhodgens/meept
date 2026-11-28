@@ -178,14 +178,24 @@ func (t *CronCreateTool) Execute(ctx context.Context, args map[string]any) (any,
 			}, nil
 		}
 		// Wrap the user's shell line the way tool_job_start does
-		// (bughunt 2026-11-24 P2): exec.CommandContext treats Command
-		// as a binary NAME, so a raw multi-word line here failed every
-		// fire with "exec: not found".
-		cfg.ShellConfig = &scheduler.ShellJobConfig{
+		// (bughunt 2026-11-24 P2): exec.CommandContext treats
+		// Command as a binary NAME, so a raw multi-word line here
+		// failed every fire with "exec: not found".
+		shellCfg := &scheduler.ShellJobConfig{
 			Command:    "/bin/sh",
 			Args:       []string{"-c", command},
 			CaptureOut: true,
 		}
+		// Owner ruling 3b: persist the CREATOR's session working directory
+		// (the same context-injected root the creation-time fence arm in
+		// internal/agent/executor.go judges — 06fb3b657; cron_create has no
+		// working_dir schema key, so the injected turn dir IS the root).
+		// The daemon's JobDependencies.FenceFactory arms the execution-time
+		// fence from this root at fire time, so the job stays jailed to the
+		// session that created it, not the daemon CWD. Empty (no session
+		// binding) keeps the legacy unfenced posture byte-identical.
+		shellCfg.SessionRoot = tools.WorkingDirFromContext(ctx)
+		cfg.ShellConfig = shellCfg
 
 	case scheduler.JobTypeReminder:
 		message, _ := args["message"].(string)
