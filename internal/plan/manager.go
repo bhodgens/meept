@@ -2402,8 +2402,10 @@ func (m *PlanManager) completePlan(ctx context.Context, planID string) error {
 // PhaseFailed to StateFailed, and stamps the outcome into plan.md. It is the
 // failure sibling of completePlan (leaf 02 T2, audit M-6 / plan F1). Since
 // bughunt 2026-11-27 H1 it is also the rollup for a FAILED zero-phase
-// phase rows the reason stays the phase-less default and the guarded CAS +
-// plan.failed event below are state-machine legal for exactly that shape
+// quick_plan contract (regression RG-12a, 2026-11-27): no phase rows exist
+// there, so the phase-less default previously announced "at least one phase
+// failed" about phases that do not exist. The default reason is now
+// "bound task failed"; the guarded CAS +
 // (executing -> failed, no PhaseFailed phase required). The transition
 // rides the table's executing -> failed edge through the same
 // guarded CAS as every other lifecycle move (C-P4), so a concurrent
@@ -2435,11 +2437,19 @@ func (m *PlanManager) failPlan(ctx context.Context, planID string) error {
 		m.logger.Warn("failed to update plan.md on failure", "error", err)
 	}
 
-	m.logger.Info("plan failed: at least one phase failed", "plan_id", plan.ID)
+	// RG-12a (2026-11-27 regression wave): the H1 quickplan rollup lands
+	// here with ZERO phase rows, so the phase-named default misdescribed
+	// the shape ("at least one phase failed" about phases that do not
+	// exist). Branch the reason on the actual shape.
+	defaultReason := "plan failed: bound task failed"
+	if len(phases) > 0 {
+		defaultReason = "plan failed: at least one phase failed"
+	}
+	m.logger.Info("plan failed", "plan_id", plan.ID, "reason", defaultReason)
 
 	// C6: one plan.failed per failed plan, session-scoped, with an
 	// actionable reason naming the failed phase(s).
-	reason := "plan failed: at least one phase failed"
+	reason := defaultReason
 	for _, ph := range phases {
 		if ph != nil && ph.State == PhaseFailed {
 			reason = fmt.Sprintf("plan failed: phase %q failed", ph.Name)
