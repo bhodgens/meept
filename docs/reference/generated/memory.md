@@ -39,6 +39,7 @@ Package memory provides memory storage and retrieval for meept.
 - [func GenerateBridges\(ctx context.Context, store \*BridgeStore, gen BridgeGenerator, cfg BridgesConfig, memories \[\]Memory\) \(generated int, rejected int, err error\)](<#GenerateBridges>)
 - [func IsDistillDomain\(domain string\) bool](<#IsDistillDomain>)
 - [func IsEpistemicType\(t MemoryType\) bool](<#IsEpistemicType>)
+- [func IsoTime\(t time.Time\) string](<#IsoTime>)
 - [func LocalDayKey\(t time.Time\) string](<#LocalDayKey>)
 - [func LocalDayStart\(t time.Time\) time.Time](<#LocalDayStart>)
 - [func MemoryFreshnessText\(ageDays int\) string](<#MemoryFreshnessText>)
@@ -825,6 +826,13 @@ IsDistillDomain reports whether a task\-domain string is a distill domain.
 	func IsEpistemicType(t MemoryType) bool
 
 IsEpistemicType reports whether a MemoryType is one of the epistemic types \(claim, decision, prediction, question\).
+
+<a name="IsoTime"></a>
+## func IsoTime
+
+	func IsoTime(t time.Time) string
+
+IsoTime formats t as the fixed\-width, lexically\-sortable UTC RFC3339 timestamp used by all memory store timestamp columns. Readers keep time.Parse\(time.RFC3339Nano, ...\): that layout accepts both the padded \(".183300000Z"\) and the legacy trimmed \(".1833Z"\) shapes.
 
 <a name="LocalDayKey"></a>
 ## func LocalDayKey
@@ -2239,6 +2247,11 @@ FTSConfig holds configuration for SQLite FTS5 storage.
 	    // content. Set true for stores whose content may be structured (e.g.
 	    // distilled JSON payloads) so BM25 ranks words, not JSON syntax.
 	    SearchTextColumn bool
+	    // TimestampColumns lists the TEXT timestamp columns this table pads to
+	    // fixed width in the #196 migration (per-store: task_memories has no
+	    // last_accessed_at column, so listing columns per table keeps the
+	    // padding SQL valid on every store shape).
+	    TimestampColumns []string
 	}
 
 <a name="FactKind"></a>
