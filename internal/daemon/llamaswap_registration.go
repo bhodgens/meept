@@ -45,6 +45,14 @@ const llamaSwapLocalMergeProviderID = "llama-swap-local"
 // lazily per request), so a modest window suffices.
 const llamaSwapSpawnTimeout = 120 * time.Second
 
+// The swap proxy endpoint's health cadence (single source of truth for
+// llamaSwapRuntimeConfig and the LlamaSwapMergeLocalModel config twin — the
+// F-D8 swap gate's window math derives from these constants).
+const (
+	llamaSwapHealthInterval  = 10 * time.Second
+	llamaSwapHealthThreshold = 3
+)
+
 // llamaswapRuntimeConfigSeam records the RuntimeConfig built by
 // RegisterLlamaSwapEndpoint per endpoint key. The daemon is a process
 // singleton, so package-level state mirrors the manager's registrations; the
