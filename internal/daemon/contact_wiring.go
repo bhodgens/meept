@@ -296,10 +296,17 @@ func BuildContactChain(cfg *config.Config, w *VoiceWiring, ledger effects.Ledger
 				Sender:       client,
 				Bus:          w.bus,
 				HelpThrottle: voicetelnyx.NewNonceStore(consentHelpWindow, consentHelpMax),
-				Confirms:     smsConfirms,
-				StopReply:    cfg.Voice.Messaging.StopReply,
-				HelpReply:    cfg.Voice.Messaging.HelpReply,
-				Logger:       log,
+				// R3-1 fix (bughunt 2026-11-27): the same 24h NonceStore
+				// shape bounds the UNKNOWN-sender STOP/START confirmation
+				// to one per sender per window — an unlisted-number STOP
+				// storm each minted a billed confirmation before this.
+				// KNOWN contacts keep the record-flag dedupe; the TCPA
+				// state write stays unconditional either way.
+				StopStartThrottle: voicetelnyx.NewNonceStore(consentHelpWindow, consentHelpMax),
+				Confirms:          smsConfirms,
+				StopReply:         cfg.Voice.Messaging.StopReply,
+				HelpReply:         cfg.Voice.Messaging.HelpReply,
+				Logger:            log,
 			}))
 			log.Info("contact wiring: consent reply hook armed",
 				"inbound_enabled", cfg.Voice.Messaging.InboundEnabled)
