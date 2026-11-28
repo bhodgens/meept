@@ -171,7 +171,8 @@
       "dynamic-tools",
       "llm-serving-tiers",
       "context_warm",
-      "voice_tts_stt"
+      "voice_tts_stt",
+      "llama-swap"
     ],
     "internal/daemon/": [
       "daemon-lifecycle"
@@ -942,6 +943,15 @@
     ],
     "scripts/audit-mcp-pins.py": [
       "manifest"
+    ],
+    "scripts/": [
+      "llama-swap"
+    ],
+    "e2e/suites/llama-swap": [
+      "llama-swap"
+    ],
+    "internal/llm/llamaswap/": [
+      "llama-swap"
     ]
   },
   "exempt": {},
@@ -1837,6 +1847,15 @@
       "note": "Self-check suite: manifest completeness and path_map coverage. Meta-suite; not triggered by path_map changes.",
       "scenarios": [
         "manifest-01 manifest completeness self-check: suite dirs unique, path_map reachable, scenario coverage, freshness"
+      ]
+    },
+    {
+      "name": "llama-swap",
+      "dir": "e2e/suites/llama-swap",
+      "status": "implemented",
+      "note": "Llama-swap runtime tree 01-foundation TEST-GATE: deps check/install script verdicts (OK / MISSING advisory / REQUIRE hard fail) against a fixture prefix; never downloads.",
+      "scenarios": [
+        "llama-swap-1 deps check script: binary present -> OK + exit 0; absent -> MISSING + exit 0; LLAMA_SWAP_REQUIRE=1 + absent -> non-zero exit"
       ]
     }
   ],
@@ -6920,6 +6939,16 @@
         "internal/tools/mcp/version_check.go",
         "internal/tools/mcp/version_check_test.go",
         "e2e/suites/notification-bot/mcp_version_check_test.go"
+      ]
+    },
+    {
+      "id": "llama-swap-1",
+      "suite": "llama-swap",
+      "diff": "S",
+      "title": "deps check script verdicts: present binary -> OK exit 0; absent -> MISSING exit 0; LLAMA_SWAP_REQUIRE=1 + absent -> non-zero",
+      "paths": [
+        "scripts/install-llama-swap.sh",
+        "e2e/suites/llama-swap/deps_check_test.go"
       ]
     }
   ]
