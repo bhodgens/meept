@@ -206,7 +206,7 @@ func TestM3_DevNullRedirectsPass(t *testing.T) {
 		"cmd >/dev/tty",
 	} {
 		if err := fc.CheckCommand(cmd, root); err != nil {
-			t.Errorf("CheckCommand(%q) = %v, want nil (M3: device redirect targets are not filesystem writes)", cmd, err)
+			t.Errorf("CheckCommand(%q) = %v, want nil (M3: device redirect targets are not filesystem writes; RG-11: still exempt in redirect-target position)", cmd, err)
 		}
 	}
 	// A REAL outside file redirect stays denied — the exemption is the
@@ -216,7 +216,37 @@ func TestM3_DevNullRedirectsPass(t *testing.T) {
 	}
 }
 
+// RG-11 pin (regression review R5): the M3 landing ALSO exempted the
+// plain-token READ branch, so a bare device token in ARGUMENT position
+// was a blanket read pass — wider than d881136c6's documented
+// "redirect targets" scope. The exemption is now redirect-target-only:
+// a bare /dev/null ARGUMENT is judged as a read of an outside-root
+// path and denied. Failing revert: re-adding `|| devNullTargets[path]`
+// to the read branch's skip turns this red.
+func TestRG11_BareDevNullArgumentIsJudgedAsRead(t *testing.T) {
+	fc, root, _ := kv179Fixture(t)
+
+	for _, cmd := range []string{
+		"cat /dev/null",
+		"dd if=/dev/null of=./inside/out.bin",
+		"cp /dev/null ./inside/empty.txt",
+		"head -c 1 /dev/zero",
+	} {
+		if err := fc.CheckCommand(cmd, root); err == nil {
+			t.Errorf("CheckCommand(%q) = nil, want denial (RG-11: a bare device ARGUMENT is a read of an outside-root path; the exemption is redirect-targets only)", cmd)
+		}
+	}
+	// And an outside-root real file in argument position is STILL
+	// denied exactly as before (no behavior change for non-device
+	// arguments).
+	if err := fc.CheckCommand("cat /etc/hosts", root); err == nil {
+		t.Error("cat /etc/hosts = nil, want denial (read branch must keep judging outside-root paths)")
+	}
+}
+
 // Non-vacuity: reverting extractPathFromToken to Contains(value, "..")
 // turns TestM3_NonPathDotDotTokensPass red (all five shapes extract as
 // paths); deleting the devNullTargets exemption turns
-// TestM3_DevNullRedirectsPass red on the first shape.
+// TestM3_DevNullRedirectsPass red on the first shape; re-widening the
+// exemption to the plain READ branch turns
+// TestRG11_BareDevNullArgumentIsJudgedAsRead red on every shape.
