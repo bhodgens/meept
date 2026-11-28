@@ -134,6 +134,26 @@ func postWebhook(t *testing.T, mux *http.ServeMux, id string) *httptest.Response
 	return w
 }
 
+// drainWebhookRoundsForTest waits up to d for every detached webhook round
+// to leave the gate. StopAll's shutdown cancellation makes the rounds fail
+// fast, so a bounded drain proves nothing leaked. Returns false on timeout.
+// Test-only seam: the drain lives beside its two L11 pins, not in prod code.
+func drainWebhookRoundsForTest(t *testing.T, m *Manager, d time.Duration) bool {
+	t.Helper()
+	gate := webhookGateFor(m)
+	done := make(chan struct{})
+	go func() {
+		gate.rounds.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return true
+	case <-time.After(d):
+		return false
+	}
+}
+
 // TestWebhookBurstIsCappedAndRefuses503 pins L11(i): webhookMaxInFlight
 // concurrent rounds run; the next POST is explicitly refused with 503 +
 // Retry-After while the pool is saturated, then accepted again after
@@ -178,7 +198,7 @@ func TestWebhookBurstIsCappedAndRefuses503(t *testing.T) {
 	// Release every blocked round by shutting the manager down; the
 	// WaitGroup drain must observe all of them leaving.
 	emp.StopAll()
-	if !emp.drainWebhookRounds(5 * time.Second) {
+	if !drainWebhookRoundsForTest(t, emp, 5*time.Second) {
 		t.Fatal("webhook rounds still in flight 5s after StopAll cancelled the shutdown context (leak)")
 	}
 	// Slots returned to the pool: a fresh POST is accepted again.
@@ -216,7 +236,7 @@ func TestWebhookRoundUsesShutdownContextAndPostStopFailsFast(t *testing.T) {
 
 	// StopAll cancels the shutdown context: the blocked round unwinds.
 	emp.StopAll()
-	if !emp.drainWebhookRounds(5 * time.Second) {
+	if !drainWebhookRoundsForTest(t, emp, 5*time.Second) {
 		t.Fatal("webhook round survived StopAll's shutdown cancellation (detached leak)")
 	}
 	if err := ctxs[0].Err(); !errors.Is(err, context.Canceled) {
