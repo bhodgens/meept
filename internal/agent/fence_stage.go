@@ -25,8 +25,8 @@ import (
 
 	"github.com/bhodgens/meept/internal/config"
 	"github.com/bhodgens/meept/internal/groups"
-	"github.com/bhodgens/meept/internal/session"
 	intsecurity "github.com/bhodgens/meept/internal/security"
+	"github.com/bhodgens/meept/internal/session"
 	"github.com/bhodgens/meept/pkg/security"
 )
 
