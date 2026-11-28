@@ -563,8 +563,16 @@ func (c *Client) checkEgressGates(to string, skipAllowlist bool) error {
 // actually bypassed the allowlist logs ONE loud Warn (sender + reply
 // kind) so the operator sees out-of-allowlist traffic.
 //
-// Everything else is the SendSMS2 hardened path verbatim (Idempotency-Key
-// header, base-URL scheme policy, typed errors, PII-hygienic error body).
+// R3-1 fix (bughunt 2026-11-27), FAIL-CLOSED BYPASS CAP: when the
+// bypassed lane would run with maxPerDay <= 0 (the shipped "0 =
+// unlimited" default), the bypassed send is REFUSED with a loud Warn
+// and no HTTP POST — an allowlist-exempt lane with an unbounded day
+// budget converts inbound message shape into unbounded pay-per-send
+// egress, exactly the storm the caps exist to bound. A client that arms
+// a positive day cap sends normally and consumes budget. SendSMS2 on
+// the SAME client keeps today's byte-identical behavior (caps stay
+// "0 = unlimited" for allowlisted sends — this refusal is scoped to the
+// bypass lane, where the allowlist provides no second bound).
 func (c *Client) SendConsentReply(ctx context.Context, req SendRequest, kind string) (SendResult, error) {
 	if !ValidE164(req.To) {
 		return SendResult{}, fmt.Errorf("telnyx messaging: to %q: %w", req.To, ErrInvalidE164)
@@ -574,6 +582,11 @@ func (c *Client) SendConsentReply(ctx context.Context, req SendRequest, kind str
 	// SendSMS2 — the bypass is an explicit construction choice, never a
 	// per-call escape hatch.
 	skipAllowlist := c.consentReplyBypass
+	if skipAllowlist && c.maxPerDay <= 0 {
+		c.log.Warn("telnyx messaging: consent reply REFUSED: bypass lane requires an armed per-day cap (max_per_day > 0); set voice.messaging.max_messages_per_day",
+			"to", req.To, "kind", kind)
+		return SendResult{}, fmt.Errorf("telnyx messaging: consent reply to %q: bypass lane refuses unlimited per-day budget: %w", req.To, ErrSendCapExceeded)
+	}
 	if err := c.checkEgressGates(req.To, skipAllowlist); err != nil {
 		return SendResult{}, err
 	}
