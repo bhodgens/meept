@@ -64,25 +64,6 @@ func webhookGateFor(m *Manager) *webhookGate {
 	return gate
 }
 
-// drainWebhookRounds waits up to d for every detached webhook round to
-// leave the gate. StopAll's shutdown cancellation makes the rounds fail
-// fast, so a bounded drain proves nothing leaked. Returns false on timeout.
-// Exported to same-package pins only (this file's seam).
-func (m *Manager) drainWebhookRounds(d time.Duration) bool {
-	gate := webhookGateFor(m)
-	done := make(chan struct{})
-	go func() {
-		gate.rounds.Wait()
-		close(done)
-	}()
-	select {
-	case <-done:
-		return true
-	case <-time.After(d):
-		return false
-	}
-}
-
 // RegisterWebhookRoute mounts WebhookTriggerPattern on mux. Nil manager
 // or mux is a no-op. The daemon calls this from HTTP setup.
 func (m *Manager) RegisterWebhookRoute(mux *http.ServeMux) {
@@ -179,8 +160,8 @@ func (m *Manager) handleWebhookTrigger(w http.ResponseWriter, r *http.Request) {
 
 	m.logWebhook(def.ID, len(body))
 
-	// L11 (3): the round is tracked in the gate's WaitGroup so a drain
-	// (drainWebhookRounds) can prove none leaked past shutdown.
+	// L11 (3): the round is tracked in the gate's WaitGroup so the test
+	// drain (drainWebhookRoundsForTest) can prove none leaked past shutdown.
 	gate.rounds.Add(1)
 	go func() {
 		defer gate.rounds.Done()
