@@ -31,9 +31,18 @@ type Store struct {
 // migration, and the step store init are identical to NewStore, minus the
 // sql.Open. NewStore delegates here; the scan-gate pins in internal/agent
 // also call it directly, routing sql.Open through a counting driver
-// wrapper without touching production wiring. The caller owns the handle
-// on error (NewStore closes it; the pin harness closes it via cleanup).
-func NewStoreFromDB(db *sql.DB, logger *slog.Logger) (*Store, error) {
+// wrapper without touching production wiring. Ownership (regression
+// RG-12b, 2026-11-27): NewStoreFromDB closes the handle on ITS OWN error
+// returns, so a direct caller that ignores the error cannot leak the
+// connection; on success the caller owns the handle (close the Store).
+func NewStoreFromDB(db *sql.DB, logger *slog.Logger) (retStore *Store, retErr error) {
+	defer func() {
+		if retErr != nil && db != nil {
+			if cerr := db.Close(); cerr != nil {
+				logger.Warn("task store: closing failed handle after construction error", "error", cerr)
+			}
+		}
+	}()
 	if logger == nil {
 		logger = slog.Default()
 	}
