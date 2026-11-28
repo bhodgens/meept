@@ -200,3 +200,53 @@ func TestShellJobNilDepsNilSafe(t *testing.T) {
 	}
 	_ = job // construction must not arm any fence; Execute exercised by P1-4's shape
 }
+
+// Pin RG-6 (regression review R3-4): the armed path JUDGES
+// effectiveWorkDir() (the session root when work_dir is unset) but the
+// pre-fix spawn still ran `cmd.Dir = j.workDir` only when set — the
+// child EXECUTED IN THE DAEMON CWD while the fence judged relative
+// paths against the session root. The fix spawns in effectiveWorkDir().
+//
+// Probe: an armed job with work_dir UNSET and an in-root command that
+// writes its own CWD to a file inside the session root. The recorded
+// CWD must be the session root — the judged root — not the test
+// process's CWD (the daemon-CWD divergence).
+func TestShellJobArmedUnsetWorkDirSpawnsInSessionRoot(t *testing.T) {
+	t.Setenv(config.EnvMeeptHome, t.TempDir())
+	root := t.TempDir() // the "session root"
+	spawnDirFile := filepath.Join(root, "spawn-dir.txt")
+
+	cfg := JobConfig{
+		ID: "rg6-spawn-dir", Name: "rg6", Type: JobTypeShell, Schedule: "@yearly",
+		ShellConfig: &ShellJobConfig{
+			Command: "/bin/sh",
+			// pwd at execution time == cmd.Dir == the judged root.
+			Args:    []string{"-c", "pwd > " + spawnDirFile},
+			WorkDir: "", // the common schedule_create shape
+		},
+	}
+	fence := &fencedGuardDouble{root: root} // in-root tokens pass
+	deps := &JobDependencies{
+		Fence:            fence,
+		FenceSessionRoot: root,
+	}
+	job, err := NewShellJobWithDeps(cfg, deps)
+	if err != nil {
+		t.Fatalf("NewShellJobWithDeps: %v", err)
+	}
+	if err := job.Execute(context.Background()); err != nil {
+		t.Fatalf("armed in-root job must execute; Execute returned %v", err)
+	}
+	// The fence judged the SESSION ROOT.
+	if len(fence.dirs) != 1 || fence.dirs[0] != root {
+		t.Fatalf("fence judged dirs=%v; want [%s]", fence.dirs, root)
+	}
+	// THE PIN: the child's actual CWD equals the judged root.
+	got, err := os.ReadFile(spawnDirFile)
+	if err != nil {
+		t.Fatalf("spawn-dir record missing (the job ran nowhere?): %v", err)
+	}
+	if strings.TrimSpace(string(got)) != root {
+		t.Fatalf("RG-6: child spawned in %q; want the JUDGED session root %q (judged-root vs executed-root divergence)", strings.TrimSpace(string(got)), root)
+	}
+}

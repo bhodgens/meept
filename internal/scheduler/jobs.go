@@ -613,8 +613,20 @@ func (j *ShellJob) Execute(ctx context.Context) error {
 
 	//nolint:gosec // validated input by the guard at execution time
 	cmd := exec.CommandContext(execCtx, j.command, j.args...)
-	if j.workDir != "" {
-		cmd.Dir = j.workDir
+	// RG-6/R3-4: the child must run in the directory the session fence
+	// JUDGED. effectiveWorkDir() resolves the job work_dir, falling back
+	// to the armed session root when unset — the fence's implicit-cwd
+	// posture ("an unset work_dir means the session's bound directory,
+	// never an unjudged daemon CWD"). Spawning without cmd.Dir (the
+	// pre-fix shape: only an explicit work_dir was set) executed the
+	// child in the DAEMON process CWD while relative paths were judged
+	// against the session root — judged-root vs executed-root, the same
+	// divergence e3a8a3e8 fixed one layer up at the executor seam.
+	// effectiveWorkDir returns "" only when BOTH work_dir and fenceRoot
+	// are empty (nil-fence legacy shape): cmd.Dir stays unset there and
+	// the legacy byte-identical posture holds.
+	if effective := j.effectiveWorkDir(); effective != "" {
+		cmd.Dir = effective
 	}
 	if len(j.env) > 0 {
 		env := make([]string, 0, len(j.env))
