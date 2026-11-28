@@ -218,6 +218,15 @@ func sweepExpiryOf(rows []expiredDiskRow, k string) int64 {
 // key under the lock so a refreshed row's mapping survives. The gate is
 // len(expMem)+len(expFwd), not len(expDisk): splitStoreKey failures must
 // not skip the prune (that left orphan fwd entries).
+//
+// RG-10/R2-4: the FWD prune is guarded by the same mem-row re-check, not
+// a blind delete. A re-Put of the same (session, token) with the SAME
+// value and class (the documented "idempotent update" shape) derives the
+// identical forwardKey, so the refreshed row's fwd entry sits in expFwd
+// (the row was expired at collect time) — deleting it blindly stripped
+// TokenFor's mapping while st.mem kept the row. The guard: delete
+// st.fwd[k] only when the corresponding mem row is still expired-or-
+// missing, which also covers the fwd-target-vanished case.
 func (st *SwapStore) sweepDeleteAndPrune(expMem []string, expFwd []string, expDisk []expiredDiskRow) {
 	for _, p := range expDisk {
 		if _, err := st.db.Exec(`DELETE FROM pii_swaps
@@ -237,6 +246,24 @@ func (st *SwapStore) sweepDeleteAndPrune(expMem []string, expFwd []string, expDi
 			delete(st.mem, k)
 		}
 		for _, k := range expFwd {
+			// Same re-check as expMem (RG-10/R2-4): the fwd VALUE is the
+			// token, and the mem key is (sid, token) — a same-value
+			// re-Put derives the identical fwd key, so the refreshed
+			// row's entry IS in expFwd; only a still-expired or vanished
+			// mem row may lose its fwd entry.
+			tok, hasTok := st.fwd[k]
+			if !hasTok {
+				continue // already pruned by an earlier leg of this sweep
+			}
+			sid, _, ok := splitStoreKey(k)
+			if !ok {
+				delete(st.fwd, k) // malformed key: prune (orphan cleanup)
+				continue
+			}
+			if row, has := st.mem[storeKey(sid, tok)]; has && !expiredLocked(row, time.Now().Unix()) {
+				// The row was refreshed: keep its forward mapping.
+				continue
+			}
 			delete(st.fwd, k)
 		}
 		st.mu.Unlock()
