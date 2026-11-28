@@ -450,6 +450,20 @@ func (c *RuntimeConfig) Supervised() bool {
 	return c.Supervise == nil || *c.Supervise
 }
 
+// AutoStopOnExitOrDefault reports whether the platform should stop this
+// runtime when it shuts down, applied to a RESOLVED config (the twin of
+// RuntimeLifecycleConfig.AutoStopOnExitOrDefault). RuntimeConfig.AutoStop is
+// set at ValidateAndNormalize/registration time from the lifecycle block; a
+// literal-constructed config that leaves AutoStop false gets the absent-key
+// default (true) unless supervision resolution already ruled otherwise.
+// Nil-safe.
+func (c *RuntimeConfig) AutoStopOnExitOrDefault() bool {
+	if c == nil {
+		return false
+	}
+	return c.AutoStop || c.Supervise == nil
+}
+
 // SupportedRuntimes returns the list of supported runtime types.
 func SupportedRuntimes() []string {
 	return []string{string(RuntimeLlamaCpp), string(RuntimeMLX)}

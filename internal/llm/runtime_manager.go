@@ -92,6 +92,10 @@ type RuntimeManager struct {
 	watchdogSamples map[string]watchdogSample
 	watchdogStop    chan struct{}
 	watchdogActive  bool
+	// pendingSwapLocal is the pulled-GGUF queue for llama-swap mode (F10):
+	// records pulled while the swap proxy is active, folded into the next
+	// Generate+Write cycle instead of spawning a direct llama-server.
+	pendingSwapLocal []ModelRecord
 }
 
 // runtimeSignaler delivers a signal to a runtime process id.
