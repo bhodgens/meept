@@ -535,12 +535,20 @@ func injectGroupFence(base *security.PermissionChecker, res *groups.Resolved) *s
 //     admits it (fs_roots widen the writable set with the listed roots;
 //     the session root and the session stage's system AllowRead lanes
 //     stay admitted; a denial requires BOTH stages to refuse).
-//   - CheckCommand — first denial wins (the strict surface stays strict):
-//     the session FenceChecker's substitution refusal and command token
-//     scan can never be overridden by the group stage's more permissive
-//     workdir answer, and a workdir the group fence refuses (outside
-//     every root including the session dir) is denied even when the
-//     session stage would allow it.
+//   - CheckCommand — SESSION-STAGE-DECISIVE (owner ruling 4a, aligning
+//     with the CheckPath union shape): the command verdict is the session
+//     stage's alone. The session FenceChecker's substitution refusal and
+//     command token scan therefore stay strict exactly as before, while
+//     the group stage no longer double-gates commands the session stage
+//     admits (the old first-denial-wins shape let a group-root-external
+//     workdir deny a session-admitted command — the same widening the
+//     path union already grants). The group fs_roots path bounds still
+//     bind via CheckPath: an explicit command workdir outside every
+//     group root AND the session root is denied there, because the shell
+//     arms consult the path surface with the real dir (H2/M3 executor
+//     injection) alongside the command check. The group stage's own
+//     CheckCommand keeps governing the GROUP-ONLY lanes (InjectGroupFence
+//     step-job posture), where no session stage exists.
 //
 // Either side may be nil (the other stage's verdict applies verbatim —
 // byte-identical to the single-fence postures).
@@ -575,8 +583,14 @@ func (u unionFence) CheckPath(path, op string) error {
 }
 
 func (u unionFence) CheckCommand(command, workDir string) error {
-	if err := u.a.CheckCommand(command, workDir); err != nil {
-		return err
-	}
-	return u.b.CheckCommand(command, workDir)
+	// Owner ruling 4a (2026-11-27 regression review, S-6/M5 follow-up):
+	// the SESSION stage is decisive on the command surface. The old
+	// first-denial-wins shape required BOTH stages to admit, so the group
+	// stage's workdir gate could deny a command the session stage admits —
+	// a double gate the path boundary already owns. The group fs_roots
+	// path bounds still apply in full via CheckPath above (an explicit
+	// workdir outside every group root AND the session root is denied
+	// there); the group stage's own CheckCommand keeps governing the
+	// group-only lanes (InjectGroupFence step-job posture).
+	return u.a.CheckCommand(command, workDir)
 }

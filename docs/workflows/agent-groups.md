@@ -153,8 +153,13 @@ before the child starts. Empty and `unrestricted` are unchanged.
   (additive: the subject may act inside ANY group root OR the session
   root, nothing outside), composed with the session fence via
   `UnionFence` — `CheckPath` admits when EITHER stage allows (the additive
-  D1 boundary), `CheckCommand` keeps first-denial-wins so the session
-  fence's command scanning is never overridden. Both fences arm in one
+  D1 boundary), `CheckCommand` is SESSION-STAGE-DECISIVE (owner ruling 4a):
+  the verdict is the session fence's alone, so its command scanning is
+  enforced exactly as before while the group stage no longer double-gates
+  commands the session stage admits (the group fs_roots path bounds still
+  bind via `CheckPath` — an explicit workdir outside every group root and
+  the session root is refused there; the group stage's own `CheckCommand`
+  keeps governing the group-only step-job lane). Both fences arm in one
   pass on the chat and dispatch lanes (`composeLoopFence`); the step-job
   lane composes the same pair through the exported `ComposeSessionFence`
   arm point, rooted at the resolved per-task worktree (issue #137: the
