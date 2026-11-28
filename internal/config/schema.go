@@ -5482,6 +5482,10 @@ func DefaultConfig() *Config {
 				// (backward compatible; issue #165 slices 1-2).
 				MaxMessagesPerCall: 0,
 				MaxMessagesPerDay:  0,
+				// ConsentMaxPerDay 0 = wiring default 20 (small, fail-closed;
+				// owner ruling 2a — dedicated consent-lane client cap, never
+				// unlimited).
+				ConsentMaxPerDay: 0,
 			},
 		},
 		Contact: ContactConfig{
@@ -6469,6 +6473,19 @@ type MessagingConfig struct {
 	// before the HTTP POST; exceeding it returns ErrSendCapExceeded.
 	// Slice 1-2 of issue #165.
 	MaxMessagesPerDay int `json:"max_messages_per_day" toml:"max_messages_per_day"`
+	// ConsentMaxPerDay is the day cap for the DEDICATED consent-lane
+	// client (owner ruling 2a, 2026-11-27): the TCPA STOP/START/HELP
+	// confirmation sender is constructed SEPARATELY from the chain-send
+	// client in contact_wiring.go, so its budget never shares (nor is
+	// starved by) the chain client's max_messages_per_day. The consent
+	// lane skips the M14 recipient allowlist by design (arbitrary inbound
+	// senders), so its day cap is its ONLY volume bound: default 20 is
+	// SMALL and the wiring FAILS CLOSED — a consent client refusing at
+	// its exhausted cap degrades a courtesy confirmation, never the
+	// durable opt-out state (the state write does not consult the cap).
+	// 0 or negative falls back to the shipped default of 20; it is never
+	// unlimited.
+	ConsentMaxPerDay int `json:"consent_max_per_day" toml:"consent_max_per_day"`
 }
 
 // EmployeeLegConfig is one per-agent voice routing default (voice tree

@@ -36,18 +36,21 @@ package daemon
 // own sender, NEVER the contact channel — the channel consults the D5
 // MessagingOptOut guard and would refuse to deliver the very STOP
 // confirmation that must reach an just-opted-out number (TCPA courtesy-
-// confirmation exception). The client is built with
-// WithConsentReplyBypass (contact_wiring.go), which exempts ONLY the M14
+// confirmation exception). The sender is the DEDICATED consent-lane
+// client (owner ruling 2a, contact_wiring.go) — NOT the chain-send
+// client — built with WithConsentReplyBypass, which exempts ONLY the M14
 // recipient-allowlist gate on this path: consent senders are arbitrary
-// inbound numbers the operator cannot pre-list (M10). The caps and every
-// other egress gate still run, and each out-of-allowlist consent send
-// logs a Warn client-side. Since the RX2 fail-closed cap fix the bypass
-// lane is ALSO cap-gated: with maxPerDay <= 0 (the shipped default)
-// SendConsentReply refuses with ErrSendCapExceeded BEFORE any HTTP POST
-// — arming voice.messaging.max_messages_per_day to a positive value is
-// the operator go-live step for TCPA-exception egress. Unknown-sender
-// STOP/START confirmation sends are deduped one per sender per 24h
-// (StopStartThrottle, UNKNOWN senders only; the opt-out state write
+// inbound numbers the operator cannot pre-list (M10). Every other egress
+// gate still runs, and each out-of-allowlist consent send logs a Warn
+// client-side. Since the RX2 fail-closed cap fix the bypass lane is
+// cap-gated, now on the DEDICATED budget: the consent client's day cap
+// is voice.messaging.consent_max_per_day (default 20, small, never
+// unlimited — owner ruling 2a) instead of the chain client's
+// max_messages_per_day, so chain volume can never starve TCPA
+// confirmations nor share their budget; an exhausted consent cap refuses
+// with ErrSendCapExceeded BEFORE any HTTP POST (fail-closed). Unknown-
+// sender STOP/START confirmation sends are deduped one per sender per
+// 24h (StopStartThrottle, UNKNOWN senders only; the opt-out state write
 // stays unconditional and known contacts keep the record-flag dedupe).
 // Every send-failure leg is best-effort: the
 // consent STATE change already landed durably in contacts.db, so a

@@ -1540,6 +1540,9 @@
       "allowed_numbers": [],                 // outbound SMS recipient allowlist (E.164 strings); []/null = refuse ALL outbound SMS (fail-closed, voice parity) — list E.164 recipients to enable sends; non-empty = exact-match allowlist only
       "max_messages_per_call": 0,            // cap unit: MESSAGES PER SEND CALL (one SendSMS2 invocation); 0 = unlimited (backward compatible)
       "max_messages_per_day": 0,             // cap unit: MESSAGES PER UTC DAY (counter resets at UTC midnight); 0 = unlimited (backward compatible)
+      // ---- consent lane (owner ruling 2a, 2026-11-27) ----
+      // drift: local-drift: voice.messaging.consent_max_per_day -> dedicated consent-lane day cap added after older installs; absent/0 = wiring default 20
+      "consent_max_per_day": 20,             // day cap for the DEDICATED TCPA consent-reply client (STOP/START/HELP confirmations); its budget is separate from max_messages_per_day; 0/absent = default 20, never unlimited — at the exhausted cap a confirmation send is refused (fail-closed) while the opt-out STATE write still lands
     },
   },
 
