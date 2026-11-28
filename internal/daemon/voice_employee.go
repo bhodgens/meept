@@ -478,9 +478,17 @@ func templateRegistry(loop *agent.AgentLoop) agent.ToolRegistry {
 // (composeLoopFence: session jail + additive group fs_roots) rooted at
 // the template's working directory, so an employee turn cannot write
 // outside its session root even though the clone is throwaway.
+//
+// conversationID is the LOOP identity (the conversation RunOnce writes
+// on) and is never used to scope the fence: the fence mint's sessionID
+// argument is the SESSION identity the caller threads separately (owner
+// ruling 1a; the fence seam names it sessionID and derives the
+// per-session scratch root from it, so keying it on the conversation id
+// stamped a parallel conversation-named scratch namespace nothing else
+// reads or cleans — regression R2).
 type employeeTurnFence func(rootPath string, noFence bool, sessionID string) security.FenceStage
 
-func employeeTurnClone(template *agent.AgentLoop, conversationID, employeeID string, c *employee.Constitution, fence employeeTurnFence) *agent.AgentLoop {
+func employeeTurnClone(template *agent.AgentLoop, conversationID, employeeID string, c *employee.Constitution, fence employeeTurnFence, fenceSessionID string) *agent.AgentLoop {
 	if template == nil {
 		return nil
 	}
@@ -495,6 +503,11 @@ func employeeTurnClone(template *agent.AgentLoop, conversationID, employeeID str
 	// path: the turn runner carries no session store, so the fence stays
 	// ON (fail closed). A future caller with a store can thread the
 	// override through here without reshaping the seam.
+	//
+	// Owner ruling 1a: the fence mint's scope argument is fenceSessionID
+	// (the employee's bound SESSION id), NOT conversationID — the loop
+	// identity stays conversation-scoped below. Mirrors the voice lane's
+	// compose at sess.ID.
 	if fence != nil && template.GetWorkingDir() != "" {
 		const noFence = false
 		// composeLoopFence refuses a nil base; a checker-less clone gets a
@@ -503,7 +516,7 @@ func employeeTurnClone(template *agent.AgentLoop, conversationID, employeeID str
 		if base == nil {
 			base = security.NewPermissionChecker(security.Config{})
 		}
-		if armed := agent.ComposeSessionFence(base, fence, template.GetWorkingDir(), noFence, conversationID, clone.GroupResolution()); armed != nil {
+		if armed := agent.ComposeSessionFence(base, fence, template.GetWorkingDir(), noFence, fenceSessionID, clone.GroupResolution()); armed != nil {
 			clone.SetSecurityChecker(armed)
 		}
 	}

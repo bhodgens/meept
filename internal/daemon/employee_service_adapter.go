@@ -420,7 +420,25 @@ func (a *employeeBoundAgentLoopExecutor) ExecuteBot(ctx context.Context, systemP
 			"session_id", conversationID,
 			"error", err)
 	}
-	clone := employeeTurnClone(a.inner.agentLoop, conversationID, a.employeeID, &c, a.inner.fenceFactory)
+	// Owner ruling 1a (regression R2): the per-turn clone's fence mint is
+	// scoped to the SESSION's primary id — the same identity the voice
+	// lane composes with (loopTurnRunner.Run arms at sess.ID) and the one
+	// sessionScratchRoot derives the per-session scratch allowance from.
+	// ensureEmployeeChatSession above Ensures the standing row under
+	// exactly this key, so the row exists on every wired store; an
+	// identity carry (Get returning a row whose primary id moved) falls
+	// back to the conversation id rather than minting a foreign scratch
+	// root, and a nil store keeps the legacy conversation-scoped posture
+	// (gate rigs without a store — byte-identical there).
+	fenceSessionID := conversationID
+	if sessions != nil {
+		if sess := sessions.Get(conversationID); sess != nil && sess.ID != "" {
+			fenceSessionID = sess.ID
+		}
+	}
+	// The clone's LOOP identity stays the conversation id: RunOnce (and
+	// the persisted exchange below) are unchanged by this ruling.
+	clone := employeeTurnClone(a.inner.agentLoop, conversationID, a.employeeID, &c, a.inner.fenceFactory, fenceSessionID)
 	if clone == nil {
 		return "", 0, fmt.Errorf("employee-bound executor %q: per-turn clone failed", a.employeeID)
 	}

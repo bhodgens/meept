@@ -48,7 +48,7 @@ func TestEmployeeTurnClone_ArmsFence(t *testing.T) {
 	outside := t.TempDir()
 	template := h4FencedTemplate(t, root)
 
-	clone := employeeTurnClone(template, "conv-h4-clone", "secretary", &employee.Constitution{}, h4FenceMint)
+	clone := employeeTurnClone(template, "conv-h4-clone", "secretary", &employee.Constitution{}, h4FenceMint, "conv-h4-clone")
 	if clone == nil {
 		t.Fatal("employeeTurnClone returned nil for a live template")
 	}
@@ -78,7 +78,7 @@ func TestEmployeeTurnClone_NilFenceLegacy(t *testing.T) {
 	root := t.TempDir()
 	template := h4FencedTemplate(t, root)
 
-	clone := employeeTurnClone(template, "conv-h4-nil", "secretary", &employee.Constitution{}, nil)
+	clone := employeeTurnClone(template, "conv-h4-nil", "secretary", &employee.Constitution{}, nil, "conv-h4-nil")
 	if clone == nil {
 		t.Fatal("employeeTurnClone returned nil for a live template")
 	}
