@@ -41,7 +41,15 @@ package daemon
 // recipient-allowlist gate on this path: consent senders are arbitrary
 // inbound numbers the operator cannot pre-list (M10). The caps and every
 // other egress gate still run, and each out-of-allowlist consent send
-// logs a Warn client-side. Every send-failure leg is best-effort: the
+// logs a Warn client-side. Since the RX2 fail-closed cap fix the bypass
+// lane is ALSO cap-gated: with maxPerDay <= 0 (the shipped default)
+// SendConsentReply refuses with ErrSendCapExceeded BEFORE any HTTP POST
+// — arming voice.messaging.max_messages_per_day to a positive value is
+// the operator go-live step for TCPA-exception egress. Unknown-sender
+// STOP/START confirmation sends are deduped one per sender per 24h
+// (StopStartThrottle, UNKNOWN senders only; the opt-out state write
+// stays unconditional and known contacts keep the record-flag dedupe).
+// Every send-failure leg is best-effort: the
 // consent STATE change already landed durably in contacts.db, so a
 // returned error logs at Warn and the hook continues to the next leg
 // (and the seam itself swallows hook errors regardless — §K3).

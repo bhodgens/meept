@@ -52,6 +52,9 @@ Three more keys bound the outbound send path:
   invocation). Zero (default) = unlimited.
 - `max_messages_per_day` — MESSAGES PER UTC DAY. Zero (default) =
   unlimited. The counter is in-process; it resets on daemon restart.
+  One exception (RX2): the consent-reply bypass lane (see "Consent
+  semantics") requires a POSITIVE value here — with 0 the lane refuses
+  outright, it is not unlimited there.
 
 All three gates run at the TOP of `SendSMS2`, BEFORE the Telnyx HTTP
 POST. `ErrRecipientNotAllowed` and `ErrSendCapExceeded` are
@@ -118,11 +121,27 @@ degraded sidecar). Nil on every disabled boot.
   `WithConsentReplyBypass` (telnyx.Client.SendConsentReply). ONLY the
   allowlist gate is skipped; the volume caps and every other egress gate
   still run, and each out-of-allowlist consent send logs one Warn naming
-  the sender. A regular outbound send keeps the full fail-closed
+  the sender. Since the RX2 fixes the bypass lane is ALSO cap-gated
+  fail-closed: with the shipped `max_messages_per_day: 0` default,
+  `SendConsentReply` refuses with `errors.Is`-checkable
+  `ErrSendCapExceeded` and one loud Warn naming the knob BEFORE any HTTP
+  POST — set `voice.messaging.max_messages_per_day` to a positive value
+  to arm TCPA-exception egress (admitting exactly that many bypassed
+  sends per UTC day, refusals consuming no budget; normal `SendSMS2`
+  sends keep 0 = unlimited). STOP/START confirmations from UNKNOWN
+  numbers are deduped one per sender per 24h (send only — the opt-out
+  state write below stays unconditional; known contacts keep the
+  record-flag dedupe instead and never consult that throttle; the
+  window is shared across STOP and START). HELP keeps its own 24h
+  throttle. A regular outbound send keeps the full fail-closed
   posture.
   Known gaps (accepted at review): STOP from an UNKNOWN number is not
   persisted (no ghost row — the opt-out is lost if the contact is
-  seeded later), and HELP auto-replies go to opted-out contacts too.
+  seeded later), HELP auto-replies go to opted-out contacts too, and
+  consent confirmations share the client's cap budget with the
+  contact-chain send lane (`contact_wiring.go` builds one client for
+  both — a confirmation burst can delay/starve chain sends until the
+  day cap resets).
 - The toggle is a column-scoped `SetMessagingOptOut` UPDATE on the
   contact row (#158): it writes only `messaging_opt_out` (+
   `updated_at`), so it never round-trips a stale full record. A
