@@ -220,6 +220,14 @@ func (t *ScheduleCreateTool) Execute(ctx context.Context, args map[string]any) (
 		if workDir, ok := args["working_dir"].(string); ok {
 			shellCfg.WorkDir = workDir
 		}
+		// Owner ruling 3b: persist the CREATOR's session working directory
+		// (the same context-injected root the creation-time fence arm in
+		// internal/agent/executor.go judges — 06fb3b657). The daemon's
+		// JobDependencies.FenceFactory arms the execution-time fence from
+		// this root at fire time, so the job stays jailed to the session
+		// that created it, not the daemon CWD. Empty (no session binding)
+		// keeps the legacy unfenced posture byte-identical.
+		shellCfg.SessionRoot = tools.WorkingDirFromContext(ctx)
 		cfg.ShellConfig = shellCfg
 
 	case scheduler.JobTypeReminder:
