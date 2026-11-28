@@ -430,6 +430,10 @@ func (fc *FenceChecker) CheckCommand(cmd string, workDir string) error {
 	// We do not attempt to parse shell metacharacters — we just identify
 	// tokens that look like file paths and validate each against the fence.
 	tokens := tokenizeCommand(cmd)
+	// skipNextRead is set when an operator token consumed the FOLLOWING
+	// token as its redirect target (RG-11: the target was judged in the
+	// redirect branch; it must not be re-judged as a plain read).
+	skipNextRead := false
 	for i, tok := range tokens {
 		// Check for shell redirection operators — the following token is
 		// the redirect target and must be validated as a write path,
@@ -443,6 +447,13 @@ func (fc *FenceChecker) CheckCommand(cmd string, workDir string) error {
 						return fmt.Errorf("fence: redirect target outside project root: %q", target)
 					}
 				}
+				// The target token was consumed here (RG-11): a device
+				// target must not fall through to the plain READ branch
+				// — a bare /dev/null argument is a read of an
+				// outside-root path and is judged there, but a REDIRECT
+				// target has already been judged as a write (or
+				// exempted) in this branch.
+				skipNextRead = true
 			}
 			continue
 		}
@@ -458,8 +469,22 @@ func (fc *FenceChecker) CheckCommand(cmd string, workDir string) error {
 				continue
 			}
 		}
+		// Plain-token READ position. RG-11 (regression review R5): the
+		// M3 landing ALSO exempted this branch, making the device list a
+		// blanket read pass — a bare `/dev/null` ARGUMENT (e.g.
+		// `dd if=/dev/null of=...`-adjacent shapes, `cat /dev/null`) is a
+		// READ of a path outside every session root and must be judged
+		// like any other path. The commit d881136c6 scope was "redirect
+		// targets"; the code now matches it — the exemption applies ONLY
+		// in the two redirect-target positions above.
+		if skipNextRead {
+			// This token is the redirect target consumed by the
+			// previous operator token: judged there, not here.
+			skipNextRead = false
+			continue
+		}
 		path := extractPathFromToken(tok)
-		if path == "" || devNullTargets[path] {
+		if path == "" {
 			continue
 		}
 		if err := fc.CheckPath(path, "read"); err != nil {
@@ -506,10 +531,13 @@ func tokenizeCommand(cmd string) []string {
 	return tokens
 }
 
-// devNullTargets are the character devices a redirect can point at without
-// touching the filesystem (bughunt 2026-11-27 M3 / audit S-5): `2>/dev/null`
-// was denied by every jail because "/dev/null" sits outside all session
-// roots. Redirecting INTO a device writes nothing an attacker keeps.
+// devNullTargets are the character devices a REDIRECT can point at
+// without touching the filesystem (bughunt 2026-11-27 M3 / audit S-5):
+// `2>/dev/null` was denied by every jail because "/dev/null" sits
+// outside all session roots. Redirecting INTO a device writes nothing
+// an attacker keeps. RG-11 (regression review R5): this exemption is
+// redirect-target-scoped ONLY — the plain-token READ branch judges a
+// bare /dev/null argument like any other outside-root path.
 var devNullTargets = map[string]bool{
 	"/dev/null":   true,
 	"/dev/stdout": true,
