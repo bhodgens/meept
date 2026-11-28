@@ -5377,6 +5377,30 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 			c.SecurityOrchestrator, // Tirith shell scan
 			guardOpts...,
 		)
+		// F15 wiring handoff (owner ruling 3b, part c): the execution-time
+		// session fence for scheduler-fired shell jobs. The root is NOT a
+		// boot-time constant — it is the creating session's working
+		// directory, stamped into ShellJobConfig.SessionRoot by
+		// schedule_create/cron_create at creation time and persisted on the
+		// row — so the fence arms PER JOB through this factory (consulted
+		// by NewShellJobWithDeps only when the row carries a non-empty
+		// SessionRoot). Pre-existing rows (empty SessionRoot) and a
+		// fence-disabled boot stay on the legacy unfenced posture
+		// byte-identical; recovery rows re-arm through loadPersistedJobs →
+		// CreateJobWithDeps with no separate wiring. The mint is the SAME
+		// per-session stage the chat/dispatch lanes use
+		// (agent.NewSessionFenceStage, jail semantics included); the job
+		// lane passes an empty session id — scheduler-fired children get no
+		// session scratch root.
+		if cfg.Security.FenceEnabled {
+			fenceAllowRead := cfg.Security.FenceAllowRead
+			jobDeps.FenceFactory = func(sessionRoot string) scheduler.JobFence {
+				if strings.TrimSpace(sessionRoot) == "" {
+					return nil // unresolvable root → legacy posture (the seam also refuses empty)
+				}
+				return agent.NewSessionFenceStage(sessionRoot, fenceAllowRead, false, "", logger)
+			}
+		}
 		// jobDeps.ResultSink stays nil: leaf A's createJob wires the sink
 		// from the scheduler's OWN store (scheduler.go:1019-1023), which is
 		// the single result-lane owner. The scheduler is always built with
