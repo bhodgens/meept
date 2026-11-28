@@ -127,6 +127,62 @@ func TestRelayErrorTierFloorQuotaEmpty(t *testing.T) {
 	}
 }
 
+// TestRelayCauseRestoresWrappedSiblingSentinels: regression RG-4
+// (2026-11-27). M6 converted ONLY ErrContextTooSmall to strings.Contains;
+// the TierFloor / QuotaBlocked / EmptyResponse cases kept HasPrefix and died
+// on the same wrapped production shapes ("agent execution failed: %w" from
+// components.go, "step X has validation error:" / "reviewer error:" from
+// tactical.go, "planning failed:" from the planner). Every sentinel must
+// restore its typed cause through the REAL wrapped prefix, and UserFacing
+// must surface the actionable sentence — the wire text itself is unchanged.
+func TestRelayCauseRestoresWrappedSiblingSentinels(t *testing.T) {
+	tier := (&llm.TierFloorError{ProviderID: "openai", ModelID: "gpt-x", Depth: 3, Limit: 2}).Error()
+	quota := llm.ErrAllModelsQuotaBlocked.Error()
+	empty := llm.ErrEmptyResponse.Error()
+
+	for _, tc := range []struct {
+		text     string
+		tiered   bool
+		quotaErr error
+		emptyErr error
+		sentence string
+	}{
+		{text: "agent execution failed: " + tier, tiered: true, sentence: ErrSentenceTierFloor},
+		{text: "step stp-1 has validation error: " + tier, tiered: true, sentence: ErrSentenceTierFloor},
+		{text: "reviewer error: " + tier, tiered: true, sentence: ErrSentenceTierFloor},
+		{text: "planning failed: " + tier, tiered: true, sentence: ErrSentenceTierFloor},
+		{text: "agent execution failed: " + quota, quotaErr: llm.ErrAllModelsQuotaBlocked, sentence: llm.ErrAllModelsQuotaBlocked.Error()},
+		{text: "agent execution failed: " + empty, emptyErr: llm.ErrEmptyResponse, sentence: ErrSentenceEmptyResponse},
+	} {
+		cause := relayCause(tc.text)
+		if tc.tiered {
+			if !llm.IsTierFloorError(cause) {
+				t.Errorf("relayCause(%q) lost the tier-floor typing", tc.text)
+				continue
+			}
+			var te *llm.TierFloorError
+			if !errors.As(cause, &te) {
+				t.Errorf("relayCause(%q) did not recover the typed tier verdict", tc.text)
+				continue
+			}
+			if te.ProviderID != "openai" || te.ModelID != "gpt-x" {
+				t.Errorf("relayCause(%q) fields = %+v, want parsed provider/model from the wrapped tail", tc.text, te)
+			}
+		}
+		if tc.quotaErr != nil && !errors.Is(cause, tc.quotaErr) {
+			t.Errorf("relayCause(%q) = %v, want ErrAllModelsQuotaBlocked", tc.text, cause)
+		}
+		if tc.emptyErr != nil && !errors.Is(cause, tc.emptyErr) {
+			t.Errorf("relayCause(%q) = %v, want ErrEmptyResponse", tc.text, cause)
+		}
+		// The user sentence rides the relay wrapper; the wrapped raw text
+		// must not leak into the reply.
+		if s := UserFacingError(&RelayError{Text: tc.text, Cause: cause}); s != tc.sentence {
+			t.Errorf("UserFacingError(%q) = %q, want %q", tc.text, s, tc.sentence)
+		}
+	}
+}
+
 // TestRelayCauseIgnoresGarbage: prose that merely contains the word "model"
 // must NOT be mistyped — the classifier must stay false.
 func TestRelayCauseIgnoresGarbage(t *testing.T) {

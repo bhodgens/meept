@@ -58,7 +58,17 @@ func (r *RelayError) Unwrap() error {
 // containment cannot over-match a non-context-too-small error: the verdict
 // carries the structured provider=/model=/est_input= tail the regexes parse,
 // and no producer legitimately embeds the sentinel inside a different error
-// class (grep-verified across the producers above).
+// class (grep-verified across the producers above). The same argument covers
+// the three sibling sentinels (regression RG-4): each producer prefix chain
+// ends in exactly ONE sentinel whose full text is repo-minted — the
+// "quota-blocked" phrase appears in resolver wraps ONLY as the
+// ErrAllModelsQuotaBlocked prefix plus its own ": alias ..." tail, and the
+// PM pool-exhaustion shape names CREDENTIALS, not "all models in alias" —
+// while "empty content" only collides with the bare ErrEmptyResponse text
+// itself ("intent analysis: empty content" wraps the same sentinel). Order
+// matters: context-too-small is checked first because its verdict can also
+// carry other phrases, and the remaining cases are mutually exclusive by
+// sentinel text.
 var (
 	relayContextTooSmallRe = regexp.MustCompile(`(?i)\best_input=(\d+)\b.*?\bcontext_limit=(\d+)\b`)
 	relayProviderIDRe      = regexp.MustCompile(`(?i)\bprovider=([^\s:,]+)`)
@@ -86,14 +96,14 @@ func relayCause(text string) error {
 		te.ProviderID = firstSubmatch(relayProviderIDRe, text)
 		te.ModelID = firstSubmatch(relayModelIDRe, text)
 		return te
-	case strings.HasPrefix(text, llm.ErrTierFloor.Error()):
+	case strings.Contains(text, llm.ErrTierFloor.Error()):
 		te := &llm.TierFloorError{Cause: errors.New(text)}
 		te.ProviderID = firstSubmatch(relayProviderIDRe, text)
 		te.ModelID = firstSubmatch(relayModelIDRe, text)
 		return te
-	case strings.HasPrefix(text, llm.ErrAllModelsQuotaBlocked.Error()):
+	case strings.Contains(text, llm.ErrAllModelsQuotaBlocked.Error()):
 		return llm.ErrAllModelsQuotaBlocked
-	case strings.HasPrefix(text, llm.ErrEmptyResponse.Error()):
+	case strings.Contains(text, llm.ErrEmptyResponse.Error()):
 		return llm.ErrEmptyResponse
 	}
 	return nil
