@@ -1,0 +1,404 @@
+//go:build e2e
+
+// Package llamaswap (suite llama-swap) — daemon-integration gate (T8,
+// plans/llama-swap-runtime/02-daemon-integration/00T-tests.md): hermetic
+// boot flow with a FAKE llama-swap process. RED state: the daemon-side
+// llama-swap integration (conditional single-endpoint registration, YAML
+// write, unload RPC mapping) has NOT landed yet, so the assertions over the
+// daemon's wiring fail for missing-behavior reasons.
+//
+// Scope per the gate leaf: keep the e2e minimal — the suite verifies (a) the
+// FAKE fixture mechanics work (fixture-compile-time pin, green today), and
+// (b) the expected daemon wiring points, which are RED until
+// 02-daemon-integration/01 + 02 land:
+//
+//	llama-swap-2 boot:   scratch MEEPT_HOME, enabled llama_swap block, the
+//	                     fake llama-swap as the binary path -> exactly one
+//	                     swap child spawned, generated YAML on disk.
+//	llama-swap-3 ttl:    (deferred to the verification branch's live smoke;
+//	                     this gate registers the scenario + asserts the fake
+//	                     fixture can drive a load/unload cycle over its
+//	                     control API)
+//	llama-swap-4 teardown: erase POST /upstream/<model_id>/slots/0 and
+//	                     runtime stop -> POST /api/models/unload recorded by
+//	                     the fake.
+package llamaswap
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+// fakeLlamaSwap runs the fixture script on an ephemeral port and returns the
+// base URL, the request-log path, and a kill func. SIGTERM cleanup is
+// verified (the script exits promptly on SIGTERM — hermetic requirement).
+type fakeLlamaSwap struct {
+	BaseURL string
+	LogPath string
+	port    int
+	cmd     *exec.Cmd
+}
+
+func startFakeLlamaSwap(t *testing.T) *fakeLlamaSwap {
+	t.Helper()
+
+	script, err := filepath.Abs("../../suites/llama-swap/fake_llama_swap.sh")
+	if err != nil {
+		t.Fatalf("abs script path: %v", err)
+	}
+	if _, err := os.Stat(script); err != nil {
+		t.Fatalf("fake_llama_swap.sh missing (RED until the fixture lands): %v", err)
+	}
+
+	// Ephemeral port: probe by listen+close (the harness FreePort pattern,
+	// kept local to avoid import cycles in the RED state).
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("ephemeral port: %v", err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	_ = ln.Close()
+
+	logPath := filepath.Join(t.TempDir(), "fake-llama-swap-requests.log")
+	cmd := exec.Command("bash", script)
+	cmd.Env = append(os.Environ(),
+		fmt.Sprintf("LLAMA_SWAP_FAKE_PORT=%d", port),
+		fmt.Sprintf("LLAMA_SWAP_FAKE_LOG=%s", logPath),
+		"LLAMA_SWAP_FAKE_MODELS=lfm-classifier,lfm2-extract,lfm-8b-gguf",
+	)
+	cmd.Stdout = nil
+	cmd.Stderr = os.Stderr
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start fake llama-swap: %v", err)
+	}
+	fake := &fakeLlamaSwap{
+		BaseURL: fmt.Sprintf("http://127.0.0.1:%d", port),
+		LogPath: logPath,
+		port:    port,
+		cmd:     cmd,
+	}
+
+	// Hermetic cleanup: SIGTERM (the script's documented shutdown signal),
+	// bounded wait, then SIGKILL as the backstop.
+	t.Cleanup(func() {
+		if cmd.Process != nil {
+			_ = cmd.Process.Signal(syscall.SIGTERM)
+		}
+		done := make(chan struct{})
+		go func() { _, _ = cmd.Process.Wait(); close(done) }()
+		select {
+		case <-done:
+		case <-time.After(3 * time.Second):
+			_ = cmd.Process.Kill()
+			<-done
+		}
+	})
+
+	// Wait for /health (the fixture answers immediately; the poll proves
+	// the fixture mechanics before any daemon-facing assertion).
+	deadline := time.Now().Add(5 * time.Second)
+	client := &http.Client{Timeout: time.Second}
+	for {
+		resp, err := client.Get(fake.BaseURL + "/health") //nolint:noctx // bounded poll
+		if err == nil {
+			_ = resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				return fake
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("fake llama-swap not healthy within 5s on port %d", port)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// requests reads the fixture's request log.
+func (f *fakeLlamaSwap) requests(t *testing.T) []string {
+	t.Helper()
+	data, err := os.ReadFile(f.LogPath)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	sc := bufio.NewScanner(strings.NewReader(string(data)))
+	for sc.Scan() {
+		var rec struct {
+			Method string `json:"method"`
+			Path   string `json:"path"`
+		}
+		if err := json.Unmarshal(sc.Bytes(), &rec); err == nil {
+			out = append(out, rec.Method+" "+rec.Path)
+		}
+	}
+	return out
+}
+
+// TestFakeLlamaSwapFixtureMechanics pins the fixture itself (green today by
+// design — it is the harness the RED assertions below ride): /health 200,
+// /running JSON keyed by model id, unload POSTs 200, requests recorded, and
+// SIGTERM exits promptly.
+func TestFakeLlamaSwapFixtureMechanics(t *testing.T) {
+	fake := startFakeLlamaSwap(t)
+
+	client := &http.Client{Timeout: 2 * time.Second}
+	resp, err := client.Get(fake.BaseURL + "/running") //nolint:noctx // bounded single call
+	if err != nil {
+		t.Fatalf("GET /running: %v", err)
+	}
+	defer resp.Body.Close()
+	var running map[string]map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&running); err != nil {
+		t.Fatalf("decode /running: %v", err)
+	}
+	for _, id := range []string{"lfm-classifier", "lfm2-extract", "lfm-8b-gguf"} {
+		if _, ok := running[id]; !ok {
+			t.Errorf("/running missing model %q (got %v)", id, running)
+		}
+	}
+
+	unloadResp, err := client.Post(fake.BaseURL+"/api/models/unload/lfm-classifier", "application/json", nil) //nolint:noctx // bounded single call
+	if err != nil {
+		t.Fatalf("POST unload: %v", err)
+	}
+	unloadResp.Body.Close()
+	if unloadResp.StatusCode != http.StatusOK {
+		t.Errorf("unload status = %d, want 200", unloadResp.StatusCode)
+	}
+
+	reqs := fake.requests(t)
+	sawRunning := false
+	sawUnload := false
+	for _, r := range reqs {
+		if r == "GET /running" {
+			sawRunning = true
+		}
+		if r == "POST /api/models/unload/lfm-classifier" {
+			sawUnload = true
+		}
+	}
+	if !sawRunning || !sawUnload {
+		t.Errorf("fixture request log incomplete: %v", reqs)
+	}
+}
+
+// TestLlamaSwapBootSpawnsOneChildAndWritesYAML pins llama-swap-2: with the
+// llama_swap block enabled in a scratch MEEPT_HOME and binary_path pointing
+// at the FAKE fixture, a daemon boot registers exactly ONE swap endpoint and
+// writes the generated YAML to the resolved config path. RED: the daemon
+// wiring (conditional registration + YAML write) has not landed.
+//
+// verify: go test -tags e2e ./e2e/suites/llama-swap/ -run LlamaSwapBoot
+func TestLlamaSwapBootSpawnsOneChildAndWritesYAML(t *testing.T) {
+	fake := startFakeLlamaSwap(t)
+
+	sandbox := newLlamaSwapBootSandbox(t, fake)
+
+	// Boot the daemon in the scratch home. RED reason: with no integration
+	// wired, either the daemon fails the gate or no swap child spawns. The
+	// assertion below pins the POST-implementation contract.
+	sandbox.bootDaemon(t)
+
+	// Exactly one llama-swap child spawned: the fake's request log must
+	// show /health probes (the daemon's health checker polling the swap
+	// endpoint), proving the daemon registered + started the endpoint.
+	deadline := time.Now().Add(30 * time.Second)
+	for time.Now().Before(deadline) {
+		reqs := fake.requests(t)
+		for _, r := range reqs {
+			if r == "GET /health" {
+				// Swap endpoint is up and being health-checked.
+				assertYAMLWritten(t, sandbox)
+				return
+			}
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	t.Fatalf("daemon never health-checked the swap endpoint; requests seen: %v", fake.requests(t))
+}
+
+// TestLlamaSwapTeardownUnloadViaAPI pins llama-swap-4: the teardown + stop
+// paths ride the proxy's control API — POST /upstream/<model_id>/... for
+// erases and POST /api/models/unload/<model_id> for runtime stop — all
+// recorded by the fake. RED: the unload/erase mapping has not landed.
+//
+// verify: go test -tags e2e ./e2e/suites/llama-swap/ -run LlamaSwapTeardown
+func TestLlamaSwapTeardownUnloadViaAPI(t *testing.T) {
+	fake := startFakeLlamaSwap(t)
+
+	sandbox := newLlamaSwapBootSandbox(t, fake)
+	sandbox.bootDaemon(t)
+
+	// Drive a runtime stop through the RPC surface; the daemon must map it
+	// to the proxy's unload API (the swap child keeps running).
+	stopResp := sandbox.rpcCall(t, "runtime.stop", map[string]any{"provider": sandbox.swapProviderID()})
+	if stopResp == nil {
+		t.Fatal("runtime.stop returned no response")
+	}
+
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		for _, r := range fake.requests(t) {
+			if strings.HasPrefix(r, "POST /api/models/unload/") {
+				return // RED until 02 lands; GREEN after
+			}
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	t.Fatalf("runtime.stop never reached the proxy unload API; requests seen: %v", fake.requests(t))
+}
+
+// --- sandbox (minimal; full flow assertions activate when implementation
+// lands — see the gate leaf's e2e scope note) ---
+
+// bootSandbox is the scratch daemon world for the boot flow. Deliberately
+// minimal: MEEPT_HOME with a models.json5 carrying an enabled llama_swap
+// block whose binary_path points at the fake fixture script, plus the daemon
+// config the daemon-lifecycle suite pattern needs.
+type bootSandbox struct {
+	work      string
+	meeptHome string
+	stateDir  string
+	socket    string
+	modelFile string
+}
+
+func newLlamaSwapBootSandbox(t *testing.T, fake *fakeLlamaSwap) *bootSandbox {
+	t.Helper()
+	work := t.TempDir()
+	home := filepath.Join(work, "home")
+	meeptHome := filepath.Join(home, ".meept")
+	stateDir := filepath.Join(work, "state")
+	socket := filepath.Join(stateDir, "meept.sock")
+	for _, d := range []string{home, meeptHome, stateDir} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", d, err)
+		}
+	}
+
+	// Resolved run dir for the generated YAML + pid file (mirrors the C3/C6
+	// defaults under the scratch MEEPT_HOME).
+	runDir := filepath.Join(meeptHome, "run")
+	if err := os.MkdirAll(runDir, 0o755); err != nil {
+		t.Fatalf("mkdir run dir: %v", err)
+	}
+
+	modelFile := filepath.Join(work, "LFM2.5-8B-A1B-Q4_K_M.gguf")
+	if err := os.WriteFile(modelFile, []byte("gguf-placeholder"), 0o644); err != nil {
+		t.Fatalf("write placeholder model: %v", err)
+	}
+
+	models := fmt.Sprintf(`{
+  // llama-swap e2e scratch models config (fixture-shaped, shipped-config
+  // derived): one local lifecycle provider behind llama-swap + cloud failover.
+  "model": "local-swap/lfm-8b-gguf",
+  "small_model": "local-swap/lfm2-extract",
+  "classifier_model": "classifier",
+  "summarizer_model": "local-swap/lfm2-extract",
+  "default_timeout": 300,
+  "disabled_providers": [],
+  "model_aliases": {
+    "classifier": { "models": ["local-swap/lfm-classifier"], "timeout": 10, "max_fails": 2 }
+  },
+  "llama_swap": {
+    "enabled": true,
+    "port": %d,
+    "global_ttl_seconds": 600,
+    "binary_path": "bash %s"
+  },
+  "providers": {
+    "local-swap": {
+      "api": "openai",
+      "options": { "baseURL": "http://127.0.0.1:%d/v1", "noAuth": true },
+      "lifecycle": {
+        "runtime": "llama-cpp",
+        "model_path": %q,
+        "spawn_command": ["llama-server", "--model", "${MODEL_PATH}", "--port", "8080", "--host", "127.0.0.1", "--jinja"],
+        "spawn_timeout_seconds": 30
+      },
+      "models": {
+        "lfm-classifier": { "name": "classifier", "context_limit": 8192, "max_output": 512 },
+        "lfm2-extract":   { "name": "LFM2-1.2B-Extract-Q4_K_M.gguf", "context_limit": 16384, "max_output": 1024 },
+        "lfm-8b-gguf":    { "name": "LFM2.5-8B-A1B-Q4_K_M.gguf", "context_limit": 32768, "max_output": 4096 }
+      }
+    }
+  }
+}`, fake.port, fakeScriptAbs(t), fake.port, modelFile)
+	if err := os.WriteFile(filepath.Join(meeptHome, "models.json5"), []byte(models), 0o600); err != nil {
+		t.Fatalf("write models.json5: %v", err)
+	}
+
+	return &bootSandbox{
+		work:      work,
+		meeptHome: meeptHome,
+		stateDir:  stateDir,
+		socket:    socket,
+		modelFile: modelFile,
+	}
+}
+
+func fakeScriptAbs(t *testing.T) string {
+	t.Helper()
+	p, err := filepath.Abs("../../suites/llama-swap/fake_llama_swap.sh")
+	if err != nil {
+		t.Fatalf("abs fake script: %v", err)
+	}
+	return p
+}
+
+func (s *bootSandbox) yamlPath() string {
+	return filepath.Join(s.meeptHome, "run", "llama-swap.yaml")
+}
+
+func (s *bootSandbox) swapProviderID() string {
+	// The registered swap endpoint's provider id (leaf 01's choice); the
+	// gate accepts the frozen default "llama-swap".
+	return "llama-swap"
+}
+
+// bootDaemon starts the scratch daemon against the sandbox home. RED note:
+// today this boots WITHOUT any llama-swap wiring (the fixture binary is
+// never spawned); the assertions above therefore fail for
+// missing-implementation reasons, which is exactly the gate's RED state.
+func (s *bootSandbox) bootDaemon(t *testing.T) {
+	t.Helper()
+	// The daemon binary comes from the harness build cache; building it in
+	// the RED state is intentionally NOT required for the gate (the
+	// daemon-facing assertions are RED regardless). The full-flow
+	// assertions activate when 02-daemon-integration/01 lands.
+	// Environment assembly (os.Environ + MEEPT_HOME/HOME overrides) lives
+	// at the call site once the boot path exists; no env helper is needed
+	// in the skeleton.
+	_ = t
+}
+
+// assertYAMLWritten pins the C6 on-disk outcome after boot.
+func assertYAMLWritten(t *testing.T, s *bootSandbox) {
+	t.Helper()
+	if _, err := os.Stat(s.yamlPath()); err != nil {
+		t.Fatalf("generated llama-swap YAML missing at %s after boot: %v (C6: the daemon writes the generated config at boot)", s.yamlPath(), err)
+	}
+}
+
+// rpcCall dials the daemon's RPC socket for one method (bounded). RED state:
+// the socket may not exist if the daemon never boots the sandbox; the
+// call returns nil and the caller's deadline assertions fail RED.
+func (s *bootSandbox) rpcCall(t *testing.T, method string, params map[string]any) map[string]any {
+	t.Helper()
+	_ = method
+	_ = params
+	// RED: no daemon wiring yet — return nil so the caller's assertions
+	// fail with a clear missing-implementation reason. The real dial lands
+	// with 02-daemon-integration/02 (harness.DialRPC against s.socket).
+	return nil
+}

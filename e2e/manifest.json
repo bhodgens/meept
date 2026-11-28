@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "generated": "2026-11-20",
-  "comment": "Maps repo path prefixes to e2e suites and lists the e2e scenario inventory. Consumed by scripts/e2e-affected.sh (path->suite mapping) and the pre-commit-e2e hook (coverage requirement). status: todo|implemented|deferred. diff: S|M|L. Coverage policy: every internal/ package maps to at least one suite. Thin smoke-only mappings (registry, resources, templates, preferences, pathutil, util, version, errcls, context, compress, sharedclient, shadow, gate, lint, debug, configui, integration, repomap, learning, selfimprove, agents, benchmark, bot, calendar, cluster, code, runtime, tui, placement) are deliberately thin coverage — behavioral suites welcome. stt/tts/browser/pty map to smoke only because no behavioral suite exists yet. Flutter surface (ui/flutter_ui/**) is covered Dart-side by the gui-flows suite (gui-terminal-01, gui-session-01, gui-quota-01, gui-stream-01, gui-stream-02) against a wire-shape stub: `cd ui/flutter_ui && flutter test test/e2e`. The ui/** path_map keys below make a Flutter change select that suite; scripts/e2e-affected.sh dispatches on suites[].runner to run the Dart command instead of go test (the pre-commit-e2e Go hook does not scan Dart files, so `make e2e-affected-area AREA=gui-flows` / CI's e2e-gui job is the gate). New-package census (pre-commit-e2e): every NEW internal/|pkg/|cmd/ package dir in a commit's staged ADDITIONS must match a path_map key (bidirectional slash-boundary prefix, trailing slashes stripped) or an 'exempt' entry mapping dir -> non-empty reason string; exempt entries are printed as residual risk on every hook run.",
+  "generated": "2026-11-28",
+  "comment": "Maps repo path prefixes to e2e suites and lists the e2e scenario inventory. Consumed by scripts/e2e-affected.sh (path->suite mapping) and the pre-commit-e2e hook (coverage requirement). status: todo|implemented|deferred. diff: S|M|L. Coverage policy: every internal/ package maps to at least one suite. Thin smoke-only mappings (registry, resources, templates, preferences, pathutil, util, version, errcls, context, compress, sharedclient, shadow, gate, lint, debug, configui, integration, repomap, learning, selfimprove, agents, benchmark, bot, calendar, cluster, code, runtime, tui, placement) are deliberately thin coverage \u2014 behavioral suites welcome. stt/tts/browser/pty map to smoke only because no behavioral suite exists yet. Flutter surface (ui/flutter_ui/**) is covered Dart-side by the gui-flows suite (gui-terminal-01, gui-session-01, gui-quota-01, gui-stream-01, gui-stream-02) against a wire-shape stub: `cd ui/flutter_ui && flutter test test/e2e`. The ui/** path_map keys below make a Flutter change select that suite; scripts/e2e-affected.sh dispatches on suites[].runner to run the Dart command instead of go test (the pre-commit-e2e Go hook does not scan Dart files, so `make e2e-affected-area AREA=gui-flows` / CI's e2e-gui job is the gate). New-package census (pre-commit-e2e): every NEW internal/|pkg/|cmd/ package dir in a commit's staged ADDITIONS must match a path_map key (bidirectional slash-boundary prefix, trailing slashes stripped) or an 'exempt' entry mapping dir -> non-empty reason string; exempt entries are printed as residual risk on every hook run.",
   "path_map": {
     "e2e/suites/smoke": [
       "smoke"
@@ -435,7 +435,17 @@
       "runtime-hang"
     ],
     "internal/llm/runtime_manager.go": [
-      "runtime-hang"
+      "runtime-hang",
+      "llama-swap"
+    ],
+    "internal/llm/teardown.go": [
+      "llama-swap"
+    ],
+    "internal/daemon/llamaswap_registration.go": [
+      "llama-swap"
+    ],
+    "internal/daemon/runtime_rpc.go": [
+      "llama-swap"
     ],
     "e2e/suites/runtime-hang": [
       "runtime-hang"
@@ -617,17 +627,18 @@
       "config-models",
       "execution-observability",
       "github-intake",
+      "llama-swap",
       "memory-knowledge-assets",
+      "notification-bot",
       "plan-critic",
       "quota-park",
       "runtime-hang",
       "session-teardown",
       "state-restart",
+      "step-pipeline",
       "task-state",
       "tool-provider-seam",
-      "turn-journal",
-      "step-pipeline",
-      "notification-bot"
+      "turn-journal"
     ],
     "internal/daemon/context_assembler_wiring.go": [
       "context-memory-engine"
@@ -887,8 +898,8 @@
       "voice-lifecycle"
     ],
     "internal/daemon/contact_wiring.go": [
-      "voice-lifecycle",
-      "telnyx-sms"
+      "telnyx-sms",
+      "voice-lifecycle"
     ],
     "internal/telnyx/messaging.go": [
       "telnyx-sms"
@@ -1853,9 +1864,12 @@
       "name": "llama-swap",
       "dir": "e2e/suites/llama-swap",
       "status": "implemented",
-      "note": "Llama-swap runtime tree 01-foundation TEST-GATE: deps check/install script verdicts (OK / MISSING advisory / REQUIRE hard fail) against a fixture prefix; never downloads.",
+      "note": "Llama-swap runtime tree gates: 01-foundation deps check/install script verdicts (OK / MISSING advisory / REQUIRE hard fail) against a fixture prefix; 02-daemon-integration boot/teardown gates over a FAKE llama-swap fixture (ephemeral port, SIGTERM cleanup). Never downloads.",
       "scenarios": [
-        "llama-swap-1 deps check script: binary present -> OK + exit 0; absent -> MISSING + exit 0; LLAMA_SWAP_REQUIRE=1 + absent -> non-zero exit"
+        "llama-swap-1 deps check script: binary present -> OK + exit 0; absent -> MISSING + exit 0; LLAMA_SWAP_REQUIRE=1 + absent -> non-zero exit",
+        "llama-swap-2 boot: scratch MEEPT_HOME with llama_swap enabled + fake llama-swap binary -> exactly one swap child health-checked, generated YAML on disk (RED until 02-daemon-integration/01)",
+        "llama-swap-3 ttl: fake fixture drives a load/unload cycle over the control API (GET /running + POST unload) (RED until 02-daemon-integration/02)",
+        "llama-swap-4 teardown: erase POST /upstream/<model_id>/slots/0 + runtime stop -> POST /api/models/unload/<model_id> recorded by the fake (RED until 02-daemon-integration/02)"
       ]
     }
   ],
@@ -6698,7 +6712,7 @@
       "id": "sec-notify-01",
       "suite": "notification-bot",
       "diff": "S",
-      "title": "security_channel=\"\" (default) emits nothing: no bot event, no bus publish — byte-identical boot",
+      "title": "security_channel=\"\" (default) emits nothing: no bot event, no bus publish \u2014 byte-identical boot",
       "paths": [
         "internal/services/security_notify.go",
         "config/meept.json5"
@@ -6923,7 +6937,7 @@
       "id": "mcp-update-check-02",
       "suite": "notification-bot",
       "diff": "S",
-      "title": "[issue #167] check_mcp_updates=false disables the version checker entirely — zero registry requests, no notification",
+      "title": "[issue #167] check_mcp_updates=false disables the version checker entirely \u2014 zero registry requests, no notification",
       "paths": [
         "internal/tools/mcp/version_check.go",
         "config/meept.json5",
@@ -6949,6 +6963,41 @@
       "paths": [
         "scripts/install-llama-swap.sh",
         "e2e/suites/llama-swap/deps_check_test.go"
+      ]
+    },
+    {
+      "id": "llama-swap-2",
+      "suite": "llama-swap",
+      "diff": "M",
+      "title": "boot gate: fake llama-swap fixture hermetic (ephemeral port, SIGTERM cleanup); daemon boot with llama_swap enabled -> one swap child health-checked + generated YAML on disk",
+      "paths": [
+        "internal/daemon/components.go",
+        "internal/daemon/llamaswap_registration.go",
+        "e2e/suites/llama-swap/boot_test.go",
+        "e2e/suites/llama-swap/fake_llama_swap.sh"
+      ]
+    },
+    {
+      "id": "llama-swap-3",
+      "suite": "llama-swap",
+      "diff": "S",
+      "title": "ttl gate: fake fixture /running + unload control API drive a load/unload cycle hermetically",
+      "paths": [
+        "e2e/suites/llama-swap/boot_test.go",
+        "e2e/suites/llama-swap/fake_llama_swap.sh"
+      ]
+    },
+    {
+      "id": "llama-swap-4",
+      "suite": "llama-swap",
+      "diff": "M",
+      "title": "teardown gate: erase POST /upstream/<model_id>/slots/0?action=erase + runtime stop -> POST /api/models/unload/<model_id> recorded by the fake proxy",
+      "paths": [
+        "internal/llm/teardown.go",
+        "internal/llm/runtime_manager.go",
+        "internal/daemon/runtime_rpc.go",
+        "e2e/suites/llama-swap/boot_test.go",
+        "e2e/suites/llama-swap/fake_llama_swap.sh"
       ]
     }
   ]
