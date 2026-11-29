@@ -29,7 +29,7 @@
     "agent.action": [
       {
         "file": "internal/agent/loop.go",
-        "line": 10478,
+        "line": 10607,
         "payload_keys": [
           "conversation_id",
           "iteration",
@@ -56,7 +56,7 @@
     "agent.iteration.completed": [
       {
         "file": "internal/agent/loop.go",
-        "line": 10715,
+        "line": 10844,
         "payload_keys": [
           "agent_id",
           "conversation_id",
@@ -68,7 +68,7 @@
     "agent.lifecycle.ended": [
       {
         "file": "internal/agent/loop.go",
-        "line": 4171,
+        "line": 4281,
         "payload_keys": [],
         "via_const": true
       }
@@ -76,7 +76,7 @@
     "agent.lifecycle.started": [
       {
         "file": "internal/agent/loop.go",
-        "line": 4042,
+        "line": 4152,
         "payload_keys": [],
         "via_const": true
       }
@@ -112,7 +112,7 @@
       },
       {
         "file": "internal/agent/loop.go",
-        "line": 10543,
+        "line": 10672,
         "payload_keys": [
           "detail",
           "iteration",
@@ -123,7 +123,7 @@
       },
       {
         "file": "internal/agent/loop.go",
-        "line": 10597,
+        "line": 10726,
         "payload_keys": [
           "conversation_id",
           "detail",
@@ -153,7 +153,7 @@
     "agent.queue.followup.injected": [
       {
         "file": "internal/agent/loop.go",
-        "line": 10697,
+        "line": 10826,
         "payload_keys": [
           "conversation_id",
           "count",
@@ -190,7 +190,7 @@
     "agent.queue.steer.injected": [
       {
         "file": "internal/agent/loop.go",
-        "line": 10673,
+        "line": 10802,
         "payload_keys": [
           "conversation_id",
           "count",
@@ -208,7 +208,7 @@
       },
       {
         "file": "internal/agent/loop.go",
-        "line": 3339,
+        "line": 3449,
         "payload_keys": []
       },
       {
@@ -230,14 +230,14 @@
       },
       {
         "file": "internal/daemon/components.go",
-        "line": 12318,
+        "line": 12324,
         "payload_keys": []
       }
     ],
     "agent.result": [
       {
         "file": "internal/agent/loop.go",
-        "line": 10508,
+        "line": 10637,
         "payload_keys": [
           "conversation_id",
           "iteration",
@@ -248,7 +248,7 @@
     "agent.state.changed": [
       {
         "file": "internal/agent/loop.go",
-        "line": 3328,
+        "line": 3438,
         "payload_keys": [],
         "via_const": true
       }
@@ -605,7 +605,7 @@
     "daemon.reloaded": [
       {
         "file": "internal/daemon/daemon.go",
-        "line": 3383,
+        "line": 3396,
         "payload_keys": [
           "event"
         ]
@@ -614,7 +614,7 @@
     "daemon.stopping": [
       {
         "file": "internal/daemon/daemon.go",
-        "line": 3000,
+        "line": 3013,
         "payload_keys": [
           "event"
         ]
@@ -644,7 +644,7 @@
     "employee.metric": [
       {
         "file": "internal/daemon/components.go",
-        "line": 7518,
+        "line": 7524,
         "payload_keys": [
           "name",
           "tags",
@@ -804,7 +804,7 @@
     "llm.tokens.used": [
       {
         "file": "internal/agent/loop.go",
-        "line": 10646,
+        "line": 10775,
         "payload_keys": []
       }
     ],
@@ -1933,7 +1933,7 @@
     "session.title_updated": [
       {
         "file": "internal/agent/loop.go",
-        "line": 12163,
+        "line": 12292,
         "payload_keys": [
           "description",
           "name",
@@ -2031,7 +2031,7 @@
     "status.response": [
       {
         "file": "internal/daemon/components.go",
-        "line": 11240,
+        "line": 11246,
         "payload_keys": []
       }
     ],
@@ -2561,13 +2561,13 @@
     "team.start": [
       {
         "file": "internal/daemon/components.go",
-        "line": 9728,
+        "line": 9734,
         "payload_keys": [],
         "via_const": true
       },
       {
         "file": "internal/daemon/components.go",
-        "line": 9765,
+        "line": 9771,
         "payload_keys": [],
         "via_const": true
       }
@@ -2627,7 +2627,7 @@
     "voice.call.ended": [
       {
         "file": "internal/daemon/voice_wiring.go",
-        "line": 1905,
+        "line": 2093,
         "payload_keys": [],
         "typed": true
       }
@@ -2635,7 +2635,7 @@
     "voice.call.progress": [
       {
         "file": "internal/daemon/voice_employee.go",
-        "line": 999,
+        "line": 1074,
         "payload_keys": [],
         "typed": true
       }
@@ -3945,7 +3945,7 @@
     "status.request": [
       {
         "file": "internal/daemon/components.go",
-        "line": 11166,
+        "line": 11172,
         "subscriber_id": "status-handler"
       }
     ],
@@ -4266,7 +4266,7 @@
       },
       {
         "file": "internal/daemon/components.go",
-        "line": 11351,
+        "line": 11357,
         "subscriber_id": "agent-job-processor-evidence"
       }
     ],

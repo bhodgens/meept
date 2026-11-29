@@ -5484,7 +5484,26 @@ func DefaultConfig() *Config {
 			// message lane + ledger. Fresh slice per call via the helper so
 			// consumers may mutate without aliasing the default.
 			UnapprovedCallerAllowedTools: DefaultUnapprovedCallerAllowedTools(),
-			Local:                        LocalConfig{Enabled: false, BargeInRms: 3000},
+			Local: LocalConfig{
+				Enabled: false, BargeInRms: 3000,
+				// C-O10/A6: the shipped default-on LOCAL CLI recording
+				// (commit 85bf112bb) is PRESERVED — true is the config
+				// default, never a behavior flip.
+				RecordAudio: true,
+			},
+			// Omni director lane defaults (plan 20261128-voice-omni-leg,
+			// C-O2/A3): provider ships EMPTY so the zero-config daemon
+			// stays cascade (byte-identical legacy); inject mode
+			// paraphrase + router auto + 400 ms budget are the C-O1/C-O7
+			// contract defaults, inert while no omni leg exists.
+			OmniInjectMode:      "paraphrase",
+			OmniRouter:          "auto",
+			OmniRouterTimeoutMs: DefaultOmniRouterTimeoutMs,
+			// C-O10/A6: hosted raw-audio retention ships OFF (opt-in);
+			// the zero value already encodes false — this explicit row
+			// documents the inverse posture against the local default
+			// above.
+			Hosted: VoiceHostedConfig{RecordAudio: false},
 			Messaging: MessagingConfig{
 				Enabled: false, FromNumber: "", ProfileID: "", DLRWaitSeconds: 30,
 				AllowedNumbers: nil, // empty = all recipients (backward compatible)
@@ -6316,6 +6335,56 @@ type VoiceConfig struct {
 	// ContextWarmWindowMs overrides the partial-context-warm debounce
 	// window; 0 = resolve from turn_confirm_ms (legacy).
 	ContextWarmWindowMs int `json:"context_warm_window_ms" toml:"context_warm_window_ms"`
+
+	// ---- omni director lane (plan 20261128-voice-omni-leg, C-O2 + A2 +
+	// A3 + A6; all ADDITIVE: empty/zero = cascade = today's behavior
+	// byte-identically, the additive-knob convention) ----
+	// OmniProvider is the hosted realtime vendor for omni-leg calls
+	// ("" = cascade; "gemini" | "qwen"). Resolution mirrors the
+	// tts_voice chain (employee_leg row > global; voice.ResolveOmni).
+	OmniProvider string `json:"omni_provider" toml:"omni_provider"`
+	// OmniModel is the hosted model id the omni session dials (vendor
+	// ids are FROZEN-BY-RESEARCH per vendor; the config carries it
+	// verbatim).
+	OmniModel string `json:"omni_model" toml:"omni_model"`
+	// OmniInjectMode is the default C-O1 inject mode for DIRECTOR
+	// replies ("paraphrase" | "verbatim"; default paraphrase when
+	// omni_provider is set). Per-employee override:
+	// employee_leg[].omni_inject_mode; per-turn override: the loop's
+	// named-parameter seam (voice.ResolveOmniMode).
+	OmniInjectMode string `json:"omni_inject_mode" toml:"omni_inject_mode"`
+	// OmniVoice is the preset or clone voice id for the hosted session
+	// (clone per the Q-O1 gate).
+	OmniVoice string `json:"omni_voice" toml:"omni_voice"`
+	// OmniRouter is the C-O7 router policy (A3): "native" (hosted model
+	// keeps the floor; no loop run) | "director" (every turn runs the
+	// employee loop — pre-amendment behavior) | "auto" (classifier
+	// first, fail-open to native). Default "auto".
+	OmniRouter string `json:"omni_router" toml:"omni_router"`
+	// OmniRouterTimeoutMs is the C-O7 classifier budget in ms (default
+	// 400; non-positive clamps to the default at the load boundary).
+	OmniRouterTimeoutMs int `json:"omni_router_timeout_ms" toml:"omni_router_timeout_ms"`
+
+	// ---- C-O10 audio retention (plan 20261128-voice-omni-leg A6) ----
+	// Hosted holds the hosted-leg raw-audio retention switch
+	// (voice.hosted.record_audio, DEFAULT false): phone/signal/omni
+	// media audio retention, the inverse posture of the local CLI
+	// recording below. One-field sub-block today; additive growth
+	// (inspection retention, format knobs) lands here.
+	Hosted VoiceHostedConfig `json:"hosted" toml:"hosted"`
+}
+
+// VoiceHostedConfig holds the hosted voice leg sub-block
+// (voice.hosted, plan 20261128-voice-omni-leg C-O10/A6). All defaults
+// preserve today's behavior: hosted raw-audio retention is OFF.
+type VoiceHostedConfig struct {
+	// RecordAudio retains the hosted leg's raw call audio as .raw
+	// files (the omni-leg recorder tee child-side). Default FALSE
+	// (opt-in retention): text transcripts (C-O9) stay unconditional
+	// and are the retention story by default; this gates AUDIO FILES
+	// ONLY, never transcript rows. The resolved per-employee value
+	// rides the keys line as omni_record_audio.
+	RecordAudio bool `json:"record_audio" toml:"record_audio"`
 }
 
 // DefaultUnapprovedCallerAllowedTools is the [voice]
@@ -6433,6 +6502,81 @@ func NormalizeVoiceAcousticDefaults(v *VoiceConfig) {
 			e.SilenceHangupAfterSeconds = &zero
 		}
 	}
+}
+
+// DefaultOmniRouterTimeoutMs is the C-O7 classifier budget default
+// (plan 20261128-voice-omni-leg A3: 400 ms; non-positive values clamp
+// to it at the load boundary).
+const DefaultOmniRouterTimeoutMs = 400
+
+// C-O10 audio-retention override vocabulary (plan
+// 20261128-voice-omni-leg A6): the AGENT.md frontmatter
+// voice_audio_retention / employee_leg row values. "" = inherit the
+// voice.hosted.record_audio default.
+const (
+	// VoiceRetentionOn retains this employee's hosted call audio.
+	VoiceRetentionOn = "on"
+	// VoiceRetentionOff suppresses it (the row escape hatch from a
+	// global opt-in).
+	VoiceRetentionOff = "off"
+)
+
+// NormalizeVoiceOmniDefaults clamps invalid [voice] omni values at the
+// load boundary (plan 20261128-voice-omni-leg, C-O2/A3 posture — the
+// NormalizeVoiceAcousticDefaults clamp style): a non-positive
+// omni_router_timeout_ms falls back to DefaultOmniRouterTimeoutMs
+// (zero/absent = default, the additive-knob convention), globally and
+// on every employee_leg row pointer. Enum validation (unknown
+// omni_router / omni_inject_mode) is a load ERROR, not a clamp — see
+// ValidateVoiceOmni.
+func NormalizeVoiceOmniDefaults(v *VoiceConfig) {
+	if v.OmniRouterTimeoutMs <= 0 {
+		v.OmniRouterTimeoutMs = DefaultOmniRouterTimeoutMs
+	}
+	for i := range v.EmployeeLeg {
+		e := &v.EmployeeLeg[i]
+		if e.OmniRouterTimeoutMs != nil && *e.OmniRouterTimeoutMs < 0 {
+			zero := 0
+			e.OmniRouterTimeoutMs = &zero
+		}
+	}
+}
+
+// ValidateVoiceOmni rejects unknown omni enum values at the load
+// boundary (C-O1 inject mode + C-O7 router enum posture — an unknown
+// value errors the load rather than silently mis-routing a live call).
+// Empty values are legal at every level ("" = inherit/default/cascade).
+// The C-O10 retention override rides the same enum posture
+// (voice_audio_retention ""|on|off).
+func ValidateVoiceOmni(v *VoiceConfig) error {
+	validMode := func(s string) bool {
+		return s == "" || s == "paraphrase" || s == "verbatim"
+	}
+	validRouter := func(s string) bool {
+		return s == "" || s == "native" || s == "director" || s == "auto"
+	}
+	validRetention := func(s string) bool {
+		return s == "" || s == VoiceRetentionOn || s == VoiceRetentionOff
+	}
+	if !validRouter(v.OmniRouter) {
+		return fmt.Errorf("voice config: omni_router %q is invalid (want native|director|auto)", v.OmniRouter)
+	}
+	if !validMode(v.OmniInjectMode) {
+		return fmt.Errorf("voice config: omni_inject_mode %q is invalid (want paraphrase|verbatim)", v.OmniInjectMode)
+	}
+	for i := range v.EmployeeLeg {
+		e := &v.EmployeeLeg[i]
+		if !validRouter(e.OmniRouter) {
+			return fmt.Errorf("voice config: employee_leg[%d] omni_router %q is invalid (want native|director|auto)", i, e.OmniRouter)
+		}
+		if !validMode(e.OmniInjectMode) {
+			return fmt.Errorf("voice config: employee_leg[%d] omni_inject_mode %q is invalid (want paraphrase|verbatim)", i, e.OmniInjectMode)
+		}
+		if !validRetention(e.VoiceAudioRetention) {
+			return fmt.Errorf("voice config: employee_leg[%d] voice_audio_retention %q is invalid (want on|off)", i, e.VoiceAudioRetention)
+		}
+	}
+	return nil
 }
 
 // MessagingConfig holds the Telnyx SMS messaging settings
@@ -6600,6 +6744,32 @@ type EmployeeLegConfig struct {
 	// BackchannelSoften: per-row override of voice.backchannel_soften
 	// (#130 leaf 02 consumes the resolved value via voice.BackchannelSoftenFor).
 	BackchannelSoften *bool `json:"backchannel_soften" toml:"backchannel_soften"`
+	// ---- Per-employee omni controls (plan 20261128-voice-omni-leg,
+	// C-O2/A3; tri-state pointers, the TurnConfirmMs *int precedent) ----
+	// OmniInjectMode: this employee's C-O1 inject mode (row non-empty
+	// wins over the global voice.omni_inject_mode; resolved by
+	// voice.ResolveOmni / voice.ResolveOmniMode).
+	OmniInjectMode string `json:"omni_inject_mode" toml:"omni_inject_mode"`
+	// OmniProvider / OmniModel / OmniVoice: per-row hosted-leg selectors
+	// (row > global, the tts_voice chain).
+	OmniProvider string `json:"omni_provider" toml:"omni_provider"`
+	OmniModel    string `json:"omni_model"    toml:"omni_model"`
+	OmniVoice    string `json:"omni_voice"    toml:"omni_voice"`
+	// OmniRouter: per-row C-O7 router policy ("" inherits the global;
+	// a set value must be one of native|director|auto — validated at
+	// the load boundary).
+	OmniRouter string `json:"omni_router" toml:"omni_router"`
+	// OmniRouterTimeoutMs: per-row classifier budget (tri-state: nil
+	// inherits the global; an explicit 0 is a real value).
+	OmniRouterTimeoutMs *int `json:"omni_router_timeout_ms" toml:"omni_router_timeout_ms"`
+	// VoiceAudioRetention: this employee's C-O10 retention override
+	// (AGENT.md frontmatter voice_audio_retention, mirrored in the
+	// employee_leg row): "" (inherit voice.hosted.record_audio) | "on"
+	// (retain this employee's hosted audio) | "off" (suppress it).
+	// Non-empty values must be on|off — validated at the load boundary
+	// (ValidateVoiceOmni); resolved by voice.ResolveAudioRetention
+	// (the ResolveProfile row-precedence shape).
+	VoiceAudioRetention string `json:"voice_audio_retention" toml:"voice_audio_retention"`
 }
 
 // ContactConfig configures the employee contact chain ([contact],
@@ -6700,6 +6870,15 @@ type LocalConfig struct {
 	TTSVoice    string `json:"tts_voice"    toml:"tts_voice"`
 	BargeInRms  int    `json:"barge_in_rms" toml:"barge_in_rms"`
 	Name        string `json:"name"         toml:"name"`
+	// RecordAudio keeps the local CLI's default-on call recording
+	// (C-O10/A6, plan 20261128-voice-omni-leg). DEFAULT TRUE: it
+	// preserves the shipped default-on recording of commit 85bf112bb
+	// byte-identically (docs/workflows/voice.md recording section).
+	// An explicit false suppresses the default dir; the CLI's
+	// `--record DIR` / `--no-record` flags keep precedence over this
+	// config (flag > config-off > default-on) — record > default >
+	// off, resolvedRecordDir.
+	RecordAudio bool `json:"record_audio" toml:"record_audio"`
 }
 
 // PiperTTSConfig holds Piper TTS engine settings.

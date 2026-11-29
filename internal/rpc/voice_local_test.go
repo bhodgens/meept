@@ -41,7 +41,7 @@ type fakeSeams struct {
 
 func (f *fakeSeams) seams() VoiceLocalSeams {
 	return VoiceLocalSeams{
-		Open: func(_ context.Context, employeeID, label string, opts VoiceLocalTimingOverrides) (VoiceLocalOpen, error) {
+		Open: func(_ context.Context, employeeID, label string, opts VoiceLocalTimingOverrides, _ string) (VoiceLocalOpen, error) {
 			f.openCalls = append(f.openCalls, employeeID+"|"+label)
 			f.openOpts = append(f.openOpts, opts)
 			return f.openResult, f.openErr

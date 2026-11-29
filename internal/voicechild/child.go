@@ -69,6 +69,11 @@ type Child struct {
 	// factory that errors (ONNX lib absent) degrades the same way, per
 	// call.
 	turnFactory TurnFactory
+	// omniFactory, injected by cmd/meept-voice (A2 construction
+	// placement), resolves the C-O2 omni_vendor value to its hosted
+	// Adapter. Nil keeps the omni.Lookup registry fallback (the gate
+	// test binary mounts its adapter there).
+	omniFactory omniSessionFactory
 
 	// mu guards conn + the provider factories ONLY (audit fix 3: the
 	// pipelines map moved to pipelineMu). writeMu serializes text-socket
@@ -251,6 +256,26 @@ func (c *Child) SetTurnFactory(f TurnFactory) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.turnFactory = f
+}
+
+// SetOmniSessionFactory injects the hosted omni leg's adapter mount (A2
+// construction placement: cmd/meept-voice, which imports both
+// voicechild and providers). The factory resolves an omni_vendor value
+// to its Adapter; ok=false degrades the call to the cascade leg with a
+// WARN — never a dead call. Nil keeps the omni.Lookup registry fallback
+// (the gate test binary mounts its adapter there).
+func (c *Child) SetOmniSessionFactory(f omniSessionFactory) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.omniFactory = f
+}
+
+// omniFactoryFor returns the child's omni adapter factory under the mu
+// regime (nil default).
+func (c *Child) omniFactoryFor() omniSessionFactory {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.omniFactory
 }
 
 // vadFactoryFor returns the child's VAD factory under the mu regime (nil
@@ -473,6 +498,27 @@ func (c *Child) handleLine(ctx context.Context, line string) {
 		// deliberately NOT used: the clip path must never tear down a
 		// live call.
 		c.handleClipRender(frame)
+	case voiceframe.EventInject:
+		// Director reply (C-O3, 03/03 T6): routed to the call's omni
+		// lane — mode paraphrase rides the adapter's InjectText, mode
+		// verbatim is the C-O5 hybrid duck+splice. Never an error path:
+		// a nil session (leg fallback race, cascade leg) is a WARN drop.
+		if p, ok := c.getPipeline(frame.CallID); ok {
+			p.omniHandleInject(frame)
+		} else {
+			c.logger.Warn("voicechild: inject for unknown call", "call_id", frame.CallID)
+		}
+	case voiceframe.EventToolResponse:
+		// C-O7 vendor-native tool route (03/03 + 04/03 handoff iv): the
+		// daemon's tool lane executed the hosted ToolCall and the result
+		// rides back here; the omni lane feeds the adapter's frozen
+		// functionResponse round-trip. Nil session = WARN drop (the
+		// inject/leg-fallback race posture).
+		if p, ok := c.getPipeline(frame.CallID); ok {
+			p.omniHandleToolResponse(frame)
+		} else {
+			c.logger.Warn("voicechild: tool_response for unknown call", "call_id", frame.CallID)
+		}
 	case "keys": // voiceframe keys event (leaf-07 C1 shape; constant lives here: the shared codec carries no key fields)
 		c.failCall(frame.CallID, c.handleKeysFrame(line), "keys")
 	default:

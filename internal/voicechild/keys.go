@@ -39,6 +39,24 @@ type KeysFrame struct {
 	TTSModel   string
 	TTSBaseURL string
 	TTSVoice   string
+	// ---- hosted omni leg selectors (voice-omni-leg C-O2, ADDITIVE +
+	// OMITEMPTY) ----
+	// All eight mirror internal/daemon/voice_keys.go keysWire Omni* tags
+	// BYTE-EXACT (A8): a keys line without them (old daemon) decodes to
+	// zero values = the cascade leg, byte-identical legacy (O1). OmniKey
+	// rides the SAME key-material pattern as stt_key/tts_key (A2): it is
+	// secret material — String/LogValue redact, never logged. OmniVendor
+	// is the omni adapter registry key ("gemini" | "qwen"); the child's
+	// leg-strategy switch (omni_leg.go) selects the hosted session from
+	// it at the keys frame.
+	OmniKey               string `json:"omni_key,omitempty"`
+	OmniVendor            string `json:"omni_vendor,omitempty"`
+	OmniModel             string `json:"omni_model,omitempty"`
+	OmniBaseURL           string `json:"omni_base_url,omitempty"`
+	OmniVoice             string `json:"omni_voice,omitempty"`
+	OmniInjectMode        string `json:"omni_inject_mode,omitempty"`
+	OmniSystemInstruction string `json:"omni_system_instruction,omitempty"`
+	OmniRecordAudio       bool   `json:"omni_record_audio,omitempty"`
 	// TurnConfirmMs is the voice-startguard C1 aggregation window in
 	// milliseconds (see pipeline.turnConfirm): the daemon sends config
 	// voice.turn_confirm_ms; an ABSENT selector on an old daemon's line
@@ -139,10 +157,11 @@ const Redacted = "[REDACTED]"
 // safe to pass to any logger. The vendor/model/voice selectors print in
 // the clear; base URLs print with userinfo scrubbed (see scrubURL).
 func (k KeysFrame) String() string {
-	return fmt.Sprintf("keys(call_id: %s, stt_key: %s, tts_key: %s, stt_vendor: %s, stt_model: %s, stt_base_url: %s, tts_vendor: %s, tts_model: %s, tts_base_url: %s, tts_voice: %s)",
+	return fmt.Sprintf("keys(call_id: %s, stt_key: %s, tts_key: %s, stt_vendor: %s, stt_model: %s, stt_base_url: %s, tts_vendor: %s, tts_model: %s, tts_base_url: %s, tts_voice: %s, omni_key: %s, omni_vendor: %s, omni_base_url: %s)",
 		k.CallID, redact(k.STTKey), redact(k.TTSKey),
 		k.STTVendor, k.STTModel, scrubURL(k.STTBaseURL),
-		k.TTSVendor, k.TTSModel, scrubURL(k.TTSBaseURL), k.TTSVoice)
+		k.TTSVendor, k.TTSModel, scrubURL(k.TTSBaseURL), k.TTSVoice,
+		omniKeyPresence(k.OmniKey), k.OmniVendor, scrubURL(k.OmniBaseURL))
 }
 
 // LogValue routes the frame through a redaction-safe representation, so
@@ -152,10 +171,19 @@ func (k KeysFrame) LogValue() fmt.Stringer { return redactedKeys{k} }
 type redactedKeys struct{ k KeysFrame }
 
 func (r redactedKeys) String() string {
-	return fmt.Sprintf("call_id=%s stt_key=%s tts_key=%s stt_vendor=%s stt_model=%s stt_base_url=%s tts_vendor=%s tts_model=%s tts_base_url=%s tts_voice=%s",
+	return fmt.Sprintf("call_id=%s stt_key=%s tts_key=%s stt_vendor=%s stt_model=%s stt_base_url=%s tts_vendor=%s tts_model=%s tts_base_url=%s tts_voice=%s omni_key=%s omni_vendor=%s omni_base_url=%s",
 		r.k.CallID, redact(r.k.STTKey), redact(r.k.TTSKey),
 		r.k.STTVendor, r.k.STTModel, scrubURL(r.k.STTBaseURL),
-		r.k.TTSVendor, r.k.TTSModel, scrubURL(r.k.TTSBaseURL), r.k.TTSVoice)
+		r.k.TTSVendor, r.k.TTSModel, scrubURL(r.k.TTSBaseURL), r.k.TTSVoice,
+		omniKeyPresence(r.k.OmniKey), r.k.OmniVendor, scrubURL(r.k.OmniBaseURL))
+}
+
+// omniKeyPresence is the omni_key redaction display (C-O2, mirroring the
+// daemon-side omni_key_present debug boolean, voice_keys.go): an unset
+// omni key prints "" (not material); a SET one prints the presence
+// marker only — the raw key never reaches any log line.
+func omniKeyPresence(key string) string {
+	return redact(key)
 }
 
 // redact reports the placeholder for non-empty secrets and "" untouched
@@ -298,6 +326,15 @@ func (p *pipeline) applyKeys(k KeysFrame) {
 		Voice:          k.TTSVoice,
 		Qwen3ChunkSize: k.Qwen3ChunkSize,
 	}
+	// Omni leg selectors (C-O2): stored under the same playMu regime;
+	// OmniVendor != "" arms the strategy switch in handleKeys. The key
+	// material rides the KeysFrame value (redacted on any log path) —
+	// only the vendor name is kept on the pipeline; the session config
+	// is built from the applied frame in omniStart. The inject mode
+	// rides too (03/03 T6: the director lane's C-O3 mode, empty =
+	// paraphrase default).
+	p.omniVendor = k.OmniVendor
+	p.omniInjectMode = k.OmniInjectMode
 	p.playMu.Unlock()
 	// Clip renders gate on provider identity, which only exists once the
 	// keys frame has landed (A3): release any queued render worker exactly
@@ -350,6 +387,41 @@ func (c *Child) emitPlayed(ctx context.Context, ccid string) error {
 		CallID: ccid,
 		Event:  voiceframe.EventPlayed,
 		Last:   &last,
+	})
+}
+
+// emitSaid sends the child -> daemon spoken-text marker (C-O3/A8): one
+// hosted assistant transcript segment for the daemon's RecordSpoken /
+// echo-roster bookkeeping. final marks the finished segment — the
+// omitempty codec omits the key on a mid-segment update (final:false),
+// exactly the additive convention the inject frame established. The
+// byte-exact final shape is
+// {"call_id":"<ccid>","event":"said","text":"<segment>","final":true}.
+func (c *Child) emitSaid(ctx context.Context, ccid, text string, final bool) error {
+	return c.sendFrame(ctx, voiceframe.Frame{
+		CallID: ccid,
+		Event:  voiceframe.EventSaid,
+		Text:   text,
+		Final:  final,
+	})
+}
+
+// emitToolCall relays one hosted ToolCall to the daemon (C-O7 vendor-
+// native route, leaf 06/02 e2e finding): the adapter's EventToolCall
+// (ID+Name+Args) maps onto the C1 tool_call frame whose Text carries
+// "<name> <argsJSON>" — the 04/03 loop-side name/args split convention
+// (lossy for embedded spaces in args JSON; the proper carrier is the
+// recorded follow-up). The daemon's tool lane executes and the result
+// rides tool_response back.
+func (c *Child) emitToolCall(ctx context.Context, ccid, id, name string, args []byte) error {
+	text := name
+	if len(args) > 0 {
+		text = name + " " + string(args)
+	}
+	return c.sendFrame(ctx, voiceframe.Frame{
+		CallID: ccid,
+		Event:  voiceframe.EventToolCall,
+		Text:   text,
 	})
 }
 

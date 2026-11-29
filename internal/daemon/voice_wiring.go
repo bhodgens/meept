@@ -168,6 +168,48 @@ type VoiceWiring struct {
 	// that call, the child and other calls stay up).
 	broker *secrets.Broker
 
+	// omniModelRef resolves the per-call omni MODEL ref for the C-O2
+	// selectors (voice-omni-leg leaf 01/02 seam; leaf 04/02 replaces the
+	// default with the real config source). Empty string = no omni leg =
+	// cascade (byte-identity golden default). Test seam: injectable so
+	// the posture gate arms the fixture registry without a config file.
+	omniModelRef func(ccid, employeeID string) string
+
+	// omniProvidersConfig supplies the provider registry resolveOmniLeg
+	// consults. nil falls back to llm.LoadProvidersConfigDefault (the
+	// text lane's bundled-config lookup). Test seam: injectable.
+	omniProvidersConfig func() *llm.ProvidersConfig
+
+	// omniSensitiveScanner is the R4 turn-text detector resolveOmniLeg
+	// consults (the SAME detector class the text lane's postureFilter
+	// uses). nil falls back to a fresh security.NewSecretScanner. Test
+	// seam: injectable double.
+	omniSensitiveScanner interface {
+		Scan(text string) []string
+	}
+
+	// omniClassifyClient is the C-O7 auto-router classifier lane: a
+	// client over the EXISTING classifier alias (schema.go:3012),
+	// resolved by components.go through the same auxiliary-client
+	// factory the supervisor chatter uses. Nil = no classifier lane =
+	// the loop's nil-Classify fail-open (auto behaves as NATIVE).
+	omniClassifyClient *llm.Client
+
+	// omniTools is the daemon tool registry behind the hosted
+	// tool_call route (handoff iv): the template loop's registry, the
+	// SAME set the per-session voice clones draw from. nil (hand-built
+	// test wirings) disables the real tool lane — the loop keeps its
+	// echo-ack behavior.
+	omniTools agent.ToolRegistry
+
+	// omniBindingSuppress (handoff i, guarded by omniDedupeMu) counts
+	// the in-flight RunTurn windows per omni call: rows appended while
+	// a count is live (the binding's own user/assistant rows inside a
+	// director turn) are suppressed by the per-call dedupe sink — the
+	// loop's registry rows are the C-O9 rows of record on omni legs.
+	omniDedupeMu        sync.Mutex
+	omniBindingSuppress map[string]int
+
 	// stopCtx/stopCancel bound the text server lifetime (set at Start).
 	stopCtx    context.Context
 	stopCancel context.CancelFunc
@@ -329,6 +371,11 @@ type WireVoiceDeps struct {
 	// at release no-ops (feature off by absence, no config knob in v1).
 	LedgerStore *ledger.Store
 	BriefLLM    func(prompt string) (string, error)
+	// OmniClassifyClient (leaf 04/03, C-O7): the classifier-alias
+	// client behind the auto-router's Classify seam (the intent lane's
+	// same client). Nil = no classifier lane = the loop's documented
+	// nil-Classify fail-open (auto behaves as NATIVE, never a stall).
+	OmniClassifyClient *llm.Client
 	// DayBriefBuilder (leaf 03-voice/03): set by WireVoice to the shared
 	// day-brief closure (with the ledger open-commitments seam) when a
 	// ledger store is present, so the signal leg's bindCall populates its
@@ -736,30 +783,34 @@ func WireVoice(ctx context.Context, deps WireVoiceDeps) (*VoiceWiring, error) {
 	}
 
 	w := &VoiceWiring{
-		Manager:        manager,
-		Registry:       registry,
-		Dialer:         dialer,
-		Binding:        employee.Binding,
-		ChildProc:      child,
-		TextServer:     textServer,
-		Employee:       employee,
-		supervisor:     supervisor,
-		loops:          make(map[string]*voice.TalkLoop),
-		loopCancels:    make(map[string]context.CancelFunc),
-		linkTurns:      voice.NewLinkTurnRegistry(vlog.With("sub", "link-turns")),
-		callEvents:     voice.NewTelemetryRing(voice.DefaultCallEvents, voice.DefaultCallEventRings),
-		dlrSlot:        &dlrAttemptSlot{},
-		replySlot:      &consentReplySlot{},
-		bus:            deps.Bus,
-		textSocketPath: textSocketPath,
-		broker:         deps.Broker,
-		displayLookup:  displayLookup,
-		displayStore:   deps.ContactDisplayStore,
-		cfg:            cfg,
-		sessions:       deps.Sessions,
-		dailyCounter:   dailyCounter,
-		logger:         vlog,
-		caller:         callerSlot,
+		Manager:             manager,
+		Registry:            registry,
+		Dialer:              dialer,
+		Binding:             employee.Binding,
+		ChildProc:           child,
+		TextServer:          textServer,
+		Employee:            employee,
+		supervisor:          supervisor,
+		loops:               make(map[string]*voice.TalkLoop),
+		loopCancels:         make(map[string]context.CancelFunc),
+		omniTools:           templateRegistry(deps.Template),
+		omniDedupeMu:        sync.Mutex{},
+		omniBindingSuppress: make(map[string]int),
+		linkTurns:           voice.NewLinkTurnRegistry(vlog.With("sub", "link-turns")),
+		callEvents:          voice.NewTelemetryRing(voice.DefaultCallEvents, voice.DefaultCallEventRings),
+		dlrSlot:             &dlrAttemptSlot{},
+		replySlot:           &consentReplySlot{},
+		bus:                 deps.Bus,
+		textSocketPath:      textSocketPath,
+		broker:              deps.Broker,
+		omniClassifyClient:  deps.OmniClassifyClient,
+		displayLookup:       displayLookup,
+		displayStore:        deps.ContactDisplayStore,
+		cfg:                 cfg,
+		sessions:            deps.Sessions,
+		dailyCounter:        dailyCounter,
+		logger:              vlog,
+		caller:              callerSlot,
 		plainOpts: commhttp.PlainListenerOptions{
 			RateLimitPerMinute: deps.Config.Transport.HTTP.RateLimitRPM,
 			RateLimitBurst:     deps.Config.Transport.HTTP.RateLimitBurst,
@@ -1226,9 +1277,67 @@ func (w *VoiceWiring) routeFrame(f voice.Frame) {
 			turnState = coord.TurnStateFor(turnSide)
 			suppressGreeting = coord.SuppressesGreeting(turnSide)
 		}
+		// Omni router wiring (plan 20261128-voice-omni-leg, leaf 04/03,
+		// C-O7 + the 04/01 handoff items). The leg/admission chain
+		// mirrors resolveOmniLeg EXACTLY (the child selects the hosted
+		// leg on the same non-empty admitted omni_vendor — the loop
+		// flag and the keys line can never disagree). A cascade call
+		// (no ref, unresolvable, posture-skipped) leaves every omni
+		// seam nil/zero: the loop constructs byte-identically to the
+		// pre-omni shape (T1 cascade regression anchor).
+		//
+		// Router knobs resolve through voice.ResolveOmni (row > global >
+		// default) — handoff (iii) is the RouterTimeoutMs passthrough
+		// below. The Classify closure (auto mode) dials the daemon's
+		// EXISTING classifier alias lane; nil client => nil closure =>
+		// the loop's nil-seam fail-open (auto = NATIVE, never a stall).
+		// The tool lane (handoff iv) executes through the daemon's real
+		// tool registry; nil registry keeps the loop's echo-ack posture
+		// (the gate's frozen behavior).
+		//
+		// Assistant-row dedupe (handoff i): the loop's registry rows are
+		// the C-O9 rows of record on omni legs, so the per-call sink
+		// wraps the real store with the binding-row suppressor and the
+		// runner wraps turnRunnerFor with the RunTurn-window arm. The
+		// suppression wrapper REPLACES the raw binding runner in the
+		// loop's Turns dep — bindingTurnRunner semantics (gates, ctx
+		// stamps, Binding.RunTurn) run unchanged inside (R2).
+		omniActive := w.omniLegActive(w.currentVoiceCfg(), inst.EmployeeID, f.Text)
+		omniProfile := voice.ResolveOmni(w.currentVoiceCfg(), inst.EmployeeID)
+		omniTurns := turnRunnerFor(w.Employee.Binding, w.Employee.gates, inst)
+		if omniActive {
+			omniTurns = omniSuppressionRunner{inner: omniTurns, w: w, ccid: f.CallID}
+		} else {
+			// Handoff (ii) completed (leaf 06/01 e2e finding): a cascade
+			// call's Run-turn row is provenance-stamped "cascade" (the
+			// shared binding cannot know the leg; omni legs leave the
+			// registry empty — their binding rows are suppressed via the
+			// dedupe sink and the loop's rows are the record). Release
+			// drops the stamp in the same fan-out that unregisters the
+			// sink (releaseCall).
+			voice.RegisterRunTurnSource(f.CallID, voice.TranscriptSourceCascade)
+		}
+		// Handoff (i) sink wrap: on an omni call the registered
+		// turn-transcript sink suppresses Binding.RunTurn's own rows
+		// while a director dispatch is inside the runner (the loop's
+		// registry rows are the C-O9 rows of record). Must arm BEFORE
+		// the loop goroutine starts.
+		if omniActive {
+			if sink := voice.TurnTranscriptFor(f.CallID); sink != nil {
+				voice.RegisterTurnTranscript(f.CallID, omniDedupeSink{real: sink, w: w})
+			}
+		}
+		var omniClassify func(prompt string) (bool, error)
+		if omniActive {
+			omniClassify = w.omniClassifyFor()
+		}
+		var omniToolExec func(ctx context.Context, callID, name, argsJSON string) string
+		if omniActive {
+			omniToolExec = w.omniToolExecFor(inst)
+		}
 		loop := voice.NewTalkLoop(voice.TalkDeps{
 			Supervisor: w.supervisor,
-			Turns:      turnRunnerFor(w.Employee.Binding, w.Employee.gates, inst),
+			Turns:      omniTurns,
 			// CT5 streaming gate (branch 02): create a fresh per-turn
 			// sink on the talk loop's turn ctx when stream_reply is on
 			// AND the supervisor is off (matrix P1, master.md:384). The
@@ -1295,6 +1404,14 @@ func (w *VoiceWiring) routeFrame(f voice.Frame) {
 			// ring, polled via voice.local.events. Pure bookkeeping;
 			// never gates the loop (the seam is nil-safe in voice).
 			OnEvent: w.appendCallEvent,
+			// Omni router seams (leaf 04/03): nil/zero on a cascade
+			// call (see the block above — the pre-omni construction is
+			// byte-identical). OmniLeg flips the loop's reply transport
+			// to inject frames and arms the router at turn dispatch
+			// (04/01); ToolExec is handoff (iv)'s real tool lane (nil =
+			// the loop's frozen echo-ack); the config knobs ride below.
+			OmniLeg:  omniActive,
+			ToolExec: omniToolExec,
 		}, voice.TalkLoopConfig{
 			// Acoustic knobs resolve PER CALL through the call's
 			// employee_leg row (voice-peragent leaf 01: row > global,
@@ -1330,6 +1447,25 @@ func (w *VoiceWiring) routeFrame(f voice.Frame) {
 			FragmentClarify: w.cfg.FragmentClarify,
 			Lanes:           w.lanesFor(inst.EmployeeID),
 			Identity:        clipIdent,
+			// Omni router knobs (leaf 04/03, handoff iii): resolved ONCE per
+			// call through voice.ResolveOmni (employee_leg row > global
+			// [voice] > contract default — the same chain the keys line's
+			// omni_inject_mode rode). OmniRouterTimeoutMs is the classifier
+			// budget PASSED THROUGH to the loop (handoff iii); OmniInjectMode
+			// is the effective inject mode every inject frame carries;
+			// OmniRouter + Classify arm the C-O7 auto policy. CASCADE
+			// BYTE-IDENTITY: the values below are the resolved defaults on a
+			// cascade call too, but the loop consults the router ONLY behind
+			// deps.OmniLeg (talkloop routeHostedTurn dispatch site) — a
+			// cascade leg never reaches it, so carrying the resolved policy
+			// changes no cascade behavior (T1 cascade regression anchor
+			// re-verified green). Classify is nil on cascade AND on an omni
+			// call with no classifier client: the loop's nil-seam fail-open
+			// (auto = NATIVE, the conversation never stalls).
+			OmniInjectMode:      omniProfile.InjectMode,
+			OmniRouter:          omniProfile.Router,
+			OmniRouterTimeoutMs: omniProfile.RouterTimeoutMs,
+			Classify:            omniClassify,
 		})
 		// H4 + A10: arm the per-call context and install the loop in ONE
 		// critical section. releaseCall cancels the ctx so a released
@@ -1372,7 +1508,7 @@ func (w *VoiceWiring) routeFrame(f voice.Frame) {
 		// the unknown-ccid and raced-hangup returns also precede it
 		// (refused setups send nothing). Send failure degrades inside
 		// sendKeysFrame (warn, no teardown).
-		w.sendKeysFrame(f.CallID)
+		w.sendKeysFrame(f.CallID, f.Text)
 		// Leaf 02 (R4 gate (a) by construction): the setup frame just
 		// arrived THROUGH the child's text connection, so a child is
 		// live for this call. The clip planner pass rides the call's
@@ -1823,6 +1959,13 @@ func (w *VoiceWiring) releaseCall(ccid string, outcome voice.Outcome) {
 	// call — a replayed outcome or a new call on a recycled ccid can
 	// never inherit a confirmation.
 	clearIntakeSession(ccid)
+	// Omni dedupe state (handoff i): the per-call suppression counter
+	// dies with the call (the registry sink itself is unregistered by
+	// Binding.OnCallEnd).
+	w.dropOmniDedupe(ccid)
+	// Run-turn stamp (handoff ii, leaf 06/01): the per-call cascade
+	// stamp dies with the call (a recycled ccid never inherits it).
+	voice.UnregisterRunTurnSource(ccid)
 	// Context warm (phase2 leaf 02): tear the call's warm state down
 	// entirely — pending debounce timer stopped, in-flight warm's ctx
 	// cancelled, session entry deleted. Nil-safe no-op with no warmer

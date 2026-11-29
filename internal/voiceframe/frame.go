@@ -72,6 +72,25 @@ type Frame struct {
 	// ignore them and the wire shape is byte-identical.
 	StreamSeq int   `json:"stream_seq,omitempty"`
 	LLMMs     int64 `json:"llm_ms,omitempty"`
+
+	// Omni director lane (plan 20261128-voice-omni-leg, C-O3 + A8, ALL
+	// fields additive + omitempty). An old child ignores inject/said/
+	// tool_call/tool_response as unknown events; an old daemon never
+	// sends them; every frame WITHOUT the new fields stays byte-identical
+	// (no mode/turn_seq/final keys on legacy lines).
+	//
+	// Mode rides an inject frame: the C-O1 wire string ("paraphrase" |
+	// "verbatim") the hosted leg applies to the director reply.
+	// TurnSeq rides an inject frame: the per-call monotonically
+	// increasing DIRECTOR dispatch sequence (A8 stale-inject guard —
+	// stamped on dispatch-derived injects only; scripted lanes omit it).
+	// Final rides a said frame: the hosted assistant transcript segment's
+	// completion flag — an explicit true for the finished segment, OMITTED
+	// (not false) for a mid-segment update, per the additive omitempty
+	// convention.
+	Mode    string `json:"mode,omitempty"`
+	TurnSeq int    `json:"turn_seq,omitempty"`
+	Final   bool   `json:"final,omitempty"`
 }
 
 // ClipSpec is one {key,text} entry of a clip_render frame (Contract C3).
@@ -127,6 +146,40 @@ const (
 	// the line stays playable via live synth (the clip path never fails
 	// a turn). An old daemon drops the unknown event silently.
 	EventClipReady = "clip_ready"
+
+	// Omni director lane event kinds (plan 20261128-voice-omni-leg,
+	// C-O3 + A8, same additive-omitempty convention as clip_render
+	// above: an old peer drops the unknown event silently, a peer that
+	// predates the kind never sends it).
+	//
+	// EventInject is the daemon -> child DIRECTOR reply (C-O3): the
+	// employee loop's reply text handed to the hosted session INSTEAD of
+	// a say frame on omni legs. Mode carries the C-O1 inject mode;
+	// TurnSeq carries the per-call dispatch sequence (A8 stale guard).
+	// Text remains the transcript source (R6 precedent: the audio path
+	// never forks the transcript).
+	EventInject = "inject"
+
+	// EventSaid is the child -> daemon spoken-text marker (A8): the
+	// hosted assistant's transcript segment, sent for EVERY finished
+	// hosted segment on both router outcomes — on NATIVE turns it IS the
+	// spoken record (echo roster / C-O9 rows have no daemon say frame to
+	// read); on DIRECTOR turns it feeds only the echo roster. Final
+	// marks the finished segment; mid-segment updates omit the key.
+	// Handling lives in the child leg (03/03); the daemon's TalkLoop
+	// deliberately does not consume it yet.
+	EventSaid = "said"
+
+	// EventToolCall is the child -> daemon relay of the hosted model's
+	// tool request (C-O7 vendor-native route): the daemon executes it
+	// once through the existing tool lane and answers EventToolResponse.
+	// The employee loop does NOT run for that turn.
+	EventToolCall = "tool_call"
+
+	// EventToolResponse is the daemon -> child result frame feeding the
+	// hosted session the tool result (per-vendor round-trip shapes are
+	// frozen in C-O7's research contracts).
+	EventToolResponse = "tool_response"
 )
 
 // EncodeFrame serializes f as one JSON line: compact JSON plus '\n'.

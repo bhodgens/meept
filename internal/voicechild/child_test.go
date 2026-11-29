@@ -182,7 +182,11 @@ func (d *fakeDaemon) serveText() net.Conn {
 				continue
 			}
 			d.mu.Lock()
-			d.rawQueue = append(d.rawQueue, br.Text())
+			// Keep the wire's delimiter: the queue stores the line AS
+			// SENT (terminal "\n" included) so wire-byte assertions see
+			// the true bytes (omni gate T3/T5 compare including "\n").
+			// Readers that want a bare line trim it (waitRawLine below).
+			d.rawQueue = append(d.rawQueue, br.Text()+"\n")
 			d.mu.Unlock()
 			f, err := voiceframe.DecodeFrame(br.Bytes())
 			if err != nil {
@@ -235,7 +239,9 @@ func (d *fakeDaemon) waitRawLine(t *testing.T) string {
 	}
 	line := d.rawQueue[0]
 	d.rawQueue = d.rawQueue[1:]
-	return line
+	// Bare line for the legacy string-compare callers (the queue keeps
+	// the wire's terminal "\n" — see serveText).
+	return strings.TrimSuffix(line, "\n")
 }
 
 // newTestChild wires a Child against the fake daemon with a token on stdin.

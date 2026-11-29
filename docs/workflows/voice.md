@@ -370,6 +370,20 @@ Recording became default-on after call local-9b2b7e4bdcf29778, where
 the opt-in flag was never passed and the delay complaint could not be
 analyzed from audio.
 
+Audio retention is config (plan 20261128-voice-omni-leg, C-O10):
+`voice.local.record_audio` (default **true** — the shipped default-on
+recording above is preserved, never flipped) gates the default dir, and
+`voice.hosted.record_audio` (default **false**) gates the hosted legs'
+(phone / signal / omni) raw call audio; an omni leg learns its resolved
+value from the keys line (`omni_record_audio`) and writes NO .raw files
+when it resolves false — text transcripts stay complete either way.
+`voice.employee_leg[].voice_audio_retention` (`""` | `on` | `off`) and
+the matching `AGENT.md` frontmatter field override per employee
+(`on` retains that employee's hosted audio even with the global off;
+`off` suppresses it even with a global opt-in). The CLI flags keep
+precedence over the local config: `--record DIR` wins over
+`record_audio = false`, and `--no-record` wins over everything.
+
 Your mic is captured through ffmpeg (avfoundation, raw s16le 16 kHz
 mono) and replies play through the speaker. Talk over the employee to
 barge in - the local leg detects your speech by RMS level

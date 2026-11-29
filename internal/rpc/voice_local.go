@@ -167,6 +167,11 @@ type VoiceCallTranscriptLine struct {
 	Role string `json:"role"`
 	Text string `json:"text"`
 	At   string `json:"at"`
+	// Source is the store's provenance stamp (C-O9, plan
+	// 20261128-voice-omni-leg): "" = legacy cascade row, else
+	// "cascade" | "omni-native" | "omni-injected". omitempty so
+	// pre-omni rows and old consumers stay byte-identical.
+	Source string `json:"source,omitempty"`
 }
 
 // VoiceLocalTranscriptResult is the voice.local.transcript result (the
@@ -193,11 +198,14 @@ type VoiceLocalTranscriptResult struct {
 // fills them from *voice.LocalLeg + the registry + the employee store;
 // tests fill them with fakes.
 type VoiceLocalSeams struct {
-	// Open opens a local call. Registry refusals surface mapped:
+	// Open opens a local call. Registry refusals surface as mapped:
 	// voice.ErrBusy -> ErrVoiceLocalBusy, voice.ErrDuplicateTarget ->
 	// ErrVoiceLocalDuplicate, voice.ErrLocalDisabled ->
 	// ErrVoiceLocalDisabled (the adapter wraps; errors.Is walks it).
-	Open func(ctx context.Context, employeeID, label string, overrides VoiceLocalTimingOverrides) (VoiceLocalOpen, error)
+	// openingText is the optional `text` param: it rides the open frame
+	// so the setup-path keys emission can posture-scan the call's
+	// first-known text (the R4/A5 omni gate); "" = absent.
+	Open func(ctx context.Context, employeeID, label string, overrides VoiceLocalTimingOverrides, openingText string) (VoiceLocalOpen, error)
 	// End ends one call. nil return = idempotent success (double End).
 	// A foreign call id maps to ErrVoiceLocalUnknownCall.
 	End func(callID, reason string) error
@@ -264,6 +272,7 @@ func (h *VoiceLocalHandler) handleOpen(ctx context.Context, params json.RawMessa
 	var req struct {
 		EmployeeID         string `json:"employee_id"`
 		Label              string `json:"label"`
+		Text               string `json:"text,omitempty"`
 		TurnConfirmMs      *int   `json:"turn_confirm_ms"`
 		SmartTurnMode      *int   `json:"smart_turn_mode"`
 		DeepgramEndpointMs *int   `json:"deepgram_endpoint_ms"`
@@ -289,7 +298,7 @@ func (h *VoiceLocalHandler) handleOpen(ctx context.Context, params json.RawMessa
 		TurnConfirmMs:      req.TurnConfirmMs,
 		SmartTurnMode:      req.SmartTurnMode,
 		DeepgramEndpointMs: req.DeepgramEndpointMs,
-	})
+	}, req.Text)
 }
 
 // handleEnd implements voice.local.end (CL8). A missing call_id refuses
