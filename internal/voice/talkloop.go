@@ -720,8 +720,16 @@ const silenceAudioDeferralCap = 2
 // silenceCallerLookback is how recently inbound speech must have been
 // loud for a silence fire to hold. It is wall time, not the armed S
 // window: the user who has started talking must hold the nudge now,
-// not for the whole 10 s dead-air window.
-const silenceCallerLookback = time.Second
+// not for the whole 10 s dead-air window. 2 s (call
+// local-9b2b7e4bdcf29778): the nudge was dispatched 18 ms BEFORE the
+// caller's "Hey, I" tripped barge-in — the caller had been speaking
+// roughly 1-2.5 s (loud mic chunks predate the fire), so the old 1 s
+// lookback missed the first above-floor stamp and the loop talked over
+// the caller. 2 s covers the STT-final lag (speech start -> barge-in ->
+// final -> dispatch is 0.3-1.5 s) so a mid-utterance fire holds instead
+// of colliding. A stuck-hot mic is still bounded by
+// silenceCallerDeferralCap consecutive holds.
+const silenceCallerLookback = 2 * time.Second
 
 // silenceCallerDeferralCap bounds consecutive caller-speech holds.
 // A stuck-hot mic must still reach the nudge. This cap is separate
