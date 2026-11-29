@@ -855,13 +855,24 @@ func (r *loopTurnRunner) Run(ctx context.Context, sess voice.SessionHandle, prom
 	// and the loop's delta callback feeds it assistant TEXT only. Close()
 	// flushes any unterminated tail when the turn ends.
 	if r.streamReply {
-		streamSink := voice.NewStreamSink()
+		// The talk loop creates the per-turn sink on the ctx it passes to
+		// Turns.Run (context values flow DOWN only). Reuse THAT sink so the
+		// deltas this callback feeds are the sentences that loop drains.
+		// A direct caller with no sink (e.g. a unit test) still gets a
+		// fresh one, preserving the standalone runner contract.
+		streamSink := voice.StreamSinkFrom(ctx)
+		if streamSink == nil {
+			streamSink = voice.NewStreamSink()
+			// Direct-caller fallback: attach the fresh sink so the LLM
+			// call's ctx carries it (the e2e/talk-loop path already has
+			// one on ctx and skips this).
+			turnCtx = voice.WithStreamSink(turnCtx, streamSink)
+		}
 		loop.SetVoiceDeltaSink(streamSink.OnDelta)
 		defer func() {
 			loop.SetVoiceDeltaSink(nil) //nolint:nilseam // deliberate clear on the cached clone; nil is the documented clear contract
 			streamSink.Close()
 		}()
-		turnCtx = voice.WithStreamSink(turnCtx, streamSink)
 	}
 	reply, err := loop.RunOnce(turnCtx, prompt, sess.ConversationID)
 	if err != nil {

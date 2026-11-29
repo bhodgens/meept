@@ -323,6 +323,16 @@ type TalkDeps struct {
 	// byte-identical to the pre-leaf loop. This hook is NEVER consulted on
 	// the supervisor / stream_reply=false paths (matrix P1).
 	CheckSpokenText func(text string) bool
+
+	// StreamEnabled is the OPTIONAL sentence-streaming gate (branch 02 CT5).
+	// When it returns true for a call, spawnPipeline creates a fresh
+	// StreamSink on the TURN context before calling Turns.Run — so the sink
+	// is visible to both the talk loop (which drains it) and the turn
+	// runner (which receives that same ctx and installs the agent delta
+	// callback). Context values flow DOWN only: creating the sink inside
+	// loopTurnRunner.Run would make it invisible to its caller. Nil (every
+	// non-voice caller and the legacy off row) = no sink, byte-identical.
+	StreamEnabled func(call Instance) bool
 }
 
 // pipeline is one prompt's draft-to-speech state: the generation and turn
@@ -1665,13 +1675,19 @@ func (t *TalkLoop) spawnPipeline(ctx context.Context, call Instance, prompt, fil
 		}
 	}
 
-	// LLM -> TTS sentence streaming (branch 02, F7/F8/F10): when the
-	// turn ctx carries a sink (stream_reply on, supervisor off by the
-	// matrix), drain it concurrently with Turns.Run and speak each
-	// completed sentence while the model is still generating. With no
-	// sink the whole block is inert and the code below is byte-identical
-	// to today's path (F8 golden pins).
+	// LLM -> TTS sentence streaming (branch 02, F7/F8/F10): stream when the
+	// turn ctx already carries a sink (gate tests inject one there) OR when
+	// the daemon installed a StreamEnabled gate — in the latter case CREATE
+	// the sink here, on the turn ctx that Turns.Run receives, so the runner
+	// can install the agent delta callback on the SAME sink this loop drains.
+	// Context values flow down only: a sink created inside the runner would
+	// be invisible here (production gap found by the e2e parity fixture).
+	// With no sink the block is inert and the path is byte-identical (F8).
 	sink := StreamSinkFrom(turnCtx)
+	if sink == nil && t.deps.StreamEnabled != nil && t.deps.StreamEnabled(call) {
+		sink = NewStreamSink()
+		turnCtx = WithStreamSink(turnCtx, sink)
+	}
 	var spoken *streamedSpeech
 	var streamDone chan struct{}
 	if sink != nil {
