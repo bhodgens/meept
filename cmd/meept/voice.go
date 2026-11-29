@@ -172,16 +172,28 @@ func (f localFlags) validate() error {
 // resolvedRecordDir is the live-mode recording target: "" (off) when
 // --no-record is set or the call is file mode (--in/--out, where --out
 // is already the recording); --record DIR when set; else the DEFAULT
-// $MEEPT_HOME/voice_recordings. Recording live calls by default is what
-// makes latency and barge-in regressions analyzable AFTER the fact —
-// session local-9b2b7e4bdcf29778 could not be audio-analyzed because the
-// opt-in --record flag was never passed.
+// $MEEPT_HOME/voice_recordings — UNLESS voice.local.record_audio=false
+// (C-O10/A6, plan 20261128-voice-omni-leg) suppresses it. Precedence
+// (flag beats config): --no-record > --record DIR > config default >
+// config-off > "". Recording live calls by default is what makes latency
+// and barge-in regressions analyzable AFTER the fact — session
+// local-9b2b7e4bdcf29778 could not be audio-analyzed because the opt-in
+// --record flag was never passed.
 func (f localFlags) resolvedRecordDir() string {
 	if f.noRecord || f.inPath != "" || f.outPath != "" {
 		return ""
 	}
 	if f.record != "" {
 		return f.record
+	}
+	// Config gate (C-O10): an explicit false suppresses ONLY the default
+	// dir — a missing or unreadable config never turns recording off
+	// (85bf112bb's shipped default-on behavior must survive a broken
+	// config the same way it survives no config). The config read is
+	// best-effort by contract: recording is an observability tee whose
+	// loss is logged, never a call failure.
+	if cfg, err := config.LoadDefault(); err == nil && !cfg.Voice.Local.RecordAudio {
+		return ""
 	}
 	return config.MeeptPath("voice_recordings")
 }

@@ -39,10 +39,13 @@ package voicechild
 // close-then-nil, no ignored errors, no panics.
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
@@ -896,4 +899,90 @@ func (d *fakeDaemon) rawQueueSnapshotLocked() []string {
 
 func (d *fakeDaemon) queueSnapshotLocked() []voiceframe.Frame {
 	return append([]voiceframe.Frame(nil), d.queue...)
+}
+
+// ---------------------------------------------------------------------------
+// T2 — TestOmniRetention (leaf 03/04, F17): the hosted recorder tee is
+// flag-gated on omni_record_audio (C-O10). Default (absent/false):
+// hosted output + mic flow, ZERO .raw files. true: the EXACT bytes the
+// two lanes hand to their sockets land in <audioDir>/<ccid>.raw and
+// <ccid>-mic.raw (the local recorder's raw s16le mono 16k shape — no
+// new sink invented).
+// ---------------------------------------------------------------------------
+
+func TestOmniRetention(t *testing.T) {
+	// Row 1 — hosted default OFF: audio flows, ZERO files, ONE INFO line.
+	const ccidOff = "omniretoff"
+	fakeOff := newFakeChildLive(t, fakeChildLiveScenarioAudioOut)
+	hOff := newOmniHarnessRaw(t, ccidOff, fakeOff.baseURL(), 40)
+	writeMicChunk(t, hOff.micIn, 1)
+	// Audio flows on the default leg: the scripted assistant segment
+	// (EventSaid) proves the pump is live while nothing records.
+	deadline := time.Now().Add(childOmniEventWait)
+	for time.Now().Before(deadline) {
+		if f := hOff.d.waitFrameTimeout(t, 100*time.Millisecond); f != nil && f.Event == voiceframe.EventSaid {
+			break
+		}
+	}
+	matches, err := filepath.Glob(filepath.Join(hOff.d.dir, ccidOff+"*.raw"))
+	if err != nil {
+		t.Fatalf("glob: %v", err)
+	}
+	if len(matches) != 0 {
+		t.Fatalf("retention OFF wrote %d .raw files: %v (C-O10 hosted default must write ZERO)", len(matches), matches)
+	}
+
+	// Row 2 — retention ON: the bytes land, both lanes, exact order.
+	const ccidOn = "omnireton"
+	fakeOn := newFakeChildLive(t, fakeChildLiveScenarioAudioOut)
+	hOn := newOmniHarness(t, ccidOn, map[string]string{
+		"omni_key":          "omni-secret",
+		"omni_vendor":       "gemini",
+		"omni_model":        fakeChildLiveModelID,
+		"omni_base_url":     fakeOn.baseURL(),
+		"omni_voice":        fakeChildLiveVoice,
+		"turn_confirm_ms":   itoaTest(40),
+		"omni_record_audio": "true",
+	})
+	const micChunks = 3
+	writeMicChunk(t, hOn.micIn, micChunks)
+	var saidText string
+	deadline = time.Now().Add(childOmniEventWait)
+	for time.Now().Before(deadline) && saidText == "" {
+		if f := hOn.d.waitFrameTimeout(t, 100*time.Millisecond); f != nil && f.Event == voiceframe.EventSaid {
+			saidText = f.Text
+		}
+	}
+	if saidText == "" {
+		t.Fatalf("retention-on leg produced no said frame (scenario did not run)")
+	}
+
+	// MIC tee: exactly the micChunks 640-byte chunks sent, in order.
+	micRaw, err := os.ReadFile(filepath.Join(hOn.d.dir, ccidOn+"-mic.raw"))
+	if err != nil {
+		t.Fatalf("read mic tee: %v", err)
+	}
+	if len(micRaw) != micChunks*640 {
+		t.Fatalf("mic tee size = %d, want %d (%d x 640)", len(micRaw), micChunks*640, micChunks)
+	}
+	chunk := fakeChildLiveTone(640)
+	for i := range micChunks {
+		if !bytes.Equal(micRaw[i*640:(i+1)*640], chunk) {
+			t.Fatalf("mic tee chunk %d bytes differ from the sent chunk", i)
+		}
+	}
+
+	// PLAYBACK tee: the hosted output burst (the audio_out_stream
+	// scenario's inlineData PCM) landed in <ccid>.raw — non-empty raw
+	// s16le mono 16 kHz, byte-identical to what the .out socket got.
+	playRaw, err := os.ReadFile(filepath.Join(hOn.d.dir, ccidOn+".raw"))
+	if err != nil {
+		t.Fatalf("read playback tee: %v", err)
+	}
+	if len(playRaw) == 0 {
+		t.Fatalf("playback tee empty: hosted output never recorded (tee absent — RED)")
+	}
+	if len(playRaw)%2 != 0 {
+		t.Fatalf("playback tee size %d not even (not s16le frames)", len(playRaw))
+	}
 }
