@@ -16,6 +16,7 @@ import (
 	"unicode"
 
 	"github.com/caimlas/meept/internal/voice/clipstore"
+	"github.com/caimlas/meept/internal/voice/omni"
 	"github.com/caimlas/meept/internal/voiceframe"
 )
 
@@ -94,6 +95,14 @@ type pipeline struct {
 	ttsKey   string         // provider keys, in memory only (leaf 08 consumes)
 	sttCfg   ProviderConfig // per-call vendor/model/base_url/voice (C1 keys frame)
 	ttsCfg   ProviderConfig // per-call vendor/model/base_url/voice (C1 keys frame)
+
+	// ---- hosted omni leg (voice-omni-leg 03/01, omni_leg.go) ----
+	// Both playMu-guarded like the provider fields above. omniVendor !=
+	// "" is the strategy-switch signal from the applied keys frame
+	// (C-O2); omniSess is nil until startOmniLeg Connects (or nil
+	// forever on the cascade leg).
+	omniVendor string
+	omniSess   omni.Session
 
 	// STT wiring (leaf 05, C5 prompt half). pcmCh carries daemon->child
 	// PCM from pumpAudioIn into the STT Stream session; the session's
@@ -1714,6 +1723,16 @@ func (p *pipeline) pumpAudioIn() {
 			// utterance-window mic energy the gate measures. No-op
 			// unless the gate is armed AND energy_gate is on.
 			p.noteUtteranceEnergy(data)
+			// Hosted omni leg (03/01, C-O6): with the session connected,
+			// every mic chunk rides SendAudio verbatim (L16@16k s16le);
+			// no-op on the cascade leg (nil session). The hosted leg
+			// still taps the RMS/VAD lanes above as the fallback barge-in
+			// guard (R5), but pcmCh stays unconsumed — the hosted model
+			// owns transcription, no STT session is ever dialed.
+			p.sendOmniAudio(data)
+			if p.omniSelected() {
+				continue // hosted leg: pcmCh has no STT consumer to feed
+			}
 			p.forwardPCM(data)
 		}
 		if err != nil {
@@ -2960,8 +2979,12 @@ func (p *pipeline) close(ctx context.Context) {
 	started := p.transStarted
 	p.transMu.Unlock()
 	if !started {
+		// Omni leg teardown still runs: the hosted session closes even
+		// though no STT session claim ever existed (03/01).
+		p.omniTeardown()
 		return // no session claim ever ran; nothing to wait for
 	}
+	p.omniTeardown()
 	select {
 	case <-p.trStart:
 	case <-time.After(5 * time.Second):

@@ -30,6 +30,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/caimlas/meept/internal/voice/omni"
 	"github.com/caimlas/meept/internal/voicechild"
 	"github.com/caimlas/meept/internal/voicechild/providers"
 )
@@ -123,6 +124,18 @@ func run(ctx context.Context, textSocket, audioDir string) error {
 			a.SetVADStartSecs(0.2)
 		}
 		return a, err
+	})
+	// Hosted omni leg mount (voice-omni-leg C-O2, A2 construction
+	// placement): the REAL gemini/qwen adapters live in providers (same
+	// module, different package), which voicechild cannot import
+	// (providers -> voicechild is one-way), so this binary — which
+	// imports both — resolves the keys frame's omni_vendor to the
+	// registered adapter at boot. omni.Lookup covers both adapters
+	// (their package init() calls register them); an unknown vendor
+	// degrades the CALL to the cascade leg child-side (WARN), never
+	// fails it.
+	child.SetOmniSessionFactory(func(vendor string) (omni.Adapter, bool) {
+		return omni.Lookup(vendor)
 	})
 	return child.Run(ctx)
 }
