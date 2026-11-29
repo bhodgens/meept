@@ -126,6 +126,15 @@ class TraceLogger:
         even if the caller logs slightly late. JSON serialization preserves
         dict insertion order, so callers must build records with ``t``-then-
         ``kind`` first — the kind helpers below guarantee that.
+
+        NOTE (leaf-02): this logger is SHARED between the leaf-01 observer
+        bridge and the leaf-02 duck/inject bridge. After moving files, a
+        stale ``__pycache__/trace_logger.cpython-*.pyc`` from the prep dir
+        made this module resolve to a stale copy that auto-created ``t``
+        (restarting the clock at 0) mid-session — traces then showed t going
+        backwards and multiple t=0 ``session_start`` lines. If a session's
+        trace starts with more than one t=0 line or t is non-monotonic,
+        delete __pycache__ and re-run; the .py source here is authoritative.
         """
         if self.closed:
             raise RuntimeError(f"trace closed: {self.path}")
