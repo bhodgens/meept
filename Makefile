@@ -764,6 +764,7 @@ devbuild:
 	@echo "==> Installing Go binaries to $(BINDIR)..."
 	@install -m 755 $(DAEMON) $(BINDIR)/meept-daemon
 	@install -m 755 $(CLI) $(BINDIR)/meept
+	@install -m 755 $(VOICE) $(BINDIR)/meept-voice
 	@echo "==> Setting up directories and config files..."
 	@mkdir -p $(MEEPT_HOME)/agents $(MEEPT_HOME)/prompts $(MEEPT_HOME)/plugins $(MEEPT_HOME)/memory $(MEEPT_HOME)/workspaces
 	@for f in $(CONFIG_FILES); do \
@@ -798,7 +799,7 @@ endif
 	@echo "==> Building Flutter web app (incremental)..."
 	@cd $(FLUTTER_UI_DIR) && flutter build web --release 2>&1 | tail -1
 	@echo "==> devbuild complete."
-	@echo "    binaries:  $(BINDIR)/meept{,-daemon}"
+	@echo "    binaries:  $(BINDIR)/meept{,-daemon,-voice}"
 ifeq ($(GUI_PLATFORM),macos)
 	@echo "    gui:       $(APPSDIR)/Meept Client GUI.app"
 endif
