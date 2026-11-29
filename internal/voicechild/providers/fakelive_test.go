@@ -1,5 +1,3 @@
-//go:build omni_gemini_pending
-
 package providers
 
 // Fake Gemini Live (BidiGenerateContent) WebSocket server fixture for the
@@ -32,6 +30,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -356,6 +355,17 @@ func fakeLiveKeysOf(m map[string]any) []string {
 func fakeLivePath(m map[string]any, path ...string) (any, bool) {
 	var cur any = m
 	for _, p := range path {
+		// Orchestrator fixture repair (2026-11-29): numeric hops index
+		// JSON arrays (clientContent.turns[0].parts[0].text) — the old
+		// map-only walk broke every path crossing an array.
+		if idx, err := strconv.Atoi(p); err == nil {
+			arr, ok := cur.([]any)
+			if !ok || idx < 0 || idx >= len(arr) {
+				return nil, false
+			}
+			cur = arr[idx]
+			continue
+		}
 		cm, ok := cur.(map[string]any)
 		if !ok {
 			return nil, false
@@ -642,12 +652,6 @@ func (f *fakeLiveServer) connN() int {
 	return len(f.conns)
 }
 
-func (f *fakeLiveServer) dialN() int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.dials
-}
-
 // connAt returns the 1-indexed accepted connection, waiting for it to exist.
 func (f *fakeLiveServer) connAt(t *testing.T, i int) *fakeLiveConn {
 	t.Helper()
@@ -683,13 +687,21 @@ func fakeLiveScenarioBehavior(scenario string, index int) fakeLiveBehavior {
 
 	case fakeLiveScenarioAudioOut:
 		return fakeLiveBehavior{onAudio: func(fc *fakeLiveConn, seq int) {
-			if seq != 1 {
+			// Orchestrator fixture growth (2026-11-29, leaf 02/01
+			// review): seq 1 keeps the full scripted turn (3 chunks +
+			// turnComplete) that the T3 audio assertions pin; every
+			// LATER audio frame (the duck test's unmute leg, seq 2+)
+			// answers with ONE fresh chunk so "Duck(false) restores
+			// audio flow" is scriptable — the old seq!=1 early-return
+			// made reversibility unprovable.
+			if seq == 1 {
+				_ = fc.sendLine(fakeLiveModelTurnLine(fakeLiveTone(960)))
+				_ = fc.sendLine(fakeLiveModelTurnLine(fakeLiveTone(960)))
+				_ = fc.sendLine(fakeLiveModelTurnLine(fakeLiveTone(960)))
+				_ = fc.sendLine(fakeLiveModelTurnCompleteLine())
 				return
 			}
 			_ = fc.sendLine(fakeLiveModelTurnLine(fakeLiveTone(960)))
-			_ = fc.sendLine(fakeLiveModelTurnLine(fakeLiveTone(960)))
-			_ = fc.sendLine(fakeLiveModelTurnLine(fakeLiveTone(960)))
-			_ = fc.sendLine(fakeLiveModelTurnCompleteLine())
 		}}
 
 	case fakeLiveScenarioVADTurn:
@@ -752,6 +764,17 @@ func fakeLiveScenarioBehavior(scenario string, index int) fakeLiveBehavior {
 					// be empty and resumable will be false").
 					_ = fc.sendLine(fakeLiveResumptionUpdateLine("", false))
 				}
+				// Orchestrator fixture growth (2026-11-29, fix-cycle-1
+				// review): the RESUMED connection (goaway_resume conn2,
+				// retained handle accepted) pushes one model chunk right
+				// after setup — the subtest pins "audio continues on the
+				// new connection" (C-O8: no event gap) but never sends
+				// client audio to trigger it; onSetup alone made
+				// chunksPostResume unsatisfiable. (resume_reject keeps its
+				// audio-triggered drop below instead.)
+				if fc.srv.scenario == fakeLiveScenarioGoAwayResume && fc.index >= 2 {
+					_ = fc.sendLine(fakeLiveModelTurnLine(fakeLiveTone(960)))
+				}
 			},
 			onAudio: func(fc *fakeLiveConn, seq int) {
 				// Deterministic teardown points (no sleeps): conn1 (the
@@ -761,7 +784,15 @@ func fakeLiveScenarioBehavior(scenario string, index int) fakeLiveBehavior {
 				// fallback path.
 				if seq == 1 && (fc.index == 1 || fc.srv.scenario == fakeLiveScenarioResumeReject) {
 					fc.drop()
+					return
 				}
+				// Orchestrator fixture growth (2026-11-29, fix-cycle-1
+				// review): the RESUMED connection (goaway_resume conn2+)
+				// answers every audio frame with one model chunk — the
+				// subtest pins "audio continues on the new connection"
+				// (C-O8: no event gap); without this the chunksPostResume
+				// assertion was unsatisfiable.
+				_ = fc.sendLine(fakeLiveModelTurnLine(fakeLiveTone(960)))
 			},
 		}
 	}
