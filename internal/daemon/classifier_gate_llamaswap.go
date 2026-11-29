@@ -187,6 +187,16 @@ func checkLlamaCtxSizeLimitGenerated(
 	return errors.Join(errs...)
 }
 
+// swapGateHealthInterval/Timeout are the standalone gate checker's cadence:
+// short enough that a preloaded (warm) /health passes promptly inside the
+// unchanged gate window, while a loading proxy still gets the full window.
+// These are gate-only polling knobs — the gate's failure window itself is
+// swapGateWindow() below and is unchanged.
+const (
+	llamaSwapGateHealthInterval = 500 * time.Millisecond
+	llamaSwapGateHealthTimeout  = 5 * time.Second
+)
+
 // swapGateWindow is the llama-swap endpoint's health window, derived from
 // leaf 01's registration constants (llamaSwapRuntimeConfig builds the swap
 // endpoint's RuntimeConfig from exactly these values: spawn timeout +
@@ -370,17 +380,32 @@ func gateClassifierRuntimeHealthLlamaSwap(
 			fmt.Sprintf("http://127.0.0.1:%d", swap.ResolvedPort()), endpointKey)
 	}
 
-	// The swap proxy's checker is bound (by RegisterConfig) to the proxy's
-	// RuntimeProcess, and StartAll runs CONCURRENTLY with this gate — the
-	// proxy's pid may not exist yet (pid 0 -> probe false), and a
+	// The swap proxy's REGISTERED checker is bound (by RegisterConfig) to the
+	// proxy's RuntimeProcess, and StartAll runs CONCURRENTLY with this gate —
+	// the proxy's pid may not exist yet (pid 0 -> probe false), and a
 	// probe-pinned unhealthy verdict would outlive a warm /health forever.
 	// llama-swap is infrastructure, not the served runtime: its /health
 	// verdict IS the gate's fact (a dead proxy stops answering /health, so
-	// the endpoint-only mode still fails the gate on a crashed proxy). The
-	// checker's documented standalone contract (nil probe = only the
-	// endpoint is consulted) is the shape for exactly this; re-bind the
-	// swap endpoint's checker to it for the wait.
-	hc.SetProcessAliveProbe(nil)
+	// the endpoint-only mode still fails the gate on a crashed proxy).
+	//
+	// Do NOT clear the registered checker's probe to get endpoint-only
+	// semantics: SetProcessAliveProbe(nil) is PERMANENT (health_checker.go
+	// stores the fn), leaving a dead swap proxy with a foreign listener on
+	// its port reading healthy for the daemon's lifetime — against the
+	// internal/daemon/AGENTS.md invariant "Health requires a live process".
+	// Wait on a STANDALONE checker instead (the documented nil-probe
+	// contract: only the endpoint is consulted), which leaves the registered
+	// checker's probe untouched. The lookup above stays as the registration
+	// gap fatal, and the failure shape below is unchanged.
+	gateCheckCfg := &llm.RuntimeConfig{
+		HealthEndpoint:  "/health",
+		HealthInterval:  llamaSwapGateHealthInterval,
+		HealthTimeout:   llamaSwapGateHealthTimeout,
+		HealthThreshold: llamaSwapHealthThreshold,
+	}
+	gateCheck := llm.NewHealthChecker(gateCheckCfg, fmt.Sprintf("http://127.0.0.1:%d", swap.ResolvedPort()))
+	gateCheck.Start(ctx)
+	defer gateCheck.Stop()
 
 	cmds := llamaswapGeneratedCmds(providers, modelsCfg, swap)
 	meta := swapGateMeta(providers, swap, cmds, members[0].providerID, members[0].modelKey)
@@ -391,7 +416,7 @@ func gateClassifierRuntimeHealthLlamaSwap(
 		"chain_refs", refs,
 		"ctx_size", formatCtxSize(meta),
 		"health_window", meta.HealthWindow)
-	if err := hc.WaitForHealthy(ctx, meta.HealthWindow); err != nil {
+	if err := gateCheck.WaitForHealthy(ctx, meta.HealthWindow); err != nil {
 		return fmt.Errorf(
 			"classifier runtime on %s (llama-swap endpoint %s) not healthy after %s (provider %q, model_path %q, "+
 				"ctx_size %s, spawn_command %q): %w — an unhealthy local classifier at boot is a "+
