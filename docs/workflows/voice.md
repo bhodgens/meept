@@ -356,6 +356,19 @@ Live mode (real mic + speaker):
 meept voice local --employee eve --label desk
 ```
 
+Live calls record by default. The exact bytes handed to your speaker
+are written to `DIR/<call-id>.raw` and the exact bytes your mic sent
+to the daemon to `DIR/<call-id>-mic.raw` (both raw s16le mono 16 kHz),
+plus `DIR/<call-id>-meta.json`. Default DIR is
+`$MEEPT_HOME/voice_recordings`; `--record DIR` overrides it and
+`--no-record` turns recording off. A mic-file or meta failure
+degrades the recording off, never the call. Both streams feed
+`scripts/voice-gap-analyze.py` (gaps / talk-over) and
+`scripts/voice-omni-analyze.py` (stereo mux + qwen3-omni audio audit).
+Recording became default-on after call local-9b2b7e4bdcf29778, where
+the opt-in flag was never passed and the delay complaint could not be
+analyzed from audio.
+
 Your mic is captured through ffmpeg (avfoundation, raw s16le 16 kHz
 mono) and replies play through the speaker. Talk over the employee to
 barge in - the local leg detects your speech by RMS level

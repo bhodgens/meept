@@ -233,6 +233,16 @@ type TalkDeps struct {
 	// Binding publishes per-call progress (say/interrupt kinds); nil
 	// drops those events.
 	Binding *Binding
+	// RecordSpokenLine is the OPTIONAL transcript seam (call
+	// local-9b2b7e4bdcf29778): one SCRIPTED assistant line (greeting,
+	// filler, silence nudge, fragment clarify, fallback, farewell) the
+	// talk loop successfully sent, appended to the call's stored
+	// transcript so the end-of-call printout shows EVERYTHING the
+	// caller heard, not just the LLM turn rows. Nil (tests, old
+	// wiring) = zero appends, byte-identical behavior. LLM reply
+	// sentences are NOT routed here — the binding's Run turn row is
+	// their transcript home already.
+	RecordSpokenLine func(ccid, text string)
 	// Send writes one frame toward the child (C1 daemon->child side).
 	// Required.
 	Send func(Frame) error
@@ -786,6 +796,24 @@ func (t *TalkLoop) say(ccid, text string, last bool) error {
 	return t.sayClip(ccid, text, "", last)
 }
 
+// sayScripted sends one SCRIPTED (filler-class) line — greeting, filler,
+// silence nudge, fragment clarify, fallback, farewell — and on a
+// successful send routes the text through the optional RecordSpokenLine
+// transcript seam, so the stored call transcript shows every line the
+// caller actually heard, not just the LLM turn rows (call
+// local-9b2b7e4bdcf29778: the printout claimed "1 user / 1 assistant"
+// through a greeting + two nudges + an interrupted reply). Reply
+// sentences never route here (binding.Run's turn row owns them). The
+// seam failure is logged, never fatal — a lost bookkeeping row must not
+// cut the caller's audio.
+func (t *TalkLoop) sayScripted(ccid, text, clipID string, last bool) error {
+	err := t.sayClip(ccid, text, clipID, last)
+	if err == nil && t.deps.RecordSpokenLine != nil && strings.TrimSpace(text) != "" {
+		t.deps.RecordSpokenLine(ccid, text)
+	}
+	return err
+}
+
 // sayClip sends one say frame that may carry a pre-rendered clip key
 // (Contracts C1 + C3, leaf 04). clipID is the 64-hex clipstore key of
 // text when the call's TTS identity resolved; an EMPTY clipID omits the
@@ -850,7 +878,7 @@ func (t *TalkLoop) speakFarewell(ccid string) bool {
 	// Cancel any live draft so its verdicts cannot interleave a reply
 	// under the goodbye (and the grace filler cannot zombie behind it).
 	t.cancelPipeline(ccid, "farewell")
-	if err := t.sayClip(ccid, line, t.clipID(line), true); err != nil {
+	if err := t.sayScripted(ccid, line, t.clipID(line), true); err != nil {
 		t.log.Warn("voice talk loop: farewell send failed", "ccid", ccid, "error", err)
 		return true // the latch fired: a failed send must not re-arm the rule
 	}
@@ -996,7 +1024,7 @@ func (t *TalkLoop) Run(ctx context.Context, call Instance) error {
 	// prompt (the conversation seed), so B opening silent prevents the
 	// live-run defect of two employees saying hello at once.
 	if line := t.greetingLine(); line != "" && !t.cfg.SuppressGreeting {
-		if err := t.sayClip(ccid, line, t.clipID(line), false); err != nil {
+		if err := t.sayScripted(ccid, line, t.clipID(line), false); err != nil {
 			t.log.Warn("voice talk loop: greeting send failed", "ccid", ccid, "error", err)
 		}
 	}
@@ -1315,7 +1343,7 @@ func (t *TalkLoop) Run(ctx context.Context, call Instance) error {
 					"ccid", ccid, "line", line, "after_s", afterS,
 					"lane", string(LaneSilence), "clip", t.cfg.Identity != nil && line != "")
 				if line != "" {
-					if sayErr := t.sayClip(ccid, line, t.clipID(line), false); sayErr != nil {
+					if sayErr := t.sayScripted(ccid, line, t.clipID(line), false); sayErr != nil {
 						t.log.Debug("talkloop: partial say dropped", "ccid", ccid, "err", sayErr)
 					}
 				}
@@ -1553,7 +1581,7 @@ func (t *TalkLoop) spawnPipeline(ctx context.Context, call Instance, prompt, fil
 			p.fillerFired = true
 			after := int64(0)
 			t.interruptMu.Unlock()
-			if err := t.sayClip(ccid, fillerLine, t.clipID(fillerLine), false); err != nil {
+			if err := t.sayScripted(ccid, fillerLine, t.clipID(fillerLine), false); err != nil {
 				t.log.Warn("voice talk loop: filler send failed", "ccid", ccid, "error", err)
 			}
 			t.log.Info("voice talk loop: turn filler",
@@ -1578,7 +1606,7 @@ func (t *TalkLoop) spawnPipeline(ctx context.Context, call Instance, prompt, fil
 				p.fillerFired = true
 				after := t.now().Sub(p.dispatchedAt).Milliseconds()
 				t.interruptMu.Unlock()
-				if err := t.sayClip(ccid, p.fillerText, t.clipID(p.fillerText), false); err != nil {
+				if err := t.sayScripted(ccid, p.fillerText, t.clipID(p.fillerText), false); err != nil {
 					t.log.Warn("voice talk loop: delayed filler send failed", "ccid", ccid, "error", err)
 					return
 				}
@@ -1620,7 +1648,7 @@ func (t *TalkLoop) spawnPipeline(ctx context.Context, call Instance, prompt, fil
 			}
 			t.interruptMu.Unlock()
 			if !stale {
-				if err := t.sayClip(ccid, fragmentLine, t.clipID(fragmentLine), true); err == nil {
+				if err := t.sayScripted(ccid, fragmentLine, t.clipID(fragmentLine), true); err == nil {
 					t.log.Info("voice talk loop: fragment clarify", "ccid", ccid, "seq", seq, "kind", "fragment_clarify", "line", fragmentLine, "lane", string(LaneFragment), "clip", t.cfg.Identity != nil)
 					t.sayProgress(ccid)
 				} else {
@@ -1793,7 +1821,7 @@ func (t *TalkLoop) playVerdict(ccid string, vr verdict) {
 			p.stopFillerLocked()
 			t.interruptMu.Unlock()
 			line := t.fallbackLine()
-			if err := t.sayClip(ccid, line, t.clipID(line), true); err == nil {
+			if err := t.sayScripted(ccid, line, t.clipID(line), true); err == nil {
 				t.emitVoicePlay(ccid, p, line) // check-failure fallback is this turn's spoken output
 				t.log.Info("voice talk loop: fallback line",
 					"ccid", ccid, "line", line,
@@ -1847,7 +1875,7 @@ func (t *TalkLoop) playVerdict(ccid string, vr verdict) {
 					p.fillerFired = true
 					after := t.now().Sub(p.dispatchedAt).Milliseconds()
 					t.interruptMu.Unlock()
-					if err := t.sayClip(ccid, p.fillerText, t.clipID(p.fillerText), false); err != nil {
+					if err := t.sayScripted(ccid, p.fillerText, t.clipID(p.fillerText), false); err != nil {
 						t.log.Warn("voice talk loop: delayed filler send failed", "ccid", ccid, "error", err)
 						return
 					}
@@ -1885,7 +1913,7 @@ func (t *TalkLoop) playVerdict(ccid string, vr verdict) {
 		p.stopFillerLocked()
 		t.interruptMu.Unlock()
 		line := t.fallbackLine()
-		if err := t.sayClip(ccid, line, t.clipID(line), true); err == nil {
+		if err := t.sayScripted(ccid, line, t.clipID(line), true); err == nil {
 			t.emitVoicePlay(ccid, p, line) // all-sentences-denied fallback is this turn's spoken output
 			t.log.Info("voice talk loop: fallback line (all sentences denied)",
 				"ccid", ccid, "line", line,

@@ -186,6 +186,21 @@ func childPIDFile() string {
 	return config.MeeptPath("run", "meept-voice.pid")
 }
 
+// childLogPath is the persistent sink for the child's slog output
+// (INFO+): $MEEPT_HOME/voice/child.log. The daemon spawns the child
+// with this file as stdout+stderr so a backgrounded daemon (whose own
+// stdout goes nowhere) still keeps the child's synth/cadence/gate
+// timings on disk for post-call latency audits. Rotated by truncation
+// at spawn time when it grows past childLogMaxBytes (a fresh render of
+// one long-lived child's life starts every spawn; leftovers are bounded).
+func childLogPath() string {
+	return config.MeeptPath("voice", "child.log")
+}
+
+// childLogMaxBytes bounds child.log between spawns: 4 MiB. The truncate
+// runs in spawn() BEFORE the OpenFile, best-effort.
+const childLogMaxBytes = 4 << 20
+
 // ResolveChildBinary resolves the meept-voice binary: an explicit
 // configPath (voice.child_binary_path) wins; otherwise the daemon-adjacent
 // path (the directory of the running executable) and then $MEEPT_HOME/bin
@@ -455,7 +470,43 @@ func (p *ChildProc) spawn(ctx context.Context) error {
 	// Start detaches from the caller ctx internally (request-scoped contexts
 	// must not kill a long-lived child) and writes the pid file with this
 	// instance's ownership token plus the durable spawn record.
-	if err := rp.Start(ctx, nil, nil); err != nil {
+	//
+	// Child logs go to $MEEPT_HOME/voice/child.log (append). Passing nil
+	// would land every voicechild INFO (synth timings, playback cadence,
+	// barge-in gate decisions) on the DAEMON's stdout — invisible for a
+	// backgrounded daemon and the exact evidence a latency audit needs
+	// (call local-9b2b7e4bdcf29778: the 4.4 s reply-synth gap was
+	// undiagnosable because no child log survived the session). The fd
+	// is inherited by the child at exec; closing our copy right after
+	// Start is safe (POSIX dup semantics). An open failure degrades to
+	// the old nil behavior, never fails the spawn.
+	var outW, errW io.Writer
+	logPath := childLogPath()
+	if mkErr := os.MkdirAll(filepath.Dir(logPath), 0o700); mkErr == nil {
+		// Bound the file BETWEEN spawns: truncate past the cap rather
+		// than growing forever (best-effort; a failure just appends).
+		if st, serr := os.Stat(logPath); serr == nil && st.Size() > childLogMaxBytes {
+			if terr := os.Truncate(logPath, 0); terr != nil {
+				p.log.Debug("voice child: log truncate failed, appending", "err", terr)
+			}
+		}
+		if lf, lerr := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600); lerr == nil {
+			outW, errW = lf, lf
+			defer func() {
+				// The child holds its own dup from exec; closing our
+				// copy is teardown hygiene - a failure means the fd is
+				// already gone, never a call error.
+				if cerr := lf.Close(); cerr != nil {
+					p.log.Debug("voice child: log fd close", "err", cerr)
+				}
+			}()
+		} else {
+			p.log.Debug("voice child: log open failed, child output to daemon stdout", "err", lerr)
+		}
+	} else {
+		p.log.Debug("voice child: log dir create failed, child output to daemon stdout", "err", mkErr)
+	}
+	if err := rp.Start(ctx, outW, errW); err != nil {
 		return fmt.Errorf("voice child spawn: %w", err)
 	}
 

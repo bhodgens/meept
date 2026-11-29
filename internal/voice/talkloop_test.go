@@ -1598,3 +1598,88 @@ func (t *countingTurns) startCount() int {
 	defer t.mu.Unlock()
 	return t.started
 }
+
+// TestTalkLoopRecordSpokenLine seam pin (call local-9b2b7e4bdcf29778):
+// every scripted line that successfully reached the child appends one
+// assistant transcript row (greeting, filler), the LLM reply sentence
+// does NOT (binding.Run's turn row owns it), and a send failure records
+// nothing (a line that never left the daemon was never heard).
+func TestTalkLoopRecordSpokenLine(t *testing.T) {
+	sink := &recordSink{}
+	sup := &cannedSupervisor{}
+	turns := &cannedTurns{reply: "The report is ready."}
+	var mu sync.Mutex
+	var spoken []string
+	record := func(ccid, text string) {
+		mu.Lock()
+		defer mu.Unlock()
+		if ccid != "cc-rec" {
+			t.Errorf("record ccid = %q, want cc-rec", ccid)
+		}
+		spoken = append(spoken, text)
+	}
+	loop := NewTalkLoop(TalkDeps{
+		Supervisor:       sup,
+		Turns:            turns,
+		SessionFor:       constSession(SessionHandle{ID: "s-1", ConversationID: "c-1"}),
+		Send:             sink.Send,
+		OnEnd:            func(ccid, reason string) {},
+		Logger:           testLogger(),
+		RecordSpokenLine: record,
+	}, TalkLoopConfig{
+		FillerLines:  []string{"Hold on, let me check."},
+		GreetingLine: "Hello, how can I help?",
+		FillerGrace:  0, // legacy immediate filler (dispatch-inline)
+	})
+	cancel, done := runLoop(t, loop, "cc-rec")
+	defer func() { cancel(); <-done }()
+
+	waitFor(t, 2*time.Second, "greeting not recorded", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(spoken) >= 1
+	})
+	last := true
+	loop.frames <- Frame{CallID: "cc-rec", Event: EventPrompt, Text: "is it done?", Last: &last}
+	waitFor(t, 2*time.Second, "reply say missing", func() bool {
+		return len(sink.sayTexts()) >= 3
+	})
+	// Give the seam a beat to catch up with the last say.
+	waitFor(t, time.Second, "filler not recorded", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(spoken) >= 2
+	})
+
+	mu.Lock()
+	got := append([]string(nil), spoken...)
+	mu.Unlock()
+	if len(got) != 2 || got[0] != "Hello, how can I help?" || got[1] != "Hold on, let me check." {
+		t.Fatalf("recorded %v, want [greeting filler] exactly", got)
+	}
+	// The reply sentence rode say() (not sayScripted): never recorded here.
+	for _, s := range got {
+		if s == "The report is ready." {
+			t.Fatal("reply sentence must NOT route through RecordSpokenLine (turn row owns it)")
+		}
+	}
+}
+
+// TestTalkLoopRecordSpokenLineNilSeam: no seam (tests / old wiring) =
+// zero behavior change; the loop speaks exactly as before.
+func TestTalkLoopRecordSpokenLineNilSeam(t *testing.T) {
+	sink := &recordSink{}
+	loop := newTestTalkLoop(t, sink.Send, &cannedSupervisor{},
+		&cannedTurns{reply: "ok"}, TalkLoopConfig{
+			FillerLines:  []string{"One moment."},
+			GreetingLine: "Hi.",
+		})
+	cancel, done := runLoop(t, loop, "cc-nil")
+	defer func() { cancel(); <-done }()
+	waitFor(t, 2*time.Second, "no greeting say", func() bool {
+		return len(sink.sayTexts()) >= 1
+	})
+	if says := sink.sayTexts(); says[0] != "Hi." {
+		t.Fatalf("says[0] = %q, want greeting", says[0])
+	}
+}

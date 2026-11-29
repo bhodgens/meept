@@ -362,3 +362,76 @@ func TestBindingFreshSessionPerCall(t *testing.T) {
 		t.Fatalf("created %d sessions total; want 3 (1 shared + 2 fresh)", len(sessions.created))
 	}
 }
+
+// recordingCalls is the fakeCalls sibling that captures every appended
+// transcript line (RecordSpokenLine seam test).
+type recordingCalls struct {
+	fakeCalls
+	mu    sync.Mutex
+	lines []TranscriptLine
+}
+
+func (r *recordingCalls) AppendTranscript(_ context.Context, _ string, line TranscriptLine) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.lines = append(r.lines, line)
+	return nil
+}
+
+func (r *recordingCalls) appended() []TranscriptLine {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]TranscriptLine(nil), r.lines...)
+}
+
+// TestBindingRecordSpokenLine pins the scripted-line transcript seam
+// (call local-9b2b7e4bdcf29778: the stored transcript showed only the
+// LLM turn rows while the caller had heard greeting + nudges): a
+// live-call text appends one assistant row; an unknown call id and
+// blank text append nothing.
+func TestBindingRecordSpokenLine(t *testing.T) {
+	calls := &recordingCalls{}
+	sessions := newFakeSessions()
+	b, err := NewBinding(BindingDeps{
+		Calls:    calls,
+		Sessions: sessions,
+		Turns:    &fakeTurns{reply: "r"},
+		Progress: &captureProgress{},
+	})
+	if err != nil {
+		t.Fatalf("NewBinding: %v", err)
+	}
+	ctx := context.Background()
+	if _, err := b.OnCallStart(ctx, "cc-spoken", "+155****0020", "emp-sp", DirectionIncoming, DayBrief{}); err != nil {
+		t.Fatalf("OnCallStart: %v", err)
+	}
+
+	if err := b.RecordSpokenLine("cc-spoken", "Are you still there?"); err != nil {
+		t.Fatalf("RecordSpokenLine: %v", err)
+	}
+	// Blank + whitespace: no row, no error.
+	if err := b.RecordSpokenLine("cc-spoken", "   "); err != nil {
+		t.Fatalf("RecordSpokenLine(blank): %v", err)
+	}
+	// Unknown call: ErrCallNotFound (the wiring logs it, never fatal).
+	if err := b.RecordSpokenLine("cc-never-started", "hi"); !errors.Is(err, ErrCallNotFound) {
+		t.Fatalf("RecordSpokenLine(unknown) = %v, want ErrCallNotFound", err)
+	}
+
+	lines := calls.appended()
+	if len(lines) != 1 {
+		t.Fatalf("appended %d lines, want exactly 1: %+v", len(lines), lines)
+	}
+	if lines[0].Role != "assistant" || lines[0].Text != "Are you still there?" || lines[0].At.IsZero() {
+		t.Fatalf("line = %+v, want assistant/\"Are you still there?\"/non-zero At", lines[0])
+	}
+
+	// After OnCallEnd the call state is gone: the append must NOT be
+	// attempted on a dead row (unknown -> ErrCallNotFound).
+	if endErr := b.OnCallEnd(ctx, "cc-spoken", "hangup"); endErr != nil {
+		t.Fatalf("OnCallEnd: %v", endErr)
+	}
+	if err := b.RecordSpokenLine("cc-spoken", "late"); !errors.Is(err, ErrCallNotFound) {
+		t.Fatalf("RecordSpokenLine(after end) = %v, want ErrCallNotFound", err)
+	}
+}

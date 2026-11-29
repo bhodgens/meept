@@ -1213,7 +1213,19 @@ func (w *VoiceWiring) routeFrame(f voice.Frame) {
 			SessionFor: func(call voice.Instance) voice.SessionHandle {
 				return w.sessionFor(call)
 			},
-			Binding:    w.Employee.Binding,
+			Binding: w.Employee.Binding,
+			// Stored-transcript completeness (call local-9b2b7e4bdcf29778):
+			// every scripted line the loop actually sent (greeting,
+			// filler, silence nudge, fragment clarify, fallback,
+			// farewell) appends an assistant row, so the end-of-call
+			// transcript shows both sides as heard, not just the LLM
+			// turn rows. Rides the binding's cancellation-resilient
+			// AppendTranscript; errors log, never cut audio.
+			RecordSpokenLine: func(ccid, text string) {
+				if err := w.Employee.Binding.RecordSpokenLine(ccid, text); err != nil {
+					w.logger.Debug("voice wiring: spoken-line transcript append", "ccid", ccid, "error", err)
+				}
+			},
 			Send:       textFrameSender{srv: w.TextServer}.Send,
 			OnEnd:      func(ccid, reason string) { w.managerHangup(ccid, reason) },
 			Logger:     w.logger.With("sub", "talk", "ccid", f.CallID),

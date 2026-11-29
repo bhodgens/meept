@@ -32,6 +32,7 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/caimlas/meept/internal/config"
 	"github.com/caimlas/meept/internal/voice"
 	"github.com/spf13/cobra"
 )
@@ -62,18 +63,22 @@ no carrier, no cloud. With --in/--out the call reads mic input from a
 WAV file and writes the reply to a WAV file; without them the mic is
 captured via ffmpeg and the reply plays through the speaker.
 
---record DIR (live mode only) tees EXACTLY the bytes handed to your
-own speaker playback into DIR/<call-id>.raw (raw s16le mono 16 kHz)
-plus DIR/<call-id>-meta.json, so head truncation and jitter on the
-human leg are measurable with scripts/voice-gap-analyze.py. The
-recorder taps the oto playback path, which file mode never opens, so
---record with --in/--out is refused.
+Live calls RECORD BY DEFAULT: the exact bytes handed to your own
+speaker playback go into DIR/<call-id>.raw and the exact bytes your
+mic sent to the daemon go into DIR/<call-id>-mic.raw (both raw s16le
+mono 16 kHz) plus DIR/<call-id>-meta.json, so head truncation, jitter,
+and what each side actually said are measurable with
+scripts/voice-gap-analyze.py. Default DIR is $MEEPT_HOME/voice_recordings;
+--record DIR overrides it. The recorder taps the oto playback path,
+which file mode never opens, so --record with --in/--out is refused
+(file mode has --out). --no-record disables recording entirely.
 
 Examples:
   meept voice local --list                        # employees you can call
   meept voice local --employee eve --in q.wav --out a.wav
-  meept voice local --employee eve --label desk   # live mic + speaker
-  meept voice local --employee eve --record /tmp/local-rec   # + human-leg evidence
+  meept voice local --employee eve --label desk   # live mic + speaker (recorded)
+  meept voice local --employee eve --record /tmp/local-rec   # custom DIR
+  meept voice local --employee eve --no-record    # no audio files
 
 Per-call timing overrides (this call only; config and other calls are
 untouched): --turn-confirm-ms N (>=0), --smart-turn-mode 0|1|2, and
@@ -86,7 +91,7 @@ untouched): --turn-confirm-ms N (>=0), --smart-turn-mode 0|1|2, and
 				return runVoiceLocalList()
 			}
 			turnConfirmMs, smartTurnMode, deepgramEndpointMs := f.timingOverrides()
-			return runVoiceLocal(f.employee, f.label, f.inPath, f.outPath, f.record,
+			return runVoiceLocal(f.employee, f.label, f.inPath, f.outPath, f.resolvedRecordDir(),
 				turnConfirmMs, smartTurnMode, deepgramEndpointMs)
 		},
 	}
@@ -96,7 +101,8 @@ untouched): --turn-confirm-ms N (>=0), --smart-turn-mode 0|1|2, and
 	cmd.Flags().StringVar(&f.inPath, "in", "", "read mic input from this WAV file (file mode)")
 	cmd.Flags().StringVar(&f.outPath, "out", "", "write the reply to this WAV file (file mode)")
 	cmd.Flags().BoolVar(&f.list, "list", false, "list employees available for local calls")
-	cmd.Flags().StringVar(&f.record, "record", "", "live mode only: record the exact bytes handed to speaker playback into DIR (raw s16le mono 16 kHz + meta JSON)")
+	cmd.Flags().StringVar(&f.record, "record", "", "live mode only: record playback + mic bytes into DIR instead of the default $MEEPT_HOME/voice_recordings (raw s16le mono 16 kHz + meta JSON)")
+	cmd.Flags().BoolVar(&f.noRecord, "no-record", false, "live mode only: disable the default call recording (no audio files are written)")
 	cmd.Flags().IntVar(&f.turnConfirmMsRaw, "turn-confirm-ms", -1, "per-call: override voice.turn-confirm-ms (ms, >=0; -1 = use config)")
 	cmd.Flags().IntVar(&f.smartTurnModeRaw, "smart-turn-mode", -1, "per-call: override smart-turn mode (0=off, 1=kill switch, 2=verdict; -1 = use config)")
 	cmd.Flags().IntVar(&f.deepgramEndpointMsRaw, "deepgram-endpoint-ms", -1, "per-call: override deepgram endpoint ms (>=0; -1 = use config)")
@@ -113,6 +119,7 @@ type localFlags struct {
 	outPath  string
 	list     bool
 	record   string
+	noRecord bool
 
 	// Per-call timing overrides. Bound to cobra with a -1 sentinel
 	// (= flag absent) so an explicit 0 is distinguishable from no
@@ -146,15 +153,37 @@ func (f localFlags) validate() error {
 	if f.smartTurnModeRaw < -1 || f.smartTurnModeRaw > 2 {
 		return fmt.Errorf("--smart-turn-mode: smart_turn_mode must be 0, 1, or 2")
 	}
-	if f.record != "" {
-		if f.inPath != "" || f.outPath != "" {
-			return fmt.Errorf("--record requires live mode (no --in/--out): the recorder taps the oto playback path, which file mode never opens")
-		}
+	if f.record != "" && (f.inPath != "" || f.outPath != "") {
+		return fmt.Errorf("--record requires live mode (no --in/--out): the recorder taps the oto playback path, which file mode never opens")
+	}
+	// Explicit --record DIR is created at validate time (preserved
+	// contract), UNLESS --no-record suppresses it. The DEFAULT dir is
+	// created lazily by setupLiveSpeaker (its MkdirAll belt-and-braces
+	// path), so a flag-free validate() stays side-effect-free and unit
+	// tests never touch the real home.
+	if f.record != "" && !f.noRecord && f.inPath == "" && f.outPath == "" {
 		if err := os.MkdirAll(f.record, 0o755); err != nil {
 			return fmt.Errorf("--record: cannot create directory %q: %w", f.record, err)
 		}
 	}
 	return nil
+}
+
+// resolvedRecordDir is the live-mode recording target: "" (off) when
+// --no-record is set or the call is file mode (--in/--out, where --out
+// is already the recording); --record DIR when set; else the DEFAULT
+// $MEEPT_HOME/voice_recordings. Recording live calls by default is what
+// makes latency and barge-in regressions analyzable AFTER the fact —
+// session local-9b2b7e4bdcf29778 could not be audio-analyzed because the
+// opt-in --record flag was never passed.
+func (f localFlags) resolvedRecordDir() string {
+	if f.noRecord || f.inPath != "" || f.outPath != "" {
+		return ""
+	}
+	if f.record != "" {
+		return f.record
+	}
+	return config.MeeptPath("voice_recordings")
 }
 
 // timingOverrides converts the cobra-bound raw flags into per-call
@@ -931,9 +960,16 @@ type liveSpeaker struct {
 	conn   net.Conn
 	player voice.Player
 	sink   *voice.SpeakerSink
-	rec    *recorderPlayer // nil when --record is off
-	evConn net.Conn        // nil when the ev lane is off / dial failed
-	clears chan struct{}   // cap-1 clear tokens for the drain loop
+	rec    *recorderPlayer // nil when recording is off
+	// mic + closeMicFile are the MIC-side tee (<call-id>-mic.raw): nil
+	// when recording is off or the mic file failed to open (the speaker
+	// tee alone still runs). The mic copy goroutine owns the flush and
+	// close; closeMicFile is idempotent (the warm/dial failure paths
+	// call it too).
+	mic          *os.File
+	closeMicFile func()
+	evConn       net.Conn      // nil when the ev lane is off / dial failed
+	clears       chan struct{} // cap-1 clear tokens for the drain loop
 }
 
 // setupLiveSpeaker constructs the CLI's oto player, WARMS the audio
@@ -963,29 +999,67 @@ func setupLiveSpeaker(open voiceLocalOpenResult, employee, recordDir string,
 ) (*liveSpeaker, error) {
 	player := newPlayer()
 	var (
-		rec  *recorderPlayer
-		p    = player
-		warm = func() error { return player.Play(make([]byte, liveWarmBurstBytes)) }
+		rec          *recorderPlayer
+		mic          *os.File
+		closeMicFile func()
+		p            = player
+		warm         = func() error { return player.Play(make([]byte, liveWarmBurstBytes)) }
 	)
 	if recordDir != "" {
-		// Belt-and-braces: validate() already MkdirAlls; this keeps the
-		// seam safe for any caller. Then meta, then the recorder file.
-		// A failure at any step degrades to recording-off (rec stays nil).
+		// Belt-and-braces: validate() already MkdirAlls explicit --record
+		// dirs; the DEFAULT dir is created here. Then the mic tee (its
+		// presence is named in the meta), then meta, then the recorder
+		// file. A failure at any step degrades to recording-off (rec
+		// stays nil).
+		var micFile *os.File
+		var micOnce sync.Once
+		closeMic := func() {
+			micOnce.Do(func() {
+				if micFile != nil {
+					if cerr := micFile.Close(); cerr != nil {
+						fmt.Fprintf(os.Stderr, "record: mic close: %v\n", cerr)
+					}
+				}
+			})
+		}
 		if rerr := os.MkdirAll(recordDir, 0o755); rerr != nil {
 			fmt.Fprintf(os.Stderr, "record: dir: %v (recording off)\n", rerr)
-		} else if merr := writeLocalRecordingMeta(recordDir, open, employee); merr != nil { //nolint:nestif // degrade recording, never the call
-			fmt.Fprintf(os.Stderr, "record: meta: %v (recording off)\n", merr)
 		} else {
-			rc, cerr := newSideRecorder(player, recordDir, open.CallID, "")
-			if cerr != nil {
-				fmt.Fprintf(os.Stderr, "record: %v (recording off)\n", cerr)
+			// MIC tee: the EXACT bytes this side sends to the daemon
+			// (<call-id>-mic.raw, same s16le mono 16 kHz format). A mic
+			// file failure degrades MIC-side recording off only — the
+			// speaker tee still runs.
+			mf, mErr := os.Create(filepath.Join(recordDir, open.CallID+"-mic.raw"))
+			if mErr != nil {
+				fmt.Fprintf(os.Stderr, "record: mic: %v (mic-side recording off)\n", mErr)
 			} else {
-				rec = rc
-				p = rc
-				// Warm THROUGH the recorder: skipFirst consumes the
-				// silent burst from the tee but forwards it to oto.
-				warm = func() error { return rc.Play(make([]byte, liveWarmBurstBytes)) }
+				micFile = mf
 			}
+			if merr := writeLocalRecordingMeta(recordDir, open, employee, micFile != nil); merr != nil { //nolint:nestif // degrade recording, never the call
+				fmt.Fprintf(os.Stderr, "record: meta: %v (recording off)\n", merr)
+				closeMic()
+				micFile = nil
+			} else {
+				rc, cerr := newSideRecorder(player, recordDir, open.CallID, "")
+				if cerr != nil {
+					fmt.Fprintf(os.Stderr, "record: %v (recording off)\n", cerr)
+					closeMic()
+					micFile = nil
+				} else {
+					rec = rc
+					p = rc
+					// Warm THROUGH the recorder: skipFirst consumes the
+					// silent burst from the tee but forwards it to oto.
+					warm = func() error { return rc.Play(make([]byte, liveWarmBurstBytes)) }
+				}
+			}
+		}
+		if micFile != nil {
+			mic = micFile
+			closeMicFile = closeMic
+			fmt.Printf("recording: %s (%s.raw + %s-mic.raw)\n", recordDir, open.CallID, open.CallID)
+		} else if rec != nil {
+			fmt.Printf("recording: %s (%s.raw)\n", recordDir, open.CallID)
 		}
 	}
 	// Warm BEFORE dialing: the order is the whole point of the fix —
@@ -995,12 +1069,18 @@ func setupLiveSpeaker(open voiceLocalOpenResult, employee, recordDir string,
 		if rec != nil {
 			_ = rec.closeFile()
 		}
+		if closeMicFile != nil {
+			closeMicFile()
+		}
 		return nil, fmt.Errorf("speaker warm-up failed: %w", werr)
 	}
 	conn, err := dial("unix", open.OutPath)
 	if err != nil {
 		if rec != nil {
 			_ = rec.closeFile()
+		}
+		if closeMicFile != nil {
+			closeMicFile()
 		}
 		return nil, fmt.Errorf("dial speaker socket %s: %w", open.OutPath, err)
 	}
@@ -1014,10 +1094,12 @@ func setupLiveSpeaker(open voiceLocalOpenResult, employee, recordDir string,
 	// failure here means the lane is gone for this call (honest,
 	// logged).
 	lspk := &liveSpeaker{
-		conn:   conn,
-		player: player,
-		sink:   voice.NewSpeakerSink(p, 0),
-		rec:    rec,
+		conn:         conn,
+		player:       player,
+		sink:         voice.NewSpeakerSink(p, 0),
+		rec:          rec,
+		mic:          mic,
+		closeMicFile: closeMicFile,
 	}
 	if open.EvPath != "" {
 		evConn, evErr := dial("unix", open.EvPath)
@@ -1106,18 +1188,24 @@ func teardownLiveSpeaker(lspk *liveSpeaker, spkReturned chan struct{}) {
 
 // writeLocalRecordingMeta writes DIR/<call-id>-meta.json describing the
 // human-leg recording (the local sibling of writeLinkRecordingMeta —
-// one call, one side, so its own slim shape).
-func writeLocalRecordingMeta(dir string, open voiceLocalOpenResult, employee string) error {
+// one call, one side, so its own slim shape). MicFile names the
+// optional second stream: the exact bytes the mic sent to the daemon
+// (<call-id>-mic.raw), written by runVoiceLocalLive when the tee opens.
+func writeLocalRecordingMeta(dir string, open voiceLocalOpenResult, employee string, hasMic bool) error {
 	meta := struct {
 		CallID     string `json:"call_id"`
 		Employee   string `json:"employee"`
 		StartedAt  string `json:"started_at"`
 		SampleRate int    `json:"sample_rate"`
+		MicFile    string `json:"mic_file,omitempty"`
 	}{
 		CallID:     open.CallID,
 		Employee:   employee,
 		StartedAt:  time.Now().UTC().Format(time.RFC3339Nano),
 		SampleRate: voice.MicSampleRate,
+	}
+	if hasMic {
+		meta.MicFile = open.CallID + "-mic.raw"
 	}
 	b, err := json.MarshalIndent(meta, "", "  ")
 	if err != nil {
@@ -1125,6 +1213,28 @@ func writeLocalRecordingMeta(dir string, open voiceLocalOpenResult, employee str
 	}
 	b = append(b, '\n')
 	return os.WriteFile(filepath.Join(dir, open.CallID+"-meta.json"), b, 0o644)
+}
+
+// micTee wraps the mic->daemon writer with a best-effort file tee. A
+// file write error (ENOSPC, a dead volume) is recorded once and
+// swallowed: the mic stream to the daemon must NEVER die because the
+// recording died — the same degrade-never-fail posture the speaker
+// recorderPlayer carries.
+type micTee struct {
+	dst io.Writer
+	f   *os.File
+	err error
+}
+
+func (t *micTee) Write(p []byte) (int, error) {
+	n, err := t.dst.Write(p)
+	if t.f != nil && t.err == nil && n > 0 {
+		if _, ferr := t.f.Write(p[:n]); ferr != nil {
+			t.err = ferr
+			fmt.Fprintf(os.Stderr, "record: mic write: %v (mic-side recording off)\n", ferr)
+		}
+	}
+	return n, err
 }
 
 func runVoiceLocalLive(ctx context.Context, open voiceLocalOpenResult, employee, recordDir string, clock *speakerClock) error {
@@ -1135,8 +1245,8 @@ func runVoiceLocalLive(ctx context.Context, open voiceLocalOpenResult, employee,
 	defer cap.Close() //nolint:errcheck // teardown; ffmpeg reaped via ctx cancel
 
 	// speaker chain: construct + warm the oto context BEFORE dialing
-	// (leaf 02, C2 — see setupLiveSpeaker), with the optional
-	// human-leg recorder tee.
+	// (leaf 02, C2 — see setupLiveSpeaker), with the human-leg recorder
+	// tee (playback .raw + mic .raw) armed whenever recordDir is set.
 	lspk, err := setupLiveSpeaker(open, employee, recordDir,
 		func() voice.Player { return voice.NewOtoPlayer() }, net.Dial)
 	if err != nil {
@@ -1145,6 +1255,16 @@ func runVoiceLocalLive(ctx context.Context, open voiceLocalOpenResult, employee,
 
 	inConn, err := net.Dial("unix", open.InPath)
 	if err != nil {
+		// The speaker chain (plus its recording files) already exists:
+		// close it the same way the normal teardown does, or the .raw
+		// fds leak on every failed dial (recording is default-on now).
+		// The mic file's normal owner is the copy goroutine, which
+		// never starts here, so close it explicitly (idempotent).
+		//nolint:gocritic // already-returned drain channel shape
+		spkReturned := make(chan struct{})
+		close(spkReturned)
+		teardownLiveSpeaker(lspk, spkReturned)
+		lspk.closeMicFile()
 		return fmt.Errorf("dial mic socket %s: %w", open.InPath, err)
 	}
 	defer inConn.Close() //nolint:errcheck // teardown
@@ -1165,7 +1285,14 @@ func runVoiceLocalLive(ctx context.Context, open voiceLocalOpenResult, employee,
 	// user-visible false alarm).
 	var micBytes atomic.Int64
 	go func() {
-		n, err := io.Copy(inConn, cap)
+		var dst io.Writer = inConn
+		if lspk.mic != nil {
+			dst = &micTee{dst: inConn, f: lspk.mic}
+		}
+		n, err := io.Copy(dst, cap)
+		if lspk.closeMicFile != nil {
+			lspk.closeMicFile()
+		}
 		micBytes.Store(n)
 		micDone <- err
 	}()
@@ -1415,9 +1542,15 @@ type turnPhases struct {
 	heardStamp    string
 	thinkingStamp string
 	repliedStamp  string
-	words         int
-	ms            int64
-	printed       bool // summary already emitted for this turn
+	// playedStamp latches the FIRST speaker-on edge after the reply
+	// landed (call local-9b2b7e4bdcf29778: the summary claimed
+	// "played 23:04:19" for a reply that played at 23:03:41 — reading
+	// lastPlayedAt at PRINT time attributed the silence-nudge +
+	// farewell windows to the answered turn). "" = never latched.
+	playedStamp string
+	words       int
+	ms          int64
+	printed     bool // summary already emitted for this turn
 }
 
 func newSpeakerClock(label, emp string) *speakerClock {
@@ -1517,6 +1650,13 @@ func (c *speakerClock) noteOn() {
 		c.start = time.Now()
 		stamp := c.start.Format("15:04:05")
 		c.lastPlayedAt = stamp
+		// Turn-summary latch (call local-9b2b7e4bdcf29778): the FIRST
+		// speaker-on edge after the reply landed IS when the caller
+		// heard the answer. Later windows (silence nudge, farewell)
+		// must not be attributed to this turn at print time.
+		if c.turn.repliedStamp != "" && c.turn.playedStamp == "" {
+			c.turn.playedStamp = stamp
+		}
 		prints = append(prints, onPrint{on: true, stamp: stamp})
 		for _, e := range c.wait {
 			// Print the joined said at its SEND stamp, not the play time.
@@ -1623,10 +1763,9 @@ func (c *speakerClock) notePhase(kind, at string, words int, ms int64) {
 	stamp := clockStamp(at)
 	c.mu.Lock()
 	var prior turnPhases
-	var priorPlayed string
 	switch kind {
 	case "heard":
-		prior, priorPlayed = c.turn, c.lastPlayedAt
+		prior = c.turn
 		c.turn = turnPhases{heardStamp: stamp} // new turn starts at the mic
 		c.lastPlayedAt = ""
 	case "prompt_dispatch":
@@ -1640,9 +1779,16 @@ func (c *speakerClock) notePhase(kind, at string, words int, ms int64) {
 		if words > 0 {
 			c.turn.words = words
 		}
+		// The polled reply edge can land AFTER the audio already
+		// started (500 ms poll cadence vs. real-time drain): fall back
+		// to the most recent speaker-on window when it precedes this
+		// stamp — that window is what the caller heard.
+		if c.turn.playedStamp == "" && c.lastPlayedAt != "" {
+			c.turn.playedStamp = c.lastPlayedAt
+		}
 	}
 	c.mu.Unlock()
-	if line := formatTurnSummary(prior, priorPlayed); line != "" {
+	if line := formatTurnSummary(prior, prior.playedStamp); line != "" {
 		c.printf("%s", line)
 	}
 }
@@ -1659,12 +1805,16 @@ func (c *speakerClock) printTurnSummary() {
 		return
 	}
 	t := c.turn
-	played := c.lastPlayedAt
+	played := t.playedStamp
+	if played == "" {
+		played = c.lastPlayedAt // never latched (edge predates the reply)
+	}
 	if line := formatTurnSummary(t, played); line == "" {
 		c.mu.Unlock()
 		return
 	}
 	c.turn.printed = true
+	c.turn.playedStamp = played
 	c.mu.Unlock()
 	c.printf("%s", formatTurnSummary(t, played))
 }

@@ -20,6 +20,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -329,3 +330,174 @@ func TestVoiceLocalRecordFlagValidation(t *testing.T) {
 // compile-time pin: the fake player satisfies the same seam the live
 // loop drives.
 var _ voice.Player = (*seqPlayer)(nil)
+
+// ---------------------------------------------------------------------------
+// 4. recording is DEFAULT-ON for live calls (call local-9b2b7e4bdcf29778
+//    had no audio to analyze because --record was never passed)
+// ---------------------------------------------------------------------------
+
+func TestResolvedRecordDir(t *testing.T) {
+	// NOTE: no t.Parallel — t.Setenv (MEEPT_HOME isolation) forbids it.
+	// The default resolves under a scratch home, never the operator's
+	// real ~/.meept.
+	home := t.TempDir()
+	t.Setenv("MEEPT_HOME", home)
+
+	// Live, no flags: the default dir.
+	if got := (localFlags{employee: "e"}).resolvedRecordDir(); got != filepath.Join(home, "voice_recordings") {
+		t.Fatalf("default live dir = %q, want %q", got, filepath.Join(home, "voice_recordings"))
+	}
+	// --record overrides the default.
+	if got := (localFlags{employee: "e", record: "/tmp/custom"}).resolvedRecordDir(); got != "/tmp/custom" {
+		t.Fatalf("--record override = %q", got)
+	}
+	// --no-record wins over --record and over the default.
+	if got := (localFlags{employee: "e", record: "/tmp/custom", noRecord: true}).resolvedRecordDir(); got != "" {
+		t.Fatalf("--no-record = %q, want off", got)
+	}
+	if got := (localFlags{employee: "e", noRecord: true}).resolvedRecordDir(); got != "" {
+		t.Fatalf("--no-record default = %q, want off", got)
+	}
+	// File mode never default-records (--out IS the recording), but an
+	// explicit --record in file mode stays visible for the refusal path.
+	if got := (localFlags{employee: "e", outPath: "a.wav"}).resolvedRecordDir(); got != "" {
+		t.Fatalf("file mode = %q, want off", got)
+	}
+	if got := (localFlags{employee: "e", inPath: "q.wav", record: "/tmp/x"}).resolvedRecordDir(); got != "" {
+		t.Fatalf("file mode + --record resolved = %q, want off (validate refuses the combo)", got)
+	}
+}
+
+func TestVoiceLocalDefaultRecordValidateAndNoRecordFlag(t *testing.T) {
+	// no t.Parallel: t.Setenv (see TestResolvedRecordDir)
+	home := t.TempDir()
+	t.Setenv("MEEPT_HOME", home)
+
+	// A flag-free live call validates CLEANLY and must not create the
+	// default dir at validate time (lazy creation lives in
+	// setupLiveSpeaker; unit tests / --list stay side-effect-free).
+	if err := (localFlags{employee: "e"}).validate(); err != nil {
+		t.Fatalf("validate(live default) = %v, want nil", err)
+	}
+	if _, err := os.Stat(filepath.Join(home, "voice_recordings")); !os.IsNotExist(err) {
+		t.Fatalf("validate must NOT pre-create the default dir: stat err = %v", err)
+	}
+	// --no-record + --record together: --no-record wins (resolved off).
+	f := localFlags{employee: "e", record: filepath.Join(home, "r"), noRecord: true}
+	if err := f.validate(); err != nil {
+		t.Fatalf("validate(no-record + record) = %v, want nil", err)
+	}
+	if _, err := os.Stat(filepath.Join(home, "r")); !os.IsNotExist(err) {
+		t.Fatalf("--no-record must suppress the dir creation too")
+	}
+	// --no-record flag registered on the command surface.
+	cmd := newVoiceLocalCmd()
+	if _, err := cmd.Flags().GetBool("no-record"); err != nil {
+		t.Fatalf("--no-record flag not registered: %v", err)
+	}
+}
+
+// TestSetupLiveSpeakerRecordsMicLane: with recordDir set, the mic file
+// opens next to the playback .raw and the meta names it (mic_file), so
+// the gap analyzer gets BOTH sides of the call.
+func TestSetupLiveSpeakerRecordsMicLane(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	seq := &playSeq{}
+	var feed net.Conn
+	open := voiceLocalOpenResult{CallID: "local-mic1", OutPath: "/no/such/sock"}
+
+	lspk, err := setupLiveSpeaker(open, "companion", dir,
+		func() voice.Player { return &seqPlayer{seq: seq} },
+		fakeSpeakerDial(seq, &feed))
+	if err != nil {
+		t.Fatalf("setupLiveSpeaker: %v", err)
+	}
+	if lspk.mic == nil {
+		t.Fatal("lspk.mic = nil, want the mic tee open alongside the recorder")
+	}
+	if lspk.closeMicFile == nil {
+		t.Fatal("lspk.closeMicFile = nil")
+	}
+	// Feed + drain like the live loop, then teardown closes everything.
+	speech := bytes.Repeat([]byte{0x09}, 3*liveSpeakerReadChunk)
+	done := make(chan error, 1)
+	returned := make(chan struct{})
+	go func() { drainLiveSpeaker(lspk.conn, lspk.sink, done, lspk.clears); close(returned) }()
+	go func() {
+		_, _ = feed.Write(speech)
+		_ = feed.Close()
+	}()
+	<-returned
+	if derr := <-done; derr != nil {
+		t.Fatalf("drain: %v", derr)
+	}
+	// The mic bytes ride the same tee the copy goroutine uses: simulate
+	// a write, close via teardown's owner (the copy goroutine's shape).
+	mt := &micTee{dst: io.Discard, f: lspk.mic}
+	if _, werr := mt.Write([]byte{1, 2, 3, 4}); werr != nil {
+		t.Fatalf("micTee write: %v", werr)
+	}
+	teardownLiveSpeaker(lspk, returned)
+	lspk.closeMicFile()
+
+	raw, err := os.ReadFile(filepath.Join(dir, "local-mic1.raw"))
+	if err != nil {
+		t.Fatalf("playback file: %v", err)
+	}
+	if !bytes.Equal(raw, speech) {
+		t.Fatalf("playback recording = %d B, want %d B", len(raw), len(speech))
+	}
+	micRaw, err := os.ReadFile(filepath.Join(dir, "local-mic1-mic.raw"))
+	if err != nil {
+		t.Fatalf("mic file: %v", err)
+	}
+	if !bytes.Equal(micRaw, []byte{1, 2, 3, 4}) {
+		t.Fatalf("mic recording = %v, want the teed bytes", micRaw)
+	}
+	metaBytes, err := os.ReadFile(filepath.Join(dir, "local-mic1-meta.json"))
+	if err != nil {
+		t.Fatalf("meta file: %v", err)
+	}
+	var meta struct {
+		MicFile string `json:"mic_file"`
+	}
+	if err := json.Unmarshal(metaBytes, &meta); err != nil {
+		t.Fatalf("meta JSON: %v", err)
+	}
+	if meta.MicFile != "local-mic1-mic.raw" {
+		t.Fatalf("meta mic_file = %q, want local-mic1-mic.raw", meta.MicFile)
+	}
+	// Second closeMicFile is a no-op (idempotent once-guard).
+	lspk.closeMicFile()
+}
+
+// TestMicTeeFileErrorNeverKillsStream: a failing file write (ENOSPC /
+// dead volume shape) must NOT surface as a copy error — the mic stream
+// to the daemon outranks the recording.
+func TestMicTeeFileErrorNeverKillsStream(t *testing.T) {
+	t.Parallel()
+	// Closed *os.File: every Write fails.
+	f, err := os.Create(filepath.Join(t.TempDir(), "x.raw"))
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	_ = f.Close()
+	var sink bytes.Buffer
+	mt := &micTee{dst: &sink, f: f}
+	n, werr := mt.Write([]byte{5, 6, 7, 8})
+	if werr != nil {
+		t.Fatalf("micTee error = %v, want nil (degrade, never kill the stream)", werr)
+	}
+	if n != 4 || sink.String() != "\x05\x06\x07\x08" {
+		t.Fatalf("forwarded %d bytes to dst, want 4", n)
+	}
+	// The failure is remembered: a second write still forwards, still
+	// never errors, and does not spam the stderr warning path again.
+	if _, werr := mt.Write([]byte{9}); werr != nil {
+		t.Fatalf("second write error = %v", werr)
+	}
+	if mt.err == nil {
+		t.Fatal("micTee must remember the first file error")
+	}
+}

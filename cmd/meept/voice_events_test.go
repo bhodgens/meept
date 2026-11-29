@@ -790,3 +790,75 @@ func TestSpeakerClockTurnPhaseSummary(t *testing.T) {
 		t.Fatalf("turn summary must print exactly once:\n%s", out)
 	}
 }
+
+// TestSpeakerClockPlayedLatchAttributesReplyWindow (call
+// local-9b2b7e4bdcf29778): the turn summary must report the speaker
+// window in which the REPLY played, not the most recent window at print
+// time. Live evidence: reply at 23:03:41, silence nudge + farewell
+// windows through 23:04:19, and the summary printed "played 23:04:19" —
+// a bogus 43 s turn latency. The first noteOn after turn_final latches
+// playedStamp; later windows never move it, and printTurnSummary reads
+// the latch (lastPlayedAt only as a pre-latch fallback).
+func TestSpeakerClockPlayedLatchAttributesReplyWindow(t *testing.T) {
+	clock := newSpeakerClock("local", "companion")
+	clock.notePhase("heard", "2026-11-27T23:03:35Z", 0, 0)
+	clock.notePhase("prompt_dispatch", "2026-11-27T23:03:35.5Z", 2, 0)
+	clock.notePhase("turn_final", "2026-11-27T23:03:36Z", 6, 804)
+
+	// Reply audio window opens (latches) and closes...
+	clock.noteOn()
+	clock.mu.Lock()
+	latched := clock.turn.playedStamp
+	clock.mu.Unlock()
+	if latched == "" {
+		t.Fatal("first speaker-on after the reply must latch turn.playedStamp")
+	}
+	clock.noteOff()
+
+	// ...then a LATER window (silence nudge) opens, closes, and leaves a
+	// different (fake, distinct) stamp in lastPlayedAt.
+	clock.noteOn()
+	clock.noteOff()
+	clock.mu.Lock()
+	if clock.turn.playedStamp != latched {
+		t.Fatalf("playedStamp moved to %q on a later window, want the reply window %q",
+			clock.turn.playedStamp, latched)
+	}
+	clock.lastPlayedAt = "23:59:59" // the stale-print-time value the defect used
+	clock.mu.Unlock()
+
+	out := captureStdout(t, clock.printTurnSummary)
+	if !strings.Contains(out, "played "+latched) {
+		t.Fatalf("summary must print the latched reply window (%q), got:\n%s", latched, out)
+	}
+	if strings.Contains(out, "played 23:59:59") {
+		t.Fatalf("summary attributed a later speaker window to the turn:\n%s", out)
+	}
+}
+
+// TestSpeakerClockTurnFinalFallbackToOpenWindow: the polled reply edge
+// can arrive AFTER the reply audio already started playing (500 ms poll
+// vs real-time drain). turn_final then takes the already-open window's
+// on-stamp as the latch.
+func TestSpeakerClockTurnFinalFallbackToOpenWindow(t *testing.T) {
+	clock := newSpeakerClock("local", "companion")
+	clock.notePhase("heard", "2026-11-27T23:03:35Z", 0, 0)
+	clock.noteOn() // audio of a pre-armed/speculated reply is already up
+	clock.mu.Lock()
+	on := clock.lastPlayedAt
+	clock.mu.Unlock()
+	clock.notePhase("turn_final", "2026-11-27T23:03:36Z", 6, 804)
+	clock.noteOff()
+
+	clock.mu.Lock()
+	latched := clock.turn.playedStamp
+	clock.lastPlayedAt = "23:59:59" // a later window must not override
+	clock.mu.Unlock()
+	if latched != on {
+		t.Fatalf("turn_final playedStamp = %q, want the open window %q", latched, on)
+	}
+	out := captureStdout(t, clock.printTurnSummary)
+	if !strings.Contains(out, "played "+on) {
+		t.Fatalf("summary lost the pre-reply window stamp: %s", out)
+	}
+}
