@@ -106,22 +106,48 @@ func startFakeLlamaSwap(t *testing.T) *fakeLlamaSwap {
 		}
 	})
 
-	// Wait for /health (the fixture answers immediately; the poll proves
-	// the fixture mechanics before any daemon-facing assertion).
-	deadline := time.Now().Add(5 * time.Second)
-	client := &http.Client{Timeout: time.Second}
+	// Readiness is proven by a bare TCP connect, NOT by an HTTP GET
+	// /health. The fixture logs EVERY HTTP request to the same file the
+	// daemon-facing assertions read; a self-poll GET would be
+	// indistinguishable from the daemon's health checker and make
+	// "daemon health-checked the swap endpoint" vacuously true (and
+	// satisfy an "exactly one child" count with the fixture's own
+	// request). A completed TCP accept proves the listener is up while
+	// leaving the externally observed request log untouched.
+	waitForFakeListener(t, port, 5*time.Second)
+	return fake
+}
+
+// waitForFakeListener polls a bare TCP connect to the fixture port. The
+// fake's python handler records only HTTP requests, so an accepted socket
+// that is immediately closed proves readiness without writing a record.
+func waitForFakeListener(t *testing.T, port int, timeout time.Duration) {
+	t.Helper()
+	addr := fmt.Sprintf("127.0.0.1:%d", port)
+	deadline := time.Now().Add(timeout)
 	for {
-		resp, err := client.Get(fake.BaseURL + "/health") //nolint:noctx // bounded poll
+		conn, err := net.DialTimeout("tcp", addr, 500*time.Millisecond)
 		if err == nil {
-			_ = resp.Body.Close()
-			if resp.StatusCode == http.StatusOK {
-				return fake
+			if cErr := conn.Close(); cErr != nil {
+				t.Fatalf("close readiness probe connection: %v", cErr)
 			}
+			return
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("fake llama-swap not healthy within 5s on port %d", port)
+			t.Fatalf("fake llama-swap not accepting connections within %s on %s: %v", timeout, addr, err)
 		}
 		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// assertNoSelfPoll asserts that fixture startup left NO externally
+// observed request behind. If a readiness GET /health is ever restored in
+// startFakeLlamaSwap, this pin fails loudly instead of letting the daemon
+// health-check assertion pass on the fixture's own traffic.
+func assertNoSelfPoll(t *testing.T, fake *fakeLlamaSwap) {
+	t.Helper()
+	if got := fake.requests(t); len(got) != 0 {
+		t.Fatalf("fixture readiness self-poll leaked into the externally observed request log: %v", got)
 	}
 }
 
@@ -203,6 +229,9 @@ func TestFakeLlamaSwapFixtureMechanics(t *testing.T) {
 // verify: go test -tags e2e ./e2e/suites/llama-swap/ -run LlamaSwapBoot
 func TestLlamaSwapBootSpawnsOneChildAndWritesYAML(t *testing.T) {
 	fake := startFakeLlamaSwap(t)
+	// The fixture is UP but has recorded nothing: no readiness self-poll
+	// may contaminate the assertions below.
+	assertNoSelfPoll(t, fake)
 
 	sandbox := newLlamaSwapBootSandbox(t, fake)
 
@@ -211,22 +240,34 @@ func TestLlamaSwapBootSpawnsOneChildAndWritesYAML(t *testing.T) {
 	// assertion below pins the POST-implementation contract.
 	sandbox.bootDaemon(t)
 
-	// Exactly one llama-swap child spawned: the fake's request log must
-	// show /health probes (the daemon's health checker polling the swap
-	// endpoint), proving the daemon registered + started the endpoint.
+	// Exactly one llama-swap child spawned and health-checked: with the
+	// fixture self-poll removed from the request log, EVERY "GET /health"
+	// record comes from the daemon's health checker. Pin the exact count
+	// at one — the old assertion only checked that SOME /health existed,
+	// which a second stray child could satisfy just as easily as the
+	// fixture's own readiness poll did.
 	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		reqs := fake.requests(t)
+		healthChecks := 0
 		for _, r := range reqs {
 			if r == "GET /health" {
-				// Swap endpoint is up and being health-checked.
-				assertYAMLWritten(t, sandbox)
-				return
+				healthChecks++
 			}
+		}
+		switch {
+		case healthChecks == 0:
+			// Keep waiting for the daemon's first health probe.
+		case healthChecks == 1:
+			// The single externally observed health check is the daemon's.
+			assertYAMLWritten(t, sandbox)
+			return
+		default:
+			t.Fatalf("daemon health-checked the swap endpoint %d times; want exactly one child. requests seen: %v", healthChecks, reqs)
 		}
 		time.Sleep(250 * time.Millisecond)
 	}
-	t.Fatalf("daemon never health-checked the swap endpoint; requests seen: %v", fake.requests(t))
+	t.Fatalf("daemon never health-checked the swap endpoint; requests seen: %v\n--- daemon log tail ---\n%s", fake.requests(t), tailFile(sandbox.logPath, 8192))
 }
 
 // TestLlamaSwapTeardownUnloadViaAPI pins llama-swap-4: the teardown + stop
@@ -237,6 +278,7 @@ func TestLlamaSwapBootSpawnsOneChildAndWritesYAML(t *testing.T) {
 // verify: go test -tags e2e ./e2e/suites/llama-swap/ -run LlamaSwapTeardown
 func TestLlamaSwapTeardownUnloadViaAPI(t *testing.T) {
 	fake := startFakeLlamaSwap(t)
+	assertNoSelfPoll(t, fake)
 
 	sandbox := newLlamaSwapBootSandbox(t, fake)
 	sandbox.bootDaemon(t)
@@ -273,6 +315,7 @@ type bootSandbox struct {
 	stateDir  string
 	socket    string
 	modelFile string
+	logPath   string
 	cmd       *exec.Cmd
 }
 
@@ -303,6 +346,20 @@ func newLlamaSwapBootSandbox(t *testing.T, fake *fakeLlamaSwap) *bootSandbox {
 		t.Fatalf("mkdir run dir: %v", err)
 	}
 
+	// The supervisor execs binary_path as ONE argv token (no shell): a
+	// "bash <script>" string is a nonexistent executable. Install an
+	// executable COPY of the frozen fixture (byte-identical) and point
+	// binary_path at it, as ttl_test.go does. The daemon's spawn argv is
+	// [<copy>, --config, ...]; the fixture ignores the extra args.
+	fixtureCopy := filepath.Join(work, "fake-llama-swap.sh")
+	fixtureBytes, err := os.ReadFile(fakeScriptAbs(t))
+	if err != nil {
+		t.Fatalf("read frozen fake fixture: %v", err)
+	}
+	if err := os.WriteFile(fixtureCopy, fixtureBytes, 0o755); err != nil {
+		t.Fatalf("write executable fake fixture copy: %v", err)
+	}
+
 	modelFile := filepath.Join(work, "LFM2.5-8B-A1B-Q4_K_M.gguf")
 	if err := os.WriteFile(modelFile, []byte("gguf-placeholder"), 0o644); err != nil {
 		t.Fatalf("write placeholder model: %v", err)
@@ -324,7 +381,7 @@ func newLlamaSwapBootSandbox(t *testing.T, fake *fakeLlamaSwap) *bootSandbox {
     "enabled": true,
     "port": %d,
     "global_ttl_seconds": 600,
-    "binary_path": "bash %s"
+    "binary_path": %q
   },
   "providers": {
     "local-swap": {
@@ -343,7 +400,7 @@ func newLlamaSwapBootSandbox(t *testing.T, fake *fakeLlamaSwap) *bootSandbox {
       }
     }
   }
-}`, fake.port, fakeScriptAbs(t), fake.port, modelFile)
+}`, fake.port, fixtureCopy, fake.port, modelFile)
 	if err := os.WriteFile(filepath.Join(meeptHome, "models.json5"), []byte(models), 0o600); err != nil {
 		t.Fatalf("write models.json5: %v", err)
 	}
@@ -354,6 +411,7 @@ func newLlamaSwapBootSandbox(t *testing.T, fake *fakeLlamaSwap) *bootSandbox {
 		stateDir:  stateDir,
 		socket:    socket,
 		modelFile: modelFile,
+		logPath:   filepath.Join(work, "daemon.log"),
 	}
 }
 
@@ -488,11 +546,37 @@ func tailFile(path string, n int) string {
 	return string(data)
 }
 
-// assertYAMLWritten pins the C6 on-disk outcome after boot.
+// assertYAMLWritten pins the C6 on-disk outcome after boot: the file must
+// exist AND contain the generated config, not merely be present. The old
+// os.Stat-only check passed for an empty or stale file. The expected bytes
+// are derived from the generator's frozen golden shape (C2): banner,
+// healthCheckTimeout 300, globalTTL from the sandbox config (600), one
+// models: entry per provider model with --port ${PORT} and --host dropped,
+// and no hooks.preload in this sandbox (bare classifier alias name).
 func assertYAMLWritten(t *testing.T, s *bootSandbox) {
 	t.Helper()
-	if _, err := os.Stat(s.yamlPath()); err != nil {
+	data, err := os.ReadFile(s.yamlPath())
+	if err != nil {
 		t.Fatalf("generated llama-swap YAML missing at %s after boot: %v (C6: the daemon writes the generated config at boot)", s.yamlPath(), err)
+	}
+	want := "# generated by meept; do not hand-edit\n" +
+		"healthCheckTimeout: 300\n" +
+		"globalTTL: 600\n" +
+		"models:\n" +
+		"  lfm-8b-gguf:\n" +
+		"    cmd: llama-server --model " + s.modelFile + " --port ${PORT} --jinja\n" +
+		"    ttl: 600\n" +
+		"  lfm-classifier:\n" +
+		"    cmd: llama-server --model " + s.modelFile + " --port ${PORT} --jinja\n" +
+		"    ttl: 600\n" +
+		"  lfm2-extract:\n" +
+		"    cmd: llama-server --model " + s.modelFile + " --port ${PORT} --jinja\n" +
+		"    ttl: 600\n" +
+		"hooks:\n" +
+		"  preload:\n" +
+		"    - lfm-classifier\n"
+	if string(data) != want {
+		t.Fatalf("generated llama-swap YAML content mismatch at %s\n--- got ---\n%s\n--- want ---\n%s", s.yamlPath(), data, want)
 	}
 }
 

@@ -2,13 +2,15 @@
 
 // Package llamaswap covers llama-swap-1: the deps check/install script
 // (scripts/install-llama-swap.sh) reports the right verdict and exit code
-// for the three install states the Makefile gate distinguishes: binary
-// present, binary absent (advisory), binary absent under REQUIRE (hard
-// failure). The script is intentionally invoked against a FIXTURE prefix —
-// this suite never downloads or builds anything.
+// for the install states the Makefile gate distinguishes: binary present
+// and current, binary present but BELOW the floor, binary absent
+// (advisory), and binary absent under REQUIRE (hard failure). The script is
+// intentionally invoked against a FIXTURE prefix — this suite never
+// downloads or builds anything.
 package llamaswap
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -20,6 +22,15 @@ import (
 // file's location in the repo tree (two levels up), with no cwd
 // assumption beyond the package dir go test always runs in.
 const scriptRelPath = "../../scripts/install-llama-swap.sh"
+
+// currentRelease and oldRelease bracket the script's floor. The floor is
+// passed to every fixture run explicitly, so these pins stay valid even if
+// the production default changes: "current" is floor+1, "old" is floor-1.
+const (
+	depsFloor      = 277
+	currentRelease = depsFloor + 1 // 278: above the floor
+	oldRelease     = depsFloor - 1 // 276: below the floor
+)
 
 func scriptPath(t *testing.T) string {
 	t.Helper()
@@ -33,9 +44,10 @@ func scriptPath(t *testing.T) string {
 	return abs
 }
 
-// runCheck runs the script's check mode against a fixture prefix and
-// returns combined stdout/stderr plus the exit code. Env is fully
-// controlled: the real user's MEEPT_HOME can never leak into the verdict.
+// runCheck runs the script's check mode against a fixture prefix with the
+// pinned floor and returns combined stdout/stderr plus the exit code. Env
+// is fully controlled: the real user's MEEPT_HOME can never leak into the
+// verdict.
 func runCheck(t *testing.T, script, prefix string, require bool) (string, int) {
 	t.Helper()
 
@@ -44,6 +56,7 @@ func runCheck(t *testing.T, script, prefix string, require bool) (string, int) {
 		"MEEPT_HOME="+prefix,
 		"MEEPT_DEPS="+filepath.Join(prefix, "deps"),
 		"LLAMA_SWAP_PREFIX="+filepath.Join(prefix, "deps", "llama-swap"),
+		fmt.Sprintf("LLAMA_SWAP_MIN_RELEASE=%d", depsFloor),
 	)
 	if require {
 		cmd.Env = append(cmd.Env, "LLAMA_SWAP_REQUIRE=1")
@@ -62,36 +75,109 @@ func runCheck(t *testing.T, script, prefix string, require bool) (string, int) {
 }
 
 // fixtureBinaryWithBuild writes a fake llama-swap executable under the
-// prefix. The script's resolution detail (bin/ vs build/bin layout) is its
-// own concern; this fixture provides the canonical installed layout
-// mirroring install-llama-cpp.sh's `$PREFIX/bin/<binary>`.
-func fixtureBinaryWithBuild(t *testing.T, prefix, versionOut string) {
+// prefix and pins the release number it reports. The fixture emits the
+// REAL upstream shape — "version: v277 (1112737), built at ..." — that the
+// release parser reads; a shape the parser cannot read takes the UNKNOWN
+// branch and makes an OK assertion vacuous. The v-prefixed form is current
+// upstream output; bare digits are also accepted by the parser (exercised
+// by the below-floor fixture).
+func fixtureBinaryWithBuild(t *testing.T, prefix string, release int, vPrefix bool) {
 	t.Helper()
 	binDir := filepath.Join(prefix, "deps", "llama-swap", "bin")
 	if err := os.MkdirAll(binDir, 0o755); err != nil {
 		t.Fatalf("mkdir prefix bin: %v", err)
 	}
 	bin := filepath.Join(binDir, "llama-swap")
-	sh := "#!/bin/sh\ncat <<'EOF'\n" + versionOut + "\nEOF\n"
+	token := fmt.Sprintf("%d", release)
+	if vPrefix {
+		token = "v" + token
+	}
+	// The script parses `bin --version`, so the fixture must answer there.
+	sh := fmt.Sprintf("#!/bin/sh\nprintf 'version: %s (1112737), built at 2026-11-01T00:00:00Z\\n'\n", token)
 	if err := os.WriteFile(bin, []byte(sh), 0o755); err != nil {
 		t.Fatalf("write fake llama-swap: %v", err)
 	}
 }
 
-// llama-swap-1a: a fixture prefix WITH a llama-swap binary -> check mode
-// prints an OK verdict and exits 0.
+// assertVerdict pins the EXACT verdict word at the start of a line. A
+// plain strings.Contains(out, "OK") passes vacuously when the t.TempDir()
+// path embeds the test name (e.g. TestDepsCheckOKWithBinary), so every
+// verdict assertion here anchors on a line beginning with the verdict plus
+// ": ". The matched text never includes the fixture binary path.
+func assertVerdict(t *testing.T, out, want string) {
+	t.Helper()
+	prefix := want + ": "
+	for _, line := range strings.Split(out, "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, prefix) || line == strings.TrimSuffix(prefix, " ") {
+			return
+		}
+	}
+	t.Errorf("check output has no %q verdict line. output:\n%s", want, out)
+}
+
+// assertNoVerdict guards the inverse: the OK fixture must not silently
+// fall into the UNKNOWN branch, which would make the OK assertion vacuous.
+func assertNoVerdict(t *testing.T, out, unwanted string) {
+	t.Helper()
+	prefix := unwanted + ": "
+	for _, line := range strings.Split(out, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), prefix) {
+			t.Errorf("check output unexpectedly contains a %q verdict. output:\n%s", unwanted, out)
+			return
+		}
+	}
+}
+
+// llama-swap-1a: a fixture prefix WITH a current llama-swap binary -> OK
+// verdict, exit 0. The fixture release is above the floor by construction
+// and in a shape the release parser reads (leading v).
 func TestDepsCheckOKWithBinary(t *testing.T) {
 	script := scriptPath(t)
 	prefix := t.TempDir()
-	fixtureBinaryWithBuild(t, prefix, "llama-swap version 1.0.0 (build 100, commit abc1234)\n")
+	fixtureBinaryWithBuild(t, prefix, currentRelease, true)
 
 	out, code := runCheck(t, script, prefix, false)
 	if code != 0 {
 		t.Fatalf("check with binary present exited %d; want 0. output:\n%s", code, out)
 	}
-	if !strings.Contains(out, "OK") {
-		t.Errorf("check with binary present printed no OK verdict. output:\n%s", out)
+	assertVerdict(t, out, "OK")
+	assertNoVerdict(t, out, "UNKNOWN")
+	assertNoVerdict(t, out, "OLD")
+}
+
+// llama-swap-1a-OLD: a fixture BELOW the floor -> OLD verdict, exit 0 when
+// REQUIRE is unset (advisory). Pinning the exact OLD word catches a script
+// that misparses the release and silently reports OK/UNKNOWN. This fixture
+// uses the bare-digit shape to cover the older upstream output format.
+func TestDepsCheckOldBinaryAdvisory(t *testing.T) {
+	script := scriptPath(t)
+	prefix := t.TempDir()
+	fixtureBinaryWithBuild(t, prefix, oldRelease, false)
+
+	out, code := runCheck(t, script, prefix, false)
+	if code != 0 {
+		t.Fatalf("check with below-floor binary and no REQUIRE exited %d; want 0. output:\n%s", code, out)
 	}
+	assertVerdict(t, out, "OLD")
+	assertNoVerdict(t, out, "OK")
+	assertNoVerdict(t, out, "UNKNOWN")
+}
+
+// llama-swap-1a-REQUIRE+OLD: a fixture BELOW the floor with
+// LLAMA_SWAP_REQUIRE=1 -> OLD verdict AND non-zero exit (hard failure).
+func TestDepsCheckRequireOldFailsHard(t *testing.T) {
+	script := scriptPath(t)
+	prefix := t.TempDir()
+	fixtureBinaryWithBuild(t, prefix, oldRelease, true)
+
+	out, code := runCheck(t, script, prefix, true)
+	if code == 0 {
+		t.Fatalf("check with below-floor binary and LLAMA_SWAP_REQUIRE=1 exited 0; want non-zero. output:\n%s", out)
+	}
+	assertVerdict(t, out, "OLD")
+	assertNoVerdict(t, out, "OK")
+	assertNoVerdict(t, out, "UNKNOWN")
 }
 
 // llama-swap-1b: no binary anywhere under the prefix -> MISSING verdict,
@@ -104,14 +190,12 @@ func TestDepsCheckMissingBinaryAdvisory(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("check without binary and without REQUIRE exited %d; want 0. output:\n%s", code, out)
 	}
-	if !strings.Contains(out, "MISSING") {
-		t.Errorf("check without binary printed no MISSING verdict. output:\n%s", out)
-	}
+	assertVerdict(t, out, "MISSING")
 }
 
-// llama-swap-1c: LLAMA_SWAP_REQUIRE=1 + no binary -> non-zero exit (the
-// REQUIRE env var name is pinned HERE, single source of truth; the
-// Makefile and CI must use this exact name).
+// llama-swap-1c: LLAMA_SWAP_REQUIRE=1 + no binary -> MISSING verdict and
+// non-zero exit (the REQUIRE env var name is pinned HERE, single source of
+// truth; the Makefile and CI must use this exact name).
 func TestDepsCheckRequireFailsHard(t *testing.T) {
 	script := scriptPath(t)
 	prefix := t.TempDir() // empty prefix, no binary
@@ -120,4 +204,5 @@ func TestDepsCheckRequireFailsHard(t *testing.T) {
 	if code == 0 {
 		t.Fatalf("check with LLAMA_SWAP_REQUIRE=1 and no binary exited 0; want non-zero. output:\n%s", out)
 	}
+	assertVerdict(t, out, "MISSING")
 }
