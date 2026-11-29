@@ -133,8 +133,14 @@ type geminiLiveSession struct {
 	resumeRejected bool
 	history        []geminiTurn // replay history for the fresh-session fallback
 	handle         string       // latest SessionResumptionUpdate.newHandle (retain ONLY latest)
-	inited         bool         // Connect ran at least once
-	gen            int          // connection generation (reconnect/resume rotation)
+	// Vendor validity windows for the retained handle (frozen facts,
+	// docs/research/gemini-live-wire.md §10 / best-practices): the
+	// server keeps resume state only ~10 minutes after a drop, and a
+	// resumption token stays valid 2 hours after the last session
+	// terminates — an expired handle is rejected via resumeRejected and
+	// falls back to the fresh-session history replay (C-O8 (d)).
+	inited bool // Connect ran at least once
+	gen    int  // connection generation (reconnect/resume rotation)
 }
 
 // geminiTurn is one replay-history entry (fresh-session fallback seed,
