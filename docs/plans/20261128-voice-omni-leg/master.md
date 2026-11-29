@@ -699,8 +699,8 @@ plan element AND a verification.
 |-------|--------|------------|-------------|
 | 00-research-gemini-live | REVIEWED | 1 | REVIEWED in-session 2026-11-29 (pin table spot-checked live); CONTRACT_FROZEN @ 75414a7bb; 8 discovered issues recorded (2h-vs-24h token contradiction pinned conservative; no dedicated interrupt msg → Interrupt() = clientContent synthesis) |
 | 00b-research-qwen-omni | REVIEWED | 1 | REVIEWED in-session 2026-11-29; CONTRACT_FROZEN_QWEN @ 75414a7bb; Q-O1 YES ⇒ 05/03 UNBLOCKED (caveat: vc_ce7d47c6 non-transferable, enrollment step required); Q-O2 NO ⇒ paraphrase ErrUnsupported on qwen (A9 clause iv) |
-| 01-omni-core | TESTS_IN_PROGRESS | 0 | 00T gate dispatched in parallel with Phase 0 (master-permitted); amended C-O1 event set + placement decision (A2) |
-| 02-gemini-live-adapter | PENDING | 0 | gains 04-session-lifecycle leaf (A4) |
+| 01-omni-core | IN_PROGRESS | 1 | 00T TESTS_VALIDATED @ b5c01ea24; 01/01 REVIEWED @ 72c59e550 (C-O1 signature-exact, gate GREEN, tags lifted cleanly); 01/02 (keysWire+posture) dispatched, awaiting result |
+| 02-gemini-live-adapter | TESTS_IN_PROGRESS | 0 | 00T gate dispatched 2026-11-29 (CONTRACT_FROZEN + 01/01 satisfied). PLACEMENT RULING (root, per A2): adapter lands internal/voicechild/providers/, NOT internal/voice/omni/gemini — pre-A2 orchestrator text superseded; branch 05 same package (serialized gates, name-space prefixes) |
 | 03-child-omni-leg | PENDING | 0 | pipeline.go hot file — rebase gate vs turn-streaming; gains 04-retention-gate leaf (A6) |
 | 04-director-lane | PENDING | 0 | talkloop.go hot file — rebase gate vs turn-streaming; gains 03-router leaf (A3) |
 | 05-qwen-omni-adapter | PENDING | 0 | new branch (A1); 05/03 BLOCKED-parked unless Q-O1 YES |
