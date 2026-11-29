@@ -607,6 +607,8 @@ func WireVoice(ctx context.Context, deps WireVoiceDeps) (*VoiceWiring, error) {
 		GuidedIntakePromptFor: func(employeeID string) string {
 			return guidedIntakePromptExtension(cfg, employeeID)
 		},
+		// CT4: nil/absent stream_reply resolves ON at resolution time.
+		StreamReply: cfg.StreamReply,
 		// Bughunt H4/S-3: the same jail mint components.go passes — the
 		// manager arms at loop construction and the runner re-checks.
 		FenceFactory: deps.FenceFactory,
@@ -1210,6 +1212,30 @@ func (w *VoiceWiring) routeFrame(f voice.Frame) {
 		loop := voice.NewTalkLoop(voice.TalkDeps{
 			Supervisor: w.supervisor,
 			Turns:      turnRunnerFor(w.Employee.Binding, w.Employee.gates, inst),
+			// CT5 streaming gate (branch 02): create a fresh per-turn
+			// sink on the talk loop's turn ctx when stream_reply is on
+			// AND the supervisor is off (matrix P1). The turn runner
+			// reads that same sink from the ctx to install the agent
+			// delta callback. Both flags resolve per call from config;
+			// supervisor on / stream_reply false keeps the legacy path.
+			StreamEnabled: func(voice.Instance) bool {
+				on := w.cfg.StreamReply == nil || *w.cfg.StreamReply
+				return on && !w.cfg.SupervisorEnabled
+			},
+			// CT7 P2: install the SPOKEN-lane guard pre-check that internal/
+			// voice cannot import on its own (voice must not import agent).
+			// The predicate is agent.SpokenReplyViolation — the SAME detector
+			// the completion path runs at voice_employee.go:873 — wrapped in
+			// the TalkDeps.CheckSpokenText bool shape. Pure, cheap, idempotent.
+			// The hook is consulted ONLY on the streamed path; with the
+			// supervisor enabled or stream_reply=false no sink attaches, so
+			// this field is inert and the golden wire shapes stay identical
+			// (matrix P1). Keep it installed unconditionally so the off rows
+			// can never accidentally gain a second guard decision.
+			CheckSpokenText: func(text string) bool {
+				_, trips := agent.SpokenReplyViolation(text)
+				return trips
+			},
 			SessionFor: func(call voice.Instance) voice.SessionHandle {
 				return w.sessionFor(call)
 			},

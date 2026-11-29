@@ -1087,6 +1087,15 @@ type AgentLoop struct {
 	lastStreamPublish  atomic.Int64 // unix nanos
 	streamFlushPending atomic.Bool
 
+	// voiceDeltaSink is the OPTIONAL daemon-voice lane's per-turn collector
+	// for assistant TEXT deltas (voice-sentence-streaming branch 02, CT6).
+	// The daemon sets it on the per-session clone BEFORE RunOnce and clears
+	// it after, so cached clones never leak a sink across turns/sessions.
+	// Nil (default) = no voice lane = byte-identical. Guarded by mu.
+	// A dead sink must never fail the LLM call, so the callback is
+	// nil-guarded and error-swallowing at the publish site.
+	voiceDeltaSink func(delta string)
+
 	// Hallucination detection
 	hallucinationDetector *HallucinationDetector
 
@@ -2988,6 +2997,47 @@ func (l *AgentLoop) deriveRoutingPath() string {
 		return "alias:" + l.modelRef
 	}
 	return ""
+}
+
+// SetVoiceDeltaSink installs the OPTIONAL per-turn assistant-TEXT delta
+// collector used by the daemon voice lane (branch 02 CT6). Passing nil CLEARS
+// the sink — the daemon clears it after RunOnce so cached per-session clones
+// never leak a sink into a later turn or another session. The callback is
+// invoked from the LLM streaming callback goroutine; it must be fast and
+// non-blocking (the StreamSink.OnDelta it is wired to is). Nil-receiver safe.
+func (l *AgentLoop) SetVoiceDeltaSink(fn func(delta string)) {
+	if l == nil {
+		return
+	}
+	l.mu.Lock()
+	l.voiceDeltaSink = fn
+	l.mu.Unlock()
+}
+
+// voiceDeltaForwarder snapshots the sink callback for one reasoning iteration.
+// The returned closure is nil-safe and swallows panics: a dead/buggy sink
+// never fails the LLM call or the turn. Only assistant TEXT deltas reach it —
+// reasoning and tool-args ride separate channels and never enter streamOnDelta.
+func (l *AgentLoop) voiceDeltaForwarder() func(string) {
+	if l == nil {
+		return func(string) {}
+	}
+	l.mu.RLock()
+	fn := l.voiceDeltaSink
+	l.mu.RUnlock()
+	if fn == nil {
+		return func(string) {}
+	}
+	return func(delta string) {
+		// A dead/buggy sink must never fail the LLM call. Log the
+		// recovered value so the failure stays diagnosable.
+		defer func() {
+			if r := recover(); r != nil {
+				l.logger.Warn("voice delta sink panicked", "panic", r)
+			}
+		}()
+		fn(delta)
+	}
 }
 
 // SetReasoningOverride installs a per-turn reasoning directive (highest
@@ -6242,9 +6292,15 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 		// retry is armed), so the refused attempt's partial tokens never
 		// precede the fallback text in the published preview.
 		streamAcc := newStreamAccumulator(l)
+		// Snapshot the OPTIONAL voice sink per reasoning iteration. The
+		// daemon arms it before RunOnce; a nil snapshot keeps the chat lane
+		// byte-identical. The helper swallows panics so a dead sink can
+		// never fail the LLM call (CT6).
+		voiceDelta := l.voiceDeltaForwarder()
 		streamOnDelta := func(delta string) error {
 			streamAccumulated = streamAcc.observe(delta)
 			l.publishStreamDelta(conversationID, iteration, &streamAccumulated)
+			voiceDelta(delta)
 			return nil
 		}
 
