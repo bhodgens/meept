@@ -1094,7 +1094,17 @@ type AgentLoop struct {
 	// Nil (default) = no voice lane = byte-identical. Guarded by mu.
 	// A dead sink must never fail the LLM call, so the callback is
 	// nil-guarded and error-swallowing at the publish site.
-	voiceDeltaSink func(delta string)
+	//
+	// FINAL-REPLY BOUNDARY (bughunt 2026-11-29 V1): the sink receives deltas
+	// from ONE iteration only — the one producing the authoritative reply.
+	// Every reasoning iteration buffers into voiceDeltaBuf; a tool-call
+	// iteration discards it, a final text iteration flushes it immediately
+	// (first-sentence streaming preserved). voiceDeltaFlushed latches the
+	// single flush for the turn: a guard rewrite re-enters reasoningCycle,
+	// and its retry iteration must NOT re-feed the sink.
+	voiceDeltaSink    func(delta string)
+	voiceDeltaBuf     strings.Builder // current iteration's scratch deltas (l.mu)
+	voiceDeltaFlushed bool            // latch: one flush per turn (l.mu)
 
 	// Hallucination detection
 	hallucinationDetector *HallucinationDetector
@@ -3005,19 +3015,77 @@ func (l *AgentLoop) deriveRoutingPath() string {
 // never leak a sink into a later turn or another session. The callback is
 // invoked from the LLM streaming callback goroutine; it must be fast and
 // non-blocking (the StreamSink.OnDelta it is wired to is). Nil-receiver safe.
+//
+// FINAL-REPLY-ONLY GATE (bughunt 2026-11-29 V1): the sink receives deltas
+// from ONE reasoning iteration only — the one producing the authoritative
+// reply. Each iteration's deltas are buffered; a tool-call iteration discards
+// its buffer, a final text iteration flushes it immediately (preserving
+// first-sentence streaming). Guard rewrites are a NEW reasoning cycle and
+// re-arm a fresh buffer, so a replaced reply never feeds stale text.
 func (l *AgentLoop) SetVoiceDeltaSink(fn func(delta string)) {
 	if l == nil {
 		return
 	}
 	l.mu.Lock()
 	l.voiceDeltaSink = fn
+	l.voiceDeltaBuf.Reset()
+	l.voiceDeltaFlushed = false
 	l.mu.Unlock()
 }
 
-// voiceDeltaForwarder snapshots the sink callback for one reasoning iteration.
-// The returned closure is nil-safe and swallows panics: a dead/buggy sink
-// never fails the LLM call or the turn. Only assistant TEXT deltas reach it —
-// reasoning and tool-args ride separate channels and never enter streamOnDelta.
+// voiceDeltaBeginIteration starts a fresh buffered capture for one reasoning
+// iteration: it discards any prior unflushed buffer. Called at the top of
+// every iteration in reasoningCycle.
+func (l *AgentLoop) voiceDeltaBeginIteration() {
+	if l == nil {
+		return
+	}
+	l.mu.Lock()
+	l.voiceDeltaBuf.Reset()
+	l.mu.Unlock()
+}
+
+// voiceDeltaDiscard drops the buffered deltas of an iteration that did NOT
+// produce the authoritative reply (a tool-call iteration). The buffer stays
+// empty for the next iteration. Called from the reasoning goroutine.
+func (l *AgentLoop) voiceDeltaDiscard() {
+	if l == nil {
+		return
+	}
+	l.mu.Lock()
+	l.voiceDeltaBuf.Reset()
+	l.mu.Unlock()
+}
+
+// voiceDeltaFlush commits the buffered deltas of the AUTHORITATIVE final text
+// iteration into the sink. Called only when the response has no tool calls
+// and is not superseded by a guard rewrite. The flush happens as soon as
+// that iteration completes, so the talk loop still streams the answer live.
+func (l *AgentLoop) voiceDeltaFlush() {
+	if l == nil {
+		return
+	}
+	l.mu.Lock()
+	if l.voiceDeltaSink == nil || l.voiceDeltaFlushed {
+		l.voiceDeltaBuf.Reset()
+		l.mu.Unlock()
+		return
+	}
+	l.voiceDeltaFlushed = true
+	text := l.voiceDeltaBuf.String()
+	l.voiceDeltaBuf.Reset()
+	l.mu.Unlock()
+	if text != "" {
+		l.voiceDeltaSink(text)
+	}
+}
+
+// voiceDeltaForwarder snapshots the sink for one reasoning iteration. The
+// returned closure is nil-safe and BUFFERS deltas into per-turn scratch
+// instead of forwarding immediately: a tool-planning iteration's chatter must
+// never reach the sink. voiceDeltaFlush commits only the authoritative final
+// text; voiceDeltaDiscard drops everything else. Reasoning and tool-args ride
+// separate channels and never enter the delta callback.
 func (l *AgentLoop) voiceDeltaForwarder() func(string) {
 	if l == nil {
 		return func(string) {}
@@ -3029,14 +3097,9 @@ func (l *AgentLoop) voiceDeltaForwarder() func(string) {
 		return func(string) {}
 	}
 	return func(delta string) {
-		// A dead/buggy sink must never fail the LLM call. Log the
-		// recovered value so the failure stays diagnosable.
-		defer func() {
-			if r := recover(); r != nil {
-				l.logger.Warn("voice delta sink panicked", "panic", r)
-			}
-		}()
-		fn(delta)
+		l.mu.Lock()
+		l.voiceDeltaBuf.WriteString(delta)
+		l.mu.Unlock()
 	}
 }
 
@@ -5789,6 +5852,9 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 		// Reset per-iteration tracking
 		hadToolCalls = false
 		toolCallCount = 0
+		// Voice final-reply gate (V1): start a FRESH delta buffer every
+		// iteration so tool-planning text can never leak into the sink.
+		l.voiceDeltaBeginIteration()
 
 		select {
 		case <-ctx.Done():
@@ -6527,6 +6593,10 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 
 		// Case 1: LLM returned tool calls
 		if response.HasToolCalls() {
+			// Voice final-reply gate (V1): this iteration produced tool
+			// calls, not the final reply. Discard its buffered chatter so
+			// it can never reach the voice sink.
+			l.voiceDeltaDiscard()
 			hadToolCalls = true
 			toolCallCount = len(response.ToolCalls)
 
@@ -7395,6 +7465,15 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 				"conversation", conversationID)
 			return "[incomplete: the turn ended on planned-but-unexecuted work] " + response.Content, nil
 		}
+		// Voice final-reply gate (V1): this is the authoritative final text
+		// (no tool calls, no follow-up). Commit THIS iteration's buffered
+		// deltas to the sink. Tool-planning iterations were discarded at
+		// their tool-call branch; earlier final-text candidates that were
+		// nudged re-enter the loop and re-arm a fresh buffer. The guard
+		// rewrite (RunVoiceSpokenRewriteRetry) also re-enters reasoningCycle,
+		// so a replaced reply commits only its own clean text.
+		l.voiceDeltaFlush()
+
 		// C3/M1: the terminal report is deliberately a no-op —
 		// recordTurnProviderUsage has already accumulated the true sum
 		// as each response arrived, so it is visible both to the gate

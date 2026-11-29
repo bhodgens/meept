@@ -412,3 +412,91 @@ func TestGuardViolationStopsStream(t *testing.T) {
 		t.Errorf("say frames with last=true = %d, want exactly 1 after guard stop", got)
 	}
 }
+
+// TestGuardHandoffNoRespeakPrefix is the V2 pin. A streamed clean prefix is
+// aired, then a guard-violating sentence trips the spoken guard. The
+// authoritative (post-rewrite) reply KEEPS the clean opening and replaces the
+// bad part. After the handoff the caller must hear the prefix EXACTLY ONCE —
+// never prefix + full rewritten reply — and a clear frame must retire the
+// queued prefix audio before the corrected final say. Asserts the exact
+// concatenated audible text and the frame ordering via the real talk loop.
+func TestGuardHandoffNoRespeakPrefix(t *testing.T) {
+	const prefix = "Good sentence."
+	const correctedSuffix = "The corrected answer is here."
+	reply := prefix + " " + correctedSuffix // rewrite kept the good opening
+	sink := NewStreamSink()
+	turns := &streamingTurns{
+		reply: reply,
+		deltas: []streamDeltas{
+			{text: "Good sentence. ", delay: 8 * time.Millisecond},
+			{text: "BAD SENTENCE. ", delay: 8 * time.Millisecond},
+			{text: "Tail sentence", delay: 0},
+		},
+	}
+	frames := &recordSink{}
+	deps := TalkDeps{
+		Supervisor: &cannedSupervisor{},
+		Turns:      turns,
+		SessionFor: constSession(SessionHandle{ID: "s-1", ConversationID: "c-1"}),
+		Send:       frames.Send,
+		OnEnd:      func(_, _ string) {},
+		Logger:     testLogger(),
+		CheckSpokenText: func(text string) bool {
+			return strings.Contains(text, "BAD")
+		},
+	}
+	loop := NewTalkLoop(deps, TalkLoopConfig{ConnectSentences: true, SuppressGreeting: true})
+	ctx, cancel := context.WithCancel(WithStreamSink(context.Background(), sink))
+	done := make(chan struct{})
+	go func() { _ = loop.Run(ctx, Instance{CallControlID: "cc-guard-handoff"}); close(done) }()
+	defer func() { cancel(); <-done }()
+
+	last := true
+	loop.frames <- Frame{CallID: "cc-guard-handoff", Event: EventPrompt, Text: "go", Last: &last}
+	waitFor(t, 2*time.Second, "guard-handoff final say", func() bool {
+		return finalFlags(frames) >= 1
+	})
+	time.Sleep(80 * time.Millisecond)
+
+	// Exact audible text: the clean prefix once + the corrected suffix once.
+	// The old code re-spoke the whole rewritten reply and yielded
+	// "Good sentence. Good sentence. The corrected answer is here."
+	var spoken []string
+	for _, f := range frames.says() {
+		if strings.TrimSpace(f.Text) != "" {
+			spoken = append(spoken, f.Text)
+		}
+	}
+	got := normalizeWords(strings.Join(spoken, " "))
+	want := normalizeWords(prefix + " " + correctedSuffix)
+	if got != want {
+		t.Errorf("audible text after rewrite = %q, want %q (prefix exactly once, no re-speak)", got, want)
+	}
+	if n := strings.Count(got, "Good sentence"); n != 1 {
+		t.Errorf("clean prefix appears %d times in %q, want exactly 1", n, got)
+	}
+	if strings.Contains(got, "BAD") {
+		t.Errorf("guard-violating sentence was aired: %q", got)
+	}
+	// A clear MUST retire the queued prefix audio before the corrected
+	// final say (the handleInterrupt clear/gen machinery).
+	all := frames.all()
+	clearIdx, finalSayIdx := -1, -1
+	for i, f := range all {
+		if f.Event == EventClear && clearIdx < 0 {
+			clearIdx = i
+		}
+		if f.Event == EventSay && f.Last != nil && *f.Last && finalSayIdx < 0 {
+			finalSayIdx = i
+		}
+	}
+	if clearIdx < 0 {
+		t.Error("no clear frame sent on guard-handoff path (queued prefix audio not retired)")
+	}
+	if finalSayIdx < 0 {
+		t.Fatal("no final (last:true) say after guard handoff")
+	}
+	if clearIdx >= 0 && clearIdx > finalSayIdx {
+		t.Errorf("clear frame (idx %d) came AFTER the final say (idx %d); must retire prefix first", clearIdx, finalSayIdx)
+	}
+}
