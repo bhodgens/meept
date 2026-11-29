@@ -318,8 +318,11 @@ func (p *pipeline) applyKeys(k KeysFrame) {
 	// OmniVendor != "" arms the strategy switch in handleKeys. The key
 	// material rides the KeysFrame value (redacted on any log path) —
 	// only the vendor name is kept on the pipeline; the session config
-	// is built from the applied frame in omniStart.
+	// is built from the applied frame in omniStart. The inject mode
+	// rides too (03/03 T6: the director lane's C-O3 mode, empty =
+	// paraphrase default).
 	p.omniVendor = k.OmniVendor
+	p.omniInjectMode = k.OmniInjectMode
 	p.playMu.Unlock()
 	// Clip renders gate on provider identity, which only exists once the
 	// keys frame has landed (A3): release any queued render worker exactly
@@ -372,6 +375,22 @@ func (c *Child) emitPlayed(ctx context.Context, ccid string) error {
 		CallID: ccid,
 		Event:  voiceframe.EventPlayed,
 		Last:   &last,
+	})
+}
+
+// emitSaid sends the child -> daemon spoken-text marker (C-O3/A8): one
+// hosted assistant transcript segment for the daemon's RecordSpoken /
+// echo-roster bookkeeping. final marks the finished segment — the
+// omitempty codec omits the key on a mid-segment update (final:false),
+// exactly the additive convention the inject frame established. The
+// byte-exact final shape is
+// {"call_id":"<ccid>","event":"said","text":"<segment>","final":true}.
+func (c *Child) emitSaid(ctx context.Context, ccid, text string, final bool) error {
+	return c.sendFrame(ctx, voiceframe.Frame{
+		CallID: ccid,
+		Event:  voiceframe.EventSaid,
+		Text:   text,
+		Final:  final,
 	})
 }
 

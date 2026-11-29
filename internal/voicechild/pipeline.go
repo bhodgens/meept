@@ -111,6 +111,19 @@ type pipeline struct {
 	omniTurnSeq       int
 	omniTurnStartedAt time.Time
 
+	// Hosted output + director lane (03/03, playMu-guarded like the omni
+	// fields above). omniStream is the active EventAudioChunk segment
+	// stream (nil when idle); omniPlayedArmed is set by omniFinal when a
+	// hosted user turn dispatches (its answer owes ONE played edge) and
+	// consumed by the next stream open; omniPlayedStamp is that edge
+	// pending on the open stream's natural drain (cleared by a barge-in
+	// — the :470 phantom guard). omniInjectMode is the keys frame's
+	// omni_inject_mode (empty = paraphrase default, C-O3).
+	omniStream      *omniOutStream
+	omniPlayedArmed bool
+	omniPlayedStamp bool
+	omniInjectMode  string
+
 	// STT wiring (leaf 05, C5 prompt half). pcmCh carries daemon->child
 	// PCM from pumpAudioIn into the STT Stream session; the session's
 	// output channel is consumed directly by the retry-chain goroutine
@@ -2619,6 +2632,43 @@ func rmsChunkOver(b []byte, threshold int) bool {
 func (p *pipeline) rmsBargeInCheck(chunk []byte) {
 	if !p.local || p.bargeInRms <= 0 {
 		return // phone legs keep the STT-partial trigger; VAD never runs
+	}
+	// Omni-leg RMS DEMOTION (03/03 T2, addendum 4): on the hosted leg the
+	// energy gate is the fallback/latency-guard lane only — the hosted
+	// EventInterrupted is the primary source and the omni interrupt latch
+	// (omniNoteBargeIn) enforces ONE interrupt per barge-in across both.
+	// An RMS window that clears every gate below still lands in the latch
+	// instead of emitting its own frame, so a hosted interrupt arriving
+	// microseconds earlier suppresses the RMS frame (R5). Doc basis:
+	// addendum 4 (RMS is fallback on the omni leg) + the brief's T2
+	// "fully suppressed per Q answer" clause — suppression is via the
+	// shared latch, never a dropped gate (the fallback keeps working when
+	// the hosted lane is silent).
+	if p.omniSelected() {
+		// Hosted leg demotion (T2): the RMS gate runs ONLY as the
+		// fallback interrupt source — its trip lands in the SHARED omni
+		// latch (omniNoteBargeIn: one interrupt per barge-in across the
+		// hosted EventInterrupted and this lane, R5) after the SAME
+		// energy/echo/evidence gates below, and NEVER emits a second
+		// frame of its own. The early-return cascade below is untouched:
+		// phone and plain-local legs keep byte-identical behavior.
+		if !p.speaking {
+			return
+		}
+		over := rmsChunkOver(chunk, p.bargeInRms)
+		if !over {
+			return
+		}
+		p.playMu.Lock()
+		loud := !p.interrupted && !p.dropQueued
+		p.playMu.Unlock()
+		if !loud {
+			return
+		}
+		// Fallback trip: the latch decides whether a frame goes out (a
+		// hosted interrupt that already landed suppresses this one).
+		p.omniNoteBargeIn("rms-fallback")
+		return
 	}
 	// Per-chunk gate via the named helper (threshold <= 0 already
 	// short-circuited above); on a loud chunk accumulate its energy and

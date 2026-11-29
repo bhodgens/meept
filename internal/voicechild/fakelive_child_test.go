@@ -663,7 +663,16 @@ type fakeChildLiveAdapter struct{}
 func (a *fakeChildLiveAdapter) Name() string { return "gemini" }
 
 func (a *fakeChildLiveAdapter) NewSession() (omni.Session, error) {
-	return newFakeChildLiveSession(), nil
+	s := newFakeChildLiveSession()
+	// Orchestrator fixture repair (2026-11-29, leaf 03/03 review): the
+	// session log the verbatim inject arm reads via latest() was never
+	// fed — the original gate draft's log.add call was lost when the
+	// U1000 hook removed the then-unused add method at the 03/00T commit.
+	// Register + append here so construction order is observable.
+	if gChildOmniSessions != nil {
+		gChildOmniSessions.add(s)
+	}
+	return s, nil
 }
 
 // fakeChildLiveVerbs records the C-O1 verbs the child leg invoked, so the
