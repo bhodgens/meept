@@ -215,6 +215,18 @@ type pipeline struct {
 	// never trips, and the field stays zero — a plain confirm window.
 	lastMicLoudAt time.Time
 
+	// caller-hot evidence gate (branch 01-turn-boundary): hotHolds counts
+	// consecutive finals held instead of taking the immediate barge-in
+	// dispatch; maxCallerHotHolds bounds the deferral. hotPendingBuffer
+	// is the clear-surviving parking spot for a held fragment (the plain
+	// pending aggregation buffer is dropped by clear(), so a held final
+	// parked there would be lost on the daemon's clear-for-barge-in —
+	// the exact race the gate exists to fix). All three fields are
+	// guarded by playMu.
+	hotHolds             int
+	hotPendingBuffer     string
+	hotPendingBufferPart int
+
 	audioOut net.Conn // child->daemon PCM (C2 <ccid>.out)
 	audioIn  net.Conn // daemon->child PCM (C2 <ccid>.in)
 	audioDir string
@@ -1049,7 +1061,51 @@ const (
 	// aggregation, so a perpetually-noisy line can never stall dispatch
 	// forever (the dispatch must land within 3 windows).
 	maxMicHoldRearms = 2
+	// maxCallerHotHolds bounds the caller-hot evidence gate (branch 01):
+	// after this many consecutive held barge-in finals, the NEXT one
+	// force-dispatches on the fast path, so a hot-but-stuck caller can
+	// never defer a turn indefinitely.
+	maxCallerHotHolds = 3
 )
+
+// callerHotLocked reports whether the caller spoke recently enough to
+// justify holding an imminent barge-in-final dispatch (branch 01 CT1).
+// A window <= 0 disables the gate (byte-identical legacy), and a zero
+// lastMicLoudAt means no mic evidence ever arrived. playMu is held by the
+// caller (the gate reads both fields inside one critical section).
+func (p *pipeline) callerHotLocked(now time.Time) bool {
+	if p.callerHotMs <= 0 || p.lastMicLoudAt.IsZero() {
+		return false
+	}
+	age := now.Sub(p.lastMicLoudAt)
+	return age >= 0 && age < time.Duration(p.callerHotMs)*time.Millisecond
+}
+
+// callerHotAgeMs returns the age of the most recent mic-loud stamp in
+// milliseconds, for the caller_hot_hold INFO line (F5). The stamp is
+// read under playMu by the caller.
+func (p *pipeline) callerHotAgeMs(now time.Time) int64 {
+	if p.lastMicLoudAt.IsZero() {
+		return 0
+	}
+	age := now.Sub(p.lastMicLoudAt)
+	if age < 0 {
+		age = 0
+	}
+	return age.Milliseconds()
+}
+
+// transcriptPreview80 bounds a held fragment preview to <=80 runes for
+// the caller_hot_hold INFO line (F5). Distinct from transcriptPreview's
+// 40-rune drop-log bound; text is never sensitive but the line stays
+// bounded regardless.
+func transcriptPreview80(text string) string {
+	r := []rune(text)
+	if len(r) > 80 {
+		return string(r[:80])
+	}
+	return text
+}
 
 // confirmWindow reads the aggregation window (playMu regime). <= 0
 // (unset or explicitly legacy) means per-final dispatch.
@@ -1144,6 +1200,8 @@ func (p *pipeline) clearPendingFinalLocked() {
 	p.pendingFirstAt = time.Time{}
 	p.micHoldRearms = 0
 	p.smartTurnDeferred = false
+	p.hotPendingBuffer = ""
+	p.hotPendingBufferPart = 0
 }
 
 // finalConfirmFired is the confirm-timer closure (firedSeq is the
@@ -1282,6 +1340,12 @@ func (p *pipeline) flushPendingFinal(ctx context.Context, reason string) {
 // off-lock like every other frame path; awaitPendingInterrupt keeps the
 // C5 interrupt-before-prompt order even when the flush races an RMS trip.
 func (p *pipeline) dispatchAggregated(ctx context.Context, text string, parts int, reason string) {
+	// Every dispatch path (barge-in-final, confirm timer, endpoint, cap,
+	// EOF/close) ends the run of consecutive caller-hot holds. Reset at
+	// the single choke point so a later hold starts from a fresh budget.
+	p.playMu.Lock()
+	p.hotHolds = 0
+	p.playMu.Unlock()
 	if text == "" {
 		return
 	}
@@ -1518,6 +1582,63 @@ func (p *pipeline) consumeTranscripts(trans <-chan Transcript) {
 				// route as any speaking final — one merged dispatch, never
 				// an early flush that races the daemon's clear-for-barge-in.
 				if speaking || interruptedLatched {
+					// Caller-hot evidence gate (branch 01): a barge-in-final
+					// arriving while the caller was loud within the hold
+					// window is a mid-sentence fragment (the Rumble "Hey, I"
+					// defect), NOT a completed interrupt. HOLD it in the
+					// pending aggregation buffer and let the confirm timer
+					// / quiet edge dispatch instead of starting a new turn
+					// on arrival. Zero added latency on the COLD path below.
+					// The gate is consulted under playMu with a single now
+					// snapshot, so evidence, budget and exempt check are
+					// one atomic decision (mutexio: no I/O under the lock).
+					now := time.Now()
+					p.playMu.Lock()
+					hold := p.callerHotLocked(now) &&
+						p.hotHolds < maxCallerHotHolds &&
+						!matchExemptPhrase(stripNonSpeechTokens(trimmed), p.exemptPhrases)
+					var ageMs int64
+					var preview string
+					if hold {
+						p.hotHolds++
+						ageMs = p.callerHotAgeMs(now)
+						preview = transcriptPreview80(trimmed)
+					} else {
+						// Every dispatch path resets the consecutive-hold
+						// budget: a force-dispatch, a cold final, an exempt
+						// phrase and a gate-off arrival all start fresh.
+						p.hotHolds = 0
+					}
+					p.playMu.Unlock()
+					if hold {
+						p.logger.Info("voice child: caller_hot_hold",
+							"call_id", p.ccid, "fragment", preview, "age_ms", ageMs)
+						// Park the fragment in the aggregation buffer via the
+						// SAME accumulateFinal semantics as an idle final, but
+						// remember it as hot so clear() can MIGRATE it instead
+						// of dropping it (the daemon's clear-for-barge-in is
+						// the round-trip reply to the interrupt emitted on
+						// arrival above; dropping here loses the utterance).
+						agg, parts, flushed := p.accumulateFinal(trimmed)
+						if !flushed {
+							// accumulateFinal returns ("",0,false) on the
+							// normal path; snapshot the ACTUAL pending
+							// state (which may already hold earlier parts)
+							// so clear() can match and migrate it.
+							p.playMu.Lock()
+							p.hotPendingBuffer = p.pendingFinal
+							p.hotPendingBufferPart = p.pendingFinalParts
+							p.playMu.Unlock()
+						} else {
+							p.playMu.Lock()
+							p.hotHolds = 0
+							p.hotPendingBuffer = ""
+							p.hotPendingBufferPart = 0
+							p.playMu.Unlock()
+							p.dispatchAggregated(p.ctx, agg, parts, "aggregation-cap")
+						}
+						continue
+					}
 					agg, parts := p.mergeAndTakeFinal(trimmed)
 					p.dispatchAggregated(p.ctx, agg, parts, "barge-in-final")
 				} else if tr.Endpoint && p.endpointEnabled() {
@@ -2414,16 +2535,23 @@ func (p *pipeline) clear() {
 	p.playMu.Lock()
 	p.dropQueued = true
 	p.playGen++
-	// Turn aggregation (C1 point 5): a clear DROPS the pending
-	// aggregated buffer — the documented choice. Old semantics: the
-	// final had already dispatched a prompt and the barge-in cancel
-	// killed that turn; an interrupted operator's partial utterance
-	// rides the same cancel. An aggregated (undispatched) buffer at a
-	// barge-in is exactly that partial utterance: dropping it keeps
-	// "interrupted turn's text is cancelled" byte-faithful. A
-	// speaking-final is NOT aggregated (consumeTranscripts dispatches
-	// it inline), so a barge-in never loses its own triggering text.
-	p.clearPendingFinalLocked()
+	// Turn aggregation (C1 point 5): a clear normally DROPS the pending
+	// aggregated buffer — an interrupted operator's partial utterance
+	// rides the same cancel. A held caller-hot fragment is the EXCEPTION:
+	// the clear is the round-trip reply to the interrupt emitted on the
+	// barge-in arrival, and dropping there would lose the caller's own
+	// interrupting utterance (the exact bug this gate fixes). Migrate such
+	// a buffer into a plain (non-hot) pending buffer so the existing
+	// confirm timer / quiet edge dispatches it normally; clear still
+	// cancels playback, and the marker is cleared so a second clear drops
+	// it like any other pending text.
+	if p.hotPendingBuffer != "" && p.pendingFinal == p.hotPendingBuffer &&
+		p.pendingFinalParts == p.hotPendingBufferPart {
+		p.hotPendingBuffer = ""
+		p.hotPendingBufferPart = 0
+	} else {
+		p.clearPendingFinalLocked()
+	}
 	// Playback stopped with the clear: drop the stale `speaking` flag.
 	// The aborted stream's deferred reset skips itself on the gen
 	// mismatch (playbackStream), so without this the flag would stay true
