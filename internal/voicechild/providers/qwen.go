@@ -422,6 +422,22 @@ func (s *qwenSessionImpl) dispatch(conn *websocket.Conn, m map[string]any) {
 // vadWire), the frozen 16k/s16le/mono input format (C-O6: the child's
 // native framing passes WITHOUT resampling), 24k PCM output, and the fixed
 // ASR model that enables transcription (§7). Key/baseURL NEVER appear.
+//
+// CLONE VOICE (leaf 05/03, Q-O1 verdict YES / master amendment A9): an
+// enrolled clone id rides this field VERBATIM as the session.update voice —
+// the §10 create-then-use evidence ("Call the Omni API (realtime or
+// non-realtime) and pass in the voice obtained in the previous step") passes
+// the enrollment's output.voice straight into the realtime session's voice
+// with no reference audio on the wire, the same never-send-reference posture
+// as the local qwen3-TTS lane (internal/voice/AGENTS.md). The id MUST come
+// from a qwen-voice-enrollment enrollment whose target_model equals the
+// realtime model (voice-name shape "qwen-omni-vc-<name>-voice-…"); the
+// repo's qwen3-TTS clone id vc_ce7d47c6 does NOT transfer (§10 critical
+// caveat) and the adapter never rewrites or validates the value — a wrong
+// or unenrolled id is the VENDOR's rejection: the §9 error event surfaces
+// as EventError with the vendor code/message (loud degrade, never a silent
+// fallback to the preset — the employee asked for a clone), and the session
+// never emits EventReady off a rejected update (no session.updated arrives).
 func (s *qwenSessionImpl) sessionUpdatePayload() map[string]any {
 	voice := s.voiceID
 	if voice == "" {
@@ -553,6 +569,35 @@ func (s *qwenSessionImpl) Duck(muted bool) error {
 	s.ducked.Store(muted)
 	return nil
 }
+
+// qwenCloneCapability is the adapter-LOCAL optional capability (leaf 05/03,
+// type-assert pattern like omni.EventSource — the repo's rumbleFlusher
+// idiom; the core gains nothing without a master amendment, same rule as
+// 02/03). Branch 04's leg selection asserts it at USE SITES via the narrow
+// interface
+//
+//	var cap interface{ SupportsClonedVoice() bool }
+//	if c, ok := sess.(qwenCloneCapability); ok && c.SupportsClonedVoice() { … }
+//
+// to prefer qwen when an employee's profile requests a clone voice.
+//
+// Owner decision A1 (Q-O1, docs/research/qwen-omni-realtime-wire.md §10/§11):
+// VERDICT YES — a DashScope-enrolled clone voice IS a legal realtime voice
+// value, BUT only via qwen-voice-enrollment with target_model equal to the
+// realtime model id; the repo's qwen3-TTS clone vc_ce7d47c6 does NOT carry
+// over. The capability is therefore a MARKER of protocol capability, not a
+// promise that any given VoiceID is enrolled: SupportsClonedVoice()==true
+// means "this adapter forwards SessionConfig.VoiceID as the realtime voice
+// and surfaces the vendor's rejection of an unenrolled/mismatched id as
+// EventError (loud degrade)" — provisioning the enrolled qwen-omni-vc-* id
+// is an operator/config action (the C-O2 omni_voice keys value), never code
+// in this package.
+type qwenCloneCapability interface{ SupportsClonedVoice() bool }
+
+// SupportsClonedVoice reports that the qwen omni realtime session accepts an
+// enrolled clone voice via SessionConfig.VoiceID (Q-O1 YES, A9). Asserted
+// through qwenCloneCapability; never a compile dependency.
+func (s *qwenSessionImpl) SupportsClonedVoice() bool { return true }
 
 // Close tears the session down: cancel the pump, wait for the run
 // goroutine (whose deferred close drains/closes the event stream), never
