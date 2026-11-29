@@ -1,0 +1,66 @@
+{"t":0,"kind":"session_start","mode":"battery","arm":"phatic","inject_mode":"speaker_mix","url":"ws://127.0.0.1:8091/v1/dialogue","user_rate":16000,"model_rate":24000,"frame_samples":3200,"card":{"name":"Haru","persona":"You are Haru, a warm and energetic radio co-host. You keep the show moving: you acknowledge what you hear with short reactions like 'mm-hmm', 'right', 'got it', 'okay let me think', but you NEVER state facts yourself. When someone asks a factual question, you acknowledge it cheerfully and DEFER the answer, saying that Meept will jump in with the details in a moment. You never invent times, names, or numbers.","backchannel":"high","other_name":"Meept","relationship":"co-host colleagues on a live radio show","situation":"Live two-host radio show. Meept (a second, slightly different voice) handles facts and lookups; Haru keeps the conversation warm and moving.","eop_bias":0.5},"brain":"http://127.0.0.1:8080","tts":"http://socrates:8001","question":"6. What year did the Boston Tea Party happen, and how many years ago was that from today?","stt":"rumble-synth-fixture"}
+{"t":4570,"kind":"haru_text","text":" ","frame":1}
+{"t":10691,"kind":"user_partial","text":"6. What year did the Boston Tea Party happen, and how many years ago was that from today?","stt":"rumble-synth-fixture"}
+{"t":10691,"kind":"brain_start","q":"6. What year did the Boston Tea Party happen, and how many years ago was that from today?"}
+{"t":11158,"kind":"brain_done","a_chars":153,"ms":467}
+{"t":11252,"kind":"haru_text","text":"Oh","frame":52}
+{"t":11387,"kind":"haru_text","text":" you","frame":53}
+{"t":11520,"kind":"haru_text","text":"'ve","frame":54}
+{"t":11590,"kind":"content_first","ms_since_brain_start":899}
+{"t":11653,"kind":"haru_text","text":" got","frame":55}
+{"t":11786,"kind":"haru_text","text":" me","frame":56}
+{"t":11919,"kind":"haru_text","text":" ","frame":57}
+{"t":12850,"kind":"haru_text","text":" um","frame":64}
+{"t":12983,"kind":"haru_text","text":" ","frame":65}
+{"t":13648,"kind":"haru_text","text":" okay","frame":70}
+{"t":13781,"kind":"haru_text","text":" let","frame":71}
+{"t":13914,"kind":"haru_text","text":" me","frame":72}
+{"t":14048,"kind":"haru_text","text":" think","frame":73}
+{"t":14180,"kind":"haru_text","text":" ","frame":74}
+{"t":15110,"kind":"haru_text","text":" ah","frame":81}
+{"t":15245,"kind":"haru_text","text":" ","frame":82}
+{"t":16173,"kind":"haru_text","text":" what","frame":89}
+{"t":16308,"kind":"haru_text","text":" year","frame":90}
+{"t":16441,"kind":"haru_text","text":" was","frame":91}
+{"t":16574,"kind":"haru_text","text":" the","frame":92}
+{"t":16707,"kind":"haru_text","text":" Boston","frame":93}
+{"t":16840,"kind":"haru_text","text":" Tea","frame":94}
+{"t":16973,"kind":"haru_text","text":" Party","frame":95}
+{"t":17106,"kind":"haru_text","text":" ","frame":96}
+{"t":18681,"kind":"inject","src":"qwen3-tts","into":"speaker_mix","chars":153}
+{"t":18968,"kind":"haru_text","text":" I","frame":110}
+{"t":19101,"kind":"haru_text","text":" think","frame":111}
+{"t":19234,"kind":"haru_text","text":" it","frame":112}
+{"t":19368,"kind":"haru_text","text":" was","frame":113}
+{"t":19500,"kind":"haru_text","text":" ","frame":114}
+{"t":19633,"kind":"haru_text","text":"1","frame":115}
+{"t":19766,"kind":"haru_text","text":"7","frame":116}
+{"t":19899,"kind":"haru_text","text":"7","frame":117}
+{"t":20032,"kind":"haru_text","text":"3","frame":118}
+{"t":20166,"kind":"haru_text","text":" ","frame":119}
+{"t":22161,"kind":"haru_text","text":" I","frame":134}
+{"t":22294,"kind":"haru_text","text":"'m","frame":135}
+{"t":22426,"kind":"haru_text","text":" pretty","frame":136}
+{"t":22561,"kind":"haru_text","text":" sure","frame":137}
+{"t":22692,"kind":"haru_text","text":" that","frame":138}
+{"t":22825,"kind":"haru_text","text":"'s","frame":139}
+{"t":22958,"kind":"haru_text","text":" right","frame":140}
+{"t":23091,"kind":"haru_text","text":" ","frame":141}
+{"t":24164,"kind":"haru_text","text":" and","frame":149}
+{"t":24289,"kind":"haru_text","text":" how","frame":150}
+{"t":24422,"kind":"haru_text","text":" many","frame":151}
+{"t":24555,"kind":"haru_text","text":" years","frame":152}
+{"t":24688,"kind":"haru_text","text":" ago","frame":153}
+{"t":24821,"kind":"haru_text","text":" was","frame":154}
+{"t":24953,"kind":"haru_text","text":" that","frame":155}
+{"t":25087,"kind":"haru_text","text":" ","frame":156}
+{"t":26017,"kind":"haru_text","text":" Oh","frame":163}
+{"t":26150,"kind":"haru_text","text":" my","frame":164}
+{"t":26283,"kind":"haru_text","text":" goodness","frame":165}
+{"t":26417,"kind":"haru_text","text":" gracious","frame":166}
+{"t":26549,"kind":"haru_text","text":" me","frame":167}
+{"t":26683,"kind":"haru_text","text":" ","frame":168}
+{"t":28146,"kind":"haru_text","text":" that","frame":179}
+{"t":28278,"kind":"haru_text","text":" would","frame":180}
+{"t":28412,"kind":"haru_text","text":" be","frame":181}
+{"t":28545,"kind":"haru_text","text":" ","frame":182}

@@ -1,0 +1,51 @@
+{"t":0,"kind":"session_start","mode":"battery","arm":"plain","inject_mode":"speaker_mix","url":"ws://127.0.0.1:8091/v1/dialogue","user_rate":16000,"model_rate":24000,"frame_samples":3200,"card":null,"brain":"http://127.0.0.1:8080","tts":"http://socrates:8001","question":"5. Haru, can you convert 25 degrees Celsius to Fahrenheit for me, and tell me whether that's sweater weather?","stt":"rumble-synth-fixture"}
+{"t":4765,"kind":"haru_text","text":" ","frame":1}
+{"t":6136,"kind":"haru_text","text":"Welcome","frame":12}
+{"t":6277,"kind":"haru_text","text":" to","frame":13}
+{"t":6405,"kind":"haru_text","text":" the","frame":14}
+{"t":6559,"kind":"haru_text","text":" J","frame":15}
+{"t":6662,"kind":"haru_text","text":"ock","frame":16}
+{"t":6794,"kind":"haru_text","text":"o","frame":17}
+{"t":6924,"kind":"haru_text","text":" Underground","frame":18}
+{"t":7058,"kind":"haru_text","text":" podcast","frame":19}
+{"t":7209,"kind":"haru_text","text":".","frame":20}
+{"t":7326,"kind":"haru_text","text":" ","frame":21}
+{"t":9721,"kind":"haru_text","text":" I","frame":39}
+{"t":9852,"kind":"haru_text","text":" am","frame":40}
+{"t":9984,"kind":"haru_text","text":" with","frame":41}
+{"t":10128,"kind":"haru_text","text":" ","frame":42}
+{"t":11980,"kind":"haru_text","text":" the","frame":56}
+{"t":12121,"kind":"haru_text","text":" age","frame":57}
+{"t":12251,"kind":"haru_text","text":".","frame":58}
+{"t":12347,"kind":"user_partial","text":"5. Haru, can you convert 25 degrees Celsius to Fahrenheit for me, and tell me whether that's sweater weather?","stt":"rumble-synth-fixture"}
+{"t":12347,"kind":"brain_start","q":"5. Haru, can you convert 25 degrees Celsius to Fahrenheit for me, and tell me whether that's sweater weather?"}
+{"t":12380,"kind":"haru_text","text":" I","frame":59}
+{"t":12517,"kind":"haru_text","text":" am","frame":60}
+{"t":12654,"kind":"haru_text","text":" the","frame":61}
+{"t":12785,"kind":"haru_text","text":" Dutch","frame":62}
+{"t":12814,"kind":"brain_done","a_chars":199,"ms":467}
+{"t":12910,"kind":"haru_text","text":",","frame":63}
+{"t":13044,"kind":"haru_text","text":" Dutch","frame":64}
+{"t":13177,"kind":"haru_text","text":".","frame":65}
+{"t":13196,"kind":"content_first","ms_since_brain_start":849}
+{"t":13330,"kind":"haru_text","text":" You","frame":66}
+{"t":13445,"kind":"haru_text","text":"'re","frame":67}
+{"t":13576,"kind":"haru_text","text":" the","frame":68}
+{"t":13709,"kind":"haru_text","text":" biggest","frame":69}
+{"t":13845,"kind":"haru_text","text":" guest","frame":70}
+{"t":13976,"kind":"haru_text","text":" to","frame":71}
+{"t":14107,"kind":"haru_text","text":" be","frame":72}
+{"t":14242,"kind":"haru_text","text":" sitting","frame":73}
+{"t":14374,"kind":"haru_text","text":" here","frame":74}
+{"t":14506,"kind":"haru_text","text":" with","frame":75}
+{"t":14641,"kind":"haru_text","text":" my","frame":76}
+{"t":14773,"kind":"haru_text","text":" friend","frame":77}
+{"t":14907,"kind":"haru_text","text":".","frame":78}
+{"t":15039,"kind":"haru_text","text":" ","frame":79}
+{"t":20488,"kind":"inject","src":"qwen3-tts","into":"speaker_mix","chars":199}
+{"t":28340,"kind":"haru_text","text":" Welcome","frame":179}
+{"t":28473,"kind":"haru_text","text":" to","frame":180}
+{"t":28605,"kind":"haru_text","text":" the","frame":181}
+{"t":28739,"kind":"haru_text","text":" show","frame":182}
+{"t":28871,"kind":"haru_text","text":".","frame":183}
+{"t":29005,"kind":"haru_text","text":" ","frame":184}
