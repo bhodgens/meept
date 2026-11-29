@@ -742,9 +742,11 @@ daemon-debug: build-daemon setup
 # Development: fast iteration build
 # =============================================================================
 
-# devbuild: Rebuild only changed Go code and the Flutter GUI (incremental,
-# no dependency re-download), install to $(BINDIR) and $(APPSDIR),
-# and run setup to recreate config templates.
+# devbuild: Rebuild only changed Go code (daemon, CLI, voice child) and the
+# Flutter GUI (incremental, no dependency re-download), install to
+# $(BINDIR) and $(APPSDIR), and create any MISSING config files in the
+# meept home. Existing user configs are never overwritten (devbuild used
+# to `cp` the repo templates over ~/.meept and destroy the live config).
 #
 # Speed notes:
 #   - Go: uses go build directly (incremental Go build cache)
@@ -754,10 +756,11 @@ daemon-debug: build-daemon setup
 #   - Does NOT wipe ~/.meept (preserves config and data)
 .PHONY: devbuild
 devbuild:
-	@echo "==> Building daemon + CLI (incremental)..."
+	@echo "==> Building daemon + CLI + voice child (incremental)..."
 	@mkdir -p $(BIN_DIR)
 	@go build $(GO_BUILD_FLAGS) -o $(DAEMON) ./cmd/meept-daemon
 	@go build $(GO_BUILD_FLAGS) -o $(CLI) ./cmd/meept
+	@go build $(GO_BUILD_FLAGS) -o $(VOICE) ./cmd/meept-voice
 	@echo "==> Installing Go binaries to $(BINDIR)..."
 	@install -m 755 $(DAEMON) $(BINDIR)/meept-daemon
 	@install -m 755 $(CLI) $(BINDIR)/meept
@@ -765,9 +768,11 @@ devbuild:
 	@mkdir -p $(MEEPT_HOME)/agents $(MEEPT_HOME)/prompts $(MEEPT_HOME)/plugins $(MEEPT_HOME)/memory $(MEEPT_HOME)/workspaces
 	@for f in $(CONFIG_FILES); do \
 		src="config/$$(basename $$f)"; \
-		if [ -f $$src ]; then \
+		if [ -f $$src ] && [ ! -f $$f ]; then \
 			cp $$src $$f; \
 			echo "  created $$f"; \
+		elif [ -f $$src ]; then \
+			echo "  kept $$f (user config; cp -f or make config-reset to overwrite)"; \
 		else \
 			echo "  skipping $$f (no template)"; \
 		fi; \
