@@ -1,5 +1,3 @@
-//go:build omni_qwen_pending
-
 package providers
 
 // Fake DashScope Qwen-Omni realtime WebSocket server fixture for the
@@ -66,8 +64,6 @@ const (
 	fakeDSASRModel = "qwen3-asr-flash-realtime"
 	// §Pins voice row: default voice "Tina"
 	fakeDSVoice = "Tina"
-	// §Pins input audio row: 16000 Hz (default), s16le, mono
-	fakeDSInRate = 16000
 	// §Pins/Q-O3: output pcm 24000 Hz default (16-bit, mono)
 	fakeDSOutRate = 24000
 
@@ -165,9 +161,9 @@ func fakeDSAssistantDoneLine(text string) string {
 // §5 [ws-access] VAD-mode flow: "The server sends the input_audio_buffer.
 // speech_started / .speech_stopped / .committed event" — the doc quotes the
 // event NAMES only (no payload fields), so the fake emits the type key alone.
-func fakeDSSpeechStartedLine() string  { return `{"type":"input_audio_buffer.speech_started"}` }
-func fakeDSSpeechStoppedLine() string  { return `{"type":"input_audio_buffer.speech_stopped"}` }
-func fakeDSCommittedLine() string      { return `{"type":"input_audio_buffer.committed"}` }
+func fakeDSSpeechStartedLine() string { return `{"type":"input_audio_buffer.speech_started"}` }
+func fakeDSSpeechStoppedLine() string { return `{"type":"input_audio_buffer.speech_stopped"}` }
+func fakeDSCommittedLine() string     { return `{"type":"input_audio_buffer.committed"}` }
 
 // §7 [server-events] conversation.item.input_audio_transcription.delta
 // example keys: item_id, content_index, text, stash, language, emotion.
@@ -267,8 +263,8 @@ var fakeDSSessionUpdateVocab = fakeDSObjV(map[string]fakeDSVocab{
 		"modalities": fakeDSArrV(fakeDSLeafV()),
 		"voice":      fakeDSLeafV(),
 		"turn_detection": fakeDSObjV(map[string]fakeDSVocab{
-			"type":               fakeDSLeafV(),
-			"threshold":          fakeDSLeafV(),
+			"type":                fakeDSLeafV(),
+			"threshold":           fakeDSLeafV(),
 			"silence_duration_ms": fakeDSLeafV(),
 			"idle_timeout_ms":     fakeDSLeafV(),
 		}),
@@ -308,14 +304,14 @@ var fakeDSItemCreateVocab = fakeDSObjV(map[string]fakeDSVocab{
 // quoted by NAME only (no payload fields quoted) — enforced as envelope keys
 // with leaf payloads.
 var fakeDSEnvelopeVocab = map[string]fakeDSVocab{
-	"session.update":              fakeDSSessionUpdateVocab,
-	"input_audio_buffer.append":   fakeDSAppendVocab,
-	"conversation.item.create":    fakeDSItemCreateVocab,
-	"response.create":             fakeDSLeafV(),
-	"response.cancel":             fakeDSLeafV(),
-	"input_audio_buffer.commit":   fakeDSLeafV(),
-	"input_audio_buffer.clear":    fakeDSLeafV(),
-	"input_image_buffer.append":   fakeDSLeafV(),
+	"session.update":            fakeDSSessionUpdateVocab,
+	"input_audio_buffer.append": fakeDSAppendVocab,
+	"conversation.item.create":  fakeDSItemCreateVocab,
+	"response.create":           fakeDSLeafV(),
+	"response.cancel":           fakeDSLeafV(),
+	"input_audio_buffer.commit": fakeDSLeafV(),
+	"input_audio_buffer.clear":  fakeDSLeafV(),
+	"input_image_buffer.append": fakeDSLeafV(),
 }
 
 // fakeDSCheckVocab validates v against want; unknown keys are parity
@@ -434,13 +430,13 @@ type fakeDSConn struct {
 	mu   sync.Mutex
 	msgs []map[string]any // decoded client messages, in arrival order
 
-	updateCh    chan map[string]any
-	appendCh    chan map[string]any
-	itemCh      chan map[string]any
-	respCreate  chan map[string]any
-	cancelCh    chan map[string]any
-	commitCh    chan map[string]any
-	audioSeq    int // reader-goroutine-only: 1-based append count
+	updateCh   chan map[string]any
+	appendCh   chan map[string]any
+	itemCh     chan map[string]any
+	respCreate chan map[string]any
+	cancelCh   chan map[string]any
+	commitCh   chan map[string]any
+	audioSeq   int // reader-goroutine-only: 1-based append count
 }
 
 func (c *fakeDSConn) sendLine(line string) error {
@@ -608,17 +604,17 @@ func (f *fakeDSServer) handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	fc := &fakeDSConn{
-		srv:       f,
-		conn:      conn,
-		path:      r.URL.Path,
-		query:     r.URL.Query(),
-		auth:      r.Header.Get("Authorization"),
-		updateCh:  make(chan map[string]any, 256),
-		appendCh:  make(chan map[string]any, 256),
-		itemCh:    make(chan map[string]any, 256),
+		srv:        f,
+		conn:       conn,
+		path:       r.URL.Path,
+		query:      r.URL.Query(),
+		auth:       r.Header.Get("Authorization"),
+		updateCh:   make(chan map[string]any, 256),
+		appendCh:   make(chan map[string]any, 256),
+		itemCh:     make(chan map[string]any, 256),
 		respCreate: make(chan map[string]any, 256),
-		cancelCh:  make(chan map[string]any, 256),
-		commitCh:  make(chan map[string]any, 256),
+		cancelCh:   make(chan map[string]any, 256),
+		commitCh:   make(chan map[string]any, 256),
 	}
 	f.mu.Lock()
 	f.conns = append(f.conns, fc)
@@ -685,12 +681,6 @@ func (f *fakeDSServer) serveConn(fc *fakeDSConn) {
 			fc.push(fc.commitCh, m)
 		}
 	}
-}
-
-func (f *fakeDSServer) connN() int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return len(f.conns)
 }
 
 // connAt returns the 1-indexed accepted connection, waiting for it to exist.
