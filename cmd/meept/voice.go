@@ -2851,9 +2851,10 @@ type voiceLocalTranscriptResult struct {
 	SessionID  string `json:"session_id"`
 	EndedAt    string `json:"ended_at,omitempty"`
 	Lines      []struct {
-		Role string `json:"role"`
-		Text string `json:"text"`
-		At   string `json:"at"`
+		Role   string `json:"role"`
+		Text   string `json:"text"`
+		At     string `json:"at"`
+		Source string `json:"source,omitempty"`
 	} `json:"lines"`
 	Found bool `json:"found"`
 }
@@ -2982,9 +2983,10 @@ func printLocalCallTranscript(client interface {
 //     no "next line" to bound it); an old daemon / live call that omits it
 //     leaves that line start-only.
 func printTranscriptWindow(lines []struct {
-	Role string `json:"role"`
-	Text string `json:"text"`
-	At   string `json:"at"`
+	Role   string `json:"role"`
+	Text   string `json:"text"`
+	At     string `json:"at"`
+	Source string `json:"source,omitempty"`
 }, endedAt string) {
 	for i, l := range lines {
 		start := l.At
@@ -2994,7 +2996,7 @@ func printTranscriptWindow(lines []struct {
 		} else if endedAt != "" {
 			stop = endedAt
 		}
-		printTranscriptLineWindow(l.Role, start, stop, l.Text)
+		printTranscriptLineWindow(l.Role, start, stop, l.Text, l.Source)
 	}
 }
 
@@ -3002,14 +3004,16 @@ func printTranscriptWindow(lines []struct {
 // (HH:MM:SS [→HH:MM:SS] <role>: <text>). A missing stop keeps the start
 // alone - the shared start-only shape of the link print.
 func printTranscriptLine(role, at, text string) {
-	printTranscriptLineWindow(role, at, "", text)
+	printTranscriptLineWindow(role, at, "", text, "")
 }
 
 // printTranscriptLineWindow renders one role-tagged transcript line with a
 // start→stop window. Times are RFC3339 on the wire; only the HH:MM:SS part
 // prints (chronological same-day call, seconds resolution is the precision
-// the operator needs).
-func printTranscriptLineWindow(role, start, stop, text string) {
+// the operator needs). A non-empty source (the store's C-O9 provenance
+// stamp) appends as a lowercase suffix: "hello (omni-native)"; an empty
+// source prints byte-identical legacy output.
+func printTranscriptLineWindow(role, start, stop, text, source string) {
 	s := timePartOfRFC3339(start)
 	if s == "" {
 		s = "??:??:??"
@@ -3019,6 +3023,10 @@ func printTranscriptLineWindow(role, start, stop, text string) {
 		if e := timePartOfRFC3339(stop); e != "" {
 			prefix = s + "→" + e
 		}
+	}
+	if source != "" {
+		fmt.Printf("%s %s: %s (%s)\n", prefix, role, strings.TrimSpace(text), strings.ToLower(source))
+		return
 	}
 	fmt.Printf("%s %s: %s\n", prefix, role, strings.TrimSpace(text))
 }

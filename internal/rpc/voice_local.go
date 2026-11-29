@@ -167,6 +167,11 @@ type VoiceCallTranscriptLine struct {
 	Role string `json:"role"`
 	Text string `json:"text"`
 	At   string `json:"at"`
+	// Source is the store's provenance stamp (C-O9, plan
+	// 20261128-voice-omni-leg): "" = legacy cascade row, else
+	// "cascade" | "omni-native" | "omni-injected". omitempty so
+	// pre-omni rows and old consumers stay byte-identical.
+	Source string `json:"source,omitempty"`
 }
 
 // VoiceLocalTranscriptResult is the voice.local.transcript result (the
