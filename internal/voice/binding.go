@@ -259,6 +259,13 @@ func (b *Binding) OnCallStart(ctx context.Context, ccid, number, employeeID, dir
 	}
 	b.mu.Unlock()
 
+	// Omni turn-row registry (C-O9/A8, plan 20261128-voice-omni-leg):
+	// publish the call's transcript sink so the TalkLoop's omni turn
+	// bookkeeping (user row at dispatch, assistant row even when the A8
+	// guard drops a stale inject) lands in the SAME AppendTranscript
+	// store the binding's RunTurn rows use. Unregistered on call end.
+	RegisterTurnTranscript(ccid, b.deps.Calls)
+
 	b.logger.Info("voice call bound to session",
 		"ccid", ccid, "number", number, "employee_id", employeeID,
 		"session_id", sess.ID, "conversation_id", sess.ConversationID)
@@ -326,7 +333,13 @@ func (b *Binding) RunTurn(ctx context.Context, ccid, text string) (string, error
 	now := time.Now().UTC()
 	appendErr := error(nil)
 	if reply != "" {
-		if aErr := b.deps.Calls.AppendTranscript(ctx, ccid, TranscriptLine{Role: "assistant", Text: reply, At: now}); aErr != nil {
+		// C-O9 (plan 20261128-voice-omni-leg): the Run-turn assistant row
+		// IS the injected-director row on omni legs — the source field
+		// distinguishes it. During rollout the shared runner stamps the
+		// omni-injected provenance on every row it writes; the cascade
+		// distinction (source "cascade") rides the 04/03 wiring split.
+		// An empty reply writes no row, unchanged.
+		if aErr := b.deps.Calls.AppendTranscript(ctx, ccid, TranscriptLine{Role: "assistant", Text: reply, At: now, Source: TranscriptSourceOmniInjected}); aErr != nil {
 			appendErr = aErr
 		}
 	}
@@ -392,6 +405,9 @@ func (b *Binding) OnCallEnd(ctx context.Context, ccid, outcome string) error {
 	_, live := b.calls[ccid]
 	delete(b.calls, ccid)
 	b.mu.Unlock()
+	// Drop the omni turn-row registration with the call state (the
+	// registry must never bind a future call to a dead call's store).
+	UnregisterTurnTranscript(ccid)
 	if !live {
 		return nil
 	}

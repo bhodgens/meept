@@ -161,6 +161,14 @@ func finalizeLoadedConfig(cfg *Config) (*Config, error) {
 	// values, globally and per employee_leg row.
 	NormalizeVoiceAcousticDefaults(&cfg.Voice)
 
+	// Clamp omni timeout values + validate the omni enums (plan
+	// 20261128-voice-omni-leg, C-O2/C-O7). Load-boundary so every
+	// consumer sees final values; an unknown enum errors the load.
+	NormalizeVoiceOmniDefaults(&cfg.Voice)
+	if err := ValidateVoiceOmni(&cfg.Voice); err != nil {
+		return nil, err
+	}
+
 	// Normalize the evolver plan sink (empty -> user-scoped default,
 	// ~ expansion, relative rejection) at the load boundary so every
 	// consumer sees an absolute path (evolver plan-sink leaf 01).
@@ -326,6 +334,14 @@ func LoadJSON5Config(path string) (*Config, error) {
 	// Clamp negative acoustic-gate values (voice-peragent leaf 01).
 	// Same load-boundary rationale as finalizeLoadedConfig above.
 	NormalizeVoiceAcousticDefaults(&cfg.Voice)
+
+	// Clamp omni timeout values + validate the omni enums (plan
+	// 20261128-voice-omni-leg, C-O2/C-O7). Same load-boundary
+	// rationale as finalizeLoadedConfig above.
+	NormalizeVoiceOmniDefaults(&cfg.Voice)
+	if err := ValidateVoiceOmni(&cfg.Voice); err != nil {
+		return nil, err
+	}
 
 	// Normalize the evolver plan sink (empty -> user-scoped default,
 	// ~ expansion, relative rejection) at the load boundary so every
