@@ -334,7 +334,7 @@ Output: APPROVED or a list of specific gaps.
 |-------|--------|------------|-------------|
 | 00-feasibility-haru-local | REVIEWED | 1 | Q-E GO verified: paced p50 133.3/p95 134.7ms (n=4480, 600s), burst p50 29.7ms = 4.4x headroom, RSS flat; commit 8d84b3695. HARD USER GATE pending |
 | 01-text-observability | REVIEWED | 2 | trace 20261129T080155Z-01-1.jsonl verified (131 haru_text live + 5 user_partial synth, monotonic, schema OK); STT downgrade flagged; commit 3c45efdc4 |
-| 02-duck-inject-bridge | PENDING | 0 | blocked on 01; answers Q-A/Q-B |
+| 02-duck-inject-bridge | REVIEWED | 1 | 33 live sessions; Q-A.1 works, Q-A.2 works-w-caveats (>130-frame ducks repeat), Q-A.3i works-w-caveats (react-not-relay 0/29), Q-A.3ii works, Q-B rare mode-A-only; content_first 624ms recomputed exact; commit 4a287b500 |
 | 03-eval-latency-and-voice | PENDING | 0 | blocked on 02; answers Q-C/Q-D |
 
 Status values: PENDING | IN_PROGRESS | IMPLEMENTED | REVIEWED | COMPLETE |
@@ -376,9 +376,9 @@ below tracks the five research questions instead of test coverage:
 |---|----------------------|--------|-------------|-------------------|--------|
 | Q-E | M2 Ultra sustains 133 ms loop | 00 | probe harness | step-time table + memory log | VALIDATED (GO) |
 | Q-A.1 | Observe both text streams | 01 | trace logger | `sessions/*.jsonl` w/ both kinds | VALIDATED (live haru_text + synth user_partial, flagged) |
-| Q-A.2 | Duck Haru cleanly, resume without state damage | 02 | mute+zero-feed | named duck recordings + trace | PENDING |
-| Q-A.3 | Inject content (user-stream audio vs speaker mix; phatic-card defer) | 02 | injection modes | named recordings, mode A/B traces | PENDING |
-| Q-B | No mis-attribution/echo of injected TTS | 02 | echo protocol | haru_text lines around injects | PENDING |
+| Q-A.2 | Duck Haru cleanly, resume without state damage | 02 | mute+zero-feed | named duck recordings + trace | VALIDATED (works w/ caveat: >=130-frame ducks cause repetition loops) |
+| Q-A.3 | Inject content (user-stream audio vs speaker mix; phatic-card defer) | 02 | injection modes | named recordings, mode A/B traces | VALIDATED (A: reacts-not-relays 0/29; B: clean) |
+| Q-B | No mis-attribution/echo of injected TTS | 02 | echo protocol | haru_text lines around injects | VALIDATED (rare, mode A only: 1/29 fragment, 0 fact payload; B: 0/4) |
 | Q-C | < 2.5 s to content audio w/ phatic | 03 | 10-question battery | content_first medians table | PENDING |
 | Q-D | One-voice identity w/ vc_ce7d47c6 | 03 | A/B clip export | `sessions/ab-*.wav` + verdict | PENDING |
 
