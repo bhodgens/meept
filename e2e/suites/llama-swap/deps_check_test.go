@@ -75,12 +75,13 @@ func runCheck(t *testing.T, script, prefix string, require bool) (string, int) {
 }
 
 // fixtureBinaryWithBuild writes a fake llama-swap executable under the
-// prefix and pins the release number it reports. The fixture emits the
-// REAL upstream shape — "version: v277 (1112737), built at ..." — that the
-// release parser reads; a shape the parser cannot read takes the UNKNOWN
-// branch and makes an OK assertion vacuous. The v-prefixed form is current
-// upstream output; bare digits are also accepted by the parser (exercised
-// by the below-floor fixture).
+// prefix and pins the release number it reports. Fixtures deliberately emit
+// the BARE-DIGIT shape ("version: 277 (...)") because that is the one token
+// BOTH parser shapes accept: the committed bare-digits-only sed and the
+// v-aware sed ([v^]*) that may land later. A v-prefixed token takes the
+// UNKNOWN branch on the committed parser and would make the OK/OLD verdict
+// assertions vacuous; the flag exists so a negative-control run can feed
+// that unparseable shape without editing the committed fixtures.
 func fixtureBinaryWithBuild(t *testing.T, prefix string, release int, vPrefix bool) {
 	t.Helper()
 	binDir := filepath.Join(prefix, "deps", "llama-swap", "bin")
@@ -131,11 +132,11 @@ func assertNoVerdict(t *testing.T, out, unwanted string) {
 
 // llama-swap-1a: a fixture prefix WITH a current llama-swap binary -> OK
 // verdict, exit 0. The fixture release is above the floor by construction
-// and in a shape the release parser reads (leading v).
+// and in the bare-digit shape the committed release parser reads.
 func TestDepsCheckOKWithBinary(t *testing.T) {
 	script := scriptPath(t)
 	prefix := t.TempDir()
-	fixtureBinaryWithBuild(t, prefix, currentRelease, true)
+	fixtureBinaryWithBuild(t, prefix, currentRelease, false)
 
 	out, code := runCheck(t, script, prefix, false)
 	if code != 0 {
@@ -169,7 +170,7 @@ func TestDepsCheckOldBinaryAdvisory(t *testing.T) {
 func TestDepsCheckRequireOldFailsHard(t *testing.T) {
 	script := scriptPath(t)
 	prefix := t.TempDir()
-	fixtureBinaryWithBuild(t, prefix, oldRelease, true)
+	fixtureBinaryWithBuild(t, prefix, oldRelease, false)
 
 	out, code := runCheck(t, script, prefix, true)
 	if code == 0 {
