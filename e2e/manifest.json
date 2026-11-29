@@ -284,6 +284,12 @@
     "internal/configui/": [
       "smoke"
     ],
+    "internal/configui/sections_llamaswap_test.go": [
+      "llama-swap"
+    ],
+    "docs/workflows/llama-swap.md": [
+      "llama-swap"
+    ],
     "internal/context/": [
       "smoke"
     ],
@@ -1869,7 +1875,8 @@
         "llama-swap-1 deps check script: binary present -> OK + exit 0; absent -> MISSING + exit 0; LLAMA_SWAP_REQUIRE=1 + absent -> non-zero exit",
         "llama-swap-2 boot: scratch MEEPT_HOME with llama_swap enabled + fake llama-swap binary -> exactly one swap child health-checked, generated YAML on disk (RED until 02-daemon-integration/01)",
         "llama-swap-3 ttl: fake fixture drives a load/unload cycle over the control API (GET /running + POST unload) (RED until 02-daemon-integration/02)",
-        "llama-swap-4 teardown: erase POST /upstream/<model_id>/slots/0 + runtime stop -> POST /api/models/unload/<model_id> recorded by the fake (RED until 02-daemon-integration/02)"
+        "llama-swap-4 teardown: erase POST /upstream/<model_id>/slots/0 + runtime stop -> POST /api/models/unload/<model_id> recorded by the fake (RED until 02-daemon-integration/02)",
+        "llama-swap-5 ttl + operator surface: dynamic load -> proxied request recorded, idle past the shortened global ttl -> unload recorded, follow-up turn re-records the load; configui llama_swap round-trip + docs C8 presence (RED until 03-verification/01+02)"
       ]
     }
   ],
@@ -6997,6 +7004,21 @@
         "internal/llm/runtime_manager.go",
         "internal/daemon/runtime_rpc.go",
         "e2e/suites/llama-swap/boot_test.go",
+        "e2e/suites/llama-swap/ttl_test.go",
+        "e2e/suites/llama-swap/fake_llama_swap.sh"
+      ]
+    },
+    {
+      "id": "llama-swap-5",
+      "suite": "llama-swap",
+      "diff": "M",
+      "title": "ttl flow: dynamic load over the proxy (proxied chat request recorded), idle past the shortened global ttl -> unload recorded at the control API, follow-up turn re-records the load; configui llama_swap fields + docs page presence gate the operator surface",
+      "paths": [
+        "internal/llm/llamaswap/generate.go",
+        "internal/daemon/llamaswap_registration.go",
+        "internal/configui/sections_llamaswap_test.go",
+        "docs/workflows/llama-swap.md",
+        "e2e/suites/llama-swap/ttl_test.go",
         "e2e/suites/llama-swap/fake_llama_swap.sh"
       ]
     }
