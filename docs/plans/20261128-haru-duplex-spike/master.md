@@ -333,7 +333,7 @@ Output: APPROVED or a list of specific gaps.
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
 | 00-feasibility-haru-local | REVIEWED | 1 | Q-E GO verified: paced p50 133.3/p95 134.7ms (n=4480, 600s), burst p50 29.7ms = 4.4x headroom, RSS flat; commit 8d84b3695. HARD USER GATE pending |
-| 01-text-observability | PENDING | 0 | blocked on 00 GO |
+| 01-text-observability | REVIEWED | 2 | trace 20261129T080155Z-01-1.jsonl verified (131 haru_text live + 5 user_partial synth, monotonic, schema OK); STT downgrade flagged; commit 3c45efdc4 |
 | 02-duck-inject-bridge | PENDING | 0 | blocked on 01; answers Q-A/Q-B |
 | 03-eval-latency-and-voice | PENDING | 0 | blocked on 02; answers Q-C/Q-D |
 
@@ -375,7 +375,7 @@ below tracks the five research questions instead of test coverage:
 | # | Question (from plan) | Source | Rig surface | Evidence artifact | Status |
 |---|----------------------|--------|-------------|-------------------|--------|
 | Q-E | M2 Ultra sustains 133 ms loop | 00 | probe harness | step-time table + memory log | VALIDATED (GO) |
-| Q-A.1 | Observe both text streams | 01 | trace logger | `sessions/*.jsonl` w/ both kinds | PENDING |
+| Q-A.1 | Observe both text streams | 01 | trace logger | `sessions/*.jsonl` w/ both kinds | VALIDATED (live haru_text + synth user_partial, flagged) |
 | Q-A.2 | Duck Haru cleanly, resume without state damage | 02 | mute+zero-feed | named duck recordings + trace | PENDING |
 | Q-A.3 | Inject content (user-stream audio vs speaker mix; phatic-card defer) | 02 | injection modes | named recordings, mode A/B traces | PENDING |
 | Q-B | No mis-attribution/echo of injected TTS | 02 | echo protocol | haru_text lines around injects | PENDING |
