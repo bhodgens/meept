@@ -703,7 +703,7 @@ plan element AND a verification.
 | 02-gemini-live-adapter | IN_PROGRESS | 0 | 00T TESTS_VALIDATED @ 8edaa6094 (fake Live fixture race-clean GREEN, 6 gate tests RED-tagged; gate-review deltas: Duck-not-SetOutputMuted per C-O1, omni.EventSource seam added to core, 4 ambiguity rulings recorded for 02/01 addenda); 02/01 dispatched |
 | 03-child-omni-leg | PENDING | 0 | pipeline.go hot file — rebase gate vs turn-streaming; gains 04-retention-gate leaf (A6) |
 | 04-director-lane | TESTS_IN_PROGRESS | 0 | 00T gate dispatched 2026-11-29 in parallel with wave 2 (file-disjoint: internal/voice + internal/config + voiceframe only; CONTRACT_FROZEN satisfied); gains 03-router leaf (A3) + A8 stale-inject T7 row |
-| 05-qwen-omni-adapter | IN_PROGRESS | 0 | 00T TESTS_VALIDATED @ 46154ad01 (fake DashScope fixture race-clean GREEN, 4 gate tests RED-tagged, A9 clauses encoded incl no-EventGoAway-on-qwen; 5 ambiguity rulings recorded for 05/01 addenda: type-only VAD parsing, no audio.done wait, tolerant session.updated echo, verbatim BaseURL, no endpoint rewrite); 05/01 dispatched (same providers package as 02/01 — disjoint files) |
+| 05-qwen-omni-adapter | IN_PROGRESS | 1 | 00T @ 46154ad01; 05/01 REVIEWED @ 9827e6b96 (19 subtests green x2, race-clean; orchestrator deltas: awaitCancel gate await replaces the settle sleep, per-turn event-stream swap-not-nil, fire-and-forget writes w/ DEBUG logs; per-turn stream semantics accepted as recorded ruling); 05/02 dispatched |
 | 06-e2e-suites | PENDING | 0 | dual-double parity + router + lifecycle + retention rows (A7) |
 
 Status values: PENDING | TESTS_IN_PROGRESS | TESTS_VALIDATED | IN_PROGRESS |
