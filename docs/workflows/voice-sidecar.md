@@ -651,6 +651,28 @@ Proposed keys, all under `voice`:
   only (employee-row overrides are out of scope for this leaf). Supervisor
   matrix P1 is unchanged: with `connect_sentences` off (supervisor path) no
   sink is attached and each sentence keeps today's post-completion flow.
+
+  **Spoken guard + cancel posture (CT7 P2/P3).** The stream bypasses the
+  supervisor (matrix P1: `supervisor_enabled=true` ⇒ no sink), so its ONLY
+  pre-speech check is the daemon-installed `TalkDeps.CheckSpokenText` hook —
+  an `agent.SpokenReplyViolation`-shaped pure predicate (true = violation,
+  nil hook = no check), consulted for each completed sentence BEFORE its say
+  frame. On the first trip the streamer stops immediately and NO violating
+  sentence is streamed; the completed turn's authoritative reply (already
+  rewritten to a speakable line, or the canned fallback, by the unchanged
+  completion-time guard at `voice_employee.go`'s `SpokenReplyViolation` /
+  `RunVoiceSpokenRewriteRetry`) is then spoken once through that same
+  completion path with exactly one `last=true`. The correction rides the
+  existing clear/gen machinery — there is NO new audio-revoke path. ACCEPTED
+  RISK (root matrix): a clean sentence already streamed before the full-reply
+  check trips cannot be un-spoken; the rewrite/fallback correction supersedes
+  it, and pre-buffering the first sentence against the guard was explicitly
+  declined. On turn-ctx cancel (barge-in/hangup) the sink's `NextSentence`
+  returns `ok=false`, so no further say frames are emitted and the drain
+  goroutine exits (runner's deferred `Close`/`Done`); queued-but-unplayed
+  says die by the EXISTING child-side clear-on-interrupt machinery. With
+  `supervisor_enabled=true` or `stream_reply=false` no sink attaches and the
+  hook is never consulted — golden frames stay byte-identical.
 - `context_warm` - bool, default false (plan 20261113-filler-clips
   phase 2 C6); opt-in partial-triggered LLM context warm (see
   docs/workflows/voice.md "Partial context warm")

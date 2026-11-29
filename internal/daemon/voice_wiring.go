@@ -1212,6 +1212,20 @@ func (w *VoiceWiring) routeFrame(f voice.Frame) {
 		loop := voice.NewTalkLoop(voice.TalkDeps{
 			Supervisor: w.supervisor,
 			Turns:      turnRunnerFor(w.Employee.Binding, w.Employee.gates, inst),
+			// CT7 P2: install the SPOKEN-lane guard pre-check that internal/
+			// voice cannot import on its own (voice must not import agent).
+			// The predicate is agent.SpokenReplyViolation — the SAME detector
+			// the completion path runs at voice_employee.go:873 — wrapped in
+			// the TalkDeps.CheckSpokenText bool shape. Pure, cheap, idempotent.
+			// The hook is consulted ONLY on the streamed path; with the
+			// supervisor enabled or stream_reply=false no sink attaches, so
+			// this field is inert and the golden wire shapes stay identical
+			// (matrix P1). Keep it installed unconditionally so the off rows
+			// can never accidentally gain a second guard decision.
+			CheckSpokenText: func(text string) bool {
+				_, trips := agent.SpokenReplyViolation(text)
+				return trips
+			},
 			SessionFor: func(call voice.Instance) voice.SessionHandle {
 				return w.sessionFor(call)
 			},

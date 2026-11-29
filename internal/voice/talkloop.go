@@ -312,13 +312,16 @@ type TalkDeps struct {
 	// to the in-process TelemetryRing).
 	OnEvent func(ccid string, in EventInput) uint64
 
-	// CheckSpokenText is the OPTIONAL spoken-guard seam (branch 02, CT7
-	// P2; 02/03 owns the guard pre-check + daemon installation). This
-	// leaf declares the FIELD ONLY so the committed gate tests compile:
-	// returning true means the text violates the spoken-lane guard.
-	// Nil (default) = the guard is absent. This leaf never consults it —
-	// streamed sentences bypass supervisor checks by the off-matrix (P1)
-	// and the guard stop-and-fallback logic lands in 02/03.
+	// CheckSpokenText is the OPTIONAL spoken-guard pre-check seam (CT7 P2).
+	// When non-nil it is consulted for each streamed sentence BEFORE its say
+	// frame is dispatched; true = violation (the daemon's
+	// agent.SpokenReplyViolation predicate — pure, idempotent, bool in/bool
+	// out). The first trip stops the streamer with NO violating sentence
+	// aired; the completion path then hands the corrected full reply to the
+	// existing guard/rewrite decision. Nil (default on every non-voice
+	// caller and the legacy off-wiring shape) consults nothing and is
+	// byte-identical to the pre-leaf loop. This hook is NEVER consulted on
+	// the supervisor / stream_reply=false paths (matrix P1).
 	CheckSpokenText func(text string) bool
 }
 
@@ -1765,6 +1768,31 @@ func (t *TalkLoop) spawnPipeline(ctx context.Context, call Instance, prompt, fil
 				return
 			}
 			remainder := streamRemainder(reply, spoken.spoken())
+			if spoken.wasGuarded() {
+				// CT7 P2 handoff: a streamed sentence tripped the spoken
+				// guard, so the authoritative reply is NOT safe to speak
+				// verbatim. Route the WHOLE reply through the existing
+				// ConnectSentences completion shape (one final verdict),
+				// exactly as the legacy post-completion path does: the
+				// daemon-side guard/rewrite decision at
+				// voice_employee.go's SpokenReplyViolation already ran on
+				// this reply and produced the corrected text, so feeding
+				// it back here emits the corrected line with exactly one
+				// last=true. The bad sentence was never streamed; the only
+				// speech already aired is the clean prefix, which the
+				// rewrite/fallback line supersedes over the existing
+				// clear/gen machinery (no new revoke path).
+				if t.checkStale(p, turnCtx) {
+					return
+				}
+				select {
+				case p.checks <- verdict{sentence: strings.TrimSpace(reply), allowed: true, final: true}:
+				case <-turnCtx.Done():
+					return
+				}
+				close(p.checks)
+				return
+			}
 			if remainder != "" {
 				for _, u := range splitRunesCapped(remainder, maxSentenceRunes*3) {
 					select {
@@ -2123,9 +2151,10 @@ func wordCount(text string) int {
 // The completion path reads it only after the streamer's done channel
 // closes, so no text can be re-spoken or lost during reconciliation.
 type streamedSpeech struct {
-	mu   sync.Mutex
-	text strings.Builder
-	seq  int
+	mu      sync.Mutex
+	text    strings.Builder
+	seq     int
+	guarded bool // a streamed sentence tripped the spoken guard; see guardTripped
 }
 
 // nextSeq reserves the next 1..N ordinal for a streamed sentence. It is
@@ -2148,6 +2177,24 @@ func (s *streamedSpeech) spoken() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.text.String()
+}
+
+// markGuarded latches that a streamed sentence tripped the spoken guard.
+// The streamer calls it BEFORE a guard-violating sentence would be aired and
+// stops the drain; the completion path reads wasGuarded (after the streamer's
+// done closes) to know the full reply must go through TODAY's guard/rewrite
+// decision instead of being fed verbatim as a streamed remainder.
+func (s *streamedSpeech) markGuarded() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.guarded = true
+}
+
+// wasGuarded reports whether the streamer tripped the spoken guard.
+func (s *streamedSpeech) wasGuarded() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.guarded
 }
 
 // streamRemainder returns the not-yet-spoken suffix of the authoritative
@@ -2188,6 +2235,24 @@ func (t *TalkLoop) streamSayTurn(ccid string, p *pipeline, turnCtx context.Conte
 			continue
 		}
 		if t.checkStale(p, turnCtx) {
+			return
+		}
+		// CT7 P2: per-sentence spoken-guard pre-check. The stream bypasses
+		// the supervisor by the off-matrix (P1), so this OPTIONAL hook is
+		// the only pre-speech check on streamed text. A nil hook (every
+		// non-voice caller and the legacy off-wiring shape) consults nothing
+		// and leaves the loop byte-identical. true = violation: stop the
+		// streamer WITHOUT airing this sentence; the completion path below
+		// sees the latch and hands the full reply to TODAY's guard/rewrite
+		// decision (voice_employee.go's SpokenReplyViolation +
+		// RunVoiceSpokenRewriteRetry), which owns every last=true and the
+		// correction line over the existing clear/gen machinery. A sentence
+		// already aired cannot be un-spoken — accepted risk in the CT7
+		// matrix. The hook is a pure predicate (bool in, bool out): nothing
+		// to wrap and no error semantics to fail open on.
+		if t.deps.CheckSpokenText != nil && t.deps.CheckSpokenText(sentence) {
+			spoken.markGuarded()
+			t.log.Warn("voice talk loop: spoken guard stopped streamed sentence", "ccid", ccid, "seq", p.seq)
 			return
 		}
 		seq := spoken.nextSeq()
