@@ -5474,7 +5474,13 @@ func DefaultConfig() *Config {
 			// message lane + ledger. Fresh slice per call via the helper so
 			// consumers may mutate without aliasing the default.
 			UnapprovedCallerAllowedTools: DefaultUnapprovedCallerAllowedTools(),
-			Local:                        LocalConfig{Enabled: false, BargeInRms: 3000},
+			Local: LocalConfig{
+				Enabled: false, BargeInRms: 3000,
+				// C-O10/A6: the shipped default-on LOCAL CLI recording
+				// (commit 85bf112bb) is PRESERVED — true is the config
+				// default, never a behavior flip.
+				RecordAudio: true,
+			},
 			// Omni director lane defaults (plan 20261128-voice-omni-leg,
 			// C-O2/A3): provider ships EMPTY so the zero-config daemon
 			// stays cascade (byte-identical legacy); inject mode
@@ -5483,6 +5489,11 @@ func DefaultConfig() *Config {
 			OmniInjectMode:      "paraphrase",
 			OmniRouter:          "auto",
 			OmniRouterTimeoutMs: DefaultOmniRouterTimeoutMs,
+			// C-O10/A6: hosted raw-audio retention ships OFF (opt-in);
+			// the zero value already encodes false — this explicit row
+			// documents the inverse posture against the local default
+			// above.
+			Hosted: VoiceHostedConfig{RecordAudio: false},
 			Messaging: MessagingConfig{
 				Enabled: false, FromNumber: "", ProfileID: "", DLRWaitSeconds: 30,
 				AllowedNumbers: nil, // empty = all recipients (backward compatible)
@@ -6328,6 +6339,27 @@ type VoiceConfig struct {
 	// OmniRouterTimeoutMs is the C-O7 classifier budget in ms (default
 	// 400; non-positive clamps to the default at the load boundary).
 	OmniRouterTimeoutMs int `json:"omni_router_timeout_ms" toml:"omni_router_timeout_ms"`
+
+	// ---- C-O10 audio retention (plan 20261128-voice-omni-leg A6) ----
+	// Hosted holds the hosted-leg raw-audio retention switch
+	// (voice.hosted.record_audio, DEFAULT false): phone/signal/omni
+	// media audio retention, the inverse posture of the local CLI
+	// recording below. One-field sub-block today; additive growth
+	// (inspection retention, format knobs) lands here.
+	Hosted VoiceHostedConfig `json:"hosted" toml:"hosted"`
+}
+
+// VoiceHostedConfig holds the hosted voice leg sub-block
+// (voice.hosted, plan 20261128-voice-omni-leg C-O10/A6). All defaults
+// preserve today's behavior: hosted raw-audio retention is OFF.
+type VoiceHostedConfig struct {
+	// RecordAudio retains the hosted leg's raw call audio as .raw
+	// files (the omni-leg recorder tee child-side). Default FALSE
+	// (opt-in retention): text transcripts (C-O9) stay unconditional
+	// and are the retention story by default; this gates AUDIO FILES
+	// ONLY, never transcript rows. The resolved per-employee value
+	// rides the keys line as omni_record_audio.
+	RecordAudio bool `json:"record_audio" toml:"record_audio"`
 }
 
 // DefaultUnapprovedCallerAllowedTools is the [voice]
@@ -6445,6 +6477,18 @@ func NormalizeVoiceAcousticDefaults(v *VoiceConfig) {
 // to it at the load boundary).
 const DefaultOmniRouterTimeoutMs = 400
 
+// C-O10 audio-retention override vocabulary (plan
+// 20261128-voice-omni-leg A6): the AGENT.md frontmatter
+// voice_audio_retention / employee_leg row values. "" = inherit the
+// voice.hosted.record_audio default.
+const (
+	// VoiceRetentionOn retains this employee's hosted call audio.
+	VoiceRetentionOn = "on"
+	// VoiceRetentionOff suppresses it (the row escape hatch from a
+	// global opt-in).
+	VoiceRetentionOff = "off"
+)
+
 // NormalizeVoiceOmniDefaults clamps invalid [voice] omni values at the
 // load boundary (plan 20261128-voice-omni-leg, C-O2/A3 posture — the
 // NormalizeVoiceAcousticDefaults clamp style): a non-positive
@@ -6470,12 +6514,17 @@ func NormalizeVoiceOmniDefaults(v *VoiceConfig) {
 // boundary (C-O1 inject mode + C-O7 router enum posture — an unknown
 // value errors the load rather than silently mis-routing a live call).
 // Empty values are legal at every level ("" = inherit/default/cascade).
+// The C-O10 retention override rides the same enum posture
+// (voice_audio_retention ""|on|off).
 func ValidateVoiceOmni(v *VoiceConfig) error {
 	validMode := func(s string) bool {
 		return s == "" || s == "paraphrase" || s == "verbatim"
 	}
 	validRouter := func(s string) bool {
 		return s == "" || s == "native" || s == "director" || s == "auto"
+	}
+	validRetention := func(s string) bool {
+		return s == "" || s == VoiceRetentionOn || s == VoiceRetentionOff
 	}
 	if !validRouter(v.OmniRouter) {
 		return fmt.Errorf("voice config: omni_router %q is invalid (want native|director|auto)", v.OmniRouter)
@@ -6490,6 +6539,9 @@ func ValidateVoiceOmni(v *VoiceConfig) error {
 		}
 		if !validMode(e.OmniInjectMode) {
 			return fmt.Errorf("voice config: employee_leg[%d] omni_inject_mode %q is invalid (want paraphrase|verbatim)", i, e.OmniInjectMode)
+		}
+		if !validRetention(e.VoiceAudioRetention) {
+			return fmt.Errorf("voice config: employee_leg[%d] voice_audio_retention %q is invalid (want on|off)", i, e.VoiceAudioRetention)
 		}
 	}
 	return nil
@@ -6674,6 +6726,14 @@ type EmployeeLegConfig struct {
 	// OmniRouterTimeoutMs: per-row classifier budget (tri-state: nil
 	// inherits the global; an explicit 0 is a real value).
 	OmniRouterTimeoutMs *int `json:"omni_router_timeout_ms" toml:"omni_router_timeout_ms"`
+	// VoiceAudioRetention: this employee's C-O10 retention override
+	// (AGENT.md frontmatter voice_audio_retention, mirrored in the
+	// employee_leg row): "" (inherit voice.hosted.record_audio) | "on"
+	// (retain this employee's hosted audio) | "off" (suppress it).
+	// Non-empty values must be on|off — validated at the load boundary
+	// (ValidateVoiceOmni); resolved by voice.ResolveAudioRetention
+	// (the ResolveProfile row-precedence shape).
+	VoiceAudioRetention string `json:"voice_audio_retention" toml:"voice_audio_retention"`
 }
 
 // ContactConfig configures the employee contact chain ([contact],
@@ -6774,6 +6834,15 @@ type LocalConfig struct {
 	TTSVoice    string `json:"tts_voice"    toml:"tts_voice"`
 	BargeInRms  int    `json:"barge_in_rms" toml:"barge_in_rms"`
 	Name        string `json:"name"         toml:"name"`
+	// RecordAudio keeps the local CLI's default-on call recording
+	// (C-O10/A6, plan 20261128-voice-omni-leg). DEFAULT TRUE: it
+	// preserves the shipped default-on recording of commit 85bf112bb
+	// byte-identically (docs/workflows/voice.md recording section).
+	// An explicit false suppresses the default dir; the CLI's
+	// `--record DIR` / `--no-record` flags keep precedence over this
+	// config (flag > config-off > default-on) — record > default >
+	// off, resolvedRecordDir.
+	RecordAudio bool `json:"record_audio" toml:"record_audio"`
 }
 
 // PiperTTSConfig holds Piper TTS engine settings.

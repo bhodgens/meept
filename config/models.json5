@@ -585,6 +585,12 @@
         "apiKey": "${GOOGLE_API_KEY}"
       },
       "models": {
+        "gemini-3.8-live": {
+          "name": "gemini-3.8-live",
+          "capabilities": ["realtime", "audio"],
+          "input_cost": 0.0,
+          "output_cost": 0.0
+        },
         "gemini-2.5-flash-image": {
           "name": "gemini-2.5-flash-image",
           "capabilities": ["image"]
@@ -592,6 +598,29 @@
         "nano-banana": {
           "name": "gemini-2.5-flash-image",
           "capabilities": ["image"]
+        }
+      }
+    },
+
+    // DashScope (Alibaba Model Studio) — the qwen omni-leg hosted
+    // provider (plan 20261128-voice-omni-leg, 00b Q-O7). The realtime
+    // endpoint is runtime-config per deployment: qwen3.8 realtime
+    // models REQUIRE the workspace-specific domain
+    // (wss://{WorkspaceId}.cn-beijing.maas.aliyuncs.com/api-ws/v1/realtime
+    // Beijing, .ap-southeast-1. Singapore), carried per call through
+    // the model entry's override — set it in the user overlay before
+    // arming a qwen omni leg. Auth is the standard ${ENV} expansion
+    // (DASHSCOPE_API_KEY, regions are keyed separately).
+    "dashscope": {
+      "api": "openai",
+      "options": {
+        "baseURL": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        "apiKey": "${DASHSCOPE_API_KEY}"
+      },
+      "models": {
+        "qwen3.8-omni-flash-realtime": {
+          "name": "qwen3.8-omni-flash-realtime",
+          "capabilities": ["realtime", "audio"]
         }
       }
     },
