@@ -16,15 +16,45 @@ package voicechild
 // omni.Lookup directly (their test-binary adapter registers under the
 // same registry name), so no voicechild-side providers import exists.
 //
-// Mapping table (C-O1 semantic event -> child behavior; leaf 03/02
-// consumes the transcript rows for the C-O4 prompt seam — this leaf
-// lands the pump skeleton and the mic IN path only):
+// Mapping table (C-O1 semantic event -> child behavior):
 //
 //	EventReady                -> session usable (INFO, once per resume)
 //	EventAudioChunk           -> (03/03 splice; DROPPED here, rate handoff documented)
-//	EventTurnStart            -> INFO omni turn_start
-//	EventInterimTranscript    -> (03/02 partial policy)
-//	EventTurnFinal            -> (03/02 aggregation -> emitPrompt last:true)
+//	EventTurnStart            -> INFO omni turn_start seq=<n> + latency stamp (03/02 T3)
+//	EventInterimTranscript    -> (03/02) partial mirror: C5 barge-in on
+//	                           arrival, then the preview prompt with
+//	                           `last` OMITTED — byte-identical to the
+//	                           cascade partial shape. Q-V5 pins that
+//	                           hosted partials (interimInputTranscription)
+//	                           exist, so they mirror today's partial
+//	                           policy rather than being suppressed.
+//	EventTurnFinal            -> (03/02, C-O4) THE EXISTING final entry:
+//	                           omniDispatchFinal calls the SAME per-final
+//	                           filter chain and the SAME
+//	                           accumulateFinal/mergeAndTakeFinal/
+//	                           dispatchAggregated path the cascade
+//	                           consumeTranscripts uses — no parallel
+//	                           emitter, no second emitPrompt-lookalike
+//	                           (Q-V5: hosted VAD commits one turn per
+//	                           silence gap and CAN fragment a long
+//	                           utterance at natural pauses, so the
+//	                           child's turn_confirm aggregation applies
+//	                           UNCHANGED and COMPLEMENTARILY; a hosted
+//	                           final is already VAD-confirmed, so NO
+//	                           extra RMS confirmation is added — the
+//	                           C-O4 already-final clause). GATE
+//	                           APPLICABILITY: the short-final gate
+//	                           (min_turn_words + its leaf-01 improvements)
+//	                           applies to hosted finals AS TODAY — it is
+//	                           config-driven at this same seam and its
+//	                           drop reasons (TV fragments, breath
+//	                           pieces) are vendor-independent; disabling
+//	                           it for hosted finals would make the
+//	                           omni leg answer fragments the cascade
+//	                           leg correctly drops. Legacy
+//	                           turn_confirm_ms=0: per-final dispatch of
+//	                           the ORIGINAL text (byte-identical to the
+//	                           cascade legacy pin).
 //	EventAssistantTranscript  -> (03/03 C-O3 said frame)
 //	EventInterrupted          -> (03/03 interrupt lane; adapter flushed)
 //	EventError / EventClosed  -> WARN + cascade fallback telemetry; the
@@ -43,6 +73,8 @@ package voicechild
 
 import (
 	"fmt"
+	"strings"
+	"time"
 
 	"github.com/caimlas/meept/internal/voice/omni"
 )
@@ -158,25 +190,173 @@ func (p *pipeline) omniPump(sess omni.Session) {
 	}
 }
 
-// omniDispatch maps one semantic event per the header table. Scoped to
-// 03/01: telemetry + skeleton; transcript routing (C-O4) is 03/02, the
-// interrupt/said/splice lanes are 03/03.
+// omniDispatch maps one semantic event per the header table. 03/02
+// scope: the user-turn lanes (turn_start telemetry, partial mirror,
+// final -> the EXISTING aggregation path); the interrupt/said/splice
+// lanes remain 03/03.
 func (p *pipeline) omniDispatch(ev omni.Event) {
 	switch ev.Kind {
 	case omni.EventReady:
 		p.logger.Info("voicechild: omni session ready", "call_id", p.ccid)
 	case omni.EventTurnStart:
-		p.logger.Info("voicechild: omni turn_start", "call_id", p.ccid)
+		p.omniTurnStart()
+	case omni.EventInterimTranscript:
+		p.omniPartial(ev.Text)
+	case omni.EventTurnFinal:
+		p.omniFinal(ev.Text)
 	case omni.EventError:
 		p.logger.Warn("voicechild: omni session error", "err", ev.Err, "call_id", p.ccid)
 	case omni.EventClosed:
 		p.logger.Warn("voicechild: omni session closed", "err", ev.Err, "call_id", p.ccid)
 	default:
-		// 03/02 (transcript rows) and 03/03 (interrupt/said/audio splice)
-		// consume the remaining kinds; the pump stays alive either way.
+		// 03/03 (interrupt/said/audio splice) consumes the remaining
+		// kinds; the pump stays alive either way.
 		p.logger.Debug("voicechild: omni event (not yet routed)",
 			"kind", ev.Kind, "call_id", p.ccid)
 	}
+}
+
+// omniTurnStart stamps the user-turn start edge (03/02 T3 telemetry).
+// The seq + latency lines carry call_id for correlation with the
+// daemon's event ring (O2 heard/dispatch/final telemetry rides the
+// prompt frame itself, so it needs nothing extra here).
+func (p *pipeline) omniTurnStart() {
+	p.playMu.Lock()
+	p.omniTurnSeq++
+	seq := p.omniTurnSeq
+	p.omniTurnStartedAt = time.Now()
+	p.playMu.Unlock()
+	p.logger.Info("voicechild: omni turn_start", "seq", seq, "call_id", p.ccid)
+}
+
+// omniPartial mirrors the cascade partial policy (C-O4/Q-V5: hosted
+// partials exist — interimInputTranscription): C5 barge-in interrupt
+// fires on ARRIVAL exactly as consumeTranscripts does for a partial,
+// then the preview prompt emits with `last` OMITTED. An empty-text
+// partial emits nothing (the C5 silence rule). Partial frames never
+// stamp evidence, never seed aggregation.
+func (p *pipeline) omniPartial(text string) {
+	if text == "" {
+		return
+	}
+	if p.noteBargeIn() {
+		if err := p.child.emitInterrupt(p.ctx, p.ccid); err != nil {
+			p.logger.Error("voicechild: emit interrupt", "err", err, "call_id", p.ccid)
+		}
+	}
+	if err := p.child.emitPrompt(p.ctx, p.ccid, text, false, ""); err != nil {
+		p.logger.Error("voicechild: emit omni partial", "err", err, "call_id", p.ccid)
+	}
+}
+
+// omniFinal routes ONE hosted user final into THE EXISTING final
+// handler — the same entry consumeTranscripts uses, byte-for-byte the
+// same filter chain and aggregation (C-O4, Q-V5: hosted finals feed the
+// SAME path; aggregation applies as today; each hosted final is already
+// VAD-confirmed so NO extra RMS confirmation is layered on). A
+// turn_final with no text (hosted turn_end, no transcript) is ignored
+// with a WARN (never dispatches).
+func (p *pipeline) omniFinal(text string) {
+	trimmed := strings.TrimSpace(text)
+	if trimmed == "" {
+		p.logger.Warn("voicechild: omni turn_end without transcript; ignored",
+			"call_id", p.ccid)
+		return
+	}
+	// Turn-latency telemetry (03/02 T3): hosted-turn duration from the
+	// last turn_start edge, off-lock.
+	p.playMu.Lock()
+	startedAt := p.omniTurnStartedAt
+	seq := p.omniTurnSeq
+	p.playMu.Unlock()
+	if !startedAt.IsZero() {
+		p.logger.Info("voicechild: omni turn_end",
+			"seq", seq, "latency_ms", time.Since(startedAt).Milliseconds(),
+			"call_id", p.ccid)
+	}
+	// Per-final filters, EXACTLY as consumeTranscripts runs them
+	// (non-speech, echo provenance, short-final gate + improvements,
+	// exact-duplicate dedupe, evidence stamp). A dropped final never
+	// enters the pending buffer.
+	if !p.omniRealSpeechGate(trimmed) {
+		return
+	}
+	p.playMu.Lock()
+	if trimmed == p.lastFinalText && !p.lastFinalAt.IsZero() &&
+		time.Since(p.lastFinalAt) <= rmsSttEvidenceWindow {
+		p.playMu.Unlock()
+		return
+	}
+	p.lastFinalAt = time.Now()
+	p.lastFinalText = trimmed
+	speaking := p.speaking
+	interruptedLatched := p.interrupted
+	p.playMu.Unlock()
+	// C5 speaking-final interrupt on ARRIVAL (only the turn DISPATCH
+	// waits for the confirm window) — same shape as the cascade path.
+	// On a pure hosted call the child never drives playback (03/03's
+	// splice owns it later), so this is dormant today; it exists so the
+	// aggregation entry stays literally the cascade one.
+	if speaking && p.noteBargeIn() {
+		if err := p.child.emitInterrupt(p.ctx, p.ccid); err != nil {
+			p.logger.Error("voicechild: emit interrupt", "err", err, "call_id", p.ccid)
+		}
+	}
+	// Turn aggregation (voice-startguard C1), the SAME branch shape as
+	// consumeTranscripts: window on -> accumulate/merge (one last:true
+	// frame per window via dispatchAggregated); window 0 (legacy) ->
+	// per-final dispatch of the ORIGINAL text via the existing emitter
+	// (emitPrompt, tr.Text untrimmed — cascade legacy parity).
+	if p.confirmWindow() > 0 {
+		if speaking || interruptedLatched {
+			agg, parts := p.mergeAndTakeFinal(trimmed)
+			p.dispatchAggregated(p.ctx, agg, parts, "barge-in-final")
+		} else if agg, parts, flushed := p.accumulateFinal(trimmed); flushed {
+			p.dispatchAggregated(p.ctx, agg, parts, "aggregation-cap")
+		}
+		return
+	}
+	if err := p.child.emitPrompt(p.ctx, p.ccid, trimmed, true, trimmed); err != nil {
+		p.logger.Error("voicechild: emit prompt", "err", err, "call_id", p.ccid)
+	}
+}
+
+// omniRealSpeechGate runs the per-final drop filters shared with the
+// cascade path: non-speech markers, echo provenance (the hosted mic
+// hears the speaker too), and the short-final gate with its leaf-01
+// improvements (min_turn_words + exempt phrases + reply window +
+// energy + fragment decay — config-driven at this seam, applicable to
+// hosted finals AS TODAY per the header table). Logs carry the same
+// lines the cascade path emits so operator tuning telemetry is
+// vendor-independent.
+func (p *pipeline) omniRealSpeechGate(trimmed string) bool {
+	if !isRealSpeech(trimmed) {
+		p.logger.Info("voicechild: non-speech final dropped",
+			"call_id", p.ccid, "text", transcriptPreview(trimmed))
+		return false
+	}
+	p.playMu.Lock()
+	echoDrop := p.echoWin.matches(trimmed)
+	p.playMu.Unlock()
+	if echoDrop {
+		p.logger.Info("voicechild: echo final dropped",
+			"call_id", p.ccid, "text", transcriptPreview(trimmed))
+		return false
+	}
+	if verdict, words, reason := p.evaluateShortFinal(trimmed); verdict != gatePass {
+		if verdict == gateDrop {
+			p.logger.Info("voicechild: short final dropped",
+				"call_id", p.ccid, "words", words,
+				"reason", reason,
+				"preview", transcriptPreview(trimmed))
+			return false
+		}
+		p.logger.Info("voicechild: short final exempted",
+			"call_id", p.ccid, "words", words,
+			"reason", reason,
+			"preview", transcriptPreview(trimmed))
+	}
+	return true
 }
 
 // sendOmniAudio feeds one mic chunk to the hosted session (C-O6). Called
