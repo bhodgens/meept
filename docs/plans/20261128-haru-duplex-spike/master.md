@@ -332,7 +332,7 @@ Output: APPROVED or a list of specific gaps.
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 00-feasibility-haru-local | PENDING | 0 | research gate — HARD USER GATE after |
+| 00-feasibility-haru-local | IN_PROGRESS | 1 | dispatched 2026-11-28 (deleg_da8d4f88); research gate — HARD USER GATE after |
 | 01-text-observability | PENDING | 0 | blocked on 00 GO |
 | 02-duck-inject-bridge | PENDING | 0 | blocked on 01; answers Q-A/Q-B |
 | 03-eval-latency-and-voice | PENDING | 0 | blocked on 02; answers Q-C/Q-D |
