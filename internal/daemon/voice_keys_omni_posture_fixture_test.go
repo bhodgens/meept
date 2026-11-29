@@ -1,5 +1,3 @@
-//go:build omni_gate_pending
-
 package daemon
 
 // T4 fixture seams: frameForOmniPosture + readOmniKeysWire. These are
@@ -12,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/caimlas/meept/internal/llm"
 	"github.com/caimlas/meept/internal/voice"
 )
 
@@ -62,4 +61,37 @@ func readOmniKeysWireFromLine(t *testing.T, line string) keysWire {
 		t.Fatalf("keys line decode: %v: %s", err, line)
 	}
 	return kw
+}
+
+// omniPostureProvidersConfigForTest builds the provider registry the
+// posture fixture injects into VoiceWiring.omniProvidersConfig (the
+// SAME shape resolveOmniPostureModelForTest constructs — provider row
+// "google", model gemini-live-omni-gate at the given posture). The
+// helper verifies the ref resolves through the text-lane lookup before
+// handing the config over.
+func omniPostureProvidersConfigForTest(t *testing.T, posture llm.Posture) *llm.ProvidersConfig {
+	t.Helper()
+	cfg := &llm.ProvidersConfig{
+		Providers: map[string]llm.ProviderConfig{
+			"google": {
+				API: "openai",
+				Options: llm.ProviderOptionsConfig{
+					BaseURL: "https://generativelanguage.googleapis.com",
+					APIKey:  "${OMN...Y}",
+					NoAuth:  false,
+				},
+				Models: map[string]llm.ModelDef{
+					"gemini-live-omni-gate": {
+						Name:         "gemini-live-omni-gate",
+						DataPosture:  posture,
+						Capabilities: []string{"realtime", "audio"},
+					},
+				},
+			},
+		},
+	}
+	if llm.ResolveModelRef(omniPostureModelRef, cfg) == nil {
+		t.Fatalf("ResolveModelRef(%s) = nil through the text-lane registry lookup", omniPostureModelRef)
+	}
+	return cfg
 }

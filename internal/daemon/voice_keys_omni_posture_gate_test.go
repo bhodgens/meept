@@ -1,5 +1,3 @@
-//go:build omni_gate_pending
-
 package daemon
 
 // Gate test T4 (leaf 01/00T; master.md R4/C-O2 + leaf 01/02 behavior):
@@ -29,10 +27,13 @@ package daemon
 // data_posture, ResolveModelRef) — no new config section (R4).
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/caimlas/meept/internal/llm"
+	"github.com/caimlas/meept/internal/secrets"
 )
 
 // omniPostureScanner flags any turn containing the marker; it mirrors
@@ -166,9 +167,42 @@ func assertCascadeSelectorsIntact(t *testing.T, kw keysWire) {
 // the REAL C1 socket and returns the decoded wire.
 func newOmniPostureFixture(t *testing.T, posture llm.Posture, turnText string) keysWire {
 	t.Helper()
+	cfg := omniPostureProvidersConfigForTest(t, posture)
 	resolveOmniPostureModelForTest(t, posture) // pin: the registry lookup works before the emit path consults it
 
 	f := newKeysEmitFixture(t)
+	// Orchestrator delta (2026-11-29, leaf 01/02 review): the emit path's
+	// omni MODEL config source is 04/02's deliverable, so the fixture arms
+	// the injectable seams (VoiceWiring.omniModelRef / omniProvidersConfig
+	// / omniSensitiveScanner) to exercise the full admission path — the
+	// gate consults the SAME seams the production path will use, never a
+	// test-only bypass.
+	modelRef := omniPostureModelRef
+	f.w.omniModelRef = func(ccid, employeeID string) string { return modelRef }
+	f.w.omniProvidersConfig = func() *llm.ProvidersConfig { return cfg }
+	f.w.omniSensitiveScanner = omniPostureScanner{}
+	// omni_key rides the admitted leg through the broker (voiceSecret);
+	// arm a file-secret broker under the <provider>_api_key convention
+	// resolveOmniLeg consults (google row ⇒ google_api_key) plus the
+	// telnyx entry the wiring's own keys path expects.
+	if f.w.broker == nil {
+		googleKeyFile := filepath.Join(t.TempDir(), "google-api-key")
+		telnyxKeyFile := filepath.Join(t.TempDir(), "telnyx-token")
+		if err := os.WriteFile(googleKeyFile, []byte("test-omni-key"), 0o600); err != nil {
+			t.Fatalf("write google key file: %v", err)
+		}
+		if err := os.WriteFile(telnyxKeyFile, []byte("test-token"), 0o600); err != nil {
+			t.Fatalf("write telnyx key file: %v", err)
+		}
+		broker, err := secrets.NewBroker(secrets.Config{
+			"google_api_key": {Kind: "file", Name: googleKeyFile},
+			"telnyx_api_key": {Kind: "file", Name: telnyxKeyFile},
+		}, testLogger(t))
+		if err != nil {
+			t.Fatalf("NewBroker: %v", err)
+		}
+		f.w.broker = broker
+	}
 	const ccid = "cc-omni-posture"
 	// The sensitive-turn signal is the SAME one the text lane's
 	// postureFilter consults (llm postureSensitive: scanner rule names

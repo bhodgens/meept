@@ -168,6 +168,26 @@ type VoiceWiring struct {
 	// that call, the child and other calls stay up).
 	broker *secrets.Broker
 
+	// omniModelRef resolves the per-call omni MODEL ref for the C-O2
+	// selectors (voice-omni-leg leaf 01/02 seam; leaf 04/02 replaces the
+	// default with the real config source). Empty string = no omni leg =
+	// cascade (byte-identity golden default). Test seam: injectable so
+	// the posture gate arms the fixture registry without a config file.
+	omniModelRef func(ccid, employeeID string) string
+
+	// omniProvidersConfig supplies the provider registry resolveOmniLeg
+	// consults. nil falls back to llm.LoadProvidersConfigDefault (the
+	// text lane's bundled-config lookup). Test seam: injectable.
+	omniProvidersConfig func() *llm.ProvidersConfig
+
+	// omniSensitiveScanner is the R4 turn-text detector resolveOmniLeg
+	// consults (the SAME detector class the text lane's postureFilter
+	// uses). nil falls back to a fresh security.NewSecretScanner. Test
+	// seam: injectable double.
+	omniSensitiveScanner interface {
+		Scan(text string) []string
+	}
+
 	// stopCtx/stopCancel bound the text server lifetime (set at Start).
 	stopCtx    context.Context
 	stopCancel context.CancelFunc
@@ -1319,7 +1339,7 @@ func (w *VoiceWiring) routeFrame(f voice.Frame) {
 		// the unknown-ccid and raced-hangup returns also precede it
 		// (refused setups send nothing). Send failure degrades inside
 		// sendKeysFrame (warn, no teardown).
-		w.sendKeysFrame(f.CallID)
+		w.sendKeysFrame(f.CallID, f.Text)
 		// Leaf 02 (R4 gate (a) by construction): the setup frame just
 		// arrived THROUGH the child's text connection, so a child is
 		// live for this call. The clip planner pass rides the call's
