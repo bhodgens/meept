@@ -1800,24 +1800,36 @@ func (t *TalkLoop) spawnPipeline(ctx context.Context, call Instance, prompt, fil
 			}
 			remainder := streamRemainder(reply, spoken.spoken())
 			if spoken.wasGuarded() {
-				// CT7 P2 handoff: a streamed sentence tripped the spoken
-				// guard, so the authoritative reply is NOT safe to speak
-				// verbatim. Route the WHOLE reply through the existing
-				// ConnectSentences completion shape (one final verdict),
-				// exactly as the legacy post-completion path does: the
-				// daemon-side guard/rewrite decision at
-				// voice_employee.go's SpokenReplyViolation already ran on
-				// this reply and produced the corrected text, so feeding
-				// it back here emits the corrected line with exactly one
-				// last=true. The bad sentence was never streamed; the only
-				// speech already aired is the clean prefix, which the
-				// rewrite/fallback line supersedes over the existing
-				// clear/gen machinery (no new revoke path).
+				// CT7 P2 handoff (bughunt 2026-11-29 V2): a streamed
+				// sentence tripped the spoken guard, so the authoritative
+				// reply is NOT safe to speak verbatim. Two things must hold:
+				//  (1) RETIRE the clean prefix the streamer already aired /
+				//      queued. Send the SAME clear frame handleInterrupt uses
+				//      so the child flushes its queued TTS before the
+				//      corrected utterance. We deliberately do NOT call
+				//      cancelPipeline here: that would bump the generation,
+				//      drop t.cur, and strand the very verdict we are about
+				//      to hand off (playVerdict reads t.cur).
+				//  (2) NEVER re-speak the clean prefix verbatim. The rewrite
+				//      (voice_employee.go's RunVoiceSpokenRewriteRetry) often
+				//      KEEPS the good opening; feeding the whole rewritten
+				//      reply made the caller hear prefix + prefix + answer.
+				//      Speak only the unspoken suffix when the corrected
+				//      reply still starts with the streamed prefix; if the
+				//      rewrite diverged entirely, the whole corrected reply
+				//      is the suffix (the clear retires the old-prefix audio).
 				if t.checkStale(p, turnCtx) {
 					return
 				}
+				if err := t.deps.Send(Frame{CallID: ccid, Event: EventClear}); err != nil {
+					t.log.Warn("voice talk loop: guard-handoff clear send failed", "ccid", ccid, "error", err)
+				}
+				corrected := strings.TrimSpace(reply)
+				if suffix := streamRemainder(corrected, spoken.spoken()); suffix != "" {
+					corrected = suffix
+				}
 				select {
-				case p.checks <- verdict{sentence: strings.TrimSpace(reply), allowed: true, final: true}:
+				case p.checks <- verdict{sentence: corrected, allowed: true, final: true}:
 				case <-turnCtx.Done():
 					return
 				}
