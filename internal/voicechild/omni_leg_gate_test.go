@@ -1,5 +1,3 @@
-//go:build omni_childleg_pending
-
 package voicechild
 
 // Child Omni Leg GATE tests (tree leaf 03/00T; plan
@@ -87,12 +85,6 @@ func omniKeysLine(ccid string, omni map[string]string) string {
 type childOmniSessionLog struct {
 	mu  sync.Mutex
 	all []*fakeChildLiveSession
-}
-
-func (l *childOmniSessionLog) add(s *fakeChildLiveSession) {
-	l.mu.Lock()
-	l.all = append(l.all, s)
-	l.mu.Unlock()
 }
 
 func (l *childOmniSessionLog) latest() *fakeChildLiveSession {

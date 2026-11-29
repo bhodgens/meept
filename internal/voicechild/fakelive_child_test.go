@@ -1,5 +1,3 @@
-//go:build omni_childleg_pending
-
 package voicechild
 
 // Child-side fake Gemini Live (BidiGenerateContent) WS fixture for the
@@ -427,17 +425,6 @@ func (c *fakeChildLiveConn) awaitClientContent(t *testing.T) map[string]any {
 	}
 }
 
-// clientContentIfAny is the NON-blocking probe: nil when no clientContent
-// was recorded (T6's verbatim no-spoof absence pin).
-func (c *fakeChildLiveConn) clientContentIfAny() map[string]any {
-	select {
-	case m := <-c.contentCh:
-		return m
-	default:
-		return nil
-	}
-}
-
 // validateAll runs the frozen-vocabulary validator over every client
 // message this connection recorded.
 func (c *fakeChildLiveConn) validateAll(t *testing.T) {
@@ -556,12 +543,6 @@ func (f *fakeChildLiveServer) serveConn(fc *fakeChildLiveConn) {
 func fakeChildLiveHasKey(m map[string]any, key string) bool {
 	_, ok := m[key]
 	return ok
-}
-
-func (f *fakeChildLiveServer) connN() int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return len(f.conns)
 }
 
 // connAt returns the 1-indexed accepted connection, waiting for it to

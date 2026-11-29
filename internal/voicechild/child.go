@@ -69,6 +69,11 @@ type Child struct {
 	// factory that errors (ONNX lib absent) degrades the same way, per
 	// call.
 	turnFactory TurnFactory
+	// omniFactory, injected by cmd/meept-voice (A2 construction
+	// placement), resolves the C-O2 omni_vendor value to its hosted
+	// Adapter. Nil keeps the omni.Lookup registry fallback (the gate
+	// test binary mounts its adapter there).
+	omniFactory omniSessionFactory
 
 	// mu guards conn + the provider factories ONLY (audit fix 3: the
 	// pipelines map moved to pipelineMu). writeMu serializes text-socket
@@ -251,6 +256,26 @@ func (c *Child) SetTurnFactory(f TurnFactory) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.turnFactory = f
+}
+
+// SetOmniSessionFactory injects the hosted omni leg's adapter mount (A2
+// construction placement: cmd/meept-voice, which imports both
+// voicechild and providers). The factory resolves an omni_vendor value
+// to its Adapter; ok=false degrades the call to the cascade leg with a
+// WARN — never a dead call. Nil keeps the omni.Lookup registry fallback
+// (the gate test binary mounts its adapter there).
+func (c *Child) SetOmniSessionFactory(f omniSessionFactory) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.omniFactory = f
+}
+
+// omniFactoryFor returns the child's omni adapter factory under the mu
+// regime (nil default).
+func (c *Child) omniFactoryFor() omniSessionFactory {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.omniFactory
 }
 
 // vadFactoryFor returns the child's VAD factory under the mu regime (nil
