@@ -1234,3 +1234,48 @@ scope) so the final turn pays decode, not prefill.
   prints the honest "(no transcript lines)" and NEVER changes the run's
   exit.
 
+
+## Spoken-line transcript + child log (latency-audit surfaces, call local-9b2b7e4bdcf29778)
+
+- **Transcript seam** (`TalkDeps.RecordSpokenLine`, optional / nil-safe,
+  wired in `voice_wiring.go`'s talk-loop construction onto
+  `Binding.RecordSpokenLine`): every SCRIPTED line the talk loop
+  successfully sends (greeting, grace/immediate filler, silence nudge,
+  fragment clarify, fallback, farewell) appends an assistant row to the
+  call's stored transcript. The 9 filler-class `sayClip` sites route
+  through `sayScripted`; the reply sentence + turn-final flush marker
+  stay on `say` — the binding's Run turn row is their transcript home,
+  so an answer is never double-rowed. BEFORE this seam the stored
+  transcript held ONLY Run's two rows, so the end-of-call printout of a
+  call where the caller heard greeting + two nudges + an interrupted
+  reply claimed "1 user / 1 assistant" (the operator's complaint).
+  `Binding.RecordSpokenLine` rides the same cancellation-resilient
+  `AppendTranscript` as turn rows; unknown/ended call ids surface
+  ErrCallNotFound and the wiring DEBUG-logs it — a lost bookkeeping row
+  must never cut the caller's audio. Pinned by
+  `TestBindingRecordSpokenLine` + `TestTalkLoopRecordSpokenLine`.
+- **CLI played-edge latch** (`cmd/meept/voice.go` speakerClock): the
+  per-turn summary's played stamp latches the FIRST speaker-on edge at
+  or after the reply (`turnPhases.playedStamp`), never the most recent
+  window at print time. The old shape read `lastPlayedAt` when printing,
+  so a reply played at 23:03:41 got "played 23:04:19" attributed to it —
+  the silence-nudge + farewell windows inflated the turn line into a
+  bogus ~43 s latency on the very evidence the latency audit reads.
+- **Child logs persist**: `ChildProc.spawn` passes
+  `$MEEPT_HOME/voice/child.log` (O_APPEND, 0o600, truncated at spawn
+  past 4 MiB) as the runtime's stdout+stderr instead of nil. nil meant
+  the child's INFO lines — synth durations, playback cadence, the barge
+  gate decisions — went to the DAEMON's stdout, which a backgrounded
+  daemon discards: the 4.4 s reply-synth gap of call
+  local-9b2b7e4bdcf29778 was undiagnosable from disk. An open/create
+  failure degrades to the old nil behavior, never a spawn failure. The
+  supervisor path forwards the daemon's descriptors unchanged
+  (`internal/llm/supervisor.go`), so `./bin/meept-daemon -f` keeps the
+  same file.
+- **Local-leg recording is default-on** (see `docs/workflows/voice.md`):
+  `localFlags.resolvedRecordDir` = `--record DIR` >
+  `$MEEPT_HOME/voice_recordings` > "" (file mode or `--no-record`).
+  `setupLiveSpeaker` opens `<call>.raw` (playback tee) +
+  `<call>-mic.raw` (mic tee) + meta, and `runVoiceLocalLive` tees the
+  mic copy through `micTee`, which SWALLOWS file-write errors (a full
+  disk must never kill the mic stream to the daemon).

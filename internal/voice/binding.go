@@ -34,6 +34,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 )
@@ -345,6 +346,29 @@ func (b *Binding) PublishSay(ccid string) {
 // PublishInterrupt publishes one caller-interrupt progress event.
 func (b *Binding) PublishInterrupt(ccid string) {
 	b.publishKind(ccid, ProgressKindInterrupt)
+}
+
+// RecordSpokenLine appends one SCRIPTED assistant line (greeting,
+// filler, silence nudge, fragment clarify, fallback, farewell) to the
+// call's stored transcript. Until this seam, only the two binding.Run
+// turn rows (caller final + LLM reply) entered the transcript, so the
+// end-of-call printout of a real call showed "1 user / 1 assistant"
+// while the caller had actually HEARD a greeting, two nudges, and an
+// interrupted reply (live evidence call local-9b2b7e4bdcf29778). The
+// write rides the same cancellation-resilient AppendTranscript as the
+// turn rows, so a barge-in or hangup racing the append never loses it.
+// Unknown call ids surface ErrCallNotFound to the caller (logged, never
+// fatal — the talk loop keeps speaking).
+func (b *Binding) RecordSpokenLine(ccid, text string) error {
+	if strings.TrimSpace(text) == "" {
+		return nil
+	}
+	st := b.state(ccid)
+	if st == nil {
+		return ErrCallNotFound
+	}
+	return b.deps.Calls.AppendTranscript(context.Background(), ccid,
+		TranscriptLine{Role: "assistant", Text: text, At: time.Now().UTC()})
 }
 
 func (b *Binding) publishKind(ccid, kind string) {
