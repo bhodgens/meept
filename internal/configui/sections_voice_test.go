@@ -19,7 +19,7 @@ func TestVoiceSectionAcousticKeysParity(t *testing.T) {
 		byKey[f.Key()] = f
 	}
 	want := []string{
-		"voice.turn_confirm_ms", "voice.min_turn_words", "voice.exempt_phrases",
+		"voice.turn_confirm_ms", "voice.caller_hot_hold_ms", "voice.min_turn_words", "voice.exempt_phrases",
 		"voice.energy_gate", "voice.min_rms", "voice.fragment_decay_s",
 		"voice.reply_exempt_s", "voice.backchannel_soften", "voice.filler_grace_ms",
 		// pre-existing knobs the leaf documents as row-overridable:
@@ -61,6 +61,7 @@ func TestVoiceAcousticKeypathsResolve(t *testing.T) {
 		{"voice.fragment_decay_s", "0"},
 		{"voice.reply_exempt_s", "15"},
 		{"voice.turn_confirm_ms", "900"},
+		{"voice.caller_hot_hold_ms", "300"},
 		{"voice.filler_grace_ms", "2500"},
 		{"voice.backchannel_soften", deref(cfg.Voice.BackchannelSoften)},
 	}

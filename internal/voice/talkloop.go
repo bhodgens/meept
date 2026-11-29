@@ -311,6 +311,28 @@ type TalkDeps struct {
 	// scope rule forbids I/O here anyway - the daemon adapter only appends
 	// to the in-process TelemetryRing).
 	OnEvent func(ccid string, in EventInput) uint64
+
+	// CheckSpokenText is the OPTIONAL spoken-guard pre-check seam (CT7 P2).
+	// When non-nil it is consulted for each streamed sentence BEFORE its say
+	// frame is dispatched; true = violation (the daemon's
+	// agent.SpokenReplyViolation predicate — pure, idempotent, bool in/bool
+	// out). The first trip stops the streamer with NO violating sentence
+	// aired; the completion path then hands the corrected full reply to the
+	// existing guard/rewrite decision. Nil (default on every non-voice
+	// caller and the legacy off-wiring shape) consults nothing and is
+	// byte-identical to the pre-leaf loop. This hook is NEVER consulted on
+	// the supervisor / stream_reply=false paths (matrix P1).
+	CheckSpokenText func(text string) bool
+
+	// StreamEnabled is the OPTIONAL sentence-streaming gate (branch 02 CT5).
+	// When it returns true for a call, spawnPipeline creates a fresh
+	// StreamSink on the TURN context before calling Turns.Run — so the sink
+	// is visible to both the talk loop (which drains it) and the turn
+	// runner (which receives that same ctx and installs the agent delta
+	// callback). Context values flow DOWN only: creating the sink inside
+	// loopTurnRunner.Run would make it invisible to its caller. Nil (every
+	// non-voice caller and the legacy off row) = no sink, byte-identical.
+	StreamEnabled func(call Instance) bool
 }
 
 // pipeline is one prompt's draft-to-speech state: the generation and turn
@@ -514,6 +536,21 @@ func (t *TalkLoop) emitVoicePlay(ccid string, p *pipeline, text string) {
 		return
 	}
 	p.voicePlaySeen = true
+	ms := t.now().Sub(p.dispatchedAt).Milliseconds()
+	if ms < 0 {
+		ms = 0
+	}
+	t.emitEvent(ccid, EventInput{Kind: EventKindVoicePlay, Text: text, Ms: ms})
+}
+
+// emitStreamVoicePlay is the streamer-goroutine twin of emitVoicePlay. It
+// reads p.dispatchedAt (written once before the streamer starts, so no race)
+// but never touches p.voicePlaySeen, which stays Run-owned for playVerdict.
+// The caller holds the streamer-owned latch (streamedSpeech.markVoicePlay).
+func (t *TalkLoop) emitStreamVoicePlay(ccid string, p *pipeline, text string) {
+	if p == nil || text == "" {
+		return
+	}
 	ms := t.now().Sub(p.dispatchedAt).Milliseconds()
 	if ms < 0 {
 		ms = 0
@@ -804,6 +841,25 @@ func (t *TalkLoop) say(ccid, text string, last bool) error {
 	return t.sayClip(ccid, text, "", last)
 }
 
+// streamMeta carries the CT8 additive frame fields for one streamed say.
+// The variadic parameter on sayClip keeps every legacy call site identical
+// (zero value = fields omitted on the wire).
+type streamMeta struct {
+	seq   int
+	llmMs int64
+}
+
+// sayStream speaks one streamed sentence (branch 02, CT8). It delegates
+// through sayClip — the single-audible choke — so RecordSpoken and the
+// event/telemetry path stay in one place. Live synth only: no clip key,
+// since streamed lines are fresh model output. Unlike sayScripted, it does
+// NOT call RecordSpokenLine: a reply's transcript home is binding.Run's
+// full-reply row (CT7 P4), so a row per streamed sentence would double-row
+// the answer and break the "transcript/history unchanged" invariant.
+func (t *TalkLoop) sayStream(ccid, text string, last bool, meta streamMeta) error {
+	return t.sayClip(ccid, text, "", last, meta)
+}
+
 // sayScripted sends one SCRIPTED (filler-class) line — greeting, filler,
 // silence nudge, fragment clarify, fallback, farewell — and on a
 // successful send routes the text through the optional RecordSpokenLine
@@ -834,14 +890,20 @@ func (t *TalkLoop) sayScripted(ccid, text, clipID string, last bool) error {
 // CONTRACT, 2026-11-11): say delegates here; every new say variant MUST
 // too. RecordSpoken runs only on a successful send (a frame that never
 // left the daemon produced no room audio, so it must not gate anything).
-func (t *TalkLoop) sayClip(ccid, text, clipID string, last bool) error {
+func (t *TalkLoop) sayClip(ccid, text, clipID string, last bool, stream ...streamMeta) error {
 	lastFlag := last
+	var meta streamMeta
+	if len(stream) > 0 {
+		meta = stream[0]
+	}
 	err := t.deps.Send(Frame{
-		CallID: ccid,
-		Event:  EventSay,
-		Text:   text,
-		Last:   &lastFlag,
-		ClipID: clipID,
+		CallID:    ccid,
+		Event:     EventSay,
+		Text:      text,
+		Last:      &lastFlag,
+		ClipID:    clipID,
+		StreamSeq: meta.seq,
+		LLMMs:     meta.llmMs,
 	})
 	// CROSS-CALL ECHO CONTRACT (2026-11-11): say is the single choke for
 	// ALL agent speech (greeting, filler, replies, fallback, fragment
@@ -1177,11 +1239,12 @@ func (t *TalkLoop) Run(ctx context.Context, call Instance) error {
 	flushTurnEnd := func(ccid string) {
 		t.interruptMu.Lock()
 		p := t.cur
-		t.interruptMu.Unlock()
 		if p == nil || p.turnEnded {
+			t.interruptMu.Unlock()
 			return
 		}
 		p.turnEnded = true
+		t.interruptMu.Unlock()
 		if err := t.say(ccid, "", true); err != nil {
 			t.log.Warn("voice talk loop: final flush send failed", "ccid", ccid, "error", err)
 		}
@@ -1627,6 +1690,27 @@ func (t *TalkLoop) spawnPipeline(ctx context.Context, call Instance, prompt, fil
 		}
 	}
 
+	// LLM -> TTS sentence streaming (branch 02, F7/F8/F10): stream when the
+	// turn ctx already carries a sink (gate tests inject one there) OR when
+	// the daemon installed a StreamEnabled gate — in the latter case CREATE
+	// the sink here, on the turn ctx that Turns.Run receives, so the runner
+	// can install the agent delta callback on the SAME sink this loop drains.
+	// Context values flow down only: a sink created inside the runner would
+	// be invisible here (production gap found by the e2e parity fixture).
+	// With no sink the block is inert and the path is byte-identical (F8).
+	sink := StreamSinkFrom(turnCtx)
+	if sink == nil && t.deps.StreamEnabled != nil && t.deps.StreamEnabled(call) {
+		sink = NewStreamSink()
+		turnCtx = WithStreamSink(turnCtx, sink)
+	}
+	var spoken *streamedSpeech
+	var streamDone chan struct{}
+	if sink != nil {
+		spoken = &streamedSpeech{}
+		streamDone = make(chan struct{})
+		go t.streamSayTurn(ccid, p, turnCtx, sink, dispatchedAt, spoken, streamDone)
+	}
+
 	go func() {
 		// Fragment-clarify (voice.fragment_clarify): if the caller
 		// trailed off into an unfinished fragment (whisper cut it
@@ -1668,6 +1752,19 @@ func (t *TalkLoop) spawnPipeline(ctx context.Context, call Instance, prompt, fil
 		}
 		// The turn itself: run AFTER the pipeline is registered so an
 		// interrupt racing the spawn still bumps past this gen.
+		var finishOnce sync.Once
+		finishStream := func() {
+			if sink == nil {
+				return
+			}
+			finishOnce.Do(func() {
+				// Flush any unterminated tail on every exit path so
+				// the streamer never parks on NextSentence.
+				sink.Close()
+				<-streamDone
+			})
+		}
+		defer finishStream()
 		reply, err := t.deps.Turns.Run(turnCtx, t.deps.SessionFor(call), prompt)
 		if err != nil {
 			if turnCtx.Err() != nil {
@@ -1689,6 +1786,56 @@ func (t *TalkLoop) spawnPipeline(ctx context.Context, call Instance, prompt, fil
 		t.interruptMu.Lock()
 		p.replyText = reply
 		t.interruptMu.Unlock()
+		if sink != nil {
+			// Reconciliation: the streamed prefix + the authoritative
+			// remainder must equal the full reply exactly once. Drain
+			// the sink and wait for the streamer so no sentence is
+			// spoken twice; then feed only the unspoken tail through
+			// the existing ConnectSentences completion shape. When
+			// nothing remains, flushTurnEnd's empty last:true marker
+			// ends the turn (exactly one final on every path).
+			finishStream()
+			if t.checkStale(p, turnCtx) {
+				return
+			}
+			remainder := streamRemainder(reply, spoken.spoken())
+			if spoken.wasGuarded() {
+				// CT7 P2 handoff: a streamed sentence tripped the spoken
+				// guard, so the authoritative reply is NOT safe to speak
+				// verbatim. Route the WHOLE reply through the existing
+				// ConnectSentences completion shape (one final verdict),
+				// exactly as the legacy post-completion path does: the
+				// daemon-side guard/rewrite decision at
+				// voice_employee.go's SpokenReplyViolation already ran on
+				// this reply and produced the corrected text, so feeding
+				// it back here emits the corrected line with exactly one
+				// last=true. The bad sentence was never streamed; the only
+				// speech already aired is the clean prefix, which the
+				// rewrite/fallback line supersedes over the existing
+				// clear/gen machinery (no new revoke path).
+				if t.checkStale(p, turnCtx) {
+					return
+				}
+				select {
+				case p.checks <- verdict{sentence: strings.TrimSpace(reply), allowed: true, final: true}:
+				case <-turnCtx.Done():
+					return
+				}
+				close(p.checks)
+				return
+			}
+			if remainder != "" {
+				for _, u := range splitRunesCapped(remainder, maxSentenceRunes*3) {
+					select {
+					case p.checks <- verdict{sentence: u, allowed: true, final: true}:
+					case <-turnCtx.Done():
+						return
+					}
+				}
+			}
+			close(p.checks)
+			return
+		}
 		// Connected-utterance path (ConnectSentences, wired for a disabled
 		// supervisor gate): the per-sentence split exists ONLY so the
 		// supervisor can check each sentence. With no gate to satisfy, sort
@@ -2031,10 +2178,170 @@ func wordCount(text string) int {
 	return len(strings.Fields(text))
 }
 
-// splitFirstSentence returns (first, rest): the leading sentence (ending at
-// the first terminal '.?!' or newline) and everything after it, both
-// trimmed. Used by the fast-first-audio connected-utterance path so the
-// opener can synthesize and play while the remainder generates.
+// streamedSpeech records the sentences a turn's streamer actually spoke.
+// The completion path reads it only after the streamer's done channel
+// closes, so no text can be re-spoken or lost during reconciliation.
+type streamedSpeech struct {
+	mu            sync.Mutex
+	text          strings.Builder
+	seq           int
+	guarded       bool // a streamed sentence tripped the spoken guard; see guardTripped
+	voicePlaySeen bool // first streamed say emitted kind=voice_play (streamer-owned)
+}
+
+// markVoicePlay returns true only for the FIRST streamed say. The streamer
+// owns this latch (the pipeline.voicePlaySeen field is Run-owned and belongs
+// to playVerdict, which the streamed path bypasses). Emitting here keeps the
+// additive voice_play telemetry contract for streamed turns.
+func (s *streamedSpeech) markVoicePlay() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.voicePlaySeen {
+		return false
+	}
+	s.voicePlaySeen = true
+	return true
+}
+
+// nextSeq reserves the next 1..N ordinal for a streamed sentence. It is
+// called before the send so the frame carries the right seq; the text itself
+// is recorded only after a successful send (see streamSayTurn).
+func (s *streamedSpeech) nextSeq() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.seq++
+	return s.seq
+}
+
+func (s *streamedSpeech) record(sentence string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.text.WriteString(sentence)
+}
+
+func (s *streamedSpeech) spoken() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.text.String()
+}
+
+// markGuarded latches that a streamed sentence tripped the spoken guard.
+// The streamer calls it BEFORE a guard-violating sentence would be aired and
+// stops the drain; the completion path reads wasGuarded (after the streamer's
+// done closes) to know the full reply must go through TODAY's guard/rewrite
+// decision instead of being fed verbatim as a streamed remainder.
+func (s *streamedSpeech) markGuarded() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.guarded = true
+}
+
+// wasGuarded reports whether the streamer tripped the spoken guard.
+func (s *streamedSpeech) wasGuarded() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.guarded
+}
+
+// streamRemainder returns the not-yet-spoken suffix of the authoritative
+// reply after the streamed prefix, compared whitespace-normalized. When the
+// streams diverged (a guard rewrite landed in 02/03, or the delta feed and
+// final reply disagree) it returns "" — never re-speak text already aired.
+func streamRemainder(reply, spoken string) string {
+	r, s := strings.Fields(reply), strings.Fields(spoken)
+	if len(s) >= len(r) {
+		return ""
+	}
+	for i := range s {
+		if s[i] != r[i] {
+			return ""
+		}
+	}
+	return strings.Join(r[len(s):], " ")
+}
+
+// streamSayTurn drains a turn's StreamSink concurrently with Turns.Run,
+// speaking each completed sentence through sayClip (the single audible
+// choke). It bypasses supervisor checks by the off-matrix (P1: supervisor
+// off when streaming is eligible), but respects checkStale/gen fencing so
+// an interrupt or a newer prompt kills emission silently. The turn-final
+// last=true is owned by the completion path (flushTurnEnd / remainder), so
+// every streamed sentence here is non-final.
+func (t *TalkLoop) streamSayTurn(ccid string, p *pipeline, turnCtx context.Context, sink *StreamSink, dispatchedAt time.Time, spoken *streamedSpeech, done chan<- struct{}) {
+	defer close(done)
+	for {
+		if t.checkStale(p, turnCtx) {
+			return
+		}
+		sentence, ok := sink.NextSentence(turnCtx)
+		if !ok {
+			return
+		}
+		if strings.TrimSpace(sentence) == "" {
+			continue
+		}
+		if t.checkStale(p, turnCtx) {
+			return
+		}
+		// CT7 P2: per-sentence spoken-guard pre-check. The stream bypasses
+		// the supervisor by the off-matrix (P1), so this OPTIONAL hook is
+		// the only pre-speech check on streamed text. A nil hook (every
+		// non-voice caller and the legacy off-wiring shape) consults nothing
+		// and leaves the loop byte-identical. true = violation: stop the
+		// streamer WITHOUT airing this sentence; the completion path below
+		// sees the latch and hands the full reply to TODAY's guard/rewrite
+		// decision (voice_employee.go's SpokenReplyViolation +
+		// RunVoiceSpokenRewriteRetry), which owns every last=true and the
+		// correction line over the existing clear/gen machinery. A sentence
+		// already aired cannot be un-spoken — accepted risk in the CT7
+		// matrix. The hook is a pure predicate (bool in, bool out): nothing
+		// to wrap and no error semantics to fail open on.
+		if t.deps.CheckSpokenText != nil && t.deps.CheckSpokenText(sentence) {
+			spoken.markGuarded()
+			t.log.Warn("voice talk loop: spoken guard stopped streamed sentence", "ccid", ccid, "seq", p.seq)
+			return
+		}
+		seq := spoken.nextSeq()
+		var llmMs int64
+		if seq == 1 {
+			llmMs = t.now().Sub(dispatchedAt).Milliseconds()
+			if llmMs < 1 {
+				llmMs = 1 // telemetry gate wants a measured, positive value
+			}
+			t.log.Info("voice talk loop: llm_stream_ms",
+				"ccid", ccid, "seq", p.seq, "kind", "llm_stream",
+				"ms", llmMs)
+		}
+		// Latch the filler BEFORE the synchronous write, exactly as
+		// playVerdict does, so a grace-timer fire cannot speak filler
+		// behind an answer already on the wire. Both fields are guarded
+		// by interruptMu; no I/O happens while the lock is held.
+		t.interruptMu.Lock()
+		p.utteranceOut = true
+		p.stopFillerLocked()
+		t.interruptMu.Unlock()
+		if err := t.sayStream(ccid, sentence, false, streamMeta{seq: seq, llmMs: llmMs}); err != nil {
+			t.log.Warn("voice talk loop: streamed say send failed", "ccid", ccid, "error", err)
+			return
+		}
+		// Record only AFTER a successful send: a failed say left the
+		// caller silent, so reconciliation keeps that text in the
+		// remainder rather than treating it as already spoken.
+		spoken.record(sentence)
+		if spoken.markVoicePlay() {
+			// Streamed turns bypass playVerdict, so emit the additive
+			// voice_play telemetry here for the first spoken sentence.
+			// Use the streamer-owned latch only — p.voicePlaySeen is
+			// Run-owned and must not be read from this goroutine.
+			t.emitStreamVoicePlay(ccid, p, sentence)
+		}
+		t.interruptMu.Lock()
+		p.said++
+		p.replyWords += wordCount(sentence)
+		t.interruptMu.Unlock()
+	}
+}
+
 // splitRunesCapped splits s into consecutive rune slices of at most cap
 // runes. It preserves every rune (no text loss) and keeps chunk boundaries at
 // rune boundaries so a multi-byte character is never cut in half. Used by the

@@ -65,6 +65,14 @@ type keysWire struct {
 	// child-side) decodes as 0 — the gate's disabled default, so
 	// absent and explicit-0 are the same legacy behavior.
 	MinTurnWords int `json:"min_turn_words"`
+	// CallerHotMs is the caller-hot evidence-hold window (ms) for the
+	// C1 barge-in-final dispatch (plan 20261128-voice-turn-streaming
+	// branch 01, CT3): config voice.caller_hot_hold_ms (default 300);
+	// 0/absent = gate OFF, dispatch is byte-identical to legacy. Additive
+	// omitempty: an old child ignores it; an old daemon line leaves the
+	// child on 0. The RESOLVED per-employee value (employee_leg row >
+	// global) rides the wire, mirroring TurnConfirmMs.
+	CallerHotMs int `json:"caller_hot_ms,omitempty"`
 	// ---- voice-peragent leaf 01: the short-final gate improvements ----
 	// All ADDITIVE optional keys (backward-compatible on the C1 wire):
 	// a keys-less or old-daemon line leaves the child on the gate's
@@ -209,6 +217,13 @@ func (w *VoiceWiring) sendKeysFrame(ccid string) {
 		// Short-final gate (voice-microfrag; row-overridable since
 		// leaf 01): the resolved min_turn_words. Default 0 = disabled.
 		MinTurnWords: ac.MinTurnWords,
+		// Caller-hot evidence hold (branch 01): the RESOLVED per-agent
+		// window (employee_leg.caller_hot_hold_ms row > global
+		// voice.caller_hot_hold_ms, voice.ResolveAcoustics). A loaded
+		// config carries 300 (DefaultConfig); explicit 0 = gate off.
+		// A hand-built VoiceConfig that never set the field sends 0 and
+		// omits the key — the byte-identical legacy line.
+		CallerHotMs: ac.CallerHotMs,
 		// Gate improvements (voice-peragent leaf 01) — all inert while
 		// MinTurnWords is 0, so zero-config lines stay byte-compatible
 		// with the plain word-count gate even when the keys ride.

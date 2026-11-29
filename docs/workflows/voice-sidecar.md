@@ -620,6 +620,59 @@ Proposed keys, all under `voice`:
   caller's final utterance is a bye phrase; an empty list inherits the
   shipped default (the rule fires whenever the config resolves a
   non-empty pool)
+- `turn_confirm_ms` - int, default 900; child-side breath-pause
+  aggregation window: consecutive FINAL transcripts arriving inside this
+  window dispatch ONE employee turn (a 2-word fragment must not become a
+  full turn). 0 = legacy per-final dispatch. Per-employee override:
+  `employee_leg[].turn_confirm_ms` (row > global)
+- `caller_hot_hold_ms` - int, default 300 (plan
+  20261128-voice-turn-streaming, turn-boundary branch); caller-hot
+  evidence-hold window in milliseconds. Before dispatching a FINAL that
+  landed while the answer was live (barge-in-final), the child checks
+  whether above-floor mic energy was seen within this window BEFORE the
+  final: hot (mid-utterance breath) merges the fragment into the pending
+  buffer and rides the confirm timer; cold (true turn end) dispatches
+  immediately, byte-identical to today. 0 = gate OFF = full legacy
+  behavior. Carried to the child as the additive keys selector
+  `caller_hot_ms` (0/absent = legacy bytes). Per-employee override:
+  `employee_leg[].caller_hot_hold_ms` (explicit 0 turns the gate off for
+  that row even when the global gate is on)
+- `stream_reply` - bool, default true (plan 20261128-voice-turn-streaming,
+  sentence-streaming branch; CT4). It is a pointer in config so nil/absent
+  resolves to ON (sentence streaming) and an explicit `false` restores the
+  legacy post-completion path byte-identically. When ON, the daemon's voice
+  turn runner attaches a FRESH per-turn `voice.StreamSink` to the turn
+  context, the agent loop forwards assistant TEXT deltas into it (never
+  reasoning or tool args), and the talk loop speaks each sentence as soon
+  as its terminator arrives (`. ! ?` or newline, matching
+  `voice.SplitSentences`) instead of waiting for the whole reply. The sink
+  is cleared after each turn, so cached session clones never leak one
+  across turns or callers; an unterminated tail flushes on close. Global
+  only (employee-row overrides are out of scope for this leaf). Supervisor
+  matrix P1 is unchanged: with `connect_sentences` off (supervisor path) no
+  sink is attached and each sentence keeps today's post-completion flow.
+
+  **Spoken guard + cancel posture (CT7 P2/P3).** The stream bypasses the
+  supervisor (matrix P1: `supervisor_enabled=true` ⇒ no sink), so its ONLY
+  pre-speech check is the daemon-installed `TalkDeps.CheckSpokenText` hook —
+  an `agent.SpokenReplyViolation`-shaped pure predicate (true = violation,
+  nil hook = no check), consulted for each completed sentence BEFORE its say
+  frame. On the first trip the streamer stops immediately and NO violating
+  sentence is streamed; the completed turn's authoritative reply (already
+  rewritten to a speakable line, or the canned fallback, by the unchanged
+  completion-time guard at `voice_employee.go`'s `SpokenReplyViolation` /
+  `RunVoiceSpokenRewriteRetry`) is then spoken once through that same
+  completion path with exactly one `last=true`. The correction rides the
+  existing clear/gen machinery — there is NO new audio-revoke path. ACCEPTED
+  RISK (root matrix): a clean sentence already streamed before the full-reply
+  check trips cannot be un-spoken; the rewrite/fallback correction supersedes
+  it, and pre-buffering the first sentence against the guard was explicitly
+  declined. On turn-ctx cancel (barge-in/hangup) the sink's `NextSentence`
+  returns `ok=false`, so no further say frames are emitted and the drain
+  goroutine exits (runner's deferred `Close`/`Done`); queued-but-unplayed
+  says die by the EXISTING child-side clear-on-interrupt machinery. With
+  `supervisor_enabled=true` or `stream_reply=false` no sink attaches and the
+  hook is never consulted — golden frames stay byte-identical.
 - `context_warm` - bool, default false (plan 20261113-filler-clips
   phase 2 C6); opt-in partial-triggered LLM context warm (see
   docs/workflows/voice.md "Partial context warm")

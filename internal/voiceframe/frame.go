@@ -64,6 +64,14 @@ type Frame struct {
 	// distinguishable from an absent field, exactly like Last.
 	Key string `json:"key,omitempty"`
 	OK  *bool  `json:"ok,omitempty"`
+
+	// LLM -> TTS sentence streaming (branch 02, CT8, additive + omitempty):
+	// StreamSeq is the 1..N ordinal of a streamed say on one turn; LLMMs is
+	// the dispatch -> first-complete-sentence latency on the first streamed
+	// say. Both are zero on legacy (non-streamed) frames, so old children
+	// ignore them and the wire shape is byte-identical.
+	StreamSeq int   `json:"stream_seq,omitempty"`
+	LLMMs     int64 `json:"llm_ms,omitempty"`
 }
 
 // ClipSpec is one {key,text} entry of a clip_render frame (Contract C3).

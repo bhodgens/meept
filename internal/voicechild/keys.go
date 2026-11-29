@@ -45,6 +45,13 @@ type KeysFrame struct {
 	// decodes as defaultTurnConfirmMs (900) at handleKeysFrame, and an
 	// explicit 0 selects legacy per-final dispatch.
 	TurnConfirmMs int
+	// CallerHotMs is the caller-hot evidence-hold window (ms) for the
+	// C1 barge-in-final dispatch (branch 01 CT3): the daemon sends config
+	// voice.caller_hot_hold_ms resolved row > global. An ABSENT selector
+	// on an old daemon's line decodes as 0 = gate OFF = today's bytes;
+	// an explicit 0 is the same. A positive value is inert until leaf 01
+	// binds it. A negative value clamps to 0 at decode.
+	CallerHotMs int
 	// MinTurnWords is the voice-microfrag short-final gate (see
 	// pipeline.minTurnWords): the daemon sends config
 	// voice.min_turn_words; an ABSENT selector on an old daemon's line
@@ -239,6 +246,11 @@ func (p *pipeline) applyKeys(k KeysFrame) {
 	// pipeline constructor seeds the same default so a keys-less call
 	// still aggregates.
 	p.turnConfirm = time.Duration(k.TurnConfirmMs) * time.Millisecond
+	// Caller-hot evidence hold (branch 01 CT3): absent-on-wire decoded
+	// to 0 (= gate OFF, today's bytes) at handleKeysFrame. Same playMu
+	// guard as turnConfirm; applied before any transcript can arrive.
+	// Leaf 01 reads this field on the barge-in-final dispatch path.
+	p.callerHotMs = k.CallerHotMs
 	// Deepgram authoritative endpoint (F4): the opt-in knob that enables
 	// fast-dispatch of the accumulated finals when Endpoint arrives. 0
 	// (absent on an old daemon's wire) keeps the fixed-timer path.

@@ -35,6 +35,7 @@ func buildVoiceFields() []Field {
 		// (the GUI surface for rows is tracked separately, same
 		// posture as the pre-leaf employee_leg block).
 		NewNumberField("voice.turn_confirm_ms", "turn confirm ms", s.TurnConfirmMs),
+		NewNumberField("voice.caller_hot_hold_ms", "caller hot hold ms (0 = off)", s.CallerHotHoldMs),
 		// Voice TTS/STT optimization knobs (20261118, contract C2): all
 		// additive and opt-in; zero/empty = legacy behavior. Carried to
 		// the child over the C1 keys line as omitempty selectors.

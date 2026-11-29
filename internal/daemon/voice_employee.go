@@ -158,6 +158,10 @@ type VoiceEmployeeDeps struct {
 	// decision). nil seam = the extension is never stamped
 	// (off-by-absence, D1 posture same as MomentResolver).
 	GuidedIntakePromptFor func(employeeID string) string
+
+	// StreamReply is the resolved voice.stream_reply flag (branch 02
+	// CT4): nil = default ON; explicit false = legacy post-completion path.
+	StreamReply *bool
 }
 
 // sessionStoreAdapter adapts session.Store onto voice.SessionStore via
@@ -249,6 +253,11 @@ type loopTurnRunner struct {
 	template   *agent.AgentLoop
 	workingDir string
 	sessions   session.Store
+	// streamReply is the RESOLVED voice.stream_reply bool (branch 02 CT4):
+	// nil config resolves ON; an explicit false keeps the legacy post-
+	// completion path. Threaded at construction by WireVoiceEmployee; the
+	// F6 gate test sets it directly. Name is frozen by the gate test.
+	streamReply bool
 	// employees resolves the bound employee's definition. Nil degrades to
 	// the legacy template-persona behavior (documented posture, same as
 	// the Hold seam).
@@ -838,6 +847,33 @@ func (r *loopTurnRunner) Run(ctx context.Context, sess voice.SessionHandle, prom
 	// spoken text's reasoning is what gets retained).
 	sink := &agent.ReasoningSink{}
 	turnCtx := agent.WithReasoningSink(agent.WithVoiceClockStamp(ctx, stamp), sink)
+	// LLM->TTS sentence streaming (branch 02, CT5/CT6): when stream_reply
+	// resolves on for this call, arm a FRESH per-turn StreamSink on the
+	// per-session clone BEFORE RunOnce and clear it AFTER (deferred, even on
+	// error) — cached clones must never leak a sink across turns/sessions.
+	// The sink rides the turn ctx so the talk loop can drain it concurrently,
+	// and the loop's delta callback feeds it assistant TEXT only. Close()
+	// flushes any unterminated tail when the turn ends.
+	if r.streamReply {
+		// The talk loop creates the per-turn sink on the ctx it passes to
+		// Turns.Run (context values flow DOWN only). Reuse THAT sink so the
+		// deltas this callback feeds are the sentences that loop drains.
+		// A direct caller with no sink (e.g. a unit test) still gets a
+		// fresh one, preserving the standalone runner contract.
+		streamSink := voice.StreamSinkFrom(ctx)
+		if streamSink == nil {
+			streamSink = voice.NewStreamSink()
+			// Direct-caller fallback: attach the fresh sink so the LLM
+			// call's ctx carries it (the e2e/talk-loop path already has
+			// one on ctx and skips this).
+			turnCtx = voice.WithStreamSink(turnCtx, streamSink)
+		}
+		loop.SetVoiceDeltaSink(streamSink.OnDelta)
+		defer func() {
+			loop.SetVoiceDeltaSink(nil) //nolint:nilseam // deliberate clear on the cached clone; nil is the documented clear contract
+			streamSink.Close()
+		}()
+	}
 	reply, err := loop.RunOnce(turnCtx, prompt, sess.ConversationID)
 	if err != nil {
 		return "", err
@@ -1000,6 +1036,8 @@ func WireVoiceEmployee(deps VoiceEmployeeDeps) (*VoiceEmployeeWiring, error) {
 			sessions:   deps.Sessions,
 			employees:  deps.Employees,
 			logger:     logger.With("component", "voice-turns"),
+			// CT4: nil (absent) resolves ON; explicit false is legacy.
+			streamReply: deps.StreamReply == nil || *deps.StreamReply,
 			// Moment renderer seam (awareness leaf 01/02): resolved per bound
 			// employee id at turn time on the session clone.
 			momentResolver: deps.MomentResolver,
