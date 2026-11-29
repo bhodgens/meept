@@ -1,5 +1,3 @@
-//go:build omni_gate_pending
-
 package omni
 
 // Gate test T2 (leaf 01/00T; master.md R1 registry inversion): the omni
