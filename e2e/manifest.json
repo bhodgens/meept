@@ -599,6 +599,18 @@
     "internal/voice/local.go": [
       "voice-local"
     ],
+    "internal/voice/omni/": [
+      "voice-omni"
+    ],
+    "internal/voicechild/omni_leg.go": [
+      "voice-omni"
+    ],
+    "internal/voiceframe/inject.go": [
+      "voice-omni"
+    ],
+    "e2e/suites/voice-omni": [
+      "voice-omni"
+    ],
     "internal/voice/events.go": [
       "voice-local"
     ],
@@ -1573,6 +1585,23 @@
       "name": "voice-local",
       "dir": "e2e/suites/voice-local",
       "status": "implemented"
+    },
+    {
+      "name": "voice-omni",
+      "dir": "e2e/suites/voice-omni",
+      "status": "todo",
+      "diff": "L",
+      "scenarios": [
+        "omni-call-01 hosted happy call (S1): fake vad_turn + audio_out -> child selects the omni leg, prompt dispatch (heard + prompt_dispatch), said lane carries the hosted transcript, inject receipt fake-side, transcript rows user+assistant, .raw non-empty (scenario-scoped voice.hosted.record_audio=true per A8)",
+        "omni-inject-01 inject modes (S2/S3): paraphrase => clientContent append carries the reply; verbatim => duck+local-TTS splice (child.log INFO), NO clientContent leak into the hosted session",
+        "omni-bargein-01 mid-output barge-in (S4): clear event on the dialed ev client (byte-exact, latency-bounded), interrupt latency INFO in child.log, ONE interrupt per barge-in",
+        "omni-posture-01 posture denial => cascade (S5): sensitive turn on a non-cleared model refuses the leg BEFORE any vendor dial (fake Live zero conns), cascade transcript rows land",
+        "omni-parity-01 dual-adapter parity (S6, A1): the same scripted conversation against fake Gemini + fake DashScope yields identical transcript shapes (diff assert, config-only difference)",
+        "omni-router-01 router outcomes (S7, A3): chitchat=>NATIVE zero loop, tool=>DIRECTOR+inject, classifier-timeout=>fail-open NATIVE, hosted ToolCall=>vendor round-trip no loop",
+        "omni-goaway-01 goAway resume (S8, A4): resumption handle + reconnect accepted by the fake, transcript complete across the seam, no call failure",
+        "omni-retention-01 retention-off (S9, A6): default hosted config (record_audio=false) => NO .raw files, transcript rows complete with source values"
+      ],
+      "note": "branch 06 gate leaf 00T (voice-omni-leg tree): scenario manifest + skeleton tests, RED on missing scenario behavior; bodies filled by 06/01 (S1-S5) + 06/02 (S6-S9). Fake Live/DashScope doubles are in-suite copies of the frozen branch-02/05 scenario tables (no internal imports from e2e)."
     },
     {
       "name": "voice_clips",
