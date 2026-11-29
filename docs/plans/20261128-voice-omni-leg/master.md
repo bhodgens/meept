@@ -703,7 +703,7 @@ plan element AND a verification.
 | 02-gemini-live-adapter | IN_PROGRESS | 0 | 00T TESTS_VALIDATED @ 8edaa6094 (fake Live fixture race-clean GREEN, 6 gate tests RED-tagged; gate-review deltas: Duck-not-SetOutputMuted per C-O1, omni.EventSource seam added to core, 4 ambiguity rulings recorded for 02/01 addenda); 02/01 dispatched |
 | 03-child-omni-leg | PENDING | 0 | pipeline.go hot file — rebase gate vs turn-streaming; gains 04-retention-gate leaf (A6) |
 | 04-director-lane | PENDING | 0 | talkloop.go hot file — rebase gate vs turn-streaming; gains 03-router leaf (A3) |
-| 05-qwen-omni-adapter | TESTS_IN_PROGRESS | 0 | 00T gate dispatched 2026-11-29 (CONTRACT_FROZEN_QWEN + 01/01 satisfied); same providers package as branch 02 gate (file-disjoint, both tag-guarded); new branch (A1); 05/03 UNBLOCKED per Q-O1 YES (enrollment step required — vc_ce7d47c6 non-transferable) |
+| 05-qwen-omni-adapter | IN_PROGRESS | 0 | 00T TESTS_VALIDATED @ 46154ad01 (fake DashScope fixture race-clean GREEN, 4 gate tests RED-tagged, A9 clauses encoded incl no-EventGoAway-on-qwen; 5 ambiguity rulings recorded for 05/01 addenda: type-only VAD parsing, no audio.done wait, tolerant session.updated echo, verbatim BaseURL, no endpoint rewrite); 05/01 dispatched (same providers package as 02/01 — disjoint files) |
 | 06-e2e-suites | PENDING | 0 | dual-double parity + router + lifecycle + retention rows (A7) |
 
 Status values: PENDING | TESTS_IN_PROGRESS | TESTS_VALIDATED | IN_PROGRESS |
