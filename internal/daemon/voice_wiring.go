@@ -1212,6 +1212,16 @@ func (w *VoiceWiring) routeFrame(f voice.Frame) {
 		loop := voice.NewTalkLoop(voice.TalkDeps{
 			Supervisor: w.supervisor,
 			Turns:      turnRunnerFor(w.Employee.Binding, w.Employee.gates, inst),
+			// CT5 streaming gate (branch 02): create a fresh per-turn
+			// sink on the talk loop's turn ctx when stream_reply is on
+			// AND the supervisor is off (matrix P1). The turn runner
+			// reads that same sink from the ctx to install the agent
+			// delta callback. Both flags resolve per call from config;
+			// supervisor on / stream_reply false keeps the legacy path.
+			StreamEnabled: func(voice.Instance) bool {
+				on := w.cfg.StreamReply == nil || *w.cfg.StreamReply
+				return on && !w.cfg.SupervisorEnabled
+			},
 			// CT7 P2: install the SPOKEN-lane guard pre-check that internal/
 			// voice cannot import on its own (voice must not import agent).
 			// The predicate is agent.SpokenReplyViolation — the SAME detector

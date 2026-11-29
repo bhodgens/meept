@@ -2299,7 +2299,7 @@ func (p *pipeline) playbackWorker() {
 			// ordering in the log matches the audible order.
 			p.emitClipPlayed(res.clipKey)
 		}
-		drained := p.playbackStream(res.pcm, item.gen, res.synthDur)
+		drained := p.playbackStream(res.pcm, item.gen, res.synthDur, item.frame)
 
 		// End-of-turn AUDIO marker (C1 played edge): a last:true say
 		// frame whose stream reached its natural EOF has now handed its
@@ -2356,14 +2356,16 @@ type queuedSay struct {
 // aborts even after a later say re-opens the dropQueued gate (bughunt
 // 2026-11-07 voice F-1). `pcm` is the synth goroutine's reader — this
 // function owns closing it. synthDur is how long Speak took before this
-// audio existed (telemetry; see the cadence report).
+// audio existed (telemetry; see the cadence report). frame is the originating
+// say frame: its StreamSeq/LLMMs are echoed on the cadence line when present
+// (telemetry-only; playback behavior is unchanged).
 //
 // The bool reports whether the stream DRAINED NATURALLY: every byte the
 // provider produced was handed to audioOut and the reader hit io.EOF.
 // Only that shape may feed the played edge (see playbackWorker); a
 // barge-in drop, a Speak read error, or a socket write failure returns
 // false — none of them is "the turn finished speaking".
-func (p *pipeline) playbackStream(pcm io.ReadCloser, gen uint64, synthDur time.Duration) bool {
+func (p *pipeline) playbackStream(pcm io.ReadCloser, gen uint64, synthDur time.Duration, frame voiceframe.Frame) bool {
 	defer func() { _ = pcm.Close() }() //nolint:mutexio // deferred close, no lock held
 
 	p.playMu.Lock()
@@ -2432,7 +2434,7 @@ func (p *pipeline) playbackStream(pcm io.ReadCloser, gen uint64, synthDur time.D
 	defer func() {
 		tr := ttsRead.Report()
 		ow := outWrite.Report()
-		p.logger.Info("voicechild: playback cadence", "call_id", p.ccid,
+		args := []any{"call_id", p.ccid,
 			"events", tr.Events, "bytes", tr.BytesTotal,
 			"synth_ms", synthDur.Milliseconds(),
 			"write_ms", time.Since(streamStart).Milliseconds(),
@@ -2443,7 +2445,17 @@ func (p *pipeline) playbackStream(pcm io.ReadCloser, gen uint64, synthDur time.D
 			"read_overruns", tr.Overruns,
 			"write_mean_ms", ow.MeanGap.Milliseconds(),
 			"write_max_ms", ow.MaxGap.Milliseconds(),
-			"write_overruns", ow.Overruns)
+			"write_overruns", ow.Overruns}
+		// Stream fields (CT8) are additive telemetry only: a legacy
+		// say frame carries zero values, so the line stays byte-identical
+		// (no new attrs) for non-streamed playback.
+		if frame.StreamSeq > 0 {
+			args = append(args, "stream_seq", frame.StreamSeq)
+			if frame.LLMMs > 0 {
+				args = append(args, "llm_ms", frame.LLMMs)
+			}
+		}
+		p.logger.Info("voicechild: playback cadence", args...)
 	}()
 	buf := make([]byte, chunk)
 	for {

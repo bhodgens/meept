@@ -32,6 +32,20 @@ type ChatCompletionResponse struct {
 	Model   string         `json:"model"`
 	Choices []Choice       `json:"choices"`
 	Usage   map[string]int `json:"usage"`
+
+	// StreamDeltas is the OPTIONAL paced SSE shape for voice-stream e2e:
+	// when non-empty, writeSSE emits these chunks (each after its Delay)
+	// instead of the single content chunk. json:"-" keeps it off the wire
+	// and out of every non-scripted response, so all existing suites stay
+	// byte-identical. The client still sees one concatenated content.
+	StreamDeltas []StreamDelta `json:"-"`
+}
+
+// StreamDelta is one paced SSE content chunk. Delay is waited BEFORE the
+// chunk is flushed (relative to the previous chunk / request start).
+type StreamDelta struct {
+	Text  string
+	Delay time.Duration
 }
 
 // Choice is one completion choice.
@@ -132,6 +146,12 @@ type ScriptedResponse struct {
 	Usage          map[string]int
 
 	MaxServes int // 0 = unlimited; otherwise consumed after N matches
+
+	// StreamDeltas, when non-empty, makes the SSE path emit these paced
+	// chunks instead of one content chunk. Only meaningful for streaming
+	// (voice) turns; non-streaming responses ignore it. Text is ignored
+	// when StreamDeltas is set (the deltas ARE the content).
+	StreamDeltas []StreamDelta
 }
 
 // KillConnectionResponse scripts a proxy-worker death: the fake accepts
@@ -143,6 +163,19 @@ func KillConnectionResponse() ScriptedResponse { return ScriptedResponse{KillCon
 
 // TextResponse scripts a plain completion reply.
 func TextResponse(text string) ScriptedResponse { return ScriptedResponse{Text: text} }
+
+// StreamTextResponse scripts a paced SSE reply for the voice streaming path.
+// Each delta is flushed after its Delay, so a suite can prove first-sentence
+// audio dispatch BEFORE the full reply completes. The concatenated delta
+// text is also used as the (non-streaming) completion content, so the loop's
+// authoritative reply matches what the deltas spelled out.
+func StreamTextResponse(deltas ...StreamDelta) ScriptedResponse {
+	var full string
+	for _, d := range deltas {
+		full += d.Text
+	}
+	return ScriptedResponse{Text: full, StreamDeltas: deltas}
+}
 
 // ToolCallResponse scripts a tool_calls reply.
 func ToolCallResponse(calls ...ToolCall) ScriptedResponse {
@@ -588,6 +621,7 @@ func scriptReplyLocked(s ScriptedResponse) (any, bool) {
 	if s.Usage != nil {
 		env.Usage = s.Usage
 	}
+	env.StreamDeltas = s.StreamDeltas
 	return env, false
 }
 
@@ -855,8 +889,27 @@ func (f *FakeLLM) writeSSE(w http.ResponseWriter, resp ChatCompletionResponse) {
 			"delta": map[string]any{"role": "assistant"},
 		}},
 	})
-	// Content chunk.
-	if msg.Content != "" {
+	// Content chunk(s). When the script carries paced deltas (voice stream
+	// e2e), emit each one after its Delay; otherwise the single whole-reply
+	// chunk keeps every existing suite byte-identical.
+	if len(resp.StreamDeltas) > 0 {
+		for _, d := range resp.StreamDeltas {
+			if d.Delay > 0 {
+				time.Sleep(d.Delay)
+			}
+			if d.Text == "" {
+				continue
+			}
+			send(map[string]any{
+				"id": resp.ID, "object": "chat.completion.chunk", "model": resp.Model,
+				"choices": []any{map[string]any{
+					"index":         0,
+					"delta":         map[string]any{"content": d.Text},
+					"finish_reason": nil,
+				}},
+			})
+		}
+	} else if msg.Content != "" {
 		send(map[string]any{
 			"id": resp.ID, "object": "chat.completion.chunk", "model": resp.Model,
 			"choices": []any{map[string]any{
