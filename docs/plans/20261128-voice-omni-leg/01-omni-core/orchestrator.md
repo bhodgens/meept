@@ -15,10 +15,12 @@
 
 ## Goal
 
-Give the tree a vendor-free seam every other branch imports, and make the
-hosted omni model obey the SAME posture chain the text lane uses — a
-sensitive turn must never dial a non-cleared hosted model. No Gemini code
-lives here.
+Give the tree a vendor-free seam every other branch imports — the seam
+must be genuinely PROTOCOL-AGNOSTIC (amendment A1: two vendors now,
+Gemini Live + DashScope Qwen-Omni realtime; the event set must NOT
+presume Gemini's JSON message names), and make the hosted omni model
+obey the SAME posture chain the text lane uses — a sensitive turn must
+never dial a non-cleared hosted model. No Gemini or Qwen code lives here.
 
 ## Architecture
 
@@ -32,9 +34,10 @@ import internal/llm (dependency rule; the hook lives outside the core).
 
 ## Interface Contracts
 
-From master: C-O1 (Session/Adapter/registry — owned by leaf 01/01),
-C-O2 field names (owned here for the daemon emit side), C-O6.
-This branch adds no new cross-branch contracts beyond master's.
+From master: C-O1 (Session/Adapter/registry — owned by leaf 01/01, the
+AMENDED protocol-agnostic event set per A1), C-O2 field names (owned here
+for the daemon emit side), C-O6. This branch adds no new cross-branch
+contracts beyond master's amended set.
 
 ## Child Index
 
@@ -92,7 +95,9 @@ comment every exported symbol citing master contract ID.
 | Req | Source | Plan element | Verified by |
 |-----|--------|-------------|-------------|
 | R1 | provider-agnostic core + registry; new adapter slots without touching child pipeline | 01/01 (C-O1, Register/Lookup) | 00T registry + import-whitelist tests |
-| R4 | omni leg wired INTO data_posture chain, no new config gate | 01/02 | 00T posture-double table: sensitive+non-cleared ⇒ omni fields zero |
+| R4 | omni leg wired INTO data_posture chain, no new config gate; clearance AT LEG SELECTION (A5/R10) | 01/02 | 00T posture-double table: sensitive+non-cleared ⇒ omni fields zero |
+| R6 | (A1) core seam stays protocol-agnostic for the qwen co-target | 01/01 amended C-O1 | 00T conformance pin + 06 dual-double parity |
+| R7 | (A2) shared types stdlib-only, adapters child-side placement pinned | 01/01 placement statement + import-cycle check | 00T import-whitelist test |
 
 ## Completion Tracking Table
 

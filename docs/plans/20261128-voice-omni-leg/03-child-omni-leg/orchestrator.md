@@ -7,7 +7,7 @@
 
 - **Role:** Branch
 - **Parent:** ../master.md
-- **Children:** 4 leaves (00T, 01, 02, 03)
+- **Children:** 5 leaves (00T, 01, 02, 03, 04 — 04-retention-gate added by amendment A6)
 - **Scope:** The big integration: the child process runs EITHER the
   cascade providers (today) OR one omni session per call, hosted finals
   become existing last:true prompt frames, and hosted interruption drives
@@ -23,14 +23,22 @@ runs unchanged.
 
 ## Architecture
 
-The keys line's `omni_vendor` (C-O2) selects an `audioLeg` strategy value
-at pipeline construction (pipeline.go New path) — an interface/enum
-switch AT THE SEAM, never `if omni` conditionals threaded through cascade
-code (composition rule vs the sibling turn-streaming tree). New file
+The keys line's `omni_vendor` (C-O2 — values now include `"qwen"` per
+amendment A1; key material rides `omni_key` following the stt_key/tts_key
+pattern, internal/daemon/voice_keys.go:43-44, plus `omni_voice` following
+tts_voice naming, A2) selects an `audioLeg` strategy value at pipeline
+construction (pipeline.go New path) — an interface/enum switch AT THE
+SEAM, never `if omni` conditionals threaded through cascade code
+(composition rule vs the sibling turn-streaming tree). New file
 `internal/voicechild/omni_leg.go` owns the omni side (event pump →
 existing emitPrompt; omni audio-out → existing splice via Resampler);
 pipeline.go edits stay minimal (strategy construction + two hook calls).
 Keys decoding (internal/voicechild/keys.go) gains the additive fields.
+ADAPTER CONSTRUCTION IS CHILD-SIDE (amendment A2 pin): the omni session
+factories live where the STT/TTS factories live — internal/voicechild/
+providers + cmd/meept-voice construction (main.go:91-103 precedent) —
+because the PCM lanes, resampler seam, and clear/gen playback machinery
+are all in the child; the router/director stay daemon-side (branch 04).
 
 ## Interface Contracts
 
@@ -48,6 +56,7 @@ of the adapter's mute surface via type-assert.
 | 01 | 01-leg-strategy-switch.md | leaf | 00T VALIDATED + REBASED on turn-streaming | 80K | A-seq |
 | 02 | 02-prompt-frame-from-hosted-vad.md | leaf | 01 | 70K | A-seq |
 | 03 | 03-duck-interrupt-played-edge.md | leaf | 02 | 85K | A-seq |
+| 04 | 04-retention-gate.md | leaf (A6, 2026-11-28) | 03 + 04/02 config fields | 60K | A-seq |
 
 ## Dispatch Protocol
 
@@ -57,10 +66,14 @@ Prereqs: CONTRACT_FROZEN; branches 01/02 committed; AND the worktree
 rebased onto the sibling turn-streaming tree's landed commits (root's
 serialization override). Dispatch 00T (tests only, RED, fake Live server
 reused or promoted per 02's note); validate; commit; TESTS_VALIDATED.
+(The qwen co-target A1 does NOT gate this branch: the child consumes only
+C-O1 semantics — branch 05 mounts by registry name; 06's dual-double row
+covers the second vendor.)
 
-### Phase 1: Implementation — STRICTLY SEQUENTIAL 01→02→03
+### Phase 1: Implementation — STRICTLY SEQUENTIAL 01→02→03→04
 
-All three edit internal/voicechild/pipeline.go / omni_leg.go / keys.go —
+All four (04 adds omni_leg.go + keys.go + callstore.go/voice.go touches)
+edit internal/voicechild/pipeline.go / omni_leg.go / keys.go —
 same-package serialization is mandatory (file-disjointness check at
 dispatch: write-target sets intersect; groups encode ORDER not parallelism).
 
@@ -97,8 +110,10 @@ chunk math stays 640B/20ms L16@16k on the splice (C-O6).
 |-----|--------|-------------|-------------|
 | R1 | omni adapter slots in without touching the child pipeline (beyond the seam) | 03/01 strategy switch | grep-seam check + cascade regression goldens |
 | R5 | hosted VAD authoritative; local RMS fallback only; echo/silence seams keep working | 03/02, 03/03 | 00T T3/T4/T5 |
-| O1 | additive keys selectors, byte-identical legacy | 03/01 | keys byte-golden |
+| R9 | (A3) NATIVE turns: hosted speech rides the said-equivalent marker into echo_roster RecordSpoken + AudioActive (no daemon say follows; audio never waits on a loop reply) | 03/02 (prompt frame unchanged) + 03/03 (marker feed) | 00T T5 marker test + 06 native-turn row |
+| O1 | additive keys selectors, byte-identical legacy (omni_key/omni_voice/omni_record_audio, A2/A6) | 03/01 | keys byte-golden |
 | O2 | telemetry surfaces carry the leg | 03/02 INFO lines, 03/03 played edge | log-line assertions + 06 |
+| R11 | (A6) transcript `source` stamping + hosted audio retention default OFF, local default ON preserved | 03/04 | 00T T7 retention/source rows |
 
 ## Completion Tracking Table
 
@@ -108,6 +123,7 @@ chunk math stays 640B/20ms L16@16k on the splice (C-O6).
 | 01-leg-strategy-switch | PENDING | 0 | |
 | 02-prompt-frame-from-hosted-vad | PENDING | 0 | |
 | 03-duck-interrupt-played-edge | PENDING | 0 | |
+| 04-retention-gate | PENDING | 0 | new leaf (A6) |
 
 ## Integration Test Plan
 
@@ -126,6 +142,7 @@ Test leaf: 00T-gate-tests.md.
 | F6 | leg strategy switch + additive keys + byte-identity | 03/01 | keys golden, strategy construct, legacy untouched | cascade suites in 06 regression | PENDING |
 | F7 | hosted finals → last:true prompt frames | 03/02 | fake vad_turn → one last:true frame; turn_confirm interaction pinned | 06 dispatch/transcript rows | PENDING |
 | F8 | duck/interrupt/played edge + RMS demotion + echo feed | 03/03 | interrupt frame/clear, played edge on flush, rms suppressed, RecordSpoken fed | 06 fake-VAD barge-in | PENDING |
+| F17 | audio-retention gate + transcript source stamping (A6) | 03/04 | keys decode, tee-gate on/off, source values, CLI record-dir precedence | 06 retention-off case | PENDING |
 
 ## Frozen Documents
 

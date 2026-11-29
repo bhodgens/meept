@@ -37,18 +37,35 @@ row override like tts_voice" — with zero-values-me-today's-behavior.
 ### What This Leaf Exposes
 
 ```go
-// internal/config (json keys are the C-O2 names minus *_key)
+// internal/config (json keys are the C-O2 names minus *_key; AMENDED by
+// A2/A3/A6: omni_voice follows tts_voice naming; omni_router +
+// omni_router_timeout_ms are the C-O7 router fields; the retention
+// fields below are C-O10)
 type VoiceConfig struct{ ...
-    OmniProvider      string `json:"omni_provider"`        // "" = cascade
+    OmniProvider      string `json:"omni_provider"`        // "" = cascade; "gemini" | "qwen" (A1)
     OmniModel         string `json:"omni_model"`
     OmniInjectMode    string `json:"omni_inject_mode"`     // "paraphrase" (default when omni_provider set) | "verbatim"
-    OmniVoiceID       string `json:"omni_voice_id"`
-    OmniSystemInstr   string `json:"omni_system_instruction"`
+    OmniVoice         string `json:"omni_voice"`           // preset or clone voice id (Q-O1 gate on clone)
+    OmniRouter        string `json:"omni_router"`          // "native"|"director"|"auto" — default "auto" (A3)
+    OmniRouterTimeoutMs int  `json:"omni_router_timeout_ms"` // default 400 (A3)
 }
+// retention (A6): voice.local.record_audio DEFAULT TRUE (preserves the
+// shipped default-on local recording, commit 85bf112bb);
+// voice.hosted.record_audio DEFAULT FALSE. Field homes: LocalConfig
+// (internal/config/schema.go:6659 — verified struct) and the VoiceConfig
+// hosted side; resolution mirrors ResolveProfile row precedence
+// (profile.go:90) + AGENT.md frontmatter voice_audio_retention ""|on|off.
 type EmployeeLegConfig struct{ ...same set as *string/ptr overrides... }
 // internal/voice
 func ResolveOmni(cfg config.VoiceConfig, employeeID string) OmniProfile // row > global; zero ⇒ !OK
+func ResolveAudioRetention(cfg config.VoiceConfig, employeeID, leg string, agentFrontmatter string) bool // C-O10 chain; "" frontmatter = inherit
 ```
+// tasks T1/T2 include the C-O7 router fields (coordinated with 04/03 —
+// if 03 lands first, this leaf only fills gaps; schema.go is the shared
+// hot file — root serializes) AND the A6 retention fields + the dashscope
+// provider row hookup per 00b Q-O7 (models.json5 "dashscope" row style,
+// DASHSCOPE_API_KEY env convention — NO new env invention, same
+// ${ENV} expansion as "google" :581 / "openai" :569).
 
 ### What This Leaf Consumes
 

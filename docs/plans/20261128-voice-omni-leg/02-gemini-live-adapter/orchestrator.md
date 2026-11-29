@@ -7,7 +7,7 @@
 
 - **Role:** Branch
 - **Parent:** ../master.md
-- **Children:** 4 leaves (00T, 01, 02, 03)
+- **Children:** 5 leaves (00T, 01, 02, 03, 04 — 04 added by amendment A4)
 - **Scope:** `internal/voice/omni/gemini`: the first omni.Adapter
   implementing C-O1 against Gemini Live, hermetically gated by a local
   fake Live WS server double.
@@ -45,8 +45,15 @@ No new cross-branch contracts.
 | 01 | 01-adapter-session-lifecycle.md | leaf | 00T VALIDATED | 60K | A-seq |
 | 02 | 02-audio-and-events.md | leaf | 01 | 65K | A-seq |
 | 03 | 03-function-injection.md | leaf | 02 + C-O5 amendment | 70K | A-seq |
+| 04 | 04-session-lifecycle.md | leaf (A4, 2026-11-28) | 03 | 65K | A-seq |
 
-01→02→03 share files gemini.go/gemini_test.go — serialized by design.
+01→02→03→04 share files gemini.go/gemini_test.go — serialized by design.
+PLACEMENT NOTE (amendment A2): the adapter package home is FINALIZED by
+01-omni-core/01 (shared types stay `internal/voice/omni`, child-side
+construction via cmd/meept-voice factories — providers/ vs omni/gemini
+subpackage decided with the import-cycle check). Wherever it lands, the
+gemini adapter is built CHILD-SIDE from the keys line; root arbitrates
+any divergence with branch 05's placement note.
 
 ## Dispatch Protocol
 
@@ -60,8 +67,9 @@ TESTS_VALIDATED.
 
 ### Phase 1: Implementation (sequential within branch — same package files)
 
-01 → review/commit → 02 → review/commit → 03 → review/commit. Each brief:
-frozen wire doc INLINED (the pin table section), contracts, no-commit.
+01 → review/commit → 02 → review/commit → 03 → review/commit → 04 (A4
+lifecycle leaf) → review/commit. Each brief: frozen wire doc INLINED (the
+pin table section), contracts, no-commit.
 
 ### Phase 2: Review and Commit Each Child
 
@@ -98,6 +106,7 @@ re-timers audio.
 | R1 | Gemini Live implements the core interface; slot-in without touching child pipeline | 02/01-03 (gemini pkg only) | 00T fake-adapter + registration tests; Phase-3 dummy-adapter check |
 | R3 | injection mechanics per frozen contract (paraphrase append-text; verbatim chosen mechanism) | 02/03 | 00T T4 table both modes |
 | R5 | hosted VAD turn events + interruption event | 02/02 | 00T T3 scripted VAD/interrupt sequence |
+| C-O8 | (A4) goAway→auto-resume→clientContent-replay fallback; compression on; resumption token retained (2 h validity) | 02/04 | 00T T6-series rows (fake clock); 06 goAway-resume test |
 
 ## Completion Tracking Table
 
@@ -107,6 +116,7 @@ re-timers audio.
 | 01-adapter-session-lifecycle | PENDING | 0 | |
 | 02-audio-and-events | PENDING | 0 | |
 | 03-function-injection | PENDING | 0 | |
+| 04-session-lifecycle | PENDING | 0 | new leaf (A4) |
 
 ## Integration Test Plan
 
@@ -124,6 +134,7 @@ Test leaf: 00T-gate-tests.md.
 | F3 | lifecycle/auth/reconnect | 02/01 | fake setup handshake, bad-key close, bounded retry | via 06 | PENDING |
 | F4 | audio in/out, VAD→events | 02/02 | 16k passthrough, out-rate event, turn_start/end, interrupt flush | via 06 | PENDING |
 | F5 | injection modes | 02/03 | paraphrase clientContent turn; verbatim per C-O5 | via 06 | PENDING |
+| F16 | goAway/resumption/compression (A4) | 02/04 | fake-clock goAway→resume, reject→clientContent replay, compression field pin | 06 goAway-resume test | PENDING |
 
 Delta protocol: on mismatch update lesser artifact; fake-fixture growth
 allowed, assertion weakening not.
@@ -142,6 +153,14 @@ addendum.
 
 ## Notes
 
+- EVENT-NAME ERRATA (amendment A1, 2026-11-28): leaves 01–04 of this
+  branch cite the pre-amendment C-O1 kind names (EventTranscript,
+  EventTurnEnd); the amended master C-O1 re-pins the semantic set
+  (EventInterimTranscript / EventTurnFinal / EventAssistantTranscript +
+  ToolCall/GoAway) and InjectText survives alongside AppendTurn. At
+  dispatch, brief each leaf with the mapping table (Gemini
+  `server_content` fields ⇒ amended kinds); it is an errata addendum, not
+  a leaf rewrite.
 - If C-O5 verdict = hybrid (duck+local TTS), leaf 03 shrinks to the
   "duck control surface" (mute hosted output on command) and the verbatim
   splice lands in 03-child/03 — say so in the tracking note, don't fork

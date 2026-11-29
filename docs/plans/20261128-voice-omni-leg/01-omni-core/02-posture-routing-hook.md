@@ -101,6 +101,17 @@ func resolveOmniLeg(cfg config.Config, employeeID string, sensitiveTurn bool) om
 
 - The "sensitive turn" flag source: the daemon already marks turns
   sensitive for the text lane (llm-routing-quality chain) — reuse that
-  exact signal at keys-emit time (voice turns resolve keys once per call;
-  if call-time sensitivity is later refined mid-call, that's a follow-up
-  issue, not this leaf — record as Discovered issue if found).
+  exact signal at keys-emit time (voice turns resolve keys once per call).
+  AMENDED by A5 (2026-11-28): posture clearance is evaluated AT LEG
+  SELECTION (dialing a hosted omni leg at all) and at DIRECTOR model
+  selection (C-O7) — NOT per spoken turn: hosted models receive
+  continuous realtime_input, so audio cannot be un-streamed once the leg
+  is dialed. The per-call keys-emit evaluation is therefore the correct
+  and only gate point (R10). MID-CALL sensitive-content escalation is an
+  OWNER-OPEN-QUESTION (master §Open Questions: ignore / switch-legs-to-
+  cascade [FUTURE leaf] / hangup-with-notice) — do NOT freeze a policy
+  in this leaf; audio retention stays OFF hosted-side by default (C-O10)
+  as the mitigation of record.
+  If call-time sensitivity is later refined mid-call, that lands as the
+  escalation decision's implementation, not this leaf — record as
+  Discovered issue if found.

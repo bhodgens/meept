@@ -77,3 +77,8 @@ byte-identity guarantee (O1) and the RMS-suppression rule (R5).
 
 - If the hybrid-verbatim C-O5 variant was chosen, T6's verbatim case
   asserts the duck-control call + local-TTS splice ENTRY (splice completeness is 03/03 + 06).
+- Amendment A6 (2026-11-28, pre-dispatch so no freeze broken): gate
+  gains T7 rows — retention-gate decode/gate/source-stamp cases per
+  03/04-retention-gate.md (keys decode omni_record_audio; tee writes
+  nothing when false; transcript `source` values; CLI record-dir
+  precedence). Matrix row F17.

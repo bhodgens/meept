@@ -73,3 +73,9 @@ helper (promote geminitest if branch 02 prepared it).
 
 - Timing budgets generous (local leg already has slow-start margins);
   tighten only with flake data in 01.
+- Amendment A7 (2026-11-28, pre-dispatch so no freeze broken): skeleton
+  manifest gains S6 dual-adapter parity, S7 router (native/director/
+  auto fail-open/ToolCall), S8 goAway-resume (fake clock), S9
+  retention-off (no .raw, transcripts complete) — scenario test names
+  TestOmniDualParity / TestOmniRouter / TestOmniGoAwayResume /
+  TestOmniRetentionOff, bodies filled by 06/02.

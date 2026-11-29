@@ -19,10 +19,16 @@
 
 ## Goal
 
-The vendor-free seam R1 demands: any realtime-omni provider (Gemini Live
-now, OpenAI Realtime later) implements `Session` + registers an `Adapter`;
-the child pipeline consumes only this package. One interface leaf, zero
-vendor imports (gate T2 enforces).
+The vendor-free seam R1 demands (amended by A1 — TWO co-target vendors
+now): any realtime-omni provider (Gemini Live, DashScope Qwen-Omni
+realtime, later OpenAI Realtime) implements `Session` + registers an
+`Adapter`; the child pipeline consumes only this package. The event set
+is SEMANTIC (TurnFinal / InterimTranscript / AssistantTranscript /
+Interrupted / ToolCall / ToolCallCancelled / GoAway / Error per the
+amended master C-O1) — it must NOT presume Gemini's JSON message names;
+each adapter maps its vendor protocol onto the events (the vendor mapping
+tables are frozen in each research doc). One interface leaf, zero vendor
+imports (gate T2 enforces).
 
 ## Context
 
@@ -30,9 +36,24 @@ vendor imports (gate T2 enforces).
   doc comments: `internal/voicechild/providers/providers.go:50` (vendor
   consts + factory error vars), `internal/voiceframe` (stdlib-only shared
   package discipline, AGENTS import pin pattern).
-- The C-O1 type block is verbatim in ../master.md §C-O1 — copy it, add
-  doc comments; do not redesign it mid-leaf (deviations need orchestrator
-  sign-off before writing).
+- The C-O1 type block is verbatim in ../master.md §C-O1 (AMENDED
+  2026-11-28) — copy it, add doc comments; do not redesign it mid-leaf
+  (deviations need orchestrator sign-off before writing).
+- ADAPTER LOCATION (amendment A2 pin): this leaf also FINALIZES the
+  placement statement — `internal/voice/omni` holds SHARED interface
+  types only (importable by child AND daemon, stdlib-only, the
+  internal/voiceframe posture); adapter IMPLEMENTATIONS live CHILD-SIDE
+  (the PCM lanes + resampler seam + clear/gen playback machinery are in
+  the child; a daemon-side adapter would need a new audio IPC lane —
+  master §Architecture ADAPTER LOCATION PIN). Candidate homes:
+  `internal/voicechild/providers/` (STT/TTS factory precedent,
+  providers/stt_deepgram.go:13; import rule: providers imports
+  voicechild, never the reverse — internal/voice/AGENTS.md) vs
+  `cmd/meept-voice` construction closures (main.go:91-103 precedent).
+  THIS leaf states the final choice in the package doc comment with an
+  IMPORT-CYCLE CHECK: `internal/voice/omni` imports nothing outside
+  stdlib; providers/ may import it; cmd/meept-voice may import both. The
+  registry Register/Lookup stays in the core so either home works.
 
 ## Verified Anchors
 
@@ -57,7 +78,7 @@ Path: `internal/voice/omni/omni.go` (+ `registry.go` if you split — max
 
 | Task ID | Objective | Files | Verify command | RED reason | PASS state | Given/When/Then |
 |---------|-----------|-------|----------------|------------|------------|-----------------|
-| T1 | Create package with C-O1 block verbatim + doc comments citing master contract IDs and each field's owner decision (R1-R5) | Create: internal/voice/omni/omni.go | `go build ./internal/voice/omni/` | package does not exist | builds | Given master C-O1; When compiling; Then every exported symbol present with the exact signature |
+| T1 | Create package with the AMENDED C-O1 block verbatim (semantic event set incl. EventTurnFinal/EventAssistantTranscript/EventToolCall/EventToolCallCancelled/EventGoAway, VADMode, ErrUnsupported) + doc comments citing master contract IDs and owner decisions (R1-R5, R6-R10) | Create: internal/voice/omni/omni.go | `go build ./internal/voice/omni/` | package does not exist | builds | Given master C-O1; When compiling; Then every exported symbol present with the exact signature |
 | T2 | Registry: map[string]Adapter guarded by a mutex, Register panics on dup (init-time), Lookup returns (Adapter, bool); no goroutines | Create: internal/voice/omni/registry.go | `go test ./internal/voice/omni/ -run TestRegistry -count=1` | undefined Register | PASS | Given two adapters named "a","b"; When Lookup("a"); Then only "a" returned |
 | T3 | Confirm gate tests green incl. import whitelist + conformance pin | Test: (existing 00T files) | `go test ./internal/voice/omni/ -count=1` | — | all PASS | Given committed gate suite; When run; Then GREEN with zero gate-test diffs |
 
@@ -85,6 +106,11 @@ Path: `internal/voice/omni/omni.go` (+ `registry.go` if you split — max
 
 ## Notes
 
-- The Gemini adapter (branch 02) sends audio out at 24k by expectation;
+- The Gemini adapter (branch 02) and the Qwen adapter (branch 05, A1)
+  each report their own native output rate via `NegotiatedOutputRate`
+  (Gemini 24k doc-confirmed; qwen rate frozen by 00b Q-O3); the
   `NegotiatedOutputRate` exists so the child resamples by fact, never by
-  assumption — keep the doc comment that says so.
+  assumption — keep the doc comment that says so. SendAudio takes the
+  child's native 16k framing and the ADAPTER resamples vendor-side (A1).
+- The placement decision (A2) is part of this leaf's deliverable doc
+  comment: name the chosen adapter home and the import-cycle check.
