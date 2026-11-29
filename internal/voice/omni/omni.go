@@ -172,3 +172,17 @@ type Adapter interface {
 	// NewSession constructs a fresh Session.
 	NewSession() (Session, error)
 }
+
+// EventSource is the OPTIONAL event-delivery capability a Session
+// exposes (orchestrator gate-review delta 2026-11-29, branch 02/00T
+// finding): C-O1's method set carries no accessor, so callers probe the
+// narrow interface (the repo's rumbleFlusher idiom — a type assert,
+// never a compile dependency). The channel delivers C-O1 events until
+// Close; it must never be nil after a successful Connect (the gate pins
+// this). Consumers: the child omni leg pump (branch 03) and the e2e
+// suites (branch 06). Adapters that deliver events by callback instead
+// of channel simply do not implement EventSource; the seam stays
+// optional by contract.
+type EventSource interface {
+	Events() <-chan Event
+}
