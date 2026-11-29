@@ -572,6 +572,12 @@ func WireVoice(ctx context.Context, deps WireVoiceDeps) (*VoiceWiring, error) {
 		Codec:     telnyx.DefaultCodec,
 	}, tel, spawn)
 
+	// streamReplyLiveSlot hands the runner the live stream_reply resolver;
+	// WireVoice arms it against w's cfgLive snapshot AFTER w is constructed
+	// (same late-arm pattern as phoneHold / callerSlot). No call can reach
+	// a runner before WireVoice returns, so the arm is always visible.
+	streamReplyLiveSlot := &streamReplyLiveSlot{}
+
 	// -- 5. Employee stack (leaf 12): call store + binding + goal hold.
 	// The voice dir must exist before the sqlite store opens calls.db.
 	if err := os.MkdirAll(config.MeeptPath("voice"), 0o755); err != nil {
@@ -609,6 +615,8 @@ func WireVoice(ctx context.Context, deps WireVoiceDeps) (*VoiceWiring, error) {
 		},
 		// CT4: nil/absent stream_reply resolves ON at resolution time.
 		StreamReply: cfg.StreamReply,
+		// late-armed live resolver over w.currentVoiceCfg (armed below).
+		streamReplyLiveSlot: streamReplyLiveSlot,
 		// Bughunt H4/S-3: the same jail mint components.go passes — the
 		// manager arms at loop construction and the runner re-checks.
 		FenceFactory: deps.FenceFactory,
@@ -759,6 +767,15 @@ func WireVoice(ctx context.Context, deps WireVoiceDeps) (*VoiceWiring, error) {
 			Logger:             vlog.With("sub", "voice-plain"),
 		},
 	}
+	// Arm the runner's live stream_reply resolver against w's LIVE [voice]
+	// snapshot (the same currentVoiceCfg the keys frame / clip identity /
+	// lane pools read). An operator toggle via daemon.reloaded reaches the
+	// NEXT voice turn without a restart; the P1 supervisor disqualifier is
+	// applied separately by both the gate and the runner.
+	streamReplyLiveSlot.arm(func() bool {
+		vc := w.currentVoiceCfg()
+		return vc.StreamReply == nil || *vc.StreamReply
+	})
 	// The phone seam is an interface field; assigning a nil *Client here
 	// would leave a non-nil interface wrapping a nil pointer (typed-nil
 	// trap). Set it only when the phone leg actually armed so the
@@ -1214,14 +1231,19 @@ func (w *VoiceWiring) routeFrame(f voice.Frame) {
 			Turns:      turnRunnerFor(w.Employee.Binding, w.Employee.gates, inst),
 			// CT5 streaming gate (branch 02): create a fresh per-turn
 			// sink on the talk loop's turn ctx when stream_reply is on
-			// AND the supervisor is off (matrix P1). The turn runner
-			// reads that same sink from the ctx to install the agent
-			// delta callback. Both flags resolve per call from config;
-			// supervisor on / stream_reply false keeps the legacy path.
-			StreamEnabled: func(voice.Instance) bool {
-				on := w.cfg.StreamReply == nil || *w.cfg.StreamReply
-				return on && !w.cfg.SupervisorEnabled
-			},
+			// AND the supervisor is off (matrix P1, master.md:384). The
+			// turn runner reads that same sink from the ctx to install
+			// the agent delta callback.
+			//
+			// LIVE CONFIG (this fix): read the daemon.reloaded [voice]
+			// snapshot via currentVoiceCfg, NOT the frozen construction
+			// value. Both flags resolve PER CALL from the live snapshot,
+			// so an operator toggling stream_reply / supervisor_enabled
+			// takes effect on the NEXT call without a daemon restart.
+			// Nil-safe (nil pointer resolves ON). The supervisor
+			// disqualifier is UNCHANGED — supervisor on keeps the legacy
+			// per-sentence-gated path (P1), never streamed sentences.
+			StreamEnabled: w.streamEnabledForCall,
 			// CT7 P2: install the SPOKEN-lane guard pre-check that internal/
 			// voice cannot import on its own (voice must not import agent).
 			// The predicate is agent.SpokenReplyViolation — the SAME detector
@@ -1295,7 +1317,12 @@ func (w *VoiceWiring) routeFrame(f voice.Frame) {
 			// — splitting into separate TTS requests made qwen3 read each
 			// sentence flat with 400-760 ms artificial gaps). When the
 			// supervisor IS enabled the per-sentence path is mandatory.
-			ConnectSentences: !w.cfg.SupervisorEnabled,
+			// LIVE CONFIG (this fix): resolve from the daemon.reloaded
+			// snapshot (same as clipIdent above) so a supervisor toggle
+			// takes effect on the next call setup without a restart. The
+			// P1 posture is unchanged — supervisor on still forces the
+			// per-sentence path.
+			ConnectSentences: w.connectSentencesForCall(),
 			// FragmentClarify: speak this line instead of coldly running
 			// the LLM turn when the caller trailed off into an unfinished
 			// fragment (dispatched after fragment_confirm_ms with no
@@ -1515,6 +1542,24 @@ func (w *VoiceWiring) routeFrame(f voice.Frame) {
 			w.logger.Warn("voice wiring: talk loop frame queue full", "ccid", f.CallID, "event", f.Event)
 		}
 	}
+}
+
+// streamEnabledForCall is the CT5 streaming gate (matrix P1). It reads the
+// LIVE [voice] snapshot so daemon.reloaded toggles take effect on the next
+// call without a restart. The supervisor disqualifier is DELIBERATE and
+// frozen (plan master.md:384): supervisor_enabled=true → stream inert,
+// regardless of stream_reply. nil StreamReply resolves ON (CT4).
+func (w *VoiceWiring) streamEnabledForCall(_ voice.Instance) bool {
+	vcfg := w.currentVoiceCfg()
+	on := vcfg.StreamReply == nil || *vcfg.StreamReply
+	return on && !vcfg.SupervisorEnabled
+}
+
+// connectSentencesForCall is the CT7 connected-utterance gate: a reply is
+// ONE utterance only while the supervisor is OFF. Also live-reload driven;
+// supervisor on still forces the per-sentence path (P1).
+func (w *VoiceWiring) connectSentencesForCall() bool {
+	return !w.currentVoiceCfg().SupervisorEnabled
 }
 
 // sessionFor resolves the bound meept session for a call. The binding owns

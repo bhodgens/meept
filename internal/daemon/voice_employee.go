@@ -52,6 +52,12 @@ var TopicVoiceCallProgress = bus.NewTopic[voice.ProgressEvent]("voice.call.progr
 type VoiceEmployeeWiring struct {
 	Binding *voice.Binding
 
+	// streamRunner is the SAME *loopTurnRunner installed in Binding's
+	// turn seam. Retained so the daemon-side live-reload pin can assert
+	// the runner's live stream_reply resolver is armed by WireVoice,
+	// without adding an accessor to internal/voice.
+	streamRunner *loopTurnRunner
+
 	// storePath is the calls.db path (kept for the Stop-path pin test
 	// and diagnostics; the store handle itself stays unexported).
 	storePath string
@@ -159,9 +165,59 @@ type VoiceEmployeeDeps struct {
 	// (off-by-absence, D1 posture same as MomentResolver).
 	GuidedIntakePromptFor func(employeeID string) string
 
-	// StreamReply is the resolved voice.stream_reply flag (branch 02
-	// CT4): nil = default ON; explicit false = legacy post-completion path.
+	// StreamReply is the construction-time voice.stream_reply flag (branch
+	// 02 CT4): nil = default ON; explicit false = legacy post-completion
+	// path. Kept for the standalone (non-WireVoice) constructor; the
+	// production WireVoice path instead arms StreamReplyLive so an operator
+	// toggle takes effect on the next turn without a daemon restart.
 	StreamReply *bool
+
+	// StreamReplyLive is the OPTIONAL live-resolution seam for
+	// voice.stream_reply. When non-nil it is consulted per turn by the
+	// runner (nil-safe fallback to StreamReply), so a daemon.reloaded
+	// republish of the [voice] snapshot (cfgLive) reaches the runner just
+	// as it already reaches the keys frame / clip identity / lane pools.
+	// Nil keeps standalone callers and the gate-test rig byte-identical.
+	StreamReplyLive func() bool
+
+	// streamReplyLiveSlot is a late-armed handoff for the live resolver:
+	// WireVoice builds the employee stack BEFORE the VoiceWiring struct
+	// exists, so it passes slot.isOn here and fills slot.resolve with a
+	// closure over w right after w is constructed (same pattern as
+	// phoneHold / callerSlot). No call can reach the runner before WireVoice
+	// returns, so the late arm is always visible at turn time.
+	streamReplyLiveSlot *streamReplyLiveSlot
+}
+
+// streamReplyLiveSlot hands the production stream_reply live resolver to the
+// employee runner, which is built before the VoiceWiring struct exists.
+// resolve is nil until WireVoice arms it; isOn reads it through a mutex so
+// the late arm is race-free against turn-time reads.
+type streamReplyLiveSlot struct {
+	mu      sync.Mutex
+	resolve func() bool
+}
+
+func (s *streamReplyLiveSlot) isOn() bool {
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	fn := s.resolve
+	s.mu.Unlock()
+	if fn == nil {
+		return false
+	}
+	return fn()
+}
+
+func (s *streamReplyLiveSlot) arm(fn func() bool) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.resolve = fn
+	s.mu.Unlock()
 }
 
 // sessionStoreAdapter adapts session.Store onto voice.SessionStore via
@@ -257,7 +313,14 @@ type loopTurnRunner struct {
 	// nil config resolves ON; an explicit false keeps the legacy post-
 	// completion path. Threaded at construction by WireVoiceEmployee; the
 	// F6 gate test sets it directly. Name is frozen by the gate test.
-	streamReply bool
+	//
+	// On the production WireVoice path a live resolver (streamReplyLive)
+	// is ALSO armed and consulted per turn, so a daemon.reloaded voice
+	// toggle reaches the next turn without rebuilding the employee stack.
+	// This field stays the construction-time fallback for standalone
+	// runners and the gate-test rig.
+	streamReply     bool
+	streamReplyLive func() bool
 	// employees resolves the bound employee's definition. Nil degrades to
 	// the legacy template-persona behavior (documented posture, same as
 	// the Hold seam).
@@ -708,6 +771,18 @@ func loopHasFenceStage(loop *agent.AgentLoop) bool {
 	return checker.FenceStageSet()
 }
 
+// streamEnabledForTurn resolves voice.stream_reply for THIS turn. The live
+// resolver (armed only on the production WireVoice path) reads the
+// daemon.reloaded [voice] snapshot; nil/absent resolves ON (CT4), explicit
+// false is the legacy path. Hand-built runners with no live seam fall back
+// to the frozen construction-time streamReply, byte-identical to before.
+func (r *loopTurnRunner) streamEnabledForTurn() bool {
+	if r.streamReplyLive != nil {
+		return r.streamReplyLive()
+	}
+	return r.streamReply
+}
+
 // Run implements voice.TurnRunner.
 func (r *loopTurnRunner) Run(ctx context.Context, sess voice.SessionHandle, prompt string) (string, error) {
 	loop, err := r.mgr.GetOrCreateWired(sess.ID, r.workingDir, r.template)
@@ -854,7 +929,7 @@ func (r *loopTurnRunner) Run(ctx context.Context, sess voice.SessionHandle, prom
 	// The sink rides the turn ctx so the talk loop can drain it concurrently,
 	// and the loop's delta callback feeds it assistant TEXT only. Close()
 	// flushes any unterminated tail when the turn ends.
-	if r.streamReply {
+	if r.streamEnabledForTurn() {
 		// The talk loop creates the per-turn sink on the ctx it passes to
 		// Turns.Run (context values flow DOWN only). Reuse THAT sink so the
 		// deltas this callback feeds are the sentences that loop drains.
@@ -1026,30 +1101,49 @@ func WireVoiceEmployee(deps VoiceEmployeeDeps) (*VoiceEmployeeWiring, error) {
 	}
 
 	progressFn := busProgressPublisher(deps.Bus, logger.With("component", "voice-progress"))
+	// The production live resolver comes from the late-armed slot (the
+	// VoiceWiring struct does not exist yet when the employee stack is
+	// built). A direct caller may supply StreamReplyLive instead. The
+	// frozen value remains the fallback when neither is armed.
+	streamReplyLive := deps.StreamReplyLive
+	if deps.streamReplyLiveSlot != nil {
+		streamReplyLive = deps.streamReplyLiveSlot.isOn
+	}
+	streamRunner := &loopTurnRunner{
+		mgr:        deps.LoopManager,
+		template:   deps.TemplateLoop,
+		workingDir: deps.WorkingDir,
+		sessions:   deps.Sessions,
+		employees:  deps.Employees,
+		logger:     logger.With("component", "voice-turns"),
+		// CT4: nil (absent) resolves ON; explicit false is legacy.
+		// STREAMING GATE POSTURE (P1, plan master.md:384): the talk
+		// loop's StreamEnabled AND this runner both disqualify when the
+		// supervisor is enabled — supervisor=true keeps the per-sentence-
+		// gated post-completion flow regardless of stream_reply. That is
+		// deliberate; do NOT flip it here. The live resolver only makes
+		// the SAME gate read the daemon.reloaded [voice] snapshot so an
+		// operator toggle reaches the next turn without a restart.
+		// WireVoice arms the slot against its live snapshot; standalone
+		// callers leave it nil and keep the frozen value above.
+		streamReply:     deps.StreamReply == nil || *deps.StreamReply,
+		streamReplyLive: streamReplyLive,
+		// Moment renderer seam (awareness leaf 01/02): resolved per bound
+		// employee id at turn time on the session clone.
+		momentResolver: deps.MomentResolver,
+		schedulerTZ:    deps.SchedulerTZ,
+		// Guided intake prompt seam (leaf 05): resolved per bound
+		// employee id; empty = no extension.
+		guidedIntakePromptFor: deps.GuidedIntakePromptFor,
+		// Bughunt H4/S-3: the manager arms the jail itself when this
+		// factory is wired; the runner passes it through so the arm
+		// never depends on components.go wiring order.
+		fenceFactory: deps.FenceFactory,
+	}
 	binding, err := voice.NewBinding(voice.BindingDeps{
 		Calls:    store,
 		Sessions: sessionStoreAdapter{store: deps.Sessions},
-		Turns: &loopTurnRunner{
-			mgr:        deps.LoopManager,
-			template:   deps.TemplateLoop,
-			workingDir: deps.WorkingDir,
-			sessions:   deps.Sessions,
-			employees:  deps.Employees,
-			logger:     logger.With("component", "voice-turns"),
-			// CT4: nil (absent) resolves ON; explicit false is legacy.
-			streamReply: deps.StreamReply == nil || *deps.StreamReply,
-			// Moment renderer seam (awareness leaf 01/02): resolved per bound
-			// employee id at turn time on the session clone.
-			momentResolver: deps.MomentResolver,
-			schedulerTZ:    deps.SchedulerTZ,
-			// Guided intake prompt seam (leaf 05): resolved per bound
-			// employee id; empty = no extension.
-			guidedIntakePromptFor: deps.GuidedIntakePromptFor,
-			// Bughunt H4/S-3: the manager arms the jail itself when this
-			// factory is wired; the runner passes it through so the arm
-			// never depends on components.go wiring order.
-			fenceFactory: deps.FenceFactory,
-		},
+		Turns:    streamRunner,
 		Progress: progressPublisherFunc(progressFn),
 		Logger:   logger.With("component", "voice-binding"),
 	})
@@ -1060,6 +1154,7 @@ func WireVoiceEmployee(deps VoiceEmployeeDeps) (*VoiceEmployeeWiring, error) {
 
 	w := &VoiceEmployeeWiring{
 		Binding:       binding,
+		streamRunner:  streamRunner,
 		store:         store,
 		storePath:     deps.CallStorePath,
 		bus:           deps.Bus,
