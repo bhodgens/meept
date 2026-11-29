@@ -386,15 +386,18 @@ func (w *VoiceWiring) voiceSecret(name string) string {
 // resolver, or an unresolvable ref all leave the cascade leg untouched
 // — an unselected omni leg must never break the call.
 func (w *VoiceWiring) resolveOmniLeg(ccid, employeeID, turnText string, kw *keysWire) {
-	// NOTE (A9): the per-employee omni MODEL config source (which row
-	// supplies vendor/model/voice/inject_mode/system_instruction) is
-	// leaf 04/02's deliverable. Until then omniModelRef defaults to nil
-	// (no ref = no omni leg = cascade); the injectable seam lets the
-	// posture gate exercise the full admission path (orchestrator delta
-	// 2026-11-29: gate arms for populated outcomes arm THIS leaf).
-	var omniRef string
+	// The per-employee omni MODEL config source (leaf 04/02): the
+	// injectable omniModelRef seam, whose REAL default resolves
+	// voice.OmniModelRef over the LIVE [voice] snapshot (employee_leg
+	// row > global omni_provider/omni_model; "" = no omni leg =
+	// cascade, byte-identical legacy). The seam stays injectable so
+	// the committed posture gate arms its fixture registry without a
+	// config file (orchestrator delta 2026-11-29).
+	omniRef := ""
 	if w.omniModelRef != nil {
 		omniRef = w.omniModelRef(ccid, employeeID)
+	} else {
+		omniRef = voice.OmniModelRef(w.currentVoiceCfg(), employeeID)
 	}
 	if omniRef == "" {
 		return
@@ -419,6 +422,15 @@ func (w *VoiceWiring) resolveOmniLeg(ccid, employeeID, turnText string, kw *keys
 	kw.OmniVendor = mc.ProviderID
 	kw.OmniModel = mc.ModelID
 	kw.OmniBaseURL = mc.BaseURL
+	// C-O10 (A6/A8): the resolved hosted raw-audio retention rides the
+	// ADMITTED leg only (the posture-skipped line stays all-zero —
+	// the gate pins omni_record_audio absent on a skipped leg). The
+	// AGENT.md voice_audio_retention frontmatter override rides the
+	// helper's agentFrontmatter parameter — "" here (the definition
+	// field's own lane wires the lookup; the employee_leg row and the
+	// voice.hosted.record_audio global both resolve inside).
+	kw.OmniRecordAudio = voice.ResolveAudioRetention(
+		w.currentVoiceCfg(), employeeID, voice.LegPhone, "")
 	// The key rides ONLY the admitted leg — never the skipped one
 	// (R4: a posture-skipped omni leg must emit NO key material).
 	if w.broker != nil {

@@ -109,3 +109,67 @@ func ResolveOmniMode(cfg config.VoiceConfig, employeeID, perTurn string) string 
 	}
 	return ResolveOmni(cfg, employeeID).InjectMode
 }
+
+// OmniModelRef builds the models.json5 model ref the daemon's omni keys
+// resolution consults (the REAL config source behind the wiring's
+// injectable omniModelRef seam — voice-omni-leg leaf 04/02): the
+// employee_leg row's provider/model (row override first, the ResolveOmni
+// chain shape), else the global [voice] omni_provider/omni_model.
+// Returns "" when unset (the seam's no-ref = cascade contract, byte-
+// identical legacy). The REF format is "provider/model" — exactly what
+// llm.ResolveModelRef parses — so a global omni_provider without an
+// omni_model resolves only when the provider row names the model
+// itself; otherwise "" (cascade, fail-soft).
+func OmniModelRef(cfg config.VoiceConfig, employeeID string) string {
+	provider, model := cfg.OmniProvider, cfg.OmniModel
+	if entry := employeeEntry(cfg, employeeID); entry != nil {
+		provider = firstNonEmpty(entry.OmniProvider, provider)
+		model = firstNonEmpty(entry.OmniModel, model)
+	}
+	if provider == "" {
+		return ""
+	}
+	if model == "" {
+		return ""
+	}
+	return provider + "/" + model
+}
+
+// ResolveAudioRetention resolves ONE call's C-O10 raw-audio retention
+// (plan 20261128-voice-omni-leg A6) in the ResolveProfile
+// row-precedence shape (profile.go:90): the agentFrontmatter override
+// (AGENT.md voice_audio_retention, "" = inherit) > the employee_leg row
+// (voice_audio_retention, "" = inherit) > the leg's global block. Leg
+// selection: leg == LegLocal reads voice.local.record_audio (DEFAULT
+// TRUE, preserving commit 85bf112bb); every hosted leg (phone/signal/
+// omni/link) reads voice.hosted.record_audio (DEFAULT FALSE). The
+// resolved boolean gates AUDIO FILES ONLY — text transcripts (C-O9)
+// stay unconditional. "on"/"off" overrides win at both override
+// layers; an unknown frontmatter value is a load-time validation error
+// (config.ValidateVoiceOmni), so here it inherits (fail-soft to the
+// block default, never a panic on a hand-built config). Pure config
+// read: the daemon resolves once per call at the keys/recorder sites.
+func ResolveAudioRetention(cfg config.VoiceConfig, employeeID, leg, agentFrontmatter string) bool {
+	global := cfg.Hosted.RecordAudio
+	if leg == LegLocal {
+		global = cfg.Local.RecordAudio
+	}
+	override := func(s string) (bool, bool) {
+		switch s {
+		case config.VoiceRetentionOn:
+			return true, true
+		case config.VoiceRetentionOff:
+			return false, true
+		}
+		return false, false
+	}
+	if v, ok := override(agentFrontmatter); ok {
+		return v
+	}
+	if entry := employeeEntry(cfg, employeeID); entry != nil {
+		if v, ok := override(entry.VoiceAudioRetention); ok {
+			return v
+		}
+	}
+	return global
+}

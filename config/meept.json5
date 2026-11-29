@@ -1511,7 +1511,12 @@
       "tts_model": "",                      // local-leg TTS model; empty = voice.tts_model
       "tts_voice": "",                      // local-leg TTS voice; empty = voice.tts_voice
       "barge_in_rms": 3000,                 // s16 RMS threshold for local-leg barge-in; raise if the agent never interrupts (TV trips it), lower if you must shout; per-employee override: employee_leg[].barge_in_rms
-      "name": ""                            // session label; empty = hostname
+      "name": "",                            // session label; empty = hostname
+      "record_audio": true                   // C-O10 (plan 20261128-voice-omni-leg): the shipped default-on local CLI recording (--record/--no-record flags still win); false suppresses the default voice_recordings dir
+    },
+    // ---- hosted raw-audio retention (C-O10/A6): raw call audio (phone/signal/omni) is NOT retained by default; text transcripts stay unconditional ----
+    "hosted": {
+      "record_audio": false                  // retain hosted-leg raw call audio as .raw files; per-employee override: employee_leg[].voice_audio_retention ("on"/"off")
     },
     "employee_leg": [
       {                       // the secretary's phone calls run guided intake

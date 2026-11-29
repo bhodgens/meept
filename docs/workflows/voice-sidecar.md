@@ -644,6 +644,35 @@ Proposed keys, all under `voice`:
 - `reorder_window_frames` - int, default 10
 - `reorder_gap_ms` - int, default 60
 
+### Omni-leg selectors (plan 20261128-voice-omni-leg, C-O2/C-O10)
+
+The hosted omni leg (Gemini Live / Qwen-Omni realtime) is config, all
+additive: zero values keep the call on the cascade leg (stt+tts)
+byte-identically.
+
+- `omni_provider` / `omni_model` - the hosted vendor + model
+  (`gemini` | `qwen`). The REAL leg selection resolves a
+  `provider/model` ref through the same models.json5 registry the text
+  lane uses (bundled rows: `google/gemini-3.8-live`,
+  `dashscope/qwen3.8-omni-flash-realtime` — the dashscope row carries
+  `${DASHSCOPE_API_KEY}` and needs the workspace-specific realtime base
+  URL set in the user overlay per deployment), then posture-checks it:
+  a sensitive turn only dials a `data_posture: "private"` model. An
+  unset or unresolvable ref = cascade, never a call failure.
+- `omni_inject_mode` - default director-reply inject mode
+  (`paraphrase` | `verbatim`, default paraphrase when an omni leg is
+  selected); `employee_leg[].omni_inject_mode` overrides per employee;
+  a per-turn value (the loop's reply-scoped seam, voice.ResolveOmniMode)
+  beats both.
+- `omni_voice`, `omni_router` (`native|director|auto`, default auto),
+  `omni_router_timeout_ms` (default 400) - the hosted voice, the C-O7
+  floor policy, and its classifier budget.
+- `hosted.record_audio` (default **false**) / `local.record_audio`
+  (default **true**) - C-O10 raw-audio retention; per-employee
+  `voice_audio_retention` (`""|on|off`) overrides. The resolved value
+  rides the keys line as `omni_record_audio`; text transcripts stay
+  unconditional.
+
 ### Latency and endpointing tuning knobs (opt-in, plan 20261118-voice-tts-stt-optimizations)
 
 All under `voice`, global-only (no `employee_leg` override), and additive:
