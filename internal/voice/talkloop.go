@@ -311,6 +311,15 @@ type TalkDeps struct {
 	// scope rule forbids I/O here anyway - the daemon adapter only appends
 	// to the in-process TelemetryRing).
 	OnEvent func(ccid string, in EventInput) uint64
+
+	// CheckSpokenText is the OPTIONAL spoken-guard seam (branch 02, CT7
+	// P2; 02/03 owns the guard pre-check + daemon installation). This
+	// leaf declares the FIELD ONLY so the committed gate tests compile:
+	// returning true means the text violates the spoken-lane guard.
+	// Nil (default) = the guard is absent. This leaf never consults it —
+	// streamed sentences bypass supervisor checks by the off-matrix (P1)
+	// and the guard stop-and-fallback logic lands in 02/03.
+	CheckSpokenText func(text string) bool
 }
 
 // pipeline is one prompt's draft-to-speech state: the generation and turn
@@ -804,6 +813,25 @@ func (t *TalkLoop) say(ccid, text string, last bool) error {
 	return t.sayClip(ccid, text, "", last)
 }
 
+// streamMeta carries the CT8 additive frame fields for one streamed say.
+// The variadic parameter on sayClip keeps every legacy call site identical
+// (zero value = fields omitted on the wire).
+type streamMeta struct {
+	seq   int
+	llmMs int64
+}
+
+// sayStream speaks one streamed sentence (branch 02, CT8). It delegates
+// through sayClip — the single-audible choke — so RecordSpoken and the
+// event/telemetry path stay in one place. Live synth only: no clip key,
+// since streamed lines are fresh model output. Unlike sayScripted, it does
+// NOT call RecordSpokenLine: a reply's transcript home is binding.Run's
+// full-reply row (CT7 P4), so a row per streamed sentence would double-row
+// the answer and break the "transcript/history unchanged" invariant.
+func (t *TalkLoop) sayStream(ccid, text string, last bool, meta streamMeta) error {
+	return t.sayClip(ccid, text, "", last, meta)
+}
+
 // sayScripted sends one SCRIPTED (filler-class) line — greeting, filler,
 // silence nudge, fragment clarify, fallback, farewell — and on a
 // successful send routes the text through the optional RecordSpokenLine
@@ -834,14 +862,20 @@ func (t *TalkLoop) sayScripted(ccid, text, clipID string, last bool) error {
 // CONTRACT, 2026-11-11): say delegates here; every new say variant MUST
 // too. RecordSpoken runs only on a successful send (a frame that never
 // left the daemon produced no room audio, so it must not gate anything).
-func (t *TalkLoop) sayClip(ccid, text, clipID string, last bool) error {
+func (t *TalkLoop) sayClip(ccid, text, clipID string, last bool, stream ...streamMeta) error {
 	lastFlag := last
+	var meta streamMeta
+	if len(stream) > 0 {
+		meta = stream[0]
+	}
 	err := t.deps.Send(Frame{
-		CallID: ccid,
-		Event:  EventSay,
-		Text:   text,
-		Last:   &lastFlag,
-		ClipID: clipID,
+		CallID:    ccid,
+		Event:     EventSay,
+		Text:      text,
+		Last:      &lastFlag,
+		ClipID:    clipID,
+		StreamSeq: meta.seq,
+		LLMMs:     meta.llmMs,
 	})
 	// CROSS-CALL ECHO CONTRACT (2026-11-11): say is the single choke for
 	// ALL agent speech (greeting, filler, replies, fallback, fragment
@@ -1177,11 +1211,12 @@ func (t *TalkLoop) Run(ctx context.Context, call Instance) error {
 	flushTurnEnd := func(ccid string) {
 		t.interruptMu.Lock()
 		p := t.cur
-		t.interruptMu.Unlock()
 		if p == nil || p.turnEnded {
+			t.interruptMu.Unlock()
 			return
 		}
 		p.turnEnded = true
+		t.interruptMu.Unlock()
 		if err := t.say(ccid, "", true); err != nil {
 			t.log.Warn("voice talk loop: final flush send failed", "ccid", ccid, "error", err)
 		}
@@ -1627,6 +1662,21 @@ func (t *TalkLoop) spawnPipeline(ctx context.Context, call Instance, prompt, fil
 		}
 	}
 
+	// LLM -> TTS sentence streaming (branch 02, F7/F8/F10): when the
+	// turn ctx carries a sink (stream_reply on, supervisor off by the
+	// matrix), drain it concurrently with Turns.Run and speak each
+	// completed sentence while the model is still generating. With no
+	// sink the whole block is inert and the code below is byte-identical
+	// to today's path (F8 golden pins).
+	sink := StreamSinkFrom(turnCtx)
+	var spoken *streamedSpeech
+	var streamDone chan struct{}
+	if sink != nil {
+		spoken = &streamedSpeech{}
+		streamDone = make(chan struct{})
+		go t.streamSayTurn(ccid, p, turnCtx, sink, dispatchedAt, spoken, streamDone)
+	}
+
 	go func() {
 		// Fragment-clarify (voice.fragment_clarify): if the caller
 		// trailed off into an unfinished fragment (whisper cut it
@@ -1668,6 +1718,19 @@ func (t *TalkLoop) spawnPipeline(ctx context.Context, call Instance, prompt, fil
 		}
 		// The turn itself: run AFTER the pipeline is registered so an
 		// interrupt racing the spawn still bumps past this gen.
+		var finishOnce sync.Once
+		finishStream := func() {
+			if sink == nil {
+				return
+			}
+			finishOnce.Do(func() {
+				// Flush any unterminated tail on every exit path so
+				// the streamer never parks on NextSentence.
+				sink.Close()
+				<-streamDone
+			})
+		}
+		defer finishStream()
 		reply, err := t.deps.Turns.Run(turnCtx, t.deps.SessionFor(call), prompt)
 		if err != nil {
 			if turnCtx.Err() != nil {
@@ -1689,6 +1752,31 @@ func (t *TalkLoop) spawnPipeline(ctx context.Context, call Instance, prompt, fil
 		t.interruptMu.Lock()
 		p.replyText = reply
 		t.interruptMu.Unlock()
+		if sink != nil {
+			// Reconciliation: the streamed prefix + the authoritative
+			// remainder must equal the full reply exactly once. Drain
+			// the sink and wait for the streamer so no sentence is
+			// spoken twice; then feed only the unspoken tail through
+			// the existing ConnectSentences completion shape. When
+			// nothing remains, flushTurnEnd's empty last:true marker
+			// ends the turn (exactly one final on every path).
+			finishStream()
+			if t.checkStale(p, turnCtx) {
+				return
+			}
+			remainder := streamRemainder(reply, spoken.spoken())
+			if remainder != "" {
+				for _, u := range splitRunesCapped(remainder, maxSentenceRunes*3) {
+					select {
+					case p.checks <- verdict{sentence: u, allowed: true, final: true}:
+					case <-turnCtx.Done():
+						return
+					}
+				}
+			}
+			close(p.checks)
+			return
+		}
 		// Connected-utterance path (ConnectSentences, wired for a disabled
 		// supervisor gate): the per-sentence split exists ONLY so the
 		// supervisor can check each sentence. With no gate to satisfy, sort
@@ -2031,10 +2119,111 @@ func wordCount(text string) int {
 	return len(strings.Fields(text))
 }
 
-// splitFirstSentence returns (first, rest): the leading sentence (ending at
-// the first terminal '.?!' or newline) and everything after it, both
-// trimmed. Used by the fast-first-audio connected-utterance path so the
-// opener can synthesize and play while the remainder generates.
+// streamedSpeech records the sentences a turn's streamer actually spoke.
+// The completion path reads it only after the streamer's done channel
+// closes, so no text can be re-spoken or lost during reconciliation.
+type streamedSpeech struct {
+	mu   sync.Mutex
+	text strings.Builder
+	seq  int
+}
+
+// nextSeq reserves the next 1..N ordinal for a streamed sentence. It is
+// called before the send so the frame carries the right seq; the text itself
+// is recorded only after a successful send (see streamSayTurn).
+func (s *streamedSpeech) nextSeq() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.seq++
+	return s.seq
+}
+
+func (s *streamedSpeech) record(sentence string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.text.WriteString(sentence)
+}
+
+func (s *streamedSpeech) spoken() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.text.String()
+}
+
+// streamRemainder returns the not-yet-spoken suffix of the authoritative
+// reply after the streamed prefix, compared whitespace-normalized. When the
+// streams diverged (a guard rewrite landed in 02/03, or the delta feed and
+// final reply disagree) it returns "" — never re-speak text already aired.
+func streamRemainder(reply, spoken string) string {
+	r, s := strings.Fields(reply), strings.Fields(spoken)
+	if len(s) >= len(r) {
+		return ""
+	}
+	for i := range s {
+		if s[i] != r[i] {
+			return ""
+		}
+	}
+	return strings.Join(r[len(s):], " ")
+}
+
+// streamSayTurn drains a turn's StreamSink concurrently with Turns.Run,
+// speaking each completed sentence through sayClip (the single audible
+// choke). It bypasses supervisor checks by the off-matrix (P1: supervisor
+// off when streaming is eligible), but respects checkStale/gen fencing so
+// an interrupt or a newer prompt kills emission silently. The turn-final
+// last=true is owned by the completion path (flushTurnEnd / remainder), so
+// every streamed sentence here is non-final.
+func (t *TalkLoop) streamSayTurn(ccid string, p *pipeline, turnCtx context.Context, sink *StreamSink, dispatchedAt time.Time, spoken *streamedSpeech, done chan<- struct{}) {
+	defer close(done)
+	for {
+		if t.checkStale(p, turnCtx) {
+			return
+		}
+		sentence, ok := sink.NextSentence(turnCtx)
+		if !ok {
+			return
+		}
+		if strings.TrimSpace(sentence) == "" {
+			continue
+		}
+		if t.checkStale(p, turnCtx) {
+			return
+		}
+		seq := spoken.nextSeq()
+		var llmMs int64
+		if seq == 1 {
+			llmMs = t.now().Sub(dispatchedAt).Milliseconds()
+			if llmMs < 1 {
+				llmMs = 1 // telemetry gate wants a measured, positive value
+			}
+			t.log.Info("voice talk loop: llm_stream_ms",
+				"ccid", ccid, "seq", p.seq, "kind", "llm_stream",
+				"ms", llmMs)
+		}
+		// Latch the filler BEFORE the synchronous write, exactly as
+		// playVerdict does, so a grace-timer fire cannot speak filler
+		// behind an answer already on the wire. Both fields are guarded
+		// by interruptMu; no I/O happens while the lock is held.
+		t.interruptMu.Lock()
+		p.utteranceOut = true
+		p.stopFillerLocked()
+		t.interruptMu.Unlock()
+		if err := t.sayStream(ccid, sentence, false, streamMeta{seq: seq, llmMs: llmMs}); err != nil {
+			t.log.Warn("voice talk loop: streamed say send failed", "ccid", ccid, "error", err)
+			return
+		}
+		// Record only AFTER a successful send: a failed say left the
+		// caller silent, so reconciliation keeps that text in the
+		// remainder rather than treating it as already spoken.
+		spoken.record(sentence)
+		t.interruptMu.Lock()
+		p.said++
+		p.replyWords += wordCount(sentence)
+		t.interruptMu.Unlock()
+	}
+}
+
 // splitRunesCapped splits s into consecutive rune slices of at most cap
 // runes. It preserves every rune (no text loss) and keeps chunk boundaries at
 // rune boundaries so a multi-byte character is never cut in half. Used by the
