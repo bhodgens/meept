@@ -335,11 +335,14 @@ func (b *Binding) RunTurn(ctx context.Context, ccid, text string) (string, error
 	if reply != "" {
 		// C-O9 (plan 20261128-voice-omni-leg): the Run-turn assistant row
 		// IS the injected-director row on omni legs — the source field
-		// distinguishes it. During rollout the shared runner stamps the
-		// omni-injected provenance on every row it writes; the cascade
-		// distinction (source "cascade") rides the 04/03 wiring split.
+		// distinguishes it. The per-call stamp (leaf 06/01 e2e finding,
+		// 04/03 handoff ii completed): the wiring registers
+		// TranscriptSourceCascade for cascade legs (the shared runner
+		// cannot know the leg); omni legs register nothing — their
+		// binding rows are suppressed via the dedupe sink and the
+		// loop's registry rows (omni-injected) are the record.
 		// An empty reply writes no row, unchanged.
-		if aErr := b.deps.Calls.AppendTranscript(ctx, ccid, TranscriptLine{Role: "assistant", Text: reply, At: now, Source: TranscriptSourceOmniInjected}); aErr != nil {
+		if aErr := b.deps.Calls.AppendTranscript(ctx, ccid, TranscriptLine{Role: "assistant", Text: reply, At: now, Source: RunTurnSourceFor(ccid)}); aErr != nil {
 			appendErr = aErr
 		}
 	}

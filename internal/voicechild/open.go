@@ -71,6 +71,7 @@ func (c *Child) handleOpen(ctx context.Context, frame voiceframe.Frame) error {
 		Event:      voiceframe.EventSetup,
 		From:       frame.From,
 		To:         frame.To,
+		Text:       frame.Text, // opening-text echo (posture-gate lane)
 		Direction:  frame.Direction,
 		Codec:      frame.Codec,
 		SampleRate: frame.SampleRate,

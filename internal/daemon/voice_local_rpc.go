@@ -47,7 +47,7 @@ func voiceLocalSeams(w *VoiceWiring, mgr *employee.Manager, logger *slog.Logger)
 	leg := w.Local
 	registry := w.Registry
 
-	open := func(ctx context.Context, employeeID, label string, overrides rpc.VoiceLocalTimingOverrides) (rpc.VoiceLocalOpen, error) {
+	open := func(ctx context.Context, employeeID, label string, overrides rpc.VoiceLocalTimingOverrides, openingText string) (rpc.VoiceLocalOpen, error) {
 		// Register the per-call overrides BEFORE opening the leg: the
 		// child answers the C1 open frame with setup, and setup triggers
 		// sendKeysFrame. Registering after leg.Open returned would race
@@ -64,7 +64,7 @@ func voiceLocalSeams(w *VoiceWiring, mgr *employee.Manager, logger *slog.Logger)
 			}
 			w.setCallTimingOverride(employeeID, registered)
 		}
-		call, err := leg.Open(ctx, employeeID, label)
+		call, err := leg.Open(ctx, employeeID, label, "", openingText)
 		if err != nil {
 			// Only drop OUR entry — a concurrent refused open for the
 			// same employee must not delete a live call's override.

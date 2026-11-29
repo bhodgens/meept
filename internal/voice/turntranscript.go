@@ -84,6 +84,51 @@ func TurnTranscriptFor(ccid string) TurnTranscriptSink {
 	return turnTranscriptRegistry.sinks[ccid]
 }
 
+// runTurnSourceRegistry is the per-call Run-turn assistant-row stamp
+// override (leaf 06/01 e2e finding, 04/03 handoff ii completed): the
+// shared Binding.RunTurn stamps TranscriptSourceOmniInjected
+// unconditionally, which is right ONLY on omni legs — a cascade call's
+// reply row must carry "" (legacy) or TranscriptSourceCascade. The
+// wiring registers the stamp per call next to the sink (omni legs:
+// omni-injected is suppressed anyway via the dedupe sink; cascade
+// legs: the wiring stamps cascade). Unregistered = "" = legacy.
+var runTurnSourceRegistry = struct {
+	mu     sync.Mutex
+	stamps map[string]string
+}{stamps: make(map[string]string)}
+
+// RegisterRunTurnSource binds one call's Run-turn row stamp override.
+// Wiring calls it at OnCallStart (cascade legs: TranscriptSourceCascade;
+// omni legs need no registration — the dedupe sink suppresses the
+// binding row and the loop's registry rows are the record). Teardown
+// drops it in the release fan-out.
+func RegisterRunTurnSource(ccid, source string) {
+	if ccid == "" {
+		return
+	}
+	runTurnSourceRegistry.mu.Lock()
+	defer runTurnSourceRegistry.mu.Unlock()
+	if source == "" {
+		delete(runTurnSourceRegistry.stamps, ccid)
+		return
+	}
+	runTurnSourceRegistry.stamps[ccid] = source
+}
+
+// UnregisterRunTurnSource drops the call's stamp override (release).
+func UnregisterRunTurnSource(ccid string) {
+	runTurnSourceRegistry.mu.Lock()
+	defer runTurnSourceRegistry.mu.Unlock()
+	delete(runTurnSourceRegistry.stamps, ccid)
+}
+
+// RunTurnSourceFor resolves the call's Run-turn row stamp, or "".
+func RunTurnSourceFor(ccid string) string {
+	runTurnSourceRegistry.mu.Lock()
+	defer runTurnSourceRegistry.mu.Unlock()
+	return runTurnSourceRegistry.stamps[ccid]
+}
+
 // appendTurnRow appends one transcript row through the call's registered
 // sink. A nil sink (never registered — cascade legs, plain test loops)
 // is a silent no-op: the cascade path's rows ride Binding.RunTurn's own

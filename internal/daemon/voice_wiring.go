@@ -1288,6 +1288,15 @@ func (w *VoiceWiring) routeFrame(f voice.Frame) {
 		omniTurns := turnRunnerFor(w.Employee.Binding, w.Employee.gates, inst)
 		if omniActive {
 			omniTurns = omniSuppressionRunner{inner: omniTurns, w: w, ccid: f.CallID}
+		} else {
+			// Handoff (ii) completed (leaf 06/01 e2e finding): a cascade
+			// call's Run-turn row is provenance-stamped "cascade" (the
+			// shared binding cannot know the leg; omni legs leave the
+			// registry empty — their binding rows are suppressed via the
+			// dedupe sink and the loop's rows are the record). Release
+			// drops the stamp in the same fan-out that unregisters the
+			// sink (releaseCall).
+			voice.RegisterRunTurnSource(f.CallID, voice.TranscriptSourceCascade)
 		}
 		// Handoff (i) sink wrap: on an omni call the registered
 		// turn-transcript sink suppresses Binding.RunTurn's own rows
@@ -1883,6 +1892,9 @@ func (w *VoiceWiring) releaseCall(ccid string, outcome voice.Outcome) {
 	// dies with the call (the registry sink itself is unregistered by
 	// Binding.OnCallEnd).
 	w.dropOmniDedupe(ccid)
+	// Run-turn stamp (handoff ii, leaf 06/01): the per-call cascade
+	// stamp dies with the call (a recycled ccid never inherits it).
+	voice.UnregisterRunTurnSource(ccid)
 	// Context warm (phase2 leaf 02): tear the call's warm state down
 	// entirely — pending debounce timer stopped, in-flight warm's ctx
 	// cancelled, session entry deleted. Nil-safe no-op with no warmer

@@ -422,6 +422,15 @@ func (w *VoiceWiring) resolveOmniLeg(ccid, employeeID, turnText string, kw *keys
 	kw.OmniVendor = mc.ProviderID
 	kw.OmniModel = mc.ModelID
 	kw.OmniBaseURL = mc.BaseURL
+	// The per-call omni PROFILE (leaf 03/03 e2e finding): inject_mode /
+	// voice / system_instruction ride the admitted leg through the SAME
+	// ResolveOmni chain the talk loop's router knobs use — without them
+	// the child's inject handler defaults an empty mode to paraphrase,
+	// so a verbatim-configured call leaked append-turns into the hosted
+	// session (S3 e2e evidence 2026-11-29).
+	prof := voice.ResolveOmni(w.currentVoiceCfg(), employeeID)
+	kw.OmniInjectMode = prof.InjectMode
+	kw.OmniVoice = prof.Voice
 	// C-O10 (A6/A8): the resolved hosted raw-audio retention rides the
 	// ADMITTED leg only (the posture-skipped line stays all-zero —
 	// the gate pins omni_record_audio absent on a skipped leg). The
