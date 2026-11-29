@@ -49,7 +49,13 @@ All config uses **JSON5** format. Templates in `config/`, copied on
   evidence-hold window — 0 disables that gate and reproduces today's
   immediate barge-in-final dispatch byte-identically. Both ride the
   child over the additive C1 `keys` line (`caller_hot_ms` is
-  omitempty: 0/absent = legacy bytes).
+  omitempty: 0/absent = legacy bytes). A third voice key,
+  `voice.stream_reply` (bool, default true), turns on LLM-to-TTS
+  sentence streaming: each completed assistant sentence is spoken while
+  the rest of the reply is still generating. Explicit `false` restores
+  the legacy post-completion path byte-identically. It is global-only;
+  with `supervisor_enabled=true` the per-sentence post-completion flow
+  stays unchanged regardless of this flag.
 - **Log level**: `log_level` field in `~/.meept/meept.json5` (NOT env vars)
 - **Log size cap**: `daemon.log_max_bytes` bounds `~/.meept/meept.log` (default
   256 MiB, 3 retained generations, worst case 3x). Enforced in-process by
