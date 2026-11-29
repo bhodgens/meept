@@ -82,3 +82,9 @@ decision varies; config precedence matches the tts_voice pattern.
   fail-open native; zero loopTurnRunner calls on NATIVE; ToolCall event
   ⇒ tool-lane once + toolResponse back, no loop). Matrix row F15.
   Router input = the omni-leg last:true prompt frame (C-O4 unchanged).
+- Amendment A8 (2026-11-28, pre-dispatch so no freeze broken): gate gains
+  a T7 stale-inject row — DIRECTOR dispatch followed by interrupt/newer
+  turn-final before inject send ⇒ zero inject frames, assistant row
+  still appended (source omni-injected). Gate contract C-O3 turn_seq;
+  impl task 04/01 T4; e2e coverage rides S4's barge-in scenario
+  (DIRECTOR-mid-run variant).

@@ -53,7 +53,7 @@ voice_keys.go:24 — "degrade, never teardown; supervisor fail-open").
   struct line) gains `omni_router string` + `omni_router_timeout_ms int`
   in the ~6030 field region (turn_confirm_ms comment style, dense
   why-comments); defaults block at :5440 region (`TurnConfirmMs: 900`
-  anchor :5447); validation mirror schema.go:6367 (unknown value ⇒
+  anchor :5446); validation mirror schema.go:6367 (unknown value ⇒
   config error at load). EmployeeLegConfig (:6497) pointer overrides
   follow the `TurnConfirmMs *int` precedent (:6292 region).
 - Bookkeeping for BOTH outcomes (C-O9): user transcript row from the

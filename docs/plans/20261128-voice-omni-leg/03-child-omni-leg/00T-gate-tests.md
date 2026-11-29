@@ -26,7 +26,7 @@ byte-identity guarantee (O1) and the RMS-suppression rule (R5).
 
 - [internal/voicechild/child_test.go:37-236] - daemon-side fake frame
   recorder + rawQueue wire-shape pinning — THE harness to extend.
-- [internal/voicechild/pipeline.go:1274,1340] - dispatchAggregated/emitPrompt targets.
+- [internal/voicechild/pipeline.go:1278, keys.go:308] - dispatchAggregated/emitPrompt targets.
 - [internal/voiceframe/frame.go:80-121] - event kinds incl. played/clear/interrupt.
 
 ## Verified Anchors
@@ -52,7 +52,7 @@ byte-identity guarantee (O1) and the RMS-suppression rule (R5).
 | T2 | Strategy switch: keys w/ omni_vendor="gemini" + fake Live server ⇒ omni session constructed; mic 640B chunks reach SendAudio; NO STT provider dialed | Test | `go test ./internal/voicechild/ -run TestOmniLegSelect -count=1` | switch absent | PASS | Given omni keys; When open; Then fake Live got setup, deepgram/piper fakes untouched |
 | T3 | Hosted final ⇒ ONE last:true prompt frame via existing emitter; partial transcripts ⇒ last:false (or suppressed — pin Q-V5's answer); turn_confirm aggregation applies EXACTLY as today (multi-final coalescing table mirroring existing aggregation tests, not new logic) | Test | `go test ./internal/voicechild/ -run TestOmniPromptFrame -count=1` | pump absent | PASS | Given fake vad_turn 2 finals in window; Then one last:true frame, wire keys byte-exact (call_id/event/text/last/from/to) |
 | T4 | Interrupt lane: hosted EventInterrupted ⇒ existing interrupt/clear emission + played-edge accounting intact; local RMS trip during omni leg either suppressed or fallback-only per doc answer — ONE interrupt per barge-in, never double | Test | `go test ... -run TestOmniInterrupt -count=1` | wiring absent | PASS | Given interrupt script during output; Then daemon saw clear/interrupt frame once, played edge sane |
-| T5 | Echo feed: hosted assistant final transcript ⇒ echo_roster.RecordSpoken(call,text) observed (via the child's existing spoken-text reporting hook to daemon or child-side roster seam — pin whichever exists at review) | Test | `go test ... -run TestOmniEchoFeed -count=1` | feed absent | PASS | Given assistant transcript; Then RecordSpoken side-effect |
+| T5 | Echo feed: hosted assistant final transcript ⇒ child emits the C-O3 `said` frame (EventSaid, A8 — pinned contract, not confirm-at-dispatch) ⇒ echo_roster.RecordSpoken(call,text) observed daemon-side | Test | `go test ... -run TestOmniEchoFeed -count=1` | feed absent | PASS | Given assistant transcript; Then said frame on the text socket; Then RecordSpoken side-effect |
 | T6 | Inject frame: fake inject frame (paraphrase + verbatim) reaches adapter InjectText with mode honored | Test | `go test ... -run TestOmniInject -count=1` | handler absent | PASS | Given {event:inject,mode:verbatim}; Then fake Live received the C-O5 mechanism |
 
 ## Self-Verification Checklist

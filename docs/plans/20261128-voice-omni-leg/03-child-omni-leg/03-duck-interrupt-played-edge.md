@@ -30,10 +30,12 @@ out is hosted instead of TTS.
 - [internal/voicechild/pipeline.go:1319-1326] - bargeInRms/4 floor logic (the demotion target)
 - [internal/voiceframe/frame.go:82,85,92-105] - EventInterrupt/EventClear/EventPlayed
 - [internal/voice/echo_roster.go:164] - RecordSpoken (daemon side, verified
-  2026-11-28; child reports spoken text via the existing said/transcript
-  frame path — confirm exact frame at dispatch; A3/R9: this feed is the
-  said-equivalent marker for router-NATIVE turns, where NO daemon say
-  frame follows)
+  2026-11-28; child reports spoken text via the C-O3 `said` frame
+  (EventSaid, added by amendment A8 — an additive child→daemon frame
+  kind; the pre-A8 wording "existing said/transcript frame path" was
+  wrong: NO existing frame carries spoken text child→daemon. A3/R9:
+  this feed is the said-equivalent marker for router-NATIVE turns, where
+  NO daemon say frame follows)
 - [internal/voicechild/providers/pcmstream.go] + tts_qwen3_test.go - hybrid splice parts
 
 ## Verified Anchors
@@ -59,7 +61,7 @@ out is hosted instead of TTS.
 |---------|-----------|-------|----------------|------------|------------|-----------------|
 | T1 | EventInterrupted ⇒ emit the existing clear/interrupt outward frames + played-edge bookkeeping (no phantom 'played' for cut audio — gate on the :470 guard behavior); flush/resample-stop cleanly | Modify: internal/voicechild/omni_leg.go (+ pipeline.go hook ≤5 lines) | `go test ./internal/voicechild/ -run TestOmniInterrupt -count=1` | wiring absent | PASS | Given interrupt mid-output; Then one interrupt frame, played edge consistent |
 | T2 | RMS gate demotion: on omni leg, bargeInRms trip → fallback-only mode (e.g. arms ONLY if no hosted interrupt within N ms — per doc latency band) or fully suppressed per Q answer; pin ONE-interrupt-per-barge-in across both sources | Modify: pipeline.go:1319 region + omni_leg.go | same gate + existing barge tests green | double-fire possible | PASS | Given hosted interrupt then mic loud; Then exactly one outward interrupt |
-| T3 | Echo feed: hosted assistant FINAL transcript → spoken-text reporting path so daemon RecordSpoken + AudioActive/silence seam see it (gate T5; amendment A3/R9 makes this the said-equivalent marker for NATIVE turns — no daemon say exists to record, the hosted transcript segment IS the spoken line) | Modify: omni_leg.go | `go test ./internal/voicechild/ -run TestOmniEchoFeed -count=1` | feed absent | PASS | Given assistant final; Then roster gains the line |
+| T3 | Echo feed: hosted assistant FINAL transcript → C-O3 `said` frame (EventSaid, A8: `{"event":"said","text":...,"final":true}`) → daemon RecordSpoken + AudioActive/silence seam see it (gate T5; amendment A3/R9 makes this the said-equivalent marker for NATIVE turns — no daemon say exists to record, the hosted transcript segment IS the spoken line). Final:false mid-segment updates permitted; bookkeeping consumes final:true only | Modify: omni_leg.go (+ frame.go const) | `go test ./internal/voicechild/ -run TestOmniEchoFeed -count=1` | feed absent | PASS | Given assistant final; Then said frame on text socket; Then roster gains the line |
 | T4 | (IF HYBRID C-O5) verbatim splice: qwen3-TTS render via existing provider + pcmstream, resampled/queued into the omni output lane while adapter muted; resume unmuting after last chunk; played edge honest | Modify: omni_leg.go (+ tts hook) | `go test ./internal/voicechild/ -run TestOmniInject -count=1` | splice absent | PASS | Given verbatim inject; Then daemon hears exactly the local TTS of the text, hosted audio ducked mid-slice |
 
 ## Self-Verification Checklist
@@ -79,7 +81,10 @@ out is hosted instead of TTS.
 ## Review Checklist (For Review Agent)
 
 - [ ] played-edge accounting diff-reviewed against the :2177/:470 invariants
-- [ ] echo feed uses the EXISTING reporting frame, no new frame kind invented
+- [ ] echo feed uses the C-O3 `said` frame (EventSaid, A8) — additive
+      child→daemon kind on the EXISTING C1 text socket (the `inject`
+      precedent: old daemon ignores it, cascade child never sends it);
+      no new transport invented
 - [ ] Cascade RMS behavior untouched (bargeInRms==0 phone legs unchanged)
 
 ## Notes
