@@ -1,0 +1,50 @@
+#!/bin/bash
+# pre-commit-devbuild-install-pin: Guard the devbuild voice-child install line.
+#
+# Regression gate for commit dd69ae3a, which added
+#   @install -m 755 $(VOICE) $(BINDIR)/meept-voice
+# to the `devbuild` recipe (Makefile:767). No .go/.sh test reads that line, so
+# removing it would silently drop the voice child from `make devbuild`. This
+# hook fails if the line disappears or changes shape.
+#
+# Pure grep, read-only, no toolchain. Same convention as
+# .githooks/pre-commit-mcp-pin-check.
+
+set -u
+
+REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+if [ -z "$REPO_ROOT" ]; then
+    echo "pre-commit-devbuild-install-pin: FAIL - cannot locate repo root" >&2
+    exit 1
+fi
+cd "$REPO_ROOT" || exit 1
+
+# Test seam: DEVBUILD_PIN_MAKEFILE lets the red/green proof run against a
+# temp copy without touching the shared working-tree Makefile. Default is
+# the real repo Makefile.
+MAKEFILE="${DEVBUILD_PIN_MAKEFILE:-Makefile}"
+if [ ! -f "$MAKEFILE" ]; then
+    echo "pre-commit-devbuild-install-pin: FAIL - $MAKEFILE not found at repo root" >&2
+    exit 1
+fi
+
+# Pin the exact recipe line shape. In ERE: \$ = literal '$', \( \) = literal parens.
+if grep -qE '^[[:space:]]*@install -m 755 \$\(VOICE\) \$\(BINDIR\)/meept-voice' "$MAKEFILE"; then
+    exit 0
+fi
+
+cat >&2 <<'EOF'
+pre-commit-devbuild-install-pin: FAIL - the devbuild voice-child install line is missing or changed.
+
+Expected in Makefile (devbuild recipe):
+	@install -m 755 $(VOICE) $(BINDIR)/meept-voice
+
+Why: commit dd69ae3a added this line so `make devbuild` installs the
+meept-voice child alongside the daemon and CLI. No Go/shell test reads it,
+so without this hook removing it would be silent (HIGH gate-integrity gap).
+
+Fix: restore the line verbatim in the `devbuild:` recipe of Makefile and
+re-stage. If the install path genuinely changed, update the pattern in
+.githooks/pre-commit-devbuild-install-pin in the SAME commit and explain why.
+EOF
+exit 1
