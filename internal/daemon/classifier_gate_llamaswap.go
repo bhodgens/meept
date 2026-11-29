@@ -232,10 +232,77 @@ func swapGateMeta(
 	return meta
 }
 
+// classifierBootGateFn is the F-D8 gate signature shared by the legacy and
+// llama-swap implementations. The providers config is an explicit argument so
+// the selector's decision and the gate's config are the SAME loaded snapshot
+// (components.go loads it once per boot).
+type classifierBootGateFn func(
+	ctx context.Context,
+	logger *slog.Logger,
+	modelsCfg *config.ModelsConfig,
+	providers *llm.ProvidersConfig,
+	mgr *llm.RuntimeManager,
+	failFast bool,
+) error
+
+// legacyClassifierBootGateFn adapts the pre-swap gate to the shared shape.
+// It ignores the preloaded providers argument and keeps its own load, so the
+// legacy path stays byte-identical to its original call site.
+func legacyClassifierBootGateFn(
+	ctx context.Context,
+	logger *slog.Logger,
+	modelsCfg *config.ModelsConfig,
+	_ *llm.ProvidersConfig,
+	mgr *llm.RuntimeManager,
+	failFast bool,
+) error {
+	return gateClassifierRuntimeHealth(ctx, logger, modelsCfg, failFast, mgr)
+}
+
+// selectClassifierBootGate is the SINGLE F-D8 selection point used by the
+// production boot path. The swap gate is chosen iff ShouldUseLlamaSwap holds
+// for the SAME config/providers snapshot that registration used; otherwise
+// the legacy gate is returned. Keeping the decision in one function lets the
+// selection pin prove a swap boot cannot fall back to the legacy gate (which
+// would demand a per-provider health checker that swap mode never registers).
+func selectClassifierBootGate(
+	daemonCfg *config.Config,
+	modelsCfg *config.ModelsConfig,
+	providers *llm.ProvidersConfig,
+) classifierBootGateFn {
+	if ShouldUseLlamaSwap(daemonCfg, modelsCfg, providers) {
+		return gateClassifierRuntimeHealthLlamaSwap
+	}
+	return legacyClassifierBootGateFn
+}
+
+// runClassifierBootGate is the production seam daemon.Run calls after
+// StartAll: it selects and executes the F-D8 gate. It preserves the call
+// site's nil-fullConfig guard/fail-fast semantics: a nil daemon config means
+// no boot gate runs (handled by the caller), so selection here is only made
+// with a non-nil config.
+func runClassifierBootGate(
+	ctx context.Context,
+	daemonCfg *config.Config,
+	logger *slog.Logger,
+	modelsCfg *config.ModelsConfig,
+	providers *llm.ProvidersConfig,
+	mgr *llm.RuntimeManager,
+	failFast bool,
+) error {
+	return selectClassifierBootGate(daemonCfg, modelsCfg, providers)(
+		ctx, logger, modelsCfg, providers, mgr, failFast,
+	)
+}
+
 // gateClassifierRuntimeHealthLlamaSwap is the F-D8 gate entry point used
-// while llama-swap is ACTIVE (the daemon call site swaps this in for
-// gateClassifierRuntimeHealth when registerLlamaSwapRuntime registered the
-// proxy). Contract C5, shape pinned by classifier_gate_llamaswap_test.go:
+// while llama-swap is ACTIVE. daemon.Run reaches it through
+// runClassifierBootGate -> selectClassifierBootGate below: the selector uses
+// the SAME ShouldUseLlamaSwap predicate that armed registration in
+// components.go, so a swap boot cannot fall through to the legacy gate (which
+// demands a per-provider checker swap mode never registers). The selection is
+// pinned by classifier_gate_llamaswap_selection_test.go; the gate's health
+// behavior is pinned by classifier_gate_llamaswap_test.go. Contract C5:
 //
 //   - the classifier chain resolves through classifierChainRefs unchanged;
 //   - every chain member that is a local spawned runtime (lifecycle block on
