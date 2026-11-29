@@ -613,14 +613,19 @@ func omniCreateEmployee(t *testing.T, s *harness.Stack, employee string) {
 
 // omniOpenLocalCall opens the local call (the omni leg rides the same
 // voice.local.open RPC surface; the keys line's omni selectors select the
-// hosted strategy inside the child).
-func omniOpenLocalCall(t *testing.T, s *harness.Stack, employee, label string) map[string]any {
+// hosted strategy inside the child). text rides the optional `text`
+// param (the opening-text posture lane) when non-empty.
+func omniOpenLocalCall(t *testing.T, s *harness.Stack, employee, label string, text ...string) map[string]any {
 	t.Helper()
-	client := harness.DialRPC(t, s.SocketPath)
-	open := client.CallResult("voice.local.open", map[string]any{
+	params := map[string]any{
 		"employee_id": employee,
 		"label":       label,
-	})
+	}
+	if len(text) > 0 && text[0] != "" {
+		params["text"] = text[0]
+	}
+	client := harness.DialRPC(t, s.SocketPath)
+	open := client.CallResult("voice.local.open", params)
 	for _, k := range []string{"call_id", "in_path", "out_path", "session_id"} {
 		if v, _ := open[k].(string); v == "" {
 			t.Fatalf("voice.local.open returned empty %s: %v", k, open)

@@ -23,6 +23,7 @@ package voiceomni
 
 import (
 	"bufio"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -38,7 +39,10 @@ import (
 // omniSensitiveMarker is the S5 posture-double's sensitive marker. The
 // posture rule is the SAME detector the text lane consults
 // (internal/security SecretScanner) - the suite never hand-sets a
-// posture boolean; a secret-SHAPED turn text is the signal.
+// posture boolean; a secret-SHAPED turn text is the signal. The value
+// must be a FULL AWS key shape: the scanner's aws_access_key rule
+// requires the 20-char AKIA+16 form (an elided "AKIAIO...MPLE" does NOT
+// trip it — verified 2026-11-29 against the real scanner).
 const omniSensitiveMarker = "AKIAIOSFODNN7EXAMPLE"
 
 // ---------------------------------------------------------------------------
@@ -311,6 +315,14 @@ func TestOmniInject(t *testing.T) {
 	t.Run("paraphrase", func(t *testing.T) {
 		live := newOmniLiveServer(t, omniLiveScenarioVADTurn)
 		d := runOmniScenario(t, live, nil, map[string]any{"omni_inject_mode": "paraphrase"}, nil)
+		// The omni_router default is AUTO: the classifier lane must
+		// answer "yes" or the 400 ms budget fail-opens to NATIVE (the
+		// S1 pattern — without it the conversation never dispatches and
+		// no reply inject can exist).
+		d.s.Fake.Script(
+			omniClassifyPredicate(),
+			harness.TextResponse("yes"),
+		)
 		d.s.Fake.Script(
 			harness.And(harness.IsExecutorRequest(), harness.LastUserMessageContains(employeeText)),
 			harness.TextResponse("PARA_REPLY_MARKER paraphrased reply."),
@@ -349,6 +361,12 @@ func TestOmniInject(t *testing.T) {
 	t.Run("verbatim", func(t *testing.T) {
 		live := newOmniLiveServer(t, omniLiveScenarioVADTurn)
 		d := runOmniScenario(t, live, nil, map[string]any{"omni_inject_mode": "verbatim"}, nil)
+		// Same AUTO-router scripting as the paraphrase leg: the
+		// classifier must yield DIRECTOR or no turn ever runs.
+		d.s.Fake.Script(
+			omniClassifyPredicate(),
+			harness.TextResponse("yes"),
+		)
 		d.s.Fake.Script(
 			harness.And(harness.IsExecutorRequest(), harness.LastUserMessageContains(employeeText)),
 			harness.TextResponse("VERB_REPLY_MARKER exact words."),
@@ -490,6 +508,37 @@ func TestOmniPostureFallback(t *testing.T) {
 	d := runOmniScenarioWithPosture(t, live)
 	ccid := d.ccid
 
+	// Join the leg + drive REAL mic audio (the S1 join pattern): the
+	// cascade leg's whisper shim needs mic bytes to produce its fixed
+	// "local utterance one" final, which is what dispatches the
+	// cascade turn whose reply row this scenario pins. Without a joined
+	// client the call sits silent (the S5 RED was exactly that: filler
+	// row only, no turn ever dispatched).
+	d.client = dialLocalClient(t, d.openRes)
+	go d.client.speakMic()
+	// Scripted utterance (the voice-local scriptedUtteranceB64 shape):
+	// a 320 ms loud tone + 600 ms silence. The child's voice gating
+	// needs a sustained LOUD utterance before the whisper shim execs —
+	// the first S5 attempt wrote 40x20 ms of near-silence and the STT
+	// never fired (RED evidence: filler row only, no STT final).
+	const rate = 16000
+	tone := make([]byte, rate*320/1000*2)
+	for i := 0; i < len(tone)/2; i++ {
+		binary.LittleEndian.PutUint16(tone[i*2:], uint16(2000+i%400))
+	}
+	silence := make([]byte, rate*600/1000*2)
+	utterance := append(tone, silence...)
+	for off := 0; off < len(utterance); off += 640 {
+		end := off + 640
+		if end > len(utterance) {
+			end = len(utterance)
+		}
+		if _, err := d.client.mic.Write(utterance[off:end]); err != nil {
+			t.Fatalf("client mic write: %v", err)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
 	// Fake Live idle: ZERO connections ever accepted (the hosted leg was
 	// never dialed - A5 leg-selection gate fired before any vendor dial).
 	deadline := time.Now().Add(10 * time.Second)
@@ -543,11 +592,21 @@ func runOmniScenarioWithPosture(t *testing.T, live *omniLiveServer) *omniDriver 
 
 	d := &omniDriver{t: t, s: s, fake: fake, live: live}
 	omniCreateEmployee(t, s, "emp-omni-e2e")
+	// The cascade turn reply is scripted by PROMPT CONTENT (the whisper
+	// shim's fixed final), not by the marker: on a posture-DENIED call
+	// the omni leg never dialed, so the caller text that reaches the
+	// employee turn is the mic transcript ("local utterance one"), not
+	// the opening marker. The marker's job is the SETUP-path posture
+	// scan (omniLegAdmitted), which reads the open frame's text.
 	d.s.Fake.Script(
-		harness.And(harness.IsExecutorRequest(), harness.LastUserMessageContains(omniSensitiveMarker)),
+		harness.And(harness.IsExecutorRequest(), harness.LastUserMessageContains("local utterance one")),
 		harness.TextResponse("CASCADE_REPLY_MARKER cascade served the sensitive turn."),
 	)
-	open := omniOpenLocalCall(t, s, "emp-omni-e2e", "omnibox")
+	// The opening text carries the AWS-key-shaped marker through
+	// voice.local.open -> open frame -> child setup echo -> the daemon's
+	// setup-path keys emission, where omniLegAdmitted scans it against
+	// the public_only posture and refuses the leg BEFORE any vendor dial.
+	open := omniOpenLocalCall(t, s, "emp-omni-e2e", "omnibox", omniSensitiveMarker)
 	d.ccid, _ = open["call_id"].(string)
 	d.openRes = open
 	omniAwaitLogLine(t, s, "voice wiring: talk loop armed", 20*time.Second)

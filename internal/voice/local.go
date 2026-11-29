@@ -185,6 +185,12 @@ type localCallState struct {
 	// LocalFunc's 4th parameter): highest CL4 precedence, applied AFTER
 	// the profile resolver fills the frame.
 	ttsVoiceOverride string
+	// openingText is the call's caller-supplied opening text
+	// (voice.local.open `text`): it rides the open frame's Text and the
+	// child echoes it in setup, so the setup-path keys emission can run
+	// the R4/A5 omni posture scan over the call's first-known text.
+	// Empty = absent (the pre-opening-text behavior, byte-identical).
+	openingText string
 }
 
 // childNoteSeam is the ChildProc note seam the leg calls through. The
@@ -323,7 +329,15 @@ func (l *LocalLeg) localLabel(label string) (string, error) {
 // Open turns (employee, label) into a live local voice call (CL5). The
 // registry errors surface unchanged; every other refusal is a named
 // error BEFORE any side effect.
-func (l *LocalLeg) Open(ctx context.Context, employeeID, label string, voiceOverride ...string) (LocalCall, error) {
+// Open starts one local call. Optional variadic args (posture-gate leaf
+// 06/01 finding): [0] = the tool's CL4 tts_voice override (pre-existing),
+// [1] = the call's opening text. The opening text rides the open frame's
+// Text field and the child's setup answer echoes it back, so the daemon's
+// setup-path keys emission can scan the call's FIRST-KNOWN text for the
+// R4/A5 omni posture gate — without it the gate scans an empty string on
+// every local call and can never fire. Empty (omitted) = today's
+// behavior byte-identically (omitempty drops the wire key).
+func (l *LocalLeg) Open(ctx context.Context, employeeID, label string, opts ...string) (LocalCall, error) {
 	// -- 1. gates (named refusals, zero side effects) --
 	if !l.cfg.Enabled {
 		return LocalCall{}, ErrLocalDisabled
@@ -432,8 +446,13 @@ func (l *LocalLeg) Open(ctx context.Context, employeeID, label string, voiceOver
 	st.ev = evSrv
 	// Tool-supplied CL4 override (voice_call's `voice` arg): highest
 	// precedence - beats the per-call profile resolver (voice_wiring).
-	if len(voiceOverride) > 0 {
-		st.ttsVoiceOverride = voiceOverride[0]
+	if len(opts) > 0 {
+		st.ttsVoiceOverride = opts[0]
+	}
+	// Opening text (posture-gate lane, see Open's doc): rides the open
+	// frame so the setup-path keys emission can scan it (R4/A5).
+	if len(opts) > 1 {
+		st.openingText = opts[1]
 	}
 	spliceCtx, spliceCancel := context.WithCancel(context.Background())
 	st.cancel = spliceCancel
@@ -595,6 +614,9 @@ func (l *LocalLeg) sendOpenFrame(st *localCallState) error {
 	if st.ttsVoiceOverride != "" {
 		f.TtsVoice = st.ttsVoiceOverride
 	}
+	// Opening text (posture-gate lane): the child's setup answer echoes
+	// it back, arming the daemon's setup-path keys posture scan.
+	f.Text = st.openingText
 	return l.deps.TextServer.Send(f)
 }
 
