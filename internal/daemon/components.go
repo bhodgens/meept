@@ -1668,33 +1668,33 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 				llm.NewCloudTeardown(logger.With("component", "cloud-teardown")),
 			}
 			c.TeardownCoordinator = llm.NewTeardownCoordinator(adapters, endpointsFn, teardownTimeout, logger.With("component", "teardown-coordinator"))
-		// Dispatch-registry fallback (llama-swap-runtime 03-verification):
-		// the sticky snapshot records SUCCESSES only; a session whose
-		// proxy dispatches failed (4xx/5xx upstream) still erases via the
-		// dispatch-time registry the RuntimeManager keeps. The registry
-		// keys on the dispatch scope ids (session/conversation AND task);
-		// a miss by id falls to the session's task lineage via the task
-		// store (resolved lazily — the registry is constructed later in
-		// boot than this wiring).
-		coordinator := c.TeardownCoordinator
-		coordinator.SetEndpointFallback(func(id string) (string, bool) {
-			if key, ok := c.ContainerManager.SwapDispatchEndpointForSession(id); ok {
-				return key, true
-			}
-			if c.TaskRegistry != nil {
-				if tasks, err := c.TaskRegistry.GetTasksForSession(context.Background(), id); err == nil {
-					for _, t := range tasks {
-						if t == nil {
-							continue
-						}
-						if key, ok := c.ContainerManager.SwapDispatchEndpointForSession(t.ID); ok {
-							return key, true
+			// Dispatch-registry fallback (llama-swap-runtime 03-verification):
+			// the sticky snapshot records SUCCESSES only; a session whose
+			// proxy dispatches failed (4xx/5xx upstream) still erases via the
+			// dispatch-time registry the RuntimeManager keeps. The registry
+			// keys on the dispatch scope ids (session/conversation AND task);
+			// a miss by id falls to the session's task lineage via the task
+			// store (resolved lazily — the registry is constructed later in
+			// boot than this wiring).
+			coordinator := c.TeardownCoordinator
+			coordinator.SetEndpointFallback(func(id string) (string, bool) {
+				if key, ok := c.ContainerManager.SwapDispatchEndpointForSession(id); ok {
+					return key, true
+				}
+				if c.TaskRegistry != nil {
+					if tasks, err := c.TaskRegistry.GetTasksForSession(context.Background(), id); err == nil {
+						for _, t := range tasks {
+							if t == nil {
+								continue
+							}
+							if key, ok := c.ContainerManager.SwapDispatchEndpointForSession(t.ID); ok {
+								return key, true
+							}
 						}
 					}
 				}
-			}
-			return "", false
-		})
+				return "", false
+			})
 		}
 
 		// Context-length discovery (llm-resilience-forest tree 05 leaf 01,
@@ -5991,6 +5991,12 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 		// off-by-absence at release.
 		vdeps.LedgerStore = c.EmployeeLedger
 		vdeps.BriefLLM = ledgerBriefLLMFunc(c.LLMClient)
+		// C-O7 omni router classifier lane (leaf 04/03): the SAME
+		// classifier alias client the intent lane uses (schema.go:3012
+		// ClassifierModel; nil = auto fails open to NATIVE inside the
+		// loop — a classifier-less install is loudly inert, never a
+		// stalled call).
+		vdeps.OmniClassifyClient = c.ClassifierClient
 		// Audit chain: the employee wiring hands the Manager the chain DB
 		// handle; voice dial audit rows append through a store opened over
 		// the same pool (shared-DB convention, OpenStoreFromDB's Close is

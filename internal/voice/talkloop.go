@@ -346,6 +346,14 @@ type TalkDeps struct {
 	// default — every phone/local/link call) keeps the say path
 	// byte-identical.
 	OmniLeg bool
+	// ToolExec is the C-O7 vendor-native tool lane (leaf 04/03,
+	// handoff iv): the daemon executes a hosted tool_call ONCE through
+	// its existing tool registry and returns the result payload (raw
+	// JSON string) for the tool_response frame. Args is the raw JSON
+	// the child relayed ("" = no args). Nil (cascade calls, tests that
+	// predate the lane) keeps the loop's echo-ack behavior byte-
+	// identical. The name/args NEVER reach a log line (privacy C4).
+	ToolExec func(ctx context.Context, callID, name, argsJSON string) string
 }
 
 // pipeline is one prompt's draft-to-speech state: the generation and turn
@@ -1687,18 +1695,30 @@ func (t *TalkLoop) Run(ctx context.Context, call Instance) error {
 			case EventToolCall:
 				// C-O7 vendor-native route (A3): the hosted model
 				// requested a tool; the employee loop does NOT run for
-				// this turn. The loop answers exactly ONE
-				// tool_response frame so the hosted session continues
-				// natively with the result in-context (the tool-lane
-				// execution + vendor-frozen round-trip wiring is
-				// 04/03's; this loop-side ack keeps the hosted
-				// session's request/response pairing intact and the
-				// turn cap well-defined). Loop-back: the frame travels
-				// the same Send seam as say/inject.
+				// this turn. With the daemon tool lane wired (04/03
+				// handoff iv) the call executes ONCE through the existing
+				// registry and the result rides the tool_response frame;
+				// a nil lane keeps the echo-ack (the hosted session's
+				// request/response pairing stays intact either way and
+				// the turn cap stays well-defined). Loop-back: the frame
+				// travels the same Send seam as say/inject. Tool name and
+				// args never reach a log line (privacy C4).
 				t.log.Info("voice talk loop: omni tool call",
 					"ccid", ccid, "kind", "tool_call", "name", previewPrompt(f.Text))
 				t.emitEvent(ccid, EventInput{Kind: "omni_tool_call", Text: previewPrompt(f.Text)})
-				if err := t.deps.Send(Frame{CallID: ccid, Event: EventToolResponse, Text: f.Text}); err != nil {
+				respText := f.Text
+				if t.deps.ToolExec != nil {
+					var argsJSON string
+					name := f.Text
+					if i := strings.IndexByte(f.Text, ' '); i >= 0 {
+						name = f.Text[:i]
+						argsJSON = f.Text[i+1:]
+					}
+					if result := t.deps.ToolExec(ctx, ccid, name, argsJSON); result != "" {
+						respText = result
+					}
+				}
+				if err := t.deps.Send(Frame{CallID: ccid, Event: EventToolResponse, Text: respText}); err != nil {
 					t.log.Warn("voice talk loop: tool_response send failed", "ccid", ccid, "error", err)
 				}
 			case EventEnd:
