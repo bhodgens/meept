@@ -620,6 +620,23 @@ Proposed keys, all under `voice`:
   caller's final utterance is a bye phrase; an empty list inherits the
   shipped default (the rule fires whenever the config resolves a
   non-empty pool)
+- `turn_confirm_ms` - int, default 900; child-side breath-pause
+  aggregation window: consecutive FINAL transcripts arriving inside this
+  window dispatch ONE employee turn (a 2-word fragment must not become a
+  full turn). 0 = legacy per-final dispatch. Per-employee override:
+  `employee_leg[].turn_confirm_ms` (row > global)
+- `caller_hot_hold_ms` - int, default 300 (plan
+  20261128-voice-turn-streaming, turn-boundary branch); caller-hot
+  evidence-hold window in milliseconds. Before dispatching a FINAL that
+  landed while the answer was live (barge-in-final), the child checks
+  whether above-floor mic energy was seen within this window BEFORE the
+  final: hot (mid-utterance breath) merges the fragment into the pending
+  buffer and rides the confirm timer; cold (true turn end) dispatches
+  immediately, byte-identical to today. 0 = gate OFF = full legacy
+  behavior. Carried to the child as the additive keys selector
+  `caller_hot_ms` (0/absent = legacy bytes). Per-employee override:
+  `employee_leg[].caller_hot_hold_ms` (explicit 0 turns the gate off for
+  that row even when the global gate is on)
 - `context_warm` - bool, default false (plan 20261113-filler-clips
   phase 2 C6); opt-in partial-triggered LLM context warm (see
   docs/workflows/voice.md "Partial context warm")

@@ -25,6 +25,7 @@ type Profile struct {
 // open frame all read it, so no consumer ever re-implements precedence.
 type Acoustics struct {
 	TurnConfirmMs        int
+	CallerHotMs          int
 	MinTurnWords         int
 	ExemptPhrases        []string
 	EnergyGate           bool
@@ -130,6 +131,7 @@ func ResolveAcoustics(cfg config.VoiceConfig, employeeID string) Acoustics {
 	entry := employeeEntry(cfg, employeeID)
 	a := Acoustics{
 		TurnConfirmMs:        cfg.TurnConfirmMs,
+		CallerHotMs:          cfg.CallerHotHoldMs,
 		MinTurnWords:         cfg.MinTurnWords,
 		ExemptPhrases:        cfg.ExemptPhrases,
 		EnergyGate:           cfg.EnergyGate,
@@ -146,6 +148,7 @@ func ResolveAcoustics(cfg config.VoiceConfig, employeeID string) Acoustics {
 		return a
 	}
 	a.TurnConfirmMs = pickInt(entry.TurnConfirmMs, a.TurnConfirmMs)
+	a.CallerHotMs = pickInt(entry.CallerHotHoldMs, a.CallerHotMs)
 	a.MinTurnWords = pickInt(entry.MinTurnWords, a.MinTurnWords)
 	if entry.ExemptPhrases != nil {
 		a.ExemptPhrases = entry.ExemptPhrases
