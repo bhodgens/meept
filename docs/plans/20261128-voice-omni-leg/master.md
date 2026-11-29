@@ -703,7 +703,7 @@ plan element AND a verification.
 | 02-gemini-live-adapter | IN_PROGRESS | 0 | 00T TESTS_VALIDATED @ 8edaa6094 (fake Live fixture race-clean GREEN, 6 gate tests RED-tagged; gate-review deltas: Duck-not-SetOutputMuted per C-O1, omni.EventSource seam added to core, 4 ambiguity rulings recorded for 02/01 addenda); 02/01 dispatched |
 | 03-child-omni-leg | PENDING | 0 | pipeline.go hot file — rebase gate vs turn-streaming; gains 04-retention-gate leaf (A6) |
 | 04-director-lane | IN_PROGRESS | 0 | 00T TESTS_VALIDATED @ 8c5b4ae80 (12 contract-symbol REDs under tag, legacy suites green untagged; seam names pinned: EventInject/EventSaid/Frame.Mode/TurnSeq/Final, TalkDeps.OmniLeg, TalkLoopConfig.Classify+OmniRouter, ResolveOmni chain); 04/01 dispatched (frame consts + TalkLoop routing + stale guard + tag lifts) |
-| 05-qwen-omni-adapter | IN_PROGRESS | 1 | 00T @ 46154ad01; 05/01 REVIEWED @ 9827e6b96; 05/02 REVIEWED @ 6d08f58ed (SetVADMode live update; gate already green from 05/01 — single-gap completion); 05/03 dispatched (Q-O1 YES unblocks; enrollment = operator/config action, code = VoiceID passthrough + loud degrade + local capability marker) |
+| 05-qwen-omni-adapter | REVIEWED | 1 | COMPLETE branch review: 00T @ 46154ad01, 05/01 @ 9827e6b96, 05/02 @ 6d08f58ed, 05/03 @ e9c539196 (clone passthrough + loud degrade + capability marker; qwen gate green x2 race-clean; enrollment documented as operator/config action — vc_ce7d47c6 non-transfer caveat recorded) |
 | 06-e2e-suites | PENDING | 0 | dual-double parity + router + lifecycle + retention rows (A7) |
 
 Status values: PENDING | TESTS_IN_PROGRESS | TESTS_VALIDATED | IN_PROGRESS |
