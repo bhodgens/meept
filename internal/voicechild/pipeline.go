@@ -104,6 +104,13 @@ type pipeline struct {
 	omniVendor string
 	omniSess   omni.Session
 
+	// Hosted user-turn telemetry (03/02 T3, playMu-guarded like the
+	// omni fields above): the turn_start seq and the open turn's start
+	// stamp. latency_ms on turn_end measures hosted VAD commit time
+	// from the last ACTIVITY_START edge.
+	omniTurnSeq       int
+	omniTurnStartedAt time.Time
+
 	// STT wiring (leaf 05, C5 prompt half). pcmCh carries daemon->child
 	// PCM from pumpAudioIn into the STT Stream session; the session's
 	// output channel is consumed directly by the retry-chain goroutine
