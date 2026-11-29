@@ -543,6 +543,21 @@ func (t *TalkLoop) emitVoicePlay(ccid string, p *pipeline, text string) {
 	t.emitEvent(ccid, EventInput{Kind: EventKindVoicePlay, Text: text, Ms: ms})
 }
 
+// emitStreamVoicePlay is the streamer-goroutine twin of emitVoicePlay. It
+// reads p.dispatchedAt (written once before the streamer starts, so no race)
+// but never touches p.voicePlaySeen, which stays Run-owned for playVerdict.
+// The caller holds the streamer-owned latch (streamedSpeech.markVoicePlay).
+func (t *TalkLoop) emitStreamVoicePlay(ccid string, p *pipeline, text string) {
+	if p == nil || text == "" {
+		return
+	}
+	ms := t.now().Sub(p.dispatchedAt).Milliseconds()
+	if ms < 0 {
+		ms = 0
+	}
+	t.emitEvent(ccid, EventInput{Kind: EventKindVoicePlay, Text: text, Ms: ms})
+}
+
 // ccidForTelemetry returns the call id the link coordinator rings this
 // side's floor-lifecycle events under (bughunt 2026-11-11 C-14): the
 // Run call's ccid (the wiring arms Run with the live Instance; before
@@ -2167,10 +2182,25 @@ func wordCount(text string) int {
 // The completion path reads it only after the streamer's done channel
 // closes, so no text can be re-spoken or lost during reconciliation.
 type streamedSpeech struct {
-	mu      sync.Mutex
-	text    strings.Builder
-	seq     int
-	guarded bool // a streamed sentence tripped the spoken guard; see guardTripped
+	mu            sync.Mutex
+	text          strings.Builder
+	seq           int
+	guarded       bool // a streamed sentence tripped the spoken guard; see guardTripped
+	voicePlaySeen bool // first streamed say emitted kind=voice_play (streamer-owned)
+}
+
+// markVoicePlay returns true only for the FIRST streamed say. The streamer
+// owns this latch (the pipeline.voicePlaySeen field is Run-owned and belongs
+// to playVerdict, which the streamed path bypasses). Emitting here keeps the
+// additive voice_play telemetry contract for streamed turns.
+func (s *streamedSpeech) markVoicePlay() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.voicePlaySeen {
+		return false
+	}
+	s.voicePlaySeen = true
+	return true
 }
 
 // nextSeq reserves the next 1..N ordinal for a streamed sentence. It is
@@ -2298,6 +2328,13 @@ func (t *TalkLoop) streamSayTurn(ccid string, p *pipeline, turnCtx context.Conte
 		// caller silent, so reconciliation keeps that text in the
 		// remainder rather than treating it as already spoken.
 		spoken.record(sentence)
+		if spoken.markVoicePlay() {
+			// Streamed turns bypass playVerdict, so emit the additive
+			// voice_play telemetry here for the first spoken sentence.
+			// Use the streamer-owned latch only — p.voicePlaySeen is
+			// Run-owned and must not be read from this goroutine.
+			t.emitStreamVoicePlay(ccid, p, sentence)
+		}
 		t.interruptMu.Lock()
 		p.said++
 		p.replyWords += wordCount(sentence)
