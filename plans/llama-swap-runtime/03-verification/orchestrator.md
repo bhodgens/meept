@@ -77,9 +77,9 @@ structure; no marketing words; lowercase UI strings.
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 00T-tests.md | PENDING | 0 | |
-| 01-e2e-suite.md | PENDING | 0 | |
-| 02-docs-configui.md | PENDING | 0 | |
+| 00T-tests.md | TESTS_VALIDATED | 1 | RED verified in-session: configui fields missing, docs file missing, ttl/teardown flows unwired; manifest self-check green |
+| 01-e2e-suite.md | COMPLETE | 2 | e45a19124; idle-TTL driver + dispatch-fed teardown registry; all 8 suite tests GREEN; providerID dropped from ObserveSwapDispatch (errors-hook + dead-seam fix) |
+| 02-docs-configui.md | COMPLETE | 1 | 68728742b + 94dae29e1; configui drilldown + save.go branch (ProvidersConfig lacks llama_swap — deviation documented); shipped config block; agents-check OK |
 
 ## Integration Test Plan
 

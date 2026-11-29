@@ -101,10 +101,10 @@ See master.md Coding Conventions. Additions:
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 00T-tests.md | PENDING | 0 | |
-| 01-deps-install.md | PENDING | 0 | |
-| 02-config-schema.md | PENDING | 0 | |
-| 03-generator.md | PENDING | 0 | |
+| 00T-tests.md | TESTS_VALIDATED | 1 | RED verified in-session; u1000 gate blocks non-compiling staged sets, so gate files land WITH their implementation leaves (documented deviation) |
+| 01-deps-install.md | COMPLETE | 1 | dbe5575e5; symlink bridge e2e/scripts/ for frozen gate path bug (issue noted for gate fix upstream) |
+| 02-config-schema.md | COMPLETE | 1 | 97e7d7057; ResolvedGlobalTTLSeconds name from frozen gate (doc typo) |
+| 03-generator.md | COMPLETE | 2 | 74ff4fd81 + manifest residual 2d3451cbc; port-desc deterministic order + verbatim-unresolvable tokens pinned by goldens; DefaultModel rule inert for shipped config (documented) |
 
 ## Integration Test Plan
 
