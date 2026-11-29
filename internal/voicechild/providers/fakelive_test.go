@@ -56,6 +56,9 @@ const (
 	fakeLiveVoice = "Puck"
 	// §10/§Pins: goAway "timeLeft" is a Duration; the docs pin ~60 s notice.
 	fakeLiveGoAwayLeft = "60s"
+	// §7: the scripted assistant transcript text (leaf 02/02 fixture
+	// growth) — asserted verbatim by the T3 EventAssistantTranscript pin.
+	fakeLiveAssistantText = "hello from the assistant"
 
 	fakeLiveEventWait     = 5 * time.Second
 	fakeLiveReconnectWait = 12 * time.Second
@@ -135,6 +138,14 @@ func fakeLiveInterimLine(text string) string {
 // turnComplete riding serverContent).
 func fakeLiveUserTurnFinalLine(text string) string {
 	return fmt.Sprintf(`{"serverContent":{"inputTranscription":{"text":%q},"turnComplete":true}}`, text)
+}
+
+// §7/§pins pin table: assistant-side transcript carrier
+// "serverContent.outputTranscription" (BidiGenerateContentTranscription,
+// field "text"). The last output segment of the turn is sent before
+// generationComplete/interrupted (§7); no guaranteed ordering vs modelTurn.
+func fakeLiveOutputTranscriptionLine(text string) string {
+	return fmt.Sprintf(`{"serverContent":{"outputTranscription":{"text":%q}}}`, text)
 }
 
 // §6: "interrupted | bool ... indicates that a client message has
@@ -698,6 +709,11 @@ func fakeLiveScenarioBehavior(scenario string, index int) fakeLiveBehavior {
 				_ = fc.sendLine(fakeLiveModelTurnLine(fakeLiveTone(960)))
 				_ = fc.sendLine(fakeLiveModelTurnLine(fakeLiveTone(960)))
 				_ = fc.sendLine(fakeLiveModelTurnLine(fakeLiveTone(960)))
+				// Leaf 02/02 fixture growth: the assistant transcript
+				// segment (§7 outputTranscription) rides the same model
+				// turn so the gate can pin EventAssistantTranscript —
+				// the C-O9 echo-roster surface 03/03 consumes.
+				_ = fc.sendLine(fakeLiveOutputTranscriptionLine(fakeLiveAssistantText))
 				_ = fc.sendLine(fakeLiveModelTurnCompleteLine())
 				return
 			}
@@ -937,7 +953,12 @@ func TestFakeLiveSelf(t *testing.T) {
 			}
 		}
 		last := fakeLiveSelfRead(t, c)
-		if last != `{"serverContent":{"turnComplete":true}}` {
+		// Leaf 02/02 fixture growth: the scripted model turn now carries
+		// the assistant transcript segment before the turn close (§7).
+		if last != fakeLiveOutputTranscriptionLine(fakeLiveAssistantText) {
+			t.Errorf("pre-close line = %s, want the scripted outputTranscription shape", last)
+		}
+		if last = fakeLiveSelfRead(t, c); last != `{"serverContent":{"turnComplete":true}}` {
 			t.Errorf("closing line = %s, want the model-side turnComplete shape", last)
 		}
 		f.connAt(t, 1).validateAll(t)

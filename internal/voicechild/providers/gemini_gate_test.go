@@ -257,6 +257,7 @@ func TestGeminiAudioEvents(t *testing.T) {
 		geminiSendAudio(t, sess)
 
 		chunks := 0
+		var sawAssistant bool
 		for _, ev := range collectEvents(t, events, 3*time.Second) {
 			switch ev.Kind {
 			case omni.EventAudioChunk:
@@ -266,6 +267,22 @@ func TestGeminiAudioEvents(t *testing.T) {
 				} else if len(ev.Audio) == 0 {
 					t.Errorf("EventAudioChunk #%d carries an EMPTY Audio chunk", chunks)
 				}
+			case omni.EventAssistantTranscript:
+				// Leaf 02/02 fixture growth (A9 ruling): the assistant
+				// transcript bookkeeping keys on outputTranscription —
+				// the pump must surface it as EventAssistantTranscript
+				// with Role="assistant", Final=true (the C-O9 echo-roster
+				// surface 03/03 consumes; the brief's Notes clause).
+				if ev.Role != "assistant" {
+					t.Errorf("EventAssistantTranscript Role = %q, want \"assistant\"", ev.Role)
+				}
+				if !ev.Final {
+					t.Errorf("EventAssistantTranscript carried Final=false (C-O9: commit the assistant row on the final segment)")
+				}
+				if ev.Text != fakeLiveAssistantText {
+					t.Errorf("EventAssistantTranscript Text = %q, want the scripted outputTranscription %q", ev.Text, fakeLiveAssistantText)
+				}
+				sawAssistant = true
 			case omni.EventInterrupted:
 				t.Errorf("audio_out_stream scenario must not interrupt")
 			}
@@ -274,6 +291,12 @@ func TestGeminiAudioEvents(t *testing.T) {
 		// three (no silent drops) with the closed turn.
 		if chunks < 3 {
 			t.Errorf("got %d EventAudioChunk, want >=3 scripted chunks", chunks)
+		}
+		// Leaf 02/02 fixture growth: the scripted outputTranscription
+		// segment must surface exactly once as EventAssistantTranscript
+		// (brief Notes: assistant-side transcript events feed 03/03).
+		if !sawAssistant {
+			t.Error("scripted outputTranscription did not produce EventAssistantTranscript (A9: assistant bookkeeping keys on generationComplete/outputTranscription)")
 		}
 		fc := f.connAt(t, 1)
 		// Parity: the adapter's SendAudio must arrive as EXACTLY the frozen
