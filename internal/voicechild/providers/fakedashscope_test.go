@@ -26,7 +26,12 @@ package providers
 //
 // Scenarios are named tables (leaf 05/00T T1: setup_ok, audio_out_stream,
 // vad_turn, interrupt_flush, function_call, transcription, error_close) so
-// branch 06 can reuse the tables for its dual-double suite.
+// branch 06 can reuse the tables for its dual-double suite. Leaf 05/03
+// (orchestrator-preapproved fixture growth, 2026-11-29) adds voice_rejected:
+// the ONLY scenario that scripts a server `error` event — a §9-quoted event
+// (error.type/code/message/param) mapped to EventError in §11 — for the
+// clone-voice loud-degrade gate; the 05/00T parity list stays untouched and
+// error_close keeps its abrupt-CLOSE degradation.
 //
 // Naming: all helpers are fakeDS* (branch 02 shares this package under a
 // different build tag). No production qwen symbols are referenced here —
@@ -64,6 +69,11 @@ const (
 	fakeDSASRModel = "qwen3-asr-flash-realtime"
 	// §Pins voice row: default voice "Tina"
 	fakeDSVoice = "Tina"
+	// Leaf 05/03: the scripted GOOD enrolled clone id (§10 voice-name shape
+	// "qwen-omni-vc-<name>-voice-<ts>-<suffix>", the doc's own guanyu example
+	// form) — the ONLY non-preset voice the voice_rejected scenario accepts, as
+	// an operator-provisioned qwen-voice-enrollment enrollment would be.
+	fakeDSEnrolledCloneVoice = "qwen-omni-vc-guanyu-voice-20250812105009984-838b"
 	// §Pins/Q-O3: output pcm 24000 Hz default (16-bit, mono)
 	fakeDSOutRate = 24000
 
@@ -99,6 +109,11 @@ const (
 	fakeDSScenarioFunctionCall   = "function_call"
 	fakeDSScenarioTranscription  = "transcription"
 	fakeDSScenarioErrorClose     = "error_close"
+	// Leaf 05/03 (preapproved fixture growth): a session.update whose
+	// voice is NOT the preset is answered with the §9 vendor error event
+	// (invalid-parameter class) instead of session.updated — the T2
+	// loud-degrade script.
+	fakeDSScenarioVoiceRejected = "voice_rejected"
 )
 
 // fakeDSScenarioNames is the full scenario table (T1 self-test asserts
@@ -111,6 +126,7 @@ var fakeDSScenarioNames = []string{
 	fakeDSScenarioFunctionCall,
 	fakeDSScenarioTranscription,
 	fakeDSScenarioErrorClose,
+	fakeDSScenarioVoiceRejected, // leaf 05/03 (preapproved growth)
 }
 
 // ---------------------------------------------------------------------------
@@ -192,6 +208,18 @@ func fakeDSFuncDeltaLine() string {
 func fakeDSFuncDoneLine() string {
 	return fmt.Sprintf(`{"event_id":"event_fakeds-fcdone","type":"response.function_call_arguments.done","response_id":"%s","item_id":"%s","output_index":0,"call_id":"%s","name":"%s","arguments":%s}`,
 		fakeDSRespTool, fakeDSItemTool, fakeDSCallID, fakeDSFuncName, strconvQuote(fakeDSFuncArgs))
+}
+
+// fakeDSVoiceRejectedLine is the §9 [server-events] error event the
+// voice_rejected scenario scripts for a session.update whose voice is not a
+// voice this fake has enrolled: error.type/code/message/param are the quoted
+// §9 fields ("The parameter associated with the error, such as
+// `session.modalities`" — param here names the voice field), and the message
+// mirrors the invalid-parameter class the doc's own §2 error example shows
+// ("Invalid modalities: ['audio']. …"). NO session.updated follows: a
+// rejected update must never fake ready.
+func fakeDSVoiceRejectedLine(voice string) string {
+	return fmt.Sprintf(`{"event_id":"event_fakeds-err","type":"error","error":{"type":"invalid_request_error","code":"invalid_parameter","message":"Invalid voice: ['%s']. The voice must be a preset voice or a qwen-omni-vc-* voice enrolled for this model (target_model mismatch or unenrolled id).","param":"session.voice"}}`, voice)
 }
 
 // strconvQuote is a tiny json-string escaper for builders (deterministic
@@ -548,6 +576,14 @@ type fakeDSBehavior struct {
 	refuseDialsAfter int
 	// onAppend runs per client input_audio_buffer.append (seq is 1-based).
 	onAppend func(fc *fakeDSConn, seq int)
+	// onUpdate runs per client session.update AFTER the scenario's default
+	// handling has run (leaf 05/03 fixture growth; the fakeDSBehavior
+	// growth is orchestrator-preapproved). The default handling pushed the
+	// update onto updateCh and answered it with session.updated; onUpdate
+	// may send ADDITIONAL server lines (the voice_rejected scenario uses
+	// it to script the §9 vendor error event instead of a default
+	// session.updated — see its case comment).
+	onUpdate func(fc *fakeDSConn, m map[string]any)
 }
 
 type fakeDSServer struct {
@@ -664,7 +700,17 @@ func (f *fakeDSServer) serveConn(fc *fakeDSConn) {
 				fc.drop()
 				return
 			}
-			_ = fc.sendLine(fakeDSSessionUpdatedLine())
+			rejected := f.scenario == fakeDSScenarioVoiceRejected
+			if !rejected {
+				_ = fc.sendLine(fakeDSSessionUpdatedLine())
+			}
+			// Leaf 05/03 voice_rejected (preapproved fixture growth): the
+			// onUpdate hook scripts the §9 error event INSTEAD of the
+			// default session.updated (it re-sends session.updated itself
+			// when the update's voice is acceptable).
+			if behavior.onUpdate != nil {
+				behavior.onUpdate(fc, m)
+			}
 		case "input_audio_buffer.append":
 			fc.push(fc.appendCh, m)
 			fc.audioSeq++
@@ -803,6 +849,31 @@ func fakeDSScenarioBehavior(scenario string) fakeDSBehavior {
 		// refuse every redial — the adapter's reconnect budget must exhaust
 		// into EventClosed, never loop forever.
 		return fakeDSBehavior{refuseDialsAfter: 1}
+
+	case fakeDSScenarioVoiceRejected:
+		// Leaf 05/03 T2 (preapproved growth): any session.update whose
+		// voice is NOT the preset "Tina" (i.e. an enrolled clone id that
+		// this fake treats as unenrolled unless it is the scripted good
+		// clone) is answered with the §9 vendor `error` event — the
+		// invalid-parameter class the doc's own §2 example shows for an
+		// invalid session field ("Invalid modalities: …") — with
+		// error.param pointing at the voice field. session.updated is
+		// deliberately NOT sent: a rejected update must never fake ready.
+		return fakeDSBehavior{onUpdate: func(fc *fakeDSConn, m map[string]any) {
+			// The frozen §2/§4 output config nests the voice at
+			// session.audio.output.voice (the adapter's builder and the
+			// fakeDSAudioVocab subtree agree).
+			v, vok := fakeDSPath(m, "session", "audio", "output", "voice")
+			if !vok {
+				v = ""
+			}
+			vs, _ := v.(string)
+			if vs == "" || vs == fakeDSVoice || vs == fakeDSEnrolledCloneVoice {
+				_ = fc.sendLine(fakeDSSessionUpdatedLine())
+				return
+			}
+			_ = fc.sendLine(fakeDSVoiceRejectedLine(vs))
+		}}
 	}
 	return fakeDSBehavior{}
 }

@@ -566,3 +566,178 @@ func TestQwenRegistration(t *testing.T) {
 		t.Fatal("NewSession = nil session")
 	}
 }
+
+// ---------------------------------------------------------------------------
+// Leaf 05/03 — Voice-clone hook (Q-O1 verdict YES, master amendment A9).
+// T1: SessionConfig.VoiceID (an enrolled qwen-omni-vc-* clone) rides the
+// session.update voice VERBATIM. T2: the vendor's rejection of an
+// unenrolled/target_model-mismatched id surfaces as EventError carrying the
+// vendor code — LOUD degrade, never a silent revoice to the preset, and no
+// EventReady (a rejected update never fakes ready; loud-degrade, brief T2).
+// T3: the adapter-LOCAL qwenCloneCapability marker asserts true.
+// APPENDED test funcs only (orchestrator addendum 1: appending test funcs is
+// fixture-growth-adjacent and pre-approved; existing gate funcs untouched).
+// ---------------------------------------------------------------------------
+
+// fakeDSCloneVoice aliases the fake's scripted GOOD enrolled clone id
+// (fakeDSEnrolledCloneVoice, §10 voice-name shape
+// "qwen-omni-vc-<name>-voice-<ts>-<suffix>", the doc's own guanyu example
+// form), as an operator would provision it via the C-O2 omni_voice config
+// key. The fake's voice_rejected scenario accepts it (an enrollment the
+// operator actually made) and rejects everything else non-preset.
+const fakeDSCloneVoice = fakeDSEnrolledCloneVoice
+
+// fakeDSCloneSession connects a qwen session with the given VoiceID over the
+// given scenario (the gate's qwenSession helper pins VoiceID=fakeDSVoice; a
+// clone leg needs a custom one).
+func fakeDSCloneSession(t *testing.T, f *fakeDSServer, scenario, voiceID string) (omni.Session, <-chan omni.Event) {
+	t.Helper()
+	adapter, ok := omni.Lookup("qwen")
+	if !ok {
+		t.Fatal("omni.Lookup(\"qwen\") = not-found — the qwen adapter is not registered")
+	}
+	sess, err := adapter.NewSession()
+	if err != nil {
+		t.Fatalf("qwen NewSession: %v", err)
+	}
+	cfg := omni.SessionConfig{
+		Vendor:  "qwen",
+		Model:   fakeDSModelID,
+		BaseURL: f.baseURL(),
+		APIKey:  "fake-...ey",
+		VoiceID: voiceID,
+	}
+	if err := sess.Connect(t.Context(), cfg); err != nil {
+		t.Fatalf("qwen Connect: %v", err)
+	}
+	t.Cleanup(func() { _ = sess.Close() })
+	return sess, qwenEventsOf(t, sess)
+}
+
+// TestQwenCloneVoice covers leaf 05/03 T1 + T2.
+func TestQwenCloneVoice(t *testing.T) {
+	t.Run("clone_voice_id_rides_session_update_verbatim", func(t *testing.T) {
+		// Given VoiceID = an enrolled clone id, the fake's session.update
+		// must carry EXACTLY that value in session.voice (frozen §2 voice
+		// field; §10: the enrollment's output.voice "can be used as the
+		// voice parameter in subsequent Omni API calls") — and the fake
+		// (which accepts ONLY the enrolled id) answers session.updated ⇒
+		// EventReady, proving the update was not silently rewritten to the
+		// preset.
+		f := newFakeDashScope(t, fakeDSScenarioVoiceRejected)
+		_, events := fakeDSCloneSession(t, f, fakeDSScenarioVoiceRejected, fakeDSCloneVoice)
+
+		if ev := qwenWaitEvent(t, events); ev.Kind != omni.EventReady {
+			t.Fatalf("first event = %s (err %v), want EventReady — the enrolled clone id must be accepted verbatim", ev.Kind, ev.Err)
+		}
+		m := f.connAt(t, 1).awaitUpdate(t)
+		got, ok := fakeDSPath(m, "session", "audio", "output", "voice")
+		if !ok {
+			t.Fatalf("session.update carried NO audio.output.voice; want the enrolled clone id %q (frozen §2/§4 output config: \"output\": {\"voice\":…, …})", fakeDSCloneVoice)
+		}
+		if got != fakeDSCloneVoice {
+			t.Errorf("audio.output.voice = %v, want the enrolled clone id EXACTLY %q (no rewrite, no preset fallback)", got, fakeDSCloneVoice)
+		}
+		// The enrolled id must ALSO not regress the wire: every frame the
+		// adapter sent stays inside the frozen vocabulary.
+		f.connAt(t, 1).validateAll(t)
+	})
+
+	t.Run("preset_default_when_voice_id_empty", func(t *testing.T) {
+		// Empty VoiceID keeps the §Pins default "Tina" — the clone path
+		// must not have disturbed the preset path (T1's passthrough is an
+		// override, not a replacement).
+		f := newFakeDashScope(t, fakeDSScenarioSetupOK)
+		_, events := fakeDSCloneSession(t, f, fakeDSScenarioSetupOK, "")
+
+		if ev := qwenWaitEvent(t, events); ev.Kind != omni.EventReady {
+			t.Fatalf("first event = %s, want EventReady", ev.Kind)
+		}
+		m := f.connAt(t, 1).awaitUpdate(t)
+		if got, _ := fakeDSPath(m, "session", "audio", "output", "voice"); got != fakeDSVoice {
+			t.Errorf("empty VoiceID: audio.output.voice = %v, want the frozen default %q", got, fakeDSVoice)
+		}
+		f.connAt(t, 1).validateAll(t)
+	})
+
+	t.Run("rejected_clone_voice_loud_degrade_no_silent_revoice", func(t *testing.T) {
+		// Brief T2: an unenrolled/target_model-mismatched id ⇒ the §9
+		// vendor error event ⇒ EventError with the vendor code in the
+		// wrapped text. LOUD degrade: no silent fallback to the preset (the
+		// employee asked for a clone), no EventReady (the fake never sends
+		// session.updated for the rejected update), and NO second
+		// session.update (the adapter must not revoice to the preset).
+		f := newFakeDashScope(t, fakeDSScenarioVoiceRejected)
+		sess, events := fakeDSCloneSession(t, f, fakeDSScenarioVoiceRejected, "qwen-omni-vc-gone-voice-20250101000000000-0000")
+
+		// Probe shape: a vendor error event is NOT a turn close (§11 maps
+		// it to EventError only), so the stream stays open — probe the next
+		// event, then Close to release the probe (a rejected-voice session
+		// is a dead session by loud-degrade; nothing else is scripted).
+		ev := qwenWaitEvent(t, events)
+		if ev.Kind != omni.EventError {
+			t.Fatalf("first event = %s, want EventError (brief T2: the §9 vendor error event maps to EventError)", ev.Kind)
+		}
+		if ev.Err == nil {
+			t.Fatalf("EventError carried a nil Err (brief T2: the vendor code rides the wrapped text)")
+		}
+		// The §9-quoted vendor code ("invalid_parameter") MUST appear in
+		// the wrapped error text — loud, greppable degrade.
+		if !strings.Contains(ev.Err.Error(), "invalid_parameter") {
+			t.Errorf("EventError text %q does not carry the vendor code %q (brief T2: vendor code in the wrapped text)", ev.Err.Error(), "invalid_parameter")
+		}
+		if err := sess.Close(); err != nil {
+			t.Fatalf("Close after the loud degrade: %v", err)
+		}
+		for ev := range events {
+			if ev.Kind == omni.EventReady {
+				t.Errorf("EventReady fired on a REJECTED clone voice — the fake never sent session.updated for it (a rejected update must never fake ready)")
+			}
+			if ev.Kind == omni.EventGoAway {
+				t.Errorf("EventGoAway on qwen (A9 — never emitted)")
+			}
+		}
+		// NO silent revoice: the adapter sent exactly ONE session.update —
+		// the rejected one — and never a follow-up rewriting the voice to
+		// the preset.
+		fc := f.connAt(t, 1)
+		fc.awaitUpdate(t)
+		_, _, _, msgs := fc.snapshot()
+		updates := 0
+		for _, m := range msgs {
+			if typ, _ := m["type"].(string); typ == "session.update" {
+				updates++
+				if v, _ := fakeDSPath(m, "session", "audio", "output", "voice"); v == fakeDSVoice {
+					t.Errorf("session.update revoiced to the preset %q — silent fallback is BANNED (the employee asked for a clone)", fakeDSVoice)
+				}
+			}
+		}
+		if updates != 1 {
+			t.Errorf("session.update count = %d, want exactly 1 (no retry/revoice after the vendor rejection)", updates)
+		}
+		fc.validateAll(t)
+		_ = sess
+	})
+}
+
+// TestQwenCloneCapability covers leaf 05/03 T3: the adapter-local
+// qwenCloneCapability marker (type-assert pattern, narrow interface —
+// omni.CloneCapability does NOT exist in the core and the core gains nothing
+// without a master amendment, same rule as leaf 02/03).
+func TestQwenCloneCapability(t *testing.T) {
+	adapter, ok := omni.Lookup("qwen")
+	if !ok {
+		t.Fatal("omni.Lookup(\"qwen\") = not-found — the qwen adapter is not registered")
+	}
+	sess, err := adapter.NewSession()
+	if err != nil {
+		t.Fatalf("NewSession: %v", err)
+	}
+	capable, ok := any(sess).(qwenCloneCapability)
+	if !ok {
+		t.Fatalf("qwen session %T does not assert qwenCloneCapability — branch 04's leg selection cannot prefer qwen for clone voices (leaf 05/03 contract)", sess)
+	}
+	if !capable.SupportsClonedVoice() {
+		t.Error("SupportsClonedVoice() = false, want true (Q-O1 verdict YES: the adapter forwards SessionConfig.VoiceID as the realtime voice)")
+	}
+}
