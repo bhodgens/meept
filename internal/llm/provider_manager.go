@@ -136,6 +136,11 @@ type ProviderManager struct {
 	// import direction session -> llm forbids the reverse). Nil =
 	// no-op. Guarded by mu; wired via SetSessionActivityCallback.
 	sessionActivity func(sessionID, endpointKey, providerID, modelID string)
+	// swapDispatch is the DISPATCH-side llama-swap feed (llama-swap-runtime
+	// 03-verification/01): the idle-TTL unload driver and the dispatch-fed
+	// teardown registry key on dispatch, not success. Nil (unwired) = no-op.
+	// Guarded by mu; wired via SetSwapDispatchFeed.
+	swapDispatch func(providerID, sessionID, taskID, modelID, baseURL string)
 	// sessionAffinity is the resolved llm.session_affinity config
 	// propagated onto OpenAI-compatible Client chatters
 	// (SetSessionAffinityConfig, session-affinity tree leaf 02). Nil =
@@ -253,6 +258,53 @@ func (pm *ProviderManager) SetSessionActivityCallback(callback func(sessionID, e
 	pm.mu.Unlock()
 }
 
+// swapDispatchFeed snapshots the llama-swap dispatch feed callback (the
+// RuntimeManager's observeSwapDispatch, wired via SetSwapDispatchFeed).
+// Nil when unwired: the rotation loop skips the feed one-liner.
+func (pm *ProviderManager) swapDispatchFeed() func(providerID, sessionID, taskID, modelID, baseURL string) {
+	if pm == nil {
+		return nil
+	}
+	pm.mu.RLock()
+	fn := pm.swapDispatch
+	pm.mu.RUnlock()
+	return fn
+}
+
+// SetSwapDispatchFeed wires the DISPATCH-time llama-swap feed (the twin of
+// the success-only SetSessionActivityCallback): the manager invokes
+// callback with (providerID, sessionID, resolved modelID) for EVERY
+// dispatch attempt, before the wire call. The RuntimeManager consumes it
+// for the idle-TTL unload driver and the dispatch-fed teardown registry.
+// Nil-receiver and nil-callback safe; unwired = byte-identical rotation.
+func (pm *ProviderManager) SetSwapDispatchFeed(callback func(providerID, sessionID, taskID, modelID, baseURL string)) {
+	if pm == nil || callback == nil {
+		return
+	}
+	pm.mu.Lock()
+	pm.swapDispatch = callback
+	pm.mu.Unlock()
+	for _, entry := range pm.providers {
+		if c, ok := entry.Chatter.(*Client); ok {
+			c.SetSwapDispatchFeed(callback)
+		}
+	}
+}
+
+// chatOptionsFrom materializes the request's chat options (session scope,
+// model override channels) through the standard option-application path.
+// Nil only when opts carries nothing usable; the probe itself is never
+// shared.
+func chatOptionsFrom(opts []ChatOption) *chatOptions {
+	probe := &chatOptions{}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(probe)
+		}
+	}
+	return probe
+}
+
 // forgetSessionEndpoint is the failure-side twin of reportSessionEndpoint
 // (session-affinity integration fix): when an attempt against a provider
 // FAILS, the session's sticky preference must drop — but ONLY when the
@@ -299,6 +351,21 @@ func (pm *ProviderManager) SetQuotaMaxWait(d time.Duration) {
 	pm.mu.Lock()
 	defer pm.mu.Unlock()
 	pm.quotaMaxWait = d
+}
+
+// SetSwapDispatchFeed wires the client-level llama-swap dispatch feed
+// (llama-swap-runtime 03-verification/01): every chat request this client
+// builds fires callback with (providerID, sessionID, modelID) BEFORE the
+// wire call, success or failure. This is the layer the SINGLE-provider
+// daemon wiring dispatches through (no ProviderManager), so it is the only
+// choke point that sees every turn in that topology. Nil-safe both sides.
+func (c *Client) SetSwapDispatchFeed(callback func(providerID, sessionID, taskID, modelID, baseURL string)) {
+	if c == nil || callback == nil {
+		return
+	}
+	c.configMu.Lock()
+	c.swapDispatch = callback
+	c.configMu.Unlock()
 }
 
 // SetFailurePolicyConfig propagates a failure-policy config onto every
@@ -618,6 +685,24 @@ func (pm *ProviderManager) Chat(ctx context.Context, messages []ChatMessage, opt
 
 		attempts++
 		start := time.Now()
+
+		// Dispatch-time swap feed (llama-swap-runtime 03-verification/01):
+		// the idle-TTL driver and the dispatch-fed teardown registry are
+		// both keyed on DISPATCH (not success) so a failing proxy still
+		// unloads on idle and still erases on archive. Callback nil = the
+		// daemon never wired the feed: this is a no-op one-liner, the
+		// byte-identical pre-wiring path. The resolved model id rides the
+		// chatOptions override channels (user directive > alias), the same
+		// precedence requestModelOverride applies on the wire.
+		if fn := pm.swapDispatchFeed(); fn != nil {
+			if probe := chatOptionsFrom(opts); probe != nil {
+				modelID := ""
+				if _, mid, _, ok := probe.requestModelOverride(entry.Config); ok {
+					modelID = mid
+				}
+				fn(entry.Config.ProviderID, probe.sessionID, probe.taskID, modelID, entry.Config.BaseURL)
+			}
+		}
 
 		// Create timeout context for this attempt (if FailoverTimeout is set)
 		var attemptCtx context.Context
@@ -1166,6 +1251,18 @@ func (pm *ProviderManager) chatWithAttemptTaggedDeltas(ctx context.Context, mess
 		// they actually received a stream for.
 		attempt = attempts - 1
 		start := time.Now()
+
+		// Dispatch-time swap feed (llama-swap-runtime 03-verification/01):
+		// the streaming rotation twin of the Chat() hook below.
+		if fn := pm.swapDispatchFeed(); fn != nil {
+			if probe := chatOptionsFrom(opts); probe != nil {
+				modelID := ""
+				if _, mid, _, ok := probe.requestModelOverride(entry.Config); ok {
+					modelID = mid
+				}
+				fn(entry.Config.ProviderID, probe.sessionID, probe.taskID, modelID, entry.Config.BaseURL)
+			}
+		}
 
 		var attemptCtx context.Context
 		var cancel context.CancelFunc

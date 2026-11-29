@@ -13,6 +13,7 @@ package daemon
 
 import (
 	"fmt"
+	"maps"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -120,9 +121,12 @@ func llamaSwapRuntimeConfig(swap config.LlamaSwapConfig, gen *llamaswap.Generate
 		EndpointKey: llamaSwapEndpointKey(swap),
 		ModelPaths:  map[string]string{},
 		ModelKeys:   append([]string(nil), gen.ModelIDs...),
-		PIDFile:     filepath.Join(config.MeeptPath("run"), "llama-swap.pid"),
-		AutoStart:   true,
-		AutoStop:    true,
+		// The idle-unload driver's TTL (llama-swap-runtime 03-verification):
+		// ResolvedGlobalTTLSeconds = 0 stays 0 = never unload.
+		SwapGlobalTTL: swap.ResolvedGlobalTTLSeconds(),
+		PIDFile:       filepath.Join(config.MeeptPath("run"), "llama-swap.pid"),
+		AutoStart:     true,
+		AutoStop:      true,
 		// Supervise nil: absent means true — the proxy runs under the
 		// supervisor like every runtime child (C3 "supervised").
 		SpawnCommand:    llamaSwapSpawnCommand(swap),
@@ -159,6 +163,10 @@ func RegisterLlamaSwapEndpoint(mgr *llm.RuntimeManager, swap config.LlamaSwapCon
 		return fmt.Errorf("llamaswap: register swap endpoint: %w", err)
 	}
 	mgr.RegisterSwapEndpoint(cfg.EndpointKey)
+	// Dispatch-feed name→key identity (llama-swap-runtime 03-verification):
+	// the feed carries the wire model NAME; the idle driver unloads the
+	// llama-swap KEY. Nil map = sorted-first-key fallback in the driver.
+	mgr.SetSwapModelNames(cfg.EndpointKey, gen.ModelNames)
 
 	// Seed the in-use set with the generated model IDs (provider/model form)
 	// so Status().WouldStart and StartAll's gate see the proxy as wanted even
@@ -386,9 +394,7 @@ func (d *Daemon) regenerateLlamaSwapConfig() {
 	pending := d.components.ContainerManager.PendingSwapLocalModels()
 	eff := *providers
 	eff.Providers = make(map[string]llm.ProviderConfig, len(providers.Providers)+len(pending))
-	for k, v := range providers.Providers {
-		eff.Providers[k] = v
-	}
+	maps.Copy(eff.Providers, providers.Providers)
 	for _, rec := range pending {
 		id := "llamaswap-local-" + llamaSwapLocalModelKey(rec)
 		if _, dup := eff.Providers[id]; !dup {

@@ -67,6 +67,20 @@ type RuntimeManager struct {
 	metrics          MetricsRecorder
 	inUseModels      map[string]struct{}
 	shutdown         bool
+	// llama-swap runtime feeds (llama-swap-runtime 03-verification/01):
+	// dispatch-observed idle state per registered swap endpoint key, the
+	// idle ticker's primitives, and the dispatch-fed endpoint/session
+	// registry the teardown coordinator consults when the sticky snapshot
+	// has no row. All inert unless the daemon wires the dispatch observer.
+	swapIdle         map[string]*swapIdleState
+	swapIdleStop     chan struct{}
+	swapIdleOnce     sync.Once
+	swapFeedback     func(providerID, sessionID, taskID, modelID, baseURL string)
+	swapEndpointsFn  func() map[string]string
+	swapModelNames   map[string]map[string]string
+	swapDispatchMu   sync.Mutex
+	swapDispatchBase map[string]string
+	swapDispatchSess map[string]swapSessionBinding
 	// sweepSignal sends a signal to a runtime pid during the startup orphan
 	// sweep. Production sends to the process group; tests inject a recorder so
 	// the sweep never signals a real pid.
@@ -119,6 +133,9 @@ func NewRuntimeManager(logger *slog.Logger) *RuntimeManager {
 		hangCounts:       make(map[string]uint64),
 		hungEndpoints:    make(map[string]struct{}),
 		watchdogSamples:  make(map[string]watchdogSample),
+		swapDispatchBase: make(map[string]string),
+		swapDispatchSess: make(map[string]swapSessionBinding),
+		swapModelNames:   make(map[string]map[string]string),
 	}
 }
 
@@ -689,6 +706,7 @@ func (m *RuntimeManager) StopAll(ctx context.Context) error {
 	m.mu.Lock()
 	m.shutdown = true
 	m.stopWatchdogLocked()
+	m.stopSwapIdleGoroutineLocked()
 	items := make([]stopItem, 0, len(m.endpoints))
 	for endpointKey, ep := range m.endpoints {
 		items = append(items, stopItem{

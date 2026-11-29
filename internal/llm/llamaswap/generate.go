@@ -32,6 +32,12 @@ type Generated struct {
 	ModelIDs  []string // sorted
 	ProxyPort int
 	Preloaded []string
+	// ModelNames maps each generated model ID (llama-swap key) to the
+	// provider model NAME the alias resolution resolves to (the "name:"
+	// field). The dispatch feed carries the NAME; the idle-unload driver
+	// needs the KEY — this is the name→key identity map (C7's key space
+	// vs the wire model name).
+	ModelNames map[string]string
 }
 
 // modelEntry is one llama-swap `models:` entry under construction.
@@ -143,11 +149,39 @@ func Generate(providers *llm.ProvidersConfig, models *config.ModelsConfig, cfg c
 	}
 
 	return &Generated{
-		YAML:      []byte(b.String()),
-		ModelIDs:  modelIDs,
-		ProxyPort: cfg.ResolvedPort(),
-		Preloaded: append([]string(nil), preloadModelIDs...),
+		YAML:       []byte(b.String()),
+		ModelIDs:   modelIDs,
+		ProxyPort:  cfg.ResolvedPort(),
+		Preloaded:  append([]string(nil), preloadModelIDs...),
+		ModelNames: modelNameMap(entries, providers),
 	}, nil
+}
+
+// modelNameMap maps each generated model ID to its provider model NAME
+// ("lfm-classifier" -> "classifier"): the dispatch feed's wire-model
+// identity, so the idle-unload driver can resolve a dispatched NAME back
+// to the llama-swap KEY it must unload. Keys without a models-map entry
+// (synthetic local-model merges) map to themselves.
+func modelNameMap(entries []modelEntry, providers *llm.ProvidersConfig) map[string]string {
+	names := make(map[string]string, len(entries))
+	for _, e := range entries {
+		names[e.modelID] = e.modelID
+	}
+	if providers == nil {
+		return names
+	}
+	for provID, p := range providers.Providers {
+		if p.Lifecycle == nil {
+			continue
+		}
+		for key, def := range p.Models {
+			id := modelID(p.Options.DefaultModel, provID, key)
+			if def.Name != "" {
+				names[id] = def.Name
+			}
+		}
+	}
+	return names
 }
 
 // buildCmd expands the lifecycle spawn_command (expandSpawnVar semantics)
