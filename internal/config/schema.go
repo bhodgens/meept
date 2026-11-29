@@ -4394,6 +4394,10 @@ func NormalizeDecisionLogDefaults(g *SecurityGroupsConfig) {
 
 // DefaultConfig returns a configuration with sane defaults.
 func DefaultConfig() *Config {
+	// streamReplyDefault is the shipped ON default for voice.stream_reply
+	// (branch 02 CT4). A pointer field so an explicit false in JSON5 is
+	// distinguishable from absent; DefaultConfig materializes the ON value.
+	streamReplyDefault := true
 	return &Config{
 		Daemon: DaemonConfig{
 			SocketPath: "~/.meept/meept.sock",
@@ -5448,6 +5452,8 @@ func DefaultConfig() *Config {
 			// box; 0 turns the gate off (legacy immediate dispatch).
 			// Per-employee override: employee_leg[].caller_hot_hold_ms.
 			CallerHotHoldMs: 300,
+			// Branch 02: sentence streaming is ON out of the box.
+			StreamReply: &streamReplyDefault,
 			// C6 (phase2-context-warm leaf 02): partial context warm
 			// is opt-in (default false = byte-identical); the floor
 			// ships at its frozen default so a flag flip alone works.
@@ -6060,6 +6066,11 @@ type VoiceConfig struct {
 	// to today. Default 300; 0 = gate OFF (full legacy behavior). Carried
 	// to the child as the additive keys selector `caller_hot_ms`.
 	CallerHotHoldMs int `json:"caller_hot_hold_ms" toml:"caller_hot_hold_ms"`
+	// StreamReply gates LLM->TTS sentence streaming (plan
+	// 20261128-voice-turn-streaming branch 02, CT4): a POINTER so nil/absent
+	// resolves to streaming ON (the new default); an explicit false restores
+	// the legacy post-completion path byte-identically. Global-only.
+	StreamReply *bool `json:"stream_reply" toml:"stream_reply"`
 	// ContextWarm (phase2-context-warm C6, opt-in, default FALSE): route
 	// live-call STT PARTIALS (last:false) into llm.Client.Warm on a
 	// debounced timer so the provider-side prompt cache already holds the
