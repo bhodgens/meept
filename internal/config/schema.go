@@ -5444,6 +5444,10 @@ func DefaultConfig() *Config {
 			SilenceHangupAfterSeconds: 45,
 			FillerGraceMs:             2500,
 			TurnConfirmMs:             900,
+			// Caller-hot evidence hold (branch 01): 300 ms out of the
+			// box; 0 turns the gate off (legacy immediate dispatch).
+			// Per-employee override: employee_leg[].caller_hot_hold_ms.
+			CallerHotHoldMs: 300,
 			// C6 (phase2-context-warm leaf 02): partial context warm
 			// is opt-in (default false = byte-identical); the floor
 			// ships at its frozen default so a flag flip alone works.
@@ -6046,6 +6050,16 @@ type VoiceConfig struct {
 	// so per-final dispatch answered fragments of one sentence).
 	// Default 900; 0 = legacy per-final dispatch.
 	TurnConfirmMs int `json:"turn_confirm_ms" toml:"turn_confirm_ms"`
+	// CallerHotHoldMs is the caller-hot evidence-hold window (ms) for the
+	// child's C1 barge-in-final dispatch (plan 20261128-voice-turn-streaming
+	// branch 01, CT4): before dispatching a FINAL that landed while the
+	// answer was live, the child checks whether above-floor mic energy was
+	// seen within this window BEFORE the final. Hot (mid-utterance breath):
+	// the fragment merges into the pending buffer and rides the confirm
+	// timer; cold (true turn end): dispatch is immediate, byte-identical
+	// to today. Default 300; 0 = gate OFF (full legacy behavior). Carried
+	// to the child as the additive keys selector `caller_hot_ms`.
+	CallerHotHoldMs int `json:"caller_hot_hold_ms" toml:"caller_hot_hold_ms"`
 	// ContextWarm (phase2-context-warm C6, opt-in, default FALSE): route
 	// live-call STT PARTIALS (last:false) into llm.Client.Warm on a
 	// debounced timer so the provider-side prompt cache already holds the
@@ -6353,6 +6367,9 @@ func NormalizeVoiceAcousticDefaults(v *VoiceConfig) {
 	if v.MinTurnWords < 0 {
 		v.MinTurnWords = 0
 	}
+	if v.CallerHotHoldMs < 0 {
+		v.CallerHotHoldMs = 0
+	}
 	if v.MinRMS < 0 {
 		v.MinRMS = 0
 	}
@@ -6367,6 +6384,10 @@ func NormalizeVoiceAcousticDefaults(v *VoiceConfig) {
 		if e.TurnConfirmMs != nil && *e.TurnConfirmMs < 0 {
 			zero := 0
 			e.TurnConfirmMs = &zero
+		}
+		if e.CallerHotHoldMs != nil && *e.CallerHotHoldMs < 0 {
+			zero := 0
+			e.CallerHotHoldMs = &zero
 		}
 		if e.MinTurnWords != nil && *e.MinTurnWords < 0 {
 			zero := 0
@@ -6524,6 +6545,10 @@ type EmployeeLegConfig struct {
 	// TurnConfirmMs: child-side turn-aggregation confirm window (ms).
 	// Explicit 0 = legacy per-final dispatch for this employee.
 	TurnConfirmMs *int `json:"turn_confirm_ms" toml:"turn_confirm_ms"`
+	// CallerHotHoldMs: caller-hot evidence-hold window (ms) for this
+	// employee (see voice.caller_hot_hold_ms). Explicit 0 = gate off
+	// for this employee even when the global gate is on; nil inherits.
+	CallerHotHoldMs *int `json:"caller_hot_hold_ms" toml:"caller_hot_hold_ms"`
 	// MinTurnWords: short-final gate threshold for this employee
 	// (see voice.min_turn_words). Explicit 0 = gate off even if the
 	// global gate is on — the per-row escape hatch from chatter tuning.

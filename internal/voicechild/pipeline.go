@@ -182,6 +182,12 @@ type pipeline struct {
 	// releases it, THEN emits — the same off-lock emit posture as the
 	// rmsBargeInCheck interrupt goroutine).
 	turnConfirm time.Duration // confirm window; 0 = legacy per-final dispatch (backward-compat)
+	// callerHotMs is the caller-hot evidence-hold window (branch 01 CT3,
+	// from the keys frame): before a barge-in-final dispatches, the child
+	// checks lastMicLoudAt within this window. 0 (absent/legacy) = gate
+	// OFF and the dispatch is byte-identical to today. Set in applyKeys
+	// before keysReady closes; read/written under playMu.
+	callerHotMs int
 	// deepgramEndpointMs (F4, playMu, keys-frame guarded): 0 keeps the
 	// legacy fixed-timer endpointing; > 0 enables the authoritative
 	// speech_final / UtteranceEnd fast-dispatch path.

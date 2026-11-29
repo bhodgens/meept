@@ -135,6 +135,10 @@ type keysWire struct {
 	// pointer is the honest wire shape for "default = zero value". A
 	// negative value clamps to 0.
 	MinTurnWords *int `json:"min_turn_words"`
+	// CallerHotMs is the ADDITIVE optional caller-hot evidence-hold
+	// selector (branch 01 CT3). Absent on an old daemon line = 0 = gate
+	// OFF (today's bytes); negative clamps to 0 at decode.
+	CallerHotMs int `json:"caller_hot_ms"`
 	// ---- voice-peragent leaf 01: short-final gate improvements ----
 	// All ADDITIVE optional keys: an old daemon line omits them and
 	// the gate stays exactly its pre-leaf shape (no exemptions; energy
@@ -219,17 +223,21 @@ func (c *Child) handleKeysFrame(line string) error {
 		replyExemptS = max(*w.ReplyExemptS, 0)
 	}
 	return c.handleKeys(KeysFrame{
-		CallID:         w.CallID,
-		STTKey:         w.STTKey,
-		TTSKey:         w.TTSKey,
-		STTVendor:      w.STTVendor,
-		STTModel:       w.STTModel,
-		STTBaseURL:     w.STTBaseURL,
-		TTSVendor:      w.TTSVendor,
-		TTSModel:       w.TTSModel,
-		TTSBaseURL:     w.TTSBaseURL,
-		TTSVoice:       w.TTSVoice,
-		TurnConfirmMs:  turnConfirmMs,
+		CallID:        w.CallID,
+		STTKey:        w.STTKey,
+		TTSKey:        w.TTSKey,
+		STTVendor:     w.STTVendor,
+		STTModel:      w.STTModel,
+		STTBaseURL:    w.STTBaseURL,
+		TTSVendor:     w.TTSVendor,
+		TTSModel:      w.TTSModel,
+		TTSBaseURL:    w.TTSBaseURL,
+		TTSVoice:      w.TTSVoice,
+		TurnConfirmMs: turnConfirmMs,
+		// Caller-hot evidence hold: absent-on-wire = 0 = gate OFF
+		// (today's bytes); clamp a negative wire value to 0 (belt and
+		// braces, the config boundary clamps too).
+		CallerHotMs:    max(w.CallerHotMs, 0),
 		MinTurnWords:   minTurnWords,
 		ExemptPhrases:  exemptPhrases,
 		EnergyGate:     energyGate,
