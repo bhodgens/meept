@@ -414,6 +414,11 @@ func saveModelsConfig(sm *SectionModel) error {
 				}
 			}
 			cfg.Providers[providerName] = provider
+		} else if parts[0] == "llamaswap" {
+			// The llama_swap drilldown: fields carry llamaswap.* keys and the
+			// block lives on config.ModelsConfig, so route to the dedicated
+			// saver instead of the ProvidersConfig reflection path.
+			return saveModelsLlamaSwap(sm)
 		}
 	} else {
 		for _, f := range sm.Fields() {
@@ -437,6 +442,60 @@ func saveModelsConfig(sm *SectionModel) error {
 		}
 	}
 	return WriteConfigFile(ConfigFilePath("models.json5"), cfg)
+}
+
+// saveModelsLlamaSwap persists the llama_swap drilldown (prefix "llamaswap").
+// The block lives on config.ModelsConfig (config.LlamaSwapConfig), NOT on
+// llm.ProvidersConfig — the UI loader cannot carry it and the reflection
+// path cannot resolve llamaswap.* keys, so this saver owns the block:
+//
+//  1. collect ALL llamaswap.* field values (not only dirty ones: the
+//     drilldown renders RESOLVED defaults — port 8090, ttl 600 — so a Set
+//     back to the same value is never dirty but must still persist);
+//  2. merge them over the ON-DISK block so untouched stored keys survive;
+//  3. write ProvidersConfig as a JSON map with the merged llama_swap block
+//     attached (ProvidersConfig has no llama_swap field of its own).
+func saveModelsLlamaSwap(sm *SectionModel) error {
+	cfg, err := loadProvidersConfig()
+	if err != nil {
+		return fmt.Errorf("load models config: %w", err)
+	}
+
+	swap := map[string]string{}
+	for _, f := range sm.Fields() {
+		if after, ok := strings.CutPrefix(f.Key(), "llamaswap."); ok {
+			swap[after] = f.Get()
+		}
+	}
+	if len(swap) == 0 {
+		return nil
+	}
+
+	// Start from the ON-DISK llama_swap block so untouched keys keep their
+	// stored (or absent) state.
+	path := ConfigFilePath("models.json5")
+	var ls config.LlamaSwapConfig
+	if mc, err := config.LoadModelsConfig(path); err == nil {
+		ls = mc.LlamaSwap
+	}
+	for k, v := range swap {
+		if err := setStructField(&ls, k, v); err != nil {
+			return fmt.Errorf("set llama_swap.%s: %w", k, err)
+		}
+	}
+
+	// Marshal ProvidersConfig into a JSON map (its struct has no llama_swap
+	// field) and attach the merged block before the write.
+	raw, err := json.Marshal(cfg)
+	if err != nil {
+		return fmt.Errorf("marshal models config: %w", err)
+	}
+	doc := map[string]any{}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return fmt.Errorf("decode models config: %w", err)
+	}
+	doc["llama_swap"] = ls
+	return WriteConfigFile(path, doc)
 }
 
 // --- mcp_servers.json5 ---

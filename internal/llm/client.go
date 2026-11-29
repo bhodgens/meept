@@ -125,6 +125,12 @@ type Client struct {
 	// failurePolicy is the injected tree-02 policy config (leaf 03 Task 5):
 	// ShortRetries bounds every loop's retry budget; nil-safe default 3.
 	failurePolicy *FailurePolicyConfig
+	// swapDispatch is the llama-swap dispatch feed (llama-swap-runtime
+	// 03-verification/01): fired from buildChatRequest on EVERY chat
+	// dispatch with (providerID, sessionID, modelID, baseURL), before the
+	// wire call. The RuntimeManager's idle-TTL driver and dispatch-fed
+	// teardown registry consume it. Nil (unwired) = one nil compare, no-op.
+	swapDispatch func(providerID, sessionID, taskID, modelID, baseURL string)
 	// toolcheckNames carries the request's offered tool function names
 	// (Contract C9, sovereign-router-parity leaf 03) for post-parse
 	// tool-call validation in doRequest/doStreamRequest. Request-scoped
@@ -599,9 +605,7 @@ func cacheHitResponse(resp *Response) *Response {
 	}
 	if resp.Metadata != nil {
 		cp.Metadata = make(map[string]any, len(resp.Metadata))
-		for k, v := range resp.Metadata {
-			cp.Metadata[k] = v
-		}
+		maps.Copy(cp.Metadata, resp.Metadata)
 	}
 	return &cp
 }
@@ -863,6 +867,26 @@ func (c *Client) buildChatRequest(messages []ChatMessage, cfg *ModelConfig, opts
 	}
 	for _, opt := range opts {
 		opt(chatOpts)
+	}
+
+	// llama-swap dispatch feed (llama-swap-runtime 03-verification/01):
+	// the client is the layer that sees the FINAL effective request
+	// (resolved model, session scope) regardless of which entry point
+	// dispatched it (ProviderManager rotation, direct Client.Chat from the
+	// single-provider daemon wiring, warm). Callback nil = unwired: this
+	// is one comparison, the byte-identical pre-wiring path. The base URL
+	// rides along: under swap mode the CONFIG provider id is not a
+	// RuntimeManager registration, so the manager resolves the serving
+	// endpoint by host:port (the /v1 suffix never matches the bare proxy
+	// registration, hence the strip before the compare).
+	if fn := c.swapDispatch; fn != nil && cfg != nil {
+		c.configMu.RLock()
+		baseURL := ""
+		if c.config != nil {
+			baseURL = c.config.BaseURL
+		}
+		c.configMu.RUnlock()
+		fn(cfg.ProviderID, chatOpts.sessionID, chatOpts.taskID, cfg.ModelID, baseURL)
 	}
 
 	// Request-scoped resolver selection (alias resolution) applies to THIS

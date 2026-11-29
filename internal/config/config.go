@@ -588,6 +588,56 @@ type ModelsConfig struct {
 	DisabledProviders []string            `json:"disabled_providers"`
 	DefaultTimeout    int                 `json:"default_timeout"` // Default timeout in seconds
 	Providers         map[string]Provider `json:"providers"`
+	// LlamaSwap configures the llama-swap process supervisor for local
+	// model serving. Absent block = feature disabled (inert-absent
+	// invariant); defaults resolve through the Resolved* methods.
+	LlamaSwap LlamaSwapConfig `json:"llama_swap,omitempty"`
+}
+
+// LlamaSwapConfig is the llama_swap block of models.json5. All fields
+// zero-valued when the block is absent; the Resolved* methods supply
+// defaults at use time (explicit values win).
+type LlamaSwapConfig struct {
+	Enabled          bool   `json:"enabled"`
+	Port             int    `json:"port,omitempty"`
+	GlobalTTLSeconds int    `json:"global_ttl_seconds,omitempty"`
+	ConfigPath       string `json:"config_path,omitempty"`
+	BinaryPath       string `json:"binary_path,omitempty"`
+}
+
+// ResolvedPort returns the llama-swap proxy port; default 8090.
+func (c LlamaSwapConfig) ResolvedPort() int {
+	if c.Port != 0 {
+		return c.Port
+	}
+	return 8090
+}
+
+// ResolvedGlobalTTLSeconds returns the global idle TTL in seconds before
+// a model is unloaded; default 600. An explicit 0 stays 0 = never unload.
+func (c LlamaSwapConfig) ResolvedGlobalTTLSeconds() int {
+	if c.GlobalTTLSeconds != 0 {
+		return c.GlobalTTLSeconds
+	}
+	return 600
+}
+
+// ResolvedConfigPath returns the llama-swap routing config path; default
+// $MEEPT_HOME/run/llama-swap.yaml.
+func (c LlamaSwapConfig) ResolvedConfigPath() string {
+	if c.ConfigPath != "" {
+		return c.ConfigPath
+	}
+	return MeeptPath("run", "llama-swap.yaml")
+}
+
+// ResolvedBinaryPath returns the llama-swap binary path; default
+// "llama-swap" (resolved from PATH by the caller).
+func (c LlamaSwapConfig) ResolvedBinaryPath() string {
+	if c.BinaryPath != "" {
+		return c.BinaryPath
+	}
+	return "llama-swap"
 }
 
 // Provider represents a provider configuration in models.json5.

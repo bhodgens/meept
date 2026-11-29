@@ -160,6 +160,13 @@ type RuntimeConfig struct {
 	// secret). Empty/nil keeps the previous behavior: the child inherits the
 	// parent's environment.
 	SpawnEnv []string
+	// SwapGlobalTTL carries the llama_swap.global_ttl_seconds value the
+	// endpoint was registered with (llama-swap-runtime 03-verification/01):
+	// the idle-unload driver's per-endpoint TTL. Zero on every non-swap
+	// registration (and on a swap registration with no explicit value —
+	// the default 600 resolves in the daemon wiring) and 0 stays 0 =
+	// never unload, matching config.ResolvedGlobalTTLSeconds' contract.
+	SwapGlobalTTL int
 }
 
 // ValidateAndNormalize validates the config and expands paths.
@@ -448,6 +455,20 @@ func (c *RuntimeConfig) Supervised() bool {
 		return false
 	}
 	return c.Supervise == nil || *c.Supervise
+}
+
+// AutoStopOnExitOrDefault reports whether the platform should stop this
+// runtime when it shuts down, applied to a RESOLVED config (the twin of
+// RuntimeLifecycleConfig.AutoStopOnExitOrDefault). RuntimeConfig.AutoStop is
+// set at ValidateAndNormalize/registration time from the lifecycle block; a
+// literal-constructed config that leaves AutoStop false gets the absent-key
+// default (true) unless supervision resolution already ruled otherwise.
+// Nil-safe.
+func (c *RuntimeConfig) AutoStopOnExitOrDefault() bool {
+	if c == nil {
+		return false
+	}
+	return c.AutoStop || c.Supervise == nil
 }
 
 // SupportedRuntimes returns the list of supported runtime types.

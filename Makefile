@@ -81,6 +81,7 @@ help:
 	@echo "  deps-models      Download model weights (prompts: path + basic/full set)"
 	@echo "  deps-models-status  Report which catalog models are present/missing"
 	@echo "  deps-mlx         Install mlx-lm into $(MEEPT_DEPS)/mlx-venv (Apple Silicon)"
+	@echo "  deps-llama-swap-check Verify llama-swap >= v$(LLAMA_SWAP_MIN_RELEASE) (optional; warn-and-skip)"
 	@echo ""
 	@echo "Daemon:"
 	@echo "  daemon           Build and run daemon (foreground)"
@@ -161,6 +162,14 @@ LLAMA_CPP_MIN_BUILD ?= 9660
 # builds (a --depth 1 clone reports "build 1"), verified against the commit
 # date of a llama.cpp checkout at the prefix.
 LLAMA_CPP_MIN_DATE ?= 2026-06-15
+# llama-swap (github.com/mostlygeek/llama-swap): the local-model router.
+# Optional infrastructure like models: `make deps` only checks, it never
+# installs, and absence is a warn-and-skip (hard-fail only under
+# LLAMA_SWAP_REQUIRE=1). LLAMA_SWAP_MIN_RELEASE is an integer release
+# number: upstream tags are v<N> ("version: <N> ..." from --version), so
+# 277 == release v277 (2026-11). Enforced by `make deps-llama-swap-check`.
+LLAMA_SWAP_PREFIX ?= $(MEEPT_DEPS)/llama-swap
+LLAMA_SWAP_MIN_RELEASE ?= 277
 
 # Build flags
 GO_LDFLAGS := -s -w
@@ -362,7 +371,7 @@ hooks:
 	@echo "on PATH, so the same suite executes on macOS and on a Linux runner."
 	@echo "Bypass with --no-verify (or MEEPT_E2E_SKIP=1 / MEEPT_BENCH_SKIP=1 per gate)."
 
-deps: deps-go deps-llama-check
+deps: deps-go deps-llama-check deps-llama-swap-check
 
 deps-go:
 	@echo "Downloading Go dependencies..."
@@ -392,6 +401,29 @@ deps-llama:
 	 LLAMA_CPP_MIN_BUILD="$(LLAMA_CPP_MIN_BUILD)" \
 	 LLAMA_CPP_MIN_DATE="$(LLAMA_CPP_MIN_DATE)" \
 	 bash scripts/install-llama-cpp.sh install
+
+# deps-llama-swap-check: enforce the llama-swap release floor. meept uses
+# llama-swap as its local-model router (one front door that swaps
+# llama.cpp processes per model). Like models, it is OPTIONAL: absence is
+# a warn-and-skip (exit 0) so `make deps` never fails on a machine that
+# never runs local models; LLAMA_SWAP_REQUIRE=1 makes absence or an
+# out-of-floor version a hard failure. Floor = release $(LLAMA_SWAP_MIN_RELEASE),
+# i.e. upstream tag v$(LLAMA_SWAP_MIN_RELEASE).
+deps-llama-swap-check:
+	@MEEPT_DEPS="$(MEEPT_DEPS)" \
+	 LLAMA_SWAP_PREFIX="$(LLAMA_SWAP_PREFIX)" \
+	 LLAMA_SWAP_MIN_RELEASE="$(LLAMA_SWAP_MIN_RELEASE)" \
+	 bash scripts/install-llama-swap.sh check
+
+# deps-llama-swap: install the official static binary release
+# v$(LLAMA_SWAP_MIN_RELEASE) of llama-swap (github.com/mostlygeek/llama-swap,
+# MIT) into $(LLAMA_SWAP_PREFIX)/bin. Idempotent: skips when the prefix
+# binary already reports >= the floor (override: LLAMA_SWAP_REINSTALL=1).
+deps-llama-swap:
+	@MEEPT_DEPS="$(MEEPT_DEPS)" \
+	 LLAMA_SWAP_PREFIX="$(LLAMA_SWAP_PREFIX)" \
+	 LLAMA_SWAP_MIN_RELEASE="$(LLAMA_SWAP_MIN_RELEASE)" \
+	 bash scripts/install-llama-swap.sh install
 
 # deps-models: download the meept-designed model catalog (LFM models).
 # Interactive: prompts for the storage path ($MEEPT_MODELS_DIR, default

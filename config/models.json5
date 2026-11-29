@@ -655,5 +655,16 @@
         }
       }
     }
+  },
+
+  // llama-swap proxy (llama-swap-runtime tree): one local HTTP proxy that
+  // starts/stops lifecycle runtimes and routes per-model requests. Starts
+  // only when enabled AND at least one lifecycle provider exists; see
+  // docs/workflows/llama-swap.md. Defaults resolve at use time (port 8090,
+  // ttl 600); these explicit values pin the shipped shape.
+  "llama_swap": {
+    "enabled": true,
+    "port": 8090,
+    "global_ttl_seconds": 600
   }
 }
