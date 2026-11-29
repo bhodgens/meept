@@ -702,7 +702,7 @@ plan element AND a verification.
 | 01-omni-core | REVIEWED | 1 | COMPLETE branch review: 00T @ b5c01ea24, 01/01 @ 72c59e550, 01/02 @ 824066746 (posture gate 5/5 GREEN after orchestrator delta: injectable omniModelRef/omniProvidersConfig/omniSensitiveScanner seams — 04/02 owns the real config source; dead omniLeg/omniDebugPresence removed per U1000; legacy keys goldens byte-identical; full daemon suite green) |
 | 02-gemini-live-adapter | IN_PROGRESS | 0 | 00T TESTS_VALIDATED @ 8edaa6094 (fake Live fixture race-clean GREEN, 6 gate tests RED-tagged; gate-review deltas: Duck-not-SetOutputMuted per C-O1, omni.EventSource seam added to core, 4 ambiguity rulings recorded for 02/01 addenda); 02/01 dispatched |
 | 03-child-omni-leg | PENDING | 0 | pipeline.go hot file — rebase gate vs turn-streaming; gains 04-retention-gate leaf (A6) |
-| 04-director-lane | PENDING | 0 | talkloop.go hot file — rebase gate vs turn-streaming; gains 03-router leaf (A3) |
+| 04-director-lane | TESTS_IN_PROGRESS | 0 | 00T gate dispatched 2026-11-29 in parallel with wave 2 (file-disjoint: internal/voice + internal/config + voiceframe only; CONTRACT_FROZEN satisfied); gains 03-router leaf (A3) + A8 stale-inject T7 row |
 | 05-qwen-omni-adapter | IN_PROGRESS | 0 | 00T TESTS_VALIDATED @ 46154ad01 (fake DashScope fixture race-clean GREEN, 4 gate tests RED-tagged, A9 clauses encoded incl no-EventGoAway-on-qwen; 5 ambiguity rulings recorded for 05/01 addenda: type-only VAD parsing, no audio.done wait, tolerant session.updated echo, verbatim BaseURL, no endpoint rewrite); 05/01 dispatched (same providers package as 02/01 — disjoint files) |
 | 06-e2e-suites | PENDING | 0 | dual-double parity + router + lifecycle + retention rows (A7) |
 
