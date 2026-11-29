@@ -637,6 +637,20 @@ Proposed keys, all under `voice`:
   `caller_hot_ms` (0/absent = legacy bytes). Per-employee override:
   `employee_leg[].caller_hot_hold_ms` (explicit 0 turns the gate off for
   that row even when the global gate is on)
+- `stream_reply` - bool, default true (plan 20261128-voice-turn-streaming,
+  sentence-streaming branch; CT4). It is a pointer in config so nil/absent
+  resolves to ON (sentence streaming) and an explicit `false` restores the
+  legacy post-completion path byte-identically. When ON, the daemon's voice
+  turn runner attaches a FRESH per-turn `voice.StreamSink` to the turn
+  context, the agent loop forwards assistant TEXT deltas into it (never
+  reasoning or tool args), and the talk loop speaks each sentence as soon
+  as its terminator arrives (`. ! ?` or newline, matching
+  `voice.SplitSentences`) instead of waiting for the whole reply. The sink
+  is cleared after each turn, so cached session clones never leak one
+  across turns or callers; an unterminated tail flushes on close. Global
+  only (employee-row overrides are out of scope for this leaf). Supervisor
+  matrix P1 is unchanged: with `connect_sentences` off (supervisor path) no
+  sink is attached and each sentence keeps today's post-completion flow.
 - `context_warm` - bool, default false (plan 20261113-filler-clips
   phase 2 C6); opt-in partial-triggered LLM context warm (see
   docs/workflows/voice.md "Partial context warm")

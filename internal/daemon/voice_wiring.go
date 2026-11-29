@@ -607,6 +607,8 @@ func WireVoice(ctx context.Context, deps WireVoiceDeps) (*VoiceWiring, error) {
 		GuidedIntakePromptFor: func(employeeID string) string {
 			return guidedIntakePromptExtension(cfg, employeeID)
 		},
+		// CT4: nil/absent stream_reply resolves ON at resolution time.
+		StreamReply: cfg.StreamReply,
 		// Bughunt H4/S-3: the same jail mint components.go passes — the
 		// manager arms at loop construction and the runner re-checks.
 		FenceFactory: deps.FenceFactory,
