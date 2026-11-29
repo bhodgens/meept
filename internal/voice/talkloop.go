@@ -314,6 +314,18 @@ type TalkDeps struct {
 	// The daemon wires it for LOCAL legs to
 	// LocalSpliceFor(ccid).TailActive(window) (nil-safe splice lookup).
 	// It reads audio-truth (pump/pace writes), never the text lane.
+	// Omni legs (plan 20261128-voice-omni-leg, leaf 04/05 T3): the seam
+	// is fed on a hosted leg by 03/03's said-frame path (the child's
+	// EventAssistantTranscript dispatch stamps the outbound-audio
+	// activity this seam reads) — NOT YET LANDED (omni_leg.go drops
+	// said frames with a DEBUG line today; internal/voicechild is
+	// 03/02's concurrent surface, untouched here). Safe by construction
+	// meanwhile: on an omni leg AudioActive is wired nil unless 03/03
+	// lands its feed, so the silence fire can never DEFER on phantom
+	// hosted-audio activity — the worst case is the pre-omni behavior
+	// (the nudge may fire while the host speaks; R5's no-double-fire
+	// guarantee is restored when 03/03's said feed lands and the deferral
+	// branch sees real activity). Do NOT implement the said feed here.
 	AudioActive func(ccid string, window time.Duration) bool
 	// CallerActive is the OPTIONAL caller-speech hold (call
 	// local-a7588dbe40dbe78c): when non-nil the silence fire checks
@@ -1048,7 +1060,20 @@ func (t *TalkLoop) sayClip(ccid, text, clipID string, last bool) error {
 // Runs on the Run goroutine (dispatchPrompt), so the cursor and latch are
 // lock-free like fillerIdx. Returns false when the latch already fired
 // (a repeat bye never double-speaks) or no line resolves.
-func (t *TalkLoop) speakFarewell(ccid string) bool {
+//
+// Omni director lane (C-O3, plan 20261128-voice-omni-leg leaf 04/05):
+// the line routes through sayScripted to an INJECT frame (zero say
+// frames), which is APPEND-TEXT to the hosted session — the hosted
+// model synthesizes and plays the goodbye itself, and there is no local
+// played edge to drain against. speakOmniFarewellDrain therefore holds
+// the call open for omniFarewellDrainWindow before the teardown so the
+// model can speak the line; the window is timer- and ctx-driven (NEVER
+// a sleep — hooks BAN time.Sleep in production), cancellable, and the
+// inject is sent BEFORE the end fan-out (program order on this
+// goroutine), so the frame can never race a closed session. A failed
+// inject still drains (the teardown proceeds; the window costs at most
+// the configured bound).
+func (t *TalkLoop) speakFarewell(ctx context.Context, ccid string) bool {
 	if t.farewellSpoken {
 		t.log.Info("voice talk loop: farewell already spoken; bye ignored",
 			"ccid", ccid, "lane", string(LaneFarewell))
@@ -1066,11 +1091,59 @@ func (t *TalkLoop) speakFarewell(ccid string) bool {
 		t.log.Warn("voice talk loop: farewell send failed", "ccid", ccid, "error", err)
 		return true // the latch fired: a failed send must not re-arm the rule
 	}
+	// Omni director lane (leaf 04/05, T2): the farewell left as an
+	// inject (sayScripted's C-O3 branch) — the hosted model speaks it,
+	// so hold the call open for the drain window BEFORE the teardown
+	// fan-out (dispatchPrompt -> t.end -> OnEnd -> releaseCall). Local
+	// legs keep the played-drain shape byte-identical (no window, no
+	// timer).
+	if t.deps.OmniLeg {
+		t.speakOmniFarewellDrain(ctx, ccid)
+	}
 	t.log.Info("voice talk loop: farewell",
 		"ccid", ccid, "kind", "farewell", "line", line,
 		"lane", string(LaneFarewell), "clip", t.cfg.Identity != nil)
 	t.sayProgress(ccid)
 	return true
+}
+
+// omniFarewellDrainWindow is the T2 farewell drain window on an omni
+// leg: how long the call stays open after the farewell inject so the
+// hosted model can synthesize and play the goodbye before teardown
+// kills the session. Basis (frozen research doc
+// docs/research/gemini-live-wire.md §Lifecycle): send_client_content is
+// supported throughout the ENTIRE session lifecycle and turn_complete
+// semantics are client-side, but the server keeps generating after the
+// append — generationComplete may lag the append under realtime
+// playback ("delay between generation_complete and turn_complete that
+// is caused by model waiting for playback to finish"), and there is no
+// played edge from a hosted leg to arm a watched drain against. A short
+// fixed bound is therefore the only available teardown guidance; 2 s
+// covers a goodbye-length synthesis + playback start without holding a
+// dead call open (the hangup-timeout budget: the window is bounded,
+// cancellable, and never exceeds the silence/turn timeout shapes).
+const omniFarewellDrainWindow = 2 * time.Second
+
+// speakOmniFarewellDrain holds the Run goroutine for the omni farewell
+// drain window after a SUCCESSFUL farewell inject (T2). Timer + ctx
+// driven — never a sleep (production hooks ban time.Sleep): the first
+// of the window timer or the run ctx cancelling wins, so an external
+// teardown (releaseCall cancels the per-call ctx) never waits out the
+// full window and the drain can never outlive the loop. Runs on the
+// Run goroutine (called from speakFarewell <- dispatchPrompt), which
+// is the same ordering guarantee the local-leg farewell relies on:
+// the inject is already on the wire, and end() fans out only after
+// this returns.
+func (t *TalkLoop) speakOmniFarewellDrain(ctx context.Context, ccid string) {
+	timer := time.NewTimer(omniFarewellDrainWindow)
+	defer timer.Stop()
+	t.log.Info("voice talk loop: omni farewell drain",
+		"ccid", ccid, "kind", "omni_farewell_drain",
+		"window_ms", omniFarewellDrainWindow.Milliseconds())
+	select {
+	case <-timer.C:
+	case <-ctx.Done():
+	}
 }
 
 // clipID returns the C1 clip key of a filler-class line under the call's
@@ -1395,7 +1468,7 @@ func (t *TalkLoop) Run(ctx context.Context, call Instance) error {
 		// goroutine, so the farewell cursor/latch need no lock
 		// (same discipline as fillerIdx).
 		if t.farewellPoolConfigured() && isFarewellUtterance(text) {
-			if t.speakFarewell(ccid) {
+			if t.speakFarewell(ctx, ccid) {
 				t.end(ccid, "caller farewell")
 			}
 			return
