@@ -652,6 +652,15 @@ read-only. Same check available via `make mcp-pin-check` (a `lint-ci`
 member) and in the `Code Quality Detection` CI workflow. Point it at a
 different catalog with `--catalog <path>`.
 
+### pre-commit-devbuild-install-pin
+
+Guards the `devbuild` voice-child install line in the `Makefile`
+(`@install -m 755 $(VOICE) $(BINDIR)/meept-voice`, added by dd69ae3a).
+No Go/shell test reads that line, so without this hook its removal would be
+silent. Pure grep, read-only, no toolchain. Run it directly for a verdict:
+`.githooks/pre-commit-devbuild-install-pin`. Standalone gate — not yet
+registered in the main `pre-commit` dispatch chain (see "Adding new hooks").
+
 ## Skipping Hooks
 
 For emergency commits (not recommended):
@@ -780,11 +789,17 @@ extract_feature_name() {
 
 1. Create hook script in `.githooks/`
 2. Make executable: `chmod +x .githooks/new-hook`
-3. Source from `pre-commit`:
-   ```bash
-   .githooks/new-hook || exit 1
-   ```
+3. Register in the main `pre-commit` chain. Hooks are NOT auto-discovered —
+   `pre-commit` runs an explicit `ENTRIES` list (`idx|name|blocking|snapshot|label`)
+   passed to `pre-commit-dispatch-lib`. Add one line to `ENTRIES` (e.g.
+   `23|pre-commit-new-hook|1|0|Checking new hook...`) and bump the `[n/22]`
+   denominator in `pre-commit` + `pre-commit-dispatch-lib`.
 4. Update this README
+
+   Concrete pending registration: `pre-commit-devbuild-install-pin` exists but
+   is not yet in `ENTRIES`. Wire it with
+   `23|pre-commit-devbuild-install-pin|1|0|Pinning devbuild voice install line...`
+   (blocking=1, no snapshot — it reads the working-tree Makefile).
 
 ---
 
