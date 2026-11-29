@@ -73,12 +73,15 @@ resolved_bin() {
 }
 
 # release_number extracts the integer release number from `llama-swap
-# --version` output ("version: 126 (...)" -> 126). Empty on no match.
+# --version` output. Two observed shapes: "version: 126 (...)" (older) and
+# "version: v277 (1112737), built at ..." (v277+, the tag rides in the
+# version token). Both -> 126 / 277. Empty on no match.
 release_number() {
 	local out
 	out="$("$1" --version 2>/dev/null || true)"
 	# GNU/bsd grep -o difference-safe: use sed on the whole output.
-	printf '%s\n' "$out" | sed -n 's/^version:[[:space:]]*\([0-9][0-9]*\).*$/\1/p' | head -n 1
+	# Optional leading v (or ^) before the digits: [v^]*.
+	printf '%s\n' "$out" | sed -n 's/^version:[[:space:]]*[v^]*\([0-9][0-9]*\).*$/\1/p' | head -n 1
 }
 
 cmd_check() {
