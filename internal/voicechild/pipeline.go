@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"unicode"
 
 	"github.com/caimlas/meept/internal/voice/clipstore"
+	"github.com/caimlas/meept/internal/voice/omni"
 	"github.com/caimlas/meept/internal/voiceframe"
 )
 
@@ -94,6 +96,45 @@ type pipeline struct {
 	ttsKey   string         // provider keys, in memory only (leaf 08 consumes)
 	sttCfg   ProviderConfig // per-call vendor/model/base_url/voice (C1 keys frame)
 	ttsCfg   ProviderConfig // per-call vendor/model/base_url/voice (C1 keys frame)
+
+	// ---- hosted omni leg (voice-omni-leg 03/01, omni_leg.go) ----
+	// Both playMu-guarded like the provider fields above. omniVendor !=
+	// "" is the strategy-switch signal from the applied keys frame
+	// (C-O2); omniSess is nil until startOmniLeg Connects (or nil
+	// forever on the cascade leg).
+	omniVendor string
+	omniSess   omni.Session
+
+	// Hosted raw-audio retention tee (03/04 T2, C-O10/A6): armed from
+	// the keys frame's omni_record_audio (hosted default false ⇒ ZERO
+	// files). When on, hosted output (playback tee) and mic input
+	// (mic tee) append to <audioDir>/<ccid>.raw / <ccid>-mic.raw —
+	// the SAME s16le mono 16 kHz raw shape the local CLI recorder
+	// writes, so scripts/voice-omni-analyze.py compatibility holds
+	// when retention is ON. File writes degrade to tee-off on error
+	// (observability, never a call failure); I/O happens off playMu.
+	omniRecPlay *os.File
+	omniRecMic  *os.File
+
+	// Hosted user-turn telemetry (03/02 T3, playMu-guarded like the
+	// omni fields above): the turn_start seq and the open turn's start
+	// stamp. latency_ms on turn_end measures hosted VAD commit time
+	// from the last ACTIVITY_START edge.
+	omniTurnSeq       int
+	omniTurnStartedAt time.Time
+
+	// Hosted output + director lane (03/03, playMu-guarded like the omni
+	// fields above). omniStream is the active EventAudioChunk segment
+	// stream (nil when idle); omniPlayedArmed is set by omniFinal when a
+	// hosted user turn dispatches (its answer owes ONE played edge) and
+	// consumed by the next stream open; omniPlayedStamp is that edge
+	// pending on the open stream's natural drain (cleared by a barge-in
+	// — the :470 phantom guard). omniInjectMode is the keys frame's
+	// omni_inject_mode (empty = paraphrase default, C-O3).
+	omniStream      *omniOutStream
+	omniPlayedArmed bool
+	omniPlayedStamp bool
+	omniInjectMode  string
 
 	// STT wiring (leaf 05, C5 prompt half). pcmCh carries daemon->child
 	// PCM from pumpAudioIn into the STT Stream session; the session's
@@ -1841,6 +1882,16 @@ func (p *pipeline) pumpAudioIn() {
 			// utterance-window mic energy the gate measures. No-op
 			// unless the gate is armed AND energy_gate is on.
 			p.noteUtteranceEnergy(data)
+			// Hosted omni leg (03/01, C-O6): with the session connected,
+			// every mic chunk rides SendAudio verbatim (L16@16k s16le);
+			// no-op on the cascade leg (nil session). The hosted leg
+			// still taps the RMS/VAD lanes above as the fallback barge-in
+			// guard (R5), but pcmCh stays unconsumed — the hosted model
+			// owns transcription, no STT session is ever dialed.
+			p.sendOmniAudio(data)
+			if p.omniSelected() {
+				continue // hosted leg: pcmCh has no STT consumer to feed
+			}
 			p.forwardPCM(data)
 		}
 		if err != nil {
@@ -2740,6 +2791,43 @@ func (p *pipeline) rmsBargeInCheck(chunk []byte) {
 	if !p.local || p.bargeInRms <= 0 {
 		return // phone legs keep the STT-partial trigger; VAD never runs
 	}
+	// Omni-leg RMS DEMOTION (03/03 T2, addendum 4): on the hosted leg the
+	// energy gate is the fallback/latency-guard lane only — the hosted
+	// EventInterrupted is the primary source and the omni interrupt latch
+	// (omniNoteBargeIn) enforces ONE interrupt per barge-in across both.
+	// An RMS window that clears every gate below still lands in the latch
+	// instead of emitting its own frame, so a hosted interrupt arriving
+	// microseconds earlier suppresses the RMS frame (R5). Doc basis:
+	// addendum 4 (RMS is fallback on the omni leg) + the brief's T2
+	// "fully suppressed per Q answer" clause — suppression is via the
+	// shared latch, never a dropped gate (the fallback keeps working when
+	// the hosted lane is silent).
+	if p.omniSelected() {
+		// Hosted leg demotion (T2): the RMS gate runs ONLY as the
+		// fallback interrupt source — its trip lands in the SHARED omni
+		// latch (omniNoteBargeIn: one interrupt per barge-in across the
+		// hosted EventInterrupted and this lane, R5) after the SAME
+		// energy/echo/evidence gates below, and NEVER emits a second
+		// frame of its own. The early-return cascade below is untouched:
+		// phone and plain-local legs keep byte-identical behavior.
+		if !p.speaking {
+			return
+		}
+		over := rmsChunkOver(chunk, p.bargeInRms)
+		if !over {
+			return
+		}
+		p.playMu.Lock()
+		loud := !p.interrupted && !p.dropQueued
+		p.playMu.Unlock()
+		if !loud {
+			return
+		}
+		// Fallback trip: the latch decides whether a frame goes out (a
+		// hosted interrupt that already landed suppresses this one).
+		p.omniNoteBargeIn("rms-fallback")
+		return
+	}
 	// Per-chunk gate via the named helper (threshold <= 0 already
 	// short-circuited above); on a loud chunk accumulate its energy and
 	// sample count for the sustained window + echo compare.
@@ -3106,8 +3194,12 @@ func (p *pipeline) close(ctx context.Context) {
 	started := p.transStarted
 	p.transMu.Unlock()
 	if !started {
+		// Omni leg teardown still runs: the hosted session closes even
+		// though no STT session claim ever existed (03/01).
+		p.omniTeardown()
 		return // no session claim ever ran; nothing to wait for
 	}
+	p.omniTeardown()
 	select {
 	case <-p.trStart:
 	case <-time.After(5 * time.Second):

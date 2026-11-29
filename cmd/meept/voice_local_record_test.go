@@ -20,6 +20,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -365,6 +366,61 @@ func TestResolvedRecordDir(t *testing.T) {
 	}
 	if got := (localFlags{employee: "e", inPath: "q.wav", record: "/tmp/x"}).resolvedRecordDir(); got != "" {
 		t.Fatalf("file mode + --record resolved = %q, want off (validate refuses the combo)", got)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// 5. C-O10/A6 config gate (plan 20261128-voice-omni-leg leaf 03/04 T4):
+//    voice.local.record_audio=false suppresses ONLY the default dir;
+//    flags keep precedence (--record > config-off > default-on; --no-record
+//    wins over everything). A broken/unreadable config never turns the
+//    shipped default-on recording off.
+// ---------------------------------------------------------------------------
+
+func TestResolvedRecordDirConfigGate(t *testing.T) {
+	// no t.Parallel: t.Setenv (see TestResolvedRecordDir)
+	home := t.TempDir()
+	t.Setenv("MEEPT_HOME", home)
+
+	writeGateConfig := func(t *testing.T, recordAudio bool) {
+		t.Helper()
+		cfg := fmt.Sprintf(`{"voice": {"local": {"enabled": true, "record_audio": %t}}}`, recordAudio)
+		if err := os.WriteFile(filepath.Join(home, "meept.json5"), []byte(cfg), 0o600); err != nil {
+			t.Fatalf("write meept.json5: %v", err)
+		}
+	}
+
+	// Default config (record_audio true, the shipped default): the
+	// default dir resolves, byte-identical to the pre-gate behavior.
+	writeGateConfig(t, true)
+	if got := (localFlags{employee: "e"}).resolvedRecordDir(); got != filepath.Join(home, "voice_recordings") {
+		t.Fatalf("config default-on dir = %q, want %q", got, filepath.Join(home, "voice_recordings"))
+	}
+
+	// Config off, no flag: the default dir is SUPPRESSED.
+	writeGateConfig(t, false)
+	if got := (localFlags{employee: "e"}).resolvedRecordDir(); got != "" {
+		t.Fatalf("config-off dir = %q, want off", got)
+	}
+
+	// Config off + --record: the flag wins (flag > config-off).
+	if got := (localFlags{employee: "e", record: "/tmp/x"}).resolvedRecordDir(); got != "/tmp/x" {
+		t.Fatalf("config-off + --record = %q, want /tmp/x (flag beats config)", got)
+	}
+
+	// Config off + --no-record: still off (no-record wins over both).
+	if got := (localFlags{employee: "e", noRecord: true, record: "/tmp/x"}).resolvedRecordDir(); got != "" {
+		t.Fatalf("config-off + --no-record = %q, want off", got)
+	}
+
+	// A broken config NEVER turns the default-on recording off
+	// (85bf112bb's shipped behavior must survive a corrupt config the
+	// same way it survives no config).
+	if err := os.WriteFile(filepath.Join(home, "meept.json5"), []byte("{not json"), 0o600); err != nil {
+		t.Fatalf("write broken config: %v", err)
+	}
+	if got := (localFlags{employee: "e"}).resolvedRecordDir(); got != filepath.Join(home, "voice_recordings") {
+		t.Fatalf("broken-config dir = %q, want %q (config errors never disable recording)", got, filepath.Join(home, "voice_recordings"))
 	}
 }
 

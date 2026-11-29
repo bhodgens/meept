@@ -29,6 +29,8 @@ import (
 	"encoding/json"
 
 	"github.com/caimlas/meept/internal/config"
+	"github.com/caimlas/meept/internal/llm"
+	"github.com/caimlas/meept/internal/security"
 	"github.com/caimlas/meept/internal/voice"
 )
 
@@ -131,6 +133,37 @@ type keysWire struct {
 	ChatTemplateFiller   *bool  `json:"chat_template_filler,omitempty"`
 	ChatTemplateVerbatim *bool  `json:"chat_template_verbatim,omitempty"`
 	STTPartialMs         *int   `json:"stt_partial_ms,omitempty"`
+	// ---- voice-omni-leg C-O2 omni selectors (ADDITIVE + OMITEMPTY, A8) ----
+	// All eight omni_* fields carry omitempty (A8, superseding the brief's
+	// turn_confirm_ms "sent always" convention for this set): a keys line
+	// for a non-omni employee must be byte-identical to a pre-change
+	// daemon line, so zero values are ABSENT on the wire, never sent as
+	// ""/false. An old child ignores the unknown keys; a current child
+	// decodes absent as the zero value = the cascade leg (empty
+	// omni_vendor ⇒ cascade per C-O2).
+	//
+	// OmniKey rides the SAME key-material pattern as stt_key/tts_key (A2):
+	// resolved via Broker.Value (in-process only; audit-secrets-value-
+	// callers allowlist), sent over the C1 unix socket, never logged —
+	// omni_key_present rides the debug presence-boolean family below.
+	OmniKey string `json:"omni_key,omitempty"`
+	// OmniVendor is the omni adapter registry key ("gemini" | "qwen");
+	// empty = cascade leg (today's behavior).
+	OmniVendor string `json:"omni_vendor,omitempty"`
+	// OmniModel is the hosted model id from the provider registry entry.
+	OmniModel string `json:"omni_model,omitempty"`
+	// OmniBaseURL is the hosted realtime endpoint (wss://...).
+	OmniBaseURL string `json:"omni_base_url,omitempty"`
+	// OmniVoice is the preset or clone voice id (Q-O1 gate on clone).
+	OmniVoice string `json:"omni_voice,omitempty"`
+	// OmniInjectMode is the C-O3 inject mode selector
+	// ("paraphrase" | "verbatim"; the C-O1 wire values).
+	OmniInjectMode string `json:"omni_inject_mode,omitempty"`
+	// OmniSystemInstruction is the hosted session's system instruction.
+	OmniSystemInstruction string `json:"omni_system_instruction,omitempty"`
+	// OmniRecordAudio is the A6 retention flag (C-O10): hosted-leg
+	// recording, default FALSE — posture-skipped legs emit zero.
+	OmniRecordAudio bool `json:"omni_record_audio,omitempty"`
 }
 
 // Default vendor adapters when the config fields are empty (C4: preserves
@@ -160,7 +193,7 @@ const keysEvent = "keys"
 // phone-leg default config reproduces byte-identically. Base URLs stay
 // global: per the frozen tree split they are config, not per-agent
 // routing, and Profile carries none by design.
-func (w *VoiceWiring) sendKeysFrame(ccid string) {
+func (w *VoiceWiring) sendKeysFrame(ccid, turnText string) {
 	employeeID, leg := "", voice.LegPhone
 	for _, inst := range w.Registry.Live() {
 		if inst.CallControlID == ccid {
@@ -298,6 +331,12 @@ func (w *VoiceWiring) sendKeysFrame(ccid string) {
 		kw.STTKey = w.voiceSecret("deepgram_api_key")
 		kw.TTSKey = w.voiceSecret("openai_api_key")
 	}
+	// Omni leg (voice-omni-leg C-O2, R4): resolve + posture-admit the
+	// hosted omni selectors AFTER the cascade keys above (a posture
+	// skip must never touch them). An unselected leg leaves all eight
+	// omni_* fields zero, which omitempty drops from the wire entirely
+	// (A8 byte-identity). Empty config = no omni model = cascade.
+	w.resolveOmniLeg(ccid, employeeID, turnText, &kw)
 	line, err := json.Marshal(kw)
 	if err != nil {
 		w.logger.Warn("voice wiring: keys frame encode failed; call continues without provider keys",
@@ -312,10 +351,13 @@ func (w *VoiceWiring) sendKeysFrame(ccid string) {
 		return
 	}
 	// Presence booleans only - never the values, never their lengths.
+	// omni_key_present rides the same family (A2: omni_key is key
+	// material exactly like stt_key/tts_key).
 	w.logger.Debug("voice wiring: keys frame sent",
 		"ccid", ccid,
 		"stt_key_present", kw.STTKey != "",
-		"tts_key_present", kw.TTSKey != "")
+		"tts_key_present", kw.TTSKey != "",
+		"omni_key_present", kw.OmniKey != "")
 }
 
 // voiceSecret resolves one cloud provider secret in-process via
@@ -332,3 +374,149 @@ func (w *VoiceWiring) voiceSecret(name string) string {
 	}
 	return val
 }
+
+// resolveOmniLeg resolves the hosted omni leg for THIS call and, when
+// admitted, populates kw's C-O2 omni_* fields (voice-omni-leg leaf
+// 01/02, T2; owner of the R4 posture admission on the keys emit path).
+//
+// The omni model is a routable models.json5 entry: it resolves through
+// the SAME provider-registry lookup the text lane uses
+// (llm.ResolveModelRef over the daemon's providers config — leaf 04/02
+// later supplies the per-employee config source that names the ref;
+// until then an empty ref = no omni leg = cascade, the byte-identity
+// golden default). Posture admission REUSES the C1 chain's predicate —
+// llm.Posture.AllowsSensitive (posture.go:66) — with the posture.go:47
+// fail-open default (unannotated ⇒ PosturePrivate ⇒ admitted); a
+// non-sensitive turn admits every posture (postureFilter :114). A5/R10:
+// this emit IS the leg-selection gate point — posture is evaluated once
+// per call here, never per spoken turn.
+//
+// A posture skip zeroes ALL eight fields (the caller's kw starts zero,
+// so a skip simply writes nothing) and logs exactly one INFO
+// 'omni_leg_skipped_posture' (telemetry O2). Key material is never
+// logged: omni_key_presence rides the stt/tts presence-boolean debug
+// family (voice_keys.go:302 pattern).
+//
+// Resolution is fail-soft end to end: no registry config, a nil
+// resolver, or an unresolvable ref all leave the cascade leg untouched
+// — an unselected omni leg must never break the call.
+func (w *VoiceWiring) resolveOmniLeg(ccid, employeeID, turnText string, kw *keysWire) {
+	// The per-employee omni MODEL config source (leaf 04/02): the
+	// injectable omniModelRef seam, whose REAL default resolves
+	// voice.OmniModelRef over the LIVE [voice] snapshot (employee_leg
+	// row > global omni_provider/omni_model; "" = no omni leg =
+	// cascade, byte-identical legacy). The seam stays injectable so
+	// the committed posture gate arms its fixture registry without a
+	// config file (orchestrator delta 2026-11-29).
+	omniRef := ""
+	if w.omniModelRef != nil {
+		omniRef = w.omniModelRef(ccid, employeeID)
+	} else {
+		omniRef = voice.OmniModelRef(w.currentVoiceCfg(), employeeID)
+	}
+	if omniRef == "" {
+		return
+	}
+	providers := w.providersConfig()
+	if providers == nil {
+		return
+	}
+	mc := llm.ResolveModelRef(omniRef, providers)
+	if mc == nil {
+		return
+	}
+	if !w.omniLegAdmitted(mc, turnText) {
+		// One INFO per skipped leg (telemetry O2): rule NAMES only,
+		// never matched text, and never key material (C4/T9 log
+		// discipline). The cascade selectors above stay intact.
+		w.logger.Info("omni_leg_skipped_posture",
+			"ccid", ccid, "employee", employeeID,
+			"omni_model", mc.ModelID, "posture", string(mc.DataPosture))
+		return
+	}
+	kw.OmniVendor = mc.ProviderID
+	kw.OmniModel = mc.ModelID
+	kw.OmniBaseURL = mc.BaseURL
+	// The per-call omni PROFILE (leaf 03/03 e2e finding): inject_mode /
+	// voice / system_instruction ride the admitted leg through the SAME
+	// ResolveOmni chain the talk loop's router knobs use — without them
+	// the child's inject handler defaults an empty mode to paraphrase,
+	// so a verbatim-configured call leaked append-turns into the hosted
+	// session (S3 e2e evidence 2026-11-29).
+	prof := voice.ResolveOmni(w.currentVoiceCfg(), employeeID)
+	kw.OmniInjectMode = prof.InjectMode
+	kw.OmniVoice = prof.Voice
+	// C-O10 (A6/A8): the resolved hosted raw-audio retention rides the
+	// ADMITTED leg only (the posture-skipped line stays all-zero —
+	// the gate pins omni_record_audio absent on a skipped leg). The
+	// AGENT.md voice_audio_retention frontmatter override rides the
+	// helper's agentFrontmatter parameter — "" here (the definition
+	// field's own lane wires the lookup; the employee_leg row and the
+	// voice.hosted.record_audio global both resolve inside).
+	kw.OmniRecordAudio = voice.ResolveAudioRetention(
+		w.currentVoiceCfg(), employeeID, voice.LegPhone, "")
+	// The key rides ONLY the admitted leg — never the skipped one
+	// (R4: a posture-skipped omni leg must emit NO key material).
+	if w.broker != nil {
+		kw.OmniKey = w.voiceSecret(mc.ProviderID + "_api_key")
+	}
+}
+
+// omniLegAdmitted is the R4 predicate: the hosted leg may be dialed for
+// a SENSITIVE turn only when the resolved model's posture is cleared
+// (llm.PosturePrivate). turnText is the setup frame's prompt text — the
+// SAME signal the text lane's postureFilter consults (scanner rule names
+// over the turn text; never a hand-set boolean). An empty/unscannable
+// turn is NOT sensitive (fail-open, posture.go:115): the posture.go:47
+// no-annotation default (all-Private) is inherited via ParsePosture
+// inside ResolveModelRef — never a second default invented here.
+func (w *VoiceWiring) omniLegAdmitted(mc *llm.ModelConfig, turnText string) bool {
+	if mc == nil {
+		return false
+	}
+	if mc.DataPosture.AllowsSensitive() {
+		return true // cleared: admitted for every turn
+	}
+	// Non-cleared posture: admit ONLY a non-sensitive turn (postureFilter
+	// :114 semantics — public_only must not swallow ordinary turns). The
+	// scanner is the SAME detector the text lane consults
+	// (*security.SecretScanner — components.go:1794 arms the identical
+	// instance onto the resolver; the concrete type satisfies the
+	// internal/llm.SecretScanner seam structurally).
+	rules := w.omniScanner().Scan(turnText)
+	return len(rules) == 0
+}
+
+// omniScanner returns the injected R4 turn-text detector or the same
+// fresh-detector default the production path used before the seam existed
+// (nil seam = production-identical behavior).
+func (w *VoiceWiring) omniScanner() interface {
+	Scan(text string) []string
+} {
+	if w.omniSensitiveScanner != nil {
+		return w.omniSensitiveScanner
+	}
+	return security.NewSecretScanner()
+}
+
+// providersConfig loads the daemon's provider registry the same way the
+// text lane resolves model refs (llm.LoadProvidersConfigDefault: bundled
+// config/models.json5 + the MEEPT_HOME user overlay). nil/error = no
+// registry = no omni leg (cascade). Per-call I/O is acceptable here: the
+// keys line is emitted once per call, off the audio path.
+func (w *VoiceWiring) providersConfig() *llm.ProvidersConfig {
+	if w.omniProvidersConfig != nil {
+		return w.omniProvidersConfig()
+	}
+	cfg, err := llm.LoadProvidersConfigDefault()
+	if err != nil {
+		w.logger.Debug("voice wiring: providers registry unavailable; omni leg unresolved",
+			"err", err)
+		return nil
+	}
+	return cfg
+}
+
+// omniDebugPresence REMOVED (orchestrator review, U1000): the debug
+// presence line at sendKeysFrame already inlines omni_key_present in the
+// same redaction posture — a second helper was an unwired duplicate.

@@ -489,6 +489,15 @@ which MUST quote official Gemini Live docs verbatim (function-declaration
 
 The chosen mechanism (or both, paraphrase-native + verbatim-hybrid)
 becomes contract C-O5 in an amendment to this master after CONTRACT_FROZEN.
+
+**C-O5 RESOLVED by research (amendment A9, 2026-11-29): VERBATIM =
+candidate B (hybrid duck + local qwen3-TTS splice).** Q-V1 verdict NO
+(no documented mechanism forces verbatim speech; the only "VERBATIM" in
+official docs is a transcription mode). Q-V3 verdict YES (realtime
+input "can be sent continuously without interruption"; silence excluded
+from activity under `TURN_INCLUDES_ONLY_ACTIVITY`). Paraphrase stays
+Gemini `send_client_content` native (Q-V4 YES, mid-session, explicit
+roles; `systemInstruction` NOT updatable mid-session).
 // Owner: 00-research-gemini-live.md (decision), 02-gemini-live-adapter/03 (impl),
 // 03-child-omni-leg/03 (duck path), 04-director-lane/05 (scripted lanes)
 
@@ -543,6 +552,16 @@ with the chosen verbatim mechanism. NO leaf in 02/03/04/06 that codes
 against Live wire fields may dispatch before CONTRACT_FROZEN; branch 05
 gates on CONTRACT_FROZEN_QWEN ALONE (it needs neither Gemini's contract
 nor branch 02 — dispatches after 00b like 02 after 00, A7).
+
+**CONTRACT_FROZEN: 2026-11-29 commit 75414a7bb (leaf 00 reviewed
+in-session 2026-11-29: pin table spot-checked against live
+ai.google.dev/aistudio.google.com/docs — `gemini-3.8-live` GA confirmed,
+16k in / 24k out raw PCM, VAD knob names verified).**
+**CONTRACT_FROZEN_QWEN: 2026-11-29 commit 75414a7bb (leaf 00b reviewed
+in-session 2026-11-29: pin table spot-checked against live
+help.aliyun.com/en/model-studio — `qwen3.8-omni-flash-realtime`,
+workspace WSS endpoint, Bearer auth, `semantic_vad`, default voice
+`Tina` verified).**
 
 ### Phase 1: Test gates per branch (code branches, before implementation)
 
@@ -678,14 +697,14 @@ plan element AND a verification.
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 00-research-gemini-live | PENDING | 0 | gate: CONTRACT_FROZEN not yet marked |
-| 00b-research-qwen-omni | PENDING | 0 | gate (A1): CONTRACT_FROZEN_QWEN not yet marked; Q-O1 clone verdict gates 05/03 |
-| 01-omni-core | PENDING | 0 | amended C-O1 event set + placement decision (A2) |
-| 02-gemini-live-adapter | PENDING | 0 | gains 04-session-lifecycle leaf (A4) |
-| 03-child-omni-leg | PENDING | 0 | pipeline.go hot file — rebase gate vs turn-streaming; gains 04-retention-gate leaf (A6) |
-| 04-director-lane | PENDING | 0 | talkloop.go hot file — rebase gate vs turn-streaming; gains 03-router leaf (A3) |
-| 05-qwen-omni-adapter | PENDING | 0 | new branch (A1); 05/03 BLOCKED-parked unless Q-O1 YES |
-| 06-e2e-suites | PENDING | 0 | dual-double parity + router + lifecycle + retention rows (A7) |
+| 00-research-gemini-live | REVIEWED | 1 | REVIEWED in-session 2026-11-29 (pin table spot-checked live); CONTRACT_FROZEN @ 75414a7bb; 8 discovered issues recorded (2h-vs-24h token contradiction pinned conservative; no dedicated interrupt msg → Interrupt() = clientContent synthesis) |
+| 00b-research-qwen-omni | REVIEWED | 1 | REVIEWED in-session 2026-11-29; CONTRACT_FROZEN_QWEN @ 75414a7bb; Q-O1 YES ⇒ 05/03 UNBLOCKED (caveat: vc_ce7d47c6 non-transferable, enrollment step required); Q-O2 NO ⇒ paraphrase ErrUnsupported on qwen (A9 clause iv) |
+| 01-omni-core | REVIEWED | 1 | COMPLETE branch review: 00T @ b5c01ea24, 01/01 @ 72c59e550, 01/02 @ 824066746 (posture gate 5/5 GREEN after orchestrator delta: injectable omniModelRef/omniProvidersConfig/omniSensitiveScanner seams — 04/02 owns the real config source; dead omniLeg/omniDebugPresence removed per U1000; legacy keys goldens byte-identical; full daemon suite green) |
+| 02-gemini-live-adapter | REVIEWED | 2 | COMPLETE branch review: 00T @ 8edaa6094; 02/01 @ bd42441e8 (fix cycle 1, 13/13 GREEN + race); 02/02 @ 359de90b0 (assistant-transcript coverage); 02/03 @ 7649d9bea (observation line + independence pins); 02/04 @ 42fa6c023 (doc completion; gate-covers-brief verdict) |
+| 03-child-omni-leg | REVIEWED | 2 | COMPLETE branch review: 00T @ 411f9f06d; 03/01 @ 52a3a5810; 03/02 @ f8709d8aa; 03/03 @ 08d0bd4d6 (interrupt/said/inject/splice; session-log repair; ALL 6 gate rows GREEN race-clean); 03/04 @ 3be3d9bc4 (retention gate: tee flag-gated default-off, CLI config gate, F17 rows; T1/T3 audit-verified landed) |
+| 04-director-lane | REVIEWED | 2 | COMPLETE branch review: 00T @ 8c5b4ae80; 04/01 @ 16a9cdd5c; 04/02 @ a455c6357; 04/03 @ 9e5c9a4e7; 04/05 @ f82edf68f (farewell drain 2s timer/ctx; T1 routing audit-verified landed; T3 safe-by-construction w/ 03/03 dependency documented; DISCOVERED-06: e2e may want configurable drain window — additive TalkLoopConfig field if needed) |
+| 05-qwen-omni-adapter | REVIEWED | 1 | COMPLETE branch review: 00T @ 46154ad01, 05/01 @ 9827e6b96, 05/02 @ 6d08f58ed, 05/03 @ e9c539196 (clone passthrough + loud degrade + capability marker; qwen gate green x2 race-clean; enrollment documented as operator/config action — vc_ce7d47c6 non-transfer caveat recorded) |
+| 06-e2e-suites | IN_PROGRESS | 2 | 00T @ 8f7555245; RPC source @ 67be7cace; 06/01 partial @ 8f9176871 (S1-S3+S5); 06/02 partial @ da98a87c2 (S7+S8 GREEN; C-O7 tool_response lane completed end-to-end child->daemon->adapter; S7 realigned to daemon-side route telemetry). REMAINING RED: S4 (caller-PCM barge-in driver — needs the speak-mic equivalent on the real child), S6 (dual-boot ring race — product parity proven at unit level by branch 05+02 gates); both recorded as known issues for the completion report |
 
 Status values: PENDING | TESTS_IN_PROGRESS | TESTS_VALIDATED | IN_PROGRESS |
 IMPLEMENTED | REVIEWED | COMPLETE | BLOCKED
@@ -775,8 +794,8 @@ element AND a verification. R6-R11 arrive with amendment A1-A7 (2026-11-28).
 ## Amendment Changelog
 
 > Pre-dispatch review amendment A8 (2026-11-28) rides the changelog below.
-> A1's original row carried a `sha: (this commit)` placeholder; the real
-> sha lands with the commit that carries A8.
+> A1's original row carried a `sha: (this commit)` placeholder; backfilled
+> 2026-11-29: A8 landed as main commit `78f86bcd9`.
 
 | # | Date | Amendment | Docs touched |
 |---|------|-----------|--------------|
@@ -788,6 +807,7 @@ element AND a verification. R6-R11 arrive with amendment A1-A7 (2026-11-28).
 | A6 | 2026-11-28 | TRANSCRIPTS ALWAYS TEXT + AUDIO RETENTION CONFIG (C-O9/C-O10): hosted turns always append transcript rows (user via prompt-frame→AppendTranscript binding.go:313; assistant via adapter finished transcript segments — Gemini output_audio_transcription verified supported, capabilities doc; segment-before-generationComplete ordering per api-reference/live; TranscriptLine gains additive `source` omitempty json field, callstore.go:83-87, voiceLocalTranscriptResult mirror cmd/meept/voice.go:2835). Raw audio: voice.local.record_audio DEFAULT TRUE (preserves shipped default-on local recording, commit 85bf112bb, cmd/meept/voice.go:172/:179), voice.hosted.record_audio DEFAULT FALSE; AGENT.md voice_audio_retention ""/on/off per-employee (ResolveProfile row-precedence shape, profile.go:90). New leaf 03/04-retention-gate.md; 04/02 config tasks. Owner words: "we don't necessarily want to retain all audio, only the text transcripts... configurable at the agent level and/or for local audio". | master, 03/04 (new), 04/02, 06/* |
 | A7 | 2026-11-28 | TRACEABILITY/BOOKKEEPING: master Requirement Traceability gains R6-R11 rows; Completion Tracking Table gains 00b + branch 05 + new leaves (all PENDING); Dispatch Protocol waves updated (00 ∥ 00b gates; 05 after 00b like 02 after 00; 04/03 after 04/01); Integration Test Plan gains dual-adapter parity, router fail-open, goAway-resume (fake clock), retention-off rows; Test Gate matrix gains F12-F17. | master, all tracking tables |
 | A8 | 2026-11-28 | PRE-DISPATCH REVIEW CORRECTIONS (plan review, no leaf dispatched, no freeze broken): (1) C-O3 gains the additive child→daemon `said` frame (EventSaid) — the R9 said-equivalent marker previously said "confirm exact frame at dispatch", but no existing frame carries spoken text child→daemon; NATIVE turns need it for RecordSpoken + the C-O9 assistant row (03/03 brief + checklist reworded to the inject additive-frame precedent). (2) C-O3 inject gains `turn_seq` + the STALE-INJECT GUARD — a barge-in or newer turn-final during an in-flight DIRECTOR `binding.Run` must drop the stale reply (transcript row still appended, source omni-injected); 04/01 task + 06 barge-in coverage. (3) C-O2 pins all eight omni_* keysWire fields `omitempty`. (4) Integration Test Plan gemini-adapter test path corrected to include internal/voicechild/providers/ (A2 child-side placement; internal/voice/omni is stdlib-only shared types). (5) 06/01 T1 + 06/00T T2 `.raw` non-empty assertions scoped to a harness config with voice.hosted.record_audio=true (C-O10 default false made them red at integration as written). (6) C-O1 EventReady re-emits after auto-resume (C-O8 interlock). (7) Line-pin drift fixed: pipeline.go dispatchAggregated :1274→:1278, schema.go TurnConfirmMs default :5447→:5446, voice.go resolvedRecordDir :175/:186→:172/:179 (verified 2026-11-28). (8) Meta children count 7→6 branch dirs. | master, 03/03, 04/01, 06/00T, 06/01 |
+| A9 | 2026-11-29 | RESEARCH GATES FROZEN + C-O5 RESOLVED: both research leaves REVIEWED in-session (spot-checked against live official docs; contracts committed 75414a7bb). CONTRACT_FROZEN + CONTRACT_FROZEN_QWEN marked in Dispatch Protocol Phase 0. Pin tables: gemini-3.8-live (16k in / 24k out raw PCM, VAD knobs start/end_of_speech_sensitivity + prefix_padding_ms + silence_duration_ms; the brief's guessed speechStartTimeoutMs/initialSensitivity DO NOT EXIST), qwen3.8-omni-flash-realtime (24k PCM out, workspace-scoped Beijing WSS, Bearer DASHSCOPE_API_KEY, semantic_vad, ASR qwen3-asr-flash-realtime on by default). CONTRACT CONSEQUENCES (binding): (i) C-O5 VERBATIM = hybrid duck + qwen3-TTS splice (Q-V1 NO — no verbatim speech mechanism); paraphrase = send_client_content native (Q-V4 YES; systemInstruction NOT updatable mid-session). (ii) C-O1 Interrupt() on Gemini = adapter synthesis via clientContent turn_complete:true (no dedicated interrupt message; turn_complete=true unconditionally interrupts generation per capabilities doc). (iii) Assistant transcript bookkeeping keys on generationComplete/outputTranscription (discovered issue 5: turnComplete divergence under async reasoning). (iv) QWEN DEGRADATION CLAUSE (Q-O2 NO): conversation.item.create is documented ONLY for function_call_output/mcp_approval_response — AppendTurn paraphrase is ErrUnsupported on qwen legs; router must never emit DIRECTOR+paraphrase on a qwen leg (config error at leg selection); tool_call_cancelled + go_away are Gemini-only semantics (adapter returns ErrUnsupported; C-O8 auto-resume on qwen = reconnect-by-rebuild per 00b Q-O5). (v) Q-O1 VERDICT YES: realtime sessions accept enrolled clone voices (enroll via qwen-voice-enrollment with target_model, pass as voice in session.update) — leaf 05/03 UNBLOCKED; CRITICAL CAVEAT: existing qwen3-TTS clone vc_ce7d47c6 does NOT transfer to realtime sessions; 05/03 must add an enrollment/config-provision step. Resumption-token validity pinned conservative 2h (official-vs-official contradiction 2h vs 24h, discovered issue 1). | master, docs/research/gemini-live-wire.md, docs/research/qwen-omni-realtime-wire.md |
 
 ## Deviations (from the owner-provided expected tree shape, with reasons)
 

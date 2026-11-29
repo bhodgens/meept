@@ -174,16 +174,28 @@ func (f localFlags) validate() error {
 // resolvedRecordDir is the live-mode recording target: "" (off) when
 // --no-record is set or the call is file mode (--in/--out, where --out
 // is already the recording); --record DIR when set; else the DEFAULT
-// $MEEPT_HOME/voice_recordings. Recording live calls by default is what
-// makes latency and barge-in regressions analyzable AFTER the fact —
-// session local-9b2b7e4bdcf29778 could not be audio-analyzed because the
-// opt-in --record flag was never passed.
+// $MEEPT_HOME/voice_recordings — UNLESS voice.local.record_audio=false
+// (C-O10/A6, plan 20261128-voice-omni-leg) suppresses it. Precedence
+// (flag beats config): --no-record > --record DIR > config default >
+// config-off > "". Recording live calls by default is what makes latency
+// and barge-in regressions analyzable AFTER the fact — session
+// local-9b2b7e4bdcf29778 could not be audio-analyzed because the opt-in
+// --record flag was never passed.
 func (f localFlags) resolvedRecordDir() string {
 	if f.noRecord || f.inPath != "" || f.outPath != "" {
 		return ""
 	}
 	if f.record != "" {
 		return f.record
+	}
+	// Config gate (C-O10): an explicit false suppresses ONLY the default
+	// dir — a missing or unreadable config never turns recording off
+	// (85bf112bb's shipped default-on behavior must survive a broken
+	// config the same way it survives no config). The config read is
+	// best-effort by contract: recording is an observability tee whose
+	// loss is logged, never a call failure.
+	if cfg, err := config.LoadDefault(); err == nil && !cfg.Voice.Local.RecordAudio {
+		return ""
 	}
 	return config.MeeptPath("voice_recordings")
 }
@@ -2847,9 +2859,10 @@ type voiceLocalTranscriptResult struct {
 	SessionID  string `json:"session_id"`
 	EndedAt    string `json:"ended_at,omitempty"`
 	Lines      []struct {
-		Role string `json:"role"`
-		Text string `json:"text"`
-		At   string `json:"at"`
+		Role   string `json:"role"`
+		Text   string `json:"text"`
+		At     string `json:"at"`
+		Source string `json:"source,omitempty"`
 	} `json:"lines"`
 	Found bool `json:"found"`
 }
@@ -2978,9 +2991,10 @@ func printLocalCallTranscript(client interface {
 //     no "next line" to bound it); an old daemon / live call that omits it
 //     leaves that line start-only.
 func printTranscriptWindow(lines []struct {
-	Role string `json:"role"`
-	Text string `json:"text"`
-	At   string `json:"at"`
+	Role   string `json:"role"`
+	Text   string `json:"text"`
+	At     string `json:"at"`
+	Source string `json:"source,omitempty"`
 }, endedAt string) {
 	for i, l := range lines {
 		start := l.At
@@ -2990,7 +3004,7 @@ func printTranscriptWindow(lines []struct {
 		} else if endedAt != "" {
 			stop = endedAt
 		}
-		printTranscriptLineWindow(l.Role, start, stop, l.Text)
+		printTranscriptLineWindow(l.Role, start, stop, l.Text, l.Source)
 	}
 }
 
@@ -2998,14 +3012,16 @@ func printTranscriptWindow(lines []struct {
 // (HH:MM:SS [→HH:MM:SS] <role>: <text>). A missing stop keeps the start
 // alone - the shared start-only shape of the link print.
 func printTranscriptLine(role, at, text string) {
-	printTranscriptLineWindow(role, at, "", text)
+	printTranscriptLineWindow(role, at, "", text, "")
 }
 
 // printTranscriptLineWindow renders one role-tagged transcript line with a
 // start→stop window. Times are RFC3339 on the wire; only the HH:MM:SS part
 // prints (chronological same-day call, seconds resolution is the precision
-// the operator needs).
-func printTranscriptLineWindow(role, start, stop, text string) {
+// the operator needs). A non-empty source (the store's C-O9 provenance
+// stamp) appends as a lowercase suffix: "hello (omni-native)"; an empty
+// source prints byte-identical legacy output.
+func printTranscriptLineWindow(role, start, stop, text, source string) {
 	s := timePartOfRFC3339(start)
 	if s == "" {
 		s = "??:??:??"
@@ -3015,6 +3031,10 @@ func printTranscriptLineWindow(role, start, stop, text string) {
 		if e := timePartOfRFC3339(stop); e != "" {
 			prefix = s + "→" + e
 		}
+	}
+	if source != "" {
+		fmt.Printf("%s %s: %s (%s)\n", prefix, role, strings.TrimSpace(text), strings.ToLower(source))
+		return
 	}
 	fmt.Printf("%s %s: %s\n", prefix, role, strings.TrimSpace(text))
 }

@@ -175,6 +175,20 @@ type keysWire struct {
 	ChatTemplateFiller   *bool  `json:"chat_template_filler,omitempty"`
 	ChatTemplateVerbatim *bool  `json:"chat_template_verbatim,omitempty"`
 	STTPartialMs         *int   `json:"stt_partial_ms,omitempty"`
+	// ---- hosted omni leg selectors (voice-omni-leg C-O2, ADDITIVE +
+	// OMITEMPTY, A8) ----
+	// All eight mirror internal/daemon/voice_keys.go keysWire Omni* tags
+	// BYTE-EXACT; absent on an old daemon line decodes zero = the cascade
+	// leg (O1 byte-identity). OmniKey rides the SAME key-material pattern
+	// as stt_key/tts_key (A2); KeysFrame String/LogValue redact it.
+	OmniKey               string `json:"omni_key,omitempty"`
+	OmniVendor            string `json:"omni_vendor,omitempty"`
+	OmniModel             string `json:"omni_model,omitempty"`
+	OmniBaseURL           string `json:"omni_base_url,omitempty"`
+	OmniVoice             string `json:"omni_voice,omitempty"`
+	OmniInjectMode        string `json:"omni_inject_mode,omitempty"`
+	OmniSystemInstruction string `json:"omni_system_instruction,omitempty"`
+	OmniRecordAudio       bool   `json:"omni_record_audio,omitempty"`
 }
 
 // handleKeysFrame decodes one raw keys line into the redacting KeysFrame
@@ -260,6 +274,17 @@ func (c *Child) handleKeysFrame(line string) error {
 		ChatTemplateFiller:   w.ChatTemplateFiller,
 		ChatTemplateVerbatim: w.ChatTemplateVerbatim,
 		STTPartialMs:         w.STTPartialMs,
+		// Omni leg selectors (C-O2): absent-on-wire = zero = cascade leg
+		// (O1). The leg-strategy switch (omni_leg.go) consumes these off
+		// the applied frame at the keys hook.
+		OmniKey:               w.OmniKey,
+		OmniVendor:            w.OmniVendor,
+		OmniModel:             w.OmniModel,
+		OmniBaseURL:           w.OmniBaseURL,
+		OmniVoice:             w.OmniVoice,
+		OmniInjectMode:        w.OmniInjectMode,
+		OmniSystemInstruction: w.OmniSystemInstruction,
+		OmniRecordAudio:       w.OmniRecordAudio,
 	})
 }
 
@@ -275,6 +300,25 @@ func (c *Child) handleKeys(k KeysFrame) error {
 		return nil
 	}
 	p.applyKeys(k)
+	if p.omniSelected() {
+		// Hosted omni leg (C-O2): the strategy switch owns construction —
+		// the cascade providers and the STT transcript session are NEVER
+		// dialed (the hosted session owns transcription).
+		if err := p.omniStart(k); err != nil {
+			c.logger.Warn("voicechild: omni leg unavailable; falling back to cascade",
+				"err", err, "call_id", k.CallID)
+			if err := c.constructProviders(p); err != nil {
+				c.logger.Error("voicechild: provider construction failed", "err", err, "call_id", k.CallID)
+				// Fail the call, not the child: tear down only this pipeline.
+				c.dropPipeline(k.CallID)
+				p.close(context.Background())
+				return nil
+			}
+			c.logger.Info("voicechild: providers constructed", "call_id", k.CallID)
+			p.startTranscripts()
+		}
+		return nil
+	}
 	if err := c.constructProviders(p); err != nil {
 		c.logger.Error("voicechild: provider construction failed", "err", err, "call_id", k.CallID)
 		// Fail the call, not the child: tear down only this pipeline.

@@ -27,6 +27,13 @@ const (
 	EventClear     = voiceframe.EventClear
 	EventOpen      = voiceframe.EventOpen
 	EventPlayed    = voiceframe.EventPlayed
+
+	// Omni director lane kinds (plan 20261128-voice-omni-leg, C-O3/A8):
+	// aliases over the shared codec's additive event consts.
+	EventInject       = voiceframe.EventInject
+	EventSaid         = voiceframe.EventSaid
+	EventToolCall     = voiceframe.EventToolCall
+	EventToolResponse = voiceframe.EventToolResponse
 )
 
 // EncodeFrame serializes f as one JSON line: compact JSON plus '\n'.

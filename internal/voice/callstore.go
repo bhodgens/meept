@@ -84,6 +84,10 @@ type TranscriptLine struct {
 	Role string    `json:"role"` // "user" (caller) | "assistant" (employee)
 	Text string    `json:"text"`
 	At   time.Time `json:"at"`
+	// Source is the C-O9 provenance stamp (plan 20261128-voice-omni-leg):
+	// "" = legacy cascade | "cascade" | "omni-native" | "omni-injected".
+	// omitempty so every pre-omni row and consumer stays byte-identical.
+	Source string `json:"source,omitempty"`
 }
 
 // CallStore is the SQLite call-session store. A single connection

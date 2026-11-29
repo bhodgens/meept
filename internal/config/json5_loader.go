@@ -131,6 +131,11 @@ var stringDurationKeys = map[string]bool{
 	"poll_interval":      true,
 	"reconcile_interval": true,
 	"one_shot_window":    true,
+	// voice.employee_leg[].voice_audio_retention — an ENUM string
+	// ("on"|"off"), not a duration; the name merely matches the A3-11
+	// retention shape filter. Registered so preprocessDurations never
+	// rewrites its quoted value (bughunt A3-11 tripwire).
+	"voice_audio_retention": true,
 }
 
 // preprocessDurations applies the shared duration preprocessing used by both
