@@ -109,10 +109,10 @@ Master conventions. Additions:
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 00T-tests.md | PENDING | 0 | |
-| 01-endpoint-registration.md | PENDING | 0 | |
-| 02-teardown-status-rpc.md | PENDING | 0 | |
-| 03-fd8-preload.md | PENDING | 0 | |
+| 00T-tests.md | TESTS_VALIDATED | 1 | RED verified in-session (missing daemon/llm symbols); commit rides leaf 01 per u1000 gate constraint |
+| 01-endpoint-registration.md | COMPLETE | 2 | c43ad8e59; C3 3-arg addendum; additive internal/llm seams (gate-demanded); ignored-error cleanup sites Debug-logged |
+| 02-teardown-status-rpc.md | COMPLETE | 2 | b1f34634b + residual d45849472; gate repair approved (r[:9]->r[:8] unsatisfiable assertion); unused skip-warn fn removed; sweep widening both polarities tested |
+| 03-fd8-preload.md | COMPLETE | 1 | d36159566; new file sanctioned; +8 const lines on registration (single source for window math); probe-clearing shim swap-only, flagged for review |
 
 ## Integration Test Plan
 
