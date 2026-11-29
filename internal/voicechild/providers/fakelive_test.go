@@ -508,6 +508,18 @@ func (c *fakeLiveConn) awaitToolResponse(t *testing.T) map[string]any {
 	}
 }
 
+// awaitToolResponseIfAny is the NON-blocking probe: nil when no toolResponse
+// was recorded (the injection-surface independence pin — InjectText must
+// never route a toolResponse frame).
+func (c *fakeLiveConn) awaitToolResponseIfAny() map[string]any {
+	select {
+	case m := <-c.toolRespCh:
+		return m
+	default:
+		return nil
+	}
+}
+
 // validateAll runs the frozen-vocabulary validator over every client message
 // this connection recorded (the 00T reviewer spot-check, mechanized).
 func (c *fakeLiveConn) validateAll(t *testing.T) {
