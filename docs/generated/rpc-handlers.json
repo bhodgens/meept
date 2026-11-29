@@ -411,31 +411,31 @@
     "topic": "groups.assign",
     "handler": "h.handleAssign",
     "file": "internal/rpc/groups.go",
-    "line": 221
+    "line": 232
   },
   {
     "topic": "groups.check",
     "handler": "h.handleCheck",
     "file": "internal/rpc/groups.go",
-    "line": 223
+    "line": 234
   },
   {
     "topic": "groups.explain",
     "handler": "h.handleExplain",
     "file": "internal/rpc/groups.go",
-    "line": 220
+    "line": 231
   },
   {
     "topic": "groups.list",
     "handler": "h.handleList",
     "file": "internal/rpc/groups.go",
-    "line": 219
+    "line": 230
   },
   {
     "topic": "groups.remove",
     "handler": "h.handleRemove",
     "file": "internal/rpc/groups.go",
-    "line": 222
+    "line": 233
   },
   {
     "topic": "instruction.add",
@@ -999,61 +999,61 @@
     "topic": "reasoning.get",
     "handler": "h.handleGet",
     "file": "internal/rpc/reasoning.go",
-    "line": 69
+    "line": 96
   },
   {
     "topic": "reasoning.get_budgets",
     "handler": "h.handleGetBudgets",
     "file": "internal/rpc/reasoning.go",
-    "line": 71
+    "line": 98
   },
   {
     "topic": "reasoning.get_model_default",
     "handler": "h.handleGetModelDefault",
     "file": "internal/rpc/reasoning.go",
-    "line": 73
+    "line": 100
   },
   {
     "topic": "reasoning.list_agents",
     "handler": "h.handleListAgents",
     "file": "internal/rpc/reasoning.go",
-    "line": 77
+    "line": 104
   },
   {
     "topic": "reasoning.list_tiers",
     "handler": "h.handleListTiers",
     "file": "internal/rpc/reasoning.go",
-    "line": 68
+    "line": 95
   },
   {
     "topic": "reasoning.session_clear",
     "handler": "h.handleSessionClear",
     "file": "internal/rpc/reasoning.go",
-    "line": 76
+    "line": 103
   },
   {
     "topic": "reasoning.session_set",
     "handler": "h.handleSessionSet",
     "file": "internal/rpc/reasoning.go",
-    "line": 75
+    "line": 102
   },
   {
     "topic": "reasoning.set",
     "handler": "h.handleSet",
     "file": "internal/rpc/reasoning.go",
-    "line": 70
+    "line": 97
   },
   {
     "topic": "reasoning.set_budgets",
     "handler": "h.handleSetBudgets",
     "file": "internal/rpc/reasoning.go",
-    "line": 72
+    "line": 99
   },
   {
     "topic": "reasoning.set_model_default",
     "handler": "h.handleSetModelDefault",
     "file": "internal/rpc/reasoning.go",
-    "line": 74
+    "line": 101
   },
   {
     "topic": "routing.by_model",

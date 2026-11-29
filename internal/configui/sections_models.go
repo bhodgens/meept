@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/caimlas/meept/internal/config"
 	"github.com/caimlas/meept/internal/llm"
 )
 
@@ -23,7 +24,40 @@ func buildModelsFields() []Field {
 		NewTextField("video_model", "video model", cfg.VideoModel),
 		NewTextField("disabled_providers", "disabled providers", strings.Join(cfg.DisabledProviders, ", ")),
 		NewDrilldownField("providers", "providers", buildProviderItems(cfg.Providers)),
+		llamaSwapFields(modelsLlamaSwapBlock()),
 	}
+}
+
+// modelsLlamaSwapBlock loads the llama_swap block for RENDERING. The block
+// lives on config.ModelsConfig (config.LlamaSwapConfig), not on
+// llm.ProvidersConfig — the UI loader (llm.LoadProvidersConfigDefault)
+// cannot carry it, so the render path reads it through the daemon's own
+// config loader (config.LoadModelsConfigDefault). Missing file or block =
+// zero value = disabled (inert-absent invariant).
+func modelsLlamaSwapBlock() config.LlamaSwapConfig {
+	if mc, err := config.LoadModelsConfigDefault(); err == nil && mc != nil {
+		return mc.LlamaSwap
+	}
+	return config.LlamaSwapConfig{}
+}
+
+// llamaSwapFields surfaces the llama_swap block (config.ModelsConfig /
+// config.LlamaSwapConfig) on the models section. Keys use the llamaswap.*
+// prefix; saveModelsConfig maps the prefix back onto the LlamaSwap struct
+// before its reflection path resolves the JSON tag. Defaults render through
+// the Resolved* accessors: an absent block stays inert (enabled off) but
+// still shows the port/ttl/paths the daemon would use, and saving writes an
+// explicit block only when a field is dirty.
+func llamaSwapFields(ls config.LlamaSwapConfig) Field {
+	return NewDrilldownField("llama_swap", "llama swap", []DrilldownItem{
+		{Name: "llama_swap", Fields: []Field{
+			NewToggleField("llamaswap.enabled", "enabled", ls.Enabled),
+			NewNumberField("llamaswap.port", "port", ls.ResolvedPort()),
+			NewNumberField("llamaswap.global_ttl_seconds", "global ttl seconds", ls.ResolvedGlobalTTLSeconds()),
+			NewTextField("llamaswap.config_path", "config path", ls.ResolvedConfigPath()),
+			NewTextField("llamaswap.binary_path", "binary path", ls.ResolvedBinaryPath()),
+		}},
+	})
 }
 
 func buildProviderItems(providers map[string]llm.ProviderConfig) []DrilldownItem {

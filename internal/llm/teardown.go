@@ -200,6 +200,18 @@ type LlamaServerTeardown struct {
 	timeout time.Duration
 	client  *http.Client
 	logger  *slog.Logger
+	// swapDetector classifies the llama-swap proxy endpoint. The concrete
+	// *RuntimeManager implements it via RegisterSwapEndpoint/IsSwapEndpoint
+	// (llama-swap-runtime tree, contract C7); kept as an interface so tests
+	// and future adapters can stand in.
+	swapDetector swapEndpointDetector
+}
+
+// swapEndpointDetector is the swap-marker seam consumed by the erase path:
+// IsSwapEndpoint(endpointKey) reports whether the key is the llama-swap
+// proxy endpoint whose erase must route through /upstream/<model_id>/.
+type swapEndpointDetector interface {
+	IsSwapEndpoint(endpointKey string) bool
 }
 
 // NewLlamaServerTeardown builds the llama-server teardown adapter.
@@ -213,11 +225,12 @@ func NewLlamaServerTeardown(manager *RuntimeManager, endpointsFn func() map[stri
 		timeout = 5 * time.Second
 	}
 	return &LlamaServerTeardown{
-		manager:     manager,
-		endpointsFn: endpointsFn,
-		timeout:     timeout,
-		client:      &http.Client{Timeout: timeout},
-		logger:      logger,
+		manager:      manager,
+		endpointsFn:  endpointsFn,
+		timeout:      timeout,
+		client:       &http.Client{Timeout: timeout},
+		logger:       logger,
+		swapDetector: manager,
 	}
 }
 
@@ -304,6 +317,15 @@ func (t *LlamaServerTeardown) erase(ctx context.Context, sessionID, endpointKey 
 			"session_id", sessionID,
 			"endpoint_key", endpointKey)
 		return nil
+	}
+	// SWAP BRANCH (llama-swap-runtime C4): the endpoint marked as the
+	// llama-swap proxy erases through the /upstream/<model_id>/ passthrough
+	// with its own model resolution, 404 fallback, and skip semantics. The
+	// /v1 strip below is a DIRECT llama-server concern (versioned provider
+	// baseURL) and must not touch this route — the swap path is a root-level
+	// passthrough route on the proxy.
+	if t.swapDetector != nil && t.swapDetector.IsSwapEndpoint(endpointKey) {
+		return t.eraseSwap(ctx, sessionID, endpointKey, baseURL)
 	}
 	// The provider baseURL carries the OpenAI-compatible version prefix
 	// ("/v1") meept's chat clients need; llama-server's slot route lives at
@@ -405,8 +427,15 @@ type TeardownCoordinator struct {
 	// daemon wiring may still call SetIdentityResolver).
 	identityResolve func(sessionID string) (string, bool)
 	identityMu      sync.RWMutex
-	timeout         time.Duration
-	logger          *slog.Logger
+	// endpointFallback is the DISPATCH-registry seam (llama-swap-runtime
+	// 03-verification/01): the last-resort session→endpoint source when
+	// the sticky snapshot and the identity resolver both miss — the
+	// success-only sticky seam never records a session whose proxy
+	// dispatches failed. Nil-safe (nil = no fallback). Guarded by
+	// identityMu like identityResolve.
+	endpointFallback func(sessionID string) (string, bool)
+	timeout          time.Duration
+	logger           *slog.Logger
 
 	// mu guards inFlight only. NEVER held across an adapter call or a
 	// resolver/manager method (lock-order rule: snapshots only).
@@ -441,6 +470,12 @@ func NewTeardownCoordinator(adapters []TeardownAdapter, endpointsFn func() map[s
 // under (the resolved alternate on a duality hit): refcounting and logs
 // must use it, or the session's own snapshot row reads as "another
 // session on this endpoint" and the erase skips itself.
+//
+// FINAL fallback (llama-swap-runtime 03-verification): when wired, the
+// DISPATCH registry (endpointFallback) is consulted under BOTH identities
+// — the success-only sticky seam never records a session whose proxy
+// dispatches failed, but chat dispatch itself is durable evidence of the
+// binding.
 func (c *TeardownCoordinator) endpointForSession(sessionID string) (string, string, bool) {
 	if c.endpointsFn == nil {
 		return "", sessionID, false
@@ -456,11 +491,25 @@ func (c *TeardownCoordinator) endpointForSession(sessionID string) (string, stri
 	// outside call).
 	c.identityMu.RLock()
 	resolve := c.identityResolve
+	fallback := c.endpointFallback
 	c.identityMu.RUnlock()
 	if resolve != nil {
 		if alt, found := resolve(sessionID); found && alt != "" && alt != sessionID {
 			if key, ok = snapshot[alt]; ok && key != "" {
 				return key, alt, true
+			}
+		}
+	}
+	if fallback != nil {
+		ids := []string{sessionID}
+		if resolve != nil {
+			if alt, found := resolve(sessionID); found && alt != "" {
+				ids = append(ids, alt)
+			}
+		}
+		for _, id := range ids {
+			if key, found := fallback(id); found && key != "" {
+				return key, id, true
 			}
 		}
 	}
@@ -480,6 +529,19 @@ func (c *TeardownCoordinator) SetIdentityResolver(resolve func(sessionID string)
 	c.identityMu.Lock()
 	defer c.identityMu.Unlock()
 	c.identityResolve = resolve
+}
+
+// SetEndpointFallback wires the DISPATCH-registry seam (llama-swap-runtime
+// 03-verification/01): the last-resort session→endpoint source consulted
+// under BOTH identities when the sticky snapshot misses. Nil disables.
+// Same lock discipline as SetIdentityResolver.
+func (c *TeardownCoordinator) SetEndpointFallback(fallback func(sessionID string) (string, bool)) {
+	if c == nil || fallback == nil {
+		return
+	}
+	c.identityMu.Lock()
+	defer c.identityMu.Unlock()
+	c.endpointFallback = fallback
 }
 
 // OnSessionEvent implements session.SessionLifecycleHook for daemon wiring

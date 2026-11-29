@@ -2674,14 +2674,7 @@ func (l *AgentLoop) deriveSessionQueueAliases(conversationID string) []string {
 		if id == "" || id == conversationID {
 			continue
 		}
-		dup := false
-		for _, existing := range aliases {
-			if existing == id {
-				dup = true
-				break
-			}
-		}
-		if !dup {
+		if !slices.Contains(aliases, id) {
 			aliases = append(aliases, id)
 		}
 	}
@@ -7664,6 +7657,26 @@ func attachLLMBudget(ctx context.Context, maxAttempts int) context.Context {
 // 3. After max attempts, return the error.
 func (l *AgentLoop) chatWithFailover(ctx context.Context, messages []llm.ChatMessage, opts ...llm.ChatOption) (*llm.Response, error) {
 	return l.chatWithFailoverRaw(ctx, messages, nil, opts...)
+}
+
+// WithTaskScope option is prepended in chatWithFailoverRaw from these two
+// fields, so stamping them routes the session scope through every LLM
+// dispatch the loop makes — including the llama-swap dispatch registry
+// (llama-swap-runtime 03-verification/01), whose session→endpoint binding
+// keys on exactly this scope.
+func (l *AgentLoop) PushTurnScope(taskID, sessionID string) func() {
+	l.mu.Lock()
+	prevTask := l.currentTaskID
+	prevSession := l.turnAccountingSessionID
+	l.currentTaskID = taskID
+	l.turnAccountingSessionID = sessionID
+	l.mu.Unlock()
+	return func() {
+		l.mu.Lock()
+		l.currentTaskID = prevTask
+		l.turnAccountingSessionID = prevSession
+		l.mu.Unlock()
+	}
 }
 
 // chatWithFailoverRaw is the shared implementation for failover with optional

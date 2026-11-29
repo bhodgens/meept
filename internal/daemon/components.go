@@ -1659,9 +1659,42 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 			teardownTimeout := cfg.LLM.SessionAffinity.TeardownTimeout
 			adapters := []llm.TeardownAdapter{
 				llm.NewLlamaServerTeardown(c.ContainerManager, endpointsFn, teardownTimeout, logger.With("component", "llama-teardown")),
+				// Dispatch-registry fallback (llama-swap-runtime 03-verification):
+				// the sticky snapshot records SUCCESSES only; a session whose
+				// proxy dispatches failed still erases via the dispatch-time
+				// registry the RuntimeManager keeps. Snapshot-hit sessions never
+				// reach it (the coordinator's own dispatch resolves first).
+				llm.SwapDispatchTeardownAdapter(c.ContainerManager, logger.With("component", "swap-dispatch-teardown")),
 				llm.NewCloudTeardown(logger.With("component", "cloud-teardown")),
 			}
 			c.TeardownCoordinator = llm.NewTeardownCoordinator(adapters, endpointsFn, teardownTimeout, logger.With("component", "teardown-coordinator"))
+		// Dispatch-registry fallback (llama-swap-runtime 03-verification):
+		// the sticky snapshot records SUCCESSES only; a session whose
+		// proxy dispatches failed (4xx/5xx upstream) still erases via the
+		// dispatch-time registry the RuntimeManager keeps. The registry
+		// keys on the dispatch scope ids (session/conversation AND task);
+		// a miss by id falls to the session's task lineage via the task
+		// store (resolved lazily — the registry is constructed later in
+		// boot than this wiring).
+		coordinator := c.TeardownCoordinator
+		coordinator.SetEndpointFallback(func(id string) (string, bool) {
+			if key, ok := c.ContainerManager.SwapDispatchEndpointForSession(id); ok {
+				return key, true
+			}
+			if c.TaskRegistry != nil {
+				if tasks, err := c.TaskRegistry.GetTasksForSession(context.Background(), id); err == nil {
+					for _, t := range tasks {
+						if t == nil {
+							continue
+						}
+						if key, ok := c.ContainerManager.SwapDispatchEndpointForSession(t.ID); ok {
+							return key, true
+						}
+					}
+				}
+			}
+			return "", false
+		})
 		}
 
 		// Context-length discovery (llm-resilience-forest tree 05 leaf 01,
@@ -2033,6 +2066,14 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 			// rotation stays unbounded with zero metadata change.
 			applyTierPolicyToProviderManager(pm, cfg)
 			c.ProviderManager = pm
+			pm.SetSwapDispatchFeed(func(_ string, sessionID, taskID, modelID, baseURL string) {
+				if cm := c.ContainerManager; cm != nil {
+					// First arg is providerID, dropped: the swap dispatch
+					// resolution keys on baseURL only (the config id never
+					// matches the manager's synthetic registration).
+					cm.ObserveSwapDispatch(sessionID, taskID, modelID, baseURL)
+				}
+			})
 
 			// llm-hop-tracing fan-out (bughunt llm-daemon F-1): the boot
 			// attach above only reaches the primary OpenAI-compatible
@@ -2081,6 +2122,19 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 	}
 	// Fall back to single client if no provider manager
 	if c.LLMProvider == nil && c.LLMClient != nil {
+		c.LLMClient.SetSwapDispatchFeed(func(_ string, sessionID, taskID, modelID, baseURL string) {
+			// llama-swap dispatch feed, SINGLE-provider topology
+			// (llama-swap-runtime 03-verification/01): no ProviderManager
+			// exists, so the primary client is the only dispatch choke
+			// point. DISPATCH-time (not success-only) so the idle-TTL
+			// unload driver and the dispatch-fed teardown registry see
+			// every attempt even when the proxy 4xx/5xxes. The manager's
+			// observer no-ops on non-swap providers. First arg (providerID)
+			// dropped: resolution keys on baseURL only.
+			if cm := c.ContainerManager; cm != nil {
+				cm.ObserveSwapDispatch(sessionID, taskID, modelID, baseURL)
+			}
+		})
 		c.LLMProvider = c.LLMClient
 	}
 
@@ -2092,6 +2146,12 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 	lifecycleCfg, lifecycleCfgErr := llmProvidersCfg, llmProvidersCfgErr
 	if lifecycleCfgErr != nil {
 		logger.Debug("No providers config available for runtime scanning", "error", lifecycleCfgErr)
+	} else if ShouldUseLlamaSwap(cfg, c.ModelsConfig, lifecycleCfg) {
+		// llama-swap mode (C3): ONE proxy endpoint replaces the per-provider
+		// lifecycle loop. Generate + atomic write + RegisterConfig of the
+		// swap proxy; the in-use set gains the generated model IDs inside
+		// registerLlamaSwapRuntime so StartAll spawns the proxy.
+		registerLlamaSwapRuntime(c, cfg, lifecycleCfg, logger)
 	} else {
 		for providerID, provider := range lifecycleCfg.Providers {
 			if provider.Lifecycle == nil {
@@ -2174,6 +2234,22 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 			DecisionModel:   lifecycleCfg.DecisionModel,
 		}
 		inUse := llm.BuildModelsInUse(agentRefs, slots, lifecycleCfg.ModelAliases, lifecycleCfg.DisabledProviders)
+		// llama-swap union (llama-swap-runtime 03-verification): when the
+		// swap endpoint is registered, its generated model IDs must survive
+		// this overwrite — swapModelTargetLocked (the C4 unload/erase
+		// target resolution) reads the in-use set under the llama-swap
+		// provider prefix, and the plain BuildModelsInUse set keys only
+		// directly-registered providers (none in swap mode).
+		if cm := c.ContainerManager; cm != nil && cm.HasSwapEndpoint() {
+			if inUse == nil {
+				inUse = make(map[string]struct{})
+			}
+			for _, endpointKey := range cm.SwapEndpointKeys() {
+				for _, id := range cm.LlamaSwapModelIDs(endpointKey) {
+					inUse["llama-swap/"+id] = struct{}{}
+				}
+			}
+		}
 		if len(inUse) > 0 {
 			c.ContainerManager.SetModelsInUse(inUse)
 		}
@@ -3357,6 +3433,12 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 					"model", modelID,
 				)
 			})
+			// llama-swap dispatch feed (llama-swap-runtime 03-verification):
+			// DISPATCH-time (not success-only) so the idle-TTL unload driver
+			// and the dispatch-fed teardown registry see every attempt. The
+			// manager's closure no-ops on non-swap providers. Wired already
+			// in the provider block above (the ContainerManager feed) — no
+			// duplicate wiring here.
 		}
 		logger.Info("session teardown wired",
 			"idle_release", cfg.LLM.SessionAffinity.IdleRelease.String(),
@@ -11944,6 +12026,15 @@ func (p *AgentJobProcessor) Process(ctx context.Context, job *queue.Job) (any, e
 		}
 	}
 
+	// llama-swap dispatch scope (llama-swap-runtime 03-verification/01):
+	// step jobs dispatch under the step-* conversation id; the origin
+	// session scope must ride the LLM dispatch so the dispatch registry
+	// keys the session→endpoint binding on an id the teardown coordinator
+	// can resolve. Restore after the turn.
+	if isStepJob && stepPayload.SessionID != "" {
+		restore := agentLoop.PushTurnScope(stepPayload.TaskID, stepPayload.SessionID)
+		defer restore()
+	}
 	response, err := agentLoop.RunOnce(ctx, prompt, conversationID)
 	if err != nil {
 		// Job-level quota surfacing (leaf 06): the primary loop parks quota

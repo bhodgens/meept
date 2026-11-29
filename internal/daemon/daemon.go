@@ -3369,6 +3369,13 @@ func (d *Daemon) reloadConfig(ctx context.Context) error {
 		registerMCPTools(d.components.ToolRegistry, d.components.MCPManager, newMCPSanitizer(d.components.SecurityOrchestrator), d.logger)
 	}
 
+	// llama-swap regen (C6): re-run Generate + Write from the current
+	// on-disk configs. The writer's identical-bytes skip keeps an unchanged
+	// config from churning llama-swap's --watch-config; changed bytes make
+	// the proxy reload itself. Best-effort: failures log, never fail the
+	// reload. No-op when the feature is off (ShouldUseLlamaSwap false).
+	d.regenerateLlamaSwapConfig()
+
 	// Publish reload event
 	msg, _ := models.NewBusMessage(models.MessageTypeEvent, "daemon", map[string]any{
 		"event": "reloaded",
