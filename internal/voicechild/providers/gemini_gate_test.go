@@ -32,7 +32,9 @@ package providers
 // Naming: TestGemini* + fakeLive* only (branch 05 shares this package).
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -475,8 +477,36 @@ func TestGeminiInjection(t *testing.T) {
 			}
 
 			const reply = "say hi to Sam"
+			// T3 observation capture: InjectText must log one INFO line
+			// `omni inject mode=<m> chars=<n>` — metadata only, NEVER the
+			// payload text (privacy rule: injected director text rides WS
+			// payloads only, never logs).
+			var logBuf bytes.Buffer
+			prevLog := slog.Default()
+			slog.SetDefault(slog.New(slog.NewTextHandler(&logBuf, nil)))
+			t.Cleanup(func() { slog.SetDefault(prevLog) })
+
 			if err := sess.InjectText(reply, tc.mode); err != nil {
 				t.Fatalf("InjectText(mode=%s): %v (RED if the method is a stub returning ErrNotImplemented)", tc.mode, err)
+			}
+			slog.SetDefault(prevLog) // restore before further logging-sensitive asserts
+
+			logged := logBuf.String()
+			if !strings.Contains(logged, "omni inject mode="+string(tc.mode)) {
+				t.Errorf("InjectText(mode=%s) logged %q; want an INFO observation line `omni inject mode=%s chars=<n>` (leaf 02/03 T3)", tc.mode, logged, tc.mode)
+			}
+			if !strings.Contains(logged, "chars=13") {
+				t.Errorf("InjectText(mode=%s) observation line missing chars=13 (got %q); the line must carry the payload SIZE", tc.mode, logged)
+			}
+			if strings.Contains(logged, reply) {
+				t.Errorf("InjectText observation log leaked the payload text %q (privacy rule: mode + chars only)", reply)
+			}
+			// Independence pin (leaf 02/03 audit): InjectText is an
+			// injection surface, NOT the C-O7 tool lane — it must never
+			// route a toolResponse frame (the vendor-native round trip
+			// belongs to EventToolCall consumers alone).
+			if resp := f.connAt(t, 1).awaitToolResponseIfAny(); resp != nil {
+				t.Errorf("InjectText(mode=%s) produced a toolResponse frame %v (injection and the C-O7 tool lane are independent surfaces)", tc.mode, resp)
 			}
 
 			fc := f.connAt(t, 1)

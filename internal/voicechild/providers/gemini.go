@@ -904,6 +904,10 @@ const geminiHistoryCap = 32
 // text turn is sent (no assistant-text spoof), the caller splices local
 // TTS while the duck gate mutes hosted output.
 func (s *geminiLiveSession) InjectText(text string, mode omni.InjectMode) error {
+	// T3 observation line (leaf 02/03): mode + size only — NEVER the
+	// text content (privacy rule: injected director text rides WS
+	// payloads only, never logs).
+	slog.Info(fmt.Sprintf("omni inject mode=%s chars=%d", mode, len(text)))
 	switch mode {
 	case omni.InjectParaphrase:
 		return s.AppendTurn("model", text, false)
