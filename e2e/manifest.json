@@ -602,6 +602,15 @@
     "internal/voice/events.go": [
       "voice-local"
     ],
+    "internal/voice/stream.go": [
+      "voice-local"
+    ],
+    "e2e/suites/voice-local/voice_stream_test.go": [
+      "voice-local"
+    ],
+    "e2e/suites/voice-local/voice_hesitation_test.go": [
+      "voice-local"
+    ],
     "internal/voice/localsplice.go": [
       "voice-local"
     ],
@@ -5424,6 +5433,27 @@
         "internal/voice/local.go",
         "internal/daemon/voice_wiring.go",
         "internal/rpc/voice_local.go"
+      ]
+    },
+    {
+      "id": "voice-local-stream-01",
+      "suite": "voice-local",
+      "diff": "L",
+      "title": "[voice-local] LLM->TTS sentence streaming over the real voicechild pipeline: first streamed sentence reaches TTS strictly before the scripted full-reply completion (derived from the fake's scripted completion, not a hand-placed sleep), cadence telemetry echoes stream_seq/llm_ms, mid-stream clear retires queued audio, and the off row (voice.stream_reply=false config overlay) stays byte-identical with zero CT8 fields",
+      "paths": [
+        "internal/voice/stream.go",
+        "e2e/suites/voice-local/voice_stream_test.go",
+        "internal/voice/talkloop.go"
+      ]
+    },
+    {
+      "id": "voice-local-hesitation-01",
+      "suite": "voice-local",
+      "diff": "M",
+      "title": "[voice-local] hesitation/turn-boundary fixtures: mid-sentence caller hold produces a single prompt, a true stop dispatches immediately, caller-hot hold telemetry is pinned, and the hold-off row is byte-identical to legacy",
+      "paths": [
+        "e2e/suites/voice-local/voice_hesitation_test.go",
+        "internal/voice/talkloop.go"
       ]
     },
     {

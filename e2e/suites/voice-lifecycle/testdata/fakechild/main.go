@@ -47,6 +47,11 @@ type frame struct {
 	Codec      string `json:"codec,omitempty"`
 	SampleRate int    `json:"sample_rate,omitempty"`
 	Reason     string `json:"reason,omitempty"`
+	// CT8 streaming selectors (internal/voiceframe.Frame, additive +
+	// omitempty). Mirrored verbatim so the suite can assert the REAL
+	// production values on a say frame rather than a hand-built one.
+	StreamSeq int   `json:"stream_seq,omitempty"`
+	LLMMs     int64 `json:"llm_ms,omitempty"`
 }
 
 // ctrlMsg is one control-socket message (either direction).

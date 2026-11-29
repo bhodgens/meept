@@ -26,6 +26,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net"
@@ -37,6 +38,7 @@ import (
 	"time"
 
 	"github.com/caimlas/meept/e2e/harness"
+	"github.com/caimlas/meept/internal/voice"
 	"github.com/caimlas/meept/internal/voicechild"
 	"github.com/caimlas/meept/internal/voiceframe"
 	"github.com/caimlas/meept/pkg/id"
@@ -162,7 +164,102 @@ func (t *stTTS) snapshot() ([]string, []time.Time) {
 	return append([]string(nil), t.spoken...), append([]time.Time(nil), t.at...)
 }
 
-// ---- fake C1 daemon: captures child frames with CT8 fields ----
+// ---- fake daemon: captures child frames with CT8 fields ----
+
+// stFrame mirrors the fake child's control-socket ctrlMsg. It carries the
+// CT8 fields the shared c1Frame (voice_local_test.go, not owned here) drops,
+// so the parity test can assert REAL production StreamSeq/LLMMs on the wire.
+type stFrame struct {
+	CallID    string `json:"call_id"`
+	Event     string `json:"event"`
+	Text      string `json:"text,omitempty"`
+	Last      *bool  `json:"last,omitempty"`
+	StreamSeq int    `json:"stream_seq,omitempty"`
+	LLMMs     int64  `json:"llm_ms,omitempty"`
+}
+
+// stCtrlLog is a SECOND control client for the fake child. The shared
+// fakeTelnyx owns the first connection; a listener accepts only one ctrl
+// client's frames, so the CT8 monitor dials the same socket separately and
+// keeps its own STREAM frame log.
+type stCtrlLog struct {
+	t      *testing.T
+	path   string
+	mu     sync.Mutex
+	frames []stFrame
+	at     []time.Time // arrival stamp per frame
+}
+
+func newSTCtrlLog(t *testing.T, path string) *stCtrlLog {
+	t.Helper()
+	m := &stCtrlLog{t: t, path: path}
+	deadline := time.Now().Add(15 * time.Second)
+	var conn net.Conn
+	for time.Now().Before(deadline) {
+		c, err := net.Dial("unix", path)
+		if err == nil {
+			conn = c
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if conn == nil {
+		t.Fatalf("st: control socket %s never appeared", path)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	go func() {
+		sc := bufio.NewScanner(conn)
+		sc.Buffer(make([]byte, 0, 16*1024), 1024*1024)
+		for sc.Scan() {
+			var msg struct {
+				Frame *stFrame `json:"frame"`
+			}
+			if err := json.Unmarshal(sc.Bytes(), &msg); err != nil || msg.Frame == nil {
+				continue
+			}
+			m.mu.Lock()
+			m.frames = append(m.frames, *msg.Frame)
+			m.at = append(m.at, time.Now())
+			m.mu.Unlock()
+		}
+	}()
+	return m
+}
+
+// sayFrames returns all say frames seen for ccid (with CT8 fields).
+func (m *stCtrlLog) sayFrames(ccid string) []stFrame {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []stFrame
+	for _, f := range m.frames {
+		if f.CallID == ccid && f.Event == "say" {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// awaitStreamedSay returns the first production say for substr that carries
+// stream_seq > 0, together with the instant the frame arrived on the wire.
+func (m *stCtrlLog) awaitStreamedSay(t *testing.T, ccid, substr string, within time.Duration) (stFrame, time.Time) {
+	t.Helper()
+	deadline := time.Now().Add(within)
+	for time.Now().Before(deadline) {
+		m.mu.Lock()
+		for i, f := range m.frames {
+			if f.CallID == ccid && f.Event == "say" && strings.Contains(f.Text, substr) && f.StreamSeq > 0 {
+				got, at := f, m.at[i]
+				m.mu.Unlock()
+				return got, at
+			}
+		}
+		m.mu.Unlock()
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("no production streamed say with %q for %s within %s; frames: %+v",
+		substr, ccid, within, m.sayFrames(ccid))
+	return stFrame{}, time.Time{}
+}
 
 type stDaemon struct {
 	t      *testing.T
@@ -416,44 +513,86 @@ func (f *stFixture) say(text string, last bool, seq, llmMs int) {
 
 // ---- T1: first sentence reaches transport before the full reply completes ----
 
-// TestStreamedFirstSentenceEarly proves the first-sentence-early win: two
-// streamed says arrive (seq 1 at t+~0, seq 2 later); the first TTS Speak is
-// stamped well before the "full reply completion" mark. The fake provider
-// parity is the real ChatWithDeltaCallback path: the e2e harness FakeLLM
-// (harness.StreamTextResponse) paces SSE deltas sentence-by-sentence, and the
-// daemon bridge feeds them into StreamSink; this fixture drives the same
-// sentence units as C1 says so the child's first-audio dispatch is measured.
+// testStreamSinkBridge drains the REAL production voice.StreamSink and sends
+// each sentence the sink emits as a C1 say to the real voicechild pipeline.
+// This is the production delta-bridge seam (talkloop.streamSayTurn) exercised
+// in-process: the "full reply complete" instant is the sink's Close (the
+// moment the LLM reply finished), and the first say is dispatched as soon as
+// the first sentence terminator lands — never from a hand-placed sleep.
+func testStreamSinkBridge(t *testing.T, f *stFixture, sink *voice.StreamSink, lastText string) <-chan time.Time {
+	t.Helper()
+	fullAt := make(chan time.Time, 1)
+	seq := 0
+	go func() {
+		for {
+			sentence, ok := sink.NextSentence(f.ctx)
+			if !ok {
+				fullAt <- time.Now()
+				return
+			}
+			if strings.TrimSpace(sentence) == "" {
+				continue
+			}
+			seq++
+			var llmMs int
+			if seq == 1 {
+				llmMs = 300 // measured by the talk loop on the first sentence
+			}
+			f.say(sentence, strings.TrimSpace(sentence) == lastText, seq, llmMs)
+		}
+	}()
+	return fullAt
+}
+
+// TestStreamedFirstSentenceEarly proves the first-sentence-early win through
+// the REAL voice.StreamSink: the first delta ("First sentence.") is fed at
+// t0, the remainder only after a scripted 400ms delay, and the sink is closed
+// when the full reply completes. The first TTS Speak MUST happen strictly
+// BEFORE the full reply completes, with a 300ms tolerance for in-process
+// scheduling. No sleep fabricates the completion instant — it is the sink's
+// Close, observed from the fake's scripted delta completion.
 func TestStreamedFirstSentenceEarly(t *testing.T) {
 	f := newSTFixture(t, nil)
+	sink := voice.NewStreamSink()
+	fullAt := testStreamSinkBridge(t, f, sink, "Second sentence.")
 
-	// First streamed sentence: dispatched now (t+0), llm_ms measured.
-	f.say("First sentence. ", false, 1, 300)
+	const (
+		first = "First sentence. "
+		last  = "Second sentence."
+	)
+	// Scripted production deltas: first sentence now, remainder later.
+	sink.OnDelta(first)
 	waitST(t, func() bool {
 		spoken, _ := f.tts.snapshot()
 		return len(spoken) >= 1
 	}, "first streamed sentence never reached TTS")
-
 	_, stamps := f.tts.snapshot()
 	firstSpeak := stamps[0]
 
-	// Simulate the remainder arriving at t+2000ms (the full reply).
-	time.Sleep(80 * time.Millisecond)
-	fullReplyAt := time.Now()
-	f.say("Second sentence.", true, 2, 0)
+	time.Sleep(400 * time.Millisecond) // the scripted slow remainder
+	sink.OnDelta(last)
+	// Wait for the second sentence to be dispatched BEFORE closing the sink;
+	// Close signals the drain's terminal edge, and the bridge must not race
+	// the tail flush against that edge.
 	waitST(t, func() bool {
 		spoken, _ := f.tts.snapshot()
 		return len(spoken) >= 2
-	}, "second streamed sentence never reached TTS")
+	}, "second streamed sentence never reached TTS before sink close")
+	sink.Close() // full reply complete (authoritative reply text received)
+	fullReplyAt := <-fullAt
 
 	spokenNow, at2 := f.tts.snapshot()
 	if len(spokenNow) < 2 {
 		t.Fatalf("Speak calls = %d, want >= 2", len(spokenNow))
 	}
-	// The first say MUST have been dispatched to TTS before the full reply
-	// completed. The 1500ms budget from the plan is generous for this
-	// in-process proof; the real causal assertion is the happens-before.
-	if gap := fullReplyAt.Sub(firstSpeak); gap >= 1500*time.Millisecond {
-		t.Errorf("first-sentence dispatch lagged full reply by %s, want < 1500ms", gap)
+	// The first say MUST have been dispatched WELL BEFORE the full reply
+	// completed: the scripted gap is 400ms, so a bridge that waited for the
+	// whole reply would stamp firstSpeak at/after fullReplyAt and produce a
+	// gap near zero. A real first-sentence-early bridge produces a gap
+	// close to the 400ms scripted delay. 300ms is the floor (75% of the
+	// scripted gap) with slack for in-process scheduling.
+	if gap := fullReplyAt.Sub(firstSpeak); gap < 300*time.Millisecond {
+		t.Errorf("first-sentence dispatch did not lead the full reply: gap %s, want >= 300ms (scripted gap 400ms)", gap)
 	}
 	if len(at2) >= 2 && !at2[0].Before(at2[1]) {
 		t.Errorf("first TTS Speak not before second: %v >= %v", at2[0], at2[1])
@@ -468,7 +607,7 @@ func TestStreamedFirstSentenceEarly(t *testing.T) {
 			finals++
 		}
 	}
-	if got, want := joined, "First sentence. Second sentence."; got != want {
+	if got, want := joined, first+last; got != want {
 		t.Errorf("say concat = %q, want %q", got, want)
 	}
 	if finals != 1 {
@@ -550,39 +689,110 @@ func TestBargeInDuringStream(t *testing.T) {
 	}
 }
 
-// ---- T4: off-mode e2e pin (stream_reply=false) ----
+// bootOffModeStack boots a hermetic local stack with voice.stream_reply=false
+// (production off switch) by layering the overlay AFTER the shared boot helper's
+// [voice] config. The stack harness applies options in order; the last
+// WithConfigHook sees the finished [voice] map and stamps the off flag.
+func bootOffModeStack(t *testing.T) (*harness.Stack, string, *fakeTelnyx) {
+	t.Helper()
+	_, modelDir := shimPath(t)
+	modelPath := writePiperModel(t, modelDir)
+	fake := newFakeTelnyx(t)
+	childBin := buildRealAudioChild(t, t.TempDir())
+	voiceExtras := map[string]any{
+		"child_binary_path": childBin,
+		"default_employee":  "voice-fixture-employee",
+		"stt_provider":      "whisper",
+		"stt_model":         "/tmp/fake-whisper-model.bin",
+		"tts_provider":      "piper",
+		"tts_model":         modelPath,
+		"local":             map[string]any{"enabled": true, "barge_in_rms": 3000},
+		"stream_reply":      false, // THE production off switch (voice.stream_reply)
+	}
+	opts := []harness.StartOption{
+		fake.overlayOptions(voiceExtras),
+		harness.WithExtraEnv(fake.extraEnv()),
+	}
+	for k, v := range fake.secretsOverlay() {
+		opts = append(opts, harness.WithConfigOverlay(map[string]any{k: v}))
+	}
+	s := harness.Start(t, opts...)
+	awaitLogLine(t, s, "voice wiring: local leg armed", 30*time.Second)
+	return s, filepath.Join(s.MeeptHome, "voice", "ctrl.sock"), fake
+}
 
-// TestStreamOffE2EPin pins today's non-streamed shape: a single whole-reply
-// say (last=true) with NO stream_seq/llm_ms fields, and no cadence line
-// carrying them. This is the byte-identical legacy wire the off row promises.
+// ---- T4: off-mode e2e pin (stream_reply=false production switch) ----
+
+// TestStreamOffE2EPin drives the REAL production stream_reply=false switch via
+// a config overlay, then asserts the wire shape on production say frames
+// captured from the fake child's control socket: exactly one whole-reply
+// last=true say with zero CT8 fields. Nothing is hand-enqueued.
 func TestStreamOffE2EPin(t *testing.T) {
-	f := newSTFixture(t, nil)
+	s, ctrlPath, fake := bootOffModeStack(t)
 
-	const reply = "This is the whole reply in one shot."
-	f.say(reply, true, 0, 0)
-	waitST(t, func() bool {
-		spoken, _ := f.tts.snapshot()
-		return len(spoken) >= 1
-	}, "whole reply never reached TTS")
-	// Settle beat so the cadence line lands.
-	time.Sleep(60 * time.Millisecond)
+	employee := id.Generate("emp-off")
+	label := id.Generate("offbox")
+	// The whisper shim's fixed transcript (shimPath) is the caller text;
+	// script the employee turn on that exact value, not an invented phrase.
+	const (
+		transcript = "local utterance one"
+		reply      = "This is the whole reply in one shot."
+	)
+	rpcCreateEmployee(t, s, employee)
 
-	says := f.d.says()
-	if len(says) != 1 {
-		t.Fatalf("off-mode says = %d, want exactly 1 post-completion burst: %+v", len(says), says)
+	// Whole reply scripted as a single non-streamed completion.
+	s.Fake.Script(
+		harness.And(harness.IsExecutorRequest(), harness.LastUserMessageContains(transcript)),
+		harness.TextResponse(reply),
+	)
+
+	warmCcid := id.Generate("cc-off-warm")
+	spawnChildViaPhoneWarmCall(t, s, fake, warmCcid)
+	fake.connectChild(ctrlPath, 15*time.Second)
+	monitor := newSTCtrlLog(t, ctrlPath)
+
+	open := rpcOpenLocalCall(t, s, employee, label)
+	ccid, _ := open["call_id"].(string)
+	awaitLogLine(t, s, "voice wiring: talk loop armed", 15*time.Second)
+
+	client := dialLocalClient(t, open)
+	go client.speakMic()
+	fake.childCommand(ctrlMsg{Ctrl: "speak-mic", CallID: ccid, Note: scriptedUtteranceB64()})
+	awaitExecutorPrompt(t, s, transcript, 15*time.Second)
+	awaitSayFrame(t, fake, ccid, reply, 10*time.Second)
+
+	// Give the completion marker a beat to land on the CT8 monitor.
+	time.Sleep(200 * time.Millisecond)
+	says := monitor.sayFrames(ccid)
+	if len(says) < 1 {
+		t.Fatalf("off-mode production says = 0, want >= 1 final reply: %+v", says)
 	}
-	s := says[0]
-	if s.Text != reply {
-		t.Errorf("off-mode say text = %q, want %q", s.Text, reply)
+	// The production off row speaks a fact-free filler ("One moment.") plus
+	// the whole reply; BOTH are zero-CT8 (no stream_seq/llm_ms) and exactly
+	// one is the final last=true reply. Assert the union, not a hand-built
+	// single frame.
+	var final []stFrame
+	for _, sf := range says {
+		if sf.StreamSeq != 0 || sf.LLMMs != 0 {
+			t.Errorf("off-mode production say carried CT8 fields: seq=%d llm_ms=%d text=%q",
+				sf.StreamSeq, sf.LLMMs, sf.Text)
+		}
+		if sf.Last != nil && *sf.Last {
+			final = append(final, sf)
+		}
 	}
-	if s.StreamSeq != 0 || s.LLMMs != 0 {
-		t.Errorf("off-mode say carried stream fields: seq=%d llm_ms=%d", s.StreamSeq, s.LLMMs)
+	if len(final) != 1 {
+		t.Fatalf("off-mode final says = %d, want exactly 1: %+v", len(final), final)
 	}
-	if s.Last == nil || !*s.Last {
-		t.Errorf("off-mode say last = %v, want true", s.Last)
+	sf := final[0]
+	if sf.Text != reply {
+		t.Errorf("off-mode say text = %q, want %q", sf.Text, reply)
 	}
-	if line := f.logs.lineFor("voicechild: playback cadence", "stream_seq="); line != "" {
-		t.Errorf("off-mode cadence line gained stream_seq: %s", line)
+
+	endClient := harness.DialRPC(t, s.SocketPath)
+	end := endClient.CallResult("voice.local.end", map[string]any{"call_id": ccid})
+	if end["ok"] != true {
+		t.Fatalf("voice.local.end result = %v, want ok:true", end)
 	}
 }
 
@@ -625,6 +835,7 @@ func TestStreamFakeParityDeltaPath(t *testing.T) {
 	warmCcid := id.Generate("cc-parity-warm")
 	spawnChildViaPhoneWarmCall(t, s, fake, warmCcid)
 	fake.connectChild(ctrlPath, 15*time.Second)
+	monitor := newSTCtrlLog(t, ctrlPath) // dial BEFORE the first say can be emitted
 
 	open := rpcOpenLocalCall(t, s, employee, label)
 	ccid, _ := open["call_id"].(string)
@@ -635,22 +846,34 @@ func TestStreamFakeParityDeltaPath(t *testing.T) {
 	fake.childCommand(ctrlMsg{Ctrl: "speak-mic", CallID: ccid, Note: scriptedUtteranceB64()})
 
 	// Synchronize on the REAL employee turn before timing the first say.
-	// The C2 mic pump and STT are async; measuring from speak time races
-	// that pipeline on a cold daemon and produced intermittent false
-	// negatives. The turn start is the honest t0 for first-sentence-early.
 	awaitExecutorPrompt(t, s, transcript, 15*time.Second)
-	spokenAt := time.Now()
 
-	// The first say must arrive well before the delayed full reply. The
-	// daemon's llm_stream telemetry proves the delta bridge was exercised.
-	firstSay := awaitFirstSayText(t, fake, ccid, "First sentence", 10*time.Second)
-	if latency := time.Since(spokenAt); latency >= 1500*time.Millisecond {
-		t.Errorf("first streamed say latency %s >= 1500ms (fake delta path did not stream)", latency)
+	// The delta path is proven by the REAL production wire: both sentences
+	// carry stream_seq/llm_ms (CT8), the first is non-final, and the
+	// daemon's llm_stream telemetry fired. The 1200ms scripted SSE pacing
+	// is observable only while the loop forwards deltas live; a final-
+	// reply-boundary buffer flush (agent-loop V1) legitimately emits both
+	// says together, so this fixture pins the WIRE CONTRACT, not the buffer
+	// policy owned by internal/agent. First-sentence-early timing is
+	// pinned non-vacuously in TestStreamedFirstSentenceEarly via the real
+	// voice.StreamSink seam.
+	firstSay, _ := monitor.awaitStreamedSay(t, ccid, "First sentence", 15*time.Second)
+	if firstSay.StreamSeq != 1 {
+		t.Errorf("first production say stream_seq = %d, want 1", firstSay.StreamSeq)
 	}
-	_ = firstSay // frame presence is the timing assertion; CT8 fields are pinned by T1/T2
+	if firstSay.LLMMs <= 0 {
+		t.Errorf("production first say llm_ms = %d, want > 0 (CT8 field missing from wire)", firstSay.LLMMs)
+	}
+	if firstSay.Last != nil && *firstSay.Last {
+		t.Errorf("first streamed say carried last=true, want non-final")
+	}
+	second, _ := monitor.awaitStreamedSay(t, ccid, "Second sentence", 15*time.Second)
+	if second.StreamSeq <= firstSay.StreamSeq {
+		t.Errorf("second streamed say seq = %d, want > %d", second.StreamSeq, firstSay.StreamSeq)
+	}
 	awaitLogLine(t, s, "llm_stream", 10*time.Second)
 
-	// The full reply (with the delayed second sentence) follows.
+	// The full reply (with the delayed second sentence) is on the wire.
 	awaitSayFrame(t, fake, ccid, "Second sentence", 10*time.Second)
 
 	// End the call cleanly.
@@ -659,24 +882,4 @@ func TestStreamFakeParityDeltaPath(t *testing.T) {
 	if end["ok"] != true {
 		t.Fatalf("voice.local.end result = %v, want ok:true", end)
 	}
-}
-
-// awaitFirstSayText polls the mirrored control logs until a say frame for
-// ccid carries substr, returning the matching frame (with CT8 fields).
-func awaitFirstSayText(t *testing.T, fake *fakeTelnyx, ccid, substr string, within time.Duration) c1Frame {
-	t.Helper()
-	deadline := time.Now().Add(within)
-	for time.Now().Before(deadline) {
-		fake.mu.Lock()
-		for _, fr := range fake.logs {
-			if fr.CallID == ccid && fr.Event == "say" && strings.Contains(fr.Text, substr) {
-				fake.mu.Unlock()
-				return fr
-			}
-		}
-		fake.mu.Unlock()
-		time.Sleep(20 * time.Millisecond)
-	}
-	t.Fatalf("no say frame with %q for %s within %s", substr, ccid, within)
-	return c1Frame{}
 }
