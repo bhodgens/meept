@@ -230,6 +230,11 @@ Package config provides configuration loading and validation for meept.
 - [type LearningRetentionConfig](<#LearningRetentionConfig>)
 - [type LearningTrainingConfig](<#LearningTrainingConfig>)
 - [type LedgerConfig](<#LedgerConfig>)
+- [type LlamaSwapConfig](<#LlamaSwapConfig>)
+  - [func \(c LlamaSwapConfig\) ResolvedBinaryPath\(\) string](<#LlamaSwapConfig.ResolvedBinaryPath>)
+  - [func \(c LlamaSwapConfig\) ResolvedConfigPath\(\) string](<#LlamaSwapConfig.ResolvedConfigPath>)
+  - [func \(c LlamaSwapConfig\) ResolvedGlobalTTLSeconds\(\) int](<#LlamaSwapConfig.ResolvedGlobalTTLSeconds>)
+  - [func \(c LlamaSwapConfig\) ResolvedPort\(\) int](<#LlamaSwapConfig.ResolvedPort>)
 - [type LocalConfig](<#LocalConfig>)
 - [type MCPConfig](<#MCPConfig>)
   - [func \(c \*MCPConfig\) ArmCheckUpdatesSentinel\(\)](<#MCPConfig.ArmCheckUpdatesSentinel>)
@@ -3618,6 +3623,47 @@ LedgerConfig configures the employee ledger ops subsystem \(\[ledger\], plan 202
 	    IntervalHours int `json:"interval_hours" toml:"interval_hours"`
 	}
 
+<a name="LlamaSwapConfig"></a>
+## type LlamaSwapConfig
+
+LlamaSwapConfig is the llama\_swap block of models.json5. All fields zero\-valued when the block is absent; the Resolved\* methods supply defaults at use time \(explicit values win\).
+
+	type LlamaSwapConfig struct {
+	    Enabled          bool   `json:"enabled"`
+	    Port             int    `json:"port,omitempty"`
+	    GlobalTTLSeconds int    `json:"global_ttl_seconds,omitempty"`
+	    ConfigPath       string `json:"config_path,omitempty"`
+	    BinaryPath       string `json:"binary_path,omitempty"`
+	}
+
+<a name="LlamaSwapConfig.ResolvedBinaryPath"></a>
+### func \(LlamaSwapConfig\) ResolvedBinaryPath
+
+	func (c LlamaSwapConfig) ResolvedBinaryPath() string
+
+ResolvedBinaryPath returns the llama\-swap binary path; default "llama\-swap" \(resolved from PATH by the caller\).
+
+<a name="LlamaSwapConfig.ResolvedConfigPath"></a>
+### func \(LlamaSwapConfig\) ResolvedConfigPath
+
+	func (c LlamaSwapConfig) ResolvedConfigPath() string
+
+ResolvedConfigPath returns the llama\-swap routing config path; default $MEEPT\_HOME/run/llama\-swap.yaml.
+
+<a name="LlamaSwapConfig.ResolvedGlobalTTLSeconds"></a>
+### func \(LlamaSwapConfig\) ResolvedGlobalTTLSeconds
+
+	func (c LlamaSwapConfig) ResolvedGlobalTTLSeconds() int
+
+ResolvedGlobalTTLSeconds returns the global idle TTL in seconds before a model is unloaded; default 600. An explicit 0 stays 0 = never unload.
+
+<a name="LlamaSwapConfig.ResolvedPort"></a>
+### func \(LlamaSwapConfig\) ResolvedPort
+
+	func (c LlamaSwapConfig) ResolvedPort() int
+
+ResolvedPort returns the llama\-swap proxy port; default 8090.
+
 <a name="LocalConfig"></a>
 ## type LocalConfig
 
@@ -4286,6 +4332,10 @@ ModelsConfig represents the models.json5 configuration structure.
 	    DisabledProviders []string            `json:"disabled_providers"`
 	    DefaultTimeout    int                 `json:"default_timeout"` // Default timeout in seconds
 	    Providers         map[string]Provider `json:"providers"`
+	    // LlamaSwap configures the llama-swap process supervisor for local
+	    // model serving. Absent block = feature disabled (inert-absent
+	    // invariant); defaults resolve through the Resolved* methods.
+	    LlamaSwap LlamaSwapConfig `json:"llama_swap,omitempty"`
 	}
 
 <a name="LoadModelsConfig"></a>

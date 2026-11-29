@@ -33,6 +33,14 @@ teardown.go releases upstream provider resources when a session ends \(session\-
 
 Lock\-order rule: the coordinator never holds its own mutex while calling into the resolver, the runtime manager, or an adapter. It takes SNAPSHOTS \(resolver.SessionEndpoints, manager lookups\) under no lock at all — its own mutex only guards its small bookkeeping maps — so no lock ordering cycle with the resolver/store locks can exist. Teardown is best\-effort by contract: no error from this file can fail a turn, an archive, or a shutdown.
 
+teardown\_llamaswap.go is the llama\-swap half of the session\-affinity teardown \(llama\-swap\-runtime tree, 02\-daemon\-integration leaf 02, contract C4\). The swap proxy is itself a llama\-server\-shaped HTTP server, so LlamaServerTeardown.Handles already claims its endpoint key; what this file adds is the ROUTE and TARGET difference:
+
+- the erase goes through llama\-swap's /upstream/\<model\_id\>/ passthrough \(POST \<proxy\>/upstream/\<model\_id\>/slots/0?action=erase\). The proxy path is a ROOT\-level passthrough route, NOT a versioned llama\-server route — the /v1 strip the direct path applies must NOT run here.
+- the erase TARGET is not the endpoint's own slot 0: behind the proxy every registered model id has its own upstream llama\-server and slot space, so the model to erase is resolved from the endpoint's registered ModelKeys \(C7 accessor\) — the first key the session was actually using \(the in\-use set\), falling back to the first key in sorted order. An unresolvable target \(no keys registered\) skips the erase entirely: a blind POST against the proxy could erase another session's model.
+- a 404 on the /upstream/ route \(an older llama\-swap without the passthrough\) falls back to the DIRECT upstream erase: the proxy's /running payload carries the upstream's port, so the classic POST \<discovered\-upstream\>/slots/0?action=erase runs against it. When the payload exposes no port the erase is marked skipped for swap endpoints and ONE Warn is logged per endpoint — never per session, or every archive spams the log.
+
+Everything here stays best\-effort exactly like the direct path: no error from this file can fail a turn, an archive, or a shutdown.
+
 ## Index
 
 - Constants
@@ -117,6 +125,7 @@ Lock\-order rule: the coordinator never holds its own mutex while calling into t
 - [func StripThinking\(content string\) string](<#StripThinking>)
 - [func SuperviseArgv\(parentPID, reportFD, deathFD int, spawn \[\]string\) \[\]string](<#SuperviseArgv>)
 - [func SupportedRuntimes\(\) \[\]string](<#SupportedRuntimes>)
+- [func SwapOrphanSweepPIDFile\(\) string](<#SwapOrphanSweepPIDFile>)
 - [func SweepSpill\(ctx context.Context, opts SpillRetentionOptions\) \(int, error\)](<#SweepSpill>)
 - [func SweepStaleSpawnRecords\(cfgs \[\]\*RuntimeConfig, records \[\]SpawnRecord, maxAge time.Duration, now func\(\) time.Time\) \[\]int](<#SweepStaleSpawnRecords>)
 - [func SweepToolSpills\(root string, maxAge time.Duration, maxBytes int64, now time.Time\) \(removed int, err error\)](<#SweepToolSpills>)
@@ -528,6 +537,7 @@ Lock\-order rule: the coordinator never holds its own mutex while calling into t
   - [func FilterLiveOwned\(cfgs \[\]\*RuntimeConfig, orphans \[\]OrphanRuntime\) \[\]OrphanRuntime](<#FilterLiveOwned>)
   - [func FindOrphanRuntimes\(cfgs \[\]\*RuntimeConfig, list RuntimeProcLister\) \(\[\]OrphanRuntime, error\)](<#FindOrphanRuntimes>)
   - [func FindOrphanRuntimesWithRecords\(cfgs \[\]\*RuntimeConfig, records \[\]SpawnRecord, list RuntimeProcLister\) \(\[\]OrphanRuntime, error\)](<#FindOrphanRuntimesWithRecords>)
+  - [func FindSwapOrphanRuntimes\(pidFile string, list RuntimeProcLister\) \(\[\]OrphanRuntime, error\)](<#FindSwapOrphanRuntimes>)
   - [func OrphanRuntimesFromConfigsAndRecords\(cfgs \[\]\*RuntimeConfig, records \[\]SpawnRecord\) \(\[\]OrphanRuntime, error\)](<#OrphanRuntimesFromConfigsAndRecords>)
   - [func ReapOrphanRuntimesFromConfigsAndRecords\(cfgs \[\]\*RuntimeConfig, records \[\]SpawnRecord, waitAfterTerm time.Duration, log \*slog.Logger\) \(\[\]OrphanRuntime, \[\]int\)](<#ReapOrphanRuntimesFromConfigsAndRecords>)
 - [type PacingConfig](<#PacingConfig>)
@@ -737,6 +747,7 @@ Lock\-order rule: the coordinator never holds its own mutex while calling into t
   - [func \(rl \*RoutingLogger\) Record\(ctx context.Context, dec RoutingDecision\) error](<#RoutingLogger.Record>)
 - [type RuntimeConfig](<#RuntimeConfig>)
   - [func ValidateAndNormalize\(cfg RuntimeLifecycleConfig\) \(\*RuntimeConfig, error\)](<#ValidateAndNormalize>)
+  - [func \(c \*RuntimeConfig\) AutoStopOnExitOrDefault\(\) bool](<#RuntimeConfig.AutoStopOnExitOrDefault>)
   - [func \(c \*RuntimeConfig\) Supervised\(\) bool](<#RuntimeConfig.Supervised>)
 - [type RuntimeLifecycleConfig](<#RuntimeLifecycleConfig>)
   - [func \(c RuntimeLifecycleConfig\) AutoStopOnExitOrDefault\(\) bool](<#RuntimeLifecycleConfig.AutoStopOnExitOrDefault>)
@@ -744,12 +755,18 @@ Lock\-order rule: the coordinator never holds its own mutex while calling into t
 - [type RuntimeManager](<#RuntimeManager>)
   - [func NewRuntimeManager\(logger \*slog.Logger\) \*RuntimeManager](<#NewRuntimeManager>)
   - [func \(m \*RuntimeManager\) EndpointBaseURL\(providerID string\) \(string, bool\)](<#RuntimeManager.EndpointBaseURL>)
+  - [func \(m \*RuntimeManager\) EndpointBaseURLForEndpoint\(endpointKey string\) \(string, bool\)](<#RuntimeManager.EndpointBaseURLForEndpoint>)
   - [func \(m \*RuntimeManager\) GetHealthChecker\(providerID string\) \(\*HealthChecker, bool\)](<#RuntimeManager.GetHealthChecker>)
   - [func \(m \*RuntimeManager\) HangRestartCount\(endpointKey string\) uint64](<#RuntimeManager.HangRestartCount>)
+  - [func \(m \*RuntimeManager\) IsSwapEndpoint\(endpointKey string\) bool](<#RuntimeManager.IsSwapEndpoint>)
+  - [func \(m \*RuntimeManager\) LlamaSwapModelIDs\(endpointKey string\) \[\]string](<#RuntimeManager.LlamaSwapModelIDs>)
   - [func \(m \*RuntimeManager\) ModelKeys\(providerID string\) \[\]string](<#RuntimeManager.ModelKeys>)
   - [func \(m \*RuntimeManager\) OrphanRuntimes\(\) \(\[\]OrphanRuntime, error\)](<#RuntimeManager.OrphanRuntimes>)
+  - [func \(m \*RuntimeManager\) PendingSwapLocalModels\(\) \[\]ModelRecord](<#RuntimeManager.PendingSwapLocalModels>)
+  - [func \(m \*RuntimeManager\) QueueSwapLocalModel\(rec ModelRecord\)](<#RuntimeManager.QueueSwapLocalModel>)
   - [func \(m \*RuntimeManager\) RegisterConfig\(providerID string, cfg \*RuntimeConfig, baseURL string\) error](<#RuntimeManager.RegisterConfig>)
   - [func \(m \*RuntimeManager\) RegisterLocalModel\(rec ModelRecord\) error](<#RuntimeManager.RegisterLocalModel>)
+  - [func \(m \*RuntimeManager\) RegisterSwapEndpoint\(endpointKey string\)](<#RuntimeManager.RegisterSwapEndpoint>)
   - [func \(m \*RuntimeManager\) RestartProvider\(ctx context.Context, providerID string\) error](<#RuntimeManager.RestartProvider>)
   - [func \(m \*RuntimeManager\) SetHealthEventPublisher\(fn func\(topic string, payload map\[string\]any\)\)](<#RuntimeManager.SetHealthEventPublisher>)
   - [func \(m \*RuntimeManager\) SetMetricsRecorder\(rec MetricsRecorder\)](<#RuntimeManager.SetMetricsRecorder>)
@@ -2254,6 +2271,13 @@ SuperviseArgv returns the supervisor's argument list for a runtime spawn: the ru
 	func SupportedRuntimes() []string
 
 SupportedRuntimes returns the list of supported runtime types.
+
+<a name="SwapOrphanSweepPIDFile"></a>
+## func SwapOrphanSweepPIDFile
+
+	func SwapOrphanSweepPIDFile() string
+
+SwapOrphanSweepPIDFile is the pid file path the widened sweep consults. The daemon's llama\-swap registration writes its proxy pid exactly here \(internal/daemon/llamaswap\_registration.go\), so the sweep reads the same file the spawn maintains. internal/llm cannot import internal/config \(import cycle via the daemon graph\), so the path is composed with os.UserHomeDir semantics matching config.MeeptPath: $MEEPT\_HOME else \~/.meept.
 
 <a name="SweepSpill"></a>
 ## func SweepSpill
@@ -6279,6 +6303,13 @@ FindOrphanRuntimesWithRecords returns leftover runtime processes matched against
 
 Records make detection independent of the current config: an endpoint whose model volume is unmounted or whose provider was renamed no longer validates, so no config reaches this scan, but its recorded spawn command still matches the leftover it left behind.
 
+<a name="FindSwapOrphanRuntimes"></a>
+### func FindSwapOrphanRuntimes
+
+	func FindSwapOrphanRuntimes(pidFile string, list RuntimeProcLister) ([]OrphanRuntime, error)
+
+FindSwapOrphanRuntimes implements the widened detection \(report\-only, the same posture as FindOrphanRuntimes\): ppid==1 llama\-server/mlx\_lm on ports 5800\-5899, gated by the llama\-swap pid file existing AND naming a dead pid. pidFile is a parameter so tests can pin every polarity; production callers pass SwapOrphanSweepPIDFile\(\).
+
 <a name="OrphanRuntimesFromConfigsAndRecords"></a>
 ### func OrphanRuntimesFromConfigsAndRecords
 
@@ -8304,6 +8335,13 @@ RuntimeConfig holds validated runtime configuration.
 
 ValidateAndNormalize validates the config and expands paths. Supports both legacy \`model\_path\` \(single\) and \`model\_paths\` \(multi\-model\). When \`model\_paths\` is empty and \`model\_path\` is set, the latter is mirrored under the "default" key for a uniform downstream representation.
 
+<a name="RuntimeConfig.AutoStopOnExitOrDefault"></a>
+### func \(\*RuntimeConfig\) AutoStopOnExitOrDefault
+
+	func (c *RuntimeConfig) AutoStopOnExitOrDefault() bool
+
+AutoStopOnExitOrDefault reports whether the platform should stop this runtime when it shuts down, applied to a RESOLVED config \(the twin of RuntimeLifecycleConfig.AutoStopOnExitOrDefault\). RuntimeConfig.AutoStop is set at ValidateAndNormalize/registration time from the lifecycle block; a literal\-constructed config that leaves AutoStop false gets the absent\-key default \(true\) unless supervision resolution already ruled otherwise. Nil\-safe.
+
 <a name="RuntimeConfig.Supervised"></a>
 ### func \(\*RuntimeConfig\) Supervised
 
@@ -8382,6 +8420,13 @@ NewRuntimeManager creates a new manager.
 
 EndpointBaseURL returns the resolved base URL for a provider's runtime endpoint \(context\-discovery leaf 01: the llama.cpp /props fetch needs the same base URL RuntimeManager resolved, not the provider config's\). ok is false when the provider has no registered running endpoint.
 
+<a name="RuntimeManager.EndpointBaseURLForEndpoint"></a>
+### func \(\*RuntimeManager\) EndpointBaseURLForEndpoint
+
+	func (m *RuntimeManager) EndpointBaseURLForEndpoint(endpointKey string) (string, bool)
+
+EndpointBaseURLForEndpoint resolves an ENDPOINT key \(not a provider id\) to its registered base URL. The status/running path keys on endpoints while EndpointBaseURL keys on providers.
+
 <a name="RuntimeManager.GetHealthChecker"></a>
 ### func \(\*RuntimeManager\) GetHealthChecker
 
@@ -8396,6 +8441,20 @@ GetHealthChecker returns the health checker for a provider.
 
 HangRestartCount returns the number of HUNG verdicts observed for an endpoint \(Contract 3's hang counter; in\-package atomic — see the hangCounts field comment\).
 
+<a name="RuntimeManager.IsSwapEndpoint"></a>
+### func \(\*RuntimeManager\) IsSwapEndpoint
+
+	func (m *RuntimeManager) IsSwapEndpoint(endpointKey string) bool
+
+IsSwapEndpoint reports whether endpointKey was marked as the llama\-swap proxy endpoint.
+
+<a name="RuntimeManager.LlamaSwapModelIDs"></a>
+### func \(\*RuntimeManager\) LlamaSwapModelIDs
+
+	func (m *RuntimeManager) LlamaSwapModelIDs(endpointKey string) []string
+
+LlamaSwapModelIDs returns the model IDs registered for the swap endpoint with the given key \(C7\): the union of every registered config's ModelKeys whose EndpointKey matches, sorted, deduplicated. A non\-swap \(or unknown\) key returns nil — the accessor never fabricates a model list.
+
 <a name="RuntimeManager.ModelKeys"></a>
 ### func \(\*RuntimeManager\) ModelKeys
 
@@ -8409,6 +8468,20 @@ ModelKeys returns the model keys registered for a provider's runtime endpoint \(
 	func (m *RuntimeManager) OrphanRuntimes() ([]OrphanRuntime, error)
 
 OrphanRuntimes reports leftover runtime processes for this manager's endpoints without signalling anything.
+
+<a name="RuntimeManager.PendingSwapLocalModels"></a>
+### func \(\*RuntimeManager\) PendingSwapLocalModels
+
+	func (m *RuntimeManager) PendingSwapLocalModels() []ModelRecord
+
+PendingSwapLocalModels returns the pulled\-GGUF records queued by QueueSwapLocalModel \(F10\): models pulled while llama\-swap mode was active, to be folded into the generated YAML at the next Generate\+Write cycle.
+
+<a name="RuntimeManager.QueueSwapLocalModel"></a>
+### func \(\*RuntimeManager\) QueueSwapLocalModel
+
+	func (m *RuntimeManager) QueueSwapLocalModel(rec ModelRecord)
+
+QueueSwapLocalModel appends rec to the pending pulled\-GGUF queue consumed by the swap\-mode regeneration \(F10\).
 
 <a name="RuntimeManager.RegisterConfig"></a>
 ### func \(\*RuntimeManager\) RegisterConfig
@@ -8425,6 +8498,13 @@ Model identity resolution: the in\-use gate and per\-model loggers key on the pr
 	func (m *RuntimeManager) RegisterLocalModel(rec ModelRecord) error
 
 RegisterLocalModel wires a pulled GGUF into the runtime manager under the local\-models provider. Repeated calls merge models into one shared llama\-server endpoint config so a single spawned process serves them all. The model file must exist and be non\-empty.
+
+<a name="RuntimeManager.RegisterSwapEndpoint"></a>
+### func \(\*RuntimeManager\) RegisterSwapEndpoint
+
+	func (m *RuntimeManager) RegisterSwapEndpoint(endpointKey string)
+
+RegisterSwapEndpoint marks endpointKey as the llama\-swap proxy endpoint. Idempotent.
 
 <a name="RuntimeManager.RestartProvider"></a>
 ### func \(\*RuntimeManager\) RestartProvider
@@ -8495,6 +8575,8 @@ StopAll stops all running runtimes that have auto\_stop\_on\_exit=true. Processe
 	func (m *RuntimeManager) StopProvider(ctx context.Context, providerID string) error
 
 StopProvider stops a specific provider's runtime \(and the shared subprocess\).
+
+SWAP MAPPING \(llama\-swap\-runtime C4\): a provider served by the llama\-swap proxy endpoint never gets a process stop — the swap child hosts EVERY registered model, so killing it would take the whole proxy down. Stopping such a provider maps to POST /api/models/unload/\<model\_id\> against the proxy \(model id = the first registered key\), and the swap process itself keeps running.
 
 <a name="RuntimeManager.SweepCandidates"></a>
 ### func \(\*RuntimeManager\) SweepCandidates
@@ -8626,6 +8708,11 @@ RuntimeStatus describes the current state of a managed runtime.
 	    ProcessGroup string   `json:"process_group,omitempty"`
 	    InUseModels  []string `json:"in_use_models,omitempty"`
 	    WouldStart   bool     `json:"would_start"`
+	    // RunningModels carries the model ids the llama-swap proxy currently
+	    // has running (GET /running), populated ONLY for the swap endpoint
+	    // (C4). Every other endpoint leaves it nil; a /running fetch error
+	    // degrades to an EMPTY list — status never fails.
+	    RunningModels []string `json:"running_models,omitempty"`
 	}
 
 <a name="RuntimeType"></a>
