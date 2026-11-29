@@ -1,4 +1,4 @@
-# Hosted Omni-Model Voice Leg (Provider-Agnostic Core + Gemini Live) — Implementation Orchestrator
+# Hosted Omni-Model Voice Leg (Provider-Agnostic Core + Gemini Live + Qwen-Omni) — Implementation Orchestrator
 
 > **For the executing agent:** You are the orchestrator for this tree node.
 > Your job: (1) dispatch implementation agents, (2) review their work,
@@ -12,10 +12,13 @@
 
 - **Role:** Root
 - **Parent:** none (root)
-- **Children:** 6 branch directories + 1 top-level research leaf (see Child Document Index)
+- **Children:** 7 branch directories + 2 top-level research leaves (see
+  Child Document Index; branch 05 + leaf 00b added by amendment A1)
 - **Scope:** Add a hosted omni-model (speech-to-speech realtime) leg to the
   voice sidecar: a provider-agnostic Go session core, a Gemini Live adapter
-  as the first implementation, the existing employee agent loop as the
+  as the first implementation PLUS a DashScope Qwen-Omni realtime co-target
+  (amendment A1, voice cloning), a daemon-side director ROUTER (amendment
+  A3), the existing employee agent loop as the
   voice director, two content-injection modes (PARAPHRASE / VERBATIM), and
   hosted server-VAD as the authoritative turn-taking mechanism.
 
@@ -23,38 +26,67 @@
 
 Today the voice child runs a cascade: cloud/local STT → daemon employee
 loop → TTS (qwen3/openai/piper). This tree adds an ALTERNATIVE leg: a
-hosted realtime omni-model WebSocket session (Gemini Live first) carries
-both directions of audio, provides server-side VAD turn boundaries and
-native barge-in, while the daemon's existing employee loop keeps
-directing content — tools, sessions, memory, transcripts, reflection all
-stay exactly where they are (owner decision R2). The loop's reply is
-injected into the hosted conversation in one of two per-turn modes
-(owner decision R3): PARAPHRASE (append the direction as a text turn and
-let the omni model voice it in its own words) or VERBATIM (the reply must
-be spoken exactly — mechanism resolved by the research leaf, candidate
-mechanisms pinned below). The existing cascade leg must remain
+hosted realtime omni-model WebSocket session carries both directions of
+audio, provides server-side VAD turn boundaries and native barge-in,
+while the daemon's existing employee agent loop keeps directing content —
+tools, sessions, memory, transcripts, reflection all stay exactly where
+they are (owner decision R2). TWO vendors are targeted (amendment A1,
+2026-11-28): Gemini Live FIRST (R1 unchanged), DashScope Qwen-Omni
+realtime as CO-TARGET (voice-cloning retention; `qwen*-omni-flash-
+realtime`). The loop's reply is injected into the hosted conversation in
+one of two per-turn modes (owner decision R3): PARAPHRASE (append the
+direction as a text turn and let the omni model voice it in its own
+words) or VERBATIM (the reply must be spoken exactly — mechanism resolved
+by the research leaf, candidate mechanisms pinned below). Per hosted
+turn-final the daemon-side C-O7 ROUTER (amendment A3) first decides
+NATIVE (the hosted model already answered — no loop run) vs DIRECTOR
+(run the loop, inject) with a fail-open-to-native classifier default.
+Text transcripts are unconditional (C-O9); raw audio retention is config
+(C-O10, local default-on preserved). The existing cascade leg must remain
 byte-identical when no omni selectors are present.
 
 ## Architecture
 
 Provider-agnostic core package `internal/voice/omni` (stdlib-only: session
-interface, event types, adapter registry — R1). Vendor adapters live in
-subpackages (`internal/voice/omni/gemini`), registering through the
-registry so a later OpenAI-Realtime adapter slots in without touching the
-child pipeline. The child process (`cmd/meept-voice`,
-`internal/voicechild`) gains a leg-strategy switch: per call it runs
-EITHER the cascade providers (stt+tts, today's path) OR one omni session.
+interface, event types, adapter registry — R1; the event set is
+protocol-agnostic per amendment A1, it must NOT presume Gemini's JSON
+message names). ADAPTER LOCATION PIN (amendment A2, owner decision
+2026-11-28): the OmniSession adapters live CHILD-SIDE —
+`cmd/meept-voice` builds them from the keys line via provider factories,
+the exact precedent being the STT/TTS factories
+(`internal/voicechild/providers`, cmd/meept-voice/main.go:91-103
+construction closures, coder/websocket precedent
+internal/voicechild/providers/stt_deepgram.go:13). Rationale: the PCM
+lanes + resampler seam + clear/gen playback machinery all live in the
+child; a daemon-side adapter would need a NEW audio IPC lane. Shared
+interface types live in `internal/voice/omni` (importable by child AND
+daemon; stdlib-only, the internal/voiceframe posture); adapter
+implementations land under `internal/voicechild/providers/` (same import
+rules: providers imports voicechild, never the reverse — internal/voice/
+AGENTS.md) OR as cmd/meept-voice factory closures — leaf 01/01 states the
+final choice with the import-cycle check; branch 02 and 05 land the SAME
+placement shape (root arbitrates divergence). The ROUTER and director
+stay DAEMON-SIDE (branch 04, C-O7). The child process
+(`cmd/meept-voice`, `internal/voicechild`) gains a leg-strategy switch:
+per call it runs EITHER the cascade providers (stt+tts, today's path) OR
+one omni session (Gemini Live or Qwen-Omni realtime — A1 co-target).
 Hosted VAD finals are pushed into the child's EXISTING final-prompt
 emission (pipeline.go `dispatchAggregated`, internal/voicechild/pipeline.go:1274)
 so the daemon's whole dispatch machinery (turn_confirm aggregation, echo
 guards, transcript rows, event ring) runs unchanged (R5). The daemon
-routes prompt frames to `binding.Run`/`loopTurnRunner.Run`
-(internal/daemon/voice_employee.go:703) exactly as today; on an omni-leg
-call the TalkLoop reply is sent as a new C1 `inject` frame instead of
-say-frame TTS. Auth/posture: the Gemini key resolves through the existing
-provider registry (`config/models.json5` "google" provider,
-GOOGLE_API_KEY expansion) and the llm `data_posture` admission chain —
-NO new env var, NO new config gate (R4).
+routes prompt frames through the C-O7 DIRECTOR ROUTER (amendment A3):
+NATIVE outcome = no loop run, bookkeeping only; DIRECTOR outcome = the
+existing employee loop `binding.Run`/`loopTurnRunner.Run`
+(internal/daemon/voice_employee.go:703) runs and its reply is sent as a
+new C1 `inject` frame instead of say-frame TTS. Auth/posture: the vendor
+key resolves through the existing provider registry (`config/models.json5`
+"google" provider :581, GOOGLE_API_KEY-style expansion; a "dashscope"
+row added by 04/02+05 per 00b Q-O7, DASHSCOPE_API_KEY env convention) and
+the llm `data_posture` admission chain — NO new env var, NO new config
+gate. POSTURE EVALUATION POINT (amendment A5): data_posture clearance is
+evaluated at LEG SELECTION (dialing a hosted omni leg at all) and at
+DIRECTOR model selection — NOT per spoken turn; hosted models receive
+continuous realtime_input, so audio cannot be un-streamed per turn (R10).
 
 ## Interface Contracts
 
@@ -66,7 +98,17 @@ marked FROZEN-BY-RESEARCH may not be written into code until that doc
 lands and master.md marks CONTRACT_FROZEN (Pitfall 21: do not quote vendor
 field names from memory or from this brief).
 
-### C-O1: omni.Session (provider-agnostic core)
+### C-O1: omni.Session (provider-agnostic core) — AMENDED by A1 (2026-11-28)
+
+Amendment A1 (owner decision 2026-11-28, Qwen-Omni co-target): the core
+interface must NOT presume Gemini's JSON message names. The event set is
+re-pinned as SEMANTIC events; each adapter maps its vendor protocol onto
+them (Gemini: `server_content` VAD/activity updates; Qwen:
+`input_audio_buffer.speech_started/stopped/committed` — each vendor's
+mapping table is frozen in its research doc). The pre-amendment kind
+names used in older leaf briefs (EventTurnStart/EventTranscript/
+EventTurnEnd) resolve through this table — a dispatched-leaf errata
+addendum, never a silent re-read.
 
 ```go
 // package omni (internal/voice/omni) — stdlib-only, zero vendor imports.
@@ -75,37 +117,56 @@ const (
     InjectParaphrase InjectMode = "paraphrase" // append text turn; model voices it in its own words
     InjectVerbatim   InjectMode = "verbatim"   // reply must be spoken exactly (mechanism per frozen research contract)
 )
+type VADMode string
+const (
+    VADServer    VADMode = "server"    // vendor automatic VAD
+    VADSemantic  VADMode = "semantic"  // qwen3.8 semantic_vad class, when the tier supports it
+    VADManual    VADMode = "manual"    // push-to-talk: caller commits turns (qwen turn_detection:null)
+)
+var ErrUnsupported = errors.New("omni: capability not supported by this adapter")
 type EventKind string
 const (
-    EventReady                EventKind = "ready"                  // session usable
-    EventAudioChunk           EventKind = "audio_chunk"            // model output audio (native rate; see FROZEN-BY-RESEARCH)
-    EventTurnStart            EventKind = "turn_start"             // hosted VAD detected user speech
-    EventTranscript           EventKind = "transcript"             // Role+Text, Final flag; either side
-    EventTurnEnd              EventKind = "turn_end"               // hosted VAD closed the user turn (=> emit last:true prompt)
-    EventInterrupted          EventKind = "interrupted"            // user barge-in; adapter already flushed pending output
-    EventError                EventKind = "error"
-    EventClosed               EventKind = "closed"
+    EventReady               EventKind = "ready"                // session usable
+    EventAudioChunk          EventKind = "audio_chunk"          // model output audio (native rate; see FROZEN-BY-RESEARCH)
+    EventTurnStart           EventKind = "turn_start"           // hosted VAD detected user speech
+    EventInterimTranscript   EventKind = "interim_transcript"   // streaming user partial (Role user, Final=false)
+    EventTurnFinal           EventKind = "turn_final"           // user turn text FINAL (Role user, Text, Final=true) — closes the user turn
+    EventAssistantTranscript EventKind = "assistant_transcript" // assistant-side transcript segment (Role assistant; Final=finished per C-O9)
+    EventInterrupted         EventKind = "interrupted"          // user barge-in; adapter already flushed pending output
+    EventToolCall            EventKind = "tool_call"            // hosted model requests a tool (ID+Name+parsed Args) — C-O7 vendor-native route
+    EventToolCallCancelled   EventKind = "tool_call_cancelled"  // vendor cancelled pending tool calls (CancelledIDs)
+    EventGoAway              EventKind = "go_away"              // vendor plans to drop the connection; ReconnectBy deadline (C-O8)
+    EventError               EventKind = "error"
+    EventClosed              EventKind = "closed"
 )
 type Event struct {
-    Kind   EventKind
-    Role   string // "user" | "assistant" | ""
-    Text   string
-    Final  bool
-    Audio  []byte // s16le PCM at adapter.NegotiatedOutputRate() when Kind==EventAudioChunk
-    Err    error
+    Kind        EventKind
+    Role        string    // "user" | "assistant" | ""
+    Text        string
+    Final       bool
+    Audio       []byte    // s16le PCM at adapter.NegotiatedOutputRate() when Kind==EventAudioChunk
+    ID          string    // ToolCall id
+    Name        string    // ToolCall tool name
+    Args        []byte    // ToolCall arguments (raw JSON; parse is the caller's)
+    CancelledIDs []string // ToolCallCancelled
+    ReconnectBy int64     // GoAway: unix ms deadline the vendor gave (0 = unknown)
+    Err         error
 }
 type SessionConfig struct {
     Vendor, Model, BaseURL, APIKey string
     SystemInstruction              string
-    VoiceID                        string // FROZEN-BY-RESEARCH (Gemini voice name)
+    VoiceID                        string // vendor voice/clone id — FROZEN-BY-RESEARCH per vendor (Gemini preset; qwen clone per Q-O1)
 }
 type Session interface {
-    Start(ctx context.Context, cfg SessionConfig) error
-    SendAudio(pcm []byte) error // 16kHz s16le mono, 640-byte/20ms chunks (child's native mic framing)
-    InjectText(text string, mode InjectMode) error
+    Connect(ctx context.Context, cfg SessionConfig) error // was Start; same semantics
+    SendAudio(pcm16le []byte) error // 16kHz s16le mono, 640-byte/20ms chunks (child's native mic framing); the ADAPTER resamples to its own input rate if its vendor differs (A1)
+    AppendTurn(role, text string, interrupt bool) error // mid-session text turn append (paraphrase director line; role explicit per vendor, interrupt=barge-in-now flag where the vendor supports turn_complete semantics)
+    InjectText(text string, mode InjectMode) error      // director reply entry (was the pre-amendment single method; each adapter maps mode -> its own frozen shape: paraphrase=AppendTurn-shaped append, verbatim=C-O5 mechanism)
     Interrupt() error
+    SetVADMode(m VADMode) error // ErrUnsupported when the tier lacks the mode (graceful-degradation clause)
+    Duck(muted bool) error      // output-duck control (hybrid C-O5 path); ErrUnsupported where the vendor has no equivalent — caller degrades to Interrupt()+splice per C-O5
     Close() error
-    NegotiatedOutputRate() int // Hz, set after Start (Gemini Live expected 24000 — confirm in research)
+    NegotiatedOutputRate() int // Hz, set after Connect (Gemini Live 24000 confirmed-by-docs; qwen rate frozen by 00b Q-O3)
 }
 type Adapter interface {
     Name() string // registry key, == keysWire omni_vendor value
@@ -114,29 +175,226 @@ type Adapter interface {
 func Register(a Adapter)            // panics on duplicate name (init-time only)
 func Lookup(vendor string) (Adapter, bool)
 // Owner: 01-omni-core/01-omni-session-interface.md
-// Consumers: 02-gemini-live-adapter/*, 03-child-omni-leg/*
+// Consumers: 02-gemini-live-adapter/*, 05-qwen-omni-adapter/*, 03-child-omni-leg/*
+// Graceful degradation (A1): a missing capability is ALWAYS ErrUnsupported —
+// never a silent no-op. Callers (child leg) probe once post-Connect and log
+// `omni capability duck=<bool> semantic_vad=<bool>` (O2 telemetry); behavior
+// forks only at the leg seam, never mid-stream.
 ```
 
-### C-O2: C1 keys-line additive omni selectors
+### C-O2: C1 keys-line additive omni selectors — AMENDED by A2/A6 (2026-11-28)
 
 Following the `turn_confirm_ms` precedent (internal/daemon/voice_keys.go —
 sent always, no omitempty; old child ignores extra fields; an old daemon
-line leaves the child on legacy defaults):
+line leaves the child on legacy defaults). The struct's home is verified:
+`type keysWire struct` at internal/daemon/voice_keys.go:40 with
+`STTKey string json:"stt_key"` / `TTSKey ... json:"tts_key"` at
+:43-44 — `omni_key` rides the SAME key-material pattern (A2).
 
 ```json
-{"call_id":"<ccid>","event":"keys", ...,
- "omni_key":"...", "omni_vendor":"gemini", "omni_model":"<live model id>",
- "omni_base_url":"wss://...", "omni_inject_mode":"paraphrase|verbatim",
- "omni_voice_id":"...", "omni_system_instruction":"..."}
+{"call_id":"<ccid>","event":"keys", ...,"stt_key":"...","tts_key":"...",
+ "omni_key":"...", "omni_vendor":"gemini|qwen", "omni_model":"<model id>",
+ "omni_base_url":"wss://...", "omni_voice":"<preset or clone voice id>",
+ "omni_inject_mode":"paraphrase|verbatim",
+ "omni_record_audio":false, "omni_system_instruction":"..."}
 ```
 
 Empty `omni_vendor` ⇒ cascade leg (today's behavior, byte-identical legacy
-when the four new keys carry zero values). Exact model id + base URL come
-from the frozen research contract (FROZEN-BY-RESEARCH); OUR-DEFINED field
-names above are binding for keysWire (internal/daemon/voice_keys.go:40)
-and the child decoder (internal/voicechild/keys.go:33 region).
+when the new keys carry zero values). `omni_record_audio` is the A6
+retention flag (hosted-leg default FALSE; the resolved per-employee value
+computed daemon-side per C-O10). Field names `omni_vendor/omni_model/
+omni_base_url/omni_voice` follow the existing `tts_vendor/...` convention
+(voice_keys.go keysWire). Exact model id + base URL come from each
+vendor's frozen research contract (Gemini: FROZEN-BY-RESEARCH; Qwen:
+FROZEN-BY-RESEARCH-QWEN); OUR-DEFINED field names above are binding for
+keysWire (internal/daemon/voice_keys.go:40) and the child decoder
+(internal/voicechild/keys.go KeysFrame :32 region).
 // Owner: 03-child-omni-leg/01-leg-strategy-switch.md (+01-omni-core/02 for the
-// daemon emit side). Consumers: 02-*, 03-*, 06-*
+// daemon emit side). Consumers: 02-*, 05-*, 03-*, 04-*, 06-*
+
+### C-O7: Director Router (daemon-side) — NEW by A3 (2026-11-28)
+
+Per hosted TURN-FINAL (the C-O4 prompt frame arriving on an omni-leg
+call), the daemon decides an OUTCOME before touching the employee loop:
+
+```go
+// internal/daemon (voice wiring; owner 04-director-lane/03-router.md)
+type omniOutcome int
+const (
+    omniNative   omniOutcome = iota // DEFAULT: hosted model already answered the user;
+                                     // daemon runs NO employee loop for this turn —
+                                     // records bookkeeping rows only (transcript user
+                                     // row per C-O9, event-ring kinds) and lets the
+                                     // hosted session keep the floor.
+    omniDirector                   // run the existing employee loop (binding.Run /
+                                     // loopTurnRunner.Run, internal/daemon/voice_employee.go:703)
+                                     // with the hosted user text, then inject the reply
+                                     // per R3 modes (C-O3 inject frame).
+)
+// config (voice.* — additive VoiceConfig fields, internal/config/schema.go
+// VoiceConfig struct :5988; defaults block :5440 region next to
+// TurnConfirmMs: 900 at :5447):
+//   omni_router: "native" | "director" | "auto"   // default "auto"
+//     "director" = always run the loop = pre-amendment tree-3 behavior
+//     "auto"     = cheap classifier-first per turn (below)
+//   omni_router_timeout_ms: 400                   // hard budget; default 400
+// Classifier lane: reuse the existing classifier alias lane
+// (internal/config/schema.go:3012 ClassifierModel `classifier_model`,
+// agent classifier patterns) with prompt: "does answering this turn
+// require tools, memory, or facts the voice model cannot answer?"
+// FAIL-OPEN TO NATIVE on timeout OR classifier error — the conversation
+// must never stall on the router (mirrors the supervisor fail-open
+// posture documented at internal/daemon/voice_keys.go:24).
+```
+
+Second route (vendor-native path — STATE it plainly, it is not the
+DIRECTOR outcome): when the hosted model itself issues a ToolCall (C-O1
+`EventToolCall`), that turn is DIRECTOR-ADJACENT: the daemon executes the
+call through the existing tool lane and feeds the result back as a
+`toolResponse` to the hosted session via the adapter's frozen vendor
+round-trip (Gemini functionResponse / Qwen
+`conversation.item.create` + `response.create` — both frozen per vendor).
+The employee loop does NOT run for that turn; the hosted model continues
+speaking natively with the tool result in-context.
+
+Transcript bookkeeping runs for BOTH outcomes per C-O9/C-O10.
+// Owner: 04-director-lane/03-router.md (+ 04/01 flow rewrite)
+// Consumers: 03-child-omni-leg (echo/AudioActive R9 clause), 06-e2e-suites
+
+### C-O8: Hosted session-lifecycle contract — NEW by A4 (2026-11-28)
+
+Vendor facts (Gemini side VERIFIED 2026-11-28 from official docs; quoted
+verbatim into 02/04's brief):
+
+- https://firebase.google.com/docs/ai-logic/live-api/limits-and-specs —
+  "Session context window is limited to 128k tokens."; "Audio-only input
+  sessions are limited to 15 minutes."; "Connection length is limited to
+  about 10 minutes."; "You'll receive a going away notification about 60
+  seconds before the connection ends."; mitigations: "Compress the
+  session context window so that the server automatically maintains the
+  context size within the limit." / "Resume a session to prevent losing
+  conversation context during brief network disconnects or after
+  receiving a going away notification."
+- https://aistudio.google.com/docs/live-api/best-practices — "Audio
+  tokens accumulate at approximately 25 tokens per second."; "Enable
+  context window compression ... to extend sessions to an unlimited
+  duration."; "Retain the latest resumption token from
+  `SessionResumptionUpdate` messages and pass it as the handle when
+  reconnecting. Resumption tokens are valid for 2 hours after the last
+  session terminates."; "The server sends a GoAway message before
+  terminating a connection. Listen for this message and use the
+  `timeLeft` field to gracefully wrap up or reconnect before the
+  connection closes."; "Use the `generationComplete` message to know
+  when the model has finished generating a response."
+- Compression side effects (vendor-documented): context compression is
+  automatic above the configured window (default trigger 80% per the
+  00 pin table), changes verbatim recall of older content, and causes a
+  latency spike at the compression point; resumption state is kept
+  server-side ~10 min after a drop (00 doc confirms the exact number).
+
+Repo collision (pin it): `voice.max_call_minutes` defaults to 15
+(internal/config/schema.go defaults `MaxCallMinutes: 15` at :5431) — an
+omni call would hit the vendor wall at the SAME minute. Adapter contract:
+(a) enable compression at setup; (b) surface GoAway as C-O1
+`EventGoAway(ReconnectBy)` ~60 s ahead; (c) AUTO-RESUME on goAway —
+dial a new WS with the retained resumption handle, transparent to the
+child (no event-gap, mic audio keeps streaming into the new session);
+(d) when resumption is impossible (token expired/invalid): compress-or-
+reconnect decision per the vendor docs; fall back to a FRESH session
+seeded via `send_client_content` history replay — mid-session
+clientContent support is documented for the 3.x tiers
+(https://aistudio.google.com/docs/live-api/capabilities: "`send_client_content`
+is supported throughout the entire session lifecycle with explicit roles
+(`user` or `model`)"); (e) retain only the LATEST resumption token
+(valid 2 h per best-practices). Qwen-side equivalents frozen by 00b
+Q-O5 (no native goAway/resume mechanism per the WebSocket-access doc —
+the adapter implements (b) on its OWN budget and (d)'s fresh-session
+replay).
+// Owner: 02-gemini-live-adapter/04-session-lifecycle.md (Gemini), 05/01 (qwen mapping)
+// Consumers: 03-child-omni-leg (resumed-session continuity), 06 (goAway fake-clock test)
+
+### C-O9: hosted turns ALWAYS produce TEXT transcripts — NEW by A6 (2026-11-28)
+
+Owner clarification 2026-11-28: text transcripts are unconditional for
+every hosted turn, both roles, regardless of router outcome (C-O7) and
+audio retention (C-O10).
+
+- USER rows: hosted `EventTurnFinal` text rides the existing
+  prompt-frame → `AppendTranscript` path (internal/voice/binding.go:313
+  — `b.deps.Calls.AppendTranscript(ctx, ccid, TranscriptLine{Role:
+  "user", ...})`; interface at internal/voice/binding.go:146). C-O4's
+  last:true prompt frame stays the carrier — zero new transcript plumbing.
+- ASSISTANT rows: adapter `EventAssistantTranscript` finished-segments
+  (Final=true) append the row. Gemini side VERIFIED: output transcription
+  is supported — setup config `output_audio_transcription`
+  (https://aistudio.google.com/docs/live-api/capabilities: "To enable
+  transcription of the model's audio output, send
+  `output_audio_transcription` in the setup config."; input side: "To
+  enable transcription of the model's audio input, send
+  `input_audio_transcription` in setup config."). Ordering rule: the last
+  transcript segment arrives BEFORE the generation-complete/interrupted
+  signal (https://aistudio.google.com/api-reference/live) — so the
+  assistant row commits on the final segment, and an interrupted
+  generation commits its partial row suffixed per the flush policy pinned
+  in 02/02 (never dropped; the transcript must reflect what the caller
+  HEARD). Injected-director turns: the existing Run-turn row (binding.go
+  assistant write) is already the source — source field distinguishes.
+- Storage shape: `TranscriptLine` (internal/voice/callstore.go:83-87 —
+  verified 2026-11-28: `Role string json:"role"` :84, `Text` :85,
+  `At time.Time json:"at"` :86) gains an additive `source` json field:
+
+```go
+type TranscriptLine struct {
+    Role   string    `json:"role"`   // "user" | "assistant"
+    Text   string    `json:"text"`
+    At     time.Time `json:"at"`
+    Source string    `json:"source,omitempty"` // "" = legacy cascade | "cascade" | "omni-native" | "omni-injected"
+}
+```
+
+  omitempty so existing rows/consumers are byte-identical (old JSON has
+  no field; new writes on cascade path may stamp "cascade" or leave ""
+  during rollout — leaves choose per-file minimal diff, "" is always
+  valid). The CLI transcript mirror `voiceLocalTranscriptResult`
+  (cmd/meept/voice.go:2835 — verified) surfaces the field (optional
+  print suffix; all UI text lowercase per repo rule).
+// Owner: 04-director-lane/03-router.md (both outcomes) + 02/04 + 03/02/03
+// Consumers: 06-e2e-suites (row assertions), cmd/meept print
+
+### C-O10: AUDIO retention is CONFIG — NEW by A6 (2026-11-28)
+
+Owner words (2026-11-28): "we don't necessarily want to retain all
+audio, only the text transcripts... configurable at the agent level
+and/or for local audio". Context: the repo ALREADY records local-leg
+calls BY DEFAULT to `~/.meept/voice_recordings` (commit 85bf112bb,
+owner-requested that day — cmd/meept/voice.go:175/:186
+`localFlags.resolvedRecordDir`, `setupLiveSpeaker` :997 playback tee +
+`micTee` :1223). That shipped default-on LOCAL behavior is PRESERVED
+(default TRUE); hosted-leg audio defaults OFF.
+
+```json5
+// voice.local.record_audio (bool, DEFAULT true): local CLI .raw
+//   recording (playback + mic tees) — gates resolvedRecordDir's default;
+//   --record DIR / --no-record CLI flags keep precedence (record >
+//   resolvedRecordDir > "").
+// voice.hosted.record_audio (bool, DEFAULT false): raw audio retention
+//   for hosted legs (phone/signal/omni media audio).
+// AGENT.md frontmatter: voice_audio_retention: "" | "on" | "off"
+//   per-employee override, resolved with the existing row precedence
+//   shape (internal/voice/profile.go:90 ResolveProfile — verified:
+//   "ttsVoiceOverride > voice.employee_leg[employeeID] > per-leg config
+//   (voice.local.*) > provider default"; the retention resolution
+//   mirrors this chain; the EmployeeLegConfig pointer-override style is
+//   internal/config/schema.go:6497, e.g. `TurnConfirmMs *int` precedent).
+```
+
+The resolved boolean rides the keys line as `omni_record_audio` (C-O2,
+additive); the recording lane (localsplice/CLI recorder side) reads the
+local flag config-side (no wire change for the local leg — it's the CLI
+process itself). Text transcripts stay UNCONDITIONAL (C-O9) — retention
+gates AUDIO FILES ONLY, never rows.
+// Owner: 03-child-omni-leg/04-retention-gate.md (hosted lane) + 04/02 config fields
+// Consumers: 06-e2e-suites (retention-off scenario asserts NO .raw + complete rows)
 
 ### C-O3: C1 inject frame (daemon → child, director reply on an omni leg)
 
@@ -156,15 +414,21 @@ transcript path).
 
 ### C-O4: hosted-turn → existing prompt-dispatch seam
 
-The child's omni leg converts `EventTurnEnd` + last final user
-`EventTranscript` into the SAME `emitPrompt(..., last:true)` path
-(pipeline.go:1274 dispatchAggregated / :1340 emitPrompt) that STT finals
-use today. No new frame kind for transcripts; turn_confirm aggregation
-and the short-final word gate apply to hosted finals UNCHANGED unless the
-research contract shows the hosted VAD already aggregates turns (then the
-leg sets an already-final flag; decided in 03-child-omni-leg).
+The child's omni leg converts the user-turn closure (amended C-O1:
+`EventTurnFinal` — the vendor's turn-end/final-transcript mapping is
+frozen per vendor; Gemini `turnEnd`/activityUpdates, Qwen
+`input_audio_buffer.committed` + transcription) into the SAME
+`emitPrompt(..., last:true)` path (pipeline.go:1274 dispatchAggregated /
+:1340 emitPrompt) that STT finals use today. No new frame kind for
+transcripts; turn_confirm aggregation and the short-final word gate apply
+to hosted finals UNCHANGED unless the research contract shows the hosted
+VAD already aggregates turns (then the leg sets an already-final flag;
+decided in 03-child-omni-leg). Router hook (A3): the last:true prompt
+frame is ALSO the C-O7 router's decision input on omni legs — hosted
+finals still ride the C1 prompt frame so echo guards + transcripts + the
+router all see them.
 // Owner: 03-child-omni-leg/02-prompt-frame-from-hosted-vad.md
-// Consumers: daemon (zero changes required), 06-e2e-suites
+// Consumers: daemon router (04/03), 06-e2e-suites
 
 ### C-O5: verbatim injection mechanism (FROZEN-BY-RESEARCH)
 
@@ -201,33 +465,45 @@ becomes contract C-O5 in an amendment to this master after CONTRACT_FROZEN.
   inRate, outRate int) (io.ReadCloser, error)`; providers/resample.go:69).
 - The playback recorder tee that feeds `$MEEPT_HOME/voice_recordings/*.raw`
   (cmd/meept/voice.go:186, scripts/voice-omni-analyze.py) sees omni audio
-  automatically via the existing path — no new recording hook.
+  automatically via the existing path — no new recording hook. AMENDED by
+  A6: the tee's FILE WRITES become config-gated (C-O10
+  voice.hosted.record_audio default false on hosted legs; local CLI
+  default stays on) — the PATH and format are unchanged, only the
+  gate-condition is new; text transcripts stay unconditional (C-O9).
 // Owner: (existing) — every 03-* leaf asserts these; violation = NEEDS_FIXES.
 
 ## Child Document Index
 
 | # | Document | Type | Dependencies | Est. Context | Concurrency |
 |---|----------|------|-------------|-------------|-------------|
-| 00 | 00-research-gemini-live.md | leaf (GATE) | none | 60K | R (alone) |
+| 00 | 00-research-gemini-live.md | leaf (GATE) | none | 60K | R (with 00b) |
+| 00b | 00b-research-qwen-omni.md | leaf (GATE, A1) | none | 60K | R (with 00) |
 | 01 | 01-omni-core/orchestrator.md | branch | 00 (soft: only 01-02 needs posture answers) | — | A |
 | 02 | 02-gemini-live-adapter/orchestrator.md | branch | 00 HARD (CONTRACT_FROZEN) | — | B |
 | 03 | 03-child-omni-leg/orchestrator.md | branch | 01, 02 | — | B |
-| 04 | 04-director-lane/orchestrator.md | branch | 01 (C-O1/C-O3), 00 for mode mechanics | — | C |
-| 06 | 06-e2e-suites/orchestrator.md | branch | 01, 02, 03, 04 | — | D |
+| 04 | 04-director-lane/orchestrator.md | branch | 01 (C-O1/C-O3/C-O7), 00 for mode mechanics | — | C |
+| 05 | 05-qwen-omni-adapter/orchestrator.md | branch (A1) | 00b HARD (CONTRACT_FROZEN_QWEN) + 01 | — | B (parallel with 02) |
+| 06 | 06-e2e-suites/orchestrator.md | branch | 01, 02, 03, 04, 05 | — | D |
 
-Branches 05 intentionally not created: telemetry is carried inside the
-03 leaves (child.log INFO lines) and 06 gate tests (see Deviations).
+Branch 05 was "intentionally not created" pre-amendment (telemetry stays
+inside the 03 leaves); amendment A1 (2026-11-28) reassigns the number to
+the Qwen-Omni adapter co-target.
 
 ## Dispatch Protocol
 
-### Phase 0: Research gate (MANDATORY, before ANY impl dispatch)
+### Phase 0: Research gates (MANDATORY, before ANY impl dispatch)
 
-Dispatch `00-research-gemini-live.md` (read-only + one doc write). The
-leaf must land `docs/research/gemini-live-wire.md` quoting official
-docs, and answer Q-V1..Q-V6. Review in-session; then append to master.md:
-`CONTRACT_FROZEN: <date> <commit>` and amend C-O5 with the chosen verbatim
-mechanism. NO leaf in 02/03/04/06 that codes against Live wire fields may
-dispatch before this (TESTS_VALIDATED-style gate).
+Dispatch `00-research-gemini-live.md` AND `00b-research-qwen-omni.md`
+CONCURRENTLY (A1/A7: disjoint vendors, disjoint docs). Each is read-only
++ one doc write. Leaf 00 must land `docs/research/gemini-live-wire.md`
+answering Q-V1..Q-V6; leaf 00b must land
+`docs/research/qwen-omni-realtime-wire.md` answering Q-O1..Q-O7. Review
+in-session; then append to master.md: `CONTRACT_FROZEN: <date> <commit>`
+(00) and `CONTRACT_FROZEN_QWEN: <date> <commit>` (00b) and amend C-O5
+with the chosen verbatim mechanism. NO leaf in 02/03/04/06 that codes
+against Live wire fields may dispatch before CONTRACT_FROZEN; branch 05
+gates on CONTRACT_FROZEN_QWEN ALONE (it needs neither Gemini's contract
+nor branch 02 — dispatches after 00b like 02 after 00, A7).
 
 ### Phase 1: Test gates per branch (code branches, before implementation)
 
@@ -237,21 +513,31 @@ IN-SESSION) validates against the branch's Test Gate matrix; delta
 protocol (lesser artifact updated to reflect greater); orchestrator
 commits gate tests; branch → TESTS_VALIDATED. Branch 01 may dispatch its
 gate in parallel with Phase 0 (its tests only need C-O1, our-defined);
-branches 02/03/06 gates wait for CONTRACT_FROZEN.
+branches 02/03/06 gates wait for CONTRACT_FROZEN; branch 05's gate waits
+for CONTRACT_FROZEN_QWEN + 01/01 committed (A1/A7).
 
 ### Phase 2: Implementation waves
 
 - Wave 1 (parallel): 01-omni-core/01 (interface) + 01/02 (posture hook) —
   file-disjoint.
-- Wave 2 (after 01 REVIEWED + FROZEN): 02-adapter/01 → 02 → 03 (sequential
-  within branch: all edit internal/voice/omni/gemini).
-- Wave 3 (after 02 + gates): 03-child/01 → 02 → 03 (sequential: shared
-  hot files internal/voicechild/pipeline.go + omni_leg.go).
+- Wave 2 (after 01 REVIEWED + FROZEN): 02-adapter/01 → 02 → 03 → 04
+  (sequential within branch: all edit the gemini adapter files).
+- Wave 2b (parallel with wave 2; after 01 REVIEWED + FROZEN_QWEN):
+  05-qwen/01 → 02 → 03 (sequential within branch; 03 BLOCKED-parked
+  unless Q-O1 YES). Files disjoint from branch 02 (different vendor
+  files; placement pinned A2 — root arbitrates the one shared decision).
+- Wave 3 (after 02 + gates): 03-child/01 → 02 → 03 → 04 (sequential:
+  shared hot files internal/voicechild/pipeline.go + omni_leg.go; 04 =
+  retention gate, A6).
 - Wave 3b (parallel with wave 3, different files): 04-director/01 → 02 →
-  05 (04 leaves share talkloop.go internally — serialize within branch;
-  disjoint from 03 except 04/05's duck hook, which consumes 03/03's
-  exported seam — dispatch 04/05 after 03/03 is REVIEWED).
-- Wave 4: 06-e2e-suites (gate + suite) after 01–04 COMPLETE.
+  03 → 05 (04 leaves share talkloop.go internally — serialize within
+  branch; 03 = router, A3, dispatches after 04/01 per A7; disjoint from
+  03 except 04/05's duck hook, which consumes 03/03's exported seam —
+  dispatch 04/05 after 03/03 is REVIEWED).
+- Wave 4: 06-e2e-suites (gate + suite) after 01–05 COMPLETE (05
+  optional-blocked tolerated ONLY if 05/03 is the sole parked leaf and
+  the parity suite runs its gemini-vs-fake-qwen protocol-parity row with
+  the clone-hook cases marked SKIPPED-pending — root records it).
 
 **External-dependency serialization override (sibling tree):**
 `docs/plans/20261128-voice-turn-streaming/` (authored same day, sibling
@@ -291,8 +577,10 @@ per the isolation-worktree rule (re-resolve sibling drift at merge).
 The orchestrator (main model) verifies each child in-session:
 
 - [ ] All tasks from the leaf document are implemented
-- [ ] Interface contracts satisfied (C-O1..C-O6 signatures/shapes exact;
-      vendor wire fields only ever taken from docs/research/gemini-live-wire.md)
+- [ ] Interface contracts satisfied (C-O1..C-O10 signatures/shapes exact;
+      vendor wire fields only ever taken from the owning research doc —
+      gemini-live-wire.md / qwen-omni-realtime-wire.md; a qwen adapter
+      containing a Gemini field name = boundary leak = NEEDS_FIXES, A1)
 - [ ] All specified files created/modified at exact paths; ≤3 changed files per leaf
 - [ ] Gate tests pass GREEN; `git diff` shows no gate-test modification
 - [ ] Tests written and passing (TDD followed)
@@ -332,10 +620,16 @@ The orchestrator (main model) verifies each child in-session:
 | R1 | Provider-agnostic core + Gemini Live as FIRST adapter; later OpenAI-Realtime slots in without touching the child pipeline | C-O1 core (01/01), registry Register/Lookup; 02 branch = gemini adapter only | 01/00T registry tests (zero vendor imports in core = build constraint via import whitelist test); 06 suite runs leg through registry |
 | R2 | Voice-direction brain = EXISTING employee agent loop (loopTurnRunner / binding.Run); no new director model | 04/01 dispatch-to-loop (unchanged TurnRunner seam, internal/voice/binding.go:110) | 04/00T asserts loopTurnRunner called for omni-leg prompt frames; 06 e2e transcript rows |
 | R3 | Two per-turn injection modes: PARAPHRASE (append text) / VERBATIM (spoken exactly); verbatim mechanism resolved by research gate (forced function-call vs hybrid duck+qwen3-TTS); research quotes official docs (Pitfall 21) | C-O3 mode field, C-O5 candidates; 00 leaf Q-V1..V3; 02/03 impl chosen mechanism; 04/02 per-turn config | 00 doc review (verbatim quotes + citations); 02/03 unit tests vs fake Live server; 06 e2e both modes |
-| R4 | No extra privacy gate: existing llm data_posture chain applies unchanged; omni leg wires INTO the posture check | 01/02 posture-routing-hook (internal/daemon/voice_keys.go emit + internal/llm/posture.go reuse) | 01/00T posture test doubles: sensitive turn ⇒ omni selectors omitted ⇒ cascade fallback |
+| R4 | No extra privacy gate: existing llm data_posture chain applies unchanged; omni leg wires INTO the posture check — AMENDED by A5: clearance evaluated at LEG SELECTION + DIRECTOR model selection, NOT per spoken turn (R10) | 01/02 posture-routing-hook (internal/daemon/voice_keys.go emit + internal/llm/posture.go reuse) | 01/00T posture test doubles: sensitive turn ⇒ omni selectors omitted ⇒ cascade fallback |
 | R5 | Hosted server VAD + native interruption authoritative; child RMS gate stays fallback/latency-guard, never double-fires; echo roster RecordSpoken + silence AudioActive keep working | C-O4 (hosted finals), 03/02 prompt-frame, 03/03 duck/interrupt/played edge, rmsRun demotion | 03/00T unit (RMS gate suppressed on omni leg; one interrupt per barge-in); 06 e2e fake-VAD barge-in |
-| O1 | (owner shape) keysWire additive omni selectors, byte-identical legacy when absent | C-O2; 03/01 | 03/00T byte-golden of keys line with zero omni values |
-| O2 | (owner shape) transcript + telemetry surfaces carry the omni leg (voice.local.transcript rows, event ring kinds, child.log INFO, .raw recordings usable by scripts/voice-omni-analyze.py) | C-O4/C-O6; 03/02/03 INFO lines; 06/01 asserts | 06 e2e: user+assistant transcript rows, EventKindHeard/Said/Daily equivalents present, interrupt latency ms log line |
+| R6 | (A1, owner 2026-11-28) Qwen-Omni realtime is a CO-TARGET alongside Gemini (voice-cloning retention); C-O1 stays protocol-agnostic — the adapter boundary must not presume Gemini JSON names | 00b research leaf, C-O1 amended event set, 05 branch (00T/01/02/03), C-O2 `omni_vendor:"qwen"` value | 05/00T fake-DashScope suite + 06 dual-double protocol-parity row + grep-boundary check (05 orchestrator review) |
+| R7 | (A2) adapters live CHILD-SIDE (cmd/meept-voice builds from keys line via provider factories — STT/TTS precedent stt_deepgram.go:13, main.go:91-103); shared types internal/voice/omni (stdlib-only, voiceframe posture); router+director stay daemon-side (04) | master Architecture §ADAPTER LOCATION PIN; 01/01 placement decision + import-cycle check; 03/01 keys decode (omni_key additive, stt_key/tts_key pattern voice_keys.go:43-44) | 01/00T import-whitelist + conformance tests; 05/01 + 02/01 placement statements (root arbitrates divergence); keys byte-golden 03/00T |
+| R8 | (A3) per-turn director ROUTER, daemon-side: NATIVE (default; no loop run, bookkeeping only) vs DIRECTOR (run binding.Run, inject per R3) vs config "auto" (classifier-first, 400 ms budget, FAIL-OPEN to NATIVE); hosted ToolCall = vendor-native second route (tool lane + toolResponse back, no loop) | C-O7; 04/03-router.md; 04/01 flow rewrite (dispatch ONLY on DIRECTOR verdicts); config voice.omni_router + voice.omni_router_timeout_ms (schema.go VoiceConfig :5988, defaults :5440 region) | 04/00T router table (native/director/auto/fail-open on timeout+error, ToolCall route); 06 router fail-open test |
+| R9 | (A3) a NATIVE outcome produces NO daemon say/inject: the AudioActive silence seam + nudge-timer semantics must stay correct — the child emits a said-equivalent marker for hosted assistant speech so echo_roster RecordSpoken records hosted speech (else echo self-triggering returns); no loop reply awaited to release audio | C-O1 EventAssistantTranscript → 03/03 echo feed + said-marker; internal/voice/talkloop.go AudioActive (:291 deps seam, :745 silenceAudioActive) + internal/voice/echo_roster.go:164 RecordSpoken (verified anchors); 03/02 prompt-frame note | 03/00T marker test (hosted assistant final ⇒ roster gains line, silence nudge deferred during hosted speech); 06 native-turn e2e row |
+| R10 | (A5) posture clearance at LEG SELECTION + DIRECTOR model selection, never per spoken turn (continuous realtime_input cannot be un-streamed); mid-call sensitive escalation = OWNER-OPEN-QUESTION (ignore / switch-legs-to-cascade [FUTURE leaf, undefined mid-call handoff] / hangup-with-notice) — NOT frozen | C-O1 amended text + 01/02 brief note; §Open Questions; retention (C-O9/C-O10) is the mitigation of record | 01/00T leg-selection posture case (unchanged R4 table); escalation policy has NO impl leaf by design (owner decision pending) |
+| R11 | (A6, owner words: "only the text transcripts... configurable at the agent level and/or for local audio") hosted turns ALWAYS produce TEXT transcripts (user rows via prompt-frame→AppendTranscript; assistant rows via adapter finished-segment transcripts — Gemini output_audio_transcription verified supported); raw AUDIO is config: voice.local.record_audio DEFAULT TRUE (preserves shipped default-on local recording, commit 85bf112bb), voice.hosted.record_audio DEFAULT FALSE; AGENT.md voice_audio_retention ""/on/off per-employee override (ResolveProfile row precedence shape, profile.go:90) | C-O9 (TranscriptLine additive `source` json field, callstore.go:83-87; voiceLocalTranscriptResult mirror cmd/meept/voice.go:2835), C-O10; 03/04-retention-gate.md; 04/02 config tasks | 06 e2e: retention-off hosted-leg scenario asserts NO .raw files + complete transcripts (source values correct); 04/00T rows for both outcomes |
+| O1 | (owner shape) keysWire additive omni selectors, byte-identical legacy when absent — AMENDED: `omni_voice` replaces `omni_voice_id` naming to follow tts_voice (A2); `omni_record_audio` additive (A6) | C-O2; 03/01 | 03/00T byte-golden of keys line with zero omni values |
+| O2 | (owner shape) transcript + telemetry surfaces carry the omni leg (voice.local.transcript rows, event ring kinds, child.log INFO; .raw recordings usable by scripts/voice-omni-analyze.py WHEN retention enabled per C-O10 — hosted default off, local default on) | C-O4/C-O6/C-O9; 03/02/03 INFO lines; 06/01 asserts | 06 e2e: user+assistant transcript rows (source values), EventKindHeard/Said/Daily equivalents present, interrupt latency ms log line |
 | O3 | (owner shape) composable with sibling turn-streaming tree via a NEW seam, not inline conditionals | master Dispatch Protocol Phase 2 override; 03/01 strategy switch | Phase-4 integration review + rebase gate in tracking notes |
 
 Silent omission is a defect (canon C1-Trace): every row above has a
@@ -346,18 +640,22 @@ plan element AND a verification.
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
 | 00-research-gemini-live | PENDING | 0 | gate: CONTRACT_FROZEN not yet marked |
-| 01-omni-core | PENDING | 0 | |
-| 02-gemini-live-adapter | PENDING | 0 | |
-| 03-child-omni-leg | PENDING | 0 | pipeline.go hot file — rebase gate vs turn-streaming |
-| 04-director-lane | PENDING | 0 | talkloop.go hot file — rebase gate vs turn-streaming |
-| 06-e2e-suites | PENDING | 0 | |
+| 00b-research-qwen-omni | PENDING | 0 | gate (A1): CONTRACT_FROZEN_QWEN not yet marked; Q-O1 clone verdict gates 05/03 |
+| 01-omni-core | PENDING | 0 | amended C-O1 event set + placement decision (A2) |
+| 02-gemini-live-adapter | PENDING | 0 | gains 04-session-lifecycle leaf (A4) |
+| 03-child-omni-leg | PENDING | 0 | pipeline.go hot file — rebase gate vs turn-streaming; gains 04-retention-gate leaf (A6) |
+| 04-director-lane | PENDING | 0 | talkloop.go hot file — rebase gate vs turn-streaming; gains 03-router leaf (A3) |
+| 05-qwen-omni-adapter | PENDING | 0 | new branch (A1); 05/03 BLOCKED-parked unless Q-O1 YES |
+| 06-e2e-suites | PENDING | 0 | dual-double parity + router + lifecycle + retention rows (A7) |
 
 Status values: PENDING | TESTS_IN_PROGRESS | TESTS_VALIDATED | IN_PROGRESS |
 IMPLEMENTED | REVIEWED | COMPLETE | BLOCKED
 
 Gate rule: implementation children stay PENDING until their branch's
 test-gate leaf reaches TESTS_VALIDATED; branches 02/03/04/06 additionally
-stay PENDING until master records CONTRACT_FROZEN.
+stay PENDING until master records CONTRACT_FROZEN; branch 05 stays
+PENDING until master records CONTRACT_FROZEN_QWEN (A1 — the two freeze
+marks are independent).
 
 ## Integration Test Plan
 
@@ -366,24 +664,35 @@ hermetic env as the voice suites already do):
 
 ```
 go test ./internal/voice/omni/... -count=1                 # core + gemini adapter vs fake Live WS server
+go test ./internal/voicechild/providers/ -run 'Qwen|FakeDashScope' -count=1  # A1: qwen adapter vs fake DashScope WS
 go test ./internal/voicechild/... -count=1                 # leg strategy switch + legacy byte-identity goldens
-go test ./internal/daemon/ -run 'VoiceKeys|Posture' -count=1
-go test -p 2 -tags e2e ./e2e/suites/voice-omni/...         # full omni call lifecycle both modes + barge-in
+go test ./internal/daemon/ -run 'VoiceKeys|Posture|OmniRouter' -count=1
+go test -p 2 -tags e2e ./e2e/suites/voice-omni/...         # full omni call lifecycle both modes + barge-in + router + retention
 go test -p 2 -tags e2e ./e2e/suites/voice-local/... ./e2e/suites/voice-bargein/... # cascade regression: MUST stay green
 ```
 
 Expected: all PASS. Cross-boundary proofs: (1) 06 suite drives a real
 child against a fake Live server and a real daemon loop — prompt frames
-produce binding.Run turns and inject frames come back; (2) transcript RPC
-`voice.local.transcript` shows user+assistant rows for the omni call;
-(3) with omni selectors removed, the keys-line golden and cascade suites
-are untouched — the legacy leg is byte-identical.
+reach the C-O7 router; DIRECTOR verdicts produce binding.Run turns and
+inject frames come back, NATIVE verdicts produce bookkeeping only;
+(2) transcript RPC `voice.local.transcript` shows user+assistant rows
+with correct `source` values for the omni call (C-O9); (3) with omni
+selectors removed, the keys-line golden and cascade suites are untouched
+— the legacy leg is byte-identical; (4) AMENDMENT rows (A7): DUAL-ADAPTER
+PARITY — the same scripted scenario runs against BOTH fakes (Gemini +
+DashScope) through the identical C-O1 event sequence (protocol
+agnosticism proof); ROUTER FAIL-OPEN — classifier timeout/error ⇒ NATIVE,
+call never stalls; GOAWAY-RESUME — fake clock advances past goAway →
+resumption-handle reconnect observed child-side with no event gap
+(02/04); RETENTION-OFF — hosted leg with voice.hosted.record_audio=false
+produces NO .raw files while transcripts stay complete (03/04 + 06).
 
 ## Test Gate
 
 Per Step 5.5: every code branch carries a 00T gate leaf (01, 02, 03, 04,
-06); the 00 research leaf IS the wire-contract gate for vendor fields.
-Branch matrices live in each orchestrator's `## Test Gate` section.
+05, 06); the 00 + 00b research leaves ARE the wire-contract gates for
+vendor fields (CONTRACT_FROZEN / CONTRACT_FROZEN_QWEN). Branch matrices
+live in each orchestrator's `## Test Gate` section.
 
 | # | Feature (from plan) | Source | Unit gate | E2E gate | Status |
 |---|---------------------|--------|-----------|----------|--------|
@@ -398,6 +707,12 @@ Branch matrices live in each orchestrator's `## Test Gate` section.
 | F9 | director dispatch to existing loop, mode routing | 04/01 | 04/00T | 06 loop-turn assertions | PENDING |
 | F10 | voice config: omni fields, mode default + per-turn override, employee_leg row | 04/02 | 04/00T | 06 config-driven case | PENDING |
 | F11 | greeting/filler/silence scripted lines on omni leg | 04/05 | 04/00T | 06 farewell case | PENDING |
+| F12 | qwen adapter lifecycle/auth/reconnect vs frozen qwen shapes (A1) | 05/01 | 05/00T | 06 dual-double parity | PENDING |
+| F13 | qwen audio/VAD/AppendTurn/ToolCall→C-O1 events (A1/A3) | 05/02 | 05/00T | 06 dual-double parity | PENDING |
+| F14 | clone-voice hook, gated Q-O1 (A1) | 05/03 | 05/00T clone cases | owner decision | PENDING |
+| F15 | director router: native/director/auto + fail-open + ToolCall route (A3) | 04/03 | 04/00T router table | 06 fail-open + native-turn cases | PENDING |
+| F16 | goAway auto-resume + compression + resumption token (A4) | 02/04 | 02/00T lifecycle rows | 06 fake-clock resume test | PENDING |
+| F17 | transcript `source` field + audio retention gates (A6) | 03/04, 04/02 | 03/00T + 04/00T rows | 06 retention-off case (no .raw, rows complete) | PENDING |
 
 Delta protocol on mismatch: update the LESSER artifact (plan vs tests);
 coverage converges upward; test deletion needs written rationale.
@@ -406,23 +721,44 @@ coverage converges upward; test deletion needs written rationale.
 
 Leaf documents freeze at dispatch. Corrections ride dispatch context as
 dated addenda. Never edit a dispatched leaf document mid-execution —
-EXCEPT this master, which is amended once at CONTRACT_FROZEN time to pin
-C-O5's chosen mechanism and any research-corrected rates/paths.
+EXCEPT this master, which is amended at CONTRACT_FROZEN time to pin
+C-O5's chosen mechanism and any research-corrected rates/paths (and at
+CONTRACT_FROZEN_QWEN time for the qwen equivalents, A1). This tree
+carries a standing AMENDED state as of 2026-11-28 (A1-A7) — no impl leaf
+has dispatched yet (tracking table: all PENDING), so no dispatched-leaf
+freeze was broken by this amendment.
+
+## Requirement Traceability Notes
+
+Silent omission is a defect (canon C1-Trace): every R/O row has a plan
+element AND a verification. R6-R11 arrive with amendment A1-A7 (2026-11-28).
+
+## Amendment Changelog
+
+| # | Date | Amendment | Docs touched |
+|---|------|-----------|--------------|
+| A1 | 2026-11-28 | DUAL ADAPTER TARGET: DashScope Qwen-Omni realtime (`qwen*-omni-flash-realtime` family; owner words "e.g. qwen 3.8 omni flash realtime") becomes a CO-TARGET alongside Gemini Live, specifically to retain voice cloning; Gemini stays FIRST adapter (R1 unchanged). New research gate leaf 00b (docs/research/qwen-omni-realtime-wire.md, CONTRACT_FROZEN_QWEN mark, Q-O1 clone verdict gates 05/03 — NO/PARTIAL ⇒ BLOCKED-park with owner options preset/hybrid-clone-vc_ce7d47c6/Gemini-only, never a silent pick); C-O1 re-pinned protocol-agnostic (semantic event set, ErrUnsupported degradation clause); new branch 05-qwen-omni-adapter (orchestrator + 00T/01/02/03); 06 gains the dual-double protocol-parity scenario. sha: (this commit) | master, 00b (new), 05/* (new), 06/* |
+| A2 | 2026-11-28 | ADAPTER LOCATION PIN: adapters are CHILD-SIDE (cmd/meept-voice provider-factory construction from the keys line — STT/TTS precedent internal/voicechild/providers + main.go:91-103, stt_deepgram.go:13; PCM lanes/resampler/playback live in the child — a daemon-side adapter would need a new audio IPC lane). Router + director stay daemon-side (04). Shared types internal/voice/omni stdlib-only (voiceframe posture); impl placement providers/ vs cmd factories decided in 01/01 with import-cycle check (providers imports voicechild, never the reverse — internal/voice/AGENTS.md). keysWire additive omni selectors incl. new omni_key (stt_key/tts_key pattern, voice_keys.go:43-44); omni_voice follows tts_voice naming. | master, 01/01, 03/01 |
+| A3 | 2026-11-28 | DIRECTOR ROUTER (C-O7, daemon-side, per hosted turn-final): outcomes NATIVE (default — hosted model answered; NO loop run; bookkeeping rows only) vs DIRECTOR (existing binding.Run with hosted text, inject per R3). config voice.omni_router "native"/"director"/"auto"(default) + voice.omni_router_timeout_ms default 400; auto = classifier-first (existing classifier alias lane, schema.go:3012 ClassifierModel) FAIL-OPEN to NATIVE on timeout/error (supervisor fail-open posture, voice_keys.go:24). Hosted ToolCall = vendor-native second route (tool lane + toolResponse back, no loop). New leaf 04/03-router.md; 04/01 flow rewrite (dispatch ONLY on DIRECTOR); R9: NATIVE turn emits no say — child said-equivalent marker feeds echo_roster RecordSpoken (echo_roster.go:164) + AudioActive seam (talkloop.go:291/:745) so nudge semantics hold. | master, 04/* , 03/02, 03/03 |
+| A4 | 2026-11-28 | SESSION LIFECYCLE CONTRACT (C-O8) with VERIFIED Gemini facts (firebase limits-and-specs: 128k ctx ≈ 15 min audio-only, ~10 min connection, goAway ~60 s ahead; aistudio best-practices: ~25 audio tokens/s, compression auto ≥80% window w/ recall+latency effects, SessionResumptionUpdate token valid 2 h, ~10 min server-side resume state): adapter auto-resumes on goAway; fresh-session fallback seeded via send_client_content history (capabilities doc, 3.x tiers). Repo collision pinned: voice.max_call_minutes default 15 (schema.go:5431) == vendor wall. New leaf 02/04-session-lifecycle.md + 02/00T coverage rows. | master, 02/* |
+| A5 | 2026-11-28 | POSTURE AT LEG SELECTION (R10): data_posture clearance evaluated at LEG SELECTION + DIRECTOR model selection, NOT per spoken turn (continuous realtime_input — audio cannot be un-streamed per turn). Mid-call sensitive escalation = OWNER-OPEN-QUESTION (ignore / switch-legs-to-cascade [FUTURE leaf — mid-call handoff undefined] / hangup-with-notice) — NOT frozen; retention (A6) is the mitigation of record. Note in 01/02 brief + master Open Questions. | master, 01/02 |
+| A6 | 2026-11-28 | TRANSCRIPTS ALWAYS TEXT + AUDIO RETENTION CONFIG (C-O9/C-O10): hosted turns always append transcript rows (user via prompt-frame→AppendTranscript binding.go:313; assistant via adapter finished transcript segments — Gemini output_audio_transcription verified supported, capabilities doc; segment-before-generationComplete ordering per api-reference/live; TranscriptLine gains additive `source` omitempty json field, callstore.go:83-87, voiceLocalTranscriptResult mirror cmd/meept/voice.go:2835). Raw audio: voice.local.record_audio DEFAULT TRUE (preserves shipped default-on local recording, commit 85bf112bb, cmd/meept/voice.go:175/:186), voice.hosted.record_audio DEFAULT FALSE; AGENT.md voice_audio_retention ""/on/off per-employee (ResolveProfile row-precedence shape, profile.go:90). New leaf 03/04-retention-gate.md; 04/02 config tasks. Owner words: "we don't necessarily want to retain all audio, only the text transcripts... configurable at the agent level and/or for local audio". | master, 03/04 (new), 04/02, 06/* |
+| A7 | 2026-11-28 | TRACEABILITY/BOOKKEEPING: master Requirement Traceability gains R6-R11 rows; Completion Tracking Table gains 00b + branch 05 + new leaves (all PENDING); Dispatch Protocol waves updated (00 ∥ 00b gates; 05 after 00b like 02 after 00; 04/03 after 04/01); Integration Test Plan gains dual-adapter parity, router fail-open, goAway-resume (fake clock), retention-off rows; Test Gate matrix gains F12-F17. | master, all tracking tables |
 
 ## Deviations (from the owner-provided expected tree shape, with reasons)
 
 1. `00-research-gemini-live/` authored as a TOP-LEVEL leaf instead of a
    branch dir: a single-leaf branch doubles docs for no benefit
-   (Pitfall 1: don't split what doesn't need splitting).
+   (Pitfall 1: don't split what doesn't need splitting). `00b-research-
+   qwen-omni.md` follows the same shape (A1).
 2. Added `00T-gate-tests.md` to branches 01 and 04 (owner shape listed it
    only for 02/03/06): Step 5.5 makes a test gate mandatory for EVERY
    code branch; 01 and 04 ship Go production code.
-3. No `05-telemetry` branch: the owner's telemetry items (child.log INFO
-   lines, event-ring kinds, .raw recording usability) are each a few
-   lines inside the 03/02, 03/03 leaves that already own those code paths
-   (avoids a fourth writer for internal/voicechild/pipeline.go — file
-   serialization is the scarcer resource).
-4. Number gap 05 kept inside branch 04 (`05-farewell-silence-lane.md`)
+3. (Pre-amendment, SUPERSEDED by A1:) No `05-telemetry` branch was
+   created — telemetry items ride the 03 leaves. Amendment A1
+   (2026-11-28) reassigns number 05 to `05-qwen-omni-adapter/`; telemetry
+   still rides the 03 leaves.
+4. Number gap inside branch 04 (`05-farewell-silence-lane.md`) kept
    exactly as briefed.
 
 ## External Dependencies
@@ -436,19 +772,47 @@ C-O5's chosen mechanism and any research-corrected rates/paths.
   Protocol Phase 2 override).
 - **Gemini Live API** (google-genai realtime/live): wire contract owned by
   00-research-gemini-live.md → docs/research/gemini-live-wire.md.
+- **Qwen-Omni Realtime API** (Alibaba Cloud Model Studio / DashScope,
+  amendment A1): wire contract owned by 00b-research-qwen-omni.md →
+  docs/research/qwen-omni-realtime-wire.md; prior repo measurement:
+  docs/research/2026-10-28-uptractor-unified-speech-to-speech.md:14-16
+  ("only the cloud DashScope Realtime API (~702ms) is fast").
 - **GOOGLE_API_KEY** via config/models.json5 "google" provider (line 581
   region) — resolved through internal/config expansion + llm provider
   registry conventions; NO new env var (R4/owner fact sheet).
+- **DASHSCOPE_API_KEY** (A1): the vendor's own documented env convention
+  (help.aliyun.com realtime access docs); a "dashscope" provider row is
+  ADDED to config/models.json5 by 04/02 + 05 following the existing
+  ${ENV}-expansion style ("openai" :569 / "google" :581) — no bespoke
+  key plumbing.
 
 ## Open Questions
 
 - Q-V1/Q-V2/Q-V3 (verbatim mechanism) — owned by 00; recorded there,
   answered into C-O5 at CONTRACT_FROZEN.
+- Q-O1 (A1, OWNER DECISION REQUIRED if 00b verdict ≠ YES): can a
+  Qwen-Omni realtime conversation use a CLONE voice enrolled via
+  DashScope voice cloning? Options on the table: preset voice (Tina et
+  al.) / hybrid-clone via the existing local qwen3-TTS `vc_ce7d47c6`
+  lane (C-O5 candidate B machinery) / Gemini-only for clone work. Leaf
+  05/03 is BLOCKED-parked until the owner rules — do NOT silently pick.
+- Q-O2..Q-O7 (qwen protocol facts) — owned by 00b, answered into
+  C-O1/C-O7/C-O8/C-O9 mappings at CONTRACT_FROZEN_QWEN.
 - Does hosted VAD already aggregate multi-final turns (affects whether
   turn_confirm_ms re-applies child-side on the omni leg)? 00 answers;
   03/02 implements the resolution.
 - Gemini Live session validity/idle timeout and reconnect budget — 00
-  answers from official docs; 02/01 implements the pinned numbers.
+  answers from official docs; 02/01 + 02/04 implement the pinned numbers
+  (A4 baseline verified: 128k ctx / 15 min / ~10 min conn / 60 s goAway).
+- A5 MID-CALL SENSITIVE ESCALATION (owner decision pending, do NOT
+  freeze): when a sensitive utterance arrives mid-call on an admitted
+  hosted leg, options are (a) ignore — accept the exposure window,
+  (b) switch-legs to cascade mid-call — needs a defined handoff, marked
+  FUTURE leaf, (c) hangup-with-notice. C-O10 retention is the mitigation
+  of record.
+- Adapter placement final choice (A2): internal/voicechild/providers/ vs
+  cmd/meept-voice factory closures — 01/01 decides with the import-cycle
+  check; branches 02 and 05 must land the SAME shape (root arbitrates).
 
 ## Notes
 

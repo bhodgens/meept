@@ -81,16 +81,32 @@ doc quotes + source URLs:
    mid-session (`clientContent` turns) — REQUIRED for paraphrase mode;
    whether `systemInstruction` can be updated mid-session.
 10. **Session lifecycle:** setupComplete signal, keepalive/idle limits,
-    error/close codes, reconnect guidance, max session length.
+    error/close codes, reconnect guidance, max session length. BASELINE
+    (amendment A4, verified 2026-11-28 — re-verify + quote fully):
+    128k context ⇒ ~15 min audio-only sessions, ~10 min connection
+    length, goAway notification ~60 s before termination, context
+    compression (auto above window, default 80% — recall+latency side
+    effects) and session resumption (`SessionResumptionUpdate` handle,
+    token valid 2 h, state kept ~10 min after drop) are the vendor's
+    documented mitigations
+    (https://firebase.google.com/docs/ai-logic/live-api/limits-and-specs,
+    https://aistudio.google.com/docs/live-api/best-practices). Master
+    C-O8 already pins these; your doc adds the exact field names
+    (`goAway`/`timeLeft`, resumption-update shape, compression config
+    keys) so leaf 02/04 codes from quotes, not this brief.
 11. **Rate limits + cost:** published free/paid RPM & audio-seconds pricing
     for the Live model tier(s); which model id(s) support Live today.
 12. **Verbatim answers:** Q-V1..Q-V3 with quotes.
 
 ### What This Leaf Consumes
 
-- [C-O1 omni.Session] - `InjectText(text string, mode InjectMode) error`,
-  `Interrupt() error`, `NegotiatedOutputRate() int` — the abstraction your
-  facts must be mappable onto.
+- [C-O1 omni.Session] - the AMENDED (2026-11-28, A1) protocol-agnostic
+  event set: EventTurnStart/EventInterimTranscript/EventTurnFinal/
+  EventAssistantTranscript/EventInterrupted/EventToolCall/
+  EventToolCallCancelled/EventGoAway/EventError + methods Connect, Close,
+  SendAudio(pcm16le), AppendTurn(role,text,interrupt), SetVADMode,
+  Duck(bool) — the abstraction your facts must be mappable onto; where
+  Gemini lacks a semantic, say so (ErrUnsupported degradation).
 - [C-O5 candidates] - forced-function-call vs hybrid duck+qwen3-TTS.
 
 ## Tasks

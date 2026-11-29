@@ -76,3 +76,9 @@ decision varies; config precedence matches the tts_voice pattern.
   prefix/marker protocol) is too invasive, the gate pins config-only
   mode + an exported router param; record the delta — root decides
   (lesser artifact updated).
+- Amendment A3 (2026-11-28, pre-dispatch so no freeze broken): gate gains
+  T6 router rows — C-O7 outcome table (native default / director / auto
+  classifier YES⇒director; timeout⇒fail-open native; classifier error⇒
+  fail-open native; zero loopTurnRunner calls on NATIVE; ToolCall event
+  ⇒ tool-lane once + toolResponse back, no loop). Matrix row F15.
+  Router input = the omni-leg last:true prompt frame (C-O4 unchanged).

@@ -7,7 +7,7 @@
 
 - **Role:** Branch
 - **Parent:** ../master.md
-- **Children:** 4 leaves (00T, 01, 02, 05)
+- **Children:** 5 leaves (00T, 01, 02, 03, 05 — 03-router added by amendment A3)
 - **Scope:** Daemon side: prompt frames from the omni leg dispatch through
   binding.Run/loopTurnRunner EXACTLY as the cascade leg does today (R2 —
   no new director model); the loop's reply routes to the C-O3 inject frame
@@ -45,7 +45,8 @@ config schema additions other branches read (06 asserts names).
 | 00T | 00T-gate-tests.md | leaf (test gate) | 03 branch's C-O3 frame kind committed | 60K | C |
 | 01 | 01-dispatch-to-loop.md | leaf | 00T VALIDATED + turn-streaming rebase (talkloop.go hot) | 70K | C-seq |
 | 02 | 02-injection-mode-config.md | leaf | 00T VALIDATED | 60K | C (schema.go — file-disjoint from 01) |
-| 05 | 05-farewell-silence-lane.md | leaf | 01 + 03/03 (duck seam if hybrid) | 75K | C-seq |
+| 03 | 03-router.md | leaf (A3, 2026-11-28) | 01 (dispatch only on DIRECTOR) | 80K | C-seq (after 01) |
+| 05 | 05-farewell-silence-lane.md | leaf | 01 + 03/03 (duck seam if hybrid) | 75K | C-seq (last) |
 
 ## Dispatch Protocol
 
@@ -53,13 +54,16 @@ config schema additions other branches read (06 asserts names).
 
 Prereq: voiceframe EventInject/Mode committed (03/02 dispatch order may
 bring it; root verifies — if not yet, the gate leaf adds the frame-kind
-const itself as a test-only pin, delta protocol). Tests only, RED;
-validate; commit; TESTS_VALIDATED.
+const itself as a test-only pin, delta protocol). Tests only, RED (the
+gate ALSO carries the A3 router rows T6-series per its Notes); validate;
+commit; TESTS_VALIDATED.
 
 ### Phase 1: Implementation
 
 01 and 02 parallel (disjoint files: talkloop/binding vs config schema).
-05 after 01 (same talkloop.go).
+03 (the C-O7 router, A3) after 01 (its dispatch fork + shared wiring
+file; schema.go touches coordinated with 02 — root serializes if both
+land unlanded). 05 after 01/03 (same talkloop.go).
 
 ### Phase 2: Review and Commit Each Child
 
@@ -91,17 +95,20 @@ comments at declaration (VoiceConfig style); nil-guard optional seams
 
 | Req | Source | Plan element | Verified by |
 |-----|--------|-------------|-------------|
-| R2 | existing loop = director; same turn runner/tools/transcripts | 04/01 | 00T asserts binding.Run path + transcript rows |
+| R2 | existing loop = director; same turn runner/tools/transcripts | 04/01 (DIRECTOR verdicts only, A3) | 00T asserts binding.Run path + transcript rows |
 | R3 | per-turn configurable modes, default from config | C-O3 + 04/02 | 00T mode-resolution table; 06 both modes |
 | R5 | silence/filler machinery keeps working against new audio-out | 04/05 | 00T scripted-lane cases |
+| R8 | (A3) C-O7 router: native default / director / auto classifier fail-open; ToolCall vendor-native route | 04/03 | 00T T6 router table (fail-open on timeout+error, one loop per DIRECTOR) |
+| R10 | (A5) DIRECTOR model selection applies the posture chain; leg-selection clearance owned by 01/02 | 04/03 note | 01/00T leg gate (no per-turn gate by design) |
 
 ## Completion Tracking Table
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
 | 00T-gate-tests | PENDING | 0 | |
-| 01-dispatch-to-loop | PENDING | 0 | talkloop.go rebase gate |
-| 02-injection-mode-config | PENDING | 0 | |
+| 01-dispatch-to-loop | PENDING | 0 | talkloop.go rebase gate; A3 flow rewrite (DIRECTOR-only) |
+| 02-injection-mode-config | PENDING | 0 | gains A6 retention config fields |
+| 03-router | PENDING | 0 | new leaf (A3) |
 | 05-farewell-silence-lane | PENDING | 0 | |
 
 ## Integration Test Plan
@@ -120,6 +127,7 @@ Test leaf: 00T-gate-tests.md.
 | F9 | loop dispatch + inject routing | 04/01 | say-vs-inject router table, mode carry, legacy say untouched | 06 | PENDING |
 | F10 | config fields + precedence | 04/02 | schema round-trip, employee_leg override, defaults | 06 config case | PENDING |
 | F11 | scripted lanes on omni leg | 04/05 | greeting/filler/silence/farewell router cases | 06 farewell | PENDING |
+| F15 | C-O7 router (A3) | 04/03 | router table: native/director/auto, fail-open timeout+error, ToolCall route, zero loop calls on NATIVE | 06 fail-open + native rows | PENDING |
 
 ## Frozen Documents
 

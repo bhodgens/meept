@@ -7,7 +7,8 @@
 
 - **Role:** Branch
 - **Parent:** ../master.md
-- **Children:** 2 leaves (00T gate plan, 01 hermetic suite)
+- **Children:** 3 leaves (00T gate plan, 01 hermetic suite, 02 dual-adapter
+  parity + amendment scenarios — 02 added by amendments A1-A7)
 - **Scope:** `e2e/suites/voice-omni/` — a full-call hermetic e2e suite
   driving daemon + child against a fake Gemini Live WS server double,
   proving dispatch→loop→injection→transcripts→events→barge-in end to end.
@@ -25,7 +26,19 @@ shimPath/piper-model writers, local call open path). The fake Live server
 runs in-suite on a unix/TCP listener; keys config points
 omni_base_url at it. Scenarios: happy call, paraphrase injection,
 verbatim injection (per C-O5), fake-VAD barge-in, posture-denied call
-falls back to cascade.
+falls back to cascade. AMENDMENT scenarios (A1-A7, 2026-11-28): S6
+DUAL-ADAPTER PARITY — the SAME scripted conversation runs against BOTH
+fakes (fake Gemini Live + fake DashScope Qwen) through the identical C-O1
+event sequence and produces the same frame/transcript outcomes (protocol-
+agnosticism proof; qwen fake from branch 05); S7 ROUTER — auto mode:
+chitchat turn ⇒ NATIVE (zero loop calls, native audio kept, bookkeeping
+rows), tool-needed turn ⇒ DIRECTOR (loop ran, inject came back),
+classifier-timeout turn ⇒ fail-open NATIVE, hosted ToolCall ⇒ vendor
+round-trip without a loop; S8 GOAWAY-RESUME — fake clock advances past
+goAway ⇒ adapter resumes with the handle, child sees no event gap (02/04);
+S9 RETENTION-OFF — hosted leg with voice.hosted.record_audio=false ⇒ NO
+.raw files on disk while transcripts stay complete with source values
+(C-O9/C-O10).
 
 ## Interface Contracts
 
@@ -36,8 +49,9 @@ child binary + daemon harness.
 
 | # | Document | Type | Dependencies | Est. Context | Concurrency |
 |---|----------|------|-------------|-------------|-------------|
-| 00T | 00T-gate-tests.md | leaf (test gate) | branches 01-04 COMPLETE | 50K | D |
+| 00T | 00T-gate-tests.md | leaf (test gate) | branches 01-04 + 05 COMPLETE | 50K | D |
 | 01 | 01-hermetic-suite.md | leaf | 00T VALIDATED | 90K | D |
+| 02 | 02-dual-adapter-parity-suite.md | leaf (A1/A3/A4/A6) | 00T VALIDATED + 05 committed (skip-rule if gated) | 85K | D (file-disjoint new test file from 01) |
 
 ## Dispatch Protocol
 
@@ -76,6 +90,10 @@ voice-local (`*_test.go`, package per suite convention).
 |-----|--------|-------------|-------------|
 | R1-R5 | full feature acceptance | 06/01 scenarios S1-S5 | suite green x2 |
 | O2 | telemetry surfaces carry the leg | 06/01 S4/S5 asserts | event/log/recording checks |
+| R6 | (A1) dual-adapter protocol parity | 06/01 S6 | same scenario, both fakes, identical outcomes |
+| R8 | (A3) router outcomes + fail-open | 06/01 S7 | loop-call counts, inject presence, timeout case |
+| C-O8 | (A4) goAway resume continuity | 06/01 S8 | fake clock + no event gap |
+| R11 | (A6) transcripts always / retention config | 06/01 S9 | no .raw + complete source rows |
 
 ## Completion Tracking Table
 
@@ -83,6 +101,7 @@ voice-local (`*_test.go`, package per suite convention).
 |-------|--------|------------|-------------|
 | 00T-gate-tests | PENDING | 0 | |
 | 01-hermetic-suite | PENDING | 0 | |
+| 02-dual-adapter-parity-suite | PENDING | 0 | new leaf (A1/A3/A4/A6) |
 
 ## Integration Test Plan
 
@@ -95,6 +114,7 @@ pre-existing voice suites stay green in the same sweep.
 | # | Feature | Source | Unit tests | E2E tests | Status |
 |---|---------|--------|-----------|-----------|--------|
 | F1-F11 | (all) acceptance roll-up | master matrix | branch gates (already VALIDATED) | S1-S5 in 06/01 | PENDING |
+| F12-F17 | amendment acceptance (A1-A7) | master matrix | branch gates 05/04/02/03 | S6-S9 in 06/02 | PENDING |
 
 ## Frozen Documents
 

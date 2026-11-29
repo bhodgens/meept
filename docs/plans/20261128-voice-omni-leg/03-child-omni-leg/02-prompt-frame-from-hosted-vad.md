@@ -6,10 +6,14 @@
 ## Meta
 
 - **Parent:** ../orchestrator.md
-- **Scope:** omni_leg.go event pump: EventTurnStart/EventTranscript/
-  EventTurnEnd → the existing accumulateFinal/dispatchAggregated/emitPrompt
+- **Scope:** omni_leg.go event pump: the amended C-O1 user-turn events
+  (EventTurnStart / EventInterimTranscript / EventTurnFinal — A1 naming;
+  was EventTranscript+EventTurnEnd) → the existing
+  accumulateFinal/dispatchAggregated/emitPrompt
   path (C-O4), honoring the Q-V5 research answer on aggregation + the
-  turn_confirm_ms window interaction.
+  turn_confirm_ms window interaction. Router visibility (A3): hosted
+  finals STILL ride the C1 prompt frame (last:true) so echo guards +
+  transcript rows + the daemon-side C-O7 router all see them.
 - **Dependencies:** 03/01 REVIEWED
 - **Estimated Context:** 70K
 - **Concurrency Group:** A-seq (second)
@@ -76,4 +80,16 @@ no parallel emitter).
 ## Notes
 
 - Assistant-side finals are NOT prompt frames — they flow to the echo
-  feed (03/03) and transcript recording via the daemon's said-line seam.
+  feed (03/03) and transcript recording (C-O9). AMENDED by A3 (R9): the
+  router's NATIVE verdict means NO daemon say/inject follows the prompt
+  frame — the daemon must NOT wait on a loop reply to release audio on a
+  NATIVE turn. The silence AudioActive seam (internal/voice/talkloop.go:291
+  deps field, :745 silenceAudioActive — verified 2026-11-28) and the
+  nudge-timer semantics therefore stay intact ONLY because the child
+  emits a said-equivalent marker for hosted assistant speech (03/03's
+  echo feed carries it): echo_roster RecordSpoken
+  (internal/voice/echo_roster.go:164 — verified) records hosted speech,
+  else echo self-triggering returns. A NATIVE turn produces no daemon
+  say: the played-edge machinery treats the hosted OUTPUT's own edges
+  (omni_leg splice) as the audio truth. Pinned as requirement R9 with
+  the 00T T5 marker test.

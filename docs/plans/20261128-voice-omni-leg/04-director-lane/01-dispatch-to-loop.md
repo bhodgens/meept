@@ -17,13 +17,32 @@
 
 R2 proven mechanically: same prompt→dispatch→TurnRunner.Run path as the
 cascade leg (zero loop changes), the ONLY fork is where the reply's audio
-intent goes.
+intent goes. AMENDED by A3 (2026-11-28): dispatch to the loop happens
+ONLY on DIRECTOR router verdicts (C-O7) — NATIVE verdicts run NO loop and
+emit NO say/inject (bookkeeping only; the hosted model keeps the floor,
+R9). This leaf's router-at-say-chokepoint flow is the DIRECTOR branch.
+
+## Flow (amended — file anchors stay)
+
+1. Omni-leg last:true prompt frame arrives (C-O4 — hosted finals ride
+   the existing frame so guards + transcripts + router all see them).
+2. C-O7 ROUTER (leaf 04/03) decides outcome:
+   - NATIVE (default/auto-fail-open): stop here. NO binding.Run.
+     Bookkeeping only: user transcript row (existing prompt-frame→
+     AppendTranscript path), event-ring lines, echo/AudioActive fed by
+     the child's hosted-speech marker (03/03/R9). Audio release NEVER
+     waits on a loop reply — there is none.
+   - DIRECTOR: continue as briefed below — the existing dispatch path
+     runs the loop with the hosted user text; the reply routes to the
+     inject frame at the say chokepoint instead of say-TTS.
+3. Config voice.omni_router="director" forces DIRECTOR every turn = the
+   pre-amendment behavior of this leaf exactly (regression anchor).
 
 ## Context
 
 - [internal/voice/talkloop.go:799,825,841] - say()/sayClip() emit sites (router wraps these)
-- [internal/voice/binding.go:275-329] - RunTurn + AppendTranscript (unchanged; assistant row = injected text)
-- [internal/daemon/voice_employee.go:703] - loopTurnRunner.Run (DO NOT modify)
+- [internal/voice/binding.go:275-329] - RunTurn (:275 verified) + AppendTranscript (:313 user / :329 assistant rows; unchanged; assistant row = injected text, source="omni-injected" per C-O9)
+- [internal/daemon/voice_employee.go:703] - loopTurnRunner.Run (DO NOT modify; reached ONLY on DIRECTOR verdicts, A3)
 - Leg flag source: the same keys-resolution context the talk loop already
   holds per call (locate the call-leg state carrier at dispatch — search
   for how `local` flag reaches TalkDeps; mirror it for `omni`).

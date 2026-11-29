@@ -40,7 +40,11 @@ sibling tree; O1 byte-identity).
 type audioLegStrategy int // or a small interface; ONE construction site
 const (legCascade audioLegStrategy = iota; legOmni)
 // keys struct fields: OmniKey, OmniVendor, OmniModel, OmniBaseURL,
-// OmniInjectMode, OmniVoiceID, OmniSystemInstruction (json names byte-exact per C-O2)
+// OmniVoice, OmniInjectMode, OmniRecordAudio, OmniSystemInstruction
+// (json names byte-exact per C-O2 amended: omni_key rides the stt_key/
+//  tts_key pattern internal/daemon/voice_keys.go:43-44; omni_voice
+//  follows tts_voice naming — A2; omni_record_audio bool default false
+//  on the wire — A6)
 ```
 
 ### What This Leaf Consumes
@@ -52,7 +56,7 @@ const (legCascade audioLegStrategy = iota; legOmni)
 | Task ID | Objective | Files | Verify command | RED reason | PASS state | Given/When/Then |
 |---------|-----------|-------|----------------|------------|------------|-----------------|
 | T1 | Decoder additive fields + String()/redact extension; absent ⇒ zero values (old-daemon line) | Modify: internal/voicechild/keys.go | `go test ./internal/voicechild/ -run TestOmniKeys -count=1` | fields undefined | PASS | Given line without omni keys; Then legCascade |
-| T2 | Strategy switch at construction: omni_vendor!="" && omni.Lookup ok ⇒ build session (SessionConfig from keys + provider-registry-resolved key passed daemon-side already), start, pump mic chunks to SendAudio; lookup fail ⇒ slog WARN + cascade fallback (never dead call) | Modify: internal/voicechild/pipeline.go (minimal hooks) + Create: internal/voicechild/omni_leg.go (event pump skeleton) | `go test ./internal/voicechild/ -run TestOmniLegSelect -count=1` | switch absent | PASS | Given omni keys + fake Live; Then setup reached, STT path never dialed |
+| T2 | Strategy switch at construction: omni_vendor!="" && omni.Lookup ok ⇒ build session (SessionConfig from keys + provider-registry-resolved key passed daemon-side already; vendor values "gemini" OR "qwen" — both mount through the SAME registry seam, amendment A1; construction happens CHILD-SIDE per the A2 placement pin — providers factory or cmd/meept-voice closure, matching 01/01's finalized home), start, pump mic chunks to SendAudio; lookup fail ⇒ slog WARN + cascade fallback (never dead call) | Modify: internal/voicechild/pipeline.go (minimal hooks) + Create: internal/voicechild/omni_leg.go (event pump skeleton) | `go test ./internal/voicechild/ -run TestOmniLegSelect -count=1` | switch absent | PASS | Given omni keys + fake Live; Then setup reached, STT path never dialed |
 | T3 | Docs: voice AGENTS.md omni-leg bullet under Sockets/Media + docs/workflows/voice-sidecar.md short section | Modify: internal/voice/AGENTS.md, docs/workflows/voice-sidecar.md | `make agents-check` | — | PASS | Given new leg; Then invariant docs describe the seam |
 
 ## Self-Verification Checklist
