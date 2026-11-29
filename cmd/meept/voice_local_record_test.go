@@ -472,6 +472,153 @@ func TestSetupLiveSpeakerRecordsMicLane(t *testing.T) {
 	lspk.closeMicFile()
 }
 
+// TestSetupLiveSpeakerRecordingsOwnerOnly pins the confidentiality of
+// default-on call recordings on the REAL setupLiveSpeaker path (not a
+// config echo): after a live setup, every artifact on disk — the
+// speaker tee .raw, the mic tee .raw and the meta JSON — must carry
+// 0600 permission bits, and the recordings directory itself 0700.
+// Raw call audio is as sensitive as the 0600 voice-child log; a 0644
+// file or 0755 dir would expose operator speech to every local user.
+// Asserts the actual mode bits from a real os.Stat, so reverting any
+// of the four creation sites (os.Create / os.WriteFile 0644 / MkdirAll
+// 0755) turns this test RED. The companion negative-control test below
+// proves the predicate is non-vacuous by showing it rejects artifacts
+// left in exactly that legacy shape.
+func TestSetupLiveSpeakerRecordingsOwnerOnly(t *testing.T) {
+	t.Parallel()
+	// Fresh subdir: t.TempDir() itself is 0700, so the recording dir
+	// must be created BY setupLiveSpeaker for the 0700 pin to be
+	// non-vacuous (an already-existing 0755 parent would mask it).
+	dir := filepath.Join(t.TempDir(), "recordings")
+	seq := &playSeq{}
+	var feed net.Conn
+	openResult := voiceLocalOpenResult{CallID: "local-mode1", OutPath: "/no/such/sock"}
+
+	lspk, err := setupLiveSpeaker(openResult, "companion", dir,
+		func() voice.Player { return &seqPlayer{seq: seq} },
+		fakeSpeakerDial(seq, &feed))
+	if err != nil {
+		t.Fatalf("setupLiveSpeaker: %v", err)
+	}
+	if lspk.mic == nil {
+		t.Fatal("lspk.mic = nil, want the mic tee open (the mode pin must cover both tees)")
+	}
+	// Close the files the way the live loop does so every artifact is
+	// flushed to disk before Stat (mode bits are set at create time,
+	// independent of flush).
+	if _, werr := (&micTee{dst: io.Discard, f: lspk.mic}).Write([]byte{1, 2, 3, 4}); werr != nil {
+		t.Fatalf("micTee write: %v", werr)
+	}
+	teardownLiveSpeaker(lspk, closedChan())
+	lspk.closeMicFile()
+
+	wantFiles := []string{
+		"local-mode1.raw",       // speaker tee (newSideRecorder)
+		"local-mode1-mic.raw",   // mic tee (setupLiveSpeaker)
+		"local-mode1-meta.json", // meta (writeLocalRecordingMeta)
+	}
+	for _, name := range wantFiles {
+		st, serr := os.Stat(filepath.Join(dir, name))
+		if serr != nil {
+			t.Fatalf("stat %s: %v", name, serr)
+		}
+		if got := st.Mode().Perm(); got != 0o600 {
+			t.Errorf("%s mode = %04o, want 0600 (owner-only): group/world could read raw call audio", name, got)
+		}
+	}
+	st, err := os.Stat(dir)
+	if err != nil {
+		t.Fatalf("stat recordings dir: %v", err)
+	}
+	if !st.IsDir() {
+		t.Fatalf("recordings dir is not a directory: %v", st.Mode())
+	}
+	if got := st.Mode().Perm(); got != 0o700 {
+		t.Errorf("recordings dir mode = %04o, want 0700 (owner-only)", got)
+	}
+}
+
+// TestSetupLiveSpeakerRecordingsOwnerOnly_NegativeControl proves the
+// mode pin above is NON-VACUOUS without mutating production source:
+// pre-create the SAME artifact paths with the legacy shape (os.Create
+// 0644 under umask, os.WriteFile 0o644, MkdirAll 0o755), run the real
+// setupLiveSpeaker, then apply the pin's exact predicate. Each artifact
+// must be REJECTED (mode != 0600 / dir != 0700) — showing the assertions
+// fail when the tightened creation calls are absent, exactly as a
+// regression would. Note O_TRUNC reuses existing files without
+// re-applying mode bits, which is why a create-site regression is
+// observable at all.
+func TestSetupLiveSpeakerRecordingsOwnerOnly_NegativeControl(t *testing.T) {
+	base := t.TempDir()
+	dir := filepath.Join(base, "recordings")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatalf("legacy dir: %v", err)
+	}
+	defer os.Chmod(dir, 0o700) //nolint:errcheck // let t.TempDir clean up
+	const callID = "local-mode-neg"
+	legacyFiles := []string{callID + ".raw", callID + "-mic.raw", callID + "-meta.json"}
+	for _, name := range legacyFiles {
+		f, err := os.Create(filepath.Join(dir, name)) // 0666 & ~022 = 0644
+		if err != nil {
+			t.Fatalf("legacy create %s: %v", name, err)
+		}
+		if err := f.Close(); err != nil {
+			t.Fatalf("close: %v", err)
+		}
+		if err := os.Chmod(filepath.Join(dir, name), 0o644); err != nil {
+			t.Fatalf("chmod %s: %v", name, err)
+		}
+	}
+
+	// Now run the REAL setup path over the legacy artifacts. O_TRUNC
+	// reuses each pre-existing file WITHOUT re-applying the new 0600
+	// mode bits, so the pin's predicate must see the legacy 0644/0755
+	// and reject every artifact — exactly the state a create-site
+	// regression leaves on disk.
+	seq := &playSeq{}
+	var feed net.Conn
+	openResult := voiceLocalOpenResult{CallID: callID, OutPath: "/no/such/sock"}
+	lspk, err := setupLiveSpeaker(openResult, "companion", dir,
+		func() voice.Player { return &seqPlayer{seq: seq} },
+		fakeSpeakerDial(seq, &feed))
+	if err != nil {
+		t.Fatalf("setupLiveSpeaker: %v", err)
+	}
+	teardownLiveSpeaker(lspk, closedChan())
+	lspk.closeMicFile()
+
+	reqs := []struct {
+		name string
+		want os.FileMode
+	}{
+		{callID + ".raw", 0o600},
+		{callID + "-mic.raw", 0o600},
+		{callID + "-meta.json", 0o600},
+	}
+	// The predicate under test: same os.Stat(...).Mode().Perm() check
+	// used by TestSetupLiveSpeakerRecordingsOwnerOnly.
+	allRejected := true
+	for _, req := range reqs {
+		st, err := os.Stat(filepath.Join(dir, req.name))
+		if err != nil {
+			t.Fatalf("stat %s: %v", req.name, err)
+		}
+		if got := st.Mode().Perm(); got == req.want {
+			t.Errorf("negative control: %s mode = %04o, expected legacy %04o to be rejected", req.name, got, req.want)
+			allRejected = false
+		}
+	}
+	if st, err := os.Stat(dir); err != nil {
+		t.Fatalf("stat dir: %v", err)
+	} else if got := st.Mode().Perm(); got == 0o700 {
+		t.Errorf("negative control: dir mode = %04o, expected legacy 0755 to be rejected", got)
+		allRejected = false
+	}
+	if !allRejected {
+		t.Fatal("mode predicate accepts legacy 0644/0755 artifacts — the owner-only pin is vacuous")
+	}
+}
+
 // TestMicTeeFileErrorNeverKillsStream: a failing file write (ENOSPC /
 // dead volume shape) must NOT surface as a copy error — the mic stream
 // to the daemon outranks the recording.
