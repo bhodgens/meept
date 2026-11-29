@@ -514,8 +514,11 @@ func (s *qwenSessionImpl) Interrupt() error {
 
 // SetVADMode maps the C-O1 modes onto the §Pins turn_detection values:
 // server → server_vad, semantic → semantic_vad (3.8 tier), manual →
-// turn_detection:null (push-to-talk). The change rides a fresh
-// session.update; before Connect it is stored for the handshake.
+// turn_detection:null (push-to-talk). On a LIVE session the change rides a
+// fresh session.update (the same frozen builder as the handshake); before
+// Connect it is stored for the handshake instead. An unsupported mode
+// returns ErrUnsupported and leaves the prior mode untouched (brief T5
+// graceful-degradation clause).
 func (s *qwenSessionImpl) SetVADMode(m omni.VADMode) error {
 	var wire any
 	switch m {
@@ -532,10 +535,14 @@ func (s *qwenSessionImpl) SetVADMode(m omni.VADMode) error {
 	s.vadWire = wire
 	conn := s.conn
 	s.mu.Unlock()
+	slog.Info(fmt.Sprintf("qwen omni mode=%s", m)) // brief T5 observation line (no payload)
 	if conn == nil || !s.ready.Load() {
 		return nil // applied at the next (re)connect handshake
 	}
-	return nil // best-effort: a rejected update surfaces as a vendor error event
+	// Best-effort on a live session: a rejected update surfaces as a
+	// vendor error event via the pump, never by failing the caller.
+	s.writeJSON(conn, s.sessionUpdatePayload())
+	return nil
 }
 
 // Duck is the adapter-local output gate (orchestrator addendum 2026-11-29):
