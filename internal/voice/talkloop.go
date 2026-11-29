@@ -200,6 +200,32 @@ type TalkLoopConfig struct {
 	// so the child can serve pre-rendered PCM. Reply sentences are
 	// live content and NEVER get a clip_id (R6).
 	Identity *ClipIdentity
+	// OmniRouter is the C-O7 router policy for an omni-leg call (A3):
+	// OmniRouterNative (hosted model keeps the floor — a final prompt
+	// runs NO employee loop and emits NO reply speech), OmniRouterDirector
+	// (every turn runs the loop — pre-amendment behavior), OmniRouterAuto
+	// (classifier first, fail-open to NATIVE on timeout or error — the
+	// conversation must never stall on the router). Empty (every caller
+	// that has not wired the omni plan) behaves as DIRECTOR on omni legs:
+	// the pre-A3 regression anchor. Cascade legs never consult it.
+	OmniRouter string
+	// OmniInjectMode is the C-O1 inject mode carried on every inject
+	// frame this loop emits ("paraphrase" | "verbatim"; empty =
+	// paraphrase). The wiring resolves it per call through
+	// voice.ResolveOmni / voice.ResolveOmniMode (row > global > default;
+	// the per-turn override lands there).
+	OmniInjectMode string
+	// OmniRouterTimeoutMs is the C-O7 classifier budget in ms (0 = the
+	// default omniRouterTimeoutDefault). Only the AUTO policy consults
+	// it; timeout or error fails open to NATIVE.
+	OmniRouterTimeoutMs int
+	// Classify is the C-O7 auto-router classifier seam: given the
+	// last:true prompt text, does answering this turn require tools/
+	// memory/facts the hosted model cannot answer? The loop bounds the
+	// call with the timeout budget and fails open to NATIVE on timeout
+	// or error. Nil Classify on an auto call fails open to NATIVE (a
+	// nil classifier answers nothing).
+	Classify func(prompt string) (bool, error)
 }
 
 // ClipIdentity is the TTS identity half of the C1 clip key: the exact
@@ -311,6 +337,15 @@ type TalkDeps struct {
 	// scope rule forbids I/O here anyway - the daemon adapter only appends
 	// to the in-process TelemetryRing).
 	OnEvent func(ccid string, in EventInput) uint64
+	// OmniLeg marks this call as a hosted omni leg (plan
+	// 20261128-voice-omni-leg, C-O3): the loop's reply speech routes to
+	// EventInject frames INSTEAD of say frames at the single say
+	// chokepoint, with the C-O1 mode on every frame. Draft pipeline,
+	// denial checks, pacing, and transcript rows are SHARED with the
+	// cascade path (R2: transport swap, not a brain swap). False (the
+	// default — every phone/local/link call) keeps the say path
+	// byte-identical.
+	OmniLeg bool
 }
 
 // pipeline is one prompt's draft-to-speech state: the generation and turn
@@ -354,6 +389,15 @@ type pipeline struct {
 	replyWords    int    // words across allowed spoken sentences (turn_final)
 	replyText     string // full model reply (model_final telemetry, not a preview)
 	voicePlaySeen bool   // voice_play fired once for this turn; Run-owned like turnEnded
+
+	// Omni director lane (plan 20261128-voice-omni-leg, C-O3/A8):
+	// turnSeq is the per-call monotonically increasing DIRECTOR
+	// dispatch sequence stamped on this pipeline's inject frames (the
+	// A8 stale guard correlates a dispatch with its injects); routed
+	// records whether a NATIVE router verdict skipped the loop for this
+	// dispatch (defensive bookkeeping; a NATIVE pipeline never spawns).
+	turnSeq int
+	routed  string // "" | "native" | "director" — the C-O7 verdict taken at dispatch
 }
 
 // stopFillerLocked cancels a pending delayed-filler timer. Callers hold
@@ -796,12 +840,127 @@ func (t *TalkLoop) fallbackLine() string {
 	return fallbackSentence
 }
 
+// omniRouterTimeoutDefault is the C-O7 classifier budget default (ms)
+// when the loop config carries no explicit value.
+const omniRouterTimeoutDefault = 400
+
+// omniRouteVerdict is the C-O7 per-turn outcome (A3): NATIVE (the
+// hosted model keeps the floor — no employee loop run, no reply speech)
+// or DIRECTOR (the loop runs and its reply injects).
+type omniRouteVerdict int
+
+const (
+	omniRouteDirector omniRouteVerdict = iota
+	omniRouteNative
+)
+
+// routeHostedTurn resolves the C-O7 outcome for one hosted turn-final
+// (A3). Policy: "" and unknown values behave as DIRECTOR (the pre-A3
+// regression anchor); native/director force their outcome with the
+// classifier unconsulted; auto consults cfg.Classify under the timeout
+// budget and FAILS OPEN TO NATIVE on timeout or error — the
+// conversation must never stall on the router (the supervisor fail-open
+// posture). Cascade legs never reach this (the dispatch site gates on
+// OmniLeg).
+func (t *TalkLoop) routeHostedTurn(prompt string) omniRouteVerdict {
+	switch t.cfg.OmniRouter {
+	case OmniRouterNative:
+		return omniRouteNative
+	case OmniRouterAuto:
+	default:
+		// "" and "director": every turn runs the loop.
+		return omniRouteDirector
+	}
+	if t.cfg.Classify == nil {
+		// Fail open to NATIVE: a nil classifier answers nothing, and a
+		// stalled router must never wedge the conversation.
+		return omniRouteNative
+	}
+	budget := t.cfg.OmniRouterTimeoutMs
+	if budget <= 0 {
+		budget = omniRouterTimeoutDefault
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(budget)*time.Millisecond)
+	defer cancel()
+	type verdict struct {
+		needs bool
+		err   error
+	}
+	ch := make(chan verdict, 1)
+	go func() {
+		needs, err := t.cfg.Classify(prompt)
+		ch <- verdict{needs: needs, err: err}
+	}()
+	select {
+	case v := <-ch:
+		if v.err != nil {
+			t.log.Info("voice talk loop: omni route fail-open (classifier error)",
+				"kind", "omni_route", "outcome", "native", "why", "fail_open_error")
+			return omniRouteNative
+		}
+		if v.needs {
+			return omniRouteDirector
+		}
+		t.log.Info("voice talk loop: omni route native (classifier no)",
+			"kind", "omni_route", "outcome", "native", "why", "classifier")
+		return omniRouteNative
+	case <-ctx.Done():
+		t.log.Info("voice talk loop: omni route fail-open (classifier timeout)",
+			"kind", "omni_route", "outcome", "native", "why", "fail_open_timeout",
+			"budget_ms", budget)
+		return omniRouteNative
+	}
+}
+
 // say sends one say frame. last marks the final sentence of a turn.
 // It delegates to sayClip with an empty clip key, so the single-audible
 // choke (RecordSpoken on every successful send — echo_roster.go) lives in
 // exactly one place.
 func (t *TalkLoop) say(ccid, text string, last bool) error {
 	return t.sayClip(ccid, text, "", last)
+}
+
+// omniInjectMode is the C-O1 mode string carried on every inject frame
+// this loop emits. The loop-level mode comes from the wiring's resolved
+// config (voice.ResolveOmni at construction — row > global chain); the
+// per-turn override (voice.ResolveOmniMode) rides a later wiring pass,
+// so the loop config carries the effective per-call value here.
+func (t *TalkLoop) omniInjectMode() string {
+	if t.cfg.OmniInjectMode != "" {
+		return t.cfg.OmniInjectMode
+	}
+	return OmniInjectParaphrase
+}
+
+// sendInject emits one C-O3 inject frame (the omni-leg replacement of
+// the say choke): same text transcript source (R6), the resolved mode,
+// and turnSeq stamped ONLY on dispatch-derived injects (scripted lanes
+// omit it — omitempty keeps the key off the wire). last is carried in
+// the frame's Last flag so the child's turn-boundary machinery keeps
+// working unchanged on the hosted leg.
+func (t *TalkLoop) sendInject(ccid, text string, turnSeq int, last bool) error {
+	f := Frame{
+		CallID: ccid,
+		Event:  EventInject,
+		Text:   text,
+		Mode:   t.omniInjectMode(),
+		Last:   &last,
+	}
+	if turnSeq > 0 {
+		f.TurnSeq = turnSeq
+	}
+	err := t.deps.Send(f)
+	if err == nil && strings.TrimSpace(text) != "" {
+		// Cross-call echo + telemetry parity with the say choke (the
+		// inject IS this call's spoken output on a hosted leg).
+		RecordSpoken(ccid, text)
+		t.emitEvent(ccid, EventInput{
+			Kind:  EventKindSaid,
+			Text:  text,
+			Words: len(strings.Fields(text)),
+		})
+	}
+	return err
 }
 
 // sayScripted sends one SCRIPTED (filler-class) line — greeting, filler,
@@ -811,10 +970,19 @@ func (t *TalkLoop) say(ccid, text string, last bool) error {
 // caller actually heard, not just the LLM turn rows (call
 // local-9b2b7e4bdcf29778: the printout claimed "1 user / 1 assistant"
 // through a greeting + two nudges + an interrupted reply). Reply
-// sentences never route here (binding.Run's turn row owns them). The
-// seam failure is logged, never fatal — a lost bookkeeping row must not
-// cut the caller's audio.
+// sentences never route here (binding.Run's turn row is their
+// transcript home already). The seam failure is logged, never fatal — a
+// lost bookkeeping row must not cut the caller's audio.
 func (t *TalkLoop) sayScripted(ccid, text, clipID string, last bool) error {
+	// Omni director lane (C-O3): scripted lanes route to inject at this
+	// ONE chokepoint — same transcript seam, zero say frames.
+	if t.deps.OmniLeg {
+		err := t.sendInject(ccid, text, 0, last)
+		if err == nil && t.deps.RecordSpokenLine != nil && strings.TrimSpace(text) != "" {
+			t.deps.RecordSpokenLine(ccid, text)
+		}
+		return err
+	}
 	err := t.sayClip(ccid, text, clipID, last)
 	if err == nil && t.deps.RecordSpokenLine != nil && strings.TrimSpace(text) != "" {
 		t.deps.RecordSpokenLine(ccid, text)
@@ -1173,8 +1341,13 @@ func (t *TalkLoop) Run(ctx context.Context, call Instance) error {
 	// draft whose final sentence was DENIED after earlier sentences were
 	// spoken (or which ended with an empty reply) reaches the channel
 	// close with no last:true sent, leaving the child's turn-taking
-	// without its end marker.
+	// without its end marker. On an omni leg the empty marker is
+	// DROPPED: the hosted session has no say/played drain machinery to
+	// signal, and an empty inject frame would be wire noise (C-O3).
 	flushTurnEnd := func(ccid string) {
+		if t.deps.OmniLeg {
+			return
+		}
 		t.interruptMu.Lock()
 		p := t.cur
 		t.interruptMu.Unlock()
@@ -1231,6 +1404,22 @@ func (t *TalkLoop) Run(ctx context.Context, call Instance) error {
 		// A newer prompt supersedes any in-flight draft (the
 		// barge-in drop rule applies to a fresh question too).
 		t.cancelPipeline(ccid, "supersede")
+		// Omni director lane (A3/C-O7): the router consult happens
+		// BEFORE any dispatch bookkeeping — a NATIVE verdict runs NO
+		// employee loop and emits NO reply speech (bookkeeping only:
+		// the user transcript row below, the hosted model keeps the
+		// floor). The verdict is consulted only on omni legs.
+		if t.deps.OmniLeg && t.routeHostedTurn(text) == omniRouteNative {
+			// Bookkeeping only (C-O9): the user row rides the SAME
+			// per-call transcript sink the say path uses — the row must
+			// exist even though no loop runs (the wiring's prompt-frame
+			// path appends it in production; this registry append keeps
+			// the loop-side parity for wiring that registered the
+			// sink). No timers stop, no pipeline spawns, no floor
+			// effects: the hosted session continues natively.
+			appendTurnRow(context.Background(), ccid, "user", text, "")
+			return
+		}
 		// Pick the filler line on THIS goroutine (fillerIdx is
 		// Run-owned); whether it speaks now (legacy grace==0) or
 		// after the grace window is spawnPipeline's call (call
@@ -1495,6 +1684,23 @@ func (t *TalkLoop) Run(ctx context.Context, call Instance) error {
 				dispatchPrompt(f.Text, t.now())
 			case EventInterrupt:
 				t.handleInterrupt(ccid)
+			case EventToolCall:
+				// C-O7 vendor-native route (A3): the hosted model
+				// requested a tool; the employee loop does NOT run for
+				// this turn. The loop answers exactly ONE
+				// tool_response frame so the hosted session continues
+				// natively with the result in-context (the tool-lane
+				// execution + vendor-frozen round-trip wiring is
+				// 04/03's; this loop-side ack keeps the hosted
+				// session's request/response pairing intact and the
+				// turn cap well-defined). Loop-back: the frame travels
+				// the same Send seam as say/inject.
+				t.log.Info("voice talk loop: omni tool call",
+					"ccid", ccid, "kind", "tool_call", "name", previewPrompt(f.Text))
+				t.emitEvent(ccid, EventInput{Kind: "omni_tool_call", Text: previewPrompt(f.Text)})
+				if err := t.deps.Send(Frame{CallID: ccid, Event: EventToolResponse, Text: f.Text}); err != nil {
+					t.log.Warn("voice talk loop: tool_response send failed", "ccid", ccid, "error", err)
+				}
 			case EventEnd:
 				t.cancelPipeline(ccid, "teardown")
 				t.end(ccid, namedEndReason(f.Reason))
@@ -1543,8 +1749,22 @@ func (t *TalkLoop) spawnPipeline(ctx context.Context, call Instance, prompt, fil
 		fillerText:   fillerLine,
 		dispatchedAt: dispatchedAt,
 	}
+	// A8 (C-O3): every DIRECTOR dispatch stamps the per-call
+	// monotonically increasing turn_seq its inject frames carry — the
+	// stale-inject guard correlates a dispatch with its injects. On
+	// omni legs the loop ALSO stamps the user transcript row through
+	// the registered per-call sink BEFORE the LLM step (defect-B
+	// ordering: a turn cancelled mid-draft never loses the user row).
+	if t.deps.OmniLeg {
+		p.turnSeq = int(seq)
+		p.routed = "director"
+	}
 	t.cur = p
 	t.interruptMu.Unlock()
+
+	if t.deps.OmniLeg {
+		appendTurnRow(ctx, ccid, "user", prompt, "")
+	}
 
 	// Telemetry: the prompt actually dispatched a turn (non-speech finals
 	// never reach this point — the child-side guard drops them before the
@@ -1671,6 +1891,15 @@ func (t *TalkLoop) spawnPipeline(ctx context.Context, call Instance, prompt, fil
 		reply, err := t.deps.Turns.Run(turnCtx, t.deps.SessionFor(call), prompt)
 		if err != nil {
 			if turnCtx.Err() != nil {
+				// Omni director lane (A8 stale-inject guard): a reply
+				// the turn produced before/while the interrupt landed
+				// is still GENERATED text — the transcript must
+				// reflect what was generated even though nothing will
+				// be injected. blocking-style runners return the reply
+				// alongside a context error; append the stale row.
+				if t.deps.OmniLeg {
+					t.appendStaleAssistantRow(ccid, reply)
+				}
 				return // interrupt/teardown: the draft dies silently
 			}
 			t.log.Error("voice talk loop: employee turn failed", "ccid", ccid, "error", err)
@@ -1681,6 +1910,14 @@ func (t *TalkLoop) spawnPipeline(ctx context.Context, call Instance, prompt, fil
 		if strings.TrimSpace(reply) == "" {
 			close(p.checks)
 			return
+		}
+		// Omni director lane (A8): the draft was superseded while the
+		// turn ran — the checker below will drop every verdict unsaid,
+		// so the assistant row lands HERE, stamped omni-injected (the
+		// caller did not HEAR it; the transcript must reflect what was
+		// generated). The live path appends its row at the inject send.
+		if t.deps.OmniLeg && t.checkStale(p, turnCtx) {
+			t.appendStaleAssistantRow(ccid, reply)
 		}
 		// Per-phase model telemetry: keep the FULL raw reply on the draft
 		// so logTurnFinal can emit model_final with the exact text the
@@ -1805,6 +2042,19 @@ func (t *TalkLoop) spawnPipeline(ctx context.Context, call Instance, prompt, fil
 	}()
 }
 
+// appendStaleAssistantRow appends the A8 stale assistant row (source
+// omni-injected) for a reply the interrupt superseded. Runs on the
+// checker goroutine; nil-safe on an empty reply (nothing was generated).
+func (t *TalkLoop) appendStaleAssistantRow(ccid, reply string) {
+	if strings.TrimSpace(reply) == "" {
+		return
+	}
+	t.log.Info("voice talk loop: stale reply kept in transcript",
+		"ccid", ccid, "kind", "stale_inject_row",
+		"text_preview", previewPrompt(reply))
+	appendTurnRow(context.Background(), ccid, "assistant", reply, TranscriptSourceOmniInjected)
+}
+
 // playVerdict speaks one verdict: allowed sentences become say frames;
 // denied sentences are dropped (never enter a say frame); a fallback
 // verdict (check failure) speaks the C6 line. A stale verdict (older
@@ -1841,6 +2091,54 @@ func (t *TalkLoop) playVerdict(ccid string, vr verdict) {
 	}
 
 	if vr.allowed {
+		// Omni director lane (C-O3 + A8 stale-inject guard): the reply
+		// injects INSTEAD of saying, behind the SAME stale guard the
+		// cascade path gets from cancelPipeline — a pipeline the
+		// interrupt/supersede already cancelled (t.cur != p or the
+		// generation bumped) drops the inject UNSAID but STILL appends
+		// the assistant transcript row with source omni-injected (the
+		// caller did not HEAR it; the transcript must reflect what was
+		// generated). The whole-draft flag (ConnectSentences) is
+		// honored upstream by the checker, so the inject granularity
+		// matches the say granularity exactly (no double-injection).
+		if t.deps.OmniLeg {
+			stale := func() bool {
+				t.interruptMu.Lock()
+				defer t.interruptMu.Unlock()
+				return t.cur != p || t.gen != p.gen
+			}()
+			if stale {
+				t.log.Info("voice talk loop: stale inject dropped",
+					"ccid", ccid, "seq", p.seq, "kind", "inject_dropped",
+					"turn_seq", p.turnSeq, "text_preview", previewPrompt(vr.sentence))
+				// The assistant row still lands (C-O9/A8), stamped
+				// omni-injected: the caller did not HEAR it, the
+				// transcript must reflect what was generated.
+				appendTurnRow(context.Background(), ccid, "assistant", vr.sentence, TranscriptSourceOmniInjected)
+				return
+			}
+			err := t.sendInject(ccid, vr.sentence, p.turnSeq, vr.final)
+			if err != nil {
+				t.log.Warn("voice talk loop: inject send failed", "ccid", ccid, "error", err)
+			} else {
+				t.emitVoicePlay(ccid, p, vr.sentence)
+				t.sayProgress(ccid)
+			}
+			// C-O9: the loop owns the omni assistant row — the injected
+			// text rides the same registered sink the user row used, so
+			// both rows exist even when the turn runner does not append
+			// (the gate's bare doubles) and the wiring that adapts the
+			// binding runner dedupes via the sink contract (04/03).
+			appendTurnRow(context.Background(), ccid, "assistant", vr.sentence, TranscriptSourceOmniInjected)
+			t.interruptMu.Lock()
+			p.said++
+			p.replyWords += wordCount(vr.sentence)
+			if vr.final {
+				p.turnEnded = true
+			}
+			t.interruptMu.Unlock()
+			return
+		}
 		// Latch the filler BEFORE the synchronous socket write. The timer
 		// goroutine checks utteranceOut under interruptMu; if we set it only
 		// AFTER t.say + emitVoicePlay + sayProgress, the timer can win the

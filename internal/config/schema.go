@@ -5475,6 +5475,14 @@ func DefaultConfig() *Config {
 			// consumers may mutate without aliasing the default.
 			UnapprovedCallerAllowedTools: DefaultUnapprovedCallerAllowedTools(),
 			Local:                        LocalConfig{Enabled: false, BargeInRms: 3000},
+			// Omni director lane defaults (plan 20261128-voice-omni-leg,
+			// C-O2/A3): provider ships EMPTY so the zero-config daemon
+			// stays cascade (byte-identical legacy); inject mode
+			// paraphrase + router auto + 400 ms budget are the C-O1/C-O7
+			// contract defaults, inert while no omni leg exists.
+			OmniInjectMode:      "paraphrase",
+			OmniRouter:          "auto",
+			OmniRouterTimeoutMs: DefaultOmniRouterTimeoutMs,
 			Messaging: MessagingConfig{
 				Enabled: false, FromNumber: "", ProfileID: "", DLRWaitSeconds: 30,
 				AllowedNumbers: nil, // empty = all recipients (backward compatible)
@@ -6291,6 +6299,35 @@ type VoiceConfig struct {
 	// ContextWarmWindowMs overrides the partial-context-warm debounce
 	// window; 0 = resolve from turn_confirm_ms (legacy).
 	ContextWarmWindowMs int `json:"context_warm_window_ms" toml:"context_warm_window_ms"`
+
+	// ---- omni director lane (plan 20261128-voice-omni-leg, C-O2 + A2 +
+	// A3 + A6; all ADDITIVE: empty/zero = cascade = today's behavior
+	// byte-identically, the additive-knob convention) ----
+	// OmniProvider is the hosted realtime vendor for omni-leg calls
+	// ("" = cascade; "gemini" | "qwen"). Resolution mirrors the
+	// tts_voice chain (employee_leg row > global; voice.ResolveOmni).
+	OmniProvider string `json:"omni_provider" toml:"omni_provider"`
+	// OmniModel is the hosted model id the omni session dials (vendor
+	// ids are FROZEN-BY-RESEARCH per vendor; the config carries it
+	// verbatim).
+	OmniModel string `json:"omni_model" toml:"omni_model"`
+	// OmniInjectMode is the default C-O1 inject mode for DIRECTOR
+	// replies ("paraphrase" | "verbatim"; default paraphrase when
+	// omni_provider is set). Per-employee override:
+	// employee_leg[].omni_inject_mode; per-turn override: the loop's
+	// named-parameter seam (voice.ResolveOmniMode).
+	OmniInjectMode string `json:"omni_inject_mode" toml:"omni_inject_mode"`
+	// OmniVoice is the preset or clone voice id for the hosted session
+	// (clone per the Q-O1 gate).
+	OmniVoice string `json:"omni_voice" toml:"omni_voice"`
+	// OmniRouter is the C-O7 router policy (A3): "native" (hosted model
+	// keeps the floor; no loop run) | "director" (every turn runs the
+	// employee loop — pre-amendment behavior) | "auto" (classifier
+	// first, fail-open to native). Default "auto".
+	OmniRouter string `json:"omni_router" toml:"omni_router"`
+	// OmniRouterTimeoutMs is the C-O7 classifier budget in ms (default
+	// 400; non-positive clamps to the default at the load boundary).
+	OmniRouterTimeoutMs int `json:"omni_router_timeout_ms" toml:"omni_router_timeout_ms"`
 }
 
 // DefaultUnapprovedCallerAllowedTools is the [voice]
@@ -6401,6 +6438,61 @@ func NormalizeVoiceAcousticDefaults(v *VoiceConfig) {
 			e.SilenceHangupAfterSeconds = &zero
 		}
 	}
+}
+
+// DefaultOmniRouterTimeoutMs is the C-O7 classifier budget default
+// (plan 20261128-voice-omni-leg A3: 400 ms; non-positive values clamp
+// to it at the load boundary).
+const DefaultOmniRouterTimeoutMs = 400
+
+// NormalizeVoiceOmniDefaults clamps invalid [voice] omni values at the
+// load boundary (plan 20261128-voice-omni-leg, C-O2/A3 posture — the
+// NormalizeVoiceAcousticDefaults clamp style): a non-positive
+// omni_router_timeout_ms falls back to DefaultOmniRouterTimeoutMs
+// (zero/absent = default, the additive-knob convention), globally and
+// on every employee_leg row pointer. Enum validation (unknown
+// omni_router / omni_inject_mode) is a load ERROR, not a clamp — see
+// ValidateVoiceOmni.
+func NormalizeVoiceOmniDefaults(v *VoiceConfig) {
+	if v.OmniRouterTimeoutMs <= 0 {
+		v.OmniRouterTimeoutMs = DefaultOmniRouterTimeoutMs
+	}
+	for i := range v.EmployeeLeg {
+		e := &v.EmployeeLeg[i]
+		if e.OmniRouterTimeoutMs != nil && *e.OmniRouterTimeoutMs < 0 {
+			zero := 0
+			e.OmniRouterTimeoutMs = &zero
+		}
+	}
+}
+
+// ValidateVoiceOmni rejects unknown omni enum values at the load
+// boundary (C-O1 inject mode + C-O7 router enum posture — an unknown
+// value errors the load rather than silently mis-routing a live call).
+// Empty values are legal at every level ("" = inherit/default/cascade).
+func ValidateVoiceOmni(v *VoiceConfig) error {
+	validMode := func(s string) bool {
+		return s == "" || s == "paraphrase" || s == "verbatim"
+	}
+	validRouter := func(s string) bool {
+		return s == "" || s == "native" || s == "director" || s == "auto"
+	}
+	if !validRouter(v.OmniRouter) {
+		return fmt.Errorf("voice config: omni_router %q is invalid (want native|director|auto)", v.OmniRouter)
+	}
+	if !validMode(v.OmniInjectMode) {
+		return fmt.Errorf("voice config: omni_inject_mode %q is invalid (want paraphrase|verbatim)", v.OmniInjectMode)
+	}
+	for i := range v.EmployeeLeg {
+		e := &v.EmployeeLeg[i]
+		if !validRouter(e.OmniRouter) {
+			return fmt.Errorf("voice config: employee_leg[%d] omni_router %q is invalid (want native|director|auto)", i, e.OmniRouter)
+		}
+		if !validMode(e.OmniInjectMode) {
+			return fmt.Errorf("voice config: employee_leg[%d] omni_inject_mode %q is invalid (want paraphrase|verbatim)", i, e.OmniInjectMode)
+		}
+	}
+	return nil
 }
 
 // MessagingConfig holds the Telnyx SMS messaging settings
@@ -6564,6 +6656,24 @@ type EmployeeLegConfig struct {
 	// BackchannelSoften: per-row override of voice.backchannel_soften
 	// (#130 leaf 02 consumes the resolved value via voice.BackchannelSoftenFor).
 	BackchannelSoften *bool `json:"backchannel_soften" toml:"backchannel_soften"`
+	// ---- Per-employee omni controls (plan 20261128-voice-omni-leg,
+	// C-O2/A3; tri-state pointers, the TurnConfirmMs *int precedent) ----
+	// OmniInjectMode: this employee's C-O1 inject mode (row non-empty
+	// wins over the global voice.omni_inject_mode; resolved by
+	// voice.ResolveOmni / voice.ResolveOmniMode).
+	OmniInjectMode string `json:"omni_inject_mode" toml:"omni_inject_mode"`
+	// OmniProvider / OmniModel / OmniVoice: per-row hosted-leg selectors
+	// (row > global, the tts_voice chain).
+	OmniProvider string `json:"omni_provider" toml:"omni_provider"`
+	OmniModel    string `json:"omni_model"    toml:"omni_model"`
+	OmniVoice    string `json:"omni_voice"    toml:"omni_voice"`
+	// OmniRouter: per-row C-O7 router policy ("" inherits the global;
+	// a set value must be one of native|director|auto — validated at
+	// the load boundary).
+	OmniRouter string `json:"omni_router" toml:"omni_router"`
+	// OmniRouterTimeoutMs: per-row classifier budget (tri-state: nil
+	// inherits the global; an explicit 0 is a real value).
+	OmniRouterTimeoutMs *int `json:"omni_router_timeout_ms" toml:"omni_router_timeout_ms"`
 }
 
 // ContactConfig configures the employee contact chain ([contact],
