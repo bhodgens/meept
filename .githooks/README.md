@@ -37,10 +37,10 @@ Entry point that runs 22 checks. Since the gates-speedup change the chain
 dispatches INDEPENDENTLY: checks 1-15, 17-22 run CONCURRENTLY (bash
 background jobs, capped at `MEEPT_HOOKS_PARALLEL` slots, default 6), each
 writing its own output file, and every gate's full output is replayed in
-`[n/22]` numbered order after the join, so the transcript still reads like
+`[n/23]` numbered order after the join, so the transcript still reads like
 the old serial chain. Check 16 (`pre-commit-feature-docs`) is the only
 gate that can PROMPT the user (aider y/n) — it runs serially AFTER the
-parallel join with the real TTY. Check [0/22] (`pre-commit-worktreecfg`)
+parallel join with the real TTY. Check [0/23] (`pre-commit-worktreecfg`)
 stays the serial pre-flight. Any blocking gate failing => exit 1 (gates
 14/15 are report-only and never block). Escape hatches unchanged:
 `--no-verify`, and `MEEPT_PARALLEL_HOOKS=0` restores the old strictly
@@ -64,7 +64,7 @@ blobs via `git show :path` / the index and need no tree. If the snapshot
 cannot be built the dispatcher prints a loud WARN and falls back to
 working-tree mode — the mechanism itself never blocks a commit.
 
-The numbers below are the `[n/22]` labels `.githooks/pre-commit` prints:
+The numbers below are the `[n/23]` labels `.githooks/pre-commit` prints:
 
 | # | Hook | Purpose | Mode |
 |---|------|---------|------|
@@ -658,8 +658,8 @@ Guards the `devbuild` voice-child install line in the `Makefile`
 (`@install -m 755 $(VOICE) $(BINDIR)/meept-voice`, added by dd69ae3a).
 No Go/shell test reads that line, so without this hook its removal would be
 silent. Pure grep, read-only, no toolchain. Run it directly for a verdict:
-`.githooks/pre-commit-devbuild-install-pin`. Standalone gate — not yet
-registered in the main `pre-commit` dispatch chain (see "Adding new hooks").
+`.githooks/pre-commit-devbuild-install-pin`. Registered as entry 23 in the
+main `pre-commit` dispatch chain (blocking, no snapshot).
 
 ## Skipping Hooks
 
@@ -792,14 +792,12 @@ extract_feature_name() {
 3. Register in the main `pre-commit` chain. Hooks are NOT auto-discovered —
    `pre-commit` runs an explicit `ENTRIES` list (`idx|name|blocking|snapshot|label`)
    passed to `pre-commit-dispatch-lib`. Add one line to `ENTRIES` (e.g.
-   `23|pre-commit-new-hook|1|0|Checking new hook...`) and bump the `[n/22]`
+   `23|pre-commit-new-hook|1|0|Checking new hook...`) and bump the `[n/23]`
    denominator in `pre-commit` + `pre-commit-dispatch-lib`.
 4. Update this README
 
-   Concrete pending registration: `pre-commit-devbuild-install-pin` exists but
-   is not yet in `ENTRIES`. Wire it with
-   `23|pre-commit-devbuild-install-pin|1|0|Pinning devbuild voice install line...`
-   (blocking=1, no snapshot — it reads the working-tree Makefile).
+   `pre-commit-devbuild-install-pin` is registered as entry 23
+   (`blocking=1`, `snapshot=0` — it reads the working-tree Makefile).
 
 ---
 
