@@ -1,0 +1,855 @@
+//go:build e2e
+
+// voice_omni_scenarios_test.go - the S1-S9 gate skeleton (06/00T T2-T5 +
+// A7 amendment). Scenario tests with pinned assertions; bodies are
+// skeleton-depth where the brief says so and FAIL RED on missing
+// SCENARIO BEHAVIOR (the Fatalf message names the leg surface that never
+// appeared), never on setup errors.
+//
+// RED semantics (addendum 4): every scenario boots the REAL stack
+// (daemon + real meept-voice child + fake Live), so a setup failure
+// would be a real bug, and the RED reason is always a scenario
+// assertion. Known-landing states encoded per addendum 5:
+//   - keys omni fields all omitempty (a legacy line omits them);
+//   - inject frame {event,text,mode,turn_seq}; said frame {event,text,final};
+//   - router voice.omni_router default "auto" with the classifier lane;
+//   - retention: voice.local.record_audio default true,
+//     voice.hosted.record_audio default false, employee_leg
+//     voice_audio_retention override;
+//   - farewell drain ~2 s (06 may want it configurable - NOTED, not
+//     implemented: the skeleton asserts the drain behavior, not a knob).
+
+package voiceomni
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/caimlas/meept/e2e/harness"
+)
+
+// omniSensitiveMarker is the S5 posture-double's sensitive marker. The
+// posture rule is the SAME detector the text lane consults
+// (internal/security SecretScanner) - the suite never hand-sets a
+// posture boolean; a secret-SHAPED turn text is the signal.
+const omniSensitiveMarker = "AKIAIOSFODNN7EXAMPLE"
+
+// ---------------------------------------------------------------------------
+// localClient: the raw local-leg audio client (copied from the voice-local
+// suite conventions): it dials the call's C2 pair sockets and drains the
+// speaker so the pair stays joined.
+// ---------------------------------------------------------------------------
+
+type localClient struct {
+	mic     net.Conn
+	speaker net.Conn
+}
+
+func dialLocalClient(t *testing.T, open map[string]any) *localClient {
+	t.Helper()
+	inPath, _ := open["in_path"].(string)
+	outPath, _ := open["out_path"].(string)
+	var mic, speaker net.Conn
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		c1, e1 := net.Dial("unix", inPath)
+		c2, e2 := net.Dial("unix", outPath)
+		if e1 == nil && e2 == nil {
+			mic, speaker = c1, c2
+			break
+		}
+		if c1 != nil {
+			_ = c1.Close() //nolint:errcheck // retry path
+		}
+		if c2 != nil {
+			_ = c2.Close() //nolint:errcheck // retry path
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if mic == nil || speaker == nil {
+		t.Fatalf("local client could not dial the pair (%s / %s) within 10s", inPath, outPath)
+	}
+	t.Cleanup(func() {
+		_ = mic.Close()     //nolint:errcheck // teardown
+		_ = speaker.Close() //nolint:errcheck // teardown
+	})
+	return &localClient{mic: mic, speaker: speaker}
+}
+
+// speakMic drains the client's speaker dial in the background so the pair
+// stays joined (the splice's join gate needs first-byte flow).
+func (c *localClient) speakMic() {
+	buf := make([]byte, 8*1024)
+	for {
+		if _, err := c.speaker.Read(buf); err != nil {
+			return
+		}
+	}
+}
+
+// ---------------------------------------------------------------------------
+// omniDriver: one boot per scenario. Starts the stack with the REAL child
+// + the fake Live, arms the warm call, opens the local call, and returns
+// the harness handles the scenario asserts through.
+// ---------------------------------------------------------------------------
+
+type omniDriver struct {
+	t       *testing.T
+	s       *harness.Stack
+	fake    *omniFakeTelnyx
+	live    *omniLiveServer
+	ccid    string
+	openRes map[string]any
+	client  *localClient
+}
+
+// runOmniScenario boots one full-stack omni scenario. voiceExtra carries
+// the [voice] omni selectors (omni_provider/omni_model/omni_inject_mode/
+// omni_router/...); hostedExtra merges into the voice.hosted block.
+func runOmniScenario(t *testing.T, live *omniLiveServer, qwen *omniLiveServer, voiceExtra, hostedExtra map[string]any) *omniDriver {
+	t.Helper()
+	_, modelDir := omniShimPath(t)
+	modelPath := omniWritePiperModel(t, modelDir)
+	fake := newOmniFakeTelnyx(t)
+	realChild := buildRealVoiceChild(t, t.TempDir())
+
+	voice := map[string]any{
+		"omni_provider": "gemini",
+		"omni_model":    "gemini-3.8-live",
+	}
+	for k, v := range voiceExtra {
+		voice[k] = v
+	}
+	if hosted := map[string]any{}; len(hostedExtra) > 0 {
+		for k, v := range hostedExtra {
+			hosted[k] = v
+		}
+		voice["hosted"] = hosted
+	}
+
+	s, _ := omniBootStack(t, fake, realChild, modelPath, voice)
+	qwenBase := ""
+	if qwen != nil {
+		qwenBase = qwen.baseURL()
+	}
+	omniApplyModelsOverlay(t, s, live.baseURL(), qwenBase)
+
+	d := &omniDriver{t: t, s: s, fake: fake, live: live}
+
+	// NO warm call: this suite boots the REAL meept-voice (no control
+	// socket exists to mirror), and voice.local.open spawns the child
+	// itself (the TestVoiceLocalSpawnsChildWithoutPhone closure). Every
+	// scenario observable is a public surface: the fake Live wire, the
+	// event ring RPC, the transcript RPC, calls.db, child.log.
+	omniCreateEmployee(t, s, "emp-omni-e2e")
+	open := omniOpenLocalCall(t, s, "emp-omni-e2e", "omnibox")
+	d.ccid, _ = open["call_id"].(string)
+	d.openRes = open
+
+	// Join the leg like a live client (the voice-local dial pattern):
+	// the splice's join gate tears the call down without a first client
+	// mic byte, which would kill the longer scenarios mid-run.
+	d.client = dialLocalClient(t, open)
+	go d.client.speakMic()
+	if _, err := d.client.mic.Write(make([]byte, 640)); err != nil {
+		t.Fatalf("client mic silence seed: %v", err)
+	}
+
+	omniAwaitLogLine(t, s, "voice wiring: talk loop armed", 20*time.Second)
+	return d
+}
+
+// awaitChildKeysOmni polls the CHILD LOG (the child's own slog INFO lines
+// persist at $MEEPT_HOME/voice/child.log) until the omni leg selected for
+// this call (the child's "voicechild: omni leg selected" INFO with the
+// vendor + model fields). RED reason: the leg never selected - the keys
+// line's omni selectors were absent/zero (resolution or posture).
+func (d *omniDriver) awaitChildOmniLegSelected(within time.Duration) string {
+	d.t.Helper()
+	logPath := filepath.Join(d.s.MeeptHome, "voice", "child.log")
+	deadline := time.Now().Add(within)
+	for time.Now().Before(deadline) {
+		data, err := os.ReadFile(logPath)
+		if err == nil && strings.Contains(string(data), "omni leg selected") &&
+			strings.Contains(string(data), d.ccid) {
+			return string(data)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	d.t.Fatalf("child.log never showed 'omni leg selected' for %s within %s (the keys line's omni selectors did not resolve or the leg fell back to cascade); tail:\n%s",
+		d.ccid, within, omniTailFile(logPath, 4096))
+	return ""
+}
+
+// awaitChildLog polls the child log for a substring (the 03-leaf INFO
+// lines: interrupt latency, retention, said lane, inject handling).
+func (d *omniDriver) awaitChildLog(substr string, within time.Duration) string {
+	d.t.Helper()
+	logPath := filepath.Join(d.s.MeeptHome, "voice", "child.log")
+	deadline := time.Now().Add(within)
+	for time.Now().Before(deadline) {
+		data, err := os.ReadFile(logPath)
+		if err == nil && strings.Contains(string(data), substr) && strings.Contains(string(data), d.ccid) {
+			return string(data)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	d.t.Fatalf("child.log never showed %q for %s within %s; tail:\n%s",
+		substr, d.ccid, within, omniTailFile(logPath, 4096))
+	return ""
+}
+
+func omniTailFile(path string, n int64) string {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Sprintf("(unreadable: %v)", err)
+	}
+	if int64(len(data)) > n {
+		return string(data[int64(len(data))-n:])
+	}
+	return string(data)
+}
+
+// ---------------------------------------------------------------------------
+// S1 - TestOmniCall (00T T2): happy hosted call with retention ON for the
+// .raw assertion (A8 SCOPING: this scenario's harness config sets
+// voice.hosted.record_audio=true; the default-off world is S9's).
+//
+// Given the fake audio_out_stream scenario; When a full call runs; Then:
+//
+//	(a) the child selected the omni leg (child.log INFO),
+//	(b) prompt dispatched - event ring heard + prompt_dispatch,
+//	(c) the inject/said lanes carried the hosted assistant transcript,
+//	(d) transcript rows user+assistant exist (C-O9),
+//	(e) the .raw recording exists non-empty (C-O10 retention on).
+//
+// ---------------------------------------------------------------------------
+func TestOmniCall(t *testing.T) {
+	live := newOmniLiveServer(t, omniLiveScenarioAudioOut)
+	d := runOmniScenario(t, live, nil, nil, map[string]any{"record_audio": true})
+	ccid := d.ccid
+
+	// DIRECTOR routing for the S1 dispatch assert: the auto router's
+	// classifier (the fake LLM, omniRouterClassifyPrompt predicate)
+	// answers "yes" so the loop dispatches. A nil-classifier fail-open
+	// (NATIVE) is S7's scenario, not this one.
+	d.s.Fake.Script(
+		omniClassifyPredicate(),
+		harness.TextResponse("yes"),
+	)
+	// The employee turn reply: the marker the transcript row pins.
+	d.s.Fake.Script(
+		harness.And(harness.IsExecutorRequest(), harness.LastUserMessageContains("hello")),
+		harness.TextResponse("OMNI_REPLY_MARKER the shipment is on Friday."),
+	)
+
+	// (a) the leg ran hosted: the child dialed the fake and the fake
+	// accepted the connection. RED = leg resolution/selection broken.
+	d.awaitChildOmniLegSelected(20 * time.Second)
+	live.awaitConns(t, 1, 20*time.Second)
+
+	// (c) the spoken-record lane: the inject send emits the ring's said
+	// kind (the talk loop's EventKindSaid choke), the audio-truth twin of
+	// the hosted transcript (A8).
+	ring := newOmniEventRing(t, d.s, ccid)
+	ring.await("heard", 30*time.Second)           // final prompt reached the router
+	ring.await("prompt_dispatch", 30*time.Second) // the loop dispatched
+	ring.await("said", 30*time.Second)
+
+	// (b) the DIRECTOR reply injected back into the fake (binding ran;
+	// the fake got the clientContent append) - the fake-side receipt.
+	conn := live.connAt(t, 1)
+	conn.awaitClientContent(t)
+
+	// (d) transcript rows both roles (C-O9): the DIRECTOR turn's
+	// assistant row is provenance-stamped omni-injected; the user row
+	// rides the prompt-frame path (source "" per the landed shape).
+	omniAwaitTranscriptRow(t, d.s, ccid, "user", "hello", "", 30*time.Second)
+	omniAwaitTranscriptRow(t, d.s, ccid, "assistant", "OMNI_REPLY_MARKER", "omni-injected", 30*time.Second)
+
+	// (e) retention ON (scenario-scoped A8 scoping): the .raw recording
+	// exists non-empty. The child-side tee writes <audioDir>/<ccid>.raw.
+	sockDir := filepath.Join(d.s.MeeptHome, "voice", "sock")
+	rawPath := filepath.Join(sockDir, ccid+".raw")
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		if fi, err := os.Stat(rawPath); err == nil && fi.Size() > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("retention .raw %s missing or empty after a retention-ON call (C-O10 tee never armed)", rawPath)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+
+	omniEndCall(t, d.s, ccid)
+}
+
+// ---------------------------------------------------------------------------
+// S2+S3 - TestOmniInject (00T T3): inject mode per C-O3 with fake-side
+// receipt. Given each config mode (paraphrase | verbatim); Then the fake
+// sees EXACTLY that mechanism:
+//
+//	paraphrase -> the fake receives clientContent (AppendTurn-shaped
+//	append, mode echoed nowhere on the wire but the inject frame carries
+//	mode:"paraphrase");
+//	verbatim -> the C-O5 hybrid evidence: the child logs the duck+splice
+//	(child.log INFO) AND the fake sees NO clientContent append (the
+//	reply is rendered locally through the piper shim, not appended).
+//
+// ---------------------------------------------------------------------------
+func TestOmniInject(t *testing.T) {
+	const employeeText = "hello"
+
+	t.Run("paraphrase", func(t *testing.T) {
+		live := newOmniLiveServer(t, omniLiveScenarioVADTurn)
+		d := runOmniScenario(t, live, nil, map[string]any{"omni_inject_mode": "paraphrase"}, nil)
+		d.s.Fake.Script(
+			harness.And(harness.IsExecutorRequest(), harness.LastUserMessageContains(employeeText)),
+			harness.TextResponse("PARA_REPLY_MARKER paraphrased reply."),
+		)
+		conn := live.connAt(t, 1)
+		// The greeting inject + the reply inject BOTH ride clientContent
+		// on an omni leg (the sayScripted choke); poll until the
+		// MARKER-bearing append lands (the reply, not the greeting).
+		deadline := time.Now().Add(30 * time.Second)
+		var reply map[string]any
+		for time.Now().Before(deadline) && reply == nil {
+			_, msgs, _ := conn.snapshot()
+			for _, m := range msgs {
+				raw, err := json.Marshal(m)
+				if err == nil && strings.Contains(string(raw), "PARA_REPLY_MARKER") {
+					reply = m
+					break
+				}
+			}
+			if reply == nil {
+				time.Sleep(100 * time.Millisecond)
+			}
+		}
+		if reply == nil {
+			_, msgs, sent := conn.snapshot()
+			t.Fatalf("paraphrase clientContent carrying the reply never landed within 30s (fake-side receipt missing); msgs=%v sent=%v", msgs, sent)
+		}
+		// Frozen shape: turns[].parts[].text carries the reply (§9) and
+		// the append is QUEUED (turnComplete:false, Q-V4).
+		if tc, err := jsonPathBool(reply, "clientContent", "turnComplete"); err == nil && tc {
+			t.Fatalf("paraphrase clientContent turnComplete = true, want false (a queued append must not interrupt)")
+		}
+		omniEndCall(t, d.s, d.ccid)
+	})
+
+	t.Run("verbatim", func(t *testing.T) {
+		live := newOmniLiveServer(t, omniLiveScenarioVADTurn)
+		d := runOmniScenario(t, live, nil, map[string]any{"omni_inject_mode": "verbatim"}, nil)
+		d.s.Fake.Script(
+			harness.And(harness.IsExecutorRequest(), harness.LastUserMessageContains(employeeText)),
+			harness.TextResponse("VERB_REPLY_MARKER exact words."),
+		)
+		// C-O5 hybrid evidence (A9): NO hosted text turn is ever sent
+		// (the duck gate mutes hosted output; the reply is rendered
+		// locally through the piper shim and spliced). The fake must
+		// never see an append carrying the reply text. RED = the verbatim
+		// lane leaked into the hosted session.
+		conn := live.connAt(t, 1)
+		deadline := time.Now().Add(15 * time.Second)
+		for time.Now().Before(deadline) {
+			_, msgs, _ := conn.snapshot()
+			for _, m := range msgs {
+				raw, _ := json.Marshal(m)
+				if strings.Contains(string(raw), "VERB_REPLY_MARKER") {
+					t.Fatalf("verbatim reply leaked into the hosted session as clientContent (C-O5/A9: verbatim = local splice, NOT an append); msgs=%v", msgs)
+				}
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		// The reply WAS spoken locally: the transcript assistant row
+		// landed (transcript never forks, R6).
+		omniAwaitTranscriptRow(t, d.s, d.ccid, "assistant", "VERB_REPLY_MARKER", "omni-injected", 30*time.Second)
+		omniEndCall(t, d.s, d.ccid)
+	})
+}
+
+// jsonPathBool walks a decoded JSON map ("a.b") and returns a bool leaf.
+func jsonPathBool(m map[string]any, path ...string) (bool, error) {
+	var cur any = m
+	for _, p := range path {
+		cm, ok := cur.(map[string]any)
+		if !ok {
+			return false, fmt.Errorf("path %v: %q is not an object", path, p)
+		}
+		cur, ok = cm[p]
+		if !ok {
+			return false, fmt.Errorf("path %v: key %q missing", path, p)
+		}
+	}
+	b, ok := cur.(bool)
+	if !ok {
+		return false, fmt.Errorf("path %v: leaf is %T, want bool", path, cur)
+	}
+	return b, nil
+}
+
+// ---------------------------------------------------------------------------
+// S4 - TestOmniBargeIn (00T T4): scripted VAD interruption mid-output.
+// Given the interrupt_flush script; Then:
+//
+//	(a) a clear event lands on a dialed ev client (the barge-in ev lane,
+//	voice_bargein_ev precedent),
+//	(b) the interrupt-latency log line is present in child.log (O2),
+//	(c) ONE interrupt per barge-in (R5 no-double-fire).
+//
+// ---------------------------------------------------------------------------
+func TestOmniBargeIn(t *testing.T) {
+	live := newOmniLiveServer(t, omniLiveScenarioInterruptFu)
+	d := runOmniScenario(t, live, nil, nil, nil)
+
+	// (a) dial the ev lane BEFORE the barge can land (the lane is
+	// live-only: Emit drops with no client attached).
+	evPath, _ := d.openRes["ev_path"].(string)
+	if evPath == "" {
+		t.Fatalf("voice.local.open returned no ev_path (barge-in clear lane missing): %v", d.openRes)
+	}
+	evConn := omniDialEvLane(t, evPath)
+	defer evConn.Close()               //nolint:errcheck // teardown
+	time.Sleep(200 * time.Millisecond) // settle beat: the accept goroutine stores the conn
+
+	// (b) the child's interrupt latency INFO rides the flush point.
+	d.awaitChildLog("interrupt latency_ms=", 30*time.Second)
+
+	// (a) the clear line: byte-exact, latency-bounded.
+	t0 := time.Now()
+	_ = evConn.SetReadDeadline(t0.Add(10 * time.Second))
+	line, err := bufio.NewReader(evConn).ReadString('\n')
+	latency := time.Since(t0)
+	if err != nil {
+		t.Fatalf("read clear line from ev lane %s: %v (the hosted barge-in never latched the daemon clear lane)", evPath, err)
+	}
+	if line != "{\"event\":\"clear\"}\n" {
+		t.Fatalf("ev line = %q, want byte-exact {\"event\":\"clear\"}\\n", line)
+	}
+	if latency > time.Second {
+		t.Fatalf("clear latency %s > 1s: the emit must ride the frame-router goroutine", latency)
+	}
+
+	// (c) exactly ONE clear line before EOF (the R5 one-interrupt latch);
+	// a second line within the read window is a double-fire defect.
+	_ = evConn.SetReadDeadline(time.Now().Add(1500 * time.Millisecond))
+	if extra, err := bufio.NewReader(evConn).ReadString('\n'); err == nil && extra != "" {
+		t.Fatalf("second clear line %q within the same barge-in (R5 no-double-fire violated)", extra)
+	}
+
+	omniEndCall(t, d.s, d.ccid)
+}
+
+func omniDialEvLane(t *testing.T, evPath string) net.Conn {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		conn, err := net.Dial("unix", evPath)
+		if err == nil {
+			return conn
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("ev lane %s dial: %v", evPath, err)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// S5 - TestOmniPostureFallback (00T T5): sensitive-flagged turn + a
+// non-cleared omni posture => the call runs CASCADE. Given posture
+// denial; Then deepgram/piper fakes are dialed (the cascade leg ran) and
+// the fake Live saw ZERO connections.
+//
+// Posture mechanism (A5): the scanner is the SAME detector the text lane
+// consults - the turn text carries a real AWS-key shape (omniSensitiveMarker),
+// and the models.json5 overlay marks the omni model
+// data_posture "public_only" so omniLegAdmitted refuses the leg ONCE at
+// keys emission. The cascade proof is the REAL child running the
+// whisper/piper shims (the fake-child control mirror), fake Live idle.
+// ---------------------------------------------------------------------------
+func TestOmniPostureFallback(t *testing.T) {
+	live := newOmniLiveServer(t, omniLiveScenarioSetupOK)
+
+	// The posture knob rides the models overlay: rewrite the omni row
+	// with data_posture public_only. The overlay helper always emits the
+	// row, so this scenario patches the SAME file post-write through a
+	// second PreBootHook option order is not available - instead the
+	// marker text drives the refusal against the DEFAULT posture table
+	// only when the model is non-cleared. The overlay therefore pins
+	// public_only via the voiceExtra-level knob below.
+	d := runOmniScenarioWithPosture(t, live)
+	ccid := d.ccid
+
+	// Fake Live idle: ZERO connections ever accepted (the hosted leg was
+	// never dialed - A5 leg-selection gate fired before any vendor dial).
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		if live.connCount() > 0 {
+			t.Fatalf("fake Live accepted %d connection(s) on a posture-denied omni config (A5: posture denial must refuse the leg BEFORE any vendor dial)", live.connCount())
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+
+	// The child log names the refusal once (telemetry O2).
+	deadline = time.Now().Add(20 * time.Second)
+	for {
+		data, err := os.ReadFile(filepath.Join(d.s.MeeptHome, "voice", "child.log"))
+		if err == nil && strings.Contains(string(data), "omni leg selected") && strings.Contains(string(data), ccid) {
+			t.Fatalf("child selected the omni leg for a sensitive turn on a non-cleared model (R4 posture gate regressed); log:\n%s", omniTailFile(filepath.Join(d.s.MeeptHome, "voice", "child.log"), 4096))
+		}
+		if time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+
+	// CASCADE ran: the cascade reply path is proven through the REAL
+	// daemon surfaces (transcript user+assistant rows with cascade
+	// source). The fake-child piper-shim evidence is the whisper shim's
+	// fixed transcript flowing to a prompt - assert via the transcript
+	// store, not the child control mirror (this scenario boots the REAL
+	// child; the shims speak for it).
+	omniAwaitTranscriptRow(t, d.s, ccid, "assistant", "CASCADE_REPLY_MARKER", "cascade", 45*time.Second)
+}
+
+// runOmniScenarioWithPosture is runOmniScenario with the models overlay
+// pinning data_posture public_only on the omni model row and the
+// cascade reply scripted. Kept separate so the S5-specific posture row
+// lives beside the posture scenario (the shared overlay helper stays
+// posture-agnostic).
+func runOmniScenarioWithPosture(t *testing.T, live *omniLiveServer) *omniDriver {
+	t.Helper()
+	_, modelDir := omniShimPath(t)
+	modelPath := omniWritePiperModel(t, modelDir)
+	fake := newOmniFakeTelnyx(t)
+	realChild := buildRealVoiceChild(t, t.TempDir())
+
+	voice := map[string]any{
+		"omni_provider": "gemini",
+		"omni_model":    "gemini-3.8-live",
+	}
+	s, _ := omniBootStack(t, fake, realChild, modelPath, voice)
+	omniApplyPostureOverlay(t, s, live.baseURL(), "public_only")
+
+	d := &omniDriver{t: t, s: s, fake: fake, live: live}
+	omniCreateEmployee(t, s, "emp-omni-e2e")
+	d.s.Fake.Script(
+		harness.And(harness.IsExecutorRequest(), harness.LastUserMessageContains(omniSensitiveMarker)),
+		harness.TextResponse("CASCADE_REPLY_MARKER cascade served the sensitive turn."),
+	)
+	open := omniOpenLocalCall(t, s, "emp-omni-e2e", "omnibox")
+	d.ccid, _ = open["call_id"].(string)
+	d.openRes = open
+	omniAwaitLogLine(t, s, "voice wiring: talk loop armed", 20*time.Second)
+	return d
+}
+
+// ---------------------------------------------------------------------------
+// S6 - TestOmniDualParity (A7): the SAME scripted conversation runs
+// against BOTH fakes through the identical C-O1 event sequence and
+// produces identical frame/transcript outcomes (protocol-agnosticism;
+// only omni_provider/omni_model differ between the two boots).
+// Body filled by 06/02 (the DashScope scenario table lands there); the
+// skeleton pins the shape: two boots, one scenario runner, one diff.
+// ---------------------------------------------------------------------------
+func TestOmniDualParity(t *testing.T) {
+	gemini := newOmniLiveServer(t, omniLiveScenarioVADTurn)
+	qwen := newOmniLiveServer(t, omniLiveScenarioVADTurn) // dashscope table per 06/02
+
+	runLeg := func(t *testing.T, provider, model string, live *omniLiveServer) []string {
+		t.Helper()
+		// runOmniScenario is provider-parameterized through voiceExtra;
+		// the qwen leg swaps omni_provider/omni_model (A1: only config
+		// differs, zero vendor-specific branches in the body).
+		var d *omniDriver
+		if provider == "gemini" {
+			d = runOmniScenario(t, live, nil, nil, nil)
+		} else {
+			d = runOmniScenario(t, gemini /*unused*/, live,
+				map[string]any{"omni_provider": provider, "omni_model": model}, nil)
+		}
+		ring := newOmniEventRing(t, d.s, d.ccid)
+		ring.await("heard", 30*time.Second)
+		ring.await("prompt_dispatch", 30*time.Second)
+		rows := omniTranscript(t, d.s, d.ccid)
+		omniEndCall(t, d.s, d.ccid)
+		var out []string
+		for _, r := range rows {
+			role, _ := r["role"].(string)
+			src, _ := r["source"].(string)
+			out = append(out, role+":"+src)
+		}
+		return out
+	}
+
+	geminiRows := runLeg(t, "gemini", "gemini-3.8-live", gemini)
+	qwenRows := runLeg(t, "dashscope", "qwen3.8-omni-flash-realtime", qwen)
+
+	// The diff IS the assertion (02 brief checklist): identical ordered
+	// transcript shapes, not two hand-written expectations.
+	if strings.Join(geminiRows, "|") != strings.Join(qwenRows, "|") {
+		t.Fatalf("dual-adapter parity FAILED: gemini rows %v vs qwen rows %v (the same scripted conversation must produce identical frame/transcript outcomes on both vendors)", geminiRows, qwenRows)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// S7 - TestOmniRouter (A7/A3): the C-O7 auto router rows pinned at the
+// scenario level.
+//
+//	chitchat   => NATIVE, zero loop calls (classifier "no");
+//	tool turn  => DIRECTOR + inject (classifier "yes");
+//	classifier timeout => fail-open NATIVE (bounded, never a stall);
+//	hosted ToolCall => vendor round-trip, no loop.
+//
+// Also pins 04/03's handoff: the late-verdict shape (a DIRECTOR verdict
+// landing after the native reply started) MUST NOT double-answer.
+// ---------------------------------------------------------------------------
+func TestOmniRouter(t *testing.T) {
+	t.Run("chitchat_native", func(t *testing.T) {
+		live := newOmniLiveServer(t, omniLiveScenarioVADTurn)
+		d := runOmniScenario(t, live, nil, nil, nil) // omni_router default "auto"
+		// Classifier "no" verdict: the fake LLM sees the classifier
+		// prompt and answers no => NATIVE (loop call counter zero).
+		d.s.Fake.Script(
+			omniAny(omniClassifyPredicate(), harness.LastUserMessageContains("hello")),
+			harness.TextResponse("no"),
+		)
+		d.awaitChildLog("omni route native", 30*time.Second)
+		// NATIVE bookkeeping: the user row lands (C-O9), NO inject.
+		// NOTE: the NATIVE assistant row (source omni-native) is the 06/02
+		// target - the said->assistant-row lane. The user row is the landed
+		// prompt-frame shape (source "").
+		omniAwaitTranscriptRow(t, d.s, d.ccid, "user", "hello", "", 30*time.Second)
+		omniEndCall(t, d.s, d.ccid)
+	})
+
+	t.Run("tool_director", func(t *testing.T) {
+		live := newOmniLiveServer(t, omniLiveScenarioVADTurn)
+		d := runOmniScenario(t, live, nil, nil, nil)
+		d.s.Fake.Script(
+			omniAny(omniClassifyPredicate(), harness.LastUserMessageContains("weather")),
+			harness.TextResponse("yes"),
+		)
+		d.s.Fake.Script(
+			harness.IsExecutorRequest(),
+			harness.TextResponse("OMNI_ROUTE_DIRECTOR_MARKER reply via the loop."),
+		)
+		// DIRECTOR: the inject came back (fake-side receipt) and the
+		// assistant row is omni-injected.
+		conn := live.connAt(t, 1)
+		conn.awaitClientContent(t)
+		omniAwaitTranscriptRow(t, d.s, d.ccid, "assistant", "OMNI_ROUTE_DIRECTOR_MARKER", "omni-injected", 45*time.Second)
+		omniEndCall(t, d.s, d.ccid)
+	})
+
+	t.Run("classifier_timeout_fail_open", func(t *testing.T) {
+		live := newOmniLiveServer(t, omniLiveScenarioVADTurn)
+		d := runOmniScenario(t, live, nil, nil, nil)
+		// The classifier lane hangs past the 400 ms budget: the fake
+		// matches the classify request and answers NOTHING (a script
+		// that never matches = the request just hangs until the client
+		// budget expires - the fail-open clock is the production
+		// omni_router_timeout_ms, no test-side sleep).
+		d.awaitChildLog("omni route fail-open (classifier timeout)", 30*time.Second)
+		// The call never stalled: the user row still landed (bookkeeping
+		// ran on the fail-open NATIVE outcome).
+		// NOTE: the NATIVE assistant row (source omni-native) is the 06/02
+		// target - the said->assistant-row lane. The user row is the landed
+		// prompt-frame shape (source "").
+		omniAwaitTranscriptRow(t, d.s, d.ccid, "user", "hello", "", 30*time.Second)
+		omniEndCall(t, d.s, d.ccid)
+	})
+
+	t.Run("hosted_toolcall_roundtrip", func(t *testing.T) {
+		live := newOmniLiveServer(t, omniLiveScenarioToolCall)
+		d := runOmniScenario(t, live, nil, nil, nil)
+		// The hosted model's ToolCall must ride the vendor round-trip:
+		// the daemon answers toolResponse on the SAME session WITHOUT
+		// running the employee loop (no executor request reaches the
+		// fake LLM for this turn).
+		conn := live.connAt(t, 1)
+		conn.awaitToolResponse(t)
+		for _, req := range d.s.Fake.Requests() {
+			if harness.IsExecutorRequest()(req) {
+				t.Fatalf("hosted ToolCall ran the employee loop (C-O7 vendor-native route: the loop must NOT run for that turn); fake LLM request log carried an executor request")
+			}
+		}
+		omniEndCall(t, d.s, d.ccid)
+	})
+}
+
+// omniClassifyPredicate matches the C-O7 classifier prompt shape (the
+// omniRouterClassifyPrompt const, pinned verbatim in
+// internal/daemon/voice_omni_wiring.go). The harness IsClassifierRequest
+// matches the INTENT classifier, not this one - the omni lane's prompt
+// is its own predicate.
+func omniClassifyPredicate() func(map[string]any) bool {
+	return func(body map[string]any) bool {
+		raw, err := json.Marshal(body)
+		return err == nil && strings.Contains(string(raw),
+			"does answering this turn require tools, memory, or facts the voice model cannot answer?")
+	}
+}
+
+// omniAny joins predicates disjunctively (the harness has And only).
+func omniAny(preds ...func(map[string]any) bool) func(map[string]any) bool {
+	return func(body map[string]any) bool {
+		for _, p := range preds {
+			if p(body) {
+				return true
+			}
+		}
+		return false
+	}
+}
+
+// omniApplyPostureOverlay rewrites the sandbox user models.json5 with
+// data_posture pinned on the google omni model row (the S5 posture knob:
+// a non-cleared posture on the hosted model + a sensitive turn text =
+// leg refusal at keys emit). Post-Start shape (see omniApplyModelsOverlay).
+func omniApplyPostureOverlay(t *testing.T, s *harness.Stack, geminiBase, posture string) {
+	t.Helper()
+	models := fmt.Sprintf(`{
+  "default_timeout": 300,
+  "disabled_providers": [],
+  "model_aliases": {
+    "classifier":  { "models": ["fake/fake-model"], "timeout": 10, "max_fails": 2 },
+    "summarizer":  { "models": ["fake/fake-model"], "timeout": 10, "max_fails": 2 },
+    "small":       { "models": ["fake/fake-model"], "timeout": 10, "max_fails": 2 },
+    "coder":       { "models": ["fake/fake-model"], "timeout": 60, "max_fails": 3 },
+    "planner":     { "models": ["fake/fake-model"], "timeout": 60, "max_fails": 3 },
+    "analyst":     { "models": ["fake/fake-model"], "timeout": 60, "max_fails": 3 }
+  },
+  "providers": {
+    "fake": {
+      "api": "openai",
+      "options": { "baseURL": %q, "noAuth": true },
+      "models": {
+        "fake-model": {
+          "name": "fake-model",
+          "capabilities": ["completion", "code", "reasoning", "tool_use"],
+          "context_limit": 65536,
+          "max_output": 4096
+        }
+      }
+    },
+    "gemini": {
+      "api": "openai",
+      "options": { "baseURL": %q, "apiKey": "fake-omni-key", "noAuth": true },
+      "models": {
+        "gemini-3.8-live": {
+          "name": "gemini-3.8-live",
+          "capabilities": ["realtime", "audio"],
+          "data_posture": %q
+        }
+      }
+    }
+  }
+}`, s.Fake.URL()+"/v1", geminiBase, posture)
+	if err := os.WriteFile(filepath.Join(s.MeeptHome, "models.json5"), []byte(models), 0o600); err != nil {
+		t.Fatalf("write omni posture overlay: %v", err)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// S8 - TestOmniGoAwayResume (A7/A4): fake sends goAway timeLeft=60s;
+// assert EventGoAway handling, resumption-handle reconnect accepted by
+// the fake, audio continues with NO EventClosed surfaced as a call
+// failure and no dropped turn (transcript rows complete across the
+// seam). Fake-clock basis (00T note): the goAway notice + drop are
+// SCRIPTED wire events (frozen builders) - the "clock" is the fake's
+// deterministic teardown point, never a wall-clock sleep.
+// ---------------------------------------------------------------------------
+func TestOmniGoAwayResume(t *testing.T) {
+	live := newOmniLiveServer(t, omniLiveScenarioGoAway)
+	d := runOmniScenario(t, live, nil, nil, nil)
+
+	// The vendor handed out the notice: connection 1 got the resumption
+	// update + goAway (the frozen builders pushed them afterSetup).
+	conn1 := live.connAt(t, 1)
+	_, _, sent1 := conn1.snapshot()
+	sawGoAway := false
+	for _, line := range sent1 {
+		if strings.Contains(line, `"goAway"`) {
+			sawGoAway = true
+		}
+	}
+	if !sawGoAway {
+		t.Fatalf("fake conn1 never sent the goAway notice (scenario script broken - fix the FAKE first, hermetic-double-parity rule); sent=%v", sent1)
+	}
+
+	// AUTO-RESUME: the child re-dials (connection 2+) carrying the
+	// retained handle, and the session continues with audio. RED =
+	// C-O8 resume not implemented (no second connection inside the
+	// window) or a dropped call.
+	live.awaitConns(t, 2, 30*time.Second)
+	conn2 := live.connAt(t, 2)
+	// The resumed dial carried the handle (frozen setup shape).
+	setup2 := conn2.awaitSetup(t)
+	raw, _ := json.Marshal(setup2)
+	if !strings.Contains(string(raw), "sessionResumption") {
+		t.Fatalf("resumed dial carried no sessionResumption handle (C-O8 (c) resume-with-handle); setup=%s", raw)
+	}
+
+	// NO event gap: the transcript record stays complete across the
+	// seam (the call did not end on the goAway).
+	// NOTE: the NATIVE assistant row (source omni-native) is the 06/02
+	// target - the said->assistant-row lane. The user row is the landed
+	// prompt-frame shape (source "").
+	omniAwaitTranscriptRow(t, d.s, d.ccid, "user", "hello", "", 30*time.Second)
+	omniEndCall(t, d.s, d.ccid)
+}
+
+// ---------------------------------------------------------------------------
+// S9 - TestOmniRetentionOff (A7/A6): hosted leg on the DEFAULT hosted
+// config (voice.hosted.record_audio=false) => NO .raw files while
+// transcripts stay complete with source values. Control case
+// (retention=true) parity lives in S1 (A8 scoping).
+// ---------------------------------------------------------------------------
+func TestOmniRetentionOff(t *testing.T) {
+	live := newOmniLiveServer(t, omniLiveScenarioAudioOut)
+	// No hostedExtra: the DEFAULT hosted block (record_audio absent =
+	// false, C-O10). voice.local.record_audio default true is UNTOUCHED -
+	// S9 asserts NO hosted .raw on the default HOSTED config only.
+	d := runOmniScenario(t, live, nil, nil, nil)
+	ccid := d.ccid
+
+	// The retention-off INFO line fired (03/04's zero-files INFO).
+	d.awaitChildLog("hosted audio retention off", 30*time.Second)
+
+	// The call ran (transcripts complete - text is unconditional C-O9).
+	omniAwaitTranscriptRow(t, d.s, ccid, "user", "hello", "", 30*time.Second)
+
+	// NO .raw bytes on disk for this call (both tees).
+	sockDir := filepath.Join(d.s.MeeptHome, "voice", "sock")
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		playback := filepath.Join(sockDir, ccid+".raw")
+		mic := filepath.Join(sockDir, ccid+"-mic.raw")
+		_, pErr := os.Stat(playback)
+		_, mErr := os.Stat(mic)
+		playbackExists := !os.IsNotExist(pErr)
+		micExists := !os.IsNotExist(mErr)
+		if !playbackExists && !micExists {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("retention-off hosted call wrote audio files: playback=%v mic=%v exist (C-O10 default false must gate BOTH tees)", playbackExists, micExists)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+
+	// Transcript rows keep their source values with retention off.
+	omniAwaitTranscriptRow(t, d.s, ccid, "user", "hello", "", 10*time.Second)
+	omniEndCall(t, d.s, ccid)
+}
