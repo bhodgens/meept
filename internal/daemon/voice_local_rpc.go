@@ -185,9 +185,10 @@ func callTranscriptSeam(w *VoiceWiring) func(ctx context.Context, callID string)
 		out := make([]rpc.VoiceCallTranscriptLine, 0, len(lines))
 		for _, l := range lines {
 			out = append(out, rpc.VoiceCallTranscriptLine{
-				Role: l.Role,
-				Text: l.Text,
-				At:   l.At.Format(time.RFC3339),
+				Role:   l.Role,
+				Text:   l.Text,
+				At:     l.At.Format(time.RFC3339),
+				Source: l.Source,
 			})
 		}
 		endedAt := ""
