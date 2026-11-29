@@ -12,7 +12,9 @@
 //     self-unload (and so runtime.stop-style unload records are
 //     observable). Fed by the dispatch observer below; the shared ticker
 //     fires exactly one unload per idle episode and the NEXT dispatch
-//     re-arms the endpoint.
+//     re-arms the endpoint. The timer measures wall-clock since DISPATCH:
+//     the feed carries no completion signal, so a request outliving the TTL
+//     can still have its cache erased (known limitation, not invented here).
 //
 //  2. Dispatch-fed teardown registry (llama-swap-4 / F13): the
 //     TeardownCoordinator resolves the erase endpoint from the resolver's
@@ -25,7 +27,9 @@
 //     dispatch-time registry inside the RuntimeManager (the ONE component
 //     that already knows swap endpoints, their base URLs and their model
 //     keys) and a fallback TeardownAdapter that consults it when the
-//     snapshot misses.
+//     snapshot misses. This fallback reference-counts the DISPATCH REGISTRY
+//     only: the sticky-snapshot feed seam had no production caller and was
+//     removed rather than left as a fake hook.
 //
 // Everything here stays best-effort like the rest of the teardown path: no
 // error in this file can fail a turn, an archive, or a shutdown.
@@ -172,6 +176,10 @@ func (m *RuntimeManager) observeSwapDispatch(sessionID, taskID, modelID, baseURL
 	// ids; the TASK id is the durable lineage the teardown coordinator can
 	// resolve back to the origin session via the task-store links).
 	if sessionID != "" || taskID != "" {
+		// The registry has ONE mutex, swapDispatchMu, shared with both
+		// readers. It is nested under m.mu here; no path ever takes
+		// swapDispatchMu and then m.mu, so the order cannot invert.
+		m.swapDispatchMu.Lock()
 		if m.swapDispatchSess == nil {
 			m.swapDispatchSess = make(map[string]swapSessionBinding)
 		}
@@ -182,15 +190,14 @@ func (m *RuntimeManager) observeSwapDispatch(sessionID, taskID, modelID, baseURL
 		if taskID != "" {
 			m.swapDispatchSess[taskID] = b
 		}
+		m.swapDispatchMu.Unlock()
 	}
 	m.mu.Unlock()
 }
 
 // endpointByBaseURL resolves a provider-shaped base URL
 // (http://host:port/v1) to the registered endpoint key whose base URL
-// matches (bare proxy root accepted: compare host:port). Caller holds no
-// lock (takes m.mu internally or expects it held — this variant expects
-// m.mu HELD).
+// matches (bare proxy root accepted: compare host:port). Caller holds m.mu.
 func (m *RuntimeManager) endpointByBaseURL(baseURL string) (string, bool) {
 	host, port := hostPortFromBaseURL(baseURL)
 	if host == "" {
@@ -300,23 +307,6 @@ func (m *RuntimeManager) scanSwapIdle() {
 	}
 }
 
-// SetSwapDispatchObserver wires the dispatch-time feed: on every scoped
-// chat dispatch to a registered swap endpoint the manager records (a) the
-// endpoint's idle window and (b) the session/task→endpoint teardown
-// binding. snapshotFn additionally feeds the erase reference count with
-// the resolver's sticky session→endpoint snapshot (nil = registry-only
-// refcount, the unit-rig posture). Nil-safe on receiver and callbacks per
-// the AGENTS.md typed-nil rule.
-func (m *RuntimeManager) SetSwapDispatchObserver(feedback func(providerID, sessionID, taskID, modelID, baseURL string), snapshotFn func() map[string]string) {
-	if m == nil || feedback == nil {
-		return
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.swapFeedback = feedback
-	m.swapEndpointsFn = snapshotFn
-}
-
 // ObserveSwapDispatch is the exported dispatch feed: the daemon wires the
 // ProviderManager's dispatch seam to this so every chat dispatch attempt
 // against a registered swap endpoint reaches observeSwapDispatch. baseURL
@@ -398,9 +388,10 @@ func (a *swapDispatchAdapter) Handles(sessionID string) bool {
 	return a.manager.swapDispatchEndpoint(sessionID) != ""
 }
 
-// Teardown erases the bound endpoint when no OTHER session (sticky
-// snapshot UNION dispatch registry) is still bound to it. Reference-count
-// semantics identical to LlamaServerTeardown.Teardown.
+// Teardown erases the bound endpoint when no OTHER dispatch-registered
+// session is still bound to it. Reference-count semantics mirror
+// LlamaServerTeardown.Teardown (registry-only: the sticky snapshot is not
+// fed to this fallback adapter in production).
 func (a *swapDispatchAdapter) Teardown(ctx context.Context, sessionID, _ string) error {
 	if a == nil || a.manager == nil {
 		return nil
@@ -419,7 +410,10 @@ func (a *swapDispatchAdapter) SweepTeardown(ctx context.Context, sessionID, _ st
 
 // swapDispatchEndpoint resolves the session's dispatch-time endpoint key,
 // "" when the registry has no binding or the bound endpoint is no longer a
-// live registered runtime (a stale binding claims nothing).
+// live registered runtime (a stale binding claims nothing). The registry
+// has ONE mutex, swapDispatchMu, shared with observeSwapDispatch's writer:
+// a split-lock reader raced with map writes and could fatal the process with
+// a concurrent-map error.
 func (m *RuntimeManager) swapDispatchEndpoint(sessionID string) string {
 	m.swapDispatchMu.Lock()
 	b, ok := m.swapDispatchSess[sessionID]
@@ -428,7 +422,9 @@ func (m *RuntimeManager) swapDispatchEndpoint(sessionID string) string {
 		return ""
 	}
 	// Live-endpoint gate: Handles must refuse endpoints that are no longer
-	// registered runtimes; the erase path re-resolves the base URL anyway.
+	// registered runtimes. Called AFTER releasing the registry mutex —
+	// EndpointBaseURLForEndpoint takes m.mu, and no path takes m.mu while
+	// holding swapDispatchMu.
 	if _, ok := m.EndpointBaseURLForEndpoint(b.endpointKey); !ok {
 		return ""
 	}
@@ -436,18 +432,14 @@ func (m *RuntimeManager) swapDispatchEndpoint(sessionID string) string {
 }
 
 // swapDispatchOtherSessions counts sessions OTHER than sessionID still
-// bound to endpointKey across BOTH sources: the sticky snapshot (live
-// successes) and the dispatch registry. Either source vetoing the erase
-// keeps the C4 reference-count contract intact.
-func (m *RuntimeManager) swapDispatchOtherSessions(sessionID, endpointKey string, snapshot map[string]string) int {
-	n := 0
-	for sid, key := range snapshot {
-		if sid != sessionID && key == endpointKey {
-			n++
-		}
-	}
+// bound to endpointKey in the dispatch registry (the sticky session→endpoint
+// snapshot is NOT fed to this adapter in production: its producer seam had
+// no caller and was removed rather than left fake). The registry is guarded
+// by swapDispatchMu, the same mutex as its writer.
+func (m *RuntimeManager) swapDispatchOtherSessions(sessionID, endpointKey string) int {
 	m.swapDispatchMu.Lock()
 	defer m.swapDispatchMu.Unlock()
+	n := 0
 	for sid, b := range m.swapDispatchSess {
 		if sid != sessionID && b.endpointKey == endpointKey {
 			n++
@@ -457,7 +449,7 @@ func (m *RuntimeManager) swapDispatchOtherSessions(sessionID, endpointKey string
 }
 
 // swapDispatchErase performs the /upstream/ erase for one dispatch-bound
-// session: reference count (snapshot UNION registry), then the SAME
+// session: reference count over the dispatch registry, then the SAME
 // route/target resolution the llama adapter's swap branch uses (the
 // endpoint key here is the manager's runtime shape, which
 // swapModelTargetLocked already accepts).
@@ -470,16 +462,9 @@ func (m *RuntimeManager) swapDispatchErase(ctx context.Context, sessionID string
 	if !ok || baseURL == "" {
 		return nil
 	}
-	// Reference count before erasing: another live session (sticky or
-	// dispatch-bound) on the endpoint skips the erase (C4).
-	var snapshot map[string]string
-	m.mu.Lock()
-	snapshotFn := m.swapEndpointsFn
-	m.mu.Unlock()
-	if snapshotFn != nil {
-		snapshot = snapshotFn()
-	}
-	if n := m.swapDispatchOtherSessions(sessionID, endpointKey, snapshot); n > 0 {
+	// Reference count before erasing: another dispatch-bound session on
+	// the endpoint skips the erase (C4 reference-count contract).
+	if n := m.swapDispatchOtherSessions(sessionID, endpointKey); n > 0 {
 		m.logger.Debug("teardown: skipping dispatch-registry swap erase, endpoint still in use",
 			"session_id", sessionID,
 			"endpoint_key", endpointKey,
