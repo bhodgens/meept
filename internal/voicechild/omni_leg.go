@@ -96,6 +96,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -162,6 +164,7 @@ func (p *pipeline) startOmniLeg(k KeysFrame, factory omniSessionFactory) error {
 	p.playMu.Lock()
 	p.omniSess = sess
 	p.playMu.Unlock()
+	p.omniMaybeArmRecorder(k)
 	p.logger.Info("voicechild: omni leg selected",
 		"call_id", p.ccid, "vendor", vendor, "model", model)
 	go p.omniPump(sess)
@@ -410,8 +413,144 @@ func (p *pipeline) sendOmniAudio(chunk []byte) {
 	if sess == nil {
 		return
 	}
+	p.omniTeeMic(chunk)
 	if err := sess.SendAudio(chunk); err != nil {
 		p.logger.Warn("voicechild: omni SendAudio failed", "err", err, "call_id", p.ccid)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// 03/04 T2 — hosted raw-audio retention tee (C-O10/A6). The keys frame's
+// omni_record_audio (resolved daemon-side by voice.ResolveAudioRetention;
+// hosted default false) gates the ONLY file writes on this leg:
+//
+//	false (default) -> ZERO files, ONE INFO line per call;
+//	true            -> <audioDir>/<ccid>.raw (hosted output, the bytes
+//	                   handed to the .out socket) + <ccid>-mic.raw (the
+//	                   bytes handed to SendAudio), the SAME s16le mono
+//	                   16 kHz raw shape as the local CLI recorder, so
+//	                   scripts/voice-omni-analyze.py compatibility holds
+//	                   when retention is ON (no new sink invented —
+//	                   C-O6). A file error degrades that tee off with a
+//	                   WARN (observability, never a call failure); the
+//	                   transcript rows stay unconditional (C-O9 — this
+//	                   gate NEVER touches a transcript row).
+//
+// Locks: the FILE handles live outside playMu — armed once at leg start
+// (before the pump goroutine exists, happens-before every tap), closed
+// at teardown after the ctx cancelled, and the taps run on their owning
+// lane's goroutine (omniAudioChunk on the pump goroutine, sendOmniAudio
+// on the mic pump goroutine), so no lock is held across I/O (mutexio).
+// ---------------------------------------------------------------------------
+
+// omniMaybeArmRecorder opens the retention files when the keys frame's
+// omni_record_audio is true. The flag is read from the APPLIED frame
+// (stored fields are not needed: the arm happens exactly once at leg
+// start, before the pump launches). Runs on the caller's goroutine
+// (handleKeys); the pump has not started, so no tap can race the open.
+func (p *pipeline) omniMaybeArmRecorder(k KeysFrame) {
+	if !k.OmniRecordAudio {
+		// Hosted default OFF (C-O10): ZERO files, one INFO line.
+		p.logger.Info("hosted audio retention off (voice.hosted.record_audio=false)",
+			"call_id", p.ccid)
+		return
+	}
+	p.playMu.Lock()
+	dir := p.audioDir
+	p.playMu.Unlock()
+	if dir == "" {
+		p.logger.Warn("voicechild: omni retention on but no audio dir; tee off",
+			"call_id", p.ccid)
+		return
+	}
+	if merr := os.MkdirAll(dir, 0o755); merr != nil {
+		p.logger.Warn("voicechild: omni retention dir", "err", merr, "call_id", p.ccid)
+		return
+	}
+	playPath := filepath.Join(dir, p.ccid+".raw")
+	pf, perr := os.OpenFile(playPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if perr != nil {
+		p.logger.Warn("voicechild: omni retention playback tee off", "err", perr, "path", playPath, "call_id", p.ccid)
+	}
+	micPath := filepath.Join(dir, p.ccid+"-mic.raw")
+	mf, merr := os.OpenFile(micPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if merr != nil {
+		p.logger.Warn("voicechild: omni retention mic tee off", "err", merr, "path", micPath, "call_id", p.ccid)
+	}
+	if pf == nil && mf == nil {
+		return // both tees degraded off; the call continues
+	}
+	p.playMu.Lock()
+	p.omniRecPlay = pf
+	p.omniRecMic = mf
+	p.playMu.Unlock()
+	p.logger.Info("voicechild: hosted audio retention on",
+		"playback", playPath, "mic", micPath, "call_id", p.ccid)
+}
+
+// omniTeePlay appends one hosted-output chunk to the playback tee. The
+// handles are read under playMu and written OFF it; a write error
+// permanently disables this tee (a full disk must not re-WARN per
+// chunk, mirroring micTee's swallow posture).
+func (p *pipeline) omniTeePlay(pcm []byte) {
+	p.playMu.Lock()
+	f := p.omniRecPlay
+	p.playMu.Unlock()
+	if f == nil {
+		return
+	}
+	if _, err := f.Write(pcm); err != nil {
+		p.logger.Warn("voicechild: omni retention playback tee disabled", "err", err, "call_id", p.ccid)
+		p.playMu.Lock()
+		p.omniRecPlay = nil
+		p.playMu.Unlock()
+		// Tee teardown: the write error above is the loud signal; a close
+		// error here carries no recoverable state — DEBUG log, not discard.
+		if cerr := f.Close(); cerr != nil {
+			p.logger.Debug("voicechild: omni retention tee close", "err", cerr, "call_id", p.ccid)
+		}
+	}
+}
+
+// omniTeeMic appends one mic chunk to the mic tee (same degrade posture).
+func (p *pipeline) omniTeeMic(pcm []byte) {
+	p.playMu.Lock()
+	f := p.omniRecMic
+	p.playMu.Unlock()
+	if f == nil {
+		return
+	}
+	if _, err := f.Write(pcm); err != nil {
+		p.logger.Warn("voicechild: omni retention mic tee disabled", "err", err, "call_id", p.ccid)
+		p.playMu.Lock()
+		p.omniRecMic = nil
+		p.playMu.Unlock()
+		// Tee teardown: DEBUG log rather than a discarded error (the hook
+		// bans `_ =`; see the playback tee twin above).
+		if cerr := f.Close(); cerr != nil {
+			p.logger.Debug("voicechild: omni retention tee close", "err", cerr, "call_id", p.ccid)
+		}
+	}
+}
+
+// omniCloseRecorder closes any open retention files at leg teardown.
+// Called from omniTeardown AFTER the ctx cancelled (the pump and mic
+// pump goroutines have drained or are draining), so no tap can race
+// the close.
+func (p *pipeline) omniCloseRecorder() {
+	p.playMu.Lock()
+	play, mic := p.omniRecPlay, p.omniRecMic
+	p.omniRecPlay, p.omniRecMic = nil, nil
+	p.playMu.Unlock()
+	if play != nil {
+		if cerr := play.Close(); cerr != nil {
+			p.logger.Debug("voicechild: omni retention playback close", "err", cerr, "call_id", p.ccid)
+		}
+	}
+	if mic != nil {
+		if cerr := mic.Close(); cerr != nil {
+			p.logger.Debug("voicechild: omni retention mic close", "err", cerr, "call_id", p.ccid)
+		}
 	}
 }
 
@@ -427,6 +566,7 @@ func (p *pipeline) omniTeardown() {
 	// splice runs on the dispatch goroutine against p.ctx and exits on
 	// teardown through its own drop gates.
 	p.omniCloseStream(false)
+	p.omniCloseRecorder()
 	if sess == nil {
 		return
 	}
@@ -475,6 +615,9 @@ func (p *pipeline) omniAudioChunk(pcm []byte) {
 	if len(pcm) == 0 {
 		return
 	}
+	// Retention tee (03/04 T2, C-O10): the EXACT bytes this lane hands
+	// to the .out socket, when retention is on (default off = no-op).
+	p.omniTeePlay(pcm)
 	if _, err := p.omniActivePipe().Write(pcm); err != nil {
 		// The read side died: pipeline teardown, or the writer side
 		// errored and closed its end. The stream is over either way.

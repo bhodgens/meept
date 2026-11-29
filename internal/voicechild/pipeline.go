@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -103,6 +104,17 @@ type pipeline struct {
 	// forever on the cascade leg).
 	omniVendor string
 	omniSess   omni.Session
+
+	// Hosted raw-audio retention tee (03/04 T2, C-O10/A6): armed from
+	// the keys frame's omni_record_audio (hosted default false ⇒ ZERO
+	// files). When on, hosted output (playback tee) and mic input
+	// (mic tee) append to <audioDir>/<ccid>.raw / <ccid>-mic.raw —
+	// the SAME s16le mono 16 kHz raw shape the local CLI recorder
+	// writes, so scripts/voice-omni-analyze.py compatibility holds
+	// when retention is ON. File writes degrade to tee-off on error
+	// (observability, never a call failure); I/O happens off playMu.
+	omniRecPlay *os.File
+	omniRecMic  *os.File
 
 	// Hosted user-turn telemetry (03/02 T3, playMu-guarded like the
 	// omni fields above): the turn_start seq and the open turn's start
