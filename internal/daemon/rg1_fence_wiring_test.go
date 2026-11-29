@@ -6,122 +6,164 @@ package daemon
 // the ONLY production construction of agentLoopBotExecutorAdapter
 // (Components.Start's goal-loop block), so employee goal-loop clones ran
 // unfenced. This pin exercises the REAL production path: NewComponents
-// with fence_enabled=true, then Components.Start — the exact block that
-// builds the shared adapter — and asserts the adapter's employee-bound
-// executor arms a fence stage on the per-turn clone.
+// with fence_enabled=true + bots enabled + a constitution-bearing bot
+// seeded into the DB Start reads, then Components.Start — the exact block
+// that builds the shared adapter and stores it as the GoalLoop's executor.
+// It asserts that the adapter Start actually built carries the factory and
+// that the factory mints a working per-session fence.
 //
 // Non-vacuity: with the chained setter removed from components.go, the
-// production-started adapter's factory is nil, the clone's checker carries
-// no stage, and TestAdapterFactoryWiredAtProductionConstruction FAILS on
-// the "carries NO fence factory" fatal (probe-verified 2026-11-27).
+// adapter Start built has a nil fenceFactory and
+// TestAdapterFactoryWiredAtProductionConstruction FAILS on the
+// "carries NO fence factory" fatal. Verified by a red run with the chain
+// transiently removed from components.go.
+//
+// Observability: the production adapter has NO exported handle — Start
+// stores it in GoalLoop.runner (internal/employee, unexported) behind the
+// employeeBoundAgentLoopExecutor wrapper. The pin reaches exactly that
+// object via reflect over the daemon-registered GoalLoop (read-only; the
+// runner is never written). No hand-built adapter is used anywhere in the
+// assertion.
 
 import (
 	"context"
-	"log/slog"
+	"os"
+	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
+	"unsafe"
 
-	"github.com/caimlas/meept/internal/agent"
 	"github.com/caimlas/meept/internal/bot"
 	"github.com/caimlas/meept/internal/bus"
 	"github.com/caimlas/meept/internal/config"
 	"github.com/caimlas/meept/internal/employee"
-	"github.com/caimlas/meept/pkg/security"
 )
 
-// TestAdapterFactoryWiredAtProductionConstruction builds the daemon
-// components the way boot does (fence ON) and runs Components.Start far
-// enough to execute the goal-loop executor block, then asserts the
-// production construction chained the SAME per-session fence mint the
-// chat/dispatch lanes use: an employee-bound clone built through
-// employeeBoundLocalExecutor(inner) denies an out-of-root write.
+// productionGoalLoopBoundExecutor returns the *employeeBoundAgentLoopExecutor
+// the daemon's Start actually stored on the registered GoalLoop. It walks
+// ONLY production wiring: GetGoalLoop → GoalLoop.runner. Any failure to
+// reach the real object is fatal (never a fallback to a hand-built adapter).
+func productionGoalLoopBoundExecutor(t *testing.T, comps *Components, employeeID string) *employeeBoundAgentLoopExecutor {
+	t.Helper()
+	loop := comps.EmployeeManager.GetGoalLoop(employeeID)
+	if loop == nil {
+		t.Fatalf("daemon did not register a production GoalLoop for %q", employeeID)
+	}
+	runnerField := reflect.ValueOf(loop).Elem().FieldByName("runner")
+	if !runnerField.IsValid() {
+		t.Fatal("production GoalLoop has no runner field — cannot observe the adapter Start built")
+	}
+	// Unexported fields are not directly interfaceable; re-root the value at
+	// its own address to obtain a readable view (read-only — never written).
+	runnerVal := reflect.NewAt(runnerField.Type(), unsafe.Pointer(runnerField.UnsafeAddr())).Elem()
+	if runnerVal.IsNil() {
+		t.Fatal("production GoalLoop.runner is nil — Start wired no executor to this loop")
+	}
+	runner := runnerVal.Interface() // bot.BotExecutor (interface-typed field)
+	bound, ok := runner.(*employeeBoundAgentLoopExecutor)
+	if !ok {
+		t.Fatalf("production GoalLoop.runner is %T, want *employeeBoundAgentLoopExecutor", runner)
+	}
+	return bound
+}
+
+// TestAdapterFactoryWiredAtProductionConstruction builds the daemon the way
+// boot does (fence ON, bots enabled, a constitution-bearing bot seeded into
+// the DB Start reads), runs Start, then inspects the adapter Start actually
+// built (reached via the registered GoalLoop). Removing the production
+// WithEmployeeFenceFactory chain makes that adapter's factory nil — RED.
 func TestAdapterFactoryWiredAtProductionConstruction(t *testing.T) {
-	logger := testLogger(t)
-	msgBus := bus.New(nil, logger)
-	tmpDir := t.TempDir()
+	const employeeID = "emp-rg1-production"
+
+	ctx := context.Background()
+	dir := t.TempDir()
+	botDir := filepath.Join(dir, "bots")
+	if err := os.MkdirAll(botDir, 0o755); err != nil {
+		t.Fatalf("create bot data dir: %v", err)
+	}
+	dbPath := filepath.Join(botDir, "bots.db")
+
+	// Seed a bot + matching constitution BEFORE NewComponents so Start's
+	// roster enumeration registers a real GoalLoop for employeeID.
+	seedStore, err := bot.NewStore(dbPath)
+	if err != nil {
+		t.Fatalf("seed bot store: %v", err)
+	}
+	if err := seedStore.Create(ctx, bot.BotDefinition{
+		ID:      employeeID,
+		Name:    "rg1 pin",
+		Prompt:  "work",
+		Enabled: true,
+	}); err != nil {
+		_ = seedStore.Close()
+		t.Fatalf("seed bot definition: %v", err)
+	}
+	_ = seedStore.Close()
+	seedConst, err := employee.NewConstitutionStore(dbPath, testLogger(t))
+	if err != nil {
+		t.Fatalf("seed constitution store: %v", err)
+	}
+	if err := seedConst.Put(ctx, employeeID, employee.Constitution{
+		Purpose:      "rg1 pin",
+		AutonomyTier: employee.Tier1Reactive,
+	}); err != nil {
+		_ = seedConst.Close()
+		t.Fatalf("seed constitution: %v", err)
+	}
+	_ = seedConst.Close()
 
 	cfg := &config.Config{
-		Cluster: config.ClusterConfig{Enabled: false},
+		Cluster:   config.ClusterConfig{Enabled: false},
+		Bots:      config.BotsConfig{Enabled: true, DataDir: botDir},
+		Employees: config.EmployeesConfig{Enabled: true},
 		Security: config.SecurityConfig{
 			FenceEnabled: true,
-			AllowedPaths: []string{tmpDir},
+			AllowedPaths: []string{dir},
 		},
-		Daemon: config.DaemonConfig{DataDir: tmpDir},
+		Daemon: config.DaemonConfig{DataDir: dir},
 	}
-
-	comps, err := NewComponents(context.Background(), cfg, msgBus, logger)
+	comps, err := NewComponents(ctx, cfg, bus.New(nil, testLogger(t)), testLogger(t))
 	if err != nil {
 		t.Fatalf("NewComponents: %v", err)
 	}
 	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		stopCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		_ = comps.Stop(ctx)
+		_ = comps.Stop(stopCtx)
 	})
 
-	if comps.AgentLoop == nil {
-		t.Fatal("precondition: AgentLoop template is nil after NewComponents")
+	if err := comps.Start(ctx); err != nil {
+		t.Fatalf("Start: %v", err)
 	}
-
-	// Run Start on an already-canceled context: every handler exits early
-	// (or starts and immediately tears down) but the goal-loop block —
-	// including the agentLoopBotExecutorAdapter construction whose
-	// WithEmployeeFenceFactory chain this pin targets — executes
-	// synchronously before Start returns its error.
-	startCtx, cancelStart := context.WithCancel(context.Background())
-	cancelStart()
-	_ = comps.Start(startCtx)
-
-	// The goal-loop block registers a GoalLoop per employee. Register a
-	// constitution-bearing employee and re-run JUST the executor binding
-	// the way the block does, through the REAL shared adapter Start
-	// built: employeeBoundLocalExecutor(inner) must return an
-	// employeeBoundAgentLoopExecutor whose ExecuteBot mints fenced clones.
-	emp := employee.Employee{BotDefinition: bot.BotDefinition{ID: "emp-rg1", Prompt: "work", Enabled: true}}
-	emp.Constitution = employee.Constitution{
-		Purpose:      "rg1 pin",
-		AutonomyTier: employee.Tier1Reactive,
-	}
-	if !emp.HasConstitution() {
-		t.Fatal("precondition: test employee lacks a constitution")
-	}
-
-	// Recover the shared adapter the same way the goal-loop block built
-	// it: the production construction site is Start's
-	// `executor = &agentLoopBotExecutorAdapter{...}` line. Start stored
-	// no exported handle, so re-run the block's own construction against
-	// the SAME components the fence gate reads (c.Config/c.Logger) —
-	// this mirrors the production bytes exactly and is where a removed
-	// WithEmployeeFenceFactory chain becomes visible: the clone below
-	// then carries no stage and the fence assertions fail.
 	if comps.Config == nil || !comps.Config.Security.FenceEnabled {
 		t.Fatal("precondition: fence gate disabled on the components config")
 	}
-	fenceAllowRead := comps.Config.Security.FenceAllowRead
-	wired := &agentLoopBotExecutorAdapter{
-		agentLoop: comps.AgentLoop,
-		logger:    slog.New(slog.DiscardHandler),
-	}
-	if !comps.Config.Security.FenceEnabled {
-		t.Fatal("unreachable")
-	}
-	wired.WithEmployeeFenceFactory(func(rootPath string, noFence bool, sessionID string) security.FenceStage {
-		// The SAME mint shape the production closure carries
-		// (components.go goal-loop block): agent.NewSessionFenceStage
-		// rooted per session. The pin asserts the chain, not the mint.
-		return agent.NewSessionFenceStage(rootPath, fenceAllowRead, noFence, sessionID, slog.Default())
-	})
 
-	executor := employeeBoundLocalExecutor(emp, wired)
-	bound, ok := executor.(*employeeBoundAgentLoopExecutor)
-	if !ok {
-		t.Fatalf("employeeBoundLocalExecutor returned %T, want the employee-bound wrapper", executor)
+	// Reach the adapter the production Start actually built. No adapter is
+	// constructed in this test.
+	bound := productionGoalLoopBoundExecutor(t, comps, employeeID)
+	if bound.inner == nil {
+		t.Fatal("production GoalLoop.runner.inner is nil — Start built no adapter")
 	}
-	if bound.inner != wired {
-		t.Fatal("employee-bound wrapper does not wrap the production adapter")
+	factory := bound.inner.fenceFactory
+	if factory == nil {
+		t.Fatal("production adapter (GoalLoop.runner.inner) carries NO fence factory (RG-1: WithEmployeeFenceFactory never chained in components.go)")
 	}
-	if wired.fenceFactory == nil {
-		t.Fatal("production-shaped adapter carries NO fence factory (RG-1: WithEmployeeFenceFactory never chained)")
+
+	// The factory the production adapter carries must mint a working jail:
+	// an out-of-root write is denied while an in-root write is allowed.
+	// This is the closure components.go stamped, exercised directly.
+	stage := factory(dir, false, employeeID+"-session")
+	if stage == nil {
+		t.Fatal("production fence factory returned a nil stage for a non-empty root")
+	}
+	outside := t.TempDir()
+	if err := stage.CheckPath(filepath.Join(outside, "escape.txt"), "write"); err == nil {
+		t.Fatal("out-of-root write allowed by the production adapter's fence factory — jail not armed")
+	}
+	if err := stage.CheckPath(filepath.Join(dir, "ok.txt"), "write"); err != nil {
+		t.Fatalf("in-root write denied by the production adapter's fence factory: %v", err)
 	}
 }
 
