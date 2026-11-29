@@ -2554,12 +2554,25 @@ func (d *Daemon) Run(ctx context.Context) error {
 		// as the registry.StartAll failure path above).
 		if d.fullConfig != nil && d.fullConfig.Orchestrator.ClassifierBootFailFast {
 			logger := d.logger.With("component", "classifier-boot-gate")
-			if err := gateClassifierRuntimeHealth(
+			// F-D8 selection (llama-swap tree): the SAME providers snapshot
+			// components.go used to register runtimes decides which gate
+			// runs. In swap mode only the synthetic 'llama-swap' checker
+			// exists; the legacy gate would demand 'local-gguf' and fail
+			// boot. runClassifierBootGate owns that choice; failure
+			// semantics below stay unchanged.
+			bootProviders, bootProvidersErr := llm.LoadProvidersConfigDefault()
+			if bootProvidersErr != nil {
+				logger.Debug("No providers config for classifier boot gate; cloud-only chain",
+					"error", bootProvidersErr)
+			}
+			if err := runClassifierBootGate(
 				ctx,
+				d.fullConfig,
 				logger,
 				d.components.ModelsConfig,
-				d.fullConfig.Orchestrator.ClassifierBootFailFast,
+				bootProviders,
 				d.components.ContainerManager,
+				d.fullConfig.Orchestrator.ClassifierBootFailFast,
 			); err != nil {
 				d.logger.Error("FATAL: classifier runtime unhealthy at startup — refusing to serve with degraded classification", "error", err)
 				cancelLlm()
