@@ -1,0 +1,43 @@
+{"t":0,"kind":"session_start","mode":"battery","arm":"plain","inject_mode":"speaker_mix","url":"ws://127.0.0.1:8091/v1/dialogue","user_rate":16000,"model_rate":24000,"frame_samples":3200,"card":null,"brain":"http://127.0.0.1:8080","tts":"http://socrates:8001","question":"2. What's today's date, exactly?","stt":"rumble-synth-fixture"}
+{"t":5309,"kind":"haru_text","text":" ","frame":1}
+{"t":8800,"kind":"haru_text","text":"Today","frame":28}
+{"t":8902,"kind":"user_partial","text":"2. What's today's date, exactly?","stt":"rumble-synth-fixture"}
+{"t":8902,"kind":"brain_start","q":"2. What's today's date, exactly?"}
+{"t":8937,"kind":"haru_text","text":"'s","frame":29}
+{"t":9072,"kind":"haru_text","text":" date","frame":30}
+{"t":9205,"kind":"haru_text","text":" is","frame":31}
+{"t":9207,"kind":"brain_done","a_chars":46,"ms":305}
+{"t":9331,"kind":"haru_text","text":" the","frame":32}
+{"t":9465,"kind":"haru_text","text":" eighth","frame":33}
+{"t":9581,"kind":"content_first","ms_since_brain_start":679}
+{"t":9599,"kind":"haru_text","text":" of","frame":34}
+{"t":9731,"kind":"haru_text","text":" January","frame":35}
+{"t":9865,"kind":"haru_text","text":",","frame":36}
+{"t":9997,"kind":"haru_text","text":" ","frame":37}
+{"t":12391,"kind":"haru_text","text":" it","frame":55}
+{"t":12525,"kind":"haru_text","text":"'s","frame":56}
+{"t":12657,"kind":"haru_text","text":" twenty","frame":57}
+{"t":12789,"kind":"haru_text","text":" twenty","frame":58}
+{"t":12922,"kind":"haru_text","text":" four","frame":59}
+{"t":13056,"kind":"haru_text","text":".","frame":60}
+{"t":13189,"kind":"haru_text","text":" ","frame":61}
+{"t":14781,"kind":"inject","src":"qwen3-tts","into":"speaker_mix","chars":46}
+{"t":14785,"kind":"haru_text","text":" I","frame":73}
+{"t":14918,"kind":"haru_text","text":"'m","frame":74}
+{"t":15049,"kind":"haru_text","text":" Peter","frame":75}
+{"t":15184,"kind":"haru_text","text":" O","frame":76}
+{"t":15317,"kind":"haru_text","text":"'T","frame":77}
+{"t":15450,"kind":"haru_text","text":"o","frame":78}
+{"t":15583,"kind":"haru_text","text":"ole","frame":79}
+{"t":15714,"kind":"haru_text","text":".","frame":80}
+{"t":15848,"kind":"haru_text","text":" ","frame":81}
+{"t":21301,"kind":"haru_text","text":" Welcome","frame":122}
+{"t":21435,"kind":"haru_text","text":" to","frame":123}
+{"t":21566,"kind":"haru_text","text":" the","frame":124}
+{"t":21701,"kind":"haru_text","text":" podcast","frame":125}
+{"t":21834,"kind":"haru_text","text":".","frame":126}
+{"t":21967,"kind":"haru_text","text":" ","frame":127}
+{"t":23962,"kind":"haru_text","text":" This","frame":142}
+{"t":24095,"kind":"haru_text","text":" week","frame":143}
+{"t":24228,"kind":"haru_text","text":",","frame":144}
+{"t":24361,"kind":"haru_text","text":" ","frame":145}
