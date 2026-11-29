@@ -107,6 +107,14 @@ func SpokenReplyViolation(reply string) (string, bool) {
 // conversation (cleared mid-call) re-seeds the anchor so the rewrite turn
 // still carries the persona's validation prose.
 func (l *AgentLoop) RunVoiceSpokenRewriteRetry(ctx context.Context, conversationID string) (string, error) {
+	// Regression A (91585cde6): the first reply already consumed the
+	// one-flush-per-reply-generation latch and its machine-shaped deltas
+	// were already buffered. Re-arm BEFORE re-entering reasoningCycle so
+	// the corrected reply gets exactly one clean flush (and the bad first
+	// reply's text is dropped). Tool-planning gating is unchanged: the
+	// rewrite's own iterations still discard tool-call chatter and only
+	// its final text commits.
+	l.voiceDeltaRearm()
 	conv, err := l.conversations.GetOrRestore(conversationID, func() ([]llm.ChatMessage, error) {
 		if l.conversationRestoreFn == nil {
 			return nil, nil
