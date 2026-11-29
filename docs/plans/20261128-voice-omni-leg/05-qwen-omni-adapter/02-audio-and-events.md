@@ -48,7 +48,7 @@ router's vendor-native route works on BOTH vendors.
 ## Verified Anchors
 
 - [docs/research/qwen-omni-realtime-wire.md §Audio in, §Audio out, §VAD, §Interruption, §Transcription, §Function calling]
-- [internal/voicechild/pipeline.go:1340] - emitPrompt/last-semantics consumer preview (why Final matters)
+- [internal/voicechild/keys.go:308] - emitPrompt/last-semantics consumer preview (why Final matters)
 
 ## Interface Contracts (From Parent)
 

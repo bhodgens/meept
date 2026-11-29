@@ -27,8 +27,8 @@ echo guards, transcript rows and the event ring run UNCHANGED — the
 
 ## Context
 
-- [internal/voicechild/pipeline.go:1274] - dispatchAggregated (one final prompt per window)
-- [internal/voicechild/pipeline.go:1340-1350] - emitPrompt: last:true starts an employee turn
+- [internal/voicechild/pipeline.go:1278] - dispatchAggregated (one final prompt per window)
+- [internal/voicechild/keys.go:308-330] - emitPrompt: last:true starts an employee turn
 - [internal/voicechild/pipeline.go:184-201] - turnConfirm window + pendingFinalTimer identity
 - Research doc Q-V5 answer INLINED in brief (hosted VAD finality semantics).
 

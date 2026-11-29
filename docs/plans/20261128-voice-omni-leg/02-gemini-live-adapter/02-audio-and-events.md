@@ -34,7 +34,7 @@ interruption stops audio delivery without closing the session.
 ## Verified Anchors
 
 - [docs/research/gemini-live-wire.md §Audio in, §Audio out, §VAD, §Interruption, §Transcription]
-- [internal/voicechild/pipeline.go:1340] - emitPrompt/last-semantics consumer preview (why Final matters)
+- [internal/voicechild/keys.go:308] - emitPrompt/last-semantics consumer preview (why Final matters)
 
 ## Interface Contracts (From Parent)
 

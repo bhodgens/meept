@@ -56,8 +56,9 @@ R9). This leaf's router-at-say-chokepoint flow is the DIRECTOR branch.
 
 ### What This Leaf Exposes
 
-- `voiceframe.EventInject = "inject"` + `Frame.Mode string json:"mode,omitempty"` (O3-compliant additive)
+- `voiceframe.EventInject = "inject"` + `Frame.Mode string json:"mode,omitempty"` + `Frame.TurnSeq int json:"turn_seq,omitempty"` (O3-compliant additive; TurnSeq = A8 stale-guard, below)
 - TalkLoop routing decision: exported nothing new — behavior + doc'd flag name `omniLeg` on the per-call deps struct.
+- STALE-INJECT GUARD (A8, per C-O3): each DIRECTOR dispatch stamps a monotonically increasing per-call `turn_seq`; if an `EventInterrupted`/clear latch or a newer turn-final supersedes the dispatch before the inject is sent, the TalkLoop DROPS the inject — assistant transcript row still appended (source "omni-injected"; the caller did not hear it, the transcript must reflect what was generated). Cascade say path unchanged (its clear-latch drop already covers this).
 
 ### What This Leaf Consumes
 
@@ -70,6 +71,7 @@ R9). This leaf's router-at-say-chokepoint flow is the DIRECTOR branch.
 | T1 | voiceframe: EventInject const + Mode field + parse/encode round-trip note (codec is struct-wide; assert old-child tolerance = unknown event ignored) | Modify: internal/voiceframe/frame.go | `go test ./internal/voiceframe/ -count=1` | const absent | PASS | Given {event:inject,mode:verbatim}; Then decodes; unknown events never fatal |
 | T2 | TalkLoop leg flag + router at say chokepoints: omni ⇒ inject (one frame per sentence-or-whole draft following the SAME whole-draft flag talkloop.go:163 honors); cascade ⇒ byte-identical say path | Modify: internal/voice/talkloop.go | `go test ./internal/voice/ -run TestTalkLoopOmniRoute -count=1` | no inject frames | PASS | Given omni call draft; Then inject frames, zero say |
 | T3 | Transcript rows for injected replies reuse the assistant-row write (gate T3) — inject path calls the same AppendTranscript that say path does | Modify: talkloop.go (same hunks) | `go test ./internal/voice/ -run TestOmniTranscripts -count=1` | row missing on inject | PASS | Given injected turn; Then assistant row == injected text |
+| T4 | Stale-inject guard (A8/C-O3): interrupt (clear latch) or newer turn-final arriving between DIRECTOR dispatch and inject send ⇒ inject dropped, assistant row still appended (source omni-injected) | Modify: talkloop.go (same hunks) | `go test ./internal/voice/ -run TestOmniStaleInject -count=1` | guard absent | PASS | Given barge-in mid binding.Run; Then zero inject frames after the interrupt, one assistant row |
 
 ## Self-Verification Checklist
 
