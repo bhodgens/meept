@@ -19,7 +19,14 @@ package voicechild
 // Mapping table (C-O1 semantic event -> child behavior):
 //
 //	EventReady                -> session usable (INFO, once per resume)
-//	EventAudioChunk           -> (03/03 splice; DROPPED here, rate handoff documented)
+//	EventAudioChunk           -> (03/03) hosted OUTPUT lane: resampled
+//	                           (C-O6 seam, by NegotiatedOutputRate())
+//	                           segment streams to the .out socket with
+//	                           gen-stamped played-edge bookkeeping —
+//	                           mirror of the cascade say-stream worker
+//	                           (pipeline.go:2177 emit / :470 phantom
+//	                           guard semantics; a barge-in-aborted
+//	                           segment NEVER emits played)
 //	EventTurnStart            -> INFO omni turn_start seq=<n> + latency stamp (03/02 T3)
 //	EventInterimTranscript    -> (03/02) partial mirror: C5 barge-in on
 //	                           arrival, then the preview prompt with
@@ -55,8 +62,22 @@ package voicechild
 //	                           turn_confirm_ms=0: per-final dispatch of
 //	                           the ORIGINAL text (byte-identical to the
 //	                           cascade legacy pin).
-//	EventAssistantTranscript  -> (03/03 C-O3 said frame)
-//	EventInterrupted          -> (03/03 interrupt lane; adapter flushed)
+//	EventAssistantTranscript  -> (03/03, C-O3/A8) the `said` frame:
+//	                           every hosted assistant segment rides the
+//	                           C1 text socket as
+//	                           {"event":"said","text":...,"final":true}
+//	                           (the daemon's RecordSpoken/echo-roster
+//	                           consumer is 04-branch work); the segment
+//	                           also feeds the pipeline echo window —
+//	                           hosted speech is the agent's OWN voice
+//	                           exactly like a synthesized say
+//	EventInterrupted          -> (03/03 T1/T2) THE interrupt lane: ONE
+//	                           interrupt frame per barge-in (R5) shared
+//	                           with the local RMS fallback gate — the
+//	                           latch lives in omniNoteBargeIn, the
+//	                           same interrupted/dropQueued state the
+//	                           cascade paths use; no phantom played
+//	                           for the aborted segment (gen bump)
 //	EventError / EventClosed  -> WARN + cascade fallback telemetry; the
 //	                           call NEVER dies from a hosted-session
 //	                           failure it can survive without
@@ -72,11 +93,14 @@ package voicechild
 // sleeps-as-sync anywhere: teardown rides the pipeline ctx cancel.
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"time"
 
 	"github.com/caimlas/meept/internal/voice/omni"
+	"github.com/caimlas/meept/internal/voiceframe"
 )
 
 // omniSessionFactory is the constructor-injected seam (A2): cmd/meept-voice
@@ -84,6 +108,13 @@ import (
 // to omni.Lookup(vendor) over the process registry. Returns ok=false when
 // the vendor has no adapter — the caller degrades to cascade with a WARN.
 type omniSessionFactory func(vendor string) (omni.Adapter, bool)
+
+// omniStreamGap bounds one hosted output segment chain: a burst gap this
+// long closes the stream (the §7 model turn ended; a later burst is a
+// NEW chain). Generous against inter-chunk jitter (a slow resampler hop
+// must not split a turn), tight against cross-turn gaps (a segment chain
+// from the NEXT model turn must not inherit this turn's played stamp).
+const omniStreamGap = 500 * time.Millisecond
 
 // omniSelected reports whether the applied keys frame selects the hosted
 // leg (C-O2: non-empty omni_vendor). Guarded by playMu like the rest of
@@ -190,27 +221,31 @@ func (p *pipeline) omniPump(sess omni.Session) {
 	}
 }
 
-// omniDispatch maps one semantic event per the header table. 03/02
-// scope: the user-turn lanes (turn_start telemetry, partial mirror,
-// final -> the EXISTING aggregation path); the interrupt/said/splice
-// lanes remain 03/03.
+// omniDispatch maps one semantic event per the header table. 03/03 scope:
+// the remaining lanes are wired — hosted output (splice-capable segment
+// streams), the interrupt lane, the said echo feed, and the C-O5 hybrid
+// verbatim splice.
 func (p *pipeline) omniDispatch(ev omni.Event) {
 	switch ev.Kind {
 	case omni.EventReady:
 		p.logger.Info("voicechild: omni session ready", "call_id", p.ccid)
+	case omni.EventAudioChunk:
+		p.omniAudioChunk(ev.Audio)
 	case omni.EventTurnStart:
 		p.omniTurnStart()
 	case omni.EventInterimTranscript:
 		p.omniPartial(ev.Text)
 	case omni.EventTurnFinal:
 		p.omniFinal(ev.Text)
+	case omni.EventAssistantTranscript:
+		p.omniSaid(ev.Text, ev.Final)
+	case omni.EventInterrupted:
+		p.omniInterrupted()
 	case omni.EventError:
 		p.logger.Warn("voicechild: omni session error", "err", ev.Err, "call_id", p.ccid)
 	case omni.EventClosed:
 		p.logger.Warn("voicechild: omni session closed", "err", ev.Err, "call_id", p.ccid)
 	default:
-		// 03/03 (interrupt/said/audio splice) consumes the remaining
-		// kinds; the pump stays alive either way.
 		p.logger.Debug("voicechild: omni event (not yet routed)",
 			"kind", ev.Kind, "call_id", p.ccid)
 	}
@@ -239,10 +274,11 @@ func (p *pipeline) omniPartial(text string) {
 	if text == "" {
 		return
 	}
-	if p.noteBargeIn() {
-		if err := p.child.emitInterrupt(p.ctx, p.ccid); err != nil {
-			p.logger.Error("voicechild: emit interrupt", "err", err, "call_id", p.ccid)
-		}
+	// The user speaking into a hosted turn is the SAME barge-in signal
+	// the cascade partial path carries (C5): route through the shared
+	// omni latch so a hosted interrupt and this lane cannot double-fire.
+	if p.speaking {
+		p.omniNoteBargeIn("partial")
 	}
 	if err := p.child.emitPrompt(p.ctx, p.ccid, text, false, ""); err != nil {
 		p.logger.Error("voicechild: emit omni partial", "err", err, "call_id", p.ccid)
@@ -294,14 +330,18 @@ func (p *pipeline) omniFinal(text string) {
 	p.playMu.Unlock()
 	// C5 speaking-final interrupt on ARRIVAL (only the turn DISPATCH
 	// waits for the confirm window) — same shape as the cascade path.
-	// On a pure hosted call the child never drives playback (03/03's
-	// splice owns it later), so this is dormant today; it exists so the
-	// aggregation entry stays literally the cascade one.
-	if speaking && p.noteBargeIn() {
-		if err := p.child.emitInterrupt(p.ctx, p.ccid); err != nil {
-			p.logger.Error("voicechild: emit interrupt", "err", err, "call_id", p.ccid)
-		}
+	// Routed through the shared omni latch (T2: one interrupt per
+	// barge-in across every source).
+	if p.speaking {
+		p.omniNoteBargeIn("final")
 	}
+	// The dispatched turn's hosted answer owes ONE end-of-turn played
+	// edge (C1 played semantics on the hosted leg): arm it for the next
+	// output stream that opens. A barge-in before that audio clears the
+	// arm (no phantom played for an answer that never played).
+	p.playMu.Lock()
+	p.omniPlayedArmed = true
+	p.playMu.Unlock()
 	// Turn aggregation (voice-startguard C1), the SAME branch shape as
 	// consumeTranscripts: window on -> accumulate/merge (one last:true
 	// frame per window via dispatchAggregated); window 0 (legacy) ->
@@ -382,10 +422,418 @@ func (p *pipeline) omniTeardown() {
 	sess := p.omniSess
 	p.omniSess = nil
 	p.playMu.Unlock()
+	// The output stream's reader dies with its pipe close and the ctx
+	// cancel (omniOutReader's select); no splice ctx is tracked — the
+	// splice runs on the dispatch goroutine against p.ctx and exits on
+	// teardown through its own drop gates.
+	p.omniCloseStream(false)
 	if sess == nil {
 		return
 	}
 	if err := sess.Close(); err != nil {
 		p.logger.Debug("voicechild: omni session close", "err", err, "call_id", p.ccid)
 	}
+}
+
+// ---------------------------------------------------------------------------
+// 03/03 — hosted output lane, interrupt lane, said echo feed, RMS fallback
+// demotion, C-O5 hybrid verbatim splice.
+//
+// Played-edge contract (the :2177/:470 cascade semantics, mirrored): a
+// hosted turn's audio is ONE logical stream delivered as per-segment
+// EventAudioChunk bursts (§7 outputTranscription segments — C-O9). The
+// stream's played edge stamps on the FIRST byte after a hosted user turn
+// dispatched (omniFinal, `last:true` semantics: the turn's answer is
+// complete) and lands with the FIRST byte of the NEXT segment chain that
+// opens WITHOUT a pending turn (the turn actually finished speaking). A
+// barge-in (EventInterrupted) ends the logical stream WITHOUT a played
+// edge — the phantom guard: cut audio never fakes an end-of-turn, the
+// daemon's drain watch rides the 12 s fallback margin instead (late,
+// never early — the same posture the cascade's aborted-stream path takes).
+// audioOut.Write happens-before the emitted frame on this goroutine, so
+// the daemon can never see played before the PCM it stamps was handed off.
+// ---------------------------------------------------------------------------
+
+// omniOutStream is one hosted output segment chain: every
+// EventAudioChunk burst for one model turn is appended to the active
+// stream's pipe; a burst-gap timeout closes it. Constructed and closed
+// on the omniPump goroutine only (omniAudioChunk / omniInterrupted /
+// the gap watcher's single fire all coordinate through p.playMu-protected
+// pipeline fields); the played-edge emit rides the same goroutine as the
+// audioOut.Write it stamps (happens-before, no fence needed).
+type omniOutStream struct {
+	pw *io.PipeWriter
+}
+
+// omniAudioChunk is the hosted OUTPUT lane (C-O6): one resampled burst
+// appended to the active segment stream on the .out socket. The adapter's
+// NegotiatedOutputRate() is the FACT the resampler runs by (never an
+// assumption); the injected Resampler seam (clips.go:84, cmd/meept-voice
+// mount) does the conversion — a missing seam or a failed conversion
+// drops the burst with a WARN and keeps the call (degrade, never die).
+func (p *pipeline) omniAudioChunk(pcm []byte) {
+	if len(pcm) == 0 {
+		return
+	}
+	if _, err := p.omniActivePipe().Write(pcm); err != nil {
+		// The read side died: pipeline teardown, or the writer side
+		// errored and closed its end. The stream is over either way.
+		p.omniCloseStream(false)
+	}
+}
+
+// omniActivePipe returns the open output stream's writer, opening a
+// fresh one (with its gap timer) when none is live. Opening CONSUMES a
+// played edge armed by omniFinal (a dispatched hosted turn expects its
+// end-of-turn marker with the next audio that actually plays).
+func (p *pipeline) omniActivePipe() *io.PipeWriter {
+	p.playMu.Lock()
+	if p.omniStream != nil {
+		pw := p.omniStream.pw
+		p.playMu.Unlock()
+		return pw
+	}
+	if p.omniPlayedArmed {
+		p.omniPlayedArmed = false
+		p.omniPlayedStamp = true // the edge lands with THIS stream's drain
+	}
+	p.playMu.Unlock()
+	pr, pw := io.Pipe()
+	p.playMu.Lock()
+	gen := p.playGen
+	p.omniStream = &omniOutStream{pw: pw}
+	p.playMu.Unlock()
+	go p.omniOutReader(pr, gen)
+	go p.omniStreamGapWatch()
+	return pw
+}
+
+// omniStreamGapWatch closes the segment stream after omniStreamGap
+// without a chunk (the §7 model turn ended; a later burst is a NEW
+// segment chain). Ticker-driven, no sleeps-as-sync: the clock is the
+// ticker, the close is the only effect.
+func (p *pipeline) omniStreamGapWatch() {
+	t := time.NewTicker(omniStreamGap)
+	defer t.Stop()
+	for range t.C {
+		select {
+		case <-p.ctx.Done():
+			return
+		default:
+		}
+		p.playMu.Lock()
+		live := p.omniStream != nil
+		p.playMu.Unlock()
+		if !live {
+			return // replaced by a newer stream or already closed
+		}
+		p.omniCloseStream(true)
+		return
+	}
+}
+
+// omniOutReader drains one resampled stream to the .out socket with
+// gen-stamped played-edge bookkeeping — the byte-level mirror of
+// playbackStream (pipeline.go:2384): every drop gate is re-checked per
+// chunk, a barge-in abort (gen moved) closes the stream with played
+// SUPPRESSED (the :470 phantom guard), and a natural drain emits the
+// armed end-of-turn edge strictly after the final byte's Write on this
+// same goroutine.
+func (p *pipeline) omniOutReader(pr *io.PipeReader, gen uint64) {
+	defer pr.Close()         //nolint:errcheck // read-side close is fire-and-forget
+	buf := make([]byte, 960) // 30 ms at 16k s16le — > any single resampler hop
+	eof := false
+	for !eof {
+		p.playMu.Lock()
+		dropped := p.dropQueued || p.playGen != gen
+		p.playMu.Unlock()
+		if dropped {
+			return // barge-in: played SUPPRESSED (phantom guard)
+		}
+		n, err := pr.Read(buf)
+		if n > 0 {
+			p.playMu.Lock()
+			dropped = p.dropQueued || p.playGen != gen
+			p.playMu.Unlock()
+			if dropped {
+				return // clear landed mid-chunk: drop, no played
+			}
+			if _, werr := p.audioOut.Write(buf[:n]); werr != nil {
+				p.logger.Warn("voicechild: omni audio out write", "err", werr, "call_id", p.ccid)
+				return
+			}
+			p.noteOutgoingChunk(buf[:n])
+		}
+		if err != nil {
+			eof = true // io.EOF (natural drain) or writer side closed
+		}
+		select {
+		case <-p.ctx.Done():
+			return
+		default:
+		}
+	}
+	// Natural drain: every byte of the segment chain is on the socket.
+	// The edge only lands when this chain was the tail of a DISPATCHED
+	// turn (the stamp omniActivePipe consumed) — burst-gap segments
+	// without a dispatched turn emit nothing, exactly like the cascade's
+	// non-final streams. A barge-in already cleared the stamp (:470).
+	p.playMu.Lock()
+	stamp := p.omniPlayedStamp && p.playGen == gen && !p.dropQueued
+	p.omniPlayedStamp = false
+	p.playMu.Unlock()
+	if stamp && p.child != nil {
+		if perr := p.child.emitPlayed(p.ctx, p.ccid); perr != nil {
+			p.logger.Warn("voicechild: omni emit played frame", "err", perr, "call_id", p.ccid)
+		}
+	}
+}
+
+// omniCloseStream closes the open output stream (idempotent). natural
+// =false is the barge-in path: the armed played stamp dies with the
+// stream so cut audio never fakes an end-of-turn (the :470 guard).
+func (p *pipeline) omniCloseStream(natural bool) {
+	p.playMu.Lock()
+	s := p.omniStream
+	p.omniStream = nil
+	if !natural {
+		p.omniPlayedStamp = false
+		p.omniPlayedArmed = false
+	}
+	p.playMu.Unlock()
+	if s != nil {
+		// Writer close: the reader sees EOF either way; the error carries
+		// no recoverable state, so log it DEBUG rather than discard it.
+		if cerr := s.pw.Close(); cerr != nil {
+			p.logger.Debug("voicechild: omni stream writer close", "err", cerr, "call_id", p.ccid)
+		}
+	}
+}
+
+// omniInterrupted is the hosted interrupt lane (T1/T2): the adapter
+// already flushed its pending output (C-O1), so this side (a) retires
+// the open output stream with played SUPPRESSED, (b) latches ONE
+// interrupt per barge-in shared with the RMS fallback gate, and (c)
+// emits the existing interrupt frame exactly once. The O2 latency line
+// rides the flush point.
+func (p *pipeline) omniInterrupted() {
+	p.omniCloseStream(false)
+	p.omniNoteBargeIn("hosted")
+	// O2 interrupt-latency telemetry at the flush point (03/03 Notes).
+	p.playMu.Lock()
+	startedAt := p.omniTurnStartedAt
+	p.playMu.Unlock()
+	if !startedAt.IsZero() {
+		p.logger.Info("voicechild: omni interrupt latency_ms=",
+			"latency_ms", time.Since(startedAt).Milliseconds(), "call_id", p.ccid)
+	}
+}
+
+// omniNoteBargeIn is the ONE latch for both interrupt sources (T2's
+// demotion rule, R5): hosted EventInterrupted and the local RMS trip
+// both land here; the first source in a barge-in window takes the frame,
+// every later source observes the latch and emits nothing. Doc basis:
+// addendum 4 (RMS is fallback/latency-guard on the omni leg) + the
+// cascade noteBargeIn semantics (one interrupt per barge-in until the
+// next playback restarts). speaking=false mirrors noteBargeIn: the
+// barge-in stops playout, so the pipeline must not present as speaking.
+func (p *pipeline) omniNoteBargeIn(source string) {
+	p.playMu.Lock()
+	if p.interrupted || p.dropQueued {
+		p.logger.Debug("voicechild: omni barge-in already latched; second source suppressed",
+			"source", source, "call_id", p.ccid)
+		p.playMu.Unlock()
+		return
+	}
+	p.interrupted = true
+	p.speaking = false
+	p.playMu.Unlock()
+	if err := p.child.emitInterrupt(p.ctx, p.ccid); err != nil {
+		p.logger.Error("voicechild: emit interrupt", "err", err, "call_id", p.ccid)
+	}
+}
+
+// omniSaid is the echo feed (T3, C-O3/A8): every hosted assistant
+// transcript segment rides the C1 text socket as a `said` frame (the
+// daemon's RecordSpoken consumer is 04-branch work; an old daemon drops
+// the unknown event silently). final:true marks the finished segment;
+// the omitempty codec emits no `final` key on a mid-segment update. The
+// segment ALSO feeds the echo window: hosted speech is the agent's own
+// voice exactly like a synthesized say (enqueueSay's bookkeeping
+// precedent), so a later hosted-final echo mirror drops correctly.
+func (p *pipeline) omniSaid(text string, final bool) {
+	if text == "" {
+		return
+	}
+	if err := p.child.emitSaid(p.ctx, p.ccid, text, final); err != nil {
+		p.logger.Error("voicechild: emit said frame", "err", err, "call_id", p.ccid)
+	}
+	p.playMu.Lock()
+	p.echoWin.add(text)
+	p.playMu.Unlock()
+}
+
+// omniHandleInject is the C-O3 director-reply entry (T6): mode=paraphrase
+// rides the adapter's InjectText (frozen §9 clientContent append);
+// mode=verbatim is the C-O5 hybrid — Duck(true) at the adapter (NO
+// hosted text turn is ever sent: no assistant-text spoof per A9) plus
+// the local-TTS splice through this file's output lane. A nil session
+// is a WARN drop (the frame may race the leg fallback), never an error.
+func (p *pipeline) omniHandleInject(frame voiceframe.Frame) {
+	p.playMu.Lock()
+	sess := p.omniSess
+	mode := p.omniInjectMode
+	p.playMu.Unlock()
+	if sess == nil {
+		p.logger.Warn("voicechild: inject for call without a live omni session",
+			"call_id", frame.CallID)
+		return
+	}
+	if mode == "" {
+		mode = string(omni.InjectParaphrase)
+	}
+	switch omni.InjectMode(mode) {
+	case omni.InjectParaphrase:
+		if err := sess.InjectText(frame.Text, omni.InjectParaphrase); err != nil {
+			p.logger.Warn("voicechild: omni paraphrase inject failed", "err", err, "call_id", p.ccid)
+		}
+	case omni.InjectVerbatim:
+		p.omniVerbatimSplice(sess, frame.Text)
+	default:
+		p.logger.Warn("voicechild: omni inject unknown mode", "mode", mode, "call_id", p.ccid)
+	}
+}
+
+// omniVerbatimSplice is the C-O5 hybrid verbatim path (A9): duck the
+// hosted output, render the text through the injected local-TTS factory,
+// resample by the adapter's FACT rate to the socket, and write the
+// splice — then unduck AFTER the final byte is on the socket (one voice
+// at a time: no double-voice) and consume the played edge honestly (the
+// splice IS the turn's speech; a barge-in mid-splice emits none).
+// Degradations: no TTS factory or a render failure -> duck-only WARN
+// (A9's duck-is-the-mechanism floor) + best-effort unduck.
+func (p *pipeline) omniVerbatimSplice(sess omni.Session, text string) {
+	if err := sess.Duck(true); err != nil {
+		// ErrUnsupported (vendor without a duck): degrade to
+		// Interrupt()+splice per the C-O5 contract line — the hosted
+		// audio is cut instead of muted.
+		if !errors.Is(err, omni.ErrUnsupported) {
+			p.logger.Warn("voicechild: omni duck failed", "err", err, "call_id", p.ccid)
+		}
+		if ierr := sess.Interrupt(); ierr != nil {
+			p.logger.Warn("voicechild: omni interrupt fallback after duck failure",
+				"err", ierr, "call_id", p.ccid)
+		}
+	}
+	unduck := func() {
+		if uerr := sess.Duck(false); uerr != nil && !errors.Is(uerr, omni.ErrUnsupported) {
+			p.logger.Warn("voicechild: omni unduck", "err", uerr, "call_id", p.ccid)
+		}
+	}
+	pcm, ok := p.omniRenderVerbatim(text)
+	if !ok {
+		unduck()
+		return
+	}
+	defer pcm.Close() //nolint:errcheck // splice teardown; the read path owns errors
+	p.playMu.Lock()
+	gen := p.playGen
+	dstRate := p.sampleRt
+	p.playMu.Unlock()
+	reader := io.Reader(pcm)
+	if outRate := sess.NegotiatedOutputRate(); outRate > 0 && outRate != dstRate {
+		rs := p.resamplerForChild()
+		if rs == nil {
+			p.logger.Warn("voicechild: omni splice rate mismatch and no resampler wired; splice dropped",
+				"vendor_rate", outRate, "call_rate", dstRate, "call_id", p.ccid)
+			unduck()
+			return
+		}
+		rc, rerr := rs(pcm, outRate, dstRate)
+		if rerr != nil {
+			p.logger.Warn("voicechild: omni splice resample failed", "err", rerr, "call_id", p.ccid)
+			unduck()
+			return
+		}
+		defer rc.Close() //nolint:errcheck // resampled reader wraps pcm; both close
+		reader = rc
+	}
+	// The splice writes the plain .out socket directly: NOT the
+	// omniAudioChunk pipe (that would append hosted bursts into the same
+	// logical stream and double-arm the played stamp). A concurrent
+	// hosted reader may exist on the SAME socket — acceptable: Duck(true)
+	// stopped new hosted audio upstream, so in practice only the splice
+	// writes while it runs.
+	wrote := false
+	buf := make([]byte, 960)
+	for {
+		p.playMu.Lock()
+		dropped := p.dropQueued || p.playGen != gen
+		p.playMu.Unlock()
+		if dropped {
+			break // barge-in mid-splice: stop; the interrupt lane owns the floor
+		}
+		n, err := reader.Read(buf)
+		if n > 0 {
+			if _, werr := p.audioOut.Write(buf[:n]); werr != nil {
+				p.logger.Warn("voicechild: omni splice write", "err", werr, "call_id", p.ccid)
+				break
+			}
+			wrote = true
+		}
+		if err != nil {
+			break // EOF or source error: the splice is done either way
+		}
+		select {
+		case <-p.ctx.Done():
+			return // call teardown: no unduck on a dead session, no played
+		default:
+		}
+	}
+	// Unduck AFTER the final byte is on the socket (happens-before on
+	// this goroutine): the hosted model's next audio cannot overlap the
+	// splice's tail.
+	unduck()
+	// Played edge, honest (T4 PASS state): the splice IS the turn's
+	// speech, so a completed (not barged-out) splice emits exactly one
+	// played frame; a barge-in mid-splice emits none.
+	if wrote && p.child != nil {
+		if perr := p.child.emitPlayed(p.ctx, p.ccid); perr != nil {
+			p.logger.Warn("voicechild: omni splice emit played", "err", perr, "call_id", p.ccid)
+		}
+	}
+}
+
+// omniRenderVerbatim renders the director text through the injected TTS
+// factory at the qwen3 pcm-stream provider (A9's chosen mechanism). The
+// factory seam exists only in production binaries (cmd/meept-voice);
+// children without one (gate binary, unit shapes) degrade to duck-only.
+func (p *pipeline) omniRenderVerbatim(text string) (io.ReadCloser, bool) {
+	if p.child == nil {
+		return nil, false
+	}
+	factory := p.child.ttsFactoryFor()
+	if factory == nil {
+		p.logger.Warn("voicechild: omni verbatim splice unavailable; no tts factory wired (duck-only)",
+			"call_id", p.ccid)
+		return nil, false
+	}
+	p.playMu.Lock()
+	cfg := p.ttsCfg
+	key := p.ttsKey
+	p.playMu.Unlock()
+	if cfg.Vendor == "" {
+		cfg.Vendor = "qwen3" // A9: the hybrid splice's vendor pin
+	}
+	tts, err := factory(cfg, key)
+	if err != nil {
+		p.logger.Warn("voicechild: omni splice tts construct failed", "err", err, "call_id", p.ccid)
+		return nil, false
+	}
+	pcm, err := tts.Speak(p.ctx, text)
+	if err != nil {
+		p.logger.Warn("voicechild: omni splice tts speak failed", "err", err, "call_id", p.ccid)
+		return nil, false
+	}
+	return pcm, true
 }

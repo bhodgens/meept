@@ -87,6 +87,12 @@ type childOmniSessionLog struct {
 	all []*fakeChildLiveSession
 }
 
+func (l *childOmniSessionLog) add(s *fakeChildLiveSession) {
+	l.mu.Lock()
+	l.all = append(l.all, s)
+	l.mu.Unlock()
+}
+
 func (l *childOmniSessionLog) latest() *fakeChildLiveSession {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -609,8 +615,10 @@ func TestOmniInterrupt(t *testing.T) {
 	h := newOmniHarnessRaw(t, ccid, fake.baseURL(), 40)
 
 	// Start hosted OUTPUT (the scenario scripts model audio on chunks
-	// 1-2) so the barge-in lands mid-output.
-	writeMicChunk(t, h.micIn, 1)
+	// 1-2; the interrupted marker lands on the THIRD realtimeInput —
+	// 4 chunks drive the full scripted barge-in) so the barge-in lands
+	// mid-output.
+	writeMicChunk(t, h.micIn, 4)
 
 	// The pump must translate the scripted EventInterrupted into the
 	// EXISTING interrupt emission, exactly once per barge-in. RED today:

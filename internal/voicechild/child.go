@@ -498,6 +498,16 @@ func (c *Child) handleLine(ctx context.Context, line string) {
 		// deliberately NOT used: the clip path must never tear down a
 		// live call.
 		c.handleClipRender(frame)
+	case voiceframe.EventInject:
+		// Director reply (C-O3, 03/03 T6): routed to the call's omni
+		// lane — mode paraphrase rides the adapter's InjectText, mode
+		// verbatim is the C-O5 hybrid duck+splice. Never an error path:
+		// a nil session (leg fallback race, cascade leg) is a WARN drop.
+		if p, ok := c.getPipeline(frame.CallID); ok {
+			p.omniHandleInject(frame)
+		} else {
+			c.logger.Warn("voicechild: inject for unknown call", "call_id", frame.CallID)
+		}
 	case "keys": // voiceframe keys event (leaf-07 C1 shape; constant lives here: the shared codec carries no key fields)
 		c.failCall(frame.CallID, c.handleKeysFrame(line), "keys")
 	default:
