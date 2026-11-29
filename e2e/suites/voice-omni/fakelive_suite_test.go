@@ -371,13 +371,51 @@ func omniLiveScenarioBehavior(scenario string) omniLiveBehavior {
 		}}
 
 	case omniLiveScenarioGoAway:
-		return omniLiveBehavior{afterSetup: func(fc *omniLiveConn) {
-			// C-O8 (S8): hand out a resumption handle, then announce
-			// the drop (frozen builders). Copied from branch 02's
-			// goaway_resume lane.
-			_ = fc.sendLine(omniLiveResumptionUpdateLine("fake-live-resume-h"+string(rune('0'+fc.index)), true)) //nolint:errcheck // scripted sink
-			_ = fc.sendLine(omniLiveGoAwayLine(omniFakeLiveGoAwayLeft))                                          //nolint:errcheck // scripted sink
-		}}
+		// C-O8 (S8), PORTED from providers/fakelive_test.go's
+		// goaway_resume lane (orchestrator addendum: copy, don't
+		// diverge). The reference fake scripts the drop + the resume
+		// through the AUDIO hooks, not setup alone:
+		//   - setup hands conn1 the resumption handle + goAway notice;
+		//   - conn1 DROPS on its first audio frame (the deterministic
+		//     teardown point — the scripted drop is the fake clock);
+		//   - the RESUMED connection (index >= 2) is accepted, and its
+		//     audio frames are answered with model chunks (audio
+		//     continues, no event gap).
+		// The skeleton's afterSetup-only shape left conn1 connected
+		// forever: the adapter never observes the wire break its
+		// goAwayFired latch waits for, so the C-O8 resume dial never
+		// ran and conn1's sent log stayed empty (S8 RED evidence).
+		return omniLiveBehavior{
+			afterSetup: func(fc *omniLiveConn) {
+				if fc.index == 1 {
+					// Hand out a resumption handle, then announce
+					// the drop (frozen builders).
+					_ = fc.sendLine(omniLiveResumptionUpdateLine("fake-live-resume-h"+string(rune('0'+fc.index)), true)) //nolint:errcheck // scripted sink
+					_ = fc.sendLine(omniLiveGoAwayLine(omniFakeLiveGoAwayLeft))                                          //nolint:errcheck // scripted sink
+					return
+				}
+				// RESUMED connection: a fresh hosted user turn (the
+				// C-O8 no-event-gap proof the transcript assertion
+				// pins) then one model chunk — audio continues on
+				// the new connection (ported from the reference
+				// fake's conn2 model-chunk-after-setup lane).
+				_ = fc.sendLine(omniLiveVoiceActivityLine())              //nolint:errcheck // scripted sink
+				_ = fc.sendLine(omniLiveInterimLine("hello"))             //nolint:errcheck // scripted sink
+				_ = fc.sendLine(omniLiveUserTurnFinalLine("hello"))       //nolint:errcheck // scripted sink
+				_ = fc.sendLine(omniLiveModelTurnLine(omniLiveTone(960))) //nolint:errcheck // scripted sink
+			},
+			onAudio: func(fc *omniLiveConn, seq int) {
+				if seq == 1 && fc.index == 1 {
+					// Deterministic teardown point (no sleeps): the
+					// goAway session drops on its first audio frame.
+					_ = fc.conn.Close(websocket.StatusNormalClosure, "fake omni-live goAway drop") //nolint:errcheck // scripted teardown
+					return
+				}
+				// The RESUMED connection answers every audio frame
+				// with one model chunk (no event gap, C-O8).
+				_ = fc.sendLine(omniLiveModelTurnLine(omniLiveTone(960))) //nolint:errcheck // scripted sink
+			},
+		}
 
 	case omniLiveScenarioToolCall:
 		return omniLiveBehavior{afterSetup: func(fc *omniLiveConn) {

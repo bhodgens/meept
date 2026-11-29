@@ -394,6 +394,25 @@ func (c *Child) emitSaid(ctx context.Context, ccid, text string, final bool) err
 	})
 }
 
+// emitToolCall relays one hosted ToolCall to the daemon (C-O7 vendor-
+// native route, leaf 06/02 e2e finding): the adapter's EventToolCall
+// (ID+Name+Args) maps onto the C1 tool_call frame whose Text carries
+// "<name> <argsJSON>" — the 04/03 loop-side name/args split convention
+// (lossy for embedded spaces in args JSON; the proper carrier is the
+// recorded follow-up). The daemon's tool lane executes and the result
+// rides tool_response back.
+func (c *Child) emitToolCall(ctx context.Context, ccid, id, name string, args []byte) error {
+	text := name
+	if len(args) > 0 {
+		text = name + " " + string(args)
+	}
+	return c.sendFrame(ctx, voiceframe.Frame{
+		CallID: ccid,
+		Event:  voiceframe.EventToolCall,
+		Text:   text,
+	})
+}
+
 // sendFrame writes one frame line to the text socket.
 func (c *Child) sendFrame(ctx context.Context, f voiceframe.Frame) error {
 	b, err := voiceframe.EncodeFrame(f)

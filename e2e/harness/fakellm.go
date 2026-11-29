@@ -32,6 +32,12 @@ type ChatCompletionResponse struct {
 	Model   string         `json:"model"`
 	Choices []Choice       `json:"choices"`
 	Usage   map[string]int `json:"usage"`
+
+	// delay is NOT serialized: it carries a script's slow-endpoint hold
+	// from classifyLocked to the HTTP handler (which sleeps it off-lock
+	// before answering — the C-O7 classifier-timeout lane's scripted
+	// server behavior).
+	delay time.Duration `json:"-"`
 }
 
 // Choice is one completion choice.
@@ -118,7 +124,12 @@ type RequestPredicate func(body map[string]any) bool
 // (tool_calls finish), Text (content + Finish). Usage, when set,
 // overrides the canned usage counters on Text/ToolCalls envelopes.
 type ScriptedResponse struct {
-	Text      string     // completion content
+	Text string // completion content
+	// Delay holds the scripted reply back for this long before answering
+	// (the slow-endpoint shape). The production client's own context
+	// budget expires against it — the C-O7 classifier-timeout fail-open
+	// lane exercises exactly that budget — never a test-side sleep-as-sync.
+	Delay     time.Duration
 	Finish    string     // finish_reason for Text (default "stop"; "content_filter" triggers DetectRefusal)
 	ToolCalls []ToolCall // OpenAI tool calls (finish "tool_calls")
 	Status    int        // non-zero: reply with this HTTP status + Body (error injection)
@@ -143,6 +154,14 @@ func KillConnectionResponse() ScriptedResponse { return ScriptedResponse{KillCon
 
 // TextResponse scripts a plain completion reply.
 func TextResponse(text string) ScriptedResponse { return ScriptedResponse{Text: text} }
+
+// DelayedTextResponse scripts a plain completion reply held back for delay
+// before answering (the slow-endpoint shape). The caller's own request
+// budget (e.g. the C-O7 omni-router classifier timeout) expires against
+// the held reply — the fail-open lane runs on the production clock.
+func DelayedTextResponse(text string, delay time.Duration) ScriptedResponse {
+	return ScriptedResponse{Text: text, Delay: delay}
+}
 
 // ToolCallResponse scripts a tool_calls reply.
 func ToolCallResponse(calls ...ToolCall) ScriptedResponse {
@@ -499,7 +518,15 @@ func (f *FakeLLM) handleCompletions(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	f.requests = append(f.requests, body)
 	resp, rawStatus := f.classifyLocked(body)
+	delay := resp.delay
 	f.mu.Unlock()
+
+	// Scripted slow-endpoint: hold the reply back before ANY bytes go out.
+	// The caller's ctx budget expires against this (the C-O7 classifier
+	// fail-open lane); a caller with no budget simply waits it out.
+	if delay > 0 {
+		time.Sleep(delay)
+	}
 
 	// Raw HTTP error injection (ScriptedResponse.Status). Status == -1 is
 	// the KILL shape: hijack and close, no answer (proxy-worker death).
@@ -640,7 +667,12 @@ func (f *FakeLLM) classifyLocked(body map[string]any) (ChatCompletionResponse, *
 		if injected {
 			return ChatCompletionResponse{}, out.(*injectedStatus)
 		}
-		return out.(ChatCompletionResponse), nil
+		env := out.(ChatCompletionResponse)
+		// Carry the script's slow-endpoint delay to the handler (which
+		// sleeps it off-lock): the ChatCompletionResponse envelope has no
+		// delay field, so it rides this out-of-band field.
+		env.delay = resp.Delay
+		return env, nil
 	}
 
 	// 1. Legacy planner override.

@@ -242,6 +242,14 @@ func (p *pipeline) omniDispatch(ev omni.Event) {
 		p.omniFinal(ev.Text)
 	case omni.EventAssistantTranscript:
 		p.omniSaid(ev.Text, ev.Final)
+	case omni.EventToolCall:
+		// C-O7 vendor-native route (leaf 06/02 e2e finding): the hosted
+		// model requested a tool — relay to the daemon (the tool lane
+		// executes; the result rides tool_response back). The frame's
+		// Text carries "<name> <argsJSON>" per the 04/03 convention.
+		if err := p.child.emitToolCall(p.ctx, p.ccid, ev.ID, ev.Name, ev.Args); err != nil {
+			p.logger.Error("voicechild: emit tool_call frame", "err", err, "call_id", p.ccid)
+		}
 	case omni.EventInterrupted:
 		p.omniInterrupted()
 	case omni.EventError:
@@ -844,6 +852,36 @@ func (p *pipeline) omniHandleInject(frame voiceframe.Frame) {
 		p.omniVerbatimSplice(sess, frame.Text)
 	default:
 		p.logger.Warn("voicechild: omni inject unknown mode", "mode", mode, "call_id", p.ccid)
+	}
+}
+
+// omniHandleToolResponse is the C-O7 vendor-native round-trip's child
+// half (03/03 + 04/03 handoff iv): the daemon's tool_response frame
+// carries the tool lane's result; the adapter's RespondToolResult
+// capability (the narrow-interface idiom) answers the hosted ToolCall
+// by id (§9). No capability or nil session = WARN drop (the inject/
+// leg-fallback race posture) — never a call failure.
+func (p *pipeline) omniHandleToolResponse(frame voiceframe.Frame) {
+	p.playMu.Lock()
+	sess := p.omniSess
+	p.playMu.Unlock()
+	if sess == nil {
+		p.logger.Warn("voicechild: tool_response for call without a live omni session",
+			"call_id", frame.CallID)
+		return
+	}
+	responder, ok := sess.(interface {
+		RespondToolResult(result string) error
+	})
+	if !ok {
+		p.logger.Warn("voicechild: omni adapter does not expose the tool-response capability",
+			"call_id", frame.CallID, "vendor", p.omniVendor)
+		return
+	}
+	if err := responder.RespondToolResult(frame.Text); err != nil {
+		p.logger.Warn("voicechild: omni tool response send failed", "err", err, "call_id", p.ccid)
+	} else {
+		p.logger.Info("voicechild: omni tool response sent", "call_id", p.ccid)
 	}
 }
 

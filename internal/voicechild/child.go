@@ -508,6 +508,17 @@ func (c *Child) handleLine(ctx context.Context, line string) {
 		} else {
 			c.logger.Warn("voicechild: inject for unknown call", "call_id", frame.CallID)
 		}
+	case voiceframe.EventToolResponse:
+		// C-O7 vendor-native tool route (03/03 + 04/03 handoff iv): the
+		// daemon's tool lane executed the hosted ToolCall and the result
+		// rides back here; the omni lane feeds the adapter's frozen
+		// functionResponse round-trip. Nil session = WARN drop (the
+		// inject/leg-fallback race posture).
+		if p, ok := c.getPipeline(frame.CallID); ok {
+			p.omniHandleToolResponse(frame)
+		} else {
+			c.logger.Warn("voicechild: tool_response for unknown call", "call_id", frame.CallID)
+		}
 	case "keys": // voiceframe keys event (leaf-07 C1 shape; constant lives here: the shared codec carries no key fields)
 		c.failCall(frame.CallID, c.handleKeysFrame(line), "keys")
 	default:

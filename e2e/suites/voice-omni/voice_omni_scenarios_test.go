@@ -210,6 +210,27 @@ func (d *omniDriver) awaitChildLog(substr string, within time.Duration) string {
 	return ""
 }
 
+// awaitDaemonLog polls the DAEMON log for a substring: the talk loop's
+// route telemetry ("omni route native/fail-open") logs DAEMON-SIDE
+// (internal/voice/talkloop.go runs in the daemon), never child.log —
+// the S7 rows' original child.log grep could never match (leaf 06/02
+// e2e finding, orchestrator repair 2026-11-29).
+func (d *omniDriver) awaitDaemonLog(substr string, within time.Duration) string {
+	d.t.Helper()
+	logPath := filepath.Join(d.s.Work, "daemon.log")
+	deadline := time.Now().Add(within)
+	for time.Now().Before(deadline) {
+		data, err := os.ReadFile(logPath)
+		if err == nil && strings.Contains(string(data), substr) && strings.Contains(string(data), d.ccid) {
+			return string(data)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	d.t.Fatalf("daemon.log never showed %q for %s within %s; tail:\n%s",
+		substr, d.ccid, within, omniTailFile(logPath, 8192))
+	return ""
+}
+
 func omniTailFile(path string, n int64) string {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -623,10 +644,17 @@ func runOmniScenarioWithPosture(t *testing.T, live *omniLiveServer) *omniDriver 
 // ---------------------------------------------------------------------------
 func TestOmniDualParity(t *testing.T) {
 	gemini := newOmniLiveServer(t, omniLiveScenarioVADTurn)
-	qwen := newOmniLiveServer(t, omniLiveScenarioVADTurn) // dashscope table per 06/02
+	qwen := newOmniLiveServer(t, omniLiveScenarioVADTurn)
 
 	runLeg := func(t *testing.T, provider, model string, live *omniLiveServer) []string {
 		t.Helper()
+		// The C-O7 auto router must DIRECTOR-dispatch on BOTH legs
+		// (the S1 scripting pattern): the classifier answers yes, the
+		// executor turn answers the marker. Without the yes script the
+		// auto router fail-opens to NATIVE and no turn ever dispatches
+		// (the S6 RED evidence: kinds seen [said heard], never
+		// prompt_dispatch — same root class as S1's).
+		//
 		// runOmniScenario is provider-parameterized through voiceExtra;
 		// the qwen leg swaps omni_provider/omni_model (A1: only config
 		// differs, zero vendor-specific branches in the body).
@@ -637,6 +665,14 @@ func TestOmniDualParity(t *testing.T) {
 			d = runOmniScenario(t, gemini /*unused*/, live,
 				map[string]any{"omni_provider": provider, "omni_model": model}, nil)
 		}
+		d.s.Fake.Script(
+			omniClassifyPredicate(),
+			harness.TextResponse("yes"),
+		)
+		d.s.Fake.Script(
+			harness.IsExecutorRequest(),
+			harness.TextResponse("PARITY_REPLY_MARKER both vendors answered identically."),
+		)
 		ring := newOmniEventRing(t, d.s, d.ccid)
 		ring.await("heard", 30*time.Second)
 		ring.await("prompt_dispatch", 30*time.Second)
@@ -652,7 +688,13 @@ func TestOmniDualParity(t *testing.T) {
 	}
 
 	geminiRows := runLeg(t, "gemini", "gemini-3.8-live", gemini)
-	qwenRows := runLeg(t, "dashscope", "qwen3.8-omni-flash-realtime", qwen)
+	// The adapter registry key is "qwen" (providers/qwen.go registers
+	// under the frozen C-O2 omni_vendor value) — the voice selector and
+	// the models overlay row must BOTH carry that name or the child's
+	// omniAdapterFor(vendor) misses and the leg falls back to cascade
+	// (06/02 finding: a "dashscope" row name selects an unregistered
+	// vendor; the config-level rename is the landed mechanism).
+	qwenRows := runLeg(t, "qwen", "qwen3.8-omni-flash-realtime", qwen)
 
 	// The diff IS the assertion (02 brief checklist): identical ordered
 	// transcript shapes, not two hand-written expectations.
@@ -677,18 +719,28 @@ func TestOmniRouter(t *testing.T) {
 	t.Run("chitchat_native", func(t *testing.T) {
 		live := newOmniLiveServer(t, omniLiveScenarioVADTurn)
 		d := runOmniScenario(t, live, nil, nil, nil) // omni_router default "auto"
-		// Classifier "no" verdict: the fake LLM sees the classifier
-		// prompt and answers no => NATIVE (loop call counter zero).
+		// Classifier "no" verdict: the fake LLM sees the omni-router
+		// classify prompt and answers no => NATIVE (loop call counter zero).
 		d.s.Fake.Script(
-			omniAny(omniClassifyPredicate(), harness.LastUserMessageContains("hello")),
+			omniClassifyPredicate(),
 			harness.TextResponse("no"),
 		)
-		d.awaitChildLog("omni route native", 30*time.Second)
-		// NATIVE bookkeeping: the user row lands (C-O9), NO inject.
-		// NOTE: the NATIVE assistant row (source omni-native) is the 06/02
-		// target - the said->assistant-row lane. The user row is the landed
-		// prompt-frame shape (source "").
+		// ALIGNMENT (06/01, landed log line): the loop's verdict
+		// telemetry reads "omni route native (classifier no)" — the
+		// skeleton's "omni route native" substring still matches it, but
+		// the pinned assertion names the whole landed msg so a verdict
+		// regression (fail-open vs classifier-no) cannot pass silently.
+		d.awaitDaemonLog("omni route native (classifier no)", 30*time.Second)
+		// NATIVE bookkeeping: the user row lands (C-O9), NO dispatch
+		// (the loop never runs; the ring never shows prompt_dispatch —
+		// pinned NEGATIVE below), and NO assistant row exists yet (the
+		// skeleton's omni-native assistant row is the 06/02 target).
 		omniAwaitTranscriptRow(t, d.s, d.ccid, "user", "hello", "", 30*time.Second)
+		for _, ev := range newOmniEventRing(t, d.s, d.ccid).pollAll() {
+			if k, _ := ev["kind"].(string); k == "prompt_dispatch" {
+				t.Fatalf("chitchat NATIVE verdict dispatched a loop turn (C-O7: NATIVE runs NO employee loop); event=%v", ev)
+			}
+		}
 		omniEndCall(t, d.s, d.ccid)
 	})
 
@@ -696,15 +748,18 @@ func TestOmniRouter(t *testing.T) {
 		live := newOmniLiveServer(t, omniLiveScenarioVADTurn)
 		d := runOmniScenario(t, live, nil, nil, nil)
 		d.s.Fake.Script(
-			omniAny(omniClassifyPredicate(), harness.LastUserMessageContains("weather")),
+			omniClassifyPredicate(),
 			harness.TextResponse("yes"),
 		)
 		d.s.Fake.Script(
 			harness.IsExecutorRequest(),
 			harness.TextResponse("OMNI_ROUTE_DIRECTOR_MARKER reply via the loop."),
 		)
-		// DIRECTOR: the inject came back (fake-side receipt) and the
-		// assistant row is omni-injected.
+		// DIRECTOR: the dispatch reached the ring (the loop ran), the
+		// inject came back (fake-side receipt) and the assistant row is
+		// omni-injected.
+		ring := newOmniEventRing(t, d.s, d.ccid)
+		ring.await("prompt_dispatch", 30*time.Second)
 		conn := live.connAt(t, 1)
 		conn.awaitClientContent(t)
 		omniAwaitTranscriptRow(t, d.s, d.ccid, "assistant", "OMNI_ROUTE_DIRECTOR_MARKER", "omni-injected", 45*time.Second)
@@ -714,18 +769,28 @@ func TestOmniRouter(t *testing.T) {
 	t.Run("classifier_timeout_fail_open", func(t *testing.T) {
 		live := newOmniLiveServer(t, omniLiveScenarioVADTurn)
 		d := runOmniScenario(t, live, nil, nil, nil)
-		// The classifier lane hangs past the 400 ms budget: the fake
-		// matches the classify request and answers NOTHING (a script
-		// that never matches = the request just hangs until the client
-		// budget expires - the fail-open clock is the production
-		// omni_router_timeout_ms, no test-side sleep).
-		d.awaitChildLog("omni route fail-open (classifier timeout)", 30*time.Second)
+		// The classifier lane hangs PAST the 400 ms budget: the fake
+		// matches the omni classify prompt and holds its reply for 5 s
+		// (scripted slow-endpoint, harness DelayedTextResponse — the
+		// production omni_router_timeout_ms budget expires against it;
+		// no test-side sleep-as-sync). The verdict is fail-open NATIVE.
+		d.s.Fake.Script(
+			omniClassifyPredicate(),
+			harness.DelayedTextResponse("yes", 5*time.Second),
+		)
+		// ALIGNMENT (06/01, landed log line): the timeout arm logs
+		// "omni route fail-open (classifier timeout)" — the skeleton's
+		// "omni route fail-open (classifier timeout)" substring named
+		// the line before it landed; the landed msg matches verbatim.
+		d.awaitDaemonLog("omni route fail-open (classifier timeout)", 30*time.Second)
 		// The call never stalled: the user row still landed (bookkeeping
-		// ran on the fail-open NATIVE outcome).
-		// NOTE: the NATIVE assistant row (source omni-native) is the 06/02
-		// target - the said->assistant-row lane. The user row is the landed
-		// prompt-frame shape (source "").
+		// ran on the fail-open NATIVE outcome), and no loop dispatch ran.
 		omniAwaitTranscriptRow(t, d.s, d.ccid, "user", "hello", "", 30*time.Second)
+		for _, ev := range newOmniEventRing(t, d.s, d.ccid).pollAll() {
+			if k, _ := ev["kind"].(string); k == "prompt_dispatch" {
+				t.Fatalf("classifier-timeout fail-open dispatched a loop turn (A3: fail-open is NATIVE, bookkeeping only); event=%v", ev)
+			}
+		}
 		omniEndCall(t, d.s, d.ccid)
 	})
 
@@ -757,18 +822,6 @@ func omniClassifyPredicate() func(map[string]any) bool {
 		raw, err := json.Marshal(body)
 		return err == nil && strings.Contains(string(raw),
 			"does answering this turn require tools, memory, or facts the voice model cannot answer?")
-	}
-}
-
-// omniAny joins predicates disjunctively (the harness has And only).
-func omniAny(preds ...func(map[string]any) bool) func(map[string]any) bool {
-	return func(body map[string]any) bool {
-		for _, p := range preds {
-			if p(body) {
-				return true
-			}
-		}
-		return false
 	}
 }
 
@@ -834,16 +887,29 @@ func TestOmniGoAwayResume(t *testing.T) {
 	d := runOmniScenario(t, live, nil, nil, nil)
 
 	// The vendor handed out the notice: connection 1 got the resumption
-	// update + goAway (the frozen builders pushed them afterSetup).
+	// update + goAway (the frozen builders push them afterSetup). POLL
+	// the sent log — connAt returns on ACCEPT, which beats the client's
+	// setup handshake and the scripted afterSetup push by milliseconds;
+	// a single snapshot there reads [] against a healthy fake (the S8
+	// RED artifact was exactly that snapshot race, compounded by the
+	// fake's missing audio-drop script).
 	conn1 := live.connAt(t, 1)
-	_, _, sent1 := conn1.snapshot()
 	sawGoAway := false
-	for _, line := range sent1 {
-		if strings.Contains(line, `"goAway"`) {
-			sawGoAway = true
+	deadline := time.Now().Add(15 * time.Second)
+	for time.Now().Before(deadline) {
+		_, _, sent1 := conn1.snapshot()
+		for _, line := range sent1 {
+			if strings.Contains(line, `"goAway"`) {
+				sawGoAway = true
+			}
 		}
+		if sawGoAway {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 	if !sawGoAway {
+		_, _, sent1 := conn1.snapshot()
 		t.Fatalf("fake conn1 never sent the goAway notice (scenario script broken - fix the FAKE first, hermetic-double-parity rule); sent=%v", sent1)
 	}
 
@@ -861,11 +927,10 @@ func TestOmniGoAwayResume(t *testing.T) {
 	}
 
 	// NO event gap: the transcript record stays complete across the
-	// seam (the call did not end on the goAway).
-	// NOTE: the NATIVE assistant row (source omni-native) is the 06/02
-	// target - the said->assistant-row lane. The user row is the landed
-	// prompt-frame shape (source "").
-	omniAwaitTranscriptRow(t, d.s, d.ccid, "user", "hello", "", 30*time.Second)
+	// seam (the call did not end on the goAway; the resumed connection
+	// scripted a fresh hosted user turn, and its prompt-frame user row
+	// landed with the landed source "").
+	omniAwaitTranscriptRow(t, d.s, d.ccid, "user", "hello", "", 45*time.Second)
 	omniEndCall(t, d.s, d.ccid)
 }
 
