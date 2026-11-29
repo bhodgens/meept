@@ -291,7 +291,15 @@ func consentIsUnknown(d consentReplyDeps, from string) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), consentReplyTimeout)
 	defer cancel()
 	_, err := d.Contacts.GetByPhone(ctx, from)
-	return !errors.Is(err, contact.ErrUnknownContact)
+	// A missing row is wrapped as ErrUnknownContact by the store's
+	// GetByPhone (sql.ErrNoRows -> sentinel); that sender IS unknown,
+	// so the 24h StopStartThrottle must bound its confirmation sends.
+	// Any other outcome (record found, or a hard store error) is not
+	// "unknown": keep such senders off the throttle. Treating lookup
+	// errors as unknown would throttle a known contact on a transient
+	// store failure; the degraded nil-store posture above already
+	// covers the no-handle case explicitly.
+	return errors.Is(err, contact.ErrUnknownContact)
 }
 
 // consentSend is the DIRECT courtesy send (02-glue task 2). It goes
