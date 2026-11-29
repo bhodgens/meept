@@ -103,6 +103,12 @@ func init() { omni.Register(NewGeminiAdapter()) }
 // the read pump goroutine, and the event delivery channel (omni.EventSource).
 type geminiLiveSession struct {
 	mu sync.Mutex // guards conn, cfg, resumed history, muted
+
+	// lastToolCallID/Name remember the most recent hosted ToolCall (C-O7):
+	// the tool_response round-trip answers by id (§9: FunctionResponse
+	// objects are matched to FunctionCall objects by the id field).
+	lastToolCallID   string
+	lastToolCallName string
 	// hsMu serializes the dial+handshake so concurrent rotations cannot
 	// interleave two handshakes on overlapping connections.
 	hsMu sync.Mutex
@@ -691,8 +697,45 @@ func (s *geminiLiveSession) dispatchToolCall(tc map[string]any) {
 				ev.Args = b
 			}
 		}
+		s.mu.Lock()
+		s.lastToolCallID = ev.ID
+		s.lastToolCallName = ev.Name
+		s.mu.Unlock()
 		s.emit(ev)
 	}
+}
+
+// RespondToolResult answers the LAST ToolCall with the tool lane's
+// result (C-O7 vendor-native route): the frozen §9 toolResponse shape
+// (functionResponses[] matched by id). Called by the omni leg when the
+// daemon's tool_response frame arrives (the optional capability surface,
+// the omni.EventSource idiom — never a C-O1 interface change without a
+// master amendment).
+func (s *geminiLiveSession) RespondToolResult(result string) error {
+	s.mu.Lock()
+	id, name := s.lastToolCallID, s.lastToolCallName
+	conn := s.conn
+	s.mu.Unlock()
+	if conn == nil {
+		return fmt.Errorf("gemini: tool response with no live session")
+	}
+	// result is the tool lane's JSON (or plain text): wrap verbatim as
+	// the FunctionResponse.response object (§9: response is the raw
+	// payload the model reads).
+	var payload any
+	if json.Unmarshal([]byte(result), &payload) != nil {
+		payload = map[string]any{"result": result}
+	}
+	msg := map[string]any{"toolResponse": map[string]any{
+		"functionResponses": []map[string]any{{
+			"id":       id,
+			"name":     name,
+			"response": payload,
+		}},
+	}}
+	ctx, cancel := context.WithTimeout(context.Background(), geminiDialTimeout)
+	defer cancel()
+	return s.writeJSON(ctx, msg)
 }
 
 // ---------------------------------------------------------------------------

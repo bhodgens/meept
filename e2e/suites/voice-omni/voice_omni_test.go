@@ -440,7 +440,7 @@ func init() {
 }
 
 // omniApplyModelsOverlay rewrites the sandbox user models.json5 with a
-// google/dashscope provider row whose baseURL points at the FAKE
+// google/qwen provider row whose baseURL points at the FAKE
 // server(s). Applied AFTER harness.Start (the harness's own write pins
 // the fake LLM URL, which only exists once Start built it) and BEFORE
 // the scenario's call opens: the daemon's omni keys resolution loads the
@@ -449,7 +449,15 @@ func init() {
 // live for every keys emit without touching config/models.json5.
 //
 //	geminiBase: ws:// host for the fake Live ("" = omit the google row).
-//	qwenBase:   ws:// host for the fake DashScope ("" = omit dashscope).
+//	qwenBase:   ws:// host for the fake DashScope ("" = omit qwen).
+//
+// NAMING (06/02 fix): the overlay's provider row is named "qwen" — the
+// adapter registry key the child resolves omni_vendor against — NOT the
+// vendor name "dashscope". resolveOmniLeg stamps ProviderID straight
+// onto the keys line, so a "dashscope" row would select a vendor no
+// adapter registers and the leg would WARN-fallback to cascade. The
+// omni_provider SELECTOR in the [voice] block stays "qwen" too, so the
+// model ref qwen/qwen3.8-omni-flash-realtime resolves against this row.
 func omniApplyModelsOverlay(t *testing.T, s *harness.Stack, geminiBase, qwenBase string) {
 	t.Helper()
 	var rows []string
@@ -468,7 +476,7 @@ func omniApplyModelsOverlay(t *testing.T, s *harness.Stack, geminiBase, qwenBase
 	}
 	if qwenBase != "" {
 		rows = append(rows, fmt.Sprintf(`
-    "dashscope": {
+    "qwen": {
       "api": "openai",
       "options": { "baseURL": %q, "apiKey": "fake-omni-key", "noAuth": true },
       "models": {
@@ -872,6 +880,16 @@ func (r *omniEventRing) kindsSnapshot() []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return append([]string(nil), r.kinds...)
+}
+
+// pollAll drains the ring once and returns every event row seen so far
+// (the NEGATIVE assertion lane: a scenario pins a kind ABSENT).
+func (r *omniEventRing) pollAll() []map[string]any {
+	r.t.Helper()
+	r.poll()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]map[string]any(nil), r.rows...)
 }
 
 // ---------------------------------------------------------------------------
