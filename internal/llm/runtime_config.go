@@ -160,6 +160,13 @@ type RuntimeConfig struct {
 	// secret). Empty/nil keeps the previous behavior: the child inherits the
 	// parent's environment.
 	SpawnEnv []string
+	// SwapGlobalTTL carries the llama_swap.global_ttl_seconds value the
+	// endpoint was registered with (llama-swap-runtime 03-verification/01):
+	// the idle-unload driver's per-endpoint TTL. Zero on every non-swap
+	// registration (and on a swap registration with no explicit value —
+	// the default 600 resolves in the daemon wiring) and 0 stays 0 =
+	// never unload, matching config.ResolvedGlobalTTLSeconds' contract.
+	SwapGlobalTTL int
 }
 
 // ValidateAndNormalize validates the config and expands paths.

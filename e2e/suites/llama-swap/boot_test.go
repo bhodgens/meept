@@ -37,6 +37,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/caimlas/meept/e2e/harness"
 )
 
 // fakeLlamaSwap runs the fixture script on an ephemeral port and returns the
@@ -271,11 +273,19 @@ type bootSandbox struct {
 	stateDir  string
 	socket    string
 	modelFile string
+	cmd       *exec.Cmd
 }
 
 func newLlamaSwapBootSandbox(t *testing.T, fake *fakeLlamaSwap) *bootSandbox {
 	t.Helper()
-	work := t.TempDir()
+	// os.MkdirTemp (not t.TempDir): the RPC unix-socket path must stay
+	// under the sun_path limit (~104 chars on macOS) — t.TempDir embeds
+	// the test name and overflows it (bind: invalid argument).
+	work, err := os.MkdirTemp("", "lsw-boot-*")
+	if err != nil {
+		t.Fatalf("temp dir: %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(work) })
 	home := filepath.Join(work, "home")
 	meeptHome := filepath.Join(home, ".meept")
 	stateDir := filepath.Join(work, "state")
@@ -366,20 +376,116 @@ func (s *bootSandbox) swapProviderID() string {
 	return "llama-swap"
 }
 
-// bootDaemon starts the scratch daemon against the sandbox home. RED note:
-// today this boots WITHOUT any llama-swap wiring (the fixture binary is
-// never spawned); the assertions above therefore fail for
-// missing-implementation reasons, which is exactly the gate's RED state.
+// bootDaemon starts the REAL scratch daemon against the sandbox home with
+// the fixture as binary_path (the branch-02 daemon wiring under test). The
+// environment assembly mirrors ttlSandbox.boot: MEEPT_HOME/HOME overrides
+// plus the fixture env vars (LLAMA_SWAP_FAKE_PORT/LOG/MODELS) so the
+// spawned proxy child binds the sandbox's fixture port; SIGTERM cleanup
+// reaps the daemon (and its fixture child) via t.Cleanup.
 func (s *bootSandbox) bootDaemon(t *testing.T) {
 	t.Helper()
-	// The daemon binary comes from the harness build cache; building it in
-	// the RED state is intentionally NOT required for the gate (the
-	// daemon-facing assertions are RED regardless). The full-flow
-	// assertions activate when 02-daemon-integration/01 lands.
-	// Environment assembly (os.Environ + MEEPT_HOME/HOME overrides) lives
-	// at the call site once the boot path exists; no env helper is needed
-	// in the skeleton.
-	_ = t
+	logPath := filepath.Join(s.work, "daemon.log")
+	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		t.Fatalf("open daemon log: %v", err)
+	}
+	defer logFile.Close() //nolint:errcheck // write-side handle; the child outlives it
+
+	// The daemon config: RPC socket + minimal daemon block (no HTTP needed
+	// for the boot + runtime.stop assertions). The F-D8 classifier gate is
+	// skipped (orthogonal to the boot flow under test).
+	cfg := fmt.Sprintf(`{
+  // llama-swap boot-gate scratch daemon config
+  "daemon": {
+    "socket_path": %q,
+    "pid_file": %q,
+    "data_dir": %q,
+    "log_level": "DEBUG",
+  },
+  "transport": {
+    "rpc": { "enabled": true, "socket_path": %q },
+    "http": { "enabled": false },
+  },
+  "orchestrator": { "classifier_boot_fail_fast": false },
+}`,
+		s.socket,
+		filepath.Join(s.stateDir, "meept.pid"),
+		s.stateDir,
+		s.socket,
+	)
+	if err := os.WriteFile(filepath.Join(s.meeptHome, "meept.json5"), []byte(cfg), 0o600); err != nil {
+		t.Fatalf("write meept.json5: %v", err)
+	}
+
+	// Fixture env: the spawned llama-swap child (the fixture copy pointed
+	// at by binary_path = "bash <script>") needs the port/log/models env
+	// in the DAEMON's environment (the supervisor passes it through).
+	port := os.Getenv("LLAMA_SWAP_FAKE_PORT")
+	log := os.Getenv("LLAMA_SWAP_FAKE_LOG")
+	cmd := exec.Command(harness.DaemonPath(t),
+		"-c", filepath.Join(s.meeptHome, "meept.json5"),
+		"-d", s.stateDir,
+		"-s", s.socket,
+	)
+	cmd.Dir = s.work
+	cmd.Stdout = logFile
+	cmd.Stderr = logFile
+	cmd.Env = append(os.Environ(),
+		"HOME="+filepath.Dir(s.meeptHome),
+		"MEEPT_HOME="+s.meeptHome,
+		"LLAMA_SWAP_FAKE_PORT="+port,
+		"LLAMA_SWAP_FAKE_LOG="+log,
+		"LLAMA_SWAP_FAKE_MODELS=lfm-classifier,lfm2-extract,lfm-8b-gguf",
+	)
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start daemon: %v", err)
+	}
+	s.cmd = cmd
+	t.Cleanup(s.stopDaemon)
+
+	// Wait for the RPC socket (the boot assertion rides runtime.stop over
+	// RPC; the daemon must be serving before the dial).
+	deadline := time.Now().Add(120 * time.Second)
+	for time.Now().Before(deadline) {
+		if conn, err := net.DialTimeout("unix", s.socket, time.Second); err == nil {
+			_ = conn.Close()
+			return
+		}
+		if cmd.Process.Signal(syscall.Signal(0)) != nil {
+			t.Fatalf("daemon died during boot; log tail:\n%s", tailFile(logPath, 4096))
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	t.Fatalf("daemon RPC socket never appeared within 120s; log tail:\n%s", tailFile(logPath, 4096))
+}
+
+// stopDaemon SIGTERMs the daemon and waits for exit (the fixture child dies
+// with the daemon's supervisor sweep).
+func (s *bootSandbox) stopDaemon() {
+	if s.cmd == nil || s.cmd.Process == nil {
+		return
+	}
+	_ = s.cmd.Process.Signal(syscall.SIGTERM)
+	done := make(chan struct{})
+	go func() { _, _ = s.cmd.Process.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(30 * time.Second):
+		_ = s.cmd.Process.Kill()
+		<-done
+	}
+}
+
+// tailFile returns the last n bytes of path ("" when unreadable).
+func tailFile(path string, n int) string {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Sprintf("(no log: %v)", err)
+	}
+	if len(data) > n {
+		data = data[len(data)-n:]
+	}
+	return string(data)
 }
 
 // assertYAMLWritten pins the C6 on-disk outcome after boot.
@@ -390,15 +496,12 @@ func assertYAMLWritten(t *testing.T, s *bootSandbox) {
 	}
 }
 
-// rpcCall dials the daemon's RPC socket for one method (bounded). RED state:
-// the socket may not exist if the daemon never boots the sandbox; the
-// call returns nil and the caller's deadline assertions fail RED.
+// rpcCall dials the daemon's RPC socket for one method (bounded). Real dial
+// (branch-02's harness.DialRPC against s.socket); nil only when the socket
+// is unreachable (the caller's deadline assertions then fail with the
+// daemon log as evidence).
 func (s *bootSandbox) rpcCall(t *testing.T, method string, params map[string]any) map[string]any {
 	t.Helper()
-	_ = method
-	_ = params
-	// RED: no daemon wiring yet — return nil so the caller's assertions
-	// fail with a clear missing-implementation reason. The real dial lands
-	// with 02-daemon-integration/02 (harness.DialRPC against s.socket).
-	return nil
+	rpc := harness.DialRPC(t, s.socket)
+	return rpc.CallResult(method, params)
 }

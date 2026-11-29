@@ -1464,6 +1464,9 @@ func (sp *StrategicPlanner) planMultiPhase(ctx context.Context, req PlanRequest)
 	defer cancel()
 
 	conversationID := fmt.Sprintf("plan-%s-%s", req.TaskID, id.Generate(""))
+	// Session scope for the dispatch registry (see planSinglePhaseOnce).
+	restoreScope := plannerLoop.PushTurnScope(req.TaskID, req.SessionID)
+	defer restoreScope()
 	output, err := plannerLoop.RunOnce(planCtx, prompt, conversationID)
 	if err != nil {
 		return nil, fmt.Errorf("planner failed: %w", err)
@@ -1784,12 +1787,23 @@ func (sp *StrategicPlanner) runPlannerOnceWithPrompt(ctx context.Context, req Pl
 		prompt += "\n\n" + extraSection
 	}
 
-	// Run with timeout
+	// Run with timeout. RunOnceWithParts (not RunOnce): the session-scope
+	// WithTaskScope stamp lives in chatWithFailoverRaw, which RunOnce's
+	// nil-opts path reaches too — the stamp needs the ACCOUNTING session id,
+	// which RunOnceWithParts snapshots from the loop's turnAccountingSessionID.
+	// RunOnce passes the same conversation id through, so the two differ only
+	// in scope plumbing; the planner's LLM dispatch must carry the owning
+	// session scope so session-bound surfaces (llama-swap teardown registry,
+	// sticky endpoint map) see the planner's dispatch as the session's.
+	// PushTurnScope stamps req's task/session ids onto the loop for the
+	// duration of this dispatch (restore after).
+	restoreScope := plannerLoop.PushTurnScope(req.TaskID, req.SessionID)
+	defer restoreScope()
 	planCtx, cancel := context.WithTimeout(ctx, sp.plannerTimeout)
 	defer cancel()
 
 	conversationID := fmt.Sprintf("plan-%s-%s", req.TaskID, id.Generate(""))
-	output, err := plannerLoop.RunOnce(planCtx, prompt, conversationID)
+	output, err := plannerLoop.RunOnceWithParts(planCtx, prompt, nil, conversationID)
 	if err != nil {
 		sp.recordMetric("strategic_planner.plan_generated", 1, map[string]string{"intent": req.Intent, "outcome": "failure"})
 		return nil, fmt.Errorf("planner failed: %w", err)

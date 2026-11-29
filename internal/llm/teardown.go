@@ -427,8 +427,15 @@ type TeardownCoordinator struct {
 	// daemon wiring may still call SetIdentityResolver).
 	identityResolve func(sessionID string) (string, bool)
 	identityMu      sync.RWMutex
-	timeout         time.Duration
-	logger          *slog.Logger
+	// endpointFallback is the DISPATCH-registry seam (llama-swap-runtime
+	// 03-verification/01): the last-resort session→endpoint source when
+	// the sticky snapshot and the identity resolver both miss — the
+	// success-only sticky seam never records a session whose proxy
+	// dispatches failed. Nil-safe (nil = no fallback). Guarded by
+	// identityMu like identityResolve.
+	endpointFallback func(sessionID string) (string, bool)
+	timeout          time.Duration
+	logger           *slog.Logger
 
 	// mu guards inFlight only. NEVER held across an adapter call or a
 	// resolver/manager method (lock-order rule: snapshots only).
@@ -463,6 +470,12 @@ func NewTeardownCoordinator(adapters []TeardownAdapter, endpointsFn func() map[s
 // under (the resolved alternate on a duality hit): refcounting and logs
 // must use it, or the session's own snapshot row reads as "another
 // session on this endpoint" and the erase skips itself.
+//
+// FINAL fallback (llama-swap-runtime 03-verification): when wired, the
+// DISPATCH registry (endpointFallback) is consulted under BOTH identities
+// — the success-only sticky seam never records a session whose proxy
+// dispatches failed, but chat dispatch itself is durable evidence of the
+// binding.
 func (c *TeardownCoordinator) endpointForSession(sessionID string) (string, string, bool) {
 	if c.endpointsFn == nil {
 		return "", sessionID, false
@@ -478,11 +491,25 @@ func (c *TeardownCoordinator) endpointForSession(sessionID string) (string, stri
 	// outside call).
 	c.identityMu.RLock()
 	resolve := c.identityResolve
+	fallback := c.endpointFallback
 	c.identityMu.RUnlock()
 	if resolve != nil {
 		if alt, found := resolve(sessionID); found && alt != "" && alt != sessionID {
 			if key, ok = snapshot[alt]; ok && key != "" {
 				return key, alt, true
+			}
+		}
+	}
+	if fallback != nil {
+		ids := []string{sessionID}
+		if resolve != nil {
+			if alt, found := resolve(sessionID); found && alt != "" {
+				ids = append(ids, alt)
+			}
+		}
+		for _, id := range ids {
+			if key, found := fallback(id); found && key != "" {
+				return key, id, true
 			}
 		}
 	}
@@ -502,6 +529,19 @@ func (c *TeardownCoordinator) SetIdentityResolver(resolve func(sessionID string)
 	c.identityMu.Lock()
 	defer c.identityMu.Unlock()
 	c.identityResolve = resolve
+}
+
+// SetEndpointFallback wires the DISPATCH-registry seam (llama-swap-runtime
+// 03-verification/01): the last-resort session→endpoint source consulted
+// under BOTH identities when the sticky snapshot misses. Nil disables.
+// Same lock discipline as SetIdentityResolver.
+func (c *TeardownCoordinator) SetEndpointFallback(fallback func(sessionID string) (string, bool)) {
+	if c == nil || fallback == nil {
+		return
+	}
+	c.identityMu.Lock()
+	defer c.identityMu.Unlock()
+	c.endpointFallback = fallback
 }
 
 // OnSessionEvent implements session.SessionLifecycleHook for daemon wiring

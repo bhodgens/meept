@@ -9,6 +9,7 @@ package llm
 
 import (
 	"slices"
+	"sort"
 	"sync"
 )
 
@@ -44,6 +45,24 @@ func (m *RuntimeManager) hasSwapEndpoint() bool {
 	swapEndpointsMu.RLock()
 	defer swapEndpointsMu.RUnlock()
 	return len(swapEndpoints) > 0
+}
+
+// HasSwapEndpoint is the exported twin of hasSwapEndpoint for daemon wiring
+// (the in-use union at boot needs the swap-active predicate).
+func (m *RuntimeManager) HasSwapEndpoint() bool {
+	return m.hasSwapEndpoint()
+}
+
+// SwapEndpointKeys returns the marked swap endpoint keys, sorted.
+func (m *RuntimeManager) SwapEndpointKeys() []string {
+	swapEndpointsMu.RLock()
+	keys := make([]string, 0, len(swapEndpoints))
+	for k := range swapEndpoints {
+		keys = append(keys, k)
+	}
+	swapEndpointsMu.RUnlock()
+	sort.Strings(keys)
+	return keys
 }
 
 // PendingSwapLocalModels returns the pulled-GGUF records queued by
