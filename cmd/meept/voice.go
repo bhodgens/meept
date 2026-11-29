@@ -160,9 +160,11 @@ func (f localFlags) validate() error {
 	// contract), UNLESS --no-record suppresses it. The DEFAULT dir is
 	// created lazily by setupLiveSpeaker (its MkdirAll belt-and-braces
 	// path), so a flag-free validate() stays side-effect-free and unit
-	// tests never touch the real home.
+	// tests never touch the real home. Recording dirs are owner-only
+	// (0700): they hold raw call audio, same confidentiality as the
+	// 0600 files inside.
 	if f.record != "" && !f.noRecord && f.inPath == "" && f.outPath == "" {
-		if err := os.MkdirAll(f.record, 0o755); err != nil {
+		if err := os.MkdirAll(f.record, 0o700); err != nil {
 			return fmt.Errorf("--record: cannot create directory %q: %w", f.record, err)
 		}
 	}
@@ -1022,14 +1024,16 @@ func setupLiveSpeaker(open voiceLocalOpenResult, employee, recordDir string,
 				}
 			})
 		}
-		if rerr := os.MkdirAll(recordDir, 0o755); rerr != nil {
+		if rerr := os.MkdirAll(recordDir, 0o700); rerr != nil {
 			fmt.Fprintf(os.Stderr, "record: dir: %v (recording off)\n", rerr)
 		} else {
 			// MIC tee: the EXACT bytes this side sends to the daemon
 			// (<call-id>-mic.raw, same s16le mono 16 kHz format). A mic
 			// file failure degrades MIC-side recording off only — the
 			// speaker tee still runs.
-			mf, mErr := os.Create(filepath.Join(recordDir, open.CallID+"-mic.raw"))
+			// Owner-only (0600): raw mic audio is as sensitive as the
+			// child log's 0600 - never group/world readable by default.
+			mf, mErr := os.OpenFile(filepath.Join(recordDir, open.CallID+"-mic.raw"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 			if mErr != nil {
 				fmt.Fprintf(os.Stderr, "record: mic: %v (mic-side recording off)\n", mErr)
 			} else {
@@ -1212,7 +1216,7 @@ func writeLocalRecordingMeta(dir string, open voiceLocalOpenResult, employee str
 		return err
 	}
 	b = append(b, '\n')
-	return os.WriteFile(filepath.Join(dir, open.CallID+"-meta.json"), b, 0o644)
+	return os.WriteFile(filepath.Join(dir, open.CallID+"-meta.json"), b, 0o600)
 }
 
 // micTee wraps the mic->daemon writer with a best-effort file tee. A
@@ -2224,7 +2228,7 @@ func (f linkFlags) validate() error {
 		return fmt.Errorf("--record requires --monitor (the recorder taps the monitor's playback seam)")
 	}
 	if f.record != "" {
-		if err := os.MkdirAll(f.record, 0o755); err != nil {
+		if err := os.MkdirAll(f.record, 0o700); err != nil {
 			return fmt.Errorf("--record: cannot create directory %q: %w", f.record, err)
 		}
 	}
@@ -2660,7 +2664,7 @@ func writeLinkRecordingMeta(dir string, open voiceLinkOpenResult, aEmp, bEmp str
 		return err
 	}
 	b = append(b, '\n')
-	return os.WriteFile(filepath.Join(dir, open.LinkID+"-meta.json"), b, 0o644)
+	return os.WriteFile(filepath.Join(dir, open.LinkID+"-meta.json"), b, 0o600)
 }
 
 // newSideRecorder opens DIR/<linkID>-<label>.raw (DIR/<callID>.raw when
@@ -2672,9 +2676,13 @@ func newSideRecorder(inner voice.Player, dir, linkID, label string) (*recorderPl
 	if label != "" {
 		name += "-" + label
 	}
-	f, err := os.Create(filepath.Join(dir, name+".raw"))
+	path := filepath.Join(dir, name+".raw")
+	// Owner-only (0600): the speaker tee holds raw call audio; never
+	// group/world readable by default. Shared by the local live leg and
+	// the link monitor - both now pin the same confidentiality.
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
-		return nil, fmt.Errorf("create %q: %w", filepath.Join(dir, name+".raw"), err)
+		return nil, fmt.Errorf("create %q: %w", path, err)
 	}
 	return newRecorderPlayer(inner, f, true), nil
 }
