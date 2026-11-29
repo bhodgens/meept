@@ -1,5 +1,3 @@
-//go:build omni_gate_pending
-
 package omni
 
 // Gate tests T1+T3 (leaf 01/00T; master.md C-O1/C-O2). TESTS ONLY: the
