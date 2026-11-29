@@ -1,5 +1,3 @@
-//go:build omni_qwen_pending
-
 package providers
 
 // Qwen-Omni (DashScope realtime) adapter GATE tests (tree leaf 05/00T,
@@ -425,7 +423,11 @@ func TestQwenAudioEvents(t *testing.T) {
 			t.Errorf("audio chunks after EventInterrupted = %d, want 0 (pending output must STOP on barge-in; the fake scripts none)", audioAfter)
 		}
 		// Wire proof: the adapter sent EXACTLY ONE response.cancel (§6
-		// recipe: flush, send response.cancel, emit interrupted).
+		// recipe: flush, send response.cancel, emit interrupted). The
+		// await closes the scheduler race the count read otherwise loses
+		// (orchestrator gate delta 2026-11-29, leaf 05/01 review — the
+		// adapter must NOT sleep for test visibility).
+		f.connAt(t, 1).awaitCancel(t)
 		if n := f.connAt(t, 1).cancelCount(); n != 1 {
 			t.Errorf("response.cancel count = %d, want exactly 1 per barge-in", n)
 		}
