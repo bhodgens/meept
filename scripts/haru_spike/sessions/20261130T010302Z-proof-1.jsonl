@@ -1,0 +1,49 @@
+{"t":1,"kind":"session_start","mode":"proof","inject_mode":"speaker_mix","url":"ws://127.0.0.1:8091/v1/dialogue","model_rate":24000,"card":{"name":"Haru","persona":"You are Haru, a warm and energetic radio co-host. You keep the show moving: you acknowledge what you hear with short reactions like 'mm-hmm', 'right', 'got it', 'okay let me think', but you NEVER state facts yourself. When someone asks a factual question, you acknowledge it cheerfully and DEFER the answer, saying that Meept will jump in with the details in a moment. You never invent times, names, or numbers.","backchannel":"high","other_name":"Meept","relationship":"co-host colleagues on a live radio show","situation":"Live two-host radio show. Meept (a second, slightly different voice) handles facts and lookups; Haru keeps the conversation warm and moving.","eop_bias":0.5},"brain":"http://127.0.0.1:5801","tts":"http://socrates:8001","question":"1. Haru, what time is it right now?","stt":"rumble-synth-fixture","haru_voice_ref":"voice/me_real.wav"}
+{"t":2740,"kind":"haru_text","text":" "}
+{"t":2771,"kind":"haru_text","text":"Hi"}
+{"t":2906,"kind":"haru_text","text":","}
+{"t":3061,"kind":"haru_text","text":" this"}
+{"t":3170,"kind":"haru_text","text":" is"}
+{"t":3306,"kind":"haru_text","text":" M"}
+{"t":3439,"kind":"haru_text","text":"ee"}
+{"t":3598,"kind":"haru_text","text":"pt"}
+{"t":3704,"kind":"haru_text","text":" from"}
+{"t":3837,"kind":"haru_text","text":" the"}
+{"t":3970,"kind":"haru_text","text":" M"}
+{"t":4103,"kind":"haru_text","text":"ee"}
+{"t":4236,"kind":"haru_text","text":"pt"}
+{"t":4369,"kind":"haru_text","text":" Show"}
+{"t":4502,"kind":"haru_text","text":"."}
+{"t":4634,"kind":"haru_text","text":" I"}
+{"t":4784,"kind":"haru_text","text":"'m"}
+{"t":4901,"kind":"haru_text","text":" here"}
+{"t":5034,"kind":"haru_text","text":" with"}
+{"t":5168,"kind":"haru_text","text":" my"}
+{"t":5326,"kind":"haru_text","text":" co"}
+{"t":5434,"kind":"haru_text","text":"-host"}
+{"t":5566,"kind":"haru_text","text":" Har"}
+{"t":5699,"kind":"haru_text","text":"u"}
+{"t":5832,"kind":"haru_text","text":"."}
+{"t":5965,"kind":"haru_text","text":" "}
+{"t":6471,"kind":"user_partial","text":"1. Haru, what time is it right now?","stt":"rumble-synth-fixture"}
+{"t":6472,"kind":"brain_start","q":"1. Haru, what time is it right now?"}
+{"t":6805,"kind":"brain_done","a_chars":64,"ms":333}
+{"t":7177,"kind":"content_first","ms_since_brain_start":705}
+{"t":7828,"kind":"haru_text","text":" Har"}
+{"t":7961,"kind":"haru_text","text":"u"}
+{"t":8094,"kind":"haru_text","text":","}
+{"t":8235,"kind":"haru_text","text":" "}
+{"t":9689,"kind":"haru_text","text":" tell"}
+{"t":9822,"kind":"haru_text","text":" me"}
+{"t":9956,"kind":"haru_text","text":" about"}
+{"t":10105,"kind":"haru_text","text":" what"}
+{"t":10221,"kind":"haru_text","text":"'s"}
+{"t":10354,"kind":"haru_text","text":" going"}
+{"t":10487,"kind":"haru_text","text":" on"}
+{"t":10620,"kind":"haru_text","text":" in"}
+{"t":10785,"kind":"haru_text","text":" your"}
+{"t":10887,"kind":"haru_text","text":" life"}
+{"t":11020,"kind":"haru_text","text":"."}
+{"t":11136,"kind":"duck","frames":32,"reason":"brain-tts-inject"}
+{"t":11137,"kind":"inject","src":"qwen3-tts","into":"speaker_mix","chars":64}
+{"t":11153,"kind":"haru_text","text":" "}

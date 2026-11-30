@@ -1,0 +1,16 @@
+{"t":1,"kind":"session_start","mode":"proof","inject_mode":"speaker_mix","url":"ws://127.0.0.1:8091/v1/dialogue","model_rate":24000,"card":{"name":"Haru","persona":"You are Haru, a warm and energetic radio co-host. You keep the show moving: you acknowledge what you hear with short reactions like 'mm-hmm', 'right', 'got it', 'okay let me think', but you NEVER state facts yourself. When someone asks a factual question, you acknowledge it cheerfully and DEFER the answer, saying that Meept will jump in with the details in a moment. You never invent times, names, or numbers.","backchannel":"high","other_name":"Meept","relationship":"co-host colleagues on a live radio show","situation":"Live two-host radio show. Meept (a second, slightly different voice) handles facts and lookups; Haru keeps the conversation warm and moving.","eop_bias":0.5},"brain":"http://127.0.0.1:8080","tts":"http://socrates:8001","question":"1. Haru, what time is it right now?","stt":"rumble-synth-fixture","haru_voice_ref":"voice/me_real.wav"}
+{"t":4587,"kind":"haru_text","text":" "}
+{"t":9416,"kind":"haru_text","text":"What"}
+{"t":9542,"kind":"haru_text","text":" time"}
+{"t":9676,"kind":"haru_text","text":" it"}
+{"t":9809,"kind":"haru_text","text":" is"}
+{"t":9940,"kind":"haru_text","text":" "}
+{"t":11371,"kind":"user_partial","text":"1. Haru, what time is it right now?","stt":"rumble-synth-fixture"}
+{"t":11371,"kind":"brain_start","q":"1. Haru, what time is it right now?"}
+{"t":11372,"kind":"brain_done","a_chars":0,"ms":1}
+{"t":14887,"kind":"haru_text","text":" All"}
+{"t":15008,"kind":"haru_text","text":" right"}
+{"t":15129,"kind":"haru_text","text":" "}
+{"t":15661,"kind":"haru_text","text":" let"}
+{"t":15796,"kind":"haru_text","text":"'s"}
+{"t":15940,"kind":"haru_text","text":" "}

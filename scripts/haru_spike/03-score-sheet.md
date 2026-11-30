@@ -64,6 +64,58 @@ spoken twice — first by Haru (the duplex front-end), then by the qwen3-TTS
 brain voice. Answer: (a) verdict from the scale; (b) free note (what differs:
 pitch, timbre, cadence, recording quality, accent).
 
+## ADDENDUM — real-reference re-run (2026-11-29, post-HOLD)
+
+> **Supersedes the INVALID flag above.** The owner supplied the real
+> `vc_ce7d47c6` reference clip, resampled to `voice/me_real.wav` (25.5 s,
+> 24 kHz mono s16; transcription verified: "This is a test. I just want to
+> see if this can correctly clone my voice…"). Haru was restarted with
+> `--add-voice me=voice/me_real.wav`, so **both A/B sides now clone the same
+> reference voice**. Server note: hot takes required the server flag
+> `--temperature 0.6` (speech.cpp takes sampling params at serve level, not
+> per-session; `--repetition-penalty` is not supported by this model and was
+> dropped). Same 3 fixed sentences as the INVALID exports.
+
+### Clip inventory (real-reference re-run, all 24 kHz mono s16, afinfo-verified)
+
+| File | Side | Duration | Notes |
+|---|---|---|---|
+| `sessions/03-ab-real-haru-s1.wav` | Haru (`me`=me_real.wav) | 2.00 s | ASR verbatim ("hello and welcome back to the show") |
+| `sessions/03-ab-real-haru-s2.wav` | Haru | 2.80 s | ASR verbatim |
+| `sessions/03-ab-real-haru-s3.wav` | Haru | 3.95 s | ASR verbatim (2 segments joined, 0.25 s gap) |
+| `sessions/03-ab-real-qwen3-s1.wav` | qwen3-TTS (`vc_ce7d47c6`) | 2.24 s | |
+| `sessions/03-ab-real-qwen3-s2.wav` | qwen3-TTS | 3.04 s | |
+| `sessions/03-ab-real-qwen3-s3.wav` | qwen3-TTS | 4.00 s | |
+| `sessions/03-ab-real-pair-s1.wav` | interleave haru→qwen3 | 4.59 s | 0.35 s gap |
+| `sessions/03-ab-real-pair-s2.wav` | interleave | 6.19 s | |
+| `sessions/03-ab-real-pair-s3.wav` | interleave | 8.30 s | |
+| `sessions/03-ab-real-refcheck.wav` | qwen3-TTS, owner's own sentence | 5.76 s | A/B this directly against `voice/me_real.wav` |
+
+Take cost (repeat-exactly card, matches the ~15-takes/sentence fragility
+estimate): s1 = 3 takes, s2 = 4 takes, s3 = 15 takes (14 rejected:
+silence/blank, persona drift, paraphrase "I'll be here all week", one
+near-miss dropping "so"). ASR: whisper-cli ggml-base.en, verbatim-substring
+gate on every accepted take.
+
+### Pairs (listen blind: A then B, in order) — real-reference re-run
+
+| Pair | A | B | Listener | Verdict | Free note |
+|---|---|---|---|---|---|
+| R1 | `03-ab-real-pair-s1.wav` | — | _PENDING-LISTENERS_ | | |
+| R2 | `03-ab-real-pair-s2.wav` | — | _PENDING-LISTENERS_ | | |
+| R3 | `03-ab-real-pair-s3.wav` | — | _PENDING-LISTENERS_ | | |
+| R4 (refcheck) | `voice/me_real.wav` vs `03-ab-real-refcheck.wav` | — | _PENDING-LISTENERS_ | | same sentence, owner's raw mic recording vs server clone |
+
+Segment-verification rows (ASR gate, all clips): haru s1/s2/s3 **verbatim
+PASS**; qwen3 s1/s2/s3 deterministic synth of the exact fixed sentences
+**PASS**; refcheck sentence matches the verified me_real.wav transcription
+**PASS**. All exports non-silent (rms 878–4916), peak-normalized Haru side
+to 30000 to match the original export convention.
+
+**Listening verdicts remain PENDING-LISTENERS** (orchestrator administers).
+The T5 asymmetry blocker is now **CLOSED**: both sides clone the same
+reference. What remains for GO is the T6 listening test itself.
+
 ## Results
 
 **PENDING-LISTENERS.** The orchestrator administers the listening session
