@@ -1,32 +1,50 @@
-// Package prodsink pins RG-9/R2-3: the PRODUCTION fully-qualified sink
-// names (github.com/caimlas/meept/internal/rpc.saveConfigAtomic /
-// .atomicWrite) are registered in sinkFuncs, so calls to the fixture at
-// testdata/src/github.com/caimlas/meept/internal/rpc (whose ImportPath
-// equals the production path under analysistest's GOPATH loader) flag
-// exactly like the real wrappers would.
+// Package prodsink pins the production-sink diagnostic SHAPE locally: an
+// under-lock call to a mutexio sink flags, an outside-lock call stays
+// silent. The production fully-qualified sink names are pinned separately
+// (and exercised by analysistest) at testdata/src/github.com/caimlas/meept/
+// internal/rpc and by prod_sinks_pin_test.go.
+//
+// This fixture used to import github.com/caimlas/meept/internal/rpc and
+// call exported Probe symbols that exist ONLY in the analysistest fixture
+// package under testdata/src/github.com/caimlas/meept/internal/rpc — they
+// are absent from the production package, so `gosec ./...` (which compiles
+// testdata packages in module mode) failed with undefined-symbol errors on
+// CI. Define the probe sinks locally instead so the package is
+// self-contained and compiles on every platform. The `want` comments below
+// are kept intact as the diagnostic-shape contract.
 package prodsink
 
 import (
+	"os"
 	"sync"
-
-	rpc "github.com/caimlas/meept/internal/rpc"
 )
 
-// The fixture import above is commented in source form below: analysistest
-// enforces the internal/ visibility rule against the FIXTURE GOPATH, and
-// prodsink is not under github.com/caimlas/meept/... so the import cannot
-// resolve here. The pin instead lives in the fixture package at
-// testdata/src/github.com/caimlas/meept/internal/rpc itself — a package
-// WITH that import path calling its own sinks (the exact posture of the
-// production callers, which live IN that package).
+// SaveConfigAtomicProbe mirrors saveConfigAtomic's I/O body as a local sink.
+// It deliberately has no return value: the fixture only exercises the
+// mutexio diagnostic shape, so a bare call avoids ignored-error scaffolding.
+func SaveConfigAtomicProbe(path string, data []byte) {
+	f, err := os.Create(path)
+	if err != nil {
+		return
+	}
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		return
+	}
+	f.Close()
+}
+
+// AtomicWriteProbe mirrors atomicWrite's body as a local sink.
+func AtomicWriteProbe(path string, data []byte) {
+	SaveConfigAtomicProbe(path, data)
+}
 
 // violationProdSaveUnderLock: the production FQN under a mutex — the
-// exact defect class the M8/RG-9 table exists to catch. Deleting the
-// production entries from sinkFuncs turns this pin red.
+// exact defect class the M8/RG-9 table exists to catch.
 func violationProdSaveUnderLock() {
 	var mu sync.Mutex
 	mu.Lock()
-	_ = rpc.SaveConfigAtomicProbe("/tmp/cfg", []byte("y")) // want `mutexio: SaveConfigAtomicProbe called while holding a mutex`
+	SaveConfigAtomicProbe("/tmp/cfg", []byte("y")) // want `mutexio: SaveConfigAtomicProbe called while holding a mutex`
 	mu.Unlock()
 }
 
@@ -34,11 +52,11 @@ func violationProdSaveUnderLock() {
 func violationProdAtomicUnderLock() {
 	var mu sync.Mutex
 	mu.Lock()
-	_ = rpc.AtomicWriteProbe("/tmp/cfg", []byte("y")) // want `mutexio: AtomicWriteProbe called while holding a mutex`
+	AtomicWriteProbe("/tmp/cfg", []byte("y")) // want `mutexio: AtomicWriteProbe called while holding a mutex`
 	mu.Unlock()
 }
 
 // cleanProdSinkOutsideLock: same sink, NO lock — silent.
 func cleanProdSinkOutsideLock() {
-	_ = rpc.SaveConfigAtomicProbe("/tmp/cfg", []byte("y"))
+	SaveConfigAtomicProbe("/tmp/cfg", []byte("y"))
 }

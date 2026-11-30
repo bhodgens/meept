@@ -32,7 +32,14 @@ import (
 // TestDecisionLog_DeniedPathAndWorkdir pins the attribution pair on a DENY.
 func TestDecisionLog_DeniedPathAndWorkdir(t *testing.T) {
 	e, capture := newDecisionLogExecutor(t)
-	dir := t.TempDir()
+	// Platform-invariant workdir. t.TempDir() lives under /tmp on Linux,
+	// and the shared fixture allowlists /tmp — there "secret.txt" resolved
+	// against the turn dir lands INSIDE the allowlist and the decision is
+	// allow, making this deny pin vacuous (reproduced with TMPDIR=/tmp).
+	// A synthetic dir outside both the allowlist (/tmp) and blocklist
+	// (/etc) keeps the DENY assertion armed on every OS. No filesystem
+	// access happens here: the mock tool only returns a canned result.
+	dir := "/opt/meept-denied-path-fixture"
 	ctx := tools.ContextWithWorkingDir(context.Background(), dir)
 
 	e.Execute(ctx, llm.ToolCall{
