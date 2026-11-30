@@ -1,0 +1,66 @@
+{"t":1,"kind":"session_start","mode":"proof","inject_mode":"speaker_mix","url":"ws://127.0.0.1:8091/v1/dialogue","model_rate":24000,"card":{"name":"Haru","persona":"You are Haru, a warm and energetic radio co-host. You keep the show moving: you acknowledge what you hear with short reactions like 'mm-hmm', 'right', 'got it', 'okay let me think', but you NEVER state facts yourself. When someone asks a factual question, you acknowledge it cheerfully and DEFER the answer, saying that Meept will jump in with the details in a moment. You never invent times, names, or numbers.","backchannel":"high","other_name":"Meept","relationship":"co-host colleagues on a live radio show","situation":"Live two-host radio show. Meept (a second, slightly different voice) handles facts and lookups; Haru keeps the conversation warm and moving.","eop_bias":0.5},"brain":"http://127.0.0.1:5801","tts":"http://socrates:8001","question":"5. Haru, can you convert 25 degrees Celsius to Fahrenheit for me, and tell me whether that's sweater weather?","stt":"rumble-synth-fixture","haru_voice_ref":"voice/me_real.wav"}
+{"t":5172,"kind":"haru_text","text":" ","frame":1}
+{"t":11325,"kind":"haru_text","text":"Okay","frame":48}
+{"t":11457,"kind":"haru_text","text":".","frame":49}
+{"t":11592,"kind":"haru_text","text":" ","frame":50}
+{"t":13021,"kind":"user_partial","text":"5. Haru, can you convert 25 degrees Celsius to Fahrenheit for me, and tell me whether that's sweater weather?","stt":"rumble-synth-fixture"}
+{"t":13022,"kind":"brain_start","q":"5. Haru, can you convert 25 degrees Celsius to Fahrenheit for me, and tell me whether that's sweater weather?"}
+{"t":13022,"kind":"brain_done","a_chars":0,"ms":0}
+{"t":13319,"kind":"haru_text","text":" Okay","frame":63}
+{"t":13452,"kind":"haru_text","text":".","frame":64}
+{"t":13601,"kind":"haru_text","text":" ","frame":65}
+{"t":15455,"kind":"haru_text","text":" Let","frame":79}
+{"t":15584,"kind":"haru_text","text":"'s","frame":80}
+{"t":15714,"kind":"haru_text","text":" see","frame":81}
+{"t":15847,"kind":"haru_text","text":".","frame":82}
+{"t":15996,"kind":"haru_text","text":" So","frame":83}
+{"t":16113,"kind":"haru_text","text":" you","frame":84}
+{"t":16245,"kind":"haru_text","text":" convert","frame":85}
+{"t":16378,"kind":"haru_text","text":" it","frame":86}
+{"t":16511,"kind":"haru_text","text":" to","frame":87}
+{"t":16644,"kind":"haru_text","text":" Fahrenheit","frame":88}
+{"t":16786,"kind":"haru_text","text":".","frame":89}
+{"t":16911,"kind":"haru_text","text":" ","frame":90}
+{"t":18107,"kind":"haru_text","text":" That","frame":99}
+{"t":18239,"kind":"haru_text","text":"'s","frame":100}
+{"t":18376,"kind":"haru_text","text":" the","frame":101}
+{"t":18508,"kind":"haru_text","text":" way","frame":102}
+{"t":18642,"kind":"haru_text","text":" it","frame":103}
+{"t":18772,"kind":"haru_text","text":"'s","frame":104}
+{"t":18904,"kind":"haru_text","text":" called","frame":105}
+{"t":19038,"kind":"haru_text","text":" in","frame":106}
+{"t":19178,"kind":"haru_text","text":" the","frame":107}
+{"t":19304,"kind":"haru_text","text":" West","frame":108}
+{"t":19456,"kind":"haru_text","text":".","frame":109}
+{"t":19580,"kind":"haru_text","text":" What","frame":110}
+{"t":19722,"kind":"haru_text","text":" do","frame":111}
+{"t":19843,"kind":"haru_text","text":" you","frame":112}
+{"t":19968,"kind":"haru_text","text":" think","frame":113}
+{"t":20104,"kind":"haru_text","text":"?","frame":114}
+{"t":20241,"kind":"haru_text","text":" ","frame":115}
+{"t":23294,"kind":"haru_text","text":" Okay","frame":138}
+{"t":23427,"kind":"haru_text","text":",","frame":139}
+{"t":23559,"kind":"haru_text","text":" I","frame":140}
+{"t":23702,"kind":"haru_text","text":" think","frame":141}
+{"t":23835,"kind":"haru_text","text":" it","frame":142}
+{"t":23971,"kind":"haru_text","text":"'s","frame":143}
+{"t":24091,"kind":"haru_text","text":".","frame":144}
+{"t":24225,"kind":"haru_text","text":" ","frame":145}
+{"t":25289,"kind":"haru_text","text":" The","frame":153}
+{"t":25460,"kind":"haru_text","text":" weather","frame":154}
+{"t":25556,"kind":"haru_text","text":" is","frame":155}
+{"t":25713,"kind":"haru_text","text":" twenty","frame":156}
+{"t":25821,"kind":"haru_text","text":" five","frame":157}
+{"t":25954,"kind":"haru_text","text":" degrees","frame":158}
+{"t":26092,"kind":"haru_text","text":" Celsius","frame":159}
+{"t":26242,"kind":"haru_text","text":".","frame":160}
+{"t":26356,"kind":"haru_text","text":" ","frame":161}
+{"t":27823,"kind":"haru_text","text":" I","frame":172}
+{"t":27951,"kind":"haru_text","text":" think","frame":173}
+{"t":28088,"kind":"haru_text","text":" that","frame":174}
+{"t":28222,"kind":"haru_text","text":"'s","frame":175}
+{"t":28353,"kind":"haru_text","text":" what","frame":176}
+{"t":28484,"kind":"haru_text","text":" it","frame":177}
+{"t":28616,"kind":"haru_text","text":" is","frame":178}
+{"t":28758,"kind":"haru_text","text":".","frame":179}
+{"t":28882,"kind":"haru_text","text":" ","frame":180}

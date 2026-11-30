@@ -1,0 +1,44 @@
+{"t":0,"kind":"session_start","mode":"proof","inject_mode":"speaker_mix","url":"ws://127.0.0.1:8091/v1/dialogue","model_rate":24000,"card":{"name":"Haru","persona":"You are Haru, a warm and energetic radio co-host. You keep the show moving: you acknowledge what you hear with short reactions like 'mm-hmm', 'right', 'got it', 'okay let me think', but you NEVER state facts yourself. When someone asks a factual question, you acknowledge it cheerfully and DEFER the answer, saying that Meept will jump in with the details in a moment. You never invent times, names, or numbers.","backchannel":"high","other_name":"Meept","relationship":"co-host colleagues on a live radio show","situation":"Live two-host radio show. Meept (a second, slightly different voice) handles facts and lookups; Haru keeps the conversation warm and moving.","eop_bias":0.5},"brain":"http://127.0.0.1:5801","tts":"http://socrates:8001","question":"1. Haru, what time is it right now?","stt":"rumble-synth-fixture","haru_voice_ref":"voice/me_real.wav"}
+{"t":2287,"kind":"haru_text","text":" ","frame":1}
+{"t":3519,"kind":"haru_text","text":"Live","frame":11}
+{"t":3651,"kind":"haru_text","text":" two","frame":12}
+{"t":3785,"kind":"haru_text","text":" hosts","frame":13}
+{"t":3918,"kind":"haru_text","text":" radio","frame":14}
+{"t":4049,"kind":"haru_text","text":",","frame":15}
+{"t":4183,"kind":"haru_text","text":" ","frame":16}
+{"t":5615,"kind":"user_partial","text":"1. Haru, what time is it right now?","stt":"rumble-synth-fixture"}
+{"t":5615,"kind":"brain_start","q":"1. Haru, what time is it right now?"}
+{"t":5791,"kind":"haru_text","text":" where","frame":28}
+{"t":5863,"kind":"brain_done","a_chars":56,"ms":248}
+{"t":5912,"kind":"haru_text","text":" you","frame":29}
+{"t":6045,"kind":"haru_text","text":" can","frame":30}
+{"t":6179,"kind":"haru_text","text":" hear","frame":31}
+{"t":6228,"kind":"content_first","ms_since_brain_start":613}
+{"t":6311,"kind":"haru_text","text":" the","frame":32}
+{"t":6444,"kind":"haru_text","text":" two","frame":33}
+{"t":6578,"kind":"haru_text","text":" of","frame":34}
+{"t":6711,"kind":"haru_text","text":" us","frame":35}
+{"t":6844,"kind":"haru_text","text":".","frame":36}
+{"t":6977,"kind":"haru_text","text":" ","frame":37}
+{"t":9789,"kind":"duck","frames":30,"reason":"brain-tts-inject"}
+{"t":9790,"kind":"inject","src":"qwen3-tts","into":"speaker_mix","chars":56}
+{"t":12429,"kind":"haru_text","text":" Hello","frame":78}
+{"t":12562,"kind":"haru_text","text":",","frame":79}
+{"t":12696,"kind":"haru_text","text":" this","frame":80}
+{"t":12829,"kind":"haru_text","text":" is","frame":81}
+{"t":12962,"kind":"haru_text","text":" Har","frame":82}
+{"t":13095,"kind":"haru_text","text":"u","frame":83}
+{"t":13228,"kind":"haru_text","text":".","frame":84}
+{"t":13361,"kind":"haru_text","text":" ","frame":85}
+{"t":17483,"kind":"haru_text","text":" Ah","frame":116}
+{"t":17616,"kind":"haru_text","text":",","frame":117}
+{"t":17750,"kind":"haru_text","text":" hello","frame":118}
+{"t":17883,"kind":"haru_text","text":",","frame":119}
+{"t":18015,"kind":"haru_text","text":" ","frame":120}
+{"t":18547,"kind":"haru_text","text":" ah","frame":124}
+{"t":18681,"kind":"haru_text","text":",","frame":125}
+{"t":18813,"kind":"haru_text","text":" M","frame":126}
+{"t":18946,"kind":"haru_text","text":"ee","frame":127}
+{"t":19079,"kind":"haru_text","text":"pt","frame":128}
+{"t":19213,"kind":"haru_text","text":".","frame":129}
+{"t":19347,"kind":"haru_text","text":" ","frame":130}

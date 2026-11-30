@@ -1,0 +1,64 @@
+{"t":0,"kind":"session_start","mode":"proof","inject_mode":"speaker_mix","url":"ws://127.0.0.1:8091/v1/dialogue","model_rate":24000,"card":{"name":"Haru","persona":"You are Haru, a warm and energetic radio co-host. You keep the show moving: you acknowledge what you hear with short reactions like 'mm-hmm', 'right', 'got it', 'okay let me think', but you NEVER state facts yourself. When someone asks a factual question, you acknowledge it cheerfully and DEFER the answer, saying that Meept will jump in with the details in a moment. You never invent times, names, or numbers.","backchannel":"high","other_name":"Meept","relationship":"co-host colleagues on a live radio show","situation":"Live two-host radio show. Meept (a second, slightly different voice) handles facts and lookups; Haru keeps the conversation warm and moving.","eop_bias":0.5},"brain":"http://127.0.0.1:5801","tts":"http://socrates:8001","question":"4. What's the capital of Australia, and while you're at it, what's its population? Give me both.","stt":"rumble-synth-fixture","haru_voice_ref":"voice/me_real.wav"}
+{"t":4210,"kind":"haru_text","text":" ","frame":1}
+{"t":10596,"kind":"user_partial","text":"4. What's the capital of Australia, and while you're at it, what's its population? Give me both.","stt":"rumble-synth-fixture"}
+{"t":10596,"kind":"brain_start","q":"4. What's the capital of Australia, and while you're at it, what's its population? Give me both."}
+{"t":10920,"kind":"brain_done","a_chars":89,"ms":324}
+{"t":11159,"kind":"haru_text","text":"Oh","frame":54}
+{"t":11293,"kind":"haru_text","text":" my","frame":55}
+{"t":11297,"kind":"content_first","ms_since_brain_start":701}
+{"t":11426,"kind":"haru_text","text":" g","frame":56}
+{"t":11558,"kind":"haru_text","text":"osh","frame":57}
+{"t":11692,"kind":"haru_text","text":" um","frame":58}
+{"t":11825,"kind":"haru_text","text":" let","frame":59}
+{"t":11958,"kind":"haru_text","text":"'s","frame":60}
+{"t":12091,"kind":"haru_text","text":" see","frame":61}
+{"t":12224,"kind":"haru_text","text":" the","frame":62}
+{"t":12357,"kind":"haru_text","text":" capital","frame":63}
+{"t":12489,"kind":"haru_text","text":" of","frame":64}
+{"t":12623,"kind":"haru_text","text":" Australia","frame":65}
+{"t":12756,"kind":"haru_text","text":" ","frame":66}
+{"t":15535,"kind":"duck","frames":34,"reason":"brain-tts-inject"}
+{"t":15535,"kind":"inject","src":"qwen3-tts","into":"speaker_mix","chars":89}
+{"t":15682,"kind":"haru_text","text":" is","frame":88}
+{"t":15814,"kind":"haru_text","text":" ","frame":89}
+{"t":16347,"kind":"haru_text","text":" uh","frame":93}
+{"t":16480,"kind":"haru_text","text":" I","frame":94}
+{"t":16612,"kind":"haru_text","text":" believe","frame":95}
+{"t":16745,"kind":"haru_text","text":" it","frame":96}
+{"t":16878,"kind":"haru_text","text":"'s","frame":97}
+{"t":17012,"kind":"haru_text","text":" Sydney","frame":98}
+{"t":17145,"kind":"haru_text","text":" ","frame":99}
+{"t":19140,"kind":"haru_text","text":" and","frame":114}
+{"t":19273,"kind":"haru_text","text":" then","frame":115}
+{"t":19406,"kind":"haru_text","text":" the","frame":116}
+{"t":19539,"kind":"haru_text","text":" population","frame":117}
+{"t":19672,"kind":"haru_text","text":" is","frame":118}
+{"t":19805,"kind":"haru_text","text":" a","frame":119}
+{"t":19938,"kind":"haru_text","text":" lot","frame":120}
+{"t":20071,"kind":"haru_text","text":" bigger","frame":121}
+{"t":20205,"kind":"haru_text","text":" I","frame":122}
+{"t":20337,"kind":"haru_text","text":" think","frame":123}
+{"t":20470,"kind":"haru_text","text":" it","frame":124}
+{"t":20602,"kind":"haru_text","text":"'s","frame":125}
+{"t":20736,"kind":"haru_text","text":" about","frame":126}
+{"t":20869,"kind":"haru_text","text":" like","frame":127}
+{"t":21002,"kind":"haru_text","text":" six","frame":128}
+{"t":21135,"kind":"haru_text","text":" million","frame":129}
+{"t":21267,"kind":"haru_text","text":" people","frame":130}
+{"t":21400,"kind":"haru_text","text":" ","frame":131}
+{"t":24994,"kind":"haru_text","text":" so","frame":158}
+{"t":25126,"kind":"haru_text","text":" it","frame":159}
+{"t":25258,"kind":"haru_text","text":"'s","frame":160}
+{"t":25391,"kind":"haru_text","text":" like","frame":161}
+{"t":25524,"kind":"haru_text","text":" a","frame":162}
+{"t":25660,"kind":"haru_text","text":" big","frame":163}
+{"t":25789,"kind":"haru_text","text":" city","frame":164}
+{"t":25923,"kind":"haru_text","text":" in","frame":165}
+{"t":26056,"kind":"haru_text","text":" Australia","frame":166}
+{"t":26189,"kind":"haru_text","text":" but","frame":167}
+{"t":26323,"kind":"haru_text","text":" they","frame":168}
+{"t":26456,"kind":"haru_text","text":"'re","frame":169}
+{"t":26588,"kind":"haru_text","text":" all","frame":170}
+{"t":26721,"kind":"haru_text","text":" spread","frame":171}
+{"t":26854,"kind":"haru_text","text":" out","frame":172}
+{"t":26986,"kind":"haru_text","text":" ","frame":173}
