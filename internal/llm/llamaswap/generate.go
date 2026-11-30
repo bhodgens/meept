@@ -92,9 +92,17 @@ func Generate(providers *llm.ProvidersConfig, models *config.ModelsConfig, cfg c
 		if len(p.Models) == 0 {
 			return nil, fmt.Errorf("llamaswap: provider %s has a lifecycle block but no models", provID)
 		}
-		cmd, portNum, err := buildCmd(p.Lifecycle, provID)
-		if err != nil {
-			return nil, err
+		cmd, portNum, cmdErr := buildCmd(p.Lifecycle, provID)
+		if cmdErr != nil {
+			// Not every lifecycle provider is a routable model server:
+			// a python sidecar (e.g. the prompt-router) declares a
+			// llama-cpp runtime but spawns without a --port token and
+			// listens on its own conventions. One unroutable provider
+			// must NOT abort the whole swap registration — skip it (it
+			// keeps its direct lifecycle endpoint registered by the
+			// daemon) and carry on with the portable models. Abort only
+			// when NOTHING routable remains below.
+			continue
 		}
 		modelKeys := make([]string, 0, len(p.Models))
 		for k := range p.Models {
