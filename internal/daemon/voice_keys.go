@@ -164,6 +164,31 @@ type keysWire struct {
 	// OmniRecordAudio is the A6 retention flag (C-O10): hosted-leg
 	// recording, default FALSE — posture-skipped legs emit zero.
 	OmniRecordAudio bool `json:"omni_record_audio,omitempty"`
+	// ---- local haru leg selectors (plan 20261129-haru-voice-leg CH2,
+	// ADDITIVE + OMITEMPTY, the OmniVendor block shape above) ----
+	// All six mirror the child-side keysWire haru_* tags BYTE-EXACT
+	// (internal/voicechild/providers_wiring.go): a keys line without them
+	// (non-admitted call / legacy daemon) decodes to zero = cascade leg,
+	// and a zero-value frame marshals with NO haru_* keys at all (the
+	// byte-identity pin). Populated ONLY when haruLegAdmitted admits the
+	// call (voice_haru.go); resolution is child-side.
+	HaruAddr string `json:"haru_addr,omitempty"` // ws://127.0.0.1:PORT ; non-empty = haru leg switch (CH4)
+	// HaruVoiceRef is the clone reference wav PATH; resolves child-side.
+	// PATH material: never logged (the presence-boolean debug family
+	// below stays path-free; child-side redaction covers display).
+	HaruVoiceRef string `json:"haru_voice_ref,omitempty"` // path; resolves child-side
+	// HaruCard is the compact card JSON blob (HaruCardConfig.MarshalJSON,
+	// empty values omitted). BLOB material: never logged at INFO.
+	HaruCard string `json:"haru_card,omitempty"` // compact JSON blob of HaruCardConfig
+	// HaruTemperature is the serve-level flag value (spike: 0.6; the
+	// cold default renders silence). Absent = child default.
+	HaruTemperature float64 `json:"haru_temperature,omitempty"`
+	// HaruMaxDuckFrames is the ducked-frame hard cap; absent = 130 (the
+	// frozen spike cap, CH1).
+	HaruMaxDuckFrames int `json:"haru_max_duck_frames,omitempty"` // absent = 130 (the frozen spike cap)
+	// HaruInjectMode is the inject mode selector ("speaker_mix" |
+	// "user_stream"); absent = "speaker_mix" (the PROVEN default).
+	HaruInjectMode string `json:"haru_inject_mode,omitempty"` // absent = "speaker_mix"
 }
 
 // Default vendor adapters when the config fields are empty (C4: preserves
@@ -337,6 +362,29 @@ func (w *VoiceWiring) sendKeysFrame(ccid, turnText string) {
 	// omni_* fields zero, which omitempty drops from the wire entirely
 	// (A8 byte-identity). Empty config = no omni model = cascade.
 	w.resolveOmniLeg(ccid, employeeID, turnText, &kw)
+	// Haru leg (plan 20261129-haru-voice-leg CH2/CH5, leaf 05): the local
+	// speech.cpp duplex engine as the omni-precedence ALTERNATIVE. The
+	// omni decision above is the tiebreak input: omni-admitted calls
+	// NEVER also carry the haru selectors (haruLegAdmitted refuses). All
+	// six haru_* fields carry omitempty (the OmniVendor block shape): a
+	// non-admitted call's keys line is byte-identical to the pre-haru
+	// shape (the TestVoiceKeysHaruAbsent pin), and an old child ignores
+	// the unknown keys. Resolution is row-precedence (employee_leg row >
+	// global voice.haru) inside the predicate; the emitted VALUES come
+	// from the resolved config — the RANGE-HEAD loopback addr (the child's
+	// pool picks the concrete instance), the clone ref PATH, the compact
+	// card BLOB, and the spike-frozen session knobs. BLOB/PATH material
+	// rides the keys line ONLY: never logged at INFO here (the debug
+	// presence family at the send site stays path/card-free, and the
+	// child-side KeysFrame redaction covers display).
+	if w.haruLegAdmitted(vcfg, employeeID, leg, kw.OmniVendor != "") {
+		kw.HaruAddr = haruAddr(vcfg)
+		kw.HaruVoiceRef = vcfg.Haru.VoiceRef
+		kw.HaruCard = w.haruCardBlob(vcfg, employeeID)
+		kw.HaruTemperature = vcfg.Haru.Temperature
+		kw.HaruMaxDuckFrames = vcfg.Haru.MaxDuckFrames
+		kw.HaruInjectMode = vcfg.Haru.InjectMode
+	}
 	line, err := json.Marshal(kw)
 	if err != nil {
 		w.logger.Warn("voice wiring: keys frame encode failed; call continues without provider keys",
