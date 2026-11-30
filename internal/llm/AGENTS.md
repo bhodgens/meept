@@ -302,6 +302,19 @@ boundaries:
   while the healthy peer served zero requests. Blocks expire on the alias
   timeout and clear lazily via expiry + success, like every other block
   map.
+- **A failed attempt DROPS the sticky preference (ruling, issue #203)**:
+  `ProviderManager.forgetSessionEndpoint` is the failure-side twin of
+  `reportSessionEndpoint` — when an attempt against the REMEMBERED
+  endpoint fails, `Resolver.ForgetSessionEndpointIf` compares and drops
+  that session's sticky entry (compare-and-forget keeps it atomic with
+  the map read; an unconditional forget would erase the preference when
+  any OTHER rotated-to provider died). Stick-through-failure was
+  considered and REJECTED: the endpoint-block/cooldown line above is the
+  faster-recovery mechanism, and re-rotating after a real failure is
+  safer than pinning a session to a flapping proxy. The swap dispatch
+  registry (llamaswap_idle.go) intentionally records DISPATCH-time (not
+  success-only) for TEARDOWN purposes — that registry is not the sticky
+  map and does not change this ruling.
 
 ## Hang detection (canary + self-watchdog)
 
