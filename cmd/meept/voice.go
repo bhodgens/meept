@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"os"
 	"os/signal"
@@ -477,6 +478,17 @@ func copyMicFile(ctx context.Context, sockPath, wavPath string) error {
 	}
 }
 
+// tightenRecordingMode applies 0600 to a recording file this run opened.
+// Creation with O_CREATE|0600 covers fresh files, but O_TRUNC on a
+// pre-existing file keeps its old mode (e.g. a legacy 0644 artifact),
+// so this best-effort Chmod closes that gap. Failure is DEBUG-only and
+// NEVER fails the call: raw audio recording is best-effort by contract.
+func tightenRecordingMode(path string) {
+	if err := os.Chmod(path, 0o600); err != nil {
+		slog.Debug("recording: chmod 0600 failed", "path", path, "err", err)
+	}
+}
+
 // drainSpeakerFile reads the .out socket until the daemon closes it
 // (call end), writing PCM to outPath as a canonical WAV (or discarding
 // when outPath is empty).
@@ -497,10 +509,14 @@ func drainSpeakerFile(ctx context.Context, sockPath, outPath string) error {
 	var sink *voice.SpeakerSink
 	var wavFile io.WriteCloser
 	if outPath != "" {
-		f, ferr := os.Create(outPath)
+		// --out IS the recording: raw reply audio. Create 0600 so a
+		// fresh file is owner-only; tighten below covers a pre-existing
+		// file whose old mode O_TRUNC would otherwise preserve.
+		f, ferr := os.OpenFile(outPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 		if ferr != nil {
 			return fmt.Errorf("create out file: %w", ferr)
 		}
+		tightenRecordingMode(outPath)
 		wavFile = f
 		// Reserve the 44-byte header; patch the data length at the end.
 		if _, ferr := f.Write(voice.NewWAVHeader(voice.MicSampleRate, voice.MicChannels, 0)); ferr != nil {
@@ -1050,6 +1066,9 @@ func setupLiveSpeaker(open voiceLocalOpenResult, employee, recordDir string,
 				fmt.Fprintf(os.Stderr, "record: mic: %v (mic-side recording off)\n", mErr)
 			} else {
 				micFile = mf
+				// O_TRUNC keeps the old mode on a pre-existing 0644
+				// artifact; tighten best-effort, never fail the call.
+				tightenRecordingMode(filepath.Join(recordDir, open.CallID+"-mic.raw"))
 			}
 			if merr := writeLocalRecordingMeta(recordDir, open, employee, micFile != nil); merr != nil { //nolint:nestif // degrade recording, never the call
 				fmt.Fprintf(os.Stderr, "record: meta: %v (recording off)\n", merr)
@@ -1228,7 +1247,12 @@ func writeLocalRecordingMeta(dir string, open voiceLocalOpenResult, employee str
 		return err
 	}
 	b = append(b, '\n')
-	return os.WriteFile(filepath.Join(dir, open.CallID+"-meta.json"), b, 0o600)
+	metaPath := filepath.Join(dir, open.CallID+"-meta.json")
+	if err := os.WriteFile(metaPath, b, 0o600); err != nil {
+		return err
+	}
+	tightenRecordingMode(metaPath) // O_TRUNC on a legacy 0644 keeps its mode
+	return nil
 }
 
 // micTee wraps the mic->daemon writer with a best-effort file tee. A
@@ -2676,7 +2700,12 @@ func writeLinkRecordingMeta(dir string, open voiceLinkOpenResult, aEmp, bEmp str
 		return err
 	}
 	b = append(b, '\n')
-	return os.WriteFile(filepath.Join(dir, open.LinkID+"-meta.json"), b, 0o600)
+	metaPath := filepath.Join(dir, open.LinkID+"-meta.json")
+	if err := os.WriteFile(metaPath, b, 0o600); err != nil {
+		return err
+	}
+	tightenRecordingMode(metaPath) // O_TRUNC on a legacy 0644 keeps its mode
+	return nil
 }
 
 // newSideRecorder opens DIR/<linkID>-<label>.raw (DIR/<callID>.raw when
@@ -2696,6 +2725,7 @@ func newSideRecorder(inner voice.Player, dir, linkID, label string) (*recorderPl
 	if err != nil {
 		return nil, fmt.Errorf("create %q: %w", path, err)
 	}
+	tightenRecordingMode(path) // O_TRUNC on a legacy 0644 keeps its mode
 	return newRecorderPlayer(inner, f, true), nil
 }
 

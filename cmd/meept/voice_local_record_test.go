@@ -18,6 +18,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -597,13 +598,13 @@ func TestSetupLiveSpeakerRecordingsOwnerOnly(t *testing.T) {
 // TestSetupLiveSpeakerRecordingsOwnerOnly_NegativeControl proves the
 // mode pin above is NON-VACUOUS without mutating production source:
 // pre-create the SAME artifact paths with the legacy shape (os.Create
-// 0644 under umask, os.WriteFile 0o644, MkdirAll 0o755), run the real
-// setupLiveSpeaker, then apply the pin's exact predicate. Each artifact
-// must be REJECTED (mode != 0600 / dir != 0700) — showing the assertions
-// fail when the tightened creation calls are absent, exactly as a
-// regression would. Note O_TRUNC reuses existing files without
-// re-applying mode bits, which is why a create-site regression is
-// observable at all.
+// 0644 under umask, MkdirAll 0755), apply the pin's exact predicate to
+// those UN-fixed artifacts, and show every one is REJECTED (mode !=
+// 0600 / dir != 0700). That shows the assertions fail when the tightened
+// creation calls are absent, exactly as a regression would. (The fix's
+// tightening of a pre-existing artifact is pinned separately in
+// TestSetupLiveSpeakerTightensPreexistingRecording.) The predicate is
+// checked BEFORE setupLiveSpeaker runs, so the fix cannot mask it.
 func TestSetupLiveSpeakerRecordingsOwnerOnly_NegativeControl(t *testing.T) {
 	base := t.TempDir()
 	dir := filepath.Join(base, "recordings")
@@ -626,23 +627,8 @@ func TestSetupLiveSpeakerRecordingsOwnerOnly_NegativeControl(t *testing.T) {
 		}
 	}
 
-	// Now run the REAL setup path over the legacy artifacts. O_TRUNC
-	// reuses each pre-existing file WITHOUT re-applying the new 0600
-	// mode bits, so the pin's predicate must see the legacy 0644/0755
-	// and reject every artifact — exactly the state a create-site
-	// regression leaves on disk.
-	seq := &playSeq{}
-	var feed net.Conn
-	openResult := voiceLocalOpenResult{CallID: callID, OutPath: "/no/such/sock"}
-	lspk, err := setupLiveSpeaker(openResult, "companion", dir,
-		func() voice.Player { return &seqPlayer{seq: seq} },
-		fakeSpeakerDial(seq, &feed))
-	if err != nil {
-		t.Fatalf("setupLiveSpeaker: %v", err)
-	}
-	teardownLiveSpeaker(lspk, closedChan())
-	lspk.closeMicFile()
-
+	// Apply the pin's exact predicate to the UN-fixed legacy artifacts,
+	// BEFORE any setup runs. Each must be rejected (mode != 0600).
 	reqs := []struct {
 		name string
 		want os.FileMode
@@ -651,8 +637,6 @@ func TestSetupLiveSpeakerRecordingsOwnerOnly_NegativeControl(t *testing.T) {
 		{callID + "-mic.raw", 0o600},
 		{callID + "-meta.json", 0o600},
 	}
-	// The predicate under test: same os.Stat(...).Mode().Perm() check
-	// used by TestSetupLiveSpeakerRecordingsOwnerOnly.
 	allRejected := true
 	for _, req := range reqs {
 		st, err := os.Stat(filepath.Join(dir, req.name))
@@ -672,6 +656,124 @@ func TestSetupLiveSpeakerRecordingsOwnerOnly_NegativeControl(t *testing.T) {
 	}
 	if !allRejected {
 		t.Fatal("mode predicate accepts legacy 0644/0755 artifacts — the owner-only pin is vacuous")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// 6. file-mode / pre-existing-file confidentiality pins (file-mode gaps)
+// ---------------------------------------------------------------------------
+
+// eofSpeakerSocket binds a throwaway unix socket whose accept loop closes
+// the first connection immediately, giving drainSpeakerFile a clean EOF
+// (the daemon-ended-call shape) with no real daemon.
+func eofSpeakerSocket(t *testing.T) string {
+	t.Helper()
+	// macOS sun_path caps at ~104 bytes; t.TempDir()'s long path blows
+	// it, so use a short /tmp dir name.
+	dir, err := os.MkdirTemp("", "vspk-")
+	if err != nil {
+		t.Fatalf("temp dir: %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	path := filepath.Join(dir, "s.sock")
+	ln, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		conn, aerr := ln.Accept()
+		if aerr != nil {
+			return
+		}
+		_ = conn.Close() // immediate EOF -> drainSpeakerFile returns
+	}()
+	return path
+}
+
+// TestDrainSpeakerFileOutIsOwnerOnly pins the --out WAV: a fresh file
+// must be 0600, never the 0666&umask (0644) that os.Create produced.
+func TestDrainSpeakerFileOutIsOwnerOnly(t *testing.T) {
+	t.Parallel()
+	sock := eofSpeakerSocket(t)
+	out := filepath.Join(t.TempDir(), "reply.wav")
+	if err := drainSpeakerFile(context.Background(), sock, out); err != nil {
+		t.Fatalf("drainSpeakerFile: %v", err)
+	}
+	st, err := os.Stat(out)
+	if err != nil {
+		t.Fatalf("stat out: %v", err)
+	}
+	if got := st.Mode().Perm(); got != 0o600 {
+		t.Errorf("--out WAV mode = %04o, want 0600 (owner-only reply audio)", got)
+	}
+}
+
+// TestDrainSpeakerFileTightensPreexistingOut pins the retroactive gap:
+// a pre-existing 0644 --out file is NOT re-moded by O_CREATE|0600/O_TRUNC
+// alone (O_TRUNC preserves the old mode). The best-effort chmod on open
+// must close it. Reverting that chmod turns this RED.
+func TestDrainSpeakerFileTightensPreexistingOut(t *testing.T) {
+	t.Parallel()
+	sock := eofSpeakerSocket(t)
+	out := filepath.Join(t.TempDir(), "reply.wav")
+	if err := os.WriteFile(out, []byte("legacy"), 0o644); err != nil {
+		t.Fatalf("legacy out: %v", err)
+	}
+	if err := os.Chmod(out, 0o644); err != nil {
+		t.Fatalf("chmod legacy: %v", err)
+	}
+	if err := drainSpeakerFile(context.Background(), sock, out); err != nil {
+		t.Fatalf("drainSpeakerFile: %v", err)
+	}
+	st, err := os.Stat(out)
+	if err != nil {
+		t.Fatalf("stat out: %v", err)
+	}
+	if got := st.Mode().Perm(); got != 0o600 {
+		t.Errorf("pre-existing --out WAV mode = %04o, want 0600 (O_TRUNC alone preserves 0644)", got)
+	}
+}
+
+// TestSetupLiveSpeakerTightensPreexistingRecording pins the same
+// retroactive gap on the live recording files: a pre-existing 0644
+// .raw / -mic.raw / -meta.json must be tightened to 0600 by setupLiveSpeaker
+// (its best-effort chmod on each opened recording file). Reverting any
+// chmod turns this RED.
+func TestSetupLiveSpeakerTightensPreexistingRecording(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	const callID = "local-mode-tighten"
+	files := []string{callID + ".raw", callID + "-mic.raw", callID + "-meta.json"}
+	for _, name := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("legacy"), 0o644); err != nil {
+			t.Fatalf("legacy %s: %v", name, err)
+		}
+		if err := os.Chmod(filepath.Join(dir, name), 0o644); err != nil {
+			t.Fatalf("chmod %s: %v", name, err)
+		}
+	}
+
+	seq := &playSeq{}
+	var feed net.Conn
+	openResult := voiceLocalOpenResult{CallID: callID, OutPath: "/no/such/sock"}
+	lspk, err := setupLiveSpeaker(openResult, "companion", dir,
+		func() voice.Player { return &seqPlayer{seq: seq} },
+		fakeSpeakerDial(seq, &feed))
+	if err != nil {
+		t.Fatalf("setupLiveSpeaker: %v", err)
+	}
+	teardownLiveSpeaker(lspk, closedChan())
+	lspk.closeMicFile()
+
+	for _, name := range files {
+		st, serr := os.Stat(filepath.Join(dir, name))
+		if serr != nil {
+			t.Fatalf("stat %s: %v", name, serr)
+		}
+		if got := st.Mode().Perm(); got != 0o600 {
+			t.Errorf("pre-existing %s mode = %04o, want 0600 (O_TRUNC alone preserves 0644)", name, got)
+		}
 	}
 }
 
