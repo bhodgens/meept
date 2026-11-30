@@ -166,6 +166,11 @@ func RegisterLlamaSwapEndpoint(mgr *llm.RuntimeManager, swap config.LlamaSwapCon
 
 	cfg := llamaSwapRuntimeConfig(swap, gen)
 	baseURL := fmt.Sprintf("http://127.0.0.1:%d", swap.ResolvedPort())
+	// Unify the pid-file path: inject the SAME literal the RuntimeConfig
+	// writes the proxy pid to, so the widened orphan sweep reads the one
+	// file the spawn maintains instead of composing its own copy of the
+	// path (internal/llm cannot import internal/config to build it).
+	llm.SetSwapOrphanSweepPIDFile(cfg.PIDFile)
 	if err := mgr.RegisterConfig(llamaSwapProviderID, cfg, baseURL); err != nil {
 		return fmt.Errorf("llamaswap: register swap endpoint: %w", err)
 	}
