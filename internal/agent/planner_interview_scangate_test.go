@@ -61,6 +61,7 @@ func (c *gateCountConn) Close() error { return c.inner.Close() }
 // Begin satisfies the legacy driver.Conn interface; database/sql routes
 // through it only for transactions (the task store never opens one).
 func (c *gateCountConn) Begin() (driver.Tx, error) {
+	//lint:ignore SA1019 legacy Conn seam is required to implement driver.Conn for the counting driver
 	return c.inner.Begin()
 }
 
@@ -71,6 +72,7 @@ func (c *gateCountConn) Query(q string, args []driver.Value) (driver.Rows, error
 	if c.count != nil && strings.Contains(strings.ToUpper(q), "FROM TASKS") {
 		c.count.Add(1)
 	}
+	//lint:ignore SA1019 modernc's conn implements only the legacy Queryer seam; SQL text is needed to count tasks SELECTs
 	qr, ok := c.inner.(driver.Queryer)
 	if !ok {
 		return nil, fmt.Errorf("scangate: sqlite conn is not a Queryer")
@@ -79,6 +81,7 @@ func (c *gateCountConn) Query(q string, args []driver.Value) (driver.Rows, error
 }
 
 func (c *gateCountConn) Exec(cmd string, args []driver.Value) (driver.Result, error) {
+	//lint:ignore SA1019 modernc's conn implements only the legacy Execer seam; forward writes to production storage
 	er, ok := c.inner.(driver.Execer)
 	if !ok {
 		return nil, fmt.Errorf("scangate: sqlite conn is not an Execer")
