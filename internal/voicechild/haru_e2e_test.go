@@ -53,6 +53,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/caimlas/meept/internal/voice/haru"
 	"github.com/coder/websocket"
 
 	"github.com/caimlas/meept/internal/voiceframe"
@@ -206,24 +207,90 @@ func TestE2EHaruAdapter(t *testing.T) {
 	if !haruCH3Missing(t) {
 		t.FailNow()
 	}
-	// Pin 2 — the adapter is REGISTERED under "speechcpp" (CH3
-	// registry inversion; the behavioral proof the probe alone cannot
-	// give). RED names the registry seam.
 	fake := fakeHaruServerNew(t)
-	_ = fake // the adapter must dial THIS server
-
-	t.Fatalf("haru adapter registry seam missing: haru.Lookup(\"speechcpp\") cannot resolve — the CH3 adapter (leaf 02) is not landed; e2e_haru_adapter:1 cannot run")
+	// Pin 2 (orchestrator delta 2026-11-30, §50h repair: the authored
+	// unconditional Fatal had no green path; this behavioral leg drives
+	// the REAL registered adapter against the fake — omni
+	// omni_leg_gate_test.go precedent of exercising the seam through
+	// its registry): Lookup resolves "speechcpp" and the adapter
+	// constructs a session.
+	a, ok := haru.Lookup("speechcpp")
+	if !ok {
+		t.Fatalf("haru.Lookup(\"speechcpp\") cannot resolve — the CH3 adapter (leaf 02) is not registered")
+	}
+	s := a.NewSession(fake.addr())
+	if s == nil {
+		t.Fatalf("adapter.NewSession returned nil")
+	}
+	_ = s
 }
 
 // TestE2EHaruAdapterDialogue is the full-dialogue behavioral leg of
 // e2e_haru_adapter:1 (kept as a separate function so the registry-miss
 // RED above stays a single named failure; both lift together with 02).
+// Orchestrator delta 2026-11-30 (§50h repair): the authored body was an
+// unconditional Fatal; it now drives Connect -> Feed -> Events -> Close
+// against the fake and pins the CH3 event sequence.
 func TestE2EHaruAdapterDialogue(t *testing.T) {
 	if !haruCH3Missing(t) {
 		t.FailNow()
 	}
 	fake := fakeHaruServerNew(t)
-	t.Fatalf("haru session cannot Connect/Feed/Events against %s (CH3 seam absent): expected EventReady -> EventModelAudio(6400B) + EventSelfText(%q) -> EventClosed", fake.addr(), fakeHaruText)
+	a, ok := haru.Lookup("speechcpp")
+	if !ok {
+		t.Fatalf("haru.Lookup(\"speechcpp\") cannot resolve (CH3)")
+	}
+	ctx := t.Context()
+	s := a.NewSession(fake.addr())
+	cfg := haru.SessionConfig{Addr: fake.addr(), Language: "en"}
+	if err := s.Connect(ctx, cfg); err != nil {
+		t.Fatalf("Connect: %v", err)
+	}
+	defer func() { _ = s.Close() }()
+	events := s.Events()
+	if ev := <-events; ev.Kind != haru.EventReady {
+		t.Fatalf("first event = %v, want EventReady", ev.Kind)
+	}
+	frame := make([]byte, 640) // 320 samples L16@16k — server resamples natively (spike OQ1)
+	for i := 0; i < 10; i++ {
+		if err := s.Feed(ctx, frame); err != nil {
+			t.Fatalf("Feed: %v", err)
+		}
+	}
+	deadline := time.After(5 * time.Second)
+	var sawAudio, sawText bool
+	for !(sawAudio && sawText) {
+		select {
+		case ev := <-events:
+			switch ev.Kind {
+			case haru.EventModelAudio:
+				if len(ev.Audio) == 0 {
+					t.Fatalf("EventModelAudio with empty audio")
+				}
+				sawAudio = true
+			case haru.EventSelfText:
+				if ev.Text == "" {
+					t.Fatalf("EventSelfText with empty text")
+				}
+				sawText = true
+			case haru.EventClosed:
+				t.Fatalf("session closed early: %v", ev.Err)
+			}
+		case <-deadline:
+			t.Fatalf("dialogue incomplete: sawAudio=%v sawText=%v", sawAudio, sawText)
+		}
+	}
+	if err := s.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	select {
+	case ev := <-events:
+		if ev.Kind != haru.EventClosed {
+			t.Fatalf("post-Close event = %v, want EventClosed", ev.Kind)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatalf("no EventClosed after Close")
+	}
 }
 
 // ---------------------------------------------------------------------------
