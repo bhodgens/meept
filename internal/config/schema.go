@@ -5938,6 +5938,13 @@ type VoiceRumbleRuntimeConfig struct {
 // STT server. ONE source of truth for the default endpoint key and the
 // BaseURL fallback below (the former daemon-side copy of these defaults
 // was deleted as dead code when leaf 02 T2 was superseded).
+//
+// PORT COLLISION (issue #207): 8091 is inside the range a co-resident
+// haru duplex engine could pick. The haru leg now defaults base_port to
+// 8100 and remaps 8091 at pool construction, so the collision is
+// resolved haru-side; this constant stays frozen because the endpoint
+// key ("rumble:"+addr) is persisted identity — moving it is a config
+// migration wave, not an in-place edit.
 const RumbleLoopbackAddr = "127.0.0.1:8091"
 
 // DefaultVoiceRumbleRuntimeConfig returns the frozen safe coexistence defaults
