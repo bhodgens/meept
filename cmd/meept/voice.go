@@ -483,6 +483,25 @@ func copyMicFile(ctx context.Context, sockPath, wavPath string) error {
 // pre-existing file keeps its old mode (e.g. a legacy 0644 artifact),
 // so this best-effort Chmod closes that gap. Failure is DEBUG-only and
 // NEVER fails the call: raw audio recording is best-effort by contract.
+// openRecordingFile opens `path` for recording. It refuses to overwrite an
+// existing symlink: a pre-existing symlink would make os.OpenFile create the
+// file at the link target, and the later tightenRecordingMode os.Chmod would
+// apply to that target rather than the recording path. Recording payloads
+// therefore must always land in a file the caller owns, never through a
+// caller-supplied link. The caller-side path is the only place a name is
+// ever supplied by the user, so this is the one place we refuse.
+func openRecordingFile(path string) (*os.File, error) {
+	info, err := os.Lstat(path)
+	if err == nil {
+		if info.Mode()&os.ModeSymlink != 0 {
+			return nil, fmt.Errorf("recording: refusing to overwrite existing symlink %q", path)
+		}
+	} else if !os.IsNotExist(err) {
+		return nil, err
+	}
+	return os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+}
+
 func tightenRecordingMode(path string) {
 	if err := os.Chmod(path, 0o600); err != nil {
 		slog.Debug("recording: chmod 0600 failed", "path", path, "err", err)
@@ -512,13 +531,24 @@ func drainSpeakerFile(ctx context.Context, sockPath, outPath string) error {
 		// --out IS the recording: raw reply audio. Create 0600 so a
 		// fresh file is owner-only; tighten below covers a pre-existing
 		// file whose old mode O_TRUNC would otherwise preserve.
-		f, ferr := os.OpenFile(outPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+		// --out IS the recording: raw reply audio. The caller owns
+		// outPath; refuse to overwrite an existing symlink so a
+		// pre-existing link can't redirect the payload to an
+		// unexpected target. Errors are DEBUG-only and never fail
+		// the call - raw audio recording is best-effort by
+		// contract (tightenRecordingMode covers legacy modes).
+		f, ferr := openRecordingFile(outPath)
 		if ferr != nil {
-			return fmt.Errorf("create out file: %w", ferr)
+			slog.Debug("recording: create out file refused", "path", outPath, "err", ferr)
+			f = nil
+		} else {
+			tightenRecordingMode(outPath)
 		}
-		tightenRecordingMode(outPath)
+		if f == nil {
+			// Recording off; no WAV header or sink to set up.
+			return nil
+		}
 		wavFile = f
-		// Reserve the 44-byte header; patch the data length at the end.
 		if _, ferr := f.Write(voice.NewWAVHeader(voice.MicSampleRate, voice.MicChannels, 0)); ferr != nil {
 			f.Close()
 			return fmt.Errorf("write out header: %w", ferr)

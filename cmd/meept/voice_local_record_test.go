@@ -780,6 +780,64 @@ func TestSetupLiveSpeakerTightensPreexistingRecording(t *testing.T) {
 // TestMicTeeFileErrorNeverKillsStream: a failing file write (ENOSPC /
 // dead volume shape) must NOT surface as a copy error — the mic stream
 // to the daemon outranks the recording.
+func TestOpenRecordingFileRejectsSymlink(t *testing.T) {
+	// openRecordingFile refuses to open an existing symlink so a
+	// pre-existing link can't redirect the recording payload to an
+	// unexpected target. This is the core of the recording-path
+	// symlink risk: without the refusal, os.OpenFile(O_CREATE) would
+	// create the payload at the link target and a later tightenRecordingMode
+	// os.Chmod would apply to that target, not the recording path.
+	t.Parallel()
+
+	testCases := []struct {
+		name        string
+		setup       func(t *testing.T) string // creates the path state, returns the path
+		expectError bool
+		want        string // substring of the error for the symlink case
+	}{
+		// Fresh non-existent path: create succeeds.
+		{"fresh non-existent", func(t *testing.T) string {
+			dir := t.TempDir()
+			return filepath.Join(dir, "new.raw")
+		}, false, ""},
+		// Pre-existing regular file: truncate + create succeeds.
+		{"pre-existing regular", func(t *testing.T) string {
+			dir := t.TempDir()
+			p := filepath.Join(dir, "old.raw")
+			_ = os.WriteFile(p, []byte("legacy"), 0o644)
+			return p
+		}, false, ""},
+		// Pre-existing symlink: must be refused.
+		{"pre-existing symlink", func(t *testing.T) string {
+			dir := t.TempDir()
+			target := filepath.Join(dir, "target.raw")
+			_ = os.WriteFile(target, []byte("target"), 0o644)
+			link := filepath.Join(dir, "link.raw")
+			if err := os.Symlink(target, link); err != nil {
+				t.Skipf("symlinks unavailable: %v", err)
+			}
+			return link
+		}, true, "refusing to overwrite existing symlink"},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			p := tc.setup(t)
+			_, err := openRecordingFile(p)
+			if tc.expectError {
+				if err == nil {
+					t.Fatalf("openRecordingFile(%q) = nil, want error", p)
+				}
+				if !strings.Contains(err.Error(), tc.want) {
+					t.Fatalf("openRecordingFile(%q) err = %v, want substring %q", p, err, tc.want)
+				}
+			} else {
+				if err != nil {
+					t.Fatalf("openRecordingFile(%q) = %v, want nil", p, err)
+				}
+			}
+		})
+	}
+}
 func TestMicTeeFileErrorNeverKillsStream(t *testing.T) {
 	t.Parallel()
 	// Closed *os.File: every Write fails.
