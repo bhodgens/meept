@@ -18,6 +18,8 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+
+	"github.com/caimlas/meept/internal/pathutil"
 	"strings"
 	"sync"
 	"time"
@@ -89,10 +91,14 @@ func llamaSwapEndpointKey(swap config.LlamaSwapConfig) string {
 
 // llamaSwapSpawnCommand builds the C3 spawn argv:
 // [<binary>, "--config", <config path>, "--listen", ":<port>", "--watch-config"].
-// An explicit binary_path is used verbatim; the default name is resolved from
-// PATH at registration time and the resolved path is logged (T3).
+// An explicit binary_path is tilde-expanded (config.ExpandMeeptPath semantics:
+// "~/.meept/..." rides MEEPT_HOME, other "~" paths ride $HOME) — the
+// supervisor's fork/exec does NOT run a shell, so an unexpanded tilde is a
+// guaranteed spawn failure (live-boot finding, 2026-11-29). The default name
+// is resolved from PATH at registration time and the resolved path is
+// logged (T3).
 func llamaSwapSpawnCommand(swap config.LlamaSwapConfig) []string {
-	bin := swap.ResolvedBinaryPath()
+	bin := pathutil.ExpandMeeptPath(swap.ResolvedBinaryPath())
 	if swap.BinaryPath == "" {
 		if resolved, err := exec.LookPath(bin); err == nil {
 			bin = resolved
@@ -284,6 +290,52 @@ func llamaSwapPreloadIDs(modelsCfg *config.ModelsConfig, providers *llm.Provider
 	}
 	sort.Strings(out)
 	return out
+}
+
+// registerDirectUnroutableRuntimes keeps NON-ROUTABLE lifecycle providers
+// alive under llama-swap mode: a lifecycle spawn_command without a --port
+// token (python sidecars like the prompt-router) cannot be routed behind
+// the proxy, but it is still a real local runtime the install relies on.
+// Swap mode would otherwise register nothing for them (the generator skips
+// them and the swap branch replaces the per-provider loop entirely) - an
+// orphaned sidecar. This loop re-registers ONLY the unroutable providers
+// through the ordinary direct path. Routable providers stay swap-managed
+// and are intentionally skipped.
+func registerDirectUnroutableRuntimes(c *Components, providers *llm.ProvidersConfig, logger *slog.Logger) {
+	for providerID, provider := range providers.Providers {
+		if provider.Lifecycle == nil {
+			continue
+		}
+		if llamaswap.Routable(provider.Lifecycle) {
+			continue // swap-managed
+		}
+		if !llm.IsLoopbackBaseURL(provider.Options.BaseURL) {
+			logger.Warn("Skipping unroutable runtime config: baseURL is not loopback",
+				"provider", providerID,
+				"base_url", provider.Options.BaseURL)
+			continue
+		}
+		rtCfg, err := llm.ValidateAndNormalize(*provider.Lifecycle)
+		if err != nil {
+			logger.Warn("Skipping invalid unroutable runtime config (llama-swap mode)",
+				"provider", providerID, "error", err)
+			continue
+		}
+		baseURL := provider.Options.BaseURL
+		rtCfg.EndpointKey = llm.ComputeEndpointKey(string(rtCfg.Type), baseURL)
+		if len(provider.Models) > 0 {
+			rtCfg.ModelKeys = make([]string, 0, len(provider.Models))
+			for modelID := range provider.Models {
+				rtCfg.ModelKeys = append(rtCfg.ModelKeys, modelID)
+			}
+			sort.Strings(rtCfg.ModelKeys)
+		}
+		logger.Info("llama-swap mode: unroutable lifecycle provider keeps a direct endpoint",
+			"provider", providerID, "base_url", baseURL)
+		if err := c.ContainerManager.RegisterConfig(providerID, rtCfg, baseURL); err != nil {
+			logger.Error("Failed to register unroutable runtime config", "provider", providerID, "error", err)
+		}
+	}
 }
 
 // registerLlamaSwapRuntime is the components.go swap-active branch (C3):

@@ -18,6 +18,21 @@ never spawns. Every provider serves on its own lifecycle spawn path as
 before. No lifecycle block exists but the flag is on: the block stays
 inert.
 
+### Hybrid mode: unroutable sidecars stay direct
+
+A lifecycle `spawn_command` must declare a `--port` token to run behind
+the proxy. The proxy rewrites that token and reaches the model server
+through its own port. A provider whose command has no `--port` (a python
+sidecar such as `prompt-router`) cannot be routed. Those providers:
+
+- are left OUT of the generated YAML, and
+- keep a DIRECT lifecycle endpoint, spawned and supervised as before.
+
+The boot log says
+`llama-swap mode: unroutable lifecycle provider keeps a direct endpoint`
+for each one. This is not a defect: one unroutable provider never blocks
+the routable models from swapping.
+
 ## Config keys
 
 All keys live in the `llama_swap` block of `models.json5`. An absent
