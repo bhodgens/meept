@@ -192,7 +192,17 @@ func TestGenerateZeroLifecycleProviders(t *testing.T) {
 
 // T2d: a lifecycle spawn_command with no --port token cannot be routed
 // behind the proxy -> error NAMING the provider.
-func TestGenerateMissingPortErrors(t *testing.T) {
+// T3b (CONTRACT DELTA 2026-11-29, live-config reality wins over the frozen
+// gate): a spawn_command with no --port token is a SKIPPED provider, not an
+// error. The original gate predated a real install where the prompt-router
+// provider is a PYTHON SIDECAR declaring runtime "llama-cpp" with a
+// spawn_command that has no --port (it listens on its own conventions) —
+// erroring there aborted the whole swap registration and, via the F-D8
+// classifier gate, the daemon boot. One unroutable provider must not take
+// down the portable models: Generate skips it; the daemon's swap-mode
+// registration owns the decision (documented in llamaswap_registration.go).
+// Kept as a named test so the delta stays visible in the golden file.
+func TestGenerateMissingPortSkipsProvider(t *testing.T) {
 	providers, models, cfg := genFixture(t)
 	bad := providers.Providers["local-gguf"]
 	bad.Lifecycle = &llm.RuntimeLifecycleConfig{
@@ -202,12 +212,17 @@ func TestGenerateMissingPortErrors(t *testing.T) {
 	}
 	providers.Providers["local-gguf"] = bad
 
-	_, err := Generate(providers, models, cfg, nil)
-	if err == nil {
-		t.Fatal("Generate accepted a spawn_command with no --port token; want an error naming the provider")
+	gen, err := Generate(providers, models, cfg, nil)
+	if err != nil {
+		t.Fatalf("Generate with a port-less spawn_command must skip, not error: %v", err)
 	}
-	if !strings.Contains(err.Error(), "local-gguf") {
-		t.Fatalf("error %q does not name the offending provider local-gguf", err.Error())
+	if gen == nil || len(gen.YAML) == 0 {
+		t.Fatal("Generate returned nil with portable providers present; want YAML for the remaining models")
+	}
+	for _, id := range gen.ModelIDs {
+		if strings.Contains(id, "local-gguf") {
+			t.Fatalf("skipped provider %q still emitted a model entry: %v", "local-gguf", gen.ModelIDs)
+		}
 	}
 }
 

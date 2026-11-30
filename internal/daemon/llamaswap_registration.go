@@ -316,6 +316,7 @@ func registerLlamaSwapRuntime(c *Components, cfg *config.Config, providers *llm.
 			return
 		}
 	}
+	// llamaswap: provider %s spawn_command has no --port token; cannot route behind the llama-swap proxy
 	if err := WriteLlamaSwapConfig(swap, gen); err != nil {
 		logger.Error("llama-swap config write failed; no swap endpoint registered", "error", err)
 		return
@@ -324,6 +325,12 @@ func registerLlamaSwapRuntime(c *Components, cfg *config.Config, providers *llm.
 		logger.Error("llama-swap endpoint registration failed", "error", err)
 		return
 	}
+	// Unroutable sidecar note: providers whose spawn_command carries no
+	// --port token (python sidecars like the prompt-router) are SKIPPED by
+	// the generator (see generate.go), so they keep NO direct lifecycle
+	// endpoint on this path either - swap mode owns the whole lifecycle
+	// registration block. Anything that must stay direct must leave the
+	// llama-cpp lifecycle block off and run under its own supervision.
 
 	// In-use set (T6): the ordinary agent/slot/alias set UNION the generated
 	// model IDs, so the gate contains every swap model and StartAll spawns
