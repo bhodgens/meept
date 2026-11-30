@@ -1,0 +1,467 @@
+package voicechild
+
+// Local haru leg (plan docs/plans/20261129-haru-voice-leg, leaf 04;
+// master contracts CH3/CH4/CH5). The SECOND construction-site switch
+// (the omni O1 mirror): a keys frame carrying a non-empty haru_addr
+// attaches a Haru duplex session ON TOP of the EXISTING cascade
+// pipeline. The cascade stays authoritative — STT dispatch, say
+// synthesis, the played edge, and the barge-in latch are all untouched;
+// Haru adds the duck/inject choreography and the resume.
+//
+// Attach modes (CH4/CH5): when the child carries a mounted engine
+// source (cmd/meept-voice's pool, A2 construction placement), the
+// source Acquires the concrete instance address. Without a mount (the
+// gate test binary, single-instance deployments) the keys frame's
+// haru_addr dials directly — CH5's switch wording: non-empty haru_addr
+// AND a resolvable engine adapter select the leg. Every failure mode
+// (refused codec, Acquire failure, registry miss, Connect failure)
+// degrades to the cascade for THAT call with a WARN — a haru-configured
+// employee never loses voice.
+//
+// CH5 semantics (spike-frozen, scripts/haru_spike/02-answers.md):
+//   - mic fan-out: every codec-derived chunk rides an ASYNC handoff to
+//     the leg's paced feed queue; the STT path is byte-identical (the
+//     pump goroutine never blocks on the session).
+//   - duck = mute model audio + ZERO-feed (spike OQ2: stopping the
+//     feed alone does not silence Haru, so the paced feed loop keeps
+//     emitting frames while ducked — the session's own Feed zeros the
+//     payloads, and the pacer parks real chunks until resume).
+//   - duck-cap policy: a ducked window is counted in 20 ms frames; at
+//     HaruMaxDuckFrames (default 130, the frozen spike cap — >=130-
+//     frame ducks cause repetition loops) the leg re-engages phatically
+//     (Resume; delivery continues unmuted; telemetry
+//     haru_duck_cap_reengaged, exactly once per capped window).
+//   - say/inject: the EXISTING cascade say-stream worker remains the
+//     only .out writer for content; the leg ducks at inject start and
+//     resumes after the natural drain (the played edge already rode the
+//     bridge — C1: exactly ONE played after the FINAL byte of a
+//     last:true stream, NEVER for an aborted stream).
+//   - barge-in clear: the pipeline gen bump retires the inject; the leg
+//     resumes IMMEDIATELY (idle-edge release posture).
+//   - lifecycle: session Close + pool lease release exactly once on
+//     every teardown path (call end, session error, child exit) — no
+//     lease leak.
+//
+// The Haru self-text stream is OBSERVED (telemetry only, logged at
+// DEBUG as a byte count, never dispatched) — brain content comes from
+// STT finals via the existing path. EventModelAudio/EventInterrupted
+// are observed-not-acted in this leaf (the inject bridge owns the
+// output lane; no gate pins a Haru-audio playback path).
+//
+// Telemetry kinds (C4 — names only, never text/paths/card material;
+// the loopback addr is the one CH2-permitted surface):
+//   haru_leg_attached, haru_duck_start, haru_duck_end, haru_inject_done,
+//   haru_duck_cap_reengaged, haru_resume, haru_pool_unavailable (WARN).
+//
+// Locks: leg state lives under haruLeg.legMu, taken ALONE (never nested
+// with playMu or any other lock). Every use site snapshots the leg
+// pointer under playMu (the omni field posture) and releases before any
+// I/O — no I/O under any mutex (mutexio).
+
+import (
+	"context"
+	"encoding/json"
+	"sync"
+	"time"
+
+	"github.com/caimlas/meept/internal/voice/haru"
+)
+
+// haruAdapterName is the registry key of the CA adapter (CH3: the
+// speechcpp adapter registers itself at package init).
+const haruAdapterName = "speechcpp"
+
+// haruDefaultMaxDuckFrames is the frozen spike cap (CH1
+// DefaultHaruMaxDuckFrames): a keys frame without the selector lands
+// here. Mirrored locally — voicechild does not import internal/config.
+const haruDefaultMaxDuckFrames = 130
+
+// haruDefaultCardLanguage: speech.cpp cards REQUIRE a language (CH1);
+// the card blob carries it, "en" otherwise.
+const haruDefaultCardLanguage = "en"
+
+// haruFrameInterval is the feed pacing tick (C2: one 20 ms frame per
+// tick — the spike bridge's cadence; the duck-cap counter counts these
+// frames).
+const haruFrameInterval = 20 * time.Millisecond
+
+// haruMicQueueDepth bounds the async fan-out queue (64 chunks = 1.28 s
+// at 20 ms — the pcmCh bound posture). Overflow drops the OLDEST chunk:
+// audio latency beats completeness for the phatic feed (the STT lane
+// keeps its own full copy).
+const haruMicQueueDepth = 64
+
+// haruChunkBytes is the L16@16k 20 ms feed frame (voiceframe
+// ChunkBytes("L16", 16000)); the leg only ever attaches to an
+// L16@16k call (haruAttach refuses the rest), so the codec-derived
+// value is a frozen constant here.
+const haruChunkBytes = 640
+
+// HaruEngineSource is the cmd-mounted engine pool seam (CH4, A2
+// construction placement — voicechild cannot import providers, so the
+// pool mounts behind this interface; *providers.HaruEnginePool
+// satisfies it). Nil (tests, gate binary) keeps the pool-less attach
+// mode: the keys frame's haru_addr dials directly.
+type HaruEngineSource interface {
+	Acquire(ctx context.Context) (addr string, release func(), err error)
+}
+
+// haruCardLanguage extracts the card blob's language (the CA start's
+// flat language field). The blob is persona MATERIAL: only the language
+// value is read, nothing is logged (C4).
+func haruCardLanguage(card string) string {
+	if card == "" {
+		return haruDefaultCardLanguage
+	}
+	var c struct {
+		Language string `json:"language"`
+	}
+	if json.Unmarshal([]byte(card), &c) != nil || c.Language == "" {
+		return haruDefaultCardLanguage
+	}
+	return c.Language
+}
+
+// haruLeg is one attached call's duplex session driver. Constructed by
+// haruAttach, owned by the pipeline (playMu-guarded pointer), torn down
+// exactly once by haruTeardown or the session's own EventClosed.
+type haruLeg struct {
+	p      *pipeline
+	sess   haru.Session
+	events <-chan haru.Event
+
+	ctx    context.Context
+	cancel context.CancelFunc
+
+	micQ  chan []byte // async fan-out queue (drop-oldest)
+	chunk int         // feed chunk bytes (L16@16k = 640)
+
+	releaseOnce sync.Once
+	release     func() // the pool lease (or a no-op in pool-less mode)
+
+	cap int // duck-window frame cap (selector or the frozen default)
+
+	// legMu guards the duck-window state ALONE (never held across
+	// session I/O — mutexio).
+	legMu      sync.Mutex
+	ducked     bool
+	duckFrames int  // 20 ms frames elapsed in the open window
+	reengaged  bool // the cap policy fired for the open window
+}
+
+// haruAttach is the switch-site entry (handleKeys): attaches the leg
+// when the applied keys frame carries a non-empty haru_addr. Absent
+// selectors, a hand-built pipeline without a child, a non-L16@16k
+// negotiation, or a nil session everywhere along the way leave the call
+// byte-identical cascade (O1).
+func (p *pipeline) haruAttach(k KeysFrame) {
+	if k.HaruAddr == "" || p.child == nil {
+		return
+	}
+	if p.codec != "L16" || p.sampleRt != 16000 {
+		// The CA feed is L16@16k (CH3): a call negotiated any other
+		// way would feed mis-framed audio. Refuse the leg, keep the
+		// call (named WARN, no selector material).
+		p.logger.Warn("voicechild: haru leg refused; negotiated codec is not L16@16k",
+			"codec", p.codec, "sample_rate", p.sampleRt, "call_id", p.ccid)
+		return
+	}
+	p.playMu.Lock()
+	already := p.haru != nil
+	p.playMu.Unlock()
+	if already {
+		return // keys re-send: attach is idempotent, first wins
+	}
+	if k.HaruInjectMode == "user_stream" {
+		// react-not-relay finding (spike 02-answers.md): kept for
+		// research, never the shipped posture — the inject path stays
+		// speaker_mix regardless; the WARN records the selector.
+		p.logger.Warn("voicechild: haru_inject_mode user_stream selected; inject remains speaker_mix (react-not-relay, kept for research)",
+			"call_id", p.ccid)
+	}
+
+	ctx, cancel := context.WithCancel(p.ctx)
+	addr := k.HaruAddr
+	release := func() {} // pool-less mode: nothing to return
+	if src := p.child.haruSourceFor(); src != nil {
+		acquired, rel, err := src.Acquire(ctx)
+		if err != nil {
+			cancel()
+			// Cascade fallback for this call (CH5): a haru-configured
+			// employee must not lose voice because the pool is
+			// exhausted or stopped.
+			p.logger.Warn("voicechild: haru_pool_unavailable; call continues on the cascade leg",
+				"call_id", p.ccid)
+			return
+		}
+		addr, release = acquired, rel
+	}
+	adapter, ok := haru.Lookup(haruAdapterName)
+	if !ok {
+		release()
+		cancel()
+		p.logger.Warn("voicechild: haru leg unavailable; no engine adapter registered; call continues on the cascade leg",
+			"call_id", p.ccid)
+		return
+	}
+	sess := adapter.NewSession(addr)
+	cfg := haru.SessionConfig{
+		Addr:        addr,
+		VoiceRef:    k.HaruVoiceRef,
+		Card:        k.HaruCard,
+		Temperature: k.HaruTemperature,
+		Language:    haruCardLanguage(k.HaruCard),
+	}
+	if err := sess.Connect(ctx, cfg); err != nil {
+		release()
+		cancel()
+		p.logger.Warn("voicechild: haru session connect failed; call continues on the cascade leg",
+			"err", err, "call_id", p.ccid)
+		return
+	}
+	capFrames := k.HaruMaxDuckFrames
+	if capFrames <= 0 {
+		capFrames = haruDefaultMaxDuckFrames
+	}
+	leg := &haruLeg{
+		p:       p,
+		sess:    sess,
+		events:  sess.Events(),
+		ctx:     ctx,
+		cancel:  cancel,
+		micQ:    make(chan []byte, haruMicQueueDepth),
+		chunk:   haruChunkBytes,
+		release: release,
+		cap:     capFrames,
+	}
+	p.playMu.Lock()
+	p.haru = leg
+	p.playMu.Unlock()
+	// Telemetry (C4): call_id + loopback addr + the knob VALUE only —
+	// never the voice-ref path or the card blob.
+	p.logger.Info("voicechild: haru_leg_attached",
+		"call_id", p.ccid, "addr", addr, "duck_frames_cap", capFrames)
+	// Attach-time duck window (gate-pinned CH5 shape): the leg starts
+	// ducked so Haru's phatic audio cannot collide with the call's
+	// opening; the cap policy releases it when no inject claims the
+	// window within cap frames.
+	leg.openDuck()
+	go leg.pacer()
+	go leg.consumeEvents()
+}
+
+// haruEnqueueMic is the fan-out handoff (pumpAudioIn, T2): one chunk
+// onto the leg's paced queue. NEVER blocks — the STT path's latency is
+// unchanged (drop-oldest on overflow; the STT lane keeps its own copy).
+func (p *pipeline) haruEnqueueMic(chunk []byte) {
+	p.playMu.Lock()
+	leg := p.haru
+	p.playMu.Unlock()
+	if leg == nil {
+		return
+	}
+	select {
+	case leg.micQ <- chunk:
+		return
+	default:
+	}
+	select {
+	case <-leg.micQ: // drop the oldest
+	default:
+	}
+	select {
+	case leg.micQ <- chunk:
+	default:
+	}
+}
+
+// haruInjectStart ducks the window for a say entering playback (T3).
+// An open window (the attach-time duck) absorbs it — one window at a
+// time, the cap policy governs.
+func (p *pipeline) haruInjectStart() {
+	p.playMu.Lock()
+	leg := p.haru
+	p.playMu.Unlock()
+	if leg != nil {
+		leg.openDuck()
+	}
+}
+
+// haruInjectEnd closes the inject (T3/T5): haru_inject_done rides ONLY
+// a natural drain (the C1 played-edge posture — an aborted stream is
+// not a completed inject); the resume follows the final byte. An
+// aborted stream's resume belongs to the barge-in lane (clear).
+func (p *pipeline) haruInjectEnd(drained bool) {
+	p.playMu.Lock()
+	leg := p.haru
+	p.playMu.Unlock()
+	if leg == nil || !drained {
+		return
+	}
+	leg.p.logger.Info("voicechild: haru_inject_done", "call_id", leg.p.ccid)
+	leg.closeDuck("inject complete")
+}
+
+// haruTeardown releases the leg at pipeline teardown (close(), T7):
+// session Close + lease release exactly once — no lease leak on any
+// teardown path (call end, frame failure, child exit sweep).
+func (p *pipeline) haruTeardown() {
+	p.playMu.Lock()
+	leg := p.haru
+	p.playMu.Unlock()
+	if leg != nil {
+		leg.teardown()
+	}
+}
+
+// openDuck engages the window (mute + zero-feed) if not already open.
+// State under legMu; the session I/O runs outside it.
+func (l *haruLeg) openDuck() {
+	l.legMu.Lock()
+	if l.ducked {
+		l.legMu.Unlock()
+		return
+	}
+	l.ducked = true
+	l.duckFrames = 0
+	l.reengaged = false
+	l.legMu.Unlock()
+	if err := l.sess.Duck(l.ctx); err != nil {
+		l.p.logger.Warn("voicechild: haru duck failed", "err", err, "call_id", l.p.ccid)
+	}
+	l.p.logger.Info("voicechild: haru_duck_start", "call_id", l.p.ccid)
+}
+
+// closeDuck releases the window: Resume (un-mute + real feed) +
+// haru_resume + haru_duck_end. reason is telemetry-shape only
+// (name-only discipline; never selector material).
+func (l *haruLeg) closeDuck(reason string) {
+	l.legMu.Lock()
+	if !l.ducked {
+		l.legMu.Unlock()
+		return
+	}
+	l.ducked = false
+	l.legMu.Unlock()
+	if err := l.sess.Resume(l.ctx); err != nil {
+		l.p.logger.Warn("voicechild: haru resume failed", "err", err, "call_id", l.p.ccid)
+	}
+	l.p.logger.Info("voicechild: haru_resume", "call_id", l.p.ccid, "reason", reason)
+	l.p.logger.Info("voicechild: haru_duck_end", "call_id", l.p.ccid)
+}
+
+// capReengage is the duck-cap policy (T4, CH5): the window outlived the
+// frozen cap, so Haru re-engages phatically and delivery continues
+// unmuted. Fires exactly once per window (reengaged flag).
+func (l *haruLeg) capReengage() {
+	l.p.logger.Info("voicechild: haru_duck_cap_reengaged",
+		"call_id", l.p.ccid, "duck_frames", l.cap)
+	l.closeDuck("duck cap re-engage")
+}
+
+// pacer is the feed loop (spike cadence): one 20 ms tick = one frame.
+// Real queued chunks feed when the window is open; a ducked window
+// parks real chunks (they survive for post-resume feed) and pads
+// zero-payload frames so the stream keeps pacing (spike OQ2). An empty
+// queue pads zeros — the daemon's mic lane is a continuous 20 ms stream
+// in production, so padding mirrors the real input shape. The duck-cap
+// counter counts these same frames.
+func (l *haruLeg) pacer() {
+	ticker := time.NewTicker(haruFrameInterval)
+	defer ticker.Stop()
+	zeros := make([]byte, l.chunk)
+	var feedWarnOnce sync.Once
+	for {
+		select {
+		case <-l.ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		l.legMu.Lock()
+		fire := false
+		if l.ducked {
+			l.duckFrames++
+			if !l.reengaged && l.duckFrames >= l.cap {
+				l.reengaged = true
+				fire = true
+			}
+		}
+		ducked := l.ducked
+		var payload []byte
+		if !ducked {
+			select {
+			case ch := <-l.micQ:
+				payload = ch
+			default:
+			}
+		}
+		l.legMu.Unlock()
+		if fire {
+			l.capReengage()
+		}
+		if payload == nil {
+			payload = zeros
+		}
+		if err := l.sess.Feed(l.ctx, payload); err != nil {
+			// A transient wire hiccup must not kill the leg (the
+			// session's EventClosed owns the terminal path). Warn once.
+			feedWarnOnce.Do(func() {
+				l.p.logger.Warn("voicechild: haru feed failed; leg continues degraded",
+					"err", err, "call_id", l.p.ccid)
+			})
+		}
+	}
+}
+
+// consumeEvents observes the session's semantic channel (CH3). The
+// self-text stream is TELEMETRY ONLY (byte count at DEBUG — never
+// dispatched, never logged as content, C4); EventClosed tears the leg
+// down (lease released, the cascade call continues).
+func (l *haruLeg) consumeEvents() {
+	for {
+		select {
+		case <-l.ctx.Done():
+			return
+		case ev := <-l.events:
+			switch ev.Kind {
+			case haru.EventClosed:
+				if ev.Err != nil {
+					l.p.logger.Warn("voicechild: haru session ended; releasing the engine lease",
+						"err", ev.Err, "call_id", l.p.ccid)
+				} else {
+					l.p.logger.Info("voicechild: haru session ended; releasing the engine lease",
+						"call_id", l.p.ccid)
+				}
+				l.teardown()
+				return
+			case haru.EventSelfText:
+				l.p.logger.Debug("voicechild: haru self-text observed (telemetry only; never dispatched)",
+					"bytes", len(ev.Text), "call_id", l.p.ccid)
+			default:
+				// EventModelAudio / EventInterrupted: observed, not
+				// acted on in this leaf (the inject bridge owns the
+				// output lane).
+				l.p.logger.Debug("voicechild: haru event observed",
+					"kind", string(ev.Kind), "call_id", l.p.ccid)
+			}
+		}
+	}
+}
+
+// teardown releases the session and the lease EXACTLY once (T7), off
+// every lock. Safe to call from both the pipeline close path and the
+// session's own EventClosed.
+func (l *haruLeg) teardown() {
+	l.cancel()
+	l.releaseOnce.Do(func() {
+		if err := l.sess.Close(); err != nil {
+			l.p.logger.Debug("voicechild: haru session close", "err", err, "call_id", l.p.ccid)
+		}
+		l.release()
+	})
+	l.p.playMu.Lock()
+	if l.p.haru == l {
+		l.p.haru = nil
+	}
+	l.p.playMu.Unlock()
+}

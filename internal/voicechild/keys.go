@@ -148,6 +148,34 @@ type KeysFrame struct {
 	ChatTemplateFiller   *bool  `json:"chat_template_filler,omitempty"`
 	ChatTemplateVerbatim *bool  `json:"chat_template_verbatim,omitempty"`
 	STTPartialMs         *int   `json:"stt_partial_ms,omitempty"`
+	// ---- local haru leg selectors (plan 20261129-haru-voice-leg CH2,
+	// ADDITIVE + OMITEMPTY, the OmniVendor block shape above) ----
+	// All six mirror the daemon keysWire haru_* tags BYTE-EXACT: a keys
+	// line without them (old daemon / cascade leg) decodes to zero
+	// values = legacy, and a zero-value frame marshals with NO haru_*
+	// keys at all (the T5 absent-selector invariant — the keys line
+	// stays byte-identical to the pre-haru shape). Resolution is
+	// child-side (leaf 04): HaruAddr is a loopback ws:// URL and the
+	// leg switch (haru_leg.go) selects the session from it; the card
+	// blob is compact HaruCardConfig JSON built daemon-side (CH1).
+	HaruAddr string `json:"haru_addr,omitempty"` // ws://127.0.0.1:PORT ; non-empty = haru leg switch (CH4)
+	// HaruVoiceRef is the clone reference wav PATH; resolves child-side.
+	// PATH material: never renders in String/LogValue (the base_url/
+	// path display posture — only the loopback addr may surface).
+	HaruVoiceRef string `json:"haru_voice_ref,omitempty"` // path; resolves child-side
+	// HaruCard is the compact card JSON blob. BLOB material: never
+	// renders in String/LogValue — the LogValue line carries a presence
+	// marker ("haru_card:<n-chars>") only, mirroring omniKeyPresence.
+	HaruCard string `json:"haru_card,omitempty"` // compact JSON blob of HaruCardConfig
+	// HaruTemperature is the serve-level flag value (spike: 0.6; the
+	// cold default renders silence). Absent = daemon default.
+	HaruTemperature float64 `json:"haru_temperature,omitempty"`
+	// HaruMaxDuckFrames is the ducked-frame hard cap; ABSENT on an old
+	// daemon's line = 130 (the frozen spike cap, 01-config-schema CH1).
+	HaruMaxDuckFrames int `json:"haru_max_duck_frames,omitempty"` // absent = 130 (the frozen spike cap)
+	// HaruInjectMode is the C-O3-style inject mode ("speaker_mix" |
+	// "user_stream"); ABSENT = "speaker_mix" (the PROVEN default).
+	HaruInjectMode string `json:"haru_inject_mode,omitempty"` // absent = "speaker_mix"
 }
 
 // Redacted is what String prints instead of key material.
@@ -155,13 +183,17 @@ const Redacted = "[REDACTED]"
 
 // String implements fmt.Stringer, REDACTING key material so the struct is
 // safe to pass to any logger. The vendor/model/voice selectors print in
-// the clear; base URLs print with userinfo scrubbed (see scrubURL).
+// the clear; base URLs print with userinfo scrubbed (see scrubURL). The
+// haru selectors (CH2): only the loopback addr prints — the voice-ref
+// PATH and the card BLOB never render (the card surfaces as a
+// length-only presence marker; the path as nothing at all).
 func (k KeysFrame) String() string {
-	return fmt.Sprintf("keys(call_id: %s, stt_key: %s, tts_key: %s, stt_vendor: %s, stt_model: %s, stt_base_url: %s, tts_vendor: %s, tts_model: %s, tts_base_url: %s, tts_voice: %s, omni_key: %s, omni_vendor: %s, omni_base_url: %s)",
+	return fmt.Sprintf("keys(call_id: %s, stt_key: %s, tts_key: %s, stt_vendor: %s, stt_model: %s, stt_base_url: %s, tts_vendor: %s, tts_model: %s, tts_base_url: %s, tts_voice: %s, omni_key: %s, omni_vendor: %s, omni_base_url: %s, haru_addr: %s)",
 		k.CallID, redact(k.STTKey), redact(k.TTSKey),
 		k.STTVendor, k.STTModel, scrubURL(k.STTBaseURL),
 		k.TTSVendor, k.TTSModel, scrubURL(k.TTSBaseURL), k.TTSVoice,
-		omniKeyPresence(k.OmniKey), k.OmniVendor, scrubURL(k.OmniBaseURL))
+		omniKeyPresence(k.OmniKey), k.OmniVendor, scrubURL(k.OmniBaseURL),
+		k.HaruAddr)
 }
 
 // LogValue routes the frame through a redaction-safe representation, so
@@ -171,11 +203,12 @@ func (k KeysFrame) LogValue() fmt.Stringer { return redactedKeys{k} }
 type redactedKeys struct{ k KeysFrame }
 
 func (r redactedKeys) String() string {
-	return fmt.Sprintf("call_id=%s stt_key=%s tts_key=%s stt_vendor=%s stt_model=%s stt_base_url=%s tts_vendor=%s tts_model=%s tts_base_url=%s tts_voice=%s omni_key=%s omni_vendor=%s omni_base_url=%s",
+	return fmt.Sprintf("call_id=%s stt_key=%s tts_key=%s stt_vendor=%s stt_model=%s stt_base_url=%s tts_vendor=%s tts_model=%s tts_base_url=%s tts_voice=%s omni_key=%s omni_vendor=%s omni_base_url=%s haru_addr=%s haru_card=%s",
 		r.k.CallID, redact(r.k.STTKey), redact(r.k.TTSKey),
 		r.k.STTVendor, r.k.STTModel, scrubURL(r.k.STTBaseURL),
 		r.k.TTSVendor, r.k.TTSModel, scrubURL(r.k.TTSBaseURL), r.k.TTSVoice,
-		omniKeyPresence(r.k.OmniKey), r.k.OmniVendor, scrubURL(r.k.OmniBaseURL))
+		omniKeyPresence(r.k.OmniKey), r.k.OmniVendor, scrubURL(r.k.OmniBaseURL),
+		r.k.HaruAddr, haruCardPresence(r.k.HaruCard))
 }
 
 // omniKeyPresence is the omni_key redaction display (C-O2, mirroring the
@@ -184,6 +217,19 @@ func (r redactedKeys) String() string {
 // marker only — the raw key never reaches any log line.
 func omniKeyPresence(key string) string {
 	return redact(key)
+}
+
+// haruCardPresence is the haru_card redaction display (CH2, the
+// omniKeyPresence posture extended to blob material): an unset card
+// prints "" (not material); a SET one prints a LENGTH-only presence
+// marker — the persona/backchannel JSON never reaches any log line
+// (TestKeysHaruRedaction pins it; the path discipline covers
+// HaruVoiceRef the same way, which renders as nothing at all).
+func haruCardPresence(card string) string {
+	if card == "" {
+		return ""
+	}
+	return fmt.Sprintf("haru_card:<%d-chars>", len(card))
 }
 
 // redact reports the placeholder for non-empty secrets and "" untouched

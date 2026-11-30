@@ -65,7 +65,7 @@ Full component map and request flow: `docs/concepts/architecture.md`,
 | Kanban | `internal/kanban`, `internal/kanbansvc`, `cmd/meept-kanban` | `internal/kanban/AGENTS.md`, `internal/kanbansvc/AGENTS.md`, `docs/workflows/kanban.md` |
 | SMS leg | `internal/sms`, `internal/telnyx`, `internal/voice/telnyx`, `internal/comm/http/messaging.go` | `docs/workflows/sms.md` |
 | Project | `internal/project` | `docs/agents/projects-and-workdirs.md` |
-| Voice | `internal/voice`, `internal/voiceframe`, `internal/voicechild`, `cmd/meept-voice` | `docs/agents/voice-invariants.md` (load only for voice work), `internal/voice/AGENTS.md` |
+| Voice | `internal/voice`, `internal/voiceframe`, `internal/voicechild`, `internal/voice/haru`, `cmd/meept-voice` | `docs/agents/voice-invariants.md` (load only for voice work), `internal/voice/AGENTS.md`, `docs/workflows/haru-leg.md` |
 | TUI / GUI | `internal/tui`, `ui/flutter_ui` | `docs/workflows/tui.md`, `docs/workflows/flutter_gui.md` |
 | Scheduling | `internal/scheduler`, `internal/queue`, `internal/worker` | — |
 | Skills | `internal/skills`, `internal/selfimprove` | — |

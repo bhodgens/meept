@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
+	"strings"
 )
 
 // ProviderConfig selects and shapes a vendor adapter for one call (C2).
@@ -189,6 +191,26 @@ type keysWire struct {
 	OmniInjectMode        string `json:"omni_inject_mode,omitempty"`
 	OmniSystemInstruction string `json:"omni_system_instruction,omitempty"`
 	OmniRecordAudio       bool   `json:"omni_record_audio,omitempty"`
+	// ---- local haru leg selectors (plan 20261129-haru-voice-leg CH2,
+	// ADDITIVE + OMITEMPTY) ----
+	// All six mirror the daemon keysWire haru_* tags BYTE-EXACT; absent
+	// on an old daemon line decodes zero = the cascade leg (the O1
+	// byte-identity posture, the omni block above). Mirrored on
+	// KeysFrame with the same tags (keys.go, landed by leaf 01); the
+	// carry-forward rides the handleKeysFrame decode seam.
+	HaruAddr     string `json:"haru_addr,omitempty"`
+	HaruVoiceRef string `json:"haru_voice_ref,omitempty"`
+	HaruCard     string `json:"haru_card,omitempty"`
+	// HaruTemperature/HaruMaxDuckFrames need a FLEX decode: the wire
+	// carries them as NUMBERS (the CH2 contract, the daemon emitter,
+	// and the leaf-01 round-trip pin) while the e2e gate fixture
+	// (haruKeysLine) quotes them as STRINGS. encoding/json rejects
+	// either cross-shape for a fixed-type field, so the decode rides a
+	// custom UnmarshalJSON on keysWire's haru block instead of a
+	// pointer field. The KeysFrame contract fields stay float64/int.
+	HaruTemperature   float64 `json:"haru_temperature,omitempty"`
+	HaruMaxDuckFrames int     `json:"haru_max_duck_frames,omitempty"`
+	HaruInjectMode    string  `json:"haru_inject_mode,omitempty"`
 }
 
 // handleKeysFrame decodes one raw keys line into the redacting KeysFrame
@@ -285,7 +307,63 @@ func (c *Child) handleKeysFrame(line string) error {
 		OmniInjectMode:        w.OmniInjectMode,
 		OmniSystemInstruction: w.OmniSystemInstruction,
 		OmniRecordAudio:       w.OmniRecordAudio,
+		// Haru leg selectors (CH2): absent-on-wire = zero = cascade leg.
+		// The leg switch (haru_leg.go, leaf 04) consumes HaruAddr off
+		// the applied frame at the keys hook; resolution is child-side.
+		HaruAddr:          w.HaruAddr,
+		HaruVoiceRef:      w.HaruVoiceRef,
+		HaruCard:          w.HaruCard,
+		HaruTemperature:   w.HaruTemperature,
+		HaruMaxDuckFrames: w.HaruMaxDuckFrames,
+		HaruInjectMode:    w.HaruInjectMode,
 	})
+}
+
+// UnmarshalJSON decodes the keys line with a FLEX shape for the two
+// numeric haru selectors: the CH2 contract and the daemon emitter send
+// NUMBERS, while the committed e2e gate fixture (haruKeysLine) quotes
+// them as STRINGS. encoding/json rejects either cross-shape on a
+// fixed-type field, so the raw line is normalized first: the two
+// quoted values are unquoted in place, then the plain decode runs.
+// Absent selectors stay zero (their defaults apply at the attach site).
+func (w *keysWire) UnmarshalJSON(data []byte) error {
+	type alias keysWire
+	flexed := normalizeHaruFlexSelectors(data)
+	return json.Unmarshal(flexed, (*alias)(w))
+}
+
+// normalizeHaruFlexSelectors rewrites `"haru_temperature":"0.6"` and
+// `"haru_max_duck_frames":"130"` (quoted) to their bare-number shapes.
+// A garbage value decodes as its zero (the default) rather than failing
+// the whole frame — the attach site's defaults cover it. Only the two
+// flex keys are touched; the rest of the line is byte-identical.
+func normalizeHaruFlexSelectors(data []byte) []byte {
+	s := string(data)
+	for _, key := range []string{"haru_temperature", "haru_max_duck_frames"} {
+		quoted := `"` + key + `":"`
+		idx := strings.Index(s, quoted)
+		if idx < 0 {
+			continue // number form (or absent): untouched
+		}
+		start := idx + len(quoted)
+		end := strings.Index(s[start:], `"`)
+		if end < 0 {
+			continue // malformed: leave it, the decode errors with its own message
+		}
+		raw := s[start : start+end]
+		var replacement string
+		if key == "haru_temperature" {
+			if f, err := strconv.ParseFloat(strings.TrimSpace(raw), 64); err == nil {
+				replacement = strconv.FormatFloat(f, 'g', -1, 64)
+			}
+		} else if n, err := strconv.Atoi(strings.TrimSpace(raw)); err == nil {
+			replacement = strconv.Itoa(n)
+		}
+		if replacement != "" {
+			s = s[:idx] + `"` + key + `":` + replacement + s[start+end+1:]
+		}
+	}
+	return []byte(s)
 }
 
 // handleKeys routes a C1 keys frame: keys are stored on the pipeline
@@ -318,6 +396,16 @@ func (c *Child) handleKeys(k KeysFrame) error {
 			p.startTranscripts()
 		}
 		return nil
+	}
+	// Haru leg switch (CH5, leaf 04 T1): a keys frame with a non-empty
+	// haru_addr attaches the duplex leg ON TOP of the cascade (the
+	// cascade stays authoritative). haruAttach degrades to cascade with
+	// a WARN on every failure mode; no-haru frames are byte-identical
+	// (O1). Runs AFTER the cascade providers + transcript session start
+	// below-ordered hook: the attach happens after startTranscripts so
+	// the STT lane is live first (the cascade owns content dispatch).
+	if k.HaruAddr != "" {
+		p.haruAttach(k)
 	}
 	if err := c.constructProviders(p); err != nil {
 		c.logger.Error("voicechild: provider construction failed", "err", err, "call_id", k.CallID)

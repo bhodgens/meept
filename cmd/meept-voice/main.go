@@ -30,6 +30,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/caimlas/meept/internal/config"
 	"github.com/caimlas/meept/internal/voice/omni"
 	"github.com/caimlas/meept/internal/voicechild"
 	"github.com/caimlas/meept/internal/voicechild/providers"
@@ -137,5 +138,30 @@ func run(ctx context.Context, textSocket, audioDir string) error {
 	child.SetOmniSessionFactory(func(vendor string) (omni.Adapter, bool) {
 		return omni.Lookup(vendor)
 	})
+	// Local haru leg mount (plan 20261129-haru-voice-leg CH4, leaf 04,
+	// A2 construction placement): the REAL engine pool lives in
+	// providers, which voicechild cannot import (providers ->
+	// voicechild is one-way), so this binary mounts it behind the
+	// HaruEngineSource seam. Conditional on voice.haru.enabled: a
+	// disabled (or absent) haru block leaves the source unmounted, and
+	// the leg switch then never fires even if a stray haru_addr ever
+	// arrived (no pool, no engine processes, zero footprint). The
+	// adapter registration needs no mount here: the speechcpp adapter
+	// registers itself at package init (internal/voice/haru), which
+	// this import chain already loads. Pool.Stop is registered on the
+	// shutdown path so process exit stops every OWNED engine instance.
+	if cfg, err := config.LoadDefault(); err == nil && cfg.Voice.Haru.Enabled && cfg.Voice.Haru.ModelPath != "" {
+		pool := providers.NewHaruEnginePool(providers.HaruEngineConfig{
+			BinaryPath:   cfg.Voice.Haru.BinaryPath,
+			ModelPath:    cfg.Voice.Haru.ModelPath,
+			VoiceRef:     cfg.Voice.Haru.VoiceRef,
+			BasePort:     cfg.Voice.Haru.BasePort,
+			MaxInstances: cfg.Voice.Haru.MaxInstances,
+			Temperature:  cfg.Voice.Haru.Temperature,
+			MaxSeconds:   cfg.Voice.Haru.MaxSeconds,
+		})
+		child.SetHaruEngineSource(pool)
+		defer pool.Stop() //nolint:mutexio // shutdown registration, no lock held
+	}
 	return child.Run(ctx)
 }
