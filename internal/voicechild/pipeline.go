@@ -136,6 +136,11 @@ type pipeline struct {
 	omniPlayedStamp bool
 	omniInjectMode  string
 
+	// Local haru leg (plan 20261129-haru-voice-leg CH5, haru_leg.go):
+	// the attached duplex-session driver. playMu-guarded like every
+	// provider field; nil = the cascade leg byte-identically (O1).
+	haru *haruLeg
+
 	// STT wiring (leaf 05, C5 prompt half). pcmCh carries daemon->child
 	// PCM from pumpAudioIn into the STT Stream session; the session's
 	// output channel is consumed directly by the retry-chain goroutine
@@ -1892,6 +1897,11 @@ func (p *pipeline) pumpAudioIn() {
 			if p.omniSelected() {
 				continue // hosted leg: pcmCh has no STT consumer to feed
 			}
+			// Haru leg fan-out (CH5, T2): an ASYNC handoff to the leg's
+			// paced queue — the pump goroutine never blocks on the
+			// session, so the STT path's latency is unchanged. No-op on
+			// the cascade leg (nil leg, byte-identical).
+			p.haruEnqueueMic(data)
 			p.forwardPCM(data)
 		}
 		if err != nil {
@@ -2416,7 +2426,14 @@ type queuedSay struct {
 // Only that shape may feed the played edge (see playbackWorker); a
 // barge-in drop, a Speak read error, or a socket write failure returns
 // false — none of them is "the turn finished speaking".
-func (p *pipeline) playbackStream(pcm io.ReadCloser, gen uint64, synthDur time.Duration, frame voiceframe.Frame) bool {
+func (p *pipeline) playbackStream(pcm io.ReadCloser, gen uint64, synthDur time.Duration, frame voiceframe.Frame) (drained bool) {
+	// Haru leg duck (CH5, T3): content delivery ducks the phatic
+	// window. No-op on the cascade leg. haru_inject_end rides the
+	// named return: ONLY a natural drain closes the window with
+	// inject_done (the C1 played-edge posture); an aborted stream's
+	// resume belongs to the barge-in lane (clear -> haruBargeIn).
+	p.haruInjectStart()
+	defer func() { p.haruInjectEnd(drained) }()
 	defer func() { _ = pcm.Close() }() //nolint:mutexio // deferred close, no lock held
 
 	p.playMu.Lock()
@@ -2623,6 +2640,16 @@ func (p *pipeline) clear() {
 	// for speaking==true synchronize with the next playback's latch
 	// re-arm, which happens in the same critical section).
 	p.speaking = false
+	// Haru leg barge-in (CH5, T5): the clear retires the inject; the
+	// phatic window resumes IMMEDIATELY (idle-edge release posture).
+	// PLAYMU ALREADY HELD: this is the snapshot-only variant (no
+	// re-lock — the session I/O runs after the unlock below). No-op on
+	// the cascade leg.
+	leg := p.haru
+	p.playMu.Unlock()
+	if leg != nil {
+		leg.closeDuck("barge-in clear")
+	}
 	// Prefetch fix: every in-flight synthesis (the queued prefetches,
 	// or the head-of-burst Speak still generating) belongs to the
 	// retired generation — cancel their Speak ctxs so an interrupted
@@ -2633,8 +2660,9 @@ func (p *pipeline) clear() {
 	// retires), which preserves the single-owner receive discipline on
 	// every job's done channel. Cancel OFF the lock (same posture as
 	// the depth-1 code: no provider-side teardown inside playMu).
+	// (playMu was unlocked above for the leg resume; the jobs snapshot
+	// is read-only over the slice header — the same off-lock posture.)
 	jobs := p.synthJobs
-	p.playMu.Unlock()
 	for _, job := range jobs {
 		job.cancel()
 	}
@@ -3197,9 +3225,13 @@ func (p *pipeline) close(ctx context.Context) {
 		// Omni leg teardown still runs: the hosted session closes even
 		// though no STT session claim ever existed (03/01).
 		p.omniTeardown()
+		// Haru leg teardown (leaf 04 T7): session Close + lease release
+		// exactly once — no lease leak on any teardown path.
+		p.haruTeardown()
 		return // no session claim ever ran; nothing to wait for
 	}
 	p.omniTeardown()
+	p.haruTeardown()
 	select {
 	case <-p.trStart:
 	case <-time.After(5 * time.Second):

@@ -656,7 +656,15 @@ func haruKeysLine(ccid string, sel map[string]string) string {
 		"haru_temperature", "haru_max_duck_frames", "haru_inject_mode",
 	} {
 		if v, ok := sel[k]; ok {
-			b.WriteString(`,"` + k + `":"` + v + `"`)
+			// Orchestrator fixture repair (2026-11-30, §50h): values
+			// are JSON-ESCAPED like the real daemon emitter (the
+			// daemon json.Marshal's the whole frame). The card blob
+			// embeds quotes; raw concatenation produced invalid JSON
+			// ("invalid character 'n' after object key:value pair")
+			// and the frame died at decode, never reaching the leg
+			// switch. Assertion strength unchanged.
+			ev, _ := json.Marshal(v)
+			b.WriteString(`,"` + k + `":` + string(ev))
 		}
 	}
 	b.WriteString(`}`)

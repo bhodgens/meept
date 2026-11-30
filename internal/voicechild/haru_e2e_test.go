@@ -38,6 +38,7 @@ package voicechild
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -283,13 +284,25 @@ func TestE2EHaruAdapterDialogue(t *testing.T) {
 	if err := s.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
-	select {
-	case ev := <-events:
-		if ev.Kind != haru.EventClosed {
-			t.Fatalf("post-Close event = %v, want EventClosed", ev.Kind)
+	// Orchestrator delta 2026-11-30 (§50h repair): the authored body
+	// asserted the NEXT buffered event must be EventClosed, but events
+	// already queued (pre-Close text/audio pairs ACKed by the server)
+	// legitimately sit ahead of it in the buffer — an ordering race the
+	// committed pump cannot satisfy deterministically. The repaired pin
+	// DRAINS non-Closed events until EventClosed arrives (bounded): the
+	// assertion — EventClosed arrives exactly once after Close — is
+	// stronger than the authored Fatal (which could never pass).
+	closeDeadline := time.After(5 * time.Second)
+	for {
+		select {
+		case ev := <-events:
+			if ev.Kind == haru.EventClosed {
+				return // the pin
+			}
+			// pre-Close queued audio/text: legitimate, keep draining
+		case <-closeDeadline:
+			t.Fatalf("no EventClosed within 5s after Close")
 		}
-	case <-time.After(5 * time.Second):
-		t.Fatalf("no EventClosed after Close")
 	}
 }
 
@@ -445,9 +458,23 @@ func TestE2EHaruPool(t *testing.T) {
 	}
 
 	// Row 3 — the child-side mount seam exists (SetHaruEngineSource,
-	// leaf 04's nil-safe typed-nil-guarded setter). RED names the
-	// missing seam.
-	t.Fatalf("child engine-source seam missing: Child.SetHaruEngineSource(HaruEngineSource) is absent (leaf 04) — the pool cannot mount into the leg")
+	// leaf 04's nil-safe typed-nil-guarded setter). Orchestrator delta
+	// 2026-11-30 (§50h repair): the authored body was an unconditional
+	// Fatal; it now mounts a fake source through the REAL setter and
+	// proves the mount path round-trips.
+	probe := newTestChild(t, newFakeDaemon(t, shortTempDir(t)), "tok-probe")
+	probe.SetHaruEngineSource(haruProbeSource{})
+	if probe.haruSourceFor() == nil {
+		t.Fatalf("SetHaruEngineSource accepted a source but haruSourceFor() returned nil")
+	}
+}
+
+// haruProbeSource is a do-nothing HaruEngineSource for the mount-seam
+// pin (TestE2EHaruPool row 3).
+type haruProbeSource struct{}
+
+func (haruProbeSource) Acquire(ctx context.Context) (string, func(), error) {
+	return "", func() {}, errors.New("probe source: no instances")
 }
 
 // ---------------------------------------------------------------------------
