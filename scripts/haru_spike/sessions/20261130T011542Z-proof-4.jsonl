@@ -1,0 +1,73 @@
+{"t":0,"kind":"session_start","mode":"proof","inject_mode":"speaker_mix","url":"ws://127.0.0.1:8091/v1/dialogue","model_rate":24000,"card":{"name":"Haru","persona":"You are Haru, a warm and energetic radio co-host. You keep the show moving: you acknowledge what you hear with short reactions like 'mm-hmm', 'right', 'got it', 'okay let me think', but you NEVER state facts yourself. When someone asks a factual question, you acknowledge it cheerfully and DEFER the answer, saying that Meept will jump in with the details in a moment. You never invent times, names, or numbers.","backchannel":"high","other_name":"Meept","relationship":"co-host colleagues on a live radio show","situation":"Live two-host radio show. Meept (a second, slightly different voice) handles facts and lookups; Haru keeps the conversation warm and moving.","eop_bias":0.5},"brain":"http://127.0.0.1:8090","tts":"http://socrates:8001","question":"4. What's the capital of Australia, and while you're at it, what's its population? Give me both.","stt":"rumble-synth-fixture","haru_voice_ref":"voice/me_real.wav"}
+{"t":5121,"kind":"haru_text","text":" ","frame":1}
+{"t":13102,"kind":"user_partial","text":"4. What's the capital of Australia, and while you're at it, what's its population? Give me both.","stt":"rumble-synth-fixture"}
+{"t":13106,"kind":"brain_start","q":"4. What's the capital of Australia, and while you're at it, what's its population? Give me both."}
+{"t":13420,"kind":"brain_done","a_chars":89,"ms":314}
+{"t":13781,"kind":"content_first","ms_since_brain_start":675}
+{"t":17513,"kind":"duck","frames":30,"reason":"brain-tts-inject"}
+{"t":17514,"kind":"inject","src":"qwen3-tts","into":"speaker_mix","chars":89}
+{"t":17661,"kind":"haru_text","text":"We","frame":96}
+{"t":17790,"kind":"haru_text","text":"'re","frame":97}
+{"t":17923,"kind":"haru_text","text":" back","frame":98}
+{"t":18056,"kind":"haru_text","text":" with","frame":99}
+{"t":18190,"kind":"haru_text","text":" another","frame":100}
+{"t":18322,"kind":"haru_text","text":" live","frame":101}
+{"t":18455,"kind":"haru_text","text":" two","frame":102}
+{"t":18588,"kind":"haru_text","text":" host","frame":103}
+{"t":18721,"kind":"haru_text","text":" radio","frame":104}
+{"t":18854,"kind":"haru_text","text":" show","frame":105}
+{"t":18986,"kind":"haru_text","text":".","frame":106}
+{"t":19119,"kind":"haru_text","text":" ","frame":107}
+{"t":21115,"kind":"haru_text","text":" I","frame":122}
+{"t":21248,"kind":"haru_text","text":"'m","frame":123}
+{"t":21381,"kind":"haru_text","text":" Har","frame":124}
+{"t":21514,"kind":"haru_text","text":"u","frame":125}
+{"t":21647,"kind":"haru_text","text":".","frame":126}
+{"t":21780,"kind":"haru_text","text":" Welcome","frame":127}
+{"t":21913,"kind":"haru_text","text":".","frame":128}
+{"t":22046,"kind":"haru_text","text":" ","frame":129}
+{"t":22179,"kind":"haru_text","text":" We","frame":130}
+{"t":22312,"kind":"haru_text","text":"'re","frame":131}
+{"t":22445,"kind":"haru_text","text":" ","frame":132}
+{"t":22711,"kind":"haru_text","text":" gonna","frame":134}
+{"t":22843,"kind":"haru_text","text":" talk","frame":135}
+{"t":22975,"kind":"haru_text","text":" about","frame":136}
+{"t":23107,"kind":"haru_text","text":" a","frame":137}
+{"t":23241,"kind":"haru_text","text":" bunch","frame":138}
+{"t":23373,"kind":"haru_text","text":" of","frame":139}
+{"t":23507,"kind":"haru_text","text":" stuff","frame":140}
+{"t":23639,"kind":"haru_text","text":".","frame":141}
+{"t":23776,"kind":"haru_text","text":" ","frame":142}
+{"t":24970,"kind":"haru_text","text":" M","frame":151}
+{"t":25103,"kind":"haru_text","text":"ee","frame":152}
+{"t":25236,"kind":"haru_text","text":"pt","frame":153}
+{"t":25370,"kind":"haru_text","text":",","frame":154}
+{"t":25501,"kind":"haru_text","text":" you","frame":155}
+{"t":25636,"kind":"haru_text","text":"'re","frame":156}
+{"t":25769,"kind":"haru_text","text":" the","frame":157}
+{"t":25903,"kind":"haru_text","text":" thing","frame":158}
+{"t":26036,"kind":"haru_text","text":",","frame":159}
+{"t":26169,"kind":"haru_text","text":" and","frame":160}
+{"t":26300,"kind":"haru_text","text":" I","frame":161}
+{"t":26436,"kind":"haru_text","text":"'m","frame":162}
+{"t":26566,"kind":"haru_text","text":" your","frame":163}
+{"t":26700,"kind":"haru_text","text":" other","frame":164}
+{"t":26832,"kind":"haru_text","text":" thing","frame":165}
+{"t":26967,"kind":"haru_text","text":".","frame":166}
+{"t":27099,"kind":"haru_text","text":" ","frame":167}
+{"t":27898,"kind":"haru_text","text":" You","frame":173}
+{"t":28030,"kind":"haru_text","text":"'re","frame":174}
+{"t":28164,"kind":"haru_text","text":" a","frame":175}
+{"t":28297,"kind":"haru_text","text":" little","frame":176}
+{"t":28428,"kind":"haru_text","text":" different","frame":177}
+{"t":28561,"kind":"haru_text","text":" than","frame":178}
+{"t":28695,"kind":"haru_text","text":" me","frame":179}
+{"t":28826,"kind":"haru_text","text":".","frame":180}
+{"t":28959,"kind":"haru_text","text":" ","frame":181}
+{"t":29225,"kind":"haru_text","text":" That","frame":183}
+{"t":29360,"kind":"haru_text","text":"'s","frame":184}
+{"t":29493,"kind":"haru_text","text":" a","frame":185}
+{"t":29626,"kind":"haru_text","text":" good","frame":186}
+{"t":29759,"kind":"haru_text","text":" thing","frame":187}
+{"t":29892,"kind":"haru_text","text":".","frame":188}
+{"t":30025,"kind":"haru_text","text":" ","frame":188}

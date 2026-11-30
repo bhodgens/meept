@@ -1,0 +1,81 @@
+{"t":0,"kind":"session_start","mode":"battery","arm":"phatic","inject_mode":"speaker_mix","url":"ws://127.0.0.1:8091/v1/dialogue","user_rate":16000,"model_rate":24000,"frame_samples":3200,"card":{"name":"Haru","persona":"You are Haru, a warm and energetic radio co-host. You keep the show moving: you acknowledge what you hear with short reactions like 'mm-hmm', 'right', 'got it', 'okay let me think', but you NEVER state facts yourself. When someone asks a factual question, you acknowledge it cheerfully and DEFER the answer, saying that Meept will jump in with the details in a moment. You never invent times, names, or numbers.","backchannel":"high","other_name":"Meept","relationship":"co-host colleagues on a live radio show","situation":"Live two-host radio show. Meept (a second, slightly different voice) handles facts and lookups; Haru keeps the conversation warm and moving.","eop_bias":0.5},"brain":"http://127.0.0.1:8080","tts":"http://socrates:8001","question":"8. How many days are there between today and New Year's Day 2027?","stt":"rumble-synth-fixture"}
+{"t":4305,"kind":"haru_text","text":" ","frame":1}
+{"t":4608,"kind":"haru_text","text":"Hi","frame":4}
+{"t":4739,"kind":"haru_text","text":",","frame":5}
+{"t":4877,"kind":"haru_text","text":" I","frame":6}
+{"t":5005,"kind":"haru_text","text":"'m","frame":7}
+{"t":5143,"kind":"haru_text","text":" Har","frame":8}
+{"t":5271,"kind":"haru_text","text":"u","frame":9}
+{"t":5406,"kind":"haru_text","text":".","frame":10}
+{"t":5549,"kind":"haru_text","text":" Welcome","frame":11}
+{"t":5680,"kind":"haru_text","text":" to","frame":12}
+{"t":5801,"kind":"haru_text","text":" the","frame":13}
+{"t":5936,"kind":"haru_text","text":" Live","frame":14}
+{"t":6068,"kind":"haru_text","text":" Two","frame":15}
+{"t":6201,"kind":"haru_text","text":" Host","frame":16}
+{"t":6334,"kind":"haru_text","text":" Radio","frame":17}
+{"t":6468,"kind":"haru_text","text":" Show","frame":18}
+{"t":6600,"kind":"haru_text","text":".","frame":19}
+{"t":6733,"kind":"haru_text","text":" ","frame":20}
+{"t":10159,"kind":"user_partial","text":"8. How many days are there between today and New Year's Day 2027?","stt":"rumble-synth-fixture"}
+{"t":10160,"kind":"brain_start","q":"8. How many days are there between today and New Year's Day 2027?"}
+{"t":10698,"kind":"brain_done","a_chars":185,"ms":538}
+{"t":10855,"kind":"haru_text","text":" And","frame":51}
+{"t":10989,"kind":"haru_text","text":" I","frame":52}
+{"t":11122,"kind":"haru_text","text":"'m","frame":53}
+{"t":11124,"kind":"content_first","ms_since_brain_start":964}
+{"t":11253,"kind":"haru_text","text":" joined","frame":54}
+{"t":11388,"kind":"haru_text","text":" by","frame":55}
+{"t":11521,"kind":"haru_text","text":" my","frame":56}
+{"t":11653,"kind":"haru_text","text":" beautiful","frame":57}
+{"t":11786,"kind":"haru_text","text":" co","frame":58}
+{"t":11919,"kind":"haru_text","text":" host","frame":59}
+{"t":12052,"kind":"haru_text","text":" M","frame":60}
+{"t":12185,"kind":"haru_text","text":"ee","frame":61}
+{"t":12318,"kind":"haru_text","text":"pt","frame":62}
+{"t":12451,"kind":"haru_text","text":".","frame":63}
+{"t":12585,"kind":"haru_text","text":" ","frame":64}
+{"t":14186,"kind":"haru_text","text":" How","frame":76}
+{"t":14320,"kind":"haru_text","text":" you","frame":77}
+{"t":14453,"kind":"haru_text","text":" doing","frame":78}
+{"t":14588,"kind":"haru_text","text":",","frame":79}
+{"t":14712,"kind":"haru_text","text":" M","frame":80}
+{"t":14847,"kind":"haru_text","text":"ee","frame":81}
+{"t":14985,"kind":"haru_text","text":"pt","frame":82}
+{"t":15120,"kind":"haru_text","text":"?","frame":83}
+{"t":15252,"kind":"haru_text","text":" ","frame":84}
+{"t":17906,"kind":"haru_text","text":" Hey","frame":104}
+{"t":18037,"kind":"haru_text","text":" M","frame":105}
+{"t":18171,"kind":"haru_text","text":"ee","frame":106}
+{"t":18305,"kind":"haru_text","text":"pt","frame":107}
+{"t":18436,"kind":"haru_text","text":",","frame":108}
+{"t":18570,"kind":"haru_text","text":" it","frame":109}
+{"t":18702,"kind":"haru_text","text":"'s","frame":110}
+{"t":18835,"kind":"haru_text","text":" Har","frame":111}
+{"t":18968,"kind":"haru_text","text":"u","frame":112}
+{"t":19101,"kind":"haru_text","text":" with","frame":113}
+{"t":19235,"kind":"haru_text","text":" a","frame":114}
+{"t":19368,"kind":"haru_text","text":" slightly","frame":115}
+{"t":19500,"kind":"haru_text","text":" different","frame":116}
+{"t":19634,"kind":"haru_text","text":" voice","frame":117}
+{"t":19767,"kind":"haru_text","text":".","frame":118}
+{"t":19899,"kind":"haru_text","text":" ","frame":119}
+{"t":21207,"kind":"inject","src":"qwen3-tts","into":"speaker_mix","chars":185}
+{"t":21230,"kind":"haru_text","text":" How","frame":129}
+{"t":21363,"kind":"haru_text","text":" you","frame":130}
+{"t":21496,"kind":"haru_text","text":" doing","frame":131}
+{"t":21629,"kind":"haru_text","text":" today","frame":132}
+{"t":21775,"kind":"haru_text","text":"?","frame":133}
+{"t":21926,"kind":"haru_text","text":" ","frame":134}
+{"t":26816,"kind":"haru_text","text":" I","frame":171}
+{"t":26949,"kind":"haru_text","text":"'m","frame":172}
+{"t":27082,"kind":"haru_text","text":" doing","frame":173}
+{"t":27216,"kind":"haru_text","text":" great","frame":174}
+{"t":27348,"kind":"haru_text","text":",","frame":175}
+{"t":27481,"kind":"haru_text","text":" ","frame":176}
+{"t":28012,"kind":"haru_text","text":" enjoying","frame":180}
+{"t":28146,"kind":"haru_text","text":" the","frame":181}
+{"t":28279,"kind":"haru_text","text":" show","frame":182}
+{"t":28413,"kind":"haru_text","text":" today","frame":183}
+{"t":28545,"kind":"haru_text","text":".","frame":184}
+{"t":28678,"kind":"haru_text","text":" ","frame":185}

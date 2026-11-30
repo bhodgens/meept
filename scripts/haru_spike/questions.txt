@@ -1,0 +1,10 @@
+1. Haru, what time is it right now?
+2. What's today's date, exactly?
+3. Hey Haru, who is currently the president of the United States?
+4. What's the capital of Australia, and while you're at it, what's its population? Give me both.
+5. Haru, can you convert 25 degrees Celsius to Fahrenheit for me, and tell me whether that's sweater weather?
+6. What year did the Boston Tea Party happen, and how many years ago was that from today?
+7. Haru, quick math: what's 17 times 23, and is the result prime?
+8. How many days are there between today and New Year's Day 2027?
+9. What's the current phase of the moon if you know it, or failing that, what's the weather like right now?
+10. Give me a fun fact about the number 42, and then tell me the current time so I know how long this show has been running.

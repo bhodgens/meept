@@ -1,0 +1,53 @@
+{"t":0,"kind":"session_start","mode":"battery","arm":"plain","inject_mode":"speaker_mix","url":"ws://127.0.0.1:8091/v1/dialogue","user_rate":16000,"model_rate":24000,"frame_samples":3200,"card":null,"brain":"http://127.0.0.1:8080","tts":"http://socrates:8001","question":"8. How many days are there between today and New Year's Day 2027?","stt":"rumble-synth-fixture"}
+{"t":4241,"kind":"haru_text","text":" ","frame":1}
+{"t":9728,"kind":"haru_text","text":"Uh","frame":43}
+{"t":9861,"kind":"haru_text","text":" it","frame":44}
+{"t":9962,"kind":"user_partial","text":"8. How many days are there between today and New Year's Day 2027?","stt":"rumble-synth-fixture"}
+{"t":9963,"kind":"brain_start","q":"8. How many days are there between today and New Year's Day 2027?"}
+{"t":10007,"kind":"haru_text","text":"'s","frame":45}
+{"t":10158,"kind":"haru_text","text":" it","frame":46}
+{"t":10269,"kind":"haru_text","text":"'s","frame":47}
+{"t":10401,"kind":"haru_text","text":" about","frame":48}
+{"t":10531,"kind":"haru_text","text":" a","frame":49}
+{"t":10667,"kind":"haru_text","text":" hundred","frame":50}
+{"t":10799,"kind":"haru_text","text":" and","frame":51}
+{"t":10934,"kind":"haru_text","text":" forty","frame":52}
+{"t":10980,"kind":"brain_done","a_chars":448,"ms":1017}
+{"t":11057,"kind":"haru_text","text":" days","frame":53}
+{"t":11191,"kind":"haru_text","text":" because","frame":54}
+{"t":11324,"kind":"haru_text","text":" we","frame":55}
+{"t":11400,"kind":"content_first","ms_since_brain_start":1437}
+{"t":11457,"kind":"haru_text","text":"'re","frame":56}
+{"t":11590,"kind":"haru_text","text":" in","frame":57}
+{"t":11723,"kind":"haru_text","text":" December","frame":58}
+{"t":11855,"kind":"haru_text","text":" it","frame":59}
+{"t":11989,"kind":"haru_text","text":"'s","frame":60}
+{"t":12123,"kind":"haru_text","text":" New","frame":61}
+{"t":12255,"kind":"haru_text","text":" Year","frame":62}
+{"t":12388,"kind":"haru_text","text":"'s","frame":63}
+{"t":12521,"kind":"haru_text","text":" Eve","frame":64}
+{"t":12654,"kind":"haru_text","text":" ","frame":65}
+{"t":14656,"kind":"haru_text","text":" so","frame":80}
+{"t":14784,"kind":"haru_text","text":" um","frame":81}
+{"t":14915,"kind":"haru_text","text":" it","frame":82}
+{"t":15048,"kind":"haru_text","text":"'s","frame":83}
+{"t":15181,"kind":"haru_text","text":" yeah","frame":84}
+{"t":15314,"kind":"haru_text","text":" it","frame":85}
+{"t":15447,"kind":"haru_text","text":"'s","frame":86}
+{"t":15581,"kind":"haru_text","text":" uh","frame":87}
+{"t":15712,"kind":"haru_text","text":" so","frame":88}
+{"t":15847,"kind":"haru_text","text":" that","frame":89}
+{"t":15979,"kind":"haru_text","text":" means","frame":90}
+{"t":16114,"kind":"haru_text","text":" twenty","frame":91}
+{"t":16245,"kind":"haru_text","text":" six","frame":92}
+{"t":16378,"kind":"haru_text","text":" days","frame":93}
+{"t":16511,"kind":"haru_text","text":" in","frame":94}
+{"t":16643,"kind":"haru_text","text":" between","frame":95}
+{"t":16776,"kind":"haru_text","text":" now","frame":96}
+{"t":16909,"kind":"haru_text","text":" and","frame":97}
+{"t":17043,"kind":"haru_text","text":" the","frame":98}
+{"t":17176,"kind":"haru_text","text":" start","frame":99}
+{"t":17309,"kind":"haru_text","text":" of","frame":100}
+{"t":17442,"kind":"haru_text","text":" the","frame":101}
+{"t":17575,"kind":"haru_text","text":" year","frame":102}
+{"t":17708,"kind":"haru_text","text":" ","frame":103}

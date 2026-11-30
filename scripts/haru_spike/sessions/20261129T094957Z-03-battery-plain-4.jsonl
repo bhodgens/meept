@@ -1,0 +1,18 @@
+{"t":4,"kind":"session_start","mode":"battery","arm":"plain","inject_mode":"speaker_mix","url":"ws://127.0.0.1:8091/v1/dialogue","user_rate":16000,"model_rate":24000,"frame_samples":3200,"card":null,"brain":"http://127.0.0.1:8080","tts":"http://socrates:8001","question":"4. What's the capital of Australia, and while you're at it, what's its population? Give me both.","stt":"rumble-synth-fixture"}
+{"t":5531,"kind":"haru_text","text":" ","frame":1}
+{"t":8801,"kind":"haru_text","text":"Ah","frame":26}
+{"t":8889,"kind":"haru_text","text":",","frame":27}
+{"t":9023,"kind":"haru_text","text":" ","frame":28}
+{"t":10219,"kind":"haru_text","text":" ah","frame":37}
+{"t":10352,"kind":"haru_text","text":",","frame":38}
+{"t":10497,"kind":"haru_text","text":" Sydney","frame":39}
+{"t":10624,"kind":"haru_text","text":",","frame":40}
+{"t":10761,"kind":"haru_text","text":" ","frame":41}
+{"t":11784,"kind":"user_partial","text":"4. What's the capital of Australia, and while you're at it, what's its population? Give me both.","stt":"rumble-synth-fixture"}
+{"t":11787,"kind":"brain_start","q":"4. What's the capital of Australia, and while you're at it, what's its population? Give me both."}
+{"t":12258,"kind":"brain_done","a_chars":107,"ms":471}
+{"t":12628,"kind":"content_first","ms_since_brain_start":841}
+{"t":16735,"kind":"haru_text","text":" Australia","frame":86}
+{"t":16869,"kind":"haru_text","text":",","frame":87}
+{"t":17002,"kind":"haru_text","text":" ","frame":88}
+{"t":17518,"kind":"inject","src":"qwen3-tts","into":"speaker_mix","chars":107}

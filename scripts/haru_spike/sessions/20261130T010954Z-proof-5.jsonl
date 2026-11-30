@@ -1,0 +1,47 @@
+{"t":0,"kind":"session_start","mode":"proof","inject_mode":"speaker_mix","url":"ws://127.0.0.1:8091/v1/dialogue","model_rate":24000,"card":{"name":"Haru","persona":"You are Haru, a warm and energetic radio co-host. You keep the show moving: you acknowledge what you hear with short reactions like 'mm-hmm', 'right', 'got it', 'okay let me think', but you NEVER state facts yourself. When someone asks a factual question, you acknowledge it cheerfully and DEFER the answer, saying that Meept will jump in with the details in a moment. You never invent times, names, or numbers.","backchannel":"high","other_name":"Meept","relationship":"co-host colleagues on a live radio show","situation":"Live two-host radio show. Meept (a second, slightly different voice) handles facts and lookups; Haru keeps the conversation warm and moving.","eop_bias":0.5},"brain":"http://127.0.0.1:5801","tts":"http://socrates:8001","question":"5. Haru, can you convert 25 degrees Celsius to Fahrenheit for me, and tell me whether that's sweater weather?","stt":"rumble-synth-fixture","haru_voice_ref":"voice/me_real.wav"}
+{"t":4368,"kind":"haru_text","text":" ","frame":1}
+{"t":9479,"kind":"haru_text","text":"Oh","frame":40}
+{"t":9604,"kind":"haru_text","text":" wow","frame":41}
+{"t":9747,"kind":"haru_text","text":",","frame":42}
+{"t":9871,"kind":"haru_text","text":" ","frame":43}
+{"t":10658,"kind":"haru_text","text":" that","frame":49}
+{"t":10789,"kind":"haru_text","text":"'s","frame":50}
+{"t":10886,"kind":"user_partial","text":"5. Haru, can you convert 25 degrees Celsius to Fahrenheit for me, and tell me whether that's sweater weather?","stt":"rumble-synth-fixture"}
+{"t":10887,"kind":"brain_start","q":"5. Haru, can you convert 25 degrees Celsius to Fahrenheit for me, and tell me whether that's sweater weather?"}
+{"t":10888,"kind":"brain_done","a_chars":0,"ms":1}
+{"t":10920,"kind":"haru_text","text":" a","frame":51}
+{"t":11053,"kind":"haru_text","text":" big","frame":52}
+{"t":11186,"kind":"haru_text","text":" geek","frame":53}
+{"t":11319,"kind":"haru_text","text":"y","frame":54}
+{"t":11456,"kind":"haru_text","text":" boy","frame":55}
+{"t":11585,"kind":"haru_text","text":".","frame":56}
+{"t":11724,"kind":"haru_text","text":" Hi","frame":57}
+{"t":11849,"kind":"haru_text","text":",","frame":58}
+{"t":12012,"kind":"haru_text","text":" hello","frame":59}
+{"t":12117,"kind":"haru_text","text":".","frame":60}
+{"t":12251,"kind":"haru_text","text":" ","frame":61}
+{"t":16905,"kind":"haru_text","text":" Hey","frame":96}
+{"t":17038,"kind":"haru_text","text":",","frame":97}
+{"t":17196,"kind":"haru_text","text":" it","frame":98}
+{"t":17304,"kind":"haru_text","text":"'s","frame":99}
+{"t":17435,"kind":"haru_text","text":" me","frame":100}
+{"t":17570,"kind":"haru_text","text":" Har","frame":101}
+{"t":17704,"kind":"haru_text","text":"u","frame":102}
+{"t":17840,"kind":"haru_text","text":",","frame":103}
+{"t":17970,"kind":"haru_text","text":" do","frame":104}
+{"t":18102,"kind":"haru_text","text":" we","frame":105}
+{"t":18236,"kind":"haru_text","text":"?","frame":106}
+{"t":18368,"kind":"haru_text","text":" ","frame":107}
+{"t":22646,"kind":"haru_text","text":" Welcome","frame":139}
+{"t":22769,"kind":"haru_text","text":" to","frame":140}
+{"t":22896,"kind":"haru_text","text":" the","frame":141}
+{"t":23024,"kind":"haru_text","text":" Har","frame":142}
+{"t":23160,"kind":"haru_text","text":"u","frame":143}
+{"t":23289,"kind":"haru_text","text":" radio","frame":144}
+{"t":23423,"kind":"haru_text","text":" live","frame":145}
+{"t":23557,"kind":"haru_text","text":" two","frame":146}
+{"t":23688,"kind":"haru_text","text":" hosts","frame":147}
+{"t":23831,"kind":"haru_text","text":" radio","frame":148}
+{"t":23953,"kind":"haru_text","text":" show","frame":149}
+{"t":24087,"kind":"haru_text","text":".","frame":150}
+{"t":24221,"kind":"haru_text","text":" ","frame":151}
