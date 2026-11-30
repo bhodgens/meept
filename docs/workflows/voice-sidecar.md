@@ -1484,3 +1484,26 @@ the shared RTX 3060. `health_path` / `auto_stop_on_exit` are legacy
 lifecycle metadata with no daemon consumer. See
 `docs/plans/20261118-rumble-stt-provider/02-sidecar-wiring.md` (status
 banner) for the evidence trail.
+
+## As-built (2026-11-29, plan docs/plans/20261129-haru-voice-leg/): local haru leg
+
+The SECOND construction-site switch (the omni O1 mirror): a keys frame
+carrying a non-empty `haru_addr` attaches a local full-duplex speech
+model (Haru-4B via speech.cpp) ON TOP of the cascade pipeline — STT,
+TTS, the played edge, and the barge-in latch are untouched; Haru adds
+the duck/inject choreography (phatic audio while the employee's answer
+is being produced, ducked while it plays). Config under `voice.haru`
+(opt-in, default off; per-employee `employee_leg[].haru` tri-state);
+seven child-side telemetry kinds (`haru_leg_attached`, `haru_duck_start`,
+`haru_duck_end`, `haru_inject_done`, `haru_duck_cap_reengaged`,
+`haru_resume`, `haru_pool_unavailable` — names only, C4); every failure
+degrades the call to cascade with a WARN.
+
+Full reference (config table with defaults, tuning table — temperature
+0.6 REQUIRED at serve level, duck cap 130 hard, eop_bias +0.5
+recommended, Q8_0 NOT RECOMMENDED — runbook incl. weights-OUTSIDE-repo
+posture, port hygiene 8100-vs-8091, RSS capacity math, limitations,
+spike citations): **`docs/workflows/haru-leg.md`**. Wire-level
+invariants: `internal/voice/AGENTS.md` section "Local haru leg". TUI/GUI
+status lines: `internal/tui/haru_status.go` + the Dart `voiceEventLine`
+mirror (string-parity-pinned).

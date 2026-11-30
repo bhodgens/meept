@@ -137,6 +137,61 @@ void main() {
     expect(line('floor_watchdog'), '12:34:56 floor_watchdog');
   });
 
+  test('haru leg kinds render at TUI parity (leaf 06 T2)', () {
+    String line(String kind, {String reason = ''}) {
+      return VoiceEventRow.fromEvent(
+        VoiceCallEvent(
+          seq: 1,
+          kind: kind,
+          at: '2026-11-29T10:01:02.000Z',
+          reason: reason,
+        ),
+      ).line;
+    }
+
+    // These strings are pinned byte-exact against the TUI mirror
+    // (internal/tui/haru_status.go haruKindLabels). The TUI Go test
+    // TestHaruLineDartParitySource greps this file for the same
+    // strings — change both in the same commit.
+    expect(line('haru_leg_attached'), '10:01:02 haru: leg attached');
+    expect(
+      line('haru_duck_start'),
+      '10:01:02 haru: duck start (employee speaking)',
+    );
+    expect(line('haru_duck_end'), '10:01:02 haru: duck end');
+    expect(line('haru_inject_done'), '10:01:02 haru: inject done');
+    expect(
+      line('haru_duck_cap_reengaged'),
+      '10:01:02 haru: duck cap hit, haru re-engaged',
+    );
+    expect(line('haru_resume'), '10:01:02 haru: resumed');
+    expect(
+      line('haru_resume', reason: 'barge-in clear'),
+      '10:01:02 haru: resumed (barge-in clear)',
+    );
+    expect(
+      line('haru_pool_unavailable'),
+      '10:01:02 haru: pool unavailable, call continues on cascade leg',
+    );
+    // Every haru line is lowercase (repo UI rule).
+    for (final kind in const [
+      'haru_leg_attached',
+      'haru_duck_start',
+      'haru_duck_end',
+      'haru_inject_done',
+      'haru_duck_cap_reengaged',
+      'haru_resume',
+      'haru_pool_unavailable',
+    ]) {
+      final rendered = line(kind);
+      expect(
+        rendered,
+        rendered.toLowerCase(),
+        reason: 'kind $kind not lowercase',
+      );
+    }
+  });
+
   test('barge-in rows expose the attention marker; synthetic kinds do not', () {
     final barge = VoiceEventRow.fromEvent(_ev(1, 'barge_in'));
     expect(barge.isBargeIn, isTrue);
