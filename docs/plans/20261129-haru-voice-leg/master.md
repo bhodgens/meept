@@ -307,9 +307,9 @@ Output: APPROVED or a list of specific gaps.
 |-------|--------|------------|-------------|
 | 00T-unit-tests | TESTS_VALIDATED | 1 | 12 tests RED on missing CH1/CH2 symbols; vet clean; commit 06db00fc9 |
 | 01T-e2e-tests | TESTS_VALIDATED | 1 | fake server selftest GREEN + 8 impl-dependent tests RED on missing CH3/CH4/CH5 symbols; vet clean; commit a65561989 |
-| 01-config-schema | TESTS_VALIDATED | 0 | gate 00T committed (06db00fc9); may dispatch |
-| 02-haru-adapter | TESTS_VALIDATED | 0 | gates 00T+01T committed; may dispatch |
-| 03-engine-pool | TESTS_VALIDATED | 0 | gates 00T+01T committed; may dispatch |
+| 01-config-schema | REVIEWED | 1 | gates GREEN (12/12 incl. orchestrator fixture repair haruCardFloat); +providers_wiring.go keysWire mirror (in-scope deviation, gate-required); commit 309587107 |
+| 02-haru-adapter | REVIEWED | 1 | 12 unit pins + e2e_haru_adapter lifted (orchestrator delta: gate had unconditional Fatal, replaced w/ behavioral drive; EventReady-on-started impl repair); commit 01d01704c |
+| 03-engine-pool | REVIEWED | 1 | 10/10 units + e2e_haru_pool row-1/row-2 GREEN (row-3 lifts w/ leaf 04); deviations: dead-instance respawn, ctx-error precedence, spawnFn(cfg,port); commit 2c2884345 |
 | 04-child-leg | PENDING | 0 | gated on all; needs 01+02+03 |
 | 05-daemon-wiring | PENDING | 0 | needs 01 |
 | 06-tui-docs | PENDING | 0 | needs 04+05 |
