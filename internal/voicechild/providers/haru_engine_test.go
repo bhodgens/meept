@@ -6,10 +6,13 @@ package providers
 // loopback only; ports come from the kernel (:0 dials), never hardcoded.
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"net"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -372,3 +375,31 @@ var (
 	_ = HaruEngineConfig{}
 	_ = HaruEnginePool{}
 )
+
+// TestHaruEngineConfigTemperatureSpeakFloorWarn (issue #204): an explicit
+// temperature in (0, 0.5) warns (speak-floor silence); 0 = frozen default
+// path and healthy values never warn.
+func TestHaruEngineConfigTemperatureSpeakFloorWarn(t *testing.T) {
+	var buf bytes.Buffer
+	h := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	old := slog.Default()
+	slog.SetDefault(h)
+	defer slog.SetDefault(old)
+
+	cfg := normalizeHaruEngineConfig(HaruEngineConfig{Temperature: 0.2})
+	if cfg.Temperature != 0.2 {
+		t.Fatalf("explicit temperature must be preserved, got %v", cfg.Temperature)
+	}
+	if !strings.Contains(buf.String(), "issue #204") {
+		t.Fatalf("expected issue #204 speak-floor warning, got: %s", buf.String())
+	}
+	buf.Reset()
+	_ = normalizeHaruEngineConfig(HaruEngineConfig{Temperature: 0})
+	if strings.Contains(buf.String(), "issue #204") {
+		t.Fatalf("zero temperature (frozen default path) must not warn: %s", buf.String())
+	}
+	_ = normalizeHaruEngineConfig(HaruEngineConfig{Temperature: 0.6})
+	if strings.Contains(buf.String(), "issue #204") {
+		t.Fatalf("healthy temperature must not warn: %s", buf.String())
+	}
+}

@@ -200,6 +200,16 @@ func normalizeHaruEngineConfig(cfg HaruEngineConfig) HaruEngineConfig {
 	if cfg.MaxSeconds <= 0 {
 		cfg.MaxSeconds = config.DefaultHaruMaxSeconds
 	}
+	// Issue #204: Haru's speak/not-speak head collapses to total silence
+	// at temperatures <= 0.15 (spike 20261128: every cold/low-temp session
+	// produced zero audible output). 0 stays = the frozen default (0.6);
+	// an EXPLICIT low value is an operator choice that mutes the leg, so
+	// warn — never silently spawn a mute engine.
+	if cfg.Temperature > 0 && cfg.Temperature < 0.5 {
+		slog.Warn("haru engine pool: temperature below the speak floor renders silence (issue #204)",
+			"temperature", cfg.Temperature, "speak_floor", 0.5,
+			"frozen_default", config.DefaultHaruTemperature)
+	}
 	return cfg
 }
 
