@@ -195,10 +195,24 @@ func (p *pipeline) omniAdapterFor(vendor string, factory omniSessionFactory) omn
 }
 
 // omniPump consumes the session's C-O1 event channel until the pipeline
-// ctx cancels (teardown) or the channel closes (terminal session end).
+// ctx cancels (teardown) or a terminal EventClosed arrives.
 // The session is closed by close() under the playMu take, never here.
 // Events beyond 03/01's scope are named in the mapping table above and
 // dropped with a DEBUG line — leaves 03/02 and 03/03 wire them.
+//
+// Dual-boot event-ring race (S6 fix): the event channel is read from a
+// LATCHED reference, re-fetched ONLY when it closes, and NEVER treated as
+// terminal on close alone. Gemini keeps one stable channel that closes
+// only at terminal EventClosed; qwen rotates a fresh turn-scoped channel
+// at EVERY turn close (EventTurnFinal/assistant/tool/interrupt) and closes
+// the old one. The prior pump re-fetched src.Events() on every iteration
+// and returned on !ok, so on a qwen leg it either (a) stranded the
+// buffered EventTurnFinal in the just-closed channel and switched to the
+// fresh one, or (b) exited the leg entirely on a routine turn rotation —
+// the dual-boot parity row intermittently lost its hosted turn. Terminal
+// signaling is the C-O1 EventClosed semantic event (both adapters emit
+// it), never a bare channel close; honoring that here makes both channel
+// lifetimes correct without touching either adapter.
 func (p *pipeline) omniPump(sess omni.Session) {
 	src, _ := sess.(omni.EventSource)
 	if src == nil {
@@ -209,14 +223,29 @@ func (p *pipeline) omniPump(sess omni.Session) {
 			"call_id", p.ccid)
 		return
 	}
+	events := src.Events()
 	for {
 		select {
 		case <-p.ctx.Done():
 			return
-		case ev, ok := <-src.Events():
+		case ev, ok := <-events:
 			if !ok {
-				p.logger.Warn("voicechild: omni session event channel closed",
-					"call_id", p.ccid)
+				// A closed channel is a TURN boundary on adapters with
+				// turn-scoped streams (qwen), not a session end. Re-latch
+				// the adapter's CURRENT channel and keep going. A truly
+				// terminal adapter closes only after emitting EventClosed,
+				// which the terminal case above handles. If the adapter
+				// hands back the SAME closed channel, there is nothing
+				// left to read — exit instead of hot-looping.
+				fresh := src.Events()
+				if fresh == events {
+					return
+				}
+				events = fresh
+				continue
+			}
+			if ev.Kind == omni.EventClosed {
+				p.omniDispatch(ev)
 				return
 			}
 			p.omniDispatch(ev)
@@ -610,7 +639,8 @@ func (p *pipeline) omniTeardown() {
 // pipeline fields); the played-edge emit rides the same goroutine as the
 // audioOut.Write it stamps (happens-before, no fence needed).
 type omniOutStream struct {
-	pw *io.PipeWriter
+	pw        *io.PipeWriter
+	startedAt time.Time // when this output chain opened (interrupt-latency fallback origin)
 }
 
 // omniAudioChunk is the hosted OUTPUT lane (C-O6): one resampled burst
@@ -652,7 +682,7 @@ func (p *pipeline) omniActivePipe() *io.PipeWriter {
 	pr, pw := io.Pipe()
 	p.playMu.Lock()
 	gen := p.playGen
-	p.omniStream = &omniOutStream{pw: pw}
+	p.omniStream = &omniOutStream{pw: pw, startedAt: time.Now()}
 	p.playMu.Unlock()
 	go p.omniOutReader(pr, gen)
 	go p.omniStreamGapWatch()
@@ -741,8 +771,12 @@ func (p *pipeline) omniOutReader(pr *io.PipeReader, gen uint64) {
 
 // omniCloseStream closes the open output stream (idempotent). natural
 // =false is the barge-in path: the armed played stamp dies with the
-// stream so cut audio never fakes an end-of-turn (the :470 guard).
-func (p *pipeline) omniCloseStream(natural bool) {
+// stream so cut audio never fakes an end-of-turn (the :470 guard). It
+// returns the closed stream's origin time (zero when no stream was open)
+// so the barge-in flush point can measure interrupt latency even when the
+// vendor did not emit a preceding ACTIVITY_START/EventTurnStart (S4:
+// mid-output interrupts arrive with no user-turn start edge).
+func (p *pipeline) omniCloseStream(natural bool) time.Time {
 	p.playMu.Lock()
 	s := p.omniStream
 	p.omniStream = nil
@@ -751,13 +785,15 @@ func (p *pipeline) omniCloseStream(natural bool) {
 		p.omniPlayedArmed = false
 	}
 	p.playMu.Unlock()
-	if s != nil {
-		// Writer close: the reader sees EOF either way; the error carries
-		// no recoverable state, so log it DEBUG rather than discard it.
-		if cerr := s.pw.Close(); cerr != nil {
-			p.logger.Debug("voicechild: omni stream writer close", "err", cerr, "call_id", p.ccid)
-		}
+	if s == nil {
+		return time.Time{}
 	}
+	// Writer close: the reader sees EOF either way; the error carries
+	// no recoverable state, so log it DEBUG rather than discard it.
+	if cerr := s.pw.Close(); cerr != nil {
+		p.logger.Debug("voicechild: omni stream writer close", "err", cerr, "call_id", p.ccid)
+	}
+	return s.startedAt
 }
 
 // omniInterrupted is the hosted interrupt lane (T1/T2): the adapter
@@ -766,13 +802,28 @@ func (p *pipeline) omniCloseStream(natural bool) {
 // interrupt per barge-in shared with the RMS fallback gate, and (c)
 // emits the existing interrupt frame exactly once. The O2 latency line
 // rides the flush point.
+//
+// Latency origin (S4 fix): the primary origin is the last ACTIVITY_START
+// (omniTurnStartedAt). A mid-OUTPUT barge-in, however, can arrive with
+// NO preceding user-turn start edge — the vendor cancels its own ongoing
+// generation (§6 `interrupted`) because it detected the caller speaking,
+// without first emitting voiceActivity.ACTIVITY_START. In that case the
+// flushed output chain's open time (its first modelTurn byte) is the
+// honest origin of the generation being interrupted. Without this
+// fallback the interrupt frame still fired (the ev clear lane landed)
+// but the O2 telemetry line never appeared — the S4 RED.
 func (p *pipeline) omniInterrupted() {
-	p.omniCloseStream(false)
+	streamOrigin := p.omniCloseStream(false)
 	p.omniNoteBargeIn("hosted")
-	// O2 interrupt-latency telemetry at the flush point (03/03 Notes).
+	// O2 interrupt-latency telemetry at the flush point (03/03 Notes),
+	// from the most recent meaningful origin: the user-turn start edge
+	// when present, else the interrupted output chain's open time.
 	p.playMu.Lock()
 	startedAt := p.omniTurnStartedAt
 	p.playMu.Unlock()
+	if startedAt.IsZero() {
+		startedAt = streamOrigin
+	}
 	if !startedAt.IsZero() {
 		p.logger.Info("voicechild: omni interrupt latency_ms=",
 			"latency_ms", time.Since(startedAt).Milliseconds(), "call_id", p.ccid)

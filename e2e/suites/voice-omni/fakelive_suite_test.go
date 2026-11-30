@@ -14,7 +14,9 @@ package voiceomni
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -38,6 +40,11 @@ type omniLiveServer struct {
 	t        *testing.T
 	srv      *httptest.Server
 	scenario string
+	// vendor selects the wire framing the fake speaks. ""/gemini is the
+	// frozen Gemini Live shape; "qwen" is the frozen DashScope Realtime
+	// shape. Both drive the SAME C-O1 semantic scenario (dual-adapter
+	// parity probes protocol agnosticism, not identical wire bytes).
+	vendor string
 
 	mu       sync.Mutex
 	conns    []*omniLiveConn
@@ -192,10 +199,23 @@ func omniLiveHasKey(m map[string]any, key string) bool {
 // loopback port running the named scenario (frozen scenario names +
 // tables copied from branch 02; addendum 2).
 func newOmniLiveServer(t *testing.T, scenario string) *omniLiveServer {
+	return newOmniLiveServerVendor(t, scenario, "gemini")
+}
+
+// newOmniLiveServerVendor is the protocol-parity double: the same named
+// scenario driven through the named vendor's frozen wire framing. "qwen"
+// speaks DashScope Realtime frames (session.created/session.updated,
+// input_audio_buffer.*, conversation.item.input_audio_transcription.*)
+// so the child's qwen adapter reaches the SAME C-O1 semantic sequence the
+// gemini adapter sees. This is the fixture half of the S6 dual-boot fix:
+// the parity row must exercise BOTH adapters, not run Gemini framing at
+// a qwen adapter that only recognizes `type`-tagged DashScope events.
+func newOmniLiveServerVendor(t *testing.T, scenario, vendor string) *omniLiveServer {
 	t.Helper()
 	f := &omniLiveServer{
 		t:        t,
 		scenario: scenario,
+		vendor:   vendor,
 		acceptCh: make(chan struct{}, 64),
 	}
 	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
@@ -263,6 +283,15 @@ func (f *omniLiveServer) serveConn(fc *omniLiveConn) {
 		_ = fc.conn.Close(websocket.StatusNormalClosure, "fake omni-live done") //nolint:errcheck // teardown
 	}()
 	behavior := omniLiveScenarioBehavior(f.scenario)
+	// qwen opens with a server-first session.created (§2); there is NO
+	// client "setup" frame on the DashScope wire, so the scenario's
+	// afterSetup script must hang off the session.updated handshake
+	// instead. Gemini keeps its byte-identical setup→setupComplete path.
+	if f.vendor == "qwen" {
+		if err := fc.sendLine(omniDSSessionCreatedLine()); err != nil {
+			return
+		}
+	}
 	for {
 		ctx, cancel := context.WithTimeout(context.Background(), omniEventWait*2)
 		mt, data, err := fc.conn.Read(ctx)
@@ -281,11 +310,19 @@ func (f *omniLiveServer) serveConn(fc *omniLiveConn) {
 		switch {
 		case omniLiveHasKey(m, "setup"):
 			fc.push(fc.setupCh, m)
-			_ = fc.sendLine(omniLiveSetupCompleteLine()) //nolint:errcheck // scripted sink
+			_ = fc.sendSetupComplete() //nolint:errcheck // scripted sink
 			if behavior.afterSetup != nil {
 				behavior.afterSetup(fc)
 			}
-		case omniLiveHasKey(m, "realtimeInput"):
+		case f.vendor == "qwen" && omniLiveHasKey(m, "type") && m["type"] == "session.update":
+			// §2 flow: session.updated follows the client's session.update,
+			// which is the qwen adapter's ready edge — drive the same
+			// proactive user-turn script Gemini fires on setupComplete.
+			_ = fc.sendLine(omniDSSessionUpdatedLine()) //nolint:errcheck // scripted sink
+			if behavior.afterSetup != nil {
+				behavior.afterSetup(fc)
+			}
+		case omniLiveHasKey(m, "realtimeInput"), f.vendor == "qwen" && omniLiveHasKey(m, "type") && m["type"] == "input_audio_buffer.append":
 			fc.push(fc.audioCh, m)
 			fc.mu.Lock()
 			fc.audioSeq++
@@ -294,7 +331,7 @@ func (f *omniLiveServer) serveConn(fc *omniLiveConn) {
 			if behavior.onAudio != nil {
 				behavior.onAudio(fc, seq)
 			}
-		case omniLiveHasKey(m, "clientContent"):
+		case omniLiveHasKey(m, "clientContent"), omniLiveHasKey(m, "conversation.item.create"):
 			fc.push(fc.contentCh, m)
 		case omniLiveHasKey(m, "toolResponse"):
 			fc.push(fc.toolCh, m)
@@ -327,6 +364,122 @@ func (f *omniLiveServer) connAt(t *testing.T, i int) *omniLiveConn {
 	}
 }
 
+// ---- frozen DashScope Realtime line builders (qwen parity double) ----
+// Every wire literal below is copied verbatim from the branch-05 frozen
+// fake (internal/voicechild/providers/fakedashscope_test.go), itself
+// pinned to docs/research/qwen-omni-realtime-wire.md. Nothing invented.
+// These map the SAME C-O1 semantic events as the Gemini builders above.
+
+const dsSessID = "sess-e2e-omni"
+
+func omniDSSessionObject() string {
+	return `"session":{"input_audio_format":"pcm","input_audio_transcription":{"model":"qwen3-asr-flash-realtime"},"id":"` + dsSessID +
+		`","object":"realtime.session","modalities":["text","audio"],"turn_detection":{"type":"server_vad","silence_duration_ms":800,"interrupt_response":true,"create_response":true,"threshold":0.5,"prefix_padding_ms":300},"model":"qwen3.8-omni-flash-realtime","voice":"Tina","output_audio_format":"pcm"}`
+}
+
+func omniDSSessionCreatedLine() string {
+	return `{"event_id":"event-e2e-created","type":"session.created",` + omniDSSessionObject() + `}`
+}
+func omniDSSessionUpdatedLine() string {
+	return `{"event_id":"event-e2e-updated","type":"session.updated",` + omniDSSessionObject() + `}`
+}
+func omniDSSpeechStartedLine() string { return `{"type":"input_audio_buffer.speech_started"}` }
+func omniDSSpeechStoppedLine() string { return `{"type":"input_audio_buffer.speech_stopped"}` }
+func omniDSCommittedLine() string     { return `{"type":"input_audio_buffer.committed"}` }
+func omniDSInterimLine(text string) string {
+	return fmt.Sprintf(`{"type":"conversation.item.input_audio_transcription.delta","item_id":"item-e2e-user","content_index":0,"text":%q,"stash":"","language":"en","emotion":"neutral"}`, text)
+}
+func omniDSUserTurnFinalLine(text string) string {
+	return fmt.Sprintf(`{"type":"conversation.item.input_audio_transcription.completed","item_id":"item-e2e-user","content_index":0,"transcript":%q}`, text)
+}
+func omniDSAudioDeltaLine(pcm []byte) string {
+	return fmt.Sprintf(`{"type":"response.audio.delta","response_id":"resp-e2e","item_id":"item-e2e-audio","output_index":0,"content_index":0,"delta":%q}`, base64.StdEncoding.EncodeToString(pcm))
+}
+func omniDSAssistantTranscriptLine(text string) string {
+	return fmt.Sprintf(`{"type":"response.audio_transcript.done","response_id":"resp-e2e","item_id":"item-e2e-audio","output_index":0,"content_index":0,"transcript":%q}`, text)
+}
+func omniDSResponseDoneLine() string { return `{"type":"response.done"}` }
+
+// sendScenarioLine sends one semantic scenario line in the conn's vendor
+// framing. Gemini lines pass through byte-identically; qwen lines are
+// translated to the frozen DashScope shape carrying the SAME C-O1 event
+// (turn_start / interim / turn_final / audio / assistant transcript /
+// interrupted / turn_complete), so the parity diff measures adapter
+// protocol-agnosticism rather than two identical vendor byte streams.
+func (c *omniLiveConn) sendScenarioLine(kind string, arg ...any) error {
+	if c.srv.vendor != "qwen" {
+		switch kind {
+		case "voiceActivity":
+			return c.sendLine(omniLiveVoiceActivityLine())
+		case "interim":
+			return c.sendLine(omniLiveInterimLine(arg[0].(string)))
+		case "userTurnFinal":
+			return c.sendLine(omniLiveUserTurnFinalLine(arg[0].(string)))
+		case "modelTurn":
+			return c.sendLine(omniLiveModelTurnLine(arg[0].([]byte)))
+		case "outputTranscription":
+			return c.sendLine(omniLiveOutputTranscriptionLine(arg[0].(string)))
+		case "interrupted":
+			return c.sendLine(omniLiveInterruptedLine())
+		case "modelTurnComplete":
+			return c.sendLine(omniLiveModelTurnCompleteLine())
+		case "goAway":
+			return c.sendLine(omniLiveGoAwayLine(arg[0].(string)))
+		case "resumptionUpdate":
+			return c.sendLine(omniLiveResumptionUpdateLine(arg[0].(string), arg[1].(bool)))
+		case "toolCall":
+			return c.sendLine(omniLiveToolCallLine(arg[0].(string), arg[1].(string)))
+		}
+	}
+	switch kind {
+	case "voiceActivity":
+		return c.sendLine(omniDSSpeechStartedLine())
+	case "interim":
+		return c.sendLine(omniDSInterimLine(arg[0].(string)))
+	case "userTurnFinal":
+		// qwen closes the user turn with speech_stopped + committed
+		// (which the adapter maps to type-only no-ops) and the
+		// transcription.completed (EventTurnFinal) that actually
+		// dispatches. Order frozen by the §5 VAD flow.
+		_ = c.sendLine(omniDSSpeechStoppedLine()) //nolint:errcheck // scripted sink
+		_ = c.sendLine(omniDSCommittedLine())     //nolint:errcheck // scripted sink
+		return c.sendLine(omniDSUserTurnFinalLine(arg[0].(string)))
+	case "modelTurn":
+		return c.sendLine(omniDSAudioDeltaLine(arg[0].([]byte)))
+	case "outputTranscription":
+		return c.sendLine(omniDSAssistantTranscriptLine(arg[0].(string)))
+	case "interrupted":
+		// qwen's barge-in is speech_started during an active response
+		// (§6 recipe): the adapter emits EventInterrupted exactly once
+		// when responding=true. No separate "interrupted" wire event.
+		return c.sendLine(omniDSSpeechStartedLine())
+	case "modelTurnComplete":
+		return c.sendLine(omniDSResponseDoneLine())
+	case "goAway":
+		// qwen has no goAway (Q-O5); the parity suite's goAway
+		// scenario is Gemini-only (S8), so this is unreachable.
+		return nil
+	case "resumptionUpdate":
+		return nil // qwen has no resumption token (Q-O5)
+	case "toolCall":
+		// qwen's tool-call wire shape is a function_call item; the
+		// parity suite's tool_call scenario is Gemini-only (S7).
+		return nil
+	}
+	return nil
+}
+
+// sendSetupComplete answers a client setup with the vendor's ready
+// handshake. qwen opens with session.created, then session.updated AFTER
+// it receives session.update from the client (the §2 flow); the read loop
+// below handles the latter. Gemini stays byte-identical.
+func (c *omniLiveConn) sendSetupComplete() error {
+	if c.srv.vendor == "qwen" {
+		return c.sendLine(omniDSSessionCreatedLine())
+	}
+	return c.sendLine(omniLiveSetupCompleteLine())
+}
+
 // omniLiveScenarioBehavior maps a scenario name to its script - the
 // copied branch-02 tables for the shared compositions, plus the
 // gate-added proactive-turn lane (afterSetup) the full-call scenarios
@@ -342,20 +495,20 @@ func omniLiveScenarioBehavior(scenario string) omniLiveBehavior {
 		return omniLiveBehavior{afterSetup: func(fc *omniLiveConn) {
 			// Full-call script: one hosted user turn (vad builders)
 			// then the model reply (audio_out builders).
-			_ = fc.sendLine(omniLiveVoiceActivityLine())                                //nolint:errcheck // scripted sink
-			_ = fc.sendLine(omniLiveInterimLine("hello"))                               //nolint:errcheck // scripted sink
-			_ = fc.sendLine(omniLiveUserTurnFinalLine("hello"))                         //nolint:errcheck // scripted sink
-			_ = fc.sendLine(omniLiveModelTurnLine(omniLiveTone(960)))                   //nolint:errcheck // scripted sink
-			_ = fc.sendLine(omniLiveModelTurnLine(omniLiveTone(960)))                   //nolint:errcheck // scripted sink
-			_ = fc.sendLine(omniLiveOutputTranscriptionLine(omniFakeLiveAssistantText)) //nolint:errcheck // scripted sink
-			_ = fc.sendLine(omniLiveModelTurnCompleteLine())                            //nolint:errcheck // scripted sink
+			_ = fc.sendScenarioLine("voiceActivity")                                  //nolint:errcheck // scripted sink
+			_ = fc.sendScenarioLine("interim", "hello")                               //nolint:errcheck // scripted sink
+			_ = fc.sendScenarioLine("userTurnFinal", "hello")                         //nolint:errcheck // scripted sink
+			_ = fc.sendScenarioLine("modelTurn", omniLiveTone(960))                   //nolint:errcheck // scripted sink
+			_ = fc.sendScenarioLine("modelTurn", omniLiveTone(960))                   //nolint:errcheck // scripted sink
+			_ = fc.sendScenarioLine("outputTranscription", omniFakeLiveAssistantText) //nolint:errcheck // scripted sink
+			_ = fc.sendScenarioLine("modelTurnComplete")                              //nolint:errcheck // scripted sink
 		}}
 
 	case omniLiveScenarioVADTurn:
 		return omniLiveBehavior{afterSetup: func(fc *omniLiveConn) {
-			_ = fc.sendLine(omniLiveVoiceActivityLine())        //nolint:errcheck // scripted sink
-			_ = fc.sendLine(omniLiveInterimLine("hello"))       //nolint:errcheck // scripted sink
-			_ = fc.sendLine(omniLiveUserTurnFinalLine("hello")) //nolint:errcheck // scripted sink
+			_ = fc.sendScenarioLine("voiceActivity")          //nolint:errcheck // scripted sink
+			_ = fc.sendScenarioLine("interim", "hello")       //nolint:errcheck // scripted sink
+			_ = fc.sendScenarioLine("userTurnFinal", "hello") //nolint:errcheck // scripted sink
 		}}
 
 	case omniLiveScenarioInterruptFu:

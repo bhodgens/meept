@@ -644,7 +644,7 @@ func runOmniScenarioWithPosture(t *testing.T, live *omniLiveServer) *omniDriver 
 // ---------------------------------------------------------------------------
 func TestOmniDualParity(t *testing.T) {
 	gemini := newOmniLiveServer(t, omniLiveScenarioVADTurn)
-	qwen := newOmniLiveServer(t, omniLiveScenarioVADTurn)
+	qwen := newOmniLiveServerVendor(t, omniLiveScenarioVADTurn, "qwen")
 
 	runLeg := func(t *testing.T, provider, model string, live *omniLiveServer) []string {
 		t.Helper()
@@ -663,14 +663,34 @@ func TestOmniDualParity(t *testing.T) {
 			d = runOmniScenario(t, gemini /*unused*/, live,
 				map[string]any{"omni_provider": provider, "omni_model": model}, nil)
 		}
-		// JOIN the leg + drive the scripted utterance (leaf 06/02 fix):
-		// the local splice's JoinTimeout self-reaps a call with no
-		// joined client (ErrNoClient -> rpc voice.local.end). The qwen
-		// boot is slower than the gemini one and got reaped MID-AWAIT
-		// (the S6 RED evidence: call ended 8ms after dispatch, reply
-		// cancelled). Joining keeps the call alive for the asserts.
-		d.client = dialLocalClient(t, d.openRes)
-		go d.client.speakMic()
+		// THE TWO SCRIPTS GO FIRST, before any mic work: runOmniScenario
+		// returns as soon as "talk loop armed" lands, but the fake's
+		// proactive vad_turn script has ALREADY pushed its hosted final
+		// (voiceActivity + interim + userTurnFinal) at setup, so the
+		// daemon's C-O7 auto router is classifying that turn RIGHT NOW
+		// against a 400 ms budget. Registering the "yes" verdict after
+		// ~1 s of mic writes (the S6 RED) lets that budget expire and
+		// fail-open to NATIVE — no prompt_dispatch, no reply, only
+		// [said heard] on the ring. S1 scripts immediately after open
+		// for exactly this reason; mirror it here.
+		d.s.Fake.Script(
+			omniClassifyPredicate(),
+			harness.TextResponse("yes"),
+		)
+		d.s.Fake.Script(
+			harness.IsExecutorRequest(),
+			harness.TextResponse("PARITY_REPLY_MARKER both vendors answered identically."),
+		)
+		// REUSE the client runOmniScenario already dialed + joined: the
+		// daemon's local client pair accepts EXACTLY ONE connection per
+		// socket (internal/voice/socket.go AudioPair.Accept — "one
+		// accepted connection per socket"). Dialing a second client here
+		// (the S6 RED) puts it in the unix listen backlog with no Accept
+		// and no reader, so its mic writes fill the kernel buffer and
+		// block forever — the 10m package timeout, NOT an event-ring
+		// race. runOmniScenario already started speakMic() for this
+		// client (its speaker is being drained), so only the utterance
+		// writes are needed here.
 		const rate = 16000
 		tone := make([]byte, rate*320/1000*2)
 		for i := 0; i < len(tone)/2; i++ {
@@ -688,24 +708,33 @@ func TestOmniDualParity(t *testing.T) {
 			}
 			time.Sleep(20 * time.Millisecond)
 		}
-		d.s.Fake.Script(
-			omniClassifyPredicate(),
-			harness.TextResponse("yes"),
-		)
-		d.s.Fake.Script(
-			harness.IsExecutorRequest(),
-			harness.TextResponse("PARITY_REPLY_MARKER both vendors answered identically."),
-		)
 		ring := newOmniEventRing(t, d.s, d.ccid)
 		ring.await("heard", 30*time.Second)
 		ring.await("prompt_dispatch", 30*time.Second)
 		rows := omniTranscript(t, d.s, d.ccid)
 		omniEndCall(t, d.s, d.ccid)
+		// Compare the C-O1-SEMANTIC transcript outcome: the hosted user
+		// final row and the DIRECTOR reply row (source omni-injected).
+		// The greeting/said line is intentionally EXCLUDED: it rides
+		// paraphrase inject, which A9/Q-O2 pins as ErrUnsupported on
+		// qwen — a vendor CAPABILITY difference, not a protocol-parity
+		// regression. Comparing every raw row (the S6 RED) asserted a
+		// false equivalence and failed on gemini's extra greeting row
+		// even when both legs dispatched identically. The two rows
+		// compared here are the ones the C-O1 sequence produces on
+		// BOTH adapters, so the diff still catches a real divergence
+		// (missing user final, missing reply, or wrong source).
 		var out []string
 		for _, r := range rows {
 			role, _ := r["role"].(string)
 			src, _ := r["source"].(string)
-			out = append(out, role+":"+src)
+			txt, _ := r["text"].(string)
+			if src == "" && role == "assistant" {
+				continue // scripted greeting/said line (vendor-capability gated)
+			}
+			if strings.Contains(txt, "PARITY_REPLY_MARKER") || role == "user" {
+				out = append(out, role+":"+src)
+			}
 		}
 		return out
 	}
