@@ -57,12 +57,17 @@ type swapIdleState struct {
 	lastRequest time.Time
 }
 
-// swapSessionBinding is one dispatch-time session→endpoint observation.
-// The endpoint key is the RUNTIME shape (llama-cpp:<host>:<port>) the
-// manager registers; erase resolution reuses TeardownBaseURL, which
+// swapSessionBinding is one dispatch-time session→(endpoint, model)
+// observation. The endpoint key is the RUNTIME shape (llama-cpp:<host>:<port>)
+// the manager registers; erase resolution reuses TeardownBaseURL, which
 // accepts both this and the resolver snapshot's host|credential shape.
+// modelID is the llama-swap model key the dispatch carried (already the
+// wire NAME→KEY-normalized shape the idle driver uses): teardown resolves
+// the /upstream/ erase target from it (issue #202) before any
+// first-registered fallback. Empty when the feed carried no model.
 type swapSessionBinding struct {
 	endpointKey string
+	modelID     string
 	at          time.Time
 }
 
@@ -95,17 +100,22 @@ func (m *RuntimeManager) swapDispatchTTLLocked(endpointKey string) (time.Duratio
 		ids = append(ids, id)
 	}
 	sort.Strings(ids)
+	ttl := time.Duration(0)
 	for _, id := range ids {
 		cfg := m.configs[id]
 		if cfg == nil || cfg.EndpointKey != endpointKey {
 			continue
 		}
 		if cfg.SwapGlobalTTL > 0 {
-			return time.Duration(cfg.SwapGlobalTTL) * time.Second, true
+			ttl = time.Duration(cfg.SwapGlobalTTL) * time.Second
 		}
 		break
 	}
-	return 0, false
+	// Swap-ness is the registration fact (RegisterSwapEndpoint); the TTL
+	// only arms the idle driver. A swap endpoint with no TTL (0 = never
+	// unload) is still a live dispatch target — the issue-#202 session→
+	// model teardown mapping must record against it too.
+	return ttl, true
 }
 
 // observeSwapDispatch is the dispatch-time feed for BOTH consumers. Called
@@ -183,7 +193,19 @@ func (m *RuntimeManager) observeSwapDispatch(sessionID, taskID, modelID, baseURL
 		if m.swapDispatchSess == nil {
 			m.swapDispatchSess = make(map[string]swapSessionBinding)
 		}
-		b := swapSessionBinding{endpointKey: endpointKey, at: now}
+		// The dispatch feed carries the WIRE NAME (cfg.ModelID = the
+		// models.json5 "name:" field, e.g. "LFM2.5-8B-A1B-Q4_K_M.gguf");
+		// the registry, teardown targeting, and the idle driver all key on
+		// the llama-swap KEY (e.g. "lfm-8b-q4"). Translate under m.mu via
+		// the registered name->key identity map; an unknown name (no
+		// mapping registered) is stored verbatim — pre-registration races
+		// degrade to the legacy teardown order, never mis-target.
+		if keyByID := m.swapModelNames[endpointKey]; keyByID != nil {
+			if key, ok := keyByID[modelID]; ok && key != "" {
+				modelID = key
+			}
+		}
+		b := swapSessionBinding{endpointKey: endpointKey, modelID: modelID, at: now}
 		if sessionID != "" {
 			m.swapDispatchSess[sessionID] = b
 		}
@@ -355,6 +377,26 @@ func (m *RuntimeManager) SwapDispatchEndpointForSession(sessionID string) (strin
 		return key, true
 	}
 	return "", false
+}
+
+// swapDispatchModelForSession resolves the session's dispatch-time model id
+// (issue #202): the erase target the session ACTUALLY served against, ""
+// when the registry has no binding, the bound endpoint is no longer a live
+// registered runtime, or the dispatch feed carried no model id. Same
+// lock/live-gate posture as swapDispatchEndpoint: swapDispatchMu for the
+// map read (released before m.mu), EndpointBaseURLForEndpoint for the
+// live-endpoint gate (takes m.mu, never held under swapDispatchMu).
+func (m *RuntimeManager) swapDispatchModelForSession(sessionID string) string {
+	m.swapDispatchMu.Lock()
+	b, ok := m.swapDispatchSess[sessionID]
+	m.swapDispatchMu.Unlock()
+	if !ok || b.modelID == "" {
+		return ""
+	}
+	if _, ok := m.EndpointBaseURLForEndpoint(b.endpointKey); !ok {
+		return ""
+	}
+	return b.modelID
 }
 
 // swapDispatchAdapter is the fallback TeardownAdapter consulted when the

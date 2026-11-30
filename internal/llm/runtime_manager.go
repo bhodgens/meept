@@ -1011,7 +1011,7 @@ func (m *RuntimeManager) StopProvider(ctx context.Context, providerID string) er
 	isSwap := m.IsSwapEndpoint(endpointKey)
 	swapModel := ""
 	if isSwap {
-		swapModel = m.swapModelTargetLocked(endpointKey)
+		swapModel = m.swapModelTargetLocked(endpointKey, "")
 	}
 	ep, ok := m.endpoints[endpointKey]
 	m.mu.Unlock()
