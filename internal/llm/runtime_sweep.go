@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -1069,13 +1070,45 @@ const (
 	swapSweepPortMax = 5899
 )
 
+// swapSweepPIDFileOverride carries the daemon-injected pid-file path. The
+// daemon's llama-swap registration writes the proxy pid via
+// config.MeeptPath("run", "llama-swap.pid") — a path internal/llm cannot
+// compose itself (it cannot import internal/config: cycle). At
+// registration the daemon calls SetSwapOrphanSweepPIDFile, and the sweep
+// reads the injected path; unset, the composed default below keeps the
+// pre-injection behavior byte-identical.
+var (
+	swapSweepPIDFileMu       sync.Mutex
+	swapSweepPIDFileOverride string
+)
+
+// SetSwapOrphanSweepPIDFile injects the llama-swap pid-file path the widened
+// orphan sweep consults. The daemon's RegisterLlamaSwapEndpoint calls it once
+// at registration with the SAME path it writes the pid to, so the sweep reads
+// the one file the spawn maintains instead of a second composed literal.
+// Nil-safe: an empty path clears the override and restores the composed
+// default.
+func SetSwapOrphanSweepPIDFile(path string) {
+	swapSweepPIDFileMu.Lock()
+	defer swapSweepPIDFileMu.Unlock()
+	swapSweepPIDFileOverride = path
+}
+
 // SwapOrphanSweepPIDFile is the pid file path the widened sweep consults.
 // The daemon's llama-swap registration writes its proxy pid exactly here
-// (internal/daemon/llamaswap_registration.go), so the sweep reads the same
-// file the spawn maintains. internal/llm cannot import internal/config
-// (import cycle via the daemon graph), so the path is composed with os.UserHomeDir
-// semantics matching config.MeeptPath: $MEEPT_HOME else ~/.meept.
+// (injected via SetSwapOrphanSweepPIDFile at RegisterLlamaSwapEndpoint).
+// Before injection (or when cleared) the path is composed with
+// os.UserHomeDir semantics matching config.MeeptPath: $MEEPT_HOME else
+// ~/.meept — internal/llm cannot import internal/config (import cycle via
+// the daemon graph).
 func SwapOrphanSweepPIDFile() string {
+	swapSweepPIDFileMu.Lock()
+	if p := swapSweepPIDFileOverride; p != "" {
+		swapSweepPIDFileMu.Unlock()
+		return p
+	}
+	swapSweepPIDFileMu.Unlock()
+
 	base := os.Getenv("MEEPT_HOME")
 	if base == "" {
 		home, err := os.UserHomeDir()
