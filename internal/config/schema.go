@@ -6372,6 +6372,13 @@ type VoiceConfig struct {
 	// recording below. One-field sub-block today; additive growth
 	// (inspection retention, format knobs) lands here.
 	Hosted VoiceHostedConfig `json:"hosted" toml:"hosted"`
+	// Haru is the local speech.cpp leg block (plan 20261129-haru-voice-leg
+	// CH1; additive, zero-value = leg absent). Defaults apply ONLY when
+	// Haru.Enabled at the load boundary (NormalizeVoiceAcousticDefaults);
+	// a disabled/absent block stays zero-value so old configs are
+	// byte-identical. Per-employee opt-out/in: employee_leg rows carry
+	// haru (tri-state).
+	Haru VoiceHaruConfig `json:"haru" toml:"haru"`
 }
 
 // VoiceHostedConfig holds the hosted voice leg sub-block
@@ -6381,10 +6388,121 @@ type VoiceHostedConfig struct {
 	// RecordAudio retains the hosted leg's raw call audio as .raw
 	// files (the omni-leg recorder tee child-side). Default FALSE
 	// (opt-in retention): text transcripts (C-O9) stay unconditional
+	// (opt-in retention): text transcripts (C-O9) stay unconditional
 	// and are the retention story by default; this gates AUDIO FILES
 	// ONLY, never transcript rows. The resolved per-employee value
 	// rides the keys line as omni_record_audio.
 	RecordAudio bool `json:"record_audio" toml:"record_audio"`
+}
+
+// VoiceHaruConfig is the [voice] haru block (plan 20261129-haru-voice-leg,
+// master.md CH1): the local speech.cpp Haru leg's spawn + session knobs.
+// ADDITIVE, zero-value = leg absent (old configs byte-identical): the
+// defaults below materialize ONLY when Enabled, at the load boundary
+// (NormalizeVoiceAcousticDefaults, the schema.go:6462 normalize-pass
+// pattern). Owner: 01-config-schema.md; consumers: 04-child-leg.md,
+// 05-daemon-wiring.md, 06-tui-docs.md.
+type VoiceHaruConfig struct {
+	// Enabled switches the haru leg on. Default FALSE (opt-in, the
+	// additive-knob convention); the frozen defaults (base_port 8100,
+	// max_instances 1, temperature 0.6, max_seconds 600,
+	// max_duck_frames 130, inject_mode "speaker_mix", card.language
+	// "en") apply ONLY in the normalization pass when this flag is
+	// true — a disabled or absent block stays zero-value so the daemon
+	// wiring never sees a phantom port.
+	Enabled bool `json:"enabled"       toml:"enabled"`
+	// BinaryPath is the speech.cpp binary; default "speech" (resolved
+	// on PATH at spawn; leaf 03 owns the spawn path).
+	BinaryPath string `json:"binary_path"   toml:"binary_path"` // speech.cpp binary; default "speech"
+	// ModelPath is the GGUF model path; REQUIRED when Enabled (leaf 03
+	// refuses the spawn without it).
+	ModelPath string `json:"model_path"    toml:"model_path"` // GGUF path; REQUIRED when Enabled
+	// VoiceRef is the clone reference wav (24k mono s16) the speech.cpp
+	// session dials with (--add-voice me=<wav>; CH3 SessionConfig).
+	VoiceRef string `json:"voice_ref"     toml:"voice_ref"` // clone reference wav (24k mono s16)
+	// BasePort is the first instance port; default 8100 — chosen to
+	// AVOID 8091 (RumbleLoopbackAddr), the legacy Rumble loopback the
+	// daemon may already hold.
+	BasePort int `json:"base_port"     toml:"base_port"` // first instance port; default 8100 (AVOIDS 8091 = RumbleLoopbackAddr)
+	// MaxInstances caps the engine pool; default 1. RAM math (spike 00):
+	// ~10.2 GB RSS EACH — raising this is a host-capacity decision.
+	MaxInstances int `json:"max_instances" toml:"max_instances"` // default 1; RAM math: ~10.2 GB RSS each (spike 00)
+	// Temperature is the serve-level flag; spike value 0.6 (the cold
+	// default renders 100% silence — never leave it unset at spawn).
+	Temperature float64 `json:"temperature"   toml:"temperature"` // serve-level flag; spike: 0.6 (cold default = 100% silence)
+	// MaxSeconds is the per-instance session cap; default 600 (KV cache
+	// growth on long calls; leaf 03 recycles the instance at the cap).
+	MaxSeconds int `json:"max_seconds"   toml:"max_seconds"` // per-instance session cap; default 600 (KV growth)
+	// MaxDuckFrames is the hard cap on consecutive ducked (zero-fed)
+	// frames; default 130 (spike: >=130 causes repetition loops — the
+	// cap is a correctness bound, not a tuning knob).
+	MaxDuckFrames int `json:"max_duck_frames" toml:"max_duck_frames"` // default 130 (spike: >=130 causes repetition loops)
+	// InjectMode selects how say-audio enters the output lane:
+	// "speaker_mix" (default, PROVEN in spike 00) | "user_stream"
+	// (react-not-relay; kept for research, NOT the shipped posture).
+	InjectMode string `json:"inject_mode"   toml:"inject_mode"` // "speaker_mix" (default, PROVEN) | "user_stream" (react-not-relay, kept for research)
+	// Card is the persona card the session starts with (CH3
+	// SessionConfig.Card compact JSON).
+	Card HaruCardConfig `json:"card"          toml:"card"`
+}
+
+// HaruCardConfig is the voice.haru.card block (CH1): the persona card
+// fields compacted into the session start JSON. Language is REQUIRED by
+// speech.cpp cards (default "en" at normalization when Enabled).
+type HaruCardConfig struct {
+	Name        string `json:"name"          toml:"name"`
+	Persona     string `json:"persona"       toml:"persona"`
+	Language    string `json:"language"      toml:"language"`    // REQUIRED by speech.cpp cards; default "en"
+	Backchannel string `json:"backchannel"   toml:"backchannel"` // low|mid|high
+	// EopBias is the end-of-pass bias; spike OQ3: +0.5 best.
+	EopBias float64 `json:"eop_bias"      toml:"eop_bias"` // spike OQ3: +0.5 best
+}
+
+// Haru defaults (CH1, frozen by spike 00): applied at the load boundary
+// ONLY when voice.haru.enabled is true (NormalizeVoiceAcousticDefaults).
+// Exported so leaf 03's engine pool and leaf 05's wiring can fall back to
+// the same frozen numbers for hand-built configs.
+const (
+	// DefaultHaruBasePort avoids 8091 = RumbleLoopbackAddr.
+	DefaultHaruBasePort = 8100
+	// DefaultHaruMaxInstances: ~10.2 GB RSS each (spike 00).
+	DefaultHaruMaxInstances = 1
+	// DefaultHaruTemperature: the cold default = 100% silence (spike).
+	DefaultHaruTemperature = 0.6
+	// DefaultHaruMaxSeconds: per-instance KV-growth cap.
+	DefaultHaruMaxSeconds = 600
+	// DefaultHaruMaxDuckFrames: >=130 causes repetition loops (spike).
+	DefaultHaruMaxDuckFrames = 130
+	// HaruInjectModeSpeakerMix is the PROVEN inject mode (spike 00).
+	HaruInjectModeSpeakerMix = "speaker_mix"
+	// DefaultHaruCardLanguage: REQUIRED by speech.cpp cards.
+	DefaultHaruCardLanguage = "en"
+)
+
+// MarshalJSON renders the card with EMPTY values OMITTED so a zero-value
+// haru block marshals with NO card content (zero-value = leg absent, CH1):
+// the defaults write-out never materializes "persona"/"backchannel"/
+// "eop_bias" keys for a non-user (the TestVoiceHaruZeroValueJSONShape
+// shape guard). A partially set card emits only its set fields — 0 is the
+// neutral EopBias and "" the neutral string, so nothing real is lost.
+func (c HaruCardConfig) MarshalJSON() ([]byte, error) {
+	m := make(map[string]any, 5)
+	if c.Name != "" {
+		m["name"] = c.Name
+	}
+	if c.Persona != "" {
+		m["persona"] = c.Persona
+	}
+	if c.Language != "" {
+		m["language"] = c.Language
+	}
+	if c.Backchannel != "" {
+		m["backchannel"] = c.Backchannel
+	}
+	if c.EopBias != 0 {
+		m["eop_bias"] = c.EopBias
+	}
+	return json.Marshal(m)
 }
 
 // DefaultUnapprovedCallerAllowedTools is the [voice]
@@ -6500,6 +6618,35 @@ func NormalizeVoiceAcousticDefaults(v *VoiceConfig) {
 		if e.SilenceHangupAfterSeconds != nil && *e.SilenceHangupAfterSeconds < 0 {
 			zero := 0
 			e.SilenceHangupAfterSeconds = &zero
+		}
+	}
+	// Haru frozen defaults (plan 20261129-haru-voice-leg CH1): applied
+	// ONLY when voice.haru.enabled is true — a disabled or absent block
+	// stays zero-value (the leg is absent; old configs byte-identical,
+	// no phantom port for the daemon wiring). This pass is the plan's
+	// cited schema.go:6462 normalize pattern: it rides the existing
+	// load-boundary sweep on every Load path.
+	if v.Haru.Enabled {
+		if v.Haru.BasePort <= 0 {
+			v.Haru.BasePort = DefaultHaruBasePort
+		}
+		if v.Haru.MaxInstances <= 0 {
+			v.Haru.MaxInstances = DefaultHaruMaxInstances
+		}
+		if v.Haru.Temperature <= 0 {
+			v.Haru.Temperature = DefaultHaruTemperature
+		}
+		if v.Haru.MaxSeconds <= 0 {
+			v.Haru.MaxSeconds = DefaultHaruMaxSeconds
+		}
+		if v.Haru.MaxDuckFrames <= 0 {
+			v.Haru.MaxDuckFrames = DefaultHaruMaxDuckFrames
+		}
+		if v.Haru.InjectMode == "" {
+			v.Haru.InjectMode = HaruInjectModeSpeakerMix
+		}
+		if v.Haru.Card.Language == "" {
+			v.Haru.Card.Language = DefaultHaruCardLanguage
 		}
 	}
 }
@@ -6770,6 +6917,12 @@ type EmployeeLegConfig struct {
 	// (ValidateVoiceOmni); resolved by voice.ResolveAudioRetention
 	// (the ResolveProfile row-precedence shape).
 	VoiceAudioRetention string `json:"voice_audio_retention" toml:"voice_audio_retention"`
+	// Haru is this employee's haru-leg tri-state override (plan
+	// 20261129-haru-voice-leg CH1): nil = inherit voice.haru.enabled;
+	// true/false = this employee's override. Pointer because JSON5
+	// cannot distinguish "absent" from false on a plain bool
+	// (FreshSession precedent, schema.go EmployeeLegConfig).
+	Haru *bool `json:"haru" toml:"haru"`
 }
 
 // ContactConfig configures the employee contact chain ([contact],

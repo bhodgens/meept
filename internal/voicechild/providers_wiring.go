@@ -189,6 +189,19 @@ type keysWire struct {
 	OmniInjectMode        string `json:"omni_inject_mode,omitempty"`
 	OmniSystemInstruction string `json:"omni_system_instruction,omitempty"`
 	OmniRecordAudio       bool   `json:"omni_record_audio,omitempty"`
+	// ---- local haru leg selectors (plan 20261129-haru-voice-leg CH2,
+	// ADDITIVE + OMITEMPTY) ----
+	// All six mirror the daemon keysWire haru_* tags BYTE-EXACT; absent
+	// on an old daemon line decodes zero = the cascade leg (the O1
+	// byte-identity posture, the omni block above). Mirrored on
+	// KeysFrame with the same tags (keys.go, landed by leaf 01); the
+	// carry-forward rides the handleKeysFrame decode seam.
+	HaruAddr          string  `json:"haru_addr,omitempty"`
+	HaruVoiceRef      string  `json:"haru_voice_ref,omitempty"`
+	HaruCard          string  `json:"haru_card,omitempty"`
+	HaruTemperature   float64 `json:"haru_temperature,omitempty"`
+	HaruMaxDuckFrames int     `json:"haru_max_duck_frames,omitempty"`
+	HaruInjectMode    string  `json:"haru_inject_mode,omitempty"`
 }
 
 // handleKeysFrame decodes one raw keys line into the redacting KeysFrame
@@ -285,6 +298,15 @@ func (c *Child) handleKeysFrame(line string) error {
 		OmniInjectMode:        w.OmniInjectMode,
 		OmniSystemInstruction: w.OmniSystemInstruction,
 		OmniRecordAudio:       w.OmniRecordAudio,
+		// Haru leg selectors (CH2): absent-on-wire = zero = cascade leg.
+		// The leg switch (haru_leg.go, leaf 04) consumes HaruAddr off
+		// the applied frame at the keys hook; resolution is child-side.
+		HaruAddr:          w.HaruAddr,
+		HaruVoiceRef:      w.HaruVoiceRef,
+		HaruCard:          w.HaruCard,
+		HaruTemperature:   w.HaruTemperature,
+		HaruMaxDuckFrames: w.HaruMaxDuckFrames,
+		HaruInjectMode:    w.HaruInjectMode,
 	})
 }
 

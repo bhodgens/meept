@@ -202,6 +202,23 @@ func haruCardString(t *testing.T, h reflect.Value, field string) string {
 	return f.String()
 }
 
+// haruCardFloat reads a float64 field off the decoded Card block (CH1:
+// EopBias lives in HaruCardConfig, not the top-level haru block).
+func haruCardFloat(t *testing.T, h reflect.Value, field string) float64 {
+	t.Helper()
+	c := h.FieldByName("Card")
+	if !c.IsValid() {
+		t.Error("missing symbol VoiceHaruConfig.Card (CH1)")
+		return -1
+	}
+	f := c.FieldByName(field)
+	if !f.IsValid() || f.Kind() != reflect.Float64 {
+		t.Errorf("missing symbol HaruCardConfig.%s (CH1)", field)
+		return -1
+	}
+	return f.Float()
+}
+
 // TestVoiceHaruZeroValueAbsent: Given a config with no haru block, When
 // decoded, Then Haru.Enabled=false and every selector is zero-value (the
 // leg is absent; old configs byte-identical, CH1 additive posture).
@@ -300,7 +317,7 @@ func TestVoiceHaruExplicitBlockDecodes(t *testing.T) {
 	if haruCardString(t, h, "Backchannel") != "mid" {
 		t.Errorf("haru.card.backchannel = %q, want mid", haruCardString(t, h, "Backchannel"))
 	}
-	if got := haruFloat(t, h, "EopBias"); got != 0.5 {
+	if got := haruCardFloat(t, h, "EopBias"); got != 0.5 {
 		t.Errorf("haru.card.eop_bias = %v, want 0.5", got)
 	}
 }
