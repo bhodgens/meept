@@ -284,6 +284,13 @@ type VoiceWiring struct {
 	// construction value so pre-leaf readers never race the swap).
 	cfgMu   sync.RWMutex
 	cfgLive *config.VoiceConfig
+	// gateSnapshots holds the ONE live [voice] snapshot resolved per armed
+	// call at call setup, keyed by call_control_id. The stream gate (which
+	// has no ctx arg), the supervisor Check and the turn runner ALL read
+	// this SAME recorded value, so a daemon.reloaded toggle can never
+	// leave them disagreeing for a live call. Dropped on release.
+	gateMu        sync.RWMutex
+	gateSnapshots map[string]callGateSnapshot
 	// sessions resolves the session_id/conversation_id pair for
 	// sessionFor's handle (bughunt 2026-11-19 wave 4). Nil on hand-built
 	// test wirings: the handle keeps the legacy sid/sid shape.
@@ -313,6 +320,79 @@ type VoiceWiring struct {
 	// slot reads nil and OnInbound does no reply handling (the inert
 	// posture every pre-04/02 test pins).
 	replySlot *consentReplySlot
+}
+
+// callGateSnapshot is the ONE resolved [voice] snapshot per live call. It is
+// taken from currentVoiceCfg at call setup and stamped on the loop ctx, so
+// the stream gate (streamEnabledForCall), the connected-utterance gate, the
+// supervisor Check and the turn runner (streamEnabledForTurn) all agree for
+// the life of that call. A daemon.reloaded toggle applies to the NEXT call
+// setup; re-planning a live call's audio never flips its gate mid-call.
+//
+// P1 posture (plan master.md:384): supervisorEnabled=true makes streaming
+// INERT regardless of streamReply; it is the single disqualifier shared by
+// every consumer below.
+type callGateSnapshot struct {
+	supervisorEnabled bool
+	streamReplyOn     bool // nil StreamReply resolves ON (CT4)
+}
+
+// streamEnabled reports the CT5 stream gate for this snapshot (P1: the
+// supervisor disqualifier wins over stream_reply).
+func (s callGateSnapshot) streamEnabled() bool {
+	return s.streamReplyOn && !s.supervisorEnabled
+}
+
+// callGateSnapshotCtx carries the resolved snapshot on a per-call loop ctx.
+// A dedicated struct key (SA1029 pattern); the zero value (no stamp) resolves
+// to the frozen boot snapshot so hand-built and pre-wiring callers stay
+// byte-identical.
+type callGateSnapshotCtxKey struct{}
+
+func withCallGateSnapshot(ctx context.Context, s callGateSnapshot) context.Context {
+	return context.WithValue(ctx, callGateSnapshotCtxKey{}, s)
+}
+
+func callGateSnapshotFrom(ctx context.Context) (callGateSnapshot, bool) {
+	if ctx == nil {
+		return callGateSnapshot{}, false
+	}
+	s, ok := ctx.Value(callGateSnapshotCtxKey{}).(callGateSnapshot)
+	return s, ok
+}
+
+// liveAwareSupervisor resolves the C6 gate against the SAME per-call
+// snapshot the stream gate and turn runner use. The inner supervisor is
+// constructed always-ENABLED when a chatter exists; Check consults the
+// snapshot stamped on ctx by the talk loop (which inherits the call's loop
+// ctx), and returns the documented allow-all "disabled" verdict on an OFF
+// snapshot. This keeps P1 agreement without editing internal/voice (the
+// frozen supervisor has no live setter).
+type liveAwareSupervisor struct {
+	inner voice.Supervisor
+	w     *VoiceWiring
+}
+
+func (s *liveAwareSupervisor) Check(ctx context.Context, callID, sentence string) (voice.Verdict, error) {
+	// Prefer the snapshot stamped on ctx (the ordinary talk-loop path). If
+	// a caller hands us a bare ctx, resolve by callID from the recorded
+	// per-call snapshot instead — Check always carries the call id, so the
+	// gate can never fall back to a different config generation than the
+	// turn runner. Only the truly-unrecorded path (tests / hand-built
+	// wirings) consults the current live snapshot.
+	snap, ok := callGateSnapshotFrom(ctx)
+	if !ok && s != nil && s.w != nil && callID != "" {
+		snap, ok = s.w.snapshotForCall(callID), true
+	}
+	if ok && !snap.supervisorEnabled {
+		return voice.Verdict{Sentence: sentence, Allowed: true, Reason: "disabled"}, nil
+	}
+	if s == nil || s.inner == nil {
+		// No chatter was resolvable at wiring (the documented INERT
+		// posture): allow every sentence, never panic.
+		return voice.Verdict{Sentence: sentence, Allowed: true, Reason: "disabled"}, nil
+	}
+	return s.inner.Check(ctx, callID, sentence)
 }
 
 // WireVoiceDeps carries the components WireVoice captures. All pointer
@@ -724,8 +804,16 @@ func WireVoice(ctx context.Context, deps WireVoiceDeps) (*VoiceWiring, error) {
 		}
 	}
 	if chatter != nil {
+		// LIVE SUPERVISOR GATE (bughunt: supervisor/stream-gate snapshot
+		// disagreement): the inner supervisor is built ALWAYS enabled when a
+		// chatter exists. Enable/disable is NOT frozen here — it is decided
+		// per call by liveAwareSupervisor from the SAME [voice] snapshot the
+		// stream gate and turn runner read. The old shape froze cfg.Enabled
+		// at construction, so a daemon.reloaded toggle moved the gate while
+		// Check stayed on the boot verdict (a live OFF left facts unchecked;
+		// a live ON kept checking a gate the operator had turned off).
 		supervisor = voice.NewSupervisor(voice.SupervisorConfig{
-			Enabled:      cfg.SupervisorEnabled,
+			Enabled:      true, // enable/disable governed by the live-aware wrapper below
 			Timeout:      time.Duration(cfg.SupervisorTimeoutMs) * time.Millisecond,
 			FallbackLine: "I cannot confirm that yet.",
 		}, chatter, vlog.With("sub", "supervisor"))
@@ -783,16 +871,19 @@ func WireVoice(ctx context.Context, deps WireVoiceDeps) (*VoiceWiring, error) {
 	}
 
 	w := &VoiceWiring{
-		Manager:             manager,
-		Registry:            registry,
-		Dialer:              dialer,
-		Binding:             employee.Binding,
-		ChildProc:           child,
-		TextServer:          textServer,
-		Employee:            employee,
+		Manager:    manager,
+		Registry:   registry,
+		Dialer:     dialer,
+		Binding:    employee.Binding,
+		ChildProc:  child,
+		TextServer: textServer,
+		Employee:   employee,
+		// LIVE SUPERVISOR ENABLEMENT (leaf 06/01 merge fix): resolved
+		// post-construction below (the literal cannot reference w).
 		supervisor:          supervisor,
 		loops:               make(map[string]*voice.TalkLoop),
 		loopCancels:         make(map[string]context.CancelFunc),
+		gateSnapshots:       make(map[string]callGateSnapshot),
 		omniTools:           templateRegistry(deps.Template),
 		omniDedupeMu:        sync.Mutex{},
 		omniBindingSuppress: make(map[string]int),
@@ -818,6 +909,7 @@ func WireVoice(ctx context.Context, deps WireVoiceDeps) (*VoiceWiring, error) {
 			Logger:             vlog.With("sub", "voice-plain"),
 		},
 	}
+	w.supervisor = &liveAwareSupervisor{inner: w.supervisor, w: w}
 	// Arm the runner's live stream_reply resolver against w's LIVE [voice]
 	// snapshot (the same currentVoiceCfg the keys frame / clip identity /
 	// lane pools read). An operator toggle via daemon.reloaded reaches the
@@ -1269,6 +1361,13 @@ func (w *VoiceWiring) routeFrame(f voice.Frame) {
 				clipIdent = &voice.ClipIdentity{Vendor: tid.Vendor, Model: tid.Model, Voice: tid.Voice, RefHash: tid.RefHash}
 			}
 		}
+		// ONE live [voice] snapshot per call (bughunt: supervisor/stream
+		// gate disagreement). Recorded once here from currentVoiceCfg and
+		// stamped on the loop ctx below; the CT5/CT7 gates, the supervisor
+		// Check and the turn runner all read this SAME value for the life
+		// of the call. A daemon.reloaded toggle applies to the NEXT call.
+		gateSnap := w.resolveGateSnapshot()
+		w.recordGateSnapshot(f.CallID, gateSnap)
 		var holdPrompt func(voice.Instance, func()) bool
 		var turnState func(ccid string, seq uint64, kind string)
 		suppressGreeting := false
@@ -1439,7 +1538,7 @@ func (w *VoiceWiring) routeFrame(f voice.Frame) {
 			// takes effect on the next call setup without a restart. The
 			// P1 posture is unchanged — supervisor on still forces the
 			// per-sentence path.
-			ConnectSentences: w.connectSentencesForCall(),
+			ConnectSentences: w.connectSentencesForCall(f.CallID),
 			// FragmentClarify: speak this line instead of coldly running
 			// the LLM turn when the caller trailed off into an unfinished
 			// fragment (dispatched after fragment_confirm_ms with no
@@ -1496,6 +1595,10 @@ func (w *VoiceWiring) routeFrame(f voice.Frame) {
 		}
 		w.loops[f.CallID] = loop
 		loopCtx, loopCancel := context.WithCancel(w.loopContext(f.CallID))
+		// Stamp the ONE resolved gate snapshot on the loop ctx. Every turn
+		// (turnCtx derives from it) and every supervisor Check reads it, so
+		// gate/runner/supervisor agree for the life of this call.
+		loopCtx = withCallGateSnapshot(loopCtx, gateSnap)
 		w.loopCancels[f.CallID] = loopCancel
 		w.loopsMu.Unlock()
 		if coord != nil {
@@ -1680,22 +1783,59 @@ func (w *VoiceWiring) routeFrame(f voice.Frame) {
 	}
 }
 
-// streamEnabledForCall is the CT5 streaming gate (matrix P1). It reads the
-// LIVE [voice] snapshot so daemon.reloaded toggles take effect on the next
-// call without a restart. The supervisor disqualifier is DELIBERATE and
-// frozen (plan master.md:384): supervisor_enabled=true → stream inert,
-// regardless of stream_reply. nil StreamReply resolves ON (CT4).
-func (w *VoiceWiring) streamEnabledForCall(_ voice.Instance) bool {
+// resolveGateSnapshot is the ONE [voice] snapshot resolution per call. It is
+// called once at call setup and recorded on w.gateSnapshots; the stream gate,
+// connected-utterance gate, supervisor Check and turn runner all read THAT
+// record for the life of the call. A daemon.reloaded toggle therefore takes
+// effect on the NEXT call, never mid-call — and the four consumers can never
+// disagree about a live call's supervisor/stream posture.
+func (w *VoiceWiring) resolveGateSnapshot() callGateSnapshot {
 	vcfg := w.currentVoiceCfg()
-	on := vcfg.StreamReply == nil || *vcfg.StreamReply
-	return on && !vcfg.SupervisorEnabled
+	return callGateSnapshot{
+		supervisorEnabled: vcfg.SupervisorEnabled,
+		streamReplyOn:     vcfg.StreamReply == nil || *vcfg.StreamReply,
+	}
+}
+
+// recordGateSnapshot stores the resolved snapshot under ccid at call setup.
+func (w *VoiceWiring) recordGateSnapshot(ccid string, snap callGateSnapshot) {
+	w.gateMu.Lock()
+	if w.gateSnapshots == nil {
+		w.gateSnapshots = make(map[string]callGateSnapshot)
+	}
+	w.gateSnapshots[ccid] = snap
+	w.gateMu.Unlock()
+}
+
+// snapshotForCall returns the recorded snapshot for a live call. A miss
+// (hand-built wirings that never armed a loop, or a test calling the gate
+// directly) falls back to resolving the CURRENT live snapshot, which keeps
+// the existing gate-reload tests byte-identical while production always
+// goes through the recorded value.
+func (w *VoiceWiring) snapshotForCall(ccid string) callGateSnapshot {
+	w.gateMu.RLock()
+	snap, ok := w.gateSnapshots[ccid]
+	w.gateMu.RUnlock()
+	if !ok {
+		return w.resolveGateSnapshot()
+	}
+	return snap
+}
+
+// streamEnabledForCall is the CT5 streaming gate (matrix P1). It reads the
+// per-call resolved [voice] snapshot recorded at call setup from the LIVE
+// config, so a daemon.reloaded toggle takes effect on the next call. The
+// supervisor disqualifier is DELIBERATE and shared (plan master.md:384):
+// supervisor_enabled=true → stream inert, regardless of stream_reply.
+func (w *VoiceWiring) streamEnabledForCall(call voice.Instance) bool {
+	return w.snapshotForCall(call.CallControlID).streamEnabled()
 }
 
 // connectSentencesForCall is the CT7 connected-utterance gate: a reply is
-// ONE utterance only while the supervisor is OFF. Also live-reload driven;
-// supervisor on still forces the per-sentence path (P1).
-func (w *VoiceWiring) connectSentencesForCall() bool {
-	return !w.currentVoiceCfg().SupervisorEnabled
+// ONE utterance only while the supervisor is OFF. Reads the same per-call
+// snapshot as the stream gate; supervisor on forces the per-sentence path.
+func (w *VoiceWiring) connectSentencesForCall(ccid string) bool {
+	return !w.snapshotForCall(ccid).supervisorEnabled
 }
 
 // sessionFor resolves the bound meept session for a call. The binding owns
@@ -1963,6 +2103,12 @@ func (w *VoiceWiring) releaseCall(ccid string, outcome voice.Outcome) {
 	// dies with the call (the registry sink itself is unregistered by
 	// Binding.OnCallEnd).
 	w.dropOmniDedupe(ccid)
+	// Gate snapshot (bughunt: supervisor/stream-gate agreement): drop the
+	// per-call [voice] snapshot with the call so a recycled ccid never
+	// inherits a previous call's supervisor/stream posture.
+	w.gateMu.Lock()
+	delete(w.gateSnapshots, ccid)
+	w.gateMu.Unlock()
 	// Run-turn stamp (handoff ii, leaf 06/01): the per-call cascade
 	// stamp dies with the call (a recycled ccid never inherits it).
 	voice.UnregisterRunTurnSource(ccid)

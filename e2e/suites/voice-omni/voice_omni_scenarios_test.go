@@ -651,9 +651,7 @@ func TestOmniDualParity(t *testing.T) {
 		// The C-O7 auto router must DIRECTOR-dispatch on BOTH legs
 		// (the S1 scripting pattern): the classifier answers yes, the
 		// executor turn answers the marker. Without the yes script the
-		// auto router fail-opens to NATIVE and no turn ever dispatches
-		// (the S6 RED evidence: kinds seen [said heard], never
-		// prompt_dispatch — same root class as S1's).
+		// auto router fail-opens to NATIVE and no turn ever dispatches.
 		//
 		// runOmniScenario is provider-parameterized through voiceExtra;
 		// the qwen leg swaps omni_provider/omni_model (A1: only config
@@ -664,6 +662,31 @@ func TestOmniDualParity(t *testing.T) {
 		} else {
 			d = runOmniScenario(t, gemini /*unused*/, live,
 				map[string]any{"omni_provider": provider, "omni_model": model}, nil)
+		}
+		// JOIN the leg + drive the scripted utterance (leaf 06/02 fix):
+		// the local splice's JoinTimeout self-reaps a call with no
+		// joined client (ErrNoClient -> rpc voice.local.end). The qwen
+		// boot is slower than the gemini one and got reaped MID-AWAIT
+		// (the S6 RED evidence: call ended 8ms after dispatch, reply
+		// cancelled). Joining keeps the call alive for the asserts.
+		d.client = dialLocalClient(t, d.openRes)
+		go d.client.speakMic()
+		const rate = 16000
+		tone := make([]byte, rate*320/1000*2)
+		for i := 0; i < len(tone)/2; i++ {
+			binary.LittleEndian.PutUint16(tone[i*2:], uint16(2000+i%400))
+		}
+		silence := make([]byte, rate*600/1000*2)
+		utterance := append(tone, silence...)
+		for off := 0; off < len(utterance); off += 640 {
+			end := off + 640
+			if end > len(utterance) {
+				end = len(utterance)
+			}
+			if _, err := d.client.mic.Write(utterance[off:end]); err != nil {
+				t.Fatalf("client mic write: %v", err)
+			}
+			time.Sleep(20 * time.Millisecond)
 		}
 		d.s.Fake.Script(
 			omniClassifyPredicate(),

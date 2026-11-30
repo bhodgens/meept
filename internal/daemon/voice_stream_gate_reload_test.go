@@ -102,7 +102,7 @@ func TestStreamGateSupervisorDisqualifierLive(t *testing.T) {
 	if !w.streamEnabledForCall(call) {
 		t.Fatal("boot stream gate = false, want true (stream_reply=true, supervisor=false)")
 	}
-	if !w.connectSentencesForCall() {
+	if !w.connectSentencesForCall(call.CallControlID) {
 		t.Fatal("boot connectSentences = false, want true (supervisor off)")
 	}
 
@@ -115,7 +115,7 @@ func TestStreamGateSupervisorDisqualifierLive(t *testing.T) {
 	if w.streamEnabledForCall(call) {
 		t.Fatal("post-reload stream gate = true with supervisor_enabled=true; P1 matrix requires stream INERT")
 	}
-	if w.connectSentencesForCall() {
+	if w.connectSentencesForCall(call.CallControlID) {
 		t.Fatal("post-reload connectSentences = true with supervisor_enabled=true; per-sentence path is mandatory")
 	}
 
@@ -125,7 +125,7 @@ func TestStreamGateSupervisorDisqualifierLive(t *testing.T) {
 	if !w.streamEnabledForCall(call) {
 		t.Fatal("after supervisor off, stream gate = false, want true")
 	}
-	if !w.connectSentencesForCall() {
+	if !w.connectSentencesForCall(call.CallControlID) {
 		t.Fatal("after supervisor off, connectSentences = false, want true")
 	}
 }
@@ -156,7 +156,7 @@ func TestRunnerStreamReplyFollowsLiveReload(t *testing.T) {
 	if runner.streamReplyLive == nil {
 		t.Fatal("WireVoice did not arm the runner's live stream_reply resolver")
 	}
-	if runner.streamEnabledForTurn() {
+	if runner.streamEnabledForTurn(context.Background()) {
 		t.Fatal("boot runner stream = true, want false (stream_reply=false at construction)")
 	}
 
@@ -164,13 +164,13 @@ func TestRunnerStreamReplyFollowsLiveReload(t *testing.T) {
 	live := w.cfg
 	live.StreamReply = &on
 	setLiveVoiceCfg(t, w, live)
-	if !runner.streamEnabledForTurn() {
+	if !runner.streamEnabledForTurn(context.Background()) {
 		t.Fatal("post-reload runner stream = false, want true (live toggle did not reach the runner)")
 	}
 
 	live.StreamReply = &off
 	setLiveVoiceCfg(t, w, live)
-	if runner.streamEnabledForTurn() {
+	if runner.streamEnabledForTurn(context.Background()) {
 		t.Fatal("second-swap runner stream = true, want false")
 	}
 }
