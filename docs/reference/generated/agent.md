@@ -240,6 +240,7 @@ Package agent provides the agent loop and related components.
   - [func \(l \*AgentLoop\) LoopAutonomousMarker\(\) bool](<#AgentLoop.LoopAutonomousMarker>)
   - [func \(l \*AgentLoop\) MessageDrainer\(\) MessageDrainer](<#AgentLoop.MessageDrainer>)
   - [func \(l \*AgentLoop\) PiiRestoreHook\(\) \*PiiRestoreHook](<#AgentLoop.PiiRestoreHook>)
+  - [func \(l \*AgentLoop\) PushTurnScope\(taskID, sessionID string\) func\(\)](<#AgentLoop.PushTurnScope>)
   - [func \(l \*AgentLoop\) ResolveTurnModel\(\)](<#AgentLoop.ResolveTurnModel>)
   - [func \(l \*AgentLoop\) RetryMetricsSnapshot\(\) RetryMetricsSnapshot](<#AgentLoop.RetryMetricsSnapshot>)
   - [func \(l \*AgentLoop\) Run\(ctx context.Context, messages \<\-chan \*AgentMessage, responses chan\<\- \*AgentResponse\) error](<#AgentLoop.Run>)
@@ -312,6 +313,7 @@ Package agent provides the agent loop and related components.
   - [func \(l \*AgentLoop\) SetTurnParker\(parker \*TurnParker\)](<#AgentLoop.SetTurnParker>)
   - [func \(l \*AgentLoop\) SetTurnSystemPrefix\(prefix string\)](<#AgentLoop.SetTurnSystemPrefix>)
   - [func \(l \*AgentLoop\) SetUploadStore\(store llm.UploadStore\)](<#AgentLoop.SetUploadStore>)
+  - [func \(l \*AgentLoop\) SetVoiceDeltaSink\(fn func\(delta string\)\)](<#AgentLoop.SetVoiceDeltaSink>)
   - [func \(l \*AgentLoop\) SetWorkerID\(wid int\)](<#AgentLoop.SetWorkerID>)
   - [func \(l \*AgentLoop\) SetWorkingDir\(path string\)](<#AgentLoop.SetWorkingDir>)
   - [func \(l \*AgentLoop\) SkillStateRuntime\(\) \*SkillStateRuntime](<#AgentLoop.SkillStateRuntime>)
@@ -4559,6 +4561,13 @@ MessageDrainer returns the currently wired inbox drain source under l.mu, mirror
 
 PiiRestoreHook returns the attached restore lane \(nil when off\). The ConfigSnapshot seam re\-attaches it on per\-session clones.
 
+<a name="AgentLoop.PushTurnScope"></a>
+### func \(\*AgentLoop\) PushTurnScope
+
+	func (l *AgentLoop) PushTurnScope(taskID, sessionID string) func()
+
+WithTaskScope option is prepended in chatWithFailoverRaw from these two fields, so stamping them routes the session scope through every LLM dispatch the loop makes — including the llama\-swap dispatch registry \(llama\-swap\-runtime 03\-verification/01\), whose session→endpoint binding keys on exactly this scope.
+
 <a name="AgentLoop.ResolveTurnModel"></a>
 ### func \(\*AgentLoop\) ResolveTurnModel
 
@@ -5068,6 +5077,15 @@ SetTurnSystemPrefix arms a one\-shot system\-prompt prefix for the next RunOnce 
 	func (l *AgentLoop) SetUploadStore(store llm.UploadStore)
 
 SetUploadStore sets the upload store used to resolve image file references for the vision pre\-flight step. Nil is safely ignored.
+
+<a name="AgentLoop.SetVoiceDeltaSink"></a>
+### func \(\*AgentLoop\) SetVoiceDeltaSink
+
+	func (l *AgentLoop) SetVoiceDeltaSink(fn func(delta string))
+
+SetVoiceDeltaSink installs the OPTIONAL per\-turn assistant\-TEXT delta collector used by the daemon voice lane \(branch 02 CT6\). Passing nil CLEARS the sink — the daemon clears it after RunOnce so cached per\-session clones never leak a sink into a later turn or another session. The callback is invoked from the LLM streaming callback goroutine; it must be fast and non\-blocking \(the StreamSink.OnDelta it is wired to is\). Nil\-receiver safe.
+
+FINAL\-REPLY\-ONLY GATE \(bughunt 2026\-11\-29 V1, regression\-fixed V2\): the sink receives deltas from ONE reply generation only — the one producing the authoritative reply. Each iteration's deltas are buffered; a tool\-call iteration discards its buffer; a final text iteration commits it as ONE batch after the stream completes \(NO token\-level streaming — the tool\-call decision is only knowable after the full response\). Guard rewrites are a NEW reply generation and RE\-ARM the latch/buffer through voiceDeltaRearm, so the corrected reply's clean deltas reach the sink exactly once.
 
 <a name="AgentLoop.SetWorkerID"></a>
 ### func \(\*AgentLoop\) SetWorkerID

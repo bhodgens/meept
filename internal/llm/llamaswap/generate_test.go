@@ -270,4 +270,3 @@ func TestGenerateNoPreloadNoHooks(t *testing.T) {
 		t.Errorf("no preload requested but the YAML still carries a hooks block:\n%s", gen.YAML)
 	}
 }
-

@@ -138,7 +138,7 @@
     "agent.progress.synthesized": [
       {
         "file": "internal/daemon/components.go",
-        "line": 2978,
+        "line": 2983,
         "payload_keys": []
       }
     ],
@@ -230,7 +230,7 @@
       },
       {
         "file": "internal/daemon/components.go",
-        "line": 12324,
+        "line": 12329,
         "payload_keys": []
       }
     ],
@@ -623,7 +623,7 @@
     "dispatcher.stats.result": [
       {
         "file": "internal/daemon/components.go",
-        "line": 4800,
+        "line": 4805,
         "payload_keys": []
       }
     ],
@@ -644,7 +644,7 @@
     "employee.metric": [
       {
         "file": "internal/daemon/components.go",
-        "line": 7524,
+        "line": 7529,
         "payload_keys": [
           "name",
           "tags",
@@ -2031,7 +2031,7 @@
     "status.response": [
       {
         "file": "internal/daemon/components.go",
-        "line": 11246,
+        "line": 11251,
         "payload_keys": []
       }
     ],
@@ -2561,13 +2561,13 @@
     "team.start": [
       {
         "file": "internal/daemon/components.go",
-        "line": 9734,
+        "line": 9739,
         "payload_keys": [],
         "via_const": true
       },
       {
         "file": "internal/daemon/components.go",
-        "line": 9771,
+        "line": 9776,
         "payload_keys": [],
         "via_const": true
       }
@@ -2627,7 +2627,7 @@
     "voice.call.ended": [
       {
         "file": "internal/daemon/voice_wiring.go",
-        "line": 2093,
+        "line": 2236,
         "payload_keys": [],
         "typed": true
       }
@@ -2635,7 +2635,7 @@
     "voice.call.progress": [
       {
         "file": "internal/daemon/voice_employee.go",
-        "line": 1074,
+        "line": 1080,
         "payload_keys": [],
         "typed": true
       }
@@ -2800,7 +2800,7 @@
     "agent.event.*": [
       {
         "file": "internal/daemon/components.go",
-        "line": 2948,
+        "line": 2953,
         "subscriber_id": "progress-synthesizer"
       }
     ],
@@ -3014,7 +3014,7 @@
     "dispatcher.stats": [
       {
         "file": "internal/daemon/components.go",
-        "line": 4778,
+        "line": 4783,
         "subscriber_id": "dispatcher-stats-handler"
       }
     ],
@@ -3029,7 +3029,7 @@
     "employee.critical_finding": [
       {
         "file": "internal/daemon/components.go",
-        "line": 5809,
+        "line": 5814,
         "subscriber_id": "employee-critical-finding"
       }
     ],
@@ -3945,7 +3945,7 @@
     "status.request": [
       {
         "file": "internal/daemon/components.go",
-        "line": 11172,
+        "line": 11177,
         "subscriber_id": "status-handler"
       }
     ],
@@ -4266,7 +4266,7 @@
       },
       {
         "file": "internal/daemon/components.go",
-        "line": 11357,
+        "line": 11362,
         "subscriber_id": "agent-job-processor-evidence"
       }
     ],
