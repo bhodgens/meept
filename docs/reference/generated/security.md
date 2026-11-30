@@ -86,6 +86,7 @@ Package security provides the security engine with SQLite\-backed decision makin
 - [type FenceChecker](<#FenceChecker>)
   - [func NewFenceChecker\(cfg FenceConfig, logger \*slog.Logger\) \*FenceChecker](<#NewFenceChecker>)
   - [func \(fc \*FenceChecker\) CheckCommand\(cmd string, workDir string\) error](<#FenceChecker.CheckCommand>)
+  - [func \(fc \*FenceChecker\) CheckCommandJailed\(cmd string, workDir string, jailRoot string, extraRoots ...string\) error](<#FenceChecker.CheckCommandJailed>)
   - [func \(fc \*FenceChecker\) CheckPath\(path string, op string\) error](<#FenceChecker.CheckPath>)
   - [func \(fc \*FenceChecker\) CheckPathJailed\(path string, op string, jailRoot string, extraRoots ...string\) error](<#FenceChecker.CheckPathJailed>)
   - [func \(fc \*FenceChecker\) IsNoFence\(\) bool](<#FenceChecker.IsNoFence>)
@@ -752,6 +753,13 @@ CheckCommand validates a shell command and its working directory. It checks both
 
 C\-03 FIX: Instead of substring\-matching a hardcoded list of sensitive paths, we tokenize the command and validate each path\-like token against CheckPath. This catches absolute paths and parent\-traversal sequences in any command, not just a fixed set of file\-access utilities.
 
+<a name="FenceChecker.CheckCommandJailed"></a>
+### func \(\*FenceChecker\) CheckCommandJailed
+
+	func (fc *FenceChecker) CheckCommandJailed(cmd string, workDir string, jailRoot string, extraRoots ...string) error
+
+CheckCommandJailed validates a command against BOTH the ordinary fence and the caller's session jail. The jail is applied to the command's working directory and to every path\-like token, so an absolute path in AllowRead \(for example /etc\) cannot be reached by a relative traversal such as \`cat ../../../../etc/passwd\` that escapes the session root. Empty jailRoot with no extra roots keeps the plain CheckCommand posture.
+
 <a name="FenceChecker.CheckPath"></a>
 ### func \(\*FenceChecker\) CheckPath
 
@@ -992,6 +1000,7 @@ The \#137 follow\-on added the variadic extraRoots parameter to CheckPathJailed.
 	    CheckPath(path string, op string) error
 	    CheckCommand(command string, workDir string) error
 	    CheckPathJailed(path string, op string, jailRoot string, extraRoots ...string) error
+	    CheckCommandJailed(command string, workDir string, jailRoot string, extraRoots ...string) error
 	}
 
 <a name="Message"></a>

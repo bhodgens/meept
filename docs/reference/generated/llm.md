@@ -25,6 +25,14 @@ This file lives outside errors.go \(owned by another workstream\); it only CONSU
 
 Package llm provides LLM client functionality for OpenAI\-compatible APIs.
 
+llamaswap\_idle.go is the llama\-swap runtime\-driver half of the verification branch \(llama\-swap\-runtime 03\-verification/01\). Branch 02 landed the passive seams \(StopProvider's unload mapping, the /upstream/ erase route, RegisterSwapEndpoint\); what was missing is the DRIVING:
+
+1. Idle TTL unload \(llama\-swap\-5 / F12\): nothing tracked per\-endpoint last\-request time, so the daemon never POSTed /api/models/unload/\<model\_id\> after the configured llama\_swap.global\_ttl\_seconds of idle. The real llama\-swap owns its own TTL timer; this driver mirrors the documented behavior so the operator\-configured TTL is honored even behind a proxy that does not self\-unload \(and so runtime.stop\-style unload records are observable\). Fed by the dispatch observer below; the shared ticker fires exactly one unload per idle episode and the NEXT dispatch re\-arms the endpoint. The timer measures wall\-clock since DISPATCH: the feed carries no completion signal, so a request outliving the TTL can still have its cache erased \(known limitation, not invented here\).
+
+2. Dispatch\-fed teardown registry \(llama\-swap\-4 / F13\): the TeardownCoordinator resolves the erase endpoint from the resolver's sticky session→endpoint snapshot, which is written on SUCCESS only. A proxy that answers 4xx/5xx \(a down upstream, an unprovisioned model, a fake fixture\) leaves the snapshot empty and every teardown dispatch logs "session has no remembered endpoint". Chat DISPATCH itself is the durable evidence that a session is bound to an endpoint — the request was built and sent there. This file adds a dispatch\-time registry inside the RuntimeManager \(the ONE component that already knows swap endpoints, their base URLs and their model keys\) and a fallback TeardownAdapter that consults it when the snapshot misses. This fallback reference\-counts the DISPATCH REGISTRY only: the sticky\-snapshot feed seam had no production caller and was removed rather than left as a fake hook.
+
+Everything here stays best\-effort like the rest of the teardown path: no error in this file can fail a turn, an archive, or a shutdown.
+
 Package llm provides LLM client functionality for OpenAI\-compatible APIs.
 
 Package llm provides LLM client functionality for OpenAI\-compatible APIs.
@@ -295,6 +303,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(c \*Client\) SetPacer\(p \*AdaptivePacer\)](<#Client.SetPacer>)
   - [func \(c \*Client\) SetQuotaMaxWait\(d time.Duration\)](<#Client.SetQuotaMaxWait>)
   - [func \(c \*Client\) SetSessionAffinityConfig\(cfg \*AffinityConfig\)](<#Client.SetSessionAffinityConfig>)
+  - [func \(c \*Client\) SetSwapDispatchFeed\(callback func\(providerID, sessionID, taskID, modelID, baseURL string\)\)](<#Client.SetSwapDispatchFeed>)
   - [func \(c \*Client\) SetUsageStore\(store \*appmetrics.Store\)](<#Client.SetUsageStore>)
   - [func \(c \*Client\) SwitchModel\(config \*ModelConfig\) error](<#Client.SwitchModel>)
   - [func \(c \*Client\) Warm\(ctx context.Context, messages \[\]ChatMessage, opts ...ChatOption\) error](<#Client.Warm>)
@@ -621,6 +630,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(pm \*ProviderManager\) SetSessionActivityCallback\(callback func\(sessionID, endpointKey, providerID, modelID string\)\)](<#ProviderManager.SetSessionActivityCallback>)
   - [func \(pm \*ProviderManager\) SetSessionAffinityConfig\(cfg \*AffinityConfig\)](<#ProviderManager.SetSessionAffinityConfig>)
   - [func \(pm \*ProviderManager\) SetStickyEndpointResolver\(r \*Resolver\)](<#ProviderManager.SetStickyEndpointResolver>)
+  - [func \(pm \*ProviderManager\) SetSwapDispatchFeed\(callback func\(providerID, sessionID, taskID, modelID, baseURL string\)\)](<#ProviderManager.SetSwapDispatchFeed>)
   - [func \(pm \*ProviderManager\) SetTierPolicy\(policy \*TierPolicy\)](<#ProviderManager.SetTierPolicy>)
   - [func \(pm \*ProviderManager\) SetUsageStore\(store \*appmetrics.Store\)](<#ProviderManager.SetUsageStore>)
   - [func \(pm \*ProviderManager\) StartHealthChecks\(ctx context.Context\)](<#ProviderManager.StartHealthChecks>)
@@ -758,9 +768,11 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(m \*RuntimeManager\) EndpointBaseURLForEndpoint\(endpointKey string\) \(string, bool\)](<#RuntimeManager.EndpointBaseURLForEndpoint>)
   - [func \(m \*RuntimeManager\) GetHealthChecker\(providerID string\) \(\*HealthChecker, bool\)](<#RuntimeManager.GetHealthChecker>)
   - [func \(m \*RuntimeManager\) HangRestartCount\(endpointKey string\) uint64](<#RuntimeManager.HangRestartCount>)
+  - [func \(m \*RuntimeManager\) HasSwapEndpoint\(\) bool](<#RuntimeManager.HasSwapEndpoint>)
   - [func \(m \*RuntimeManager\) IsSwapEndpoint\(endpointKey string\) bool](<#RuntimeManager.IsSwapEndpoint>)
   - [func \(m \*RuntimeManager\) LlamaSwapModelIDs\(endpointKey string\) \[\]string](<#RuntimeManager.LlamaSwapModelIDs>)
   - [func \(m \*RuntimeManager\) ModelKeys\(providerID string\) \[\]string](<#RuntimeManager.ModelKeys>)
+  - [func \(m \*RuntimeManager\) ObserveSwapDispatch\(sessionID, taskID, modelID, baseURL string\)](<#RuntimeManager.ObserveSwapDispatch>)
   - [func \(m \*RuntimeManager\) OrphanRuntimes\(\) \(\[\]OrphanRuntime, error\)](<#RuntimeManager.OrphanRuntimes>)
   - [func \(m \*RuntimeManager\) PendingSwapLocalModels\(\) \[\]ModelRecord](<#RuntimeManager.PendingSwapLocalModels>)
   - [func \(m \*RuntimeManager\) QueueSwapLocalModel\(rec ModelRecord\)](<#RuntimeManager.QueueSwapLocalModel>)
@@ -771,12 +783,16 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(m \*RuntimeManager\) SetHealthEventPublisher\(fn func\(topic string, payload map\[string\]any\)\)](<#RuntimeManager.SetHealthEventPublisher>)
   - [func \(m \*RuntimeManager\) SetMetricsRecorder\(rec MetricsRecorder\)](<#RuntimeManager.SetMetricsRecorder>)
   - [func \(m \*RuntimeManager\) SetModelsInUse\(set map\[string\]struct\{\}\)](<#RuntimeManager.SetModelsInUse>)
+  - [func \(m \*RuntimeManager\) SetSwapModelNames\(endpointKey string, names map\[string\]string\)](<#RuntimeManager.SetSwapModelNames>)
   - [func \(m \*RuntimeManager\) StartAll\(ctx context.Context\) error](<#RuntimeManager.StartAll>)
   - [func \(m \*RuntimeManager\) StartProvider\(ctx context.Context, providerID string\) error](<#RuntimeManager.StartProvider>)
   - [func \(m \*RuntimeManager\) Status\(\) \[\]RuntimeStatus](<#RuntimeManager.Status>)
   - [func \(m \*RuntimeManager\) StatusForProvider\(providerID string\) \(RuntimeStatus, bool\)](<#RuntimeManager.StatusForProvider>)
   - [func \(m \*RuntimeManager\) StopAll\(ctx context.Context\) error](<#RuntimeManager.StopAll>)
   - [func \(m \*RuntimeManager\) StopProvider\(ctx context.Context, providerID string\) error](<#RuntimeManager.StopProvider>)
+  - [func \(m \*RuntimeManager\) SwapDispatchEndpointForSession\(sessionID string\) \(string, bool\)](<#RuntimeManager.SwapDispatchEndpointForSession>)
+  - [func \(m \*RuntimeManager\) SwapDispatchTTL\(endpointKey string\) \(time.Duration, bool\)](<#RuntimeManager.SwapDispatchTTL>)
+  - [func \(m \*RuntimeManager\) SwapEndpointKeys\(\) \[\]string](<#RuntimeManager.SwapEndpointKeys>)
   - [func \(m \*RuntimeManager\) SweepCandidates\(\) \[\]\*RuntimeConfig](<#RuntimeManager.SweepCandidates>)
   - [func \(m \*RuntimeManager\) SweepOrphanRuntimes\(waitAfterTerm time.Duration, records \[\]SpawnRecord\) \[\]int](<#RuntimeManager.SweepOrphanRuntimes>)
   - [func \(m \*RuntimeManager\) TeardownBaseURL\(endpointKey string\) \(string, bool\)](<#RuntimeManager.TeardownBaseURL>)
@@ -833,9 +849,11 @@ Everything here stays best\-effort exactly like the direct path: no error from t
 - [type SystemPromptBlock](<#SystemPromptBlock>)
   - [func BuildSystemPromptBlocks\(sections \[\]string\) \[\]SystemPromptBlock](<#BuildSystemPromptBlocks>)
 - [type TeardownAdapter](<#TeardownAdapter>)
+  - [func SwapDispatchTeardownAdapter\(m \*RuntimeManager, logger \*slog.Logger\) TeardownAdapter](<#SwapDispatchTeardownAdapter>)
 - [type TeardownCoordinator](<#TeardownCoordinator>)
   - [func NewTeardownCoordinator\(adapters \[\]TeardownAdapter, endpointsFn func\(\) map\[string\]string, timeout time.Duration, logger \*slog.Logger\) \*TeardownCoordinator](<#NewTeardownCoordinator>)
   - [func \(c \*TeardownCoordinator\) OnSessionEvent\(ctx context.Context, sessionID string, event string\)](<#TeardownCoordinator.OnSessionEvent>)
+  - [func \(c \*TeardownCoordinator\) SetEndpointFallback\(fallback func\(sessionID string\) \(string, bool\)\)](<#TeardownCoordinator.SetEndpointFallback>)
   - [func \(c \*TeardownCoordinator\) SetIdentityResolver\(resolve func\(sessionID string\) \(string, bool\)\)](<#TeardownCoordinator.SetIdentityResolver>)
   - [func \(c \*TeardownCoordinator\) ShutdownSweep\(ctx context.Context\)](<#TeardownCoordinator.ShutdownSweep>)
 - [type TeardownHookFunc](<#TeardownHookFunc>)
@@ -3868,6 +3886,13 @@ SetQuotaMaxWait sets the quota wait upper bound. Nil\-receiver safe.
 	func (c *Client) SetSessionAffinityConfig(cfg *AffinityConfig)
 
 SetSessionAffinityConfig injects the resolved llm.session\_affinity config. Nil\-receiver safe; a nil cfg disables the affinity header \(the daemon wires DefaultConfig\(\) defaults, so production keeps the header on\). Nil\-safe on the fields too: an empty Header or an unset session scope simply omits the header \(applyAffinityHeader\).
+
+<a name="Client.SetSwapDispatchFeed"></a>
+### func \(\*Client\) SetSwapDispatchFeed
+
+	func (c *Client) SetSwapDispatchFeed(callback func(providerID, sessionID, taskID, modelID, baseURL string))
+
+SetSwapDispatchFeed wires the client\-level llama\-swap dispatch feed \(llama\-swap\-runtime 03\-verification/01\): every chat request this client builds fires callback with \(providerID, sessionID, modelID\) BEFORE the wire call, success or failure. This is the layer the SINGLE\-provider daemon wiring dispatches through \(no ProviderManager\), so it is the only choke point that sees every turn in that topology. Nil\-safe both sides.
 
 <a name="Client.SetUsageStore"></a>
 ### func \(\*Client\) SetUsageStore
@@ -7032,6 +7057,13 @@ SetSessionAffinityConfig propagates the resolved llm.session\_affinity config on
 
 SetStickyEndpointResolver wires the resolver backing the per\-session endpoint preference map \(session\-affinity tree leaf 04, master Contract 4\). Nil disables the seam \(typed\-nil setter rule, AGENTS.md\). Call once at daemon wiring time — components.go constructs the resolver before the manager, so a re\-wire with a different resolver is not a supported operation \(the setter panics on a non\-nil re\-wire to surface wiring order bugs in tests and daemon startup alike\).
 
+<a name="ProviderManager.SetSwapDispatchFeed"></a>
+### func \(\*ProviderManager\) SetSwapDispatchFeed
+
+	func (pm *ProviderManager) SetSwapDispatchFeed(callback func(providerID, sessionID, taskID, modelID, baseURL string))
+
+SetSwapDispatchFeed wires the DISPATCH\-time llama\-swap feed \(the twin of the success\-only SetSessionActivityCallback\): the manager invokes callback with \(providerID, sessionID, resolved modelID\) for EVERY dispatch attempt, before the wire call. The RuntimeManager consumes it for the idle\-TTL unload driver and the dispatch\-fed teardown registry. Nil\-receiver and nil\-callback safe; unwired = byte\-identical rotation.
+
 <a name="ProviderManager.SetTierPolicy"></a>
 ### func \(\*ProviderManager\) SetTierPolicy
 
@@ -8326,6 +8358,13 @@ RuntimeConfig holds validated runtime configuration.
 	    // secret). Empty/nil keeps the previous behavior: the child inherits the
 	    // parent's environment.
 	    SpawnEnv []string
+	    // SwapGlobalTTL carries the llama_swap.global_ttl_seconds value the
+	    // endpoint was registered with (llama-swap-runtime 03-verification/01):
+	    // the idle-unload driver's per-endpoint TTL. Zero on every non-swap
+	    // registration (and on a swap registration with no explicit value —
+	    // the default 600 resolves in the daemon wiring) and 0 stays 0 =
+	    // never unload, matching config.ResolvedGlobalTTLSeconds' contract.
+	    SwapGlobalTTL int
 	}
 
 <a name="ValidateAndNormalize"></a>
@@ -8441,6 +8480,13 @@ GetHealthChecker returns the health checker for a provider.
 
 HangRestartCount returns the number of HUNG verdicts observed for an endpoint \(Contract 3's hang counter; in\-package atomic — see the hangCounts field comment\).
 
+<a name="RuntimeManager.HasSwapEndpoint"></a>
+### func \(\*RuntimeManager\) HasSwapEndpoint
+
+	func (m *RuntimeManager) HasSwapEndpoint() bool
+
+HasSwapEndpoint is the exported twin of hasSwapEndpoint for daemon wiring \(the in\-use union at boot needs the swap\-active predicate\).
+
 <a name="RuntimeManager.IsSwapEndpoint"></a>
 ### func \(\*RuntimeManager\) IsSwapEndpoint
 
@@ -8461,6 +8507,13 @@ LlamaSwapModelIDs returns the model IDs registered for the swap endpoint with th
 	func (m *RuntimeManager) ModelKeys(providerID string) []string
 
 ModelKeys returns the model keys registered for a provider's runtime endpoint \(context\-discovery leaf 01: the llama.cpp /props default is applied per registered model key\). Keys are returned in sorted order.
+
+<a name="RuntimeManager.ObserveSwapDispatch"></a>
+### func \(\*RuntimeManager\) ObserveSwapDispatch
+
+	func (m *RuntimeManager) ObserveSwapDispatch(sessionID, taskID, modelID, baseURL string)
+
+ObserveSwapDispatch is the exported dispatch feed: the daemon wires the ProviderManager's dispatch seam to this so every chat dispatch attempt against a registered swap endpoint reaches observeSwapDispatch. baseURL is the dispatching provider's base URL \(the /v1\-suffixed proxy address\) and is the sole resolution key; providerID is deliberately not carried \- the config provider id never matches the manager's synthetic registration under swap mode, so id\-based resolution would always miss.
 
 <a name="RuntimeManager.OrphanRuntimes"></a>
 ### func \(\*RuntimeManager\) OrphanRuntimes
@@ -8534,6 +8587,13 @@ SetMetricsRecorder sets the metrics recorder for runtime events.
 
 SetModelsInUse sets the in\-use set used by StartAll to gate spawning.
 
+<a name="RuntimeManager.SetSwapModelNames"></a>
+### func \(\*RuntimeManager\) SetSwapModelNames
+
+	func (m *RuntimeManager) SetSwapModelNames(endpointKey string, names map[string]string)
+
+SetSwapModelNames records the endpoint's wire\-model\-NAME → llama\-swap\-KEY identity map \(from the generator's ModelNames\). The dispatch feed carries the NAME; the idle driver unloads the KEY. Idempotent per endpoint.
+
 <a name="RuntimeManager.StartAll"></a>
 ### func \(\*RuntimeManager\) StartAll
 
@@ -8577,6 +8637,27 @@ StopAll stops all running runtimes that have auto\_stop\_on\_exit=true. Processe
 StopProvider stops a specific provider's runtime \(and the shared subprocess\).
 
 SWAP MAPPING \(llama\-swap\-runtime C4\): a provider served by the llama\-swap proxy endpoint never gets a process stop — the swap child hosts EVERY registered model, so killing it would take the whole proxy down. Stopping such a provider maps to POST /api/models/unload/\<model\_id\> against the proxy \(model id = the first registered key\), and the swap process itself keeps running.
+
+<a name="RuntimeManager.SwapDispatchEndpointForSession"></a>
+### func \(\*RuntimeManager\) SwapDispatchEndpointForSession
+
+	func (m *RuntimeManager) SwapDispatchEndpointForSession(sessionID string) (string, bool)
+
+SwapDispatchEndpointForSession is the exported dispatch\-registry lookup the TeardownCoordinator's fallback seam consumes: the session's \(or conversation id's\) dispatch\-time swap endpoint key, ok=false when the registry has no binding or the endpoint is no longer a live runtime.
+
+<a name="RuntimeManager.SwapDispatchTTL"></a>
+### func \(\*RuntimeManager\) SwapDispatchTTL
+
+	func (m *RuntimeManager) SwapDispatchTTL(endpointKey string) (time.Duration, bool)
+
+SwapDispatchTTL returns the idle TTL the driver honors for endpointKey: the value an armed registration recorded at RegisterConfig time. \(ok=false, 0\) when the key is not a registered swap endpoint.
+
+<a name="RuntimeManager.SwapEndpointKeys"></a>
+### func \(\*RuntimeManager\) SwapEndpointKeys
+
+	func (m *RuntimeManager) SwapEndpointKeys() []string
+
+SwapEndpointKeys returns the marked swap endpoint keys, sorted.
 
 <a name="RuntimeManager.SweepCandidates"></a>
 ### func \(\*RuntimeManager\) SweepCandidates
@@ -9206,6 +9287,13 @@ TeardownAdapter releases upstream resources for one session.
 	    SweepTeardown(ctx context.Context, sessionID, endpointKey string) error
 	}
 
+<a name="SwapDispatchTeardownAdapter"></a>
+### func SwapDispatchTeardownAdapter
+
+	func SwapDispatchTeardownAdapter(m *RuntimeManager, logger *slog.Logger) TeardownAdapter
+
+SwapDispatchTeardownAdapter builds the dispatch\-registry fallback adapter over the runtime manager.
+
 <a name="TeardownCoordinator"></a>
 ## type TeardownCoordinator
 
@@ -9230,6 +9318,13 @@ NewTeardownCoordinator builds the coordinator over its adapters. timeout \<= 0 f
 	func (c *TeardownCoordinator) OnSessionEvent(ctx context.Context, sessionID string, event string)
 
 OnSessionEvent implements session.SessionLifecycleHook for daemon wiring \(the event parameter types as session.SessionEvent at the call site; the plain string here keeps internal/llm free of the internal/session import, which would cycle — internal/session already imports internal/ llm for its summarizer bridge\). The event kind is deliberately not differentiated: archive, delete, and idle ALL release the session's upstream resources; the endpoint snapshot lookup is the only gate.
+
+<a name="TeardownCoordinator.SetEndpointFallback"></a>
+### func \(\*TeardownCoordinator\) SetEndpointFallback
+
+	func (c *TeardownCoordinator) SetEndpointFallback(fallback func(sessionID string) (string, bool))
+
+SetEndpointFallback wires the DISPATCH\-registry seam \(llama\-swap\-runtime 03\-verification/01\): the last\-resort session→endpoint source consulted under BOTH identities when the sticky snapshot misses. Nil disables. Same lock discipline as SetIdentityResolver.
 
 <a name="TeardownCoordinator.SetIdentityResolver"></a>
 ### func \(\*TeardownCoordinator\) SetIdentityResolver
