@@ -49,6 +49,17 @@ type omniLiveServer struct {
 	mu       sync.Mutex
 	conns    []*omniLiveConn
 	acceptCh chan struct{}
+
+	// interruptGate, when non-nil, holds the proactive barge-in script
+	// for omniLiveScenarioInterruptFu until the test has dialed the
+	// call's ev lane. The clear lane is LIVE-ONLY: ClientEventServer.Emit
+	// drops the event when no client is attached (client_events.go), and
+	// the emit is one-shot per latch. On a fast runner the afterSetup
+	// interrupt used to land before the test attached, so the clear was
+	// emitted-and-discarded and the ev read timed out. Sending on this
+	// channel releases the script after the ev client is attached — the
+	// production ordering (the CLI dials ev_path right after open).
+	interruptGate chan struct{}
 }
 
 type omniLiveConn struct {
@@ -217,6 +228,12 @@ func newOmniLiveServerVendor(t *testing.T, scenario, vendor string) *omniLiveSer
 		scenario: scenario,
 		vendor:   vendor,
 		acceptCh: make(chan struct{}, 64),
+	}
+	// Arm the barge-in gate BEFORE the listener starts: the scenario's
+	// afterSetup script reads it from the serve goroutine. Allocating it
+	// here (rather than after construction) keeps that read race-free.
+	if scenario == omniLiveScenarioInterruptFu {
+		f.interruptGate = make(chan struct{})
 	}
 	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.srv.Close)
@@ -513,6 +530,14 @@ func omniLiveScenarioBehavior(scenario string) omniLiveBehavior {
 
 	case omniLiveScenarioInterruptFu:
 		return omniLiveBehavior{afterSetup: func(fc *omniLiveConn) {
+			// Gated barge-in script (S4): wait until the test has dialed
+			// the ev lane before emitting the wire interrupt. The clear
+			// event is one-shot and drops with no attached client, so an
+			// ungated script loses the clear on a fast runner. A nil gate
+			// keeps every other caller of this scenario byte-identical.
+			if fc.srv.interruptGate != nil {
+				<-fc.srv.interruptGate
+			}
 			// Mid-output barge-in script (S4): the hosted reply starts,
 			// then interrupted > turnComplete (§6 order), then a fresh
 			// chunk post-interrupt.
