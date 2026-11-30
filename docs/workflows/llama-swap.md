@@ -43,6 +43,11 @@ defaults the child cannot be spawned or proven healthy. The provider's real
 model IDs must appear in an alias or slot so the in-use gate marks the
 endpoint would-start.
 
+A direct sidecar's `spawn_command` runs through the supervisor, so any env
+vars it sets (for example `ROUTER_PORT=9099` via a `/usr/bin/env` prefix)
+are inherited by the spawned process. The sidecar must bind the port its
+provider baseURL declares: the daemon health-checks that exact endpoint.
+
 ## Config keys
 
 All keys live in the `llama_swap` block of `models.json5`. An absent
@@ -54,7 +59,12 @@ block means disabled. An absent key inside a block means its default.
 | `port` | int | `8090` | Port the proxy listens on |
 | `global_ttl_seconds` | int | `600` | Idle seconds before a model unloads |
 | `config_path` | string | `$MEEPT_HOME/run/llama-swap.yaml` | Where the generated YAML lives |
-| `binary_path` | string | `llama-swap` | Proxy binary, resolved from `PATH` |
+| `binary_path` | string | `llama-swap` | Proxy binary. A bare name is resolved from `PATH`. An explicit path is tilde-expanded first: `~/.meept/...` rides `MEEPT_HOME`, other `~` paths ride `$HOME` |
+
+The proxy is exec'd directly, with no shell. An explicit `binary_path` is
+therefore tilde-expanded at registration; write a full path such as
+`~/bin/llama-swap` or `/usr/local/bin/llama-swap`, never rely on shell
+expansion.
 
 ## Generated YAML ownership
 
