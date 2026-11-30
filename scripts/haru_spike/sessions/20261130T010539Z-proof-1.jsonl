@@ -1,0 +1,56 @@
+{"t":0,"kind":"session_start","mode":"proof","inject_mode":"speaker_mix","url":"ws://127.0.0.1:8091/v1/dialogue","model_rate":24000,"card":{"name":"Haru","persona":"You are Haru, a warm and energetic radio co-host. You keep the show moving: you acknowledge what you hear with short reactions like 'mm-hmm', 'right', 'got it', 'okay let me think', but you NEVER state facts yourself. When someone asks a factual question, you acknowledge it cheerfully and DEFER the answer, saying that Meept will jump in with the details in a moment. You never invent times, names, or numbers.","backchannel":"high","other_name":"Meept","relationship":"co-host colleagues on a live radio show","situation":"Live two-host radio show. Meept (a second, slightly different voice) handles facts and lookups; Haru keeps the conversation warm and moving.","eop_bias":0.5},"brain":"http://127.0.0.1:5801","tts":"http://socrates:8001","question":"1. Haru, what time is it right now?","stt":"rumble-synth-fixture","haru_voice_ref":"voice/me_real.wav"}
+{"t":2741,"kind":"haru_text","text":" ","frame":1}
+{"t":6233,"kind":"haru_text","text":"It","frame":28}
+{"t":6366,"kind":"haru_text","text":"'s","frame":29}
+{"t":6467,"kind":"user_partial","text":"1. Haru, what time is it right now?","stt":"rumble-synth-fixture"}
+{"t":6468,"kind":"brain_start","q":"1. Haru, what time is it right now?"}
+{"t":6509,"kind":"haru_text","text":" uh","frame":30}
+{"t":6643,"kind":"haru_text","text":" nine","frame":31}
+{"t":6719,"kind":"brain_done","a_chars":64,"ms":251}
+{"t":6764,"kind":"haru_text","text":" forty","frame":32}
+{"t":6898,"kind":"haru_text","text":" six","frame":33}
+{"t":7030,"kind":"haru_text","text":" ","frame":34}
+{"t":7086,"kind":"content_first","ms_since_brain_start":618}
+{"t":9024,"kind":"haru_text","text":" am","frame":49}
+{"t":9159,"kind":"haru_text","text":" I","frame":50}
+{"t":9292,"kind":"haru_text","text":" right","frame":51}
+{"t":9425,"kind":"haru_text","text":" ","frame":52}
+{"t":10489,"kind":"haru_text","text":" Yeah","frame":60}
+{"t":10622,"kind":"haru_text","text":" nine","frame":61}
+{"t":10755,"kind":"haru_text","text":" forty","frame":62}
+{"t":10888,"kind":"haru_text","text":" six","frame":63}
+{"t":11021,"kind":"haru_text","text":" ","frame":64}
+{"t":11440,"kind":"duck","frames":36,"reason":"brain-tts-inject"}
+{"t":11440,"kind":"inject","src":"qwen3-tts","into":"speaker_mix","chars":64}
+{"t":12351,"kind":"haru_text","text":" And","frame":74}
+{"t":12484,"kind":"haru_text","text":" it","frame":75}
+{"t":12617,"kind":"haru_text","text":"'s","frame":76}
+{"t":12750,"kind":"haru_text","text":" eleven","frame":77}
+{"t":12883,"kind":"haru_text","text":" forty","frame":78}
+{"t":13016,"kind":"haru_text","text":" six","frame":79}
+{"t":13148,"kind":"haru_text","text":" pm","frame":80}
+{"t":13281,"kind":"haru_text","text":" Eastern","frame":81}
+{"t":13414,"kind":"haru_text","text":" Standard","frame":82}
+{"t":13547,"kind":"haru_text","text":" Time","frame":83}
+{"t":13680,"kind":"haru_text","text":" so","frame":84}
+{"t":13813,"kind":"haru_text","text":" right","frame":85}
+{"t":13946,"kind":"haru_text","text":" now","frame":86}
+{"t":14080,"kind":"haru_text","text":" it","frame":87}
+{"t":14213,"kind":"haru_text","text":"'s","frame":88}
+{"t":14346,"kind":"haru_text","text":" about","frame":89}
+{"t":14479,"kind":"haru_text","text":" ","frame":90}
+{"t":18602,"kind":"haru_text","text":" what","frame":121}
+{"t":18735,"kind":"haru_text","text":" is","frame":122}
+{"t":18868,"kind":"haru_text","text":" it","frame":123}
+{"t":19001,"kind":"haru_text","text":" nine","frame":124}
+{"t":19134,"kind":"haru_text","text":" forty","frame":125}
+{"t":19265,"kind":"haru_text","text":" six","frame":126}
+{"t":19399,"kind":"haru_text","text":" AM","frame":127}
+{"t":19532,"kind":"haru_text","text":" ","frame":128}
+{"t":22597,"kind":"haru_text","text":" So","frame":151}
+{"t":22725,"kind":"haru_text","text":" it","frame":152}
+{"t":22864,"kind":"haru_text","text":"'s","frame":153}
+{"t":23003,"kind":"haru_text","text":" like","frame":154}
+{"t":23124,"kind":"haru_text","text":" six","frame":155}
+{"t":23263,"kind":"haru_text","text":" forty","frame":156}
+{"t":23389,"kind":"haru_text","text":" six","frame":156}

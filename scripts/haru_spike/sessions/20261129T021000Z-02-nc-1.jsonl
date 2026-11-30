@@ -1,0 +1,218 @@
+{"t":1,"kind":"session_start","mode":"scripted","inject_mode":"user_stream","url":"ws://127.0.0.1:8091/v1/dialogue","mic":null,"user_rate":16000,"model_rate":24000,"frame_samples":3200,"card":null,"brain":"http://127.0.0.1:8080","tts":"http://socrates:8001","eop_bias":null,"duck_mode":"both"}
+{"t":402,"kind":"haru_text","text":" ","frame":3}
+{"t":493,"kind":"haru_text","text":"And","frame":4}
+{"t":524,"kind":"haru_text","text":" welcome","frame":4}
+{"t":578,"kind":"haru_text","text":" back","frame":5}
+{"t":712,"kind":"haru_text","text":" here","frame":6}
+{"t":853,"kind":"haru_text","text":" to","frame":7}
+{"t":978,"kind":"haru_text","text":" the","frame":8}
+{"t":1112,"kind":"haru_text","text":" show","frame":9}
+{"t":1245,"kind":"haru_text","text":",","frame":10}
+{"t":1378,"kind":"haru_text","text":" ladies","frame":11}
+{"t":1510,"kind":"haru_text","text":" and","frame":12}
+{"t":1644,"kind":"haru_text","text":" gentlemen","frame":13}
+{"t":1777,"kind":"haru_text","text":".","frame":14}
+{"t":1909,"kind":"haru_text","text":" Now","frame":15}
+{"t":2042,"kind":"haru_text","text":",","frame":16}
+{"t":2175,"kind":"haru_text","text":" if","frame":17}
+{"t":2309,"kind":"haru_text","text":" you","frame":18}
+{"t":2442,"kind":"haru_text","text":"'re","frame":19}
+{"t":2572,"kind":"haru_text","text":" just","frame":20}
+{"t":2707,"kind":"haru_text","text":" joining","frame":21}
+{"t":2845,"kind":"haru_text","text":" us","frame":22}
+{"t":2974,"kind":"haru_text","text":",","frame":23}
+{"t":3117,"kind":"haru_text","text":" I","frame":24}
+{"t":3240,"kind":"haru_text","text":"'m","frame":25}
+{"t":3372,"kind":"haru_text","text":" in","frame":26}
+{"t":3509,"kind":"haru_text","text":" the","frame":27}
+{"t":3638,"kind":"haru_text","text":" company","frame":28}
+{"t":3779,"kind":"haru_text","text":" of","frame":29}
+{"t":3906,"kind":"haru_text","text":" the","frame":30}
+{"t":4039,"kind":"haru_text","text":" legendary","frame":31}
+{"t":4170,"kind":"haru_text","text":" and","frame":32}
+{"t":4305,"kind":"haru_text","text":" one","frame":33}
+{"t":4437,"kind":"haru_text","text":" of","frame":34}
+{"t":4579,"kind":"haru_text","text":" the","frame":35}
+{"t":4702,"kind":"haru_text","text":" greatest","frame":36}
+{"t":4835,"kind":"haru_text","text":" martial","frame":37}
+{"t":4972,"kind":"haru_text","text":" artists","frame":38}
+{"t":5104,"kind":"haru_text","text":" of","frame":39}
+{"t":5201,"kind":"user_partial","text":"Haru, what time is it right now?","stt":"rumble"}
+{"t":5201,"kind":"brain_start","q":"Haru, what time is it right now?"}
+{"t":5236,"kind":"haru_text","text":" all","frame":40}
+{"t":5376,"kind":"haru_text","text":" time","frame":41}
+{"t":5512,"kind":"haru_text","text":",","frame":42}
+{"t":5644,"kind":"haru_text","text":" Mister","frame":43}
+{"t":5726,"kind":"brain_done","a_chars":64,"ms":525}
+{"t":5765,"kind":"haru_text","text":" Ken","frame":44}
+{"t":5899,"kind":"haru_text","text":" Sham","frame":45}
+{"t":6032,"kind":"haru_text","text":"rock","frame":46}
+{"t":6127,"kind":"content_first","ms_since_brain_start":926}
+{"t":6170,"kind":"haru_text","text":".","frame":47}
+{"t":6300,"kind":"haru_text","text":" We","frame":48}
+{"t":6432,"kind":"haru_text","text":"'re","frame":49}
+{"t":6567,"kind":"haru_text","text":" talking","frame":50}
+{"t":6698,"kind":"haru_text","text":" about","frame":51}
+{"t":6830,"kind":"haru_text","text":" his","frame":52}
+{"t":6963,"kind":"haru_text","text":" rise","frame":53}
+{"t":7097,"kind":"haru_text","text":" to","frame":54}
+{"t":7228,"kind":"haru_text","text":" fame","frame":55}
+{"t":7362,"kind":"haru_text","text":" in","frame":56}
+{"t":7511,"kind":"haru_text","text":" the","frame":57}
+{"t":7628,"kind":"haru_text","text":" world","frame":58}
+{"t":7760,"kind":"haru_text","text":" of","frame":59}
+{"t":7898,"kind":"haru_text","text":" MMA","frame":60}
+{"t":8027,"kind":"haru_text","text":".","frame":61}
+{"t":8159,"kind":"haru_text","text":" ","frame":62}
+{"t":9846,"kind":"inject","src":"qwen3-tts","into":"user_stream","chars":64}
+{"t":10319,"kind":"haru_text","text":" Ken","frame":78}
+{"t":10427,"kind":"haru_text","text":" has","frame":79}
+{"t":10460,"kind":"haru_text","text":" been","frame":79}
+{"t":10557,"kind":"haru_text","text":" one","frame":80}
+{"t":10593,"kind":"haru_text","text":" of","frame":80}
+{"t":10699,"kind":"haru_text","text":" the","frame":81}
+{"t":10735,"kind":"haru_text","text":" great","frame":81}
+{"t":10823,"kind":"haru_text","text":"s","frame":82}
+{"t":10854,"kind":"haru_text","text":" in","frame":82}
+{"t":10952,"kind":"haru_text","text":" mixed","frame":83}
+{"t":10983,"kind":"haru_text","text":" martial","frame":83}
+{"t":11096,"kind":"haru_text","text":" arts","frame":84}
+{"t":11127,"kind":"haru_text","text":",","frame":84}
+{"t":11218,"kind":"haru_text","text":" but","frame":85}
+{"t":11253,"kind":"haru_text","text":" he","frame":85}
+{"t":11350,"kind":"haru_text","text":"'s","frame":86}
+{"t":11381,"kind":"haru_text","text":" also","frame":86}
+{"t":11484,"kind":"haru_text","text":" had","frame":87}
+{"t":11515,"kind":"haru_text","text":" a","frame":87}
+{"t":11618,"kind":"haru_text","text":" career","frame":88}
+{"t":11648,"kind":"haru_text","text":",","frame":88}
+{"t":11749,"kind":"haru_text","text":" ","frame":89}
+{"t":12447,"kind":"haru_text","text":" uh","frame":94}
+{"t":12549,"kind":"haru_text","text":",","frame":95}
+{"t":12580,"kind":"haru_text","text":" before","frame":95}
+{"t":12680,"kind":"haru_text","text":" that","frame":96}
+{"t":12712,"kind":"haru_text","text":" in","frame":96}
+{"t":12814,"kind":"haru_text","text":" the","frame":97}
+{"t":12844,"kind":"haru_text","text":" UFC","frame":97}
+{"t":12948,"kind":"haru_text","text":".","frame":98}
+{"t":12979,"kind":"haru_text","text":" Now","frame":98}
+{"t":13079,"kind":"haru_text","text":",","frame":99}
+{"t":13109,"kind":"haru_text","text":" ","frame":99}
+{"t":13777,"kind":"haru_text","text":" Ken","frame":104}
+{"t":13878,"kind":"haru_text","text":",","frame":105}
+{"t":13910,"kind":"haru_text","text":" you","frame":105}
+{"t":14012,"kind":"haru_text","text":" you","frame":106}
+{"t":14043,"kind":"haru_text","text":"'ve","frame":106}
+{"t":14143,"kind":"haru_text","text":" always","frame":107}
+{"t":14173,"kind":"haru_text","text":" been","frame":107}
+{"t":14277,"kind":"haru_text","text":" a","frame":108}
+{"t":14309,"kind":"haru_text","text":" great","frame":108}
+{"t":14413,"kind":"haru_text","text":" athlete","frame":109}
+{"t":14447,"kind":"haru_text","text":".","frame":109}
+{"t":14544,"kind":"haru_text","text":" You","frame":110}
+{"t":14577,"kind":"haru_text","text":"'ve","frame":110}
+{"t":14682,"kind":"haru_text","text":" always","frame":111}
+{"t":14713,"kind":"haru_text","text":" been","frame":111}
+{"t":14809,"kind":"haru_text","text":" great","frame":112}
+{"t":14839,"kind":"haru_text","text":" at","frame":112}
+{"t":14941,"kind":"haru_text","text":" j","frame":113}
+{"t":14971,"kind":"haru_text","text":"uj","frame":113}
+{"t":15076,"kind":"haru_text","text":"itsu","frame":114}
+{"t":15107,"kind":"haru_text","text":",","frame":114}
+{"t":15207,"kind":"haru_text","text":" and","frame":115}
+{"t":15238,"kind":"haru_text","text":" I","frame":115}
+{"t":15343,"kind":"haru_text","text":" know","frame":116}
+{"t":15374,"kind":"haru_text","text":" you","frame":116}
+{"t":15443,"kind":"duck","frames":146,"reason":"brain running; content pending (muted 115, zeroed 31)"}
+{"t":15443,"kind":"duck","frames":115,"reason":"injection complete; un-duck (mid-user-start=False)"}
+{"t":15474,"kind":"haru_text","text":" trained","frame":117}
+{"t":15609,"kind":"haru_text","text":" hard","frame":118}
+{"t":15741,"kind":"haru_text","text":" in","frame":119}
+{"t":15876,"kind":"haru_text","text":" a","frame":120}
+{"t":16008,"kind":"haru_text","text":" lot","frame":121}
+{"t":16141,"kind":"haru_text","text":" of","frame":122}
+{"t":16273,"kind":"haru_text","text":" different","frame":123}
+{"t":16408,"kind":"haru_text","text":" martial","frame":124}
+{"t":16540,"kind":"haru_text","text":" arts","frame":125}
+{"t":16672,"kind":"haru_text","text":".","frame":126}
+{"t":16811,"kind":"haru_text","text":" But","frame":127}
+{"t":16939,"kind":"haru_text","text":" I","frame":128}
+{"t":17074,"kind":"haru_text","text":" want","frame":129}
+{"t":17206,"kind":"haru_text","text":" to","frame":130}
+{"t":17343,"kind":"haru_text","text":" talk","frame":131}
+{"t":17470,"kind":"haru_text","text":" about","frame":132}
+{"t":17604,"kind":"haru_text","text":" your","frame":133}
+{"t":17744,"kind":"haru_text","text":" UFC","frame":134}
+{"t":17869,"kind":"haru_text","text":" career","frame":135}
+{"t":18003,"kind":"haru_text","text":".","frame":136}
+{"t":18133,"kind":"haru_text","text":" ","frame":137}
+{"t":19998,"kind":"haru_text","text":" So","frame":151}
+{"t":20131,"kind":"haru_text","text":" you","frame":152}
+{"t":20263,"kind":"haru_text","text":" came","frame":153}
+{"t":20397,"kind":"haru_text","text":" from","frame":154}
+{"t":20528,"kind":"haru_text","text":" a","frame":155}
+{"t":20662,"kind":"haru_text","text":" background","frame":156}
+{"t":20795,"kind":"haru_text","text":" of","frame":157}
+{"t":20928,"kind":"haru_text","text":" boxing","frame":158}
+{"t":21061,"kind":"haru_text","text":",","frame":159}
+{"t":21193,"kind":"haru_text","text":" ","frame":160}
+{"t":22261,"kind":"haru_text","text":" so","frame":168}
+{"t":22391,"kind":"haru_text","text":" you","frame":169}
+{"t":22524,"kind":"haru_text","text":"'ve","frame":170}
+{"t":22658,"kind":"haru_text","text":" had","frame":171}
+{"t":22789,"kind":"haru_text","text":" good","frame":172}
+{"t":22923,"kind":"haru_text","text":" boxing","frame":173}
+{"t":23057,"kind":"haru_text","text":" experience","frame":174}
+{"t":23204,"kind":"haru_text","text":",","frame":175}
+{"t":23321,"kind":"haru_text","text":" and","frame":176}
+{"t":23453,"kind":"haru_text","text":" then","frame":177}
+{"t":23586,"kind":"haru_text","text":" you","frame":178}
+{"t":23720,"kind":"haru_text","text":" moved","frame":179}
+{"t":23862,"kind":"haru_text","text":" into","frame":180}
+{"t":23987,"kind":"haru_text","text":" mixed","frame":181}
+{"t":24127,"kind":"haru_text","text":" martial","frame":182}
+{"t":24284,"kind":"haru_text","text":" arts","frame":183}
+{"t":24397,"kind":"haru_text","text":".","frame":184}
+{"t":24551,"kind":"haru_text","text":" ","frame":185}
+{"t":26119,"kind":"haru_text","text":" What","frame":197}
+{"t":26249,"kind":"haru_text","text":" were","frame":198}
+{"t":26381,"kind":"haru_text","text":" the","frame":199}
+{"t":26522,"kind":"haru_text","text":" biggest","frame":200}
+{"t":26680,"kind":"haru_text","text":" challenges","frame":201}
+{"t":26795,"kind":"haru_text","text":" as","frame":202}
+{"t":26948,"kind":"haru_text","text":" a","frame":203}
+{"t":27052,"kind":"haru_text","text":" mixed","frame":204}
+{"t":27185,"kind":"haru_text","text":" martial","frame":205}
+{"t":27339,"kind":"haru_text","text":" artist","frame":206}
+{"t":27451,"kind":"haru_text","text":" because","frame":207}
+{"t":27587,"kind":"haru_text","text":" you","frame":208}
+{"t":27741,"kind":"haru_text","text":" were","frame":209}
+{"t":27845,"kind":"haru_text","text":" a","frame":210}
+{"t":27983,"kind":"haru_text","text":" very","frame":211}
+{"t":28111,"kind":"haru_text","text":" well","frame":212}
+{"t":28249,"kind":"haru_text","text":" rounded","frame":213}
+{"t":28378,"kind":"haru_text","text":" athlete","frame":214}
+{"t":28514,"kind":"haru_text","text":",","frame":215}
+{"t":28646,"kind":"haru_text","text":" not","frame":216}
+{"t":28793,"kind":"haru_text","text":" just","frame":217}
+{"t":28928,"kind":"haru_text","text":" a","frame":218}
+{"t":29054,"kind":"haru_text","text":" boxer","frame":219}
+{"t":29176,"kind":"haru_text","text":",","frame":220}
+{"t":29309,"kind":"haru_text","text":" so","frame":221}
+{"t":29442,"kind":"haru_text","text":" you","frame":222}
+{"t":29585,"kind":"haru_text","text":" had","frame":223}
+{"t":29719,"kind":"haru_text","text":" good","frame":224}
+{"t":29847,"kind":"haru_text","text":" striking","frame":225}
+{"t":29988,"kind":"haru_text","text":",","frame":226}
+{"t":30115,"kind":"haru_text","text":" good","frame":227}
+{"t":30240,"kind":"haru_text","text":" j","frame":228}
+{"t":30372,"kind":"haru_text","text":"uj","frame":229}
+{"t":30512,"kind":"haru_text","text":"itsu","frame":230}
+{"t":30639,"kind":"haru_text","text":",","frame":231}
+{"t":30774,"kind":"haru_text","text":" good","frame":232}
+{"t":30913,"kind":"haru_text","text":" wrestling","frame":233}
+{"t":31422,"kind":"haru_text","text":",","frame":237}
+{"t":31472,"kind":"haru_text","text":" good","frame":237}
+{"t":31526,"kind":"haru_text","text":" everything","frame":237}
+{"t":31573,"kind":"haru_text","text":".","frame":238}
+{"t":31605,"kind":"haru_text","text":" ","frame":238}

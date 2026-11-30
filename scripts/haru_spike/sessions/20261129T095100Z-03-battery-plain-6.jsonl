@@ -1,0 +1,47 @@
+{"t":0,"kind":"session_start","mode":"battery","arm":"plain","inject_mode":"speaker_mix","url":"ws://127.0.0.1:8091/v1/dialogue","user_rate":16000,"model_rate":24000,"frame_samples":3200,"card":null,"brain":"http://127.0.0.1:8080","tts":"http://socrates:8001","question":"6. What year did the Boston Tea Party happen, and how many years ago was that from today?","stt":"rumble-synth-fixture"}
+{"t":4196,"kind":"haru_text","text":" ","frame":1}
+{"t":10715,"kind":"user_partial","text":"6. What year did the Boston Tea Party happen, and how many years ago was that from today?","stt":"rumble-synth-fixture"}
+{"t":10715,"kind":"brain_start","q":"6. What year did the Boston Tea Party happen, and how many years ago was that from today?"}
+{"t":11078,"kind":"brain_done","a_chars":76,"ms":363}
+{"t":11412,"kind":"haru_text","text":"Oh","frame":56}
+{"t":11441,"kind":"content_first","ms_since_brain_start":726}
+{"t":11545,"kind":"haru_text","text":",","frame":57}
+{"t":11678,"kind":"haru_text","text":" um","frame":58}
+{"t":11811,"kind":"haru_text","text":",","frame":59}
+{"t":11944,"kind":"haru_text","text":" ","frame":60}
+{"t":13008,"kind":"haru_text","text":" that","frame":68}
+{"t":13142,"kind":"haru_text","text":" was","frame":69}
+{"t":13273,"kind":"haru_text","text":" a","frame":70}
+{"t":13408,"kind":"haru_text","text":" long","frame":71}
+{"t":13541,"kind":"haru_text","text":" time","frame":72}
+{"t":13674,"kind":"haru_text","text":" ago","frame":73}
+{"t":13807,"kind":"haru_text","text":",","frame":74}
+{"t":13939,"kind":"haru_text","text":" so","frame":75}
+{"t":14071,"kind":"haru_text","text":" I","frame":76}
+{"t":14204,"kind":"haru_text","text":"'m","frame":77}
+{"t":14338,"kind":"haru_text","text":" not","frame":78}
+{"t":14477,"kind":"haru_text","text":" sure","frame":79}
+{"t":14604,"kind":"haru_text","text":",","frame":80}
+{"t":14737,"kind":"haru_text","text":" but","frame":81}
+{"t":14870,"kind":"haru_text","text":" I","frame":82}
+{"t":15003,"kind":"haru_text","text":" think","frame":83}
+{"t":15136,"kind":"haru_text","text":" it","frame":84}
+{"t":15269,"kind":"haru_text","text":" was","frame":85}
+{"t":15402,"kind":"haru_text","text":" ","frame":86}
+{"t":15535,"kind":"haru_text","text":"1","frame":87}
+{"t":15668,"kind":"haru_text","text":"7","frame":88}
+{"t":15800,"kind":"haru_text","text":"7","frame":89}
+{"t":15803,"kind":"inject","src":"qwen3-tts","into":"speaker_mix","chars":76}
+{"t":15934,"kind":"haru_text","text":"4","frame":90}
+{"t":16067,"kind":"haru_text","text":" ","frame":91}
+{"t":18328,"kind":"haru_text","text":" maybe","frame":108}
+{"t":18461,"kind":"haru_text","text":" ","frame":109}
+{"t":18594,"kind":"haru_text","text":"7","frame":110}
+{"t":18727,"kind":"haru_text","text":"6","frame":111}
+{"t":18860,"kind":"haru_text","text":".","frame":112}
+{"t":18993,"kind":"haru_text","text":" ","frame":113}
+{"t":21254,"kind":"haru_text","text":" I","frame":130}
+{"t":21387,"kind":"haru_text","text":" think","frame":131}
+{"t":21521,"kind":"haru_text","text":".","frame":132}
+{"t":21653,"kind":"haru_text","text":" I","frame":133}
+{"t":21786,"kind":"haru_text","text":" ","frame":134}

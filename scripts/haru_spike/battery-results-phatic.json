@@ -1,0 +1,122 @@
+[
+  {
+    "n": 1,
+    "ok": true,
+    "intervals": {
+      "trigger_gap": 0,
+      "brain_ttfb": 789,
+      "total": 789,
+      "brain_done_ms": 370
+    },
+    "trace": "/Users/caimlas/git/meept/.hermes/worktrees/haru-duplex-spike/scripts/haru_spike/sessions/20261129T095442Z-03-battery-phatic-1.jsonl",
+    "wav": "/Users/caimlas/git/meept/.hermes/worktrees/haru-duplex-spike/scripts/haru_spike/sessions/20261129T095442Z-03-battery-phatic-1.wav"
+  },
+  {
+    "n": 2,
+    "ok": true,
+    "intervals": {
+      "trigger_gap": 0,
+      "brain_ttfb": 754,
+      "total": 754,
+      "brain_done_ms": 312
+    },
+    "trace": "/Users/caimlas/git/meept/.hermes/worktrees/haru-duplex-spike/scripts/haru_spike/sessions/20261129T095508Z-03-battery-phatic-2.jsonl",
+    "wav": "/Users/caimlas/git/meept/.hermes/worktrees/haru-duplex-spike/scripts/haru_spike/sessions/20261129T095508Z-03-battery-phatic-2.wav"
+  },
+  {
+    "n": 3,
+    "ok": true,
+    "intervals": {
+      "trigger_gap": 1,
+      "brain_ttfb": 636,
+      "total": 637,
+      "brain_done_ms": 171
+    },
+    "trace": "/Users/caimlas/git/meept/.hermes/worktrees/haru-duplex-spike/scripts/haru_spike/sessions/20261129T095535Z-03-battery-phatic-3.jsonl",
+    "wav": "/Users/caimlas/git/meept/.hermes/worktrees/haru-duplex-spike/scripts/haru_spike/sessions/20261129T095535Z-03-battery-phatic-3.wav"
+  },
+  {
+    "n": 4,
+    "ok": true,
+    "intervals": {
+      "trigger_gap": 0,
+      "brain_ttfb": 754,
+      "total": 754,
+      "brain_done_ms": 325
+    },
+    "trace": "/Users/caimlas/git/meept/.hermes/worktrees/haru-duplex-spike/scripts/haru_spike/sessions/20261129T095606Z-03-battery-phatic-4.jsonl",
+    "wav": "/Users/caimlas/git/meept/.hermes/worktrees/haru-duplex-spike/scripts/haru_spike/sessions/20261129T095606Z-03-battery-phatic-4.wav"
+  },
+  {
+    "n": 5,
+    "ok": true,
+    "intervals": {
+      "trigger_gap": 1,
+      "brain_ttfb": 939,
+      "total": 940,
+      "brain_done_ms": 505
+    },
+    "trace": "/Users/caimlas/git/meept/.hermes/worktrees/haru-duplex-spike/scripts/haru_spike/sessions/20261129T095637Z-03-battery-phatic-5.jsonl",
+    "wav": "/Users/caimlas/git/meept/.hermes/worktrees/haru-duplex-spike/scripts/haru_spike/sessions/20261129T095637Z-03-battery-phatic-5.wav"
+  },
+  {
+    "n": 6,
+    "ok": true,
+    "intervals": {
+      "trigger_gap": 0,
+      "brain_ttfb": 899,
+      "total": 899,
+      "brain_done_ms": 467
+    },
+    "trace": "/Users/caimlas/git/meept/.hermes/worktrees/haru-duplex-spike/scripts/haru_spike/sessions/20261129T095710Z-03-battery-phatic-6.jsonl",
+    "wav": "/Users/caimlas/git/meept/.hermes/worktrees/haru-duplex-spike/scripts/haru_spike/sessions/20261129T095710Z-03-battery-phatic-6.wav"
+  },
+  {
+    "n": 7,
+    "ok": true,
+    "intervals": {
+      "trigger_gap": 0,
+      "brain_ttfb": 795,
+      "total": 795,
+      "brain_done_ms": 351
+    },
+    "trace": "/Users/caimlas/git/meept/.hermes/worktrees/haru-duplex-spike/scripts/haru_spike/sessions/20261129T095740Z-03-battery-phatic-7.jsonl",
+    "wav": "/Users/caimlas/git/meept/.hermes/worktrees/haru-duplex-spike/scripts/haru_spike/sessions/20261129T095740Z-03-battery-phatic-7.wav"
+  },
+  {
+    "n": 8,
+    "ok": true,
+    "intervals": {
+      "trigger_gap": 1,
+      "brain_ttfb": 964,
+      "total": 965,
+      "brain_done_ms": 538
+    },
+    "trace": "/Users/caimlas/git/meept/.hermes/worktrees/haru-duplex-spike/scripts/haru_spike/sessions/20261129T095811Z-03-battery-phatic-8.jsonl",
+    "wav": "/Users/caimlas/git/meept/.hermes/worktrees/haru-duplex-spike/scripts/haru_spike/sessions/20261129T095811Z-03-battery-phatic-8.wav"
+  },
+  {
+    "n": 9,
+    "ok": true,
+    "intervals": {
+      "trigger_gap": 1,
+      "brain_ttfb": 1038,
+      "total": 1039,
+      "brain_done_ms": 601
+    },
+    "trace": "/Users/caimlas/git/meept/.hermes/worktrees/haru-duplex-spike/scripts/haru_spike/sessions/20261129T095840Z-03-battery-phatic-9.jsonl",
+    "wav": "/Users/caimlas/git/meept/.hermes/worktrees/haru-duplex-spike/scripts/haru_spike/sessions/20261129T095840Z-03-battery-phatic-9.wav"
+  },
+  {
+    "n": 10,
+    "ok": true,
+    "intervals": {
+      "trigger_gap": 0,
+      "brain_ttfb": 920,
+      "total": 920,
+      "brain_done_ms": 491
+    },
+    "trace": "/Users/caimlas/git/meept/.hermes/worktrees/haru-duplex-spike/scripts/haru_spike/sessions/20261129T095910Z-03-battery-phatic-10.jsonl",
+    "wav": "/Users/caimlas/git/meept/.hermes/worktrees/haru-duplex-spike/scripts/haru_spike/sessions/20261129T095910Z-03-battery-phatic-10.wav"
+  }
+]

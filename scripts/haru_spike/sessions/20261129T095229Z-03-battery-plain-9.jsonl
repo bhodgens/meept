@@ -1,0 +1,41 @@
+{"t":0,"kind":"session_start","mode":"battery","arm":"plain","inject_mode":"speaker_mix","url":"ws://127.0.0.1:8091/v1/dialogue","user_rate":16000,"model_rate":24000,"frame_samples":3200,"card":null,"brain":"http://127.0.0.1:8080","tts":"http://socrates:8001","question":"9. What's the current phase of the moon if you know it, or failing that, what's the weather like right now?","stt":"rumble-synth-fixture"}
+{"t":11793,"kind":"haru_text","text":" ","frame":1}
+{"t":18976,"kind":"user_partial","text":"9. What's the current phase of the moon if you know it, or failing that, what's the weather like right now?","stt":"rumble-synth-fixture"}
+{"t":18976,"kind":"brain_start","q":"9. What's the current phase of the moon if you know it, or failing that, what's the weather like right now?"}
+{"t":19676,"kind":"brain_done","a_chars":389,"ms":700}
+{"t":19807,"kind":"haru_text","text":"Well","frame":62}
+{"t":19938,"kind":"haru_text","text":" we","frame":63}
+{"t":20073,"kind":"haru_text","text":"'re","frame":64}
+{"t":20117,"kind":"content_first","ms_since_brain_start":1141}
+{"t":20205,"kind":"haru_text","text":" getting","frame":65}
+{"t":20339,"kind":"haru_text","text":" some","frame":66}
+{"t":20470,"kind":"haru_text","text":" rain","frame":67}
+{"t":20604,"kind":"haru_text","text":" at","frame":68}
+{"t":20737,"kind":"haru_text","text":" the","frame":69}
+{"t":20870,"kind":"haru_text","text":" moment","frame":70}
+{"t":21003,"kind":"haru_text","text":" so","frame":71}
+{"t":21136,"kind":"haru_text","text":" it","frame":72}
+{"t":21269,"kind":"haru_text","text":"'s","frame":73}
+{"t":21402,"kind":"haru_text","text":" very","frame":74}
+{"t":21535,"kind":"haru_text","text":" over","frame":75}
+{"t":21668,"kind":"haru_text","text":"cast","frame":76}
+{"t":21802,"kind":"haru_text","text":" and","frame":77}
+{"t":21934,"kind":"haru_text","text":" very","frame":78}
+{"t":22066,"kind":"haru_text","text":" cloudy","frame":79}
+{"t":22200,"kind":"haru_text","text":" but","frame":80}
+{"t":22334,"kind":"haru_text","text":" um","frame":81}
+{"t":22466,"kind":"haru_text","text":",","frame":82}
+{"t":22600,"kind":"haru_text","text":" ","frame":83}
+{"t":25127,"kind":"haru_text","text":" I","frame":102}
+{"t":25257,"kind":"haru_text","text":"'m","frame":103}
+{"t":25392,"kind":"haru_text","text":" pretty","frame":104}
+{"t":25526,"kind":"haru_text","text":" sure","frame":105}
+{"t":25659,"kind":"haru_text","text":" it","frame":106}
+{"t":25791,"kind":"haru_text","text":"'ll","frame":107}
+{"t":25925,"kind":"haru_text","text":" be","frame":108}
+{"t":26058,"kind":"haru_text","text":" bright","frame":109}
+{"t":26190,"kind":"haru_text","text":" and","frame":110}
+{"t":26324,"kind":"haru_text","text":" sunny","frame":111}
+{"t":26455,"kind":"haru_text","text":".","frame":112}
+{"t":26591,"kind":"haru_text","text":" ","frame":113}
+{"t":34871,"kind":"inject","src":"qwen3-tts","into":"speaker_mix","chars":389}

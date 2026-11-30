@@ -1,0 +1,39 @@
+{"t":0,"kind":"session_start","mode":"battery","arm":"plain","inject_mode":"speaker_mix","url":"ws://127.0.0.1:8091/v1/dialogue","user_rate":16000,"model_rate":24000,"frame_samples":3200,"card":null,"brain":"http://127.0.0.1:8080","tts":"http://socrates:8001","question":"10. Give me a fun fact about the number 42, and then tell me the current time so I know how long this show has been running.","stt":"rumble-synth-fixture"}
+{"t":5451,"kind":"haru_text","text":" ","frame":1}
+{"t":13034,"kind":"user_partial","text":"10. Give me a fun fact about the number 42, and then tell me the current time so I know how long this show has been running.","stt":"rumble-synth-fixture"}
+{"t":13035,"kind":"brain_start","q":"10. Give me a fun fact about the number 42, and then tell me the current time so I know how long this show has been running."}
+{"t":13335,"kind":"haru_text","text":"It","frame":61}
+{"t":13472,"kind":"haru_text","text":"'s","frame":62}
+{"t":13546,"kind":"brain_done","a_chars":207,"ms":511}
+{"t":13597,"kind":"haru_text","text":" been","frame":63}
+{"t":13730,"kind":"haru_text","text":" forty","frame":64}
+{"t":13863,"kind":"haru_text","text":"-two","frame":65}
+{"t":13983,"kind":"content_first","ms_since_brain_start":948}
+{"t":13996,"kind":"haru_text","text":" minutes","frame":66}
+{"t":14129,"kind":"haru_text","text":" ","frame":67}
+{"t":16523,"kind":"haru_text","text":" Forty","frame":85}
+{"t":16657,"kind":"haru_text","text":" two","frame":86}
+{"t":16789,"kind":"haru_text","text":" minutes","frame":87}
+{"t":16921,"kind":"haru_text","text":" ","frame":88}
+{"t":19584,"kind":"haru_text","text":" We","frame":108}
+{"t":19716,"kind":"haru_text","text":"'ve","frame":109}
+{"t":19848,"kind":"haru_text","text":" been","frame":110}
+{"t":19981,"kind":"haru_text","text":" talking","frame":111}
+{"t":20114,"kind":"haru_text","text":" ","frame":112}
+{"t":20913,"kind":"haru_text","text":" about","frame":118}
+{"t":21045,"kind":"haru_text","text":" the","frame":119}
+{"t":21179,"kind":"haru_text","text":" number","frame":120}
+{"t":21312,"kind":"haru_text","text":" forty","frame":121}
+{"t":21445,"kind":"haru_text","text":" two","frame":122}
+{"t":21578,"kind":"haru_text","text":" ","frame":123}
+{"t":23679,"kind":"inject","src":"qwen3-tts","into":"speaker_mix","chars":207}
+{"t":24113,"kind":"haru_text","text":" Forty","frame":142}
+{"t":24239,"kind":"haru_text","text":" two","frame":143}
+{"t":24372,"kind":"haru_text","text":" ","frame":144}
+{"t":27431,"kind":"haru_text","text":" Forty","frame":167}
+{"t":27564,"kind":"haru_text","text":" ","frame":168}
+{"t":28893,"kind":"haru_text","text":" minutes","frame":178}
+{"t":29026,"kind":"haru_text","text":" ","frame":179}
+{"t":31155,"kind":"haru_text","text":" Forty","frame":195}
+{"t":31287,"kind":"haru_text","text":" two","frame":196}
+{"t":31421,"kind":"haru_text","text":" ","frame":197}

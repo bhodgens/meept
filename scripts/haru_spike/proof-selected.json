@@ -1,0 +1,90 @@
+[
+  {
+    "duck_frames": 32,
+    "brain_ms": 333,
+    "cf_ms": 704,
+    "total_ms": 704,
+    "ack": " m",
+    "ack_present": true,
+    "inject_into": "speaker_mix",
+    "n": 1,
+    "trace": "sessions/20261130T011448Z-proof-1.jsonl",
+    "wav": "sessions/20261130T011448Z-proof-1.wav",
+    "wav_s": 9.73,
+    "wav_peak": 15575,
+    "answer_text": "The current time is Sunday, November 29, 2026 at 6:14:55 PM MST.",
+    "echoed": [],
+    "fact_tokens": [
+      "14",
+      "2026",
+      "29",
+      "55"
+    ]
+  },
+  {
+    "duck_frames": 31,
+    "brain_ms": 316,
+    "cf_ms": 679,
+    "total_ms": 679,
+    "ack": " I  believe",
+    "ack_present": true,
+    "inject_into": "speaker_mix",
+    "n": 4,
+    "trace": "sessions/20261130T011645Z-proof-4.jsonl",
+    "wav": "sessions/20261130T011645Z-proof-4.wav",
+    "wav_s": 11.6,
+    "wav_peak": 31297,
+    "answer_text": "The capital of Australia is Canberra, and its population is approximately 410,000 people.",
+    "echoed": [],
+    "fact_tokens": [
+      "410,000"
+    ]
+  },
+  {
+    "duck_frames": 55,
+    "brain_ms": 457,
+    "cf_ms": 836,
+    "total_ms": 837,
+    "ack": "Ah  yes ,  M",
+    "ack_present": true,
+    "inject_into": "speaker_mix",
+    "n": 5,
+    "trace": "sessions/20261130T011512Z-proof-5.jsonl",
+    "wav": "sessions/20261130T011512Z-proof-5.wav",
+    "wav_s": 17.2,
+    "wav_peak": 7807,
+    "answer_text": "The temperature of 25\u00b0C is approximately 77\u00b0F. That's a mild day, so it's likely sweater weather if you prefer a light jacket, though it's still comfortable for a sweater.",
+    "echoed": [],
+    "fact_tokens": [
+      "25",
+      "77"
+    ]
+  },
+  {
+    "duck_frames": 84,
+    "brain_ms": 656,
+    "cf_ms": 1044,
+    "total_ms": 1045,
+    "ack": " This  is  an  interesting  show  because  we",
+    "ack_present": true,
+    "inject_into": "speaker_mix",
+    "n": 10,
+    "trace": "sessions/20261130T011612Z-proof-10.jsonl",
+    "wav": "sessions/20261130T011612Z-proof-10.wav",
+    "wav_s": 23.47,
+    "wav_peak": 32767,
+    "answer_text": "Did you know that in *The Hitchhiker's Guide to the Galaxy*, the answer to life, the universe, and everything is 42? It's been running since 2004, so you've got about 18 hours and 53 minutes left before the next episode! (Current time: 2026-11-29 18:16:25 MST)",
+    "echoed": [],
+    "fact_tokens": [
+      "11",
+      "16",
+      "18",
+      "2004",
+      "2026",
+      "25",
+      "29",
+      "42",
+      "53"
+    ]
+  }
+]
