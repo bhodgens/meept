@@ -1279,3 +1279,72 @@ scope) so the final turn pays decode, not prefill.
   `<call>-mic.raw` (mic tee) + meta, and `runVoiceLocalLive` tees the
   mic copy through `micTee`, which SWALLOWS file-write errors (a full
   disk must never kill the mic stream to the daemon).
+
+## Local haru leg (plan 20261129-haru-voice-leg, Contracts CH2/CH5 summary)
+
+The SECOND construction-site switch (the omni O1 mirror): a keys frame
+carrying a non-empty `haru_addr` attaches a Haru duplex session
+(speech.cpp Haru-4B, engine pool in
+`internal/voicechild/providers`, adapter in `internal/voice/haru`) ON
+TOP of the EXISTING cascade pipeline. The cascade stays authoritative —
+STT dispatch, say synthesis, the played edge, and the barge-in latch
+are untouched; Haru adds the duck/inject choreography. Operator docs:
+`docs/workflows/haru-leg.md` (config ref, runbook, tuning table,
+capacity math, spike citations).
+
+- **Absent-selector byte-identity (CH2)**: all six `haru_*` selectors
+  (`haru_addr`, `haru_voice_ref`, `haru_card`, `haru_temperature`,
+  `haru_max_duck_frames`, `haru_inject_mode`) are omitempty on BOTH
+  wire sides (`internal/daemon/voice_keys.go` keysWire +
+  `internal/voicechild/keys.go` KeysFrame — tags mirror BYTE-EXACT); a
+  non-admitted call's keys line marshals with NO haru_* keys, so an old
+  child ignores the unknown names and every pre-haru pin holds. The
+  daemon emits values ONLY when `haruLegAdmitted` admits the call
+  (omni-precedence tiebreak: an omni-admitted call NEVER also carries
+  haru selectors — omni wins ties, haru is the local-second choice).
+- **Played edge (C1, unchanged)**: the cascade say-stream worker
+  remains the ONLY `.out` writer for content. Exactly ONE
+  `{"event":"played","last":true}` frame rides after the FINAL byte of
+  a `last:true` stream — never for a barge-in-aborted stream. The
+  leg's inject (`haru_inject_done`) completes ONLY on that natural
+  drain; an aborted stream's resume belongs to the barge-in lane.
+- **Duck cap (CH5, spike-frozen)**: a ducked window is counted in
+  20 ms frames; at `haru_max_duck_frames` (default 130 — the frozen
+  spike cap, >=130-frame ducks cause repetition loops) the leg
+  re-engages Haru phatically (Resume; delivery continues unmuted;
+  `haru_duck_cap_reengaged` exactly once per window). The cap is a
+  correctness bound, not a tuning knob. Duck = mute model audio +
+  ZERO-feed (the pacer keeps emitting zero-payload frames so the
+  stream keeps pacing — spike OQ2).
+- **Leg semantics**: mic fan-out is an ASYNC handoff (the pump
+  goroutine never blocks on the session; drop-oldest on overflow, STT
+  lane keeps its own copy); inject ducks at say start and resumes
+  after the played edge; barge-in clear resumes IMMEDIATELY (idle-edge
+  release posture); session Close + pool lease release exactly once on
+  every teardown path. Every failure (refused codec — L16@16k only,
+  Acquire failure, registry miss, Connect failure) degrades THAT call
+  to cascade with a WARN; a haru-configured employee never loses
+  voice.
+- **Telemetry kinds (C4 — names only, never text/paths/card material;
+  the loopback addr is the one permitted surface)**:
+  `haru_leg_attached`, `haru_duck_start`, `haru_duck_end`,
+  `haru_inject_done`, `haru_duck_cap_reengaged`, `haru_resume`,
+  `haru_pool_unavailable` (WARN). Emitted child-side; the TUI/GUI
+  render layer pins the lowercase line strings
+  (`internal/tui/haru_status.go` + the Dart `voiceEventLine` mirror,
+  parity-tested both directions).
+- **Injection mode**: `"speaker_mix"` is the shipped posture (PROVEN,
+  spike 00). `"user_stream"` is react-not-relay — Haru reacts to
+  injected audio, never relays it — kept for research only; the child
+  WARNs and keeps the inject on speaker_mix regardless of the
+  selector.
+- **Config surface (CH1)**: `voice.haru` block
+  (`internal/config/schema.go` VoiceHaruConfig/HaruCardConfig), additive
+  and zero-value-absent; frozen defaults materialize ONLY when
+  `enabled` (base_port 8100 avoiding the Rumble 8091 loopback,
+  max_instances 1, temperature 0.6 REQUIRED at serve level, max_seconds
+  600, max_duck_frames 130, card.language "en"). Per-employee tri-state:
+  `employee_leg[].haru` (nil inherits; true/false overrides). Engine
+  weights + the clone reference wav live OUTSIDE the repo; capacity is
+  ~10.2 GB RSS per F16 instance (3-4 max on 64 GB alongside the
+  daemon). Runbook: `docs/workflows/haru-leg.md`.

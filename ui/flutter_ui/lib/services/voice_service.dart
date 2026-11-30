@@ -568,6 +568,31 @@ String voiceEventLine(VoiceCallEvent ev) {
       return '$at released: ${ev.text}';
     case 'prompt_dropped':
       return '$at dropped (${ev.reason}): ${ev.text}';
+    // Haru leg kinds (plan docs/plans/20261129-haru-voice-leg, leaf 06
+    // T2 parity): these ride the child process log today (C4 — names
+    // only, never text/paths/card material), and the daemon's ring
+    // does not append them yet. The cases pin the TUI parity strings
+    // (internal/tui/haru_status.go) so a future ring row renders
+    // identically on both surfaces; unknown haru kinds fall through to
+    // the default branch and still render (raw kind, never lost).
+    case 'haru_leg_attached':
+      return '$at haru: leg attached';
+    case 'haru_duck_start':
+      return '$at haru: duck start (employee speaking)';
+    case 'haru_duck_end':
+      return '$at haru: duck end';
+    case 'haru_inject_done':
+      return '$at haru: inject done';
+    case 'haru_duck_cap_reengaged':
+      return '$at haru: duck cap hit, haru re-engaged';
+    case 'haru_resume':
+      final reason = ev.reason;
+      if (reason.isNotEmpty) {
+        return '$at haru: resumed (${reason.toLowerCase()})';
+      }
+      return '$at haru: resumed';
+    case 'haru_pool_unavailable':
+      return '$at haru: pool unavailable, call continues on cascade leg';
     default:
       return '$at ${ev.kind}';
   }
