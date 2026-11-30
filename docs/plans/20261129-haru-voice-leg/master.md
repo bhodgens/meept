@@ -305,11 +305,11 @@ Output: APPROVED or a list of specific gaps.
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 00T-unit-tests | PENDING | 0 | |
-| 01T-e2e-tests | PENDING | 0 | |
-| 01-config-schema | PENDING | 0 | gated on 00T |
-| 02-haru-adapter | PENDING | 0 | gated on 00T |
-| 03-engine-pool | PENDING | 0 | gated on 00T |
+| 00T-unit-tests | TESTS_VALIDATED | 1 | 12 tests RED on missing CH1/CH2 symbols; vet clean; commit 06db00fc9 |
+| 01T-e2e-tests | TESTS_VALIDATED | 1 | fake server selftest GREEN + 8 impl-dependent tests RED on missing CH3/CH4/CH5 symbols; vet clean; commit a65561989 |
+| 01-config-schema | TESTS_VALIDATED | 0 | gate 00T committed (06db00fc9); may dispatch |
+| 02-haru-adapter | TESTS_VALIDATED | 0 | gates 00T+01T committed; may dispatch |
+| 03-engine-pool | TESTS_VALIDATED | 0 | gates 00T+01T committed; may dispatch |
 | 04-child-leg | PENDING | 0 | gated on all; needs 01+02+03 |
 | 05-daemon-wiring | PENDING | 0 | needs 01 |
 | 06-tui-docs | PENDING | 0 | needs 04+05 |
