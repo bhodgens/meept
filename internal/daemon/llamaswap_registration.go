@@ -12,6 +12,7 @@ package daemon
 // byte-identically.
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"os/exec"
@@ -302,6 +303,7 @@ func llamaSwapPreloadIDs(modelsCfg *config.ModelsConfig, providers *llm.Provider
 // through the ordinary direct path. Routable providers stay swap-managed
 // and are intentionally skipped.
 func registerDirectUnroutableRuntimes(c *Components, providers *llm.ProvidersConfig, logger *slog.Logger) {
+	var direct []string
 	for providerID, provider := range providers.Providers {
 		if provider.Lifecycle == nil {
 			continue
@@ -315,27 +317,79 @@ func registerDirectUnroutableRuntimes(c *Components, providers *llm.ProvidersCon
 				"base_url", provider.Options.BaseURL)
 			continue
 		}
-		rtCfg, err := llm.ValidateAndNormalize(*provider.Lifecycle)
+		rtCfg, err := buildDirectRuntimeConfig(providerID, provider)
 		if err != nil {
 			logger.Warn("Skipping invalid unroutable runtime config (llama-swap mode)",
 				"provider", providerID, "error", err)
 			continue
 		}
 		baseURL := provider.Options.BaseURL
-		rtCfg.EndpointKey = llm.ComputeEndpointKey(string(rtCfg.Type), baseURL)
-		if len(provider.Models) > 0 {
-			rtCfg.ModelKeys = make([]string, 0, len(provider.Models))
-			for modelID := range provider.Models {
-				rtCfg.ModelKeys = append(rtCfg.ModelKeys, modelID)
-			}
-			sort.Strings(rtCfg.ModelKeys)
-		}
 		logger.Info("llama-swap mode: unroutable lifecycle provider keeps a direct endpoint",
 			"provider", providerID, "base_url", baseURL)
 		if err := c.ContainerManager.RegisterConfig(providerID, rtCfg, baseURL); err != nil {
 			logger.Error("Failed to register unroutable runtime config", "provider", providerID, "error", err)
+			continue
+		}
+		if rtCfg.AutoStart {
+			direct = append(direct, providerID)
 		}
 	}
+	sort.Strings(direct)
+	startDirectUnroutableRuntimes(c.ContainerManager, direct, logger)
+}
+
+// buildDirectRuntimeConfig builds the spawnable RuntimeConfig for an
+// unroutable (direct) lifecycle provider. It applies the three invariants
+// that make a hybrid sidecar actually serve /health:
+//   - a real PID file (an omitted `pid_file` normalizes to "." and makes
+//     the atomic PID write rename onto an existing directory entry);
+//   - the /health endpoint default when `health_check.endpoint` is absent;
+//   - the provider's real model IDs as ModelKeys so StartAll's in-use gate
+//     recognizes the endpoint.
+func buildDirectRuntimeConfig(providerID string, provider llm.ProviderConfig) (*llm.RuntimeConfig, error) {
+	rtCfg, err := llm.ValidateAndNormalize(*provider.Lifecycle)
+	if err != nil {
+		return nil, err
+	}
+	baseURL := provider.Options.BaseURL
+	rtCfg.EndpointKey = llm.ComputeEndpointKey(string(rtCfg.Type), baseURL)
+	if !filepath.IsAbs(rtCfg.PIDFile) || rtCfg.PIDFile == "." {
+		rtCfg.PIDFile = filepath.Join(config.MeeptPath("run"), providerID+".pid")
+	}
+	if rtCfg.HealthEndpoint == "" || rtCfg.HealthEndpoint == "." {
+		rtCfg.HealthEndpoint = "/health"
+	}
+	if len(provider.Models) > 0 {
+		rtCfg.ModelKeys = make([]string, 0, len(provider.Models))
+		for modelID := range provider.Models {
+			rtCfg.ModelKeys = append(rtCfg.ModelKeys, modelID)
+		}
+		sort.Strings(rtCfg.ModelKeys)
+	}
+	return rtCfg, nil
+}
+
+// startDirectUnroutableRuntimes spawns hybrid direct endpoints on their OWN
+// lane. RuntimeManager.StartAll spawns endpoints one at a time and blocks on
+// WaitForHealthy for each before moving to the next; the llama-swap proxy's
+// 120s spawn window would otherwise starve an independent sidecar whose own
+// port is ready in milliseconds. A direct endpoint is independent of the
+// proxy by definition — its spawn must not be gated by the proxy's health.
+// StartProvider is idempotent for an already-running owned child, so the
+// later StartAll pass adopts the same process instead of double-spawning.
+func startDirectUnroutableRuntimes(mgr *llm.RuntimeManager, providerIDs []string, logger *slog.Logger) {
+	if mgr == nil || len(providerIDs) == 0 {
+		return
+	}
+	go func() {
+		for _, providerID := range providerIDs {
+			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+			if err := mgr.StartProvider(ctx, providerID); err != nil {
+				logger.Warn("hybrid direct endpoint did not start", "provider", providerID, "error", err)
+			}
+			cancel()
+		}
+	}()
 }
 
 // registerLlamaSwapRuntime is the components.go swap-active branch (C3):
@@ -377,13 +431,6 @@ func registerLlamaSwapRuntime(c *Components, cfg *config.Config, providers *llm.
 		logger.Error("llama-swap endpoint registration failed", "error", err)
 		return
 	}
-	// Unroutable sidecar note: providers whose spawn_command carries no
-	// --port token (python sidecars like the prompt-router) are SKIPPED by
-	// the generator (see generate.go), so they keep NO direct lifecycle
-	// endpoint on this path either - swap mode owns the whole lifecycle
-	// registration block. Anything that must stay direct must leave the
-	// llama-cpp lifecycle block off and run under its own supervision.
-
 	// In-use set (T6): the ordinary agent/slot/alias set UNION the generated
 	// model IDs, so the gate contains every swap model and StartAll spawns
 	// the proxy even though individual providers were not registered.
