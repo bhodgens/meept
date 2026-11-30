@@ -262,7 +262,7 @@ def main() -> None:
 
     app = web.Application()
     app["shim"] = shim
-    app.router.add_get("/v1/dialogue", handle_dialogue)
+    app.router.add_get(r"/{path:.*}", handle_dialogue)  # CA dial: any path (meept dials addr verbatim)
     app.router.add_post("/reference", handle_reference)
     log.info("Contract-CA shim listening on 127.0.0.1:%d (upstream %s:%d)", args.port, UP_HOST, UP_PORT)
     web.run_app(app, host="127.0.0.1", port=args.port, print=None)
