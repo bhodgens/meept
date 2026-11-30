@@ -94,6 +94,50 @@ func TestVoiceDeltaPanicContainment_RealCommitPath(t *testing.T) {
 	}
 }
 
+// TestVoiceDeltaPanicContainment_RawSinkFirstTurn pins the PRODUCTION first
+// turn shape: the daemon installs the raw sink (voice.StreamSink.OnDelta), not
+// a test-wrapped guarded closure. A panicking sink must be contained by the
+// commit site itself (loop.go voiceDeltaCommit -> invokeVoiceDeltaSink), with
+// no panic escaping RunOnce. This pin FAILS if the commit site calls the raw
+// sink function directly.
+func TestVoiceDeltaPanicContainment_RawSinkFirstTurn(t *testing.T) {
+	h := &panicWarnHandler{}
+	chatter := &voiceDeltaChatter{deltas: []string{"The answer ", "is raw."}}
+	loop := NewAgentLoop("voice-delta-panic-raw", t.TempDir(),
+		WithLLMChatter(chatter),
+		WithLoopLogger(slog.New(h)),
+	)
+
+	var calls int
+	loop.SetVoiceDeltaSink(func(string) {
+		calls++
+		panic(pinSinkPanic)
+	})
+	defer loop.SetVoiceDeltaSink(nil)
+
+	reply, err := func() (r string, err error) {
+		defer func() {
+			if rec := recover(); rec != nil {
+				t.Fatalf("raw sink panic escaped RunOnce: %v", rec)
+			}
+		}()
+		r, err = loop.RunOnce(context.Background(), "go", "conv-voice-delta-panic-raw")
+		return
+	}()
+	if err != nil {
+		t.Fatalf("RunOnce with raw panicking sink: %v", err)
+	}
+	if want := "The answer is raw."; reply != want {
+		t.Fatalf("reply = %q, want %q (panic must not alter the turn)", reply, want)
+	}
+	if calls != 1 {
+		t.Fatalf("raw panicking sink calls = %d, want 1 (final reply batch)", calls)
+	}
+	if !h.hasVoiceDeltaPanic() {
+		t.Fatalf("no WARN logged for contained raw sink panic; records: %+v", h.records)
+	}
+}
+
 // TestVoiceDeltaPanicContainment_RewriteProductionPath pins the production
 // wiring added in RunVoiceSpokenRewriteRetry (owned file). The sink is
 // installed RAW — exactly as the daemon installs it — and the rewrite method
