@@ -33,6 +33,16 @@ The boot log says
 for each one. This is not a defect: one unroutable provider never blocks
 the routable models from swapping.
 
+A direct endpoint is spawned on its OWN lane, not by the sequential
+`StartAll` pass — the proxy's health wait has a much longer window than an
+independent sidecar's boot time, and waiting on it would starve the sidecar
+until long after the boot gate. Its runtime config receives a per-provider
+PID file under `$MEEPT_HOME/run/<provider>.pid` and a `/health` default
+when the lifecycle block omits `health_check.endpoint`; without those two
+defaults the child cannot be spawned or proven healthy. The provider's real
+model IDs must appear in an alias or slot so the in-use gate marks the
+endpoint would-start.
+
 ## Config keys
 
 All keys live in the `llama_swap` block of `models.json5`. An absent
