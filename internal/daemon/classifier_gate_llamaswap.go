@@ -62,12 +62,11 @@ func classifierRefSwapServed(providers *llm.ProvidersConfig, ref string) (provid
 
 // llamaswapGeneratedCmds regenerates the swap YAML (preload-free — the
 // preload list never alters cmd lines) and returns model ID -> generated cmd
-// argv, parsed from the emitter's fixed shape (llamaswap.Generate's banner /
-// healthCheckTimeout / globalTTL / models: block, two-space model keys,
-// four-space `cmd:` values). A nil map means "no generated data" (generation
-// refused or produced nothing): the ctx-size check then has nothing to
-// compare, and the swap-endpoint registration-gap fatal below covers the
-// boot refusal.
+// argv, read from the generator's Cmds map (llamaswap.Generated) — the SAME
+// strings the emitted `cmd:` lines carry, with no YAML re-parse. A nil map
+// means "no generated data" (generation refused or produced nothing): the
+// ctx-size check then has nothing to compare, and the swap-endpoint
+// registration-gap fatal below covers the boot refusal.
 func llamaswapGeneratedCmds(
 	providers *llm.ProvidersConfig,
 	modelsCfg *config.ModelsConfig,
@@ -80,52 +79,11 @@ func llamaswapGeneratedCmds(
 	if err != nil || gen == nil {
 		return nil
 	}
-	out := make(map[string][]string)
-	cur := ""
-	for _, line := range strings.Split(string(gen.YAML), "\n") {
-		if strings.HasPrefix(line, "  ") && !strings.HasPrefix(line, "    ") && strings.HasSuffix(line, ":") {
-			cur = strings.TrimSuffix(strings.TrimSpace(line), ":")
-			continue
-		}
-		if v, ok := strings.CutPrefix(line, "    cmd: "); ok && cur != "" {
-			out[cur] = strings.Fields(v)
-		}
+	out := make(map[string][]string, len(gen.Cmds))
+	for id, cmd := range gen.Cmds {
+		out[id] = strings.Fields(cmd)
 	}
 	return out
-}
-
-// llamaswapModelIDFor computes the generated model ID for one provider model
-// key, mirroring llamaswap.modelID's rule exactly (keep in agreement):
-// non-"default" keys pass through; "default" uses the provider's
-// default_model, else the slugged provider id.
-func llamaswapModelIDFor(provID, key, defaultModel string) string {
-	if key != "default" {
-		return key
-	}
-	if defaultModel != "" {
-		return defaultModel
-	}
-	return llamaswapSlug(provID + "-default")
-}
-
-// llamaswapSlug mirrors llamaswap.slug: lowercase, every non-alphanumeric
-// run replaced with a single dash, leading/trailing dashes trimmed.
-func llamaswapSlug(s string) string {
-	var b strings.Builder
-	prevDash := true
-	for _, r := range strings.ToLower(s) {
-		switch {
-		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
-			b.WriteRune(r)
-			prevDash = false
-		default:
-			if !prevDash {
-				b.WriteRune('-')
-				prevDash = true
-			}
-		}
-	}
-	return strings.TrimSuffix(b.String(), "-")
 }
 
 // checkLlamaCtxSizeLimitGenerated is the swap-mode ctx-size check (T2): the
@@ -162,7 +120,7 @@ func checkLlamaCtxSizeLimitGenerated(
 		}
 		sort.Strings(modelKeys)
 		for _, key := range modelKeys {
-			cmd, ok := cmds[llamaswapModelIDFor(id, key, provider.Options.DefaultModel)]
+			cmd, ok := cmds[llamaswap.ModelIDFor(provider.Options.DefaultModel, id, key)]
 			if !ok {
 				continue
 			}
@@ -228,7 +186,7 @@ func swapGateMeta(
 		HealthWindow: swapGateWindow(),
 		SpawnCommand: llamaSwapSpawnCommand(swap),
 	}
-	if cmd, ok := cmds[llamaswapModelIDFor(providerID, modelKey, provider.Options.DefaultModel)]; ok {
+	if cmd, ok := cmds[llamaswap.ModelIDFor(provider.Options.DefaultModel, providerID, modelKey)]; ok {
 		if n, has, perr := parseSpawnCtxSize(cmd); perr == nil && has {
 			meta.CtxSize = n
 			meta.HasCtxSize = true
