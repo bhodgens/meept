@@ -570,6 +570,17 @@ func (f TeardownHookFunc) OnSessionEvent(ctx context.Context, sessionID string, 
 	f(ctx, sessionID, event)
 }
 
+const (
+	// teardownBindingSettleWindow bounds how long a lifecycle hook waits
+	// for a late dispatch-registry binding before giving up. It is a
+	// RE-RESOLUTION window, not an erase timeout: the erase call itself
+	// stays bounded by c.timeout. 2s comfortably covers a scheduled
+	// dispatch on a loaded CI runner while keeping a no-binding teardown
+	// failure cheap.
+	teardownBindingSettleWindow = 2 * time.Second
+	teardownBindingPollInterval = 25 * time.Millisecond
+)
+
 // dispatch performs the actual fan-out (shared by the hook adapter and the
 // sweep). endpointKey is re-resolved per event from the snapshot — the
 // accounting session ID is the sticky map's key (leaf 01's WithTaskScope
@@ -577,6 +588,36 @@ func (f TeardownHookFunc) OnSessionEvent(ctx context.Context, sessionID string, 
 // under.
 func (c *TeardownCoordinator) dispatch(ctx context.Context, sessionID string) {
 	endpointKey, snapshotID, ok := c.endpointForSession(sessionID)
+	if !ok {
+		// An archive/idle hook fires at the STORE event, while the
+		// dispatch-registry binding is written by the chat dispatch that
+		// owns the session. On a loaded runner the hook goroutine can win
+		// that race and take a one-shot snapshot before the binding lands:
+		// the erase is then lost forever (no retry, no later event). Give
+		// the fallback a BOUNDED re-resolution window instead of dropping
+		// the dispatch. This is re-resolution of an in-flight binding, NOT
+		// a longer erase timeout: once the endpoint is known the adapter's
+		// own c.timeout still bounds the erase call.
+		// Snapshot the seam under the same lock its setter uses (the
+		// field is normally boot-fixed, but the coordinator's lock-order
+		// rule forbids an unguarded reader/writer pair).
+		c.identityMu.RLock()
+		hasFallback := c.endpointFallback != nil
+		c.identityMu.RUnlock()
+		if hasFallback {
+			deadline := time.Now().Add(teardownBindingSettleWindow)
+			for time.Now().Before(deadline) {
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(teardownBindingPollInterval):
+				}
+				if endpointKey, snapshotID, ok = c.endpointForSession(sessionID); ok {
+					break
+				}
+			}
+		}
+	}
 	if !ok {
 		c.logger.Debug("teardown: session has no remembered endpoint",
 			"session_id", sessionID)

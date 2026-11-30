@@ -448,6 +448,11 @@ func jsonPathBool(m map[string]any, path ...string) (bool, error) {
 // ---------------------------------------------------------------------------
 func TestOmniBargeIn(t *testing.T) {
 	live := newOmniLiveServer(t, omniLiveScenarioInterruptFu)
+	// The interrupt gate was armed by newOmniLiveServer before its
+	// listener started, so the scripted barge-in waits for the ev attach
+	// below. Production dials ev_path immediately after open; the test
+	// must mirror that ordering or the one-shot clear is emitted before
+	// the client attaches and silently dropped.
 	d := runOmniScenario(t, live, nil, nil, nil)
 
 	// (a) dial the ev lane BEFORE the barge can land (the lane is
@@ -459,6 +464,9 @@ func TestOmniBargeIn(t *testing.T) {
 	evConn := omniDialEvLane(t, evPath)
 	defer evConn.Close()               //nolint:errcheck // teardown
 	time.Sleep(200 * time.Millisecond) // settle beat: the accept goroutine stores the conn
+
+	// The ev client is attached: release the scripted interrupt.
+	close(live.interruptGate)
 
 	// (b) the child's interrupt latency INFO rides the flush point.
 	d.awaitChildLog("interrupt latency_ms=", 30*time.Second)

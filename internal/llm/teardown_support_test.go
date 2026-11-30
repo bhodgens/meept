@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -261,6 +262,47 @@ func TestCoordinatorFansOut(t *testing.T) {
 	}
 	if calls := cloudAdapter.recorded(); len(calls) != 1 {
 		t.Errorf("unknown session must fan out to nobody (cloud), got %v", calls)
+	}
+}
+
+// TestCoordinatorLateDispatchBinding pins the Linux-only teardown race:
+// the lifecycle hook can fire before the chat dispatch writes the session's
+// binding to the dispatch registry. Pre-fix the coordinator took a one-shot
+// snapshot, saw no endpoint, and dropped the erase permanently. The late
+// binding must now be re-resolved within the bounded settle window, while a
+// session that NEVER binds must still fan out to nobody (non-vacuity).
+func TestCoordinatorLateDispatchBinding(t *testing.T) {
+	const (
+		sessionID   = "sess-late-bind"
+		endpointKey = "llama-cpp:127.0.0.1:18080"
+	)
+	adapter := &recordingAdapter{handles: func(key string) bool { return key == endpointKey }}
+	var bound atomic.Bool
+	coordinator := llm.NewTeardownCoordinator(
+		[]llm.TeardownAdapter{adapter},
+		func() map[string]string { return nil }, // snapshot miss: fallback only
+		time.Second, teardownLogger())
+	coordinator.SetEndpointFallback(func(id string) (string, bool) {
+		if id == sessionID && bound.Load() {
+			return endpointKey, true
+		}
+		return "", false
+	})
+
+	// Archive fires FIRST; the dispatch binding lands shortly after.
+	coordinator.OnSessionEvent(context.Background(), sessionID, "archive")
+	time.Sleep(40 * time.Millisecond) // inside the settle window, post-first-poll
+	bound.Store(true)
+	waitForCalls(t, adapter, 1, "late-bound adapter")
+	if calls := adapter.recorded(); len(calls) != 1 || calls[0] != sessionID+"|"+endpointKey {
+		t.Fatalf("late-bound erase calls = %v, want [%s|%s]", calls, sessionID, endpointKey)
+	}
+
+	// Non-vacuity: a session that never binds still reaches nobody.
+	coordinator.OnSessionEvent(context.Background(), "sess-never-bound", "archive")
+	time.Sleep(100 * time.Millisecond)
+	if calls := adapter.recorded(); len(calls) != 1 {
+		t.Fatalf("never-bound session must not erase; adapter calls = %v", calls)
 	}
 }
 
