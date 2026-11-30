@@ -82,16 +82,23 @@ func warnSwapFallbackOnce(logger *slog.Logger, endpointKey, modelID string) {
 }
 
 // swapModelTargetLocked resolves the model id an erase on the swap endpoint
-// targets, under m.mu: the FIRST in-use ModelKey of the endpoint (the model
-// the ending session actually served), falling back to the first registered
-// key in sorted order. No keys registered (or the endpoint is not the swap
-// endpoint) -> "" and the caller skips the erase with a Debug log.
+// targets, under m.mu: the DISPATCH-REGISTRY model the ending session
+// actually served against when that key is registered on this endpoint
+// (issue #202 — a session whose in-use row was already evicted must erase
+// ITS model, not another session's in-use row), else the first in-use
+// ModelKey of the endpoint, falling back to the first registered key in
+// sorted order (pre-registry sessions keep the old fallback). dispatchModel
+// is the session's dispatch-time record ("" when absent). No keys
+// registered (or the endpoint is not the swap endpoint) -> "" and the
+// caller skips the erase with a Debug log.
 //
 // NOTE: callers hold m.mu — this body must not call LlamaSwapModelIDs (it
 // takes m.mu; non-reentrant). The key-collection logic mirrors it minus the
 // swap-marker re-check (the erase path already established swap-ness via
-// IsSwapEndpoint before dispatching here).
-func (m *RuntimeManager) swapModelTargetLocked(endpointKey string) string {
+// IsSwapEndpoint before dispatching here). dispatchModel is resolved by the
+// caller BEFORE taking m.mu (the registry read takes swapDispatchMu; no
+// path takes swapDispatchMu under m.mu).
+func (m *RuntimeManager) swapModelTargetLocked(endpointKey, dispatchModel string) string {
 	seen := make(map[string]struct{})
 	var ids []string
 	for _, cfg := range m.configs {
@@ -110,9 +117,19 @@ func (m *RuntimeManager) swapModelTargetLocked(endpointKey string) string {
 		return ""
 	}
 	sort.Strings(ids)
-	// In-use keys come first (the session being torn down used one of
-	// them); a session whose in-use row was already evicted erases the
-	// first registered model.
+	// The session's OWN dispatch record wins when it names a model this
+	// endpoint registered (issue #202): the in-use rows describe OTHER
+	// sessions' models and say nothing about an ending session whose row
+	// was evicted. An unregistered dispatch model (a stale record against
+	// a since-deregistered key) falls through to the legacy order below.
+	if dispatchModel != "" {
+		if _, registered := seen[dispatchModel]; registered {
+			return dispatchModel
+		}
+	}
+	// Legacy order: in-use keys come first (the session being torn down
+	// used one of them); a session whose in-use row was already evicted
+	// erases the first registered model.
 	for _, id := range ids {
 		for providerID, cfg := range m.configs {
 			if cfg == nil || cfg.EndpointKey != endpointKey {
@@ -136,8 +153,13 @@ func (t *LlamaServerTeardown) eraseSwap(ctx context.Context, sessionID, endpoint
 	if !ok || m == nil {
 		return nil
 	}
+	// Dispatch-registry model read BEFORE m.mu (the registry read takes
+	// swapDispatchMu; swapModelTargetLocked is m.mu-only). Issue #202:
+	// the erase target is the model this session actually dispatched
+	// against, not the first in-use/registered key.
+	dispatchModel := m.swapDispatchModelForSession(sessionID)
 	m.mu.Lock()
-	modelID := m.swapModelTargetLocked(endpointKey)
+	modelID := m.swapModelTargetLocked(endpointKey, dispatchModel)
 	m.mu.Unlock()
 	if modelID == "" {
 		// Unknown model: skip + Debug (C4). A blind POST could erase
