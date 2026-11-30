@@ -38,6 +38,12 @@ type Generated struct {
 	// needs the KEY — this is the name→key identity map (C7's key space
 	// vs the wire model name).
 	ModelNames map[string]string
+	// Cmds maps each generated model ID to its emitted `cmd:` line (the
+	// C2 port/host transform already applied). Consumers that need the
+	// spawned argv (the F-D8 gate's ctx-size check) read it here instead
+	// of re-parsing the YAML text. Absent model IDs were not generated
+	// (unroutable lifecycle providers, cloud-only members).
+	Cmds map[string]string
 }
 
 // modelEntry is one llama-swap `models:` entry under construction.
@@ -162,7 +168,19 @@ func Generate(providers *llm.ProvidersConfig, models *config.ModelsConfig, cfg c
 		ProxyPort:  cfg.ResolvedPort(),
 		Preloaded:  append([]string(nil), preloadModelIDs...),
 		ModelNames: modelNameMap(entries, providers),
+		Cmds:       cmdsByID(entries),
 	}, nil
+}
+
+// cmdsByID maps each entry's model ID to its emitted cmd line (the same
+// string the YAML `cmd:` field carries). One canonical source so struct
+// consumers and the emitted text can never disagree.
+func cmdsByID(entries []modelEntry) map[string]string {
+	cmds := make(map[string]string, len(entries))
+	for _, e := range entries {
+		cmds[e.modelID] = e.cmd
+	}
+	return cmds
 }
 
 // modelNameMap maps each generated model ID to its provider model NAME
@@ -348,19 +366,27 @@ func expandLifecycleTokens(lc *llm.RuntimeLifecycleConfig) []string {
 	return out
 }
 
-// modelID applies the C2 model-ID rule: the provider model key IS the
+// ModelIDFor applies the C2 model-ID rule: the provider model key IS the
 // llama-swap model ID, except the synthetic "default" key, which is replaced
-// by the provider's declared model_key override when one is supplied, else
-// the <providerID>-<modelKey> slug. Explicit (non-default) keys are used
-// verbatim — operators naming their models own the ID.
-func modelID(modelKeyOverride, provID, key string) string {
+// by the provider's declared model_key override (defaultModel) when one is
+// supplied, else the <providerID>-<modelKey> slug. Explicit (non-default)
+// keys are used verbatim — operators naming their models own the ID.
+// Exported so consumers (the F-D8 gate) resolve the SAME IDs the generator
+// emits instead of mirroring the rule.
+func ModelIDFor(defaultModel, provID, key string) string {
 	if key != "default" {
 		return key
 	}
-	if modelKeyOverride != "" {
-		return modelKeyOverride
+	if defaultModel != "" {
+		return defaultModel
 	}
 	return slug(provID + "-" + key)
+}
+
+// modelID is ModelIDFor's in-package name; all generator emission goes
+// through the exported rule so there is exactly one implementation.
+func modelID(modelKeyOverride, provID, key string) string {
+	return ModelIDFor(modelKeyOverride, provID, key)
 }
 
 // slug lowercases and replaces every non-alphanumeric run with a single
