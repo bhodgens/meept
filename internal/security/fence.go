@@ -40,6 +40,7 @@ type JailedFenceChecker interface {
 	CheckPath(path string, op string) error
 	CheckCommand(command string, workDir string) error
 	CheckPathJailed(path string, op string, jailRoot string, extraRoots ...string) error
+	CheckCommandJailed(command string, workDir string, jailRoot string, extraRoots ...string) error
 }
 
 // FenceConfig controls path fencing for a session.
@@ -401,13 +402,20 @@ func resolvedPathWithin(abs, root string) (bool, error) {
 // This catches absolute paths and parent-traversal sequences in any command,
 // not just a fixed set of file-access utilities.
 func (fc *FenceChecker) CheckCommand(cmd string, workDir string) error {
+	return fc.checkCommand(cmd, workDir, "", nil)
+}
+
+// checkCommand is the shared body of CheckCommand and CheckCommandJailed.
+// jailRoot/extraRoots are forwarded to the per-token path check so the
+// session jail applies to command tokens exactly as it does to file paths.
+func (fc *FenceChecker) checkCommand(cmd string, workDir string, jailRoot string, extraRoots []string) error {
 	cfg := fc.snapshot()
 	if cfg.NoFence || !cfg.Enabled {
 		return nil
 	}
 
 	// First check the working directory
-	if err := fc.CheckPath(workDir, "exec"); err != nil {
+	if err := fc.checkPath(workDir, "exec", jailRoot, extraRoots); err != nil {
 		return err
 	}
 
@@ -443,7 +451,7 @@ func (fc *FenceChecker) CheckCommand(cmd string, workDir string) error {
 			if i+1 < len(tokens) {
 				target := extractPathFromToken(tokens[i+1])
 				if target != "" && !devNullTargets[target] {
-					if err := fc.CheckPath(target, "write"); err != nil {
+					if err := fc.checkPath(target, "write", jailRoot, extraRoots); err != nil {
 						return fmt.Errorf("fence: redirect target outside project root: %q", target)
 					}
 				}
@@ -462,7 +470,7 @@ func (fc *FenceChecker) CheckCommand(cmd string, workDir string) error {
 			if remainder := strings.TrimLeft(tok, ">&12"); remainder != "" && remainder != tok {
 				target := extractPathFromToken(remainder)
 				if target != "" && !devNullTargets[target] {
-					if err := fc.CheckPath(target, "write"); err != nil {
+					if err := fc.checkPath(target, "write", jailRoot, extraRoots); err != nil {
 						return fmt.Errorf("fence: redirect target outside project root: %q", target)
 					}
 				}
@@ -487,12 +495,22 @@ func (fc *FenceChecker) CheckCommand(cmd string, workDir string) error {
 		if path == "" {
 			continue
 		}
-		if err := fc.CheckPath(path, "read"); err != nil {
+		if err := fc.checkPath(path, "read", jailRoot, extraRoots); err != nil {
 			return fmt.Errorf("fence: command references path outside project root: %q", path)
 		}
 	}
 
 	return nil
+}
+
+// CheckCommandJailed validates a command against BOTH the ordinary fence
+// and the caller's session jail. The jail is applied to the command's
+// working directory and to every path-like token, so an absolute path in
+// AllowRead (for example /etc) cannot be reached by a relative traversal
+// such as `cat ../../../../etc/passwd` that escapes the session root.
+// Empty jailRoot with no extra roots keeps the plain CheckCommand posture.
+func (fc *FenceChecker) CheckCommandJailed(cmd string, workDir string, jailRoot string, extraRoots ...string) error {
+	return fc.checkCommand(cmd, workDir, jailRoot, extraRoots)
 }
 
 // tokenizeCommand splits a command string into whitespace-delimited tokens,

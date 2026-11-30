@@ -101,7 +101,10 @@ func (s jailedFenceStage) CheckPath(path, op string) error {
 }
 
 func (s jailedFenceStage) CheckCommand(command, workDir string) error {
-	return s.fc.CheckCommand(command, workDir)
+	if s.scratchRoot == "" {
+		return s.fc.CheckCommandJailed(command, workDir, s.jailRoot)
+	}
+	return s.fc.CheckCommandJailed(command, workDir, s.jailRoot, s.scratchRoot)
 }
 
 // sessionScratchAllowSet is the rune set allowed in the session-id path
