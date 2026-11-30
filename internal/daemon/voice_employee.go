@@ -771,16 +771,22 @@ func loopHasFenceStage(loop *agent.AgentLoop) bool {
 	return checker.FenceStageSet()
 }
 
-// streamEnabledForTurn resolves voice.stream_reply for THIS turn. The live
-// resolver (armed only on the production WireVoice path) reads the
-// daemon.reloaded [voice] snapshot; nil/absent resolves ON (CT4), explicit
-// false is the legacy path. Hand-built runners with no live seam fall back
-// to the frozen construction-time streamReply, byte-identical to before.
-func (r *loopTurnRunner) streamEnabledForTurn() bool {
-	if r.streamReplyLive != nil {
-		return r.streamReplyLive()
+// streamEnabledForTurn resolves voice.stream_reply for THIS turn, applying
+// the P1 supervisor disqualifier from the SAME resolved snapshot the gate
+// and supervisor Check use. The production WireVoice path stamps that
+// snapshot on the per-call loop ctx at call setup; turnCtx inherits it, so
+// reading it here guarantees gate and runner agree even across a
+// daemon.reloaded toggle. Hand-built runners with no stamp fall back to the
+// live resolver / frozen construction value (byte-identical to before).
+func (r *loopTurnRunner) streamEnabledForTurn(ctx context.Context) bool {
+	if snap, ok := callGateSnapshotFrom(ctx); ok {
+		return snap.streamEnabled()
 	}
-	return r.streamReply
+	on := r.streamReply
+	if r.streamReplyLive != nil {
+		on = r.streamReplyLive()
+	}
+	return on
 }
 
 // Run implements voice.TurnRunner.
@@ -929,7 +935,7 @@ func (r *loopTurnRunner) Run(ctx context.Context, sess voice.SessionHandle, prom
 	// The sink rides the turn ctx so the talk loop can drain it concurrently,
 	// and the loop's delta callback feeds it assistant TEXT only. Close()
 	// flushes any unterminated tail when the turn ends.
-	if r.streamEnabledForTurn() {
+	if r.streamEnabledForTurn(ctx) {
 		// The talk loop creates the per-turn sink on the ctx it passes to
 		// Turns.Run (context values flow DOWN only). Reuse THAT sink so the
 		// deltas this callback feeds are the sentences that loop drains.

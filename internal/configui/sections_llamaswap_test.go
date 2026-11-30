@@ -95,7 +95,15 @@ func TestBuildModelsFields_LlamaSwapFieldsPresent(t *testing.T) {
 // round-trip: field values reflect the loaded llama_swap block (explicit
 // port and ttl win; absent block renders the inert defaults — disabled,
 // port 8090, ttl 600 per ResolvedGlobalTTLSeconds).
+//
+// MEEPT_HOME is isolated to a temp dir (leaf 06/01 follow-up fix): the
+// render path loads the LIVE user config through LoadModelsConfigDefault,
+// so without isolation the test reads the operator's real
+// ~/.meept/models.json5 and fails wherever that file has llama_swap
+// enabled — an environment-dependent false failure, never the inert-absent
+// world this test pins.
 func TestLlamaSwapFieldsRenderExistingConfig(t *testing.T) {
+	t.Setenv("MEEPT_HOME", t.TempDir())
 	enabled := llamaSwapSectionFields(t)
 
 	toggle, ok := findField(enabled, "llamaswap.enabled").(*ToggleField)
