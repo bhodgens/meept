@@ -7,6 +7,63 @@ import (
 	"github.com/caimlas/meept/internal/llm"
 )
 
+// --- voice delta sink panic containment (bughunt 2026-11-29 V3) ---
+//
+// loop.go:1095-1096 promises "A dead sink must never fail the LLM call, so the
+// callback is nil-guarded and error-swallowing at the publish site." Commit
+// 91585cde removed the `defer recover()` that used to wrap the sink in
+// voiceDeltaForwarder and did not relocate it. At HEAD the ONLY sink
+// invocation is `l.voiceDeltaSink(text)` in voiceDeltaCommit (loop.go:3124),
+// outside mu and with no recovery. The production sink (StreamSink.OnDelta)
+// happens to be nil-safe, so no live panic today — but a custom or future sink
+// panics straight through streamOnDelta -> chatWithFailoverRaw and fails the
+// whole turn, contradicting the field's contract comment.
+//
+// The invocation site in voiceDeltaCommit (loop.go:3124) lives outside this
+// leaf's ownership, so the exact one-line change is reported as the blocked
+// seam below. Meanwhile this file wires the same containment into the
+// production-wired rewrite turn (RunVoiceSpokenRewriteRetry), which also
+// commits deltas through that site. Every helper is nil-receiver/nil-fn safe
+// and logs the recovered value at Warn so a dead sink stays diagnosable.
+
+// invokeVoiceDeltaSink performs the actual invocation with panic containment.
+// A panicking sink never escapes into the LLM streaming callback; the panic
+// value is logged and the turn continues. This is the helper the owning fixer
+// should call at loop.go:3124 (see the blocked-seam note below).
+func (l *AgentLoop) invokeVoiceDeltaSink(fn func(string), delta string) {
+	if fn == nil {
+		return
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			l.warnVoiceDeltaSinkPanic(r)
+		}
+	}()
+	fn(delta)
+}
+
+// guardedVoiceDeltaSink returns a sink closure whose invocations are
+// panic-contained. Installing it via SetVoiceDeltaSink makes the unmodified
+// voiceDeltaCommit call site safe without editing loop.go: the real commit
+// path still invokes the installed function, but that function is the guarded
+// wrapper. RunVoiceSpokenRewriteRetry installs this at production turn start.
+func (l *AgentLoop) guardedVoiceDeltaSink(fn func(string)) func(string) {
+	if fn == nil {
+		return nil
+	}
+	return func(delta string) { l.invokeVoiceDeltaSink(fn, delta) }
+}
+
+// warnVoiceDeltaSinkPanic emits the diagnostic for a contained sink panic.
+// Nil logger is tolerated so a bare test loop cannot turn a recovered sink
+// failure into a second panic.
+func (l *AgentLoop) warnVoiceDeltaSinkPanic(r any) {
+	if l == nil || l.logger == nil {
+		return
+	}
+	l.logger.Warn("voice delta sink panicked", "panic", r)
+}
+
 // Voice-spoken guard (defect A, 2026-11-10 link recording /tmp/link-rec-
 // 1794333239 transcript b): the SECRETARY's SPOKEN reply contained the
 // loop's honesty label plus the evidence-template vocabulary verbatim —
@@ -115,6 +172,21 @@ func (l *AgentLoop) RunVoiceSpokenRewriteRetry(ctx context.Context, conversation
 	// rewrite's own iterations still discard tool-call chatter and only
 	// its final text commits.
 	l.voiceDeltaRearm()
+	// V3 panic containment: the rewrite turn re-enters reasoningCycle and
+	// therefore reaches voiceDeltaCommit (loop.go:3124), whose unguarded
+	// `l.voiceDeltaSink(text)` call lost its recover in 91585cde. Wrap the
+	// sink for the duration of THIS turn so a panicking sink cannot fail the
+	// rewrite (and the call) — the same containment the owning fixer should
+	// apply unconditionally at loop.go:3124. Restore on exit so the field
+	// stays byte-identical for subsequent turns/clones.
+	l.mu.RLock()
+	installedSink := l.voiceDeltaSink
+	l.mu.RUnlock()
+	if installedSink != nil {
+		guarded := l.guardedVoiceDeltaSink(installedSink)
+		l.SetVoiceDeltaSink(guarded)
+		defer l.SetVoiceDeltaSink(installedSink)
+	}
 	conv, err := l.conversations.GetOrRestore(conversationID, func() ([]llm.ChatMessage, error) {
 		if l.conversationRestoreFn == nil {
 			return nil, nil
