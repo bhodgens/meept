@@ -1404,28 +1404,25 @@ func (w *VoiceWiring) routeFrame(f voice.Frame) {
 		omniActive := w.omniLegActive(w.currentVoiceCfg(), inst.EmployeeID, f.Text)
 		omniProfile := voice.ResolveOmni(w.currentVoiceCfg(), inst.EmployeeID)
 		omniTurns := turnRunnerFor(w.Employee.Binding, w.Employee.gates, inst)
+		// Run-turn stamp (leaf 06/01 e2e finding, 04/03 handoff ii as
+		// amended post-streaming-merge): BOTH legs register — the binding
+		// row IS the C-O9 record for DIRECTOR turns on BOTH legs. Omni
+		// legs stamp omni-injected (the streamed-say path never writes a
+		// loop-side row — CT7 P4 — and the pre-streaming dedupe
+		// suppression was RETIRED: it would drop the only row); cascade
+		// legs stamp cascade. Release drops the stamp in releaseCall.
 		if omniActive {
-			omniTurns = omniSuppressionRunner{inner: omniTurns, w: w, ccid: f.CallID}
+			voice.RegisterRunTurnSource(f.CallID, voice.TranscriptSourceOmniInjected)
 		} else {
-			// Handoff (ii) completed (leaf 06/01 e2e finding): a cascade
-			// call's Run-turn row is provenance-stamped "cascade" (the
-			// shared binding cannot know the leg; omni legs leave the
-			// registry empty — their binding rows are suppressed via the
-			// dedupe sink and the loop's rows are the record). Release
-			// drops the stamp in the same fan-out that unregisters the
-			// sink (releaseCall).
 			voice.RegisterRunTurnSource(f.CallID, voice.TranscriptSourceCascade)
 		}
-		// Handoff (i) sink wrap: on an omni call the registered
-		// turn-transcript sink suppresses Binding.RunTurn's own rows
-		// while a director dispatch is inside the runner (the loop's
-		// registry rows are the C-O9 rows of record). Must arm BEFORE
-		// the loop goroutine starts.
-		if omniActive {
-			if sink := voice.TurnTranscriptFor(f.CallID); sink != nil {
-				voice.RegisterTurnTranscript(f.CallID, omniDedupeSink{real: sink, w: w})
-			}
-		}
+		// Handoff (i) sink wrap RETIRED (post-streaming-merge, leaf 06/01):
+		// the omniDedupeSink suppressed Binding.RunTurn's rows inside the
+		// RunTurn window on the assumption the loop's playVerdict rows were
+		// the record. The streamed-say path bypasses playVerdict entirely
+		// and relies on the binding row (CT7 P4), so suppression now DROPS
+		// the only DIRECTOR row. The per-call source stamps above keep the
+		// provenance distinction instead; no dedupe sink is registered.
 		var omniClassify func(prompt string) (bool, error)
 		if omniActive {
 			omniClassify = w.omniClassifyFor()
