@@ -3121,7 +3121,7 @@ func (l *AgentLoop) voiceDeltaCommit(reply string) {
 	l.voiceDeltaBuf.Reset()
 	l.mu.Unlock()
 	if text != "" {
-		l.voiceDeltaSink(text)
+		l.invokeVoiceDeltaSink(l.voiceDeltaSink, text)
 	}
 }
 
