@@ -74,6 +74,11 @@ type Child struct {
 	// Adapter. Nil keeps the omni.Lookup registry fallback (the gate
 	// test binary mounts its adapter there).
 	omniFactory omniSessionFactory
+	// haruSource, injected by cmd/meept-voice (leaf 04, A2): the haru
+	// engine pool behind HaruEngineSource. Nil keeps the pool-less
+	// attach mode (the keys frame's haru_addr dials directly — the
+	// gate test binary shape). Typed-nil guarded at the setter.
+	haruSource HaruEngineSource
 
 	// mu guards conn + the provider factories ONLY (audit fix 3: the
 	// pipelines map moved to pipelineMu). writeMu serializes text-socket
@@ -276,6 +281,28 @@ func (c *Child) omniFactoryFor() omniSessionFactory {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.omniFactory
+}
+
+// SetHaruEngineSource injects the haru leg's engine pool mount (CH4,
+// A2 construction placement: cmd/meept-voice, which imports both
+// voicechild and providers). Typed-nil guarded (the repo rule): a nil
+// interface (including a nil *HaruEnginePool boxed in one) keeps the
+// pool-less attach mode, never a panic.
+func (c *Child) SetHaruEngineSource(src HaruEngineSource) {
+	if src == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.haruSource = src
+}
+
+// haruSourceFor returns the mounted engine source under the mu regime
+// (nil default = pool-less attach).
+func (c *Child) haruSourceFor() HaruEngineSource {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.haruSource
 }
 
 // vadFactoryFor returns the child's VAD factory under the mu regime (nil
