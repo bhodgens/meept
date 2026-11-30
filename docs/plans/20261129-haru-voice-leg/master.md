@@ -305,14 +305,14 @@ Output: APPROVED or a list of specific gaps.
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 00T-unit-tests | TESTS_VALIDATED | 1 | 12 tests RED on missing CH1/CH2 symbols; vet clean; commit 06db00fc9 |
-| 01T-e2e-tests | TESTS_VALIDATED | 1 | fake server selftest GREEN + 8 impl-dependent tests RED on missing CH3/CH4/CH5 symbols; vet clean; commit a65561989 |
-| 01-config-schema | REVIEWED | 1 | gates GREEN (12/12 incl. orchestrator fixture repair haruCardFloat); +providers_wiring.go keysWire mirror (in-scope deviation, gate-required); commit 309587107 |
-| 02-haru-adapter | REVIEWED | 1 | 12 unit pins + e2e_haru_adapter lifted (orchestrator delta: gate had unconditional Fatal, replaced w/ behavioral drive; EventReady-on-started impl repair); commit 01d01704c |
-| 03-engine-pool | REVIEWED | 1 | 10/10 units + e2e_haru_pool row-1/row-2 GREEN (row-3 lifts w/ leaf 04); deviations: dead-instance respawn, ctx-error precedence, spawnFn(cfg,port); commit 2c2884345 |
-| 04-child-leg | REVIEWED | 3 | ALL CH5 gates GREEN (10/10 haru e2e) + full voicechild suite no regression; orchestrator repairs: keysline fixture JSON escape, Pool row-3 mount pin, AdapterDialogue drain pin, dead haruBargeIn removed; commit dd72e04f2 |
-| 05-daemon-wiring | REVIEWED | 1 | daemon suite 52s no regression; admission truth table + emission + absent-invariant GREEN; commit 23972c594 |
-| 06-tui-docs | PENDING | 0 | needs 04+05 |
+| 00T-unit-tests | COMPLETE | 1 | 12 tests RED on missing CH1/CH2 symbols; vet clean; commit 06db00fc9 |
+| 01T-e2e-tests | COMPLETE | 1 | fake server selftest GREEN + 8 impl-dependent tests RED on missing CH3/CH4/CH5 symbols; vet clean; commit a65561989 |
+| 01-config-schema | COMPLETE | 1 | gates GREEN (12/12 incl. orchestrator fixture repair haruCardFloat); +providers_wiring.go keysWire mirror (in-scope deviation, gate-required); commit 309587107 |
+| 02-haru-adapter | COMPLETE | 1 | 12 unit pins + e2e_haru_adapter lifted (orchestrator delta: gate had unconditional Fatal, replaced w/ behavioral drive; EventReady-on-started impl repair); commit 01d01704c |
+| 03-engine-pool | COMPLETE | 1 | 10/10 units + e2e_haru_pool row-1/row-2 GREEN (row-3 lifts w/ leaf 04); deviations: dead-instance respawn, ctx-error precedence, spawnFn(cfg,port); commit 2c2884345 |
+| 04-child-leg | COMPLETE | 3 | ALL CH5 gates GREEN (10/10 haru e2e) + full voicechild suite no regression; orchestrator repairs: keysline fixture JSON escape, Pool row-3 mount pin, AdapterDialogue drain pin, dead haruBargeIn removed; commit dd72e04f2 |
+| 05-daemon-wiring | COMPLETE | 1 | daemon suite 52s no regression; admission truth table + emission + absent-invariant GREEN; commit 23972c594 |
+| 06-tui-docs | COMPLETE | 1 | TUI element + 8 tests, Flutter parity, haru-leg.md (288 lines), AGENTS.md row + routing, agents-check OK; commit edec4b512 |
 
 Status values: PENDING | TESTS_IN_PROGRESS | TESTS_VALIDATED | IN_PROGRESS |
 IMPLEMENTED | REVIEWED | COMPLETE | BLOCKED
