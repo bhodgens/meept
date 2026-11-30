@@ -2148,10 +2148,15 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 		logger.Debug("No providers config available for runtime scanning", "error", lifecycleCfgErr)
 	} else if ShouldUseLlamaSwap(cfg, c.ModelsConfig, lifecycleCfg) {
 		// llama-swap mode (C3): ONE proxy endpoint replaces the per-provider
-		// lifecycle loop. Generate + atomic write + RegisterConfig of the
-		// swap proxy; the in-use set gains the generated model IDs inside
-		// registerLlamaSwapRuntime so StartAll spawns the proxy.
+		// lifecycle loop for every ROUTABLE provider. Generate + atomic
+		// write + RegisterConfig of the swap proxy; the in-use set gains
+		// the generated model IDs inside registerLlamaSwapRuntime so
+		// StartAll spawns the proxy. UNROUTABLE lifecycle providers
+		// (spawn_command without a --port token: python sidecars like the
+		// prompt-router) fall through to the direct registration loop
+		// below — swap mode must not orphan them.
 		registerLlamaSwapRuntime(c, cfg, lifecycleCfg, logger)
+		registerDirectUnroutableRuntimes(c, lifecycleCfg, logger)
 	} else {
 		for providerID, provider := range lifecycleCfg.Providers {
 			if provider.Lifecycle == nil {

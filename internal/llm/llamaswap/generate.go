@@ -192,6 +192,29 @@ func modelNameMap(entries []modelEntry, providers *llm.ProvidersConfig) map[stri
 	return names
 }
 
+// Routable reports whether a lifecycle spawn_command can be routed behind
+// the llama-swap proxy: it must declare a --port token (pair or --port=
+// form), because llama-swap rewrites it to --port ${PORT} and targets the
+// model server through its own proxy port. A lifecycle command WITHOUT a
+// port (python sidecars, wrappers that read their port from elsewhere)
+// is NOT routable - the generator skips it and the daemon keeps it as a
+// DIRECT lifecycle endpoint so the sidecar still runs.
+func Routable(lc *llm.RuntimeLifecycleConfig) bool {
+	if lc == nil {
+		return false
+	}
+	toks := expandLifecycleTokens(lc)
+	for i, tok := range toks {
+		if tok == "--port" && i+1 < len(toks) {
+			return true
+		}
+		if strings.HasPrefix(tok, "--port=") {
+			return true
+		}
+	}
+	return false
+}
+
 // buildCmd expands the lifecycle spawn_command (expandSpawnVar semantics)
 // and applies the C2 port transform: the --port token pair becomes
 // --port ${PORT}, --host tokens (pair or --host= form) are dropped, every
