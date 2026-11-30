@@ -2704,6 +2704,30 @@ func (t *TalkLoop) streamSayTurn(ccid string, p *pipeline, turnCtx context.Conte
 			t.log.Warn("voice talk loop: spoken guard stopped streamed sentence", "ccid", ccid, "seq", p.seq)
 			return
 		}
+		// Omni director lane (C-O3): a hosted leg's reply routes to inject
+		// frames — the streamed TTS path is bypassed entirely (there is no
+		// local synthesis on a hosted leg). Every streamed sentence here is
+		// NON-FINAL by contract (the completion path owns last=true via
+		// flushTurnEnd / remainder), so each inject carries last=false and
+		// turnSeq omitted; the completion path's own inject carries the
+		// final marker. Rows: the binding's Run-turn row is the C-O9
+		// record (the Run-turn stamp registry), so no per-sentence row is
+		// written here.
+		if t.deps.OmniLeg {
+			if err := t.sendInject(ccid, sentence, p.turnSeq, false); err != nil {
+				t.log.Warn("voice talk loop: streamed inject send failed", "ccid", ccid, "error", err)
+				return
+			}
+			spoken.record(sentence)
+			if spoken.markVoicePlay() {
+				t.emitStreamVoicePlay(ccid, p, sentence)
+			}
+			t.interruptMu.Lock()
+			p.said++
+			p.replyWords += wordCount(sentence)
+			t.interruptMu.Unlock()
+			continue
+		}
 		seq := spoken.nextSeq()
 		var llmMs int64
 		if seq == 1 {

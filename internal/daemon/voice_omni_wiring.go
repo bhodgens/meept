@@ -178,79 +178,10 @@ func (w *VoiceWiring) omniToolExecFor(inst voice.Instance) func(ctx context.Cont
 
 // ---- handoff (i): the assistant-row dedupe seam ----
 
-// suppressBindingRows arms the per-call suppression window (the wiring's
-// director dispatch is inside Binding.RunTurn). Depth-counted so a
-// defensive double-arm can never early-release. Nil-map-safe (hand-built
-// test wirings never took the WireVoice init).
-func (w *VoiceWiring) suppressBindingRows(ccid string) {
-	w.omniDedupeMu.Lock()
-	defer w.omniDedupeMu.Unlock()
-	if w.omniBindingSuppress == nil {
-		w.omniBindingSuppress = make(map[string]int)
-	}
-	w.omniBindingSuppress[ccid]++
-}
-
-// releaseBindingRows closes one suppression window; the row lands
-// through the sink again once the count returns to zero.
-func (w *VoiceWiring) releaseBindingRows(ccid string) {
-	w.omniDedupeMu.Lock()
-	defer w.omniDedupeMu.Unlock()
-	if n := w.omniBindingSuppress[ccid]; n <= 1 {
-		delete(w.omniBindingSuppress, ccid)
-	} else {
-		w.omniBindingSuppress[ccid] = n - 1
-	}
-}
-
-// bindingRowsSuppressed reports whether the call is inside a director
-// dispatch's RunTurn window.
-func (w *VoiceWiring) bindingRowsSuppressed(ccid string) bool {
-	w.omniDedupeMu.Lock()
-	defer w.omniDedupeMu.Unlock()
-	return w.omniBindingSuppress[ccid] > 0
-}
-
 // dropOmniDedupe clears the call's suppression state at release (the
 // registry sink itself is unregistered by Binding.OnCallEnd).
 func (w *VoiceWiring) dropOmniDedupe(ccid string) {
 	w.omniDedupeMu.Lock()
 	defer w.omniDedupeMu.Unlock()
 	delete(w.omniBindingSuppress, ccid)
-}
-
-// omniDedupeSink wraps the call's registered turn-transcript sink on
-// omni legs: rows appended while the director dispatch is inside
-// Binding.RunTurn are SUPPRESSED (the binding's user + assistant rows —
-// the loop's registry rows own the C-O9 record on omni legs); every
-// other row (scripted spoken lines, the loop's dispatch/inject/stale
-// rows, NATIVE user rows) passes through untouched.
-type omniDedupeSink struct {
-	real voice.TurnTranscriptSink
-	w    *VoiceWiring
-}
-
-// AppendTranscript implements voice.TurnTranscriptSink.
-func (s omniDedupeSink) AppendTranscript(ctx context.Context, callID string, line voice.TranscriptLine) error {
-	if s.w.bindingRowsSuppressed(callID) {
-		return nil
-	}
-	return s.real.AppendTranscript(ctx, callID, line)
-}
-
-// omniSuppressionRunner wraps the cascade turn runner on omni legs: it
-// arms the binding-row suppression window around exactly the RunTurn
-// call. The runner semantics (gates, ctx stamps, binding.RunTurn) are
-// the inner value's, unchanged (R2: loopTurnRunner.Run untouched).
-type omniSuppressionRunner struct {
-	inner voice.TurnRunner
-	w     *VoiceWiring
-	ccid  string
-}
-
-// Run implements voice.TurnRunner.
-func (r omniSuppressionRunner) Run(ctx context.Context, sess voice.SessionHandle, prompt string) (string, error) {
-	r.w.suppressBindingRows(r.ccid)
-	defer r.w.releaseBindingRows(r.ccid)
-	return r.inner.Run(ctx, sess, prompt)
 }
