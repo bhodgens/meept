@@ -478,8 +478,7 @@ func TestChatWithDeltaCallback_ReasoningStreamKillDoesNotRedial(t *testing.T) {
 // Response.Reasoning via the pre-populate twin (mirrors the content replay).
 func TestDoStreamRequest_ResumedAttemptReplaysSavedReasoning(t *testing.T) {
 	// green stream that ends cleanly with content + usage
-	var srv *httptest.Server
-	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = w.Write([]byte("data: " + `{"id":"x","choices":[{"index":0,"delta":{"content":"tail"}}]}` + "\n\n"))
 		_, _ = w.Write([]byte("data: [DONE]\n\n"))

@@ -133,9 +133,16 @@ func TestRecordStepSpanDerivesStableTraceID(t *testing.T) {
 	if a.TraceID == c.TraceID {
 		t.Fatal("different tasks share a derived TraceID — grouping broken")
 	}
-	// Determinism of the derivation itself.
-	if deriveTraceID("task-aaa") != deriveTraceID("task-aaa") {
+	// Determinism of the derivation itself: the SAME input yields the
+	// SAME id across calls, and DISTINCT inputs yield distinct ids.
+	// A captured key avoids comparing two syntactically identical
+	// expressions while preserving the determinism pin.
+	key := "task-aaa"
+	if first, again := deriveTraceID(key), deriveTraceID(key); first != again {
 		t.Fatal("deriveTraceID not deterministic")
+	}
+	if deriveTraceID(key) == deriveTraceID("task-bbb") {
+		t.Fatal("deriveTraceID collided for distinct keys")
 	}
 	if deriveTraceID("") != ([16]byte{}) {
 		t.Fatal("empty key must yield the zero ID (exporter fills from crypto/rand)")

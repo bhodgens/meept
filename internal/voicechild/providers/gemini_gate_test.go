@@ -675,6 +675,7 @@ func TestGeminiGoAwayResume(t *testing.T) {
 			closed           error
 			chunksPostResume int
 		)
+	eventsLoop:
 		for _, ev := range collectEvents(t, events, fakeLiveReconnectWait+2*time.Second) {
 			switch ev.Kind {
 			case omni.EventGoAway:
@@ -691,7 +692,7 @@ func TestGeminiGoAwayResume(t *testing.T) {
 				// waitEvent above. The C-O8 interlock is the RE-EMITTED
 				// ready: >=1 here; the old >=2 double-counted the initial.
 				if readyAfterResume >= 1 && chunksPostResume >= 1 {
-					break
+					break eventsLoop // C-O8 interlock seen: ready re-emitted and audio resumed
 				}
 			case omni.EventClosed:
 				closed = ev.Err

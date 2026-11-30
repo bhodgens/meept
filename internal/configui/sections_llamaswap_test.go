@@ -116,8 +116,8 @@ func TestLlamaSwapFieldsRenderExistingConfig(t *testing.T) {
 		t.Errorf("llamaswap.enabled rendered %q for an absent llama_swap block, want \"false\" (inert-absent)", got)
 	}
 
-	port, ok := findField(enabled, "llamaswap.port").(Field)
-	if !ok {
+	port := findField(enabled, "llamaswap.port")
+	if port == nil {
 		t.Fatalf("llamaswap.port missing; group keys: %v", fieldKeys(enabled))
 	}
 	var resolved config.LlamaSwapConfig
@@ -130,8 +130,8 @@ func TestLlamaSwapFieldsRenderExistingConfig(t *testing.T) {
 		}
 	}
 
-	ttl, ok := findField(enabled, "llamaswap.global_ttl_seconds").(Field)
-	if !ok {
+	ttl := findField(enabled, "llamaswap.global_ttl_seconds")
+	if ttl == nil {
 		t.Fatalf("llamaswap.global_ttl_seconds missing; group keys: %v", fieldKeys(enabled))
 	}
 	if got := ttl.Get(); got != "" && got != itoa10(resolved.ResolvedGlobalTTLSeconds()) {

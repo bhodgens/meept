@@ -170,11 +170,8 @@ func TestGroupsPersistDoesNotBlockOnTableLock(t *testing.T) {
 	// tightly instead).
 	h.mu.Unlock()
 
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatalf("persistConfigAtomic: %v", err)
-		}
+	if err := <-done; err != nil {
+		t.Fatalf("persistConfigAtomic: %v", err)
 	}
 }
 

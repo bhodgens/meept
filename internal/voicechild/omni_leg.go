@@ -661,26 +661,25 @@ func (p *pipeline) omniActivePipe() *io.PipeWriter {
 
 // omniStreamGapWatch closes the segment stream after omniStreamGap
 // without a chunk (the §7 model turn ended; a later burst is a NEW
-// segment chain). Ticker-driven, no sleeps-as-sync: the clock is the
-// ticker, the close is the only effect.
+// segment chain). One-shot by design: this watcher belongs to ONE stream
+// and stops after its single deadline — a subsequent burst opens a new
+// stream with its own watcher. No sleeps-as-sync: the timer is the clock,
+// the close is the only effect.
 func (p *pipeline) omniStreamGapWatch() {
-	t := time.NewTicker(omniStreamGap)
+	t := time.NewTimer(omniStreamGap)
 	defer t.Stop()
-	for range t.C {
-		select {
-		case <-p.ctx.Done():
-			return
-		default:
-		}
-		p.playMu.Lock()
-		live := p.omniStream != nil
-		p.playMu.Unlock()
-		if !live {
-			return // replaced by a newer stream or already closed
-		}
-		p.omniCloseStream(true)
+	select {
+	case <-p.ctx.Done():
 		return
+	case <-t.C:
 	}
+	p.playMu.Lock()
+	live := p.omniStream != nil
+	p.playMu.Unlock()
+	if !live {
+		return // replaced by a newer stream or already closed
+	}
+	p.omniCloseStream(true)
 }
 
 // omniOutReader drains one resampled stream to the .out socket with
