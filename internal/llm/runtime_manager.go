@@ -75,8 +75,6 @@ type RuntimeManager struct {
 	swapIdle         map[string]*swapIdleState
 	swapIdleStop     chan struct{}
 	swapIdleOnce     sync.Once
-	swapFeedback     func(providerID, sessionID, taskID, modelID, baseURL string)
-	swapEndpointsFn  func() map[string]string
 	swapModelNames   map[string]map[string]string
 	swapDispatchMu   sync.Mutex
 	swapDispatchBase map[string]string

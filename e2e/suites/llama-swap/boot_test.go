@@ -240,30 +240,39 @@ func TestLlamaSwapBootSpawnsOneChildAndWritesYAML(t *testing.T) {
 	// assertion below pins the POST-implementation contract.
 	sandbox.bootDaemon(t)
 
-	// Exactly one llama-swap child spawned and health-checked: with the
-	// fixture self-poll removed from the request log, EVERY "GET /health"
-	// record comes from the daemon's health checker. Pin the exact count
-	// at one — the old assertion only checked that SOME /health existed,
-	// which a second stray child could satisfy just as easily as the
-	// fixture's own readiness poll did.
+	// Terminal-state assertion (anti-vacuum): the daemon's own runtime
+	// registry must contain EXACTLY one llama-swap runtime. A second stray
+	// child spawned by a duplicate wiring would register a second runtime
+	// here — this is a settled state, not a race against a health tick.
+	statuses := sandbox.runtimeStatuses(t)
+	var swapStatuses []map[string]any
+	for _, rt := range statuses {
+		if prov, _ := rt["provider_id"].(string); prov == sandbox.swapProviderID() {
+			swapStatuses = append(swapStatuses, rt)
+		}
+	}
+	if len(swapStatuses) != 1 {
+		t.Fatalf("registered llama-swap runtimes = %d, want exactly one; all statuses: %v\n--- daemon log tail ---\n%s",
+			len(swapStatuses), statuses, tailFile(sandbox.logPath, 8192))
+	}
+
+	// Liveness assertion: with the fixture's readiness self-poll removed,
+	// every "GET /health" record comes from the daemon's health checker, so
+	// one is proof the registered child is actually being health-checked.
+	// Do NOT pin the exact count at one: the checker re-arms every 10s, so a
+	// probe arriving on a later tick is healthy behavior, not a second
+	// child. The one-child contract is pinned by the terminal-state status
+	// count above; the child-spawn count itself is a process fact, not a
+	// request-count race.
 	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
-		reqs := fake.requests(t)
-		healthChecks := 0
-		for _, r := range reqs {
-			if r == "GET /health" {
-				healthChecks++
+		if r := fake.requests(t); len(r) > 0 {
+			for _, req := range r {
+				if req == "GET /health" {
+					assertYAMLWritten(t, sandbox)
+					return
+				}
 			}
-		}
-		switch {
-		case healthChecks == 0:
-			// Keep waiting for the daemon's first health probe.
-		case healthChecks == 1:
-			// The single externally observed health check is the daemon's.
-			assertYAMLWritten(t, sandbox)
-			return
-		default:
-			t.Fatalf("daemon health-checked the swap endpoint %d times; want exactly one child. requests seen: %v", healthChecks, reqs)
 		}
 		time.Sleep(250 * time.Millisecond)
 	}
@@ -552,7 +561,8 @@ func tailFile(path string, n int) string {
 // are derived from the generator's frozen golden shape (C2): banner,
 // healthCheckTimeout 300, globalTTL from the sandbox config (600), one
 // models: entry per provider model with --port ${PORT} and --host dropped,
-// and no hooks.preload in this sandbox (bare classifier alias name).
+// and a hooks.preload entry for the classifier model (lfm-classifier),
+// resolved from the classifier alias's provider/model member.
 func assertYAMLWritten(t *testing.T, s *bootSandbox) {
 	t.Helper()
 	data, err := os.ReadFile(s.yamlPath())
@@ -578,6 +588,32 @@ func assertYAMLWritten(t *testing.T, s *bootSandbox) {
 	if string(data) != want {
 		t.Fatalf("generated llama-swap YAML content mismatch at %s\n--- got ---\n%s\n--- want ---\n%s", s.yamlPath(), data, want)
 	}
+}
+
+// runtimeStatuses polls runtime.status until the registry is settled (at
+// least one runtime is registered) and returns its rows as objects. The
+// one-child assertion rides this TERMINAL state, not a health-probe count.
+func (s *bootSandbox) runtimeStatuses(t *testing.T) []map[string]any {
+	t.Helper()
+	deadline := time.Now().Add(30 * time.Second)
+	for time.Now().Before(deadline) {
+		resp := s.rpcCall(t, "runtime.status", map[string]any{})
+		rows, ok := resp["runtimes"].([]any)
+		if ok && len(rows) > 0 {
+			out := make([]map[string]any, 0, len(rows))
+			for _, row := range rows {
+				m, ok := row.(map[string]any)
+				if !ok {
+					t.Fatalf("runtime.status row is not an object: %v", row)
+				}
+				out = append(out, m)
+			}
+			return out
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Fatalf("runtime.status never reported a registered runtime within 30s; log tail:\n%s", tailFile(s.logPath, 8192))
+	return nil
 }
 
 // rpcCall dials the daemon's RPC socket for one method (bounded). Real dial
