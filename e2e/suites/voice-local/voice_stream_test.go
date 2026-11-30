@@ -13,8 +13,11 @@
 // Four proofs:
 //   - TestStreamedFirstSentenceEarly: a streamed first sentence is dispatched
 //     to the transport well before the full reply completes.
-//   - TestCadenceCarriesStreamFields: the child's cadence line echoes
-//     stream_seq and llm_ms from the say frame (telemetry-only).
+//   - TestCadenceCarriesStreamFields: PLUMBING pin — the voicechild playback
+//     cadence line echoes stream_seq/llm_ms from the say frame it receives.
+//     The values here are injected by the test, so this pins the echo path,
+//     NOT production emission; real production CT8 values are pinned by
+//     TestStreamFakeParityDeltaPath.
 //   - TestBargeInDuringStream: a clear between streamed sentences stops all
 //     further played audio.
 //   - TestStreamOffE2EPin: no stream fields => one whole-reply say (today's
@@ -179,8 +182,10 @@ type stFrame struct {
 }
 
 // stCtrlLog is a SECOND control client for the fake child. The shared
-// fakeTelnyx owns the first connection; a listener accepts only one ctrl
-// client's frames, so the CT8 monitor dials the same socket separately and
+// fakeTelnyx owns the first connection; toCtrl broadcasts every mirrored
+// frame to EVERY connected control client (fakechild/main.go toCtrl loops
+// over c.ctrls), so this second dial sees the same production frames the
+// first client does. The CT8 monitor dials the same socket separately and
 // keeps its own STREAM frame log.
 type stCtrlLog struct {
 	t      *testing.T
@@ -617,9 +622,12 @@ func TestStreamedFirstSentenceEarly(t *testing.T) {
 
 // ---- T2: cadence line echoes stream_seq / llm_ms ----
 
-// TestCadenceCarriesStreamFields pins the child cadence telemetry: a say
-// carrying stream_seq=1/llm_ms=300 makes the playback cadence log line echo
-// both fields; a later seq-2 say echoes stream_seq=2 with no llm_ms.
+// TestCadenceCarriesStreamFields is a PLUMBING pin: it injects a say frame
+// carrying stream_seq=1/llm_ms=300 and checks the child's playback cadence
+// log echoes both fields (a later seq-2 say echoes stream_seq=2 with no
+// llm_ms). The values are TEST-SUPPLIED, so this does NOT prove production
+// emits CT8 fields — that contract is pinned by TestStreamFakeParityDeltaPath,
+// which asserts real StreamSeq/LLMMs on frames from the production delta path.
 func TestCadenceCarriesStreamFields(t *testing.T) {
 	f := newSTFixture(t, nil)
 

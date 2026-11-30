@@ -7,9 +7,12 @@ package llm
 // are the readers production uses.
 //
 // Run with -race: `go test -race -count=1 ./internal/llm/ -run 'TestSwapDispatchRegistry'`,
-// or as part of the package race gate. Reverting the reader mutex from m.mu
-// back to swapDispatchMu makes TestSwapDispatchRegistryConcurrentReadWrite
-// report WARNING: DATA RACE (and can crash with a concurrent map fatal error).
+// or as part of the package race gate. The fix moved the WRITERS onto
+// swapDispatchMu (the readers were already there): reverting
+// observeSwapDispatch's registry write back to m.mu leaves the writers on a
+// different mutex from the readers and makes
+// TestSwapDispatchRegistryConcurrentReadWrite report WARNING: DATA RACE (and
+// can crash with a concurrent map fatal error).
 
 import (
 	"context"
@@ -121,25 +124,6 @@ func TestSwapDispatchRegistryConcurrentReadWrite(t *testing.T) {
 	wg.Wait()
 	if n := dispatchErrs.Load(); n != 0 {
 		t.Fatalf("concurrent dispatch/read observed %d missing bindings, want 0", n)
-	}
-}
-
-// TestSwapDispatchObserverFieldsRemainInert pins the B3 cleanup: the
-// SetSwapDispatchObserver seam had no production caller and was deleted;
-// the leftover fields in runtime_manager.go are inert (never written by the
-// real feed and never read by the teardown path). Reading them here keeps
-// the staticcheck U1000 gate honest without reintroducing a fake setter.
-func TestSwapDispatchObserverFieldsRemainInert(t *testing.T) {
-	stub := newSwapPinStub(t)
-	mgr := NewRuntimeManager(slog.New(slog.NewTextHandler(discardWriter{}, nil)))
-	endpointKey := "llama-cpp:" + strings.TrimPrefix(stub.srv.URL, "http://")
-	registerSwapPinRuntime(t, mgr, endpointKey, stub.srv.URL)
-	mgr.ObserveSwapDispatch("sess-inert", "", "pin-model", stub.srv.URL)
-	if mgr.swapFeedback != nil || mgr.swapEndpointsFn != nil {
-		t.Fatal("dead observer seam fields must stay nil: no production setter remains")
-	}
-	if _, ok := mgr.SwapDispatchEndpointForSession("sess-inert"); !ok {
-		t.Fatal("real dispatch registry must still bind the session without the fake seam")
 	}
 }
 
