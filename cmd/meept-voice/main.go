@@ -161,6 +161,11 @@ func run(ctx context.Context, textSocket, audioDir string) error {
 			MaxSeconds:   cfg.Voice.Haru.MaxSeconds,
 		})
 		child.SetHaruEngineSource(pool)
+		// H6 (bughunt 2026-11-30): the engine pool's normalized
+		// temperature (the frozen 0.6 config default applied at
+		// construction, the same value the speak-floor warn uses) is
+		// the leg's fallback when the keys frame omits haru_temperature.
+		child.SetHaruDefaultTemperature(pool.Temperature())
 		defer pool.Stop() //nolint:mutexio // shutdown registration, no lock held
 	}
 	return child.Run(ctx)

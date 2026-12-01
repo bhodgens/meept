@@ -213,6 +213,20 @@ func normalizeHaruEngineConfig(cfg HaruEngineConfig) HaruEngineConfig {
 	return cfg
 }
 
+// Temperature returns the pool's NORMALIZED serve-level temperature
+// (the frozen CH1 default 0.6 applied for zero values at construction).
+// Consumed by cmd/meept-voice's child mount (bughunt 2026-11-30 H6):
+// the keys wire's haru_temperature is omitempty, so the leg needs this
+// same default as its session fallback - one number, one source.
+func (p *HaruEnginePool) Temperature() float64 {
+	if p == nil {
+		return 0
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.cfg.Temperature
+}
+
 // haruAddr renders the CH1 address shape for an instance port.
 func haruAddr(port int) string {
 	return "ws://127.0.0.1:" + strconv.Itoa(port)
