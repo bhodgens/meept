@@ -1,4 +1,4 @@
-//go:build e2e && opening_pending
+//go:build e2e
 
 // T7 - F12 (CP8): the inbound answer hold.
 //

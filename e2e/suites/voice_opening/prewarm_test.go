@@ -1,4 +1,4 @@
-//go:build e2e && opening_pending
+//go:build e2e
 
 // T5 - F10 (CP6 + CP7 inbound fire point): prewarm render before the call.
 //

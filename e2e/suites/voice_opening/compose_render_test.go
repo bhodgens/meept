@@ -1,4 +1,4 @@
-//go:build e2e && opening_pending
+//go:build e2e
 
 // T4 - F9 (CP5 + CP6): the compose path, end to end.
 //

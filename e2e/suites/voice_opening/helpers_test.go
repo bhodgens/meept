@@ -1,4 +1,4 @@
-//go:build e2e && opening_pending
+//go:build e2e
 
 // Suite voice_opening (gate leaf 01T, plan 20261130-voice-opening-prewarm):
 // the opening-prewarm surface end to end, hermetic.

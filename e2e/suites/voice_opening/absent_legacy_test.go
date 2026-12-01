@@ -1,4 +1,4 @@
-//go:build e2e && opening_pending
+//go:build e2e
 
 // T2 - F4 (CP2): absent config is legacy, byte for byte.
 //
