@@ -1,19 +1,20 @@
 package agent
 
-// Pin for bughunt 2026-11-29 V3: commit 91585cde removed the defer/recover
-// that used to wrap the voice delta sink. At HEAD the only invocation is
-// voiceDeltaCommit's `l.voiceDeltaSink(text)` (loop.go:3124), outside the
-// mutex and with no recovery, while loop.go:1095-1096 still promises a dead
-// sink never fails the LLM call. These pins install a PANICKING sink through
-// the real SetVoiceDeltaSink seam, drive the REAL RunOnce and
-// RunVoiceSpokenRewriteRetry -> reasoningCycle -> voiceDeltaCommit paths,
-// and assert (a) no panic escapes and (b) a WARN is logged. The containment
-// helper lives in voice_spoken_guard.go (this leaf's owned file); the
-// unguarded loop.go call site is reported as the blocked seam.
+// Pins for the voice delta sink containment seam. The SINGLE containment
+// point is invokeVoiceDeltaSink, invoked by voiceDeltaCommit (loop.go) on
+// every sink call; RunVoiceSpokenRewriteRetry installs NO wrap of its own
+// (bughunt 2026-11-30 H17: the retired wrap re-armed the one-flush latch via
+// SetVoiceDeltaSink's reset side effect and clobbered concurrent writers).
+// These pins install panicking sinks through the real SetVoiceDeltaSink
+// seam, drive the REAL RunOnce and RunVoiceSpokenRewriteRetry ->
+// reasoningCycle -> voiceDeltaCommit paths, and assert (a) no panic escapes,
+// (b) a WARN with the panic value AND a stack attribute is logged (E3), and
+// (c) the rewrite path leaves the loop's sink field and flush latch alone.
 
 import (
 	"context"
 	"log/slog"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -37,32 +38,49 @@ func (h *panicWarnHandler) WithAttrs(_ []slog.Attr) slog.Handler { return h }
 func (h *panicWarnHandler) WithGroup(_ string) slog.Handler      { return h }
 
 func (h *panicWarnHandler) hasVoiceDeltaPanic() bool {
+	_, _, ok := h.voiceDeltaPanicAttrs()
+	return ok
+}
+
+// voiceDeltaPanicAttrs returns the "panic" and "stack" attribute values of
+// the first "voice delta sink panicked" WARN record, if any. The stack
+// attribute must be non-empty: internal/daemon/AGENTS.md - a recover that
+// logs no stack makes this class undiagnosable from the log.
+func (h *panicWarnHandler) voiceDeltaPanicAttrs() (panicVal, stackVal string, ok bool) {
 	for _, r := range h.records {
 		if !strings.Contains(r.Message, "voice delta sink panicked") {
 			continue
 		}
-		found := false
+		foundPanic, foundStack := false, false
 		r.Attrs(func(a slog.Attr) bool {
-			if a.Key == "panic" && strings.Contains(a.Value.String(), pinSinkPanic) {
-				found = true
-				return false
+			switch a.Key {
+			case "panic":
+				if strings.Contains(a.Value.String(), pinSinkPanic) {
+					panicVal = a.Value.String()
+					foundPanic = true
+				}
+			case "stack":
+				if strings.TrimSpace(a.Value.String()) != "" {
+					stackVal = a.Value.String()
+					foundStack = true
+				}
 			}
 			return true
 		})
-		if found {
-			return true
+		if foundPanic && foundStack {
+			return panicVal, stackVal, true
 		}
 	}
-	return false
+	return "", "", false
 }
 
 const pinSinkPanic = "pin: sink exploded"
 
 // TestVoiceDeltaPanicContainment_RealCommitPath is the non-vacuous pin for
-// the loop.go:3124 seam. A panicking sink is installed directly through
-// SetVoiceDeltaSink; RunOnce drives a one-iteration final-text reply through
-// the real streaming callback and voiceDeltaCommit. The guarded wrapper is
-// what makes the unmodified loop.go call site safe. With the guard removed
+// the commit-site seam. A panicking sink is installed through the real
+// SetVoiceDeltaSink seam (wrapped in the contained closure), RunOnce drives
+// a one-iteration final-text reply through the real streaming callback and
+// voiceDeltaCommit -> invokeVoiceDeltaSink. With the containment removed
 // the panic escapes and the test fails (red-run proof).
 func TestVoiceDeltaPanicContainment_RealCommitPath(t *testing.T) {
 	h := &panicWarnHandler{}
@@ -73,10 +91,10 @@ func TestVoiceDeltaPanicContainment_RealCommitPath(t *testing.T) {
 	)
 
 	var calls int
-	loop.SetVoiceDeltaSink(loop.guardedVoiceDeltaSink(func(string) {
+	loop.SetVoiceDeltaSink(func(string) {
 		calls++
 		panic(pinSinkPanic)
-	}))
+	})
 	defer loop.SetVoiceDeltaSink(nil)
 
 	reply, err := loop.RunOnce(context.Background(), "go", "conv-voice-delta-panic-pin")
@@ -138,12 +156,12 @@ func TestVoiceDeltaPanicContainment_RawSinkFirstTurn(t *testing.T) {
 	}
 }
 
-// TestVoiceDeltaPanicContainment_RewriteProductionPath pins the production
-// wiring added in RunVoiceSpokenRewriteRetry (owned file). The sink is
-// installed RAW — exactly as the daemon installs it — and the rewrite method
-// must wrap it before re-entering reasoningCycle so a panicking sink cannot
-// fail a live voice turn. This also proves the helper is reachable from a
-// production binary, not just from this test.
+// TestVoiceDeltaPanicContainment_RewriteProductionPath pins the rewrite turn
+// (RunVoiceSpokenRewriteRetry) with the sink installed RAW - exactly as the
+// daemon installs it. The rewrite path installs NO wrap of its own (H17):
+// containment comes from the commit site (voiceDeltaCommit ->
+// invokeVoiceDeltaSink), so a panicking sink still cannot fail a live voice
+// turn, and the loop's sink field stays untouched.
 func TestVoiceDeltaPanicContainment_RewriteProductionPath(t *testing.T) {
 	h := &panicWarnHandler{}
 	// A first machine-shaped reply forces the spoken guard's rewrite seam.
@@ -210,4 +228,65 @@ func TestVoiceDeltaPanicContainment_HelperDirect(t *testing.T) {
 	var nilLoop *AgentLoop
 	nilLoop.invokeVoiceDeltaSink(nil, "x")
 	loop.invokeVoiceDeltaSink(nil, "x")
+}
+
+// TestVoiceDeltaRewriteRetryLeavesSinkFieldAlone pins H17 (bughunt
+// 2026-11-30): RunVoiceSpokenRewriteRetry must NOT swap the loop's sink.
+// The retired wrap installed guardedVoiceDeltaSink via SetVoiceDeltaSink and
+// restored it with a defer - (a) clobbering any writer that landed during
+// the rewrite (the daemon installs/clears the sink per turn in
+// internal/daemon/voice_employee.go), and (b) re-arming the one-flush latch
+// TWICE (SetVoiceDeltaSink resets voiceDeltaBuf and voiceDeltaFlushed on
+// both the install and the restore), leaving flushed=false with a sink
+// still installed so a second voiceDeltaCommit would flush again. The pin
+// drives the REAL rewrite path with a NON-panicking sink and asserts, after
+// the call, that the sink field holds EXACTLY the installed function and
+// voiceDeltaFlushed is still the consumed true (latch untouched).
+func TestVoiceDeltaRewriteRetryLeavesSinkFieldAlone(t *testing.T) {
+	// A first machine-shaped reply forces the spoken guard's rewrite seam;
+	// the rewrite's second response is clean spoken prose.
+	chatter := &voiceDeltaScriptedChatter{responses: []voiceDeltaScriptedResponse{
+		{deltas: []string{"[unverified: no tools were executed this turn] bad first reply."}},
+		{deltas: []string{"The corrected answer."}},
+	}}
+	loop := NewAgentLoop("voice-delta-rewrite-identity", t.TempDir(),
+		WithLLMChatter(chatter))
+
+	var got strings.Builder
+	sink := func(delta string) { got.WriteString(delta) }
+	loop.SetVoiceDeltaSink(sink)
+	defer loop.SetVoiceDeltaSink(nil)
+
+	if _, err := loop.RunOnce(context.Background(), "go", "conv-voice-delta-rewrite-identity"); err != nil {
+		t.Fatalf("RunOnce: %v", err)
+	}
+	got.Reset() // the first reply's deltas are already asserted elsewhere; only the rewrite matters here
+
+	retry, err := loop.RunVoiceSpokenRewriteRetry(context.Background(), "conv-voice-delta-rewrite-identity")
+	if err != nil {
+		t.Fatalf("RunVoiceSpokenRewriteRetry: %v", err)
+	}
+	want := "The corrected answer."
+	if retry != want {
+		t.Fatalf("rewritten reply = %q, want %q", retry, want)
+	}
+	if fed := got.String(); fed != want {
+		t.Fatalf("sink received %q, want exactly the rewritten reply %q (one flush, not two)", fed, want)
+	}
+
+	loop.mu.RLock()
+	fieldSink := loop.voiceDeltaSink
+	flushed := loop.voiceDeltaFlushed
+	bufLen := loop.voiceDeltaBuf.Len()
+	loop.mu.RUnlock()
+	if !reflect.ValueOf(fieldSink).IsValid() || reflect.ValueOf(fieldSink).Pointer() != reflect.ValueOf(sink).Pointer() {
+		t.Fatalf("sink field was swapped by the rewrite path: %p, want the installed %p (H17 last-mutation-wins)",
+			fieldSink, sink)
+	}
+	if !flushed {
+		t.Fatal("voiceDeltaFlushed is false after the rewrite; the retired wrap re-armed the one-flush latch (H17)")
+	}
+	if bufLen != 0 {
+		t.Fatalf("voiceDeltaBuf holds %d bytes after the rewrite; the retired wrap left a dirty buffer (H17)", bufLen)
+	}
 }
