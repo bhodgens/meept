@@ -1,5 +1,3 @@
-//go:build opening_pending
-
 package voicechild
 
 // Unit-test gate T7 for plan tree 20261130-voice-opening-prewarm
