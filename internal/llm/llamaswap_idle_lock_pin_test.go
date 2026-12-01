@@ -16,6 +16,7 @@ package llm
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -169,5 +170,116 @@ func TestSwapDispatchRegistryReferenceCountIsRegistryOnly(t *testing.T) {
 	}
 	if got := stub.eraseCount(); got != 1 {
 		t.Fatalf("erase count with another bound session = %d, want 1 (veto)", got)
+	}
+}
+
+// TestSwapDispatchRegistryStaleBindingDoesNotVeto pins H10 part 2 (bughunt
+// 2026-11-30): teardown refcounting is staleness-aware. Dispatch session 1,
+// end it (its binding stays in the registry - the registry is dispatch-fed,
+// never end-fed), dispatch session 2, then simulate session 2's binding
+// going stale by backdating it past the staleness bound
+// (global_ttl + grace + 5m slack). Erasing session 1 must now PROCEED even
+// though session 2's binding is still in the map: a binding older than the
+// bound cannot still be inside a served request. Without the staleness
+// window this erase is vetoed forever after any second session (RED under
+// the old whole-map refcount).
+func TestSwapDispatchRegistryStaleBindingDoesNotVeto(t *testing.T) {
+	stub := newSwapPinStub(t)
+	mgr := NewRuntimeManager(slog.New(slog.NewTextHandler(discardWriter{}, nil)))
+	endpointKey := "llama-cpp:" + strings.TrimPrefix(stub.srv.URL, "http://")
+	registerSwapPinRuntime(t, mgr, endpointKey, stub.srv.URL)
+	adapter := SwapDispatchTeardownAdapter(mgr, nil)
+	baseURL := stub.srv.URL + "/v1"
+
+	mgr.ObserveSwapDispatch("sess-one", "", "pin-model", baseURL)
+	mgr.ObserveSwapDispatch("sess-two", "", "pin-model", baseURL)
+
+	// Backdate EVERY binding past the staleness bound: with ttl=600s
+	// (10m), grace=2s, slack=5m the cutoff is ~15 minutes ago, so -20m is
+	// safely beyond it. This simulates both bindings aging out (session 1
+	// was already torn down earlier in the episode, session 2's dispatch
+	// is long over). Production reaches the same state by wall-clock
+	// passage; the backdate only compresses it into a hermetic window.
+	staleAt := time.Now().Add(-20 * time.Minute)
+	mgr.swapDispatchMu.Lock()
+	for sid, b := range mgr.swapDispatchSess {
+		b.at = staleAt
+		mgr.swapDispatchSess[sid] = b
+	}
+	rows := len(mgr.swapDispatchSess)
+	mgr.swapDispatchMu.Unlock()
+	if rows == 0 {
+		t.Fatalf("registry empty before teardown; dispatch feed did not record")
+	}
+
+	if err := adapter.Teardown(context.Background(), "sess-one", ""); err != nil {
+		t.Fatalf("teardown sess-one: %v", err)
+	}
+	if got := stub.eraseCount(); got != 1 {
+		t.Fatalf("erase count with only STALE other-session bindings = %d, want 1 "+
+			"(a binding older than ttl+grace+slack must not veto the erase; %d registry rows)",
+			got, rows)
+	}
+}
+
+// TestSwapDispatchRegistryFreshBindingStillVetoes pins H10's guard half: a
+// FRESH (non-stale) other-session binding still blocks the erase - the
+// refcount's real purpose. Same shape as the stale pin but the backdate
+// lands INSIDE the staleness bound (2 minutes ago, cutoff ~11 minutes): the
+// other session could genuinely still be serving, so the erase must be
+// skipped.
+func TestSwapDispatchRegistryFreshBindingStillVetoes(t *testing.T) {
+	stub := newSwapPinStub(t)
+	mgr := NewRuntimeManager(slog.New(slog.NewTextHandler(discardWriter{}, nil)))
+	endpointKey := "llama-cpp:" + strings.TrimPrefix(stub.srv.URL, "http://")
+	registerSwapPinRuntime(t, mgr, endpointKey, stub.srv.URL)
+	adapter := SwapDispatchTeardownAdapter(mgr, nil)
+	baseURL := stub.srv.URL + "/v1"
+
+	mgr.ObserveSwapDispatch("sess-live", "", "pin-model", baseURL)
+	mgr.ObserveSwapDispatch("sess-ending", "", "pin-model", baseURL)
+
+	// Backdate inside the bound (cutoff ~15m ago): fresh enough to count
+	// as live.
+	freshAt := time.Now().Add(-2 * time.Minute)
+	mgr.swapDispatchMu.Lock()
+	for sid, b := range mgr.swapDispatchSess {
+		b.at = freshAt
+		mgr.swapDispatchSess[sid] = b
+	}
+	mgr.swapDispatchMu.Unlock()
+
+	if err := adapter.Teardown(context.Background(), "sess-ending", ""); err != nil {
+		t.Fatalf("teardown sess-ending: %v", err)
+	}
+	if got := stub.eraseCount(); got != 0 {
+		t.Fatalf("erase count with a FRESH other-session binding = %d, want 0 (veto - the live session may still be serving)", got)
+	}
+}
+
+// TestSwapDispatchRegistryBounded pins H10 part 1 (bughunt 2026-11-30): the
+// registry is bounded at swapDispatchRegistryCap rows with oldest-stamp
+// eviction. cap+100 distinct dispatch identities leave at most the cap in
+// the map. RED under the old never-evicting registry (size would be
+// 2*(cap+100)). Dispatching 1124 identities with two rows each is
+// bounded work (map inserts only, no I/O, no network - the stub never sees
+// a request).
+func TestSwapDispatchRegistryBounded(t *testing.T) {
+	stub := newSwapPinStub(t)
+	mgr := NewRuntimeManager(slog.New(slog.NewTextHandler(discardWriter{}, nil)))
+	endpointKey := "llama-cpp:" + strings.TrimPrefix(stub.srv.URL, "http://")
+	registerSwapPinRuntime(t, mgr, endpointKey, stub.srv.URL)
+	baseURL := stub.srv.URL + "/v1"
+
+	for i := 0; i < swapDispatchRegistryCap+100; i++ {
+		mgr.ObserveSwapDispatch(fmt.Sprintf("sess-bounded-%d", i),
+			fmt.Sprintf("task-bounded-%d", i), "pin-model", baseURL)
+	}
+	mgr.swapDispatchMu.Lock()
+	size := len(mgr.swapDispatchSess)
+	mgr.swapDispatchMu.Unlock()
+	if size > swapDispatchRegistryCap {
+		t.Fatalf("registry size after %d dispatches = %d, want <= cap %d (oldest-eviction missing)",
+			swapDispatchRegistryCap+100, size, swapDispatchRegistryCap)
 	}
 }

@@ -62,6 +62,23 @@ const swapIdleScanInterval = 1 * time.Second
 // entry so a still-loaded model is never treated as never-dispatched.
 const swapCompletionGrace = 2 * time.Second
 
+// swapDispatchRegistryCap bounds the dispatch registry (bughunt 2026-11-30
+// H10): the map never held fewer than two rows per dispatch (session id +
+// task id) and had NO eviction, so a long-lived daemon grew it without
+// bound and every teardown refcount scanned all of it under
+// swapDispatchMu. When an insert pushes the map past the cap, the rows
+// with the OLDEST stamps are evicted (stamped rows from the current
+// dispatch are never victims: they carry the newest stamps in the map).
+const swapDispatchRegistryCap = 1024
+
+// swapDispatchStaleSlack is the extra window added on top of
+// (global_ttl + swapCompletionGrace) before a dispatch-registry binding
+// stops counting as a live other-session in the teardown refcount
+// (bughunt 2026-11-30 H10): a binding older than that bound cannot still
+// be inside a served request, so refcounting over it vetoed erases
+// forever after any second session ever dispatched.
+const swapDispatchStaleSlack = 5 * time.Minute
+
 // swapIdleState is the dispatch-observed idle state of one registered swap
 // endpoint. modelIDs is the endpoint's full registered model-id set
 // (sorted): the GLOBAL ttl unloads every one of them (llama-swap's global
@@ -243,6 +260,13 @@ func (m *RuntimeManager) observeSwapDispatch(sessionID, taskID, modelID, baseURL
 		}
 		if taskID != "" {
 			m.swapDispatchSess[taskID] = b
+		}
+		// Bound the registry (bughunt 2026-11-30 H10): evict the oldest
+		// rows when this insert pushed it past the cap. The current
+		// dispatch's rows carry the newest stamps in the map, so they are
+		// never eviction victims.
+		if over := len(m.swapDispatchSess) - swapDispatchRegistryCap; over > 0 {
+			m.evictOldestSwapDispatchLocked(over)
 		}
 		m.swapDispatchMu.Unlock()
 	}
@@ -575,17 +599,55 @@ func (m *RuntimeManager) swapDispatchEndpoint(sessionID string) string {
 // bound to endpointKey in the dispatch registry (the sticky session→endpoint
 // snapshot is NOT fed to this adapter in production: its producer seam had
 // no caller and was removed rather than left fake). The registry is guarded
-// by swapDispatchMu, the same mutex as its writer.
+// by swapDispatchMu, the same mutex as its writer. Staleness-aware
+// (bughunt 2026-11-30 H10): a binding older than
+// (swapGlobalTTL(endpointKey) + swapCompletionGrace + swapDispatchStaleSlack)
+// cannot still be inside a served request - the idle driver would have
+// unloaded the model long before - so it does NOT count as a live
+// other-session. Without this bound, any second session ever dispatched
+// vetoed every later erase forever (the stale binding is never removed:
+// the registry is dispatch-fed, not end-fed).
 func (m *RuntimeManager) swapDispatchOtherSessions(sessionID, endpointKey string) int {
+	ttl, isSwap := m.SwapDispatchTTL(endpointKey)
+	if !isSwap {
+		// Not a registered swap endpoint: no erase is coming anyway.
+		return 0
+	}
+	staleAfter := ttl + swapCompletionGrace + swapDispatchStaleSlack
+	cutoff := time.Now().Add(-staleAfter)
 	m.swapDispatchMu.Lock()
 	defer m.swapDispatchMu.Unlock()
 	n := 0
 	for sid, b := range m.swapDispatchSess {
-		if sid != sessionID && b.endpointKey == endpointKey {
-			n++
+		if sid == sessionID || b.endpointKey != endpointKey {
+			continue
 		}
+		if b.at.Before(cutoff) {
+			continue // stale: cannot still be serving; not a live session
+		}
+		n++
 	}
 	return n
+}
+
+// evictOldestSwapDispatchLocked evicts count rows with the oldest stamps
+// from the dispatch registry (bughunt 2026-11-30 H10). Caller holds
+// swapDispatchMu.
+func (m *RuntimeManager) evictOldestSwapDispatchLocked(count int) {
+	for range count {
+		oldestID := ""
+		var oldest time.Time
+		for sid, b := range m.swapDispatchSess {
+			if oldestID == "" || b.at.Before(oldest) {
+				oldestID = sid
+				oldest = b.at
+			}
+		}
+		if oldestID == "" {
+			return
+		}
+		delete(m.swapDispatchSess, oldestID)
+	}
 }
 
 // swapDispatchErase performs the /upstream/ erase for one dispatch-bound
