@@ -2159,11 +2159,8 @@ func (t *TalkLoop) spawnPipeline(ctx context.Context, call Instance, prompt, fil
 		dispatchedAt: dispatchedAt,
 	}
 	// A8 (C-O3): every DIRECTOR dispatch stamps the per-call
-	// monotonically increasing turn_seq its inject frames carry — the
-	// stale-inject guard correlates a dispatch with its injects. On
-	// omni legs the loop ALSO stamps the user transcript row through
-	// the registered per-call sink BEFORE the LLM step (defect-B
-	// ordering: a turn cancelled mid-draft never loses the user row).
+	// monotonically increasing turn_seq its inject frames carry - the
+	// stale-inject guard correlates a dispatch with its injects.
 	if t.deps.OmniLeg {
 		p.turnSeq = int(seq)
 		p.routed = "director"
@@ -2171,9 +2168,12 @@ func (t *TalkLoop) spawnPipeline(ctx context.Context, call Instance, prompt, fil
 	t.cur = p
 	t.interruptMu.Unlock()
 
-	if t.deps.OmniLeg {
-		appendTurnRow(ctx, ccid, "user", prompt, "")
-	}
+	// NO loop-side user row on omni legs (H15): Binding.RunTurn - the
+	// transcript home per the AGENTS.md contract - appends the user row
+	// BEFORE its LLM step (defect-B ordering), and the retired
+	// loop-side append double-rowed every omni turn (the dedupe sink
+	// that used to gate this was removed with nothing replacing it).
+	// One writer per row per turn.
 
 	// Telemetry: the prompt actually dispatched a turn (non-speech finals
 	// never reach this point — the child-side guard drops them before the
@@ -2572,18 +2572,20 @@ func (t *TalkLoop) playVerdict(ccid string, vr verdict) {
 		return
 	}
 
-	// Record the token-index boundary of the draft's first sentence as it
+	// Record the rune-count boundary of the draft's first sentence as it
 	// is emitted through the C1 say path. The child cannot unsend tokens
 	// already delivered, so the loop keeps an explicit boundary here. The
-	// unpublish path (cancelPipeline, triggered by a retract: barge-in,
-	// turnComplete, or a model thinking revision) commands the child to
-	// drop the affected tokens [boundary-nsent, boundary).
-	if vr.allowed && t.publishFirstSentenceBoundary(ccid, vr.sentence) {
+	// unpublish path (cancelPipeline, a genuine barge-in retract)
+	// commands the child to drop the affected range [boundary-nsent,
+	// boundary). The boundary lands on p, the pipeline the verdict was
+	// captured from - never on t.cur re-read (a supersede racing this
+	// call must not plant the boundary on the newer draft).
+	if vr.allowed && t.publishFirstSentenceBoundary(ccid, vr.sentence, p) {
 		// NOTE: no unpublish here. The retract path is the cancelPipeline
-		// hook (reason "barge-in" / "teardown" / model thinking revision),
-		// which sends the control frame through the C1 text-socket seam.
-		// A retract fires as soon as the boundary exists; the boundary is
-		// only written once per draft.
+		// hook (reason "barge-in"), which sends the EventRetract control
+		// frame through the C1 text-socket seam. A retract fires as soon
+		// as the boundary exists; the boundary is only written once per
+		// draft.
 	}
 
 	if vr.fallback {
@@ -2630,10 +2632,13 @@ func (t *TalkLoop) playVerdict(ccid string, vr verdict) {
 				t.log.Info("voice talk loop: stale inject dropped",
 					"ccid", ccid, "seq", p.seq, "kind", "inject_dropped",
 					"turn_seq", p.turnSeq, "text_preview", previewPrompt(vr.sentence))
-				// The assistant row still lands (C-O9/A8), stamped
-				// omni-injected: the caller did not HEAR it, the
-				// transcript must reflect what was generated.
-				appendTurnRow(context.Background(), ccid, "assistant", vr.sentence, TranscriptSourceOmniInjected)
+				// The stale assistant row is NOT written here (H15): a stale
+				// verdict means the turn's Run already returned and the
+				// completion path appends the authoritative full-reply row
+				// (appendStaleAssistantRow at the two Run-return stale
+				// guards). The binding's Run-turn row is the transcript home
+				// - a per-sentence stale row would DOUBLE-row the same
+				// generated text.
 				return
 			}
 			err := t.sendInject(ccid, vr.sentence, p.turnSeq, vr.final)
@@ -2643,12 +2648,15 @@ func (t *TalkLoop) playVerdict(ccid string, vr verdict) {
 				t.emitVoicePlay(ccid, p, vr.sentence)
 				t.sayProgress(ccid)
 			}
-			// C-O9: the loop owns the omni assistant row — the injected
-			// text rides the same registered sink the user row used, so
-			// both rows exist even when the turn runner does not append
-			// (the gate's bare doubles) and the wiring that adapts the
-			// binding runner dedupes via the sink contract (04/03).
-			appendTurnRow(context.Background(), ccid, "assistant", vr.sentence, TranscriptSourceOmniInjected)
+			// C-O9/H15: the binding's Run-turn row IS the omni assistant row
+			// (the transcript home per the AGENTS.md contract - "Run turn
+			// rows are their transcript home, so an answer is never
+			// double-rowed"). The retired per-sentence loop-side write
+			// double-rowed every DIRECTOR reply: the Run turn completes
+			// after these injects and appends the same reply text through
+			// Binding.RunTurn with the per-call omni-injected stamp. No row
+			// here; the stale-inject rows above ride appendStaleAssistantRow
+			// on the paths where Run returns with no turn row.
 			t.interruptMu.Lock()
 			p.said++
 			p.replyWords += wordCount(vr.sentence)
@@ -2795,13 +2803,21 @@ func (t *TalkLoop) cancelPipeline(ccid, reason string) {
 	if p == nil {
 		return
 	}
-	// A retract (not a plain teardown/supercede) retracts the already-emitted
-	// first sentence if a boundary is recorded: the child drops the
-	// [boundary-nsent, boundary) tokens from its re-render buffer. nsent is
-	// the number of UTF-8 bytes of the first sentence already sent; the child
-	// re-renders from token boundary 0.
-	if reason != "teardown" && reason != "supersede" && p.firstSentenceBoundary > 0 {
-		nsent := int(p.firstSentenceBoundary)
+	// A retract (not a plain teardown/supersede/farewell) retracts the
+	// already-emitted first sentence if a boundary is recorded: the child
+	// drops the [boundary-nsent, boundary) rune range and re-renders.
+	// nsent is the rune count of the first sentence already delivered to
+	// the child; the whole-sentence retract is the behavior (the child
+	// re-renders from boundary 0). ALLOW-LIST, not deny-list (H14d): the
+	// frame only fires for reasons that genuinely mean "stop and
+	// re-render" - "barge-in" (the caller took the floor and the draft
+	// dies) and any future re-render trigger. "teardown" (the call is
+	// ending), "supersede" (a newer draft replaces it wholesale), and
+	// "farewell" (the goodbye was spoken AFTER the answer finished - a
+	// retract here would un-speak a fully played sentence) are excluded
+	// by construction, so a new reason defaults to no retract.
+	if reason == "barge-in" && p.firstSentenceBoundary > 0 {
+		nsent := t.deliveredFirstSentenceRunes(p)
 		t.unpublishFirstSentence(p, ccid, nsent, reason)
 	}
 	t.log.Info("voice talk loop: turn cancelled",
@@ -2832,44 +2848,64 @@ func (t *TalkLoop) cancelPipeline(ccid, reason string) {
 	}
 }
 
+// deliveredFirstSentenceRunes reports how many runes of the recorded
+// first sentence the child actually received. The pipeline records the
+// boundary at the first successful say send, so until a per-sentence
+// delivered-state seam exists the honest value is the recorded boundary
+// itself: the sentence went out whole, and the retract drops it whole
+// (the child re-renders from boundary 0). A future partial-delivery
+// seam (mid-sentence streamed retract) narrows this without touching
+// the caller.
+func (t *TalkLoop) deliveredFirstSentenceRunes(p *pipeline) int {
+	if p == nil {
+		return 0
+	}
+	return int(p.firstSentenceBoundary)
+}
+
 // unpublishFirstSentence commands the child to drop the affected tokens of
 // the draft's first sentence. The loop reads the boundary on the captured
-// pipeline, decrements it by nsent (the number of UTF-8 runes already
-// delivered), logs the retract, and sends a control/event frame to the
-// client (the C1 text-socket seam) telling it to drop the affected tokens
+// pipeline, decrements it by nsent (the rune count already delivered),
+// logs the retract, and sends the EventRetract control frame to the child
+// (the C1 text-socket seam) telling it to drop the affected range
 // [boundary-nsent, boundary) and re-render from the remaining boundary.
-// p is the live pipeline captured under interruptMu before cancelPipeline
-// drops t.cur. t.deps.Send is the frame sink; the child decodes the
-// control frame (unknown events are ignored, so an old child is
-// byte-identical).
+// The payload and this log line carry the SAME nsent (H14e: the telemetry
+// must agree with the wire). p is the live pipeline captured under
+// interruptMu before cancelPipeline drops t.cur; the child decodes the
+// control frame (an old child ignores the unknown event, so the pair is
+// byte-identical pre-retraction).
 func (t *TalkLoop) unpublishFirstSentence(p *pipeline, ccid string, nsent int, reason string) {
 	if p == nil || p.firstSentenceBoundary <= 0 {
 		// No first-sentence boundary recorded (sentence not yet emitted, or
 		// the retract lands after the draft drained): nothing to retract.
 		return
 	}
-	// The child drops [boundary-nsent, boundary) tokens from its
-	// re-render buffer and re-renders from the remaining boundary. A
-	// retract where nsent >= boundary (the whole sentence was already
-	// sent) still drops the full range [0, boundary) and re-renders
-	// from token boundary 0. nsent is the number of runes of the first
-	// sentence already sent.
+	// nsent clamps to the recorded boundary: a retract can never drop
+	// more than was emitted, and the whole-sentence retract (nsent ==
+	// boundary) re-renders from token boundary 0.
 	if nsent < 0 {
 		nsent = 0
+	}
+	if nsent > int(p.firstSentenceBoundary) {
+		nsent = int(p.firstSentenceBoundary)
 	}
 	old := p.firstSentenceBoundary
 	p.firstSentenceBoundary = firstSentenceBoundary(int(p.firstSentenceBoundary) - nsent)
 
+	// The log and the wire payload carry the same nsent: "tokens_sent"
+	// counts the runes the retract drops from the child's speech plan,
+	// and boundary_after is what remains (0 for the whole-sentence
+	// retract - the only shape reachable today).
 	t.log.Info("voice talk loop: retract first sentence tokens",
 		"ccid", ccid, "seq", p.seq, "kind", "first_sentence_retract",
 		"tokens_sent", nsent, "boundary_before", int(old), "boundary_after", int(p.firstSentenceBoundary), "reason", reason)
 
-	// Send the retraction control frame to the client. The text carries
-	// the control payload (the remaining boundary) as JSON; the child
-	// re-renders the first sentence from the remaining boundary.
+	// Send the retraction control frame to the child. Text carries the
+	// control payload as JSON: the boundary the child re-renders from
+	// and the rune count to drop from the already-delivered speech.
 	ctrl := Frame{
 		CallID: ccid,
-		Event:  "retract",
+		Event:  EventRetract,
 		Text:   fmt.Sprintf(`{"boundary":%d,"nsent":%d}`, int(p.firstSentenceBoundary), nsent),
 	}
 	if err := t.deps.Send(ctrl); err != nil {
@@ -2878,18 +2914,28 @@ func (t *TalkLoop) unpublishFirstSentence(p *pipeline, ccid string, nsent int, r
 	}
 }
 
-// publishFirstSentenceBoundary records the token-index boundary of the
-// draft's first sentence as it is emitted. It is the byte length of the
-// sentence the first allowed verdict sends (last or non-last). Callers
-// hold t.interruptMu. Returns true when the boundary was just registered.
-func (t *TalkLoop) publishFirstSentenceBoundary(ccid string, sentence string) bool {
-	t.interruptMu.Lock()
-	defer t.interruptMu.Unlock()
-	if t.cur == nil {
+// publishFirstSentenceBoundary records the rune-count boundary of the
+// draft's first sentence as it is emitted. It is the length of the
+// sentence the first allowed verdict sends (last or non-last). The
+// boundary lands on the pipeline the verdict BELONGS to (H14, C1-C5
+// part): a verdict captured from t.cur at playVerdict entry is the
+// authority - reading t.cur again under the lock would silently
+// attribute the boundary to a newer draft if a supersede raced between
+// the capture and the publish. Returns true when the boundary was just
+// registered. Callers hold t.interruptMu only around the entry capture.
+func (t *TalkLoop) publishFirstSentenceBoundary(ccid string, sentence string, p *pipeline) bool {
+	if p == nil {
 		return false
 	}
-	p := t.cur
-	// The first sentence boundary is the byte length of the first
+	t.interruptMu.Lock()
+	defer t.interruptMu.Unlock()
+	// Stale guard: the pipeline the verdict was captured from must still
+	// be the live draft. A superseded verdict must not plant a boundary
+	// on a draft that is about to die (its retract window is gone).
+	if t.cur != p || t.gen != p.gen {
+		return false
+	}
+	// The first sentence boundary is the rune length of the first
 	// allowed sentence emitted for this draft. A final sentence closes
 	// the draft, so we still record the boundary (no retraction can
 	// follow a final).
@@ -3107,6 +3153,13 @@ func (t *TalkLoop) streamSayTurn(ccid string, p *pipeline, turnCtx context.Conte
 			t.log.Warn("voice talk loop: streamed say send failed", "ccid", ccid, "error", err)
 			return
 		}
+		// Streamed-prefix first-sentence boundary (H14b): the retract gate
+		// reads the same pipeline field the verdict path records, so the
+		// first ALLOWED streamed sentence registers it exactly once. The
+		// stale guard inside publishFirstSentenceBoundary drops the publish
+		// when a supersede/barge-in already killed this draft (a dead
+		// pipeline must not grow a retractable boundary).
+		t.publishFirstSentenceBoundary(ccid, sentence, p)
 		// Record only AFTER a successful send: a failed say left the
 		// caller silent, so reconciliation keeps that text in the
 		// remainder rather than treating it as already spoken.
