@@ -563,6 +563,18 @@ func (h *HealthChecker) Stop() {
 	h.running = false
 }
 
+// DisableCanary turns the inference canary off on this checker instance
+// (bughunt 2026-11-30 H12 test seam). Test harnesses that stand in for a
+// real model server answer /health but not chat completions, so the canary
+// would drive the verdict to HUNG and mask the /health behavior under test.
+// Production checkers are constructed by RegisterConfig/ValidateAndNormalize,
+// which resolve the canary from config; they never call this.
+func (h *HealthChecker) DisableCanary() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.config.CanaryEnabled = false
+}
+
 // OnHealthChange sets a callback invoked on health state transitions.
 func (h *HealthChecker) OnHealthChange(cb HealthChangeCallback) {
 	h.mu.Lock()

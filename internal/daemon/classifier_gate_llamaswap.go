@@ -44,9 +44,15 @@ import (
 
 // classifierRefSwapServed reports whether a "provider/model" chain ref is
 // served by the swap endpoint: its provider carries a lifecycle block on a
-// loopback baseURL (the same membership rule classifierRuntimeMetaFor and
-// llamaSwapPreloadIDs apply — those providers are exactly the ones the swap
-// generator turned into models: entries).
+// loopback baseURL AND the lifecycle spawn_command is routable — declares a
+// --port token (llamaswap.Routable) — which is exactly the membership rule
+// the swap generator applied (bughunt 2026-11-30 H11: a lifecycle provider
+// whose spawn_command declares no --port, the hybrid mode's unroutable
+// sidecar per 9d37f68fc, never became a swap models: entry, so treating it
+// as swap-served demanded a swap endpoint that does not exist and the gate
+// died on the registration gap). An unroutable lifecycle member therefore
+// classifies DIRECT-served and is health-waited on its own endpoint by the
+// H12 lane below.
 func classifierRefSwapServed(providers *llm.ProvidersConfig, ref string) (providerID, modelKey string, ok bool) {
 	i := strings.Index(ref, "/")
 	if i <= 0 || i == len(ref)-1 || providers == nil {
@@ -54,7 +60,7 @@ func classifierRefSwapServed(providers *llm.ProvidersConfig, ref string) (provid
 	}
 	provID, key := ref[:i], ref[i+1:]
 	p, exists := providers.Providers[provID]
-	if !exists || p.Lifecycle == nil || !llm.IsLoopbackBaseURL(p.Options.BaseURL) {
+	if !exists || p.Lifecycle == nil || !llamaswap.Routable(p.Lifecycle) || !llm.IsLoopbackBaseURL(p.Options.BaseURL) {
 		return "", "", false
 	}
 	return provID, key, true
@@ -309,8 +315,13 @@ func gateClassifierRuntimeHealthLlamaSwap(
 		return nil
 	}
 
-	// Swap-served members of the chain. Cloud-only members (and bare alias
-	// names that resolve to nothing local) contribute nothing.
+	// Swap-served and direct-served members of the chain. Cloud-only members
+	// (and bare alias names that resolve to nothing local) contribute
+	// nothing. The two lanes are disjoint: a chain member served by the swap
+	// proxy (routable lifecycle) goes to the swap wait, a member the hybrid
+	// mode kept on its own endpoint (unroutable lifecycle, bughunt
+	// 2026-11-30 H12) goes to the per-provider direct wait — the same
+	// /health wait the legacy gate applies.
 	type swapMember struct{ providerID, modelKey string }
 	var members []swapMember
 	for _, ref := range refs {
