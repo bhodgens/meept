@@ -344,17 +344,25 @@ func TestHaruEnginePoolStop(t *testing.T) {
 
 func TestHaruEnginePoolAcquireCtxBounded(t *testing.T) {
 	base := freePort(t)
-	// Spawn fn that never becomes ready (no listener).
+	// Spawn fn that is ALIVE but never ready (a listener keeps
+	// IsRunning true while the instance port serves nothing — the
+	// slow-model-load shape). A dead-at-exec proc returns after the
+	// ONE lazy respawn instead (A8 pin); the ctx bound here governs
+	// the readiness wait, not a respawn spin.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("fixture listener: %v", err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
 	pool := NewHaruEnginePool(HaruEngineConfig{ModelPath: "/m.gguf", BasePort: base, MaxInstances: 1},
 		WithHaruSpawnFn(func(_ HaruEngineConfig, _ int) (haruEngineProc, error) {
-			return &fakeProc{pid: 1}, nil
+			return &fakeProc{pid: 1, ln: ln}, nil
 		}))
 	t.Cleanup(pool.Stop)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 400*time.Millisecond)
 	defer cancel()
-	_, _, err := pool.Acquire(ctx)
-	if err == nil {
+	if _, _, err = pool.Acquire(ctx); err == nil {
 		t.Fatalf("acquire succeeded against a never-ready instance")
 	}
 	if !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, errHaruInstanceDead) {
@@ -362,6 +370,56 @@ func TestHaruEnginePoolAcquireCtxBounded(t *testing.T) {
 	}
 	if ctx.Err() == nil {
 		t.Fatalf("acquire returned before the 400ms ctx deadline (Acquire must be ctx-bounded)")
+	}
+}
+
+// ---------------------------------------------------------------------
+// A8 (bughunt 2026-11-30): the ONE-lazy-respawn budget. A spawnFn whose
+// instances die at exec must yield EXACTLY TWO spawn attempts per
+// Acquire (the initial spawn + the one bounded lazy retry), then the
+// error returns to the caller — not an exec spin until the ctx budget
+// dies. A NEW Acquire gets a fresh budget (the second phase proves the
+// budget is per-call, not per-pool).
+// ---------------------------------------------------------------------
+func TestHaruEnginePoolRespawnBoundedToOneRetry(t *testing.T) {
+	var mu sync.Mutex
+	attempts := 0
+	base := freePort(t)
+	pool := NewHaruEnginePool(HaruEngineConfig{ModelPath: "/m.gguf", BasePort: base, MaxInstances: 1},
+		WithHaruSpawnFn(func(_ HaruEngineConfig, _ int) (haruEngineProc, error) {
+			mu.Lock()
+			attempts++
+			mu.Unlock()
+			// "Loads" then dies immediately: IsRunning false = the
+			// readiness gate reports errHaruInstanceDead (the
+			// lazy-respawn signal).
+			return &fakeProc{pid: 1}, nil
+		}))
+	t.Cleanup(pool.Stop)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, _, err := pool.Acquire(ctx); err == nil {
+		t.Fatalf("acquire succeeded against an always-dying instance")
+	}
+	mu.Lock()
+	n := attempts
+	mu.Unlock()
+	if n != 2 {
+		t.Fatalf("spawn attempts for one Acquire = %d, want 2 (the initial spawn + the ONE lazy retry; unbounded exec spin)", n)
+	}
+
+	// A NEW Acquire call gets a FRESH budget: two more attempts, not
+	// zero (the budget is per-Acquire, the intended lazy-respawn
+	// semantic).
+	if _, _, err := pool.Acquire(ctx); err == nil {
+		t.Fatalf("second acquire succeeded against an always-dying instance")
+	}
+	mu.Lock()
+	n = attempts
+	mu.Unlock()
+	if n != 4 {
+		t.Fatalf("spawn attempts after two Acquires = %d, want 4 (the retry budget must reset per Acquire, not latch)", n)
 	}
 }
 
