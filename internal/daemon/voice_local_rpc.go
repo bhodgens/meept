@@ -137,21 +137,7 @@ func voiceLocalSeams(w *VoiceWiring, mgr *employee.Manager, logger *slog.Logger)
 		return rows
 	}
 
-	exists := func(ctx context.Context, employeeID string) (bool, error) {
-		if mgr == nil {
-			// No employee store wired: skip the existence gate (the
-			// leg's own open gates still apply downstream).
-			return true, nil
-		}
-		emp, err := mgr.GetEmployee(ctx, employeeID)
-		if err != nil {
-			if errors.Is(err, employee.ErrEmployeeNotFound) {
-				return false, nil
-			}
-			return false, err
-		}
-		return emp != nil, nil
-	}
+	exists := dialEmployeeExists(mgr)
 
 	_ = logger
 	return rpc.VoiceLocalSeams{
@@ -161,6 +147,28 @@ func voiceLocalSeams(w *VoiceWiring, mgr *employee.Manager, logger *slog.Logger)
 		EmployeeExists: exists,
 		Events:         callEventsSeam(w),
 		Transcript:     transcript,
+	}
+}
+
+// dialEmployeeExists is the shared employee-existence seam behind both
+// voice.local.open and voice.dial (issue #208): a nil mgr (no employee
+// store wired) skips the gate (the leg/dialer's own gates still apply
+// downstream); employee.ErrEmployeeNotFound folds onto (false, nil) so
+// the handler answers the named unknown-employee refusal, and any other
+// store error surfaces as an infrastructure error.
+func dialEmployeeExists(mgr *employee.Manager) func(ctx context.Context, employeeID string) (bool, error) {
+	if mgr == nil {
+		return nil
+	}
+	return func(ctx context.Context, employeeID string) (bool, error) {
+		emp, err := mgr.GetEmployee(ctx, employeeID)
+		if err != nil {
+			if errors.Is(err, employee.ErrEmployeeNotFound) {
+				return false, nil
+			}
+			return false, err
+		}
+		return emp != nil, nil
 	}
 }
 

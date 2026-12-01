@@ -132,6 +132,26 @@ an older child degrades silently to live synthesis.
 Prewarm produces files only. It is not a second speech path and it never
 speaks.
 
+## the outbound dial fire point (`voice.dial`, issue #208)
+
+CP7's dial-time fire point is reached from two external surfaces, both wired
+to the daemon's single dial seam (`VoiceWiring.dialSeam`, the same closure the
+`voice_call` agent tool uses):
+
+- RPC `voice.dial` — req `{employee_id, target, request_id?}` ->
+  `{call_control_id}` (`internal/rpc/voice_dial.go`).
+- CLI `meept voice dial --employee ID --to E164 [--request-id X]`
+  (`cmd/meept/voice.go`), a thin caller of that method.
+
+The prewarm dispatch fires only after every outbound gate admitted the dial
+(allowlist + daily cap -> audit row -> effects reservation -> registry), so a
+denied dial renders nothing; the e2e suite's `TestOpeningGateOrder` drives
+BOTH cases through the real RPC against a fake carrier and asserts the
+zero-frame / post-gate-frame pair on the bound text socket. The lane is
+fire-and-forget and runs detached from the requesting RPC's context: the
+render warms the call, not the request (the request ctx dies the moment the
+dial returns).
+
 ## inbound opening: two tiers
 
 Inbound calls can use the ring window to get the pickup line ready.

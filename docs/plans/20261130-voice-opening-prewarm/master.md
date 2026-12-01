@@ -611,8 +611,9 @@ Commits on branch `plan/voice-opening-prewarm` (merged as `d27851cc0`).
 | e2e suite greening + inbound opening fire point | 1f7d093e1 | Six scenarios encoded wrong premises (the legacy filler cache renders clips; the branch say is the second clip-bearing say). One product defect: the inbound opening prewarm fired only on a cold tier 1 (CP7). |
 | Opening line reaches next-turn history | ccfe4bc79 | CP3 step 5 was unimplemented: `RecordSpokenLine` writes the call transcript, the next prompt reads the employee session. New `RecordOpeningHistory` seam + `binding.RecordHeardLine`. |
 | CP9 log + default sweep | d76b7b098 | The branch line logged spoken text (CP9 violation) and a default policy never swept. |
+| Issue #208 closed: `voice.dial` RPC + `meept voice dial` CLI | (this wave) | The tree's only dial trigger was the unexported `VoiceWiring.dialForTool` inside an agent turn, so the gate-order e2e modeled the CP7 fire point instead of driving it. New seam-based RPC (`internal/rpc/voice_dial.go`, wired to the shared `VoiceWiring.dialSeam` - one gate-order call site), a CLI surface (`cmd/meept/voice.go`), and `TestOpeningGateOrder` rewritten to drive BOTH the denied and allowed dial through the real RPC + real Dialer + fake carrier. |
 
-Filed issues from this tree: #208 (no externally reachable dial trigger),
+Filed issues from this tree: #208 (no externally reachable dial trigger - CLOSED, see the fix-wave row above),
 #209 (manifest narrow catch-all), #210 (prewarm keys WARN noise).
 
 Known residual: `internal/voice` flakes under heavy load (3 failures in ~12

@@ -45,7 +45,80 @@ func newVoiceCmd() *cobra.Command {
 	}
 	cmd.AddCommand(newVoiceLocalCmd())
 	cmd.AddCommand(newVoiceLinkCmd())
+	cmd.AddCommand(newVoiceDialCmd())
 	cmd.AddCommand(newVoiceStatusCmd())
+	return cmd
+}
+
+// ---------------------------------------------------------------------------
+// meept voice dial
+// ---------------------------------------------------------------------------
+
+// newVoiceDialCmd is the operator-facing surface of the voice.dial RPC
+// (issue #208): place an outbound phone call through the daemon's real
+// gate order (allowlist + effects reservation + audit-before-dial, all
+// enforced daemon-side in voice.Dialer.Dial). The CLI adds no policy of
+// its own - it prints the call_control_id or the refusal verbatim.
+func newVoiceDialCmd() *cobra.Command {
+	var employeeID, target, requestID string
+
+	cmd := &cobra.Command{
+		Use:   "dial",
+		Short: "place an outbound voice call to an allowlisted number",
+		Long: `Dial a phone number through the employee's voice stack - the same
+gate order the voice_call tool uses: the target must be in
+voice.allowed_numbers, the daily dial cap and the call registry
+(one live call per employee, one per target) all apply, and every
+attempt writes its audit row before the carrier POST. Refusals
+leave zero side effects.
+
+request-id is the idempotency key: re-running the SAME request-id
+never rings twice - it returns the reserved call control id (or the
+prior attempt's state). Absent, the daemon mints a fresh one.
+
+Examples:
+  meept voice dial --employee eve --to +15551230999
+  meept voice dial --employee eve --to +15551230999 --request-id promo-followup-42`,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if employeeID == "" {
+				return fmt.Errorf("--employee is required")
+			}
+			if target == "" {
+				return fmt.Errorf("--to is required")
+			}
+			client, err := connectDaemon()
+			if err != nil {
+				return fmt.Errorf("failed to connect to daemon: %w", err)
+			}
+			defer client.Close()
+
+			req := map[string]any{"employee_id": employeeID, "target": target}
+			if requestID != "" {
+				req["request_id"] = requestID
+			}
+			raw, err := client.Call("voice.dial", req)
+			if err != nil {
+				// The daemon's refusal is the report: print it verbatim
+				// (named error, no CLI-side policy re-interpretation).
+				return fmt.Errorf("voice.dial: %w", err)
+			}
+			var res struct {
+				CallControlID string `json:"call_control_id"`
+			}
+			if err := json.Unmarshal(raw, &res); err != nil {
+				return fmt.Errorf("failed to parse response: %w", err)
+			}
+			if res.CallControlID == "" {
+				return fmt.Errorf("daemon refused the dial (no call control id returned)")
+			}
+			fmt.Printf("dial placed: call %s\n", res.CallControlID)
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&employeeID, "employee", "", "employee id the dial is attributable to (required)")
+	cmd.Flags().StringVar(&target, "to", "", "destination number (e.164 or us default form; must be in voice.allowed_numbers)")
+	cmd.Flags().StringVar(&requestID, "request-id", "", "idempotency key: a retry with the same key never rings twice (default: daemon mints one)")
 	return cmd
 }
 
