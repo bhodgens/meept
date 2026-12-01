@@ -152,8 +152,12 @@ func TestInboundHoldFailOpen(t *testing.T) {
 		if err == nil {
 			t.Fatal("an AnswerCall error must surface from HandleCallEvent (CP8: any error -> answer now)")
 		}
-		if elapsed > 2*time.Second {
-			t.Errorf("the error path took %s on a 5s budget; it must not sit out the hold (CP8)", elapsed)
+		// ORCHESTRATOR DELTA 2026-12-01: the manager ceiling is 3500 ms (the
+		// design's ~3 s ring window needs a ceiling above 3000), so the clamp
+		// shows up at 3.5 s, not 2 s. The pin still proves the budget is
+		// clamped and the error does not sit out the full 5 s.
+		if elapsed > 4*time.Second {
+			t.Errorf("the error path took %s on a 5s budget; it must be clamped by the ceiling, not sit out the hold (CP8)", elapsed)
 		}
 	})
 }

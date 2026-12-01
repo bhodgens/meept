@@ -482,11 +482,11 @@ Output: APPROVED or a list of specific gaps.
 | 01T-e2e-tests | COMPLETE | 1 | 7-file suite + manifest rows; needed an untagged doc.go so the staged-package build and U1000 load the package while RED; commit c481e8ce8 |
 | 01-clip-lifecycle | COMPLETE | 1 | 36 tests PASS incl. pre-existing suites; accepted deviation: protected keyed entries are excluded from the MaxKeyed cap accounting (gate-forced); commit 59a975201 |
 | 02-config-and-lanes | COMPLETE | 1 | VoiceOpeningLanes takes *config.Config (gate-pinned, wider than the addendum); resolver is pure, consumers own the enabled gate; commit 3bbf8fbe6 |
-| 03-talkloop-opening | PENDING | 0 | |
-| 04-answer-class | PENDING | 0 | |
+| 03-talkloop-opening | COMPLETE | 1 | pickPoolLine reproduces PickLine (which takes []LaneLine); branch sits after the farewell rule; rearmSilence on the branch return; commit 3ddff94ef |
+| 04-answer-class | COMPLETE | 1 | Gate had a real compile defect (got used outside its if); the implementer hoisted only the declaration, assertions unchanged and reviewer-verified; commit 00b91d913 |
 | 05-compose | COMPLETE | 1 | 5 gate tests PASS; Variants 0 -> 1 defensive clamp (config supplies 3); commit f77173b8d |
-| 06-child-render-lane | PENDING | 0 | |
-| 07-daemon-prewarm-dispatch | PENDING | 0 | |
+| 06-child-render-lane | COMPLETE | 1 | Also needed providers_wiring.go (keysWire decode lives there) and the new docs/workflows/voiceframe.md that the feature-doc gate demands; commit b203cee8a |
+| 07-daemon-prewarm-dispatch | COMPLETE | 1 | DialConfig.Prewarm hook (voice cannot call daemon), goroutine fire, always prewarm:<employee>, prewarmNoteReady in routeFrame; composer left unwired -> T7 in leaf 08; commit 70e0bd618 |
 | 08-inbound-hold | PENDING | 0 | |
 | 09-surface-docs | PENDING | 0 | |
 | 10-tui-parity | PENDING | 0 | |
@@ -526,7 +526,18 @@ validated by the control agent (orchestrator, in-session).
 
 Statuses: PENDING | DELTA (mismatch, resolution in progress) | VALIDATED
 
-Delta log: (empty - pre-execution)
+Delta log:
+
+- 2026-12-01 (orchestrator): the manager's hard ceiling on
+  `voice.inbound.answer_hold_ms` is 3500 ms, not 1500 ms. The gate's
+  "answer error surfaces" case bounded the wait at 2 s with a 5 s budget,
+  which forced a ceiling under 2000 ms and would silently disable the ~3 s
+  ring window the feature exists for. The gate assertion now bounds at 4 s
+  (ceiling + slack) and the intent (a 5 s budget is clamped, never sat out)
+  is unchanged.
+- 2026-12-01 (orchestrator): tier-2 "line 2" playback is not deliverable
+  without a talk-loop seam; folded into leaf 08b (post-greeting line).
+
 
 ## Frozen Documents
 
