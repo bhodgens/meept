@@ -85,8 +85,14 @@ func newSessionFenceFactory(logger *slog.Logger) sessionFenceFactory {
 //
 // Symlink resolution happens inside CheckPathJailed on both sides, so a
 // link inside the session root that lands outside it is refused.
-// CheckCommand keeps the plain checker posture (the command surface is
-// the rig-wide fence contract, unchanged by #157).
+//
+// CheckCommand is jailed too (bughunt 2026-11-30 H1): it delegates to
+// CheckCommandJailed with the stage's jail root and scratch root, and the
+// checker resolves every path-like token - reads and redirect write
+// targets - against the command's workDir, so a traversal token is judged
+// from the directory the shell will actually run in. A token that escapes
+// the session root is refused with the jail error shape even when the
+// rig-wide fence or AllowRead would admit it.
 type jailedFenceStage struct {
 	fc          intsecurity.JailedFenceChecker
 	jailRoot    string

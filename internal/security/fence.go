@@ -203,7 +203,7 @@ func splitPath(path string) []string {
 // op is "read", "write", or "exec".
 // Returns nil if allowed, error if blocked or misconfigured.
 func (fc *FenceChecker) CheckPath(path string, op string) error {
-	return fc.checkPath(path, op, "", nil)
+	return fc.checkPath(path, op, "", nil, "")
 }
 
 // CheckPathJailed validates a path against the fence AND against the
@@ -258,7 +258,7 @@ func (fc *FenceChecker) CheckPathJailed(path string, op string, jailRoot string,
 	if jail == "" && !hasUsableExtraRoot(extraRoots) {
 		return fc.CheckPath(path, op)
 	}
-	return fc.checkPath(path, op, jail, extraRoots)
+	return fc.checkPath(path, op, jail, extraRoots, "")
 }
 
 // hasUsableExtraRoot reports whether any candidate scratch root survives
@@ -281,7 +281,15 @@ func hasUsableExtraRoot(extraRoots []string) bool {
 // symlinks) and BEFORE the ordinary root/AllowRead checks, so an in-jail
 // path short-circuits to allowed and an out-of-jail path is refused
 // regardless of what the rig-wide allowlist says.
-func (fc *FenceChecker) checkPath(path string, op string, jailRoot string, extraRoots []string) error {
+//
+// resolveBase (bughunt 2026-11-30 H1) anchors RELATIVE paths for the
+// filepath.Abs resolution below. The empty default anchors against the
+// process cwd - the legacy CheckPath posture, byte-identical. The command
+// scan passes the command's workDir so a token resolves against the
+// directory the shell will actually run in (cmd.Dir in
+// internal/tools/builtin/shell.go), never against where the daemon happens
+// to be running.
+func (fc *FenceChecker) checkPath(path string, op string, jailRoot string, extraRoots []string, resolveBase string) error {
 	cfg := fc.snapshot()
 	if cfg.NoFence || !cfg.Enabled {
 		return nil
@@ -290,6 +298,18 @@ func (fc *FenceChecker) checkPath(path string, op string, jailRoot string, extra
 	// If fence is enabled but misconfigured, block all operations
 	if !fc.Valid() {
 		return fmt.Errorf("fence: misconfigured (invalid RootPath)")
+	}
+
+	// Anchor the resolution: an empty resolveBase keeps the legacy
+	// process-cwd posture; the command scan passes the command's workDir
+	// so relative tokens resolve where the shell will run them (H1).
+	// A leading "~" is NOT a relative path in this sense: the shell
+	// expands it against $HOME regardless of cmd.Dir, so joining it to
+	// the workDir would re-anchor a path the shell never resolves there
+	// (cat ~/.ssh/id_rsa must keep refusing against $HOME, the legacy
+	// and correct posture).
+	if resolveBase != "" && !filepath.IsAbs(path) && !strings.HasPrefix(path, "~") {
+		path = filepath.Join(resolveBase, path)
 	}
 
 	// filepath.Abs calls filepath.Clean internally; resolveSymlinks cleans
@@ -408,14 +428,22 @@ func (fc *FenceChecker) CheckCommand(cmd string, workDir string) error {
 // checkCommand is the shared body of CheckCommand and CheckCommandJailed.
 // jailRoot/extraRoots are forwarded to the per-token path check so the
 // session jail applies to command tokens exactly as it does to file paths.
+// workDir is ALSO forwarded as the per-token resolveBase (bughunt
+// 2026-11-30 H1): every path-like token - read tokens and redirect write
+// targets alike - resolves against the directory the shell will run in
+// (cmd.Dir in internal/tools/builtin/shell.go), so a traversal judged from
+// the process cwd inside the jail can no longer sneak past the scan, and a
+// legit `cat ./sub/x` is not refused just because the daemon cwd sits
+// outside the session root.
 func (fc *FenceChecker) checkCommand(cmd string, workDir string, jailRoot string, extraRoots []string) error {
 	cfg := fc.snapshot()
 	if cfg.NoFence || !cfg.Enabled {
 		return nil
 	}
 
-	// First check the working directory
-	if err := fc.checkPath(workDir, "exec", jailRoot, extraRoots); err != nil {
+	// First check the working directory (no resolveBase: workDir arriving
+	// relative is a legacy shape and keeps the process-cwd posture).
+	if err := fc.checkPath(workDir, "exec", jailRoot, extraRoots, ""); err != nil {
 		return err
 	}
 
@@ -451,7 +479,7 @@ func (fc *FenceChecker) checkCommand(cmd string, workDir string, jailRoot string
 			if i+1 < len(tokens) {
 				target := extractPathFromToken(tokens[i+1])
 				if target != "" && !devNullTargets[target] {
-					if err := fc.checkPath(target, "write", jailRoot, extraRoots); err != nil {
+					if err := fc.checkPath(target, "write", jailRoot, extraRoots, workDir); err != nil {
 						return fmt.Errorf("fence: redirect target outside project root: %q", target)
 					}
 				}
@@ -470,7 +498,7 @@ func (fc *FenceChecker) checkCommand(cmd string, workDir string, jailRoot string
 			if remainder := strings.TrimLeft(tok, ">&12"); remainder != "" && remainder != tok {
 				target := extractPathFromToken(remainder)
 				if target != "" && !devNullTargets[target] {
-					if err := fc.checkPath(target, "write", jailRoot, extraRoots); err != nil {
+					if err := fc.checkPath(target, "write", jailRoot, extraRoots, workDir); err != nil {
 						return fmt.Errorf("fence: redirect target outside project root: %q", target)
 					}
 				}
@@ -495,7 +523,7 @@ func (fc *FenceChecker) checkCommand(cmd string, workDir string, jailRoot string
 		if path == "" {
 			continue
 		}
-		if err := fc.checkPath(path, "read", jailRoot, extraRoots); err != nil {
+		if err := fc.checkPath(path, "read", jailRoot, extraRoots, workDir); err != nil {
 			return fmt.Errorf("fence: command references path outside project root: %q", path)
 		}
 	}
