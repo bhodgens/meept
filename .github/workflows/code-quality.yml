@@ -20,7 +20,7 @@ jobs:
         with:
           go-version-file: go.mod
 
-      # Gate [20/21] is fail-closed on CI when deadcode is absent. The
+      # Gate [20/23] is fail-closed on CI when deadcode is absent. The
       # deadcode job in ci.yml installs it, but this job runs the whole
       # pre-commit chain directly, so it needs the same binary. Pin to the
       # x/tools version that matches go.mod (ci.yml uses the same pin).

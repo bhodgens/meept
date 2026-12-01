@@ -117,7 +117,7 @@ WARN: merged worktree still present: /path/to/worktree (HEAD <sha>)
 **Informational, never blocks:** it never deletes anything, modifies no state,
 and always exits 0. Its exit status is explicitly ignored by `pre-commit`, so
 a warning can never fail a commit. It is deliberately kept out of the numbered
-`[n/21]` dispatch batch so the 1-21 verdict replay and numbering stay intact.
+`[n/23]` dispatch batch so the 1-23 verdict replay and numbering stay intact.
 It is fast (one `git worktree list` plus one `merge-base` per linked worktree,
 no per-line subprocesses) and safe to run directly:
 
