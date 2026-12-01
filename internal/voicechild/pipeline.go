@@ -748,6 +748,16 @@ func (p *pipeline) openTranscriptSession(stt STTProvider, attempts int) {
 		if attempt == attempts {
 			p.logger.Error("voicechild: stt stream open permanently failed; call is deaf (no transcript retry hooks remain)",
 				"err", err, "call_id", p.ccid, "attempts", attempts)
+			// Deaf-call visibility (additive): ride a C1 stt_deaf frame
+			// so the daemon ring surfaces "STT UNAVAILABLE (deaf call)"
+			// on the operator feed — an old daemon drops the unknown
+			// event silently (byte-safe either way); the send failure
+			// itself is DEBUG (the ERROR log above is the authoritative
+			// record).
+			if derr := p.child.emitSttDeaf(p.ctx, p.ccid, err.Error()); derr != nil {
+				p.logger.Debug("voicechild: stt_deaf frame send failed",
+					"err", derr, "call_id", p.ccid)
+			}
 			p.trStartOnce.Do(func() { close(p.trStart) })
 			return
 		}

@@ -1102,9 +1102,10 @@ func (t *TalkLoop) sendInject(ccid, text string, turnSeq int, last bool) error {
 		// inject IS this call's spoken output on a hosted leg).
 		RecordSpoken(ccid, text)
 		t.emitEvent(ccid, EventInput{
-			Kind:  EventKindSaid,
-			Text:  text,
-			Words: len(strings.Fields(text)),
+			Kind:   EventKindSaid,
+			Text:   text,
+			Words:  len(strings.Fields(text)),
+			Source: t.saidVoiceSource(),
 		})
 	}
 	return err
@@ -1174,10 +1175,19 @@ func (t *TalkLoop) sayClip(ccid, text, clipID string, last bool, stream ...strea
 	if err == nil {
 		RecordSpoken(ccid, text)
 		if strings.TrimSpace(text) != "" {
+			// Voice attribution (additive): clipID non-empty = this
+			// line is served (or at least keyable) from the pre-rendered
+			// clip store, so the operator sees "said (clip):"; otherwise
+			// the resolved TTS identity names the live synth voice.
+			source := t.saidVoiceSource()
+			if clipID != "" {
+				source = "clip"
+			}
 			t.emitEvent(ccid, EventInput{
-				Kind:  EventKindSaid,
-				Text:  text,
-				Words: len(strings.Fields(text)),
+				Kind:   EventKindSaid,
+				Text:   text,
+				Words:  len(strings.Fields(text)),
+				Source: source,
 			})
 		}
 	}
@@ -1292,6 +1302,25 @@ func (t *TalkLoop) clipID(text string) string {
 	}
 	id := t.cfg.Identity
 	return clipstore.ClipKey(text, id.Vendor, id.Model, id.Voice, id.RefHash)
+}
+
+// saidVoiceSource is the additive speaker attribution (voice speaker-
+// attribution improvement): the VOICE label an operator sees next to a
+// said line so a clip-backed line and a live-qwen3 line are
+// distinguishable at a glance. The clip lane reports "clip"; the live
+// lane reports the resolved TTS identity — "qwen3" bare when no voice
+// id resolves, "qwen3/vc_ce7d47c6" when it does, and bare
+// <vendor> otherwise. "" (identity unset — an old-daemon shape) keeps
+// the plain "said:" render byte-identical.
+func (t *TalkLoop) saidVoiceSource() string {
+	if t.cfg.Identity == nil {
+		return ""
+	}
+	id := t.cfg.Identity
+	if id.Voice != "" {
+		return id.Vendor + "/" + id.Voice
+	}
+	return id.Vendor
 }
 
 // contentClip is the CONTENT-lane clip authorisation (CP3 tree

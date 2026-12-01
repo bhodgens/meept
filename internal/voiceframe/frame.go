@@ -192,6 +192,28 @@ const (
 	// decodes the frame as an unknown event and drops it silently, an
 	// old daemon never sends it.
 	EventRetract = "retract"
+
+	// Voice speaker-attribution kinds (additive, same C3 convention as
+	// retract above: an old peer decodes the unknown event and drops it
+	// silently, a peer that predates the kind never sends it).
+	//
+	// EventHaruSaid is the child -> daemon relay of one segment of
+	// Haru's SELF-TEXT stream (the duplex model's own speech, exactly
+	// what the operator wants attributed). Text carries the trimmed
+	// segment. The daemon appends it to the operator ring as a haru_said
+	// row rendered "[haru] said:"; unlike the seven name-only haru
+	// telemetry kinds, this one carries SPEECH TEXT (the same class the
+	// said row already rides) — the C4 name-only rule governs engine
+	// internals, not the model's spoken words.
+	EventHaruSaid = "haru_said"
+
+	// EventSttDeaf is the child -> daemon report of a PERMANENT STT
+	// stream-open failure (the bounded retry chain exhausted): the call
+	// is deaf and no transcript will ever ride it. Reason carries the
+	// last open error's text so the operator feed can say WHY no user
+	// text appears instead of staying silent. An old daemon drops the
+	// unknown event silently.
+	EventSttDeaf = "stt_deaf"
 )
 
 // EncodeFrame serializes f as one JSON line: compact JSON plus '\n'.

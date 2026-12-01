@@ -40,6 +40,14 @@ func TestVoiceEventRenderKinds(t *testing.T) {
 			"10:00:08 silence held (caller speaking)"},
 		{voiceEventRow{Kind: "said", At: "2026-11-11T10:00:04Z", Text: "Are you still there?"},
 			"10:00:04 said: Are you still there?"},
+		// Speaker attribution (additive): a source-carrying said row
+		// names the voice; the old-daemon shape (Source "") stays plain.
+		{voiceEventRow{Kind: "said", At: "2026-11-11T10:00:04Z", Text: "One moment.", Source: "clip"},
+			"10:00:04 said (clip): One moment."},
+		{voiceEventRow{Kind: "said", At: "2026-11-11T10:00:04Z", Text: "How can I help?", Source: "qwen3"},
+			"10:00:04 said (qwen3): How can I help?"},
+		{voiceEventRow{Kind: "said", At: "2026-11-11T10:00:04Z", Text: "How can I help?", Source: "qwen3/vc_ce7d47c6"},
+			"10:00:04 said (qwen3/vc_ce7d47c6): How can I help?"},
 		// Per-phase kinds render full text + ms, never a bare kind line.
 		{voiceEventRow{Kind: "stt_final", At: "2026-11-11T10:00:02Z", Text: "Hello?", Ms: 40},
 			"10:00:02 stt: Hello? (40ms)"},
@@ -55,6 +63,16 @@ func TestVoiceEventRenderKinds(t *testing.T) {
 			"10:00:09 released: next question"},
 		// Unknown kinds pass through the raw kind (future-proof).
 		{voiceEventRow{Kind: "floor_released", At: "short"}, "short floor_released"},
+		// New attribution kinds (additive): haru self-text speech and
+		// the permanent STT failure surface with their own lines.
+		{voiceEventRow{Kind: "haru_said", At: "2026-11-11T10:00:10Z", Text: "hey! hi!"},
+			"10:00:10 [haru] said: hey! hi!"},
+		{voiceEventRow{Kind: "haru_said", At: "2026-11-11T10:00:10Z", Text: ""},
+			"10:00:10 [haru] said: (no text)"},
+		{voiceEventRow{Kind: "stt_deaf", At: "2026-11-11T10:00:11Z", Reason: "dial tcp: connect refused"},
+			"10:00:11 STT UNAVAILABLE (deaf call): dial tcp: connect refused"},
+		{voiceEventRow{Kind: "stt_deaf", At: "2026-11-11T10:00:11Z"},
+			"10:00:11 STT UNAVAILABLE (deaf call): stt stream open permanently failed"},
 	}
 	for _, c := range cases {
 		if got := voiceEventRender(c.ev); got != c.want {

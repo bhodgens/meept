@@ -140,6 +140,11 @@ type VoiceCallEvent struct {
 	Words  int    `json:"words,omitempty"`
 	Ms     int64  `json:"ms,omitempty"`
 	Reason string `json:"reason,omitempty"`
+	// Source is the additive speaker/voice attribution (voice
+	// speaker-attribution improvement): said rows name the voice
+	// (clip | qwen3 | qwen3/<voice_id>). Absent on old-daemon rows and
+	// every other kind; the renderers fall back to the plain shapes.
+	Source string `json:"source,omitempty"`
 }
 
 // VoiceLocalEventsResult is the voice.local.events result. Events is

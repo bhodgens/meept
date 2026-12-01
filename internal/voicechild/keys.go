@@ -471,6 +471,37 @@ func (c *Child) emitSaid(ctx context.Context, ccid, text string, final bool) err
 	})
 }
 
+// emitHaruSaid relays one segment of Haru's SELF-TEXT stream to the
+// daemon (voice speaker-attribution improvement): the duplex model's own
+// speech, which the daemon appends to the operator ring as a haru_said
+// row (rendered "[haru] said:"). ADDITIVE kind: an old daemon decodes
+// the unknown event and drops it silently (unknown-event tolerance), so
+// an old-daemon/new-child pairing stays byte-safe. Text carries the
+// caller-TRIMMED segment (the emitter refuses empty after trim).
+func (c *Child) emitHaruSaid(ctx context.Context, ccid, text string) error {
+	return c.sendFrame(ctx, voiceframe.Frame{
+		CallID: ccid,
+		Event:  voiceframe.EventHaruSaid,
+		Text:   text,
+	})
+}
+
+// emitSttDeaf reports the PERMANENT STT-stream failure to the daemon
+// (voice speaker-attribution improvement): the bounded retry chain
+// exhausted, so the call is deaf — no transcript will ever ride this
+// call, and the operator feed must say why instead of staying silent.
+// ADDITIVE kind: an old daemon drops the unknown event. Reason carries
+// the last open error's text (best-effort operator context; the C4
+// discipline forbids paths/keys — a dial address substring is not key
+// material and matches what the child already logs at ERROR).
+func (c *Child) emitSttDeaf(ctx context.Context, ccid, reason string) error {
+	return c.sendFrame(ctx, voiceframe.Frame{
+		CallID: ccid,
+		Event:  voiceframe.EventSttDeaf,
+		Reason: reason,
+	})
+}
+
 // emitToolCall relays one hosted ToolCall to the daemon (C-O7 vendor-
 // native route, leaf 06/02 e2e finding): the adapter's EventToolCall
 // (ID+Name+Args) maps onto the C1 tool_call frame whose Text carries

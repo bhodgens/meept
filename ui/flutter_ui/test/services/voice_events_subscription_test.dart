@@ -99,6 +99,7 @@ void main() {
       int words = 0,
       int ms = 0,
       String reason = '',
+      String source = '',
     }) {
       return VoiceEventRow.fromEvent(
         VoiceCallEvent(
@@ -109,11 +110,40 @@ void main() {
           words: words,
           ms: ms,
           reason: reason,
+          source: source,
         ),
       ).line;
     }
 
     expect(line('heard', text: 'hi'), '12:34:56 heard: hi');
+    // Speaker attribution (additive): a source-carrying said row names
+    // the voice; the old-daemon shape ('' source) stays plain.
+    expect(line('said', text: 'Sure.'), '12:34:56 said: Sure.');
+    expect(
+      line('said', text: 'One moment.', source: 'clip'),
+      '12:34:56 said (clip): One moment.',
+    );
+    expect(
+      line('said', text: 'How can I help?', source: 'qwen3'),
+      '12:34:56 said (qwen3): How can I help?',
+    );
+    expect(
+      line('said', text: 'How can I help?', source: 'qwen3/vc_ce7d47c6'),
+      '12:34:56 said (qwen3/vc_ce7d47c6): How can I help?',
+    );
+    // Haru's self-text speech + the deaf call (mirror the CLI lines).
+    expect(
+      line('haru_said', text: 'hey! hi!'),
+      '12:34:56 [haru] said: hey! hi!',
+    );
+    expect(
+      line('stt_deaf', reason: 'dial tcp: connect refused'),
+      '12:34:56 STT UNAVAILABLE (deaf call): dial tcp: connect refused',
+    );
+    expect(
+      line('stt_deaf'),
+      '12:34:56 STT UNAVAILABLE (deaf call): stt stream open permanently failed',
+    );
     expect(
       line('prompt_dispatch', text: 'ok', words: 3),
       '12:34:56 thinking (3 words): ok',

@@ -1458,6 +1458,10 @@ type voiceEventRow struct {
 	Words  int    `json:"words"`
 	Ms     int64  `json:"ms"`
 	Reason string `json:"reason"`
+	// Source is the additive speaker/voice attribution (said rows:
+	// clip | qwen3 | qwen3/<voice_id>). Old daemons omit the key; the
+	// zero value keeps the plain "said:" render.
+	Source string `json:"source"`
 }
 
 // clockStamp extracts HH:MM:SS from an RFC3339(Nano) telemetry stamp. A
@@ -1506,6 +1510,13 @@ func voiceEventRender(ev voiceEventRow) string {
 	case "said":
 		// The daemon populates said.Text; never let an empty/truncated row
 		// render as a bare "said" with no content (the operator regression).
+		// Speaker attribution (additive): Source names the VOICE that
+		// spoke — "said (clip):" for a pre-rendered-clip line,
+		// "said (qwen3):" / "said (qwen3/vc_ce7d47c6):" for live synth.
+		// An old daemon's row has Source "" and keeps the plain shape.
+		if ev.Source != "" {
+			return at + " said (" + ev.Source + "): " + saidTextOrMissing(ev.Text)
+		}
 		return at + " said: " + saidTextOrMissing(ev.Text)
 	case "barge_in":
 		return at + " >> barge-in"
@@ -1539,6 +1550,21 @@ func voiceEventRender(ev voiceEventRow) string {
 		return at + " haru: resumed"
 	case "haru_pool_unavailable":
 		return at + " haru: pool unavailable, call continues on cascade leg"
+	case "haru_said":
+		// Haru's SELF-TEXT speech (additive attribution kind): rendered
+		// with the [haru] speaker tag so the operator sees WHO spoke.
+		// Empty text keeps the honest "(no text)" marker, same as said.
+		return at + " [haru] said: " + saidTextOrMissing(ev.Text)
+	case "stt_deaf":
+		// Permanent STT-stream failure: the call is DEAF (no heard/stt
+		// lines will ever appear) — surface the reason instead of
+		// silence. Lowercase the reason (repo UI rule) when it reads as
+		// a plain error string.
+		reason := ev.Reason
+		if reason == "" {
+			reason = "stt stream open permanently failed"
+		}
+		return at + " STT UNAVAILABLE (deaf call): " + strings.ToLower(reason)
 	default:
 		return at + " " + ev.Kind
 	}
