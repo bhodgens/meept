@@ -399,6 +399,11 @@ func (m *RuntimeManager) armSwapIdleLocked() {
 // idle window elapsed. One unload per episode: the tracking state is
 // removed BEFORE the POST; the NEXT dispatch re-arms the endpoint.
 // Shutdown races are resolved at entry (attemptAutoRestart's rule).
+// Mid-flight races are resolved per POST (bughunt 2026-11-30 B12): between
+// the claim (the delete below) and the actual unload POST, a NEW dispatch
+// may have re-created the idle state with a fresh lastRequest - that
+// request is in flight and its cache must NOT be erased; the unload is
+// cancelled (DEBUG log) and the fresh episode re-arms normally.
 func (m *RuntimeManager) scanSwapIdle() {
 	m.mu.Lock()
 	if m.shutdown || len(m.swapIdle) == 0 {
@@ -409,6 +414,10 @@ func (m *RuntimeManager) scanSwapIdle() {
 	type due struct {
 		endpointKey string
 		modelIDs    []string
+		// claimedBaseline is the idle baseline the episode was claimed at:
+		// the re-validation below compares fresh dispatch stamps against
+		// it (a stamp after the baseline is a newer dispatch).
+		claimedBaseline time.Time
 	}
 	var dueList []due
 	for endpointKey, st := range m.swapIdle {
@@ -417,7 +426,11 @@ func (m *RuntimeManager) scanSwapIdle() {
 			continue
 		}
 		if now.Sub(st.idleBaseline()) >= ttl {
-			dueList = append(dueList, due{endpointKey: endpointKey, modelIDs: st.modelIDs})
+			dueList = append(dueList, due{
+				endpointKey:     endpointKey,
+				modelIDs:        st.modelIDs,
+				claimedBaseline: st.idleBaseline(),
+			})
 		}
 	}
 	// Claim the episodes before releasing the lock: one unload batch per
@@ -429,6 +442,20 @@ func (m *RuntimeManager) scanSwapIdle() {
 
 	for _, d := range dueList {
 		for _, modelID := range d.modelIDs {
+			// B12 re-validation (bughunt 2026-11-30): re-check under m.mu
+			// immediately before each unload POST. A dispatch that landed
+			// after the claim re-created the idle state with a lastRequest
+			// newer than the claimed baseline - that request is mid-flight,
+			// so the remaining unloads are cancelled.
+			m.mu.Lock()
+			if st, ok := m.swapIdle[d.endpointKey]; ok && st.lastRequest.After(d.claimedBaseline) {
+				m.mu.Unlock()
+				m.logger.Debug("llama-swap idle unload cancelled, a newer dispatch re-armed the endpoint mid-sweep",
+					"endpoint_key", d.endpointKey,
+					"model_id", modelID)
+				break
+			}
+			m.mu.Unlock()
 			ctx, cancel := context.WithTimeout(context.Background(), swapRunningTimeout)
 			err := m.unloadSwapModel(ctx, d.endpointKey, modelID)
 			cancel()
