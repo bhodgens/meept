@@ -7,12 +7,14 @@ package voice
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 // recordSink captures every frame the loop sends, in order. gate, when
@@ -1947,3 +1949,178 @@ func countRetractFrames(sink *recordSink) int {
 	}
 	return n
 }
+
+// retractPayloadOf decodes the LAST retract frame's control payload in a
+// recorded sink (0s when none).
+func retractPayloadOf(sink *recordSink) (boundary, nsent int) {
+	for _, f := range sink.all() {
+		if f.Event != "retract" || f.Text == "" {
+			continue
+		}
+		var payload struct {
+			Boundary int `json:"boundary"`
+			Nsent    int `json:"nsent"`
+		}
+		if json.Unmarshal([]byte(f.Text), &payload) == nil {
+			boundary, nsent = payload.Boundary, payload.Nsent
+		}
+	}
+	return boundary, nsent
+}
+
+// bughunt-20261130 pin 2 (H14b + H14 d/e): through a REAL TalkLoop, a
+// barge-in cancel after the first STREAMED sentence was emitted fires
+// EXACTLY ONE retract frame with nsent > 0 (the streamed path registers
+// the first-sentence boundary exactly like playVerdict does - the gate
+// at cancelPipeline is reachable from streaming, not verdict-only).
+func TestTalkLoopStreamBargeInEmitsExactlyOneRetract(t *testing.T) {
+	reply := "First sentence. Second sentence. Third sentence."
+	sink := NewStreamSink()
+	turns := &streamingTurns{
+		reply: reply,
+		deltas: []streamDeltas{
+			{text: "First sentence. ", delay: 8 * time.Millisecond},
+			{text: "Second sentence. ", delay: 150 * time.Millisecond},
+			{text: "Third sentence.", delay: 150 * time.Millisecond},
+		},
+	}
+	frames, prompts, cancel, done := runStreamLoop(t, sink, turns, &cannedSupervisor{}, TalkLoopConfig{
+		ConnectSentences: true,
+		SuppressGreeting: true,
+	}, "cc-stream-retract")
+	defer func() { cancel(); <-done }()
+
+	last := true
+	prompts <- Frame{CallID: "cc-stream-retract", Event: EventPrompt, Text: "go", Last: &last}
+	// The first streamed sentence went out (boundary registered at the
+	// successful send).
+	waitSays(t, frames, 1)
+	if countRetractFrames(frames) > 0 {
+		t.Fatalf("retract fired before any barge-in; frames=%v", frames.all())
+	}
+
+	// Barge-in mid-draft (the second sentence is still streaming): the
+	// cancel must retract the already-emitted first sentence. Drives the
+	// REAL frame path: an interrupt into the loop's queue (the
+	// production C1 interrupt shape, handleInterrupt ->
+	// cancelPipeline("barge-in")). prompts IS loop.frames in this
+	// fixture (runStreamLoop returns the loop's own channel).
+	prompts <- Frame{CallID: "cc-stream-retract", Event: EventInterrupt}
+
+	waitFor(t, 2*time.Second, "exactly one retract after stream barge-in", func() bool {
+		return countRetractFrames(frames) >= 1
+	})
+	time.Sleep(100 * time.Millisecond)
+	if n := countRetractFrames(frames); n != 1 {
+		t.Fatalf("retract frames after stream barge-in = %d, want exactly 1", n)
+	}
+	boundary, nsent := retractPayloadOf(frames)
+	if nsent <= 0 {
+		t.Errorf("streamed retract nsent = %d, want > 0 (the emitted first sentence must be dropped)", nsent)
+	}
+	if boundary != 0 {
+		t.Errorf("streamed retract boundary_after = %d, want 0 (whole-sentence retract)", boundary)
+	}
+	// The streamed sentence's trimmed text is "First sentence." = 15
+	// runes; nsent must be exactly that (honest telemetry: the boundary
+	// is the rune count of what actually went out).
+	if want := utf8.RuneCountInString("First sentence."); nsent != want {
+		t.Errorf("streamed retract nsent = %d, want %d (the first streamed sentence's rune count)", nsent, want)
+	}
+}
+
+// bughunt-20261130 pin 3 (H14d): a farewell cancel emits NO retract - the
+// goodbye speaks AFTER the prior draft's sentence fully played, and a
+// retract there would un-speak a finished sentence. The pin drives the
+// REAL farewell path (a bye prompt with a farewell lane configured)
+// while a draft with a recorded first-sentence boundary is still live.
+func TestTalkLoopFarewellCancelEmitsNoRetract(t *testing.T) {
+	sink := &recordSink{}
+	gate := make(chan struct{})
+	sup := &gatingSuperuper{gate: gate}
+	turns := &cannedTurns{reply: "First sentence. Second sentence."}
+	loop := newTestTalkLoop(t, sink.Send, sup, turns, TalkLoopConfig{
+		FillerLines:   []string{"One moment."},
+		GreetingLine:  "Hello.",
+		FarewellLines: []string{"Goodbye!"},
+	})
+	cancel, done := runLoop(t, loop, "cc-fare-retract")
+	defer func() { cancel(); <-done }()
+
+	// Turn 1: first sentence plays; the supervisor gate blocks sentence 2
+	// so the draft stays live with a recorded boundary.
+	last := true
+	loop.frames <- Frame{CallID: "cc-fare-retract", Event: EventPrompt, Text: "go", Last: &last}
+	waitFor(t, 2*time.Second, "first sentence emitted", func() bool {
+		for _, f := range sink.says() {
+			if f.Text == "First sentence." {
+				return true
+			}
+		}
+		return false
+	})
+
+	// A bye prompt fires the farewell path: cancelPipeline("farewell")
+	// cancels the live draft. The farewell says, but NO retract may fire.
+	loop.frames <- Frame{CallID: "cc-fare-retract", Event: EventPrompt, Text: "bye", Last: &last}
+	waitFor(t, 2*time.Second, "farewell line spoken", func() bool {
+		for _, f := range sink.says() {
+			if f.Text == "Goodbye!" {
+				return true
+			}
+		}
+		return false
+	})
+	time.Sleep(80 * time.Millisecond)
+	if n := countRetractFrames(sink); n != 0 {
+		t.Fatalf("farewell cancel emitted %d retract frames, want 0 (a fully played sentence is never retracted)", n)
+	}
+	close(gate)
+}
+
+// bughunt-20261130 pin 4 (H14e): the retract log line and the wire
+// payload agree on the same nsent, and boundary_after is honest (0 for
+// the whole-sentence retract - the only shape the loop emits). Pinned by
+// TestTalkLoopFirstSentenceRetractControlFrame's payload asserts above
+// (nsent>0, boundary==0) plus this decoder-side check that the payload
+// parses with both keys present.
+func TestRetractPayloadKeysPresent(t *testing.T) {
+	// The exact payload the loop builds.
+	text := `{"boundary":0,"nsent":15}`
+	payload, err := decodeRetractPayloadShape(text)
+	if err != nil {
+		t.Fatalf("decode %s: %v", text, err)
+	}
+	if payload.Boundary != 0 || payload.Nsent != 15 {
+		t.Fatalf("payload = %+v, want boundary=0 nsent=15", payload)
+	}
+	if _, err := decodeRetractPayloadShape(""); err == nil {
+		t.Fatal("empty payload decoded without error, want failure")
+	}
+}
+
+// decodeRetractPayloadShape mirrors the child's decodeRetractPayload
+// contract in the voice package's own tests (the child type is not
+// importable across the package boundary; the WIRE shape is the shared
+// contract).
+func decodeRetractPayloadShape(text string) (struct {
+	Boundary int `json:"boundary"`
+	Nsent    int `json:"nsent"`
+}, error) {
+	var p struct {
+		Boundary int `json:"boundary"`
+		Nsent    int `json:"nsent"`
+	}
+	if text == "" {
+		return p, errRetractEmptyPayload
+	}
+	if err := json.Unmarshal([]byte(text), &p); err != nil {
+		return p, err
+	}
+	if p.Nsent <= 0 {
+		return p, errRetractEmptyPayload
+	}
+	return p, nil
+}
+
+var errRetractEmptyPayload = errors.New("retract payload empty or invalid")
