@@ -1,5 +1,3 @@
-//go:build opening_pending
-
 package opening
 
 // Unit-test gate T6 for plan tree 20261130-voice-opening-prewarm
