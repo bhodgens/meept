@@ -1,4 +1,4 @@
-//go:build e2e && opening_pending
+//go:build e2e
 
 // T3 - F6/F7 (CP3): the opening branch in the talk loop.
 //

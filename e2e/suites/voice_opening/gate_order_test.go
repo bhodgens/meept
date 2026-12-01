@@ -1,4 +1,4 @@
-//go:build e2e && opening_pending
+//go:build e2e
 
 // T6 - F11 (CP7): gate ordering. A dial the allowlist denies must render
 // NOTHING: no clip_render frame on any text socket, no store write, no TTS

@@ -1,4 +1,4 @@
-//go:build e2e && opening_pending
+//go:build e2e
 
 // T1 - F1/F2 (CP1): the clip lifecycle classes and the sweeper, over a
 // SEEDED store on disk. This is the one suite file that talks to the store
