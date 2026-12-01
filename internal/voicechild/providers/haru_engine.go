@@ -245,12 +245,18 @@ func (p *HaruEnginePool) Acquire(ctx context.Context) (string, func(), error) {
 	if p == nil {
 		return "", nil, errors.New("haru engine pool: Acquire on nil pool")
 	}
+	// The ONE-lazy-respawn budget (bughunt 2026-11-30 A8): declared
+	// OUTSIDE the loop so it survives the retry iteration — inside the
+	// per-iteration var block it reset every pass and the gate below
+	// could never fire twice, letting a load-then-die binary spin exec
+	// until the caller's ctx expired. A NEW Acquire call starts a fresh
+	// budget (that is the intended lazy-respawn semantic).
+	retried := false
 	for {
 		var (
 			reuse    *haruInstance
 			recycle  *haruInstance
 			slot     = -1
-			retried  bool
 			notified <-chan struct{}
 		)
 		p.mu.Lock()
