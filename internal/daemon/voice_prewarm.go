@@ -45,14 +45,21 @@ type PrewarmRequest struct {
 }
 
 // prewarmLane is one employee's render lane. A new request replaces a
-// pending one (latest wins); the owning goroutine drains `pending` until it
+// pending requests (same-class requests merge, the queue is capped); the
+// owning goroutine drains `pending` until it
 // is empty and then retires the lane.
 type prewarmLane struct {
 	emp string
 	ctx context.Context // the ctx of the request that spawned this lane
 
-	mu      sync.Mutex
-	pending *PrewarmRequest
+	mu sync.Mutex
+	// pending is a small FIFO of requests for this employee. Same-class
+	// requests MERGE (union of lines) instead of replacing each other: the
+	// old latest-wins slot dropped the tier-1 persistent greeting render
+	// whenever the tier-2 personalized line was queued right behind it
+	// (leaf 08b review, 2026-12-01). Capped so a pathological caller cannot
+	// grow it without bound.
+	pending []PrewarmRequest
 }
 
 // prewarmWaiter is the bounded readiness watch for one prewarm call id: it
@@ -128,7 +135,7 @@ func (w *VoiceWiring) prewarmLaneFor(req *PrewarmRequest, ctx context.Context) (
 	}
 	queued := *req
 	lane.mu.Lock()
-	lane.pending = &queued // latest wins: an in-flight pass is not cancelled
+	lane.pending = mergePrewarmRequest(lane.pending, queued)
 	lane.mu.Unlock()
 	return lane, start
 }
@@ -142,8 +149,12 @@ func (w *VoiceWiring) prewarmLaneLoop(lane *prewarmLane) {
 			return
 		}
 		lane.mu.Lock()
-		req := lane.pending
-		lane.pending = nil
+		var req *PrewarmRequest
+		if len(lane.pending) > 0 {
+			next := lane.pending[0]
+			req = &next
+			lane.pending = lane.pending[1:]
+		}
 		lane.mu.Unlock()
 		if req == nil {
 			if w.prewarmRetire(lane) {
@@ -163,7 +174,7 @@ func (w *VoiceWiring) prewarmRetire(lane *prewarmLane) bool {
 	defer w.prewarmMu.Unlock()
 	lane.mu.Lock()
 	defer lane.mu.Unlock()
-	if lane.pending != nil {
+	if len(lane.pending) > 0 {
 		return false
 	}
 	if w.prewarmLanes[lane.emp] == lane {
@@ -460,4 +471,37 @@ func (w *VoiceWiring) prewarmLog() *slog.Logger {
 		return w.logger
 	}
 	return slog.Default()
+}
+
+// prewarmPendingCap bounds one employee's queued request FIFO. Two tiers per
+// call plus a dial burst fit comfortably; anything beyond this is a caller
+// bug, and dropping the NEWEST keeps the older (usually tier-1) render alive.
+const prewarmPendingCap = 8
+
+// mergePrewarmRequest appends req to the lane's FIFO, merging it into an
+// existing entry when that entry targets the same call id and class: the
+// render set is a union of lines with duplicates removed. Merging (rather
+// than replacing) is what keeps the tier-1 persistent greeting render alive
+// when the tier-2 personalized line is queued immediately behind it.
+func mergePrewarmRequest(pending []PrewarmRequest, req PrewarmRequest) []PrewarmRequest {
+	for i := range pending {
+		if pending[i].CallID != req.CallID || pending[i].Class != req.Class {
+			continue
+		}
+		seen := make(map[string]struct{}, len(pending[i].Lines)+len(req.Lines))
+		merged := make([]string, 0, len(pending[i].Lines)+len(req.Lines))
+		for _, line := range append(append([]string(nil), pending[i].Lines...), req.Lines...) {
+			if _, dup := seen[line]; dup {
+				continue
+			}
+			seen[line] = struct{}{}
+			merged = append(merged, line)
+		}
+		pending[i].Lines = merged
+		return pending
+	}
+	if len(pending) >= prewarmPendingCap {
+		return pending
+	}
+	return append(pending, req)
 }
