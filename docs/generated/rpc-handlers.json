@@ -1638,6 +1638,12 @@
     "line": 29
   },
   {
+    "topic": "voice.dial",
+    "handler": "h.handleDial",
+    "file": "internal/rpc/voice_dial.go",
+    "line": 112
+  },
+  {
     "topic": "voice.link.close",
     "handler": "h.handleClose",
     "file": "internal/rpc/voice_link.go",

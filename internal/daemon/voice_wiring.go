@@ -48,6 +48,7 @@ import (
 	"github.com/caimlas/meept/internal/contact"
 	"github.com/caimlas/meept/internal/ledger"
 	"github.com/caimlas/meept/internal/llm"
+	"github.com/caimlas/meept/internal/rpc"
 	"github.com/caimlas/meept/internal/secrets"
 	"github.com/caimlas/meept/internal/session"
 	"github.com/caimlas/meept/internal/sms"
@@ -56,6 +57,7 @@ import (
 	"github.com/caimlas/meept/internal/voice/opening"
 	"github.com/caimlas/meept/internal/voice/telnyx"
 	"github.com/caimlas/meept/internal/voiceframe"
+	"github.com/caimlas/meept/pkg/id"
 	"github.com/caimlas/meept/pkg/security"
 )
 
@@ -870,9 +872,19 @@ func WireVoice(ctx context.Context, deps WireVoiceDeps) (*VoiceWiring, error) {
 			TimeoutSecs:     cfg.TimeoutSecs,
 			DailyDialCap:    cfg.DailyDialCap,
 			Counter:         dailyCounter,
-			Prewarm: func(ctx context.Context, employeeID, callID string) {
+			Prewarm: func(_ context.Context, employeeID, callID string) {
+				// Fire-and-forget by contract (CP7): the render warms
+				// the CALL, not the request that dialed it. The dialer
+				// hands this closure its caller ctx (an RPC handler ctx
+				// for voice.dial, a turn ctx for the voice_call tool),
+				// which dies the moment the dial returns - a lane bound
+				// to it would drop the render before the POST finishes.
+				// The inbound fire point pins the same posture
+				// (voice_answer_hold.go: context.Background()); the lane
+				// goroutine self-retires once its queue drains, so the
+				// detached ctx never leaks a worker.
 				if prewarmWiring != nil {
-					prewarmWiring.PrewarmAsync(ctx, PrewarmRequest{
+					prewarmWiring.PrewarmAsync(context.Background(), PrewarmRequest{
 						EmployeeID: employeeID,
 						CallID:     callID,
 					})
@@ -2638,14 +2650,34 @@ func (w *VoiceWiring) Start(ctx context.Context, registerTool func(dial builtin.
 	return nil
 }
 
-// dialForTool adapts the dialer onto the voice_call tool seam.
+// dialForTool adapts the dialer onto the voice_call tool seam (and, per
+// issue #208, onto the voice.dial RPC seam - one function so the tool
+// path and the RPC path can never drift in gate behavior).
 func (w *VoiceWiring) dialForTool() builtin.DialerFunc {
+	// Same underlying signature; the conversion is the type bridge the
+	// two named seam types (builtin.DialerFunc / rpc.VoiceDialFunc) need
+	// so both surfaces share ONE closure.
+	return builtin.DialerFunc(w.dialSeam())
+}
+
+// dialSeam is the shared outbound-dial closure: the phone-leg-disabled
+// refusal plus voice.Dialer.Dial (which owns the frozen gate order:
+// allowlist/cap -> audit -> effects reservation -> registry -> DialOut,
+// CP7 prewarm dispatch after every gate). Both dial surfaces - the
+// voice_call tool and voice.dial (issue #208) - call THIS, so the gate
+// order has exactly one call site outside internal/voice.
+func (w *VoiceWiring) dialSeam() rpc.VoiceDialFunc {
 	return func(ctx context.Context, employeeID, target, requestID string) (string, error) {
 		// Phone leg disabled (local-only boot, no telnyx key): the dialer
 		// is nil, so an outbound phone dial refuses cleanly instead of a
 		// nil-deref panic.
 		if w.Dialer == nil {
 			return "", fmt.Errorf("voice: phone leg disabled (no telnyx_api_key); outbound dial refused")
+		}
+		// No idempotency key from the caller: mint one (the voice_call
+		// tool's posture) so the effects ledger always has a stable key.
+		if requestID == "" {
+			requestID = id.Generate("voicedial-")
 		}
 		res, err := w.Dialer.Dial(ctx, voice.DialRequest{
 			EmployeeID: employeeID,

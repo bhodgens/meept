@@ -1671,6 +1671,12 @@ func New(cfg *Config) (daemon *Daemon, err error) {
 	// (nil voice wiring / disabled local leg = the named disabled-leg
 	// refusal, never "method not found").
 	registerVoiceLocalRPC(components, rpcServer, logger)
+	// voice.dial RPC (issue #208): the externally reachable outbound
+	// phone-dial surface, wired to the SAME VoiceWiring dial seam the
+	// voice_call tool uses (gate order untouched). Always registers
+	// (nil voice wiring = the named disabled refusal, never "method
+	// not found").
+	registerVoiceDialRPC(components, rpcServer, logger)
 	registerVoiceLinkRPC(components, rpcServer, logger)
 
 	// llm.route.shadow RPC (sovereign-router-parity leaf 04, Contract C6):

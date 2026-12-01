@@ -417,6 +417,33 @@ places a phone call with `leg="phone"` (default) and opens a local
 session with `leg="local"` - on the local leg `target` is an optional
 session label, not a phone number, and no carrier or allowlist applies.
 
+### Outbound dial from outside a turn (`voice.dial`, issue #208)
+
+Operators (and test harnesses) can place the SAME outbound phone call
+without an agent turn:
+
+```sh
+meept voice dial --employee eve --to +15551230999
+meept voice dial --employee eve --to +15551230999 --request-id promo-followup-42
+```
+
+The CLI calls the `voice.dial` RPC (`internal/rpc/voice_dial.go`), whose
+seam is the daemon's own `VoiceWiring.dialSeam` - the exact closure the
+`voice_call` tool uses (`internal/daemon/voice_wiring.go`), so the gate
+order has ONE call site: `voice.enabled`, the `voice.allowed_numbers`
+allowlist and the daily cap fire BEFORE the audit row and the effects
+reservation, the registry rules (capacity, one live call per employee,
+one per target) after, and the carrier POST last. The CLI adds no policy
+of its own; it prints the `call_control_id` or the daemon's refusal
+verbatim.
+
+`request_id` is the idempotency key: a retry with the same key never
+rings twice - it returns the reserved call control id (or the prior
+attempt's state). Absent, the daemon mints one. Refusals leave zero
+external trace (the allowlist gate precedes even the audit row). The
+method always registers: with no voice wiring it refuses with the named
+`voice: outbound dial is disabled` error, never "method not found".
+
 ## GUI (Flutter web)
 
 The GUI ships the same control plane as a page, not a new transport:
