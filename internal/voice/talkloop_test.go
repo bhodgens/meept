@@ -6,6 +6,7 @@ package voice
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 	"slices"
 	"strings"
@@ -1682,4 +1683,160 @@ func TestTalkLoopRecordSpokenLineNilSeam(t *testing.T) {
 	if says := sink.sayTexts(); says[0] != "Hi." {
 		t.Fatalf("says[0] = %q, want greeting", says[0])
 	}
+}
+
+// TestTalkLoopFirstSentenceRetractControlFrame pins the retraction path:
+// when a draft's first sentence has been emitted, a retract (the
+// retract trigger in the task: barge-in, turnComplete, or model thinking
+// revision) must cause the loop to send a control frame (event="retract")
+// with a descending boundary to the client, so the child can drop the
+// affected tokens and re-render from the remaining boundary. Without this
+// path, a retract lands with no control frame and the child keeps the
+// stale tokens on the wire.
+func TestTalkLoopFirstSentenceRetractControlFrame(t *testing.T) {
+	sink := &recordSink{}
+	// A gating supervisor: the first sentence's check returns immediately,
+	// but the second sentence's check blocks until the gate closes. This
+	// pins sentence 1's say to be the last played before the checker
+	// advances past the first sentence, so t.cur is non-nil at the
+	// retract (the retract lands between sentence 1 and sentence 2, the
+	// window where the first-sentence boundary is still pending).
+	gate := make(chan struct{})
+	sup := &gatingSuperuper{gate: gate}
+	loop := NewTalkLoop(TalkDeps{
+		Supervisor: sup,
+		Turns:      &cannedTurns{reply: "First sentence. Second sentence."},
+		SessionFor: constSession(SessionHandle{ID: "s", ConversationID: "c"}),
+		Send: func(f Frame) error {
+			if f.Event == "retract" {
+				if f.Text == "" {
+					t.Errorf("retract control frame has empty text")
+				}
+			}
+			return sink.Send(f)
+		},
+		OnEnd:   func(ccid, reason string) {},
+		Logger:  testLogger(),
+		Binding: nil,
+	}, TalkLoopConfig{
+		FillerLines:  []string{"One moment."},
+		GreetingLine: "Hello.",
+	})
+
+	cancel, done := runLoop(t, loop, "cc-retract")
+	defer cancel()
+
+	// Dispatch a final prompt.
+	last := true
+	loop.frames <- Frame{CallID: "cc-retract", Event: EventPrompt, Text: "go", Last: &last}
+
+	// Wait for the first permitted sentence to go out (boundary registered,
+	// then the say control frame).
+	waitFor(t, 2*time.Second, "first sentence never emitted", func() bool {
+		for _, f := range sink.says() {
+			if f.Text == "First sentence." {
+				return true
+			}
+		}
+		return false
+	})
+
+	// With the first sentence emitted but NOT yet retracted, no retract
+	// control frame must have fired.
+	if countRetractFrames(sink) > 0 {
+		t.Fatalf("retract control frame fired before a retract trigger; says=%v", sink.says())
+	}
+
+	// Retract BEFORE the draft drains so t.cur is still the live
+	// pipeline. The gating supervisor blocks sentence 2's check, so the
+	// retract lands between sentence 1 and sentence 2: t.cur is the live
+	// pipeline and firstSentenceBoundary > 0. A retract after the draft
+	// drains (t.cur == nil) has nothing to retract.
+	go func() {
+		loop.cancelPipeline("cc-retract", "barge-in")
+	}()
+
+	// Verify: after the retract trigger, a retract control frame with a
+	// non-empty boundary payload must have been sent through the Send seam
+	// (the child's C1 text socket).
+	waitFor(t, 2*time.Second, "retract control frame never sent", func() bool {
+		for _, f := range sink.all() {
+			if f.Event == "retract" && f.Text != "" {
+				return true
+			}
+		}
+		return false
+	})
+
+	// The retract frame's nsent must be strictly positive: that is the
+	// non-vacuity requirement — the retract dropped the already-emitted
+	// first-sentence tokens. And the remaining boundary must be 0 (the
+	// whole first sentence was retracted, so the child re-renders from
+	// token boundary 0).
+	nsent := 0
+	boundary := 0
+	for _, f := range sink.all() {
+		if f.Event == "retract" && f.Text != "" {
+			var payload struct {
+				Boundary int `json:"boundary"`
+				Nsent    int `json:"nsent"`
+			}
+			if json.Unmarshal([]byte(f.Text), &payload) == nil {
+				nsent = payload.Nsent
+				boundary = payload.Boundary
+			}
+		}
+	}
+	if nsent <= 0 {
+		t.Errorf("retract nsent = %d, want > 0 (a retract must actually drop tokens)", nsent)
+	}
+	if boundary != 0 {
+		t.Errorf("retract remaining boundary = %d, want 0 (the whole sentence was retracted)", boundary)
+	}
+	cancel()
+	<-done
+}
+
+// gatingSuperuper wraps the canned supervisor so that the second
+// sentence's Check blocks until the gate channel closes. This pins the
+// retract window: sentence 1's say plays, then t.cur is non-nil with a
+// pending first-sentence boundary; the retract fires before the draft
+// drains.
+type gatingSuperuper struct {
+	mu   sync.Mutex
+	next bool
+	gate chan struct{}
+}
+
+func (g *gatingSuperuper) Check(ctx context.Context, ccid, sentence string) (Verdict, error) {
+	if g == nil || g.gate == nil {
+		return Verdict{Sentence: sentence, Allowed: true}, nil
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	// First sentence's check returns immediately (next = true).
+	// All subsequent checks block until the gate closes.
+	if !g.next {
+		g.next = true
+		return Verdict{Sentence: sentence, Allowed: true}, nil
+	}
+	select {
+	case <-ctx.Done():
+		return Verdict{Sentence: sentence, Allowed: false}, ctx.Err()
+	case <-g.gate:
+		return Verdict{Sentence: sentence, Allowed: true}, nil
+	}
+}
+
+// countRetractFrames returns the number of retract control frames in a
+// recorded sink. Test helpers live in this package so a negative (non-vacuity)
+// assertion can be reused without re-implementing the frame scan.
+func countRetractFrames(sink *recordSink) int {
+	n := 0
+	for _, f := range sink.all() {
+		if f.Event == "retract" {
+			n++
+		}
+	}
+	return n
 }
