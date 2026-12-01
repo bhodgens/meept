@@ -403,7 +403,14 @@ func normalizeHaruFlexSelectors(data []byte) []byte {
 func (c *Child) handleKeys(k KeysFrame) error {
 	p, ok := c.getPipeline(k.CallID)
 	if !ok {
-		c.logger.Warn("voicechild: keys for unknown call", "call_id", k.CallID)
+		// A prewarm connection's keys line carries the reserved
+		// prewarm call id (CP6) and by design has NO pipeline: the
+		// identity was already stashed by handleKeysFrame for the
+		// render lane. Warn only for a genuinely unknown call
+		// (issue #210: one spurious WARN per prewarm-fired call).
+		if !strings.HasPrefix(k.CallID, PrewarmCallIDPrefix) {
+			c.logger.Warn("voicechild: keys for unknown call", "call_id", k.CallID)
+		}
 		return nil
 	}
 	p.applyKeys(k)
@@ -430,9 +437,12 @@ func (c *Child) handleKeys(k KeysFrame) error {
 	// haru_addr attaches the duplex leg ON TOP of the cascade (the
 	// cascade stays authoritative). haruAttach degrades to cascade with
 	// a WARN on every failure mode; no-haru frames are byte-identical
-	// (O1). Runs AFTER the cascade providers + transcript session start
-	// below-ordered hook: the attach happens after startTranscripts so
-	// the STT lane is live first (the cascade owns content dispatch).
+	// (O1). The call precedes constructProviders/startTranscripts below,
+	// but the attach itself is ASYNC (bughunt 2026-11-30 H4): it only
+	// validates + spawns a goroutine and returns immediately, so the
+	// providers and the STT transcript lane below come up while the
+	// engine loads, and the cascade owns content dispatch until the leg
+	// is installed (every entry point no-ops on a nil leg pointer).
 	if k.HaruAddr != "" {
 		p.haruAttach(k)
 	}
