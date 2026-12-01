@@ -35,9 +35,10 @@ package daemon
 // (the dispatch-time user row + the per-sentence assistant rows in
 // playVerdict's omni branch) were removed in the same fix - the
 // NATIVE-router branch keeps its user row (the sole writer: no turn
-// runs, so Binding.RunTurn never fires for it). The dead
-// omniBindingSuppress/omniDedupeMu/dropOmniDedupe fields below have no
-// writer and are slated for removal.
+// runs, so Binding.RunTurn never fires for it). The residual
+// omniBindingSuppress/omniDedupeMu/dropOmniDedupe fields were removed in
+// a later cleanup: H15 (af48d2ae6) made Binding.RunTurn the sole
+// transcript writer on omni legs, so no suppression window is needed.
 //
 // Privacy: no user text and no tool args in any log line here (C4/T9).
 
@@ -179,14 +180,4 @@ func (w *VoiceWiring) omniToolExecFor(inst voice.Instance) func(ctx context.Cont
 		}
 		return string(b)
 	}
-}
-
-// ---- handoff (i): the assistant-row dedupe seam ----
-
-// dropOmniDedupe clears the call's suppression state at release (the
-// registry sink itself is unregistered by Binding.OnCallEnd).
-func (w *VoiceWiring) dropOmniDedupe(ccid string) {
-	w.omniDedupeMu.Lock()
-	defer w.omniDedupeMu.Unlock()
-	delete(w.omniBindingSuppress, ccid)
 }

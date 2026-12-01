@@ -203,14 +203,6 @@ type VoiceWiring struct {
 	// echo-ack behavior.
 	omniTools agent.ToolRegistry
 
-	// omniBindingSuppress (handoff i, guarded by omniDedupeMu) counts
-	// the in-flight RunTurn windows per omni call: rows appended while
-	// a count is live (the binding's own user/assistant rows inside a
-	// director turn) are suppressed by the per-call dedupe sink — the
-	// loop's registry rows are the C-O9 rows of record on omni legs.
-	omniDedupeMu        sync.Mutex
-	omniBindingSuppress map[string]int
-
 	// stopCtx/stopCancel bound the text server lifetime (set at Start).
 	stopCtx    context.Context
 	stopCancel context.CancelFunc
@@ -907,28 +899,26 @@ func WireVoice(ctx context.Context, deps WireVoiceDeps) (*VoiceWiring, error) {
 		Employee:   employee,
 		// LIVE SUPERVISOR ENABLEMENT (leaf 06/01 merge fix): resolved
 		// post-construction below (the literal cannot reference w).
-		supervisor:          supervisor,
-		loops:               make(map[string]*voice.TalkLoop),
-		loopCancels:         make(map[string]context.CancelFunc),
-		gateSnapshots:       make(map[string]callGateSnapshot),
-		omniTools:           templateRegistry(deps.Template),
-		omniDedupeMu:        sync.Mutex{},
-		omniBindingSuppress: make(map[string]int),
-		linkTurns:           voice.NewLinkTurnRegistry(vlog.With("sub", "link-turns")),
-		callEvents:          voice.NewTelemetryRing(voice.DefaultCallEvents, voice.DefaultCallEventRings),
-		dlrSlot:             &dlrAttemptSlot{},
-		replySlot:           &consentReplySlot{},
-		bus:                 deps.Bus,
-		textSocketPath:      textSocketPath,
-		broker:              deps.Broker,
-		omniClassifyClient:  deps.OmniClassifyClient,
-		displayLookup:       displayLookup,
-		displayStore:        deps.ContactDisplayStore,
-		cfg:                 cfg,
-		sessions:            deps.Sessions,
-		dailyCounter:        dailyCounter,
-		logger:              vlog,
-		caller:              callerSlot,
+		supervisor:         supervisor,
+		loops:              make(map[string]*voice.TalkLoop),
+		loopCancels:        make(map[string]context.CancelFunc),
+		gateSnapshots:      make(map[string]callGateSnapshot),
+		omniTools:          templateRegistry(deps.Template),
+		linkTurns:          voice.NewLinkTurnRegistry(vlog.With("sub", "link-turns")),
+		callEvents:         voice.NewTelemetryRing(voice.DefaultCallEvents, voice.DefaultCallEventRings),
+		dlrSlot:            &dlrAttemptSlot{},
+		replySlot:          &consentReplySlot{},
+		bus:                deps.Bus,
+		textSocketPath:     textSocketPath,
+		broker:             deps.Broker,
+		omniClassifyClient: deps.OmniClassifyClient,
+		displayLookup:      displayLookup,
+		displayStore:       deps.ContactDisplayStore,
+		cfg:                cfg,
+		sessions:           deps.Sessions,
+		dailyCounter:       dailyCounter,
+		logger:             vlog,
+		caller:             callerSlot,
 		plainOpts: commhttp.PlainListenerOptions{
 			RateLimitPerMinute: deps.Config.Transport.HTTP.RateLimitRPM,
 			RateLimitBurst:     deps.Config.Transport.HTTP.RateLimitBurst,
@@ -2278,10 +2268,6 @@ func (w *VoiceWiring) releaseCall(ccid string, outcome voice.Outcome) {
 	// call — a replayed outcome or a new call on a recycled ccid can
 	// never inherit a confirmation.
 	clearIntakeSession(ccid)
-	// Omni dedupe state (handoff i): the per-call suppression counter
-	// dies with the call (the registry sink itself is unregistered by
-	// Binding.OnCallEnd).
-	w.dropOmniDedupe(ccid)
 	// Gate snapshot (bughunt: supervisor/stream-gate agreement): drop the
 	// per-call [voice] snapshot with the call so a recycled ccid never
 	// inherits a previous call's supervisor/stream posture.
