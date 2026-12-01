@@ -2527,6 +2527,12 @@ func (d *Daemon) Run(ctx context.Context) error {
 		// the leftover holds the endpoint port, and the duplicate-spawn
 		// pre-check in internal/llm would otherwise refuse the spawn.
 		d.StartupOrphanSweep()
+		// Hybrid direct endpoints (bughunt 2026-11-30 B7): the llama-swap
+		// lane registered unroutable sidecars but deferred their spawn to
+		// HERE - after the sweep reaped any leftover holding the endpoint
+		// port (sweep-before-spawn). StartProvider is idempotent, so a
+		// later StartAll pass adopting an already-running sidecar is safe.
+		ArmDirectUnroutableSpawn(d.components.ContainerManager, d.logger.With("component", "llamaswap-direct"))
 		llmCtx, cancelLlm := context.WithCancel(ctx)
 		go func() {
 			defer cancelLlm() // Ensure cleanup on exit
