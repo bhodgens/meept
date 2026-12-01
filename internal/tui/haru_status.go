@@ -47,25 +47,25 @@ import "strings"
 // Haru telemetry kinds (leaf 04, CH5 — names are frozen; a rename on
 // the child side must land here and in the Dart mirror together).
 const (
-	HaruKindAttached        = "haru_leg_attached"
-	HaruKindDuckStart       = "haru_duck_start"
-	HaruKindDuckEnd         = "haru_duck_end"
-	HaruKindInjectDone      = "haru_inject_done"
-	HaruKindDuckCapReengag  = "haru_duck_cap_reengaged"
-	HaruKindResume          = "haru_resume"
-	HaruKindPoolUnavailable = "haru_pool_unavailable"
+	HaruKindAttached         = "haru_leg_attached"
+	HaruKindDuckStart        = "haru_duck_start"
+	HaruKindDuckEnd          = "haru_duck_end"
+	HaruKindInjectDone       = "haru_inject_done"
+	HaruKindDuckCapReengaged = "haru_duck_cap_reengaged"
+	HaruKindResume           = "haru_resume"
+	HaruKindPoolUnavailable  = "haru_pool_unavailable"
 )
 
 // haruKindLabels is the lowercase label per kind. Labels describe what
 // the operator needs to know (leg state), not the engine internals.
 var haruKindLabels = map[string]string{
-	HaruKindAttached:        "haru: leg attached",
-	HaruKindDuckStart:       "haru: duck start (employee speaking)",
-	HaruKindDuckEnd:         "haru: duck end",
-	HaruKindInjectDone:      "haru: inject done",
-	HaruKindDuckCapReengag:  "haru: duck cap hit, haru re-engaged",
-	HaruKindResume:          "haru: resumed",
-	HaruKindPoolUnavailable: "haru: pool unavailable, call continues on cascade leg",
+	HaruKindAttached:         "haru: leg attached",
+	HaruKindDuckStart:        "haru: duck start (employee speaking)",
+	HaruKindDuckEnd:          "haru: duck end",
+	HaruKindInjectDone:       "haru: inject done",
+	HaruKindDuckCapReengaged: "haru: duck cap hit, haru re-engaged",
+	HaruKindResume:           "haru: resumed",
+	HaruKindPoolUnavailable:  "haru: pool unavailable, call continues on cascade leg",
 }
 
 // HaruEventRow mirrors the voice.local.events wire row (rpc.VoiceCallEvent
