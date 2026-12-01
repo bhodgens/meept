@@ -66,6 +66,27 @@ func classifierRefSwapServed(providers *llm.ProvidersConfig, ref string) (provid
 	return provID, key, true
 }
 
+// classifierRefDirectServed reports whether a "provider/model" chain ref is a
+// LOCAL runtime served on its OWN endpoint rather than by the swap proxy
+// (bughunt 2026-11-30 H12): a lifecycle block on a loopback baseURL whose
+// spawn_command is unroutable (no --port token — the hybrid mode keeps such
+// sidecars registered directly by registerDirectUnroutableRuntimes). These
+// members must be health-waited like any plain local runtime: the invariant
+// "every local classifier chain member is healthy before serving" holds in
+// hybrid mode too.
+func classifierRefDirectServed(providers *llm.ProvidersConfig, ref string) (providerID, modelKey string, ok bool) {
+	i := strings.Index(ref, "/")
+	if i <= 0 || i == len(ref)-1 || providers == nil {
+		return "", "", false
+	}
+	provID, key := ref[:i], ref[i+1:]
+	p, exists := providers.Providers[provID]
+	if !exists || p.Lifecycle == nil || llamaswap.Routable(p.Lifecycle) || !llm.IsLoopbackBaseURL(p.Options.BaseURL) {
+		return "", "", false
+	}
+	return provID, key, true
+}
+
 // llamaswapGeneratedCmds regenerates the swap YAML (preload-free — the
 // preload list never alters cmd lines) and returns model ID -> generated cmd
 // argv, read from the generator's Cmds map (llamaswap.Generated) — the SAME
@@ -269,6 +290,21 @@ func runClassifierBootGate(
 	)
 }
 
+// classifierDirectProberFor resolves a direct-served chain member's health
+// prober through the runtime manager (the same GetHealthChecker shape the
+// legacy gate uses). The checker's own wait honors the process-alive probe,
+// so a dead sidecar child cannot read healthy through a foreign listener.
+func classifierDirectProberFor(mgr *llm.RuntimeManager, providerID string) (classifierRuntimeProber, bool) {
+	if mgr == nil {
+		return nil, false
+	}
+	hc, ok := mgr.GetHealthChecker(providerID)
+	if !ok || hc == nil {
+		return nil, false
+	}
+	return classifierRuntimeProberFunc(hc.WaitForHealthy), true
+}
+
 // gateClassifierRuntimeHealthLlamaSwap is the F-D8 gate entry point used
 // while llama-swap is ACTIVE. daemon.Run reaches it through
 // runClassifierBootGate -> selectClassifierBootGate below: the selector uses
@@ -324,12 +360,59 @@ func gateClassifierRuntimeHealthLlamaSwap(
 	// /health wait the legacy gate applies.
 	type swapMember struct{ providerID, modelKey string }
 	var members []swapMember
+	var directRefs []string
 	for _, ref := range refs {
 		if provID, key, ok := classifierRefSwapServed(providers, ref); ok {
 			members = append(members, swapMember{provID, key})
+			continue
+		}
+		if _, _, ok := classifierRefDirectServed(providers, ref); ok {
+			directRefs = append(directRefs, ref)
 		}
 	}
+	// DIRECT-served members are health-waited FIRST, through the registered
+	// runtime manager exactly like the legacy gate (the hybrid registration
+	// in registerDirectUnroutableRuntimes put their checkers there). A dead
+	// sidecar endpoint fails the gate closed, naming the dead endpoint; the
+	// swap lane below only runs once every direct member proved healthy.
+	for _, ref := range directRefs {
+		provID, key, _ := strings.Cut(ref, "/")
+		dmeta, dok := classifierRuntimeMetaFor(providers, provID, key)
+		if !dok {
+			continue
+		}
+		dprober, pok := classifierDirectProberFor(mgr, provID)
+		if !pok {
+			return fmt.Errorf(
+				"classifier runtime for provider %q (endpoint %s, ctx_size %s) is not registered; "+
+					"model_path %q, spawn_command %q — fix the lifecycle block in models.json5 "+
+					"or set orchestrator.classifier_boot_fail_fast=false to skip this gate",
+				dmeta.ProviderID, dmeta.Endpoint, formatCtxSize(dmeta), dmeta.ModelPath,
+				strings.Join(dmeta.SpawnCommand, " "))
+		}
+		logger.Info("Waiting for direct classifier runtime health (llama-swap hybrid mode)",
+			"provider", dmeta.ProviderID,
+			"endpoint", dmeta.Endpoint,
+			"ctx_size", formatCtxSize(dmeta),
+			"health_window", dmeta.HealthWindow)
+		if err := dprober.WaitForHealthy(ctx, dmeta.HealthWindow); err != nil {
+			return fmt.Errorf(
+				"classifier runtime on %s not healthy after %s (provider %q, model_path %q, "+
+					"ctx_size %s, spawn_command %q): %w — an unhealthy local classifier at boot is a "+
+					"platform failure; check the model path, ctx-size, and port, then restart, or set "+
+					"orchestrator.classifier_boot_fail_fast=false to tolerate degraded classification",
+				dmeta.Endpoint, dmeta.HealthWindow, dmeta.ProviderID, dmeta.ModelPath,
+				formatCtxSize(dmeta), strings.Join(dmeta.SpawnCommand, " "), err)
+		}
+		logger.Info("Direct classifier runtime healthy (llama-swap hybrid mode)",
+			"provider", dmeta.ProviderID, "endpoint", dmeta.Endpoint)
+	}
 	if len(members) == 0 {
+		if len(directRefs) > 0 {
+			// Hybrid chain with only direct members: every direct lane
+			// above already waited and passed; nothing swap-served remains.
+			return nil
+		}
 		logger.Info("Classifier chain is cloud-only; no local runtime health gate applies (llama-swap mode)",
 			"chain_refs", refs)
 		return nil
