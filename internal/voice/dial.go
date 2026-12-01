@@ -278,6 +278,14 @@ type DialConfig struct {
 	// the ccid. Nil degrades to no ended-state. The release itself rides
 	// the manager release hook; this seam only acquires.
 	Hold func(ccid, employeeID string)
+	// Prewarm is the opening-clip prewarm seam (plan
+	// 20261130-voice-opening-prewarm, Contract CP7). Fired AFTER every
+	// outbound gate (allowlist/cap, audit, effects, registry) has allowed
+	// the dial and BEFORE tel.DialOut, on its own goroutine so it runs in
+	// parallel with the POST. Nil = no prewarm. The callee is
+	// fire-and-forget by contract: a nil hook, a render failure or a late
+	// child NEVER fails the dial.
+	Prewarm func(ctx context.Context, employeeID, callID string)
 }
 
 // AuditWriter is the narrow audit seam (C9): one canonical row per dial
@@ -568,6 +576,17 @@ func (d *Dialer) Dial(ctx context.Context, req DialRequest) (DialResult, error) 
 	if gateErr := d.registryGate(target, req.EmployeeID); gateErr != nil {
 		d.abandonEffect(ctx, key, who, gateErr)
 		return DialResult{}, gateErr
+	}
+
+	// -- 4b. PREWARM DISPATCH (plan 20261130-voice-opening-prewarm CP7):
+	// every outbound gate above allowed this dial, so warming its opening
+	// clips cannot spend money on a call that will not ring. Fired BEFORE
+	// DialOut on its own goroutine: the render lane is async by contract,
+	// so it never delays the POST, and a nil hook / any render failure is a
+	// WARN child-side, never a dial error. A DENIED dial returned above and
+	// therefore renders nothing. Pre-dial request: empty call id.
+	if d.cfg.Prewarm != nil {
+		go d.cfg.Prewarm(ctx, req.EmployeeID, "")
 	}
 
 	// -- 5. POST /calls (timeout_secs rides the resolved voice.timeout_secs

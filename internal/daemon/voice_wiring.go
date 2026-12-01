@@ -53,6 +53,7 @@ import (
 	"github.com/caimlas/meept/internal/sms"
 	"github.com/caimlas/meept/internal/tools/builtin"
 	"github.com/caimlas/meept/internal/voice"
+	"github.com/caimlas/meept/internal/voice/opening"
 	"github.com/caimlas/meept/internal/voice/telnyx"
 	"github.com/caimlas/meept/internal/voiceframe"
 	"github.com/caimlas/meept/pkg/security"
@@ -278,6 +279,15 @@ type VoiceWiring struct {
 	// edge plus the configured delay. nil on hand-built wirings that skip
 	// initClipPlanner; planClipsForCall falls back to an immediate pass.
 	clipPrewarm *clipPrewarmGate
+	// Prewarm dispatch (plan 20261130-voice-opening-prewarm leaf 07, CP7):
+	// one render lane per employee (latest request wins), the bounded
+	// clip_ready watches for a positive voice.opening.budget_ms, and the
+	// CP5 composer behind voice.opening.generate. All lazily initialized so
+	// a hand-built test wiring works unchanged.
+	prewarmMu       sync.Mutex
+	prewarmLanes    map[string]*prewarmLane
+	prewarmWaits    map[string]*prewarmWaiter
+	openingComposer opening.Composer
 	// cfgMu guards cfgLive: the LIVE [voice] snapshot republished on
 	// daemon.reloaded (the keys frame, clip identity, and lane pools all
 	// read currentVoiceCfg; w.cfg itself stays the immutable
@@ -837,6 +847,9 @@ func WireVoice(ctx context.Context, deps WireVoiceDeps) (*VoiceWiring, error) {
 	// closed) and the phone side stays visibly disabled while the local
 	// leg lives.
 	var dialer *voice.Dialer
+	// CP7 prewarm hook target: the wiring value is assigned after the
+	// struct literal below; the dialer closure only reads it at dial time.
+	var prewarmWiring *VoiceWiring
 	// Durable daily egress cap: one shared counter for dial + SMS, path
 	// derived from the voice state dir (no new config field). Constructed
 	// only when a cap is configured so a default/zero boot touches no
@@ -850,6 +863,9 @@ func WireVoice(ctx context.Context, deps WireVoiceDeps) (*VoiceWiring, error) {
 		if deps.Audit != nil {
 			audit = auditWriterAdapter{store: deps.Audit}
 		}
+		// CP7 prewarm hook: the dialer is built before the VoiceWiring value
+		// exists, and the closure is only invoked at dial time (after
+		// WireVoice returned), so it reads the wiring through this pointer.
 		dialer = voice.NewDialer(voice.DialConfig{
 			Enabled:         true,
 			AllowedNumbers:  cfg.AllowedNumbers,
@@ -859,6 +875,14 @@ func WireVoice(ctx context.Context, deps WireVoiceDeps) (*VoiceWiring, error) {
 			TimeoutSecs:     cfg.TimeoutSecs,
 			DailyDialCap:    cfg.DailyDialCap,
 			Counter:         dailyCounter,
+			Prewarm: func(ctx context.Context, employeeID, callID string) {
+				if prewarmWiring != nil {
+					prewarmWiring.PrewarmAsync(ctx, PrewarmRequest{
+						EmployeeID: employeeID,
+						CallID:     callID,
+					})
+				}
+			},
 			// Outbound twin of LocalDeps.Hold. Nil is not used here:
 			// the phone leg is armed, so the hold is wired. A nil
 			// employee cannot happen (WireVoiceEmployee already
@@ -910,6 +934,8 @@ func WireVoice(ctx context.Context, deps WireVoiceDeps) (*VoiceWiring, error) {
 		},
 	}
 	w.supervisor = &liveAwareSupervisor{inner: w.supervisor, w: w}
+	// CP7: arm the dialer's prewarm closure now that the wiring exists.
+	prewarmWiring = w
 	// Arm the runner's live stream_reply resolver against w's LIVE [voice]
 	// snapshot (the same currentVoiceCfg the keys frame / clip identity /
 	// lane pools read). An operator toggle via daemon.reloaded reaches the
@@ -1277,6 +1303,9 @@ func (w *VoiceWiring) routeFrame(f voice.Frame) {
 			ok = *f.OK
 		}
 		w.logger.Debug("voice wiring: clip ready", "ccid", f.CallID, "key", f.Key, "ok", ok)
+		// CP7: feed the prewarm readiness watch (nil when no prewarm waiter
+		// is armed for this call id, which is every live call).
+		w.prewarmNoteReady(f.CallID, f.Key)
 		w.callEvents.Append(f.CallID, voice.EventInput{
 			Kind:   "clip_ready",
 			Reason: f.Key,

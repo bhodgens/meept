@@ -1,5 +1,3 @@
-//go:build opening_pending
-
 package daemon
 
 // Unit-test gate T8 for plan tree 20261130-voice-opening-prewarm

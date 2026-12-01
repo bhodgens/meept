@@ -189,6 +189,15 @@ type keysWire struct {
 	// HaruInjectMode is the inject mode selector ("speaker_mix" |
 	// "user_stream"); absent = "speaker_mix" (the PROVEN default).
 	HaruInjectMode string `json:"haru_inject_mode,omitempty"` // absent = "speaker_mix"
+	// ---- opening prewarm selectors (plan 20261130-voice-opening-prewarm
+	// CP6, ADDITIVE + OMITEMPTY) ----
+	// Byte-exact mirror of the child-side KeysFrame tags
+	// (internal/voicechild/keys.go). A keys line without them decodes to
+	// zero (absent = the child's "keyed" class, no sweep), so an absent
+	// value keeps the existing keys line byte-identical.
+	ClipClass         string `json:"clip_class,omitempty"`
+	ClipSweepMaxKeyed int    `json:"clip_sweep_max_keyed,omitempty"`
+	ClipSweepTTLMin   int    `json:"clip_sweep_ttl_min,omitempty"`
 }
 
 // Default vendor adapters when the config fields are empty (C4: preserves
