@@ -106,11 +106,15 @@ func TestHaruLegSessionErrorReleasesLease(t *testing.T) {
 	const ccid = "harulcerr"
 	child, pool, _ := mountHaruLifecycleChild(t, ccid, fake.addr())
 
-	// The ERROR path is forced by killing the live conn server-side:
-	// httptest's CloseClientConnections drops the socket; the session's
-	// read pump errors and emits EventClosed with an error, which tears
-	// the leg down (lease released) without the call ending.
-	fake.srv.CloseClientConnections()
+	// The ERROR path is forced by killing the live conn server-side with
+	// CloseNow (a raw status-less close): the TCP teardown reaches the
+	// session's read pump as a read error and EventClosed fires with a
+	// non-nil Err, which tears the leg down (lease released) without
+	// the call ending. httptest's CloseClientConnections is a NO-OP on
+	// the upgraded (hijacked) conn - it never severed anything (the H5
+	// fixture defect); severForcibly on the recorded live conn is the
+	// real death (bughunt 2026-11-30 H5).
+	fake.connsSnapshot()[0].severForcibly()
 
 	// The call itself stays registered (only the leg dies); the release
 	// is the pin.
