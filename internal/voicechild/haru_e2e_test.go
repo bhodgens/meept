@@ -719,6 +719,84 @@ func TestE2EKeysLineHaru(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
+// A9 (bughunt 2026-11-30): the stale-inject duck guard. A clear landing
+// between the playback worker's generation check and haruInjectStart
+// retires the stream before it starts — the inject must NOT open a
+// duck window on the dead generation, because nothing will ever close
+// it (no inject-end rides an aborted stream): Haru would stay muted
+// until the cap policy fired, up to 2.6 s after the barge-in resume.
+// The pin drives the REAL production call site state: attach the leg,
+// open the attach-time duck, deliver the barge-in clear (the real
+// clear() path — gen bump + dropQueued), wait for the barge-in resume,
+// then call the inject seam exactly as the retired worker does. THE
+// PIN: no haru_duck_start, and the leg stays RESUMED.
+// ---------------------------------------------------------------------------
+func TestE2EHaruStaleInjectNoDuck(t *testing.T) {
+	if !haruCH3Missing(t) {
+		t.FailNow()
+	}
+	fake := fakeHaruServerNew(t)
+	const ccid = "harustaleinject"
+	h := newHaruE2EHarness(t, ccid, haruKeysLine(ccid, map[string]string{
+		"haru_addr": fake.addr(),
+	}))
+	writeMicChunk(t, h.micIn, 2)
+	fakeHaruAwait(t, 5*time.Second, "haru leg attach (fake never dialed)", func() bool {
+		return fake.connCount() >= 1
+	})
+
+	// The attach-time duck window is open at this point (CH5). A
+	// barge-in clear on the REAL pipeline path closes it: gen bump +
+	// dropQueued + the leg resume.
+	h.child.handleClear(voiceframe.Frame{CallID: ccid, Event: voiceframe.EventClear})
+	fakeHaruAwait(t, 5*time.Second, "barge-in resume after clear", func() bool {
+		return h.capLog.contains("haru_resume")
+	})
+
+	// The retired-at-entry state the production call site reaches:
+	// dropQueued=true (the clear just set it; no fresh say has
+	// re-armed the gate). The worker's next act is haruInjectStart
+	// right before its own gen gate returns false.
+	h.p.playMu.Lock()
+	stale := h.p.dropQueued
+	h.p.playMu.Unlock()
+	if !stale {
+		t.Fatalf("fixture precondition failed: dropQueued=false after clear (the race window did not hold)")
+	}
+	// Baseline AFTER the clear: the attach-time duck's haru_duck_start
+	// is already on the log and must not count against the pin.
+	duckStartsBefore := strings.Count(h.capLog.everything(), "haru_duck_start")
+	h.p.haruInjectStart()
+
+	// THE PIN: the stale inject opened NO new duck window (the window
+	// the barge-in just resumed must not be re-orphaned by a dead
+	// generation).
+	if n := strings.Count(h.capLog.everything(), "haru_duck_start"); n != duckStartsBefore {
+		t.Fatalf("stale inject opened %d new duck window(s) on the dead generation (A9: a stale inject must be a no-op)", n-duckStartsBefore)
+	}
+
+	// The leg stays RESUMED: real mic audio flows to the session
+	// after the inject call (a ducked window would withhold it).
+	writeMicChunkPattern(t, h.micIn, 3, liveChunkPattern)
+	deadline := time.Now().Add(3 * time.Second)
+	fed := false
+	for time.Now().Before(deadline) && !fed {
+		for _, f := range fake.connsSnapshot()[0].feedFrames() {
+			if len(f.Bin) == 640 && f.Bin[0] == liveChunkPattern {
+				fed = true
+				break
+			}
+		}
+		if !fed {
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	if !fed {
+		t.Fatalf("live mic audio did not reach the session after the stale inject (an orphan duck window is still open)")
+	}
+}
+
+// ---------------------------------------------------------------------------
 // Compile-time conformance pins (mirrors omni_gate_test.go's shape):
 // these reference ONLY symbols that already exist, keeping this file
 // compilable while the haru implementation is absent.
