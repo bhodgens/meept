@@ -1634,7 +1634,7 @@
     {
       "name": "voice-omni",
       "dir": "e2e/suites/voice-omni",
-      "status": "todo",
+      "status": "implemented",
       "diff": "L",
       "scenarios": [
         "omni-call-01 hosted happy call (S1): fake vad_turn + audio_out -> child selects the omni leg, prompt dispatch (heard + prompt_dispatch), said lane carries the hosted transcript, inject receipt fake-side, transcript rows user+assistant, .raw non-empty (scenario-scoped voice.hosted.record_audio=true per A8)",
