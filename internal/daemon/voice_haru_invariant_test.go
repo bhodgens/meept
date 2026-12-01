@@ -1,18 +1,21 @@
 package daemon
 
-// Absent-invariant pin for the daemon-side haru keys emission (plan
-// 20261129-haru-voice-leg, leaf 05 T3; the daemon twin of the child-side
-// TestKeysHaruAbsentInvariant). ADDITIVE (the committed gate file is
-// untouched): a non-admitted call's keysWire must marshal with ZERO
-// haru_* keys — byte-identical to the pre-haru emission shape — and an
-// admitted call must carry all six selectors with resolved values (the
-// F8 emission row, unit-pinned here since the emission block lives in
-// sendKeysFrame and the predicate is the seam).
+// Absent-invariant + emission pins for the daemon-side haru keys emission
+// (plan 20261129-haru-voice-leg, leaf 05 T3; the daemon twin of the
+// child-side TestKeysHaruAbsentInvariant). REWRITTEN (bughunt 2026-11-30
+// H8): the original pins marshaled HAND-BUILT keysWire values and never
+// drove the production emission, so deleting sendKeysFrame's haru block
+// kept every test green. Every wire-shape assertion below now rides the
+// REAL emit path - sendKeysFrame over the REAL C1 text socket with a fake
+// child recording raw lines (the newKeysEmitFixture shape, the same
+// production path the other keys-emission pins drive). Red-proof: disable
+// the haru emission block in voice_keys.go or the haruLegAdmitted guard
+// and TestVoiceKeysHaruEmissionRealPath /
+// TestVoiceKeysHaruOmniPrecedenceRealPath fail with missing haru_* keys.
 //
-// ALSO pins TestHaruLegAdmitted's truth table (CH5) and TestHaruCardBlob's
-// compact-card shape at the unit level so leaf 05's verify commands pass
-// with the gate's own names available too. This file is the leaf's OWN
-// pin (T3/T4 ownership); the gate file is never modified.
+// The predicate truth-table pins (TestHaruLegAdmitted, TestHaruCardBlob)
+// stay: they pin voice_haru.go's resolution directly, complementing the
+// wire-level pins.
 
 import (
 	"encoding/json"
@@ -20,6 +23,8 @@ import (
 	"testing"
 
 	"github.com/caimlas/meept/internal/config"
+	"github.com/caimlas/meept/internal/llm"
+	"github.com/caimlas/meept/internal/voice"
 )
 
 // haruWireKeyNames is the exact CH2 wire vocabulary.
@@ -28,10 +33,72 @@ var haruWireKeyNames = []string{
 	"haru_temperature", "haru_max_duck_frames", "haru_inject_mode",
 }
 
-// TestVoiceKeysHaruAbsent: Given a non-admitted call (haru disabled, or
-// enabled-but-refused by every refusal arm), When the keysWire marshals,
-// Then zero haru_* keys appear — the line is byte-identical to the
-// pre-haru shape.
+// haruAdmittedFixtureConfig builds the admitted-shape VoiceConfig: haru
+// on, both paths set, the spike-frozen knobs, a card, a clone ref. Values
+// are asserted verbatim on the emitted keys line.
+func haruAdmittedFixtureConfig() config.VoiceConfig {
+	var cfg config.VoiceConfig
+	cfg.Haru.Enabled = true
+	cfg.Haru.BinaryPath = "speech"
+	cfg.Haru.ModelPath = "/models/haru.gguf"
+	cfg.Haru.VoiceRef = "/voices/clone.wav"
+	cfg.Haru.BasePort = 8100
+	cfg.Haru.Temperature = 0.6
+	cfg.Haru.MaxDuckFrames = 130
+	cfg.Haru.InjectMode = "speaker_mix"
+	cfg.Haru.Card = config.HaruCardConfig{Name: "Reception", Language: "en"}
+	return cfg
+}
+
+// assertHaruSelectorsPresent decodes a raw keys line and asserts every
+// haru_* selector carries the resolved fixture value (the F8 emission
+// row: range-head addr, compact card blob, spike-frozen knobs, clone ref
+// path).
+func assertHaruSelectorsPresent(t *testing.T, line, label string) {
+	t.Helper()
+	var wire map[string]any
+	if err := json.Unmarshal([]byte(line), &wire); err != nil {
+		t.Fatalf("%s: keys line not JSON: %v: %s", label, err, line)
+	}
+	if wire["event"] != "keys" {
+		t.Fatalf("%s: event = %v, want \"keys\"", label, wire["event"])
+	}
+	wantStr := map[string]string{
+		"haru_addr":        "ws://127.0.0.1:8100",                  // haruAddr range head (CH5)
+		"haru_voice_ref":   "/voices/clone.wav",                    // the clone ref PATH rides the wire only
+		"haru_card":        `{"language":"en","name":"Reception"}`, // the compact resolved card blob
+		"haru_inject_mode": "speaker_mix",                          // the PROVEN default posture
+	}
+	for key, want := range wantStr {
+		if got, _ := wire[key].(string); got != want {
+			t.Errorf("%s: wire %s = %v, want %q (resolved config value must ride the admitted keys line)", label, key, wire[key], want)
+		}
+	}
+	if got, _ := wire["haru_temperature"].(float64); got != 0.6 {
+		t.Errorf("%s: wire haru_temperature = %v, want 0.6 (spike-frozen serve value)", label, got)
+	}
+	if got, _ := wire["haru_max_duck_frames"].(float64); got != 130 {
+		t.Errorf("%s: wire haru_max_duck_frames = %v, want 130 (the frozen spike cap)", label, got)
+	}
+}
+
+// assertHaruSelectorsAbsent asserts a raw keys line carries ZERO haru_*
+// keys (byte-identity: the pre-haru shape) - checked on the RAW line, not
+// a decoded map, so the omitempty absence is pinned byte-exactly.
+func assertHaruSelectorsAbsent(t *testing.T, line, label string) {
+	t.Helper()
+	for _, k := range haruWireKeyNames {
+		if strings.Contains(line, `"`+k+`"`) {
+			t.Errorf("%s: non-admitted keys line carries %q (byte-identity violation): %s", label, k, line)
+		}
+	}
+}
+
+// TestVoiceKeysHaruAbsent (H8 rewrite): Given three non-admitted configs,
+// When the REAL sendKeysFrame emits over the real C1 socket, Then the raw
+// keys line carries ZERO haru_* keys - byte-identical to the pre-haru
+// shape. RED-proof: forcing haruLegAdmitted true (or emitting the block
+// unconditionally) puts the selectors on the wire and this fails.
 func TestVoiceKeysHaruAbsent(t *testing.T) {
 	cases := []struct {
 		name string
@@ -52,10 +119,8 @@ func TestVoiceKeysHaruAbsent(t *testing.T) {
 		{
 			name: "enabled+paths but employee row refuses",
 			cfg: func() config.VoiceConfig {
-				var c config.VoiceConfig
-				c.Haru.Enabled = true
-				c.Haru.BinaryPath = "speech"
-				c.Haru.ModelPath = "/models/haru.gguf"
+				c := haruAdmittedFixtureConfig()
+				c.DefaultEmployee = "reception"
 				no := false
 				c.EmployeeLeg = append(c.EmployeeLeg, config.EmployeeLegConfig{
 					Employee: "reception", Haru: &no,
@@ -66,72 +131,88 @@ func TestVoiceKeysHaruAbsent(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			// The predicate itself still refuses this config (the
+			// resolution pin, kept from the original shape).
 			w := &VoiceWiring{logger: discardLogger()}
 			if w.haruLegAdmitted(tc.cfg, "reception", "phone", false) {
 				t.Fatalf("non-admitted config admitted (case %s)", tc.name)
 			}
-			line, err := json.Marshal(keysWire{})
-			if err != nil {
-				t.Fatalf("marshal keysWire: %v", err)
-			}
-			for _, k := range haruWireKeyNames {
-				if strings.Contains(string(line), `"`+k+`"`) {
-					t.Errorf("non-admitted keys line carries %q (byte-identity violation)", k)
-				}
-			}
+			// AND the real emission agrees: a call admitted under this
+			// config's [voice] block emits a line with no haru_* keys.
+			f := newKeysEmitFixture(t)
+			f.w.cfg = tc.cfg
+			const ccid = "cc-haru-absent"
+			acquireFor(f.w, ccid)
+			f.w.routeFrame(voice.Frame{CallID: ccid, Event: voice.EventSetup})
+			line := readKeysLine(t, f.lines)
+			assertHaruSelectorsAbsent(t, line, tc.name)
+			t.Cleanup(func() { f.w.releaseCall(ccid, voice.OutcomeHangup) })
 		})
 	}
 }
 
-// TestVoiceKeysHaruEmission (unit shape of F8): Given an ADMITTED call,
-// When the emission block's values resolve, Then all six selectors carry
-// the resolved config values — row-precedence admission, range-head addr,
-// compact card blob, spike-frozen knobs.
-func TestVoiceKeysHaruEmission(t *testing.T) {
-	var cfg config.VoiceConfig
-	cfg.Haru.Enabled = true
-	cfg.Haru.BinaryPath = "speech"
-	cfg.Haru.ModelPath = "/models/haru.gguf"
-	cfg.Haru.VoiceRef = "/voices/clone.wav"
-	cfg.Haru.BasePort = 8100
-	cfg.Haru.Temperature = 0.6
-	cfg.Haru.MaxDuckFrames = 130
-	cfg.Haru.InjectMode = "speaker_mix"
-	cfg.Haru.Card = config.HaruCardConfig{Name: "Reception", Language: "en"}
+// TestVoiceKeysHaruEmissionRealPath (H8, the F8 emission row through the
+// REAL path): Given a call admitted for haru, When sendKeysFrame emits
+// over the real C1 socket, Then the raw keys line marshals WITH all six
+// haru_* selectors carrying the resolved config values. RED-proof:
+// deleting the emission block (or breaking the haruLegAdmitted guard)
+// leaves every selector absent and this fails.
+func TestVoiceKeysHaruEmissionRealPath(t *testing.T) {
+	cfg := haruAdmittedFixtureConfig()
+	f := newKeysEmitFixture(t)
+	f.w.cfg = cfg
+	const ccid = "cc-haru-emit"
+	acquireFor(f.w, ccid)
+	f.w.routeFrame(voice.Frame{CallID: ccid, Event: voice.EventSetup})
+	line := readKeysLine(t, f.lines)
+	assertHaruSelectorsPresent(t, line, "admitted call")
+	// The cascade selectors stay intact beside the haru block (the haru
+	// leg rides ON TOP of the cascade per CH5).
+	var wire map[string]any
+	if err := json.Unmarshal([]byte(line), &wire); err != nil {
+		t.Fatalf("keys line not JSON: %v: %s", err, line)
+	}
+	if got, _ := wire["stt_vendor"].(string); got != "deepgram" {
+		t.Errorf("stt_vendor = %v, want deepgram (cascade selectors intact)", got)
+	}
+	if got, _ := wire["tts_vendor"].(string); got != "openai" {
+		t.Errorf("tts_vendor = %v, want openai (cascade selectors intact)", got)
+	}
+	t.Cleanup(func() { f.w.releaseCall(ccid, voice.OutcomeHangup) })
+}
 
-	w := &VoiceWiring{logger: discardLogger()}
-	if !w.haruLegAdmitted(cfg, "reception", "phone", false) {
-		t.Fatalf("admitted config refused")
+// TestVoiceKeysHaruOmniPrecedenceRealPath (H8, omni precedence through the
+// REAL path): Given the SAME haru-admitted config with the omni leg ALSO
+// admitted for the call, When sendKeysFrame emits, Then the keys line
+// carries the omni_* selectors and NO haru_* selectors (omni wins ties,
+// the CH5 precedence). RED-proof: removing the omniAdmitted tiebreak
+// input from the emission guard admits haru too and this fails.
+func TestVoiceKeysHaruOmniPrecedenceRealPath(t *testing.T) {
+	cfg := haruAdmittedFixtureConfig()
+	// Omni selectors resolve through the SAME injectable seams the
+	// posture gate tests arm (omniModelRef + omniProvidersConfig): a
+	// cleared (private-posture) model admits every call.
+	f := newKeysEmitFixture(t)
+	f.w.cfg = cfg
+	f.w.omniModelRef = func(ccid, employeeID string) string { return omniPostureModelRef }
+	f.w.omniProvidersConfig = func() *llm.ProvidersConfig {
+		return omniPostureProvidersConfigForTest(t, llm.PosturePrivate)
 	}
-	// Omni precedence: the SAME config with omni admitted refuses.
-	if w.haruLegAdmitted(cfg, "reception", "phone", true) {
-		t.Fatalf("omni-admitted call admitted to haru (precedence violation)")
+	const ccid = "cc-haru-omni"
+	acquireFor(f.w, ccid)
+	f.w.routeFrame(voice.Frame{CallID: ccid, Event: voice.EventSetup})
+	line := readKeysLine(t, f.lines)
+	assertHaruSelectorsAbsent(t, line, "omni-admitted call")
+	// And the omni selectors DID land (non-vacuous precedence: omni won,
+	// it did not merely fail to resolve).
+	var wire map[string]any
+	if err := json.Unmarshal([]byte(line), &wire); err != nil {
+		t.Fatalf("keys line not JSON: %v: %s", err, line)
 	}
-	// Emission values (what the block assigns on admit).
-	if got := haruAddr(cfg); got != "ws://127.0.0.1:8100" {
-		t.Errorf("haruAddr = %q, want ws://127.0.0.1:8100 (range head)", got)
+	if got, _ := wire["omni_vendor"].(string); got == "" {
+		t.Fatalf("omni_vendor = %q on the precedence line - the omni leg did not admit, the haru-absence assertion would be vacuous", got)
 	}
-	if got := w.haruCardBlob(cfg, "reception"); got != `{"language":"en","name":"Reception"}` {
-		t.Errorf("haruCardBlob = %q, want compact resolved card", got)
-	}
-	// The wire shape: a populated keysWire marshals all six keys.
-	kw := keysWire{
-		HaruAddr:          haruAddr(cfg),
-		HaruVoiceRef:      cfg.Haru.VoiceRef,
-		HaruCard:          w.haruCardBlob(cfg, "reception"),
-		HaruTemperature:   cfg.Haru.Temperature,
-		HaruMaxDuckFrames: cfg.Haru.MaxDuckFrames,
-		HaruInjectMode:    cfg.Haru.InjectMode,
-	}
-	line, err := json.Marshal(kw)
-	if err != nil {
-		t.Fatalf("marshal admitted keysWire: %v", err)
-	}
-	for _, k := range haruWireKeyNames {
-		if !strings.Contains(string(line), `"`+k+`"`) {
-			t.Errorf("admitted keys line missing %q", k)
-		}
-	}
+	t.Cleanup(func() { f.w.releaseCall(ccid, voice.OutcomeHangup) })
 }
 
 // TestHaruLegAdmitted: the CH5 truth table, every arm.
