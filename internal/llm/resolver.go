@@ -266,6 +266,42 @@ func (r *Resolver) DefaultModel() *ModelConfig {
 	return r.defaultModel
 }
 
+// RewriteProviderBaseURL rewrites the baseURL of every registered model
+// belonging to providerID (bughunt 2026-11-30 H13, llama-swap mode): the
+// llama-swap proxy spawns the provider's model and serves it on the proxy
+// port, so the resolver's model configs - what the client pool, the alias
+// rotation and the dispatch feeds actually dial - must point at the proxy
+// base. Returns the number of model configs rewritten. Unroutable providers
+// never reach this (the caller filters with llamaswap.Routable). Routed
+// identity (ProviderID/CatalogRef) is untouched; only BaseURL moves.
+func (r *Resolver) RewriteProviderBaseURL(providerID, newBaseURL string) int {
+	if r == nil || providerID == "" || newBaseURL == "" {
+		return 0
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	n := 0
+	rewrite := func(mc *ModelConfig) {
+		if mc == nil || mc.ProviderID != providerID {
+			return
+		}
+		mc.BaseURL = newBaseURL
+		n++
+	}
+	rewrite(r.defaultModel)
+	rewrite(r.smallModel)
+	rewrite(r.decisionModel)
+	for _, mc := range r.allModels {
+		rewrite(mc)
+	}
+	for _, entry := range r.aliases {
+		for _, mc := range entry.Models {
+			rewrite(mc)
+		}
+	}
+	return n
+}
+
 // SmallModel returns the small/fast model configuration.
 func (r *Resolver) SmallModel() *ModelConfig {
 	return r.smallModel

@@ -436,6 +436,13 @@ func registerLlamaSwapRuntime(c *Components, cfg *config.Config, providers *llm.
 		logger.Error("llama-swap endpoint registration failed", "error", err)
 		return
 	}
+	// Registration-time baseURL rewrite (bughunt 2026-11-30 H13): in swap
+	// mode the proxy spawns every routable model and serves it on ITS port;
+	// a provider's configured baseURL port has no listener. Rewriting the
+	// REGISTERED baseURL to the proxy base is what makes the client pool,
+	// the dispatch registry, the idle driver and the dispatch teardown all
+	// resolve (endpointByBaseURL keys on the baseURL the clients dial).
+	rewriteBaseURLsForSwap(c.LLMResolver, c.ModelsConfig, providers, swap, logger)
 	// In-use set (T6): the ordinary agent/slot/alias set UNION the generated
 	// model IDs, so the gate contains every swap model and StartAll spawns
 	// the proxy even though individual providers were not registered.
@@ -454,6 +461,41 @@ func registerLlamaSwapRuntime(c *Components, cfg *config.Config, providers *llm.
 		inUse[llamaSwapProviderID+"/"+id] = struct{}{}
 	}
 	c.ContainerManager.SetModelsInUse(inUse)
+}
+
+// rewriteBaseURLsForSwap points every RESOLVER model of a routable lifecycle
+// provider at the swap proxy base (bughunt 2026-11-30 H13). Without it the
+// registered client configs keep dialing the provider's own loopback port,
+// where nothing listens in swap mode: the proxy owns that port. Unroutable
+// sidecar providers keep their direct baseURL (the hybrid contract,
+// 9d37f68fc) - the proxy never serves them. resolver nil (degraded boot) or
+// llama_swap disabled = zero rewrites.
+func rewriteBaseURLsForSwap(
+	resolver *llm.Resolver,
+	modelsCfg *config.ModelsConfig,
+	providers *llm.ProvidersConfig,
+	swap config.LlamaSwapConfig,
+	logger *slog.Logger,
+) {
+	if resolver == nil || modelsCfg == nil || !swap.Enabled || providers == nil {
+		return
+	}
+	proxyBase := fmt.Sprintf("http://127.0.0.1:%d/v1", swap.ResolvedPort())
+	for providerID, provider := range providers.Providers {
+		if provider.Lifecycle == nil || !llamaswap.Routable(provider.Lifecycle) {
+			continue
+		}
+		rewritten := resolver.RewriteProviderBaseURL(providerID, proxyBase)
+		if rewritten == 0 {
+			logger.Debug("llama-swap baseURL rewrite: no resolver models for provider",
+				"provider", providerID)
+			continue
+		}
+		logger.Info("llama-swap mode: provider baseURL rewritten to the swap proxy",
+			"provider", providerID,
+			"models_rewritten", rewritten,
+			"proxy_base_url", proxyBase)
+	}
 }
 
 // llamaSwapLocalProvider synthesizes a lifecycle provider for one pulled-GGUF
