@@ -97,6 +97,17 @@ type Child struct {
 	// resampler is the injected rate converter for clip playback (see
 	// Resampler in clips.go); mu-guarded.
 	resampler Resampler
+	// prewarmKeys is the latest keys-line identity seen on this connection
+	// (plan 20261130-voice-opening-prewarm, Contract CP6). A prewarm
+	// connection carries NO live call pipeline for the keys frame to live
+	// on, so the child keeps the last decoded frame for its render lane
+	// (one lane = one connection). mu-guarded; nil = no keys line yet.
+	prewarmKeys *KeysFrame
+	// prewarmLane is the ONE-slot token serializing prewarm render passes
+	// on this connection (CP6 "one render lane per connection"; CP7 bounds
+	// the number of concurrent prewarm connections daemon-side, not here).
+	// Lazily created under mu so a hand-built Child works too.
+	prewarmLane chan struct{}
 
 	pipelineMu sync.Mutex           // guards pipelines (routing map)
 	pipelines  map[string]*pipeline // keyed by call_control_id
@@ -163,6 +174,39 @@ func (c *Child) clipStoreFor() *clipstore.Store {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.clipStore
+}
+
+// setPrewarmKeys records the latest keys-line identity for the prewarm
+// render lane (CP6). Called on every decoded keys frame; the prewarm lane
+// is its only reader.
+func (c *Child) setPrewarmKeys(k KeysFrame) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.prewarmKeys = &k
+}
+
+// prewarmKeysFor reads the stored prewarm identity under the mu regime.
+// ok=false means no keys line has arrived on this connection yet: a
+// prewarm render cannot build a provider, so it answers ok:false.
+func (c *Child) prewarmKeysFor() (KeysFrame, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.prewarmKeys == nil {
+		return KeysFrame{}, false
+	}
+	return *c.prewarmKeys, true
+}
+
+// prewarmLaneFor returns this connection's render-lane token, creating it
+// on first use (a hand-built Child never ran New). Pure scheduling under
+// the mu regime: no I/O.
+func (c *Child) prewarmLaneFor() chan struct{} {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.prewarmLane == nil {
+		c.prewarmLane = make(chan struct{}, 1)
+	}
+	return c.prewarmLane
 }
 
 // readToken reads the start token from the configured reader. The token is
@@ -524,7 +568,7 @@ func (c *Child) handleLine(ctx context.Context, line string) {
 		// the frame (the planner re-requests per call). failCall is
 		// deliberately NOT used: the clip path must never tear down a
 		// live call.
-		c.handleClipRender(frame)
+		c.handleClipRender(ctx, frame)
 	case voiceframe.EventInject:
 		// Director reply (C-O3, 03/03 T6): routed to the call's omni
 		// lane — mode paraphrase rides the adapter's InjectText, mode

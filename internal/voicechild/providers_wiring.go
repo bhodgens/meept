@@ -211,6 +211,13 @@ type keysWire struct {
 	HaruTemperature   float64 `json:"haru_temperature,omitempty"`
 	HaruMaxDuckFrames int     `json:"haru_max_duck_frames,omitempty"`
 	HaruInjectMode    string  `json:"haru_inject_mode,omitempty"`
+	// ---- opening prewarm selectors (plan 20261130-voice-opening-prewarm,
+	// Contract CP6, ADDITIVE + OMITEMPTY) ----
+	// Mirror the KeysFrame tags BYTE-EXACT; absent on a live-call line or
+	// an old daemon's line = zero = no sweep, "" class = ClassKeyed.
+	ClipClass         string `json:"clip_class,omitempty"`
+	ClipSweepMaxKeyed int    `json:"clip_sweep_max_keyed,omitempty"`
+	ClipSweepTTLMin   int    `json:"clip_sweep_ttl_min,omitempty"`
 }
 
 // handleKeysFrame decodes one raw keys line into the redacting KeysFrame
@@ -220,6 +227,21 @@ func (c *Child) handleKeysFrame(line string) error {
 	if err := json.Unmarshal([]byte(line), &w); err != nil {
 		return fmt.Errorf("voicechild: decode keys frame: %w", err)
 	}
+	k := keysFrameFromWire(w)
+	// Prewarm identity (CP6): a prewarm connection carries NO live call
+	// pipeline for the keys frame to live on, so the child keeps the last
+	// decoded identity for its render lane. Stashed BEFORE handleKeys so a
+	// clip_render that follows immediately always sees it; a live-call
+	// keys line is stashed too (harmless - the prewarm lane is the only
+	// reader, and one lane is one connection).
+	c.setPrewarmKeys(k)
+	return c.handleKeys(k)
+}
+
+// keysFrameFromWire maps the decoded wire shape onto the redacting
+// KeysFrame, applying the absent-value defaults/clamps each selector's
+// contract pins.
+func keysFrameFromWire(w keysWire) KeysFrame {
 	// Absent turn_confirm_ms (old daemon line) = the aggregation
 	// default; explicit 0 = legacy per-final dispatch; negative clamps
 	// to legacy (the config load boundary clamps too — belt and braces
@@ -258,7 +280,7 @@ func (c *Child) handleKeysFrame(line string) error {
 	if w.ReplyExemptS != nil {
 		replyExemptS = max(*w.ReplyExemptS, 0)
 	}
-	return c.handleKeys(KeysFrame{
+	return KeysFrame{
 		CallID:        w.CallID,
 		STTKey:        w.STTKey,
 		TTSKey:        w.TTSKey,
@@ -316,7 +338,14 @@ func (c *Child) handleKeysFrame(line string) error {
 		HaruTemperature:   w.HaruTemperature,
 		HaruMaxDuckFrames: w.HaruMaxDuckFrames,
 		HaruInjectMode:    w.HaruInjectMode,
-	})
+		// Opening prewarm selectors (CP6): absent-on-wire = zero = no
+		// sweep, and the "" class resolves to ClassKeyed at render time.
+		// Clamp a negative wire value to 0 (belt and braces, the store's
+		// zero-value defaults then apply).
+		ClipClass:         w.ClipClass,
+		ClipSweepMaxKeyed: max(w.ClipSweepMaxKeyed, 0),
+		ClipSweepTTLMin:   max(w.ClipSweepTTLMin, 0),
+	}
 }
 
 // UnmarshalJSON decodes the keys line with a FLEX shape for the two
