@@ -56,6 +56,33 @@ All config uses **JSON5** format. Templates in `config/`, copied on
   the legacy post-completion path byte-identically. It is global-only;
   with `supervisor_enabled=true` the per-sentence post-completion flow
   stays unchanged regardless of this flag.
+- **Voice opening keys**: `voice.opening.*`, `voice.inbound.*`, and
+  `voice.clip_store.*` govern the prewarmed opening lane. All are additive
+  and opt-in: an absent block keeps the pre-feature behavior byte-identical.
+  Full description, lifecycle, and telemetry: `docs/workflows/voice-opening.md`.
+
+  | key | type | default | effect |
+  |-----|------|---------|--------|
+  | `voice.opening.enabled` | bool | `false` | opt-in switch; the other `voice.opening` defaults apply only when true |
+  | `voice.opening.lines` | []string | none | class-agnostic opening pool (fallback bucket) |
+  | `voice.opening.branches` | map[string][]string | none | class -> lines for `yes`, `no`, `who_is_this`, `voicemail` |
+  | `voice.opening.generate` | bool | `false` | compose with the LLM when both pools are empty |
+  | `voice.opening.variants` | int | `3` | compose variants per class, clamped 1-5 |
+  | `voice.opening.budget_ms` | int | `0` | compose + render budget; `0` never waits |
+  | `voice.opening.class` | string | `ephemeral` | store class for rendered openings: `ephemeral`, `keyed`, `persistent` |
+  | `voice.opening.persona` | string | none | compose persona override |
+  | `voice.opening.goal` | string | none | compose call objective |
+  | `voice.inbound.answer_hold_ms` | int | `0` | bounded pre-answer hold; `0` answers immediately, ceiling 3500 ms |
+  | `voice.inbound.personalized_greeting` | bool | `false` | tier-2 known-caller line |
+  | `voice.inbound.known_caller_lines` | []string | none | templates with a `{name}` slot |
+  | `voice.clip_store.max_keyed` | int | `0` | LRU cap on `keyed` clips; `0` with a zero TTL means no sweep pass |
+  | `voice.clip_store.ephemeral_ttl_min` | int | `0` | TTL for `ephemeral` clips in minutes |
+  | `employee_leg[].opening_lines` | []string | none | per-employee opening pool |
+  | `employee_leg[].opening` | bool or absent | absent | tri-state override of the global switch; `false` is a hard off |
+
+  A sweep pass needs at least one of `max_keyed` / `ephemeral_ttl_min`
+  positive; inside a pass, a zero field takes the store default (500 clips,
+  60 minutes).
 - **Log level**: `log_level` field in `~/.meept/meept.json5` (NOT env vars)
 - **Log size cap**: `daemon.log_max_bytes` bounds `~/.meept/meept.log` (default
   256 MiB, 3 retained generations, worst case 3x). Enforced in-process by

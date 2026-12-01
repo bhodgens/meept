@@ -36,6 +36,8 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/caimlas/meept/internal/voice/clipstore"
@@ -183,18 +185,207 @@ func (p *pipeline) emitClipPlayed(key string) {
 	p.logger.Info("voicechild: say played from clip", "call_id", p.ccid, "key", key)
 }
 
-// handleClipRender routes a C1 clip_render frame to its call's pipeline.
-// An unknown call is a debug no-op: the planner fires on setup, and a
-// frame racing pipeline registration (or arriving after teardown) must
-// never error the child (fail the call, not the child — here not even
-// the call).
-func (c *Child) handleClipRender(frame voiceframe.Frame) {
+// handleClipRender routes a C1 clip_render frame to its call's pipeline,
+// or — when the call id carries the reserved prewarm prefix — to the
+// connection's prewarm render lane (Contract CP6), which renders into the
+// clip store with NO live call pipeline. An unknown non-prewarm call is a
+// debug no-op: the planner fires on setup, and a frame racing pipeline
+// registration (or arriving after teardown) must never error the child
+// (fail the call, not the child — here not even the call).
+func (c *Child) handleClipRender(ctx context.Context, frame voiceframe.Frame) {
+	if strings.HasPrefix(frame.CallID, PrewarmCallIDPrefix) {
+		c.startPrewarmRender(ctx, frame)
+		return
+	}
 	p, ok := c.getPipeline(frame.CallID)
 	if !ok {
 		c.logger.Debug("voicechild: clip_render for unknown call", "call_id", frame.CallID)
 		return
 	}
 	p.enqueueClipRenders(frame.Clips)
+}
+
+// PrewarmCallIDPrefix is the reserved call-id prefix of the prewarm render
+// lane (Contract CP6). The SOURCE OF TRUTH is voiceframe.PrewarmCallIDPrefix
+// (shared with the daemon, stdlib-only); this alias is the bare name the
+// child package uses. voicechild never imports internal/voice.
+const PrewarmCallIDPrefix = voiceframe.PrewarmCallIDPrefix
+
+// startPrewarmRender runs one prewarm render pass OFF the C1 dispatch
+// loop: a render synthesises whole clips, and the shared text socket also
+// carries live calls — the loop must never block on it. Passes are
+// serialized by the connection's one-slot lane token (CP6: one render lane
+// per connection). The pass rides ctx, the connection lifetime, so a
+// teardown cancels mid-render instead of stranding a goroutine.
+func (c *Child) startPrewarmRender(ctx context.Context, frame voiceframe.Frame) {
+	lane := c.prewarmLaneFor()
+	go func() {
+		select {
+		case lane <- struct{}{}:
+		case <-ctx.Done():
+			return // connection gone: the frame is moot
+		}
+		defer func() { <-lane }()
+		c.prewarmRender(ctx, frame)
+	}()
+}
+
+// prewarmRender is one prewarm render pass (CP6): for each {key,text}
+// spec, a store hit answers clip_ready ok:true with ZERO synthesis and a
+// Touch (CP1 LRU); a miss synthesises through a provider built from the
+// keys-line identity at the CANONICAL clip rate, Puts the clip with
+// Meta.Class = the keys-line clip_class and Meta.Ref = the call-id suffix,
+// then answers ok:true. Every failure answers ok:false and never a second
+// speech path: no PCM is written to any socket and nothing is registered
+// in any call map. One clip_ready per key, echoing the received call id.
+// After the pass, ONE Store.Sweep with the keys-line policy (CP1/CP9).
+func (c *Child) prewarmRender(ctx context.Context, frame voiceframe.Frame) {
+	start := time.Now()
+	ref := strings.TrimPrefix(frame.CallID, PrewarmCallIDPrefix)
+	identity, hasIdentity := c.prewarmKeysFor()
+	store := c.clipStoreFor()
+	if !hasIdentity {
+		// No keys line yet: there is no provider identity to build from.
+		// Answer ok:false per key (the daemon treats the render as
+		// not-ready and never waits on it — CP6 degradation).
+		c.logger.Warn("voicechild: prewarm render before keys line", "call_id", frame.CallID)
+	}
+	if store == nil {
+		c.logger.Warn("voicechild: prewarm render without store configured", "call_id", frame.CallID)
+	}
+
+	// The render provider is built LAZILY on the first miss: a fully warm
+	// pass never constructs or speaks through one (CP1 zero-synth hit).
+	var tts TTSProvider
+	hits, misses := 0, 0
+	for _, spec := range frame.Clips {
+		ok := false
+		switch {
+		case spec.Key == "":
+			c.logger.Warn("voicechild: prewarm render entry with empty key", "call_id", frame.CallID)
+		case store == nil || !hasIdentity:
+			// Warned once above; every key still gets its ok:false echo.
+		case store.Has(spec.Key):
+			hits++
+			// CP1: a hit refreshes the .pcm mtime the sweep's LRU reads.
+			// Best-effort bookkeeping: a touch failure must never flip the
+			// answer (the clip IS warm) nor fail the pass.
+			if err := store.Touch(spec.Key); err != nil {
+				c.logger.Debug("voicechild: prewarm clip touch failed", "err", err, "call_id", frame.CallID, "key", spec.Key)
+			}
+			ok = true
+		default:
+			misses++
+			ok = c.renderPrewarmClip(ctx, store, identity, frame.CallID, ref, &tts, spec)
+		}
+		if err := c.emitClipReady(ctx, frame.CallID, spec.Key, ok); err != nil {
+			c.logger.Warn("voicechild: emit clip_ready", "err", err, "call_id", frame.CallID, "key", spec.Key)
+		}
+	}
+
+	c.logger.Info("voice opening render", "employee", ref, "hits", hits, "misses", misses,
+		"ms", time.Since(start).Milliseconds())
+
+	// CP1/CP6: ONE sweep per render pass, keys-line policy, Protect nil.
+	// A ZERO policy value is not "off": the caller resolves it into the
+	// clipstore defaults (500 keyed / 1 h ephemeral), so a default config
+	// stays bounded. The interval keeps a per-dial pass from stat-ing the
+	// whole store on every call.
+	if store != nil && sweepDue(time.Now()) {
+		stats, err := store.Sweep(ctx, clipstore.SweepPolicy{
+			MaxKeyed:     identity.ClipSweepMaxKeyed,
+			EphemeralTTL: time.Duration(identity.ClipSweepTTLMin) * time.Minute,
+		})
+		if err != nil {
+			c.logger.Warn("voicechild: clipstore sweep failed", "err", err, "call_id", frame.CallID)
+			return
+		}
+		c.logger.Info("voice clipstore sweep", "scanned", stats.Scanned,
+			"keyed", stats.DeletedKeyed, "ephemeral", stats.DeletedEphemeral,
+			"protected", stats.Protected)
+	}
+}
+
+// renderPrewarmClip synthesises and stores ONE prewarm clip. The provider
+// is built on first use and cached in *tts for the rest of the pass
+// (identity is immutable per pass, so one instance serves every miss).
+// ok=false on any failure: no store, provider construction, Speak, Put —
+// the caller answers clip_ready ok:false.
+func (c *Child) renderPrewarmClip(ctx context.Context, store *clipstore.Store, identity KeysFrame, callID, ref string, tts *TTSProvider, spec voiceframe.ClipSpec) bool {
+	if *tts == nil {
+		built, err := c.prewarmProvider(identity)
+		if err != nil {
+			c.logger.Warn("voicechild: prewarm render provider failed", "err", err, "call_id", callID, "key", spec.Key)
+			return false
+		}
+		*tts = built
+	}
+	reader, err := (*tts).Speak(WithTTSContext(ctx, callID), spec.Text)
+	if err != nil {
+		if ctx.Err() != nil {
+			return false // teardown: the frame is moot, the planner re-requests
+		}
+		c.logger.Warn("voicechild: prewarm render speak failed", "err", err, "call_id", callID, "key", spec.Key)
+		return false
+	}
+	if reader == nil {
+		c.logger.Warn("voicechild: prewarm render speak returned nil reader", "call_id", callID, "key", spec.Key)
+		return false
+	}
+
+	meta := clipstore.Meta{
+		Text:       spec.Text,
+		Vendor:     identity.TTSVendor,
+		Model:      identity.TTSModel,
+		Voice:      identity.TTSVoice,
+		SampleRate: clipCanonicalRate, // A1: the store is canonical 16k, never the wire codec
+		// CP6: the keys-line class ("" and any unknown value resolve to
+		// keyed through CP1's EffectiveClass) and the call-id suffix (the
+		// employee id) as telemetry-only ref.
+		Class: clipstore.Meta{Class: identity.ClipClass}.EffectiveClass(),
+		Ref:   ref,
+	}
+	if err := store.Put(spec.Key, meta, reader); err != nil {
+		if cerr := reader.Close(); cerr != nil {
+			c.logger.Debug("voicechild: prewarm clip reader close failed", "call_id", callID, "key", spec.Key, "err", cerr)
+		}
+		if ctx.Err() != nil {
+			return false // teardown mid-write: half-rendered entry is not stored
+		}
+		c.logger.Warn("voicechild: prewarm clip store put failed", "err", err, "call_id", callID, "key", spec.Key)
+		return false
+	}
+	if cerr := reader.Close(); cerr != nil {
+		c.logger.Debug("voicechild: prewarm clip reader close failed", "call_id", callID, "key", spec.Key, "err", cerr)
+	}
+	c.logger.Info("voicechild: prewarm clip rendered", "call_id", callID, "key", spec.Key,
+		"sample_rate", clipCanonicalRate)
+	return true
+}
+
+// prewarmProvider builds the render provider from the keys-line identity
+// at the CANONICAL clip rate (adjudication A1) — never a negotiated wire
+// codec rate, so an 8 kHz call can never poison the shared store. It is
+// the prewarm twin of pipeline.renderProvider: same identity fields, no
+// pipeline.
+func (c *Child) prewarmProvider(k KeysFrame) (TTSProvider, error) {
+	factory := c.ttsFactoryFor()
+	if factory == nil {
+		return nil, errNoTTSProvider
+	}
+	cfg := ProviderConfig{
+		Vendor:         k.TTSVendor,
+		Model:          k.TTSModel,
+		BaseURL:        k.TTSBaseURL,
+		Voice:          k.TTSVoice,
+		SampleRate:     clipCanonicalRate,
+		Qwen3ChunkSize: k.Qwen3ChunkSize,
+	}
+	tts, err := factory(cfg, k.TTSKey)
+	if err != nil {
+		return nil, fmt.Errorf("voicechild: construct prewarm render provider: %w", err)
+	}
+	return tts, nil
 }
 
 // enqueueClipRenders appends the frame's specs to the pipeline's render
@@ -551,4 +742,24 @@ func decodeTTSRefHash(s string) []byte {
 		return nil
 	}
 	return b
+}
+
+// clipSweepInterval bounds how often a render pass may sweep the store. A
+// prewarm pass runs on every dial; the ceiling/ttl are coarse, so ten
+// minutes is plenty to keep the store bounded without stat-ing the whole
+// directory per call.
+const clipSweepInterval = 10 * time.Minute
+
+// clipSweepLast is the unix-nanos stamp of the last sweep start (0 = never).
+var clipSweepLast atomic.Int64
+
+// sweepDue reports whether this pass may run a sweep, and claims the slot.
+// Racing passes lose the compare-and-swap and simply skip: one sweep per
+// interval is the whole contract.
+func sweepDue(now time.Time) bool {
+	last := clipSweepLast.Load()
+	if last != 0 && now.Sub(time.Unix(0, last)) < clipSweepInterval {
+		return false
+	}
+	return clipSweepLast.CompareAndSwap(last, now.UnixNano())
 }

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/caimlas/meept/internal/config"
 )
@@ -133,6 +134,25 @@ func (s *Store) Get(key string) (io.ReadCloser, Meta, error) {
 		return nil, Meta{}, fmt.Errorf("clipstore: clip %s corrupt (zero-length clip): %w", key, os.ErrNotExist)
 	}
 	return f, meta, nil
+}
+
+// Touch refreshes <key>.pcm's modification time to now — the last-used
+// clock the sweeper's LRU reads (Contract CP1). It is called on a cache
+// HIT and rewrites NOTHING else: no meta rewrite, no file creation, no
+// directory creation. An invalid key or a missing .pcm wraps
+// os.ErrNotExist so callers can errors.Is on a miss.
+func (s *Store) Touch(key string) error {
+	if !validKey(key) {
+		return fmt.Errorf("clipstore: touch invalid key %q: %w", key, os.ErrNotExist)
+	}
+	now := time.Now()
+	if err := os.Chtimes(filepath.Join(s.dir, key+pcmExt), now, now); err != nil {
+		if os.IsNotExist(err) {
+			return fmt.Errorf("clipstore: touch %s: %w", key, os.ErrNotExist)
+		}
+		return fmt.Errorf("clipstore: touch %s: %w", key, err)
+	}
+	return nil
 }
 
 // Put atomically stores a clip: pcm is streamed to a temp file in the

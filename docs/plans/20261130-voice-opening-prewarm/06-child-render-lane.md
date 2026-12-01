@@ -116,3 +116,16 @@ Output: APPROVED or specific gaps with file + line references.
 - One render lane per connection. Concurrent prewarm connections are bounded
   by the daemon (CP7), not by this leaf.
 - Never log clip text or the identity beyond the existing redacted log fields.
+
+## Dispatch Addendum (2026-12-01, orchestrator)
+
+Phase-0 gate tests landed first and pin more precisely than this leaf text.
+These rulings are binding and supersede the text above where they conflict.
+
+1. A6: the reserved prefix constant lives in `internal/voiceframe` as
+   `PrewarmCallIDPrefix`. `internal/voice` re-exports it (leaf 07 owns that
+   file); the child uses the voiceframe constant directly. voicechild must
+   NOT import `internal/voice` (verified today: it does not).
+2. Gate-pinned symbols to satisfy: `clipstore.Meta.Class`, `Meta.Ref`,
+   `clipstore.ClassKeyed`, child `PrewarmRender` behaviour, and `clip_ready`
+   echoing the same call id.

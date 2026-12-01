@@ -45,6 +45,15 @@ const (
 	LaneSilence  Lane = "silence"
 	LaneFragment Lane = "fragment"
 	LaneFarewell Lane = "farewell"
+	// LaneOpening names the call-opening pool (plan
+	// 20261130-voice-opening-prewarm CP2). It is deliberately NOT part
+	// of laneOrder and never appears in VoiceLanes: VoiceLanes returns
+	// []LaneLine, while the opening resolves to a CLASS-KEYED
+	// map[string][]string (one pool per answer class plus the ""
+	// fallback), so it has its own resolver below (addendum A1). The
+	// constant exists so the consumer (leaf 03) can log/telemetry the
+	// lane by name instead of a string literal.
+	LaneOpening Lane = "opening"
 )
 
 // LaneLine is one speakable line tagged with the lane it belongs to.
@@ -154,6 +163,72 @@ func VoiceLanes(cfg *config.Config, employeeID string) []LaneLine {
 		}
 	}
 	return out
+}
+
+// VoiceOpeningLanes resolves the call-opening lane for one employee
+// (plan 20261130-voice-opening-prewarm CP2, gate-pinned in addendum A1)
+// as a CLASS-KEYED pool map: one pool per answer class named by
+// voice.opening.branches, plus the "" key holding the class-agnostic
+// fallback. A classifier answer of "" means "no class" and is handled by
+// the consumer (leaf 03), never by this resolver; an unknown class is
+// simply absent from the map so the consumer falls back to "".
+//
+// Ladder (C5 shape, the row > global posture): the "" pool is
+//
+//	row opening_lines (non-empty) > voice.opening.lines (non-empty)
+//	> absent,
+//
+// and a class pool is voice.opening.branches[class] (non-empty) with NO
+// per-row rung — CP2 has no per-row branches key. Every pool goes
+// through cleanPool, so blank lines are never speakable.
+//
+// Enablement is NOT decided here: this is a pure resolution over the
+// loaded config (ResolveProfile shape), and the caller (leaf 03/07)
+// combines it with the resolved voice.opening.enabled / row tri-state.
+// A zero config resolves to nil, which is what keeps an absent block's
+// talk loop byte-identical to pre-tree. A row's tri-state opening=false
+// is the one switch honored here — it is a per-employee hard off, so
+// resolving pools for it would only invite a leak.
+//
+// The carrier is the whole *config.Config, matching VoiceLanes: the
+// committed gate (internal/config/voice_opening_gate_test.go's sibling
+// lanes_opening_gate_test.go) builds its fixture as &config.Config{} and
+// the employee ladder needs the employee_leg rows under Voice anyway.
+func VoiceOpeningLanes(cfg *config.Config, employeeID string) map[string][]string {
+	if cfg == nil {
+		return nil
+	}
+	v := cfg.Voice
+	entry := employeeEntry(v, employeeID)
+	var rowLines []string
+	if entry != nil {
+		if entry.Opening != nil && !*entry.Opening {
+			return nil
+		}
+		rowLines = entry.OpeningLines
+	}
+
+	fallback := resolveLanePool(rowLines, "", v.Opening.Lines, "", nil)
+
+	pools := make(map[string][]string, len(v.Opening.Branches)+1)
+	for class, lines := range v.Opening.Branches {
+		// "" is reserved for the class-agnostic fallback resolved
+		// above; a branch literally keyed "" would shadow the ladder,
+		// so it is skipped rather than merged.
+		if class == "" {
+			continue
+		}
+		if pool := cleanPool(lines); len(pool) > 0 {
+			pools[class] = pool
+		}
+	}
+	if len(fallback) > 0 {
+		pools[""] = fallback
+	}
+	if len(pools) == 0 {
+		return nil
+	}
+	return pools
 }
 
 // PickLine round-robins within one lane, the exact cursor semantics of

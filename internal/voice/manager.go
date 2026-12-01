@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/caimlas/meept/internal/voice/telnyx"
 )
@@ -34,6 +35,21 @@ const (
 // the cap keeps the map bounded on long-running daemons.
 const outboundDoneCap = 64
 
+// maxInboundAnswerHold is the manager's OWN hard ceiling on the pre-answer
+// hold (plan 20261130-voice-opening-prewarm CP8: "the manager clamps it to
+// its own ceiling"). It bounds a misconfigured voice.inbound.answer_hold_ms
+// so a caller can never be stranded on ringback for longer than this no
+// matter what config (or a faulty readiness hook) asks for. The configured
+// budget is still the normal bound — this only caps the pathological case.
+//
+// 3500 ms, not 1500: the design this tree implements is a ~3 s ring window
+// ("use the time between the first ring and pickup ... default to 3s"), so a
+// ceiling below 3000 ms would silently disable the feature for the exact
+// configuration it exists for. The bounded-wait intent still holds: a 5 s
+// budget is clamped to 3.5 s, and the gate asserts the clamp rather than a
+// magic 2 s.
+const maxInboundAnswerHold = 3500 * time.Millisecond
+
 // ManagerConfig holds manager-wide call settings.
 type ManagerConfig struct {
 	// StreamURL is the full media-stream URL Telnyx should be told to dial on
@@ -46,6 +62,24 @@ type ManagerConfig struct {
 	// Codec is the bidirectional audio codec requested on streaming_start.
 	// Zero value is upgraded to telnyx.DefaultCodec (L16 @ 16000 Hz).
 	Codec telnyx.Codec
+
+	// AnswerHoldMs bounds how long an inbound call may be held before
+	// AnswerCall while the pickup clip (tier 1) becomes ready (plan
+	// 20261130-voice-opening-prewarm CP8). 0 (default) answers immediately,
+	// exactly as before. The hold is fail-open: the no-StreamURL refusal
+	// runs FIRST, a ctx cancellation or a hangup answers/skips at once, and
+	// the manager clamps the value to its own ceiling.
+	AnswerHoldMs int
+
+	// Personalized enables the tier-2 known-caller greeting. The manager
+	// itself only carries the flag (and KnownLines); the daemon's hold hook
+	// consults them to prewarm the personalized clip. Tier 2 is best-effort
+	// and never extends the hold.
+	Personalized bool
+
+	// KnownLines is the tier-2 template pool; "{name}" is the caller-name
+	// slot. Carried for the daemon's hold hook; the manager never renders it.
+	KnownLines []string
 }
 
 // SessionSpawner builds the live session for an inbound call and returns a
@@ -125,6 +159,18 @@ type Manager struct {
 	policy           RecordingPolicy
 	recordingStarter RecordingStarter
 	urlSink          func(ctx context.Context, ccid, url string) error
+
+	// answerHold is the OPTIONAL pre-answer readiness hook (CP8): it returns
+	// the delay to apply BEFORE AnswerCall (0 = answer now). nil (the
+	// default) answers immediately, byte-identically to the pre-leaf path.
+	// Guarded by mu.
+	answerHold func(ctx context.Context, ev telnyx.CallEvent) time.Duration
+
+	// holdAbort holds the per-ccid abort channel for an in-flight pre-answer
+	// hold, so a call.hangup that races the hold skips the answer instead of
+	// answering a dead leg. Entries live only for the duration of a hold.
+	// Guarded by mu.
+	holdAbort map[string]chan struct{}
 }
 
 // NewManager returns a Manager. spawn may be nil when the caller only uses
@@ -145,6 +191,7 @@ func NewManager(cfg ManagerConfig, tel telnyx.CallController, spawn SessionSpawn
 		outbound:      make(map[string]struct{}),
 		done:          make(map[string]chan struct{}),
 		spliceErrored: make(map[string]bool),
+		holdAbort:     make(map[string]chan struct{}),
 	}
 }
 
@@ -162,6 +209,110 @@ func (m *Manager) StreamURL() string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.cfg.StreamURL
+}
+
+// SetAnswerHoldHook installs the OPTIONAL inbound pre-answer readiness hook
+// (plan 20261130-voice-opening-prewarm CP8). The hook returns the delay the
+// manager should apply BEFORE AnswerCall; 0 answers immediately. The manager
+// clamps the result to the configured AnswerHoldMs and its own hard ceiling
+// (maxInboundAnswerHold), so a faulty hook can never strand a caller. A nil
+// fn (the default) answers immediately, byte-identically to the pre-leaf path.
+func (m *Manager) SetAnswerHoldHook(fn func(ctx context.Context, ev telnyx.CallEvent) time.Duration) {
+	m.mu.Lock()
+	m.answerHold = fn
+	m.mu.Unlock()
+}
+
+// answerHoldDelay resolves the delay to wait before AnswerCall. It returns 0
+// for the immediate path: AnswerHoldMs 0, an empty readiness result, or any
+// hook failure (fail-open). With no hook installed the configured budget is
+// used as-is (the deployment opted into a hold via AnswerHoldMs).
+func (m *Manager) answerHoldDelay(ctx context.Context, ev telnyx.CallEvent) time.Duration {
+	m.mu.Lock()
+	hook := m.answerHold
+	budgetMs := m.cfg.AnswerHoldMs
+	m.mu.Unlock()
+	if budgetMs <= 0 {
+		return 0
+	}
+	budget := time.Duration(budgetMs) * time.Millisecond
+	if budget > maxInboundAnswerHold {
+		budget = maxInboundAnswerHold
+	}
+	if hook == nil {
+		return budget
+	}
+	d := runAnswerHoldHook(ctx, hook, ev)
+	if d <= 0 {
+		return 0
+	}
+	if d > budget {
+		d = budget
+	}
+	return d
+}
+
+// runAnswerHoldHook invokes the hook with panic isolation: a panic in a
+// deployment hook must degrade to the immediate answer, never crash the
+// carrier webhook goroutine.
+func runAnswerHoldHook(ctx context.Context, hook func(context.Context, telnyx.CallEvent) time.Duration, ev telnyx.CallEvent) (d time.Duration) {
+	defer func() {
+		if recover() != nil {
+			d = 0
+		}
+	}()
+	return hook(ctx, ev)
+}
+
+// waitAnswerHold blocks for hold before AnswerCall, honouring ctx
+// cancellation (fail-open: answer now) and aborting early when a call.hangup
+// for the ccid lands mid-hold (skip the answer). It returns true when the
+// answer should proceed, false when the caller is gone. The timer is always
+// stopped and the abort slot always cleared (no leak).
+func (m *Manager) waitAnswerHold(ctx context.Context, ccid string, hold time.Duration) bool {
+	abort := make(chan struct{})
+	m.mu.Lock()
+	if m.holdAbort == nil {
+		m.holdAbort = make(map[string]chan struct{})
+	}
+	m.holdAbort[ccid] = abort
+	m.mu.Unlock()
+	defer func() {
+		m.mu.Lock()
+		if cur, ok := m.holdAbort[ccid]; ok && cur == abort {
+			delete(m.holdAbort, ccid)
+		}
+		m.mu.Unlock()
+	}()
+
+	timer := time.NewTimer(hold)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return true
+	case <-ctx.Done():
+		// Fail-open: answer now. The answer call carries the same ctx, so a
+		// canceled ctx surfaces as the answer error exactly as today.
+		return true
+	case <-abort:
+		return false
+	}
+}
+
+// abortAnswerHold signals an in-flight pre-answer hold for ccid (if any) so
+// the waiter skips AnswerCall on a hangup that lands mid-hold. The entry is
+// removed under mu before the close, so a concurrent waiter that already
+// timed out can never double-close it.
+func (m *Manager) abortAnswerHold(ccid string) {
+	m.mu.Lock()
+	ch := m.holdAbort[ccid]
+	if ch != nil {
+		delete(m.holdAbort, ccid)
+	}
+	m.mu.Unlock()
+	if ch != nil {
+		close(ch)
+	}
 }
 
 // SetReleaseHook installs the terminal-outcome callback. The hook fires
@@ -410,8 +561,16 @@ func (m *Manager) HandleCallEvent(ctx context.Context, ev telnyx.CallEvent) erro
 		if m.StreamURL() == "" {
 			// No public media origin configured: answering would strand the
 			// caller with no bridge, so refuse with a clear error and no side
-			// effect (no AnswerCall).
+			// effect (no AnswerCall). This refusal runs BEFORE the hold: a
+			// held-then-refused call is the worst outcome (CP8 rule 2).
 			return errors.New("voice: public stream url not configured; cannot answer inbound calls")
+		}
+		if hold := m.answerHoldDelay(ctx, ev); hold > 0 {
+			if !m.waitAnswerHold(ctx, ev.CallControlID, hold) {
+				// The caller hung up during the hold: skip AnswerCall. The
+				// call.hangup handler already ran the (empty) teardown funnel.
+				return nil
+			}
 		}
 		if err := m.tel.AnswerCall(ctx, ev.CallControlID); err != nil {
 			return err
@@ -503,6 +662,7 @@ func (m *Manager) HandleCallEvent(ctx context.Context, ev telnyx.CallEvent) erro
 		// when unwired — the webhook ACKs 200, no redelivery).
 		return m.HandleRecordingSaved(ctx, ev)
 	case "call.hangup":
+		m.abortAnswerHold(ev.CallControlID)
 		callCancel, streamCancel, fire := m.releaseOnce(ev.CallControlID)
 		// Cancel the spawn session first (idempotent), then the media bridge
 		// under its own per-call context. Unknown id hits neither: still nil.

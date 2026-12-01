@@ -128,3 +128,8 @@ Output: APPROVED or specific gaps with file + line references.
 - `ListKeys` returns every `.json`/`.pcm` key; treat a lone `.pcm` with no meta
   as Kept in v1 (removal is a separate decision, so nothing surprising happens
   to a half-written file during a render).
+1. Accepted deviation (phase-1 review): protected keyed entries are excluded
+   from `MaxKeyed` cap accounting, i.e. Protect behaves like class persistent
+   for the count. The gate test forces this shape (`TestSweepProtected` with
+   MaxKeyed=1 and a protected LRU victim asserts DeletedKeyed == 0).
+

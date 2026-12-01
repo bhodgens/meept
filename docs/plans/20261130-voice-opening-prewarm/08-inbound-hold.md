@@ -129,3 +129,30 @@ Output: APPROVED or specific gaps with file + line references.
   unchanged, and a held-then-refused call is the worst outcome here.
 - Do NOT add retries on a tier-2 miss. A miss is normal on a first call from a
   new name.
+
+## Dispatch Addendum (2026-12-01, orchestrator)
+
+Phase-0 gate tests landed first and pin more precisely than this leaf text.
+These rulings are binding and supersede the text above where they conflict.
+
+1. A5 (supersedes CP8's hook-only shape): `ManagerConfig` gains
+   `AnswerHoldMs int`, `Personalized bool`, `KnownLines []string`, plumbed from
+   `VoiceConfig.Inbound` by the daemon. The readiness seam
+   `SetAnswerHoldHook(func(ctx, ev) time.Duration)` stays optional for tier-1
+   readiness and the tier-2 prewarm fire.
+2. A7: tier 1 is the EXISTING `voice.greeting` line rendered with class
+   `persistent`. Do not add a pickup config key.
+3. The gate pins `ManagerConfig` field names exactly; `AnswerCall` timing is
+   the observable.
+4. A10 (phase-1 ruling): `VoiceOpeningLanes(cfg *config.Config, employeeID)`
+   is PURE - it returns pools even when `voice.opening.enabled` is false. Your
+   wiring is the one place that combines the resolved enabled flag with the
+   pools. If enabled is false (or the row's tri-state is false), pass a nil
+   `OpeningLines` so the talk loop stays legacy.
+5. T7 (orchestrator, after a leaf-07 discovered issue): `voice.opening.generate`
+   composes nothing today because no composer is ever supplied. Wire
+   `SetOpeningComposer` with a composer over an existing employee chatter,
+   mirroring `internal/daemon/voice_wiring_contextwarm.go:406`
+   (`if chatter := loop.Chatter(); chatter != nil`). No new config model key.
+   If no chatter is reachable in scope, report it instead of inventing one.
+

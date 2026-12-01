@@ -122,3 +122,19 @@ Output: APPROVED or specific gaps with file + line references.
 - Do NOT read config in this file. The pool and the class function arrive
   through the config struct and the deps seam.
 - The round-robin cursor is per call, like the existing lane cursors.
+
+## Dispatch Addendum (2026-12-01, orchestrator)
+
+Phase-0 gate tests landed first and pin more precisely than this leaf text.
+These rulings are binding and supersede the text above where they conflict.
+
+1. `OpeningLines` stays `map[string][]string` (class -> pool, `""` = fallback).
+   A classifier returning `""` means NO CLASS: run the live turn and never
+   look up the fallback pool. The two `""` meanings live in different
+   namespaces; do not unify them.
+2. The gate pins `TalkDeps.ClassifyAnswer` and `TalkLoopConfig.OpeningLines` /
+   `ContentClipOK` field names. Keep them.
+3. A10: the pool you receive is `VoiceOpeningLanes(cfg, employeeID)`. It is
+   pure resolution; the wiring passes nil when the lane is disabled. Treat a
+   nil or empty map as "lane off" and keep the legacy path byte-identical.
+

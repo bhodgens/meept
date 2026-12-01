@@ -1685,6 +1685,113 @@ func TestTalkLoopRecordSpokenLineNilSeam(t *testing.T) {
 	}
 }
 
+// openingHistory is the fake employee SESSION the opening branch writes
+// history to. It holds the role-tagged message list the NEXT turn's prompt
+// is rendered from, in the order the model sees it; Run models that next
+// turn (its prompt lands as the trailing user message).
+type openingHistory struct {
+	mu     sync.Mutex
+	msgs   []string
+	starts int
+}
+
+func (h *openingHistory) record(ccid, callerText, line string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.msgs = append(h.msgs, "user: "+callerText, "assistant: "+line)
+}
+
+func (h *openingHistory) Run(ctx context.Context, sess SessionHandle, prompt string) (string, error) {
+	h.mu.Lock()
+	h.starts++
+	h.msgs = append(h.msgs, "user: "+prompt)
+	h.mu.Unlock()
+	return "The router is up since Tuesday.", nil
+}
+
+func (h *openingHistory) rendered() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return append([]string(nil), h.msgs...)
+}
+
+func (h *openingHistory) turnCount() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.starts
+}
+
+// TestTalkLoopOpeningHistoryCoversNextTurn pins CP3 step 5's history half
+// (the gap the leaf-09 doc cross-check found): the opening branch speaks a
+// cached line INSTEAD of a turn, so unless the line enters the SESSION
+// history the next turn's prompt is rendered from, the model never sees it
+// already said it and can repeat or contradict it. After the branch the
+// rendered history is the caller's utterance then the line, in that order,
+// exactly once each; the next final runs a normal turn on top of that
+// history without re-adding either; the CALL transcript keeps exactly one
+// row for the line and none for the caller's words (the heard path owns
+// that row — this seam must not create a second one).
+func TestTalkLoopOpeningHistoryCoversNextTurn(t *testing.T) {
+	const (
+		ccid       = "cc-opening-history"
+		callerWord = "yes"
+		line       = "Yes, this is Ava."
+		nextPrompt = "is the router up?"
+	)
+	sink := &recordSink{}
+	sup := &cannedSupervisor{}
+	history := &openingHistory{}
+	rows := &openingGateRows{}
+	loop := NewTalkLoop(TalkDeps{
+		Supervisor:           sup,
+		Turns:                history,
+		SessionFor:           constSession(SessionHandle{ID: "s-1", ConversationID: "c-1"}),
+		Send:                 sink.Send,
+		OnEnd:                func(ccid, reason string) {},
+		RecordSpokenLine:     rows.record,
+		RecordOpeningHistory: history.record,
+		ClassifyAnswer:       func(string) string { return AnswerYes },
+		Logger:               testLogger(),
+	}, openingGateConfig())
+
+	cancel, done := runLoop(t, loop, ccid)
+	defer func() { cancel(); <-done }()
+
+	last := true
+	loop.frames <- Frame{CallID: ccid, Event: EventPrompt, Text: callerWord, Last: &last}
+	waitFor(t, 3*time.Second, "opening history append", func() bool {
+		return len(history.rendered()) >= 2 && rows.count(line) == 1
+	})
+	// Give a would-be duplicate a beat to land before asserting exactly once.
+	time.Sleep(100 * time.Millisecond)
+
+	want := []string{"user: " + callerWord, "assistant: " + line}
+	if got := history.rendered(); len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
+		t.Fatalf("next-turn history after the opening branch = %v, want %v (CP3 step 5: the line must be visible, in order, once)", got, want)
+	}
+	if n := history.turnCount(); n != 0 {
+		t.Fatalf("turns run for the branch final = %d, want 0 (CP3: the line is spoken INSTEAD of a turn)", n)
+	}
+	if n := rows.count(callerWord); n != 0 {
+		t.Fatalf("caller words recorded as ASSISTANT transcript rows = %d, want 0 (%v)", n, rows.all())
+	}
+
+	// The next final runs a normal turn with that history.
+	loop.frames <- Frame{CallID: ccid, Event: EventPrompt, Text: nextPrompt, Last: &last}
+	waitFor(t, 3*time.Second, "second final runs a turn", func() bool {
+		return history.turnCount() == 1
+	})
+	time.Sleep(100 * time.Millisecond)
+
+	want = append(want, "user: "+nextPrompt)
+	if got := history.rendered(); len(got) != 3 || got[0] != want[0] || got[1] != want[1] || got[2] != want[2] {
+		t.Fatalf("next-turn history after the following turn = %v, want %v (utterance + opening line once each, in order, then the new prompt)", got, want)
+	}
+	if n := rows.count(line); n != 1 {
+		t.Fatalf("transcript rows for the opening line = %d, want exactly 1 (no double row)", n)
+	}
+}
+
 // TestTalkLoopFirstSentenceRetractControlFrame pins the retraction path:
 // when a draft's first sentence has been emitted, a retract (the
 // retract trigger in the task: barge-in, turnComplete, or model thinking

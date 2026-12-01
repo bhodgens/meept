@@ -138,3 +138,20 @@ Output: APPROVED or specific gaps with file + line references.
   (leaf 09).
 - JSON5 allows comments; add a one-line example comment above each new block
   in the generated config docs only if a neighbouring field does the same.
+
+## Dispatch Addendum (2026-12-01, orchestrator)
+
+Phase-0 gate tests landed first and pin more precisely than this leaf text.
+These rulings are binding and supersede the text above where they conflict.
+
+1. A1: the opening lane is NOT on `VoiceLanes()` (which returns `[]LaneLine`).
+   Implement `const LaneOpening = "opening"` and
+   `func VoiceOpeningLanes(cfg *config.VoiceConfig, employeeID string) map[string][]string`.
+   The gate test names both symbols exactly.
+2. A2: `VoiceClipStoreConfig` has no `Enabled` flag. Do not add one. Pass
+   zero values through; clamp negatives to 0. The default sentinels (500 / 60
+   minutes) belong to `clipstore.SweepPolicy` at the call site.
+3. A8: add `Persona` and `Goal` string fields to `VoiceOpeningConfig` (CP2
+   updated). Empty means "none"; compose handles the empty case.
+4. `""` is a pool key only (class-agnostic fallback). A classifier returning
+   `""` means "no class", handled by leaf 03, not by the resolver.

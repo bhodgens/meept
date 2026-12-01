@@ -137,3 +137,19 @@ Output: APPROVED or specific gaps with file + line references.
 - Do NOT add a second identity resolver. Two resolvers drift, and the clip key
   then mismatches the say's clip_id.
 - The daemon never writes the store; it reads `Has` and sends frames.
+
+## Dispatch Addendum (2026-12-01, orchestrator)
+
+Phase-0 gate tests landed first and pin more precisely than this leaf text.
+These rulings are binding and supersede the text above where they conflict.
+
+1. A9: the outbound dial call site is `internal/voice/dial.go`
+   (`outboundPolicyGate`, then `tel.DialOut`), NOT a daemon file. dial.go is
+   in your write scope. Fire after the gate allows and before DialOut.
+2. A6: add `internal/voice/prewarm_id.go` (new file, one line plus comment)
+   re-exporting `PrewarmCallIDPrefix = voiceframe.PrewarmCallIDPrefix` so the
+   gate's `voice.PrewarmCallIDPrefix` resolves.
+3. The gate pins `(*VoiceWiring).PrewarmAsync` and `PrewarmRequest{EmployeeID,
+   CallID, Lines, Class}`. Keep those names.
+4. External e2e cannot drive an unexported dial trigger; your verification is
+   the gate test plus a manual `go test ./internal/voice/ -run TestDial` run.

@@ -146,7 +146,9 @@ type VoiceOpeningConfig struct {
     Generate bool                `json:"generate"`  // true = compose when Lines and Branches are empty
     Variants int                 `json:"variants"`  // default 3; clamp 1..5
     BudgetMs int                 `json:"budget_ms"` // compose+render budget; 0 = fire, never wait
-    Class    string              `json:"class"`     // store class for rendered opening clips: "ephemeral" (default) | "keyed"
+    Class    string              `json:"class"`     // store class for rendered opening clips: "ephemeral" (default) | "keyed" | "persistent"
+    Persona  string              `json:"persona"`   // optional; compose persona override ("" = none)
+    Goal     string              `json:"goal"`      // optional; compose call objective ("" = none)
 }
 type VoiceInboundConfig struct {
     AnswerHoldMs int      `json:"answer_hold_ms"`        // default 0 = answer immediately (legacy)
@@ -157,15 +159,24 @@ type VoiceClipStoreConfig struct {
     MaxKeyed        int `json:"max_keyed"`         // default 500
     EphemeralTTLMin int `json:"ephemeral_ttl_min"` // default 60
 }
+// No Enabled field by design: zero values are resolved by the CALLER into
+// clipstore.SweepPolicy defaults (CP1); negative values clamp to 0.
 // VoiceConfig gains: Opening VoiceOpeningConfig; Inbound VoiceInboundConfig;
 //                    ClipStore VoiceClipStoreConfig
-// EmployeeLegConfig gains: OpeningLines []string `json:"opening_lines,omitempty"`
-//                          Opening *bool        `json:"opening,omitempty"` (tri-state)
-// Lane resolution: VoiceLanes() gains an "opening" lane on the existing
-// ladder row list > row scalar > global list > global scalar > default.
-// The lane resolves to a CLASS-KEYED map[string][]string: one pool per answer
-// class plus the "" key holding the class-agnostic fallback (voice.opening.lines
-// or a row's opening_lines). Unknown classes fall back to "".
+// EmployeeLegConfig gains: OpeningLines []string `json:"opening_lines"` (no omitempty:
+// the gate asserts both keys encode on a zero row, matching neighbouring
+// EmployeeLegConfig tags) and Opening *bool `json:"opening"` (tri-state).
+// Lane resolution (GATE-PINNED 2026-12-01): the opening lane does NOT ride
+// VoiceLanes(), which returns []LaneLine. It is a separate resolver:
+//   const LaneOpening = "opening"
+//   func VoiceOpeningLanes(cfg *config.Config, employeeID string) map[string][]string
+// Per class: voice.opening.branches[class] > row opening_lines > voice.opening.lines,
+// the last held under the "" key as the class-agnostic fallback. Row tri-state
+// false disables; nil inherits voice.opening.enabled. THE RESOLVER IS PURE
+// (it returns pools even when enabled is false; consumers combine it with the
+// resolved enabled flag) - row tri-state false is the one switch it honours.
+// "" IS A POOL KEY ONLY:
+// a classifier returning "" means "no class" (live turn), never the fallback pool.
 // Owner: 02-config-and-lanes.md
 // Consumers: 01 (clip store policy), 03 (opening pool), 05 (compose), 07 (dispatch), 08 (hold)
 ```
@@ -231,9 +242,12 @@ type Input struct {
 
 type Composer interface{ Compose(ctx context.Context, in Input) ([]string, error) }
 
-// LLMComposer performs ONE non-streaming completion with tools OFF. It is
-// not a turn: no transcript rows, no tools, no budget consumer beyond the
-// call itself, no metrics row, no semantic-cache put.
+// LLMComposer performs ONE non-streaming completion. It is not a turn: no
+// transcript rows, no tools, no budget consumer beyond the call itself, no
+// metrics row, no semantic-cache put. llm.Chatter.Chat carries NO tools
+// parameter (tools live on the client), so "tools off" means "a chatter with
+// no tools attached" and the testable pin is exactly one Chat call.
+// Completion encoding (2026-12-01): one line per variant, newline-separated.
 type LLMComposer struct{ Chatter llm.Chatter }
 
 // NormalizeLine is applied ONCE, inside the composer, before the text
@@ -248,7 +262,10 @@ func NormalizeLine(s string) string
 
 ```
 // Reserved call id prefix; additive C1 usage, no new frame event needed.
-const PrewarmCallIDPrefix = "prewarm:"
+// SOURCE OF TRUTH (2026-12-01): voiceframe.PrewarmCallIDPrefix (shared,
+// stdlib-only, imported by both sides). internal/voice re-exports it as
+// voice.PrewarmCallIDPrefix for daemon callers; voicechild uses the
+// voiceframe constant directly (voicechild must NOT import internal/voice).
 
 daemon -> child (existing text socket):
   keys line (identity complete, as today, PLUS the new optional selectors)
@@ -273,9 +290,10 @@ render as not-ready and never waits on it. Degradation is silent and legal.
 
 ```go
 // Fire points:
-//   outbound: after allowlist + effects reservation + audit-before-dial,
-//             in parallel with DialOut (never before; a denied dial must
-//             render nothing). THIS leaf owns the outbound call site.
+//   outbound: the real call site is internal/voice/dial.go
+//             (outboundPolicyGate, then DialOut). Fire AFTER the gate
+//             returns allow and BEFORE DialOut, in parallel with it; a
+//             denied dial must render nothing. Leaf 07 owns dial.go too.
 //   inbound:  leaf 08 owns the inbound call site; it calls PrewarmAsync on
 //             call.initiated when voice.inbound.answer_hold_ms > 0.
 // Budget: voice.opening.budget_ms. 0 = fire and forget, never wait.
@@ -295,8 +313,13 @@ func (w *VoiceWiring) PrewarmAsync(ctx context.Context, req PrewarmRequest)
 ### CP8: Inbound answer hold (`internal/voice/manager.go`)
 
 ```go
+// ManagerConfig gains (gate-pinned): AnswerHoldMs int, Personalized bool,
+// KnownLines []string - values plumbed from VoiceConfig by the daemon.
+// Optional readiness seam: SetAnswerHoldHook(func(ctx, ev) time.Duration).
 // Before m.tel.AnswerCall in HandleCallEvent:
-//   hold = min(voice.inbound.answer_hold_ms, time until tier-1 ready)
+//   hold = 0 when AnswerHoldMs == 0; else min(AnswerHoldMs, hook readiness)
+// Tier 1 source (2026-12-01): the EXISTING voice.greeting line, rendered with
+// class persistent. No new pickup key.
 // Tier 1 = the persistent pickup line: ALWAYS served from the store, never
 // gated on the LLM. Tier 2 = the personalized line: rendered in parallel,
 // plays as line 2 if ready, dropped otherwise, never blocking.
@@ -455,15 +478,15 @@ Output: APPROVED or a list of specific gaps.
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 00T-unit-tests | PENDING | 0 | |
-| 01T-e2e-tests | PENDING | 0 | |
-| 01-clip-lifecycle | PENDING | 0 | |
-| 02-config-and-lanes | PENDING | 0 | |
-| 03-talkloop-opening | PENDING | 0 | |
-| 04-answer-class | PENDING | 0 | |
-| 05-compose | PENDING | 0 | |
-| 06-child-render-lane | PENDING | 0 | |
-| 07-daemon-prewarm-dispatch | PENDING | 0 | |
+| 00T-unit-tests | COMPLETE | 1 | 9 files, all RED missing-symbol, repo gates green; commit c481e8ce8 |
+| 01T-e2e-tests | COMPLETE | 1 | 7-file suite + manifest rows; needed an untagged doc.go so the staged-package build and U1000 load the package while RED; commit c481e8ce8 |
+| 01-clip-lifecycle | COMPLETE | 1 | 36 tests PASS incl. pre-existing suites; accepted deviation: protected keyed entries are excluded from the MaxKeyed cap accounting (gate-forced); commit 59a975201 |
+| 02-config-and-lanes | COMPLETE | 1 | VoiceOpeningLanes takes *config.Config (gate-pinned, wider than the addendum); resolver is pure, consumers own the enabled gate; commit 3bbf8fbe6 |
+| 03-talkloop-opening | COMPLETE | 1 | pickPoolLine reproduces PickLine (which takes []LaneLine); branch sits after the farewell rule; rearmSilence on the branch return; commit 3ddff94ef |
+| 04-answer-class | COMPLETE | 1 | Gate had a real compile defect (got used outside its if); the implementer hoisted only the declaration, assertions unchanged and reviewer-verified; commit 00b91d913 |
+| 05-compose | COMPLETE | 1 | 5 gate tests PASS; Variants 0 -> 1 defensive clamp (config supplies 3); commit f77173b8d |
+| 06-child-render-lane | COMPLETE | 1 | Also needed providers_wiring.go (keysWire decode lives there) and the new docs/workflows/voiceframe.md that the feature-doc gate demands; commit b203cee8a |
+| 07-daemon-prewarm-dispatch | COMPLETE | 1 | DialConfig.Prewarm hook (voice cannot call daemon), goroutine fire, always prewarm:<employee>, prewarmNoteReady in routeFrame; composer left unwired -> T7 in leaf 08; commit 70e0bd618 |
 | 08-inbound-hold | PENDING | 0 | |
 | 09-surface-docs | PENDING | 0 | |
 | 10-tui-parity | PENDING | 0 | |
@@ -503,7 +526,18 @@ validated by the control agent (orchestrator, in-session).
 
 Statuses: PENDING | DELTA (mismatch, resolution in progress) | VALIDATED
 
-Delta log: (empty - pre-execution)
+Delta log:
+
+- 2026-12-01 (orchestrator): the manager's hard ceiling on
+  `voice.inbound.answer_hold_ms` is 3500 ms, not 1500 ms. The gate's
+  "answer error surfaces" case bounded the wait at 2 s with a 5 s budget,
+  which forced a ceiling under 2000 ms and would silently disable the ~3 s
+  ring window the feature exists for. The gate assertion now bounds at 4 s
+  (ceiling + slack) and the intent (a 5 s budget is clamped, never sat out)
+  is unchanged.
+- 2026-12-01 (orchestrator): tier-2 "line 2" playback is not deliverable
+  without a talk-loop seam; folded into leaf 08b (post-greeting line).
+
 
 ## Frozen Documents
 

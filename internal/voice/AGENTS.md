@@ -1085,6 +1085,76 @@ once per (voice, model, text, reference-audio) and serves cached PCM.
   callers with empty Lanes + FarewellLines), the rule NEVER fires and
   "bye" rides the normal turn path byte-identically.
 
+## Opening lane, prewarm call id, inbound hold (plan 20261130-voice-opening-prewarm)
+
+Context: the opening exchange was synthesized live on the first caller final
+and on the inbound answer, paying 0.7-4.8 s of synth for a line the daemon
+almost always knows in advance. This tree renders those lines before the call
+and plays them from the same clip store the filler cache uses. Operator doc:
+`docs/workflows/voice-opening.md`. Contracts CP1-CP9 live in
+`docs/plans/20261130-voice-opening-prewarm/master.md`.
+
+- **No second speech path, no key change (CP0/CP3).** An opening line is an
+  ordinary scripted `say` carrying `clip_id`; TEXT still rides the frame and
+  stays the transcript source. `clipstore.ClipKey` is untouched: class, call
+  id, and employee id are NEVER key components, so the same text is the same
+  clip whatever rendered it. `internal/voice/talkloop.go` `speakOpeningLine`
+  (the branch) and `internal/voice/clipstore/key.go`.
+- **First final only, and no turn (CP3).** `speakOpeningLine` runs only when
+  `firstFinal` is set and both `OpeningLines` and `ClassifyAnswer` are
+  non-nil. It returns true after ONE scripted say through the same supervisor
+  allowance a content sentence gets, and the caller's final starts NO turn
+  for that utterance. A denial, a check error, a `""` class, an empty pool,
+  or a missing clip identity each fall back to the live turn - every miss is
+  a false return, never an error. Defaults: `TalkLoopConfig.OpeningLines`
+  nil and `ClassifyAnswer` nil are byte-identical to the pre-tree loop
+  (`internal/voice/talkloop.go`, `internal/daemon/voice_wiring.go:1491`).
+- **`""` is a pool key only.** A classifier returning `""` means "no class"
+  and must run the live turn; the class-agnostic `""` pool is consulted only
+  when a real class has no pool. `internal/voice/answer_class.go` returns
+  `AnswerUncertain` for anything it cannot place, and the loop treats that as
+  `""`.
+- **Resolver is pure, consumers own the switch (CP2).** `VoiceOpeningLanes`
+  returns pools regardless of `voice.opening.enabled`; the wiring combines it
+  with the resolved flag and the row tri-state (`employee_leg[].opening`,
+  `false` = hard off). Ladder: `voice.opening.branches[class]` >
+  `employee_leg[].opening_lines` > `voice.opening.lines`.
+  `internal/voice/lanes.go`.
+- **Reserved prewarm call id (CP6).** `voiceframe.PrewarmCallIDPrefix`
+  (`"prewarm:"`, `internal/voiceframe/prewarm.go`) is the source of truth;
+  `internal/voice` re-exports it as `voice.PrewarmCallIDPrefix` and the child
+  uses the voiceframe constant directly (voicechild must not import
+  `internal/voice`). A prewarm pass uses `prewarm:<employee>`. A
+  `clip_render` whose call id carries the prefix renders with NO audio
+  pipeline and answers `clip_ready`; a missing `clip_ready` means "not
+  ready" and is never waited on. Store writes are child-owned
+  (`internal/voicechild/clips.go`).
+- **Clip classes (CP1).** `persistent` is never swept (identity and pickup
+  lines), `keyed` is LRU-bounded (personalized repeats), `ephemeral` is
+  TTL-bounded (one-call openings); an empty class resolves to `keyed`, so
+  pre-tree clips keep their meaning. Rendered opening clips default to
+  `ephemeral` (`voice.opening.class`, normalized only when the block is
+  enabled). The child runs ONE `Store.Sweep` per prewarm connection with
+  `Protect` nil, and only when a keys-line bound is positive; inside a pass a
+  zero bound takes 500 clips / 60 minutes. `internal/voice/clipstore/sweeper.go`.
+- **Inbound hold is fail-open, ceiling 3500 ms (CP8).** The manager answers on
+  `call.initiated` unless `AnswerHoldMs > 0`; `maxInboundAnswerHold` clamps
+  the configured value, so a misconfigured budget is never sat out
+  (`internal/voice/manager.go`). Order: hold 0 -> answer now; no `StreamURL`
+  -> the existing refusal path, untouched, runs before the hold; budget
+  expiry -> answer now; hangup mid-hold -> skip the answer; any error ->
+  answer now. Tier 1 is the EXISTING `voice.greeting`, rendered class
+  `persistent` - no pickup key. Tier 2 is `known_caller_lines` with `{name}`
+  substituted, class `keyed`, resolved on its own 2 s goroutine, spoken only
+  when its clip is already in the store, dropped silently otherwise, and it
+  never extends the hold (`internal/daemon/voice_answer_hold.go`,
+  `internal/voice/talkloop.go` `PostGreetingLine`).
+- **Telemetry is names and counts only.** `voice opening compose`,
+  `voice opening render`, `voice clipstore sweep`, `voice inbound hold` with
+  `reason=off|ready|budget`. Never clip text, never paths, never key
+  material. Opening-clip render failures and budget expiry are WARN and never
+  fail a dial or a call.
+
 ## Partial context warm (plan 20261113-filler-clips-and-context-warm phase 2; Contracts C4/C6)
 
 STT partials (`last:false` prompt frames) already reach the daemon; phase
@@ -1254,6 +1324,16 @@ scope) so the final turn pays decode, not prefill.
   ErrCallNotFound and the wiring DEBUG-logs it — a lost bookkeeping row
   must never cut the caller's audio. Pinned by
   `TestBindingRecordSpokenLine` + `TestTalkLoopRecordSpokenLine`.
+- **Opening-branch history seam** (`TalkDeps.RecordOpeningHistory`, optional /
+  nil-safe; plan 20261130-voice-opening-prewarm CP3 step 5): the opening
+  branch answers the FIRST final from a cached clip and starts no turn, so
+  `Binding.RunTurn` - the only writer of the session history the next prompt
+  renders from - never runs. The seam appends the caller's utterance and the
+  spoken line to that conversation (and its durable session rows) exactly
+  once, and `Binding.RecordHeardLine` adds the caller's row to the stored call
+  transcript, which the skipped turn would otherwise have written. The line's
+  own transcript row still comes from `RecordSpokenLine`. Pinned by
+  `TestTalkLoopOpeningHistoryCoversNextTurn`.
 - **CLI played-edge latch** (`cmd/meept/voice.go` speakerClock): the
   per-turn summary's played stamp latches the FIRST speaker-on edge at
   or after the reply (`turnPhases.playedStamp`), never the most recent

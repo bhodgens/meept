@@ -597,3 +597,26 @@ String voiceEventLine(VoiceCallEvent ev) {
       return '$at ${ev.kind}';
   }
 }
+
+/// The opening-lane / inbound-hold status element (plan
+/// docs/plans/20261130-voice-opening-prewarm, leaf 10). Mirrors
+/// internal/tui/voice_opening_status.go BYTE-EXACTLY: same field order,
+/// same labels, same middle-dot separator. Pure string function over
+/// plain values so both surfaces render the same line from the same
+/// state; change one side and change the other in the same commit (the
+/// Go test TestVoiceOpeningStatusDartParitySource greps this file).
+///
+/// Disabled or absent state renders "opening: off" - it never throws.
+/// An empty [class] resolves to "keyed", matching clipstore's
+/// EffectiveClass (a clip with no class reads as keyed).
+String voiceOpeningStatusLine({
+  required bool enabled,
+  int cached = 0,
+  int total = 0,
+  int holdMs = 0,
+  String cls = '',
+}) {
+  if (!enabled) return 'opening: off';
+  final resolved = cls.isEmpty ? 'keyed' : cls.toLowerCase();
+  return 'opening: cached $cached/$total · hold ${holdMs}ms · class $resolved';
+}

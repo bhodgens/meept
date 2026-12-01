@@ -53,6 +53,7 @@ import (
 	"github.com/caimlas/meept/internal/sms"
 	"github.com/caimlas/meept/internal/tools/builtin"
 	"github.com/caimlas/meept/internal/voice"
+	"github.com/caimlas/meept/internal/voice/opening"
 	"github.com/caimlas/meept/internal/voice/telnyx"
 	"github.com/caimlas/meept/internal/voiceframe"
 	"github.com/caimlas/meept/pkg/security"
@@ -278,6 +279,15 @@ type VoiceWiring struct {
 	// edge plus the configured delay. nil on hand-built wirings that skip
 	// initClipPlanner; planClipsForCall falls back to an immediate pass.
 	clipPrewarm *clipPrewarmGate
+	// Prewarm dispatch (plan 20261130-voice-opening-prewarm leaf 07, CP7):
+	// one render lane per employee (latest request wins), the bounded
+	// clip_ready watches for a positive voice.opening.budget_ms, and the
+	// CP5 composer behind voice.opening.generate. All lazily initialized so
+	// a hand-built test wiring works unchanged.
+	prewarmMu       sync.Mutex
+	prewarmLanes    map[string]*prewarmLane
+	prewarmWaits    map[string]*prewarmWaiter
+	openingComposer opening.Composer
 	// cfgMu guards cfgLive: the LIVE [voice] snapshot republished on
 	// daemon.reloaded (the keys frame, clip identity, and lane pools all
 	// read currentVoiceCfg; w.cfg itself stays the immutable
@@ -695,8 +705,11 @@ func WireVoice(ctx context.Context, deps WireVoiceDeps) (*VoiceWiring, error) {
 		return func() {}, nil
 	}
 	manager := voice.NewManager(voice.ManagerConfig{
-		StreamURL: cfg.PublicStreamURL,
-		Codec:     telnyx.DefaultCodec,
+		StreamURL:    cfg.PublicStreamURL,
+		Codec:        telnyx.DefaultCodec,
+		AnswerHoldMs: cfg.Inbound.AnswerHoldMs,
+		Personalized: cfg.Inbound.Personalized,
+		KnownLines:   cfg.Inbound.KnownLines,
 	}, tel, spawn)
 
 	// streamReplyLiveSlot hands the runner the live stream_reply resolver;
@@ -837,6 +850,9 @@ func WireVoice(ctx context.Context, deps WireVoiceDeps) (*VoiceWiring, error) {
 	// closed) and the phone side stays visibly disabled while the local
 	// leg lives.
 	var dialer *voice.Dialer
+	// CP7 prewarm hook target: the wiring value is assigned after the
+	// struct literal below; the dialer closure only reads it at dial time.
+	var prewarmWiring *VoiceWiring
 	// Durable daily egress cap: one shared counter for dial + SMS, path
 	// derived from the voice state dir (no new config field). Constructed
 	// only when a cap is configured so a default/zero boot touches no
@@ -850,6 +866,9 @@ func WireVoice(ctx context.Context, deps WireVoiceDeps) (*VoiceWiring, error) {
 		if deps.Audit != nil {
 			audit = auditWriterAdapter{store: deps.Audit}
 		}
+		// CP7 prewarm hook: the dialer is built before the VoiceWiring value
+		// exists, and the closure is only invoked at dial time (after
+		// WireVoice returned), so it reads the wiring through this pointer.
 		dialer = voice.NewDialer(voice.DialConfig{
 			Enabled:         true,
 			AllowedNumbers:  cfg.AllowedNumbers,
@@ -859,6 +878,14 @@ func WireVoice(ctx context.Context, deps WireVoiceDeps) (*VoiceWiring, error) {
 			TimeoutSecs:     cfg.TimeoutSecs,
 			DailyDialCap:    cfg.DailyDialCap,
 			Counter:         dailyCounter,
+			Prewarm: func(ctx context.Context, employeeID, callID string) {
+				if prewarmWiring != nil {
+					prewarmWiring.PrewarmAsync(ctx, PrewarmRequest{
+						EmployeeID: employeeID,
+						CallID:     callID,
+					})
+				}
+			},
 			// Outbound twin of LocalDeps.Hold. Nil is not used here:
 			// the phone leg is armed, so the hold is wired. A nil
 			// employee cannot happen (WireVoiceEmployee already
@@ -910,6 +937,8 @@ func WireVoice(ctx context.Context, deps WireVoiceDeps) (*VoiceWiring, error) {
 		},
 	}
 	w.supervisor = &liveAwareSupervisor{inner: w.supervisor, w: w}
+	// CP7: arm the dialer's prewarm closure now that the wiring exists.
+	prewarmWiring = w
 	// Arm the runner's live stream_reply resolver against w's LIVE [voice]
 	// snapshot (the same currentVoiceCfg the keys frame / clip identity /
 	// lane pools read). An operator toggle via daemon.reloaded reaches the
@@ -933,6 +962,23 @@ func WireVoice(ctx context.Context, deps WireVoiceDeps) (*VoiceWiring, error) {
 	// store dir is NEVER created here (R4); the first filesystem read
 	// happens on a gated, async planner pass.
 	w.initClipPlanner()
+
+	// -- 6b-i. Inbound answer hold (plan 20261130-voice-opening-prewarm leaf
+	// 08, CP8): arm the readiness hook now that the clip store exists. The
+	// hook is inert while voice.inbound.answer_hold_ms is 0 (the default),
+	// so an unconfigured deployment answers exactly as before.
+	w.Manager.SetAnswerHoldHook(w.answerHold)
+
+	// -- 6b-ii. CP5 composer behind voice.opening.generate (leaf 08 T7): the
+	// chatter is resolved LAZILY at prewarm time from the existing employee
+	// template loop (the same fallback the context warmer uses), so no new
+	// config key is introduced and a nil template leaves compose off.
+	w.SetOpeningComposer(&openingChatterComposer{get: func() llm.Chatter {
+		if deps.Template == nil {
+			return nil
+		}
+		return deps.Template.Chatter()
+	}})
 
 	// -- 6c. Context warm (phase2-context-warm leaf 02, C6): construct
 	// and register the partial-triggered warmer ONCE per daemon, only
@@ -1277,6 +1323,9 @@ func (w *VoiceWiring) routeFrame(f voice.Frame) {
 			ok = *f.OK
 		}
 		w.logger.Debug("voice wiring: clip ready", "ccid", f.CallID, "key", f.Key, "ok", ok)
+		// CP7: feed the prewarm readiness watch (nil when no prewarm waiter
+		// is armed for this call id, which is every live call).
+		w.prewarmNoteReady(f.CallID, f.Key)
 		w.callEvents.Append(f.CallID, voice.EventInput{
 			Kind:   "clip_ready",
 			Reason: f.Key,
@@ -1431,6 +1480,22 @@ func (w *VoiceWiring) routeFrame(f voice.Frame) {
 		if omniActive {
 			omniToolExec = w.omniToolExecFor(inst)
 		}
+		// Call-opening lane (plan 20261130-voice-opening-prewarm, leaf 08
+		// T6 + A10): the PURE VoiceOpeningLanes pools combined with the
+		// resolved enabled flag (global voice.opening.enabled, row tri-state
+		// override). A disabled lane yields nil pools and a nil classifier,
+		// reproducing the legacy first-final loop exactly.
+		openingCfg := &config.Config{Voice: w.currentVoiceCfg()}
+		openingLines := openingLanesForCall(openingCfg, inst.EmployeeID)
+		classifyAnswer := classifyAnswerForCall(openingCfg, inst.EmployeeID)
+		// Tier-2 post-greeting line (leaf 08b, CP8): the personalized
+		// inbound greeting, resolved to the SAME normalized text the
+		// answer-time prewarm rendered and returned ONLY when its clip is
+		// already in the store. An outbound dial (the dialer's own calls
+		// share this setup path) and every miss case leave it empty, so
+		// the loop's greeting block stays byte-identical to pre-08b.
+		outboundCall := w.Manager != nil && w.Manager.IsOutbound(f.CallID)
+		postGreeting := w.inboundPostGreetingLine(openingCfg.Voice, inst.EmployeeID, inst.Caller.Name, outboundCall)
 		loop := voice.NewTalkLoop(voice.TalkDeps{
 			Supervisor: w.supervisor,
 			Turns:      omniTurns,
@@ -1479,6 +1544,18 @@ func (w *VoiceWiring) routeFrame(f voice.Frame) {
 					w.logger.Debug("voice wiring: spoken-line transcript append", "ccid", ccid, "error", err)
 				}
 			},
+			// Opening-branch HISTORY seam (CP3 step 5 gap): the branch
+			// speaks a cached line INSTEAD of a turn, and the next turn's
+			// prompt is rendered from the employee SESSION — which only
+			// Binding.RunTurn wrote. Without this append the model never
+			// sees that the agent already said the opening line and can
+			// repeat or contradict it. The transcript row above stays the
+			// only call-transcript write (no double row); this one rides
+			// the Run turn's own persistence path (see
+			// VoiceWiring.recordOpeningHistory).
+			RecordOpeningHistory: func(ccid, callerText, line string) {
+				w.recordOpeningHistory(ccid, inst, callerText, line)
+			},
 			Send:       textFrameSender{srv: w.TextServer}.Send,
 			OnEnd:      func(ccid, reason string) { w.managerHangup(ccid, reason) },
 			Logger:     w.logger.With("sub", "talk", "ccid", f.CallID),
@@ -1508,6 +1585,9 @@ func (w *VoiceWiring) routeFrame(f voice.Frame) {
 			// the loop's frozen echo-ack); the config knobs ride below.
 			OmniLeg:  omniActive,
 			ToolExec: omniToolExec,
+			// CP3/CP4 call-opening branch: nil on a disabled lane (legacy
+			// first-final path byte-identical).
+			ClassifyAnswer: classifyAnswer,
 		}, voice.TalkLoopConfig{
 			// Acoustic knobs resolve PER CALL through the call's
 			// employee_leg row (voice-peragent leaf 01: row > global,
@@ -1543,6 +1623,13 @@ func (w *VoiceWiring) routeFrame(f voice.Frame) {
 			FragmentClarify: w.cfg.FragmentClarify,
 			Lanes:           w.lanesFor(inst.EmployeeID),
 			Identity:        clipIdent,
+			// CP3 opening lane pools (class -> pool, "" = class-agnostic
+			// fallback). nil = the lane is off (legacy loop).
+			OpeningLines: openingLines,
+			// CP8 tier-2 (leaf 08b): spoken right after the greeting,
+			// empty unless the line is inbound, personalized, named and
+			// already cached.
+			PostGreetingLine: postGreeting,
 			// Omni router knobs (leaf 04/03, handoff iii): resolved ONCE per
 			// call through voice.ResolveOmni (employee_leg row > global
 			// [voice] > contract default — the same chain the keys line's
@@ -1833,6 +1920,68 @@ func (w *VoiceWiring) streamEnabledForCall(call voice.Instance) bool {
 // snapshot as the stream gate; supervisor on forces the per-sentence path.
 func (w *VoiceWiring) connectSentencesForCall(ccid string) bool {
 	return !w.snapshotForCall(ccid).supervisorEnabled
+}
+
+// recordOpeningHistory appends CP3's opening-branch exchange to the bound
+// session so the NEXT turn's prompt history shows the agent already spoke
+// the line (the gap the leaf-09 doc cross-check found: RecordSpokenLine
+// writes the CALL transcript, while the prompt history is rendered from
+// the employee SESSION). It reuses the Run turn's own persistence path,
+// with no turn and no second transcript row:
+//
+//   - GetOrCreateWired + SessionConversation(sess.ConversationID): the
+//     conversation RunOnce renders prompt history from (loop.go keys it by
+//     conversation id; SessionConversation auto-vivifies, the documented
+//     idiom for recording an exchange before any turn has run).
+//   - loopTurnRunner.persistExchange: the SAME session_messages writer the
+//     Run turn calls, with the caller's triggering utterance as the user
+//     message and the spoken line as the assistant reply.
+//
+// Both appends are best-effort: a session/lookup miss logs and returns, so
+// a lost history row can never cut the caller's audio. Nil employee stack
+// (tests, unwired daemon) = no-op.
+func (w *VoiceWiring) recordOpeningHistory(ccid string, inst voice.Instance, callerText, line string) {
+	if w == nil || w.Employee == nil || w.Employee.streamRunner == nil {
+		return
+	}
+	if strings.TrimSpace(line) == "" || strings.TrimSpace(callerText) == "" {
+		return
+	}
+	runner := w.Employee.streamRunner
+	if runner.mgr == nil || runner.template == nil {
+		return
+	}
+	sess := w.sessionFor(inst)
+	if sess.ID == "" || sess.ConversationID == "" {
+		w.logger.Debug("voice wiring: opening-line history skipped: no bound session",
+			"employee_id", inst.EmployeeID)
+		return
+	}
+	loop, err := runner.mgr.GetOrCreateWired(sess.ID, runner.workingDir, runner.template)
+	if err != nil {
+		w.logger.Warn("voice wiring: opening-line history loop",
+			"session_id", sess.ID, "error", err)
+		return
+	}
+	// The caller's row belongs in the stored transcript too: the branch ran no
+	// turn, so nothing else writes it (see Binding.RecordHeardLine). Errors
+	// log and never cut audio; a duplicate is impossible because RunTurn is
+	// the only other user-row writer and it did not run for this final.
+	if err := w.Employee.Binding.RecordHeardLine(ccid, callerText); err != nil {
+		w.logger.Debug("voice wiring: opening-line heard row", "ccid", ccid, "error", err)
+	}
+
+	if conv := loop.SessionConversation(sess.ConversationID); conv != nil {
+		// Order matters: the caller's words are the prompt the line
+		// answered, so the user message precedes the assistant one.
+		conv.AddUserMessage(callerText)
+		conv.AddAssistantMessage(line)
+	} else {
+		w.logger.Warn("voice wiring: opening-line history conversation", "session_id", sess.ID)
+		// Keep the durable row write below: the store row is the
+		// reload path even when the in-memory conversation is gone.
+	}
+	runner.persistExchange(sess.ID, callerText, line)
 }
 
 // sessionFor resolves the bound meept session for a call. The binding owns

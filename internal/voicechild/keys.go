@@ -176,6 +176,24 @@ type KeysFrame struct {
 	// HaruInjectMode is the C-O3-style inject mode ("speaker_mix" |
 	// "user_stream"); ABSENT = "speaker_mix" (the PROVEN default).
 	HaruInjectMode string `json:"haru_inject_mode,omitempty"` // absent = "speaker_mix"
+	// ---- opening prewarm selectors (plan 20261130-voice-opening-prewarm,
+	// Contract CP6, ADDITIVE + OMITEMPTY) ----
+	// These ride the keys line of a PREWARM connection (one that has no
+	// live call pipeline) and steer the child prewarm render lane. A
+	// keys line without them (every live-call line, every old daemon)
+	// decodes to zero values = no sweep and the "keyed" class default,
+	// byte-identical to the pre-tree shape.
+	// ClipClass is the CP1 lifecycle class stamped on every clip this
+	// connection renders ("persistent" | "keyed" | "ephemeral"); ""
+	// resolves to ClassKeyed. Class is metadata only — never a ClipKey
+	// component (CP0).
+	ClipClass string `json:"clip_class,omitempty"`
+	// ClipSweepMaxKeyed / ClipSweepTTLMin are the CP1 SweepPolicy the
+	// child applies ONCE after a prewarm render pass (Protect nil).
+	// ABSENT (both zero) = no sweep at all; a negative wire value
+	// clamps to 0 (the store's own zero-value defaults then apply).
+	ClipSweepMaxKeyed int `json:"clip_sweep_max_keyed,omitempty"`
+	ClipSweepTTLMin   int `json:"clip_sweep_ttl_min,omitempty"`
 }
 
 // Redacted is what String prints instead of key material.

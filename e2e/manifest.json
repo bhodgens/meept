@@ -532,7 +532,8 @@
       "llm-serving-tiers",
       "plan-critic",
       "telnyx-sms",
-      "notification-bot"
+      "notification-bot",
+      "voice_opening"
     ],
     "internal/agent/plan_critic_child.go": [
       "plan-critic"
@@ -570,7 +571,8 @@
       "voice-bargein",
       "voice-concurrency",
       "voice_clips",
-      "context_warm"
+      "context_warm",
+      "voice_opening"
     ],
     "internal/voice/telnyx/": [
       "voice-lifecycle",
@@ -588,7 +590,8 @@
       "voice-bargein",
       "voice-concurrency",
       "voice_clips",
-      "voice_tts_stt"
+      "voice_tts_stt",
+      "voice_opening"
     ],
     "cmd/meept-voice/": [
       "voice-lifecycle",
@@ -825,10 +828,23 @@
       "execution-observability"
     ],
     "internal/voice/clipstore/": [
-      "voice_clips"
+      "voice_clips",
+      "voice_opening"
     ],
     "e2e/suites/voice_clips": [
       "voice_clips"
+    ],
+    "e2e/suites/voice_opening": [
+      "voice_opening"
+    ],
+    "internal/voice/opening/": [
+      "voice_opening"
+    ],
+    "internal/daemon/voice_prewarm.go": [
+      "voice_opening"
+    ],
+    "internal/daemon/voice_answer_hold.go": [
+      "voice_opening"
     ],
     "e2e/suites/context_warm": [
       "context_warm"
@@ -916,7 +932,8 @@
       "voice-lifecycle"
     ],
     "internal/voice/dial.go": [
-      "voice-lifecycle"
+      "voice-lifecycle",
+      "voice_opening"
     ],
     "pkg/security/permissions.go": [
       "voice-lifecycle"
@@ -1621,6 +1638,11 @@
     {
       "name": "voice_clips",
       "dir": "e2e/suites/voice_clips",
+      "status": "implemented"
+    },
+    {
+      "name": "voice_opening",
+      "dir": "e2e/suites/voice_opening",
       "status": "implemented"
     },
     {
@@ -5881,6 +5903,82 @@
       "title": "[voice-clips R4] empty tts_model (qwen3 server default): keys line carries tts_model=\"\", clip_render still ships keyed on the same empty model, clip renders into the store",
       "paths": [
         "internal/daemon/voice_clip_planner.go"
+      ]
+    },
+    {
+      "id": "voice-opening-sweep-01",
+      "suite": "voice_opening",
+      "diff": "S",
+      "title": "[voice-opening F1/F2] seeded store across all three CP1 classes: persistent survives, keyed LRU-bounded, ephemeral TTL-bounded, Protect(text) absolute, empty class resolves to keyed, Touch refreshes the LRU clock",
+      "paths": [
+        "internal/voice/clipstore/",
+        "e2e/suites/voice_opening/sweep_test.go"
+      ]
+    },
+    {
+      "id": "voice-opening-absent-legacy-02",
+      "suite": "voice_opening",
+      "diff": "S",
+      "title": "[voice-opening F4] absent voice.opening/voice.inbound blocks: keys line byte-identical to the pre-tree golden, zero clip_render, zero store writes, first final runs the ordinary live turn",
+      "paths": [
+        "internal/voice/talkloop.go",
+        "internal/config/schema.go",
+        "e2e/suites/voice_opening/absent_legacy_test.go"
+      ]
+    },
+    {
+      "id": "voice-opening-branch-03",
+      "suite": "voice_opening",
+      "diff": "M",
+      "title": "[voice-opening F6/F7] expected answer class: one clip_id-bearing say for the first final, no turn started, caller words + branch line reach the next turn's history; uncertain class: live turn runs and no opening say",
+      "paths": [
+        "internal/voice/talkloop.go",
+        "internal/voice/answer_class.go",
+        "e2e/suites/voice_opening/branch_test.go"
+      ]
+    },
+    {
+      "id": "voice-opening-compose-render-04",
+      "suite": "voice_opening",
+      "diff": "M",
+      "title": "[voice-opening F9] fake LLM returns three lines: all three rendered into the store under the configured CP1 class with Meta.Ref=employee, one TTS request per line, second call served from the store with zero new synthesis",
+      "paths": [
+        "internal/voice/opening/",
+        "internal/daemon/voice_prewarm.go",
+        "e2e/suites/voice_opening/compose_render_test.go"
+      ]
+    },
+    {
+      "id": "voice-opening-prewarm-05",
+      "suite": "voice_opening",
+      "diff": "M",
+      "title": "[voice-opening F10] prewarm render under the reserved prewarm:<employee> call id with no live call: store entry with class+ref, render-skip on a repeat pass, first call say plays source=clip with zero Speak",
+      "paths": [
+        "internal/voicechild/clips.go",
+        "internal/daemon/voice_prewarm.go",
+        "e2e/suites/voice_opening/prewarm_test.go"
+      ]
+    },
+    {
+      "id": "voice-opening-gate-order-06",
+      "suite": "voice_opening",
+      "diff": "S",
+      "title": "[voice-opening F11] allowlist-denied dial: typed refusal with zero DialOut, zero audit row, zero clip_render frames on the bound text socket, zero store writes, zero TTS requests",
+      "paths": [
+        "internal/daemon/voice_prewarm.go",
+        "internal/voice/dial.go",
+        "e2e/suites/voice_opening/gate_order_test.go"
+      ]
+    },
+    {
+      "id": "voice-opening-inbound-hold-07",
+      "suite": "voice_opening",
+      "diff": "M",
+      "title": "[voice-opening F12] inbound hold: answer timestamp at/after voice.inbound.answer_hold_ms and inside the budget+slack when tier 1 cannot be ready; tier-2 miss still answers on time and tier 1 plays with a clip id",
+      "paths": [
+        "internal/voice/manager.go",
+        "internal/daemon/voice_answer_hold.go",
+        "e2e/suites/voice_opening/inbound_hold_test.go"
       ]
     },
     {
