@@ -410,11 +410,23 @@ func (p *pipeline) haruEnqueueMic(chunk []byte) {
 // haruInjectStart ducks the window for a say entering playback (T3).
 // An open window (the attach-time duck) absorbs it — one window at a
 // time, the cap policy governs.
+//
+// STALE GUARD (bughunt 2026-11-30 A9): a clear landing between the
+// worker's dequeue-time generation check and this call retires the
+// stream (playbackStream's own gen gate is about to return false).
+// Ducking a dead generation orphans the window — no inject-end will
+// ever close it, so Haru stays muted until the cap policy fires, up to
+// 2.6 s AFTER the barge-in resume. dropQueued is set by clear()
+// together with the playGen bump and reset only by a FRESH say's
+// enqueue (enqueueSay) or the gen-matching branch of playbackStream,
+// so dropQueued=true at this exact point is a complete detector of the
+// retired-at-entry state: a stale inject must be a no-op.
 func (p *pipeline) haruInjectStart() {
 	p.playMu.Lock()
 	leg := p.haru
+	stale := p.dropQueued
 	p.playMu.Unlock()
-	if leg != nil {
+	if leg != nil && !stale {
 		leg.openDuck()
 	}
 }
