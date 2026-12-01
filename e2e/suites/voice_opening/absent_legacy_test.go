@@ -57,11 +57,70 @@ func TestOpeningAbsentLegacy(t *testing.T) {
 	}
 
 	// ---- 2. no opening machinery ran at all ----
-	if got := carrier.framesFor(ccid, `"clip_render"`); len(got) != 0 {
-		t.Errorf("absent config produced %d clip_render frame(s); want 0 (no lane pools, no opening prewarm): %v", len(got), got)
-	}
+	// The pre-existing filler-clip cache (plan 20261113) legitimately renders
+	// the configured LANE pools on every call; what absent opening/inbound
+	// config must not do is run the OPENING machinery. Replacement for the
+	// three "nothing at all" assertions this test was authored with:
+	//
+	//   a. no frame of any kind rides the reserved prewarm call id (CP6);
+	//   b. every clip_render is addressed to this call (no reserved id) and
+	//      every key it carries lands in the store, with at least one clip
+	//      proving the legacy lane pools still rendered (non-vacuous);
+	//   c. no stored clip carries a CP1 opening class or a CP6 ref — the
+	//      legacy pipeline render writes Class "" / Ref "" and nothing else;
+	//   d. every clip-bearing say names a key the store actually holds.
 	if got := carrier.framesFor("", `"call_id":"prewarm:`); len(got) != 0 {
 		t.Errorf("absent config produced %d prewarm-call-id frame(s); want 0: %v", len(got), got)
+	}
+	rendered := map[string]bool{}
+	// The planner's clip_render follows the keys line on the same setup; give
+	// it a bounded window before reading the wire (a missing frame here is
+	// the legacy lane baseline disappearing, which the check below reports).
+	renderDeadline := time.Now().Add(20 * time.Second)
+	for len(carrier.framesFor("", `"clip_render"`)) == 0 && time.Now().Before(renderDeadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	for _, ln := range carrier.framesFor("", `"clip_render"`) {
+		if !strings.Contains(ln, `"call_id":"`+ccid+`"`) {
+			t.Errorf("absent config emitted a clip_render for a call other than %s: %s", ccid, ln)
+		}
+		for key := range clipRenderKeys(ln) {
+			rendered[key] = true
+		}
+	}
+	have, _ := storedClipKeys(s)
+	if len(rendered) == 0 {
+		t.Errorf("absent config rendered NO legacy lane-pool clip; the filler-cache baseline this test is measured against is gone")
+	}
+	// Renders are concurrent with the wire; settle on the store before
+	// reading sidecars (a .pcm without its .json is a mid-Put entry).
+	waitStoreKeys(t, s, rendered, 30*time.Second, "legacy lane-pool clips settled in the store")
+	have, _ = storedClipKeys(s)
+	metaDeadline := time.Now().Add(15 * time.Second)
+	for {
+		ready := true
+		for key := range have {
+			if _, err := os.Stat(filepath.Join(clipsDir(s), key+".json")); err != nil {
+				ready = false
+			}
+		}
+		if ready || time.Now().After(metaDeadline) {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	for key := range have {
+		meta, ok := readClipMeta(t, s, key)
+		if !ok {
+			t.Errorf("stored clip %s has no meta sidecar", key[:12])
+			continue
+		}
+		if meta.Class != "" && meta.Class != "keyed" {
+			t.Errorf("absent config stored clip %s with CP1 class %q; only the legacy keyed default may appear", key[:12], meta.Class)
+		}
+		if meta.Ref != "" {
+			t.Errorf("absent config stored clip %s with CP6 ref %q; no prewarm render may have run", key[:12], meta.Ref)
+		}
 	}
 
 	// The first final is an ordinary turn. Evidence: the fake LLM is asked
@@ -72,20 +131,14 @@ func TestOpeningAbsentLegacy(t *testing.T) {
 		return s.Fake.RequestCount() > before
 	})
 
-	// ...and no say on that call carries a clip_id (legacy filler clips are
-	// lane-pool driven and no pools are configured here).
-	if got := carrier.framesFor(ccid, `"clip_id":"`); len(got) != 0 {
-		t.Errorf("absent config emitted %d clip-bearing say frame(s); want 0: %v", len(got), got)
-	}
-
-	// Nothing may have been rendered into the store.
-	if have, _ := storedClipKeys(s); len(have) != 0 {
-		t.Errorf("absent config wrote %d clip(s) into the store; want 0: %v", len(have), have)
-	}
-	if _, err := os.Stat(clipsDir(s)); err == nil {
-		entries, _ := os.ReadDir(clipsDir(s))
-		if len(entries) != 0 {
-			t.Errorf("voice_clips dir is non-empty with opening/inbound absent: %d entries", len(entries))
+	// ...and every clip-bearing say on that call names a key the legacy
+	// lane render actually put in the store (replacement for "no clip-bearing
+	// say at all": a clip_id is legal only when it is cache-backed).
+	have2, _ := storedClipKeys(s)
+	for _, ln := range carrier.framesFor(ccid, `"clip_id":"`) {
+		key := clipIDOf(ln)
+		if key == "" || !have2[key] {
+			t.Errorf("absent config emitted a say with a clip_id the store does not hold (%q): %s", key, ln)
 		}
 	}
 

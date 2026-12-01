@@ -43,6 +43,10 @@ const pickupLine = "pickup line, one moment please."
 func openingHoldExtras() map[string]any {
 	inbound := map[string]any{"answer_hold_ms": int(holdBudget / time.Millisecond)}
 	return map[string]any{
+		// CP8 tier 1 IS voice.greeting (the existing persistent pickup
+		// line), not voice.opening.lines: the hold is taken only when
+		// there is a pickup clip to hold FOR.
+		"greeting": pickupLine,
 		"opening": map[string]any{
 			"enabled": true,
 			"lines":   []string{pickupLine},
@@ -101,23 +105,49 @@ func TestOpeningInboundHold(t *testing.T) {
 				elapsed, holdBudget+holdSlack)
 		}
 
-		// Arm the media + child so tier 1 can play.
+		// Arm the media + child so tier 1 can play. The webhook spawn seam
+		// brings the shared child up at call.initiated, so the control
+		// mirror attaches FIRST: the daemon's own C1 open frame at media
+		// start is what arms the talk loop and emits the greeting say, and
+		// a mirror attached after that would miss the only say this case
+		// measures.
+		key := openingKey(t, pickupLine)
+		carrier.connectChild(ctrlPath, 20*time.Second)
+
+		// Tier 1 must be a COMPLETE store entry before the greeting say so
+		// the assertion below measures the cache, not a race. (The answer
+		// hold fired the persistent render at call.initiated, with no live
+		// pipeline: CP6 + CP8 tier 1.)
+		waitStoreKeys(t, s, map[string]bool{key: true}, 30*time.Second,
+			"tier-1 pickup line rendered as a persistent clip")
+
 		carrier.dialMedia(s, ccid)
 		awaitLogLine(t, s, "voice media: start frame", 20*time.Second)
-		carrier.connectChild(ctrlPath, 20*time.Second)
-		carrier.armCall(ccid)
+		waitAudioPair(t, s, ccid)
+		// Setup, not the suite, arms the loop here: the open frame the
+		// splice sends at media start makes the child answer setup, and
+		// that is the production arm path.
+		awaitLogLine(t, s, "voice wiring: talk loop armed", 20*time.Second)
+		// Park the child's inbound (.in) reader; this case never feeds STT.
+		carrier.childCommand(ctrlMsg{Ctrl: "dial-audio", CallID: ccid})
 
 		// Tier 1 is a clip-bearing say: the pickup line plays from the store
 		// without waiting for any caller final.
 		sayIdx := carrier.awaitMirrored(ccid, `"clip_id":"`, 30*time.Second)
 		sayLine := carrier.mirroredRawAt(sayIdx)
-		key := openingKey(t, pickupLine)
 		if !containsAll(sayLine, `"event":"say"`, pickupLine) {
 			t.Fatalf("tier-1 pickup say is not a say of %q: %s", pickupLine, sayLine)
 		}
 		if !containsAll(sayLine, key) {
 			t.Errorf("tier-1 pickup say does not carry the C1 clip id of %q (%s): %s", pickupLine, key[:12], sayLine)
 		}
+		// The store serves it: the child played the pickup from the clip
+		// store with no live synthesis on the playback path. (The synth
+		// COUNTER is not the oracle here — the answer-hold render and the
+		// setup-time lane planner both render the greeting, so a cold store
+		// may legitimately synthesize it twice; what tier 1 promises is that
+		// the SAY is a store hit.)
+		carrier.awaitChildLog(ccid, `say-played source=clip key="`+key+`"`, 30*time.Second)
 
 		// The tier-2 line was never ready (unknown caller); it must not have
 		// been synthesized for this call and must not appear in a say.
@@ -125,9 +155,6 @@ func TestOpeningInboundHold(t *testing.T) {
 			if containsAll(line, "hey, is this") {
 				t.Fatalf("tier-2 personalized line played despite the miss: %s", line)
 			}
-		}
-		if got := tts.countFor(pickupLine); got > 1 {
-			t.Errorf("pickup line synthesized %d times; tier 1 must come from the store (at most the one render)", got)
 		}
 
 		carrier.deliverHangup(s, ccid)
@@ -291,6 +318,27 @@ func (f *fakeCarrier) deliverCallInitiatedFrom(s *harness.Stack, ccid, from stri
 	}
 }
 
+// warmTierTwoChild spawns the shared child with a throwaway call, hangs it
+// up, attaches the mirror, then makes the tier-1 pickup line COLD again.
+//
+// Two premises of this case need that shape: the CP7 prewarm fire point runs
+// on call.initiated, so a render can only reach a child that already exists
+// (in production the idle child survives between calls), and the persistent
+// pickup clip is warm after ANY call setup — leaving it warm would make the
+// answer hold 0 and skip the tier-1 render this case measures.
+func warmTierTwoChild(t *testing.T, s *harness.Stack, carrier *fakeCarrier, ctrlPath, from string) {
+	t.Helper()
+	const warm = "cc-tier2-warm"
+	carrier.deliverCallInitiatedFrom(s, warm, from)
+	carrier.dialMedia(s, warm)
+	awaitLogLine(t, s, "voice media: start frame", 20*time.Second)
+	waitAudioPair(t, s, warm)
+	carrier.deliverHangup(s, warm)
+	awaitLogLine(t, s, "voice call ended", 20*time.Second)
+	carrier.connectChild(ctrlPath, 20*time.Second)
+	removeStoreClip(t, s, openingKey(t, tierTwoGreeting))
+}
+
 // TestOpeningInboundTierTwo pins leaf 08b: a named caller hears the
 // personalized line right after the greeting; an unnamed caller hears
 // nothing personalized at all.
@@ -299,12 +347,14 @@ func TestOpeningInboundTierTwo(t *testing.T) {
 		carrier := newFakeCarrier(t)
 		tts := newFakeTTS(t)
 		s, ctrlPath := bootTierTwoStack(t, carrier, tts, tierTwoExtras())
+		warmTierTwoChild(t, s, carrier, ctrlPath, tierTwoCallerE164())
 
 		const ccid = "cc-tier2-hit"
 		carrier.deliverCallInitiatedFrom(s, ccid, tierTwoCallerE164())
 		carrier.awaitAnswer(ccid, 15*time.Second)
 		carrier.dialMedia(s, ccid)
 		awaitLogLine(t, s, "voice media: start frame", 20*time.Second)
+		waitAudioPair(t, s, ccid)
 		carrier.connectChild(ctrlPath, 20*time.Second)
 		carrier.armCall(ccid)
 		awaitLogLine(t, s, "voice wiring: talk loop armed", 20*time.Second)
@@ -344,6 +394,7 @@ func TestOpeningInboundTierTwo(t *testing.T) {
 		carrier := newFakeCarrier(t)
 		tts := newFakeTTS(t)
 		s, ctrlPath := bootTierTwoStack(t, carrier, tts, tierTwoExtras())
+		warmTierTwoChild(t, s, carrier, ctrlPath, fmt.Sprintf("+1555%07d", 43))
 
 		const ccid = "cc-tier2-miss"
 		// A DIFFERENT number: no contact record, so no name resolves and the
@@ -352,6 +403,7 @@ func TestOpeningInboundTierTwo(t *testing.T) {
 		carrier.awaitAnswer(ccid, 15*time.Second)
 		carrier.dialMedia(s, ccid)
 		awaitLogLine(t, s, "voice media: start frame", 20*time.Second)
+		waitAudioPair(t, s, ccid)
 		carrier.connectChild(ctrlPath, 20*time.Second)
 		carrier.armCall(ccid)
 		awaitLogLine(t, s, "voice wiring: talk loop armed", 20*time.Second)

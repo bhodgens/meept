@@ -55,12 +55,6 @@ func (w *VoiceWiring) answerHold(_ context.Context, ev telnyx.CallEvent) time.Du
 		w.inboundHoldLog(0, "off")
 		return 0
 	}
-	greeting := strings.TrimSpace(vcfg.GreetingLine)
-	if greeting == "" {
-		// No pickup line: nothing to wait for.
-		w.inboundHoldLog(0, "ready")
-		return 0
-	}
 	id := ResolveTTSIdentity(vcfg, employee, voice.LegPhone, w.ttsRefHash(vcfg))
 	if !id.Complete() {
 		// No clip identity: the pickup cannot come from the store, so a hold
@@ -68,11 +62,26 @@ func (w *VoiceWiring) answerHold(_ context.Context, ev telnyx.CallEvent) time.Du
 		w.inboundHoldLog(0, "off")
 		return 0
 	}
+	greeting := strings.TrimSpace(vcfg.GreetingLine)
+	if greeting == "" {
+		// No pickup line to wait for — but the OPENING lane still renders
+		// before the answer (CP7 fire point: PrewarmAsync on call.initiated
+		// whenever answer_hold_ms > 0).
+		w.fireOpeningPrewarm(employee)
+		w.fireTierTwoAsync(vcfg, employee, ev)
+		w.inboundHoldLog(0, "ready")
+		return 0
+	}
 	budget := time.Duration(budgetMs) * time.Millisecond
 	key := clipstore.ClipKey(greeting, id.Vendor, id.Model, id.Voice, id.RefHash)
 	if w.prewarmHas(key) {
 		// Tier 1 present: answer now. Still fire tier 2 — it plays as line
 		// 2 only if its clip is ready at answer time, and never delays us.
+		// The opening-pool render fires unconditionally: tier 1 is the
+		// PERSISTENT pickup clip, so it is warm after the first call, and
+		// gating the whole CP7 fire point on it would leave CP3's branch
+		// pools never pre-rendered on inbound calls.
+		w.fireOpeningPrewarm(employee)
 		w.fireTierTwoAsync(vcfg, employee, ev)
 		w.inboundHoldLog(0, "ready")
 		return 0
@@ -86,6 +95,18 @@ func (w *VoiceWiring) answerHold(_ context.Context, ev telnyx.CallEvent) time.Du
 	w.fireTierTwoAsync(vcfg, employee, ev)
 	w.inboundHoldLog(budgetMs, "budget")
 	return budget
+}
+
+// fireOpeningPrewarm fires the CP7 inbound prewarm fire point for the
+// configured OPENING lane (voice.opening.lines + branches, or a compose when
+// generate is on). No Lines: the request renders exactly what the config
+// authored, so the pool CP3 later says comes from the store. Fire-and-forget
+// and nil-safe; a disabled lane renders nothing (PrewarmAsync gates it).
+func (w *VoiceWiring) fireOpeningPrewarm(employee string) {
+	if w == nil || employee == "" {
+		return
+	}
+	w.PrewarmAsync(context.Background(), PrewarmRequest{EmployeeID: employee})
 }
 
 // fireTierTwoAsync fires the best-effort personalized prewarm when

@@ -92,6 +92,11 @@ type keysWire struct {
 	TTSModel   string `json:"tts_model"`
 	TTSBaseURL string `json:"tts_base_url"`
 	TTSVoice   string `json:"tts_voice"`
+	// CP6 prewarm selectors. The daemon ships them only on the reserved
+	// prewarm call id's keys line; the render lane reads them.
+	ClipClass         string `json:"clip_class,omitempty"`
+	ClipSweepMaxKeyed int    `json:"clip_sweep_max_keyed,omitempty"`
+	ClipSweepTTLMin   int    `json:"clip_sweep_ttl_min,omitempty"`
 }
 
 // clipRenderWire mirrors the C3 clip_render line: {"event":
@@ -125,6 +130,14 @@ type child struct {
 	store    *clipstore.Store
 
 	calls map[string]*callState
+
+	// Prewarm render lane (CP6), CONNECTION scoped like the real child
+	// (internal/voicechild/prewarmKeysFor): the daemon ships a keys line
+	// addressed to the reserved prewarm call id, then clip_render frames
+	// under that id, with no live call pipeline anywhere.
+	prewarmIdent keysWire
+	prewarmTTS   voicechild.TTSProvider
+	prewarmSeen  bool
 }
 
 func (c *child) toCtrl(m ctrlMsg) {
@@ -227,7 +240,11 @@ func (c *child) handleLine(line string) {
 	case "clip_render":
 		var r clipRenderWire
 		if err := json.Unmarshal([]byte(line), &r); err == nil {
-			go c.handleClipRender(r)
+			if strings.HasPrefix(r.CallID, voicechild.PrewarmCallIDPrefix) {
+				go c.handlePrewarmRender(r)
+			} else {
+				go c.handleClipRender(r)
+			}
 		}
 	case "say":
 		var f voiceframe.Frame
@@ -260,7 +277,33 @@ func (c *child) handleLine(line string) {
 // handleKeys constructs the call's REAL TTS adapter from the keys line
 // (same C3 dispatch cmd/meept-voice installs) and stores the identity
 // selectors for render meta.
+//
+// A keys line addressed to the reserved prewarm call id (CP6) arms the
+// CONNECTION-scoped render lane instead: there is no pipeline for that id,
+// and the very next clip_render under the same id must render with exactly
+// this identity (internal/voicechild/prewarmKeysFor).
 func (c *child) handleKeys(k keysWire) {
+	if strings.HasPrefix(k.CallID, voicechild.PrewarmCallIDPrefix) {
+		tts, err := providers.NewTTS(voicechild.ProviderConfig{
+			Vendor:     k.TTSVendor,
+			Model:      k.TTSModel,
+			BaseURL:    k.TTSBaseURL,
+			Voice:      k.TTSVoice,
+			SampleRate: 16000,
+		}, k.TTSKey)
+		if err != nil {
+			c.logf(k.CallID, "clipchild prewarm tts construct failed: %v", err)
+			return
+		}
+		k.STTKey, k.TTSKey = "", ""
+		c.mu.Lock()
+		c.prewarmTTS = tts
+		c.prewarmIdent = k
+		c.prewarmSeen = true
+		c.mu.Unlock()
+		c.logf(k.CallID, "clipchild prewarm tts constructed vendor=%s class=%q", k.TTSVendor, k.ClipClass)
+		return
+	}
 	st := c.call(k.CallID)
 	tts, err := providers.NewTTS(voicechild.ProviderConfig{
 		Vendor:     k.TTSVendor,
@@ -385,13 +428,11 @@ func (c *child) handleClipRender(r clipRenderWire) {
 		c.mu.Unlock()
 		ok := false
 		if tts != nil {
-			pcm, err := tts.Speak(context.Background(), spec.Text)
+			buf, err := speakAll(tts, spec.Text)
 			if err != nil {
 				c.logf(r.CallID, "clipchild render speak failed key=%s: %v", spec.Key, err)
 			} else {
-				buf, rerr := io.ReadAll(pcm)
-				noteErr("read sink close:", pcm.Close())
-				rerr = firstErr(rerr, c.store.Put(spec.Key, clipstore.Meta{
+				rerr := c.store.Put(spec.Key, clipstore.Meta{
 					Key:        spec.Key,
 					Text:       spec.Text,
 					Vendor:     ident.TTSVendor,
@@ -400,7 +441,7 @@ func (c *child) handleClipRender(r clipRenderWire) {
 					SampleRate: 16000,
 					Bytes:      int64(len(buf)),
 					CreatedAt:  time.Now().UTC(),
-				}, strings.NewReader(string(buf))))
+				}, strings.NewReader(string(buf)))
 				if rerr == nil {
 					ok = true
 					c.logf(r.CallID, "clipchild rendered key=%s bytes=%d", spec.Key, len(buf))
@@ -416,6 +457,90 @@ func (c *child) handleClipRender(r clipRenderWire) {
 			c.logf(r.CallID, "clipchild clip_ready send: %v", err)
 		}
 	}
+}
+
+// handlePrewarmRender is the CP6 render lane for the reserved call id: NO
+// pipeline, NO audio socket, NO say path. A store hit answers clip_ready
+// true with zero synthesis and a Touch (CP1 LRU); a miss synthesises
+// through the identity the prewarm keys line armed, Puts the clip with
+// Meta.Class = the keys-line class and Meta.Ref = the call-id suffix (the
+// employee id), then answers clip_ready echoing the SAME call id. Every
+// failure answers ok:false and writes nothing — the daemon treats that as
+// not-ready and never waits (CP6 degradation).
+func (c *child) handlePrewarmRender(r clipRenderWire) {
+	ref := strings.TrimPrefix(r.CallID, voicechild.PrewarmCallIDPrefix)
+	c.mu.Lock()
+	tts := c.prewarmTTS
+	ident := c.prewarmIdent
+	seen := c.prewarmSeen
+	c.mu.Unlock()
+	if !seen {
+		c.logf(r.CallID, "clipchild prewarm render before keys line")
+	}
+	class := clipstore.Meta{Class: ident.ClipClass}.EffectiveClass()
+	for _, spec := range r.Clips {
+		ok := false
+		switch {
+		case spec.Key == "":
+			c.logf(r.CallID, "clipchild prewarm render entry with empty key")
+		case c.store.Has(spec.Key):
+			noteErr("prewarm touch:", c.store.Touch(spec.Key))
+			c.logf(r.CallID, "clipchild render-skip key=%s", spec.Key)
+			ok = true
+		case tts == nil || !seen:
+			// Warned above; the clip_ready echo still fires per key.
+		default:
+			buf, err := speakAll(tts, spec.Text)
+			if err != nil {
+				c.logf(r.CallID, "clipchild prewarm render speak failed key=%s: %v", spec.Key, err)
+				break
+			}
+			rerr := c.store.Put(spec.Key, clipstore.Meta{
+				Key:        spec.Key,
+				Text:       spec.Text,
+				Vendor:     ident.TTSVendor,
+				Model:      ident.TTSModel,
+				Voice:      ident.TTSVoice,
+				SampleRate: 16000,
+				Bytes:      int64(len(buf)),
+				Class:      class,
+				Ref:        ref,
+				CreatedAt:  time.Now().UTC(),
+			}, strings.NewReader(string(buf)))
+			if rerr == nil {
+				ok = true
+				c.logf(r.CallID, "clipchild prewarm rendered key=%s bytes=%d class=%s", spec.Key, len(buf), class)
+			} else {
+				c.logf(r.CallID, "clipchild prewarm store failed key=%s: %v", spec.Key, rerr)
+			}
+		}
+		// C3: one clip_ready per key, echoing the RECEIVED call id.
+		if err := c.sendFrame(map[string]any{
+			"event": "clip_ready", "call_id": r.CallID, "key": spec.Key, "ok": ok,
+		}); err != nil {
+			c.logf(r.CallID, "clipchild prewarm clip_ready send: %v", err)
+		}
+	}
+}
+
+// speakAll synthesises one line and drains it. A failed drain is retried
+// ONCE so a transport hiccup in the stand-in endpoint is never mistaken for
+// a render-lane failure; a second failure is a real failure.
+func speakAll(tts voicechild.TTSProvider, text string) ([]byte, error) {
+	var lastErr error
+	for attempt := 0; attempt < 2; attempt++ {
+		pcm, err := tts.Speak(context.Background(), text)
+		if err != nil {
+			return nil, err
+		}
+		buf, rerr := io.ReadAll(pcm)
+		noteErr("sink close:", pcm.Close())
+		if rerr == nil {
+			return buf, nil
+		}
+		lastErr = rerr
+	}
+	return nil, lastErr
 }
 
 func firstErr(a, b error) error {

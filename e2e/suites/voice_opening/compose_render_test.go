@@ -78,11 +78,22 @@ func TestOpeningComposeRender(t *testing.T) {
 	}
 	waitStoreKeys(t, s, want, 60*time.Second, "composed opening lines rendered into the store")
 
-	// 1. One clip per returned line, no extras, class + ref as configured.
+	// 1. One clip per returned line, no extras among the OPENING renders.
+	// The store legitimately also holds the pre-existing lane-pool filler
+	// clips (plan 20261113); what must not appear is an opening render for
+	// a line the composer never returned — measured by the CP1 class / CP6
+	// ref the prewarm lane stamps, which the legacy pipeline never writes.
 	have, _ := storedClipKeys(s)
 	for key := range have {
-		if !want[key] {
-			t.Errorf("store carries an unexpected clip %s; the composer returned three lines and nothing else should render", key[:12])
+		if want[key] {
+			continue
+		}
+		meta, ok := readClipMeta(t, s, key)
+		if !ok {
+			continue // legacy entry without a sidecar: not an opening render
+		}
+		if meta.Class == "ephemeral" || meta.Class == "persistent" || meta.Ref != "" {
+			t.Errorf("store carries an opening-rendered clip %s (%q/%q) the composer never returned; %v", key[:12], meta.Class, meta.Ref, want)
 		}
 	}
 	// 2. Meta carries the CP1 class the config asked for and the employee id
@@ -116,20 +127,44 @@ func TestOpeningComposeRender(t *testing.T) {
 	const ccid2 = "cc-compose-2"
 	attachCall(t, s, carrier, ccid2)
 
-	// Positive edge for "the render pass ran": the child answers a prewarm
-	// clip_render with render-skip for keys already in the store.
+	// Positive edge for "the prewarm pass ran on the second call": the
+	// reserved-id keys line is shipped again (whether or not any clip needs
+	// re-rendering), and the TTS counter below proves nothing re-synthesized.
+	// Waiting on a literal "render-skip" log would make this depend on
+	// whether the daemon diffed every key out before sending.
 	prewarmID := voice.PrewarmCallIDPrefix + "voice-fixture-employee"
-	carrier.awaitChildLog(prewarmID, "render-skip", 30*time.Second)
+	deadline := time.Now().Add(30 * time.Second)
+	for time.Now().Before(deadline) {
+		if len(carrier.framesFor(prewarmID, `"event":"keys"`)) >= 2 {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if got := len(carrier.framesFor(prewarmID, `"event":"keys"`)); got < 2 {
+		t.Fatalf("second call shipped %d prewarm keys line(s) for %s, want at least 2 (the CP7 fire point must run on every inbound call.initiated)", got, prewarmID)
+	}
 
 	for _, line := range composedLines {
 		if got := tts.countFor(line); got != 1 {
 			t.Errorf("after the second call, tts requests for %q = %d, want 1 — the repeat opening must be served from the store (R8)", line, got)
 		}
 	}
+	// A store hit must not write NEW opening-clip identities. The store also
+	// holds the pre-existing lane-pool filler clips, so the comparison is over
+	// opening renders (CP1 class / CP6 ref), not raw file count.
 	have2, _ := storedClipKeys(s)
-	if len(have2) != len(want) {
-		t.Errorf("store grew to %d clips from %d composed lines after the second call; a store hit must not write new clip identities: %v",
-			len(have2), len(want), have2)
+	opening := 0
+	for key := range have2 {
+		if want[key] {
+			opening++
+			continue
+		}
+		if meta, ok := readClipMeta(t, s, key); ok && (meta.Class == "ephemeral" || meta.Ref != "") {
+			t.Errorf("second call wrote a new opening clip %s (%q/%q); a store hit must not create clip identities", key[:12], meta.Class, meta.Ref)
+		}
+	}
+	if opening != len(want) {
+		t.Errorf("store carries %d of the %d composed opening clips after the second call: %v", opening, len(want), have2)
 	}
 
 	carrier.deliverHangup(s, ccid2)
