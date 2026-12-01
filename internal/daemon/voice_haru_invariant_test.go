@@ -358,3 +358,48 @@ func TestHaruCardBlob(t *testing.T) {
 		}
 	})
 }
+
+// TestRouteFrameHaruKindsReachRing (H7, the daemon wiring half): a C1
+// frame whose event value is one of the seven name-only haru telemetry
+// kinds appends to the operator ring VERBATIM (kind = event value,
+// reason = the frame's Reason) - the classification routeFrame performs
+// so the TUI/GUI/CLI renderer family has a haru row to render. Red-proof:
+// removing the routeFrame haru case leaves the ring empty and this fails.
+// The emitters are child-side (haru_leg.go, another owner); this pins the
+// daemon-side classification only.
+func TestRouteFrameHaruKindsReachRing(t *testing.T) {
+	w, _ := newVoiceWiringForTest(t)
+	w.callEvents = voice.NewTelemetryRing(16, 4)
+	const ccid = "cc-haru-ring"
+	for _, kind := range []string{
+		"haru_leg_attached", "haru_duck_start", "haru_duck_end",
+		"haru_inject_done", "haru_duck_cap_reengaged",
+		"haru_resume", "haru_pool_unavailable",
+	} {
+		w.routeFrame(voice.Frame{CallID: ccid, Event: kind, Reason: "barge-in clear"})
+	}
+	evs, _, _, found := w.callEvents.Since(ccid, 0, 0)
+	if !found {
+		t.Fatal("haru ring never created - routeFrame did not classify any haru kind")
+	}
+	if len(evs) != 7 {
+		t.Fatalf("ring holds %d events, want 7 (one per haru kind): %+v", len(evs), evs)
+	}
+	for i, want := range []string{
+		"haru_leg_attached", "haru_duck_start", "haru_duck_end",
+		"haru_inject_done", "haru_duck_cap_reengaged",
+		"haru_resume", "haru_pool_unavailable",
+	} {
+		if evs[i].Kind != want {
+			t.Errorf("ring[%d].kind = %q, want %q (verbatim kind, never renamed)", i, evs[i].Kind, want)
+		}
+		if evs[i].Reason != "barge-in clear" {
+			t.Errorf("ring[%d].reason = %q, want the frame Reason carried verbatim (C4: names only)", i, evs[i].Reason)
+		}
+	}
+	// Negative: a lookalike kind that no emitter owns must NOT classify.
+	w.routeFrame(voice.Frame{CallID: ccid, Event: "haru_leg_attached_evil"})
+	if evs, _, _, _ = w.callEvents.Since(ccid, 0, 0); len(evs) != 7 {
+		t.Fatalf("lookalike kind classified: ring = %d events, want 7", len(evs))
+	}
+}

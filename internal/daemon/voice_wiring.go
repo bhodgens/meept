@@ -1330,6 +1330,24 @@ func (w *VoiceWiring) routeFrame(f voice.Frame) {
 			Kind:   "clip_ready",
 			Reason: f.Key,
 		})
+	case "haru_leg_attached", "haru_duck_start", "haru_duck_end",
+		"haru_inject_done", "haru_duck_cap_reengaged", "haru_resume",
+		"haru_pool_unavailable":
+		// Haru leg telemetry (plan 20261129-haru-voice-leg CH5; bughunt
+		// 2026-11-30 H7 wiring half): the child emits the name-only
+		// haru kinds as C1 frames - the event value IS the kind, and
+		// the close reason (haru_resume only) rides the frame's Reason.
+		// C4 discipline: names only, never text/paths/card material, so
+		// both fields append to the operator ring verbatim. The frame
+		// is CONSUMED here (the talk loop has no haru branch and must
+		// never gain one - the leg's control plane lives child-side).
+		// The renderer labels live in internal/tui/haru_status.go +
+		// the Dart voiceEventLine mirror (parity-pinned); this site
+		// only classifies.
+		w.callEvents.Append(f.CallID, voice.EventInput{
+			Kind:   f.Event,
+			Reason: f.Reason,
+		})
 	case voice.EventPlayed:
 		// Child -> daemon end-of-turn AUDIO marker (turn-final drain fix):
 		// the final byte of a last:true say stream left the child's .out

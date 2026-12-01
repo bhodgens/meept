@@ -980,3 +980,39 @@ func TestSetupLiveSpeakerSymlinkedTeeLeafRefused(t *testing.T) {
 		})
 	}
 }
+
+// TestVoiceEventRenderHaruBranch (H7/D-8, CLI half of the 3-way parity):
+// voiceEventRender renders every haru telemetry kind with the lowercase
+// label the TUI (internal/tui/haru_status.go) and the Dart GUI
+// (voice_service.dart voiceEventLine) pin - the CLI branch closes the
+// parity break where the CLI printed the raw kind while the other two
+// surfaces rendered labels. Red-proof: deleting the haru cases in
+// voiceEventRender drops every row to the raw-kind fallback and this REDs.
+func TestVoiceEventRenderHaruBranch(t *testing.T) {
+	cases := []struct {
+		ev   voiceEventRow
+		want string
+	}{
+		{voiceEventRow{Kind: "haru_leg_attached", At: "2026-11-30T10:00:01Z"},
+			"10:00:01 haru: leg attached"},
+		{voiceEventRow{Kind: "haru_duck_start", At: "2026-11-30T10:00:02Z"},
+			"10:00:02 haru: duck start (employee speaking)"},
+		{voiceEventRow{Kind: "haru_duck_end", At: "2026-11-30T10:00:03Z"},
+			"10:00:03 haru: duck end"},
+		{voiceEventRow{Kind: "haru_inject_done", At: "2026-11-30T10:00:04Z"},
+			"10:00:04 haru: inject done"},
+		{voiceEventRow{Kind: "haru_duck_cap_reengaged", At: "2026-11-30T10:00:05Z"},
+			"10:00:05 haru: duck cap hit, haru re-engaged"},
+		{voiceEventRow{Kind: "haru_resume", At: "2026-11-30T10:00:06Z", Reason: "Barge-in Clear"},
+			"10:00:06 haru: resumed (barge-in clear)"},
+		{voiceEventRow{Kind: "haru_resume", At: "2026-11-30T10:00:06Z"},
+			"10:00:06 haru: resumed"},
+		{voiceEventRow{Kind: "haru_pool_unavailable", At: "2026-11-30T10:00:07Z"},
+			"10:00:07 haru: pool unavailable, call continues on cascade leg"},
+	}
+	for _, c := range cases {
+		if got := voiceEventRender(c.ev); got != c.want {
+			t.Errorf("voiceEventRender(%s) = %q, want %q (haru CLI branch, lowercase rule)", c.ev.Kind, got, c.want)
+		}
+	}
+}
