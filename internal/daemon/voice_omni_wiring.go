@@ -22,17 +22,22 @@ package daemon
 //     route (handoff iv): one dispatch through the daemon's existing
 //     tool registry with the caller/employee context stamps the text
 //     lane's turn ctx carries, result JSON as the tool_response payload.
-//   - omniDedupeSink + omniSuppressionRunner: handoff (i), the
-//     assistant-row dedupe. Binding.RunTurn appends BOTH its rows
-//     (user + assistant, source omni-injected per 04/01) AND the loop
-//     appends the same rows through the turn-transcript registry (the
-//     gate's T3/T7 contract, frozen). RULING: the loop's registry rows
-//     are the C-O9 rows of record; the wiring suppresses the binding's
-//     rows for the exact window a director turn is inside RunTurn (the
-//     loop's user row precedes the runner; the inject/stale assistant
-//     rows follow its return — defect-B ordering and the A8 stale-row
-//     contract are preserved by construction). Cascade calls never
-//     register the suppressor: byte-identical.
+//
+// TRANSCRIPT ROWS (H15, bughunt 2026-11-30): ONE writer per row per
+// turn. The binding's RunTurn rows are the transcript home per the
+// AGENTS.md contract ("Run turn rows are their transcript home, so an
+// answer is never double-rowed"): Binding.RunTurn appends the user row
+// before the LLM step and the assistant row after it (source stamped
+// per call via RegisterRunTurnSource - omni-injected on omni legs,
+// cascade on cascade legs). The former omniDedupeSink +
+// omniSuppressionRunner suppression machinery was retired by 624d9d372
+// with nothing replacing it, and the loop-side duplicate row appends
+// (the dispatch-time user row + the per-sentence assistant rows in
+// playVerdict's omni branch) were removed in the same fix - the
+// NATIVE-router branch keeps its user row (the sole writer: no turn
+// runs, so Binding.RunTurn never fires for it). The dead
+// omniBindingSuppress/omniDedupeMu/dropOmniDedupe fields below have no
+// writer and are slated for removal.
 //
 // Privacy: no user text and no tool args in any log line here (C4/T9).
 
