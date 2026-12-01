@@ -120,9 +120,11 @@ func newFakeTTS(t *testing.T) *fakeTTS {
 				flusher.Flush()
 			}
 		}
-		if pcmStream {
-			_, _ = w.Write([]byte{0, 0, 0, 0}) //nolint:errcheck // test sink
-		}
+		// NOTE: no zero-length terminator frame. The reader accepts a clean
+		// end at a frame boundary, and a 4-byte terminator can be split
+		// across the resampler's final short reads — which the reader (by
+		// design) reports as a truncated header. Ending the body at the
+		// frame boundary is the shape that survives every read size.
 	}
 	mux.HandleFunc("/v1/audio/speech", func(w http.ResponseWriter, r *http.Request) {
 		synth(w, r, false)
@@ -592,6 +594,41 @@ func (f *fakeCarrier) framesFor(ccid, substr string) []string {
 	return out
 }
 
+// awaitChildLogAny polls the child's log lines for ccid until one contains
+// ANY of substrings (the CP6 render lane legitimately either renders a miss
+// or skips a hit depending on store state; both prove it consumed the frame).
+func (f *fakeCarrier) awaitChildLogAny(ccid string, within time.Duration, substrings ...string) string {
+	f.t.Helper()
+	deadline := time.Now().Add(within)
+	for time.Now().Before(deadline) {
+		f.childMu.Lock()
+		for _, m := range f.childLogs {
+			if m.CallID != ccid {
+				continue
+			}
+			for _, sub := range substrings {
+				if strings.Contains(m.Text, sub) {
+					txt := m.Text
+					f.childMu.Unlock()
+					return txt
+				}
+			}
+		}
+		f.childMu.Unlock()
+		time.Sleep(20 * time.Millisecond)
+	}
+	f.childMu.Lock()
+	var logs strings.Builder
+	for _, m := range f.childLogs {
+		logs.WriteString(m.CallID + " " + m.Text)
+		logs.WriteString("\n")
+	}
+	f.childMu.Unlock()
+	f.t.Fatalf("clipchild logs for %s never showed any of %v within %s; logs:\n%s\nframes:\n%s",
+		ccid, substrings, within, logs.String(), f.dumpFrames(""))
+	return ""
+}
+
 // awaitChildLog polls the child's log lines until one for ccid contains
 // substr; returns the log text.
 func (f *fakeCarrier) awaitChildLog(ccid, substr string, within time.Duration) string {
@@ -750,12 +787,14 @@ func prewarmCall(t *testing.T, s *harness.Stack, carrier *fakeCarrier, ctrlPath,
 	carrier.deliverCallInitiated(s, warmCcid, "incoming")
 	carrier.dialMedia(s, warmCcid)
 	awaitLogLine(t, s, "voice media: start frame", 20*time.Second)
+	waitAudioPair(t, s, warmCcid)
 	carrier.deliverHangup(s, warmCcid)
 	awaitLogLine(t, s, "voice call ended", 20*time.Second)
 	carrier.connectChild(ctrlPath, 20*time.Second)
 	carrier.deliverCallInitiated(s, ccid, "incoming")
 	carrier.dialMedia(s, ccid)
 	awaitLogLine(t, s, "voice media: start frame", 20*time.Second)
+	waitAudioPair(t, s, ccid)
 	carrier.armCall(ccid)
 	awaitLogLine(t, s, "voice wiring: talk loop armed", 20*time.Second)
 }
@@ -766,6 +805,7 @@ func attachCall(t *testing.T, s *harness.Stack, carrier *fakeCarrier, ccid strin
 	carrier.deliverCallInitiated(s, ccid, "incoming")
 	carrier.dialMedia(s, ccid)
 	awaitLogLine(t, s, "voice media: start frame", 20*time.Second)
+	waitAudioPair(t, s, ccid)
 	carrier.armCall(ccid)
 	awaitLogLine(t, s, "voice wiring: talk loop armed", 20*time.Second)
 }
@@ -816,7 +856,60 @@ func readClipMeta(t *testing.T, s *harness.Stack, key string) (clipMeta, bool) {
 	return m, true
 }
 
-// waitStoreKeys waits until every wanted key has a .pcm in the store.
+// clipRenderKeys decodes the {key,text} specs out of one mirrored
+// clip_render wire line (the child mirrors the RAW line, so this reads the
+// exact C3 shape the daemon emitted).
+func clipRenderKeys(line string) map[string]bool {
+	var probe struct {
+		Event string `json:"event"`
+		Clips []struct {
+			Key  string `json:"key"`
+			Text string `json:"text"`
+		} `json:"clips"`
+	}
+	out := map[string]bool{}
+	if err := json.Unmarshal([]byte(line), &probe); err != nil {
+		return out
+	}
+	for _, c := range probe.Clips {
+		if c.Key != "" {
+			out[c.Key] = true
+		}
+	}
+	return out
+}
+
+// clipIDOf returns the clip_id of one mirrored say line ("" when absent).
+func clipIDOf(line string) string {
+	var probe struct {
+		ClipID string `json:"clip_id"`
+	}
+	if err := json.Unmarshal([]byte(line), &probe); err != nil {
+		return ""
+	}
+	return probe.ClipID
+}
+
+// removeStoreClip drops a clip entry (PCM + meta) from the scratch store, so
+// a scenario can present a COLD tier-1 pickup line on a call whose shared
+// child is already warm. Test-side store surgery only: the same files the
+// daemon's prewarmHas and the child's store.Has read.
+func removeStoreClip(t *testing.T, s *harness.Stack, key string) {
+	t.Helper()
+	for _, ext := range []string{".pcm", ".json"} {
+		path := filepath.Join(clipsDir(s), key+ext)
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			t.Fatalf("remove store clip %s: %v", key[:12]+ext, err)
+		}
+	}
+}
+
+// waitStoreKeys waits until every wanted key is a COMPLETE store entry: the
+// pcm AND its meta sidecar both on disk. The pcm alone is not the readiness
+// signal — clipstore.Put renames the pcm into place and writes the meta
+// after it, so a pcm-only wait can observe a half-written clip whose Has()
+// is still false; a say racing that window would live-synthesize instead of
+// playing from the cache.
 func waitStoreKeys(t *testing.T, s *harness.Stack, want map[string]bool, within time.Duration, what string) {
 	t.Helper()
 	deadline := time.Now().Add(within)
@@ -825,7 +918,7 @@ func waitStoreKeys(t *testing.T, s *harness.Stack, want map[string]bool, within 
 		have, _ = storedClipKeys(s)
 		ok := true
 		for k := range want {
-			if !have[k] {
+			if !have[k] || !clipSettled(s, k) {
 				ok = false
 				break
 			}
@@ -837,12 +930,52 @@ func waitStoreKeys(t *testing.T, s *harness.Stack, want map[string]bool, within 
 	}
 	missing := make([]string, 0, len(want))
 	for k := range want {
-		if !have[k] {
+		if !have[k] || !clipSettled(s, k) {
 			missing = append(missing, k[:12])
 		}
 	}
-	t.Fatalf("%s: %d clip(s) never reached the store within %s (missing: %s); store: %v",
-		what, len(missing), within, strings.Join(missing, ","), have)
+	t.Fatalf("%s: %d clip(s) never settled in the store within %s (missing: %s); store: %v",
+		what, len(missing), within, strings.Join(missing, ", "), have)
+}
+
+// clipSettled reports whether the store holds BOTH files of key's entry.
+func clipSettled(s *harness.Stack, key string) bool {
+	for _, ext := range []string{".pcm", ".json"} {
+		if _, err := os.Stat(filepath.Join(clipsDir(s), key+ext)); err != nil {
+			return false
+		}
+	}
+	return true
+}
+
+// voiceSockDir is the C2 per-call audio pair dir under the stack's MEEPT_HOME.
+func voiceSockDir(s *harness.Stack) string {
+	return filepath.Join(s.MeeptHome, "voice", "sock")
+}
+
+// waitAudioPair blocks until the daemon has created ccid's <ccid>.in/.out
+// listeners. The media route logs "start frame" BEFORE the splice creates
+// the pair, so that log is not a readiness signal: a suite that arms the
+// child (ctrl setup + dial-audio, which dials .out) on it races the
+// listener and the child drops the call's first says as "no audio out".
+func waitAudioPair(t *testing.T, s *harness.Stack, ccid string) {
+	t.Helper()
+	deadline := time.Now().Add(20 * time.Second)
+	for time.Now().Before(deadline) {
+		inOK := fileExists(filepath.Join(voiceSockDir(s), ccid+".in"))
+		outOK := fileExists(filepath.Join(voiceSockDir(s), ccid+".out"))
+		if inOK && outOK {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("audio pair for %s never appeared under %s within 20s; daemon tail:\n%s",
+		ccid, voiceSockDir(s), s.Daemon.LogTail())
+}
+
+func fileExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
 }
 
 func insecureClient() *http.Client {

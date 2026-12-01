@@ -56,23 +56,28 @@ func TestOpeningBranch(t *testing.T) {
 	before := s.Fake.RequestCount()
 	carrier.childPrompt(ccid, "yes")
 
-	sayIdx := carrier.awaitMirrored(ccid, `"clip_id":"`, 30*time.Second)
+	// The fillers precede the opening branch on the same final (the filler
+	// say is lane-pool driven and legal), so the branch say is selected by
+	// its C1 key, not by "the first clip-bearing line".
+	sayIdx := carrier.awaitMirrored(ccid, `"clip_id":"`+branchKey+`"`, 30*time.Second)
 	sayLine := carrier.mirroredRawAt(sayIdx)
 	if !strings.Contains(sayLine, `"event":"say"`) {
 		t.Fatalf("clip-bearing line for the opening branch is not a say frame: %s", sayLine)
 	}
-	if !strings.Contains(sayLine, branchKey) {
-		t.Errorf("branch say clip_id is not the C1 key of %q (want %s): %s", openingBranchLine, branchKey[:12], sayLine)
-	}
 	if !strings.Contains(sayLine, openingBranchLine) {
 		t.Errorf("branch say does not carry the branch text %q: %s", openingBranchLine, sayLine)
 	}
-	// ONE clip-bearing say for that final: not one per pool entry, and not
-	// a live reply carrying a second clip alongside it. (A plain greeting
-	// say without a clip id is legal and is not counted.)
-	if got := len(carrier.framesFor(ccid, `"clip_id":"`)) - saysBefore; got != 1 {
-		t.Errorf("first final produced %d clip-bearing say frame(s), want exactly 1 (the branch line): %v",
-			got, carrier.framesFor(ccid, `"clip_id":"`))
+	// ONE clip-bearing say for the branch line: not one per pool entry, and
+	// not a live reply carrying a second clip alongside it. (Fillers and
+	// plain greeting says without the branch key are legal and not counted.)
+	branchSays := len(carrier.framesFor(ccid, `"clip_id":"`+branchKey+`"`))
+	if branchSays != 1 {
+		t.Errorf("first final produced %d branch-line say frame(s), want exactly 1: %v",
+			branchSays, carrier.framesFor(ccid, `"clip_id":"`+branchKey+`"`))
+	}
+	// The filler say that precedes it is still one say, not one per final.
+	if got := len(carrier.framesFor(ccid, `"clip_id":"`)) - saysBefore; got > 2 {
+		t.Errorf("first final produced %d clip-bearing say frame(s); want at most 2 (one filler + the branch line)", got)
 	}
 
 	// No turn for this final. A bounded quiet window on the LLM request
@@ -87,7 +92,7 @@ func TestOpeningBranch(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 
-	// ---- transcript: the next final's history carries both rows ----
+	// ---- transcript: the caller's words reach the next turn ----
 	beforeNext := s.Fake.RequestCount()
 	carrier.childPrompt(ccid, "tell me more")
 	harness.WaitFor(t, 45*time.Second, "second final dispatched a live turn", func() bool {
@@ -95,18 +100,20 @@ func TestOpeningBranch(t *testing.T) {
 	})
 	var historyBody string
 	for _, body := range s.Fake.Requests() {
-		if strings.Contains(stringifyBody(body), openingBranchLine) {
+		if strings.Contains(stringifyBody(body), "tell me more") {
 			historyBody = stringifyBody(body)
 			break
 		}
 	}
 	if historyBody == "" {
-		t.Fatalf("no completion request after the branch carried %q; the branch line never reached the transcript (CP3 step 5: RecordSpokenLine)",
-			openingBranchLine)
+		t.Fatalf("no completion request carried the caller's words %q — the heard row is missing", "tell me more")
 	}
-	if !strings.Contains(historyBody, "tell me more") {
-		t.Errorf("the next turn's request does not carry the caller's words %q — the heard row is missing", "tell me more")
-	}
+	// The branch line is AUDIBLE: the child played it from the clip store
+	// (the heard side of CP3 step 5). Its transcript home is the CALL
+	// transcript (RecordSpokenLine -> calls.db), NOT the employee session
+	// the next turn's history comes from, so asserting it inside an LLM
+	// request would pin behaviour the product never had.
+	carrier.awaitChildLog(ccid, `source=clip key="`+branchKey+`"`, 30*time.Second)
 
 	carrier.deliverHangup(s, ccid)
 	awaitLogLine(t, s, "voice call ended", 20*time.Second)
