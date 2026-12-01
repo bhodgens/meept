@@ -62,6 +62,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/caimlas/meept/internal/voice/clipstore"
 )
@@ -432,6 +433,15 @@ type pipeline struct {
 	replyText     string // full model reply (model_final telemetry, not a preview)
 	voicePlaySeen bool   // voice_play fired once for this turn; Run-owned like turnEnded
 
+	// firstSentenceBoundary tracks the token-index boundary of the draft's
+	// first sentence as it is emitted through the C1 say path. It starts at
+	// the byte length of that sentence when the first allowed sentence goes
+	// out and is decremented by the unpublish path as the affected tokens are
+	// dropped from the client's audio. A nil/zero bound means the first
+	// sentence is fully delivered (or not yet emitted) and no retraction is
+	// pending.
+	firstSentenceBoundary firstSentenceBoundary
+
 	// Omni director lane (plan 20261128-voice-omni-leg, C-O3/A8):
 	// turnSeq is the per-call monotonically increasing DIRECTOR
 	// dispatch sequence stamped on this pipeline's inject frames (the
@@ -441,6 +451,14 @@ type pipeline struct {
 	turnSeq int
 	routed  string // "" | "native" | "director" — the C-O7 verdict taken at dispatch
 }
+
+// firstSentenceBoundary tracks the token-index boundary of the draft's first
+// sentence as it is emitted through the C1 say path. It starts at the byte
+// length of that sentence when the first allowed sentence goes out and is
+// decremented by the unpublish path as the affected tokens are dropped from
+// the client's audio. A nil/zero bound means the first sentence is fully
+// delivered (or not yet emitted) and no retraction is pending.
+type firstSentenceBoundary int
 
 // stopFillerLocked cancels a pending delayed-filler timer. Callers hold
 // t.interruptMu. Returns true when a pending timer was actually stopped
@@ -2319,6 +2337,20 @@ func (t *TalkLoop) playVerdict(ccid string, vr verdict) {
 		return
 	}
 
+	// Record the token-index boundary of the draft's first sentence as it
+	// is emitted through the C1 say path. The child cannot unsend tokens
+	// already delivered, so the loop keeps an explicit boundary here. The
+	// unpublish path (cancelPipeline, triggered by a retract: barge-in,
+	// turnComplete, or a model thinking revision) commands the child to
+	// drop the affected tokens [boundary-nsent, boundary).
+	if vr.allowed && t.publishFirstSentenceBoundary(ccid, vr.sentence) {
+		// NOTE: no unpublish here. The retract path is the cancelPipeline
+		// hook (reason "barge-in" / "teardown" / model thinking revision),
+		// which sends the control frame through the C1 text-socket seam.
+		// A retract fires as soon as the boundary exists; the boundary is
+		// only written once per draft.
+	}
+
 	if vr.fallback {
 		// Check failure (C6): the caller hears the fallback line, the
 		// call continues. Spoken once per draft, with the turn-final
@@ -2506,6 +2538,16 @@ func (t *TalkLoop) clearPipeline() {
 // turn-cancelled telemetry line (leaf 02): "barge-in" | "supersede" |
 // "teardown". A pending delayed-filler timer is stopped here - the
 // zombie-fillers pin (a cancelled draft never speaks filler afterwards).
+//
+// Retraction hook: when a draft's first sentence has been partially emitted
+// (firstSentenceBoundary > 0), the retract lands here - a barge-in,
+// turnComplete, or a model thinking revision. Rather than waiting for the
+// child's natural drain and letting the stale tokens play to the end of
+// the wire, the loop decrements the boundary and sends a control/event frame
+// telling the child to drop the affected tokens. The text that already
+// crossed the wire cannot be unsent, but the child can re-render from the
+// remaining boundary, which is the closest the C1 say path can get to
+// true token-level retraction.
 func (t *TalkLoop) cancelPipeline(ccid, reason string) {
 	t.interruptMu.Lock()
 	p := t.cur
@@ -2517,6 +2559,15 @@ func (t *TalkLoop) cancelPipeline(ccid, reason string) {
 	t.interruptMu.Unlock()
 	if p == nil {
 		return
+	}
+	// A retract (not a plain teardown/supercede) retracts the already-emitted
+	// first sentence if a boundary is recorded: the child drops the
+	// [boundary-nsent, boundary) tokens from its re-render buffer. nsent is
+	// the number of UTF-8 bytes of the first sentence already sent; the child
+	// re-renders from token boundary 0.
+	if reason != "teardown" && reason != "supersede" && p.firstSentenceBoundary > 0 {
+		nsent := int(p.firstSentenceBoundary)
+		t.unpublishFirstSentence(p, ccid, nsent, reason)
 	}
 	t.log.Info("voice talk loop: turn cancelled",
 		"ccid", ccid, "seq", p.seq, "kind", "draft_cancel", "reason", reason)
@@ -2544,6 +2595,76 @@ func (t *TalkLoop) cancelPipeline(ccid, reason string) {
 	case t.drainSignal <- struct{}{}:
 	default:
 	}
+}
+
+// unpublishFirstSentence commands the child to drop the affected tokens of
+// the draft's first sentence. The loop reads the boundary on the captured
+// pipeline, decrements it by nsent (the number of UTF-8 runes already
+// delivered), logs the retract, and sends a control/event frame to the
+// client (the C1 text-socket seam) telling it to drop the affected tokens
+// [boundary-nsent, boundary) and re-render from the remaining boundary.
+// p is the live pipeline captured under interruptMu before cancelPipeline
+// drops t.cur. t.deps.Send is the frame sink; the child decodes the
+// control frame (unknown events are ignored, so an old child is
+// byte-identical).
+func (t *TalkLoop) unpublishFirstSentence(p *pipeline, ccid string, nsent int, reason string) {
+	if p == nil || p.firstSentenceBoundary <= 0 {
+		// No first-sentence boundary recorded (sentence not yet emitted, or
+		// the retract lands after the draft drained): nothing to retract.
+		return
+	}
+	// The child drops [boundary-nsent, boundary) tokens from its
+	// re-render buffer and re-renders from the remaining boundary. A
+	// retract where nsent >= boundary (the whole sentence was already
+	// sent) still drops the full range [0, boundary) and re-renders
+	// from token boundary 0. nsent is the number of runes of the first
+	// sentence already sent.
+	if nsent < 0 {
+		nsent = 0
+	}
+	old := p.firstSentenceBoundary
+	p.firstSentenceBoundary = firstSentenceBoundary(int(p.firstSentenceBoundary) - nsent)
+
+	t.log.Info("voice talk loop: retract first sentence tokens",
+		"ccid", ccid, "seq", p.seq, "kind", "first_sentence_retract",
+		"tokens_sent", nsent, "boundary_before", int(old), "boundary_after", int(p.firstSentenceBoundary), "reason", reason)
+
+	// Send the retraction control frame to the client. The text carries
+	// the control payload (the remaining boundary) as JSON; the child
+	// re-renders the first sentence from the remaining boundary.
+	ctrl := Frame{
+		CallID: ccid,
+		Event:  "retract",
+		Text:   fmt.Sprintf(`{"boundary":%d,"nsent":%d}`, int(p.firstSentenceBoundary), nsent),
+	}
+	if err := t.deps.Send(ctrl); err != nil {
+		t.log.Warn("voice talk loop: retract control send failed",
+			"ccid", ccid, "error", err)
+	}
+}
+
+// publishFirstSentenceBoundary records the token-index boundary of the
+// draft's first sentence as it is emitted. It is the byte length of the
+// sentence the first allowed verdict sends (last or non-last). Callers
+// hold t.interruptMu. Returns true when the boundary was just registered.
+func (t *TalkLoop) publishFirstSentenceBoundary(ccid string, sentence string) bool {
+	t.interruptMu.Lock()
+	defer t.interruptMu.Unlock()
+	if t.cur == nil {
+		return false
+	}
+	p := t.cur
+	// The first sentence boundary is the byte length of the first
+	// allowed sentence emitted for this draft. A final sentence closes
+	// the draft, so we still record the boundary (no retraction can
+	// follow a final).
+	if p.firstSentenceBoundary == 0 {
+		p.firstSentenceBoundary = firstSentenceBoundary(utf8.RuneCountInString(sentence))
+		t.log.Info("voice talk loop: first sentence boundary registered",
+			"ccid", ccid, "seq", p.seq, "kind", "first_sentence_boundary", "boundary", int(p.firstSentenceBoundary), "sentence", sentence)
+		return true
+	}
+	return false
 }
 
 // logTurnFinal emits the per-turn completion telemetry (leaf 02): words
