@@ -31,10 +31,20 @@ import (
 	"syscall"
 
 	"github.com/caimlas/meept/internal/config"
+	"github.com/caimlas/meept/internal/daemon"
 	"github.com/caimlas/meept/internal/voice/omni"
 	"github.com/caimlas/meept/internal/voicechild"
 	"github.com/caimlas/meept/internal/voicechild/providers"
 )
+
+// haruPoolShouldMount is the engine-pool mount decision (bughunt
+// 2026-11-30 H2): the daemon's WHOLE-CONFIG admission truth table
+// (daemon.HaruPoolConfigured) - global enabled with paths set OR any
+// employee_leg row haru=true with paths set. One wrapper so the pin
+// can drive the real predicate the mount site consults.
+func haruPoolShouldMount(cfg config.VoiceConfig) bool {
+	return daemon.HaruPoolConfigured(cfg)
+}
 
 func main() {
 	textSocket := flag.String("text-socket", "", "path to the daemon text socket (C1)")
@@ -142,31 +152,48 @@ func run(ctx context.Context, textSocket, audioDir string) error {
 	// A2 construction placement): the REAL engine pool lives in
 	// providers, which voicechild cannot import (providers ->
 	// voicechild is one-way), so this binary mounts it behind the
-	// HaruEngineSource seam. Conditional on voice.haru.enabled: a
-	// disabled (or absent) haru block leaves the source unmounted, and
+	// HaruEngineSource seam. The mount predicate is the daemon's OWN
+	// admission truth table over the WHOLE config (daemon.HaruPoolConfigured,
+	// bughunt 2026-11-30 H2): global enabled with paths set OR any
+	// employee_leg row haru=true with paths set. Mounting only on the
+	// global flag left a row-opted employee (global off) with a keys-frame
+	// haru_addr, a pool-less child, a dead dial, and a silent cascade. A
+	// config that admits NO call shape leaves the source unmounted, and
 	// the leg switch then never fires even if a stray haru_addr ever
-	// arrived (no pool, no engine processes, zero footprint). The
-	// adapter registration needs no mount here: the speechcpp adapter
-	// registers itself at package init (internal/voice/haru), which
-	// this import chain already loads. Pool.Stop is registered on the
-	// shutdown path so process exit stops every OWNED engine instance.
-	if cfg, err := config.LoadDefault(); err == nil && cfg.Voice.Haru.Enabled && cfg.Voice.Haru.ModelPath != "" {
-		pool := providers.NewHaruEnginePool(providers.HaruEngineConfig{
-			BinaryPath:   cfg.Voice.Haru.BinaryPath,
-			ModelPath:    cfg.Voice.Haru.ModelPath,
-			VoiceRef:     cfg.Voice.Haru.VoiceRef,
-			BasePort:     cfg.Voice.Haru.BasePort,
-			MaxInstances: cfg.Voice.Haru.MaxInstances,
-			Temperature:  cfg.Voice.Haru.Temperature,
-			MaxSeconds:   cfg.Voice.Haru.MaxSeconds,
-		})
-		child.SetHaruEngineSource(pool)
-		// H6 (bughunt 2026-11-30): the engine pool's normalized
-		// temperature (the frozen 0.6 config default applied at
-		// construction, the same value the speak-floor warn uses) is
-		// the leg's fallback when the keys frame omits haru_temperature.
-		child.SetHaruDefaultTemperature(pool.Temperature())
-		defer pool.Stop() //nolint:mutexio // shutdown registration, no lock held
+	// arrived (no pool, no engine processes, zero footprint). The adapter
+	// registration needs no mount here: the speechcpp adapter registers
+	// itself at package init (internal/voice/haru), which this import
+	// chain already loads. Pool.Stop is registered on the shutdown path so
+	// process exit stops every OWNED engine instance.
+	//
+	// The config load path mirrors the daemon's: LoadDefault runs the
+	// same normalize pass, so the predicate resolves over the same
+	// normalized values the daemon's sendKeysFrame sees. The daemon
+	// import does not cycle: cmd/meept-voice already sits above both
+	// packages.
+	if cfg, err := config.LoadDefault(); err == nil {
+		// The mount predicate is the daemon's admission truth table
+		// over the WHOLE config (bughunt 2026-11-30 H2): global
+		// enabled with paths set, OR any employee_leg row haru=true
+		// with paths set. Extracted so the pin drives the mount site
+		// itself, not just the shared predicate.
+		if haruPoolShouldMount(cfg.Voice) {
+			pool := providers.NewHaruEnginePool(providers.HaruEngineConfig{
+				BinaryPath:   cfg.Voice.Haru.BinaryPath,
+				ModelPath:    cfg.Voice.Haru.ModelPath,
+				VoiceRef:     cfg.Voice.Haru.VoiceRef,
+				BasePort:     cfg.Voice.Haru.BasePort,
+				MaxInstances: cfg.Voice.Haru.MaxInstances,
+				Temperature:  cfg.Voice.Haru.Temperature,
+				MaxSeconds:   cfg.Voice.Haru.MaxSeconds,
+			})
+			child.SetHaruEngineSource(pool)
+			// H6 (bughunt 2026-11-30): the leg reads the pool's
+			// normalized serve-level temperature (the frozen 0.6 config
+			// default) through the haruTemperatureSource capability -
+			// no separate injection needed.
+			defer pool.Stop() //nolint:mutexio // shutdown registration, no lock held
+		}
 	}
 	return child.Run(ctx)
 }
