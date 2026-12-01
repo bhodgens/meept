@@ -212,6 +212,10 @@ func (c *Client) dispatchWarm(ctx context.Context, messages []ChatMessage, opts 
 	callerOpts = append(callerOpts,
 		WithMaxTokens(warmMaxTokens),
 		WithNoCache(),
+		// Bughunt 2026-11-30 W3: suppress the llama-swap DISPATCH feed
+		// for warm traffic (see chatOptions.noWarmSwapFeed) - a warm
+		// must never arm the idle driver with a dispatch-only baseline.
+		withNoWarmSwapFeed(),
 	)
 
 	_, payload, err := c.buildChatRequest(messages, cfg, callerOpts, false)

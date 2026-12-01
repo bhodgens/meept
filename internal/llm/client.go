@@ -132,11 +132,16 @@ type Client struct {
 	// teardown registry consume it. Nil (unwired) = one nil compare, no-op.
 	swapDispatch func(providerID, sessionID, taskID, modelID, baseURL string)
 	// swapCompletion is the llama-swap COMPLETION feed (the dispatch twin):
-	// fired ONCE per request when the transport lane is done producing —
-	// success OR error — via fireSwapCompletion (non-streaming) /
-	// the chat entry points (streaming + non-streaming).
-	// The RuntimeManager's idle-TTL driver keys its idle baseline on
-	// max(dispatch, completion). Warm never fires it. Nil (unwired) = no-op.
+	// a REQUEST-LIFECYCLE event fired exactly once per Chat /
+	// ChatWithProgress / ChatWithDeltaCallback return — success, every
+	// error class, ctx cancel — via a deferred fireSwapCompletion at each
+	// chat entry point (bughunt 2026-11-30 W2; an errored request is still
+	// DONE producing and must count toward idle, so the baseline never
+	// stays dispatch-only for the slow/refusing requests most likely to
+	// outlive the TTL). The RuntimeManager's idle-TTL driver keys its idle
+	// baseline on max(dispatch, completion). Warm never fires it (and the
+	// warm dispatch feed is suppressed — bughunt 2026-11-30 W3). Nil
+	// (unwired) = one nil compare, no-op.
 	swapCompletion func(providerID, sessionID, taskID, modelID, baseURL string)
 	// toolcheckNames carries the request's offered tool function names
 	// (Contract C9, sovereign-router-parity leaf 03) for post-parse
@@ -886,7 +891,16 @@ func (c *Client) buildChatRequest(messages []ChatMessage, cfg *ModelConfig, opts
 	// RuntimeManager registration, so the manager resolves the serving
 	// endpoint by host:port (the /v1 suffix never matches the bare proxy
 	// registration, hence the strip before the compare).
-	if fn := c.swapDispatch; fn != nil && cfg != nil {
+	//
+	// Warm suppression (bughunt 2026-11-30 W3): dispatchWarm serializes
+	// through THIS builder for prefix identity, so without the flag a
+	// context-warm fires the dispatch feed and arms the idle driver with
+	// a dispatch-only baseline for a model that may never get a real
+	// request — the driver would then schedule an unload of warm-only
+	// traffic, violating Warm's zero-side-effects contract R8
+	// (internal/llm/AGENTS.md). The flag is stamped only by the warm lane;
+	// every real turn path leaves it false.
+	if fn := c.swapDispatch; fn != nil && cfg != nil && !chatOpts.noWarmSwapFeed {
 		c.configMu.RLock()
 		baseURL := ""
 		if c.config != nil {
@@ -898,9 +912,8 @@ func (c *Client) buildChatRequest(messages []ChatMessage, cfg *ModelConfig, opts
 
 	// fireSwapCompletion is the COMPLETION-side llama-swap feed (the twin of
 	// the dispatch feed above), fired when a request's transport lane is done
-	// producing: on the non-streaming lane it runs at doRequest's single
-	// return seam; on the streaming lane the completion sites in the three
-	// chat entry points cover it. Success OR error both fire: completion means
+	// producing: the deferred seam at the top of each chat entry point covers
+	// every return path of all three lanes. Success OR error both fire: completion means
 	// the request is DONE producing, so an errored request must still count
 	// toward idle (its model can unload normally). Exactly ONCE per request —
 	// the per-attempt transport layer (doRequest/doStreamRequest) never fires
@@ -1039,6 +1052,17 @@ func (c *Client) buildChatRequest(messages []ChatMessage, cfg *ModelConfig, opts
 
 // Chat sends a chat completion request and returns the parsed response.
 func (c *Client) Chat(ctx context.Context, messages []ChatMessage, opts ...ChatOption) (*Response, error) {
+	// W2 (bughunt 2026-11-30): the swap completion feed is a REQUEST-
+	// LIFECYCLE event - EVERY return of this entry point (success, every
+	// error class, ctx cancel) fires it exactly once via the deferred
+	// closer. swapCfg/swapOpts are the post-build plumb the closer reads:
+	// both nil until buildChatRequest succeeds, so a pre-build error
+	// return is a no-op fire. The former inline success/exhaustion sites
+	// are REPLACED by this defer, not duplicated.
+	var swapCfg *ModelConfig
+	var swapOpts *chatOptions
+	defer func() { c.swapCompletionOnce(&swapCfg, &swapOpts)() }()
+
 	c.configMu.RLock()
 	cfg := c.config
 	c.configMu.RUnlock()
@@ -1054,6 +1078,7 @@ func (c *Client) Chat(ctx context.Context, messages []ChatMessage, opts ...ChatO
 	// and the metrics.db llm_calls row below must all use the model that
 	// actually serves the call, not the client's configured default.
 	cfg = withRequestModelOverride(cfg, chatOpts)
+	swapCfg, swapOpts = cfg, chatOpts
 
 	// Check cache
 	if !chatOpts.noCache && c.tokenCache != nil && c.keyBuilder != nil {
@@ -1299,7 +1324,6 @@ func (c *Client) Chat(ctx context.Context, messages []ChatMessage, opts ...ChatO
 		// Per-provider/per-agent token accounting (metrics.db llm_calls).
 		c.recordUsageStore(cfg.ProviderID, cfg.ModelID, chatOpts.agentID, chatOpts.sessionID, resp.Usage, false, "", time.Since(start).Milliseconds(), chatOpts, resp)
 
-		c.fireSwapCompletion(cfg, chatOpts)
 		return resp, nil
 	}
 
@@ -1312,7 +1336,6 @@ func (c *Client) Chat(ctx context.Context, messages []ChatMessage, opts ...ChatO
 		Cause:   lastErr,
 	}
 	c.recordUsageStore(cfg.ProviderID, cfg.ModelID, chatOpts.agentID, chatOpts.sessionID, TokenUsage{}, true, allFailed.Message, time.Since(start).Milliseconds(), chatOpts, nil)
-	c.fireSwapCompletion(cfg, chatOpts)
 	return nil, allFailed
 }
 
@@ -1339,6 +1362,13 @@ func (c *Client) ChatWithProgress(ctx context.Context, messages []ChatMessage, p
 	// Report starting stage
 	reportProgress(ProgressStageStarting, "Starting LLM request...")
 
+	// W2 (bughunt 2026-11-30): same REQUEST-LIFECYCLE deferred completion
+	// fire as Chat() - every return of this entry point fires exactly
+	// once; the former inline success/exhaustion sites are replaced.
+	var swapCfg *ModelConfig
+	var swapOpts *chatOptions
+	defer func() { c.swapCompletionOnce(&swapCfg, &swapOpts)() }()
+
 	c.configMu.RLock()
 	cfg := c.config
 	c.configMu.RUnlock()
@@ -1354,6 +1384,7 @@ func (c *Client) ChatWithProgress(ctx context.Context, messages []ChatMessage, p
 	// and the metrics.db llm_calls row below must all use the model that
 	// actually serves the call, not the client's configured default.
 	cfg = withRequestModelOverride(cfg, chatOpts)
+	swapCfg, swapOpts = cfg, chatOpts
 
 	// Check cache
 	if !chatOpts.noCache && c.tokenCache != nil && c.keyBuilder != nil {
@@ -1609,7 +1640,6 @@ func (c *Client) ChatWithProgress(ctx context.Context, messages []ChatMessage, p
 		// Per-provider/per-agent token accounting (metrics.db llm_calls).
 		c.recordUsageStore(cfg.ProviderID, cfg.ModelID, chatOpts.agentID, chatOpts.sessionID, resp.Usage, false, "", time.Since(start).Milliseconds(), chatOpts, resp)
 
-		c.fireSwapCompletion(cfg, chatOpts)
 		return resp, nil
 	}
 
@@ -1619,7 +1649,6 @@ func (c *Client) ChatWithProgress(ctx context.Context, messages []ChatMessage, p
 		Cause:   lastErr,
 	}
 	c.recordUsageStore(cfg.ProviderID, cfg.ModelID, chatOpts.agentID, chatOpts.sessionID, TokenUsage{}, true, allFailed.Message, time.Since(start).Milliseconds(), chatOpts, nil)
-	c.fireSwapCompletion(cfg, chatOpts)
 	return nil, allFailed
 }
 
@@ -1656,6 +1685,19 @@ type chatOptions struct {
 	// different layer (stamped at enqueue from the originating session)
 	// and does not flow here; see docs/workflows/llm-management.md.
 	priority bool
+	// noWarmSwapFeed marks the request as a context-warm probe
+	// (bughunt 2026-11-30 W3): the llama-swap DISPATCH feed must not
+	// observe it. buildChatRequest fires the dispatch feed on every
+	// request build, and Client.Warm serializes through the SAME builder
+	// for prefix identity — without the suppression a warm arms the idle
+	// driver with a dispatch-only baseline for a model that may never get
+	// a real request, scheduling an unload of never-requested traffic
+	// (violates Warm's zero-side-effects contract, internal/llm/AGENTS.md
+	// R8). Stamped by dispatchWarm; read by buildChatRequest's feed site
+	// only. Warm never fires the completion feed either: its request never
+	// returns through a chat entry point, so there is nothing to suppress
+	// there.
+	noWarmSwapFeed bool
 	// noCache (plan 20261113-filler-clips-and-context-warm C4, hard
 	// rule 3) marks this call as a cache-warming probe: it NEVER reads
 	// the exact-key token cache, NEVER queries the semantic tier, and
@@ -2231,6 +2273,44 @@ func WithNoCache() ChatOption {
 	}
 }
 
+// withNoWarmSwapFeed stamps the warm-dispatch-feed suppression flag
+// (chatOptions.noWarmSwapFeed, bughunt 2026-11-30 W3). Unexported BY
+// DESIGN: the only producer is the warm lane (dispatchWarm). Exporting it
+// would let arbitrary callers send feed-invisible traffic, breaking the
+// idle driver's dispatch invariant (every real request is observed).
+func withNoWarmSwapFeed() ChatOption {
+	return func(o *chatOptions) {
+		o.noWarmSwapFeed = true
+	}
+}
+
+// swapCompletionOnce is the W2 deferred-fire seam (bughunt 2026-11-30): a
+// closure the chat entry points DEFER DIRECTLY - defer func() {
+// fire() }() - firing the completion feed at most once per request. The
+// swap completion feed is a REQUEST-LIFECYCLE event, not a success event -
+// every Chat / ChatWithProgress / ChatWithDeltaCallback return (success,
+// refusal, quota, overflow, empty exhaustion, throttle escalation, ctx
+// cancel, fatal, streaming abort) fires it exactly once, so the idle
+// driver's baseline never stays dispatch-only for the requests most likely
+// to outlive the TTL. The entry point stamps the post-build cfg/chatOpts
+// into the captured pointers before any return that reached the transport
+// lane; both nil = the request never got past buildChatRequest (a builder
+// error fired no dispatch feed, so there is no completion to pair with it
+// - symmetric no-op; fireSwapCompletion also no-ops on nil). The inline
+// success/exhaustion sites were REPLACED by this defer, never duplicated,
+// so no once-guard is required - the closure is the only fire site.
+// NOTE: the caller must defer a WRAPPER (defer func() { fire() }()), not
+// the factory call itself - `defer makeFire()` would defer the FACTORY
+// invocation and discard the closure it returns.
+func (c *Client) swapCompletionOnce(cfg **ModelConfig, chatOpts **chatOptions) func() {
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			c.fireSwapCompletion(*cfg, *chatOpts)
+		})
+	}
+}
+
 // PriorityOf reports whether the given options mark the turn INTERACTIVE
 // for model-slot acquisition (tree 04 leaf 03, D11). It is the inspection
 // counterpart of WithPriority: a priority-less (nil / empty) option slice
@@ -2685,14 +2765,14 @@ func (c *Client) doRequest(ctx context.Context, payload map[string]any, cfg *Mod
 
 // fireSwapCompletion is the COMPLETION-side llama-swap feed (the twin of
 // the dispatch feed in buildChatRequest), fired when a request's transport
-// lane is done producing: this method is the NON-STREAMING request-level
-// seam — called by the retry loops (Chat / ChatWithProgress) exactly once
-// per REQUEST, never per attempt, so transient re-dials and short-retry
-// attempts collapse into one completion. Success OR error both fire:
-// completion means the request is DONE producing, so an errored request
-// must still count toward idle (its model can unload normally). The
-// streaming lane fires via fireSwapCompletionFromAttempt at its request-
-// level sites. Warm never fires: a warm is not a turn.
+// lane is done producing: the deferred seam (deferSwapCompletionAfterBuild
+// at the top of each chat entry point) fires it exactly once per REQUEST on
+// EVERY return path - success, every error class, ctx cancel - never per
+// attempt, so transient re-dials and short-retry attempts collapse into one
+// completion. Success OR error both fire: completion means the request is
+// DONE producing, so an errored request must still count toward idle (its
+// model can unload normally). Warm never fires: a warm is not a turn, and
+// its dispatch twin is suppressed at buildChatRequest (W3).
 //
 // Why it exists (accuracy over the real proxy, not a fix for one):
 // llama-swap v277's own TTL goroutine (internal/process/process_command.go
@@ -2722,10 +2802,11 @@ func (c *Client) fireSwapCompletion(cfg *ModelConfig, chatOpts *chatOptions) {
 }
 
 // SetSwapCompletionFeed wires the client-level llama-swap completion feed
-// (the dispatch feed's twin): fired ONCE per chat request when the
-// transport lane is done producing — success OR error — so the
-// RuntimeManager's idle-TTL driver can key the idle baseline on
-// max(dispatch, completion). Nil-safe both sides.
+// (the dispatch feed's twin): fired ONCE per chat request return when the
+// transport lane is done producing — success OR any error class OR ctx
+// cancel (request-lifecycle semantics, W2) — so the RuntimeManager's
+// idle-TTL driver can key the idle baseline on max(dispatch, completion).
+// Nil-safe both sides.
 func (c *Client) SetSwapCompletionFeed(callback func(providerID, sessionID, taskID, modelID, baseURL string)) {
 	if c == nil || callback == nil {
 		return
@@ -3080,6 +3161,17 @@ func (c *Client) ChatWithDeltaCallback(ctx context.Context, messages []ChatMessa
 	// Time the HTTP request
 	start := time.Now()
 
+	// W2 (bughunt 2026-11-30): same REQUEST-LIFECYCLE deferred completion
+	// fire as Chat() - covers the streaming lane's early aborts (ctx
+	// cancel mid-stream, refusal, quota, fatal) that the former inline
+	// success/exhaustion sites never reached. Exactly once per request via
+	// the once-guard. Note the nil-callback fallback below returns through
+	// c.Chat, which carries its OWN defer - that is a different stack
+	// frame, never a double fire.
+	var swapCfg *ModelConfig
+	var swapOpts *chatOptions
+	defer func() { c.swapCompletionOnce(&swapCfg, &swapOpts)() }()
+
 	if onDelta == nil {
 		// Fallback to non-streaming when no callback provided
 		return c.Chat(ctx, messages, opts...)
@@ -3097,6 +3189,7 @@ func (c *Client) ChatWithDeltaCallback(ctx context.Context, messages []ChatMessa
 	// call and its metrics.db llm_calls row are attributed to the model
 	// that actually serves the request.
 	cfg = withRequestModelOverride(cfg, chatOpts)
+	swapCfg, swapOpts = cfg, chatOpts
 
 	// Cache check (leaf 04, wiring-followups-final): the exact-key tier
 	// then the semantic tier, IDENTICAL to the non-streaming Chat() site
@@ -3275,7 +3368,6 @@ func (c *Client) ChatWithDeltaCallback(ctx context.Context, messages []ChatMessa
 					c.semanticStoreAfterSuccess(ctx, cfg, chatOpts, messages, resp)
 				}
 			}
-			c.fireSwapCompletion(cfg, chatOpts)
 			return resp, nil
 		}
 		lastErr = err
@@ -3426,7 +3518,6 @@ func (c *Client) ChatWithDeltaCallback(ctx context.Context, messages []ChatMessa
 		Cause:   lastErr,
 	}
 	c.recordUsageStore(cfg.ProviderID, cfg.ModelID, chatOpts.agentID, chatOpts.sessionID, TokenUsage{}, true, streamFailed.Message, time.Since(start).Milliseconds(), chatOpts, nil)
-	c.fireSwapCompletion(cfg, chatOpts)
 	return nil, streamFailed
 }
 
