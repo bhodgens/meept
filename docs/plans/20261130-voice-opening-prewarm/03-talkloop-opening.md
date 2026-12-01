@@ -134,3 +134,7 @@ These rulings are binding and supersede the text above where they conflict.
    namespaces; do not unify them.
 2. The gate pins `TalkDeps.ClassifyAnswer` and `TalkLoopConfig.OpeningLines` /
    `ContentClipOK` field names. Keep them.
+3. A10: the pool you receive is `VoiceOpeningLanes(cfg, employeeID)`. It is
+   pure resolution; the wiring passes nil when the lane is disabled. Treat a
+   nil or empty map as "lane off" and keep the legacy path byte-identical.
+
