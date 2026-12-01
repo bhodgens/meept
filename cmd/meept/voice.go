@@ -416,10 +416,17 @@ func runVoiceLocalFileMode(ctx context.Context, client interface {
 	// and the reply reaches the speaker file. Phase 2: the speaker
 	// stream closes (the daemon ended the call - silence timeout or a
 	// hangup), which is file mode's real end. A ctx cancel cuts through
-	// both.
+	// both. H21: a mic-source failure (a symlink-refused --in, an
+	// unreadable file) must NOT become dead air - the error surfaces as
+	// a named stderr line and the run exits non-zero (the operator asked
+	// for this file explicitly; a silent exit 0 with no audio delivered
+	// would lie about the call).
 	if inPath != "" {
 		select {
-		case <-micDone:
+		case err := <-micDone:
+			if err != nil && ctx.Err() == nil {
+				return fmt.Errorf("mic input failed: %w", err)
+			}
 		case <-spkDone:
 		case <-ctx.Done():
 		}
@@ -528,26 +535,17 @@ func drainSpeakerFile(ctx context.Context, sockPath, outPath string) error {
 	var sink *voice.SpeakerSink
 	var wavFile io.WriteCloser
 	if outPath != "" {
-		// --out IS the recording: raw reply audio. Create 0600 so a
-		// fresh file is owner-only; tighten below covers a pre-existing
-		// file whose old mode O_TRUNC would otherwise preserve.
 		// --out IS the recording: raw reply audio. The caller owns
-		// outPath; refuse to overwrite an existing symlink so a
-		// pre-existing link can't redirect the payload to an
-		// unexpected target. Errors are DEBUG-only and never fail
-		// the call - raw audio recording is best-effort by
-		// contract (tightenRecordingMode covers legacy modes).
+		// outPath (an EXPLICIT flag), so its failure is LOUD (H21):
+		// stderr + a non-zero exit - never the silent best-effort
+		// posture the default-on tee paths keep. A symlink refusal is
+		// the operator's own name being redirected; they must know
+		// the recording they asked for did not happen.
 		f, ferr := openRecordingFile(outPath)
 		if ferr != nil {
-			slog.Debug("recording: create out file refused", "path", outPath, "err", ferr)
-			f = nil
-		} else {
-			tightenRecordingMode(outPath)
+			return fmt.Errorf("recording --out failed: %w", ferr)
 		}
-		if f == nil {
-			// Recording off; no WAV header or sink to set up.
-			return nil
-		}
+		tightenRecordingMode(outPath)
 		wavFile = f
 		if _, ferr := f.Write(voice.NewWAVHeader(voice.MicSampleRate, voice.MicChannels, 0)); ferr != nil {
 			f.Close()
@@ -1071,6 +1069,21 @@ func setupLiveSpeaker(open voiceLocalOpenResult, employee, recordDir string,
 		// presence is named in the meta), then meta, then the recorder
 		// file. A failure at any step degrades to recording-off (rec
 		// stays nil).
+		//
+		// H21 parent-dir containment: a symlinked RECORD DIR would make
+		// every tee follow the link out of the configured location.
+		// Resolve the dir once here and WARN loudly when its FINAL path
+		// component escapes (the resolved name must keep the configured
+		// base: a /var -> /private/var prefix resolution is the
+		// platform's own layout, not an operator link; a renamed final
+		// component IS one). Recording degrades off, but the call
+		// CONTINUES (the default-on tee is best-effort by contract;
+		// the explicit --record failure surfaces at validate/open
+		// time, not here).
+		if res, rerr := filepath.EvalSymlinks(recordDir); rerr == nil && filepath.Base(res) != filepath.Base(recordDir) {
+			fmt.Fprintf(os.Stderr, "record: dir %q resolves to %q through symlinks (recording off; calls continue)\n", recordDir, res)
+			recordDir = ""
+		}
 		var micFile *os.File
 		var micOnce sync.Once
 		closeMic := func() {
@@ -1088,10 +1101,12 @@ func setupLiveSpeaker(open voiceLocalOpenResult, employee, recordDir string,
 			// MIC tee: the EXACT bytes this side sends to the daemon
 			// (<call-id>-mic.raw, same s16le mono 16 kHz format). A mic
 			// file failure degrades MIC-side recording off only — the
-			// speaker tee still runs.
+			// speaker tee still runs. Routed through openRecordingFile
+			// (H21): the leaf symlink guard covers the default-on tee
+			// too, never just the explicit --out path.
 			// Owner-only (0600): raw mic audio is as sensitive as the
 			// child log's 0600 - never group/world readable by default.
-			mf, mErr := os.OpenFile(filepath.Join(recordDir, open.CallID+"-mic.raw"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+			mf, mErr := openRecordingFile(filepath.Join(recordDir, open.CallID+"-mic.raw"))
 			if mErr != nil {
 				fmt.Fprintf(os.Stderr, "record: mic: %v (mic-side recording off)\n", mErr)
 			} else {
@@ -1278,8 +1293,20 @@ func writeLocalRecordingMeta(dir string, open voiceLocalOpenResult, employee str
 	}
 	b = append(b, '\n')
 	metaPath := filepath.Join(dir, open.CallID+"-meta.json")
-	if err := os.WriteFile(metaPath, b, 0o600); err != nil {
-		return err
+	// H21: the meta lands through the same leaf-symlink guard as the
+	// tees - a pre-existing symlink at the meta name must not redirect
+	// the write. openRecordingFile is the guard; WriteFile's truncate
+	// semantics are reproduced by the O_TRUNC open + write.
+	mf, merr := openRecordingFile(metaPath)
+	if merr != nil {
+		return merr
+	}
+	if _, werr := mf.Write(b); werr != nil {
+		mf.Close() //nolint:errcheck // write already failed
+		return werr
+	}
+	if cerr := mf.Close(); cerr != nil {
+		return cerr
 	}
 	tightenRecordingMode(metaPath) // O_TRUNC on a legacy 0644 keeps its mode
 	return nil
@@ -2750,8 +2777,11 @@ func newSideRecorder(inner voice.Player, dir, linkID, label string) (*recorderPl
 	path := filepath.Join(dir, name+".raw")
 	// Owner-only (0600): the speaker tee holds raw call audio; never
 	// group/world readable by default. Shared by the local live leg and
-	// the link monitor - both now pin the same confidentiality.
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	// the link monitor - both now pin the same confidentiality. Routed
+	// through openRecordingFile (H21): the default-on tee honors the
+	// leaf-symlink guard, so a pre-existing link at the .raw name
+	// degrades recording off (stderr) instead of following the link.
+	f, err := openRecordingFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("create %q: %w", path, err)
 	}
