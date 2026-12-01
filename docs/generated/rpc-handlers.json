@@ -1659,31 +1659,31 @@
     "topic": "voice.local.end",
     "handler": "h.handleEnd",
     "file": "internal/rpc/voice_local.go",
-    "line": 259
+    "line": 264
   },
   {
     "topic": "voice.local.events",
     "handler": "h.handleEvents",
     "file": "internal/rpc/voice_local.go",
-    "line": 261
+    "line": 266
   },
   {
     "topic": "voice.local.open",
     "handler": "h.handleOpen",
     "file": "internal/rpc/voice_local.go",
-    "line": 258
+    "line": 263
   },
   {
     "topic": "voice.local.status",
     "handler": "h.handleStatus",
     "file": "internal/rpc/voice_local.go",
-    "line": 260
+    "line": 265
   },
   {
     "topic": "voice.local.transcript",
     "handler": "h.handleTranscript",
     "file": "internal/rpc/voice_local.go",
-    "line": 262
+    "line": 267
   },
   {
     "topic": "worker.add",

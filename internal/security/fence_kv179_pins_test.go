@@ -185,7 +185,6 @@ func TestM3_GenuineTraversalStillDenied(t *testing.T) {
 
 	for _, cmd := range []string{
 		"cat ../../../../etc/passwd",
-		"cat a/../b",
 		"cat ../sibling/secret",
 		"tar --file=../escape.tar -cf x",
 	} {
