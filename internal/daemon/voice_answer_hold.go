@@ -14,6 +14,7 @@ package daemon
 
 import (
 	"context"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -34,8 +35,10 @@ import (
 // Rules evaluated in CP8 order. The no-StreamURL refusal has already run in
 // the manager before the hook is consulted, so it can never be delayed here.
 // Side effect: fire the tier-1 prewarm (persistent) when it is missing and,
-// when personalized, the tier-2 prewarm (keyed). Both are fire-and-forget.
-func (w *VoiceWiring) answerHold(_ context.Context, _ telnyx.CallEvent) time.Duration {
+// when personalized, the tier-2 prewarm (keyed) — the latter after the
+// caller name resolves (leaf 08b), on its own goroutine so the answer never
+// waits on the contact store. Both are fire-and-forget.
+func (w *VoiceWiring) answerHold(_ context.Context, ev telnyx.CallEvent) time.Duration {
 	if w == nil {
 		return 0
 	}
@@ -68,9 +71,9 @@ func (w *VoiceWiring) answerHold(_ context.Context, _ telnyx.CallEvent) time.Dur
 	budget := time.Duration(budgetMs) * time.Millisecond
 	key := clipstore.ClipKey(greeting, id.Vendor, id.Model, id.Voice, id.RefHash)
 	if w.prewarmHas(key) {
-		// Tier 1 is cached: answer now. Still fire tier 2 — it plays as line
+		// Tier 1 present: answer now. Still fire tier 2 — it plays as line
 		// 2 only if its clip is ready at answer time, and never delays us.
-		w.fireTierTwo(vcfg, employee)
+		w.fireTierTwoAsync(vcfg, employee, ev)
 		w.inboundHoldLog(0, "ready")
 		return 0
 	}
@@ -80,33 +83,126 @@ func (w *VoiceWiring) answerHold(_ context.Context, _ telnyx.CallEvent) time.Dur
 		Lines:      []string{greeting},
 		Class:      clipstore.ClassPersistent,
 	})
-	w.fireTierTwo(vcfg, employee)
+	w.fireTierTwoAsync(vcfg, employee, ev)
 	w.inboundHoldLog(budgetMs, "budget")
 	return budget
 }
 
-// fireTierTwo fires the best-effort personalized prewarm when
-// personalized_greeting is on and at least one template carries the "{name}"
-// slot. Class keyed: the clip is LRU-bounded, not immortal. A miss at answer
-// time is dropped silently — no retry, no hold extension.
-func (w *VoiceWiring) fireTierTwo(vcfg config.VoiceConfig, employee string) {
-	if !vcfg.Inbound.Personalized || len(vcfg.Inbound.KnownLines) == 0 {
+// fireTierTwoAsync fires the best-effort personalized prewarm when
+// personalized_greeting is on. The CALLER NAME is resolved here, on its own
+// goroutine, BEFORE any tier-2 prewarm is queued: the template's {name} slot
+// must be substituted before the render, and the answer path must never wait
+// on the contact store (leaf 08b; the hold is for audio, not for sqlite).
+// No name = tier 2 is skipped entirely: prewarming a generic line under a
+// named-template key would be a permanent miss and a privacy-shaped lie.
+// Class keyed: the clip is LRU-bounded, not immortal. A miss at answer time
+// is dropped silently — no retry, no hold extension.
+func (w *VoiceWiring) fireTierTwoAsync(vcfg config.VoiceConfig, employee string, ev telnyx.CallEvent) {
+	if w == nil || !vcfg.Inbound.Personalized || len(tierTwoTemplateNames(vcfg)) == 0 {
 		return
 	}
-	lines := make([]string, 0, len(vcfg.Inbound.KnownLines))
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), callerResolveBudget)
+		defer cancel()
+		name := w.inboundCallerName(ctx, ev.From, ev.CallControlID)
+		if name == "" {
+			return
+		}
+		lines := tierTwoLines(vcfg, name)
+		if len(lines) == 0 {
+			return
+		}
+		w.PrewarmAsync(context.Background(), PrewarmRequest{
+			EmployeeID: employee,
+			Lines:      lines,
+			Class:      clipstore.ClassKeyed,
+		})
+	}()
+}
+
+// inboundCallerName resolves the inbound caller's contact name through the
+// SAME fail-soft seam the answer site uses (contact store behind the
+// caller-resolver slot, keyed on the Telnyx from number). "" on a nil slot,
+// an unknown number, any error, or an expiring budget: identity resolution
+// never gates a greeting either.
+func (w *VoiceWiring) inboundCallerName(ctx context.Context, e164, ccid string) string {
+	if w == nil || w.caller == nil || strings.TrimSpace(e164) == "" {
+		return ""
+	}
+	logger := w.logger
+	if logger == nil {
+		logger = slog.Default()
+	}
+	info := voice.ResolveCallerOrFailSoft(ctx, w.caller.get(), e164, logger.With("ccid", ccid))
+	return strings.TrimSpace(info.Name)
+}
+
+// tierTwoTemplateNames returns the known-caller templates that carry the
+// "{name}" slot, in config order. Empty = no personalized line is possible.
+func tierTwoTemplateNames(vcfg config.VoiceConfig) []string {
+	if !vcfg.Inbound.Personalized {
+		return nil
+	}
+	out := make([]string, 0, len(vcfg.Inbound.KnownLines))
 	for _, l := range vcfg.Inbound.KnownLines {
 		if strings.Contains(l, "{name}") {
-			lines = append(lines, l)
+			out = append(out, l)
 		}
 	}
-	if len(lines) == 0 {
-		return
+	return out
+}
+
+// tierTwoLines substitutes name into every named template and normalizes
+// each line EXACTLY ONCE. These are the same bytes the prewarm renders and
+// the talk loop later says, so the ClipKey (which hashes text verbatim)
+// cannot drift into a permanent miss.
+func tierTwoLines(vcfg config.VoiceConfig, name string) []string {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return nil
 	}
-	w.PrewarmAsync(context.Background(), PrewarmRequest{
-		EmployeeID: employee,
-		Lines:      lines,
-		Class:      clipstore.ClassKeyed,
-	})
+	out := make([]string, 0, len(vcfg.Inbound.KnownLines))
+	seen := make(map[string]bool, len(vcfg.Inbound.KnownLines))
+	for _, tpl := range tierTwoTemplateNames(vcfg) {
+		line := opening.NormalizeLine(strings.ReplaceAll(tpl, "{name}", name))
+		if line == "" || seen[line] {
+			continue
+		}
+		seen[line] = true
+		out = append(out, line)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// inboundPostGreetingLine is the CP8 tier-2 SETUP decision (leaf 08b): the
+// line the talk loop speaks right after the greeting. It is returned ONLY
+// when the call is inbound, personalized_greeting is on (with the hold that
+// makes prewarm reachable at all), a caller name resolved, and the line's
+// clip is ALREADY in the store. Every other case returns "": the talk loop
+// then plays exactly the pre-08b shape.
+func (w *VoiceWiring) inboundPostGreetingLine(vcfg config.VoiceConfig, employee, callerName string, outbound bool) string {
+	if w == nil || outbound {
+		return ""
+	}
+	if !vcfg.Inbound.Personalized || vcfg.Inbound.AnswerHoldMs <= 0 {
+		return ""
+	}
+	if strings.TrimSpace(callerName) == "" {
+		return ""
+	}
+	id := ResolveTTSIdentity(vcfg, employee, voice.LegPhone, w.ttsRefHash(vcfg))
+	if !id.Complete() {
+		return ""
+	}
+	for _, line := range tierTwoLines(vcfg, callerName) {
+		if w.prewarmHas(clipstore.ClipKey(line, id.Vendor, id.Model, id.Voice, id.RefHash)) {
+			return line
+		}
+	}
+	return ""
 }
 
 // inboundHoldLog emits the CP9 telemetry names: ms count + reason

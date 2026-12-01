@@ -1488,6 +1488,14 @@ func (w *VoiceWiring) routeFrame(f voice.Frame) {
 		openingCfg := &config.Config{Voice: w.currentVoiceCfg()}
 		openingLines := openingLanesForCall(openingCfg, inst.EmployeeID)
 		classifyAnswer := classifyAnswerForCall(openingCfg, inst.EmployeeID)
+		// Tier-2 post-greeting line (leaf 08b, CP8): the personalized
+		// inbound greeting, resolved to the SAME normalized text the
+		// answer-time prewarm rendered and returned ONLY when its clip is
+		// already in the store. An outbound dial (the dialer's own calls
+		// share this setup path) and every miss case leave it empty, so
+		// the loop's greeting block stays byte-identical to pre-08b.
+		outboundCall := w.Manager != nil && w.Manager.IsOutbound(f.CallID)
+		postGreeting := w.inboundPostGreetingLine(openingCfg.Voice, inst.EmployeeID, inst.Caller.Name, outboundCall)
 		loop := voice.NewTalkLoop(voice.TalkDeps{
 			Supervisor: w.supervisor,
 			Turns:      omniTurns,
@@ -1606,6 +1614,10 @@ func (w *VoiceWiring) routeFrame(f voice.Frame) {
 			// CP3 opening lane pools (class -> pool, "" = class-agnostic
 			// fallback). nil = the lane is off (legacy loop).
 			OpeningLines: openingLines,
+			// CP8 tier-2 (leaf 08b): spoken right after the greeting,
+			// empty unless the line is inbound, personalized, named and
+			// already cached.
+			PostGreetingLine: postGreeting,
 			// Omni router knobs (leaf 04/03, handoff iii): resolved ONCE per
 			// call through voice.ResolveOmni (employee_leg row > global
 			// [voice] > contract default — the same chain the keys line's
