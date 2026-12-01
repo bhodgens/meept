@@ -4,9 +4,10 @@ package llm_test
 // driver's unload decision keys on max(lastRequest, lastCompletion) +
 // swapCompletionGrace instead of wall-clock since dispatch. Pins:
 //
-//   (a) dispatch then completion → the baseline refreshes: past
-//       ttl-after-completion there is NO unload POST (the long request is
-//       not unloaded mid-flight by MEEPT's own driver);
+//   (a) dispatch then completion → the baseline refreshes: no unload
+//       POST fires at the dispatch-only idle moment, and the endpoint
+//       unloads exactly ONCE, only after the refreshed
+//       (completion-keyed) baseline expires;
 //   (b) dispatch only, ttl elapses → unload POST fires (pre-existing
 //       behavior, kept);
 //   (c) completion, then ANOTHER dispatch, then ttl elapses → unload
@@ -15,11 +16,11 @@ package llm_test
 //
 // All pins go through the REAL production seams — ObserveSwapDispatch /
 // ObserveSwapCompletion / SwapDispatchTTL — never a direct map poke. Time
-// is simulated by shrinking the TTL (RuntimeConfig.SwapGlobalTTL, the e2e
-// suite's 2s hermetic pattern) plus real sleeps against the 1s
+// Time is simulated by shrinking the TTL (RuntimeConfig.SwapGlobalTTL, the
+// e2e suite's 2s hermetic pattern) plus real sleeps against the 1s
 // swapIdleScanInterval ticker; the grace is 2s, so the case-(a) waits stay
-// bounded (ttl=2s: dispatch-only unload at ~4s, completion-suppressed at
-// ~8s with zero POSTs checked along the way).
+// bounded (ttl=2s: dispatch-only unload at ~4s, completion-keyed unload at
+// ~7.5s, quiet again from ~11.5s — one episode total, ~12s test wall).
 
 import (
 	"net/http"
@@ -145,13 +146,38 @@ func TestSwapIdleCompletionRefreshesBaseline(t *testing.T) {
 	time.Sleep(3500 * time.Millisecond)
 	mgr.ObserveSwapCompletion("sess-long", "task-long", "model-b", baseURL)
 
-	// Dispatch-only baseline would expire ~2s after dispatch (already past
-	// at completion time + grace); completion baseline expires ~5.5s after
-	// dispatch (3.5s + grace 2s). Wait past BOTH the old-code unload moment
-	// and the new baseline: zero POSTs is the pin.
-	time.Sleep(4500 * time.Millisecond)
+	// The refresh pin, timed in CUMULATIVE test seconds (dispatch = 0,
+	// completion = +3.5): the old wall-clock baseline (dispatch + grace
+	// + ttl) goes due at +4.0, so any tick from ~+4.0 on would POST under
+	// the old code; the completion-keyed baseline (completion + grace +
+	// ttl) is deterministically not due before +7.5 (a tick can only be
+	// delayed by load, never advanced). Asserting 0 at +6.0s sits in the
+	// gap — quiet there proves the completion refreshed the baseline
+	// (a wall-clock driver would already have POSTed, counts per model:
+	// this endpoint pins TWO model keys, so one sweep = 2 POSTs).
+	time.Sleep(2500 * time.Millisecond)
 	if got := stub.unloadCount(); got != 0 {
-		t.Fatalf("completion-refreshed endpoint unloaded %d time(s) (%v | timeline %v); want 0 — the idle baseline must key on max(dispatch, completion) + grace", got, stub.unloadPaths(), stub.unloadLog())
+		t.Fatalf("completion-refreshed endpoint unloaded %d time(s) before the refreshed baseline could be due (%v | timeline %v); want 0 — the idle baseline must key on max(dispatch, completion) + grace", got, stub.unloadPaths(), stub.unloadLog())
+	}
+
+	// Then wait out the refreshed episode's legitimately-due unload: due
+	// from ~+7.5s, the 1s ticker lands both model POSTs by ~+8.5s (5s of
+	// slack absorbs load-shifted ticks). The episode claim deletes the
+	// tracking state, so nothing re-arms until a new dispatch — exactly
+	// ONE episode = exactly TWO POSTs (model-a + model-b) is the steady
+	// state.
+	if got := waitTotal(t, stub, 2, 5*time.Second); got != 2 {
+		t.Fatalf("completion-refreshed endpoint unloads = %d (%v | timeline %v); want exactly 2 (one sweep x two model keys) — the refreshed (completion-keyed) episode must still unload once it goes idle", got, stub.unloadPaths(), stub.unloadLog())
+	}
+
+	// Finally settle PAST any conceivable second sweep episode: the latest
+	// possible re-due is baseline + 2x(ttl+grace) + tick (~+12.5s under
+	// pessimal ticker drift); once quiet at exactly the one episode's two
+	// POSTs there, no timing collision remains. Worst case wall: +8.5s
+	// wait-out + settle ≈ 14s, inside the ~15s budget.
+	time.Sleep(1500 * time.Millisecond)
+	if got := stub.unloadCount(); got != 2 {
+		t.Fatalf("completion-refreshed endpoint settled at %d unload POST(s) (%v | timeline %v); want exactly 2 — one unload sweep per idle episode, no re-fire", got, stub.unloadPaths(), stub.unloadLog())
 	}
 }
 
