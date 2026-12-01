@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generated": "2026-11-28",
+  "generated": "2026-12-01",
   "comment": "Maps repo path prefixes to e2e suites and lists the e2e scenario inventory. Consumed by scripts/e2e-affected.sh (path->suite mapping) and the pre-commit-e2e hook (coverage requirement). status: todo|implemented|deferred. diff: S|M|L. Coverage policy: every internal/ package maps to at least one suite. Thin smoke-only mappings (registry, resources, templates, preferences, pathutil, util, version, errcls, context, compress, sharedclient, shadow, gate, lint, debug, configui, integration, repomap, learning, selfimprove, agents, benchmark, bot, calendar, cluster, code, runtime, tui, placement) are deliberately thin coverage \u2014 behavioral suites welcome. stt/tts/browser/pty map to smoke only because no behavioral suite exists yet. Flutter surface (ui/flutter_ui/**) is covered Dart-side by the gui-flows suite (gui-terminal-01, gui-session-01, gui-quota-01, gui-stream-01, gui-stream-02) against a wire-shape stub: `cd ui/flutter_ui && flutter test test/e2e`. The ui/** path_map keys below make a Flutter change select that suite; scripts/e2e-affected.sh dispatches on suites[].runner to run the Dart command instead of go test (the pre-commit-e2e Go hook does not scan Dart files, so `make e2e-affected-area AREA=gui-flows` / CI's e2e-gui job is the gate). New-package census (pre-commit-e2e): every NEW internal/|pkg/|cmd/ package dir in a commit's staged ADDITIONS must match a path_map key (bidirectional slash-boundary prefix, trailing slashes stripped) or an 'exempt' entry mapping dir -> non-empty reason string; exempt entries are printed as residual risk on every hook run.",
   "path_map": {
     "e2e/suites/smoke": [
@@ -745,6 +745,7 @@
       "tool-provider-seam"
     ],
     "internal/daemon/voice_keys.go": [
+      "haru-leg",
       "voice-lifecycle",
       "voice_tts_stt"
     ],
@@ -1013,6 +1014,18 @@
     ],
     "internal/llm/llamaswap/generate.go": [
       "llama-swap"
+    ],
+    "internal/voice/haru/": [
+      "haru-leg"
+    ],
+    "internal/voicechild/providers/haru_engine.go": [
+      "haru-leg"
+    ],
+    "internal/daemon/voice_haru.go": [
+      "haru-leg"
+    ],
+    "e2e/suites/haru-leg": [
+      "haru-leg"
     ]
   },
   "exempt": {},
@@ -1644,6 +1657,17 @@
       "name": "voice_opening",
       "dir": "e2e/suites/voice_opening",
       "status": "implemented"
+    },
+    {
+      "name": "haru-leg",
+      "dir": "e2e/suites/haru-leg",
+      "status": "implemented",
+      "diff": "M",
+      "scenarios": [
+        "haru-keys-01 admitted call: voice.haru enabled + paths set - the REAL daemon keys emission carries all six haru_* selectors (addr range head, clone ref, card blob, temperature, duck cap, inject mode) with the cascade vendors intact",
+        "haru-keys-02 non-admitted call: absent voice.haru block - the keys line carries ZERO haru_* keys (CH2 absent-selector byte-identity, proven by consequence on the live wire)"
+      ],
+      "note": "bughunt 2026-11-30 H19: the haru leg's e2e-tier registration. Hermetic scratch daemon + the suite-local haruchild (COPIED from voice_clips' clipchild; mirrors every daemon->child C1 line verbatim with key VALUES redacted), so the RAW keys line sendKeysFrame emitted is the assertion surface. Engine spawn/duck/inject behavior stays pinned by the internal gate tests; this suite owns the end-to-end wire scenarios."
     },
     {
       "name": "delegate-seam",
@@ -7194,6 +7218,30 @@
       "status": "implemented",
       "paths": [
         "e2e/suites/llama-swap/hybrid_test.go"
+      ]
+    },
+    {
+      "id": "haru-keys-01",
+      "suite": "haru-leg",
+      "diff": "M",
+      "title": "[haru] admitted call keys emission end to end: voice.haru enabled + paths set -> the raw daemon->child keys line carries all six haru_* selectors with resolved values, cascade vendors intact",
+      "status": "implemented",
+      "paths": [
+        "internal/daemon/voice_keys.go",
+        "internal/daemon/voice_haru.go",
+        "internal/voice/haru/",
+        "internal/voicechild/providers/haru_engine.go"
+      ]
+    },
+    {
+      "id": "haru-keys-02",
+      "suite": "haru-leg",
+      "diff": "S",
+      "title": "[haru] non-admitted call absent-invariant end to end: absent voice.haru block -> the raw keys line carries zero haru_* keys (byte-identity by consequence)",
+      "status": "implemented",
+      "paths": [
+        "internal/daemon/voice_keys.go",
+        "internal/daemon/voice_haru.go"
       ]
     }
   ]
