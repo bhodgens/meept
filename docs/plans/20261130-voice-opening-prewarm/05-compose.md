@@ -131,3 +131,14 @@ Output: APPROVED or specific gaps with file + line references.
   Compose, is the fix.
 - Do NOT add retries. One completion per call; the caller owns fallback to
   the configured `voice.opening.lines`.
+
+## Dispatch Addendum (2026-12-01, orchestrator)
+
+Phase-0 gate tests landed first and pin more precisely than this leaf text.
+These rulings are binding and supersede the text above where they conflict.
+
+1. A3: completion encoding is one variant per line, newline-separated.
+2. A4: `llm.Chatter.Chat` has no tools parameter. Do NOT invent a tools API
+   and do NOT assert on tool lists. "Tools off" is a property of the chatter
+   you are given; the testable pin is exactly ONE Chat call per Compose.
+3. `Variants`, `MaxChars`, `NormalizeLine` shapes are gate-pinned; keep them.

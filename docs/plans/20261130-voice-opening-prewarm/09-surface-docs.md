@@ -100,3 +100,14 @@ Output: APPROVED or specific gaps with file + line references.
   3000 ms is an example deployment value.
 - Do not describe the prewarm lane as a second speech path; it produces files
   only.
+
+## Dispatch Addendum (2026-12-01, orchestrator)
+
+Phase-0 gate tests landed first and pin more precisely than this leaf text.
+These rulings are binding and supersede the text above where they conflict.
+
+1. A7: document tier 1 as the `voice.greeting` line cached with class
+   `persistent`; there is no separate pickup key.
+2. A1/A2/A8: the opening lane resolver is `VoiceOpeningLanes`, clip-store
+   config has no `enabled`, and `voice.opening.persona` / `.goal` exist.
+3. Document the pending build tags nowhere in user docs (they are internal).
