@@ -97,7 +97,10 @@ func llamaSwapEndpointKey(swap config.LlamaSwapConfig) string {
 // supervisor's fork/exec does NOT run a shell, so an unexpanded tilde is a
 // guaranteed spawn failure (live-boot finding, 2026-11-29). The default name
 // is resolved from PATH at registration time and the resolved path is
-// logged (T3).
+// logged (T3). An explicit config_path gets the SAME tilde expansion at the
+// same layer (bughunt 2026-11-30 B9): a literal "~/..." config_path made the
+// daemon write the generated YAML into a "~/<path>" directory under CWD and
+// hand the proxy the same literal.
 func llamaSwapSpawnCommand(swap config.LlamaSwapConfig) []string {
 	bin := pathutil.ExpandMeeptPath(swap.ResolvedBinaryPath())
 	if swap.BinaryPath == "" {
@@ -111,7 +114,7 @@ func llamaSwapSpawnCommand(swap config.LlamaSwapConfig) []string {
 	}
 	return []string{
 		bin,
-		"--config", swap.ResolvedConfigPath(),
+		"--config", pathutil.ExpandMeeptPath(swap.ResolvedConfigPath()),
 		"--listen", fmt.Sprintf(":%d", swap.ResolvedPort()),
 		"--watch-config",
 	}

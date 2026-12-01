@@ -17,6 +17,7 @@ import (
 
 	"github.com/caimlas/meept/internal/config"
 	"github.com/caimlas/meept/internal/llm/llamaswap"
+	"github.com/caimlas/meept/internal/pathutil"
 )
 
 // slogWarnLlamaSwapBinary logs the PATH-resolution failure for the default
@@ -29,11 +30,15 @@ func slogWarnLlamaSwapBinary(bin string, err error) {
 // WriteLlamaSwapConfig writes the generated config atomically. A nil
 // Generated is an error (a silent no-op would hide a wiring bug: swap
 // enabled but generation failed) and never touches the file.
+//
+// The config path is tilde-expanded with the SAME helper the spawn argv uses
+// (pathutil.ExpandMeeptPath, bughunt 2026-11-30 B9): writer and proxy argv
+// must land on ONE resolved path, never a literal "~/..." directory.
 func WriteLlamaSwapConfig(cfg config.LlamaSwapConfig, gen *llamaswap.Generated) error {
 	if gen == nil {
 		return errors.New("llamaswap: nil Generated; refusing to write a llama-swap config")
 	}
-	path := cfg.ResolvedConfigPath()
+	path := pathutil.ExpandMeeptPath(cfg.ResolvedConfigPath())
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("llamaswap: create config dir %s: %w", dir, err)
