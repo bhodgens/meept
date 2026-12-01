@@ -337,6 +337,22 @@ correct one would have to survive restarts (the carrier sends no
 idempotency key), and the cost of the storm is bounded refused
 duplicates, not corrupted state.
 
+## Opening lines (prewarmed first turn)
+
+The opening exchange can be served from pre-rendered clips: a per-call
+opening line on the first caller final, a persistent pickup line for inbound
+calls, and a bounded pre-answer hold that lets those clips finish rendering.
+The contract, every config key, the clip classes, and the telemetry lines are
+in `docs/workflows/voice-opening.md`. This document does not restate it.
+
+Two wire facts belong here because they extend C1:
+
+- the keys line gains optional `clip_class` plus `clip_sweep_max_keyed` /
+  `clip_sweep_ttl_min`; all are omitempty and absent means the old behavior.
+- a `clip_render` whose `call_id` carries the reserved `prewarm:` prefix
+  renders into the store with no pipeline and answers `clip_ready`. An old
+  child ignores the prefix and degrades to live synthesis.
+
 ## Teardown end frame (audit 2026-11-09 finding 10)
 
 `releaseCall` sends the C1 `end` frame (`{"call_id":...,"event":"end",
