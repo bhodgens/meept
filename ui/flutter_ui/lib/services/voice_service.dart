@@ -142,6 +142,10 @@ class VoiceCallEvent {
   final int words;
   final int ms;
   final String reason;
+  // Additive speaker/voice attribution (said rows: clip | qwen3 |
+  // qwen3/<voice_id>). Old daemons omit the key; '' keeps the plain
+  // "said:" render (mirrors voiceEventRow.source in cmd/meept/voice.go).
+  final String source;
 
   const VoiceCallEvent({
     required this.seq,
@@ -151,6 +155,7 @@ class VoiceCallEvent {
     this.words = 0,
     this.ms = 0,
     this.reason = '',
+    this.source = '',
   });
 
   factory VoiceCallEvent.fromJson(Map<String, dynamic> json) {
@@ -162,6 +167,7 @@ class VoiceCallEvent {
       words: (json['words'] as num?)?.toInt() ?? 0,
       ms: (json['ms'] as num?)?.toInt() ?? 0,
       reason: json['reason'] as String? ?? '',
+      source: json['source'] as String? ?? '',
     );
   }
 }
@@ -554,6 +560,15 @@ String voiceEventLine(VoiceCallEvent ev) {
   switch (ev.kind) {
     case 'heard':
       return '$at heard: ${ev.text}';
+    case 'said':
+      // Speaker attribution (additive): source names the voice that
+      // spoke — "said (clip):" / "said (qwen3):" / "said
+      // (qwen3/<voice_id>):". Old daemons omit the key ('' source) and
+      // keep the plain shape.
+      if (ev.source.isNotEmpty) {
+        return '$at said (${ev.source}): ${ev.text}';
+      }
+      return '$at said: ${ev.text}';
     case 'prompt_dispatch':
       return '$at thinking (${ev.words} words): ${ev.text}';
     case 'turn_final':
@@ -593,6 +608,17 @@ String voiceEventLine(VoiceCallEvent ev) {
       return '$at haru: resumed';
     case 'haru_pool_unavailable':
       return '$at haru: pool unavailable, call continues on cascade leg';
+    case 'haru_said':
+      // Haru's self-text speech (additive attribution kind): rendered
+      // with the [haru] speaker tag so the operator sees WHO spoke.
+      return '$at [haru] said: ${ev.text}';
+    case 'stt_deaf':
+      // Permanent STT-stream failure: the call is DEAF (no heard/stt
+      // lines will ever appear) — surface the reason instead of silence.
+      final why = ev.reason.isNotEmpty
+          ? ev.reason
+          : 'stt stream open permanently failed';
+      return '$at STT UNAVAILABLE (deaf call): ${why.toLowerCase()}';
     default:
       return '$at ${ev.kind}';
   }

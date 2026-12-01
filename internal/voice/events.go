@@ -83,6 +83,21 @@ const (
 	// Emitted once per turn (a second sentence never re-arms it) and never
 	// for fact-free filler/greeting lines, which have no turn.
 	EventKindVoicePlay = "voice_play"
+	// EventKindHaruSaid: one non-empty trimmed segment of Haru's
+	// SELF-TEXT stream (the duplex model's text-ahead tokens — its own
+	// speech, exactly what the operator wants attributed). Text carries
+	// the full segment; emitted child-side as a C1 haru_said frame and
+	// appended daemon-side (routeFrame). Unlike the seven name-only haru
+	// kinds, this one is SPEECH TEXT, not engine telemetry — the C4
+	// name-only rule governs engine internals (paths/keys/card), not the
+	// model's spoken words (the same class every said/stt_final row
+	// already carries).
+	EventKindHaruSaid = "haru_said"
+	// EventKindSttDeaf: the STT stream open failed PERMANENTLY (the
+	// child's bounded retry chain exhausted) — the call is deaf: no
+	// heard/stt lines will ever appear. Reason carries the last open
+	// error text; the CLI renders it as "STT UNAVAILABLE (deaf call)".
+	EventKindSttDeaf = "stt_deaf"
 )
 
 // Ring sizing: DefaultCallEvents is the per-call ring capacity the daemon
@@ -111,6 +126,11 @@ const (
 // and voice_play: the live operator feed is the transcript, not a
 // 40-rune preview. Other kinds carry a PREVIEW (truncated at the emitter
 // by a 40-rune rule) or no Text at all.
+//
+// Source is ADDITIVE (voice speaker-attribution): on said rows it names
+// the voice that spoke (clip | qwen3 | <tts_vendor>/<tts_voice>); an
+// old-daemon row has Source "" and the renderer falls back to the plain
+// "said:" shape. Other kinds leave it empty.
 type TelemetryEvent struct {
 	Seq    uint64    `json:"seq"`
 	Kind   string    `json:"kind"`
@@ -119,6 +139,7 @@ type TelemetryEvent struct {
 	Words  int       `json:"words,omitempty"`
 	Ms     int64     `json:"ms,omitempty"`
 	Reason string    `json:"reason,omitempty"`
+	Source string    `json:"source,omitempty"`
 }
 
 // EventInput is the caller-supplied payload for an Append (the ring owns
@@ -129,6 +150,9 @@ type EventInput struct {
 	Words  int
 	Ms     int64
 	Reason string
+	// Source is the additive speaker/voice attribution (see
+	// TelemetryEvent.Source). Empty = unset = legacy shape.
+	Source string
 }
 
 // telemetryRing is the fixed circular buffer for ONE call id.
@@ -209,6 +233,7 @@ func (r *TelemetryRing) Append(ccid string, in EventInput) uint64 {
 		Words:  in.Words,
 		Ms:     in.Ms,
 		Reason: in.Reason,
+		Source: in.Source,
 	}
 	cr.head = (cr.head + 1) % r.perCall
 	if cr.count < r.perCall {

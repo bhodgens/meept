@@ -220,6 +220,7 @@ func callEventsSeam(w *VoiceWiring) func(callID string, cursor uint64, limit int
 				Words:  ev.Words,
 				Ms:     ev.Ms,
 				Reason: ev.Reason,
+				Source: ev.Source,
 			})
 		}
 		return out, truncated, hasMore, found

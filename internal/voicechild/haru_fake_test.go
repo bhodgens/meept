@@ -209,6 +209,21 @@ type fakeHaruServer struct {
 	conns  []*fakeHaruConnRecord // accepted dialogues, in order
 	busy   bool                  // one-conversation gate
 	closed []string              // reasons a dialogue ended
+	// whitespaceText (trimmed-empty fixture): the text events carry
+	// whitespace only, so the child's relay must refuse them.
+	whitespaceText bool
+}
+
+// dialogueText is the text payload the server attaches ahead of each
+// audio frame — the scripted transcript, or whitespace under the
+// trimmed-empty fixture.
+func (s *fakeHaruServer) dialogueText() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.whitespaceText {
+		return "   "
+	}
+	return fakeHaruText
 }
 
 // fakeHaruServerNew starts the fake on a loopback port and registers
@@ -348,7 +363,7 @@ func (s *fakeHaruServer) dialogueLoop(c *websocket.Conn, rec *fakeHaruConnRecord
 			frames++
 			samples += len(data) / 2
 			// CA ordering: the text event AHEAD of its audio frame.
-			replies <- reply{text: []byte(fmt.Sprintf(`{"type":"text","text":%q}`, fakeHaruText))}
+			replies <- reply{text: []byte(fmt.Sprintf(`{"type":"text","text":%q}`, s.dialogueText()))}
 			replies <- reply{bin: fakeHaruOutChunk(1)}
 			continue
 		}

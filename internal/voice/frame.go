@@ -34,6 +34,12 @@ const (
 	EventSaid         = voiceframe.EventSaid
 	EventToolCall     = voiceframe.EventToolCall
 	EventToolResponse = voiceframe.EventToolResponse
+
+	// EventRetract is the daemon -> child token-level retraction command
+	// (bughunt 2026-11-30 H14): alias over the shared codec's additive
+	// event const. The child drops the [boundary-nsent, boundary) rune
+	// range from its speech plan; an old child ignores the unknown event.
+	EventRetract = voiceframe.EventRetract
 )
 
 // EncodeFrame serializes f as one JSON line: compact JSON plus '\n'.

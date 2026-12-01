@@ -61,6 +61,7 @@ package voicechild
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"sync"
 	"time"
 
@@ -595,6 +596,21 @@ func (l *haruLeg) consumeEvents() {
 				l.teardown()
 				return
 			case haru.EventSelfText:
+				// Haru's SELF-TEXT is the duplex model's own speech —
+				// relayed (trimmed, non-empty) as an ADDITIVE C1
+				// haru_said frame so the daemon ring renders
+				// "[haru] said:" and the operator SEES Haru talking.
+				// The DEBUG byte-count telemetry stays. Haru's text
+				// events describe the NEXT frame's audio (frozen spike
+				// fact): this is attribution, not a dispatch lane — the
+				// frame is never acted on beyond the ring append, and a
+				// send failure (no conn, wedged write) is DEBUG-only.
+				if trimmed := strings.TrimSpace(ev.Text); trimmed != "" {
+					if err := l.p.child.emitHaruSaid(l.ctx, l.p.ccid, trimmed); err != nil {
+						l.p.logger.Debug("voicechild: haru_said frame send failed",
+							"err", err, "call_id", l.p.ccid)
+					}
+				}
 				l.p.logger.Debug("voicechild: haru self-text observed (telemetry only; never dispatched)",
 					"bytes", len(ev.Text), "call_id", l.p.ccid)
 			default:
