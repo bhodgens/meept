@@ -119,6 +119,15 @@ type TalkLoopConfig struct {
 	// (the default) is the pre-tree rule - live-content says carry no
 	// clip_id at all.
 	ContentClipOK bool
+	// PostGreetingLine is a pre-resolved, clip-ready line spoken
+	// immediately AFTER the greeting on the same connection (plan
+	// 20261130-voice-opening-prewarm, leaf 08b: the tier-2 personalized
+	// inbound greeting). The wiring sets it ONLY when the line's clip is
+	// already in the store, so the loop never has to decide readiness.
+	// It never starts a turn, never re-arms a timer, and a send failure
+	// is a WARN: the greeting path itself is untouched. Empty (the
+	// default) leaves the loop byte-identical to the pre-08b shape.
+	PostGreetingLine string
 	// FallbackLine is spoken in place of failed checks (C6). Empty falls
 	// back to fallbackSentence.
 	FallbackLine string
@@ -1491,6 +1500,19 @@ func (t *TalkLoop) Run(ctx context.Context, call Instance) error {
 	if line := t.greetingLine(); line != "" && !t.cfg.SuppressGreeting {
 		if err := t.sayScripted(ccid, line, t.clipID(line), false); err != nil {
 			t.log.Warn("voice talk loop: greeting send failed", "ccid", ccid, "error", err)
+		}
+	}
+
+	// Post-greeting line (plan 20261130-voice-opening-prewarm, leaf 08b):
+	// the tier-2 personalized inbound greeting, already resolved to a
+	// store-ready clip by the wiring. It rides the SAME scripted-say path
+	// as the greeting (clip_id + transcript row), starts no turn, arms
+	// nothing, and a send failure is a WARN - the call is already live and
+	// one missing nicety must never change the loop's shape. Empty (the
+	// default) makes this block a no-op: byte-identical to pre-08b.
+	if line := t.cfg.PostGreetingLine; line != "" {
+		if err := t.sayScripted(ccid, line, t.clipID(line), false); err != nil {
+			t.log.Warn("voice talk loop: post-greeting line send failed", "ccid", ccid, "error", err)
 		}
 	}
 

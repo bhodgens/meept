@@ -149,4 +149,10 @@ These rulings are binding and supersede the text above where they conflict.
    wiring is the one place that combines the resolved enabled flag with the
    pools. If enabled is false (or the row's tri-state is false), pass a nil
    `OpeningLines` so the talk loop stays legacy.
+5. T7 (orchestrator, after a leaf-07 discovered issue): `voice.opening.generate`
+   composes nothing today because no composer is ever supplied. Wire
+   `SetOpeningComposer` with a composer over an existing employee chatter,
+   mirroring `internal/daemon/voice_wiring_contextwarm.go:406`
+   (`if chatter := loop.Chatter(); chatter != nil`). No new config model key.
+   If no chatter is reachable in scope, report it instead of inventing one.
 
