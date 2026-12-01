@@ -149,6 +149,43 @@ type haruLeg struct {
 	reengaged  bool // the cap policy fired for the open window
 }
 
+// haruDefaultTemperature is the frozen CH1 session temperature default
+// (config.DefaultHaruTemperature): a keys frame without the selector
+// lands here (H6) - the wire field is omitempty, so absent decodes 0
+// and 0 reaching the session is the #204 silence class.
+const haruDefaultTemperature = 0.6
+
+// haruSpeakFloor is the frozen temperature speak floor (config
+// DefaultHaruSpeakFloor semantics): a session temperature at or below
+// this renders silence (spike 20261128), so a final value this low is
+// floored to the default with a WARN (the construction-warn semantics,
+// mirrored child-side - H6).
+const haruSpeakFloor = 0.15
+
+// haruSessionTemperature resolves the session temperature for a keys
+// frame (bughunt 2026-11-30 H6): <= 0 (absent/garbage selector) falls
+// back to the injected engine default, then the frozen config default;
+// a positive value below the speak floor is floored to the default with
+// the WARN (the caller gets a speaking engine, never a mute one); a
+// healthy value rides verbatim.
+func (p *pipeline) haruSessionTemperature(k KeysFrame) float64 {
+	t := k.HaruTemperature
+	if t <= 0 {
+		if injected := p.child.haruDefaultTemperatureFor(); injected > 0 {
+			t = injected
+		} else {
+			t = haruDefaultTemperature
+		}
+	}
+	if t > 0 && t <= haruSpeakFloor {
+		p.logger.Warn("voicechild: haru session temperature below the speak floor renders silence (issue #204); flooring to the default",
+			"temperature", t, "speak_floor", haruSpeakFloor, "frozen_default", haruDefaultTemperature,
+			"call_id", p.ccid)
+		return haruDefaultTemperature
+	}
+	return t
+}
+
 // haruAttach is the switch-site entry (handleKeys): attaches the leg
 // when the applied keys frame carries a non-empty haru_addr. Absent
 // selectors, a hand-built pipeline without a child, a non-L16@16k
@@ -206,10 +243,13 @@ func (p *pipeline) haruAttach(k KeysFrame) {
 	}
 	sess := adapter.NewSession(addr)
 	cfg := haru.SessionConfig{
-		Addr:        addr,
-		VoiceRef:    k.HaruVoiceRef,
-		Card:        k.HaruCard,
-		Temperature: k.HaruTemperature,
+		Addr:     addr,
+		VoiceRef: k.HaruVoiceRef,
+		Card:     k.HaruCard,
+		// H6: never let the wire's zero reach the session (the #204
+		// silence class) - absent selectors fall back to the engine
+		// default, sub-floor values are floored with the WARN.
+		Temperature: p.haruSessionTemperature(k),
 		Language:    haruCardLanguage(k.HaruCard),
 	}
 	if err := sess.Connect(ctx, cfg); err != nil {

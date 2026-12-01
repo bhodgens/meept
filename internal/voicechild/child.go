@@ -79,6 +79,11 @@ type Child struct {
 	// attach mode (the keys frame's haru_addr dials directly — the
 	// gate test binary shape). Typed-nil guarded at the setter.
 	haruSource HaruEngineSource
+	// haruDefaultTemperature, injected by cmd/meept-voice (bughunt
+	// 2026-11-30 H6): the engine pool's serve-level temperature default
+	// the leg falls back to when the keys frame omits haru_temperature
+	// (absent selector = 0 on the wire = the #204 silence class).
+	haruDefaultTemperature float64
 
 	// mu guards conn + the provider factories ONLY (audit fix 3: the
 	// pipelines map moved to pipelineMu). writeMu serializes text-socket
@@ -339,6 +344,30 @@ func (c *Child) SetHaruEngineSource(src HaruEngineSource) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.haruSource = src
+}
+
+// SetHaruDefaultTemperature injects the haru engine's serve-level
+// temperature default (bughunt 2026-11-30 H6): the keys wire's
+// haru_temperature is omitempty (fixer-owned voice_keys.go), so an
+// absent selector decodes 0 and must fall back to THIS value - the same
+// frozen config default (0.6) the engine pool applies at construction -
+// instead of reaching the session as 0 (the #204 silence class).
+// <= 0 is ignored (the leg keeps its own frozen default).
+func (c *Child) SetHaruDefaultTemperature(t float64) {
+	if t <= 0 {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.haruDefaultTemperature = t
+}
+
+// haruDefaultTemperatureFor returns the injected engine temperature
+// default (0 = unset; the attach site falls back to its frozen default).
+func (c *Child) haruDefaultTemperatureFor() float64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.haruDefaultTemperature
 }
 
 // haruSourceFor returns the mounted engine source under the mu regime
