@@ -641,6 +641,16 @@ func (p *pipeline) omniTeardown() {
 type omniOutStream struct {
 	pw        *io.PipeWriter
 	startedAt time.Time // when this output chain opened (interrupt-latency fallback origin)
+	gen       uint64    // playGen snapshot at open; the watcher's OWNERSHIP token
+	// Gap-watch reset handshake (bughunt 2026-11-30 H16): reset is the
+	// latest touch stamp the watcher checks against its expired timer
+	// (touch vs fire race); wake is the buffered per-stream re-arm
+	// channel the watcher selects on (cap 1, never blocks the pump).
+	// fires counts deadline EXPIRIES that reached the close decision
+	// for THIS stream (0 during a flowing burst - the no-busy-loop pin).
+	reset time.Time
+	wake  chan struct{}
+	fires int
 }
 
 // omniAudioChunk is the hosted OUTPUT lane (C-O6): one resampled burst
@@ -660,7 +670,13 @@ func (p *pipeline) omniAudioChunk(pcm []byte) {
 		// The read side died: pipeline teardown, or the writer side
 		// errored and closed its end. The stream is over either way.
 		p.omniCloseStream(false)
+		return
 	}
+	// Gap-watcher reset (bughunt 2026-11-30 H16): every chunk arrival
+	// re-arms omniStreamGap for the stream it belongs to, so a burst
+	// cadence slower than the old fixed one-shot deadline keeps its
+	// stream open; only TRUE silence closes it.
+	p.omniTouch()
 }
 
 // omniActivePipe returns the open output stream's writer, opening a
@@ -678,38 +694,116 @@ func (p *pipeline) omniActivePipe() *io.PipeWriter {
 		p.omniPlayedArmed = false
 		p.omniPlayedStamp = true // the edge lands with THIS stream's drain
 	}
+	gen := p.playGen
 	p.playMu.Unlock()
 	pr, pw := io.Pipe()
 	p.playMu.Lock()
-	gen := p.playGen
-	p.omniStream = &omniOutStream{pw: pw, startedAt: time.Now()}
+	// A barge-in (playGen bump) can race the pipe construction above:
+	// install the stream only if the generation is still current, so a
+	// gen the reader would immediately reject never opens a stream (or
+	// a watcher).
+	if p.playGen != gen {
+		p.playMu.Unlock()
+		if cerr := pw.Close(); cerr != nil {
+			p.logger.Debug("voicechild: omni stream writer close", "err", cerr, "call_id", p.ccid)
+		}
+		if cerr := pr.Close(); cerr != nil {
+			p.logger.Debug("voicechild: omni stream reader close", "err", cerr, "call_id", p.ccid)
+		}
+		return pw
+	}
+	p.omniStream = &omniOutStream{pw: pw, startedAt: time.Now(), gen: gen, wake: make(chan struct{}, 1)}
 	p.playMu.Unlock()
 	go p.omniOutReader(pr, gen)
-	go p.omniStreamGapWatch()
+	go p.omniStreamGapWatch(gen)
 	return pw
 }
 
-// omniStreamGapWatch closes the segment stream after omniStreamGap
-// without a chunk (the §7 model turn ended; a later burst is a NEW
-// segment chain). One-shot by design: this watcher belongs to ONE stream
-// and stops after its single deadline — a subsequent burst opens a new
-// stream with its own watcher. No sleeps-as-sync: the timer is the clock,
-// the close is the only effect.
-func (p *pipeline) omniStreamGapWatch() {
+// omniTouch re-arms the active segment stream's gap deadline on EVERY
+// chunk arrival (bughunt 2026-11-30 H16): the watcher fires only after
+// omniStreamGap of TRUE silence, never on the fixed offset from open.
+// Called on the omniPump goroutine from omniAudioChunk AFTER the burst
+// was appended; a stream that was replaced or closed between the write
+// and this check simply has nothing to re-arm. Reset via timer Reset
+// under playMu (never a per-chunk channel spawn): at most one expiry
+// pending per stream, no busy-loop.
+func (p *pipeline) omniTouch() {
+	p.playMu.Lock()
+	s := p.omniStream
+	if s != nil {
+		s.reset = time.Now()
+	}
+	p.playMu.Unlock()
+	if s != nil && s.wake != nil {
+		s.wake <- struct{}{}
+	}
+}
+
+// omniStreamGapWatch owns ONE segment stream by identity (the playGen
+// snapshot taken at open - bughunt 2026-11-30 H16). It closes that
+// stream only after omniStreamGap with NO chunk arrival: every
+// omniTouch (one per EventAudioChunk on the pump goroutine) re-arms
+// the deadline. When the deadline DOES expire, the watcher checks that
+// p.omniStream is still THE stream it opened (same generation) before
+// closing; a replaced stream (barge-in close + new open, or teardown)
+// means this watcher is stale and it exits without touching the new
+// one. A later burst after the close opens a NEW stream with its OWN
+// watcher - the burst-gap-ends-the-chain contract is unchanged.
+// No sleeps-as-sync: one timer, Reset-armed per chunk, single fire.
+func (p *pipeline) omniStreamGapWatch(gen uint64) {
 	t := time.NewTimer(omniStreamGap)
 	defer t.Stop()
-	select {
-	case <-p.ctx.Done():
-		return
-	case <-t.C:
+	for {
+		p.playMu.Lock()
+		var wake chan struct{}
+		if p.omniStream != nil && p.omniStream.gen == gen {
+			wake = p.omniStream.wake
+		}
+		p.playMu.Unlock()
+		if wake == nil {
+			return // replaced or closed: NOT our stream - never touch the new one
+		}
+		select {
+		case <-p.ctx.Done():
+			return
+		case <-t.C:
+			// Deadline expired. It counts only if no chunk re-armed it
+			// since the last Reset (the wake channel serializes touch
+			// vs fire under playMu below).
+			p.playMu.Lock()
+			if p.omniStream == nil || p.omniStream.gen != gen {
+				p.playMu.Unlock()
+				return // stale watcher: exit, never close a newer stream
+			}
+			// A touch may have raced the fire: if a reset landed after
+			// our last Reset, re-arm instead of closing.
+			if reset := p.omniStream.reset; !reset.IsZero() && reset.After(time.Now().Add(-omniStreamGap)) {
+				p.omniStream.reset = time.Time{}
+				p.playMu.Unlock()
+				t.Reset(omniStreamGap)
+				continue
+			}
+			p.omniStream.fires++
+			p.playMu.Unlock()
+			p.omniCloseStream(true)
+			return
+		case <-wake:
+			// A chunk arrived: re-arm the deadline for the SAME stream.
+			p.playMu.Lock()
+			if p.omniStream == nil || p.omniStream.gen != gen {
+				p.playMu.Unlock()
+				return // ownership lost while waiting
+			}
+			p.playMu.Unlock()
+			if !t.Stop() {
+				select {
+				case <-t.C:
+				default:
+				}
+			}
+			t.Reset(omniStreamGap)
+		}
 	}
-	p.playMu.Lock()
-	live := p.omniStream != nil
-	p.playMu.Unlock()
-	if !live {
-		return // replaced by a newer stream or already closed
-	}
-	p.omniCloseStream(true)
 }
 
 // omniOutReader drains one resampled stream to the .out socket with
