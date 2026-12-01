@@ -108,12 +108,12 @@ func TestLlamaSwapHybridModeSidecarKeepsDirectEndpoint(t *testing.T) {
 	}
 	getStatuses := func() []map[string]any { return s.runtimeStatuses(t) }
 	if swapCount != 1 {
-		t.Fatalf("registered llama-swap runtimes = %d, want exactly one; all statuses: %v\n--- daemon log grep ---\n%s",
-			swapCount, getStatuses(), tailFile(s.logPath, 4*1024*1024))
+		t.Fatalf("registered llama-swap runtimes = %d, want exactly one; all statuses: %v",
+			swapCount, getStatuses())
 	}
 	if !sidecarRegistered {
-		t.Fatalf("hybrid mode: sidecar provider router-sidecar missing from runtime.status; all statuses: %v\n--- daemon log grep ---\n%s",
-			getStatuses(), tailFile(s.logPath, 4*1024*1024))
+		t.Fatalf("hybrid mode: sidecar provider router-sidecar missing from runtime.status; all statuses: %v",
+			getStatuses())
 	}
 
 	// (3) generated YAML: routable model present, sidecar absent.
@@ -129,15 +129,18 @@ func TestLlamaSwapHybridModeSidecarKeepsDirectEndpoint(t *testing.T) {
 		t.Fatalf("generated YAML must NOT contain the unroutable sidecar:\n%s", yamlText)
 	}
 
-	// (4) hybrid marker line in the daemon log (the registration decision
-	// is observable, not inferred).
-	logText := tailFile(s.logPath, 4*1024*1024)
+	// (4) hybrid marker lines in the daemon log (the registration decision
+	// is observable, not inferred). Both markers are emitted during BOOT
+	// registration, so they read the FULL log: a verbose boot can scroll
+	// early registration lines out of any fixed tail window (the failure
+	// dump below greps the full file for the same reason).
+	logText := readFileForAssert(t, s.logPath)
 	if !strings.Contains(logText, "llama-swap mode: unroutable lifecycle provider keeps a direct endpoint") {
-		t.Fatalf("hybrid marker line missing from daemon log; tail:\n%s", logText)
+		t.Fatalf("hybrid marker line missing from daemon log; log:\n%s", logText)
 	}
 	// (3b) the model-less sidecar variant skipped with the documented WARN.
 	if !strings.Contains(logText, "Skipping invalid unroutable runtime config (llama-swap mode)") {
-		t.Fatalf("expected the model-less sidecar WARN skip in the daemon log; tail:\n%s", logText)
+		t.Fatalf("expected the model-less sidecar WARN skip in the daemon log; log:\n%s", logText)
 	}
 
 	// (5) the sidecar process actually spawned and serves /health on its
@@ -287,4 +290,16 @@ ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()
 		t.Fatalf("write hybrid models.json5: %v", err)
 	}
 	return s
+}
+
+// readFileForAssert reads the whole daemon log for a marker assertion
+// ("" when unreadable - the t.Fatalf that consumes it already reports
+// the failure; an unreadable log simply cannot contain the marker).
+func readFileForAssert(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	return string(data)
 }
