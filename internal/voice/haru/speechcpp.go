@@ -22,6 +22,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -57,6 +59,29 @@ type startMessage struct {
 
 // hangupMessage is the polite CA close payload.
 const hangupJSON = `{"type":"hang_up"}`
+
+// haruDialPath is the CA dialogue route (speechcpp.go header: dial
+// ws://addr/v1/dialogue). The daemon keys wire and the engine pool emit
+// BARE ws://host:port range-head addresses, so the dial site appends the
+// route when the URL carries no path (bughunt 2026-11-30 H3).
+const haruDialPath = "/v1/dialogue"
+
+// normalizeDialAddr appends the CA dialogue route when the dial URL has
+// no path. An explicit path (an operator-configured addr) is dialed
+// VERBATIM. Both ws:// and http:// schemes are handled (coder/websocket
+// accepts http/https as ws/wss aliases); an unparseable addr falls back
+// to plain path concatenation so the failure surfaces at the dial.
+func normalizeDialAddr(addr string) string {
+	u, err := url.Parse(addr)
+	if err != nil || u.Path == "" {
+		return strings.TrimRight(addr, "/") + haruDialPath
+	}
+	if u.Path != "/" {
+		return addr // explicit path: keep it verbatim
+	}
+	u.Path = haruDialPath
+	return u.String()
+}
 
 // eventBuffer is the Events() channel capacity (CH3: >=64,
 // drop-oldest on overflow — a slow consumer never blocks the read
@@ -121,11 +146,16 @@ func (s *speechcppSession) Connect(ctx context.Context, cfg SessionConfig) error
 	if addr == "" {
 		return errors.New("haru: no dial address (SessionConfig.Addr and NewSession addr both empty)")
 	}
+	// The single dial chokepoint (CH3 route): the daemon keys wire and
+	// the engine pool emit bare ws://host:port addresses, so a path-less
+	// URL gains the CA dialogue route here; an addr that already carries
+	// a path is dialed verbatim (bughunt 2026-11-30 H3).
+	dialAddr := normalizeDialAddr(addr)
 	dialCtx, dialCancel := context.WithTimeout(ctx, 10*time.Second)
-	c, _, err := websocket.Dial(dialCtx, addr, nil) //nolint:bodyclose // coder/websocket returns the conn, not a body
+	c, _, err := websocket.Dial(dialCtx, dialAddr, nil) //nolint:bodyclose // coder/websocket returns the conn, not a body
 	dialCancel()
 	if err != nil {
-		return fmt.Errorf("haru: dial %s: %w", addr, err)
+		return fmt.Errorf("haru: dial %s: %w", dialAddr, err)
 	}
 	s.conn = c
 
