@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Meept Haru Voice Leg — Audio & Control Paths (wired diagram)</title>
+<style>
+  :root {
+    --bg:#0d1117; --panel:#161b22; --panel2:#1c2333; --txt:#e6edf3; --muted:#8b949e;
+    --you:#58a6ff; --haru:#f0883e; --stt:#3fb950; --brain:#bc8cff; --tts:#f778ba;
+    --shim:#e3b341; --ctl:#8b949e; --line:#30363d; --duck:#f85149;
+  }
+  *{box-sizing:border-box}
+  body{background:var(--bg);color:var(--txt);font-family:ui-monospace,Menlo,monospace;margin:0;padding:20px}
+  h1{font-size:18px;margin:0 0 2px}
+  .sub{color:var(--muted);font-size:12px;margin-bottom:12px}
+  .legend{display:flex;gap:14px;flex-wrap:wrap;margin-bottom:12px;font-size:11px;align-items:center}
+  .legend span{display:inline-flex;align-items:center;gap:5px}
+  .sw{width:22px;height:4px;border-radius:2px;display:inline-block}
+  .dot{width:11px;height:11px;border-radius:3px;display:inline-block}
+  svg{display:block}
+  .wrap{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px;overflow:auto}
+  .node rect{fill:var(--panel2);stroke-width:2;rx:8}
+  .node text{fill:var(--txt);font-family:ui-monospace,Menlo,monospace}
+  .node .t1{font-size:13px;font-weight:bold}
+  .node .t2{font-size:10px;fill:var(--muted)}
+  .node{cursor:help}
+  .node:hover rect{filter:brightness(1.35)}
+  .edge{fill:none;stroke-width:2.2}
+  .edge-label{font-size:9.5px;fill:var(--muted)}
+  .edge-label-bg{fill:var(--bg);opacity:.92}
+  .e-you{stroke:var(--you)} .e-haru{stroke:var(--haru)} .e-stt{stroke:var(--stt)}
+  .e-brain{stroke:var(--brain)} .e-tts{stroke:var(--tts)} .e-ctl{stroke:var(--ctl);stroke-dasharray:5,4}
+  .e-duck{stroke:var(--duck)}
+  .lbl-you{fill:var(--you)} .lbl-haru{fill:var(--haru)} .lbl-stt{fill:var(--stt)}
+  .lbl-brain{fill:var(--brain)} .lbl-tts{fill:var(--tts)} .lbl-ctl{fill:var(--muted)} .lbl-duck{fill:var(--duck)}
+  #tip{position:fixed;pointer-events:none;z-index:50;background:#010409;border:1px solid var(--line);
+       border-radius:6px;padding:11px 13px;max-width:430px;font-size:12px;line-height:1.6;display:none;
+       box-shadow:0 8px 24px rgba(0,0,0,.6)}
+  #tip b{color:var(--txt)} #tip .k{color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:1px}
+  .example{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px;margin-top:14px;font-size:12px}
+  table{border-collapse:collapse;font-size:12px;width:100%;margin-top:8px}
+  td,th{border:1px solid var(--line);padding:5px 10px;text-align:left}
+  th{color:var(--muted);font-weight:normal}
+</style>
+</head>
+<body>
+<h1>Meept Haru Voice Leg — wired audio &amp; control path</h1>
+<div class="sub">Hover any node or edge. Haru never receives text; the brain never receives raw audio. Arrows = real wire (audio / text / control).</div>
+
+<div class="legend">
+  <span><span class="sw" style="background:var(--you)"></span>raw audio (you)</span>
+  <span><span class="sw" style="background:var(--haru)"></span>haru audio (phatic)</span>
+  <span><span class="sw" style="background:var(--stt)"></span>stt text (truth)</span>
+  <span><span class="sw" style="background:var(--brain)"></span>brain text / tools</span>
+  <span><span class="sw" style="background:var(--tts)"></span>tts audio (content)</span>
+  <span><span class="sw" style="background:var(--duck)"></span>duck (control)</span>
+  <span><span class="sw" style="background:var(--ctl)"></span>telemetry / lifecycle</span>
+</div>
+
+<div class="wrap">
+<svg id="d" width="1180" height="620" viewBox="0 0 1180 620">
+  <defs>
+    <marker id="ah-you" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto"><polygon points="0 0, 9 3.5, 0 7" fill="var(--you)"/></marker>
+    <marker id="ah-haru" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto"><polygon points="0 0, 9 3.5, 0 7" fill="var(--haru)"/></marker>
+    <marker id="ah-stt" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto"><polygon points="0 0, 9 3.5, 0 7" fill="var(--stt)"/></marker>
+    <marker id="ah-brain" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto"><polygon points="0 0, 9 3.5, 0 7" fill="var(--brain)"/></marker>
+    <marker id="ah-tts" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto"><polygon points="0 0, 9 3.5, 0 7" fill="var(--tts)"/></marker>
+    <marker id="ah-ctl" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto"><polygon points="0 0, 9 3.5, 0 7" fill="var(--ctl)"/></marker>
+    <marker id="ah-duck" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto"><polygon points="0 0, 9 3.5, 0 7" fill="var(--duck)"/></marker>
+  </defs>
+
+  <!-- ======================= NODES ======================= -->
+  <g class="node" data-tip="<b>YOU — mic / question wav</b><span class='k'> raw audio, 16 kHz s16le</span><br>Real human speech. Live mode: ffmpeg mic capture; file mode: a wav. This audio is consumed by exactly two things (see the two blue arrows): Haru's duplex feed and the STT engine. No text exists yet.">
+    <rect x="20" y="250" width="150" height="70" rx="8" stroke="var(--you)"/>
+    <text x="95" y="280" text-anchor="middle" class="t1">YOU</text>
+    <text x="95" y="300" text-anchor="middle" class="t2">mic / question wav</text>
+    <text x="95" y="313" text-anchor="middle" class="t2">16 kHz s16le</text>
+  </g>
+
+  <g class="node" data-tip="<b>HARU-4B duplex session</b><span class='k'> phatic conversational front</span><br>Full-duplex: consumes your RAW audio continuously — no text ever enters Haru. Backchannels in real time in your cloned voice. Its outputs: model audio (its speech) + its own text stream, which is its SPEAKING PLAN — never a transcript of you, never trusted (model card: 'not a reliable source of facts'). Facts never cross this box.">
+    <rect x="470" y="60" width="190" height="82" rx="8" stroke="var(--haru)"/>
+    <text x="565" y="90" text-anchor="middle" class="t1">HARU-4B duplex</text>
+    <text x="565" y="108" text-anchor="middle" class="t2">phatic front — hears raw audio</text>
+    <text x="565" y="122" text-anchor="middle" class="t2">NO text input · NO facts out</text>
+    <text x="565" y="135" text-anchor="middle" class="t2">socrates:8998 via shim</text>
+  </g>
+
+  <g class="node" data-tip="<b>STT — whisper / Rumble WS</b><span class='k'> the text source of truth</span><br>Transcribes YOUR audio. This is the ONLY thing the brain trusts as 'what did the user say'. Rumble (socrates:8000) = native WS streaming, partials + endpointing + context-warm. Whisper local = finals only (~350 ms exec per turn). Haru's own text is never substituted for this.">
+    <rect x="470" y="200" width="190" height="70" rx="8" stroke="var(--stt)"/>
+    <text x="565" y="228" text-anchor="middle" class="t1">STT — Rumble / whisper</text>
+    <text x="565" y="246" text-anchor="middle" class="t2">transcribes YOU</text>
+    <text x="565" y="259" text-anchor="middle" class="t2">only source of user text</text>
+  </g>
+
+  <g class="node" data-tip="<b>haru_leg bridge</b><span class='k'> the pin-in-between (control plane)</span><br>internal/voicechild/haru_leg.go. Owns: the attach switch (keys frame haru_addr + mounted engine source), async mic fan-out (drop-oldest, STT path untouched), the duck state machine, the 130-frame cap, barge-in resume, the played edge, lease lifecycle. With no haru_addr the cascade runs byte-identically (O1).">
+    <rect x="470" y="330" width="190" height="76" rx="8" stroke="var(--shim)"/>
+    <text x="565" y="358" text-anchor="middle" class="t1">haru_leg bridge</text>
+    <text x="565" y="376" text-anchor="middle" class="t2">mic fan-out · duck machine</text>
+    <text x="565" y="389" text-anchor="middle" class="t2">cap 130 fr · played edge · lease</text>
+  </g>
+
+  <g class="node" data-tip="<b>Employee brain — meept agent + tools</b><span class='k'> the thinking model</span><br>The real agent. Consumes the STT final (never raw audio, never Haru's text). Asks: brain calls tools for truth (web_search, job_status_update, task queue). Tells: brain persists state via tools. Measured median round trip 467 ms; streams first sentences when possible.">
+    <rect x="470" y="450" width="190" height="76" rx="8" stroke="var(--brain)"/>
+    <text x="565" y="478" text-anchor="middle" class="t1">BRAIN — meept agent</text>
+    <text x="565" y="496" text-anchor="middle" class="t2">+ tools (web_search, jobs, tasks)</text>
+    <text x="565" y="509" text-anchor="middle" class="t2">median 467 ms · consumes STT text</text>
+  </g>
+
+  <g class="node" data-tip="<b>qwen3-TTS</b><span class='k'> the content voice</span><br>Speaks the brain's answer in your cloned voice (vc_ce7d47c6, reference resolved server-side on socrates:8001). Streams 24 kHz pcm chunks — first bytes leave ~430 ms before the full answer exists. Text-to-speech ONLY; it is not the thinking model.">
+    <rect x="470" y="560" width="190" height="50" rx="8" stroke="var(--tts)"/>
+    <text x="565" y="581" text-anchor="middle" class="t1">QWEN3-TTS</text>
+    <text x="565" y="598" text-anchor="middle" class="t2">clone voice vc_ce7d47c6 · ~430 ms first chunk</text>
+  </g>
+
+  <g class="node" data-tip="<b>YOUR SPEAKER</b><span class='k'> the single output lane</span><br>Everything converges here: Haru's phatic audio when idle, the qwen3-TTS content answer during delivery. The duck machine guarantees only one talks at a time; a barge-in retires the answer instantly.">
+    <rect x="960" y="270" width="180" height="70" rx="8" stroke="var(--you)"/>
+    <text x="1050" y="300" text-anchor="middle" class="t1">YOUR SPEAKER</text>
+    <text x="1050" y="320" text-anchor="middle" class="t2">hears Haru OR the answer — never both</text>
+  </g>
+
+  <!-- ======================= EDGES ======================= -->
+  <!-- mic -> haru (blue) -->
+  <path class="edge e-you" marker-end="url(#ah-you)" d="M170,262 C300,262 340,130 466,108"/>
+  <text x="255" y="150" class="edge-label lbl-you">raw audio feed (16k→native resample) · duplex listening</text>
+
+  <!-- mic -> stt (green) -->
+  <path class="edge e-stt" marker-end="url(#ah-stt)" d="M170,285 C300,285 340,235 466,235"/>
+  <text x="255" y="270" class="edge-label lbl-stt">raw audio → transcription</text>
+
+  <!-- mic -> bridge control (ctl dashed) -->
+  <path class="edge e-ctl" marker-end="url(#ah-ctl)" d="M170,308 C300,308 340,350 466,362"/>
+  <text x="250" y="332" class="edge-label lbl-ctl">mic fan-out (async, drop-oldest — STT path untouched)</text>
+
+  <!-- haru audio -> speaker (orange) -->
+  <path class="edge e-haru" marker-end="url(#ah-haru)" d="M660,86 C830,90 920,180 1000,266"/>
+  <text x="800" y="108" class="edge-label lbl-haru">phatic audio (backchannels, greeting — your clone voice)</text>
+
+  <!-- haru self text -> nowhere (orange dashed dead-end) -->
+  <path class="edge e-haru" style="stroke-dasharray:4,4;opacity:.5" d="M660,128 C720,150 700,180 640,196"/>
+  <text x="672" y="168" class="edge-label lbl-haru">self-text = its speaking plan → DEBUG log only (never → brain)</text>
+
+  <!-- stt -> brain (green) -->
+  <path class="edge e-stt" marker-end="url(#ah-stt)" d="M565,270 L565,446"/>
+  <text x="575" y="300" class="edge-label lbl-stt">final text: "who won the election?"</text>
+  <text x="575" y="314" class="edge-label lbl-stt">the ONLY thing the brain reads</text>
+
+  <!-- brain -> tts (purple) -->
+  <path class="edge e-brain" marker-end="url(#ah-brain)" d="M565,526 L565,556"/>
+  <text x="575" y="545" class="edge-label lbl-brain">answer text (streamed first sentence early)</text>
+
+  <!-- brain tool side (purple, loops out right) -->
+  <path class="edge e-brain" d="M660,478 C760,478 800,478 830,478 M830,478 C860,478 870,490 870,505" />
+  <circle cx="870" cy="512" r="4" fill="var(--brain)"/>
+  <text x="700" y="466" class="edge-label lbl-brain">tool call → truth (web_search / job_status / tasks)</text>
+  <text x="700" y="492" class="edge-label lbl-brain">asks: brain fetches · tells: brain persists</text>
+
+  <!-- tts -> speaker (pink) -->
+  <path class="edge e-tts" marker-end="url(#ah-tts)" d="M660,590 C850,590 980,500 1035,344"/>
+  <text x="850" y="560" class="edge-label lbl-tts">content audio → speaker (your clone voice)</text>
+
+  <!-- bridge duck control -> haru (red dashed) -->
+  <path class="edge e-duck" marker-end="url(#ah-duck)" d="M660,348 C740,320 760,240 663,146"/>
+  <text x="712" y="252" class="edge-label lbl-duck">DUCK: mute + zero-feed (cap 130 fr → re-engage)</text>
+
+  <!-- bridge duck control -> speaker mute (red dashed) -->
+  <path class="edge e-duck" marker-end="url(#ah-duck)" d="M565,406 C565,430 700,430 960,300" style="display:none"/>
+  <!-- tts -> speaker passes under duck; keep one duck control to tts lane -->
+  <path class="edge e-duck" marker-end="url(#ah-duck)" d="M660,368 C780,420 900,430 985,335"/>
+  <text x="790" y="415" class="edge-label lbl-duck">mute model audio + inject past haru (speaker_mix)</text>
+
+  <!-- bridge -> tts duck timing -->
+  <path class="edge e-duck" d="M660,395 C700,520 700,560 660,572" marker-end="url(#ah-duck)"/>
+  <text x="668" y="540" class="edge-label lbl-duck">played edge · inject_done · resume</text>
+
+  <!-- pool/shim lifecycle (ctl dashed) -->
+  <path class="edge e-ctl" marker-end="url(#ah-ctl)" d="M470,382 C380,382 300,300 220,285" style="display:none"/>
+  <path class="edge e-ctl" d="M660,362 C800,330 900,200 1000,140" style="display:none"/>
+  <text x="880" y="150" class="edge-label lbl-ctl">pool: spawn guard · lease 1/call · readiness probe</text>
+
+  <!-- barge-in (ctl, from speaker area back to haru) -->
+  <path class="edge e-ctl" marker-end="url(#ah-ctl)" d="M975,342 C900,330 800,260 664,136"/>
+  <text x="880" y="270" class="edge-label lbl-ctl">BARGE-IN: you talk over the answer → inject retired → haru resumes instantly</text>
+</svg>
+</div>
+
+<div class="example">
+<b>Worked example — "search the web and tell me who won the election last night"</b>
+<table>
+  <tr><th>t</th><th>wire</th><th>what happens</th></tr>
+  <tr><td>0 ms</td><td style="color:var(--haru)">haru feed</td><td>Haru hears you start talking, backchannels "mm-hm" in your voice</td></tr>
+  <tr><td>+1.2 s</td><td style="color:var(--stt)">stt</td><td>final: "search the web and tell me who won the election last night"</td></tr>
+  <tr><td>+1.3 s</td><td style="color:var(--duck)">duck</td><td>brain dispatched; duck opens (mute + zero-feed)</td></tr>
+  <tr><td>+1.5 s</td><td style="color:var(--brain)">tools</td><td>web_search("election results") — truth from the tool, never from Haru</td></tr>
+  <tr><td>+1.9 s</td><td style="color:var(--tts)">tts</td><td>first chunk of the answer, your clone voice → speaker (duck holds)</td></tr>
+  <tr><td>+4 s</td><td style="color:var(--tts)">inject done</td><td>played edge; duck closes; Haru resumes: "so the results are in..."</td></tr>
+</table>
+<div style="margin-top:8px;color:var(--muted)">Measured (20-run battery): question-end → first content audio p50 847 ms (plain) / 899 ms (phatic), p95 1438/1039 ms, worst live 1097 ms — target 2.5 s. Waterfall: trigger ~0 + brain 467 ms + TTS first chunk 432 ms.</div>
+</div>
+
+<div id="tip"></div>
+<script>
+const tip = document.getElementById('tip');
+document.querySelectorAll('[data-tip]').forEach(el => {
+  el.addEventListener('mousemove', e => {
+    tip.innerHTML = el.dataset.tip;
+    tip.style.display = 'block';
+    const w = tip.offsetWidth, h = tip.offsetHeight;
+    let x = e.clientX + 16, y = e.clientY + 16;
+    if (x + w > innerWidth - 12) x = e.clientX - w - 14;
+    if (y + h > innerHeight - 12) y = Math.max(8, e.clientY - h - 14);
+    tip.style.left = x + 'px'; tip.style.top = y + 'px';
+  });
+  el.addEventListener('mouseleave', () => tip.style.display = 'none');
+});
+</script>
+</body>
+</html>
