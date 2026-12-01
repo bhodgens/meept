@@ -245,6 +245,13 @@ type App struct {
 	// bar renderer and the /voice command handler. The audio dialer
 	// (leaf 08 shim) is injected by cmd/meept via SetVoiceAudioDialer.
 	voice *models.VoiceSessionModel
+
+	// Opening-lane / inbound-hold status element input (plan
+	// 20261130-voice-opening-prewarm, leaf 10): read ONCE at NewApp from
+	// the main config, rendered beside the live voice token. There is
+	// deliberately no refresh loop and no bus subscription - a zero value
+	// renders "opening: off".
+	openingStatus OpeningStatusInput
 }
 
 // KeyMap defines the key bindings.
@@ -346,6 +353,10 @@ func NewApp(socketPath string, cwd string) *App {
 	// Load branches_enabled from main config (defaults to false)
 	branchesEnabled := loadBranchesEnabled()
 
+	// Opening-lane / inbound-hold display state (leaf 10): one read at
+	// construction; a missing config renders "opening: off".
+	openingStatus := loadVoiceOpeningStatus()
+
 	app := &App{
 		styles:          styles,
 		rpc:             rpc,
@@ -353,6 +364,7 @@ func NewApp(socketPath string, cwd string) *App {
 		eventRPC:        eventRPC,
 		currentView:     ViewChat,
 		branchesEnabled: branchesEnabled,
+		openingStatus:   openingStatus,
 		chat: models.NewChatModelWithConfig(rpc, styles.UserMessage, styles.AssistantMessage, styles.SystemMessage, clientConfig.Keybindings.EscapeBehavior, inputConfig, models.ChatConfig{
 			AutoCopyOnRelease: clientConfig.Chat.AutoCopyOnRelease,
 			ScrollSpeed:       clientConfig.Chat.ScrollSpeed,
@@ -3566,6 +3578,10 @@ func (a *App) renderStatusBar() string {
 		if a.voice != nil {
 			if line := a.voice.StatusLine(); line != "" {
 				parts = append(parts, a.styles.StatusRunning.Render(line))
+				// Opening-lane / inbound-hold element (leaf 10): display
+				// only, from the snapshot read at construction - beside
+				// the live voice token, no per-render I/O.
+				parts = append(parts, a.styles.Muted.Render(VoiceOpeningStatusView(a.openingStatus)))
 			}
 		}
 
