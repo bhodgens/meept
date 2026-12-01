@@ -62,7 +62,9 @@ const (
 // singleton, so package-level state mirrors the manager's registrations; the
 // gate reads what was actually built via llamaswapRuntimeConfig (C7).
 var (
-	llamaswapCfgMu    sync.RWMutex
+	llamaswapCfgMu sync.RWMutex
+	// Written by RegisterLlamaSwapEndpoint; read ONLY through
+	// llamaswapRuntimeConfig, which is a test seam: no production readers.
 	llamaswapCfgByKey = map[string]*llm.RuntimeConfig{}
 
 	// bootProvidersSnapshot stashes the providers snapshot the swap-active
@@ -526,7 +528,6 @@ func registerLlamaSwapRuntime(c *Components, cfg *config.Config, providers *llm.
 			return
 		}
 	}
-	// llamaswap: provider %s spawn_command has no --port token; cannot route behind the llama-swap proxy
 	if err := WriteLlamaSwapConfig(swap, gen); err != nil {
 		logger.Error("llama-swap config write failed; no swap endpoint registered", "error", err)
 		return
