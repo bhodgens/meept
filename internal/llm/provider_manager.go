@@ -291,6 +291,29 @@ func (pm *ProviderManager) SetSwapDispatchFeed(callback func(providerID, session
 	}
 }
 
+// SetSwapCompletionFeed wires the COMPLETION-time llama-swap feed (the
+// dispatch feed's twin, same plumbed-to-all-chatters shape): the manager
+// fans callback out onto every OpenAI-compatible Client chatter, and
+// retains it for rotation-loop completion sites. The callback fires ONCE
+// per request when the transport lane is done producing (success OR
+// error); the RuntimeManager's idle-TTL driver keys its idle baseline on
+// max(dispatch, completion). Nil-receiver and nil-callback safe; unwired =
+// byte-identical rotation.
+func (pm *ProviderManager) SetSwapCompletionFeed(callback func(providerID, sessionID, taskID, modelID, baseURL string)) {
+	if pm == nil || callback == nil {
+		return
+	}
+	// The callback is NOT stored on the PM: completion fires inside each
+	// *Client at its chat entry points, so the only wiring needed is the
+	// fan-out below (mirrors how the dispatch feed's PM-level snapshot is
+	// consumed; the completion feed has no PM-level consumer).
+	for _, entry := range pm.providers {
+		if c, ok := entry.Chatter.(*Client); ok {
+			c.SetSwapCompletionFeed(callback)
+		}
+	}
+}
+
 // chatOptionsFrom materializes the request's chat options (session scope,
 // model override channels) through the standard option-application path.
 // Nil only when opts carries nothing usable; the probe itself is never

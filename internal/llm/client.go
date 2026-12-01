@@ -131,6 +131,13 @@ type Client struct {
 	// wire call. The RuntimeManager's idle-TTL driver and dispatch-fed
 	// teardown registry consume it. Nil (unwired) = one nil compare, no-op.
 	swapDispatch func(providerID, sessionID, taskID, modelID, baseURL string)
+	// swapCompletion is the llama-swap COMPLETION feed (the dispatch twin):
+	// fired ONCE per request when the transport lane is done producing —
+	// success OR error — via fireSwapCompletion (non-streaming) /
+	// the chat entry points (streaming + non-streaming).
+	// The RuntimeManager's idle-TTL driver keys its idle baseline on
+	// max(dispatch, completion). Warm never fires it. Nil (unwired) = no-op.
+	swapCompletion func(providerID, sessionID, taskID, modelID, baseURL string)
 	// toolcheckNames carries the request's offered tool function names
 	// (Contract C9, sovereign-router-parity leaf 03) for post-parse
 	// tool-call validation in doRequest/doStreamRequest. Request-scoped
@@ -889,6 +896,30 @@ func (c *Client) buildChatRequest(messages []ChatMessage, cfg *ModelConfig, opts
 		fn(cfg.ProviderID, chatOpts.sessionID, chatOpts.taskID, cfg.ModelID, baseURL)
 	}
 
+	// fireSwapCompletion is the COMPLETION-side llama-swap feed (the twin of
+	// the dispatch feed above), fired when a request's transport lane is done
+	// producing: on the non-streaming lane it runs at doRequest's single
+	// return seam; on the streaming lane the completion sites in the three
+	// chat entry points cover it. Success OR error both fire: completion means
+	// the request is DONE producing, so an errored request must still count
+	// toward idle (its model can unload normally). Exactly ONCE per request —
+	// the per-attempt transport layer (doRequest/doStreamRequest) never fires
+	// it, only the request-level seam does, so transient re-dials and
+	// short-retry attempts collapse into one completion.
+	//
+	// Why it exists (accuracy over the real proxy): llama-swap v277's own TTL
+	// goroutine (internal/process/process_command.go:376-390) already guards
+	// with p.inflight — it never unloads mid-request — and stamps lastUse at
+	// request COMPLETION (ServeHTTP defer), not dispatch. This feed does not
+	// fix anything real llama-swap gets wrong; its value is making MEEPT's
+	// OWN idle driver (llamaswap_idle.go) measure the same thing the proxy
+	// does — idle since the last COMPLETED request — instead of wall-clock
+	// since dispatch, and honoring the TTL for proxies/futures that lack an
+	// inflight guard. Nil callback = the byte-identical pre-wiring path.
+	// (The call itself sits at the completion sites; see fireSwapCompletion
+	// at the end of this file's chat entry points — NOT here: this builder
+	// runs on dispatch and on warm, and warm must never fire a completion.)
+
 	// Request-scoped resolver selection (alias resolution) applies to THIS
 	// call only: a copy of cfg with the resolved provider/model. Everything
 	// below (wire model, tool-choice gating, grammar, reasoning) sees the
@@ -1268,6 +1299,7 @@ func (c *Client) Chat(ctx context.Context, messages []ChatMessage, opts ...ChatO
 		// Per-provider/per-agent token accounting (metrics.db llm_calls).
 		c.recordUsageStore(cfg.ProviderID, cfg.ModelID, chatOpts.agentID, chatOpts.sessionID, resp.Usage, false, "", time.Since(start).Milliseconds(), chatOpts, resp)
 
+		c.fireSwapCompletion(cfg, chatOpts)
 		return resp, nil
 	}
 
@@ -1280,6 +1312,7 @@ func (c *Client) Chat(ctx context.Context, messages []ChatMessage, opts ...ChatO
 		Cause:   lastErr,
 	}
 	c.recordUsageStore(cfg.ProviderID, cfg.ModelID, chatOpts.agentID, chatOpts.sessionID, TokenUsage{}, true, allFailed.Message, time.Since(start).Milliseconds(), chatOpts, nil)
+	c.fireSwapCompletion(cfg, chatOpts)
 	return nil, allFailed
 }
 
@@ -1576,6 +1609,7 @@ func (c *Client) ChatWithProgress(ctx context.Context, messages []ChatMessage, p
 		// Per-provider/per-agent token accounting (metrics.db llm_calls).
 		c.recordUsageStore(cfg.ProviderID, cfg.ModelID, chatOpts.agentID, chatOpts.sessionID, resp.Usage, false, "", time.Since(start).Milliseconds(), chatOpts, resp)
 
+		c.fireSwapCompletion(cfg, chatOpts)
 		return resp, nil
 	}
 
@@ -1585,6 +1619,7 @@ func (c *Client) ChatWithProgress(ctx context.Context, messages []ChatMessage, p
 		Cause:   lastErr,
 	}
 	c.recordUsageStore(cfg.ProviderID, cfg.ModelID, chatOpts.agentID, chatOpts.sessionID, TokenUsage{}, true, allFailed.Message, time.Since(start).Milliseconds(), chatOpts, nil)
+	c.fireSwapCompletion(cfg, chatOpts)
 	return nil, allFailed
 }
 
@@ -2648,6 +2683,58 @@ func (c *Client) doRequest(ctx context.Context, payload map[string]any, cfg *Mod
 	return parsedResp, err
 }
 
+// fireSwapCompletion is the COMPLETION-side llama-swap feed (the twin of
+// the dispatch feed in buildChatRequest), fired when a request's transport
+// lane is done producing: this method is the NON-STREAMING request-level
+// seam — called by the retry loops (Chat / ChatWithProgress) exactly once
+// per REQUEST, never per attempt, so transient re-dials and short-retry
+// attempts collapse into one completion. Success OR error both fire:
+// completion means the request is DONE producing, so an errored request
+// must still count toward idle (its model can unload normally). The
+// streaming lane fires via fireSwapCompletionFromAttempt at its request-
+// level sites. Warm never fires: a warm is not a turn.
+//
+// Why it exists (accuracy over the real proxy, not a fix for one):
+// llama-swap v277's own TTL goroutine (internal/process/process_command.go
+// :376-390) already checks p.inflight != 0 before unloading — it never
+// unloads mid-request — and its lastUse timestamp is stamped in a defer at
+// request COMPLETION (ServeHTTP), not dispatch. This feed's value is (1)
+// making MEEPT's OWN idle driver (llamaswap_idle.go) measure the same
+// thing the proxy does — idle since the last COMPLETED request — instead
+// of wall-clock since dispatch with no inflight check, and (2) honoring
+// the TTL for proxies/futures that lack the inflight guard. Nil callback
+// (unwired) = one comparison, the byte-identical pre-wiring path.
+func (c *Client) fireSwapCompletion(cfg *ModelConfig, chatOpts *chatOptions) {
+	if c == nil || chatOpts == nil || cfg == nil {
+		return
+	}
+	fn := c.swapCompletion
+	if fn == nil {
+		return
+	}
+	c.configMu.RLock()
+	baseURL := ""
+	if c.config != nil {
+		baseURL = c.config.BaseURL
+	}
+	c.configMu.RUnlock()
+	fn(cfg.ProviderID, chatOpts.sessionID, chatOpts.taskID, cfg.ModelID, baseURL)
+}
+
+// SetSwapCompletionFeed wires the client-level llama-swap completion feed
+// (the dispatch feed's twin): fired ONCE per chat request when the
+// transport lane is done producing — success OR error — so the
+// RuntimeManager's idle-TTL driver can key the idle baseline on
+// max(dispatch, completion). Nil-safe both sides.
+func (c *Client) SetSwapCompletionFeed(callback func(providerID, sessionID, taskID, modelID, baseURL string)) {
+	if c == nil || callback == nil {
+		return
+	}
+	c.configMu.Lock()
+	c.swapCompletion = callback
+	c.configMu.Unlock()
+}
+
 // ErrEmptyResponse is returned when the model replies with an empty body.
 // It is a sentinel so callers (e.g. ClassifyClassificationFailure) can
 // identify the failure kind without string matching.
@@ -3188,6 +3275,7 @@ func (c *Client) ChatWithDeltaCallback(ctx context.Context, messages []ChatMessa
 					c.semanticStoreAfterSuccess(ctx, cfg, chatOpts, messages, resp)
 				}
 			}
+			c.fireSwapCompletion(cfg, chatOpts)
 			return resp, nil
 		}
 		lastErr = err
@@ -3338,6 +3426,7 @@ func (c *Client) ChatWithDeltaCallback(ctx context.Context, messages []ChatMessa
 		Cause:   lastErr,
 	}
 	c.recordUsageStore(cfg.ProviderID, cfg.ModelID, chatOpts.agentID, chatOpts.sessionID, TokenUsage{}, true, streamFailed.Message, time.Since(start).Milliseconds(), chatOpts, nil)
+	c.fireSwapCompletion(cfg, chatOpts)
 	return nil, streamFailed
 }
 

@@ -2074,6 +2074,15 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 					cm.ObserveSwapDispatch(sessionID, taskID, modelID, baseURL)
 				}
 			})
+			pm.SetSwapCompletionFeed(func(_ string, sessionID, taskID, modelID, baseURL string) {
+				if cm := c.ContainerManager; cm != nil {
+					// Completion twin (same nil-guard, providerID dropped
+					// the same way): fires once per request when the
+					// transport lane is done producing, so the idle-TTL
+					// driver's baseline covers requests outliving the TTL.
+					cm.ObserveSwapCompletion(sessionID, taskID, modelID, baseURL)
+				}
+			})
 
 			// llm-hop-tracing fan-out (bughunt llm-daemon F-1): the boot
 			// attach above only reaches the primary OpenAI-compatible
@@ -2133,6 +2142,15 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 			// dropped: resolution keys on baseURL only.
 			if cm := c.ContainerManager; cm != nil {
 				cm.ObserveSwapDispatch(sessionID, taskID, modelID, baseURL)
+			}
+		})
+		c.LLMClient.SetSwapCompletionFeed(func(_ string, sessionID, taskID, modelID, baseURL string) {
+			// Completion twin, same single-provider topology: fires once
+			// per finished request (success OR error) so the idle-TTL
+			// driver's baseline covers requests outliving the TTL.
+			// First arg (providerID) dropped, same as dispatch.
+			if cm := c.ContainerManager; cm != nil {
+				cm.ObserveSwapCompletion(sessionID, taskID, modelID, baseURL)
 			}
 		})
 		c.LLMProvider = c.LLMClient
