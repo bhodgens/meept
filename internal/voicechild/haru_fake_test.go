@@ -113,10 +113,13 @@ type fakeHaruFrameRecord struct {
 }
 
 // fakeHaruConnRecord is one accepted dialogue connection and its
-// observed traffic.
+// observed traffic. ws is the LIVE accepted websocket conn (kept so a
+// test can sever it for real - httptest's CloseClientConnections is a
+// no-op against an upgraded hijacked conn; bughunt 2026-11-30 H5).
 type fakeHaruConnRecord struct {
 	mu     sync.Mutex
 	frames []fakeHaruFrameRecord
+	ws     *websocket.Conn
 }
 
 func (c *fakeHaruConnRecord) add(f fakeHaruFrameRecord) {
@@ -130,6 +133,21 @@ func (c *fakeHaruConnRecord) framesSnapshot() []fakeHaruFrameRecord {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return append([]fakeHaruFrameRecord(nil), c.frames...)
+}
+
+// severForcibly kills the accepted dialogue conn WITHOUT the polite CA
+// handshake: a raw error-status close whose TCP teardown the client's
+// read pump observes as a read error (EventClosed with a non-nil Err).
+// httptest's Server.CloseClientConnections cannot sever an upgraded
+// (hijacked) websocket conn, so tests that need a REAL session error
+// call this on the live conn (bughunt 2026-11-30 H5).
+func (c *fakeHaruConnRecord) severForcibly() {
+	c.mu.Lock()
+	ws := c.ws
+	c.mu.Unlock()
+	if ws != nil {
+		_ = ws.CloseNow()
+	}
 }
 
 // startJSON returns the recorded start JSON verbatim ("" before it
@@ -263,6 +281,12 @@ func (s *fakeHaruServer) serveDialogue(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
+	// Keep the live conn on the record so tests can sever it for real
+	// (CloseNow: the raw TCP teardown the client pump observes as a
+	// read error - the H5 session-error path).
+	rec.mu.Lock()
+	rec.ws = c
+	rec.mu.Unlock()
 	s.dialogueLoop(c, rec)
 }
 
