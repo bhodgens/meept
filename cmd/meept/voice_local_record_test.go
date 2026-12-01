@@ -864,3 +864,119 @@ func TestMicTeeFileErrorNeverKillsStream(t *testing.T) {
 		t.Fatal("micTee must remember the first file error")
 	}
 }
+
+// ---------------------------------------------------------------------------
+// 7. H21 (bughunt 2026-11-30): loud recording failures + symlink guards
+// ---------------------------------------------------------------------------
+
+// TestDrainSpeakerFileSymlinkOutFailsLoudly pins the H21 --out posture: an
+// EXPLICIT --out flag whose open fails (the symlink refusal is the named
+// case) returns an ERROR to the caller - stderr + non-zero exit - never
+// the silent slog.Debug+nil shape that produced a no-recording exit 0.
+// Red-proof: reverting drainSpeakerFile to the Debug+nil shape turns this
+// RED (err = nil).
+func TestDrainSpeakerFileSymlinkOutFailsLoudly(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	target := filepath.Join(dir, "target.wav")
+	if err := os.WriteFile(target, []byte("target"), 0o644); err != nil {
+		t.Fatalf("target: %v", err)
+	}
+	link := filepath.Join(dir, "link.wav")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	sock := eofSpeakerSocket(t)
+	err := drainSpeakerFile(context.Background(), sock, link)
+	if err == nil {
+		t.Fatal("drainSpeakerFile(symlink --out) = nil, want a loud error (H21: an explicit --out failure must never silently produce no recording + exit 0)")
+	}
+	if !strings.Contains(err.Error(), "refusing to overwrite existing symlink") {
+		t.Fatalf("err = %v, want the named symlink refusal", err)
+	}
+	// And the link target is untouched: the refusal happened at open.
+	if b, rerr := os.ReadFile(target); rerr != nil || string(b) != "target" {
+		t.Fatalf("link target modified: %v (%q)", rerr, b)
+	}
+}
+
+// TestSetupLiveSpeakerSymlinkedRecordDirWarnsAndContinues pins the H21
+// parent-dir containment: a symlinked RECORD DIR resolves through the
+// link, so setup degrades recording OFF with a loud stderr WARN naming
+// both paths, and the CALL CONTINUES (setupLiveSpeaker returns a live
+// speaker, rec nil). Red-proof: removing the EvalSymlinks containment
+// check leaves lspk.rec != nil (the tee followed the link) and this REDs.
+func TestSetupLiveSpeakerSymlinkedRecordDirWarnsAndContinues(t *testing.T) {
+	t.Parallel()
+	base := t.TempDir()
+	real := filepath.Join(base, "real-recordings")
+	if err := os.MkdirAll(real, 0o700); err != nil {
+		t.Fatalf("real dir: %v", err)
+	}
+	link := filepath.Join(base, "linked-recordings")
+	if err := os.Symlink(real, link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	seq := &playSeq{}
+	var feed net.Conn
+	open := voiceLocalOpenResult{CallID: "local-h21-dir", OutPath: "/no/such/sock"}
+	lspk, err := setupLiveSpeaker(open, "companion", link,
+		func() voice.Player { return &seqPlayer{seq: seq} },
+		fakeSpeakerDial(seq, &feed))
+	if err != nil {
+		t.Fatalf("setupLiveSpeaker: %v (H21: a symlinked record dir must WARN + continue, never fail the call)", err)
+	}
+	defer teardownLiveSpeaker(lspk, closedChan())
+	if lspk.rec != nil {
+		t.Fatal("recording armed through a symlinked record dir (H21 containment: the tee must degrade off with a WARN, never follow the link)")
+	}
+	// And nothing landed at the link path either way.
+	if _, serr := os.Stat(filepath.Join(link, "local-h21-dir.raw")); !os.IsNotExist(serr) {
+		t.Fatalf("artifact landed at the symlinked dir: %v", serr)
+	}
+}
+
+// TestSetupLiveSpeakerSymlinkedTeeLeafRefused pins the H21 leaf guard on
+// the default-on tee paths: a pre-existing SYMLINK at the mic.raw or meta
+// name must refuse (recording degrades off with the stderr line), never
+// follow the link. Red-proof: reverting the mic/meta opens to bare
+// OpenFile/WriteFile follows the link and this REDs.
+func TestSetupLiveSpeakerSymlinkedTeeLeafRefused(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"local-h21-leaf-mic.raw", "local-h21-leaf-meta.json"} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			target := filepath.Join(dir, "target.bin")
+			if err := os.WriteFile(target, []byte("target"), 0o644); err != nil {
+				t.Fatalf("target: %v", err)
+			}
+			if err := os.Symlink(target, filepath.Join(dir, name)); err != nil {
+				t.Skipf("symlinks unavailable: %v", err)
+			}
+			seq := &playSeq{}
+			var feed net.Conn
+			open := voiceLocalOpenResult{CallID: "local-h21-leaf", OutPath: "/no/such/sock"}
+			lspk, err := setupLiveSpeaker(open, "companion", dir,
+				func() voice.Player { return &seqPlayer{seq: seq} },
+				fakeSpeakerDial(seq, &feed))
+			if err != nil {
+				t.Fatalf("setupLiveSpeaker: %v (a symlinked tee leaf degrades recording, never the call)", err)
+			}
+			teardownLiveSpeaker(lspk, closedChan())
+			if lspk.closeMicFile != nil {
+				lspk.closeMicFile()
+			}
+			// The link target is byte-untouched: the guard refused at open.
+			b, rerr := os.ReadFile(target)
+			if rerr != nil || string(b) != "target" {
+				t.Fatalf("link target %s modified through the tee leaf (guard not honored): %v (%q)", name, rerr, b)
+			}
+			// The mic side specifically: a symlinked mic.raw must leave
+			// lspk.mic nil (mic-side recording off), not an open handle
+			// at the link target.
+			if name == "local-h21-leaf-mic.raw" && lspk.mic != nil {
+				t.Fatal("mic tee armed through a symlinked mic.raw leaf (H21 leaf guard)")
+			}
+		})
+	}
+}
