@@ -1,5 +1,3 @@
-//go:build opening_pending
-
 package voice
 
 // Unit-test gate T5 for plan tree 20261130-voice-opening-prewarm
@@ -54,7 +52,8 @@ func TestClassifyTable(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := Classify(c.transcript); got != c.want {
+			got := Classify(c.transcript)
+			if got != c.want {
 				t.Errorf("Classify(%q) = %q, want %q (CP4)", c.transcript, got, c.want)
 			}
 			// Determinism: the classifier carries no state.
