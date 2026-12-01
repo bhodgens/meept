@@ -144,3 +144,9 @@ These rulings are binding and supersede the text above where they conflict.
    `persistent`. Do not add a pickup config key.
 3. The gate pins `ManagerConfig` field names exactly; `AnswerCall` timing is
    the observable.
+4. A10 (phase-1 ruling): `VoiceOpeningLanes(cfg *config.Config, employeeID)`
+   is PURE - it returns pools even when `voice.opening.enabled` is false. Your
+   wiring is the one place that combines the resolved enabled flag with the
+   pools. If enabled is false (or the row's tri-state is false), pass a nil
+   `OpeningLines` so the talk loop stays legacy.
+

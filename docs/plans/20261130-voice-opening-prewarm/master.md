@@ -146,7 +146,7 @@ type VoiceOpeningConfig struct {
     Generate bool                `json:"generate"`  // true = compose when Lines and Branches are empty
     Variants int                 `json:"variants"`  // default 3; clamp 1..5
     BudgetMs int                 `json:"budget_ms"` // compose+render budget; 0 = fire, never wait
-    Class    string              `json:"class"`     // store class for rendered opening clips: "ephemeral" (default) | "keyed"
+    Class    string              `json:"class"`     // store class for rendered opening clips: "ephemeral" (default) | "keyed" | "persistent"
     Persona  string              `json:"persona"`   // optional; compose persona override ("" = none)
     Goal     string              `json:"goal"`      // optional; compose call objective ("" = none)
 }
@@ -163,15 +163,19 @@ type VoiceClipStoreConfig struct {
 // clipstore.SweepPolicy defaults (CP1); negative values clamp to 0.
 // VoiceConfig gains: Opening VoiceOpeningConfig; Inbound VoiceInboundConfig;
 //                    ClipStore VoiceClipStoreConfig
-// EmployeeLegConfig gains: OpeningLines []string `json:"opening_lines,omitempty"`
-//                          Opening *bool        `json:"opening,omitempty"` (tri-state)
+// EmployeeLegConfig gains: OpeningLines []string `json:"opening_lines"` (no omitempty:
+// the gate asserts both keys encode on a zero row, matching neighbouring
+// EmployeeLegConfig tags) and Opening *bool `json:"opening"` (tri-state).
 // Lane resolution (GATE-PINNED 2026-12-01): the opening lane does NOT ride
 // VoiceLanes(), which returns []LaneLine. It is a separate resolver:
 //   const LaneOpening = "opening"
-//   func VoiceOpeningLanes(cfg *config.VoiceConfig, employeeID string) map[string][]string
+//   func VoiceOpeningLanes(cfg *config.Config, employeeID string) map[string][]string
 // Per class: voice.opening.branches[class] > row opening_lines > voice.opening.lines,
 // the last held under the "" key as the class-agnostic fallback. Row tri-state
-// false disables; nil inherits voice.opening.enabled. "" IS A POOL KEY ONLY:
+// false disables; nil inherits voice.opening.enabled. THE RESOLVER IS PURE
+// (it returns pools even when enabled is false; consumers combine it with the
+// resolved enabled flag) - row tri-state false is the one switch it honours.
+// "" IS A POOL KEY ONLY:
 // a classifier returning "" means "no class" (live turn), never the fallback pool.
 // Owner: 02-config-and-lanes.md
 // Consumers: 01 (clip store policy), 03 (opening pool), 05 (compose), 07 (dispatch), 08 (hold)
@@ -474,13 +478,13 @@ Output: APPROVED or a list of specific gaps.
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 00T-unit-tests | PENDING | 0 | |
-| 01T-e2e-tests | PENDING | 0 | |
-| 01-clip-lifecycle | PENDING | 0 | |
-| 02-config-and-lanes | PENDING | 0 | |
+| 00T-unit-tests | COMPLETE | 1 | 9 files, all RED missing-symbol, repo gates green; commit c481e8ce8 |
+| 01T-e2e-tests | COMPLETE | 1 | 7-file suite + manifest rows; needed an untagged doc.go so the staged-package build and U1000 load the package while RED; commit c481e8ce8 |
+| 01-clip-lifecycle | COMPLETE | 1 | 36 tests PASS incl. pre-existing suites; accepted deviation: protected keyed entries are excluded from the MaxKeyed cap accounting (gate-forced); commit 59a975201 |
+| 02-config-and-lanes | COMPLETE | 1 | VoiceOpeningLanes takes *config.Config (gate-pinned, wider than the addendum); resolver is pure, consumers own the enabled gate; commit 3bbf8fbe6 |
 | 03-talkloop-opening | PENDING | 0 | |
 | 04-answer-class | PENDING | 0 | |
-| 05-compose | PENDING | 0 | |
+| 05-compose | COMPLETE | 1 | 5 gate tests PASS; Variants 0 -> 1 defensive clamp (config supplies 3); commit f77173b8d |
 | 06-child-render-lane | PENDING | 0 | |
 | 07-daemon-prewarm-dispatch | PENDING | 0 | |
 | 08-inbound-hold | PENDING | 0 | |
