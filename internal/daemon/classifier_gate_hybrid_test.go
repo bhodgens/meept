@@ -88,9 +88,20 @@ func newHybridGateFixture(t *testing.T, statuses ...int) *hybridGateFixture {
 
 	mgr := llm.NewRuntimeManager(nil)
 	// The REAL hybrid registration path: registerDirectUnroutableRuntimes
-	// classifies the provider unroutable and registers its direct endpoint.
+	// classifies the provider unroutable and registers its direct endpoint
+	// (pending spawn - bughunt 2026-11-30 B7). The post-sweep arm is what
+	// spawns it in production (ArmDirectUnroutableSpawn / StartAll), so the
+	// fixture performs the same spawn here before the gate runs.
 	c := &Components{ContainerManager: mgr}
 	registerDirectUnroutableRuntimes(c, providers, gateLog())
+	// A dead-endpoint fixture (never-200 stub) fails StartProvider's own
+	// health wait by design - the error is expected and the gate's fail-closed
+	// behavior is exactly what the pin asserts.
+	spawnCtx, spawnCancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer spawnCancel()
+	if err := mgr.StartProvider(spawnCtx, "router-sidecar"); err != nil {
+		t.Logf("fixture: StartProvider health wait failed (expected for a dead-endpoint fixture): %v", err)
+	}
 	if hc, ok := mgr.GetHealthChecker("router-sidecar"); !ok || hc == nil {
 		t.Fatal("hybrid fixture: sidecar health checker missing after direct registration")
 	} else {
