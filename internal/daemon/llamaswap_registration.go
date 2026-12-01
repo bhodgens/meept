@@ -64,7 +64,44 @@ const (
 var (
 	llamaswapCfgMu    sync.RWMutex
 	llamaswapCfgByKey = map[string]*llm.RuntimeConfig{}
+
+	// bootProvidersSnapshot stashes the providers snapshot the swap-active
+	// registration branch consumed (bughunt 2026-11-30 B6). The F-D8 gate
+	// must classify against THIS snapshot: a fresh providers.json reload at
+	// gate time (a SIGHUP / config edit during boot) could flip
+	// ShouldUseLlamaSwap between registration and gate and fail the boot on
+	// a mismatch. Daemon-process singleton, same as the map above; nil means
+	// "no swap registration ran" and the gate falls back to its caller's
+	// argument (the legacy path keeps its own load semantics).
+	bootProvidersSnapshot *llm.ProvidersConfig
 )
+
+// stashBootProvidersSnapshot records the providers snapshot used at
+// registration time (called only from the swap-active branch).
+func stashBootProvidersSnapshot(providers *llm.ProvidersConfig) {
+	llamaswapCfgMu.Lock()
+	bootProvidersSnapshot = providers
+	llamaswapCfgMu.Unlock()
+}
+
+// stashedBootProvidersSnapshot returns the registration-time snapshot and
+// whether one exists.
+func stashedBootProvidersSnapshot() (*llm.ProvidersConfig, bool) {
+	llamaswapCfgMu.RLock()
+	defer llamaswapCfgMu.RUnlock()
+	if bootProvidersSnapshot == nil {
+		return nil, false
+	}
+	return bootProvidersSnapshot, true
+}
+
+// clearBootProvidersSnapshotForTest drops the stashed snapshot (test seam
+// for the no-swap-registration fallback pin).
+func clearBootProvidersSnapshotForTest() {
+	llamaswapCfgMu.Lock()
+	bootProvidersSnapshot = nil
+	llamaswapCfgMu.Unlock()
+}
 
 // ShouldUseLlamaSwap reports whether the daemon should run the llama-swap
 // proxy instead of registering per-provider lifecycle runtimes (C3): true iff
@@ -439,6 +476,11 @@ func registerLlamaSwapRuntime(c *Components, cfg *config.Config, providers *llm.
 		logger.Error("llama-swap endpoint registration failed", "error", err)
 		return
 	}
+	// Snapshot handoff (bughunt 2026-11-30 B6): the F-D8 gate consumes THIS
+	// providers snapshot - the one registration classified with - instead of
+	// reloading providers.json at gate time. A SIGHUP/config edit during the
+	// boot window must not flip ShouldUseLlamaSwap between the two.
+	stashBootProvidersSnapshot(providers)
 	// Registration-time baseURL rewrite (bughunt 2026-11-30 H13): in swap
 	// mode the proxy spawns every routable model and serves it on ITS port;
 	// a provider's configured baseURL port has no listener. Rewriting the

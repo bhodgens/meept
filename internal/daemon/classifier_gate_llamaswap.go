@@ -228,9 +228,13 @@ func swapGateMeta(
 }
 
 // classifierBootGateFn is the F-D8 gate signature shared by the legacy and
-// llama-swap implementations. The providers config is an explicit argument so
-// the selector's decision and the gate's config are the SAME loaded snapshot
-// (components.go loads it once per boot).
+// llama-swap implementations. The providers config is an explicit argument:
+// the caller passes the providers snapshot it holds, and in swap mode
+// runClassifierBootGate substitutes the REGISTRATION-time snapshot
+// (stashBootProvidersSnapshot, bughunt 2026-11-30 B6) so the selector's
+// decision and the gate's classification are the same loaded snapshot -
+// components.go loads it once per boot and the gate never re-reads
+// providers.json.
 type classifierBootGateFn func(
 	ctx context.Context,
 	logger *slog.Logger,
@@ -276,6 +280,13 @@ func selectClassifierBootGate(
 // site's nil-fullConfig guard/fail-fast semantics: a nil daemon config means
 // no boot gate runs (handled by the caller), so selection here is only made
 // with a non-nil config.
+//
+// Snapshot handoff (bughunt 2026-11-30 B6): when swap registration stashed
+// its providers snapshot, THAT snapshot - not the caller's fresh load - is
+// what selects and classifies. A providers.json edit between registration
+// (components.go) and the gate (daemon.Run) therefore cannot flip
+// ShouldUseLlamaSwap mid-boot. No swap registration ran => the caller's
+// argument is used unchanged (the legacy path).
 func runClassifierBootGate(
 	ctx context.Context,
 	daemonCfg *config.Config,
@@ -285,6 +296,9 @@ func runClassifierBootGate(
 	mgr *llm.RuntimeManager,
 	failFast bool,
 ) error {
+	if stashed, ok := stashedBootProvidersSnapshot(); ok {
+		providers = stashed
+	}
 	return selectClassifierBootGate(daemonCfg, modelsCfg, providers)(
 		ctx, logger, modelsCfg, providers, mgr, failFast,
 	)
