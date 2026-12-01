@@ -79,11 +79,6 @@ type Child struct {
 	// attach mode (the keys frame's haru_addr dials directly — the
 	// gate test binary shape). Typed-nil guarded at the setter.
 	haruSource HaruEngineSource
-	// haruDefaultTemperature, injected by cmd/meept-voice (bughunt
-	// 2026-11-30 H6): the engine pool's serve-level temperature default
-	// the leg falls back to when the keys frame omits haru_temperature
-	// (absent selector = 0 on the wire = the #204 silence class).
-	haruDefaultTemperature float64
 
 	// mu guards conn + the provider factories ONLY (audit fix 3: the
 	// pipelines map moved to pipelineMu). writeMu serializes text-socket
@@ -346,30 +341,6 @@ func (c *Child) SetHaruEngineSource(src HaruEngineSource) {
 	c.haruSource = src
 }
 
-// SetHaruDefaultTemperature injects the haru engine's serve-level
-// temperature default (bughunt 2026-11-30 H6): the keys wire's
-// haru_temperature is omitempty (fixer-owned voice_keys.go), so an
-// absent selector decodes 0 and must fall back to THIS value - the same
-// frozen config default (0.6) the engine pool applies at construction -
-// instead of reaching the session as 0 (the #204 silence class).
-// <= 0 is ignored (the leg keeps its own frozen default).
-func (c *Child) SetHaruDefaultTemperature(t float64) {
-	if t <= 0 {
-		return
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.haruDefaultTemperature = t
-}
-
-// haruDefaultTemperatureFor returns the injected engine temperature
-// default (0 = unset; the attach site falls back to its frozen default).
-func (c *Child) haruDefaultTemperatureFor() float64 {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.haruDefaultTemperature
-}
-
 // haruSourceFor returns the mounted engine source under the mu regime
 // (nil default = pool-less attach).
 func (c *Child) haruSourceFor() HaruEngineSource {
@@ -619,6 +590,15 @@ func (c *Child) handleLine(ctx context.Context, line string) {
 		} else {
 			c.logger.Warn("voicechild: tool_response for unknown call", "call_id", frame.CallID)
 		}
+	case voiceframe.EventRetract:
+		// Token-level retraction (bughunt 2026-11-30 H14a): the daemon's
+		// talk loop dropped a draft whose first sentence already went
+		// out; the child drops that range from its speech plan. Never an
+		// error path: an unknown/absent payload or an unknown call is a
+		// DEBUG drop (the barge-in clear the cancel path also sends
+		// already stops the audio - the retract only shrinks the echo
+		// window / queued text).
+		c.handleRetract(frame)
 	case "keys": // voiceframe keys event (leaf-07 C1 shape; constant lives here: the shared codec carries no key fields)
 		c.failCall(frame.CallID, c.handleKeysFrame(line), "keys")
 	default:
@@ -674,6 +654,34 @@ func (c *Child) handleSay(frame voiceframe.Frame) error {
 		return nil
 	}
 	return p.enqueueSay(frame)
+}
+
+// handleRetract applies one token-level retraction to the call's pipeline
+// (bughunt 2026-11-30 H14a). The payload is frame.Text JSON
+// {"boundary":<int>,"nsent":<int>}; the child drops the [boundary-nsent,
+// boundary) rune range from its speech plan (the delivered say text) and
+// re-renders from the remaining boundary. Never an error path: a missing
+// or unparsable payload and an unknown call id are DEBUG drops - the
+// barge-in clear the daemon sends on the same cancel path already stops
+// the audio, so the retract is a speech-plan correction, not a control
+// dependency. An old daemon never sends the event (no retract handler
+// needed before H14), so this branch is inert for every pre-H14 pair.
+func (c *Child) handleRetract(frame voiceframe.Frame) {
+	p, ok := c.getPipeline(frame.CallID)
+	if !ok {
+		c.logger.Debug("voicechild: retract for unknown call", "call_id", frame.CallID)
+		return
+	}
+	payload, err := decodeRetractPayload(frame.Text)
+	if err != nil {
+		// Unknown/absent payload: DEBUG + ignore (the decided posture -
+		// the clear already stopped the audio; a malformed retract must
+		// never tear the call down).
+		c.logger.Debug("voicechild: retract payload ignored",
+			"call_id", frame.CallID, "err", err)
+		return
+	}
+	p.retractFirstSentence(payload)
 }
 
 // handleClear drops queued TTS audio for the call and stops pending writes

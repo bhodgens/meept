@@ -155,25 +155,40 @@ type haruLeg struct {
 // and 0 reaching the session is the #204 silence class.
 const haruDefaultTemperature = 0.6
 
-// haruSpeakFloor is the frozen temperature speak floor (config
-// DefaultHaruSpeakFloor semantics): a session temperature at or below
-// this renders silence (spike 20261128), so a final value this low is
-// floored to the default with a WARN (the construction-warn semantics,
-// mirrored child-side - H6).
+// haruSpeakFloor is the frozen temperature speak floor: a session
+// temperature at or below this renders silence (spike 20261128, the
+// issue #204 class), so a final value this low is floored to the
+// default with a WARN (the pool construction-warn semantics, mirrored
+// child-side - H6).
 const haruSpeakFloor = 0.15
+
+// haruTemperatureSource is the OPTIONAL capability the engine pool
+// carries (bughunt 2026-11-30 H6): its NORMALIZED serve-level
+// temperature (the frozen config default applied at construction) is
+// the leg's fallback when the keys frame omits haru_temperature -
+// one number, one source. *providers.HaruEnginePool implements it
+// (Temperature()); a source without the capability falls back to the
+// frozen default constant.
+type haruTemperatureSource interface {
+	Temperature() float64
+}
 
 // haruSessionTemperature resolves the session temperature for a keys
 // frame (bughunt 2026-11-30 H6): <= 0 (absent/garbage selector) falls
-// back to the injected engine default, then the frozen config default;
-// a positive value below the speak floor is floored to the default with
-// the WARN (the caller gets a speaking engine, never a mute one); a
-// healthy value rides verbatim.
+// back to the mounted engine's normalized default, then the frozen
+// config default; a positive value below the speak floor is floored to
+// the default with the WARN (the caller gets a speaking engine, never a
+// mute one); a healthy value rides verbatim.
 func (p *pipeline) haruSessionTemperature(k KeysFrame) float64 {
 	t := k.HaruTemperature
 	if t <= 0 {
-		if injected := p.child.haruDefaultTemperatureFor(); injected > 0 {
-			t = injected
-		} else {
+		t = 0
+		if src := p.child.haruSourceFor(); src != nil {
+			if ts, ok := src.(haruTemperatureSource); ok {
+				t = ts.Temperature()
+			}
+		}
+		if t <= 0 {
 			t = haruDefaultTemperature
 		}
 	}
@@ -373,7 +388,10 @@ func (l *haruLeg) openDuck() {
 }
 
 // closeDuck releases the window: Resume (un-mute + real feed) +
-// haru_resume + haru_duck_end. reason is telemetry-shape only
+// haru_resume + haru_duck_end. The chunks PARKED while ducked are
+// DROPPED, not replayed (bughunt 2026-11-30 H20): Haru reacts to LIVE
+// audio; stale caller audio captured during the duck window must never
+// reach the session after resume. reason is telemetry-shape only
 // (name-only discipline; never selector material).
 func (l *haruLeg) closeDuck(reason string) {
 	l.legMu.Lock()
@@ -383,11 +401,25 @@ func (l *haruLeg) closeDuck(reason string) {
 	}
 	l.ducked = false
 	l.legMu.Unlock()
+	l.drainMicQueue()
 	if err := l.sess.Resume(l.ctx); err != nil {
 		l.p.logger.Warn("voicechild: haru resume failed", "err", err, "call_id", l.p.ccid)
 	}
 	l.p.logger.Info("voicechild: haru_resume", "call_id", l.p.ccid, "reason", reason)
 	l.p.logger.Info("voicechild: haru_duck_end", "call_id", l.p.ccid)
+}
+
+// drainMicQueue discards every parked chunk in the async fan-out queue
+// (the closeDuck drop-don't-replay half; non-blocking, off legMu).
+func (l *haruLeg) drainMicQueue() {
+	for {
+		select {
+		case <-l.micQ:
+			continue
+		default:
+		}
+		return
+	}
 }
 
 // capReengage is the duck-cap policy (T4, CH5): the window outlived the
