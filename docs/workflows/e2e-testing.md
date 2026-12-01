@@ -2,7 +2,7 @@
 
 This repo has two e2e tiers plus a policy that decides where new feature
 tests go. Enforcement: the new-package census lives in the pre-commit hook
-(check [19/20]); the affected-suite sweep runs at the push boundary
+(check [19/23]); the affected-suite sweep runs at the push boundary
 (`pre-push-e2e`) and in CI — see "Where the sweep runs" below.
 
 ## Tiers
@@ -136,13 +136,13 @@ Behavior:
 
 bash-3.2 compatible (macOS); python3 does the JSON parsing.
 
-## Where the sweep runs (`pre-commit-e2e` census [19/20] → `pre-push-e2e` → CI)
+## Where the sweep runs (`pre-commit-e2e` census [19/23] → `pre-push-e2e` → CI)
 
 Gate locations after the gates-speedup change (the sweep cost 15-25 min
 per commit touching `internal/queue|agent|task`, so it moved off the
 commit boundary):
 
-**Pre-commit `[19/20]` (`pre-commit-e2e`) runs ONLY the census** on staged
+**Pre-commit `[19/23]` (`pre-commit-e2e`) runs ONLY the census** on staged
 Go changes:
 
 1. **New-package census** (stays — cheap, blocks forgetting) — every

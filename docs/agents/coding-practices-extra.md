@@ -36,7 +36,7 @@ for new features.** Existing unit tests may be updated for bug fixes only.
   not reintroduce an ownerless
   `os.MkdirTemp("", "meept-e2e-bin...")` — an earlier version of the
   harness leaked one ~136 MiB dir per test process (219 GiB observed).
-- Enforcement: pre-commit check [19/20] (`pre-commit-e2e`) runs the new-
+- Enforcement: pre-commit check [19/23] (`pre-commit-e2e`) runs the new-
   package census — blocks commits that add files under a NEW package
   directory without an e2e suite + manifest entry — while the affected-
   suite sweep moved to the push boundary (`pre-push-e2e`, FULL scope) and
