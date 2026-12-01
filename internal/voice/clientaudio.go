@@ -109,15 +109,13 @@ const (
 // (file mode keeps CI and Linux users unblocked).
 func NewRawMicCapture(inPath, _ string) (*RawMicCapture, error) {
 	if inPath != "" {
+		if fi, err := os.Lstat(inPath); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+			return nil, fmt.Errorf("voice: client mic: symlink input not allowed: %s", inPath)
+		}
 		f, err := os.Open(inPath)
 		if err != nil {
 			return nil, fmt.Errorf("voice: client mic: %w", err)
 		}
-		// Strip the canonical 44-byte WAV header: the socket carries
-		// raw s16le, the same bytes the child pipeline would read.
-		// (Odd headers keep their first 44 bytes stripped too - the
-		// CLI's own inputs are ffmpeg-canonical; a non-WAV file yields
-		// garbage audio, not a crash, which is acceptable for a shim.)
 		header := make([]byte, 44)
 		if _, err := io.ReadFull(f, header); err != nil {
 			f.Close()

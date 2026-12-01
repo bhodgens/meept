@@ -1,11 +1,5 @@
 package voice
 
-// clientaudio_test.go - file-mode reader + speaker-sink burst logic
-// (local-leg leaf 08, T3). No microphone, no real player: the sink takes
-// a Player seam and the capture is either a file reader or the ffmpeg
-// pipe (pipe path only compile-checked; the tests drive file mode and
-// the GOOS refusal).
-
 import (
 	"bytes"
 	"context"
@@ -62,7 +56,6 @@ func TestWAVHeaderShape(t *testing.T) {
 func TestSpeakerSinkBurst(t *testing.T) {
 	fp := &fakePlayer{}
 	sink := NewSpeakerSink(fp, 50*time.Millisecond)
-	// A burst: write PCM, flush, then silence past the gap -> one WAV handed to Play.
 	if _, err := sink.Write([]byte("pcm-pcm")); err != nil {
 		t.Fatalf("write: %v", err)
 	}
@@ -72,13 +65,9 @@ func TestSpeakerSinkBurst(t *testing.T) {
 	if fp.playN != 1 {
 		t.Fatalf("want 1 play after flush, got %d", fp.playN)
 	}
-	// 2026-11-09 contract amendment: bursts are RAW PCM (no per-burst
-	// header). The players are raw sinks - oto parses no WAV header and
-	// the --out file carries its one canonical header.
 	if got := fp.bursts[0]; !bytes.Equal(got, []byte("pcm-pcm")) {
 		t.Fatalf("burst is not raw pcm: %d bytes %q", len(got), got)
 	}
-	// Second burst after the gap -> second Play.
 	time.Sleep(60 * time.Millisecond)
 	if _, err := sink.Write([]byte("more")); err != nil {
 		t.Fatalf("write 2: %v", err)
@@ -89,7 +78,6 @@ func TestSpeakerSinkBurst(t *testing.T) {
 	if fp.playN != 2 {
 		t.Fatalf("want 2 plays, got %d", fp.playN)
 	}
-	// Clear drops the pending burst.
 	if _, err := sink.Write([]byte("pending")); err != nil {
 		t.Fatalf("write 3: %v", err)
 	}
@@ -107,7 +95,6 @@ func TestSpeakerSinkBurst(t *testing.T) {
 }
 
 func TestSpeakerSinkZeroPlayer(t *testing.T) {
-	// nil player = a sink that discards (never panics).
 	sink := NewSpeakerSink(nil, time.Second)
 	if _, err := sink.Write([]byte("x")); err != nil {
 		t.Fatalf("write: %v", err)
@@ -118,8 +105,6 @@ func TestSpeakerSinkZeroPlayer(t *testing.T) {
 }
 
 func TestRawMicCaptureFileMode(t *testing.T) {
-	// A WAV file on disk: capture wraps it as a raw s16le stream (the 44-byte
-	// header stripped), so io.Copy into the socket carries pure PCM.
 	pcm := bytes.Repeat([]byte{0x07, 0x08}, 100)
 	wav := append(wavHeader(len(pcm)), pcm...)
 	path := t.TempDir() + "/in.wav"
@@ -146,6 +131,38 @@ func TestRawMicCaptureMissingFile(t *testing.T) {
 	}
 }
 
+func TestRawMicCaptureSymbolicInputRejected(t *testing.T) {
+	src := t.TempDir() + "/src.wav"
+	srcRaw := []byte{0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08}
+	wav := append(wavHeader(len(srcRaw)), srcRaw...)
+	if werr := os.WriteFile(src, wav, 0o600); werr != nil {
+		t.Fatalf("write src: %v", werr)
+	}
+	link := t.TempDir() + "/link.wav"
+	if lerr := os.Symlink(src, link); lerr != nil {
+		t.Skipf("symlink unsupported on %s", runtime.GOOS)
+	}
+	_, lerr := NewRawMicCapture(link, "")
+	if lerr == nil {
+		t.Fatalf("want error for symlink input, got nil")
+	}
+	if !strings.Contains(lerr.Error(), "symlink input not allowed") {
+		t.Fatalf("want symlink-rejection error, got %v", lerr)
+	}
+	cap, serr := NewRawMicCapture(src, "")
+	if serr != nil {
+		t.Fatalf("src capture: %v", serr)
+	}
+	defer cap.Close()
+	got2, rerr := io.ReadAll(cap)
+	if rerr != nil {
+		t.Fatalf("read src: %v", rerr)
+	}
+	if len(got2) != len(srcRaw) {
+		t.Fatalf("want %d raw bytes, got %d", len(srcRaw), len(got2))
+	}
+}
+
 func TestRawMicCaptureLiveUnsupportedOnLinux(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("linux-only refusal check")
@@ -154,7 +171,6 @@ func TestRawMicCaptureLiveUnsupportedOnLinux(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "mic capture unsupported on linux") {
 		t.Fatalf("want named GOOS refusal, got %v", err)
 	}
-	// The error must carry the --in hint.
 	if !strings.Contains(err.Error(), "--in") {
 		t.Fatalf("refusal must name the --in fallback: %v", err)
 	}
@@ -164,7 +180,6 @@ func TestRawMicCaptureCtxCancelKillsFFmpeg(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		t.Skip("darwin-only: avfoundation pipe path")
 	}
-	// :0 audio-only input via the pipe; cancel must reap ffmpeg (no orphan).
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	cap, err := newRawMicCaptureCtx(ctx, "")
 	if err != nil {
@@ -172,8 +187,6 @@ func TestRawMicCaptureCtxCancelKillsFFmpeg(t *testing.T) {
 		t.Skipf("no mic/ffmpeg on this host: %v", err)
 	}
 	cancel()
-	// Close() cancels AND waits: until Wait reaps it, a killed process
-	// is a zombie and Signal(0) still succeeds.
 	if err := cap.Close(); err != nil {
 		t.Logf("close: %v", err)
 	}
@@ -185,7 +198,6 @@ func TestRawMicCaptureCtxCancelKillsFFmpeg(t *testing.T) {
 		if cmd == nil || cmd.Process == nil {
 			break
 		}
-		// Signal 0 probes existence: err means reaped.
 		if err := cmd.Process.Signal(syscall.Signal(0)); err != nil {
 			break
 		}
@@ -199,6 +211,6 @@ func TestRawMicCaptureCtxCancelKillsFFmpeg(t *testing.T) {
 			t.Fatalf("ffmpeg survived ctx cancel (orphan)")
 		}
 	}
-	_ = exec.Command // keep exec import for future arg assertions
-	_ = errors.Is    // keep errors import referenced on all GOOSes
+	_ = exec.Command
+	_ = errors.Is
 }
