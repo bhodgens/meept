@@ -390,8 +390,146 @@ func (s *fakeHaruServer) dialogueLoop(c *websocket.Conn, rec *fakeHaruConnRecord
 	}
 }
 
-// fakeHaruOutChunk builds one 3200-sample L16@24k output chunk with
-// the given byte pattern.
+// TestHaruLegAsyncAttachSayNotBlocked is the H4 pin (bughunt
+// 2026-11-30): with a fake CA server that DELAYS the Accept by 2s, a
+// say dispatched IMMEDIATELY after keys completes while the attach is
+// still pending, and a subsequent inject after the attach completes
+// reaches the session (the completion wired the leg for later injects).
+//
+// The harness's own waitFor(stt.streamCalls==1) gates on keys
+// processing (constructProviders ran), so a SYNC attach would already
+// have completed by the time this test body runs - the harness would
+// mask the defect. The RAW wires are driven here instead: a
+// no-keys harness variant, then keys + say sent back-to-back BEFORE
+// any wait, then the played edge awaited with a 1s bound (inside the
+// 2s Accept delay).
+func TestHaruLegAsyncAttachSayNotBlocked(t *testing.T) {
+	fake := fakeHaruServerDelayedAccept(t, 2*time.Second)
+	const ccid = "haruasync"
+	h := newHaruE2EHarnessNoKeys(t, ccid)
+	sendRaw(t, h.conn, haruKeysLine(ccid, map[string]string{
+		"haru_addr":        fake.addr(),
+		"haru_temperature": "0.6",
+	}))
+	// The say rides the wire IMMEDIATELY after keys (the attach is
+	// still pending - the fake has not even accepted the dial): its
+	// played edge must land within 1s, while the attach is in flight.
+	// With the pre-fix synchronous attach the keys line holds the
+	// shared reader loop for the full 2s, the say sits in lineCh behind
+	// it, and the played edge cannot land inside the bound (RED).
+	h.d.sendLine(h.conn.(net.Conn), voiceframe.Frame{
+		CallID: ccid, Event: voiceframe.EventSay,
+		Text: "a say while the attach is still pending", Last: lastPtr(true),
+	})
+	fakeHaruAwait(t, 1*time.Second, "played edge while attach pending (H4 RED: the attach froze the shared reader loop)", func() bool {
+		h.d.mu.Lock()
+		defer h.d.mu.Unlock()
+		for _, f := range h.d.queue {
+			if f.Event == voiceframe.EventPlayed {
+				return true
+			}
+		}
+		return false
+	})
+
+	// The attach eventually completes (the delayed Accept lands) and
+	// wires the leg: a subsequent inject ducks the leg (the leg is
+	// reachable from the inject path - later injects work).
+	fakeHaruAwait(t, 10*time.Second, "async attach completion", func() bool {
+		return fake.connCount() >= 1
+	})
+	if p, ok := h.child.getPipeline(ccid); ok && p != nil {
+		fakeHaruAwait(t, 10*time.Second, "leg installed after async attach", func() bool {
+			p.playMu.Lock()
+			installed := p.haru != nil
+			p.playMu.Unlock()
+			return installed
+		})
+	}
+	// An inject now reaches the leg: haru_duck_start rides the inject
+	// path against the INSTALLED leg. The attach-time duck window is
+	// still open right after install (it caps at 130 frames = 2.6s),
+	// so wait for the cap re-engage (haru_resume) to close it before
+	// injecting - a window absorbs the inject silently (one window at
+	// a time, the cap policy governs).
+	fakeHaruAwait(t, 10*time.Second, "attach duck window capped re-engage", func() bool {
+		return strings.Contains(h.capLog.everything(), "haru_resume")
+	})
+	beforeInject := strings.Count(h.capLog.everything(), "haru_duck_start")
+	if err := h.child.handleSay(voiceframe.Frame{
+		CallID: ccid, Event: voiceframe.EventSay,
+		Text: "an inject after the attach completed", Last: lastPtr(true),
+	}); err != nil {
+		t.Fatalf("post-attach handleSay: %v", err)
+	}
+	fakeHaruAwait(t, 10*time.Second, "post-attach inject ducked the leg (the completion did not wire the leg for later injects)", func() bool {
+		return strings.Count(h.capLog.everything(), "haru_duck_start") > beforeInject
+	})
+}
+
+// newHaruE2EHarnessNoKeys is newHaruE2EHarness WITHOUT the keys send +
+// the STT-stream-claim wait: the H4 pin sends its own keys + say lines
+// back-to-back so a synchronous attach cannot hide behind the harness
+// wait.
+func newHaruE2EHarnessNoKeys(t *testing.T, ccid string) *haruE2EHarness {
+	t.Helper()
+	dir := shortTempDir(t)
+	d := newFakeDaemon(t, dir)
+	d.listenPair(ccid)
+	child := newTestChild(t, d, "tok-haru")
+	stt := newRecordingSTT()
+	child.SetProviderFactories(
+		func(cfg ProviderConfig, key string) (STTProvider, error) { return stt, nil },
+		func(cfg ProviderConfig, key string) (TTSProvider, error) { return stubTTS{}, nil },
+	)
+	runDone := make(chan error, 1)
+	go func() { runDone <- child.Run(context.Background()) }()
+	childConn := d.serveText()
+	t.Cleanup(func() {
+		if err := childConn.Close(); err != nil {
+			t.Errorf("close child conn: %v", err)
+		}
+		select {
+		case err := <-runDone:
+			if err != nil {
+				t.Errorf("Run returned error on close: %v", err)
+			}
+		case <-time.After(testPollDeadline):
+			t.Errorf("Run did not return after socket close")
+		}
+	})
+	d.sendLine(childConn, voiceframe.Frame{CallID: ccid, Event: voiceframe.EventSetup, Codec: "L16", SampleRate: fakeHaruInRate})
+	in, out := d.acceptAll(ccid)
+	t.Cleanup(func() {
+		_ = in.Close()
+		_ = out.Close()
+	})
+	waitFor(t, func() bool { return child.pipelineCount() == 1 })
+	p, ok := child.getPipeline(ccid)
+	if !ok {
+		t.Fatalf("pipeline %s missing after setup", ccid)
+	}
+	capLog := newCaptureLogger()
+	p.logger = slog.New(slog.NewTextHandler(&captureWriter{c: capLog}, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	return &haruE2EHarness{d: d, child: child, conn: childConn, micIn: in, p: p, stt: stt, capLog: capLog}
+}
+
+// fakeHaruServerDelayedAccept is a fakeHaruServer whose dialogue
+// handler sleeps delay before accepting, simulating a cold engine
+// (the H4 test fixture).
+func fakeHaruServerDelayedAccept(t *testing.T, delay time.Duration) *fakeHaruServer {
+	t.Helper()
+	s := &fakeHaruServer{t: t}
+	mux := http.NewServeMux()
+	mux.HandleFunc(fakeHaruPath, func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(delay)
+		s.serveDialogue(w, r)
+	})
+	s.srv = httptest.NewServer(mux)
+	t.Cleanup(s.srv.Close)
+	return s
+}
+
 func fakeHaruOutChunk(pattern byte) []byte {
 	b := make([]byte, fakeHaruOutChunkBytes)
 	for i := range b {

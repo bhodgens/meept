@@ -180,6 +180,18 @@ const (
 	// hosted session the tool result (per-vendor round-trip shapes are
 	// frozen in C-O7's research contracts).
 	EventToolResponse = "tool_response"
+
+	// EventRetract is the daemon -> child token-level retraction command
+	// (bughunt 2026-11-30 H14): the loop's first-sentence boundary was
+	// emitted and the draft was cancelled by a genuine re-render trigger
+	// (a barge-in retract), so the child must drop the already-delivered
+	// sentence range from its speech plan. Text carries the control
+	// payload {"boundary":<int>,"nsent":<int>} - the child drops the
+	// [boundary-nsent, boundary) rune range and re-renders from the
+	// remaining boundary. Additive per the C3 convention: an old child
+	// decodes the frame as an unknown event and drops it silently, an
+	// old daemon never sends it.
+	EventRetract = "retract"
 )
 
 // EncodeFrame serializes f as one JSON line: compact JSON plus '\n'.
