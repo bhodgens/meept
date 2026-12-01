@@ -88,6 +88,36 @@ func (w *VoiceWiring) haruLegAdmitted(cfg config.VoiceConfig, employeeID, leg st
 	return true
 }
 
+// HaruPoolConfigured reports whether the config admits ANY haru call
+// shape - the same truth table as haruLegAdmitted, evaluated over the
+// WHOLE config instead of one employee (bughunt 2026-11-30 H2): the
+// global gate (enabled + both paths) OR any employee_leg row explicitly
+// opted in (true) with both paths. This is the CHILD-side engine-pool
+// mount predicate: a row-opted employee's call carries haru_addr on the
+// keys wire even when the global flag is off, so a child that mounts
+// the pool only on the global flag serves that call a dead dial and a
+// silent cascade. Exported so cmd/meept-voice mounts off the SAME
+// function - one truth table, one definition.
+func HaruPoolConfigured(cfg config.VoiceConfig) bool {
+	// Pool configured (CH5): the spawn path requires BOTH paths; a
+	// half-configured block never mounts (fail-closed), even on an
+	// explicit row opt-in.
+	if cfg.Haru.BinaryPath == "" || cfg.Haru.ModelPath == "" {
+		return false
+	}
+	if cfg.Haru.Enabled {
+		return true
+	}
+	// The per-employee opt-in: any row explicitly true admits (the
+	// same tri-state haruLegAdmitted resolves per call).
+	for i := range cfg.EmployeeLeg {
+		if cfg.EmployeeLeg[i].Haru != nil && *cfg.EmployeeLeg[i].Haru {
+			return true
+		}
+	}
+	return false
+}
+
 // haruCardBlob renders the RESOLVED HaruCardConfig as the compact JSON the
 // keys line carries as haru_card. Resolution applies the same frozen
 // defaults the load-boundary normalization pass applies (schema.go
