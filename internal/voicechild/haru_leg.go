@@ -534,11 +534,20 @@ func (l *haruLeg) capReengage() {
 
 // pacer is the feed loop (spike cadence): one 20 ms tick = one frame.
 // Real queued chunks feed when the window is open; a ducked window
-// parks real chunks (they survive for post-resume feed) and pads
-// zero-payload frames so the stream keeps pacing (spike OQ2). An empty
-// queue pads zeros — the daemon's mic lane is a continuous 20 ms stream
-// in production, so padding mirrors the real input shape. The duck-cap
-// counter counts these same frames.
+// DISCARDS one queued chunk per tick and pads zero-payload frames so
+// the stream keeps pacing (spike OQ2). The ducked consume is the
+// bounded-loss fix (bughunt 2026-11-30 C1-C9): the queue is 64 frames
+// (1.28 s) with drop-oldest and the duck cap is 130 frames (2.6 s), so
+// a pacer that stopped pulling while ducked let every inject longer
+// than 1.28 s silently evict the OLDEST caller chunks — Haru never saw
+// the first ~1.3 s of caller speech after resume. Consuming at pacer
+// rate keeps the queue at depth ~1 (mic arrives at the same 20 ms
+// cadence), drop-oldest never fires mid-duck, and the audible loss is
+// exactly the duck window — stale chunks are DISCARDED here, never
+// replayed (the H20 ruling stands: Haru reacts to LIVE audio). An
+// empty queue pads zeros — the daemon's mic lane is a continuous 20 ms
+// stream in production, so padding mirrors the real input shape. The
+// duck-cap counter counts these same frames.
 func (l *haruLeg) pacer() {
 	ticker := time.NewTicker(haruFrameInterval)
 	defer ticker.Stop()
@@ -561,12 +570,14 @@ func (l *haruLeg) pacer() {
 		}
 		ducked := l.ducked
 		var payload []byte
-		if !ducked {
-			select {
-			case ch := <-l.micQ:
-				payload = ch
-			default:
+		select {
+		case ch := <-l.micQ:
+			if !ducked {
+				payload = ch // live window: the chunk feeds real audio
 			}
+			// Ducked: discard (drain-and-discard at pacer rate; the
+			// zero pad below feeds instead).
+		default:
 		}
 		l.legMu.Unlock()
 		if fire {

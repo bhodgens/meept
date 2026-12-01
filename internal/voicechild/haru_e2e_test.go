@@ -797,6 +797,113 @@ func TestE2EHaruStaleInjectNoDuck(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
+// C1-C9 (bughunt 2026-11-30): the ducked pacer keeps CONSUMING micQ at
+// pacer rate (drain-and-discard). The queue is 64 frames (1.28 s) with
+// drop-oldest; the duck cap is 130 frames (2.6 s). With the OLD gated
+// shape (consume only when !ducked), a long inject saturated the queue
+// and the enqueue-side drop-oldest evicted the OLDEST caller chunks —
+// Haru lost the first ~1.3 s of caller speech ON TOP of the duck
+// window itself. The pin observes the direct consequence: during a
+// 300-frame duck (6 s at 20 ms, well past both queue depth and cap)
+// with a continuous 20 ms mic feed, the queue never fills — every
+// enqueued chunk is consumed within one pacer tick, so the enqueue
+// drop-oldest eviction can never fire (the leg's loss window equals
+// the duck window exactly).
+// ---------------------------------------------------------------------------
+func TestE2EHaruDuckConsumesMicQueue(t *testing.T) {
+	if !haruCH3Missing(t) {
+		t.FailNow()
+	}
+	fake := fakeHaruServerNew(t)
+	const ccid = "haruduckconsume"
+	h := newHaruE2EHarness(t, ccid, haruKeysLine(ccid, map[string]string{
+		"haru_addr": fake.addr(),
+	}))
+	writeMicChunk(t, h.micIn, 2)
+	fakeHaruAwait(t, 5*time.Second, "haru leg attach (fake never dialed)", func() bool {
+		return fake.connCount() >= 1
+	})
+	fakeHaruAwait(t, 5*time.Second, "leg installed", func() bool {
+		h.p.playMu.Lock()
+		defer h.p.playMu.Unlock()
+		return h.p.haru != nil
+	})
+	h.p.playMu.Lock()
+	leg := h.p.haru
+	h.p.playMu.Unlock()
+	if leg == nil {
+		t.Fatalf("leg not installed")
+	}
+
+	// Engage the duck the way the inject path does (the attach-time
+	// duck is also open; openDuck is idempotent).
+	leg.openDuck()
+
+	// A 300-frame duck (6 s) with a CONTINUOUS 20 ms mic feed — well
+	// past both the 64-frame queue depth and the 130-frame cap. The
+	// feed runs on its own goroutine; the pacer must keep pace with it
+	// while ducked (drain-and-discard at pacer rate).
+	const duckFrames = 300
+	written := 0
+	feedDone := make(chan struct{})
+	go func() {
+		defer close(feedDone)
+		chunk := make([]byte, 640)
+		for i := range chunk {
+			chunk[i] = duckedChunkPattern
+		}
+		for range duckFrames {
+			if _, err := h.micIn.Write(chunk); err != nil {
+				return
+			}
+			written++
+			time.Sleep(20 * time.Millisecond)
+		}
+	}()
+
+	// While the duck is open, the queue must stay SHALLOW: the pacer
+	// pulls one chunk per tick at the same cadence the writer feeds.
+	// Sample the depth repeatedly; the OLD shape parks the pacer pulls
+	// and the depth climbs toward the 64-frame bound.
+	maxDepth := 0
+	deadline := time.Now().Add(7 * time.Second)
+	for time.Now().Before(deadline) {
+		select {
+		case <-feedDone:
+			// Drain observed after the writer finished: one final
+			// sample then leave the loop.
+			depth := len(leg.micQ)
+			if depth > maxDepth {
+				maxDepth = depth
+			}
+			if maxDepth > 8 {
+				t.Fatalf("micQ depth reached %d during a ducked window (drop-oldest eviction territory = the loss exceeds the duck window; the pacer must consume while ducked)", maxDepth)
+			}
+			// The loss is now bounded: nothing evicted, so the
+			// ducked chunks were all consumed by the pacer
+			// (discarded) — never delivered (zero pads fed) and
+			// never left queued (the H20 drop-not-replay ruling
+			// holds without the extra queue-depth loss).
+			time.Sleep(50 * time.Millisecond)
+			if len(leg.micQ) == 0 {
+				leg.closeDuck("duck consume pin close")
+				return
+			}
+		default:
+		}
+		depth := len(leg.micQ)
+		if depth > maxDepth {
+			maxDepth = depth
+		}
+		if maxDepth > 8 {
+			t.Fatalf("micQ depth reached %d during a ducked window (drop-oldest eviction territory = the loss exceeds the duck window; the pacer must consume while ducked)", maxDepth)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("duck window did not settle within the deadline (micQ max depth %d)", maxDepth)
+}
+
+// ---------------------------------------------------------------------------
 // Compile-time conformance pins (mirrors omni_gate_test.go's shape):
 // these reference ONLY symbols that already exist, keeping this file
 // compilable while the haru implementation is absent.
