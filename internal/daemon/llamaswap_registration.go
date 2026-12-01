@@ -380,7 +380,66 @@ func registerDirectUnroutableRuntimes(c *Components, providers *llm.ProvidersCon
 		}
 	}
 	sort.Strings(direct)
-	startDirectUnroutableRuntimes(c.ContainerManager, direct, logger)
+	// Sweep-before-spawn (bughunt 2026-11-30 B7): the direct endpoints are
+	// REGISTERED here but NOT spawned. Their spawn is deferred to
+	// ArmDirectUnroutableSpawn, which daemon.Run invokes AFTER
+	// StartupOrphanSweep - a leftover holding the endpoint port must be
+	// reaped before the duplicate-spawn guard sees it, or the spawn is
+	// refused. Registering only is safe: StartAll also spawns every
+	// registered AutoStart endpoint post-sweep, and StartProvider is
+	// idempotent for an already-running owned child.
+	setPendingDirectRuntimes(direct)
+}
+
+// pendingDirectRuntimes carries the direct (unroutable) provider IDs the
+// hybrid lane registered for deferred spawn, plus the manager to spawn them
+// on. Daemon-process singleton, guarded like llamaswapCfgByKey.
+var (
+	pendingDirectMu  sync.Mutex
+	pendingDirectIDs []string
+)
+
+// setPendingDirectRuntimes records the direct provider IDs awaiting their
+// post-sweep spawn.
+func setPendingDirectRuntimes(providerIDs []string) {
+	pendingDirectMu.Lock()
+	defer pendingDirectMu.Unlock()
+	pendingDirectIDs = append([]string(nil), providerIDs...)
+}
+
+// ArmDirectUnroutableSpawn spawns the hybrid direct endpoints registered by
+// registerDirectUnroutableRuntimes. daemon.Run calls this AFTER
+// StartupOrphanSweep (the sweep-before-spawn invariant, bughunt 2026-11-30
+// B7): the orphan sweep must get its chance to reap a leftover holding the
+// endpoint port before the spawn's duplicate-guard runs. The spawn keeps its
+// own lane (the comment on startDirectUnroutableRuntimes explains why), and
+// StartProvider is idempotent, so a later StartAll pass adopts rather than
+// double-spawns. No pending endpoints => no-op. Returns the armed count
+// (0 = nothing was pending).
+func ArmDirectUnroutableSpawn(mgr *llm.RuntimeManager, logger *slog.Logger) int {
+	if mgr == nil {
+		return 0
+	}
+	pendingDirectMu.Lock()
+	ids := pendingDirectIDs
+	pendingDirectIDs = nil
+	pendingDirectMu.Unlock()
+	if len(ids) == 0 {
+		logger.Debug("hybrid direct spawn: nothing pending (no unroutable providers)")
+		return 0
+	}
+	logger.Info("Spawning hybrid direct endpoints after the orphan sweep",
+		"providers", ids)
+	startDirectUnroutableRuntimes(mgr, ids, logger)
+	return len(ids)
+}
+
+// pendingDirectCountForTest reports the pending direct endpoint count (test
+// seam for the sweep-before-spawn ordering pin).
+func pendingDirectCountForTest() int {
+	pendingDirectMu.Lock()
+	defer pendingDirectMu.Unlock()
+	return len(pendingDirectIDs)
 }
 
 // buildDirectRuntimeConfig builds the spawnable RuntimeConfig for an
