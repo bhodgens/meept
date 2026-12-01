@@ -1522,6 +1522,23 @@ func voiceEventRender(ev voiceEventRow) string {
 		return at + " released: " + ev.Text
 	case "prompt_dropped":
 		return at + " dropped (" + ev.Reason + "): " + ev.Text
+	case "haru_leg_attached":
+		return at + " haru: leg attached"
+	case "haru_duck_start":
+		return at + " haru: duck start (employee speaking)"
+	case "haru_duck_end":
+		return at + " haru: duck end"
+	case "haru_inject_done":
+		return at + " haru: inject done"
+	case "haru_duck_cap_reengaged":
+		return at + " haru: duck cap hit, haru re-engaged"
+	case "haru_resume":
+		if ev.Reason != "" {
+			return at + " haru: resumed (" + strings.ToLower(ev.Reason) + ")"
+		}
+		return at + " haru: resumed"
+	case "haru_pool_unavailable":
+		return at + " haru: pool unavailable, call continues on cascade leg"
 	default:
 		return at + " " + ev.Kind
 	}
