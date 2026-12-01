@@ -12,9 +12,14 @@
 //     self-unload (and so runtime.stop-style unload records are
 //     observable). Fed by the dispatch observer below; the shared ticker
 //     fires exactly one unload per idle episode and the NEXT dispatch
-//     re-arms the endpoint. The timer measures wall-clock since DISPATCH:
-//     the feed carries no completion signal, so a request outliving the TTL
-//     can still have its cache erased (known limitation, not invented here).
+//     re-arms the endpoint. The timer measures idle since the later of
+//     DISPATCH and COMPLETION (completion fed by observeSwapCompletion,
+//     the dispatch twin — llama-swap v277's own TTL goroutine never
+//     unloads mid-request: it checks p.inflight and stamps lastUse at
+//     ServeHTTP completion; this driver mirrors that completion-based
+//     measurement for proxies that lack the inflight guard, so a request
+//     outliving the TTL no longer gets its cache erased mid-flight by
+//     MEEPT's own driver), padded by swapCompletionGrace.
 //
 //  2. Dispatch-fed teardown registry (llama-swap-4 / F13): the
 //     TeardownCoordinator resolves the erase endpoint from the resolver's
@@ -48,13 +53,40 @@ import (
 // every few seconds costs one map iteration.
 const swapIdleScanInterval = 1 * time.Second
 
+// swapCompletionGrace is the suppression window folded into the idle
+// baseline: a completion that arrives just after the ticker fired must
+// still push the next tick's baseline past the TTL (the already-fired
+// episode is NOT undone — acceptable per design; the fresh baseline
+// suppresses only the NEXT unload). Also re-arms a consumed episode: a
+// completion landing after the batch deleted the state re-creates the
+// entry so a still-loaded model is never treated as never-dispatched.
+const swapCompletionGrace = 2 * time.Second
+
 // swapIdleState is the dispatch-observed idle state of one registered swap
 // endpoint. modelIDs is the endpoint's full registered model-id set
 // (sorted): the GLOBAL ttl unloads every one of them (llama-swap's global
-// idle timer semantics).
+// idle timer semantics). The idle baseline is max(lastRequest,
+// lastCompletion) + swapCompletionGrace: the driver mirrors what the real
+// llama-swap measures (idle since the last COMPLETED request — its TTL
+// goroutine stamps lastUse at ServeHTTP completion and checks inflight
+// before unloading), and the grace keeps a completion that lands between
+// ticks from letting the following tick unload a just-used model.
 type swapIdleState struct {
-	modelIDs    []string
-	lastRequest time.Time
+	modelIDs       []string
+	lastRequest    time.Time
+	lastCompletion time.Time
+}
+
+// idleBaselineLocked is the endpoint's idle-eligible instant: the later of
+// dispatch and completion, padded by the completion grace. Caller holds
+// m.mu. A zero completion (dispatch-only observations, legacy feeds) reads
+// as dispatch-only: max() keeps lastRequest authoritative.
+func (st *swapIdleState) idleBaseline() time.Time {
+	baseline := st.lastRequest
+	if st.lastCompletion.After(baseline) {
+		baseline = st.lastCompletion
+	}
+	return baseline.Add(swapCompletionGrace)
 }
 
 // swapSessionBinding is one dispatch-time session→(endpoint, model)
@@ -217,6 +249,63 @@ func (m *RuntimeManager) observeSwapDispatch(sessionID, taskID, modelID, baseURL
 	m.mu.Unlock()
 }
 
+// observeSwapCompletion is the COMPLETION-time feed (the dispatch twin):
+// called ONCE per chat request when the transport lane is done producing —
+// success OR error — with the same identity the dispatch carried. Same
+// baseURL resolution and name→key translation posture as
+// observeSwapDispatch; the ONLY state it mutates is the idle driver's
+// lastCompletion stamp (never the teardown registry — that is
+// dispatch-fed by design). A completion arriving after the idle batch
+// consumed the entry RE-CREATES it (lastCompletion=now, lastRequest kept
+// zero because the episode was consumed): the max() baseline then reads
+// the fresh completion, and a still-loaded model is never treated as
+// never-dispatched. Best-effort like every feed in this file.
+func (m *RuntimeManager) observeSwapCompletion(sessionID, taskID, _, baseURL string) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	if m.shutdown {
+		m.mu.Unlock()
+		return
+	}
+	// Endpoint resolution: byte-identical to the dispatch twin.
+	endpointKey := ""
+	if baseURL != "" {
+		if ep, ok := m.endpointByBaseURL(baseURL); ok {
+			endpointKey = ep
+		}
+	}
+	if endpointKey == "" {
+		m.mu.Unlock()
+		return
+	}
+	ttl, isSwap := m.swapDispatchTTLLocked(endpointKey)
+	if !isSwap || ttl <= 0 {
+		m.mu.Unlock()
+		return
+	}
+	now := time.Now()
+	// The completion feed carries modelID (the WIRE NAME) but the idle
+	// state is PER-ENDPOINT, not per-model — no name→key translation or
+	// model tracking is needed here (unlike observeSwapDispatch, which
+	// records session→model for teardown targeting). The parameter is
+	// dropped in the signature accordingly.
+	if m.swapIdle == nil {
+		m.swapIdle = make(map[string]*swapIdleState)
+	}
+	if st, exists := m.swapIdle[endpointKey]; exists {
+		st.lastCompletion = now
+	} else {
+		// Re-arm a consumed episode (or feed a completion with no prior
+		// dispatch observation): lastRequest stays zero, the max() baseline
+		// reads the completion alone.
+		m.swapIdle[endpointKey] = &swapIdleState{lastCompletion: now}
+	}
+	m.armSwapIdleLocked()
+	m.mu.Unlock()
+}
+
 // endpointByBaseURL resolves a provider-shaped base URL
 // (http://host:port/v1) to the registered endpoint key whose base URL
 // matches (bare proxy root accepted: compare host:port). Caller holds m.mu.
@@ -303,7 +392,7 @@ func (m *RuntimeManager) scanSwapIdle() {
 		if !isSwap || ttl <= 0 {
 			continue
 		}
-		if now.Sub(st.lastRequest) >= ttl {
+		if now.Sub(st.idleBaseline()) >= ttl {
 			dueList = append(dueList, due{endpointKey: endpointKey, modelIDs: st.modelIDs})
 		}
 	}
@@ -338,6 +427,15 @@ func (m *RuntimeManager) scanSwapIdle() {
 // under swap mode, so id-based resolution would always miss.
 func (m *RuntimeManager) ObserveSwapDispatch(sessionID, taskID, modelID, baseURL string) {
 	m.observeSwapDispatch(sessionID, taskID, modelID, baseURL)
+}
+
+// ObserveSwapCompletion is the exported COMPLETION feed (the dispatch
+// twin): the daemon wires ProviderManager SetSwapCompletionFeed AND the
+// single-client fallback to this so every finished chat request against a
+// registered swap endpoint — success OR error — reaches
+// observeSwapCompletion. Same baseURL resolution key as the dispatch feed.
+func (m *RuntimeManager) ObserveSwapCompletion(sessionID, taskID, modelID, baseURL string) {
+	m.observeSwapCompletion(sessionID, taskID, modelID, baseURL)
 }
 
 // SetSwapModelNames records the endpoint's wire-model-NAME → llama-swap-KEY
