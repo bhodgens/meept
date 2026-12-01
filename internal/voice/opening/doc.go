@@ -8,9 +8,7 @@
 // applied once inside the composer so the render path and the say path
 // hash the same bytes through clipstore.ClipKey.
 //
-// This file carries NO implementation: the 00T unit-test gate
-// (compose_gate_test.go) is the only file with content, and it compiles
-// under the opening_pending build tag until the implementation leaf lands.
-// The package clause exists so `go list ./...` and `go build ./...`
-// resolve the directory meanwhile.
+// Files: compose.go (types + LLMComposer), prompt.go (prompt builder),
+// normalize.go (NormalizeLine + word-boundary truncation). The gate tests
+// live in compose_gate_test.go.
 package opening
