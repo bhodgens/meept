@@ -23,6 +23,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -120,5 +121,84 @@ func TestGateUnroutableChainMemberIsDirectServed(t *testing.T) {
 	defer cancel()
 	if err := gateClassifierRuntimeHealthLlamaSwap(ctx, gateLog(), f.models, f.providers, f.mgr, true); err != nil {
 		t.Fatalf("unroutable chain member must be direct-served and gate on its own endpoint, got: %v", err)
+	}
+}
+
+// TestGateHybridChainHealthWaits pins H12: in a hybrid chain (swap-served
+// routable member + direct unroutable member) both lanes are health-waited.
+// Both alive -> the gate passes.
+func TestGateHybridChainHealthWaits(t *testing.T) {
+	f := newHybridGateFixture(t, http.StatusOK)
+
+	// Arm the swap lane too: a routable peer whose /health is served by the
+	// same stub through the real swap-endpoint registration shape.
+	registerGateSwapEndpoint(t, f.mgr, "llama-cpp:127.0.0.1:8090", f.stubURL, f.models.LlamaSwap)
+
+	// Give the chain a swap-served member: a second provider whose spawn
+	// declares --port (routable), pointing at the swap proxy port. Rebuild
+	// the alias entry wholesale (Go forbids assigning into a map's struct
+	// field through the value copy).
+	f.providers.ModelAliases["classifier"] = llm.ModelAliasEntry{
+		Models: []string{
+			"router-sidecar/prompt-router",
+			"swap-local/lfm-classifier",
+		},
+	}
+	f.providers.Providers["swap-local"] = llm.ProviderConfig{
+		API:     "openai",
+		Options: llm.ProviderOptionsConfig{BaseURL: "http://127.0.0.1:8090/v1", NoAuth: true},
+		Lifecycle: &llm.RuntimeLifecycleConfig{
+			Runtime:      "llama-cpp",
+			ModelPath:    "/models/lfm-classifier",
+			SpawnCommand: []string{"mlx_lm", "server", "--model", "${MODEL_PATH}", "--port", "8090"},
+			SpawnTimeout: 2,
+			HealthCheck:  llm.HealthCheckConfig{IntervalSeconds: 1, UnhealthyThreshold: 2},
+		},
+		Models: map[string]llm.ModelDef{
+			"lfm-classifier": {Name: "classifier", ContextLimit: 8192, MaxOutput: 512},
+		},
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := gateClassifierRuntimeHealthLlamaSwap(ctx, gateLog(), f.models, f.providers, f.mgr, true); err != nil {
+		t.Fatalf("hybrid chain with both endpoints alive must pass the gate: %v", err)
+	}
+}
+
+// TestGateHybridChainDeadDirectEndpointFailsClosed pins H12's fail-closed
+// half: the unroutable member's direct endpoint answers 503 forever, so the
+// gate must fail and NAME the dead endpoint - not pass on the swap lane
+// alone (the HEAD behavior let the chain through unprobed).
+func TestGateHybridChainDeadDirectEndpointFailsClosed(t *testing.T) {
+	// The sidecar's endpoint never turns healthy: 503 on every probe.
+	f := newHybridGateFixture(t, http.StatusServiceUnavailable)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	err := gateClassifierRuntimeHealthLlamaSwap(ctx, gateLog(), f.models, f.providers, f.mgr, true)
+	if err == nil {
+		t.Fatal("hybrid chain with a dead direct endpoint must fail the gate; got nil (the swap lane alone satisfied the gate - the H12 bug)")
+	}
+	if !strings.Contains(err.Error(), "http://127.0.0.1:") || !strings.Contains(err.Error(), "router-sidecar") {
+		t.Fatalf("gate error must name the dead direct endpoint and its provider, got: %v", err)
+	}
+}
+
+// TestGateHybridChainDirectWaitActuallyWaits guards the wait against a
+// vacuous pass-through: with a 503-then-200 sidecar endpoint the gate must
+// spend real time in the direct health wait (a fix that classifies the
+// member direct but never waits would return immediately).
+func TestGateHybridChainDirectWaitActuallyWaits(t *testing.T) {
+	f := newHybridGateFixture(t, http.StatusServiceUnavailable, http.StatusServiceUnavailable, http.StatusOK)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	start := time.Now()
+	if err := gateClassifierRuntimeHealthLlamaSwap(ctx, gateLog(), f.models, f.providers, f.mgr, true); err != nil {
+		t.Fatalf("503-then-200 direct endpoint must pass within its window: %v", err)
+	}
+	if elapsed := time.Since(start); elapsed < 100*time.Millisecond {
+		t.Errorf("gate returned in %v; the direct health wait must produce a real wait", elapsed)
 	}
 }
