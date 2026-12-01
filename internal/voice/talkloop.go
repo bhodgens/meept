@@ -104,6 +104,30 @@ type TalkLoopConfig struct {
 	// falls back to FillerLines[0]; an empty filler list disables the
 	// greeting entirely (the greeting is filler-class, never hardcoded).
 	GreetingLine string
+	// OpeningLines is the call-opening lane (plan
+	// 20261130-voice-opening-prewarm, CP3): class -> pool of cached
+	// first-final lines, with the "" key holding the class-agnostic
+	// fallback. Resolved by VoiceOpeningLanes at wiring; a nil or empty
+	// map means the lane is OFF and the legacy first-final path is
+	// byte-identical. A classifier returning "" means NO CLASS (live
+	// turn) and never consults the "" pool - the two meanings live in
+	// different namespaces.
+	OpeningLines map[string][]string
+	// ContentClipOK authorises a clip_id on a CONTENT-lane say (tree
+	// amendment, CP3): true lets a reply sentence carry the clip key its
+	// text hashes to, so a pre-warmed content clip can be played. False
+	// (the default) is the pre-tree rule - live-content says carry no
+	// clip_id at all.
+	ContentClipOK bool
+	// PostGreetingLine is a pre-resolved, clip-ready line spoken
+	// immediately AFTER the greeting on the same connection (plan
+	// 20261130-voice-opening-prewarm, leaf 08b: the tier-2 personalized
+	// inbound greeting). The wiring sets it ONLY when the line's clip is
+	// already in the store, so the loop never has to decide readiness.
+	// It never starts a turn, never re-arms a timer, and a send failure
+	// is a WARN: the greeting path itself is untouched. Empty (the
+	// default) leaves the loop byte-identical to the pre-08b shape.
+	PostGreetingLine string
 	// FallbackLine is spoken in place of failed checks (C6). Empty falls
 	// back to fallbackSentence.
 	FallbackLine string
@@ -270,6 +294,25 @@ type TalkDeps struct {
 	// sentences are NOT routed here — the binding's Run turn row is
 	// their transcript home already.
 	RecordSpokenLine func(ccid, text string)
+	// RecordOpeningHistory is the OPTIONAL session-history seam for CP3's
+	// opening branch (a spoken cached line INSTEAD of a turn). The call
+	// transcript row for that line is RecordSpokenLine's job; this seam
+	// exists because the NEXT turn's prompt history is rendered from the
+	// employee SESSION, which only Binding.RunTurn ever wrote — so without
+	// it the model never sees that it already said the opening line and
+	// can repeat or contradict it. Called at most once per call, only after
+	// the branch say actually SENT, with the caller's triggering utterance
+	// and the line: the daemon wiring appends user-then-assistant to the
+	// session's conversation + message store. Nil (tests, old wiring) =
+	// no write, byte-identical behavior on every non-opening loop.
+	RecordOpeningHistory func(ccid, callerText, line string)
+	// ClassifyAnswer is the OPTIONAL call-opening classifier seam (plan
+	// 20261130-voice-opening-prewarm, CP3/CP4): maps the caller's first
+	// final transcript to an answer class (AnswerYes, AnswerNo, ...).
+	// "" means NO CLASS - the live turn runs unchanged and the
+	// class-agnostic opening pool is never consulted. Nil (tests, old
+	// wiring) disables the opening branch entirely, byte-identically.
+	ClassifyAnswer func(transcript string) string
 	// Send writes one frame toward the child (C1 daemon->child side).
 	// Required.
 	Send func(Frame) error
@@ -497,6 +540,14 @@ type TalkLoop struct {
 	// farewellSpoken latches the R5 farewell: at most one goodbye per
 	// call (never double-speaks with a fallback or a repeat bye).
 	farewellSpoken bool
+	// openingIdx round-robins the opening lane's pool (CP3); Run-owned
+	// like the other lane cursors (only dispatchPrompt reads it).
+	openingIdx int
+	// firstFinalSeen latches CP3's "FIRST final of a call only" rule.
+	// Consumed by every dispatched final, branch or not, so a denied or
+	// absent opening line can never let a LATER final branch (which
+	// would speak the cached line twice).
+	firstFinalSeen bool
 
 	// interruptMu guards ONLY the generation counter and pipeline pointer
 	// swap (repo mutex-scope rule: no I/O, send, or Check under it). The
@@ -1005,13 +1056,15 @@ type streamMeta struct {
 
 // sayStream speaks one streamed sentence (branch 02, CT8). It delegates
 // through sayClip — the single-audible choke — so RecordSpoken and the
-// event/telemetry path stay in one place. Live synth only: no clip key,
-// since streamed lines are fresh model output. Unlike sayScripted, it does
-// NOT call RecordSpokenLine: a reply's transcript home is binding.Run's
-// full-reply row (CT7 P4), so a row per streamed sentence would double-row
-// the answer and break the "transcript/history unchanged" invariant.
+// event/telemetry path stay in one place. Content lane: the clip key is
+// stamped only under ContentClipOK (CP3 tree amendment); with the flag
+// false the frame is today's live-synth shape, no clip_id at all. Unlike
+// sayScripted, it does NOT call RecordSpokenLine: a reply's transcript
+// home is binding.Run's full-reply row (CT7 P4), so a row per streamed
+// sentence would double-row the answer and break the
+// "transcript/history unchanged" invariant.
 func (t *TalkLoop) sayStream(ccid, text string, last bool, meta streamMeta) error {
-	return t.sayClip(ccid, text, "", last, meta)
+	return t.sayClip(ccid, text, t.contentClip(text), last, meta)
 }
 
 // omniInjectMode is the C-O1 mode string carried on every inject frame
@@ -1241,6 +1294,118 @@ func (t *TalkLoop) clipID(text string) string {
 	return clipstore.ClipKey(text, id.Vendor, id.Model, id.Voice, id.RefHash)
 }
 
+// contentClip is the CONTENT-lane clip authorisation (CP3 tree
+// amendment): a reply sentence carries the clip key its text hashes to
+// ONLY under ContentClipOK. With the flag false this returns "" for every
+// text, so a content say is pre-tree byte-identical (no clip_id field).
+func (t *TalkLoop) contentClip(text string) string {
+	if !t.cfg.ContentClipOK {
+		return ""
+	}
+	return t.clipID(text)
+}
+
+// pickPoolLine round-robins one line out of a class-keyed opening pool
+// with PickLine's exact cursor discipline (lanes.go): the cursor advances
+// past the picked line, and nil picks the first line without advancing.
+// An empty pool picks nothing (""), which is CP3's live-turn fall-through.
+func pickPoolLine(pool []string, cursor *int) string {
+	if len(pool) == 0 {
+		return ""
+	}
+	if cursor == nil {
+		return pool[0]
+	}
+	idx := *cursor % len(pool)
+	if idx < 0 {
+		idx += len(pool)
+	}
+	*cursor = idx + 1
+	return pool[idx]
+}
+
+// speakOpeningLine is CP3's opening branch: it speaks ONE cached,
+// class-keyed line in place of an employee turn for the FIRST final of a
+// call, and reports whether it did. Every miss is a FALSE fall-through to
+// the live turn, never an error:
+//
+//  1. ClassifyAnswer returns "" -> no class, and the class-agnostic ""
+//     pool is deliberately NOT consulted (the two "" meanings differ).
+//  2. OpeningLines[class], else OpeningLines[""]; PickLine "" -> miss.
+//  3. no clip identity -> miss (no clip_id could be stamped).
+//  4. the SAME supervisor allowance a content sentence gets; denial or a
+//     check error -> miss (fail closed to the live turn).
+//  5. the line rides sayScripted -> sayClip (the single-audible choke,
+//     clip_id stamped) and its RecordSpokenLine seam appends the ONE
+//     assistant row; the caller's words already have their user row from
+//     the heard path. The caller starts NO turn, so the caller hears the
+//     line exactly once (a turn here would answer on top of it).
+//     CP3 step 5's history half: RecordOpeningHistory then appends the
+//     (caller utterance, line) exchange to the SESSION history the next
+//     turn's prompt is rendered from — without it the model would never
+//     see that it already spoke the line. Separate stores, one row each.
+//
+// Text always rides the say frame, so a clipstore miss falls through to
+// the child's live synth with no extra code (CP3 step 6).
+func (t *TalkLoop) speakOpeningLine(ctx context.Context, ccid, text string) bool {
+	if t.deps.ClassifyAnswer == nil {
+		return false
+	}
+	class := t.deps.ClassifyAnswer(text)
+	if class == "" {
+		return false
+	}
+	pool := t.cfg.OpeningLines[class]
+	if len(pool) == 0 {
+		pool = t.cfg.OpeningLines[""]
+	}
+	line := pickPoolLine(pool, &t.openingIdx)
+	if line == "" {
+		return false
+	}
+	clipID := t.clipID(line)
+	if clipID == "" {
+		return false
+	}
+	if t.deps.Supervisor == nil {
+		return false
+	}
+	v, err := t.deps.Supervisor.Check(ctx, ccid, line)
+	if err != nil {
+		if ctx.Err() == nil {
+			t.log.Warn("voice talk loop: opening line check failed; live turn",
+				"ccid", ccid, "class", class, "error", err)
+		}
+		return false
+	}
+	if !v.Allowed {
+		t.log.Info("voice talk loop: opening line denied; live turn",
+			"ccid", ccid, "class", class, "reason", v.Reason)
+		return false
+	}
+	if err := t.sayScripted(ccid, line, clipID, false); err != nil {
+		t.log.Warn("voice talk loop: opening line send failed; live turn",
+			"ccid", ccid, "class", class, "error", err)
+		return false
+	}
+	// CP3 step 5 (history half): the branch spoke INSTEAD of a turn, so
+	// the session history the NEXT turn's prompt is rendered from has no
+	// record that this line was said. Append the caller's triggering
+	// utterance + the line there (user then assistant) through the
+	// optional seam; nil = no write (every non-opening loop is
+	// byte-identical). The CALL transcript row is RecordSpokenLine's,
+	// already written by sayScripted above — nothing is double-rowed.
+	if t.deps.RecordOpeningHistory != nil {
+		t.deps.RecordOpeningHistory(ccid, text, line)
+	}
+	// CP9: names and counts only. The line itself is conversational
+	// content and never reaches a log.
+	t.log.Info("voice opening branch",
+		"ccid", ccid, "class", class, "chars", len(line),
+		"lane", string(LaneOpening), "clip", true)
+	return true
+}
+
 // farewellPhrases is the builtin R5 bye-phrase set (leaf
 // 20261113-filler-clips/04): matched against the WHOLE normalized caller
 // utterance, case- and punctuation-insensitive. A phrase embedded in a
@@ -1363,6 +1528,19 @@ func (t *TalkLoop) Run(ctx context.Context, call Instance) error {
 	if line := t.greetingLine(); line != "" && !t.cfg.SuppressGreeting {
 		if err := t.sayScripted(ccid, line, t.clipID(line), false); err != nil {
 			t.log.Warn("voice talk loop: greeting send failed", "ccid", ccid, "error", err)
+		}
+	}
+
+	// Post-greeting line (plan 20261130-voice-opening-prewarm, leaf 08b):
+	// the tier-2 personalized inbound greeting, already resolved to a
+	// store-ready clip by the wiring. It rides the SAME scripted-say path
+	// as the greeting (clip_id + transcript row), starts no turn, arms
+	// nothing, and a send failure is a WARN - the call is already live and
+	// one missing nicety must never change the loop's shape. Empty (the
+	// default) makes this block a no-op: byte-identical to pre-08b.
+	if line := t.cfg.PostGreetingLine; line != "" {
+		if err := t.sayScripted(ccid, line, t.clipID(line), false); err != nil {
+			t.log.Warn("voice talk loop: post-greeting line send failed", "ccid", ccid, "error", err)
 		}
 	}
 
@@ -1531,6 +1709,14 @@ func (t *TalkLoop) Run(ctx context.Context, call Instance) error {
 	// phase end — carried through a link park so stt_final measures the
 	// true speech-end -> dispatch gap even for a delayed turn.
 	dispatchPrompt := func(text string, speechEnd time.Time) {
+		// Opening branch latch (CP3): the cached opening line answers at
+		// most the FIRST final of a call. The latch is consumed by every
+		// dispatched final - branch or not - so a denied or absent line
+		// can never let a LATER final branch and double-speak. An
+		// echo-dropped prompt never reaches here, so room echo does not
+		// spend the latch.
+		firstFinal := !t.firstFinalSeen
+		t.firstFinalSeen = true
 		// Farewell rule (R5, plan 20261113-filler-clips leaf 04): a
 		// whole-utterance bye never starts an LLM turn — the loop
 		// speaks one farewell-lane line as a FINAL (last:true) say
@@ -1553,6 +1739,26 @@ func (t *TalkLoop) Run(ctx context.Context, call Instance) error {
 				t.end(ccid, "caller farewell")
 			}
 			return
+		}
+		// Opening branch (plan 20261130-voice-opening-prewarm, CP3): on
+		// the FIRST final only, a recognized answer class with a
+		// configured pool speaks the cached line INSTEAD of starting a
+		// turn - the caller's words keep their heard-path row, the line
+		// gets its RecordSpokenLine row, and NOTHING is dispatched (a
+		// turn here would answer on top of the line: double speech).
+		// Every miss inside speakOpeningLine falls through to the live
+		// turn below, so a nil/empty OpeningLines map or a nil
+		// ClassifyAnswer leaves this path byte-identical to pre-tree
+		// (the short-circuit means neither seam is even consulted).
+		if firstFinal && len(t.cfg.OpeningLines) > 0 && t.deps.ClassifyAnswer != nil {
+			if t.speakOpeningLine(ctx, ccid, text) {
+				// The line answered this prompt: no turn is in flight,
+				// so there is no drain edge to re-arm the silence clock
+				// - re-arm it fresh from the branch so the dead-air
+				// nudge never lands right on top of the line.
+				rearmSilence()
+				return
+			}
 		}
 		// The clock stops while the turn runs: the silence window
 		// is turn-aware, and the draft-drain branch re-arms it
@@ -2440,7 +2646,7 @@ func (t *TalkLoop) playVerdict(ccid string, vr verdict) {
 			p.fillerSkipped = true
 		}
 		t.interruptMu.Unlock()
-		if err := t.say(ccid, vr.sentence, vr.final); err != nil {
+		if err := t.sayClip(ccid, vr.sentence, t.contentClip(vr.sentence), vr.final); err != nil {
 			t.log.Warn("voice talk loop: say send failed", "ccid", ccid, "error", err)
 			t.interruptMu.Lock()
 			p.utteranceOut = false

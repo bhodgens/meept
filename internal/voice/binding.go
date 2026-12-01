@@ -375,6 +375,22 @@ func (b *Binding) PublishInterrupt(ccid string) {
 // turn rows, so a barge-in or hangup racing the append never loses it.
 // Unknown call ids surface ErrCallNotFound to the caller (logged, never
 // fatal — the talk loop keeps speaking).
+// RecordHeardLine appends the CALLER's row for a final that produced no turn.
+// The opening branch (plan 20261130-voice-opening-prewarm CP3) answers the
+// first final from a cached clip and starts no turn, so RunTurn - the only
+// other user-row writer - never runs; without this the end-of-call transcript
+// would show the assistant's line with no caller line before it.
+func (b *Binding) RecordHeardLine(ccid, text string) error {
+	if strings.TrimSpace(text) == "" {
+		return nil
+	}
+	if st := b.state(ccid); st == nil {
+		return ErrCallNotFound
+	}
+	return b.deps.Calls.AppendTranscript(context.Background(), ccid,
+		TranscriptLine{Role: "user", Text: text, At: time.Now().UTC()})
+}
+
 func (b *Binding) RecordSpokenLine(ccid, text string) error {
 	if strings.TrimSpace(text) == "" {
 		return nil
