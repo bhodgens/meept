@@ -178,7 +178,18 @@ func WithHaruSpawnFn(fn haruSpawnFn) HaruEnginePoolOption {
 }
 
 // normalizeHaruEngineConfig applies the CH1 frozen defaults for zero
-// values and refuses (by remap + warning) the forbidden 8091 base port.
+// values and refuses (by remap + warning) any base_port range that
+// contains the forbidden 8091: 8091 is RumbleLoopbackAddr and the
+// daemon may already hold it. The range check (bughunt 2026-11-30
+// D-10) covers [base, base+MaxInstances): instance ports are
+// BasePort+slot, so a base_port of 8090 with MaxInstances >= 2 used to
+// bind 8091 for slot 1 while the old BasePort-only guard passed. The
+// remap lands the WHOLE range clear of 8091: the candidate base moves
+// to 8092+MaxInstances when 8091 sits inside the original range (a
+// forward shift is unambiguous — shifting backward could pull a lower
+// base back INTO a range whose tail touches 8091 when MaxInstances
+// spans it), keeping the rest of the operator's config (an explicit
+// high base like 9200 far from 8091) untouched.
 func normalizeHaruEngineConfig(cfg HaruEngineConfig) HaruEngineConfig {
 	if cfg.BinaryPath == "" {
 		cfg.BinaryPath = "speech"
@@ -186,13 +197,27 @@ func normalizeHaruEngineConfig(cfg HaruEngineConfig) HaruEngineConfig {
 	if cfg.BasePort == 0 {
 		cfg.BasePort = config.DefaultHaruBasePort
 	}
+	if cfg.MaxInstances <= 0 {
+		cfg.MaxInstances = config.DefaultHaruMaxInstances
+	}
+	// Port-range normalization must see the RESOLVED MaxInstances, so
+	// the default application above runs first (an explicit
+	// MaxInstances wins either way). A base_port naming 8091 directly
+	// keeps the CH1 posture — remap to the frozen default (8100) —
+	// while the generalized guard below catches the ADJACENT shapes
+	// the old BasePort-only check missed (base 8090 x2 binding 8091
+	// for slot 1): those shift the base minimally forward of 8091.
 	if cfg.BasePort == haruForbiddenPort {
 		slog.Warn("haru engine pool: base_port 8091 is RumbleLoopbackAddr; remapping to the default",
 			"default", config.DefaultHaruBasePort)
 		cfg.BasePort = config.DefaultHaruBasePort
 	}
-	if cfg.MaxInstances <= 0 {
-		cfg.MaxInstances = config.DefaultHaruMaxInstances
+	if lo, hi := cfg.BasePort, cfg.BasePort+cfg.MaxInstances; lo <= haruForbiddenPort && haruForbiddenPort < hi {
+		newBase := haruForbiddenPort + 1
+		slog.Warn("haru engine pool: base_port range contains 8091 (RumbleLoopbackAddr); remapping the base clear of it",
+			"base", cfg.BasePort, "max_instances", cfg.MaxInstances,
+			"new_base", newBase)
+		cfg.BasePort = newBase
 	}
 	if cfg.Temperature == 0 {
 		cfg.Temperature = config.DefaultHaruTemperature

@@ -109,6 +109,50 @@ func TestHaruEngineConfigForbiddenPort(t *testing.T) {
 	}
 }
 
+// D-10 (bughunt 2026-11-30): the 8091 guard must cover the whole
+// instance range [base, base+MaxInstances), not only BasePort. Every
+// row pins that NO instance port ever lands on 8091.
+func TestHaruEngineConfigForbiddenPortRange(t *testing.T) {
+	cases := []struct {
+		name         string
+		base         int
+		maxInstances int
+	}{
+		{"base 8090 x2 binds 8091 for slot 1", 8090, 2},
+		{"base 8090 x4 binds 8091-8093", 8090, 4},
+		{"base 8089 x3 spans 8091", 8089, 3},
+		{"base 8091 x1 exact hit", 8091, 1},
+		{"base 8091 x3 whole range inside", 8091, 3},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := normalizeHaruEngineConfig(HaruEngineConfig{BasePort: tc.base, MaxInstances: tc.maxInstances})
+			for slot := 0; slot < got.MaxInstances; slot++ {
+				if p := got.BasePort + slot; p == 8091 {
+					t.Fatalf("base %d x%d remapped to base %d: slot %d still binds 8091 (RumbleLoopbackAddr)", tc.base, tc.maxInstances, got.BasePort, slot)
+				}
+			}
+		})
+	}
+	// The specific audit shape: base 8090 max_instances 2 must yield
+	// ports {8092, 8093} — never 8091.
+	got := normalizeHaruEngineConfig(HaruEngineConfig{BasePort: 8090, MaxInstances: 2})
+	if got.BasePort != 8092 || got.BasePort+1 != 8093 {
+		t.Fatalf("base 8090 x2 = base %d (ports %d, %d), want base 8092 (ports 8092, 8093)", got.BasePort, got.BasePort, got.BasePort+1)
+	}
+	// A range clear of 8091 is untouched.
+	untouched := normalizeHaruEngineConfig(HaruEngineConfig{BasePort: 9200, MaxInstances: 3})
+	if untouched.BasePort != 9200 || untouched.MaxInstances != 3 {
+		t.Fatalf("explicit clear config mutated: base %d x%d, want 9200 x3", untouched.BasePort, untouched.MaxInstances)
+	}
+	// The old BasePort-only shape still remaps (defaults applied for
+	// the unset MaxInstances before the range check).
+	got = normalizeHaruEngineConfig(HaruEngineConfig{BasePort: 8091})
+	if got.BasePort == 8091 || got.BasePort+got.MaxInstances > 8091 && got.BasePort <= 8091 {
+		t.Fatalf("base 8091 x1 = base %d, want a clear-of-8091 remap", got.BasePort)
+	}
+}
+
 func TestHaruEngineConfigExplicitWins(t *testing.T) {
 	in := HaruEngineConfig{BinaryPath: "/usr/local/bin/speech", ModelPath: "/m.gguf", VoiceRef: "/v.wav", BasePort: 9200, MaxInstances: 3, Temperature: 0.7, MaxSeconds: 120}
 	got := normalizeHaruEngineConfig(in)
