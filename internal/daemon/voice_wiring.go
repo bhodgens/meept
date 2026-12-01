@@ -1544,6 +1544,18 @@ func (w *VoiceWiring) routeFrame(f voice.Frame) {
 					w.logger.Debug("voice wiring: spoken-line transcript append", "ccid", ccid, "error", err)
 				}
 			},
+			// Opening-branch HISTORY seam (CP3 step 5 gap): the branch
+			// speaks a cached line INSTEAD of a turn, and the next turn's
+			// prompt is rendered from the employee SESSION — which only
+			// Binding.RunTurn wrote. Without this append the model never
+			// sees that the agent already said the opening line and can
+			// repeat or contradict it. The transcript row above stays the
+			// only call-transcript write (no double row); this one rides
+			// the Run turn's own persistence path (see
+			// VoiceWiring.recordOpeningHistory).
+			RecordOpeningHistory: func(ccid, callerText, line string) {
+				w.recordOpeningHistory(ccid, inst, callerText, line)
+			},
 			Send:       textFrameSender{srv: w.TextServer}.Send,
 			OnEnd:      func(ccid, reason string) { w.managerHangup(ccid, reason) },
 			Logger:     w.logger.With("sub", "talk", "ccid", f.CallID),
@@ -1908,6 +1920,68 @@ func (w *VoiceWiring) streamEnabledForCall(call voice.Instance) bool {
 // snapshot as the stream gate; supervisor on forces the per-sentence path.
 func (w *VoiceWiring) connectSentencesForCall(ccid string) bool {
 	return !w.snapshotForCall(ccid).supervisorEnabled
+}
+
+// recordOpeningHistory appends CP3's opening-branch exchange to the bound
+// session so the NEXT turn's prompt history shows the agent already spoke
+// the line (the gap the leaf-09 doc cross-check found: RecordSpokenLine
+// writes the CALL transcript, while the prompt history is rendered from
+// the employee SESSION). It reuses the Run turn's own persistence path,
+// with no turn and no second transcript row:
+//
+//   - GetOrCreateWired + SessionConversation(sess.ConversationID): the
+//     conversation RunOnce renders prompt history from (loop.go keys it by
+//     conversation id; SessionConversation auto-vivifies, the documented
+//     idiom for recording an exchange before any turn has run).
+//   - loopTurnRunner.persistExchange: the SAME session_messages writer the
+//     Run turn calls, with the caller's triggering utterance as the user
+//     message and the spoken line as the assistant reply.
+//
+// Both appends are best-effort: a session/lookup miss logs and returns, so
+// a lost history row can never cut the caller's audio. Nil employee stack
+// (tests, unwired daemon) = no-op.
+func (w *VoiceWiring) recordOpeningHistory(ccid string, inst voice.Instance, callerText, line string) {
+	if w == nil || w.Employee == nil || w.Employee.streamRunner == nil {
+		return
+	}
+	if strings.TrimSpace(line) == "" || strings.TrimSpace(callerText) == "" {
+		return
+	}
+	runner := w.Employee.streamRunner
+	if runner.mgr == nil || runner.template == nil {
+		return
+	}
+	sess := w.sessionFor(inst)
+	if sess.ID == "" || sess.ConversationID == "" {
+		w.logger.Debug("voice wiring: opening-line history skipped: no bound session",
+			"employee_id", inst.EmployeeID)
+		return
+	}
+	loop, err := runner.mgr.GetOrCreateWired(sess.ID, runner.workingDir, runner.template)
+	if err != nil {
+		w.logger.Warn("voice wiring: opening-line history loop",
+			"session_id", sess.ID, "error", err)
+		return
+	}
+	// The caller's row belongs in the stored transcript too: the branch ran no
+	// turn, so nothing else writes it (see Binding.RecordHeardLine). Errors
+	// log and never cut audio; a duplicate is impossible because RunTurn is
+	// the only other user-row writer and it did not run for this final.
+	if err := w.Employee.Binding.RecordHeardLine(ccid, callerText); err != nil {
+		w.logger.Debug("voice wiring: opening-line heard row", "ccid", ccid, "error", err)
+	}
+
+	if conv := loop.SessionConversation(sess.ConversationID); conv != nil {
+		// Order matters: the caller's words are the prompt the line
+		// answered, so the user message precedes the assistant one.
+		conv.AddUserMessage(callerText)
+		conv.AddAssistantMessage(line)
+	} else {
+		w.logger.Warn("voice wiring: opening-line history conversation", "session_id", sess.ID)
+		// Keep the durable row write below: the store row is the
+		// reload path even when the in-memory conversation is gone.
+	}
+	runner.persistExchange(sess.ID, callerText, line)
 }
 
 // sessionFor resolves the bound meept session for a call. The binding owns

@@ -294,6 +294,18 @@ type TalkDeps struct {
 	// sentences are NOT routed here — the binding's Run turn row is
 	// their transcript home already.
 	RecordSpokenLine func(ccid, text string)
+	// RecordOpeningHistory is the OPTIONAL session-history seam for CP3's
+	// opening branch (a spoken cached line INSTEAD of a turn). The call
+	// transcript row for that line is RecordSpokenLine's job; this seam
+	// exists because the NEXT turn's prompt history is rendered from the
+	// employee SESSION, which only Binding.RunTurn ever wrote — so without
+	// it the model never sees that it already said the opening line and
+	// can repeat or contradict it. Called at most once per call, only after
+	// the branch say actually SENT, with the caller's triggering utterance
+	// and the line: the daemon wiring appends user-then-assistant to the
+	// session's conversation + message store. Nil (tests, old wiring) =
+	// no write, byte-identical behavior on every non-opening loop.
+	RecordOpeningHistory func(ccid, callerText, line string)
 	// ClassifyAnswer is the OPTIONAL call-opening classifier seam (plan
 	// 20261130-voice-opening-prewarm, CP3/CP4): maps the caller's first
 	// final transcript to an answer class (AnswerYes, AnswerNo, ...).
@@ -1328,6 +1340,10 @@ func pickPoolLine(pool []string, cursor *int) string {
 //     assistant row; the caller's words already have their user row from
 //     the heard path. The caller starts NO turn, so the caller hears the
 //     line exactly once (a turn here would answer on top of it).
+//     CP3 step 5's history half: RecordOpeningHistory then appends the
+//     (caller utterance, line) exchange to the SESSION history the next
+//     turn's prompt is rendered from — without it the model would never
+//     see that it already spoke the line. Separate stores, one row each.
 //
 // Text always rides the say frame, so a clipstore miss falls through to
 // the child's live synth with no extra code (CP3 step 6).
@@ -1371,6 +1387,16 @@ func (t *TalkLoop) speakOpeningLine(ctx context.Context, ccid, text string) bool
 		t.log.Warn("voice talk loop: opening line send failed; live turn",
 			"ccid", ccid, "class", class, "error", err)
 		return false
+	}
+	// CP3 step 5 (history half): the branch spoke INSTEAD of a turn, so
+	// the session history the NEXT turn's prompt is rendered from has no
+	// record that this line was said. Append the caller's triggering
+	// utterance + the line there (user then assistant) through the
+	// optional seam; nil = no write (every non-opening loop is
+	// byte-identical). The CALL transcript row is RecordSpokenLine's,
+	// already written by sayScripted above — nothing is double-rowed.
+	if t.deps.RecordOpeningHistory != nil {
+		t.deps.RecordOpeningHistory(ccid, text, line)
 	}
 	// CP9: names and counts only. The line itself is conversational
 	// content and never reaches a log.
