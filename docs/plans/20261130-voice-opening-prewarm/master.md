@@ -488,8 +488,8 @@ Output: APPROVED or a list of specific gaps.
 | 06-child-render-lane | COMPLETE | 1 | Also needed providers_wiring.go (keysWire decode lives there) and the new docs/workflows/voiceframe.md that the feature-doc gate demands; commit b203cee8a |
 | 07-daemon-prewarm-dispatch | COMPLETE | 1 | DialConfig.Prewarm hook (voice cannot call daemon), goroutine fire, always prewarm:<employee>, prewarmNoteReady in routeFrame; composer left unwired -> T7 in leaf 08; commit 70e0bd618 |
 | 08-inbound-hold | PENDING | 0 | |
-| 09-surface-docs | PENDING | 0 | |
-| 10-tui-parity | PENDING | 0 | |
+| 09-surface-docs | COMPLETE | 1 | docs/workflows/voice-opening.md + sidecar link + 16 config rows + AGENTS section; agents-check OK; commit 50c18842d |
+| 10-tui-parity | COMPLETE | 1 | element + Dart mirror + literal pins both ways; dart format clean; commit 96b5cd065 |
 
 Status values: PENDING | TESTS_IN_PROGRESS | TESTS_VALIDATED | IN_PROGRESS |
 IMPLEMENTED | REVIEWED | COMPLETE | BLOCKED
@@ -597,3 +597,25 @@ line has moved.
 - Sibling trees that own adjacent surface: `docs/plans/20261113-filler-clips-and-context-warm`
   (clip cache + lanes), `docs/plans/20261118-voice-tts-stt-optimizations`
   (prewarm deferral, turn taking). Do not duplicate their contracts.
+
+## Post-Leaf Fix Wave (2026-12-01, orchestrator)
+
+Work discovered during review and execution, landed after the plan leaves.
+Commits on branch `plan/voice-opening-prewarm` (merged as `d27851cc0`).
+
+| Item | Commit | Why |
+|------|--------|-----|
+| Inbound hold ceiling 1500 -> 3500 ms | 1235a5ff5 | A gate assertion bounded a 5 s budget at 2 s, forcing a ceiling below the 3 s ring window the feature exists for. Delta recorded above. |
+| Tier-2 line + caller name (leaf 08b) | bedab0d49 | CP8 tier 2 never played (no post-greeting seam) and `{name}` was never substituted. |
+| Prewarm lane FIFO merge | d08594a14 | Latest-wins dropped the tier-1 persistent render when tier 2 queued behind it. |
+| e2e suite greening + inbound opening fire point | 1f7d093e1 | Six scenarios encoded wrong premises (the legacy filler cache renders clips; the branch say is the second clip-bearing say). One product defect: the inbound opening prewarm fired only on a cold tier 1 (CP7). |
+| Opening line reaches next-turn history | ccfe4bc79 | CP3 step 5 was unimplemented: `RecordSpokenLine` writes the call transcript, the next prompt reads the employee session. New `RecordOpeningHistory` seam + `binding.RecordHeardLine`. |
+| CP9 log + default sweep | d76b7b098 | The branch line logged spoken text (CP9 violation) and a default policy never swept. |
+
+Filed issues from this tree: #208 (no externally reachable dial trigger),
+#209 (manifest narrow catch-all), #210 (prewarm keys WARN noise).
+
+Known residual: `internal/voice` flakes under heavy load (3 failures in ~12
+runs, never in a `-count=3` batch); correlation is with concurrent builds and,
+for one episode, a full disk, not with this tree.
+
