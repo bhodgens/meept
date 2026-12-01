@@ -27,7 +27,7 @@ Package llm provides LLM client functionality for OpenAI\-compatible APIs.
 
 llamaswap\_idle.go is the llama\-swap runtime\-driver half of the verification branch \(llama\-swap\-runtime 03\-verification/01\). Branch 02 landed the passive seams \(StopProvider's unload mapping, the /upstream/ erase route, RegisterSwapEndpoint\); what was missing is the DRIVING:
 
-1. Idle TTL unload \(llama\-swap\-5 / F12\): nothing tracked per\-endpoint last\-request time, so the daemon never POSTed /api/models/unload/\<model\_id\> after the configured llama\_swap.global\_ttl\_seconds of idle. The real llama\-swap owns its own TTL timer; this driver mirrors the documented behavior so the operator\-configured TTL is honored even behind a proxy that does not self\-unload \(and so runtime.stop\-style unload records are observable\). Fed by the dispatch observer below; the shared ticker fires exactly one unload per idle episode and the NEXT dispatch re\-arms the endpoint. The timer measures wall\-clock since DISPATCH: the feed carries no completion signal, so a request outliving the TTL can still have its cache erased \(known limitation, not invented here\).
+1. Idle TTL unload \(llama\-swap\-5 / F12\): nothing tracked per\-endpoint last\-request time, so the daemon never POSTed /api/models/unload/\<model\_id\> after the configured llama\_swap.global\_ttl\_seconds of idle. The real llama\-swap owns its own TTL timer; this driver mirrors the documented behavior so the operator\-configured TTL is honored even behind a proxy that does not self\-unload \(and so runtime.stop\-style unload records are observable\). Fed by the dispatch observer below; the shared ticker fires exactly one unload per idle episode and the NEXT dispatch re\-arms the endpoint. The timer measures idle since the later of DISPATCH and COMPLETION \(completion fed by observeSwapCompletion, the dispatch twin — llama\-swap v277's own TTL goroutine never unloads mid\-request: it checks p.inflight and stamps lastUse at ServeHTTP completion; this driver mirrors that completion\-based measurement for proxies that lack the inflight guard, so a request outliving the TTL no longer gets its cache erased mid\-flight by MEEPT's own driver\), padded by swapCompletionGrace.
 
 2. Dispatch\-fed teardown registry \(llama\-swap\-4 / F13\): the TeardownCoordinator resolves the erase endpoint from the resolver's sticky session→endpoint snapshot, which is written on SUCCESS only. A proxy that answers 4xx/5xx \(a down upstream, an unprovisioned model, a fake fixture\) leaves the snapshot empty and every teardown dispatch logs "session has no remembered endpoint". Chat DISPATCH itself is the durable evidence that a session is bound to an endpoint — the request was built and sent there. This file adds a dispatch\-time registry inside the RuntimeManager \(the ONE component that already knows swap endpoints, their base URLs and their model keys\) and a fallback TeardownAdapter that consults it when the snapshot misses. This fallback reference\-counts the DISPATCH REGISTRY only: the sticky\-snapshot feed seam had no production caller and was removed rather than left as a fake hook.
 
@@ -126,6 +126,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
 - [func SetCatalogContextWindow\(providerID, modelID string, contextWindow int\) bool](<#SetCatalogContextWindow>)
 - [func SetEnvScriptResolver\(r \*envScriptResolver\)](<#SetEnvScriptResolver>)
 - [func SetGBNFConstrained\(on bool\)](<#SetGBNFConstrained>)
+- [func SetSwapOrphanSweepPIDFile\(path string\)](<#SetSwapOrphanSweepPIDFile>)
 - [func SpawnRecordPath\(pidFile string\) string](<#SpawnRecordPath>)
 - [func SpillRetentionLoop\(ctx context.Context, opts SpillRetentionOptions\)](<#SpillRetentionLoop>)
 - [func SplitSystemPromptOnBoundary\(s string\) \[\]string](<#SplitSystemPromptOnBoundary>)
@@ -303,6 +304,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(c \*Client\) SetPacer\(p \*AdaptivePacer\)](<#Client.SetPacer>)
   - [func \(c \*Client\) SetQuotaMaxWait\(d time.Duration\)](<#Client.SetQuotaMaxWait>)
   - [func \(c \*Client\) SetSessionAffinityConfig\(cfg \*AffinityConfig\)](<#Client.SetSessionAffinityConfig>)
+  - [func \(c \*Client\) SetSwapCompletionFeed\(callback func\(providerID, sessionID, taskID, modelID, baseURL string\)\)](<#Client.SetSwapCompletionFeed>)
   - [func \(c \*Client\) SetSwapDispatchFeed\(callback func\(providerID, sessionID, taskID, modelID, baseURL string\)\)](<#Client.SetSwapDispatchFeed>)
   - [func \(c \*Client\) SetUsageStore\(store \*appmetrics.Store\)](<#Client.SetUsageStore>)
   - [func \(c \*Client\) SwitchModel\(config \*ModelConfig\) error](<#Client.SwitchModel>)
@@ -456,6 +458,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
 - [type HealthCheckConfig](<#HealthCheckConfig>)
 - [type HealthChecker](<#HealthChecker>)
   - [func NewHealthChecker\(cfg \*RuntimeConfig, baseURL string\) \*HealthChecker](<#NewHealthChecker>)
+  - [func \(h \*HealthChecker\) DisableCanary\(\)](<#HealthChecker.DisableCanary>)
   - [func \(h \*HealthChecker\) HealthVerdictNow\(\) HealthVerdict](<#HealthChecker.HealthVerdictNow>)
   - [func \(h \*HealthChecker\) IsHealthy\(\) bool](<#HealthChecker.IsHealthy>)
   - [func \(h \*HealthChecker\) OnHealthChange\(cb HealthChangeCallback\)](<#HealthChecker.OnHealthChange>)
@@ -630,6 +633,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(pm \*ProviderManager\) SetSessionActivityCallback\(callback func\(sessionID, endpointKey, providerID, modelID string\)\)](<#ProviderManager.SetSessionActivityCallback>)
   - [func \(pm \*ProviderManager\) SetSessionAffinityConfig\(cfg \*AffinityConfig\)](<#ProviderManager.SetSessionAffinityConfig>)
   - [func \(pm \*ProviderManager\) SetStickyEndpointResolver\(r \*Resolver\)](<#ProviderManager.SetStickyEndpointResolver>)
+  - [func \(pm \*ProviderManager\) SetSwapCompletionFeed\(callback func\(providerID, sessionID, taskID, modelID, baseURL string\)\)](<#ProviderManager.SetSwapCompletionFeed>)
   - [func \(pm \*ProviderManager\) SetSwapDispatchFeed\(callback func\(providerID, sessionID, taskID, modelID, baseURL string\)\)](<#ProviderManager.SetSwapDispatchFeed>)
   - [func \(pm \*ProviderManager\) SetTierPolicy\(policy \*TierPolicy\)](<#ProviderManager.SetTierPolicy>)
   - [func \(pm \*ProviderManager\) SetUsageStore\(store \*appmetrics.Store\)](<#ProviderManager.SetUsageStore>)
@@ -728,6 +732,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(r \*Resolver\) ResolveRef\(ref string\) \*ModelConfig](<#Resolver.ResolveRef>)
   - [func \(r \*Resolver\) ResolveShadow\(ctx context.Context, req ShadowRequest\) \(\*ShadowDecision, error\)](<#Resolver.ResolveShadow>)
   - [func \(r \*Resolver\) ResolveSpillway\(ctx context.Context, groups \[\]string, fc \*FilterCtx\) \(\*ModelConfig, string, error\)](<#Resolver.ResolveSpillway>)
+  - [func \(r \*Resolver\) RewriteProviderBaseURL\(providerID, newBaseURL string\) int](<#Resolver.RewriteProviderBaseURL>)
   - [func \(r \*Resolver\) RotateToNextModel\(aliasName string\) \(\*ModelConfig, error\)](<#Resolver.RotateToNextModel>)
   - [func \(r \*Resolver\) RunSelectionFiltersForGate\(c \*Candidate, fc \*FilterCtx, filters \[\]Filter\) \(Verdict, string\)](<#Resolver.RunSelectionFiltersForGate>)
   - [func \(r \*Resolver\) SessionEndpoints\(\) map\[string\]string](<#Resolver.SessionEndpoints>)
@@ -772,6 +777,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(m \*RuntimeManager\) IsSwapEndpoint\(endpointKey string\) bool](<#RuntimeManager.IsSwapEndpoint>)
   - [func \(m \*RuntimeManager\) LlamaSwapModelIDs\(endpointKey string\) \[\]string](<#RuntimeManager.LlamaSwapModelIDs>)
   - [func \(m \*RuntimeManager\) ModelKeys\(providerID string\) \[\]string](<#RuntimeManager.ModelKeys>)
+  - [func \(m \*RuntimeManager\) ObserveSwapCompletion\(sessionID, taskID, modelID, baseURL string\)](<#RuntimeManager.ObserveSwapCompletion>)
   - [func \(m \*RuntimeManager\) ObserveSwapDispatch\(sessionID, taskID, modelID, baseURL string\)](<#RuntimeManager.ObserveSwapDispatch>)
   - [func \(m \*RuntimeManager\) OrphanRuntimes\(\) \(\[\]OrphanRuntime, error\)](<#RuntimeManager.OrphanRuntimes>)
   - [func \(m \*RuntimeManager\) PendingSwapLocalModels\(\) \[\]ModelRecord](<#RuntimeManager.PendingSwapLocalModels>)
@@ -2241,6 +2247,13 @@ SetEnvScriptResolver installs the daemon\-wide env\-script resolver for config e
 
 SetGBNFConstrained sets the global gbnf\_constrained switch.
 
+<a name="SetSwapOrphanSweepPIDFile"></a>
+## func SetSwapOrphanSweepPIDFile
+
+	func SetSwapOrphanSweepPIDFile(path string)
+
+SetSwapOrphanSweepPIDFile injects the llama\-swap pid\-file path the widened orphan sweep consults. The daemon's RegisterLlamaSwapEndpoint calls it once at registration with the SAME path it writes the pid to, so the sweep reads the one file the spawn maintains instead of a second composed literal. Nil\-safe: an empty path clears the override and restores the composed default.
+
 <a name="SpawnRecordPath"></a>
 ## func SpawnRecordPath
 
@@ -2295,7 +2308,7 @@ SupportedRuntimes returns the list of supported runtime types.
 
 	func SwapOrphanSweepPIDFile() string
 
-SwapOrphanSweepPIDFile is the pid file path the widened sweep consults. The daemon's llama\-swap registration writes its proxy pid exactly here \(internal/daemon/llamaswap\_registration.go\), so the sweep reads the same file the spawn maintains. internal/llm cannot import internal/config \(import cycle via the daemon graph\), so the path is composed with os.UserHomeDir semantics matching config.MeeptPath: $MEEPT\_HOME else \~/.meept.
+SwapOrphanSweepPIDFile is the pid file path the widened sweep consults. The daemon's llama\-swap registration writes its proxy pid exactly here \(injected via SetSwapOrphanSweepPIDFile at RegisterLlamaSwapEndpoint\). Before injection \(or when cleared\) the path is composed with os.UserHomeDir semantics matching config.MeeptPath: $MEEPT\_HOME else \~/.meept — internal/llm cannot import internal/config \(import cycle via the daemon graph\).
 
 <a name="SweepSpill"></a>
 ## func SweepSpill
@@ -3887,6 +3900,13 @@ SetQuotaMaxWait sets the quota wait upper bound. Nil\-receiver safe.
 
 SetSessionAffinityConfig injects the resolved llm.session\_affinity config. Nil\-receiver safe; a nil cfg disables the affinity header \(the daemon wires DefaultConfig\(\) defaults, so production keeps the header on\). Nil\-safe on the fields too: an empty Header or an unset session scope simply omits the header \(applyAffinityHeader\).
 
+<a name="Client.SetSwapCompletionFeed"></a>
+### func \(\*Client\) SetSwapCompletionFeed
+
+	func (c *Client) SetSwapCompletionFeed(callback func(providerID, sessionID, taskID, modelID, baseURL string))
+
+SetSwapCompletionFeed wires the client\-level llama\-swap completion feed \(the dispatch feed's twin\): fired ONCE per chat request return when the transport lane is done producing — success OR any error class OR ctx cancel \(request\-lifecycle semantics, W2\) — so the RuntimeManager's idle\-TTL driver can key the idle baseline on max\(dispatch, completion\). Nil\-safe both sides.
+
 <a name="Client.SetSwapDispatchFeed"></a>
 ### func \(\*Client\) SetSwapDispatchFeed
 
@@ -5311,6 +5331,13 @@ HealthChecker performs periodic HTTP health checks on a runtime.
 	func NewHealthChecker(cfg *RuntimeConfig, baseURL string) *HealthChecker
 
 NewHealthChecker creates a new health checker.
+
+<a name="HealthChecker.DisableCanary"></a>
+### func \(\*HealthChecker\) DisableCanary
+
+	func (h *HealthChecker) DisableCanary()
+
+DisableCanary turns the inference canary off on this checker instance \(bughunt 2026\-11\-30 H12 test seam\). Test harnesses that stand in for a real model server answer /health but not chat completions, so the canary would drive the verdict to HUNG and mask the /health behavior under test. Production checkers are constructed by RegisterConfig/ValidateAndNormalize, which resolve the canary from config; they never call this.
 
 <a name="HealthChecker.HealthVerdictNow"></a>
 ### func \(\*HealthChecker\) HealthVerdictNow
@@ -7057,6 +7084,13 @@ SetSessionAffinityConfig propagates the resolved llm.session\_affinity config on
 
 SetStickyEndpointResolver wires the resolver backing the per\-session endpoint preference map \(session\-affinity tree leaf 04, master Contract 4\). Nil disables the seam \(typed\-nil setter rule, AGENTS.md\). Call once at daemon wiring time — components.go constructs the resolver before the manager, so a re\-wire with a different resolver is not a supported operation \(the setter panics on a non\-nil re\-wire to surface wiring order bugs in tests and daemon startup alike\).
 
+<a name="ProviderManager.SetSwapCompletionFeed"></a>
+### func \(\*ProviderManager\) SetSwapCompletionFeed
+
+	func (pm *ProviderManager) SetSwapCompletionFeed(callback func(providerID, sessionID, taskID, modelID, baseURL string))
+
+SetSwapCompletionFeed wires the COMPLETION\-time llama\-swap feed \(the dispatch feed's twin, same plumbed\-to\-all\-chatters shape\): the manager fans callback out onto every OpenAI\-compatible Client chatter, and retains it for rotation\-loop completion sites. The callback fires ONCE per request when the transport lane is done producing \(success OR error\); the RuntimeManager's idle\-TTL driver keys its idle baseline on max\(dispatch, completion\). Nil\-receiver and nil\-callback safe; unwired = byte\-identical rotation.
+
 <a name="ProviderManager.SetSwapDispatchFeed"></a>
 ### func \(\*ProviderManager\) SetSwapDispatchFeed
 
@@ -7997,6 +8031,13 @@ ResolveShadow runs the full selection pipeline \(health filters, sticky simulati
 
 ResolveSpillway selects the cheapest capable alias across the given groups, in group order: groups=\["free"\] then, after exhaustion/failure, \["paid","premium"\] implements free\-first\-then\-paid. For each group the eligible aliases are those whose PriceGroup is in groups AND whose member models all pass runSelectionFilters \(posture \+ quality \+ admission, the same chain the live path uses\) for this request's FilterCtx. Eligible aliases sort by the frozen key \(cost asc, quality desc; epsilon\-compare on cost\). Returns the chosen config, the alias name that produced it, and an error. Read\-only: no rotation cursor, no pin, no block map, no health field is touched.
 
+<a name="Resolver.RewriteProviderBaseURL"></a>
+### func \(\*Resolver\) RewriteProviderBaseURL
+
+	func (r *Resolver) RewriteProviderBaseURL(providerID, newBaseURL string) int
+
+RewriteProviderBaseURL rewrites the baseURL of every registered model belonging to providerID \(bughunt 2026\-11\-30 H13, llama\-swap mode\): the llama\-swap proxy spawns the provider's model and serves it on the proxy port, so the resolver's model configs \- what the client pool, the alias rotation and the dispatch feeds actually dial \- must point at the proxy base. Returns the number of model configs rewritten. Unroutable providers never reach this \(the caller filters with llamaswap.Routable\). Routed identity \(ProviderID/CatalogRef\) is untouched; only BaseURL moves.
+
 <a name="Resolver.RotateToNextModel"></a>
 ### func \(\*Resolver\) RotateToNextModel
 
@@ -8507,6 +8548,13 @@ LlamaSwapModelIDs returns the model IDs registered for the swap endpoint with th
 	func (m *RuntimeManager) ModelKeys(providerID string) []string
 
 ModelKeys returns the model keys registered for a provider's runtime endpoint \(context\-discovery leaf 01: the llama.cpp /props default is applied per registered model key\). Keys are returned in sorted order.
+
+<a name="RuntimeManager.ObserveSwapCompletion"></a>
+### func \(\*RuntimeManager\) ObserveSwapCompletion
+
+	func (m *RuntimeManager) ObserveSwapCompletion(sessionID, taskID, modelID, baseURL string)
+
+ObserveSwapCompletion is the exported COMPLETION feed \(the dispatch twin\): the daemon wires ProviderManager SetSwapCompletionFeed AND the single\-client fallback to this so every finished chat request against a registered swap endpoint — success OR error — reaches observeSwapCompletion. Same baseURL resolution key as the dispatch feed.
 
 <a name="RuntimeManager.ObserveSwapDispatch"></a>
 ### func \(\*RuntimeManager\) ObserveSwapDispatch

@@ -403,9 +403,12 @@ Package config provides configuration loading and validation for meept.
 - [type ValidationConfig](<#ValidationConfig>)
 - [type VectorHybridConfig](<#VectorHybridConfig>)
 - [type VerificationDefaults](<#VerificationDefaults>)
+- [type VoiceClipStoreConfig](<#VoiceClipStoreConfig>)
 - [type VoiceConfig](<#VoiceConfig>)
 - [type VoiceHaruConfig](<#VoiceHaruConfig>)
 - [type VoiceHostedConfig](<#VoiceHostedConfig>)
+- [type VoiceInboundConfig](<#VoiceInboundConfig>)
+- [type VoiceOpeningConfig](<#VoiceOpeningConfig>)
 - [type VoiceRumbleRuntimeConfig](<#VoiceRumbleRuntimeConfig>)
   - [func DefaultVoiceRumbleRuntimeConfig\(\) VoiceRumbleRuntimeConfig](<#DefaultVoiceRumbleRuntimeConfig>)
   - [func \(r VoiceRumbleRuntimeConfig\) BaseURL\(\) string](<#VoiceRumbleRuntimeConfig.BaseURL>)
@@ -551,6 +554,27 @@ Package config provides configuration loading and validation for meept.
 	    RumbleGPUMemoryUtilizationMax = 0.25
 	)
 
+<a name="DefaultVoiceOpeningVariants"></a>Opening\-lane frozen defaults and clamp bounds \(CP2; applied at the load boundary ONLY when voice.opening.enabled\). Exported so later leaves \(compose, render lane\) can fall back to the same numbers for hand\-built configs.
+
+	const (
+	    // DefaultVoiceOpeningVariants is the compose-variant count.
+	    DefaultVoiceOpeningVariants = 3
+	    // MinVoiceOpeningVariants clamps a negative variants value.
+	    MinVoiceOpeningVariants = 1
+	    // MaxVoiceOpeningVariants bounds the compose fan-out.
+	    MaxVoiceOpeningVariants = 5
+	    // VoiceOpeningClassEphemeral is the default store class for
+	    // rendered openings: one-call clips, TTL-bounded (mirrors CP1's
+	    // clipstore.ClassEphemeral; config cannot import clipstore).
+	    VoiceOpeningClassEphemeral = "ephemeral"
+	    // VoiceOpeningClassKeyed is the personalized-repeat class
+	    // (LRU-bounded; mirrors clipstore.ClassKeyed).
+	    VoiceOpeningClassKeyed = "keyed"
+	    // VoiceOpeningClassPersistent is the never-swept class (agent
+	    // identity / pickup lines; mirrors clipstore.ClassPersistent).
+	    VoiceOpeningClassPersistent = "persistent"
+	)
+
 <a name="DefaultHaruBasePort"></a>Haru defaults \(CH1, frozen by spike 00\): applied at the load boundary ONLY when voice.haru.enabled is true \(NormalizeVoiceAcousticDefaults\). Exported so leaf 03's engine pool and leaf 05's wiring can fall back to the same frozen numbers for hand\-built configs.
 
 	const (
@@ -631,6 +655,8 @@ Package config provides configuration loading and validation for meept.
 	const EnvScriptName = "env"
 
 <a name="RumbleLoopbackAddr"></a>RumbleLoopbackAddr is the frozen loopback host:port of the legacy Rumble STT server. ONE source of truth for the default endpoint key and the BaseURL fallback below \(the former daemon\-side copy of these defaults was deleted as dead code when leaf 02 T2 was superseded\).
+
+PORT COLLISION \(issue \#207\): 8091 is inside the range a co\-resident haru duplex engine could pick. The haru leg now defaults base\_port to 8100 and remaps 8091 at pool construction, so the collision is resolved haru\-side; this constant stays frozen because the endpoint key \("rumble:"\+addr\) is persisted identity — moving it is a config migration wave, not an in\-place edit.
 
 	const RumbleLoopbackAddr = "127.0.0.1:8091"
 
@@ -2731,6 +2757,19 @@ EmployeeLegConfig is one per\-agent voice routing default \(voice tree CL4, OQ4 
 	    // cannot distinguish "absent" from false on a plain bool
 	    // (FreshSession precedent, schema.go EmployeeLegConfig).
 	    Haru *bool `json:"haru" toml:"haru"`
+	    // OpeningLines is this employee's opening-lane pool (plan
+	    // 20261130-voice-opening-prewarm CP2): a non-empty row list wins
+	    // over voice.opening.lines for the "" fallback key (C5 ladder rule:
+	    // a list counts as set only when non-empty, so an empty/absent row
+	    // never masks the global pool). Class pools still come from
+	    // voice.opening.branches — CP2 has no per-row branches key.
+	    OpeningLines []string `json:"opening_lines" toml:"opening_lines"`
+	    // Opening is the tri-state opening-lane switch (CP2): nil = inherit
+	    // voice.opening.enabled; true/false = this employee's override.
+	    // Pointer because JSON5 cannot distinguish "absent" from false on a
+	    // plain bool (the FreshSession/Haru precedent). No default is ever
+	    // materialized on nil.
+	    Opening *bool `json:"opening" toml:"opening"`
 	}
 
 <a name="EmployeesAuditConfig"></a>
@@ -6647,6 +6686,21 @@ VerificationDefaults holds daemon\-level verification defaults.
 	    AutoTriggerThreshold int `json:"auto_trigger_threshold" toml:"auto_trigger_threshold"`
 	}
 
+<a name="VoiceClipStoreConfig"></a>
+## type VoiceClipStoreConfig
+
+VoiceClipStoreConfig is the voice.clip\_store block \(CP2\): bounds on the rendered\-clip store. NO enabled flag by design \(addendum A2\) — the zero value is meaningful and resolved by the CALLER into clipstore.SweepPolicy \(CP1 sentinels 0 \-\> 500 / 0 \-\> 1h\), so this block never materializes defaults; negatives clamp to the 0 sentinel at the load boundary.
+
+	type VoiceClipStoreConfig struct {
+	    // MaxKeyed caps how many "keyed" clips the LRU keeps. 0 (default)
+	    // = clipstore.SweepPolicy's 500. Negative clamps to 0.
+	    MaxKeyed int `json:"max_keyed" toml:"max_keyed"`
+	    // EphemeralTTLMin is the "ephemeral" class TTL in minutes. 0
+	    // (default) = clipstore.SweepPolicy's 1h (60 min). Negative clamps
+	    // to 0.
+	    EphemeralTTLMin int `json:"ephemeral_ttl_min" toml:"ephemeral_ttl_min"`
+	}
+
 <a name="VoiceConfig"></a>
 ## type VoiceConfig
 
@@ -7017,6 +7071,27 @@ VerificationDefaults holds daemon\-level verification defaults.
 	    // byte-identical. Per-employee opt-out/in: employee_leg rows carry
 	    // haru (tri-state).
 	    Haru VoiceHaruConfig `json:"haru" toml:"haru"`
+	    // Opening is the call-opening prewarm block (plan
+	    // 20261130-voice-opening-prewarm CP2; ADDITIVE, zero-value = no
+	    // opening lane at all, so the talk loop keeps its legacy path
+	    // byte-identically). The frozen defaults (variants 3, class
+	    // "ephemeral") materialize ONLY when Opening.Enabled at the load
+	    // boundary (NormalizeVoiceAcousticDefaults, the haru pattern); an
+	    // absent/disabled block stays zero-value. Per-employee overrides:
+	    // employee_leg[].opening_lines (list) and .opening (tri-state).
+	    Opening VoiceOpeningConfig `json:"opening" toml:"opening"`
+	    // Inbound is the inbound-call answer choreography block (CP2;
+	    // ADDITIVE, zero-value = answer immediately, no personalized
+	    // greeting — today's behavior byte-identically). No defaults are
+	    // materialized: every field is a real opt-in value where 0/false is
+	    // the documented default.
+	    Inbound VoiceInboundConfig `json:"inbound" toml:"inbound"`
+	    // ClipStore bounds the rendered-clip store (CP2; ADDITIVE,
+	    // zero-value = caller resolves clipstore.SweepPolicy defaults).
+	    // NO enabled flag by design (addendum A2): zero passes through and
+	    // negatives clamp to 0 here; the 500 / 60-minute sentinels belong
+	    // to CP1's SweepPolicy at the call site.
+	    ClipStore VoiceClipStoreConfig `json:"clip_store" toml:"clip_store"`
 	}
 
 <a name="VoiceHaruConfig"></a>
@@ -7082,6 +7157,75 @@ VoiceHostedConfig holds the hosted voice leg sub\-block \(voice.hosted, plan 202
 	    // ONLY, never transcript rows. The resolved per-employee value
 	    // rides the keys line as omni_record_audio.
 	    RecordAudio bool `json:"record_audio" toml:"record_audio"`
+	}
+
+<a name="VoiceInboundConfig"></a>
+## type VoiceInboundConfig
+
+VoiceInboundConfig is the voice.inbound block \(CP2\): how an INBOUND call is answered before the first turn — the ring\-to\-pickup hold and the personalized known\-caller greeting. ADDITIVE and opt\-in: every zero value is a documented default \(answer immediately, no personalization\), so an absent block is today's behavior byte\-identically and the normalization pass never injects a value.
+
+	type VoiceInboundConfig struct {
+	    // AnswerHoldMs bounds how long the answer may be held while the
+	    // opening clip becomes ready (R5: use the ring time). Default 0 =
+	    // answer immediately (legacy). The hold is bounded and fail-open —
+	    // leaf 08 owns the timing.
+	    AnswerHoldMs int `json:"answer_hold_ms" toml:"answer_hold_ms"`
+	    // Personalized enables the tier-2 "hey {name}" greeting for KNOWN
+	    // callers (R6). Default FALSE (opt-in per deployment, Q1).
+	    Personalized bool `json:"personalized_greeting" toml:"personalized_greeting"`
+	    // KnownLines is the template pool the personalized greeting picks
+	    // from; "{name}" is the caller-name slot. Empty (default) = no
+	    // personalized lines, the generic opening applies.
+	    KnownLines []string `json:"known_caller_lines" toml:"known_caller_lines"`
+	}
+
+<a name="VoiceOpeningConfig"></a>
+## type VoiceOpeningConfig
+
+VoiceOpeningConfig is the voice.opening block \(plan 20261130\-voice\-opening\-prewarm CP2\): the call\-opening prewarm surface — the pool the opening lane speaks from, the optional LLM compose knobs, and the store class its rendered clips land on. Owner: 02\-config\-and\-lanes.md; consumers: 03 \(opening pool\), 05 \(compose\), 06 \(render lane\), 07 \(dispatch\), 08 \(answer hold\). ADDITIVE: a zero block resolves to no pools \(voice.VoiceOpeningLanes\), so a config without this block is byte\-identical to pre\-tree.
+
+	type VoiceOpeningConfig struct {
+	    // Enabled switches the opening lane on. Default FALSE (opt-in, the
+	    // additive-knob convention); the frozen defaults below (variants 3,
+	    // class "ephemeral") materialize ONLY in the normalization pass
+	    // when this flag is true — a disabled or absent block stays
+	    // zero-value.
+	    Enabled bool `json:"enabled" toml:"enabled"`
+	    // Lines is the hand-authored, class-agnostic opening pool (CP2/R3):
+	    // it fills the "" fallback key, so a row's opening_lines (leaf
+	    // ladder rung 1) and a class branch both win over it. Empty
+	    // (default) = no global fallback pool.
+	    Lines []string `json:"lines" toml:"lines"`
+	    // Branches keys a pool per answer class (yes|no|who_is_this|
+	    // voicemail in the shipped classifier vocabulary; any other key is
+	    // simply never selected). A missing class resolves no pool and the
+	    // consumer falls back to the "" pool. Empty (default) = no class
+	    // pools.
+	    Branches map[string][]string `json:"branches" toml:"branches"`
+	    // Generate turns on LLM compose when Lines and Branches are BOTH
+	    // empty (R3: most openings are generated in practice). Default
+	    // FALSE: hand-authored lines never trigger a compose.
+	    Generate bool `json:"generate" toml:"generate"`
+	    // Variants is how many compose variants to keep per class. Default
+	    // 3, clamped 1..5 at the load boundary (a negative value clamps to
+	    // 1, 0 takes the default).
+	    Variants int `json:"variants" toml:"variants"`
+	    // BudgetMs is the compose+render budget for the opening lane. 0
+	    // (default) = fire the work and never make the caller wait for it
+	    // — the answer hold is governed by voice.inbound.answer_hold_ms.
+	    BudgetMs int `json:"budget_ms" toml:"budget_ms"`
+	    // Class is the clip-store lifecycle class for rendered opening
+	    // clips: "ephemeral" (default — one-call openings, TTL-bounded) |
+	    // "keyed" (personalized repeats, LRU-bounded) | "persistent" (never
+	    // swept). Any other value falls back to "ephemeral" with one WARN
+	    // at the load boundary (CP2 + addendum ruling).
+	    Class string `json:"class" toml:"class"`
+	    // Persona is the optional compose persona override (addendum A8);
+	    // "" (default) = none, the compose prompt keeps its own persona.
+	    Persona string `json:"persona" toml:"persona"`
+	    // Goal is the optional compose call objective (addendum A8); ""
+	    // (default) = none, the compose prompt keeps its own objective.
+	    Goal string `json:"goal" toml:"goal"`
 	}
 
 <a name="VoiceRumbleRuntimeConfig"></a>
