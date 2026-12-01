@@ -21,7 +21,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/caimlas/meept/internal/config"
 	"github.com/caimlas/meept/internal/llm"
+	"github.com/caimlas/meept/internal/llm/llamaswap"
 )
 
 // TestLlamaSwapTeardownEraseTargetsDispatchedModel pins resolution (a):
@@ -91,15 +93,51 @@ func TestLlamaSwapTeardownNoDispatchRecordKeepsFallback(t *testing.T) {
 	}
 }
 
-// TestLlamaSwapTeardownDispatchNameTranslatesToKey (issue #202 follow-up): the dispatch
+// TestLlamaSwapTeardownDispatchNameTranslatesToKey (issue #202 follow-up + bughunt 2026-11-30 H9): the dispatch
 // feed carries cfg.ModelID — the WIRE NAME (models.json5 "name:" field) — while the
 // registry, teardown targeting, and idle driver key on the llama-swap KEY. The shipped
 // config has name != key ("LFM2.5-8B-A1B-Q4_K_M.gguf" vs "lfm-8b-q4"); without the
 // name->key translation in observeSwapDispatch the registry stores the name, the
 // registered-key check rejects it, and teardown silently falls back to the legacy order —
 // making the #202 fix ineffective exactly on the production config shape.
+//
+// H9: the identity map is built through the REAL Generate output (llamaswap.Generate's
+// ModelNames), never hand-built - the shipped producer shape must carry the
+// wire-NAME -> swap-KEY direction the consumer looks up. Under the OLD key->name
+// producer direction this pin is RED: the translation lookup misses, the registry
+// stores the wire name, swapModelTargetLocked's registered-key check rejects it, and
+// the erase degrades to the legacy first-registered order (model-a).
 func TestLlamaSwapTeardownDispatchNameTranslatesToKey(t *testing.T) {
 	stub := newSwapStub(t)
+
+	// REAL producer: Generate over the shipped-config shape with name != key.
+	providers := &llm.ProvidersConfig{
+		Providers: map[string]llm.ProviderConfig{
+			"local-gguf": {
+				API: "openai",
+				Options: llm.ProviderOptionsConfig{
+					BaseURL: "http://127.0.0.1:8080/v1",
+					NoAuth:  true,
+				},
+				Lifecycle: &llm.RuntimeLifecycleConfig{
+					Runtime:      "llama-cpp",
+					ModelPath:    "/models/lfm2.5-8b",
+					SpawnCommand: []string{"llama-server", "--model", "${MODEL_PATH}", "--port", "8080"},
+					SpawnTimeout: 120,
+				},
+				Models: map[string]llm.ModelDef{
+					"model-b": {Name: "Model-B.gguf", ContextLimit: 32768, MaxOutput: 4096},
+				},
+			},
+		},
+	}
+	gen, err := llamaswap.Generate(providers, nil, config.LlamaSwapConfig{Enabled: true, Port: 8090}, nil)
+	if err != nil || gen == nil {
+		t.Fatalf("Generate: err=%v gen=%v", err, gen)
+	}
+	if got := gen.ModelNames["Model-B.gguf"]; got != "model-b" {
+		t.Fatalf("Generate().ModelNames[\"Model-B.gguf\"] = %q; want the swap KEY \"model-b\" (wire-NAME -> KEY direction)", got)
+	}
 
 	mgr := llm.NewRuntimeManager(teardownLogger())
 	endpointKey := "llama-cpp:" + hostPortOf(t, stub.srv.URL)
@@ -107,13 +145,11 @@ func TestLlamaSwapTeardownDispatchNameTranslatesToKey(t *testing.T) {
 		[]string{"model-a", "model-b"})
 
 	// The name->key identity map the daemon registration seeds
-	// (SetSwapModelNames with gen.ModelNames): wire name -> swap key.
-	mgr.SetSwapModelNames(endpointKey, map[string]string{
-		"Model-B.gguf": "model-b",
-	})
+	// (SetSwapModelNames with gen.ModelNames) - through the REAL producer.
+	mgr.SetSwapModelNames(endpointKey, gen.ModelNames)
 
 	// In-use carries only model-a (another live session's row); model-b's
-	// row was evicted — teardown must resolve via the registry.
+	// row was evicted - teardown must resolve via the registry.
 	mgr.SetModelsInUse(map[string]struct{}{
 		"swap-test-provider/model-a": {},
 	})

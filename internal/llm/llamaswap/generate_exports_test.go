@@ -81,3 +81,49 @@ func TestGeneratedCmdsMatchEmittedYAMLCmdLines(t *testing.T) {
 		}
 	}
 }
+
+// TestGeneratedModelNamesCarryDispatchFeedDirection pins the H9 producer
+// contract (bughunt 2026-11-30): Generated.ModelNames maps each provider
+// model WIRE NAME (the models.json5 "name:" field the dispatch feed
+// carries) to the llama-swap KEY, for every fixture model, including
+// identity entries for models that declare no Name. Under the OLD
+// key->name direction the map's entries invert and the idle driver/teardown
+// name->key lookup misses whenever name != key (the #202 regression shape).
+func TestGeneratedModelNamesCarryDispatchFeedDirection(t *testing.T) {
+	providers, modelsCfg, swap := genFixture(t)
+	gen, err := Generate(providers, modelsCfg, swap, nil)
+	if err != nil || gen == nil {
+		t.Fatalf("Generate: err=%v gen=%v", err, gen)
+	}
+	// Shipped-shape name != key entries: wire NAME -> generated KEY.
+	want := map[string]string{
+		"classifier":                    "lfm-classifier",
+		"LFM2-1.2B-Extract-Q4_K_M.gguf": "lfm2-extract",
+		"LFM2.5-8B-A1B-Q4_K_M.gguf":     "lfm-8b-gguf",
+	}
+	for name, key := range want {
+		if got, ok := gen.ModelNames[name]; !ok || got != key {
+			t.Errorf("ModelNames[%q] = %q (ok=%v); want the swap KEY %q (wire-NAME -> KEY direction)", name, got, ok, key)
+		}
+	}
+	// No generated KEY appears as a map key when the model declares a
+	// different wire name (the old key->name direction is gone).
+	for _, id := range []string{"lfm-classifier", "lfm2-extract", "lfm-8b-gguf"} {
+		if got, present := gen.ModelNames[id]; present {
+			t.Errorf("ModelNames contains the generated KEY %q -> %q; a named model's entry must be keyed by its WIRE NAME", id, got)
+		}
+	}
+	// Every model ID stays generated (the key set still exists as values).
+	for _, id := range gen.ModelIDs {
+		found := false
+		for _, key := range gen.ModelNames {
+			if key == id {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("generated model ID %q appears in no ModelNames value; the key space is incomplete", id)
+		}
+	}
+}

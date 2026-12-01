@@ -32,11 +32,14 @@ type Generated struct {
 	ModelIDs  []string // sorted
 	ProxyPort int
 	Preloaded []string
-	// ModelNames maps each generated model ID (llama-swap key) to the
-	// provider model NAME the alias resolution resolves to (the "name:"
-	// field). The dispatch feed carries the NAME; the idle-unload driver
-	// needs the KEY — this is the name→key identity map (C7's key space
-	// vs the wire model name).
+	// ModelNames maps each provider model WIRE NAME (the models.json5
+	// "name:" field the alias resolution and dispatch feed carry) to the
+	// llama-swap KEY (the generated model ID). The direction is name->key:
+	// the idle-unload driver and teardown targeting receive the dispatched
+	// NAME and must resolve the KEY they unload/erase (bughunt 2026-11-30
+	// H9 - the old key->name direction made the consumer's lookup miss
+	// whenever name != key and silently reverted teardown to the pre-#202
+	// fallback order).
 	ModelNames map[string]string
 	// Cmds maps each generated model ID to its emitted `cmd:` line (the
 	// C2 port/host transform already applied). Consumers that need the
@@ -183,11 +186,13 @@ func cmdsByID(entries []modelEntry) map[string]string {
 	return cmds
 }
 
-// modelNameMap maps each generated model ID to its provider model NAME
-// ("lfm-classifier" -> "classifier"): the dispatch feed's wire-model
-// identity, so the idle-unload driver can resolve a dispatched NAME back
-// to the llama-swap KEY it must unload. Keys without a models-map entry
-// (synthetic local-model merges) map to themselves.
+// modelNameMap maps each model's WIRE NAME to its llama-swap KEY
+// ("LFM2.5-8B-A1B-Q4_K_M.gguf" -> "lfm-8b-gguf"): the dispatch feed carries
+// the NAME (cfg.ModelID, the models.json5 "name:" field), the idle driver
+// and teardown targeting need the KEY (bughunt 2026-11-30 H9). Entries
+// whose models-map definition declares no Name keep the identity mapping
+// (the key IS the wire name). Provider iteration is sorted for a
+// deterministic winner when two providers declare the same Name.
 func modelNameMap(entries []modelEntry, providers *llm.ProvidersConfig) map[string]string {
 	names := make(map[string]string, len(entries))
 	for _, e := range entries {
@@ -196,14 +201,25 @@ func modelNameMap(entries []modelEntry, providers *llm.ProvidersConfig) map[stri
 	if providers == nil {
 		return names
 	}
-	for provID, p := range providers.Providers {
+	provIDs := make([]string, 0, len(providers.Providers))
+	for provID := range providers.Providers {
+		provIDs = append(provIDs, provID)
+	}
+	sort.Strings(provIDs)
+	for _, provID := range provIDs {
+		p := providers.Providers[provID]
 		if p.Lifecycle == nil {
 			continue
 		}
 		for key, def := range p.Models {
 			id := modelID(p.Options.DefaultModel, provID, key)
 			if def.Name != "" {
-				names[id] = def.Name
+				// The wire name replaces the identity entry: only models
+				// without an explicit Name keep names[id] = id.
+				names[def.Name] = id
+				if id != def.Name {
+					delete(names, id)
+				}
 			}
 		}
 	}
