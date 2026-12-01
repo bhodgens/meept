@@ -334,32 +334,125 @@ func TestE2EHaruLegDuck(t *testing.T) {
 	})
 	rec := fake.connsSnapshot()[0]
 
-	// Duck: every feed frame during the duck window is SILENCE
-	// (zero-feed), while the feed loop keeps pacing (frames still
-	// arrive).
+	// H20 rewrite (bughunt 2026-11-30): the OLD pin asserted "at least
+	// one zero frame exists while ducked" - vacuous, because the pacer
+	// pads zeros whenever the mic queue is EMPTY, so the assertion held
+	// with Duck() as a no-op. The CONSEQUENCE pin: while ducked, REAL
+	// enqueued mic chunks are WITHHELD from the session input; after
+	// resume they are DROPPED, not replayed (the leg contract: Haru
+	// reacts to LIVE audio; stale caller audio never reaches it).
+
+	// Engage the duck directly (the same seam the inject path uses).
+	h.p.haruInjectStart()
+
+	// Wait until the duck state is observable at the session: the
+	// pacer keeps feeding (zero pads), so the recorded frames keep
+	// growing - snapshot a stable frame count, then enqueue DISTINCT
+	// non-zero chunks.
+	fakeHaruAwait(t, 5*time.Second, "post-duck pacing frames", func() bool {
+		f, _ := rec.feedStats()
+		return f > 0
+	})
 	framesBefore, _ := rec.feedStats()
-	writeMicChunk(t, h.micIn, 5)
-	fakeHaruAwait(t, 5*time.Second, "duck-window feed frames (zero-feed not observable — haru_leg.go duck absent, RED)", func() bool {
+	const duckChunks = 5
+	writeMicChunkPattern(t, h.micIn, duckChunks, duckedChunkPattern)
+	// The paced feed keeps running during the duck (spike OQ2): more
+	// frames land while our chunks are withheld.
+	fakeHaruAwait(t, 5*time.Second, "duck-window pacing frames (feed loop stopped)", func() bool {
 		f, _ := rec.feedStats()
 		return f > framesBefore+3
 	})
-	f, zero := rec.feedStats()
-	if zero == 0 {
-		t.Fatalf("duck window fed %d frames, ALL with audio content (want zero-payload frames during duck — spike OQ2 mute+zero-feed, RED)", f)
+
+	// THE PIN: none of the ducked chunks reached the session. Every
+	// binary frame the fake received during the duck window must be
+	// either a zero pad or a PRE-DUCK chunk; the distinct ducked
+	// pattern (byte value 0xFA, see writeMicChunkDucked) must appear
+	// in ZERO frames.
+	if duckFramesAtFake(t, rec, duckedChunkPattern) > 0 {
+		t.Fatalf("ducked mic chunks reached the haru session input (Duck must WITHHOLD real enqueued chunks while ducked — the H2O consequence pin)")
 	}
+
+	// Resume: the ducked chunks are DROPPED, not replayed. Close the
+	// window via the leg's own closeDuck (the resume seam without the
+	// inject-done telemetry, which only the played edge may emit):
+	h.p.playMu.Lock()
+	leg := h.p.haru
+	h.p.playMu.Unlock()
+	if leg != nil {
+		leg.closeDuck("duck pin close")
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if h.capLog.contains("haru_duck_end") {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	// Let the pacer turn over well past the parked-chunk horizon, then
+	// pin the pattern absent (they were dropped, never replayed).
+	time.Sleep(300 * time.Millisecond)
+	if duckFramesAtFake(t, rec, duckedChunkPattern) > 0 {
+		t.Fatalf("ducked mic chunks were REPLAYED after resume (stale caller audio must be dropped, not fed — the leg contract)")
+	}
+
+	// Post-resume live audio still feeds (non-zero content flows):
+	writeMicChunkPattern(t, h.micIn, 3, liveChunkPattern)
+	fakeHaruAwait(t, 5*time.Second, "post-resume live feed (Resume not observable)", func() bool {
+		return duckFramesAtFake(t, rec, liveChunkPattern) > 0
+	})
+
 	// Model audio suppressed meanwhile: no played edge can ride a
 	// ducked window (the audio-suppression half of Duck).
 	if h.capLog.contains("haru_inject_done") {
-		t.Fatalf("duck window produced inject activity (model audio must be suppressed while ducked, RED)")
+		t.Fatalf("duck window produced inject activity (model audio must be suppressed while ducked)")
 	}
+}
 
-	// Resume: feed content returns (non-zero frames after the duck
-	// window).
-	writeMicChunk(t, h.micIn, 5)
-	fakeHaruAwait(t, 5*time.Second, "post-resume feed (Resume not observable — haru_leg.go resume absent, RED)", func() bool {
-		fr, z := rec.feedStats()
-		return fr > f && z < fr // fresh non-silence frames landed
-	})
+// Chunk patterns for the H20 consequence pin. writeMicChunk uses a
+// rotating non-zero pattern; these helpers write DISTINCT recognizable
+// payload patterns so the fake can be scanned for them frame-by-frame.
+const (
+	duckedChunkPattern byte = 0xFA // the chunks enqueued DURING the duck
+	liveChunkPattern   byte = 0x37 // the chunks enqueued AFTER resume
+)
+
+// writeMicChunkPattern writes n 640-byte 20 ms chunks filled with the
+// given byte pattern (distinct chunks are not needed: the pin reads
+// pattern PRESENCE, not frame identity).
+func writeMicChunkPattern(t *testing.T, conn interface{ Write([]byte) (int, error) }, n int, pattern byte) {
+	t.Helper()
+	chunk := make([]byte, 640)
+	for i := range chunk {
+		chunk[i] = pattern
+	}
+	for range n {
+		if _, err := conn.Write(chunk); err != nil {
+			t.Fatalf("write mic chunk: %v", err)
+		}
+	}
+}
+
+// duckFramesAtFake counts binary frames at the fake whose ENTIRE
+// payload is the given byte pattern (a real fed chunk, not a zero pad
+// and not unrelated audio).
+func duckFramesAtFake(t *testing.T, rec *fakeHaruConnRecord, pattern byte) int {
+	t.Helper()
+	n := 0
+	for _, f := range rec.feedFrames() {
+		if len(f.Bin) == 640 {
+			match := true
+			for _, b := range f.Bin {
+				if b != pattern {
+					match = false
+					break
+				}
+			}
+			if match {
+				n++
+			}
+		}
+	}
+	return n
 }
 
 // ---------------------------------------------------------------------------
