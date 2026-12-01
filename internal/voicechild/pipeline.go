@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/caimlas/meept/internal/voice/clipstore"
 	"github.com/caimlas/meept/internal/voice/omni"
@@ -139,7 +140,12 @@ type pipeline struct {
 	// Local haru leg (plan 20261129-haru-voice-leg CH5, haru_leg.go):
 	// the attached duplex-session driver. playMu-guarded like every
 	// provider field; nil = the cascade leg byte-identically (O1).
-	haru *haruLeg
+	// haruAttachPending marks the ASYNC attach (bughunt 2026-11-30 H4):
+	// true from haruAttach's spawn until haruAttachRun installs the leg
+	// (p.haru) or drains it - a racing teardown/hangup uses it to
+	// cancel the in-flight attach and release the lease exactly once.
+	haru              *haruLeg
+	haruAttachPending bool
 
 	// STT wiring (leaf 05, C5 prompt half). pcmCh carries daemon->child
 	// PCM from pumpAudioIn into the STT Stream session; the session's
@@ -2602,6 +2608,146 @@ func TTSCallIDFromContext(ctx context.Context) string {
 		return id
 	}
 	return ""
+}
+
+// retractFirstSentence applies one token-level retraction to the pipeline's
+// speech plan (bughunt 2026-11-30 H14a). The daemon's talk loop cancelled a
+// draft whose first sentence already crossed the C1 say path and sends
+// {boundary, nsent}: the child drops the [boundary-nsent, boundary) rune
+// range of the delivered say text and re-renders from the remaining
+// boundary. The whole-sentence retract (nsent >= boundary, the only shape
+// the loop emits today) drops the ENTIRE first sentence.
+//
+// What "the child's render buffer" concretely is: (1) queued but not yet
+// played say frames whose text overlaps the retracted range are dropped
+// from the FIFO (their audio never synthesizes - the barge-in clear the
+// daemon sends alongside already stops playback, this keeps the queue
+// from re-speaking the range on the next gen); (2) the echo window entry
+// for the delivered range is trimmed so a whisper final that re-hears the
+// retracted tokens no longer matches agent speech (echo-window posture).
+// Already-written PCM cannot be unsent - the clear owns the audio plane,
+// exactly the loop-side contract ("the closest the C1 say path can get").
+// Gen discipline: only CURRENT-gen queued drafts are dropped (a retired
+// draft is already dead); the echo-window trim is generation-free (the
+// delivered text was real audio regardless of gen).
+// Never fails the call: a boundary with no matching text is a DEBUG note.
+func (p *pipeline) retractFirstSentence(payload retractPayload) {
+	drop := payload.Nsent
+	remain := payload.Boundary
+	if remain < 0 {
+		remain = 0
+	}
+	if drop > remain {
+		drop = remain
+	}
+	// The delivered range: the LAST `drop` runes before the boundary.
+	// A whole-sentence retract (boundary == nsent, boundary_after == 0)
+	// drops runes [0, boundary).
+	start := remain - drop
+	if start < 0 {
+		start = 0
+	}
+	dropped := p.dropQueuedSaysInRange(start, remain)
+	p.trimEchoWindowByRunes(start, remain)
+	p.logger.Debug("voicechild: retract first sentence applied",
+		"call_id", p.ccid,
+		"boundary", payload.Boundary, "nsent", payload.Nsent,
+		"queued_dropped", dropped)
+}
+
+// dropQueuedSaysInRange removes every CURRENT-gen queued say whose text
+// overlaps the retracted rune range [start, end) measured against its
+// own position in the delivered stream (the first say carries runes
+// [0, len(first)), the second [len(first), ...) - a queued say drops
+// when its span intersects the retracted range). Returns how many
+// queued drafts were dropped. Same lock regime as clear() (playMu,
+// single C1 dispatch goroutine, no I/O).
+func (p *pipeline) dropQueuedSaysInRange(start, end int) int {
+	p.playMu.Lock()
+	// Walk the delivered rune offsets across the queue in FIFO order.
+	// Prefetched drafts already left sayQueue for synthJobs; a draft in
+	// the synth queue is in-flight synthesis - the clear's cancel owns
+	// retiring those, so only sayQueue entries are consulted here.
+	offset := 0
+	kept := p.sayQueue[:0]
+	dropped := 0
+	for _, item := range p.sayQueue {
+		spanStart := offset
+		spanEnd := offset + utf8.RuneCountInString(item.frame.Text)
+		offset = spanEnd
+		if item.gen != p.playGen {
+			// Retired stamp: keep it - the worker drops it at dequeue
+			// (the pre-existing gen discipline, untouched here).
+			kept = append(kept, item)
+			continue
+		}
+		if spanEnd <= start || spanStart >= end {
+			kept = append(kept, item)
+			continue
+		}
+		dropped++
+	}
+	if dropped > 0 {
+		p.sayQueue = append(kept[:0:0], kept...)
+	}
+	p.playMu.Unlock()
+	return dropped
+}
+
+// trimEchoWindowByRunes trims the retracted rune range out of the echo
+// window's entries: the window is the child's record of what it is
+// speaking, and a retracted range is speech the daemon UN-said - a later
+// whisper final that re-hears those tokens must not match agent speech
+// and suppress a real barge-in (the echo-window posture, echo_window.go).
+// The FIRST entry (the delivered sentence the boundary counts from) is
+// the trim anchor: the payload's [boundary-nsent, boundary) range is
+// ABSOLUTE against the delivered stream, so the first entry carries
+// runes [0, len(first)) and the trim removes the intersection from it
+// (a whole-sentence retract drops the entry outright; entries after the
+// first sit at spans past len(first) and only trim when the range
+// reaches them). An entry reduced to empty residue is dropped. Pure
+// bookkeeping, no I/O, playMu-guarded like every echoWin access.
+func (p *pipeline) trimEchoWindowByRunes(start, end int) {
+	p.playMu.Lock()
+	defer p.playMu.Unlock()
+	w := &p.echoWin
+	if len(w.entries) == 0 {
+		return
+	}
+	// The delivered first sentence anchors the coordinate system: the
+	// retract range counts from the start of the delivered stream.
+	first := []rune(w.entries[0])
+	anchorEnd := len(first)
+	kept := w.entries[:0]
+	for i, entry := range w.entries {
+		var spanStart, spanEnd int
+		if i == 0 {
+			spanStart, spanEnd = 0, anchorEnd
+		} else {
+			spanStart, spanEnd = anchorEnd, anchorEnd+len([]rune(entry))
+		}
+		if spanEnd <= start || spanStart >= end {
+			// Untouched by the retract.
+			kept = append(kept, entry)
+			continue
+		}
+		runes := []rune(entry)
+		// Trim the intersection out of this entry; an empty residue
+		// drops the entry entirely.
+		from := start - spanStart
+		to := end - spanStart
+		if from < 0 {
+			from = 0
+		}
+		if to > len(runes) {
+			to = len(runes)
+		}
+		residue := strings.TrimSpace(string(runes[:from]) + string(runes[to:]))
+		if residue != "" {
+			kept = append(kept, residue)
+		}
+	}
+	w.entries = append(kept[:0:0], kept...)
 }
 
 // clear drops queued TTS audio for this call and stops pending .out writes

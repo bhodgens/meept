@@ -2,6 +2,7 @@ package voicechild
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -496,4 +497,35 @@ func (c *Child) sendFrame(ctx context.Context, f voiceframe.Frame) error {
 		return fmt.Errorf("voicechild: encode %s frame: %w", f.Event, err)
 	}
 	return c.writeLine(ctx, b)
+}
+
+// retractPayload is the EventRetract control body the daemon's talk loop
+// rides in the frame Text: the boundary the child re-renders from and the
+// rune count to drop from the already-delivered first sentence
+// (bughunt 2026-11-30 H14a). Decode-only shape - the wire stays the C1
+// Frame; nothing here is ever logged.
+type retractPayload struct {
+	Boundary int `json:"boundary"`
+	Nsent    int `json:"nsent"`
+}
+
+// decodeRetractPayload parses the retract frame's Text. An empty Text or
+// a body that fails to parse, carries negative fields, or names a range
+// that cannot exist (nsent <= 0) is an error: the caller DEBUG-drops it
+// and keeps playing (a malformed retract must never error the call).
+func decodeRetractPayload(text string) (retractPayload, error) {
+	var p retractPayload
+	if strings.TrimSpace(text) == "" {
+		return p, fmt.Errorf("voicechild: retract frame without a payload")
+	}
+	if err := json.Unmarshal([]byte(text), &p); err != nil {
+		return p, fmt.Errorf("voicechild: retract payload: %w", err)
+	}
+	if p.Nsent <= 0 {
+		return p, fmt.Errorf("voicechild: retract payload nsent=%d", p.Nsent)
+	}
+	if p.Boundary < 0 {
+		return p, fmt.Errorf("voicechild: retract payload boundary=%d", p.Boundary)
+	}
+	return p, nil
 }

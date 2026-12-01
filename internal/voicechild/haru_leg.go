@@ -206,6 +206,20 @@ func (p *pipeline) haruSessionTemperature(k KeysFrame) float64 {
 // selectors, a hand-built pipeline without a child, a non-L16@16k
 // negotiation, or a nil session everywhere along the way leave the call
 // byte-identical cascade (O1).
+//
+// ASYNC (bughunt 2026-11-30 H4): the attach runs on its own goroutine
+// with a bounded ctx - a cold F16 engine load can take up to
+// max_seconds=600, and running Acquire/Connect inline on the shared
+// text-socket reader froze every call's say/clear/end behind one
+// attach. haruAttach only VALIDATES + SPAWNS; every entry point
+// (duck/inject/resume/mic fan-out/teardown) already reads the
+// playMu-guarded leg pointer and no-ops while it is nil (the
+// state-arrives-late class), and the completion wires the leg so later
+// injects work. A failure logs the existing WARN; the call stays
+// cascade. The attach/teardown race is anchored by haruAttachPending +
+// haruAttachFailed under playMu: teardown (or the session's own
+// EventClosed) drains a pending attach through its ctx cancel, and a
+// post-teardown attach releases the lease exactly once (H5/H4).
 func (p *pipeline) haruAttach(k KeysFrame) {
 	if k.HaruAddr == "" || p.child == nil {
 		return
@@ -219,26 +233,72 @@ func (p *pipeline) haruAttach(k KeysFrame) {
 		return
 	}
 	p.playMu.Lock()
-	already := p.haru != nil
-	p.playMu.Unlock()
+	already := p.haru != nil || p.haruAttachPending
 	if already {
+		p.playMu.Unlock()
 		return // keys re-send: attach is idempotent, first wins
 	}
+	// Mark the attach pending BEFORE spawning so a re-sent keys frame
+	// and a racing teardown both see it; haruTeardown drains it.
+	p.haruAttachPending = true
+	p.playMu.Unlock()
+
+	// The attach ctx: derived from the PIPELINE ctx (never
+	// context.Background()) with a timeout sized to the pool's spawn
+	// budget - a cold F16 load can take minutes (haruReadyMaxWait 10m
+	// inside the pool; the leg cap is the same budget).
+	go p.haruAttachRun(k)
+}
+
+// haruAttachRun is the async attach body (H4): the synchronous
+// Acquire + Connect + leg wiring, on the attach goroutine.
+func (p *pipeline) haruAttachRun(k KeysFrame) {
 	if k.HaruInjectMode == "user_stream" {
 		// react-not-relay finding (spike 02-answers.md): kept for
-		// research, never the shipped posture — the inject path stays
+		// research, never the shipped posture - the inject path stays
 		// speaker_mix regardless; the WARN records the selector.
 		p.logger.Warn("voicechild: haru_inject_mode user_stream selected; inject remains speaker_mix (react-not-relay, kept for research)",
 			"call_id", p.ccid)
 	}
 
 	ctx, cancel := context.WithCancel(p.ctx)
+	// Spawn budget: a cold engine load must not wedge the attach
+	// goroutine forever; the pool's own readiness cap (10 min) is the
+	// budget (the frozen max_seconds default's magnitude).
+	ctx, cancel = context.WithTimeout(ctx, 10*time.Minute)
+
+	// Teardown-vs-attach race: if the call already ended (or the leg
+	// tore down while we were spawning), drain NOW - the lease (if
+	// acquired below) is released on the same exit path, exactly once.
+	p.playMu.Lock()
+	if !p.haruAttachPending {
+		// teardown already consumed the pending attach.
+		p.playMu.Unlock()
+		cancel()
+		return
+	}
+	p.playMu.Unlock()
+
 	addr := k.HaruAddr
 	release := func() {} // pool-less mode: nothing to return
+	attachFailed := true // the deferred drain runs unless the leg took ownership
+	defer func() {
+		// Attach failed / raced teardown: clear the pending marker,
+		// cancel the attach ctx, and release exactly once (a successful
+		// attach hands `release` to the leg's teardown chain instead
+		// and clears the flag - the drain is fully disarmed then).
+		if !attachFailed {
+			return
+		}
+		cancel()
+		p.playMu.Lock()
+		p.haruAttachPending = false
+		p.playMu.Unlock()
+		release()
+	}()
 	if src := p.child.haruSourceFor(); src != nil {
 		acquired, rel, err := src.Acquire(ctx)
 		if err != nil {
-			cancel()
 			// Cascade fallback for this call (CH5): a haru-configured
 			// employee must not lose voice because the pool is
 			// exhausted or stopped.
@@ -250,8 +310,6 @@ func (p *pipeline) haruAttach(k KeysFrame) {
 	}
 	adapter, ok := haru.Lookup(haruAdapterName)
 	if !ok {
-		release()
-		cancel()
 		p.logger.Warn("voicechild: haru leg unavailable; no engine adapter registered; call continues on the cascade leg",
 			"call_id", p.ccid)
 		return
@@ -268,8 +326,6 @@ func (p *pipeline) haruAttach(k KeysFrame) {
 		Language:    haruCardLanguage(k.HaruCard),
 	}
 	if err := sess.Connect(ctx, cfg); err != nil {
-		release()
-		cancel()
 		p.logger.Warn("voicechild: haru session connect failed; call continues on the cascade leg",
 			"err", err, "call_id", p.ccid)
 		return
@@ -290,9 +346,25 @@ func (p *pipeline) haruAttach(k KeysFrame) {
 		cap:     capFrames,
 	}
 	p.playMu.Lock()
+	// Post-attach race: the call tore down (or the session died)
+	// between Connect and this install - drain the fresh leg exactly
+	// once instead of installing it into a dead pipeline.
+	if !p.haruAttachPending {
+		p.playMu.Unlock()
+		leg.teardown()
+		return
+	}
+	if p.haru != nil {
+		// Double-attach (a keys re-send racing): first wins; drain the
+		// newcomer.
+		p.playMu.Unlock()
+		leg.teardown()
+		return
+	}
 	p.haru = leg
+	p.haruAttachPending = false
 	p.playMu.Unlock()
-	// Telemetry (C4): call_id + loopback addr + the knob VALUE only —
+	// Telemetry (C4): call_id + loopback addr + the knob VALUE only -
 	// never the voice-ref path or the card blob.
 	p.logger.Info("voicechild: haru_leg_attached",
 		"call_id", p.ccid, "addr", addr, "duck_frames_cap", capFrames)
@@ -303,6 +375,10 @@ func (p *pipeline) haruAttach(k KeysFrame) {
 	leg.openDuck()
 	go leg.pacer()
 	go leg.consumeEvents()
+	// The deferred drain is disarmed: the leg's teardown chain
+	// (teardown -> releaseOnce) now owns session Close + lease release
+	// exactly once.
+	attachFailed = false
 }
 
 // haruEnqueueMic is the fan-out handoff (pumpAudioIn, T2): one chunk
@@ -358,15 +434,27 @@ func (p *pipeline) haruInjectEnd(drained bool) {
 }
 
 // haruTeardown releases the leg at pipeline teardown (close(), T7):
-// session Close + lease release exactly once — no lease leak on any
-// teardown path (call end, frame failure, child exit sweep).
+// session Close + lease release exactly once - no lease leak on any
+// teardown path (call end, frame failure, child exit sweep). A PENDING
+// async attach (bughunt 2026-11-30 H4) is consumed here: clearing the
+// marker makes the attach goroutine drain itself on its next
+// pending-marker check (the ctx cancel below unblocks a wedged
+// Acquire/Connect immediately); a post-teardown attach that already
+// holds a lease releases it exactly once on the same exit path.
 func (p *pipeline) haruTeardown() {
 	p.playMu.Lock()
 	leg := p.haru
+	// Clear the pending marker: the async attach goroutine drains
+	// itself on its next pending-marker check (its ctx cancel below
+	// unblocks a wedged Acquire/Connect immediately); a post-teardown
+	// attach that already holds a lease releases it exactly once on
+	// the same exit path.
+	p.haruAttachPending = false
 	p.playMu.Unlock()
 	if leg != nil {
 		leg.teardown()
 	}
+	p.cancel()
 }
 
 // openDuck engages the window (mute + zero-feed) if not already open.
