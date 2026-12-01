@@ -28,7 +28,7 @@ func TestHaruEventLineCoversAllKinds(t *testing.T) {
 		HaruKindDuckStart,
 		HaruKindDuckEnd,
 		HaruKindInjectDone,
-		HaruKindDuckCapReengag,
+		HaruKindDuckCapReengaged,
 		HaruKindResume,
 		HaruKindPoolUnavailable,
 	}
@@ -57,7 +57,7 @@ func TestHaruEventLineShapeParity(t *testing.T) {
 func TestHaruEventLineLowercase(t *testing.T) {
 	kinds := []string{
 		HaruKindAttached, HaruKindDuckStart, HaruKindDuckEnd,
-		HaruKindInjectDone, HaruKindDuckCapReengag, HaruKindResume,
+		HaruKindInjectDone, HaruKindDuckCapReengaged, HaruKindResume,
 		HaruKindPoolUnavailable,
 	}
 	for _, kind := range kinds {
