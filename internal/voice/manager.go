@@ -41,7 +41,14 @@ const outboundDoneCap = 64
 // so a caller can never be stranded on ringback for longer than this no
 // matter what config (or a faulty readiness hook) asks for. The configured
 // budget is still the normal bound — this only caps the pathological case.
-const maxInboundAnswerHold = 1500 * time.Millisecond
+//
+// 3500 ms, not 1500: the design this tree implements is a ~3 s ring window
+// ("use the time between the first ring and pickup ... default to 3s"), so a
+// ceiling below 3000 ms would silently disable the feature for the exact
+// configuration it exists for. The bounded-wait intent still holds: a 5 s
+// budget is clamped to 3.5 s, and the gate asserts the clamp rather than a
+// magic 2 s.
+const maxInboundAnswerHold = 3500 * time.Millisecond
 
 // ManagerConfig holds manager-wide call settings.
 type ManagerConfig struct {
