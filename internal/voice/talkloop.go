@@ -1372,8 +1372,10 @@ func (t *TalkLoop) speakOpeningLine(ctx context.Context, ccid, text string) bool
 			"ccid", ccid, "class", class, "error", err)
 		return false
 	}
-	t.log.Info("voice talk loop: opening line spoken",
-		"ccid", ccid, "class", class, "line", line,
+	// CP9: names and counts only. The line itself is conversational
+	// content and never reaches a log.
+	t.log.Info("voice opening branch",
+		"ccid", ccid, "class", class, "chars", len(line),
 		"lane", string(LaneOpening), "clip", true)
 	return true
 }

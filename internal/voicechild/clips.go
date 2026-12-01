@@ -37,6 +37,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/caimlas/meept/internal/voice/clipstore"
@@ -286,8 +287,11 @@ func (c *Child) prewarmRender(ctx context.Context, frame voiceframe.Frame) {
 		"ms", time.Since(start).Milliseconds())
 
 	// CP1/CP6: ONE sweep per render pass, keys-line policy, Protect nil.
-	// Absent policy fields (both zero) mean no sweep at all.
-	if store != nil && (identity.ClipSweepMaxKeyed > 0 || identity.ClipSweepTTLMin > 0) {
+	// A ZERO policy value is not "off": the caller resolves it into the
+	// clipstore defaults (500 keyed / 1 h ephemeral), so a default config
+	// stays bounded. The interval keeps a per-dial pass from stat-ing the
+	// whole store on every call.
+	if store != nil && sweepDue(time.Now()) {
 		stats, err := store.Sweep(ctx, clipstore.SweepPolicy{
 			MaxKeyed:     identity.ClipSweepMaxKeyed,
 			EphemeralTTL: time.Duration(identity.ClipSweepTTLMin) * time.Minute,
@@ -738,4 +742,24 @@ func decodeTTSRefHash(s string) []byte {
 		return nil
 	}
 	return b
+}
+
+// clipSweepInterval bounds how often a render pass may sweep the store. A
+// prewarm pass runs on every dial; the ceiling/ttl are coarse, so ten
+// minutes is plenty to keep the store bounded without stat-ing the whole
+// directory per call.
+const clipSweepInterval = 10 * time.Minute
+
+// clipSweepLast is the unix-nanos stamp of the last sweep start (0 = never).
+var clipSweepLast atomic.Int64
+
+// sweepDue reports whether this pass may run a sweep, and claims the slot.
+// Racing passes lose the compare-and-swap and simply skip: one sweep per
+// interval is the whole contract.
+func sweepDue(now time.Time) bool {
+	last := clipSweepLast.Load()
+	if last != 0 && now.Sub(time.Unix(0, last)) < clipSweepInterval {
+		return false
+	}
+	return clipSweepLast.CompareAndSwap(last, now.UnixNano())
 }
