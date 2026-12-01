@@ -1324,6 +1324,16 @@ scope) so the final turn pays decode, not prefill.
   ErrCallNotFound and the wiring DEBUG-logs it — a lost bookkeeping row
   must never cut the caller's audio. Pinned by
   `TestBindingRecordSpokenLine` + `TestTalkLoopRecordSpokenLine`.
+- **Opening-branch history seam** (`TalkDeps.RecordOpeningHistory`, optional /
+  nil-safe; plan 20261130-voice-opening-prewarm CP3 step 5): the opening
+  branch answers the FIRST final from a cached clip and starts no turn, so
+  `Binding.RunTurn` - the only writer of the session history the next prompt
+  renders from - never runs. The seam appends the caller's utterance and the
+  spoken line to that conversation (and its durable session rows) exactly
+  once, and `Binding.RecordHeardLine` adds the caller's row to the stored call
+  transcript, which the skipped turn would otherwise have written. The line's
+  own transcript row still comes from `RecordSpokenLine`. Pinned by
+  `TestTalkLoopOpeningHistoryCoversNextTurn`.
 - **CLI played-edge latch** (`cmd/meept/voice.go` speakerClock): the
   per-turn summary's played stamp latches the FIRST speaker-on edge at
   or after the reply (`turnPhases.playedStamp`), never the most recent
