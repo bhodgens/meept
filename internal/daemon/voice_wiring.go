@@ -705,8 +705,11 @@ func WireVoice(ctx context.Context, deps WireVoiceDeps) (*VoiceWiring, error) {
 		return func() {}, nil
 	}
 	manager := voice.NewManager(voice.ManagerConfig{
-		StreamURL: cfg.PublicStreamURL,
-		Codec:     telnyx.DefaultCodec,
+		StreamURL:    cfg.PublicStreamURL,
+		Codec:        telnyx.DefaultCodec,
+		AnswerHoldMs: cfg.Inbound.AnswerHoldMs,
+		Personalized: cfg.Inbound.Personalized,
+		KnownLines:   cfg.Inbound.KnownLines,
 	}, tel, spawn)
 
 	// streamReplyLiveSlot hands the runner the live stream_reply resolver;
@@ -959,6 +962,23 @@ func WireVoice(ctx context.Context, deps WireVoiceDeps) (*VoiceWiring, error) {
 	// store dir is NEVER created here (R4); the first filesystem read
 	// happens on a gated, async planner pass.
 	w.initClipPlanner()
+
+	// -- 6b-i. Inbound answer hold (plan 20261130-voice-opening-prewarm leaf
+	// 08, CP8): arm the readiness hook now that the clip store exists. The
+	// hook is inert while voice.inbound.answer_hold_ms is 0 (the default),
+	// so an unconfigured deployment answers exactly as before.
+	w.Manager.SetAnswerHoldHook(w.answerHold)
+
+	// -- 6b-ii. CP5 composer behind voice.opening.generate (leaf 08 T7): the
+	// chatter is resolved LAZILY at prewarm time from the existing employee
+	// template loop (the same fallback the context warmer uses), so no new
+	// config key is introduced and a nil template leaves compose off.
+	w.SetOpeningComposer(&openingChatterComposer{get: func() llm.Chatter {
+		if deps.Template == nil {
+			return nil
+		}
+		return deps.Template.Chatter()
+	}})
 
 	// -- 6c. Context warm (phase2-context-warm leaf 02, C6): construct
 	// and register the partial-triggered warmer ONCE per daemon, only
@@ -1460,6 +1480,14 @@ func (w *VoiceWiring) routeFrame(f voice.Frame) {
 		if omniActive {
 			omniToolExec = w.omniToolExecFor(inst)
 		}
+		// Call-opening lane (plan 20261130-voice-opening-prewarm, leaf 08
+		// T6 + A10): the PURE VoiceOpeningLanes pools combined with the
+		// resolved enabled flag (global voice.opening.enabled, row tri-state
+		// override). A disabled lane yields nil pools and a nil classifier,
+		// reproducing the legacy first-final loop exactly.
+		openingCfg := &config.Config{Voice: w.currentVoiceCfg()}
+		openingLines := openingLanesForCall(openingCfg, inst.EmployeeID)
+		classifyAnswer := classifyAnswerForCall(openingCfg, inst.EmployeeID)
 		loop := voice.NewTalkLoop(voice.TalkDeps{
 			Supervisor: w.supervisor,
 			Turns:      omniTurns,
@@ -1537,6 +1565,9 @@ func (w *VoiceWiring) routeFrame(f voice.Frame) {
 			// the loop's frozen echo-ack); the config knobs ride below.
 			OmniLeg:  omniActive,
 			ToolExec: omniToolExec,
+			// CP3/CP4 call-opening branch: nil on a disabled lane (legacy
+			// first-final path byte-identical).
+			ClassifyAnswer: classifyAnswer,
 		}, voice.TalkLoopConfig{
 			// Acoustic knobs resolve PER CALL through the call's
 			// employee_leg row (voice-peragent leaf 01: row > global,
@@ -1572,6 +1603,9 @@ func (w *VoiceWiring) routeFrame(f voice.Frame) {
 			FragmentClarify: w.cfg.FragmentClarify,
 			Lanes:           w.lanesFor(inst.EmployeeID),
 			Identity:        clipIdent,
+			// CP3 opening lane pools (class -> pool, "" = class-agnostic
+			// fallback). nil = the lane is off (legacy loop).
+			OpeningLines: openingLines,
 			// Omni router knobs (leaf 04/03, handoff iii): resolved ONCE per
 			// call through voice.ResolveOmni (employee_leg row > global
 			// [voice] > contract default — the same chain the keys line's
