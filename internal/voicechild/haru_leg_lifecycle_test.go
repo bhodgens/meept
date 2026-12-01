@@ -64,9 +64,23 @@ func mountHaruLifecycleChild(t *testing.T, ccid, addr string) (*Child, *haruCoun
 	t.Cleanup(func() { _ = in.Close(); _ = out.Close() })
 	waitFor(t, func() bool { return child.pipelineCount() == 1 })
 	sendRaw(t, childConn, haruKeysLine(ccid, map[string]string{"haru_addr": addr}))
+	// H4: the attach is ASYNC now - the Acquire lands on the attach
+	// goroutine, and the leg must be fully INSTALLED (not merely
+	// acquired) before the leak pin reads the counters. Wait for the
+	// installed leg, then pin zero pre-teardown releases.
 	fakeHaruAwait(t, 5*time.Second, "leg attach (one Acquire)", func() bool {
 		return pool.acquires.Load() == 1
 	})
+	if p, ok := child.getPipeline(ccid); !ok || p == nil {
+		t.Fatalf("pipeline missing after attach")
+	} else {
+		fakeHaruAwait(t, 5*time.Second, "leg installed", func() bool {
+			p.playMu.Lock()
+			installed := p.haru != nil
+			p.playMu.Unlock()
+			return installed
+		})
+	}
 	if n := pool.releases.Load(); n != 0 {
 		t.Fatalf("pre-teardown releases = %d, want 0 (lease leaked at attach)", n)
 	}
