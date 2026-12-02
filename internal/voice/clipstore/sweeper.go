@@ -60,6 +60,19 @@ type sweepEntry struct {
 // with no sidecar is not returned by ListKeys and is therefore untouched
 // (v1: removal of half-written files is a separate decision).
 //
+// PLAYBACK vs SWEEP (bughunt 2026-11-30 P1-3): Sweep may unlink a .pcm
+// while a say is mid-playback. That is safe by POSIX unlink-while-open
+// semantics and the pipeline RELIES on it: Store.Get returns an open
+// *os.File, so the playing fd keeps the inode alive and the in-flight
+// playback drains to its last byte; only the directory name goes. A NEW
+// open of the same key after the sweep (repeat line, second call sharing
+// the clip) misses the store and falls through to live re-synthesis —
+// correct, never a failed call. No fd registry or open-count gate is
+// needed: a hit Touches the .pcm mtime, so a recently played clip is the
+// LAST LRU candidate, and the bounded classes (500 keyed / 1h ephemeral)
+// keep the mid-playback window narrow. Nothing here coordinates with the
+// player, and nothing may: the store is stateless over the filesystem.
+//
 // Sweep holds no lock and starts no goroutine: the store is stateless
 // over the filesystem. ctx is checked between entries, so a cancelled
 // pass returns the stats accumulated so far plus ctx.Err().
@@ -154,8 +167,11 @@ func (s *Store) Sweep(ctx context.Context, p SweepPolicy) (SweepStats, error) {
 // removeSweptPair deletes one clip pair and reports whether the pcm is
 // gone. The pcm goes first (it is what ListKeys/Has key off), so a failed
 // delete never leaves a sidecar advertising a clip that no longer exists.
-// The meta delete is best-effort: an orphaned .json is a miss, and the
-// next Put overwrites it.
+// Unlinking while a reader holds the pcm open is safe and RELIED upon
+// (bughunt 2026-11-30 P1-3, see Sweep): the open fd keeps the inode, the
+// in-flight playback completes, and a fresh open of the path misses and
+// re-renders. The meta delete is best-effort: an orphaned .json is a
+// miss, and the next Put overwrites it.
 func (s *Store) removeSweptPair(key string) bool {
 	pcmPath := filepath.Join(s.dir, key+pcmExt)
 	if err := os.Remove(pcmPath); err != nil && !os.IsNotExist(err) {
