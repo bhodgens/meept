@@ -49,6 +49,9 @@ class _ScriptedService implements VoiceServiceContract {
       found: terminalFound,
     );
   }
+
+  @override
+  Future<String> mainConfigRaw() async => '';
 }
 
 /// Events service whose RPC hangs forever (a wedged connection): the
@@ -80,6 +83,9 @@ class _SlowEventsService implements VoiceServiceContract {
       found: true,
     );
   }
+
+  @override
+  Future<String> mainConfigRaw() async => '';
 }
 
 VoiceCallEvent _ev(int seq, String kind, {String text = ''}) {

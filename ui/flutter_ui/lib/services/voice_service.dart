@@ -30,6 +30,7 @@
 //     (bughunt C-12 GUI/TUI parity: the CLI prints this feed live; the GUI
 //     polls it on the same cadence through VoiceEventsSubscription.)
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
@@ -255,6 +256,11 @@ abstract class VoiceServiceContract {
   /// semantics); [found] is false for an unknown/evicted call or a
   /// ring that no event has created yet.
   Future<VoiceLocalEventsResult> events(String callId, {int? limit});
+
+  /// The raw main-config JSON5 text (GET /api/v1/config/main), the
+  /// display input for the opening status line (leaf 10 parity).
+  /// Widget tests fake this seam; the network path never runs in tests.
+  Future<String> mainConfigRaw();
 }
 
 /// Poll cadence for the per-call telemetry feed (bughunt C-12): the
@@ -409,6 +415,30 @@ class VoiceService implements VoiceServiceContract {
       if (limit != null) 'limit': limit,
     });
     return VoiceLocalEventsResult.fromJson(result);
+  }
+
+  /// GET /api/v1/config/main - the daemon's main config file (path +
+  /// content + writable). Only the raw JSON5 text is consumed here (the
+  /// opening status line's display input, leaf 10 parity); a malformed
+  /// body raises instead of coercing to empty, matching the editor's
+  /// silent-empty-config guard.
+  @override
+  Future<String> mainConfigRaw() async {
+    final Response<dynamic> response;
+    try {
+      response = await _dio.get<Map<String, dynamic>>('/api/v1/config/main');
+    } on DioException catch (e) {
+      throw _envelopeError(e);
+    }
+    final data = response.data;
+    if (data is Map) {
+      final content = data['content'];
+      if (content is String) return content;
+    }
+    throw VoiceServiceException(
+      message: 'malformed main config response: expected string "content" key',
+      statusCode: response.statusCode ?? 0,
+    );
   }
 }
 
@@ -626,15 +656,28 @@ String voiceEventLine(VoiceCallEvent ev) {
 
 /// The opening-lane / inbound-hold status element (plan
 /// docs/plans/20261130-voice-opening-prewarm, leaf 10). Mirrors
-/// internal/tui/voice_opening_status.go BYTE-EXACTLY: same field order,
-/// same labels, same middle-dot separator. Pure string function over
-/// plain values so both surfaces render the same line from the same
-/// state; change one side and change the other in the same commit (the
-/// Go test TestVoiceOpeningStatusDartParitySource greps this file).
+/// internal/tui/voice_opening_status.go (VoiceOpeningStatusView)
+/// BYTE-EXACTLY: same field order, same labels, same middle-dot
+/// separator. Pure string function over plain values so both surfaces
+/// render the same line from the same state; change one side and change
+/// the other in the same commit (the Go test
+/// TestVoiceOpeningStatusDartParitySource greps this file).
+///
+/// Rendered by the voice page header (voice_page.dart) from the daemon
+/// main config fetched through [VoiceServiceContract.mainConfigStatus] -
+/// the GUI counterpart of the TUI's construction-time config read. Not
+/// event-fed: the TUI/GUI parity contract (leaf 10) is display-only,
+/// one config-snapshot line, no bus topic, no refresh loop.
 ///
 /// Disabled or absent state renders "opening: off" - it never throws.
-/// An empty [class] resolves to "keyed", matching clipstore's
+/// An empty [cls] resolves to "keyed", matching clipstore's
 /// EffectiveClass (a clip with no class reads as keyed).
+///
+/// UNKNOWN STATE (mirrors the TUI's documented shape): Cached/Total
+/// carry the store counts once a status snapshot exposes them. Neither
+/// client surface has such a field yet (voice.local.status carries no
+/// store count), so both sides render 0/0, which reads as "not
+/// reported" - never a fabricated cache hit rate.
 String voiceOpeningStatusLine({
   required bool enabled,
   int cached = 0,
@@ -645,4 +688,61 @@ String voiceOpeningStatusLine({
   if (!enabled) return 'opening: off';
   final resolved = cls.isEmpty ? 'keyed' : cls.toLowerCase();
   return 'opening: cached $cached/$total · hold ${holdMs}ms · class $resolved';
+}
+
+/// Display input for [voiceOpeningStatusLine], resolved from the
+/// daemon's main config (voice.opening + voice.inbound) - the Dart
+/// counterpart of the TUI's OpeningStatusInput.
+class VoiceOpeningStatusInput {
+  final bool enabled;
+  final int holdMs;
+  final String cls;
+
+  const VoiceOpeningStatusInput({
+    required this.enabled,
+    this.holdMs = 0,
+    this.cls = '',
+  });
+}
+
+/// Parse `voice.opening.enabled` / `voice.opening.class` /
+/// `voice.inbound.answer_hold_ms` out of the raw main-config JSON5
+/// text served by GET /api/v1/config/main. Comments and trailing
+/// commas are stripped with the same regex cleanup users_panel uses
+/// before a plain jsonDecode; any failure (missing keys, wrong shape,
+/// unparseable text) returns null, which the caller renders as
+/// "opening: off". Only the global flag is visible here - a
+/// per-employee opening pool (which enables the lane without the
+/// global flag) is not client-visible (same scope limit as the TUI's
+/// loadVoiceOpeningStatus).
+VoiceOpeningStatusInput? parseVoiceOpeningStatusInput(String raw) {
+  Map<String, dynamic>? cfg;
+  try {
+    var cleaned = raw
+        .replaceAll(RegExp(r'/\*.*?\*/', dotAll: true), '')
+        .replaceAll(RegExp(r'//[^\n]*'), '');
+    cleaned = cleaned.replaceAllMapped(
+      RegExp(r',\s*([}\]])'),
+      (m) => m.group(1)!,
+    );
+    final v = jsonDecode(cleaned);
+    if (v is Map) {
+      cfg = v.map((k, val) => MapEntry('$k', val));
+    }
+  } catch (_) {
+    return null;
+  }
+  final voice = cfg?['voice'];
+  if (voice is! Map) return null;
+  final opening = voice['opening'];
+  if (opening is! Map) return const VoiceOpeningStatusInput(enabled: false);
+  final enabled = opening['enabled'] == true;
+  if (!enabled) return const VoiceOpeningStatusInput(enabled: false);
+  final inbound = voice['inbound'];
+  final hold = inbound is Map && inbound['answer_hold_ms'] is int
+      ? inbound['answer_hold_ms'] as int
+      : 0;
+  final rawCls = opening['class'];
+  final cls = rawCls is String ? rawCls.toLowerCase() : '';
+  return VoiceOpeningStatusInput(enabled: true, holdMs: hold, cls: cls);
 }
