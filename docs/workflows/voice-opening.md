@@ -45,7 +45,10 @@ Notes:
   last-used time. The sidecar is not rewritten.
 - the sweeper runs in the voice child, once per prewarm render pass over
   the child-owned store, but at most once per 10-minute window per child
-  process (a per-process atomic claim; racing passes skip). It reports
+  process (a per-process atomic claim; racing passes skip; the claim
+  arms only after a COMPLETED sweep - a failed or cancelled pass releases
+  the slot for immediate retry, and the sweep runs on its own 30 s
+  timeout, immune to the render pass's cancellation). It reports
   counts only.
 - a class never enters the clip key. Re-rendering the same text under a
   different class is a store hit, not a second clip.
