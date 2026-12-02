@@ -332,16 +332,39 @@ validated by the control agent (orchestrator, in-session).
 
 | # | Feature (from plan) | Source (leaf/spec §) | Unit tests | E2E tests | Status |
 |---|---------------------|----------------------|-----------|-----------|--------|
-| F1 | voice.haru config block defaults + employee tri-state | CH1; 01 T1-T2 | TestVoiceHaruConfigDefaults, TestEmployeeHaruTriState | n/a (config internal) | PENDING |
-| F2 | KeysFrame haru selectors: present-when-set, absent-when-empty, redacted String/LogValue | CH2; 01 T3-T4 | TestKeysHaruSelectors, TestKeysHaruRedaction | e2e_keysline_haru:1 | PENDING |
-| F3 | haru.Session CA wire: flat start, 16k feed native, events mapped | CH3; 02 T1-T3 | TestHaruSessionWire (against httptest WS) | e2e_haru_adapter:1 | PENDING |
-| F4 | Duck/Resume semantics incl. zero-feed | CH5; 04 T3 | TestHaruDuckResume | e2e_haru_leg_duck:1 | PENDING |
-| F5 | Engine pool: single-lease exclusivity, port range, temp flag, spawn guard | CH4; 03 T1-T4 | TestHaruPoolLease, TestHaruPoolPorts | e2e_haru_pool:1 | PENDING |
-| F6 | Leg switch: no haru_addr = cascade byte-identical | CH5; 04 T1 | TestHaruLegAbsentCascade | e2e_cascade_regression:1 | PENDING |
-| F7 | Duck-cap re-engage policy | CH5; 04 T4 | TestHaruDuckCapReengage | e2e_haru_duck_cap:1 | PENDING |
-| F8 | Daemon emits selectors for admitted calls only | CH2/CH5; 05 T1-T2 | TestVoiceKeysHaruEmission | e2e_keysline_haru:2 | PENDING |
-| F9 | Inject -> played edge ordering; barge-in clear resumes Haru | CH5; 04 T5-T6 | TestHaruPlayedEdge, TestHaruBargeInResume | e2e_haru_bargein:1 | PENDING |
-| F10 | TUI status + docs exist | 06 T1-T3 | n/a (display + docs; cross-ref verify) | n/a | PENDING |
+| F1 | voice.haru config block defaults + employee tri-state | CH1; 01 T1-T2 | TestVoiceHaruConfigDefaults, TestEmployeeHaruTriState | n/a (config internal) | VALIDATED (309587107) |
+| F2 | KeysFrame haru selectors: present-when-set, absent-when-empty, redacted String/LogValue | CH2; 01 T3-T4 | TestKeysHaruSelectors, TestKeysHaruRedaction | e2e_keysline_haru:1 | VALIDATED (309587107 + emission 23972c594; absent-selector byte-identity pinned) |
+| F3 | haru.Session CA wire: flat start, 16k feed native, events mapped | CH3; 02 T1-T3 | TestHaruSessionWire (against httptest WS) | e2e_haru_adapter:1 | VALIDATED (01d01704c) |
+| F4 | Duck/Resume semantics incl. zero-feed | CH5; 04 T3 | TestHaruDuckResume | e2e_haru_leg_duck:1 | VALIDATED (dd72e04f2; duck pacer drain fix 468787eb5) |
+| F5 | Engine pool: single-lease exclusivity, port range, temp flag, spawn guard | CH4; 03 T1-T4 | TestHaruPoolLease, TestHaruPoolPorts | e2e_haru_pool:1 | VALIDATED (2c2884345; respawn bound 8da2a9df4; base_port 8091 remap 0d7d07e07) |
+| F6 | Leg switch: no haru_addr = cascade byte-identical | CH5; 04 T1 | TestHaruLegAbsentCascade | e2e_cascade_regression:1 | VALIDATED (dd72e04f2) |
+| F7 | Duck-cap re-engage policy | CH5; 04 T4 | TestHaruDuckCapReengage | e2e_haru_duck_cap:1 | VALIDATED (dd72e04f2; stale-generation skip 3f6cf1b36; TUI identifier typo bcd71e088) |
+| F8 | Daemon emits selectors for admitted calls only | CH2/CH5; 05 T1-T2 | TestVoiceKeysHaruEmission | e2e_keysline_haru:2 | VALIDATED (23972c594; pool admission truth table 650ce8bdb) |
+| F9 | Inject -> played edge ordering; barge-in clear resumes Haru | CH5; 04 T5-T6 | TestHaruPlayedEdge, TestHaruBargeInResume | e2e_haru_bargein:1 | VALIDATED (dd72e04f2; async reader-loop attach eafeb1ca5; lease fixture 668421e06) |
+| F10 | TUI status + docs exist | 06 T1-T3 | n/a (display + docs; cross-ref verify) | n/a | VALIDATED (edec4b512; haru-leg.md live; OPEN: HaruStatusToken has no production caller — /voice status wiring is a recorded follow-up) |
+
+**Gate CLOSED 2026-12-02 (reconcile closer R-C).** Fixwave disposition
+as the evidence table (bughunt 2026-11-30 + 2026-12-02 fixwave,
+`.hermes/audits/2026-11-30-fixwave.md`): the 650ce8bdb..0d7d07e07 range
+covers H2/H3/H4/H5/H6/A8/A9/H20/D-10 (pool admission truth table
+650ce8bdb, dial-path route append 21374aed0, async attach eafeb1ca5,
+lease fixture 668421e06, telemetry emitter over C1 frames 8263706ab,
+temperature+said pin untagging 21d8ecbd8, base_port 8091 remap
+0d7d07e07, duck pacer drain 468787eb5, stale-generation duck skip
+3f6cf1b36, respawn bound 8da2a9df4). LEFT OPEN (recorded, follow-up
+work — not gate gaps in landed behavior):
+
+- **TUI HaruStatusToken wiring** — the helper renders in
+  internal/tui/haru_status.go and the Dart feed renders haru kinds, but
+  no production caller wires the token into /voice status (needs an
+  internal/rpc + tui/models row change; recorded in the 2026-11-30
+  fixwave disposition).
+- **agent-bridge streaming (H14c)** — the retraction seam is complete
+  daemon->child but internal/agent commits stream deltas as ONE batch
+  after the stream, so no production source registers a boundary
+  mid-generation; recommendation (a) full agent-bridge streaming,
+  sequenced after the streaming merge stabilizes (recorded in the
+  2026-11-30 fixwave disposition).
 
 Statuses: PENDING | DELTA (mismatch, resolution in progress) | VALIDATED
 
