@@ -17,6 +17,7 @@ package providers
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -270,6 +271,171 @@ func TestRumbleNativeFlush(t *testing.T) {
 				t.Errorf("server saw %d empty binary flush frames, want >=1", empties)
 			}
 		})
+	}
+}
+
+// TestRumbleLazyDialOnFirstChunk pins the lazy-dial contract: Stream must
+// return before any dial, and the first s.dial fires only when the first PCM
+// chunk arrives. Red against the eager-dial regression of 6cf106c7b: run()
+// dialled as its FIRST act, so the dial fired with zero chunks sent.
+func TestRumbleLazyDialOnFirstChunk(t *testing.T) {
+	dialFired := make(chan time.Time, 1)
+	saved := rumbleDialer
+	t.Cleanup(func() { rumbleDialer = saved })
+	rumbleDialer = func(ctx context.Context, base, path string, header wsHeader) (wsSession, error) {
+		dialFired <- time.Now()
+		return rumbleStubSession{}, nil
+	}
+
+	stt, err := NewSTT(ProviderConfig{
+		Vendor: "rumble", Model: "Reson8/Rumble-2-Flash",
+		BaseURL: "ws://stub.invalid", SampleRate: 16000,
+	}, "")
+	if err != nil {
+		t.Fatalf("NewSTT(rumble): %v", err)
+	}
+
+	pcm := make(chan []byte) // empty, never written yet
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	out, err := stt.Stream(ctx, pcm)
+	if err != nil {
+		t.Fatalf("Stream: %v", err)
+	}
+
+	// Phase 1: zero chunks and no close for 300 ms — the dial must NOT fire.
+	select {
+	case ts := <-dialFired:
+		t.Fatalf("dial fired at %v with zero pcm chunks sent (eager dial)", ts)
+	case <-time.After(300 * time.Millisecond):
+	}
+
+	// Phase 2: one chunk triggers the dial.
+	pcm <- pcmS16LE(160)
+	select {
+	case <-dialFired:
+	case <-ctx.Done():
+		t.Fatal("dial never fired after the first pcm chunk")
+	}
+	_ = out
+}
+
+// rumbleStubSession is a minimal wsSession for dial-side pins: the test
+// cares only that the dial happened, and Read blocks until ctx cancel.
+type rumbleStubSession struct{}
+
+func (rumbleStubSession) Write(ctx context.Context, messageType int, data []byte) error { return nil }
+
+func (rumbleStubSession) Read(ctx context.Context) (int, []byte, error) {
+	<-ctx.Done()
+	return 0, nil, ctx.Err()
+}
+
+func (rumbleStubSession) Close() error { return nil }
+
+// TestRumbleDialRetryRecovers pins the bounded in-run retry chain: a single
+// transient dial failure must NOT deafen the call; the second attempt
+// connects and a final still flows. Red against 1-attempt behavior.
+func TestRumbleDialRetryRecovers(t *testing.T) {
+	var once sync.Once
+	f := newRumbleFake(t, func(empty bool, n int) []string {
+		if empty {
+			return []string{evEndEmpty}
+		}
+		var evs []string
+		once.Do(func() { evs = []string{evFinal1} })
+		return evs
+	})
+
+	saved := rumbleDialer
+	t.Cleanup(func() { rumbleDialer = saved })
+	var mu sync.Mutex
+	attempts := 0
+	rumbleDialer = func(ctx context.Context, base, path string, header wsHeader) (wsSession, error) {
+		mu.Lock()
+		attempts++
+		n := attempts
+		mu.Unlock()
+		if n == 1 {
+			return nil, errors.New("transient dial failure")
+		}
+		return dialRumble(ctx, f.baseURL(), rumbleNativeStreamPath, header)
+	}
+
+	stt, err := NewSTT(ProviderConfig{
+		Vendor: "rumble", Model: "Reson8/Rumble-2-Flash",
+		BaseURL: f.baseURL(), SampleRate: 16000,
+	}, "")
+	if err != nil {
+		t.Fatalf("NewSTT(rumble): %v", err)
+	}
+
+	pcm := make(chan []byte, 1)
+	pcm <- pcmS16LE(160)
+	close(pcm)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	out, err := stt.Stream(ctx, pcm)
+	if err != nil {
+		t.Fatalf("Stream: %v", err)
+	}
+
+	got := drainRumble(t, out, 5*time.Second)
+	mu.Lock()
+	defer mu.Unlock()
+	if attempts != 2 {
+		t.Fatalf("dial attempts = %d, want 2 (one failure, one recovery)", attempts)
+	}
+	sawFinal := false
+	for _, tr := range got {
+		if tr.Final && tr.Text != "" {
+			sawFinal = true
+		}
+	}
+	if !sawFinal {
+		t.Fatalf("recovered dial produced no final transcript: %+v", got)
+	}
+}
+
+// TestRumbleDialRetryBounded pins the cap on the in-run retry chain: an
+// always-failing dialer must produce EXACTLY rumbleDialAttempts dial
+// attempts (never 1, never unbounded) and then close out — the fail-soft
+// permanent-failure posture.
+func TestRumbleDialRetryBounded(t *testing.T) {
+	saved := rumbleDialer
+	t.Cleanup(func() { rumbleDialer = saved })
+	var mu sync.Mutex
+	attempts := 0
+	rumbleDialer = func(ctx context.Context, base, path string, header wsHeader) (wsSession, error) {
+		mu.Lock()
+		attempts++
+		mu.Unlock()
+		return nil, errors.New("always fails")
+	}
+
+	stt, err := NewSTT(ProviderConfig{
+		Vendor: "rumble", Model: "Reson8/Rumble-2-Flash",
+		BaseURL: "ws://stub.invalid", SampleRate: 16000,
+	}, "")
+	if err != nil {
+		t.Fatalf("NewSTT(rumble): %v", err)
+	}
+
+	pcm := make(chan []byte, 1)
+	pcm <- pcmS16LE(160)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	out, err := stt.Stream(ctx, pcm)
+	if err != nil {
+		t.Fatalf("Stream: %v", err)
+	}
+
+	// drainRumble fatals on timeout, so reaching here proves out closed.
+	_ = drainRumble(t, out, 5*time.Second)
+	mu.Lock()
+	defer mu.Unlock()
+	if attempts != rumbleDialAttempts {
+		t.Fatalf("dial attempts = %d, want exactly %d", attempts, rumbleDialAttempts)
 	}
 }
 
