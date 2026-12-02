@@ -117,6 +117,7 @@ func (s *RumbleSTT) unregisterFlush(ch chan struct{}) {
 // error, or context cancellation. Dial failures are returned to the caller;
 // mid-stream failures are fail-soft (the channel simply closes).
 func (s *RumbleSTT) Stream(ctx context.Context, pcm <-chan []byte) (<-chan voicechild.Transcript, error) {
+	slog.Info("rumble stt stream dial", "base_url", s.cfg.BaseURL, "model", s.cfg.Model, "sample_rate", s.cfg.SampleRate)
 	sess, err := s.dial(ctx, s.cfg.BaseURL, rumbleNativeStreamPath, wsHeader{})
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrRumbleDial, err)
@@ -199,6 +200,7 @@ func (s *RumbleSTT) run(ctx context.Context, sess wsSession, pcm <-chan []byte, 
 			if text == "" {
 				continue
 			}
+			slog.Info("rumble stt final received", "len", len(text))
 			finals = append(finals, text)
 			select {
 			case out <- voicechild.Transcript{Text: text, Final: true}:

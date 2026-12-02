@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -154,6 +155,7 @@ type pipeline struct {
 	// exactly-once transcript startup (Stream + consumer exactly once per
 	// pipeline, whichever of start/handleKeys runs first).
 	pcmCh        chan []byte   // fed by pumpAudioIn, consumed by Stream (bounded, oldest-chunk drop)
+	micChunks    atomic.Int64  // bytes of mic audio read from .in (diagnostic)
 	transMu      sync.Mutex    // guards transStarted
 	transStarted bool          // Stream session claim made (retry chain owns it)
 	trStart      chan struct{} // closed when the transcript consumer exits (teardown wait)
@@ -1846,6 +1848,10 @@ func (p *pipeline) pumpAudioIn() {
 	for {
 		n, err := p.audioIn.Read(buf)
 		if n > 0 {
+			p.micChunks.Add(int64(n))
+			if b := p.micChunks.Load(); b%(640*150) < int64(n) {
+				p.logger.Info("voicechild: mic audio flowing", "bytes_total", b, "call_id", p.ccid)
+			}
 			// Copy: buf is reused by the next Read.
 			data := make([]byte, n)
 			copy(data, buf[:n])
