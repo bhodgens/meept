@@ -466,3 +466,46 @@ func TestRumbleNativeSilence(t *testing.T) {
 		t.Errorf("handshake path = %q, want %q", path, rumbleStreamPath)
 	}
 }
+
+// TestRumbleCtxCancelBeforeFirstChunkClosesOut pins the teardown contract on
+// the pre-dial select: when ctx cancels before ANY pcm chunk arrives, run
+// must STILL close out. consumeTranscripts (pipeline.go) ranges over out and
+// trStart (the teardown gate) only closes after that range exits — an open
+// out with no future writer hangs teardown on a call that never produced
+// audio. Red shape: delete the close(out) in the ctx.Done branch of run's
+// first select; this test times out.
+func TestRumbleCtxCancelBeforeFirstChunkClosesOut(t *testing.T) {
+	saved := rumbleDialer
+	t.Cleanup(func() { rumbleDialer = saved })
+	rumbleDialer = func(ctx context.Context, base, path string, header wsHeader) (wsSession, error) {
+		t.Error("dial must not fire before the first chunk")
+		return nil, errors.New("no dial expected")
+	}
+
+	stt, err := NewSTT(ProviderConfig{
+		Vendor: "rumble", Model: "Reson8/Rumble-2-Flash",
+		BaseURL: "ws://stub.invalid", SampleRate: 16000,
+	}, "")
+	if err != nil {
+		t.Fatalf("NewSTT(rumble): %v", err)
+	}
+
+	pcm := make(chan []byte) // never written
+	ctx, cancel := context.WithCancel(context.Background())
+	out, err := stt.Stream(ctx, pcm)
+	if err != nil {
+		t.Fatalf("Stream: %v", err)
+	}
+	cancel() // teardown BEFORE any chunk: the branch under pin
+
+	timer := time.NewTimer(2 * time.Second)
+	defer timer.Stop()
+	select {
+	case _, ok := <-out:
+		if ok {
+			t.Fatalf("expected closed out, got a transcript value")
+		}
+	case <-timer.C:
+		t.Fatal("out never closed after ctx cancel before the first chunk — teardown would hang")
+	}
+}

@@ -157,6 +157,11 @@ func (s *RumbleSTT) run(ctx context.Context, pcm <-chan []byte, out chan<- voice
 			firstChunk = chunk
 		}
 	case <-ctx.Done():
+		// Teardown before any audio: out MUST still close — the pipeline's
+		// consumeTranscripts ranges over it and trStart (the teardown gate)
+		// only closes after that range exits. A bare return here would hang
+		// teardown on a channel no one will ever close.
+		close(out)
 		return
 	}
 
