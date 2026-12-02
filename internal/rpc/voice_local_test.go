@@ -309,8 +309,37 @@ func TestVoiceLocalStatusEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
-	if string(b) != `{"calls":[]}` {
+	if string(b) != `{"calls":[],"opening_cached":0,"opening_total":0}` {
 		t.Fatalf("want empty-list envelope, got %s", b)
+	}
+}
+
+// TestVoiceLocalStatusOpeningCounts pins the P1-2 producer: the status
+// envelope carries the daemon's opening prewarm counts once the seam is
+// wired, and stays 0/0 (honest "no producer") when it is nil.
+func TestVoiceLocalStatusOpeningCounts(t *testing.T) {
+	f := &fakeSeams{statusRows: []VoiceCallStatus{}}
+	h := NewVoiceLocalHandler(f.seams())
+	res, _ := h.handleStatus(context.Background(), nil)
+	st := res.(VoiceLocalStatusResult)
+	if st.OpeningCached != 0 || st.OpeningTotal != 0 {
+		t.Fatalf("nil OpeningCounts seam must stay 0/0, got %d/%d", st.OpeningCached, st.OpeningTotal)
+	}
+
+	h2 := NewVoiceLocalHandler(VoiceLocalSeams{
+		Status:        func() []VoiceCallStatus { return nil },
+		OpeningCounts: func() (int, int) { return 3, 5 },
+	})
+	res2, _ := h2.handleStatus(context.Background(), nil)
+	st2 := res2.(VoiceLocalStatusResult)
+	if st2.OpeningCached != 3 || st2.OpeningTotal != 5 {
+		t.Fatalf("opening counts = %d/%d, want 3/5", st2.OpeningCached, st2.OpeningTotal)
+	}
+	b, _ := json.Marshal(st2)
+	for _, key := range []string{"opening_cached", "opening_total"} {
+		if !strings.Contains(string(b), `"`+key+`"`) {
+			t.Fatalf("json missing %s: %s", key, b)
+		}
 	}
 }
 

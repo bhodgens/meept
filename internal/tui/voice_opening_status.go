@@ -119,8 +119,10 @@ func loadVoiceOpeningStatusFromFile(path string) (OpeningStatusInput, bool) {
 		Enabled: opening.Enabled,
 		HoldMs:  mainCfg.Voice.Inbound.AnswerHoldMs,
 		Class:   opening.Class,
-		// Cached/Total stay 0: no status snapshot carries a store
-		// count yet, and 0/0 renders as "not reported" rather than
-		// guessing a hit rate from the filesystem.
+		// Cached/Total stay 0 here: this construction-time config read
+		// has no daemon snapshot. The LIVE counts arrive on
+		// voice.local.status (opening_cached / opening_total, bughunt
+		// 2026-11-30 P1-2 daemon half) — the session model's List is
+		// the refresh path, not this one-shot mount read.
 	}, true
 }
