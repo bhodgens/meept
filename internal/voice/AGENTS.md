@@ -1134,9 +1134,20 @@ and plays them from the same clip store the filler cache uses. Operator doc:
   TTL-bounded (one-call openings); an empty class resolves to `keyed`, so
   pre-tree clips keep their meaning. Rendered opening clips default to
   `ephemeral` (`voice.opening.class`, normalized only when the block is
-  enabled). The child runs ONE `Store.Sweep` per prewarm connection with
-  `Protect` nil, and only when a keys-line bound is positive; inside a pass a
-  zero bound takes 500 clips / 60 minutes. `internal/voice/clipstore/sweeper.go`.
+  enabled). The child runs ONE `Store.Sweep` per prewarm render pass with
+  `Protect` nil, throttled to once per 10-minute window per child process
+  (a per-process atomic claim; the keys-line policy values are NEVER
+  consulted for the trigger - they only supply the pass's policy, and a
+  zero/negative value resolves to the clipstore defaults 500 clips /
+  60 minutes, so the sweep is never off).
+  `internal/voice/clipstore/sweeper.go`, `internal/voicechild/clips.go`
+  (`sweepDue`).
+- **Branch pool posture (P1-7 note).** The `no` answer class matches
+  bare-word negation ("no, the router is down" classifies `AnswerNo`),
+  so the branch can speak over an unacknowledged incident report. The
+  `no` pool is a recovery line, never content - authoring rule, not a
+  code guard (`internal/voice/answer_class.go`,
+  `docs/workflows/voice-opening.md` "the answer-class branch pool").
 - **Inbound hold is fail-open, ceiling 3500 ms (CP8).** The manager answers on
   `call.initiated` unless `AnswerHoldMs > 0`; `maxInboundAnswerHold` clamps
   the configured value, so a misconfigured budget is never sat out
@@ -1153,7 +1164,13 @@ and plays them from the same clip store the filler cache uses. Operator doc:
   `voice opening render`, `voice clipstore sweep`, `voice inbound hold` with
   `reason=off|ready|budget`. Never clip text, never paths, never key
   material. Opening-clip render failures and budget expiry are WARN and never
-  fail a dial or a call.
+  fail a dial or a call. Supervisor note (E11, 2026-11-30): the boot Info
+  "voice supervisor disabled: every sentence is allowed without a check"
+  (`internal/voice/supervisor.go`) is unreachable from the daemon wiring -
+  the inner supervisor is always constructed `Enabled: true` because the
+  live config snapshot governs the gate;
+  `supervisor_enabled=false` is observable per-Check as `Reason=disabled`,
+  not at boot (live-snapshot construction, 2026-11-30 E11).
 
 ## Partial context warm (plan 20261113-filler-clips-and-context-warm phase 2; Contracts C4/C6)
 
