@@ -250,7 +250,7 @@ func (c *Child) prewarmRender(ctx context.Context, frame voiceframe.Frame) {
 	// other call (a live call's, or another employee's prewarm) can never
 	// satisfy this lookup, so a clip is always rendered and Puts under the
 	// identity it was requested for — never under a foreign one.
-	identity, hasIdentity := c.prewarmKeysForAny() // RED-PROOF TEMP: last-writer-wins read
+	identity, hasIdentity := c.prewarmKeysFor(frame.CallID)
 	store := c.clipStoreFor()
 	if !hasIdentity {
 		// No identity keys line for THIS prewarm id: there is no provider

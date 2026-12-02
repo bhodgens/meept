@@ -16,6 +16,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -190,24 +191,16 @@ func (c *Child) clipStoreFor() *clipstore.Store {
 // construction: one entry per prewarm identity; the same id overwrites
 // itself (a re-pass refreshes the same employee's identity in place).
 func (c *Child) setPrewarmKeys(k KeysFrame) {
-	c.mu.Lock() // RED-PROOF TEMP: stash every keys line (live calls included)
+	if !strings.HasPrefix(k.CallID, PrewarmCallIDPrefix) {
+		return
+	}
+	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.prewarmKeysByID == nil {
 		c.prewarmKeysByID = make(map[string]*KeysFrame)
 	}
 	kk := k
-	c.prewarmKeysByID["__last"] = &kk
-}
-
-// prewarmKeysForAny is the REVERTED last-writer-wins read (red-proof only).
-func (c *Child) prewarmKeysForAny() (KeysFrame, bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	k, ok := c.prewarmKeysByID["__last"]
-	if !ok || k == nil {
-		return KeysFrame{}, false
-	}
-	return *k, true
+	c.prewarmKeysByID[k.CallID] = &kk
 }
 
 // prewarmKeysFor reads the stored identity for callID under the mu regime.
