@@ -1,5 +1,13 @@
 # QuickPlan Mode - Implementation Orchestrator
 
+> **SUPERSEDED (2026-12-02):** this tree is superseded by
+> `docs/plans/20261125-plan-contract-quickplan/`, which landed via the
+> #177 ruling wave: 97f48d0fc (approve routes parked quick_plan briefs
+> to execution), 26e50e54e (park-time quick_plan lane tag), a2e875be8
+> (plan-lifecycle-09 re-pin) — all verified ancestors of main at
+> supersede time. Do not execute against this document; the tables
+> below are retained as historical record only.
+
 > **For the executing agent:** You are the orchestrator for this tree node.
 > Your job: (1) dispatch implementation agents, (2) review their work,
 > (3) re-dispatch if incomplete, (4) track completion.
