@@ -39,6 +39,16 @@ type DelegateChildRow struct {
 	CreatedAt       string `json:"created_at_rfc3339,omitempty"`
 	HasResult       bool   `json:"has_result"`
 	Error           string `json:"error,omitempty"`
+	// StopReason is the C2 classified reason for a settled child
+	// ("end_turn", "cancelled", "stalled", "budget_exceeded", ...).
+	// Additive (2026-12-02 stall watchdog): absent for running children.
+	StopReason string `json:"stop_reason,omitempty"`
+	// BudgetWallMinutes echoes the child's declared wall budget when the
+	// spawn carried one (orchestrator steer heuristic). Additive.
+	BudgetWallMinutes int `json:"budget_wall_minutes,omitempty"`
+	// ToolCalls is the watchdog-observed executed tool-call count for a
+	// live child (0 = unknown/disarmed). Additive.
+	ToolCalls int `json:"tool_calls,omitempty"`
 }
 
 // DelegateStatusResult is the delegate.status response. Children is never

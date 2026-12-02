@@ -336,6 +336,19 @@ func (t *DelegateTaskTool) Parameters() llm.FunctionParameters {
 				Type:        schemaTypeString,
 				Description: "Optional reasoning effort for the child's route (e.g. \"low\", \"high\").",
 			},
+			"budget": {
+				Type: schemaTypeObject,
+				Description: "Optional per-child execution budget (plan-leaf runs). Fields: " +
+					"stall_seconds (no-progress window on a single OPEN LLM call; the child is " +
+					"aborted with stop_reason \"stalled\" after silence — streaming re-arms it, so " +
+					"long live answers are safe; 0 = daemon default 1800; negative = disable this " +
+					"child's stall lane), tool_calls (expected tool-call count; one observation " +
+					"alert past it, abort at 2x with stop_reason \"budget_exceeded\"), " +
+					"wall_minutes (expected p50 finish, observability only — nothing cancels on " +
+					"wall time), thinking (\"low\"/\"none\" = reduced/no reasoning for a " +
+					"mechanical leaf; omit for full). A budget-armed child is exempt from the " +
+					"legacy 10-minute wall timeout.",
+			},
 		},
 		Required: []string{"agent_id", "message"},
 	}
@@ -521,6 +534,27 @@ func (t *DelegateTaskTool) executeAsync(ctx context.Context, args map[string]any
 	if schemaRaw, ok := args["output_schema"].(map[string]any); ok {
 		if schemaJSON, err := json.Marshal(schemaRaw); err == nil {
 			req.OutputSchema = schemaJSON
+		}
+	}
+	// Per-child execution budget (2026-12-02 stall watchdog). Tolerant
+	// parse: a malformed/absent budget leaves req.Budget nil (legacy
+	// posture), never an error — the schema documents the shape.
+	if bRaw, ok := args["budget"].(map[string]any); ok {
+		b := &agent.DelegateBudget{}
+		if v, ok := bRaw["stall_seconds"].(float64); ok {
+			b.StallSeconds = int(v)
+		}
+		if v, ok := bRaw["tool_calls"].(float64); ok {
+			b.ToolCallBudget = int(v)
+		}
+		if v, ok := bRaw["wall_minutes"].(float64); ok {
+			b.WallMinutes = int(v)
+		}
+		if v, ok := bRaw["thinking"].(string); ok {
+			b.Thinking = v
+		}
+		if *b != (agent.DelegateBudget{}) {
+			req.Budget = b
 		}
 	}
 

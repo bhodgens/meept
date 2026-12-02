@@ -215,6 +215,10 @@ func descriptorFromRecord(rec ChildRecord) ChildDescriptor {
 	if d.Reasoning == "" {
 		d.Reasoning = rec.ReasoningEffort
 	}
+	if d.Budget == nil && rec.Budget != nil {
+		b := *rec.Budget
+		d.Budget = &b
+	}
 	if d.CreatedAt.IsZero() {
 		d.CreatedAt = rec.CreatedAt
 	}
@@ -412,6 +416,7 @@ func (m *DelegateManager) Resume(ctx context.Context, parentSessionID, childID s
 		State:           ChildStatePending,
 		CreatedAt:       stored.CreatedAt,
 		Descriptor:      d,
+		Budget:          d.Budget,
 	}
 	// AgentID is recovered from the durable record (persisted alongside the
 	// descriptor) — and PRESERVED on the resume-time persist (C12): the
@@ -544,6 +549,11 @@ func (m *DelegateManager) resumeChild(ctx context.Context, childID string, rec C
 	if m.reg == nil { // unwired registry: leave the child in flight
 		return
 	}
+	// Re-arm the per-child budget guards on the resume run (2026-12-02
+	// stall watchdog): the descriptor carried the spawn budget, so the
+	// resumed child gets the same stall window + tool-call guard as the
+	// original run (nil budget = no stamp = legacy posture).
+	ctx = ContextWithDelegateBudget(ctx, rec.Budget)
 	spec, ok := m.reg.GetSpec(rec.AgentID)
 	if !ok {
 		m.settle(childID, ChildStateFailed, "", "agent not found: "+rec.AgentID)

@@ -2940,6 +2940,17 @@ type WatchdogConfig struct {
 	MaxIterations int `json:"max_iterations" toml:"max_iterations"`
 	// StuckIterationCount is iterations without progress before flagged as stuck (default: 5)
 	StuckIterationCount int `json:"stuck_iteration_count" toml:"stuck_iteration_count"`
+	// LLMStallSeconds is the no-progress window on a single OPEN LLM call
+	// (delegate stall watchdog, 2026-12-02). The clock runs from the call's
+	// start and re-arms on every streamed delta; only the call window is
+	// watched, so a bounded tool sweep (build/test) is never mistaken for a
+	// hang. A provider stall with silent retry backoff — the shape that
+	// burned 36% of subagent wall in the plan-execution timing audit —
+	// aborts after this window instead of hanging for hours. 0 -> 1800
+	// (a non-streaming single call must be able to run 25+ minutes on a
+	// slow endpoint). Negative -> disabled globally (per-child budget
+	// stamps then opt their own window back in).
+	LLMStallSeconds int `json:"llm_stall_seconds" toml:"llm_stall_seconds"`
 }
 
 // AgentQueuesConfig holds steering and follow-up message queue settings.
@@ -4794,6 +4805,7 @@ func DefaultConfig() *Config {
 				HeartbeatIntervalSec: 30,
 				MaxIterations:        50,
 				StuckIterationCount:  5,
+				LLMStallSeconds:      1800,
 			},
 			Queues: AgentQueuesConfig{
 				Enabled:         true,

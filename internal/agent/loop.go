@@ -2382,6 +2382,19 @@ func WithPrefetchCallback(callback func(query string, maxItems int)) LoopOption 
 	}
 }
 
+// loopWorkerIDKey carries the loop's watchdog worker id (agentID:convID)
+// in the turn context so deep seams (tool executors) can credit progress.
+type loopWorkerIDKey struct{}
+
+// workerIDFromContext returns the loop's watchdog worker id ("" when the
+// turn ran without registration).
+func workerIDFromContext(ctx context.Context) string {
+	if v, ok := ctx.Value(loopWorkerIDKey{}).(string); ok {
+		return v
+	}
+	return ""
+}
+
 // WithMessageQueue sets the steering/follow-up message queue.
 // When nil (default), queue processing is skipped with no behavior change.
 func WithMessageQueue(q *MessageQueue) LoopOption {
@@ -4453,10 +4466,29 @@ func (l *AgentLoop) RunOnceWithParts(ctx context.Context, userMessage string, pa
 	// The watchdog will cancel the context if the agent loop gets stuck.
 	loopCtx, loopCancel := context.WithCancel(ctx)
 	defer loopCancel()
+	workerID := l.agentID + ":" + conversationID
+	loopCtx = context.WithValue(loopCtx, loopWorkerIDKey{}, workerID)
 	if l.watchdog != nil {
-		workerID := l.agentID + ":" + conversationID
 		l.watchdog.RegisterWorker(workerID, "", conversationID, loopCancel)
 		defer l.watchdog.UnregisterWorker(workerID)
+		// Delegate budget stamp (2026-12-02): a delegated child spawned
+		// with a budget arms per-child PROGRESS guards instead of living
+		// under the blind wall clock — the OPEN-LLM-call stall window
+		// (re-armed by streamed deltas via the delta wrapper below) and
+		// the tool-call runaway budget. Absent stamp (every non-delegate
+		// turn) = legacy lanes, byte-identical.
+		if b := DelegateBudgetFromContext(ctx); b != nil {
+			l.watchdog.SetWorkerBudget(workerID,
+				time.Duration(b.StallSeconds)*time.Second, b.ToolCallBudget)
+		}
+	}
+	// Thinking tier (mechanical leaves ship budget.thinking "low"/"none"):
+	// a per-turn reasoning override on the child loop. Cleared on return
+	// so a pooled child loop never carries the tier into later turns.
+	if b := DelegateBudgetFromContext(ctx); b != nil &&
+		(b.Thinking == llm.ReasoningLow || b.Thinking == llm.ReasoningNone) {
+		l.SetReasoningOverride(&llm.ReasoningConfig{Effort: b.Thinking})
+		defer l.ClearReasoningOverride()
 	}
 
 	// Run the turn producer: the executor branch (dim 3A) routes an
@@ -6411,6 +6443,15 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 		// never fail the LLM call (CT6).
 		voiceDelta := l.voiceDeltaForwarder()
 		streamOnDelta := func(delta string) error {
+			// Stall-clock re-arm: a received delta proves the OPEN LLM
+			// call is still producing tokens, so a long streamed answer
+			// is never mistaken for a provider stall (progress-based
+			// watchdog, 2026-12-02). No-op for unregistered workers.
+			if l.watchdog != nil {
+				if wid := workerIDFromContext(ctx); wid != "" {
+					l.watchdog.NoteLLMProgress(wid)
+				}
+			}
 			streamAccumulated = streamAcc.observe(delta)
 			l.publishStreamDelta(conversationID, iteration, &streamAccumulated)
 			voiceDelta(delta)
@@ -9926,6 +9967,16 @@ func (l *AgentLoop) executeToolCalls(ctx context.Context, toolCalls []llm.ToolCa
 	results := make([]*ExecutionResult, len(toolCalls))
 	if len(toolCalls) == 0 {
 		return results
+	}
+
+	// Budget + stall clock credit (2026-12-02): every announced batch
+	// advances the worker's tool-call count (runaway guard) and re-arms
+	// the tool-stage stall clock (a long sweep that keeps completing
+	// batches is progress, not a hang). No-op for unregistered workers.
+	if l.watchdog != nil {
+		if wid := workerIDFromContext(ctx); wid != "" {
+			l.watchdog.NoteToolBatch(wid, len(toolCalls))
+		}
 	}
 
 	// Leaf 01 (llm-hop-tracing): the hop's trace scope. The trace comes

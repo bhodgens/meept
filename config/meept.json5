@@ -467,6 +467,14 @@
       "heartbeat_interval_sec": 30,
       "max_iterations": 50,
       "stuck_iteration_count": 5,
+      // Delegate stall watchdog (2026-12-02): no-progress window on a
+      // single OPEN LLM call for delegate children that carry a per-child
+      // budget (delegate_task `budget` arg). Progress-based — a streaming
+      // answer re-arms the clock, a silent provider stall aborts after this
+      // window with stop_reason "stalled". Armed children are exempt from
+      // timeout_minutes (wall clock kills live work; silence is the
+      // signal). 0 -> 1800. Negative -> disabled globally.
+      "llm_stall_seconds": 1800,
     },
     // Steering and follow-up message queues
     "queues": {

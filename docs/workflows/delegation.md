@@ -190,6 +190,56 @@ never a silent downgrade to the parent's route.
 - **Route denial is a spawn failure.** A child that would exceed the
   allowlist never starts half-configured.
 
+## Per-child execution budgets and the stall watchdog (2026-12-02)
+
+`delegate_task` accepts an optional `budget` object
+(`{"stall_seconds":N,"tool_calls":N,"wall_minutes":N,"thinking":"low|none"}`).
+It arms PROGRESS-based guards on the child, replacing the blind wall clock
+for that child only. Timing-audit evidence: on 10 plan-implementation
+campaigns (363 h orchestrator wall), 36% of subagent wall sat in silent
+provider stalls over 1 h that no timeout ended, and one leaf looped 16 h /
+3251 terminal calls.
+
+Lanes (enforced by `agent.Watchdog.checkWorkers`, armed via
+`ContextWithDelegateBudget` at Spawn; the child loop registers its worker
+and calls `SetWorkerBudget`):
+
+- **OPEN-LLM-call stall.** The clock arms when the loop enters an LLM call
+  (`UpdateHeartbeat(..., StageThinking)`) and re-arms on every streamed
+  delta (`NoteLLMProgress`). Silence past `stall_seconds` (0 -> config
+  `agent.watchdog.llm_stall_seconds`, default 1800; negative -> disabled
+  for this child) cancels the child with abort reason `llm_stalled`. A
+  long LIVE answer (deltas flowing) never trips it.
+- **Tool-stage stall.** No completed tool batch (`NoteToolBatch` re-arms)
+  for 2x the window while executing -> abort `tool_stalled`. A bounded
+  sweep that keeps finishing batches is progress.
+- **Tool-call budget.** Soft crossing fires ONE observation alert
+  (`AlertBudget`, flag on the worker state, never cancels); the hard cap
+  (2x) cancels with abort reason `budget_exceeded`. Clamped at spawn:
+  `tool_calls` <= 10000, `stall_seconds` <= 24h; negatives ->
+  `tool_calls`/`wall_minutes` refuse the spawn, a negative
+  `stall_seconds` means per-child disable.
+- **Wall budget.** `wall_minutes` is observability ONLY (delegate.status
+  `budget_wall_minutes`): the orchestrator steers at ~1.5x. Nothing
+  cancels on wall time — an armed child is EXEMPT from the legacy
+  `timeout_minutes` elapsed abort; unarmed children keep byte-identical
+  legacy lanes (timeout, max-iterations, heartbeat).
+- **Thinking tier.** `thinking:"low"|"none"` arms a per-turn
+  `llm.ReasoningConfig` override on the child loop
+  (`SetReasoningOverride`, cleared on return) — mechanical leaves spend
+  less reasoning. Other values are ignored.
+
+Settlement: `classifyStopReason` reads the watchdog's recorded abort
+reason via the `SetAbortReasonReader` seam (keyed by the child's
+conversation id, dual-keyed in `recordAbortLocked`) and stamps the C2
+stop reason on the record, the `agent.delegate.result` event,
+`subagent_list_children`, and `delegate.status` (new rows: `stop_reason`,
+`budget_wall_minutes`, live `tool_calls` from `WorkerProgress`).
+`StopReasonStalled` ("stalled") means re-dispatch the missing subset — the
+child died on provider silence, not on its task. The cold-resume path
+re-arms the same budget (carried on the v2 descriptor's additive
+`budget` field).
+
 ## See also
 
 - `internal/agent/AGENTS.md` — delegation runtime contracts

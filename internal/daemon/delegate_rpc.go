@@ -29,8 +29,16 @@ func registerDelegateStatusRPC(c *Components, server *rpc.Server, logger *slog.L
 	var seam rpc.DelegateChildrenSeam
 	if c != nil && c.DelegateManager != nil {
 		dm := c.DelegateManager
+		var progress func(string) (int, bool)
+		if c.Watchdog != nil {
+			wd := c.Watchdog
+			progress = func(convID string) (int, bool) {
+				n, _, ok := wd.WorkerProgress(convID)
+				return n, ok
+			}
+		}
 		seam.Children = func() []rpc.DelegateChildRow {
-			return delegateChildRows(dm.AllChildren())
+			return delegateChildRows(dm.AllChildren(), progress)
 		}
 	}
 
@@ -45,8 +53,11 @@ func registerDelegateStatusRPC(c *Components, server *rpc.Server, logger *slog.L
 
 // delegateChildRows projects child records onto the wire rows (sanitized:
 // result presence only, error text bounded; no seed, no prompt, no result
-// payload).
-func delegateChildRows(records []agent.ChildRecord) []rpc.DelegateChildRow {
+// payload). toolCalls (may be nil) reads the watchdog's live executed-call
+// count for a child's conversation (2026-12-02 stall watchdog
+// observability): the orchestrator audits budget burn on RUNNING children,
+// which is where a runaway loop is still stoppable.
+func delegateChildRows(records []agent.ChildRecord, toolCalls func(conversationID string) (int, bool)) []rpc.DelegateChildRow {
 	rows := make([]rpc.DelegateChildRow, 0, len(records))
 	for _, rec := range records {
 		mode := rec.Mode
@@ -57,11 +68,21 @@ func delegateChildRows(records []agent.ChildRecord) []rpc.DelegateChildRow {
 		if !rec.CreatedAt.IsZero() {
 			createdAt = rec.CreatedAt.Format(time.RFC3339)
 		}
-		rows = append(rows, rpc.NewDelegateChildRow(
+		row := rpc.NewDelegateChildRow(
 			rec.ChildID, rec.AgentID, rec.ParentSessionID,
 			mode, string(rec.State), rec.Model, rec.Provider,
 			createdAt, rec.Result != "", rec.Err,
-		))
+		)
+		row.StopReason = string(rec.StopReason)
+		if rec.Budget != nil {
+			row.BudgetWallMinutes = rec.Budget.WallMinutes
+		}
+		if toolCalls != nil {
+			if n, ok := toolCalls(rec.ConversationID); ok {
+				row.ToolCalls = n
+			}
+		}
+		rows = append(rows, row)
 	}
 	return rows
 }

@@ -27,6 +27,16 @@ const (
 	StopReasonRefusal       StopReason = "refusal"
 	StopReasonMaxIterations StopReason = "max_iterations"
 	StopReasonError         StopReason = "error"
+	// StopReasonStalled: the delegate stall watchdog cancelled the child —
+	// zero progress (no iteration, no streamed delta, no completed tool
+	// batch) for the configured window. Distinct from a user Cancel so the
+	// orchestrator re-dispatches the subset instead of treating it as
+	// intentional (2026-12-02 timing audit: 36% of child wall lost to
+	// silent provider stalls). Carried on agent.delegate.result.
+	StopReasonStalled StopReason = "stalled"
+	// StopReasonBudget: the child hit its hard tool-call cap (2x declared
+	// budget) and was aborted — the runaway-loop guard's terminal signal.
+	StopReasonBudget StopReason = "budget_exceeded"
 )
 
 // TurnStateEvent is the payload published on TopicTurnState whenever an

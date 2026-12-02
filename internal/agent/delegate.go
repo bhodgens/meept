@@ -33,6 +33,16 @@ import (
 // ceiling and floors it at 1, mirroring dsh's depth cap posture.
 const maxDelegateDepth = 4
 
+// Budget clamps (2026-12-02 stall watchdog): a model-supplied budget may
+// request a tighter guard than the daemon default but can never exceed
+// these ceilings — an unbounded "budget" defeats the runaway guard it
+// exists to provide. 10000 tool calls and a 24 h stall window bound any
+// legitimate leaf with room to spare.
+const (
+	maxDelegateToolBudget   = 10000
+	maxDelegateStallSeconds = 24 * 60 * 60
+)
+
 // delegateDepthKey carries the CALLING child's nesting depth in the
 // tool-execution context (set by runChild on the child's own turn context), so
 // a delegated child that itself calls delegate_task threads its depth into the
@@ -54,6 +64,30 @@ func delegateDepthFromContext(ctx context.Context) int {
 // depth, threaded into the child's own turn context so nested spawns chain.
 func contextWithDelegateDepth(ctx context.Context, depth int) context.Context {
 	return context.WithValue(ctx, delegateDepthKey{}, depth)
+}
+
+// delegateBudgetKey carries the SPAWN REQUEST's execution budget into the
+// child's own run context (same pattern as delegateDepthKey): Spawn stamps
+// it on the child ctx, the agent loop reads it at watchdog registration,
+// and arms the per-child stall window + tool-call budget. A context
+// without the stamp (direct RunAgent callers, non-delegate turns) leaves
+// the legacy watchdog posture byte-identical.
+type delegateBudgetKey struct{}
+
+// ContextWithDelegateBudget stamps the child run ctx with its budget.
+func ContextWithDelegateBudget(ctx context.Context, b *DelegateBudget) context.Context {
+	if b == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, delegateBudgetKey{}, b)
+}
+
+// DelegateBudgetFromContext returns the stamped budget (nil when absent).
+func DelegateBudgetFromContext(ctx context.Context) *DelegateBudget {
+	if b, ok := ctx.Value(delegateBudgetKey{}).(*DelegateBudget); ok {
+		return b
+	}
+	return nil
 }
 
 // ChildState is the lifecycle state of a delegated child.
@@ -106,6 +140,12 @@ type ChildDescriptor struct {
 
 	// Label is written by SetDescriptorFactory (B6). Reserved field,
 	// populated by the same wiring seam leaf 06 ships.
+
+	// Budget carries the spawn request's execution budget (v2-additive
+	// field, 2026-12-02 stall watchdog): a cold resume re-arms the same
+	// per-child stall window + tool-call guard. Absent (pre-feature
+	// descriptors) = nil = daemon defaults, byte-identical resume.
+	Budget *DelegateBudget `json:"budget,omitempty"`
 }
 
 // Validate reports whether the descriptor is well-formed and current. Full
@@ -134,6 +174,15 @@ type ChildRecord struct {
 	// refused beyond maxDelegateDepth. Recorded for observability; the
 	// cap itself is enforced at Spawn (delegateDepthKey).
 	Depth int
+	// Budget is the effective per-child execution budget (nil = daemon
+	// defaults only). Carried for delegate.status observability (the
+	// orchestrator's ~1.5x steer heuristic reads WallMinutes; the tool
+	// budget sizes the runaway guard).
+	Budget *DelegateBudget
+	// AbortReason is set at settle time when the watchdog cancelled the
+	// child ("llm_stalled", "tool_stalled", "budget_exceeded"); empty
+	// otherwise. Drives StopReasonStalled / StopReasonBudget classification.
+	AbortReason string
 	// StopReason is classified at SETTLE time, where the typed child error
 	// (e.g. *llm.RefusalError) is still in scope — never by string-matching
 	// the stored Err text. Empty for unsettled/terminal-free states; see
@@ -160,6 +209,35 @@ type ChildOptions struct {
 	ReasoningEffort string
 }
 
+// DelegateBudget is the per-child execution budget stamped at spawn
+// (2026-12-02 timing-efficiency work; plan-tree canon C1-Budgets). It arms
+// the dispatch-layer stall watchdog and the runaway tool-call guard for
+// THIS child only — every non-delegate loop keeps the legacy watchdog
+// posture. Zero/negative fields disable their lane for the child.
+//
+// Rationale (measured on 10 plan-implementation campaigns): 36% of child
+// wall sat in silent provider stalls over 1h that no timeout ended, and
+// one leaf looped 16h / 3251 terminal calls. Progress-based aborts kill
+// the hang without killing live work.
+type DelegateBudget struct {
+	// StallSeconds is the no-progress window on an OPEN LLM call (the
+	// clock re-arms on every streamed delta). 0 = manager default
+	// (daemon-configured, 1800s); negative = lane disabled for this child.
+	StallSeconds int `json:"stall_seconds,omitempty"`
+	// ToolCallBudget is the expected terminal/exec call count. Past it the
+	// watchdog fires ONE observation alert; at 2x it cancels the child with
+	// stop_reason "budget_exceeded". 0 = disabled.
+	ToolCallBudget int `json:"tool_calls,omitempty"`
+	// WallMinutes is the expected p50 finish time. OBSERVABILITY ONLY —
+	// recorded on the child row for the orchestrator's ~1.5x steer
+	// heuristic; nothing cancels on wall duration.
+	WallMinutes int `json:"wall_minutes,omitempty"`
+	// Thinking is the reasoning tier directive: "low" = mechanical leaf
+	// (arm a low-effort per-turn reasoning override for the child),
+	// "none" = explicit disable, "" / "full" = no override (inherit).
+	Thinking string `json:"thinking,omitempty"`
+}
+
 // DelegateRequest is the C1 request shape for spawning a delegated child.
 type DelegateRequest struct {
 	AgentID         string          `json:"agent_id"`
@@ -171,6 +249,9 @@ type DelegateRequest struct {
 	Provider        string          `json:"provider,omitempty"`
 	ReasoningEffort string          `json:"reasoning_effort,omitempty"`
 	Depth           int             `json:"depth,omitempty"` // max nesting, default 1
+	// Budget arms the per-child stall watchdog + runaway tool-call guard
+	// (nil = daemon defaults; see DelegateBudget).
+	Budget *DelegateBudget `json:"budget,omitempty"`
 }
 
 // childWantsForkSeed reports whether the TARGET child agent's own
@@ -266,9 +347,22 @@ type DelegateManager struct {
 	// store is the daemon-owned durable child-descriptor store (B6), set once
 	// via SetStore. When wired, settle() persists each child's descriptor here
 	// (best-effort, never failing the child turn) so an interrupted child can
-	// be cold-resumed after a parent/daemon restart. Optional: nil disables
-	// durable persistence (run-state only).
+	// be cold-resumed after a restart. Optional: nil disables durable
+	// persistence.
 	store session.Store
+
+	// abortReader surfaces the watchdog's recorded abort reason for a
+	// worker id (wired by the daemon to Watchdog.LastAbortReason via
+	// SetAbortReasonReader). Set once at startup like the other seams and
+	// read without the lock. nil = no stall classification (legacy shape).
+	abortReader func(workerID string) (string, bool)
+}
+
+// SetAbortReasonReader installs the watchdog abort-reason seam used at
+// settle time to classify a cancelled child as stalled/budget-exceeded.
+// Nil-guarded; nil keeps StopReason classification byte-identical.
+func (m *DelegateManager) SetAbortReasonReader(f func(workerID string) (string, bool)) {
+	m.abortReader = f
 }
 
 // NewDelegateManager constructs the manager. A nil registry disables child
@@ -453,6 +547,26 @@ func (m *DelegateManager) Spawn(ctx context.Context, req DelegateRequest, parent
 		opts = resolved
 	}
 
+	// Budget: validated + clamped at the spawn boundary (fail-visible,
+	// never silently permissive; same posture as the depth cap). The child
+	// ctx carries it to the loop's watchdog registration.
+	if b := req.Budget; b != nil {
+		if b.ToolCallBudget < 0 || b.WallMinutes < 0 {
+			return DelegateResult{AgentID: req.AgentID, Success: false,
+				Error: "delegate: budget tool_calls/wall_minutes must not be negative"}, nil
+		}
+		if b.ToolCallBudget > maxDelegateToolBudget || b.StallSeconds > maxDelegateStallSeconds {
+			bCopy := *b
+			if bCopy.ToolCallBudget > maxDelegateToolBudget {
+				bCopy.ToolCallBudget = maxDelegateToolBudget
+			}
+			if bCopy.StallSeconds > maxDelegateStallSeconds {
+				bCopy.StallSeconds = maxDelegateStallSeconds
+			}
+			req.Budget = &bCopy
+		}
+	}
+
 	// Validate the spec exists BEFORE any child exists. A nil registry skips
 	// the check (unwired/test registries register children without execution).
 	var childSpec *AgentSpec
@@ -516,6 +630,7 @@ func (m *DelegateManager) Spawn(ctx context.Context, req DelegateRequest, parent
 		Depth:           depth,
 		Context:         req.Context,
 		OutputSchema:    req.OutputSchema,
+		Budget:          req.Budget,
 	}
 	rec.seed = forkSeedMsgs
 
@@ -561,6 +676,11 @@ func (m *DelegateManager) Spawn(ctx context.Context, req DelegateRequest, parent
 	// subagent_interrupt); daemon shutdown terminates children with the
 	// process.
 	childCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	// Budget stamp: the child's own turn context carries the spawn
+	// request's execution budget so the agent loop arms the per-child
+	// stall window + tool-call guard at watchdog registration (and the
+	// thinking tier override). nil budget = no stamp = legacy posture.
+	childCtx = ContextWithDelegateBudget(childCtx, req.Budget)
 	e := &childEntry{rec: rec, settle: make(chan struct{}), cancel: cancel}
 	m.children[childID] = e
 	m.mu.Unlock()
@@ -859,6 +979,31 @@ func (m *DelegateManager) settle(childID string, state ChildState, result, errSt
 // settleWithError is settle with the typed child error in scope, so the
 // stop-reason classification sees the concrete error type (not its string).
 func (m *DelegateManager) settleWithError(childID string, state ChildState, result, errStr string, typedErr error) {
+	// Abort-reason lookup BEFORE taking m.mu (two-map-read hygiene, never
+	// I/O under lock): a watchdog stall/budget cancel unwinds the loop
+	// with a ctx error, and this is where that signal turns into a
+	// classified stop reason. Only FAILED children consult it.
+	abortReason := ""
+	if state == ChildStateFailed && m.abortReader != nil {
+		m.mu.RLock()
+		e0, known := m.children[childID]
+		var cid string
+		if known {
+			cid = e0.rec.ConversationID
+		}
+		m.mu.RUnlock()
+		if known {
+			// Key = the child's conversation id: the loop registers its
+			// watchdog worker with stepID == conversationID, and the
+			// watchdog records aborts under BOTH its worker key and the
+			// step key. The conv id is the exact identity the delegate
+			// knows (l.agentID may be canonicalized away from
+			// rec.AgentID by the registry alias resolution).
+			if r, found := m.abortReader(cid); found {
+				abortReason = r
+			}
+		}
+	}
 	m.mu.Lock()
 	e, ok := m.children[childID]
 	if !ok || e.settled {
@@ -869,7 +1014,8 @@ func (m *DelegateManager) settleWithError(childID string, state ChildState, resu
 	e.rec.State = state
 	e.rec.Result = result
 	e.rec.Err = errStr
-	e.rec.StopReason = classifyStopReason(state, typedErr)
+	e.rec.AbortReason = abortReason
+	e.rec.StopReason = classifyStopReason(state, typedErr, abortReason)
 	rec := e.rec
 	m.mu.Unlock()
 
@@ -900,14 +1046,17 @@ func (m *DelegateManager) settleWithError(childID string, state ChildState, resu
 }
 
 // classifyStopReason maps a settled child state (plus the typed error when
-// one is in scope) to the C2 stop-reason table:
+// one is in scope, plus the watchdog abort reason when the stall/budget
+// lanes cancelled the child) to the C2 stop-reason table:
 //
 //	completed, err==""   -> StopReasonEndTurn
 //	interrupted          -> StopReasonCancelled
+//	failed + watchdog "llm_stalled"/"tool_stalled" -> StopReasonStalled
+//	failed + watchdog "budget_exceeded"            -> StopReasonBudget
 //	failed + *llm.RefusalError -> StopReasonRefusal
 //	failed, otherwise    -> StopReasonError
 //	pending/running      -> "" (unsettled, omitted)
-func classifyStopReason(state ChildState, typedErr error) StopReason {
+func classifyStopReason(state ChildState, typedErr error, abortReason string) StopReason {
 	switch state {
 	case ChildStateCompleted:
 		// completion with a typed error cannot happen (runChild settles
@@ -916,6 +1065,12 @@ func classifyStopReason(state ChildState, typedErr error) StopReason {
 	case ChildStateInterrupted:
 		return StopReasonCancelled
 	case ChildStateFailed:
+		switch abortReason {
+		case "llm_stalled", "tool_stalled":
+			return StopReasonStalled
+		case "budget_exceeded":
+			return StopReasonBudget
+		}
 		if _, ok := errors.AsType[*llm.RefusalError](typedErr); ok {
 			return StopReasonRefusal
 		}
@@ -939,7 +1094,7 @@ func (m *DelegateManager) resultFromRecord(rec ChildRecord) DelegateResult {
 		StopReason: rec.StopReason,
 	}
 	if res.StopReason == "" {
-		res.StopReason = classifyStopReason(rec.State, nil)
+		res.StopReason = classifyStopReason(rec.State, nil, rec.AbortReason)
 	}
 	res.Success = status == string(ChildStateCompleted) && rec.Err == ""
 	return res
