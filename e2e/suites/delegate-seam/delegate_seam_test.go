@@ -491,3 +491,97 @@ func tail(s string, n int) string {
 	}
 	return "..." + s[len(s)-n:]
 }
+
+// TestT9_DelegateStallWatchdog (2026-12-02 timing-efficiency work): a
+// delegated child spawned with a per-child budget runs under the
+// no-progress stall watchdog. The child's scripted LLM answer is held
+// silent for 120s while the scratch daemon's stall window is 5s: the
+// watchdog must cancel the child (NOT wait for the wall timeout), the
+// settle path must classify stop_reason "stalled", and delegate.status
+// must surface the classified row + the carried wall budget. This is the
+// provider-stall shape that cost 36% of subagent wall in the audit.
+func TestT9_DelegateStallWatchdog(t *testing.T) {
+	s := harness.Start(t,
+		// Fast watchdog ticks + a 5s no-progress window.
+		harness.WithConfigOverlay(map[string]any{
+			"agent.watchdog.llm_stall_seconds":      5,
+			"agent.watchdog.heartbeat_interval_sec": 1,
+		}),
+		harness.WithPreBootHook(func(st *harness.Stack) error {
+			for _, agentName := range []string{"chat", "coder", "committer"} {
+				spec := filepath.Join(st.MeeptHome, "agents", agentName, "AGENT.md")
+				data, err := os.ReadFile(spec)
+				if err != nil {
+					return err
+				}
+				patched := strings.Replace(string(data),
+					"additional_tools:\n",
+					"additional_tools:\n  - subagent_list_children\n", 1)
+				patched = strings.Replace(patched, "can_delegate: false", "can_delegate: true", 1)
+				if patched == string(data) {
+					return errors.New(agentName + " AGENT.md has no additional_tools block / can_delegate:false to patch")
+				}
+				if err := os.WriteFile(spec, []byte(patched), 0o644); err != nil {
+					return err
+				}
+			}
+			return nil
+		}),
+	)
+	s.Fake.SetClassifierOutput(`{"intent":"chat","confidence":0.95,"reasoning":"pinned chat for delegate-seam stall"}`)
+	s.RegisterProject(t, "stall-e2e")
+	sessionID := s.CreateSession(t, "stall-test", s.ProjectDir)
+
+	// The child's answer never arrives inside the stall window: a silent
+	// 120s hold is exactly the provider-stall shape.
+	s.Fake.Script(harness.And(
+		harness.IsExecutorRequest(),
+		harness.SystemPromptContains("Code Specialist"),
+		harness.LastUserMessageContains("STALL-CHILD"),
+	), harness.DelayedTextResponse("STALLED-TOO-LATE", 120*time.Second))
+
+	s.Fake.EnqueueToolCalls(harness.ToolCall{Name: "delegate_task",
+		Arguments: `{"agent_id":"coder","message":"STALL-CHILD hold test","budget":{"stall_seconds":5,"tool_calls":50,"wall_minutes":25}}`})
+	s.Fake.SetPostToolText(`delegate_task child_id delegate-e2e-stall (running); reporting raw result verbatim.`)
+	reply := s.ChatTurn(t, sessionID,
+		`Use delegate_task to spawn one coder child with goal "STALL-CHILD hold test" and budget {"stall_seconds":5,"tool_calls":50,"wall_minutes":25}. Report the raw tool result verbatim.`,
+		5*time.Minute)
+	if strings.Contains(strings.ToLower(reply), "unknown tool") {
+		t.Fatalf("delegate_task not registered: %s", reply)
+	}
+
+	// Poll delegate.status: the child must reach failed+stalled WITHOUT the
+	// 120s hold ending and WITHOUT a generic error classification.
+	rpc := harness.DialRPC(t, s.SocketPath)
+	deadline := time.Now().Add(60 * time.Second)
+	var last any
+	for time.Now().Before(deadline) {
+		last = rpc.Call("delegate.status", map[string]any{"query": "coder"})
+		state, stop := stallChildRow(last)
+		if state == "failed" && stop == "stalled" {
+			return // PASS: watchdog cancelled + classified on the wire
+		}
+		if state == "completed" || state == "interrupted" {
+			t.Fatalf("child settled state=%s — the stall watchdog mis-classified: %v", state, last)
+		}
+		time.Sleep(2 * time.Second)
+	}
+	t.Fatalf("no stalled child row within 60s. last delegate.status: %v\nlog tail:\n%s", last, s.Daemon.LogTail())
+}
+
+// stallChildRow digs the (state, stop_reason) pair for the stalled-goal
+// child out of a delegate.status RPC reply map. ok=false shape: ("","").
+func stallChildRow(reply any) (string, string) {
+	res, _ := reply.(map[string]any)
+	out, _ := res["result"].(map[string]any)
+	kids, _ := out["children"].([]any)
+	for _, k := range kids {
+		row, _ := k.(map[string]any)
+		if row["budget_wall_minutes"] == float64(25) {
+			state, _ := row["state"].(string)
+			stop, _ := row["stop_reason"].(string)
+			return state, stop
+		}
+	}
+	return "", ""
+}

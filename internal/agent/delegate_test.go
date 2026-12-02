@@ -164,3 +164,121 @@ func TestDelegateManager_JoinBoundedWait(t *testing.T) {
 		t.Error("Join past its timeout returned nil error, want a deadline error")
 	}
 }
+
+// --- per-child execution budget + stall stop-reason (2026-12-02) ------
+
+func TestDelegate_SpawnBudgetValidationAndClamp(t *testing.T) {
+	mgr := NewDelegateManager(nil, func(string, any) {}, func(string) error { return nil })
+
+	// Negative tool_calls / wall_minutes: visible failure, no child.
+	res, err := mgr.Spawn(context.Background(), DelegateRequest{
+		AgentID: "worker", Message: "x",
+		Budget: &DelegateBudget{ToolCallBudget: -5},
+	}, "sess-1")
+	if err != nil {
+		t.Fatalf("Spawn: %v", err)
+	}
+	if res.Success {
+		t.Error("negative budget must fail the spawn visibly")
+	}
+	if _, ok := mgr.Lookup(res.ChildID); ok && res.ChildID != "" {
+		t.Error("failed spawn must not register a child")
+	}
+
+	// Oversized budget: clamped to the ceilings, child spawns.
+	res, err = mgr.Spawn(context.Background(), DelegateRequest{
+		AgentID: "worker", Message: "x",
+		Budget: &DelegateBudget{ToolCallBudget: 999999, StallSeconds: 999999, WallMinutes: 15},
+	}, "sess-1")
+	if err != nil || !res.Success {
+		t.Fatalf("Spawn clamped = %+v err %v", res, err)
+	}
+	rec, ok := mgr.Lookup(res.ChildID)
+	if !ok {
+		t.Fatal("child missing")
+	}
+	if rec.Budget == nil || rec.Budget.ToolCallBudget != maxDelegateToolBudget ||
+		rec.Budget.StallSeconds != maxDelegateStallSeconds {
+		t.Errorf("budget not clamped: %+v", rec.Budget)
+	}
+	if rec.Budget.WallMinutes != 15 {
+		t.Errorf("WallMinutes = %d, want 15", rec.Budget.WallMinutes)
+	}
+}
+
+func TestDelegate_BudgetContextRoundTrip(t *testing.T) {
+	b := &DelegateBudget{StallSeconds: 120, ToolCallBudget: 50}
+	ctx := ContextWithDelegateBudget(context.Background(), b)
+	got := DelegateBudgetFromContext(ctx)
+	if got == nil || *got != *b {
+		t.Errorf("round trip = %+v, want %+v", got, b)
+	}
+	if DelegateBudgetFromContext(context.Background()) != nil {
+		t.Error("unstamped context must read nil (legacy posture)")
+	}
+	// nil stamp is a no-op (byte-identical context).
+	if v := ContextWithDelegateBudget(context.Background(), nil); v.Value(delegateBudgetKey{}) != nil {
+		t.Error("nil budget must not stamp")
+	}
+}
+
+func TestDelegate_SettleStallStopReason(t *testing.T) {
+	for _, tc := range []struct {
+		abort string
+		want  StopReason
+	}{
+		{"llm_stalled", StopReasonStalled},
+		{"tool_stalled", StopReasonStalled},
+		{"budget_exceeded", StopReasonBudget},
+		{"", StopReasonError},
+	} {
+		mgr := NewDelegateManager(nil, func(string, any) {}, func(string) error { return nil })
+		res, err := mgr.Spawn(context.Background(), DelegateRequest{
+			AgentID: "worker", Message: "x",
+		}, "sess-1")
+		if err != nil || !res.Success {
+			t.Fatalf("Spawn: %+v %v", res, err)
+		}
+		rec, _ := mgr.Lookup(res.ChildID)
+		conv := rec.ConversationID
+		abort := tc.abort
+		mgr.SetAbortReasonReader(func(id string) (string, bool) {
+			if abort != "" && id == conv {
+				return abort, true
+			}
+			return "", false
+		})
+		mgr.SettleForTest(res.ChildID, ChildStateFailed, "", "context canceled")
+		settled, _ := mgr.Lookup(res.ChildID)
+		if settled.StopReason != tc.want {
+			t.Errorf("abort %q -> stop_reason %q, want %q", abort, settled.StopReason, tc.want)
+		}
+		if settled.AbortReason != tc.abort {
+			t.Errorf("AbortReason = %q, want %q", settled.AbortReason, tc.abort)
+		}
+	}
+}
+
+func TestDelegate_ResultCarriesStalledReason(t *testing.T) {
+	mgr := NewDelegateManager(nil, func(string, any) {}, func(string) error { return nil })
+	res, _ := mgr.Spawn(context.Background(), DelegateRequest{AgentID: "worker", Message: "x"}, "s")
+	rec, _ := mgr.Lookup(res.ChildID)
+	conv := rec.ConversationID
+	mgr.SetAbortReasonReader(func(id string) (string, bool) {
+		if id == conv {
+			return "llm_stalled", true
+		}
+		return "", false
+	})
+	mgr.SettleForTest(res.ChildID, ChildStateFailed, "", "context canceled")
+	out, err := mgr.Join(context.Background(), "s", res.ChildID, time.Second)
+	if err != nil {
+		t.Fatalf("Join: %v", err)
+	}
+	if out.StopReason != StopReasonStalled {
+		t.Errorf("result stop_reason = %q, want stalled", out.StopReason)
+	}
+	if out.Success {
+		t.Error("a stalled child is not a success")
+	}
+}

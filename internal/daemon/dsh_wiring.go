@@ -306,6 +306,15 @@ func wireDelegateProvider(c *Components, cfg *config.Config, msgBus *bus.Message
 
 	dm := agent.NewDelegateManager(c.AgentRegistry, delegateBusPublisher(msgBus, logger), nil)
 	dm.SetRouteResolver(delegateRouteResolver(cfg, c.LLMResolver, logger))
+	// Stall watchdog settle seam (2026-12-02): when the watchdog cancels a
+	// budget-armed child (no-progress LLM stall / tool-stage stall /
+	// hard tool-cap), settle-time classification reads the recorded abort
+	// reason and stamps stop_reason "stalled"/"budget_exceeded" on the
+	// agent.delegate.result event instead of a generic error. Nil-safe:
+	// unwired watchdogs keep the legacy classification.
+	if c.Watchdog != nil {
+		dm.SetAbortReasonReader(c.Watchdog.LastAbortReason)
+	}
 	// C10: enforce the resolved route at EXECUTION — the child's first LLM
 	// call runs the allowlist-gated route (one-shot ApplyRequestModel) rather
 	// than silently falling through to the child spec's own model pin.

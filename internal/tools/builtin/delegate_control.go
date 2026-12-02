@@ -98,12 +98,16 @@ func (c *DelegateController) resolveCallerSession(ctx context.Context) string {
 
 // childView is the sanitized projection subagent_list_children returns for a
 // child — never the internal ChildRecord (no descriptor dump, no seed).
+// StopReason (additive, 2026-12-02) lets the orchestrator distinguish a
+// watchdog-stalled child ("stalled" -> re-dispatch the subset) from a
+// cancelled or genuinely failed one without reading the error text.
 type childView struct {
-	ChildID string `json:"child_id"`
-	AgentID string `json:"agent_id"`
-	Mode    string `json:"mode"`
-	State   string `json:"state"`
-	Model   string `json:"model"`
+	ChildID    string `json:"child_id"`
+	AgentID    string `json:"agent_id"`
+	Mode       string `json:"mode"`
+	State      string `json:"state"`
+	Model      string `json:"model"`
+	StopReason string `json:"stop_reason,omitempty"`
 }
 
 // SendMessage delivers a message to a delegated child. A running child is
@@ -244,11 +248,12 @@ func (c *DelegateController) ListChildren(ctx context.Context, parentSessionID s
 	views := []childView{}
 	for _, rec := range c.mgr.Children(parent) {
 		views = append(views, childView{
-			ChildID: rec.ChildID,
-			AgentID: rec.AgentID,
-			Mode:    rec.Mode,
-			State:   string(rec.State),
-			Model:   rec.Model,
+			ChildID:    rec.ChildID,
+			AgentID:    rec.AgentID,
+			Mode:       rec.Mode,
+			State:      string(rec.State),
+			Model:      rec.Model,
+			StopReason: string(rec.StopReason),
 		})
 	}
 	return map[string]any{"children": views}, nil
@@ -366,7 +371,7 @@ func (t *SubagentListChildrenTool) Name() string     { return "subagent_list_chi
 func (t *SubagentListChildrenTool) Category() string { return "delegation" }
 
 func (t *SubagentListChildrenTool) Description() string {
-	return "List the delegated child subagents of the current session (child_id, agent_id, mode, state, model). " +
+	return "List the delegated child subagents of the current session (child_id, agent_id, mode, state, model, stop_reason). " +
 		"Scope to another parent with parent_session_id."
 }
 

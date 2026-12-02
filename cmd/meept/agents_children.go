@@ -54,15 +54,18 @@ func newAgentsChildrenCmd() *cobra.Command {
 // agentChildStatusRow mirrors the delegate.status row shape (the frozen
 // rpc.DelegateChildRow wire contract).
 type agentChildStatusRow struct {
-	ChildID         string `json:"child_id"`
-	AgentID         string `json:"agent_id"`
-	ParentSessionID string `json:"parent_session_id"`
-	Mode            string `json:"mode"`
-	State           string `json:"state"`
-	Model           string `json:"model"`
-	CreatedAt       string `json:"created_at_rfc3339,omitempty"`
-	HasResult       bool   `json:"has_result"`
-	Error           string `json:"error,omitempty"`
+	ChildID           string `json:"child_id"`
+	AgentID           string `json:"agent_id"`
+	ParentSessionID   string `json:"parent_session_id"`
+	Mode              string `json:"mode"`
+	State             string `json:"state"`
+	Model             string `json:"model"`
+	CreatedAt         string `json:"created_at_rfc3339,omitempty"`
+	HasResult         bool   `json:"has_result"`
+	Error             string `json:"error,omitempty"`
+	StopReason        string `json:"stop_reason,omitempty"`
+	BudgetWallMinutes int    `json:"budget_wall_minutes,omitempty"`
+	ToolCalls         int    `json:"tool_calls,omitempty"`
 }
 
 // agentChildrenTable renders the children table (unit-tested formatter —
@@ -73,7 +76,7 @@ func agentChildrenTable(rows []agentChildStatusRow) string {
 	}
 	var b strings.Builder
 	w := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(w, "CHILD\tAGENT\tSESSION\tMODE\tSTATE\tMODEL\tRESULT")
+	fmt.Fprintln(w, "CHILD	AGENT	SESSION	MODE	STATE	STOP	TOOL CALLS	MODEL	RESULT")
 	for _, r := range rows {
 		mode := r.Mode
 		if mode == "" {
@@ -83,8 +86,16 @@ func agentChildrenTable(rows []agentChildStatusRow) string {
 		if r.HasResult {
 			result = "yes"
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
-			r.ChildID, r.AgentID, r.ParentSessionID, mode, r.State, r.Model, result)
+		toolCalls := "-"
+		if r.ToolCalls > 0 {
+			toolCalls = fmt.Sprintf("%d", r.ToolCalls)
+		}
+		stop := r.StopReason
+		if stop == "" {
+			stop = "-"
+		}
+		fmt.Fprintf(w, "%s	%s	%s	%s	%s	%s	%s	%s	%s\n",
+			r.ChildID, r.AgentID, r.ParentSessionID, mode, r.State, stop, toolCalls, r.Model, result)
 	}
 	//nolint:errcheck // strings.Builder writes never fail
 	w.Flush()
