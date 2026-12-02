@@ -320,3 +320,79 @@ func containsString(hay []string, needle string) bool {
 	}
 	return false
 }
+
+// TestTalkLoopOpeningUncertainKeepsLatch pins the 2026-12-02 widening of
+// CP3: an UNCLASSIFIABLE first final (greeting/noise -> AnswerUncertain)
+// must NOT spend the branch opportunity - it runs the live turn and a
+// LATER classifiable final may still branch. A classified attempt (a
+// supervisor denial here) DOES spend the latch, so the branch never
+// retries behind a live turn (no double-speak).
+func TestTalkLoopOpeningUncertainKeepsLatch(t *testing.T) {
+	sink := &recordSink{}
+	sup := &cannedSupervisor{}
+	turns := &cannedTurns{reply: "Sure, what can I help with?"}
+	rows := &openingGateRows{}
+	// "hello there" -> uncertain, "yes" -> AnswerYes.
+	classify := func(text string) string {
+		if text == "hello there" {
+			return AnswerUncertain
+		}
+		return AnswerYes
+	}
+	loop := newOpeningGateLoop(t, sink, sup, turns, openingGateConfig(), classify, rows)
+	cancel, done := runLoop(t, loop, "cc-opening-latch")
+	defer func() { cancel(); <-done }()
+
+	last := true
+	loop.frames <- Frame{CallID: "cc-opening-latch", Event: EventPrompt, Text: "hello there", Last: &last}
+
+	// Uncertain first final: the live turn ran (its reply arrived) and NO
+	// fallback-pool line was spoken.
+	waitFor(t, 3*time.Second, "live turn for uncertain final", func() bool {
+		for _, text := range openingGateSayTexts(sink) {
+			if text == "Sure, what can I help with?" {
+				return true
+			}
+		}
+		return false
+	})
+	for _, text := range openingGateSayTexts(sink) {
+		if text == "Thanks for calling." || text == "Yes, this is Ava." {
+			t.Fatalf("uncertain first final spoke an opening line: %q", text)
+		}
+	}
+
+	// Second, classifiable final: the branch is STILL open and speaks the
+	// yes-pool line instead of another turn.
+	loop.frames <- Frame{CallID: "cc-opening-latch", Event: EventPrompt, Text: "yes", Last: &last}
+	waitFor(t, 3*time.Second, "branch say on the second final", func() bool {
+		for _, text := range openingGateSayTexts(sink) {
+			if text == "Yes, this is Ava." {
+				return true
+			}
+		}
+		return false
+	})
+
+	// Third final: latch now spent - a fresh live turn, never a second
+	// branch line.
+	turns.reply = "Second answer."
+	loop.frames <- Frame{CallID: "cc-opening-latch", Event: EventPrompt, Text: "yes again", Last: &last}
+	waitFor(t, 3*time.Second, "live turn after latch spent", func() bool {
+		for _, text := range openingGateSayTexts(sink) {
+			if text == "Second answer." {
+				return true
+			}
+		}
+		return false
+	})
+	branchSays := 0
+	for _, text := range openingGateSayTexts(sink) {
+		if text == "Yes, this is Ava." {
+			branchSays++
+		}
+	}
+	if branchSays != 1 {
+		t.Fatalf("branch line spoken %d times, want exactly 1 (latch must stay spent)", branchSays)
+	}
+}

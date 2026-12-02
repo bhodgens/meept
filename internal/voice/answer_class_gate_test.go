@@ -78,3 +78,22 @@ func TestClassifyTable(t *testing.T) {
 		t.Error("Classify fell through to \"\": CP4 says unplaceable input returns AnswerUncertain")
 	}
 }
+
+// TestClassifyLivePickupAffirmations widens the v1 table with the shapes
+// observed dropping to uncertain on a real call (2026-12-02 live check):
+// answering "is this X?" with a bare pickup word is THE common yes.
+func TestClassifyLivePickupAffirmations(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"Here.", AnswerYes},
+		{"here", AnswerYes},
+		{"Yeah, I'm here.", AnswerYes},
+		{"Still here", AnswerYes},
+		{"that's me", AnswerYes},
+		{"yes but not today", AnswerNo}, // negation still precedes affirmation
+	}
+	for _, c := range cases {
+		if got := Classify(c.in); got != c.want {
+			t.Errorf("Classify(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}

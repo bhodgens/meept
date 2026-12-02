@@ -1388,9 +1388,23 @@ func (t *TalkLoop) speakOpeningLine(ctx context.Context, ccid, text string) bool
 		return false
 	}
 	class := t.deps.ClassifyAnswer(text)
-	if class == "" {
+	// "" (classifier disabled/never ran) AND AnswerUncertain (the caller's
+	// first words were not a placeable answer - a hello, a noise, an
+	// unrelated question) are both NO CLASS: run the live turn and keep the
+	// branch opportunity open for a later final. Before 2026-12-02 the
+	// uncertain verdict consumed the latch and spoke the generic fallback
+	// line mid-conversation (live-verified regression: the caller's first
+	// "here." got the opener, and the real yes/no answer then waited on a
+	// full LLM turn). A class NAMED but unservable (empty pool after
+	// fallback, denial, send failure) still consumes below, so a denial
+	// never re-tries the branch on every final.
+	if class == "" || class == AnswerUncertain {
 		return false
 	}
+	// Attempted with a real class: consume the opportunity regardless of
+	// whether this call ends up speaking (pool miss / denial / send error
+	// fall through to the live turn below).
+	t.firstFinalSeen = true
 	pool := t.cfg.OpeningLines[class]
 	if len(pool) == 0 {
 		pool = t.cfg.OpeningLines[""]
@@ -1745,14 +1759,15 @@ func (t *TalkLoop) Run(ctx context.Context, call Instance) error {
 	// phase end — carried through a link park so stt_final measures the
 	// true speech-end -> dispatch gap even for a delayed turn.
 	dispatchPrompt := func(text string, speechEnd time.Time) {
-		// Opening branch latch (CP3): the cached opening line answers at
-		// most the FIRST final of a call. The latch is consumed by every
-		// dispatched final - branch or not - so a denied or absent line
-		// can never let a LATER final branch and double-speak. An
-		// echo-dropped prompt never reaches here, so room echo does not
-		// spend the latch.
+		// Opening branch latch (CP3, widened 2026-12-02): the cached
+		// opening line answers the first CLASSIFIABLE final of a call.
+		// Uncertain finals (greetings, noise, unrelated chatter) do NOT
+		// consume the latch - see speakOpeningLine. A classified attempt
+		// consumes it even on a miss or denial, so the branch never
+		// retries per final and can never double-speak behind a live
+		// turn. An echo-dropped prompt never reaches here, so room echo
+		// does not spend the latch.
 		firstFinal := !t.firstFinalSeen
-		t.firstFinalSeen = true
 		// Farewell rule (R5, plan 20261113-filler-clips leaf 04): a
 		// whole-utterance bye never starts an LLM turn — the loop
 		// speaks one farewell-lane line as a FINAL (last:true) say

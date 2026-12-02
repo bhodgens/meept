@@ -94,6 +94,16 @@ var (
 		"speaking",
 		"this is he",
 		"this is she",
+		// 2026-12-02 live-verification widening: answering "is this
+		// X?" with a bare "here" / "I'm here" is THE most common
+		// affirmative on a phone pickup, and the narrow v1 set
+		// classified it uncertain (observed live).
+		"here",
+		"im here",
+		"still here",
+		"present",
+		"thats me",
+		"its me",
 	)
 )
 
