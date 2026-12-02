@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 
 	"github.com/caimlas/meept/internal/voicechild"
@@ -29,14 +30,24 @@ const (
 	// rumbleDefaultModel is kept for config compatibility; it is not sent
 	// on the wire by the native streaming endpoint.
 	rumbleDefaultModel = "Reson8/Rumble-2-Flash"
+	// rumbleDialAttempts caps the in-run dial retry chain. It mirrors the
+	// pipeline's open-retry posture (sttOpenAttempts) because a Stream
+	// error return is invisible here: the retry must happen where the
+	// dial happens.
+	rumbleDialAttempts = 3
+	// rumbleDialRetryDelay is the capped backoff between dial attempts.
+	// It honours ctx cancellation via a select, never a bare sleep.
+	rumbleDialRetryDelay = 500 * time.Millisecond
 )
 
 // ErrMissingRumbleBaseURL is a constructor error: a BaseURL is required
 // because Rumble STT talks to a locally-hosted server (no cloud default).
 var ErrMissingRumbleBaseURL = errors.New("voicechild/providers: missing Rumble base URL for call")
 
-// ErrRumbleDial is returned when the native streaming WebSocket cannot be
-// opened for a call.
+// ErrRumbleDial wraps the last dial error in the permanent-failure log
+// emitted by run(). The dial itself never returns an error to the Stream
+// caller (Stream returns before any dial); the sentinel exists so the
+// permanent-failure record is greppable and errors.Is-checkable in logs.
 var ErrRumbleDial = errors.New("voicechild/providers: rumble stt dial failed")
 
 // rumbleDialer opens the keyless native-streaming WebSocket. A package var so
@@ -112,16 +123,17 @@ func (s *RumbleSTT) unregisterFlush(ch chan struct{}) {
 	s.mu.Unlock()
 }
 
-// Stream opens one native streaming WebSocket and returns a buffered channel
-// carrying partial/final transcripts until the server's end event, a read
-// error, or context cancellation. Dial failures are returned to the caller;
-// mid-stream failures are fail-soft (the channel simply closes).
+// Stream arms one native streaming WebSocket session and returns a buffered
+// channel carrying partial/final transcripts until the server's end event, a
+// read error, or context cancellation. The WS dial is LAZY: nothing connects
+// until the first PCM chunk arrives (or pcm closes, or ctx is cancelled).
+// Dial failures are never returned to the caller — run() retries up to
+// rumbleDialAttempts times with capped ctx-honoring backoff and, on permanent
+// failure, logs an error and closes the channel (fail-soft: mid-stream
+// failures behave the same way). Residual: the server's 15 s silence window
+// runs from the first forwarded chunk, so leading silence in the source
+// counts against it.
 func (s *RumbleSTT) Stream(ctx context.Context, pcm <-chan []byte) (<-chan voicechild.Transcript, error) {
-	// Lazy dial (issue #212): the WS is opened on the FIRST mic chunk,
-	// not at Stream time. The server closes the WS after its 15 s
-	// silence window, and a file-mode call starts with the greeting +
-	// nudges playing for tens of seconds before any mic audio — an
-	// eager dial would be dead before the user speaks.
 	slog.Info("rumble stt stream armed", "base_url", s.cfg.BaseURL, "model", s.cfg.Model, "sample_rate", s.cfg.SampleRate)
 	out := make(chan voicechild.Transcript, 16)
 	go s.run(ctx, pcm, out)
@@ -131,9 +143,59 @@ func (s *RumbleSTT) Stream(ctx context.Context, pcm <-chan []byte) (<-chan voice
 // run owns the stream lifetime. The reader loop (this goroutine) is the sole
 // owner of out's close; the pump goroutine is the sole WS writer.
 func (s *RumbleSTT) run(ctx context.Context, pcm <-chan []byte, out chan<- voicechild.Transcript) {
-	sess, err := s.dial(ctx, s.cfg.BaseURL, rumbleNativeStreamPath, wsHeader{})
-	if err != nil {
-		slog.Error("rumble stt dial failed", "error", err)
+	// Lazy dial: wait for the first forwarded signal BEFORE the first
+	// s.dial. The server closes the WS after its 15 s silence window, and
+	// a file-mode call starts with the greeting + nudges playing for tens
+	// of seconds before any mic audio — an eager dial would be dead
+	// before the user speaks. pcm closing with zero chunks also triggers
+	// the dial: the pump then sends the flush frame that yields the
+	// server's end event.
+	var firstChunk []byte
+	select {
+	case chunk, ok := <-pcm:
+		if ok {
+			firstChunk = chunk
+		}
+	case <-ctx.Done():
+		return
+	}
+
+	// Bounded dial retry chain, local to run(): Stream never returns a
+	// dial error, so the pipeline's open-retry path cannot see one. The
+	// posture mirrors the pipeline (capped attempts, ctx-honoring
+	// backoff) without importing pipeline internals.
+	var sess wsSession
+	var lastErr error
+	for attempt := 1; attempt <= rumbleDialAttempts; attempt++ {
+		if ctx.Err() != nil {
+			close(out)
+			return
+		}
+		sess, lastErr = s.dial(ctx, s.cfg.BaseURL, rumbleNativeStreamPath, wsHeader{})
+		if lastErr == nil {
+			break
+		}
+		if attempt == rumbleDialAttempts {
+			break
+		}
+		slog.Warn("rumble stt dial failed; retrying",
+			"error", lastErr, "attempt", attempt, "max_attempts", rumbleDialAttempts)
+		timer := time.NewTimer(rumbleDialRetryDelay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+		case <-timer.C:
+		}
+	}
+	if sess == nil {
+		if ctx.Err() != nil {
+			// Cancelled mid-retry-chain: not a deaf call, just teardown.
+			close(out)
+			return
+		}
+		err := fmt.Errorf("%w: %v (attempts=%d)", ErrRumbleDial, lastErr, rumbleDialAttempts)
+		slog.Error("rumble stt dial failed permanently; call is deaf", "error", err)
+		close(out) // fail-soft: out closing is the only failure signal
 		return
 	}
 	defer close(out) // single owner
@@ -145,6 +207,13 @@ func (s *RumbleSTT) run(ctx context.Context, pcm <-chan []byte, out chan<- voice
 	flushCh := make(chan struct{}, 1)
 	s.registerFlush(flushCh)
 	defer s.unregisterFlush(flushCh)
+
+	// Forward the chunk that triggered the dial (the pump never saw it).
+	if len(firstChunk) > 0 {
+		if werr := sess.Write(readCtx, 2, firstChunk); werr != nil {
+			return // fail-soft: no final, out closes via defer
+		}
+	}
 
 	// Sole writer. Forwards PCM chunks unchanged as binary frames and emits
 	// one empty binary flush frame on pcm close or a FlushNow kick.
