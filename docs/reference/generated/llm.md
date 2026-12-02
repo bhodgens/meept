@@ -732,7 +732,9 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(r \*Resolver\) ResolveRef\(ref string\) \*ModelConfig](<#Resolver.ResolveRef>)
   - [func \(r \*Resolver\) ResolveShadow\(ctx context.Context, req ShadowRequest\) \(\*ShadowDecision, error\)](<#Resolver.ResolveShadow>)
   - [func \(r \*Resolver\) ResolveSpillway\(ctx context.Context, groups \[\]string, fc \*FilterCtx\) \(\*ModelConfig, string, error\)](<#Resolver.ResolveSpillway>)
+  - [func \(r \*Resolver\) RestoreProviderBaseURLs\(providerID string\) int](<#Resolver.RestoreProviderBaseURLs>)
   - [func \(r \*Resolver\) RewriteProviderBaseURL\(providerID, newBaseURL string\) int](<#Resolver.RewriteProviderBaseURL>)
+  - [func \(r \*Resolver\) RewriteProviderBaseURLForSwap\(providerID, proxyBase string\) int](<#Resolver.RewriteProviderBaseURLForSwap>)
   - [func \(r \*Resolver\) RotateToNextModel\(aliasName string\) \(\*ModelConfig, error\)](<#Resolver.RotateToNextModel>)
   - [func \(r \*Resolver\) RunSelectionFiltersForGate\(c \*Candidate, fc \*FilterCtx, filters \[\]Filter\) \(Verdict, string\)](<#Resolver.RunSelectionFiltersForGate>)
   - [func \(r \*Resolver\) SessionEndpoints\(\) map\[string\]string](<#Resolver.SessionEndpoints>)
@@ -8031,12 +8033,26 @@ ResolveShadow runs the full selection pipeline \(health filters, sticky simulati
 
 ResolveSpillway selects the cheapest capable alias across the given groups, in group order: groups=\["free"\] then, after exhaustion/failure, \["paid","premium"\] implements free\-first\-then\-paid. For each group the eligible aliases are those whose PriceGroup is in groups AND whose member models all pass runSelectionFilters \(posture \+ quality \+ admission, the same chain the live path uses\) for this request's FilterCtx. Eligible aliases sort by the frozen key \(cost asc, quality desc; epsilon\-compare on cost\). Returns the chosen config, the alias name that produced it, and an error. Read\-only: no rotation cursor, no pin, no block map, no health field is touched.
 
+<a name="Resolver.RestoreProviderBaseURLs"></a>
+### func \(\*Resolver\) RestoreProviderBaseURLs
+
+	func (r *Resolver) RestoreProviderBaseURLs(providerID string) int
+
+RestoreProviderBaseURLs reverts every rewritten resolver model config of providerID back to its ORIGINAL \(pre\-rewrite\) dial target. Returns the number of model configs restored. Identities never rewritten keep their current baseURL byte\-identically \(nothing to restore\). Safe after ANY number of enable/disable cycles: each pass re\-reads the ORIGINAL memory, never the possibly\-rewritten live value.
+
 <a name="Resolver.RewriteProviderBaseURL"></a>
 ### func \(\*Resolver\) RewriteProviderBaseURL
 
 	func (r *Resolver) RewriteProviderBaseURL(providerID, newBaseURL string) int
 
 RewriteProviderBaseURL rewrites the baseURL of every registered model belonging to providerID \(bughunt 2026\-11\-30 H13, llama\-swap mode\): the llama\-swap proxy spawns the provider's model and serves it on the proxy port, so the resolver's model configs \- what the client pool, the alias rotation and the dispatch feeds actually dial \- must point at the proxy base. Returns the number of model configs rewritten. Unroutable providers never reach this \(the caller filters with llamaswap.Routable\). Routed identity \(ProviderID/CatalogRef\) is untouched; only BaseURL moves.
+
+<a name="Resolver.RewriteProviderBaseURLForSwap"></a>
+### func \(\*Resolver\) RewriteProviderBaseURLForSwap
+
+	func (r *Resolver) RewriteProviderBaseURLForSwap(providerID, proxyBase string) int
+
+RewriteProviderBaseURLForSwap re\-points every resolver model config of providerID at proxyBase, remembering the ORIGINAL dial target at first rewrite. IDEMPOTENT: a model config already carrying proxyBase is re\-resolved from its recorded ORIGINAL before being rewritten, so N consecutive enabled passes leave exactly the boot\-enable state \(no double\-proxy hop\). Returns the number of model configs rewritten \(RewriteProviderBaseURL's contract, unchanged\).
 
 <a name="Resolver.RotateToNextModel"></a>
 ### func \(\*Resolver\) RotateToNextModel
