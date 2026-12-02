@@ -1,80 +1,56 @@
 # Next Steps
 
-State as of 2026-11-06. Main is stable and green; the active campaign is the
-parked **dsh-convergence** tree (`docs/plans/20261102-dsh-convergence/`,
-branch `plan/dsh-convergence`, live worktree `.hermes/worktrees/dsh-conv2`).
-The branch carries 15 commits ahead of main: session-storage branch 03 is
-COMPLETE (S1 format versioning, S2 projection registry, S3 cross-session
-bounded reference, S4 storage record-change events - all gates green), branch
-06 office skills is mostly landed (`office_docx` over godocx v0.1.5,
-`office_workbook` over excelize v2.11.0, plus skills and library picks; pptx,
-docs leaf, and C11.5 tool registration remain), and branch 04 has two leaves
-in (per-tool `TimeoutMs` contract B1, TUI message-quotes). All six branch
-test gates are parked RED as `.staged` files (20 files on the branch ref),
-per the tests-first prerequisite (user decision D7). Branches 01-delegation,
-02-goals-plans, and 05-schedule implementation have not started. The worktree
-at `dsh-conv2` is NOT clean: it holds in-flight uncommitted work that
-un-parks and implements 04 (skill hot-reload watcher, `/name`
-skill_invocation, messagequote/executor gate tests activated) and 05
-(RFC5545 `timing.go`, delivery `receipts.go`, their tests), plus a
-started `office_pptx.go`. GitHub issues 11/12 are filed (#111, #112).
+State as of 2026-12-02 (reconciliation close). Main @ `58c67fd0a` (+ the
+reconciliation commits), stable and green. The 2026-11-30 bughunt
+campaign and its fix waves are closed; the 2026-12-02 bughunt fix wave
+is closed; the plan-tree reconciliation (R-A interactive-usability, R-B
+old-trees) is closed. The four old root handoff docs are superseded by
+this file.
 
-## Decision brief: dsh-convergence (2026-11-06)
+## Campaign record (read these first)
 
-### Recommendation: CONTINUE
+- `.hermes/audits/2026-11-30-bughunt.md` + `2026-11-30-fixwave.md` — the
+  2026-11-30 bughunt campaign over the prior 2 weeks of commits, with fix
+  commits and gate log.
+- `.hermes/audits/2026-12-02-fixwave.md` — the 2026-12-02 bughunt fix
+  wave (rumble lazy-dial HIGH fix, mic wav validation), pins red-proven.
+- `.hermes/audits/2026-12-02-reconcile-usability.md` (R-A) —
+  interactive-usability tree reconciled as LANDED; 10/10 leaves on main.
+- `.hermes/audits/2026-12-02-reconcile-oldtrees.md` (R-B) — 26/27
+  old-era trees CLOSED-AS-LANDED; tamper-evident-audit-log leaf 03
+  LANDED; coverage-completion identified as the one REAL-DEBT tree.
+- `.hermes/audits/2026-12-02-incomplete-work-review.md` — the incomplete
+  worktree/plan review, now closed out with an addendum.
 
-The branch iteration is not superseded anywhere and the hardest,
-highest-value branch (03 session-storage) is already complete and green;
-merging the partial 15 commits would strand half-activated contracts, and
-archiving would throw away ~10.1k added lines of reviewed, gate-tested work.
+## Open items (consolidated, 2026-12-02)
 
-Evidence:
+| # | Item | Where recorded | Size |
+|---|------|----------------|------|
+| 1 | **coverage-completion re-baseline decision** — branch 01's lint/gosec-zero gate unmet at HEAD (146 golangci issues, 85 G115/G123 gosec findings, mostly internal/voice, internal/voicechild, internal/signalleg). Owner decides: re-baseline (per-package allowlist + ratchet) vs waiver/cleanup leaf. | `docs/plans/2026-09-29-coverage-completion/master.md` header | owner decision + leaf |
+| 2 | **H14c agent-bridge streaming** — first-sentence-early still not produced by internal/agent (agent-bridge early-commit). | 2026-11-30 fixwave disposition; 20261128-voice-turn-streaming tree | medium |
+| 3 | **TUI HaruStatusToken wiring** — residual from the haru-voice-leg campaign. | 20261129-haru-voice-leg residuals; fixwave disposition | small |
+| 4 | **RG1/RG2 MED findings** — medium findings from the 2026-12-01 regression reviews, dispositioned but not fixed. | regression close / fixwave dispositions | small-medium |
+| 5 | **runtime-manager sweep isolation** — TestRuntimeManager_StartStop_ShortLivedProcess / StopAll_RespectsAutoStop attributed to prior-run load; watch for recurrence, isolate if it flakes again. | `2026-12-02-fixwave.md` (not dispatched section) | small |
+| 6 | **interactive-usability D-1** — author the four leaf-named e2e gate suites: completion-honesty, plan-visibility, planner-interview, degraded-signals (behavior covered by unit pins; policy debt). | `docs/plans/20261121-interactive-usability/master.md` Open Items | medium |
+| 7 | **interactive-usability D-2** — sessions_detail GUI trace panel (route + bubble popover exist). | same | small |
+| 8 | **interactive-usability D-3** — GUI plan bubbles render status only; approval affordance lives in plans_tab. Undocumented TUI/GUI parity deviation — document it or build the affordance. | same | small |
+| 9 | **interactive-usability D-4 (optional)** — wire the paused session into a needs-attention list. | same | small, optional |
+| 10 | **tamper-evident-audit-log OPEN-QUESTIONS** — 6 decisions awaiting the owner (Q1's UPDATE/DELETE-blocking trigger shipped convention-only; accepted risk). | `docs/plans/tamper-evident-audit-log/OPEN-QUESTIONS.md` | owner decisions |
 
-1. **03 COMPLETE + gates GREEN** - S1-S4 landed on the branch ref with
-   activated e2e/unit gates (`internal/storage`, session schema versioning,
-   projection registry, sessionref), suite in e2e/manifest.json.
-2. **Main supersedes nothing** - `git diff main plan/dsh-convergence` on the
-   branch's headline files shows branch-side insertions only: main has no
-   `office_docx`/`office_workbook`, no `internal/storage/`, no sessionref,
-   no `SessionFormatVersion`, no `TimeoutMs`. ARCHIVE is ruled out.
-3. **In-flight work is mid-activation, not abandoned** - the dsh-conv2
-   worktree is dirty with 04/05 implementations that un-park parked gates
-   (scheduler timing+receipts, skills watcher, skill_invocation, office
-   pptx); merging the branch now (MERGE-NOW) would ship 15 commits whose
-   gate tests are still RED `.staged` files and whose 01/02 spine is absent.
+## Housekeeping (safe, low priority)
 
-Options ranked:
-
-| Option | Assessment | Effort |
-|--------|-----------|--------|
-| **CONTINUE** (recommended) | Finish in-flight 04/05 in the worktree, then 01-delegation (the spine), 02-goals (depends on 01), finish 06 (pptx + docs + C11.5 registration), un-park remaining gates, run Phase 3 integration review. Contracts C1-C11 are already spec'd; gates exist parked. | ~3-5 focused sessions: 04/05 mostly done in-flight, 06 partial; 01 is the largest remaining branch (6 leaves), 02 depends on it (4 leaves) |
-| MERGE-NOW | The 15 commits are individually coherent and the tree builds, but all six branch gates are RED `.staged`, tool registration (C11.5) is deferred, and 01/02 (the delegation spine the other branches consume) is absent. Would require gate activation + stub policies on main. | ~1-2 sessions to make merge coherent, but leaves the tree mid-contract |
-| KEEP-PARKED | Safe but wasteful: the worktree's uncommitted 04/05 work decays and diverges from a moving main. | 0 now, growing rebase cost later |
-| ARCHIVE | Ruled out: main has superseded none of it (see evidence 2). | n/a |
-
-If CONTINUE: resume in `.hermes/worktrees/dsh-conv2` (do not reset its dirty
-state - it IS the 04/05 implementation), keep D7 tests-first, and run the
-master Phase 3 integration pass (`go build ./...`, `make test`, `make
-e2e-fast`, `make graphs` + `make graphs-check`, `scripts/config-drift-check.py`)
-before any merge to main.
-
-## Resolved since last write
-
-- Token-efficiency Q4 (skill ranking at scale): RESOLVED as option 3 -
-  "always rank". Embedding-rank ordering of the no-cap skill listing landed
-  in 6a4aca81 (`feat(skills): token-efficiency 04/02`). Branch 04 of that
-  plan is COMPLETE; the token-efficiency master plan is closed.
-- 20261031 forest reconciliation landed and pushed (6fca9297..b3c03f80):
-  post-crash reconciliation commits promoted hitl-notifications,
-  llm-serving-tiers (incl. leaf 04 TTFT at 0827f72c), jev-command-gate
-  closeout, wiring-followups-final, and agent-activity-audit-views
-  (7/7 leaves) to COMPLETE with cited SHAs.
+- Delete the 5 verified-merged local branches (fix/gh-197-mode-badge,
+  fix/gh-198-nano-sweep, fix/gh-ts-lexical,
+  plan/20261128-voice-turn-streaming, plan/haru-duplex-spike).
+- The superseded handoff docs (NEXT-STEPS-session-affinity.md,
+  NEXT-STEPS-test-suite-and-repo-health.md,
+  NEXT-STEPS-voice-audio-clarity.md) are historical; delete or archive
+  at will.
 
 ## Constraints to keep
 
 - GOTOOLCHAIN=go1.26.5 for build/test.
-- Never `git add -A`. Stage exact paths; commit `--no-verify` only when the
-  failure is a known unrelated gate (e.g. the racy shared-index or an
-  in-flight sibling file), never to skip a real failure.
+- Never `git add -A`. Stage exact paths; commit `--no-verify` only when
+  the failure is a known unrelated gate.
 - `go test -p 2` (port-exhaustion invariant on this host).
-- macOS full sweeps must bound package parallelism (-p 2) - see AGENTS.md.
+- macOS full sweeps must bound package parallelism (-p 2) — see AGENTS.md.

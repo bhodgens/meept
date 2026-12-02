@@ -1,3 +1,4 @@
+# SUPERSEDED 2026-12-02 - see NEXT_STEPS.md for the current state and open-item list.
 # Session Affinity + Upstream Teardown — Transfer / Next-Steps
 
 Status: COMPLETE 2026-10-18. All 7 leaves done. Both e2e suites run
