@@ -7243,6 +7243,98 @@
         "internal/daemon/voice_keys.go",
         "internal/daemon/voice_haru.go"
       ]
+    },
+    {
+      "id": "omni-call-01",
+      "suite": "voice-omni",
+      "diff": "L",
+      "title": "omni S1 happy hosted call: fake vad_turn + audio_out -> child selects the omni leg, prompt dispatch (heard + prompt_dispatch), said lane carries the hosted transcript, inject receipt fake-side, transcript rows user+assistant, .raw non-empty (scenario-scoped voice.hosted.record_audio=true per A8)",
+      "status": "implemented",
+      "paths": [
+        "internal/voice/omni/",
+        "internal/voicechild/omni_leg.go",
+        "e2e/suites/voice-omni/"
+      ]
+    },
+    {
+      "id": "omni-inject-01",
+      "suite": "voice-omni",
+      "diff": "M",
+      "title": "omni S2/S3 inject modes: paraphrase => clientContent append carries the reply; verbatim => duck+local-TTS splice (child.log INFO), NO clientContent leak into the hosted session",
+      "status": "implemented",
+      "paths": [
+        "internal/voiceframe/inject.go",
+        "internal/voicechild/omni_leg.go",
+        "e2e/suites/voice-omni/"
+      ]
+    },
+    {
+      "id": "omni-bargein-01",
+      "suite": "voice-omni",
+      "diff": "M",
+      "title": "omni S4 mid-output barge-in: clear event on the dialed ev client (byte-exact, latency-bounded), interrupt latency INFO in child.log, ONE interrupt per barge-in (R5 no-double-fire)",
+      "status": "implemented",
+      "paths": [
+        "internal/voice/omni/",
+        "e2e/suites/voice-omni/"
+      ]
+    },
+    {
+      "id": "omni-posture-01",
+      "suite": "voice-omni",
+      "diff": "M",
+      "title": "omni S5 posture denial => cascade: sensitive turn on a non-cleared model refuses the leg BEFORE any vendor dial (fake Live zero conns), cascade transcript rows land",
+      "status": "implemented",
+      "paths": [
+        "internal/voice/omni/",
+        "internal/voicechild/omni_leg.go",
+        "e2e/suites/voice-omni/"
+      ]
+    },
+    {
+      "id": "omni-parity-01",
+      "suite": "voice-omni",
+      "diff": "L",
+      "title": "omni S6 dual-adapter parity (A1): the same scripted conversation against fake Gemini + fake DashScope yields identical transcript shapes (diff assert, config-only difference)",
+      "status": "implemented",
+      "paths": [
+        "internal/voice/omni/",
+        "e2e/suites/voice-omni/"
+      ]
+    },
+    {
+      "id": "omni-router-01",
+      "suite": "voice-omni",
+      "diff": "L",
+      "title": "omni S7 router outcomes (A3): chitchat=>NATIVE zero loop, tool=>DIRECTOR+inject, classifier-timeout=>fail-open NATIVE, hosted ToolCall=>vendor round-trip no loop",
+      "status": "implemented",
+      "paths": [
+        "internal/voice/omni/",
+        "internal/voicechild/omni_leg.go",
+        "e2e/suites/voice-omni/"
+      ]
+    },
+    {
+      "id": "omni-goaway-01",
+      "suite": "voice-omni",
+      "diff": "M",
+      "title": "omni S8 goAway resume (A4): resumption handle + reconnect accepted by the fake, transcript complete across the seam, no call failure",
+      "status": "implemented",
+      "paths": [
+        "internal/voice/omni/",
+        "e2e/suites/voice-omni/"
+      ]
+    },
+    {
+      "id": "omni-retention-01",
+      "suite": "voice-omni",
+      "diff": "S",
+      "title": "omni S9 retention-off (A6): default hosted config (record_audio=false) => NO .raw files, transcript rows complete with source values",
+      "status": "implemented",
+      "paths": [
+        "internal/voice/omni/",
+        "e2e/suites/voice-omni/"
+      ]
     }
   ]
 }
