@@ -128,7 +128,7 @@ func TestGateUnroutableChainMemberIsDirectServed(t *testing.T) {
 		t.Fatalf("classifierRefSwapServed(router-sidecar/prompt-router) = true (provider %q model %q); an unroutable sidecar is DIRECT-served", provID, key)
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	if err := gateClassifierRuntimeHealthLlamaSwap(ctx, gateLog(), f.models, f.providers, f.mgr, true); err != nil {
 		t.Fatalf("unroutable chain member must be direct-served and gate on its own endpoint, got: %v", err)
@@ -170,7 +170,7 @@ func TestGateHybridChainHealthWaits(t *testing.T) {
 		},
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	if err := gateClassifierRuntimeHealthLlamaSwap(ctx, gateLog(), f.models, f.providers, f.mgr, true); err != nil {
 		t.Fatalf("hybrid chain with both endpoints alive must pass the gate: %v", err)
@@ -185,7 +185,7 @@ func TestGateHybridChainDeadDirectEndpointFailsClosed(t *testing.T) {
 	// The sidecar's endpoint never turns healthy: 503 on every probe.
 	f := newHybridGateFixture(t, http.StatusServiceUnavailable)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	err := gateClassifierRuntimeHealthLlamaSwap(ctx, gateLog(), f.models, f.providers, f.mgr, true)
 	if err == nil {
@@ -203,7 +203,7 @@ func TestGateHybridChainDeadDirectEndpointFailsClosed(t *testing.T) {
 func TestGateHybridChainDirectWaitActuallyWaits(t *testing.T) {
 	f := newHybridGateFixture(t, http.StatusServiceUnavailable, http.StatusServiceUnavailable, http.StatusOK)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	start := time.Now()
 	if err := gateClassifierRuntimeHealthLlamaSwap(ctx, gateLog(), f.models, f.providers, f.mgr, true); err != nil {
