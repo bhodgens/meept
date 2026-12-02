@@ -47,6 +47,12 @@ class VoicePageState {
   /// Last one-line status note (start/end outcomes).
   final String? note;
 
+  /// The opening-lane / inbound-hold status line (leaf 10 parity, the
+  /// GUI half of the TUI's status-bar element), or null until the first
+  /// config fetch resolves. A failed fetch stays null and renders
+  /// nothing - the status surface never invents state.
+  final String? openingStatus;
+
   /// Telemetry rows per live call (bughunt C-12), call_id -> newest-last
   /// lines from the bounded voice.local.events poller. The map carries
   /// ONLY live calls; a call that leaves the status snapshot drops its
@@ -60,8 +66,12 @@ class VoicePageState {
     this.opening = false,
     this.error,
     this.note,
+    this.openingStatus,
     this.events = const {},
   });
+
+  @override
+  String toString() => 'VoicePageState(openingStatus: $openingStatus)';
 
   VoicePageState copyWith({
     List<Map<String, String>>? employees,
@@ -70,6 +80,7 @@ class VoicePageState {
     bool? opening,
     Object? error = _unset,
     Object? note = _unset,
+    Object? openingStatus = _unset,
     Map<String, List<VoiceEventRow>>? events,
   }) {
     return VoicePageState(
@@ -79,6 +90,9 @@ class VoicePageState {
       opening: opening ?? this.opening,
       error: identical(error, _unset) ? this.error : (error as String?),
       note: identical(note, _unset) ? this.note : (note as String?),
+      openingStatus: identical(openingStatus, _unset)
+          ? this.openingStatus
+          : (openingStatus as String?),
       events: events ?? this.events,
     );
   }
@@ -117,6 +131,7 @@ class VoicePageNotifier extends StateNotifier<VoicePageState> {
   void _init() {
     unawaited(_loadEmployees());
     unawaited(_refreshStatus());
+    unawaited(_refreshOpeningStatus());
     _pollTimer = Timer.periodic(voiceStatusPollInterval, (_) {
       unawaited(_refreshStatus());
     });
@@ -131,6 +146,37 @@ class VoicePageNotifier extends StateNotifier<VoicePageState> {
     }
     _eventSubs.clear();
     super.dispose();
+  }
+
+  /// One opening-status fetch: the daemon's main config through
+  /// [VoiceServiceContract.mainConfigRaw], parsed by
+  /// parseVoiceOpeningStatusInput, rendered by voiceOpeningStatusLine -
+  /// the GUI half of the TUI's status-bar opening element (leaf 10
+  /// parity). Display-only: fetched once at construction and on the
+  /// manual refresh action, no poll loop (a config toggle shows up on
+  /// the next page mount, matching the TUI's construction-time read).
+  /// Any failure leaves the line null and renders nothing - a failed
+  /// status surface never invents state and never surfaces as an error
+  /// (the call plane's own errors own the error row).
+  Future<void> _refreshOpeningStatus() async {
+    _checkMounted();
+    try {
+      final raw = await voiceService.mainConfigRaw();
+      if (_disposed) return;
+      final input = parseVoiceOpeningStatusInput(raw);
+      state = state.copyWith(
+        openingStatus: input == null
+            ? null
+            : voiceOpeningStatusLine(
+                enabled: input.enabled,
+                holdMs: input.holdMs,
+                cls: input.cls,
+              ),
+      );
+    } catch (_) {
+      if (_disposed) return;
+      state = state.copyWith(openingStatus: null);
+    }
   }
 
   /// Employees for the picker, from the employee roster (the same list
@@ -277,6 +323,7 @@ class VoicePageNotifier extends StateNotifier<VoicePageState> {
   Future<void> refresh() async {
     _checkMounted();
     await _refreshStatus();
+    await _refreshOpeningStatus();
   }
 }
 
@@ -359,6 +406,20 @@ class _VoiceBody extends ConsumerWidget {
               state.error!,
               style: CyberpunkTypography.bodySmall.copyWith(
                 color: CyberpunkColors.redAlert,
+              ),
+            ),
+          ),
+        if (state.openingStatus != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: Text(
+              // The opening-lane / inbound-hold status element (leaf 10
+              // parity, the GUI half of the TUI's status-bar line).
+              // Display-only, lowercase, middle-dot separator - the
+              // literals are pinned by both parity tests.
+              state.openingStatus!,
+              style: CyberpunkTypography.bodySmall.copyWith(
+                color: CyberpunkColors.midGray,
               ),
             ),
           ),

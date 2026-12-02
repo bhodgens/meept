@@ -30,6 +30,7 @@ class _FakeVoiceService implements VoiceServiceContract {
   int endCalls = 0;
   int statusCalls = 0;
   int eventsCalls = 0;
+  int mainConfigCalls = 0;
   String? lastOpenedEmployee;
   String? lastOpenedLabel;
   final List<String> endedCallIds = <String>[];
@@ -79,6 +80,16 @@ class _FakeVoiceService implements VoiceServiceContract {
     }
     if (batches.length == 1) return batches.first;
     return batches.removeAt(0);
+  }
+
+  String? configRaw;
+
+  @override
+  Future<String> mainConfigRaw() async {
+    mainConfigCalls++;
+    final raw = configRaw;
+    if (raw == null) throw const FormatException('no config');
+    return raw;
   }
 }
 
@@ -137,6 +148,53 @@ void main() {
     expect(find.text('live calls (both legs, 2s poll)'), findsOneWidget);
     expect(find.text('no live calls'), findsOneWidget);
     expect(find.text('start a local call'), findsOneWidget);
+
+    // The opening status fetch ran and its failure left NO line and NO
+    // error row (display-only surface, never invents state).
+    expect(service.mainConfigCalls, 1);
+    expect(find.textContaining('opening:'), findsNothing);
+    expect(find.textContaining('voice:'), findsNothing);
+
+    // Dispose the poll timer.
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 3));
+  });
+
+  testWidgets('renders the opening status line from the main config', (
+    tester,
+  ) async {
+    final service = _FakeVoiceService()
+      ..configRaw = '''
+{
+  // JSON5 comment, trailing comma below.
+  "voice": {
+    "opening": { "enabled": true, "class": "ephemeral" },
+    "inbound": { "answer_hold_ms": 3000 },
+  },
+}
+''';
+    await tester.pumpWidget(_host(service: service));
+    await _settle(tester);
+
+    // Byte-exact leaf-10 parity line: empty cached/total, hold from the
+    // config, class from the config - identical to the TUI's render.
+    expect(
+      find.text('opening: cached 0/0 · hold 3000ms · class ephemeral'),
+      findsOneWidget,
+    );
+
+    // Dispose the poll timer.
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 3));
+  });
+
+  testWidgets('disabled opening renders the off line', (tester) async {
+    final service = _FakeVoiceService()
+      ..configRaw = '{"voice": {"opening": {"enabled": false}}}';
+    await tester.pumpWidget(_host(service: service));
+    await _settle(tester);
+
+    expect(find.text('opening: off'), findsOneWidget);
 
     // Dispose the poll timer.
     await tester.pumpWidget(const SizedBox());
