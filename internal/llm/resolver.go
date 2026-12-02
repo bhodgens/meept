@@ -63,6 +63,18 @@ type Resolver struct {
 	// with identical semantics. Never hold across I/O.
 	mu     sync.RWMutex
 	logger *slog.Logger
+	// swapOriginalBaseURLs carries the ORIGINAL (pre-rewrite) dial target of
+	// every resolver model config the llama-swap rewrite has touched
+	// (bughunt 2026-11-30 RG1-H1), keyed providerID + "\x00" + ModelID -
+	// the stable routed identity, unaffected by the rewrite itself (which
+	// moves BaseURL only). Recorded at FIRST rewrite; never pruned (a stale
+	// entry is inert: its identity simply stops matching any model config).
+	// Per-RESOLVER state, not package-global: the daemon owns exactly one
+	// resolver, and a fresh resolver (new boot in tests) starts with no
+	// memory, so cross-instance bleed is impossible by construction.
+	// Guarded by swapBaseMu alongside the map it protects (never held
+	// across I/O).
+	swapOriginalBaseURLs map[string]string
 	// quotaCfg holds quota-aware retry settings. Nil disables quota blocking.
 	quotaCfg *QuotaWaitConfig
 	// endpointBlocks is the resolver's scoped failure block memory

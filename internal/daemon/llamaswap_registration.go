@@ -575,6 +575,12 @@ func registerLlamaSwapRuntime(c *Components, cfg *config.Config, providers *llm.
 // sidecar providers keep their direct baseURL (the hybrid contract,
 // 9d37f68fc) - the proxy never serves them. resolver nil (degraded boot) or
 // llama_swap disabled = zero rewrites.
+//
+// The rewrite is IDEMPOTENT (RG1-H1): the resolver remembers each model
+// config's ORIGINAL dial target at first rewrite, and an entry already
+// carrying the proxy base is re-resolved from that ORIGINAL - the same
+// routine runs at boot and at every reload without a double-proxy hop. The
+// paired restore lives in restoreBaseURLsFromSwap.
 func rewriteBaseURLsForSwap(
 	resolver *llm.Resolver,
 	modelsCfg *config.ModelsConfig,
@@ -590,7 +596,7 @@ func rewriteBaseURLsForSwap(
 		if provider.Lifecycle == nil || !llamaswap.Routable(provider.Lifecycle) {
 			continue
 		}
-		rewritten := resolver.RewriteProviderBaseURL(providerID, proxyBase)
+		rewritten := resolver.RewriteProviderBaseURLForSwap(providerID, proxyBase)
 		if rewritten == 0 {
 			logger.Debug("llama-swap baseURL rewrite: no resolver models for provider",
 				"provider", providerID)
@@ -601,6 +607,48 @@ func rewriteBaseURLsForSwap(
 			"models_rewritten", rewritten,
 			"proxy_base_url", proxyBase)
 	}
+}
+
+// restoreBaseURLsFromSwap is the reload-twin of rewriteBaseURLsForSwap
+// (bughunt 2026-11-30 RG1-H1): with swap leaving active mode, every rewritten
+// resolver model config of a routable provider reverts to its ORIGINAL dial
+// target. The original survives per-model on the resolver (recorded at first
+// rewrite), so restore works after ANY number of enable/disable cycles.
+// Unroutable providers were never rewritten and carry nothing to restore.
+func restoreBaseURLsFromSwap(resolver *llm.Resolver, providers *llm.ProvidersConfig, logger *slog.Logger) {
+	if resolver == nil || providers == nil {
+		return
+	}
+	for providerID, provider := range providers.Providers {
+		if provider.Lifecycle == nil || !llamaswap.Routable(provider.Lifecycle) {
+			continue
+		}
+		restored := resolver.RestoreProviderBaseURLs(providerID)
+		if restored == 0 {
+			continue
+		}
+		logger.Info("llama-swap disabled: provider baseURLs restored to their originals",
+			"provider", providerID,
+			"models_restored", restored)
+	}
+}
+
+// applySwapURLTransition reconciles the resolver's dial targets with the
+// CURRENT llama_swap enablement (RG1-H1). It is the reload-safe form of the
+// boot rewrite: enabled -> rewrite all routable entries to the proxy
+// (idempotent, re-resolved from the ORIGINALs); disabled -> restore every
+// entry's ORIGINAL dial target. Both directions survive any number of
+// enable/disable cycles. modelsCfg may be nil (treated as disabled).
+func applySwapURLTransition(resolver *llm.Resolver, modelsCfg *config.ModelsConfig, providers *llm.ProvidersConfig, logger *slog.Logger) {
+	if resolver == nil || providers == nil {
+		return
+	}
+	enabled := modelsCfg != nil && modelsCfg.LlamaSwap.Enabled
+	if enabled {
+		rewriteBaseURLsForSwap(resolver, modelsCfg, providers, modelsCfg.LlamaSwap, logger)
+		return
+	}
+	restoreBaseURLsFromSwap(resolver, providers, logger)
 }
 
 // llamaSwapLocalProvider synthesizes a lifecycle provider for one pulled-GGUF
@@ -644,8 +692,20 @@ func (d *Daemon) regenerateLlamaSwapConfig() {
 		return
 	}
 	if !ShouldUseLlamaSwap(d.fullConfig, modelsCfg, providers) {
+		// RG1-H1 (bughunt 2026-11-30): swap leaving active mode via reload
+		// must REVERT the resolver's dial targets to their originals - the
+		// boot-time rewrite (H13) otherwise leaves every model dialing the
+		// now-unspawned proxy port until restart. No-op when nothing was
+		// ever rewritten.
+		restoreBaseURLsFromSwap(d.components.LLMResolver, providers, d.logger)
 		return
 	}
+
+	// Swap active after the reload (RG1-H1): reconcile the resolver's dial
+	// targets with CURRENT enablement. Idempotent (originals remembered at
+	// first rewrite), so this both rewrites after a swap-enable reload and
+	// keeps an already-active swap's targets correct.
+	applySwapURLTransition(d.components.LLMResolver, modelsCfg, providers, d.logger)
 
 	// Pending pulled GGUFs ride the regeneration: synthesize one lifecycle
 	// provider per queued record over a COPY of the providers config.
