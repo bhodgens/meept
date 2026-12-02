@@ -531,15 +531,44 @@ func copyMicFile(ctx context.Context, sockPath, wavPath string) error {
 		return fmt.Errorf("dial mic socket %s: %w", sockPath, err)
 	}
 	defer conn.Close() //nolint:errcheck // teardown; the daemon ends the call regardless
+	// PACE at real time (20 ms per 640-byte L16@16k chunk): streaming-WS
+	// STT adapters (Rumble) self-segment finals on live-audio cadence —
+	// a burst dump reaches the server in one flood, the flush lands
+	// before its segmentation window closes, and no final is ever
+	// emitted (measured 2026-12-01: file mode + rumble = deaf call).
+	// Real-time pacing matches production mic behavior for every vendor.
 	done := make(chan error, 1)
 	go func() {
-		_, err := io.Copy(conn, cap)
-		done <- err
+		buf := make([]byte, 640) // 320 samples @16 kHz = 20 ms
+		for {
+			n, rerr := cap.Read(buf)
+			if n > 0 {
+				if _, werr := conn.Write(buf[:n]); werr != nil {
+					done <- fmt.Errorf("stream mic: %w", werr)
+					return
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+			if rerr == io.EOF {
+				if uc, ok := conn.(*net.UnixConn); ok {
+					if hwErr := uc.CloseWrite(); hwErr != nil {
+						done <- fmt.Errorf("half-close mic: %w", hwErr)
+						return
+					}
+				}
+				done <- nil
+				return
+			}
+			if rerr != nil {
+				done <- fmt.Errorf("read mic: %w", rerr)
+				return
+			}
+		}
 	}()
 	select {
 	case err := <-done:
 		if err != nil {
-			return fmt.Errorf("stream mic: %w", err)
+			return fmt.Errorf("%w", err)
 		}
 		// End-of-speech signal: half-close the mic direction so the
 		// child's audio pump sees EOF, closes the PCM channel, and the
@@ -547,11 +576,6 @@ func copyMicFile(ctx context.Context, sockPath, wavPath string) error {
 		// the pump blocks on Read forever (file mode has no more mic
 		// chunks), no silence ever accumulates, and the utterance is
 		// never recognized. The conn itself stays open (defer Close).
-		if uc, ok := conn.(*net.UnixConn); ok {
-			if hwErr := uc.CloseWrite(); hwErr != nil {
-				return fmt.Errorf("half-close mic: %w", hwErr)
-			}
-		}
 		return nil
 	case <-ctx.Done():
 		return nil // signal end: caller sends voice.local.end
