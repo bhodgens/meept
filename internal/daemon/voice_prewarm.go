@@ -27,6 +27,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/caimlas/meept/internal/config"
@@ -42,6 +43,15 @@ type PrewarmRequest struct {
 	CallID     string // "" for a pre-dial request (resolved to the reserved id)
 	Lines      []string
 	Class      string // CP1 class for the rendered clips
+	// Leg is the voice leg the render is FOR (voice.LegPhone /
+	// voice.LegLocal — the same string the say-time clipIdent stamps).
+	// "" resolves legacy = LegPhone (bughunt 2026-11-30 MED-1: the old
+	// shape hardcoded LegPhone here, so a local-leg employee's prewarm
+	// rendered under the phone profile while the call's keys line /
+	// clip_id carry the LOCAL identity — the clips permanently missed).
+	// Every production fire point carries the real leg; only hand-built
+	// test requests omit it.
+	Leg string
 }
 
 // prewarmLane is one employee's render lane. A new request replaces a
@@ -81,8 +91,10 @@ func (w *VoiceWiring) PrewarmAsync(ctx context.Context, req PrewarmRequest) {
 	if w == nil || w.TextServer == nil || req.EmployeeID == "" {
 		return
 	}
+	// MED-3: nil rides the wiring lifetime ctx, never Background — the
+	// caller that has no ctx still gets one Stop cancels.
 	if ctx == nil {
-		ctx = context.Background()
+		ctx = w.prewarmLifetimeCtx()
 	}
 	vcfg := w.currentVoiceCfg()
 	// A disabled opening lane with no caller-supplied lines has nothing to
@@ -105,6 +117,19 @@ func (w *VoiceWiring) PrewarmAsync(ctx context.Context, req PrewarmRequest) {
 	if start {
 		go w.prewarmLaneLoop(lane)
 	}
+}
+
+// prewarmLifetimeCtx returns the ctx inbound prewarm lanes bind when a
+// caller hands PrewarmAsync none (bughunt 2026-11-30 MED-3): the wiring's
+// stopCtx (canceled by Stop via stopCancel) so a daemon teardown cancels
+// in-flight renders between frames. Falls back to Background only for
+// hand-built wirings that never ran Start — their TextServer lifetime is
+// the caller's own problem, unchanged from the pre-fix posture.
+func (w *VoiceWiring) prewarmLifetimeCtx() context.Context {
+	if w != nil && w.stopCtx != nil {
+		return w.stopCtx
+	}
+	return context.Background()
 }
 
 // prewarmLaneFor queues req on the employee's lane, creating (and reporting
@@ -192,8 +217,11 @@ func (w *VoiceWiring) prewarmPass(ctx context.Context, req PrewarmRequest) {
 	vcfg := w.currentVoiceCfg()
 	// The ONE identity resolver (never re-derived): the same helper the
 	// planner and the keys emit site use, so these ClipKeys match a say's
-	// clip_id byte-for-byte.
-	id := ResolveTTSIdentity(vcfg, req.EmployeeID, voice.LegPhone, w.ttsRefHash(vcfg))
+	// clip_id byte-for-byte. The leg comes from the REQUEST (MED-1), not a
+	// hardcoded constant: ResolveProfile is leg-keyed, so a local-leg
+	// employee's prewarm must resolve the LOCAL per-leg profile or every
+	// clip keyed here misses the call's clip_id forever.
+	id := ResolveTTSIdentity(vcfg, req.EmployeeID, req.Leg, w.ttsRefHash(vcfg))
 	if !id.Complete() {
 		w.prewarmLog().Warn("voice opening render skipped: incomplete TTS identity",
 			"employee", req.EmployeeID)
@@ -224,6 +252,9 @@ func (w *VoiceWiring) prewarmPass(ctx context.Context, req PrewarmRequest) {
 		specs = append(specs, voiceframe.ClipSpec{Key: key, Text: text})
 	}
 	misses := len(specs)
+	// P1-2 status producer: this pass's cache reality feeds the
+	// voice.local.status counts (see prewarmNoteCounts).
+	prewarmNoteCounts(hits, misses)
 
 	// The identity keys line FIRST: the child builds its render provider
 	// from it, so a clip_render that beats the keys line renders nothing
@@ -477,6 +508,24 @@ func (w *VoiceWiring) prewarmLog() *slog.Logger {
 // call plus a dial burst fit comfortably; anything beyond this is a caller
 // bug, and dropping the NEWEST keeps the older (usually tier-1) render alive.
 const prewarmPendingCap = 8
+
+// prewarm status counters (bughunt 2026-11-30 P1-2): the TUI/flutter opening
+// status element rendered "cached 0/0" forever because Cached/Total had no
+// producer. These atomics ARE the producer — the daemon-side prewarm pass
+// bumps them and the voice.local.status seam reads them, so the surface
+// reports cached N/total N after real dispatches. Total counts every clip a
+// pass decided to need (hits + misses, after dedup); Cached counts the ones
+// already in the store at pass time (hits).
+var (
+	prewarmStatusCached atomic.Int64
+	prewarmStatusTotal  atomic.Int64
+)
+
+// prewarmNoteCounts feeds the status counters for one pass.
+func prewarmNoteCounts(hits, misses int) {
+	prewarmStatusCached.Add(int64(hits))
+	prewarmStatusTotal.Add(int64(hits + misses))
+}
 
 // mergePrewarmRequest appends req to the lane's FIFO, merging it into an
 // existing entry when that entry targets the same call id and class: the

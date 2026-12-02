@@ -87,8 +87,9 @@ func (w *VoiceWiring) answerHold(_ context.Context, ev telnyx.CallEvent) time.Du
 		return 0
 	}
 	// Tier 1 missing: render the pickup as persistent and hold for the budget.
-	w.PrewarmAsync(context.Background(), PrewarmRequest{
+	w.PrewarmAsync(w.prewarmLifetimeCtx(), PrewarmRequest{
 		EmployeeID: employee,
+		Leg:        voice.LegPhone, // inbound calls are phone-leg calls
 		Lines:      []string{greeting},
 		Class:      clipstore.ClassPersistent,
 	})
@@ -106,7 +107,7 @@ func (w *VoiceWiring) fireOpeningPrewarm(employee string) {
 	if w == nil || employee == "" {
 		return
 	}
-	w.PrewarmAsync(context.Background(), PrewarmRequest{EmployeeID: employee})
+	w.PrewarmAsync(w.prewarmLifetimeCtx(), PrewarmRequest{EmployeeID: employee, Leg: voice.LegPhone})
 }
 
 // fireTierTwoAsync fires the best-effort personalized prewarm when
@@ -133,8 +134,9 @@ func (w *VoiceWiring) fireTierTwoAsync(vcfg config.VoiceConfig, employee string,
 		if len(lines) == 0 {
 			return
 		}
-		w.PrewarmAsync(context.Background(), PrewarmRequest{
+		w.PrewarmAsync(w.prewarmLifetimeCtx(), PrewarmRequest{
 			EmployeeID: employee,
+			Leg:        voice.LegPhone, // inbound calls are phone-leg calls
 			Lines:      lines,
 			Class:      clipstore.ClassKeyed,
 		})

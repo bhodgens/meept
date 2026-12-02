@@ -206,6 +206,10 @@ type VoiceWiring struct {
 	omniTools agent.ToolRegistry
 
 	// stopCtx/stopCancel bound the text server lifetime (set at Start).
+	// They are also the lifetime ctx every inbound prewarm lane binds
+	// (bughunt 2026-11-30 MED-3, via prewarmLifetimeCtx): a wiring
+	// teardown cancels in-flight renders instead of letting them drain
+	// against a dead socket.
 	stopCtx    context.Context
 	stopCancel context.CancelFunc
 	// textSocketPath is the C1 socket path (kept for the Start readiness
@@ -699,9 +703,21 @@ func WireVoice(ctx context.Context, deps WireVoiceDeps) (*VoiceWiring, error) {
 		return func() {}, nil
 	}
 	manager := voice.NewManager(voice.ManagerConfig{
-		StreamURL:    cfg.PublicStreamURL,
-		Codec:        telnyx.DefaultCodec,
-		AnswerHoldMs: cfg.Inbound.AnswerHoldMs,
+		StreamURL: cfg.PublicStreamURL,
+		Codec:     telnyx.DefaultCodec,
+		// LIVE HOLD BUDGET (bughunt 2026-11-30 MED-4): the manager's
+		// AnswerHoldMs is construction-frozen — a daemon.reloaded changing
+		// answer_hold_ms never reached it, so the manager silently clamped
+		// the hook's delay to the stale boot value. The liveAware posture
+		// (the supervisor/stream-gate merge, d81fa6f9b): the manager budget
+		// is set to its own documented hard ceiling so its clamp is a pure
+		// safety bound, and the LIVE answer_hold_ms is read at hold-arm
+		// time by the hook (w.answerHold -> currentVoiceCfg, the same
+		// snapshot every other reload-live knob reads). The hook is always
+		// armed right below; 0 there disables the hold on the live config,
+		// not the boot config. 3500 mirrors voice.maxInboundAnswerHold
+		// (unexported there); a smaller value would re-freeze the budget.
+		AnswerHoldMs: 3500,
 		Personalized: cfg.Inbound.Personalized,
 		KnownLines:   cfg.Inbound.KnownLines,
 	}, tel, spawn)
@@ -879,14 +895,19 @@ func WireVoice(ctx context.Context, deps WireVoiceDeps) (*VoiceWiring, error) {
 				// for voice.dial, a turn ctx for the voice_call tool),
 				// which dies the moment the dial returns - a lane bound
 				// to it would drop the render before the POST finishes.
-				// The inbound fire point pins the same posture
-				// (voice_answer_hold.go: context.Background()); the lane
-				// goroutine self-retires once its queue drains, so the
-				// detached ctx never leaks a worker.
+				// The wiring lifetime ctx is bound instead (bughunt
+				// 2026-11-30 MED-3): prewarmLifetimeCtx returns stopCtx,
+				// so a daemon teardown cancels in-flight renders, and
+				// the lane goroutine self-retires once its queue drains
+				// or its ctx ends - the detached dial never leaks a
+				// worker. Outbound dials are phone-leg calls (MED-1):
+				// the render must resolve the phone profile or the
+				// call's clip_id misses it.
 				if prewarmWiring != nil {
-					prewarmWiring.PrewarmAsync(context.Background(), PrewarmRequest{
+					prewarmWiring.PrewarmAsync(prewarmWiring.prewarmLifetimeCtx(), PrewarmRequest{
 						EmployeeID: employeeID,
 						CallID:     callID,
+						Leg:        voice.LegPhone,
 					})
 				}
 			},
