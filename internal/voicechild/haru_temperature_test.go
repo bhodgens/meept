@@ -1,5 +1,3 @@
-//go:build e2e
-
 package voicechild
 
 // Haru session-temperature resolution pin (bughunt 2026-11-30 H6).
@@ -15,6 +13,12 @@ package voicechild
 // decode, the real haruAttach, the real speechcpp Connect against the
 // committed fake CA server; the start JSON is asserted verbatim at the
 // fake's recorded traffic.
+//
+// UNTAGGED (bughunt 2026-11-30 RG3-H2): this pin previously carried
+// //go:build e2e INSIDE internal/voicechild/, a tag no make target
+// compiles (every -tags e2e target scopes ./e2e/ only) — the pin was
+// unreachable dead weight. It now runs in the plain
+// `go test ./internal/voicechild/` tier.
 
 import (
 	"strings"

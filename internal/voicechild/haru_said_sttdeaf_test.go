@@ -1,5 +1,3 @@
-//go:build e2e
-
 package voicechild
 
 // haru_said_sttdeaf_test.go — the child-side half of the voice
@@ -10,8 +8,11 @@ package voicechild
 // "STT UNAVAILABLE (deaf call):". Both are old-daemon-safe by the
 // unknown-event tolerance: an old daemon drops them silently.
 //
-// The haru rows are e2e-tagged like every other fake-dialogue test;
-// the stt_deaf row rides the plain (non-tagged) transcript harness.
+// UNTAGGED (bughunt 2026-11-30 RG3-H2): the haru rows previously rode
+// //go:build e2e INSIDE internal/voicechild/, a tag no make target
+// compiles (every -tags e2e target scopes ./e2e/ only). They now run
+// in the plain `go test ./internal/voicechild/` tier; the stt_deaf row
+// always rode the plain transcript harness.
 
 import (
 	"context"
