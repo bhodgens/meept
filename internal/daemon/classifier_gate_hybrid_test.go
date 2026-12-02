@@ -19,6 +19,7 @@ package daemon
 // DIRECT-served and the gate health-waits it like any plain local runtime.
 
 import (
+	"fmt"
 	"context"
 	"net/http"
 	"os"
@@ -83,7 +84,7 @@ func newHybridGateFixture(t *testing.T, statuses ...int) *hybridGateFixture {
 	models := &config.ModelsConfig{
 		ClassifierModel: "classifier",
 		Providers:       map[string]config.Provider{},
-		LlamaSwap:       config.LlamaSwapConfig{Enabled: true, Port: 8090, GlobalTTLSeconds: 600},
+		LlamaSwap:       config.LlamaSwapConfig{Enabled: true, Port: portFromURL(t, base), GlobalTTLSeconds: 600},
 	}
 
 	mgr := llm.NewRuntimeManager(nil)
@@ -143,7 +144,7 @@ func TestGateHybridChainHealthWaits(t *testing.T) {
 
 	// Arm the swap lane too: a routable peer whose /health is served by the
 	// same stub through the real swap-endpoint registration shape.
-	registerGateSwapEndpoint(t, f.mgr, "llama-cpp:127.0.0.1:8090", f.stubURL, f.models.LlamaSwap)
+	registerGateSwapEndpoint(t, f.mgr, fmt.Sprintf("llama-cpp:127.0.0.1:%d", f.models.LlamaSwap.Port), f.stubURL, f.models.LlamaSwap)
 
 	// Give the chain a swap-served member: a second provider whose spawn
 	// declares --port (routable), pointing at the swap proxy port. Rebuild
@@ -157,11 +158,11 @@ func TestGateHybridChainHealthWaits(t *testing.T) {
 	}
 	f.providers.Providers["swap-local"] = llm.ProviderConfig{
 		API:     "openai",
-		Options: llm.ProviderOptionsConfig{BaseURL: "http://127.0.0.1:8090/v1", NoAuth: true},
+		Options: llm.ProviderOptionsConfig{BaseURL: fmt.Sprintf("http://127.0.0.1:%d/v1", f.models.LlamaSwap.Port), NoAuth: true},
 		Lifecycle: &llm.RuntimeLifecycleConfig{
 			Runtime:      "llama-cpp",
 			ModelPath:    "/models/lfm-classifier",
-			SpawnCommand: []string{"mlx_lm", "server", "--model", "${MODEL_PATH}", "--port", "8090"},
+			SpawnCommand: []string{"mlx_lm", "server", "--model", "${MODEL_PATH}", "--port", fmt.Sprintf("%d", f.models.LlamaSwap.Port)},
 			SpawnTimeout: 2,
 			HealthCheck:  llm.HealthCheckConfig{IntervalSeconds: 1, UnhealthyThreshold: 2},
 		},
