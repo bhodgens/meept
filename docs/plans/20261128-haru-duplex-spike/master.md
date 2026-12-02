@@ -380,7 +380,18 @@ below tracks the five research questions instead of test coverage:
 | Q-A.3 | Inject content (user-stream audio vs speaker mix; phatic-card defer) | 02 | injection modes | named recordings, mode A/B traces | VALIDATED (A: reacts-not-relays 0/29; B: clean) |
 | Q-B | No mis-attribution/echo of injected TTS | 02 | echo protocol | haru_text lines around injects | VALIDATED (rare, mode A only: 1/29 fragment, 0 fact payload; B: 0/4) |
 | Q-C | < 2.5 s to content audio w/ phatic | 03 | 10-question battery | content_first medians table | VALIDATED (plain 847ms / phatic 899ms p50; brain round-trip dominant) |
-| Q-D | One-voice identity w/ vc_ce7d47c6 | 03 | A/B clip export | `sessions/ab-*.wav` + verdict | DELTA (clips exported, INVALID-for-GO: substitute ref clip; score sheet PENDING-LISTENERS) |
+| Q-D | One-voice identity w/ vc_ce7d47c6 | 03 | A/B clip export | `sessions/ab-*.wav` + verdict | CLOSED-SPIKE (2026-12-02) |
+
+**Spike closed 2026-12-02 (reconcile closer R-C):** the spike concluded
+with its verdict recorded in-tree (findings.md HOLD @ bdc4f0876) — the
+research deliverable is complete. Q-D's DELTA carries no further action:
+its substitute-clip caveat cites the spike's own verdict line
+("Q-D INVALID-for-GO: substitute ref clip; score sheet PENDING-LISTENERS",
+leaf 03 review note) — the A/B question was never answerable with the
+clips the rig had, and the production leg that superseded the spike is
+the 20261129 haru-voice-leg tree (landed + campaign-fixed; see its
+master.md gate closure). No merge to main, per the spike's branch
+policy.
 
 Statuses: PENDING | DELTA | VALIDATED. Delta protocol unchanged: the
 lesser artifact is updated to reflect the greater.
