@@ -1,5 +1,12 @@
 # Master — Interactive Usability Remediation (2026-11-21)
 
+> **RECONCILED 2026-12-02** — all 10 leaves LANDED on main (commits
+> b16b60823..d01cb475e, plus residuals bacb4352d and 4e8b37b1d, all
+> `merge-base --is-ancestor` verified). Full leaf-by-leaf reconciliation:
+> `.hermes/audits/2026-12-02-reconcile-usability.md` (R-A). Residual
+> open items D-1..D-4 are listed at the bottom of this file. The stale
+> all-PENDING tables below have been replaced with the as-built state.
+
 ## Meta
 
 - Tree: 20261121-interactive-usability
@@ -129,36 +136,41 @@ wave 2 = group B (03, 04, 05) after 01 lands. wave 3 = 08, 09, 10.
 
 ## Completion Tracking Table
 
+RECONCILED 2026-12-02 (R-A): all 10 leaves landed via branch
+`plan/20261121-interactive-usability`, merged to main.
+
 | Leaf | Status | Notes |
 |------|--------|-------|
-| 01 identity | PENDING | |
-| 02 completion honesty | PENDING | |
-| 03 plan failure visibility | PENDING | |
-| 04 interview questions | PENDING | |
-| 05 degraded signals | PENDING | |
-| 06 graceful errors | PENDING | |
-| 07 scaffolding strip | PENDING | |
-| 08 gui/tui parity | PENDING | |
-| 09 cli affordances | PENDING | |
-| 10 plan lifecycle | PENDING | |
+| 01 identity | DONE | b16b60823 on main; ResolveActiveQueue + steer/followup dual-resolution; chat-identity e2e suite live |
+| 02 completion honesty | DONE | 57be948c4 on main; unbacked-claim fails step, trivial-review stepHasError-first + machine-shape reject; denial propagation via sibling 01-safety/06 |
+| 03 plan failure visibility | DONE | 05dc6f0f9 on main; plan.failed TUI+GUI, mode badge green, evolver wording; residual: GUI chat-bubble approval affordance lives in plans tab (see D-3) |
+| 04 interview questions | DONE | f2a924195 on main; planner_interview.go + handler task.interview terminalize; needs-attention list not wired (optional per gate; see D-4) |
+| 05 degraded signals | DONE | 39d2f5594 on main; degraded_signals.go notes, attempt-aware cooldown, GUI footer |
+| 06 graceful errors | DONE | b8991f32c on main; errors_user.go funnel, empty-plan degrade, one compaction retry, quota synth unblockAt; graceful-errors e2e suite live |
+| 07 scaffolding strip | DONE | 92d62097d on main; Gate C-5 HTTP choke + rpc; payload-strip e2e suite live |
+| 08 gui/tui parity | DONE | 2b32ff392 on main; verbosity filter, mid-turn errors, truncation, errorStyle, indicator wrap, reject key, dead handler removed |
+| 09 cli affordances | DONE | cd3c3962c on main; /plan subcommands, --session-create, plans --state/revise, trace TUI+HTTP+GUI bubble; sessions_detail panel not built (see D-2) |
+| 10 plan lifecycle | DONE | d01cb475e on main; require_approval default TRUE (sentinel), zero-phase guard, reclaimer, stalled sweep 6h/0-off, opt-in-defaults.md updated |
+
+Residual commits also on main: bacb4352d (auto-seal residual item 2),
+4e8b37b1d (stalled-turn wording unification).
 
 ## Test Gate
 
-Coverage matrix (feature -> e2e suite -> status). Gate tests are authored
-as the FIRST tasks inside each leaf and must be seen RED before
-implementation; the orchestrator validates each leaf's gate before its
-implementation tasks run.
+Coverage matrix (feature -> e2e suite -> status). Reconciled 2026-12-02
+(R-A): behavior coverage verified; four leaf-named e2e suites were never
+created and are marked DONE-BY-UNIT (policy debt, see D-1).
 
-| Feature | Gate test (e2e suite) | Status |
-|---------|----------------------|--------|
-| Steer by primary session id | e2e/suites/chat-identity/ | PENDING |
-| Unbacked claim fails step | e2e/suites/completion-honesty/ | PENDING |
-| plan.failed renders in chat | e2e/suites/plan-visibility/ | PENDING |
-| Interview question visible as message | e2e/suites/planner-interview/ | PENDING |
-| Empty-plan falls back, no error exit | e2e/suites/graceful-errors/ | PENDING |
-| Step descriptions stripped in RPC | e2e/suites/payload-strip/ | PENDING |
-| GUI verbosity drops high-tier frames | widget test in ui/flutter_ui | PENDING |
-| require_approval defaults true | config unit pin | PENDING |
+| Feature | Gate test | Status |
+|---------|-----------|--------|
+| Steer by primary session id | e2e/suites/chat-identity/ | DONE |
+| Unbacked claim fails step | internal/agent/completion_honesty_test.go (7 mutation-verified; named e2e suite NOT created) | DONE-BY-UNIT |
+| plan.failed renders in chat | e2e/suites/plan-lifecycle/failure_seal_gate_test.go + TUI/GUI widget+unit tests (named suite plan-visibility NOT created) | DONE-BY-UNIT |
+| Interview question visible as message | internal/agent planner_interview*_test.go (named suite planner-interview NOT created) | DONE-BY-UNIT |
+| Empty-plan falls back, no error exit | e2e/suites/graceful-errors/ | DONE |
+| Step descriptions stripped in RPC | e2e/suites/payload-strip/ | DONE |
+| GUI verbosity drops high-tier frames | widget test in ui/flutter_ui (chat_verbosity_live_test.dart) | DONE |
+| require_approval defaults true | config unit pin (plans_lifecycle_test.go) | DONE |
 
 ## Integration Test Plan
 
@@ -223,3 +235,33 @@ mid-merge primary checkout.
 - None blocking. FI-1 (classifier starvation on single-runtime rigs)
   affects test design, not leaf scope: gate suites must use the
   multi-runtime hermetic harness, not a single-model scratch rig.
+
+## Open Items (RECONCILED-2026-12-02, from R-A findings)
+
+None of these reopen a leaf; all ten leaves are landed on main.
+
+- **D-1 (2026-12-02, moderate): the four leaf-named e2e gate suites were
+  never created** — `e2e/suites/completion-honesty/`, `plan-visibility/`,
+  `planner-interview/`, and the degraded-signals scenarios (leaf 05
+  allowed "extend chat-identity or new suite"; neither happened). Behavior
+  coverage exists via mutation-verified unit/integration pins (marked
+  DONE-BY-UNIT above), but repo policy is "all new feature tests go in
+  the hermetic e2e tier" — these four are policy debt, not functional gaps.
+- **D-2 (2026-12-02, low-moderate): leaf 09 sessions_detail GUI trace
+  panel** — the HTTP bridge route and a GUI trace surface (chat-bubble
+  popover, chat_message_bubble.dart:112/453 + sdk_client.dart:964) exist,
+  but the planned panel in `sessions_detail.dart` was not built;
+  sessions_detail has zero trace references.
+- **D-3 (2026-12-02, low): GUI plan bubbles render status only** (parity
+  deviation) — leaf 03's approval affordance lives in plans_tab only;
+  TUI renders task.pending_approval approval cards in chat
+  (app.go:2061). This is an undocumented TUI/GUI parity deviation; the
+  repo rule requires documenting deviations.
+- **D-4 (2026-12-02, low, optional): leaf 04 needs-attention wire** — the
+  paused session is not wired into any needs-attention list. The gate
+  explicitly allowed asserting the message alone, so this is a documented
+  optional.
+
+(Procedural, not carried as an open item: leaf 08's parity-table /
+integration-plan report artifacts were never written into the tree —
+process closeout only.)
