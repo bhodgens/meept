@@ -1,5 +1,20 @@
 # Coverage Completion — Lint Zero, PlanService Sink Fallback, TUI e2e Phases
 
+> **OPEN (REBASE DECISION) — 2026-12-02 (R-B, `.hermes/audits/2026-12-02-reconcile-oldtrees.md`):**
+> this is the ONE REAL-DEBT tree of the 27-tree old-era sweep. Branch 02
+> (TUI e2e phases 1-3) landed (5fdeec90, 5c7247bf, b1e592da) and
+> `SetEvolverSink` fallback is live (plan_service.go:17-31), but **branch
+> 01's lint/gosec-zero gate is UNMET at HEAD**: a live R-B run at
+> 2026-12-02 reports **146 golangci-lint issues** and **85 G115/G123
+> gosec findings**, almost entirely in post-plan code
+> (internal/voice, internal/voicechild, internal/signalleg) that landed
+> after this tree was written. The follow-up is an owner decision: either
+> a **re-baseline** of the zero-finding gate (per-package allowlist +
+> ratchet) or a **waiver/cleanup leaf** closing out the findings. Do NOT
+> treat the stale branch-01 tracking rows in
+> `01-lint-and-sink-fallback/orchestrator.md` as dispatchable work until
+> that decision is made.
+
 > **For Hermes:** Execute via hierarchical-plan-execution. Dispatch leaf
 > documents to fresh subagents; orchestrators (main session) review,
 > reconcile, and commit. Leaves 01/02 and 02-x are parallelizable; 02-tui
