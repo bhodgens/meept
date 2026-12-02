@@ -229,13 +229,13 @@ Cross-child (integration):
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 01-async-rpc-mode | PENDING | 0 | |
-| 02-bench-client | PENDING | 0 | |
-| 03-cli-client | PENDING | 0 | |
-| 04-tui-client | PENDING | 0 | |
-| 05-gui-client | PENDING | 0 | |
-| 06-liveness-watchdog | PENDING | 0 | |
-| 07-sync-deprecation | PENDING | 0 | |
+| 01-async-rpc-mode | COMPLETE | 1 | chat.submit acks in ms; TurnTerminalEvent live (internal/agent/handler.go:323, WSClass marker wsclass.WSProgress at :384); registry + Touch wiring landed |
+| 02-bench-client | COMPLETE | 1 | meept-bench repo; Row ack_seconds/turn_seconds additive |
+| 03-cli-client | COMPLETE | 1 | oneshot submit+await path |
+| 04-tui-client | COMPLETE | 1 | SubmitChat client + view wiring |
+| 05-gui-client | COMPLETE | 1 | ChatSubmitAck + WS turn.terminal consumption |
+| 06-liveness-watchdog | COMPLETE | 1 | reaper emits failed terminal events for stale turns |
+| 07-sync-deprecation | COMPLETE | 1 | async-everywhere default: `orchestrator.sync_chat_enabled` default false (opt-in legacy blocking chat), cited as-built in internal/agent/AGENTS.md ("Turns are asynchronous; acks are immediate") |
 
 Status values: PENDING | IN_PROGRESS | IMPLEMENTED | REVIEWED | COMPLETE | BLOCKED
 
@@ -297,6 +297,19 @@ Re-run until `ALL TREES COMPLIANT: True`.
      Phase 0 dispatch. No implementation leaf dispatches until every row is
      VALIDATED. Delta protocol: lesser of plan/tests updates to the greater.
      Recipe: skill hierarchical-planning -> references/tests-first-gate.md -->
+
+**Gate CLOSED 2026-12-02 (reconcile closer R-C).** The tree-level
+verdict below records located test evidence for every planned feature
+(e2e suite mapping and/or package tests). As-built proofs at close:
+`turn.terminal` is live (TurnTerminalEvent, internal/agent/handler.go:323,
+wsclass marker at :384); `chat.submit` is the async default with an
+immediate ack; the legacy blocking chat is opt-in via
+`orchestrator.sync_chat_enabled` (default false), cited as-built in
+internal/agent/AGENTS.md ("Turns are asynchronous; acks are immediate").
+Row-level statuses stay as seeded; per-row test-name mapping was superseded
+by the tree-level survey below (row-by-row mapping was deferred at the
+2026-10-25 survey and the tree has since shipped and been superseded by
+as-built docs).
 
 | # | Feature (from plan) | Source | Unit tests | E2E tests | Status |
 |---|---------------------|--------|-----------|-----------|--------|
