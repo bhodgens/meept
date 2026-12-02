@@ -1109,6 +1109,12 @@ and plays them from the same clip store the filler cache uses. Operator doc:
   a false return, never an error. Defaults: `TalkLoopConfig.OpeningLines`
   nil and `ClassifyAnswer` nil are byte-identical to the pre-tree loop
   (`internal/voice/talkloop.go`, `internal/daemon/voice_wiring.go:1491`).
+  Pool cursor note (P1-6, documented behavior): the denied branch picks the
+  pool line BEFORE `Supervisor.Check`, so a denial still advances
+  `openingIdx`. No residual effect today - the latch prevents any later
+  final from branching and the loop object does not outlive the call - but
+  any future "allow retry on denial" change MUST re-order to
+  pick-after-allow.
 - **`""` is a pool key only.** A classifier returning `""` means "no class"
   and must run the live turn; the class-agnostic `""` pool is consulted only
   when a real class has no pool. `internal/voice/answer_class.go` returns
