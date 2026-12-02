@@ -1147,7 +1147,10 @@ and plays them from the same clip store the filler cache uses. Operator doc:
   zero/negative value resolves to the clipstore defaults 500 clips /
   60 minutes, so the sweep is never off).
   `internal/voice/clipstore/sweeper.go`, `internal/voicechild/clips.go`
-  (`sweepDue`).
+  (`claimSweepSlot`: the 10-minute slot arms only after a COMPLETED sweep -
+  a failed or cancelled pass releases it for immediate retry - and the
+  sweep runs on `context.WithoutCancel` + a 30 s pass timeout, so a
+  cancelled render pass can neither skip nor burn the window).
 - **Branch pool posture (P1-7 note).** The `no` answer class matches
   bare-word negation ("no, the router is down" classifies `AnswerNo`),
   so the branch can speak over an unacknowledged incident report. The
