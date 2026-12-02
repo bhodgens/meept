@@ -28,8 +28,12 @@ if [ ! -f "$MAKEFILE" ]; then
     exit 1
 fi
 
-# Pin the exact recipe line shape. In ERE: \$ = literal '$', \( \) = literal parens.
-if grep -qE '^[[:space:]]*@install -m 755 \$\(VOICE\) \$\(BINDIR\)/meept-voice' "$MAKEFILE"; then
+# Pin the recipe shape (issue: atomic install refactor 2026-12-01).
+# Accepted shapes:
+#   old: @install -m 755 $(VOICE) $(BINDIR)/meept-voice
+#   new: @$(call atomic_install_bin,$(VOICE),$(BINDIR)/meept-voice)
+if grep -q 'install -m 755 $(VOICE) $(BINDIR)/meept-voice' "$MAKEFILE" \
+    || grep -q 'call atomic_install_bin,$(VOICE),$(BINDIR)/meept-voice' "$MAKEFILE"; then
     exit 0
 fi
 

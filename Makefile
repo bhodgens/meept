@@ -544,12 +544,26 @@ install-install-order:
 #                    pre-refactor `make install`)
 # -----------------------------------------------------------------------------
 .PHONY: install-bin
+# Atomic binary install: copy to a temp file in the DESTINATION directory, then
+# rename(2) over the final name. rename is atomic on the same filesystem, so a
+# running meept-daemon/meept-voice never has its image mutated mid-exec (macOS
+# kills execs of in-place-modified Mach-O binaries), and the daemon/voice-child
+# revision pair can never transiently mismatch in the live directory.
+# (Meept's voice child refuses to spawn when its vcs.revision differs from the
+# daemon's — a non-atomic install is exactly what produces that failure.)
+define atomic_install_bin
+	tmp="$$(mktemp "$(DESTDIR)$(BINDIR)/.$(basename $(notdir $(2))).XXXXXX")"; \
+	cp -f "$(1)" "$$tmp"; \
+	chmod 755 "$$tmp"; \
+	mv -f "$$tmp" "$(DESTDIR)$(BINDIR)/$(notdir $(2))"; \
+	echo "  installed $(DESTDIR)$(BINDIR)/$(notdir $(2))"
+endef
+
 install-bin:
 	@mkdir -p $(DESTDIR)$(BINDIR)
 	@for b in meept meept-daemon meept-lite meept-voice; do \
 		if [ -f $(BIN_DIR)/$$b ]; then \
-			install -m 755 $(BIN_DIR)/$$b $(DESTDIR)$(BINDIR)/$$b; \
-			echo "  installed $(DESTDIR)$(BINDIR)/$$b"; \
+			$(call atomic_install_bin,$(BIN_DIR)/$$b,$(DESTDIR)$(BINDIR)/$$b); \
 		else \
 			echo "  ERROR: $(BIN_DIR)/$$b not built (run 'make build' first)"; \
 			exit 1; \
@@ -565,8 +579,7 @@ install-bin:
 meept-voice-install:
 	@mkdir -p $(DESTDIR)$(BINDIR)
 	@if [ -f $(BIN_DIR)/meept-voice ]; then \
-		install -m 755 $(BIN_DIR)/meept-voice $(DESTDIR)$(BINDIR)/meept-voice; \
-		echo "  installed $(DESTDIR)$(BINDIR)/meept-voice"; \
+		$(call atomic_install_bin,$(BIN_DIR)/meept-voice,$(DESTDIR)$(BINDIR)/meept-voice); \
 	else \
 		echo "  ERROR: $(BIN_DIR)/meept-voice not built (run 'make build-voice' first)"; \
 		exit 1; \
@@ -762,9 +775,9 @@ devbuild:
 	@go build $(GO_BUILD_FLAGS) -o $(CLI) ./cmd/meept
 	@go build $(GO_BUILD_FLAGS) -o $(VOICE) ./cmd/meept-voice
 	@echo "==> Installing Go binaries to $(BINDIR)..."
-	@install -m 755 $(DAEMON) $(BINDIR)/meept-daemon
-	@install -m 755 $(CLI) $(BINDIR)/meept
-	@install -m 755 $(VOICE) $(BINDIR)/meept-voice
+	@$(call atomic_install_bin,$(DAEMON),$(BINDIR)/meept-daemon)
+	@$(call atomic_install_bin,$(CLI),$(BINDIR)/meept)
+	@$(call atomic_install_bin,$(VOICE),$(BINDIR)/meept-voice)
 	@echo "==> Setting up directories and config files..."
 	@mkdir -p $(MEEPT_HOME)/agents $(MEEPT_HOME)/prompts $(MEEPT_HOME)/plugins $(MEEPT_HOME)/memory $(MEEPT_HOME)/workspaces
 	@for f in $(CONFIG_FILES); do \
