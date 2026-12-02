@@ -487,7 +487,7 @@ Output: APPROVED or a list of specific gaps.
 | 05-compose | COMPLETE | 1 | 5 gate tests PASS; Variants 0 -> 1 defensive clamp (config supplies 3); commit f77173b8d |
 | 06-child-render-lane | COMPLETE | 1 | Also needed providers_wiring.go (keysWire decode lives there) and the new docs/workflows/voiceframe.md that the feature-doc gate demands; commit b203cee8a |
 | 07-daemon-prewarm-dispatch | COMPLETE | 1 | DialConfig.Prewarm hook (voice cannot call daemon), goroutine fire, always prewarm:<employee>, prewarmNoteReady in routeFrame; composer left unwired -> T7 in leaf 08; commit 70e0bd618 |
-| 08-inbound-hold | PENDING | 0 | |
+| 08-inbound-hold | COMPLETE | 1 | landed with the tree merge (d27851cc0) + leaf-08b tier-2 line (bedab0d49) + the 3500 ms ceiling delta (1235a5ff5); gates green at HEAD |
 | 09-surface-docs | COMPLETE | 1 | docs/workflows/voice-opening.md + sidecar link + 16 config rows + AGENTS section; agents-check OK; commit 50c18842d |
 | 10-tui-parity | COMPLETE | 1 | element + Dart mirror + literal pins both ways; dart format clean; commit 96b5cd065 |
 
@@ -510,19 +510,19 @@ validated by the control agent (orchestrator, in-session).
 
 | # | Feature (from plan) | Source (leaf/spec) | Unit tests | E2E tests | Status |
 |---|---------------------|--------------------|-----------|-----------|--------|
-| F1 | Clip lifecycle classes: default, effective class, persistent never swept | CP1; 01 T1-T3 | TestMetaClassDefault, TestSweepPersistentSurvives, TestSweepProtected | e2e_clip_sweep:1 | PENDING |
-| F2 | Keyed LRU bound and ephemeral TTL | CP1; 01 T2 | TestSweepKeyedLRU, TestSweepEphemeralTTL | e2e_clip_sweep:2 | PENDING |
-| F3 | Touch updates mtime on hit | CP1; 06 T4 | TestStoreTouch | n/a (fs-level) | PENDING |
-| F4 | Config keys: defaults only when enabled, zero = legacy | CP2; 02 T1-T2 | TestVoiceOpeningDefaults, TestVoiceInboundDefaults, TestVoiceClipStoreDefaults | e2e_opening_absent_legacy:1 | PENDING |
-| F5 | Opening lane resolution ladder | CP2; 02 T3 | TestVoiceLanesOpeningLadder | n/a (resolver) | PENDING |
-| F6 | Opening say carries clip_id; supervisor denial falls through to the live turn | CP3; 03 T1-T2 | TestTalkLoopOpeningClip, TestTalkLoopOpeningSupervisorDenied | e2e_opening_branch:1 | PENDING |
-| F7 | Branch replaces the turn for that final; transcript rows stay correct | CP3; 03 T3 | TestTalkLoopOpeningNoTurn, TestTalkLoopOpeningSpokenLine | e2e_opening_transcript:1 | PENDING |
-| F8 | Answer classification: five classes, uncertain falls back | CP4; 04 T1-T2 | TestClassifyTable | e2e_opening_unknown_class:1 | PENDING |
-| F9 | Compose: variants cap, line cap, single completion, tools off, normalize once | CP5; 05 T1-T4 | TestComposeVariants, TestComposeMaxChars, TestNormalizeLineStable, TestComposerNoTools | e2e_opening_compose:1 | PENDING |
-| F10 | Child renders a prewarm frame with no pipeline and answers clip_ready | CP6; 06 T1-T3 | TestPrewarmRenderNoPipeline, TestPrewarmClipReadyEcho | e2e_prewarm_render:1 | PENDING |
-| F11 | Daemon dispatches after the gates only; denied dial renders nothing | CP7; 07 T1-T3 | TestPrewarmAfterGates, TestPrewarmDeniedDialNoRender, TestPrewarmBudgetZeroNoWait | e2e_prewarm_gates:1 | PENDING |
-| F12 | Inbound hold: bounded, fail-open, tier 1 always, tier 2 best effort | CP8; 08 T1-T3 | TestInboundHoldBudget, TestInboundHoldFailOpen, TestInboundTierTwoDropped | e2e_inbound_hold:1 | PENDING |
-| F13 | Docs and TUI parity exist; agents-check passes | 09 T1-T3, 10 T1-T4 | n/a (docs + display; cross-reference verify) | n/a | PENDING |
+| F1 | Clip lifecycle classes: default, effective class, persistent never swept | CP1; 01 T1-T3 | TestMetaClassDefault, TestSweepPersistentSurvives, TestSweepProtected | e2e_clip_sweep:1 | VALIDATED |
+| F2 | Keyed LRU bound and ephemeral TTL | CP1; 01 T2 | TestSweepKeyedLRU, TestSweepEphemeralTTL | e2e_clip_sweep:2 | VALIDATED |
+| F3 | Touch updates mtime on hit | CP1; 06 T4 | TestStoreTouch | n/a (fs-level) | VALIDATED |
+| F4 | Config keys: defaults only when enabled, zero = legacy | CP2; 02 T1-T2 | TestVoiceOpeningDefaults, TestVoiceInboundDefaults, TestVoiceClipStoreDefaults | e2e_opening_absent_legacy:1 | VALIDATED |
+| F5 | Opening lane resolution ladder | CP2; 02 T3 | TestVoiceLanesOpeningLadder | n/a (resolver) | VALIDATED |
+| F6 | Opening say carries clip_id; supervisor denial falls through to the live turn | CP3; 03 T1-T2 | TestTalkLoopOpeningClip, TestTalkLoopOpeningSupervisorDenied | e2e_opening_branch:1 | VALIDATED |
+| F7 | Branch replaces the turn for that final; transcript rows stay correct | CP3; 03 T3 | TestTalkLoopOpeningNoTurn, TestTalkLoopOpeningSpokenLine | e2e_opening_transcript:1 | VALIDATED |
+| F8 | Answer classification: five classes, uncertain falls back | CP4; 04 T1-T2 | TestClassifyTable | e2e_opening_unknown_class:1 | VALIDATED |
+| F9 | Compose: variants cap, line cap, single completion, tools off, normalize once | CP5; 05 T1-T4 | TestComposeVariants, TestComposeMaxChars, TestNormalizeLineStable, TestComposerNoTools | e2e_opening_compose:1 | VALIDATED |
+| F10 | Child renders a prewarm frame with no pipeline and answers clip_ready | CP6; 06 T1-T3 | TestPrewarmRenderNoPipeline, TestPrewarmClipReadyEcho | e2e_prewarm_render:1 | VALIDATED |
+| F11 | Daemon dispatches after the gates only; denied dial renders nothing | CP7; 07 T1-T3 | TestPrewarmAfterGates, TestPrewarmDeniedDialNoRender, TestPrewarmBudgetZeroNoWait | e2e_prewarm_gates:1 | VALIDATED |
+| F12 | Inbound hold: bounded, fail-open, tier 1 always, tier 2 best effort | CP8; 08 T1-T3 | TestInboundHoldBudget, TestInboundHoldFailOpen, TestInboundTierTwoDropped | e2e_inbound_hold:1 | VALIDATED |
+| F13 | Docs and TUI parity exist; agents-check passes | 09 T1-T3, 10 T1-T4 | n/a (docs + display; cross-reference verify) | n/a | VALIDATED |
 
 Statuses: PENDING | DELTA (mismatch, resolution in progress) | VALIDATED
 
