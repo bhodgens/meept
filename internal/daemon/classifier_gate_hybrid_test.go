@@ -19,8 +19,8 @@ package daemon
 // DIRECT-served and the gate health-waits it like any plain local runtime.
 
 import (
-	"fmt"
 	"context"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
