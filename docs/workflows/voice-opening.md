@@ -103,7 +103,9 @@ minutes (per child process). These two values are only the policy the
 pass passes to the store. A value left at 0 takes the store default: 500
 keyed clips, or 60 minutes of TTL. A negative value clamps to 0 at load,
 which is the same default - there is no way to express "keep nothing"
-(0 is the sentinel, not a zero cap).
+(0 is the sentinel, not a zero cap; bughunt 2026-11-30 MED-2 confirmed
+this is a documented sentinel, and the sweeper's 0-resolution is the
+single seam that would change if a true zero cap is ever shipped).
 
 ## per-employee switches
 
@@ -205,7 +207,20 @@ is fail-open, and the order below is the contract:
    answer now, or skip the answer for a dead leg.
 
 The hold is capped at 3500 ms by the manager regardless of the configured
-value. A hook fault can never strand a caller.
+value. A hook fault can never strand a caller. The budget itself is
+reload-live (bughunt 2026-11-30 MED-4): the manager's construction value
+is only the safety ceiling, and the hook reads `answer_hold_ms` from the
+live `[voice]` snapshot at hold-arm time, so a `daemon.reloaded` change
+applies to the NEXT inbound call without a restart.
+
+## status surface
+
+`voice.local.status` carries the opening cache counts as
+`opening_cached` / `opening_total` (bughunt 2026-11-30 P1-2): every
+daemon prewarm pass bumps them with its store hits (cached) and its
+total needed clips after dedup (total). Zero until the first pass runs;
+the TUI/flutter opening element reads them from the daemon snapshot
+instead of rendering a permanent 0/0.
 
 ## telemetry
 
