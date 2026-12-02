@@ -102,11 +102,28 @@ const (
 	micChannels   = 1
 )
 
+// ErrMicFormat refuses a file-mode mic wav whose parseable fmt chunk is
+// not PCM s16le mono 16 kHz. The pair sockets carry raw L16@16k by wire
+// contract (internal/voice/AGENTS.md, 'Sockets (C2)': L16@16k = 640 bytes
+// per 20 ms), and copyMicFile paces the file feed at exactly that chunk
+// size - a wav at any other rate is not merely mis-paced, it is wrong
+// audio fed to the child. Fail closed at construction.
+var ErrMicFormat = errors.New("voice: client mic: wav must be PCM s16le mono 16 kHz")
+
 // NewRawMicCapture opens the mic source. An inPath arms file mode; an
 // empty inPath arms live capture, which is darwin-only today - every
 // other GOOS refuses with the named error (the spec pins the wording)
 // pointing at the --in fallback. A populated inPath wins on any GOOS
 // (file mode keeps CI and Linux users unblocked).
+//
+// File mode validates the wav's fmt chunk against the wire contract
+// (PCM, mono, 16 kHz - the pacing and the child pipeline both assume
+// raw s16le@16k): a parseable canonical header with a non-PCM fmt tag,
+// a non-mono channel count, or a non-16 kHz sample rate refuses with
+// ErrMicFormat. A header too malformed to parse at the canonical
+// offsets (no RIFF/WAVE/fmt magic - the file may carry extension
+// chunks or a non-standard layout) keeps the legacy pass-through
+// behavior.
 func NewRawMicCapture(inPath, _ string) (*RawMicCapture, error) {
 	if inPath != "" {
 		if fi, err := os.Lstat(inPath); err == nil && fi.Mode()&os.ModeSymlink != 0 {
@@ -118,12 +135,40 @@ func NewRawMicCapture(inPath, _ string) (*RawMicCapture, error) {
 		}
 		header := make([]byte, 44)
 		if _, err := io.ReadFull(f, header); err != nil {
-			f.Close()
+			f.Close() //nolint:errcheck // header read already failed; close is best-effort
 			return nil, fmt.Errorf("voice: client mic: read wav header: %w", err)
+		}
+		if err := validateMicWAVHeader(header); err != nil {
+			f.Close() //nolint:errcheck // refused capture; close is best-effort
+			return nil, err
 		}
 		return &RawMicCapture{file: f}, nil
 	}
 	return newRawMicCaptureCtx(context.Background(), "")
+}
+
+// validateMicWAVHeader checks a canonical 44-byte PCM WAV header against
+// the mic wire contract (s16le mono 16 kHz). A header lacking the
+// RIFF/WAVE/fmt magic is treated as malformed-at-the-canonical-offsets
+// and passes (legacy behavior: extension chunks / non-standard layouts
+// are not refused); a parseable fmt chunk with wrong fields refuses
+// with ErrMicFormat.
+func validateMicWAVHeader(header []byte) error {
+	const (
+		fmtAudioFormat = 20 // fmt tag offset in the canonical header
+		fmtChannels    = 22
+		fmtSampleRate  = 24
+	)
+	if string(header[0:4]) != "RIFF" || string(header[8:12]) != "WAVE" || string(header[12:16]) != "fmt " {
+		return nil // malformed at the canonical offsets: legacy pass-through
+	}
+	audioFormat := binary.LittleEndian.Uint16(header[fmtAudioFormat : fmtAudioFormat+2])
+	channels := binary.LittleEndian.Uint16(header[fmtChannels : fmtChannels+2])
+	sampleRate := binary.LittleEndian.Uint32(header[fmtSampleRate : fmtSampleRate+4])
+	if audioFormat == 1 && uint32(channels) == micChannels && sampleRate == micSampleRate {
+		return nil
+	}
+	return fmt.Errorf("%w: got fmt tag %d, channels %d, sample rate %d", ErrMicFormat, audioFormat, channels, sampleRate)
 }
 
 // newRawMicCaptureCtx arms the live ffmpeg pipe bound to ctx (cancel

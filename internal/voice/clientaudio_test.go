@@ -3,10 +3,12 @@ package voice
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"syscall"
@@ -122,6 +124,90 @@ func TestRawMicCaptureFileMode(t *testing.T) {
 	}
 	if !bytes.Equal(got, pcm) {
 		t.Fatalf("want raw pcm, got %d bytes with prefix %v", len(got), got[:min(4, len(got))])
+	}
+}
+
+func TestRawMicCaptureFileModeRefusesWrongWavFormat(t *testing.T) {
+	pcm := bytes.Repeat([]byte{0x03, 0x04}, 80)
+
+	// Build a canonical 44-byte header with arbitrary fmt fields.
+	// NewWAVHeader only emits PCM/mono/16k, so malformed variants are
+	// patched in over the canonical layout (audioFormat@20, channels@22,
+	// sampleRate@24).
+	build := func(tag uint16, channels uint16, rate uint32) string {
+		h := wavHeader(len(pcm))
+		binary.LittleEndian.PutUint16(h[20:22], tag)
+		binary.LittleEndian.PutUint16(h[22:24], channels)
+		binary.LittleEndian.PutUint32(h[24:28], rate)
+		path := filepath.Join(t.TempDir(), "in.wav")
+		if err := os.WriteFile(path, append(h, pcm...), 0o600); err != nil {
+			t.Fatalf("write wav: %v", err)
+		}
+		return path
+	}
+	cases := []struct {
+		name             string
+		tag              uint16
+		channels         uint16
+		rate             uint32
+		wantErrmicFormat bool
+	}{
+		{name: "8k mono pcm", tag: 1, channels: 1, rate: 8000, wantErrmicFormat: true},
+		{name: "16k stereo pcm", tag: 1, channels: 2, rate: 16000, wantErrmicFormat: true},
+		{name: "16k mono float32", tag: 3, channels: 1, rate: 16000, wantErrmicFormat: true},
+		{name: "valid 16k mono s16le pcm", tag: 1, channels: 1, rate: 16000},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			path := build(tc.tag, tc.channels, tc.rate)
+			cap, err := NewRawMicCapture(path, "")
+			if tc.wantErrmicFormat {
+				if err == nil {
+					cap.Close() //nolint:errcheck // test cleanup
+					t.Fatalf("want ErrMicFormat, got nil error")
+				}
+				if !errors.Is(err, ErrMicFormat) {
+					t.Fatalf("want ErrMicFormat wrap, got %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("valid 16k mono capture: %v", err)
+			}
+			defer cap.Close()
+			got, rerr := io.ReadAll(cap)
+			if rerr != nil {
+				t.Fatalf("read: %v", rerr)
+			}
+			if !bytes.Equal(got, pcm) {
+				t.Fatalf("want raw pcm, got %d bytes", len(got))
+			}
+		})
+	}
+}
+
+func TestRawMicCaptureMalformedHeaderKeepsLegacyPassThrough(t *testing.T) {
+	// No RIFF/WAVE/fmt magic at the canonical offsets: legacy behavior
+	// keeps the raw file (extension chunks / non-standard layouts).
+	pcm := bytes.Repeat([]byte{0x05, 0x06}, 40)
+	blob := append([]byte("NOTAWAVEFONTMAT"), pcm...)
+	path := filepath.Join(t.TempDir(), "in.wav")
+	if err := os.WriteFile(path, blob, 0o600); err != nil {
+		t.Fatalf("write blob: %v", err)
+	}
+	cap, err := NewRawMicCapture(path, "")
+	if err != nil {
+		t.Fatalf("malformed header must keep legacy pass-through, got %v", err)
+	}
+	defer cap.Close()
+	got, rerr := io.ReadAll(cap)
+	if rerr != nil {
+		t.Fatalf("read: %v", rerr)
+	}
+	// Legacy behavior strips the 44-byte canonical header regardless of
+	// its contents; the tail passes through unvalidated.
+	if want := blob[44:]; !bytes.Equal(got, want) {
+		t.Fatalf("want %d-byte tail, got %d bytes", len(want), len(got))
 	}
 }
 
