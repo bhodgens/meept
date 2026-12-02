@@ -1,5 +1,26 @@
 # Voice Turn-Boundary Fix + LLM→TTS Sentence Streaming - Implementation Orchestrator (Root)
 
+> **RECONCILED 2026-12-02 (closer R-C):** this tree LANDED and is CLOSED.
+> Tree base ce7517413 merged to main (branch `plan/20261128-voice-turn-streaming`
+> verified merged); the streaming-say/omni interplay fix 624d9d372 landed
+> post-merge. Both branches' tracking tables below are closed against landed
+> evidence: `streamSayTurn` live (internal/voice/talkloop.go:3082, dispatched
+> :2284), caller-hot hold config `caller_hot_hold_ms` (internal/config/schema.go:6095,
+> default 300 :5455), StreamSink seam (internal/voice/stream.go:23/:146/:157),
+> delta sink (internal/agent/loop.go:3033 SetVoiceDeltaSink), frame fields
+> StreamSeq/LLMMs (internal/voiceframe/frame.go:73-74, cadence echo
+> internal/voicechild/pipeline.go:2543-2545), gate tests
+> internal/voicechild/callerhot_gate_test.go + internal/voice/stream_test.go +
+> internal/voice/talkloop_stream_test.go, e2e
+> e2e/suites/voice-local/voice_stream_test.go + voice_hesitation_test.go.
+> DELIBERATELY LEFT OPEN (dated): (1) H14c agent-bridge early-commit —
+> first-sentence-early is not produced mid-generation by internal/agent; the
+> landed seam is inert-but-correct, recorded in .hermes/audits/2026-11-30-fixwave.md:120,
+> recommendation (a) sequenced after the streaming merge stabilizes. OPEN 2026-12-02.
+> (2) Open Question 3: `stream_reply` employee_leg row override — deferred-unless-asked
+> per the tree's own pin. OPEN 2026-12-02. (3) Open Question 1's pinned answer
+> stands (interrupt unchanged, dispatch held); no live validation failure recorded.
+
 > **For the executing agent:** You are the root orchestrator for this tree.
 > Your job: (1) dispatch implementation agents per branch, (2) review their
 > work in-session, (3) re-dispatch if incomplete, (4) track completion.
@@ -391,17 +412,17 @@ Streaming × supervisor matrix (pinned, R7):
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 01-turn-boundary (branch) | PENDING | 0 | |
-| 01/00T-gate-tests | PENDING | 0 | |
-| 01/02-config-keys-wire | PENDING | 0 | |
-| 01/01-child-caller-hot-hold | PENDING | 0 | gated on 01/02 |
-| 01/03-e2e-hesitation-fixtures | PENDING | 0 | |
-| 02-sentence-streaming (branch) | PENDING | 0 | |
-| 02/00T-gate-tests | PENDING | 0 | |
-| 02/01-turn-runner-delta-sink | PENDING | 0 | |
-| 02/02-talkloop-stream-dispatch | PENDING | 0 | |
-| 02/03-cancel-guard-interplay | PENDING | 0 | |
-| 02/04-e2e-stream-suite | PENDING | 0 | |
+| 01-turn-boundary (branch) | COMPLETE | 1 | CLOSED 2026-12-02: caller-hot hold landed — `caller_hot_hold_ms` internal/config/schema.go:6095 (default 300, :5455; per-employee row :5454); child decode CallerHotMs internal/voicechild/keys.go:73 (mounted :348); gate tests callerhot_gate_test.go (TestCallerHotHoldsFinal :221, TestCallerHotHoldOffByteIdentical :296, TestCallerHotExemptPhrase :326, TestCallerHotCapForcesDispatch :349) |
+| 01/00T-gate-tests | COMPLETE | 1 | CLOSED 2026-12-02: internal/voicechild/callerhot_gate_test.go + keys_callerhot_test.go present and green at HEAD |
+| 01/02-config-keys-wire | COMPLETE | 1 | CLOSED 2026-12-02: keysWire CallerHotMs internal/daemon/voice_keys.go:70; additive omitempty; legacy byte-identity pinned by TestCallerHotHoldOffByteIdentical |
+| 01/01-child-caller-hot-hold | COMPLETE | 1 | CLOSED 2026-12-02: C1 behavior in internal/voicechild/pipeline.go (callerHotMs consumed :348); gate rows above green |
+| 01/03-e2e-hesitation-fixtures | COMPLETE | 1 | CLOSED 2026-12-02: e2e/suites/voice-local/voice_hesitation_test.go landed |
+| 02-sentence-streaming (branch) | COMPLETE | 1 | CLOSED 2026-12-02: streamSayTurn live — internal/voice/talkloop.go:3082 (dispatch :2284); tree base ce7517413 merged; post-merge fix 624d9d372 (streamed say × omni inject routing) |
+| 02/00T-gate-tests | COMPLETE | 1 | CLOSED 2026-12-02: internal/voice/stream_test.go (TestStreamSinkSplitsSentences :32, TestStreamSinkCancel :70) |
+| 02/01-turn-runner-delta-sink | COMPLETE | 1 | CLOSED 2026-12-02: StreamSink seam internal/voice/stream.go:23 (WithStreamSink :146, StreamSinkFrom :157); TurnRunner interface unchanged (TestTurnRunnerInterfaceUnchanged stream_test.go:152); SetVoiceDeltaSink internal/agent/loop.go:3033 |
+| 02/02-talkloop-stream-dispatch | COMPLETE | 1 | CLOSED 2026-12-02: talkloop_stream_test.go (TestStreamSaySequence :114, TestStreamNoDroppedText :158, TestStreamOffLegacyShape :203, TestSupervisorPathUnchanged :235, TestSayFramesCarryStreamFields :277) |
+| 02/03-cancel-guard-interplay | COMPLETE | 1 | CLOSED 2026-12-02: TestCancelStopsStreamEmission talkloop_stream_test.go:328; TestGuardViolationStopsStream :366 (TestGuardHandoffNoRespeakPrefix :423) |
+| 02/04-e2e-stream-suite | COMPLETE | 1 | CLOSED 2026-12-02: e2e/suites/voice-local/voice_stream_test.go (stream_seq/llm_ms + stream_reply coverage); cadence echo internal/voicechild/pipeline.go:2543-2545 |
 
 Status values: PENDING | TESTS_IN_PROGRESS | TESTS_VALIDATED | IN_PROGRESS |
 IMPLEMENTED | REVIEWED | COMPLETE | BLOCKED
@@ -440,16 +461,16 @@ written rationale.
 
 | # | Feature (from plan) | Source | Unit tests | E2E tests | Status |
 |---|---------------------|--------|-----------|-----------|--------|
-| F1 | caller-hot hold defers hot final | 01/01 CT1/CT2 | 01/00T matrix rows | 01/03 hesitation e2e | PENDING |
-| F2 | cold mic / hold off = immediate legacy dispatch | 01/01 | 01/00T | 01/03 | PENDING |
-| F3 | caller_hot_hold_ms config + keys wire round-trip | 01/02 CT3/CT4 | 01/00T | n/a (wire) — covered by F1 e2e | PENDING |
-| F4 | exempt-phrase + cap fast paths intact | 01/01 | 01/00T | 01/03 | PENDING |
-| F5 | delta sink seam (text-only, per-turn) | 02/01 CT5/CT6 | 02/00T | 02/04 | PENDING |
-| F6 | streamed sentence dispatch (first-sentence-early) | 02/02 CT7 | 02/00T | 02/04 | PENDING |
-| F7 | stream off = byte-identical; supervisor matrix | 02/02 CT7 P1 | 02/00T | 02/04 | PENDING |
-| F8 | cancel stops emission; guard stop/fallback | 02/03 CT7 P2/P3 | 02/00T | 02/04 barge-in stream test | PENDING |
-| F9 | transcript/history record full reply once | CT7 P4 | 02/00T | 02/04 | PENDING |
-| F10 | telemetry llm_stream_ms/stream_seq + caller_hot_hold INFO | CT8 | 02/00T cadence | 02/04 + 01/03 | PENDING |
+| F1 | caller-hot hold defers hot final | 01/01 CT1/CT2 | 01/00T matrix rows | 01/03 hesitation e2e | VALIDATED — callerhot_gate_test.go TestCallerHotHoldsFinal :221 + voice_hesitation_test.go |
+| F2 | cold mic / hold off = immediate legacy dispatch | 01/01 | 01/00T | 01/03 | VALIDATED — TestCallerHotHoldOffByteIdentical :296 |
+| F3 | caller_hot_hold_ms config + keys wire round-trip | 01/02 CT3/CT4 | 01/00T | n/a (wire) — covered by F1 e2e | VALIDATED — schema.go:6095 / keys.go:73 / voice_keys.go:70 + keys_callerhot_test.go |
+| F4 | exempt-phrase + cap fast paths intact | 01/01 | 01/00T | 01/03 | VALIDATED — TestCallerHotExemptPhrase :326, TestCallerHotCapForcesDispatch :349 |
+| F5 | delta sink seam (text-only, per-turn) | 02/01 CT5/CT6 | 02/00T | 02/04 | VALIDATED — stream.go:23/:146/:157, SetVoiceDeltaSink loop.go:3033 |
+| F6 | streamed sentence dispatch (first-sentence-early) | 02/02 CT7 | 02/00T | 02/04 | VALIDATED — streamSayTurn talkloop.go:3082; TestStreamSaySequence :114. NOTE (OPEN 2026-12-02): first-sentence-early mid-GENERATION (H14c agent-bridge early-commit) remains open — see header |
+| F7 | stream off = byte-identical; supervisor matrix | 02/02 CT7 P1 | 02/00T | 02/04 | VALIDATED — TestStreamOffLegacyShape :203, TestSupervisorPathUnchanged :235 |
+| F8 | cancel stops emission; guard stop/fallback | 02/03 CT7 P2/P3 | 02/00T | 02/04 barge-in stream test | VALIDATED — TestCancelStopsStreamEmission :328, TestGuardViolationStopsStream :366 |
+| F9 | transcript/history record full reply once | CT7 P4 | 02/00T | 02/04 | VALIDATED — TestStreamNoDroppedText :158 + TestGuardHandoffNoRespeakPrefix :423 |
+| F10 | telemetry llm_stream_ms/stream_seq + caller_hot_hold INFO | CT8 | 02/00T cadence | 02/04 + 01/03 | VALIDATED — StreamSeq/LLMMs frame.go:73-74, cadence echo pipeline.go:2543-2545, TestSayFramesCarryStreamFields :277 |
 
 Statuses: PENDING | DELTA | VALIDATED. Delta log: (none yet).
 
