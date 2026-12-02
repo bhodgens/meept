@@ -1,3 +1,4 @@
+# SUPERSEDED 2026-12-02 - see NEXT_STEPS.md for the current state and open-item list.
 # Next steps: test suite health and repo health
 
 Handoff from the session that ran 2026-11-01/02. Scope was: finish the

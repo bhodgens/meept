@@ -1,3 +1,4 @@
+# SUPERSEDED 2026-12-02 - see NEXT_STEPS.md for the current state and open-item list.
 # NEXT-STEPS: voice local-leg audio clarity fix (2026-11-09)
 
 User-reported: `meept voice local --employee companion --label fresh1`
