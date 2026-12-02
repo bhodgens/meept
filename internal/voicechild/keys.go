@@ -504,6 +504,46 @@ func (c *Child) emitSttDeaf(ctx context.Context, ccid, reason string) error {
 	})
 }
 
+// haruKindResume is the one kind whose Reason field carries payload
+// (the lane that ended the duck window); every other haru telemetry
+// kind rides name-only.
+const haruKindResume = "haru_resume"
+
+// haruKindLegAttached / haruKindDuckStart / haruKindDuckEnd /
+// haruKindInjectDone / haruKindDuckCapReengaged /
+// haruKindPoolUnavailable are the remaining six C1 telemetry kind
+// strings (the event value IS the kind; the daemon's routeFrame
+// classification case reads them verbatim).
+const (
+	haruKindLegAttached      = "haru_leg_attached"
+	haruKindDuckStart        = "haru_duck_start"
+	haruKindDuckEnd          = "haru_duck_end"
+	haruKindInjectDone       = "haru_inject_done"
+	haruKindDuckCapReengaged = "haru_duck_cap_reengaged"
+	haruKindPoolUnavailable  = "haru_pool_unavailable"
+)
+
+// emitHaruKind emits one haru leg telemetry kind as an ADDITIVE C1
+// frame (bughunt 2026-11-30 RG2-R1): the seven kinds were LOG-ONLY in
+// the child, so the daemon's routeFrame haru case and the TUI/GUI
+// renderers were unreachable from the real binary. The wire shape is
+// exactly what that case reads: CallID = the ccid, Event = the kind
+// string itself, Reason = the close reason on haru_resume ONLY.
+// CH5/C4 discipline: call_id + event + optional reason — never text,
+// paths, or card material. Send failures are the CALLER's concern (the
+// telemetry ring is additive: a dropped frame degrades observability,
+// never the call).
+func (c *Child) emitHaruKind(ctx context.Context, ccid, kind, reason string) error {
+	f := voiceframe.Frame{
+		CallID: ccid,
+		Event:  kind,
+	}
+	if kind == haruKindResume {
+		f.Reason = reason
+	}
+	return c.sendFrame(ctx, f)
+}
+
 // emitToolCall relays one hosted ToolCall to the daemon (C-O7 vendor-
 // native route, leaf 06/02 e2e finding): the adapter's EventToolCall
 // (ID+Name+Args) maps onto the C1 tool_call frame whose Text carries
