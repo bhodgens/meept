@@ -43,8 +43,10 @@ Notes:
 - rendered opening clips default to `ephemeral` (`voice.opening.class`).
 - a cache hit refreshes the clip's file mtime, so the LRU reads a real
   last-used time. The sidecar is not rewritten.
-- the sweeper runs in the voice child, once per prewarm connection, over the
-  child-owned store. It reports counts only.
+- the sweeper runs in the voice child, once per prewarm render pass over
+  the child-owned store, but at most once per 10-minute window per child
+  process (a per-process atomic claim; racing passes skip). It reports
+  counts only.
 - a class never enters the clip key. Re-rendering the same text under a
   different class is a store hit, not a second clip.
 
@@ -95,10 +97,13 @@ configured value and the ceiling.
 | `max_keyed` | int | `0` | LRU cap on `keyed` clips; a negative value clamps to 0 |
 | `ephemeral_ttl_min` | int | `0` | TTL in minutes for `ephemeral` clips; a negative value clamps to 0 |
 
-There is no `enabled` key by design. A sweep pass happens when at least one
-of the two values is positive. A field left at 0 inside a sweep pass takes
-the store default: 500 keyed clips, or 60 minutes of TTL. With both at 0 no
-sweep runs at all, which is the pre-feature behavior.
+There is no `enabled` key by design, and the sweep is never off: every
+prewarm render pass runs the sweep unless one ran within the last 10
+minutes (per child process). These two values are only the policy the
+pass passes to the store. A value left at 0 takes the store default: 500
+keyed clips, or 60 minutes of TTL. A negative value clamps to 0 at load,
+which is the same default - there is no way to express "keep nothing"
+(0 is the sentinel, not a zero cap).
 
 ## per-employee switches
 
@@ -109,6 +114,17 @@ sweep runs at all, which is the pre-feature behavior.
 
 A row value of `false` is a hard per-employee off, even when the global
 switch is on.
+
+## the answer-class branch pool
+
+The `no` classifier matches a bare-word negation anywhere in the
+utterance (`answer_class.go`), so "no, the router is down since Tuesday"
+classifies `AnswerNo`: the branch speaks one canned line and starts no
+turn. This is the contracted v1 scope. Mitigation rule: the `no` pool
+must be written as a RECOVERY line ("sorry - let me get you to someone
+who can help"), never as content - the caller's actual words are already
+in the transcript/history and the next final runs a normal turn, but a
+content-answering `no` line would talk over an unheard incident report.
 
 ## the reserved prewarm call id
 
@@ -210,9 +226,8 @@ after it renders, so a single pass can produce both lines. The sweep line is
 child-side and appears only when a sweep pass ran. Downgrades are `WARN` lines
 with an `err` field and never fail a call.
 
-The branch record currently also carries the spoken line text (`line=`).
-That is a known deviation from the names-and-counts rule; do not depend on
-it and do not add more fields like it.
+The branch record carries names and counts only (`chars=` is the spoken
+line's character count, CP9). The spoken text itself never reaches a log.
 
 The child persists these lines to `$MEEPT_HOME/voice/child.log`.
 
