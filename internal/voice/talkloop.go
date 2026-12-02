@@ -118,6 +118,13 @@ type TalkLoopConfig struct {
 	// text hashes to, so a pre-warmed content clip can be played. False
 	// (the default) is the pre-tree rule - live-content says carry no
 	// clip_id at all.
+	//
+	// Awaiting wiring (plan leaf 03/07 residual, bughunt 2026-11-30
+	// P2-L3): no daemon TalkLoopConfig construction site sets this yet -
+	// the field and the child-side path are shipped, but every content
+	// say still renders live. Leave the default false until a leaf owns
+	// content-clip prewarm; do NOT delete (the CP3 tree amendment
+	// authorises the seam and the gate test pins it).
 	ContentClipOK bool
 	// PostGreetingLine is a pre-resolved, clip-ready line spoken
 	// immediately AFTER the greeting on the same connection (plan
