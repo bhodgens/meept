@@ -262,11 +262,11 @@ func (p *pipeline) haruAttachRun(k KeysFrame) {
 			"call_id", p.ccid)
 	}
 
-	ctx, cancel := context.WithCancel(p.ctx)
 	// Spawn budget: a cold engine load must not wedge the attach
 	// goroutine forever; the pool's own readiness cap (10 min) is the
-	// budget (the frozen max_seconds default's magnitude).
-	ctx, cancel = context.WithTimeout(ctx, 10*time.Minute)
+	// budget (the frozen max_seconds default's magnitude). The WithTimeout
+	// child of p.ctx carries both the teardown cancellation and the budget.
+	ctx, cancel := context.WithTimeout(p.ctx, 10*time.Minute)
 
 	// Teardown-vs-attach race: if the call already ended (or the leg
 	// tore down while we were spawning), drain NOW - the lease (if
