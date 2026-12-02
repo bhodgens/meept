@@ -179,9 +179,11 @@ type KeysFrame struct {
 	HaruInjectMode string `json:"haru_inject_mode,omitempty"` // absent = "speaker_mix"
 	// ---- opening prewarm selectors (plan 20261130-voice-opening-prewarm,
 	// Contract CP6, ADDITIVE + OMITEMPTY) ----
-	// These ride the keys line of a PREWARM connection (one that has no
-	// live call pipeline) and steer the child prewarm render lane. A
-	// keys line without them (every live-call line, every old daemon)
+	// These ride the keys line of a PREWARM pass (call id
+	// "prewarm:<employee>", no live call pipeline; the child stashes it
+	// per prewarm id for that id's render lane — identity-scoped per
+	// bughunt 2026-11-30 P2-H3) and steer the child prewarm render lane.
+	// A keys line without them (every live-call line, every old daemon)
 	// decodes to zero values = no sweep and the "keyed" class default,
 	// byte-identical to the pre-tree shape.
 	// ClipClass is the CP1 lifecycle class stamped on every clip this

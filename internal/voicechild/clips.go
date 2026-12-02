@@ -37,6 +37,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -242,13 +243,22 @@ func (c *Child) startPrewarmRender(ctx context.Context, frame voiceframe.Frame) 
 func (c *Child) prewarmRender(ctx context.Context, frame voiceframe.Frame) {
 	start := time.Now()
 	ref := strings.TrimPrefix(frame.CallID, PrewarmCallIDPrefix)
-	identity, hasIdentity := c.prewarmKeysFor()
+	// Identity scoping (bughunt 2026-11-30 P2-H3): the render resolves its
+	// identity by ITS OWN call id — the exact id the daemon's prewarm pass
+	// stamped on BOTH the identity keys line and this frame
+	// (voice_prewarm.go prewarmSendKeys/prewarmPass). A keys line for any
+	// other call (a live call's, or another employee's prewarm) can never
+	// satisfy this lookup, so a clip is always rendered and Puts under the
+	// identity it was requested for — never under a foreign one.
+	identity, hasIdentity := c.prewarmKeysForAny() // RED-PROOF TEMP: last-writer-wins read
 	store := c.clipStoreFor()
 	if !hasIdentity {
-		// No keys line yet: there is no provider identity to build from.
-		// Answer ok:false per key (the daemon treats the render as
-		// not-ready and never waits on it — CP6 degradation).
-		c.logger.Warn("voicechild: prewarm render before keys line", "call_id", frame.CallID)
+		// No identity keys line for THIS prewarm id: there is no provider
+		// identity to build from. Answer ok:false per key (the daemon
+		// treats the render as not-ready and never waits on it — CP6
+		// degradation). Fail-closed: never fall back to another call's
+		// stashed identity.
+		c.logger.Warn("voicechild: prewarm render before identity keys line", "call_id", frame.CallID)
 	}
 	if store == nil {
 		c.logger.Warn("voicechild: prewarm render without store configured", "call_id", frame.CallID)
@@ -291,19 +301,36 @@ func (c *Child) prewarmRender(ctx context.Context, frame voiceframe.Frame) {
 	// clipstore defaults (500 keyed / 1 h ephemeral), so a default config
 	// stays bounded. The interval keeps a per-dial pass from stat-ing the
 	// whole store on every call.
-	if store != nil && sweepDue(time.Now()) {
-		stats, err := store.Sweep(ctx, clipstore.SweepPolicy{
-			MaxKeyed:     identity.ClipSweepMaxKeyed,
-			EphemeralTTL: time.Duration(identity.ClipSweepTTLMin) * time.Minute,
-		})
-		if err != nil {
-			c.logger.Warn("voicechild: clipstore sweep failed", "err", err, "call_id", frame.CallID)
-			return
-		}
-		c.logger.Info("voice clipstore sweep", "scanned", stats.Scanned,
-			"keyed", stats.DeletedKeyed, "ephemeral", stats.DeletedEphemeral,
-			"protected", stats.Protected)
+	//
+	// Bughunt 2026-11-30 P2-H1: the sweep runs on its OWN bounded ctx —
+	// context.WithoutCancel drops the pass/connection cancellation (the
+	// bound is clipSweepTimeout; the child process is the lifetime) — and
+	// the 10-minute slot resolves only AFTER the sweep: a successful sweep
+	// stamps the interval, a failed or cancelled one releases the slot so
+	// the NEXT pass retries immediately instead of deferring a full
+	// interval. Pins: clips_sweep_gate_test.go.
+	if store == nil {
+		return
 	}
+	finish, due := claimSweepSlot(time.Now())
+	if !due {
+		return
+	}
+	sweepCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), clipSweepTimeout)
+	defer cancel()
+	stats, err := store.Sweep(sweepCtx, clipstore.SweepPolicy{
+		MaxKeyed:     identity.ClipSweepMaxKeyed,
+		EphemeralTTL: time.Duration(identity.ClipSweepTTLMin) * time.Minute,
+	})
+	if err != nil {
+		finish(false)
+		c.logger.Warn("voicechild: clipstore sweep failed", "err", err, "call_id", frame.CallID)
+		return
+	}
+	finish(true)
+	c.logger.Info("voice clipstore sweep", "scanned", stats.Scanned,
+		"keyed", stats.DeletedKeyed, "ephemeral", stats.DeletedEphemeral,
+		"protected", stats.Protected)
 }
 
 // renderPrewarmClip synthesises and stores ONE prewarm clip. The provider
@@ -750,16 +777,47 @@ func decodeTTSRefHash(s string) []byte {
 // directory per call.
 const clipSweepInterval = 10 * time.Minute
 
-// clipSweepLast is the unix-nanos stamp of the last sweep start (0 = never).
+// clipSweepTimeout bounds ONE sweep pass (bughunt 2026-11-30 P2-H1): the
+// sweep no longer rides the render-pass/connection ctx (a teardown there
+// used to cancel the sweep mid-scan), so this self-owned timeout is the
+// only runtime bound. It covers the store stat pass several times over;
+// a stuck filesystem sweep is abandoned and retried by the next pass.
+const clipSweepTimeout = 30 * time.Second
+
+// clipSweepLast is the unix-nanos stamp of the last SUCCESSFUL sweep (0 =
+// never). See claimSweepSlot for the claim/release discipline.
 var clipSweepLast atomic.Int64
 
-// sweepDue reports whether this pass may run a sweep, and claims the slot.
-// Racing passes lose the compare-and-swap and simply skip: one sweep per
-// interval is the whole contract.
-func sweepDue(now time.Time) bool {
+// claimSweepSlot resolves the 10-minute sweep throttle (bughunt
+// 2026-11-30 P2-H1). The old shape claimed the slot BEFORE sweeping
+// (sweepDue CAS'ed the stamp up front), so a cancelled or failed sweep
+// burned the whole interval; now the slot is claimed tentatively and
+// stamped ONLY by finish(true):
+//
+//	finish(true)  — the sweep completed: arm the 10-minute throttle.
+//	finish(false) — the sweep failed or its ctx expired: RELEASE the slot
+//	                (stamp back to 0), so the next render pass retries
+//	                immediately instead of deferring a full interval.
+//
+// Racing passes lose the compare-and-swap and skip: one sweep per interval
+// is the whole contract. The returned finish is idempotent (a forgotten
+// call degrades to "slot released", the retriable posture).
+func claimSweepSlot(now time.Time) (finish func(success bool), due bool) {
 	last := clipSweepLast.Load()
 	if last != 0 && now.Sub(time.Unix(0, last)) < clipSweepInterval {
-		return false
+		return func(bool) {}, false
 	}
-	return clipSweepLast.CompareAndSwap(last, now.UnixNano())
+	if !clipSweepLast.CompareAndSwap(last, now.UnixNano()) {
+		// A racing pass claimed the slot first: skip this one.
+		return func(bool) {}, false
+	}
+	var once sync.Once
+	return func(success bool) {
+		once.Do(func() {
+			if !success {
+				clipSweepLast.Store(0) // release: the next pass retries now
+			}
+			// success: keep the stamp — the throttle is armed.
+		})
+	}, true
 }

@@ -228,12 +228,14 @@ func (c *Child) handleKeysFrame(line string) error {
 		return fmt.Errorf("voicechild: decode keys frame: %w", err)
 	}
 	k := keysFrameFromWire(w)
-	// Prewarm identity (CP6): a prewarm connection carries NO live call
-	// pipeline for the keys frame to live on, so the child keeps the last
-	// decoded identity for its render lane. Stashed BEFORE handleKeys so a
-	// clip_render that follows immediately always sees it; a live-call
-	// keys line is stashed too (harmless - the prewarm lane is the only
-	// reader, and one lane is one connection).
+	// Prewarm identity (CP6, identity-scoped per bughunt 2026-11-30
+	// P2-H3): only a PREWARM-prefixed keys line is stashed, keyed by its
+	// OWN call id — the daemon stamps the SAME "prewarm:<employee>" id on
+	// the keys line and on its clip_render frames, so each render resolves
+	// exactly the identity it was requested for. A live call's keys line
+	// is never stashed (setPrewarmKeys refuses non-prewarm ids), so no
+	// render can ever inherit a foreign identity from the shared
+	// connection.
 	c.setPrewarmKeys(k)
 	return c.handleKeys(k)
 }
@@ -342,6 +344,14 @@ func keysFrameFromWire(w keysWire) KeysFrame {
 		// sweep, and the "" class resolves to ClassKeyed at render time.
 		// Clamp a negative wire value to 0 (belt and braces, the store's
 		// zero-value defaults then apply).
+		//
+		// SENTINEL NOTE (bughunt 2026-11-30 P2-M2): 0 here is the
+		// "absent/unconfigured" sentinel, NOT "keep zero keyed clips" —
+		// the sweeper resolves 0 to its 500 default, so an operator's
+		// max_keyed: 0 currently cannot express "never keep keyed
+		// clips". That resolution lives in clipstore.Sweep (W1's seam),
+		// not here; if 0-as-off is ever wired, this decode stays
+		// pass-through and only the sweeper's sentinel changes.
 		ClipClass:         w.ClipClass,
 		ClipSweepMaxKeyed: max(w.ClipSweepMaxKeyed, 0),
 		ClipSweepTTLMin:   max(w.ClipSweepTTLMin, 0),

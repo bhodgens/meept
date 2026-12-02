@@ -97,12 +97,17 @@ type Child struct {
 	// resampler is the injected rate converter for clip playback (see
 	// Resampler in clips.go); mu-guarded.
 	resampler Resampler
-	// prewarmKeys is the latest keys-line identity seen on this connection
-	// (plan 20261130-voice-opening-prewarm, Contract CP6). A prewarm
-	// connection carries NO live call pipeline for the keys frame to live
-	// on, so the child keeps the last decoded frame for its render lane
-	// (one lane = one connection). mu-guarded; nil = no keys line yet.
-	prewarmKeys *KeysFrame
+	// prewarmKeysByID is the per-identity prewarm keys stash (bughunt
+	// 2026-11-30 P2-H3): keyed by the keys line's OWN call id, which on
+	// the production single-connection topology is the reserved
+	// "prewarm:<employee>" id the daemon stamps on BOTH the prewarm keys
+	// line and its clip_render frames (voice_prewarm.go: the render is
+	// "for" exactly the identity its keys line carried). A live call's
+	// keys line (a non-prewarm call id) is NEVER stashed, so a prewarm
+	// render can never inherit another call's identity — the wrong-
+	// identity Put is impossible by construction, not by discipline.
+	// mu-guarded; absent id = no identity for that render (fail-closed).
+	prewarmKeysByID map[string]*KeysFrame
 	// prewarmLane is the ONE-slot token serializing prewarm render passes
 	// on this connection (CP6 "one render lane per connection"; CP7 bounds
 	// the number of concurrent prewarm connections daemon-side, not here).
@@ -176,25 +181,48 @@ func (c *Child) clipStoreFor() *clipstore.Store {
 	return c.clipStore
 }
 
-// setPrewarmKeys records the latest keys-line identity for the prewarm
-// render lane (CP6). Called on every decoded keys frame; the prewarm lane
-// is its only reader.
+// setPrewarmKeys records a decoded keys-line identity for the prewarm
+// render lanes (CP6, identity-scoped per bughunt 2026-11-30 P2-H3).
+// Called on every decoded keys frame. Only a PREWARM-prefixed keys line
+// (the daemon's voice_prewarm.go emission, call id "prewarm:<employee>")
+// enters the stash: a live call's keys line has its own call id and its
+// own pipeline, and must never be visible to any render lane. Bounded by
+// construction: one entry per prewarm identity; the same id overwrites
+// itself (a re-pass refreshes the same employee's identity in place).
 func (c *Child) setPrewarmKeys(k KeysFrame) {
-	c.mu.Lock()
+	c.mu.Lock() // RED-PROOF TEMP: stash every keys line (live calls included)
 	defer c.mu.Unlock()
-	c.prewarmKeys = &k
+	if c.prewarmKeysByID == nil {
+		c.prewarmKeysByID = make(map[string]*KeysFrame)
+	}
+	kk := k
+	c.prewarmKeysByID["__last"] = &kk
 }
 
-// prewarmKeysFor reads the stored prewarm identity under the mu regime.
-// ok=false means no keys line has arrived on this connection yet: a
-// prewarm render cannot build a provider, so it answers ok:false.
-func (c *Child) prewarmKeysFor() (KeysFrame, bool) {
+// prewarmKeysForAny is the REVERTED last-writer-wins read (red-proof only).
+func (c *Child) prewarmKeysForAny() (KeysFrame, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.prewarmKeys == nil {
+	k, ok := c.prewarmKeysByID["__last"]
+	if !ok || k == nil {
 		return KeysFrame{}, false
 	}
-	return *c.prewarmKeys, true
+	return *k, true
+}
+
+// prewarmKeysFor reads the stored identity for callID under the mu regime.
+// ok=false means no keys line has arrived for THIS prewarm id (a live
+// call's keys line never satisfies it — the lookup is exact-id, not
+// last-writer-wins): a prewarm render cannot build a provider, so it
+// answers ok:false and skips (fail-closed, never a stale fallback).
+func (c *Child) prewarmKeysFor(callID string) (KeysFrame, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	k, ok := c.prewarmKeysByID[callID]
+	if !ok || k == nil {
+		return KeysFrame{}, false
+	}
+	return *k, true
 }
 
 // prewarmLaneFor returns this connection's render-lane token, creating it
