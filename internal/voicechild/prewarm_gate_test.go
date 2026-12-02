@@ -80,11 +80,14 @@ func newPrewarmGateFixture(t *testing.T) *prewarmGateFixture {
 
 // sendKeysLine sends the C1 keys line with the CP6 selectors (raw JSON so
 // the test does not depend on the KeysFrame field names beyond the
-// contract's wire keys).
-func (f *prewarmGateFixture) sendKeysLine(t *testing.T, clipClass string) {
+// contract's wire keys). callID must be the SAME prewarm id the clip_render
+// frames will carry (bughunt 2026-11-30 P2-H3: the stash is keyed by the
+// keys line's own call id — an identity mismatched to its render never
+// satisfies the lookup).
+func (f *prewarmGateFixture) sendKeysLine(t *testing.T, callID, clipClass string) {
 	t.Helper()
-	line := fmt.Sprintf(`{"call_id":"prewarm-keys","event":"keys","stt_key":"s","tts_key":"t",`+
-		`"tts_vendor":"qwen3","tts_model":"","tts_voice":"vivian","clip_class":%q}`, clipClass)
+	line := fmt.Sprintf(`{"call_id":%q,"event":"keys","stt_key":"s","tts_key":"t",`+
+		`"tts_vendor":"qwen3","tts_model":"","tts_voice":"vivian","clip_class":%q}`, callID, clipClass)
 	if _, err := f.conn.Write([]byte(line + "\n")); err != nil {
 		t.Fatalf("write keys line: %v", err)
 	}
@@ -95,7 +98,7 @@ func (f *prewarmGateFixture) sendKeysLine(t *testing.T, clipClass string) {
 func TestPrewarmRenderNoPipeline(t *testing.T) {
 	f := newPrewarmGateFixture(t)
 	defer f.cleanup()
-	f.sendKeysLine(t, clipstore.ClassEphemeral)
+	f.sendKeysLine(t, PrewarmCallIDPrefix+"emp-1", clipstore.ClassEphemeral)
 
 	const text = "Hi, this is Ava."
 	key := clipstore.ClipKey(text, "qwen3", "", "vivian", nil)
@@ -150,7 +153,7 @@ func TestPrewarmRenderNoPipeline(t *testing.T) {
 func TestPrewarmClipReadyEcho(t *testing.T) {
 	f := newPrewarmGateFixture(t)
 	defer f.cleanup()
-	f.sendKeysLine(t, "") // absent clip_class = "keyed" (CP6 default)
+	f.sendKeysLine(t, PrewarmCallIDPrefix+"emp-2", "") // absent clip_class = "keyed" (CP6 default)
 
 	const text = "Thanks for calling Acme."
 	key := clipstore.ClipKey(text, "qwen3", "", "vivian", nil)
@@ -207,7 +210,7 @@ func TestPrewarmClipReadyEcho(t *testing.T) {
 func TestPrewarmOutsidePrewarmCallID(t *testing.T) {
 	f := newPrewarmGateFixture(t)
 	defer f.cleanup()
-	f.sendKeysLine(t, clipstore.ClassKeyed)
+	f.sendKeysLine(t, PrewarmCallIDPrefix+"emp-nopipe", clipstore.ClassKeyed)
 
 	const text = "Not a prewarm render."
 	key := clipstore.ClipKey(text, "qwen3", "", "vivian", nil)
