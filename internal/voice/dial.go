@@ -40,6 +40,14 @@ var (
 	ErrNoConnectionID   = errors.New("voice: voice.connection_id not configured")
 	ErrBusy             = errors.New("voice: call registry busy (over capacity or employee already live)")
 	ErrDuplicateTarget  = errors.New("voice: a live call to this target already exists")
+	// ErrDialFieldsRequired names a malformed DialRequest. RequestID is the
+	// effect idempotency key (a retry must return the SAME reservation), so
+	// the dialer deliberately REFUSES an empty one instead of minting a
+	// fresh id per call: auto-minting would silently turn every retry of a
+	// caller that forgot to stamp one into a second dial. Both production
+	// call sites mint a pkg/id request_id when absent (voice.dial RPC seam
+	// and the voice_call tool path, internal/daemon dialSeam).
+	ErrDialFieldsRequired = errors.New("voice: dial: employee_id and request_id are required")
 )
 
 // DefaultDailyDialCap is retained as a deprecated compile-compatibility
@@ -236,7 +244,13 @@ func (c *DailyCounter) Peek(day, scope string) (int, error) {
 type DialRequest struct {
 	EmployeeID string
 	Target     string
-	RequestID  string
+	// RequestID is REQUIRED and is the effect idempotency key: a retry with
+	// the same (employee, target, request_id) returns the reserved call
+	// instead of dialing twice. An empty RequestID fails with
+	// ErrDialFieldsRequired (the dialer never mints one: see the sentinel's
+	// comment). Callers without an upstream id generate one with
+	// pkg/id.Generate.
+	RequestID string
 }
 
 // DialResult carries the new call and the channel that closes when the
@@ -478,7 +492,7 @@ func (d *Dialer) Dial(ctx context.Context, req DialRequest) (DialResult, error) 
 	}
 	target := NormalizeE164(req.Target)
 	if req.EmployeeID == "" || req.RequestID == "" {
-		return DialResult{}, fmt.Errorf("voice: dial: employee_id and request_id are required")
+		return DialResult{}, ErrDialFieldsRequired
 	}
 
 	// -- 1b. OUTBOUND RECIPIENT GATE (issue #165 slice 3): the allowlist

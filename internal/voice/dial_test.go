@@ -573,3 +573,29 @@ func TestDialAcquiresHoldOnce(t *testing.T) {
 		t.Fatal("disabled dial must refuse")
 	}
 }
+
+// TestDialRequestFieldsRequired pins the documented refusal: an empty
+// request_id (or employee_id) fails with the typed ErrDialFieldsRequired
+// BEFORE any side effect. The dialer never mints the key itself - an
+// auto-generated id would silently break the retry-short-circuit contract
+// (both production call sites mint pkg/id ids upstream; see DialRequest).
+func TestDialRequestFieldsRequired(t *testing.T) {
+	srv := zeroRequestServer(t)
+	defer srv.Close()
+	cfg := dialConfig()
+	cfg.TestBaseURL = srv.URL
+	d := NewDialer(cfg, &countingController{}, nil, NewRegistry(4), newTestLedger(t), nil, testLogger())
+	for _, tc := range []struct {
+		name string
+		req  DialRequest
+	}{
+		{"empty request_id", DialRequest{EmployeeID: "emp-1", Target: "+15550000001"}},
+		{"empty employee_id", DialRequest{EmployeeID: "", Target: "+15550000001", RequestID: "req-x"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := d.Dial(context.Background(), tc.req); !errors.Is(err, ErrDialFieldsRequired) {
+				t.Fatalf("Dial error = %v, want ErrDialFieldsRequired (typed, errors.Is)", err)
+			}
+		})
+	}
+}
