@@ -2627,7 +2627,7 @@
     "voice.call.ended": [
       {
         "file": "internal/daemon/voice_wiring.go",
-        "line": 2416,
+        "line": 2437,
         "payload_keys": [],
         "typed": true
       }
