@@ -305,6 +305,12 @@ func (p *pipeline) haruAttachRun(k KeysFrame) {
 			// exhausted or stopped.
 			p.logger.Warn("voicechild: haru_pool_unavailable; call continues on the cascade leg",
 				"call_id", p.ccid)
+			// RG2-R1: the kind rides the C1 ring additively; a send
+			// failure degrades observability, never the call.
+			if err := p.child.emitHaruKind(ctx, p.ccid, haruKindPoolUnavailable, ""); err != nil {
+				p.logger.Debug("voicechild: haru_pool_unavailable frame send failed",
+					"err", err, "call_id", p.ccid)
+			}
 			return
 		}
 		addr, release = acquired, rel
@@ -369,6 +375,12 @@ func (p *pipeline) haruAttachRun(k KeysFrame) {
 	// never the voice-ref path or the card blob.
 	p.logger.Info("voicechild: haru_leg_attached",
 		"call_id", p.ccid, "addr", addr, "duck_frames_cap", capFrames)
+	// RG2-R1: the kind itself rides the C1 ring (name-only — the addr
+	// stays a log field, never a frame field).
+	if err := p.child.emitHaruKind(ctx, p.ccid, haruKindLegAttached, ""); err != nil {
+		p.logger.Debug("voicechild: haru_leg_attached frame send failed",
+			"err", err, "call_id", p.ccid)
+	}
 	// Attach-time duck window (gate-pinned CH5 shape): the leg starts
 	// ducked so Haru's phatic audio cannot collide with the call's
 	// opening; the cap policy releases it when no inject claims the
@@ -443,6 +455,11 @@ func (p *pipeline) haruInjectEnd(drained bool) {
 		return
 	}
 	leg.p.logger.Info("voicechild: haru_inject_done", "call_id", leg.p.ccid)
+	// RG2-R1: the kind rides the C1 ring additively.
+	if err := leg.p.child.emitHaruKind(leg.ctx, leg.p.ccid, haruKindInjectDone, ""); err != nil {
+		leg.p.logger.Debug("voicechild: haru_inject_done frame send failed",
+			"err", err, "call_id", leg.p.ccid)
+	}
 	leg.closeDuck("inject complete")
 }
 
@@ -486,6 +503,11 @@ func (l *haruLeg) openDuck() {
 		l.p.logger.Warn("voicechild: haru duck failed", "err", err, "call_id", l.p.ccid)
 	}
 	l.p.logger.Info("voicechild: haru_duck_start", "call_id", l.p.ccid)
+	// RG2-R1: the kind rides the C1 ring additively.
+	if err := l.p.child.emitHaruKind(l.ctx, l.p.ccid, haruKindDuckStart, ""); err != nil {
+		l.p.logger.Debug("voicechild: haru_duck_start frame send failed",
+			"err", err, "call_id", l.p.ccid)
+	}
 }
 
 // closeDuck releases the window: Resume (un-mute + real feed) +
@@ -507,7 +529,18 @@ func (l *haruLeg) closeDuck(reason string) {
 		l.p.logger.Warn("voicechild: haru resume failed", "err", err, "call_id", l.p.ccid)
 	}
 	l.p.logger.Info("voicechild: haru_resume", "call_id", l.p.ccid, "reason", reason)
+	// RG2-R1: the kind rides the C1 ring; haru_resume is the one kind
+	// whose Reason carries payload (the lane that ended the window).
+	if err := l.p.child.emitHaruKind(l.ctx, l.p.ccid, haruKindResume, reason); err != nil {
+		l.p.logger.Debug("voicechild: haru_resume frame send failed",
+			"err", err, "call_id", l.p.ccid)
+	}
 	l.p.logger.Info("voicechild: haru_duck_end", "call_id", l.p.ccid)
+	// RG2-R1: the kind rides the C1 ring additively.
+	if err := l.p.child.emitHaruKind(l.ctx, l.p.ccid, haruKindDuckEnd, ""); err != nil {
+		l.p.logger.Debug("voicechild: haru_duck_end frame send failed",
+			"err", err, "call_id", l.p.ccid)
+	}
 }
 
 // drainMicQueue discards every parked chunk in the async fan-out queue
@@ -529,6 +562,12 @@ func (l *haruLeg) drainMicQueue() {
 func (l *haruLeg) capReengage() {
 	l.p.logger.Info("voicechild: haru_duck_cap_reengaged",
 		"call_id", l.p.ccid, "duck_frames", l.cap)
+	// RG2-R1: the kind rides the C1 ring additively (the duck-frame
+	// count stays a log field, never a frame field).
+	if err := l.p.child.emitHaruKind(l.ctx, l.p.ccid, haruKindDuckCapReengaged, ""); err != nil {
+		l.p.logger.Debug("voicechild: haru_duck_cap_reengaged frame send failed",
+			"err", err, "call_id", l.p.ccid)
+	}
 	l.closeDuck("duck cap re-engage")
 }
 
