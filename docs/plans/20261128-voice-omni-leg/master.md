@@ -747,6 +747,18 @@ produces NO .raw files while transcripts stay complete (03/04 + 06).
 
 ## Test Gate
 
+**Gate CLOSED 2026-12-02 (reconcile closer R-C):** every row below is
+COMPLETE. Evidence: the omni core is live (`internal/voice/omni/`); the
+voice-omni e2e suite is implemented and green (158 s run verified twice
+this campaign; S4/S6 fixed at e09615e1c with red-proofs; the manifest is
+registered with 8 scenario rows at 33cbb02f5); the tree merged to main
+@ b6490fded; the post-merge streaming-say fix 624d9d372 is recorded in
+branch 06's row above. Known caveats stay honest-OPEN in-tree: F14's
+clone enrollment is an operator/config action (vc_ce7d47c6 does not
+transfer to realtime sessions — A9); paraphrase on qwen legs is
+ErrUnsupported per the A9/Q-O2 degradation clause; the A5 mid-call
+sensitive-escalation decision remains an owner-open question by design.
+
 Per Step 5.5: every code branch carries a 00T gate leaf (01, 02, 03, 04,
 05, 06); the 00 + 00b research leaves ARE the wire-contract gates for
 vendor fields (CONTRACT_FROZEN / CONTRACT_FROZEN_QWEN). Branch matrices
@@ -754,23 +766,31 @@ live in each orchestrator's `## Test Gate` section.
 
 | # | Feature (from plan) | Source | Unit gate | E2E gate | Status |
 |---|---------------------|--------|-----------|----------|--------|
-| F1 | omni core types/registry, zero vendor imports | 01/01 | 01/00T | n/a (covered by F3-F6 e2e) | PENDING |
-| F2 | posture admission on omni selectors | 01/02 | 01/00T | 06 suite negative case | PENDING |
-| F3 | Gemini Live lifecycle/auth/reconnect | 02/01 | 02/00T | 06 happy path | PENDING |
-| F4 | audio in/out + VAD→transcript events | 02/02 | 02/00T | 06 full call | PENDING |
-| F5 | injection modes (paraphrase + chosen verbatim) | 02/03 | 02/00T | 06 both modes | PENDING |
-| F6 | child leg strategy switch + legacy byte-identity | 03/01 | 03/00T | cascade regression suites | PENDING |
-| F7 | hosted finals → last:true prompt frames unchanged | 03/02 | 03/00T | 06 dispatch + transcript rows | PENDING |
-| F8 | duck/interrupt/played edge + RMS fallback demotion | 03/03 | 03/00T | 06 fake-VAD barge-in | PENDING |
-| F9 | director dispatch to existing loop, mode routing | 04/01 | 04/00T | 06 loop-turn assertions | PENDING |
-| F10 | voice config: omni fields, mode default + per-turn override, employee_leg row | 04/02 | 04/00T | 06 config-driven case | PENDING |
-| F11 | greeting/filler/silence scripted lines on omni leg | 04/05 | 04/00T | 06 farewell case | PENDING |
-| F12 | qwen adapter lifecycle/auth/reconnect vs frozen qwen shapes (A1) | 05/01 | 05/00T | 06 dual-double parity | PENDING |
-| F13 | qwen audio/VAD/AppendTurn/ToolCall→C-O1 events (A1/A3) | 05/02 | 05/00T | 06 dual-double parity | PENDING |
-| F14 | clone-voice hook, gated Q-O1 (A1) | 05/03 | 05/00T clone cases | owner decision | PENDING |
-| F15 | director router: native/director/auto + fail-open + ToolCall route (A3) | 04/03 | 04/00T router table | 06 fail-open + native-turn cases | PENDING |
-| F16 | goAway auto-resume + compression + resumption token (A4) | 02/04 | 02/00T lifecycle rows | 06 fake-clock resume test | PENDING |
-| F17 | transcript `source` field + audio retention gates (A6) | 03/04, 04/02 | 03/00T + 04/00T rows | 06 retention-off case (no .raw, rows complete) | PENDING |
+| F1 | omni core types/registry, zero vendor imports | 01/01 | 01/00T | n/a (covered by F3-F6 e2e) | COMPLETE (@ b5c01ea24 gate; live in internal/voice/omni/) |
+| F2 | posture admission on omni selectors | 01/02 | 01/00T | 06 suite negative case | COMPLETE (@ 824066746; posture 5/5 GREEN) |
+| F3 | Gemini Live lifecycle/auth/reconnect | 02/01 | 02/00T | 06 happy path | COMPLETE (@ bd42441e8; 13/13 + race) |
+| F4 | audio in/out + VAD→transcript events | 02/02 | 02/00T | 06 full call | COMPLETE (@ 359de90b0) |
+| F5 | injection modes (paraphrase + chosen verbatim) | 02/03 | 02/00T | 06 both modes | COMPLETE (@ 7649d9bea) |
+| F6 | child leg strategy switch + legacy byte-identity | 03/01 | 03/00T | cascade regression suites | COMPLETE (@ 52a3a5810; legacy goldens byte-identical) |
+| F7 | hosted finals → last:true prompt frames unchanged | 03/02 | 03/00T | 06 dispatch + transcript rows | COMPLETE (@ f8709d8aa) |
+| F8 | duck/interrupt/played edge + RMS fallback demotion | 03/03 | 03/00T | 06 fake-VAD barge-in | COMPLETE (@ 08d0bd4d6; 6/6 gate rows GREEN race-clean) |
+| F9 | director dispatch to existing loop, mode routing | 04/01 | 04/00T | 06 loop-turn assertions | COMPLETE (@ 16a9cdd5c) |
+| F10 | voice config: omni fields, mode default + per-turn override, employee_leg row | 04/02 | 04/00T | 06 config-driven case | COMPLETE (@ a455c6357) |
+| F11 | greeting/filler/silence scripted lines on omni leg | 04/05 | 04/00T | 06 farewell case | COMPLETE (@ f82edf68f) |
+| F12 | qwen adapter lifecycle/auth/reconnect vs frozen qwen shapes (A1) | 05/01 | 05/00T | 06 dual-double parity | COMPLETE (@ 9827e6b96) |
+| F13 | qwen audio/VAD/AppendTurn/ToolCall→C-O1 events (A1/A3) | 05/02 | 05/00T | 06 dual-double parity | COMPLETE (@ 6d08f58ed) |
+| F14 | clone-voice hook, gated Q-O1 (A1) | 05/03 | 05/00T clone cases | owner decision | COMPLETE (@ e9c539196; OPEN caveat: enrollment is an operator/config action — vc_ce7d47c6 non-transfer per A9) |
+| F15 | director router: native/director/auto + fail-open + ToolCall route (A3) | 04/03 | 04/00T router table | 06 fail-open + native-turn cases | COMPLETE (@ 9e5c9a4e7) |
+| F16 | goAway auto-resume + compression + resumption token (A4) | 02/04 | 02/00T lifecycle rows | 06 fake-clock resume test | COMPLETE (@ 42fa6c023) |
+| F17 | transcript `source` field + audio retention gates (A6) | 03/04, 04/02 | 03/00T + 04/00T rows | 06 retention-off case (no .raw, rows complete) | COMPLETE (@ 3be3d9bc4) |
+
+Suite-level green: S1-S3+S5+S7+S8 GREEN at the merge (b6490fded) and
+again post-fix; S4/S6 GREEN at e09615e1c with non-vacuity red-proofs
+(each fix reverted → RED → re-applied → GREEN); manifest registered with
+8 scenario rows at 33cbb02f5; post-merge streaming-say interplay fixed
+at 624d9d372. `MEEPT_E2E_SUITES=voice-omni go test -tags e2e -count=1
+./e2e/suites/voice-omni/` GREEN (~158 s runs, verified twice this
+campaign).
 
 Delta protocol on mismatch: update the LESSER artifact (plan vs tests);
 coverage converges upward; test deletion needs written rationale.
