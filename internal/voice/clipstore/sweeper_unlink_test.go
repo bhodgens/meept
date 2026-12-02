@@ -79,4 +79,25 @@ func TestSweepUnlinkWhileOpenReaderSurvives(t *testing.T) {
 	if _, _, err := s.Get(key); err == nil {
 		t.Fatal("Get after sweep returned no error; want a miss that triggers re-render")
 	}
+
+	// The re-render posture serves NEW bytes, not just any bytes: the
+	// say lane's fallback re-renders (Put) and the next reader gets the
+	// FRESH payload exactly — a stale/zero/partial serve here would mean
+	// the swept key leaked state past its unlink.
+	fresh := bytes.Repeat([]byte{0x42}, 640)
+	if err := s.Put(key, sweepGateMeta("campaign opening mid-playback", ClassEphemeral, "emp-1"), bytes.NewReader(fresh)); err != nil {
+		t.Fatalf("re-render put after sweep: %v", err)
+	}
+	rc2, _, err := s.Get(key)
+	if err != nil {
+		t.Fatalf("get after re-render: %v", err)
+	}
+	defer rc2.Close() //nolint:errcheck // teardown
+	got2, err := io.ReadAll(rc2)
+	if err != nil {
+		t.Fatalf("read after re-render: %v", err)
+	}
+	if !bytes.Equal(got2, fresh) {
+		t.Fatalf("post-sweep re-render served %d bytes not matching the fresh render (%d bytes) — the re-render path must serve NEW bytes, never a stale/zero payload", len(got2), len(fresh))
+	}
 }
