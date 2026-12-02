@@ -118,6 +118,15 @@ type VoiceCallStatus struct {
 // live calls" from the same shape.
 type VoiceLocalStatusResult struct {
 	Calls []VoiceCallStatus `json:"calls"`
+	// Opening status counts (bughunt 2026-11-30 P1-2): the daemon-side
+	// opening prewarm passes feed these — OpeningTotal is every clip a
+	// pass needed (hits + misses after dedup), OpeningCached the ones
+	// already in the store at pass time. Zero until the first prewarm
+	// pass runs (and zero when no voice wiring exists), so the TUI /
+	// flutter "cached n/m" element renders real dispatch counts, never
+	// a fabricated hit rate. Status snapshots only — not persisted.
+	OpeningCached int `json:"opening_cached"`
+	OpeningTotal  int `json:"opening_total"`
 }
 
 // VoiceCallEvent is one operator-telemetry ring entry (voice.local.events).
@@ -239,6 +248,11 @@ type VoiceLocalSeams struct {
 	// found=false for an unknown call id (empty envelope, never an
 	// error). Nil seam (no store wired) answers the same empty envelope.
 	Transcript func(ctx context.Context, callID string) (employeeID, sessionID, endedAt string, lines []VoiceCallTranscriptLine, found bool)
+	// OpeningCounts snapshots the opening prewarm cache counters
+	// (bughunt 2026-11-30 P1-2): (cached, total) rendered by the TUI /
+	// flutter "cached n/m" element. Nil seam = (0, 0), the honest
+	// "no producer wired" zero.
+	OpeningCounts func() (cached, total int)
 }
 
 // VoiceLocalHandler serves voice.local.open / .end / .status.
@@ -333,14 +347,19 @@ func (h *VoiceLocalHandler) handleEnd(_ context.Context, params json.RawMessage)
 // across both legs. Unwired status seam = empty envelope (the same
 // disabled posture acp.list pins, query-shaped because status is safe).
 func (h *VoiceLocalHandler) handleStatus(_ context.Context, _ json.RawMessage) (any, error) {
-	if h.seams.Status == nil {
-		return VoiceLocalStatusResult{Calls: []VoiceCallStatus{}}, nil
+	res := VoiceLocalStatusResult{Calls: []VoiceCallStatus{}}
+	if h.seams.Status != nil {
+		rows := h.seams.Status()
+		if rows == nil {
+			rows = []VoiceCallStatus{}
+		}
+		res.Calls = rows
 	}
-	rows := h.seams.Status()
-	if rows == nil {
-		rows = []VoiceCallStatus{}
+	// Opening cache counts (P1-2): nil seam = 0/0 (no producer wired).
+	if h.seams.OpeningCounts != nil {
+		res.OpeningCached, res.OpeningTotal = h.seams.OpeningCounts()
 	}
-	return VoiceLocalStatusResult{Calls: rows}, nil
+	return res, nil
 }
 
 // handleEvents implements voice.local.events (operator telemetry): one

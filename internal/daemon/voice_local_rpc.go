@@ -147,6 +147,12 @@ func voiceLocalSeams(w *VoiceWiring, mgr *employee.Manager, logger *slog.Logger)
 		EmployeeExists: exists,
 		Events:         callEventsSeam(w),
 		Transcript:     transcript,
+		// Opening cache counts (P1-2): the prewarm pass counters, so
+		// voice.local.status carries real cached/total and the TUI /
+		// flutter element stops rendering a permanent 0/0.
+		OpeningCounts: func() (int, int) {
+			return int(prewarmStatusCached.Load()), int(prewarmStatusTotal.Load())
+		},
 	}
 }
 
