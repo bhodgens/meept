@@ -1,5 +1,18 @@
 # Tamper-Evident Hash-Chained Audit Log — Master Plan
 
+> **RECONCILED 2026-12-02 (R-B, `.hermes/audits/2026-12-02-reconcile-oldtrees.md`,
+> part 1): all three leaves are LANDED on main.** Leaf 03 landed in
+> `271b613ce` ("feat(auditlog): anchoring + agents.audit.verify RPC + CLI
+> verify") and was hardened by `8fdd47086` ("empty hash chain no longer
+> verifies OK"). Every deliverable verified present at HEAD: AnchorJob
+> (`internal/auditlog/anchor.go`), wiring (`internal/employee/wiring.go:278`),
+> RPC `agents.audit.verify` (`internal/employee/handler.go:186`, impl :927),
+> CLI `--verify` (`cmd/meept/agents_cmd.go:1668-1828`),
+> `docs/workflows/employees.md:224`, root `AGENTS.md:60`.
+> `go test -p 2 ./internal/auditlog/...` ok. The 6 OPEN-QUESTIONS decisions
+> remain open as owner items (see the Completion Tracking Table); they are
+> not blockers.
+
 > **For Hermes:** Use the `hierarchical-plan-execution` skill. This document
 > orchestrates three leaf documents in `docs/plans/tamper-evident-audit-log/`.
 > The orchestrator (main model) dispatches leaf implementation agents, reviews
@@ -295,9 +308,9 @@ leaf at a time.
 
 | Leaf | File | Scope | Depends on | Est. context | Status |
 |------|------|-------|------------|--------------|--------|
-| 01 | `01-chain-core.md` | `internal/auditlog` package: canonical.go, chain.go, store.go, redact-free tests. No wiring. | — | ~70K | PENDING |
-| 02 | `02-emit-wiring.md` | Wire emitters: AuditStore.Create hook, PostTurnAuditor + PeriodicAuditor (free via Create), goal gate results (goal_loop.go), SanitizePayload redactor, wiring.go construction. | 01 COMPLETE | ~90K | PENDING |
-| 03 | `03-anchor-verify.md` | AnchorJob digest export, RPC `agents.audit.verify`, CLI `--verify`, docs/workflows/employees.md section, AGENTS.md Key Components row. | 01+02 COMPLETE | ~80K | PENDING |
+| 01 | `01-chain-core.md` | `internal/auditlog` package: canonical.go, chain.go, store.go, redact-free tests. No wiring. | — | ~70K | COMPLETE |
+| 02 | `02-emit-wiring.md` | Wire emitters: AuditStore.Create hook, PostTurnAuditor + PeriodicAuditor (free via Create), goal gate results (goal_loop.go), SanitizePayload redactor, wiring.go construction. | 01 COMPLETE | ~90K | COMPLETE |
+| 03 | `03-anchor-verify.md` | AnchorJob digest export, RPC `agents.audit.verify`, CLI `--verify`, docs/workflows/employees.md section, AGENTS.md Key Components row. | 01+02 COMPLETE | ~80K | COMPLETE (landed 271b613ce, hardened 8fdd47086) |
 
 Plus `OPEN-QUESTIONS.md` (no dispatch — user decisions).
 
@@ -356,12 +369,14 @@ Match `internal/employee` and AGENTS.md exactly:
 
 ## Completion Tracking Table
 
+RECONCILED 2026-12-02 (R-B part 1): all leaves landed on main.
+
 | Leaf | Scope | Status | Notes |
 |------|-------|--------|-------|
-| 01-chain-core | internal/auditlog package (canonical, chain, store + tests) | PENDING | |
-| 02-emit-wiring | emitter hook + gate emit + redactor + wiring.go | PENDING | |
-| 03-anchor-verify | AnchorJob + RPC verify + CLI --verify + docs + AGENTS.md | PENDING | |
-| OPEN-QUESTIONS | 6 decisions awaiting user | PENDING | review before/with execution |
+| 01-chain-core | internal/auditlog package (canonical, chain, store + tests) | COMPLETE | landed; package live at HEAD |
+| 02-emit-wiring | emitter hook + gate emit + redactor + wiring.go | COMPLETE | emit.go, redact.go, SetChainEmitter, wiring_chain_test.go all present |
+| 03-anchor-verify | AnchorJob + RPC verify + CLI --verify + docs + AGENTS.md | COMPLETE | landed 271b613ce, hardened 8fdd47086; anchor.go, wiring.go:278, handler.go:186/:927, agents_cmd.go:1668-1828, employees.md:224, AGENTS.md:60 |
+| OPEN-QUESTIONS | 6 decisions awaiting user | OPEN (owner item, not a blocker) | decisions still open with the owner; Q1's UPDATE/DELETE-blocking trigger shipped convention-only (accepted risk, not a gap) |
 
 Status values: PENDING → IN_PROGRESS → IMPLEMENTED → REVIEWED → COMPLETE
 (orchestrator updates after every transition).
@@ -434,3 +449,8 @@ Delta log: (none yet)
 Row-level statuses above stay as seeded; this tree-level verdict records that every
 planned feature has located test evidence (e2e suite mapping and/or package tests).
 Row-by-row test-name mapping happens at next dispatch touch of this tree.
+
+**RECONCILED 2026-12-02 (R-B part 1):** tree closed as LANDED — every
+planned feature verified present at HEAD (see header); `go test -p 2
+./internal/auditlog/...` green. No further dispatch touch of this tree is
+expected.
