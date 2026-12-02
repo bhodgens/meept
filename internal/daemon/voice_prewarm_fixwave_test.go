@@ -106,6 +106,8 @@ func TestPrewarmNilCtxBindsWiringLifetime(t *testing.T) {
 	cancel() // the wiring lifetime is already over
 	f.w.stopCtx = ctx
 
+	//lint:ignore SA1012 the nil ctx IS the test: it pins MED-3 (nil binds
+	// the wiring lifetime, not Background).
 	f.w.PrewarmAsync(nil, PrewarmRequest{
 		EmployeeID: "emp-dead",
 		Leg:        voice.LegPhone,
@@ -121,6 +123,8 @@ func TestPrewarmNilCtxBindsWiringLifetime(t *testing.T) {
 // strand the inbound fire points).
 func TestPrewarmNilCtxOnLiveWiringDrains(t *testing.T) {
 	f := newPrewarmGateFixture(t, 0)
+	//lint:ignore SA1012 nil is the tested input: MED-3 maps it to the
+	// LIVE wiring lifetime.
 	f.w.PrewarmAsync(nil, PrewarmRequest{
 		EmployeeID: "emp-live",
 		Leg:        voice.LegPhone,
