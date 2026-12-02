@@ -117,19 +117,25 @@ func (s *RumbleSTT) unregisterFlush(ch chan struct{}) {
 // error, or context cancellation. Dial failures are returned to the caller;
 // mid-stream failures are fail-soft (the channel simply closes).
 func (s *RumbleSTT) Stream(ctx context.Context, pcm <-chan []byte) (<-chan voicechild.Transcript, error) {
-	slog.Info("rumble stt stream dial", "base_url", s.cfg.BaseURL, "model", s.cfg.Model, "sample_rate", s.cfg.SampleRate)
-	sess, err := s.dial(ctx, s.cfg.BaseURL, rumbleNativeStreamPath, wsHeader{})
-	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrRumbleDial, err)
-	}
+	// Lazy dial (issue #212): the WS is opened on the FIRST mic chunk,
+	// not at Stream time. The server closes the WS after its 15 s
+	// silence window, and a file-mode call starts with the greeting +
+	// nudges playing for tens of seconds before any mic audio — an
+	// eager dial would be dead before the user speaks.
+	slog.Info("rumble stt stream armed", "base_url", s.cfg.BaseURL, "model", s.cfg.Model, "sample_rate", s.cfg.SampleRate)
 	out := make(chan voicechild.Transcript, 16)
-	go s.run(ctx, sess, pcm, out)
+	go s.run(ctx, pcm, out)
 	return out, nil
 }
 
 // run owns the stream lifetime. The reader loop (this goroutine) is the sole
 // owner of out's close; the pump goroutine is the sole WS writer.
-func (s *RumbleSTT) run(ctx context.Context, sess wsSession, pcm <-chan []byte, out chan<- voicechild.Transcript) {
+func (s *RumbleSTT) run(ctx context.Context, pcm <-chan []byte, out chan<- voicechild.Transcript) {
+	sess, err := s.dial(ctx, s.cfg.BaseURL, rumbleNativeStreamPath, wsHeader{})
+	if err != nil {
+		slog.Error("rumble stt dial failed", "error", err)
+		return
+	}
 	defer close(out) // single owner
 
 	readCtx, cancelRead := context.WithCancel(ctx)
