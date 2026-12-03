@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/caimlas/meept/internal/agent/blockscore"
 	"github.com/caimlas/meept/internal/llm"
 )
 
@@ -1232,5 +1233,239 @@ func TestPrefixBlocksSurviveBudget(t *testing.T) {
 	got := conv.GetWindowedMessages(10000)
 	if len(got) != len(ref)+1 { // +1 for the single block
 		t.Fatalf("flag-off shape drifted: %d messages vs reference %d (+1 block)", len(got), len(ref))
+	}
+}
+
+// ---- Branch 05 selection pins (plan 20261202-context-engineering, C8,
+// leaves 05-01 + 05-02). Appended to this existing file per the leaf
+// contract: NO new test files. ----
+
+// selPinMessages builds a fixed history for the pins: system, user, 8
+// tool results, latest user query (position-stable indices).
+func selPinMessages() []llm.ChatMessage {
+	msgs := []llm.ChatMessage{
+		{Role: llm.RoleSystem, Content: "system prompt"},
+		{Role: llm.RoleUser, Content: "first user message about alpha-module"},
+	}
+	for i := 0; i < 8; i++ {
+		msgs = append(msgs, llm.ChatMessage{
+			Role:    llm.RoleTool,
+			Content: "tool output block " + fmt.Sprintf("%02d", i) + " referencing alpha-module helpers",
+		})
+	}
+	msgs = append(msgs, llm.ChatMessage{Role: llm.RoleUser, Content: "latest question about alpha-module"})
+	return msgs
+}
+
+// selPinConfig builds the C8 SelectionConfig with contract defaults.
+func selPinConfig() SelectionConfig {
+	return SelectionConfig{
+		Enabled:             true,
+		BudgetTokens:        24000,
+		IdentifierMinLen:    4,
+		JaccardStale:        0.5,
+		DependencyExpansion: 0.1,
+		Lambda:              0.5,
+	}
+}
+
+// TestSelectionDeterminism (leaf 01 T4a): identical history + query +
+// marks always produce identical indices. Run with -count=10.
+func TestSelectionDeterminism(t *testing.T) {
+	msgs := selPinMessages()
+	cfg := selPinConfig()
+	first := SelectBlocks(msgs, cfg, "alpha-module", nil)
+	if len(first) == 0 {
+		t.Fatal("SelectBlocks returned zero indices")
+	}
+	for run := 0; run < 10; run++ {
+		got := SelectBlocks(msgs, cfg, "alpha-module", nil)
+		if len(got) != len(first) {
+			t.Fatalf("run %d: index count drifted: %d vs %d", run, len(got), len(first))
+		}
+		for i := range got {
+			if got[i] != first[i] {
+				t.Fatalf("run %d: index %d drifted: %d vs %d (determinism violated)", run, i, got[i], first[i])
+			}
+		}
+	}
+}
+
+// TestSelectionTieBreak (leaf 01 T4b): equal-score candidates break to
+// the EARLIER index. Proven via the importance channel zero-value path
+// (lexical-only) with symmetric content: identical tool blocks (the
+// superset case would order by query overlap; here every candidate ties
+// so chronological order wins).
+func TestSelectionTieBreak(t *testing.T) {
+	msgs := []llm.ChatMessage{
+		{Role: llm.RoleSystem, Content: "system prompt"},
+		{Role: llm.RoleUser, Content: "explore the widget-framework"},
+	}
+	// Five IDENTICAL tool blocks: equal tokens, equal IDF overlap, equal
+	// importance (absent) — pure tie. A tiny budget forces drops and the
+	// survivor set must be the EARLIEST indices.
+	for i := 0; i < 5; i++ {
+		msgs = append(msgs, llm.ChatMessage{
+			Role:    llm.RoleTool,
+			Content: "tool dump widget-framework internals",
+		})
+	}
+	msgs = append(msgs, llm.ChatMessage{Role: llm.RoleUser, Content: "now summarize widget-framework"})
+	cfg := selPinConfig()
+	// Protected set spends ~23 tokens (system 4 + two users); a budget
+	// sized to admit EXACTLY ONE 12-token tool block forces one drop
+	// among five tied candidates — the survivor must be the EARLIEST.
+	cfg.BudgetTokens = 35
+	got := SelectBlocks(msgs, cfg, "widget-framework", nil)
+	picked := map[int]bool{}
+	for _, i := range got {
+		picked[i] = true
+	}
+	if !picked[2] {
+		t.Fatalf("tie-break: expected the EARLIEST tied candidate (index 2) to win the one-slot budget, got %v", got)
+	}
+	for i := 3; i <= 6; i++ {
+		if picked[i] {
+			t.Fatalf("tie-break violated: tied candidate %d picked alongside the earlier index 2 (earlier must win under budget): %v", i, got)
+		}
+	}
+}
+
+// TestEditWriteToolList (leaf 01 T4c): pins the enumerated edit/write
+// tool list from internal/tools/builtin. A registry-side rename or
+// addition must update EditWriteToolNames in the same commit.
+func TestEditWriteToolList(t *testing.T) {
+	want := []string{"file_edit", "file_write"}
+	if len(EditWriteToolNames) != len(want) {
+		t.Fatalf("edit/write tool list drifted: %v (want %v)", EditWriteToolNames, want)
+	}
+	for i, n := range want {
+		if EditWriteToolNames[i] != n {
+			t.Fatalf("edit/write tool list drifted at %d: %q (want %q)", i, EditWriteToolNames[i], n)
+		}
+	}
+	if !IsEditWriteTool("file_write") || !IsEditWriteTool("file_edit") {
+		t.Fatal("IsEditWriteTool misses a pinned name")
+	}
+	if IsEditWriteTool("file_read") || IsEditWriteTool("spreadsheet_write") {
+		t.Fatal("IsEditWriteTool claims a non-edit/write tool")
+	}
+}
+
+// TestSuperseded (leaf 02 T1, appended here — no new test files): the
+// blockscore.Superseded table pin. Run with -count=10.
+func TestSuperseded(t *testing.T) {
+	mk := func(content string, raw int, class string, files ...string) blockscore.IdentifierInfo {
+		info := blockscore.ExtractIdentifiers(content, 4)
+		info.RawTokens = raw
+		info.ToolClass = class
+		for _, f := range files {
+			info.Files[f] = struct{}{}
+		}
+		return info
+	}
+	cases := []struct {
+		name    string
+		earlier blockscore.IdentifierInfo
+		later   blockscore.IdentifierInfo
+		want    bool
+	}{
+		{
+			// Exactly-half boundary: later shares ALL of its two
+			// identifiers with the earlier four-token set -> inter 2,
+			// union 4, Jaccard exactly 0.5 — inclusive boundary counts.
+			name:    "boundary-exactly-half-counts",
+			earlier: mk("alpha beta gamma delta", 10, ""),
+			later:   mk("alpha beta", 30, ""), // volume dominance
+			want:    true,
+		},
+		{
+			name:    "below-threshold-no-dominance",
+			earlier: mk("alpha beta gamma delta", 10, ""),
+			later:   mk("alpha epsilon zeta eta", 12, ""), // Jaccard 0.2, no dominance
+			want:    false,
+		},
+		{
+			// File-rewrite case: same file re-edited, overlap high,
+			// edit/write class dominance arm fires even at equal volume.
+			name:    "file-rewrite-editwrite-class",
+			earlier: mk("handler.go parse handler logic", 10, ""),
+			later:   mk("handler.go parse handler logic rewritten", 11, "edit_write", "handler.go"),
+			want:    true,
+		},
+		{
+			// Identical blocks: Jaccard 1.0 but dominance FAILS (equal
+			// volume, no class/file arm) -> NOT superseded.
+			name:    "identical-blocks-not-superseded",
+			earlier: mk("alpha beta gamma delta", 10, ""),
+			later:   mk("alpha beta gamma delta", 10, ""),
+			want:    false,
+		},
+		{
+			// Overlap without dominance: same tokens, later SHORTER.
+			name:    "overlap-no-volume-dominance",
+			earlier: mk("alpha beta gamma delta", 20, ""),
+			later:   mk("alpha beta gamma delta", 20, ""),
+			want:    false,
+		},
+	}
+	for run := 0; run < 10; run++ {
+		for _, tc := range cases {
+			if got := blockscore.Superseded(tc.earlier, tc.later); got != tc.want {
+				t.Fatalf("run %d case %s: Superseded = %v, want %v", run, tc.name, got, tc.want)
+			}
+		}
+	}
+}
+
+// TestStaleRevivalClears (leaf 02 T3): a query naming a stale block's
+// identifiers (overlap >= 0.5 with the QUERY) clears the mark before
+// scoring; marks never delete text.
+func TestStaleRevivalClears(t *testing.T) {
+	conv := NewConversation()
+	conv.AddUserMessage("first user message about alpha-module")
+	conv.AddToolResult("call-1", "tool output block 00 referencing alpha-module helpers")
+	conv.AddToolResult("call-2", "tool output block 00 referencing alpha-module helpers with more verbose duplicate content appended")
+	conv.AddUserMessage("latest question about alpha-module")
+
+	conv.ComputeSupersessionMarks(4, 0.5)
+	if len(conv.StaleSet()) == 0 {
+		t.Fatal("mark pass found no stale block; supersession detection is inert")
+	}
+	for idx := range conv.StaleSet() {
+		if idx < 0 || idx >= conv.Len() {
+			t.Fatalf("stale index %d out of range", idx)
+		}
+	}
+	// Marks never delete text (tool results are stored fenced — compare
+	// against the CURRENT stored bytes, before vs after).
+	msgs := conv.messageSliceUnsafe()
+	beforeStale := msgs[1].Content
+	if beforeStale == "" {
+		t.Fatal("expected fenced tool result content")
+	}
+
+	// Revival: query naming the stale block's identifiers.
+	qt := blockscore.TokenizerLowerWords("tool output block alpha-module helpers")
+	cleared := conv.ReviveStaleByQuery(qt, 0.5, 4)
+	if len(cleared) == 0 {
+		t.Fatal("revival cleared nothing; revival-beats-staleness missing")
+	}
+	if len(conv.StaleSet()) != 0 {
+		t.Fatalf("stale set not fully cleared: %v", conv.StaleSet())
+	}
+	// Text still intact after revival.
+	msgs = conv.messageSliceUnsafe()
+	if msgs[1].Content != beforeStale {
+		t.Fatal("revival altered stored text")
+	}
+
+	// Unrelated query revives nothing.
+	conv.ComputeSupersessionMarks(4, 0.5)
+	if len(conv.StaleSet()) == 0 {
+		t.Fatal("second mark pass found nothing")
+	}
+	if got := conv.ReviveStaleByQuery(blockscore.TokenizerLowerWords("completely unrelated procurement latency"), 0.5, 4); got != nil {
+		t.Fatalf("unrelated query revived stale blocks: %v", got)
 	}
 }

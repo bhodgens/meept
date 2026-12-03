@@ -167,6 +167,8 @@ type Conversation struct {
 	mu           sync.RWMutex
 	messages     []llm.ChatMessage
 	messageTypes []MessageClassification // Parallel array tracking semantic type of each message
+	staleMu      sync.RWMutex            // guards staleSet (supersession marks, conversation_marks.go)
+	staleSet     map[int]struct{}        // stale message indices (in-memory, advisory)
 	systemPrompt string
 	maxMessages  int
 	contextLimit int

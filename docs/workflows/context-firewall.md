@@ -173,6 +173,49 @@ synchronous full compaction; accumulated prefix beyond
 never waits on the summarizer — collection is non-blocking between turns.
 Flag off (default) is byte-identical to the pre-lane behavior.
 
+## Scored membership selection (agent.selection)
+
+Opt-in lane (context-engineering C8, leaves 05-01 + 05-02): when
+`agent.selection.enabled` is true, the loop's history membership comes
+from `agent.SelectBlocks` instead of the plain window — at FREEZE under
+append-only mode (the picked membership is what gets frozen), and as a
+`GetWindowedMessages` replacement under legacy mode. Both paths call the
+same function. Flag off (default) keeps the windowed path byte-identical.
+
+- **Protected set (budget-exempt, always included):** every user-role
+  message, every anchor message, and the latest edit/write tool result
+  per modified file (pinned tool list: `file_edit`, `file_write` —
+  `TestEditWriteToolList` guards registry-side renames).
+- **Lexical channels:** score = importance_std + lambda × idf_overlap_std.
+  Both channels are standardized (zero-spread → zero contribution).
+  Importance is a map keyed by message index; the empty map = lexical
+  channel only (branch 08 feeds real importance later). Query = the
+  turn's user message; an empty query zeroes the IDF overlap channel and
+  protection + importance drive membership.
+- **Supersession (leaf 02):** a later block supersedes an earlier one
+  when their identifier sets overlap at Jaccard >= 0.5 (inclusive,
+  exactly 0.5 counts) AND the later block dominates — pinned harness
+  proxy, replacing ReCAP's attention dominance (which is not observable
+  here; report caveat): volume (> 1.5× raw tokens), edit/write class
+  sharing the same file, or tool-result class with strictly more output.
+  Identical blocks are never superseded (dominance fails). Superseded
+  blocks are marked stale on the Conversation (in-memory, keyed by
+  message index, session lifetime only — restore starts clean); marks
+  are advisory: selection SKIPS stale blocks, the stored text is never
+  deleted or altered, and stale blocks cannot serve as dependency-
+  expansion predecessors (leaf 03 reads `StaleSet`).
+- **Revival beats staleness:** a newer query naming a stale block's
+  identifiers (overlap >= 0.5 with the query) clears the mark before
+  scoring — one hop, non-transitive.
+- **Output:** indices chronological (selection never reorders; membership
+  only). When blocks were dropped, the omission notice
+  `[N earlier messages omitted; workspace remains available]` (lowercase,
+  exact bytes) is appended as a system-role line after the selected
+  region — the same spot and bytes on every iteration under append-only.
+- **Config (`[agent.selection]`):** `enabled` (false), `budget_tokens`
+  (24000), `identifier_min_len` (4), `jaccard_stale` (0.5),
+  `dependency_expansion` (0.1), `lambda` (0.5), `stale_penalty` (2.0).
+
 ## Observability
 
 ### Logging

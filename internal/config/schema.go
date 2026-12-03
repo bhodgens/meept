@@ -2515,6 +2515,13 @@ type AgentConfig struct {
 	// the new assistant/tool messages. Opt-in, default false
 	// (docs/agents/opt-in-defaults.md) — flag-off is byte-identical legacy.
 	AppendOnlyPrompt AppendOnlyPromptConfig `json:"append_only_prompt" toml:"append_only_prompt"`
+	// Selection gates scored membership selection (plan
+	// 20261202-context-engineering contract C8, leaves 05-01+05-02):
+	// protected-set-first ranked packing to budget_tokens with
+	// supersession stale marks. Opt-in, default false
+	// (docs/agents/opt-in-defaults.md) — flag-off is byte-identical
+	// windowing. See SelectionConfig.
+	Selection SelectionConfig `json:"selection" toml:"selection"`
 	// AtomicCompaction gates the memory.Compactor (HALO Phase 6 atomic
 	// tool-turn compaction, internal/memory/consolidation_compact.go) in the
 	// L0 distill path: L1 extraction prompts see merged tool+observation
@@ -2927,6 +2934,34 @@ type PromptMaskingConfig struct {
 	// StaticRemainingCalls is the R estimate (REMAINING CALLS, never
 	// tokens) used when the budget tracker is absent. Default 4.
 	StaticRemainingCalls int `json:"static_remaining_calls" toml:"static_remaining_calls"`
+}
+
+// SelectionConfig configures scored membership selection (plan
+// 20261202-context-engineering contract C8, leaf 05-selection/01+02).
+// Opt-in: Enabled defaults false (docs/agents/opt-in-defaults.md); the
+// flag-off path keeps GetWindowedMessages byte-identical. Numeric
+// defaults match the C8 contract verbatim.
+type SelectionConfig struct {
+	// Enabled turns selection on (freeze-time under append-only;
+	// window-replacement under legacy mode).
+	Enabled bool `json:"enabled" toml:"enabled"`
+	// BudgetTokens is the packing budget for the NON-protected blocks
+	// (protected set is budget-exempt). Default 24000.
+	BudgetTokens int `json:"budget_tokens" toml:"budget_tokens"`
+	// IdentifierMinLen is the minimum code-like token length. Default 4.
+	IdentifierMinLen int `json:"identifier_min_len" toml:"identifier_min_len"`
+	// JaccardStale is the inclusive supersession overlap threshold
+	// (exactly 0.5 counts). Default 0.5.
+	JaccardStale float64 `json:"jaccard_stale" toml:"jaccard_stale"`
+	// DependencyExpansion is delta for leaf 03's one-hop predecessor
+	// expansion. Default 0.1.
+	DependencyExpansion float64 `json:"dependency_expansion" toml:"dependency_expansion"`
+	// Lambda weights the IDF-overlap channel:
+	// score = importance_std + lambda * idf_overlap_std. Default 0.5.
+	Lambda float64 `json:"lambda" toml:"lambda"`
+	// StalePenalty is kappa: the standardized-unit score penalty a
+	// stale-marked block takes (leaf 02). Default 2.0.
+	StalePenalty float64 `json:"stale_penalty" toml:"stale_penalty"`
 }
 
 // AppendOnlyPromptConfig configures the append-only turn prompt (plan
@@ -5011,6 +5046,20 @@ func DefaultConfig() *Config {
 				// the documented default.
 				Enabled:          false,
 				OverflowFallback: "rerender",
+			},
+			Selection: SelectionConfig{
+				// Scored membership selection (20261202-context-
+				// engineering C8, leaves 05-01+05-02): opt-in, default
+				// false (docs/agents/opt-in-defaults.md); flag-off keeps
+				// GetWindowedMessages byte-identical. Numeric defaults
+				// are the C8 contract values.
+				Enabled:             false,
+				BudgetTokens:        24000,
+				IdentifierMinLen:    4,
+				JaccardStale:        0.5,
+				DependencyExpansion: 0.1,
+				Lambda:              0.5,
+				StalePenalty:        2.0,
 			},
 			ToolDigest: ToolDigestConfig{
 				// Digest-at-entry + spill recall (20261202-context-
