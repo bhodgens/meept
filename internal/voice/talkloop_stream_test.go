@@ -153,6 +153,10 @@ func TestStreamSaySequence(t *testing.T) {
 	if got := finalFlags(frames); got != 1 {
 		t.Errorf("say frames with last=true = %d, want exactly 1", got)
 	}
+	// Re-capture AFTER the waits: the early `says` snapshot predates the
+	// completion burst, so building the concat from it races the final
+	// frames (CI run on f54eac178: concat held two of three sentences).
+	says = frames.says()
 	var spoken []string
 	for _, f := range says {
 		if strings.TrimSpace(f.Text) != "" {
