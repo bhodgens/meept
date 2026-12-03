@@ -1,7 +1,10 @@
 package llm
 
 import (
+	"context"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // storedCacheResponse builds a shared cache entry with one mutable slice
@@ -133,5 +136,155 @@ func TestCacheHitResponseKeepsScalarSemantics(t *testing.T) {
 	}
 	if cp.Metadata != nil {
 		t.Errorf("nil Metadata became %+v; the copy must preserve nil", cp.Metadata)
+	}
+}
+
+// --- Cache-level integration pins (issue #192 acceptance) ---
+//
+// The unit tests above pin cacheHitResponse directly. These drive the real
+// client paths end-to-end: a response is stored in the cache, two separate
+// Chat() calls read it, and the FIRST hit is mutated (append to ToolCalls,
+// write a Metadata key, rewrite an element) before the second read. With the
+// old shallow copy the stored entry would carry the first consumer's
+// mutations into every later hit.
+
+func newPinnedCacheCoordinator(t *testing.T) *TokenCacheCoordinator {
+	t.Helper()
+	coord, err := NewTokenCacheCoordinator(CacheConfig{
+		L1MaxEntries: 100,
+		L2Enabled:    false,
+		DefaultTTL:   5 * time.Minute,
+		CleanupFreq:  time.Minute,
+		Enabled:      true,
+	})
+	if err != nil {
+		t.Fatalf("NewTokenCacheCoordinator: %v", err)
+	}
+	t.Cleanup(func() { _ = coord.Close() })
+	return coord
+}
+
+// TestCacheHitResponseIsolated pins the exact-token-cache path: after a
+// consumer mutates its cache-hit response, a LATER cache hit of the same
+// entry must still see exactly the stored tool calls and metadata.
+func TestCacheHitResponseIsolated(t *testing.T) {
+	var serverCalls atomic.Int64
+	server := newMockChatServer(t, &serverCalls)
+	defer server.Close()
+
+	coord := newPinnedCacheCoordinator(t)
+	client := NewClient(&ModelConfig{
+		BaseURL: server.URL,
+		ModelID: "test-model",
+	}, WithTokenCache(coord))
+
+	messages := []ChatMessage{{Role: RoleUser, Content: "deep-copy isolation probe"}}
+	key := NewCacheKeyBuilder(true).
+		BuildPrefixAwareKeyWithFiles("test-model", SystemPromptSections(SystemPromptOf(messages)), messages)
+
+	// (a) store N=2 tool calls + metadata in the cache.
+	stored := storedCacheResponse()
+	stored.ToolCalls = append(stored.ToolCalls,
+		ToolCall{ID: "call-2", Type: "function", Function: ToolCallFunction{Name: "write_file"}})
+	coord.Put(context.Background(), key, stored)
+
+	// (b) first cache hit.
+	first, err := client.Chat(context.Background(), messages)
+	if err != nil {
+		t.Fatalf("Chat (first hit): %v", err)
+	}
+	if len(first.ToolCalls) != 2 {
+		t.Fatalf("first hit ToolCalls = %d, want 2", len(first.ToolCalls))
+	}
+
+	// (c) mutate the hit: append a tool call, write a Metadata key, rewrite
+	//     element 0 — every shape a consumer might legally perform on its
+	//     own response.
+	first.ToolCalls = append(first.ToolCalls, ToolCall{ID: "call-mutant"})
+	first.ToolCalls[0] = ToolCall{ID: "call-rewritten"}
+	first.Metadata["mutant_key"] = "mutant_value"
+
+	// (d) second cache hit must be pristine.
+	second, err := client.Chat(context.Background(), messages)
+	if err != nil {
+		t.Fatalf("Chat (second hit): %v", err)
+	}
+	if n := serverCalls.Load(); n != 0 {
+		t.Fatalf("cache hits dispatched %d live requests; both must short-circuit", n)
+	}
+	if len(second.ToolCalls) != 2 {
+		t.Errorf("second hit ToolCalls len = %d, want 2 (stored entry corrupted by first hit's append): %+v",
+			len(second.ToolCalls), second.ToolCalls)
+	}
+	if got := second.ToolCalls[0].ID; got != "call-1" {
+		t.Errorf("second hit ToolCalls[0].ID = %q, want %q (stored entry element overwritten through shared array)",
+			got, "call-1")
+	}
+	if got := second.ToolCalls[1].ID; got != "call-2" {
+		t.Errorf("second hit ToolCalls[1].ID = %q, want %q", got, "call-2")
+	}
+	if _, ok := second.Metadata["mutant_key"]; ok {
+		t.Error("second hit sees first hit's Metadata write; the copies share the stored map")
+	}
+	if got := second.Metadata["llm_tier"]; got != float64(1) {
+		t.Errorf("second hit Metadata[llm_tier] = %v, want 1", got)
+	}
+	// The stored entry itself must be untouched too (the coordinator hands
+	// out the shared pointer; only the COPY may be mutable).
+	if len(stored.ToolCalls) != 2 || stored.Metadata["mutant_key"] != nil {
+		t.Errorf("stored cache entry mutated: ToolCalls=%+v Metadata=%v", stored.ToolCalls, stored.Metadata)
+	}
+}
+
+// TestSemanticCacheHitResponseIsolated pins the semantic-cache path, which
+// shares cacheHitResponse: a mutation through one semantic hit must not reach
+// the next. The served response carries no tool calls (the leaf-02 serve-side
+// exemption), so this pins the Metadata half end-to-end plus Content scalars.
+func TestSemanticCacheHitResponseIsolated(t *testing.T) {
+	var serverCalls atomic.Int64
+	server := newMockChatServer(t, &serverCalls)
+	defer server.Close()
+
+	emb := &stubEmbedder{vectors: map[string][]float32{
+		"test-model\nuser: semantic deep-copy probe": {1, 0.98, 0, 0},
+	}}
+	sem := NewSemanticCache(emb, SemanticCacheConfig{Enabled: true, Threshold: 0.95})
+	// Store a text response carrying the mutable Metadata map.
+	stored := &Response{Content: "Paris", Model: "test-model", Metadata: map[string]any{"llm_tier": float64(1)}}
+	sem.Store(context.Background(), "test-model", "user: semantic deep-copy probe", stored)
+
+	coord := newPinnedCacheCoordinator(t)
+	client := NewClient(&ModelConfig{
+		BaseURL: server.URL,
+		ModelID: "test-model",
+	}, WithTokenCache(coord), WithSemanticCache(sem))
+
+	messages := []ChatMessage{{Role: RoleUser, Content: "semantic deep-copy probe"}}
+
+	first, err := client.Chat(context.Background(), messages)
+	if err != nil {
+		t.Fatalf("Chat (first semantic hit): %v", err)
+	}
+	if first.Content != "Paris" {
+		t.Fatalf("first semantic hit served %q, want the cached answer", first.Content)
+	}
+	first.Metadata["mutant_key"] = "mutant_value"
+	first.Metadata["llm_tier"] = float64(9)
+
+	second, err := client.Chat(context.Background(), messages)
+	if err != nil {
+		t.Fatalf("Chat (second semantic hit): %v", err)
+	}
+	if n := serverCalls.Load(); n != 0 {
+		t.Fatalf("semantic hits dispatched %d live requests", n)
+	}
+	if _, ok := second.Metadata["mutant_key"]; ok {
+		t.Error("second semantic hit sees first hit's Metadata write; copies share the stored map")
+	}
+	if got := second.Metadata["llm_tier"]; got != float64(1) {
+		t.Errorf("second semantic hit Metadata[llm_tier] = %v, want 1", got)
+	}
+	if stored.Metadata["mutant_key"] != nil || stored.Metadata["llm_tier"] != float64(1) {
+		t.Errorf("stored semantic entry mutated: %v", stored.Metadata)
 	}
 }
