@@ -30,3 +30,10 @@ func TestAllSetters_NilSafe(t *testing.T) {
 		})
 	}
 }
+
+// TestSetters_NilReceiver pins the receiver-side of the setter convention
+// (bughunt A1-16 class): a NIL *Bot must survive SetResetter, not panic.
+func TestSetters_NilReceiver(t *testing.T) {
+	var bot *Bot
+	bot.SetResetter(nil) //nolint:staticcheck // nil-receiver no-op is the pin
+}

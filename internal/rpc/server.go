@@ -236,6 +236,9 @@ func (s *Server) Name() string {
 
 // SetDefaultModel sets the default model name for status reporting.
 func (s *Server) SetDefaultModel(model string) {
+	if s == nil {
+		return
+	}
 	s.defaultModel = model
 }
 

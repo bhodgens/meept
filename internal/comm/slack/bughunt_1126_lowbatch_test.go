@@ -35,3 +35,11 @@ func TestSlackChannelWaitDrainsInFlight(t *testing.T) {
 		t.Fatal("Wait() did not return within 5s (in-flight post not joined)")
 	}
 }
+
+// TestInteractionsHandlerNilReceiverSetters pins the repo rule "nil-guard
+// every Set*" (bughunt A1-16 class): SetResolver on a nil receiver must be
+// a no-op, not a mutex-lock panic.
+func TestInteractionsHandlerNilReceiverSetters(t *testing.T) {
+	var h *InteractionsHandler
+	h.SetResolver(nil)
+}

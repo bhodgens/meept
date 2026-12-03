@@ -45,7 +45,7 @@ func NewMCPHandler(manager *mcp.Manager, configPath string) *MCPHandler {
 // tool/service structs must nil-guard to avoid typed-nil panics at the
 // call site.
 func (h *MCPHandler) SetToolRefresher(r MCPToolRefresher) {
-	if r == nil {
+	if h == nil || r == nil {
 		return
 	}
 	h.toolRefresher = r

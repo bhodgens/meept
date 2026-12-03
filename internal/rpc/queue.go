@@ -64,6 +64,9 @@ func NewQueueHandler(reg *agent.AgentRegistry) *QueueHandler {
 // (or a thread-scoped conversation id) to the session's owning conversation
 // id before the queue lookup. Nil is a no-op.
 func (h *QueueHandler) SetSessionStore(s queueSessionStore) {
+	if h == nil {
+		return
+	}
 	if s != nil {
 		h.sessionStore = s
 	}
