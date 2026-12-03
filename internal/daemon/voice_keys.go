@@ -198,6 +198,14 @@ type keysWire struct {
 	ClipClass         string `json:"clip_class,omitempty"`
 	ClipSweepMaxKeyed int    `json:"clip_sweep_max_keyed,omitempty"`
 	ClipSweepTTLMin   int    `json:"clip_sweep_ttl_min,omitempty"`
+	// OpeningArmed (issue #215, ADDITIVE + OMITEMPTY): true = the
+	// call's employee runs the opening-branch lane (voice.opening
+	// enabled via the same resolved gate the wiring hands the talk
+	// loop, openingEnabledFor), so the child rescues the greeting's
+	// echo-colliding affirmative from the echo drop. False/absent =
+	// today's live-call keys line byte-identical (the absent-invariant
+	// posture of the clip_*/haru_* selector families).
+	OpeningArmed bool `json:"opening_armed,omitempty"`
 }
 
 // Default vendor adapters when the config fields are empty (C4: preserves
@@ -321,6 +329,14 @@ func (w *VoiceWiring) sendKeysFrame(ccid, turnText string) {
 		ChatTemplateFiller:   vcfg.ChatTemplateFiller,
 		ChatTemplateVerbatim: vcfg.ChatTemplateVerbatim,
 		STTPartialMs:         sttPartialMsPtr,
+		// Issue #215: the opening-lane flag for the child's greeting
+		// echo rescue — the EXACT gate the talk loop applies
+		// (branch fires iff enabled AND pools non-empty, wiring
+		// leaf 08: openingLanesForCall + classifyAnswerForCall).
+		// Off (the default everywhere) = false = omitempty = the
+		// live-call keys line stays byte-identical to the pre-change
+		// shape.
+		OpeningArmed: openingLanesForCall(&config.Config{Voice: vcfg}, employeeID) != nil,
 	}
 	if kw.STTVendor == "" {
 		kw.STTVendor = defaultSTTVendor
