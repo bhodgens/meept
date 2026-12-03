@@ -116,6 +116,10 @@ type Client struct {
 	// llm_calls ledger and the model_performance rollup for per-provider
 	// /per-agent token accounting.
 	usageStore *appmetrics.Store
+	// usageWG tracks in-flight recordUsageStore goroutines so shutdown
+	// can drain them under a hard ceiling (issue #226) instead of
+	// dropping a ledger row when metrics.db closes mid-write.
+	usageWG sync.WaitGroup
 	// quotaMaxWait is the upper bound applied to derived quota waits
 	// (llm.quota_retry.max_wait). Zero falls back to DefaultQuotaMaxWait.
 	// Classification itself is always on: a quota-window error must be
@@ -517,6 +521,28 @@ func (c *Client) SetUsageStore(store *appmetrics.Store) {
 		return
 	}
 	c.usageStore = store
+}
+
+// DrainUsageStores waits for in-flight recordUsageStore goroutines to
+// finish their llm_calls ledger writes, bounded by ctx (issue #226). The
+// daemon Stop path calls this under a hard ~2s ceiling BEFORE the metrics
+// store closes, so a completed call's row lands instead of being dropped
+// mid-shutdown. Nil-safe and cheap when nothing is in flight.
+func (c *Client) DrainUsageStores(ctx context.Context) {
+	if c == nil {
+		return
+	}
+	done := make(chan struct{})
+	go func() {
+		c.usageWG.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-ctx.Done():
+		// Ceiling hit: leftover goroutines are logged by the caller
+		// (daemon Stop) and their rows are lost — best-effort by contract.
+	}
 }
 
 // SetLLMCallObserver attaches the llm-hop-tracing observer seam (leaf 01):
@@ -2886,8 +2912,10 @@ func (c *Client) recordUsageStore(providerID, modelID, agentID, sessionID string
 	if c.usageStore == nil && observer == nil {
 		return
 	}
+	c.usageWG.Add(1)
 	//nolint:gosec // goroutine outlives request context
 	go func() {
+		defer c.usageWG.Done()
 		record := appmetrics.LLMCallRecord{
 			Timestamp:       time.Now(),
 			Provider:        providerID,

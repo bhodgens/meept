@@ -58,6 +58,9 @@ type AnthropicClient struct {
 	// usageStore is the app-level metrics store (metrics.db). See
 	// Client.usageStore.
 	usageStore *appmetrics.Store
+	// usageWG tracks in-flight recordUsageStore goroutines (issue #226
+	// shutdown drain). See Client.usageWG.
+	usageWG sync.WaitGroup
 	// quotaMaxWait is the upper bound applied to derived quota waits. Zero
 	// falls back to DefaultQuotaMaxWait. See Client.quotaMaxWait.
 	quotaMaxWait time.Duration
@@ -190,6 +193,25 @@ func (c *AnthropicClient) SetUsageStore(store *appmetrics.Store) {
 	c.usageStore = store
 }
 
+// DrainUsageStores waits for in-flight recordUsageStore goroutines to
+// finish their llm_calls ledger writes, bounded by ctx (issue #226).
+// Nil-safe and cheap when nothing is in flight. See
+// Client.DrainUsageStores.
+func (c *AnthropicClient) DrainUsageStores(ctx context.Context) {
+	if c == nil {
+		return
+	}
+	done := make(chan struct{})
+	go func() {
+		c.usageWG.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-ctx.Done():
+	}
+}
+
 // WithAnthropicTimeout sets the HTTP timeout for the client.
 func WithAnthropicTimeout(timeout time.Duration) AnthropicClientOption {
 	return func(c *AnthropicClient) {
@@ -294,8 +316,10 @@ func (c *AnthropicClient) recordUsageStore(cfg *ModelConfig, usage TokenUsage, i
 	if c.usageStore == nil && observer == nil {
 		return
 	}
+	c.usageWG.Add(1)
 	//nolint:gosec // goroutine outlives request context
 	go func() {
+		defer c.usageWG.Done()
 		agentID := ""
 		sessionID := ""
 		providerID, modelID := "", ""
