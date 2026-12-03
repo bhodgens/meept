@@ -173,6 +173,21 @@ Telnyx's by more than the SMS route's window (`voice.messaging.future_skew_secon
 for `future-skew rejection` to confirm before widening. Prefer fixing NTP;
 the knob trades replay-harvesting protection for drift tolerance.
 
+## Timestamp format invariant (#198)
+
+All `sms_events_raw.provider_ts`/`received_at` and
+`sms_message_state.updated_at` writers stamp the shared fixed-width
+layout (`migrate.IsoTime`, 30 chars, UTC) — never `time.RFC3339Nano`,
+which trims trailing fraction zeros so a trimmed row
+("…:20.4Z") sorts ABOVE a whole-second row ("…:20Z") and breaks
+`RecentEvents`' lexical `WHERE provider_ts >= ?` cutoff and
+`ORDER BY provider_ts DESC`. Legacy variable-width rows are padded once
+at store open by `migrate.BackfillFixedWidthTimestamps` (idempotent).
+Pins: `TestStampTimeFixedWidth`, `TestRecentEventsSameSecondCollision`,
+`TestLegacyProviderTsPadding`, `TestUpsertStateFixedWidthCollisionApplies`
+(internal/sms). The same class was fixed for `projects`/
+`project_worktrees` (see projects.md) and `sessions` (issue #173).
+
 ## Tests
 
 Hermetic e2e: `e2e/suites/telnyx-sms` (manifest-registered; the
