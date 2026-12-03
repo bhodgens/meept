@@ -1,6 +1,7 @@
 package security
 
 import (
+	"context"
 	"encoding/json"
 	"github.com/caimlas/meept/internal/pathutil"
 	pkgsecurity "github.com/caimlas/meept/pkg/security"
@@ -138,6 +139,45 @@ func (e *Engine) initialize() error {
 
 	if err := e.seedDefaults(); err != nil {
 		return fmt.Errorf("failed to seed defaults: %w", err)
+	}
+
+	// #224 (the #198 follow-up, DDL-side variant): the decision_log
+	// timestamp DDL DEFAULT emits strftime %f (always 3 fraction
+	// digits) while legacy Go writers/cutoffs rendered whole-second
+	// time.RFC3339 ("...:05Z") or variable-width RFC3339Nano — mixed
+	// widths inside one lexically-compared column (ORDER BY timestamp
+	// DESC, WHERE timestamp >= / <). The canonical shape here is the
+	// DDL's own all-3-digit .mmm form; pad the legacy whole-second and
+	// Nano rows to it once.
+	//
+	// WHY NOT migrate.BackfillFixedWidthTimestamps: that helper pads to
+	// the 9-fraction-digit IsoTime shape, which would RE-MIX widths
+	// against the DDL DEFAULT's 3-digit rows (.183100000Z lexically
+	// sorts below the earlier-instant .183Z — the same defect class).
+	// The padding must land on EXACTLY the shape the live writer
+	// (the DDL DEFAULT) emits, so the UPDATE below rewrites every
+	// non-.mmm timestamp to its ms-floor .mmm rendering. Idempotent:
+	// the WHERE keeps only shapes whose 20th char is not '.' (no
+	// fraction) or whose fraction is not exactly 3 digits; .mmm rows
+	// (including the fresh DDL writes) never match. Best-effort: a
+	// failed pad must not brick the engine open (fresh writes are
+	// canonical through the DDL default).
+	pad := `UPDATE decision_log SET timestamp = CASE
+		WHEN substr(timestamp, 20, 1) = 'Z' THEN
+			substr(timestamp, 1, 19) || '.000Z'
+		ELSE
+			substr(timestamp, 1, 20)
+				|| substr(substr(timestamp, 21, length(timestamp) - 21) || '000', 1, 3)
+				|| 'Z'
+	END
+	WHERE timestamp IS NOT NULL AND timestamp != '' AND length(timestamp) != 24
+		AND substr(timestamp, 11, 1) = 'T'
+		AND substr(timestamp, length(timestamp), 1) = 'Z'
+		AND (substr(timestamp, 20, 1) = '.' OR substr(timestamp, 20, 1) = 'Z')`
+	if res, err := e.db.DB.ExecContext(context.Background(), pad); err != nil {
+		e.logger.Warn("security engine: decision_log timestamp padding failed", "error", err)
+	} else if n, err := res.RowsAffected(); err == nil && n > 0 {
+		e.logger.Info("security engine: decision_log timestamps padded", "rows", n)
 	}
 
 	// WAL sidecars (-wal/-shm) only exist once the first write activates
@@ -474,6 +514,12 @@ CREATE TABLE IF NOT EXISTS permission_overrides (
 
 CREATE TABLE IF NOT EXISTS decision_log (
     id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    -- #224/#198: fixed-width wall-clock default — strftime %f always
+    -- emits 3 fraction digits, and the Go cutoffs in QueryHistory/
+    -- PurgeOldEntries render the same .mmm shape (decisionLogCutoff),
+    -- so the lexical ORDER BY timestamp DESC and the >= / < cutoffs
+    -- are exact. Legacy rows are padded to the same width by the
+    -- open-time backfill in initialize().
     timestamp       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
     action          TEXT NOT NULL,
     tool_name       TEXT NOT NULL DEFAULT '',
@@ -485,6 +531,7 @@ CREATE TABLE IF NOT EXISTS decision_log (
     override_id     INTEGER,
     conversation_id TEXT
 );
+
 
 CREATE TABLE IF NOT EXISTS financial_patterns (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
