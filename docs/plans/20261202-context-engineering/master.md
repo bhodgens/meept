@@ -111,7 +111,13 @@ func (s *Store) DetectCacheBreak(sessionID string) (bool, error)
 `tokens_cached`, `cache_creation_tokens`, `tokens_sent`, `tokens_received`
 already exist on `llm_calls` (internal/metrics/store.go:271-273) and are
 recorded from `TokenUsage` (internal/llm/models.go:168-175; write site
-internal/llm/client.go:2899-2902). Anthropic fills `CacheCreationTokens`
+internal/llm/client.go:2899-2902). KNOWN GAP (verified 2026-12-02): the
+client.go write site fills TokensSent/TokensRecv/TokensCached/
+ReasoningTokens but NOT CacheCreationTokens - the column has ZERO
+non-test writers outside internal/llm/anthropic.go (5 sites: :319,
+:1610, :2028, :2128, :2234), so OpenAI-compatible paths never persist
+cache-creation counts. This is exactly the parse gap branch 01's T4
+report must confirm and close. Anthropic fills `CacheCreationTokens`
 (internal/llm/anthropic.go:1610). Branch 01 verifies parse coverage and
 fills gaps; it does NOT re-plumb what exists.
 
@@ -169,10 +175,19 @@ type MaskingPolicyConfig struct {
     MinSavingsFloorTokens int    // default 20000 (existing minSavings, context_compactor.go:817)
 }
 
+// NOTE on the defaults at the operating point: masked tokens B are always a
+// subset of suffix S (masked blocks are OLDER than the cut), so B <= S. With
+// c=0.1 and R<=9 the rule R*c*B > (1-c)*S can NEVER hold (it needs B>2.25*S).
+// This is by design: break-even masking fires only on expensive-cache or
+// long-remaining endpoints (c>=0.2 with R>=8, or BreakEven=false). Gate
+// scenarios asserting a mask event MUST override cache_price_ratio (or set
+// break_even=false) IN THE SCENARIO ROW. The F6/F7 rows below name it.
+
 type MaskDecision struct {
     ShouldMask bool
-    Reason     string  // "break_even_ok" | "break_even_fail" | "cadence" | "floor" | "disabled"
-}
+    Reason     string  // "break_even_ok" | "break_even_fail" | "floor" | "disabled"
+}                       // "cadence" is emitted by WIRING (leaf 03-02),
+                        // never by Decide — cadence is not an economics answer.
 
 // tokensRemoved B, suffixTokens S (tokens after the first masked message),
 // remainingCalls R. Rule (Context-Has-a-Price Eq. 2): mask iff
@@ -196,8 +211,17 @@ package agent
 // truncated, scored, or masked.
 // Block content shape (frozen, consumer-visible):
 //   Role: llm.RoleSystem
-//   Content: "<<<CONTEXT_SUMMARY>>\n" + summary text + "\n<<<END_CONTEXT_SUMMARY>>"
-// (marker literals already exist in context_firewall.go:24-36 trust-marker set.)
+//   Content: ContextSummaryStart (+"<<<CONTEXT_SUMMARY>>>") + "\n" + summary
+//            text + "\n" + ContextSummaryEnd ("<<<END_CONTEXT_SUMMARY>>>")
+// CANONICAL BYTES: reuse the EXISTING constants ContextSummaryStart /
+// ContextSummaryEnd from internal/llm/context_firewall.go:25-26. Note the
+// asymmetry: Start has TWO trailing '>' ("<<<CONTEXT_SUMMARY>"), End has
+// THREE ("<<<END_CONTEXT_SUMMARY>>>"). The firewall's own wrapper
+// (formatContextSummaryWrapper, :33-36) emits the turns_N_to_M variant;
+// prefix blocks emit the PLAIN variant, which is legal (both parse as the
+// same trust-marker family; boundary consumers at :47/:1063 match on the
+// constants, not on the turns-variant bytes). Block builders use the
+// constants, never re-typed literals.
 ```
 
 ### C6: Progressive compactor (internal/llm + internal/daemon wiring)
@@ -231,9 +255,13 @@ type ProgressiveConfig struct {
 
 ```go
 // Owner: per-branch config leaves; schema anchors verified:
-// CompactionConfig internal/config/schema.go:972 (gains masking/digest/progressive sub-blocks)
+// CompactionConfig internal/config/schema.go:972 (gains ONLY the [compaction.progressive] sub-block)
 // ContextAssemblerConfig internal/config/context_assembler_config.go:23 (gains WorkingMaxTokens int)
-// NEW [agent.append_only_prompt] and [agent.selection] blocks in schema.go near AgentCompactionConfig (schema.go:2818)
+// NEW [agent.append_only_prompt], [agent.prompt_masking], [agent.tool_digest],
+//     and [agent.selection] blocks in schema.go near AgentCompactionConfig (schema.go:2818)
+// Masking/digest config is NOT under [compaction] - masking is cadence-driven
+// (step count) and must work with compaction disabled ([agent.prompt_masking],
+// resolved by leaf 03-02 over the master's earlier compaction-sub-block idea).
 // New llm fields ride the EXISTING mapping pattern: loop builds llm.* config
 // structs from loop.config (loop.go:3651-3675 SetCompactor wiring is the
 // exemplar). internal/llm NEVER imports internal/config (import cycle rule).
@@ -255,7 +283,11 @@ type SelectionConfig struct {
     Lambda              float64 // lexical channel weight, default 0.5
 }
 
-// SelectBlocks(messages []llm.ChatMessage, budget SelectionConfig, query string) []int
+// SelectBlocks(messages []llm.ChatMessage, budget SelectionConfig, query string,
+//              importance map[string]float64) []int
+// 4-arg shape (importance keyed by message index; empty map = lexical-only)
+// is CANONICAL per root-approved deviation D6 (OPEN-QUESTIONS); consumers:
+// 02/03 + branch 08.
 // Returns INDICES in chronological order (membership only; order never changes).
 // Protected set (always included, may exceed budget): all user-role messages,
 // anchor messages (isAnchorMessageUnsafe, conversation.go:683), and the
@@ -356,10 +388,31 @@ green), then remove the worktree and branch.
 Per branch orchestrator. Cross-branch file-serialization overrides:
 
 - `internal/agent/loop.go` is owned sequentially by 02 (02-02, 02-03),
-  then 04 (04-03), then 05-01/02 read-only + small render hook. NEVER two
-  branches editing loop.go in one wave.
+  then 03 (03-02 masking wiring + 03-03 digest budget hook), then 04
+  (04-03 trigger/apply, then 04-04 restore rehydration), then 05 (05-01
+  selection hook + 05-02 mark/revival hunks; 05-03 freeze hunk; the
+  05-01/02 conversation.go legacy-mode hook serializes with 04-01's
+  render edits), then 06-03 (AKV mapping hunk) and 08-01 (freeze
+  importance hunk) last. NEVER two branches editing loop.go in one wave.
 - `internal/llm/client.go` is owned by 02-01 (option), then 06-03 (fields).
 - `internal/llm/context_firewall.go` is owned by 02-02, then 04-03.
+- `internal/llm/models.go` is owned by 03-02 (CachePriceRatio), then
+  06-02 (ObsDrop fields), then 06-03 (usage echo fields).
+- `internal/daemon/components.go` hunks: 04-02 (progressive wiring),
+  then 04-04 (sink closure), then 06-01 (rewind hook), then 08-01
+  (proxy attention wiring) - one appended block each, strictly in that
+  order.
+- `internal/daemon/context_assembler_wiring.go`: 04-02 adds
+  WireProgressiveCompactor; 05-04 changes assemblerWorkConfig (callers
+  :79/:129). SERIALIZED: 05-04 dispatches only after 04-02 lands (this
+  overrides the branch-dependency table's "05 depends on 02" for this
+  one file; branch 05's ring leaf 04 may run parallel with branch 04's
+  leaves 01-03 but NOT with 04-02).
+- `internal/agent/conversation.go` is owned by 03-03 (digest hook),
+  then 04-01 (prefix blocks render), then 05-01 (legacy-mode selection
+  hook).
+- `internal/session` Store interface file: 04-04 (GetPrefixBlocks)
+  lands BEFORE 05-03 (SetMessageEdges/GetMessageEdges).
 - `internal/config/schema.go` hunks: one leaf per branch lands its own
   block; schema edits are appended blocks — orchestrator serializes any
   two leaves whose blocks touch adjacent regions.
@@ -517,13 +570,13 @@ Branch orchestrators carry per-branch matrices referencing these rows.
 | F3 | append-only turn prefix byte-stable across iterations | C3 | append_only_test.go: TestTurnPrefixByteStable | PENDING |
 | F4 | frozen-prompt firewall bypass + rerender fallback | C2/C3 | append_only_test.go: TestFirewallFrozenBypass, TestOverflowFallbackRerender | PENDING |
 | F5 | transform/pii lanes run once per turn | C3 | append_only_test.go: TestLanesFrozenAfterIteration1 | PENDING |
-| F6 | batched masking at K'=2K with placeholder | C4 | masking_test.go: TestBatchedMaskingCadence, TestMaskedPlaceholderShape | PENDING |
-| F7 | break-even gate refuses uneconomical mask (low c) | C4 | masking_test.go: TestBreakEvenRefusesAtLowC | PENDING |
+| F6 | batched masking at K'=2K with placeholder | C4 | masking_test.go: TestBatchedMaskingCadence, TestMaskedPlaceholderShape (scenario sets cache_price_ratio=0.5, break_even on - default 0.1 cannot pass break-even; see C4 note) | PENDING |
+| F7 | break-even gate refuses uneconomical mask (low c) | C4 | masking_test.go: TestBreakEvenRefusesAtLowC (scenario at default c=0.1 asserts NO mask; also a c=0.03 row) | PENDING |
 | F8 | source digests + spill recall | M5 | digest_test.go: TestSourceDigestAtEntry, TestSpillRecallPointer | PENDING |
 | F9 | prefix blocks render system+prefix+tail | C5 | prefix_test.go: TestPrefixBlockRenderOrder | PENDING |
 | F10 | background apply off critical path | C6 | prefix_test.go: TestBackgroundApplyNoLatencySpike | PENDING |
 | F11 | tau_hard sync fallback + epoch rollover | C6 | prefix_test.go: TestTauHardFallback, TestEpochRollover | PENDING |
-| F12 | prefix blocks persist and restore | C5/C7 | prefix_test.go: TestPrefixBlocksRestore | PENDING |
+| F12 | prefix blocks persist and restore | C5 + session Store API (04-04 GetPrefixBlocks) | prefix_test.go: TestPrefixBlocksRestore | PENDING |
 | F13 | protected set never dropped | C8 | selection_test.go: TestProtectedSetSurvives | PENDING |
 | F14 | supersession demotes stale blocks | C8 | selection_test.go: TestSupersessionMark | PENDING |
 | F15 | one-hop dependency revival | C8 | selection_test.go: TestDependencyRevival | PENDING |
@@ -547,8 +600,10 @@ dated addenda. Never edit a dispatched leaf document mid-execution.
   branch orchestrators cite its sections. It lives OUTSIDE the tree dir on
   purpose (non-leaf files in a tree dir fail the structural checker).
 - Companion doc `../20261202-context-engineering-OPEN-QUESTIONS.md` (sibling
-  of this dir) holds residual decisions (Q1-Q5 answered 2026-12-02; spike
-  model choice open until 08-00).
+  of this dir) holds residual decisions (decisions D1-D5 ratified
+  2026-12-02; questions Q1-Q3 remain OPEN — Q1 is the spike model choice,
+  decided by 08-00's verdict; D6 there is the C8 4-arg signature
+  deviation).
 - Branch 08 is spike-gated: leaves 08-01/08-02 dispatch ONLY on a PASS
   verdict from 08-00 (research-gated tree pattern). A FAIL verdict marks
   the branch BLOCKED-VERDICT with the spike artifact as the record — that

@@ -45,11 +45,13 @@ with the existing prefix as context. The foreground turn NEVER waits
   through GetTree/session store reads — report the chosen accessor).
 - Wiring call site: internal/daemon/components.go near the
   WireWorkingProducer call (grep it; ONE appended hunk).
-- Chatter availability: the summarizer needs an llm.Chatter — the daemon
-  resolves the compaction model today via loop wiring (loop.go:3651-3675
-  builds the compactor with compactorModel); the daemon-side wiring for
-  THIS lane takes the same chatter the loop uses (pass through components
-  where the working producer gets its deps).
+- Chatter availability: the summarizer needs an llm.Chatter — the loop
+  builds the compactor today at loop.go:3667 via NewContextCompactor
+  (compactor.go:144 — cfg, summarizer Chatter, tokenizer, logger); the
+  daemon-side wiring for THIS lane takes the same chatter the loop uses
+  (pass through components where the working producer gets its deps;
+  segment summarization can call the compactor's
+  summarizeMessages path, context_compactor.go:345).
 
 ## Verified Anchors
 

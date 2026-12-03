@@ -40,10 +40,11 @@ change (not per call).
 
 ## Context
 
-- internal/llm/client.go:1803 — ChatOption; chatOptions struct in the
-  same file. Payload assembly: grep the request-build function (buildChatRequest
-  region) — fields attach at the TOP LEVEL of the JSON body, beside
-  "messages".
+- internal/llm/client.go:1803 — ChatOption; chatOptions struct is at
+  :1656 (same file). Payload assembly: grep the request-build function
+  (buildChatRequest region) — fields attach at the TOP LEVEL of the
+  JSON body, beside "messages" (exemplar: prompt_cache_key attach at
+  client.go:1012-1016, payload map before marshal).
 - Usage echo: internal/llm/models.go:675 — PromptTokensDetails struct
   {CachedTokens}. ADD DropSkippedTokens/ReposTokens as OPTIONAL ints
   (json omitempty, tolerate absent) — parsing must not break non-AKV

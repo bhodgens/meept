@@ -43,6 +43,9 @@ None new (consumes C1/C7 only).
 |---|----------|------|-------------|-------------|-------------|
 | 01 | 01-guardrails-docs.md | leaf | branches 02-06 COMPLETE (docs exist to roll up) | 50K | A |
 
+Note: branch 07 has no code surface beyond the two stale fixes; it does
+not enter the loop.go/components.go ownership chains.
+
 ## Dispatch Protocol
 
 Wave A: 01 after branches 02-06 report COMPLETE. Review: pins green,
