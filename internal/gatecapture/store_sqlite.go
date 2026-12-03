@@ -62,9 +62,20 @@ const captureSchemaV1SQL = `
 	CREATE INDEX IF NOT EXISTS idx_command_gate_records_chokepoint ON command_gate_records(chokepoint);
 `
 
+// captureSchemaV2SQL pads legacy variable-width ts rows (#224/#198): the
+// pre-v2 writers used time.Format(time.RFC3339Nano), which TRIMS trailing
+// fraction zeros, so ts text had variable width inside one wall second
+// while list() filters (WHERE ts >= ?) and orders (ORDER BY ts DESC,
+// id DESC) it lexically. migrate.PadLegacyTimestampSQL rewrites only the
+// short legacy shapes to the fixed 30-char IsoTime shape (representation
+// only — the instant is preserved), so the step is idempotent by
+// construction and databases that never had legacy rows skip the DML
+// effect while still recording v2.
+var captureSchemaV2SQL = migrate.PadLegacyTimestampsSQL("command_gate_records", "ts")
+
 // CaptureStoreSchemaVersion mirrors the shadow store's downgrade-detection
 // diagnostic constant (the registry ladder's target).
-const CaptureStoreSchemaVersion = 1
+const CaptureStoreSchemaVersion = 2
 
 // captureMigrations is the declared schema history for the capture database
 // (central internal/migrate registry, same contract as the shadow store).
@@ -74,6 +85,14 @@ var captureMigrations = func() *migrate.Registry {
 			Version: 1,
 			Name:    "baseline command_gate_records",
 			SQL:     captureSchemaV1SQL,
+		},
+		{
+			// #224/#198: pad legacy variable-width ts values to the
+			// fixed 30-char IsoTime shape so list()'s lexical WHERE
+			// ts >= ? / ORDER BY ts DESC stay chronological.
+			Version: 2,
+			Name:    "pad command_gate_records.ts to fixed-width IsoTime",
+			SQL:     captureSchemaV2SQL,
 		},
 	})
 	if err != nil {
@@ -143,7 +162,8 @@ func tightenWalSidecars(dbPath string) {
 }
 
 // insert writes one row. The caller has already validated the vocabularies
-// and stamped ID/TS (Store.Record).
+// and stamped ID/TS (Store.Record). ts is stored in the fixed-width
+// migrate.IsoTime shape (#224/#198 — see list).
 func (g *gateDB) insert(_ context.Context, rec *CommandGateRecord) error {
 	degraded := 0
 	if rec.PriorDegraded {
@@ -157,7 +177,7 @@ func (g *gateDB) insert(_ context.Context, rec *CommandGateRecord) error {
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`,
 		rec.ID,
-		rec.TS.UTC().Format(time.RFC3339Nano),
+		migrate.IsoTime(rec.TS),
 		rec.Chokepoint,
 		rec.Command,
 		rec.ContextBlob,
@@ -175,11 +195,14 @@ func (g *gateDB) insert(_ context.Context, rec *CommandGateRecord) error {
 
 // list returns records newest-first under the filters.
 //
-// #198 audit: AT-RISK, follow-up — ts is written RFC3339Nano (variable
-// width) and both filtered (WHERE ts >= ?) and ordered (ORDER BY ts DESC,
-// id DESC) lexically here. Same-second records can mis-window/mis-order.
-// Fix per the #196/#198 bar: migrate.IsoTime writers + open-time padding of
-// command_gate_records.ts.
+// #224 (the #198 follow-up): ts is written fixed-width via migrate.IsoTime
+// (30 chars, always 9 fraction digits) and this cutoff renders the same
+// shape, so WHERE ts >= ? and ORDER BY ts DESC, id DESC are chronological
+// by construction. The v2 registry migration above padded legacy
+// variable-width rows once (the old RFC3339Nano writer trimmed trailing
+// fraction zeros: same-second records could mis-window/mis-order since
+// 'Z' 0x5A sorts above any fraction digit). The reader keeps
+// time.RFC3339Nano, which accepts both the padded and legacy shapes.
 func (g *gateDB) list(_ context.Context, opts ListOptions) ([]CommandGateRecord, error) {
 	q := `SELECT id, ts, chokepoint, command, context_blob,
 	     prior_score, prior_confidence, prior_degraded,
@@ -195,7 +218,7 @@ func (g *gateDB) list(_ context.Context, opts ListOptions) ([]CommandGateRecord,
 	}
 	if opts.Since != nil {
 		conds = append(conds, "ts >= ?")
-		args = append(args, opts.Since.UTC().Format(time.RFC3339Nano))
+		args = append(args, migrate.IsoTime(*opts.Since)) // #224 fixed-width cutoff
 	}
 	if len(conds) > 0 {
 		// #nosec G202 -- conditions use parameterized ? placeholders; dynamic WHERE is safe
