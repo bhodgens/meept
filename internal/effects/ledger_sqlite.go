@@ -286,6 +286,12 @@ func (s *SQLiteLedger) requireResolve(ctx context.Context, key string, who Claim
 
 // ReconcilePending implements Ledger: every record in state claimed or
 // receipted, oldest claimed_at first.
+//
+// #198 audit: AT-RISK, follow-up — claimed_at is written RFC3339Nano
+// (variable width) but ordered lexically here (ORDER BY claimed_at ASC), so
+// same-second claims reconcile out of chronological order. Fix per the
+// #196/#198 bar: migrate.IsoTime writers + open-time
+// BackfillFixedWidthTimestamps on effects_ledger.claimed_at.
 func (s *SQLiteLedger) ReconcilePending(ctx context.Context) ([]EffectRecord, error) {
 	query := `
 SELECT ` + effectSelectCols + `

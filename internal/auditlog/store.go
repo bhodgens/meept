@@ -149,6 +149,11 @@ func (s *Store) Append(ctx context.Context, rec Record) (Record, error) {
 	_, err = tx.ExecContext(ctx, `
         INSERT INTO audit_log_chain (seq, prev_hash, record_hash, type, employee_id, payload, at)
         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		// #198 audit verdict (NOT-AT-RISK, kept as RFC3339Nano): the `at`
+		// column has no lexical consumer — every query on this table is
+		// seq-keyed (Head/VerifyChain/List order by seq). Changing this
+		// stamp's shape would also desync it from HashRecord's canonical
+		// at-formatting (chain.go) without any ordering benefit.
 		rec.Seq, rec.PrevHash, rec.RecordHash, rec.Type, rec.EmployeeID,
 		string(payload), rec.At.UTC().Format(time.RFC3339Nano))
 	if err != nil {

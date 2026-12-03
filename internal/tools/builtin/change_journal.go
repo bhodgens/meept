@@ -185,7 +185,13 @@ func (j *Journal) Record(entry *JournalEntry) error {
 	return nil
 }
 
-// List returns up to limit entries for sessionID, newest first. PreImage
+// List returns up to limit entries for sessionID, newest first.
+//
+// #198 audit: AT-RISK, follow-up — applied_at is written variable-width
+// RFC3339Nano (Record's insert above) and ordered lexically (ORDER BY
+// applied_at DESC): entries inside one wall second can list out of order. Fix =
+// migrate.IsoTime writer + open-time padding of change_journal.applied_at.
+// PreImage
 // bytes are deliberately NOT populated (they may be megabytes); use Revert
 // to restore content. A non-positive limit defaults to 100. An empty
 // sessionID lists across all sessions.

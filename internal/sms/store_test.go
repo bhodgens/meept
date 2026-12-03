@@ -85,10 +85,10 @@ func openTestStore(t *testing.T) (*Store, string) {
 }
 
 // eventAt builds an inbound Event with provider_ts/received_at both set to
-// ts (RFC3339) so window filtering is identical whichever column the
-// implementation reads.
+// ts (fixed-width StampTime since #198) so window filtering is identical
+// whichever column the implementation reads.
 func eventAt(id, src string, ts time.Time) Event {
-	stamp := ts.UTC().Format(time.RFC3339Nano)
+	stamp := StampTime(ts)
 	return Event{
 		EventID:    id,
 		Event:      "message.received",

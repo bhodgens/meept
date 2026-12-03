@@ -174,7 +174,15 @@ func (s *CallStore) Close() error {
 	return s.db.Close()
 }
 
-// Start inserts the call row for a live call. A duplicate call_id is an
+// Start inserts the call row for a live call.
+//
+// #198 audit: AT-RISK, follow-up — started_at is written variable-width
+// RFC3339Nano while CallsForNumber compares and orders it lexically
+// (WHERE number = ? AND started_at >= ? ORDER BY started_at ASC) and
+// CountCallsForNumberTodaySince does the same: same-second rows can invert
+// or slip the window. Fix per the #196/#198 bar: migrate.IsoTime writers +
+// open-time BackfillFixedWidthTimestamps on voice_calls.started_at/ended_at.
+// A duplicate call_id is an
 // error: one row per call_control_id, matching the manager's once-only
 // release semantics.
 func (s *CallStore) Start(ctx context.Context, rec CallRecord) error {

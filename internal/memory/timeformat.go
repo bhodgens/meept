@@ -23,14 +23,19 @@ import (
 // which breaks strict boundary equality (a cutoff at ".183388" must still
 // compare EXACTLY against a stored ".183388000"). Fixed-width text keeps
 // both lexical ordering and exact equality.
-const isoTimeLayout = "2006-01-02T15:04:05.000000000Z07:00"
+//
+// isoTimeLayout aliases the shared layout in internal/migrate (promoted
+// from here by #198 so sms/project writers and the padding predicates have
+// one source of truth). Kept as a local name for this package's tests.
+const isoTimeLayout = migrate.IsoTimeLayout
 
 // IsoTime formats t as the fixed-width, lexically-sortable UTC RFC3339
 // timestamp used by all memory store timestamp columns. Readers keep
 // time.Parse(time.RFC3339Nano, ...): that layout accepts both the padded
-// (".183300000Z") and the legacy trimmed (".1833Z") shapes.
+// (".183300000Z") and the legacy trimmed (".1833Z") shapes. Delegates to
+// the promoted shared writer (issue #198).
 func IsoTime(t time.Time) string {
-	return t.UTC().Format(isoTimeLayout)
+	return migrate.IsoTime(t)
 }
 
 // isoTimeLen is the fixed width of IsoTime output — the migration's

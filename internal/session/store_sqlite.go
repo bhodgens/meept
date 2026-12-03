@@ -2054,9 +2054,19 @@ func (s *SQLiteStore) UpdateSessionsProjectPath(ctx context.Context, oldPath, ne
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	// #198 audit: this writer used time.RFC3339Nano while every other
+	// last_activity writer in this store (e.g. Touch's RFC3339 at
+	// store_sqlite.go:1010) uses RFC3339 — a mixed-format pair inside one
+	// lexically-ordered column (ORDER BY last_activity DESC at :739/:874).
+	// A Nano row "...:05.123456789Z" sorts BELOW a whole-second RFC3339 row
+	// "...:05Z" ('.' 0x2E < 'Z' 0x5A) for the same instant: the renamed
+	// project's sessions could mis-order against touched rows. Unified to
+	// the column's dominant RFC3339 convention (second precision is this
+	// column's existing resolution; fixed width makes lexical order =
+	// chronological order).
 	_, err := s.db.ExecContext(ctx,
 		`UPDATE sessions SET project_path = ?, last_activity = ? WHERE project_path = ?`,
-		newPath, time.Now().UTC().Format(time.RFC3339Nano), oldPath,
+		newPath, time.Now().UTC().Format(time.RFC3339), oldPath,
 	) //nolint:mutexio // mutex serializes sqlite connection access
 	if err != nil {
 		return fmt.Errorf("update sessions project_path: %w", err)
