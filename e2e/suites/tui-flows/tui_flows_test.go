@@ -31,7 +31,6 @@
 package tuiflows
 
 import (
-	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
@@ -89,8 +88,9 @@ func TestPaletteFlowOpensExecutesAndIssuesRPC(t *testing.T) {
 
 // activityStamps reads the last_activity strings of two sessions from the
 // daemon's session.list payload — the exact sort key the sessions picker
-// consumes. RFC3339 (as emitted by the store) compares chronologically as
-// plain strings.
+// consumes. Since issue #173 the store persists sub-second fixed-width
+// stamps, but the time.Time JSON re-marshal trims trailing fraction
+// zeros, so callers must parse (RFC3339Nano) before comparing.
 func activityStamps(t testing.TB, rpc *harness.RPCClient, idA, idB string) (string, string) {
 	t.Helper()
 	res := rpc.CallResult("session.list", nil)
@@ -142,38 +142,27 @@ func TestSessionSwitchReloadsTranscript(t *testing.T) {
 	stack.Fake.SetClassifierOutput(`{"intent":"chat","confidence":0.95,"reasoning":"tui-flows bump pin"}`)
 	stack.ChatTurn(t, idB, "bump activity", 60*time.Second)
 
-	// Determinism guard on the ORDERING, not on timing: the daemon stores
-	// last_activity at RFC3339 SECOND precision (store_sqlite.go
-	// updateSession/UpdateActivity) and the sessions model sorts those
-	// strings (models/sessions.go sortSessions). When A's stamp and B's
-	// bump truncate to the same wall-clock second — routine on fast
-	// runners, where the boot wait leaves A stamped ~0.9s before B — the
-	// sort ties and SQLite's ORDER BY falls back to creation order: row 0
-	// is A, Enter "switches" to A (a visible no-op), and no number of
-	// Enter retries can converge (CI run 45523252285's signature: active
-	// stayed on A through every retry; locally reproduced 3/3 by forcing
-	// a tie via session.attach). Re-touch B through the real session.attach
-	// write path (a distinct client_id bumps last_activity to now) until
-	// its stamp is STRICTLY later than A's, read back from the very
-	// session.list payload the picker will fetch. Nothing re-touches A
-	// afterwards (verified: boot attach path, sidebar/changes polls are
-	// read-only), so strict order then holds for the whole picker flow.
+	// Issue #173 regression pin: the store writes last_activity at
+	// sub-second precision (fixed-width RFC3339Nano), so B's chat-turn
+	// bump is STRICTLY later than A's boot stamp even when both land in
+	// the same wall-clock second — the old second-truncated stamps tied
+	// here and row 0 fell back to creation order (the picker then
+	// "switched" to A forever; CI run 45523252285). The old workaround
+	// re-touched B through session.attach until a second boundary
+	// separated the stamps; with the precision fix it is removed and the
+	// raw ordering is asserted instead. Compare PARSED times: on the
+	// wire time.Time JSON trims trailing fraction zeros (".183300000Z"
+	// ships as ".1833Z"), so a raw string compare of stamps inside one
+	// second can invert ('Z' 0x5A > any digit).
 	probe := harness.DialRPC(t, stack.SocketPath)
-	if stampA, stampB := activityStamps(t, probe, idA, idB); stampB <= stampA {
-		resolved := false
-		for attempt := 0; attempt < 5 && !resolved; attempt++ {
-			// Cross a second boundary BEFORE the next write so the new
-			// stamp cannot truncate back onto A's second.
-			time.Sleep(1100 * time.Millisecond)
-			probe.CallResult("session.attach", map[string]any{
-				"session_id": idB, "client_id": fmt.Sprintf("e2e-order-guard-%d", attempt),
-			})
-			stampA, stampB = activityStamps(t, probe, idA, idB)
-			resolved = stampB > stampA
-		}
-		if !resolved {
-			t.Fatalf("could not force B's last_activity strictly after A's: A=%q B=%q", stampA, stampB)
-		}
+	stampA, stampB := activityStamps(t, probe, idA, idB)
+	timeA, errA := time.Parse(time.RFC3339Nano, stampA)
+	timeB, errB := time.Parse(time.RFC3339Nano, stampB)
+	if errA != nil || errB != nil {
+		t.Fatalf("unparseable last_activity stamps: A=%q (%v) B=%q (%v)", stampA, errA, stampB, errB)
+	}
+	if !timeB.After(timeA) {
+		t.Fatalf("sub-second recency broken: B's stamp %q is not strictly later than A's %q", stampB, stampA)
 	}
 
 	// Sessions tab via palette, then Enter = the picker's documented

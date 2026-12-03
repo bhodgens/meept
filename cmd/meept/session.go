@@ -679,9 +679,11 @@ func newSessionNeedsAttentionCmd() *cobra.Command {
 				if len([]rune(reason)) > 50 {
 					reason = string([]rune(reason)[:47]) + "..."
 				}
-				// Truncate last_activity
+				// Truncate last_activity (issue #173: stamps are
+				// fixed-width sub-second; the table column shows the
+				// date-time to the second, so drop the fraction).
 				if len(lastActivity) > 20 {
-					lastActivity = lastActivity[:20]
+					lastActivity = strings.TrimSuffix(lastActivity[:20], ".")
 				}
 
 				fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n",

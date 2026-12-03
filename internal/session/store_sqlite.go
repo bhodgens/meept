@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/caimlas/meept/internal/llm"
+	"github.com/caimlas/meept/internal/migrate"
 	"github.com/caimlas/meept/internal/storage"
 	sid "github.com/caimlas/meept/pkg/id"
 	_ "modernc.org/sqlite"     // sqlite3 driver registration
@@ -265,6 +266,20 @@ func (s *SQLiteStore) migrate() error {
 	// session visible to everyone). Nullable TEXT so pre-multiuser rows are
 	// untouched by the migration.
 	s.migrationAddColumn("ALTER TABLE sessions ADD COLUMN owner_id TEXT", "owner_id")
+
+	// Issue #173: created_at/last_activity are now written fixed-width
+	// (sessionRecencyLayout, 30 chars) so every ordering query against
+	// them — ORDER BY last_activity DESC in List/GetMostRecent — stays
+	// chronological as a lexical comparison. Pad the legacy
+	// second-precision rows (20 chars) once so old rows cannot out-sort
+	// new same-second rows (raw "...SSZ" has 'Z' 0x5A above any fraction
+	// digit; padded "...SS.000000000Z" is a prefix of "...SS.<frac>Z" and
+	// sorts below it, which is the correct instant order). Idempotent:
+	// the WHERE predicate only matches short legacy shapes.
+	if _, err := migrate.BackfillFixedWidthTimestamps(context.Background(), s.db,
+		"sessions", "created_at", "last_activity"); err != nil {
+		return err
+	}
 
 	// Create session_tool_calls table
 	toolCallsSchema := `
@@ -549,8 +564,8 @@ func (s *SQLiteStore) Create(name string) (*Session, error) {
 		session.ID,
 		session.Name,
 		session.ConversationID,
-		session.CreatedAt.Format(time.RFC3339),
-		session.LastActivity.Format(time.RFC3339),
+		recencyTime(session.CreatedAt),
+		recencyTime(session.LastActivity),
 		string(attachedJSON),
 		string(workersJSON),
 		session.Description,
@@ -610,8 +625,8 @@ func (s *SQLiteStore) Ensure(id, name string) (*Session, error) {
 		sess.ID,
 		sess.Name,
 		sess.ConversationID,
-		sess.CreatedAt.Format(time.RFC3339),
-		sess.LastActivity.Format(time.RFC3339),
+		recencyTime(sess.CreatedAt),
+		recencyTime(sess.LastActivity),
 		string(attachedJSON),
 		string(workersJSON),
 		sess.Description,
@@ -661,8 +676,8 @@ func (s *SQLiteStore) CreateForOwner(_ context.Context, req CreateForOwnerReques
 		session.ID,
 		session.Name,
 		session.ConversationID,
-		session.CreatedAt.Format(time.RFC3339),
-		session.LastActivity.Format(time.RFC3339),
+		recencyTime(session.CreatedAt),
+		recencyTime(session.LastActivity),
 		string(attachedJSON),
 		string(workersJSON),
 		session.Description,
@@ -1007,7 +1022,7 @@ func (s *SQLiteStore) UpdateActivity(sessionID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	now := time.Now().UTC().Format(time.RFC3339)
+	now := nowRecency()
 	_, err := s.db.Exec("UPDATE sessions SET last_activity = ? WHERE id = ?", now, sessionID) //nolint:mutexio // mutex serializes sqlite connection access
 	if err != nil {
 		s.logger.Error("Failed to update session activity", "id", sessionID, "error", err)
@@ -1832,7 +1847,7 @@ func (s *SQLiteStore) getByColumnUnsafe(column, value string) *Session {
 func (s *SQLiteStore) updateSession(session *Session) error {
 	attachedJSON, _ := json.Marshal(session.AttachedClients)
 	workersJSON, _ := json.Marshal(session.WorkerIDs)
-	now := time.Now().UTC().Format(time.RFC3339)
+	now := nowRecency()
 
 	result, err := s.db.Exec(`
 		UPDATE sessions
@@ -1913,7 +1928,7 @@ func (s *SQLiteStore) SetProject(sessionID, projectID, projectPath string) error
 
 	result, err := s.db.Exec(
 		`UPDATE sessions SET project_id = ?, project_path = ?, last_activity = ? WHERE id = ?`,
-		projectID, projectPath, time.Now().UTC().Format(time.RFC3339), sessionID,
+		projectID, projectPath, nowRecency(), sessionID,
 	) //nolint:mutexio // mutex serializes sqlite connection access
 	if err != nil {
 		return fmt.Errorf("failed to set project for session: %w", err)
@@ -1950,7 +1965,7 @@ func (s *SQLiteStore) SetDetectionContext(sessionID string, dc *DetectionContext
 
 	result, err := s.db.Exec(
 		`UPDATE sessions SET detection_context = ?, last_activity = ? WHERE id = ?`,
-		marshalDetectionContext(dc), time.Now().UTC().Format(time.RFC3339), sessionID,
+		marshalDetectionContext(dc), nowRecency(), sessionID,
 	) //nolint:mutexio // mutex serializes sqlite connection access
 	if err != nil {
 		return fmt.Errorf("failed to set detection context for session: %w", err)
@@ -1972,7 +1987,7 @@ func (s *SQLiteStore) SetGoalID(sessionID, goalID string) error {
 
 	result, err := s.db.Exec(
 		`UPDATE sessions SET goal_id = ?, last_activity = ? WHERE id = ?`,
-		goalID, time.Now().UTC().Format(time.RFC3339), sessionID,
+		goalID, nowRecency(), sessionID,
 	) //nolint:mutexio // mutex serializes sqlite connection access
 	if err != nil {
 		return fmt.Errorf("failed to set goal for session: %w", err)
@@ -1994,7 +2009,7 @@ func (s *SQLiteStore) SetEmployeeID(sessionID, employeeID string) error {
 
 	result, err := s.db.Exec(
 		`UPDATE sessions SET employee_id = ?, last_activity = ? WHERE id = ?`,
-		employeeID, time.Now().UTC().Format(time.RFC3339), sessionID,
+		employeeID, nowRecency(), sessionID,
 	) //nolint:mutexio // mutex serializes sqlite connection access
 	if err != nil {
 		return fmt.Errorf("failed to set employee for session: %w", err)
@@ -2017,7 +2032,7 @@ func (s *SQLiteStore) SetPlanMode(sessionID string, on bool) error {
 
 	result, err := s.db.Exec(
 		`UPDATE sessions SET plan_mode = ?, last_activity = ? WHERE id = ?`,
-		on, time.Now().UTC().Format(time.RFC3339), sessionID,
+		on, nowRecency(), sessionID,
 	) //nolint:mutexio // mutex serializes sqlite connection access
 	if err != nil {
 		return fmt.Errorf("failed to set plan mode for session: %w", err)
@@ -2036,7 +2051,7 @@ func (s *SQLiteStore) SetWorktree(sessionID, worktreeID, worktreePath string) er
 
 	result, err := s.db.Exec(
 		`UPDATE sessions SET worktree_id = ?, worktree_path = ?, last_activity = ? WHERE id = ?`,
-		worktreeID, worktreePath, time.Now().UTC().Format(time.RFC3339), sessionID,
+		worktreeID, worktreePath, nowRecency(), sessionID,
 	) //nolint:mutexio // mutex serializes sqlite connection access
 	if err != nil {
 		return fmt.Errorf("failed to set worktree for session: %w", err)
@@ -2056,7 +2071,7 @@ func (s *SQLiteStore) UpdateSessionsProjectPath(ctx context.Context, oldPath, ne
 
 	_, err := s.db.ExecContext(ctx,
 		`UPDATE sessions SET project_path = ?, last_activity = ? WHERE project_path = ?`,
-		newPath, time.Now().UTC().Format(time.RFC3339Nano), oldPath,
+		newPath, nowRecency(), oldPath,
 	) //nolint:mutexio // mutex serializes sqlite connection access
 	if err != nil {
 		return fmt.Errorf("update sessions project_path: %w", err)
@@ -2071,7 +2086,7 @@ func (s *SQLiteStore) SetNoFence(sessionID string, noFence bool) error {
 
 	result, err := s.db.Exec(
 		`UPDATE sessions SET no_fence = ?, last_activity = ? WHERE id = ?`,
-		noFence, time.Now().UTC().Format(time.RFC3339), sessionID,
+		noFence, nowRecency(), sessionID,
 	) //nolint:mutexio // mutex serializes sqlite connection access
 	if err != nil {
 		return fmt.Errorf("failed to set no_fence for session: %w", err)
@@ -2379,7 +2394,7 @@ func (s *SQLiteStore) ForkSession(sourceSessionID string, fromMessageID int64, n
 		INSERT INTO sessions (id, name, conversation_id, created_at, last_activity, attached_clients, worker_ids, description, leaf_message_id, project_id, project_path, no_fence, schema_version)
 		VALUES (?, ?, ?, ?, ?, ?, ?, '', NULL, '', '', false, ?)`,
 		newID, newName, newConvID,
-		now.Format(time.RFC3339), now.Format(time.RFC3339),
+		recencyTime(now), recencyTime(now),
 		string(attachedJSON), string(workersJSON),
 		SessionFormatVersion,
 	) //nolint:mutexio // mutex serializes sqlite connection access
