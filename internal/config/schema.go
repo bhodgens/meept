@@ -2478,6 +2478,12 @@ type AgentConfig struct {
 	Queues AgentQueuesConfig `json:"queues" toml:"queues"`
 	// Compaction holds context compaction settings
 	Compaction AgentCompactionConfig `json:"compaction" toml:"compaction"`
+	// AppendOnlyPrompt gates the append-only turn prompt (plan
+	// 20261202-context-engineering contract C3): iteration 1 of a turn
+	// renders the prompt once and freezes it; iterations 2..N append only
+	// the new assistant/tool messages. Opt-in, default false
+	// (docs/agents/opt-in-defaults.md) — flag-off is byte-identical legacy.
+	AppendOnlyPrompt AppendOnlyPromptConfig `json:"append_only_prompt" toml:"append_only_prompt"`
 	// AtomicCompaction gates the memory.Compactor (HALO Phase 6 atomic
 	// tool-turn compaction, internal/memory/consolidation_compact.go) in the
 	// L0 distill path: L1 extraction prompts see merged tool+observation
@@ -2824,6 +2830,22 @@ type AgentCompactionConfig struct {
 	SummaryFormat     string `json:"summary_format"      toml:"summary_format"`
 	TrackFileOps      bool   `json:"track_file_ops"       toml:"track_file_ops"`
 	TimeoutSeconds    int    `json:"timeout_seconds"      toml:"timeout_seconds"`
+}
+
+// AppendOnlyPromptConfig configures the append-only turn prompt (plan
+// 20261202-context-engineering contract C3, internal/agent loop_snapshot.go).
+// Opt-in: Enabled defaults false (docs/agents/opt-in-defaults.md) and the
+// flag-off path is byte-identical legacy rendering.
+type AppendOnlyPromptConfig struct {
+	// Enabled freezes the turn prompt at iteration 1 and appends only the
+	// new assistant/tool messages on iterations 2..N (WithFrozenPrompt).
+	Enabled bool `json:"enabled" toml:"enabled"`
+	// OverflowFallback names the behavior when the frozen snapshot would
+	// overflow the model context (ValidateContextSize): "rerender" (the
+	// only supported value, the default) re-renders via the legacy path
+	// (TruncateByTokens + GetWindowedMessages) for the REST of the turn —
+	// the fallback is sticky once armed.
+	OverflowFallback string `json:"overflow_fallback" toml:"overflow_fallback"`
 }
 
 // AtomicCompactionConfig configures the memory.Compactor (HALO Phase 6
@@ -4884,6 +4906,14 @@ func DefaultConfig() *Config {
 				MaxTurnsBeforeCompact: 50,
 				MaxToolCallsPerTurn:   10,
 				KeepLastNTurns:        10,
+			},
+			AppendOnlyPrompt: AppendOnlyPromptConfig{
+				// Append-only turn prompt (20261202-context-engineering
+				// C3): opt-in, default false
+				// (docs/agents/opt-in-defaults.md); fallback rerender is
+				// the documented default.
+				Enabled:          false,
+				OverflowFallback: "rerender",
 			},
 		},
 		Security: SecurityConfig{

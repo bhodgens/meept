@@ -635,6 +635,14 @@ type AgentConfig struct {
 	SummaryLevelThreshold int
 	// Compaction holds context compaction settings for the agent loop.
 	Compaction CompactionAgentConfig
+	// AppendOnlyPrompt gates the append-only turn prompt (plan
+	// 20261202-context-engineering contract C3): iteration 1 renders once
+	// and freezes (freezeTurnPrompt); iterations 2..N append only the new
+	// assistant/tool messages and dispatch with llm.WithFrozenPrompt(true).
+	// Zero value (Enabled false) keeps every turn on the legacy render path
+	// — byte-identical. Wired from config.Agent.AppendOnlyPrompt via
+	// SetAppendOnlyPromptConfig (daemon wiring + ConfigSnapshot clones).
+	AppendOnlyPrompt AppendOnlyPromptAgentConfig
 	// OverflowStrategy controls what happens when context hits the hard limit.
 	// Valid values: "drop", "summarize", "restart". Default: "restart".
 	// Threaded into ContextFirewallConfig at firewall construction time.
@@ -708,6 +716,19 @@ type CompactionAgentConfig struct {
 	// DecisionKeepBar is the score (0-4) an entry must reach to survive
 	// decision-model compaction (compaction.decision_keep_bar, default 2).
 	DecisionKeepBar int
+}
+
+// AppendOnlyPromptAgentConfig is the loop-side mirror of
+// config.AppendOnlyPromptConfig (contract C3). Kept as a distinct type so
+// the loop does not import the config schema shape directly into its
+// AgentConfig surface (mirrors CompactionAgentConfig).
+type AppendOnlyPromptAgentConfig struct {
+	// Enabled freezes the turn prompt at iteration 1 (loop_snapshot.go).
+	Enabled bool
+	// OverflowFallback is the would-be-overflow policy: "rerender" (the
+	// only supported value) drops the frozen snapshot and re-renders via
+	// the legacy path for the rest of the turn (sticky).
+	OverflowFallback string
 }
 
 // DefaultAgentConfig returns a configuration with sensible defaults.
@@ -924,6 +945,29 @@ type AgentLoop struct {
 	// per turn alongside guardRetried); if the rewrite also dumps, the
 	// canned line ships as before.
 	terminateGuardRetried bool
+
+	// --- Append-only turn prompt (plan 20261202-context-engineering C3,
+	// loop_snapshot.go). Guarded by l.mu; cleared per turn (turn START in
+	// resetTurnGuards AND turn END via reasoningCycle's clearTurnSnapshot
+	// defer) — a snapshot never persists across turns.
+	// turnPromptSnapshot is the FROZEN iteration-1 render (post-budget,
+	// post-window, post-lanes): iterations 2..N dispatch snapshot +
+	// appends instead of re-rendering. nil = frozen mode never armed.
+	turnPromptSnapshot []llm.ChatMessage
+	// turnPromptHash is the sha256 of the rendered snapshot bytes;
+	// recomputed on freeze and on every appendTurnMessages.
+	turnPromptHash string
+	// turnSnapshotSyncLen tracks how many conversation messages the
+	// snapshot already carries (snapshot = rendered window + recorded tail;
+	// conversation messages include the system-prompt-free history, while
+	// the snapshot includes the system render, so the tail diff is by
+	// conversation-history length). Cleared with the snapshot per turn.
+	turnSnapshotSyncLenCount int
+	// turnLegacyMode is the STICKY overflow-fallback flag: once armed
+	// (would-be snapshot overflow under overflow_fallback="rerender"),
+	// the REST of the turn re-renders via the legacy path — the frozen
+	// lane is not revisited this turn.
+	turnLegacyMode bool
 
 	// Turn tool ledger (anti-hallucination contract, e2e run 7 rkl3Th):
 	// per-turn count of tools the model ACTUALLY emitted for execution.
@@ -3836,6 +3880,35 @@ func WithCompactionConfig(cfg config.CompactionConfig) LoopOption {
 	}
 }
 
+// SetAppendOnlyPromptConfig wires the append-only turn prompt settings from
+// the user-facing config schema into the agent loop config (contract C3,
+// plan 20261202-context-engineering leaf 02). No-op keeps the legacy render
+// path; the daemon calls this alongside SetCompactionConfig and per-session
+// clones inherit the setting through WithAgentConfig in ConfigSnapshot.
+func (l *AgentLoop) SetAppendOnlyPromptConfig(cfg config.AppendOnlyPromptConfig) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.config.AppendOnlyPrompt = AppendOnlyPromptAgentConfig{
+		Enabled:          cfg.Enabled,
+		OverflowFallback: cfg.OverflowFallback,
+	}
+}
+
+// WithAppendOnlyPromptConfig wires the append-only turn prompt config block
+// into the loop's AgentConfig (contract C3, leaf 02). Plain config copy —
+// the feature reads l.config.AppendOnlyPrompt per turn, so construction-time
+// vs post-construction wiring are equivalent (unlike the firewall-baked
+// compaction lane). Daemon template wiring uses this option; clones inherit
+// through WithAgentConfig in ConfigSnapshot.
+func WithAppendOnlyPromptConfig(cfg config.AppendOnlyPromptConfig) LoopOption {
+	return func(l *AgentLoop) {
+		l.config.AppendOnlyPrompt = AppendOnlyPromptAgentConfig{
+			Enabled:          cfg.Enabled,
+			OverflowFallback: cfg.OverflowFallback,
+		}
+	}
+}
+
 // SetCompactionConfig wires compaction settings from the user-facing config
 // schema into the agent loop config. This bridges the top-level `compaction`
 // config block to the agent loop so the ContextCompactor actually gets
@@ -5849,6 +5922,13 @@ func (l *AgentLoop) resetTurnGuards(conversationID ...string) {
 	// a stale prompt must never gate a later turn's model choice).
 	l.turnUserPrompt = ""
 	l.clearTurnPosturePrompt()
+	// Append-only turn snapshot (C3): turn-START clear — a resumed or
+	// follow-up generation must never inherit a prior turn's frozen
+	// render. clearTurnSnapshot is nil-safe (it only resets the three
+	// fields above) and also clears the sticky legacy fallback flag.
+	l.turnPromptSnapshot = nil
+	l.turnPromptHash = ""
+	l.turnLegacyMode = false
 	l.mu.Unlock()
 }
 
@@ -5926,6 +6006,21 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 	l.safeTransition(StateThinking, "reasoning_cycle_start", map[string]any{
 		"conversation_id": conversationID,
 	})
+
+	// Append-only turn prompt (C3): the snapshot is cleared here too (turn
+	// END), not just at turn START — a turn that ends mid-tool-loop (guard
+	// terminalization, error, park) leaves no frozen render behind for the
+	// next turn or a re-entrant cycle on the same loop.
+	defer l.clearTurnSnapshot()
+
+	// Frozen lane arming (C3): read the config once per cycle. Flag off =
+	// byte-identical legacy path (every branch below keeps the legacy
+	// render). turnLegacyMode may be armed mid-cycle by the overflow
+	// guardrail (sticky for the rest of the turn).
+	l.mu.RLock()
+	appendOnlyEnabled := l.config.AppendOnlyPrompt.Enabled
+	appendOnlyFallback := l.config.AppendOnlyPrompt.OverflowFallback
+	l.mu.RUnlock()
 
 	for iteration := 1; iteration <= l.config.MaxIterations; iteration++ {
 		// Reset per-iteration tracking
@@ -6070,20 +6165,62 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 		effectiveBudget := max(iterBudget-toolOverhead,
 			// minimum budget for messages
 			2000)
-		removed := conv.TruncateByTokens(effectiveBudget)
-		if removed > 0 {
-			l.logger.Debug("Truncated conversation for token budget",
-				"removed", removed,
-				"budget", effectiveBudget,
-				"tool_overhead", toolOverhead,
-				"conversation", conversationID,
-			)
-		}
+		var messages []llm.ChatMessage
 
-		// Get messages for LLM with windowed context to prevent token explosion
-		// This preserves system prompt, original user message, and recent context
-		// Uses the same effective budget that accounts for tool definition overhead
-		messages := conv.GetWindowedMessages(effectiveBudget)
+		// --- Append-only turn prompt (contract C3, loop_snapshot.go) ---
+		// Mode switch around the legacy render. Frozen mode is armed when
+		// the config flag is on AND the turn is still on the frozen lane:
+		//   iteration 1: run the legacy render (below) then FREEZE the
+		//     exact message list that goes out (freezeTurnPrompt).
+		//   iterations 2..N: SKIP TruncateByTokens/GetWindowedMessages;
+		//     use snapshot + appended messages only, with
+		//     llm.WithFrozenPrompt(true) so the firewall never reduces.
+		//   overflow before a frozen dispatch: fallback "rerender" (the
+		//     default) arms turnLegacyMode — STICKY for the rest of the
+		//     turn — and this iteration re-renders via the legacy path.
+		// Flag off (or fallback already armed): today's path, byte-identical.
+		l.mu.RLock()
+		legacyArmed := l.turnLegacyMode
+		l.mu.RUnlock()
+		frozenMode := appendOnlyEnabled && !legacyArmed
+		if frozenMode {
+			if snap, _ := l.turnSnapshot(); snap != nil {
+				// Iteration 2..N under append-only: the frozen prefix
+				// stands; skip TruncateByTokens + GetWindowedMessages.
+				messages = snap
+				// Snapshot appends happen BELOW (assistant/tool-result
+				// recording) so the next iteration sees them in the
+				// snapshot.
+			} else {
+				// Iteration 1: legacy render, then freeze below.
+				removed := conv.TruncateByTokens(effectiveBudget)
+				if removed > 0 {
+					l.logger.Debug("Truncated conversation for token budget",
+						"removed", removed,
+						"budget", effectiveBudget,
+						"tool_overhead", toolOverhead,
+						"conversation", conversationID,
+					)
+				}
+				messages = conv.GetWindowedMessages(effectiveBudget)
+			}
+		} else {
+			// Legacy path (flag off, or sticky rerender fallback armed).
+			removed := conv.TruncateByTokens(effectiveBudget)
+			if removed > 0 {
+				l.logger.Debug("Truncated conversation for token budget",
+					"removed", removed,
+					"budget", effectiveBudget,
+					"tool_overhead", toolOverhead,
+					"conversation", conversationID,
+				)
+			}
+
+			// Get messages for LLM with windowed context to prevent token explosion
+			// This preserves system prompt, original user message, and recent context
+			// Uses the same effective budget that accounts for tool definition overhead
+			messages = conv.GetWindowedMessages(effectiveBudget)
+		}
 
 		// Prefill retry (2026-09-24 8B prose-answer investigation): the
 		// unbacked-claims nudge stashes a prefill when the model declines
@@ -6211,6 +6348,46 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 			messages = hook.MaskOutboundScoped(messages, l.SessionID())
 		}
 
+		// Freeze point (C3): all render lanes have run (budget, window,
+		// prefill stash, hook lane, few-shot, transforms, PII masking) and
+		// vision pre-flight below only POPULATES descriptions on messages
+		// this list already carries. Iteration 1 under append-only freezes
+		// the exact bytes about to be dispatched; iterations 2..N validate
+		// snapshot + appends against the model limit before the call.
+		if frozenMode {
+			if _, hash := l.turnSnapshot(); hash == "" {
+				l.freezeTurnPrompt(messages)
+				// Baseline for the append sync: the windowed render ALWAYS
+				// ends at the conversation's last message, so the count of
+				// conversation messages at freeze is the sync cursor — new
+				// tail = recorded[cursor:] (assistant/tool/nudges only).
+				l.setTurnSnapshotSyncLen(len(conv.GetMessages()))
+			} else if err := l.validateSnapshotOverflow(messages); err != nil && appendOnlyFallback == "rerender" {
+				// Would-be overflow: sticky fallback — the REST of the
+				// turn re-renders via the legacy path (this iteration
+				// included, via the mode switch at the render block).
+				l.logger.Warn("append-only snapshot would overflow model context; falling back to legacy render for the rest of the turn",
+					"error", err,
+					"conversation", conversationID,
+					"iteration", iteration,
+					"fallback", "rerender",
+				)
+				l.mu.Lock()
+				l.turnLegacyMode = true
+				l.mu.Unlock()
+				removed := conv.TruncateByTokens(effectiveBudget)
+				if removed > 0 {
+					l.logger.Debug("Truncated conversation for token budget",
+						"removed", removed,
+						"budget", effectiveBudget,
+						"tool_overhead", toolOverhead,
+						"conversation", conversationID,
+					)
+				}
+				messages = conv.GetWindowedMessages(effectiveBudget)
+			}
+		}
+
 		// Vision pre-flight: analyze undescribed images before the main turn.
 		// The messages slice is modified in-place — ImageRef.Description fields
 		// are populated so the main LLM turn uses the cached descriptions
@@ -6233,6 +6410,15 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 
 		// Build chat options with resolved inference parameters from agent spec
 		chatOpts := l.resolveInferenceParams()
+		// Append-only frozen dispatch (C3): iterations 2..N under the
+		// frozen lane stamp the request so the context firewall skips
+		// every reducer — the snapshot is already the size-checked,
+		// lane-processed render. Iteration 1's freeze carries the same
+		// stamp for symmetry (the firewall bypass is a no-op on a
+		// just-rendered list; it keeps the option shape uniform).
+		if frozenMode {
+			chatOpts = append(chatOpts, llm.WithFrozenPrompt(true))
+		}
 		// In warning zone, don't send tools so the LLM produces a final text response
 		if len(tools) > 0 && !inWarningZone {
 			chatOpts = append(chatOpts, llm.WithTools(tools))
@@ -7099,6 +7285,25 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 			// an interleaved user message (bughunt round-2 HIGH-1).
 			for range pendingNudges {
 				conv.AddUserMessage("[system: no measurable progress; change approach.]")
+			}
+
+			// Append-only snapshot sync (C3): everything the conversation
+			// recorded this iteration — the assistant tool_calls entry, the
+			// tool results, any guard nudges — is appended at the snapshot
+			// tail in the same order, so iteration N+1's frozen list is
+			// exactly iteration N's list plus these messages (no re-render,
+			// no re-window). No-op when frozen mode never armed this turn.
+			if frozenMode {
+				recorded := conv.GetMessages()
+				if _, hash := l.turnSnapshot(); hash != "" && len(recorded) > 0 {
+					prevLen := l.turnSnapshotSyncLen()
+					if newTail := recorded[prevLen:]; len(newTail) > 0 {
+						l.appendTurnMessages(newTail...)
+						l.setTurnSnapshotSyncLen(len(recorded))
+					}
+				} else if hash != "" {
+					l.setTurnSnapshotSyncLen(len(recorded))
+				}
 			}
 
 			// Repeat-error-breaker terminalization (tool-boundary-hardening

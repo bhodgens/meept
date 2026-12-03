@@ -99,6 +99,47 @@ When `compaction.enabled` is true and utilization exceeds `trigger_ratio`, the `
 }
 ```
 
+## Append-only turn prompt (agent.append_only_prompt)
+
+Opt-in (default off) alternative rendering mode for the agent loop
+(plan 20261202-context-engineering, contract C3). When
+`agent.append_only_prompt.enabled` is true:
+
+- **Iteration 1** of a turn renders through the full legacy pipeline (token
+  budget, `TruncateByTokens`, `GetWindowedMessages`, prefill stash, hook
+  lanes, transforms, PII masking) and FREEZES the exact message list that
+  was dispatched (`freezeTurnPrompt`; sha256 of the rendered bytes is kept
+  as `turnPromptHash`).
+- **Iterations 2..N** never re-render: the loop appends only the new
+  assistant (tool_calls) entry, its tool results, and any guard nudges at
+  the snapshot tail (`appendTurnMessages`), skips
+  `TruncateByTokens`/`GetWindowedMessages` entirely, and dispatches with
+  `llm.WithFrozenPrompt(true)` so the context firewall skips every reducer
+  (only the window-independent oversized-system bound still applies).
+  The provider-visible turn prefix is byte-stable across the whole tool
+  loop, which is the prompt-cache win.
+- **Overflow fallback** (`overflow_fallback`, only supported value
+  `"rerender"`, the default): before every frozen dispatch the loop
+  validates snapshot + appends against the model context limit
+  (`ContextFirewall.ValidateContextSize`). On would-be overflow the loop
+  falls back to the legacy render path for the REST of the turn — the
+  fallback is sticky (once armed it is not revisited until the next turn).
+
+The snapshot never persists across turns: it is cleared at turn start
+(resetTurnGuards) and again at turn end (reasoningCycle defer). Flag off
+(default) is byte-identical to the legacy rendering path.
+
+```json5
+{
+  agent: {
+    append_only_prompt: {
+      enabled: false,
+      overflow_fallback: "rerender",
+    },
+  },
+}
+```
+
 ## Observability
 
 ### Logging
