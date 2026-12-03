@@ -320,7 +320,7 @@ element AND a verification.
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
 | 00-research-judge-contract | REVIEWED | 1 | REVIEWED in-session 2026-12-03; CONTRACT_FROZEN @ 21e8059c7 (28-row corpus, 0.60 threshold, D3 pin recorded); orchestrator fix-ups on the sibling gate files (pkg/security import) |
-| 01-supervisor-core | TESTS_VALIDATED | 1 | 00T @ 21e8059c7 (RED-by-design, supervisor_pending tag); impl 01/01 + 01/02 unblocked by CONTRACT_FROZEN; 01/00T pinned seam names: SetRefusalSupervisorConfig, SetSupervisorJudge, supervisorVerdict(), parseSupervisorVerdict, Resolved* config methods |
+| 01-supervisor-core | IN_PROGRESS | 2 | 00T @ 21e8059c7 (RED-by-design, tag lifted in impl); 01/01 @ 2d2bc9651 (config C-RS1, TestSupervisorConfig 8/8 GREEN, T2 delta gate-wins); 01/02 @ cfaed55d3 (judge lane, gate 6/6 GREEN; orchestrator gate fix-ups: inert ==2 cumulative chatter, lane-signature log matcher, posture serving/judge alias split; arbitration child lifted T7 skip + fixed probe fence match; deadcode-honest wiring for SupervisorVerdictEffective + supervisorVerdict accessor); 01/03 PENDING (solo hot-file wave) |
 | 02-taxonomy-policy | PENDING | 0 | |
 | 03-fleet-surfaces | PENDING | 0 | |
 | 04-e2e-suites | PENDING | 0 | |
