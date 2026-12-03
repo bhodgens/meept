@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generated": "2026-12-01",
+  "generated": "2026-12-03",
   "comment": "Maps repo path prefixes to e2e suites and lists the e2e scenario inventory. Consumed by scripts/e2e-affected.sh (path->suite mapping) and the pre-commit-e2e hook (coverage requirement). status: todo|implemented|deferred. diff: S|M|L. Coverage policy: every internal/ package maps to at least one suite. Thin smoke-only mappings (registry, resources, templates, preferences, pathutil, util, version, errcls, context, compress, sharedclient, shadow, gate, lint, debug, configui, integration, repomap, learning, selfimprove, agents, benchmark, bot, calendar, cluster, code, runtime, tui, placement) are deliberately thin coverage \u2014 behavioral suites welcome. stt/tts/browser/pty map to smoke only because no behavioral suite exists yet. Flutter surface (ui/flutter_ui/**) is covered Dart-side by the gui-flows suite (gui-terminal-01, gui-session-01, gui-quota-01, gui-stream-01, gui-stream-02) against a wire-shape stub: `cd ui/flutter_ui && flutter test test/e2e`. The ui/** path_map keys below make a Flutter change select that suite; scripts/e2e-affected.sh dispatches on suites[].runner to run the Dart command instead of go test (the pre-commit-e2e Go hook does not scan Dart files, so `make e2e-affected-area AREA=gui-flows` / CI's e2e-gui job is the gate). New-package census (pre-commit-e2e): every NEW internal/|pkg/|cmd/ package dir in a commit's staged ADDITIONS must match a path_map key (bidirectional slash-boundary prefix, trailing slashes stripped) or an 'exempt' entry mapping dir -> non-empty reason string; exempt entries are printed as residual risk on every hook run.",
   "path_map": {
     "e2e/suites/smoke": [
@@ -62,7 +62,8 @@
       "task-state",
       "turn-journal",
       "dispatch-trace",
-      "chat-identity"
+      "chat-identity",
+      "usability-gates"
     ],
     "internal/validator/": [
       "output-filters",
@@ -356,7 +357,8 @@
       "state-restart",
       "continuity-regressions",
       "plan-lifecycle",
-      "goal-completion"
+      "goal-completion",
+      "usability-gates"
     ],
     "internal/preferences/": [
       "smoke"
@@ -668,7 +670,8 @@
       "step-pipeline",
       "task-state",
       "tool-provider-seam",
-      "turn-journal"
+      "turn-journal",
+      "usability-gates"
     ],
     "internal/daemon/context_assembler_wiring.go": [
       "context-memory-engine"
@@ -1026,6 +1029,9 @@
     ],
     "e2e/suites/haru-leg": [
       "haru-leg"
+    ],
+    "e2e/suites/usability-gates": [
+      "usability-gates"
     ]
   },
   "exempt": {},
@@ -1969,6 +1975,12 @@
         "llama-swap-5 ttl + operator surface: dynamic load -> proxied request recorded, idle past the shortened global ttl -> unload recorded, follow-up turn re-records the load; configui llama_swap round-trip + docs C8 presence (RED until 03-verification/01+02)",
         "llama-swap-6"
       ]
+    },
+    {
+      "name": "usability-gates",
+      "dir": "e2e/suites/usability-gates",
+      "status": "implemented",
+      "note": "20261121-interactive-usability gate suite (audit D-1): one scenario per leaf - completion-honesty (leaf 02), plan-visibility (leaf 03), planner-interview (leaf 04), degraded-signals (leaf 05)."
     }
   ],
   "scenarios": [
@@ -7334,6 +7346,50 @@
       "paths": [
         "internal/voice/omni/",
         "e2e/suites/voice-omni/"
+      ]
+    },
+    {
+      "id": "usability-gates-01",
+      "suite": "usability-gates",
+      "diff": "M",
+      "title": "completion-honesty (leaf 02): a file-deliverable chat turn whose completion claims file effects with zero tool executions terminalizes FAILED with the user-language honest failure, never a machine dump",
+      "paths": [
+        "internal/agent/loop.go",
+        "internal/agent/handler.go"
+      ]
+    },
+    {
+      "id": "usability-gates-02",
+      "suite": "usability-gates",
+      "diff": "M",
+      "title": "plan-visibility (leaf 03): a plan that fails mid-execution publishes plan.failed {plan_id, session_id, reason, title} scoped to the creating session (failPlan, C6 critical) - the failure is never silent",
+      "paths": [
+        "internal/plan/manager.go",
+        "internal/tui/models/chat.go",
+        "internal/tui/app.go"
+      ]
+    },
+    {
+      "id": "usability-gates-03",
+      "suite": "usability-gates",
+      "diff": "L",
+      "title": "planner-interview (leaf 04): spec_plan interview questions surface on turn.terminal (interview_pause) and in session_messages with the planner_interview metadata key; the next submit round-trips into the parked planner (interview_answer, resume through the approval gate), duplicate answers refused",
+      "paths": [
+        "internal/agent/planner_interview.go",
+        "internal/agent/strategic.go",
+        "internal/agent/handler.go",
+        "internal/daemon/components.go"
+      ]
+    },
+    {
+      "id": "usability-gates-04",
+      "suite": "usability-gates",
+      "diff": "M",
+      "title": "degraded-signals (leaf 05): a heuristic_fallback-routed reply carries [routed by keyword fallback - classification degraded]; an empty-plan quickplan completion card carries [planning degraded: single direct step] plus the persisted plan_quality marker",
+      "paths": [
+        "internal/agent/degraded_signals.go",
+        "internal/agent/handler.go",
+        "internal/agent/strategic.go"
       ]
     }
   ]
