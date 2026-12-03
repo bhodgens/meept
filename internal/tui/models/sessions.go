@@ -1015,6 +1015,20 @@ func (m *SessionsModel) selectedSession() *types.Session {
 	return m.rowSessions[idx]
 }
 
+// parseRecency parses a session recency stamp (fixed-width RFC3339Nano
+// from the store, or the legacy second-precision shape from older rows —
+// time.Parse(RFC3339Nano) accepts both). ok=false when the field is
+// empty or unparseable; callers treat that as zero-time (oldest).
+func parseRecency(ts string) (t time.Time, ok bool) {
+	if ts == "" {
+		return time.Time{}, false
+	}
+	if t, err := time.Parse(time.RFC3339Nano, ts); err == nil {
+		return t, true
+	}
+	return time.Time{}, false
+}
+
 // sortSessions sorts sessions by designation priority, then by last activity.
 // Archived sessions always sort to the bottom of their respective group
 // (designated vs. non-designated), mirroring the Flutter _sessionSort.
@@ -1050,7 +1064,32 @@ func (m *SessionsModel) sortSessions() {
 			return statusOrder[iDesig.Status] < statusOrder[jDesig.Status]
 		}
 
-		// No designation, sort by last activity (most recent first)
+		// No designation, sort by last activity (most recent first).
+		// Issue #173: compare PARSED times, not the raw strings. The
+		// store writes fixed-width RFC3339Nano, but time.Time JSON
+		// marshaling trims trailing fraction zeros on the wire
+		// (".500000000Z" arrives as ".5Z"), and 'Z' (0x5A) sorts above
+		// any digit, so a string compare inverts same-second order for
+		// exactly the sessions this row-0 contract is about.
+		iAct, iOK := parseRecency(m.sessions[i].LastActivity)
+		jAct, jOK := parseRecency(m.sessions[j].LastActivity)
+		if iOK && jOK {
+			if !iAct.Equal(jAct) {
+				return iAct.After(jAct)
+			}
+			// Exact tie (same instant, or both legacy rows stamped in
+			// one second pre-migration): break on created_at (newer
+			// first), then id (ascending) for full determinism —
+			// row 0 must never depend on fetch order.
+			iCreated, iCOK := parseRecency(m.sessions[i].CreatedAt)
+			jCreated, jCOK := parseRecency(m.sessions[j].CreatedAt)
+			if iCOK && jCOK && !iCreated.Equal(jCreated) {
+				return iCreated.After(jCreated)
+			}
+			return m.sessions[i].ID < m.sessions[j].ID
+		}
+		// Unparseable/empty stamps fall back to the legacy string
+		// compare (valid stamps always take the parsed path above).
 		return m.sessions[i].LastActivity > m.sessions[j].LastActivity
 	})
 }
