@@ -49,6 +49,15 @@ second identity for lifecycle events.
 
 ## GetMostRecent is the aligned restore policy
 
+`last_activity`/`created_at` are stored FIXED-WIDTH sub-second
+(`sessionRecencyLayout`, `recency.go`; issue #173): the `ORDER BY
+last_activity DESC` behind `GetMostRecent`/`List` is lexical, so any new
+write of these columns must use `recencyTime`/`nowRecency`, never
+`time.RFC3339` (ties inside one second) or plain `time.RFC3339Nano`
+(trimmed zeros invert string order). Legacy 20-char rows are padded once
+by `migrate()`; pin changes with
+`TestSQLiteStore_RecencyCrossFormatOrdering`.
+
 `Store.GetMostRecent` (both `SQLiteStore` and `MemoryStore`) returns the
 AUTO-RESUME restore target under the policy the GUI ships (commit b7a20820,
 `findMostRecentSessionWithHistory` → `findReusableEmptySession`): the most

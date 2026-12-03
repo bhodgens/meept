@@ -44,3 +44,29 @@ Per-session project isolation is implemented via:
 4. `DetectionContext` flow from client → session.create RPC → session store
 
 See `docs/superpowers/specs/2026-07-07-session-worker-architecture-design.md` for full design.
+
+## Recency timestamps (issue #173)
+
+The `sessions` table's `created_at`/`last_activity` columns are written
+in the FIXED-WIDTH sub-second RFC3339Nano layout
+(`2006-01-02T15:04:05.000000000Z07:00`, always 30 chars, UTC 'Z') via
+`recencyTime`/`nowRecency` in `internal/session/recency.go`. Every
+ordering query against these columns (`ORDER BY last_activity DESC` in
+`List`/`GetMostRecent`) is a lexical string comparison, so the width must
+be constant: second-precision rows tie inside one wall-clock second
+(the sessions picker's row-0 contract then falls back to fetch order),
+and Go's `time.RFC3339Nano` (which trims trailing fraction zeros) would
+invert same-second order ('Z' 0x5A sorts above any digit). `migrate()`
+pads legacy 20-char rows once via
+`migrate.BackfillFixedWidthTimestamps` so old and new rows compare
+chronologically (a padded `...SS.000000000Z` is a prefix — and sorts
+before — any same-second fractional stamp).
+
+The TUI picker (`sortSessions`, `internal/tui/models/sessions.go`)
+compares PARSED times, not the raw strings: the session payload is
+re-marshalled from `time.Time` over RPC, and JSON trimming reintroduces
+variable width. Exact ties break on `created_at` (newer first), then
+session `id` (ascending) — never fetch order. Flutter parity is
+automatic: the GUI parses `last_activity` into `DateTime`
+(`DateTime.parse` accepts fractional seconds) and compares instants in
+`_sessionSort`.

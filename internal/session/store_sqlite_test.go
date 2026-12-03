@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -1649,11 +1650,13 @@ func TestListSortsArchivedToBottom(t *testing.T) {
 }
 
 // setLastActivityForTest is a test-only helper that directly updates
-// last_activity for a session, allowing deterministic ordering in List tests.
+// last_activity for a session in the store's canonical fixed-width
+// sub-second format (issue #173), allowing deterministic ordering in
+// List tests — including ordering inside a single wall-clock second.
 func (s *SQLiteStore) setLastActivityForTest(sessionID string, ts time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err := s.db.Exec("UPDATE sessions SET last_activity = ? WHERE id = ?", ts.Format(time.RFC3339), sessionID) //nolint:mutexio,gosec // test-only
+	_, err := s.db.Exec("UPDATE sessions SET last_activity = ? WHERE id = ?", recencyTime(ts), sessionID) //nolint:mutexio,gosec // test-only
 	return err
 }
 
@@ -2109,4 +2112,160 @@ func TestMemoryStoreGetMostRecentRestorePolicy(t *testing.T) {
 		t.Fatalf("GetMostRecent = %v, want %s (history archived, freshest empty wins)", gotID(got), emptyNew.ID)
 	}
 	_ = emptyOld
+}
+
+// --- Issue #173: sub-second recency ordering ---
+
+// TestSQLiteStore_RecencyWriteFormatPinned pins that every Create/Ensure
+// path writes created_at/last_activity in the fixed-width 30-char
+// sub-second layout, and that scanSession reads the fraction back (the
+// RFC3339 parse layout accepts fractional seconds).
+func TestSQLiteStore_RecencyWriteFormatPinned(t *testing.T) {
+	store, dbPath := testHelper(t)
+	defer store.Close()
+
+	sess, err := store.Create("precision-pin")
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	var raw string
+	if err := store.db.QueryRow("SELECT last_activity FROM sessions WHERE id = ?", sess.ID).Scan(&raw); err != nil {
+		t.Fatalf("read raw last_activity: %v", err)
+	}
+	if len(raw) != 30 {
+		t.Fatalf("stored last_activity %q is %d chars, want fixed-width 30 (#173)", raw, len(raw))
+	}
+	if !strings.HasSuffix(raw, "Z") || raw[10] != 'T' || raw[19] != '.' {
+		t.Fatalf("stored last_activity %q is not fixed-width RFC3339Nano UTC", raw)
+	}
+	// A round-trip read must preserve the fraction, not truncate to the
+	// second (the old RFC3339 write silently discarded it).
+	got := store.Get(sess.ID)
+	if got == nil {
+		t.Fatal("Get returned nil for created session")
+	}
+	wantNs := sess.LastActivity.Nanosecond()
+	if got.LastActivity.Nanosecond() != wantNs && wantNs != 0 {
+		t.Fatalf("parsed LastActivity nanos = %d, want %d (fraction lost on read)", got.LastActivity.Nanosecond(), wantNs)
+	}
+	_ = dbPath
+}
+
+// TestSQLiteStore_RecencySubSecondListOrder is the store half of the
+// issue's acceptance line: two sessions touched in the SAME wall second
+// with different sub-second times must list newest-activity first — the
+// ORDER BY last_activity DESC on the raw fixed-width strings has to be
+// chronological, not fetch-order.
+func TestSQLiteStore_RecencySubSecondListOrder(t *testing.T) {
+	store, _ := testHelper(t)
+	defer store.Close()
+
+	base := time.Date(2026, 3, 14, 9, 26, 53, 0, time.UTC)
+	early, err := store.Create("subsecond-early")
+	if err != nil {
+		t.Fatalf("Create early: %v", err)
+	}
+	late, err := store.Create("subsecond-late")
+	if err != nil {
+		t.Fatalf("Create late: %v", err)
+	}
+	// Same second, late has the higher fraction. Seed in ANTI order
+	// (creation order early-then-late would make fetch order agree with
+	// the wanted result and the pin vacuous).
+	if err := store.setLastActivityForTest(late.ID, base.Add(700*time.Millisecond)); err != nil {
+		t.Fatalf("set late activity: %v", err)
+	}
+	if err := store.setLastActivityForTest(early.ID, base.Add(100*time.Millisecond)); err != nil {
+		t.Fatalf("set early activity: %v", err)
+	}
+
+	sessions, err := store.List()
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	idx := map[string]int{}
+	for i, s := range sessions {
+		idx[s.ID] = i
+	}
+	if idx[late.ID] > idx[early.ID] {
+		t.Fatalf("List ordered by fetch, not sub-second activity: late idx %d should be before early idx %d",
+			idx[late.ID], idx[early.ID])
+	}
+	// GetMostRecent (restore target) must agree.
+	if got := store.GetMostRecent(); got == nil || got.ID != late.ID {
+		t.Fatalf("GetMostRecent = %v, want sub-second-late session %s", gotID(got), late.ID)
+	}
+}
+
+// TestSQLiteStore_RecencyCrossFormatOrdering pins the migration claim:
+// an OLD row holding the 20-char second-precision stamp and a NEW row
+// holding the 30-char fixed-width stamp must still order chronologically
+// under the raw string ORDER BY — the padded old stamp
+// "...SS.000000000Z" is a strict prefix of the new "...SS.<frac>Z", and
+// a prefix sorts first (oldest first = correct). Rows are injected with
+// the RAW legacy shape before the store re-opens, the migrate() backfill
+// pads them to fixed width, and the ORDER BY result must match the
+// true instant order.
+func TestSQLiteStore_RecencyCrossFormatOrdering(t *testing.T) {
+	bootstrap, dbPath := testHelper(t)
+	bootstrap.Close()
+
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("open raw db: %v", err)
+	}
+	if _, err := db.Exec(`
+		INSERT INTO sessions (id, name, conversation_id, created_at, last_activity, attached_clients, worker_ids)
+		VALUES
+			('legacy-same-sec', 'legacy same sec', 'conv-legacy-same', '2026-03-14T09:26:53Z', '2026-03-14T09:26:53Z', '[]', '[]'),
+			('new-same-sec',    'new same sec',    'conv-new-same',    '2026-03-14T09:26:53.700000000Z', '2026-03-14T09:26:53.700000000Z', '[]', '[]'),
+			('legacy-earlier',  'legacy earlier',  'conv-legacy-early', '2026-03-14T09:26:52Z', '2026-03-14T09:26:52Z', '[]', '[]');
+	`); err != nil {
+		db.Close()
+		t.Fatalf("seed legacy rows: %v", err)
+	}
+	db.Close()
+
+	store, err := NewSQLiteStore(dbPath, slog.Default())
+	if err != nil {
+		t.Fatalf("reopen store (migration): %v", err)
+	}
+	defer store.Close()
+
+	// The migrate() backfill must have padded the 20-char rows.
+	for _, id := range []string{"legacy-same-sec", "legacy-earlier"} {
+		var raw string
+		if err := store.db.QueryRow("SELECT last_activity FROM sessions WHERE id = ?", id).Scan(&raw); err != nil {
+			t.Fatalf("read %s: %v", id, err)
+		}
+		if len(raw) != 30 {
+			t.Fatalf("legacy row %s not padded by migration: %q (%d chars, want 30)", id, raw, len(raw))
+		}
+	}
+
+	// ORDER BY last_activity DESC must yield true instant order:
+	// new-same-sec (:53.7) > legacy-same-sec (:53.0) > legacy-earlier (:52).
+	rows, err := store.db.Query(`SELECT id FROM sessions ORDER BY last_activity DESC`)
+	if err != nil {
+		t.Fatalf("order query: %v", err)
+	}
+	defer rows.Close()
+	var order []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			t.Fatalf("scan: %v", err)
+		}
+		order = append(order, id)
+	}
+	want := []string{"new-same-sec", "legacy-same-sec", "legacy-earlier"}
+	if len(order) != len(want) {
+		t.Fatalf("order = %v, want %v", order, want)
+	}
+	for i := range want {
+		if order[i] != want[i] {
+			t.Fatalf("cross-format order = %v, want %v (same-second legacy/padded row must sort BEFORE the fractional row by the prefix rule)", order, want)
+		}
+	}
 }

@@ -39,7 +39,7 @@ func (s *SQLiteStore) ensureSessionRowInTx(tx *sql.Tx, sessionID string) error {
 		return fmt.Errorf("failed to probe sessions row for %q: %w", sessionID, err)
 	}
 
-	now := time.Now().UTC().Format(time.RFC3339)
+	now := nowRecency()
 	if _, err := tx.Exec(`
 		INSERT INTO sessions (id, name, conversation_id, created_at, last_activity, attached_clients, worker_ids, description, leaf_message_id, project_id, project_path, no_fence, detection_context, schema_version)
 		VALUES (?, ?, ?, ?, ?, '[]', '[]', '', NULL, '', '', false, '', ?)
@@ -96,8 +96,8 @@ func (s *SQLiteStore) EnsureSessionRow(conversationID string) (*Session, error) 
 		sess.ID,
 		sess.Name,
 		sess.ConversationID,
-		sess.CreatedAt.Format(time.RFC3339),
-		sess.LastActivity.Format(time.RFC3339),
+		recencyTime(sess.CreatedAt),
+		recencyTime(sess.LastActivity),
 		SessionFormatVersion,
 	); err != nil { //nolint:mutexio // mutex serializes sqlite connection access
 		return nil, fmt.Errorf("failed to upsert sessions row for %q: %w", conversationID, err)
