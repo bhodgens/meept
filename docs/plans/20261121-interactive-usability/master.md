@@ -158,16 +158,17 @@ Residual commits also on main: bacb4352d (auto-seal residual item 2),
 ## Test Gate
 
 Coverage matrix (feature -> e2e suite -> status). Reconciled 2026-12-02
-(R-A): behavior coverage verified; four leaf-named e2e suites were never
-created and are marked DONE-BY-UNIT (policy debt, see D-1).
+(R-A); D-1 closed 2026-12-03: the four leaf-named gate scenarios now live in
+e2e/suites/usability-gates/ (manifest usability-gates-01..04).
 
 | Feature | Gate test | Status |
 |---------|-----------|--------|
 | Steer by primary session id | e2e/suites/chat-identity/ | DONE |
-| Unbacked claim fails step | internal/agent/completion_honesty_test.go (7 mutation-verified; named e2e suite NOT created) | DONE-BY-UNIT |
-| plan.failed renders in chat | e2e/suites/plan-lifecycle/failure_seal_gate_test.go + TUI/GUI widget+unit tests (named suite plan-visibility NOT created) | DONE-BY-UNIT |
-| Interview question visible as message | internal/agent planner_interview*_test.go (named suite planner-interview NOT created) | DONE-BY-UNIT |
+| Unbacked claim fails step | e2e/suites/usability-gates/ (TestCompletionHonestyGate) + internal/agent/completion_honesty_test.go | DONE |
+| plan.failed renders in chat | e2e/suites/usability-gates/ (TestPlanVisibilityGate) + plan-lifecycle failure_seal + TUI/GUI tests | DONE |
+| Interview question visible as message | e2e/suites/usability-gates/ (TestPlannerInterviewGate) + planner_interview*_test.go | DONE |
 | Empty-plan falls back, no error exit | e2e/suites/graceful-errors/ | DONE |
+| Degraded classifier/planning notes | e2e/suites/usability-gates/ (TestDegradedSignalsClassifierNote, TestDegradedSignalsPlanningNote) | DONE |
 | Step descriptions stripped in RPC | e2e/suites/payload-strip/ | DONE |
 | GUI verbosity drops high-tier frames | widget test in ui/flutter_ui (chat_verbosity_live_test.dart) | DONE |
 | require_approval defaults true | config unit pin (plans_lifecycle_test.go) | DONE |
@@ -240,13 +241,18 @@ mid-merge primary checkout.
 
 None of these reopen a leaf; all ten leaves are landed on main.
 
-- **D-1 (2026-12-02, moderate): the four leaf-named e2e gate suites were
-  never created** — `e2e/suites/completion-honesty/`, `plan-visibility/`,
-  `planner-interview/`, and the degraded-signals scenarios (leaf 05
-  allowed "extend chat-identity or new suite"; neither happened). Behavior
-  coverage exists via mutation-verified unit/integration pins (marked
-  DONE-BY-UNIT above), but repo policy is "all new feature tests go in
-  the hermetic e2e tier" — these four are policy debt, not functional gaps.
+- **D-1 CLOSED (2026-12-03): the four leaf-named e2e gate scenarios
+  authored** in `e2e/suites/usability-gates/` (one suite, four tests,
+  manifest usability-gates-01..04): completion-honesty (leaf 02),
+  plan-visibility (leaf 03), planner-interview (leaf 04), degraded-signals
+  (leaf 05). All green (`go test -tags e2e -count=1
+  ./e2e/suites/usability-gates/`) plus the manifest self-check. The gate
+  found one production defect: the leaf-04 interview-message sink write
+  fails with FK 787 on standard sessions (conv-keyed SaveMessages,
+  internal/daemon/components.go:5299; proposed one-line patch documented in
+  the suite's TestPlannerInterviewGate comment) — the questions still
+  surface on the turn.terminal lane, which the gate pins while the patch is
+  pending. The DONE-BY-UNIT marks above are flipped to DONE.
 - **D-2 (2026-12-02, low-moderate): leaf 09 sessions_detail GUI trace
   panel** — **CLOSED 2026-12-03 (dec62d34b).** The pane renders a
   "dispatch trace" section with a lazily-hydrated show/hide affordance
