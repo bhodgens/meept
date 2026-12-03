@@ -39,11 +39,11 @@ dropped by any existing mechanism.
   ONLY (blocks are pre-budgeted by the progressive lane; they are
   system-role and anchored by policy, not by isAnchorMessageUnsafe).
 - Fence/marker trust shape: block content uses the CONTEXT_SUMMARY
-  trust markers already referenced by the firewall summary prompt
-  (context_firewall.go:24-36 region — grep `<<<CONTEXT_SUMMARY>>>` for
-  the literal; if the marker exists only inside prompt template text,
-  export constants in internal/llm/prompt_cache.go-adjacent file or
-  define them in the new prefix_blocks.go and reference the same bytes).
+  trust-marker constants EXISTING at internal/llm/context_firewall.go:25-26
+  (ContextSummaryStart = "<<<CONTEXT_SUMMARY" — two trailing '>', no
+  standalone '>>>' literal exists — and ContextSummaryEnd =
+  "<<<END_CONTEXT_SUMMARY>>>"); prefix blocks emit the PLAIN variant
+  per amended master C5 (constants, never re-typed literals).
 
 ## Verified Anchors
 
@@ -61,7 +61,10 @@ C5 verbatim (../master.md):
 AppendPrefixBlock(block llm.ChatMessage); PrefixBlocks() []llm.ChatMessage
 Render order [system, prefixBlocks..., tail] in buildMessageList +
 GetWindowedMessages; block content shape
-"<<<CONTEXT_SUMMARY>>\n" + text + "\n<<<END_CONTEXT_SUMMARY>>"
+ContextSummaryStart + "\n" + text + "\n" + ContextSummaryEnd
+(per amended master C5: constants from context_firewall.go:25-26,
+PLAIN variant — Start "<<<CONTEXT_SUMMARY", End
+"<<<END_CONTEXT_SUMMARY>>>")
 ```
 
 ### What This Leaf Consumes

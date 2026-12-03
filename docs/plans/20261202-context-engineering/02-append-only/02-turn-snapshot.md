@@ -44,7 +44,7 @@ byte-identical.
   hook messages at the tail in staging order.
 - ValidateContextSize: internal/llm/context_firewall.go (grep at dispatch;
   exported on ContextFirewall). The loop holds loop.contextFirewall
-  (loop.go:3673). Overflow check: estimate snapshot tokens with the same
+  (loop.go:3678). Overflow check: estimate snapshot tokens with the same
   3-chars/token heuristic the conversation uses (conversation.go:703) OR
   call ValidateContextSize on the final list — prefer ValidateContextSize
   for parity; if its signature needs a threshold, use

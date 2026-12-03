@@ -64,8 +64,8 @@ anything dropped. Opt-in [agent.selection]; flag-off = today's window.
 ```
 C8 verbatim (../master.md): SelectionConfig + SelectBlocks(messages,
 budget SelectionConfig, query string, importance map[string]float64) []int
-— NOTE: C8's two-arg shape gains the importance seam as the 4th param
-(root-approved deviation D6; consumers: 02/03 + 08).
+— the 4-arg shape IS canonical (master C8 amended; deviation D6 in
+OPEN-QUESTIONS; consumers: 02/03 + 08).
 ```
 
 ### What This Leaf Consumes

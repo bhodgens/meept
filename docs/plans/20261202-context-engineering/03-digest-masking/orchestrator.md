@@ -48,10 +48,13 @@ Cross-leaf file ownership (STRICT):
   byte-identity rule); internal/agent/loop.go masking consult point
   (after 02-append-only branch COMPLETE — loop.go is serialized
   cross-branch: this branch's loop hunk waits for branch 02);
-  internal/config/schema.go masking block.
-- 03: internal/agent/conversation.go (digest hook beside AddToolResult),
+  internal/config/schema.go masking block ([agent.prompt_masking]).
+- 03: internal/agent/loop.go budget-region digest hook (03-03 T3), NOT
+  conversation.go — AddToolResult itself is read-only reference; new
+  digest helper internal/agent/tool_digest.go,
   internal/llm/spill.go (recall helper addition allowed: new exported
-  func on SpillService), internal/config/schema.go digest block.
+  func on SpillService), internal/config/schema.go digest block
+  ([agent.tool_digest]).
 
 ## Child Document Index
 
@@ -89,7 +92,7 @@ in Decide (no exact != on the product terms — use > with a 1e-9 guard).
 | Req | Source | Plan element | Verified by |
 |-----|--------|--------------|-------------|
 | R1 | small + efficient + low/no resolution loss | masking keeps solve parity (ObsDrop), digests deterministic | F6-F8 |
-| R4 (report) | break-even rule Eq.2 | leaf 01 T1 | TestBreakEvenRefusesAtLowC |
+| R2 (report Eq.2) | break-even rule Eq.2 | leaf 01 T1 | TestBreakEvenRefusesAtLowC |
 
 ## Completion Tracking Table
 
@@ -133,4 +136,7 @@ Leaf docs freeze at dispatch; corrections ride dispatch context.
   override via models.json5 optional field cache_price_ratio (leaf 02;
   ModelDef gains the optional field — providers.go ModelDef mapping is
   the pattern). Local llama endpoints: set 0.03 in the user's config —
-  docs state it; no auto-detection in this tree.
+  docs state it; no auto-detection in this tree. NOTE (C4 operating
+  point): at c=0.1 with default R<=9, break-even NEVER passes (B<=S);
+  gate scenarios asserting a mask event must set cache_price_ratio
+  >= 0.5 or break_even=false (root F6 row pins 0.5).

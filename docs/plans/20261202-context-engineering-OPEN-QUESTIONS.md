@@ -10,9 +10,10 @@ Decided at authoring (2026-12-02, user ratified via recommendation batch):
 |---|----------|-------|
 | D1 | Tree location | docs/plans/20261202-context-engineering/ |
 | D2 | Deferred items included in-tree | attention proxy = spike-gated branch 08; AKV client = leaf 06-03 |
-| D3 | Cache price default | 0.1 global (compaction.masking.cache_price_ratio); per-model override via models.json5 field; local endpoints configured 0.03 |
+| D3 | Cache price default | 0.1 global ([agent.prompt_masking].cache_price_ratio); per-model override via models.json5 field; local endpoints configured 0.03 |
 | D4 | Feature-test tier | hermetic e2e suite e2e/suites/context-engineering/ (root 00T) |
 | D5 | Opt-in defaults | every new behavior default false; flagoff_test.go pins byte-identical baseline |
+| D6 | C8 signature deviation (2026-12-02) | SelectBlocks carries a 4th param `importance map[string]float64` (keyed by message index; empty map = lexical-only) so branch 08 plugs in without re-plumbing; master C8 was amended to the 4-arg shape as canonical |
 
 Open (user decision before or during execution):
 

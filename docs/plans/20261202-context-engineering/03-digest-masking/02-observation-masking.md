@@ -45,13 +45,22 @@ prefix cache hit still lands after the one deliberate break).
 - Observation identification: Role==RoleTool messages (plus fence
   presence) — the paper's "observation" = tool result. Assistant
   reasoning/actions are never masked (ObsDrop accuracy-preserving rule).
-- R estimate: budget tracker AvailableBudgetForTurn (conversation.go:90)
-  when tracker non-nil, else config static_remaining_calls (default 4).
+- R estimate: REMAINING CALLS, not tokens. Source: config
+  static_remaining_calls (default 4) when the budget tracker is absent;
+  if AvailableBudgetForTurn (conversation.go:90) is wired, CONVERT it —
+  that method returns a TOKEN budget, and Decide's R is a call count
+  (divide by an estimated per-call prompt token count, or fall back to
+  static_remaining_calls when the tracker is nil). Never feed a token
+  number straight into R: at token scale the rule masks on every cadence
+  step, at default-call scale (R<=9) break-even never passes at
+  c=0.1 (C4 note in master) — both are wrong; the unit is CALLS.
 - Per-model price: ModelDef gains optional cache_price_ratio
-  (internal/llm/providers.go — grep `type ModelDef struct`); ModelConfig
-  gains CachePriceRatio float64 mapped at the ModelDef->ModelConfig site
-  (providers.go :737-740 region, grep-verify); loop resolves ratio =
-  model override else global config.
+  (internal/llm/providers.go — ModelDef struct at :74, grep
+  `type ModelDef struct`); ModelConfig
+  gains CachePriceRatio float64 mapped at the ModelDef->ModelConfig
+  mapping site (providers.go mapping region — grep-verify the exact
+  lines; the :737 area is inside the mapping, not a stable anchor); loop
+  resolves ratio = model override else global config.
 - Config block (C7): MaskingConfig rides CompactionConfig
   (internal/config/schema.go:972) as a sub-block? NO — masking is
   independent of compaction: new top-level-adjacent block

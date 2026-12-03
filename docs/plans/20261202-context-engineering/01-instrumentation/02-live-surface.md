@@ -35,7 +35,9 @@ per session without querying SQLite by hand (root M0 gate metric).
 ## Verified Anchors
 
 - internal/metrics/store.go:1036 region — existing SUM aggregation style
-- docs/reference/http-api.md:537 — metrics counters doc line (update target)
+- docs/reference/http-api.md:522 — the `GET /api/v1/metrics/live` row in
+  the endpoint table (update target; the :537 region is the
+  /metrics/firewall section — do NOT anchor there)
 - internal/comm/http/api_handlers.go — metrics handlers (grep at dispatch)
 
 ## Interface Contracts (From Parent)

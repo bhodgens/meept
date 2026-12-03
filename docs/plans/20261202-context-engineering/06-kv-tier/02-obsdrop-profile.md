@@ -27,15 +27,16 @@ documents the required server (vLLM 0.27.1 + plugin, OBS_K window,
 --disable-cascade-attn), (b) makes meept send stable observation
 delimiters the plugin can find (role:"tool" message-level delimiting —
 the robust fallback from the ObsDrop report; no token-id markers), and
-(c) verifies via usage echoes that drops happen
-(usage.prompt_tokens_details + a drop-info tolerance: absence = profile
-not honored, one WARN at first call, no per-call spam).
+(c) verifies drops INDIRECTLY via TTFT + cached_tokens telemetry
+(branch-01 surface) — ObsDrop defines no usage echoes (that is AKV);
+a WARN at first call when TTFT does not improve, no per-call spam.
 
 ## Context
 
 - models.json5 per-model schema: internal/llm/providers.go `type ModelDef`
-  (grep exact line); ModelConfig construction site (providers.go :737-740
-  region — grep-verify). Profile block: `obsdrop: {enabled: false, k: 8}`
+  (struct at :74); ModelConfig mapping region (grep-verify exact lines
+  at dispatch — the :737 area is inside the mapping, not a stable
+  anchor). Profile block: `obsdrop: {enabled: false, k: 8}`
   on ModelDef; ModelConfig gains ObsDropEnabled/ObsDropK mapped at the
   construction site.
 - Fence convention: tool results already carry
@@ -55,7 +56,9 @@ not honored, one WARN at first call, no per-call spam).
 
 ## Verified Anchors
 
-- internal/llm/providers.go — ModelDef struct + construction mapping (grep exact lines at dispatch)
+- internal/llm/providers.go — ModelDef struct at :74; ModelConfig
+  construction mapping region (grep-verify exact lines at dispatch;
+  the :737 area is inside the mapping function, not a stable anchor)
 - config/models.json5 — documented model schema (grep at dispatch)
 - internal/agent/conversation.go:512 — fence convention (reference)
 

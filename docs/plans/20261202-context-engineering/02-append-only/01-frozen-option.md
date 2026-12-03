@@ -37,8 +37,9 @@ rewrite, or chunk it." The firewall keeps exactly one safety bound.
 ## Verified Anchors
 
 - internal/llm/client.go:1803 — type ChatOption func(*chatOptions)
+  (struct itself :1656)
 - internal/llm/context_firewall.go:599 — func (f *ContextFirewall) processMessages(ctx context.Context, messages []ChatMessage) []ChatMessage
-- internal/llm/context_firewall.go:612 — boundOversizedSystemMessages call site inside processMessages
+- internal/llm/context_firewall.go:615 — boundOversizedSystemMessages call site inside processMessages
 - internal/llm/context_firewall.go:623-625 — the existing disabled early-return (bypass check sits beside it, same return shape)
 
 ## Interface Contracts (From Parent)
@@ -88,7 +89,7 @@ func WithFrozenPrompt(enabled bool) ChatOption
 
 - [ ] C2 exact: name, signature, default false
 - [ ] Bypass skips ALL reducers (compactor :643 region, compressor :669-682,
-      overflow :684-725, chunking :738-763) but NOT the system bound (:612)
+      overflow :684-725, chunking :738-763) but NOT the system bound (:615)
 - [ ] The three Chat entrypoints all honor the flag (one choke point)
 - [ ] No debug artifacts; gofmt clean
 

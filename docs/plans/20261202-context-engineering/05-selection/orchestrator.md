@@ -58,6 +58,9 @@ Cross-leaf file ownership (STRICT):
   additive — dispatch 03 after 04-04 to keep the interface file clean).
 - 04: internal/memory/working/store.go, internal/daemon/context_assembler_wiring.go
   (assemblerWorkConfig), internal/config/context_assembler_config.go.
+  NOTE: context_assembler_wiring.go is SHARED with branch 04 leaf 02 —
+  dispatch this leaf only after 04-02 lands (master cross-branch
+  ownership overrides the branch table for this file).
 
 ## Child Document Index
 

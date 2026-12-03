@@ -59,13 +59,18 @@ e2e/suites/context-engineering/
 
 - `e2e/manifest.json` — 277 path_map keys; `internal/llm/` maps to
   [daemon-lifecycle, runtime-guards, continuity-regressions,
-  session-affinity, session-teardown]; `internal/metrics/` maps to
+  session-affinity, session-teardown, dynamic-tools, llm-hop-tracing,
+  llm-serving-tiers, context_warm, sovereign-parity] (10 entries at
+  authoring — verify count at dispatch, never remove);
+  `internal/metrics/` maps to
   [daemon-lifecycle, llm-hop-tracing, llm-serving-tiers, dispatch-trace,
-  model-rating]; suites entries are `{"name","dir","status"}`. ADD
-  `"context-engineering"` suite entry + APPEND to the three path_map lists
-  (internal/agent/, internal/llm/, internal/metrics/). Never remove
-  existing entries. Manifest edits are part of THIS leaf (wave-0 rule:
-  later leaves' packages must already be mapped).
+  model-rating]; suites entries carry at minimum
+  {"name","dir","status"} plus "diff", "scenarios", "note" (copy one
+  real entry's full field set when appending — e.g. memory-defaults).
+  ADD `"context-engineering"` suite entry + APPEND to the three path_map
+  lists (internal/agent/, internal/llm/, internal/metrics/). Never
+  remove existing entries. Manifest edits are part of THIS leaf (wave-0
+  rule: later leaves' packages must already be mapped).
 - `e2e/harness/fakellm.go:106` — FakeLLM; `:516` Requests(); scripted
   responses incl. HTTPStatusResponse (:220) for the AKV 400 probe.
 - `internal/llm/models.go:168-175` — TokenUsage{PromptTokens,
@@ -92,11 +97,11 @@ headers: C1-C10 from master.md.
 | T1 | Suite dir + TestMain rig (scratch MEEPT_HOME, FakeLLM upstream, short paths per context_warm idiom) | Create: e2e/suites/context-engineering/suite_test.go | `go vet -tags e2e ./e2e/suites/context-engineering/` | package exists but references undefined impl symbols | compiles under e2e tag, RED set enumerated |
 | T2 | Telemetry tests F1-F2: scripted TokenUsage with cached_tokens -> assert llm_calls row fields; C1 SessionCacheStats/DetectCacheBreak on seeded metrics.db | Create: telemetry_test.go | `go test -p 2 -tags e2e ./e2e/suites/context-engineering/ -run TestSessionCacheStats|TestDetectCacheBreak|TestTelemetryTokensRecorded` | Store.SessionCacheStats/DetectCacheBreak undefined | GREEN |
 | T3 | Append-only tests F3-F5: 10-iteration tool turn; assert request bodies 2..N share byte-identical prefix with request 1's prefix + only appended messages; frozen-prompt bypass; transform lane fires once | Create: append_only_test.go | `-run TestTurnPrefixByteStable|TestFirewallFrozenBypass|TestOverflowFallbackRerender|TestLanesFrozenAfterIteration1` | WithFrozenPrompt undefined | GREEN |
-| T4 | Masking tests F6-F7: 20-observation turn; assert mask event at step 16 (K=8,K'=16) as one batch; placeholder shape `<<<MASKED: N tokens>>>` lowercase; second turn at cache_price_ratio 0.03 asserts NO mask (break-even fail) | Create: masking_test.go | `-run TestBatchedMaskingCadence|TestMaskedPlaceholderShape|TestBreakEvenRefusesAtLowC` | MaskingPolicyConfig undefined | GREEN |
+| T4 | Masking tests F6-F7: 20-observation turn; assert mask event at step 16 (K=8,K'=16) as one batch; config for THIS scenario: cache_price_ratio=0.5 (default 0.1 cannot pass break-even — C4 note; B<=S makes the rule unsatisfiable at default R<=9); placeholder shape `<<<masked: N tokens>>>` (exact casing; T4's test names TestMaskedPlaceholderShape); second turn at cache_price_ratio 0.03 asserts NO mask (break-even fail) | Create: masking_test.go | `-run TestBatchedMaskingCadence|TestMaskedPlaceholderShape|TestBreakEvenRefusesAtLowC` | MaskingPolicyConfig undefined | GREEN |
 | T5 | Digest tests F8: >threshold tool output stored to spill, rendered digest + recall pointer in conversation; recall fetches original bytes | Create: digest_test.go | `-run TestSourceDigestAtEntry|TestSpillRecallPointer` | digest entry hook undefined | GREEN |
 | T6 | Prefix tests F9-F12: block render order; background apply measured as NO foreground stall (FakeLLM delay on summarize call, turn latency unchanged); tau_hard fallback fires sync when background lost; epoch rollover at prefix cap; daemon restart restores blocks from SQLite | Create: prefix_test.go | `-run TestPrefixBlockRenderOrder|TestBackgroundApplyNoLatencySpike|TestTauHardFallback|TestEpochRollover|TestPrefixBlocksRestore` | ProgressiveConfig undefined | GREEN |
 | T7 | Selection tests F13-F15: budget pressure drops old tool output but never user msgs/anchors/latest-edit; stale-marked block skipped; new request naming a dependency revives it one hop | Create: selection_test.go | `-run TestProtectedSetSurvives|TestSupersessionMark|TestDependencyRevival` | SelectionConfig undefined | GREEN |
-| T8 | Ring test F16: agent.context_assembler.working_max_tokens=1000 honored; 0 = derived share (asserts > flat 8192 on a 128k window) | Create: ring_test.go | `-run TestWorkingRingCapacityConfig` | config field undefined | GREEN |
+| T8 | Ring test F16: agent.context_assembler.working_max_tokens=1000 honored; 0 = derived share (asserts > flat 8192 on a 128k window). CONFIG OVERRIDE REQUIRED IN-SCENARIO: agent.context_assembler.enabled=true (it defaults FALSE — the seam this gate exercises never runs without it; verified context_assembler_wiring.go:73 early-return) | Create: ring_test.go | `-run TestWorkingRingCapacityConfig` | config field undefined | GREEN |
 | T9 | KV tests F17-F18: fake llama /slots endpoint; prefix publish -> erase+Warm observed on recorded upstream requests; ObsDrop profile flag off -> no profile fields | Create: kv_tier_test.go | `-run TestRewindAndWarm|TestObsDropProfileFlagOff` | RuntimeManager.EraseSlot undefined | GREEN |
 | T10 | AKV tests F19: probe request with reposition against FakeLLM HTTPStatusResponse(400) -> capability off, no further field sends; disabled config -> fields never constructed | Create: akv_test.go | `-run TestAKVProbeFallback|TestAKVDisabledNeverSendsFields` | akv option fields undefined | GREEN |
 | T11 | Flag-off controls F20: with every new key false/absent, one golden turn produces request bodies byte-identical to pre-tree behavior (hash pinned in-test from the CURRENT code path at gate time) | Create: flagoff_test.go | `-run TestFlagOffByteIdentical|TestMemoryBudgetRespected` | GREEN from day one (baseline pin); must STAY GREEN through the whole tree | stays GREEN |
