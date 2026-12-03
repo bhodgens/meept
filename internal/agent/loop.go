@@ -1095,22 +1095,48 @@ type AgentLoop struct {
 	// A dead sink must never fail the LLM call, so the callback is
 	// nil-guarded and error-swallowing at the publish site.
 	//
-	// FINAL-REPLY BOUNDARY (bughunt 2026-11-29 V1, regression-fixed V2): the
-	// sink receives deltas from ONE reply GENERATION only — the one producing
-	// the authoritative reply. Every reasoning iteration buffers into
-	// voiceDeltaBuf; a tool-call iteration discards it, a final text
-	// iteration commits it as ONE batch after the stream completes. There is
-	// NO token-level first-sentence-early streaming through this seam: the
-	// tool-call decision is only knowable after the full response, so a
-	// per-token forward would leak tool-planning chatter. voiceDeltaFlushed
-	// latches one flush per reply GENERATION; RunVoiceSpokenRewriteRetry
-	// re-arms it so the corrected reply's clean deltas are flushed instead of
-	// being discarded by the first (machine-shaped) reply's consumed latch.
-	// A machine-shaped final text is discarded WITHOUT latching, so the
-	// rewrite still gets its one flush (see voiceDeltaCommit).
+	// FINAL-REPLY BOUNDARY (bughunt 2026-11-29 V1, regression-fixed V2;
+	// H14c open item 2 added the mid-stream early flush): the sink receives
+	// deltas from ONE reply GENERATION only — the one producing the
+	// authoritative reply. Every reasoning iteration buffers into
+	// voiceDeltaBuf; a tool-call iteration discards it BEFORE any sentence
+	// terminator can flush, and the authoritative final text iteration
+	// early-flushes its FIRST COMPLETE SENTENCE MID-STREAM (the terminator
+	// set matches voice.StreamSink's drain: '.', '!', '?', '\n') and
+	// commits the remainder as one batch after the stream completes. The
+	// early flush lets the daemon talk loop register the first-sentence
+	// boundary while the model is still generating, so the token-level
+	// retraction (EventRetract) can fire mid-generation. voiceDeltaFlushed
+	// latches one early flush per reply GENERATION;
+	// RunVoiceSpokenRewriteRetry re-arms it so the corrected reply's clean
+	// deltas are flushed instead of being discarded by the first
+	// (machine-shaped) reply's consumed latch. A machine-shaped final text
+	// RETRACTS its streamed prefix through the sink (voiceDeltaCommit
+	// carries the prefix to the adapter, whose clear/gen machinery retires
+	// the aired audio) WITHOUT latching, so the rewrite still gets its one
+	// flush (see voiceDeltaCommit).
 	voiceDeltaSink    func(delta string)
 	voiceDeltaBuf     strings.Builder // current iteration's scratch deltas (l.mu)
 	voiceDeltaFlushed bool            // latch: one flush per reply generation (l.mu)
+	// voiceDeltaStreamed records the prefix the H14c mid-stream early
+	// flush already sent to the sink for THIS reply generation (l.mu).
+	// Empty = nothing streamed yet. A final-text iteration that trips
+	// the SPOKEN guard reads it in voiceDeltaCommit to RETRACT the
+	// aired prefix through the sink (the adapter's clear/gen machinery
+	// retires the prefix audio) instead of silently dropping already
+	// streamed text; a clean commit keeps it as the no-respeak prefix
+	// (the remainder commit completes the reply exactly once).
+	voiceDeltaStreamed string
+	// voiceDeltaAttempt carries the chatWithFailoverRaw attempt index the
+	// CURRENT delta stream is being delivered on (atomic: written by the
+	// streaming wrapper in chatWithFailoverRaw on the LLM callback
+	// goroutine, read under every delta by reasoningCycle's H14c ledger).
+	// A change in the index mid-iteration means the transport RESTARTED
+	// generation (provider rotation / transient re-dial / B-03 resume) and
+	// the fresh attempt re-sends the whole answer — reasoningCycle
+	// retracts the dead attempt's streamed first-sentence prefix before
+	// the new deltas reach the sink (exactly-once posture).
+	voiceDeltaAttempt atomic.Int64
 
 	// Hallucination detection
 	hallucinationDetector *HallucinationDetector
@@ -3055,27 +3081,61 @@ func (l *AgentLoop) SetVoiceDeltaSink(fn func(delta string)) {
 }
 
 // voiceDeltaBeginIteration starts a fresh buffered capture for one reasoning
-// iteration: it discards any prior unflushed buffer. Called at the top of
-// every iteration in reasoningCycle.
+// iteration: it discards any prior unflushed buffer, retracting anything a
+// prior iteration's H14c early flush already streamed (the same retraction
+// the tool-call branch's discard performs — iteration boundaries are
+// redundant with it but must never leave a streamed prefix from a dead
+// generation sitting in the sink). Called at the top of every iteration in
+// reasoningCycle.
 func (l *AgentLoop) voiceDeltaBeginIteration() {
 	if l == nil {
 		return
 	}
 	l.mu.Lock()
+	if l.voiceDeltaStreamed == "" {
+		// Nothing streamed for the prior generation: the plain reset is
+		// byte-identical to the pre-H14c posture.
+		l.voiceDeltaBuf.Reset()
+		l.mu.Unlock()
+		return
+	}
+	streamed := l.voiceDeltaStreamed
 	l.voiceDeltaBuf.Reset()
+	l.voiceDeltaStreamed = ""
+	l.voiceDeltaFlushed = false
 	l.mu.Unlock()
+	l.mu.RLock()
+	fn := l.voiceDeltaSink
+	l.mu.RUnlock()
+	l.invokeVoiceDeltaSink(fn, voiceDeltaRetractPrefix(streamed))
 }
 
 // voiceDeltaDiscard drops the buffered deltas of an iteration that did NOT
 // produce the authoritative reply (a tool-call iteration). The buffer stays
-// empty for the next iteration. Called from the reasoning goroutine.
+// empty for the next iteration, and any H14c mid-stream early flush the
+// iteration already sent to the sink is RETRACTED through the same control
+// channel (the adapter's clear/gen machinery retires the aired audio — the
+// planning chatter must never stay in the daemon's StreamSink while the
+// real answer streams). Called from the reasoning goroutine.
 func (l *AgentLoop) voiceDeltaDiscard() {
 	if l == nil {
 		return
 	}
+	var retract string
 	l.mu.Lock()
+	if streamed := l.voiceDeltaStreamed; streamed != "" {
+		retract = voiceDeltaRetractPrefix(streamed)
+	}
 	l.voiceDeltaBuf.Reset()
+	l.voiceDeltaStreamed = ""
+	l.voiceDeltaFlushed = false
 	l.mu.Unlock()
+	if retract != "" {
+		l.mu.RLock()
+		fn := l.voiceDeltaSink
+		l.mu.RUnlock()
+		l.invokeVoiceDeltaSink(fn, retract)
+	}
 }
 
 // voiceDeltaRearm clears the one-flush-per-reply-generation latch and the
@@ -3092,21 +3152,33 @@ func (l *AgentLoop) voiceDeltaRearm() {
 	l.mu.Lock()
 	l.voiceDeltaBuf.Reset()
 	l.voiceDeltaFlushed = false
+	l.voiceDeltaStreamed = "" // the prior generation's ledger is closed by the commit's retraction
 	l.mu.Unlock()
 }
 
-// voiceDeltaCommit commits the buffered deltas of the AUTHORITATIVE final
-// text iteration into the sink as ONE batch, after the stream completes.
-// If reply trips the SPOKEN guard, the machine-shaped text is discarded
-// WITHOUT setting the latch: the adapter's rewrite re-arms and re-enters,
-// and the corrected reply gets this iteration's one flush. Called only from
+// voiceDeltaCommit commits the buffered REMAINDER deltas of the
+// AUTHORITATIVE final text iteration into the sink after the stream
+// completes. The FIRST COMPLETE SENTENCE already streamed mid-generation
+// through the forwarder's early flush (H14c). If reply trips the SPOKEN
+// guard, the machine-shaped text is discarded WITHOUT advancing the
+// retraction ledger: the already-streamed prefix is RETRACTED through the
+// sink (a dedicated retraction delta carrying the exact prefix text — the
+// daemon adapter's clear/gen machinery retires the prefix audio before the
+// rewrite speaks), the scratch resets, and the adapter's rewrite re-arms
+// so the corrected reply gets its own clean flush. Called only from
 // reasoningCycle's final-text return path (no tool calls, no follow-up).
 func (l *AgentLoop) voiceDeltaCommit(reply string) {
 	if l == nil {
 		return
 	}
 	l.mu.RLock()
-	armed := l.voiceDeltaSink != nil && !l.voiceDeltaFlushed
+	// armed = a sink exists AND this generation still has undelivered text
+	// (flushed=false) OR a mid-stream early flush already delivered the
+	// first sentence (H14c: flushed=true but the remainder is pending).
+	// Plain strings only: a chat lane (no sink) skips the guard scan
+	// byte-identically.
+	armed := l.voiceDeltaSink != nil && (!l.voiceDeltaFlushed || l.voiceDeltaStreamed != "")
+	streamed := l.voiceDeltaStreamed
 	l.mu.RUnlock()
 	if !armed {
 		// No sink (chat lane) or latch already consumed — nothing to
@@ -3118,13 +3190,24 @@ func (l *AgentLoop) voiceDeltaCommit(reply string) {
 	// Classify OUTSIDE the lock: SpokenReplyViolation is pure and takes no
 	// loop state, and holding mu while scanning the reply is needless.
 	if _, trips := SpokenReplyViolation(reply); trips {
-		// Machine-shaped reply: drop its deltas WITHOUT setting the
-		// latch, so the adapter's rewrite can still flush clean text.
+		// Machine-shaped reply: retract anything the early flush already
+		// streamed (H14c: the prefix aired mid-generation cannot be
+		// un-sent, so the correction handoff must retire it through the
+		// adapter's clear/gen machinery — the retraction delta names the
+		// exact prefix), drop the rest WITHOUT consuming the flush latch
+		// (the retraction does not count as the generation's flush), so
+		// the adapter's rewrite can still flush clean text.
+		if streamed != "" {
+			l.invokeVoiceDeltaSink(l.voiceDeltaSink, voiceDeltaRetractPrefix(streamed))
+		}
+		l.mu.Lock()
+		l.voiceDeltaStreamed = ""
+		l.mu.Unlock()
 		l.voiceDeltaDiscard()
 		return
 	}
 	l.mu.Lock()
-	if l.voiceDeltaSink == nil || l.voiceDeltaFlushed {
+	if l.voiceDeltaSink == nil || (l.voiceDeltaFlushed && l.voiceDeltaStreamed == "") {
 		l.voiceDeltaBuf.Reset()
 		l.mu.Unlock()
 		return
@@ -3132,20 +3215,63 @@ func (l *AgentLoop) voiceDeltaCommit(reply string) {
 	l.voiceDeltaFlushed = true
 	text := l.voiceDeltaBuf.String()
 	l.voiceDeltaBuf.Reset()
+	l.voiceDeltaStreamed = "" // ledger closed: the reply is now fully delivered
 	l.mu.Unlock()
 	if text != "" {
 		l.invokeVoiceDeltaSink(l.voiceDeltaSink, text)
 	}
 }
 
+// VoiceDeltaRetractMarker is the byte prefix of a RETRACTION delta the
+// voice delta sink can receive (H14c open item 2): when the spoken guard
+// trips on a reply whose first sentence ALREADY streamed mid-generation,
+// the loop retracts that prefix through the sink as
+// VoiceDeltaRetractMarker + <streamed prefix> + "\x00". The daemon adapter
+// (internal/daemon/voice_employee.go loopTurnRunner.Run) consumes the
+// marker as a control edge (the rewrite's clear/gen machinery retires the
+// aired prefix audio) and never feeds it to the StreamSink as speakable
+// text. The NUL framing can never collide with model text (the loop's
+// reasoningCycle strips NULs from completions before they reach this seam
+// via the delta callback — model text is valid UTF-8 prose).
+const VoiceDeltaRetractMarker = "\x00voice-retract:"
+
+// voiceDeltaRetractPrefix wraps a retraction payload for the voice delta
+// sink: the sink receives the literal prefix wrapped in the marker frame
+// the daemon adapter strips before any say/StreamSink consumption. The
+// marker names a RETRACTION (drop the already-streamed prefix audio via
+// the clear/gen machinery), never speakable text, and the payload inside
+// is byte-identical to what was streamed so the adapter can reconcile
+// exactly what to retire.
+func voiceDeltaRetractPrefix(streamed string) string {
+	return VoiceDeltaRetractMarker + streamed + "\x00"
+}
+
+// voiceDeltaGuardSuppressed reports whether the machine-shaped spoken-guard
+// shapes classify on s (the first sentence a forwarder is about to
+// early-flush). Pure and lock-free; cheap on short sentence text.
+func voiceDeltaGuardSuppressed(s string) bool {
+	_, trips := SpokenReplyViolation(s)
+	return trips
+}
+
 // voiceDeltaForwarder snapshots the sink for one reasoning iteration. The
 // returned closure is nil-safe and BUFFERS deltas into per-turn scratch
-// instead of forwarding immediately: a tool-planning iteration's chatter must
-// never reach the sink. voiceDeltaCommit flushes only the authoritative final
-// text as ONE batch after the stream completes; voiceDeltaDiscard drops
-// everything else. Reasoning and tool-args ride separate channels and never
-// enter the delta callback. There is NO token-level forwarding through this
-// seam — the tool-call decision is only knowable after the full response.
+// instead of forwarding them wholesale: a tool-planning iteration's chatter
+// must never reach the sink. H14c (open item 2): the buffer is flushed
+// MID-STREAM as soon as it holds one COMPLETE sentence of the authoritative
+// reply generation — the early flush arms at the first sentence terminator,
+// so the daemon's StreamSink drain registers the first-sentence boundary
+// while the model is still generating and the token-level retraction
+// (EventRetract) becomes genuinely mid-generation-capable. The
+// tool-call decision is only knowable after the full response, so the
+// flush is RETRACTABLE rather than unconditional: a tool-call iteration
+// discards its buffer before any terminator can flush (V1), and a final
+// text iteration that trips the SPOKEN guard at commit records the
+// streamed prefix for the adapter's clear/gen retirement instead of
+// dropping it (no double text). Everything after the first terminator
+// stays buffered and reaches the sink as the post-commit remainder batch;
+// across the two deltas the reply text passes exactly once. Reasoning and
+// tool-args ride separate channels and never enter the delta callback.
 func (l *AgentLoop) voiceDeltaForwarder() func(string) {
 	if l == nil {
 		return func(string) {}
@@ -3157,10 +3283,74 @@ func (l *AgentLoop) voiceDeltaForwarder() func(string) {
 		return func(string) {}
 	}
 	return func(delta string) {
+		var flushed string
 		l.mu.Lock()
 		l.voiceDeltaBuf.WriteString(delta)
+		// H14c: early-flush the FIRST COMPLETE SENTENCE of this
+		// iteration's text. The terminator set matches voice.StreamSink's
+		// sentenceTerminatorIndex ('.', '!', '?', '\n') — the daemon drain
+		// that consumes these deltas splits on exactly these bytes, so
+		// the prefix this flushes is a whole sentence to it. Byte index
+		// (terminators are single-byte ASCII) + 1 = the rune boundary the
+		// sentence ends on. One flush per reply generation: after the
+		// latch fires, deltas only accumulate for the final commit.
+		if !l.voiceDeltaFlushed {
+			if i := l.voiceDeltaSentenceIndex(); i >= 0 {
+				sentence := l.voiceDeltaBuf.String()[:i+1]
+				if !voiceDeltaGuardSuppressed(sentence) {
+					flushed = sentence
+					rest := l.voiceDeltaBuf.String()[i+1:]
+					l.voiceDeltaBuf.Reset()
+					l.voiceDeltaBuf.WriteString(rest)
+					l.voiceDeltaFlushed = true
+					l.voiceDeltaStreamed = flushed
+				}
+			}
+		}
 		l.mu.Unlock()
+		if flushed != "" {
+			l.invokeVoiceDeltaSink(fn, flushed)
+		}
 	}
+}
+
+// voiceDeltaSentenceIndex returns the byte index of the first sentence
+// terminator ('.', '!', '?', '\n') in the buffered text, or -1 when no
+// complete sentence is buffered yet. The set matches the voice.StreamSink
+// drain terminator set exactly (voice/stream.go sentenceTerminatorIndex).
+func (l *AgentLoop) voiceDeltaSentenceIndex() int {
+	text := l.voiceDeltaBuf.String()
+	for i := 0; i < len(text); i++ {
+		switch text[i] {
+		case '.', '!', '?', '\n':
+			return i
+		}
+	}
+	return -1
+}
+
+// voiceDeltaRetractStreamed retracts everything the current generation's
+// early flush delivered (the control-edge delta the daemon adapter
+// consumes) and resets the flush ledger so a fresh attempt can early-flush
+// again. No-op when nothing streamed.
+func (l *AgentLoop) voiceDeltaRetractStreamed() {
+	if l == nil {
+		return
+	}
+	l.mu.Lock()
+	if l.voiceDeltaStreamed == "" {
+		l.mu.Unlock()
+		return
+	}
+	streamed := l.voiceDeltaStreamed
+	l.voiceDeltaBuf.Reset()
+	l.voiceDeltaStreamed = ""
+	l.voiceDeltaFlushed = false
+	l.mu.Unlock()
+	l.mu.RLock()
+	fn := l.voiceDeltaSink
+	l.mu.RUnlock()
+	l.invokeVoiceDeltaSink(fn, voiceDeltaRetractPrefix(streamed))
 }
 
 // SetReasoningOverride installs a per-turn reasoning directive (highest
@@ -6444,6 +6634,17 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 		// byte-identical. The helper swallows panics so a dead sink can
 		// never fail the LLM call (CT6).
 		voiceDelta := l.voiceDeltaForwarder()
+		// H14c streaming-attempt ledger: the last attempt index whose
+		// deltas carried text into the sink. When the transport rotates
+		// to a FRESH attempt (provider rotation, transient re-dial, B-03
+		// resume), that attempt re-sends the whole answer from scratch —
+		// every prefix the dead attempt already streamed is retracted
+		// before the new attempt's deltas arrive, so the caller never
+		// hears prefix + prefix + answer. chatWithFailoverRaw stamps its
+		// loop-local attempt index into voiceDeltaAttempt before each
+		// attempt's stream; single-attempt paths never move the index and
+		// the retraction stays inert.
+		lastAttempt := 0
 		streamOnDelta := func(delta string) error {
 			// Stall-clock re-arm: a received delta proves the OPEN LLM
 			// call is still producing tokens, so a long streamed answer
@@ -6453,6 +6654,18 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 				if wid := workerIDFromContext(ctx); wid != "" {
 					l.watchdog.NoteLLMProgress(wid)
 				}
+			}
+			// H14c attempt ledger: chatWithFailoverRaw stamps the attempt
+			// index it delivered this delta on (deltaAttempt.Load, set by
+			// its rotation loop before each attempt's stream). An index
+			// change means the transport RESTARTED generation — the dead
+			// attempt's streamed first-sentence prefix is retracted
+			// before the fresh attempt's deltas arrive (its stream re-sends
+			// the whole answer; without the retraction the caller hears
+			// prefix + prefix + answer).
+			if at := l.voiceDeltaAttempt.Load(); int(at) != lastAttempt {
+				lastAttempt = int(at)
+				l.voiceDeltaRetractStreamed()
 			}
 			streamAccumulated = streamAcc.observe(delta)
 			l.publishStreamDelta(conversationID, iteration, &streamAccumulated)
@@ -7366,6 +7579,11 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 		// Check follow-up queue before returning
 		if l.queue != nil {
 			if followMsgs := l.queue.DrainFollowUp(); len(followMsgs) > 0 {
+				// Voice final-reply gate (H14c): this text iteration is a
+				// FOLLOW-UP candidate, not the authoritative final reply.
+				// Retract any mid-stream early flush it already aired so
+				// its chatter never stays in the daemon's StreamSink.
+				l.voiceDeltaDiscard()
 				// CRITICAL: Add assistant response BEFORE follow-up
 				// so the LLM sees "its answer -> follow-up question" as context
 				conv.AddAssistantMessage(response.Content)
@@ -7557,14 +7775,20 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 		}
 		// Voice final-reply gate (V1/V2): this is the authoritative final
 		// text (no tool calls, no follow-up). Commit THIS iteration's
-		// buffered deltas to the sink as ONE batch. Tool-planning iterations
-		// were discarded at their tool-call branch; earlier final-text
-		// candidates that were nudged re-enter the loop and re-arm a fresh
-		// buffer. A machine-shaped reply is discarded WITHOUT consuming the
-		// latch; RunVoiceSpokenRewriteRetry re-arms and re-enters, so the
-		// corrected reply commits its own clean text exactly once. The
-		// batch commits after the stream completes — first-sentence-early
-		// streaming is NOT preserved through this seam (see field comment).
+		// buffered remainder deltas to the sink. The FIRST COMPLETE
+		// SENTENCE already streamed mid-generation through the
+		// forwarder's early flush (H14c): the talk loop registers the
+		// first-sentence boundary while the model is still generating,
+		// making the token-level retraction genuinely
+		// mid-generation-capable. Tool-planning iterations were discarded
+		// at their tool-call branch (their early-flush latch never fires —
+		// the buffer resets before any terminator can flush); earlier
+		// final-text candidates that were nudged re-enter the loop and
+		// re-arm a fresh buffer. A machine-shaped reply RETRACTS its
+		// streamed prefix (the adapter's clear/gen machinery retires the
+		// aired audio) WITHOUT consuming the latch;
+		// RunVoiceSpokenRewriteRetry re-arms and re-enters, so the
+		// corrected reply commits its own clean text exactly once.
 		l.voiceDeltaCommit(response.Content)
 
 		// C3/M1: the terminal report is deliberately a no-op —
@@ -8147,6 +8371,7 @@ func (l *AgentLoop) chatWithFailoverRaw(ctx context.Context, messages []llm.Chat
 				// being passed to the caller's callback. If a rule triggers
 				// an abort (interrupt=true), ChatWithDeltaCallback returns
 				// a *llm.StreamAbortedError.
+				thisAttempt := attempt
 				wrappedOnDelta := func(delta string) error {
 					// Check TTSR rules if enabled (text scope for streaming text).
 					// Stream chunks are all within a single reasoning iteration,
@@ -8168,6 +8393,12 @@ func (l *AgentLoop) chatWithFailoverRaw(ctx context.Context, messages []llm.Chat
 							}
 						}
 					}
+					// H14c attempt ledger: stamp THIS attempt's loop-local
+					// rotation index for the streaming wrapper (reasoningCycle
+					// reads it under every delta and retracts the dead
+					// attempt's streamed first-sentence prefix when the index
+					// changes — a fresh attempt re-sends the whole answer).
+					l.voiceDeltaAttempt.Store(int64(thisAttempt))
 					return onDelta(delta)
 				}
 				response, err = sc.ChatWithDeltaCallback(ctx, messages, wrappedOnDelta, attemptOpts...)

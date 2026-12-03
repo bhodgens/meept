@@ -171,14 +171,15 @@ func TestVoiceDeltaGuardRewriteFeedsCorrectedReplyOnce(t *testing.T) {
 	}
 }
 
-// TestVoiceDeltaSinkBatchesFinalIteration pins the V1 final-reply boundary at
-// the PRODUCTION bridge (SetVoiceDeltaSink -> RunOnce), not a direct
-// StreamSink feed. Three deltas from the authoritative iteration reach the
-// sink as ONE call, and no sink call occurs before the LLM stream returns:
-// tool-planning iterations are dropped, but first-sentence-early streaming
-// is intentionally NOT available through this seam. If anyone removes the
-// buffer (restoring per-token forwarding) the sink call count jumps and this
-// pin fails — which is the documented liveness tradeoff.
+// TestVoiceDeltaSinkBatchesFinalIteration pins the V1 final-reply boundary
+// at the PRODUCTION bridge (SetVoiceDeltaSink -> RunOnce), in its H14c
+// shape: the FIRST COMPLETE SENTENCE reaches the sink mid-stream as its own
+// call, and the entire remainder arrives as ONE batched call after the LLM
+// stream returns — exactly two calls for a three-sentence reply, and no
+// sink call between the first sentence and the stream's return (mid-sentence
+// text can never leak while the tool-call decision is still open). If
+// anyone restores per-token forwarding the call count jumps past two and
+// this pin fails.
 func TestVoiceDeltaSinkBatchesFinalIteration(t *testing.T) {
 	deltas := []string{"First sentence. ", "Second sentence. ", "Third sentence."}
 	events := make([]string, 0, 16)
@@ -202,34 +203,32 @@ func TestVoiceDeltaSinkBatchesFinalIteration(t *testing.T) {
 	if want := strings.Join(deltas, ""); reply != want {
 		t.Fatalf("reply = %q, want %q", reply, want)
 	}
-	if len(fed) != 1 {
-		t.Fatalf("sink calls = %d (%q), want ONE batched call (V1 final-reply boundary)", len(fed), fed)
+	if len(fed) != 2 {
+		t.Fatalf("sink calls = %d (%q), want TWO (streamed first sentence + remainder batch, H14c)", len(fed), fed)
 	}
-	if fed[0] != reply {
-		t.Fatalf("sink got %q, want the full final reply %q", fed[0], reply)
+	if fed[0] != "First sentence." {
+		t.Fatalf("first sink call = %q, want the complete first sentence", fed[0])
 	}
-	// All deltas and the stream's return must precede the sink call: this is
-	// the explicit shape of the reduced liveness (no token-level forwarding).
-	sinkAt := -1
+	if fed[1] != " Second sentence. Third sentence." {
+		t.Fatalf("remainder sink call = %q, want the full post-boundary remainder in ONE batch", fed[1])
+	}
+	if strings.Join(fed, "") != reply {
+		t.Fatalf("sink calls concatenated = %q, want the full final reply %q", strings.Join(fed, ""), reply)
+	}
+	// All deltas and the stream's return must precede the REMAINDER call:
+	// only the first sentence flushes early; everything after the first
+	// terminator stays buffered until the stream completes.
+	sinkIdx := []int{}
 	for i, e := range events {
 		if strings.HasPrefix(e, "sink:") {
-			sinkAt = i
-			break
+			sinkIdx = append(sinkIdx, i)
 		}
 	}
-	if sinkAt < 0 {
-		t.Fatal("no sink event recorded")
-	}
-	for _, e := range events[:sinkAt] {
-		if strings.HasPrefix(e, "sink:") {
-			t.Fatalf("multiple sink events before the first batch: %q", events)
-		}
-		if !strings.HasPrefix(e, "delta:") && e != "call:0" && e != "return" {
-			t.Fatalf("unexpected event %q in %q", e, events)
-		}
+	if len(sinkIdx) != 2 {
+		t.Fatalf("sink events = %d in %q, want 2", len(sinkIdx), events)
 	}
 	lastDelta, lastReturn := -1, -1
-	for i, e := range events[:sinkAt] {
+	for i, e := range events[:sinkIdx[1]] {
 		if strings.HasPrefix(e, "delta:") {
 			lastDelta = i
 		}
@@ -238,6 +237,6 @@ func TestVoiceDeltaSinkBatchesFinalIteration(t *testing.T) {
 		}
 	}
 	if lastDelta < 0 || lastReturn < lastDelta {
-		t.Fatalf("sink fired before the delta stream completed: %q", events)
+		t.Fatalf("remainder fired before the delta stream completed: %q", events)
 	}
 }

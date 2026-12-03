@@ -661,7 +661,18 @@ Proposed keys, all under `voice`:
   context, the agent loop forwards assistant TEXT deltas into it (never
   reasoning or tool args), and the talk loop speaks each sentence as soon
   as its terminator arrives (`. ! ?` or newline, matching
-  `voice.SplitSentences`) instead of waiting for the whole reply. The sink
+  `voice.SplitSentences`) instead of waiting for the whole reply. H14c
+  (open item 2): the agent bridge streams the FIRST COMPLETE SENTENCE
+  into the sink MID-GENERATION (while the model is still producing the
+  reply), so the talk loop registers the first-sentence boundary early
+  and the token-level retraction (`retract` frame) can fire during
+  generation on a barge-in; the reply's remainder commits as one batch
+  when the stream completes, so the reply text reaches the sink exactly
+  once across the two deltas. A tool-call iteration's buffer is
+  retracted before any sentence of its planning chatter can persist, a
+  machine-shaped reply's streamed prefix is retracted through a control
+  marker (never spoken), and chat lanes (no sink) are byte-identical.
+  The sink
   is cleared after each turn, so cached session clones never leak one
   across turns or callers; an unterminated tail flushes on close. Global
   only (employee-row overrides are out of scope for this leaf). Supervisor
