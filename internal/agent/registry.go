@@ -313,6 +313,15 @@ type RegistryConfig struct {
 	// per-agent spec sets its own RefusalModel.
 	GlobalRefusalModel string
 
+	// NOTE (refusal-supervisor plan leaf 01/01, T4): the supervisor
+	// wiring seam lands HERE in branch 03 (fleet surfaces) — a
+	// GlobalSupervisorModel slot beside this field fed from the
+	// models.json5 supervisor_model slot, with
+	// AgentSpec.SupervisorModel / AgentSpec.SupervisorRetryBudget
+	// (spec.go) outranking it. Branch 03 owns the wiring; this leaf
+	// lands the config fields only (C-RS1/A1/D2), so no seam stub is
+	// declared yet (deadcode U1000 gate stays clean).
+
 	// PlannerChatter is the dedicated chatter (built at daemon wiring time
 	// from the models.json5 planner_model slot; issue #53 direction 4).
 	// When set, the registry builds the planner agent's loop on this

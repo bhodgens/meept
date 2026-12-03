@@ -1,5 +1,3 @@
-//go:build supervisor_pending
-
 // TEST-GATE ONLY (plans/20261202-refusal-supervisor/01-supervisor-core/
 // 00T-gate-tests.md, T2). RED by design until 01-config-schema.md lands:
 // every compile failure must name an UNDEFINED supervisor config symbol,

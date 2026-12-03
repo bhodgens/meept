@@ -136,6 +136,19 @@ type AgentSpec struct {
 	// refusal_model slot; both empty = refusal fallback disabled for this
 	// agent (precedence: per-agent spec field > global slot > off).
 	RefusalModel string `json:"refusal_model,omitempty" yaml:"refusal_model,omitempty"`
+	// SupervisorModel is the per-agent refusal-supervisor judge model
+	// (refusal-supervisor plan C-RS1/A1/D2; alias name or
+	// "provider/model" ref). Empty = inherit the global models.json5
+	// supervisor_model slot; both empty = the classifier_model alias
+	// lane (precedence: per-agent spec field > global slot >
+	// classifier lane — mirrors the RefusalModel chain above).
+	// AGENT.md frontmatter key: supervisor_model.
+	SupervisorModel string `json:"supervisor_model,omitempty" yaml:"supervisor_model,omitempty"`
+	// SupervisorRetryBudget overrides the global refusal_supervisor
+	// retry_budget for this agent (A1/D1). 0 = inherit the global
+	// budget (default 1). AGENT.md frontmatter key:
+	// supervisor_retry_budget.
+	SupervisorRetryBudget int `json:"supervisor_retry_budget,omitempty" yaml:"supervisor_retry_budget,omitempty"`
 	// MemoryMaxScope declares the WIDEST memory recall scope this agent's
 	// sessions operate at (leaf 03-agent-recall-wiring, C3; chief-of-staff
 	// pattern D2): "" or "project" (default — isolated to the session's
