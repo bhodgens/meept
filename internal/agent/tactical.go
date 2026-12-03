@@ -2520,12 +2520,19 @@ func (ts *TacticalScheduler) OnJobCompleted(ctx context.Context, jobID string, r
 		completionStatus := "completed"
 		if taskFailed {
 			completionStatus = "failed"
-			switch {
-			case validationBlock != "":
-				resultSummary = truncateString(firstLine(validationBlock), 400)
-			case len(failedSteps) > 0:
-				resultSummary = truncateString(firstLine(failedSteps[0].Result), 400)
+			// The failure source: a validation block, else the first failed
+			// step's result.
+			failureSource := validationBlock
+			if failureSource == "" && len(failedSteps) > 0 {
+				failureSource = failedSteps[0].Result
 			}
+			// Issue #223: a repo-minted sentinel-prefixed machine verdict
+			// must not lose its structured tail (resets_at=, provider=/model=,
+			// est_input=/context_limit=) to the 400-char/first-line cut —
+			// downstream relayCause restores the typed error from those
+			// fields, so every failure shape keeps its ResetAt/quota
+			// classification. Ordinary text keeps the display cut.
+			resultSummary = relayFailureTextForPublish(failureSource)
 		}
 
 		// Extract unique agents used

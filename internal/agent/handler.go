@@ -2508,9 +2508,12 @@ func (h *ChatHandler) handleTaskCompleted(msg *models.BusMessage) {
 	reply := h.formatTaskCompletedMessage(payload.Name, steps, payload.ExecutionTime, payload.Result, payload.CompletedJobs, payload.TotalJobs, payload.TokenUsage, planQuality)
 
 	// Publish notification (Plan 4.3) — severity follows the honest status.
+	// Issue #223: the failure card routes through the SAME typed-relay
+	// seam the chat reply path uses, so a machine verdict renders as its
+	// actionable user sentence here too, never as sanitized machine text.
 	if failed {
 		h.publishNotification("error", "Task Failed",
-			fmt.Sprintf("%s failed: %s (%d/%d steps completed)", payload.Name, payload.Result, payload.CompletedJobs, payload.TotalJobs))
+			fmt.Sprintf("%s failed: %s (%d/%d steps completed)", payload.Name, relayUserFacingIfTyped(payload.Result), payload.CompletedJobs, payload.TotalJobs))
 	} else {
 		h.publishNotification("success", "Task Complete",
 			fmt.Sprintf("%s completed (%d/%d steps)", payload.Name, payload.CompletedJobs, payload.TotalJobs))
@@ -2525,7 +2528,7 @@ func (h *ChatHandler) handleTaskCompleted(msg *models.BusMessage) {
 			if failed {
 				severity = "error"
 				title = "Task Failed"
-				summary = fmt.Sprintf("%s failed: %s (%d/%d steps completed)", payload.Name, payload.Result, payload.CompletedJobs, payload.TotalJobs)
+				summary = fmt.Sprintf("%s failed: %s (%d/%d steps completed)", payload.Name, relayUserFacingIfTyped(payload.Result), payload.CompletedJobs, payload.TotalJobs)
 			}
 			h.notificationPublisher.PublishSessionNotification(
 				sessionID, "task-orchestrator", severity,
@@ -2779,8 +2782,11 @@ func (h *ChatHandler) handleTaskFailed(msg *models.BusMessage) {
 	reply := h.formatTaskFailedMessage(payload.Name, relayErr, payload.FailedStep, payload.FailedJobs, payload.CompletedJobs, payload.TotalJobs)
 
 	// Publish failure notification (Plan 4.3)
+	// Issue #223: the notification card uses the same typed-restored
+	// sentence as the reply (relayErr above), so the card, ChatResponse,
+	// and turn.terminal all agree on the actionable copy.
 	h.publishNotification("error", "Task Failed",
-		fmt.Sprintf("%s failed: %s (%d/%d steps completed)", payload.Name, payload.Error, payload.CompletedJobs, payload.TotalJobs))
+		fmt.Sprintf("%s failed: %s (%d/%d steps completed)", payload.Name, relayErr, payload.CompletedJobs, payload.TotalJobs))
 
 	// Broadcast session-scoped notifications to linked sessions
 	for _, sessionID := range payload.LinkedSessions {
@@ -2788,7 +2794,7 @@ func (h *ChatHandler) handleTaskFailed(msg *models.BusMessage) {
 			h.notificationPublisher.PublishSessionNotification(
 				sessionID, "task-orchestrator", "error",
 				"Task Failed",
-				fmt.Sprintf("%s failed: %s (%d/%d steps completed)", payload.Name, payload.Error, payload.CompletedJobs, payload.TotalJobs),
+				fmt.Sprintf("%s failed: %s (%d/%d steps completed)", payload.Name, relayErr, payload.CompletedJobs, payload.TotalJobs),
 			)
 		}
 	}

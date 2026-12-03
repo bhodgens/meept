@@ -59,6 +59,15 @@ func UserFacingError(err error) string {
 	if errors.Is(err, llm.ErrEmptyResponse) {
 		return ErrSentenceEmptyResponse
 	}
+	// Quota window (issue #223): a relayed *llm.QuotaResetError renders
+	// its own actionable UserMessage copy (window + reset time, no
+	// machine ids); the typed cause comes from RelayError.Unwrap. This
+	// lane mirrors the handler's typed quota branch, which claims quota
+	// errors before the funnel ever sees them on the live turn path.
+	var qe *llm.QuotaResetError
+	if errors.As(err, &qe) {
+		return qe.UserMessage()
+	}
 	// Gate policy block: deterministic, never retried; the wrapped cause
 	// is the user-language gate reason.
 	if errors.Is(err, ErrGateBlocked) {
