@@ -1,11 +1,14 @@
 package agent
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/caimlas/meept/internal/llm"
+	"github.com/caimlas/meept/pkg/models"
 )
 
 // Bughunt 2026-11-24 M8 (issue #185): the task-relay boundary funneled a
@@ -215,3 +218,224 @@ func TestRelayErrorWireShapeUnchanged(t *testing.T) {
 }
 
 var errBoomSentinel = errors.New("boom")
+
+// TestRelayQuotaResetAndRefusalShapesRestoreTyped (issue #185 completion):
+// the quota/refusal lanes named in the issue. QuotaResetError and
+// RefusalError carry no sentinel constant — their Error() renders hard-
+// coded machine shapes (llm/errors_quota.go, llm/errors_refusal.go) — so
+// relayCause restores them from those shapes and the recovery is asserted
+// with the exact classifiers the live lanes use: llm.IsQuotaResetError /
+// llm.AsQuotaResetError (errors.As-based) and errors.As[*llm.RefusalError]
+// (delegate classifyStopReason's refusal lane). Wrapped production prefixes
+// must work too (M6 posture).
+func TestRelayQuotaResetAndRefusalShapesRestoreTyped(t *testing.T) {
+	quota := (&llm.QuotaResetError{
+		ProviderID: "openai",
+		ModelID:    "gpt-x",
+		Code:       "usage_limit_reached",
+		ResetAt:    time.Date(2026, 11, 24, 18, 30, 0, 0, time.UTC),
+	}).Error()
+	for _, text := range []string{quota, "agent execution failed: " + quota} {
+		cause := relayCause(text)
+		if !llm.IsQuotaResetError(cause) {
+			t.Errorf("relayCause(%q): IsQuotaResetError = false", text)
+			continue
+		}
+		qe, ok := llm.AsQuotaResetError(cause)
+		if !ok {
+			t.Errorf("relayCause(%q): AsQuotaResetError not ok", text)
+			continue
+		}
+		if qe.ProviderID != "openai" || qe.ModelID != "gpt-x" || qe.Code != "usage_limit_reached" {
+			t.Errorf("relayCause(%q) fields = %+v, want parsed provider/model/code", text, qe)
+		}
+		if !qe.ResetAt.Equal(time.Date(2026, 11, 24, 18, 30, 0, 0, time.UTC)) {
+			t.Errorf("relayCause(%q) ResetAt = %v, want the parsed resets_at stamp", text, qe.ResetAt)
+		}
+		// Through the full relay wrapper the wire text stays verbatim.
+		re := &RelayError{Text: text, Cause: cause}
+		if re.Error() != text {
+			t.Errorf("RelayError.Error() = %q, want verbatim text", re.Error())
+		}
+	}
+
+	refusal := (&llm.RefusalError{
+		ProviderID:   "openai",
+		ModelID:      "gpt-x",
+		Source:       "finish_reason",
+		FinishReason: "content_filter",
+	}).Error()
+	for _, text := range []string{refusal, "agent execution failed: " + refusal} {
+		cause := relayCause(text)
+		var re *llm.RefusalError
+		if !errors.As(cause, &re) {
+			t.Errorf("relayCause(%q): errors.As[*RefusalError] = false", text)
+			continue
+		}
+		if re.ProviderID != "openai" || re.ModelID != "gpt-x" {
+			t.Errorf("relayCause(%q) fields = %+v, want parsed provider/model", text, re)
+		}
+		if re.Source != "finish_reason" || re.FinishReason != "content_filter" {
+			t.Errorf("relayCause(%q) source/reason = %q/%q, want finish_reason/content_filter", text, re.Source, re.FinishReason)
+		}
+	}
+
+	// Prose that merely mentions the words must NOT be mistyped (garbage
+	// posture extended to the two new shapes).
+	for _, text := range []string{
+		"the quota limit exceeded your plan says so",
+		"model refusal is not a real verdict here",
+	} {
+		if cause := relayCause(text); cause != nil {
+			t.Errorf("relayCause(%q) = %v, want nil (no false typing on prose)", text, cause)
+		}
+	}
+}
+
+// TestHandleTaskCompleted_RelayedContextTooSmallEndToEnd is the issue-#185
+// acceptance pin at the handler boundary: a real *llm.ContextTooSmallError
+// rendered to text, carried across the JSON bus payload (the exact wire
+// shape tactical.go publishes for a failed task), consumed by
+// handleTaskCompleted — and the emitted turn.terminal error is the
+// ACTIONABLE sentence, not the sanitized machine text. This proves the
+// classifier fired on the handler output, end to end through the relay.
+func TestHandleTaskCompleted_RelayedContextTooSmallEndToEnd(t *testing.T) {
+	h := newTestChatHandlerWithBus(t)
+	h.registerWorker(&Worker{
+		ID:             "w-cts",
+		ConversationID: "conv-cts",
+		SessionID:      "sess-cts",
+	})
+	sub := h.bus.Subscribe("test-relay-typed", "turn.terminal")
+	defer h.bus.Unsubscribe(sub)
+
+	// The producer's real chain: runStepJob wraps with "agent execution
+	// failed: %w", the step Result is that text, tactical.go truncates it
+	// into the task.completed payload.
+	verdict := (&llm.ContextTooSmallError{
+		ProviderID:   "openai",
+		ModelID:      "gpt-x",
+		EstInput:     90000,
+		Reserve:      4096,
+		ContextLimit: 8192,
+	}).Error()
+	relayText := truncateString(firstLine("agent execution failed: "+verdict), 400)
+
+	payload, err := json.Marshal(map[string]any{
+		"task_id":         "task-cts-1",
+		"name":            "long conversation task",
+		"completed_jobs":  0,
+		"total_jobs":      1,
+		"linked_sessions": []string{"sess-cts"},
+		"status":          "failed",
+		"result":          relayText,
+	})
+	if err != nil {
+		t.Fatalf("marshal task.completed payload: %v", err)
+	}
+	h.handleTaskCompleted(&models.BusMessage{
+		ID:        "tc-cts-1",
+		Type:      models.MessageTypeEvent,
+		Source:    "test",
+		Timestamp: time.Now().UTC(),
+		Payload:   payload,
+	})
+
+	ev := waitTurnTerminal(t, sub)
+	if ev.Status != "failed" {
+		t.Errorf("status = %q, want failed", ev.Status)
+	}
+	if ev.Error != ErrSentenceContextTooSmall {
+		t.Errorf("turn.terminal error = %q, want the actionable context-too-small sentence (typed lane died at the relay: M8 regression)", ev.Error)
+	}
+	// And the same seam, proven with errors.As exactly as the issue's
+	// acceptance asks: the wrapper the handler builds classifies.
+	cause := relayCause(relayText)
+	if !llm.IsContextTooSmall(&RelayError{Text: relayText, Cause: cause}) {
+		t.Error("errors.As classification false for the relayed handler text")
+	}
+	assertNoSecondTurnTerminal(t, sub)
+}
+
+// TestHandleTaskFailed_RelayedContextTooSmallEndToEnd pins the sibling
+// relay (task.failed -> handleTaskFailed): before this change the failure
+// handler shipped payload.Error raw — the actionable-sentence restore must
+// fire on this boundary too, on both the ChatResponse and the terminal.
+func TestHandleTaskFailed_RelayedContextTooSmallEndToEnd(t *testing.T) {
+	h := newTestChatHandlerWithBus(t)
+	h.registerWorker(&Worker{
+		ID:             "w-tf",
+		ConversationID: "conv-tf",
+		SessionID:      "sess-tf",
+	})
+	sub := h.bus.Subscribe("test-failed-relay-typed", "turn.terminal")
+	defer h.bus.Unsubscribe(sub)
+
+	verdict := (&llm.ContextTooSmallError{
+		ProviderID:   "openai",
+		ModelID:      "gpt-x",
+		EstInput:     90000,
+		Reserve:      4096,
+		ContextLimit: 8192,
+	}).Error()
+	errorText := "agent execution failed: " + verdict
+
+	payload, err := json.Marshal(map[string]any{
+		"task_id":         "task-tf-1",
+		"name":            "long conversation task",
+		"failed_jobs":     1,
+		"completed_jobs":  0,
+		"total_jobs":      2,
+		"linked_sessions": []string{"sess-tf"},
+		"error":           errorText,
+	})
+	if err != nil {
+		t.Fatalf("marshal task.failed payload: %v", err)
+	}
+	h.handleTaskFailed(&models.BusMessage{
+		ID:        "tf-1",
+		Type:      models.MessageTypeEvent,
+		Source:    "test",
+		Timestamp: time.Now().UTC(),
+		Payload:   payload,
+	})
+
+	ev := waitTurnTerminal(t, sub)
+	if ev.Status != "failed" {
+		t.Errorf("status = %q, want failed", ev.Status)
+	}
+	if ev.Error != ErrSentenceContextTooSmall {
+		t.Errorf("turn.terminal error = %q, want the actionable context-too-small sentence", ev.Error)
+	}
+	if !contains(ev.Reply, ErrSentenceContextTooSmall) {
+		t.Errorf("failure card reply = %q, want it to carry the actionable sentence", ev.Reply)
+	}
+	assertNoSecondTurnTerminal(t, sub)
+}
+
+// TestRelayUserFacingIfTypedProseUnchanged: the relay seam never rewrites
+// plain-language failures — user-visible copy for unknown errors is
+// byte-identical (the formatTaskFailedMessage card and every ChatResponse
+// consumer rely on this).
+func TestRelayUserFacingIfTypedProseUnchanged(t *testing.T) {
+	for _, text := range []string{
+		"the build exploded",
+		"pair session exhausted after 4 rounds without reviewer approval; revise the request or split it into smaller steps and resubmit",
+		"",
+	} {
+		if got := relayUserFacingIfTyped(text); got != text {
+			t.Errorf("relayUserFacingIfTyped(%q) = %q, want verbatim", text, got)
+		}
+	}
+	// A recognized machine shape DOES map to its sentence.
+	quota := llm.ErrAllModelsQuotaBlocked.Error()
+	if got := relayUserFacingIfTyped(quota); got != quota {
+		// The quota-blocked sentence is the sentinel text itself by
+		// design (errors_user.go) — still exact.
+		t.Errorf("relayUserFacingIfTyped(quota-blocked) = %q, want %q", got, quota)
+	}
+	empty := llm.ErrEmptyResponse.Error()
+	if got := relayUserFacingIfTyped("agent execution failed: " + empty); got != ErrSentenceEmptyResponse {
+		t.Errorf("relayUserFacingIfTyped(empty) = %q, want the empty-response sentence", got)
+	}
+}
