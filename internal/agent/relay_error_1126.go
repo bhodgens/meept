@@ -4,6 +4,7 @@ import (
 	"errors"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/caimlas/meept/internal/llm"
 )
@@ -73,14 +74,39 @@ var (
 	relayContextTooSmallRe = regexp.MustCompile(`(?i)\best_input=(\d+)\b.*?\bcontext_limit=(\d+)\b`)
 	relayProviderIDRe      = regexp.MustCompile(`(?i)\bprovider=([^\s:,]+)`)
 	relayModelIDRe         = regexp.MustCompile(`(?i)\bmodel=([^\s:,]+)`)
+	// RefusalError.Error() renders "model refusal: provider=... source=...
+	// reason=..." — these parse back the two structured fields the refusal
+	// lanes classify on (issue #185: the refusal lane died on relay text).
+	relayRefusalSourceRe = regexp.MustCompile(`(?i)\bsource=([^\s:,]+)`)
+	relayRefusalReasonRe = regexp.MustCompile(`(?i)\breason=([^\s:,]+)`)
+	// QuotaResetError tail fields: "code=Z" and optional
+	// "resets_at=<RFC3339>" (llm/errors_quota.go Error()).
+	relayQuotaCodeRe = regexp.MustCompile(`(?i)\bcode=([^\s:,]+)`)
+	// RFC3339 stamps carry colons, so the capture class only excludes
+	// whitespace/commas; trailing sentence punctuation is trimmed before
+	// parse (same posture as tactical.go quotaResetAtFromMessage).
+	relayResetsAtRe = regexp.MustCompile(`(?i)\bresets_at=(\S+)`)
+)
+
+// Machine-rendered prefixes restored by relayCause beyond the sentinel
+// constants: *llm.QuotaResetError and *llm.RefusalError hard-code these
+// shapes in their Error() (llm/errors_quota.go, llm/errors_refusal.go) and
+// carry no sentinel constant. Matching the FULL "prefix: provider=" shape
+// (not the bare phrase) keeps prose false-positives out of the typed
+// restore, same posture as the garbage pin.
+const (
+	relayQuotaResetPrefix = "quota limit exceeded: provider="
+	relayRefusalErrPrefix = "model refusal: provider="
 )
 
 // relayCause restores a typed error from relayed machine text, best-effort.
-// It recognizes ONLY the constants this repo mints (never user prose): a
-// context-too-small verdict, a tier-floor verdict, quota-blocked, and empty
-// response. The returned errors satisfy llm.IsContextTooSmall /
-// llm.IsTierFloorError via errors.As, and llm.ErrAllModelsQuotaBlocked /
-// llm.ErrEmptyResponse via errors.Is. Numeric fields are parsed when the
+// It recognizes ONLY the constants/shapes this repo mints (never user
+// prose): a context-too-small verdict, a tier-floor verdict, quota-blocked,
+// empty response, a quota-reset verdict, and a model-refusal verdict. The
+// returned errors satisfy llm.IsContextTooSmall / llm.IsTierFloorError via
+// errors.As, llm.ErrAllModelsQuotaBlocked / llm.ErrEmptyResponse via
+// errors.Is, and llm.IsQuotaResetError / errors.As[*llm.RefusalError] for
+// the issue-#185 quota/refusal lanes. Numeric fields are parsed when the
 // text carries them; absent fields stay zero rather than fabricated.
 func relayCause(text string) error {
 	if text == "" {
@@ -105,8 +131,57 @@ func relayCause(text string) error {
 		return llm.ErrAllModelsQuotaBlocked
 	case strings.Contains(text, llm.ErrEmptyResponse.Error()):
 		return llm.ErrEmptyResponse
+	case strings.Contains(text, relayQuotaResetPrefix):
+		// *llm.QuotaResetError rendered by errors_quota.go:
+		// "quota limit exceeded: provider=X model=Y code=Z [resets_at=T]".
+		// The relay parks/quota lanes classify with
+		// llm.IsQuotaResetError (errors.As), so recovering the typed
+		// verdict restores the deferral policy on the consumer side.
+		qe := &llm.QuotaResetError{}
+		qe.ProviderID = firstSubmatch(relayProviderIDRe, text)
+		qe.ModelID = firstSubmatch(relayModelIDRe, text)
+		qe.Code = firstSubmatch(relayQuotaCodeRe, text)
+		if raw := firstSubmatch(relayResetsAtRe, text); raw != "" {
+			raw = strings.TrimRight(raw, ".,;:!?)\"'")
+			if ts, err := time.Parse(time.RFC3339, raw); err == nil {
+				qe.ResetAt = ts
+			}
+		}
+		return qe
+	case strings.Contains(text, relayRefusalErrPrefix):
+		// *llm.RefusalError rendered by errors_refusal.go:
+		// "model refusal: provider=X model=Y source=S reason=R".
+		// The refusal lane (delegate classifyStopReason, loop_refusal)
+		// recovers it via errors.As[*llm.RefusalError]; Source/
+		// FinishReason parse back so the refusal shape stays structured.
+		re := &llm.RefusalError{}
+		re.ProviderID = firstSubmatch(relayProviderIDRe, text)
+		re.ModelID = firstSubmatch(relayModelIDRe, text)
+		re.Source = firstSubmatch(relayRefusalSourceRe, text)
+		re.FinishReason = firstSubmatch(relayRefusalReasonRe, text)
+		return re
 	}
 	return nil
+}
+
+// relayUserFacingIfTyped restores typed classification for a relayed
+// machine error string (issue #185, 11-24 M8). It is the shared seam for
+// both task relays: the text is routed through UserFacingError over a
+// RelayError wrapper ONLY when relayCause recognizes one of the machine
+// shapes this repo mints — known sentinel classes then render as their
+// actionable sentence, and errors.As/Is classifiers recover the type from
+// the wrapper's Unwrap. Unknown (user-prose) errors return the text
+// byte-identically, so no relayed plain-language failure ever changes its
+// user-visible copy through this seam.
+func relayUserFacingIfTyped(text string) string {
+	if text == "" {
+		return ""
+	}
+	cause := relayCause(text)
+	if cause == nil {
+		return text
+	}
+	return UserFacingError(&RelayError{Text: text, Cause: cause})
 }
 
 // firstSubmatch returns capture group 1 of the first match, or "".

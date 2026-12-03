@@ -2771,8 +2771,12 @@ func (h *ChatHandler) handleTaskFailed(msg *models.BusMessage) {
 		"error", payload.Error,
 	)
 
-	// Build human-readable error message
-	reply := h.formatTaskFailedMessage(payload.Name, payload.Error, payload.FailedStep, payload.FailedJobs, payload.CompletedJobs, payload.TotalJobs)
+	// Build human-readable error message — with the typed-restored
+	// sentence (issue #185) rather than the raw machine verdict, so the
+	// card, the ChatResponse.Error, and the turn.terminal relay all
+	// agree on the actionable copy. Prose errors are unchanged.
+	relayErr := relayUserFacingIfTyped(payload.Error)
+	reply := h.formatTaskFailedMessage(payload.Name, relayErr, payload.FailedStep, payload.FailedJobs, payload.CompletedJobs, payload.TotalJobs)
 
 	// Publish failure notification (Plan 4.3)
 	h.publishNotification("error", "Task Failed",
@@ -2789,9 +2793,20 @@ func (h *ChatHandler) handleTaskFailed(msg *models.BusMessage) {
 		}
 	}
 
+	// Leaf 06 (master C-4) + bughunt 2026-11-24 M8 (issue #185): the
+	// task.failed mirror of the task.completed relay must surface a
+	// machine sentinel as its actionable sentence too — pre-fix this
+	// handler shipped payload.Error raw, so a step that failed on a
+	// context-too-small / tier-floor / quota verdict reached the user as
+	// sanitized machine text. relayUserFacingIfTyped rewrites ONLY the
+	// recognized machine shapes (typed cause restored through RelayError
+	// so errors.As/Is lanes fire downstream); plain prose failures pass
+	// through byte-identically, so existing copy never changes. (relayErr
+	// was computed above, ahead of formatTaskFailedMessage.)
+
 	response := ChatResponse{
 		Reply: reply,
-		Error: payload.Error,
+		Error: relayErr,
 	}
 
 	// Send to all linked sessions
@@ -2808,9 +2823,10 @@ func (h *ChatHandler) handleTaskFailed(msg *models.BusMessage) {
 
 	// turn.terminal relay (async-turn-migration step 1): the failure
 	// mirrors the completed-task relay — same correlation, Status
-	// "failed" with the error text.
+	// "failed" with the error text (same typed-error restore as the
+	// ChatResponse above, issue #185).
 	h.publishTaskTerminalRelay(payload.TaskID, payload.LinkedSessions,
-		"task_failed_relay", "failed", reply, payload.Error, "")
+		"task_failed_relay", "failed", reply, relayErr, "")
 }
 
 // claimFailureRelay reports whether this task's failure may be relayed
