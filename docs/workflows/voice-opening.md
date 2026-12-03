@@ -131,6 +131,29 @@ who can help"), never as content - the caller's actual words are already
 in the transcript/history and the next final runs a normal turn, but a
 content-answering `no` line would talk over an unheard incident report.
 
+## the greeting and the child's echo window (issue #215)
+
+The child's echo window records every say frame's text and drops mic
+finals that fuzzy-match it (the self-answer guard). A greeting that
+contains the affirmative vocabulary - the previous shipped default
+"Hello, I'm here. What can I do for you?" - made the guard drop the
+caller's "Yeah, I'm here." (provenance ratio 0.625 >= the 0.6 floor),
+so the branch never saw its most common input. Two-layer fix:
+
+1. the shipped default is collision-free
+   (`config.DefaultVoiceGreeting`: "Hello, this line is live. How can
+   I help?"), pinned by `internal/config/voice_greeting_215_test.go`;
+2. when the lane is armed the daemon's keys line carries the additive
+   `opening_armed` selector (emit gate = the exact branch gate:
+   enabled AND non-empty pools). The child then rescues a SHORT final
+   (<= 2 provenance tokens) whose echo match is supported only by the
+   greeting itself: it dispatches instead of dropping. The greeting
+   entry stays in the window - its own verbatim echo and every
+   non-greeting match still drop, so the self-answer posture holds.
+   Lane off = today's bytes exactly (the absent-invariant keys pin:
+   `internal/daemon/voice_keys_opening_215_test.go`; rescue pins:
+   `internal/voicechild/pipeline_greeting_echo_215_test.go`).
+
 ## the reserved prewarm call id
 
 Prewarm renders happen before a call exists, so they cannot use a real call

@@ -218,6 +218,14 @@ type keysWire struct {
 	ClipClass         string `json:"clip_class,omitempty"`
 	ClipSweepMaxKeyed int    `json:"clip_sweep_max_keyed,omitempty"`
 	ClipSweepTTLMin   int    `json:"clip_sweep_ttl_min,omitempty"`
+	// OpeningArmed (issue #215, ADDITIVE + OMITEMPTY): true = this
+	// call's talk loop runs the opening-branch lane (voice.opening
+	// enabled for the employee), so the child exempts the greeting —
+	// the FIRST scripted say of the call — from the echo window: the
+	// affirmative the branch waits for ("Yeah, I'm here.") must survive
+	// the echo guard even when the greeting echoes it. Absent on an old
+	// daemon line or a lane-off call = false = today's bytes exactly.
+	OpeningArmed bool `json:"opening_armed,omitempty"`
 }
 
 // handleKeysFrame decodes one raw keys line into the redacting KeysFrame
@@ -355,6 +363,9 @@ func keysFrameFromWire(w keysWire) KeysFrame {
 		ClipClass:         w.ClipClass,
 		ClipSweepMaxKeyed: max(w.ClipSweepMaxKeyed, 0),
 		ClipSweepTTLMin:   max(w.ClipSweepTTLMin, 0),
+		// OpeningArmed (issue #215): plain bool, absent-on-wire = false
+		// = today's window exactly.
+		OpeningArmed: w.OpeningArmed,
 	}
 }
 

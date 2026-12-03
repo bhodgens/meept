@@ -1157,6 +1157,19 @@ and plays them from the same clip store the filler cache uses. Operator doc:
   `no` pool is a recovery line, never content - authoring rule, not a
   code guard (`internal/voice/answer_class.go`,
   `docs/workflows/voice-opening.md` "the answer-class branch pool").
+- **The greeting does not poison the echo window when the opening lane
+  is armed (issue #215).** The child's keys line carries the additive
+  `opening_armed` selector (emit gate = the exact branch gate: enabled
+  AND non-empty pools). When armed, a SHORT final (provenance skeleton
+  <= 2 content tokens: the "yeah here" answer class) whose echo match is
+  supported ONLY by the call's greeting (say #1) is rescued from the
+  echo drop and dispatches; the greeting entry stays IN the window, so
+  its own verbatim echo (>= 3 tokens) and every non-greeting match still
+  drop - the self-answer posture holds. Lane off = today's bytes exactly.
+  The shipped default (`config.DefaultVoiceGreeting`) is additionally
+  worded collision-free; keep both when rewording
+  (`internal/voicechild/echo_window.go`, `internal/voicechild/pipeline.go`
+  `echoDropLocked`, `internal/config/voice_greeting_215_test.go`).
 - **Inbound hold is fail-open, ceiling 3500 ms (CP8).** The manager answers on
   `call.initiated` unless `AnswerHoldMs > 0`; `maxInboundAnswerHold` clamps
   the configured value, so a misconfigured budget is never sat out

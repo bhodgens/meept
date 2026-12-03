@@ -96,6 +96,29 @@ func (w *echoWindow) matches(text string) bool {
 	return false
 }
 
+// matchesIgnoring reports whether text fuzzy-matches any entry of the
+// window EXCEPT entries equal to ignore (case/whitespace-normalized
+// comparison). Used by the issue #215 greeting rescue: a match whose
+// ONLY supporting entry is the greeting itself is an affirmative that
+// echoes the greeting's wording, not an agent-sentence replay. Empty
+// ignore excludes nothing (== matches). Caller holds playMu.
+func (w *echoWindow) matchesIgnoring(text, ignore string) bool {
+	query := provenanceQuery(text)
+	if query == "" {
+		return false
+	}
+	ign := strings.ToLower(strings.TrimSpace(ignore))
+	for _, e := range w.entries {
+		if ign != "" && e == ign {
+			continue
+		}
+		if fuzzy.ContainsRatio(query, e) >= echoFuzzyThreshold {
+			return true
+		}
+	}
+	return false
+}
+
 // provenanceQuery extracts the content-token skeleton of a transcript for
 // echo matching: lowercased tokens of >= 4 letters-only characters,
 // space-joined. Function words ("the", "is", "to") carry no provenance
