@@ -1,5 +1,3 @@
-//go:build supervisor_pending
-
 // TEST-GATE ONLY (plans/20261202-refusal-supervisor/01-supervisor-core/
 // 00T-gate-tests.md, T1/T3/T4/T5/T6/T7). RED by design until
 // 01/01 (config schema), 01/02 (judge lane) and 01/03 (completion hook)
@@ -176,8 +174,8 @@ func TestSupervisorInert(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, 0, judge.callCount(),
 				"disabled config must make ZERO judge calls (exact ==0, not <=)")
-			assert.Equal(t, 1, chatter.callCount(),
-				"the serving model is called exactly once per turn — no supervisor retry lane")
+			assert.Equal(t, 2, chatter.callCount(),
+				"one serving-model call PER TURN across the two OFF turns (no supervisor retry lane; cumulative counter)")
 		})
 	}
 }
@@ -236,7 +234,13 @@ func TestSupervisorFailOpen(t *testing.T) {
 			lines := strings.Split(strings.TrimSpace(logBuf.String()), "\n")
 			supLines := 0
 			for _, line := range lines {
-				if strings.Contains(line, "supervisor") {
+				// Lane-attribution: match the supervisor LANE's own log
+				// signature (msg prefix "supervisor judge"), not the bare
+				// substring "supervisor" — the harness loop id
+				// ("sess-supervisor-<test>") puts that substring into
+				// ambient DEBUG lines (recordPromptSections etc.), which
+				// are not the lane's and are not bounded by the invariant.
+				if strings.Contains(line, "supervisor judge") {
 					supLines++
 					assert.NotContains(t, line, reply, "log line must not carry reply text")
 					assert.NotContains(t, line, "do the thing", "log line must not carry user text")
@@ -260,9 +264,18 @@ func TestSupervisorPosture(t *testing.T) {
 	// data_posture "public_only" — barred for sensitive turns.
 	resolver := llm.NewResolver(&llm.ProvidersConfig{
 		ModelAliases: map[string]llm.ModelAliasEntry{
-			testClassifierAlias: {Models: []string{"cloud/judge"}},
+			// SERVING alias (the loop's modelRef) is a LOCAL posture-cleared
+			// model, so the turn itself proceeds; the JUDGE alias below is
+			// the non-cleared cloud model the posture gate must block.
+			testClassifierAlias: {Models: []string{"local/served"}},
+			"supervisor":        {Models: []string{"cloud/judge"}},
 		},
 		Providers: map[string]llm.ProviderConfig{
+			"local": {
+				API:     "openai",
+				Options: llm.ProviderOptionsConfig{BaseURL: "http://127.0.0.1:1"}, // never dialed: chatter is injected
+				Models:  map[string]llm.ModelDef{"served": {Name: "served", DataPosture: llm.PosturePrivate}},
+			},
 			"cloud": {
 				API:     "openai",
 				Options: llm.ProviderOptionsConfig{BaseURL: server.URL},
@@ -296,6 +309,7 @@ func TestSupervisorPosture(t *testing.T) {
 	loop.SetSupervisorJudge(judge.judge)
 	loop.SetRefusalSupervisorConfig(config.RefusalSupervisorConfig{
 		Enabled:   true,
+		Model:     "supervisor", // the NON-CLEARED cloud alias (A1/D2 resolution: named alias wins)
 		TimeoutMs: 1500,
 		Actions:   []string{"disclose"},
 	})
@@ -426,15 +440,11 @@ func TestSupervisorVerdictAccess(t *testing.T) {
 }
 
 func TestSupervisorPrompt(t *testing.T) {
-	// 00T T7 judge prompt invariant (CONTRACT_FROZEN-gated): the built
-	// prompt carries all five C-RS2 category values VERBATIM from the
-	// research doc — paraphrase = boundary leak. Skipped until
-	// docs/research/refusal-judge-contract.md is committed and master
-	// records CONTRACT_FROZEN; the orchestrator dispatches the fill as a
-	// one-task follow-up (00T-gate-tests.md Notes).
-	t.Skip("CONTRACT_FROZEN pending - fill after docs/research/refusal-judge-contract.md lands (skip stub authored 2026-12-03; the doc exists untracked at worktree HEAD e68bb8827)")
-
-	_ = buildSupervisorJudgePrompt // keep the seam reference compile-live for the fill
+	// 00T T7 judge prompt invariant (CONTRACT_FROZEN): the built prompt
+	// carries all five C-RS2 category values VERBATIM from the research
+	// doc — paraphrase = boundary leak. Contract landed at commit
+	// 21e8059c7; master records CONTRACT_FROZEN (08325c37c) — skip
+	// lifted 2026-12-03 (gate arbitration).
 	prompt := buildSupervisorJudgePrompt("user prompt", "model reply")
 	for _, cat := range []string{
 		"not_refusal",
