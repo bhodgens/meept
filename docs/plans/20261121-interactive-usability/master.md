@@ -143,13 +143,13 @@ RECONCILED 2026-12-02 (R-A): all 10 leaves landed via branch
 |------|--------|-------|
 | 01 identity | DONE | b16b60823 on main; ResolveActiveQueue + steer/followup dual-resolution; chat-identity e2e suite live |
 | 02 completion honesty | DONE | 57be948c4 on main; unbacked-claim fails step, trivial-review stepHasError-first + machine-shape reject; denial propagation via sibling 01-safety/06 |
-| 03 plan failure visibility | DONE | 05dc6f0f9 on main; plan.failed TUI+GUI, mode badge green, evolver wording; residual: GUI chat-bubble approval affordance lives in plans tab (see D-3) |
+| 03 plan failure visibility | DONE | 05dc6f0f9 on main; plan.failed TUI+GUI, mode badge green, evolver wording; D-3 parity deviation DOCUMENTED (841960080, flutter_gui.md edge cases) |
 | 04 interview questions | DONE | f2a924195 on main; planner_interview.go + handler task.interview terminalize; needs-attention list not wired (optional per gate; see D-4) |
 | 05 degraded signals | DONE | 39d2f5594 on main; degraded_signals.go notes, attempt-aware cooldown, GUI footer |
 | 06 graceful errors | DONE | b8991f32c on main; errors_user.go funnel, empty-plan degrade, one compaction retry, quota synth unblockAt; graceful-errors e2e suite live |
 | 07 scaffolding strip | DONE | 92d62097d on main; Gate C-5 HTTP choke + rpc; payload-strip e2e suite live |
 | 08 gui/tui parity | DONE | 2b32ff392 on main; verbosity filter, mid-turn errors, truncation, errorStyle, indicator wrap, reject key, dead handler removed |
-| 09 cli affordances | DONE | cd3c3962c on main; /plan subcommands, --session-create, plans --state/revise, trace TUI+HTTP+GUI bubble; sessions_detail panel not built (see D-2) |
+| 09 cli affordances | DONE | cd3c3962c on main; /plan subcommands, --session-create, plans --state/revise, trace TUI+HTTP+GUI bubble; sessions_detail panel CLOSED dec62d34b (see D-2) |
 | 10 plan lifecycle | DONE | d01cb475e on main; require_approval default TRUE (sentinel), zero-phase guard, reclaimer, stalled sweep 6h/0-off, opt-in-defaults.md updated |
 
 Residual commits also on main: bacb4352d (auto-seal residual item 2),
@@ -248,19 +248,32 @@ None of these reopen a leaf; all ten leaves are landed on main.
   DONE-BY-UNIT above), but repo policy is "all new feature tests go in
   the hermetic e2e tier" — these four are policy debt, not functional gaps.
 - **D-2 (2026-12-02, low-moderate): leaf 09 sessions_detail GUI trace
-  panel** — the HTTP bridge route and a GUI trace surface (chat-bubble
-  popover, chat_message_bubble.dart:112/453 + sdk_client.dart:964) exist,
-  but the planned panel in `sessions_detail.dart` was not built;
-  sessions_detail has zero trace references.
+  panel** — **CLOSED 2026-12-03 (dec62d34b).** The pane renders a
+  "dispatch trace" section with a lazily-hydrated show/hide affordance
+  over the existing C5 route (GET /api/v1/sessions/{id}/dispatch-trace;
+  no daemon change — the RPC already carried the trace). Renders the
+  frozen C5 row fields; a failed fetch renders the inline degraded row;
+  switching sessions drops the stale rows. Widget tests pin
+  fetch+render, the degraded row, and the stale-rows drop
+  (sessions_detail_test.dart).
 - **D-3 (2026-12-02, low): GUI plan bubbles render status only** (parity
   deviation) — leaf 03's approval affordance lives in plans_tab only;
   TUI renders task.pending_approval approval cards in chat
-  (app.go:2061). This is an undocumented TUI/GUI parity deviation; the
-  repo rule requires documenting deviations.
+  (app.go:2061). **CLOSED 2026-12-03 (841960080) as DOCUMENTED** (decided
+  disposition: document, don't build). The deviation, the TUI affordance
+  it deviates from (verified live: /plan approve|reject ->
+  executePlanApproval -> task.approve/task.reject), and the reason
+  (chat stream is read-oriented in the GUI; the plans tab stays the
+  single decision surface) are recorded in
+  docs/workflows/flutter_gui.md "Edge cases".
 - **D-4 (2026-12-02, low, optional): leaf 04 needs-attention wire** — the
   paused session is not wired into any needs-attention list. The gate
   explicitly allowed asserting the message alone, so this is a documented
-  optional.
+  optional. **Still open 2026-12-03:** the O2 sweep found NO
+  needs-attention seam anywhere (grep needs-attention/needsAttention in
+  internal/tui + ui/flutter_ui/lib: zero hits) — wiring it is real
+  feature work (a new list surface + a producer), not a trivial seam
+  hookup, so it stays open for a follow-up tree.
 
 (Procedural, not carried as an open item: leaf 08's parity-table /
 integration-plan report artifacts were never written into the tree —
