@@ -172,6 +172,77 @@ func TestSessionsModel_SortSessions_StableWithinArchiveGroup(t *testing.T) {
 	}
 }
 
+// --- Issue #173: same-second sub-ordering in the picker ---
+
+// TestSessionsModel_SortSessions_SubSecondSameSecondOrder is the TUI half
+// of the issue's acceptance line: two sessions touched within ONE
+// wall-clock second must order by their sub-second stamps, newest first.
+// The stamps use the wire shapes the daemon actually emits — time.Time
+// JSON marshaling trims trailing fraction zeros, so a session touched at
+// :05.000 arrives as "2026-06-29T10:00:05Z" and one touched at :05.5 as
+// "2026-06-29T10:00:05.5Z". A raw string compare INVERTS that pair
+// ('Z' 0x5A sorts above '.'); the parsed-time sort must not.
+func TestSessionsModel_SortSessions_SubSecondSameSecondOrder(t *testing.T) {
+	rpc := &mockSessionsRPC{connected: true}
+	sessions := []types.Session{
+		// deliberately newest-last in input so stable sort cannot luck out
+		{ID: "whole-sec", Name: "whole-sec", LastActivity: "2026-06-29T10:00:05Z"},
+		{ID: "half-sec", Name: "half-sec", LastActivity: "2026-06-29T10:00:05.5Z"},
+	}
+	m := newSessionsModelWithSessions(rpc, sessions)
+
+	if m.sessions[0].ID != "half-sec" {
+		t.Fatalf("same-second order: row 0 = %q, want \"half-sec\" (:05.5 is newer than :05.0) — #173",
+			m.sessions[0].ID)
+	}
+	// Fetch-order luck guard: reversing the input must not change the
+	// result (this is exactly where SliceStable used to keep creation
+	// order as the winner).
+	m2 := newSessionsModelWithSessions(rpc, []types.Session{sessions[1], sessions[0]})
+	if m2.sessions[0].ID != "half-sec" {
+		t.Fatalf("reversed fetch order: row 0 = %q, want \"half-sec\" regardless of fetch order", m2.sessions[0].ID)
+	}
+}
+
+// TestSessionsModel_SortSessions_FixedWidthNanos pins plain sub-second
+// ordering between two distinct fractional stamps inside one second.
+func TestSessionsModel_SortSessions_FixedWidthNanos(t *testing.T) {
+	rpc := &mockSessionsRPC{connected: true}
+	sessions := []types.Session{
+		{ID: "early", Name: "early", LastActivity: "2026-06-29T10:00:05.123456789Z"},
+		{ID: "late", Name: "late", LastActivity: "2026-06-29T10:00:05.987654321Z"},
+	}
+	m := newSessionsModelWithSessions(rpc, sessions)
+	if m.sessions[0].ID != "late" {
+		t.Errorf("row 0 = %q, want \"late\" (sub-second newest first)", m.sessions[0].ID)
+	}
+}
+
+// TestSessionsModel_SortSessions_ExactTieBreak pins the deterministic
+// tie-break the old string compare left to fetch order: identical
+// activity stamps resolve on created_at (newer first), then id ascending.
+func TestSessionsModel_SortSessions_ExactTieBreak(t *testing.T) {
+	rpc := &mockSessionsRPC{connected: true}
+	sessions := []types.Session{
+		{ID: "older-created", Name: "a", LastActivity: "2026-06-29T10:00:05Z", CreatedAt: "2026-06-29T09:00:00Z"},
+		{ID: "newer-created", Name: "b", LastActivity: "2026-06-29T10:00:05Z", CreatedAt: "2026-06-29T09:30:00Z"},
+	}
+	m := newSessionsModelWithSessions(rpc, sessions)
+	if m.sessions[0].ID != "newer-created" {
+		t.Fatalf("activity tie: row 0 = %q, want \"newer-created\" (created_at tie-break)", m.sessions[0].ID)
+	}
+
+	// Full tie (same activity AND same created_at): id ascending decides,
+	// never fetch order.
+	m2 := newSessionsModelWithSessions(rpc, []types.Session{
+		{ID: "z-sess", Name: "z", LastActivity: "2026-06-29T10:00:05Z", CreatedAt: "2026-06-29T09:00:00Z"},
+		{ID: "a-sess", Name: "a", LastActivity: "2026-06-29T10:00:05Z", CreatedAt: "2026-06-29T09:00:00Z"},
+	})
+	if m2.sessions[0].ID != "a-sess" {
+		t.Fatalf("full tie: row 0 = %q, want \"a-sess\" (id-ascending tie-break)", m2.sessions[0].ID)
+	}
+}
+
 func TestSessionsModel_SelectedSession_ReturnsCursorTarget(t *testing.T) {
 	rpc := &mockSessionsRPC{connected: true}
 	sessions := []types.Session{

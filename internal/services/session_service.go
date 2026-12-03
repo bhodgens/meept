@@ -4,7 +4,6 @@ import (
 	"context"
 	"log/slog"
 	"strings"
-	"time"
 
 	"github.com/caimlas/meept/internal/project"
 	"github.com/caimlas/meept/internal/session"
@@ -584,9 +583,13 @@ func (s *SessionService) GetDesignated(ctx context.Context) (int, []DesignatedSe
 		if designation != nil && designation.Status != session.DesignationNone {
 			designatedCount++
 			result = append(result, DesignatedSessionSummary{
-				ID:           sess.ID,
-				Name:         sess.Name,
-				LastActivity: sess.LastActivity.Format(time.RFC3339),
+				ID:   sess.ID,
+				Name: sess.Name,
+				// Fixed-width sub-second stamp (issue #173): consumers
+				// order these strings lexically; second-precision or
+				// zero-trimmed shapes invert same-second order ('Z'
+				// 0x5A sorts above any digit).
+				LastActivity: sess.LastActivity.UTC().Format("2006-01-02T15:04:05.000000000Z07:00"),
 				Designation:  designation,
 			})
 		}
