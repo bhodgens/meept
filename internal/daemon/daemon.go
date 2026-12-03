@@ -437,6 +437,14 @@ func New(cfg *Config) (daemon *Daemon, err error) {
 		// roster. The resolver is injected here so services never imports
 		// internal/employee (that edge cycles through bot and comm/http).
 		diag := services.NewGroupsService(fullCfg, "config/agents")
+		// Issue #183 cross-package reader half: explain/check resolve
+		// through this service on request threads while per-connection
+		// groups.assign/remove mutate the SAME live config under the
+		// handler's mutex. Route the service's table reads through the
+		// handler's lock-held snapshot so the service never observes an
+		// unsynchronized read (services cannot import rpc — the seam is
+		// this injected func value).
+		diag.SetGroupsSectionProvider(groupsHandler.GroupsView)
 		diag.SetEmployeeExplainResolver(newGroupsEmployeeResolver(components.EmployeeManager))
 		groupsHandler.SetDiagnosisService(diag)
 		// Overrides reader seam (agent-groups leaf 07): groups.check

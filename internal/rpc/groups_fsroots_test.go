@@ -137,13 +137,23 @@ func TestGroupsRemoveDeletesOnlyFSRoots(t *testing.T) {
 		t.Fatalf("seed assign: %v", err)
 	}
 	// Remove ONE root: binding untouched, other roots intact.
-	if _, err := h.handleRemove(peerCtx(true), mustParams(t, map[string]any{
+	res, err := h.handleRemove(peerCtx(true), mustParams(t, map[string]any{
 		"agent_id":    "agent-update",
 		"subject":     "agent:coder",
 		"policy_name": "sandboxed",
 		"fs_roots":    []string{"/srv/cache"},
-	})); err != nil {
+	}))
+	if err != nil {
 		t.Fatalf("remove fs_roots: %v", err)
+	}
+	// Honest payload (issue #183): the amendment rides the same boot-
+	// snapshot enforcement as bindings, so the fs_roots lane discloses
+	// effective_at_restart exactly like the binding lanes.
+	if res == nil {
+		t.Fatal("nil result")
+	}
+	if rm, ok := res.(map[string]any); !ok || rm["effective_at_restart"] != true {
+		t.Fatalf("fs_roots remove payload missing effective_at_restart=true: %+v", res)
 	}
 	if got := strings.Join(policyRoots(h, "sandboxed"), ","); got != "/srv/data" {
 		t.Fatalf("after remove, fs_roots = %v, want [/srv/data]", policyRoots(h, "sandboxed"))

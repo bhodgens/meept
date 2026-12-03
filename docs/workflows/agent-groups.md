@@ -375,6 +375,23 @@ exactly two caller kinds:
 An unverifiable caller (no identity, no daemon-descendant peer) is denied.
 Single-user installs with no human admin configured are deny-by-default.
 
+**Staleness and concurrency posture (issue #183)**: `groups.assign` /
+`groups.remove` mutate the LIVE daemon config (bindings, policy upserts,
+`fs_roots` amendments) and persist it through one atomic save. The
+mutation + marshal window is serialized under the handler's mutex
+(copy-then-swap, so readers never observe a half-built table), and the
+report-only readers (`groups.list`, and the diagnosis service behind
+`groups.explain` / `groups.check` via its injected snapshot provider) take
+the same lock-held instant. The ENFORCEMENT resolver, however, is built
+from config copies at boot (`internal/daemon/components.go`) and has no
+reload seam — so a mutation changes what list/explain/check report
+immediately, but gates keep enforcing boot-time bindings until restart.
+The success payloads state this honestly: `effective_at_restart: true`
+plus a note (`existing sessions keep boot-time enforcement until
+restart`). No TUI/GUI surface calls `groups.assign`/`groups.remove` today
+(the CLI `groups` family is report-only), so there is no client success
+line to caveat; any future caller should print the payload's note.
+
 A denied attempt fails with:
 
 ```

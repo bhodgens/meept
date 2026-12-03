@@ -309,6 +309,38 @@ func (h *GroupsHandler) groupsBindings() []groups.Binding {
 	return bindings
 }
 
+// GroupsView returns a consistent snapshot of the live groups table for
+// readers OUTSIDE this package (issue #183 cross-package reader half). The
+// daemon wires it into the diagnosis service (*GroupsService
+// SetGroupsSectionProvider) — services cannot import rpc (pre-existing
+// services -> scheduler -> rpc cycle), so the seam is a plain func value
+// assigned at daemon wiring, the same injection shape as
+// SetEmployeeExplainResolver / SetDiagnosisService.
+//
+// Why a snapshot is required: groups.explain / groups.check resolve
+// THROUGH the service on request, reading cfg.Security.Groups.Policies/
+// .Bindings while a concurrent per-connection assign/remove mutates the
+// same fields under h.mu. h.mu cannot help a reader that never takes it,
+// and the issue's own condition applies (config read elsewhere unlocked =>
+// the handler mutex alone does not fix the race). The snapshot here clones
+// both tables under h.mu, so a reader observes ONE lock-held instant and
+// is immune to the later copy-then-swap writes (the clones own their
+// backing arrays; writers only ever swap whole slices or whole elements
+// under mu — they never mutate a published element's inner array in
+// place, so the one-level clone is a detached instant).
+func (h *GroupsHandler) GroupsView() config.SecurityGroupsConfig {
+	if h == nil || h.cfg == nil {
+		return config.SecurityGroupsConfig{}
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	g := h.cfg.Security.Groups
+	out := g
+	out.Policies = append([]config.GroupsPolicyConfig(nil), g.Policies...)
+	out.Bindings = append([]config.GroupsBindingConfig(nil), g.Bindings...)
+	return out
+}
+
 // handleList returns the policy + binding tables from ONE lock-held
 // instant (M7/D-1: snapshotGroupTables takes h.mu once for both copies —
 // the previous shape locked separately per table, so an assign landing
@@ -644,7 +676,14 @@ func (h *GroupsHandler) handleRemove(ctx context.Context, params json.RawMessage
 			return nil, fmt.Errorf("groups.remove: %w", err)
 		}
 		h.emitAudit(ctx, "groups.remove.fs_roots", subject, fmt.Sprintf("%s:-%v", policyName, req.FSRoots))
-		return map[string]any{"removed": true, "subject": subject, "policy": policyName, "fs_roots_removed": removed}, nil
+		return map[string]any{
+			"removed":              true,
+			"subject":              subject,
+			"policy":               policyName,
+			"fs_roots_removed":     removed,
+			"effective_at_restart": true,
+			"note":                 "existing sessions keep boot-time enforcement until restart",
+		}, nil
 	}
 
 	if err := h.applyPolicyBinding(subject, policyName, nil, req.Scope, false); err != nil {
