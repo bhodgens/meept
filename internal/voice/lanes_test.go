@@ -53,8 +53,12 @@ func TestVoiceLanesZeroConfigByteIdentical(t *testing.T) {
 	if v := laneTexts(got, LaneFiller); !equalTexts(v, []string{"Hold on, let me check."}) {
 		t.Errorf("zero-config filler lane = %v, want the shipped one-line pool", v)
 	}
-	if v := laneTexts(got, LaneGreeting); !equalTexts(v, []string{"Hold on, let me check."}) {
-		t.Errorf("zero-config greeting lane = %v, want filler[0] (the greeting-empty-rules-to-first-filler rule)", v)
+	// Issue #215: the shipped greeting default is non-empty and
+	// collision-free, so the zero-config greeting lane resolves to it —
+	// the greeting-empty-rules-to-filler[0] ladder stays pinned by
+	// TestVoiceLanesGreetingFallsToEmptyWithNoFiller (explicit "" fixture).
+	if v := laneTexts(got, LaneGreeting); !equalTexts(v, []string{config.DefaultVoiceGreeting}) {
+		t.Errorf("zero-config greeting lane = %v, want %q (DefaultVoiceGreeting)", v, config.DefaultVoiceGreeting)
 	}
 	if v := laneTexts(got, LaneSilence); !equalTexts(v, []string{"Are you still there?"}) {
 		t.Errorf("zero-config silence lane = %v, want the silence_prompt scalar (the empty _lines list must keep the scalar binding)", v)
@@ -68,8 +72,10 @@ func TestVoiceLanesZeroConfigByteIdentical(t *testing.T) {
 }
 
 // Greeting empty + no filler lines: lane stays empty (never hardcoded).
+// Fixture-isolated from the issue #215 shipped default: the pin tests
+// the EMPTY-greeting ladder explicitly.
 func TestVoiceLanesGreetingFallsToEmptyWithNoFiller(t *testing.T) {
-	cfg := laneCfg(func(v *config.VoiceConfig) { v.Filler = nil })
+	cfg := laneCfg(func(v *config.VoiceConfig) { v.Filler = nil; v.GreetingLine = "" })
 	got := VoiceLanes(cfg, "")
 	if v := laneTexts(got, LaneGreeting); len(v) != 0 {
 		t.Errorf("greeting lane = %v, want empty when greeting and filler are both unset", v)
@@ -213,6 +219,10 @@ func TestVoiceLanesFarewellPrecedence(t *testing.T) {
 // line per lane; repeats WITHIN a lane collapse.
 func TestVoiceLanesDedupWithinLane(t *testing.T) {
 	cfg := laneCfg(func(v *config.VoiceConfig) {
+		// Issue #215 moved the shipped greeting default off filler[0];
+		// this pin wants "One" riding THREE lanes (greeting, filler,
+		// silence), so the fixture sets the greeting text explicitly.
+		v.GreetingLine = "One"
 		v.Filler = []string{"One", "Two", "One"}
 		v.SilencePromptLines = []string{"One", "One"}
 	})

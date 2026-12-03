@@ -224,7 +224,14 @@ of plan docs/plans/20261113-filler-clips-and-context-warm/ uses it:
   `voice.fragment_clarify_lines` (a non-empty list wins; the ladder is
   employee_leg row list > row scalar > global list > global scalar >
   default, and a list counts as "set" only when non-empty, so unset
-  new keys behave exactly as before). The farewell pool
+  new keys behave exactly as before). The greeting default is
+  `config.DefaultVoiceGreeting` ("Hello, this line is live. How can I
+  help?") and MUST stay free of yes/no/identity vocabulary: the child's
+  echo window records every say's text, and a greeting like "I'm here"
+  made it drop the caller's "Yeah, I'm here." affirmative (issue #215;
+  when the opening lane is armed the child additionally rescues that
+  short affirmative at the echo gate — see `internal/voice/AGENTS.md`).
+  The farewell pool
   `voice.farewell` is new and ships non-empty ("Goodbye!", "Bye!",
   "Talk soon."); per-employee override `employee_leg[].farewell`.
 - **The farewell rule.** When the caller's finished utterance IS a bye

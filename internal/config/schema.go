@@ -5433,6 +5433,13 @@ func DefaultConfig() *Config {
 		},
 		Voice: VoiceConfig{
 			Enabled: false,
+			// Issue #215: the shipped greeting deliberately contains NO
+			// yes/no/identity vocabulary — "I'm here" as the greeting
+			// made the child's echo guard drop the caller's "Yeah, I'm
+			// here." affirmative (the opening branch's most common
+			// input). Keep DefaultVoiceGreeting collision-free if
+			// reworded.
+			GreetingLine: DefaultVoiceGreeting,
 			// Rumble legacy-server defaults: GPU coexistence knobs for an
 			// OPERATOR-run vLLM server (never daemon-spawned) plus the
 			// derived default STT dial URL when stt_provider = "rumble"
@@ -6083,6 +6090,11 @@ type VoiceConfig struct {
 	// GreetingLine is the fact-free line spoken once on call connect.
 	// Empty falls back to Filler[0] (the greeting is filler-class; an
 	// empty filler list plus empty greeting disables the greeting).
+	// The shipped default (DefaultVoiceGreeting) deliberately contains
+	// NO yes/no/identity vocabulary: the child's echo window records
+	// every say frame's text, so a greeting phrased like "I'm here"
+	// makes the guard drop the caller's "Yeah, I'm here." affirmative
+	// (issue #215).
 	GreetingLine string   `json:"greeting"               toml:"greeting"`
 	Filler       []string `json:"filler"                 toml:"filler"`
 	// FillerGraceMs is how long a dispatched turn may run before the
@@ -6692,6 +6704,16 @@ func NormalizeUnapprovedCallerAllowedTools(v *VoiceConfig) {
 		v.UnapprovedCallerAllowedTools = DefaultUnapprovedCallerAllowedTools()
 	}
 }
+
+// DefaultVoiceGreeting is the [voice] greeting default (issue #215).
+// It is deliberately free of yes/no/identity vocabulary: the child's
+// echo window records every say frame's text, so an affirmative-shaped
+// greeting ("Hello, I'm here. What can I do for you?") made the guard
+// fuzzy-match and drop the caller's "Yeah, I'm here." — the exact input
+// the opening branch (plan 20261130-voice-opening-prewarm) waits for.
+// Pinned by TestDefaultVoiceGreetingCollisionFree; keep the reword rule
+// if this line ever changes.
+const DefaultVoiceGreeting = "Hello, this line is live. How can I help?"
 
 // DefaultVoiceExemptPhrases is the [voice] exempt_phrases default set
 // (voice-peragent leaf 01): the short-final gate never drops a stripped
