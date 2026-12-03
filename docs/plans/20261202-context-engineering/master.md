@@ -499,7 +499,7 @@ Passed to every implementation agent verbatim:
 | 00T-e2e-suite | VALIDATED | 1 | 02a1eac21: 14 files, 27 F-row tests; RED witnessed (compile proof via stub-neutralization); rig fixes by orchestrator (FlushInterval, token-signature poll, kv_tier RegisterConfig) |
 | 01-instrumentation | COMPLETE | 1 | branches: 66ade4d6e (01-01) + db71c2139 (01-02); F1/F2 GREEN |
 | 02-append-only | COMPLETE | 3 | fcb557581 (02-01+02-02 combined, wire-then-land) + d1490704d (02-03); F3-F5 pins green; orchestrator fixes: hook tail-append under frozen mode (masked-tail slice correctness), deadcode probe removals |
-| 03-digest-masking | PENDING | 0 | |
+| 03-digest-masking | COMPLETE | 3 | c4da9de24 (03-01+03-02 combined) + abc8e8366 (03-03); F6/F7/F8 pins green; held-policy wire-then-land pattern reused |
 | 04-progressive | PENDING | 0 | |
 | 05-selection | PENDING | 0 | |
 | 06-kv-tier | PENDING | 0 | |
