@@ -137,10 +137,18 @@ func TestStreamSaySequence(t *testing.T) {
 		t.Fatalf("got %d say frames, want >= 2 streamed says", len(says))
 	}
 	// The completion path owns last=true and emits it as its OWN frame,
-	// after the streamed says. Waiting for the say COUNT races that frame
-	// (the final can land a beat later); wait for the final flag itself.
-	waitFor(t, 2*time.Second, "the completion path's final say", func() bool {
-		return finalFlags(frames) >= 1
+	// after the streamed says. Both the final flag AND the full text can
+	// lag the streamed count (the zero-delay tail delta bursts with the
+	// completion), so wait for the concatenated spoken text to match the
+	// reply before asserting anything derived from the captured set.
+	waitFor(t, 2*time.Second, "the full reply concatenated from the says", func() bool {
+		var spoken []string
+		for _, f := range frames.says() {
+			if strings.TrimSpace(f.Text) != "" {
+				spoken = append(spoken, f.Text)
+			}
+		}
+		return normalizeWords(strings.Join(spoken, " ")) == normalizeWords(reply)
 	})
 	if got := finalFlags(frames); got != 1 {
 		t.Errorf("say frames with last=true = %d, want exactly 1", got)
