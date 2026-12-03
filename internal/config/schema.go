@@ -2498,6 +2498,14 @@ type AgentConfig struct {
 	// false (docs/agents/opt-in-defaults.md) — flag-off is byte-identical
 	// legacy truncation. See ToolDigestConfig.
 	ToolDigest ToolDigestConfig `json:"tool_digest" toml:"tool_digest"`
+	// PromptMasking gates break-even observation masking (plan
+	// 20261202-context-engineering contract C4, leaf 03-02): at masked-
+	// cadence steps older tool observations are rewritten to a one-line
+	// placeholder in the resend view when the break-even rule passes.
+	// Opt-in, default false (docs/agents/opt-in-defaults.md) — flag-off
+	// never calls Decide and the resend bytes are untouched. See
+	// PromptMaskingConfig.
+	PromptMasking PromptMaskingConfig `json:"prompt_masking" toml:"prompt_masking"`
 	// Reflection holds auto-fix reflection loop settings
 	Reflection AgentReflectionConfig `json:"reflection" toml:"reflection"`
 	// Lint holds linting and test runner settings
@@ -2857,6 +2865,37 @@ type ToolDigestConfig struct {
 	// VerbatimMaxChars bounds the paper verbatim rule: outputs at or under
 	// this many chars are kept verbatim, never digested; default 300.
 	VerbatimMaxChars int `json:"verbatim_max_chars" toml:"verbatim_max_chars"`
+}
+
+// PromptMaskingConfig configures break-even observation masking (plan
+// 20261202-context-engineering contract C4, leaf 03-02). Opt-in: Enabled
+// defaults false (docs/agents/opt-in-defaults.md) and the flag-off path
+// never calls Decide — the resend view stays byte-identical. Defaults for
+// the numeric fields match the C4 policy defaults (llm.MaskingPolicyConfig
+// doc comment); zero-valued numeric fields resolve through
+// PromptMaskingAgentConfig.Normalized at the loop.
+type PromptMaskingConfig struct {
+	// Enabled turns the masking cadence on.
+	Enabled bool `json:"enabled" toml:"enabled"`
+	// KeepRecent is K: the newest K tool observations are never masked.
+	// Default 8.
+	KeepRecent int `json:"keep_recent" toml:"keep_recent"`
+	// CadenceMultiplier is K'/K: the masking check fires at steps where
+	// step mod (CadenceMultiplier*KeepRecent) == 0. Default 2.
+	CadenceMultiplier int `json:"cadence_multiplier" toml:"cadence_multiplier"`
+	// CachePriceRatio is c: cached-input price as a fraction of full
+	// input price. Default 0.1. A per-model cache_price_ratio override
+	// (models.json5) wins when > 0.
+	CachePriceRatio float64 `json:"cache_price_ratio" toml:"cache_price_ratio"`
+	// BreakEven gates the mask on the break-even rule R*c*B > (1-c)*S.
+	// Default true. false skips the rule (the floor still applies).
+	BreakEven bool `json:"break_even" toml:"break_even"`
+	// MinSavingsFloorTokens is the minimum B (tokens removed) a mask
+	// event must clear. Default 20000.
+	MinSavingsFloorTokens int `json:"min_savings_floor_tokens" toml:"min_savings_floor_tokens"`
+	// StaticRemainingCalls is the R estimate (REMAINING CALLS, never
+	// tokens) used when the budget tracker is absent. Default 4.
+	StaticRemainingCalls int `json:"static_remaining_calls" toml:"static_remaining_calls"`
 }
 
 // AppendOnlyPromptConfig configures the append-only turn prompt (plan
@@ -4952,6 +4991,20 @@ func DefaultConfig() *Config {
 				Enabled:          false,
 				ThresholdTokens:  3000,
 				VerbatimMaxChars: 300,
+			},
+			PromptMasking: PromptMaskingConfig{
+				// Break-even observation masking (20261202-context-
+				// engineering leaf 03-02): opt-in, default false
+				// (docs/agents/opt-in-defaults.md); flag-off never calls
+				// Decide. Numeric defaults mirror the C4 policy
+				// (Normalized applies them at the loop).
+				Enabled:               false,
+				KeepRecent:            8,
+				CadenceMultiplier:     2,
+				CachePriceRatio:       0.1,
+				BreakEven:             true,
+				MinSavingsFloorTokens: 20000,
+				StaticRemainingCalls:  4,
 			},
 		},
 		Security: SecurityConfig{

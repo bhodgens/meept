@@ -2535,6 +2535,10 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 	// construction-time wiring; the SetToolDigestConfig call below catches
 	// post-construction config reloads.
 	agentOpts = append(agentOpts, agent.WithToolDigestConfig(cfg.Agent.ToolDigest))
+	// Break-even observation masking (20261202-context-engineering C4,
+	// leaf 03-02): construction-time wiring; the SetPromptMaskingConfig
+	// call below catches post-construction config reloads.
+	agentOpts = append(agentOpts, agent.WithPromptMaskingConfig(cfg.Agent.PromptMasking))
 	if c.SecurityChecker != nil {
 		agentOpts = append(agentOpts, agent.WithSecurityChecker(c.SecurityChecker))
 	}
@@ -2883,6 +2887,12 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 	// WithAppendOnlyPromptConfig option above already carried it at
 	// construction — this catches post-construction config reloads).
 	c.AgentLoop.SetAppendOnlyPromptConfig(cfg.Agent.AppendOnlyPrompt)
+	// Break-even observation masking (20261202-context-engineering C4,
+	// leaf 03-02): same wiring shape — the WithPromptMaskingConfig option
+	// above already carried it at construction; this catches
+	// post-construction config reloads. Opt-in; flag-off keeps the pass
+	// inert (Decide is never called).
+	c.AgentLoop.SetPromptMaskingConfig(cfg.Agent.PromptMasking)
 
 	// Wire shadow hot-swap callback so that successful adapter activations
 	// propagate the baked model ref into the agent loop's modelOverride.

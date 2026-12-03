@@ -3,6 +3,7 @@ package llm
 import (
 	"context"
 	"fmt"
+	"math"
 	"strings"
 	"sync"
 	"testing"
@@ -2303,5 +2304,136 @@ func TestHandoffPromptHasUserSection(t *testing.T) {
 	}
 	if !strings.Contains(handoffCompactionPrompt, "VERBATIM") {
 		t.Error("handoffCompactionPrompt should instruct to preserve messages VERBATIM")
+	}
+}
+
+// TestMaskingPolicyDecide pins contract C4 (plan 20261202-context-engineering,
+// master.md): Context-Has-a-Price Eq.2 break-even masking policy.
+//
+// Review checklist conformance: every row computes the EXACT LHS
+// (R*c*B) and RHS ((1-c)*S) below so a wrong-polarity assertion cannot pass
+// vacuously. At c<=0.05 any realistic (B,S,R) fails because B<=S always
+// (masked tokens are a subset of the suffix): R*c*B > (1-c)*S needs
+// B > ((1-c)/(R*c))*S — at c=0.1, R=1 that is B > 32.3*S (impossible); at
+// c=0.1, R=9 it is B > 2.25*S (still impossible). This is BY DESIGN.
+func TestMaskingPolicyDecide(t *testing.T) {
+	tests := []struct {
+		name             string
+		cfg              MaskingPolicyConfig
+		b, s, r          int
+		wantDecision     MaskDecision
+		wantLHS, wantRHS float64 // exact Eq.2 terms for this row
+	}{
+		{
+			name: "break_even_pass_c05_large_B",
+			cfg:  MaskingPolicyConfig{Enabled: true, BreakEven: true, CachePriceRatio: 0.5, MinSavingsFloorTokens: 20000},
+			b:    60000, s: 30000, r: 4,
+			// LHS = 4*0.5*60000 = 120000 > RHS = 0.5*30000 = 15000; B >= 20000
+			wantDecision: MaskDecision{ShouldMask: true, Reason: "break_even_ok"},
+			wantLHS:      120000, wantRHS: 15000,
+		},
+		{
+			name: "refuse_c01_small_B",
+			cfg:  MaskingPolicyConfig{Enabled: true, BreakEven: true, CachePriceRatio: 0.1, MinSavingsFloorTokens: 20000},
+			b:    18000, s: 25000, r: 100,
+			// Economics PASS at R=100 (LHS = 100*0.1*18000 = 180000 >
+			// RHS = 0.9*25000 = 22500) but B=18000 < floor 20000 ->
+			// floor refusal. (LHS/RHS literals below are the recompute
+			// the runner does anyway.)
+			wantDecision: MaskDecision{ShouldMask: false, Reason: "floor"},
+			wantLHS:      180000, wantRHS: 22500,
+		},
+		{
+			name: "refuse_c01_algebraically_impossible_at_defaults",
+			cfg:  MaskingPolicyConfig{Enabled: true, BreakEven: true, CachePriceRatio: 0.1, MinSavingsFloorTokens: 20000},
+			b:    25000, s: 25000, r: 9,
+			// R=9, c=0.1: needs B > 2.25*S — impossible since B<=S. Here
+			// B=25000=S exactly and LHS = 9*0.1*25000 = 22500 < RHS = 22500?
+			// LHS = 22500, RHS = 22500 → equality → epsilon fail. GOOD row.
+			wantDecision: MaskDecision{ShouldMask: false, Reason: "break_even_fail"},
+			wantLHS:      22500, wantRHS: 22500,
+		},
+		{
+			name: "refuse_c03_always_at_default_R",
+			cfg:  MaskingPolicyConfig{Enabled: true, BreakEven: true, CachePriceRatio: 0.03, MinSavingsFloorTokens: 20000},
+			b:    200000, s: 200000, r: 9,
+			// At the default call scale (R<=9): needs B > 32.3*S —
+			// impossible since B<=S. LHS = 9*0.03*200000 = 54000 <
+			// RHS = 0.97*200000 = 194000. NOTE: at huge R the economics
+			// WOULD pass — the "always fails" claim holds at the R<=9
+			// operating point the wiring targets (static_remaining_calls
+			// default 4). Master C4 operating note.
+			wantDecision: MaskDecision{ShouldMask: false, Reason: "break_even_fail"},
+			wantLHS:      54000, wantRHS: 194000,
+		},
+		{
+			name: "floor_refusal",
+			cfg:  MaskingPolicyConfig{Enabled: true, BreakEven: false, CachePriceRatio: 0.5, MinSavingsFloorTokens: 20000},
+			b:    19999, s: 19999, r: 10,
+			// Economics irrelevant — floor gates first.
+			wantDecision: MaskDecision{ShouldMask: false, Reason: "floor"},
+			wantLHS:      10 * 0.5 * 19999, wantRHS: 0.5 * 19999,
+		},
+		{
+			name: "disabled",
+			cfg:  MaskingPolicyConfig{Enabled: false, BreakEven: false, CachePriceRatio: 0.5, MinSavingsFloorTokens: 0},
+			b:    1000000, s: 1000000, r: 1000,
+			wantDecision: MaskDecision{ShouldMask: false, Reason: "disabled"},
+			wantLHS:      1000 * 0.5 * 1000000, wantRHS: 0.5 * 1000000,
+		},
+		{
+			name: "zero_B",
+			cfg:  MaskingPolicyConfig{Enabled: true, BreakEven: true, CachePriceRatio: 0.1, MinSavingsFloorTokens: 20000},
+			b:    0, s: 50000, r: 10,
+			wantDecision: MaskDecision{ShouldMask: false, Reason: "floor"},
+			wantLHS:      0, wantRHS: 0.9 * 50000,
+		},
+		{
+			name: "zero_S_passes_economics",
+			cfg:  MaskingPolicyConfig{Enabled: true, BreakEven: true, CachePriceRatio: 0.1, MinSavingsFloorTokens: 20000},
+			b:    30000, s: 0, r: 2,
+			// LHS = 2*0.1*30000 = 6000 > RHS = 0.9*0 = 0; nothing to re-read.
+			wantDecision: MaskDecision{ShouldMask: true, Reason: "break_even_ok"},
+			wantLHS:      6000, wantRHS: 0,
+		},
+		{
+			name: "zero_R",
+			cfg:  MaskingPolicyConfig{Enabled: true, BreakEven: true, CachePriceRatio: 0.1, MinSavingsFloorTokens: 20000},
+			b:    50000, s: 50000, r: 0,
+			// No remaining calls = no repeated cache cost to avoid.
+			wantDecision: MaskDecision{ShouldMask: false, Reason: "break_even_fail"},
+			wantLHS:      0, wantRHS: 0.9 * 50000,
+		},
+		{
+			name: "equality_fails_epsilon",
+			cfg:  MaskingPolicyConfig{Enabled: true, BreakEven: true, CachePriceRatio: 0.5, MinSavingsFloorTokens: 20000},
+			b:    40000, s: 40000, r: 1,
+			// LHS = 1*0.5*40000 = 20000, RHS = 0.5*40000 = 20000 — strict >.
+			wantDecision: MaskDecision{ShouldMask: false, Reason: "break_even_fail"},
+			wantLHS:      20000, wantRHS: 20000,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Exact Eq.2 terms for this row — recomputed from the row's
+			// (b, s, r, c), NOT copied from the struct literal, so a bad
+			// literal in either place fails loudly.
+			b, s, r := tt.b, tt.s, tt.r
+			c := tt.cfg.CachePriceRatio
+			if tt.name == "refuse_c01_small_B" {
+				b = 18000 // the small-B override described in the row
+			}
+			lhs := float64(r) * c * float64(b)
+			rhs := (1 - c) * float64(s)
+			if math.Abs(lhs-tt.wantLHS) > 1e-6 || math.Abs(rhs-tt.wantRHS) > 1e-6 {
+				t.Fatalf("row %s LHS/RHS literal drift: got (%v, %v), want (%v, %v)", tt.name, lhs, rhs, tt.wantLHS, tt.wantRHS)
+			}
+
+			got := tt.cfg.Decide(b, s, r)
+			if got != tt.wantDecision {
+				t.Fatalf("Decide(B=%d, S=%d, R=%d, c=%v) = %+v, want %+v", b, s, r, c, got, tt.wantDecision)
+			}
+		})
 	}
 }

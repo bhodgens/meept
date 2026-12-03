@@ -117,6 +117,12 @@ type ModelDef struct {
 	// no provider-level option: the value maps straight through from
 	// ModelDef.
 	ToolExposure string `json:"tool_exposure,omitempty"`
+	// CachePriceRatio is the per-model cached-input price as a fraction
+	// of full input price (contract C4, leaf 03-02 break-even masking).
+	// Optional: 0 (the zero value) means NO override — the loop then
+	// uses the global [agent.prompt_masking] cache_price_ratio (default
+	// 0.1). Values > 0 win over the global config at loop resolution.
+	CachePriceRatio float64 `json:"cache_price_ratio,omitempty"`
 	// DataPosture is the per-model data-posture label (Contract C4,
 	// sovereign-router-parity leaf 05): "private" (no-training, cleared
 	// for sensitive turns), "public_only" (provider may train — sensitive
@@ -802,6 +808,7 @@ func modelConfigFrom(providerID, mapKey string, provider ProviderConfig, modelDe
 		Timeout:          time.Duration(opts.Timeout) * time.Second,
 		MaxConcurrency:   modelDef.MaxConcurrency,
 		TransientRetries: modelDef.TransientRetries,
+		CachePriceRatio:  modelDef.CachePriceRatio,
 		ProviderAPI:      provider.API,
 		GenerationAPI:    modelDef.API,
 		Workflow:         workflow,
