@@ -197,6 +197,11 @@ type KeysFrame struct {
 	// clamps to 0 (the store's own zero-value defaults then apply).
 	ClipSweepMaxKeyed int `json:"clip_sweep_max_keyed,omitempty"`
 	ClipSweepTTLMin   int `json:"clip_sweep_ttl_min,omitempty"`
+	// OpeningArmed (issue #215, ADDITIVE + OMITEMPTY, mirrors keysWire
+	// BYTE-EXACT): true = the call runs the opening-branch lane, so the
+	// pipeline exempts the greeting (first scripted say) from the echo
+	// window. Absent on a live line = false = today's bytes exactly.
+	OpeningArmed bool `json:"opening_armed,omitempty"`
 }
 
 // Redacted is what String prints instead of key material.
@@ -346,6 +351,9 @@ func (p *pipeline) applyKeys(k KeysFrame) {
 	// guard as turnConfirm; applied before any transcript can arrive.
 	// Leaf 01 reads this field on the barge-in-final dispatch path.
 	p.callerHotMs = k.CallerHotMs
+	// Opening-branch greeting rescue (issue #215): absent-on-wire =
+	// false = the pre-change window byte-identically.
+	p.openingArmed = k.OpeningArmed
 	// Deepgram authoritative endpoint (F4): the opt-in knob that enables
 	// fast-dispatch of the accumulated finals when Endpoint arrives. 0
 	// (absent on an old daemon's wire) keeps the fixed-timer path.

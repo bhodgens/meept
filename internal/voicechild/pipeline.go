@@ -472,6 +472,18 @@ type pipeline struct {
 	// to re-open — do not delete it to "fix" phantom barge-in again; see
 	// the file header of echo_window.go for the full contract.
 	echoWin echoWindow
+	// openingArmed (playMu, issue #215): the keys-line selector — true
+	// = this call runs the opening-branch lane (voice.opening enabled
+	// for the employee, daemon-resolved). Gates the greeting echo
+	// exemption below; absent-on-wire = false = today's bytes exactly.
+	openingArmed bool
+	// firstSayText (playMu, issue #215): the Text of the FIRST non-empty
+	// say frame of this call — the greeting (the talk loop speaks it on
+	// connect before any reply can exist; C1 greeting-before-prompt
+	// order, TestTalkLoopGreetingAndFiller). Used ONLY as the exclusion
+	// key for the openingArmed echo exemption; an empty value never
+	// excludes anything.
+	firstSayText string
 
 	// ---- filler-clip cache (plan 20261113-filler-clips leaf 03) ----
 	// clipStore is the content-addressed PCM cache (Contract C2), shared
@@ -1535,7 +1547,15 @@ func (p *pipeline) consumeTranscripts(trans <-chan Transcript) {
 			// short-tail policy; this layer only needs to stop the
 			// unbounded self-answer loop.
 			p.playMu.Lock()
-			echoDrop := p.echoWin.matches(trimmed)
+			// Issue #215 greeting rescue: when the opening lane is armed
+			// (keys selector), a SHORT final (provenance skeleton <= 2
+			// content tokens — the yeah/here/speaking class) whose echo
+			// match is supported ONLY by the greeting itself is the
+			// caller answering the greeting's own wording, NOT an agent
+			// sentence replay — dispatch instead of dropping. Greeting-
+			// off / lane-off calls take matches() exactly as before
+			// (byte-identical).
+			echoDrop := p.echoDropLocked(trimmed)
 			p.playMu.Unlock()
 			if echoDrop {
 				p.logger.Info("voicechild: echo final dropped",
@@ -1998,6 +2018,10 @@ func (p *pipeline) enqueueSay(frame voiceframe.Frame) error {
 	// text the mic's echo will fuzzy-match when whisper re-hears it. Pure
 	// string bookkeeping, no I/O (playMu-safe).
 	p.echoWin.add(frame.Text)
+	// Issue #215: track the call's greeting (first non-empty say) so the
+	// openingArmed echo rescue can attribute a short affirmative's match
+	// to it. Same playMu, pure bookkeeping.
+	p.noteFirstSayLocked(frame.Text)
 	p.sayQueue = append(p.sayQueue, queuedSay{frame: frame, gen: p.playGen})
 	workerUp := p.playWorkerUp
 	if !workerUp {
@@ -2021,6 +2045,72 @@ func (p *pipeline) enqueueSay(frame voiceframe.Frame) error {
 		p.tryLaunchPrefetch()
 	}
 	return nil
+}
+
+// echoDropLocked is the issue #215-aware echo decision for one FINAL:
+// true = drop it as agent echo. Byte-identical to echoWin.matches while
+// the opening lane is off (the keys selector absent = false — every
+// pre-tree line). When armed, ONE exemption applies: a SHORT final (its
+// provenance skeleton carries at most echoRescueMaxContentTokens content
+// tokens: the "yeah here" / "speaking" answer class the opening branch
+// waits for) whose echo match is supported ONLY by the call's own
+// greeting line is the caller REUSING the greeting's words to answer —
+// human speech, not a replayed agent sentence (a real echo of a longer
+// answer keeps >= 3 content tokens of provenance and never qualifies).
+// The exemption is match-attribution-only: the greeting entry STAYS in
+// the window, so the greeting's own verbatim echo still drops on every
+// non-short final — the self-answer loop stays closed (BARGE-IN
+// CONTRACT untouched). Caller holds playMu; pure bookkeeping, no I/O.
+func (p *pipeline) echoDropLocked(trimmed string) bool {
+	if !p.openingArmed || p.firstSayText == "" {
+		return p.echoWin.matches(trimmed)
+	}
+	if p.echoWin.matchesIgnoring(trimmed, p.firstSayText) {
+		return true // a NON-greeting entry supports the match: normal drop
+	}
+	if !p.echoWin.matches(trimmed) {
+		return false // nothing in the window matches: human speech
+	}
+	// Only the greeting supports the match. Rescue the answer class
+	// (<= 2 provenance tokens: "yeah here"); a longer final that echoes
+	// the greeting verbatim ("hello here what can") is still self-speech
+	// noise and drops — the self-answer posture holds.
+	return echoRescueContentTokens(trimmed) > echoRescueMaxContentTokens
+}
+
+// echoRescueMaxContentTokens bounds the issue #215 greeting rescue: a
+// final whose provenance skeleton carries at most this many content
+// tokens is the yes/here answer class the opening branch waits for.
+// echoMinContentTokens (2) is the provenance floor below which a final
+// never echo-drops anyway, so the rescue band is exactly {2} here —
+// "yeah here" qualifies, a full-greeting echo ("hello here what") does
+// not.
+const echoRescueMaxContentTokens = 2
+
+// echoRescueContentTokens counts the provenance skeleton tokens of a
+// final (the same provenanceQuery extraction the window matches on).
+// "" skeleton = 0 (below the provenance floor — it never echo-drops).
+func echoRescueContentTokens(trimmed string) int {
+	q := provenanceQuery(trimmed)
+	if q == "" {
+		return 0
+	}
+	return len(strings.Fields(q))
+}
+
+// enqueueSay (issue #215 tracking): remember the first non-empty say
+// frame's text as the call's greeting. The talk loop always greets on
+// connect before any reply exists (C1 order, TestTalkLoopGreetingAnd-
+// Filler), so say #1 IS the greeting whenever one is spoken; a call
+// with no greeting never sets it (firstSayText stays "", the exemption
+// inert). Pure string bookkeeping under playMu.
+func (p *pipeline) noteFirstSayLocked(text string) {
+	if p.firstSayText != "" {
+		return
+	}
+	if norm := strings.ToLower(strings.TrimSpace(text)); norm != "" {
+		p.firstSayText = norm
+	}
 }
 
 // synthResult is what a synthJob delivers when the provider's Speak call
