@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -237,5 +238,82 @@ func TestBuildFullArtifactContextBudgetedMultiSection(t *testing.T) {
 	tk := newDocBudgetTokenizer("")
 	if got := tk.CountTokens(section); got > budget {
 		t.Fatalf("combined section = %d tokens; want <= %d", got, budget)
+	}
+}
+
+// TestToolDigestDeterministic pins leaf 03-03 (plan
+// 20261202-context-engineering): the digest is a pure function of content —
+// same input -> same digest across repeated runs (no timestamps, no
+// durations, no map iteration order); under-300-char content passes through
+// verbatim; classified lines survive head/tail elision.
+func TestToolDigestDeterministic(t *testing.T) {
+	// Build an oversized deterministic content blob: definitions, grep -n
+	// hits, PASS/FAIL outcomes, filler lines. No clock/rand anywhere.
+	var b strings.Builder
+	for i := 0; i < 80; i++ {
+		fmt.Fprintf(&b, "func ceDigestFn%02d(arg string) string {\n\treturn \"filler line %03d with padding padding padding\"\n}\n", i, i)
+		b.WriteString("internal/tool_digest.go:42:ceDigestHit-marker-line\n")
+		if i%2 == 0 {
+			b.WriteString("--- PASS: TestCeDigestProbe\n")
+		} else {
+			b.WriteString("--- FAIL: TestCeDigestProbe\n")
+		}
+		b.WriteString("ok  \tgithub.com/caimlas/meept/internal/agent\t0.0s\n")
+		b.WriteString("\n\n\n") // consecutive blanks to dedup
+	}
+	content := b.String()
+	if len(content) <= 300 {
+		t.Fatalf("fixture too small (%d chars); must exceed the verbatim rule", len(content))
+	}
+
+	first := DigestToolOutput(content)
+	// The ~1800-char cap is a SOFT target (~600 tokens at 3 chars/token):
+	// the final degradation path is head(1400) + tail(400) + one
+	// "...[elided]..." marker line (~16 bytes) + newlines, so the exact
+	// worst-case ceiling is the degraded head/tail render, never the
+	// classified-sections shape. Pin against the degraded bound.
+	if len(first) > digestHeadChars+digestTailChars+len("\n...[elided]...\n")+1 {
+		t.Fatalf("digest = %d chars, past the degraded head+tail bound", len(first))
+	}
+	for run := 0; run < 10; run++ {
+		if got := DigestToolOutput(content); got != first {
+			t.Fatalf("digest run %d differs from run 0 — digest is not a pure function of content", run)
+		}
+	}
+
+	// Classified lines survive: definitions, grep hits, outcomes all appear.
+	for _, want := range []string{"func ceDigestFn00(", "internal/tool_digest.go:42:ceDigestHit-marker-line", "--- PASS: TestCeDigestProbe", "--- FAIL: TestCeDigestProbe"} {
+		if !strings.Contains(first, want) {
+			t.Errorf("digest missing classified line %q", want)
+		}
+	}
+	if strings.Contains(first, "\n\n\n") {
+		t.Errorf("digest carries consecutive blank lines (dedup failed)")
+	}
+
+	// Under-300-char passthrough: the paper verbatim rule, byte-identical.
+	small := "short output line one\nline two\n"
+	if got := DigestToolOutput(small); got != small {
+		t.Fatalf("under-300-char content must pass through verbatim; got %q", got)
+	}
+	if ShouldDigestToolOutput(small, 3000) {
+		t.Errorf("small output must not be selected for digesting")
+	}
+
+	// Threshold gate: over 3000 tokens (9000 chars) selects; under does not.
+	if !ShouldDigestToolOutput(content, 3000) && len(content) > 9000 {
+		t.Errorf("oversized content must be selected for digesting (len=%d)", len(content))
+	}
+
+	// Digest-on-selection determinism through the render seam.
+	ptr := fmt.Sprintf("[Output spilled to /tmp/spill/x/abc.txt — re-read with the file tool if needed (42 tokens)]")
+	r1 := RenderDigestWithPointer(first, ptr)
+	for run := 0; run < 10; run++ {
+		if got := RenderDigestWithPointer(DigestToolOutput(content), ptr); got != r1 {
+			t.Fatalf("rendered digest+pointer run %d differs from run 0", run)
+		}
+	}
+	if !strings.HasSuffix(r1, ptr) {
+		t.Errorf("pointer line must terminate the fence content (digest \\n pointer)")
 	}
 }

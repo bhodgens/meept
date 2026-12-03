@@ -2531,6 +2531,10 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 	// config copy via WithAgentConfig merge — per-session clones inherit
 	// it through WithAgentConfig in ConfigSnapshot.
 	agentOpts = append(agentOpts, agent.WithAppendOnlyPromptConfig(cfg.Agent.AppendOnlyPrompt))
+	// Tool digest-at-entry (20261202-context-engineering leaf 03-03):
+	// construction-time wiring; the SetToolDigestConfig call below catches
+	// post-construction config reloads.
+	agentOpts = append(agentOpts, agent.WithToolDigestConfig(cfg.Agent.ToolDigest))
 	if c.SecurityChecker != nil {
 		agentOpts = append(agentOpts, agent.WithSecurityChecker(c.SecurityChecker))
 	}
@@ -2867,6 +2871,13 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 	c.AgentLoop.SetSchemaModeConfig(cfg.Agent.Tools)
 	applyGBNFConstrainedFromConfig(cfg.Agent.Tools)
 	c.AgentLoop.SetCompactionConfig(cfg.Compaction)
+	// Digest-at-entry + spill recall (20261202-context-engineering leaf
+	// 03-03): [agent.tool_digest] config plus a SpillService handle for the
+	// loop (built here, sharing the daemon's MEEPT_HOME resolution — the
+	// same service the shell tool's spill writer family uses). Opt-in;
+	// flag-off leaves the legacy truncation path untouched.
+	c.AgentLoop.SetToolDigestConfig(cfg.Agent.ToolDigest)
+	c.AgentLoop.SetToolDigestService(llm.NewSpillService(""))
 	// Append-only turn prompt (20261202-context-engineering C3): same
 	// wiring shape as SetCompactionConfig (idempotent merge; the
 	// WithAppendOnlyPromptConfig option above already carried it at
