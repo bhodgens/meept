@@ -2437,3 +2437,163 @@ func TestMaskingPolicyDecide(t *testing.T) {
 		})
 	}
 }
+
+// TestProgressiveReplaceDiscard (C6 pin, branch 04 leaf 02): two rapid
+// snapshots while a job runs => only the NEWEST result survives; the
+// superseded in-flight result is discarded when it lands. Also pins:
+// TryCollect non-blocking, delivers exactly once, nil afterwards; nil
+// store/nil chatter/disabled config construct nil (typed-nil rule).
+func TestProgressiveReplaceDiscard(t *testing.T) {
+	// Disabled config => nil compactor (no lane).
+	if got := NewProgressiveCompactor(ProgressiveConfig{Enabled: false}, nil, nil, nil); got != nil {
+		t.Fatal("disabled config must construct nil")
+	}
+	// Enabled config with nil store/nil chatter => nil (typed-nil rule:
+	// the guard is on the concrete pointer, never boxed).
+	if got := NewProgressiveCompactor(DefaultProgressiveConfig(), nil, nil, nil); got != nil {
+		t.Fatal("nil store must construct nil")
+	}
+
+	release := make(chan struct{})
+	slow := &gatedChatter{release: release, responses: []string{"slow-stale-summary"}}
+	fake := &fakeSegmentStore{msgs: []SegmentMessage{{ID: 1, Role: "user", Content: "u1"}, {ID: 2, Role: "assistant", Content: "a1"}}}
+
+	cfg := DefaultProgressiveConfig()
+	cfg.Enabled = true
+	p := NewProgressiveCompactor(cfg, fake, slow, nil)
+	if p == nil {
+		t.Fatal("enabled config with real deps must construct non-nil")
+	}
+
+	// First snapshot: job starts and blocks inside the summarizer call.
+	snap1 := SegmentSnapshot{SessionID: "s", FromMsgID: 1, ToMsgID: 2}
+	p.StartSegment(snap1)
+
+	// Wait until the slow chatter is inside its call, then fire a SECOND
+	// snapshot (bumps the generation; job 1's result must replace-discard).
+	waitForChatter(t, slow)
+	snap2 := SegmentSnapshot{SessionID: "s", FromMsgID: 1, ToMsgID: 3}
+	p.StartSegment(snap2)
+
+	// TryCollect is non-blocking: while nothing is READY it returns nil
+	// immediately (no foreground wait — F10 seam).
+	deadline := time.Now().Add(50 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		if p.TryCollect() != nil {
+			t.Fatal("TryCollect returned a block while every job was in flight")
+		}
+		time.Sleep(1 * time.Millisecond)
+	}
+
+	// Release job 1: both jobs unblock; job 1's result lands but must be
+	// DISCARDED (generation moved). Job 2 (snap2) stores the fresh one.
+	close(release)
+
+	// The eventual READY block must summarize snap2's range (to=3), never
+	// snap1's, and must be delivered EXACTLY ONCE.
+	var got *ReadyBlock
+	deadline = time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if b := p.TryCollect(); b != nil {
+			got = b
+			break
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	if got == nil {
+		t.Fatal("no READY block landed within 5s: the second job never ran")
+	}
+	if got.Snapshot.ToMsgID != 3 {
+		t.Fatalf("replace-discard failed: collected the STALE job's range (to=%d), want the newest (to=3)", got.Snapshot.ToMsgID)
+	}
+	if got.Summary != "fresh-summary" {
+		t.Fatalf("collected summary %q, want the fresh job's", got.Summary)
+	}
+	if again := p.TryCollect(); again != nil {
+		t.Fatal("TryCollect delivered the same block twice: must be exactly-once")
+	}
+	if !fake.rangedCalls(1, 3) {
+		t.Fatal("the newest snapshot's range was never read from the store")
+	}
+}
+
+// gatedChatter blocks EVERY Chat call on release (per-call gate: both the
+// stale job and the fresh job are genuinely in flight until close), then
+// answers per-call from responses.
+type gatedChatter struct {
+	mu        sync.Mutex
+	release   chan struct{}
+	responses []string
+	calls     int
+}
+
+func (g *gatedChatter) Chat(_ context.Context, _ []ChatMessage, _ ...ChatOption) (*Response, error) {
+	g.mu.Lock()
+	g.calls++
+	call := g.calls
+	g.mu.Unlock()
+	<-g.release
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	resp := "fresh-summary"
+	if call-1 < len(g.responses) {
+		resp = g.responses[call-1]
+	}
+	return &Response{Content: resp}, nil
+}
+
+func (g *gatedChatter) ChatWithProgress(ctx context.Context, msgs []ChatMessage, _ ProgressCallback, opts ...ChatOption) (*Response, error) {
+	return g.Chat(ctx, msgs, opts...)
+}
+
+func (g *gatedChatter) Config() *ModelConfig { return &ModelConfig{} }
+
+func (g *gatedChatter) callCount() int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.calls
+}
+
+// fakeSegmentStore is the SegmentStore test double.
+type fakeSegmentStore struct {
+	mu     sync.Mutex
+	msgs   []SegmentMessage
+	ranges [][2]int64
+}
+
+func (f *fakeSegmentStore) GetMessageIDRange(_ string, fromID, toID int64) ([]SegmentMessage, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.ranges = append(f.ranges, [2]int64{fromID, toID})
+	var out []SegmentMessage
+	for _, m := range f.msgs {
+		if m.ID >= fromID && m.ID <= toID {
+			out = append(out, m)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeSegmentStore) rangedCalls(from, to int64) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, r := range f.ranges {
+		if r[0] == from && r[1] == to {
+			return true
+		}
+	}
+	return false
+}
+
+// waitForChatter polls until the chatter has entered its first Chat call.
+func waitForChatter(t *testing.T, g *gatedChatter) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if g.callCount() > 0 {
+			return
+		}
+		time.Sleep(1 * time.Millisecond)
+	}
+	t.Fatal("summarizer never entered its Chat call")
+}

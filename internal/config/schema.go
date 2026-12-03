@@ -994,6 +994,37 @@ type CompactionConfig struct {
 	// DecisionKeepBar is the score (0-4 rubric) a history entry must reach
 	// to survive decision-model compaction. Default 2.
 	DecisionKeepBar int `json:"decision_keep_bar" toml:"decision_keep_bar"`
+	// Progressive configures the background progressive summarizer lane
+	// (context-engineering C6): a turn.terminal subscriber snapshots the
+	// completed turn range and summarizes it in the BACKGROUND (max 1
+	// in-flight, replace-discard), so the foreground turn never waits.
+	// Opt-in — Enabled false by default (byte-identical pre-lane behavior).
+	Progressive ProgressiveConfig `json:"progressive" toml:"progressive"`
+}
+
+// ProgressiveConfig is the [compaction.progressive] block (C6). Defaults
+// mirror llm.DefaultProgressiveConfig (the APEC best config); the internal
+// type lives in internal/llm so the config package never imports llm
+// (import-direction rule, same split as the budget tables).
+type ProgressiveConfig struct {
+	// Enabled opts the background summarizer lane in. Default false.
+	Enabled bool `json:"enabled" toml:"enabled"`
+	// TauSoft is the context-usage fraction above which the lane may
+	// launch a background segment. Default 0.5.
+	TauSoft float64 `json:"tau_soft" toml:"tau_soft"`
+	// TauHard is the fraction at which the loop falls back to the
+	// SYNCHRONOUS full compaction when no READY block exists. Default 0.9.
+	TauHard float64 `json:"tau_hard" toml:"tau_hard"`
+	// SummaryCapTokens caps the accepted summary size. Default 40000.
+	SummaryCapTokens int `json:"summary_cap_tokens" toml:"summary_cap_tokens"`
+	// TailBudgetTokens is the token budget reserved for the windowed
+	// tail. Default 20000.
+	TailBudgetTokens int `json:"tail_budget_tokens" toml:"tail_budget_tokens"`
+	// PrefixSoftCapTokens is the accumulated-prefix soft cap at which the
+	// lane stops launching segments and rolls the epoch. Default 136000.
+	PrefixSoftCapTokens int `json:"prefix_soft_cap_tokens" toml:"prefix_soft_cap_tokens"`
+	// MaxInflight caps concurrent background jobs. Default 1.
+	MaxInflight int `json:"max_inflight" toml:"max_inflight"`
 }
 
 // SpillConfig configures the tool-output spill store under
@@ -5492,6 +5523,18 @@ func DefaultConfig() *Config {
 			SpillEnabled:      false,
 			DecisionEnabled:   false, // decision-model compaction lane: opt-in (decision-model leaf 01)
 			DecisionKeepBar:   2,
+			Progressive: ProgressiveConfig{
+				// Background progressive summarizer (C6): opt-in,
+				// defaults = APEC best config (mirrors
+				// llm.DefaultProgressiveConfig).
+				Enabled:             false,
+				TauSoft:             0.5,
+				TauHard:             0.9,
+				SummaryCapTokens:    40000,
+				TailBudgetTokens:    20000,
+				PrefixSoftCapTokens: 136000,
+				MaxInflight:         1,
+			},
 		},
 		Spill: SpillConfig{
 			RetentionDays: 30,

@@ -2,10 +2,23 @@ package agent
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/caimlas/meept/internal/llm"
 )
+
+// assertNotPanics is a local helper (the package's testify assert is not
+// imported in this file's build config; keep the pin dependency-light).
+func assertNotPanics(t *testing.T, fn func()) {
+	t.Helper()
+	defer func() {
+		if r := recover(); r != nil {
+			t.Fatalf("unexpected panic: %v", r)
+		}
+	}()
+	fn()
+}
 
 func TestNewConversation(t *testing.T) {
 	conv := NewConversation()
@@ -1119,5 +1132,105 @@ func TestAddAnchorMessage_DoesNotClaimFirstUserMessage(t *testing.T) {
 
 	if userType != MessageUserInput {
 		t.Errorf("expected first user message after anchor to be MessageUserInput, got %v", userType)
+	}
+}
+
+// TestPrefixBlockShapeImmutable (C5 pin, branch 04 leaf 01): the block
+// surface shape and defensive-copy semantics. Block content uses the
+// CANONICAL constants (llm.ContextSummaryStart / llm.ContextSummaryEnd —
+// the PLAIN variant per amended master C5; literals are never re-typed),
+// and stored blocks are immutable: mutating the caller's message after
+// AppendPrefixBlock, or mutating the PrefixBlocks() return, cannot change
+// stored state.
+func TestPrefixBlockShapeImmutable(t *testing.T) {
+	conv := NewConversation(WithSystemPrompt("sys"))
+
+	// Empty/zero blocks are logged and ignored, never a panic (nil-guard
+	// rule). A zero-value ChatMessage carries no content.
+	assertNotPanics(t, func() { conv.AppendPrefixBlock(llm.ChatMessage{}) })
+	assertNotPanics(t, func() { conv.AppendPrefixBlock(llm.ChatMessage{Content: ""}) })
+	if got := conv.PrefixBlocks(); len(got) != 0 {
+		t.Fatalf("empty blocks must be ignored, got %d stored", len(got))
+	}
+
+	summary := "goal: ship the thing\nkey facts: 1+1=2"
+	block := llm.ChatMessage{Role: llm.RoleSystem, Content: PrefixBlockContent(summary)}
+	conv.AppendPrefixBlock(block)
+
+	got := conv.PrefixBlocks()
+	if len(got) != 1 {
+		t.Fatalf("expected 1 stored block, got %d", len(got))
+	}
+	want := llm.ContextSummaryStart + "\n" + summary + "\n" + llm.ContextSummaryEnd
+	if got[0].Content != want {
+		t.Fatalf("block content shape drifted:\n got %q\nwant %q", got[0].Content, want)
+	}
+	if got[0].Role != llm.RoleSystem {
+		t.Fatalf("prefix blocks are RoleSystem, got %q", got[0].Role)
+	}
+
+	// Immutability, direction 1: mutating the CALLER's message after append
+	// must not change stored state.
+	block.Content = "mutated-after-append"
+	if conv.PrefixBlocks()[0].Content == "mutated-after-append" {
+		t.Fatal("stored block aliased the caller's message: AppendPrefixBlock must append a copy")
+	}
+
+	// Immutability, direction 2: mutating the PrefixBlocks() return must
+	// not change stored state.
+	got = conv.PrefixBlocks()
+	got[0].Content = "mutated-outside"
+	if conv.PrefixBlocks()[0].Content == "mutated-outside" {
+		t.Fatal("PrefixBlocks returned aliased storage: must copy out")
+	}
+
+	// Later blocks APPEND after earlier ones (position-stable ordering).
+	conv.AppendPrefixBlock(llm.ChatMessage{Role: llm.RoleSystem, Content: PrefixBlockContent("second")})
+	got = conv.PrefixBlocks()
+	if len(got) != 2 || got[1].Content != PrefixBlockContent("second") {
+		t.Fatalf("append order broken: %d blocks, blocks[1]=%q", len(got), got[1].Content)
+	}
+}
+
+// TestPrefixBlocksSurviveBudget (C5 pin, branch 04 leaf 01): under budget
+// pressure in GetWindowedMessages the prefix blocks are RESERVED (the tail
+// shrinks) and NEVER dropped, even when blocks alone exceed the budget.
+func TestPrefixBlocksSurviveBudget(t *testing.T) {
+	conv := NewConversation(WithSystemPrompt("sys"))
+
+	// One big block (~4000 tokens by the chars/3 estimate) against a tiny
+	// 100-token budget: the block must still render.
+	big := strings.Repeat("x", 12000)
+	conv.AppendPrefixBlock(llm.ChatMessage{Role: llm.RoleSystem, Content: PrefixBlockContent(big)})
+	conv.AddUserMessage("hello")
+	conv.AddAssistantMessage("tail reply")
+
+	msgs := conv.GetWindowedMessages(100)
+	if len(msgs) == 0 {
+		t.Fatal("GetWindowedMessages returned no messages")
+	}
+	if msgs[0].Role != llm.RoleSystem || msgs[0].Content != "sys" {
+		t.Fatalf("render must start with the system prompt, got %q", msgs[0].Role)
+	}
+	found := false
+	for _, m := range msgs {
+		if m.Content == PrefixBlockContent(big) {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("budget pressure dropped the prefix block: blocks are reserved, never dropped")
+	}
+
+	// Zero blocks: rendering must be byte-identical to the pre-feature
+	// shape (flag-off posture) — [system, messages...] with no extra
+	// messages injected.
+	plain := NewConversation(WithSystemPrompt("sys"))
+	plain.AddUserMessage("hello")
+	plain.AddAssistantMessage("tail reply")
+	ref := plain.GetWindowedMessages(10000)
+	got := conv.GetWindowedMessages(10000)
+	if len(got) != len(ref)+1 { // +1 for the single block
+		t.Fatalf("flag-off shape drifted: %d messages vs reference %d (+1 block)", len(got), len(ref))
 	}
 }

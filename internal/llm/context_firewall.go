@@ -289,6 +289,17 @@ type ContextFirewall struct {
 	// to avoid holding the mutex across the Compact call (which may perform I/O).
 	compactorMu sync.RWMutex
 
+	// progressiveActive demotes the utilization-driven inline Compact
+	// trigger in processMessages (context-engineering 04-03, T4): when
+	// compaction.progressive.enabled, the progressive lane OWNS the
+	// compaction decision (tau thresholds + apply + epoch in the agent
+	// loop), so the firewall's hot-path trigger is disabled — Compact
+	// stays reachable ONLY via the overflow strategies
+	// (CompactForOverflow/summarizeAndRestart) and the explicit API.
+	// Guarded by compactorMu (same lock family as the compactor trigger
+	// it demotes); false = the legacy trigger, byte-identical.
+	progressiveActive bool
+
 	// Counters (atomic-safe for concurrent callers)
 	summarizationFailures atomic.Uint64
 	droppedMessages       atomic.Uint64
@@ -491,6 +502,38 @@ func (f *ContextFirewall) SetCompactor(compactor *ContextCompactor, triggerRatio
 	}
 }
 
+// SetProgressiveActive demotes the utilization-driven inline Compact
+// trigger in processMessages (context-engineering 04-03 T4). Called by the
+// loop wiring when compaction.progressive.enabled arms the progressive
+// lane: the firewall keeps Compact reachable ONLY via the overflow
+// strategies (CompactForOverflow / summarizeAndRestart / drop) and the
+// explicit API — never on the hot path (the lane owns the tau-threshold
+// decision). Flag-off: the setter is never called and the legacy trigger
+// is byte-identical. Nil-guarded per the Set* convention.
+func (f *ContextFirewall) SetProgressiveActive(active bool) {
+	if f == nil {
+		return
+	}
+	f.compactorMu.Lock()
+	f.progressiveActive = active
+	f.compactorMu.Unlock()
+}
+
+// CompactorForProgressive returns the firewall's existing compactor for
+// the progressive lane's tau_hard synchronous fallback (context-
+// engineering 04-03 T3): the loop reuses the SAME Compact (and its
+// findCutPoint result shape) the overflow strategies call, never a
+// second compactor. Nil when the firewall carries none. Snapshot under
+// the compactorMu read lock like every other reader site.
+func (f *ContextFirewall) CompactorForProgressive() *ContextCompactor {
+	if f == nil {
+		return nil
+	}
+	f.compactorMu.RLock()
+	defer f.compactorMu.RUnlock()
+	return f.compactor
+}
+
 // Chat sends a request through context filtering.
 func (f *ContextFirewall) Chat(ctx context.Context, messages []ChatMessage, opts ...ChatOption) (*Response, error) {
 	chatOpts := &chatOptions{}
@@ -652,11 +695,19 @@ func (f *ContextFirewall) processMessages(ctx context.Context, messages []ChatMe
 	// attempt compaction before proactive compression.
 	// Snapshot compactor state under RLock, then operate on the local copy
 	// outside the lock to avoid holding the mutex across the Compact call.
+	// DEMOTION (context-engineering 04-03 T4): when the progressive lane is
+	// active ([compaction.progressive].enabled), this utilization-driven
+	// inline trigger is DISABLED — the agent loop owns the compaction
+	// decision (tau thresholds / apply / epoch) and the firewall keeps
+	// Compact reachable only via the overflow strategies below and the
+	// explicit API. progressiveActive=false reads the same fields as
+	// before: byte-identical legacy behavior.
 	f.compactorMu.RLock()
 	compactor := f.compactor
 	compactorTriggerRatio := f.compactorTriggerRatio
+	progressiveActive := f.progressiveActive
 	f.compactorMu.RUnlock()
-	if compactor != nil && compactorTriggerRatio > 0 && utilization >= compactorTriggerRatio {
+	if compactor != nil && !progressiveActive && compactorTriggerRatio > 0 && utilization >= compactorTriggerRatio {
 		before := currentTokens
 		cr := compactor.Compact(ctx, result)
 		if cr.Compacted {
@@ -1405,8 +1456,16 @@ func (f *ContextFirewall) ValidateContextSize(messages []ChatMessage) error {
 
 // Config returns the model configuration of the inner chatter.
 func (f *ContextFirewall) Config() *ModelConfig {
+	if f == nil {
+		return nil
+	}
 	if f.model != nil {
 		return f.model
+	}
+	if f.inner == nil {
+		// Zero-value firewall (tests, partial wiring): no inner client to
+		// consult — return nil rather than dereference-panicking.
+		return nil
 	}
 	return f.inner.Config()
 }
