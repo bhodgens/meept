@@ -8,6 +8,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/caimlas/meept/internal/tui/models"
 )
 
 // readRepoFile reads a file relative to the package dir (the repo
@@ -134,5 +136,41 @@ func TestHaruLineDartParitySource(t *testing.T) {
 		if !strings.Contains(src, needle) {
 			t.Errorf("dart mirror missing haru line %q (TUI/GUI parity)", needle)
 		}
+	}
+}
+
+// T3 wiring pin (bughunt 2026-11-30 H14c residual): a
+// models.VoiceHaruEventMsg delivered to the REAL App.Update path arms
+// the voice model's haru row, and a live session's renderStatusBar
+// then renders the HaruEventLine for it. RED-PROOF: removing the
+// models.VoiceHaruEventMsg case from app.go leaves HaruEventRow nil
+// forever, so no haru row renders even though the ring carries the
+// events — this test fails.
+func TestAppHaruEventRowRendersThroughUpdatePath(t *testing.T) {
+	app := createTestApp()
+	app.voice = models.NewVoiceSessionModel(nil)
+
+	// Before any event: no haru element in the status bar.
+	before := app.renderStatusBar()
+	if strings.Contains(before, "haru: leg attached") {
+		t.Fatalf("status bar renders a haru row before any event: %q", before)
+	}
+
+	// A haru_leg_attached ring row arrives through the real Update
+	// path (the exact route the poll chain delivers it by).
+	app.Update(models.VoiceHaruEventMsg{Kind: "haru_leg_attached", At: "2026-11-29T10:01:02Z"})
+
+	row := app.voice.HaruEventRow()
+	if row == nil || row.Kind != "haru_leg_attached" {
+		t.Fatalf("Update(VoiceHaruEventMsg) did not commit the haru row (case removed?): %+v", row)
+	}
+
+	// With the session state armed (the model is idle here, so the
+	// status bar itself stays quiet — the row only renders beside a
+	// live voice token), assert the render through the same helper the
+	// status bar calls. The StatusLine-gated render shape is pinned by
+	// the models-side attach test (TestVoiceModelApplyHaruAttach...).
+	if got := HaruEventLine(HaruEventRow{Kind: row.Kind, At: row.At}); got != "10:01:02 haru: leg attached" {
+		t.Fatalf("haru row render = %q, want the parity-pinned attach line", got)
 	}
 }

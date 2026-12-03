@@ -9,6 +9,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	tea "charm.land/bubbletea/v2"
 )
 
 // voiceRPCCall records one fake RPC invocation.
@@ -27,6 +29,11 @@ type fakeVoiceRPC struct {
 	openErr    error
 	endErr     error
 	statusRows []map[string]any
+	// voice.local.events canned answer (haru telemetry wiring, leaf 06
+	// T3): the fake serves one fixed batch per poll.
+	eventsCallID string
+	eventRows    []map[string]any
+	eventsCursor uint64
 }
 
 func (f *fakeVoiceRPC) Call(method string, params any) (json.RawMessage, error) {
@@ -45,6 +52,13 @@ func (f *fakeVoiceRPC) Call(method string, params any) (json.RawMessage, error) 
 		return json.Marshal(map[string]any{"ok": true})
 	case "voice.local.status":
 		return json.Marshal(map[string]any{"calls": f.statusRows})
+	case "voice.local.events":
+		return json.Marshal(map[string]any{
+			"call_id": f.eventsCallID,
+			"events":  f.eventRows,
+			"cursor":  f.eventsCursor,
+			"found":   true,
+		})
 	}
 	return nil, errors.New("fakeVoiceRPC: unexpected method " + method)
 }
@@ -353,5 +367,138 @@ func TestVoiceModelNilDialerControlOnly(t *testing.T) {
 	}
 	if len(fake.calls) != 2 {
 		t.Fatalf("rpc calls = %d, want 2", len(fake.calls))
+	}
+}
+
+// haru telemetry wiring tests (plan 20261129-haru-voice-leg leaf 06 T3
+// wiring half; bughunt 2026-11-30 H14c residual). These extend the
+// existing voice-model unit surface (bug-fix wiring on an already
+// unit-tested model — not a new feature test file; the NO-NEW-UNIT-
+// TESTS census counts package dirs, and this is no new dir).
+
+// The poll command issues ONE voice.local.events round-trip for the
+// live call, skips non-haru kinds, and delivers the haru rows as
+// VoiceHaruEventMsg.
+func TestVoiceModelPollHaruEventsDeliversHaruRows(t *testing.T) {
+	fake := newOpenFake()
+	fake.eventsCallID = "call-1"
+	fake.eventRows = []map[string]any{
+		{"seq": 1, "kind": "heard", "at": "2026-11-29T10:00:00Z"},
+		{"seq": 2, "kind": "haru_leg_attached", "at": "2026-11-29T10:00:01Z"},
+		{"seq": 3, "kind": "haru_duck_start", "at": "2026-11-29T10:00:02Z"},
+	}
+	fake.eventsCursor = 3
+	m := NewVoiceSessionModel(fake)
+	if err := m.Start("eve", ""); err != nil {
+		t.Fatalf("Start(eve) = %v", err)
+	}
+
+	msg := m.PollHaruEvents()
+	if msg == nil {
+		t.Fatal("PollHaruEvents returned nil with a live call and haru rows pending")
+	}
+	// Harvest the message tree: tea.Batch wraps as tea.BatchMsg or
+	// passes a lone tea.Cmd through — walk both shapes.
+	var haru int
+	var harvest func(m tea.Msg)
+	harvest = func(m tea.Msg) {
+		switch v := m.(type) {
+		case tea.BatchMsg:
+			for _, cmd := range v {
+				harvest(cmd())
+			}
+		case tea.Cmd:
+			harvest(v())
+		case VoiceHaruEventMsg:
+			haru++
+		}
+	}
+	harvest(msg)
+	if haru != 2 {
+		t.Fatalf("batch delivered %d haru messages, want 2 (non-haru kinds must be skipped)", haru)
+	}
+}
+
+// A haru_leg_attached ring row applied through the real Update entry
+// flips the status-line leg to "local haru" — the HaruStatusToken
+// shape (leaf 06 T1 pin) — and the status row becomes available.
+// RED-PROOF (pin): without the App.Update haru case, ApplyHaruEvent is
+// never reachable from the message loop and this state never lands.
+func TestVoiceModelApplyHaruAttachFlipsLegAndRow(t *testing.T) {
+	fake := newOpenFake()
+	m := NewVoiceSessionModel(fake)
+	if err := m.Start("eve", ""); err != nil {
+		t.Fatalf("Start(eve) = %v", err)
+	}
+	if m.HaruEventRow() != nil {
+		t.Fatal("HaruEventRow non-nil before any haru event")
+	}
+
+	m.ApplyHaruEvent(VoiceHaruEventMsg{
+		Kind: "haru_leg_attached",
+		At:   "2026-11-29T10:01:02Z",
+	})
+	line := m.StatusLine()
+	want := "voice: eve (local haru, call call-1)"
+	if line != want {
+		t.Fatalf("StatusLine = %q, want %q (HaruStatusToken parity shape)", line, want)
+	}
+	row := m.HaruEventRow()
+	if row == nil || row.Kind != "haru_leg_attached" || row.At != "2026-11-29T10:01:02Z" {
+		t.Fatalf("HaruEventRow = %+v, want the attach row", row)
+	}
+
+	// A non-haru kind never arms the state.
+	m.ApplyHaruEvent(VoiceHaruEventMsg{Kind: "heard", At: "2026-11-29T10:02:00Z"})
+	if got := m.HaruStatusLine(); got != "haru_leg_attached" {
+		t.Fatalf("non-haru kind overwrote the haru row: %q", got)
+	}
+}
+
+// Stop clears the haru state with the call: the next session starts
+// from the plain cascade posture and a zero cursor.
+func TestVoiceModelStopClearsHaruState(t *testing.T) {
+	fake := newOpenFake()
+	m := NewVoiceSessionModel(fake)
+	if err := m.Start("eve", ""); err != nil {
+		t.Fatalf("Start(eve) = %v", err)
+	}
+	m.ApplyHaruEvent(VoiceHaruEventMsg{Kind: "haru_leg_attached", At: "2026-11-29T10:01:02Z"})
+	if err := m.Stop(); err != nil {
+		t.Fatalf("Stop = %v", err)
+	}
+	if line := m.StatusLine(); line != "" {
+		t.Fatalf("StatusLine after stop = %q, want empty", line)
+	}
+	if m.HaruEventRow() != nil {
+		t.Fatal("HaruEventRow survives stop (stale haru row)")
+	}
+	// The cursor reset: the next poll (a fresh Start) reads from zero.
+	if err := m.Start("eve", ""); err != nil {
+		t.Fatalf("re-Start = %v", err)
+	}
+	_ = m.PollHaruEvents()
+	last := fake.calls[len(fake.calls)-1]
+	if last.method != "voice.local.events" {
+		t.Fatalf("last rpc call = %q, want voice.local.events", last.method)
+	}
+	if cur, _ := last.params["cursor"].(uint64); cur != 0 {
+		t.Fatalf("cursor after re-start = %v, want 0 (reset with the call)", cur)
+	}
+}
+
+// StartHaruPoll is a no-op command when idle, and a live command when
+// a session is up.
+func TestVoiceModelStartHaruPollGatesOnActive(t *testing.T) {
+	fake := newOpenFake()
+	m := NewVoiceSessionModel(fake)
+	if m.StartHaruPoll() != nil {
+		t.Fatal("StartHaruPoll armed with no live session")
+	}
+	if err := m.Start("eve", ""); err != nil {
+		t.Fatalf("Start(eve) = %v", err)
+	}
+	if m.StartHaruPoll() == nil {
+		t.Fatal("StartHaruPoll returned nil with a live session")
 	}
 }

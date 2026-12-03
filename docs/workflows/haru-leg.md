@@ -62,6 +62,14 @@ both directions).
 | `haru_resume` | resume with the lane that ended the window (reason field) |
 | `haru_pool_unavailable` | WARN: no engine lease; the call continues on cascade |
 
+The kinds ride C1 frames to the daemon's per-call
+`voice.local.events` ring and surface on every operator feed: the CLI
+poller (`meept voice local --live`), the TUI status bar beside the
+live voice token (a `/voice` start arms a 500 ms poll chain; a
+`haru_leg_attached` row also switches the status token's leg column to
+`local haru`), and the Flutter voice page's per-call telemetry feed.
+All three render through the same parity-pinned line strings.
+
 ## Config reference
 
 All fields live under `voice.haru` in `~/.meept/meept.json5`

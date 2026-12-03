@@ -18,13 +18,15 @@
 // (internal/voicechild/haru_leg.go, C4 discipline — names only, never
 // text/paths/card material; the loopback addr is the one permitted
 // surface and it is NOT re-exposed here). They reach the child log
-// ($MEEPT_HOME/voice/child.log) unconditionally. The daemon's
-// voice.local.events ring does not append them yet, so the live TUI
-// status bar has no haru row to render today; this renderer is the
-// parity surface the moment the kinds ride any event feed (the GUI
-// feed already renders unknown kinds raw as a safety net). This
-// posture — a committed render layer ahead of the wire field — is the
-// same one quota_status.go shipped under.
+// ($MEEPT_HOME/voice/child.log) unconditionally and ride C1 frames to
+// the daemon's per-call voice.local.events ring (bughunt 2026-11-30
+// RG2-R1). The TUI consumes the ring through the voice session model's
+// poll chain (models.VoiceSessionModel.PollHaruEvents — armed on a
+// successful /voice start, paced at the CLI poller's 500 ms cadence);
+// App.Update's models.VoiceHaruEventMsg case commits the row and the
+// status bar renders it beside the live voice token (the RED-PROOF
+// pin lives in haru_status_test.go). The GUI feed renders unknown
+// kinds raw as a safety net.
 //
 // UI RULES AND DEVIATIONS (each documented per the repo rule):
 //   - lowercase: every label is lowercase (repo UI rule).
