@@ -396,19 +396,37 @@ When `security.scan_shell_commands` is enabled, all shell commands are scanned b
 
 ### Path Fencing
 
-The `FenceChecker` (`internal/security/fence.go`) restricts file system access to the project worktree:
+Path fencing is controlled by **`security.fence_enabled`** (the live
+switch; default-on since issue #137). The former `projects.fence_enabled`
+key was a dead knob with zero readers and has been removed (issue #195) —
+setting it changed nothing.
 
-- **Write/exec operations** are restricted to the project root directory
-- **Read operations** can optionally access system paths via `AllowRead` list
+When `security.fence_enabled` is true, the daemon arms a per-session
+fence (the `FenceStage` minted via `agent.NewSessionFenceStage` on the
+chat, dispatch, and step-job lanes; `internal/agent/fence_stage.go`):
+
+- **Write/exec operations** are restricted to the session's bound
+  working directory (worktree/project dir)
+- **#137 per-session jail:** a bound session's file tools are narrowed
+  to the session root plus the session's scratch dir
+  (`$MEEPT_HOME/scratch/<session id>`); an out-of-session read is
+  refused even when the legacy `AllowRead` list admits it
 - Symlinks are resolved before checking to prevent bypass
-- Can be disabled per-session with `--nofence` flag
+- Can be disabled per-session with `--nofence`, or daemon-wide with
+  `security.fence_enabled=false` (unbound sessions keep the legacy
+  posture)
 
 **Configuration:**
 
 ```json5
 {
-  // In project config
-  "fence_enabled": true,
+  security: {
+    // The real fence switch — NOT projects.fence_enabled (removed, #195)
+    "fence_enabled": true,
+    // Legacy allow-read list (under the #138 jail, out-of-session
+    // reads are refused even when listed here)
+    "fence_allow_read": ["/usr", "/etc", "/tmp"],
+  },
   // Per-session override
   // meept chat --nofence  (disables fencing for that session)
 }

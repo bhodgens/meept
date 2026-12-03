@@ -5180,17 +5180,21 @@ ProjectRecentConfig controls the retention policy for recent project paths. Rece
 ProjectsConfig holds configuration for the project system.
 
 	type ProjectsConfig struct {
-	    Enabled                    bool     `json:"enabled"                        toml:"enabled"`
-	    BaseDir                    string   `json:"base_dir"                       toml:"base_dir"`
-	    DefaultBranch              string   `json:"default_branch"                 toml:"default_branch"`
-	    WorktreePerPlan            string   `json:"worktree_per_plan"              toml:"worktree_per_plan"`
-	    WorktreeIsolationThreshold int      `json:"worktree_isolation_threshold"   toml:"worktree_isolation_threshold"`
-	    AutoDetect                 bool     `json:"auto_detect"                    toml:"auto_detect"`
-	    MaxWorktreesPerProject     int      `json:"max_worktrees_per_project"      toml:"max_worktrees_per_project"`
-	    CleanupOrphanedWorktrees   bool     `json:"cleanup_orphaned_worktrees"     toml:"cleanup_orphaned_worktrees"`
-	    FenceEnabled               bool     `json:"fence_enabled"                  toml:"fence_enabled"`
-	    AllowReadSystemPaths       []string `json:"allow_read_system_paths"      toml:"allow_read_system_paths"`
-	    AutoSyncOnAttach           bool     `json:"auto_sync_on_attach"            toml:"auto_sync_on_attach"`
+	    Enabled                    bool   `json:"enabled"                        toml:"enabled"`
+	    BaseDir                    string `json:"base_dir"                       toml:"base_dir"`
+	    DefaultBranch              string `json:"default_branch"                 toml:"default_branch"`
+	    WorktreePerPlan            string `json:"worktree_per_plan"              toml:"worktree_per_plan"`
+	    WorktreeIsolationThreshold int    `json:"worktree_isolation_threshold"   toml:"worktree_isolation_threshold"`
+	    AutoDetect                 bool   `json:"auto_detect"                    toml:"auto_detect"`
+	    MaxWorktreesPerProject     int    `json:"max_worktrees_per_project"      toml:"max_worktrees_per_project"`
+	    CleanupOrphanedWorktrees   bool   `json:"cleanup_orphaned_worktrees"     toml:"cleanup_orphaned_worktrees"`
+	    // FenceEnabled was removed (issue #195): it had zero readers — the
+	    // live switch is security.fence_enabled (default-on since #137).
+	    // A stale [projects] fence_enabled key in an installed config is
+	    // now silently ignored by the tolerant loaders (no
+	    // DisallowUnknownFields on either the JSON5 or the TOML path).
+	    AllowReadSystemPaths []string `json:"allow_read_system_paths"      toml:"allow_read_system_paths"`
+	    AutoSyncOnAttach     bool     `json:"auto_sync_on_attach"            toml:"auto_sync_on_attach"`
 	}
 
 <a name="Provider"></a>
