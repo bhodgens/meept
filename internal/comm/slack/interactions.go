@@ -55,6 +55,9 @@ type InteractionsHandler struct {
 // SetResolver injects the relay resolve seam. Boot-time wiring seam; safe
 // for concurrent reads via the internal guard.
 func (h *InteractionsHandler) SetResolver(r Resolver) {
+	if h == nil {
+		return
+	}
 	h.resolveMu.Lock()
 	defer h.resolveMu.Unlock()
 	h.resolve = r

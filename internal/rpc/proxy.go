@@ -122,6 +122,9 @@ func (p *ProxyHandler) SetChatProxyTimeout(d time.Duration) {
 // RegisterProxyMethods so chat.submit picks up the shared turn registry for
 // idempotent-retry dedupe. Nil-guarded per the setter convention.
 func (p *ProxyHandler) SetSubmitHandler(h *SubmitHandler) {
+	if p == nil {
+		return
+	}
 	if h != nil {
 		p.submitHandler = h
 	}

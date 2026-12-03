@@ -208,6 +208,9 @@ func (h *GroupsHandler) SetToolValidation(knownTools map[string]struct{}, normal
 // stale. The provider is consulted per request and wins over any
 // SetToolValidation snapshot. Typed-nil safe.
 func (h *GroupsHandler) SetKnownToolsProvider(provider func() map[string]struct{}) {
+	if h == nil {
+		return
+	}
 	h.knownToolsProvider = provider
 }
 

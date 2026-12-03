@@ -87,6 +87,9 @@ func NewDispatchHandler(submitter DispatchSubmitter, logger *slog.Logger) *Dispa
 // SetSubmitter sets the submitter after construction (daemon Phase 6 wiring).
 // Nil-guarded per CLAUDE.md setter convention.
 func (h *DispatchHandler) SetSubmitter(s DispatchSubmitter) {
+	if h == nil {
+		return
+	}
 	if s != nil {
 		h.submitter = s
 	}

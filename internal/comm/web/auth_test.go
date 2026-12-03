@@ -206,3 +206,13 @@ func TestIPWhitelistAuth_WithTrustedProxy(t *testing.T) {
 		})
 	}
 }
+
+// TestSetCredentialsNilReceiver pins the repo rule "nil-guard every Set*"
+// (bughunt A1-16 class): SetCredentials on a nil BasicAuth returns an error
+// instead of panicking on the mutex/map deref.
+func TestSetCredentialsNilReceiver(t *testing.T) {
+	var a *BasicAuth
+	if err := a.SetCredentials("u", "p"); err == nil {
+		t.Fatal("SetCredentials on nil receiver = nil error, want error")
+	}
+}

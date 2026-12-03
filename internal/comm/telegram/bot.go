@@ -169,6 +169,9 @@ func (b *Bot) Stop() {
 
 // SetResetter sets the session resetter for /new command support.
 func (b *Bot) SetResetter(r SessionResetter) {
+	if b == nil {
+		return
+	}
 	b.resetter = r
 }
 
