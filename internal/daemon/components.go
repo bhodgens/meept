@@ -2538,6 +2538,11 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 	// config copy via WithAgentConfig merge — per-session clones inherit
 	// it through WithAgentConfig in ConfigSnapshot.
 	agentOpts = append(agentOpts, agent.WithAppendOnlyPromptConfig(cfg.Agent.AppendOnlyPrompt))
+	// Scored membership selection (20261202-context-engineering C8,
+	// leaves 05-01+05-02): construction-time wiring; the
+	// SetSelectionConfig call below catches post-construction config
+	// reloads.
+	agentOpts = append(agentOpts, agent.WithSelectionConfig(cfg.Agent.Selection))
 	// Tool digest-at-entry (20261202-context-engineering leaf 03-03):
 	// construction-time wiring; the SetToolDigestConfig call below catches
 	// post-construction config reloads.
@@ -2894,6 +2899,11 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 	// WithAppendOnlyPromptConfig option above already carried it at
 	// construction — this catches post-construction config reloads).
 	c.AgentLoop.SetAppendOnlyPromptConfig(cfg.Agent.AppendOnlyPrompt)
+	// Scored membership selection (20261202-context-engineering C8):
+	// same wiring shape — the WithSelectionConfig option above already
+	// carried it at construction; this catches post-construction config
+	// reloads. Opt-in; flag-off keeps GetWindowedMessages byte-identical.
+	c.AgentLoop.SetSelectionConfig(cfg.Agent.Selection)
 	// Break-even observation masking (20261202-context-engineering C4,
 	// leaf 03-02): same wiring shape — the WithPromptMaskingConfig option
 	// above already carried it at construction; this catches

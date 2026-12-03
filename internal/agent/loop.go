@@ -654,6 +654,12 @@ type AgentConfig struct {
 	// byte-identical. Wired from config.Agent.PromptMasking via
 	// SetPromptMaskingConfig.
 	PromptMasking PromptMaskingAgentConfig
+	// Selection gates scored membership selection (plan
+	// 20261202-context-engineering contract C8, leaf 05-01/05-02). Zero
+	// value (Enabled false) keeps the windowed path byte-identical.
+	// Wired from config.Agent.Selection via SetSelectionConfig /
+	// WithSelectionConfig.
+	Selection SelectionAgentConfig
 	// OverflowStrategy controls what happens when context hits the hard limit.
 	// Valid values: "drop", "summarize", "restart". Default: "restart".
 	// Threaded into ContextFirewallConfig at firewall construction time.
@@ -6479,6 +6485,20 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 		legacyArmed := l.turnLegacyMode
 		l.mu.RUnlock()
 		frozenMode := appendOnlyEnabled && !legacyArmed
+		// Scored membership selection (contract C8, leaf 05-01): when
+		// enabled it REPLACES the windowed membership on whichever path
+		// renders this iteration — freeze-time under append-only,
+		// GetWindowedMessages replacement under legacy mode. Same
+		// SelectBlocks both paths. Flag off = nil = byte-identical.
+		l.mu.RLock()
+		selectionCfg := l.config.Selection
+		l.mu.RUnlock()
+		var selectionRun func(msgs []llm.ChatMessage, query string) []llm.ChatMessage
+		if selectionCfg.Enabled {
+			selectionRun = func(msgs []llm.ChatMessage, q string) []llm.ChatMessage {
+				return l.runSelectionMembership(conv, msgs, selectionCfg, q)
+			}
+		}
 		if frozenMode {
 			if snap, _ := l.turnSnapshot(); snap != nil {
 				// Iteration 2..N under append-only: the frozen prefix
@@ -6498,7 +6518,12 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 						"conversation", conversationID,
 					)
 				}
-				messages = conv.GetWindowedMessages(effectiveBudget)
+				windowed := conv.GetWindowedMessages(effectiveBudget)
+				if selectionRun != nil {
+					messages = selectionRun(windowed, normalizeSelectionQuery(conv.LastUserMessage()))
+				} else {
+					messages = windowed
+				}
 			}
 		} else {
 			// Legacy path (flag off, or sticky rerender fallback armed).
@@ -6515,7 +6540,12 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 			// Get messages for LLM with windowed context to prevent token explosion
 			// This preserves system prompt, original user message, and recent context
 			// Uses the same effective budget that accounts for tool definition overhead
-			messages = conv.GetWindowedMessages(effectiveBudget)
+			windowed := conv.GetWindowedMessages(effectiveBudget)
+			if selectionRun != nil {
+				messages = selectionRun(windowed, normalizeSelectionQuery(conv.LastUserMessage()))
+			} else {
+				messages = windowed
+			}
 		}
 
 		// Break-even observation masking (contract C4, leaf 03-02): the
@@ -7377,6 +7407,10 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 			}
 			for _, tc := range response.ToolCalls {
 				l.turnToolCalls[tc.Function.Name]++
+				// Selection edit/write classifier seam (context-engineering
+				// leaf 05-01): the id -> name map feeds the latest-edit
+				// protected-set tracking.
+				RegisterSelectionToolCall(tc.ID, tc.Function.Name)
 			}
 			l.mu.Unlock()
 
