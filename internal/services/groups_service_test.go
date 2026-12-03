@@ -53,6 +53,40 @@ func serviceWithRoster(t *testing.T, cfg *config.Config, roster []groups.Diagnos
 	return svc
 }
 
+// TestGroupsServiceSectionProvider pins the issue #183 snapshot seam:
+// with a provider wired (the daemon injects rpc.GroupsHandler.GroupsView)
+// groupsSection reads come from the provider, NOT the raw config field —
+// so the service never touches the live slices an RPC writer mutates
+// under the handler's mutex. Without a provider the direct cfg read
+// stands (test shapes). The provider returning a detached snapshot must
+// be reflected in Explain's resolution.
+func TestGroupsServiceSectionProvider(t *testing.T) {
+	cfg := fixtureConfig()
+	// Stale cfg tables the provider is supposed to shadow.
+	cfg.Security.Groups.Bindings = []config.GroupsBindingConfig{{
+		Subject: "group:stale", Policy: "coders", Scope: "daemon",
+	}}
+	fresh := config.SecurityGroupsConfig{
+		Policies: cfg.Security.Groups.Policies,
+		Bindings: []config.GroupsBindingConfig{{
+			Subject: "group:fresh", Policy: "coders", Scope: "daemon",
+		}},
+	}
+	svc := serviceWithRoster(t, cfg, fixtureRoster())
+	if got := svc.groupsSection(); len(got.Bindings) != 1 || got.Bindings[0].Subject != "group:stale" {
+		t.Fatalf("unwired provider must read raw cfg: %+v", got.Bindings)
+	}
+	svc.SetGroupsSectionProvider(func() config.SecurityGroupsConfig { return fresh })
+	if got := svc.groupsSection(); len(got.Bindings) != 1 || got.Bindings[0].Subject != "group:fresh" {
+		t.Fatalf("wired provider must shadow cfg: %+v", got.Bindings)
+	}
+	// typed-nil rule: nil injection is ignored, provider keeps shadowing.
+	svc.SetGroupsSectionProvider(nil)
+	if got := svc.groupsSection(); got.Bindings[0].Subject != "group:fresh" {
+		t.Fatalf("nil Set must not wipe the wired provider: %+v", got.Bindings)
+	}
+}
+
 func TestGroupsServiceExplainAttribution(t *testing.T) {
 	svc := serviceWithRoster(t, fixtureConfig(), fixtureRoster())
 	res, err := svc.Explain(context.Background(), "aastub")
