@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"testing"
+	"time"
 
 	_ "modernc.org/sqlite"
 )
@@ -332,4 +333,63 @@ func tableExists(db *sql.DB, table string) (bool, error) {
 		return false, err
 	}
 	return n > 0, nil
+}
+
+// TestIsoTimeMatchesPadPredicate (#198) pins the shared fixed-width writer
+// to the padding predicates in timepad.go: IsoTime output must be exactly
+// FixedWidthTimeLen chars and must NEVER match LegacyTimestampWhere (so
+// padding can never rewrite a value the writer just stored). The legacy
+// shapes — trailing-zero-trimmed fraction and whole-second — MUST match, so
+// the migration keeps repairing them. This is the #196
+// TestIsoTimeWidthMatchesMigrate invariant, now assertable in-package since
+// the layout and the predicates live together.
+func TestIsoTimeMatchesPadPredicate(t *testing.T) {
+	db := openTestDB(t)
+
+	stamped := IsoTime(time.Date(2026, 11, 27, 19, 30, 32, 183388000, time.UTC))
+	if len(stamped) != FixedWidthTimeLen {
+		t.Fatalf("IsoTime width = %d, want %d", len(stamped), FixedWidthTimeLen)
+	}
+
+	matches := func(lit string) int {
+		t.Helper()
+		// #nosec G202 -- literal under test, not user input
+		var hit int
+		if err := db.QueryRow("SELECT (" + LegacyTimestampWhere("'"+lit+"'") + ")").Scan(&hit); err != nil {
+			t.Fatalf("predicate probe %q: %v", lit, err)
+		}
+		return hit
+	}
+
+	if matches(stamped) != 0 {
+		t.Fatalf("fresh IsoTime value %q matches LegacyTimestampWhere — padding would rewrite the writer's own output", stamped)
+	}
+	if whole := time.Date(2026, 11, 27, 19, 30, 32, 183300000, time.UTC).Format(time.RFC3339Nano); matches(whole) != 1 {
+		t.Fatalf("legacy trimmed shape %q must match the padding predicate", whole)
+	}
+	if secs := time.Date(2026, 11, 27, 19, 30, 32, 0, time.UTC).Format(time.RFC3339); matches(secs) != 1 {
+		t.Fatalf("legacy whole-second shape %q must match the padding predicate", secs)
+	}
+
+	// PadExpr repairs both shapes to the exact IsoTime representation of the
+	// same instant (representation-only rewrite, value preserved).
+	repair := func(lit string) string {
+		t.Helper()
+		var out string
+		if err := db.QueryRow("SELECT " + LegacyTimestampPadExpr("'"+lit+"'")).Scan(&out); err != nil {
+			t.Fatalf("pad probe %q: %v", lit, err)
+		}
+		return out
+	}
+	if got, want := repair("2026-11-27T19:30:32.1833Z"), IsoTime(time.Date(2026, 11, 27, 19, 30, 32, 183300000, time.UTC)); got != want {
+		t.Errorf("padded trimmed shape = %q, want %q", got, want)
+	}
+	if got, want := repair("2026-11-27T19:30:32Z"), IsoTime(time.Date(2026, 11, 27, 19, 30, 32, 0, time.UTC)); got != want {
+		t.Errorf("padded whole-second shape = %q, want %q", got, want)
+	}
+	if back, err := time.Parse(time.RFC3339Nano, stamped); err != nil {
+		t.Errorf("IsoTime output unparseable as RFC3339Nano: %v", err)
+	} else if !back.Equal(time.Date(2026, 11, 27, 19, 30, 32, 183388000, time.UTC)) {
+		t.Errorf("IsoTime roundtrip changed the instant: %v", back)
+	}
 }

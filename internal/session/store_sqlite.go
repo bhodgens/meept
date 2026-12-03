@@ -2069,6 +2069,12 @@ func (s *SQLiteStore) UpdateSessionsProjectPath(ctx context.Context, oldPath, ne
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	// #198 audit + #173 resolution, merged posture: this writer used
+	// time.RFC3339Nano (trailing-zero trimming -> variable width) inside a
+	// lexically-ordered column. #173 made the column's authoritative
+	// format the FIXED-WIDTH sub-second sessionRecencyLayout, so this site
+	// writes nowRecency() like every other last_activity writer — no
+	// mixed pair, and same-second ordering stays chronological.
 	_, err := s.db.ExecContext(ctx,
 		`UPDATE sessions SET project_path = ?, last_activity = ? WHERE project_path = ?`,
 		newPath, nowRecency(), oldPath,

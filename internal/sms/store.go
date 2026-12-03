@@ -22,6 +22,10 @@ package sms
 //
 // Contract: docs/plans/20261110-telnyx-texting/master.md §4 (shapes frozen
 // by the gate test 00T §T1 header; do not rename).
+//
+// #198: timestamp TEXT columns are written in the fixed-width IsoTime
+// shape (StampTime), and Open pads legacy variable-width RFC3339Nano rows
+// to it, so the lexical comparisons/ORDER BY on provider_ts hold.
 
 import (
 	"context"
@@ -31,8 +35,26 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/caimlas/meept/internal/migrate"
+
 	_ "modernc.org/sqlite" // sqlite driver registration (house convention)
 )
+
+// StampTime renders a timestamp for the provider_ts/received_at/updated_at
+// columns: the fixed-width 30-char IsoTime shape (issue #198). The old
+// writer, time.Format(time.RFC3339Nano), TRIMS trailing fraction zeros, so
+// two instants in the same wall second could serialize so that the older
+// one sorts HIGHER as text — RecentEvents compares and orders provider_ts
+// lexically (WHERE provider_ts >= ? ORDER BY provider_ts DESC), and at the
+// first differing character 'Z' (0x5A) beats any digit. Fixed width makes
+// lexical order equal chronological order. Readers keep parsing with
+// time.RFC3339Nano, which accepts both shapes. The daemon's webhook armers
+// (internal/daemon/messaging_arming.go) MUST use this for the stamps they
+// hand AppendEvent/UpsertState: a raw-RFC3339Nano writer would reintroduce
+// mixed widths inside one compared column — exactly the #196/#198 bug class.
+func StampTime(t time.Time) string {
+	return migrate.IsoTime(t)
+}
 
 // smsTimeBefore reports whether a is strictly earlier than b, parsing both
 // as RFC3339Nano instants so variable-width fractional seconds compare
@@ -135,6 +157,25 @@ func Open(dbPath string, logger *slog.Logger) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("sms: failed to migrate sms store: %w", err)
 	}
+	// #198: pad legacy variable-width timestamps (time.RFC3339Nano
+	// trailing-zero trimming broke lexical ORDER BY / WHERE >= on
+	// provider_ts in RecentEvents) to the fixed 30-char IsoTime shape.
+	// Mirrors the #196 dual-store open-time backfill: idempotent (the
+	// shape predicate never matches an already-padded value) and
+	// best-effort (a failed pad must not brick the store open — fresh
+	// writes are canonical after the writer fix).
+	if n, err := migrate.BackfillFixedWidthTimestamps(context.Background(), db,
+		"sms_events_raw", "provider_ts", "received_at"); err != nil {
+		logger.Warn("sms: legacy timestamp padding failed (events_raw)", "error", err)
+	} else if n > 0 {
+		logger.Info("sms: legacy timestamps padded (events_raw)", "rows", n)
+	}
+	if n, err := migrate.BackfillFixedWidthTimestamps(context.Background(), db,
+		"sms_message_state", "updated_at"); err != nil {
+		logger.Warn("sms: legacy timestamp padding failed (message_state)", "error", err)
+	} else if n > 0 {
+		logger.Info("sms: legacy timestamps padded (message_state)", "rows", n)
+	}
 	return &Store{db: db, logger: logger}, nil
 }
 
@@ -235,11 +276,15 @@ ON CONFLICT(provider_message_id) DO UPDATE SET
 // provider_ts >= since (RFC3339 string compare), newest-first by
 // provider_ts, capped at limit. limit <= 0 yields no rows (defensive:
 // LIMIT 0 is legal SQL, negative limits are not).
+//
+// The cutoff is rendered with StampTime (fixed-width #198): the comparison
+// and the ORDER BY are lexical, and Open pads legacy short rows to the same
+// shape, so every provider_ts a row can hold is 30 chars wide.
 func (s *Store) RecentEvents(ctx context.Context, src string, since time.Time, limit int) ([]Event, error) {
 	if limit <= 0 {
 		return nil, nil
 	}
-	stamp := since.UTC().Format(time.RFC3339Nano)
+	stamp := StampTime(since)
 	rows, err := s.db.QueryContext(ctx, `
 SELECT event_id, event, direction, src, dst, body, payload, provider_ts, received_at
 FROM sms_events_raw

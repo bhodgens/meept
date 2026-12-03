@@ -174,6 +174,12 @@ func (g *gateDB) insert(_ context.Context, rec *CommandGateRecord) error {
 }
 
 // list returns records newest-first under the filters.
+//
+// #198 audit: AT-RISK, follow-up — ts is written RFC3339Nano (variable
+// width) and both filtered (WHERE ts >= ?) and ordered (ORDER BY ts DESC,
+// id DESC) lexically here. Same-second records can mis-window/mis-order.
+// Fix per the #196/#198 bar: migrate.IsoTime writers + open-time padding of
+// command_gate_records.ts.
 func (g *gateDB) list(_ context.Context, opts ListOptions) ([]CommandGateRecord, error) {
 	q := `SELECT id, ts, chokepoint, command, context_blob,
 	     prior_score, prior_confidence, prior_degraded,
