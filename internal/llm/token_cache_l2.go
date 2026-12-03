@@ -150,6 +150,62 @@ func buildL2Key(key CacheKey) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
+// cachedResponseWire is the cache-serialization shape for Response. The
+// public Response carries `Metadata map[string]any` with `json:"-"` so
+// per-call signaling keys (tier gate, tier_policy.go) never leak onto any
+// external wire — but that same tag made the L2 round-trip silently drop
+// them (issue #222): an L2 hit lost llm_tier/llm_tier_degraded/
+// llm_tier_depth while an L1 hit kept them, so both cache tiers disagreed
+// on tier signaling. Marshaling goes through this struct, which carries
+// Metadata alongside every field Response itself round-trips. The public
+// Response JSON shape is UNCHANGED — marshaling a Response directly still
+// omits Metadata.
+type cachedResponseWire struct {
+	Content           string         `json:"content,omitempty"`
+	ToolCalls         []ToolCall     `json:"tool_calls,omitempty"`
+	Usage             TokenUsage     `json:"usage"`
+	Model             string         `json:"model"`
+	FinishReason      string         `json:"finish_reason"`
+	CostUSD           float64        `json:"cost_usd,omitempty"`
+	Reasoning         string         `json:"reasoning,omitempty"`
+	ReasoningPromoted bool           `json:"reasoning_promoted,omitempty"`
+	Metadata          map[string]any `json:"metadata,omitempty"`
+}
+
+// toCacheWireResponse projects a Response into its cache wire shape. A nil
+// response returns the zero wire (Put rejects nil upstream, but stay safe).
+func toCacheWireResponse(r *Response) cachedResponseWire {
+	if r == nil {
+		return cachedResponseWire{}
+	}
+	return cachedResponseWire{
+		Content:           r.Content,
+		ToolCalls:         r.ToolCalls,
+		Usage:             r.Usage,
+		Model:             r.Model,
+		FinishReason:      r.FinishReason,
+		CostUSD:           r.CostUSD,
+		Reasoning:         r.Reasoning,
+		ReasoningPromoted: r.ReasoningPromoted,
+		Metadata:          r.Metadata,
+	}
+}
+
+// toResponse restores a Response from its cache wire shape.
+func (w *cachedResponseWire) toResponse() *Response {
+	return &Response{
+		Content:           w.Content,
+		ToolCalls:         w.ToolCalls,
+		Usage:             w.Usage,
+		Model:             w.Model,
+		FinishReason:      w.FinishReason,
+		CostUSD:           w.CostUSD,
+		Reasoning:         w.Reasoning,
+		ReasoningPromoted: w.ReasoningPromoted,
+		Metadata:          w.Metadata,
+	}
+}
+
 // Get looks up a cache entry by prompt_hash + model_id. It checks file hashes
 // for staleness: if the stored file hashes differ from the requested ones the
 // entry is considered a miss (and is silently removed).
@@ -205,13 +261,15 @@ func (c *L2Cache) Get(ctx context.Context, key CacheKey) (*CacheEntry, bool) {
 		return nil, false
 	}
 
-	// Deserialize response
-	var response Response
-	if err := json.Unmarshal([]byte(responseJSON), &response); err != nil {
+	// Deserialize response through the cache wire shape (issue #222: the
+	// wire carries Metadata, which the public json:"-" tag drops).
+	var wire cachedResponseWire
+	if err := json.Unmarshal([]byte(responseJSON), &wire); err != nil {
 		c.logger.Warn("L2 corrupt response_json, evicting", "key", cacheKey[:16])
 		c.doInvalidate(ctx, cacheKey)
 		return nil, false
 	}
+	response := wire.toResponse()
 
 	createdAt, _ := time.Parse(time.RFC3339Nano, createdAtStr)
 
@@ -229,7 +287,7 @@ func (c *L2Cache) Get(ctx context.Context, key CacheKey) (*CacheEntry, bool) {
 	c.logger.Debug("L2 cache hit", "key", cacheKey[:16], "hit_count", hitCount+1)
 
 	return &CacheEntry{
-		Response:   &response,
+		Response:   response,
 		CreatedAt:  createdAt,
 		ExpiresAt:  expiresAt,
 		HitCount:   hitCount + 1,
@@ -241,7 +299,7 @@ func (c *L2Cache) Get(ctx context.Context, key CacheKey) (*CacheEntry, bool) {
 func (c *L2Cache) Put(ctx context.Context, key CacheKey, entry *CacheEntry) {
 	cacheKey := buildL2Key(key)
 
-	responseJSON, err := json.Marshal(entry.Response)
+	responseJSON, err := json.Marshal(toCacheWireResponse(entry.Response))
 	if err != nil {
 		c.logger.Error("L2 failed to marshal response", "error", err)
 		return
@@ -435,11 +493,12 @@ func (c *L2Cache) Inspect(promptHash string) []L2InspectEntry {
 			continue
 		}
 
-		var response Response
-		if err := json.Unmarshal([]byte(responseJSON), &response); err != nil {
+		var wire cachedResponseWire
+		if err := json.Unmarshal([]byte(responseJSON), &wire); err != nil {
 			c.logger.Warn("L2 inspect corrupt response_json", "error", err)
 			continue
 		}
+		response := wire.toResponse()
 
 		createdAt, _ := time.Parse(time.RFC3339Nano, createdAtStr)
 		expiresAt, _ := time.Parse(time.RFC3339Nano, expiresAtStr)
@@ -451,7 +510,7 @@ func (c *L2Cache) Inspect(promptHash string) []L2InspectEntry {
 
 		results = append(results, L2InspectEntry{
 			ModelID:    modelID,
-			Response:   &response,
+			Response:   response,
 			CreatedAt:  createdAt,
 			ExpiresAt:  expiresAt,
 			HitCount:   hitCount,
