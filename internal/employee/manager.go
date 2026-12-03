@@ -748,6 +748,15 @@ type Manager struct {
 	goalLoops   map[string]*GoalLoop
 	goalLoopsMu sync.RWMutex
 
+	// goalLoopRegistrar is the daemon-injected late-registration seam used
+	// by Hire (issue #182): GoalLoops otherwise register ONLY at
+	// Components.Start, so a runtime-hired employee's Trigger failed
+	// closed ("no goal loop registered") until a daemon restart and the
+	// round driver's errored-round path disarmed its goals. Written via
+	// SetGoalLoopRegistrar during daemon init, read during Hire. Guarded
+	// by mu; nil = unchanged (pre-seam) behavior.
+	goalLoopRegistrar GoalLoopRegistrar
+
 	// invokeMuMap provides a per-employee serialization mutex so two
 	// concurrent Trigger() calls for the same employee queue rather than
 	// overlap (spec line 614: "Goal loop uses the same pattern" as the
@@ -1020,6 +1029,47 @@ func (m *Manager) HasParkedEpisode(employeeID string) bool {
 		return false
 	}
 	return loop.HasParkedEpisode()
+}
+
+// GoalLoopRegistrar is the daemon-injected seam that registers a GoalLoop
+// for an employee AFTER boot (issue #182). Hire invokes it on the
+// hire-commit point so a runtime-created employee's driver-triggered
+// rounds run real rounds instead of failing closed on
+// Manager.Trigger's "no goal loop registered" gate until a daemon
+// restart. The daemon's implementation builds the loop with the SAME
+// per-employee construction as the boot registration pass
+// (internal/daemon/components.go, GoalLoop wiring block).
+type GoalLoopRegistrar func(ctx context.Context, employeeID string) error
+
+// SetGoalLoopRegistrar wires the late GoalLoop-registration seam used by
+// Hire (issue #182). Nil clears it (Hire keeps today's restart-needed
+// behavior — the e2e harness and unit tests run unwired). Thread-safe:
+// written during daemon wiring, read during Hire.
+func (m *Manager) SetGoalLoopRegistrar(fn GoalLoopRegistrar) {
+	m.mu.Lock()
+	m.goalLoopRegistrar = fn
+	m.mu.Unlock()
+}
+
+// registerGoalLoopBestEffort fires the late-registration seam after a
+// successful Hire. Failures NEVER fail the hire — the employee is fully
+// created and degrades to the pre-fix posture (rounds fail closed until a
+// daemon restart) with a WARN naming the employee, matching the house
+// style of the daemon wiring (log loud, never half-rollback a committed
+// hire over a wiring miss).
+func (m *Manager) registerGoalLoopBestEffort(ctx context.Context, employeeID string) {
+	m.mu.RLock()
+	reg := m.goalLoopRegistrar
+	m.mu.RUnlock()
+	if reg == nil {
+		return
+	}
+	if err := reg(ctx, employeeID); err != nil {
+		m.logger.Warn("hire: GoalLoop late registration failed; employee rounds stay inert until daemon restart",
+			"employee_id", employeeID, "error", err)
+		return
+	}
+	m.logger.Info("hire: GoalLoop registered at runtime", "employee_id", employeeID)
 }
 
 // RegisterGoalLoop registers a GoalLoop for an employee. Once registered,
@@ -1661,6 +1711,14 @@ func (m *Manager) Hire(ctx context.Context, req HireRequest) (*Employee, error) 
 			return nil, fmt.Errorf("hire: create goals: %w", err)
 		}
 	}
+
+	// Issue #182: register the employee's GoalLoop NOW (daemon seam only;
+	// nil seam = unchanged behavior). Without this, the loop exists only
+	// after a restart and every driver round for a runtime-hired employee
+	// fails closed on Trigger, disarming its goals. Best-effort: a wiring
+	// failure WARNs and leaves the restart-needed posture — the hire
+	// itself already committed and is never rolled back for it.
+	m.registerGoalLoopBestEffort(ctx, req.ID)
 
 	return &Employee{BotDefinition: def, Constitution: c}, nil
 }
