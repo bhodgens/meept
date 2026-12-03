@@ -284,7 +284,11 @@ jobs:
   e2e-fast:
     name: E2E hermetic fast tier
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # 60 min (was 30): the tier measured 13m04s on 2026-10-25, but the
+    # suite set has grown since (voice_opening, voice-omni, haru-leg,
+    # llama-swap hybrid) and a 2026-12-03 run hit the 30m ceiling exactly
+    # (30:17 elapsed, cancelled mid e2e-fast) on the 2-core runner.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
