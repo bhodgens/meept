@@ -431,3 +431,62 @@ func TestDefaultToolSpillRoot(t *testing.T) {
 		t.Fatalf("DefaultToolSpillRoot() without MEEPT_HOME = %q, want under %s or .meept", got, filepath.Join(uh, ".meept"))
 	}
 }
+
+// TestReadSpilled pins leaf 03-03 (plan 20261202-context-engineering): the
+// recall helper reads the ORIGINAL spilled bytes back byte-identical, both
+// from the bare pointer path and from the full pointer line; a missing file
+// errors; a path escaping the session's spill directory is rejected.
+func TestReadSpilled(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("MEEPT_HOME", home)
+	svc := NewSpillService("")
+
+	original := "ce spill recall probe: the original bytes, exactly.\nline two\n"
+	pointer, err := svc.Spill(context.Background(), "sess-recall", original)
+	if err != nil {
+		t.Fatalf("Spill: %v", err)
+	}
+
+	// Extract the path the way the gate test does (spillPointerFormat:
+	// "[Output spilled to <path> — re-read with the file tool if needed
+	// (N tokens)]").
+	open := strings.Index(pointer, "spilled to ")
+	if open < 0 {
+		t.Fatalf("unexpected pointer line %q", pointer)
+	}
+	rest := pointer[open+len("spilled to "):]
+	path := rest[:strings.Index(rest, " ")]
+
+	// Bare path recall: byte-identical round trip.
+	got, err := svc.ReadSpilled(context.Background(), "sess-recall", path)
+	if err != nil {
+		t.Fatalf("ReadSpilled(bare path): %v", err)
+	}
+	if got != original {
+		t.Fatalf("recalled bytes differ:\n got:  %q\n want: %q", got, original)
+	}
+
+	// Full pointer-line recall: same bytes.
+	got, err = svc.ReadSpilled(context.Background(), "sess-recall", pointer)
+	if err != nil {
+		t.Fatalf("ReadSpilled(pointer line): %v", err)
+	}
+	if got != original {
+		t.Fatalf("pointer-line recall bytes differ:\n got:  %q\n want: %q", got, original)
+	}
+
+	// Missing file errors (swept or never written).
+	if _, err := svc.ReadSpilled(context.Background(), "sess-recall", filepath.Join(filepath.Dir(path), "deadbeef00000000.txt")); err == nil {
+		t.Fatalf("ReadSpilled(missing) must error")
+	}
+
+	// Traversal / escape rejection.
+	if _, err := svc.ReadSpilled(context.Background(), "sess-recall", filepath.Join(home, "etc", "passwd")); err == nil {
+		t.Fatalf("ReadSpilled(escape path) must be rejected")
+	}
+
+	// Different session cannot recall this session's file.
+	if _, err := svc.ReadSpilled(context.Background(), "sess-other", path); err == nil {
+		t.Fatalf("ReadSpilled(cross-session) must be rejected")
+	}
+}

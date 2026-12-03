@@ -2492,6 +2492,12 @@ type AgentConfig struct {
 	// prompt is byte-identical to the pre-wiring behavior and no Compactor is
 	// constructed. See AtomicCompactionConfig.
 	AtomicCompaction AtomicCompactionConfig `json:"atomic_compaction" toml:"atomic_compaction"`
+	// ToolDigest gates deterministic digest of oversized tool outputs at
+	// entry (20261202-context-engineering leaf 03-03): digest + spill
+	// recall pointer render INSIDE the tool-output fence. Opt-in, default
+	// false (docs/agents/opt-in-defaults.md) — flag-off is byte-identical
+	// legacy truncation. See ToolDigestConfig.
+	ToolDigest ToolDigestConfig `json:"tool_digest" toml:"tool_digest"`
 	// Reflection holds auto-fix reflection loop settings
 	Reflection AgentReflectionConfig `json:"reflection" toml:"reflection"`
 	// Lint holds linting and test runner settings
@@ -2830,6 +2836,27 @@ type AgentCompactionConfig struct {
 	SummaryFormat     string `json:"summary_format"      toml:"summary_format"`
 	TrackFileOps      bool   `json:"track_file_ops"       toml:"track_file_ops"`
 	TimeoutSeconds    int    `json:"timeout_seconds"      toml:"timeout_seconds"`
+}
+
+// ToolDigestConfig configures deterministic digest of oversized tool outputs
+// at result-entry time (plan 20261202-context-engineering leaf 03-03). When
+// enabled, an output over ThresholdTokens is digested (definitions, grep -n
+// hits, test outcomes, head+tail) and the ORIGINAL goes to the spill
+// service; the conversation keeps digest + recall pointer INSIDE the
+// tool-output fence. Opt-in: Enabled defaults false
+// (docs/agents/opt-in-defaults.md) and the flag-off path stays byte-identical
+// (today's ToolResultMaxTokens truncation remains the default). Outputs at or
+// under VerbatimMaxChars are never digested (paper verbatim rule).
+type ToolDigestConfig struct {
+	// Enabled turns on digest-at-entry + spill recall.
+	Enabled bool `json:"enabled" toml:"enabled"`
+	// ThresholdTokens is the output token size (3 chars/token) above which
+	// an output is digested instead of truncated; default 3000 matches the
+	// loop's ToolResultMaxTokens ceiling.
+	ThresholdTokens int `json:"threshold_tokens" toml:"threshold_tokens"`
+	// VerbatimMaxChars bounds the paper verbatim rule: outputs at or under
+	// this many chars are kept verbatim, never digested; default 300.
+	VerbatimMaxChars int `json:"verbatim_max_chars" toml:"verbatim_max_chars"`
 }
 
 // AppendOnlyPromptConfig configures the append-only turn prompt (plan
@@ -4914,6 +4941,17 @@ func DefaultConfig() *Config {
 				// the documented default.
 				Enabled:          false,
 				OverflowFallback: "rerender",
+			},
+			ToolDigest: ToolDigestConfig{
+				// Digest-at-entry + spill recall (20261202-context-
+				// engineering leaf 03-03): opt-in, default false
+				// (docs/agents/opt-in-defaults.md); flag-off keeps the
+				// legacy ToolResultMaxTokens truncation byte-identical.
+				// Threshold 3000 tokens == the loop ceiling; verbatim 300
+				// chars is the paper rule.
+				Enabled:          false,
+				ThresholdTokens:  3000,
+				VerbatimMaxChars: 300,
 			},
 		},
 		Security: SecurityConfig{

@@ -643,6 +643,11 @@ type AgentConfig struct {
 	// — byte-identical. Wired from config.Agent.AppendOnlyPrompt via
 	// SetAppendOnlyPromptConfig (daemon wiring + ConfigSnapshot clones).
 	AppendOnlyPrompt AppendOnlyPromptAgentConfig
+	// ToolDigest gates digest-at-entry for oversized tool outputs (plan
+	// 20261202-context-engineering leaf 03-03). Zero value (Enabled false)
+	// keeps the legacy ToolResultMaxTokens truncation path byte-identical.
+	// Wired from config.Agent.ToolDigest via SetToolDigestConfig.
+	ToolDigest ToolDigestAgentConfig
 	// OverflowStrategy controls what happens when context hits the hard limit.
 	// Valid values: "drop", "summarize", "restart". Default: "restart".
 	// Threaded into ContextFirewallConfig at firewall construction time.
@@ -731,6 +736,33 @@ type AppendOnlyPromptAgentConfig struct {
 	OverflowFallback string
 }
 
+// ToolDigestAgentConfig holds the agent-loop copy of [agent.tool_digest]
+// (plan 20261202-context-engineering leaf 03-03). Zero value (Enabled false)
+// = the legacy ToolResultMaxTokens truncation path, byte-identical.
+type ToolDigestAgentConfig struct {
+	// Enabled turns on digest-at-entry + spill recall.
+	Enabled bool
+	// ThresholdTokens is the output size (3 chars/token) above which an
+	// output is digested instead of truncated (default 3000).
+	ThresholdTokens int
+	// VerbatimMaxChars bounds the verbatim rule: outputs at or under this
+	// many chars are kept verbatim (default 300).
+	VerbatimMaxChars int
+}
+
+// Normalized resolves defaults for zero-valued numeric fields so an
+// explicitly-enabled but unconfigured block still behaves sanely.
+func (c ToolDigestAgentConfig) Normalized() ToolDigestAgentConfig {
+	out := c
+	if out.ThresholdTokens <= 0 {
+		out.ThresholdTokens = 3000
+	}
+	if out.VerbatimMaxChars <= 0 {
+		out.VerbatimMaxChars = 300
+	}
+	return out
+}
+
 // DefaultAgentConfig returns a configuration with sensible defaults.
 func DefaultAgentConfig() AgentConfig {
 	return AgentConfig{
@@ -795,6 +827,10 @@ type AgentLoop struct {
 	// schemaModeSet distinguishes "explicitly set" from zero-value config.
 	schemaModeCfg config.AgentToolsConfig
 	schemaModeSet bool
+
+	// toolDigestSpill is the SpillService the digest entry hook spills
+	// oversized originals to (leaf 03-03). Nil = digest lane inert.
+	toolDigestSpill *llm.SpillService
 
 	// exposureDowngradeWarned tracks which model refs already emitted the
 	// one-time "search downgraded to predicted" warn (dynamic-tools leaf 05,
@@ -3905,6 +3941,44 @@ func WithAppendOnlyPromptConfig(cfg config.AppendOnlyPromptConfig) LoopOption {
 		l.config.AppendOnlyPrompt = AppendOnlyPromptAgentConfig{
 			Enabled:          cfg.Enabled,
 			OverflowFallback: cfg.OverflowFallback,
+		}
+	}
+}
+
+// SetToolDigestConfig wires the [agent.tool_digest] digest-at-entry settings
+// (plan 20261202-context-engineering leaf 03-03) into the loop config.
+// Mirrors SetAppendOnlyPromptConfig: plain config copy, read per turn; zero
+// values (Enabled false) keep the legacy truncation path byte-identical.
+// Per-session clones inherit through WithAgentConfig in ConfigSnapshot.
+func (l *AgentLoop) SetToolDigestConfig(cfg config.ToolDigestConfig) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.config.ToolDigest = ToolDigestAgentConfig{
+		Enabled:          cfg.Enabled,
+		ThresholdTokens:  cfg.ThresholdTokens,
+		VerbatimMaxChars: cfg.VerbatimMaxChars,
+	}
+}
+
+// SetToolDigestService attaches the SpillService the digest entry hook spills
+// originals to (leaf 03-03). Mirrors the Set* family: nil-guarded, safe to
+// call any time; a nil service disables the spill lane (the digest hook then
+// stays inert even when config enables it — no digest without a recall
+// affordance, Manus rule).
+func (l *AgentLoop) SetToolDigestService(svc *llm.SpillService) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.toolDigestSpill = svc
+}
+
+// WithToolDigestConfig wires the [agent.tool_digest] config block into the
+// loop's AgentConfig (leaf 03-03), mirroring WithAppendOnlyPromptConfig.
+func WithToolDigestConfig(cfg config.ToolDigestConfig) LoopOption {
+	return func(l *AgentLoop) {
+		l.config.ToolDigest = ToolDigestAgentConfig{
+			Enabled:          cfg.Enabled,
+			ThresholdTokens:  cfg.ThresholdTokens,
+			VerbatimMaxChars: cfg.VerbatimMaxChars,
 		}
 	}
 }
@@ -7301,6 +7375,54 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 					}
 				}
 			}
+			// Digest-at-entry (20261202-context-engineering leaf 03-03):
+			// when [agent.tool_digest] is enabled, outputs over the token
+			// threshold are digested BEFORE the legacy budget path and the
+			// ORIGINAL goes to the spill service; the fence content below
+			// becomes digest + recall pointer (pointer INSIDE the fence —
+			// AddToolResult wraps unchanged). Flag-off (zero config, no
+			// spill service) is byte-identical: this block is skipped.
+			tdCfg := l.config.ToolDigest.Normalized()
+			type digestOverride struct {
+				toolCallID string
+				content    string // digest + pointer, replaces output below
+			}
+			var digestOverrides map[string]digestOverride
+			if tdCfg.Enabled && l.toolDigestSpill != nil && conversationID != "" {
+				digestOverrides = make(map[string]digestOverride)
+				for _, result := range results {
+					if result == nil {
+						continue
+					}
+					var raw string
+					if s, ok := result.Result.(string); ok {
+						raw = s
+					} else if m, ok := result.Result.(map[string]any); ok {
+						if out, ok := m["output"].(string); ok {
+							raw = out
+						}
+					}
+					if !ShouldDigestToolOutput(raw, tdCfg.ThresholdTokens) {
+						continue
+					}
+					pointer, spillErr := l.toolDigestSpill.Spill(ctx, conversationID, raw)
+					if spillErr != nil {
+						// Spill is best-effort: a failed spill keeps the
+						// legacy truncation path (never digest without a
+						// recall affordance).
+						l.logger.Warn("tool digest spill failed, keeping legacy truncation",
+							"conversation", conversationID,
+							"tool_call_id", result.ToolCallID,
+							"error", spillErr)
+						continue
+					}
+					digestOverrides[result.ToolCallID] = digestOverride{
+						toolCallID: result.ToolCallID,
+						content:    RenderDigestWithPointer(DigestToolOutput(raw), pointer),
+					}
+				}
+			}
+
 			// Add tool results to conversation with security boundary markers.
 			// Each result corresponds positionally to response.ToolCalls[i].
 			for i, result := range results {
@@ -7350,6 +7472,14 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 					if result.TaintLabel != "" {
 						l.securityOrch.RecordToolTaint(result.ToolCallID, toolName, output, result.TaintLabel)
 					}
+				}
+				// Digest-at-entry override (leaf 03-03): a digested result
+				// renders digest + recall pointer as the fence content —
+				// AddToolResult wraps it exactly like any other output, so
+				// the fence bytes stay byte-identical in shape and the
+				// pointer lives INSIDE the fence.
+				if ov, ok := digestOverrides[result.ToolCallID]; ok {
+					output = ov.content
 				}
 				conv.AddToolResult(result.ToolCallID, output)
 
