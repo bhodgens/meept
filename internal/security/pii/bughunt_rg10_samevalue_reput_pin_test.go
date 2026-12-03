@@ -28,7 +28,7 @@ func TestSwapStore_SameValueRePutKeepsForwardIndex_RG10(t *testing.T) {
 	}
 	defer st.Close()
 
-	st.SetRestoreWindow(1 * time.Second)
+	st.SetRestoreWindow(5 * time.Second)
 
 	// Row A expires (1s window). The sweep that catches it is driven
 	// MANUALLY (collect-then-sweepDeleteAndPrune, same as the S-7 pin),
@@ -37,7 +37,7 @@ func TestSwapStore_SameValueRePutKeepsForwardIndex_RG10(t *testing.T) {
 	if err := st.Put("sess", "tok", "SSN-111-22-3333", "ssn"); err != nil {
 		t.Fatalf("put A: %v", err)
 	}
-	time.Sleep(1200 * time.Millisecond) // A is past its window.
+	time.Sleep(6 * time.Second) // A is past its (5s) window.
 
 	st.mu.Lock()
 	now := time.Now().Unix()
@@ -111,7 +111,7 @@ func TestSwapStore_SameValueRePutKeepsForwardIndex_RG10(t *testing.T) {
 	if err := st.Put("sess-c", "tok-c", "value-c", "ssn"); err != nil {
 		t.Fatalf("put C: %v", err)
 	}
-	time.Sleep(1200 * time.Millisecond) // C past its window.
+	time.Sleep(6 * time.Second) // C past its (5s) window.
 
 	st.mu.Lock()
 	now2 := time.Now().Unix()
