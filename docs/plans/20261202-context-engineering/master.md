@@ -501,7 +501,7 @@ Passed to every implementation agent verbatim:
 | 02-append-only | COMPLETE | 3 | fcb557581 (02-01+02-02 combined, wire-then-land) + d1490704d (02-03); F3-F5 pins green; orchestrator fixes: hook tail-append under frozen mode (masked-tail slice correctness), deadcode probe removals |
 | 03-digest-masking | COMPLETE | 3 | c4da9de24 (03-01+03-02 combined) + abc8e8366 (03-03); F6/F7/F8 pins green; held-policy wire-then-land pattern reused |
 | 04-progressive | COMPLETE | 4 | ef3b3fcea (all four leaves, wire-then-land); orchestrator fixes: dropped 2 deadcode helpers, DefaultProgressiveConfig normalized into the loop lane build; F9-F12 unit pins green (e2e rows gate-RED pending branches 05/06 symbols) |
-| 05-selection | IN PROGRESS | 2/4 | ecc9a5d82 (01+02); leaves 03+04 next |
+| 05-selection | COMPLETE | 4 | ecc9a5d82 (01+02) + leaves 03+04 commit; F13-F16 unit pins green (e2e rows gate-RED pending branch 06 symbols) |
 | 06-kv-tier | PENDING | 0 | |
 | 07-guardrails-docs | PENDING | 0 | |
 | 08-attention-proxy | PENDING | 0 | spike-gated |
