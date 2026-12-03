@@ -106,8 +106,8 @@ blockscore package has NO imports beyond stdlib (pure).
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 01-protected-set-idf | PENDING | 0 | |
-| 02-supersession | PENDING | 0 | |
+| 01-protected-set-idf | VALIDATED | 1 | landed with 02 (wire-then-land); orchestrator wired RegisterSelectionToolCall + Normalized + Superseded into production call sites |
+| 02-supersession | VALIDATED | 1 | three-arm dominance proxy documented; stale = membership exclusion (F14 semantics) |
 | 03-dependency-edges | PENDING | 0 | |
 | 04-ring-capacity | PENDING | 0 | |
 
