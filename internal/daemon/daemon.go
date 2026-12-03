@@ -3460,6 +3460,12 @@ type metricsStoreWrapper struct {
 // time proof: if the signature drifts, the build fails here.
 var _ http.ModelAgentUsageProvider = (*metricsStoreWrapper)(nil)
 
+// SessionCacheStats forwards the C1 per-session cache stats to the HTTP
+// live-metrics cache block (context-engineering leaf 01-02).
+func (w *metricsStoreWrapper) SessionCacheStats(sessionID string) (metrics.CacheStats, bool) {
+	return w.store.SessionCacheStats(sessionID)
+}
+
 func (w *metricsStoreWrapper) GetLiveMetrics() (*metrics.LiveMetricsSnapshot, error) {
 	return w.store.GetLiveMetrics()
 }
