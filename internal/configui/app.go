@@ -92,7 +92,7 @@ func NewApp() *App {
 		{Title: "models", Description: "default model, providers, credentials, runtime", KeyPath: "models", ConfigFile: "models.json5"},
 		{Title: "memory", Description: "backend, episodic/task/personality, embeddings, limits", KeyPath: "memory", ConfigFile: "meept.json5"},
 		{Title: "security", Description: "sanitization, path restrictions, tirith, audit", KeyPath: "security", ConfigFile: "meept.json5"},
-		{Title: "projects", Description: "path fencing, worktrees, project registration", KeyPath: "projects", ConfigFile: "meept.json5"},
+		{Title: "projects", Description: "worktrees, project registration (fence switch is under security, #195)", KeyPath: "projects", ConfigFile: "meept.json5"},
 		{Title: "mcp servers", Description: "MCP server definitions (stdio/http)", KeyPath: "mcp_servers", ConfigFile: "mcp_servers.json5"},
 		{Title: "client / tui", Description: "connection, keybindings, vim, rendering, chat", KeyPath: "client", ConfigFile: "client.json5"},
 		{Title: "oauth", Description: "connected providers, tokens, status", KeyPath: "oauth", ConfigFile: "oauth"},

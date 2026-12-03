@@ -130,7 +130,7 @@ When `compaction.enabled` is true and utilization exceeds `trigger_ratio`, the `
   `MaxSkillContextTokens`). The index-only default was reverted because
   its `[load: file_read <SKILL.md path>]` pointers name paths OUTSIDE
   the per-session fence jail (refused unconditionally since
-  `fence_enabled` shipped default-on) — the default prompt instructed
+  `security.fence_enabled` shipped default-on) — the default prompt instructed
   an action the tool layer denies.
   `AgentConfig.SkillContextIndexOnly` restores the index-only posture
   as an explicit opt-out (index entries + load pointers, no bodies).

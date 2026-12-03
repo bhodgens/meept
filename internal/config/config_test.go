@@ -465,6 +465,64 @@ func TestLoadJSON5(t *testing.T) {
 	}
 }
 
+// Issue #195: projects.fence_enabled was a dead knob (zero readers — the
+// live switch is security.fence_enabled). Removal-shape pins:
+//  1. the shipped template must NOT reintroduce a projects.fence_enabled key;
+//  2. a stale projects.fence_enabled in a user's installed config must load
+//     without error and stay silently ignored (the tolerant JSON5/TOML
+//     loaders never set DisallowUnknownFields) — operators keep working
+//     configs after upgrade;
+//  3. the template's real switch, security.fence_enabled, stays on.
+func TestProjectsFenceKnobRemoved_Issue195(t *testing.T) {
+	const templatePath = "../../config/meept.json5"
+	raw, err := os.ReadFile(templatePath)
+	if err != nil {
+		t.Skipf("template not found from test cwd: %v", err)
+	}
+
+	// (1) + (3): parse the template and pin the live switch stays on.
+	c := DefaultConfig()
+	if err := LoadJSON5Bytes(raw, c); err != nil {
+		t.Fatalf("template meept.json5 failed to parse: %v", err)
+	}
+	if !c.Security.FenceEnabled {
+		t.Error("template security.fence_enabled must stay true (the live fence switch, #137)")
+	}
+	// The template's [projects] block must not name fence_enabled again.
+	// Slice to the projects section so security.fence_enabled does not
+	// false-match.
+	template := string(raw)
+	projIdx := strings.Index(template, "\"projects\": {")
+	if projIdx < 0 {
+		t.Fatal("template projects section not found")
+	}
+	projEnd := strings.Index(template[projIdx:], "auto_sync_on_attach")
+	if projEnd < 0 {
+		t.Fatal("template projects section shape changed (auto_sync_on_attach marker missing)")
+	}
+	if strings.Contains(template[projIdx:projIdx+projEnd], "\"fence_enabled\":") {
+		t.Error("template reintroduced the dead projects.fence_enabled key (issue #195)")
+	}
+
+	// (2): a stale key in a user config loads cleanly and is ignored.
+	src := `{
+		"projects": {
+			"enabled": true,
+			"fence_enabled": false,
+		},
+	}`
+	c2 := DefaultConfig()
+	if err := LoadJSON5Bytes([]byte(src), c2); err != nil {
+		t.Fatalf("stale projects.fence_enabled must load without error: %v", err)
+	}
+	if !c2.Security.FenceEnabled {
+		t.Error("stale projects.fence_enabled=false leaked into security.fence_enabled (readers must be independent)")
+	}
+	if !c2.Projects.Enabled {
+		t.Error("projects.enabled lost when sibling stale key present")
+	}
+}
+
 func TestLoadJSON5EnvVars(t *testing.T) {
 	os.Setenv("TEST_JSON5_VAR", "hello")
 	defer os.Unsetenv("TEST_JSON5_VAR")
