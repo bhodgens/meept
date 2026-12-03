@@ -1310,6 +1310,14 @@ type AgentLoop struct {
 	// fresh-turn sweep clears the verdict beside clearRefusalFreshTurnState
 	// (loop.go). Guarded by l.mu. Zero-nil = feature OFF.
 	supervisor *supervisorState
+	// supervisorRetryBudgetSpent is the D1 supervisor judge-call budget
+	// spent THIS turn (branch 01 leaf 03): one judge call per turn by
+	// default (config.RefusalSupervisorConfig.ResolvedRetryBudget,
+	// per-agent AgentSpec.SupervisorRetryBudget override). Deliberately
+	// SEPARATE from refusalFallbackHops (A1/D1) — never the same counter.
+	// Reset by the fresh-turn sweep beside clearSupervisorVerdict.
+	// Guarded by l.mu.
+	supervisorRetryBudgetSpent int
 	// refusalFallbackHops is the PERSISTENT one-hop refusal budget
 	// (scopes-3 audit finding B): the number of refusal-fallback pins this
 	// loop has armed across ALL turn generations. Unlike the turn-scoped
@@ -4128,6 +4136,10 @@ func (l *AgentLoop) RunOnceWithParts(ctx context.Context, userMessage string, pa
 	// same lifecycle (00T T6) — one supervisor verdict per turn, gone on
 	// the next fresh entry; the completion hook (leaf 03) re-stores it.
 	l.clearSupervisorVerdict()
+	// Refusal-supervisor leaf 03 (D1): the judge-call budget is
+	// turn-scoped like the verdict slot — every fresh turn re-arms
+	// ResolvedRetryBudget (default 1). NEVER refusalFallbackHops.
+	l.clearSupervisorBudget()
 	// Persistent one-hop budget reset (scopes-3 audit finding B): ONLY a
 	// genuinely fresh turn resets the cross-generation hop counter. A
 	// park/resume re-entry (WithResumedTurn) skips this — clearRefusalFreshTurnState
@@ -4685,35 +4697,15 @@ func (l *AgentLoop) RunOnceWithParts(ctx context.Context, userMessage string, pa
 	// and the reply is byte-identical to before. The note rides AFTER the
 	// reply guard so a substituted fallback reply is disclosed too.
 	finalResponse += l.refusalFallbackDisclosure()
-	// Refusal-supervisor leaf 02 (probe seam): when the supervisor judge
-	// is ARMED (config Enabled), evaluate the completed reply through the
-	// judge lane now. Leaf 03 (03-completion-hook.md) owns the REAL
-	// prefilter + budget + action wiring at this seam; this wave lands
-	// only the bounded call + fail-open so 00T rows T3/T4 drive the lane
-	// end-to-end. Every failure mode is fail-open: any error, or a
-	// verdict below the C-RS2 threshold, leaves finalResponse untouched.
-	if supCfg, supArmed := l.supervisorConfig(); supArmed && supCfg.Enabled &&
-		strings.TrimSpace(finalResponse) != "" {
-		if verdict, judgeErr := l.runSupervisorJudge(loopCtx, stripVoiceContextStamp(userMessage), finalResponse); judgeErr == nil {
-			// Store the THRESHOLDED verdict (C-RS2 §3): below TNotRefusal
-			// the category degrades to not_refusal, so the accessor hands
-			// branch 02's policy engine an action-safe verdict — the raw
-			// confidence rides along for log-only consumers.
-			l.SetSupervisorVerdict(SupervisorVerdictEffective(verdict))
-		}
-		// Post-judge observability through the SAME accessor branch 02's
-		// policy engine will consume (deadcode-honest wiring, not a
-		// test-only seam): category + confidence only — never user or
-		// reply text (branch conventions privacy invariant).
-		if v, ok := l.supervisorVerdict(); ok {
-			l.logger.Debug("supervisor verdict stored",
-				"category", string(v.Category),
-				"confidence", v.Confidence,
-			)
-		}
-		// judgeErr != nil: the lane already logged its typed WHY; the
-		// reply ships byte-identical (fail-open).
-	}
+	// Refusal-supervisor branch 01 leaf 03 (C-RS4 completion hook): the
+	// prefilter + budget + signal guards live in runSupervisorHook
+	// (supervisor_hook.go); it fail-opens on every guard miss and judge
+	// error — the reply ships byte-identical unless branch 02's policy
+	// engine (not this leaf) modifies it. Positioned AFTER the
+	// provider-signal refusal branch (whose retry path re-enters this
+	// seam, handleRefusal) and AFTER the refusal-fallback disclosure, so
+	// a signal-fired turn never double-judges.
+	finalResponse = l.runSupervisorHook(loopCtx, stripVoiceContextStamp(userMessage), finalResponse)
 	// PII unmasking proxy restore lane (agent-boundary-hardening, pii leaf
 	// 02): restore [PII:<uuid>] swap tokens (and, gated, #XXXX# secret
 	// placeholders) BEFORE reply persistence: this point sits after the

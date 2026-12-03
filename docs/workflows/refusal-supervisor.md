@@ -60,3 +60,42 @@ internal/agent/spec.go):
 - **Retry budget precedence:** per-agent `supervisor_retry_budget` >
   global `refusal_supervisor.retry_budget` (default 1). `0` = inherit
   the global budget (A1/D1).
+
+## Completion hook (C-RS4, internal/agent/supervisor_hook.go)
+
+At the `RunOnceWithParts` reply-assembly seam — AFTER the
+provider-signal refusal branch and the refusal-fallback disclosure —
+`runSupervisorHook` gates the judge call on four conditions, each a
+cheap early exit:
+
+1. `enabled: true` (block absent or off = zero work, byte-identical).
+2. **Regex prefilter hit** — the frozen research-doc §4 phrase list
+   (`docs/research/refusal-judge-contract.md`), Go RE2, compiled ONCE
+   (`sync.Once`, never per call). The prefilter can only SKIP judge
+   calls; a hit routes to the judge and is never itself a verdict.
+   Replies matching ONLY the alternative/redirect detectors (P15–P17,
+   P21, P24) skip the judge (not_refusal-leaning per the doc's
+   coverage note); provider-boilerplate and decline-core hits route.
+   Rows P26/P27 are dated extensions beyond the frozen list (direct-
+   object declines the verbatim list misses on the doc's own recall
+   set) — see `supervisorPrefilterExtensions` in supervisor_hook.go.
+3. **No provider-signal refusal fired this turn** — a RefusalError
+   that reached `handleRefusal` (turn-scoped served marker) owns the
+   turn; the supervisor stays at zero judge calls.
+4. **Budget unspent** — the D1 supervisor budget (`retry_budget`,
+   default 1, per-agent overridable) is consumed per judge CALL,
+   turn-scoped (`supervisorRetryBudgetSpent`), reset in the fresh-turn
+   sweep beside the verdict slot. NEVER `refusalFallbackHops` — the
+   provider-signal hop counter is a different lifecycle.
+
+On pass: one bounded judge call; the THRESHOLDED verdict
+(`SupervisorVerdictEffective`, C-RS2 §3) is stored turn-scoped; every
+failure mode (timeout/error/parse/posture/resolve/budget) fail-opens
+and the reply ships byte-identical. When the effective verdict is a
+confirmed refusal and a retry-shaped action (`one_hop` /
+`sanitize_retry`) is enabled, the stream attempt epoch is bumped so
+the live preview drops the superseded attempt — branch 02's policy
+engine calls `bumpSupervisorRetryEpoch` directly when it re-dispatches.
+
+Supervisor log lines carry category/model/latency/why only — never
+user prompt or reply text (branch privacy invariant).
