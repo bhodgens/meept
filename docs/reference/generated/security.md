@@ -538,6 +538,8 @@ PurgeOldEntries deletes audit entries older than the specified duration.
 
 QueryHistory retrieves audit entries matching the given filters.
 
+\#198 audit: AT\-RISK, follow\-up — decision\_log.timestamp rows come from the DDL DEFAULT strftime\('%Y\-%m\-%dT%H:%M:%fZ'\) \(ALWAYS 3 fraction digits\) while this cutoff and the ORDER BY use time.RFC3339 \("...:05Z"\): same\-second rows sort BELOW the whole\-second cutoff \('.' 0x2E \< 'Z' 0x5A\) and are silently dropped from the window. Fix = one canonical fixed\-width shape across writer and cutoff \(migrate.IsoTime or an all\-3\-digit layout\).
+
 <a name="BashInjectionFinding"></a>
 ## type BashInjectionFinding
 

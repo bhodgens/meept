@@ -832,7 +832,7 @@ IsEpistemicType reports whether a MemoryType is one of the epistemic types \(cla
 
 	func IsoTime(t time.Time) string
 
-IsoTime formats t as the fixed\-width, lexically\-sortable UTC RFC3339 timestamp used by all memory store timestamp columns. Readers keep time.Parse\(time.RFC3339Nano, ...\): that layout accepts both the padded \(".183300000Z"\) and the legacy trimmed \(".1833Z"\) shapes.
+IsoTime formats t as the fixed\-width, lexically\-sortable UTC RFC3339 timestamp used by all memory store timestamp columns. Readers keep time.Parse\(time.RFC3339Nano, ...\): that layout accepts both the padded \(".183300000Z"\) and the legacy trimmed \(".1833Z"\) shapes. Delegates to the promoted shared writer \(issue \#198\).
 
 <a name="LocalDayKey"></a>
 ## func LocalDayKey

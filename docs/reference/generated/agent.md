@@ -1400,15 +1400,9 @@ Package agent provides the agent loop and related components.
   - [func \(b \*QueueParkBackend\) SaveKeyed\(ctx context.Context, kind ParkKind, key string, rec ParkedTurnRecord\) error](<#QueueParkBackend.SaveKeyed>)
 - [type QueuePersister](<#QueuePersister>)
   - [func NewQueuePersister\(db \*sql.DB, conversationID string, logger \*slog.Logger\) \(\*QueuePersister, error\)](<#NewQueuePersister>)
-  - [func \(p \*QueuePersister\) ClearPending\(\) error](<#QueuePersister.ClearPending>)
-  - [func \(p \*QueuePersister\) EnqueueAsync\(msg QueuedMessage\)](<#QueuePersister.EnqueueAsync>)
-  - [func \(p \*QueuePersister\) Flush\(\)](<#QueuePersister.Flush>)
-  - [func \(p \*QueuePersister\) LoadPending\(\) \(\[\]QueuedMessage, error\)](<#QueuePersister.LoadPending>)
   - [func \(p \*QueuePersister\) PersistSync\(msg QueuedMessage\) error](<#QueuePersister.PersistSync>)
   - [func \(p \*QueuePersister\) Stop\(\)](<#QueuePersister.Stop>)
   - [func \(p \*QueuePersister\) WithBus\(b \*bus.MessageBus\)](<#QueuePersister.WithBus>)
-- [type QueuePersisterConfig](<#QueuePersisterConfig>)
-  - [func DefaultQueuePersisterConfig\(\) QueuePersisterConfig](<#DefaultQueuePersisterConfig>)
 - [type QueuePersisterOps](<#QueuePersisterOps>)
 - [type QueueRestorePayload](<#QueueRestorePayload>)
 - [type QueueStatus](<#QueueStatus>)
@@ -15262,7 +15256,9 @@ SaveKeyed mirrors ParkPersistence.Save: the parker\-derived persistence key beco
 <a name="QueuePersister"></a>
 ## type QueuePersister
 
-QueuePersister implements write\-behind persistence for follow\-up messages.
+QueuePersister implements synchronous SQLite persistence for follow\-up messages.
+
+A2\-9 \(bughunt 2026\-11\-25 gaps, issue \#189\): this file used to also carry a write\-behind path — EnqueueAsync buffer, debounced flush timer, Flush/flushPending, LoadPending, ClearPending, QueuePersisterConfig. None of it had a single non\-test caller: production persistence runs exclusively through PersistSync \(queue.go AddFollowUp/Close\), and the daemon boot\-recovery read side \(queue\_recovery.go\) queries the queued\_followups table directly rather than through LoadPending/ ClearPending. The archived steering/followup\-queues plan sketched EnqueueAsync on the hot path, but the wiring\-gap restoration \(loop.go "This restores the producer for queued\_followups"\) deliberately landed sync\-only, and no live feature was ever meant to call the buffer. Per the deadcode\-wiring\-triage wire\-or\-delete rule the dead async path is DELETED: the event\-in\-transaction defect \(EventQueuePersisted published before tx.Commit, phantom persists on rollback re\-enqueue\) sat entirely on that path and is now structurally impossible — the only publish site follows a completed, error\-checked INSERT.
 
 	type QueuePersister struct {
 	    // contains filtered or unexported fields
@@ -15273,35 +15269,7 @@ QueuePersister implements write\-behind persistence for follow\-up messages.
 
 	func NewQueuePersister(db *sql.DB, conversationID string, logger *slog.Logger) (*QueuePersister, error)
 
-NewQueuePersister creates a new write\-behind persister. It initializes the database schema immediately.
-
-<a name="QueuePersister.ClearPending"></a>
-### func \(\*QueuePersister\) ClearPending
-
-	func (p *QueuePersister) ClearPending() error
-
-ClearPending removes all persisted follow\-ups for this conversation.
-
-<a name="QueuePersister.EnqueueAsync"></a>
-### func \(\*QueuePersister\) EnqueueAsync
-
-	func (p *QueuePersister) EnqueueAsync(msg QueuedMessage)
-
-EnqueueAsync buffers a message for later flushing. It starts or resets the flush timer \(debounced write\-behind\). If the pending buffer reaches MaxPending, an immediate flush is triggered first.
-
-<a name="QueuePersister.Flush"></a>
-### func \(\*QueuePersister\) Flush
-
-	func (p *QueuePersister) Flush()
-
-Flush writes all pending buffered messages to SQLite.
-
-<a name="QueuePersister.LoadPending"></a>
-### func \(\*QueuePersister\) LoadPending
-
-	func (p *QueuePersister) LoadPending() ([]QueuedMessage, error)
-
-LoadPending returns all persisted follow\-ups for this conversation.
+NewQueuePersister creates a new persister. It initializes the database schema immediately.
 
 <a name="QueuePersister.PersistSync"></a>
 ### func \(\*QueuePersister\) PersistSync
@@ -15315,7 +15283,7 @@ PersistSync immediately inserts a message into SQLite.
 
 	func (p *QueuePersister) Stop()
 
-Stop halts the flush timer and flushes any remaining pending messages. The timer stop runs under p.mu: flushPending and EnqueueAsync arm and reset the field under the same lock \(A2\-9\), and reading it unlocked here was a data race once the field became lazily created.
+Stop satisfies QueuePersisterOps \(MessageQueue.Close calls it\). The write\-behind flush timer it used to halt was deleted with the dead async path \(A2\-9\), so this is now an idempotent no\-op kept at the seam so queue.go and its pins keep their exact posture.
 
 <a name="QueuePersister.WithBus"></a>
 ### func \(\*QueuePersister\) WithBus
@@ -15323,23 +15291,6 @@ Stop halts the flush timer and flushes any remaining pending messages. The timer
 	func (p *QueuePersister) WithBus(b *bus.MessageBus)
 
 WithBus attaches a message bus for event publishing on persist.
-
-<a name="QueuePersisterConfig"></a>
-## type QueuePersisterConfig
-
-QueuePersisterConfig holds configuration for QueuePersister.
-
-	type QueuePersisterConfig struct {
-	    FlushDelay time.Duration
-	    MaxPending int
-	}
-
-<a name="DefaultQueuePersisterConfig"></a>
-### func DefaultQueuePersisterConfig
-
-	func DefaultQueuePersisterConfig() QueuePersisterConfig
-
-DefaultQueuePersisterConfig returns defaults.
 
 <a name="QueuePersisterOps"></a>
 ## type QueuePersisterOps
@@ -15349,7 +15300,9 @@ QueuePersisterOps is the subset of QueuePersister used by MessageQueue.
 	type QueuePersisterOps interface {
 	    PersistSync(msg QueuedMessage) error
 	    // Stop halts any background goroutines/timers owned by the persister
-	    // (e.g., the flush timer in QueuePersister). Called from MessageQueue.Close.
+	    // (QueuePersister's flush timer was deleted with the dead async path,
+	    // A2-9; the seam stays for the nil-safe no-op contract). Called from
+	    // MessageQueue.Close.
 	    Stop()
 	}
 
