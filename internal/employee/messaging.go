@@ -1,6 +1,7 @@
 package employee
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,8 @@ import (
 	"time"
 
 	idpkg "github.com/caimlas/meept/pkg/id"
+
+	"github.com/caimlas/meept/internal/migrate"
 
 	_ "modernc.org/sqlite" // sqlite driver registration
 )
@@ -97,7 +100,24 @@ func (s *MessageStore) migrate() error {
 	if _, err := s.db.Exec(messageSchema); err != nil {
 		return err
 	}
-	return s.migrateMessageStateCheck()
+	if err := s.migrateMessageStateCheck(); err != nil {
+		return err
+	}
+	// #224 (the #198 follow-up): pad legacy variable-width created_at/
+	// delivered_at rows (the old time.RFC3339Nano writers trimmed
+	// trailing fraction zeros) to the fixed 30-char IsoTime shape so
+	// DrainInbox's lexical ORDER BY created_at ASC, rowid ASC stays
+	// chronological across the upgrade. Idempotent (the shape predicate
+	// never matches an already-padded value) and best-effort (a failed
+	// pad must not brick the store open — fresh writes are canonical
+	// after the writer fix).
+	if n, err := migrate.BackfillFixedWidthTimestamps(context.Background(), s.db,
+		"agent_messages", "created_at", "delivered_at"); err != nil {
+		s.log.Warn("message store: legacy timestamp padding failed", "error", err)
+	} else if n > 0 {
+		s.log.Info("message store: legacy timestamps padded", "rows", n)
+	}
+	return nil
 }
 
 // migrateMessageStateCheck adds the state CHECK to a pre-CHECK
@@ -290,12 +310,14 @@ func (s *MessageStore) Close() error {
 // (pkg/id.Generate) and CreatedAt when unset. Body size is capped at
 // MaxMessageBodyBytes.
 //
-// #198 audit: AT-RISK, follow-up — created_at is written RFC3339Nano
-// (variable width) while Drain orders it lexically (ORDER BY created_at ASC,
-// rowid ASC): messages enqueued inside one wall second can drain out of
-// chronological order (rowid rescues only SAME stored string, not the
-// ".5Z" vs ".123456789Z" inversion). Fix = migrate.IsoTime writers +
-// open-time BackfillFixedWidthTimestamps on agent_messages.created_at.
+// #224 (the #198 follow-up): created_at (and delivered_at) are written
+// via messageTime — the shared fixed-width migrate.IsoTime shape (30
+// chars, 9 fraction digits). The old RFC3339Nano writer trimmed trailing
+// fraction zeros while DrainInbox orders lexically (ORDER BY created_at
+// ASC, rowid ASC): messages enqueued inside one wall second could drain
+// out of chronological order (rowid rescues only the SAME stored string,
+// not the ".5Z" vs ".123456789Z" inversion). Readers keep
+// time.RFC3339Nano (accepts both widths).
 func (s *MessageStore) Enqueue(msg *AgentMessage) error {
 	if msg == nil {
 		return errors.New("message enqueue: nil message")
@@ -315,13 +337,13 @@ func (s *MessageStore) Enqueue(msg *AgentMessage) error {
 	msg.State = MessageStateQueued
 	deliveredAt := ""
 	if msg.DeliveredAt != nil {
-		deliveredAt = msg.DeliveredAt.Format(time.RFC3339Nano)
+		deliveredAt = messageTime(*msg.DeliveredAt)
 	}
 	_, err := s.db.Exec(`
 		INSERT INTO agent_messages (id, sender, recipient, body, state, created_at, delivered_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		msg.ID, msg.From, msg.To, msg.Body, msg.State,
-		msg.CreatedAt.Format(time.RFC3339Nano), deliveredAt,
+		messageTime(msg.CreatedAt), deliveredAt,
 	)
 	if err != nil {
 		return fmt.Errorf("message enqueue: insert: %w", err)
@@ -329,14 +351,25 @@ func (s *MessageStore) Enqueue(msg *AgentMessage) error {
 	return nil
 }
 
+// messageTime renders a timestamp for the agent_messages created_at/
+// delivered_at columns (#224/#198): the shared fixed-width migrate.IsoTime
+// shape (30 chars, always 9 fraction digits). The old writers used
+// time.Format(time.RFC3339Nano), which TRIMS trailing fraction zeros;
+// DrainInbox orders created_at lexically (ORDER BY created_at ASC, rowid
+// ASC), so same-second messages could drain out of chronological order.
+// Readers keep time.RFC3339Nano (accepts both widths).
+func messageTime(t time.Time) string {
+	return migrate.IsoTime(t)
+}
+
 // MarkDelivered transitions a queued message to "delivered", stamping
 // DeliveredAt. No-op when the message is missing or already delivered/read.
 func (s *MessageStore) MarkDelivered(id string) error {
-	now := time.Now().UTC()
+	now := messageTime(time.Now()) // #224 fixed-width shape
 	res, err := s.db.Exec(`
 		UPDATE agent_messages SET state = 'delivered', delivered_at = ?
 		WHERE id = ? AND state = 'queued'`,
-		now.Format(time.RFC3339Nano), id,
+		now, id,
 	)
 	if err != nil {
 		return fmt.Errorf("message mark delivered: %w", err)
@@ -412,7 +445,7 @@ func (s *MessageStore) DrainInbox(to string, limit int) ([]AgentMessage, error) 
 		}
 		return []AgentMessage{}, nil
 	}
-	now := time.Now().UTC().Format(time.RFC3339Nano)
+	now := messageTime(time.Now()) // #224 fixed-width shape (drain receipts)
 	for _, mid := range ids {
 		if _, err := tx.Exec(`
 			UPDATE agent_messages SET state = 'delivered', delivered_at = ?
