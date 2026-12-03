@@ -136,6 +136,12 @@ func TestStreamSaySequence(t *testing.T) {
 	if len(says) < 2 {
 		t.Fatalf("got %d say frames, want >= 2 streamed says", len(says))
 	}
+	// The completion path owns last=true and emits it as its OWN frame,
+	// after the streamed says. Waiting for the say COUNT races that frame
+	// (the final can land a beat later); wait for the final flag itself.
+	waitFor(t, 2*time.Second, "the completion path's final say", func() bool {
+		return finalFlags(frames) >= 1
+	})
 	if got := finalFlags(frames); got != 1 {
 		t.Errorf("say frames with last=true = %d, want exactly 1", got)
 	}
@@ -176,6 +182,11 @@ func TestStreamNoDroppedText(t *testing.T) {
 	prompts <- Frame{CallID: "cc-stream-nodrop", Event: EventPrompt, Text: "go", Last: &last}
 	waitSays(t, frames, 3)
 
+	// Same count-vs-final race as TestStreamSaySequence: wait for the
+	// completion path's final frame before asserting its flag.
+	waitFor(t, 2*time.Second, "the completion path's final say", func() bool {
+		return finalFlags(frames) >= 1
+	})
 	if got := finalFlags(frames); got != 1 {
 		t.Errorf("say frames with last=true = %d, want exactly 1", got)
 	}
@@ -396,6 +407,11 @@ func TestGuardViolationStopsStream(t *testing.T) {
 	last := true
 	loop.frames <- Frame{CallID: "cc-stream-guard", Event: EventPrompt, Text: "go", Last: &last}
 	waitFor(t, 2*time.Second, "guard-path says", func() bool { return len(frames.says()) >= 2 })
+	// Same count-vs-final race as TestStreamSaySequence: the completion
+	// path's final frame lands after the streamed says.
+	waitFor(t, 2*time.Second, "guard-path final say", func() bool {
+		return finalFlags(frames) >= 1
+	})
 	time.Sleep(80 * time.Millisecond)
 
 	// Streamed says are identified by stream_seq > 0; the violating sentence
