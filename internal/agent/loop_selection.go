@@ -5,6 +5,7 @@ import (
 
 	"github.com/caimlas/meept/internal/agent/blockscore"
 	"github.com/caimlas/meept/internal/llm"
+	"github.com/caimlas/meept/internal/session"
 )
 
 // Loop-side selection integration (plan 20261202-context-engineering,
@@ -22,7 +23,8 @@ import (
 
 // runSelectionMembership applies SelectBlocks membership to the windowed
 // render: computes the supersession marks + revival pass (leaf 02),
-// builds the importance map (anchors at the sentinel), calls SelectBlocks
+// derives the dependency edges (leaf 03, freeze-time persistence), builds
+// the importance map (anchors at the sentinel), calls SelectBlocks
 // through SelectionConfigFromAgentConfig, and appends the pinned omission
 // notice when blocks were dropped. The returned slice is chronological.
 func (l *AgentLoop) runSelectionMembership(conv *Conversation, windowed []llm.ChatMessage, cfg SelectionAgentConfig, query string) []llm.ChatMessage {
@@ -46,15 +48,56 @@ func (l *AgentLoop) runSelectionMembership(conv *Conversation, windowed []llm.Ch
 
 	stale := conv.StaleSet()
 
+	// Dependency edges (leaf 03): derive at freeze over the WINDOWED
+	// blocks (the same index space SelectBlocks scores — the persisted
+	// per-session table is the restart-surviving copy of exactly this
+	// derivation, written through the store seam below), then feed the
+	// carrier. Persistence is best-effort: a store failure logs and
+	// the in-memory derivation still drives this turn's expansion.
+	profiles := make([]blockscore.IdentifierInfo, len(windowed))
+	for i := range windowed {
+		profiles[i] = blockProfile(windowed[i], cfg.IdentifierMinLen)
+	}
+	edges := blockscore.DeriveEdges(profiles, SelectionDependencyMaxOutDegree)
+	if l.messageEdges != nil {
+		sessEdges := make([]session.MessageEdge, 0, len(edges))
+		for _, e := range edges {
+			sessEdges = append(sessEdges, session.MessageEdge{FromIdx: int64(e.FromIdx), ToIdx: int64(e.ToIdx)})
+		}
+		accounting := l.turnAccountingSessionID
+		if accounting == "" {
+			accounting = l.sessionID
+		}
+		if accounting != "" {
+			// Persist at freeze (replace-on-write; restart survival),
+			// then read the PERSISTED table back as the expansion input
+			// — the store is the single source for what SelectBlocks
+			// consumes (a read failure falls back to the fresh
+			// derivation, logged; the pass never silently vanishes).
+			if err := l.messageEdges.SetMessageEdges(accounting, sessEdges); err != nil {
+				if l.logger != nil {
+					l.logger.Warn("selection: message edge persistence failed (advisory)",
+						"session_id", accounting, "error", err)
+				}
+			}
+			if stored, rerr := l.messageEdges.GetMessageEdges(accounting); rerr == nil {
+				edges = edges[:0]
+				for _, se := range stored {
+					edges = append(edges, blockscore.Edge{FromIdx: int(se.FromIdx), ToIdx: int(se.ToIdx)})
+				}
+			} else if l.logger != nil {
+				l.logger.Debug("selection: message edge read failed; using fresh derivation",
+					"session_id", accounting, "error", rerr)
+			}
+		}
+	}
+
 	// Importance map: anchors at the protection sentinel; every other
 	// index absent (importance channel zero — branch 08 feeds real
 	// values later).
 	importance := map[string]float64{}
 	staleWindowed := map[int]struct{}{}
-	offset := len(windowed) - conv.Len()
-	if offset < 0 {
-		offset = 0
-	}
+	offset := offsetFor(windowed, conv)
 	for i, m := range windowed {
 		if conv.IsAnchorMessage(m.Content) {
 			importance[selectionAnchorKey(i)] = SelectionAnchorSentinel
@@ -68,6 +111,7 @@ func (l *AgentLoop) runSelectionMembership(conv *Conversation, windowed []llm.Ch
 	}
 
 	selCfg := SelectionConfigFromAgentConfig(cfg, staleWindowed)
+	selCfg = WithSelectionEdges(selCfg, edges)
 	// Normalize zero fields to the C8 defaults once, here - every
 	// downstream consumer (SelectBlocks, pins) sees resolved values.
 	selCfg = selCfg.Normalized()
@@ -84,6 +128,18 @@ func (l *AgentLoop) runSelectionMembership(conv *Conversation, windowed []llm.Ch
 		)
 	}
 	return selected
+}
+
+// offsetFor returns the windowed->raw offset (the count of prepended
+// system/prefix entries ahead of the conversation tail). Extracted so
+// the edge-derivation region can name the boundary before the main
+// offset computation below (same arithmetic, single source).
+func offsetFor(windowed []llm.ChatMessage, conv *Conversation) int {
+	offset := len(windowed) - conv.Len()
+	if offset < 0 {
+		offset = 0
+	}
+	return offset
 }
 
 // selectionToolCallIDs is the loop-level registry of tool_call_id ->

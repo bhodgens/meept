@@ -75,8 +75,21 @@ func WireContextAssembler(c *Components, cfg *config.Config) {
 	// setter): the episodic and semantic handles come from the memory
 	// manager, which is nil when the manager failed to initialize
 	// (non-fatal at boot) -- the adapter then simply reports fewer tiers.
+	// Leaf 05-04 (C7): the ring capacity resolves from the assembler
+	// config + the discovered window (the same precedence
+	// contextAssemblerWindow uses: ModelContextLimit override > served
+	// model ContextLimit > firewall model limit; read through the loop
+	// here, since the loop may not have served a request yet at wiring
+	// time). The inputs ride on the Components so the tierpolicy engine
+	// build site derives the SAME value via assemblerWorkConfigValue.
+	window := 0
+	if l := c.AgentLoop; l != nil {
+		window = l.ContextAssemblerWindow()
+	}
+	c.assemblerConfig = cfg.Agent.ContextAssembler
+	c.assemblerWindow = window
 	var work *working.Store
-	if workCfg := assemblerWorkConfig(); workCfg != nil {
+	if workCfg := assemblerWorkConfig(cfg.Agent.ContextAssembler, window); workCfg != nil {
 		tk := llm.HeuristicTokenizer{}
 		if s, err := working.New(*workCfg, &tk); err == nil {
 			work = s
@@ -108,25 +121,51 @@ func WireContextAssembler(c *Components, cfg *config.Config) {
 	c.AgentLoop.SetContextAssemblerConfig(cfg.Agent.ContextAssembler)
 }
 
-// assemblerWorkConfig returns the working-ring configuration. Returns a
-// value (never nil) today; the pointer shape exists so a config merge can
-// later disable the ring by returning nil.
-func assemblerWorkConfig() *working.Config {
-	cfg := working.Config{
-		MaxTokens: 8192, // ring capacity in tokens (branch B leaf 01 default)
-		MaxItems:  200,  // hard item cap
+// assemblerWorkConfig returns the working-ring configuration for the
+// assembler config + the resolved context window (context-engineering
+// leaf 05-04, C7): an explicit WorkingMaxTokens is honored verbatim;
+// 0 (unset) derives the ring share as 0.20 * windowTokens when a window
+// resolved (the allocator Memory fraction, >= working.DefaultMaxTokens
+// on any window > 40960); no window keeps the flat 8192 default — the
+// default/no-config posture stays EXACTLY today's ring. The daemon
+// resolves windowTokens through the loop's window-discovery precedence
+// (ModelContextLimit override > served model's ContextLimit > firewall
+// model limit; loop_seam.go contextAssemblerWindow) via the caller.
+// Returns a value (never nil) today; the pointer shape exists so a
+// config merge can later disable the ring by returning nil.
+func assemblerWorkConfig(cfg config.ContextAssemblerConfig, windowTokens int) *working.Config {
+	maxTokens := cfg.WorkingMaxTokens
+	if maxTokens <= 0 {
+		if windowTokens > 0 {
+			maxTokens = int(workingMemoryShare * float64(windowTokens))
+		} else {
+			maxTokens = working.DefaultMaxTokens
+		}
 	}
-	return &cfg
+	wcfg := working.Config{
+		MaxTokens: maxTokens,
+		MaxItems:  200, // hard item cap (branch B leaf 01 default)
+	}
+	return &wcfg
 }
+
+// workingMemoryShare is the allocator Memory-section fraction the
+// derivation uses when WorkingMaxTokens is unset (contextalloc
+// MemorySectionShare 0.20 — pinned here as a literal so the daemon
+// wiring never imports internal/agent).
+const workingMemoryShare = 0.20
 
 // assemblerWorkConfigValue dereferences assemblerWorkConfig for callers
 // that need a value (the tierpolicy engine build site). The zero-value
 // Config is harmless there: the engine's WorkingConfig only feeds the
 // working-tier ceiling default, and a disabled ring (nil pointer from a
 // future config merge) carrying the zero value keeps that default
-// neutral.
-func assemblerWorkConfigValue() working.Config {
-	if cfg := assemblerWorkConfig(); cfg != nil {
+// neutral. Window resolution mirrors the loop's discovery precedence:
+// ModelContextLimit override > served model ContextLimit > firewall
+// model limit; the wiring reads the loop's fields directly (it built
+// them) and normalizes to 0 (flat default) when nothing resolves.
+func assemblerWorkConfigValue(c *Components) working.Config {
+	if cfg := assemblerWorkConfig(c.assemblerConfig, c.assemblerWindow); cfg != nil {
 		return *cfg
 	}
 	return working.Config{}

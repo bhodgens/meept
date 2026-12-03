@@ -105,6 +105,18 @@ func (l *AgentLoop) seamTokenizer() llm.Tokenizer {
 // discovered ContextLimit, then the firewall's model limit, then 0 (=
 // unresolved; callers fall back to the statics). This mirrors
 // requestIsSmallVersusLimit's precedence with the override on top.
+//
+// ContextAssemblerWindow is the exported twin for the daemon wiring
+// (leaf 05-04): the working-ring derivation resolves the same window
+// the allocator uses, so the ring share and the Memory-section math
+// never disagree. Nil-safe.
+func (l *AgentLoop) ContextAssemblerWindow() int {
+	if l == nil {
+		return 0
+	}
+	return l.contextAssemblerWindow()
+}
+
 func (l *AgentLoop) contextAssemblerWindow() int {
 	l.mu.RLock()
 	firewall := l.contextFirewall

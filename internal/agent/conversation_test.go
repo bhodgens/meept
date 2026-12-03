@@ -1469,3 +1469,171 @@ func TestStaleRevivalClears(t *testing.T) {
 		t.Fatalf("unrelated query revived stale blocks: %v", got)
 	}
 }
+
+// TestDeriveEdges (leaf 03 T1): the dependency-edge derivation pin.
+// First-appearance rule: an identifier contributes the edge (first-block,
+// this-block) ONLY when it was FIRST seen in that earlier block; degree
+// cap 8; output sorted by (FromIdx, ToIdx); deterministic across runs.
+// Run with -count=10.
+func TestDeriveEdges(t *testing.T) {
+	mk := func(content string) blockscore.IdentifierInfo {
+		return blockscore.ExtractIdentifiers(content, 4)
+	}
+	// Block 0 introduces alpha-module; block 1 cites it; block 2
+	// introduces nothing new (alpha-module first seen in 0 -> 0->2);
+	// block 3 introduces zeta-package only.
+	blocks := []blockscore.IdentifierInfo{
+		mk("alpha-module helpers"),
+		mk("alpha-module verification"),
+		mk("alpha-module helpers"),
+		mk("zeta-package internals"),
+	}
+	edges := blockscore.DeriveEdges(blocks, 8)
+	want := []blockscore.Edge{{FromIdx: 0, ToIdx: 1}, {FromIdx: 0, ToIdx: 2}}
+	if len(edges) != len(want) {
+		t.Fatalf("DeriveEdges = %v, want %v", edges, want)
+	}
+	for i, e := range edges {
+		if e != want[i] {
+			t.Fatalf("DeriveEdges[%d] = %v, want %v", i, e, want[i])
+		}
+	}
+	for run := 0; run < 10; run++ {
+		got := blockscore.DeriveEdges(blocks, 8)
+		if len(got) != len(want) {
+			t.Fatalf("run %d: edge count drifted", run)
+		}
+		for i := range got {
+			if got[i] != want[i] {
+				t.Fatalf("run %d: edge %d drifted: %v vs %v", run, i, got[i], want[i])
+			}
+		}
+	}
+
+	// First-appearance discipline: identifier in blocks 0 AND 1; block 2
+	// cites it — the edge must name block 0 (the FIRST appearance), never
+	// block 1.
+	dup := []blockscore.IdentifierInfo{
+		mk("shared-identifier-analysis"),
+		mk("shared-identifier-analysis"),
+		mk("shared-identifier-analysis"),
+	}
+	got := blockscore.DeriveEdges(dup, 8)
+	for _, e := range got {
+		if e.ToIdx == 2 && e.FromIdx != 0 {
+			t.Fatalf("first-appearance violated: edge %v cites block 2 to block %d, want 0", e, e.FromIdx)
+		}
+	}
+
+	// Degree cap: 10 distinct earlier blocks, one hub citing them all.
+	hub := []blockscore.IdentifierInfo{mk("hub-one"), mk("hub-two"), mk("hub-three"),
+		mk("hub-four"), mk("hub-five"), mk("hub-six"), mk("hub-seven"),
+		mk("hub-eight"), mk("hub-nine"), mk("hub-ten"),
+		mk("hub-one hub-two hub-three hub-four hub-five hub-six hub-seven hub-eight hub-nine hub-ten")}
+	capped := blockscore.DeriveEdges(hub, 8)
+	perSource := map[int]int{}
+	for _, e := range capped {
+		perSource[e.FromIdx]++
+	}
+	for src, deg := range perSource {
+		if deg > 8 {
+			t.Fatalf("degree cap violated: block %d has %d outgoing edges", src, deg)
+		}
+	}
+
+	// Empty input, no edges.
+	if got := blockscore.DeriveEdges(nil, 8); got != nil {
+		t.Fatalf("DeriveEdges(nil) = %v, want nil", got)
+	}
+	if got := blockscore.DeriveEdges([]blockscore.IdentifierInfo{mk("solo-identifier")}, 8); got != nil {
+		t.Fatalf("DeriveEdges(single block) = %v, want nil", got)
+	}
+}
+
+// TestSelectionDependencyExpansion (leaf 03 T3 behaviors, no new test
+// files): one-hop-only expansion under the (1+delta) budget with stale
+// exclusion — driven through SelectBlocks + WithSelectionEdges.
+func TestSelectionDependencyExpansion(t *testing.T) {
+	// History: 0 system, 1 user, 2 tool (dep-alpha source), 3 tool
+	// (unrelated fill), 4 tool (cites dep-alpha), 5 user query.
+	msgs := []llm.ChatMessage{
+		{Role: llm.RoleSystem, Content: "system prompt"},
+		{Role: llm.RoleUser, Content: "explore dep-alpha"},
+		{Role: llm.RoleTool, Content: "tool output dep-alpha helpers"},
+		{Role: llm.RoleTool, Content: "tool output unrelated filler content"},
+		{Role: llm.RoleTool, Content: "tool output dep-alpha follow-up verification"},
+		{Role: llm.RoleUser, Content: "latest question about dep-alpha"},
+	}
+	// Tiny budget: only the newest tool block (4) packs; block 2 (the
+	// dependency source) stays out until the edge pulls it.
+	cfg := SelectionConfig{
+		Enabled:             true,
+		BudgetTokens:        60, // protected ~30 + one tool block ~12
+		IdentifierMinLen:    4,
+		JaccardStale:        0.5,
+		DependencyExpansion: 0.1,
+		Lambda:              0.5,
+	}
+	edges := []blockscore.Edge{{FromIdx: 2, ToIdx: 4}}
+	got := SelectBlocks(msgs, WithSelectionEdges(cfg, edges), "dep-alpha", nil)
+	picked := map[int]bool{}
+	for _, i := range got {
+		picked[i] = true
+	}
+	if !picked[2] {
+		t.Fatalf("dependency revival: predecessor 2 not pulled by the seed edge (2->4), got %v", got)
+	}
+
+	// One hop only: a chain 2->4->? must not pull block 2 when the seed
+	// is 4's successor... expressed here as: an edge whose FromIdx is a
+	// newly-added block does not fire a second round. Chain edges
+	// (0-based: 3 tool cites 2's identifiers; 4 cites 3's).
+	chainMsgs := []llm.ChatMessage{
+		{Role: llm.RoleSystem, Content: "system prompt"},
+		{Role: llm.RoleUser, Content: "explore chain-alpha"},
+		{Role: llm.RoleTool, Content: "tool output chain-alpha source"},
+		{Role: llm.RoleTool, Content: "tool output chain-alpha source mid"},
+		{Role: llm.RoleTool, Content: "tool output chain-alpha source mid tail"},
+		{Role: llm.RoleUser, Content: "latest question about chain-alpha"},
+	}
+	chainEdges := []blockscore.Edge{{FromIdx: 2, ToIdx: 3}, {FromIdx: 3, ToIdx: 4}}
+	cfg.BudgetTokens = 60
+	got = SelectBlocks(chainMsgs, WithSelectionEdges(cfg, chainEdges), "chain-alpha", nil)
+	picked = map[int]bool{}
+	for _, i := range got {
+		picked[i] = true
+	}
+	// Seed 4 pulls one hop to 3. Block 2 is reachable only through 3 —
+	// the one-hop rule means 3 is NOT a seed, so 2 must stay out unless
+	// the budget itself packed it (it cannot at 60 tokens under the same
+	// ranking as above).
+	if picked[2] {
+		t.Fatalf("one-hop violated: block 2 pulled transitively via block 3 (newly added are not seeds), got %v", got)
+	}
+
+	// Budget enforced cumulatively: delta 0 means the expansion may not
+	// exceed BudgetTokens at all.
+	cfg.BudgetTokens = 45
+	cfg.DependencyExpansion = 0
+	got = SelectBlocks(msgs, WithSelectionEdges(cfg, edges), "dep-alpha", nil)
+	total := 0
+	for _, i := range got {
+		total += len(msgs[i].Content) / 3
+	}
+	limit := int(float64(cfg.BudgetTokens) * 1.0)
+	if total > limit {
+		t.Fatalf("delta budget violated: selected %d tokens > (1+0)*%d for %v", total, cfg.BudgetTokens, got)
+	}
+
+	// Stale predecessors excluded: mark 2 stale via the private carrier
+	// field (same-package test); the edge must not pull it.
+	cfg.BudgetTokens = 60
+	cfg.DependencyExpansion = 0.1
+	cfg.staleMarks = map[int]struct{}{2: {}}
+	got = SelectBlocks(msgs, WithSelectionEdges(cfg, edges), "dep-alpha", nil)
+	for _, i := range got {
+		if i == 2 {
+			t.Fatalf("stale exclusion violated: stale predecessor 2 pulled by expansion, got %v", got)
+		}
+	}
+}

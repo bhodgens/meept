@@ -275,7 +275,12 @@ type MemoryStore struct {
 	// childDescs holds durable child records (delegation cold-resume, leaf 06)
 	// for the in-memory (non-daemon / test) store.
 	childDescs map[string]ChildDescriptorRecord
-	logger     *slog.Logger
+
+	// messageEdges is the in-memory dependency-edge table (leaf 05-03,
+	// store_edges.go): sessionID -> edges in (from, to) order.
+	messageEdges map[string][]MessageEdge
+
+	logger *slog.Logger
 
 	// lifecycleHook is the Contract 5 teardown notification hook. Access
 	// is guarded by mu and fire points collect under the lock, then invoke

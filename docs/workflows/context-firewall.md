@@ -215,6 +215,26 @@ same function. Flag off (default) keeps the windowed path byte-identical.
 - **Config (`[agent.selection]`):** `enabled` (false), `budget_tokens`
   (24000), `identifier_min_len` (4), `jaccard_stale` (0.5),
   `dependency_expansion` (0.1), `lambda` (0.5), `stale_penalty` (2.0).
+- **Dependency edges + one-hop revival (leaf 03):** at freeze, the
+  harness proxy for ReCAP attention edges derives "block b built on
+  block a" when b's identifiers hit a's FIRST-APPEARANCE set (the
+  identifier was seen first in a — file handoffs, "verify what I
+  grepped" shapes). One edge per (a, b) pair; a block's outgoing degree
+  is capped at 8 (ReCAP observed ~6.5 avg; the cap lives in the pure
+  derivation, `blockscore.DeriveEdges`, never re-applied at selection);
+  output is deterministic, sorted by (from, to). Edges persist per
+  session in the store (`session_message_edges` additive table, lazy
+  created; replace-on-write at every freeze) keyed by MESSAGE-SEQUENCE
+  INDICES — the same index space as selection membership, never store
+  row IDs. At selection, after the greedy pack, each selected seed pulls
+  its unselected, non-stale predecessors while the cumulative selected
+  token cost fits (1 + delta) × `budget_tokens` (delta =
+  `dependency_expansion`, cumulative across the pass, not per-edge).
+  Newly added predecessors are NOT seeds — exactly one hop, never
+  transitive (deep chains revive only their first link; accepted, same
+  as ReCAP). Stale predecessors are excluded: the edge cannot resurrect
+  a superseded block the query did not revive. Empty edge table = the
+  pass is skipped (leaf-01 output byte-identical).
 
 ## Observability
 
