@@ -198,6 +198,12 @@ same commit; orchestrator fix-ups: newSupPermissionChecker ->
 pkg/security.NewPermissionChecker (undefined helper, house pattern),
 security import path internal->pkg.)**
 
+Discovered-issue filings from wave 1: e2e FakeLLM harness lacks a
+refusal-signal injection seam (documented at
+e2e/suites/refusal/refusal_test.go:10-16) — filed as gh issue #229;
+branch 04 e2e scenarios must not depend on that seam (S1-S8 drive the
+judge lane, not provider-signal injection).
+
 ### Phase 1: Test gates per branch
 
 Each branch's `00T-gate-tests.md` dispatches first: tests only, RED for
