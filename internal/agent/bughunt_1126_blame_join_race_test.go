@@ -2,10 +2,13 @@ package agent
 
 import (
 	"errors"
+	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/caimlas/meept/internal/bus"
+	"github.com/caimlas/meept/internal/metrics"
 	"github.com/caimlas/meept/internal/task"
 )
 
@@ -127,5 +130,106 @@ func TestBlameJoinDoesNotRetryRealStoreError(t *testing.T) {
 	}
 	if attempts != 1 || fake.calls != 1 {
 		t.Errorf("attempts=%d calls=%d, want 1 (real errors are not retried)", attempts, fake.calls)
+	}
+}
+
+// realStoreSlowInsert is the acceptance-shape fake metrics store: it wraps
+// the REAL *metrics.Store (real SQLite reads) but exposes firstReadDone,
+// closed right after the join's FIRST resolve reads the store. The test's
+// insert goroutine waits on it and only THEN starts the fire-and-forget
+// RecordLLMCall — deterministically reproducing the production race
+// (internal/llm/client.go recordUsage inserts on a goroutine while the
+// blame join runs synchronously): the first read is guaranteed to see zero
+// rows, so a final answer of the real model id can only come from the
+// bounded re-resolve waiting.
+type realStoreSlowInsert struct {
+	store         *metrics.Store
+	firstReadDone chan struct{}
+	calls         int
+	mu            sync.Mutex
+}
+
+func (f *realStoreSlowInsert) ResolveReviewedModel(traceID, agentID string) (string, error) {
+	f.mu.Lock()
+	f.calls++
+	first := f.calls == 1
+	f.mu.Unlock()
+	modelID, err := f.store.ResolveReviewedModel(traceID, agentID)
+	if first {
+		close(f.firstReadDone)
+	}
+	return modelID, err
+}
+
+// Pin 4 (slow-insert fake over the REAL store + production sleeper): the
+// blame join must WAIT for the late llm_calls row and stamp the real model,
+// NOT fall back to the configured alias. This is the issue #186 acceptance
+// proof end-to-end: real Store.ResolveReviewedModel SQL, real time.Sleep
+// backoff, async insert landing only after the first read miss.
+func TestBlameJoinWaitsForRealStoreSlowInsert(t *testing.T) {
+	store, err := metrics.NewStore(&metrics.StoreConfig{
+		DatabasePath:  filepath.Join(t.TempDir(), "metrics.db"),
+		BatchSize:     1,
+		FlushInterval: time.Hour,
+	})
+	if err != nil {
+		t.Fatalf("metrics.NewStore: %v", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+
+	fake := &realStoreSlowInsert{
+		store:         store,
+		firstReadDone: make(chan struct{}),
+	}
+	landed := make(chan struct{})
+	// Fire-and-forget insert mirroring client.go recordUsage: the goroutine
+	// only STARTS after the join's first read missed, so the miss is
+	// guaranteed and the row's arrival exercises the retry lane.
+	go func() {
+		<-fake.firstReadDone
+		store.RecordLLMCall(metrics.LLMCallRecord{
+			Provider:  "prov",
+			ModelID:   "m-slow",
+			AgentID:   "coder",
+			LatencyMs: 120,
+			TraceID:   "stp-step-race-4",
+		})
+		close(landed)
+	}()
+
+	sstore := newTestStepStore(t)
+	if err := sstore.Create(&task.TaskStep{
+		ID:      "step-race-4",
+		TaskID:  "task-blame-race",
+		AgentID: "coder",
+	}); err != nil {
+		t.Fatalf("seed step: %v", err)
+	}
+	rm := NewReviewManager(ReviewManagerConfig{
+		StepStore: sstore,
+		Bus:       bus.New(nil, slogDiscardLogger()),
+		Logger:    slogDiscardLogger(),
+	})
+	rm.metricsStore = fake
+	// NO sleeper override: this pin exercises the production time.Sleep
+	// backoff (50/100/200ms, 400ms budget).
+
+	payload := rm.enrichedReviewPayload("step-race-4", "task-blame-race", &ReviewResult{
+		Status:     ReviewApproved,
+		ReviewerID: "code-reviewer",
+	}, 0)
+	<-landed
+
+	// The first read is guaranteed to miss (the insert goroutine starts on
+	// its close); a final answer of m-slow therefore proves the join WAITS
+	// and re-resolves instead of falling back.
+	if got, _ := payload["reviewed_model_id"].(string); got != "m-slow" {
+		t.Errorf("reviewed_model_id = %q, want m-slow: the blame join fell back instead of waiting for the async insert (resolves=%d)", got, fake.calls)
+	}
+	fake.mu.Lock()
+	calls := fake.calls
+	fake.mu.Unlock()
+	if calls < 2 {
+		t.Errorf("resolves = %d, want >= 2 (the retry lane never ran)", calls)
 	}
 }
