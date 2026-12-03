@@ -449,9 +449,14 @@ func (d *GoalRoundDriver) scheduleDeferredTurn(employeeID string) bool {
 		defer d.MarkAutonomousRound(false)
 		defer d.markInflight(employeeID, false)
 
-		// Use the driver's cancellation context instead of context.Background()
-		// to ensure per-employee cancellation reaches the deferred turn.
-		payload := d.goalRoundPayload(d.mgr.ShutdownContext(), employeeID)
+		// A6-8 (issue #191): the round ctx is the MANAGER-owned per-employee
+		// round context — a child of ShutdownContext (the M17 shape: a
+		// daemon shutdown reaches the abandoned round) that the retire path
+		// additionally cancels, so a per-employee cancellation reaches the
+		// deferred round too. NOT context.Background(): the deferred turn
+		// deliberately outlives the requesting turn (parked by design), so
+		// the scheduler owns the cancellation sources, not the caller.
+		payload := d.goalRoundPayload(d.mgr.RoundContext(employeeID), employeeID)
 		if payload == nil {
 			return
 		}
@@ -459,7 +464,7 @@ func (d *GoalRoundDriver) scheduleDeferredTurn(employeeID string) bool {
 		// persisted budget counters so MaxInvocationsPerDay survives
 		// restarts (nil checker = unwired, no-op).
 		d.mgr.RecordGoalRound(employeeID)
-		roundCtx := builtin.WithGoalAutonomous(d.mgr.ShutdownContext())
+		roundCtx := builtin.WithGoalAutonomous(d.mgr.RoundContext(employeeID))
 		if _, err := d.mgr.Trigger(roundCtx, employeeID, payload); err != nil {
 			// An errored round disarms the goal (leaf T4): no further
 			// autonomous advance until something re-arms it.
