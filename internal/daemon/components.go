@@ -7382,6 +7382,22 @@ func (c *Components) Start(ctx context.Context) error {
 			// employees are configured via `meept agents create`, this
 			// block runs for real.
 			registerCtx := context.Background()
+			// Issue #182: the shared singletons this pass captures,
+			// bundled so the hire-time registrar seam rebuilds the
+			// identical loop for a freshly-hired employee.
+			goalLoopW := &goalLoopWiring{
+				executor:      executor,
+				goalStore:     goalStore,
+				planner:       planner,
+				reflector:     reflector,
+				speakRouter:   speakRouter,
+				postTurn:      postTurn,
+				episodeParker: goalEpisodeParker,
+				turnParker:    goalTurnParker,
+			}
+			// Hire-time registration seam: agents.create employees get
+			// their GoalLoop without a daemon restart (goal_loop_hire.go).
+			c.wireGoalLoopHireRegistration(goalLoopW)
 			if c.BotManager == nil {
 				c.Logger.Debug("Employee GoalLoop wiring: skipped (bots not configured)")
 			} else if emps, err := c.EmployeeManager.ListEmployees(registerCtx, ""); err == nil {
@@ -7390,174 +7406,12 @@ func (c *Components) Start(ctx context.Context) error {
 					if !emp.HasConstitution() {
 						continue
 					}
-					// acp-employees phase 3 (D1-D4): an employee with
-					// executor_agent routes its EXECUTE turns through the
-					// referenced acp-backed agent's loop; the helper also
-					// enforces the tier-3×permissive guard and the cost
-					// warnings. Empty executor_agent keeps today's executor
-					// byte-identical. refuse=true disables this employee's
-					// loop (logged ERROR inside); the daemon keeps booting,
-					// matching the HasConstitution skip above. Typed-nil
-					// guard: a nil *AgentRegistry must not be boxed into the
-					// acpSpecSource interface (daemon AGENTS.md rule).
-					var specSrc acpSpecSource
-					if c.AgentRegistry != nil {
-						specSrc = c.AgentRegistry
+					// Issue #182: the per-employee construction lives in
+					// registerGoalLoopFor (goal_loop_hire.go) so the hire path
+					// registers the identical loop at runtime.
+					if c.registerGoalLoopFor(goalLoopW, registerCtx, emp) {
+						registered++
 					}
-					globalMode := ""
-					if c.Config != nil {
-						globalMode = c.Config.ACP.PermissionMode
-					}
-					// D6: employee-audit store for turn attribution
-					// findings. Typed-nil guard: a nil
-					// *employee.AuditStore must not be boxed into the
-					// acpTurnAuditRecorder interface (daemon AGENTS.md
-					// rule); nil = attribution dark.
-					var turnAudit acpTurnAuditRecorder
-					if c.EmployeeAuditStore != nil {
-						turnAudit = c.EmployeeAuditStore
-					}
-					var modeResolver permissionModeResolver
-					if c.ACPManager != nil {
-						modeResolver = c.ACPManager.EffectivePermissionMode
-					}
-					empExecutor, refuse := employeeBotExecutor(emp, executor, specSrc, globalMode, acpEmployeeLoopResolver(c.AgentRegistry), turnAudit, c.Logger, modeResolver)
-					if refuse {
-						continue
-					}
-					loop := employee.NewGoalLoop(
-						emp.ID, &emp.Constitution, goalStore,
-						c.Logger.With("component", "goal-loop", "employee_id", emp.ID),
-					)
-					if c.msgBus != nil {
-						loop.SetBus(c.msgBus)
-					}
-					// Resume paths pass PlanRef{ID} with an empty Prompt. Fill the
-					// execution user message from the stored plan's title and
-					// description so the employee is not blind. Nil plan manager
-					// leaves the lookup unset (generic mandate, byte-identical).
-					// Concrete *plan.PlanManager — the != nil check is the typed-nil
-					// guard; do not box a nil manager into the lookup func.
-					if briefLookup := planBriefLookup(c.PlanManager); briefLookup != nil {
-						loop.SetPlanBriefLookup(briefLookup)
-					}
-					if c.Config != nil {
-						loop.SetGateEnabled(c.Config.Employees.Defaults.Gate.Enabled)
-						if c.Config.Employees.Defaults.Gate.Command != "" {
-							loop.SetDefaultGate(&employee.GateConfig{
-								Command:           c.Config.Employees.Defaults.Gate.Command,
-								TimeoutSeconds:    c.Config.Employees.Defaults.Gate.TimeoutSeconds,
-								SkipWhenUnchanged: c.Config.Employees.Defaults.Gate.SkipWhenUnchanged,
-							})
-						}
-						workdir := c.Config.Daemon.DataDir
-						if c.ProjectManager != nil {
-							if proj, err := c.ProjectManager.GetActive(registerCtx); err == nil && proj != nil && proj.LocalPath != "" {
-								workdir = proj.LocalPath
-							}
-						}
-						if workdir != "" {
-							loop = loop.WithGateWorkdir(workdir)
-						}
-					}
-					if empExecutor != nil {
-						loop = loop.WithExecutor(empExecutor)
-					}
-					// Leaf 02 (tier-3 plan): tier-3 autonomous employees get the
-					// ShouldEscalate gate so constitution-matching candidates are
-					// routed to plan signoff instead of immediate execution.
-					// Tier-1/2 loops ignore the gate (decideTier1/2 never call it).
-					if gate := escalationGateForTier(&emp.Constitution, emp.ID, c.Logger); gate != nil {
-						loop = loop.WithEscalationGate(gate)
-					}
-					// Leaf 03 (tier-3 plan): tier-3 loops write escalation audit
-					// findings so `meept agents audit` surfaces them. Nil-safe:
-					// WithAuditStore ignores nil.
-					if c.EmployeeAuditStore != nil {
-						loop = loop.WithAuditStore(c.EmployeeAuditStore)
-					}
-					if planner != nil {
-						loop = loop.WithPlanner(planner)
-					}
-					if reflector != nil {
-						loop = loop.WithReflector(reflector)
-					}
-					// Harness-eval leaf 11: goal rounds are session-
-					// detached, so their final text delivers as a
-					// SpeakNotify on employee.notify (never a chat
-					// bubble). One shared router; nil-safe when no bus.
-					if speakRouter != nil {
-						loop = loop.WithSpeakRouter(speakRouter)
-					}
-					if postTurn != nil {
-						loop = loop.WithAuditor(postTurn)
-					}
-					// C20 (bughunt): thread the shared PII mask lane over
-					// the reflector-bound Assess/Reflect sends — they
-					// carry the constitution + raw execution results to
-					// the model. Nil hook (feature off) is a no-op
-					// (setter nil-guard).
-					if c.PiiRestoreHook != nil {
-						loop.SetPiiPromptMaskHook(c.PiiRestoreHook)
-					}
-					if goalStore != nil {
-						loop = loop.WithGoalLookup(&storeBackedGoalLookup{store: goalStore})
-					}
-					loop = loop.WithMaxConsecutiveFailures(employee.DefaultMaxConsecutiveFailures)
-					// PauseFunc delegates to EmployeeManager.PauseWithReason
-					// so auto-pause also publishes the employee.paused bus
-					// event (spec line 383).
-					loop = loop.WithPauseFunc(func(employeeID, reason string) error {
-						return c.EmployeeManager.PauseWithReason(
-							context.Background(), employeeID, reason, "auto_pause")
-					})
-					// StatusFunc backed by botManager.GetBotStatus so
-					// Reflect can detect mid-flight operator pauses
-					// (spec line 615).
-					if c.BotManager != nil {
-						bm := c.BotManager
-						loop.SetStatusFunc(func() string {
-							st, err := bm.GetBotStatus(context.Background(), emp.ID)
-							if err != nil || st == nil {
-								return ""
-							}
-							return string(st.Status)
-						})
-					}
-					// Wire EmitMetricFunc to publish metrics via the message
-					// bus (spec line 675: employee.goal.health gauge). The
-					// bus reference is extracted from the empBusPub adapter.
-					if pub, ok := c.empBusPub.(employeeBusPublisher); ok && pub.bus != nil {
-						mb := pub.bus
-						loop.SetEmitMetricFunc(func(name string, value float64, tags map[string]string) {
-							payload := map[string]any{
-								"name": name, "value": value, "tags": tags,
-							}
-							msg, err := models.NewBusMessage(
-								models.MessageType("employee.metric"),
-								"employee-goal-loop",
-								payload,
-							)
-							if err != nil {
-								c.Logger.Warn("employee.metric bus event: marshal failed",
-									"name", name, "error", err)
-								return
-							}
-							msg.Topic = "employee.metric"
-							mb.Publish("employee.metric", msg)
-						})
-					}
-
-					if speakRouter != nil {
-						loop = loop.WithSpeakRouter(speakRouter)
-					}
-					// Tree 03 leaf 03 (D9): provider-wait parking for
-					// goal episodes. Every loop shares the ONE parker
-					// constructed above (no second TurnParker).
-					loop = loop.WithEpisodeParker(goalEpisodeParker)
-
-					c.EmployeeManager.RegisterGoalLoop(emp.ID, loop)
-					registered++
 				}
 				if registered > 0 {
 					c.Logger.Info("Employee GoalLoops registered",
