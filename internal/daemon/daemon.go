@@ -3062,6 +3062,25 @@ func (d *Daemon) shutdown() error {
 		}
 	}
 
+	// LLM usage-store drain (issue #226): recordUsageStore fires the
+	// llm_calls ledger write from a fire-and-forget goroutine that
+	// outlives the request context. A record still in flight when the
+	// daemon stops would otherwise be dropped when metrics.db closes
+	// below. Wait up to a hard 2s ceiling — enough for a healthy insert,
+	// never enough to stall shutdown — BEFORE the runtimes and stores
+	// stop. Best-effort: leftovers are logged, never fatal. Nil-safe and
+	// free when nothing is in flight.
+	if d.components != nil {
+		drainCtx, drainCancel := context.WithTimeout(context.Background(), 2*time.Second)
+		if d.components.LLMClient != nil {
+			d.components.LLMClient.DrainUsageStores(drainCtx)
+		}
+		if pm, ok := d.components.LLMProvider.(llm.UsageStoreDrainer); ok {
+			pm.DrainUsageStores(drainCtx)
+		}
+		drainCancel()
+	}
+
 	// Session teardown sweep (session-affinity leaf 06): synchronous,
 	// budget-bounded (TeardownTimeout * min(8, len(sessions))) release of
 	// every remembered session endpoint BEFORE the runtimes stop — an

@@ -172,6 +172,9 @@ type CodexClient struct {
 	// usageStore is the app-level metrics store (metrics.db). See
 	// Client.usageStore.
 	usageStore *appmetrics.Store
+	// usageWG tracks in-flight recordUsageStore goroutines (issue #226
+	// shutdown drain). See Client.usageWG.
+	usageWG sync.WaitGroup
 	// llmCallObserver is the leaf-01 (llm-hop-tracing) seam -- see
 	// Client.llmCallObserver. Fired from recordUsageStore's async
 	// goroutine; nil = off (SetLLMCallObserver nil-guard). Atomic for the
@@ -232,6 +235,25 @@ func (c *CodexClient) SetUsageStore(store *appmetrics.Store) {
 		return
 	}
 	c.usageStore = store
+}
+
+// DrainUsageStores waits for in-flight recordUsageStore goroutines to
+// finish their llm_calls ledger writes, bounded by ctx (issue #226).
+// Nil-safe and cheap when nothing is in flight. See
+// Client.DrainUsageStores.
+func (c *CodexClient) DrainUsageStores(ctx context.Context) {
+	if c == nil {
+		return
+	}
+	done := make(chan struct{})
+	go func() {
+		c.usageWG.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-ctx.Done():
+	}
 }
 
 // WithCodexTokenResolver wires an OAuth token resolver. A nil resolver is
@@ -336,8 +358,10 @@ func (c *CodexClient) recordUsageStore(cfg *ModelConfig, chatOpts *chatOptions, 
 		agentID = chatOpts.agentID
 		sessionID = chatOpts.sessionID
 	}
+	c.usageWG.Add(1)
 	//nolint:gosec // goroutine outlives request context
 	go func() {
+		defer c.usageWG.Done()
 		record := appmetrics.LLMCallRecord{
 			Timestamp: time.Now(),
 			Provider:  providerID,

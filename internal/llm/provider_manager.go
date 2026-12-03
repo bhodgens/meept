@@ -1924,6 +1924,29 @@ func (pm *ProviderManager) SetUsageStore(store *appmetrics.Store) {
 	pm.mu.Unlock()
 }
 
+// DrainUsageStores fans the issue #226 shutdown drain out to every managed
+// chatter: each OpenAI-compatible / Anthropic / Codex client waits for its
+// in-flight recordUsageStore goroutines under the SAME caller-supplied
+// ceiling, so the whole fan-out is bounded once, not per-chatter. Chatters
+// that do not implement UsageStoreDrainer are skipped. Nil-safe; free when
+// nothing is in flight.
+func (pm *ProviderManager) DrainUsageStores(ctx context.Context) {
+	if pm == nil {
+		return
+	}
+	pm.mu.RLock()
+	entries := make([]Chatter, len(pm.providers))
+	for i, entry := range pm.providers {
+		entries[i] = entry.Chatter
+	}
+	pm.mu.RUnlock()
+	for _, chatter := range entries {
+		if d, ok := chatter.(UsageStoreDrainer); ok {
+			d.DrainUsageStores(ctx)
+		}
+	}
+}
+
 // AddProvider adds a new provider dynamically.
 func (pm *ProviderManager) AddProvider(cfg *ModelConfig, priority int) {
 	pm.mu.Lock()
@@ -2228,6 +2251,14 @@ func isClientError(err error) bool {
 // store (metrics.db llm_calls).
 type UsageStoreAttacher interface {
 	SetUsageStore(store *appmetrics.Store)
+}
+
+// UsageStoreDrainer is implemented by LLM clients that can wait for
+// in-flight llm_calls ledger writes to land (issue #226 shutdown drain).
+// The daemon Stop path calls DrainUsageStores under a hard ceiling before
+// the metrics store closes.
+type UsageStoreDrainer interface {
+	DrainUsageStores(ctx context.Context)
 }
 
 // AttachUsageStore attaches the store to a Chatter when the underlying

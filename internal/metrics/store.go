@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"expvar"
 	"fmt"
 	"io"
 	"log/slog"
@@ -49,6 +50,13 @@ const (
 // tests can assert the append-only invariant. Append-only tables (llm_calls,
 // model_review_verdicts) must NEVER be added here.
 var retentionTables = []string{"events", "error_records", "dispatch_log", "response_quality", "lint_runs", "test_runs"}
+
+// llmCallInsertFailures counts RecordLLMCall inserts that failed and were
+// logged-and-swallowed (issue #226): the ledger write is best-effort by
+// contract, so the failure never reaches the caller — but dropped rows were
+// previously invisible. The counter (expvar "metrics.llm_call_insert_failures")
+// makes the swallow observable; the Error log stays.
+var llmCallInsertFailures = expvar.NewInt("metrics.llm_call_insert_failures")
 
 // Store manages metrics storage.
 type Store struct {
@@ -939,6 +947,7 @@ func (s *Store) RecordLLMCall(record LLMCallRecord) {
 		record.TraceID, record.SpanID,
 	)
 	if err != nil {
+		llmCallInsertFailures.Add(1)
 		s.logger.Error("failed to record llm call", "error", err,
 			"provider", record.Provider, "model_id", record.ModelID)
 		return
