@@ -1,5 +1,12 @@
 package session
 
+import (
+	"context"
+	"fmt"
+
+	"github.com/caimlas/meept/internal/migrate"
+)
+
 // migrateThreadsTable creates the session_threads table if it doesn't exist.
 // This is called from SQLiteStore.migrate().
 func (s *SQLiteStore) migrateThreadsTable() error {
@@ -18,6 +25,19 @@ func (s *SQLiteStore) migrateThreadsTable() error {
 	`
 	if _, err := s.db.Exec(schema); err != nil {
 		return err
+	}
+
+	// Issue #225: session_threads.created_at/last_activity are written
+	// fixed-width sub-second (sessionRecencyLayout) like the sessions
+	// table's recency columns, because ORDER BY last_activity DESC on
+	// thread listings is lexical. Pad legacy second-precision (20-char)
+	// rows once — raw "...SSZ" would out-sort any newer fractional
+	// stamp ('Z' 0x5A above digits); padded "...SS.000000000Z" sorts
+	// below, which is the correct instant order. Idempotent: the
+	// predicate only matches short legacy shapes.
+	if _, err := migrate.BackfillFixedWidthTimestamps(context.Background(), s.db,
+		"session_threads", "created_at", "last_activity"); err != nil {
+		return fmt.Errorf("failed to pad session_threads legacy timestamps: %w", err)
 	}
 
 	// Create indexes
