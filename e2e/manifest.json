@@ -62,7 +62,8 @@
       "task-state",
       "turn-journal",
       "dispatch-trace",
-      "chat-identity"
+      "chat-identity",
+      "context-engineering"
     ],
     "internal/validator/": [
       "output-filters",
@@ -187,7 +188,8 @@
       "llm-hop-tracing",
       "llm-serving-tiers",
       "context_warm",
-      "sovereign-parity"
+      "sovereign-parity",
+      "context-engineering"
     ],
     "internal/logrotate/": [
       "logrotate"
@@ -319,7 +321,8 @@
       "llm-hop-tracing",
       "llm-serving-tiers",
       "dispatch-trace",
-      "model-rating"
+      "model-rating",
+      "context-engineering"
     ],
     "internal/metrics/collector.go": [
       "model-rating"
@@ -1969,6 +1972,25 @@
         "llama-swap-5 ttl + operator surface: dynamic load -> proxied request recorded, idle past the shortened global ttl -> unload recorded, follow-up turn re-records the load; configui llama_swap round-trip + docs C8 presence (RED until 03-verification/01+02)",
         "llama-swap-6"
       ]
+    },
+    {
+      "name": "context-engineering",
+      "dir": "e2e/suites/context-engineering",
+      "status": "todo",
+      "diff": "L",
+      "scenarios": [
+        "context-engineering-01 telemetry F1/F2 (C1): scripted cached_tokens + cache_creation_tokens usage lands the full token set on llm_calls; SessionCacheStats/DetectCacheBreak read the ledger per the C1 shapes",
+        "context-engineering-02 append-only F3-F5 (C2/C3): 10-iteration tool turn keeps the request prefix byte-stable with only appended messages; frozen-prompt firewall bypass; transform/PII lanes run once per turn",
+        "context-engineering-03 masking F6/F7 (C4): batched mask event at step 16 (K=8,K'=16) with the <<<masked: N tokens>>> placeholder at cache_price_ratio=0.5 (amended C4: default 0.1 can never pass break-even with B<=S); zero mask events at the default ratio and at 0.03",
+        "context-engineering-04 digests F8 (M5/03-03): over-threshold tool output stores the original to spill and renders digest + pointer INSIDE the fence; ReadSpilled recalls the original bytes",
+        "context-engineering-05 progressive F9-F12 (C5/C6): prefix blocks render [system, blocks..., tail]; background apply adds no foreground latency; tau_hard sync fallback; epoch rollover; blocks persist and restore across a daemon restart",
+        "context-engineering-06 selection F13-F15 (C8): protected set (user/anchors/latest edit result) survives budget pressure; stale-marked blocks are skipped; a query naming identifiers revives one hop",
+        "context-engineering-07 ring F16 (C7): agent.context_assembler.enabled=true (in-scenario override; default false early-returns) honors working_max_tokens=1000; unset derives 0.20*window > 8192 on 128k",
+        "context-engineering-08 kv-tier F17/F18 (C9/M6): fake llama /slots endpoint observes erase (POST /slots/<id>?action=erase) then a max_tokens=1 Warm; ObsDrop flag-off payloads byte-identical",
+        "context-engineering-09 akv F19 (C10): probe against HTTPStatusResponse(400) caches not-capable and fields never reappear; disabled config never constructs drop_message/reposition",
+        "context-engineering-10 flagoff F20 (M7): flag-off turns byte-identical (in-test hash pin over recorded bodies); MaxMemoryContextTokens=2000 tripwire"
+      ],
+      "note": "ROOT e2e RED gate of the context-engineering tree (leaf 00T): contract-level files reference the C1-C10 symbols (metrics SessionCacheStats/DetectCacheBreak, llm.WithFrozenPrompt/MaskingPolicyConfig/ProgressiveConfig/AKVConfig/WithAKV/RuntimeManager SlotInfo+EraseSlot+RewindAndWarm, agent SelectionConfig+SelectBlocks, config WorkingMaxTokens) and are compile-RED until the owning branches land; flagoff_test.go is GREEN from day one (baseline pin) and must STAY green. Status flips to implemented when the suite goes GREEN."
     }
   ],
   "scenarios": [
