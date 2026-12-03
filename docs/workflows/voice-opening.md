@@ -153,6 +153,21 @@ an older child degrades silently to live synthesis.
 Prewarm produces files only. It is not a second speech path and it never
 speaks.
 
+### one render per clip key (cross-render single-flight)
+
+The child renders each clip key AT MOST ONCE, no matter which render path
+claims it first (bughunt 2026-12-02 CI: a warm call's live pipeline render
+and the next call's prewarm pass overlapped on the same key and the same
+text was synthesized twice). `internal/voicechild` keeps a keyed
+single-flight map on the Child shared by BOTH render paths — the live
+pipeline's `renderClip` and the prewarm lane's `renderPrewarmClipFlighted`:
+the first claimant owns the render and releases the flight on every exit; a
+later claimant waits (ctx-cancellable), then re-checks the store — a landed
+Put answers the hit (touch + `clip_ready ok:true`, zero synth); a failed or
+cancelled owner releases the waiter to render the key itself. The
+haru-leg/opening capacity math (one render per clip) depends on this. Pinned
+by `internal/voicechild/prewarm_singleflight_pin_test.go`.
+
 ## the outbound dial fire point (`voice.dial`, issue #208)
 
 CP7's dial-time fire point is reached from two external surfaces, both wired
