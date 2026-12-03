@@ -137,8 +137,8 @@ func TestVoiceDeltaSinkOnlyFinalReplyIteration(t *testing.T) {
 	)
 	loop.executor = NewExecutor(registry, nil)
 
-	var got strings.Builder
-	loop.SetVoiceDeltaSink(func(delta string) { got.WriteString(delta) })
+	var fed []string
+	loop.SetVoiceDeltaSink(func(delta string) { fed = append(fed, delta) })
 	defer loop.SetVoiceDeltaSink(nil)
 
 	reply, err := loop.RunOnce(context.Background(), "what is the answer?", "conv-voice-delta-multi")
@@ -148,8 +148,23 @@ func TestVoiceDeltaSinkOnlyFinalReplyIteration(t *testing.T) {
 	if reply != finalChatter {
 		t.Errorf("reply = %q, want %q", reply, finalChatter)
 	}
-	if fed := got.String(); fed != finalChatter {
-		t.Errorf("voice delta sink = %q, want ONLY the final reply %q (no tool-planning text)", fed, finalChatter)
+	// H14c ledger shape: the tool-planning iteration's clean first sentence
+	// early-flushed, was retracted by the tool-call branch's discard (the
+	// marker control-edge delta), and the authoritative final answer
+	// committed exactly once. Nothing else may appear.
+	want := []string{
+		toolChatter[:len(toolChatter)-1], // "Let me look that up for you." minus the trailing space
+		"\x00voice-retract:Let me look that up for you.\x00",
+		finalChatter,
+	}
+	if len(fed) != len(want) {
+		t.Errorf("voice delta sink = %q (%d calls), want exactly %+v", fed, len(fed), want)
+	} else {
+		for i := range want {
+			if fed[i] != want[i] {
+				t.Errorf("sink call[%d] = %q, want %q (tool-planning text leaked or unretracted)", i, fed[i], want[i])
+			}
+		}
 	}
 	if chatter.calls != 2 {
 		t.Errorf("LLM calls = %d, want 2 (tool iteration + final)", chatter.calls)

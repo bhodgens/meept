@@ -949,7 +949,27 @@ func (r *loopTurnRunner) Run(ctx context.Context, sess voice.SessionHandle, prom
 			// one on ctx and skips this).
 			turnCtx = voice.WithStreamSink(turnCtx, streamSink)
 		}
-		loop.SetVoiceDeltaSink(streamSink.OnDelta)
+		// H14c (open item 2): the agent loop now streams the FIRST
+		// COMPLETE SENTENCE into this sink MID-GENERATION, so the talk
+		// loop's streamSayTurn registers the first-sentence boundary
+		// while the model is still producing the reply — the token-level
+		// retraction (EventRetract) becomes genuinely mid-generation-
+		// capable. When the spoken guard trips on the completed reply,
+		// the loop retracts its already-streamed prefix through a marker
+		// delta (agent.VoiceDeltaRetractPrefix); the marker must NEVER
+		// reach the sink as speakable text — the rewrite's clear/gen
+		// machinery already retires the aired prefix audio, so the
+		// retraction is consumed here as a control edge only.
+		loop.SetVoiceDeltaSink(func(delta string) {
+			if strings.HasPrefix(delta, agent.VoiceDeltaRetractMarker) {
+				r.logger.Warn("voice turn: retracting the mid-generation streamed prefix (spoken guard trip)",
+					"session_id", sess.ID,
+					"conversation_id", sess.ConversationID,
+				)
+				return
+			}
+			streamSink.OnDelta(delta)
+		})
 		defer func() {
 			loop.SetVoiceDeltaSink(nil) //nolint:nilseam // deliberate clear on the cached clone; nil is the documented clear contract
 			streamSink.Close()
