@@ -257,6 +257,7 @@ lands the tree is clean and both gates stay green.
 
 - **Grey transcript on session swap:** `ChatMessageList` previously showed "no messages yet" during the brief window between selecting a new session and the messages RPC resolving. The empty-state now checks `chatState.isLoading` before rendering the placeholder, so a loading session never shows a stale empty message.
 - **Platform key parity:** `Ctrl+V` (not `Cmd+V`) cycles verbosity on macOS; the TUI and Flutter surfaces use identical shortcuts. Document deviations from this rule explicitly.
+- **Plan-gate approval affordance (documented TUI/GUI parity deviation, interactive-usability D-3):** when a strategic gate parks a task at approval (`task.pending_approval`), the TUI renders an approval card directly in the chat transcript (`internal/tui/app.go`, the `task.pending_approval` event case; `/plan approve|reject <task-id>` drives `task.approve`/`task.reject` — `internal/tui/command_handler.go` `executePlanApproval`). The GUI chat-stream plan bubbles render gate STATUS only; the approve/reject actions live in the plans tab (`plans_tab.dart` — the `pending_approval` card wires `approvePlan`/`rejectPlan`), with the tab-flash notice drawing the operator there when a new gate opens. Deliberate, not an omission: in the GUI the chat stream is a read-oriented transcript and the plans tab is the single decision surface, so gate actions keep one home per surface instead of two competing buttons. Documented per the repo parity rule (interactive-usability tree, Open Item D-3).
 
 ---
 
