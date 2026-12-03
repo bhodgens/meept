@@ -82,6 +82,10 @@ func (h *CommandHandler) voiceStart(employee, label string) *CommandResult {
 	}
 	return &CommandResult{
 		Output: fmt.Sprintf("voice: call %s open with %s (leg: local)", h.voice.CallID(), h.voice.Employee()),
+		// Arm the haru telemetry poll chain (leaf 06 T3 wiring): the
+		// live call's ring is now readable and the App arms the
+		// model's poll command on this flag.
+		ArmVoiceHaruPoll: true,
 	}
 }
 

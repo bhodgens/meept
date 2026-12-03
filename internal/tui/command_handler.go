@@ -37,6 +37,12 @@ type CommandResult struct {
 	// NewSession requests the app to create and switch to a brand-new
 	// session (parity with the GUI's /new).
 	NewSession bool
+	// ArmVoiceHaruPoll requests the app to arm the voice session
+	// model's voice.local.events poll chain (the haru telemetry
+	// wiring, plan 20261129-haru-voice-leg leaf 06 T3). Set by a
+	// successful /voice start; App.Update turns it into the model's
+	// StartHaruPoll command (a no-op when no session is live).
+	ArmVoiceHaruPoll bool
 }
 
 // CommandResultMsg is a bubbletea message containing a command result.

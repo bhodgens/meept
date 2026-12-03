@@ -25,6 +25,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	tea "charm.land/bubbletea/v2"
 )
 
 // VoiceAudioSession is one live audio attachment (both pair sockets
@@ -89,6 +91,80 @@ type voiceOpenResult struct {
 	SessionID string `json:"session_id"`
 }
 
+// voiceEventRow mirrors the voice.local.events wire row (rpc.
+// VoiceCallEvent shape: seq/kind/at/text/words/ms/reason) — the SAME
+// row type every other voice kind renders from (the CLI's voiceEventRow
+// in cmd/meept/voice.go). The seven haru engine kinds arrive name-only
+// (C4: text/words/ms stay empty); the reason field is populated on
+// haru_resume. Future ring kinds pass through with their raw kind name.
+type voiceEventRow struct {
+	Seq    uint64 `json:"seq"`
+	Kind   string `json:"kind"`
+	At     string `json:"at"`
+	Text   string `json:"text"`
+	Reason string `json:"reason"`
+}
+
+// voiceEventsResult mirrors the voice.local.events result envelope.
+// Cursor is the highest seq returned (daemon echo semantics: advance by
+// assignment); found=false for a ring-less call.
+type voiceEventsResult struct {
+	CallID string          `json:"call_id"`
+	Events []voiceEventRow `json:"events"`
+	Cursor uint64          `json:"cursor"`
+	Found  bool            `json:"found"`
+}
+
+// VoiceHaruEventMsg is the bubbletea message the voice session model
+// emits when a voice.local.events poll returns HARU-kind rows (plan
+// 20261129-haru-voice-leg, leaf 06 T3 wiring half; bughunt 2026-11-30
+// H14c residual). The fields are the RAW ring row (Kind/At/Reason):
+// the render happens in App.Update through the single parity-pinned
+// renderer (HaruEventLine, internal/tui/haru_status.go — this package
+// cannot import package tui, so no Line rides the message). A
+// haru_leg_attached ring entry reaching the real Update path renders
+// the haru status row in the TUI; removing the haru case from
+// App.Update removes the render (the red-proof contract). Non-haru
+// kinds never produce this message (they are the CLI feed's domain;
+// the TUI status bar has no generic event-stream row).
+type VoiceHaruEventMsg struct {
+	// Kind is the raw ring kind (haru_leg_attached, haru_duck_start, ...).
+	Kind string
+	// At is the ring stamp (RFC3339Nano; the renderer takes the time part).
+	At string
+	// Reason rides haru_resume only (rendered as the lowercase suffix).
+	Reason string
+}
+
+// isHaruVoiceEventKind reports whether a ring kind is one of the seven
+// haru engine telemetry kinds. The set is frozen (leaf 04 CH5); a
+// rename must land in internal/tui/haru_status.go and the Dart mirror
+// together. Unknown kinds fall through (the future-proof raw-kind
+// render posture) only inside HaruEventLine — they never arm the
+// status token here.
+func isHaruVoiceEventKind(kind string) bool {
+	switch kind {
+	case tuiHaruKindAttached, tuiHaruKindDuckStart, tuiHaruKindDuckEnd,
+		tuiHaruKindInjectDone, tuiHaruKindDuckCapReengaged,
+		tuiHaruKindResume, tuiHaruKindPoolUnavailable:
+		return true
+	}
+	return false
+}
+
+// Kind constants mirrored from internal/tui (package tui cannot be
+// imported here: internal/tui imports internal/tui/models — one-way).
+// The haru_status_test.go parity pin holds the two spellings together.
+const (
+	tuiHaruKindAttached         = "haru_leg_attached"
+	tuiHaruKindDuckStart        = "haru_duck_start"
+	tuiHaruKindDuckEnd          = "haru_duck_end"
+	tuiHaruKindInjectDone       = "haru_inject_done"
+	tuiHaruKindDuckCapReengaged = "haru_duck_cap_reengaged"
+	tuiHaruKindResume           = "haru_resume"
+	tuiHaruKindPoolUnavailable  = "haru_pool_unavailable"
+)
+
 // VoiceSessionModel tracks the TUI's one local voice session. It is
 // safe for concurrent use: RPC calls run on bubbletea command
 // goroutines while the UI thread reads status.
@@ -101,6 +177,19 @@ type VoiceSessionModel struct {
 	empID   string
 	since   time.Time
 	stopped bool
+	// haru leg state (leaf 06 T3 wiring half): the leg column rendered
+	// by StatusLine ("local" vs "local haru") once an attach event rode
+	// the ring for THIS call, and the last rendered haru row (the
+	// status row source). legAttached flips ONLY on a real
+	// haru_leg_attached ring row; Stop clears it with the call.
+	haruLegAttached bool
+	lastHaruKind    string
+	lastHaruAt      string
+	lastHaruReason  string
+	// eventsCursor is the voice.local.events poll cursor for the live
+	// call (highest seq already consumed). Reset to 0 by stopLocked
+	// together with the call state.
+	eventsCursor uint64
 }
 
 // VoiceSessionRPC is the RPC surface the model needs (satisfied by
@@ -213,6 +302,14 @@ func (m *VoiceSessionModel) stopLocked() error {
 	m.callID = ""
 	m.empID = ""
 	m.since = time.Time{}
+	// Haru leg state dies with the call (leaf 06 T3 wiring half): the
+	// next Start starts from the plain cascade posture and a zero
+	// cursor, and the status row drops the stale haru row.
+	m.haruLegAttached = false
+	m.lastHaruKind = ""
+	m.lastHaruAt = ""
+	m.lastHaruReason = ""
+	m.eventsCursor = 0
 	if m.rpc == nil || !m.rpc.IsConnected() {
 		return nil
 	}
@@ -222,6 +319,162 @@ func (m *VoiceSessionModel) stopLocked() error {
 		return fmt.Errorf("voice.local.end: %w", err)
 	}
 	return nil
+}
+
+// PollHaruEvents is the bubbletea Cmd that issues ONE voice.local.events
+// round-trip for the live call and returns a tea.BatchMsg of
+// VoiceHaruEventMsg entries — one per haru-kind row — plus the next
+// poll tick when the session is still live. App.Update arms the first
+// tick after a successful /voice start; the chain re-arms itself with
+// a PACED tick (500 ms — the CLI poller's cadence) while Active()
+// holds, so a stopped call ends the chain without any app-side
+// bookkeeping. A nil rpc, a disconnected client, or a call that ended
+// mid-flight returns nil (the chain stops quietly; the CLI's poller
+// has the same best-effort posture). The synchronous re-poll is
+// deliberately forbidden (the CLI poller's bounded cadence exists so
+// a busy ring can never spin a goroutine into an RPC storm).
+//
+// The cursor persists on the model (per-call, monotonically advancing
+// by assignment — the daemon echoes the request cursor when nothing
+// new was returned). Malformed rows and non-haru kinds are skipped
+// without failing the poll.
+func (m *VoiceSessionModel) PollHaruEvents() tea.Msg {
+	m.mu.Lock()
+	callID := m.callID
+	rpc := m.rpc
+	cursor := m.eventsCursor
+	m.mu.Unlock()
+
+	if callID == "" || rpc == nil || !rpc.IsConnected() {
+		return nil
+	}
+	raw, err := rpc.Call("voice.local.events", map[string]any{
+		"call_id": callID,
+		"cursor":  cursor,
+	})
+	if err != nil {
+		// Transient (teardown race, daemon restart): stop this chain
+		// tick. The next Start re-arms; a UI-level retry is not worth
+		// the error spam the CLI's poller explicitly avoids.
+		return nil
+	}
+	var res voiceEventsResult
+	if err := json.Unmarshal(raw, &res); err != nil {
+		return nil
+	}
+
+	m.mu.Lock()
+	if res.Cursor > m.eventsCursor {
+		m.eventsCursor = res.Cursor
+	}
+	m.mu.Unlock()
+
+	var msgs []tea.Msg
+	for _, ev := range res.Events {
+		if !isHaruVoiceEventKind(ev.Kind) {
+			continue
+		}
+		if ev.Kind == tuiHaruKindAttached {
+			m.ApplyHaruEvent(VoiceHaruEventMsg{Kind: ev.Kind, At: ev.At, Reason: ev.Reason})
+		}
+		msgs = append(msgs, VoiceHaruEventMsg{Kind: ev.Kind, At: ev.At, Reason: ev.Reason})
+	}
+
+	// Pace the next tick while the call lives (500 ms — the CLI
+	// poller's cadence); a stopped call ends the chain here.
+	if m.Active() {
+		msgs = append(msgs, VoiceHaruPollTickMsg{})
+	}
+	if len(msgs) == 0 {
+		return nil
+	}
+	cmds := make([]tea.Cmd, len(msgs))
+	for i, msg := range msgs {
+		cmds[i] = func() tea.Msg { return msg }
+	}
+	return tea.Batch(cmds...)
+}
+
+// VoiceHaruPollTickMsg is the paced re-arm marker: App.Update arms a
+// 500 ms tick on it (the CLI poller's cadence) and the tick lands
+// VoiceHaruPollDueMsg, which runs the next poll round. The pacing is
+// owned by App.Update; the model never re-polls synchronously.
+type VoiceHaruPollTickMsg struct{}
+
+// VoiceHaruPollInterval is the haru poll chain's cadence — the CLI
+// poller's voiceEventPollInterval (cmd/meept/voice.go, 500 ms).
+const VoiceHaruPollInterval = 500 * time.Millisecond
+
+// VoiceHaruPollDueMsg is the paced tick's landing marker: App.Update
+// runs the next poll round on it (a no-op when no session is live).
+type VoiceHaruPollDueMsg struct{}
+
+// HandleHaruPollTick is the App-side re-arm for VoiceHaruPollTickMsg:
+// the next poll command while a session is live (nil otherwise).
+func (m *VoiceSessionModel) HandleHaruPollTick() tea.Cmd {
+	if !m.Active() {
+		return nil
+	}
+	return m.pollHaruTick
+}
+
+// pollHaruTick is the chain's re-arm command: one more poll round.
+func (m *VoiceSessionModel) pollHaruTick() tea.Msg {
+	return m.PollHaruEvents()
+}
+
+// StartHaruPoll arms the event-poll chain (App wiring): a no-op
+// command when no session is live, so arming it unconditionally is
+// safe.
+func (m *VoiceSessionModel) StartHaruPoll() tea.Cmd {
+	if !m.Active() {
+		return nil
+	}
+	return m.pollHaruTick
+}
+
+// HaruStatusLine returns the kind of the last haru ring row this
+// session consumed ("" when none — the status row simply does not
+// render). Kept for the tests; the status bar reads HaruEventRow.
+func (m *VoiceSessionModel) HaruStatusLine() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.lastHaruKind
+}
+
+// HaruEventRow returns the last haru ring row this session consumed
+// (nil when none — the status bar renders no haru element). The App
+// renders it through the parity-pinned HaruEventLine helper; the row
+// itself can only reach the model through the real Update path
+// (ApplyHaruEvent <- VoiceHaruEventMsg), so removing the haru case
+// from App.Update removes both the row and the render.
+func (m *VoiceSessionModel) HaruEventRow() *VoiceHaruEventMsg {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.lastHaruKind == "" {
+		return nil
+	}
+	return &VoiceHaruEventMsg{Kind: m.lastHaruKind, At: m.lastHaruAt, Reason: m.lastHaruReason}
+}
+
+// ApplyHaruEvent is the Update-path entry the App forwards
+// VoiceHaruEventMsg into: it marks the leg attached on a real attach
+// row (the StatusLine leg column switches to "local haru") and records
+// the event so the status row renders. The rendered line itself comes
+// from HaruEventLine in App.Update (single parity-pinned renderer);
+// this method only commits the model state the row derives from.
+func (m *VoiceSessionModel) ApplyHaruEvent(msg VoiceHaruEventMsg) {
+	if !isHaruVoiceEventKind(msg.Kind) {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if msg.Kind == tuiHaruKindAttached {
+		m.haruLegAttached = true
+	}
+	m.lastHaruKind = msg.Kind
+	m.lastHaruAt = msg.At
+	m.lastHaruReason = msg.Reason
 }
 
 // Teardown is the app-quit hook: ends a live call if one is active,
@@ -255,6 +508,9 @@ func (m *VoiceSessionModel) Employee() string {
 
 // StatusLine renders the status-bar token for a live session: the
 // employee, the leg, and the call id, lowercase per the repo UI rule.
+// A session whose ring produced a haru_leg_attached event renders the
+// haru leg name ("local haru") instead of plain "local" — the exact
+// token shape HaruStatusToken pins (internal/tui/haru_status.go).
 // Empty when idle (the status bar shows nothing extra).
 func (m *VoiceSessionModel) StatusLine() string {
 	m.mu.Lock()
@@ -262,7 +518,11 @@ func (m *VoiceSessionModel) StatusLine() string {
 	if m.callID == "" {
 		return ""
 	}
-	return fmt.Sprintf("voice: %s (local, call %s)", m.empID, m.callID)
+	leg := "local"
+	if m.haruLegAttached {
+		leg = "local haru"
+	}
+	return fmt.Sprintf("voice: %s (%s, call %s)", m.empID, leg, m.callID)
 }
 
 // List renders the /voice list table from the voice.local.status

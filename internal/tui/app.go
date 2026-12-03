@@ -2371,9 +2371,53 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.statusMessage = fmt.Sprintf("rename failed: %v", msg.Err)
 		a.statusMessageTime = time.Now()
 
+	case models.VoiceHaruEventMsg:
+		// Haru leg telemetry (plan 20261129-haru-voice-leg leaf 06 T3
+		// wiring half; bughunt 2026-11-30 H14c residual): a
+		// voice.local.events poll returned haru-kind ring rows for the
+		// live call. Commit the row onto the voice session model
+		// (attach flips the StatusLine leg to "local haru") — the
+		// status-bar render reads the same row through HaruEventRow +
+		// HaruEventLine. RED-PROOF: removing this case leaves
+		// HaruEventRow nil forever, so the "HH:MM:SS haru: ..." status
+		// row never renders even though the ring carries the events.
+		if a.voice != nil {
+			a.voice.ApplyHaruEvent(msg)
+		}
+		return a, nil
+
+	case models.VoiceHaruPollTickMsg:
+		// The haru poll chain's paced re-arm: arm a 500 ms tick (the
+		// CLI poller's voiceEventPollInterval cadence) that lands the
+		// due marker; the due case then runs the next poll round. The
+		// pacing is owned here so the model never re-polls
+		// synchronously; a stopped call arms nothing and the chain
+		// ends.
+		if a.voice != nil && a.voice.HandleHaruPollTick() != nil {
+			return a, tea.Tick(models.VoiceHaruPollInterval, func(time.Time) tea.Msg {
+				return models.VoiceHaruPollDueMsg{}
+			})
+		}
+		return a, nil
+
+	case models.VoiceHaruPollDueMsg:
+		if a.voice != nil {
+			return a, a.voice.HandleHaruPollTick()
+		}
+		return a, nil
+
 	case CommandResultMsg:
 		// Handle slash command result
 		if msg.Result != nil {
+			// Arm the voice session's haru telemetry poll chain
+			// (plan 20261129-haru-voice-leg leaf 06 T3 wiring; set by
+			// a successful /voice start). A no-op command when no
+			// session is live.
+			if msg.Result.ArmVoiceHaruPoll && a.voice != nil {
+				if cmd := a.voice.StartHaruPoll(); cmd != nil {
+					cmds = append(cmds, cmd)
+				}
+			}
 			// Display the output in the chat transcript (not status bar)
 			if msg.Result.Output != "" {
 				a.chat.AddSystemMessage(msg.Result.Output)
@@ -2431,9 +2475,13 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 
 			// Clear status message after delay
-			return a, tea.Tick(3*time.Second, func(t time.Time) tea.Msg {
+			clearTick := tea.Tick(3*time.Second, func(t time.Time) tea.Msg {
 				return StatusMessageClearMsg{}
 			})
+			if len(cmds) > 0 {
+				return a, tea.Batch(append(cmds, clearTick)...)
+			}
+			return a, clearTick
 		}
 		return a, nil
 
@@ -3582,6 +3630,20 @@ func (a *App) renderStatusBar() string {
 				// only, from the snapshot read at construction - beside
 				// the live voice token, no per-render I/O.
 				parts = append(parts, a.styles.Muted.Render(VoiceOpeningStatusView(a.openingStatus)))
+				// Haru telemetry status row (plan 20261129-haru-voice-leg
+				// leaf 06 T3 wiring half, bughunt 2026-11-30 H14c
+				// residual): the last haru ring row rendered through the
+				// parity-pinned HaruEventLine helper — the same
+				// "HH:MM:SS haru: <label>" family the CLI feed and the
+				// Dart GUI feed use. Empty until a haru kind actually
+				// rode the ring for this call.
+				if m := a.voice.HaruEventRow(); m != nil {
+					parts = append(parts, a.styles.Muted.Render(HaruEventLine(HaruEventRow{
+						Kind:   m.Kind,
+						At:     m.At,
+						Reason: m.Reason,
+					})))
+				}
 			}
 		}
 
