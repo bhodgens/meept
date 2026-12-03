@@ -11,9 +11,13 @@ package agent
 // master open question 1, resolved).
 //
 // Degradation rules (never silent):
-//   - Critic output malformed → fail-open (zero objections that round) +
-//     critique_outcome{outcome=critic_fail} metric. A plan is never
-//     blocked because the critic misformatted.
+//   - Critic output malformed → fail-open for the PLAN (zero objections
+//     that round) + critique_outcome{outcome=critic_fail} metric. A plan
+//     is never blocked because the critic misformatted — but per A2-8
+//     (issue #189) a critic_fail draft is NOT autonomously self-sealed:
+//     a plan with zero review gets the same refusal the C5 hostile-skip
+//     rule gives a plan with a missing second reader, and it waits at
+//     the human seal.
 //   - Blocking objections prevent self-seal until fixed or rounds
 //     exhaust; rounds exhausted with open blocking items → the draft
 //     seals anyway with a ## Known Risks section (honest degradation).
