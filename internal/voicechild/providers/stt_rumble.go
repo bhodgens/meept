@@ -253,6 +253,16 @@ func (s *RumbleSTT) run(ctx context.Context, pcm <-chan []byte, out chan<- voice
 	for {
 		mt, data, err := sess.Read(readCtx)
 		if err != nil {
+			// Fail-soft, but VISIBLE: the reader's death is the only
+			// deafness signal the transcript channel can carry, and the
+			// Nov 30 - Dec 2 silent-dead-stream run (zero finals for a
+			// day of calls, cause traced to the server's decode storm)
+			// was undiagnosable because this path logged nothing. A
+			// ctx-cancel teardown stays quiet; everything else WARNs.
+			if readCtx.Err() == nil {
+				slog.Warn("rumble stt stream read failed; call is deaf from here",
+					"error", err, "base_url", s.cfg.BaseURL)
+			}
 			return // fail-soft: no final, out closes via defer
 		}
 		if mt != 1 { // only text frames carry events
