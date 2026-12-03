@@ -187,6 +187,17 @@ judge prompt or verdict parsing may dispatch before CONTRACT_FROZEN.
 Branch 01's 01/01 (config schema, C-RS1) MAY dispatch in parallel with
 Phase 0 — it touches no judge text.
 
+**CONTRACT_FROZEN: 2026-12-03 commit 21e8059c7 (leaf 00 reviewed
+in-session 2026-12-03: prompt verbatim block names all five category
+literals in the output-schema line; verdict keys {category, confidence,
+rationale} with the D3 no-sanitize-fields pin; T_not_refusal=0.60 with
+corpus-row-anchored bands; 25 prefilter patterns with FP notes; 28-row
+corpus — control agent verified sections, row counts, and threshold
+derivation directly on disk. Gate tests validated + committed in the
+same commit; orchestrator fix-ups: newSupPermissionChecker ->
+pkg/security.NewPermissionChecker (undefined helper, house pattern),
+security import path internal->pkg.)**
+
 ### Phase 1: Test gates per branch
 
 Each branch's `00T-gate-tests.md` dispatches first: tests only, RED for
