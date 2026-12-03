@@ -493,7 +493,11 @@ func (f *ContextFirewall) SetCompactor(compactor *ContextCompactor, triggerRatio
 
 // Chat sends a request through context filtering.
 func (f *ContextFirewall) Chat(ctx context.Context, messages []ChatMessage, opts ...ChatOption) (*Response, error) {
-	processed := f.processMessages(ctx, messages)
+	chatOpts := &chatOptions{}
+	for _, opt := range opts {
+		opt(chatOpts)
+	}
+	processed := f.processMessages(ctx, messages, chatOpts.frozenPrompt)
 
 	// Validate context size after reduction (matches ChatWithDeltaCallback pattern).
 	// Pre-reduction validation can reject contexts that would be valid after
@@ -512,7 +516,11 @@ func (f *ContextFirewall) Chat(ctx context.Context, messages []ChatMessage, opts
 
 // ChatWithProgress sends a request with progress reporting through context filtering.
 func (f *ContextFirewall) ChatWithProgress(ctx context.Context, messages []ChatMessage, progress ProgressCallback, opts ...ChatOption) (*Response, error) {
-	processed := f.processMessages(ctx, messages)
+	chatOpts := &chatOptions{}
+	for _, opt := range opts {
+		opt(chatOpts)
+	}
+	processed := f.processMessages(ctx, messages, chatOpts.frozenPrompt)
 
 	// Validate context size after reduction (matches ChatWithDeltaCallback pattern).
 	// Pre-reduction validation can reject contexts that would be valid after
@@ -531,7 +539,11 @@ func (f *ContextFirewall) ChatWithProgress(ctx context.Context, messages []ChatM
 
 // ChatWithDeltaCallback sends a request with streaming delta callback through context filtering.
 func (f *ContextFirewall) ChatWithDeltaCallback(ctx context.Context, messages []ChatMessage, onDelta DeltaCallback, opts ...ChatOption) (*Response, error) {
-	processed := f.processMessages(ctx, messages)
+	chatOpts := &chatOptions{}
+	for _, opt := range opts {
+		opt(chatOpts)
+	}
+	processed := f.processMessages(ctx, messages, chatOpts.frozenPrompt)
 
 	// Validate context size after reduction
 	if err := f.ValidateContextSize(processed); err != nil {
@@ -596,7 +608,7 @@ func (f *ContextFirewall) ContextUtilization(messages []ChatMessage) float64 {
 // It implements threshold-based handling:
 // - At wrapUpThreshold (50%): logs warning for potential wrap-up
 // - At hardLimit (80%): drops old context if DropContextOnHardLimit is enabled
-func (f *ContextFirewall) processMessages(ctx context.Context, messages []ChatMessage) []ChatMessage {
+func (f *ContextFirewall) processMessages(ctx context.Context, messages []ChatMessage, frozenPrompt bool) []ChatMessage {
 	// Window-independent safety net: bound oversized system messages
 	// BEFORE the inertness early-return. The bound does not depend on a
 	// configured context window, so it must hold on every path — including
@@ -621,6 +633,12 @@ func (f *ContextFirewall) processMessages(ctx context.Context, messages []ChatMe
 		messages = clipped
 	}
 	if !f.config.Enabled || f.model == nil || f.model.ContextLimit == 0 {
+		return messages
+	}
+	if frozenPrompt {
+		// Frozen snapshot (C2): the message list is an append-only frozen
+		// render; no reducer (compactor/compressor/overflow/chunking) may
+		// touch it. Only the safety system bound above has run.
 		return messages
 	}
 

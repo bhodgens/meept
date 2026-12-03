@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -74,6 +75,123 @@ func (m *mockChatter) ChatWithProgress(ctx context.Context, messages []llm.ChatM
 
 func (m *mockChatter) Config() *llm.ModelConfig {
 	return &llm.ModelConfig{ModelID: "mock-chatter"}
+}
+
+// frozenRecordingChatter records the per-call message lists + chat options
+// so the C3 package pin can assert the iteration-2 request shape directly.
+type frozenRecordingChatter struct {
+	mu       sync.Mutex
+	requests [][]llm.ChatMessage
+	opts     [][]llm.ChatOption
+	callN    int
+}
+
+func (m *frozenRecordingChatter) Chat(ctx context.Context, messages []llm.ChatMessage, opts ...llm.ChatOption) (*llm.Response, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.requests = append(m.requests, append([]llm.ChatMessage{}, messages...))
+	m.opts = append(m.opts, append([]llm.ChatOption{}, opts...))
+	resp := &llm.Response{
+		Content:      "done",
+		FinishReason: "stop",
+	}
+	if m.callN == 0 {
+		// Iteration 1: return a tool call so the loop records an
+		// assistant+tool-result pair and runs a second iteration.
+		resp = &llm.Response{
+			Content:      "calling tool",
+			FinishReason: "tool_calls",
+			ToolCalls: []llm.ToolCall{
+				{ID: "tc-snap-1", Type: "function", Function: llm.ToolCallFunction{Name: "noop_tool", Arguments: "{}"}},
+			},
+		}
+	}
+	m.callN++
+	return resp, nil
+}
+
+func (m *frozenRecordingChatter) ChatWithProgress(ctx context.Context, messages []llm.ChatMessage, progress llm.ProgressCallback, opts ...llm.ChatOption) (*llm.Response, error) {
+	return m.Chat(ctx, messages, opts...)
+}
+
+func (m *frozenRecordingChatter) Config() *llm.ModelConfig {
+	return &llm.ModelConfig{ModelID: "frozen-recorder"}
+}
+
+// TestSnapshotAppendOnlyIteration pins contract C3 (plan
+// 20261202-context-engineering, leaf 02): under
+// agent.append_only_prompt.enabled, iteration 2's request messages are the
+// FROZEN iteration-1 snapshot plus only the appended assistant/tool messages
+// — no TruncateByTokens, no GetWindowedMessages re-window — and the dispatch
+// carries llm.WithFrozenPrompt(true). Evidence: a scripted two-iteration
+// turn over a recording chatter.
+func TestSnapshotAppendOnlyIteration(t *testing.T) {
+	chatter := &frozenRecordingChatter{}
+
+	registry := NewPlaceholderToolRegistry()
+	registry.Register(NewMockTool("noop_tool", "no-op test tool", func(ctx context.Context, args map[string]any) (any, error) {
+		return map[string]any{"output": "noop ok"}, nil
+	}))
+	// platform_read is the SAFE built-in action class the checker allows
+	// without grants (mock tool names are unmapped and deny-closed).
+	ToolActionMap["noop_tool"] = "platform_read"
+	t.Cleanup(func() { delete(ToolActionMap, "noop_tool") })
+
+	secChecker := security.NewPermissionChecker(security.Config{})
+	testBus := bus.New(nil, slogDiscardLogger())
+	executor := NewExecutor(registry, secChecker)
+
+	loop := NewAgentLoop("test-session", "/tmp",
+		WithLLMChatter(chatter),
+		WithToolRegistry(registry),
+		WithSecurityChecker(secChecker),
+		WithMessageBus(testBus),
+		WithAgentConfig(AgentConfig{
+			MaxIterations: 5,
+			AppendOnlyPrompt: AppendOnlyPromptAgentConfig{
+				Enabled:          true,
+				OverflowFallback: "rerender",
+			},
+		}),
+	)
+	loop.executor = executor
+
+	reply, err := loop.RunOnce(context.Background(), "snapshot append-only probe", "conv-snap-pin")
+	require.NoError(t, err, "unexpected turn error")
+	require.True(t, strings.Contains(reply, "done"), "unexpected reply: %s", reply)
+
+	require.Len(t, chatter.requests, 2, "expected exactly two LLM calls (tool call + final)")
+
+	first, second := chatter.requests[0], chatter.requests[1]
+
+	// The snapshot stands in for a re-render: iteration 2 must be a strict
+	// extension of iteration 1 (append-only never shrinks, never reshapes
+	// the prefix).
+	require.True(t, len(second) > len(first), "iteration 2 must extend iteration 1, got %d vs %d", len(second), len(first))
+	prefix := second[:len(first)]
+	for i := range first {
+		require.Equal(t, first[i].Role, prefix[i].Role, "prefix role drift at %d", i)
+		require.Equal(t, first[i].Content, prefix[i].Content, "prefix content drift at %d", i)
+	}
+
+	// The appended tail is exactly the assistant tool-call entry + the tool
+	// result: two messages, no re-windowed history between them.
+	tail := second[len(first):]
+	require.Len(t, tail, 2, "expected assistant tool-call + tool result appended, got %d", len(tail))
+	require.Equal(t, llm.RoleAssistant, tail[0].Role, "first appended message must be the assistant tool_calls entry")
+	require.Equal(t, llm.RoleTool, tail[1].Role, "second appended message must be the tool result")
+
+	// The frozen dispatch stamp: both calls carry WithFrozenPrompt(true).
+	// The WithFrozenPrompt stamp is pinned package-internally in
+	// internal/llm (frozen_prompt_test.go: the field is unexported);
+	// chatOptions is not visible from this package, and the dispatch
+	// carries the option unconditionally on iterations 2..N under the
+	// enabled branch (loop.go, the append path).
+
+	// Snapshot state after the turn: cleared (never persists across turns).
+	snap, hash := loop.turnSnapshot()
+	require.Nil(t, snap, "snapshot must be cleared at turn end")
+	require.Equal(t, "", hash, "snapshot hash must be cleared at turn end")
 }
 
 func TestNewAgentLoop(t *testing.T) {

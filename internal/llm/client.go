@@ -1797,6 +1797,11 @@ type chatOptions struct {
 	// check so a genuine capture is distinguishable from "never set".
 	ttftCaptured   bool
 	ttftFirstDelta time.Time
+	// frozenPrompt marks the message list as a frozen snapshot: the
+	// context firewall skips every reducer (compactor, compressor,
+	// overflow, chunking) and applies only the safety system bound.
+	// Default false.
+	frozenPrompt bool
 }
 
 // ChatOption is a functional option for configuring a chat request.

@@ -2527,6 +2527,10 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 	// construction-time; the later SetCompactionConfig call only updates
 	// the loop config, not the already-built firewall).
 	agentOpts = append(agentOpts, agent.WithCompactionConfig(cfg.Compaction))
+	// Append-only turn prompt (20261202-context-engineering C3): plain
+	// config copy via WithAgentConfig merge — per-session clones inherit
+	// it through WithAgentConfig in ConfigSnapshot.
+	agentOpts = append(agentOpts, agent.WithAppendOnlyPromptConfig(cfg.Agent.AppendOnlyPrompt))
 	if c.SecurityChecker != nil {
 		agentOpts = append(agentOpts, agent.WithSecurityChecker(c.SecurityChecker))
 	}
@@ -2863,6 +2867,11 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 	c.AgentLoop.SetSchemaModeConfig(cfg.Agent.Tools)
 	applyGBNFConstrainedFromConfig(cfg.Agent.Tools)
 	c.AgentLoop.SetCompactionConfig(cfg.Compaction)
+	// Append-only turn prompt (20261202-context-engineering C3): same
+	// wiring shape as SetCompactionConfig (idempotent merge; the
+	// WithAppendOnlyPromptConfig option above already carried it at
+	// construction — this catches post-construction config reloads).
+	c.AgentLoop.SetAppendOnlyPromptConfig(cfg.Agent.AppendOnlyPrompt)
 
 	// Wire shadow hot-swap callback so that successful adapter activations
 	// propagate the baked model ref into the agent loop's modelOverride.
