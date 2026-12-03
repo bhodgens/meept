@@ -60,6 +60,16 @@ The FK stays enforced everywhere — a goal for an ID with no
 
 ### GoalLoop
 
+Loops register at `Components.Start` for every constitution-backed
+employee, AND at runtime on the `agents.create` hire path (issue #182):
+`Manager.Hire` fires the daemon-installed `GoalLoopRegistrar` seam
+(`internal/daemon/goal_loop_hire.go`), which rebuilds the identical loop
+via the shared `registerGoalLoopFor` builder. A registration failure
+WARNs and never fails the hire — the employee degrades to the
+restart-needed posture. `agents.update` needs no re-registration: the
+executor clone re-reads the employee definition (model override included)
+per turn.
+
 The GoalLoop is the per-tier runtime that decides what the employee does next. Three operations cycle:
 
 ```
