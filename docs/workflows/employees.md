@@ -470,6 +470,12 @@ continues a goal with zero human turns:
 - **Manual mode.** `[employees] goal_auto_advance = false` disables the
   autonomous loop; rounds then advance only through
   `meept agents goals advance` (the `agents.goals.round.advance` RPC).
+- **Cancellation (issue #191 A6-8).** The deferred round outlives the
+  requesting turn by design, so its ctx comes from the manager, not the
+  caller: `Manager.RoundContext(employeeID)` is a child of the M17 shutdown
+  context (daemon stop fails an abandoned round fast) that the retire path
+  additionally cancels — retiring an employee stops its scheduled deferred
+  round before it runs.
 
 ```json5
 {
