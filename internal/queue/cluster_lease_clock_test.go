@@ -41,15 +41,17 @@ func TestReclaimRemoteStaleSameSecondSubSecondLeaseNotStolen(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = store.Close() })
 
-	base := time.Now().UTC().Truncate(time.Second)
-	// LIVE lease: expiry 950ms into the CURRENT second. String compare
-	// (the bug): "...:SS.95Z" < "...:SSZ" -> "expired" -> reclaimed
-	// while the owning node is still working. Parsed compare: 950ms
-	// short of expiry -> left alone. NON-VACUITY: revert
+	// LIVE lease: a sub-second fraction 950ms in the FUTURE, derived from
+	// a fresh wall read (not a truncated second): the store init above can
+	// take most of a second, so a truncated-second base could place the
+	// expiry in the past before Reclaim runs, and the reclaim would be
+	// CORRECT while the assertion failed (CI run on 352dddf42). String
+	// compare (the A3-12 bug): "...:SS.95Z" < "...:SSZ" -> "expired" ->
+	// reclaimed while the owning node is still working. Parsed compare:
+	// 950ms short of expiry -> left alone. NON-VACUITY: revert
 	// ReclaimRemoteStale to the SQL string predicate and this test
-	// fails with reclaimed=[live-frac] ~999 of 1000 runs (the only
-	// escape is the sweep crossing the second boundary mid-test).
-	live := base.Add(950 * time.Millisecond).Format(time.RFC3339Nano)
+	// fails with reclaimed=[live-frac] ~999 of 1000 runs.
+	live := time.Now().UTC().Add(950 * time.Millisecond).Format(time.RFC3339Nano)
 	seedClaimedJob(t, store, "live-frac", "node-b", live)
 
 	reclaimed, err := store.ReclaimRemoteStale(context.Background(), "node-a")
@@ -65,6 +67,7 @@ func TestReclaimRemoteStaleSameSecondSubSecondLeaseNotStolen(t *testing.T) {
 	// Backward-compatible reads + honest expiry: a genuinely expired
 	// lease with a fraction (fractional shape from the nano writer)
 	// IS reclaimed...
+	base := time.Now().UTC().Truncate(time.Second)
 	expFrac := base.Add(-5*time.Second + 123*time.Millisecond).Format(time.RFC3339Nano)
 	seedClaimedJob(t, store, "dead-frac", "node-b", expFrac)
 	// ...and so is a legacy seconds-granularity expired row (the old
