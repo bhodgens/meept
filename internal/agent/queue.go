@@ -162,7 +162,9 @@ type MessageQueue struct {
 type QueuePersisterOps interface {
 	PersistSync(msg QueuedMessage) error
 	// Stop halts any background goroutines/timers owned by the persister
-	// (e.g., the flush timer in QueuePersister). Called from MessageQueue.Close.
+	// (QueuePersister's flush timer was deleted with the dead async path,
+	// A2-9; the seam stays for the nil-safe no-op contract). Called from
+	// MessageQueue.Close.
 	Stop()
 }
 

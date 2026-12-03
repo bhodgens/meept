@@ -80,11 +80,14 @@ func NewJournalWriter(store JournalStore, logger *slog.Logger) *JournalWriter {
 }
 
 // record appends one row on a detached, op-bounded context, converting
-// every failure into a Warn log. Detached deliberately: journal writes
-// must survive the turn's request context being cancelled mid-flight
-// (the whole point of the ledger is a hard kill), and best-effort
-// means a cancelled turn never produces a spurious Warn.
-func (w *JournalWriter) record(rec Record) {
+// every failure into a Warn log and RETURNING the error so the run
+// bookkeeping seams can gate their dedup marks on success (A2-7).
+// Detached deliberately: journal writes must survive the turn's request
+// context being cancelled mid-flight (the whole point of the ledger is a
+// hard kill), and best-effort means a cancelled turn never produces a
+// spurious Warn. Callers on the turn path never fail the turn on the
+// returned error (master C2) — step callers discard it explicitly.
+func (w *JournalWriter) record(rec Record) error {
 	ctx, cancel := context.WithTimeout(context.Background(), journalOpTimeout)
 	defer cancel()
 	if err := w.store.Append(ctx, rec); err != nil {
@@ -94,7 +97,9 @@ func (w *JournalWriter) record(rec Record) {
 			"kind", string(rec.Kind),
 			"error", err,
 		)
+		return err
 	}
+	return nil
 }
 
 // OnRunStart records the turn's run_started row with the class payload
@@ -113,15 +118,26 @@ func (w *JournalWriter) OnRunStart(ctx context.Context, turnID, sessionID string
 		w.runStartedMu.Unlock()
 		return
 	}
-	markDedup(turnID, w.runStartedRuns, &w.startedOrder)
 	w.runStartedMu.Unlock()
 
-	w.record(Record{
+	// A2-7 start-side twin: the dedup mark lands ONLY after a successful
+	// append (record reports the outcome). Marking before the write — the
+	// old shape, identical to the close side — meant a failed run_started
+	// was never retried in-process: every later OnRunStart for the turn
+	// no-oped and the run had NO start row until restart. record() stays
+	// best-effort (never fails the turn, master C2); a failed append now
+	// leaves the turn unmarked so a retried first step re-attempts it. The
+	// store call runs with runStartedMu RELEASED (no I/O under the mutex).
+	if w.record(Record{
 		TurnID:        turnID,
 		SessionID:     sessionID,
 		Kind:          KindRunStarted,
 		ResultPayload: turnPayload,
-	})
+	}) == nil {
+		w.runStartedMu.Lock()
+		markDedup(turnID, w.runStartedRuns, &w.startedOrder)
+		w.runStartedMu.Unlock()
+	}
 }
 
 // OnStepStart records a step's beginning.

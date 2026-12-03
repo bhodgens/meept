@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -19,12 +20,36 @@ import (
 
 // --- A2-9: queue persister (internal/agent/queue_persister.go) ---
 
-// TestA29_EventOnlyForCommittedRows: the flush used to publish
+// TestA29_DeadAsyncPathDeleted: the wire-or-delete ruling (issue #189)
+// deleted the write-behind path — EnqueueAsync, Flush, the flush timer,
+// LoadPending, ClearPending, QueuePersisterConfig — because git grep
+// showed ZERO non-test callers: production persistence runs exclusively
+// through PersistSync (queue.go AddFollowUp/Close) and the daemon boot
+// read side (queue_recovery.go) queries queued_followups directly. The
+// event-in-transaction phantom-persist defect sat entirely on that dead
+// path. This pin locks the deletion: if any of the removed methods
+// reappears on the type, someone re-introduced an unwired buffer without
+// re-earning its keep.
+func TestA29_DeadAsyncPathDeleted(t *testing.T) {
+	typ := reflect.TypeOf((*QueuePersister)(nil))
+	for _, gone := range []string{"EnqueueAsync", "Flush", "LoadPending", "ClearPending"} {
+		if _, ok := typ.MethodByName(gone); ok {
+			t.Errorf("QueuePersister.%s is back — the A2-9 dead async path was deleted with a zero-caller ruling; re-adding it needs a live caller", gone)
+		}
+	}
+	// The live surface stays.
+	for _, live := range []string{"PersistSync", "Stop", "WithBus"} {
+		if _, ok := typ.MethodByName(live); !ok {
+			t.Errorf("QueuePersister.%s missing — it is the production path", live)
+		}
+	}
+}
+
+// TestA29_EventOnlyForCommittedRows: the deleted flush used to publish
 // EventQueuePersisted inside the open transaction, so a rolled-back commit
 // announced persists for rows that never landed. The pin proves the
-// inverse contract deterministically: whenever a subscriber RECEIVES a
-// persisted event, that message's row is already readable — an
-// in-transaction publish cannot guarantee this.
+// inverse contract on the surviving sync path: whenever a subscriber
+// RECEIVES a persisted event, that message's row is already readable.
 func TestA29_EventOnlyForCommittedRows(t *testing.T) {
 	b := newTestBus()
 	defer b.Close()
@@ -39,9 +64,12 @@ func TestA29_EventOnlyForCommittedRows(t *testing.T) {
 	t.Cleanup(p.Stop)
 	p.WithBus(b)
 
-	p.EnqueueAsync(QueuedMessage{ID: "a29-m1", Content: "first follow-up", QueueType: QueueTypeFollowUp})
-	p.EnqueueAsync(QueuedMessage{ID: "a29-m2", Content: "second follow-up", QueueType: QueueTypeFollowUp})
-	p.Flush()
+	if err := p.PersistSync(QueuedMessage{ID: "a29-m1", Content: "first follow-up", QueueType: QueueTypeFollowUp}); err != nil {
+		t.Fatalf("PersistSync m1: %v", err)
+	}
+	if err := p.PersistSync(QueuedMessage{ID: "a29-m2", Content: "second follow-up", QueueType: QueueTypeFollowUp}); err != nil {
+		t.Fatalf("PersistSync m2: %v", err)
+	}
 
 	seen := 0
 	deadline := time.After(2 * time.Second)
@@ -71,32 +99,24 @@ func TestA29_EventOnlyForCommittedRows(t *testing.T) {
 	}
 }
 
-// TestA29_TimerArmedLazily: production creates a persister per turn and
-// only ever calls PersistSync. The constructor used to arm a 5s flush
-// timer on every one of them; each fired once into an empty flush. The pin
-// asserts no timer exists until EnqueueAsync (the only buffering path)
-// arms one.
-func TestA29_TimerArmedLazily(t *testing.T) {
+// TestA29_NoBackgroundTimer: the constructor used to arm a 5s flush timer
+// per turn that only ever fired into an empty flush (production is
+// PersistSync-only). With the async path deleted there is no timer at
+// all: nothing a QueuePersister owns runs after PersistSync returns.
+func TestA29_NoBackgroundTimer(t *testing.T) {
 	db := newTestDB(t)
 	p, err := NewQueuePersister(db, "conv-a29-lazy", slog.Default())
 	if err != nil {
 		t.Fatalf("NewQueuePersister: %v", err)
 	}
 	t.Cleanup(p.Stop)
-
-	p.mu.Lock()
-	timerAtConstruct := p.flushTimer
-	p.mu.Unlock()
-	if timerAtConstruct != nil {
-		t.Error("constructor armed a flush timer; A2-9 requires lazy arming (PersistSync-only turns never need one)")
+	if err := p.PersistSync(QueuedMessage{ID: "a29-l1", Content: "synced", QueueType: QueueTypeFollowUp}); err != nil {
+		t.Fatalf("PersistSync: %v", err)
 	}
-
-	p.EnqueueAsync(QueuedMessage{ID: "a29-l1", Content: "buffered", QueueType: QueueTypeFollowUp})
-	p.mu.Lock()
-	timerAfterEnqueue := p.flushTimer
-	p.mu.Unlock()
-	if timerAfterEnqueue == nil {
-		t.Error("EnqueueAsync did not arm the flush timer; the debounce path is broken")
+	// No timer field exists on the struct (compile-time proof of the
+	// lazy-arming fix: the whole timer is gone).
+	if _, ok := reflect.TypeOf(*p).FieldByName("flushTimer"); ok {
+		t.Error("QueuePersister still carries a flushTimer field; A2-9 deleted the buffering path that needed it")
 	}
 }
 

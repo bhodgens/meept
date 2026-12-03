@@ -4230,8 +4230,10 @@ func (l *AgentLoop) RunOnceWithParts(ctx context.Context, userMessage string, pa
 				}
 				turnQueue.SetPersister(persister)
 				defer func() {
-					// Flush and stop persister before unregistering the queue.
-					persister.Flush()
+					// Stop the persister before unregistering the queue.
+					// A2-9: the write-behind buffer this used to flush was
+					// dead code and is deleted — PersistSync lands every row
+					// synchronously, so nothing is pending at turn end.
 					persister.Stop()
 					turnQueue.ClearPersister()
 				}()
