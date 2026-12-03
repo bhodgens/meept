@@ -554,6 +554,13 @@ func parseParkClass(class string) (llm.FailureClass, bool) {
 
 // formatParkTime renders a time for the resume_at/created_at columns
 // (RFC3339 with nanoseconds so round-trips preserve scheduling precision).
+//
+// #198 audit: AT-RISK, follow-up — resume_at is written variable-width
+// (RFC3339Nano trims trailing fraction zeros) while Load orders it lexically
+// (ORDER BY resume_at ASC, id ASC), so same-second parks can re-arm out of
+// chronological order. Fix per the #196/#198 bar: migrate.IsoTime writers +
+// open-time migrate.BackfillFixedWidthTimestamps("parked_turns", "resume_at",
+// "created_at").
 func formatParkTime(t time.Time) string {
 	if t.IsZero() {
 		return ""

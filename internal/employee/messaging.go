@@ -289,6 +289,13 @@ func (s *MessageStore) Close() error {
 // Enqueue persists a message in state "queued", assigning an ID
 // (pkg/id.Generate) and CreatedAt when unset. Body size is capped at
 // MaxMessageBodyBytes.
+//
+// #198 audit: AT-RISK, follow-up — created_at is written RFC3339Nano
+// (variable width) while Drain orders it lexically (ORDER BY created_at ASC,
+// rowid ASC): messages enqueued inside one wall second can drain out of
+// chronological order (rowid rescues only SAME stored string, not the
+// ".5Z" vs ".123456789Z" inversion). Fix = migrate.IsoTime writers +
+// open-time BackfillFixedWidthTimestamps on agent_messages.created_at.
 func (s *MessageStore) Enqueue(msg *AgentMessage) error {
 	if msg == nil {
 		return errors.New("message enqueue: nil message")

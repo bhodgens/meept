@@ -536,6 +536,15 @@ func (c *L2Cache) Close() error {
 }
 
 // cleanupExpired removes all entries past their expires_at timestamp.
+//
+// #198 audit: AT-RISK, follow-up — expires_at and this cutoff are both
+// written time.Format(time.RFC3339Nano) (variable width), and the DELETE
+// compares them lexically: an entry expiring at ":10.5" inside a ":10Z"
+// now-window is judged expired up to a full second early ('5' < 'Z' as
+// bytes), deleting live cache rows. TTL-only harm (worst case: one
+// redundant provider call), never correctness of answers. Fix per the
+// #196/#198 bar: migrate.IsoTime writers + open-time padding of
+// token_cache.expires_at/created_at.
 func (c *L2Cache) cleanupExpired() {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

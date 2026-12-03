@@ -4,13 +4,37 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"time"
 )
 
+// IsoTimeLayout is the fixed-width RFC3339 UTC layout shared by every store
+// that orders/filters timestamp TEXT columns lexically: always 9 fraction
+// digits, always the 'Z' suffix. Issue #196 established the shape in
+// internal/memory (memory.IsoTime); #198 promoted the layout + writer here,
+// next to FixedWidthTimeLen, because the legacy-shape predicates below assume
+// exactly this wall-clock layout (positions 11/20). One source of truth keeps
+// writer and padding migration from drifting apart (the drift guard #196
+// pinned as TestIsoTimeWidthMatchesMigrate is now structural: same package).
+const IsoTimeLayout = "2006-01-02T15:04:05.000000000Z07:00"
+
+// IsoTime formats t as the fixed-width, lexically-sortable UTC RFC3339
+// timestamp (30 chars, always 9 fraction digits). time.RFC3339Nano must not
+// be used for compared TEXT columns: it TRIMS trailing fraction zeros, so
+// ".1833Z" (24 chars) sorts ABOVE ".183388Z" at the first differing
+// character ('Z' 0x5A > any digit) — the older row reads as newer. Readers
+// keep time.Parse(time.RFC3339Nano, ...): that layout accepts both the
+// padded and the legacy trimmed shapes.
+func IsoTime(t time.Time) string {
+	return t.UTC().Format(IsoTimeLayout)
+}
+
 // FixedWidthTimeLen is the character width of the fixed-width RFC3339 UTC
-// timestamp format that the memory stores write (layout
-// "2006-01-02T15:04:05.000000000Z07:00", always 9 fraction digits, 'Z'
-// suffix): 30. Kept in this package because the legacy-shape predicates
-// below assume exactly this wall-clock layout (positions 11/20).
+// timestamp format that the IsoTime writer above emits (layout
+// IsoTimeLayout, always 9 fraction digits, 'Z' suffix): 30. Kept in this
+// package because the legacy-shape predicates below assume exactly this
+// wall-clock layout (positions 11/20). TestIsoTimeMatchesPadPredicate pins
+// IsoTime output to this width and proves a fresh IsoTime value never
+// matches LegacyTimestampWhere (so padding can never rewrite it).
 const FixedWidthTimeLen = 30
 
 // LegacyTimestampWhere returns the shape predicate selecting only legacy,

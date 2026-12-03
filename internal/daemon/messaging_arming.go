@@ -251,7 +251,7 @@ func buildMessagingDeps(d messagingArmingDeps) commhttp.MessagingWebhookDeps {
 			Dst:        msg.To,
 			Body:       msg.Text,
 			ProviderTS: smsProviderStamp(msg, now),
-			ReceivedAt: now.Format(time.RFC3339Nano),
+			ReceivedAt: sms.StampTime(now),
 		})
 		if err != nil {
 			// Transient store failure: surface it so the handler
@@ -322,7 +322,7 @@ func buildMessagingDeps(d messagingArmingDeps) commhttp.MessagingWebhookDeps {
 			Dst:        msg.To,
 			Body:       msg.Text,
 			ProviderTS: stamp,
-			ReceivedAt: now.Format(time.RFC3339Nano),
+			ReceivedAt: sms.StampTime(now),
 		}); err != nil {
 			logger.Warn("daemon: messaging finalized store append failed", "event_id", msg.EventID, "error", err)
 			return fmt.Errorf("daemon: messaging finalized store: %w", err)
@@ -364,14 +364,16 @@ func buildMessagingDeps(d messagingArmingDeps) commhttp.MessagingWebhookDeps {
 }
 
 // smsProviderStamp renders the provider event timestamp the store's
-// monotonic guard compares (RFC3339Nano, the house stamp). Parse fails
-// soft to zero IssuedAt, so an absent/zero timestamp falls back to the
-// webhook receipt time — the ordering the daemon actually observed.
+// monotonic guard compares and RecentEvents orders (fixed-width IsoTime,
+// the house stamp since #198 — sms.StampTime; RFC3339Nano trims trailing
+// fraction zeros and broke the lexical compare). Parse fails soft to zero
+// IssuedAt, so an absent/zero timestamp falls back to the webhook receipt
+// time — the ordering the daemon actually observed.
 func smsProviderStamp(msg voicetelnyx.Message, now time.Time) string {
 	if msg.IssuedAt.IsZero() {
-		return now.Format(time.RFC3339Nano)
+		return sms.StampTime(now)
 	}
-	return msg.IssuedAt.UTC().Format(time.RFC3339Nano)
+	return sms.StampTime(msg.IssuedAt)
 }
 
 // smsEventTime is the InboundMessage fan-out timestamp (real time, same
