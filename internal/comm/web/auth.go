@@ -3,6 +3,7 @@ package web
 
 import (
 	"crypto/subtle"
+	"errors"
 	"net"
 	"net/http"
 	"strings"
@@ -79,8 +80,12 @@ func NewBasicAuth(users map[string]string) *BasicAuth {
 }
 
 // SetCredentials sets or updates credentials for a user.
-// The password is hashed with bcrypt before storage.
+// The password is hashed with bcrypt before storage. Nil-receiver safe
+// per the repo setter convention (returns an error, never panics).
 func (a *BasicAuth) SetCredentials(username, password string) error {
+	if a == nil {
+		return errors.New("web: SetCredentials on nil BasicAuth")
+	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	if err != nil {
 		return err

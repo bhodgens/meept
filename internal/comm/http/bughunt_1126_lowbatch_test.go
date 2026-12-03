@@ -60,3 +60,15 @@ func TestActivityFindingsResolvedParam(t *testing.T) {
 		})
 	}
 }
+
+// TestNilReceiverSetters pins the root AGENTS.md rule "nil-guard every
+// Set*" on the comm/http side (same class as bughunt A1-16): the Server and
+// EvalHandler setters documented as "Nil-guarded"/"Nil-safe" must be no-ops
+// on a nil receiver, never a panic.
+func TestNilReceiverSetters(t *testing.T) {
+	var s *Server
+	s.SetDispatchSubmitter(nil)
+
+	var h *EvalHandler
+	h.SetMetricsObserver(nil)
+}

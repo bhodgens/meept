@@ -35,6 +35,9 @@ func NewBackupSyncHandler(scheduler *backup.GitBackupScheduler, syncer *config.C
 // SetUsersSync wires the cluster users pool. Nil-guarded per CLAUDE.md
 // setter convention; without it, sync.pull does not refresh user pooling.
 func (h *BackupSyncHandler) SetUsersSync(pool *backup.UsersSync) {
+	if h == nil {
+		return
+	}
 	if pool != nil {
 		h.usersSync = pool
 	}
@@ -43,6 +46,9 @@ func (h *BackupSyncHandler) SetUsersSync(pool *backup.UsersSync) {
 // SetSyncPuller wires (or re-wires) the peer sync puller. Nil-guarded per
 // CLAUDE.md setter convention.
 func (h *BackupSyncHandler) SetSyncPuller(puller *backup.SyncPuller) {
+	if h == nil {
+		return
+	}
 	if puller != nil {
 		h.syncPuller = puller
 	}

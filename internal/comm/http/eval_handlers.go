@@ -38,6 +38,9 @@ type EvalHandler struct {
 // SetMetricsObserver attaches the leaf 15 metrics observer. Nil-safe setter
 // per the repo convention.
 func (h *EvalHandler) SetMetricsObserver(o *eval.MetricsObserver) {
+	if h == nil {
+		return
+	}
 	if o != nil {
 		h.observer = o
 	}

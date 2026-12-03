@@ -84,6 +84,9 @@ func NewSubmitHandler(msgBus *bus.MessageBus, registry chatSubmitRegistry, logge
 // (setter convention): resolution is then skipped and the legacy minted
 // conversation id applies.
 func (h *SubmitHandler) SetSessionStore(store chatSubmitSessionStore) {
+	if h == nil {
+		return
+	}
 	if store != nil {
 		h.sessionStore = store
 	}
