@@ -272,6 +272,22 @@ disk and updates the database. Constraints:
 - The `.meept/project_id` sidecar file travels with the directory, so
   sessions and future resolution calls continue to work after the rename.
 
+## Timestamp format invariant (#198)
+
+`projects.created_at`/`updated_at` and `project_worktrees.created_at`
+are stamped in the shared fixed-width layout (`formatTime` ->
+`migrate.IsoTime`, 30 chars, UTC) — never `time.RFC3339Nano`, whose
+trailing-zero trimming makes a trimmed row sort ABOVE a whole-second row
+at the same instant and inverts `ListProjects`'
+`ORDER BY created_at DESC` / `GetActive`'s `ORDER BY updated_at DESC`.
+Legacy variable-width rows are padded once at store open by
+`migrate.BackfillFixedWidthTimestamps` (idempotent). `last_sync` is
+written but never lexically compared; it follows the same writer for
+consistency. Pins: `TestRawWriterSitesFixedWidth`,
+`TestLegacyProjectsPadding` (internal/project, incl. a non-vacuity arm
+proving the old shapes still invert). Same class as #196 (memory),
+#173 (sessions), sms events (docs/workflows/sms.md).
+
 ## Related Files
 
 - `internal/project/store.go` - SQLite schema (project_recents table), `GetActive`, `DeactivateActive`, `UpdateProjectPath`, `UpdateSessionProjectPath`
