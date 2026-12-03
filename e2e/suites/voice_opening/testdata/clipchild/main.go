@@ -138,6 +138,79 @@ type child struct {
 	prewarmIdent keysWire
 	prewarmTTS   voicechild.TTSProvider
 	prewarmSeen  bool
+
+	// Keyed single-flight over CLIP renders (bughunt 2026-12-02 CI): the
+	// warm call's live render and the next call's prewarm render overlap
+	// on the shared connection — both checked Has -> miss -> Speak before
+	// either Put, and the same text was synthesized twice on the 2-core CI
+	// box (the e2e pin "at most the one prewarm render"). Keyed by clip
+	// key: the first claimant owns the render and releases the flight on
+	// exit; a later claimant waits (the suite's TTS can be slow), then
+	// re-checks the store — a landed Put answers the hit (touch +
+	// ok:true), a failed owner releases the waiter to render itself.
+	flightsMu sync.Mutex
+	flights   map[string]chan struct{}
+}
+
+// renderFlightFor claims the keyed flight for spec.Key: ok=true means an
+// EXISTING flight was joined (the caller is a waiter; wait on it, then
+// re-check the store); ok=false means the caller CREATED the flight and
+// owns the render (it must call renderFlightDone when the render ends).
+func (c *child) renderFlightFor(key string) (chan struct{}, bool) {
+	c.flightsMu.Lock()
+	defer c.flightsMu.Unlock()
+	if c.flights == nil {
+		c.flights = make(map[string]chan struct{})
+	}
+	if done, ok := c.flights[key]; ok {
+		return done, true
+	}
+	done := make(chan struct{})
+	c.flights[key] = done
+	return done, false
+}
+
+// renderFlightDone releases the key's flight (close + map delete), waking
+// every waiter and keeping the map leak-free. Only the owning claimant
+// calls it, exactly once per render.
+func (c *child) renderFlightDone(key string, done chan struct{}) {
+	c.flightsMu.Lock()
+	if cur, ok := c.flights[key]; ok && cur == done {
+		delete(c.flights, key)
+	}
+	c.flightsMu.Unlock()
+	close(done)
+}
+
+// renderFlightWait blocks until the flight completes or ctx is done.
+func (c *child) renderFlightWait(ctx context.Context, done chan struct{}) bool {
+	select {
+	case <-done:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
+// renderFlightedShared renders ONE {key,text} spec under the keyed
+// single-flight (the body both render handlers share). ok=false when the
+// caller should answer clip_ready false (nil tts / speak failure / Put
+// failure); the CALLER still owns the Put meta shape, so the speak+Put
+// closure receives the identity pre-resolved.
+func (c *child) renderFlightedShared(ctx context.Context, key, text string, render func() bool) bool {
+	done, isWaiter := c.renderFlightFor(key)
+	if !isWaiter {
+		defer c.renderFlightDone(key, done)
+		return render()
+	}
+	if !c.renderFlightWait(ctx, done) {
+		return false // cancelled while waiting
+	}
+	if c.store.Has(key) {
+		noteErr("prewarm touch:", c.store.Touch(key))
+		return true // the owner's Put landed: serve the cache, zero synth
+	}
+	return render() // the owner failed: render here
 }
 
 func (c *child) toCtrl(m ctrlMsg) {
@@ -414,7 +487,8 @@ func (c *child) playback(ccid string) {
 }
 
 // handleClipRender renders misses through the call's adapter and answers
-// clip_ready per spec (C3).
+// clip_ready per spec (C3). Each miss rides the keyed single-flight: the
+// prewarm lane may be rendering this exact key concurrently.
 func (c *child) handleClipRender(r clipRenderWire) {
 	st := c.call(r.CallID)
 	for _, spec := range r.Clips {
@@ -426,30 +500,32 @@ func (c *child) handleClipRender(r clipRenderWire) {
 		tts := st.tts
 		ident := st.ident
 		c.mu.Unlock()
-		ok := false
-		if tts != nil {
+		ok := c.renderFlightedShared(context.Background(), spec.Key, spec.Text, func() bool {
+			if tts == nil {
+				return false
+			}
 			buf, err := speakAll(tts, spec.Text)
 			if err != nil {
 				c.logf(r.CallID, "clipchild render speak failed key=%s: %v", spec.Key, err)
-			} else {
-				rerr := c.store.Put(spec.Key, clipstore.Meta{
-					Key:        spec.Key,
-					Text:       spec.Text,
-					Vendor:     ident.TTSVendor,
-					Model:      ident.TTSModel,
-					Voice:      ident.TTSVoice,
-					SampleRate: 16000,
-					Bytes:      int64(len(buf)),
-					CreatedAt:  time.Now().UTC(),
-				}, strings.NewReader(string(buf)))
-				if rerr == nil {
-					ok = true
-					c.logf(r.CallID, "clipchild rendered key=%s bytes=%d", spec.Key, len(buf))
-				} else {
-					c.logf(r.CallID, "clipchild render store failed key=%s: %v", spec.Key, rerr)
-				}
+				return false
 			}
-		}
+			rerr := c.store.Put(spec.Key, clipstore.Meta{
+				Key:        spec.Key,
+				Text:       spec.Text,
+				Vendor:     ident.TTSVendor,
+				Model:      ident.TTSModel,
+				Voice:      ident.TTSVoice,
+				SampleRate: 16000,
+				Bytes:      int64(len(buf)),
+				CreatedAt:  time.Now().UTC(),
+			}, strings.NewReader(string(buf)))
+			if rerr != nil {
+				c.logf(r.CallID, "clipchild render store failed key=%s: %v", spec.Key, rerr)
+				return false
+			}
+			c.logf(r.CallID, "clipchild rendered key=%s bytes=%d", spec.Key, len(buf))
+			return true
+		})
 		// C3: {"event":"clip_ready","call_id":"<ccid>","key":"<64 hex>","ok":true}
 		if err := c.sendFrame(map[string]any{
 			"event": "clip_ready", "call_id": r.CallID, "key": spec.Key, "ok": ok,
@@ -462,11 +538,13 @@ func (c *child) handleClipRender(r clipRenderWire) {
 // handlePrewarmRender is the CP6 render lane for the reserved call id: NO
 // pipeline, NO audio socket, NO say path. A store hit answers clip_ready
 // true with zero synthesis and a Touch (CP1 LRU); a miss synthesises
-// through the identity the prewarm keys line armed, Puts the clip with
-// Meta.Class = the keys-line class and Meta.Ref = the call-id suffix (the
-// employee id), then answers clip_ready echoing the SAME call id. Every
-// failure answers ok:false and writes nothing — the daemon treats that as
-// not-ready and never waits (CP6 degradation).
+// through the identity the prewarm keys line armed under the keyed
+// single-flight (the warm call's live render may hold this exact key
+// mid-Speak), Puts the clip with Meta.Class = the keys-line class and
+// Meta.Ref = the call-id suffix (the employee id), then answers clip_ready
+// echoing the SAME call id. Every failure answers ok:false and writes
+// nothing — the daemon treats that as not-ready and never waits (CP6
+// degradation).
 func (c *child) handlePrewarmRender(r clipRenderWire) {
 	ref := strings.TrimPrefix(r.CallID, voicechild.PrewarmCallIDPrefix)
 	c.mu.Lock()
@@ -490,29 +568,31 @@ func (c *child) handlePrewarmRender(r clipRenderWire) {
 		case tts == nil || !seen:
 			// Warned above; the clip_ready echo still fires per key.
 		default:
-			buf, err := speakAll(tts, spec.Text)
-			if err != nil {
-				c.logf(r.CallID, "clipchild prewarm render speak failed key=%s: %v", spec.Key, err)
-				break
-			}
-			rerr := c.store.Put(spec.Key, clipstore.Meta{
-				Key:        spec.Key,
-				Text:       spec.Text,
-				Vendor:     ident.TTSVendor,
-				Model:      ident.TTSModel,
-				Voice:      ident.TTSVoice,
-				SampleRate: 16000,
-				Bytes:      int64(len(buf)),
-				Class:      class,
-				Ref:        ref,
-				CreatedAt:  time.Now().UTC(),
-			}, strings.NewReader(string(buf)))
-			if rerr == nil {
-				ok = true
+			ok = c.renderFlightedShared(context.Background(), spec.Key, spec.Text, func() bool {
+				buf, err := speakAll(tts, spec.Text)
+				if err != nil {
+					c.logf(r.CallID, "clipchild prewarm render speak failed key=%s: %v", spec.Key, err)
+					return false
+				}
+				rerr := c.store.Put(spec.Key, clipstore.Meta{
+					Key:        spec.Key,
+					Text:       spec.Text,
+					Vendor:     ident.TTSVendor,
+					Model:      ident.TTSModel,
+					Voice:      ident.TTSVoice,
+					SampleRate: 16000,
+					Bytes:      int64(len(buf)),
+					Class:      class,
+					Ref:        ref,
+					CreatedAt:  time.Now().UTC(),
+				}, strings.NewReader(string(buf)))
+				if rerr != nil {
+					c.logf(r.CallID, "clipchild prewarm store failed key=%s: %v", spec.Key, rerr)
+					return false
+				}
 				c.logf(r.CallID, "clipchild prewarm rendered key=%s bytes=%d class=%s", spec.Key, len(buf), class)
-			} else {
-				c.logf(r.CallID, "clipchild prewarm store failed key=%s: %v", spec.Key, rerr)
-			}
+				return true
+			})
 		}
 		// C3: one clip_ready per key, echoing the RECEIVED call id.
 		if err := c.sendFrame(map[string]any{

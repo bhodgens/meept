@@ -286,7 +286,7 @@ func (c *Child) prewarmRender(ctx context.Context, frame voiceframe.Frame) {
 			ok = true
 		default:
 			misses++
-			ok = c.renderPrewarmClip(ctx, store, identity, frame.CallID, ref, &tts, spec)
+			ok = c.renderPrewarmClipFlighted(ctx, store, identity, frame.CallID, ref, &tts, spec)
 		}
 		if err := c.emitClipReady(ctx, frame.CallID, spec.Key, ok); err != nil {
 			c.logger.Warn("voicechild: emit clip_ready", "err", err, "call_id", frame.CallID, "key", spec.Key)
@@ -331,6 +331,44 @@ func (c *Child) prewarmRender(ctx context.Context, frame voiceframe.Frame) {
 	c.logger.Info("voice clipstore sweep", "scanned", stats.Scanned,
 		"keyed", stats.DeletedKeyed, "ephemeral", stats.DeletedEphemeral,
 		"protected", stats.Protected)
+}
+
+// renderPrewarmClipFlighted is the cross-pass keyed single-flight over
+// renderPrewarmClip (bughunt 2026-12-02 CI: the e2e warm call's live
+// render and the real call's prewarm pass overlapped on the same key —
+// both checked Has -> miss -> Speak before either Put, and the same text
+// was synthesized twice). Entry: claim the key's flight. A claimant that
+// finds an existing flight is a WAITER: it blocks (ctx-cancellable) for
+// the owner to finish, then re-checks the store — a successful owner Put
+// answers the hit (CP1 touch + ok:true, zero synth); a failed/cancelled
+// owner releases the waiter to render the key itself. The flight claimant
+// (owner) renders and ALWAYS releases the flight on exit (defer), so a
+// panic or early return can never strand later waiters on a closed-over
+// channel, and the map never leaks keys.
+func (c *Child) renderPrewarmClipFlighted(ctx context.Context, store *clipstore.Store, identity KeysFrame, callID, ref string, tts *TTSProvider, spec voiceframe.ClipSpec) bool {
+	flight, isWaiter := c.prewarmFlightFor(spec.Key)
+	if !isWaiter {
+		// Owner: render, then release (close + map delete) no matter how
+		// the render ends — success, failure, or cancellation.
+		defer c.prewarmFlightDone(spec.Key)
+		return c.renderPrewarmClip(ctx, store, identity, callID, ref, tts, spec)
+	}
+	// Waiter: block on the owner's completion. A ctx cancelled while
+	// waiting (teardown) aborts WITHOUT rendering — the frame is moot and
+	// the planner re-requests on the next pass.
+	if !c.prewarmFlightWait(ctx, flight) {
+		return false
+	}
+	// The owner finished. A store hit means the owner's Put landed: serve
+	// the cache (touch + ok:true), never a second synth.
+	if store.Has(spec.Key) {
+		if err := store.Touch(spec.Key); err != nil {
+			c.logger.Debug("voicechild: prewarm clip touch failed", "err", err, "call_id", callID, "key", spec.Key)
+		}
+		return true
+	}
+	// The owner failed or was cancelled before Put: render it ourselves.
+	return c.renderPrewarmClip(ctx, store, identity, callID, ref, tts, spec)
 }
 
 // renderPrewarmClip synthesises and stores ONE prewarm clip. The provider
@@ -644,6 +682,37 @@ func (p *pipeline) renderClip(spec voiceframe.ClipSpec) {
 		p.logger.Debug("voicechild: clip already warm", "call_id", p.ccid, "key", spec.Key)
 		sendOK(true)
 		return
+	}
+
+	// Cross-render single-flight (bughunt 2026-12-02 CI): a prewarm render
+	// pass on the shared connection may be rendering this exact key RIGHT
+	// NOW (the daemon prewarms the next caller's line while this call's
+	// planner still renders it) — both checked Has -> miss -> Speak before
+	// either Put, and the same text was synthesized twice. Join the key's
+	// flight when one exists: wait (ctx-cancellable) for the owner, then
+	// re-check the store — a landed Put answers the hit (zero synth); a
+	// failed owner releases this render to proceed. As the FIRST claimant
+	// this render OWNS the flight and releases it on every exit path, so
+	// later waiters can never strand and the flight map never leaks keys.
+	if p.child != nil {
+		flight, isWaiter := p.child.prewarmFlightFor(spec.Key)
+		if isWaiter {
+			if !p.child.prewarmFlightWait(p.ctx, flight) {
+				return // cancelled while waiting: teardown, the frame is moot
+			}
+			if store.Has(spec.Key) {
+				// The owner's Put landed: serve the cache exactly like the
+				// fast path above (CP1 touch + ok:true, zero synth).
+				if terr := store.Touch(spec.Key); terr != nil {
+					p.logger.Debug("voicechild: prewarm clip touch failed", "err", terr, "call_id", p.ccid, "key", spec.Key)
+				}
+				sendOK(true)
+				return
+			}
+			// The owner failed or was cancelled before Put: render here.
+		} else {
+			defer p.child.prewarmFlightDone(spec.Key)
+		}
 	}
 
 	tts, err := p.renderProvider()

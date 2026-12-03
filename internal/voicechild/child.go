@@ -114,6 +114,19 @@ type Child struct {
 	// the number of concurrent prewarm connections daemon-side, not here).
 	// Lazily created under mu so a hand-built Child works too.
 	prewarmLane chan struct{}
+	// prewarmFlights is the cross-pass keyed single-flight over prewarm
+	// CLIP renders (bughunt 2026-12-02 CI): the one-slot lane serializes
+	// prewarm PASSes, but a live call's pipeline render worker renders the
+	// SAME keys concurrently (the daemon's warm call renders the greeting
+	// while the next call's prewarm pass checks the store), and both
+	// checked Has -> miss -> Speak before either Put. Keyed by clip key:
+	// a second render for an in-flight key WAITS on the flight's done
+	// channel (ctx-cancellable), then re-checks the store — a first
+	// render that Put successfully answers the hit (touch + ok:true); a
+	// failed/cancelled first render releases the waiter to render itself.
+	// mu-guarded like every other Child map; entry removed on completion
+	// so the map never leaks keys.
+	prewarmFlights map[string]*prewarmFlight
 
 	pipelineMu sync.Mutex           // guards pipelines (routing map)
 	pipelines  map[string]*pipeline // keyed by call_control_id
@@ -228,6 +241,71 @@ func (c *Child) prewarmLaneFor() chan struct{} {
 		c.prewarmLane = make(chan struct{}, 1)
 	}
 	return c.prewarmLane
+}
+
+// prewarmFlight is one in-flight prewarm clip render, shared by every
+// concurrent render of the SAME key. done is closed exactly once by the
+// owning render on completion; waiters select on it (or their own ctx).
+// waiters counts joiners (under c.mu) — pins observe it to prove a
+// waiter joined BEFORE the owner's result lands (no sleep sequencing).
+type prewarmFlight struct {
+	done    chan struct{}
+	waiters int
+}
+
+// prewarmFlightFor returns the in-flight render for key, creating and
+// registering one when absent. ok=true means a flight EXISTS (the caller
+// is a waiter and must not render yet); ok=false means the caller created
+// the flight and OWNS the render. Pure map bookkeeping under mu (no I/O).
+func (c *Child) prewarmFlightFor(key string) (*prewarmFlight, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.prewarmFlights == nil {
+		c.prewarmFlights = make(map[string]*prewarmFlight)
+	}
+	if fl, ok := c.prewarmFlights[key]; ok && fl != nil {
+		fl.waiters++
+		return fl, true
+	}
+	fl := &prewarmFlight{done: make(chan struct{})}
+	c.prewarmFlights[key] = fl
+	return fl, false
+}
+
+// prewarmFlightDone releases the flight for key: close the done channel
+// (waking every waiter) and delete the map entry, so a LATER render
+// neither waits forever on a finished flight nor leaks the key. Idempotent
+// per flight (only the owner calls it); entry absent = already released.
+func (c *Child) prewarmFlightDone(key string) {
+	c.mu.Lock()
+	fl, ok := c.prewarmFlights[key]
+	if ok && fl != nil {
+		delete(c.prewarmFlights, key)
+	}
+	c.mu.Unlock()
+	if ok && fl != nil {
+		close(fl.done)
+	}
+}
+
+// prewarmFlightWait blocks until the flight completes or ctx is done.
+// ok=true: the flight COMPLETED (owner finished; re-check the store).
+// ok=false: ctx cancelled while waiting (teardown raced the render —
+// the frame is moot; the caller must NOT consume the flight further and
+// must not render).
+func (c *Child) prewarmFlightWait(ctx context.Context, fl *prewarmFlight) bool {
+	select {
+	case <-fl.done:
+		c.mu.Lock()
+		fl.waiters--
+		c.mu.Unlock()
+		return true
+	case <-ctx.Done():
+		c.mu.Lock()
+		fl.waiters--
+		c.mu.Unlock()
+		return false
+	}
 }
 
 // readToken reads the start token from the configured reader. The token is
