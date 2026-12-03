@@ -34,6 +34,9 @@ func NewClusterHandler(gossip *cluster.GossipEngine, gitSync *cluster.GitSync, c
 
 // SetClusterQueue attaches the cluster-aware queue to the handler.
 func (h *ClusterHandler) SetClusterQueue(mq *queue.ClusterQueue) {
+	if h == nil {
+		return
+	}
 	if mq != nil {
 		h.clusterMQ = mq
 	}
@@ -41,6 +44,9 @@ func (h *ClusterHandler) SetClusterQueue(mq *queue.ClusterQueue) {
 
 // SetStore attaches the queue store (for event log queries) to the handler.
 func (h *ClusterHandler) SetStore(s *queue.Store) {
+	if h == nil {
+		return
+	}
 	if s != nil {
 		h.store = s
 	}

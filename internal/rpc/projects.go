@@ -49,11 +49,17 @@ func NewProjectHandler(pm *project.ProjectManager, store session.Store) *Project
 
 // SetArtifactInvalidator sets the artifact invalidator called when a session's project changes.
 func (h *ProjectHandler) SetArtifactInvalidator(inv ArtifactInvalidator) {
+	if h == nil {
+		return
+	}
 	h.artifactInv = inv
 }
 
 // SetMessageBus wires the message bus for project lifecycle events.
 func (h *ProjectHandler) SetMessageBus(b *bus.MessageBus) {
+	if h == nil {
+		return
+	}
 	h.msgBus = b
 }
 

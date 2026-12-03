@@ -59,7 +59,7 @@ func RegisterDispatchHandlers(server *Server, store *metrics.Store) {
 // ignored (setter convention): resolution is then skipped and the handler
 // keeps its legacy session_id-only behavior.
 func (s *Server) SetDispatchSessionStore(store chatSubmitSessionStore) {
-	if store == nil {
+	if s == nil || store == nil {
 		return
 	}
 	s.dispatchTraceMu.Lock()

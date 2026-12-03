@@ -1383,6 +1383,9 @@ func WithMetricsUsageProvider(p ModelAgentUsageProvider) ServerOption {
 // SetDispatchSubmitter sets the dispatch submitter at runtime. Nil-guarded
 // per CLAUDE.md setter convention.
 func (s *Server) SetDispatchSubmitter(ds DispatchSubmitter) {
+	if s == nil {
+		return
+	}
 	if ds != nil {
 		s.dispatchSubmitter = ds
 	}

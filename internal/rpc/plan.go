@@ -34,6 +34,9 @@ func NewPlanHandler(manager *plan.PlanManager, store plan.PlanStore) *PlanHandle
 // SetEvolverSink wires the evolver sink manager + store. Either argument
 // may be nil; nil values are ignored (setter nil-guard convention).
 func (h *PlanHandler) SetEvolverSink(m *plan.PlanManager, store plan.PlanStore) {
+	if h == nil {
+		return
+	}
 	if m != nil {
 		h.fallbackManager = m
 	}
