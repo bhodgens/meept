@@ -18,6 +18,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/caimlas/meept/internal/migrate"
+
 	_ "modernc.org/sqlite" // sqlite driver registration (house convention)
 )
 
@@ -33,10 +35,12 @@ var ErrCallNotFound = errors.New("voice callstore: call not found")
 const transcriptAppendTimeout = 5 * time.Second
 
 // callStoreSchema creates the voice_calls table. Times are RFC3339 TEXT
-// (same convention as the effects ledger / sessions.created_at). The
-// outcome column is NOT in the base schema: it is added by the guarded
-// ALTER below, exercising the house migration idiom on a fresh database
-// the same way it will run on pre-existing ones.
+// in the FIXED-WIDTH IsoTime shape (30 chars, always 9 fraction digits —
+// #224/#198; callTime()/nowIsoTime below), so the lexical comparisons and
+// ORDER BY on started_at stay chronological. The outcome column is NOT in
+// the base schema: it is added by the guarded ALTER below, exercising the
+// house migration idiom on a fresh database the same way it will run on
+// pre-existing ones.
 const callStoreSchema = `
 CREATE TABLE IF NOT EXISTS voice_calls (
     call_id     TEXT PRIMARY KEY,
@@ -103,6 +107,24 @@ type CallStore struct {
 	nowFn func() time.Time // test seam: defaults to time.Now
 }
 
+// callTime renders a timestamp for the voice_calls timestamp columns
+// (started_at/ended_at, #224/#198): the shared fixed-width migrate.IsoTime
+// shape (30 chars, always 9 fraction digits). The old writers used
+// time.Format(time.RFC3339Nano), which TRIMS trailing fraction zeros;
+// CallsForNumber/TodayTranscripts compare started_at lexically
+// (WHERE started_at >= ? ORDER BY started_at ASC) and SessionIDFor orders
+// it DESC, so same-second rows could invert or slip the window ('Z' 0x5A
+// sorts above any fraction digit). Readers keep time.RFC3339Nano
+// (parseCallTime's fallback layout accepts both widths).
+func callTime(t time.Time) string {
+	return migrate.IsoTime(t)
+}
+
+// nowIsoTime is callTime(store clock).
+func (s *CallStore) nowIsoTime() string {
+	return callTime(s.nowFn())
+}
+
 // NewCallStore opens (and migrates) the call store at dbPath. loc is the
 // local zone for the day filter; nil falls back to time.Local.
 func NewCallStore(dbPath string, logger *slog.Logger) (*CallStore, error) {
@@ -135,6 +157,20 @@ func NewCallStore(dbPath string, logger *slog.Logger) (*CallStore, error) {
 	s.migrationAddColumn(`ALTER TABLE voice_calls ADD COLUMN ext TEXT NOT NULL DEFAULT ''`, "ext")
 	// Leaf 06 gate-compile prerequisite: recording.saved webhook target.
 	s.migrationAddColumn(`ALTER TABLE voice_calls ADD COLUMN recording_url TEXT NOT NULL DEFAULT ''`, "recording_url")
+	// #224 (the #198 follow-up): pad legacy variable-width started_at/
+	// ended_at rows (the old time.RFC3339Nano writers trimmed trailing
+	// fraction zeros) to the fixed 30-char IsoTime shape so the lexical
+	// WHERE started_at >= ? / ORDER BY started_at comparisons stay
+	// chronological across the upgrade. Idempotent (the shape predicate
+	// never matches an already-padded value) and best-effort (a failed
+	// pad must not brick the store open — fresh writes are canonical
+	// after the writer fix).
+	if n, err := migrate.BackfillFixedWidthTimestamps(context.Background(), db,
+		"voice_calls", "started_at", "ended_at"); err != nil {
+		logger.Warn("voice callstore: legacy timestamp padding failed", "error", err)
+	} else if n > 0 {
+		logger.Info("voice callstore: legacy timestamps padded", "rows", n)
+	}
 	// Boot sweep (audit 2026-11-09 voice finding 7, C-V3): reconcile any
 	// row a previous process stranded at 'live' BEFORE this store can
 	// serve a new call. The store opens in WireVoiceEmployee, which runs
@@ -176,13 +212,12 @@ func (s *CallStore) Close() error {
 
 // Start inserts the call row for a live call.
 //
-// #198 audit: AT-RISK, follow-up — started_at is written variable-width
-// RFC3339Nano while CallsForNumber compares and orders it lexically
-// (WHERE number = ? AND started_at >= ? ORDER BY started_at ASC) and
-// CountCallsForNumberTodaySince does the same: same-second rows can invert
-// or slip the window. Fix per the #196/#198 bar: migrate.IsoTime writers +
-// open-time BackfillFixedWidthTimestamps on voice_calls.started_at/ended_at.
-// A duplicate call_id is an
+// #224 (the #198 follow-up): started_at/ended_at are written via callTime
+// (fixed-width migrate.IsoTime). The old RFC3339Nano writer trimmed
+// trailing fraction zeros while CallsForNumber compares and orders
+// started_at lexically (WHERE number = ? AND started_at >= ? ORDER BY
+// started_at ASC) and CountCallsForNumberTodaySince does the same:
+// same-second rows could invert or slip the window. A duplicate call_id is an
 // error: one row per call_control_id, matching the manager's once-only
 // release semantics.
 func (s *CallStore) Start(ctx context.Context, rec CallRecord) error {
@@ -197,7 +232,7 @@ func (s *CallStore) Start(ctx context.Context, rec CallRecord) error {
 		`INSERT INTO voice_calls (call_id, number, employee_id, direction, session_id, state, started_at, ended_at, transcript, outcome)
 		 VALUES (?, ?, ?, ?, ?, 'live', ?, NULL, '[]', '')`,
 		rec.CallID, rec.Number, rec.EmployeeID, rec.Direction, rec.SessionID,
-		startedAt.UTC().Format(time.RFC3339Nano),
+		callTime(startedAt),
 	)
 	if err != nil {
 		return fmt.Errorf("voice callstore: start call %s: %w", rec.CallID, err)
@@ -229,7 +264,7 @@ func (s *CallStore) Start(ctx context.Context, rec CallRecord) error {
 func (s *CallStore) SweepStaleLive(ctx context.Context) (int, error) {
 	res, err := s.db.ExecContext(ctx,
 		`UPDATE voice_calls SET state = 'ended', outcome = 'failed', ended_at = ? WHERE state = 'live'`,
-		s.nowFn().UTC().Format(time.RFC3339Nano),
+		s.nowIsoTime(),
 	)
 	if err != nil {
 		return 0, fmt.Errorf("voice callstore: sweep stale live: %w", err)
@@ -252,7 +287,7 @@ func (s *CallStore) SweepStaleLive(ctx context.Context) (int, error) {
 func (s *CallStore) End(ctx context.Context, callID string, outcome string) error {
 	_, err := s.db.ExecContext(ctx,
 		`UPDATE voice_calls SET state = 'ended', ended_at = ?, outcome = ? WHERE call_id = ?`,
-		s.nowFn().UTC().Format(time.RFC3339Nano), outcome, callID,
+		s.nowIsoTime(), outcome, callID,
 	)
 	if err != nil {
 		return fmt.Errorf("voice callstore: end call %s: %w", callID, err)
@@ -278,7 +313,7 @@ func (s *CallStore) LogCallError(callID, message string) error {
 	}
 	_, err := s.db.Exec(
 		`INSERT INTO call_errors (call_id, at, message) VALUES (?, ?, ?)`,
-		callID, s.nowFn().UTC().Format(time.RFC3339Nano), message,
+		callID, s.nowIsoTime(), message,
 	)
 	if err != nil {
 		return fmt.Errorf("voice callstore: log call error for %s: %w", callID, err)
@@ -340,12 +375,15 @@ func (s *CallStore) TodayTranscripts(ctx context.Context, number string) ([]Call
 	now := s.nowFn().In(s.loc)
 	midnight := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, s.loc)
 
+	// #224: the cutoff renders in the same fixed-width shape the writer
+	// now emits, so the lexical >= stays exact across the upgrade
+	// (legacy rows are padded once at open by NewCallStore).
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT call_id, number, started_at, ended_at, outcome, transcript
 		 FROM voice_calls
 		 WHERE number = ? AND started_at >= ?
 		 ORDER BY started_at ASC`,
-		number, midnight.UTC().Format(time.RFC3339Nano),
+		number, callTime(midnight),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("voice callstore: today transcripts for %s: %w", number, err)
@@ -411,7 +449,7 @@ func (s *CallStore) TodayCountsByEmployee(ctx context.Context, employeeID string
 		`SELECT COUNT(*), COALESCE(SUM(CASE WHEN outcome = ? THEN 1 ELSE 0 END), 0)
 		 FROM voice_calls
 		 WHERE employee_id = ? AND started_at >= ?`,
-		string(OutcomeFailed), employeeID, midnight.UTC().Format(time.RFC3339Nano),
+		string(OutcomeFailed), employeeID, callTime(midnight), // #224 fixed-width cutoff
 	).Scan(&counts.Today, &counts.Failed)
 	if err != nil {
 		return CallDayCounts{}, fmt.Errorf("voice callstore: today counts for employee %s: %w", employeeID, err)
@@ -459,11 +497,15 @@ func (s *CallStore) EndedCall(ctx context.Context, callID string) (CallRecord, [
 
 // parseCallTime decodes a store RFC3339 TEXT timestamp; an empty or
 // unparseable value yields the zero time (callers treat that as "no such
-// timestamp"). Times are stored in UTC RFC3339Nano by Start/End, but reads
-// tolerate the second-resolution variant too.
+// timestamp"). Times are stored in UTC fixed-width IsoTime by Start/End
+// (#224), but reads tolerate the legacy RFC3339Nano-trimmed and
+// second-resolution variants too (time.RFC3339 accepts both).
 func parseCallTime(s string) time.Time {
 	if s == "" {
 		return time.Time{}
+	}
+	if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
+		return t
 	}
 	t, err := time.Parse(time.RFC3339, s)
 	if err != nil {
