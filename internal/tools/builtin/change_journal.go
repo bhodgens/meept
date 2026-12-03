@@ -1,6 +1,7 @@
 package builtin
 
 import (
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -12,6 +13,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/caimlas/meept/internal/migrate"
 	"github.com/caimlas/meept/pkg/id"
 	_ "modernc.org/sqlite" //nolint:revive // sqlite driver registration
 )
@@ -135,6 +137,19 @@ CREATE INDEX IF NOT EXISTS idx_change_journal_session ON change_journal(session_
 	if err != nil {
 		return fmt.Errorf("change journal: create schema: %w", err)
 	}
+	// #224 (the #198 follow-up): pad legacy variable-width applied_at
+	// rows (the old time.RFC3339Nano writer trimmed trailing fraction
+	// zeros) to the fixed 30-char IsoTime shape so List's lexical
+	// ORDER BY applied_at DESC stays chronological across the upgrade.
+	// Idempotent (the shape predicate never matches an already-padded
+	// value) and best-effort (a failed pad must not brick the store
+	// open — fresh writes are canonical after the writer fix).
+	if n, err := migrate.BackfillFixedWidthTimestamps(context.Background(), j.db,
+		"change_journal", "applied_at"); err != nil {
+		j.logger.Warn("change journal: legacy timestamp padding failed", "error", err)
+	} else if n > 0 {
+		j.logger.Info("change journal: legacy timestamps padded", "rows", n)
+	}
 	return nil
 }
 
@@ -177,7 +192,7 @@ func (j *Journal) Record(entry *JournalEntry) error {
 		`INSERT INTO change_journal (id, session_id, file_path, pre_image, post_sha, applied_at, change_ids)
 		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		entry.ID, entry.SessionID, entry.FilePath, preImage, entry.PostSHA,
-		entry.AppliedAt.UTC().Format(time.RFC3339Nano), changeIDsJSON,
+		journalTime(entry.AppliedAt), changeIDsJSON,
 	)
 	if err != nil {
 		return fmt.Errorf("change journal: insert entry: %w", err)
@@ -187,10 +202,12 @@ func (j *Journal) Record(entry *JournalEntry) error {
 
 // List returns up to limit entries for sessionID, newest first.
 //
-// #198 audit: AT-RISK, follow-up — applied_at is written variable-width
-// RFC3339Nano (Record's insert above) and ordered lexically (ORDER BY
-// applied_at DESC): entries inside one wall second can list out of order. Fix =
-// migrate.IsoTime writer + open-time padding of change_journal.applied_at.
+// #224 (the #198 follow-up): applied_at is written fixed-width via
+// journalTime (migrate.IsoTime, 30 chars, always 9 fraction digits) and
+// ordered lexically here (ORDER BY applied_at DESC), so entries inside one
+// wall second list in true chronological order; migrate() padded legacy
+// variable-width rows once. The reader keeps time.RFC3339Nano, which
+// accepts both the padded and the legacy trimmed shapes.
 // PreImage
 // bytes are deliberately NOT populated (they may be megabytes); use Revert
 // to restore content. A non-positive limit defaults to 100. An empty
@@ -238,6 +255,18 @@ func (j *Journal) List(sessionID string, limit int) ([]JournalEntry, error) {
 		return nil, fmt.Errorf("change journal: iterate entries: %w", err)
 	}
 	return entries, nil
+}
+
+// journalTime renders a timestamp for the change_journal applied_at column
+// (#224/#198): the shared fixed-width migrate.IsoTime shape (30 chars,
+// always 9 fraction digits). The old writer used
+// time.Format(time.RFC3339Nano), which TRIMS trailing fraction zeros;
+// List orders applied_at lexically (ORDER BY applied_at DESC), so entries
+// inside one wall second could list out of order ('Z' 0x5A sorts above
+// any fraction digit). Readers keep time.RFC3339Nano (accepts both
+// widths).
+func journalTime(t time.Time) string {
+	return migrate.IsoTime(t)
 }
 
 // Revert restores the file recorded in entry id to its pre-image content.
