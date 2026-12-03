@@ -2054,6 +2054,14 @@ type AuditListFilter struct {
 // 2026-11-19 wave 4: the roster findings_count needs the exact total
 // under the same filters List applies). Limit is NOT part of the WHERE;
 // only List applies a row cap.
+//
+// #198 audit: AT-RISK, follow-up — detected_at is written RFC3339Nano
+// (variable width) and both compared here (AND detected_at >= ?) and ordered
+// lexically (ORDER BY detected_at DESC in List); the purge cutoff
+// (DELETE WHERE detected_at < ?) mixes widths too. Same-second findings can
+// sort wrong and the cutoff can mis-classify rows. Fix per the #196/#198
+// bar: migrate.IsoTime writers + open-time padding of
+// employee_audit_findings.detected_at/resolved_at.
 func auditFilterWhere(f AuditListFilter) (string, []any) {
 	var (
 		where strings.Builder

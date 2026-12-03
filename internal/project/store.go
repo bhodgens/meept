@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/caimlas/meept/internal/migrate"
 	"github.com/caimlas/meept/pkg/sqlite"
 	"github.com/google/uuid"
 )
@@ -102,6 +103,32 @@ func (s *Store) initSchema(ctx context.Context) error {
 			CREATE INDEX IF NOT EXISTS idx_recents_last_used
 			ON project_recents(last_used_at DESC)`); err != nil {
 			return fmt.Errorf("create project_recents index: %w", err)
+		}
+		// #198: pad legacy variable-width timestamps to the fixed
+		// 30-char IsoTime shape in every column a query compares
+		// lexically: projects.created_at (ListProjects ORDER BY DESC),
+		// projects.updated_at (GetActive ORDER BY DESC), and
+		// project_worktrees.created_at (ListWorktreesByProject ORDER BY
+		// DESC). Rows written before the fixed-width formatTime
+		// (pre-187b92378) and by the raw-RFC3339Nano
+		// DeactivateActive/UpdateProjectPath writers carry
+		// trailing-zero-trimmed stamps that sort WRONG against
+		// fixed-width rows. Mirrors the #196 dual-store open-time
+		// backfill: idempotent (the shape predicate never matches a
+		// padded value) and best-effort (a failed pad must not brick
+		// store open). NULLs and the formatTime "" zero-sentinel stay
+		// untouched. last_sync is written but never compared — not padded.
+		if n, err := migrate.BackfillFixedWidthTimestamps(ctx, db,
+			"projects", "created_at", "updated_at"); err != nil {
+			s.logger.Warn("project: legacy timestamp padding failed (projects)", "error", err)
+		} else if n > 0 {
+			s.logger.Info("project: legacy timestamps padded (projects)", "rows", n)
+		}
+		if n, err := migrate.BackfillFixedWidthTimestamps(ctx, db,
+			"project_worktrees", "created_at"); err != nil {
+			s.logger.Warn("project: legacy timestamp padding failed (worktrees)", "error", err)
+		} else if n > 0 {
+			s.logger.Info("project: legacy timestamps padded (worktrees)", "rows", n)
 		}
 		return nil
 	})
@@ -251,7 +278,11 @@ func (s *Store) GetActive(ctx context.Context) (*Project, error) {
 func (s *Store) DeactivateActive(ctx context.Context) error {
 	_, err := s.pool.Exec(ctx,
 		`UPDATE projects SET status = 'inactive', updated_at = ? WHERE status = 'active'`,
-		time.Now().UTC().Format(time.RFC3339Nano))
+		// #198: fixed-width writer (formatTime). The raw
+		// RFC3339Nano stamp trimmed trailing fraction zeros, so an
+		// inactive-bump row could sort wrong under GetActive's
+		// ORDER BY updated_at DESC against fixed-width rows.
+		formatTime(time.Now()))
 	if err != nil {
 		return fmt.Errorf("deactivate active projects: %w", err)
 	}
@@ -261,9 +292,10 @@ func (s *Store) DeactivateActive(ctx context.Context) error {
 // UpdateProjectPath updates a project's local_path and name (which must
 // always equal filepath.Base(local_path)).
 func (s *Store) UpdateProjectPath(ctx context.Context, id, localPath, name string) error {
+	// #198: fixed-width writer (formatTime), same as DeactivateActive.
 	res, err := s.pool.Exec(ctx,
 		`UPDATE projects SET local_path = ?, name = ?, updated_at = ? WHERE id = ?`,
-		localPath, name, time.Now().UTC().Format(time.RFC3339Nano), id)
+		localPath, name, formatTime(time.Now()), id)
 	if err != nil {
 		return fmt.Errorf("update project path: %w", err)
 	}
@@ -390,13 +422,13 @@ func (s *Store) CleanupOrphanedWorktrees(ctx context.Context) (int, error) {
 // strings is the same as chronological order, which ORDER BY created_at DESC
 // in ListProjects relies on. RFC3339Nano must NOT be used here: it trims
 // trailing zero fractional digits, so "20Z" sorts as newer than "20.4Z".
-const dbTimeLayout = "2006-01-02T15:04:05.000000000Z07:00"
-
+// Delegates to the shared migrate.IsoTime writer (#198 promotion of #196's
+// memory.IsoTime shape); zero times keep the store's "" sentinel untouched.
 func formatTime(t time.Time) string {
 	if t.IsZero() {
 		return ""
 	}
-	return t.UTC().Format(dbTimeLayout)
+	return migrate.IsoTime(t)
 }
 
 func parseTime(s string) time.Time {

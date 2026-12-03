@@ -41,6 +41,12 @@ CREATE TABLE IF NOT EXISTS child_descriptors (
 // SaveChildDescriptor upserts a child record by child_id. It replaces the
 // stored descriptor/lifecycle fields atomically (single statement), so a
 // completed child resumption always reads the latest durable snapshot.
+//
+// #198 audit verdict (NOT-AT-RISK): created_at/updated_at are written
+// RFC3339Nano (variable width) but no query sorts or filters these columns
+// — every child_descriptors statement is keyed by child_id (and List is
+// unordered by contract). A future ORDER BY on them must adopt the
+// migrate.IsoTime + padding pattern first.
 func (s *SQLiteStore) SaveChildDescriptor(ctx context.Context, rec ChildDescriptorRecord) error {
 	if rec.ChildID == "" {
 		return fmt.Errorf("session: child descriptor requires child_id")
