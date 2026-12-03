@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"github.com/caimlas/meept/internal/llm"
+	"github.com/caimlas/meept/internal/migrate"
 
 	_ "modernc.org/sqlite" // sqlite3 driver registration
 )
@@ -305,6 +306,20 @@ func NewSQLiteParkStore(dbPath string, logger *slog.Logger) (*SQLiteParkStore, e
 		db.Close()
 		return nil, fmt.Errorf("park store: owner migration failed: %w", err)
 	}
+	// #224 (the #198 follow-up): pad legacy variable-width resume_at/
+	// created_at rows (the old time.RFC3339Nano writer trimmed trailing
+	// fraction zeros) to the fixed 30-char IsoTime shape so load()'s
+	// lexical ORDER BY resume_at ASC stays chronological across the
+	// upgrade. Idempotent: the shape predicate never matches an
+	// already-padded value. Best-effort like the daemon's other
+	// open-time backfills: a failed pad must not brick the parker (the
+	// rows still re-arm; the padded writer keeps new rows canonical).
+	if n, err := migrate.BackfillFixedWidthTimestamps(context.Background(), db,
+		"parked_turns", "resume_at", "created_at"); err != nil {
+		logger.Warn("park store: legacy timestamp padding failed", "error", err)
+	} else if n > 0 {
+		logger.Info("park store: legacy timestamps padded", "rows", n)
+	}
 	logger.Info("park store initialized", "path", dbPath)
 	return store, nil
 }
@@ -555,17 +570,22 @@ func parseParkClass(class string) (llm.FailureClass, bool) {
 // formatParkTime renders a time for the resume_at/created_at columns
 // (RFC3339 with nanoseconds so round-trips preserve scheduling precision).
 //
-// #198 audit: AT-RISK, follow-up — resume_at is written variable-width
-// (RFC3339Nano trims trailing fraction zeros) while Load orders it lexically
-// (ORDER BY resume_at ASC, id ASC), so same-second parks can re-arm out of
-// chronological order. Fix per the #196/#198 bar: migrate.IsoTime writers +
-// open-time migrate.BackfillFixedWidthTimestamps("parked_turns", "resume_at",
-// "created_at").
+// #224 (the #198 follow-up): the writer is the shared fixed-width
+// migrate.IsoTime shape (30 chars, always 9 fraction digits). The old
+// time.Format(time.RFC3339Nano) TRIMS trailing fraction zeros, so
+// resume_at text had variable width inside one wall second while load()
+// orders it lexically (ORDER BY resume_at ASC, id ASC): at the first
+// differing character 'Z' (0x5A) sorts above any digit, so a same-second
+// park could re-arm out of chronological order. Fixed width makes the
+// lexical order the chronological order. NewSQLiteParkStore pads legacy
+// variable-width rows once (idempotent). Readers are unchanged:
+// parseParkTime's RFC3339Nano layout accepts both the padded and the
+// legacy trimmed shapes.
 func formatParkTime(t time.Time) string {
 	if t.IsZero() {
 		return ""
 	}
-	return t.UTC().Format(time.RFC3339Nano)
+	return migrate.IsoTime(t)
 }
 
 // parseParkTime reads RFC3339Nano (preferred) or RFC3339 (rows written by
