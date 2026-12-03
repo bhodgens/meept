@@ -571,10 +571,11 @@ cat >"$WORK/meept.json5" <<EOF
     // The transcript binds the session to $PROJECT_DIR so step jobs
     // resolve the working dir from the session ProjectPath
     // (resolveStepWorkingDir priority 2, leaf 03).
+    // Issue #195: the former "fence_enabled": false here was a dead key
+    // (zero readers); the live switch is security.fence_enabled below.
     "enabled": true,
     "base_dir": "$STATE/projects",
     "auto_detect": false,
-    "fence_enabled": false,
   },
   "security": {
     "audit_db_path": "$STATE/audit.db",

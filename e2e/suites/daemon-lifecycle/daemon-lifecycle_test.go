@@ -104,7 +104,6 @@ func newSandbox(t *testing.T, port int) *lifecycleSandbox {
     "enabled": true,
     "base_dir": %q,
     "auto_detect": false,
-    "fence_enabled": false,
   },
   "security": {
     "audit_db_path": %q,

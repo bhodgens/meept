@@ -268,10 +268,17 @@ Tracked in future issue: `meept-clustered-worktree-sync`.
 
 ## Security: Path Fencing
 
+The fence switch is **`security.fence_enabled`** in the `[security]`
+section (default-on since issue #137). The former `projects.fence_enabled`
+key never had a reader and was removed (issue #195); there is no
+per-project fence toggle.
+
 ### Default Behavior: Fenced Mode
 
-When a project is bound, the agent's tool execution is **fenced** to the project's
-worktree path. The `SecurityEngine` rejects any tool call that attempts to:
+When a session is bound to a project, the daemon mints a per-session
+fence stage (`agent.NewSessionFenceStage`, gated on
+`security.fence_enabled`) and the tool pipeline rejects any tool call that
+attempts to:
 
 - Read files outside the project root (with exceptions for `/usr`, system paths)
 - Write files outside the project root
