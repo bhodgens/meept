@@ -52,6 +52,11 @@ type endpointProcess struct {
 	procLogger *ProcessLogger
 	// providerID -> set of modelKeys registered against this endpoint.
 	providers map[string]map[string]struct{}
+	// ownerProvider is the first registrant that declared this endpoint's
+	// spawn config (the provider whose cfg seeded the endpointProcess at
+	// first registration, issue #216 attribution fix). Empty when unknown
+	// (e.g. endpoints adopted without a registering provider).
+	ownerProvider string
 }
 
 // RuntimeManager manages local LLM runtime lifecycle. Processes are shared by
@@ -275,10 +280,11 @@ func (m *RuntimeManager) RegisterConfig(providerID string, cfg *RuntimeConfig, b
 		// foreign listener must not read as healthy for a dead child.
 		hc.SetProcessAliveProbe(proc.IsRunning)
 		ep = &endpointProcess{
-			cfg:       cfg,
-			proc:      proc,
-			hc:        hc,
-			providers: map[string]map[string]struct{}{providerID: setOf(modelKeys)},
+			cfg:           cfg,
+			proc:          proc,
+			hc:            hc,
+			providers:     map[string]map[string]struct{}{providerID: setOf(modelKeys)},
+			ownerProvider: providerID,
 		}
 		m.endpoints[endpointKey] = ep
 		if cfg.RestartEnabled {
@@ -341,11 +347,11 @@ func (m *RuntimeManager) mergeProviderLocked(ep *endpointProcess, providerID str
 			"existing", ep.cfg.SpawnCommand,
 			"new", cfg.SpawnCommand)
 	}
-	// Debug when a later provider's pid_file differs from the first
-	// registration's (the first one wins; this log helps operators diagnose
-	// why their pid_file setting appears to be ignored).
+	// Warn when a later provider's pid_file differs from the first
+	// registration's (the first one wins; the record is kept for operator
+	// diagnosis — never silently discarded, issue #216).
 	if ep.cfg.PIDFile != "" && cfg.PIDFile != "" && ep.cfg.PIDFile != cfg.PIDFile {
-		m.logger.Debug("Conflicting pid_file for shared endpoint; keeping the first",
+		m.logger.Warn("Conflicting pid_file for shared endpoint; keeping the first",
 			"provider", providerID,
 			"existing", ep.cfg.PIDFile,
 			"new", cfg.PIDFile)
@@ -707,9 +713,16 @@ func (m *RuntimeManager) StopAll(ctx context.Context) error {
 	m.stopSwapIdleGoroutineLocked()
 	items := make([]stopItem, 0, len(m.endpoints))
 	for endpointKey, ep := range m.endpoints {
+		autoStop, warnProvs := m.foldAutoStopLocked(ep)
+		if warnProvs != nil {
+			m.logger.Warn("Conflicting auto_stop_on_exit for shared endpoint; stopping if ANY merged provider requests it",
+				"endpoint_key", endpointKey,
+				"auto_stop_true_providers", warnProvs,
+				"auto_stop_false_providers", m.providersWithoutAutoStopLocked(ep))
+		}
 		items = append(items, stopItem{
 			endpointKey: endpointKey,
-			autoStop:    ep.cfg.AutoStop,
+			autoStop:    autoStop,
 			proc:        ep.proc,
 			hc:          ep.hc,
 			ep:          ep,
@@ -1187,9 +1200,16 @@ func (m *RuntimeManager) ModelKeys(providerID string) []string {
 }
 
 // endpointProviderLocked returns one providerID registered against endpointKey
-// (the first in sorted order, for deterministic logging/metrics).
+// (for deterministic logging/metrics). Prefer the provider whose config OWNS
+// the endpoint (the first registrant that declared the endpoint spawn config,
+// issue #216 attribution fix — auto-restart should name the endpoint's owner,
+// not whichever provider sorts first); fall back to sorted-id order only when
+// no owner is determinable (adopted endpoints with an empty ownerProvider).
 // Caller must hold m.mu.
 func (m *RuntimeManager) endpointProviderLocked(endpointKey string) string {
+	if ep, ok := m.endpoints[endpointKey]; ok && ep.ownerProvider != "" {
+		return ep.ownerProvider
+	}
 	ids := make([]string, 0)
 	for pid, ek := range m.providerEndpoint {
 		if ek == endpointKey {
@@ -1201,6 +1221,52 @@ func (m *RuntimeManager) endpointProviderLocked(endpointKey string) string {
 		return endpointKey
 	}
 	return ids[0]
+}
+
+// foldAutoStopLocked applies the shared-endpoint auto_stop_on_exit OR-fold
+// (issue #216, option a): the endpoint stops at shutdown if ANY provider
+// merged into it has auto_stop_on_exit=true. Returns the folded decision and,
+// when the merged providers genuinely conflict (some true, some false), the
+// sorted list of true-side providers (non-nil) so the caller logs one WARN
+// naming the endpoint and both sides. Caller must hold m.mu.
+func (m *RuntimeManager) foldAutoStopLocked(ep *endpointProcess) (bool, []string) {
+	trueProvs, falseProvs := m.partitionAutoStopLocked(ep)
+	var warnProvs []string
+	if len(trueProvs) > 0 && len(falseProvs) > 0 {
+		warnProvs = trueProvs
+	}
+	return len(trueProvs) > 0, warnProvs
+}
+
+// providersWithoutAutoStopLocked lists the sorted provider ids whose config
+// has auto_stop_on_exit=false for the endpoint (WARN detail). Caller must
+// hold m.mu.
+func (m *RuntimeManager) providersWithoutAutoStopLocked(ep *endpointProcess) []string {
+	_, falseProvs := m.partitionAutoStopLocked(ep)
+	return falseProvs
+}
+
+// partitionAutoStopLocked splits the endpoint's merged providers into sorted
+// auto_stop_on_exit=true and =false lists, judging each provider by its OWN
+// registered config (m.configs), not the first registrant's seed cfg.
+// Caller must hold m.mu.
+func (m *RuntimeManager) partitionAutoStopLocked(ep *endpointProcess) (trueProvs, falseProvs []string) {
+	trueProvs = make([]string, 0)
+	falseProvs = make([]string, 0)
+	for pid := range ep.providers {
+		cfg, ok := m.configs[pid]
+		if !ok || cfg == nil {
+			continue
+		}
+		if cfg.AutoStop {
+			trueProvs = append(trueProvs, pid)
+		} else {
+			falseProvs = append(falseProvs, pid)
+		}
+	}
+	sort.Strings(trueProvs)
+	sort.Strings(falseProvs)
+	return trueProvs, falseProvs
 }
 
 // endpointHasInUseLocked reports whether any (providerID/modelKey) for the
