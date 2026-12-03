@@ -2695,7 +2695,23 @@ func (s *Server) handleLiveMetrics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.writeJSON(w, http.StatusOK, s.buildLiveMetricsResponse(r.Context(), liveMetrics))
+	resp := s.buildLiveMetricsResponse(r.Context(), liveMetrics)
+	s.writeLiveMetrics(w, resp, r.URL.Query().Get("session"))
+}
+
+// writeLiveMetrics serializes the enriched live-metrics body, appending the
+// optional per-session "cache" block when a ?session= query param is present.
+func (s *Server) writeLiveMetrics(w http.ResponseWriter, resp liveMetricsResponse, sessionID string) {
+	body := map[string]any{
+		"models": resp.Models,
+		"agents": resp.Agents,
+		"totals": resp.Totals,
+	}
+	for k, v := range metricsFields(resp.LiveMetricsSnapshot) {
+		body[k] = v
+	}
+	s.appendSessionCache(body, sessionID)
+	s.writeJSON(w, http.StatusOK, body)
 }
 
 // handleHistoricalMetrics handles GET /api/v1/metrics/historical.

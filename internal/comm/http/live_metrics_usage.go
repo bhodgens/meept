@@ -3,6 +3,7 @@ package http
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/caimlas/meept/internal/config"
@@ -58,6 +59,24 @@ func (s *Server) buildLiveMetricsResponse(ctx context.Context, snap *metrics.Liv
 	}
 	resp.Totals = metrics.SumModelUsage(resp.Models)
 	return resp
+}
+
+// metricsFields flattens the embedded snapshot into a JSON-ordered key map
+// for writeLiveMetrics's serialization. Field order follows the struct
+// definition so output ordering stays stable.
+func metricsFields(snap *metrics.LiveMetricsSnapshot) map[string]any {
+	if snap == nil {
+		return map[string]any{}
+	}
+	raw, err := json.Marshal(snap)
+	if err != nil {
+		return map[string]any{}
+	}
+	var fields map[string]any
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return map[string]any{}
+	}
+	return fields
 }
 
 // usageProvider resolves the usage source in priority order: an explicitly
