@@ -648,6 +648,12 @@ type AgentConfig struct {
 	// keeps the legacy ToolResultMaxTokens truncation path byte-identical.
 	// Wired from config.Agent.ToolDigest via SetToolDigestConfig.
 	ToolDigest ToolDigestAgentConfig
+	// PromptMasking gates break-even observation masking (plan
+	// 20261202-context-engineering contract C4, leaf 03-02). Zero value
+	// (Enabled false) never calls Decide and keeps the resend view
+	// byte-identical. Wired from config.Agent.PromptMasking via
+	// SetPromptMaskingConfig.
+	PromptMasking PromptMaskingAgentConfig
 	// OverflowStrategy controls what happens when context hits the hard limit.
 	// Valid values: "drop", "summarize", "restart". Default: "restart".
 	// Threaded into ContextFirewallConfig at firewall construction time.
@@ -759,6 +765,52 @@ func (c ToolDigestAgentConfig) Normalized() ToolDigestAgentConfig {
 	}
 	if out.VerbatimMaxChars <= 0 {
 		out.VerbatimMaxChars = 300
+	}
+	return out
+}
+
+// PromptMaskingAgentConfig is the loop-side mirror of the
+// [agent.prompt_masking] config block (contract C4, leaf 03-02). It maps
+// onto llm.MaskingPolicyConfig at the masking pass (plain struct mapping at
+// the loop — the import-cycle rule, like AppendOnlyPromptAgentConfig);
+// defaults live in Normalized, not in the policy struct (C4: the zero-value
+// policy is inert-by-value).
+type PromptMaskingAgentConfig struct {
+	// Enabled turns the masking cadence on.
+	Enabled bool
+	// KeepRecent is K: the newest K tool observations are never masked.
+	KeepRecent int
+	// CadenceMultiplier defines K' = multiplier*K; the check fires at
+	// steps where step mod K' == 0.
+	CadenceMultiplier int
+	// CachePriceRatio is c (default 0.1); a per-model override > 0 wins.
+	CachePriceRatio float64
+	// BreakEven gates on the break-even rule (default true).
+	BreakEven bool
+	// MinSavingsFloorTokens is the minimum B a mask must clear.
+	MinSavingsFloorTokens int
+	// StaticRemainingCalls is the R fallback estimate (calls, default 4).
+	StaticRemainingCalls int
+}
+
+// Normalized resolves the C4 defaults for zero-valued numeric fields so an
+// explicitly-enabled but unconfigured block still behaves sanely.
+func (c PromptMaskingAgentConfig) Normalized() PromptMaskingAgentConfig {
+	out := c
+	if out.KeepRecent <= 0 {
+		out.KeepRecent = 8
+	}
+	if out.CadenceMultiplier <= 0 {
+		out.CadenceMultiplier = 2
+	}
+	if out.CachePriceRatio <= 0 {
+		out.CachePriceRatio = 0.1
+	}
+	if out.MinSavingsFloorTokens <= 0 {
+		out.MinSavingsFloorTokens = 20000
+	}
+	if out.StaticRemainingCalls <= 0 {
+		out.StaticRemainingCalls = 4
 	}
 	return out
 }
@@ -1004,6 +1056,12 @@ type AgentLoop struct {
 	// the REST of the turn re-renders via the legacy path — the frozen
 	// lane is not revisited this turn.
 	turnLegacyMode bool
+	// turnStepCount is the TURN-SCOPED masking step counter (contract
+	// C4, leaf 03-02): incremented at each tool-result append (the same
+	// place the appendTurnMessages sync runs), cleared per turn in
+	// resetTurnGuards. The masking cadence fires at steps where
+	// turnStepCount mod (CadenceMultiplier*KeepRecent) == 0.
+	turnStepCount int
 
 	// Turn tool ledger (anti-hallucination contract, e2e run 7 rkl3Th):
 	// per-turn count of tools the model ACTUALLY emitted for execution.
@@ -3983,6 +4041,42 @@ func WithToolDigestConfig(cfg config.ToolDigestConfig) LoopOption {
 	}
 }
 
+// SetPromptMaskingConfig wires the [agent.prompt_masking] break-even
+// masking settings (plan 20261202-context-engineering contract C4, leaf
+// 03-02) into the loop config. Mirrors SetToolDigestConfig: plain config
+// copy, read per turn; zero values (Enabled false) keep the masking pass
+// inert — Decide is never called and the resend view stays byte-identical.
+// Per-session clones inherit through WithAgentConfig in ConfigSnapshot.
+func (l *AgentLoop) SetPromptMaskingConfig(cfg config.PromptMaskingConfig) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.config.PromptMasking = PromptMaskingAgentConfig{
+		Enabled:               cfg.Enabled,
+		KeepRecent:            cfg.KeepRecent,
+		CadenceMultiplier:     cfg.CadenceMultiplier,
+		CachePriceRatio:       cfg.CachePriceRatio,
+		BreakEven:             cfg.BreakEven,
+		MinSavingsFloorTokens: cfg.MinSavingsFloorTokens,
+		StaticRemainingCalls:  cfg.StaticRemainingCalls,
+	}
+}
+
+// WithPromptMaskingConfig wires the [agent.prompt_masking] config block
+// into the loop's AgentConfig (leaf 03-02), mirroring WithToolDigestConfig.
+func WithPromptMaskingConfig(cfg config.PromptMaskingConfig) LoopOption {
+	return func(l *AgentLoop) {
+		l.config.PromptMasking = PromptMaskingAgentConfig{
+			Enabled:               cfg.Enabled,
+			KeepRecent:            cfg.KeepRecent,
+			CadenceMultiplier:     cfg.CadenceMultiplier,
+			CachePriceRatio:       cfg.CachePriceRatio,
+			BreakEven:             cfg.BreakEven,
+			MinSavingsFloorTokens: cfg.MinSavingsFloorTokens,
+			StaticRemainingCalls:  cfg.StaticRemainingCalls,
+		}
+	}
+}
+
 // SetCompactionConfig wires compaction settings from the user-facing config
 // schema into the agent loop config. This bridges the top-level `compaction`
 // config block to the agent loop so the ContextCompactor actually gets
@@ -6003,6 +6097,9 @@ func (l *AgentLoop) resetTurnGuards(conversationID ...string) {
 	l.turnPromptSnapshot = nil
 	l.turnPromptHash = ""
 	l.turnLegacyMode = false
+	// Masking cadence counter (C4, leaf 03-02): turn-scoped, reset with
+	// the rest of the guard state.
+	l.turnStepCount = 0
 	l.mu.Unlock()
 }
 
@@ -6295,6 +6392,18 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 			// Uses the same effective budget that accounts for tool definition overhead
 			messages = conv.GetWindowedMessages(effectiveBudget)
 		}
+
+		// Break-even observation masking (contract C4, leaf 03-02): the
+		// turn-scoped step counter gates the cadence (t mod K' == 0,
+		// t > 0); on a cadence step the older-than-K tool observations
+		// in THIS dispatch's view are masked per the break-even policy.
+		// Under the frozen lane the snapshot standing behind `messages`
+		// is re-frozen with the rewritten bytes (masked spans stay
+		// masked — one deliberate prefix break, then stable bytes);
+		// under the legacy path the rewrite applies to this iteration's
+		// windowed view only. Flag-off (Enabled false) never calls
+		// Decide — byte-identical.
+		l.maybeMaskObservations(&messages, frozenMode)
 
 		// Prefill retry (2026-09-24 8B prose-answer investigation): the
 		// unbacked-claims nudge stashes a prefill when the model declines
@@ -7519,6 +7628,13 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 					l.setTurnSnapshotSyncLen(len(recorded))
 				}
 			}
+
+			// Masking step counter (C4, leaf 03-02): the tool results
+			// appended above are one masking STEP — increment at the
+			// same place the appendTurnMessages sync runs so the
+			// cadence (t mod K' == 0) counts observations, not
+			// reasoning-only iterations.
+			l.bumpTurnStepCount()
 
 			// Repeat-error-breaker terminalization (tool-boundary-hardening
 			// leaf 02): pendingRepeat* was set in the guard loop above when

@@ -323,6 +323,12 @@ type ModelConfig struct {
 	// the alias-level flag; the alias's Timeout field alone cannot carry
 	// the distinction because NewResolver substitutes the 30s default.
 	ConfiguredTimeout bool
+	// CachePriceRatio is the per-model cached-input price as a fraction
+	// of full input price (contract C4, leaf 03-02 break-even masking),
+	// mapped from models.json5 `cache_price_ratio` (ModelDef). Zero
+	// means NO override: the loop's masking resolution falls back to the
+	// global [agent.prompt_masking] cache_price_ratio. Values > 0 win.
+	CachePriceRatio float64
 	// DefaultReasoning is the model-level default reasoning effort/budget
 	// configuration. When non-nil, it is used if no per-request or agent-level
 	// reasoning override is present.
