@@ -1107,6 +1107,33 @@ func (m *Manager) GetGoalLoop(employeeID string) *GoalLoop {
 	return loop
 }
 
+// deliverConstitutionToLiveLoop pushes an amended constitution onto the
+// employee's registered GoalLoop, if any (issue #227 part 1). Before this
+// wiring, GoalLoop.SetConstitution had zero production callers: a live loop
+// kept its hire-time constitution until restart while AmendConstitution only
+// updated the persisted store and the manager cache — the loop's
+// Assess/Decide/Reflect kept enforcing the superseded version. A missing
+// loop is NOT an error: hire-time registration (registerGoalLoopBestEffort)
+// covers employees hired after the amendment, and a daemon restart re-wires
+// the rest. Nil-safe on both arguments. Must NOT be called under m.mu
+// (it takes goalLoopsMu, then the loop's own mutex).
+func (m *Manager) deliverConstitutionToLiveLoop(employeeID string, c *Constitution) {
+	if employeeID == "" || c == nil {
+		return
+	}
+	m.goalLoopsMu.RLock()
+	loop := m.goalLoops[employeeID]
+	m.goalLoopsMu.RUnlock()
+	if loop == nil {
+		m.logger.Debug("amend: no live GoalLoop registered; hire-time registration covers it",
+			"employee_id", employeeID, "constitution_version", c.Version)
+		return
+	}
+	loop.SetConstitution(c)
+	m.logger.Info("amend: delivered amended constitution to live GoalLoop",
+		"employee_id", employeeID, "constitution_version", c.Version)
+}
+
 // drainInvokeMutex waits out an in-flight Trigger on a retired
 // per-employee mutex. The local marker write makes the critical section
 // observable to staticcheck (SA2001) without changing drain semantics.
@@ -2523,6 +2550,10 @@ func (m *Manager) AmendConstitution(ctx context.Context, req AmendRequest) (stri
 		}
 	}
 	m.setCachedConstitution(req.EmployeeID, patched)
+	// Issue #227 part 1: push the amended constitution onto the live
+	// GoalLoop (if registered) so the next Decide round enforces it
+	// without waiting for a daemon restart.
+	m.deliverConstitutionToLiveLoop(req.EmployeeID, &patched)
 	m.logger.Info("constitution amended (direct, no plan workflow)",
 		"employee_id", req.EmployeeID,
 		"old_version", existing.Constitution.Version,
@@ -3120,6 +3151,10 @@ func (m *Manager) ApprovePlan(ctx context.Context, goalID, planID, callerID, rea
 		}
 	}
 	// Apply pending constitution patch if this plan was a constitution amendment.
+	// amendedDelivery carries the applied patch (and its employee) outside
+	// the lock so the live-GoalLoop push below never runs under m.mu.
+	var amendedEmployeeID string
+	var amendedDelivery *Constitution
 	m.mu.Lock()
 	if pending, ok := m.pendingConstitutions[planID]; ok {
 		// Apply the constitution patch to the store
@@ -3132,7 +3167,14 @@ func (m *Manager) ApprovePlan(ctx context.Context, goalID, planID, callerID, rea
 				// in the signoff system. Just clear the pending entry.
 			}
 		}
-		m.setCachedConstitution(pending.employeeID, *pending.constitution)
+		// Write the cache directly: setCachedConstitution re-locks m.mu,
+		// and this block already holds it (non-reentrant RWMutex — the
+		// amend-on-approval path deadlocked here before any test exercised
+		// it; caught by the #227 part 1 signoff-delivery pin). Same pattern
+		// as primeCache.
+		m.constitutions[pending.employeeID] = *pending.constitution
+		amendedEmployeeID = pending.employeeID
+		amendedDelivery = pending.constitution
 		delete(m.pendingConstitutions, planID)
 		m.logger.Info("constitution patch applied on plan approval",
 			"plan_id", planID, "employee_id", pending.employeeID,
@@ -3142,6 +3184,12 @@ func (m *Manager) ApprovePlan(ctx context.Context, goalID, planID, callerID, rea
 			"plan_id", planID)
 	}
 	m.mu.Unlock()
+	// Issue #227 part 1: push the amended constitution onto the employee's
+	// live GoalLoop (if registered) so the next Decide round enforces the
+	// approved version without waiting for a daemon restart.
+	if amendedDelivery != nil {
+		m.deliverConstitutionToLiveLoop(amendedEmployeeID, amendedDelivery)
+	}
 
 	// Structured audit line for the approve mutation (issue #148): the
 	// unix RPC socket is owner-trusted by convention (no token auth —

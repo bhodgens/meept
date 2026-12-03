@@ -816,11 +816,28 @@ func (l *GoalLoop) SetPlanBriefLookup(fn PlanBriefLookup) {
 
 // SetConstitution atomically replaces the constitution. Safe to call
 // concurrently with Decide; the next Assess/Plan/Execute/Reflect invocation
-// will pick up the new constitution.
+// will pick up the new constitution. Nil-safe on the receiver (typed-nil
+// guard per CLAUDE.md).
 func (l *GoalLoop) SetConstitution(c *Constitution) {
+	if l == nil {
+		return
+	}
 	l.mu.Lock()
 	l.constitution = c
 	l.mu.Unlock()
+}
+
+// Constitution returns the loop's currently installed constitution under
+// the loop mutex. Used by the amend-delivery path's tests (issue #227
+// part 1) and by any caller that needs to assert what a live loop will
+// enforce on its next round.
+func (l *GoalLoop) Constitution() *Constitution {
+	if l == nil {
+		return nil
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.constitution
 }
 
 // ---------------------------------------------------------------------------
