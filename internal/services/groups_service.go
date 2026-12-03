@@ -43,6 +43,12 @@ type GroupsService struct {
 	// The daemon injects this; services must not import internal/employee
 	// (services -> employee -> bot -> comm/http -> services).
 	employeeExplain EmployeeExplainResolver
+	// groupsSectionProvider (issue #183): lock-held snapshot reader for
+	// the live groups table, injected by the daemon from the RPC
+	// GroupsHandler so explain/check never read cfg.Security.Groups
+	// unlocked while per-connection assign/remove mutates it. Nil falls
+	// back to the direct cfg read (test shapes without an RPC writer).
+	groupsSectionProvider func() config.SecurityGroupsConfig
 }
 
 // Compile-time: the RPC diagnosis interface is satisfied structurally
@@ -92,8 +98,39 @@ func NewGroupsService(cfg *config.Config, bundledAgentsDir string, extraDiscover
 	}
 }
 
+// SetGroupsSectionProvider wires a lock-held snapshot reader for the
+// groups table (issue #183 cross-package reader half). The daemon
+// injects rpc.GroupsHandler.GroupsView here: explain/check run on
+// request threads while per-connection groups.assign/remove RPC calls
+// mutate cfg.Security.Groups under the handler's mutex, and this service
+// sits on the other side of that lock — reading s.cfg directly would be
+// an unsynchronized read of the same fields the writer holds mu for.
+// With a provider wired, groupsSection() returns its fresh snapshot
+// instead of the raw config field; the provider returns a value, so
+// it always wins once wired. Nil injection is ignored (setter
+// convention) — without one, the direct config read applies (test /
+// non-daemon shapes, where no RPC writer mutates the config
+// concurrently). The daemon must wire this AFTER constructing the
+// GroupsHandler (services cannot import rpc — pre-existing
+// services -> scheduler -> rpc cycle — so the seam is a
+// plain func value, same injection shape as
+// SetEmployeeExplainResolver).
+func (s *GroupsService) SetGroupsSectionProvider(p func() config.SecurityGroupsConfig) {
+	if s == nil || p == nil {
+		return
+	}
+	s.groupsSectionProvider = p
+}
+
 // groupsSection returns the [security.groups] view of the config (nil-safe).
+// With a snapshot provider wired (daemon shape) it wins — the provider
+// copies the tables under the RPC handler's lock, so the read never races
+// a concurrent assign/remove mutation. Without one the direct config read
+// is safe because no unlocked writer exists in that shape.
 func (s *GroupsService) groupsSection() config.SecurityGroupsConfig {
+	if s.groupsSectionProvider != nil {
+		return s.groupsSectionProvider()
+	}
 	if s.cfg == nil {
 		return config.SecurityGroupsConfig{}
 	}

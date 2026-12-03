@@ -157,6 +157,96 @@ func TestGroupsListSnapshotAtomic(t *testing.T) {
 	wg.Wait()
 }
 
+// TestGroupsViewSnapshotConsistency pins the issue #183 cross-package
+// reader half: GroupsView (wired into the diagnosis service's
+// groupsSection in the daemon) must hand out a DETACHED snapshot taken
+// under h.mu. A writer swapping g.Bindings/g.Policies afterwards must
+// never disturb a snapshot already in a reader's hands, and a reader
+// looping GroupsView concurrently with assign/remove must never observe
+// a torn table (run under -race).
+func TestGroupsViewSnapshotConsistency(t *testing.T) {
+	cfg := &config.Config{
+		Security: config.SecurityConfig{
+			Groups: config.SecurityGroupsConfig{
+				AdminAgents: []string{"agent-update"},
+				Policies: []config.GroupsPolicyConfig{
+					{Name: "policy1", ToolsAllowed: []string{"tool1"}},
+				},
+				Bindings: []config.GroupsBindingConfig{
+					{Subject: "agent:1", Policy: "policy1"},
+				},
+			},
+		},
+	}
+	h := NewGroupsHandler(cfg, "", nil, nil, nil)
+	ctx := peerCtx(true)
+
+	// Detachment: grab a snapshot, then mutate; the snapshot must still
+	// show the pre-mutation table (copy-then-swap cannot retro-write
+	// into a slice a reader already holds).
+	snap := h.GroupsView()
+	if len(snap.Bindings) != 1 || snap.Bindings[0].Subject != "agent:1" {
+		t.Fatalf("initial snapshot bindings = %+v, want one agent:1 binding", snap.Bindings)
+	}
+	if _, err := h.handleAssign(ctx, json.RawMessage(`{"subject": "agent:new", "policy_name": "policy1", "agent_id": "agent-update"}`)); err != nil {
+		t.Fatalf("assign: %v", err)
+	}
+	if len(snap.Bindings) != 1 {
+		t.Fatalf("snapshot mutated after assign: %+v (snapshot not detached)", snap.Bindings)
+	}
+	if got := h.GroupsView(); len(got.Bindings) != 2 {
+		t.Fatalf("fresh snapshot bindings = %d, want 2 (provider must see post-assign instant)", len(got.Bindings))
+	}
+
+	// Concurrency: readers loop GroupsView while writers loop
+	// assign/remove. Under -race this pins the read side against the
+	// handler's copy-then-swap writes; each observation must also be a
+	// legal table (every binding names the only existing policy, the
+	// seed binding present — no half-mutation can be observed).
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	for w := 0; w < 2; w++ {
+		wg.Add(1)
+		go func(w int) {
+			defer wg.Done()
+			for i := 0; ; i++ {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				subj := fmt.Sprintf("agent:%d-%d", w, i)
+				_, _ = h.handleAssign(ctx, json.RawMessage(`{"subject": "`+subj+`", "policy_name": "policy1", "agent_id": "agent-update"}`))
+				_, _ = h.handleRemove(ctx, json.RawMessage(`{"subject": "`+subj+`", "policy_name": "policy1", "agent_id": "agent-update"}`))
+			}
+		}(w)
+	}
+	for i := 0; i < 300; i++ {
+		g := h.GroupsView()
+		for _, b := range g.Bindings {
+			if b.Subject == "" || b.Policy != "policy1" {
+				close(stop)
+				wg.Wait()
+				t.Fatalf("iteration %d: torn binding observed via snapshot: %+v", i, b)
+			}
+		}
+		seeded := false
+		for _, b := range g.Bindings {
+			if b.Subject == "agent:1" {
+				seeded = true
+				break
+			}
+		}
+		if !seeded {
+			close(stop)
+			wg.Wait()
+			t.Fatalf("iteration %d: snapshot missing the seed binding (no writer removes agent:1): %+v", i, g.Bindings)
+		}
+	}
+	close(stop)
+	wg.Wait()
+}
+
 // TestGroupsAssignRemovePayload checks that the assign/remove success
 // payloads carry effective_at_restart=true and the note explaining that
 // existing sessions keep boot-time enforcement until restart.
