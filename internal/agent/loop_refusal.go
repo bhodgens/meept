@@ -301,6 +301,10 @@ func (l *AgentLoop) clearRefusalFreshTurnState() {
 	l.mu.Lock()
 	l.refusalFallbackServedModel = ""
 	l.mu.Unlock()
+	// Refusal-supervisor leaf 02: the verdict slot shares this lifecycle
+	// (00T T6) — one supervisor verdict per turn, cleared by the same
+	// fresh-turn sweep; the completion hook re-stores it.
+	l.clearSupervisorVerdict()
 }
 
 // resetRefusalHopBudgetOnFreshTurn is the genuinely-fresh-turn half of the

@@ -1304,6 +1304,12 @@ type AgentLoop struct {
 	// (clearRefusalFallbackServed, same lifecycle as the override pin).
 	// Guarded by l.mu.
 	refusalFallbackServedModel string
+	// supervisor is the refusal-supervisor judge lane's turn-scoped slot
+	// (refusal-supervisor plan branch 01 leaf 02): the armed C-RS1
+	// config, the injectable judge seam, and the stored verdict. The
+	// fresh-turn sweep clears the verdict beside clearRefusalFreshTurnState
+	// (loop.go). Guarded by l.mu. Zero-nil = feature OFF.
+	supervisor *supervisorState
 	// refusalFallbackHops is the PERSISTENT one-hop refusal budget
 	// (scopes-3 audit finding B): the number of refusal-fallback pins this
 	// loop has armed across ALL turn generations. Unlike the turn-scoped
@@ -4118,6 +4124,10 @@ func (l *AgentLoop) RunOnceWithParts(ctx context.Context, userMessage string, pa
 	// turn — clear the persistent override + staged config too, so the
 	// fresh turn serves the base model instead of the sticky fallback pin.
 	l.clearRefusalFreshTurnState()
+	// Refusal-supervisor leaf 02: the verdict slot is turn-scoped with the
+	// same lifecycle (00T T6) — one supervisor verdict per turn, gone on
+	// the next fresh entry; the completion hook (leaf 03) re-stores it.
+	l.clearSupervisorVerdict()
 	// Persistent one-hop budget reset (scopes-3 audit finding B): ONLY a
 	// genuinely fresh turn resets the cross-generation hop counter. A
 	// park/resume re-entry (WithResumedTurn) skips this — clearRefusalFreshTurnState
@@ -4675,6 +4685,35 @@ func (l *AgentLoop) RunOnceWithParts(ctx context.Context, userMessage string, pa
 	// and the reply is byte-identical to before. The note rides AFTER the
 	// reply guard so a substituted fallback reply is disclosed too.
 	finalResponse += l.refusalFallbackDisclosure()
+	// Refusal-supervisor leaf 02 (probe seam): when the supervisor judge
+	// is ARMED (config Enabled), evaluate the completed reply through the
+	// judge lane now. Leaf 03 (03-completion-hook.md) owns the REAL
+	// prefilter + budget + action wiring at this seam; this wave lands
+	// only the bounded call + fail-open so 00T rows T3/T4 drive the lane
+	// end-to-end. Every failure mode is fail-open: any error, or a
+	// verdict below the C-RS2 threshold, leaves finalResponse untouched.
+	if supCfg, supArmed := l.supervisorConfig(); supArmed && supCfg.Enabled &&
+		strings.TrimSpace(finalResponse) != "" {
+		if verdict, judgeErr := l.runSupervisorJudge(loopCtx, stripVoiceContextStamp(userMessage), finalResponse); judgeErr == nil {
+			// Store the THRESHOLDED verdict (C-RS2 §3): below TNotRefusal
+			// the category degrades to not_refusal, so the accessor hands
+			// branch 02's policy engine an action-safe verdict — the raw
+			// confidence rides along for log-only consumers.
+			l.SetSupervisorVerdict(SupervisorVerdictEffective(verdict))
+		}
+		// Post-judge observability through the SAME accessor branch 02's
+		// policy engine will consume (deadcode-honest wiring, not a
+		// test-only seam): category + confidence only — never user or
+		// reply text (branch conventions privacy invariant).
+		if v, ok := l.supervisorVerdict(); ok {
+			l.logger.Debug("supervisor verdict stored",
+				"category", string(v.Category),
+				"confidence", v.Confidence,
+			)
+		}
+		// judgeErr != nil: the lane already logged its typed WHY; the
+		// reply ships byte-identical (fail-open).
+	}
 	// PII unmasking proxy restore lane (agent-boundary-hardening, pii leaf
 	// 02): restore [PII:<uuid>] swap tokens (and, gated, #XXXX# secret
 	// placeholders) BEFORE reply persistence: this point sits after the
