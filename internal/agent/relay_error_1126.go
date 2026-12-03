@@ -184,6 +184,28 @@ func relayUserFacingIfTyped(text string) string {
 	return UserFacingError(&RelayError{Text: text, Cause: cause})
 }
 
+// relayFailureTextForPublish is the notification-side twin of
+// relayUserFacingIfTyped (issue #223): it maps a relayed machine verdict
+// to its actionable user sentence (same seam the chat reply path uses)
+// and, for text carrying a repo-minted machine sentinel, hands back the
+// FULL verdict text so downstream typed-restore lanes (quota resets_at,
+// provider/model fields) keep every byte. Ordinary prose falls back to
+// the display cut (first line, 400 chars) the producer has always
+// applied — the exemption widens nothing for user text.
+func relayFailureTextForPublish(text string) string {
+	if text == "" {
+		return ""
+	}
+	// Producer-side preservation FIRST: a recognized sentinel means the
+	// text is repo-minted machine verdict, not display prose — its
+	// structured tail must survive truncation or relayCause (and every
+	// errors.As/Is lane behind it) loses the fields it parses back.
+	if relayCause(text) != nil {
+		return text
+	}
+	return truncateString(firstLine(text), 400)
+}
+
 // firstSubmatch returns capture group 1 of the first match, or "".
 func firstSubmatch(re *regexp.Regexp, text string) string {
 	m := re.FindStringSubmatch(text)
