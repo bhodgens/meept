@@ -61,7 +61,6 @@ const (
 	// Design §4.3: a promotion or a model switch re-caches the prefix exactly
 	// once; the loop emits this DEBUG line (internal/agent/loop.go:4516).
 	// The cache-continuity case asserts its ABSENCE across same-episode turns.
-	prefixCacheInvalidatedLine = "prefix cache invalidated"
 )
 
 // sandbox is the scratch world. Unlike harness.Start (one provider, one boot)
@@ -186,7 +185,6 @@ func newSandbox(t *testing.T, opts ...sandboxOption) *sandbox {
     "enabled": true,
     "base_dir": %q,
     "auto_detect": false,
-    "fence_enabled": false,
   },
   "security": {
     "audit_db_path": %q,

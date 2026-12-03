@@ -837,8 +837,10 @@
   },
 
   // Project context configuration
-  // Projects bind sessions to codebases, enable path fencing, and provide
-  // worktree isolation for concurrent agent sessions.
+  // Projects bind sessions to codebases and provide worktree isolation
+  // for concurrent agent sessions. Path fencing is NOT configured here:
+  // the fence switch is security.fence_enabled (issue #195 — the former
+  // projects.fence_enabled key had zero readers and was removed).
   // See: docs/workflows/project-context.md
   "projects": {
     "enabled": true,
@@ -848,7 +850,8 @@
     "worktree_isolation_threshold": 5,        // Files touched before auto-isolating a plan
     "max_worktrees_per_project": 10,          // Max concurrent worktrees per project
     "cleanup_orphaned_worktrees": true,       // Remove orphaned worktrees on startup
-    "fence_enabled": true,                    // Restrict tools to project worktree path
+    // (issue #195: the former "fence_enabled" key here had zero readers;
+    //  the live fence switch is security.fence_enabled above.)
     "allow_read_system_paths": ["/usr", "/etc", "/tmp"],
     "auto_sync_on_attach": false,             // Pull on session attach
     "default_branch": "main",                 // Default branch for new checkouts
@@ -910,7 +913,7 @@
   // bodies ride the system prompt (bounded by agent.max_skill_context_
   // tokens). The former index-only default pointed file_read at
   // [load:] paths OUTSIDE the per-session fence jail (refused
-  // unconditionally since fence_enabled defaulted on). There is no
+  // unconditionally since security.fence_enabled defaulted on). There is no
   // user-facing config key: the index-only posture remains available
   // as an agent-level opt-out (AgentConfig.SkillContextIndexOnly) for
   // deployments that admit skill paths through the jail. Do not flip

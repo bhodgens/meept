@@ -220,7 +220,6 @@ func newSandbox(t *testing.T, stubA, stubB *headerStub, aliasModels []string) *s
     "enabled": true,
     "base_dir": %q,
     "auto_detect": false,
-    "fence_enabled": false,
   },
   "security": {
     "audit_db_path": %q,
