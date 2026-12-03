@@ -500,7 +500,7 @@ Passed to every implementation agent verbatim:
 | 01-instrumentation | COMPLETE | 1 | branches: 66ade4d6e (01-01) + db71c2139 (01-02); F1/F2 GREEN |
 | 02-append-only | COMPLETE | 3 | fcb557581 (02-01+02-02 combined, wire-then-land) + d1490704d (02-03); F3-F5 pins green; orchestrator fixes: hook tail-append under frozen mode (masked-tail slice correctness), deadcode probe removals |
 | 03-digest-masking | COMPLETE | 3 | c4da9de24 (03-01+03-02 combined) + abc8e8366 (03-03); F6/F7/F8 pins green; held-policy wire-then-land pattern reused |
-| 04-progressive | PENDING | 0 | |
+| 04-progressive | COMPLETE | 4 | ef3b3fcea (all four leaves, wire-then-land); orchestrator fixes: dropped 2 deadcode helpers, DefaultProgressiveConfig normalized into the loop lane build; F9-F12 unit pins green (e2e rows gate-RED pending branches 05/06 symbols) |
 | 05-selection | PENDING | 0 | |
 | 06-kv-tier | PENDING | 0 | |
 | 07-guardrails-docs | PENDING | 0 | |
