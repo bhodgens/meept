@@ -674,6 +674,11 @@ type ChatResponse struct {
 		PromptTokensDetails struct {
 			CachedTokens int `json:"cached_tokens"`
 		} `json:"prompt_tokens_details"`
+		// CacheCreationTokens is the prompt-cache WRITE count (Anthropic
+		// semantic; AKV/ObsDrop echo it flat). Zero = not reported. C1 gap
+		// closure (branch 01): the llm_calls column previously had zero
+		// OpenAI-path writers.
+		CacheCreationTokens int `json:"cache_creation_tokens"`
 		// CompletionTokensDetails carries OpenAI o-series reasoning output
 		// counts. Absent from most providers' payloads; decodes to 0 there
 		// ("not reported").

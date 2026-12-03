@@ -54,6 +54,40 @@ type StreamDelta struct {
 	Delay time.Duration
 }
 
+// MarshalJSON nests the OpenAI detail keys the meept client parses
+// (usage.prompt_tokens_details.cached_tokens; cache_creation_tokens rides
+// flat beside it per the AKV/ObsDrop usage echo shape). ScriptedResponse.
+// Usage keeps the flat map for authoring convenience; the wire carries the
+// REAL provider shape so client parse paths are exercised honestly.
+func (r ChatCompletionResponse) MarshalJSON() ([]byte, error) {
+	type alias ChatCompletionResponse
+	type usageWire struct {
+		PromptTokens        int `json:"prompt_tokens"`
+		CompletionTokens    int `json:"completion_tokens"`
+		TotalTokens         int `json:"total_tokens"`
+		PromptTokensDetails struct {
+			CachedTokens        int `json:"cached_tokens"`
+			CacheCreationTokens int `json:"cache_creation_tokens"`
+		} `json:"prompt_tokens_details"`
+		CacheCreationTokens int `json:"cache_creation_tokens,omitempty"`
+	}
+	u := usageWire{
+		PromptTokens:     r.Usage["prompt_tokens"],
+		CompletionTokens: r.Usage["completion_tokens"],
+		TotalTokens:      r.Usage["total_tokens"],
+	}
+	u.PromptTokensDetails.CachedTokens = r.Usage["cached_tokens"]
+	u.PromptTokensDetails.CacheCreationTokens = r.Usage["cache_creation_tokens"]
+	if u.PromptTokensDetails.CacheCreationTokens > 0 {
+		u.CacheCreationTokens = u.PromptTokensDetails.CacheCreationTokens
+	}
+	out := struct {
+		alias
+		Usage usageWire `json:"usage"`
+	}{alias(r), u}
+	return json.Marshal(out)
+}
+
 // Choice is one completion choice.
 type Choice struct {
 	Index        int         `json:"index"`
@@ -969,7 +1003,22 @@ func (f *FakeLLM) writeSSE(w http.ResponseWriter, resp ChatCompletionResponse) {
 			}},
 		})
 	}
-	// Finish chunk with usage.
+	// Finish chunk with usage. Detail keys nest exactly like the
+	// non-streaming MarshalJSON: prompt_tokens_details.cached_tokens plus
+	// flat cache_creation_tokens (the real provider shape; the client
+	// parses the nested form only).
+	usageWire := map[string]any{
+		"prompt_tokens":     resp.Usage["prompt_tokens"],
+		"completion_tokens": resp.Usage["completion_tokens"],
+		"total_tokens":      resp.Usage["total_tokens"],
+		"prompt_tokens_details": map[string]any{
+			"cached_tokens":         resp.Usage["cached_tokens"],
+			"cache_creation_tokens": resp.Usage["cache_creation_tokens"],
+		},
+	}
+	if v := resp.Usage["cache_creation_tokens"]; v > 0 {
+		usageWire["cache_creation_tokens"] = v
+	}
 	send(map[string]any{
 		"id": resp.ID, "object": "chat.completion.chunk", "model": resp.Model,
 		"choices": []any{map[string]any{
@@ -977,7 +1026,7 @@ func (f *FakeLLM) writeSSE(w http.ResponseWriter, resp ChatCompletionResponse) {
 			"delta":         map[string]any{},
 			"finish_reason": resp.Choices[0].FinishReason,
 		}},
-		"usage": resp.Usage,
+		"usage": usageWire,
 	})
 	_, _ = fmt.Fprint(w, "data: [DONE]\n\n")
 	if flusher != nil {

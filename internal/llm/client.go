@@ -2889,24 +2889,25 @@ func (c *Client) recordUsageStore(providerID, modelID, agentID, sessionID string
 	//nolint:gosec // goroutine outlives request context
 	go func() {
 		record := appmetrics.LLMCallRecord{
-			Timestamp:       time.Now(),
-			Provider:        providerID,
-			ModelID:         modelID,
-			AgentID:         agentID,
-			SessionID:       sessionID,
-			TokensSent:      usage.PromptTokens,
-			TokensRecv:      usage.CompletionTokens,
-			TokensCached:    usage.CachedTokens,
-			ReasoningTokens: usage.ReasoningTokens,
-			IsError:         isErr,
-			ErrorMessage:    errMsg,
-			LatencyMs:       latencyMs,
-			TTFTMS:          ttftMs,
-			LLMTier:         tier,
-			LLMTierDegraded: tierDegraded,
-			LLMTierDepth:    tierDepth,
-			TraceID:         traceID,
-			SpanID:          spanID,
+			Timestamp:           time.Now(),
+			Provider:            providerID,
+			ModelID:             modelID,
+			AgentID:             agentID,
+			SessionID:           sessionID,
+			TokensSent:          usage.PromptTokens,
+			TokensRecv:          usage.CompletionTokens,
+			TokensCached:        usage.CachedTokens,
+			CacheCreationTokens: usage.CacheCreationTokens,
+			ReasoningTokens:     usage.ReasoningTokens,
+			IsError:             isErr,
+			ErrorMessage:        errMsg,
+			LatencyMs:           latencyMs,
+			TTFTMS:              ttftMs,
+			LLMTier:             tier,
+			LLMTierDegraded:     tierDegraded,
+			LLMTierDepth:        tierDepth,
+			TraceID:             traceID,
+			SpanID:              spanID,
 		}
 		if c.usageStore != nil {
 			c.usageStore.RecordLLMCall(record)
@@ -3067,11 +3068,12 @@ func (c *Client) parseResponseWithTools(chatResp *ChatResponse, hasTools bool, p
 				Content:   "",
 				ToolCalls: prefillCalls,
 				Usage: TokenUsage{
-					PromptTokens:     chatResp.Usage.PromptTokens,
-					CompletionTokens: chatResp.Usage.CompletionTokens,
-					TotalTokens:      chatResp.Usage.TotalTokens,
-					CachedTokens:     chatResp.Usage.PromptTokensDetails.CachedTokens,
-					ReasoningTokens:  chatResp.Usage.CompletionTokensDetails.ReasoningTokens,
+					PromptTokens:        chatResp.Usage.PromptTokens,
+					CompletionTokens:    chatResp.Usage.CompletionTokens,
+					TotalTokens:         chatResp.Usage.TotalTokens,
+					CachedTokens:        chatResp.Usage.PromptTokensDetails.CachedTokens,
+					CacheCreationTokens: chatResp.Usage.CacheCreationTokens,
+					ReasoningTokens:     chatResp.Usage.CompletionTokensDetails.ReasoningTokens,
 				},
 				Model: func() string {
 					if chatResp.Model != "" {
@@ -3096,11 +3098,12 @@ func (c *Client) parseResponseWithTools(chatResp *ChatResponse, hasTools bool, p
 	// before the refusal surfaces.
 	if refusal := DetectRefusal(providerID, modelID, choice.FinishReason); refusal != nil {
 		refusal.Usage = TokenUsage{
-			PromptTokens:     chatResp.Usage.PromptTokens,
-			CompletionTokens: chatResp.Usage.CompletionTokens,
-			TotalTokens:      chatResp.Usage.TotalTokens,
-			CachedTokens:     chatResp.Usage.PromptTokensDetails.CachedTokens,
-			ReasoningTokens:  chatResp.Usage.CompletionTokensDetails.ReasoningTokens,
+			PromptTokens:        chatResp.Usage.PromptTokens,
+			CompletionTokens:    chatResp.Usage.CompletionTokens,
+			TotalTokens:         chatResp.Usage.TotalTokens,
+			CachedTokens:        chatResp.Usage.PromptTokensDetails.CachedTokens,
+			CacheCreationTokens: chatResp.Usage.CacheCreationTokens,
+			ReasoningTokens:     chatResp.Usage.CompletionTokensDetails.ReasoningTokens,
 		}
 		return nil, refusal
 	}
@@ -3139,11 +3142,12 @@ func (c *Client) parseResponseWithTools(chatResp *ChatResponse, hasTools bool, p
 		Content:   content,
 		ToolCalls: toolCalls,
 		Usage: TokenUsage{
-			PromptTokens:     chatResp.Usage.PromptTokens,
-			CompletionTokens: chatResp.Usage.CompletionTokens,
-			TotalTokens:      chatResp.Usage.TotalTokens,
-			CachedTokens:     chatResp.Usage.PromptTokensDetails.CachedTokens,
-			ReasoningTokens:  chatResp.Usage.CompletionTokensDetails.ReasoningTokens,
+			PromptTokens:        chatResp.Usage.PromptTokens,
+			CompletionTokens:    chatResp.Usage.CompletionTokens,
+			TotalTokens:         chatResp.Usage.TotalTokens,
+			CachedTokens:        chatResp.Usage.PromptTokensDetails.CachedTokens,
+			CacheCreationTokens: chatResp.Usage.CacheCreationTokens,
+			ReasoningTokens:     chatResp.Usage.CompletionTokensDetails.ReasoningTokens,
 		},
 		Model:             model,
 		FinishReason:      choice.FinishReason,
@@ -3796,6 +3800,7 @@ func (c *Client) doStreamRequest(ctx context.Context, body []byte, onDelta Delta
 				PromptTokensDetails struct {
 					CachedTokens int `json:"cached_tokens"`
 				} `json:"prompt_tokens_details"`
+				CacheCreationTokens     int `json:"cache_creation_tokens"`
 				CompletionTokensDetails struct {
 					ReasoningTokens int `json:"reasoning_tokens"`
 				} `json:"completion_tokens_details"`
@@ -3809,11 +3814,12 @@ func (c *Client) doStreamRequest(ctx context.Context, body []byte, onDelta Delta
 		// OpenAI sends the final usage in a chunk with empty choices.
 		if chunk.Usage != nil {
 			usage = TokenUsage{
-				PromptTokens:     chunk.Usage.PromptTokens,
-				CompletionTokens: chunk.Usage.CompletionTokens,
-				TotalTokens:      chunk.Usage.TotalTokens,
-				CachedTokens:     chunk.Usage.PromptTokensDetails.CachedTokens,
-				ReasoningTokens:  chunk.Usage.CompletionTokensDetails.ReasoningTokens,
+				PromptTokens:        chunk.Usage.PromptTokens,
+				CompletionTokens:    chunk.Usage.CompletionTokens,
+				TotalTokens:         chunk.Usage.TotalTokens,
+				CachedTokens:        chunk.Usage.PromptTokensDetails.CachedTokens,
+				CacheCreationTokens: chunk.Usage.CacheCreationTokens,
+				ReasoningTokens:     chunk.Usage.CompletionTokensDetails.ReasoningTokens,
 			}
 		}
 		if len(chunk.Choices) == 0 {
