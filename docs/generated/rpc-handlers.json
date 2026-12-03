@@ -333,7 +333,7 @@
     "topic": "delegate.status",
     "handler": "h.handleStatus",
     "file": "internal/rpc/delegate_children.go",
-    "line": 80
+    "line": 90
   },
   {
     "topic": "dev.config",
