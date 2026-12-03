@@ -154,6 +154,25 @@ tail only.
 }
 ```
 
+## Progressive background summarization (compaction.progressive)
+
+Opt-in lane (context-engineering C6): when `compaction.progressive.enabled` is
+true, each completed turn snapshots the just-closed message-ID range and a
+background summarizer condenses it into a prefix block (max one job in
+flight; a newer turn replace-discards the in-flight result). READY blocks
+render between the system prompt and the windowed tail (C5 render order
+`[system, blocks..., tail]`) via `AppendPrefixBlock`, are never truncated,
+scored, masked, or dropped by any budget mechanism (the windowing math
+reserves their tokens before tail selection — under budget pressure the
+tail shrinks, never the blocks), and block content is fenced with the
+canonical `<<<CONTEXT_SUMMARY` / `<<<END_CONTEXT_SUMMARY>>>` trust markers.
+Thresholds: background work may launch above `tau_soft` (0.5) context
+usage; at `tau_hard` (0.9) with no ready block the loop falls back to the
+synchronous full compaction; accumulated prefix beyond
+`prefix_soft_cap_tokens` (136000) rolls the epoch. The foreground turn
+never waits on the summarizer — collection is non-blocking between turns.
+Flag off (default) is byte-identical to the pre-lane behavior.
+
 ## Observability
 
 ### Logging

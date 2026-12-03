@@ -408,6 +408,13 @@ type Components struct {
 	// down.
 	WorkingProducer *bus.Subscriber
 
+	// ProgressiveProducer is the turn-terminal subscriber feeding the
+	// background progressive summarizer (context-engineering C6). Nil
+	// unless the lane is enabled ([compaction.progressive].enabled) AND
+	// the compactor constructed (enabled config + chatter + store);
+	// unsubscribed in stopComponents before the session store tears down.
+	ProgressiveProducer *bus.Subscriber
+
 	// workingStore is the ring store WireContextAssembler built (nil
 	// unless the assembler is enabled and construction succeeded). The
 	// producer wiring reads it at CALL time - WireContextAssembler runs
@@ -3909,6 +3916,45 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 	// and after the session store exists. Nil store -> nil subscriber
 	// (the ring is simply absent, exactly the pre-leaf posture).
 	c.WorkingProducer = WireWorkingProducer(msgBus, c.SessionStore, c.workingStore, logger)
+
+	// Background progressive summarizer (context-engineering C6): the
+	// turn.terminal subscriber feeding llm.ProgressiveCompactor. Opt-in:
+	// with the flag off (default) the compactor constructs nil and this
+	// wires nothing — byte-identical pre-lane behavior. The summarizer
+	// takes the loop's chatter (the same Chatter the compactor loop builds
+	// at loop.go — normal routing/quota/slot rules, no bypass lane).
+	if cfg.Compaction.Progressive.Enabled && c.LLMProvider != nil {
+		pc := llm.NewProgressiveCompactor(
+			llm.ProgressiveConfig{
+				Enabled:             true,
+				TauSoft:             cfg.Compaction.Progressive.TauSoft,
+				TauHard:             cfg.Compaction.Progressive.TauHard,
+				SummaryCapTokens:    cfg.Compaction.Progressive.SummaryCapTokens,
+				TailBudgetTokens:    cfg.Compaction.Progressive.TailBudgetTokens,
+				PrefixSoftCapTokens: cfg.Compaction.Progressive.PrefixSoftCapTokens,
+				MaxInflight:         cfg.Compaction.Progressive.MaxInflight,
+			},
+			progressiveSegmentStore{store: c.SessionStore},
+			c.LLMProvider,
+			logger,
+		)
+		c.ProgressiveProducer = WireProgressiveCompactor(msgBus, c.SessionStore, pc, logger)
+		// Firewall demotion (context-engineering 04-03 T4): every loop
+		// carrying the lane demotes its utilization-driven inline Compact
+		// trigger — the progressive lane owns the compaction decision.
+		// Covers the template loop AND every registered agent loop
+		// (per-session clones build their own firewall in NewAgentLoop).
+		if c.AgentLoop != nil {
+			c.AgentLoop.SetProgressiveCompactor(pc)
+		}
+		if c.AgentLoopManager != nil {
+			for _, loop := range c.AgentLoopManager.List() {
+				if loop != nil {
+					loop.SetProgressiveCompactor(pc)
+				}
+			}
+		}
+	}
 
 	// Create task registry (before agent registry so task store can be shared)
 	tasksDB := filepath.Join(cfg.Daemon.DataDir, "tasks.db")
@@ -8319,6 +8365,18 @@ func (c *Components) stopComponents(ctx context.Context) error {
 		}
 		c.WorkingProducer = nil
 		c.Logger.Info("working-tier producer unsubscribed")
+	}
+
+	// Unsubscribe the progressive summarizer subscriber (C6) with the same
+	// posture as the working producer: before the session store closes, so
+	// a terminal event mid-shutdown cannot race the store; in-flight
+	// background jobs are best-effort and die with the process.
+	if c.ProgressiveProducer != nil {
+		if c.msgBus != nil {
+			c.msgBus.Unsubscribe(c.ProgressiveProducer)
+		}
+		c.ProgressiveProducer = nil
+		c.Logger.Info("progressive summarizer producer unsubscribed")
 	}
 
 	if c.SessionStore != nil {

@@ -1989,3 +1989,107 @@ func TestMaskingFlagOffInert(t *testing.T) {
 		}
 	}
 }
+
+// ---------------------------------------------------------------------------
+// TestEpochRollover (context-engineering 04-03 T3 package pin): the
+// progressive lane's tau_hard + full-prefix path rolls the epoch —
+// prefix = EXACTLY ONE new block, epoch counter advances, consumed
+// high-water mark jumps to the leaf — driven at unit level with a fake
+// compactor conversation (no daemon).
+// ---------------------------------------------------------------------------
+func TestEpochRollover(t *testing.T) {
+	conv := NewConversation(WithSystemPrompt("sys"))
+	// Fill the conversation beyond the trigger budget and load the prefix
+	// past PrefixSoftCapTokens with two prior blocks.
+	conv.AddUserMessage("user context " + strings.Repeat("x", 3000))
+	conv.AddAssistantMessage("assistant context " + strings.Repeat("y", 3000))
+	conv.AppendPrefixBlock(llm.ChatMessage{Role: llm.RoleSystem, Content: PrefixBlockContent("epoch-1 block one " + strings.Repeat("a", 45000))})
+	conv.AppendPrefixBlock(llm.ChatMessage{Role: llm.RoleSystem, Content: PrefixBlockContent("epoch-1 block two " + strings.Repeat("b", 45000))})
+
+	// Compactor fake: any Compact call returns a compacted result whose
+	// summary becomes the new epoch's single block.
+	fake := &epochFakeCompactor{summary: "epoch-2 rollover summary"}
+
+	loop := NewAgentLoop("prog-session", "/tmp",
+		WithLLMChatter(newMockChatter(&llm.Response{Content: "done", FinishReason: "stop"})),
+		WithAgentConfig(AgentConfig{
+			MaxIterations:     2,
+			ModelContextLimit: 50000, // explicit limit so the trigger budget resolves in the unit pin
+		}),
+	)
+	loop.logger = slogDiscardLogger()
+	loop.contextFirewall = &llm.ContextFirewall{}
+	loop.config.Compaction = CompactionAgentConfig{
+		Enabled: true,
+		Progressive: llm.ProgressiveConfig{
+			Enabled:             true,
+			TauSoft:             0.5,
+			TauHard:             0.9,
+			PrefixSoftCapTokens: 1000,
+		},
+	}
+	loop.progState.consumedToMsgID = 5 // prior blocks consumed through id 5
+
+	// Zero-value replace seams: inject the fakes the rollover consumes.
+	// Same-package seam set (the production setter was dropped as
+	// deadcode: no caller outside this pin).
+	loop.epochTestCompactor = fake
+	loop.epochTestLeaf = func(sessionID string) int64 { return 42 }
+
+	pc := llm.NewProgressiveCompactor(llm.ProgressiveConfig{Enabled: true}, &epochFakeSegmentStore{}, newMockChatter(&llm.Response{Content: "seg"}), nil)
+	if pc == nil {
+		t.Fatal("progressive compactor must construct non-nil")
+	}
+	loop.progressiveCompactor = pc // the tick's lane handle (production wires it in NewAgentLoop)
+
+	// Drive the tick directly: prefix is far past the cap, utilization is
+	// high -> tau_hard fallback + epoch rollover must run.
+	loop.progressiveTick(context.Background(), conv, "prog-session")
+
+	blocks := conv.PrefixBlocks()
+	require.Len(t, blocks, 1, "epoch rollover must leave EXACTLY ONE prefix block")
+	require.Contains(t, blocks[0].Content, "epoch-2 rollover summary", "the new epoch's block must carry the compaction summary")
+	require.True(t, fake.called, "tau_hard fallback must call the EXISTING compactor")
+
+	loop.progMu.Lock()
+	epoch := loop.progState.epoch
+	consumed := loop.progState.consumedToMsgID
+	loop.progMu.Unlock()
+	require.Equal(t, 1, epoch, "epoch counter must advance on rollover")
+	require.Equal(t, int64(42), consumed, "consumed high-water mark must jump to the leaf on rollover")
+
+	// A soft-start tick after the rollover must NOT launch a new segment:
+	// the consumed mark already covers the leaf.
+	loop.progressiveTick(context.Background(), conv, "prog-session")
+	require.Equal(t, 1, epoch, "no further rollover without a new tau_hard breach")
+}
+
+// epochFakeCompactor stands in for the EXISTING ContextCompactor in the
+// unit-level rollover pin (the loop reaches it through the
+// epochCompactor seam — the same Compact-result shape).
+type epochFakeCompactor struct {
+	summary string
+	called  bool
+}
+
+func (f *epochFakeCompactor) Compact(_ context.Context, messages []llm.ChatMessage) llm.CompactResult {
+	f.called = true
+	kept := messages
+	if len(kept) > 2 {
+		kept = kept[len(kept)-2:]
+	}
+	return llm.CompactResult{
+		Compacted:      true,
+		SummaryContent: f.summary,
+		TokensBefore:   90000,
+		TokensAfter:    500,
+		Messages:       kept,
+	}
+}
+
+// epochFakeSegmentStore satisfies llm.SegmentStore with an empty range.
+type epochFakeSegmentStore struct{}
+
+func (s *epochFakeSegmentStore) GetMessageIDRange(_ string, _, _ int64) ([]llm.SegmentMessage, error) {
+	return nil, nil
+}

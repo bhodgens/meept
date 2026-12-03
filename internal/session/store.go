@@ -153,6 +153,18 @@ type Store interface {
 	GetLeafMessageID(sessionID string) (int64, error)
 	SetLeafMessageID(sessionID string, messageID int64) error
 	GetMessagePath(sessionID string, leafID int64) ([]Message, error)
+	// GetMessageIDRange returns the persisted messages whose IDs fall in
+	// [fromID, toID] (inclusive), ordered by id ascending. Pure query.
+	// Context-engineering C6: the background progressive summarizer
+	// snapshots turn ranges as MESSAGE IDs (stable across concurrent
+	// appends) and re-reads the exact range when serializing its segment.
+	// No rows in range -> nil slice, nil error.
+	GetMessageIDRange(sessionID string, fromID, toID int64) ([]Message, error)
+	// GetPrefixBlocks returns the persisted prefix-block summary texts for
+	// a session (context-engineering 04-04): the summary of every
+	// entry_type='compaction' row, ordered chronologically (by id). No
+	// compaction rows -> nil slice, nil error.
+	GetPrefixBlocks(sessionID string) ([]string, error)
 	GetMessageBranches(sessionID string) ([]Branch, error)
 	NavigateToBranch(sessionID string, targetMessageID int64) (oldLeaf int64, err error)
 	GetTree(sessionID string) ([]TreeNode, error)

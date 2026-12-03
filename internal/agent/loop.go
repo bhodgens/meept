@@ -727,6 +727,10 @@ type CompactionAgentConfig struct {
 	// DecisionKeepBar is the score (0-4) an entry must reach to survive
 	// decision-model compaction (compaction.decision_keep_bar, default 2).
 	DecisionKeepBar int
+	// Progressive carries the [compaction.progressive] settings (C6,
+	// context-engineering 04-03): the loop-side trigger/apply/epoch lane.
+	// Zero value (Enabled false) = the lane is inert, byte-identical.
+	Progressive llm.ProgressiveConfig
 }
 
 // AppendOnlyPromptAgentConfig is the loop-side mirror of
@@ -847,12 +851,28 @@ type AgentLoop struct {
 	llm             llm.Chatter          // Interface for LLM operations (Client or ProviderManager)
 	llmClient       *llm.Client          // Concrete client for config access (may be nil if using ProviderManager)
 	contextFirewall *llm.ContextFirewall // Reference to the context firewall wrapper (nil if not enabled)
-	resolver        *llm.Resolver        // Model resolver for alias resolution
-	modelRef        string               // Model reference from agent spec (can be alias or direct ref)
-	spec            *AgentSpec           // Agent specification (for inference parameter overrides)
-	acpExecutor     *ACPExecutor         // external acp turn producer (dim 3A); nil = local loop only. guarded by mu
-	executor        *Executor
-	registry        ToolRegistry
+	// progressiveCompactor is the C6 background summarizer lane handle
+	// (context-engineering 04-03): constructed in NewAgentLoop when
+	// [compaction.progressive].enabled and a chatter is available; also
+	// attachable post-construction via SetProgressiveCompactor (daemon
+	// wiring). Nil = lane off, byte-identical legacy.
+	progressiveCompactor *llm.ProgressiveCompactor
+	// progState is the loop-side trigger/apply/epoch state (04-03 T1-T3).
+	// Owned by progMu; see loop_progressive.go for the algorithm (APEC
+	// order: apply, then tau_hard sync fallback, then tau_soft start).
+	progState progressiveTriggerState
+	progMu    sync.Mutex
+	// Unit-test injection seams for the epoch rollover (04-03): nil in
+	// production — the rollover reaches the firewall's EXISTING compactor
+	// and the wired session store. Set only by tests.
+	epochTestCompactor epochCompactor
+	epochTestLeaf      func(sessionID string) int64
+	resolver           *llm.Resolver // Model resolver for alias resolution
+	modelRef           string        // Model reference from agent spec (can be alias or direct ref)
+	spec               *AgentSpec    // Agent specification (for inference parameter overrides)
+	acpExecutor        *ACPExecutor  // external acp turn producer (dim 3A); nil = local loop only. guarded by mu
+	executor           *Executor
+	registry           ToolRegistry
 	// dynamic-tools (branch 03): per-conversation tool-exposure plans. The
 	// LLM payload is scoped to the plan's active set and grows append-only
 	// on promotion within an episode (the token saving). Owned by
@@ -1363,6 +1383,12 @@ type AgentLoop struct {
 	// GetMessages; never used for writes.
 	sessionReader sessionMessageReader
 
+	// prefixBlocks reader (context-engineering 04-04): the narrow store
+	// capability powering restore rehydration of persisted prefix blocks.
+	// Wired alongside sessionReader when the store implements
+	// GetPrefixBlocks; nil = restore without blocks (unchanged path).
+	prefixBlockReader prefixBlockReader
+
 	// restoreMessageLimit is session.restore_message_limit (0 = restore
 	// all). Consumed by conversationRestoreFn to tail-cap restored
 	// history.
@@ -1373,6 +1399,13 @@ type AgentLoop struct {
 	// receives a store implementing sessionMessageReader. Consumed by
 	// conversations.GetOrRestore on the turn path (RunOnceWithParts).
 	conversationRestoreFn func(id string) ([]llm.ChatMessage, error)
+
+	// restorePrefixBlocks hydrates the persisted prefix blocks for a
+	// conversation (context-engineering 04-04). Nil = no block reader
+	// wired: restore stays byte-identical to the pre-feature path. Called
+	// at GetOrRestore time, alongside conversationRestoreFn, BEFORE the
+	// first render so a restarted session keeps its compacted prefix.
+	restorePrefixBlocks func(id string) ([]string, error)
 
 	// Branch navigation (wired after construction)
 	branchManager branchManager
@@ -1638,6 +1671,15 @@ type branchManager interface {
 // and loop.go already imports internal/session.
 type sessionMessageReader interface {
 	GetMessages(sessionID string, offset, limit int) ([]session.Message, error)
+}
+
+// prefixBlockReader is the narrow structural interface for reading persisted
+// prefix blocks (context-engineering 04-04 restore rehydration). Satisfied
+// by session.Store (SQLiteStore + MemoryStore GetPrefixBlocks); asserted
+// OPTIONALLY at SetSessionStore time so readers without the capability
+// restore exactly as before (byte-identical no-blocks path).
+type prefixBlockReader interface {
+	GetPrefixBlocks(sessionID string) ([]string, error)
 }
 
 // MCPServerInfo describes a connected MCP server for system prompt context.
@@ -3815,6 +3857,55 @@ func NewAgentLoop(sessionID string, workingDir string, opts ...LoopOption) *Agen
 		loop.llm = firewall
 		loop.contextFirewall = firewall
 		loop.logger.Debug("ContextFirewall enabled for agent loop")
+
+		// Progressive lane (context-engineering 04-03, C6): construct the
+		// background summarizer when [compaction.progressive].enabled and
+		// arm the firewall demotion (the utilization-driven inline Compact
+		// trigger is owned by the lane from here). Opt-in: flag off leaves
+		// nothing constructed and the firewall trigger byte-identical.
+		if loop.config.Compaction.Progressive.Enabled && loop.llmClient != nil && loop.sessionStore != nil {
+			if segStore, ok := any(loop.sessionStore).(interface {
+				GetMessageIDRange(sessionID string, fromID, toID int64) ([]llm.SegmentMessage, error)
+			}); ok {
+				// Normalize zero numeric fields through the C6 shipped
+				// defaults (an enabled-but-unconfigured block still
+				// behaves sanely; explicit config values win).
+				progCfg := loop.config.Compaction.Progressive
+				def := llm.DefaultProgressiveConfig()
+				if progCfg.TauSoft <= 0 {
+					progCfg.TauSoft = def.TauSoft
+				}
+				if progCfg.TauHard <= 0 {
+					progCfg.TauHard = def.TauHard
+				}
+				if progCfg.SummaryCapTokens <= 0 {
+					progCfg.SummaryCapTokens = def.SummaryCapTokens
+				}
+				if progCfg.TailBudgetTokens <= 0 {
+					progCfg.TailBudgetTokens = def.TailBudgetTokens
+				}
+				if progCfg.PrefixSoftCapTokens <= 0 {
+					progCfg.PrefixSoftCapTokens = def.PrefixSoftCapTokens
+				}
+				if progCfg.MaxInflight <= 0 {
+					progCfg.MaxInflight = def.MaxInflight
+				}
+				loop.progressiveCompactor = llm.NewProgressiveCompactor(
+					progCfg,
+					progressiveStoreAdapter{store: segStore},
+					loop.llm,
+					loop.logger,
+				)
+				if loop.progressiveCompactor != nil {
+					firewall.SetProgressiveActive(true)
+					loop.logger.Info("progressive compaction lane enabled",
+						"tau_soft", loop.config.Compaction.Progressive.TauSoft,
+						"tau_hard", loop.config.Compaction.Progressive.TauHard,
+						"prefix_soft_cap_tokens", loop.config.Compaction.Progressive.PrefixSoftCapTokens,
+					)
+				}
+			}
+		}
 	}
 
 	// Multi-turn budget tracker is OPT-IN, like the hierarchical budget: it
@@ -3970,6 +4061,15 @@ func WithCompactionConfig(cfg config.CompactionConfig) LoopOption {
 			SpillEnabled:      cfg.SpillEnabled,
 			DecisionEnabled:   cfg.DecisionEnabled,
 			DecisionKeepBar:   cfg.DecisionKeepBar,
+			Progressive: llm.ProgressiveConfig{
+				Enabled:             cfg.Progressive.Enabled,
+				TauSoft:             cfg.Progressive.TauSoft,
+				TauHard:             cfg.Progressive.TauHard,
+				SummaryCapTokens:    cfg.Progressive.SummaryCapTokens,
+				TailBudgetTokens:    cfg.Progressive.TailBudgetTokens,
+				PrefixSoftCapTokens: cfg.Progressive.PrefixSoftCapTokens,
+				MaxInflight:         cfg.Progressive.MaxInflight,
+			},
 		}
 	}
 }
@@ -4096,6 +4196,15 @@ func (l *AgentLoop) SetCompactionConfig(cfg config.CompactionConfig) {
 		SpillEnabled:      cfg.SpillEnabled,
 		DecisionEnabled:   cfg.DecisionEnabled,
 		DecisionKeepBar:   cfg.DecisionKeepBar,
+		Progressive: llm.ProgressiveConfig{
+			Enabled:             cfg.Progressive.Enabled,
+			TauSoft:             cfg.Progressive.TauSoft,
+			TauHard:             cfg.Progressive.TauHard,
+			SummaryCapTokens:    cfg.Progressive.SummaryCapTokens,
+			TailBudgetTokens:    cfg.Progressive.TailBudgetTokens,
+			PrefixSoftCapTokens: cfg.Progressive.PrefixSoftCapTokens,
+			MaxInflight:         cfg.Progressive.MaxInflight,
+		},
 	}
 }
 
@@ -4570,6 +4679,22 @@ func (l *AgentLoop) RunOnceWithParts(ctx context.Context, userMessage string, pa
 	if restoreErr != nil {
 		// conv is a fresh conversation; the turn proceeds unaffected.
 		l.logRestoreFailure(conversationID, restoreErr)
+	}
+	// Prefix-block rehydration (context-engineering 04-04): AFTER restore,
+	// BEFORE any render — a restarted session keeps its compacted prefix.
+	// Best-effort: a block-read failure restores without blocks (never
+	// fails the turn); a reader not wired leaves this a no-op
+	// (byte-identical no-blocks path). Idempotent wrap: content already
+	// carrying the C5 markers is appended byte-identical (no double wrap).
+	if l.restorePrefixBlocks != nil {
+		if blocks, berr := l.restorePrefixBlocks(conversationID); berr != nil {
+			l.logger.Warn("conversation restore: prefix-block fetch failed; restoring without blocks",
+				"conversation", conversationID,
+				"error", berr,
+			)
+		} else {
+			conv.rehydratePrefixBlocks(blocks)
+		}
 	}
 
 	// Protect the conversation from LRU eviction while this turn is in-flight.
@@ -6404,6 +6529,16 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 		// windowed view only. Flag-off (Enabled false) never calls
 		// Decide — byte-identical.
 		l.maybeMaskObservations(&messages, frozenMode)
+
+		// Progressive trigger/apply/epoch tick (contract C6, leaf
+		// 04-03): APEC Algorithm 3 order — apply-if-READY first
+		// (TryCollect non-blocking, NEVER inside an LLM call), then the
+		// tau_hard synchronous fallback, then the tau_soft segment
+		// start. Runs BETWEEN iterations, before the dispatch; an apply
+		// intentionally forces one prefix break at the NEXT iteration
+		// (blocks append; tail shrinks from the front). Flag-off /
+		// nil-lane: returns immediately, byte-identical.
+		l.progressiveTick(ctx, conv, l.SessionID())
 
 		// Prefill retry (2026-09-24 8B prose-answer investigation): the
 		// unbacked-claims nudge stashes a prefill when the model declines
@@ -11782,6 +11917,12 @@ func (l *AgentLoop) ConfigSnapshot() []LoopOption {
 				l2.sessionReader = l.sessionReader
 				l2.conversationRestoreFn = l.conversationRestoreFn
 			}
+			// Prefix-block rehydration wiring (04-04): clones share the
+			// stateless block reader so a cloned session restores its
+			// persisted blocks too.
+			if l.restorePrefixBlocks != nil {
+				l2.restorePrefixBlocks = l.restorePrefixBlocks
+			}
 		},
 		func(l2 *AgentLoop) {
 			if l.branchManager != nil {
@@ -12001,6 +12142,13 @@ func (l *AgentLoop) SetSessionStore(store any, sessionCfg any) {
 			l.sessionReader = mr
 			l.conversationRestoreFn = l.buildConversationRestoreFn()
 		}
+		// Optional capability (04-04): stores exposing GetPrefixBlocks
+		// power restore rehydration of persisted prefix blocks. Absent =
+		// restore without blocks, byte-identical to the pre-feature path.
+		if pbr, ok := store.(prefixBlockReader); ok {
+			l.prefixBlockReader = pbr
+			l.restorePrefixBlocks = l.buildPrefixBlockRestoreFn()
+		}
 	}
 }
 
@@ -12119,6 +12267,23 @@ func (l *AgentLoop) buildConversationRestoreFn() func(id string) ([]llm.ChatMess
 			out = out[len(out)-limit:]
 		}
 		return out, nil
+	}
+}
+
+// buildPrefixBlockRestoreFn returns the block-rehydration half of the
+// restore path (context-engineering 04-04): a closure over the store's
+// GetPrefixBlocks read. The persisted compaction rows are NOT message rows
+// (the message filter in buildConversationRestoreFn correctly excludes
+// them), so the block TEXTS load through this separate reader and rehydrate
+// onto the conversation BEFORE the first render. Nil when no block reader
+// is wired (restore without blocks, byte-identical to the pre-feature path).
+func (l *AgentLoop) buildPrefixBlockRestoreFn() func(id string) ([]string, error) {
+	blocks := l.prefixBlockReader
+	if blocks == nil {
+		return nil
+	}
+	return func(id string) ([]string, error) {
+		return blocks.GetPrefixBlocks(id)
 	}
 }
 

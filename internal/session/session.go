@@ -1399,6 +1399,36 @@ func (s *MemoryStore) GetCompactionEntries(sessionID string) ([]CompactionEntry,
 	return entries, nil
 }
 
+// GetPrefixBlocks returns the persisted prefix-block summary texts for a
+// session (context-engineering 04-04): the CompactionContent.Summary of
+// every entry_type='compaction' message, in append order. Empty/whitespace
+// summaries are skipped; unparseable rows are skipped (never fail the
+// read). A session with no compaction rows returns a nil slice with a nil
+// error — byte-identical restore to the pre-feature path.
+func (s *MemoryStore) GetPrefixBlocks(sessionID string) ([]string, error) {
+	entries, err := s.GetCompactionEntries(sessionID)
+	if err != nil {
+		return nil, err
+	}
+
+	var blocks []string
+	for _, entry := range entries {
+		var content CompactionContent
+		if err := json.Unmarshal([]byte(entry.Content), &content); err != nil { //nolint:mutexio // unmarshal of in-memory entry.Content outside the lock
+			s.logger.Warn("failed to parse compaction content for prefix block (memory)",
+				"entry_id", entry.ID,
+				"error", err,
+			)
+			continue
+		}
+		if strings.TrimSpace(content.Summary) == "" {
+			continue
+		}
+		blocks = append(blocks, content.Summary)
+	}
+	return blocks, nil
+}
+
 // SaveToolCalls is not supported for MemoryStore (tool calls are only persisted in SQLite).
 func (s *MemoryStore) SaveToolCalls(messageID int64, toolCalls []ToolCall) error {
 	return nil

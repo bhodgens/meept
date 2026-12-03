@@ -1160,3 +1160,69 @@ func TestIntegration_CompactionLoggingOnFailure(t *testing.T) {
 		t.Error("expected 'compaction returned without compacting' debug log")
 	}
 }
+
+// ---------------------------------------------------------------------------
+// TestProgressiveDisablesInlineTrigger (context-engineering 04-03 T4 pin):
+// when the progressive lane is active (SetProgressiveActive(true)), the
+// utilization-driven inline Compact trigger in processMessages is DISABLED
+// — Compact stays reachable only via the overflow strategies and the
+// explicit API. Flag-off (the setter never called) restores the legacy
+// trigger byte-identically: same setup compacts at the same ratio.
+// ---------------------------------------------------------------------------
+func TestProgressiveDisablesInlineTrigger(t *testing.T) {
+	model := &ModelConfig{ContextLimit: 1000}
+	cfg := ContextFirewallConfig{
+		Enabled:                true,
+		DropContextOnHardLimit: true,
+		HardLimit:              0.90,
+		WrapUpThreshold:        0.50,
+	}
+	msgs := makeIntegrationMessages(10) // ~1800 tokens of a 1000-token window
+
+	// DEMOTED: compactor wired at the same 0.60 ratio, utilization far
+	// above it — but the inline trigger must not fire.
+	inner := &stubChatter{resp: &Response{Content: "ok"}}
+	mock := &compactorMockChatter{response: &Response{Content: summaryResponse}}
+	f := NewContextFirewall(inner, model, cfg, nil, nil, &HeuristicTokenizer{})
+	compactor := NewContextCompactor(
+		CompactorConfig{KeepRecentTokens: 600, TrackFileOps: true, TimeoutSeconds: 1},
+		mock,
+		&HeuristicTokenizer{},
+		nil,
+	)
+	f.SetCompactor(compactor, 0.60)
+	f.SetProgressiveActive(true)
+
+	if _, err := f.Chat(context.Background(), msgs); err != nil {
+		t.Fatalf("demoted Chat: unexpected error: %v", err)
+	}
+	if mock.called {
+		t.Fatal("progressive-active firewall invoked the compactor: the utilization-driven inline trigger must be demoted")
+	}
+	if stats := f.Stats(); stats.CompactionEvents != 0 {
+		t.Fatalf("progressive-active firewall recorded %d compaction events, want 0", stats.CompactionEvents)
+	}
+
+	// FLAG-OFF TWIN: identical setup, setter never called — the legacy
+	// trigger fires and compacts (byte-identical restoration).
+	inner2 := &stubChatter{resp: &Response{Content: "ok"}}
+	mock2 := &compactorMockChatter{response: &Response{Content: summaryResponse}}
+	f2 := NewContextFirewall(inner2, model, cfg, nil, nil, &HeuristicTokenizer{})
+	compactor2 := NewContextCompactor(
+		CompactorConfig{KeepRecentTokens: 600, TrackFileOps: true, TimeoutSeconds: 1},
+		mock2,
+		&HeuristicTokenizer{},
+		nil,
+	)
+	f2.SetCompactor(compactor2, 0.60)
+
+	if _, err := f2.Chat(context.Background(), msgs); err != nil {
+		t.Fatalf("flag-off Chat: unexpected error: %v", err)
+	}
+	if !mock2.called {
+		t.Fatal("flag-off firewall never invoked the compactor: the legacy utilization trigger must stay active")
+	}
+	if stats := f2.Stats(); stats.CompactionEvents == 0 {
+		t.Fatal("flag-off firewall recorded zero compaction events: legacy trigger drifted")
+	}
+}
