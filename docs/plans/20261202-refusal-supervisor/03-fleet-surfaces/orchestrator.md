@@ -150,10 +150,22 @@ dated addenda.
 
 ## Open Questions
 
-- D4: result-check authored ADVISORY-BESIDE the verification chain.
-  Owner merge ruling re-scopes 03 via addendum before its dispatch.
+None — D4 RESOLVED by amendment A1 (2026-12-02): result-check stays
+ADVISORY-BESIDE the frozen verification chain (the recommended option).
+Promotion to a gating role requires a future amendment with
+judge-divergence data. 03/03 dispatches as authored.
 
 ## Notes
 
 - Flutter work follows docs/workflows/flutter_gui.md parity process;
   TUI follows docs/workflows/tui.md.
+
+## Amendment A1 (2026-12-02, owner rulings D1-D4 — pre-dispatch, no leaf frozen)
+
+- D2: the models.json5 `supervisor_model` slot is the canonical judge
+  slot; 01's doctor check resolves and NAMES `supervisor_model` (empty
+  = classifier lane, and the doctor line says so).
+- D1: per-agent `supervisor_retry_budget` frontmatter joins the
+  precedence table in 01 (spec > global default 1); 03/03's result-check
+  budget stays independent of it.
+- D4: advisory-beside confirmed; 03/03 unchanged in scope.

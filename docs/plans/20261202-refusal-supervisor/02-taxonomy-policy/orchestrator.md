@@ -41,7 +41,7 @@ C-RS3 (policy table), C-RS5 (event payload key + disclosure shapes).
 |---|----------|------|-------------|-------------|-------------|
 | 00T | 00T-gate-tests.md | leaf (test gate) | 01 REVIEWED (config) | 50K | B |
 | 01 | 01-policy-table.md | leaf | 01/03 (verdict accessors) | 65K | B (file-disjoint from 02) |
-| 02 | 02-actions-observability.md | leaf | 01 REVIEWED; hot-file solo | 80K | B-seq (after 01) |
+| 02 | 02-actions-observability.md | leaf | 01 REVIEWED; hot-file solo | 85K (A1: + sanitize executor T6) | B-seq (after 01) |
 
 ## Dispatch Protocol
 
@@ -93,7 +93,7 @@ with err reserved for internal faults (fail-safe: log + disclose).
 | Req | Source | Plan element | Verified by |
 |-----|--------|-------------|-------------|
 | R2 | taxonomy distinguishes boundaries vs safety limits | 01 table + C-RS2 definitions | 00T category rows |
-| R3 | action variety, individually opt-in; D3 excluded | 01 table + C-RS1 Actions | 00T policy matrix |
+| R3 | action variety, individually opt-in; sanitize_retry SHIPS per A1/D3 (dedicated SanitizeModel, sanitize_target fallback|same, budget-consuming) | 01 table + C-RS1 fields + 02/02 executor | 02/00T policy matrix + sanitize rows; 04 S8 |
 | R5/C-RS5 | observability on existing topic | 02 event + disclosure | 00T payload rows |
 | R1 | soft-decline produces a governed, visible outcome | 02 disclose executor | 00T disclose row |
 
@@ -134,7 +134,8 @@ Test leaf: 00T-gate-tests.md — dispatched in Phase 0.
 | F3 | disclose executor: suffix exact, reply otherwise unchanged | 02 T1 | 00T T3 | 04 disclose | PENDING |
 | F4 | one_hop delegates: single hop consumed, epoch bumped, event payload key | 02 T2-T4 | 00T T4 | 04 one-hop | PENDING |
 | F5 | surface executor: reply unchanged, category logged | 02 T5 | 00T T5 | n/a (no-op) | PENDING |
-| F6 | default config ["disclose"] cannot reach one_hop/surface executors | 01 T3 | 00T T6 | 04 default-only | PENDING |
+| F6 | actions: disclose default, one_hop reuse, surface, sanitize_retry (A1/D3); additive event key | 02 T1-T6 | 00T T3-T7 | 04 action matrix + S8 | PENDING |
+| F7 | default config ["disclose"] cannot reach one_hop/surface/sanitize executors | 01 T3 | 00T T6 | 04 default-only | PENDING |
 
 Delta log: (empty — entries added at branch review).
 
@@ -153,3 +154,17 @@ dated addenda.
 - one_hop delegation needs the refusalOverrideApplier seam already
   wired by handleRefusal — verify the applier is non-nil in the
   supervisor path or degrade to disclose with a Warn (fail-open).
+
+## Amendment A1 (2026-12-02, owner rulings D1-D4 — pre-dispatch, no leaf frozen)
+
+- D3: sanitize_retry SHIPS (partial_boundary-only). Dedicated
+  `sanitize_model` REQUIRED when configured (config error otherwise);
+  `sanitize_target`: "fallback" (default — sanitized work re-dispatches
+  to the refusal-fallback model chain) | "same" (same serving model).
+  Consumes the supervisor retry budget (D1). 01 gains the sanitize
+  gate rows (T7) + a sanitize executor leaf task (02 T6); the default
+  clamp extends to sanitize (01 T3). Not-sanitizable => disclose + Warn.
+- D1: retry budget per-agent configurable, default 1 (fields in 01/01,
+  counter in 01/03).
+- D2: models.json5 `supervisor_model` slot lands beside refusal_model
+  (01/01); empty = classifier lane; 03/01 doctor names this slot.

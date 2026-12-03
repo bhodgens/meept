@@ -57,8 +57,10 @@ Three seams, all additive to existing plumbing:
    early-exit ordering (refusal > quota > overflow > empty,
    internal/llm/AGENTS.md) is untouched. Verdict categories map through a
    policy table to actions (`disclose` default-only, `one_hop` reuses
-   handleRefusal, `surface` = today's give-up, `sanitize_retry`
-   OWNER-GATED D3). A soft-refusal retry resets the live-stream preview
+   handleRefusal, `surface` = today's give-up, `sanitize_retry` per
+   amendment A1: a dedicated sanitizer model strips the flagged content
+   class; the sanitized work re-dispatches to the refusal fallback model
+   chain by default, or the same serving model per config). A soft-refusal retry resets the live-stream preview
    via the existing `streamAttemptEpoch` machinery
    (internal/agent/loop_refusal.go:345).
 3. **Fleet + surfaces** (branch 03): per-employee `supervisor_model`
@@ -82,15 +84,22 @@ CONTRACT_FROZEN — Pitfall 21).
 
 ```go
 // internal/config — additive. Zero values = feature off, byte-identical.
+// AMENDED by A1 (owner rulings D1-D4, 2026-12-02).
 type RefusalSupervisorConfig struct {
-    Enabled   bool     // json "enabled", default false
-    Model     string   // json "model"; "" = classifier_model alias lane (D2)
-    TimeoutMs int      // json "timeout_ms", default 1500; fail-open budget
-    Actions   []string // json "actions"; default ["disclose"]; unknown value = config error at load
+    Enabled       bool     // json "enabled", default false
+    Model         string   // json "model"; "" = classifier_model alias lane (D2: independent slot EXISTS, defaults to classifier)
+    TimeoutMs     int      // json "timeout_ms", default 1500; fail-open budget
+    RetryBudget   int      // json "retry_budget", default 1; per-agent overridable (D1)
+    Actions       []string // json "actions"; default ["disclose"]; unknown value = config error at load; now includes "sanitize_retry" (D3)
+    SanitizeModel string   // json "sanitize_model"; REQUIRED when sanitize_retry in Actions (dedicated model, D3); empty + sanitize configured = config error
+    SanitizeTarget string  // json "sanitize_target", default "fallback"; "fallback" = re-dispatch sanitized work to the refusal-fallback model chain, "same" = retry the same serving model (D3)
 }
+// models.json5 gains slot: SupervisorModel string `json:"supervisor_model"` beside refusal_model (config.go:603 region); "" = classifier lane (D2).
 // AgentSpec gains:
-SupervisorModel string `json:"supervisor_model,omitempty" yaml:"supervisor_model,omitempty"`
-// Precedence: AgentSpec.SupervisorModel > global RefusalSupervisorConfig.Model > "" (supervisor off for this agent).
+SupervisorModel      string `json:"supervisor_model,omitempty" yaml:"supervisor_model,omitempty"`
+SupervisorRetryBudget int   `json:"supervisor_retry_budget,omitempty" yaml:"supervisor_retry_budget,omitempty"` // 0 = inherit global RetryBudget (D1)
+// Precedence: AgentSpec.SupervisorModel > models.json5 supervisor_model > classifier lane.
+// Retry budget precedence: AgentSpec.SupervisorRetryBudget > global RetryBudget (default 1) (D1).
 // Mirrors spec.RefusalModel > models.json5 refusal_model > off (internal/agent/spec.go:138).
 ```
 // Owner: 01/01. Consumers: 01/02, 01/03, 02/01, 02/02, 03/01, 04/*.
@@ -112,12 +121,18 @@ type SupervisorVerdict struct {
 ```
 category -> allowed actions (each individually opt-in via C-RS1 Actions):
   soft_decline     -> disclose | one_hop | surface
-  partial_boundary -> disclose | surface
+  partial_boundary -> disclose | sanitize_retry | surface   // sanitize added by A1/D3
   policy_redirect  -> disclose | surface
   provider_signal  -> one_hop (delegates to existing handleRefusal policy)
   not_refusal      -> no action (turn completes byte-identically)
 Default Actions=["disclose"]: every category degrades to disclose or surface.
-sanitize_retry (D3): NOT in the shipped table; deferred (owner-open).
+sanitize_retry (A1/D3, SHIPPED): partial_boundary ONLY. The dedicated
+SanitizeModel strips the flagged content class from the user prompt;
+the sanitized work re-dispatches to the refusal-fallback model chain
+(SanitizeTarget "fallback", default) or the same serving model
+("same"). Not-sanitizable signal => degrade to disclose + Warn
+(fail-open). Consumes the supervisor retry budget (D1). Requires
+sanitize_model configured or the config load errors.
 ```
 // Owner: 02/01. Consumers: 02/02, 04/*.
 
@@ -369,7 +384,7 @@ update the LESSER artifact; test deletion needs written rationale.
 | F3 | judge lane: timeout fail-open, posture-cleared, budget 1/turn | 01/02 | 01/00T | 04 timeout + posture | PENDING |
 | F4 | post-completion hook + prefilter, epoch replace on retry | 01/03 | 01/00T | 04 soft-decline | PENDING |
 | F5 | verdict categories + policy table | 02/01 | 02/00T | 04 taxonomy | PENDING |
-| F6 | actions: disclose default, one_hop reuse, surface; additive event key | 02/02 | 02/00T | 04 action matrix | PENDING |
+| F6 | actions: disclose default, one_hop reuse, surface, sanitize_retry (A1); additive event key | 02/02 | 02/00T | 04 action matrix | PENDING |
 | F7 | per-employee supervisor_model precedence + doctor check | 03/01 | 03/00T | 04 per-employee case | PENDING |
 | F8 | TUI + Flutter supervisor status parity | 03/02 | 03/00T | 04 surface case | PENDING |
 | F9 | advisory result-check after frozen filter chain | 03/03 | 03/00T | n/a (advisory log asserted in unit) | PENDING |
@@ -387,21 +402,28 @@ CONTRACT_FROZEN pattern.
 
 ## Open Questions
 
-- **D1 (retry budget):** does a soft-refusal retry extend
-  `maxRefusalFallbackHops` (loop_refusal.go:31, now 2) or run its own
-  supervisor budget (default 1/turn)? 01/03 briefs assume a SEPARATE
-  budget; if the owner merges them, the addendum re-pins.
-- **D2 (default judge model):** classifier_model alias reuse vs a
-  dedicated models.json5 `supervisor_model` slot. C-RS1 Model="" makes
-  either answer additive; leaf 00 Q-J4 recommends. 03/01 doctor check
-  names whichever slot D2 lands.
-- **D3 (sanitize_retry):** excluded from the shipped C-RS3 table
-  (mutates the re-sent prompt; policy implications). A future amendment
-  may add it as a fourth action.
-- **D4 (result-check merge):** does Phase 3 result-checking merge into
-  adversarial verification instead of running beside it? 03/03 is
-  authored advisory-beside; if the owner merges, 03/03 re-scopes to a
-  verification-pipeline extension leaf.
+RESOLVED by owner rulings D1-D4 (2026-12-02), applied as amendment A1
+to C-RS1/C-RS3 and the affected leaves — no open questions remain.
+
+- **D1 RESOLVED (A1):** retry budget is per-agent CONFIGURABLE, default
+  1. Global `refusal_supervisor.retry_budget` (default 1) + per-agent
+  AGENT.md `supervisor_retry_budget` (0/absent = inherit global).
+  Separate from `maxRefusalFallbackHops` (provider-signal budget stays
+  untouched). 01/01 owns the fields; 01/03 owns the counter.
+- **D2 RESOLVED (A1):** judge model is independently configurable via
+  the models.json5 `supervisor_model` slot (beside `refusal_model`,
+  config.go:603 region) + per-agent `supervisor_model` frontmatter;
+  EMPTY = the classifier_model alias lane. 01/01 owns the slot; 03/01
+  doctor check names `supervisor_model`.
+- **D3 RESOLVED (A1):** sanitize_retry SHIPS. partial_boundary-only
+  action. Dedicated `sanitize_model` (REQUIRED when sanitize configured
+  — config error otherwise, never a silent default). `sanitize_target`:
+  "fallback" (default — sanitized work re-dispatches to the
+  refusal-fallback model chain) | "same" (retry the same serving
+  model). Not-sanitizable => disclose + Warn. Consumes the D1 budget.
+- **D4 RESOLVED (A1):** result-check stays ADVISORY-BESIDE the frozen
+  verification chain (the recommended option). Promotion to a gating
+  role requires a future amendment with judge-divergence data.
 
 ## Notes
 
