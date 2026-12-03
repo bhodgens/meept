@@ -182,11 +182,21 @@ func TestRuntimeManager_StopAll_RespectsAutoStop(t *testing.T) {
 
 	mgr := llm.NewRuntimeManager(slog.Default())
 
+	// Each provider gets a pinned, DISTINCT explicit EndpointKey, so the two
+	// runtimes can never merge into one shared endpointProcess regardless of
+	// how key derivation evolves: each provider's own auto_stop_on_exit
+	// unambiguously governs its own process and PID file. Registration runs
+	// through an explicit ordered slice — no map iteration order (Go
+	// randomizes it) may influence which provider "wins" anything (issue #213).
+	pidDir := t.TempDir()
+	pidFile1 := filepath.Join(pidDir, "autostop.pid")
+	pidFile2 := filepath.Join(pidDir, "noautostop.pid")
+
 	// Provider with AutoStop=true
-	pidFile1 := filepath.Join(t.TempDir(), "autostop.pid")
 	cfg1 := &llm.RuntimeConfig{
 		Type:            llm.RuntimeLlamaCpp,
 		ModelPath:       createTempModelFile(t),
+		EndpointKey:     "llama-cpp:127.0.0.1:7791",
 		PIDFile:         pidFile1,
 		AutoStart:       true,
 		AutoStop:        true,
@@ -199,10 +209,10 @@ func TestRuntimeManager_StopAll_RespectsAutoStop(t *testing.T) {
 	}
 
 	// Provider with AutoStop=false
-	pidFile2 := filepath.Join(t.TempDir(), "noautostop.pid")
 	cfg2 := &llm.RuntimeConfig{
 		Type:            llm.RuntimeMLX,
 		ModelPath:       createTempModelFile(t),
+		EndpointKey:     "mlx:127.0.0.1:7792",
 		PIDFile:         pidFile2,
 		AutoStart:       true,
 		AutoStop:        false,
@@ -214,8 +224,36 @@ func TestRuntimeManager_StopAll_RespectsAutoStop(t *testing.T) {
 		HealthThreshold: 1,
 	}
 
-	_ = mgr.RegisterConfig("stop-me", cfg1, server.URL) // fixture setup
-	_ = mgr.RegisterConfig("keep-me", cfg2, server.URL) // fixture setup
+	// Explicit registration order; errors are surfaced, not discarded — a
+	// silently failed registration would otherwise show up as the
+	// "PID file should still exist" assertion below (issue #213).
+	for _, reg := range []struct {
+		id  string
+		cfg *llm.RuntimeConfig
+	}{
+		{"stop-me", cfg1},
+		{"keep-me", cfg2},
+	} {
+		if err := mgr.RegisterConfig(reg.id, reg.cfg, server.URL); err != nil {
+			t.Fatalf("RegisterConfig(%s): %v", reg.id, err)
+		}
+	}
+
+	// Fixture guard: the manager must see two distinct endpoints. If the two
+	// providers ever collapsed onto one shared endpoint, one pid_file would be
+	// adopted-and-dropped and the assertions below would be order-dependent —
+	// fail loudly here instead.
+	s1, ok := mgr.StatusForProvider("stop-me")
+	if !ok {
+		t.Fatal("stop-me not registered")
+	}
+	s2, ok := mgr.StatusForProvider("keep-me")
+	if !ok {
+		t.Fatal("keep-me not registered")
+	}
+	if s1.ProcessGroup == s2.ProcessGroup {
+		t.Fatalf("fixture error: providers share endpoint %q (issue #213 adoption path)", s1.ProcessGroup)
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -224,6 +262,35 @@ func TestRuntimeManager_StopAll_RespectsAutoStop(t *testing.T) {
 		t.Fatalf("StartAll error: %v", err)
 	}
 
+	// Snapshot each endpoint's owner PID and confirm both actually spawned:
+	// a missing pre-Stop file means "never started", which is a different
+	// failure than "StopAll ignored auto_stop_on_exit". Query the manager
+	// for the processes it actually adopted (issue #213).
+	ps1, _ := mgr.StatusForProvider("stop-me")
+	ps2, _ := mgr.StatusForProvider("keep-me")
+	pid1 := ps1.PID
+	pid2 := ps2.PID
+	if pid1 == 0 || pid2 == 0 {
+		t.Fatalf("expected both runtimes running after StartAll, got stop-me pid=%d keep-me pid=%d", pid1, pid2)
+	}
+	for _, pf := range []string{pidFile1, pidFile2} {
+		if _, err := os.Stat(pf); err != nil {
+			t.Fatalf("expected PID file %s after StartAll: %v", pf, err)
+		}
+	}
+
+	// Teardown: the auto_stop_on_exit=false runtime intentionally survives
+	// StopAll; reap it through the manager (synchronous kill + pid-file
+	// cleanup) so no leftover sleep process or lock file races the
+	// t.TempDir removal at test end.
+	t.Cleanup(func() {
+		cleanCtx, cleanCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cleanCancel()
+		_ = mgr.StopProvider(cleanCtx, "keep-me") // teardown best-effort
+		killIfAlive(pid2)
+		killIfAlive(pid1)
+	})
+
 	stopCtx, stopCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer stopCancel()
 
@@ -231,18 +298,41 @@ func TestRuntimeManager_StopAll_RespectsAutoStop(t *testing.T) {
 		t.Fatalf("StopAll error: %v", err)
 	}
 
-	// autostop PID file should be removed
+	// autostop endpoint: its runtime must be dead and its PID file removed
+	if pid1 > 0 && syscall.Kill(pid1, 0) == nil {
+		t.Errorf("stop-me runtime pid %d still alive after StopAll despite auto_stop_on_exit=true", pid1)
+	}
 	if _, err := os.Stat(pidFile1); !os.IsNotExist(err) {
 		t.Error("autostop PID file should be removed")
 	}
 
-	// noautostop PID file should still exist
+	// noautostop endpoint: its runtime must still be alive (the owner's
+	// auto_stop_on_exit=false is honored — not just the file left behind by
+	// accident, the process must not have been touched) and its PID file
+	// must still exist.
+	if pid2 > 0 && syscall.Kill(pid2, 0) != nil {
+		t.Errorf("keep-me runtime pid %d was stopped by StopAll despite auto_stop_on_exit=false", pid2)
+	}
 	if _, err := os.Stat(pidFile2); os.IsNotExist(err) {
 		t.Error("noautostop PID file should still exist")
 	}
+}
 
-	// Clean up leftover process
-	_ = mgr.StopProvider(stopCtx, "keep-me") // teardown best-effort
+// killIfAlive best-effort SIGTERMs a runtime pid the test spawned directly
+// (SIGTERM to the group when the pid leads one, mirroring
+// killProcessGroupPID); a gone pid is not an error.
+func killIfAlive(pid int) {
+	if pid <= 0 {
+		return
+	}
+	if syscall.Kill(pid, 0) != nil {
+		return
+	}
+	if pgid, err := syscall.Getpgid(pid); err == nil && pgid == pid {
+		_ = syscall.Kill(-pgid, syscall.SIGTERM)
+		return
+	}
+	_ = syscall.Kill(pid, syscall.SIGTERM)
 }
 
 func TestRuntimeManager_StartStopProvider(t *testing.T) {
