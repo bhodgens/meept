@@ -66,6 +66,7 @@ Package agent provides the agent loop and related components.
 - [func ChatTurnIDFromContext\(ctx context.Context\) string](<#ChatTurnIDFromContext>)
 - [func ClearPerOperationBackoffOverrideForTest\(key string\)](<#ClearPerOperationBackoffOverrideForTest>)
 - [func ComposeSessionFence\(base \*security.PermissionChecker, factory func\(rootPath string, noFence bool, sessionID string\) security.FenceStage, rootPath string, noFence bool, sessionID string, res \*groups.Resolved\) \*security.PermissionChecker](<#ComposeSessionFence>)
+- [func ContextWithDelegateBudget\(ctx context.Context, b \*DelegateBudget\) context.Context](<#ContextWithDelegateBudget>)
 - [func ContextWithToolRegistry\(ctx context.Context, reg ToolRegistry\) context.Context](<#ContextWithToolRegistry>)
 - [func ContinuationDescription\(desc string, k, n int\) string](<#ContinuationDescription>)
 - [func CosineSimilarity\(a, b \[\]float64\) float64](<#CosineSimilarity>)
@@ -718,6 +719,8 @@ Package agent provides the agent loop and related components.
   - [func \(t \*CountTracesTool\) Invoke\(ctx context.Context, args map\[string\]any\) \(map\[string\]any, error\)](<#CountTracesTool.Invoke>)
 - [type CritiqueInputSources](<#CritiqueInputSources>)
 - [type Decision](<#Decision>)
+- [type DelegateBudget](<#DelegateBudget>)
+  - [func DelegateBudgetFromContext\(ctx context.Context\) \*DelegateBudget](<#DelegateBudgetFromContext>)
 - [type DelegateManager](<#DelegateManager>)
   - [func NewDelegateManager\(reg \*AgentRegistry, publisher func\(string, any\), cancelHook func\(string\) error\) \*DelegateManager](<#NewDelegateManager>)
   - [func \(m \*DelegateManager\) AllChildren\(\) \[\]ChildRecord](<#DelegateManager.AllChildren>)
@@ -730,6 +733,7 @@ Package agent provides the agent loop and related components.
   - [func \(m \*DelegateManager\) ResumeInFlightDescriptors\(ctx context.Context, parentSessionID string\) \(resumed \[\]string, failed \[\]string\)](<#DelegateManager.ResumeInFlightDescriptors>)
   - [func \(m \*DelegateManager\) Session\(childID string\) \(\*acp.Session, bool\)](<#DelegateManager.Session>)
   - [func \(m \*DelegateManager\) SetACPManager\(acpMgr \*acp.Manager\)](<#DelegateManager.SetACPManager>)
+  - [func \(m \*DelegateManager\) SetAbortReasonReader\(f func\(workerID string\) \(string, bool\)\)](<#DelegateManager.SetAbortReasonReader>)
   - [func \(m \*DelegateManager\) SetDescriptorFactory\(f func\(ChildRecord\) ChildDescriptor\)](<#DelegateManager.SetDescriptorFactory>)
   - [func \(m \*DelegateManager\) SetForkSeed\(f func\(\*Conversation\) \[\]llm.ChatMessage\)](<#DelegateManager.SetForkSeed>)
   - [func \(m \*DelegateManager\) SetForkSeedWriter\(f func\(agentID, conversationID string, seed \[\]llm.ChatMessage\)\)](<#DelegateManager.SetForkSeedWriter>)
@@ -2022,12 +2026,17 @@ Package agent provides the agent loop and related components.
   - [func \(w \*Watchdog\) Alerts\(\) \<\-chan WatchdogAlert](<#Watchdog.Alerts>)
   - [func \(w \*Watchdog\) CaptureReport\(workerID, partialResult string\) \*ReportCapture](<#Watchdog.CaptureReport>)
   - [func \(w \*Watchdog\) GetWorkerState\(workerID string\) \(\*WorkerState, bool\)](<#Watchdog.GetWorkerState>)
+  - [func \(w \*Watchdog\) LastAbortReason\(workerID string\) \(string, bool\)](<#Watchdog.LastAbortReason>)
+  - [func \(w \*Watchdog\) NoteLLMProgress\(workerID string\)](<#Watchdog.NoteLLMProgress>)
+  - [func \(w \*Watchdog\) NoteToolBatch\(workerID string, n int\)](<#Watchdog.NoteToolBatch>)
   - [func \(w \*Watchdog\) RegisterWorker\(workerID, taskID, stepID string, cancelFunc context.CancelFunc\)](<#Watchdog.RegisterWorker>)
   - [func \(w \*Watchdog\) Reports\(\) \<\-chan ReportCapture](<#Watchdog.Reports>)
+  - [func \(w \*Watchdog\) SetWorkerBudget\(workerID string, stall time.Duration, toolBudget int\)](<#Watchdog.SetWorkerBudget>)
   - [func \(w \*Watchdog\) Start\(ctx context.Context\)](<#Watchdog.Start>)
   - [func \(w \*Watchdog\) Stop\(\)](<#Watchdog.Stop>)
   - [func \(w \*Watchdog\) UnregisterWorker\(workerID string\)](<#Watchdog.UnregisterWorker>)
   - [func \(w \*Watchdog\) UpdateHeartbeat\(workerID string, iteration int, stage WorkerStage\)](<#Watchdog.UpdateHeartbeat>)
+  - [func \(w \*Watchdog\) WorkerProgress\(stepID string\) \(toolCalls int, budgetAlerted bool, ok bool\)](<#Watchdog.WorkerProgress>)
 - [type WatchdogAlert](<#WatchdogAlert>)
 - [type WatchdogAlertType](<#WatchdogAlertType>)
 - [type Worker](<#Worker>)
@@ -3003,6 +3012,13 @@ ClearPerOperationBackoffOverrideForTest removes the per\-operation backoff overr
 	func ComposeSessionFence(base *security.PermissionChecker, factory func(rootPath string, noFence bool, sessionID string) security.FenceStage, rootPath string, noFence bool, sessionID string, res *groups.Resolved) *security.PermissionChecker
 
 ComposeSessionFence is the exported daemon\-side arm point of composeLoopFence \(issue \#137\): the step\-job lane \(AgentJobProcessor\) arms the per\-task worktree jail on its task\-scoped loops here, because the session\-loop seam \(dispatcher/handler\) never runs for queued step jobs. Same semantics as composeLoopFence: the session jail is the resolved step working dir, the group fs\_roots stay additive, a nil factory or empty root leaves the base checker untouched \(byte\- identical legacy posture\). sessionID \(\#137 follow\-on\) arms the per\-session scratch root inside the jail \(empty/invalid = none\).
+
+<a name="ContextWithDelegateBudget"></a>
+## func ContextWithDelegateBudget
+
+	func ContextWithDelegateBudget(ctx context.Context, b *DelegateBudget) context.Context
+
+ContextWithDelegateBudget stamps the child run ctx with its budget.
 
 <a name="ContextWithToolRegistry"></a>
 ## func ContextWithToolRegistry
@@ -7582,6 +7598,12 @@ ChildDescriptor is a durable description of a child that leaf 06 persists for co
 	    // resume replays the parent-context seed instead of only the brief.
 	    // Empty for spawn-mode children and for v1 descriptors.
 	    SeedMessages []llm.ChatMessage `json:"seed_messages,omitempty"`
+	
+	    // Budget carries the spawn request's execution budget (v2-additive
+	    // field, 2026-12-02 stall watchdog): a cold resume re-arms the same
+	    // per-child stall window + tool-call guard. Absent (pre-feature
+	    // descriptors) = nil = daemon defaults, byte-identical resume.
+	    Budget *DelegateBudget `json:"budget,omitempty"`
 	}
 
 <a name="UnmarshalChildDescriptor"></a>
@@ -7643,6 +7665,15 @@ ChildRecord is the per\-session registry entry for a delegated child.
 	    // refused beyond maxDelegateDepth. Recorded for observability; the
 	    // cap itself is enforced at Spawn (delegateDepthKey).
 	    Depth int
+	    // Budget is the effective per-child execution budget (nil = daemon
+	    // defaults only). Carried for delegate.status observability (the
+	    // orchestrator's ~1.5x steer heuristic reads WallMinutes; the tool
+	    // budget sizes the runaway guard).
+	    Budget *DelegateBudget
+	    // AbortReason is set at settle time when the watchdog cancelled the
+	    // child ("llm_stalled", "tool_stalled", "budget_exceeded"); empty
+	    // otherwise. Drives StopReasonStalled / StopReasonBudget classification.
+	    AbortReason string
 	    // StopReason is classified at SETTLE time, where the typed child error
 	    // (e.g. *llm.RefusalError) is still in scope — never by string-matching
 	    // the stored Err text. Empty for unsettled/terminal-free states; see
@@ -8772,6 +8803,39 @@ Decision captures a notable design or tooling choice the step made.
 	    Rationale string `json:"rationale"`
 	}
 
+<a name="DelegateBudget"></a>
+## type DelegateBudget
+
+DelegateBudget is the per\-child execution budget stamped at spawn \(2026\-12\-02 timing\-efficiency work; plan\-tree canon C1\-Budgets\). It arms the dispatch\-layer stall watchdog and the runaway tool\-call guard for THIS child only — every non\-delegate loop keeps the legacy watchdog posture. Zero/negative fields disable their lane for the child.
+
+Rationale \(measured on 10 plan\-implementation campaigns\): 36% of child wall sat in silent provider stalls over 1h that no timeout ended, and one leaf looped 16h / 3251 terminal calls. Progress\-based aborts kill the hang without killing live work.
+
+	type DelegateBudget struct {
+	    // StallSeconds is the no-progress window on an OPEN LLM call (the
+	    // clock re-arms on every streamed delta). 0 = manager default
+	    // (daemon-configured, 1800s); negative = lane disabled for this child.
+	    StallSeconds int `json:"stall_seconds,omitempty"`
+	    // ToolCallBudget is the expected terminal/exec call count. Past it the
+	    // watchdog fires ONE observation alert; at 2x it cancels the child with
+	    // stop_reason "budget_exceeded". 0 = disabled.
+	    ToolCallBudget int `json:"tool_calls,omitempty"`
+	    // WallMinutes is the expected p50 finish time. OBSERVABILITY ONLY —
+	    // recorded on the child row for the orchestrator's ~1.5x steer
+	    // heuristic; nothing cancels on wall duration.
+	    WallMinutes int `json:"wall_minutes,omitempty"`
+	    // Thinking is the reasoning tier directive: "low" = mechanical leaf
+	    // (arm a low-effort per-turn reasoning override for the child),
+	    // "none" = explicit disable, "" / "full" = no override (inherit).
+	    Thinking string `json:"thinking,omitempty"`
+	}
+
+<a name="DelegateBudgetFromContext"></a>
+### func DelegateBudgetFromContext
+
+	func DelegateBudgetFromContext(ctx context.Context) *DelegateBudget
+
+DelegateBudgetFromContext returns the stamped budget \(nil when absent\).
+
 <a name="DelegateManager"></a>
 ## type DelegateManager
 
@@ -8867,6 +8931,13 @@ Session returns the live ACP session recorded for an acp\-mode child, if any. It
 
 SetACPManager injects the acp.Manager used for Mode=="acp" delegation children. A nil/absent ACP manager makes an acp child settle with "acp provider not wired".
 
+<a name="DelegateManager.SetAbortReasonReader"></a>
+### func \(\*DelegateManager\) SetAbortReasonReader
+
+	func (m *DelegateManager) SetAbortReasonReader(f func(workerID string) (string, bool))
+
+SetAbortReasonReader installs the watchdog abort\-reason seam used at settle time to classify a cancelled child as stalled/budget\-exceeded. Nil\-guarded; nil keeps StopReason classification byte\-identical.
+
 <a name="DelegateManager.SetDescriptorFactory"></a>
 ### func \(\*DelegateManager\) SetDescriptorFactory
 
@@ -8952,6 +9023,9 @@ DelegateRequest is the C1 request shape for spawning a delegated child.
 	    Provider        string          `json:"provider,omitempty"`
 	    ReasoningEffort string          `json:"reasoning_effort,omitempty"`
 	    Depth           int             `json:"depth,omitempty"` // max nesting, default 1
+	    // Budget arms the per-child stall watchdog + runaway tool-call guard
+	    // (nil = daemon defaults; see DelegateBudget).
+	    Budget *DelegateBudget `json:"budget,omitempty"`
 	}
 
 <a name="DelegateResult"></a>
@@ -18265,6 +18339,16 @@ StopReason explains why a turn left the running state.
 	    StopReasonRefusal       StopReason = "refusal"
 	    StopReasonMaxIterations StopReason = "max_iterations"
 	    StopReasonError         StopReason = "error"
+	    // StopReasonStalled: the delegate stall watchdog cancelled the child —
+	    // zero progress (no iteration, no streamed delta, no completed tool
+	    // batch) for the configured window. Distinct from a user Cancel so the
+	    // orchestrator re-dispatches the subset instead of treating it as
+	    // intentional (2026-12-02 timing audit: 36% of child wall lost to
+	    // silent provider stalls). Carried on agent.delegate.result.
+	    StopReasonStalled StopReason = "stalled"
+	    // StopReasonBudget: the child hit its hard tool-call cap (2x declared
+	    // budget) and was aborted — the runaway-loop guard's terminal signal.
+	    StopReasonBudget StopReason = "budget_exceeded"
 	)
 
 <a name="StrategicPlanner"></a>
@@ -21286,6 +21370,27 @@ CaptureReport captures the partial state of a worker \(used on abort\). This met
 
 GetWorkerState returns the current state of a worker \(for inspection\).
 
+<a name="Watchdog.LastAbortReason"></a>
+### func \(\*Watchdog\) LastAbortReason
+
+	func (w *Watchdog) LastAbortReason(workerID string) (string, bool)
+
+LastAbortReason returns why a recently\-cancelled worker was aborted \("llm\_stalled", "tool\_stalled", "budget\_exceeded", "turn\_timeout"\) — readable AFTER UnregisterWorker removed the live row, which is exactly the delegate settle ordering. ok=false when no abort was recorded.
+
+<a name="Watchdog.NoteLLMProgress"></a>
+### func \(\*Watchdog\) NoteLLMProgress
+
+	func (w *Watchdog) NoteLLMProgress(workerID string)
+
+NoteLLMProgress re\-arms the stall clock mid\-call: the loop invokes it on every streamed delta while an LLM call is open, so "no progress" means truly zero tokens moved \(the provider\-stall shape\), not a long answer. Cheap: one map hit \+ one field write under the existing lock. Missing worker = no\-op.
+
+<a name="Watchdog.NoteToolBatch"></a>
+### func \(\*Watchdog\) NoteToolBatch
+
+	func (w *Watchdog) NoteToolBatch(workerID string, n int)
+
+NoteToolBatch credits a completed tool batch: increments the worker's executed\-call count \(budget lanes\) and marks forward progress so a long\-but\-advancing sweep \(build/test\) never trips the tool\-stage stall.
+
 <a name="Watchdog.RegisterWorker"></a>
 ### func \(\*Watchdog\) RegisterWorker
 
@@ -21299,6 +21404,13 @@ RegisterWorker registers a worker for monitoring. The cancel function is used to
 	func (w *Watchdog) Reports() <-chan ReportCapture
 
 Reports returns a read\-only channel for receiving report captures.
+
+<a name="Watchdog.SetWorkerBudget"></a>
+### func \(\*Watchdog\) SetWorkerBudget
+
+	func (w *Watchdog) SetWorkerBudget(workerID string, stall time.Duration, toolBudget int)
+
+SetWorkerBudget arms the per\-worker delegate guards \(stall\-watchdog lane \+ tool\-call runaway budget\). stall \<= 0 means "use the global window"; toolBudget \<= 0 disables the budget lanes for this worker \(every non\-delegate loop runs this way = byte\-identical legacy behavior\). Called by the agent loop when the turn is a delegate child carrying a budget stamp. Missing worker = no\-op.
 
 <a name="Watchdog.Start"></a>
 ### func \(\*Watchdog\) Start
@@ -21326,7 +21438,14 @@ UnregisterWorker removes a worker from monitoring. Should be called when a worke
 
 	func (w *Watchdog) UpdateHeartbeat(workerID string, iteration int, stage WorkerStage)
 
-UpdateHeartbeat updates the heartbeat for a worker, indicating it is still alive. Also updates the iteration count and stage.
+UpdateHeartbeat updates the heartbeat for a worker, indicating it is still alive. Also updates the iteration count and stage. The StageThinking stamp marks the start of an OPEN LLM call \(the stall clock arms here\); streamed deltas re\-arm it via NoteLLMProgress.
+
+<a name="Watchdog.WorkerProgress"></a>
+### func \(\*Watchdog\) WorkerProgress
+
+	func (w *Watchdog) WorkerProgress(stepID string) (toolCalls int, budgetAlerted bool, ok bool)
+
+WorkerProgress reports a LIVE worker's executed tool\-call count and whether its soft budget alert fired \(keyed by stepID == the loop's conversation id\). ok=false for an unregistered conversation \(child finished, never armed, or a non\-delegate turn\). Read\-only; delegate observability \(delegate.status\) — the point is auditing budget burn on RUNNING children, where a runaway loop is still stoppable.
 
 <a name="WatchdogAlert"></a>
 ## type WatchdogAlert
@@ -21357,6 +21476,19 @@ WatchdogAlertType identifies the kind of watchdog alert.
 	    AlertMaxIter   WatchdogAlertType = "max_iterations"
 	    AlertStuck     WatchdogAlertType = "stuck"
 	    AlertHeartbeat WatchdogAlertType = "heartbeat_missed"
+	    // AlertStall is the delegate stall-watchdog edge: an OPEN LLM call or a
+	    // running tool stage produced no progress (no iteration, no streamed
+	    // delta, no completed tool batch) for the configured stall window. The
+	    // worker is cancelled with a recorded reason so the delegation seam can
+	    // classify the settlement (stop_reason "stalled"). Replaces the old
+	    // blind elapsed-timeout cancel for live-but-slow workers.
+	    AlertStall WatchdogAlertType = "llm_stalled"
+	    // AlertBudget is the soft per-child tool-call budget crossing
+	    // (delegate runaway-loop guard). It NEVER cancels - it records
+	    // BudgetAlerted on the worker state so delegate.status and the
+	    // orchestrator audit surface see it. The hard cap (2x budget) cancels
+	    // with reason "budget_exceeded".
+	    AlertBudget WatchdogAlertType = "tool_call_budget"
 	)
 
 <a name="Worker"></a>
@@ -21409,6 +21541,29 @@ WorkerState tracks the state of a single monitored worker/agent.
 	    Stage         WorkerStage
 	    IsStuck       bool
 	    CancelFunc    context.CancelFunc
+	
+	    // LLMCallStart is stamped when the loop enters an OPEN LLM call (the
+	    // iteration-top heartbeat) and re-armed on every streamed delta by
+	    // NoteLLMProgress. Stall detection measures silence from this clock, so
+	    // a thinking model still producing tokens is never killed, and a
+	    // provider stall with silent retry backoff is.
+	    LLMCallStart time.Time
+	    // StallWindow overrides the global no-progress window for this worker
+	    // (per-child delegate budget). Zero = use WatchdogConfig.LLMStallWindow.
+	    StallWindow time.Duration
+	    // DelegateArmed marks this worker as a budget-stamped delegate child:
+	    // exempt from the blind wall-clock timeout + max-iteration abort,
+	    // governed by the progress lanes instead. Set via SetWorkerBudget even
+	    // when both lanes are disabled (stall_seconds<0 with no tool_calls) —
+	    // an explicit per-child disable still opts out of the wall clock.
+	    DelegateArmed bool
+	    // ToolCalls counts tool calls executed by this worker; ToolBudget /
+	    // ToolHardCap are the per-child runaway guard (0 = disabled).
+	    ToolCalls   int
+	    ToolBudget  int
+	    ToolHardCap int
+	    // BudgetAlerted marks the ONE soft-crossing alert (never cancels).
+	    BudgetAlerted bool
 	}
 
 <a name="WorkingDirSetter"></a>
