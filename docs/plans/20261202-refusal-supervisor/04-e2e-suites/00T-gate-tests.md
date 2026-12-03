@@ -62,6 +62,7 @@ scenario table below.
 | S5 | per-employee override: agent with supervisor_model=a serves judge a despite global=b | C-RS1 precedence | judge double a receives the call |
 | S6 | flag-off inertness golden: identical scenario with enabled=false => ZERO judge calls, byte-identical reply, legacy refusal suite green | C-RS1 zero-value | call count 0 |
 | S7 | posture negative: sensitive turn + cloud-only judge => judge blocked, turn completes as not-refusal | C4 posture | no judge dial recorded |
+| S8 | sanitize_retry end-to-end (A1/D3): partial_boundary + sanitize config => SanitizeModel call + re-dispatch to the target model (fallback and same variants), budget consumed; sanitizer-declines variant => disclose + Warn | C-RS1 sanitize fields, C-RS3 | sanitize call + target dispatch observed, budget -1; degrade variant shows disclose suffix |
 
 ## Self-Verification Checklist
 

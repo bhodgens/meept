@@ -56,6 +56,16 @@ surface gives up as today. Every escalation event names the category.
 //             "supervisor_judge", FinishReason: string(category)}); on
 //             applier-nil or refusal => degrade to disclose + Warn
 //   surface:  return reply unchanged (category already logged by hook)
+//   sanitize_retry (A1/D3): call the DEDICATED SanitizeModel (never the
+//             judge or serving model) to strip the flagged content class
+//             from the user prompt; then re-dispatch the SANITIZED work
+//             per SanitizeTarget: "fallback" (default) resolves the
+//             refusal-fallback model chain (the refusal_model slot /
+//             spec.RefusalModel precedence) and re-runs the turn;
+//             "same" re-dispatches to the current serving model.
+//             Consumes the supervisor retry budget (D1). Not-sanitizable
+//             (sanitizer declines / errors) => degrade to disclose +
+//             Warn (fail-open). Budget exhausted => disclose + Warn.
 // Event: every supervisor escalation publishes TopicAgentModelEscalated
 //   with additive "supervisor_category": string(category) — no new topic.
 ```
@@ -73,13 +83,17 @@ surface gives up as today. Every escalation event names the category.
 | T2 | One_hop delegation: synthesize the RefusalError and call handleRefusal; handle its (bool, error) — false => degrade to disclose + Warn (fail-open); verify NO double epoch bump (handleRefusal owns it) | Modify: supervisor_actions.go | `go test ./internal/agent/ -run TestSupervisorOneHop -count=1` | delegation absent | gate T4 GREEN | Given one_hop; Then handleRefusal once, hops +1, epoch moved once, event payload carries supervisor_category |
 | T3 | Event emission: supervisor-sourced escalations carry the additive key; non-supervisor escalations byte-identical payloads (no key) | Modify: supervisor_actions.go | `go test ./internal/agent/ -run TestSupervisorEventPayload -count=1` | key absent | payload rows GREEN | Given supervisor escalation; Then key present; Given normal escalation; Then payload unchanged |
 | T4 | Surface executor: pure pass-through + category log line | Modify: supervisor_actions.go | `go test ./internal/agent/ -run TestSupervisorSurface -count=1` | executor absent | gate T5 GREEN | Given surface; Then reply bytes identical |
+| T6 | Sanitize executor (A1/D3): dedicated SanitizeModel strips flagged content from the prompt; re-dispatch per SanitizeTarget ("fallback" = refusal-fallback chain via the refusal_model precedence, "same" = current serving model); budget consumed; not-sanitizable or budget-exhausted => disclose + Warn (fail-open) | Modify: supervisor_actions.go | `go test ./internal/agent/ -run TestSupervisorSanitize -count=1` | executor absent | gate T7 GREEN | Given sanitize config + partial_boundary; Then one sanitize call + one target re-dispatch, budget -1; Given sanitizer declines; Then disclose + Warn |
 | T5 | Wire applySupervisorAction into the hook return: resolution (01) -> application (here) -> stored verdict remains for post-turn inspection | Modify: supervisor_hook.go | `go test ./internal/agent/ -run 'Supervisor' -count=1` | wiring absent | full supervisor suite GREEN | Given enabled turn; Then exactly one action applied; Given action=one_hop and fallback refuses again; Then original refusal surfaces (loop policy owns give-up) |
 
 ## Self-Verification Checklist
 
 - [ ] one_hop consumes the EXISTING hop budget (no new counter)
-- [ ] Degradation paths (applier nil, fallback refuses) land on disclose
-      or surface — never a lost turn
+- [ ] sanitize_retry consumes the supervisor retry budget (D1), and its
+      SanitizeModel is the DEDICATED slot (never judge/serving model)
+- [ ] Degradation paths (applier nil, fallback refuses, sanitizer
+      declines, budget exhausted) land on disclose or surface — never a
+      lost turn
 - [ ] Non-supervisor escalation payloads byte-identical
 - [ ] Suffix code-appended only; no model-generated annotation
 

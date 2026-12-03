@@ -64,8 +64,9 @@ Registered in the e2e manifest (00T landed the row).
 | T3 | S3 (one_hop): fallback double + preview-reset + hop assertions | Modify: suite_test.go | same, -run S3 | S3 absent | GREEN | Given one_hop config; Then fallback reply, hops +1, no mixed preview |
 | T4 | S4 (fail-open) + S6 (flag-off golden, count==0) + S7 (posture negative) | Modify: suite_test.go | -run 'S4|S6|S7' | absent | GREEN | Given each; Then table observables exact |
 | T5 | S5 (per-employee override): two judge doubles, spec override wins | Modify: suite_test.go | -run S5 | absent | GREEN | Given spec=a global=b; Then a receives the call |
-| T6 | Non-vacuity revert proofs: revert the hook seam (S1) and the fail-open path (S4) one at a time => RED; re-apply => GREEN; record in notes | (procedure) | revert + suite run | n/a | proofs recorded | Given seam reverted; Then the scenario fails for the RIGHT reason |
-| T7 | Full sweep GREEN + legacy parity: supervisor suite ~10m sweep + `go test -p 2 -tags e2e ./e2e/suites/refusal/...` untouched green | (procedure) | both commands | n/a | both GREEN | Given all; Then green + legacy byte-identical |
+| T6 | S8 (sanitize_retry, A1/D3): SanitizeModel double + fallback/same target doubles + decline variant | Modify: suite_test.go | -run S8 | absent | GREEN | Given table S8; Then sanitize + target dispatch, budget -1; decline => disclose + Warn |
+| T7 | Non-vacuity revert proofs: revert the hook seam (S1) and the fail-open path (S4) one at a time => RED; re-apply => GREEN; record in notes | (procedure) | revert + suite run | n/a | proofs recorded | Given seam reverted; Then the scenario fails for the RIGHT reason |
+| T8 | Full sweep GREEN + legacy parity: supervisor suite ~10m sweep + `go test -p 2 -tags e2e ./e2e/suites/refusal/...` untouched green | (procedure) | both commands | n/a | both GREEN | Given all; Then green + legacy byte-identical |
 
 ## Self-Verification Checklist
 
