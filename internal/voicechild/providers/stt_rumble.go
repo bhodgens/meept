@@ -30,15 +30,45 @@ const (
 	// rumbleDefaultModel is kept for config compatibility; it is not sent
 	// on the wire by the native streaming endpoint.
 	rumbleDefaultModel = "Reson8/Rumble-2-Flash"
-	// rumbleDialAttempts caps the in-run dial retry chain. It mirrors the
-	// pipeline's open-retry posture (sttOpenAttempts) because a Stream
-	// error return is invisible here: the retry must happen where the
-	// dial happens.
-	rumbleDialAttempts = 3
-	// rumbleDialRetryDelay is the capped backoff between dial attempts.
-	// It honours ctx cancellation via a select, never a bare sleep.
-	rumbleDialRetryDelay = 500 * time.Millisecond
 )
+
+// rumbleDialAttempts caps the in-run dial retry chain. It mirrors the
+// pipeline's open-retry posture (sttOpenAttempts) because a Stream
+// error return is invisible here: the retry must happen where the
+// dial happens.
+const rumbleDialAttempts = 3
+
+var (
+	// rumbleDialRetryDelay is the capped backoff between dial attempts.
+	// It honours ctx cancellation via a select, never a bare sleep. Var
+	// (not const) so the hang pin can shrink it; production never writes.
+	rumbleDialRetryDelay = 500 * time.Millisecond
+	// rumbleDialTimeout bounds ONE dial attempt (issue #212). websocket.Dial
+	// honors only the caller's ctx, and the transcript session's ctx is the
+	// pipeline ctx (no deadline mid-call), so a hung handshake — TCP
+	// connected, upgrade response never arrives — used to wedge run()
+	// inside the dial FOREVER with zero diagnostics: no retry, no permanent
+	// failure, out never closed, and the operator saw no established WS on
+	// the server (the in-call 2026-12-02 00:19/00:20 evidence: "armed" +
+	// mic flowing + zero STT activity). Bounding the attempt routes a hang
+	// through the SAME bounded retry chain a refused dial takes; the
+	// permanent failure then closes out and the pipeline's deaf-call
+	// visibility (ERROR + stt_deaf) fires instead of silence. Var (not
+	// const) so the hang pin can shrink it; production never writes.
+	rumbleDialTimeout = 10 * time.Second
+)
+
+// dialBounded is rumbleDialer wrapped with the per-attempt timeout: the
+// attempt gets its OWN bounded ctx (a child of the caller's), so a hung
+// handshake surfaces as an error after rumbleDialTimeout instead of
+// wedging the transcript lane until the pipeline ctx cancels. The test
+// seam stays rumbleDialer (pins swap the dialer itself); this wrapper is
+// what run() calls.
+func dialBounded(ctx context.Context, base, path string, header wsHeader) (wsSession, error) {
+	dctx, cancel := context.WithTimeout(ctx, rumbleDialTimeout)
+	defer cancel()
+	return rumbleDialer(dctx, base, path, header)
+}
 
 // ErrMissingRumbleBaseURL is a constructor error: a BaseURL is required
 // because Rumble STT talks to a locally-hosted server (no cloud default).
@@ -176,7 +206,7 @@ func (s *RumbleSTT) run(ctx context.Context, pcm <-chan []byte, out chan<- voice
 			close(out)
 			return
 		}
-		sess, lastErr = s.dial(ctx, s.cfg.BaseURL, rumbleNativeStreamPath, wsHeader{})
+		sess, lastErr = dialBounded(ctx, s.cfg.BaseURL, rumbleNativeStreamPath, wsHeader{})
 		if lastErr == nil {
 			break
 		}
