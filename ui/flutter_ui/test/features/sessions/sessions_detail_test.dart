@@ -14,7 +14,12 @@ import 'package:meept_ui/services/sdk_client.dart';
 class _StubClient extends SdkApiClient {
   final Map<String, Session> sessions;
 
-  _StubClient(this.sessions) : super(host: 'localhost', port: 8081);
+  /// Canned dispatch-trace payloads keyed by session id (D-2 trace
+  /// panel): a session present here answers its route with these rows.
+  final Map<String, List<Map<String, dynamic>>> traces;
+
+  _StubClient(this.sessions, {this.traces = const {}})
+    : super(host: 'localhost', port: 8081);
 
   @override
   Future<Map<String, dynamic>> getSession(String id) async {
@@ -35,6 +40,13 @@ class _StubClient extends SdkApiClient {
     String? projectId,
     int limit = 50,
   }) => Future.value([]);
+
+  @override
+  Future<Map<String, dynamic>> getDispatchTrace(String sessionId) async {
+    final rows = traces[sessionId];
+    if (rows == null) throw Exception('no trace recorded for $sessionId');
+    return {'entries': rows, 'count': rows.length};
+  }
 }
 
 void main() {
@@ -111,4 +123,167 @@ void main() {
       expect(find.textContaining('direct-session'), findsWidgets);
     });
   });
+
+  group(
+    'SessionsDetailPane dispatch trace panel (09-cli-affordances task 6 GUI slice, D-2)',
+    () {
+      Session paneSession(String id) => Session(
+        id: id,
+        title: 'trace-session',
+        createdAt: DateTime(2025, 1, 1),
+      );
+
+      testWidgets(
+        'show trace fetches the C5 route and renders the routing evidence',
+        (tester) async {
+          final client = _StubClient(
+            const {},
+            traces: {
+              's-trace': [
+                {
+                  'session_id': 's-trace',
+                  'turn_id': 'turn-1',
+                  'input_summary': 'dispatch the quartz work',
+                  'intent_type': 'code',
+                  'agent_id': 'executor',
+                  'confidence': 0.95,
+                  'classifier_method': 'llm',
+                  'handler_case': 'task_dispatch',
+                  'task_id': 'task-42',
+                },
+              ],
+            },
+          );
+
+          await tester.pumpWidget(
+            ProviderScope(
+              overrides: [sdkClientProvider.overrideWithValue(client)],
+              child: MaterialApp(
+                home: Scaffold(
+                  body: Row(
+                    children: [
+                      Expanded(
+                        child: SessionsDetailPane(
+                          session: paneSession('s-trace'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          // The affordance exists in the pane (sessions_detail had zero trace
+          // references before the D-2 wiring).
+          expect(find.text('dispatch trace'), findsOneWidget);
+          await tester.tap(find.text('show trace'));
+          await tester.pumpAndSettle();
+
+          // The frozen C5 row fields render.
+          expect(find.textContaining('dispatch the quartz work'), findsWidgets);
+          expect(find.textContaining('task_dispatch'), findsWidgets);
+          expect(find.textContaining('code'), findsWidgets);
+        },
+      );
+
+      testWidgets(
+        'an unreachable trace renders the inline degraded row, never invented evidence',
+        (tester) async {
+          final client = _StubClient(const {}); // no traces: route throws
+
+          await tester.pumpWidget(
+            ProviderScope(
+              overrides: [sdkClientProvider.overrideWithValue(client)],
+              child: MaterialApp(
+                home: Scaffold(
+                  body: Row(
+                    children: [
+                      Expanded(
+                        child: SessionsDetailPane(
+                          session: paneSession('s-none'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          await tester.tap(find.text('show trace'));
+          await tester.pumpAndSettle();
+
+          expect(find.text('dispatch trace unavailable'), findsOneWidget);
+          // No fabricated rows.
+          expect(find.textContaining('intent:'), findsNothing);
+        },
+      );
+
+      testWidgets('switching sessions drops the stale trace rows', (
+        tester,
+      ) async {
+        final client = _StubClient(
+          const {},
+          traces: {
+            's-a': [
+              {
+                'session_id': 's-a',
+                'turn_id': 'turn-a',
+                'input_summary': 'session a evidence',
+                'intent_type': 'code',
+                'classifier_method': 'llm',
+                'handler_case': 'task_dispatch',
+              },
+            ],
+          },
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [sdkClientProvider.overrideWithValue(client)],
+            child: MaterialApp(
+              home: Scaffold(
+                body: Row(
+                  children: [
+                    Expanded(
+                      child: SessionsDetailPane(session: paneSession('s-a')),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('show trace'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('session a evidence'), findsWidgets);
+
+        // didUpdateWidget with a different session must clear the rows
+        // (the previously-selected session's routing evidence never leaks).
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [sdkClientProvider.overrideWithValue(client)],
+            child: MaterialApp(
+              home: Scaffold(
+                body: Row(
+                  children: [
+                    Expanded(
+                      child: SessionsDetailPane(session: paneSession('s-b')),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.textContaining('session a evidence'), findsNothing);
+        expect(find.text('show trace'), findsOneWidget);
+      });
+    },
+  );
 }
