@@ -31,6 +31,7 @@ import (
 	"time"
 
 	"github.com/caimlas/meept/internal/auditlog"
+	"github.com/caimlas/meept/internal/migrate"
 
 	"github.com/caimlas/meept/internal/llm"
 	"github.com/caimlas/meept/pkg/id"
@@ -1919,6 +1920,20 @@ type AuditStore struct {
 	chainEmitter ChainEmitter
 }
 
+// auditTime renders a timestamp for the employee_audit_findings
+// detected_at/resolved_at columns (#224/#198): the shared fixed-width
+// migrate.IsoTime shape (30 chars, always 9 fraction digits). The old
+// writers used time.Format(time.RFC3339Nano), which TRIMS trailing
+// fraction zeros; List orders detected_at lexically (ORDER BY detected_at
+// DESC), auditFilterWhere compares it (AND detected_at >= ?), and
+// PruneOlderThan cuts on it (WHERE detected_at < ?) — same-second findings
+// could sort wrong and cutoffs could mis-classify rows ('Z' 0x5A sorts
+// above any fraction digit). Readers keep time.RFC3339Nano (accepts both
+// the padded and the legacy trimmed shapes).
+func auditTime(t time.Time) string {
+	return migrate.IsoTime(t)
+}
+
 // NewAuditStore opens (or creates) the audit findings table in the given
 // SQLite database path.
 func NewAuditStore(dbPath string) (*AuditStore, error) {
@@ -1952,7 +1967,24 @@ func (s *AuditStore) migrate() error {
 		return fmt.Errorf("ensure bot_definitions: %w", err)
 	}
 	_, err := s.db.Exec(auditSchemaSQL)
-	return err
+	if err != nil {
+		return err
+	}
+	// #224 (the #198 follow-up): pad legacy variable-width detected_at/
+	// resolved_at rows (the old time.RFC3339Nano writers trimmed trailing
+	// fraction zeros) to the fixed 30-char IsoTime shape so List's
+	// lexical ORDER BY detected_at DESC, the Since cutoff, and
+	// PruneOlderThan's < cutoff stay chronologically exact across the
+	// upgrade. Idempotent (the shape predicate never matches an
+	// already-padded value) and best-effort (a failed pad must not brick
+	// the store open — fresh writes are canonical after the writer fix).
+	if n, err := migrate.BackfillFixedWidthTimestamps(context.Background(), s.db,
+		"employee_audit_findings", "detected_at", "resolved_at"); err != nil {
+		slog.Warn("audit findings: legacy timestamp padding failed", "error", err)
+	} else if n > 0 {
+		slog.Info("audit findings: legacy timestamps padded", "rows", n)
+	}
+	return nil
 }
 
 // SetPlanIDValidator wires the plan-ID validation callback (E10).
@@ -2010,8 +2042,8 @@ func (s *AuditStore) Create(ctx context.Context, f AuditFinding) error {
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		f.ID, f.EmployeeID, nullableString(f.GoalID), nullableString(f.PlanID),
 		nullableString(f.TurnID), string(f.Severity), string(f.Checkpoint),
-		f.ViolatedRule, f.Evidence, f.DetectedAt.Format(time.RFC3339Nano),
-		nullableTime(f.ResolvedAt), f.Resolution, f.DriftScore,
+		f.ViolatedRule, f.Evidence, auditTime(f.DetectedAt),
+		auditNullableTime(f.ResolvedAt), f.Resolution, f.DriftScore,
 	)
 	if err != nil {
 		return fmt.Errorf("insert audit finding: %w", err)
@@ -2055,13 +2087,9 @@ type AuditListFilter struct {
 // under the same filters List applies). Limit is NOT part of the WHERE;
 // only List applies a row cap.
 //
-// #198 audit: AT-RISK, follow-up — detected_at is written RFC3339Nano
-// (variable width) and both compared here (AND detected_at >= ?) and ordered
-// lexically (ORDER BY detected_at DESC in List); the purge cutoff
-// (DELETE WHERE detected_at < ?) mixes widths too. Same-second findings can
-// sort wrong and the cutoff can mis-classify rows. Fix per the #196/#198
-// bar: migrate.IsoTime writers + open-time padding of
-// employee_audit_findings.detected_at/resolved_at.
+// #224 (the #198 follow-up): detected_at cutoffs here render fixed-width
+// via auditTime (the writers' shape), so the lexical comparisons hold;
+// same-second findings order deterministically post-conversion.
 func auditFilterWhere(f AuditListFilter) (string, []any) {
 	var (
 		where strings.Builder
@@ -2077,8 +2105,11 @@ func auditFilterWhere(f AuditListFilter) (string, []any) {
 		args = append(args, f.Severity)
 	}
 	if !f.Since.IsZero() {
+		// #224: the cutoff renders in the same fixed-width shape the
+		// writers emit (legacy rows are padded once at store open), so
+		// the lexical >= stays exact.
 		where.WriteString(" AND detected_at >= ?")
-		args = append(args, f.Since.Format(time.RFC3339Nano))
+		args = append(args, auditTime(f.Since))
 	}
 	return where.String(), args
 }
@@ -2164,7 +2195,7 @@ func (s *AuditStore) Count(ctx context.Context, f AuditListFilter) (int, error) 
 // Resolve marks a finding as resolved with the given resolution label
 // (e.g. "false_positive", "acknowledged", "constitution_amended").
 func (s *AuditStore) Resolve(ctx context.Context, findingID, resolution string) error {
-	now := time.Now().UTC().Format(time.RFC3339Nano)
+	now := auditTime(time.Now()) // #224 fixed-width shape
 	_, err := s.db.ExecContext(ctx, `
 		UPDATE employee_audit_findings
 		SET resolved_at = ?, resolution = ?
@@ -2193,9 +2224,12 @@ func (s *AuditStore) PruneOlderThan(ctx context.Context, retentionDays int) (int
 		return 0, nil // no retention configured → no pruning
 	}
 	cutoff := time.Now().UTC().Add(-time.Duration(retentionDays) * 24 * time.Hour)
+	// #224: the cutoff renders in the same fixed-width shape as the
+	// stored detected_at values (legacy rows are padded once at open by
+	// the store migrate), so the lexical < keeps exact instant order.
 	res, err := s.db.ExecContext(ctx, `
 		DELETE FROM employee_audit_findings
-		WHERE detected_at < ?`, cutoff.Format(time.RFC3339Nano))
+		WHERE detected_at < ?`, auditTime(cutoff))
 	if err != nil {
 		return 0, fmt.Errorf("prune audit findings: %w", err)
 	}
@@ -2210,11 +2244,14 @@ func nullableString(s string) any {
 	return s
 }
 
-func nullableTime(t *time.Time) any {
+// auditNullableTime is nullableTime in the fixed-width auditTime shape
+// (#224): nil for a nil pointer, migrate.IsoTime otherwise, so resolved_at
+// values compare lexically against detected_at cutoffs.
+func auditNullableTime(t *time.Time) any {
 	if t == nil {
 		return nil
 	}
-	return t.Format(time.RFC3339Nano)
+	return auditTime(*t)
 }
 
 // ---------------------------------------------------------------------------

@@ -1518,8 +1518,11 @@ func marshalPlanIDs(planIDs []string) any {
 }
 
 // goalNullableString and goalNullableTime are goal-local variants of the
-// helpers in enforcement.go. They exist as value-receivers (rather than the
-// pointer-receiver nullableTime in enforcement.go) so the GoalStore call
+// helpers in enforcement.go (enforcement's nullableTime was converted to
+// the fixed-width auditNullableTime by #224; goal timestamps feed no
+// lexical ordering consumer, so the RFC3339 shape here is unchanged).
+// They exist as value-receivers (rather than the
+// pointer-receiver shape in enforcement.go) so the GoalStore call
 // sites stay allocation-free. Names are prefixed with "goal" to avoid a
 // package-level redeclaration against enforcement.go.
 func goalNullableString(s string) any {
