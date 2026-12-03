@@ -204,3 +204,94 @@ func TestIncludeToolCalls(t *testing.T) {
 		}
 	})
 }
+
+// TestMessageEdgesRoundTrip (leaf 05-03 T2 pin, appended here — no new
+// test files): SetMessageEdges/GetMessageEdges round-trip on BOTH stores,
+// replace-on-write semantics, empty-slice clear, and the (from, to)
+// read ordering contract.
+func TestMessageEdgesRoundTrip(t *testing.T) {
+	edges := []MessageEdge{
+		{FromIdx: 2, ToIdx: 5},
+		{FromIdx: 0, ToIdx: 4},
+		{FromIdx: 0, ToIdx: 1},
+	}
+
+	// MemoryStore round trip.
+	mem := NewMemoryStore(nil)
+	if err := mem.SetMessageEdges("sess-mem", edges); err != nil {
+		t.Fatalf("memory SetMessageEdges: %v", err)
+	}
+	got, err := mem.GetMessageEdges("sess-mem")
+	if err != nil {
+		t.Fatalf("memory GetMessageEdges: %v", err)
+	}
+	if len(got) != 3 {
+		t.Fatalf("memory round trip = %d edges, want 3", len(got))
+	}
+	// Ordered by (from, to) regardless of write order.
+	wantOrder := [][2]int64{{0, 1}, {0, 4}, {2, 5}}
+	for i, e := range got {
+		if e.FromIdx != wantOrder[i][0] || e.ToIdx != wantOrder[i][1] {
+			t.Fatalf("memory edge[%d] = (%d,%d), want (%d,%d)", i, e.FromIdx, e.ToIdx, wantOrder[i][0], wantOrder[i][1])
+		}
+	}
+	// Replace-on-write: the latest derivation wins.
+	if err := mem.SetMessageEdges("sess-mem", []MessageEdge{{FromIdx: 7, ToIdx: 9}}); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = mem.GetMessageEdges("sess-mem")
+	if len(got) != 1 || got[0].FromIdx != 7 {
+		t.Fatalf("memory replace-on-write failed: %+v", got)
+	}
+	// Empty slice clears.
+	if err := mem.SetMessageEdges("sess-mem", nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ = mem.GetMessageEdges("sess-mem"); got != nil {
+		t.Fatalf("memory clear failed: %+v", got)
+	}
+	// Unknown session: nil, nil.
+	if got, err := mem.GetMessageEdges("sess-none"); got != nil || err != nil {
+		t.Fatalf("unknown session = %+v, %v; want nil, nil", got, err)
+	}
+
+	// SQLiteStore round trip (real db, lazy table creation on first use).
+	store, err := NewSQLiteStore(filepath.Join(t.TempDir(), "sessions.db"), slog.Default())
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	if err := store.SetMessageEdges("sess-sql", edges); err != nil {
+		t.Fatalf("sqlite SetMessageEdges: %v", err)
+	}
+	got, err = store.GetMessageEdges("sess-sql")
+	if err != nil {
+		t.Fatalf("sqlite GetMessageEdges: %v", err)
+	}
+	if len(got) != 3 {
+		t.Fatalf("sqlite round trip = %d edges, want 3", len(got))
+	}
+	for i, e := range got {
+		if e.FromIdx != wantOrder[i][0] || e.ToIdx != wantOrder[i][1] {
+			t.Fatalf("sqlite edge[%d] = (%d,%d), want (%d,%d)", i, e.FromIdx, e.ToIdx, wantOrder[i][0], wantOrder[i][1])
+		}
+	}
+	// Replace + clear on sqlite.
+	if err := store.SetMessageEdges("sess-sql", []MessageEdge{{FromIdx: 1, ToIdx: 2}}); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = store.GetMessageEdges("sess-sql")
+	if len(got) != 1 || got[0].FromIdx != 1 || got[0].ToIdx != 2 {
+		t.Fatalf("sqlite replace-on-write failed: %+v", got)
+	}
+	if err := store.SetMessageEdges("sess-sql", []MessageEdge{}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ = store.GetMessageEdges("sess-sql"); got != nil {
+		t.Fatalf("sqlite clear failed: %+v", got)
+	}
+	// No rows for a fresh session: nil slice, nil error.
+	if got, err := store.GetMessageEdges("sess-fresh"); got != nil || err != nil {
+		t.Fatalf("sqlite empty session = %+v, %v; want nil, nil", got, err)
+	}
+}

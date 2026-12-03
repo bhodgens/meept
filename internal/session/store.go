@@ -219,6 +219,17 @@ type Store interface {
 	// message on the session — the recency source for IsInteractive (D11).
 	SetLastUserMessage(sessionID string, at time.Time) error
 
+	// SetMessageEdges persists the session's derived dependency-edge
+	// table (context-engineering leaf 05-03): MessageEdge{FromIdx, ToIdx}
+	// are INDICES into the session's conversation message sequence (the
+	// same index space as SelectBlocks membership — never the store's row
+	// IDs; see store_edges.go for the key-space decision). Replace-on-
+	// write: the latest freeze's derivation wins; an empty slice clears
+	// the table. GetMessageEdges returns them ordered by (from_idx,
+	// to_idx); no rows -> nil slice, nil error.
+	SetMessageEdges(sessionID string, edges []MessageEdge) error
+	GetMessageEdges(sessionID string) ([]MessageEdge, error)
+
 	// ClearMessages removes all messages for a session, resetting the
 	// conversation history. The session itself is preserved.
 	ClearMessages(sessionID string) error

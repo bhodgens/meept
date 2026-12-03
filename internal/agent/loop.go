@@ -1395,6 +1395,13 @@ type AgentLoop struct {
 	// GetPrefixBlocks; nil = restore without blocks (unchanged path).
 	prefixBlockReader prefixBlockReader
 
+	// messageEdges is the derived dependency-edge store capability
+	// (context-engineering leaf 05-03): persisted per session so the
+	// one-hop expansion survives restarts. Wired via SetSessionStore
+	// when the store implements the narrow interface; nil = selection
+	// runs without edges (unchanged pre-leaf-03 behavior).
+	messageEdges messageEdgesStore
+
 	// restoreMessageLimit is session.restore_message_limit (0 = restore
 	// all). Consumed by conversationRestoreFn to tail-cap restored
 	// history.
@@ -1686,6 +1693,17 @@ type sessionMessageReader interface {
 // restore exactly as before (byte-identical no-blocks path).
 type prefixBlockReader interface {
 	GetPrefixBlocks(sessionID string) ([]string, error)
+}
+
+// messageEdgesStore is the narrow structural interface for the derived
+// dependency-edge table (context-engineering leaf 05-03): the loop
+// persists DeriveEdges output at freeze and reads the persisted table
+// back for the selection expansion pass. Satisfied by session.Store
+// (both stores); asserted OPTIONALLY at SetSessionStore time so stores
+// without the capability keep selection edge-free (byte-identical).
+type messageEdgesStore interface {
+	SetMessageEdges(sessionID string, edges []session.MessageEdge) error
+	GetMessageEdges(sessionID string) ([]session.MessageEdge, error)
 }
 
 // MCPServerInfo describes a connected MCP server for system prompt context.
@@ -11957,6 +11975,12 @@ func (l *AgentLoop) ConfigSnapshot() []LoopOption {
 			if l.restorePrefixBlocks != nil {
 				l2.restorePrefixBlocks = l.restorePrefixBlocks
 			}
+			// Dependency-edge store wiring (leaf 05-03): clones share the
+			// store capability so a cloned session persists + reads its
+			// edge table the same as the template.
+			if l.messageEdges != nil {
+				l2.messageEdges = l.messageEdges
+			}
 		},
 		func(l2 *AgentLoop) {
 			if l.branchManager != nil {
@@ -12182,6 +12206,12 @@ func (l *AgentLoop) SetSessionStore(store any, sessionCfg any) {
 		if pbr, ok := store.(prefixBlockReader); ok {
 			l.prefixBlockReader = pbr
 			l.restorePrefixBlocks = l.buildPrefixBlockRestoreFn()
+		}
+		// Optional capability (leaf 05-03): stores exposing the edge
+		// table power freeze-time persistence + expansion reads. Absent
+		// = selection runs edge-free (pre-leaf-03 behavior).
+		if mes, ok := store.(messageEdgesStore); ok {
+			l.messageEdges = mes
 		}
 	}
 }

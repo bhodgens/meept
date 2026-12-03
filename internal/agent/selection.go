@@ -237,6 +237,18 @@ func SelectBlocks(messages []llm.ChatMessage, budget SelectionConfig, query stri
 		pickedSet[i] = struct{}{}
 	}
 
+	// ---- One-hop dependency expansion (leaf 03) ----
+	// Selected seeds pull unselected, non-stale predecessors while the
+	// cumulative selected cost fits (1 + delta) * BudgetTokens. Newly
+	// added are never seeds (one hop). Empty edge table = pass skipped,
+	// byte-identical to the leaf-01 output.
+	if len(budget.edges) > 0 {
+		added := expandDependencies(messages, profiles, blockTokenEstimate, staleEffective, pickedSet, budget)
+		for _, i := range added {
+			pickedSet[i] = struct{}{}
+		}
+	}
+
 	// ---- Chronological assembly + omission notice ----
 	out := make([]int, 0, len(picked)+protectedCount)
 	dropped := 0

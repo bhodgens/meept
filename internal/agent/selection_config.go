@@ -31,6 +31,11 @@ type SelectionConfig struct {
 	// privately so the C8 signature stays 4-arg; the loop wires it via
 	// SelectionConfigFromConversation before the call.
 	staleMarks map[int]struct{}
+
+	// edges is the dependency-edge table (leaf 03), in WINDOWED index
+	// space. Carried privately (same pattern as staleMarks) via
+	// WithSelectionEdges; nil/empty = no expansion pass.
+	edges []blockscore.Edge
 }
 
 // SelectionDefaultStalePenaltyCfg mirrors SelectionDefaultStalePenalty for

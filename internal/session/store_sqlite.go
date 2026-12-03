@@ -50,6 +50,11 @@ type SQLiteStore struct {
 	// best-effort: a fold failure never fails the save.
 	projections *SessionProjectionRegistry
 
+	// messageEdgesReady records that the additive session_message_edges
+	// table (leaf 05-03, store_edges.go) has been lazy-created on this
+	// handle. Guarded by mu (both Set/Get paths hold it).
+	messageEdgesReady bool
+
 	// storageEvents, when set, publishes RecordChanged events on
 	// storage.record.changed strictly AFTER durable commit (contract S4,
 	// leaf 03/04). Best-effort: a publish never fails a save/delete.

@@ -418,8 +418,18 @@ type Components struct {
 	// workingStore is the ring store WireContextAssembler built (nil
 	// unless the assembler is enabled and construction succeeded). The
 	// producer wiring reads it at CALL time - WireContextAssembler runs
-	// before WireWorkingProducer in NewComponents.
+	// before WireWorkingProducer in NewComponents (line ~2370 vs ~3928).
 	workingStore *working.Store
+
+	// assemblerConfig + assemblerWindow carry the leaf-05-04 ring
+	// derivation inputs (C7) from WireContextAssembler to
+	// assemblerWorkConfigValue (the tierpolicy engine build site, which
+	// runs after the wiring in NewComponents). assemblerWindow resolves
+	// through the loop's window-discovery precedence at wiring time
+	// (ModelContextLimit override > served model ContextLimit > firewall
+	// model limit; 0 = unresolved -> flat default ring).
+	assemblerConfig config.ContextAssemblerConfig
+	assemblerWindow int
 
 	// A3-5: the standalone working-tier eviction drain for the
 	// tiers-disabled branch. workingTierFlushSetup is armed at wiring
@@ -3861,7 +3871,7 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 	if pq, ok := c.Queue.(*queue.PersistentQueue); ok || c.Queue == nil {
 		eng, wired, engErr := BuildTierPolicyEngine(
 			NewTiersConfigAdapter(cfg.Memory.Tiers),
-			assemblerWorkConfigValue(),
+			assemblerWorkConfigValue(c),
 			c.MemoryManager,
 			pq,
 			logger.With("component", "tierpolicy"),
