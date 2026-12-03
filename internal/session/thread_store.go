@@ -68,8 +68,8 @@ func (s *SQLiteThreadStore) CreateThread(ctx context.Context, thread *Thread) er
 		thread.SessionID,
 		thread.TopicLabel,
 		thread.ConversationID,
-		thread.CreatedAt.Format(time.RFC3339),
-		thread.LastActivityAt.Format(time.RFC3339),
+		recencyTime(thread.CreatedAt),
+		recencyTime(thread.LastActivityAt),
 		thread.Summary,
 		boolToInt(thread.IsActive),
 	)
@@ -97,8 +97,8 @@ func (s *SQLiteThreadStore) ListThreadsBySession(ctx context.Context, sessionID 
 			&createdAtStr, &lastActivityStr, &t.Summary, &t.IsActive); err != nil {
 			return nil, err
 		}
-		t.CreatedAt, _ = time.Parse(time.RFC3339, createdAtStr)
-		t.LastActivityAt, _ = time.Parse(time.RFC3339, lastActivityStr)
+		t.CreatedAt = parseRecencyTime(createdAtStr)
+		t.LastActivityAt = parseRecencyTime(lastActivityStr)
 		threads = append(threads, &t)
 	}
 	return threads, rows.Err()
@@ -113,7 +113,7 @@ func (s *SQLiteThreadStore) UpdateThread(ctx context.Context, thread *Thread) er
 	`,
 		thread.TopicLabel,
 		thread.ConversationID,
-		thread.LastActivityAt.Format(time.RFC3339),
+		recencyTime(thread.LastActivityAt),
 		thread.Summary,
 		boolToInt(thread.IsActive),
 		thread.ID,
@@ -144,8 +144,8 @@ func (s *SQLiteThreadStore) GetThreadByID(ctx context.Context, threadID string) 
 		return nil, err
 	}
 
-	t.CreatedAt, _ = time.Parse(time.RFC3339, createdAtStr)
-	t.LastActivityAt, _ = time.Parse(time.RFC3339, lastActivityStr)
+	t.CreatedAt = parseRecencyTime(createdAtStr)
+	t.LastActivityAt = parseRecencyTime(lastActivityStr)
 	return &t, nil
 }
 
@@ -182,8 +182,8 @@ func (s *SQLiteThreadStore) GetActiveThread(ctx context.Context, sessionID strin
 		return nil, err
 	}
 
-	t.CreatedAt, _ = time.Parse(time.RFC3339, createdAtStr)
-	t.LastActivityAt, _ = time.Parse(time.RFC3339, lastActivityStr)
+	t.CreatedAt = parseRecencyTime(createdAtStr)
+	t.LastActivityAt = parseRecencyTime(lastActivityStr)
 	return &t, nil
 }
 
@@ -264,7 +264,7 @@ func (s *SQLiteThreadStore) GetThread(ctx context.Context, threadID string) (*Th
 		return nil, err
 	}
 
-	t.CreatedAt, _ = time.Parse(time.RFC3339, createdAtStr)
-	t.LastActivityAt, _ = time.Parse(time.RFC3339, lastActivityStr)
+	t.CreatedAt = parseRecencyTime(createdAtStr)
+	t.LastActivityAt = parseRecencyTime(lastActivityStr)
 	return &t, nil
 }

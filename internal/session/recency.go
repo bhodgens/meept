@@ -37,3 +37,17 @@ func recencyTime(t time.Time) string {
 func nowRecency() string {
 	return recencyTime(time.Now())
 }
+
+// parseRecencyTime parses a recency-column value tolerant of both widths:
+// the fixed-width padded shape writers emit AND legacy second-precision /
+// trimmed rows predating the padding backfill. time.RFC3339Nano accepts
+// both shapes; the RFC3339 retry is a belt-and-braces fallback. Lenient
+// by design (returns the zero time on malformed input): thread rows keep
+// the pre-existing read posture where parse failures degrade to zero.
+func parseRecencyTime(s string) time.Time {
+	if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
+		return t
+	}
+	t, _ := time.Parse(time.RFC3339, s) //nolint:errcheck // lenient legacy fallback; zero time is the documented degradation
+	return t
+}
