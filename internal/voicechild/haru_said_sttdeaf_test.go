@@ -125,9 +125,12 @@ func TestSttDeafFrameOnPermanentFailure(t *testing.T) {
 		defer f.mu.Unlock()
 		return f.calls >= sttOpenAttempts
 	})
-	if !logger.contains("stt stream open permanently failed") {
-		t.Fatal("deaf log missing (pre-condition)")
-	}
+	// The deaf WARN is logged after the last Speak attempt settles, which
+	// can lag the call count under load - wait for the log line itself
+	// rather than asserting it immediately after the count check.
+	waitFor(t, func() bool {
+		return logger.contains("stt stream open permanently failed")
+	})
 	deadline := time.Now().Add(testPollDeadline)
 	for {
 		d.mu.Lock()
