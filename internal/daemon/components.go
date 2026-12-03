@@ -5296,7 +5296,23 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 		// tracked turn alive for as long as the interview waits.
 		if c.Orchestrator != nil {
 			if sp := c.Orchestrator.Strategic(); sp != nil {
+				// The planner hands the sink the CONVERSATION id
+				// (deliverPlannerInterview passes req.SessionID as the
+				// planner sees it, which on every standard session is
+				// conv-...), while session_messages keys on the sessions
+				// PRIMARY id. Saving under the conv id makes
+				// ensureSessionRowInTx's upsert conflict on the
+				// conversation_id UNIQUE index, do nothing, and the message
+				// insert then fail the sessions(id) foreign key (787) — the
+				// write silently failed on every real session (open items
+				// follow-up, O3 e2e reconciliation). Resolve the conv id to
+				// the owning session's primary id first; an unknown id (no
+				// row) keeps the original key so the store's own failure
+				// shape is preserved.
 				sp.SetInterviewMessageSink(func(sessionID string, msg session.Message) error {
+					if sess := c.SessionStore.GetByConversationID(sessionID); sess != nil {
+						sessionID = sess.ID
+					}
 					return c.SessionStore.SaveMessages(sessionID, []session.Message{msg})
 				})
 				c.ChatHandler.SetPlannerInterview(sp)
