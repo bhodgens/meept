@@ -108,8 +108,8 @@ blockscore package has NO imports beyond stdlib (pure).
 |-------|--------|------------|-------------|
 | 01-protected-set-idf | VALIDATED | 1 | landed with 02 (wire-then-land); orchestrator wired RegisterSelectionToolCall + Normalized + Superseded into production call sites |
 | 02-supersession | VALIDATED | 1 | three-arm dominance proxy documented; stale = membership exclusion (F14 semantics) |
-| 03-dependency-edges | PENDING | 0 | |
-| 04-ring-capacity | PENDING | 0 | |
+| 03-dependency-edges | VALIDATED | 1 | indices key space end-to-end; mutexio nolints per house pattern; orchestrator wired offsetFor |
+| 04-ring-capacity | VALIDATED | 1 | derived 0.20*window flows to tierpolicy ceiling; sketches count against MaxTokens; Flush filters, never drops |
 
 ## Execution Budgets
 
