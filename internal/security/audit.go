@@ -9,6 +9,21 @@ import (
 	"github.com/jmoiron/sqlx"
 )
 
+// decisionLogCutoffLayout is the fixed-width layout the decision_log
+// timestamp column uses (#224/#198): the DDL DEFAULT's strftime
+// '%Y-%m-%dT%H:%M:%fZ' shape — always UTC 'Z', always exactly 3 fraction
+// digits. Legacy rows were written with whole-second time.RFC3339
+// ("...:05Z" sorts BELOW any same-second fractional row: '.' 0x2E < 'Z'
+// 0x5A) or variable-width RFC3339Nano; both are padded to this .mmm shape
+// by the open-time backfill in Engine.initialize, so every compared value
+// shares one width and the lexical comparisons stay exact.
+//
+// Truncation note: the DDL DEFAULT TRUNCATES to milliseconds (strftime %f
+// never rounds), so decisionLogCutoffLayout callers must Truncate the instant to
+// a whole millisecond first — a sub-ms instant is rendered as its ms
+// floor, never pushed above the rows it should include.
+const decisionLogCutoffLayout = "2006-01-02T15:04:05.000Z07:00"
+
 // AuditLog provides access to the security decision audit log.
 type AuditLog struct {
 	db *sqlx.DB
@@ -53,12 +68,15 @@ func (a *AuditLog) LogDecision(
 
 // QueryHistory retrieves audit entries matching the given filters.
 //
-// #198 audit: AT-RISK, follow-up — decision_log.timestamp rows come from the
-// DDL DEFAULT strftime('%Y-%m-%dT%H:%M:%fZ') (ALWAYS 3 fraction digits) while
-// this cutoff and the ORDER BY use time.RFC3339 ("...:05Z"): same-second
-// rows sort BELOW the whole-second cutoff ('.' 0x2E < 'Z' 0x5A) and are
-// silently dropped from the window. Fix = one canonical fixed-width shape
-// across writer and cutoff (migrate.IsoTime or an all-3-digit layout).
+// #224 (the #198 follow-up, resolved): the decision_log timestamp column
+// is single-shape — rows come from the DDL DEFAULT strftime
+// '%Y-%m-%dT%H:%M:%fZ' (always 3 fraction digits) and this cutoff renders
+// the same shape via decisionLogCutoffLayout, so same-second rows can no longer
+// sort BELOW the whole-second cutoff ('.' 0x2E < 'Z' 0x5A was the old
+// RFC3339 defect). Legacy whole-second / Nano rows are padded to the .mmm
+// shape once by the open-time backfill in Engine.initialize. The reader
+// keeps time.RFC3339Nano, which accepts the .mmm shape and every legacy
+// width.
 func (a *AuditLog) QueryHistory(filters QueryFilters) ([]AuditEntry, error) {
 	var query strings.Builder
 	query.WriteString(`
@@ -80,7 +98,13 @@ func (a *AuditLog) QueryHistory(filters QueryFilters) ([]AuditEntry, error) {
 	}
 	if filters.Since != nil {
 		conditions = append(conditions, "timestamp >= ?")
-		args = append(args, filters.Since.Format(time.RFC3339))
+		// #224: the cutoff renders in the same .mmm shape the DDL
+		// DEFAULT writes, so the lexical >= is exact. Truncate BELOW
+		// the millisecond first: the .mmm text is the ms floor of the
+		// instant (the DDL DEFAULT truncates, not rounds), so sub-ms
+		// detail must not push the cutoff above rows it should include.
+		since := filters.Since.Truncate(time.Millisecond)
+		args = append(args, since.UTC().Format(decisionLogCutoffLayout))
 	}
 
 	if len(conditions) > 0 {
@@ -238,7 +262,10 @@ func (a *AuditLog) GetEntriesSince(since time.Time, limit int) ([]AuditEntry, er
 
 // PurgeOldEntries deletes audit entries older than the specified duration.
 func (a *AuditLog) PurgeOldEntries(olderThan time.Duration) (int64, error) {
-	cutoff := time.Now().Add(-olderThan).Format(time.RFC3339)
+	// #224: the cutoff renders in the same .mmm shape the DDL DEFAULT
+	// writes (legacy rows padded once at engine open), so the lexical
+	// < keeps exact instant order.
+	cutoff := time.Now().Add(-olderThan).UTC().Format(decisionLogCutoffLayout)
 
 	result, err := a.db.Exec(`DELETE FROM decision_log WHERE timestamp < ?`, cutoff)
 	if err != nil {
