@@ -332,20 +332,20 @@ func TestPlannerInterviewGate(t *testing.T) {
 	// (b) The questions persisted as an assistant session message with the
 	// planner_interview metadata (master C-3 shape).
 	//
-	// KNOWN PRODUCTION DEFECT (found by this gate, 2026-12-03): on the
+	// FIXED (2026-12-03, commit 531410ad2): the defect this gate found -
 	// standard session shape (primary id session-..., conversation id
 	// conv-...) the interview sink write FAILS with FK 787 - the daemon
-	// wires the sink (internal/daemon/components.go:5299) to
-	// SaveMessages(req.SessionID) with the CONVERSATION id, and
+	// wires the sink (internal/daemon/components.go SetInterviewMessageSink
+	// site) to SaveMessages(req.SessionID) with the CONVERSATION id, and
 	// ensureSessionRowInTx's upsert (store_upsert.go:28) conflicts on the
 	// conversation_id UNIQUE index with the session's existing row, does
 	// nothing, and the session_messages insert then fails the sessions(id)
 	// foreign key. deliverPlannerInterview logs
 	// "Failed to persist interview questions as session message" and the
 	// questions exist ONLY on the turn.terminal surface.
-	// PROPOSED PATCH (one file, internal/daemon/components.go:5299 - the
-	// e2e tier may not edit internal/**): resolve the conversation id to
-	// the owning session's primary id inside the sink before saving:
+	// PROPOSED PATCH (landed as 531410ad2 in internal/daemon/components.go,
+	// the SetInterviewMessageSink site): resolve the conversation id to the
+	// owning session's primary id inside the sink before saving:
 	//
 	//   sp.SetInterviewMessageSink(func(sessionID string, msg session.Message) error {
 	//       if sess := c.SessionStore.GetByConversationID(sessionID); sess != nil {
@@ -354,11 +354,11 @@ func TestPlannerInterviewGate(t *testing.T) {
 	//       return c.SessionStore.SaveMessages(sessionID, []session.Message{msg})
 	//   })
 	//
-	// Until that lands, the strict session_messages assertion below cannot
-	// pass on any real session, so this gate pins the VISIBLE questions
-	// surface that works today (the interview_pause terminal reply, (a))
-	// and, when the sink row IS present (single-id shapes, post-fix),
-	// verifies the C-3 metadata shape.
+	// With the fix landed, the strict session_messages assertion below is
+	// the GREEN path on every real session; the interviewRow == nil branch
+	// is the regression detector - it only fires if the sink write breaks
+	// again (red-proved against the pre-fix daemon on 2026-12-03: the gate
+	// failed exactly here with "no session_messages interview row").
 	var interviewRow map[string]any
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
@@ -373,14 +373,11 @@ func TestPlannerInterviewGate(t *testing.T) {
 		time.Sleep(300 * time.Millisecond)
 	}
 	if interviewRow == nil {
-		// The sink write failed (FK 787, defect above): the questions
-		// surfaced only through the interview_pause terminal - assert THAT
-		// carried the full user-facing question shape, and name the defect.
-		if !strings.Contains(questionsReply, "I need a few answers before I can plan this task:") ||
-			!strings.Contains(questionsReply, "Reply to continue with your answers.") {
-			t.Fatalf("planner-interview: no session_messages row AND the terminal reply lacks the interview shape: %q", questionsReply)
-		}
-		t.Logf("KNOWN DEFECT: interview sink write failed (FK 787 on the conv-keyed SaveMessages, internal/daemon/components.go:5299); questions surfaced via turn.terminal only - see the proposed patch in this file's comment")
+		// REGRESSION (was the FK-787 defect): the sink write failed and
+		// the questions surfaced only through the interview_pause
+		// terminal. The fix (531410ad2) makes this unreachable on any
+		// real session; failing loudly here keeps it that way.
+		t.Fatalf("planner-interview: no session_messages row for the interview message (sink write failed; FK-787 regression?) - terminal reply was: %q", questionsReply)
 	} else {
 		if role, _ := interviewRow["role"].(string); role != "assistant" {
 			t.Errorf("planner-interview: persisted interview message role = %v, want assistant", interviewRow["role"])
