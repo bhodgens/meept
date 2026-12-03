@@ -129,6 +129,20 @@ The snapshot never persists across turns: it is cleared at turn start
 (resetTurnGuards) and again at turn end (reasoningCycle defer). Flag off
 (default) is byte-identical to the legacy rendering path.
 
+### Render-lane table under append-only
+
+The per-iteration render lanes are gated on the frozen lane (leaf 02
+`03-frozen-lanes`): each runs ONCE per turn, at freeze (iteration 1,
+pre-`freezeTurnPrompt`); iterations 2..N either skip or run on the appended
+tail only.
+
+| Lane | Iteration 1 (freeze) | Iterations 2..N (frozen) | Notes |
+|------|----------------------|--------------------------|-------|
+| Transform context (`RunTransformContext` fixpoint) | Full pass, pre-freeze | **Skipped entirely** | No registered transform applies to model output: `security-transform` sanitizes user-role content (never arrives mid-turn); `secret-obfuscation` + `pii-restore` PII coverage is carried by the PII lane's appended pass. Flag off / legacy fallback: per-iteration, byte-identical. |
+| PII masking (`MaskOutboundScoped`) | Full pass over the whole list, pre-freeze | **Appended-only** — masks exactly `messages[len(snapshot):]`, spliced back; never skipped | Security lane: appended assistant/tool tails are new provider-bound text. The frozen prefix stays byte-stable (no re-minted tokens). |
+| Vision preflight (`runVisionPreflight`) | Full preflight, pre-freeze | **Skipped** | Descriptions ride inside the snapshot bytes; appended messages are the model's own output — no new user images mid-turn. Explicit frozen-mode guard backs the `iteration == 1` gate. |
+| Few-shot injection (`injectFewShotExamples`) | Injected pre-freeze | **Skipped** | Already `iteration == 1`-only before append-only; pinned by `TestFewShotStaysFirstIteration` (internal/agent/loop_test.go). |
+
 ```json5
 {
   agent: {

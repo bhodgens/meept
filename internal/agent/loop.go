@@ -6284,7 +6284,23 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 		l.pendingHookMessages = nil
 		l.mu.Unlock()
 		if len(pending) > 0 {
-			messages = append(pending, messages...)
+			// FROZEN LANE (leaf 02-append-only/03): with a standing
+			// snapshot, hook messages APPEND at the snapshot tail — never
+			// prepended mid-list (leaf 02-02's checklist rule). The PII
+			// lane's appended-only slice (messages[len(snapshot):]) then
+			// covers exactly these messages, so staged hook text still
+			// gets the outbound security pass before dispatch.
+			frozenHookTail := false
+			if frozenMode {
+				if _, hash := l.turnSnapshot(); hash != "" {
+					frozenHookTail = true
+				}
+			}
+			if frozenHookTail {
+				messages = append(messages, pending...)
+			} else {
+				messages = append(pending, messages...)
+			}
 		}
 
 		// Inject few-shot examples from shadow training (only on first iteration)
@@ -6310,7 +6326,27 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 		// placeholders would replace the originals in every later turn.
 		// The transform lane shapes what the MODEL sees this iteration
 		// only.
-		if l.hookRegistry != nil && len(messages) > 0 {
+		//
+		// FROZEN LANE DISCIPLINE (leaf 02-append-only/03-frozen-lanes):
+		// under the frozen lane (append-only armed, snapshot standing —
+		// iterations 2..N) the fixpoint loop is SKIPPED entirely. The
+		// snapshot was fully transformed at freeze (iteration 1, pre-
+		// freezeTurnPrompt); re-running would mutate already-frozen bytes
+		// and break the byte-stability contract. Appended messages on
+		// iterations 2..N are the model's own assistant/tool output — no
+		// registered transform declares it must apply to model output
+		// (security-transform sanitizes user-role content, which never
+		// arrives mid-turn; secret-obfuscation and pii-restore are covered
+		// by the PII lane's appended pass below), so the appended tail
+		// needs no transform pass. Flag off / legacy fallback: today's
+		// per-iteration path, byte-identical.
+		skipTransformLane := false
+		if frozenMode {
+			if _, hash := l.turnSnapshot(); hash != "" {
+				skipTransformLane = true
+			}
+		}
+		if !skipTransformLane && l.hookRegistry != nil && len(messages) > 0 {
 			messages = cloneMessagesForTransform(messages)
 			for pass := range maxTransformFixpointPasses {
 				tr := func() (tr ContextTransform) {
@@ -6344,8 +6380,42 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 		// the per-iteration clone: stored conversation history keeps the
 		// raw text; nothing sessionless is ever minted. Nil/disabled hook
 		// or empty loop session -> slice unchanged, byte-identical.
+		//
+		// SECURITY LANE — NEVER FULLY SKIPPED (leaf 02-append-only/03-
+		// frozen-lanes): iteration 1's full pass ran pre-freeze and its
+		// output is what the snapshot froze, so iterations 2..N do not
+		// re-mask the frozen prefix. But appended messages (assistant/
+		// tool-result tails recorded mid-turn) are new provider-bound text
+		// that has never been masked, so the lane runs APPENDED-ONLY on
+		// iterations 2..N: mask exactly messages[len(snapshot):] (under
+		// the frozen path `messages` starts as a turnSnapshot() copy, so
+		// anything past the snapshot length is this iteration's append),
+		// then splice the masked tail back. The frozen prefix stands
+		// byte-stable; the security guarantee never lapses.
 		if hook := l.PiiRestoreHook(); hook != nil {
-			messages = hook.MaskOutboundScoped(messages, l.SessionID())
+			appendedOnly := false
+			var snapLen int
+			if frozenMode {
+				if snap, hash := l.turnSnapshot(); hash != "" {
+					appendedOnly = true
+					snapLen = len(snap)
+					if snapLen > len(messages) {
+						// Defensive: the outbound list can never be
+						// shorter than the snapshot it extends (the
+						// append sync only grows it). Clamp to no-op
+						// rather than slice out of range.
+						snapLen = len(messages)
+					}
+				}
+			}
+			if appendedOnly {
+				if tail := messages[snapLen:]; len(tail) > 0 {
+					maskedTail := hook.MaskOutboundScoped(cloneMessagesForTransform(tail), l.SessionID())
+					copy(messages[snapLen:], maskedTail)
+				}
+			} else {
+				messages = hook.MaskOutboundScoped(messages, l.SessionID())
+			}
 		}
 
 		// Freeze point (C3): all render lanes have run (budget, window,
@@ -6392,7 +6462,21 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 		// The messages slice is modified in-place — ImageRef.Description fields
 		// are populated so the main LLM turn uses the cached descriptions
 		// instead of raw image bytes (saves tokens + enables vision on non-vision models).
-		if iteration == 1 && needsVisionPreflight(messages) && l.resolver != nil {
+		//
+		// FROZEN LANE DISCIPLINE (leaf 02-append-only/03-frozen-lanes): the
+		// iteration == 1 gate IS the frozen-mode skip — descriptions were
+		// populated at freeze and ride inside the snapshot bytes; appended
+		// messages on iterations 2..N are the model's own assistant/tool
+		// output and never carry new user images mid-turn. The explicit
+		// frozen-mode guard keeps the lane skipped even if the iteration
+		// gate above is ever relaxed.
+		runVisionLane := iteration == 1 && needsVisionPreflight(messages) && l.resolver != nil
+		if frozenMode {
+			if _, hash := l.turnSnapshot(); hash != "" {
+				runVisionLane = false
+			}
+		}
+		if runVisionLane {
 			visionModels := l.resolver.FindByCapabilities([]string{llm.CapImages})
 			if len(visionModels) > 0 {
 				visionClient := llm.NewClient(visionModels[0], llm.WithUploadStore(l.uploadStore))
