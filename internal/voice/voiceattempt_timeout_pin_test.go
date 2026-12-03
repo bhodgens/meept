@@ -81,6 +81,60 @@ func TestOutcomeRegistry_ReRecordDoesNotGrowOrder(t *testing.T) {
 	}
 }
 
+// TestOutcomeRegistry_LiveCallEntrySurvivesEvictionPressure (issue #191
+// A5-6 acceptance): the registry records only TERMINAL outcomes, so a live
+// call has no entry to lose — the entry that must survive eviction pressure
+// is the call that JUST reached terminal (its waiter may still be polling).
+// Evicting the oldest terminal entry keeps that promise: after a size sweep
+// past cap, len stays <= cap and the newest entry still resolves.
+func TestOutcomeRegistry_LiveCallEntrySurvivesEvictionPressure(t *testing.T) {
+	reg := NewOutcomeRegistry()
+	reg.cap = 8
+
+	// Fill to cap, then record the call whose waiter is still live.
+	for i := 0; i < 8; i++ {
+		reg.Record(fmt.Sprintf("old-%d", i), "no_answer")
+	}
+	reg.Record("ccid-live", "answered")
+
+	// Eviction pressure: fewer than cap further records — the live entry
+	// is the second-newest and must not be touched.
+	for i := 0; i < 7; i++ {
+		reg.Record(fmt.Sprintf("new-%d", i), "failed")
+	}
+
+	reg.mu.Lock()
+	got := len(reg.outcomes)
+	orderLen := len(reg.order)
+	reg.mu.Unlock()
+	if got > reg.cap || orderLen > reg.cap {
+		t.Errorf("size sweep past cap: map=%d order=%d, want <= cap %d", got, orderLen, reg.cap)
+	}
+	lookupCtx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	if out, ok := reg.Lookup(lookupCtx, "ccid-live"); !ok || out != "answered" {
+		t.Errorf("entry under eviction pressure lost: %q/%v, want answered/true", out, ok)
+	}
+
+	// Full sweep: cap + 64 distinct records never grow past cap.
+	for i := 0; i < 64; i++ {
+		reg.Record(fmt.Sprintf("sweep-%d", i), "answered")
+	}
+	reg.mu.Lock()
+	got = len(reg.outcomes)
+	orderLen = len(reg.order)
+	reg.mu.Unlock()
+	if got > reg.cap || orderLen > reg.cap {
+		t.Errorf("post-sweep len map=%d order=%d, want <= cap %d (A5-6: unbounded growth)", got, orderLen, reg.cap)
+	}
+	// The 7-records-ago live entry is now past cap of pressure: the
+	// OLDEST entries evicted first, so it may legitimately be gone — but
+	// the most recent must be present.
+	if _, ok := reg.Lookup(lookupCtx, "sweep-63"); !ok {
+		t.Error("newest record evicted — eviction must be oldest-first")
+	}
+}
+
 // TestOutcomeRegistry_EvictionSafeUnderConcurrentWaiters: eviction while a
 // concurrent Record+Lookup churn runs must not panic or corrupt state, and
 // the cap must hold at the end.

@@ -763,6 +763,20 @@ type Manager struct {
 	retiredEmployees   map[string]struct{}
 	retiredEmployeesMu sync.Mutex
 
+	// roundCtxs is the per-employee round-context map (issue #191 A6-8):
+	// each entry is a child of shutdownCtx (M17) that the retire path
+	// cancels, so a per-employee cancellation reaches rounds that outlive
+	// their requesting turn — the deferred goal round in particular,
+	// which the scheduler fires with no caller ctx of its own. Guarded by
+	// roundCtxMu; entries are created lazily and dropped on re-hire
+	// (clearRetired) so a retired-then-rehired id gets a fresh live child.
+	roundCtxs map[string]*employeeRoundCtx
+
+	// roundCtxMu guards roundCtxs. Kept separate from retiredEmployeesMu:
+	// the maps have different lifetimes (the retirement marker is
+	// cleared at re-hire; a round ctx lives until its cancel+delete).
+	roundCtxMu sync.Mutex
+
 	// shutdownCtx is cancelled by StopAll after its cron drain bound
 	// (bughunt M17). fireCronTrigger derives its context from it and
 	// triggerViaGoalLoop fans the cancellation into the round context, so
@@ -1138,6 +1152,64 @@ func (m *Manager) ShutdownContext() context.Context {
 // isShutdown reports whether StopAll has cancelled the shutdown context.
 func (m *Manager) isShutdown() bool {
 	return m.ShutdownContext().Err() != nil
+}
+
+// employeeRoundCtx is one manager-owned per-employee round context
+// (issue #191 A6-8): a child of ShutdownContext plus the cancel func that
+// retires it. Plain struct — no locks of its own; the ctx/cancel pair is
+// immutable once stored.
+type employeeRoundCtx struct {
+	ctx    context.Context
+	cancel context.CancelFunc
+}
+
+// RoundContext returns the manager-owned cancellation context for one
+// employee's rounds: a child of ShutdownContext (M17: cancelled at daemon
+// shutdown) that the retire path cancels via cancelRoundContext (issue #191
+// A6-8: a per-employee cancel must reach a deferred goal round, which the
+// scheduler fires with NO caller context of its own — the requesting turn is
+// parked by design). Lazily created so zero-value and test managers work;
+// safe for concurrent use; an empty id degrades to ShutdownContext itself.
+// The goal-round driver's deferred turn (scheduleDeferredTurn) is the
+// current caller; cron/webhook rounds keep the M17 ShutdownContext shape
+// (they fire promptly and carry no parked per-employee round to cancel).
+func (m *Manager) RoundContext(employeeID string) context.Context {
+	if employeeID == "" {
+		return m.ShutdownContext()
+	}
+	m.roundCtxMu.Lock()
+	defer m.roundCtxMu.Unlock()
+	if m.roundCtxs == nil {
+		m.roundCtxs = make(map[string]*employeeRoundCtx)
+	}
+	if rc, ok := m.roundCtxs[employeeID]; ok {
+		return rc.ctx
+	}
+	ctx, cancel := context.WithCancel(m.ShutdownContext())
+	m.roundCtxs[employeeID] = &employeeRoundCtx{ctx: ctx, cancel: cancel}
+	return ctx
+}
+
+// cancelRoundContext cancels (and forgets) the per-employee round context,
+// releasing the child so it stops propagating from shutdownCtx. Called from
+// the retire path BEFORE the cascade sweeps. Idempotent; an unknown id is a
+// no-op. A later RoundContext for the same id (re-hire) lazily creates a
+// fresh live child.
+func (m *Manager) cancelRoundContext(employeeID string) {
+	if employeeID == "" {
+		return
+	}
+	m.roundCtxMu.Lock()
+	rc, ok := m.roundCtxs[employeeID]
+	if ok {
+		delete(m.roundCtxs, employeeID)
+	}
+	m.roundCtxMu.Unlock()
+	if ok {
+		// cancel OUTSIDE the lock (no lock-ordering surprises with the
+		// propagation internals the cancel goroutine touches).
+		rc.cancel()
+	}
 }
 
 // acquireInvokeMutex returns the per-employee serialization mutex for a
@@ -1674,6 +1746,12 @@ func (m *Manager) retireEmployee(ctx context.Context, id string, hardDeleteGoals
 	// deleted bot — the isRetired check in triggerViaGoalLoop makes that
 	// round fail CLOSED instead of reporting success (bughunt M15).
 	m.markRetired(id)
+	// A6-8 (issue #191): cancel the employee's manager-owned round context
+	// so a deferred goal round that was scheduled but has not started (or
+	// is running) observes the per-employee cancellation. The delete-fail
+	// rollback below is safe: cancelRoundContext drops the map entry, so
+	// the next RoundContext lazily creates a fresh live child.
+	m.cancelRoundContext(id)
 	if err := m.botManager.DeleteBot(ctx, id); err != nil {
 		m.clearRetired(id)
 		return fmt.Errorf("retire: delete bot: %w", err)
