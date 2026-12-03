@@ -45,6 +45,7 @@ func TestClientChat(t *testing.T) {
 				PromptTokensDetails struct {
 					CachedTokens int `json:"cached_tokens"`
 				} `json:"prompt_tokens_details"`
+				CacheCreationTokens     int `json:"cache_creation_tokens"`
 				CompletionTokensDetails struct {
 					ReasoningTokens int `json:"reasoning_tokens"`
 				} `json:"completion_tokens_details"`
@@ -294,6 +295,7 @@ func TestClientWithBudget(t *testing.T) {
 				PromptTokensDetails struct {
 					CachedTokens int `json:"cached_tokens"`
 				} `json:"prompt_tokens_details"`
+				CacheCreationTokens     int `json:"cache_creation_tokens"`
 				CompletionTokensDetails struct {
 					ReasoningTokens int `json:"reasoning_tokens"`
 				} `json:"completion_tokens_details"`
@@ -484,6 +486,7 @@ func TestClientConcurrencyLimit(t *testing.T) {
 				PromptTokensDetails struct {
 					CachedTokens int `json:"cached_tokens"`
 				} `json:"prompt_tokens_details"`
+				CacheCreationTokens     int `json:"cache_creation_tokens"`
 				CompletionTokensDetails struct {
 					ReasoningTokens int `json:"reasoning_tokens"`
 				} `json:"completion_tokens_details"`
