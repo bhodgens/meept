@@ -91,8 +91,8 @@ Verbatim from ../master.md Coding Conventions.
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 01-cache-stats | PENDING | 0 | |
-| 02-live-surface | PENDING | 0 | |
+| 01-cache-stats | VALIDATED | 1 | 66ade4d6e: C1 helpers + cache_creation_tokens parse closure; F1/F2 GREEN in-session; orchestrator fixed missing db tags on CacheStats |
+| 02-live-surface | VALIDATED | 1 | db71c2139: ?session= cache block; orchestrator review fixed dead production chain (wrapper+ReadOnlyStore lacked SessionCacheStats) |
 
 ## Execution Budgets
 
