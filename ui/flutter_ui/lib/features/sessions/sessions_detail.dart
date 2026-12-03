@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../theme/colors.dart';
@@ -23,6 +25,15 @@ class SessionsDetailPane extends ConsumerStatefulWidget {
 class _SessionsDetailPaneState extends ConsumerState<SessionsDetailPane> {
   bool _loading = false;
   String? _error;
+
+  // 09-cli-affordances task 6 GUI slice (D-2): the dispatch-trace panel,
+  // lazily hydrated like the chat bubble's route popover - fetched once
+  // per expand, never eagerly (the pane must not issue an RPC while the
+  // user is only reading tasks/plans).
+  bool _traceExpanded = false;
+  bool _traceLoading = false;
+  String? _traceError;
+  List<Map<String, dynamic>>? _traceRows;
 
   @override
   void initState() {
@@ -52,6 +63,15 @@ class _SessionsDetailPaneState extends ConsumerState<SessionsDetailPane> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _fetchRelatedItems();
       });
+      // The trace panel is per-session too: drop the stale rows so the
+      // previously-selected session's routing evidence never leaks into
+      // the new session's pane.
+      setState(() {
+        _traceRows = null;
+        _traceError = null;
+        _traceLoading = false;
+        _traceExpanded = false;
+      });
     }
   }
 
@@ -78,6 +98,42 @@ class _SessionsDetailPaneState extends ConsumerState<SessionsDetailPane> {
           _error = e.toString();
         });
       }
+    }
+  }
+
+  void _toggleTrace() {
+    setState(() => _traceExpanded = !_traceExpanded);
+    if (_traceExpanded && _traceRows == null && !_traceLoading) {
+      unawaited(_loadTrace());
+    }
+  }
+
+  /// One dispatch-trace fetch for this session: the same C5 route the
+  /// chat bubble's "why this route" popover uses
+  /// (GET /api/v1/sessions/{id}/dispatch-trace). Failures render an
+  /// inline error row - the pane never invents routing evidence.
+  Future<void> _loadTrace() async {
+    final sessionId = widget.sessionId ?? widget.session.id;
+    setState(() {
+      _traceLoading = true;
+      _traceError = null;
+    });
+    final client = ref.read(sdkClientProvider);
+    try {
+      final raw = await client.getDispatchTrace(sessionId);
+      final entries = (raw['entries'] as List?)?.whereType<Map>() ?? const [];
+      final rows = entries.map((e) => Map<String, dynamic>.from(e)).toList();
+      if (!mounted) return;
+      setState(() {
+        _traceLoading = false;
+        _traceRows = rows;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _traceLoading = false;
+        _traceError = e.toString();
+      });
     }
   }
 
@@ -172,6 +228,31 @@ class _SessionsDetailPaneState extends ConsumerState<SessionsDetailPane> {
           else
             ...sessionPlans.map((p) => _buildPlanRow(p)),
 
+          const SizedBox(height: 16),
+
+          // Dispatch trace section (09-cli-affordances task 6 GUI slice,
+          // D-2): the same C5 routing evidence the chat bubble's route
+          // popover shows, surfaced from the sessions view. Lazily
+          // fetched on expand - never eagerly.
+          Text(
+            'dispatch trace',
+            style: CyberpunkTypography.bodyMedium.copyWith(
+              color: CyberpunkColors.orangePrimary,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 4),
+          TextButton(
+            onPressed: _toggleTrace,
+            child: Text(
+              _traceExpanded ? 'hide trace' : 'show trace',
+              style: CyberpunkTypography.bodySmall.copyWith(
+                color: CyberpunkColors.orangePrimary,
+              ),
+            ),
+          ),
+          if (_traceExpanded) _buildTracePanel(),
+
           if (_error != null) ...[
             const SizedBox(height: 16),
             Text(
@@ -256,6 +337,83 @@ class _SessionsDetailPaneState extends ConsumerState<SessionsDetailPane> {
               overflow: TextOverflow.ellipsis,
             ),
           ),
+        ],
+      ),
+    );
+  }
+
+  /// The expanded dispatch-trace panel: one block per routing decision
+  /// (the frozen C5 row shape), the same fields the chat bubble's route
+  /// popover renders. loading / error / empty / rows.
+  Widget _buildTracePanel() {
+    final rows = _traceRows;
+    return Container(
+      margin: const EdgeInsets.only(top: 4),
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: CyberpunkColors.darkGray.withValues(alpha: 0.5),
+        border: Border.all(color: CyberpunkColors.lightGray, width: 1),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (_traceLoading)
+            const Text(
+              'loading dispatch trace...',
+              style: TextStyle(color: Colors.white70, fontSize: 11),
+            )
+          else if (_traceError != null)
+            Text(
+              'dispatch trace unavailable',
+              style: CyberpunkTypography.bodySmall.copyWith(
+                color: CyberpunkColors.midGray,
+                fontStyle: FontStyle.italic,
+              ),
+            )
+          else if (rows == null || rows.isEmpty)
+            Text(
+              'no dispatch evidence recorded',
+              style: CyberpunkTypography.bodySmall.copyWith(
+                color: CyberpunkColors.midGray,
+                fontStyle: FontStyle.italic,
+              ),
+            )
+          else
+            for (final row in rows)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if ((row['input_summary'] as String? ?? '').isNotEmpty)
+                      Text(
+                        row['input_summary'] as String,
+                        style: CyberpunkTypography.bodySmall.copyWith(
+                          color: CyberpunkColors.lightGray,
+                        ),
+                      ),
+                    Text(
+                      'intent: ${row['intent_type'] ?? ''}  '
+                      'method: ${row['classifier_method'] ?? ''}  '
+                      'confidence: ${row['confidence'] ?? ''}',
+                      style: CyberpunkTypography.bodySmall.copyWith(
+                        color: CyberpunkColors.greenSuccess,
+                        fontFamily: 'SourceCodePro',
+                      ),
+                    ),
+                    Text(
+                      'handler: ${row['handler_case'] ?? ''}  '
+                      'task: ${row['task_id'] ?? ''}  '
+                      'turn: ${row['turn_id'] ?? ''}',
+                      style: CyberpunkTypography.bodySmall.copyWith(
+                        color: CyberpunkColors.midGray,
+                        fontFamily: 'SourceCodePro',
+                      ),
+                    ),
+                  ],
+                ),
+              ),
         ],
       ),
     );
