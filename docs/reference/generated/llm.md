@@ -180,6 +180,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(c \*AnthropicClient\) ChatWithProgress\(ctx context.Context, messages \[\]ChatMessage, progress ProgressCallback, opts ...ChatOption\) \(\*Response, error\)](<#AnthropicClient.ChatWithProgress>)
   - [func \(c \*AnthropicClient\) Close\(\) error](<#AnthropicClient.Close>)
   - [func \(c \*AnthropicClient\) Config\(\) \*ModelConfig](<#AnthropicClient.Config>)
+  - [func \(c \*AnthropicClient\) DrainUsageStores\(ctx context.Context\)](<#AnthropicClient.DrainUsageStores>)
   - [func \(c \*AnthropicClient\) SetFailurePolicyConfig\(cfg \*FailurePolicyConfig\)](<#AnthropicClient.SetFailurePolicyConfig>)
   - [func \(c \*AnthropicClient\) SetLLMCallObserver\(fn func\(appmetrics.LLMCallRecord\)\)](<#AnthropicClient.SetLLMCallObserver>)
   - [func \(c \*AnthropicClient\) SetQuotaMaxWait\(d time.Duration\)](<#AnthropicClient.SetQuotaMaxWait>)
@@ -297,6 +298,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(c \*Client\) ChatWithProgress\(ctx context.Context, messages \[\]ChatMessage, progress ProgressCallback, opts ...ChatOption\) \(\*Response, error\)](<#Client.ChatWithProgress>)
   - [func \(c \*Client\) Close\(\) error](<#Client.Close>)
   - [func \(c \*Client\) Config\(\) \*ModelConfig](<#Client.Config>)
+  - [func \(c \*Client\) DrainUsageStores\(ctx context.Context\)](<#Client.DrainUsageStores>)
   - [func \(c \*Client\) Reconfigure\(cfg \*ModelConfig\)](<#Client.Reconfigure>)
   - [func \(c \*Client\) SetFailurePolicyConfig\(cfg \*FailurePolicyConfig\)](<#Client.SetFailurePolicyConfig>)
   - [func \(c \*Client\) SetLLMCallObserver\(fn func\(appmetrics.LLMCallRecord\)\)](<#Client.SetLLMCallObserver>)
@@ -335,6 +337,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(c \*CodexClient\) ChatWithDeltaCallback\(ctx context.Context, messages \[\]ChatMessage, onDelta DeltaCallback, opts ...ChatOption\) \(\*Response, error\)](<#CodexClient.ChatWithDeltaCallback>)
   - [func \(c \*CodexClient\) ChatWithProgress\(ctx context.Context, messages \[\]ChatMessage, progress ProgressCallback, opts ...ChatOption\) \(\*Response, error\)](<#CodexClient.ChatWithProgress>)
   - [func \(c \*CodexClient\) Config\(\) \*ModelConfig](<#CodexClient.Config>)
+  - [func \(c \*CodexClient\) DrainUsageStores\(ctx context.Context\)](<#CodexClient.DrainUsageStores>)
   - [func \(c \*CodexClient\) SetLLMCallObserver\(fn func\(appmetrics.LLMCallRecord\)\)](<#CodexClient.SetLLMCallObserver>)
   - [func \(c \*CodexClient\) SetUsageStore\(store \*appmetrics.Store\)](<#CodexClient.SetUsageStore>)
   - [func \(c \*CodexClient\) Warm\(\_ context.Context, \_ \[\]ChatMessage, \_ ...ChatOption\) error](<#CodexClient.Warm>)
@@ -618,6 +621,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(pm \*ProviderManager\) ChatWithProgress\(ctx context.Context, messages \[\]ChatMessage, progress ProgressCallback, opts ...ChatOption\) \(\*Response, error\)](<#ProviderManager.ChatWithProgress>)
   - [func \(pm \*ProviderManager\) Config\(\) \*ModelConfig](<#ProviderManager.Config>)
   - [func \(pm \*ProviderManager\) DisableProvider\(providerID string\) error](<#ProviderManager.DisableProvider>)
+  - [func \(pm \*ProviderManager\) DrainUsageStores\(ctx context.Context\)](<#ProviderManager.DrainUsageStores>)
   - [func \(pm \*ProviderManager\) EnableProvider\(providerID string\) error](<#ProviderManager.EnableProvider>)
   - [func \(pm \*ProviderManager\) GetPrimaryProvider\(\) \*ProviderEntry](<#ProviderManager.GetPrimaryProvider>)
   - [func \(pm \*ProviderManager\) GetProviderHealth\(\) \[\]\*ProviderHealth](<#ProviderManager.GetProviderHealth>)
@@ -911,6 +915,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(t \*ToolDefinition\) CountTokens\(tokenizer Tokenizer\) int](<#ToolDefinition.CountTokens>)
 - [type UploadStore](<#UploadStore>)
 - [type UsageStoreAttacher](<#UsageStoreAttacher>)
+- [type UsageStoreDrainer](<#UsageStoreDrainer>)
 - [type Verdict](<#Verdict>)
 - [type WarmChatter](<#WarmChatter>)
 
@@ -2768,6 +2773,13 @@ Close closes the client and releases resources.
 
 Config returns the current model configuration.
 
+<a name="AnthropicClient.DrainUsageStores"></a>
+### func \(\*AnthropicClient\) DrainUsageStores
+
+	func (c *AnthropicClient) DrainUsageStores(ctx context.Context)
+
+DrainUsageStores waits for in\-flight recordUsageStore goroutines to finish their llm\_calls ledger writes, bounded by ctx \(issue \#226\). Nil\-safe and cheap when nothing is in flight. See Client.DrainUsageStores.
+
 <a name="AnthropicClient.SetFailurePolicyConfig"></a>
 ### func \(\*AnthropicClient\) SetFailurePolicyConfig
 
@@ -3853,6 +3865,13 @@ Close closes the client \(releases resources\).
 
 
 
+<a name="Client.DrainUsageStores"></a>
+### func \(\*Client\) DrainUsageStores
+
+	func (c *Client) DrainUsageStores(ctx context.Context)
+
+DrainUsageStores waits for in\-flight recordUsageStore goroutines to finish their llm\_calls ledger writes, bounded by ctx \(issue \#226\). The daemon Stop path calls this under a hard \~2s ceiling BEFORE the metrics store closes, so a completed call's row lands instead of being dropped mid\-shutdown. Nil\-safe and cheap when nothing is in flight.
+
 <a name="Client.Reconfigure"></a>
 ### func \(\*Client\) Reconfigure
 
@@ -4131,6 +4150,13 @@ ChatWithProgress behaves like Chat, reporting start/done progress stages. The Re
 	func (c *CodexClient) Config() *ModelConfig
 
 Config returns the current model configuration.
+
+<a name="CodexClient.DrainUsageStores"></a>
+### func \(\*CodexClient\) DrainUsageStores
+
+	func (c *CodexClient) DrainUsageStores(ctx context.Context)
+
+DrainUsageStores waits for in\-flight recordUsageStore goroutines to finish their llm\_calls ledger writes, bounded by ctx \(issue \#226\). Nil\-safe and cheap when nothing is in flight. See Client.DrainUsageStores.
 
 <a name="CodexClient.SetLLMCallObserver"></a>
 ### func \(\*CodexClient\) SetLLMCallObserver
@@ -6981,6 +7007,13 @@ Config returns the model configuration of the primary provider.
 
 DisableProvider temporarily disables a provider.
 
+<a name="ProviderManager.DrainUsageStores"></a>
+### func \(\*ProviderManager\) DrainUsageStores
+
+	func (pm *ProviderManager) DrainUsageStores(ctx context.Context)
+
+DrainUsageStores fans the issue \#226 shutdown drain out to every managed chatter: each OpenAI\-compatible / Anthropic / Codex client waits for its in\-flight recordUsageStore goroutines under the SAME caller\-supplied ceiling, so the whole fan\-out is bounded once, not per\-chatter. Chatters that do not implement UsageStoreDrainer are skipped. Nil\-safe; free when nothing is in flight.
+
 <a name="ProviderManager.EnableProvider"></a>
 ### func \(\*ProviderManager\) EnableProvider
 
@@ -7292,7 +7325,14 @@ ProvidersConfig represents the full models.json5 configuration.
 	    // (provider/model ref or alias name; refusal-fallback tree 02).
 	    // Empty = no global default; a per-agent spec refusal_model overrides
 	    // this; both empty = refusal fallback disabled for that agent.
-	    RefusalModel      string                     `json:"refusal_model"`
+	    RefusalModel string `json:"refusal_model"`
+	    // SupervisorModel is the global default refusal-supervisor judge
+	    // model (supervisor_model slot; refusal-supervisor plan A1/D2).
+	    // Empty = the classifier_model alias lane — the slot EXISTS
+	    // independently but defaults to the classifier. A per-agent spec
+	    // supervisor_model overrides this; precedence:
+	    // AgentSpec.SupervisorModel > this slot > classifier lane.
+	    SupervisorModel   string                     `json:"supervisor_model"`
 	    DisabledProviders []string                   `json:"disabled_providers"`
 	    ModelAliases      map[string]ModelAliasEntry `json:"model_aliases"`
 	    Providers         map[string]ProviderConfig  `json:"providers"`
@@ -9814,6 +9854,15 @@ UsageStoreAttacher is implemented by LLM clients that can record per\-provider/p
 
 	type UsageStoreAttacher interface {
 	    SetUsageStore(store *appmetrics.Store)
+	}
+
+<a name="UsageStoreDrainer"></a>
+## type UsageStoreDrainer
+
+UsageStoreDrainer is implemented by LLM clients that can wait for in\-flight llm\_calls ledger writes to land \(issue \#226 shutdown drain\). The daemon Stop path calls DrainUsageStores under a hard ceiling before the metrics store closes.
+
+	type UsageStoreDrainer interface {
+	    DrainUsageStores(ctx context.Context)
 	}
 
 <a name="Verdict"></a>

@@ -538,7 +538,7 @@ PurgeOldEntries deletes audit entries older than the specified duration.
 
 QueryHistory retrieves audit entries matching the given filters.
 
-\#198 audit: AT\-RISK, follow\-up — decision\_log.timestamp rows come from the DDL DEFAULT strftime\('%Y\-%m\-%dT%H:%M:%fZ'\) \(ALWAYS 3 fraction digits\) while this cutoff and the ORDER BY use time.RFC3339 \("...:05Z"\): same\-second rows sort BELOW the whole\-second cutoff \('.' 0x2E \< 'Z' 0x5A\) and are silently dropped from the window. Fix = one canonical fixed\-width shape across writer and cutoff \(migrate.IsoTime or an all\-3\-digit layout\).
+\#224 \(the \#198 follow\-up, resolved\): the decision\_log timestamp column is single\-shape — rows come from the DDL DEFAULT strftime '%Y\-%m\-%dT%H:%M:%fZ' \(always 3 fraction digits\) and this cutoff renders the same shape via decisionLogCutoffLayout, so same\-second rows can no longer sort BELOW the whole\-second cutoff \('.' 0x2E \< 'Z' 0x5A was the old RFC3339 defect\). Legacy whole\-second / Nano rows are padded to the .mmm shape once by the open\-time backfill in Engine.initialize. The reader keeps time.RFC3339Nano, which accepts the .mmm shape and every legacy width.
 
 <a name="BashInjectionFinding"></a>
 ## type BashInjectionFinding
