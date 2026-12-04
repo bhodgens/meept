@@ -15291,8 +15291,6 @@ QueueConfig holds configuration for both steering and follow\-up queues.
 	    MaxFollowUp int `json:"max_follow_up"`
 	    // PersistFollowUp controls whether pending follow-ups are persisted on close.
 	    PersistFollowUp bool `json:"persist_follow_up"`
-	    // FlushDelayMs is the write-behind flush delay in milliseconds.
-	    FlushDelayMs int `json:"flush_delay_ms"`
 	}
 
 <a name="DefaultQueueConfig"></a>

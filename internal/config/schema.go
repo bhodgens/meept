@@ -903,8 +903,10 @@ type ProjectsConfig struct {
 	// A stale [projects] fence_enabled key in an installed config is
 	// now silently ignored by the tolerant loaders (no
 	// DisallowUnknownFields on either the JSON5 or the TOML path).
-	AllowReadSystemPaths []string `json:"allow_read_system_paths"      toml:"allow_read_system_paths"`
-	AutoSyncOnAttach     bool     `json:"auto_sync_on_attach"            toml:"auto_sync_on_attach"`
+	// AllowReadSystemPaths was removed the same way (issue #218): zero
+	// readers — the live knob is security.fence_allow_read. A stale
+	// projects.allow_read_system_paths key loads cleanly and is ignored.
+	AutoSyncOnAttach bool `json:"auto_sync_on_attach"            toml:"auto_sync_on_attach"`
 }
 
 // ProjectRecentConfig controls the retention policy for recent project paths.
@@ -2981,10 +2983,11 @@ type AgentQueuesConfig struct {
 	MaxFollowUp int `json:"max_followup" toml:"max_followup"`
 	// PersistFollowUp enables hybrid persistence (write-behind to SQLite).
 	PersistFollowUp bool `json:"persist_followup" toml:"persist_followup"`
-	// FlushDelayMs is the write-behind flush delay in milliseconds.
-	// When PersistFollowUp is true, messages are batched in memory and
-	// flushed to disk after this delay or on daemon shutdown.
-	FlushDelayMs int `json:"flush_delay_ms" toml:"flush_delay_ms"`
+	// FlushDelayMs was removed (issue #228): the write-behind async path it
+	// tuned was deleted with issue #189 (A2-9); production persistence runs
+	// exclusively through PersistSync, so the knob had zero downstream
+	// consumers. A stale queues.flush_delay_ms key in an installed config is
+	// now silently ignored by the tolerant loaders.
 }
 
 // ErrorsConfig holds error handling settings.
@@ -4823,7 +4826,6 @@ func DefaultConfig() *Config {
 				MaxSteering:     1,
 				MaxFollowUp:     20,
 				PersistFollowUp: true,
-				FlushDelayMs:    5000,
 			},
 			Compression: AgentCompressionConfig{
 				Enabled:              false, // Disabled by default until feature is stabilized
