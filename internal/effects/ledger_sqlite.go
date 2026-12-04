@@ -10,11 +10,15 @@ import (
 	"strings"
 	"time"
 
+	"github.com/caimlas/meept/internal/migrate"
+
 	_ "modernc.org/sqlite"
 )
 
 // effectsLedgerSchema creates the effect-ledger table. Times are RFC3339
-// TEXT (same convention as parked_turns.resume_at / sessions.created_at);
+// TEXT in the fixed-width IsoTime shape (30 chars, always 9 fraction
+// digits — the #198 house convention shared with parked_turns /
+// sessions.created_at; the sms store's StampTime is the same pattern);
 // payload and receipt are the raw JSON preserved byte-for-byte so
 // downstream consumers may compare bytes. claimant_* is the principal
 // recorded at Claim. claimant_set=0 is a pre-claimant legacy row.
@@ -98,6 +102,24 @@ func NewSQLiteLedger(dbPath string, logger *slog.Logger) (*SQLiteLedger, error) 
 		}
 	}
 	logger.Info("effects ledger initialized", "path", dbPath)
+
+	// #198/D-01: pad legacy variable-width RFC3339Nano timestamps (the
+	// pre-IsoTime writers trimmed trailing fraction zeros, so same-second
+	// claims ordered lexically by ORDER BY claimed_at reconciled out of
+	// chronological order) to the fixed 30-char shape. Mirrors the sms
+	// store's open-time backfill: idempotent (the shape predicate never
+	// matches an already-padded value; NULL/''/malformed are skipped) and
+	// best-effort — a failed pad must not brick the store open (fresh
+	// writes are canonical after the writer fix). claimed_at is the sole
+	// lexically-ordered column; executed_at/completed_at are carried too
+	// so the whole table lands on one vocabulary.
+	if n, err := migrate.BackfillFixedWidthTimestamps(context.Background(), db,
+		"effects_ledger", "claimed_at", "executed_at", "completed_at"); err != nil {
+		logger.Warn("effects ledger: legacy timestamp padding failed", "error", err)
+	} else if n > 0 {
+		logger.Info("effects ledger: legacy timestamps padded", "rows", n)
+	}
+
 	return &SQLiteLedger{db: db, logger: logger}, nil
 }
 
@@ -123,7 +145,7 @@ INSERT INTO effects_ledger (
     provider_idempotent, claimed_at, payload,
     claimant_agent_id, claimant_session_id, claimant_set
 ) VALUES (?, 'claimed', ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`
-	now := time.Now().UTC().Format(time.RFC3339Nano)
+	now := migrate.IsoTime(time.Now())
 	if _, err := s.db.ExecContext(ctx, insert,
 		key, meta.TaskID, meta.StepID, meta.SessionID, meta.Tool,
 		boolToInt(meta.ProviderIdempotent), now, rawToText(meta.Payload),
@@ -167,7 +189,7 @@ func (s *SQLiteLedger) recordReceipt(ctx context.Context, key string, who Claima
 UPDATE effects_ledger
 SET state = 'receipted', receipt = ?, executed_at = ?
 WHERE key = ? AND state = 'claimed'`
-	now := time.Now().UTC().Format(time.RFC3339Nano)
+	now := migrate.IsoTime(time.Now())
 	// Claimant is checked before the write so a mismatch cannot stamp a
 	// receipt. The conditional UPDATE still owns the state transition.
 	if err := s.requireResolve(ctx, key, who, admin, "record_receipt"); err != nil {
@@ -210,7 +232,7 @@ WHERE key = ? AND state IN ('claimed','receipted')`
 		// when the row is completed; any other error is final.
 		return err
 	}
-	now := time.Now().UTC().Format(time.RFC3339Nano)
+	now := migrate.IsoTime(time.Now())
 	res, err := s.db.ExecContext(ctx, update, now, key)
 	if err != nil {
 		return fmt.Errorf("effects ledger: complete %s: %w", key, err)
@@ -287,11 +309,13 @@ func (s *SQLiteLedger) requireResolve(ctx context.Context, key string, who Claim
 // ReconcilePending implements Ledger: every record in state claimed or
 // receipted, oldest claimed_at first.
 //
-// #198 audit: AT-RISK, follow-up — claimed_at is written RFC3339Nano
-// (variable width) but ordered lexically here (ORDER BY claimed_at ASC), so
-// same-second claims reconcile out of chronological order. Fix per the
-// #196/#198 bar: migrate.IsoTime writers + open-time
-// BackfillFixedWidthTimestamps on effects_ledger.claimed_at.
+// #198 audit (D-01 fix): the writers stamp claimed_at/executed_at/
+// completed_at with migrate.IsoTime (fixed 30-char width), and NewSQLiteLedger
+// pads legacy variable-width rows at open, so the lexical ORDER BY
+// claimed_at ASC below is chronological — same-second claims reconcile in
+// the order they were claimed. Reader tolerance: buildRecord keeps parsing
+// with time.RFC3339Nano, which accepts both the padded and the legacy
+// trimmed shapes, so rows read before a pad lands stay readable.
 func (s *SQLiteLedger) ReconcilePending(ctx context.Context) ([]EffectRecord, error) {
 	query := `
 SELECT ` + effectSelectCols + `
@@ -389,21 +413,21 @@ func scanEffectRow(row rowScanner) (*EffectRecord, error) {
 // buildRecord assembles the EffectRecord from raw scanned columns.
 func buildRecord(rec EffectRecord, providerIdempotent int, claimedAt string,
 	executedAt, completedAt, payload, receipt, abandonReason sql.NullString) (*EffectRecord, error) {
-	claimed, err := time.Parse(time.RFC3339Nano, claimedAt)
+	claimed, err := parseEffectStamp(claimedAt)
 	if err != nil {
 		return nil, fmt.Errorf("parse claimed_at %q: %w", claimedAt, err)
 	}
 	rec.ClaimedAt = claimed
 	rec.ProviderIdempotent = providerIdempotent != 0
 	if executedAt.Valid && executedAt.String != "" {
-		t, err := time.Parse(time.RFC3339Nano, executedAt.String)
+		t, err := parseEffectStamp(executedAt.String)
 		if err != nil {
 			return nil, fmt.Errorf("parse executed_at %q: %w", executedAt.String, err)
 		}
 		rec.ExecutedAt = &t
 	}
 	if completedAt.Valid && completedAt.String != "" {
-		t, err := time.Parse(time.RFC3339Nano, completedAt.String)
+		t, err := parseEffectStamp(completedAt.String)
 		if err != nil {
 			return nil, fmt.Errorf("parse completed_at %q: %w", completedAt.String, err)
 		}
@@ -413,6 +437,19 @@ func buildRecord(rec EffectRecord, providerIdempotent int, claimedAt string,
 	rec.Receipt = textToRaw(receipt)
 	rec.AbandonReason = abandonReason.String
 	return &rec, nil
+}
+
+// parseEffectStamp parses a timestamp column value tolerant of both shapes
+// written across the ledger's history: the fixed-width migrate.IsoTime shape
+// the writers emit since the D-01 fix AND the legacy variable-width
+// time.RFC3339Nano rows (trailing fraction zeros trimmed) that predate the
+// open-time padding backfill. time.RFC3339Nano accepts both shapes; the
+// whole-second RFC3339 retry covers the theoretical pre-Nano vocabulary.
+func parseEffectStamp(s string) (time.Time, error) {
+	if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
+		return t, nil
+	}
+	return time.Parse(time.RFC3339, s)
 }
 
 func boolToInt(b bool) int {
