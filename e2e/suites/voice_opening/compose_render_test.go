@@ -62,6 +62,13 @@ func TestOpeningComposeRender(t *testing.T) {
 			"class":     "ephemeral",
 		},
 		"inbound": map[string]any{"answer_hold_ms": 600},
+		// Explicit EMPTY greeting: without a greeting key the #215 shipped
+		// default (DefaultVoiceGreeting) speaks + renders a clip outside
+		// this test's scripted composedLines set. An explicit empty string
+		// overrides the config default; greetingLine() falls through to
+		// FillerLines (unset here) and then to "" - no greeting, which is
+		// the premise this test was written under.
+		"greeting": "",
 	}
 	s, ctrlPath := bootOpeningStack(t, carrier, tts, extras)
 
