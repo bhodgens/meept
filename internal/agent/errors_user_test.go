@@ -65,6 +65,47 @@ func TestUserFacingError_EmptyResponse(t *testing.T) {
 	}
 }
 
+// TestUserFacingError_Refusal pins the D-02 lane: a typed *llm.RefusalError
+// (and the RelayError-wrapped shape the task relay restores from the
+// "model refusal: provider=..." verdict) maps to the refusal sentence —
+// never the raw machine verdict with provider/model/source/reason ids.
+func TestUserFacingError_Refusal(t *testing.T) {
+	typed := &llm.RefusalError{
+		ProviderID:   "prov-1",
+		ModelID:      "model-1",
+		Source:       "stop_reason",
+		FinishReason: "refusal",
+	}
+	if got := UserFacingError(typed); got != ErrSentenceRefusal {
+		t.Errorf("UserFacingError(RefusalError) = %q, want %q", got, ErrSentenceRefusal)
+	}
+	// Wrapped chain maps identically (producer wrap:
+	// "agent execution failed: %w").
+	wrapped := fmt.Errorf("agent execution failed: %w", typed)
+	if got := UserFacingError(wrapped); got != ErrSentenceRefusal {
+		t.Errorf("UserFacingError(wrapped refusal) = %q, want %q", got, ErrSentenceRefusal)
+	}
+	// The relay shape: raw machine verdict on Text, typed cause via Unwrap.
+	relayText := "agent execution failed: model refusal: provider=prov-1 model=model-1 source=stop_reason reason=refusal"
+	relay := &RelayError{Text: relayText, Cause: relayCause(relayText)}
+	if relay.Cause == nil {
+		t.Fatal("relayCause failed to restore the typed refusal — test prerequisite broken")
+	}
+	if _, ok := errors.AsType[*llm.RefusalError](relay); !ok {
+		t.Fatal("RelayError does not unwrap to *llm.RefusalError — test prerequisite broken")
+	}
+	got := UserFacingError(relay)
+	if got != ErrSentenceRefusal {
+		t.Errorf("UserFacingError(relayed refusal) = %q, want %q (machine verdict leaked: %q)",
+			got, ErrSentenceRefusal, relayText)
+	}
+	for _, vocab := range []string{"provider=", "model=", "source=", "reason="} {
+		if strings.Contains(got, vocab) {
+			t.Errorf("refusal copy leaks machine vocabulary %q: %q", vocab, got)
+		}
+	}
+}
+
 func TestUserFacingError_GateBlocked(t *testing.T) {
 	inner := errors.New("write to /etc/hosts denied by policy")
 	err := fmt.Errorf("%w: %w", ErrGateBlocked, inner)
