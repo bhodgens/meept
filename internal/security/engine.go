@@ -159,21 +159,56 @@ func (e *Engine) initialize() error {
 	// non-.mmm timestamp to its ms-floor .mmm rendering. Idempotent:
 	// the WHERE keeps only shapes whose 20th char is not '.' (no
 	// fraction) or whose fraction is not exactly 3 digits; .mmm rows
-	// (including the fresh DDL writes) never match. Best-effort: a
+	// (including the fresh DDL writes) never match. D-05 (bughunt
+	// 2026-12-04): the WHERE additionally claims OFFSET-BEARING legacy
+	// rows ('...-07:00' / '+05:30' suffixes — e.g. the pre-e8f9c7453
+	// PurgeOldEntries writer which formatted time.Now() without .UTC()).
+	// Those rows are NOT padded in place: their local-time digits would
+	// mis-window against every Z-shaped cutoff by the full offset (a
+	// 17:00Z instant stored as 10:00:00-07:00 sorts below a 17:00:00.000Z
+	// cutoff and drops out of QueryHistory Since windows). Instead they
+	// are REWRITTEN to UTC first (SQLite's strftime 'utc' modifier is a
+	// true instant conversion, verified for negative and half-hour
+	// offsets), then carried through the same .mmm pad the Z rows take,
+	// so the whole table lands on the single UTC .mmm vocabulary the
+	// writer (DDL DEFAULT) and cutoffs render.
+	//
+	// Idempotency unchanged: a UTC-converted row is Z-suffixed .mmm, which
+	// never matches any WHERE branch again; offset rows not shaped
+	// '...TSS(.frac)?±HH:MM' (malformed) stay untouched. Best-effort: a
 	// failed pad must not brick the engine open (fresh writes are
 	// canonical through the DDL default).
 	pad := `UPDATE decision_log SET timestamp = CASE
-		WHEN substr(timestamp, 20, 1) = 'Z' THEN
-			substr(timestamp, 1, 19) || '.000Z'
-		ELSE
-			substr(timestamp, 1, 20)
-				|| substr(substr(timestamp, 21, length(timestamp) - 21) || '000', 1, 3)
-				|| 'Z'
+		WHEN substr(timestamp, length(timestamp), 1) IN ('Z', 'z') THEN
+			CASE
+				WHEN substr(timestamp, 20, 1) = 'Z' THEN
+					substr(timestamp, 1, 19) || '.000Z'
+				ELSE
+					substr(timestamp, 1, 20)
+						|| substr(substr(timestamp, 21, length(timestamp) - 21) || '000', 1, 3)
+						|| 'Z'
+			END
+		WHEN timestamp GLOB '*[+-][0-9][0-9]:[0-9][0-9]'
+			AND substr(timestamp, 11, 1) = 'T' THEN
+			CASE
+				WHEN substr(timestamp, 20, 1) = '.' THEN
+					substr(strftime('%Y-%m-%dT%H:%M:%S', timestamp, 'utc'), 1, 19)
+						|| '.'
+						|| substr(substr(timestamp, 21, length(timestamp) - 26) || '000', 1, 3)
+						|| 'Z'
+				ELSE
+					strftime('%Y-%m-%dT%H:%M:%S', timestamp, 'utc') || '.000Z'
+			END
+		ELSE timestamp
 	END
 	WHERE timestamp IS NOT NULL AND timestamp != '' AND length(timestamp) != 24
 		AND substr(timestamp, 11, 1) = 'T'
-		AND substr(timestamp, length(timestamp), 1) = 'Z'
-		AND (substr(timestamp, 20, 1) = '.' OR substr(timestamp, 20, 1) = 'Z')`
+		AND (
+			substr(timestamp, length(timestamp), 1) = 'Z'
+			OR timestamp GLOB '*[+-][0-9][0-9]:[0-9][0-9]'
+		)
+		AND (substr(timestamp, 20, 1) = '.' OR substr(timestamp, 20, 1) = 'Z'
+			OR timestamp GLOB '*[+-][0-9][0-9]:[0-9][0-9]')`
 	if res, err := e.db.DB.ExecContext(context.Background(), pad); err != nil {
 		e.logger.Warn("security engine: decision_log timestamp padding failed", "error", err)
 	} else if n, err := res.RowsAffected(); err == nil && n > 0 {
