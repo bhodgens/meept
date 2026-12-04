@@ -502,7 +502,7 @@ Passed to every implementation agent verbatim:
 | 03-digest-masking | COMPLETE | 3 | c4da9de24 (03-01+03-02 combined) + abc8e8366 (03-03); F6/F7/F8 pins green; held-policy wire-then-land pattern reused |
 | 04-progressive | COMPLETE | 4 | ef3b3fcea (all four leaves, wire-then-land); orchestrator fixes: dropped 2 deadcode helpers, DefaultProgressiveConfig normalized into the loop lane build; F9-F12 unit pins green (e2e rows gate-RED pending branches 05/06 symbols) |
 | 05-selection | COMPLETE | 4 | ecc9a5d82 (01+02) + leaves 03+04 commit; F13-F16 unit pins green (e2e rows gate-RED pending branch 06 symbols) |
-| 06-kv-tier | PENDING | 0 | |
+| 06-kv-tier | COMPLETE | 3 | single batch commit; F17-F19 unit pins green; e2e rows gate-RED pending suite compile (branch 06 landed - suite now compiles) |
 | 07-guardrails-docs | PENDING | 0 | |
 | 08-attention-proxy | PENDING | 0 | spike-gated |
 

@@ -86,9 +86,9 @@ Verbatim from ../master.md Coding Conventions.
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 01-slot-rewarm | PENDING | 0 | |
-| 02-obsdrop-profile | PENDING | 0 | |
-| 03-akv-client | PENDING | 0 | |
+| 01-slot-rewarm | VALIDATED | 1 | route at ROOT; rewindWarm via dispatchWarm (zero side effects), synchronous bounded ctx (reported deviation) |
+| 02-obsdrop-profile | VALIDATED | 1 | contract/docs only; K in [1,64] validation; NEVER-install framing |
+| 03-akv-client | VALIDATED | 1 | SetAKVConfig client-level; probe retry-once survives turn; LRU 256; orchestrator fixes: ignored errors, WithAKV dropped (setter canonical), akvIndexMapping wired |
 
 ## Execution Budgets
 
