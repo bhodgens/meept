@@ -11361,6 +11361,21 @@ func (l *AgentLoop) ConfigSnapshot() []LoopOption {
 		// the template itself.
 		WithGlobalSupervisorModel(l.globalSupervisorModel),
 
+		// --- Refusal-supervisor daemon wiring leaf (gh #231, mirrors the
+		// refusal-fallback twin above): the armed refusal_supervisor
+		// config block must survive the clone exactly like the model
+		// slots do — without it a per-session loop cloned from the
+		// daemon template ran with supervisor == nil (feature OFF) even
+		// with refusal_supervisor.enabled=true in meept.json5. A
+		// disabled/zero config still arms the SLOT (the shape the
+		// wiring pin asserts); the lane's own !cfg.Enabled guard keeps
+		// flag-off byte-identical.
+		func(l2 *AgentLoop) {
+			if l.supervisor != nil {
+				l2.SetRefusalSupervisorConfig(l.supervisor.cfg)
+			}
+		},
+
 		// --- Moment renderer (plan 20261110-situational leaf 01/02):
 		// per-session clones (chat manager + voice GetOrCreateWired) must
 		// inherit the daemon-wired renderer so both lanes render the
