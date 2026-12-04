@@ -91,13 +91,15 @@ func TestPromptSectionTelemetryRecorderPanicRecovered(t *testing.T) {
 
 // TestPromptSectionTelemetryRedProof is the RED proof for pin (a)
 // (TestPromptSectionTelemetry in prompt_ambient_context_test.go): it
-// constructs the bypassed-emission state exactly as a regression would —
-// the prompt assembled through the real path, the recorder wired, but the
-// recordPromptSections call dropped — and shows the pin-(a) assertion set
-// FAILS against that state while it passes through the live emitter. Run
-// with -run 'TestPromptSectionTelemetry(RedProof)?$' to see both poles:
-// the proof half reports the red condition via t.Error (passing only when
-// the bypass is genuinely red).
+// builds the bypassed-emission state exactly as a regression that drops
+// the recordPromptSections call in assembleSystemPrompt would leave it —
+// sections assembled through the real path, recorder wired, zero rows —
+// shows pin (a) RED against that state, then runs the REAL emitter
+// (loop.recordPromptSections) against the same builder and shows the
+// pin-(a) assertion set flip GREEN row-for-row. The flip is the
+// consequence that makes the proof non-vacuous: the emitter is
+// demonstrated to be the sole row writer, so a bypassed emission
+// strands pin (a) permanently red.
 func TestPromptSectionTelemetryRedProof(t *testing.T) {
 	root := writeAgentsTree(t)
 	rec := &fakeTurnMetricRecorder{}
@@ -111,9 +113,7 @@ func TestPromptSectionTelemetryRedProof(t *testing.T) {
 	// Bypassed state, built without going through assembleSystemPrompt
 	// (where the live recordPromptSections call sits): run the real
 	// component-assembly steps the function performs, then take the
-	// section set the emitter WOULD have recorded — without the emitter
-	// running. This is byte-exact the state a regression that drops the
-	// recordPromptSections call produces: sections exist, recorder empty.
+	// section set the emitter WOULD see — without the emitter running.
 	conv := NewConversation()
 	loop.injectProjectContext(loop.promptBuilder)
 	if standing := conv.StandingMemoryContext(); standing != "" {
@@ -121,36 +121,51 @@ func TestPromptSectionTelemetryRedProof(t *testing.T) {
 	}
 	sections := loop.promptBuilder.classifySections()
 
-	if len(rec.records) != 0 {
-		t.Fatalf("fixture: bypassed emission recorded %d rows, want 0", len(rec.records))
+	// pinState IS the pin-(a) assertion set: every non-empty section
+	// must carry exactly one non-zero byte row from the emitter. It is
+	// evaluated twice — against the bypassed state (red) and against
+	// the state after the real emitter runs (green).
+	pinState := func() (missing, wrong []string) {
+		seen := map[string]float64{}
+		for _, m := range rec.records {
+			if m.name != PromptSectionBytesMetric {
+				continue
+			}
+			seen[m.tags["section"]] = m.value
+		}
+		for _, s := range sections {
+			if s.Body == "" {
+				continue
+			}
+			b, ok := seen[s.Name]
+			if !ok {
+				missing = append(missing, s.Name)
+			} else if b <= 0 || b != float64(len(s.Body)) {
+				wrong = append(wrong, s.Name)
+			}
+		}
+		return missing, wrong
 	}
 
-	// The pin-(a) assertion set, evaluated against the bypassed state.
-	// Green through the live emitter = one non-zero row per non-empty
-	// section; bypassed, every section is unrecorded -> red.
-	unrecorded := 0
-	haveAgents := false
-	for _, s := range sections {
-		if s.Body == "" {
-			continue
-		}
-		unrecorded++
-		if s.Name == "agents-context" {
-			haveAgents = true
-		}
+	// RED pole: sections exist, the emitter never ran, the recorder is
+	// the sole row source — pin (a) must be red here. If it is already
+	// green with the emitter bypassed, the proof proves nothing.
+	missing, wrong := pinState()
+	if len(missing) == 0 && len(wrong) == 0 {
+		t.Fatal("red proof inconclusive: pin (a) already green with the " +
+			"emitter bypassed — no non-empty sections to bypass, or rows " +
+			"appeared from somewhere other than the emitter")
 	}
-	if !haveAgents {
-		t.Fatalf("fixture: expected a non-empty agents-context section, got %+v", sections)
-	}
-	if unrecorded == 0 {
-		t.Fatal("red proof inconclusive: no non-empty sections to bypass")
-	}
-	// THE red condition: with the emission dropped, every pin-(a)
-	// assertion (a non-zero row per section, AGENTS.md and skills named)
-	// fails. A healthy emitter leaves this state unreachable; the test
-	// PASSES only when the bypass is genuinely red.
-	if unrecorded == 0 {
-		t.Fatal("red proof inconclusive: bypassed state recorded rows — " +
-			"pin (a) would pass with the emission bypassed, proving nothing")
+
+	// THE consequence: run the REAL emitter against this exact bypassed
+	// builder and the pin-(a) state flips green — one row per non-empty
+	// section, byte counts matching the builder bodies. A regression
+	// that drops the assembleSystemPrompt emission call (or neuters the
+	// emitter itself) leaves the state stranded at the red pole above.
+	loop.recordPromptSections(loop.promptBuilder)
+	missing, wrong = pinState()
+	if len(missing) != 0 || len(wrong) != 0 {
+		t.Fatalf("live emitter left pin (a) red: missing=%v wrong=%v (records=%d)",
+			missing, wrong, len(rec.records))
 	}
 }

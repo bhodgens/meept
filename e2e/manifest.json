@@ -32,7 +32,8 @@
     ],
     "internal/bus/": [
       "ws-classification",
-      "acp-wire"
+      "acp-wire",
+      "refusal-supervisor"
     ],
     "internal/services/": [
       "chat-submit",
@@ -174,7 +175,8 @@
       "llm-serving-tiers",
       "context_warm",
       "voice_tts_stt",
-      "llama-swap"
+      "llama-swap",
+      "refusal-supervisor"
     ],
     "internal/daemon/": [
       "daemon-lifecycle"
@@ -189,7 +191,8 @@
       "llm-hop-tracing",
       "llm-serving-tiers",
       "context_warm",
-      "sovereign-parity"
+      "sovereign-parity",
+      "refusal-supervisor"
     ],
     "internal/logrotate/": [
       "logrotate"
@@ -488,7 +491,8 @@
     ],
     "pkg/security/": [
       "agent-groups",
-      "groups-diagnosis"
+      "groups-diagnosis",
+      "refusal-supervisor"
     ],
     "internal/toolprov/": [
       "tool-provider-seam"
