@@ -1710,18 +1710,37 @@ func WithResolver(resolver *llm.Resolver) LoopOption {
 			l.refusalOverrideClear = l.ClearModelOverride
 		}
 		// Refusal-supervisor daemon wiring leaf (gh #231): the escalation
-		// event publisher rides the SAME bus closure shape the
-		// verification-escalation trigger uses (TopicAgentModelEscalated →
-		// WS agent_progress). Previously this seam was set ONLY by tests —
-		// live daemons shipped no escalation event at all. Nil-safe: no bus
-		// = nil publisher = no publish, no panic (handleRefusal skips).
-		if l.refusalEventPublisher == nil && l.bus != nil {
-			busRef := l.bus
-			l.refusalEventPublisher = func(topic string, payload map[string]any) {
-				if msg, err := models.NewBusMessage(models.MessageTypeEvent, l.agentID, payload); err == nil {
-					busRef.Publish(topic, msg)
-				}
-			}
+		// event publisher previously rode THIS closure — but WithResolver
+		// runs BEFORE WithMessageBus on every ConfigSnapshot clone and on
+		// registry createLoop (option-slice order), so l.bus was still nil
+		// at apply time and the arm guard never fired: session clones and
+		// registry specialists shipped no escalation event at all (bughunt
+		// B-02, the #231 shape reintroduced). The arming moved OUT of here
+		// to NewAgentLoop's post-option phase (armRefusalEventPublisher),
+		// which runs after the full option slice on every construction
+		// path (template, clones, registry, voice GetOrCreateWired).
+	}
+}
+
+// armRefusalEventPublisher arms the refusal escalation event publisher
+// (gh #231, bughunt B-02 root fix): the bus closure publishes
+// TopicAgentModelEscalated-shaped events (mirrors the
+// verification-escalation trigger, TopicAgentModelEscalated → WS
+// agent_progress). It runs in NewAgentLoop AFTER the full option slice,
+// so the bus is final regardless of option order — the previous
+// WithResolver-closure arming dead-locked on the seam whenever
+// WithResolver preceded WithMessageBus (ConfigSnapshot clones, registry
+// createLoop), leaving those loops silent on every refusal escalation.
+// Explicit setters stay authoritative: only arm when nil. Nil-safe: no
+// bus = nil publisher = no publish, no panic (handleRefusal skips).
+func (l *AgentLoop) armRefusalEventPublisher() {
+	if l.refusalEventPublisher != nil || l.bus == nil {
+		return
+	}
+	busRef := l.bus
+	l.refusalEventPublisher = func(topic string, payload map[string]any) {
+		if msg, err := models.NewBusMessage(models.MessageTypeEvent, l.agentID, payload); err == nil {
+			busRef.Publish(topic, msg)
 		}
 	}
 }
@@ -3170,6 +3189,42 @@ func (l *AgentLoop) voiceDeltaDiscard() {
 	}
 }
 
+// voiceDeltaRetractIfStreamed is the C1 (bughunt 2026-12-04) kill-path
+// helper: every path that kills a non-authoritative reply generation MUST
+// emit the H14c control-edge retraction of whatever its mid-stream early
+// flush already aired — BEFORE its ledger is cleared. The labelled-guard
+// early returns in reasoningCycle (budget-exhausted unbacked-claims and
+// announced-action labelled deliveries) bypass voiceDeltaCommit, and
+// voiceDeltaRearm's rewrite path used to clear the ledger citing a
+// "commit's retraction" those returns never performed — a killed
+// generation left its aired prefix live in the daemon's StreamSink with no
+// retraction delta (the exactly-once contract's double-speak window).
+// Callers keep their labelled byte-exact reply text UNCHANGED: this only
+// retires the already-streamed prefix through the sink, then resets the
+// ledger so the follow-up rearm/rewrite cannot double-retract it (the same
+// one-writer discipline as voiceDeltaDiscard). No-op when nothing streamed
+// or no sink is armed (chat lanes stay byte-identical).
+func (l *AgentLoop) voiceDeltaRetractIfStreamed() {
+	l.mu.RLock()
+	streamed := l.voiceDeltaStreamed
+	fn := l.voiceDeltaSink
+	l.mu.RUnlock()
+	if streamed == "" || fn == nil {
+		return
+	}
+	l.invokeVoiceDeltaSink(fn, voiceDeltaRetractPrefix(streamed))
+	l.mu.Lock()
+	// Clear the ledger ONLY if nothing re-streamed while the retraction
+	// was in flight (the sink callback runs on this goroutine, but a
+	// concurrent forwarder could have flushed a new first sentence after
+	// our snapshot); that newer prefix belongs to a live generation.
+	if l.voiceDeltaStreamed == streamed {
+		l.voiceDeltaStreamed = ""
+		l.voiceDeltaFlushed = false
+	}
+	l.mu.Unlock()
+}
+
 // voiceDeltaRearm clears the one-flush-per-reply-generation latch and the
 // scratch buffer for a NEW reply generation. It is called at the START of
 // RunVoiceSpokenRewriteRetry, before the rewrite re-enters reasoningCycle:
@@ -3181,10 +3236,19 @@ func (l *AgentLoop) voiceDeltaRearm() {
 	if l == nil {
 		return
 	}
+	// C1 (bughunt 2026-12-04): a rearm invoked after a kill path that
+	// BYPASSED voiceDeltaCommit (the labelled-guard early returns) must
+	// not silently drop the prior generation's streamed-prefix ledger
+	// citing a retraction that never ran. Emit the control-edge retraction
+	// of the aired prefix here when the ledger still holds one; when the
+	// commit already retracted, this is a no-op (voiceDeltaCommit cleared
+	// the ledger after sending its own retraction). Never a longer blind
+	// timeout, never a weakened assertion: the prefix text rides the
+	// retraction frame byte-identically.
+	l.voiceDeltaRetractIfStreamed()
 	l.mu.Lock()
 	l.voiceDeltaBuf.Reset()
 	l.voiceDeltaFlushed = false
-	l.voiceDeltaStreamed = "" // the prior generation's ledger is closed by the commit's retraction
 	l.mu.Unlock()
 }
 
@@ -3650,6 +3714,16 @@ func NewAgentLoop(sessionID string, workingDir string, opts ...LoopOption) *Agen
 	// (loop-economics leaf 02). Covers registries supplied through option
 	// functions that ran before WithResolver / SetSchemaModeConfig.
 	loop.applySchemaModeWithLock()
+
+	// Arm the refusal escalation event publisher (gh #231, bughunt B-02
+	// root fix). Runs AFTER the full option slice on EVERY construction
+	// path — NewAgentLoop itself, ConfigSnapshot clones (manager
+	// GetOrCreateWired, handler, dispatcher, voice GetOrCreateWired, daemon
+	// components), and registry createLoop all funnel through here — so
+	// option order (WithResolver before WithMessageBus on the snapshot)
+	// can no longer dead the seam. Only-arm-when-nil keeps explicit
+	// test/daemon setters authoritative; no bus leaves it nil (nil-safe).
+	loop.armRefusalEventPublisher()
 
 	// Initialize state machine
 	if loop.logger == nil {
@@ -7777,6 +7851,12 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 				if !l.deliverableClaimsFileEffect() {
 					l.logger.Warn("Unbacked file side-effect claims persist after nudge cap; delivering labelled response (turn deliverable is not a file effect)",
 						"conversation", conversationID)
+					// C1 (bughunt 2026-12-04): this return kills a
+					// non-authoritative generation WITHOUT running
+					// voiceDeltaCommit, so any H14c early-flushed prefix
+					// must be retracted here (exactly-once contract:
+					// every kill path emits the control-edge retraction).
+					l.voiceDeltaRetractIfStreamed()
 					return "[unverified: no tools were executed this turn] " + response.Content, nil
 				}
 				l.logger.Warn("Unbacked file side-effect claims persist after nudge cap; terminalizing step with honest failure",
@@ -7801,6 +7881,10 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 			}
 			l.logger.Warn("Unbacked file side-effect claims with zero tool executions; no iteration budget to nudge, annotating response",
 				"conversation", conversationID)
+			// C1 (bughunt 2026-12-04): kill path bypassing
+			// voiceDeltaCommit — retract the H14c aired prefix first
+			// (see the budget-exhausted labelled return above).
+			l.voiceDeltaRetractIfStreamed()
 			return "[unverified: no tools were executed this turn] " + response.Content, nil
 		}
 		// Announced-action termination guard (routing-smoke rig,
@@ -7832,6 +7916,10 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 			}
 			l.logger.Warn("Turn ends on announced-but-unexecuted action; no iteration budget to nudge, annotating response",
 				"conversation", conversationID)
+			// C1 (bughunt 2026-12-04): kill path bypassing
+			// voiceDeltaCommit — retract the H14c aired prefix first
+			// (see the budget-exhausted labelled return above).
+			l.voiceDeltaRetractIfStreamed()
 			return "[incomplete: the turn ended on planned-but-unexecuted work] " + response.Content, nil
 		}
 		// Voice final-reply gate (V1/V2): this is the authoritative final
@@ -11386,9 +11474,15 @@ func (l *AgentLoop) ConfigSnapshot() []LoopOption {
 		// disabled/zero config still arms the SLOT (the shape the
 		// wiring pin asserts); the lane's own !cfg.Enabled guard keeps
 		// flag-off byte-identical.
+		// Bughunt B-07: this closure body runs when NewAgentLoop applies
+		// the option — AFTER the snapshot's RLock has been released — so
+		// it must never touch l.supervisor.cfg raw. Read through
+		// supervisorConfig, which takes its own RLock (same posture as
+		// the momentRenderer twin above); a nil slot returns armed=false
+		// and the closure is a no-op (feature-off clone).
 		func(l2 *AgentLoop) {
-			if l.supervisor != nil {
-				l2.SetRefusalSupervisorConfig(l.supervisor.cfg)
+			if cfg, armed := l.supervisorConfig(); armed {
+				l2.SetRefusalSupervisorConfig(cfg)
 			}
 		},
 
