@@ -136,6 +136,14 @@ childAspectRatio:   2.6
 
 Each tile is a single row: a 20px agent icon followed by the agent name in `bodySmall` with text ellipsis. Tiles are keyed by `ValueKey(agent.id)` so Riverpod rebuilds are stable across list mutations.
 
+### Supervisor escalation element (bughunt C-5 mount)
+
+The agents tab goals pane (the agent-detail surface, the same one the TUI detail view renders the element on) mounts `SupervisorStatusWidget` (`supervisor_status.dart`) when the event-sourced `supervisor_category` is present for the selected agent (`agentProvider.supervisorCategories`). The category is event-sourced only: `agent.model_escalated` rides the WS `agent_progress` lane, a supervisor-sourced payload carries the additive `supervisor_category` key (C-RS5), and a frame on that topic WITHOUT the key clears the element — the exact `supervisorStateMsg` semantics of `internal/tui/agents_panel.go`. The agents.roster serves no supervisor category, so this event cache is the only source on both surfaces; the element text is byte-matched to the TUI (`supervisor: <category>`, lowercase) and pinned by `test/features/agents/supervisor_mount_test.dart` plus the cross-surface gate fixture.
+
+### Voice page haru leg name (bughunt C-4/G-4 parity)
+
+The voice page's per-call status row renders the leg column from `voice.local.status` (`"<leg> - since <ts>"`). When a call's telemetry ring produces a `haru_leg_attached` event, the row's leg column flips to `local haru` — the GUI mirror of the TUI status token's leg flip (`internal/tui/models/voice.go` `StatusLine`/`ApplyHaruEvent`, `HaruStatusToken`). Same ring, same event, same status semantics; pinned by `test/features/voice/voice_page_test.dart` (bughunt C-4/G-4 case).
+
 ### Session archive UI
 
 Mirrors the TUI's `d` / `shift+d` keys with pointer affordances. See [session.md → archive](session.md#archive) for the full semantics, RPC, and HTTP details. In short:
