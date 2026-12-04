@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"time"
+
+	"github.com/caimlas/meept/internal/migrate"
 )
 
 // Cluster claim store methods: the shared-store half of the multi-node
@@ -90,7 +92,14 @@ func (s *Store) ClaimNextClustered(workerID, nodeID string, caps []string, agent
 	// Fresh attempt token per claim (audit H4) - same contract as the
 	// non-clustered claim path.
 	claimToken := newClaimToken()
-	timeoutAt := time.Now().UTC().Add(claimTimeout).Format(time.RFC3339Nano)
+	// D-06: the fixed 30-char IsoTime shape, same vocabulary as the
+	// RFC3339 siblings in this UPDATE (now / last_heartbeat_at /
+	// updated_at). Every current consumer parses via parseLeaseStamp
+	// (vocabulary-independent), so this is unification, not a behavior
+	// change — it removes the second timestamp vocabulary from the row so
+	// any FUTURE SQL-side ORDER BY/WHERE on timeout_at cannot reintroduce
+	// the A3-12 lexical inversion.
+	timeoutAt := migrate.IsoTime(time.Now().Add(claimTimeout))
 	claimResult, err := tx.Exec(`
 		UPDATE jobs SET state = 'claimed', claimed_by = ?, claim_token = ?,
 		       claimed_by_node = ?, timeout_at = ?, last_heartbeat_at = ?, updated_at = ?
@@ -124,7 +133,10 @@ func (s *Store) ClaimNextClustered(workerID, nodeID string, caps []string, agent
 // learns its attempt is superseded on the next heartbeat).
 func (s *Store) HeartbeatClaim(ctx context.Context, nodeID, jobID string, claimTimeout time.Duration) (bool, error) {
 	now := time.Now().UTC().Format(time.RFC3339)
-	timeoutAt := time.Now().UTC().Add(claimTimeout).Format(time.RFC3339Nano)
+	// D-06: same fixed-width shape ClaimNextClustered stamps — one
+	// vocabulary per column across the claim path (see the claim-site
+	// comment).
+	timeoutAt := migrate.IsoTime(time.Now().Add(claimTimeout))
 	res, err := s.db.ExecContext(ctx, `
 		UPDATE jobs SET timeout_at = ?, last_heartbeat_at = ?
 		WHERE id = ? AND claimed_by_node = ? AND state IN ('claimed', 'processing')`,
