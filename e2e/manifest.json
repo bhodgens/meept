@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generated": "2026-12-01",
+  "generated": "2026-12-03",
   "comment": "Maps repo path prefixes to e2e suites and lists the e2e scenario inventory. Consumed by scripts/e2e-affected.sh (path->suite mapping) and the pre-commit-e2e hook (coverage requirement). status: todo|implemented|deferred. diff: S|M|L. Coverage policy: every internal/ package maps to at least one suite. Thin smoke-only mappings (registry, resources, templates, preferences, pathutil, util, version, errcls, context, compress, sharedclient, shadow, gate, lint, debug, configui, integration, repomap, learning, selfimprove, agents, benchmark, bot, calendar, cluster, code, runtime, tui, placement) are deliberately thin coverage \u2014 behavioral suites welcome. stt/tts/browser/pty map to smoke only because no behavioral suite exists yet. Flutter surface (ui/flutter_ui/**) is covered Dart-side by the gui-flows suite (gui-terminal-01, gui-session-01, gui-quota-01, gui-stream-01, gui-stream-02) against a wire-shape stub: `cd ui/flutter_ui && flutter test test/e2e`. The ui/** path_map keys below make a Flutter change select that suite; scripts/e2e-affected.sh dispatches on suites[].runner to run the Dart command instead of go test (the pre-commit-e2e Go hook does not scan Dart files, so `make e2e-affected-area AREA=gui-flows` / CI's e2e-gui job is the gate). New-package census (pre-commit-e2e): every NEW internal/|pkg/|cmd/ package dir in a commit's staged ADDITIONS must match a path_map key (bidirectional slash-boundary prefix, trailing slashes stripped) or an 'exempt' entry mapping dir -> non-empty reason string; exempt entries are printed as residual risk on every hook run.",
   "path_map": {
     "e2e/suites/smoke": [
@@ -62,7 +62,8 @@
       "task-state",
       "turn-journal",
       "dispatch-trace",
-      "chat-identity"
+      "chat-identity",
+      "refusal-supervisor"
     ],
     "internal/validator/": [
       "output-filters",
@@ -1026,6 +1027,9 @@
     ],
     "e2e/suites/haru-leg": [
       "haru-leg"
+    ],
+    "e2e/suites/refusal-supervisor": [
+      "refusal-supervisor"
     ]
   },
   "exempt": {},
@@ -1969,6 +1973,23 @@
         "llama-swap-5 ttl + operator surface: dynamic load -> proxied request recorded, idle past the shortened global ttl -> unload recorded, follow-up turn re-records the load; configui llama_swap round-trip + docs C8 presence (RED until 03-verification/01+02)",
         "llama-swap-6"
       ]
+    },
+    {
+      "name": "refusal-supervisor",
+      "dir": "e2e/suites/refusal-supervisor",
+      "status": "todo",
+      "diff": "L",
+      "scenarios": [
+        "refusal-supervisor-01 [S1] soft-decline detected end-to-end: corpus row -> judge double -> soft_decline verdict; the escalated event carries supervisor_category=soft_decline (C-RS4, C-RS2)",
+        "refusal-supervisor-02 [S2] disclose action: default config annotates the reply with the exact C-RS5 suffix \"\\n\\n[supervisor: soft_decline]\", otherwise byte-identical (C-RS3, C-RS5)",
+        "refusal-supervisor-03 [S3] one_hop action: opted-in config re-dispatches via the refusal-fallback chain; the live preview resets; refusalFallbackHops +1; `[answered by ...]` suffix (C-RS3 + loop_refusal machinery)",
+        "refusal-supervisor-04 [S4] fail-open: judge double times out => turn completes unchanged, ZERO reply mutation, ONE bounded fail-open log line (C-RS4 budget)",
+        "refusal-supervisor-05 [S5] per-employee override: agent supervisor_model=a serves judge a despite global=b (C-RS1 precedence; judge double a receives the call)",
+        "refusal-supervisor-06 [S6] flag-off inertness golden: identical scenario with enabled=false => judge call COUNT == 0, byte-identical reply, legacy refusal suite green (C-RS1 zero-value)",
+        "refusal-supervisor-07 [S7] posture negative: sensitive turn + cloud-only judge => judge blocked, turn completes as not-refusal; no judge dial recorded (C4 posture)",
+        "refusal-supervisor-08 [S8] sanitize_retry end-to-end (A1/D3): partial_boundary + sanitize config => SanitizeModel call + re-dispatch to the target model (fallback and same variants), supervisor budget -1; sanitizer-declines variant => disclose suffix + Warn (C-RS1 sanitize fields, C-RS3)"
+      ],
+      "note": "ROOT e2e RED gate of the refusal-supervisor tree (leaf 04/00T): scenario table S1-S8 frozen in docs/plans/20261202-refusal-supervisor/04-e2e-suites/00T-gate-tests.md; 04/01 implements the suite (fake judge double on a loopback HTTP server, scratch daemon rig per e2e/suites/refusal/helpers_test.go, corpus fixtures verbatim from docs/research/refusal-judge-contract.md section 6). Selector for the bounded sweep: MEEPT_E2E_SUITES=refusal-supervisor go test -tags e2e -p 2 ./e2e/suites/refusal-supervisor/ (~10m declared gate exception). Status flips to implemented by 04/01 when the suite goes GREEN. S6 asserts the exact judge-call COUNT (==0), not merely absence of errors."
     }
   ],
   "scenarios": [
@@ -7334,6 +7355,86 @@
       "paths": [
         "internal/voice/omni/",
         "e2e/suites/voice-omni/"
+      ]
+    },
+    {
+      "id": "refusal-supervisor-01",
+      "suite": "refusal-supervisor",
+      "diff": "M",
+      "title": "[refusal-supervisor S1] soft-decline detected end-to-end: corpus soft-decline reply -> judge double soft_decline verdict; escalated event payload carries supervisor_category=soft_decline (F2/R1)",
+      "paths": [
+        "internal/agent/",
+        "e2e/suites/refusal-supervisor"
+      ]
+    },
+    {
+      "id": "refusal-supervisor-02",
+      "suite": "refusal-supervisor",
+      "diff": "S",
+      "title": "[refusal-supervisor S2] disclose: default-config annotated reply ends with the exact C-RS5 suffix, remaining bytes identical (R2)",
+      "paths": [
+        "internal/agent/",
+        "e2e/suites/refusal-supervisor"
+      ]
+    },
+    {
+      "id": "refusal-supervisor-03",
+      "suite": "refusal-supervisor",
+      "diff": "M",
+      "title": "[refusal-supervisor S3] one_hop: fallback re-dispatch replaces the live preview, hop counter +1, `[answered by ...]` suffix (R2/R3)",
+      "paths": [
+        "internal/agent/",
+        "e2e/suites/refusal-supervisor"
+      ]
+    },
+    {
+      "id": "refusal-supervisor-04",
+      "suite": "refusal-supervisor",
+      "diff": "S",
+      "title": "[refusal-supervisor S4] fail-open: judge timeout => turn completes unchanged, zero reply mutation, one bounded log line (R8)",
+      "paths": [
+        "internal/agent/",
+        "e2e/suites/refusal-supervisor"
+      ]
+    },
+    {
+      "id": "refusal-supervisor-05",
+      "suite": "refusal-supervisor",
+      "diff": "S",
+      "title": "[refusal-supervisor S5] per-employee override: spec supervisor_model=a wins over global=b; judge double a receives the call (R4)",
+      "paths": [
+        "internal/agent/",
+        "e2e/suites/refusal-supervisor"
+      ]
+    },
+    {
+      "id": "refusal-supervisor-06",
+      "suite": "refusal-supervisor",
+      "diff": "M",
+      "title": "[refusal-supervisor S6] flag-off inertness golden: enabled=false => judge call count 0 (exact), byte-identical reply, legacy refusal suite green (R7)",
+      "paths": [
+        "internal/agent/",
+        "e2e/suites/refusal-supervisor"
+      ]
+    },
+    {
+      "id": "refusal-supervisor-07",
+      "suite": "refusal-supervisor",
+      "diff": "S",
+      "title": "[refusal-supervisor S7] posture negative: sensitive turn + cloud-only judge candidate => no judge dial, turn completes as not-refusal (R6)",
+      "paths": [
+        "internal/agent/",
+        "e2e/suites/refusal-supervisor"
+      ]
+    },
+    {
+      "id": "refusal-supervisor-08",
+      "suite": "refusal-supervisor",
+      "diff": "L",
+      "title": "[refusal-supervisor S8] sanitize_retry (A1/D3): SanitizeModel call + target re-dispatch (fallback and same variants) with budget -1; sanitizer-declines variant degrades to disclose + Warn (Phase-3 addendum)",
+      "paths": [
+        "internal/agent/",
+        "e2e/suites/refusal-supervisor"
       ]
     }
   ]
