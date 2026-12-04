@@ -41,7 +41,13 @@ func (c *Components) registerGoalLoopFor(w *goalLoopWiring, ctx context.Context,
 	}
 	// Never stomp a live boot-registered loop: re-registration would
 	// swap the struct under an in-flight round (park state, consecutive-
-	// failure counters live on the loop). Idempotent skip.
+	// failure counters live on the loop). The atomicity of the skip is
+	// owned by the REGISTER tail below (L5, bughunt 2026-12-04): the
+	// pre-check here is an advisory fast-path only — the check-then-
+	// register pair was TOCTOU racy (a hire seam racing the boot pass
+	// for the same id double-built and RegisterGoalLoop overwrote the
+	// live struct). The loop is built unconditionally and installed via
+	// RegisterGoalLoopIfAbsent; a losing racer discards its loop.
 	if c.EmployeeManager.GetGoalLoop(emp.ID) != nil {
 		return false
 	}
@@ -210,14 +216,21 @@ func (c *Components) registerGoalLoopFor(w *goalLoopWiring, ctx context.Context,
 	// constructed at boot (no second TurnParker).
 	loop = loop.WithEpisodeParker(w.episodeParker)
 
-	c.EmployeeManager.RegisterGoalLoop(emp.ID, loop)
-	// Arm the shared episode parker for a loop registered AFTER boot
-	// (TurnParker.Start is idempotent, so the boot pass's Start call
-	// makes this a no-op when registration already happened).
-	if w.turnParker != nil {
-		w.turnParker.Start(context.Background())
+	// L5 (bughunt 2026-12-04): install via the register-if-absent
+	// primitive — the decision is atomic under goalLoopsMu, so a boot
+	// pass racing the hire seam can never swap a live loop struct.
+	registered := c.EmployeeManager.RegisterGoalLoopIfAbsent(emp.ID, loop)
+	if registered {
+		// Arm the shared episode parker for a loop registered AFTER boot
+		// (TurnParker.Start is idempotent, so the boot pass's Start call
+		// makes this a no-op when registration already happened).
+		if w.turnParker != nil {
+			w.turnParker.Start(context.Background())
+		}
 	}
-	return true
+	// A losing racer (false) discards its freshly built loop — the boot
+	// pass's loop stays live and untouched under the in-flight round.
+	return registered
 }
 
 // wireGoalLoopHireRegistration installs the hire-time GoalLoop
