@@ -2071,11 +2071,22 @@ func (p *pipeline) echoDropLocked(trimmed string) bool {
 	if !p.echoWin.matches(trimmed) {
 		return false // nothing in the window matches: human speech
 	}
-	// Only the greeting supports the match. Rescue the answer class
-	// (<= 2 provenance tokens: "yeah here"); a longer final that echoes
-	// the greeting verbatim ("hello here what can") is still self-speech
-	// noise and drops — the self-answer posture holds.
-	return echoRescueContentTokens(trimmed) > echoRescueMaxContentTokens
+	// Only the greeting supports the match. Rescue the answer class (<= 2
+	// provenance tokens: "yeah here") — but ONLY when the final carries
+	// real answer-class speech (a yes/here/speaking token the opening
+	// branch's Classify would place): a 2-token GARBLED GREETING echo
+	// ("hello live", "what help" — C8, bughunt 2026-12-04) fuzzy-matches
+	// the greeting at >= threshold too, and without this marker the rescue
+	// band sat exactly ON the provenance floor (the two bounds co-varied:
+	// any move of echoMinContentTokens silently widened the rescue). The
+	// answer-class token is the provenance MARKER: greeting vocabulary
+	// re-heard through the mic never contains a first-person affirmative,
+	// while every shape the opening branch waits for ("yeah here", "im
+	// here", "speaking") carries one. A longer final that echoes the
+	// greeting verbatim ("hello here what can") still fails the token
+	// band and drops — the self-answer posture holds.
+	return echoRescueContentTokens(trimmed) > echoRescueMaxContentTokens ||
+		!containsAnswerClassToken(trimmed)
 }
 
 // echoRescueMaxContentTokens bounds the issue #215 greeting rescue: a
@@ -2096,6 +2107,55 @@ func echoRescueContentTokens(trimmed string) int {
 		return 0
 	}
 	return len(strings.Fields(q))
+}
+
+// answerClassTokens is the C8 provenance marker set (bughunt 2026-12-04):
+// the affirmative vocabulary the opening branch's Classify places as a
+// yes/here answer (mirrors internal/voice answer_class.go's affirmation
+// table, normalized the same way — lowercase, apostrophes deleted).
+// containsAnswerClassToken requires one of these as a WHOLE token so a
+// greeting-only echo ("hello live", "what help") never rescues while
+// every real answer ("yeah here", "im here", "speaking", "here") does.
+// substring guard: the token must be a standalone word ("whole" must not
+// fire on "here" inside "somewhere" — and never could, word-boundary
+// matching below).
+var answerClassTokens = map[string]bool{
+	"yes": true, "yeah": true, "yep": true, "yup": true, "sure": true,
+	"here": true, "speaking": true, "present": true,
+}
+
+// containsAnswerClassToken reports whether any whole token of the
+// transcript is an answer-class affirmative. The apostrophe is deleted
+// (not spaced) so "i'm" -> "im" keeps the contraction shape; every other
+// non-letter rune is a word break. Pure, allocation-light (no table
+// build per call).
+func containsAnswerClassToken(trimmed string) bool {
+	var b strings.Builder
+	b.Grow(len(trimmed))
+	prevBreak := true
+	for _, r := range trimmed {
+		switch {
+		case r == '\'' || r == '\u2019':
+			// deleted: "i'm here" -> "im here"
+		case r >= 'a' && r <= 'z':
+			b.WriteRune(r)
+			prevBreak = false
+		case r >= 'A' && r <= 'Z':
+			b.WriteRune(r + ('a' - 'A'))
+			prevBreak = false
+		default:
+			if !prevBreak {
+				b.WriteByte(' ')
+				prevBreak = true
+			}
+		}
+	}
+	for tok := range strings.FieldsSeq(b.String()) {
+		if answerClassTokens[tok] {
+			return true
+		}
+	}
+	return false
 }
 
 // enqueueSay (issue #215 tracking): remember the first non-empty say

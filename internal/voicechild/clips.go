@@ -360,15 +360,43 @@ func (c *Child) renderPrewarmClipFlighted(ctx context.Context, store *clipstore.
 		return false
 	}
 	// The owner finished. A store hit means the owner's Put landed: serve
-	// the cache (touch + ok:true), never a second synth.
+	// the cache (touch + ok:true), zero synth.
 	if store.Has(spec.Key) {
 		if err := store.Touch(spec.Key); err != nil {
 			c.logger.Debug("voicechild: prewarm clip touch failed", "err", err, "call_id", callID, "key", spec.Key)
 		}
 		return true
 	}
-	// The owner failed or was cancelled before Put: render it ourselves.
-	return c.renderPrewarmClip(ctx, store, identity, callID, ref, tts, spec)
+	// C6 (bughunt 2026-12-04): the owner failed or was cancelled before
+	// Put. Do NOT render outside the flight map — two concurrent waiters
+	// released by the same failed owner would both Speak (the exact
+	// double-synth shape the single-flight exists to close, reintroduced
+	// on the failure path). RE-CLAIM the key's flight instead: the first
+	// re-claimant becomes the retry owner (releasing the flight on every
+	// exit, same discipline as above), any concurrent re-claimant becomes
+	// its waiter and loops back to the store check. Unbounded in theory
+	// only when every retry keeps failing with live waiters; each pass
+	// is ctx-cancellable and bounded by the render timeout, and the
+	// store's content-addressed Put keeps every landed outcome benign.
+	// RED-PROOF (pre-fix shape restored, pin run): the pin FAILED with
+	// "synthesized 3 times" (owner fail + 2 out-of-map waiter renders).
+	for {
+		retryFlight, retryIsWaiter := c.prewarmFlightFor(spec.Key)
+		if !retryIsWaiter {
+			defer c.prewarmFlightDone(spec.Key)
+			return c.renderPrewarmClip(ctx, store, identity, callID, ref, tts, spec)
+		}
+		if !c.prewarmFlightWait(ctx, retryFlight) {
+			return false
+		}
+		if store.Has(spec.Key) {
+			if err := store.Touch(spec.Key); err != nil {
+				c.logger.Debug("voicechild: prewarm clip touch failed", "err", err, "call_id", callID, "key", spec.Key)
+			}
+			return true
+		}
+		// The retry owner also failed: loop and re-claim again.
+	}
 }
 
 // renderPrewarmClip synthesises and stores ONE prewarm clip. The provider
@@ -697,19 +725,36 @@ func (p *pipeline) renderClip(spec voiceframe.ClipSpec) {
 	if p.child != nil {
 		flight, isWaiter := p.child.prewarmFlightFor(spec.Key)
 		if isWaiter {
-			if !p.child.prewarmFlightWait(p.ctx, flight) {
-				return // cancelled while waiting: teardown, the frame is moot
-			}
-			if store.Has(spec.Key) {
-				// The owner's Put landed: serve the cache exactly like the
-				// fast path above (CP1 touch + ok:true, zero synth).
-				if terr := store.Touch(spec.Key); terr != nil {
-					p.logger.Debug("voicechild: prewarm clip touch failed", "err", terr, "call_id", p.ccid, "key", spec.Key)
+			for {
+				if !p.child.prewarmFlightWait(p.ctx, flight) {
+					return // cancelled while waiting: teardown, the frame is moot
 				}
-				sendOK(true)
-				return
+				if store.Has(spec.Key) {
+					// The owner's Put landed: serve the cache exactly
+					// like the fast path above (CP1 touch + ok:true,
+					// zero synth).
+					if terr := store.Touch(spec.Key); terr != nil {
+						p.logger.Debug("voicechild: prewarm clip touch failed", "err", terr, "call_id", p.ccid, "key", spec.Key)
+					}
+					sendOK(true)
+					return
+				}
+				// C6 (bughunt 2026-12-04): the owner failed or was
+				// cancelled before Put. Do NOT render outside the
+				// flight map — concurrent waiters of the same failed
+				// key would both Speak (the double-synth shape on the
+				// failure path). RE-CLAIM the flight: the first
+				// re-claimant owns the retry render (with the same
+				// defer-done release discipline), the rest loop back
+				// through the wait + store check.
+				retryFlight, retryIsWaiter := p.child.prewarmFlightFor(spec.Key)
+				if !retryIsWaiter {
+					defer p.child.prewarmFlightDone(spec.Key)
+					flight = nil // owned the retry: fall through to render
+					break
+				}
+				flight = retryFlight
 			}
-			// The owner failed or was cancelled before Put: render here.
 		} else {
 			defer p.child.prewarmFlightDone(spec.Key)
 		}

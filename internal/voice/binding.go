@@ -136,6 +136,16 @@ type BindingDeps struct {
 	Turns    TurnRunner
 	Progress ProgressPublisher
 	Logger   *slog.Logger
+	// SendSay is the OPTIONAL raw frame sender (C2, bughunt 2026-12-04):
+	// when wired, the RunTurn completion path drains the turn's pending
+	// adapter-guard retraction edge (ClearFrameFrom) and sends the clear
+	// frame that retires the aired prefix audio — the same shape the talk
+	// loop's wasGuarded handoff produces for a mid-stream trip. Nil (every
+	// caller without a live wire: tests, transports without a text
+	// socket) keeps the pre-C2 bytes; the edge consumption stays log-only
+	// there, which is the documented degradation, never a behavior change
+	// on lanes that cannot emit frames at all.
+	SendSay func(Frame) error
 }
 
 // CallStoreT is the call-record seam (the concrete *CallStore satisfies
@@ -328,6 +338,25 @@ func (b *Binding) RunTurn(ctx context.Context, ccid, text string) (string, error
 	}, prompt)
 	if err != nil {
 		return "", fmt.Errorf("voice binding: turn for call %s: %w", ccid, err)
+	}
+
+	// C2 (bughunt 2026-12-04): when the turn's guard trip happened at the
+	// ADAPTER (voice_employee.go consumed the loop's retraction marker
+	// without any wasGuarded handoff from the talk loop), the aired prefix
+	// audio is still live in the child. Drain the pending retraction edge
+	// and retire it through the SAME clear frame the wasGuarded handoff
+	// sends — exactly once per guard trip, delivered to the caller BEFORE
+	// the corrected reply streams (the talk loop's remainder
+	// reconciliation runs after Runs returns, so ordering is guaranteed).
+	// A nil SendSay (tests, transports without a wire) keeps the pre-C2
+	// bytes — the edge consumption stays log-only — as the documented
+	// degradation.
+	if clearFn := ClearFrameFrom(ctx); clearFn != nil && clearFn.TestAndClear() && b.deps.SendSay != nil {
+		if err := b.deps.SendSay(Frame{CallID: ccid, Event: EventClear}); err != nil {
+			b.logger.Warn("voice binding: adapter-guard clear send failed", "ccid", ccid, "error", err)
+		} else {
+			b.logger.Info("voice binding: adapter spoken-guard clear sent", "ccid", ccid)
+		}
 	}
 
 	now := time.Now().UTC()
