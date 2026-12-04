@@ -448,6 +448,49 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 3));
     });
+
+    testWidgets(
+      'bughunt C-4/G-4: haru_leg_attached flips the leg column to "local haru"',
+      (tester) async {
+        final service = _FakeVoiceService()
+          ..statusRows = [_row('c1')]
+          ..eventBatches['c1'] = [
+            const VoiceLocalEventsResult(
+              callId: 'c1',
+              events: [
+                VoiceCallEvent(
+                  seq: 1,
+                  kind: 'haru_leg_attached',
+                  at: '2026-11-07T12:00:01Z',
+                ),
+              ],
+              cursor: 1,
+              found: true,
+            ),
+          ];
+        await tester.pumpWidget(_host(service: service));
+        await _settle(tester);
+
+        // Before the ring row lands: the snapshot leg renders verbatim.
+        expect(find.text('local - since 2026-11-07T12:00:00Z'), findsOneWidget);
+
+        await tester.pump(voiceEventsPollInterval);
+        await tester.pump();
+
+        // The attach row lands in the feed AND the leg column flips to
+        // the haru leg name — the TUI status token's leg column,
+        // mirrored (parity pin, bughunt C-4/G-4).
+        expect(find.text('12:00:01 haru: leg attached'), findsOneWidget);
+        expect(
+          find.text('local haru - since 2026-11-07T12:00:00Z'),
+          findsOneWidget,
+        );
+        expect(find.text('local - since 2026-11-07T12:00:00Z'), findsNothing);
+
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 3));
+      },
+    );
   });
 
   group('audio capture/playback lifecycle (T4, behind a fake)', () {

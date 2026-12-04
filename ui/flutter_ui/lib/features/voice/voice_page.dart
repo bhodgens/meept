@@ -59,6 +59,14 @@ class VoicePageState {
   /// subscription and its rows on the next status refresh.
   final Map<String, List<VoiceEventRow>> events;
 
+  /// Call ids whose ring produced a haru_leg_attached event (bughunt
+  /// C-4/G-4 parity): the row's leg column renders "local haru" instead
+  /// of plain "local" — the GUI mirror of the TUI's
+  /// VoiceSessionModel.ApplyHaruEvent leg flip (internal/tui/models/
+  /// voice.go). Derived from the same telemetry ring the feed renders;
+  /// cleared when the call leaves the status snapshot.
+  final Set<String> haruAttached;
+
   const VoicePageState({
     this.employees = const [],
     this.sessions = const [],
@@ -68,6 +76,7 @@ class VoicePageState {
     this.note,
     this.openingStatus,
     this.events = const {},
+    this.haruAttached = const {},
   });
 
   @override
@@ -82,6 +91,7 @@ class VoicePageState {
     Object? note = _unset,
     Object? openingStatus = _unset,
     Map<String, List<VoiceEventRow>>? events,
+    Set<String>? haruAttached,
   }) {
     return VoicePageState(
       employees: employees ?? this.employees,
@@ -94,6 +104,7 @@ class VoicePageState {
           ? this.openingStatus
           : (openingStatus as String?),
       events: events ?? this.events,
+      haruAttached: haruAttached ?? this.haruAttached,
     );
   }
 }
@@ -256,13 +267,17 @@ class VoicePageNotifier extends StateNotifier<VoicePageState> {
       if (!live.contains(id)) {
         _eventSubs.remove(id)?.stop();
         final events = Map.of(state.events)..remove(id);
-        state = state.copyWith(events: events);
+        final haru = Set.of(state.haruAttached)..remove(id);
+        state = state.copyWith(events: events, haruAttached: haru);
       }
     }
   }
 
   /// Append one poll batch to a call's telemetry feed (newest last),
-  /// keeping the rendered buffer bounded.
+  /// keeping the rendered buffer bounded. A haru_leg_attached row in the
+  /// batch also flips the call's leg column to "local haru" (C-4/G-4:
+  /// the GUI half of the TUI's ApplyHaruEvent leg flip — same ring, same
+  /// state, same status semantics).
   void _appendEventRows(String callId, List<VoiceEventRow> rows) {
     if (_disposed) return;
     final existing = state.events[callId] ?? const <VoiceEventRow>[];
@@ -271,7 +286,13 @@ class VoicePageNotifier extends StateNotifier<VoicePageState> {
       merged.removeRange(0, merged.length - voiceEventFeedMaxRows);
     }
     final events = Map.of(state.events)..[callId] = List.unmodifiable(merged);
-    state = state.copyWith(events: events);
+    final sawHaruAttach = rows.any((r) => r.kind == 'haru_leg_attached');
+    if (sawHaruAttach) {
+      final haru = Set.of(state.haruAttached)..add(callId);
+      state = state.copyWith(events: events, haruAttached: haru);
+    } else {
+      state = state.copyWith(events: events);
+    }
   }
 
   /// voice.local.open for the picked employee, then an immediate status
@@ -450,6 +471,7 @@ class _VoiceBody extends ConsumerWidget {
           child: _VoiceSessionList(
             sessions: state.sessions,
             events: state.events,
+            haruAttached: state.haruAttached,
           ),
         ),
       ],
@@ -701,7 +723,16 @@ class _VoiceSessionList extends StatelessWidget {
   final List<VoiceSessionRow> sessions;
   final Map<String, List<VoiceEventRow>> events;
 
-  const _VoiceSessionList({required this.sessions, required this.events});
+  /// Call ids whose ring produced a haru_leg_attached event (C-4/G-4):
+  /// those rows render the leg name "local haru" — the TUI's
+  /// StatusLine leg column, mirrored.
+  final Set<String> haruAttached;
+
+  const _VoiceSessionList({
+    required this.sessions,
+    required this.events,
+    this.haruAttached = const {},
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -724,6 +755,7 @@ class _VoiceSessionList extends StatelessWidget {
         return _VoiceSessionRowTile(
           row: row,
           events: events[row.callId] ?? const <VoiceEventRow>[],
+          haruAttached: haruAttached.contains(row.callId),
         );
       },
     );
@@ -734,7 +766,17 @@ class _VoiceSessionRowTile extends ConsumerWidget {
   final VoiceSessionRow row;
   final List<VoiceEventRow> events;
 
-  const _VoiceSessionRowTile({required this.row, required this.events});
+  /// True when this call's ring produced a haru_leg_attached event
+  /// (C-4/G-4): the leg column renders "local haru" instead of the raw
+  /// snapshot leg, matching the TUI's status token
+  /// (internal/tui/models/voice.go StatusLine).
+  final bool haruAttached;
+
+  const _VoiceSessionRowTile({
+    required this.row,
+    required this.events,
+    this.haruAttached = false,
+  });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -773,7 +815,14 @@ class _VoiceSessionRowTile extends ConsumerWidget {
                       overflow: TextOverflow.ellipsis,
                     ),
                     Text(
-                      '${row.leg} - since ${row.sinceRfc3339}',
+                      // C-4/G-4 parity: a call whose ring produced a
+                      // haru_leg_attached event renders the haru leg
+                      // name ("local haru"), the TUI status token's
+                      // leg column. Other legs render the snapshot
+                      // value verbatim (phone, legacy local rows).
+                      haruAttached && row.leg == 'local'
+                          ? 'local haru - since ${row.sinceRfc3339}'
+                          : '${row.leg} - since ${row.sinceRfc3339}',
                       style: CyberpunkTypography.bodySmall.copyWith(
                         color: CyberpunkColors.midGray,
                         fontSize: 10,
