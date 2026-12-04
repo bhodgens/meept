@@ -1083,7 +1083,9 @@ func (h *ChatHandler) handleRequest(ctx context.Context, msg *models.BusMessage)
 			}
 			// Mirror the exchange into the session conversation so the
 			// history shows the user's answer beside the questions.
-			h.persistExchange(response.SessionID, req.Message, req.Parts, ack, "orchestrator")
+			// Issue #187: the turn id rides the user row so a restored
+			// transcript joins dispatch rows exactly.
+			h.persistExchangeWithTurn(response.SessionID, req.Message, req.Parts, ack, "orchestrator", turnID)
 			h.sendResponse(msg.ID, response)
 			h.publishTurnTerminal(TurnTerminalEvent{
 				ConversationID: conversationID,
@@ -1296,7 +1298,13 @@ func (h *ChatHandler) handleRequest(ctx context.Context, msg *models.BusMessage)
 		// specialist's loop serves this turn on the requested model
 		// (same precedence slot as a parsed user directive).
 		var dispatchErr error
-		result, dispatchErr = h.dispatcher.ClassifyAndRoute(ctx, req.Message, conversationID, req.Parts, req.AgentID, req.Model)
+		// Issue #172: the dispatch ctx carries the chat.submit turn id so
+		// plan-lane task creation (a quick_plan park that mints NO task at
+		// dispatch, then a deferred approval-resume execution) can stamp
+		// the ORIGINAL turn id onto the plan row — the terminal relay then
+		// re-broadcasts under the acked id. No-op for legacy untracked
+		// turns (req.TurnID == "" keeps ctx unchanged).
+		result, dispatchErr = h.dispatcher.ClassifyAndRoute(WithChatTurnID(ctx, req.TurnID), req.Message, conversationID, req.Parts, req.AgentID, req.Model)
 
 		inputSummary := extractSummary(req.Message)
 		hasParts := len(req.Parts) > 0
@@ -1434,6 +1442,15 @@ func (h *ChatHandler) handleRequest(ctx context.Context, msg *models.BusMessage)
 			// never received the task result. No-op for legacy untracked
 			// turns (req.TurnID == "").
 			h.attachTask(req.TurnID, result.Task.ID)
+			// Issue #172 (resume-minted tasks): a seam that created a task with
+			// the ORIGINAL chat.submit turn id (quick-plan approve resumer via
+			// Dispatcher.createTask) also registers the task→turn edge here — its
+			// result.TurnID is empty but the TASK row carries the acked id, so a
+			// deferred plan execution still reaches the awaiting client. No-op
+			// for chat-dispatched tasks (empty Task.TurnID).
+			if result.Task.TurnID != "" && result.Task.TurnID != req.TurnID {
+				h.attachTask(result.Task.TurnID, result.Task.ID)
+			}
 
 			if h.syncMode {
 				handlerCase = "sync_dispatch"
@@ -1792,7 +1809,10 @@ func (h *ChatHandler) handleRequest(ctx context.Context, msg *models.BusMessage)
 	if recordOnTaskPath {
 		h.recordExchangeInSessionConv(conversationID, req.Message, response.Reply)
 	}
-	h.persistExchange(persistID, req.Message, req.Parts, response.Reply, effectiveAgentID)
+	// Issue #187: stamp the chat.submit turn id onto the persisted user
+	// row (metadata side channel) so restored transcripts join dispatch
+	// rows exactly by turn_id. Legacy untracked turns pass "" (no key).
+	h.persistExchangeWithTurn(persistID, req.Message, req.Parts, response.Reply, effectiveAgentID, req.TurnID)
 
 	// Send response
 	h.sendResponse(msg.ID, response)
@@ -1874,6 +1894,18 @@ func (h *ChatHandler) handleRequest(ctx context.Context, msg *models.BusMessage)
 	// idempotent, but the flag keeps the net's contract explicit.
 	turnCompleted = true
 	if req.TurnID != "" && syncTaskID == "" {
+		// Issue #172 (quick-plan parked turns): an async-dispatch turn whose
+		// dispatch minted NO task yet — the approval_requested quick-plan
+		// park — still owes the client a real terminal. The approved-plan
+		// resume sweep finalizes the TASK later with no turn wiring, so the
+		// task→turn registry edge must survive here too: when the resumed
+		// task reaches its terminal state, handleTaskCompleted publishes a
+		// SECOND turn.terminal for the ORIGINAL turn id carrying the task
+		// outcome (publishTaskTerminalRelay → turnIDForTask). Keeping the
+		// edge alive reuses the existing relay funnel; the handler's early-
+		// return safety net and completeTurn are both idempotent, and the
+		// relay's own completeTurn bounds any never-resumed orphan (the
+		// turn watchdog reaps it otherwise).
 		h.completeTurn(req.TurnID)
 	}
 }
@@ -1925,7 +1957,18 @@ func (h *ChatHandler) recordExchangeInSessionConv(conversationID, userMsg, reply
 // the last user message in the conversation), they persist keyed to the
 // assistant row via SaveMessagesWithToolCalls. Errors are logged but never
 // propagate - persistence failure must not break the chat response path.
+//
+// turnID (issue #187) stamps the chat.submit turn id onto the USER row's
+// metadata side channel so a restored transcript can join each user
+// message to its session.dispatch_trace row EXACTLY (by turn_id) instead
+// of by input-text prefix or position — duplicate inputs ("yes" twice)
+// previously shifted the hydration join onto the wrong bubble. Empty for
+// legacy untracked turns: no stamp, no metadata key, byte-identical rows.
 func (h *ChatHandler) persistExchange(sessionID, userMsg string, parts []llm.ContentPart, reply string, agentID string) {
+	h.persistExchangeWithTurn(sessionID, userMsg, parts, reply, agentID, "")
+}
+
+func (h *ChatHandler) persistExchangeWithTurn(sessionID, userMsg string, parts []llm.ContentPart, reply string, agentID, turnID string) {
 	if h.messageSaver == nil || sessionID == "" {
 		return
 	}
@@ -1956,6 +1999,13 @@ func (h *ChatHandler) persistExchange(sessionID, userMsg string, parts []llm.Con
 		Timestamp: now,
 		EntryType: "message",
 		BranchID:  "main",
+	}
+	if turnID != "" {
+		// Issue #187: the restored-transcript mode-badge hydration joins
+		// dispatch rows to bubbles by this turn id (exact), not by input
+		// prefix. Rides the additive metadata side channel, so legacy
+		// readers and rows without a turn stay byte-identical.
+		userEntry.Metadata = map[string]string{"turn_id": turnID}
 	}
 	if len(parts) > 0 {
 		userEntry.Parts = parts
@@ -2627,6 +2677,19 @@ func (h *ChatHandler) publishTaskTerminalRelay(taskID string, linkedSessions []s
 	// dispatch) recovers it; unknown → fresh id (headless/legacy, no
 	// turn-scoped awaiter exists).
 	turnID := h.turnIDForTask(taskID)
+	if turnID == "" {
+		// Issue #172 (deferred quick-plan execution): the task knows the
+		// ORIGINAL chat.submit turn id even when no live registry edge
+		// exists — the parked turn was completed long before the
+		// approval resume minted this task. Carry the outcome to the
+		// awaiting client under the acked id instead of a fresh id no
+		// turn-scoped awaiter matches.
+		if h.taskStore != nil {
+			if tk, tkErr := h.taskStore.GetByID(taskID); tkErr == nil && tk != nil && tk.TurnID != "" {
+				turnID = tk.TurnID
+			}
+		}
+	}
 	if turnID == "" {
 		turnID = id.Generate("turn-")
 	}
@@ -3541,7 +3604,7 @@ func (h *ChatHandler) resumeQuotaParkedTurn(ctx context.Context, turn QuotaParke
 	}
 
 	// Persist the exchange
-	h.persistExchange(turn.SessionID, turn.Message, turn.Parts, reply, turn.AgentID)
+	h.persistExchangeWithTurn(turn.SessionID, turn.Message, turn.Parts, reply, turn.AgentID, turn.TurnID)
 
 	// Push the result back to the session via the bus.
 	h.sendResponse("quota-resume-"+turn.SessionID, ChatResponse{
@@ -4090,7 +4153,7 @@ func (h *ChatHandler) resumeParkedTurn(ctx context.Context, turn ParkedTurn) {
 	}
 
 	// Persist the exchange
-	h.persistExchange(turn.SessionID, turn.Message, turn.Parts, reply, turn.AgentID)
+	h.persistExchangeWithTurn(turn.SessionID, turn.Message, turn.Parts, reply, turn.AgentID, turn.TurnID)
 
 	// Push the result back to the session via the bus. sendResponse publishes
 	// both chat.response (RPC reply) and chat_message (WS push notification).

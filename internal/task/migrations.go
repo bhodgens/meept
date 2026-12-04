@@ -64,6 +64,19 @@ func migrations() []migrate.Migration {
 			SQL:     "ALTER TABLE tasks ADD COLUMN started_at TEXT",
 			Guard:   tasksColumnMissingGuard("started_at"),
 		},
+		{
+			// Originating chat.submit turn id (issue #172): resume seams
+			// that mint a task long after the RPC turn acked "parked" (the
+			// quick-plan approve resumer) stamp it so the task terminal
+			// relay re-broadcasts the outcome under the ORIGINAL turn id.
+			// Legacy rows keep NULL (scans to ""). Version 31: after the
+			// generated task_steps steps 9..30 — versions must stay
+			// strictly increasing across the registry.
+			Version: 31,
+			Name:    "tasks.turn_id originating chat turn id",
+			SQL:     "ALTER TABLE tasks ADD COLUMN turn_id TEXT",
+			Guard:   tasksColumnMissingGuard("turn_id"),
+		},
 	}
 }
 

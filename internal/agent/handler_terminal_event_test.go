@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -943,5 +944,141 @@ func TestHandleTaskProgressLiveness_TouchesAttachedTurn(t *testing.T) {
 	// And the turn must still be tracked (not completed/reaped).
 	if got := reg.TurnIDForTask("task-live"); got != "turn-live" {
 		t.Errorf("TurnIDForTask = %q, want turn-live (edge must survive a touch)", got)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Issue #172: parked quick-plan turn terminal mapping
+// ---------------------------------------------------------------------------
+
+// TestIssue172_ParkedTurnReceivesTaskOutcomeUnderOriginalTurnID pins the
+// deferred-execution mapping: a quick-plan turn acked "parked" (async dispatch
+// whose plan was parked for approval, NO task at ack time) completes its
+// registry row; the approval resume later mints the task carrying the
+// ORIGINAL turn id on the task row, and the task-end relay publishes the
+// SECOND turn.terminal under that ORIGINAL turn id with the task outcome —
+// exactly what turn-scoped awaiters blocked on the parked ack need.
+//
+// RED-PROOF: reverting the Task.TurnID fallback in publishTaskTerminalRelay
+// makes the relay mint a FRESH turn id (no live registry edge exists for a
+// completed parked turn), and the assertion on ev.TurnID fails.
+func TestIssue172_ParkedTurnReceivesTaskOutcomeUnderOriginalTurnID(t *testing.T) {
+	reg, err := task.NewRegistry(filepath.Join(t.TempDir(), "tasks.db"), bus.New(nil, slogDiscardLogger()), slogDiscardLogger())
+	if err != nil {
+		t.Fatalf("task registry: %v", err)
+	}
+	t.Cleanup(func() { _ = reg.Close() })
+
+	h := newTestChatHandlerWithBus(t)
+	h.SetTurnRegistry(NewTurnRegistry())
+	h.SetTaskStore(reg.Store())
+
+	// The parked turn: registered at dispatch, completed at the ack (the
+	// async-dispatch parked branch), with NO task attached — the task is
+	// minted much later by the approval resume.
+	const originalTurnID = "turn-parked-172"
+	const resumedTaskID = "task-resumed-172"
+	h.turnRegistry.Register(originalTurnID, "conv-172")
+	h.completeTurn(originalTurnID)
+
+	// The resume seam mints the task with the ORIGINAL turn id stamped
+	// (Dispatcher.createTask via planApproveResumer) and persists it.
+	tk := task.NewTask("approved quick plan", "do the planned work")
+	tk.ID = resumedTaskID
+	tk.TurnID = originalTurnID
+	if err := reg.Store().Create(tk); err != nil {
+		t.Fatalf("create resumed task: %v", err)
+	}
+
+	sub := h.bus.Subscribe("test-172-terminal", "turn.terminal")
+	defer h.bus.Unsubscribe(sub)
+
+	payload, _ := json.Marshal(map[string]any{
+		"task_id":         resumedTaskID,
+		"name":            "approved quick plan",
+		"completed_jobs":  1,
+		"total_jobs":      1,
+		"linked_sessions": []string{},
+		"result":          "the planned work is done",
+		"status":          "completed",
+	})
+	msg := &models.BusMessage{
+		ID:        "tc-172",
+		Type:      models.MessageTypeEvent,
+		Source:    "test",
+		Timestamp: time.Now().UTC(),
+		Payload:   payload,
+	}
+
+	h.handleTaskCompleted(msg)
+
+	ev := waitTurnTerminal(t, sub)
+	if ev.TurnID != originalTurnID {
+		t.Errorf("turn.terminal turn_id = %q, want the ORIGINAL parked turn id %q — a fresh id strands every turn-scoped awaiter", ev.TurnID, originalTurnID)
+	}
+	if ev.TaskID != resumedTaskID {
+		t.Errorf("task_id = %q, want %q", ev.TaskID, resumedTaskID)
+	}
+	if ev.Status != "completed" {
+		t.Errorf("status = %q, want completed (the task outcome maps back to the parked turn)", ev.Status)
+	}
+	if ev.HandlerCase != "task_completed_relay" {
+		t.Errorf("handler_case = %q, want task_completed_relay", ev.HandlerCase)
+	}
+	if !strings.Contains(ev.Reply, "the planned work is done") {
+		t.Errorf("reply = %q, want it to carry the resumed task's outcome", ev.Reply)
+	}
+}
+
+// TestIssue172_LiveRegistryEdgeWinsOverTaskStamp pins the precedence: when a
+// LIVE task→turn registry edge exists (the ordinary chat-dispatch path), the
+// relay keeps using it — the task-row stamp must never override a fresher
+// registry correlation.
+func TestIssue172_LiveRegistryEdgeWinsOverTaskStamp(t *testing.T) {
+	reg, err := task.NewRegistry(filepath.Join(t.TempDir(), "tasks.db"), bus.New(nil, slogDiscardLogger()), slogDiscardLogger())
+	if err != nil {
+		t.Fatalf("task registry: %v", err)
+	}
+	t.Cleanup(func() { _ = reg.Close() })
+
+	h := newTestChatHandlerWithBus(t)
+	h.SetTurnRegistry(NewTurnRegistry())
+	h.SetTaskStore(reg.Store())
+
+	h.turnRegistry.Register("turn-live", "conv-live")
+	h.attachTask("turn-live", "task-live")
+	// The task row carries a DIFFERENT (stale/foreign) stamp; the live
+	// edge must win.
+	tk := task.NewTask("live dispatch", "work")
+	tk.ID = "task-live"
+	tk.TurnID = "turn-stale-stamp"
+	if err := reg.Store().Create(tk); err != nil {
+		t.Fatalf("create task: %v", err)
+	}
+
+	sub := h.bus.Subscribe("test-172-live", "turn.terminal")
+	defer h.bus.Unsubscribe(sub)
+
+	payload, _ := json.Marshal(map[string]any{
+		"task_id":         "task-live",
+		"name":            "live dispatch",
+		"completed_jobs":  1,
+		"total_jobs":      1,
+		"linked_sessions": []string{},
+		"result":          "done",
+	})
+	msg := &models.BusMessage{
+		ID:        "tc-live",
+		Type:      models.MessageTypeEvent,
+		Source:    "test",
+		Timestamp: time.Now().UTC(),
+		Payload:   payload,
+	}
+
+	h.handleTaskCompleted(msg)
+
+	ev := waitTurnTerminal(t, sub)
+	if ev.TurnID != "turn-live" {
+		t.Errorf("turn.terminal turn_id = %q, want the LIVE registry edge turn-live (not the stale task stamp)", ev.TurnID)
 	}
 }

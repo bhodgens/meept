@@ -171,6 +171,24 @@ func (m *PlanManager) SetPlanPrompt(ctx context.Context, planID, prompt string) 
 	return nil
 }
 
+// SetPlanTurnID persists the originating chat.submit turn id onto a stored
+// plan row (issue #172). The approval_requested quick-plan park acks the
+// turn BEFORE any task exists; the deferred approve-resume execution reads
+// it back so the resumed task carries the task→turn identity and the
+// terminal relay reaches the ORIGINAL turn. Empty turnID is a no-op.
+func (m *PlanManager) SetPlanTurnID(ctx context.Context, planID, turnID string) error {
+	if turnID == "" {
+		return nil
+	}
+	if err := m.updatePlanColumns(ctx, planID, func(p *Plan) {
+		p.TurnID = turnID
+		p.UpdatedAt = time.Now().UTC()
+	}); err != nil {
+		return fmt.Errorf("set plan turn id: %w", err)
+	}
+	return nil
+}
+
 // SetPlanResultTopic persists the round's result-topic stamp onto a stored
 // plan row (routing-funnel C1). GoalLoop copies the stamp onto the PlanRef
 // at construction and writes it here when a store exists. Resume and

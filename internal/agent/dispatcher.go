@@ -124,6 +124,14 @@ type Intent struct {
 	// ResumeAfterClarification can re-analyze the user's actual request
 	// instead of the first-100-chars Summary. Empty for all other intents.
 	OriginalInput string `json:"original_input,omitempty"`
+	// TurnID is the originating chat.submit turn id (issue #172). Resume
+	// seams (planApproveResumer) that mint a task LONG after the RPC turn
+	// acked "parked" carry it so createTask stamps the task row and
+	// WaitTurnTask registers the task→turn registry edge — the
+	// task_terminal_relay then re-broadcasts the terminal under the
+	// ORIGINAL turn id instead of a fresh one no awaiter matches. Empty on
+	// ordinary classification lanes (the handler owns turn identity there).
+	TurnID string `json:"turn_id,omitempty"`
 	// TrueAnalysis holds the IntentGate-style pre-classification analysis if available.
 	TrueAnalysis *TrueIntentAnalysis `json:"true_analysis,omitempty"`
 	// ApprovalRequested mirrors TrueAnalysis.ApprovalRequested (master
@@ -2363,6 +2371,14 @@ func (d *Dispatcher) routeToPlan(ctx context.Context, input string, intent *Inte
 // agentOverrideApplied records that a client agent override was applied
 // upstream (step 5.3) and must survive plan routing.
 func (d *Dispatcher) routeToPlanWithOverride(ctx context.Context, input string, intent *Intent, sessionID string, agentOverrideApplied bool) (*DispatchResult, error) {
+	// Issue #172: preserve the chat.submit turn id on the ctx before the
+	// plan lane touches any task-creating seam. The createTask Task
+	// carries TurnID from this ctx; the task→turn registry edge then
+	// exists when a deferred auto-seal resume (approved-plan resume
+	// sweep) mints the task AFTER the RPC turn already acked "parked" —
+	// the task_completed_relay can re-broadcast the terminal under the
+	// ORIGINAL turn id instead of a fresh one no awaiter matches.
+	ctx = WithChatTurnID(ctx, ChatTurnIDFromContext(ctx))
 	summary := intent.Summary
 	if summary == "" {
 		summary = truncateString(input, 100)
@@ -2378,6 +2394,18 @@ func (d *Dispatcher) routeToPlanWithOverride(ctx context.Context, input string, 
 	p, err := d.planManager.CreatePlanWithGoal(ctx, summary, input, "", "", sessionID, goalID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create plan: %w", err)
+	}
+	// Issue #172: stamp the originating chat.submit turn id on the row
+	// (persisted plans.turn_id). The approval_requested quick-plan park
+	// acks the turn BEFORE any task exists; the deferred approve-resume
+	// execution reads it back so the resumed task carries the task→turn
+	// identity and the terminal relay reaches the ORIGINAL turn. Best-
+	// effort: a stamp failure costs the fresh-id relay only.
+	if turnID := ChatTurnIDFromContext(ctx); turnID != "" {
+		if uerr := d.planManager.SetPlanTurnID(ctx, p.ID, turnID); uerr != nil {
+			d.logger.Warn("failed to stamp turn_id on plan row",
+				"plan_id", p.ID, "error", uerr)
+		}
 	}
 
 	// Advance the lifecycle past draft (issue #40 item 1): plans created on
@@ -2943,6 +2971,14 @@ func (d *Dispatcher) createTask(ctx context.Context, input string, intent *Inten
 	t := task.NewTask(summary, input)
 	t.WithAssignedAgent(agentID)
 	t.LinkSession(sessionID)
+	// Issue #172: a resume seam (planApproveResumer) mints its task with
+	// the ORIGINAL chat.submit turn id on the intent — stamp it so the
+	// task→turn registry edge (WaitTurnTask at dispatch) exists when the
+	// task terminal relay re-broadcasts under the acked turn id. The
+	// handler's ctx stamp remains the source for live chat dispatches.
+	if t.TurnID == "" && intent.TurnID != "" {
+		t.TurnID = intent.TurnID
+	}
 	// C3 goal carry-through (bughunt 2026-10-14): a quickplan task is the
 	// executing sibling of the plan routeToPlan just anchored, so it gets
 	// the same goal. resolveGoalID is the C6 precedence (session bind >
