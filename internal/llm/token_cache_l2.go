@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/caimlas/meept/internal/metrics"
+	"github.com/caimlas/meept/internal/migrate"
 	"github.com/caimlas/meept/pkg/sqlite"
 )
 
@@ -118,6 +119,16 @@ func (c *L2Cache) initDB(ctx context.Context) error {
 	return c.pool.WithConn(ctx, func(db *sql.DB) error {
 		if _, err := db.ExecContext(ctx, l2SchemaSQL); err != nil {
 			return fmt.Errorf("init schema: %w", err)
+		}
+		// #198: open-time padding pass — token_cache rows written before the
+		// fixed-width migration carry variable-width RFC3339Nano timestamps
+		// (".5Z" trims), which break the lexical expires_at comparison in
+		// cleanupExpired ('5' < 'Z' bytes). Pad legacy created_at/expires_at/
+		// last_accessed to the shared fixed-width shape before any compare.
+		// Idempotent: the WHERE clause only matches legacy short shapes.
+		if _, err := migrate.BackfillFixedWidthTimestamps(ctx, db,
+			"token_cache", "created_at", "expires_at", "last_accessed"); err != nil {
+			return fmt.Errorf("pad legacy timestamps: %w", err)
 		}
 		return nil
 	})
@@ -281,7 +292,7 @@ func (c *L2Cache) Get(ctx context.Context, key CacheKey) (*CacheEntry, bool) {
 		c.doInvalidate(ctx, cacheKey)
 		return nil, false
 	}
-	if time.Now().After(expiresAt) {
+	if l2Now().After(expiresAt) {
 		c.doInvalidate(ctx, cacheKey)
 		return nil, false
 	}
@@ -298,8 +309,9 @@ func (c *L2Cache) Get(ctx context.Context, key CacheKey) (*CacheEntry, bool) {
 
 	createdAt, _ := time.Parse(time.RFC3339Nano, createdAtStr)
 
-	// Update hit_count and last_accessed
-	now := time.Now().Format(time.RFC3339Nano)
+	// Update hit_count and last_accessed (#198: fixed-width writer — the
+	// column feeds no lexical compare today, but keep the shape uniform).
+	now := migrate.IsoTime(l2Now())
 	if _, err := c.pool.Exec(ctx, `
 		UPDATE token_cache
 		SET hit_count = hit_count + 1, last_accessed = ?
@@ -361,10 +373,10 @@ func (c *L2Cache) Put(ctx context.Context, key CacheKey, entry *CacheEntry) {
 		key.ModelID,
 		string(fileHashesJSON),
 		string(responseJSON),
-		createdAt.Format(time.RFC3339Nano),
-		expiresAt.Format(time.RFC3339Nano),
+		migrate.IsoTime(createdAt),
+		migrate.IsoTime(expiresAt),
 		entry.HitCount,
-		now.Format(time.RFC3339Nano),
+		migrate.IsoTime(now),
 	)
 	if err != nil {
 		c.logger.Error("L2 put failed", "error", err)
@@ -621,19 +633,19 @@ func (c *L2Cache) Close() error {
 
 // cleanupExpired removes all entries past their expires_at timestamp.
 //
-// #198 audit: AT-RISK, follow-up — expires_at and this cutoff are both
-// written time.Format(time.RFC3339Nano) (variable width), and the DELETE
-// compares them lexically: an entry expiring at ":10.5" inside a ":10Z"
-// now-window is judged expired up to a full second early ('5' < 'Z' as
-// bytes), deleting live cache rows. TTL-only harm (worst case: one
-// redundant provider call), never correctness of answers. Fix per the
-// #196/#198 bar: migrate.IsoTime writers + open-time padding of
-// token_cache.expires_at/created_at.
+// #198 audit verdict (NOT-AT-RISK, fixed): expires_at and this cutoff are
+// written via migrate.IsoTime (fixed-width, always 9 fraction digits, 'Z'
+// suffix), so the lexical DELETE comparison is exact. Previously both used
+// time.Format(time.RFC3339Nano) (variable width) and an entry expiring at
+// ":10.5" inside a ":10Z" now-window was judged expired up to a full second
+// early ('5' < 'Z' as bytes), deleting live cache rows — TTL-only harm (one
+// redundant provider call), never correctness of answers. initDB pads any
+// legacy variable-width rows to the same shape before any compare.
 func (c *L2Cache) cleanupExpired() {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	now := time.Now().Format(time.RFC3339Nano)
+	now := migrate.IsoTime(l2Now())
 	result, err := c.pool.Exec(ctx, `DELETE FROM token_cache WHERE expires_at < ?`, now)
 	if err != nil {
 		c.logger.Error("L2 cleanup failed", "error", err)
@@ -667,3 +679,10 @@ func fileHashesMatch(a, b map[string]string) bool {
 
 // Ensure L2Cache implements io.Closer.
 var _ io.Closer = (*L2Cache)(nil)
+
+// l2Now is the clock seam for the L2 cache's timestamp writers and the
+// cleanupExpired cutoff. Production uses time.Now; the #198 expiry pin
+// overrides it to land the cutoff on an exact second boundary — the only
+// cutoff shape (":SSZ" under the old variable-width writer) that made the
+// lexical DELETE delete live mid-second rows — without racing the wall clock.
+var l2Now = time.Now
