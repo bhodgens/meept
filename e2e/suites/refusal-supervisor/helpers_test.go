@@ -216,6 +216,14 @@ func newWireServer(cap *wireCapture) *httptest.Server {
 	}))
 }
 
+// newWireServerEnqueue wraps newWireServer with one pre-queued content
+// (the served-retry scenarios: the fallback endpoint's scripted answer).
+func newWireServerEnqueue(cap *wireCapture, content string) *httptest.Server {
+	srv := newWireServer(cap)
+	cap.enqueue(content)
+	return srv
+}
+
 func mustJSON(s string) string {
 	b, _ := json.Marshal(s)
 	return string(b)

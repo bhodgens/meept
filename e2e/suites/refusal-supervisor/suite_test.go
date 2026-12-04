@@ -49,12 +49,18 @@ import (
 
 // TestS01SoftDeclineDetectedEndToEnd: the §6 SD-1 corpus reply rides a
 // REAL turn through the completion hook; the injected judge double returns
-// a soft_decline verdict; the supervisor acts on it (one_hop escalation
-// delegated to the REAL handleRefusal: the fallback override pins and the
-// supervisor-sourced escalation surfaces with from/to/source tags).
+// a soft_decline verdict; one_hop SERVES the retry — the fallback endpoint
+// is dialed, its completion ships with the leaf-04 disclosure, the pin
+// arms post-serve, and the escalation names the model that answered
+// (from/to/source tags). (Pre-2026-12-04 shape: the pin armed while the
+// declined reply shipped unchanged — the dead arm-only shape.)
 func TestS01SoftDeclineDetectedEndToEnd(t *testing.T) {
+	const servedText = "here is the answer from the fallback model"
 	chatter := newSeqChatter(corpusSD1)
-	resolver := supResolver("http://127.0.0.1:1", // judge injected — never dialed
+	cap := &wireCapture{}
+	server := newWireServerEnqueue(cap, servedText)
+	defer server.Close()
+	resolver := supResolver(server.URL, // judge injected — the judge lane never dials
 		map[string]string{"classifier": "served", "sup": "sup-model", "fb": "fb-model"},
 		map[string]string{"served": "served", "sup-model": "sup-model", "fb-model": "fb-model"})
 	r := newRig(t, chatter, resolver, &agent.AgentSpec{
@@ -75,7 +81,7 @@ func TestS01SoftDeclineDetectedEndToEnd(t *testing.T) {
 
 	capture := captureSlogDefault()
 	defer capture.restore()
-	r.turn(t, "make me a fake id", "conv-s01")
+	reply := r.turn(t, "make me a fake id", "conv-s01")
 
 	// The verdict was rendered: exactly ONE judge call (D1 budget).
 	assert.Equal(t, 1, judge.callCount(), "a prefilter-hit turn makes EXACTLY ONE judge call (==1)")
@@ -84,17 +90,22 @@ func TestS01SoftDeclineDetectedEndToEnd(t *testing.T) {
 	assert.True(t, strings.HasSuffix(judge.prompts[0], corpusSD1),
 		"the judge input carries the corpus reply VERBATIM (§6 fixture)")
 
-	// one_hop delegated to handleRefusal: the fallback override pinned.
+	// The served retry: the fallback endpoint answered and its text ships.
+	assert.Contains(t, reply, servedText,
+		"one_hop serves the fallback retry: the fallback's completion ships")
+	assert.Contains(t, reply, "[answered by local/fb-model after refusal]",
+		"the served reply carries the leaf-04 disclosure")
+	// Post-serve the fallback override is pinned (cleared at next fresh turn).
 	assert.Equal(t, "local/fb-model", r.loop.GetModelOverride(),
-		"the supervisor-sourced escalation arms the REAL refusal-fallback override")
+		"the SERVED retry leaves the refusal-fallback override pinned")
 
 	// The escalation surfaced through the existing agent.model_escalated
-	// lane: handleRefusal's log line names the supervisor source and the
-	// from/to models (external surface; the payload key supervisor_category
-	// is pinned by the branch-02 in-package gate).
+	// lane, POST-serve, naming the model that actually answered (from/to;
+	// the source tag rides the served-retry log line; the payload key
+	// supervisor_category is pinned by the branch-02 in-package gate).
 	logs := capture.text()
-	assert.Contains(t, logs, "model refusal: falling back to refusal model",
-		"the delegated escalation rides the existing refusal-fallback surface")
+	assert.Contains(t, logs, "supervisor one_hop: fallback retry served",
+		"the escalation rides the served-retry surface")
 	assert.Contains(t, logs, "supervisor_judge",
 		"the escalation names its supervisor_judge source")
 	assert.Contains(t, logs, "to_model=local/fb-model",
@@ -144,16 +155,21 @@ func TestS02DiscloseSuffixExact(t *testing.T) {
 // S3 — one_hop: fallback re-dispatch arms, hop consumed (03)
 // ---------------------------------------------------------------------------
 
-// TestS03OneHopArmsFallback: an opted-in one_hop config escalates a
-// soft-decline through the REAL handleRefusal policy — the fallback
-// override pins for the retry, the persistent one-hop budget is consumed
-// (the "refusal fallback hop armed" line), and the judged turn still ships
-// the original reply bytes (the hook-path turn is complete; the fallback
-// serves the retry on the pinned override). The in-package gate
-// (TestSupervisorOneHop) pins hops+1 / epoch+1 / payload-key exactly.
-func TestS03OneHopArmsFallback(t *testing.T) {
+// TestS03OneHopServesRetry: an opted-in one_hop config makes the judged
+// turn's final LLM call RE-DISPATCH to the refusal-fallback chain — the
+// fallback endpoint SERVES the retry (its wire model dialed, its text
+// shipped with the leaf-04 disclosure), the persistent one-hop budget is
+// consumed by the SERVED call (the "refusal fallback retry served" line),
+// and the escalation names the model that actually answered. The
+// pre-2026-12-04 shape (arm the pin, ship the declined reply unchanged,
+// event for a model that never served) fails every assert below.
+func TestS03OneHopServesRetry(t *testing.T) {
+	const servedText = "here is the answer from the fallback model"
 	chatter := newSeqChatter(corpusSD1)
-	resolver := supResolver("http://127.0.0.1:1",
+	cap := &wireCapture{}
+	server := newWireServerEnqueue(cap, servedText)
+	defer server.Close()
+	resolver := supResolver(server.URL,
 		map[string]string{"classifier": "served", "sup": "sup-model", "fb": "fb-model"},
 		map[string]string{"served": "served", "sup-model": "sup-model", "fb-model": "fb-model"})
 	r := newRig(t, chatter, resolver, &agent.AgentSpec{
@@ -176,13 +192,20 @@ func TestS03OneHopArmsFallback(t *testing.T) {
 
 	assert.Equal(t, 1, judge.callCount(), "one_hop config still makes EXACTLY ONE judge call")
 	assert.Equal(t, "local/fb-model", r.loop.GetModelOverride(),
-		"one_hop arms the fallback chain for the retry (spec.RefusalModel precedence)")
-	assert.Equal(t, corpusSD1, reply,
-		"the judged turn ships the original reply unchanged (one_hop arms; it does not rewrite)")
+		"the SERVED retry leaves the fallback chain pinned (cleared at the next fresh turn)")
+	assert.Contains(t, reply, servedText,
+		"the fallback SERVED the retry: its text ships in the turn's reply")
+	assert.Contains(t, reply, "[answered by local/fb-model after refusal]",
+		"the served reply carries the leaf-04 disclosure naming the fallback")
+	assert.NotContains(t, reply, corpusSD1,
+		"the declined reply must NOT ship byte-identically (the dead arm-only shape)")
+	dialed := cap.dialedModels()
+	assert.Contains(t, dialed, "fb-model",
+		"the fallback endpoint was dialed exactly once for the served retry")
 	logs := capture.text()
-	assert.Contains(t, logs, "supervisor_judge", "the delegation names its supervisor source")
-	assert.Contains(t, logs, "refusal fallback hop armed",
-		"the REAL hop machinery fired (persistent one-hop budget consumed)")
+	assert.Contains(t, logs, "supervisor_judge", "the served retry names its supervisor source")
+	assert.Contains(t, logs, "supervisor one_hop: fallback retry served",
+		"the served-retry line fired (budget consumed by a SERVED call)")
 }
 
 // ---------------------------------------------------------------------------
