@@ -947,6 +947,24 @@ func (r *loopTurnRunner) Run(ctx context.Context, sess voice.SessionHandle, prom
 	// C2 (bughunt 2026-12-04): the adapter's retraction edge lives at TURN
 	// scope (not streaming-block scope) so the completion path below can
 	// latch and drain it regardless of which branch consumed the marker.
+	//
+	// GOROUTINE INVARIANT (wave2 W2-B-2): adapterRetracted is written only
+	// inside the sink closure (:1003) and read only at the :1024 latch,
+	// and both run on the SAME turn goroutine — no atomic needed. Proof
+	// chain: the sink installed via loop.SetVoiceDeltaSink is invoked
+	// solely through AgentLoop.invokeVoiceDeltaSink
+	// (internal/agent/voice_spoken_guard.go:30) at loop.go:3161, 3188,
+	// 3215, 3297, 3317, 3408, 3449 — every call synchronous on the
+	// reasoning-cycle stack inside RunOnce. The H14c early-flush
+	// forwarder (loop.go:3408) runs inside the client's streaming delta
+	// callback, and every client invokes that callback INLINE in its SSE
+	// scan loop on the caller's goroutine (client.go:3910;
+	// codex_sse.go:255) — no goroutine wraps it. RunOnce (:1013) returns
+	// only after the stream completes, so every write happens-before the
+	// :1024 read. Do NOT add an async/deferred sink flush or a
+	// goroutine-fed sink here without converting this to atomic.Bool —
+	// that would break the single-writer-lane invariant this comment
+	// pins (the wave2 audit confirmed -race clean).
 	adapterRetracted := false
 	// C2 (bughunt 2026-12-04): the retraction edge lives at TURN scope so
 	// the completion path can latch and drain it regardless of which
