@@ -4710,6 +4710,18 @@ func (l *AgentLoop) RunOnceWithParts(ctx context.Context, userMessage string, pa
 	// seam, handleRefusal) and AFTER the refusal-fallback disclosure, so
 	// a signal-fired turn never double-judges.
 	finalResponse = l.runSupervisorHook(loopCtx, stripVoiceContextStamp(userMessage), finalResponse)
+	// STEP-SCOPE guard: the check judges a COMPLETED VERIFIED STEP, so
+	// it arms only on the step-job lane — the lane whose turn ctx
+	// carries the step-scoped trace "stp-<stepID>" (stepJobTraceContext,
+	// internal/daemon/components.go — the same channel
+	// emitAdversarialVerdict reads for its step binding). Interactive
+	// chat turns mint hex trace IDs (pkg/id.TraceID, never "stp-"
+	// prefixed) and skip the check: their reply path is already judged
+	// by the reply-judge seam above, and the committed branch-01 budget
+	// rows pin EXACTLY ONE judge call per plain turn (==1, not <=1).
+	if strings.HasPrefix(TraceIDFromContext(loopCtx), "stp-") {
+		finalResponse = l.runSupervisorResultCheck(loopCtx, stripVoiceContextStamp(userMessage), finalResponse)
+	}
 	// PII unmasking proxy restore lane (agent-boundary-hardening, pii leaf
 	// 02): restore [PII:<uuid>] swap tokens (and, gated, #XXXX# secret
 	// placeholders) BEFORE reply persistence: this point sits after the

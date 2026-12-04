@@ -102,6 +102,57 @@ preview drops the superseded attempt — the executors never bump again.
 Supervisor log lines carry category/model/latency/why only — never
 user prompt or reply text (branch privacy invariant).
 
+## Advisory result-check (R5/D4, A1; internal/agent/supervisor_resultcheck.go)
+
+The post-verification result-check is the "checking results" half of
+the fleet vision, landed ADVISORY-BESIDE the frozen verification chain
+(D4 resolved by amendment A1, 2026-12-02: beside, not merged — a
+promotion to a gate remains an open owner question, pending
+judge-divergence data).
+
+Ordering (FROZEN chain, docs/workflows/output-filters.md):
+
+```
+result -> claims-vs-evidence -> filters -> validation -> ReviewStep
+       -> adversarial verification (completion site:
+          emitAdversarialVerdict, verification_hook.go)
+       -> advisory result-check   <-- strictly AFTER all of it
+```
+
+Mechanics:
+
+- **Scope:** the STEP-JOB lane only. The loop.go call site (directly
+  after the `runSupervisorHook` reply seam) arms the check only when
+  the turn ctx carries the step-scoped trace `stp-<stepID>`
+  (`stepJobTraceContext`, internal/daemon/components.go — the same
+  channel `emitAdversarialVerdict` reads for its step binding).
+  Interactive chat turns skip the check entirely.
+- **Budget:** 1 judge call per step — structural (the single call site
+  executes once per completed turn), INDEPENDENT of the reply judge's
+  per-turn D1 budget. No retry counter is consumed, no epoch is
+  bumped, no filter/validation retry accounting is touched.
+- **Semantics:** one bounded judge call through the shared judge lane
+  (`runSupervisorJudge`: posture pre-check, TimeoutMs bound, fail-open
+  on timeout/error/parse/posture/resolve — identical posture to the
+  reply judge). Every failure mode emits ONE advisory log line with
+  the typed why and returns the reply BYTE-IDENTICAL: no retry, no
+  second attempt, the turn always continues.
+- **Divergence telemetry:** the log line is keyed `supervisor
+  result-check` with structured fields only — `divergence` (the
+  thresholded verdict category is any refusal shape while the step
+  already passed the verification chain), `category`, `latency_ms`.
+  NEVER the result text or user prompt (privacy invariant).
+- **Zero state deltas:** hops, stream epoch, step state
+  (FilterRetryCount / ValidationRetryCount / ReviewVerdict / State)
+  are identical before and after — a forced divergence verdict changes
+  nothing downstream.
+- **Prompt note (open):** the result-check prompt is not a frozen
+  research-doc section; the check consumes the §1 judge-prompt skeleton
+  through the shared lane and applies the result-vs-claims mapping at
+  the category site (`supervisorResultCheckDivergence`). A bespoke
+  result-check prompt is a pending orchestrator decision (research-doc
+  addendum vs follow-up leaf).
+
 ## Action executors (C-RS5 + A1/D3, internal/agent/supervisor_actions.go)
 
 `applySupervisorAction(ctx, action, verdict, userPrompt, reply) string`
