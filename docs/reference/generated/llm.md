@@ -310,6 +310,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(c \*Client\) SetSwapDispatchFeed\(callback func\(providerID, sessionID, taskID, modelID, baseURL string\)\)](<#Client.SetSwapDispatchFeed>)
   - [func \(c \*Client\) SetUsageStore\(store \*appmetrics.Store\)](<#Client.SetUsageStore>)
   - [func \(c \*Client\) SwitchModel\(config \*ModelConfig\) error](<#Client.SwitchModel>)
+  - [func \(c \*Client\) UsageRecordsInFlightForTest\(\) int](<#Client.UsageRecordsInFlightForTest>)
   - [func \(c \*Client\) Warm\(ctx context.Context, messages \[\]ChatMessage, opts ...ChatOption\) error](<#Client.Warm>)
 - [type ClientError](<#ClientError>)
   - [func \(e \*ClientError\) Error\(\) string](<#ClientError.Error>)
@@ -2778,7 +2779,7 @@ Config returns the current model configuration.
 
 	func (c *AnthropicClient) DrainUsageStores(ctx context.Context)
 
-DrainUsageStores waits for in\-flight recordUsageStore goroutines to finish their llm\_calls ledger writes, bounded by ctx \(issue \#226\). Nil\-safe and cheap when nothing is in flight. See Client.DrainUsageStores.
+DrainUsageStores waits for in\-flight recordUsageStore goroutines to finish their llm\_calls ledger writes, bounded by ctx \(issue \#226\). Nil\-safe and cheap when nothing is in flight. recordUsageStore arms the client's usageGate through trackUsageRecord \(usage\_gate.go\); the drain only waits it down. The gate has no Add/Wait ordering constraint — a record created DURING the wait increments the same counter, so the wait extends and the record is captured — never orphaned. The second wait below is a belt\-and\-braces re\-check after a ctx\-canceled first pass, not a two\-phase barrier.
 
 <a name="AnthropicClient.SetFailurePolicyConfig"></a>
 ### func \(\*AnthropicClient\) SetFailurePolicyConfig
@@ -3949,6 +3950,13 @@ SetUsageStore attaches the app\-level metrics store \(metrics.db\) for per\-prov
 
 SwitchModel switches to a different model/endpoint at runtime.
 
+<a name="Client.UsageRecordsInFlightForTest"></a>
+### func \(\*Client\) UsageRecordsInFlightForTest
+
+	func (c *Client) UsageRecordsInFlightForTest() int
+
+UsageRecordsInFlightForTest reports the number of recordUsageStore goroutines still tracked by the client's usage gate. Test seam for cross\-package shutdown\-order pins \(internal/daemon bughunt B\-01/B\-03\): a pin must prove a record is mid\-insert BEFORE it drains/closes. Read\-only; nil receiver = 0.
+
 <a name="Client.Warm"></a>
 ### func \(\*Client\) Warm
 
@@ -4156,7 +4164,7 @@ Config returns the current model configuration.
 
 	func (c *CodexClient) DrainUsageStores(ctx context.Context)
 
-DrainUsageStores waits for in\-flight recordUsageStore goroutines to finish their llm\_calls ledger writes, bounded by ctx \(issue \#226\). Nil\-safe and cheap when nothing is in flight. See Client.DrainUsageStores.
+DrainUsageStores waits for in\-flight recordUsageStore goroutines to finish their llm\_calls ledger writes, bounded by ctx \(issue \#226\). Nil\-safe and cheap when nothing is in flight. recordUsageStore arms the client's usageGate through trackUsageRecord \(usage\_gate.go\); the drain only waits it down. The gate has no Add/Wait ordering constraint — a record created DURING the wait increments the same counter, so the wait extends and the record is captured — never orphaned. The second wait below is a belt\-and\-braces re\-check after a ctx\-canceled first pass, not a two\-phase barrier.
 
 <a name="CodexClient.SetLLMCallObserver"></a>
 ### func \(\*CodexClient\) SetLLMCallObserver
