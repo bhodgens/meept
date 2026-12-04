@@ -259,7 +259,11 @@ quality reasons (see tuning table) — do not size capacity on it.
 
 - TUI: `internal/tui/haru_status.go` — lowercase status lines per
   kind, HH:MM:SS stamp, unknown-kind fallback; `HaruStatusToken` pins
-  the eventual `voice:` status-bar shape for a haru call.
+  the eventual `voice:` status-bar shape for a haru call. The two
+  payload kinds (`haru_said`, `stt_deaf` — wave2 fix W2-A-5) render the
+  CLI's exact lines (`[haru] said:` / `STT UNAVAILABLE (deaf call):`)
+  and arm the TUI status path like the seven engine kinds
+  (`models.isHaruVoiceEventKind`).
 - Flutter GUI: `voiceEventLine` cases in
   `ui/flutter_ui/lib/services/voice_service.dart` — byte-identical
   strings, pinned by tests in both directions

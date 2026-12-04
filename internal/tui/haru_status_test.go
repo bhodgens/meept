@@ -1,8 +1,10 @@
 package tui
 
 // haru_status_test.go - leaf 06 T1 tests: the haru status element
-// renders all seven telemetry kinds at omni/CLI-line parity, keeps the
-// lowercase UI rule, and pins the TUI/Dart string parity contract.
+// renders the seven telemetry kinds plus the two payload kinds
+// (haru_said, stt_deaf — wave2 fix W2-A-5) at omni/CLI-line parity,
+// keeps the lowercase UI rule, and pins the TUI/Dart string parity
+// contract.
 
 import (
 	"os"
@@ -116,6 +118,33 @@ func TestHaruStatusTokenShape(t *testing.T) {
 	}
 }
 
+// T1: the two payload kinds (haru_said, stt_deaf — wave2 fix W2-A-5)
+// render the CLI's exact lines. stt_deaf is THE operator surface for a
+// deaf call: without the TUI whitelist extension the status path never
+// arms and this line never renders (the models-side red-proof pin).
+func TestHaruEventLinePayloadKinds(t *testing.T) {
+	said := HaruEventLine(HaruEventRow{Kind: HaruKindSaid, At: "2026-11-29T10:03:04Z", Text: "hey! hi!"})
+	if want := "10:03:04 [haru] said: hey! hi!"; said != want {
+		t.Fatalf("haru_said line = %q, want %q (CLI parity)", said, want)
+	}
+	// Empty text keeps the honest "(no text)" marker (saidTextOrMissing
+	// parity with the CLI renderer).
+	empty := HaruEventLine(HaruEventRow{Kind: HaruKindSaid, At: "2026-11-29T10:03:04Z"})
+	if want := "10:03:04 [haru] said: (no text)"; empty != want {
+		t.Fatalf("empty-text haru_said line = %q, want %q", empty, want)
+	}
+	deaf := HaruEventLine(HaruEventRow{Kind: HaruKindSttDeaf, At: "2026-11-29T10:04:05Z", Reason: "Dial TCP: Connect Refused"})
+	if want := "10:04:05 STT UNAVAILABLE (deaf call): dial tcp: connect refused"; deaf != want {
+		t.Fatalf("stt_deaf line = %q, want %q (CLI parity, lowercased reason)", deaf, want)
+	}
+	// A reason-less stt_deaf row renders the CLI's default reason —
+	// never a bare label with no why.
+	bare := HaruEventLine(HaruEventRow{Kind: HaruKindSttDeaf, At: "2026-11-29T10:04:05Z"})
+	if want := "10:04:05 STT UNAVAILABLE (deaf call): stt stream open permanently failed"; bare != want {
+		t.Fatalf("bare stt_deaf line = %q, want %q (default reason)", bare, want)
+	}
+}
+
 // T1: the Dart mirror parity contract — the strings this file renders
 // must appear verbatim in the GUI's voiceEventLine haru cases. This
 // pin fails on drift so the surfaces cannot silently diverge.
@@ -132,6 +161,9 @@ func TestHaruLineDartParitySource(t *testing.T) {
 		"haru: duck cap hit, haru re-engaged",
 		"haru: resumed",
 		"haru: pool unavailable, call continues on cascade leg",
+		// The two payload kinds ride the same mirror (wave2 W2-A-5).
+		"[haru] said: ",
+		"STT UNAVAILABLE (deaf call): ",
 	} {
 		if !strings.Contains(src, needle) {
 			t.Errorf("dart mirror missing haru line %q (TUI/GUI parity)", needle)

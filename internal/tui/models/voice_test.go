@@ -419,6 +419,80 @@ func TestVoiceModelPollHaruEventsDeliversHaruRows(t *testing.T) {
 	}
 }
 
+// wave2 fix W2-A-5: the two payload kinds (haru_said, stt_deaf) arm
+// the TUI status path exactly like the seven engine kinds — the poll
+// delivers them as VoiceHaruEventMsg with Text/Reason intact, and
+// ApplyHaruEvent commits them so the status row renders the CLI's
+// lines. RED-PROOF: reverting the isHaruVoiceEventKind whitelist
+// extension drops both rows at BOTH gates (the poll's continue and
+// ApplyHaruEvent's early return), so this test fails with 0 payload
+// messages and a stale lastHaruKind.
+func TestVoiceModelPollDeliversPayloadKinds(t *testing.T) {
+	fake := newOpenFake()
+	fake.eventsCallID = "call-1"
+	fake.eventRows = []map[string]any{
+		{"seq": 1, "kind": "heard", "at": "2026-11-29T10:00:00Z"},
+		{"seq": 2, "kind": "haru_said", "at": "2026-11-29T10:00:01Z", "text": "hey! hi!"},
+		{"seq": 3, "kind": "stt_deaf", "at": "2026-11-29T10:00:02Z", "reason": "dial tcp: connect refused"},
+	}
+	fake.eventsCursor = 3
+	m := NewVoiceSessionModel(fake)
+	if err := m.Start("eve", ""); err != nil {
+		t.Fatalf("Start(eve) = %v", err)
+	}
+
+	msg := m.PollHaruEvents()
+	if msg == nil {
+		t.Fatal("PollHaruEvents returned nil with a live call and payload rows pending")
+	}
+	var said, deaf int
+	var harvest func(m tea.Msg)
+	harvest = func(m tea.Msg) {
+		switch v := m.(type) {
+		case tea.BatchMsg:
+			for _, cmd := range v {
+				harvest(cmd())
+			}
+		case tea.Cmd:
+			harvest(v())
+		case VoiceHaruEventMsg:
+			switch v.Kind {
+			case "haru_said":
+				said++
+				if v.Text != "hey! hi!" {
+					t.Fatalf("haru_said msg lost text: %q", v.Text)
+				}
+			case "stt_deaf":
+				deaf++
+				if v.Reason != "dial tcp: connect refused" {
+					t.Fatalf("stt_deaf msg lost reason: %q", v.Reason)
+				}
+			}
+		}
+	}
+	harvest(msg)
+	if said != 1 || deaf != 1 {
+		t.Fatalf("poll delivered haru_said=%d stt_deaf=%d, want 1/1 (non-haru kinds still skipped)", said, deaf)
+	}
+
+	// The apply path commits the payload rows (the status row source).
+	m.ApplyHaruEvent(VoiceHaruEventMsg{Kind: "stt_deaf", At: "2026-11-29T10:01:00Z", Reason: "dial tcp: connect refused"})
+	row := m.HaruEventRow()
+	if row == nil || row.Kind != "stt_deaf" || row.Reason != "dial tcp: connect refused" {
+		t.Fatalf("ApplyHaruEvent dropped the stt_deaf row (whitelist reverted?): %+v", row)
+	}
+	m.ApplyHaruEvent(VoiceHaruEventMsg{Kind: "haru_said", At: "2026-11-29T10:01:01Z", Text: "hey! hi!"})
+	row = m.HaruEventRow()
+	if row == nil || row.Kind != "haru_said" || row.Text != "hey! hi!" {
+		t.Fatalf("ApplyHaruEvent dropped the haru_said row (whitelist reverted?): %+v", row)
+	}
+	// A non-haru kind still never arms the state.
+	m.ApplyHaruEvent(VoiceHaruEventMsg{Kind: "heard", At: "2026-11-29T10:02:00Z"})
+	if got := m.HaruStatusLine(); got != "haru_said" {
+		t.Fatalf("non-haru kind overwrote the haru row: %q", got)
+	}
+}
+
 // A haru_leg_attached ring row applied through the real Update entry
 // flips the status-line leg to "local haru" — the HaruStatusToken
 // shape (leaf 06 T1 pin) — and the status row becomes available.

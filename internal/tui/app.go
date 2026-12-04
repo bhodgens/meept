@@ -3679,6 +3679,7 @@ func (a *App) renderStatusBar() string {
 					parts = append(parts, a.styles.Muted.Render(HaruEventLine(HaruEventRow{
 						Kind:   m.Kind,
 						At:     m.At,
+						Text:   m.Text,
 						Reason: m.Reason,
 					})))
 				}
