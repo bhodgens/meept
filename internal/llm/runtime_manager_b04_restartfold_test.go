@@ -201,12 +201,32 @@ func TestSharedEndpointRestartOrFold(t *testing.T) {
 				t.Errorf("restartState armed = %v, want %v", armed, tt.wantRestart)
 			}
 
-			// Give the restart's goroutine (RestartProvider: stop + spawn +
-			// health wait) time to settle BEFORE the synchronous cleanup
-			// stop; otherwise the child it just spawned can still hold the
+			// Settle the restart's goroutine (RestartProvider: stop +
+			// spawn + health wait) BEFORE the synchronous cleanup stop;
+			// otherwise the child it just spawned can still hold the
 			// TempDir's model file open when t.TempDir RemoveAll runs (a
 			// directory-not-empty cleanup flake, not a fold failure).
-			time.Sleep(300 * time.Millisecond)
+			// Wave2 W2-B-3: bounded poll (the package's waitFor pattern,
+			// warm_test.go) instead of a fixed 300ms sleep — the settle
+			// predicate is the restart's fresh `sleep 30` spawn actually
+			// RUNNING (StartProvider records the child pid only after the
+			// process is live and its pid file is written), so cleanup's
+			// synchronous StopProvider races a real, already-running
+			// child and RemoveAll never races an open file handle.
+			// Non-vacuous: registration runs with AutoStart=false, so the
+			// pid stays 0 until the restart goroutine itself spawns — the
+			// poll cannot pass before the settle event exists. Skipped
+			// when the fold arms no restart (both_false): the pid can
+			// never rise, so the poll would only wait out its bound.
+			if tt.wantRestart && !waitFor(func() bool {
+				mgr.mu.Lock()
+				ep, ok := mgr.endpoints[endpointKey]
+				spawned := ok && ep.proc != nil && ep.proc.PID() > 0
+				mgr.mu.Unlock()
+				return spawned
+			}, 5*time.Second) {
+				t.Logf("restart settle poll: no spawned child within 5s (wantRestart=%v)", tt.wantRestart)
+			}
 
 			// Cleanup: stop whatever the restart spawned so nothing survives
 			// the test (synchronous stop + pid-file cleanup), then re-verify

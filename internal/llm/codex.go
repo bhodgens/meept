@@ -241,8 +241,13 @@ func (c *CodexClient) SetUsageStore(store *appmetrics.Store) {
 
 // DrainUsageStores waits for in-flight recordUsageStore goroutines to
 // finish their llm_calls ledger writes, bounded by ctx (issue #226).
-// Nil-safe and cheap when nothing is in flight. The two-pass +
-// usageWaitMu contract is documented on Client.waitForUsageRecords (B-06).
+// Nil-safe and cheap when nothing is in flight. recordUsageStore arms
+// the client's usageGate through trackUsageRecord (usage_gate.go); the
+// drain only waits it down. The gate has no Add/Wait ordering
+// constraint — a record created DURING the wait increments the same
+// counter, so the wait extends and the record is captured — never
+// orphaned. The second wait below is a belt-and-braces re-check after
+// a ctx-canceled first pass, not a two-phase barrier.
 func (c *CodexClient) DrainUsageStores(ctx context.Context) {
 	if c == nil {
 		return
