@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -284,6 +286,137 @@ void main() {
         expect(find.textContaining('session a evidence'), findsNothing);
         expect(find.text('show trace'), findsOneWidget);
       });
+
+      testWidgets(
+        'bughunt C-3: fetch A resolving AFTER the switch must not touch session B pane',
+        (tester) async {
+          // Deferred-completion stubs: BOTH fetches park on Completers the
+          // test controls, so A's response can resolve while B's pane is
+          // EXPANDED and LOADING - the observable in-flight window the C-3
+          // generation guard exists for (the stale apply would otherwise
+          // clear B's loading row and paint A's routing evidence).
+          final pendingA = Completer<Map<String, dynamic>>();
+          final pendingB = Completer<Map<String, dynamic>>();
+          final controlled = _DeferredTraceClient(
+            traces: {
+              's-b': [
+                {
+                  'session_id': 's-b',
+                  'turn_id': 'turn-b',
+                  'input_summary': 'session b evidence',
+                  'intent_type': 'code',
+                  'classifier_method': 'llm',
+                  'handler_case': 'task_dispatch',
+                },
+              ],
+            },
+          );
+          controlled.deferred['s-a'] = () => pendingA.future;
+          controlled.deferred['s-b'] = () => pendingB.future;
+
+          Future<void> pumpControlledPane(String id) async {
+            await tester.pumpWidget(
+              ProviderScope(
+                overrides: [sdkClientProvider.overrideWithValue(controlled)],
+                child: MaterialApp(
+                  home: Scaffold(
+                    body: Row(
+                      children: [
+                        Expanded(
+                          child: SessionsDetailPane(session: paneSession(id)),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            );
+            await tester.pumpAndSettle();
+          }
+
+          // Session A: expand the trace - the fetch starts and parks.
+          await pumpControlledPane('s-a');
+          await tester.tap(find.text('show trace'));
+          await tester.pump(); // run the fetch up to its await
+          expect(find.text('loading dispatch trace...'), findsOneWidget);
+
+          // Switch to session B: the synchronous reset runs while A's
+          // fetch is still parked.
+          await pumpControlledPane('s-b');
+          expect(find.textContaining('session a evidence'), findsNothing);
+
+          // Expand B's trace: its own fetch starts and parks too. The
+          // pane now shows the loading row (observable state the stale
+          // apply would clobber).
+          await tester.tap(find.text('show trace'));
+          await tester.pump();
+          expect(find.text('loading dispatch trace...'), findsOneWidget);
+
+          // NOW A's fetch resolves: the generation guard must discard the
+          // stale result - B's pane stays loading, never paints A's rows.
+          pendingA.complete({
+            'entries': [
+              {
+                'session_id': 's-a',
+                'turn_id': 'turn-a',
+                'input_summary': 'session a evidence',
+                'intent_type': 'code',
+                'classifier_method': 'llm',
+                'handler_case': 'task_dispatch',
+              },
+            ],
+            'count': 1,
+          });
+          await tester.pumpAndSettle();
+
+          expect(
+            find.textContaining('session a evidence'),
+            findsNothing,
+            reason:
+                'the in-flight session-A fetch resolved while session-B '
+                'pane was loading; the generation guard must discard it (C-3)',
+          );
+          expect(
+            find.text('loading dispatch trace...'),
+            findsOneWidget,
+            reason: 'the stale apply must not clear B fetch loading state',
+          );
+
+          // B's own fetch then resolves and renders normally - the guard
+          // discards only the stale generation, not the pane itself.
+          pendingB.complete({
+            'entries': [
+              {
+                'session_id': 's-b',
+                'turn_id': 'turn-b',
+                'input_summary': 'session b evidence',
+                'intent_type': 'code',
+                'classifier_method': 'llm',
+                'handler_case': 'task_dispatch',
+              },
+            ],
+            'count': 1,
+          });
+          await tester.pumpAndSettle();
+          expect(find.textContaining('session b evidence'), findsWidgets);
+        },
+      );
     },
   );
+}
+
+/// C-3 test double: session ids registered in [deferred] park their
+/// fetch on the test-controlled future factory; every other id answers
+/// from the canned [traces] immediately.
+class _DeferredTraceClient extends _StubClient {
+  _DeferredTraceClient({super.traces}) : super(const {});
+
+  final Map<String, Future<Map<String, dynamic>> Function()> deferred = {};
+
+  @override
+  Future<Map<String, dynamic>> getDispatchTrace(String sessionId) {
+    final factory = deferred[sessionId];
+    if (factory != null) return factory();
+    return super.getDispatchTrace(sessionId);
+  }
 }
