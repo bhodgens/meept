@@ -3177,6 +3177,11 @@ func (d *Daemon) drainLLMUsageStores() {
 		c.PlannerModelClient,
 		c.CriticModelClient,
 		c.HostileCriticModelClient,
+		// R2-2 (bughunt 2026-12-04 regression): the voice supervisor's
+		// dedicated chatter client resolved at wire time (nil when
+		// voice.supervisor_model unset/unresolved - the fallback chain
+		// is already covered above).
+		voiceSupervisorClient(c),
 	} {
 		if aux != nil {
 			drains = append(drains, aux)
@@ -3185,6 +3190,16 @@ func (d *Daemon) drainLLMUsageStores() {
 	for _, dr := range drains {
 		dr.DrainUsageStores(drainCtx)
 	}
+}
+
+// voiceSupervisorClient resolves the dedicated voice-supervisor chatter
+// client retained on the voice wiring (R2-2, bughunt 2026-12-04). Nil
+// when the voice stack is unwired or no dedicated client was resolved.
+func voiceSupervisorClient(c *Components) *llm.Client {
+	if c == nil || c.Voice == nil {
+		return nil
+	}
+	return c.Voice.SupervisorClient
 }
 
 // syncWireGuardConfig generates and applies the WireGuard configuration

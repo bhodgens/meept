@@ -347,3 +347,53 @@ func TestDrainConcurrentAddsNeverPanic(t *testing.T) {
 	stop.Store(true)
 	client.DrainUsageStores(context.Background())
 }
+
+// TestDrainLLMUsageStores_CoversVoiceSupervisorClient (R2-2 pin, bughunt
+// 2026-12-04 regression review): the DEDICATED voice-supervisor chatter
+// client (resolved at wire time when voice.supervisor_model is set) must
+// be part of the shutdown fan-out. Drop the voiceSupervisorClient entry
+// from drainLLMUsageStores and this pin fails: an in-flight
+// supervisor-verdict llm_calls row on that client would be dropped.
+func TestDrainLLMUsageStores_CoversVoiceSupervisorClient(t *testing.T) {
+	server := drainPinChatServer()
+	defer server.Close()
+	store := drainPinStore(t)
+	defer func() { _ = store.Close() }()
+
+	sup := drainPinClient(t, server.URL, store)
+
+	w := &VoiceWiring{SupervisorClient: sup}
+	d := &Daemon{components: &Components{Voice: w}}
+	d.components.MetricsStore = store
+
+	drainPinChat(t, sup)
+	release := holdStoreInsert(t, store)
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if sup.UsageRecordsInFlightForTest() > 0 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	drainDone := make(chan struct{})
+	go func() {
+		d.drainLLMUsageStores()
+		close(drainDone)
+	}()
+	select {
+	case <-drainDone:
+		t.Fatal("drainLLMUsageStores returned while the voice-supervisor client record was in flight - the dedicated client is excluded from the fan-out (R2-2)")
+	case <-time.After(200 * time.Millisecond):
+	}
+	release()
+	select {
+	case <-drainDone:
+	case <-time.After(4 * time.Second):
+		t.Fatal("drain never returned after the voice-supervisor record landed")
+	}
+
+	if got := drainPinRowCount(t, store); got != 1 {
+		t.Fatalf("want exactly 1 llm_calls row after the drain, got %d", got)
+	}
+}
