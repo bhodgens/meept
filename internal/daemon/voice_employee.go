@@ -110,6 +110,14 @@ type VoiceEmployeeDeps struct {
 	Bus          *bus.MessageBus
 	Logger       *slog.Logger
 
+	// SendSay is the OPTIONAL raw C1 frame sender the binding drains the
+	// adapter-guard PendingClearFrame latch through (bughunt 2026-12-04
+	// C2; regression R2-1). Nil (tests, transports without a frame wire)
+	// keeps the pre-C2 log-only degradation. The daemon wiring passes the
+	// TextServer sender so a guard trip REACHES the child as an EventClear
+	// ahead of the corrected reply instead of dying in the log.
+	SendSay func(voice.Frame) error
+
 	// Employees resolves the bound employee's definition (persona prompt +
 	// constitution) for turn-time stamping. Nil degrades to the template
 	// persona (logged at turn time) - same optional-seam posture as Hold.
@@ -1208,7 +1216,11 @@ func WireVoiceEmployee(deps VoiceEmployeeDeps) (*VoiceEmployeeWiring, error) {
 		Sessions: sessionStoreAdapter{store: deps.Sessions},
 		Turns:    streamRunner,
 		Progress: progressPublisherFunc(progressFn),
-		Logger:   logger.With("component", "voice-binding"),
+		// R2-1 (bughunt 2026-12-04 regression): wire the frame sender so
+		// the adapter-guard clear edge actually reaches the child. Nil
+		// (test wiring) keeps the documented log-only degradation.
+		SendSay: deps.SendSay,
+		Logger:  logger.With("component", "voice-binding"),
 	})
 	if err != nil {
 		store.Close()
