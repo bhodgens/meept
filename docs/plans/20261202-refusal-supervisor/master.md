@@ -321,7 +321,7 @@ element AND a verification.
 |-------|--------|------------|-------------|
 | 00-research-judge-contract | REVIEWED | 1 | REVIEWED in-session 2026-12-03; CONTRACT_FROZEN @ 21e8059c7 (28-row corpus, 0.60 threshold, D3 pin recorded); orchestrator fix-ups on the sibling gate files (pkg/security import) |
 | 01-supervisor-core | REVIEWED | 3 | 00T @ 21e8059c7; 01/01 @ 2d2bc9651 (T2 delta gate-wins); 01/02 @ cfaed55d3 (gate 6/6; orchestrator fix-ups: inert ==2 chatter, lane-signature log matcher, posture alias split; deadcode-honest wiring); 01/03 @ 9c0280ff0 (hook+prefilter; P26/P27 dated extensions — child mechanically proved the verbatim list misses the doc's own hit list; extension deletion = verbatim restore; orchestrator U1000 fix-ups: extensions const + PrvIdx var -> doc-comments; child found+fixed Lock->RLock self-deadlock). Branch COMPLETE pending integration review |
-| 02-taxonomy-policy | PENDING | 0 | |
+| 02-taxonomy-policy | TESTS_VALIDATED | 1 | 00T @ de9bcf49f (RED-by-design, supervisor_policy_pending tag; 7 tests = T1-T7; orchestrator note: epoch pre-bump in runSupervisorHook is load-bearing — 02/02's one_hop must not double-bump); impl 02/01 + 02/02 next |
 | 03-fleet-surfaces | PENDING | 0 | |
 | 04-e2e-suites | PENDING | 0 | |
 
