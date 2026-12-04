@@ -96,7 +96,9 @@ type voiceOpenResult struct {
 // row type every other voice kind renders from (the CLI's voiceEventRow
 // in cmd/meept/voice.go). The seven haru engine kinds arrive name-only
 // (C4: text/words/ms stay empty); the reason field is populated on
-// haru_resume. Future ring kinds pass through with their raw kind name.
+// haru_resume, the text field on haru_said (wave2 fix W2-A-5 — both
+// payload kinds arm the TUI status path too). Future ring kinds pass
+// through with their raw kind name.
 type voiceEventRow struct {
 	Seq    uint64 `json:"seq"`
 	Kind   string `json:"kind"`
@@ -117,36 +119,48 @@ type voiceEventsResult struct {
 
 // VoiceHaruEventMsg is the bubbletea message the voice session model
 // emits when a voice.local.events poll returns HARU-kind rows (plan
-// 20261129-haru-voice-leg, leaf 06 T3 wiring half; bughunt 2026-11-30
-// H14c residual). The fields are the RAW ring row (Kind/At/Reason):
-// the render happens in App.Update through the single parity-pinned
-// renderer (HaruEventLine, internal/tui/haru_status.go — this package
-// cannot import package tui, so no Line rides the message). A
-// haru_leg_attached ring entry reaching the real Update path renders
-// the haru status row in the TUI; removing the haru case from
-// App.Update removes the render (the red-proof contract). Non-haru
-// kinds never produce this message (they are the CLI feed's domain;
-// the TUI status bar has no generic event-stream row).
+// 20261129-haru-voice-leg leaf 06 T3 wiring half; bughunt 2026-11-30
+// H14c residual; wave2 fix W2-A-5 extended the set with the two
+// payload kinds). The fields are the RAW ring row (Kind/At/Text/
+// Reason): the render happens in App.Update through the single
+// parity-pinned renderer (HaruEventLine, internal/tui/haru_status.go —
+// this package cannot import package tui, so no Line rides the
+// message). A haru_leg_attached ring entry reaching the real Update
+// path renders the haru status row in the TUI; removing the haru case
+// from App.Update removes the render (the red-proof contract).
+// Non-engine kinds never produce this message (they are the CLI feed's
+// domain; the TUI status bar has no generic event-stream row).
 type VoiceHaruEventMsg struct {
 	// Kind is the raw ring kind (haru_leg_attached, haru_duck_start, ...).
 	Kind string
 	// At is the ring stamp (RFC3339Nano; the renderer takes the time part).
 	At string
-	// Reason rides haru_resume only (rendered as the lowercase suffix).
+	// Text rides haru_said only (Haru's self-text speech segment).
+	Text string
+	// Reason rides haru_resume (rendered as the lowercase suffix) and
+	// stt_deaf (the permanent STT-stream open failure's reason).
 	Reason string
 }
 
-// isHaruVoiceEventKind reports whether a ring kind is one of the seven
-// haru engine telemetry kinds. The set is frozen (leaf 04 CH5); a
-// rename must land in internal/tui/haru_status.go and the Dart mirror
-// together. Unknown kinds fall through (the future-proof raw-kind
-// render posture) only inside HaruEventLine — they never arm the
-// status token here.
+// isHaruVoiceEventKind reports whether a ring kind arms the TUI haru
+// status path: the seven name-only haru engine telemetry kinds (leaf
+// 04 CH5) plus the two payload kinds haru_said (self-text speech) and
+// stt_deaf (permanent STT-stream failure) — the same nine kinds the
+// CLI's voiceEventRender draws (cmd/meept/voice.go) and the Dart
+// mirror renders (voice_service.dart voiceEventLine). The seven-name
+// set is frozen (a rename must land in internal/tui/haru_status.go and
+// the Dart mirror together); the two payload kinds ride the SAME C3
+// additive convention (internal/voiceframe/frame.go) and carry Text /
+// Reason, not card material — C4 governs engine internals, not the
+// model's spoken words. Unknown kinds fall through (the future-proof
+// raw-kind render posture) only inside HaruEventLine — they never arm
+// the status token here.
 func isHaruVoiceEventKind(kind string) bool {
 	switch kind {
 	case tuiHaruKindAttached, tuiHaruKindDuckStart, tuiHaruKindDuckEnd,
 		tuiHaruKindInjectDone, tuiHaruKindDuckCapReengaged,
-		tuiHaruKindResume, tuiHaruKindPoolUnavailable:
+		tuiHaruKindResume, tuiHaruKindPoolUnavailable,
+		tuiHaruKindSaid, tuiHaruKindSttDeaf:
 		return true
 	}
 	return false
@@ -155,6 +169,9 @@ func isHaruVoiceEventKind(kind string) bool {
 // Kind constants mirrored from internal/tui (package tui cannot be
 // imported here: internal/tui imports internal/tui/models — one-way).
 // The haru_status_test.go parity pin holds the two spellings together.
+// The last two are the payload kinds (wave2 fix W2-A-5): haru_said
+// carries Haru's self-text speech, stt_deaf the permanent STT-stream
+// failure reason — both also ride the ring and the TUI status path.
 const (
 	tuiHaruKindAttached         = "haru_leg_attached"
 	tuiHaruKindDuckStart        = "haru_duck_start"
@@ -163,6 +180,8 @@ const (
 	tuiHaruKindDuckCapReengaged = "haru_duck_cap_reengaged"
 	tuiHaruKindResume           = "haru_resume"
 	tuiHaruKindPoolUnavailable  = "haru_pool_unavailable"
+	tuiHaruKindSaid             = "haru_said"
+	tuiHaruKindSttDeaf          = "stt_deaf"
 )
 
 // VoiceSessionModel tracks the TUI's one local voice session. It is
@@ -185,6 +204,7 @@ type VoiceSessionModel struct {
 	haruLegAttached bool
 	lastHaruKind    string
 	lastHaruAt      string
+	lastHaruText    string
 	lastHaruReason  string
 	// eventsCursor is the voice.local.events poll cursor for the live
 	// call (highest seq already consumed). Reset to 0 by stopLocked
@@ -308,6 +328,7 @@ func (m *VoiceSessionModel) stopLocked() error {
 	m.haruLegAttached = false
 	m.lastHaruKind = ""
 	m.lastHaruAt = ""
+	m.lastHaruText = ""
 	m.lastHaruReason = ""
 	m.eventsCursor = 0
 	if m.rpc == nil || !m.rpc.IsConnected() {
@@ -377,7 +398,7 @@ func (m *VoiceSessionModel) PollHaruEvents() tea.Msg {
 		if ev.Kind == tuiHaruKindAttached {
 			m.ApplyHaruEvent(VoiceHaruEventMsg{Kind: ev.Kind, At: ev.At, Reason: ev.Reason})
 		}
-		msgs = append(msgs, VoiceHaruEventMsg{Kind: ev.Kind, At: ev.At, Reason: ev.Reason})
+		msgs = append(msgs, VoiceHaruEventMsg{Kind: ev.Kind, At: ev.At, Text: ev.Text, Reason: ev.Reason})
 	}
 
 	// Pace the next tick while the call lives (500 ms — the CLI
@@ -454,7 +475,7 @@ func (m *VoiceSessionModel) HaruEventRow() *VoiceHaruEventMsg {
 	if m.lastHaruKind == "" {
 		return nil
 	}
-	return &VoiceHaruEventMsg{Kind: m.lastHaruKind, At: m.lastHaruAt, Reason: m.lastHaruReason}
+	return &VoiceHaruEventMsg{Kind: m.lastHaruKind, At: m.lastHaruAt, Text: m.lastHaruText, Reason: m.lastHaruReason}
 }
 
 // ApplyHaruEvent is the Update-path entry the App forwards
@@ -474,6 +495,7 @@ func (m *VoiceSessionModel) ApplyHaruEvent(msg VoiceHaruEventMsg) {
 	}
 	m.lastHaruKind = msg.Kind
 	m.lastHaruAt = msg.At
+	m.lastHaruText = msg.Text
 	m.lastHaruReason = msg.Reason
 }
 
