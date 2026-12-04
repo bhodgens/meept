@@ -194,7 +194,14 @@ type ProvidersConfig struct {
 	// (provider/model ref or alias name; refusal-fallback tree 02).
 	// Empty = no global default; a per-agent spec refusal_model overrides
 	// this; both empty = refusal fallback disabled for that agent.
-	RefusalModel      string                     `json:"refusal_model"`
+	RefusalModel string `json:"refusal_model"`
+	// SupervisorModel is the global default refusal-supervisor judge
+	// model (supervisor_model slot; refusal-supervisor plan A1/D2).
+	// Empty = the classifier_model alias lane — the slot EXISTS
+	// independently but defaults to the classifier. A per-agent spec
+	// supervisor_model overrides this; precedence:
+	// AgentSpec.SupervisorModel > this slot > classifier lane.
+	SupervisorModel   string                     `json:"supervisor_model"`
 	DisabledProviders []string                   `json:"disabled_providers"`
 	ModelAliases      map[string]ModelAliasEntry `json:"model_aliases"`
 	Providers         map[string]ProviderConfig  `json:"providers"`
@@ -409,6 +416,9 @@ func MergeProvidersConfig(base, overlay *ProvidersConfig) *ProvidersConfig {
 	}
 	if overlay.RefusalModel != "" {
 		out.RefusalModel = overlay.RefusalModel
+	}
+	if overlay.SupervisorModel != "" {
+		out.SupervisorModel = overlay.SupervisorModel
 	}
 	if overlay.DisabledProviders != nil {
 		out.DisabledProviders = append([]string(nil), overlay.DisabledProviders...)

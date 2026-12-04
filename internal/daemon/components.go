@@ -2829,6 +2829,15 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 		c.AgentLoop.SetGlobalRefusalModel(c.ModelsConfig.RefusalModel)
 		logger.Info("Global refusal fallback configured", "ref", c.ModelsConfig.RefusalModel)
 	}
+	// Wire the global supervisor judge default (refusal-supervisor branch
+	// 03 leaf 01, A1/D2): the loop package cannot import internal/config,
+	// so the models.json5 supervisor_model slot is mirrored onto the loop
+	// here. Per-agent spec supervisor_model outranks it
+	// (supervisorRefForSpec); empty slot = the classifier lane serves.
+	if c.ModelsConfig != nil && c.ModelsConfig.SupervisorModel != "" {
+		c.AgentLoop.SetGlobalSupervisorModel(c.ModelsConfig.SupervisorModel)
+		logger.Info("global supervisor model configured", "ref", c.ModelsConfig.SupervisorModel)
+	}
 	// Wire the user-authored persona (SOUL.md). Startup policy:
 	//   - missing file  → seed the shipped default, proceed
 	//   - invalid file  → refuse component creation (daemon start fails)
@@ -4395,6 +4404,18 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 					return c.PlannerModelClient
 				}
 				return nil
+			}(),
+			// Global supervisor_model slot (refusal-supervisor branch 03
+			// leaf 01, A1/D2): registry-built specialists inherit the
+			// global models.json5 supervisor_model so their
+			// supervisorRefForSpec precedence matches the daemon
+			// template's. Empty slot = the classifier lane serves (the
+			// wiring stays silent — no-op byte-identical).
+			GlobalSupervisorModel: func() string {
+				if c.ModelsConfig != nil {
+					return c.ModelsConfig.SupervisorModel
+				}
+				return ""
 			}(),
 		})
 		logger.Info("Agent registry initialized", "specs", len(c.AgentRegistry.ListSpecs()))
