@@ -484,7 +484,8 @@
       "max_steering": 1,              // Max queued steering (always 1 - latest wins)
       "max_followup": 20,             // Max queued follow-ups
       "persist_followup": true,       // Enable hybrid persistence
-      "flush_delay_ms": 5000,         // Write-behind flush delay (milliseconds)
+      // (issue #228: the former "flush_delay_ms" key here tuned the
+      //  write-behind path deleted with issue #189; persistence is sync-only.)
     },
     // Loop-safety guards: no-progress ladder, duplicate-search rollback,
     // reasoning watchdog, and the repeat-identical-error breaker budget.
@@ -852,7 +853,8 @@
     "cleanup_orphaned_worktrees": true,       // Remove orphaned worktrees on startup
     // (issue #195: the former "fence_enabled" key here had zero readers;
     //  the live fence switch is security.fence_enabled above.)
-    "allow_read_system_paths": ["/usr", "/etc", "/tmp"],
+    // (issue #218: the former "allow_read_system_paths" key here had zero
+    //  readers; the live allowlist is security.fence_allow_read.)
     "auto_sync_on_attach": false,             // Pull on session attach
     "default_branch": "main",                 // Default branch for new checkouts
   },

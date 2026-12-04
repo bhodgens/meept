@@ -1497,10 +1497,6 @@ AgentQueuesConfig holds steering and follow\-up message queue settings.
 	    MaxFollowUp int `json:"max_followup" toml:"max_followup"`
 	    // PersistFollowUp enables hybrid persistence (write-behind to SQLite).
 	    PersistFollowUp bool `json:"persist_followup" toml:"persist_followup"`
-	    // FlushDelayMs is the write-behind flush delay in milliseconds.
-	    // When PersistFollowUp is true, messages are batched in memory and
-	    // flushed to disk after this delay or on daemon shutdown.
-	    FlushDelayMs int `json:"flush_delay_ms" toml:"flush_delay_ms"`
 	}
 
 <a name="AgentReflectionConfig"></a>
@@ -5237,8 +5233,10 @@ ProjectsConfig holds configuration for the project system.
 	    // A stale [projects] fence_enabled key in an installed config is
 	    // now silently ignored by the tolerant loaders (no
 	    // DisallowUnknownFields on either the JSON5 or the TOML path).
-	    AllowReadSystemPaths []string `json:"allow_read_system_paths"      toml:"allow_read_system_paths"`
-	    AutoSyncOnAttach     bool     `json:"auto_sync_on_attach"            toml:"auto_sync_on_attach"`
+	    // AllowReadSystemPaths was removed the same way (issue #218): zero
+	    // readers — the live knob is security.fence_allow_read. A stale
+	    // projects.allow_read_system_paths key loads cleanly and is ignored.
+	    AutoSyncOnAttach bool `json:"auto_sync_on_attach"            toml:"auto_sync_on_attach"`
 	}
 
 <a name="Provider"></a>
