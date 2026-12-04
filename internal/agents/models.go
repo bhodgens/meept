@@ -74,6 +74,25 @@ type AgentMetadata struct {
 	// agent (precedence: per-agent spec field > global slot > off).
 	RefusalModel string `yaml:"refusal_model,omitempty"`
 
+	// SupervisorModel is the per-agent refusal-supervisor judge model
+	// (alias name or "provider/model" ref; refusal-supervisor plan
+	// C-RS1/A1/D2). Empty = inherit the global models.json5
+	// supervisor_model slot; both empty = the classifier lane
+	// (precedence: per-agent spec field > global slot > classifier lane
+	// — mirrors the RefusalModel chain). Scalar field: on discovery
+	// shadowing the higher-priority tier wins outright (no union merge),
+	// exactly like refusal_model/model_alias. The underscore key parses
+	// natively via the yaml tag.
+	SupervisorModel string `yaml:"supervisor_model,omitempty"`
+
+	// SupervisorRetryBudget overrides the global refusal_supervisor
+	// retry_budget for this agent. 0 = inherit the global budget
+	// (default 1). Scalar field: on discovery shadowing the
+	// higher-priority tier's non-zero value wins; an omitted key stays 0
+	// and preserves the base at merge time (the spec merge treats 0 as
+	// "inherit"). The underscore key parses natively via the yaml tag.
+	SupervisorRetryBudget int `yaml:"supervisor_retry_budget,omitempty"`
+
 	// PromptComponents lists component IDs (e.g., "base.constitution") that wrap
 	// the AGENT.md body when assembling the system prompt.
 	PromptComponents []string `yaml:"prompt_components,omitempty"`

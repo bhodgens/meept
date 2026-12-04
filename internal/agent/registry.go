@@ -1838,6 +1838,22 @@ func (r *AgentRegistry) mergeSpec(base *AgentSpec, def *agents.AgentDefinition) 
 		merged.RefusalModel = base.RefusalModel
 	}
 
+	// SupervisorModel / SupervisorRetryBudget: the refusal twin's exact
+	// merge shape (bughunt H2 fix) — a non-empty/non-zero AGENT.md
+	// override wins; omission preserves the base. 0 budget = inherit the
+	// global refusal_supervisor retry_budget, so 0 can never be an
+	// explicit override value.
+	if def.SupervisorModel != "" {
+		merged.SupervisorModel = def.SupervisorModel
+	} else {
+		merged.SupervisorModel = base.SupervisorModel
+	}
+	if def.SupervisorRetryBudget > 0 {
+		merged.SupervisorRetryBudget = def.SupervisorRetryBudget
+	} else {
+		merged.SupervisorRetryBudget = base.SupervisorRetryBudget
+	}
+
 	// MemoryMaxScope: prefer AGENT.md if set (scalar replacement, C3);
 	// omission keeps the base.
 	if def.MemoryMaxScope != "" {
@@ -1971,11 +1987,17 @@ func (r *AgentRegistry) definitionToSpec(def *agents.AgentDefinition) *AgentSpec
 		EnhancerModel:   def.EnhancerModel,
 		EscalationModel: def.EscalationModel,
 		RefusalModel:    def.RefusalModel,
-		MemoryMaxScope:  def.MemoryMaxScope,
-		DelegateContext: def.DelegateContext,
-		AdditionalTools: append([]string(nil), def.AdditionalTools...),
-		AvailableSkills: append([]string(nil), def.AvailableSkills...),
-		SkillTriggers:   copyStringMap(def.SkillTriggers),
+		// Per-employee refusal-supervisor overrides (bughunt H2 fix):
+		// the documented AGENT.md keys parse into the metadata twins and
+		// must reach the spec the fleet resolver / hook budget reader
+		// consume (supervisorRefForSpec / supervisor_hook.go).
+		SupervisorModel:       def.SupervisorModel,
+		SupervisorRetryBudget: def.SupervisorRetryBudget,
+		MemoryMaxScope:        def.MemoryMaxScope,
+		DelegateContext:       def.DelegateContext,
+		AdditionalTools:       append([]string(nil), def.AdditionalTools...),
+		AvailableSkills:       append([]string(nil), def.AvailableSkills...),
+		SkillTriggers:         copyStringMap(def.SkillTriggers),
 	}
 
 	// Apply defaults

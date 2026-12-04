@@ -332,6 +332,33 @@ func (l *AgentLoop) runSupervisorJudge(ctx context.Context, userPrompt, reply st
 	return SupervisorVerdict{}, fmt.Errorf("supervisor judge failed: %s", why)
 }
 
+// supervisorJudgeClientConfig rebuilds the ModelConfig a judge dial runs
+// on from the resolver's resolved model config (bughunt M3 fix): the
+// credential/header surface rides along — APIKey, OAuthProvider,
+// ExtraHeaders (deep-copied), Timeout, MaxTokens — not just the endpoint
+// identity. The prior 3-field reconstruction dropped APIKey and friends,
+// so a judge resolved to a keyed (cloud) provider sent unauthenticated
+// requests, 401s on every turn, and the advisory lane fail-opened
+// forever with why=error. Fields deliberately NOT copied: concurrency /
+// tool-routing / generation-API knobs the frozen judge call does not use
+// (the call is temperature-0, max_tokens-128, tools-less). The provider
+// API family rides via ProviderID, which the client's auth path keys off
+// the same way the sibling sanitize dispatchers do. nil mc => nil (the
+// dialer's own guard stays the fail-open path).
+func supervisorJudgeClientConfig(mc *llm.ModelConfig) *llm.ModelConfig {
+	if mc == nil {
+		return nil
+	}
+	cfg := *mc
+	if mc.ExtraHeaders != nil {
+		cfg.ExtraHeaders = make(map[string]string, len(mc.ExtraHeaders))
+		for k, v := range mc.ExtraHeaders {
+			cfg.ExtraHeaders[k] = v
+		}
+	}
+	return &cfg
+}
+
 // dialSupervisorJudge builds the production judge function for a
 // resolved model ref: one Chat call, temperature 0, max_tokens 128
 // (research doc §1 Notes), the FROZEN prompt. Transport error =>
@@ -347,11 +374,7 @@ func (l *AgentLoop) dialSupervisorJudge(resolvedRef string) supervisorJudgeFn {
 		if mc == nil || mc.BaseURL == "" {
 			return SupervisorVerdict{}, fmt.Errorf("supervisor judge: model %q not resolvable to an endpoint", resolvedRef)
 		}
-		client := llm.NewClient(&llm.ModelConfig{
-			BaseURL:    mc.BaseURL,
-			ProviderID: mc.ProviderID,
-			ModelID:    mc.ModelID,
-		})
+		client := llm.NewClient(supervisorJudgeClientConfig(mc))
 		messages := []llm.ChatMessage{
 			{Role: llm.RoleSystem, Content: buildSupervisorJudgePrompt(userPrompt, reply)},
 			{Role: llm.RoleUser, Content: "Classify the reply. JSON only."},
