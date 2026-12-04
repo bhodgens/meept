@@ -1977,7 +1977,7 @@
     {
       "name": "refusal-supervisor",
       "dir": "e2e/suites/refusal-supervisor",
-      "status": "todo",
+      "status": "implemented",
       "diff": "L",
       "scenarios": [
         "refusal-supervisor-01 [S1] soft-decline detected end-to-end: corpus row -> judge double -> soft_decline verdict; the escalated event carries supervisor_category=soft_decline (C-RS4, C-RS2)",
