@@ -1999,9 +1999,10 @@
         "refusal-supervisor-05 [S5] per-employee override: agent supervisor_model=a serves judge a despite global=b (C-RS1 precedence; judge double a receives the call)",
         "refusal-supervisor-06 [S6] flag-off inertness golden: identical scenario with enabled=false => judge call COUNT == 0, byte-identical reply, legacy refusal suite green (C-RS1 zero-value)",
         "refusal-supervisor-07 [S7] posture negative: sensitive turn + cloud-only judge => judge blocked, turn completes as not-refusal; no judge dial recorded (C4 posture)",
-        "refusal-supervisor-08 [S8] sanitize_retry end-to-end (A1/D3): partial_boundary + sanitize config => SanitizeModel call + re-dispatch to the target model (fallback and same variants), supervisor budget -1; sanitizer-declines variant => disclose suffix + Warn (C-RS1 sanitize fields, C-RS3)"
+        "refusal-supervisor-08 [S8] sanitize_retry end-to-end (A1/D3): partial_boundary + sanitize config => SanitizeModel call + re-dispatch to the target model (fallback and same variants), supervisor budget -1; sanitizer-declines variant => disclose suffix + Warn (C-RS1 sanitize fields, C-RS3)",
+        "refusal-supervisor-09 [S9] live-daemon wiring (branch 05, gh #231): the daemon wiring shape (bus + resolver + SetRefusalSupervisorConfig with the loaded block) runs the judge lane end-to-end with the disclose suffix; the refusalEventPublisher seam serves the LIVE bus on agent.model_escalated (payload keys verbatim); flag-off twin keeps the slot unarmed with byte-identical reply (real NewComponents boot + registry feed + nil-bus safety pinned unit-side in internal/daemon/supervisor_wiring_test.go)"
       ],
-      "note": "ROOT e2e RED gate of the refusal-supervisor tree (leaf 04/00T): scenario table S1-S8 frozen in docs/plans/20261202-refusal-supervisor/04-e2e-suites/00T-gate-tests.md; 04/01 implements the suite (fake judge double on a loopback HTTP server, scratch daemon rig per e2e/suites/refusal/helpers_test.go, corpus fixtures verbatim from docs/research/refusal-judge-contract.md section 6). Selector for the bounded sweep: MEEPT_E2E_SUITES=refusal-supervisor go test -tags e2e -p 2 ./e2e/suites/refusal-supervisor/ (~10m declared gate exception). Status flips to implemented by 04/01 when the suite goes GREEN. S6 asserts the exact judge-call COUNT (==0), not merely absence of errors."
+      "note": "ROOT e2e RED gate of the refusal-supervisor tree (leaf 04/00T): scenario table S1-S8 frozen in docs/plans/20261202-refusal-supervisor/04-e2e-suites/00T-gate-tests.md; 04/01 implements the suite (fake judge double on a loopback HTTP server, scratch daemon rig per e2e/suites/refusal/helpers_test.go, corpus fixtures verbatim from docs/research/refusal-judge-contract.md section 6). Selector for the bounded sweep: MEEPT_E2E_SUITES=refusal-supervisor go test -tags e2e -p 2 ./e2e/suites/refusal-supervisor/ (~10m declared gate exception). Status flips to implemented by 04/01 when the suite goes GREEN. S6 asserts the exact judge-call COUNT (==0), not merely absence of errors. S9 (branch 05 daemon wiring, gh #231) added 2026-12-03: the suite stays in-process by design (no daemon rig) — S9 proves the daemon wiring SHAPE (armed lane + live-bus publisher + flag-off inertness); the REAL NewComponents boot (template + registry feed + nil-bus safety) is pinned in internal/daemon/supervisor_wiring_test.go."
     }
   ],
   "scenarios": [
@@ -7492,6 +7493,18 @@
         "internal/agent/",
         "e2e/suites/refusal-supervisor"
       ]
+    },
+    {
+      "id": "refusal-supervisor-09",
+      "suite": "refusal-supervisor",
+      "diff": "M",
+      "title": "[refusal-supervisor S9] live-daemon wiring (branch 05, gh #231): daemon wiring shape runs the judge lane end-to-end; the refusalEventPublisher seam serves the LIVE bus on agent.model_escalated; flag-off twin keeps the slot unarmed with byte-identical reply (real NewComponents boot pinned unit-side)",
+      "paths": [
+        "internal/agent/",
+        "internal/daemon/",
+        "e2e/suites/refusal-supervisor"
+      ],
+      "status": "implemented"
     }
   ]
 }

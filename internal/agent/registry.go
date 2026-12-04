@@ -168,6 +168,13 @@ type AgentRegistry struct {
 	// resolution matches the daemon template's.
 	globalSupervisorModel string
 
+	// refusalSupervisor mirrors RegistryConfig.RefusalSupervisor: the
+	// loaded meept.json5 [refusal_supervisor] block (refusal-supervisor
+	// daemon wiring leaf, gh #231) stamped onto every registry-built
+	// loop so the judge lane arms identically to the daemon template's.
+	// Zero value = disabled posture (byte-identical flag-off).
+	refusalSupervisor config.RefusalSupervisorConfig
+
 	// piiRestore mirrors RegistryConfig.PiiRestore: the shared PII
 	// unmasking restore lane stamped onto every registry-built loop
 	// (bughunt C19). Without it, registry-built loops (delegate children
@@ -336,6 +343,17 @@ type RegistryConfig struct {
 	// both empty = the classifier lane serves the judge).
 	GlobalSupervisorModel string
 
+	// RefusalSupervisor carries the loaded meept.json5
+	// [refusal_supervisor] block (refusal-supervisor daemon wiring leaf,
+	// gh #231) onto EVERY registry-built agent loop: without it a
+	// specialist ran with the judge lane OFF even with the flag enabled
+	// (the daemon template armed it, the registry did not — the same
+	// silent split the GlobalRefusalModel bughunt F5 fixed for the
+	// fallback slot). The zero value IS the disabled posture: the option
+	// arms the slot unconditionally and the lane's !cfg.Enabled guard
+	// keeps flag-off byte-identical.
+	RefusalSupervisor config.RefusalSupervisorConfig
+
 	// PlannerChatter is the dedicated chatter (built at daemon wiring time
 	// from the models.json5 planner_model slot; issue #53 direction 4).
 	// When set, the registry builds the planner agent's loop on this
@@ -452,6 +470,7 @@ func NewAgentRegistry(cfg RegistryConfig) *AgentRegistry {
 		sharedConvStore:        NewConversationStore(cfg.ConversationStoreSize),
 		globalRefusalModel:     cfg.GlobalRefusalModel,
 		globalSupervisorModel:  cfg.GlobalSupervisorModel,
+		refusalSupervisor:      cfg.RefusalSupervisor,
 		plannerChatter:         cfg.PlannerChatter,
 		hookRegistry:           cfg.HookRegistry,
 		compactionCfg:          cfg.Compaction,
@@ -1028,6 +1047,20 @@ func (r *AgentRegistry) createLoop(spec *AgentSpec) *AgentLoop {
 	// global slot configured.
 	if r.globalSupervisorModel != "" {
 		opts = append(opts, WithGlobalSupervisorModel(r.globalSupervisorModel))
+	}
+
+	// Refusal-supervisor block (refusal-supervisor daemon wiring leaf,
+	// gh #231): registry-built loops inherit the loaded
+	// [refusal_supervisor] config so the judge lane arms identically on
+	// specialists and the daemon template. The option runs
+	// UNCONDITIONALLY — the zero value is the disabled posture, and
+	// SetRefusalSupervisorConfig only arms the slot (the lane's
+	// !cfg.Enabled guard keeps flag-off byte-identical).
+	{
+		supCfg := r.refusalSupervisor
+		opts = append(opts, func(l *AgentLoop) {
+			l.SetRefusalSupervisorConfig(supCfg)
+		})
 	}
 
 	// PII restore lane (bughunt C19): registry-built loops inherit the

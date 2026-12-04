@@ -1709,6 +1709,20 @@ func WithResolver(resolver *llm.Resolver) LoopOption {
 		if l.refusalOverrideClear == nil {
 			l.refusalOverrideClear = l.ClearModelOverride
 		}
+		// Refusal-supervisor daemon wiring leaf (gh #231): the escalation
+		// event publisher rides the SAME bus closure shape the
+		// verification-escalation trigger uses (TopicAgentModelEscalated →
+		// WS agent_progress). Previously this seam was set ONLY by tests —
+		// live daemons shipped no escalation event at all. Nil-safe: no bus
+		// = nil publisher = no publish, no panic (handleRefusal skips).
+		if l.refusalEventPublisher == nil && l.bus != nil {
+			busRef := l.bus
+			l.refusalEventPublisher = func(topic string, payload map[string]any) {
+				if msg, err := models.NewBusMessage(models.MessageTypeEvent, l.agentID, payload); err == nil {
+					busRef.Publish(topic, msg)
+				}
+			}
+		}
 	}
 }
 

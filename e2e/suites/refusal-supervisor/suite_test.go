@@ -19,6 +19,16 @@
 // call and the sanitize executor consumes a unit again for the
 // re-dispatch, so success-path scenarios arm spec.SupervisorRetryBudget=2;
 // the default budget=1 scenario is the external budget-exhaustion proof.
+//
+// S9 (branch 05 daemon-wiring, gh #231): the DAEMON-half wiring
+// observability scenario — the wiring-armed construction shape (bus +
+// resolver + SetRefusalSupervisorConfig, what components.go does) must
+// run the lane end-to-end, the publisher seam must serve the live bus on
+// agent.model_escalated, and the flag-off twin must keep the slot unarmed
+// with a byte-identical reply. s9_wiring_test.go holds the scenario; the
+// real NewComponents boot path (incl. registry feed + nil-bus safety) is
+// pinned unit-side in internal/daemon/supervisor_wiring_test.go and the
+// clone/registry feed in internal/agent/supervisor_wiring_clone_test.go.
 package refusalsupervisor
 
 import (
