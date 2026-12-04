@@ -108,6 +108,13 @@ class AgentState {
   /// Per-agent quota episode data keyed by agent id.
   final Map<String, AgentQuotaState> quotaEpisodes;
 
+  /// Event-sourced C-RS5 supervisor category per agent id (bughunt
+  /// C-5 GUI half): set/cleared by agent.model_escalated progress
+  /// frames, mirroring the TUI panel's supervisorCategories cache.
+  /// The roster serves no supervisor_category, so this map is the ONLY
+  /// source of the element on both surfaces.
+  final Map<String, String> supervisorCategories;
+
   /// acp executor references keyed by agent id -> executor agent id
   /// (acp-employees phase 3 display parity; additive M11 roster keys,
   /// bughunt 2026-11-19). On the roster path this derives from each row's
@@ -121,6 +128,7 @@ class AgentState {
     this.isLoading = false,
     this.error,
     this.quotaEpisodes = const {},
+    this.supervisorCategories = const {},
     this.employeeExecutors = const {},
   });
 
@@ -129,6 +137,7 @@ class AgentState {
     bool? isLoading,
     Object? error = _unset,
     Map<String, AgentQuotaState>? quotaEpisodes,
+    Map<String, String>? supervisorCategories,
     Map<String, String>? employeeExecutors,
   }) {
     return AgentState(
@@ -136,6 +145,7 @@ class AgentState {
       isLoading: isLoading ?? this.isLoading,
       error: identical(error, _unset) ? this.error : error as String?,
       quotaEpisodes: quotaEpisodes ?? this.quotaEpisodes,
+      supervisorCategories: supervisorCategories ?? this.supervisorCategories,
       employeeExecutors: employeeExecutors ?? this.employeeExecutors,
     );
   }
@@ -242,6 +252,29 @@ class AgentNotifier extends StateNotifier<AgentState> {
           a,
     ];
     state = state.copyWith(agents: agents, employeeExecutors: executors);
+  }
+
+  /// Apply an agent.model_escalated progress frame to the supervisor
+  /// element state (bughunt C-5 GUI half — the mirror of the TUI's
+  /// supervisorStateMsg apply in internal/tui/agents_panel.go). A
+  /// payload carrying supervisor_category sets the element; a
+  /// supervisor-classified frame WITHOUT the key (plain escalation)
+  /// clears it. The category is normalized lowercase at the store
+  /// boundary (the render lowercases defensively too — repo UI rule).
+  void handleSupervisorEvent({
+    required String agentId,
+    String? supervisorCategory,
+  }) {
+    if (agentId.isEmpty) return;
+    final categories = Map<String, String>.from(state.supervisorCategories);
+    final cat = (supervisorCategory ?? '').trim().toLowerCase();
+    if (cat.isEmpty) {
+      if (!categories.containsKey(agentId)) return;
+      categories.remove(agentId);
+    } else {
+      categories[agentId] = cat;
+    }
+    state = state.copyWith(supervisorCategories: categories);
   }
 
   /// Apply a quota-status agent_progress event to [state].

@@ -16,6 +16,7 @@ import 'eval_runs_panel.dart';
 import 'execution_runs_panel.dart';
 import 'facts_panel.dart';
 import 'quota_status.dart';
+import 'supervisor_status.dart';
 
 /// Agents tab - displays all available agents.
 ///
@@ -160,6 +161,32 @@ class _AgentsTabState extends ConsumerState<AgentsTab> {
 
   void _initQuotaListener() {
     final ws = ref.read(websocketProvider);
+    // Supervisor escalation listener (bughunt C-5 GUI half): the
+    // agent.model_escalated bus topic rides the WS agent_progress lane
+    // with source_topic metadata; a supervisor-sourced payload carries
+    // the additive supervisor_category key (C-RS5). A frame on that
+    // topic WITHOUT the key is a plain escalation and clears the
+    // element — the same semantics as the TUI's supervisorStateMsg.
+    ws.messageStream
+        .where((m) {
+          final type = m['type'] as String?;
+          final topic = m['source_topic'] as String?;
+          return type == 'agent_progress' && topic == 'agent.model_escalated';
+        })
+        .listen((msg) {
+          try {
+            final agentId = (msg['agent_id'] as String?) ?? '';
+            final category = msg['supervisor_category'] as String?;
+            ref
+                .read(agentProvider.notifier)
+                .handleSupervisorEvent(
+                  agentId: agentId,
+                  supervisorCategory: category,
+                );
+          } catch (_) {
+            // malformed escalation payload — ignore without crash
+          }
+        });
     ws.messageStream
         .where((m) {
           final type = m['type'] as String?;
@@ -710,6 +737,14 @@ class _AgentsTabState extends ConsumerState<AgentsTab> {
       waitUntilOffsetMinutes: quotaState?.quotaWaitUntilOffsetMinutes,
       useDeviceTime: useDeviceTime,
     );
+    // Supervisor escalation element (bughunt C-5 GUI half): the mounted
+    // SupervisorStatusWidget — until now the Dart mirror was pinned only
+    // by tests with zero mount sites, so the GUI operator never saw the
+    // element the TUI detail view renders. Same payload keys, same
+    // surface (agent detail), same lowercase text.
+    final supervisorCategory = ref
+        .watch(agentProvider)
+        .supervisorCategories[agent.id];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -726,6 +761,20 @@ class _AgentsTabState extends ConsumerState<AgentsTab> {
             color: CyberpunkColors.midGray,
           ),
         ),
+        // Supervisor element (refusal-supervisor 03/02 UI parity, mount
+        // bughunt C-5): the byte-parity status token, live-wired to the
+        // event-sourced category. Rendered only when an escalation
+        // carrying supervisor_category landed for THIS agent — a plain
+        // escalation keeps the existing render untouched (T1 gate).
+        if (supervisorCategory != null && supervisorCategory.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: SupervisorStatusWidget(
+              key: ValueKey('agent-supervisor-${agent.id}'),
+              payload: {'supervisor_category': supervisorCategory},
+              zoneId: 'supervisor-${agent.id.toLowerCase()}-$supervisorCategory',
+            ),
+          ),
         // acp executor detail line (phase 3 display parity with the
         // TUI detail view's "executor: <id> (acp)" line). Only rendered
         // when the employee roster carries a reference; lowercase.
