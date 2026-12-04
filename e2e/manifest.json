@@ -1,7 +1,7 @@
 {
   "version": 1,
   "generated": "2026-12-03",
-  "comment": "Maps repo path prefixes to e2e suites and lists the e2e scenario inventory. Consumed by scripts/e2e-affected.sh (path->suite mapping) and the pre-commit-e2e hook (coverage requirement). status: todo|implemented|deferred. diff: S|M|L. Coverage policy: every internal/ package maps to at least one suite. Thin smoke-only mappings (registry, resources, templates, preferences, pathutil, util, version, errcls, context, compress, sharedclient, shadow, gate, lint, debug, configui, integration, repomap, learning, selfimprove, agents, benchmark, bot, calendar, cluster, code, runtime, tui, placement) are deliberately thin coverage \u2014 behavioral suites welcome. stt/tts/browser/pty map to smoke only because no behavioral suite exists yet. Flutter surface (ui/flutter_ui/**) is covered Dart-side by the gui-flows suite (gui-terminal-01, gui-session-01, gui-quota-01, gui-stream-01, gui-stream-02) against a wire-shape stub: `cd ui/flutter_ui && flutter test test/e2e`. The ui/** path_map keys below make a Flutter change select that suite; scripts/e2e-affected.sh dispatches on suites[].runner to run the Dart command instead of go test (the pre-commit-e2e Go hook does not scan Dart files, so `make e2e-affected-area AREA=gui-flows` / CI's e2e-gui job is the gate). New-package census (pre-commit-e2e): every NEW internal/|pkg/|cmd/ package dir in a commit's staged ADDITIONS must match a path_map key (bidirectional slash-boundary prefix, trailing slashes stripped) or an 'exempt' entry mapping dir -> non-empty reason string; exempt entries are printed as residual risk on every hook run.",
+  "comment": "Maps repo path prefixes to e2e suites and lists the e2e scenario inventory. Consumed by scripts/e2e-affected.sh (path->suite mapping) and the pre-commit-e2e hook (coverage requirement). status: todo|implemented|deferred. diff: S|M|L. Coverage policy: every internal/ package maps to at least one suite. Thin smoke-only mappings (registry, resources, templates, preferences, pathutil, util, version, errcls, context, compress, sharedclient, shadow, gate, lint, debug, configui, integration, repomap, learning, selfimprove, agents, benchmark, bot, calendar, cluster, code, runtime, tui, placement) are deliberately thin coverage — behavioral suites welcome. stt/tts/browser/pty map to smoke only because no behavioral suite exists yet. Flutter surface (ui/flutter_ui/**) is covered Dart-side by the gui-flows suite (gui-terminal-01, gui-session-01, gui-quota-01, gui-stream-01, gui-stream-02) against a wire-shape stub: `cd ui/flutter_ui && flutter test test/e2e`. The ui/** path_map keys below make a Flutter change select that suite; scripts/e2e-affected.sh dispatches on suites[].runner to run the Dart command instead of go test (the pre-commit-e2e Go hook does not scan Dart files, so `make e2e-affected-area AREA=gui-flows` / CI's e2e-gui job is the gate). New-package census (pre-commit-e2e): every NEW internal/|pkg/|cmd/ package dir in a commit's staged ADDITIONS must match a path_map key (bidirectional slash-boundary prefix, trailing slashes stripped) or an 'exempt' entry mapping dir -> non-empty reason string; exempt entries are printed as residual risk on every hook run.",
   "path_map": {
     "e2e/suites/smoke": [
       "smoke"
@@ -1990,6 +1990,12 @@
         "refusal-supervisor-08 [S8] sanitize_retry end-to-end (A1/D3): partial_boundary + sanitize config => SanitizeModel call + re-dispatch to the target model (fallback and same variants), supervisor budget -1; sanitizer-declines variant => disclose suffix + Warn (C-RS1 sanitize fields, C-RS3)"
       ],
       "note": "ROOT e2e RED gate of the refusal-supervisor tree (leaf 04/00T): scenario table S1-S8 frozen in docs/plans/20261202-refusal-supervisor/04-e2e-suites/00T-gate-tests.md; 04/01 implements the suite (fake judge double on a loopback HTTP server, scratch daemon rig per e2e/suites/refusal/helpers_test.go, corpus fixtures verbatim from docs/research/refusal-judge-contract.md section 6). Selector for the bounded sweep: MEEPT_E2E_SUITES=refusal-supervisor go test -tags e2e -p 2 ./e2e/suites/refusal-supervisor/ (~10m declared gate exception). Status flips to implemented by 04/01 when the suite goes GREEN. S6 asserts the exact judge-call COUNT (==0), not merely absence of errors."
+    },
+    {
+      "name": "usability-gates",
+      "dir": "e2e/suites/usability-gates",
+      "status": "implemented",
+      "note": "20261121-interactive-usability gate suite (audit D-1): one scenario per leaf - completion-honesty (leaf 02), plan-visibility (leaf 03), planner-interview (leaf 04), degraded-signals (leaf 05)."
     }
   ],
   "scenarios": [
@@ -6928,7 +6934,7 @@
       "id": "sec-notify-01",
       "suite": "notification-bot",
       "diff": "S",
-      "title": "security_channel=\"\" (default) emits nothing: no bot event, no bus publish \u2014 byte-identical boot",
+      "title": "security_channel=\"\" (default) emits nothing: no bot event, no bus publish — byte-identical boot",
       "paths": [
         "internal/services/security_notify.go",
         "config/meept.json5"
@@ -7153,7 +7159,7 @@
       "id": "mcp-update-check-02",
       "suite": "notification-bot",
       "diff": "S",
-      "title": "[issue #167] check_mcp_updates=false disables the version checker entirely \u2014 zero registry requests, no notification",
+      "title": "[issue #167] check_mcp_updates=false disables the version checker entirely — zero registry requests, no notification",
       "paths": [
         "internal/tools/mcp/version_check.go",
         "config/meept.json5",
@@ -7435,6 +7441,50 @@
       "paths": [
         "internal/agent/",
         "e2e/suites/refusal-supervisor"
+      ]
+    },
+    {
+      "id": "usability-gates-01",
+      "suite": "usability-gates",
+      "diff": "M",
+      "title": "completion-honesty (leaf 02): a file-deliverable chat turn whose completion claims file effects with zero tool executions terminalizes FAILED with the user-language honest failure, never a machine dump",
+      "paths": [
+        "internal/agent/loop.go",
+        "internal/agent/handler.go"
+      ]
+    },
+    {
+      "id": "usability-gates-02",
+      "suite": "usability-gates",
+      "diff": "M",
+      "title": "plan-visibility (leaf 03): a plan that fails mid-execution publishes plan.failed {plan_id, session_id, reason, title} scoped to the creating session (failPlan, C6 critical) - the failure is never silent",
+      "paths": [
+        "internal/plan/manager.go",
+        "internal/tui/models/chat.go",
+        "internal/tui/app.go"
+      ]
+    },
+    {
+      "id": "usability-gates-03",
+      "suite": "usability-gates",
+      "diff": "L",
+      "title": "planner-interview (leaf 04): spec_plan interview questions surface on turn.terminal (interview_pause) and in session_messages with the planner_interview metadata key; the next submit round-trips into the parked planner (interview_answer, resume through the approval gate), duplicate answers refused",
+      "paths": [
+        "internal/agent/planner_interview.go",
+        "internal/agent/strategic.go",
+        "internal/agent/handler.go",
+        "internal/daemon/components.go"
+      ]
+    },
+    {
+      "id": "usability-gates-04",
+      "suite": "usability-gates",
+      "diff": "M",
+      "title": "degraded-signals (leaf 05): a heuristic_fallback-routed reply carries [routed by keyword fallback - classification degraded]; an empty-plan quickplan completion card carries [planning degraded: single direct step] plus the persisted plan_quality marker",
+      "paths": [
+        "internal/agent/degraded_signals.go",
+        "internal/agent/handler.go",
+        "internal/agent/strategic.go"
       ]
     }
   ]
