@@ -41,6 +41,12 @@
   // no global default; a per-agent AGENT.md refusal_model overrides this.
   "refusal_model": "",
 
+  // Global default refusal-supervisor judge model (opt-in lane; see
+  // refusal_supervisor in meept.json5). Empty = the classifier_model
+  // alias lane — the slot exists independently but defaults to the
+  // classifier; a per-agent AGENT.md supervisor_model overrides this.
+  "supervisor_model": "",
+
   // Dedicated decision model: Jev-style typed decision endpoint (fixed
   // labels, calibrated probabilities, no generated tokens). Empty =
   // decision-model features disabled (tier routing keeps legacy behavior,
