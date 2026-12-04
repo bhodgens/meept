@@ -112,6 +112,9 @@ Dispatch policy: per master.
 Root master Integration Test Plan commands are the acceptance set; the
 suite adds the manifest row so repo-level suite runners discover it.
 
+S9 (live-daemon flag-on) is required before branch 05 closes;
+in-process S1-S8 do not exercise the wiring.
+
 ## Test Gate
 
 Test leaf: 00T-gate-tests.md — dispatched in Phase 0 (scenario table
