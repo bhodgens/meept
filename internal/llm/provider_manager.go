@@ -146,6 +146,10 @@ type ProviderManager struct {
 	// (SetSessionAffinityConfig, session-affinity tree leaf 02). Nil =
 	// header off. Guarded by mu.
 	sessionAffinity *AffinityConfig
+	// akvConfig is the [llm.akv] mirror (context-engineering 06-03, C10)
+	// propagated onto OpenAI-compatible Client chatters at registration
+	// time (SetAKVConfig, mirroring SetSessionAffinityConfig).
+	akvConfig AKVConfig
 
 	// llmCallObserverFn is the llm-hop-tracing observer attached across
 	// the boot by the daemon (SetLLMCallObserver fan-out), so Anthropic/
@@ -461,6 +465,24 @@ func (pm *ProviderManager) SetSessionAffinityConfig(cfg *AffinityConfig) {
 		}
 		if c, ok := entry.Chatter.(*AnthropicClient); ok {
 			c.SetSessionAffinityConfig(cfg)
+		}
+	}
+}
+
+// SetAKVConfig propagates the resolved [llm.akv] config onto every
+// OpenAI-compatible Client chatter this manager owns (existing and future),
+// mirroring SetSessionAffinityConfig. Nil-receiver safe; zero value =
+// disabled (fields never constructed).
+func (pm *ProviderManager) SetAKVConfig(cfg AKVConfig) {
+	if pm == nil {
+		return
+	}
+	pm.mu.Lock()
+	defer pm.mu.Unlock()
+	pm.akvConfig = cfg
+	for _, entry := range pm.providers {
+		if c, ok := entry.Chatter.(*Client); ok {
+			c.SetAKVConfig(cfg)
 		}
 	}
 }
@@ -1949,6 +1971,13 @@ func (pm *ProviderManager) AddProvider(cfg *ModelConfig, priority int) {
 		}
 		if c, ok := entry.Chatter.(*AnthropicClient); ok {
 			c.SetSessionAffinityConfig(pm.sessionAffinity)
+		}
+	}
+	// AKV lane (context-engineering 06-03, C10): a provider added after
+	// boot inherits the [llm.akv] config (SetAKVConfig fan-out twin).
+	if pm.akvConfig.Enabled {
+		if c, ok := entry.Chatter.(*Client); ok {
+			c.SetAKVConfig(pm.akvConfig)
 		}
 	}
 	// llm-hop-tracing fan-out: a provider added after boot inherits the

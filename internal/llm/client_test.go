@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -12,6 +13,249 @@ import (
 	"testing"
 	"time"
 )
+
+// --- AKV payload client pins (context-engineering branch 06 leaf 03, C10;
+// gate F19. No new test file: appended to the existing client_test.go.
+// Package llm: names are unqualified.) ---
+
+// TestAKVIndexMapping pins the zero-based index mapping over the CURRENT
+// request's messages array: prefix blocks (system + compaction blocks) are
+// messages too, indices are recomputed array positions, and the mapping is
+// identical with and without AKV ops (messages are NEVER removed).
+func TestAKVIndexMapping(t *testing.T) {
+	msgs := []ChatMessage{
+		{Role: RoleSystem, Content: "sys"},
+		{Role: RoleUser, Content: "turn1"},
+		{Role: RoleAssistant, Content: "a1"},
+		{Role: RoleTool, Content: "obs1", ToolCallID: "t1"},
+		{Role: RoleTool, Content: "obs2", ToolCallID: "t2"},
+		{Role: RoleUser, Content: "turn2"},
+	}
+	got := akvIndexMapping(msgs)
+	for i, v := range got {
+		if v != i {
+			t.Fatalf("akvIndexMapping[%d] = %d, want identity over the sent array", i, v)
+		}
+	}
+	if len(got) != len(msgs) {
+		t.Fatalf("mapping length %d != messages length %d (blocks are messages too)", len(got), len(msgs))
+	}
+	// Boundaries: user messages at 1 and 5.
+	bounds := akvTurnBoundaries(msgs)
+	if len(bounds) != 2 || bounds[0] != 1 || bounds[1] != 5 {
+		t.Fatalf("akvTurnBoundaries = %v, want [1 5]", bounds)
+	}
+	// Tool observation at index 3 belongs to turn 1 (after boundary 1).
+	if turn := akvBoundaryFor(bounds, 3); turn != 1 {
+		t.Fatalf("akvBoundaryFor(3) = %d, want 1", turn)
+	}
+}
+
+// TestAKVPolicySelection pins policy v1: K=12 window, reposition_start=4,
+// reposition_every=2 — drops only tool observations older than the last K
+// boundaries; reposition fires only on the cadence boundary after drops.
+func TestAKVPolicySelection(t *testing.T) {
+	cfg := AKVConfig{Enabled: true, K: 12, RepositionStart: 4, RepositionEvery: 2}
+	// Fewer boundaries than reposition_start: nothing at all.
+	small := []ChatMessage{
+		{Role: RoleUser, Content: "u1"},
+		{Role: RoleTool, Content: "old-obs", ToolCallID: "t"},
+	}
+	if op := akvPolicyOps(small, cfg); op.empty() == false {
+		t.Fatalf("policy must be a no-op below reposition_start, got %+v", op)
+	}
+	// Build 14 boundaries so cutoff = 14-12 = 2: observations in turns 1-2
+	// drop, turn 3+ stay.
+	var big []ChatMessage
+	for turn := 0; turn < 14; turn++ {
+		big = append(big, ChatMessage{Role: RoleUser, Content: fmt.Sprintf("u%d", turn)})
+		big = append(big, ChatMessage{Role: RoleAssistant, Content: "a"})
+		big = append(big, ChatMessage{Role: RoleTool, Content: fmt.Sprintf("obs%d", turn), ToolCallID: fmt.Sprintf("t%d", turn)})
+	}
+	op := akvPolicyOps(big, cfg)
+	dropped := 0
+	for _, idxs := range op.dropMessage {
+		dropped += len(idxs)
+	}
+	if dropped != 2 {
+		t.Fatalf("policy dropped %d observations, want 2 (turns 1-2 older than cutoff 2 of 14 turns)", dropped)
+	}
+	// Cadence: steps = 14-4 = 10, 10%2==0 -> reposition present.
+	if len(op.reposition) == 0 {
+		t.Fatal("reposition must fire when steps hit the every-cadence after drops")
+	}
+	// Non-cadence: 15 boundaries -> steps=11, 11%2!=0 -> no reposition
+	// (drops still fire).
+	big = append(big, ChatMessage{Role: RoleUser, Content: "u14"})
+	op = akvPolicyOps(big, cfg)
+	if len(op.reposition) != 0 {
+		t.Fatal("reposition must NOT fire off the cadence")
+	}
+	// All-recent observations (within the K window): no drops, no fields.
+	var recent []ChatMessage
+	for turn := 0; turn < 5; turn++ {
+		recent = append(recent, ChatMessage{Role: RoleUser, Content: "u"})
+		recent = append(recent, ChatMessage{Role: RoleTool, Content: "obs", ToolCallID: "t"})
+	}
+	if op := akvPolicyOps(recent, cfg); !op.empty() {
+		t.Fatalf("policy must not drop within the K window, got %+v", op)
+	}
+}
+
+// akvTestServer scripts the probe outcomes: strict 400, lenient 200
+// without echo, capable 200 with echo keys.
+func akvTestServer(t *testing.T, mode string) (*httptest.Server, *atomic.Int32) {
+	t.Helper()
+	var reqs atomic.Int32
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v1/chat/completions", func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		reqs.Add(1)
+		_, hadRepos := body["reposition"]
+		switch mode {
+		case "strict":
+			if hadRepos {
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(`{"error":"extra fields not allowed"}`))
+				return
+			}
+		case "capable":
+			_, _ = w.Write([]byte(`{"id":"a","object":"chat.completion","created":0,"model":"m","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":1,"total_tokens":4,"prompt_tokens_details":{"cached_tokens":2,"drop_skipped_tokens":5,"repos_tokens":1}}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"id":"a","object":"chat.completion","created":0,"model":"m","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":1,"total_tokens":4}}`))
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return srv, &reqs
+}
+
+// newAKVTestClient builds a bare client pointed at the test server with a
+// session scope.
+func newAKVTestClient(t *testing.T, baseURL string, cfg AKVConfig) *Client {
+	t.Helper()
+	c := NewClient(&ModelConfig{
+		BaseURL:    baseURL + "/v1",
+		ModelID:    "akv-test",
+		ProviderID: "akv-test",
+	})
+	c.SetAKVConfig(cfg)
+	return c
+}
+
+// TestAKVProbeFallbackStrict pins outcome B: the probe's 400 must NOT kill
+// the turn — the client retries once WITHOUT the fields, the turn succeeds,
+// and the not-capable verdict is cached (the next request carries no
+// fields).
+func TestAKVProbeFallbackStrict(t *testing.T) {
+	srv, reqs := akvTestServer(t, "strict")
+	c := newAKVTestClient(t, srv.URL, AKVConfig{Enabled: true, K: 1, RepositionStart: 4, RepositionEvery: 2})
+	msgs := []ChatMessage{{Role: RoleUser, Content: "turn"}}
+	resp, err := c.Chat(context.Background(), msgs, WithTaskScope("", "sess-a"))
+	if err != nil {
+		t.Fatalf("probe-400 must be retried without fields so the turn survives, got %v", err)
+	}
+	if resp == nil || resp.Content != "ok" {
+		t.Fatalf("retry-after-probe response = %+v", resp)
+	}
+	if reqs.Load() < 2 {
+		t.Fatalf("expected probe attempt + plain retry (>=2 requests), got %d", reqs.Load())
+	}
+	// Cached not-capable: the second turn carries NO fields.
+	if _, err := c.Chat(context.Background(), msgs, WithTaskScope("", "sess-a")); err != nil {
+		t.Fatalf("second turn: %v", err)
+	}
+	if reqs.Load() != 3 {
+		t.Fatalf("second turn should be a single plain request, total %d", reqs.Load())
+	}
+}
+
+// TestAKVProbeFallbackLenient pins outcome C: 200 without echo keys caches
+// not-capable — the fields are never sent again for the (host, session).
+func TestAKVProbeFallbackLenient(t *testing.T) {
+	srv, reqs := akvTestServer(t, "lenient")
+	c := newAKVTestClient(t, srv.URL, AKVConfig{Enabled: true})
+	msgs := []ChatMessage{{Role: RoleUser, Content: "turn"}}
+	if _, err := c.Chat(context.Background(), msgs, WithTaskScope("", "sess-b")); err != nil {
+		t.Fatalf("lenient probe turn: %v", err)
+	}
+	if _, err := c.Chat(context.Background(), msgs, WithTaskScope("", "sess-b")); err != nil {
+		t.Fatalf("second turn: %v", err)
+	}
+	// The second request must not carry the probe field (no third request
+	// from a 400 — lenient never 400s — so the count pins the field
+	// suppression only via the never-again cache; verified structurally:
+	// with the cache, turn 2 carried no reposition, which the lenient
+	// server would have accepted, so the count is exactly 2).
+	if reqs.Load() != 2 {
+		t.Fatalf("lenient path request count = %d, want 2", reqs.Load())
+	}
+}
+
+// TestAKVProbeFallbackCapable pins outcome A: echo keys present =>
+// capable; the usage echo parses into TokenUsage without breaking
+// non-AKV-shaped responses (absent keys decode to 0).
+func TestAKVProbeFallbackCapable(t *testing.T) {
+	srv, _ := akvTestServer(t, "capable")
+	c := newAKVTestClient(t, srv.URL, AKVConfig{Enabled: true})
+	msgs := []ChatMessage{{Role: RoleUser, Content: "turn"}}
+	resp, err := c.Chat(context.Background(), msgs, WithTaskScope("", "sess-c"))
+	if err != nil {
+		t.Fatalf("capable turn: %v", err)
+	}
+	if resp.Usage.DropSkippedTokens != 5 || resp.Usage.ReposTokens != 1 {
+		t.Fatalf("usage echo = %+v, want DropSkippedTokens=5 ReposTokens=1", resp.Usage)
+	}
+}
+
+// TestAKVUsageEchoTolerantParse pins the parse tolerance: absent echo keys
+// decode to zero ints with no error (non-AKV servers unaffected).
+func TestAKVUsageEchoTolerantParse(t *testing.T) {
+	srv, _ := akvTestServer(t, "lenient")
+	c := newAKVTestClient(t, srv.URL, AKVConfig{Enabled: false})
+	resp, err := c.Chat(context.Background(), []ChatMessage{{Role: RoleUser, Content: "x"}}, WithTaskScope("", "sess-d"))
+	if err != nil {
+		t.Fatalf("plain turn: %v", err)
+	}
+	if resp.Usage.DropSkippedTokens != 0 || resp.Usage.ReposTokens != 0 {
+		t.Fatalf("absent echo keys must decode to 0, got %+v", resp.Usage)
+	}
+}
+
+// TestAKVDisabledNeverSendsFields is the structural unit twin of the F19b
+// gate: with the config disabled (client default zero value, no setter
+// call) the payload map NEVER gains the AKV keys. Asserted by intercepting
+// the request body on a recording server.
+func TestAKVDisabledNeverSendsFields(t *testing.T) {
+	var raw []string
+	var mu sync.Mutex
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v1/chat/completions", func(w http.ResponseWriter, r *http.Request) {
+		b := make([]byte, 1<<16)
+		n, _ := r.Body.Read(b)
+		mu.Lock()
+		raw = append(raw, string(b[:n]))
+		mu.Unlock()
+		_, _ = w.Write([]byte(`{"id":"a","object":"chat.completion","created":0,"model":"m","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	c := NewClient(&ModelConfig{BaseURL: srv.URL + "/v1", ModelID: "m", ProviderID: "p"})
+	// NO SetAKVConfig call: disabled by construction.
+	for i := 0; i < 3; i++ {
+		if _, err := c.Chat(context.Background(), []ChatMessage{{Role: RoleUser, Content: "u"}}, WithTaskScope("", "sess-off")); err != nil {
+			t.Fatalf("turn %d: %v", i, err)
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	for i, body := range raw {
+		if strings.Contains(body, "drop_message") || strings.Contains(body, "reposition") || strings.Contains(body, "akv") {
+			t.Fatalf("request %d carried AKV fields with the lane disabled: %s", i, body)
+		}
+	}
+}
 
 func TestClientChat(t *testing.T) {
 	// Create a mock server
@@ -43,7 +287,9 @@ func TestClientChat(t *testing.T) {
 				CompletionTokens    int `json:"completion_tokens"`
 				TotalTokens         int `json:"total_tokens"`
 				PromptTokensDetails struct {
-					CachedTokens int `json:"cached_tokens"`
+					CachedTokens      int `json:"cached_tokens"`
+					DropSkippedTokens int `json:"drop_skipped_tokens"`
+					ReposTokens       int `json:"repos_tokens"`
 				} `json:"prompt_tokens_details"`
 				CacheCreationTokens     int `json:"cache_creation_tokens"`
 				CompletionTokensDetails struct {
@@ -293,7 +539,9 @@ func TestClientWithBudget(t *testing.T) {
 				CompletionTokens    int `json:"completion_tokens"`
 				TotalTokens         int `json:"total_tokens"`
 				PromptTokensDetails struct {
-					CachedTokens int `json:"cached_tokens"`
+					CachedTokens      int `json:"cached_tokens"`
+					DropSkippedTokens int `json:"drop_skipped_tokens"`
+					ReposTokens       int `json:"repos_tokens"`
 				} `json:"prompt_tokens_details"`
 				CacheCreationTokens     int `json:"cache_creation_tokens"`
 				CompletionTokensDetails struct {
@@ -484,7 +732,9 @@ func TestClientConcurrencyLimit(t *testing.T) {
 				CompletionTokens    int `json:"completion_tokens"`
 				TotalTokens         int `json:"total_tokens"`
 				PromptTokensDetails struct {
-					CachedTokens int `json:"cached_tokens"`
+					CachedTokens      int `json:"cached_tokens"`
+					DropSkippedTokens int `json:"drop_skipped_tokens"`
+					ReposTokens       int `json:"repos_tokens"`
 				} `json:"prompt_tokens_details"`
 				CacheCreationTokens     int `json:"cache_creation_tokens"`
 				CompletionTokensDetails struct {

@@ -1388,6 +1388,13 @@ type LLMConfig struct {
 	Tiers   TierPolicyConfig       `json:"tiers"             toml:"tiers"`
 	Metrics LLMMetricsConfig       `json:"metrics"           toml:"metrics"`
 	Cache   LLMSimpleFeatureConfig `json:"cache"             toml:"cache"`
+	// KVRewind configures llama.cpp KV slot rewind (context-engineering
+	// branch 06, C9). Default OFF: the disabled path makes zero HTTP calls.
+	KVRewind LLMKVRewindConfig `json:"kv_rewind" toml:"kv_rewind"`
+	// AKV configures the AKV drop_message/reposition payload client
+	// (context-engineering branch 06, C10). Default OFF: the fields are
+	// never constructed; capability is probed per (host, session) when on.
+	AKV LLMAKVConfig `json:"akv" toml:"akv"`
 }
 
 // SessionAffinityConfig configures per-session affinity headers sent on
@@ -1602,6 +1609,40 @@ type LLMContextFirewallConfig struct {
 	// Valid values: "drop" (keep system + last N), "summarize" (legacy partial),
 	// "restart" (summarize full conversation, fresh context). Default: "restart".
 	OverflowStrategy string `json:"overflow_strategy" toml:"overflow_strategy"`
+}
+
+// LLMKVRewindConfig configures KV slot rewind (context-engineering branch
+// 06 leaf 01, C9). JSON5 key: llm.kv_rewind. Default OFF (opt-in per
+// docs/agents/opt-in-defaults.md): disabled => RewindAndWarm makes ZERO
+// HTTP calls.
+type LLMKVRewindConfig struct {
+	// Enabled turns the erase+rewarm composition on for llama-tier
+	// endpoints. Default false.
+	Enabled bool `json:"enabled"    toml:"enabled"`
+	// VerifyVia names the verification telemetry. "ttft" (the only value
+	// today): the e2e gate asserts via metrics.db AvgTTFTMs deltas;
+	// RewindAndWarm itself never computes metrics.
+	VerifyVia string `json:"verify_via" toml:"verify_via"`
+}
+
+// LLMAKVConfig configures the AKV payload client (context-engineering
+// branch 06 leaf 03, C10). JSON5 key: llm.akv. Default OFF: with enabled
+// false the drop_message/reposition fields are NEVER constructed on any
+// request. Requires an AKV-patched SGLang server (meept never installs
+// server software); a capability probe gates the fields per (host,
+// session).
+type LLMAKVConfig struct {
+	// Enabled turns the AKV lane on. Default false.
+	Enabled bool `json:"enabled" toml:"enabled"`
+	// K is the observation-drop window: only tool-role observations older
+	// than the last K sent-turn boundaries are eligible. Default 12.
+	K int `json:"k" toml:"k"`
+	// RepositionStart is the first sent-turn boundary (inclusive, 0-based
+	// turn counter) after which repositions may fire. Default 4.
+	RepositionStart int `json:"reposition_start" toml:"reposition_start"`
+	// RepositionEvery is the reposition cadence in turn boundaries past
+	// RepositionStart (every Nth boundary). Default 2.
+	RepositionEvery int `json:"reposition_every" toml:"reposition_every"`
 }
 
 // QuotaRetryConfig configures quota-reset resilience: detection of provider
@@ -4711,6 +4752,24 @@ func DefaultConfig() *Config {
 				AnthropicHeader: "session_id",
 				IdleRelease:     DefaultSessionAffinityIdleRelease,
 				TeardownTimeout: DefaultSessionAffinityTeardownTimeout,
+			},
+			KVRewind: LLMKVRewindConfig{
+				// Default OFF (context-engineering branch 06, C9):
+				// opt-in per docs/agents/opt-in-defaults.md; the
+				// disabled path makes ZERO HTTP calls.
+				Enabled:   false,
+				VerifyVia: "ttft",
+			},
+			AKV: LLMAKVConfig{
+				// Default OFF (context-engineering branch 06, C10):
+				// drop_message/reposition are never constructed; when
+				// enabled the capability probe gates the fields per
+				// (host, session). K/reposition defaults are the AKV
+				// README canonical values.
+				Enabled:         false,
+				K:               12,
+				RepositionStart: 4,
+				RepositionEvery: 2,
 			},
 			Tiers: TierPolicyConfig{
 				// Default OFF (llm-serving-tiers leaf 01, Contract C1):

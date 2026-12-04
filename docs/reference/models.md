@@ -107,6 +107,7 @@ Each model entry supports these fields:
 | `timeout` | int | 0 | Per-request HTTP timeout in seconds (0 = use `default_timeout`) |
 | `tool_constraint` | string | "" | Grammar constraint mode: `"llamacpp"`, `"vllm"`, `"json_schema"` |
 | `schema_mode` | string | "" | Tool schema mode: `"full"` or `"indexed"` |
+| `obsdrop` | object | — | ObsDrop vLLM plugin contract profile: `{"enabled": false, "k": 8}`. CONTRACT ONLY — declares the server-side plugin the OPERATOR runs (vLLM 0.27.1 + the ObsDrop plugin, `OBS_K` window, `--disable-cascade-attn`; plugin source: github.com/musacim/ObsDrop). Meept never installs server software. `k` must be in [1,64] when enabled (config-load validation); the value flows nowhere at runtime — the server owns the window. Tool results already carry stable role:"tool" message-level delimiters (the droppable unit). Verification is indirect via TTFT + cached_tokens telemetry. Nil/absent = zero behavior change |
 | `oauth_provider` | string | "" | OAuth provider for token-based auth |
 | `extra_headers` | map | — | Additional HTTP headers sent with every request. Value `"${session_id}"` is substituted with the current turn's session ID at request time; empty values are omitted. Model-level entries merge over provider-level `options.extra_headers` per key |
 | `default_reasoning` | object | — | Thinking/reasoning config (see below) |

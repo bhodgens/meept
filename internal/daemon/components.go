@@ -1461,6 +1461,17 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 			IdleRelease:     sa.IdleRelease,
 			TeardownTimeout: sa.TeardownTimeout,
 		})
+		// AKV payload client (context-engineering 06-03, C10): map
+		// [llm.akv] onto the client-level setter (SetSessionAffinityConfig
+		// pattern). Zero value = disabled — the drop/reposition fields are
+		// never constructed; capability is probed per (host, session) when
+		// enabled.
+		c.LLMClient.SetAKVConfig(llm.AKVConfig{
+			Enabled:         cfg.LLM.AKV.Enabled,
+			K:               cfg.LLM.AKV.K,
+			RepositionStart: cfg.LLM.AKV.RepositionStart,
+			RepositionEvery: cfg.LLM.AKV.RepositionEvery,
+		})
 		if fp.Pacing.Enabled {
 			llmMetricsStore, mErr := llm.NewMetricsStoreForPacing(filepath.Join(cfg.Daemon.DataDir, "llm_metrics.db"))
 			if mErr != nil {
@@ -2070,6 +2081,15 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 				AnthropicHeader: cfg.LLM.SessionAffinity.AnthropicHeader,
 				IdleRelease:     cfg.LLM.SessionAffinity.IdleRelease,
 				TeardownTimeout: cfg.LLM.SessionAffinity.TeardownTimeout,
+			})
+			// AKV payload client (context-engineering 06-03, C10): the PM
+			// propagates [llm.akv] onto every OpenAI-compatible chatter
+			// (existing and future), mirroring the affinity propagation.
+			pm.SetAKVConfig(llm.AKVConfig{
+				Enabled:         cfg.LLM.AKV.Enabled,
+				K:               cfg.LLM.AKV.K,
+				RepositionStart: cfg.LLM.AKV.RepositionStart,
+				RepositionEvery: cfg.LLM.AKV.RepositionEvery,
 			})
 			// Session-endpoint preference (session-affinity tree leaf 04,
 			// master Contract 4): the resolver owns the sticky map; the PM
@@ -3959,6 +3979,44 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 			logger,
 		)
 		c.ProgressiveProducer = WireProgressiveCompactor(msgBus, c.SessionStore, pc, logger)
+		// KV rewind (context-engineering 06-01, C9): each completed block
+		// erases the session's llama-tier slot and rewarms the NEW prefix
+		// through the warm lane. Opt-in ([llm.kv_rewind].enabled, default
+		// false): the disabled path makes ZERO HTTP calls. Best-effort by
+		// contract — a rewind failure never fails the publish path. The
+		// hook resolves the session's sticky endpoint (llama-tier) via the
+		// resolver snapshot; a session with no endpoint (or a cloud one)
+		// rewinds nothing.
+		if cfg.LLM.KVRewind.Enabled && c.ContainerManager != nil {
+			c.ContainerManager.SetKVRewindConfig(&llm.KVRewindConfig{
+				Enabled:   cfg.LLM.KVRewind.Enabled,
+				VerifyVia: cfg.LLM.KVRewind.VerifyVia,
+			})
+			resolver := c.LLMResolver
+			c.ContainerManager.SetOnRewind(func(endpointKey string, err error) {
+				if err != nil {
+					logger.Warn("kv_rewind: failed", "endpoint_key", endpointKey, "error", err)
+					return
+				}
+				logger.Info("kv_rewind: slot erased + prefix rewarm planted",
+					"endpoint_key", endpointKey, "verify_via", cfg.LLM.KVRewind.VerifyVia)
+			})
+			pc.SetRewindSink(func(sessionID string, prefix []llm.ChatMessage) {
+				// Resolve the session's endpoint from the resolver's sticky
+				// snapshot (read-only — never perturbs rotation state).
+				if resolver == nil {
+					return
+				}
+				endpoints := resolver.SessionEndpoints()
+				endpointKey := endpoints[sessionID]
+				if endpointKey == "" {
+					return
+				}
+				if rErr := c.ContainerManager.RewindAndWarm(context.Background(), endpointKey, prefix); rErr != nil {
+					logger.Warn("kv rewind failed on block publish", "endpoint_key", endpointKey, "error", rErr)
+				}
+			})
+		}
 		// Firewall demotion (context-engineering 04-03 T4): every loop
 		// carrying the lane demotes its utilization-driven inline Compact
 		// trigger — the progressive lane owns the compaction decision.

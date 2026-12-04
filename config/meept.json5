@@ -122,6 +122,24 @@
       "summary_level_threshold": 500,   // Token threshold to trigger re-summarization
       "overflow_strategy": "restart",   // "drop" | "summarize" | "restart" (default: "restart")
     },
+    // KV rewind (context-engineering branch 06, C9) - opt-in: erase the
+    // session's llama.cpp slot on a prefix publish and re-warm the new
+    // prefix. Default OFF: the disabled path makes ZERO HTTP calls.
+    // "kv_rewind": {
+    //   "enabled": false,
+    //   "verify_via": "ttft",   // verification telemetry (AvgTTFTMs deltas)
+    // },
+    // AKV payload client (context-engineering branch 06, C10) - opt-in:
+    // optional drop_message/reposition payload fields for an AKV-patched
+    // SGLang server (meept never installs it). Default OFF: fields are
+    // never constructed; a per-(host, session) capability probe gates the
+    // fields when enabled (strict 400 => retried once without them).
+    // "akv": {
+    //   "enabled": false,
+    //   "k": 12,                 // drop window in sent-turn boundaries
+    //   "reposition_start": 4,
+    //   "reposition_every": 2,
+    // },
     // Quota reset resilience - detect provider usage windows, block affected
     // credentials, keep agent tasks moving via rotation or deferral.
     // Default posture: retry even on billing-shaped errors.

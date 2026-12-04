@@ -114,6 +114,33 @@ func (p *ProgressiveCompactor) SetBlockSink(sink func(BlockPersist) error) {
 	p.blockSink = sink
 }
 
+// SetRewindSink wires the KV-rewind sink (context-engineering 06-01, C9):
+// the daemon installs a closure that erases the session's llama-tier slot
+// and rewarms the published prefix. The sink receives the SESSION id and
+// the summarized PREFIX (the compaction summary text wrapped as one
+// system-role message — the new cache root after the block lands). Nil-safe
+// (SetRewindSink(nil) disables); invoked OUTSIDE the compactor lock; a
+// rewind is best-effort and never fails the publish path. The daemon wires
+// this only when [llm.kv_rewind].enabled, so the default is zero behavior.
+func (p *ProgressiveCompactor) SetRewindSink(sink func(sessionID string, prefix []ChatMessage)) {
+	if p == nil {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.rewindSink = sink
+}
+
+// fireRewind invokes the rewind sink (if any) outside the lock.
+func (p *ProgressiveCompactor) fireRewind(sessionID string, prefix []ChatMessage) {
+	p.mu.Lock()
+	sink := p.rewindSink
+	p.mu.Unlock()
+	if sink != nil {
+		sink(sessionID, prefix)
+	}
+}
+
 // ProgressiveCompactor runs at most MaxInflight (C6: 1) background
 // summarize jobs. StartSegment replace-discards: a new snapshot while a
 // job is in flight marks that job's result stale BEFORE it lands, then
@@ -139,6 +166,10 @@ type ProgressiveCompactor struct {
 	collecting bool
 	// blockSink is the persistence seam (04-04): nil = in-memory only.
 	blockSink func(BlockPersist) error
+	// rewindSink is the KV-rewind sink (context-engineering 06-01, C9).
+	// Nil (unwired) = no rewind; the daemon wires it only when
+	// [llm.kv_rewind].enabled. Invoked outside the lock.
+	rewindSink func(sessionID string, prefix []ChatMessage)
 }
 
 // SegmentStore is the read surface the compactor needs from session.Store:
@@ -266,6 +297,16 @@ func (p *ProgressiveCompactor) run(snap SegmentSnapshot, gen int64) {
 				"session_id", snap.SessionID, "error", err)
 		}
 	}
+
+	// KV rewind (context-engineering 06-01, C9): the prefix publish is the
+	// rewind trigger — the slot cache for everything before the block is
+	// stale by construction, so erase+rewarm the NEW prefix (the summary
+	// as the new cache root). Best-effort, background-only; nil sink (the
+	// [llm.kv_rewind] disabled default) = one nil compare, no-op.
+	p.fireRewind(snap.SessionID, []ChatMessage{{
+		Role:    RoleSystem,
+		Content: summary,
+	}})
 }
 
 // summarize serializes the segment and runs the compactor-shaped summary

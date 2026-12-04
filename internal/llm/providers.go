@@ -158,10 +158,30 @@ type ModelDef struct {
 	// model. Empty inherits the provider setting. See
 	// ProviderOptionsConfig.ToolChoice.
 	ToolChoice string `json:"tool_choice,omitempty"`
+	// ObsDrop declares the ObsDrop vLLM plugin contract for this model
+	// (context-engineering branch 06 leaf 02, M6). CONTRACT/DOCS ONLY:
+	// the profile declares the SERVER-side plugin the OPERATOR runs
+	// (vLLM 0.27.1 + the ObsDrop plugin, OBS_K window,
+	// --disable-cascade-attn) — meept never installs server software and
+	// never interacts with the plugin over the wire. The K value flows
+	// NOWHERE: the server owns the window; it exists so meept can compute
+	// consistent observation counts for FUTURE marker alignment. Tool
+	// results already carry stable role:"tool" message-level delimiters
+	// (the droppable unit), so no payload changes are needed. Nil (the
+	// default) = zero behavior change (flag-off pin F18). Validation:
+	// when enabled, K must be in [1,64].
+	ObsDrop *ObsDropProfile `json:"obsdrop,omitempty"`
 	// ExtraHeaders overrides/extends the provider-level extra HTTP headers
 	// for this model (merged per key over the provider map). See
 	// ProviderOptionsConfig.ExtraHeaders for the "${session_id}" sentinel.
 	ExtraHeaders map[string]string `json:"extra_headers,omitempty"`
+}
+
+// ObsDropProfile is the per-model ObsDrop runtime profile (branch 06 leaf
+// 02). See ModelDef.ObsDrop for the contract framing.
+type ObsDropProfile struct {
+	Enabled bool
+	K       int
 }
 
 // ProvidersConfig represents the full models.json5 configuration.
@@ -763,6 +783,24 @@ func modelConfigFrom(providerID, mapKey string, provider ProviderConfig, modelDe
 	// per-agent frontmatter > global [agent.tools] tool_exposure > default),
 	// so resolution stays the engine's call — no validation or warn here.
 	toolExposure := modelDef.ToolExposure
+	// ObsDrop profile (branch 06 leaf 02, M6): validate K bounds at the
+	// CONFIG-LOAD resolve site (surfaced as one boot Warn, the profile is
+	// then ignored — a bad K must never panic at request time). Nil
+	// profile maps through as nil (flag-off, byte-identical).
+	var obsDrop *ObsDropProfile
+	if modelDef.ObsDrop != nil {
+		if !modelDef.ObsDrop.Enabled {
+			obsDrop = nil
+		} else if modelDef.ObsDrop.K < 1 || modelDef.ObsDrop.K > 64 {
+			slog.Warn("providers: ignoring invalid obsdrop profile",
+				"provider", providerID, "model", mapKey,
+				"k", modelDef.ObsDrop.K,
+				"reason", "k must be in [1,64] when enabled")
+			obsDrop = nil
+		} else {
+			obsDrop = &ObsDropProfile{Enabled: true, K: modelDef.ObsDrop.K}
+		}
+	}
 	name := modelDef.Name
 	if name == "" {
 		name = mapKey
@@ -819,5 +857,6 @@ func modelConfigFrom(providerID, mapKey string, provider ProviderConfig, modelDe
 		ImageApp:         modelDef.ImageApp,
 		VideoApp:         modelDef.VideoApp,
 		OAuthProvider:    modelDef.OAuthProvider,
+		ObsDrop:          obsDrop,
 	}
 }
