@@ -65,7 +65,10 @@ class _SessionsDetailPaneState extends ConsumerState<SessionsDetailPane> {
       });
       // The trace panel is per-session too: drop the stale rows so the
       // previously-selected session's routing evidence never leaks into
-      // the new session's pane.
+      // the new session's pane. The C-3 generation guard in _loadTrace
+      // discards the in-flight fetch's result when it resolves (the
+      // captured id no longer matches), so the old session's response
+      // cannot repopulate this reset pane.
       setState(() {
         _traceRows = null;
         _traceError = null;
@@ -101,6 +104,11 @@ class _SessionsDetailPaneState extends ConsumerState<SessionsDetailPane> {
     }
   }
 
+  /// The pane's CURRENT session id (both widget sources, same precedence
+  /// the fetch path uses). The C-3 guard compares captured fetch ids
+  /// against this.
+  String get _currentSessionId => widget.sessionId ?? widget.session.id;
+
   void _toggleTrace() {
     setState(() => _traceExpanded = !_traceExpanded);
     if (_traceExpanded && _traceRows == null && !_traceLoading) {
@@ -112,8 +120,16 @@ class _SessionsDetailPaneState extends ConsumerState<SessionsDetailPane> {
   /// chat bubble's "why this route" popover uses
   /// (GET /api/v1/sessions/{id}/dispatch-trace). Failures render an
   /// inline error row - the pane never invents routing evidence.
+  ///
+  /// C-3 guard: the session id is captured at await entry; after the
+  /// await, both apply paths discard the result when the captured id no
+  /// longer matches the pane's current session (a fetch for session A
+  /// resolving after a switch to session B must leave B's pane empty).
+  /// The loading flag is cleared on the discard path too: the switch
+  /// reset already set it false, but a same-session refetch racing a
+  /// reset must not leave a stuck spinner.
   Future<void> _loadTrace() async {
-    final sessionId = widget.sessionId ?? widget.session.id;
+    final sessionId = _currentSessionId;
     setState(() {
       _traceLoading = true;
       _traceError = null;
@@ -123,13 +139,13 @@ class _SessionsDetailPaneState extends ConsumerState<SessionsDetailPane> {
       final raw = await client.getDispatchTrace(sessionId);
       final entries = (raw['entries'] as List?)?.whereType<Map>() ?? const [];
       final rows = entries.map((e) => Map<String, dynamic>.from(e)).toList();
-      if (!mounted) return;
+      if (!mounted || sessionId != _currentSessionId) return;
       setState(() {
         _traceLoading = false;
         _traceRows = rows;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || sessionId != _currentSessionId) return;
       setState(() {
         _traceLoading = false;
         _traceError = e.toString();
