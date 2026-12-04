@@ -10854,11 +10854,17 @@ func (l *AgentLoop) LastStablePrefixHash() string {
 // per assembly; the value is the section body's byte length.
 const PromptSectionBytesMetric = "agent.prompt_section.bytes"
 
-// recordPromptSections emits the per-section size telemetry for one
+// recordPromptSections emits the per-section composition telemetry for one
 // assembly (issue #193, docs/workflows/context-firewall.md observability).
-// Dark unless a recorder is wired or debug logging is enabled; a recorder
-// failure can never fail a turn, so Record errors are swallowed inside
-// metrics.Store already.
+// Best-effort: a metrics failure never fails the turn (Record errors are
+// swallowed inside metrics.Store), and the emission never aborts — a
+// panic in the recorder path is recovered so assembly still returns its
+// prompt. Dark unless a recorder is wired or debug logging is enabled.
+// Aggregate read surface: metrics.Store.QueryPromptSectionComposition
+// (per-section avg/max bytes over a window, chars/4 token estimate per
+// the contextalloc margin); the daemon RPC server is the natural wiring
+// seam (same posture as RegisterDispatchHandlers), left unwired until the
+// #193 rewiring decision needs it.
 func (l *AgentLoop) recordPromptSections(builder *PromptBuilder) {
 	l.mu.RLock()
 	recorder := l.promptSectionRecorder
@@ -10867,6 +10873,16 @@ func (l *AgentLoop) recordPromptSections(builder *PromptBuilder) {
 	if recorder == nil && !debug {
 		return
 	}
+	defer func() {
+		// Best-effort emission: a panic in a wired recorder (or in the
+		// tag/section handling) must never fail the turn. The prompt is
+		// already assembled by the time this runs, so recovering here
+		// simply drops the telemetry datapoint.
+		if r := recover(); r != nil {
+			l.logger.Debug("prompt section telemetry recorder panicked",
+				"panic", r)
+		}
+	}()
 	sections := builder.classifySections()
 	if recorder == nil {
 		// Debug lane only: carry turn + section + bytes so the ambient
