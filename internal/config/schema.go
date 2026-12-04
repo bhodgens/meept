@@ -134,6 +134,11 @@ type Config struct {
 	Ledger              LedgerConfig              `json:"ledger"               toml:"ledger"`
 	Parking             ParkingConfig             `json:"parking"              toml:"parking"`
 	Awareness           AwarenessConfig           `json:"awareness"            toml:"awareness"`
+	// RefusalSupervisor configures the opt-in refusal-supervisor judge
+	// lane (refusal-supervisor plan C-RS1, A1). Absent/zero block =
+	// feature off (byte-identical); defaults resolve through the
+	// RefusalSupervisorConfig Resolved* methods (config.go).
+	RefusalSupervisor RefusalSupervisorConfig `json:"refusal_supervisor,omitempty" toml:"refusal_supervisor,omitempty"`
 }
 
 // ParkingConfig groups parked-turn persistence options (tree
@@ -6947,6 +6952,70 @@ func ValidateVoiceOmni(v *VoiceConfig) error {
 		if !validRetention(e.VoiceAudioRetention) {
 			return fmt.Errorf("voice config: employee_leg[%d] voice_audio_retention %q is invalid (want on|off)", i, e.VoiceAudioRetention)
 		}
+	}
+	return nil
+}
+
+// supervisor action vocabulary (C-RS1/A1/D3): each action is
+// individually opt-in; sanitize_retry is partial_boundary-only (C-RS3)
+// and carries its own model requirement below.
+var validSupervisorActions = map[string]bool{
+	"disclose":       true,
+	"one_hop":        true,
+	"surface":        true,
+	"sanitize_retry": true,
+}
+
+// NormalizeRefusalSupervisorDefaults clamps non-positive supervisor
+// knobs at the load boundary (refusal-supervisor leaf 01/01 Notes: a
+// knob typo is a default, never a config error — the
+// NormalizeVoiceOmniDefaults clamp posture). Only meaningful when
+// Enabled; the zero-value block stays untouched (flag-off inertness).
+// Enum validation is a load ERROR — see ValidateRefusalSupervisor.
+func NormalizeRefusalSupervisorDefaults(r *RefusalSupervisorConfig) {
+	if !r.Enabled {
+		return
+	}
+	if r.TimeoutMs <= 0 {
+		r.TimeoutMs = DefaultSupervisorTimeoutMs
+	}
+	if r.RetryBudget <= 0 {
+		r.RetryBudget = DefaultSupervisorRetryBudget
+	}
+}
+
+// ValidateRefusalSupervisor rejects invalid refusal_supervisor values
+// at the load boundary (C-RS1/A1: an unknown value errors the load
+// rather than silently mis-routing a live judge call — the
+// ValidateVoiceOmni enum posture). Every error names the offending
+// field so the operator can fix the exact key.
+func ValidateRefusalSupervisor(r *RefusalSupervisorConfig) error {
+	if !r.Enabled {
+		// Flag-off inertness: nothing to validate (and nothing to
+		// normalize) — the zero-value block must load byte-identically.
+		return nil
+	}
+	for _, a := range r.Actions {
+		if !validSupervisorActions[a] {
+			return fmt.Errorf("refusal_supervisor.actions: unknown action %q (want disclose|one_hop|surface|sanitize_retry)", a)
+		}
+	}
+	// An enabled block with an empty Actions list is legal: it resolves
+	// to the ["disclose"] default through ResolvedActions (the committed
+	// gate's sanitize_target / knob-normalization rows load exactly that
+	// shape). Only an explicitly UNKNOWN value errors.
+	hasSanitize := false
+	for _, a := range r.Actions {
+		if a == "sanitize_retry" {
+			hasSanitize = true
+			break
+		}
+	}
+	if hasSanitize && r.SanitizeModel == "" {
+		return fmt.Errorf("refusal_supervisor.sanitize_model: required when actions includes sanitize_retry (A1/D3: the sanitize model is its own definition — set it explicitly)")
+	}
+	if r.SanitizeTarget != "" && r.SanitizeTarget != "fallback" && r.SanitizeTarget != "same" {
+		return fmt.Errorf("refusal_supervisor.sanitize_target %q is invalid (want fallback|same)", r.SanitizeTarget)
 	}
 	return nil
 }

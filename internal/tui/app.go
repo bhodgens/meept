@@ -2287,6 +2287,29 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 						}
 					}
 				}
+			// Supervisor escalation element (refusal-supervisor 03/02 UI
+			// parity): agent.model_escalated rides the WS agent_progress
+			// lane; the element reads ONLY existing payload keys - the
+			// additive supervisor_category key (C-RS5) scopes it to
+			// supervisor-sourced escalations. A payload without the key
+			// (plain escalation) clears the element instead of adding
+			// render output, so the existing status render is untouched.
+			case "agent.model_escalated":
+				if a.agents == nil {
+					break // panel not constructed yet; never dereference nil
+				}
+				if payloadMap, ok := e.Payload.(map[string]any); ok {
+					agentID, _ := payloadMap["agent_id"].(string)
+					category, _ := payloadMap["supervisor_category"].(string)
+					reason, _ := payloadMap["reason"].(string)
+					if cmd := a.agents.Update(supervisorStateMsg{
+						agentID:  agentID,
+						category: strings.ToLower(strings.TrimSpace(category)),
+						reason:   reason,
+					}); cmd != nil {
+						cmds = append(cmds, cmd)
+					}
+				}
 			}
 		}
 		// C6 (01-safety/03): never-silent loss + reconnect surfacing.

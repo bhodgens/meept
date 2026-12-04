@@ -1306,6 +1306,10 @@ type AgentLoop struct {
 	// globalRefusalModel mirrors the global models.json5 refusal_model slot
 	// (SetGlobalRefusalModel at wiring time); spec.RefusalModel outranks it.
 	globalRefusalModel string
+	// globalSupervisorModel mirrors the global models.json5 supervisor_model
+	// slot (SetGlobalSupervisorModel at wiring time, branch 03 leaf 01);
+	// spec.SupervisorModel outranks it in supervisorRefForSpec.
+	globalSupervisorModel string
 	// refusalServingRef supplies the currently-serving "provider/model" ref
 	// for the one-hop comparison (default l.refusalServingModelRef).
 	refusalServingRef func() string
@@ -1330,6 +1334,20 @@ type AgentLoop struct {
 	// (clearRefusalFallbackServed, same lifecycle as the override pin).
 	// Guarded by l.mu.
 	refusalFallbackServedModel string
+	// supervisor is the refusal-supervisor judge lane's turn-scoped slot
+	// (refusal-supervisor plan branch 01 leaf 02): the armed C-RS1
+	// config, the injectable judge seam, and the stored verdict. The
+	// fresh-turn sweep clears the verdict beside clearRefusalFreshTurnState
+	// (loop.go). Guarded by l.mu. Zero-nil = feature OFF.
+	supervisor *supervisorState
+	// supervisorRetryBudgetSpent is the D1 supervisor judge-call budget
+	// spent THIS turn (branch 01 leaf 03): one judge call per turn by
+	// default (config.RefusalSupervisorConfig.ResolvedRetryBudget,
+	// per-agent AgentSpec.SupervisorRetryBudget override). Deliberately
+	// SEPARATE from refusalFallbackHops (A1/D1) — never the same counter.
+	// Reset by the fresh-turn sweep beside clearSupervisorVerdict.
+	// Guarded by l.mu.
+	supervisorRetryBudgetSpent int
 	// refusalFallbackHops is the PERSISTENT one-hop refusal budget
 	// (scopes-3 audit finding B): the number of refusal-fallback pins this
 	// loop has armed across ALL turn generations. Unlike the turn-scoped
@@ -4308,6 +4326,14 @@ func (l *AgentLoop) RunOnceWithParts(ctx context.Context, userMessage string, pa
 	// turn — clear the persistent override + staged config too, so the
 	// fresh turn serves the base model instead of the sticky fallback pin.
 	l.clearRefusalFreshTurnState()
+	// Refusal-supervisor leaf 02: the verdict slot is turn-scoped with the
+	// same lifecycle (00T T6) — one supervisor verdict per turn, gone on
+	// the next fresh entry; the completion hook (leaf 03) re-stores it.
+	l.clearSupervisorVerdict()
+	// Refusal-supervisor leaf 03 (D1): the judge-call budget is
+	// turn-scoped like the verdict slot — every fresh turn re-arms
+	// ResolvedRetryBudget (default 1). NEVER refusalFallbackHops.
+	l.clearSupervisorBudget()
 	// Persistent one-hop budget reset (scopes-3 audit finding B): ONLY a
 	// genuinely fresh turn resets the cross-generation hop counter. A
 	// park/resume re-entry (WithResumedTurn) skips this — clearRefusalFreshTurnState
@@ -4865,6 +4891,27 @@ func (l *AgentLoop) RunOnceWithParts(ctx context.Context, userMessage string, pa
 	// and the reply is byte-identical to before. The note rides AFTER the
 	// reply guard so a substituted fallback reply is disclosed too.
 	finalResponse += l.refusalFallbackDisclosure()
+	// Refusal-supervisor branch 01 leaf 03 (C-RS4 completion hook): the
+	// prefilter + budget + signal guards live in runSupervisorHook
+	// (supervisor_hook.go); it fail-opens on every guard miss and judge
+	// error — the reply ships byte-identical unless branch 02's policy
+	// engine (not this leaf) modifies it. Positioned AFTER the
+	// provider-signal refusal branch (whose retry path re-enters this
+	// seam, handleRefusal) and AFTER the refusal-fallback disclosure, so
+	// a signal-fired turn never double-judges.
+	finalResponse = l.runSupervisorHook(loopCtx, stripVoiceContextStamp(userMessage), finalResponse)
+	// STEP-SCOPE guard: the check judges a COMPLETED VERIFIED STEP, so
+	// it arms only on the step-job lane — the lane whose turn ctx
+	// carries the step-scoped trace "stp-<stepID>" (stepJobTraceContext,
+	// internal/daemon/components.go — the same channel
+	// emitAdversarialVerdict reads for its step binding). Interactive
+	// chat turns mint hex trace IDs (pkg/id.TraceID, never "stp-"
+	// prefixed) and skip the check: their reply path is already judged
+	// by the reply-judge seam above, and the committed branch-01 budget
+	// rows pin EXACTLY ONE judge call per plain turn (==1, not <=1).
+	if strings.HasPrefix(TraceIDFromContext(loopCtx), "stp-") {
+		finalResponse = l.runSupervisorResultCheck(loopCtx, stripVoiceContextStamp(userMessage), finalResponse)
+	}
 	// PII unmasking proxy restore lane (agent-boundary-hardening, pii leaf
 	// 02): restore [PII:<uuid>] swap tokens (and, gated, #XXXX# secret
 	// placeholders) BEFORE reply persistence: this point sits after the
@@ -11290,6 +11337,15 @@ func (l *AgentLoop) ConfigSnapshot() []LoopOption {
 		// slot lost). Mirrors the SetGlobalRefusalModel wiring call in
 		// components.go on the template itself.
 		WithGlobalRefusalModel(l.globalRefusalModel),
+
+		// --- Refusal-supervisor branch 03 leaf 01 (A1/D2): the global
+		// models.json5 supervisor_model slot must survive the clone the
+		// same way — without it a per-session loop had
+		// supervisorRefForSpec resolve "" on the global tier and silently
+		// fell through to the classifier lane even with the slot
+		// configured. Mirrors the SetGlobalSupervisorModel wiring call on
+		// the template itself.
+		WithGlobalSupervisorModel(l.globalSupervisorModel),
 
 		// --- Moment renderer (plan 20261110-situational leaf 01/02):
 		// per-session clones (chat manager + voice GetOrCreateWired) must

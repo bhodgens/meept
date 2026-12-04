@@ -169,6 +169,15 @@ func finalizeLoadedConfig(cfg *Config) (*Config, error) {
 		return nil, err
 	}
 
+	// Clamp + validate the refusal_supervisor block (refusal-supervisor
+	// leaf 01/01, C-RS1/A1). Load-boundary so every consumer sees final
+	// values; an unknown enum errors the load. Flag-off stays untouched
+	// (byte-identical inertness).
+	NormalizeRefusalSupervisorDefaults(&cfg.RefusalSupervisor)
+	if err := ValidateRefusalSupervisor(&cfg.RefusalSupervisor); err != nil {
+		return nil, err
+	}
+
 	// Normalize the evolver plan sink (empty -> user-scoped default,
 	// ~ expansion, relative rejection) at the load boundary so every
 	// consumer sees an absolute path (evolver plan-sink leaf 01).
@@ -600,7 +609,14 @@ type ModelsConfig struct {
 	// (provider/model ref or alias name; refusal-fallback tree 02).
 	// Empty = no global default; a per-agent spec refusal_model overrides
 	// this; both empty = refusal fallback disabled for that agent.
-	RefusalModel      string              `json:"refusal_model"`
+	RefusalModel string `json:"refusal_model"`
+	// SupervisorModel is the global default refusal-supervisor judge
+	// model (provider/model ref or alias name; refusal-supervisor plan
+	// C-RS1, A1/D2). Empty = the classifier_model alias lane — the slot
+	// EXISTS independently but defaults to the classifier. A per-agent
+	// spec supervisor_model overrides this; precedence:
+	// AgentSpec.SupervisorModel > this slot > classifier lane.
+	SupervisorModel   string              `json:"supervisor_model"`
 	DisabledProviders []string            `json:"disabled_providers"`
 	DefaultTimeout    int                 `json:"default_timeout"` // Default timeout in seconds
 	Providers         map[string]Provider `json:"providers"`
@@ -654,6 +670,91 @@ func (c LlamaSwapConfig) ResolvedBinaryPath() string {
 		return c.BinaryPath
 	}
 	return "llama-swap"
+}
+
+// RefusalSupervisorConfig is the refusal_supervisor block of meept.json5
+// (refusal-supervisor plan C-RS1, amended by A1 — owner rulings D1-D4).
+// All fields zero-valued when the block is absent; the zero struct IS
+// the disabled posture (flag-off = byte-identical loads and turns), and
+// defaults resolve through the Resolved* methods at use time
+// (LlamaSwapConfig precedent above).
+type RefusalSupervisorConfig struct {
+	// Enabled arms the supervisor judge lane. Default false; the feature
+	// is opt-in and inert-absent.
+	Enabled bool `json:"enabled"`
+	// Model is the judge model (provider/model ref or alias name).
+	// "" = the classifier_model alias lane (A1/D2: an independent slot
+	// exists but defaults to the classifier).
+	Model string `json:"model"`
+	// TimeoutMs bounds one judge call (fail-open budget; a timeout
+	// degrades to not-refusal, never stalls a turn). Default 1500.
+	TimeoutMs int `json:"timeout_ms"`
+	// RetryBudget caps supervisor-armed retries (one_hop / sanitize)
+	// per turn. Default 1; per-agent overridable via
+	// AgentSpec.SupervisorRetryBudget (A1/D1).
+	RetryBudget int `json:"retry_budget"`
+	// Actions lists the enabled supervisor actions, each individually
+	// opt-in (C-RS1): "disclose" | "one_hop" | "surface" |
+	// "sanitize_retry" (A1/D3, partial_boundary only). Unknown value =
+	// config load error. Default ["disclose"].
+	Actions []string `json:"actions"`
+	// SanitizeModel is the dedicated sanitization model used by the
+	// sanitize_retry action (A1/D3). REQUIRED whenever Actions includes
+	// "sanitize_retry" — never silently defaulted to the judge or
+	// serving model; the load error forces an explicit choice.
+	SanitizeModel string `json:"sanitize_model"`
+	// SanitizeTarget is where sanitize_retry re-dispatches the
+	// sanitized work (A1/D3): "fallback" (default) = the
+	// refusal-fallback model chain, "same" = the same serving model.
+	SanitizeTarget string `json:"sanitize_target"`
+}
+
+// Default supervisor knob values (C-RS1): 1500ms fail-open judge budget,
+// one retry per turn, disclose-only actions, fallback sanitize target.
+const (
+	DefaultSupervisorTimeoutMs   = 1500
+	DefaultSupervisorRetryBudget = 1
+)
+
+// ResolvedTimeoutMs returns the judge-call fail-open budget; default
+// 1500. Zero and negative values resolve to the default (load-time
+// normalization posture — a knob typo is a default, never an error).
+func (c RefusalSupervisorConfig) ResolvedTimeoutMs() int {
+	if c.TimeoutMs > 0 {
+		return c.TimeoutMs
+	}
+	return DefaultSupervisorTimeoutMs
+}
+
+// ResolvedRetryBudget returns the per-turn supervisor retry cap;
+// default 1. Zero and negative values resolve to the default.
+func (c RefusalSupervisorConfig) ResolvedRetryBudget() int {
+	if c.RetryBudget > 0 {
+		return c.RetryBudget
+	}
+	return DefaultSupervisorRetryBudget
+}
+
+// ResolvedActions returns the enabled action list; default
+// ["disclose"]. An explicit empty list resolves empty — the
+// enabled-with-no-actions posture is rejected at load, never defaulted
+// here (the zero-value block stays disabled, so empty Actions with
+// Enabled=false never reaches a consumer).
+func (c RefusalSupervisorConfig) ResolvedActions() []string {
+	if len(c.Actions) > 0 {
+		return c.Actions
+	}
+	return []string{"disclose"}
+}
+
+// ResolvedSanitizeTarget returns the sanitize_retry re-dispatch target;
+// default "fallback" (the refusal-fallback model chain). "same" retries
+// the same serving model.
+func (c RefusalSupervisorConfig) ResolvedSanitizeTarget() string {
+	if c.SanitizeTarget != "" {
+		return c.SanitizeTarget
+	}
+	return "fallback"
 }
 
 // Provider represents a provider configuration in models.json5.
