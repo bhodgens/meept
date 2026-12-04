@@ -140,6 +140,34 @@ func (l *AgentLoop) supervisorConfig() (config.RefusalSupervisorConfig, bool) {
 	return l.supervisor.cfg, true
 }
 
+// SupervisorArmedConfig is the EXPORTED read view of supervisorConfig for
+// the daemon wiring pin (gh #231): it reports whether the supervisor slot
+// has ever been armed (a nil slot = the pre-wiring inert shape) and the
+// config it carries. Read-only: wiring pins assert the armed shape without
+// reaching into loop internals.
+func (l *AgentLoop) SupervisorArmedConfig() (config.RefusalSupervisorConfig, bool) {
+	return l.supervisorConfig()
+}
+
+// PublishRefusalEvent invokes the loop's refusal event publisher seam
+// (refusalEventPublisher) and reports whether it was wired. It is the
+// external assertion surface for the gh #231 bus-closure pin: the daemon
+// wiring arms this seam from the loop's bus at construction, and this
+// method lets a pin prove the closure actually publishes (and that a
+// bus-less boot leaves it a clean no-op instead of a nil deref). The
+// call is synchronous — handleRefusal's own publisher invocation is the
+// production caller of the same seam.
+func (l *AgentLoop) PublishRefusalEvent(topic string, payload map[string]any) bool {
+	l.mu.RLock()
+	publisher := l.refusalEventPublisher
+	l.mu.RUnlock()
+	if publisher == nil {
+		return false
+	}
+	publisher(topic, payload)
+	return true
+}
+
 // supervisorResolverImpl returns the concrete *llm.Resolver backing the
 // ModelResolver seam, or nil when unwired / replaced by a test double.
 func (l *AgentLoop) supervisorResolverImpl() *llm.Resolver {

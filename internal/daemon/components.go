@@ -2838,6 +2838,28 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 		c.AgentLoop.SetGlobalSupervisorModel(c.ModelsConfig.SupervisorModel)
 		logger.Info("global supervisor model configured", "ref", c.ModelsConfig.SupervisorModel)
 	}
+	// Wire the refusal-supervisor judge lane (refusal-supervisor daemon
+	// wiring leaf, gh #231 — mirrors the SetGlobalRefusalModel /
+	// SetGlobalSupervisorModel twins above): the loop package cannot
+	// import internal/config, so the loaded meept.json5
+	// [refusal_supervisor] block is mirrored onto the template loop here.
+	// Per-session clones inherit it via ConfigSnapshot (the snapshot
+	// closure beside WithGlobalSupervisorModel); registry-built
+	// specialists inherit it via RegistryConfig.RefusalSupervisor fed
+	// below (the GlobalSupervisorModel mirror site). Flag-off contract:
+	// a disabled/absent block arms the SLOT with a non-nil disabled
+	// config — the lane's !cfg.Enabled guard keeps flag-off
+	// byte-identical — while an UNTIMED-nil slot (never wired) is the
+	// historical OFF shape. Wiring runs UNCONDITIONALLY so a live rig
+	// flipping the flag gets the judge lane; the config zero value is
+	// itself the disabled posture (C-RS1).
+	c.AgentLoop.SetRefusalSupervisorConfig(cfg.RefusalSupervisor)
+	if cfg.RefusalSupervisor.Enabled {
+		logger.Info("refusal supervisor judge lane configured",
+			"model", cfg.RefusalSupervisor.Model,
+			"actions", strings.Join(cfg.RefusalSupervisor.ResolvedActions(), ","),
+		)
+	}
 	// Wire the user-authored persona (SOUL.md). Startup policy:
 	//   - missing file  → seed the shipped default, proceed
 	//   - invalid file  → refuse component creation (daemon start fails)
@@ -4417,6 +4439,14 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 				}
 				return ""
 			}(),
+			// Refusal-supervisor block (refusal-supervisor daemon wiring
+			// leaf, gh #231): registry-built specialists inherit the loaded
+			// [refusal_supervisor] config so the judge lane arms identically
+			// to the daemon template's (the SetRefusalSupervisorConfig call
+			// beside the SetGlobalSupervisorModel twin above). Zero value =
+			// disabled posture; the lane's !cfg.Enabled guard keeps flag-off
+			// byte-identical on every specialist turn.
+			RefusalSupervisor: cfg.RefusalSupervisor,
 		})
 		logger.Info("Agent registry initialized", "specs", len(c.AgentRegistry.ListSpecs()))
 
