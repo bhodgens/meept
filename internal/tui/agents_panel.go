@@ -91,6 +91,17 @@ type AgentsPanel struct {
 	// contract: countdown updates on the TUI's tick.
 	countdownTick bool
 
+	// supervisorCategories caches the event-sourced C-RS5 supervisor
+	// category per agent id (supervisorStateMsg <- agent.model_escalated).
+	// The agents.roster rows carry no supervisor_category key (the roster
+	// RPC serves no such field), so the bughunt C-5 merge rule applies:
+	// the event sets the cache, and every roster apply re-stamps the
+	// cached categories back onto the fresh rows (merge, not overwrite).
+	// An empty string in the cache CLEARS the agent's element — a
+	// non-supervisor escalation payload legitimately carries no key, and
+	// the App path forwards category "" exactly to express that clear.
+	supervisorCategories map[string]string
+
 	loading bool
 	err     error
 
@@ -604,11 +615,12 @@ func NewAgentsPanel(rpc AgentsRPCClient) *AgentsPanel {
 	rt.SetStyles(s)
 
 	return &AgentsPanel{
-		rpc:        rpc,
-		table:      t,
-		goalsTable: gt,
-		runsTable:  rt,
-		subView:    agentsViewList,
+		rpc:                  rpc,
+		table:                t,
+		goalsTable:           gt,
+		runsTable:            rt,
+		subView:              agentsViewList,
+		supervisorCategories: make(map[string]string),
 	}
 }
 
@@ -946,6 +958,12 @@ func (p *AgentsPanel) fetchDetail() tea.Msg {
 	detail.Agent.Status = "stopped"
 	detail.Agent.ExecutorAgent = emp.ExecutorAgent
 	detail.ToolsAllowed = emp.Tools
+	// Bughunt C-5: agents.get serves no supervisor_category, so stamp the
+	// event-sourced cache onto the detail row — otherwise a drill-in (or
+	// any fetchDetail refresh) would render the detail view without the
+	// element until the next escalation event, the same wipe the roster
+	// path had.
+	detail.Agent.SupervisorCategory = p.supervisorCategories[emp.ID]
 
 	// Pull constitution fields.
 	if c, ok := emp.Constitution["purpose"].(string); ok {
@@ -1091,6 +1109,18 @@ func (p *AgentsPanel) Update(msg tea.Msg) tea.Cmd {
 		}
 		p.err = nil
 		p.agents = msg.agents
+		// Bughunt C-5: the roster rows carry no supervisor_category
+		// (the roster RPC serves no such field), so this wholesale
+		// replace would silently wipe the event-sourced element until
+		// the next escalation event. Merge, not overwrite: re-stamp the
+		// cached categories onto the fresh rows. Nil-safe for panels
+		// constructed without NewAgentsPanel (zero-value literals in
+		// older tests).
+		for i := range p.agents {
+			if cat, ok := p.supervisorCategories[p.agents[i].ID]; ok {
+				p.agents[i].SupervisorCategory = cat
+			}
+		}
 		p.updateAgentsTable()
 		return nil
 
@@ -1105,6 +1135,14 @@ func (p *AgentsPanel) Update(msg tea.Msg) tea.Cmd {
 			return nil
 		}
 		p.err = nil
+		// Bughunt C-5: agents.get serves no supervisor_category, so a
+		// drill-in response would drop the event-sourced element the
+		// roster row still carries (the same wipe the refresh path had).
+		// Stamp from the cache before the snapshot lands; the empty
+		// string is a no-op (absent cache entry), preserving the clear.
+		if msg.detail != nil && msg.detail.Agent.SupervisorCategory == "" {
+			msg.detail.Agent.SupervisorCategory = p.supervisorCategories[msg.detail.Agent.ID]
+		}
 		p.detail = msg.detail
 		// Keep the goals cache in sync with the drill-in snapshot so the
 		// goals sub-view renders without a separate round-trip.
@@ -1285,6 +1323,14 @@ func (p *AgentsPanel) Update(msg tea.Msg) tea.Cmd {
 		// the detail-view status block; the list table keeps its
 		// existing cells (element is a detail status line, not a
 		// table — no tableutil sizing applies).
+		//
+		// Bughunt C-5: also cache the category so the next roster
+		// fetch (whose rows carry no supervisor_category) merges the
+		// event-sourced state back on instead of wiping it.
+		if p.supervisorCategories == nil {
+			p.supervisorCategories = make(map[string]string)
+		}
+		p.supervisorCategories[msg.agentID] = msg.category
 		for i := range p.agents {
 			if p.agents[i].ID == msg.agentID {
 				p.agents[i].SupervisorCategory = msg.category
