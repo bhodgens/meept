@@ -769,6 +769,11 @@ func WireVoice(ctx context.Context, deps WireVoiceDeps) (*VoiceWiring, error) {
 		streamReplyLiveSlot: streamReplyLiveSlot,
 		// Bughunt H4/S-3: the same jail mint components.go passes — the
 		// manager arms at loop construction and the runner re-checks.
+		// R2-1 (bughunt 2026-12-04 regression): the binding drains the
+		// adapter-guard PendingClearFrame latch through this sender, so a
+		// spoken-guard trip reaches the child as an EventClear ahead of
+		// the corrected reply. Same C1 seam the talk loop's Send uses.
+		SendSay:      textFrameSender{srv: textServer}.Send,
 		FenceFactory: deps.FenceFactory,
 		Logger:       vlog.With("sub", "employee"),
 	})
