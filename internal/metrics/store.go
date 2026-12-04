@@ -1483,6 +1483,60 @@ type MetricPoint struct {
 	Tags      map[string]string `json:"tags,omitempty" db:"-"`
 }
 
+// PromptSectionCompositionRow is one per-section prompt-composition
+// aggregate (issue #193 measurement step): per section name over a query
+// window, the number of recorded assemblies, and the avg/max byte size of
+// the section body. EstTokens applies the chars/4 token-estimate margin
+// (same len/4 shape as the loop's inline estimates) so the aggregate reads
+// directly as an approximate token count.
+type PromptSectionCompositionRow struct {
+	Section   string  `json:"section"`
+	Count     int     `json:"count"`
+	AvgBytes  float64 `json:"avg_bytes"`
+	MaxBytes  float64 `json:"max_bytes"`
+	EstTokens float64 `json:"est_tokens"` // AvgBytes / 4
+}
+
+// QueryPromptSectionComposition aggregates the per-section prompt
+// telemetry (metric agent.prompt_section.bytes, emitted by
+// AgentLoop.recordPromptSections into metrics_live) over the [from, to]
+// window: one row per section with count / avg / max bytes plus the
+// chars/4 token estimate. This is the read surface for the issue #193
+// ambient-context rewiring baseline — the daemon RPC server is the natural
+// wiring seam (same posture as RegisterDispatchHandlers), left unwired
+// here on purpose; nothing needs it until the rewiring decision lands.
+// Window bounds bind the stored SQLite DATETIME text representation
+// ("2006-01-02 15:04:05", UTC — the GetHistoricalMetrics trap).
+func (s *Store) QueryPromptSectionComposition(from, to time.Time) ([]PromptSectionCompositionRow, error) {
+	rows, err := s.db.Queryx(`
+		SELECT json_extract(tags, '$.section') AS section,
+		       COUNT(*)     AS count,
+		       AVG(value)   AS avg_bytes,
+		       MAX(value)   AS max_bytes
+		FROM metrics_live
+		WHERE metric_name = 'agent.prompt_section.bytes'
+		  AND timestamp BETWEEN ? AND ?
+		  AND json_extract(tags, '$.section') IS NOT NULL
+		GROUP BY json_extract(tags, '$.section')
+		ORDER BY max_bytes DESC`,
+		from.UTC().Format("2006-01-02 15:04:05"), to.UTC().Format("2006-01-02 15:04:05"))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []PromptSectionCompositionRow
+	for rows.Next() {
+		var r PromptSectionCompositionRow
+		if err := rows.Scan(&r.Section, &r.Count, &r.AvgBytes, &r.MaxBytes); err != nil {
+			continue
+		}
+		r.EstTokens = r.AvgBytes / 4 // chars/4 margin
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
 // Close closes the metrics store. Safe to call multiple times.
 func (s *Store) Close() error {
 	var dbErr error
