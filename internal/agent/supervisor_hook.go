@@ -318,6 +318,20 @@ func (l *AgentLoop) runSupervisorHook(ctx context.Context, userPrompt, reply str
 	// category degrades to not_refusal, so branch 02's accessor hands
 	// the policy engine an action-safe verdict.
 	l.SetSupervisorVerdict(SupervisorVerdictEffective(verdict))
+	// Resolve the governed action NOW (C-RS3): the policy engine is a
+	// pure fn over (verdict, configured actions). The executor that
+	// APPLIES the action is leaf 02/02 — until it lands, the hook logs
+	// the resolution and ships byte-identical (fail-open). This call
+	// site is resolveSupervisorAction's production consumer.
+	v, _ := l.supervisorVerdict()
+	action := resolveSupervisorAction(v, cfg.ResolvedActions())
+	if action == "" {
+		return reply
+	}
+	l.logger.Info("supervisor action resolved (executor pending, branch 02 leaf 02)",
+		"action", string(action),
+		"category", string(v.Category),
+	)
 	// Post-judge observability through the SAME accessor branch 02's
 	// policy engine consumes (deadcode-honest wiring): category +
 	// confidence only — never user or reply text.
