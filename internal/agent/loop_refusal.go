@@ -164,7 +164,8 @@ func (l *AgentLoop) handleRefusal(refusalErr *llm.RefusalError) (bool, error) {
 		l.mu.Unlock()
 		slog.Info("refusal fallback hop armed",
 			"agent_id", l.agentID,
-			"hops_used", epoch,
+			"hops_used", hops+1,
+			"stream_epoch", epoch,
 		)
 		// Observability leaf 04 (user decision 2026-09-16, option b): the
 		// pin was accepted, so IF the retry succeeds the served turn must
