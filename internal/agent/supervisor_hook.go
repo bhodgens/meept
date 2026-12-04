@@ -259,6 +259,18 @@ func (l *AgentLoop) clearSupervisorBudget() {
 	l.supervisorRetryBudgetSpent = 0
 }
 
+// refundSupervisorBudget returns one unit of the D1 budget (L6, bughunt
+// 2026-12-04): the judge lane's posture/resolve WHYs dial NOTHING, so the
+// unit the hook pre-consumed for them buys no call. Idempotent per turn
+// (the hook runs once); floor at zero so a refund never exceeds the spend.
+func (l *AgentLoop) refundSupervisorBudget() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.supervisorRetryBudgetSpent > 0 {
+		l.supervisorRetryBudgetSpent--
+	}
+}
+
 // bumpSupervisorRetryEpoch is the EXPORTED retry-armed seam for branch
 // 02's action executors (C-RS4): bumping streamAttemptEpoch makes the
 // live stream accumulator (loop_refusal.go streamAccumulator.observe)
@@ -273,6 +285,23 @@ func (l *AgentLoop) bumpSupervisorRetryEpoch() int64 {
 		"epoch", epoch,
 	)
 	return epoch
+}
+
+// supervisorJudgeSkipsWithoutDial reports whether a judge-lane WHY makes
+// no dial: posture (C4 blocks pre-dial) and resolve (no resolvable model).
+// Both exit before any transport work — L6 (bughunt 2026-12-04): a unit
+// spent on them buys no call, so the hook refunds the unit for these WHYs
+// (the comment on supervisorConsumeBudget — "a failed call spends its
+// budget too" — is TRUE only for timeout|error|parse, the WHYs that
+// dialed). Harmless today only because the hook runs once per turn; a
+// per-iteration hook or a raised budget would leak units per barred turn.
+func supervisorJudgeSkipsWithoutDial(judgeErr error) bool {
+	if judgeErr == nil {
+		return false
+	}
+	msg := judgeErr.Error()
+	return strings.Contains(msg, "("+supJudgeWhyPosture+")") ||
+		strings.Contains(msg, "("+supJudgeWhyResolve+")")
 }
 
 // runSupervisorHook is the C-RS4 completion-hook entry, called from
@@ -312,6 +341,11 @@ func (l *AgentLoop) runSupervisorHook(ctx context.Context, userPrompt, reply str
 	if judgeErr != nil {
 		// Lane already logged its typed WHY (timeout|error|parse|
 		// posture|resolve). Fail-open: reply ships byte-identical.
+		// L6 (bughunt 2026-12-04): posture/resolve exits dial NOTHING —
+		// refund the unit so the budget counts CALLS, not attempts.
+		if supervisorJudgeSkipsWithoutDial(judgeErr) {
+			l.refundSupervisorBudget()
+		}
 		return reply
 	}
 	// Store the THRESHOLDED verdict (C-RS2 §3): below TNotRefusal the
@@ -332,13 +366,15 @@ func (l *AgentLoop) runSupervisorHook(ctx context.Context, userPrompt, reply str
 		"action", string(action),
 		"category", string(v.Category),
 	)
-	// Retry-armed observability seam (C-RS4/T4): when the resolved action
-	// ARMS a retry (one_hop / sanitize_retry), bump the stream epoch NOW —
-	// the live preview drops this attempt's partial text the same way
-	// handleRefusal does on the provider-signal path. The bump happens
-	// EXACTLY ONCE per armed retry: the executors never bump again (the
-	// committed gate pins epoch == +1 TOTAL for one_hop).
-	if action == SupActOneHop || action == SupActSanitize {
+	// Retry-armed epoch bump (M1, bughunt 2026-12-04): ONLY the
+	// sanitize_retry lane bumps here — its reply is replaced in-turn, so
+	// the live preview must drop the superseded attempt NOW. one_hop does
+	// NOT pre-bump: its executor owns the bump exactly once, AFTER the
+	// fallback dial SERVES (the pre-bump fired on every degrade path and
+	// composed +2 with the executor's own bump). The committed gate pins
+	// epoch == +1 TOTAL for one_hop on the served shape and ==before on
+	// every degrade.
+	if action == SupActSanitize {
 		l.bumpSupervisorRetryEpoch()
 	}
 	// Apply the resolved action (leaf 02/02). Every degradation inside

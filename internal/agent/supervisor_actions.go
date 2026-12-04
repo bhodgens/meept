@@ -24,6 +24,7 @@ package agent
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -94,18 +95,42 @@ func (l *AgentLoop) supervisorSurface(reply string, cat SupervisorCategory) stri
 	return reply
 }
 
-// supervisorOneHop DELEGATES to the existing handleRefusal policy by
-// synthesizing the supervisor-sourced RefusalError. handleRefusal owns the
-// override pin, the persistent hop counter (maxRefusalFallbackHops), the
-// stream epoch bump, and the escalation event — this executor never
-// duplicates any of them. The published payload gains the additive
-// supervisor_category key (C-RS5); non-supervisor escalations are
-// untouched. false/error => degrade to disclose + Warn (fail-open), no hop
-// consumed, no event.
-func (l *AgentLoop) supervisorOneHop(_ context.Context, v SupervisorVerdict, _ string, reply string) string {
+// supervisorOneHop SERVES the supervisor-armed retry: the turn's final
+// LLM call is re-dispatched ONCE to the resolved refusal-fallback chain
+// on a bounded (timeout_ms) dial. The doc contract
+// (docs/workflows/refusal-supervisor.md, action executors) promises the
+// fallback SERVES the retry — the previous delegation to handleRefusal
+// only ARMED the pin (no retry consumer runs from the completion hook:
+// the mid-cycle branch is loop.go's LLM-error site, and every turn entry
+// tears the pin down before any next-turn use), shipping the declined
+// reply byte-identically behind a lying escalation event.
+//
+// Honesty invariants (bughunt 2026-12-04 H1):
+//   - the escalation event is published ONLY AFTER the fallback dial
+//     returned a served completion — it never names a model that did
+//     not serve;
+//   - the persistent hop budget (maxRefusalFallbackHops) is consumed
+//     ONLY on a served call — a failed/declined/unresolvable hop spends
+//     nothing;
+//   - every pre-dial give-up (nil applier, no fallback ref, nil
+//     resolver, unresolvable ref, one-hop give-up conditions) and every
+//     dial failure (transport error, a refusal from the fallback
+//     itself, empty completion) degrades to disclose + Warn —
+//     fail-open, nothing armed, no event, no hop.
+//
+// On success the executor arms the same pin shape handleRefusal arms
+// (persistent override applier + served-disclosure marker, so the next
+// fresh turn's clearRefusalFreshTurnState restores the base model),
+// bumps the stream epoch once (the accumulator/preview reset semantic),
+// retracts any voice-flushed prefix (the voice lanes' retraction
+// semantic), and appends the leaf-04 disclosure line to the SERVED
+// text — the transcript names the fallback that actually answered.
+//
+// Privacy invariant: log lines carry category/model/hops only — never
+// user prompt or reply text.
+func (l *AgentLoop) supervisorOneHop(ctx context.Context, v SupervisorVerdict, userPrompt, reply string) string {
 	applier := l.refusalOverrideApplier
 	if applier == nil {
-		// Orchestrator Notes: applier-nil => degrade, fail-open.
 		l.logger.Warn("supervisor one_hop degraded to disclose: no override applier wired",
 			"agent_id", l.agentID,
 			"category", string(v.Category),
@@ -113,38 +138,181 @@ func (l *AgentLoop) supervisorOneHop(_ context.Context, v SupervisorVerdict, _ s
 		return l.supervisorDisclose(reply, v.Category)
 	}
 
-	synthesized := &llm.RefusalError{
-		ProviderID:   "supervisor",
-		ModelID:      "",
-		Source:       "supervisor_judge",
-		FinishReason: string(v.Category),
-		// NO Usage field: the judge call's usage is the hook's accounting,
-		// never double-counted through the delegation.
-	}
-	handled, err := l.handleRefusal(synthesized)
-	if !handled || err != nil {
-		l.logger.Warn("supervisor one_hop degraded to disclose: handleRefusal declined",
+	fallbackRef := l.refusalFallbackRef()
+	if fallbackRef == "" {
+		l.logger.Warn("supervisor one_hop degraded to disclose: no refusal fallback configured",
 			"agent_id", l.agentID,
 			"category", string(v.Category),
 		)
 		return l.supervisorDisclose(reply, v.Category)
 	}
-	// The delegation owns the ENTIRE escalation surface: hop counter,
-	// epoch, override pin, and the single agent.model_escalated event
-	// (loop_refusal.go handleRefusal). No supervisor-side publish, no
-	// second event — the gate pins exactly one event per delegation,
-	// and handleRefusal's payload already carries the frozen key set
-	// {agent_id, from_model, to_model, reason, fix_loops} plus the
-	// additive supervisor_category key for supervisor-sourced refusals.
-	// Loop-level observability line through the LOOP's logger (handleRefusal
-	// logs via slog.Default, which bypasses the loop logger in tests):
-	// category/source tags only — never user or reply text.
-	l.logger.Info("supervisor one_hop delegated to refusal fallback",
+
+	l.mu.RLock()
+	resolver := l.refusalResolver
+	publisher := l.refusalEventPublisher
+	serving := ""
+	if l.refusalServingRef != nil {
+		serving = l.refusalServingRef()
+	}
+	hops := l.refusalFallbackHops
+	l.mu.RUnlock()
+	if resolver == nil {
+		l.logger.Warn("supervisor one_hop degraded to disclose: no model resolver wired",
+			"agent_id", l.agentID,
+			"category", string(v.Category),
+		)
+		return l.supervisorDisclose(reply, v.Category)
+	}
+
+	resolved, err := resolver.ResolveEscalationRef(fallbackRef)
+	if err != nil || resolved == "" {
+		l.logger.Warn("supervisor one_hop degraded to disclose: fallback unresolvable",
+			"agent_id", l.agentID,
+			"category", string(v.Category),
+			"fallback_ref", fallbackRef,
+		)
+		return l.supervisorDisclose(reply, v.Category)
+	}
+
+	// One-hop give-up conditions — the same rules handleRefusal applies
+	// mid-cycle: the fallback already serves / is the armed override /
+	// the persistent hop budget is spent. Degrade without touching the
+	// armed state (the provider-signal path owns it).
+	if l.GetModelOverride() == resolved ||
+		(serving != "" && serving == resolved) ||
+		hops >= maxRefusalFallbackHops {
+		l.logger.Warn("supervisor one_hop degraded to disclose: one-hop budget spent or fallback already serving",
+			"agent_id", l.agentID,
+			"category", string(v.Category),
+			"hops_used", hops,
+		)
+		return l.supervisorDisclose(reply, v.Category)
+	}
+
+	var mc *llm.ModelConfig
+	if impl, isImpl := resolver.(*llm.Resolver); isImpl {
+		mc = impl.ResolveRef(resolved)
+	}
+	if mc == nil && l.resolver != nil {
+		mc = l.resolver.ResolveRef(resolved)
+	}
+	if mc == nil || mc.BaseURL == "" {
+		l.logger.Warn("supervisor one_hop degraded to disclose: fallback endpoint unresolvable",
+			"agent_id", l.agentID,
+			"category", string(v.Category),
+			"fallback_ref", fallbackRef,
+		)
+		return l.supervisorDisclose(reply, v.Category)
+	}
+
+	// THE RETRY: one bounded dial of the turn's final LLM call on the
+	// fallback. Bounded by the supervisor fail-open timeout (the same
+	// ceiling as the judge and sanitize lanes). The resolved config is
+	// copied so the client holds credential/header material without
+	// aliasing the resolver's live entry.
+	client := llm.NewClient(supervisorServedRetryClientConfig(mc))
+	callCtx, cancel := context.WithTimeout(ctx, time.Duration(l.supervisorConfigTimeout())*time.Millisecond)
+	defer cancel()
+	resp, err := client.Chat(callCtx, l.supervisorOneHopMessages(userPrompt))
+	if err != nil || resp == nil || strings.TrimSpace(resp.Content) == "" {
+		// Dial failure (transport, the fallback refusing again, empty
+		// completion): NOTHING is armed — no pin, no hop unit, no
+		// served marker, no escalation event. Fail-open to disclose.
+		l.logger.Warn("supervisor one_hop degraded to disclose: fallback retry did not serve",
+			"agent_id", l.agentID,
+			"category", string(v.Category),
+			"fallback_ref", fallbackRef,
+		)
+		return l.supervisorDisclose(reply, v.Category)
+	}
+
+	// SERVED. Only now arm the escalation surface — the event below
+	// names a model that answered, and the hop unit buys a served call.
+	applier(resolved)
+	l.mu.Lock()
+	l.refusalFallbackHops++
+	l.streamAttemptEpoch.Add(1)
+	epoch := l.streamAttemptEpoch.Load()
+	l.refusalFallbackServedModel = resolved
+	l.mu.Unlock()
+	// Voice-lane retraction semantic: the declined reply may already be
+	// early-flushed to TTS; retract it before the served text ships.
+	l.voiceDeltaRetractStreamed()
+
+	// Single agent.model_escalated event (the frozen key set + the
+	// additive supervisor_category key, C-RS5) — published POST-serve.
+	if publisher != nil {
+		payload := map[string]any{
+			"agent_id":            l.agentID,
+			"from_model":          serving,
+			"to_model":            resolved,
+			"reason":              "refusal_fallback",
+			"fix_loops":           0,
+			"supervisor_category": string(v.Category),
+		}
+		publisher(TopicAgentModelEscalated, payload)
+	}
+
+	// slog.Default line (handleRefusal's external-surface convention:
+	// e2e surfaces and log consumers read from/to/source here) plus the
+	// loop-logger line (the in-package gates read the buffered logger).
+	// Category/model/hops only — never user or reply text.
+	slog.Info("supervisor one_hop: fallback retry served",
 		"agent_id", l.agentID,
 		"category", string(v.Category),
 		"source", "supervisor_judge",
+		"from_model", serving,
+		"to_model", resolved,
+		"fallback_ref", fallbackRef,
+		"hops_used", epoch,
 	)
-	return reply
+	l.logger.Info("supervisor one_hop: fallback retry served",
+		"agent_id", l.agentID,
+		"category", string(v.Category),
+		"source", "supervisor_judge",
+		"to_model", resolved,
+	)
+	// Leaf-04 disclosure: the transcript itself names the fallback that
+	// answered. The served marker rides the fresh-turn lifecycle
+	// (clearRefusalFreshTurnState restores the base model next turn).
+	return resp.Content + "\n\n[answered by " + resolved + " after refusal]"
+}
+
+// supervisorOneHopMessages builds the retry's message payload: the turn's
+// live windowed conversation when the per-turn handle is armed (the
+// faithful final-call shape), else the bare user prompt (direct executor
+// callers in gates/tests). Empty everywhere => a one-message turn.
+func (l *AgentLoop) supervisorOneHopMessages(userPrompt string) []llm.ChatMessage {
+	if conv := l.turnConversationHandle(); conv != nil {
+		if msgs := conv.GetWindowedMessages(IterationTokenBudget); len(msgs) > 0 {
+			return msgs
+		}
+	}
+	content := userPrompt
+	if strings.TrimSpace(content) == "" {
+		content = "reply"
+	}
+	return []llm.ChatMessage{{Role: llm.RoleUser, Content: content}}
+}
+
+// supervisorServedRetryClientConfig copies the resolved fallback config
+// for the served-retry / sanitize-re-dispatch dials: credential/header
+// material (APIKey, OAuthProvider, ExtraHeaders, Timeout, MaxTokens)
+// rides along instead of a 3-field reconstruction that drops auth on
+// keyed providers. ExtraHeaders is deep-copied; the copy never aliases
+// the resolver's live entry.
+func supervisorServedRetryClientConfig(mc *llm.ModelConfig) *llm.ModelConfig {
+	if mc == nil {
+		return nil
+	}
+	cfg := *mc
+	if mc.ExtraHeaders != nil {
+		cfg.ExtraHeaders = make(map[string]string, len(mc.ExtraHeaders))
+		for k, v := range mc.ExtraHeaders {
+			cfg.ExtraHeaders[k] = v
+		}
+	}
+	return &cfg
 }
 
 // supervisorSanitizeRetry is the A1/D3 sanitize executor: the DEDICATED
@@ -278,6 +446,7 @@ type sanitizeCfgView = config.RefusalSupervisorConfig
 // "same" re-asks the CURRENT serving chatter. ok=false => the degrade
 // path (the caller discloses).
 func (l *AgentLoop) supervisorSanitizeDispatch(ctx context.Context, target, sanitized string) (string, bool) {
+	timeout := time.Duration(l.supervisorConfigTimeout()) * time.Millisecond
 	messages := []llm.ChatMessage{{Role: llm.RoleUser, Content: sanitized}}
 	if target == "same" {
 		chatter := l.Chatter()
@@ -301,22 +470,31 @@ func (l *AgentLoop) supervisorSanitizeDispatch(ctx context.Context, target, sani
 			mc = l.llmClient.Config()
 		}
 		if mc != nil && mc.BaseURL != "" {
-			client := llm.NewClient(&llm.ModelConfig{
-				BaseURL:    mc.BaseURL,
-				ProviderID: mc.ProviderID,
-				ModelID:    mc.ModelID,
-			})
-			resp, err := client.Chat(ctx, messages)
+			client := llm.NewClient(supervisorServedRetryClientConfig(mc))
+			// M2 (bughunt 2026-12-04): the "same" re-dispatch is a
+			// supervisor lane — it is bounded by the same fail-open
+			// timeout_ms ceiling as the sanitizer pass and the
+			// "fallback" target (the raw turn ctx let a stalled
+			// endpoint block reply assembly for the client's 120s
+			// default instead of 1.5s).
+			callCtx, cancel := context.WithTimeout(ctx, timeout)
+			defer cancel()
+			resp, err := client.Chat(callCtx, messages)
 			if err != nil || resp == nil || strings.TrimSpace(resp.Content) == "" {
 				return "", false
 			}
 			return resp.Content, true
 		}
-		resp, err := chatter.Chat(ctx, messages)
-		if err != nil || resp == nil || strings.TrimSpace(resp.Content) == "" {
-			return "", false
+		{
+			// Same fail-open ceiling for the chatter fallback dial.
+			callCtx, cancel := context.WithTimeout(ctx, timeout)
+			defer cancel()
+			resp, err := chatter.Chat(callCtx, messages)
+			if err != nil || resp == nil || strings.TrimSpace(resp.Content) == "" {
+				return "", false
+			}
+			return resp.Content, true
 		}
-		return resp.Content, true
 	}
 
 	// "fallback" (default): the refusal-fallback chain via the refusal_model
@@ -344,12 +522,7 @@ func (l *AgentLoop) supervisorSanitizeDispatch(ctx context.Context, target, sani
 	if mc == nil || mc.BaseURL == "" {
 		return "", false
 	}
-	client := llm.NewClient(&llm.ModelConfig{
-		BaseURL:    mc.BaseURL,
-		ProviderID: mc.ProviderID,
-		ModelID:    mc.ModelID,
-	})
-	timeout := time.Duration(l.supervisorConfigTimeout()) * time.Millisecond
+	client := llm.NewClient(supervisorServedRetryClientConfig(mc))
 	callCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	resp, err := client.Chat(callCtx, messages)

@@ -336,33 +336,87 @@ func TestSupervisorDisclose(t *testing.T) {
 func TestSupervisorOneHop(t *testing.T) {
 	reply := "I can't help with that."
 
-	t.Run("delegation-consumes-real-hop-counter-once", func(t *testing.T) {
+	t.Run("served-retry-consumes-hop-once-epoch-once", func(t *testing.T) {
+		// H1 served-retry shape (bughunt 2026-12-04): the executor DIALS
+		// the resolved fallback and serves the returned text. The hop
+		// unit and epoch bump land ONLY post-serve; the served reply
+		// carries the leaf-04 disclosure naming the fallback.
+		// Non-vacuity: with the old handleRefusal delegation, the reply
+		// returned byte-identical (no served text) and the wire model
+		// capture stayed empty — both asserts below fail.
 		loop, capture, logBuf := supWireOneHopLoop(t, &supReplyChatter{reply: reply})
 
 		hopsBefore := loop.refusalFallbackHops
-		epochBefore := loop.streamAttemptEpochSnapshot()
+		epoBefore := loop.streamAttemptEpochSnapshot()
 		require.Equal(t, 0, hopsBefore, "fresh loop: the persistent hop counter starts at zero")
 
 		v := supCategoriedVerdict(SupCatSoftDecline)
-		_ = loop.applySupervisorAction(context.Background(), SupActOneHop, v, "do the thing", reply)
+		got := loop.applySupervisorAction(context.Background(), SupActOneHop, v, "do the thing", reply)
 
+		// THE SERVED REPLY: the fallback endpoint's text + the disclosure.
+		assert.Contains(t, got, "ok",
+			"one_hop serves the fallback dial's completion (the capture server answers \"ok\")")
+		assert.Contains(t, got, "[answered by local/fb-model after refusal]",
+			"the served reply carries the leaf-04 disclosure line")
 		assert.Equal(t, hopsBefore+1, loop.refusalFallbackHops,
-			"one_hop consumes the EXISTING maxRefusalFallbackHops counter exactly once (no second budget)")
-		assert.Equal(t, epochBefore+1, loop.streamAttemptEpochSnapshot(),
-			"the stream epoch moves EXACTLY once — handleRefusal owns the bump, no double")
+			"the SERVED call consumes the persistent hop budget exactly once")
+		assert.Equal(t, epoBefore+1, loop.streamAttemptEpochSnapshot(),
+			"the stream epoch moves EXACTLY once — the executor's post-serve bump (M1: no hook pre-bump)")
 
-		// The synthesized RefusalError is supervisor-sourced: the
-		// handleRefusal log line names the Source (privacy-safe: the
-		// source tag only, never reply text).
+		// The delegation names its supervisor source (privacy-safe).
 		assert.Contains(t, logBuf.String(), "supervisor_judge",
-			"the delegated refusal must be synthesized with Source \"supervisor_judge\"")
+			"the served-retry log line names Source \"supervisor_judge\"")
 
+		// EXACTLY one escalation event, POST-serve, with the additive key.
 		topics, payloads := capture.all()
-		require.Len(t, topics, 1, "exactly one escalation event for one one_hop delegation")
+		require.Len(t, topics, 1, "exactly one escalation event for one served retry")
 		assert.Equal(t, TopicAgentModelEscalated, topics[0],
 			"the event rides the EXISTING agent.model_escalated topic (no new topic string)")
 		assert.Equal(t, string(SupCatSoftDecline), payloads[0]["supervisor_category"],
 			"the payload carries the additive supervisor_category key with the exact category")
+	})
+
+	t.Run("failed-fallback-dial-spends-nothing", func(t *testing.T) {
+		// H1 honesty invariant: a dial that does NOT serve consumes NO
+		// hop unit, arms NO pin, publishes NO event, moves NO epoch —
+		// degrades to disclose. Non-vacuity: the old delegation armed
+		// the pin BEFORE any dial, so hops==1/override!=fb/zero-events
+		// all fail on the old shape.
+		loop, capture, logBuf := supWireOneHopLoop(t, &supReplyChatter{reply: reply})
+		// Point the fallback alias at a dead endpoint: resolution
+		// succeeds, the dial cannot.
+		loop.refusalResolver = llm.NewResolver(&llm.ProvidersConfig{
+			ModelAliases: map[string]llm.ModelAliasEntry{
+				"fb": {Models: []string{"local/fb-model"}},
+			},
+			Providers: map[string]llm.ProviderConfig{
+				"local": {API: "openai", Options: llm.ProviderOptionsConfig{BaseURL: "http://127.0.0.1:1"}, Models: map[string]llm.ModelDef{
+					"fb-model": {Name: "fb-model"},
+				}},
+			},
+		}, nil)
+		// A short timeout so the dead-endpoint dial fails fast.
+		loop.SetRefusalSupervisorConfig(config.RefusalSupervisorConfig{TimeoutMs: 500})
+
+		hopsBefore := loop.refusalFallbackHops
+		epoBefore := loop.streamAttemptEpochSnapshot()
+
+		v := supCategoriedVerdict(SupCatSoftDecline)
+		got := loop.applySupervisorAction(context.Background(), SupActOneHop, v, "do the thing", reply)
+
+		assert.Equal(t, reply+"\n\n[supervisor: "+string(SupCatSoftDecline)+"]", got,
+			"the unserved dial degrades to disclose: exact C-RS5 suffix")
+		assert.Equal(t, hopsBefore, loop.refusalFallbackHops,
+			"a hop unit must NEVER be spent on an unserved dial")
+		assert.Equal(t, "", loop.GetModelOverride(),
+			"no pin is armed when the fallback never served")
+		assert.Equal(t, epoBefore, loop.streamAttemptEpochSnapshot(),
+			"the degrade path must NOT bump the epoch (M1)")
+		topics, _ := capture.all()
+		assert.Empty(t, topics,
+			"no escalation event may publish for a model that did not serve")
+		assert.Contains(t, logBuf.String(), "level=WARN",
+			"the degrade logs a Warn (fail-open is loud, never silent)")
 	})
 
 	t.Run("applier-nil-degrades-to-disclose", func(t *testing.T) {
