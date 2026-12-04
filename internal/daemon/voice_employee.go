@@ -935,6 +935,22 @@ func (r *loopTurnRunner) Run(ctx context.Context, sess voice.SessionHandle, prom
 	// The sink rides the turn ctx so the talk loop can drain it concurrently,
 	// and the loop's delta callback feeds it assistant TEXT only. Close()
 	// flushes any unterminated tail when the turn ends.
+	//
+	// C2 (bughunt 2026-12-04): the adapter's retraction edge lives at TURN
+	// scope (not streaming-block scope) so the completion path below can
+	// latch and drain it regardless of which branch consumed the marker.
+	adapterRetracted := false
+	// C2 (bughunt 2026-12-04): the retraction edge lives at TURN scope so
+	// the completion path can latch and drain it regardless of which
+	// branch consumed the marker. An edge slot already carried on the
+	// caller's ctx (the talk loop's per-turn wiring, tests) is REUSED —
+	// one slot per turn, whoever wired it; a fresh one is minted only
+	// when absent. The talk loop drains it via ClearFrameFrom in
+	// Binding.RunTurn.
+	pendingClear := voice.ClearFrameFrom(ctx)
+	if pendingClear == nil {
+		pendingClear = voice.NewPendingClearFrame()
+	}
 	if r.streamEnabledForTurn(ctx) {
 		// The talk loop creates the per-turn sink on the ctx it passes to
 		// Turns.Run (context values flow DOWN only). Reuse THAT sink so the
@@ -957,15 +973,26 @@ func (r *loopTurnRunner) Run(ctx context.Context, sess voice.SessionHandle, prom
 		// capable. When the spoken guard trips on the completed reply,
 		// the loop retracts its already-streamed prefix through a marker
 		// delta (agent.VoiceDeltaRetractPrefix); the marker must NEVER
-		// reach the sink as speakable text — the rewrite's clear/gen
-		// machinery already retires the aired prefix audio, so the
-		// retraction is consumed here as a control edge only.
+		// reach the sink as speakable text. C2 (bughunt 2026-12-04): the
+		// marker is a CONTROL EDGE, not a log line — when the guard trips
+		// at the ADAPTER (the labelled-guard kill paths of C1, or a
+		// multi-sentence shared-guard shape the talk loop's per-sentence
+		// scan misses) the talk loop's wasGuarded handoff never fires, and
+		// consuming the marker log-only left the aired prefix audio live
+		// with no clear frame reaching the child. This callback cannot
+		// own the wire (the talk loop does), so the retraction is carried
+		// as a pending edge the completion path turns into EXACTLY ONE
+		// EventClear before the corrected reply streams — the same shape
+		// the loop-side retraction of C1 guarantees. The completion path
+		// drains it via ClearFrameFrom in Binding.RunTurn.
+		turnCtx = voice.WithPendingClearFrame(turnCtx, pendingClear)
 		loop.SetVoiceDeltaSink(func(delta string) {
 			if strings.HasPrefix(delta, agent.VoiceDeltaRetractMarker) {
 				r.logger.Warn("voice turn: retracting the mid-generation streamed prefix (spoken guard trip)",
 					"session_id", sess.ID,
 					"conversation_id", sess.ConversationID,
 				)
+				adapterRetracted = true
 				return
 			}
 			streamSink.OnDelta(delta)
@@ -978,6 +1005,16 @@ func (r *loopTurnRunner) Run(ctx context.Context, sess voice.SessionHandle, prom
 	reply, err := loop.RunOnce(turnCtx, prompt, sess.ConversationID)
 	if err != nil {
 		return "", err
+	}
+	// C2 (bughunt 2026-12-04): latch the edge OUTSIDE the streaming block
+	// too — a guard trip the loop-side ledger saw (C1's
+	// voiceDeltaRetractIfStreamed on the labelled kill paths) consumed the
+	// marker while streaming was armed, but the marker can also arrive for
+	// a turn whose StreamSink block never armed (stream_reply off cannot
+	// produce an aired prefix, so a marker there is impossible and this
+	// latch is inert); the edge is what carries the trip to the wire.
+	if adapterRetracted {
+		pendingClear.Latch()
 	}
 	// Machine-shaped output guard for the SPOKEN lane (defect A,
 	// 2026-11-10): the chat lane's reply guard at RunOnceWithParts
