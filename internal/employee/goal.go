@@ -25,6 +25,7 @@ import (
 
 	"github.com/caimlas/meept/internal/bus"
 	"github.com/caimlas/meept/internal/kanban"
+	"github.com/caimlas/meept/internal/migrate"
 	"github.com/caimlas/meept/pkg/id"
 )
 
@@ -847,6 +848,23 @@ func (s *GoalStore) migrate() error {
 			return fmt.Errorf("migrate gate: %w", err)
 		}
 	}
+	// D-03 (bughunt 2026-12-04): pad legacy whole-second created_at rows
+	// (the pre-fix writer stamped time.RFC3339, and the three list queries
+	// ORDER BY created_at lexically — same-second goals tied and the order
+	// fell back to fetch order). Idempotent: the shape predicate only
+	// matches short legacy shapes (NULL/''/already-padded/malformed are
+	// skipped); re-runs touch zero rows. Best-effort: a failed pad must
+	// not brick the store open (fresh writes are canonical via goalTime).
+	// Gated on a pending check so fresh installs and already-padded
+	// databases skip the full-table UPDATE (the only NEW backfill this
+	// wave adds — legacy #224 open-time backfills stay unconditional
+	// per D-04; migration-gating them is a larger change).
+	if pending, err := migrate.LegacyPaddingPending("employee_goals", "created_at")(s.db); err == nil && pending {
+		if _, err := migrate.BackfillFixedWidthTimestamps(context.Background(), s.db,
+			"employee_goals", "created_at"); err != nil {
+			s.log.Warn("employee goals: legacy created_at padding failed", "error", err)
+		}
+	}
 	// C4a autonomy surface: additive columns for the round cap, rounds
 	// started, the durable blocked reason, and the CAS revision counter.
 	// Each ALTER is idempotent-safe when guarded by the duplicate-column
@@ -962,7 +980,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		g.ID, g.EmployeeID, g.Title, g.Mandate,
 		g.State.String(), string(g.Source), triggerRef,
 		g.Health.String(), lastAssessed, activePlan, history,
-		g.CreatedAt.Format(time.RFC3339), retiredAt, recentFindings,
+		goalTime(g.CreatedAt), retiredAt, recentFindings,
 		activePlanIDsJSON, maxPlanHistory, marshalGate(g.Gate),
 		g.MaxRounds, g.RoundsStarted, blockedReasonJSON, g.Revision,
 	)
@@ -1390,7 +1408,7 @@ func scanGoal(sc rowScanner) (*Goal, error) {
 		g.Revision = revision.Int64
 	}
 
-	t, err := time.Parse(time.RFC3339, createdAt)
+	t, err := parseGoalTime(createdAt)
 	if err != nil {
 		return nil, fmt.Errorf("unmarshal created_at: %w", err)
 	}
@@ -1517,11 +1535,23 @@ func marshalPlanIDs(planIDs []string) any {
 	return string(b)
 }
 
+// goalTimeLayout is the fixed-width RFC3339 layout for employee_goals
+// timestamps (migrate.IsoTimeLayout, always 9 fraction digits, UTC 'Z') —
+// the #198/#224 house convention. D-03 (bughunt 2026-12-04): the three
+// list queries ORDER BY created_at lexically, but the pre-fix writer
+// stamped whole-second time.RFC3339 — two goals created inside one wall
+// second produced IDENTICAL strings and the ORDER BY fell back to fetch
+// order (the #173 tie class), contrary to the #224 "no lexical consumer"
+// justification. Fixed width keeps the lexical order chronological and
+// tie-free. Readers keep time.Parse(time.RFC3339, ...) plus the tolerant
+// RFC3339Nano retry (parseGoalTime), which accepts both shapes.
+const goalTimeLayout = migrate.IsoTimeLayout
+
 // goalNullableString and goalNullableTime are goal-local variants of the
 // helpers in enforcement.go (enforcement's nullableTime was converted to
-// the fixed-width auditNullableTime by #224; goal timestamps feed no
-// lexical ordering consumer, so the RFC3339 shape here is unchanged).
-// They exist as value-receivers (rather than the
+// the fixed-width auditNullableTime by #224). See goalTimeLayout for the
+// D-03 correction of the earlier "no lexical ordering consumer"
+// justification. They exist as value-receivers (rather than the
 // pointer-receiver shape in enforcement.go) so the GoalStore call
 // sites stay allocation-free. Names are prefixed with "goal" to avoid a
 // package-level redeclaration against enforcement.go.
@@ -1532,9 +1562,29 @@ func goalNullableString(s string) any {
 	return s
 }
 
+// goalTime renders a timestamp for the employee_goals created_at column
+// (fixed width, lexically sortable). See goalTimeLayout.
+func goalTime(t time.Time) string {
+	return t.UTC().Format(goalTimeLayout)
+}
+
+// goalNullableTime is the nullable-column twin of goalTime (NULL for the
+// zero time). Used for retired_at/last_assessed.
 func goalNullableTime(t time.Time) any {
 	if t.IsZero() {
 		return nil
 	}
-	return t.UTC().Format(time.RFC3339)
+	return goalTime(t)
+}
+
+// parseGoalTime parses an employee_goals timestamp tolerant of both shapes
+// written across the table's history: the fixed-width goalTime shape the
+// writers emit since the D-03 fix AND the legacy whole-second time.RFC3339
+// rows that predate the open-time padding backfill. RFC3339Nano accepts
+// both; the RFC3339 retry covers the legacy vocabulary explicitly.
+func parseGoalTime(s string) (time.Time, error) {
+	if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
+		return t, nil
+	}
+	return time.Parse(time.RFC3339, s)
 }
