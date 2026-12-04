@@ -163,6 +163,12 @@ type AgentSummary struct {
 	QuotaFallbackModel string     `json:"quota_fallback_model,omitempty"`
 	QuotaWaitClass     string     `json:"quota_wait_class,omitempty"`
 	QuotaWaitReason    string     `json:"quota_wait_reason,omitempty"`
+	// SupervisorCategory is the C-RS5 supervisor escalation marker
+	// (refusal-supervisor 03/02 UI parity) sourced from the additive
+	// supervisor_category payload key on the agent.model_escalated
+	// event. Empty = no supervisor element renders (non-supervisor
+	// escalations keep the existing status render untouched).
+	SupervisorCategory string `json:"supervisor_category,omitempty"`
 }
 
 // AgentDetail is the drill-in payload. Combines the employee definition
@@ -840,6 +846,17 @@ type quotaStateMsg struct {
 	waitReason    string // "quota_wait" | "throttle_wait" | "throttle_resumed" | "throttle_give_up" | "" (I-M8)
 }
 
+// supervisorStateMsg carries a supervisor escalation status update for a
+// single agent (refusal-supervisor 03/02 UI parity), sourced from the
+// agent.model_escalated bus event (WS agent_progress lane). category ==
+// "" clears the element (non-supervisor events never carry the key, so
+// the existing render stays untouched).
+type supervisorStateMsg struct {
+	agentID  string
+	category string
+	reason   string
+}
+
 // quotaCountdownTickMsg re-renders quota badges so the live countdown stays
 // current. Emitted on a 30s cadence only while an episode is active; the
 // tick stops itself when the last episode clears.
@@ -1260,6 +1277,21 @@ func (p *AgentsPanel) Update(msg tea.Msg) tea.Cmd {
 			}
 		}
 		return tickCmd
+
+	case supervisorStateMsg:
+		// Supervisor escalation element (refusal-supervisor 03/02
+		// UI parity): store the C-RS5 category on the matching
+		// agent row. An empty category clears it. Rendering joins
+		// the detail-view status block; the list table keeps its
+		// existing cells (element is a detail status line, not a
+		// table — no tableutil sizing applies).
+		for i := range p.agents {
+			if p.agents[i].ID == msg.agentID {
+				p.agents[i].SupervisorCategory = msg.category
+				break
+			}
+		}
+		return nil
 
 	case tea.KeyPressMsg:
 		if p.subView == agentsViewDetail {
@@ -1820,6 +1852,21 @@ func (p *AgentsPanel) renderDetail() string {
 	b.WriteString(labelStyle.Render("risk cap:"))
 	b.WriteString(valueStyle.Render(orNA(d.RiskCeiling)))
 	b.WriteString("\n")
+	// Supervisor element (refusal-supervisor 03/02 UI parity):
+	// "supervisor: <category>" only when the row carries a
+	// supervisor_category — non-supervisor escalations render
+	// exactly as today. Byte-matched to the Flutter mirror
+	// (supervisor_status.dart supervisorStatusLine).
+	if d.Agent.SupervisorCategory != "" {
+		if supervisorStatusPresent(map[string]any{
+			"supervisor_category": d.Agent.SupervisorCategory,
+		}) {
+			b.WriteString(supervisorStatusLine(map[string]any{
+				"supervisor_category": d.Agent.SupervisorCategory,
+			}))
+			b.WriteString("\n")
+		}
+	}
 	if len(d.EscalatesTo) > 0 {
 		b.WriteString(labelStyle.Render("escalates:"))
 		b.WriteString(valueStyle.Render(strings.Join(d.EscalatesTo, ", ")))
