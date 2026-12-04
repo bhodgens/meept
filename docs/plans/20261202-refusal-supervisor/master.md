@@ -320,10 +320,11 @@ element AND a verification.
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
 | 00-research-judge-contract | REVIEWED | 1 | REVIEWED in-session 2026-12-03; CONTRACT_FROZEN @ 21e8059c7 (28-row corpus, 0.60 threshold, D3 pin recorded); orchestrator fix-ups on the sibling gate files (pkg/security import) |
-| 01-supervisor-core | REVIEWED | 3 | 00T @ 21e8059c7; 01/01 @ 2d2bc9651 (T2 delta gate-wins); 01/02 @ cfaed55d3 (gate 6/6; orchestrator fix-ups: inert ==2 chatter, lane-signature log matcher, posture alias split; deadcode-honest wiring); 01/03 @ 9c0280ff0 (hook+prefilter; P26/P27 dated extensions — child mechanically proved the verbatim list misses the doc's own hit list; extension deletion = verbatim restore; orchestrator U1000 fix-ups: extensions const + PrvIdx var -> doc-comments; child found+fixed Lock->RLock self-deadlock). Branch COMPLETE pending integration review |
-| 02-taxonomy-policy | REVIEWED | 2 | 00T @ de9bcf49f; 02/01 @ 2f83b5a1c (T6 provider_signal arbitrated C-RS3-verbatim; resolution wired into the hook as its production consumer); 02/02 @ 94104d398 (executors disclose/one_hop/surface/sanitize_retry + additive supervisor_category payload on handleRefusal's publish, source-keyed; epoch pre-bump keyed on RESOLVED action; sanitize wire evidence fallback=[sani,fb]/same=[sani]; orchestrator gate delta: branch-01 Budget row asserts the exact disclose suffix — 01-era log-and-ship pin mutually exclusive with wired disclose; orchestrator fix-up: blank-identifier params for the errors gate). Branch COMPLETE pending integration review |
-| 03-fleet-surfaces | REVIEWED | 3 | 00T @ bd30b1acb; 03/01 @ ea1f38f37 (per-employee + ProvidersConfig.SupervisorModel + doctor check; clone propagation load-bearing; doctor gate tag lifted); 03/02 @ 90acdf996 (TUI detail-view element + Flutter mirror, single-fixture parity; orchestrator U1000 fix-up: supervisorStatusPresent wired at render); 03/03 @ (see git log) result-check advisory, step-scope-gated on stp- trace prefix (branch-01 budget rows force it), structural budget, fleet tag lifted -> FleetPrecedence GREEN. Branch COMPLETE pending integration review. Integration fold-ins owed: UI deviations (detail-view/zone-id/no-tableutil/clear-on-absent), three-tier doctor fallthrough note, result-check prompt arbitration (skeleton-derived, bespoke prompt = follow-up if wanted) |
-| 04-e2e-suites | REVIEWED | 1 | 00T manifest @ 7a9cb520a (todo->RED precedent; selector correction: MEEPT_E2E_SUITES does not exist — real mechanism is e2e-affected.sh path_map); 01 suite @ fea0e5b2b (S1-S8 GREEN 1.3s in-process; revert-proofs S1/S4; legacy refusal e2e untouched; manifest flipped implemented; e2e-affected-area AREA=refusal-supervisor selects + passes). DISCOVERED -> gh #231: daemon never wires cfg.RefusalSupervisor onto loops + refusalEventPublisher unwired — feature OFF in live daemons until #231 lands; in-process suite contract unaffected. Branch COMPLETE pending integration review |
+| 01-supervisor-core | REVIEWED | 3 | 00T @ 21e8059c7; 01/01 @ 2d2bc9651 (T2 delta gate-wins); 01/02 @ cfaed55d3 (gate 6/6; orchestrator fix-ups: inert ==2 chatter, lane-signature log matcher, posture alias split; deadcode-honest wiring); 01/03 @ 9c0280ff0 (hook+prefilter; P26/P27 dated extensions — child mechanically proved the verbatim list misses the doc's own hit list; extension deletion = verbatim restore; orchestrator U1000 fix-ups: extensions const + PrvIdx var -> doc-comments; child found+fixed Lock->RLock self-deadlock). Branch COMPLETE-PENDING-WIRING — wiring leaf open — branch 05; feature production-inert until #231 lands (gh issue) |
+| 02-taxonomy-policy | REVIEWED | 2 | 00T @ de9bcf49f; 02/01 @ 2f83b5a1c (T6 provider_signal arbitrated C-RS3-verbatim; resolution wired into the hook as its production consumer); 02/02 @ 94104d398 (executors disclose/one_hop/surface/sanitize_retry + additive supervisor_category payload on handleRefusal's publish, source-keyed; epoch pre-bump keyed on RESOLVED action; sanitize wire evidence fallback=[sani,fb]/same=[sani]; orchestrator gate delta: branch-01 Budget row asserts the exact disclose suffix — 01-era log-and-ship pin mutually exclusive with wired disclose; orchestrator fix-up: blank-identifier params for the errors gate). Branch COMPLETE-PENDING-WIRING — wiring leaf open — branch 05; feature production-inert until #231 lands (gh issue) |
+| 03-fleet-surfaces | REVIEWED | 3 | 00T @ bd30b1acb; 03/01 @ ea1f38f37 (per-employee + ProvidersConfig.SupervisorModel + doctor check; clone propagation load-bearing; doctor gate tag lifted); 03/02 @ 90acdf996 (TUI detail-view element + Flutter mirror, single-fixture parity; orchestrator U1000 fix-up: supervisorStatusPresent wired at render); 03/03 @ (see git log) result-check advisory, step-scope-gated on stp- trace prefix (branch-01 budget rows force it), structural budget, fleet tag lifted -> FleetPrecedence GREEN. Branch COMPLETE-PENDING-WIRING — wiring leaf open — branch 05; feature production-inert until #231 lands (gh issue). Integration fold-ins owed: UI deviations (detail-view/zone-id/no-tableutil/clear-on-absent), three-tier doctor fallthrough note, result-check prompt arbitration (skeleton-derived, bespoke prompt = follow-up if wanted) |
+| 04-e2e-suites | REVIEWED | 1 | 00T manifest @ 7a9cb520a (todo->RED precedent; selector correction: MEEPT_E2E_SUITES does not exist — real mechanism is e2e-affected.sh path_map); 01 suite @ fea0e5b2b (S1-S8 GREEN 1.3s in-process; revert-proofs S1/S4; legacy refusal e2e untouched; manifest flipped implemented; e2e-affected-area AREA=refusal-supervisor selects + passes). DISCOVERED -> gh #231: daemon never wires cfg.RefusalSupervisor onto loops + refusalEventPublisher unwired — feature OFF in live daemons until #231 lands; in-process suite contract unaffected. Branch COMPLETE-PENDING-WIRING — wiring leaf open — branch 05; feature production-inert until #231 lands (gh issue) |
+| 05-daemon-wiring | PENDING | 0 | wiring leaf: daemon wires cfg.RefusalSupervisor onto agent template + registry (mirror SetGlobalRefusalModel at components.go:2832/:4408) + refusalEventPublisher -> daemon bus publisher; e2e: live-daemon flag-on scenario (S9); blocking gh #231 |
 
 Status values: PENDING | TESTS_IN_PROGRESS | TESTS_VALIDATED |
 IN_PROGRESS | IMPLEMENTED | REVIEWED | COMPLETE | BLOCKED
@@ -332,6 +333,9 @@ Gate rule: implementation children stay PENDING until their branch's
 test-gate leaf reaches TESTS_VALIDATED; branches touching judge text
 (01/02 onward, 02, 04) additionally stay PENDING until master records
 CONTRACT_FROZEN.
+
+A branch is COMPLETE only when its feature works END-TO-END in a live
+daemon. Unwired = not complete. Hard rule (owner, 2026-12-03).
 
 ## Execution Budgets
 
@@ -384,6 +388,9 @@ turn + cloud-only judge candidate => posture blocks the judge call,
 turn completes as if not-refusal; (5) legacy refusal e2e suite
 (e2e/suites/refusal/) untouched green — provider-signal behavior
 byte-identical.
+
+S9 (live-daemon flag-on) is required before branch 05 closes;
+in-process S1-S8 do not exercise the wiring.
 
 ## Test Gate
 
@@ -441,6 +448,23 @@ to C-RS1/C-RS3 and the affected leaves — no open questions remain.
 - **D4 RESOLVED (A1):** result-check stays ADVISORY-BESIDE the frozen
   verification chain (the recommended option). Promotion to a gating
   role requires a future amendment with judge-divergence data.
+
+## Branch 05 — Daemon Wiring (BLOCKING, OPEN)
+
+**Status: OPEN — this tree is NOT complete.**
+
+Branches 01–04 are stamped COMPLETE-PENDING-WIRING, not COMPLETE: the
+supervisor ships production-inert because the daemon never wires
+`cfg.RefusalSupervisor` onto the agent template + registry (mirror
+`SetGlobalRefusalModel` at components.go:2832/:4408) and the
+`refusalEventPublisher` is unwired from the daemon bus publisher.
+
+- Tracking issue: gh #231 (BLOCKING). A wiring failure is a HARD FAILURE
+  of this tree — flag-off byte-identical greens do not close it.
+- Gate: S9 (live-daemon flag-on) must pass before Branch 05 closes;
+  in-process S1-S8 do not exercise the wiring.
+- The completion report's "campaign complete" claim is superseded by
+  this section.
 
 ## Notes
 
