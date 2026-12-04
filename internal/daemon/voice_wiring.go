@@ -85,6 +85,13 @@ type VoiceWiring struct {
 	Routes *commhttp.VoiceRoutes
 	// Employee holds the goal hold seam + call store (leaf 12 wiring).
 	Employee *VoiceEmployeeWiring
+	// SupervisorClient is the DEDICATED voice-supervisor chatter client
+	// resolved at wire time when voice.supervisor_model is set (R2-2,
+	// bughunt 2026-12-04 regression review). Nil when unset/unresolved
+	// (the gate falls back to the classifier chatter, which the drain
+	// already covers). drainLLMUsageStores includes it so an in-flight
+	// supervisor-verdict llm_calls row cannot be dropped at shutdown.
+	SupervisorClient *llm.Client
 	// Local is the local voice leg (leaf 07). Nil when
 	// voice.local.enabled is false - leaf 08's RPC refuses opens on nil
 	// with the disabled-leg error.
@@ -813,11 +820,17 @@ func WireVoice(ctx context.Context, deps WireVoiceDeps) (*VoiceWiring, error) {
 	// classifier chatter (legacy behavior); nil chatter with
 	// Enabled=true degrades the gate to allow-all with a logged warning.
 	var supervisor voice.Supervisor
+	var supervisorDedicatedClient *llm.Client
 	chatter := deps.SupervisorChatter
 	if cfg.SupervisorModel != "" {
 		if deps.SupervisorChatterClient != nil {
 			if dedicated := deps.SupervisorChatterClient(cfg.SupervisorModel); dedicated != nil {
 				chatter = &chatterAdapter{client: dedicated}
+				// R2-2 (bughunt 2026-12-04 regression): retain the client
+				// on the wiring so drainLLMUsageStores can reach it at
+				// shutdown - without this the dedicated client's
+				// llm_calls inserts were invisible to the drain.
+				supervisorDedicatedClient = dedicated
 				vlog.Info("voice wiring: supervisor gate resolved dedicated model",
 					"supervisor_model", cfg.SupervisorModel)
 			} else {
@@ -928,13 +941,14 @@ func WireVoice(ctx context.Context, deps WireVoiceDeps) (*VoiceWiring, error) {
 	}
 
 	w := &VoiceWiring{
-		Manager:    manager,
-		Registry:   registry,
-		Dialer:     dialer,
-		Binding:    employee.Binding,
-		ChildProc:  child,
-		TextServer: textServer,
-		Employee:   employee,
+		Manager:          manager,
+		Registry:         registry,
+		Dialer:           dialer,
+		Binding:          employee.Binding,
+		ChildProc:        child,
+		TextServer:       textServer,
+		Employee:         employee,
+		SupervisorClient: supervisorDedicatedClient,
 		// LIVE SUPERVISOR ENABLEMENT (leaf 06/01 merge fix): resolved
 		// post-construction below (the literal cannot reference w).
 		supervisor:         supervisor,
