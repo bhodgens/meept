@@ -1,5 +1,3 @@
-//go:build supervisor_fleet_pending
-
 // TEST-GATE ONLY (plans/20261202-refusal-supervisor/03-fleet-surfaces/
 // 00T-gate-tests.md, T3 TUI supervisor status element). RED by design
 // until the UI-parity implementation leaf lands: the compile failure
