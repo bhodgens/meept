@@ -231,6 +231,15 @@ func (l *AgentLoop) supervisorRetryBudgetLimit() int {
 	if spec != nil && spec.SupervisorRetryBudget > 0 {
 		return spec.SupervisorRetryBudget
 	}
+	// R1-1 (bughunt 2026-12-04 regression): the global tier must read the
+	// ARMED config (wired from meept.json5 [refusal_supervisor] at
+	// components.go:2856 / registry.go:1062), not a package-level zero —
+	// the zero always resolves to the hardcoded default 1, silently
+	// ignoring a configured global retry_budget. supervisorConfig()'s own
+	// nil/RLock guard keeps flag-off = default (byte-identical).
+	if cfg, armed := l.supervisorConfig(); armed {
+		return cfg.ResolvedRetryBudget()
+	}
 	return supervisorCfgDefault.ResolvedRetryBudget()
 }
 
