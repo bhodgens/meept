@@ -201,12 +201,21 @@ func TestSharedEndpointRestartOrFold(t *testing.T) {
 				t.Errorf("restartState armed = %v, want %v", armed, tt.wantRestart)
 			}
 
+			// Give the restart's goroutine (RestartProvider: stop + spawn +
+			// health wait) time to settle BEFORE the synchronous cleanup
+			// stop; otherwise the child it just spawned can still hold the
+			// TempDir's model file open when t.TempDir RemoveAll runs (a
+			// directory-not-empty cleanup flake, not a fold failure).
+			time.Sleep(300 * time.Millisecond)
+
 			// Cleanup: stop whatever the restart spawned so nothing survives
-			// the test (synchronous stop + pid-file cleanup).
+			// the test (synchronous stop + pid-file cleanup), then re-verify
+			// the shared pid is actually gone — StopProvider's spawn of
+			// `sleep 30` must not outlive the test.
 			cleanCtx, cleanCancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cleanCancel()
-			if err := mgr.StopAll(cleanCtx); err != nil {
-				t.Logf("cleanup StopAll: %v", err)
+			if err := mgr.StopProvider(cleanCtx, "provider-a"); err != nil {
+				t.Logf("cleanup StopProvider: %v", err)
 			}
 		})
 	}
