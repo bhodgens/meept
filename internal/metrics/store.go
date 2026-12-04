@@ -1382,18 +1382,32 @@ func (s *Store) GetLiveMetrics() (*LiveMetricsSnapshot, error) {
 		metrics.ModelFailovers = 0
 	}
 
+	// llm_call insert failures (issue #226 / bughunt B-08): the expvar
+	// "metrics.llm_call_insert_failures" is registered but never served
+	// (no /debug/vars endpoint exists in this daemon), so the counter was
+	// reachable only in-process. Expose it on the live-metrics surface —
+	// the snapshot GetLiveMetrics serves and SubscribeMetrics relays — so
+	// a swallowed insert is operator-visible. Read AFTER Close too: the
+	// expvar outlives the DB handle.
+	metrics.LLMCallInsertFailures = int(llmCallInsertFailures.Value())
+
 	return metrics, nil
 }
 
 // LiveMetricsSnapshot represents a point-in-time metrics snapshot.
 type LiveMetricsSnapshot struct {
-	Timestamp      time.Time      `json:"timestamp"`
-	ActiveAgents   int            `json:"active_agents"`
-	RequestsPerSec float64        `json:"requests_per_sec"`
-	TokenUsageRate float64        `json:"token_usage_rate"`
-	QueueDepth     int            `json:"queue_depth"`
-	ModelFailovers int            `json:"model_failovers"`
-	Metadata       map[string]any `json:"metadata,omitempty"`
+	Timestamp      time.Time `json:"timestamp"`
+	ActiveAgents   int       `json:"active_agents"`
+	RequestsPerSec float64   `json:"requests_per_sec"`
+	TokenUsageRate float64   `json:"token_usage_rate"`
+	QueueDepth     int       `json:"queue_depth"`
+	ModelFailovers int       `json:"model_failovers"`
+	// LLMCallInsertFailures mirrors the expvar
+	// "metrics.llm_call_insert_failures" (RecordLLMCall inserts that
+	// failed and were swallowed — bughunt B-08). Cumulative since process
+	// start; exposed here because no expvar HTTP handler is mounted.
+	LLMCallInsertFailures int            `json:"llm_call_insert_failures"`
+	Metadata              map[string]any `json:"metadata,omitempty"`
 }
 
 // GetHistoricalMetrics returns historical metrics for a time range.
