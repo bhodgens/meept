@@ -1597,10 +1597,21 @@ func (s *SQLiteStore) Archive(sessionID string, archived bool) error {
 }
 
 // UpdateDesignation sets the session's designation status.
+//
+// F-5 (bughunt F report): the designation timestamps use nowRecency() —
+// the same fixed-width sessionRecencyLayout writer as every other
+// sessions-table stamp (issue #173) — not whole-second time.RFC3339,
+// which wrote a second timestamp vocabulary into the sessions row
+// (ties inside one wall second and lexical mismatches against the
+// fixed-width shape). No ORDER BY reads designation_created_at/
+// updated_at today, so this is vocabulary unification, not an
+// ordering fix; the padding backfill (migrate()) does not cover these
+// columns and legacy second-precision rows are untouched — readers of
+// designation stamps stay lenient (display/format only).
 func (s *SQLiteStore) UpdateDesignation(sessionID string, status DesignationStatus, reason, priority string) error {
 	s.mu.Lock()
 
-	now := time.Now().UTC().Format(time.RFC3339)
+	now := nowRecency()
 
 	// First check if the session has an existing designation
 	var existingStatus string
