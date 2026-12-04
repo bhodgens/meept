@@ -355,7 +355,11 @@ func TestSupervisorBudget(t *testing.T) {
 		// hop counter (maxRefusalFallbackHops = 2 stays armed).
 		assert.Equal(t, 0, loop.refusalFallbackHops,
 			"supervisor budget must be a separate counter — refusalFallbackHops untouched")
-		assert.Equal(t, reply, got, "disclose-default turn completes with the original reply plus at most the suffix")
+		// Disclose is wired end-to-end (leaf 02/02): the resolved action
+		// for soft_decline under ["disclose"] is the code-appended
+		// C-RS5 suffix — the row's own "at most the suffix" contract.
+		assert.Equal(t, reply+"\n\n[supervisor: "+string(SupCatSoftDecline)+"]", got,
+			"disclose-default turn completes with the original reply plus the exact suffix")
 	})
 
 	t.Run("provider-signal-fired-zero-judge-calls", func(t *testing.T) {

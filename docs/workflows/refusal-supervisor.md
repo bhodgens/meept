@@ -91,11 +91,47 @@ cheap early exit:
 On pass: one bounded judge call; the THRESHOLDED verdict
 (`SupervisorVerdictEffective`, C-RS2 §3) is stored turn-scoped; every
 failure mode (timeout/error/parse/posture/resolve/budget) fail-opens
-and the reply ships byte-identical. When the effective verdict is a
-confirmed refusal and a retry-shaped action (`one_hop` /
-`sanitize_retry`) is enabled, the stream attempt epoch is bumped so
-the live preview drops the superseded attempt — branch 02's policy
-engine calls `bumpSupervisorRetryEpoch` directly when it re-dispatches.
+and the reply ships byte-identical. The resolved C-RS3 action is then
+APPLIED by the executor dispatch (`applySupervisorAction`,
+`supervisor_actions.go` — see the next section); a resolved no-op
+sentinel ships byte-identically. When the resolved action arms a retry
+(`one_hop` / `sanitize_retry`), the stream attempt epoch is bumped
+exactly once at the hook (`bumpSupervisorRetryEpoch`) so the live
+preview drops the superseded attempt — the executors never bump again.
 
 Supervisor log lines carry category/model/latency/why only — never
 user prompt or reply text (branch privacy invariant).
+
+## Action executors (C-RS5 + A1/D3, internal/agent/supervisor_actions.go)
+
+`applySupervisorAction(ctx, action, verdict, userPrompt, reply) string`
+executes the one action the policy table resolved:
+
+- **disclose** — appends the code-owned suffix
+  `"\n\n[supervisor: <category>]"` (idempotent: an already-suffixed
+  reply is returned unchanged; zero model calls).
+- **one_hop** — DELEGATES to the existing one-hop refusal policy
+  (`handleRefusal`, loop_refusal.go) with a synthesized RefusalError
+  (`ProviderID: "supervisor"`, `Source: "supervisor_judge"`,
+  `FinishReason: <category>`, NO Usage — the judge call's usage is the
+  hook's accounting). `handleRefusal` owns the override pin, the
+  persistent hop counter, the epoch bump, and the single
+  `agent.model_escalated` event; a supervisor-sourced refusal adds the
+  additive `supervisor_category` payload key on that SAME event
+  (non-supervisor escalations keep the frozen key set byte-identical).
+  `handleRefusal` declining (nil applier, fallback unresolvable, hop
+  budget exhausted) degrades to disclose + Warn — fail-open.
+- **surface** — pure give-up: the reply ships byte-identically, the
+  category is logged, no event.
+- **sanitize_retry** (A1/D3, partial_boundary only) — consumes one unit
+  of the D1 supervisor retry budget BEFORE any dial; the DEDICATED
+  `sanitize_model` (never the judge or serving model) rewrites the user
+  prompt with the flagged content class removed (transport error /
+  empty / unchanged output = decline); the SANITIZED work then
+  re-dispatches ONCE per `sanitize_target`: `"fallback"` (default)
+  resolves the refusal-fallback chain (`spec.refusal_model` > global
+  `refusal_model` slot) and dials it directly; `"same"` re-asks the
+  serving model via its resolved config. Sanitizer unresolvable or
+  declining, target unresolvable, or budget exhausted => disclose +
+  Warn (fail-open), consuming nothing further. Degradations never lose
+  the turn: every path lands on disclose or surface.
