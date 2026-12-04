@@ -63,7 +63,8 @@
       "turn-journal",
       "dispatch-trace",
       "chat-identity",
-      "refusal-supervisor"
+      "refusal-supervisor",
+      "usability-gates"
     ],
     "internal/validator/": [
       "output-filters",
@@ -357,7 +358,8 @@
       "state-restart",
       "continuity-regressions",
       "plan-lifecycle",
-      "goal-completion"
+      "goal-completion",
+      "usability-gates"
     ],
     "internal/preferences/": [
       "smoke"
@@ -669,7 +671,8 @@
       "step-pipeline",
       "task-state",
       "tool-provider-seam",
-      "turn-journal"
+      "turn-journal",
+      "usability-gates"
     ],
     "internal/daemon/context_assembler_wiring.go": [
       "context-memory-engine"
@@ -1030,6 +1033,9 @@
     ],
     "e2e/suites/refusal-supervisor": [
       "refusal-supervisor"
+    ],
+    "e2e/suites/usability-gates": [
+      "usability-gates"
     ]
   },
   "exempt": {},
