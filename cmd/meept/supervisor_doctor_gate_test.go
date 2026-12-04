@@ -1,5 +1,3 @@
-//go:build supervisor_fleet_pending
-
 // TEST-GATE ONLY (plans/20261202-refusal-supervisor/03-fleet-surfaces/
 // 00T-gate-tests.md, T2 doctor check). RED by design until the fleet
 // implementation leaf lands: the compile failure must name the

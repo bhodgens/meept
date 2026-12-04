@@ -1280,6 +1280,10 @@ type AgentLoop struct {
 	// globalRefusalModel mirrors the global models.json5 refusal_model slot
 	// (SetGlobalRefusalModel at wiring time); spec.RefusalModel outranks it.
 	globalRefusalModel string
+	// globalSupervisorModel mirrors the global models.json5 supervisor_model
+	// slot (SetGlobalSupervisorModel at wiring time, branch 03 leaf 01);
+	// spec.SupervisorModel outranks it in supervisorRefForSpec.
+	globalSupervisorModel string
 	// refusalServingRef supplies the currently-serving "provider/model" ref
 	// for the one-hop comparison (default l.refusalServingModelRef).
 	refusalServingRef func() string
@@ -11090,6 +11094,15 @@ func (l *AgentLoop) ConfigSnapshot() []LoopOption {
 		// slot lost). Mirrors the SetGlobalRefusalModel wiring call in
 		// components.go on the template itself.
 		WithGlobalRefusalModel(l.globalRefusalModel),
+
+		// --- Refusal-supervisor branch 03 leaf 01 (A1/D2): the global
+		// models.json5 supervisor_model slot must survive the clone the
+		// same way — without it a per-session loop had
+		// supervisorRefForSpec resolve "" on the global tier and silently
+		// fell through to the classifier lane even with the slot
+		// configured. Mirrors the SetGlobalSupervisorModel wiring call on
+		// the template itself.
+		WithGlobalSupervisorModel(l.globalSupervisorModel),
 
 		// --- Moment renderer (plan 20261110-situational leaf 01/02):
 		// per-session clones (chat manager + voice GetOrCreateWired) must

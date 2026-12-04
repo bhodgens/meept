@@ -156,7 +156,8 @@ func (l *AgentLoop) supervisorResolverImpl() *llm.Resolver {
 // supervisorJudgeModelRef resolves the judge model ref (gate T5
 // resolve table, C-RS1/A1/D2 precedence):
 //
-//	AgentSpec.SupervisorModel (per-agent) > config Model >
+//	per-employee slot (supervisorRefForSpec: spec.SupervisorModel >
+//	global models.json5 supervisor_model slot) > config Model >
 //	loop model ref (the classifier lane) > small_model tier.
 //
 // A named ref resolves alias-or-ref via ResolveEscalationRef (the
@@ -166,14 +167,13 @@ func (l *AgentLoop) supervisorJudgeModelRef(cfg config.RefusalSupervisorConfig) 
 	l.mu.RLock()
 	spec := l.spec
 	modelRef := l.modelRef
+	globalSupervisor := l.globalSupervisorModel
 	l.mu.RUnlock()
 	resolver := l.supervisorResolverImpl()
 
-	// 1) Per-agent spec field (A1/D2 precedence head).
-	ref := ""
-	if spec != nil {
-		ref = spec.SupervisorModel
-	}
+	// 1) Per-employee fleet slot (branch 03 leaf 01): the spec override,
+	// else the global supervisor_model slot mirrored at wiring time.
+	ref := supervisorRefForSpec(spec, globalSupervisor)
 	// 2) Global config Model.
 	if ref == "" {
 		ref = cfg.Model
