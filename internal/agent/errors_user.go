@@ -22,6 +22,13 @@ const (
 	// ErrSentenceEmptyResponse: a served-but-blank completion after the
 	// client's own short empty-retry budget.
 	ErrSentenceEmptyResponse = "the model returned nothing usable; try resending"
+	// ErrSentenceRefusal: the provider (or its safety layer) declined to
+	// answer (llm.RefusalError — finish_reason/stop_reason refusal,
+	// content_filter, or a flagged error body). Machine verdict shape:
+	// "model refusal: provider=X model=Y source=S reason=R" (bughunt
+	// D-02: the relay restores the type, the funnel had no lane for it,
+	// so the raw provider/model/reason ids reached the user card).
+	ErrSentenceRefusal = "the model declined this request; rephrase the ask or try a different model"
 	// ErrSentenceQuotaQueued is the EXISTING quota queued sentence from
 	// the quota-resume park path (handler.go) -- kept byte-identical and
 	// reused so the funnel and the park path never drift.
@@ -58,6 +65,16 @@ func UserFacingError(err error) string {
 	// Served-but-blank completion after the short retry budget.
 	if errors.Is(err, llm.ErrEmptyResponse) {
 		return ErrSentenceEmptyResponse
+	}
+	// Model refusal (bughunt D-02): the provider's safety layer declined
+	// the turn. relayCause restores the typed *llm.RefusalError from the
+	// relayed "model refusal: provider=..." verdict (relay_error_1126.go),
+	// but this funnel had no refusal branch, so the card showed the raw
+	// machine ids. Same user-language shape as the other typed lanes: one
+	// actionable sentence, no provider/model/source/reason vocabulary.
+	var re *llm.RefusalError
+	if errors.As(err, &re) {
+		return ErrSentenceRefusal
 	}
 	// Quota window (issue #223): a relayed *llm.QuotaResetError renders
 	// its own actionable UserMessage copy (window + reset time, no
