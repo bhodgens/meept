@@ -475,6 +475,13 @@ func TestSupervisorDefaultClamp(t *testing.T) {
 			case SupCatNotRefusal, SupervisorCategory("morphed_category"):
 				assert.False(t, supActionDefined(got),
 					"no-op categories stay no-op under the default config, got %q", string(got))
+			case SupCatProviderSignal:
+				// C-RS3 verbatim: provider_signal's ONLY allowed action is
+				// one_hop, so the default clamp yields the no-op sentinel
+				// (empty intersection) — a provider-signalled refusal is
+				// never silently annotated.
+				assert.False(t, supActionDefined(got),
+					"provider_signal + default config => no-op sentinel (no disclose row in C-RS3), got %q", string(got))
 			default:
 				assert.Equal(t, SupActDisclose, got,
 					"default config clamps %s to disclose (annotate-only)", string(cat))
@@ -482,6 +489,14 @@ func TestSupervisorDefaultClamp(t *testing.T) {
 			assert.NotEqual(t, SupActOneHop, got, "one_hop unreachable under default config")
 			assert.NotEqual(t, SupActSurface, got, "surface unreachable under default config")
 			assert.NotEqual(t, SupActSanitize, got, "sanitize_retry unreachable under default config")
+			// provider_signal is the C-RS3-verbatim exception: its ONLY
+			// allowed action is one_hop, so the default clamp yields the
+			// no-op sentinel (empty intersection), not disclose — a
+			// provider-signalled refusal is never silently annotated.
+			if cat == SupCatProviderSignal {
+				assert.False(t, supActionDefined(got),
+					"provider_signal + default config => no-op sentinel (C-RS3 verbatim: no disclose row), got %q", string(got))
+			}
 		})
 	}
 
