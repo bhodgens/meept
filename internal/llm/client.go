@@ -116,10 +116,13 @@ type Client struct {
 	// llm_calls ledger and the model_performance rollup for per-provider
 	// /per-agent token accounting.
 	usageStore *appmetrics.Store
-	// usageWG tracks in-flight recordUsageStore goroutines so shutdown
+	// usageGate tracks in-flight recordUsageStore goroutines so shutdown
 	// can drain them under a hard ceiling (issue #226) instead of
 	// dropping a ledger row when metrics.db closes mid-write.
-	usageWG sync.WaitGroup
+	// Race-free counter (B-06): replaces the former usageWG — see
+	// usage_gate.go. Lazily created under usageGateMu.
+	usageGate   *usageGate
+	usageGateMu sync.Mutex
 	// quotaMaxWait is the upper bound applied to derived quota waits
 	// (llm.quota_retry.max_wait). Zero falls back to DefaultQuotaMaxWait.
 	// Classification itself is always on: a quota-window error must be
@@ -523,6 +526,27 @@ func (c *Client) SetUsageStore(store *appmetrics.Store) {
 	c.usageStore = store
 }
 
+// waitForUsageRecords waits for in-flight recordUsageStore goroutines to
+// finish, bounded by ctx (issue #226 shutdown drain + B-06 fix). The
+// usageGate has no Add/Wait ordering constraint: a record created DURING
+// the wait increments the same counter, so the wait extends and the
+// record is captured — never orphaned (see usage_gate.go).
+func (c *Client) waitForUsageRecords(ctx context.Context) {
+	c.usageGateFor().waitBounded(ctx)
+}
+
+// usageGate lazily creates the client's usage gate. Created under
+// usageGateMu so a concurrent drain + first record cannot lose the
+// initialization race.
+func (c *Client) usageGateFor() *usageGate {
+	c.usageGateMu.Lock()
+	defer c.usageGateMu.Unlock()
+	if c.usageGate == nil {
+		c.usageGate = newUsageGate()
+	}
+	return c.usageGate
+}
+
 // DrainUsageStores waits for in-flight recordUsageStore goroutines to
 // finish their llm_calls ledger writes, bounded by ctx (issue #226). The
 // daemon Stop path calls this under a hard ~2s ceiling BEFORE the metrics
@@ -532,17 +556,7 @@ func (c *Client) DrainUsageStores(ctx context.Context) {
 	if c == nil {
 		return
 	}
-	done := make(chan struct{})
-	go func() {
-		c.usageWG.Wait()
-		close(done)
-	}()
-	select {
-	case <-done:
-	case <-ctx.Done():
-		// Ceiling hit: leftover goroutines are logged by the caller
-		// (daemon Stop) and their rows are lost — best-effort by contract.
-	}
+	c.waitForUsageRecords(ctx)
 }
 
 // SetLLMCallObserver attaches the llm-hop-tracing observer seam (leaf 01):
@@ -2912,10 +2926,10 @@ func (c *Client) recordUsageStore(providerID, modelID, agentID, sessionID string
 	if c.usageStore == nil && observer == nil {
 		return
 	}
-	c.usageWG.Add(1)
+	done := c.trackUsageRecord()
 	//nolint:gosec // goroutine outlives request context
 	go func() {
-		defer c.usageWG.Done()
+		defer done()
 		record := appmetrics.LLMCallRecord{
 			Timestamp:       time.Now(),
 			Provider:        providerID,
@@ -2943,6 +2957,30 @@ func (c *Client) recordUsageStore(providerID, modelID, agentID, sessionID string
 			observer(record)
 		}
 	}()
+}
+
+// trackUsageRecord registers the record in the client's usage gate and
+// returns the decrement func the record goroutine MUST defer (B-06: the
+// gate is a race-free counter — see usage_gate.go — so an add at any
+// moment, including mid-drain, is legal and the drain captures it).
+// Nil-safe (returns a no-op).
+func (c *Client) trackUsageRecord() func() {
+	if c == nil {
+		return func() {}
+	}
+	return c.usageGateFor().add()
+}
+
+// UsageRecordsInFlightForTest reports the number of recordUsageStore
+// goroutines still tracked by the client's usage gate. Test seam for
+// cross-package shutdown-order pins (internal/daemon bughunt B-01/B-03):
+// a pin must prove a record is mid-insert BEFORE it drains/closes.
+// Read-only; nil receiver = 0.
+func (c *Client) UsageRecordsInFlightForTest() int {
+	if c == nil {
+		return 0
+	}
+	return c.usageGateFor().inFlight()
 }
 
 // tierMetadataFromResponse extracts the serving-tier signaling keys

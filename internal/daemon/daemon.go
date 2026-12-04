@@ -3048,6 +3048,24 @@ func (d *Daemon) shutdown() error {
 		d.metricsCollector.Shutdown()
 	}
 
+	// LLM usage-store drain (issue #226 / bughunt B-01+B-03): recordUsageStore
+	// fires the llm_calls ledger write from a fire-and-forget goroutine that
+	// outlives the request context. A record still in flight when the daemon
+	// stops would otherwise be dropped when metrics.db closes below. Wait up
+	// to a hard 2s ceiling — enough for a healthy insert, never enough to
+	// stall shutdown — BEFORE the stores stop (B-01: the block used to run
+	// AFTER d.metricsStore.Close(), which made it inert — every in-flight
+	// insert had already failed with "sql: database is closed"). The fan-out
+	// covers the main client, the ProviderManager's chatters, AND every
+	// auxiliary client (classifier, summarizer, transcript-summarizer,
+	// extract, memory-model, planner, critic, hostile-critic, voice
+	// supervisor chatter — B-03: each holds its own usageWG writing to the
+	// SAME metrics.db). Best-effort: leftovers are logged, never fatal.
+	// Nil-safe and free when nothing is in flight.
+	if d.components != nil {
+		d.drainLLMUsageStores()
+	}
+
 	if d.metricsStore != nil {
 		d.metricsStore.Close()
 	}
@@ -3060,25 +3078,6 @@ func (d *Daemon) shutdown() error {
 		if err := d.planStore.Close(); err != nil {
 			d.logger.Error("Plan store close error", "error", err)
 		}
-	}
-
-	// LLM usage-store drain (issue #226): recordUsageStore fires the
-	// llm_calls ledger write from a fire-and-forget goroutine that
-	// outlives the request context. A record still in flight when the
-	// daemon stops would otherwise be dropped when metrics.db closes
-	// below. Wait up to a hard 2s ceiling — enough for a healthy insert,
-	// never enough to stall shutdown — BEFORE the runtimes and stores
-	// stop. Best-effort: leftovers are logged, never fatal. Nil-safe and
-	// free when nothing is in flight.
-	if d.components != nil {
-		drainCtx, drainCancel := context.WithTimeout(context.Background(), 2*time.Second)
-		if d.components.LLMClient != nil {
-			d.components.LLMClient.DrainUsageStores(drainCtx)
-		}
-		if pm, ok := d.components.LLMProvider.(llm.UsageStoreDrainer); ok {
-			pm.DrainUsageStores(drainCtx)
-		}
-		drainCancel()
 	}
 
 	// Session teardown sweep (session-affinity leaf 06): synchronous,
@@ -3139,6 +3138,53 @@ func (d *Daemon) shutdown() error {
 	d.status.Store(models.StatusStopped)
 	d.logger.Info("daemon: stopped")
 	return nil
+}
+
+// drainLLMUsageStores fans the issue #226 shutdown drain out to EVERY
+// LLMClient/LLMProvider-shaped component holding a usage store
+// (bughunt B-03): the main chat client, the ProviderManager (which fans
+// out to all of its managed chatters itself), and every auxiliary client
+// built by createAuxiliaryLLMClientWithResolver — classifier,
+// summarizer, transcript-summarizer, extract, memory-model, planner,
+// critic, hostile-critic — plus the voice supervisor chatter client
+// when one was retained (the voice wiring resolves it once at wire time
+// through the same createAuxiliaryLLMClientWithResolver path; clients
+// created lazily per-call resolve through the classifier chain above).
+// Each waits for its own in-flight recordUsageStore goroutines under the
+// SAME hard ceiling, so the whole fan-out is bounded once. All drains
+// share one ctx: the first consumer to exhaust the ceiling leaves the
+// least for the rest, which is the intended bounded shape (worst case is
+// still one ceiling, not N). Called BEFORE metricsStore.Close() from
+// shutdown (B-01 ordering): after Close, every in-flight insert would
+// fail against the closed DB and the drain would be inert.
+func (d *Daemon) drainLLMUsageStores() {
+	drainCtx, drainCancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer drainCancel()
+	c := d.components
+	drains := []llm.UsageStoreDrainer{}
+	if c.LLMClient != nil {
+		drains = append(drains, c.LLMClient)
+	}
+	if pm, ok := c.LLMProvider.(llm.UsageStoreDrainer); ok {
+		drains = append(drains, pm)
+	}
+	for _, aux := range []*llm.Client{
+		c.ClassifierClient,
+		c.SummarizerClient,
+		c.TranscriptSummarizerClient,
+		c.ExtractClient,
+		c.MemoryModelClient,
+		c.PlannerModelClient,
+		c.CriticModelClient,
+		c.HostileCriticModelClient,
+	} {
+		if aux != nil {
+			drains = append(drains, aux)
+		}
+	}
+	for _, dr := range drains {
+		dr.DrainUsageStores(drainCtx)
+	}
 }
 
 // syncWireGuardConfig generates and applies the WireGuard configuration

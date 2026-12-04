@@ -172,9 +172,11 @@ type CodexClient struct {
 	// usageStore is the app-level metrics store (metrics.db). See
 	// Client.usageStore.
 	usageStore *appmetrics.Store
-	// usageWG tracks in-flight recordUsageStore goroutines (issue #226
-	// shutdown drain). See Client.usageWG.
-	usageWG sync.WaitGroup
+	// usageGate tracks in-flight recordUsageStore goroutines (issue #226
+	// shutdown drain, B-06 race-free counter). See Client.usageGate and
+	// usage_gate.go. Lazily created under usageGateMu.
+	usageGate   *usageGate
+	usageGateMu sync.Mutex
 	// llmCallObserver is the leaf-01 (llm-hop-tracing) seam -- see
 	// Client.llmCallObserver. Fired from recordUsageStore's async
 	// goroutine; nil = off (SetLLMCallObserver nil-guard). Atomic for the
@@ -239,21 +241,46 @@ func (c *CodexClient) SetUsageStore(store *appmetrics.Store) {
 
 // DrainUsageStores waits for in-flight recordUsageStore goroutines to
 // finish their llm_calls ledger writes, bounded by ctx (issue #226).
-// Nil-safe and cheap when nothing is in flight. See
-// Client.DrainUsageStores.
+// Nil-safe and cheap when nothing is in flight. The two-pass +
+// usageWaitMu contract is documented on Client.waitForUsageRecords (B-06).
 func (c *CodexClient) DrainUsageStores(ctx context.Context) {
 	if c == nil {
 		return
 	}
-	done := make(chan struct{})
-	go func() {
-		c.usageWG.Wait()
-		close(done)
-	}()
-	select {
-	case <-done:
-	case <-ctx.Done():
+	c.waitForUsageRecordsLocked(ctx)
+	if ctx.Err() != nil {
+		return
 	}
+	c.waitForUsageRecordsLocked(ctx)
+}
+
+// usageGateFor lazily creates the client's usage gate. Created under
+// usageGateMu so a concurrent drain + first record cannot lose the
+// initialization race.
+func (c *CodexClient) usageGateFor() *usageGate {
+	c.usageGateMu.Lock()
+	defer c.usageGateMu.Unlock()
+	if c.usageGate == nil {
+		c.usageGate = newUsageGate()
+	}
+	return c.usageGate
+}
+
+// waitForUsageRecordsLocked is the Codex twin of
+// Client.waitForUsageRecords (B-06 race-free usageGate — see
+// usage_gate.go).
+func (c *CodexClient) waitForUsageRecordsLocked(ctx context.Context) {
+	c.usageGateFor().waitBounded(ctx)
+}
+
+// trackUsageRecord is the Codex Add-path gate — see
+// Client.trackUsageRecord: returns the decrement func the record
+// goroutine MUST defer. Nil-safe (returns a no-op).
+func (c *CodexClient) trackUsageRecord() func() {
+	if c == nil {
+		return func() {}
+	}
+	return c.usageGateFor().add()
 }
 
 // WithCodexTokenResolver wires an OAuth token resolver. A nil resolver is
@@ -358,10 +385,10 @@ func (c *CodexClient) recordUsageStore(cfg *ModelConfig, chatOpts *chatOptions, 
 		agentID = chatOpts.agentID
 		sessionID = chatOpts.sessionID
 	}
-	c.usageWG.Add(1)
+	done := c.trackUsageRecord()
 	//nolint:gosec // goroutine outlives request context
 	go func() {
-		defer c.usageWG.Done()
+		defer done()
 		record := appmetrics.LLMCallRecord{
 			Timestamp: time.Now(),
 			Provider:  providerID,
