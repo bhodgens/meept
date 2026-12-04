@@ -62,7 +62,6 @@ func buildAgentLoopFields() []Field {
 				NewNumberField("queues.max_steering", "max steering", s.Queues.MaxSteering),
 				NewNumberField("queues.max_followup", "max followup", s.Queues.MaxFollowUp),
 				NewToggleField("queues.persist_followup", "persist followup", s.Queues.PersistFollowUp),
-				NewNumberField("queues.flush_delay_ms", "flush delay ms", s.Queues.FlushDelayMs),
 			}},
 		}),
 	}

@@ -57,8 +57,10 @@ type QueueConfig struct {
 	MaxFollowUp int `json:"max_follow_up"`
 	// PersistFollowUp controls whether pending follow-ups are persisted on close.
 	PersistFollowUp bool `json:"persist_follow_up"`
-	// FlushDelayMs is the write-behind flush delay in milliseconds.
-	FlushDelayMs int `json:"flush_delay_ms"`
+	// FlushDelayMs was removed with the write-behind async path (A2-9,
+	// issue #189): persistence runs exclusively through PersistSync. The
+	// sole remaining default is the deleted timer's 5000ms constant — now
+	// itself unused, so the field is gone rather than kept as a dead slot.
 }
 
 // DefaultQueueConfig returns a QueueConfig with sensible defaults.
@@ -69,7 +71,6 @@ func DefaultQueueConfig() QueueConfig {
 		MaxSteering:     DefaultMaxSteering,
 		MaxFollowUp:     DefaultMaxFollowUp,
 		PersistFollowUp: DefaultPersistFollowUp,
-		FlushDelayMs:    5000,
 	}
 }
 

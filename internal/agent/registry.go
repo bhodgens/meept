@@ -1090,9 +1090,6 @@ func (r *AgentRegistry) createLoop(spec *AgentSpec) *AgentLoop {
 			queueCfg.FollowUpDrain = ParseDrainMode(r.queueConfig.FollowUpDrain)
 		}
 		queueCfg.PersistFollowUp = r.queueConfig.PersistFollowUp
-		if r.queueConfig.FlushDelayMs > 0 {
-			queueCfg.FlushDelayMs = r.queueConfig.FlushDelayMs
-		}
 		queueOpts := []MessageQueueOption{
 			WithQueueConfig(queueCfg),
 		}
@@ -2262,9 +2259,6 @@ func (l *AgentLoop) SetAgentRegistry(r *AgentRegistry) {
 			queueCfg.FollowUpDrain = ParseDrainMode(r.queueConfig.FollowUpDrain)
 		}
 		queueCfg.PersistFollowUp = r.queueConfig.PersistFollowUp
-		if r.queueConfig.FlushDelayMs > 0 {
-			queueCfg.FlushDelayMs = r.queueConfig.FlushDelayMs
-		}
 		queueOpts := []MessageQueueOption{
 			WithQueueConfig(queueCfg),
 		}
