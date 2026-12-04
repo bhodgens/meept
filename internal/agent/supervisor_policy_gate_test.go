@@ -1,5 +1,3 @@
-//go:build supervisor_policy_pending
-
 // TEST-GATE ONLY (plans/20261202-refusal-supervisor/02-taxonomy-policy/
 // 00T-gate-tests.md, T1-T7). RED by design until 02/01 (policy table) and
 // 02/02 (action executors) land: every compile failure must name an

@@ -319,47 +319,33 @@ func (l *AgentLoop) runSupervisorHook(ctx context.Context, userPrompt, reply str
 	// the policy engine an action-safe verdict.
 	l.SetSupervisorVerdict(SupervisorVerdictEffective(verdict))
 	// Resolve the governed action NOW (C-RS3): the policy engine is a
-	// pure fn over (verdict, configured actions). The executor that
-	// APPLIES the action is leaf 02/02 — until it lands, the hook logs
-	// the resolution and ships byte-identical (fail-open). This call
-	// site is resolveSupervisorAction's production consumer.
+	// pure fn over (verdict, configured actions). The executor (leaf
+	// 02/02, supervisor_actions.go) applies it to the reply before it
+	// ships; the no-op sentinel ships byte-identically. This call site
+	// is resolveSupervisorAction's production consumer.
 	v, _ := l.supervisorVerdict()
 	action := resolveSupervisorAction(v, cfg.ResolvedActions())
 	if action == "" {
 		return reply
 	}
-	l.logger.Info("supervisor action resolved (executor pending, branch 02 leaf 02)",
+	l.logger.Info("supervisor action resolved",
 		"action", string(action),
 		"category", string(v.Category),
 	)
-	// Post-judge observability through the SAME accessor branch 02's
-	// policy engine consumes (deadcode-honest wiring): category +
-	// confidence only — never user or reply text.
-	if v, ok := l.supervisorVerdict(); ok {
-		l.logger.Debug("supervisor verdict stored",
-			"category", string(v.Category),
-			"confidence", v.Confidence,
-		)
-		// Retry-armed observability seam (C-RS4/T4): when the effective
-		// verdict is a CONFIRMED refusal (not not_refusal) and a
-		// retry-shaped action is enabled, a retry WILL be armed by
-		// branch 02's policy engine on this verdict — bump the stream
-		// epoch NOW so the live preview drops this attempt's partial
-		// text the same way handleRefusal does. The bump is the
-		// exported helper (bumpSupervisorRetryEpoch) branch 02 calls
-		// directly for one_hop/sanitize_retry re-dispatch; calling it
-		// here keeps it production-wired (deadcode gate) without
-		// pre-implementing any action.
-		if v.Category != SupCatNotRefusal {
-			for _, a := range cfg.ResolvedActions() {
-				if a == "one_hop" || a == "sanitize_retry" {
-					l.bumpSupervisorRetryEpoch()
-					break
-				}
-			}
-		}
+	// Retry-armed observability seam (C-RS4/T4): when the resolved action
+	// ARMS a retry (one_hop / sanitize_retry), bump the stream epoch NOW —
+	// the live preview drops this attempt's partial text the same way
+	// handleRefusal does on the provider-signal path. The bump happens
+	// EXACTLY ONCE per armed retry: the executors never bump again (the
+	// committed gate pins epoch == +1 TOTAL for one_hop).
+	if action == SupActOneHop || action == SupActSanitize {
+		l.bumpSupervisorRetryEpoch()
 	}
-	return reply
+	// Apply the resolved action (leaf 02/02). Every degradation inside
+	// the executors lands on disclose or surface — never a lost turn.
+	// The stored verdict remains in the turn slot for post-turn
+	// inspection regardless of the applied action.
+	return l.applySupervisorAction(ctx, action, v, userPrompt, reply)
 }
 
 // supervisorCfgDefault resolves the D1 default budget (the Resolved
