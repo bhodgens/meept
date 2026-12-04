@@ -16,6 +16,7 @@ Feature specifications describing how each Meept subsystem works, with configura
 | [LLM Provider Management](llm-management.md) | Multi-provider support, failover, budget |
 | [Quota Reset Resilience](quota-resilience.md) | Provider quota detection, credential blocking, auto-resume, notifications |
 | [LLM Refusal Fallback](llm-refusal-fallback.md) | One-hop re-dispatch to a refusal model when a provider safety layer declines a turn |
+| [Refusal Supervisor](refusal-supervisor.md) | Opt-in judge-model lane that inspects near-boundary replies and can disclose, retry, or escalate beyond the frozen output-filter chain |
 | [OAuth Providers](auth.md) | Device-code + PKCE subscription logins (ChatGPT, Claude Pro/Max, SuperGrok) |
 | [Models CLI](models-cli.md) | Interactive provider/model management |
 | [Delegation](delegation.md) | Subagent orchestration: `delegate_task` (spawn/fork modes, `delegate_context`), control tools, `workflow` tool, child descriptors + cold resume, `[delegation] allowed_routes` |
