@@ -102,8 +102,15 @@ type Plan struct {
 	// zero-phase Synthesize tail (which would complete the brief without
 	// ever running it — the M11 lie at approve time). Legacy rows and
 	// non-quick-plan parks keep "" (the pre-column NULL scans to empty).
-	Kind            string           `json:"kind,omitempty"`
-	SourceSession   string           `json:"source_session,omitempty"`
+	Kind          string `json:"kind,omitempty"`
+	SourceSession string `json:"source_session,omitempty"`
+	// TurnID is the originating chat.submit turn id for rows minted on the
+	// chat dispatch path (issue #172). The approval_requested quick-plan
+	// park acks the turn BEFORE any task exists; the deferred execution
+	// (approve resumer) reads it back here so the resumed task carries the
+	// task→turn registry edge and the terminal relay reaches the ORIGINAL
+	// turn. Empty on legacy rows and non-chat lanes.
+	TurnID          string           `json:"turn_id,omitempty"`
 	RevisionCount   int              `json:"revision_count,omitempty"`
 	Phases          []PlanPhase      `json:"phases,omitempty"`
 	PlanningContext *PlanningContext `json:"planning_context,omitempty"`

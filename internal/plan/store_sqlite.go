@@ -96,6 +96,7 @@ func (s *SQLiteStore) migrate() error {
 		result_topic TEXT,
 		synthesis_error TEXT,
 		kind TEXT,
+		turn_id TEXT,
 		created_at TEXT NOT NULL,
 		updated_at TEXT NOT NULL
 	);
@@ -249,6 +250,16 @@ ALTER TABLE plans ADD COLUMN synthesis_error TEXT;`,
 			SQL:     "ALTER TABLE plans ADD COLUMN kind TEXT",
 			Guard:   migrate.ColumnsMissingGuard("plans", "kind"),
 		},
+		// Issue #172: originating chat.submit turn id for rows minted on
+		// the chat dispatch path — the deferred quick-plan approve resume
+		// reads it back so the resumed task re-broadcasts its terminal
+		// under the ORIGINAL turn id. NULL scans to "".
+		{
+			Version: 7,
+			Name:    "plans.turn_id originating chat turn id",
+			SQL:     "ALTER TABLE plans ADD COLUMN turn_id TEXT",
+			Guard:   migrate.ColumnsMissingGuard("plans", "turn_id"),
+		},
 	})
 	if err != nil {
 		panic(fmt.Sprintf("plan store migration registry invalid: %v", err))
@@ -271,15 +282,15 @@ func (s *SQLiteStore) DB() *sql.DB {
 const planColumns = `id, title, description, file_path, project_id, state, task_id,
 	source_session, approved_at, confirmed_at, approved_by, confirmed_by,
 	revision_count, synthesis_attempts, synthesis_lease_until, goal_id,
-	prompt, result_topic, synthesis_error, kind,
+	prompt, result_topic, synthesis_error, kind, turn_id,
 created_at, updated_at`
 
 func (s *SQLiteStore) CreatePlan(ctx context.Context, p *Plan) error {
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO plans (id, title, description, file_path, project_id, state, task_id,
 		                   source_session, approved_at, confirmed_at, approved_by, confirmed_by,
-		                   revision_count, created_at, updated_at, goal_id, prompt, result_topic, kind)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		                   revision_count, created_at, updated_at, goal_id, prompt, result_topic, kind, turn_id)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		p.ID,
 		p.Title,
 		nullableString(p.Description),
@@ -299,6 +310,7 @@ func (s *SQLiteStore) CreatePlan(ctx context.Context, p *Plan) error {
 		nullableString(p.Prompt),
 		nullableString(p.ResultTopic),
 		nullableString(p.Kind),
+		nullableString(p.TurnID),
 	)
 	if err != nil {
 		s.logger.Error("Failed to create plan", "id", p.ID, "error", err)
@@ -321,7 +333,7 @@ func (s *SQLiteStore) UpdatePlan(ctx context.Context, p *Plan) error {
 		    task_id = ?, source_session = ?, approved_at = ?, confirmed_at = ?,
 		    approved_by = ?, confirmed_by = ?, revision_count = ?,
 		    synthesis_attempts = ?, synthesis_lease_until = ?, goal_id = ?,
-		    prompt = ?, result_topic = ?, synthesis_error = ?, kind = ?, updated_at = ?
+		    prompt = ?, result_topic = ?, synthesis_error = ?, kind = ?, turn_id = ?, updated_at = ?
 		WHERE id = ?`,
 		p.Title,
 		nullableString(p.Description),
@@ -342,6 +354,7 @@ func (s *SQLiteStore) UpdatePlan(ctx context.Context, p *Plan) error {
 		nullableString(p.ResultTopic),
 		nullableString(p.SynthesisError),
 		nullableString(p.Kind),
+		nullableString(p.TurnID),
 		p.UpdatedAt.Format(time.RFC3339),
 		p.ID,
 	)
@@ -914,11 +927,12 @@ func (s *SQLiteStore) scanPlan(row *sql.Row) (*Plan, error) {
 		leaseUntil, goalID                  sql.NullString
 		prompt, resultTopic, synthesisError sql.NullString
 		kind                                sql.NullString
+		turnID                              sql.NullString
 	)
 
 	err := row.Scan(&id, &title, &description, &filePath, &projectID, &state, &taskID,
 		&sourceSession, &approvedAt, &confirmedAt, &approvedBy, &confirmedBy,
-		&revisionCount, &synthesisAttempts, &leaseUntil, &goalID, &prompt, &resultTopic, &synthesisError, &kind, &createdAt, &updatedAt)
+		&revisionCount, &synthesisAttempts, &leaseUntil, &goalID, &prompt, &resultTopic, &synthesisError, &kind, &turnID, &createdAt, &updatedAt)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			return nil, ErrPlanNotFound
@@ -929,7 +943,7 @@ func (s *SQLiteStore) scanPlan(row *sql.Row) (*Plan, error) {
 	return buildPlan(id, title, filePath, state, createdAt, updatedAt,
 		description, projectID, taskID, sourceSession,
 		approvedAt, confirmedAt, approvedBy, confirmedBy, revisionCount,
-		synthesisAttempts, leaseUntil, goalID, prompt, resultTopic, synthesisError, kind)
+		synthesisAttempts, leaseUntil, goalID, prompt, resultTopic, synthesisError, kind, turnID)
 }
 
 func (s *SQLiteStore) scanPlans(rows *sql.Rows) ([]*Plan, error) {
@@ -947,11 +961,12 @@ func (s *SQLiteStore) scanPlans(rows *sql.Rows) ([]*Plan, error) {
 			leaseUntil, goalID                  sql.NullString
 			prompt, resultTopic, synthesisError sql.NullString
 			kind                                sql.NullString
+			turnID                              sql.NullString
 		)
 
 		err := rows.Scan(&id, &title, &description, &filePath, &projectID, &state, &taskID,
 			&sourceSession, &approvedAt, &confirmedAt, &approvedBy, &confirmedBy,
-			&revisionCount, &synthesisAttempts, &leaseUntil, &goalID, &prompt, &resultTopic, &synthesisError, &kind, &createdAt, &updatedAt)
+			&revisionCount, &synthesisAttempts, &leaseUntil, &goalID, &prompt, &resultTopic, &synthesisError, &kind, &turnID, &createdAt, &updatedAt)
 		if err != nil {
 			s.logger.Error("Failed to scan plan row", "error", err)
 			continue
@@ -960,7 +975,7 @@ func (s *SQLiteStore) scanPlans(rows *sql.Rows) ([]*Plan, error) {
 		p, err := buildPlan(id, title, filePath, state, createdAt, updatedAt,
 			description, projectID, taskID, sourceSession,
 			approvedAt, confirmedAt, approvedBy, confirmedBy, revisionCount,
-			synthesisAttempts, leaseUntil, goalID, prompt, resultTopic, synthesisError, kind)
+			synthesisAttempts, leaseUntil, goalID, prompt, resultTopic, synthesisError, kind, turnID)
 		if err != nil {
 			s.logger.Error("Failed to build plan", "error", err)
 			continue
@@ -977,7 +992,7 @@ func buildPlan(id, title, filePath, state, createdAt, updatedAt string,
 	description, projectID, taskID, sourceSession sql.NullString,
 	approvedAt, confirmedAt, approvedBy, confirmedBy sql.NullString,
 	revisionCount int, synthesisAttempts sql.NullInt64, leaseUntil, goalID sql.NullString,
-	prompt, resultTopic, synthesisError, kind sql.NullString) (*Plan, error) {
+	prompt, resultTopic, synthesisError, kind, turnID sql.NullString) (*Plan, error) {
 
 	p := &Plan{
 		ID:            id,
@@ -1018,6 +1033,9 @@ func buildPlan(id, title, filePath, state, createdAt, updatedAt string,
 	}
 	if kind.Valid {
 		p.Kind = kind.String
+	}
+	if turnID.Valid {
+		p.TurnID = turnID.String
 	}
 	if sourceSession.Valid {
 		p.SourceSession = sourceSession.String

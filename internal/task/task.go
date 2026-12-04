@@ -75,6 +75,15 @@ type Task struct {
 	CreatedMemories []string `json:"created_memories,omitempty"`
 	// AssignedAgent is the agent ID assigned to this task.
 	AssignedAgent string `json:"assigned_agent,omitempty"`
+	// TurnID is the originating chat.submit turn id (issue #172). Resume
+	// seams that mint a task long after the RPC turn acked "parked" (the
+	// quick-plan approve resumer) carry it so the dispatch funnel registers
+	// the task→turn registry edge and the task terminal relay re-broadcasts
+	// the outcome under the ORIGINAL turn id. Empty on chat-dispatched
+	// tasks (the handler's registry claim owns the edge there) and on
+	// legacy rows. Metadata-only today: not a persisted column — the
+	// registry edge is in-memory and lives no longer than the resume seam.
+	TurnID string `json:"turn_id,omitempty"`
 	// TokenUsage tracks total tokens consumed during task execution.
 	TokenUsage int `json:"token_usage,omitempty"`
 }

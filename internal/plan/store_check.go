@@ -50,6 +50,7 @@ const rebuiltPlansDDL = `CREATE TABLE plans_new (
 	result_topic TEXT,
 	synthesis_error TEXT,
 	kind TEXT,
+	turn_id TEXT,
 	created_at TEXT NOT NULL,
 	updated_at TEXT NOT NULL
 )`

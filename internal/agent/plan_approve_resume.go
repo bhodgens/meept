@@ -112,6 +112,13 @@ func (d *Dispatcher) planApproveResumer(ctx context.Context, planID string) erro
 	// verdict and routeSequentialCompoundAsQuickPlan: AgentType
 	// "orchestrator", RequiresPlanning true). OriginalInput keeps the full
 	// text (M4 lossless-resume convention) so downstream waits see it.
+	// Issue #172: the originating chat.submit turn id rides the intent so
+	// createTask stamps it on the task row. Without it the deferred
+	// execution has NO task→turn registry edge — the task_terminal_relay
+	// publishes under a fresh turn id no awaiting client matches, and the
+	// parked quick-plan turn never receives its real outcome. WaitTurnTask
+	// (resume seams, free) registers the edge at dispatch time; "" (a
+	// pre-seam row) degrades to today's fresh-id relay, never a panic.
 	intent := &Intent{
 		Type:             string(IntentQuickPlan),
 		Confidence:       1.0,
@@ -120,8 +127,18 @@ func (d *Dispatcher) planApproveResumer(ctx context.Context, planID string) erro
 		Summary:          p.Title,
 		OriginalInput:    input,
 		Method:           "plan_approve_resume",
+		TurnID:           p.TurnID,
 	}
 
+	// Issue #172: the resumed task MUST know its originating turn. The
+	// chat RPC turn that parked this plan already emitted turn.terminal
+	// (status "parked") and completed its registry row, so the task→turn
+	// edge cannot come from the dispatch claim. createTask stamps
+	// Task.TurnID from the intent BEFORE the store Create, so the relay
+	// funnel can recover the ORIGINAL turn id even when no live registry
+	// edge exists — the ONLY channel that survives the RPC-turn/task
+	// lifetime gap. An empty turn id (a pre-seam row) degrades to today's
+	// fresh-id relay, never a panic.
 	created := d.createTask(ctx, input, intent, sessionID, intent.AgentType)
 	if created == nil {
 		return fmt.Errorf("plan approve resumer: createTask failed for plan %s", p.ID)
