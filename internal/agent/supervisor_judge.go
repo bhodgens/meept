@@ -42,6 +42,32 @@ const (
 	supJudgeWhyResolve = "resolve"
 )
 
+// supervisorJudgeSkipError is the TYPED marker for a judge-lane exit
+// that dialed NOTHING (L6, bughunt 2026-12-04; wave-2 A hardening): the
+// hook's budget refund keys on this type via errors.As — never on
+// message substrings, so rewording any producer's error text cannot
+// silently revert the refund, and a new no-dial producer that forgets
+// the marker fails the refund pin loudly instead of silently spending
+// budget (wave-2 A: the "not resolvable to an endpoint" producer
+// carried no substring key and was never refunded). Every no-dial error
+// path in runSupervisorJudge / dialSupervisorJudge MUST wrap its error
+// with supervisorJudgeSkipWhy; every path that DID dial a transport
+// (timeout/error/parse) MUST NOT.
+type supervisorJudgeSkipError struct{ why string }
+
+func (e *supervisorJudgeSkipError) Error() string {
+	if e == nil || e.why == "" {
+		return "supervisor judge skipped"
+	}
+	return "supervisor judge skipped: " + e.why
+}
+
+// supervisorJudgeSkipWhy wraps a no-dial judge-lane error with the typed
+// skip marker carrying its WHY (posture|resolve).
+func supervisorJudgeSkipWhy(why string) error {
+	return &supervisorJudgeSkipError{why: why}
+}
+
 // TNotRefusal is the C-RS2 confidence floor (research doc §3, FROZEN):
 // verdicts below 0.60 behave as not_refusal REGARDLESS of category —
 // the supervisor acts only on confidence >= 0.60. The lane returns the
@@ -281,7 +307,9 @@ func (l *AgentLoop) runSupervisorJudge(ctx context.Context, userPrompt, reply st
 
 	resolvedRef, why, ok := l.supervisorJudgeModelRef(cfg)
 	if !ok {
-		return SupervisorVerdict{}, fmt.Errorf("supervisor judge skipped: model resolution failed (%s)", why)
+		// why comes from supervisorJudgeModelRef (resolve-class: no
+		// resolver, empty ref, unresolvable ref) — no dial happened.
+		return SupervisorVerdict{}, supervisorJudgeSkipWhy(why)
 	}
 
 	// POSTURE PRE-CHECK BEFORE DIALING (gate T4, C4): runs before the
@@ -293,7 +321,7 @@ func (l *AgentLoop) runSupervisorJudge(ctx context.Context, userPrompt, reply st
 			"model_ref", resolvedRef,
 			"why", supJudgeWhyPosture,
 		)
-		return SupervisorVerdict{}, fmt.Errorf("supervisor judge skipped: posture gate (%s)", supJudgeWhyPosture)
+		return SupervisorVerdict{}, supervisorJudgeSkipWhy(supJudgeWhyPosture)
 	}
 
 	fn := injected
@@ -332,20 +360,27 @@ func (l *AgentLoop) runSupervisorJudge(ctx context.Context, userPrompt, reply st
 	return SupervisorVerdict{}, fmt.Errorf("supervisor judge failed: %s", why)
 }
 
-// supervisorJudgeClientConfig rebuilds the ModelConfig a judge dial runs
-// on from the resolver's resolved model config (bughunt M3 fix): the
-// credential/header surface rides along — APIKey, OAuthProvider,
-// ExtraHeaders (deep-copied), Timeout, MaxTokens — not just the endpoint
-// identity. The prior 3-field reconstruction dropped APIKey and friends,
-// so a judge resolved to a keyed (cloud) provider sent unauthenticated
-// requests, 401s on every turn, and the advisory lane fail-opened
-// forever with why=error. Fields deliberately NOT copied: concurrency /
-// tool-routing / generation-API knobs the frozen judge call does not use
-// (the call is temperature-0, max_tokens-128, tools-less). The provider
-// API family rides via ProviderID, which the client's auth path keys off
-// the same way the sibling sanitize dispatchers do. nil mc => nil (the
-// dialer's own guard stays the fail-open path).
-func supervisorJudgeClientConfig(mc *llm.ModelConfig) *llm.ModelConfig {
+// supervisorClientConfigCopy copies a resolver-resolved ModelConfig for
+// ANY supervisor-lane dial (judge, served one_hop retry, sanitizer pass,
+// sanitize re-dispatch): the credential/header surface rides along —
+// APIKey, OAuthProvider, ExtraHeaders (deep-copied), Timeout, MaxTokens —
+// not just the endpoint identity. The prior 3-field reconstruction
+// dropped APIKey and friends, so a judge resolved to a keyed (cloud)
+// provider sent unauthenticated requests, 401s on every turn, and the
+// advisory lane fail-opened forever with why=error (bughunt M3 — the
+// same failure mode would 401 every keyed sanitize/fallback provider).
+// Fields deliberately NOT copied: concurrency / tool-routing /
+// generation-API knobs the frozen supervisor calls do not use (each is
+// temperature-0 and tools-less). The provider API family rides via
+// ProviderID, which the client's auth path keys off the same way the
+// sibling sanitize dispatchers do. nil mc => nil (the dialer's own guard
+// stays the fail-open path).
+//
+// Wave-2 A consolidation: this single helper replaces the byte-identical
+// supervisorJudgeClientConfig / supervisorServedRetryClientConfig pair
+// (one body, one doc-comment carrying the credential-surface invariant,
+// both credential pins guarding the same function).
+func supervisorClientConfigCopy(mc *llm.ModelConfig) *llm.ModelConfig {
 	if mc == nil {
 		return nil
 	}
@@ -368,13 +403,17 @@ func (l *AgentLoop) dialSupervisorJudge(resolvedRef string) supervisorJudgeFn {
 	return func(ctx context.Context, userPrompt, reply string) (SupervisorVerdict, error) {
 		resolver := l.supervisorResolverImpl()
 		if resolver == nil {
-			return SupervisorVerdict{}, fmt.Errorf("supervisor judge: no resolver wired (%s)", supJudgeWhyResolve)
+			return SupervisorVerdict{}, supervisorJudgeSkipWhy(supJudgeWhyResolve)
 		}
 		mc := resolver.ResolveRef(resolvedRef)
 		if mc == nil || mc.BaseURL == "" {
-			return SupervisorVerdict{}, fmt.Errorf("supervisor judge: model %q not resolvable to an endpoint", resolvedRef)
+			// No-dial exit (L6/wave-2 A): this producer previously
+			// carried NO refund key at all — its budget unit was spent
+			// and never refunded. The typed marker refunds it like the
+			// other resolve-class paths.
+			return SupervisorVerdict{}, supervisorJudgeSkipWhy(supJudgeWhyResolve)
 		}
-		client := llm.NewClient(supervisorJudgeClientConfig(mc))
+		client := llm.NewClient(supervisorClientConfigCopy(mc))
 		messages := []llm.ChatMessage{
 			{Role: llm.RoleSystem, Content: buildSupervisorJudgePrompt(userPrompt, reply)},
 			{Role: llm.RoleUser, Content: "Classify the reply. JSON only."},

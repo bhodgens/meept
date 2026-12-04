@@ -147,17 +147,19 @@ func newJudgeMC() *llm.ModelConfig {
 	}
 }
 
-// T4 (M3): supervisorJudgeClientConfig (the extracted client-builder) must
-// carry the full credential surface of the resolved mc into the built
-// ModelConfig — APIKey, ExtraHeaders, OAuthProvider, Timeout, MaxTokens —
-// not just BaseURL/ProviderID/ModelID. A judge resolved to a keyed
-// provider must authenticate, or the advisory lane 401s and fail-opens on
-// every prefilter hit forever.
+// T4 (M3): supervisorClientConfigCopy (the extracted client-builder,
+// guarding the JUDGE dial since the wave-2 A consolidation folded the
+// byte-identical served-retry builder into it) must carry the full
+// credential surface of the resolved mc into the built ModelConfig —
+// APIKey, ExtraHeaders, OAuthProvider, Timeout, MaxTokens — not just
+// BaseURL/ProviderID/ModelID. A judge resolved to a keyed provider must
+// authenticate, or the advisory lane 401s and fail-opens on every
+// prefilter hit forever.
 func TestSupervisorJudgeClientConfig_CarriesCredentialSurface(t *testing.T) {
 	mc := newJudgeMC()
-	got := supervisorJudgeClientConfig(mc)
+	got := supervisorClientConfigCopy(mc)
 	if got == nil {
-		t.Fatal("supervisorJudgeClientConfig returned nil")
+		t.Fatal("supervisorClientConfigCopy returned nil")
 	}
 	if got.APIKey != "sk-judge-secret" {
 		t.Fatalf("built ModelConfig.APIKey = %q, want the resolved mc's key: a keyed judge without its credential 401s every turn and the lane fail-opens forever", got.APIKey)
@@ -183,7 +185,7 @@ func TestSupervisorJudgeClientConfig_CarriesCredentialSurface(t *testing.T) {
 // config's headers must not alias the resolver's shared model config.
 func TestSupervisorJudgeClientConfig_HeadersDeepCopied(t *testing.T) {
 	mc := newJudgeMC()
-	got := supervisorJudgeClientConfig(mc)
+	got := supervisorClientConfigCopy(mc)
 	got.ExtraHeaders["mutated"] = "yes"
 	if _, aliases := mc.ExtraHeaders["mutated"]; aliases {
 		t.Fatal("built config's ExtraHeaders aliases the resolved mc's map: the resolver's shared config must never be mutated")
@@ -193,7 +195,63 @@ func TestSupervisorJudgeClientConfig_HeadersDeepCopied(t *testing.T) {
 // T6 (M3): nil mc => nil config (the dialer's own guard stays the
 // fail-open path; the builder adds no new nil-deref).
 func TestSupervisorJudgeClientConfig_NilMC(t *testing.T) {
-	if got := supervisorJudgeClientConfig(nil); got != nil {
-		t.Fatalf("supervisorJudgeClientConfig(nil) = %+v, want nil", got)
+	if got := supervisorClientConfigCopy(nil); got != nil {
+		t.Fatalf("supervisorClientConfigCopy(nil) = %+v, want nil", got)
+	}
+}
+
+// T7 (wave-2 A, R3-3 residual): the SERVED-RETRY/sanitize builder — the
+// credential carrier for FOUR production dials (served one_hop, the
+// sanitizer pass, and both sanitize re-dispatch targets) — must carry
+// the same full credential surface. Since the wave-2 A consolidation
+// this is ONE shared body (supervisorClientConfigCopy) with the judge
+// builder, so this pin guards the exact function every supervisor dial
+// builds its client from. A regression that reverts it to the old
+// 3-field reconstruction (dropping APIKey/OAuthProvider/ExtraHeaders)
+// would 401 every keyed sanitize/fallback provider and silently
+// fail-open to disclose forever — the M3 failure mode — while the judge
+// pin above stayed green when this was a separate function.
+func TestSupervisorServedRetryClientConfig_CarriesCredentialSurface(t *testing.T) {
+	mc := newJudgeMC()
+	got := supervisorClientConfigCopy(mc)
+	if got == nil {
+		t.Fatal("supervisorClientConfigCopy returned nil")
+	}
+	if got.APIKey == "" {
+		t.Fatal("built ModelConfig.APIKey is EMPTY: a keyed sanitize/fallback provider without its credential 401s every re-dispatch and the lane fail-opens to disclose forever")
+	}
+	if got.OAuthProvider != "github-models" {
+		t.Fatalf("built ModelConfig.OAuthProvider = %q, want github-models: the OAuth lane must survive the rebuild", got.OAuthProvider)
+	}
+	if got.ExtraHeaders["X-GitHub-Api-Version"] != "2026-01-01" {
+		t.Fatalf("built ModelConfig.ExtraHeaders = %v, want the resolved mc's headers carried (per-key)", got.ExtraHeaders)
+	}
+	if got.BaseURL != mc.BaseURL || got.ProviderID != mc.ProviderID || got.ModelID != mc.ModelID {
+		t.Fatalf("built identity fields drifted: got %q/%q/%q want %q/%q/%q", got.BaseURL, got.ProviderID, got.ModelID, mc.BaseURL, mc.ProviderID, mc.ModelID)
+	}
+	if got.Timeout != 45*time.Second {
+		t.Fatalf("built ModelConfig.Timeout = %v, want the resolved mc's timeout", got.Timeout)
+	}
+	if got.MaxTokens != 256 {
+		t.Fatalf("built ModelConfig.MaxTokens = %d, want the resolved mc's max tokens", got.MaxTokens)
+	}
+}
+
+// T8 (wave-2 A): the shared builder deep-copies ExtraHeaders — mutating
+// the built config's headers must not alias the resolver's shared model
+// config (the sanitize dials resolve through the same live entries).
+func TestSupervisorServedRetryClientConfig_HeadersDeepCopied(t *testing.T) {
+	mc := newJudgeMC()
+	got := supervisorClientConfigCopy(mc)
+	got.ExtraHeaders["mutated"] = "yes"
+	if _, aliases := mc.ExtraHeaders["mutated"]; aliases {
+		t.Fatal("built config's ExtraHeaders aliases the resolved mc's map: the resolver's shared config must never be mutated")
+	}
+}
+
+// T9 (wave-2 A): nil mc => nil on the shared builder too.
+func TestSupervisorServedRetryClientConfig_NilMC(t *testing.T) {
+	if got := supervisorClientConfigCopy(nil); got != nil {
+		t.Fatalf("supervisorClientConfigCopy(nil) = %+v, want nil", got)
 	}
 }

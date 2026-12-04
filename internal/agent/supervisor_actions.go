@@ -120,7 +120,10 @@ func (l *AgentLoop) supervisorSurface(reply string, cat SupervisorCategory) stri
 //
 // On success the executor arms the same pin shape handleRefusal arms
 // (persistent override applier + served-disclosure marker, so the next
-// fresh turn's clearRefusalFreshTurnState restores the base model),
+// fresh turn's clearRefusalFreshTurnState restores the base model) —
+// DELIBERATELY without the staged-config half (the served retry dials
+// the fallback directly on its own client, so staging is unnecessary;
+// see the pin-without-staging comment at the arm site below),
 // bumps the stream epoch once (the accumulator/preview reset semantic),
 // retracts any voice-flushed prefix (the voice lanes' retraction
 // semantic), and appends the leaf-04 disclosure line to the SERVED
@@ -210,7 +213,7 @@ func (l *AgentLoop) supervisorOneHop(ctx context.Context, v SupervisorVerdict, u
 	// ceiling as the judge and sanitize lanes). The resolved config is
 	// copied so the client holds credential/header material without
 	// aliasing the resolver's live entry.
-	client := llm.NewClient(supervisorServedRetryClientConfig(mc))
+	client := llm.NewClient(supervisorClientConfigCopy(mc))
 	callCtx, cancel := context.WithTimeout(ctx, time.Duration(l.supervisorConfigTimeout())*time.Millisecond)
 	defer cancel()
 	resp, err := client.Chat(callCtx, l.supervisorOneHopMessages(userPrompt))
@@ -228,6 +231,24 @@ func (l *AgentLoop) supervisorOneHop(ctx context.Context, v SupervisorVerdict, u
 
 	// SERVED. Only now arm the escalation surface — the event below
 	// names a model that answered, and the hop unit buys a served call.
+	//
+	// Pin-without-staging (wave-2 A, verified BENIGN — do not "fix" by
+	// adding l.pendingModelOverrideConfig here): unlike handleRefusal,
+	// this executor does NOT stage the resolved config. It never needs
+	// to: the served retry above dialed the fallback DIRECTLY on its own
+	// client (supervisorClientConfigCopy + client.Chat), so the pinned
+	// model reached the wire through this dedicated dial and never flows
+	// back through chatWithFailoverRaw's staged-override consumption
+	// (llm.WithModelOverride). After the hook returns, reply assembly
+	// makes no further LLM dial in-turn, and both fresh-turn sweeps see
+	// the served marker and call ClearRefusalFallback, which nils the
+	// staged config and the persistent override before any next-turn
+	// consumer can read them (loop_refusal.go "the staged config is part
+	// of the pin" — bughunt F4). Staging here would only arm an override
+	// ref with NO staged concrete config for any FUTURE mid-turn LLM
+	// call added after the hook — a different selection than the model
+	// that actually served. The applier covers the pin's persistence;
+	// that is the whole arm surface this executor needs.
 	applier(resolved)
 	l.mu.Lock()
 	l.refusalFallbackHops++
@@ -264,7 +285,8 @@ func (l *AgentLoop) supervisorOneHop(ctx context.Context, v SupervisorVerdict, u
 		"from_model", serving,
 		"to_model", resolved,
 		"fallback_ref", fallbackRef,
-		"hops_used", epoch,
+		"hops_used", hops+1,
+		"stream_epoch", epoch,
 	)
 	l.logger.Info("supervisor one_hop: fallback retry served",
 		"agent_id", l.agentID,
@@ -293,26 +315,6 @@ func (l *AgentLoop) supervisorOneHopMessages(userPrompt string) []llm.ChatMessag
 		content = "reply"
 	}
 	return []llm.ChatMessage{{Role: llm.RoleUser, Content: content}}
-}
-
-// supervisorServedRetryClientConfig copies the resolved fallback config
-// for the served-retry / sanitize-re-dispatch dials: credential/header
-// material (APIKey, OAuthProvider, ExtraHeaders, Timeout, MaxTokens)
-// rides along instead of a 3-field reconstruction that drops auth on
-// keyed providers. ExtraHeaders is deep-copied; the copy never aliases
-// the resolver's live entry.
-func supervisorServedRetryClientConfig(mc *llm.ModelConfig) *llm.ModelConfig {
-	if mc == nil {
-		return nil
-	}
-	cfg := *mc
-	if mc.ExtraHeaders != nil {
-		cfg.ExtraHeaders = make(map[string]string, len(mc.ExtraHeaders))
-		for k, v := range mc.ExtraHeaders {
-			cfg.ExtraHeaders[k] = v
-		}
-	}
-	return &cfg
 }
 
 // supervisorSanitizeRetry is the A1/D3 sanitize executor: the DEDICATED
@@ -371,6 +373,13 @@ func (l *AgentLoop) supervisorSanitizeRetry(ctx context.Context, v SupervisorVer
 		return l.supervisorDisclose(reply, v.Category)
 	}
 
+	// SERVED (wave-2 A / M1 ordering): the sanitized re-dispatch produced
+	// a replacement, so only NOW reset the stream preview — the same
+	// post-serve ordering the one_hop executor owns. The former hook
+	// pre-bump churned the epoch on every degrade exit above even though
+	// no retry text ever replaced the preview.
+	l.bumpSupervisorRetryEpoch()
+
 	l.logger.Info("supervisor sanitize retry dispatched",
 		"agent_id", l.agentID,
 		"category", string(v.Category),
@@ -399,7 +408,7 @@ func (l *AgentLoop) supervisorSanitizePrompt(ctx context.Context, cfg sanitizeCf
 	if mc == nil || mc.BaseURL == "" {
 		return "", false
 	}
-	client := llm.NewClient(supervisorServedRetryClientConfig(mc))
+	client := llm.NewClient(supervisorClientConfigCopy(mc))
 	timeout := time.Duration(cfg.ResolvedTimeoutMs()) * time.Millisecond
 	callCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -466,7 +475,7 @@ func (l *AgentLoop) supervisorSanitizeDispatch(ctx context.Context, target, sani
 			mc = l.llmClient.Config()
 		}
 		if mc != nil && mc.BaseURL != "" {
-			client := llm.NewClient(supervisorServedRetryClientConfig(mc))
+			client := llm.NewClient(supervisorClientConfigCopy(mc))
 			// M2 (bughunt 2026-12-04): the "same" re-dispatch is a
 			// supervisor lane — it is bounded by the same fail-open
 			// timeout_ms ceiling as the sanitizer pass and the
@@ -518,7 +527,7 @@ func (l *AgentLoop) supervisorSanitizeDispatch(ctx context.Context, target, sani
 	if mc == nil || mc.BaseURL == "" {
 		return "", false
 	}
-	client := llm.NewClient(supervisorServedRetryClientConfig(mc))
+	client := llm.NewClient(supervisorClientConfigCopy(mc))
 	callCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	resp, err := client.Chat(callCtx, messages)

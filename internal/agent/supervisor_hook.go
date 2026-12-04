@@ -26,6 +26,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"regexp"
 	"strings"
@@ -304,13 +305,16 @@ func (l *AgentLoop) bumpSupervisorRetryEpoch() int64 {
 // budget too" — is TRUE only for timeout|error|parse, the WHYs that
 // dialed). Harmless today only because the hook runs once per turn; a
 // per-iteration hook or a raised budget would leak units per barred turn.
+//
+// The refund keys on the TYPED cause (supervisorJudgeSkipError via
+// errors.As), never on message substrings: rewording a producer's error
+// text cannot silently revert the L6 refund, and a no-dial producer that
+// forgets the typed marker fails the refund pin loudly instead of
+// silently spending budget (wave-2 A: the "not resolvable to an
+// endpoint" producer carried no substring key and was never refunded).
 func supervisorJudgeSkipsWithoutDial(judgeErr error) bool {
-	if judgeErr == nil {
-		return false
-	}
-	msg := judgeErr.Error()
-	return strings.Contains(msg, "("+supJudgeWhyPosture+")") ||
-		strings.Contains(msg, "("+supJudgeWhyResolve+")")
+	var skip *supervisorJudgeSkipError
+	return errors.As(judgeErr, &skip)
 }
 
 // runSupervisorHook is the C-RS4 completion-hook entry, called from
@@ -375,17 +379,25 @@ func (l *AgentLoop) runSupervisorHook(ctx context.Context, userPrompt, reply str
 		"action", string(action),
 		"category", string(v.Category),
 	)
-	// Retry-armed epoch bump (M1, bughunt 2026-12-04): ONLY the
-	// sanitize_retry lane bumps here — its reply is replaced in-turn, so
-	// the live preview must drop the superseded attempt NOW. one_hop does
-	// NOT pre-bump: its executor owns the bump exactly once, AFTER the
-	// fallback dial SERVES (the pre-bump fired on every degrade path and
-	// composed +2 with the executor's own bump). The committed gate pins
+	// Retry-armed epoch bump (M1, bughunt 2026-12-04): NO lane pre-bumps
+	// here. one_hop's executor owns the bump exactly once, AFTER the
+	// fallback dial SERVES (a pre-bump fired on every degrade path and
+	// composed +2 with the executor's own bump); the committed gate pins
 	// epoch == +1 TOTAL for one_hop on the served shape and ==before on
 	// every degrade.
-	if action == SupActSanitize {
-		l.bumpSupervisorRetryEpoch()
-	}
+	//
+	// Wave-2 A (L6): sanitize_retry now mirrors that ordering — the
+	// executor bumps once, post-serve, inside supervisorSanitizeRetry.
+	// The former sanitize pre-bump HERE churned the stream epoch on all
+	// five degrade-to-disclose exits (config not armed, no
+	// sanitize_model, budget exhausted, sanitizer declined/failed,
+	// unresolvable re-dispatch target) where no retry ever fires and the
+	// original reply ships intact — a preview reset with nothing to
+	// reset. Moving the bump post-serve costs nothing observable: the
+	// executor's dials are bounded by the fail-open timeout ceiling, and
+	// the accumulator reset the replacement needs happens before the
+	// replaced text can ship.
+	//
 	// Apply the resolved action (leaf 02/02). Every degradation inside
 	// the executors lands on disclose or surface — never a lost turn.
 	// The stored verdict remains in the turn slot for post-turn
