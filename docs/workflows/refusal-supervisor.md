@@ -187,3 +187,56 @@ executes the one action the policy table resolved:
   declining, target unresolvable, or budget exhausted => disclose +
   Warn (fail-open), consuming nothing further. Degradations never lose
   the turn: every path lands on disclose or surface.
+
+## Per-employee fleet (branch 03, internal/agent/supervisor_fleet.go)
+
+Every agent resolves its own judge via `supervisorRefForSpec`:
+
+1. AGENT.md frontmatter `supervisor_model:` (per-agent override)
+2. models.json5 `supervisor_model` slot (beside `refusal_model`)
+3. the `refusal_supervisor.model` config field
+4. the `classifier_model` alias lane
+
+Also per-agent: `supervisor_retry_budget:` frontmatter overrides the
+global `retry_budget` (0/absent = inherit). The daemon propagates the
+slot to every session clone (ConfigSnapshot), so specialists and
+delegate children inherit the same judge.
+
+## Doctor check (cmd/meept/doctor.go)
+
+`meept doctor` runs `supervisor-reachability` beside the
+alias-reachability twin: it resolves the effective judge slot and
+verifies reachability offline. Absent or unreachable slots print a
+`[warn]` line (never `[fail]`); the line names the resolved slot and
+says "classifier lane" when empty.
+
+## UI surfaces (TUI + Flutter, branch 03)
+
+Escalation events carry `supervisor_category` on the existing
+`agent.model_escalated` topic (WS `agent_progress`). The TUI agents
+panel renders `supervisor: <category>` in the agent detail view; the
+Flutter mirror renders the same line with a tap target. Non-supervisor
+escalations render exactly as before.
+
+## Daemon wiring (gh #231, CLOSED)
+
+The daemon feeds `cfg.RefusalSupervisor` onto the agent template,
+registry, and every session clone (components.go:2856, registry feed
+:4449), and publishes the escalation event through the daemon bus
+(loop.go publisher closure). Flag-off daemons behave byte-identically
+(S6 golden); the flag-on live-daemon path is proven by e2e scenario
+S9 (e2e/suites/refusal-supervisor/s9_wiring_test.go).
+
+## Live usage
+
+1. Set `refusal_supervisor.enabled = true` in `meept.json5` (plus
+   `sanitize_model` if you opt into `sanitize_retry`).
+2. Restart the daemon; `meept doctor` should show the
+   supervisor-reachability line green (or warn naming the classifier
+   lane fallback).
+3. Optional per-agent tuning: AGENT.md `supervisor_model:` /
+   `supervisor_retry_budget:`.
+4. Verify: a soft-decline reply gains the
+   `[supervisor: soft_decline]` suffix; the daemon log carries the
+   `supervisor verdict stored` line; escalated turns emit
+   `agent.model_escalated` with `supervisor_category`.
