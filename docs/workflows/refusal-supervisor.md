@@ -161,17 +161,18 @@ executes the one action the policy table resolved:
 - **disclose** — appends the code-owned suffix
   `"\n\n[supervisor: <category>]"` (idempotent: an already-suffixed
   reply is returned unchanged; zero model calls).
-- **one_hop** — DELEGATES to the existing one-hop refusal policy
-  (`handleRefusal`, loop_refusal.go) with a synthesized RefusalError
-  (`ProviderID: "supervisor"`, `Source: "supervisor_judge"`,
-  `FinishReason: <category>`, NO Usage — the judge call's usage is the
-  hook's accounting). `handleRefusal` owns the override pin, the
-  persistent hop counter, the epoch bump, and the single
-  `agent.model_escalated` event; a supervisor-sourced refusal adds the
-  additive `supervisor_category` payload key on that SAME event
-  (non-supervisor escalations keep the frozen key set byte-identical).
-  `handleRefusal` declining (nil applier, fallback unresolvable, hop
-  budget exhausted) degrades to disclose + Warn — fail-open.
+- **one_hop** — SERVES the retry: re-dispatches the turn's final LLM
+  call to the resolved fallback ONCE (timeout-bounded, persistent hop
+  budget cap 2) and ships the fallback's completion; a killed
+  generation's already-aired voice prefix is retracted first
+  (`voiceDeltaRetractStreamed`, the voice-lane exactly-once semantic).
+  The escalation surface arms POST-serve: the single
+  `agent.model_escalated` event (frozen key set + additive
+  `supervisor_category` key, C-RS5) publishes only after the fallback
+  answered, and the hop unit spends only on a served call — the event
+  never names a model that did not serve. Declining (nil applier,
+  fallback unresolvable, hop budget exhausted, retry dial error)
+  degrades to disclose + Warn — fail-open.
 - **surface** — pure give-up: the reply ships byte-identically, the
   category is logged, no event.
 - **sanitize_retry** (A1/D3, partial_boundary only) — consumes one unit
