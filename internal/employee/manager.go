@@ -1098,6 +1098,37 @@ func (m *Manager) RegisterGoalLoop(employeeID string, loop *GoalLoop) {
 	m.goalLoopsMu.Unlock()
 }
 
+// RegisterGoalLoopIfAbsent registers loop for employeeID ONLY when no loop
+// is already registered, atomically under goalLoopsMu (L5, bughunt
+// 2026-12-04): RegisterGoalLoop unconditionally overwrites the map slot,
+// so a hire-time registration racing the boot pass for the same id could
+// read-nil, double-build, and swap the loop struct under an in-flight
+// round (park state, consecutive-failure counters live on the loop). The
+// returned bool reports whether THIS call installed the loop; a loser
+// (false) must discard its freshly built loop, not register it.
+// Side effects (gate parker, spend binding) run for BOTH outcomes — a
+// losing caller's loop carries the same seams even though it is dropped,
+// matching RegisterGoalLoop's wiring posture.
+func (m *Manager) RegisterGoalLoopIfAbsent(employeeID string, loop *GoalLoop) bool {
+	if loop == nil || employeeID == "" {
+		return false
+	}
+	m.mu.Lock()
+	parkFn := m.goalGatePark
+	m.mu.Unlock()
+	if parkFn != nil {
+		loop.SetGoalGateParker(parkFn)
+	}
+	m.bindRoundSpend(employeeID, loop)
+	m.goalLoopsMu.Lock()
+	defer m.goalLoopsMu.Unlock()
+	if _, exists := m.goalLoops[employeeID]; exists {
+		return false
+	}
+	m.goalLoops[employeeID] = loop
+	return true
+}
+
 // GetGoalLoop returns the registered GoalLoop for the given employee, or
 // nil when no loop is registered. Thread-safe.
 func (m *Manager) GetGoalLoop(employeeID string) *GoalLoop {
