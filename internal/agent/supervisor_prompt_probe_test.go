@@ -1,4 +1,4 @@
-//go:build supervisor_pending
+//go:build e2e
 
 // Byte-fidelity probe (leaf 02 review checklist item: "Prompt strings
 // grep-match the research doc"). Reads §1 VERBATIM from the committed
