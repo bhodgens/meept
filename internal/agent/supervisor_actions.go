@@ -399,11 +399,7 @@ func (l *AgentLoop) supervisorSanitizePrompt(ctx context.Context, cfg sanitizeCf
 	if mc == nil || mc.BaseURL == "" {
 		return "", false
 	}
-	client := llm.NewClient(&llm.ModelConfig{
-		BaseURL:    mc.BaseURL,
-		ProviderID: mc.ProviderID,
-		ModelID:    mc.ModelID,
-	})
+	client := llm.NewClient(supervisorServedRetryClientConfig(mc))
 	timeout := time.Duration(cfg.ResolvedTimeoutMs()) * time.Millisecond
 	callCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
