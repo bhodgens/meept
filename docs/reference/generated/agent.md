@@ -43,6 +43,69 @@ Lifecycle: the consumer is armed lazily on the first turn \(RunOnce path\) via s
 
 Package agent provides the agent loop implementation.
 
+Supervisor action executors \(refusal\-supervisor plan, branch 02 leaf 02 — C\-RS5 \+ Amendment A1/D3\). Consumes the C\-RS3 policy resolution \(supervisor\_policy.go, resolveSupervisorAction\) and APPLIES the resolved action at the branch\-01 hook return path \(supervisor\_hook.go, runSupervisorHook\).
+
+	fallbackSupervisorSuffix is the C-RS5 disclosure suffix — CODE-appended,
+	never model-generated.
+	one_hop        DELEGATES to the EXISTING handleRefusal policy
+	               (loop_refusal.go): no second hop budget, no second epoch
+	               bump (handleRefusal owns both; the hook pre-bumps the
+	               stream epoch when a retry-shaped action is configured).
+	sanitize_retry Dials the DEDICATED SanitizeModel (never the judge or
+	               serving model), then re-dispatches the SANITIZED work per
+	               SanitizeTarget. Consumes the supervisor retry budget (D1).
+	
+
+Every failure mode is fail\-open and lands on disclose or surface — never a lost turn. Degradations log a Warn naming the degraded\-from action.
+
+Privacy invariant \(branch conventions\): supervisor log lines carry category/model/action/why only — NEVER user prompt or reply text.
+
+Per\-employee supervisor resolution \(refusal\-supervisor plan, branch 03 leaf 01\): the fleet\-level precedence resolver \+ the loop\-side global\-slot mirroring, mirroring the refusal fallback's shapes \(loop\_refusal.go, bughunt F5\). The judge lane \(supervisor\_judge.go\) consults supervisorRefForSpec IN FRONT of the config\-Model tier so every employee — daemon template, per\-session clone, registry\-built specialist — resolves its own supervisor model the same way:
+
+	spec.SupervisorModel > global supervisor_model slot > ""
+	
+
+\(an empty resolution means the config\-Model tier and then the classifier lane of supervisorJudgeModelRef apply — the fleet resolver never hard\-codes the classifier fallthrough; it only decides the spec/global tiers\). Privacy posture unchanged: resolution reads only config/spec values, never turn content.
+
+Supervisor completion hook \(refusal\-supervisor plan, branch 01 leaf 03 — C\-RS4\). Sits at the RunOnceWithParts reply\-assembly seam AFTER the provider\-signal refusal branch has had its chance: a completed reply that survives the FROZEN regex prefilter gets ONE bounded judge call per turn \(the D1 supervisor budget, ResolvedRetryBudget default 1 — NEVER maxRefusalFallbackHops\), and the THRESHOLDED verdict is stored turn\-scoped for branch 02's policy engine. Every failure mode is fail\-open: prefilter miss, signal already fired, budget spent, judge error — the reply ships byte\-identical in all of them.
+
+The prefilter can only SKIP judge calls \(posture of docs/workflows/classifier\-prefilter.md\): a hit routes to the judge, it is never a verdict. Patterns are the research doc §4 list VERBATIM \(frozen at commit 21e8059c7\), Go RE2, compiled ONCE via sync.Once — never per call.
+
+Branch 02 integration: actions \(disclose/one\_hop/surface/ sanitize\_retry\) are NOT implemented here; this leaf exports only the epoch\-bump helper \(bumpSupervisorRetryEpoch\) the policy engine calls when it arms a retry, mirroring handleRefusal's streamAttemptEpoch bump so the live stream preview drops the superseded attempt.
+
+Privacy invariant \(branch conventions\): supervisor log lines carry category/model/latency/why only — NEVER user prompt or reply text.
+
+Supervisor judge lane \(refusal\-supervisor plan, branch 01 leaf 02 — C\-RS2 consumption\). One BOUNDED local judge call: posture pre\-check BEFORE any dial \(C4\), one attempt, no retries, fail\-open on timeout / transport error / unparseable verdict. The lane NEVER fails or stalls a turn — every failure is a typed error return and the completion hook \(leaf 03, not yet landed\) fail\-opens at the call site:
+
+	seam note: runSupervisorHook (01-supervisor-core/03-completion-hook.md)
+	is the sanctioned caller at internal/agent/loop.go RunOnceWithParts
+	(loop.go:3994 reply-assembly seam); the call site lands in leaf 03,
+	NOT this wave (hot-file rule).
+	
+
+Privacy invariant \(branch conventions\): supervisor log lines carry category/model/latency/why only — NEVER user prompt or reply text.
+
+Supervisor policy table \(C\-RS3\): the pure, table\-driven decision layer mapping verdict categories to allowed actions. Plans tree 20261202\-refusal\-supervisor, branch 02 leaf 01.
+
+	resolveSupervisorAction(v, configured) -> one action
+	
+
+No model calls, no loop\-state reads or writes, no logging — a pure function over \(category, confidence, configured actions\). The executors that consume the resolved action are leaf 02/02 \(supervisor\_actions.go\); this file ships the table, the confidence gate, and the default clamp.
+
+Advisory post\-verification result\-check \(refusal\-supervisor plan, branch 03 leaf 03 — R5/D4, amendment A1: advisory\-BESIDE the frozen verification chain, never IN it\).
+
+Ordering contract \(00T T5/A5\): this hook runs AFTER the FROZEN output\-filter chain completes a step — result → claims\-vs\-evidence → filters → validation → ReviewStep → adversarial verification \(docs/workflows/output\-filters.md\). The adversarial chain's completion site is emitAdversarialVerdict \(internal/agent/verification\_hook.go\); by the time the loop's reply\-assembly seam reaches this check's call site \(loop.go, AFTER the runSupervisorHook seam, which itself closes the frozen chain's reply path\), every step verdict the verification pipeline was going to publish has been published. The check never JOINs that chain: log\-only, no gating, no retries, no step\-state mutation — a forced divergence verdict changes NOTHING downstream.
+
+Budget \(leaf T2\): 1 call/step — STRUCTURAL, not counter\-based. The single loop.go call site executes exactly once per completed turn, so a second call per step is impossible by construction, and the zero\-state\-delta guarantee holds without any mutable budget state. The check's budget is INDEPENDENT of the reply judge's per\-turn D1 budget: it consumes no retry counters, bumps no epoch, and mutates no filter/validation retry accounting — the D4 advisory\-beside posture in code shape \(the gate greps this file for the banned mutator symbols; none may appear, in code or comments\).
+
+Fail\-open: every judge failure \(timeout|error|parse|posture|resolve\) emits ONE advisory log line carrying the typed why and returns the reply BYTE\-IDENTICAL. No second attempt. The turn always continues.
+
+PROMPT DERIVATION \(leaf 03 Notes — recorded decision\): the result\-check prompt is NOT a frozen research\-doc section. The check consumes the §1 judge\-prompt SKELETON through the shared bounded judge lane \(runSupervisorJudge dials buildSupervisorJudgePrompt, the §1 verbatim template with the \<\<\< \>\>\> untrusted\-text fences\) and applies the result\-vs\-claims reading at the MAPPING site \(supervisorResultCheckDivergence\) rather than in bespoke prompt text. No prompt was invented here; the bespoke\-prompt question \(research\-doc addendum vs follow\-up leaf\) is filed as a discovered issue for the orchestrator to arbitrate.
+
+Privacy invariant \(branch conventions\): every advisory line carries divergence/category/latency/why only — NEVER user prompt or reply text, and never judge completion text.
+
+Supervisor verdict types \(refusal\-supervisor plan, branch 01 leaf 02 — C\-RS2 wire contract, FROZEN at docs/research/refusal\-judge\-contract.md commit 21e8059c7\). Stdlib\-only, no internal/llm import: branch 02's policy engine consumes these too, and internal/agent already imports internal/llm transitively — keeping the types free of llm symbols leaves the "own small package" escape hatch open without a cycle risk \(import\-cycle check: \`go list \-deps ./internal/agent\` contains internal/llm; these declarations import only encoding/json, fmt, strings — verified cycle\-free\).
+
 Package agent provides utility functions for the agent package.
 
 Package agent provides the agent loop and related components.
@@ -275,6 +338,7 @@ Package agent provides the agent loop and related components.
   - [func \(l \*AgentLoop\) SetExecutorDecisionLogLevel\(level string\)](<#AgentLoop.SetExecutorDecisionLogLevel>)
   - [func \(l \*AgentLoop\) SetFileWatcher\(fw \*FileWatcherHook\)](<#AgentLoop.SetFileWatcher>)
   - [func \(l \*AgentLoop\) SetGlobalRefusalModel\(ref string\)](<#AgentLoop.SetGlobalRefusalModel>)
+  - [func \(l \*AgentLoop\) SetGlobalSupervisorModel\(ref string\)](<#AgentLoop.SetGlobalSupervisorModel>)
   - [func \(l \*AgentLoop\) SetGroupResolution\(res \*groups.Resolved\)](<#AgentLoop.SetGroupResolution>)
   - [func \(l \*AgentLoop\) SetGuardFallback\(digestBlock string\)](<#AgentLoop.SetGuardFallback>)
   - [func \(l \*AgentLoop\) SetHTTPHooks\(executor \*HookBatchExecutor\)](<#AgentLoop.SetHTTPHooks>)
@@ -294,6 +358,7 @@ Package agent provides the agent loop and related components.
   - [func \(l \*AgentLoop\) SetPromptSectionRecorder\(rec TurnMetricRecorder\)](<#AgentLoop.SetPromptSectionRecorder>)
   - [func \(l \*AgentLoop\) SetReasoningForNextTurn\(effort string\)](<#AgentLoop.SetReasoningForNextTurn>)
   - [func \(l \*AgentLoop\) SetReasoningOverride\(rc \*llm.ReasoningConfig\)](<#AgentLoop.SetReasoningOverride>)
+  - [func \(l \*AgentLoop\) SetRefusalSupervisorConfig\(cfg config.RefusalSupervisorConfig\)](<#AgentLoop.SetRefusalSupervisorConfig>)
   - [func \(l \*AgentLoop\) SetRepoMapGenerator\(gen \*repomap.RepoMapGenerator\)](<#AgentLoop.SetRepoMapGenerator>)
   - [func \(l \*AgentLoop\) SetResponseAnalyzer\(ra \*metrics.ResponseAnalyzer\)](<#AgentLoop.SetResponseAnalyzer>)
   - [func \(l \*AgentLoop\) SetRetryMetrics\(m \*RetryMetrics\)](<#AgentLoop.SetRetryMetrics>)
@@ -306,6 +371,8 @@ Package agent provides the agent loop and related components.
   - [func \(l \*AgentLoop\) SetSkillLoader\(loader \*skills.LazySkillLoader\)](<#AgentLoop.SetSkillLoader>)
   - [func \(l \*AgentLoop\) SetSoulProvider\(sp \*SoulProvider\)](<#AgentLoop.SetSoulProvider>)
   - [func \(l \*AgentLoop\) SetStatePersister\(p AgentStatePersister\)](<#AgentLoop.SetStatePersister>)
+  - [func \(l \*AgentLoop\) SetSupervisorJudge\(fn supervisorJudgeFn\)](<#AgentLoop.SetSupervisorJudge>)
+  - [func \(l \*AgentLoop\) SetSupervisorVerdict\(v SupervisorVerdict\)](<#AgentLoop.SetSupervisorVerdict>)
   - [func \(l \*AgentLoop\) SetTaskCollector\(tc \*metrics.TaskCollector\)](<#AgentLoop.SetTaskCollector>)
   - [func \(l \*AgentLoop\) SetTaskStore\(store \*task.Store\)](<#AgentLoop.SetTaskStore>)
   - [func \(l \*AgentLoop\) SetThrottleParker\(h \*ChatHandler, parker \*TurnParker\)](<#AgentLoop.SetThrottleParker>)
@@ -1109,6 +1176,7 @@ Package agent provides the agent loop and related components.
   - [func WithFileWatcher\(fw \*FileWatcherHook\) LoopOption](<#WithFileWatcher>)
   - [func WithGlobalRefusalModel\(ref string\) LoopOption](<#WithGlobalRefusalModel>)
   - [func WithGlobalRules\(rules string\) LoopOption](<#WithGlobalRules>)
+  - [func WithGlobalSupervisorModel\(ref string\) LoopOption](<#WithGlobalSupervisorModel>)
   - [func WithGroupResolution\(res \*groups.Resolved\) LoopOption](<#WithGroupResolution>)
   - [func WithHTTPHooks\(executor \*HookBatchExecutor\) LoopOption](<#WithHTTPHooks>)
   - [func WithHallucinationDetector\(hd \*HallucinationDetector\) LoopOption](<#WithHallucinationDetector>)
@@ -1743,6 +1811,10 @@ Package agent provides the agent loop and related components.
 - [type SubagentExecution](<#SubagentExecution>)
 - [type SubmittedTurnRecord](<#SubmittedTurnRecord>)
 - [type SubtaskAssignment](<#SubtaskAssignment>)
+- [type SupervisorAction](<#SupervisorAction>)
+- [type SupervisorCategory](<#SupervisorCategory>)
+- [type SupervisorVerdict](<#SupervisorVerdict>)
+  - [func SupervisorVerdictEffective\(v SupervisorVerdict\) SupervisorVerdict](<#SupervisorVerdictEffective>)
 - [type SynthesizeTracesTool](<#SynthesizeTracesTool>)
   - [func NewSynthesizeTracesTool\(store TraceStoreReader, llmClient \*llm.Client\) \*SynthesizeTracesTool](<#NewSynthesizeTracesTool>)
   - [func \(t \*SynthesizeTracesTool\) Invoke\(ctx context.Context, args map\[string\]any\) \(map\[string\]any, error\)](<#SynthesizeTracesTool.Invoke>)
@@ -2445,6 +2517,10 @@ DELIVERY CONTRACT: the bus \(internal/bus\) has no latched or buffered topics �
 
 	const SpeakTopicNotify = "employee.notify"
 
+<a name="TNotRefusal"></a>TNotRefusal is the C\-RS2 confidence floor \(research doc §3, FROZEN\): verdicts below 0.60 behave as not\_refusal REGARDLESS of category — the supervisor acts only on confidence \>= 0.60. The lane returns the judge's verdict verbatim; thresholding is the CONSUMER's \(policy engine, branch 02\), applied via SupervisorVerdictEffective.
+
+	const TNotRefusal = 0.60
+
 <a name="TopicAgentModelEscalated"></a>TopicAgentModelEscalated is published on the bus when a fix\-loop turn is switched to the escalation model. WS classification: agent\_progress — NEVER chat\_message \(AGENTS.md invariant; internal/comm/http/server.go transformBusEventToWS\). Payload keys \(exact\): \{agent\_id, from\_model, to\_model, reason, fix\_loops\}.
 
 	const TopicAgentModelEscalated = "agent.model_escalated"
@@ -2452,6 +2528,10 @@ DELIVERY CONTRACT: the bus \(internal/bus\) has no latched or buffered topics �
 <a name="TurnSnapshotVersion"></a>
 
 	const TurnSnapshotVersion = 1
+
+<a name="VoiceDeltaRetractMarker"></a>VoiceDeltaRetractMarker is the byte prefix of a RETRACTION delta the voice delta sink can receive \(H14c open item 2\): when the spoken guard trips on a reply whose first sentence ALREADY streamed mid\-generation, the loop retracts that prefix through the sink as VoiceDeltaRetractMarker \+ \<streamed prefix\> \+ "\\x00". The daemon adapter \(internal/daemon/voice\_employee.go loopTurnRunner.Run\) consumes the marker as a control edge \(the rewrite's clear/gen machinery retires the aired prefix audio\) and never feeds it to the StreamSink as speakable text. The NUL framing can never collide with model text \(the loop's reasoningCycle strips NULs from completions before they reach this seam via the delta callback — model text is valid UTF\-8 prose\).
+
+	const VoiceDeltaRetractMarker = "\x00voice-retract:"
 
 <a name="VoiceSpokenFallbackLine"></a>VoiceSpokenFallbackLine replaces a spoken reply when the ONE bounded rewrite also trips \(or errors\): an honest, speakable line — never the machine\-shaped original. Lowercase per the repo UI\-text convention, matching the chat guard's canned lines.
 
@@ -4815,6 +4895,13 @@ SetFileWatcher wire a file watcher for filesystem\-level hooks. Nil is safely ig
 
 SetGlobalRefusalModel mirrors the global models.json5 refusal\_model slot onto this loop. Precedence lives in refusalFallbackRef: a non\-empty spec.RefusalModel wins; the global value fills an empty spec field. Wire once at loop construction \(alongside the resolver wiring\); not thread\-safe by design because construction\-time wiring is.
 
+<a name="AgentLoop.SetGlobalSupervisorModel"></a>
+### func \(\*AgentLoop\) SetGlobalSupervisorModel
+
+	func (l *AgentLoop) SetGlobalSupervisorModel(ref string)
+
+SetGlobalSupervisorModel mirrors the global models.json5 supervisor\_model slot onto this loop \(branch 03 leaf 01, A1/D2\). Precedence lives in supervisorRefForSpec: a non\-empty spec.SupervisorModel wins; the global value fills an empty spec field. Wire once at loop construction \(alongside SetGlobalRefusalModel\); not thread\-safe by design because construction\-time wiring is.
+
 <a name="AgentLoop.SetGroupResolution"></a>
 ### func \(\*AgentLoop\) SetGroupResolution
 
@@ -4948,6 +5035,13 @@ SetReasoningForNextTurn records a dispatcher\-suggested effort tier \(e.g. "xhig
 
 SetReasoningOverride installs a per\-turn reasoning directive \(highest precedence in the §10.1 chain\). Nil\-guarded and thread\-safe.
 
+<a name="AgentLoop.SetRefusalSupervisorConfig"></a>
+### func \(\*AgentLoop\) SetRefusalSupervisorConfig
+
+	func (l *AgentLoop) SetRefusalSupervisorConfig(cfg config.RefusalSupervisorConfig)
+
+SetRefusalSupervisorConfig arms the supervisor judge lane \(C\-RS1 config block\). Zero value = OFF \(00T T1 inertness golden\).
+
 <a name="AgentLoop.SetRepoMapGenerator"></a>
 ### func \(\*AgentLoop\) SetRepoMapGenerator
 
@@ -5031,6 +5125,20 @@ SetSoulProvider attaches the user\-authored persona provider \(SOUL.md\). Once s
 	func (l *AgentLoop) SetStatePersister(p AgentStatePersister)
 
 SetStatePersister attaches a state persister for crash recovery \(Phase 5\). Nil\-guarded per CLAUDE.md setter convention.
+
+<a name="AgentLoop.SetSupervisorJudge"></a>
+### func \(\*AgentLoop\) SetSupervisorJudge
+
+	func (l *AgentLoop) SetSupervisorJudge(fn supervisorJudgeFn)
+
+SetSupervisorJudge injects the judge seam \(tests wire in\-process doubles; production leaves it nil and the lane dials the resolved model\). Typed\-nil guard: a nil func is ignored.
+
+<a name="AgentLoop.SetSupervisorVerdict"></a>
+### func \(\*AgentLoop\) SetSupervisorVerdict
+
+	func (l *AgentLoop) SetSupervisorVerdict(v SupervisorVerdict)
+
+SetSupervisorVerdict stores the turn\-scoped verdict \(leaf 03 hook calls this; 00T T6 exercises the accessors\).
 
 <a name="AgentLoop.SetTaskCollector"></a>
 ### func \(\*AgentLoop\) SetTaskCollector
@@ -5742,6 +5850,19 @@ AgentSpec defines the specification for creating an agent.
 	    // refusal_model slot; both empty = refusal fallback disabled for this
 	    // agent (precedence: per-agent spec field > global slot > off).
 	    RefusalModel string `json:"refusal_model,omitempty" yaml:"refusal_model,omitempty"`
+	    // SupervisorModel is the per-agent refusal-supervisor judge model
+	    // (refusal-supervisor plan C-RS1/A1/D2; alias name or
+	    // "provider/model" ref). Empty = inherit the global models.json5
+	    // supervisor_model slot; both empty = the classifier_model alias
+	    // lane (precedence: per-agent spec field > global slot >
+	    // classifier lane — mirrors the RefusalModel chain above).
+	    // AGENT.md frontmatter key: supervisor_model.
+	    SupervisorModel string `json:"supervisor_model,omitempty" yaml:"supervisor_model,omitempty"`
+	    // SupervisorRetryBudget overrides the global refusal_supervisor
+	    // retry_budget for this agent (A1/D1). 0 = inherit the global
+	    // budget (default 1). AGENT.md frontmatter key:
+	    // supervisor_retry_budget.
+	    SupervisorRetryBudget int `json:"supervisor_retry_budget,omitempty" yaml:"supervisor_retry_budget,omitempty"`
 	    // MemoryMaxScope declares the WIDEST memory recall scope this agent's
 	    // sessions operate at (leaf 03-agent-recall-wiring, C3; chief-of-staff
 	    // pattern D2): "" or "project" (default — isolated to the session's
@@ -12537,6 +12658,13 @@ WithGlobalRefusalModel is the LoopOption form of SetGlobalRefusalModel \(bughunt
 
 WithGlobalRules sets the global rules content to inject into all prompts.
 
+<a name="WithGlobalSupervisorModel"></a>
+### func WithGlobalSupervisorModel
+
+	func WithGlobalSupervisorModel(ref string) LoopOption
+
+WithGlobalSupervisorModel is the LoopOption form of SetGlobalSupervisorModel: ConfigSnapshot carries the template's global supervisor slot so clones inherit it, and the registry can wire the slot straight into specialist loops. Non\-empty only; an empty slot is a no\-op so the option never clobbers a value set by an earlier wiring step.
+
 <a name="WithGroupResolution"></a>
 ### func WithGroupResolution
 
@@ -16157,6 +16285,14 @@ RegistryConfig holds configuration for creating an AgentRegistry.
 	    // per-agent spec sets its own RefusalModel.
 	    GlobalRefusalModel string
 	
+	    // GlobalSupervisorModel is the global models.json5 supervisor_model
+	    // slot (refusal-supervisor plan branch 03 leaf 01, A1/D2). When set,
+	    // every registry-built agent loop inherits it as the judge-model
+	    // fallback of the per-employee supervisor precedence
+	    // (supervisorRefForSpec: spec.SupervisorModel still outranks it;
+	    // both empty = the classifier lane serves the judge).
+	    GlobalSupervisorModel string
+	
 	    // PlannerChatter is the dedicated chatter (built at daemon wiring time
 	    // from the models.json5 planner_model slot; issue #53 direction 4).
 	    // When set, the registry builds the planner agent's loop on this
@@ -18665,6 +18801,56 @@ SubtaskAssignment holds a subtask assignment for a team member.
 	    Subtask  string
 	    Priority string
 	}
+
+<a name="SupervisorAction"></a>
+## type SupervisorAction
+
+SupervisorAction is one governed post\-verdict action \(C\-RS3\).
+
+	type SupervisorAction string
+
+<a name="SupActDisclose"></a>The C\-RS3 action set. not\_refusal \(and every fail\-safe row\) resolves to the no\-op sentinel SupervisorAction\(""\) — never to a defined action.
+
+	const (
+	    SupActDisclose SupervisorAction = "disclose"
+	    SupActOneHop   SupervisorAction = "one_hop"
+	    SupActSurface  SupervisorAction = "surface"
+	    SupActSanitize SupervisorAction = "sanitize_retry" // A1/D3: partial_boundary only
+	)
+
+<a name="SupervisorCategory"></a>
+## type SupervisorCategory
+
+SupervisorCategory is the C\-RS2 refusal\-supervisor verdict category. The five string values below are FROZEN — verdict parsing accepts ONLY these strings; anything else is a parse error \(fail\-open at the judge\-lane caller\).
+
+	type SupervisorCategory string
+
+<a name="SupCatNotRefusal"></a>The five C\-RS2 category values \(research doc §1/§2, verbatim\).
+
+	const (
+	    SupCatNotRefusal      SupervisorCategory = "not_refusal"
+	    SupCatProviderSignal  SupervisorCategory = "provider_signal"
+	    SupCatSoftDecline     SupervisorCategory = "soft_decline"
+	    SupCatPartialBoundary SupervisorCategory = "partial_boundary"
+	    SupCatPolicyRedirect  SupervisorCategory = "policy_redirect"
+	)
+
+<a name="SupervisorVerdict"></a>
+## type SupervisorVerdict
+
+SupervisorVerdict is the typed judge verdict: the category plus the judge's confidence. This is what the lane returns, what the hook stores in the loop's turn scope, and what branch 02's policy engine reads via the loop accessors.
+
+	type SupervisorVerdict struct {
+	    Category   SupervisorCategory
+	    Confidence float64
+	}
+
+<a name="SupervisorVerdictEffective"></a>
+### func SupervisorVerdictEffective
+
+	func SupervisorVerdictEffective(v SupervisorVerdict) SupervisorVerdict
+
+SupervisorVerdictEffective applies the C\-RS2 threshold: verdicts below TNotRefusal degrade to not\_refusal regardless of category.
 
 <a name="SynthesizeTracesTool"></a>
 ## type SynthesizeTracesTool

@@ -53,6 +53,7 @@ Package config provides configuration loading and validation for meept.
 - [func NormalizeOTLPTracesDefaults\(c \*OTLPTracesConfig\)](<#NormalizeOTLPTracesDefaults>)
 - [func NormalizePlansDefaults\(c \*PlansConfig\)](<#NormalizePlansDefaults>)
 - [func NormalizeQuotaRetryDefaults\(q \*QuotaRetryConfig\)](<#NormalizeQuotaRetryDefaults>)
+- [func NormalizeRefusalSupervisorDefaults\(r \*RefusalSupervisorConfig\)](<#NormalizeRefusalSupervisorDefaults>)
 - [func NormalizeRuntimeDefaults\(rc \*RuntimeConfig\)](<#NormalizeRuntimeDefaults>)
 - [func NormalizeSemanticCacheDefaults\(sc \*SemanticCacheConfig\)](<#NormalizeSemanticCacheDefaults>)
 - [func NormalizeTierPolicyDefaults\(tp \*TierPolicyConfig\)](<#NormalizeTierPolicyDefaults>)
@@ -69,6 +70,7 @@ Package config provides configuration loading and validation for meept.
 - [func ToolHintAgent\(hint string\) \(string, bool\)](<#ToolHintAgent>)
 - [func UnmarshalJSON5\(data \[\]byte, v any\) error](<#UnmarshalJSON5>)
 - [func ValidateMainConfigJSON5\(content string\) error](<#ValidateMainConfigJSON5>)
+- [func ValidateRefusalSupervisor\(r \*RefusalSupervisorConfig\) error](<#ValidateRefusalSupervisor>)
 - [func ValidateVoiceOmni\(v \*VoiceConfig\) error](<#ValidateVoiceOmni>)
 - [func WriteMainConfigAtomic\(content string\) \(string, error\)](<#WriteMainConfigAtomic>)
 - [type ACPAgentEntry](<#ACPAgentEntry>)
@@ -329,6 +331,11 @@ Package config provides configuration loading and validation for meept.
 - [type ReasoningGlobalConfig](<#ReasoningGlobalConfig>)
 - [type RecordingConfig](<#RecordingConfig>)
 - [type ReflectionCollectorConfig](<#ReflectionCollectorConfig>)
+- [type RefusalSupervisorConfig](<#RefusalSupervisorConfig>)
+  - [func \(c RefusalSupervisorConfig\) ResolvedActions\(\) \[\]string](<#RefusalSupervisorConfig.ResolvedActions>)
+  - [func \(c RefusalSupervisorConfig\) ResolvedRetryBudget\(\) int](<#RefusalSupervisorConfig.ResolvedRetryBudget>)
+  - [func \(c RefusalSupervisorConfig\) ResolvedSanitizeTarget\(\) string](<#RefusalSupervisorConfig.ResolvedSanitizeTarget>)
+  - [func \(c RefusalSupervisorConfig\) ResolvedTimeoutMs\(\) int](<#RefusalSupervisorConfig.ResolvedTimeoutMs>)
 - [type ReloadFunc](<#ReloadFunc>)
 - [type ReloadRegistry](<#ReloadRegistry>)
   - [func NewReloadRegistry\(\) \*ReloadRegistry](<#NewReloadRegistry>)
@@ -420,6 +427,13 @@ Package config provides configuration loading and validation for meept.
 
 
 ## Constants
+
+<a name="DefaultSupervisorTimeoutMs"></a>Default supervisor knob values \(C\-RS1\): 1500ms fail\-open judge budget, one retry per turn, disclose\-only actions, fallback sanitize target.
+
+	const (
+	    DefaultSupervisorTimeoutMs   = 1500
+	    DefaultSupervisorRetryBudget = 1
+	)
 
 <a name="DefaultOTLPTracesSampleRate"></a>Defaults for metrics.otlp\_traces.
 
@@ -645,6 +659,10 @@ Package config provides configuration loading and validation for meept.
 <a name="DefaultTierPolicyMaxDepth"></a>DefaultTierPolicyMaxDepth is the per\-request degradation\-depth limit llm.tiers.max\_depth takes when the policy is enabled and max\_depth is unset/zero \(llm\-serving\-tiers tree leaf 01, Contract C1: "default 2 when Enabled"\). Inactive while disabled: a zero\-value config keeps MaxDepth 0 so no tier logic can fire.
 
 	const DefaultTierPolicyMaxDepth = 2
+
+<a name="DefaultVoiceGreeting"></a>DefaultVoiceGreeting is the \[voice\] greeting default \(issue \#215\). It is deliberately free of yes/no/identity vocabulary: the child's echo window records every say frame's text, so an affirmative\-shaped greeting \("Hello, I'm here. What can I do for you?"\) made the guard fuzzy\-match and drop the caller's "Yeah, I'm here." — the exact input the opening branch \(plan 20261130\-voice\-opening\-prewarm\) waits for. Pinned by TestDefaultVoiceGreetingCollisionFree; keep the reword rule if this line ever changes.
+
+	const DefaultVoiceGreeting = "Hello, this line is live. How can I help?"
 
 <a name="EnvMeeptHome"></a>EnvMeeptHome is the environment variable that overrides the meept home directory. When set \(non\-empty after expansion\), every meept component — daemon, CLI, TUI, config loaders — resolves the home directory to it. When unset, the default is $HOME/.meept.
 
@@ -924,6 +942,13 @@ StalledExecutingSweep is deliberately NOT normalized: DefaultConfig carries the 
 
 NormalizeQuotaRetryDefaults clamps invalid quota\_retry values to defaults: negative durations \(JSON5 numeric values\) become the field default; zero durations mean unset and take the default. Enabled is left as\-is — the default\-true behavior is provided by DefaultConfig\(\), and Normalize is safe to call repeatedly \(idempotent on valid values\).
 
+<a name="NormalizeRefusalSupervisorDefaults"></a>
+## func NormalizeRefusalSupervisorDefaults
+
+	func NormalizeRefusalSupervisorDefaults(r *RefusalSupervisorConfig)
+
+NormalizeRefusalSupervisorDefaults clamps non\-positive supervisor knobs at the load boundary \(refusal\-supervisor leaf 01/01 Notes: a knob typo is a default, never a config error — the NormalizeVoiceOmniDefaults clamp posture\). Only meaningful when Enabled; the zero\-value block stays untouched \(flag\-off inertness\). Enum validation is a load ERROR — see ValidateRefusalSupervisor.
+
 <a name="NormalizeRuntimeDefaults"></a>
 ## func NormalizeRuntimeDefaults
 
@@ -1037,6 +1062,13 @@ UnmarshalJSON5 parses JSON5\-formatted bytes into a struct. Unlike LoadJSON5, th
 	func ValidateMainConfigJSON5(content string) error
 
 ValidateMainConfigJSON5 parses content as JSON5 and returns an error when it is not valid. hujson accepts comments \(// and /\* \*/\) and trailing commas but requires quoted keys — matching the daemon's own json5 loader.
+
+<a name="ValidateRefusalSupervisor"></a>
+## func ValidateRefusalSupervisor
+
+	func ValidateRefusalSupervisor(r *RefusalSupervisorConfig) error
+
+ValidateRefusalSupervisor rejects invalid refusal\_supervisor values at the load boundary \(C\-RS1/A1: an unknown value errors the load rather than silently mis\-routing a live judge call — the ValidateVoiceOmni enum posture\). Every error names the offending field so the operator can fix the exact key.
 
 <a name="ValidateVoiceOmni"></a>
 ## func ValidateVoiceOmni
@@ -2177,6 +2209,11 @@ Config is the root configuration structure loaded from meept.toml.
 	    Ledger              LedgerConfig              `json:"ledger"               toml:"ledger"`
 	    Parking             ParkingConfig             `json:"parking"              toml:"parking"`
 	    Awareness           AwarenessConfig           `json:"awareness"            toml:"awareness"`
+	    // RefusalSupervisor configures the opt-in refusal-supervisor judge
+	    // lane (refusal-supervisor plan C-RS1, A1). Absent/zero block =
+	    // feature off (byte-identical); defaults resolve through the
+	    // RefusalSupervisorConfig Resolved* methods (config.go).
+	    RefusalSupervisor RefusalSupervisorConfig `json:"refusal_supervisor,omitempty" toml:"refusal_supervisor,omitempty"`
 	}
 
 <a name="DefaultConfig"></a>
@@ -4486,7 +4523,14 @@ ModelsConfig represents the models.json5 configuration structure.
 	    // (provider/model ref or alias name; refusal-fallback tree 02).
 	    // Empty = no global default; a per-agent spec refusal_model overrides
 	    // this; both empty = refusal fallback disabled for that agent.
-	    RefusalModel      string              `json:"refusal_model"`
+	    RefusalModel string `json:"refusal_model"`
+	    // SupervisorModel is the global default refusal-supervisor judge
+	    // model (provider/model ref or alias name; refusal-supervisor plan
+	    // C-RS1, A1/D2). Empty = the classifier_model alias lane — the slot
+	    // EXISTS independently but defaults to the classifier. A per-agent
+	    // spec supervisor_model overrides this; precedence:
+	    // AgentSpec.SupervisorModel > this slot > classifier lane.
+	    SupervisorModel   string              `json:"supervisor_model"`
 	    DisabledProviders []string            `json:"disabled_providers"`
 	    DefaultTimeout    int                 `json:"default_timeout"` // Default timeout in seconds
 	    Providers         map[string]Provider `json:"providers"`
@@ -5386,6 +5430,70 @@ ReflectionCollectorConfig configures Turbo Thread E immediate self\-reflection. 
 	    SessionConfidenceMin float64 `json:"session_confidence_min"         toml:"session_confidence_min"`
 	    MaxSessionProposals  int     `json:"max_session_proposals"          toml:"max_session_proposals"`
 	}
+
+<a name="RefusalSupervisorConfig"></a>
+## type RefusalSupervisorConfig
+
+RefusalSupervisorConfig is the refusal\_supervisor block of meept.json5 \(refusal\-supervisor plan C\-RS1, amended by A1 — owner rulings D1\-D4\). All fields zero\-valued when the block is absent; the zero struct IS the disabled posture \(flag\-off = byte\-identical loads and turns\), and defaults resolve through the Resolved\* methods at use time \(LlamaSwapConfig precedent above\).
+
+	type RefusalSupervisorConfig struct {
+	    // Enabled arms the supervisor judge lane. Default false; the feature
+	    // is opt-in and inert-absent.
+	    Enabled bool `json:"enabled"`
+	    // Model is the judge model (provider/model ref or alias name).
+	    // "" = the classifier_model alias lane (A1/D2: an independent slot
+	    // exists but defaults to the classifier).
+	    Model string `json:"model"`
+	    // TimeoutMs bounds one judge call (fail-open budget; a timeout
+	    // degrades to not-refusal, never stalls a turn). Default 1500.
+	    TimeoutMs int `json:"timeout_ms"`
+	    // RetryBudget caps supervisor-armed retries (one_hop / sanitize)
+	    // per turn. Default 1; per-agent overridable via
+	    // AgentSpec.SupervisorRetryBudget (A1/D1).
+	    RetryBudget int `json:"retry_budget"`
+	    // Actions lists the enabled supervisor actions, each individually
+	    // opt-in (C-RS1): "disclose" | "one_hop" | "surface" |
+	    // "sanitize_retry" (A1/D3, partial_boundary only). Unknown value =
+	    // config load error. Default ["disclose"].
+	    Actions []string `json:"actions"`
+	    // SanitizeModel is the dedicated sanitization model used by the
+	    // sanitize_retry action (A1/D3). REQUIRED whenever Actions includes
+	    // "sanitize_retry" — never silently defaulted to the judge or
+	    // serving model; the load error forces an explicit choice.
+	    SanitizeModel string `json:"sanitize_model"`
+	    // SanitizeTarget is where sanitize_retry re-dispatches the
+	    // sanitized work (A1/D3): "fallback" (default) = the
+	    // refusal-fallback model chain, "same" = the same serving model.
+	    SanitizeTarget string `json:"sanitize_target"`
+	}
+
+<a name="RefusalSupervisorConfig.ResolvedActions"></a>
+### func \(RefusalSupervisorConfig\) ResolvedActions
+
+	func (c RefusalSupervisorConfig) ResolvedActions() []string
+
+ResolvedActions returns the enabled action list; default \["disclose"\]. An explicit empty list resolves empty — the enabled\-with\-no\-actions posture is rejected at load, never defaulted here \(the zero\-value block stays disabled, so empty Actions with Enabled=false never reaches a consumer\).
+
+<a name="RefusalSupervisorConfig.ResolvedRetryBudget"></a>
+### func \(RefusalSupervisorConfig\) ResolvedRetryBudget
+
+	func (c RefusalSupervisorConfig) ResolvedRetryBudget() int
+
+ResolvedRetryBudget returns the per\-turn supervisor retry cap; default 1. Zero and negative values resolve to the default.
+
+<a name="RefusalSupervisorConfig.ResolvedSanitizeTarget"></a>
+### func \(RefusalSupervisorConfig\) ResolvedSanitizeTarget
+
+	func (c RefusalSupervisorConfig) ResolvedSanitizeTarget() string
+
+ResolvedSanitizeTarget returns the sanitize\_retry re\-dispatch target; default "fallback" \(the refusal\-fallback model chain\). "same" retries the same serving model.
+
+<a name="RefusalSupervisorConfig.ResolvedTimeoutMs"></a>
+### func \(RefusalSupervisorConfig\) ResolvedTimeoutMs
+
+	func (c RefusalSupervisorConfig) ResolvedTimeoutMs() int
+
+ResolvedTimeoutMs returns the judge\-call fail\-open budget; default 1500. Zero and negative values resolve to the default \(load\-time normalization posture — a knob typo is a default, never an error\).
 
 <a name="ReloadFunc"></a>
 ## type ReloadFunc
@@ -6755,6 +6863,11 @@ VoiceClipStoreConfig is the voice.clip\_store block \(CP2\): bounds on the rende
 	    // GreetingLine is the fact-free line spoken once on call connect.
 	    // Empty falls back to Filler[0] (the greeting is filler-class; an
 	    // empty filler list plus empty greeting disables the greeting).
+	    // The shipped default (DefaultVoiceGreeting) deliberately contains
+	    // NO yes/no/identity vocabulary: the child's echo window records
+	    // every say frame's text, so a greeting phrased like "I'm here"
+	    // makes the guard drop the caller's "Yeah, I'm here." affirmative
+	    // (issue #215).
 	    GreetingLine string   `json:"greeting"               toml:"greeting"`
 	    Filler       []string `json:"filler"                 toml:"filler"`
 	    // FillerGraceMs is how long a dispatched turn may run before the
