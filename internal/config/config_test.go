@@ -523,6 +523,92 @@ func TestProjectsFenceKnobRemoved_Issue195(t *testing.T) {
 	}
 }
 
+// Issues #228 and #218: queues.flush_delay_ms and
+// projects.allow_read_system_paths were dead knobs (zero downstream
+// readers). #228: the write-behind async path flush_delay_ms tuned was
+// deleted with issue #189 (A2-9); persistence runs exclusively through
+// PersistSync. #218: the live allowlist is security.fence_allow_read.
+// Removal-shape pins, mirroring TestProjectsFenceKnobRemoved_Issue195:
+//  1. the shipped template must NOT reintroduce either dead key;
+//  2. stale copies of both keys in a user's installed config must load
+//     without error and stay silently ignored (the tolerant JSON5/TOML
+//     loaders never set DisallowUnknownFields);
+//  3. the live neighbors stay intact in the defaults.
+func TestDeadConfigKnobsRemoved_Issue228_218(t *testing.T) {
+	const templatePath = "../../config/meept.json5"
+	raw, err := os.ReadFile(templatePath)
+	if err != nil {
+		t.Skipf("template not found from test cwd: %v", err)
+	}
+	template := string(raw)
+
+	// (1a): the template's [agent.queues] block must not name
+	// flush_delay_ms again. Slice to the queues section so a comment in
+	// another section cannot false-match.
+	qIdx := strings.Index(template, "\"queues\": {")
+	if qIdx < 0 {
+		t.Fatal("template queues section not found")
+	}
+	qEnd := strings.Index(template[qIdx:], "\"guards\":")
+	if qEnd < 0 {
+		t.Fatal("template queues section shape changed (guards marker missing)")
+	}
+	// Match the key-DECLARATION shape ("key":) so the tombstone comments
+	// in the template ("the former \"key\" ...") cannot false-match.
+	if strings.Contains(template[qIdx:qIdx+qEnd], "\"flush_delay_ms\":") {
+		t.Error("template reintroduced the dead queues.flush_delay_ms key (issue #228)")
+	}
+
+	// (1b): the template's [projects] block must not name
+	// allow_read_system_paths again. Slice to the projects section so
+	// security.fence_allow_read does not false-match.
+	projIdx := strings.Index(template, "\"projects\": {")
+	if projIdx < 0 {
+		t.Fatal("template projects section not found")
+	}
+	projEnd := strings.Index(template[projIdx:], "auto_sync_on_attach")
+	if projEnd < 0 {
+		t.Fatal("template projects section shape changed (auto_sync_on_attach marker missing)")
+	}
+	if strings.Contains(template[projIdx:projIdx+projEnd], "\"allow_read_system_paths\":") {
+		t.Error("template reintroduced the dead projects.allow_read_system_paths key (issue #218)")
+	}
+
+	// (2): stale keys in a user config load cleanly and are ignored.
+	src := `{
+		"queues": {
+			"enabled": true,
+			"flush_delay_ms": 5000,
+		},
+		"projects": {
+			"enabled": true,
+			"allow_read_system_paths": ["/usr", "/etc", "/tmp"],
+		},
+	}`
+	c2 := DefaultConfig()
+	if err := LoadJSON5Bytes([]byte(src), c2); err != nil {
+		t.Fatalf("stale dead-knob keys must load without error: %v", err)
+	}
+	if !c2.Agent.Queues.Enabled {
+		t.Error("queues.enabled lost when sibling stale key present")
+	}
+	if !c2.Projects.Enabled {
+		t.Error("projects.enabled lost when sibling stale key present")
+	}
+
+	// (3): the live neighbors stay intact in the defaults.
+	c3 := DefaultConfig()
+	if !c3.Agent.Queues.PersistFollowUp {
+		t.Error("DefaultConfig queues.persist_followup must stay true (the live persistence switch)")
+	}
+	// security.fence_allow_read defaults to nil by design (empty = no
+	// extra read allows; consumers treat nil as "none"); pin the fence
+	// switch it belongs to instead of asserting a non-nil slice.
+	if !c3.Security.FenceEnabled {
+		t.Error("DefaultConfig security.fence_enabled must stay true (the live fence switch, #137)")
+	}
+}
+
 func TestLoadJSON5EnvVars(t *testing.T) {
 	os.Setenv("TEST_JSON5_VAR", "hello")
 	defer os.Unsetenv("TEST_JSON5_VAR")
