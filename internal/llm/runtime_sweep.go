@@ -179,17 +179,62 @@ func FindOrphanRuntimesWithRecords(cfgs []*RuntimeConfig, records []SpawnRecord,
 // endpointSparedSet collects the PID-file paths and endpoint keys for which
 // either a config or a record says auto_stop=false — the endpoints an orphan
 // match must be spared for. See FindOrphanRuntimesWithRecords.
+//
+// CONFIG SIDE FOLDS (bughunt F-2): the config side judges per ENDPOINT
+// GROUP, folding auto_stop over every config sharing the endpoint key the
+// same way StopAll folds (issue #216) and the manager sweep now folds — a
+// shared endpoint whose configs conflict is spared only when ALL of them say
+// false, never on ANY single false config. The stale-record pins (F57) and
+// the operator-record pins (F58) are record-side and keep their exact
+// per-record semantics: a record with auto_stop=false still spares its
+// endpoint on its own (while its pid is alive), and a stale auto_stop=true
+// record still cannot outvote a folded-true config side.
+//
+// The fold needs >=2 configs on one endpoint key to widen anything: a
+// single-config endpoint spares exactly as before.
 func endpointSparedSet(cfgs []*RuntimeConfig, records []SpawnRecord) map[string]bool {
 	spared := make(map[string]bool)
+
+	// Fold the CONFIG side per endpoint-key group (bughunt F-2): an endpoint
+	// is spared only when EVERY config sharing its key says auto_stop=false.
+	// A lone false config, or an all-false shared group, spares the key and
+	// every pid_file in it — byte-identical to the pre-fold behavior for any
+	// group without a true-side config. A conflicting group folds to
+	// sweepable (OR, matching StopAll): the key is NOT spared and none of
+	// the group's pid_files spare via the config side. A config with no
+	// endpoint key keeps the old per-config semantics on its pid_file alone.
+	type group struct {
+		anyTrue bool
+		pidFile string // the first false config's pid_file (spared iff group folds false)
+	}
+	groups := make(map[string]*group)
 	for _, cfg := range cfgs {
-		if cfg == nil || cfg.AutoStop {
+		if cfg == nil {
 			continue
 		}
-		if cfg.PIDFile != "" {
-			spared[cfg.PIDFile] = true
+		if cfg.EndpointKey == "" {
+			if !cfg.AutoStop && cfg.PIDFile != "" {
+				spared[cfg.PIDFile] = true
+			}
+			continue
 		}
-		if cfg.EndpointKey != "" {
-			spared[cfg.EndpointKey] = true
+		g, ok := groups[cfg.EndpointKey]
+		if !ok {
+			g = &group{}
+			groups[cfg.EndpointKey] = g
+		}
+		if cfg.AutoStop {
+			g.anyTrue = true
+		} else if g.pidFile == "" {
+			g.pidFile = cfg.PIDFile
+		}
+	}
+	for ek, g := range groups {
+		if !g.anyTrue {
+			spared[ek] = true
+			if g.pidFile != "" {
+				spared[g.pidFile] = true
+			}
 		}
 	}
 	for _, rec := range records {
@@ -865,14 +910,51 @@ func (m *RuntimeManager) SweepCandidates() []*RuntimeConfig {
 }
 
 // sweepCandidatesLocked is the shared snapshot body.
+//
+// The CONFIG side of the sweep folds auto_stop_on_exit the SAME way StopAll
+// does (bughunt F-2, the reconciliation of issue #216's shutdown fold): a
+// shared endpoint whose merged providers conflict (some true, some false) is
+// sweepable when ANY of them requests auto-stop, and the fold flipping an
+// endpoint from spared to sweepable logs the same conflict WARN posture
+// StopAll logs. Before the fold the sweep judged only the FIRST registrant's
+// seed cfg (ep.cfg), so StopAll stopped a conflicting shared endpoint at
+// shutdown while the boot sweep still refused to reap its leftover.
+//
+// Scope guard (internal/llm/AGENTS.md: do not widen the sweep lightly): the
+// fold applies ONLY to the multi-provider shared-endpoint case — a
+// single-provider endpoint's own config governs untouched, an explicit
+// auto_stop_on_exit=false on a non-shared endpoint still spares it (F57),
+// and the durable-record side keeps its own per-record semantics (F58 —
+// endpointSparedSet / sweepableRecord are untouched on that side). The seed
+// config is never mutated: a conflicted endpoint contributes a shallow copy
+// with AutoStop=true so the live-owner veto (which matches by command line,
+// not AutoStop) still sees the original PID file.
 func (m *RuntimeManager) sweepCandidatesLocked() []*RuntimeConfig {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	out := make([]*RuntimeConfig, 0, len(m.endpoints))
 	for _, ep := range m.endpoints {
-		if ep.cfg != nil {
-			out = append(out, ep.cfg)
+		if ep.cfg == nil {
+			continue
 		}
+		if len(ep.providers) > 1 {
+			autoStop, warnProvs := m.foldAutoStopLocked(ep)
+			if warnProvs != nil {
+				m.logger.Warn("Conflicting auto_stop_on_exit for shared endpoint; sweep may reap a leftover if ANY merged provider requests it",
+					"endpoint_key", ep.cfg.EndpointKey,
+					"auto_stop_true_providers", warnProvs,
+					"auto_stop_false_providers", m.providersWithoutAutoStopLocked(ep))
+			}
+			if autoStop && !ep.cfg.AutoStop {
+				// The fold flipped this endpoint from spared to sweepable:
+				// contribute a shallow copy carrying the folded decision.
+				c := *ep.cfg
+				c.AutoStop = true
+				out = append(out, &c)
+				continue
+			}
+		}
+		out = append(out, ep.cfg)
 	}
 	return out
 }

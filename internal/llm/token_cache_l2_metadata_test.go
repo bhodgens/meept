@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -50,7 +51,9 @@ func TestL2RoundTripRestoresMetadataAndToolCalls(t *testing.T) {
 		Metadata: map[string]any{
 			MetaKeyLLMTier:         "medium",
 			MetaKeyLLMTierDegraded: true,
-			MetaKeyLLMTierDepth:    float64(2),
+			// The fresh-path type stampMetadata writes (bughunt B-05): an
+			// int, not the float64 a JSON round-trip would produce.
+			MetaKeyLLMTierDepth: 2,
 		},
 	}
 
@@ -90,12 +93,26 @@ func TestL2RoundTripRestoresMetadataAndToolCalls(t *testing.T) {
 		if gotV != wantV {
 			t.Errorf("Metadata[%q] = %v (%T), want %v (%T)", k, gotV, gotV, wantV, wantV)
 		}
+		if gotV != nil && wantV != nil {
+			if gt, wt := reflect.TypeOf(gotV), reflect.TypeOf(wantV); gt != wt {
+				t.Errorf("Metadata[%q] type = %s, want %s (bughunt B-05: cache-hit Metadata must be type-identical to a fresh call's)",
+					k, gt, wt)
+			}
+		}
+	}
+	// The consumer contract (client.go / internal/agent/loop.go
+	// tierMetadataFromResponse): depth must survive the exact `.(int)`
+	// assertion the consumers use.
+	if depth, ok := got.Metadata[MetaKeyLLMTierDepth].(int); !ok || depth != 2 {
+		t.Errorf("llm_tier_depth = %v (%T), want int 2 via .(int)", got.Metadata[MetaKeyLLMTierDepth], got.Metadata[MetaKeyLLMTierDepth])
 	}
 }
 
 // Pin (a) coordinator variant: TokenCacheCoordinator.Put writes through to
 // L2; with L1 drained, Get must serve from L2 with ToolCalls AND Metadata
-// intact — identical shapes from both tiers.
+// intact — identical shapes AND Go types from both tiers. The depth key
+// goes in as int (the fresh-path type stampMetadata writes) and must come
+// back as int, NOT the float64 encoding/json produces (bughunt B-05).
 func TestCoordinatorL2HitRestoresMetadataAfterL1Eviction(t *testing.T) {
 	cfg := CacheConfig{
 		Enabled:      true,
@@ -115,7 +132,7 @@ func TestCoordinatorL2HitRestoresMetadataAfterL1Eviction(t *testing.T) {
 	wantMeta := map[string]any{
 		MetaKeyLLMTier:         "thinkhard",
 		MetaKeyLLMTierDegraded: false,
-		MetaKeyLLMTierDepth:    float64(1),
+		MetaKeyLLMTierDepth:    1,
 	}
 	coord.Put(ctx, key, &Response{
 		Content: "coord answer",
@@ -151,9 +168,23 @@ func TestCoordinatorL2HitRestoresMetadataAfterL1Eviction(t *testing.T) {
 			len(got.Metadata), len(wantMeta))
 	}
 	for k, wantV := range wantMeta {
-		if gotV, ok := got.Metadata[k]; !ok || gotV != wantV {
+		gotV, ok := got.Metadata[k]
+		if !ok || gotV != wantV {
 			t.Errorf("L2-hit Metadata[%q] = %v, want %v", k, gotV, wantV)
 		}
+		if gotV != nil && wantV != nil {
+			if gt, wt := reflect.TypeOf(gotV), reflect.TypeOf(wantV); gt != wt {
+				t.Errorf("L2-hit Metadata[%q] type = %s, want %s (bughunt B-05: L2 hit must be type-identical to a fresh call)",
+					k, gt, wt)
+			}
+		}
+	}
+	// Explicit pin of the consumer contract: the depth key must survive the
+	// exact type assertion every consumer performs (client.go /
+	// internal/agent/loop.go tierMetadataFromResponse).
+	if depth, ok := got.Metadata[MetaKeyLLMTierDepth].(int); !ok || depth != 1 {
+		t.Errorf("L2-hit llm_tier_depth = %v (%T), want int 1 via .(int) — consumers would record the -1 sentinel",
+			got.Metadata[MetaKeyLLMTierDepth], got.Metadata[MetaKeyLLMTierDepth])
 	}
 }
 

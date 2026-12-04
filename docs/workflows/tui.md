@@ -30,7 +30,8 @@ Keybindings configurable via `~/.meept/client.json5`. Default leader key: `space
 - Search model nil-safe when RPC unavailable: shows "search unavailable" instead of crashing.
 - Find bar auto-closes on session change.
 - Search result navigation for non-message types (task/memory/plan): logs debug; MVP-deferred.
+- Agents panel supervisor element survives roster refresh (bughunt C-5): the C-RS5 `supervisor_category` is event-sourced from `agent.model_escalated` (WS agent_progress); `agents.roster` rows carry none, so the panel caches the category per agent id and merges it back onto every fresh roster and drill-in row (merge, not overwrite). An empty category in the event payload clears both the row and the cache.
 
 ---
 
-*Updated with Global Semantic Search spec (search view).*
+*Updated with Global Semantic Search spec (search view); bughunt C-5 supervisor-category roster-merge note.*

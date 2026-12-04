@@ -1114,22 +1114,45 @@ func (m *RuntimeManager) attemptAutoRestart(endpointKey string) {
 		return
 	}
 	ep, ok := m.endpoints[endpointKey]
-	if !ok || ep.cfg == nil || !ep.cfg.RestartEnabled {
+	if !ok || ep.cfg == nil {
 		m.mu.Unlock()
 		return
 	}
+	// Shared-endpoint restart decision (bughunt B-04, the RestartEnabled
+	// twin of issue #216's auto_stop OR-fold): judge by the fold over every
+	// merged provider's OWN config, never the first registrant's seed cfg
+	// alone. A provider that merged in later with restart_policy.enabled
+	// must get recovery on the shared subprocess; on a genuine conflict the
+	// same WARN posture as StopAll's auto_stop fold names both sides.
+	restart, warnProvs := m.foldRestartLocked(ep)
+	if warnProvs != nil {
+		m.logger.Warn("Conflicting restart_policy.enabled for shared endpoint; restarting if ANY merged provider requests it",
+			"endpoint_key", endpointKey,
+			"restart_true_providers", warnProvs,
+			"restart_false_providers", m.providersWithoutRestartLocked(ep))
+	}
+	if !restart {
+		m.mu.Unlock()
+		return
+	}
+	restartMax := m.foldedRestartMaxAttemptsLocked(ep)
+	restartCooldown := m.foldedRestartCooldownLocked(ep)
 	rs := ep.rs
 	if rs == nil {
-		m.mu.Unlock()
-		return
+		// The fold said restart but the endpoint never armed a restartState
+		// (the first registrant had restart_policy.enabled=false — the
+		// first-registrant-wins wedge this fold removes): arm it now under
+		// the same lock. Idempotent for subsequent unhealthy edges.
+		rs = &restartState{}
+		ep.rs = rs
 	}
-	if rs.attempts >= ep.cfg.RestartMaxAttempts {
+	if rs.attempts >= restartMax {
 		m.logger.Error("Auto-restart max attempts reached, giving up",
 			"endpoint_key", endpointKey, "attempts", rs.attempts)
 		m.mu.Unlock()
 		return
 	}
-	if !rs.lastRestart.IsZero() && time.Since(rs.lastRestart) < ep.cfg.RestartCooldown {
+	if !rs.lastRestart.IsZero() && time.Since(rs.lastRestart) < restartCooldown {
 		m.mu.Unlock()
 		return
 	}
@@ -1142,7 +1165,7 @@ func (m *RuntimeManager) attemptAutoRestart(endpointKey string) {
 	m.logger.Warn("Attempting auto-restart",
 		"endpoint_key", endpointKey,
 		"attempt", rs.attempts,
-		"max", ep.cfg.RestartMaxAttempts)
+		"max", restartMax)
 	m.logToEndpoint(endpointKey, "restart_attempt", slog.Int("attempt", rs.attempts))
 
 	ctx, cancel := context.WithTimeout(context.Background(), ep.cfg.SpawnTimeout)
@@ -1244,6 +1267,98 @@ func (m *RuntimeManager) foldAutoStopLocked(ep *endpointProcess) (bool, []string
 func (m *RuntimeManager) providersWithoutAutoStopLocked(ep *endpointProcess) []string {
 	_, falseProvs := m.partitionAutoStopLocked(ep)
 	return falseProvs
+}
+
+// foldRestartLocked applies the shared-endpoint auto-restart OR-fold — the
+// RestartEnabled twin of the auto_stop_on_exit fold (issue #216; bughunt
+// B-04): the endpoint auto-restarts if ANY provider merged into it has
+// restart_policy.enabled=true. Before the fold, `attemptAutoRestart` judged
+// only the first registrant's seed cfg, so a provider merging in later with
+// restart enabled got no recovery on a shared subprocess. Returns the folded
+// decision and, when the merged providers genuinely conflict (some true,
+// some false), the sorted list of true-side providers (non-nil) so the
+// caller logs one WARN naming the endpoint and both sides — the same WARN
+// posture foldAutoStopLocked has. Caller must hold m.mu.
+func (m *RuntimeManager) foldRestartLocked(ep *endpointProcess) (restart bool, warnProvs []string) {
+	trueProvs, falseProvs := m.partitionRestartLocked(ep)
+	if len(trueProvs) > 0 && len(falseProvs) > 0 {
+		warnProvs = trueProvs
+	}
+	return len(trueProvs) > 0, warnProvs
+}
+
+// partitionRestartLocked splits the endpoint's merged providers into sorted
+// restart_policy.enabled=true and =false lists, judging each provider by its
+// OWN registered config (m.configs), not the first registrant's seed cfg —
+// the exact shape partitionAutoStopLocked uses. Caller must hold m.mu.
+func (m *RuntimeManager) partitionRestartLocked(ep *endpointProcess) (trueProvs, falseProvs []string) {
+	trueProvs = make([]string, 0)
+	falseProvs = make([]string, 0)
+	for pid := range ep.providers {
+		cfg, ok := m.configs[pid]
+		if !ok || cfg == nil {
+			continue
+		}
+		if cfg.RestartEnabled {
+			trueProvs = append(trueProvs, pid)
+		} else {
+			falseProvs = append(falseProvs, pid)
+		}
+	}
+	sort.Strings(trueProvs)
+	sort.Strings(falseProvs)
+	return trueProvs, falseProvs
+}
+
+// providersWithoutRestartLocked lists the sorted provider ids whose config
+// has restart_policy.enabled=false for the endpoint (WARN detail). Caller
+// must hold m.mu.
+func (m *RuntimeManager) providersWithoutRestartLocked(ep *endpointProcess) []string {
+	_, falseProvs := m.partitionRestartLocked(ep)
+	return falseProvs
+}
+
+// foldedRestartMaxAttempts returns the smallest positive RestartMaxAttempts
+// among the endpoint's restart-true providers (their budget, tightest bound
+// wins); falls back to the seed cfg's value. Caller must hold m.mu.
+// RestartMaxAttempts always resolves > 0 (ValidateAndNormalize defaults 3),
+// and literal zero-config tests keep working via the seed fallback.
+func (m *RuntimeManager) foldedRestartMaxAttemptsLocked(ep *endpointProcess) int {
+	best := 0
+	if ep.cfg != nil {
+		best = ep.cfg.RestartMaxAttempts
+	}
+	for pid := range ep.providers {
+		cfg, ok := m.configs[pid]
+		if !ok || cfg == nil || !cfg.RestartEnabled || cfg.RestartMaxAttempts <= 0 {
+			continue
+		}
+		if best <= 0 || cfg.RestartMaxAttempts < best {
+			best = cfg.RestartMaxAttempts
+		}
+	}
+	return best
+}
+
+// foldedRestartCooldown returns the smallest positive RestartCooldown among
+// the endpoint's restart-true providers (so the most permissive provider's
+// cadence is never starved by a stricter sibling); falls back to the seed
+// cfg's value. Caller must hold m.mu.
+func (m *RuntimeManager) foldedRestartCooldownLocked(ep *endpointProcess) time.Duration {
+	var best time.Duration
+	if ep.cfg != nil {
+		best = ep.cfg.RestartCooldown
+	}
+	for pid := range ep.providers {
+		cfg, ok := m.configs[pid]
+		if !ok || cfg == nil || !cfg.RestartEnabled || cfg.RestartCooldown <= 0 {
+			continue
+		}
+		if best <= 0 || cfg.RestartCooldown < best {
+			best = cfg.RestartCooldown
+		}
+	}
+	return best
 }
 
 // partitionAutoStopLocked splits the endpoint's merged providers into sorted
