@@ -200,6 +200,28 @@
   // refuses the turn rather than leak. ABSENT KEY = "private": routing is
   // byte-identical to pre-leaf until an operator opts a model in.
 
+  // OBSDROP RUNTIME PROFILE (context-engineering branch 06 leaf 02, M6) —
+  // documented but deliberately UNSET on every model (opt-in; nil = zero
+  // behavior change). Optional per-model key (inside
+  // providers.<id>.models.<name>):
+  //
+  //   "obsdrop": { "enabled": false, "k": 8 }
+  //
+  // CONTRACT/DOCS ONLY: declares the SERVER-side ObsDrop plugin the
+  // OPERATOR runs on a vLLM endpoint — vLLM 0.27.1 + the ObsDrop plugin
+  // (github.com/musacim/ObsDrop), OBS_K window (--env OBS_K=<k>), and
+  // --disable-cascade-attn. MEEPT NEVER INSTALLS SERVER SOFTWARE: the
+  // pip install, OBS_K, and the vLLM flag are all operator-side. Meept's
+  // contribution is already in place: tool results carry stable
+  // role:"tool" message-level delimiters (the droppable unit the plugin
+  // or its marker alternative targets). The `k` value flows NOWHERE at
+  // runtime — the server owns the window; it exists so meept can compute
+  // consistent observation counts for FUTURE marker alignment. Validation:
+  // enabled requires k in [1,64]; an out-of-range k drops the profile with
+  // one boot warn (config-load error posture, no runtime panic). Drops are
+  // verified INDIRECTLY via TTFT + cached_tokens telemetry (ObsDrop
+  // defines no usage echoes — that is the AKV lane, llm.akv).
+
   // Providers to skip entirely
   // NOTE: MLX re-enabled 2026-09-06 — the July SIGKILL root cause was the
   // daemon's StartAll context cancellation, fixed for ALL runtimes in

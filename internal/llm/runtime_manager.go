@@ -83,6 +83,12 @@ type RuntimeManager struct {
 	// sweep. Production sends to the process group; tests inject a recorder so
 	// the sweep never signals a real pid.
 	sweepSignal runtimeSignaler
+	// kvRewind is the injected [llm.kv_rewind] config (context-engineering
+	// branch 06 leaf 01, C9). Nil or disabled => RewindAndWarm is a no-op
+	// with ZERO HTTP traffic. onRewind is the optional rewind callback,
+	// fired on success AND error paths, read under m.mu, invoked outside it.
+	kvRewind *KVRewindConfig
+	onRewind func(endpointKey string, err error)
 	// sweepLister lists the process table for the orphan sweep. Tests inject a
 	// fake so no real process table is read.
 	sweepLister RuntimeProcLister

@@ -167,6 +167,13 @@ type Client struct {
 	// Read by applyAffinityHeader on both request-builder paths.
 	sessionAffinity *AffinityConfig
 
+	// akvOnce lazily creates the AKV lane state (branch 06 leaf 03, C10);
+	// akv holds the [llm.akv] config and the per-(host, session) capability
+	// cache. Nil until first use — the disabled path allocates nothing on
+	// the wire.
+	akvOnce sync.Once
+	akv     *akvState
+
 	// llmCallObserver is the leaf-01 (llm-hop-tracing) seam: when set,
 	// every completed llm_calls-shaped record (success AND failure) is
 	// ALSO handed to the callback from recordUsageStore's async goroutine
@@ -1014,6 +1021,14 @@ func (c *Client) buildChatRequest(messages []ChatMessage, cfg *ModelConfig, opts
 		payload["prompt_cache_key"] = chatOpts.sessionID
 	}
 
+	// AKV payload fields (branch 06 leaf 03, C10): TOP-LEVEL beside
+	// "messages", ONLY when the lane is enabled + capability proven +
+	// policy produced ops. Disabled => the keys are NEVER constructed
+	// (gate F19b). chatOpts.akvBaseURL carries the serving base URL for
+	// the (host, session) capability key.
+	chatOpts.akvBaseURL = cfg.BaseURL
+	c.applyAKVToPayload(payload, messages, chatOpts)
+
 	// Force a tool call when the model opted in AND the caller marked this
 	// turn an action turn (see resolveToolChoice). Nothing is added by
 	// default: cfg.ToolChoice empty => no field, byte-identical payload.
@@ -1225,6 +1240,25 @@ func (c *Client) Chat(ctx context.Context, messages []ChatMessage, opts ...ChatO
 			// server error (D7: a Retry-After alone is never a quota
 			// signal).
 			status, header := errorStatusAndHeader(err)
+			// AKV strict-400 probe retry (branch 06 leaf 03, C10): a 400
+			// on a probe-carrying attempt is a strict server rejecting
+			// the UNKNOWN FIELDS, not the turn — strip the fields, cache
+			// not-capable, and re-dispatch ONCE without them so the
+			// user's turn never dies to a probe.
+			if apiErr, ok := err.(*APIError); ok && apiErr != nil && apiErr.StatusCode == http.StatusBadRequest &&
+				c.probeWasPending(chatOpts) && c.retryWithoutAKVFields(payload, chatOpts) {
+				c.logger.Info("akv: strict server rejected probe fields, retrying without them",
+					"provider", cfg.ProviderID, "model", cfg.ModelID)
+				resp, err = c.doRequestRetryTransport(ctx, cfg, func() (*Response, error) {
+					return c.doRequest(ctx, payload, cfg, chatOpts.priority, chatOpts.sessionID, chatOpts.assistantPrefill)
+				})
+				if err == nil {
+					c.classifyAKVResponse(resp, chatOpts)
+					return resp, nil
+				}
+				// The retry failed too: fall through to the normal
+				// classification with the retry's error.
+			}
 			verdict := Classify(status, header, nil, time.Now())
 			if c.pacer != nil {
 				c.pacer.Observe(verdict, cfg.ProviderID)
@@ -1293,6 +1327,10 @@ func (c *Client) Chat(ctx context.Context, messages []ChatMessage, opts ...ChatO
 		// its cost even when no budget or metrics store is wired.
 		resp.CostUSD = float64(resp.Usage.PromptTokens)*cfg.CostPerMillionInput/1_000_000 +
 			float64(resp.Usage.CompletionTokens)*cfg.CostPerMillionOutput/1_000_000
+
+		// AKV usage-echo classification (branch 06 leaf 03, C10): a probe
+		// attempt's response decides capable vs lenient-silent.
+		c.classifyAKVResponse(resp, chatOpts)
 
 		// Record usage with scope
 		if c.budget != nil {
@@ -1802,6 +1840,15 @@ type chatOptions struct {
 	// overflow, chunking) and applies only the safety system bound.
 	// Default false.
 	frozenPrompt bool
+	// akvConfig/akvConfigSet carry the per-call AKV config stamp
+	// (branch 06 leaf 03, C10; WithAKV). An explicit stamp wins over the
+	// client-level SetAKVConfig default (request-scoped precedence).
+	akvConfig    AKVConfig
+	akvConfigSet bool
+	// akvBaseURL is the serving config's base URL, stamped by
+	// buildChatRequest so the AKV capability cache keys on the HOST the
+	// request rides (Reconfigure/rotation safe).
+	akvBaseURL string
 }
 
 // ChatOption is a functional option for configuring a chat request.
@@ -3077,6 +3124,8 @@ func (c *Client) parseResponseWithTools(chatResp *ChatResponse, hasTools bool, p
 					CompletionTokens:    chatResp.Usage.CompletionTokens,
 					TotalTokens:         chatResp.Usage.TotalTokens,
 					CachedTokens:        chatResp.Usage.PromptTokensDetails.CachedTokens,
+					DropSkippedTokens:   chatResp.Usage.PromptTokensDetails.DropSkippedTokens,
+					ReposTokens:         chatResp.Usage.PromptTokensDetails.ReposTokens,
 					CacheCreationTokens: chatResp.Usage.CacheCreationTokens,
 					ReasoningTokens:     chatResp.Usage.CompletionTokensDetails.ReasoningTokens,
 				},
@@ -3107,6 +3156,8 @@ func (c *Client) parseResponseWithTools(chatResp *ChatResponse, hasTools bool, p
 			CompletionTokens:    chatResp.Usage.CompletionTokens,
 			TotalTokens:         chatResp.Usage.TotalTokens,
 			CachedTokens:        chatResp.Usage.PromptTokensDetails.CachedTokens,
+			DropSkippedTokens:   chatResp.Usage.PromptTokensDetails.DropSkippedTokens,
+			ReposTokens:         chatResp.Usage.PromptTokensDetails.ReposTokens,
 			CacheCreationTokens: chatResp.Usage.CacheCreationTokens,
 			ReasoningTokens:     chatResp.Usage.CompletionTokensDetails.ReasoningTokens,
 		}
@@ -3151,6 +3202,8 @@ func (c *Client) parseResponseWithTools(chatResp *ChatResponse, hasTools bool, p
 			CompletionTokens:    chatResp.Usage.CompletionTokens,
 			TotalTokens:         chatResp.Usage.TotalTokens,
 			CachedTokens:        chatResp.Usage.PromptTokensDetails.CachedTokens,
+			DropSkippedTokens:   chatResp.Usage.PromptTokensDetails.DropSkippedTokens,
+			ReposTokens:         chatResp.Usage.PromptTokensDetails.ReposTokens,
 			CacheCreationTokens: chatResp.Usage.CacheCreationTokens,
 			ReasoningTokens:     chatResp.Usage.CompletionTokensDetails.ReasoningTokens,
 		},
@@ -3804,6 +3857,10 @@ func (c *Client) doStreamRequest(ctx context.Context, body []byte, onDelta Delta
 				TotalTokens         int `json:"total_tokens"`
 				PromptTokensDetails struct {
 					CachedTokens int `json:"cached_tokens"`
+					// AKV echoes (branch 06 leaf 03, C10): absent on
+					// non-AKV servers, decode to 0 with no error.
+					DropSkippedTokens int `json:"drop_skipped_tokens"`
+					ReposTokens       int `json:"repos_tokens"`
 				} `json:"prompt_tokens_details"`
 				CacheCreationTokens     int `json:"cache_creation_tokens"`
 				CompletionTokensDetails struct {
@@ -3823,6 +3880,8 @@ func (c *Client) doStreamRequest(ctx context.Context, body []byte, onDelta Delta
 				CompletionTokens:    chunk.Usage.CompletionTokens,
 				TotalTokens:         chunk.Usage.TotalTokens,
 				CachedTokens:        chunk.Usage.PromptTokensDetails.CachedTokens,
+				DropSkippedTokens:   chunk.Usage.PromptTokensDetails.DropSkippedTokens,
+				ReposTokens:         chunk.Usage.PromptTokensDetails.ReposTokens,
 				CacheCreationTokens: chunk.Usage.CacheCreationTokens,
 				ReasoningTokens:     chunk.Usage.CompletionTokensDetails.ReasoningTokens,
 			}
