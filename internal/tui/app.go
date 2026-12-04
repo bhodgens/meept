@@ -1771,14 +1771,23 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if payloadMap, ok := e.Payload.(map[string]any); ok {
 					if totalTokens, ok := payloadMap["total_tokens"].(float64); ok {
 						progressMsg := models.ProgressUpdateMsg{TokensUsed: int(totalTokens)}
-						a.chat.Update(progressMsg)
+						// #220: ProgressUpdateMsg handling in chat.go returns a
+						// nil cmd today, but schedule the result anyway so a
+						// future cmd-returning branch (e.g. a progress re-render
+						// tick) cannot be silently swallowed here.
+						if cmd := a.chat.Update(progressMsg); cmd != nil {
+							cmds = append(cmds, cmd)
+						}
 					}
 				}
 			case "conversation.reset":
 				if payloadMap, ok := e.Payload.(map[string]any); ok {
 					if resets, ok := payloadMap["resets"].(float64); ok {
 						progressMsg := models.ProgressUpdateMsg{ContextResets: int(resets)}
-						a.chat.Update(progressMsg)
+						// #220: same as above — schedule rather than swallow.
+						if cmd := a.chat.Update(progressMsg); cmd != nil {
+							cmds = append(cmds, cmd)
+						}
 					}
 				}
 			case "task.progress":
@@ -2794,7 +2803,13 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				a.threadIndicator.SetThreads(a.currentSession)
 			}
 		}
-		a.chat.Update(msg)
+		// #220: ChatModel.Update returns a nil cmd for this msg today
+		// (chat.go ThreadListChangedMsg case ends in a bare `return nil`
+		// with no cmd-returning path), but schedule the result anyway so
+		// a future cmd-returning branch cannot be silently swallowed.
+		if cmd := a.chat.Update(msg); cmd != nil {
+			return a, cmd
+		}
 		return a, nil
 
 	case models.SessionMessagesLoadedMsg:
