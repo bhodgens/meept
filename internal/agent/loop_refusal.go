@@ -208,15 +208,23 @@ func (l *AgentLoop) handleRefusal(refusalErr *llm.RefusalError) (bool, error) {
 	// (exact): {agent_id, from_model, to_model, reason, fix_loops}; the
 	// refusal fallback grants no fix loops (0). nil publisher skips the
 	// event — the fallback still functions.
+	// Refusal-supervisor C-RS5 (branch 02 leaf 02): a supervisor-sourced
+	// delegation (Source "supervisor_judge") carries the ADDITIVE
+	// "supervisor_category" key on this same event — no new topic, and
+	// non-supervisor escalations keep the frozen key set byte-identical.
 	if publisher != nil {
 		agentID := l.agentID
-		publisher(TopicAgentModelEscalated, map[string]any{
+		payload := map[string]any{
 			"agent_id":   agentID,
 			"from_model": serving,
 			"to_model":   resolved,
 			"reason":     "refusal_fallback",
 			"fix_loops":  0,
-		})
+		}
+		if refusalErr.Source == "supervisor_judge" {
+			payload["supervisor_category"] = refusalErr.FinishReason
+		}
+		publisher(TopicAgentModelEscalated, payload)
 	}
 
 	slog.Info("model refusal: falling back to refusal model",
@@ -301,6 +309,10 @@ func (l *AgentLoop) clearRefusalFreshTurnState() {
 	l.mu.Lock()
 	l.refusalFallbackServedModel = ""
 	l.mu.Unlock()
+	// Refusal-supervisor leaf 02: the verdict slot shares this lifecycle
+	// (00T T6) — one supervisor verdict per turn, cleared by the same
+	// fresh-turn sweep; the completion hook re-stores it.
+	l.clearSupervisorVerdict()
 }
 
 // resetRefusalHopBudgetOnFreshTurn is the genuinely-fresh-turn half of the

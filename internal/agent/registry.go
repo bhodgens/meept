@@ -162,6 +162,12 @@ type AgentRegistry struct {
 	// registry-built loop (bughunt F5).
 	globalRefusalModel string
 
+	// globalSupervisorModel mirrors RegistryConfig.GlobalSupervisorModel:
+	// the global models.json5 supervisor_model slot (branch 03 leaf 01)
+	// stamped onto every registry-built loop so their supervisor judge
+	// resolution matches the daemon template's.
+	globalSupervisorModel string
+
 	// piiRestore mirrors RegistryConfig.PiiRestore: the shared PII
 	// unmasking restore lane stamped onto every registry-built loop
 	// (bughunt C19). Without it, registry-built loops (delegate children
@@ -313,6 +319,23 @@ type RegistryConfig struct {
 	// per-agent spec sets its own RefusalModel.
 	GlobalRefusalModel string
 
+	// NOTE (refusal-supervisor plan leaf 01/01, T4): the supervisor
+	// wiring seam lands HERE in branch 03 (fleet surfaces) — a
+	// GlobalSupervisorModel slot beside this field fed from the
+	// models.json5 supervisor_model slot, with
+	// AgentSpec.SupervisorModel / AgentSpec.SupervisorRetryBudget
+	// (spec.go) outranking it. Branch 03 owns the wiring; this leaf
+	// lands the config fields only (C-RS1/A1/D2), so no seam stub is
+	// declared yet (deadcode U1000 gate stays clean).
+
+	// GlobalSupervisorModel is the global models.json5 supervisor_model
+	// slot (refusal-supervisor plan branch 03 leaf 01, A1/D2). When set,
+	// every registry-built agent loop inherits it as the judge-model
+	// fallback of the per-employee supervisor precedence
+	// (supervisorRefForSpec: spec.SupervisorModel still outranks it;
+	// both empty = the classifier lane serves the judge).
+	GlobalSupervisorModel string
+
 	// PlannerChatter is the dedicated chatter (built at daemon wiring time
 	// from the models.json5 planner_model slot; issue #53 direction 4).
 	// When set, the registry builds the planner agent's loop on this
@@ -428,6 +451,7 @@ func NewAgentRegistry(cfg RegistryConfig) *AgentRegistry {
 		db:                     cfg.DB,
 		sharedConvStore:        NewConversationStore(cfg.ConversationStoreSize),
 		globalRefusalModel:     cfg.GlobalRefusalModel,
+		globalSupervisorModel:  cfg.GlobalSupervisorModel,
 		plannerChatter:         cfg.PlannerChatter,
 		hookRegistry:           cfg.HookRegistry,
 		compactionCfg:          cfg.Compaction,
@@ -992,6 +1016,18 @@ func (r *AgentRegistry) createLoop(spec *AgentSpec) *AgentLoop {
 	// feature off.
 	if r.globalRefusalModel != "" {
 		opts = append(opts, WithGlobalRefusalModel(r.globalRefusalModel))
+	}
+
+	// Global supervisor_model slot (refusal-supervisor branch 03 leaf 01,
+	// A1/D2): registry-built loops inherit the global models.json5
+	// supervisor_model so their per-employee supervisor resolution
+	// (supervisorRefForSpec) matches the daemon template's — spec field
+	// wins when set, global slot fills an empty spec field, both empty =
+	// the classifier lane serves the judge. Without this, specialist
+	// loops silently fell through to the classifier lane even with a
+	// global slot configured.
+	if r.globalSupervisorModel != "" {
+		opts = append(opts, WithGlobalSupervisorModel(r.globalSupervisorModel))
 	}
 
 	// PII restore lane (bughunt C19): registry-built loops inherit the

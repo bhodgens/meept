@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"syscall"
@@ -150,6 +151,7 @@ func runDoctor(fix, installMissing bool) error {
 	if reasoningCfg, cfgErr := llm.LoadProvidersConfigDefault(); cfgErr == nil {
 		checks = append(checks, checkReasoningDoctor(reasoningCfg)...)
 		checks = append(checks, checkAliasReachabilityDoctor(reasoningCfg)...)
+		checks = append(checks, checkSupervisorReachabilityDoctor(reasoningCfg)...)
 	}
 
 	// Build the sweep inputs once: the report path and the --fix reaper share
@@ -977,6 +979,115 @@ func checkAliasReachabilityDoctor(cfg *llm.ProvidersConfig) []doctorCheck {
 		}
 	}
 	return checks
+}
+
+// checkSupervisorReachabilityDoctor is the doctor twin of the supervisor
+// judge's model resolution (refusal-supervisor branch 03 leaf 01, R10).
+// It resolves the EFFECTIVE judge slot the same way
+// supervisorJudgeModelRef does and NAMES it in the output line:
+//
+//   - models.json5 supervisor_model set    => that slot is audited (its
+//     alias members / direct ref checked against the same static
+//     registration predicate as the alias-reachability twin);
+//   - supervisor_model empty               => the classifier_model lane
+//     serves the judge, and the line SAYS so;
+//   - classifier lane also empty           => warn (the judge would fall
+//     to the small_model tier or resolve nothing).
+//
+// Findings are [warn], NEVER [fail] (report-only per
+// docs/agents/opt-in-defaults.md posture) — the doctor exit stays CLEAN
+// in every row. Offline-safe: registered=nil static predicate, exactly
+// like checkAliasReachabilityDoctor; doctor never sees the live pool.
+func checkSupervisorReachabilityDoctor(cfg *llm.ProvidersConfig) []doctorCheck {
+	if cfg == nil {
+		return nil
+	}
+
+	slot := cfg.SupervisorModel
+	if slot == "" {
+		// Empty slot: the classifier lane serves the judge — say so.
+		// An unconfigured classifier lane degrades to a warn (the judge
+		// resolution would fall to the small_model tier or fail); a
+		// configured one is a plain pass line.
+		if cfg.ClassifierModel == "" {
+			return []doctorCheck{{
+				name:   "supervisor-reachability",
+				ok:     true,
+				warn:   true,
+				detail: "models.json5 supervisor_model empty; classifier_model also empty — the judge lane has no slot and falls to the small_model tier (supervisor feature off unless enabled)",
+			}}
+		}
+		return []doctorCheck{{
+			name:   "supervisor-reachability",
+			ok:     true,
+			warn:   true,
+			detail: "models.json5 supervisor_model empty; the classifier lane (classifier_model) serves the judge",
+		}}
+	}
+
+	// A configured slot is audited: alias names audit every member via
+	// AuditAliasReachability (registered=nil static predicate); direct
+	// provider/model refs resolve via ResolveModelRef, falling back to a
+	// config-wide model lookup (the provider key may differ from the
+	// runtime registration — what matters is that the MODEL is defined
+	// in models.json5 somewhere servable). Anything unresolvable is an
+	// unreachable finding — [warn], never [fail] (doctor runs OFFLINE:
+	// a static verdict is reported, never trusted as a hard failure).
+	var findings []llm.AliasFinding
+	if entry, isAlias := cfg.ModelAliases[slot]; isAlias {
+		findings = llm.AuditAliasReachability(&llm.ProvidersConfig{
+			DisabledProviders: cfg.DisabledProviders,
+			ModelAliases:      map[string]llm.ModelAliasEntry{slot: entry},
+			Providers:         cfg.Providers,
+		}, nil)
+	} else if mc := llm.ResolveModelRef(slot, cfg); mc != nil {
+		findings = []llm.AliasFinding{{Alias: slot, Member: slot, ProviderID: mc.ProviderID, Reachable: true, Reason: llm.AliasReasonOK}}
+	} else if providerID := supervisorSlotModelProvider(slot, cfg); providerID != "" {
+		findings = []llm.AliasFinding{{Alias: slot, Member: slot, ProviderID: providerID, Reachable: true, Reason: llm.AliasReasonOK}}
+	} else {
+		findings = []llm.AliasFinding{{Alias: slot, Member: slot, ProviderID: slot, Reachable: false, Reason: llm.AliasReasonUnknownProvider}}
+	}
+
+	checks := make([]doctorCheck, 0, len(findings)+1)
+	for _, f := range findings {
+		if f.Reachable {
+			checks = append(checks, doctorCheck{
+				name:   "supervisor-reachability",
+				ok:     true,
+				detail: fmt.Sprintf("models.json5 supervisor_model %q member %s reachable", slot, f.Member),
+			})
+			continue
+		}
+		checks = append(checks, doctorCheck{
+			name:   "supervisor-reachability",
+			ok:     true,
+			warn:   true,
+			detail: fmt.Sprintf("models.json5 supervisor_model %q member %s unreachable: %s — %s", slot, f.Member, f.Reason, llm.AliasFixHint(f.Reason)),
+		})
+	}
+	return checks
+}
+
+// supervisorSlotModelProvider finds the provider serving the MODEL part
+// of a slot ref anywhere in the config's providers (first match in
+// sorted provider order — deterministic). Empty = no provider defines
+// the model (an unreachable verdict for the caller).
+func supervisorSlotModelProvider(slot string, cfg *llm.ProvidersConfig) string {
+	_, modelID, hasSlash := strings.Cut(slot, "/")
+	if !hasSlash || modelID == "" {
+		return ""
+	}
+	providers := make([]string, 0, len(cfg.Providers))
+	for id := range cfg.Providers {
+		providers = append(providers, id)
+	}
+	sort.Strings(providers)
+	for _, id := range providers {
+		if _, ok := cfg.Providers[id].Models[modelID]; ok {
+			return id
+		}
+	}
+	return ""
 }
 
 // checkCoreBareDoctor reports the core.bare state in .git/config and repairs it

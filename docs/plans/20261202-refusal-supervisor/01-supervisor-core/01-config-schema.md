@@ -107,3 +107,6 @@ sanitize fields validate the moment `sanitize_retry` is configured.
 - The sanitize model is its OWN definition by owner ruling — never
   silently default SanitizeModel to the judge or serving model; the
   config error forces the operator to choose explicitly.
+- Delta 2026-12-03 (orchestrator, gate-wins): T2 empty-actions row
+  resolved in the gate's favor — ResolvedActions defaults to
+  ["disclose"]; no load error. Leaf text is historical.
