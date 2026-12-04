@@ -296,8 +296,8 @@ func TestVoiceDeltaGuardTripRetractsStreamedPrefix(t *testing.T) {
 	const convID = "conv-voice-delta-guard-prefix"
 
 	var (
-		mu    sync.Mutex
-		fed   []string
+		mu  sync.Mutex
+		fed []string
 	)
 	loop.SetVoiceDeltaSink(func(delta string) {
 		mu.Lock()
