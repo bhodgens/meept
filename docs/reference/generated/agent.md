@@ -2247,6 +2247,13 @@ Package agent provides the agent loop and related components.
 	    // ErrSentenceEmptyResponse: a served-but-blank completion after the
 	    // client's own short empty-retry budget.
 	    ErrSentenceEmptyResponse = "the model returned nothing usable; try resending"
+	    // ErrSentenceRefusal: the provider (or its safety layer) declined to
+	    // answer (llm.RefusalError — finish_reason/stop_reason refusal,
+	    // content_filter, or a flagged error body). Machine verdict shape:
+	    // "model refusal: provider=X model=Y source=S reason=R" (bughunt
+	    // D-02: the relay restores the type, the funnel had no lane for it,
+	    // so the raw provider/model/reason ids reached the user card).
+	    ErrSentenceRefusal = "the model declined this request; rephrase the ask or try a different model"
 	    // ErrSentenceQuotaQueued is the EXISTING quota queued sentence from
 	    // the quota-resume park path (handler.go) -- kept byte-identical and
 	    // reused so the funnel and the park path never drift.

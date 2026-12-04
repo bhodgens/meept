@@ -3649,7 +3649,7 @@ LLMContextFirewallConfig configures context budget management.
 	    // ProactiveCompression enables the multi-stage ContextCompressor inside the
 	    // firewall. When true, the compressor runs before the legacy
 	    // chunk/summarize/drop pipeline.
-	    ProactiveCompression bool `json:"proactive_compression" toml:"proactive_compression"` // default false
+	    ProactiveCompression bool `json:"proactive_compression" toml:"proactive_compression"` // default true
 	    // ModelContextLimit overrides the model's ContextLimit for the compressor.
 	    // When zero, model.ContextLimit is used.
 	    ModelContextLimit int `json:"model_context_limit" toml:"model_context_limit"`
