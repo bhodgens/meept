@@ -191,9 +191,17 @@ func toCacheWireResponse(r *Response) cachedResponseWire {
 	}
 }
 
-// toResponse restores a Response from its cache wire shape.
+// toResponse restores a Response from its cache wire shape. Metadata is
+// normalized at THIS boundary — the only place a JSON-decoded map becomes a
+// live Response.Metadata — so an L2 hit's Metadata is type-identical to a
+// fresh call's (bughunt B-05): encoding/json decodes every JSON number into
+// float64, so the llm_tier_depth int the fresh path stamps (tier_policy.go
+// stampMetadata) used to come back as float64 and every `.(int)` consumer
+// (client.go / agent loop tierMetadataFromResponse) silently recorded the
+// -1 "no tier signal" sentinel, producing self-contradictory ledger rows
+// (tier present, depth -1) and diverging L1-vs-L2 Metadata.
 func (w *cachedResponseWire) toResponse() *Response {
-	return &Response{
+	resp := &Response{
 		Content:           w.Content,
 		ToolCalls:         w.ToolCalls,
 		Usage:             w.Usage,
@@ -203,6 +211,23 @@ func (w *cachedResponseWire) toResponse() *Response {
 		Reasoning:         w.Reasoning,
 		ReasoningPromoted: w.ReasoningPromoted,
 		Metadata:          w.Metadata,
+	}
+	normalizeRestoredMetadata(resp.Metadata)
+	return resp
+}
+
+// normalizeRestoredMetadata coerces the tier signaling keys back to the
+// exact Go types the fresh path carries, in place. The map is always a
+// fresh json.Unmarshal product (never shared with a live Response), so
+// in-place mutation cannot alias caller state. Only the keys with a
+// type-sensitive consumer are normalized; llm_tier (string) and
+// llm_tier_degraded (bool) already round-trip as their Go types.
+func normalizeRestoredMetadata(meta map[string]any) {
+	if meta == nil {
+		return
+	}
+	if v, ok := meta[MetaKeyLLMTierDepth].(float64); ok {
+		meta[MetaKeyLLMTierDepth] = int(v)
 	}
 }
 
