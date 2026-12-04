@@ -304,6 +304,7 @@ Package agent provides the agent loop and related components.
   - [func \(l \*AgentLoop\) LoopAutonomousMarker\(\) bool](<#AgentLoop.LoopAutonomousMarker>)
   - [func \(l \*AgentLoop\) MessageDrainer\(\) MessageDrainer](<#AgentLoop.MessageDrainer>)
   - [func \(l \*AgentLoop\) PiiRestoreHook\(\) \*PiiRestoreHook](<#AgentLoop.PiiRestoreHook>)
+  - [func \(l \*AgentLoop\) PublishRefusalEvent\(topic string, payload map\[string\]any\) bool](<#AgentLoop.PublishRefusalEvent>)
   - [func \(l \*AgentLoop\) PushTurnScope\(taskID, sessionID string\) func\(\)](<#AgentLoop.PushTurnScope>)
   - [func \(l \*AgentLoop\) ResolveTurnModel\(\)](<#AgentLoop.ResolveTurnModel>)
   - [func \(l \*AgentLoop\) RetryMetricsSnapshot\(\) RetryMetricsSnapshot](<#AgentLoop.RetryMetricsSnapshot>)
@@ -389,6 +390,7 @@ Package agent provides the agent loop and related components.
   - [func \(l \*AgentLoop\) SteeringQueue\(\) \*MessageQueue](<#AgentLoop.SteeringQueue>)
   - [func \(l \*AgentLoop\) SteeringRegistry\(\) \*AgentRegistry](<#AgentLoop.SteeringRegistry>)
   - [func \(l \*AgentLoop\) Stop\(\)](<#AgentLoop.Stop>)
+  - [func \(l \*AgentLoop\) SupervisorArmedConfig\(\) \(config.RefusalSupervisorConfig, bool\)](<#AgentLoop.SupervisorArmedConfig>)
   - [func \(l \*AgentLoop\) ThrottleMaxWait\(\) time.Duration](<#AgentLoop.ThrottleMaxWait>)
   - [func \(l \*AgentLoop\) ToolRegistry\(\) ToolRegistry](<#AgentLoop.ToolRegistry>)
   - [func \(l \*AgentLoop\) TurnParker\(\) \*TurnParker](<#AgentLoop.TurnParker>)
@@ -4651,6 +4653,13 @@ MessageDrainer returns the currently wired inbox drain source under l.mu, mirror
 
 PiiRestoreHook returns the attached restore lane \(nil when off\). The ConfigSnapshot seam re\-attaches it on per\-session clones.
 
+<a name="AgentLoop.PublishRefusalEvent"></a>
+### func \(\*AgentLoop\) PublishRefusalEvent
+
+	func (l *AgentLoop) PublishRefusalEvent(topic string, payload map[string]any) bool
+
+PublishRefusalEvent invokes the loop's refusal event publisher seam \(refusalEventPublisher\) and reports whether it was wired. It is the external assertion surface for the gh \#231 bus\-closure pin: the daemon wiring arms this seam from the loop's bus at construction, and this method lets a pin prove the closure actually publishes \(and that a bus\-less boot leaves it a clean no\-op instead of a nil deref\). The call is synchronous — handleRefusal's own publisher invocation is the production caller of the same seam.
+
 <a name="AgentLoop.PushTurnScope"></a>
 ### func \(\*AgentLoop\) PushTurnScope
 
@@ -5253,6 +5262,13 @@ SteeringRegistry returns the loop's attached agent registry \(nil when unwired \
 	func (l *AgentLoop) Stop()
 
 Stop waits for all asynchronous goroutines spawned by RunOnce \(reflection, learning pipeline, skill outcome recording\) to complete before returning. Daemon shutdown MUST call this before closing the LLM client to avoid use\-after\-close panics from in\-flight reflection/classifier LLM calls.
+
+<a name="AgentLoop.SupervisorArmedConfig"></a>
+### func \(\*AgentLoop\) SupervisorArmedConfig
+
+	func (l *AgentLoop) SupervisorArmedConfig() (config.RefusalSupervisorConfig, bool)
+
+SupervisorArmedConfig is the EXPORTED read view of supervisorConfig for the daemon wiring pin \(gh \#231\): it reports whether the supervisor slot has ever been armed \(a nil slot = the pre\-wiring inert shape\) and the config it carries. Read\-only: wiring pins assert the armed shape without reaching into loop internals.
 
 <a name="AgentLoop.ThrottleMaxWait"></a>
 ### func \(\*AgentLoop\) ThrottleMaxWait
@@ -16292,6 +16308,17 @@ RegistryConfig holds configuration for creating an AgentRegistry.
 	    // (supervisorRefForSpec: spec.SupervisorModel still outranks it;
 	    // both empty = the classifier lane serves the judge).
 	    GlobalSupervisorModel string
+	
+	    // RefusalSupervisor carries the loaded meept.json5
+	    // [refusal_supervisor] block (refusal-supervisor daemon wiring leaf,
+	    // gh #231) onto EVERY registry-built agent loop: without it a
+	    // specialist ran with the judge lane OFF even with the flag enabled
+	    // (the daemon template armed it, the registry did not — the same
+	    // silent split the GlobalRefusalModel bughunt F5 fixed for the
+	    // fallback slot). The zero value IS the disabled posture: the option
+	    // arms the slot unconditionally and the lane's !cfg.Enabled guard
+	    // keeps flag-off byte-identical.
+	    RefusalSupervisor config.RefusalSupervisorConfig
 	
 	    // PlannerChatter is the dedicated chatter (built at daemon wiring time
 	    // from the models.json5 planner_model slot; issue #53 direction 4).
