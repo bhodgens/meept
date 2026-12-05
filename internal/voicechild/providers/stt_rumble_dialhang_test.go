@@ -103,13 +103,19 @@ func TestRumbleHungDialCannotDeafenSilently(t *testing.T) {
 }
 
 // pushFastRumbleDialTimeout shrinks the per-attempt dial timeout and the
-// backoff for tests; restores both.
+// backoff for tests; restores both via t.Cleanup (the pre-fix shape
+// returned the restore func and its only caller DISCARDED it, leaking the
+// 150 ms budget into every later dial in the same package run — a
+// deadline-exceeded-attempts=3 failure in any test ordered after this
+// one).
 func pushFastRumbleDialTimeout(t *testing.T) func() {
 	t.Helper()
 	oldTO, oldDelay := rumbleDialTimeout, rumbleDialRetryDelay
 	rumbleDialTimeout = 150 * time.Millisecond
 	rumbleDialRetryDelay = 20 * time.Millisecond
-	return func() { rumbleDialTimeout, rumbleDialRetryDelay = oldTO, oldDelay }
+	restore := func() { rumbleDialTimeout, rumbleDialRetryDelay = oldTO, oldDelay }
+	t.Cleanup(restore)
+	return restore
 }
 
 // rumbleDialHangBound is the wall-clock ceiling the pin grants the whole
