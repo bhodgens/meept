@@ -3588,7 +3588,7 @@ func (c *Client) ChatWithDeltaCallback(ctx context.Context, messages []ChatMessa
 			if mErr != nil {
 				return nil, &ClientError{Message: "failed to marshal request", Cause: mErr}
 			}
-			resp, httpStatus, err = c.doStreamRequestRetryTransport(ctx, cfg, retryState, func() (*Response, int, error) {
+			resp, _, err = c.doStreamRequestRetryTransport(ctx, cfg, retryState, func() (*Response, int, error) {
 				return c.doStreamRequest(ctx, body, onDelta, retryState, cfg, chatOpts.priority, chatOpts.sessionID, chatOpts.assistantPrefill, chatOpts)
 			})
 			if err == nil {
