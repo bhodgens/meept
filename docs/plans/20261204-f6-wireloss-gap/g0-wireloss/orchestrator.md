@@ -32,9 +32,9 @@
 
 | leaf | status | retries | notes |
 |---|---|---|---|
-| G-00T wire probe | PENDING | 0 | diagnostic, no fix |
-| G-01 fix | PENDING | 0 | brief pinned from G-00T row |
-| G-02 land | PENDING | 0 | orchestrator-executed |
+| G-00T wire probe | REVIEWED | 0 | row S2 confirmed; evidence verified vs kept daemon.log |
+| G-01 fix | REVIEWED | 0 | root cause: mustJSON HTML escaping (test-evidence channel), wire never lossy; suite_test.go fixed, gates green |
+| G-02 land | PENDING | 0 | orchestrator-executed; waits on R1/R2 fix leaves |
 
 ## Integration Test Plan
 
@@ -115,9 +115,9 @@ flag-off byte-identity constraint.
 
 | leaf | status | retries | notes |
 |---|---|---|---|
-| G-00T wire probe | PENDING | 0 | diagnostic, no fix |
-| G-01 fix | PENDING | 0 | brief pinned from G-00T row |
-| G-02 land | PENDING | 0 | orchestrator-executed |
+| G-00T wire probe | REVIEWED | 0 | row S2 confirmed; evidence verified vs kept daemon.log |
+| G-01 fix | REVIEWED | 0 | root cause: mustJSON HTML escaping (test-evidence channel), wire never lossy; suite_test.go fixed, gates green |
+| G-02 land | PENDING | 0 | orchestrator-executed; waits on R1/R2 fix leaves |
 
 ## Execution Budgets
 
