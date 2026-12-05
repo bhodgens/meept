@@ -16,8 +16,9 @@
 #       full scope fans out; exact-package paths still select their own
 #       suites; direct never fires the smoke fallback.
 #   [3] flake-retry: a BUILD failure is not retried (SKIPRETRY, blocks);
-#       a real flake is retried in parallel and recovers; a double failure
-#       still blocks.
+#       a real flake is retried in parallel and recovers, with the
+#       issue-#235 isolation (settle delay + fresh isolated TMPDIR);
+#       a double failure still blocks.
 #   [5] deadcode cache: MISS -> PASS -> HIT with identical verdict output;
 #       a .go content change invalidates; a FAILING run exits non-zero
 #       twice (never stored, never replayed as success).
@@ -208,12 +209,73 @@ fi
 exit 0
 STUB
 chmod +x "$WORK/stub-flake"
-out="$(printf 'e2e/suites/smoke/suite_test.go\n' | MEEPT_E2E_GO_TEST_CMD="$WORK/stub-flake" bash "$AFFECTED" 2>&1)"; rc=$?
+cat > "$WORK/stub-flake-tmp" <<STUB
+#!/usr/bin/env bash
+# Same fail-once-per-package behavior as stub-flake, PLUS it prints the
+# TMPDIR it inherited so the selftest can prove the retry wave runs under
+# the fresh isolated dir (issue #235) — or the ambient one when the
+# isolation is opted out.
+state="$WORK/stub-flake-tmp-state"
+mk="\$(printf '%s' "\$*" | tr -dc 'a-zA-Z0-9/._' | cksum | tr -d ' ')"
+n=0
+[ -f "\$state.\$mk" ] && n="\$(cat "\$state.\$mk")"
+n=\$((n+1))
+printf '%s\n' "\$n" > "\$state.\$mk"
+if [ "\$n" -le 1 ]; then
+    echo "flaky: boot timeout waiting for daemon"
+    exit 1
+fi
+# The retry wave's stdout lands in the runner's per-suite log file (only
+# cat'd on double failure), NOT on the script's stderr — so report the
+# inherited TMPDIR through a file path passed in via the environment.
+printf 'runner TMPDIR=%s\n' "\${TMPDIR:-/tmp}" >> "\${STUB_TMPFILE:-/dev/null}"
+exit 0
+STUB
+chmod +x "$WORK/stub-flake-tmp"
+out="$(printf 'e2e/suites/smoke/suite_test.go\n' | MEEPT_E2E_GO_TEST_CMD="$WORK/stub-flake" MEEPT_E2E_RETRY_SETTLE_SECS=1 bash "$AFFECTED" 2>&1)"; rc=$?
 ok=1
 [ "$rc" = "0" ] \
     && printf '%s\n' "$out" | grep -qF "RETRY(flake-check)" \
-    && printf '%s\n' "$out" | grep -qF "passed on re-run" || ok=0
+    && printf '%s\n' "$out" | grep -qF "passed on re-run" \
+    && printf '%s\n' "$out" | grep -qF "RETRY(isolation): settling" \
+    && printf '%s\n' "$out" | grep -qE "RETRY\(isolation\): retry wave TMPDIR=.+ \(fresh, isolated\)" || ok=0
 check flake_retry_recovers "$ok" "rc=$rc out=$(printf '%s' "$out" | head -c 300)"
+
+# [3b] Issue-#235 retry isolation: the settle delay honors the env override
+# (wall time >= settle) and the retry wave's TMPDIR is a FRESH dir that the
+# runner process actually inherits (stub prints its own TMPDIR; it must be
+# the isolated e2e-affected-retry-tmp.* dir, not the ambient one, and must
+# be gone after the run — the EXIT trap reaps it).
+ambient_tmp="$(printf '%s' "${TMPDIR:-/tmp}" | sed 's:/*$::')"
+t0="$(date +%s)"
+rm -f "$WORK"/stub-flake-tmp-state.* "$WORK/stub-flake-tmp.observed"
+out="$(printf 'e2e/suites/smoke/suite_test.go\n' | STUB_TMPFILE="$WORK/stub-flake-tmp.observed" MEEPT_E2E_GO_TEST_CMD="$WORK/stub-flake-tmp" MEEPT_E2E_RETRY_SETTLE_SECS=1 MEEPT_E2E_RETRY_PARALLEL=1 bash "$AFFECTED" 2>&1)"; rc=$?
+t1="$(date +%s)"
+retry_tmp="$(printf '%s\n' "$out" | sed -n 's/^RETRY(isolation): retry wave TMPDIR=\(.*\) (fresh, isolated)$/\1/p' | head -1)"
+run_tmp="$(sed -n 's/^runner TMPDIR=//p' "$WORK/stub-flake-tmp.observed" | head -1)"
+ok=1
+[ "$rc" = "0" ] || ok=0
+[ -n "$retry_tmp" ] || ok=0
+case "$retry_tmp" in "$ambient_tmp") ok=0 ;; esac   # NOT the ambient TMPDIR
+[ "${t1:-0}" -ge $(( ${t0:-0} + 1 )) ] || ok=0      # settle wall >= 1s
+# The stub (retry runner) saw exactly the isolated dir, and it is reaped.
+[ -n "$run_tmp" ] && [ "$run_tmp" = "$retry_tmp" ] || ok=0
+[ ! -d "$retry_tmp" ] || ok=0
+check retry_isolation_fresh_tmpdir "$ok" "rc=$rc retry_tmp='$retry_tmp' run_tmp='$run_tmp' wall=$(( ${t1:-0} - ${t0:-0} ))s"
+
+# [3c] Red-proof partner of [3b]: with the isolation OFF
+# (MEEPT_E2E_RETRY_ISOLATED_TMPDIR=0) the retry runner inherits the AMBIENT
+# TMPDIR — proves the isolated dir in [3b] comes from the new script logic,
+# not from the stub or the environment.
+rm -f "$WORK"/stub-flake-tmp-state.* "$WORK/stub-flake-tmp.observed"
+out="$(printf 'e2e/suites/smoke/suite_test.go\n' | STUB_TMPFILE="$WORK/stub-flake-tmp.observed" MEEPT_E2E_GO_TEST_CMD="$WORK/stub-flake-tmp" MEEPT_E2E_RETRY_SETTLE_SECS=1 MEEPT_E2E_RETRY_ISOLATED_TMPDIR=0 bash "$AFFECTED" 2>&1)"; rc=$?
+observed_tmp="$(sed -n 's/^runner TMPDIR=//p' "$WORK/stub-flake-tmp.observed" | head -1 | sed 's:/*$::')"
+ok=1
+[ "$rc" = "0" ] || ok=0
+printf '%s\n' "$out" | grep -qF "RETRY(isolation): settling" || ok=0   # settle still applies
+! printf '%s\n' "$out" | grep -qF "retry wave TMPDIR=" || ok=0         # no isolated dir minted
+[ "$observed_tmp" = "$ambient_tmp" ] || ok=0                           # runner sees ambient
+check retry_isolation_optout_ambient_tmpdir "$ok" "rc=$rc observed='$observed_tmp' ambient='$ambient_tmp' out=$(printf '%s' "$out" | head -c 400)"
 
 cat > "$WORK/stub-alwaysfail" <<'STUB'
 #!/usr/bin/env bash

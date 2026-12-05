@@ -544,6 +544,30 @@ BUILD error is not retried at all (`SKIPRETRY(build)`) — a compile error
 cannot flake, and the old serial retry cost 2x the suite timeout per
 failure.
 
+**Retry isolation (issue #235):** PASS 1 of the sweep is serial and its
+`wait` joins every retry job, so the retry never overlaps other suites —
+but it still inherited two host-level residues that made "isolated
+re-run" false and a load flake fail TWICE. The retry wave therefore gets,
+before re-running anything:
+
+1. **Settle delay** — `RETRY_SETTLE_SECS` (default 5, env
+   `MEEPT_E2E_RETRY_SETTLE_SECS`): the harness's detached bin-reaper
+   watchdog (`e2e/harness/daemon.go`, `binReaperPollInterval` 2s +
+   `binReaperGrace` 3s, SIGKILL escalation at 10s) is still mid-kill on the
+   failed suite's orphaned scratch daemons when the retry used to start, so
+   retry daemons raced a port the reaper was about to free. The delay
+   (bounded, > poll+grace) lets the watchdogs finish first.
+2. **Fresh isolated TMPDIR** — unless
+   `MEEPT_E2E_RETRY_ISOLATED_TMPDIR=0`, the retry wave runs under a newly
+   minted empty `e2e-affected-retry-tmp.*` dir exported as `TMPDIR`, so
+   retry scratch (harness sandbox + Unix socket live under TMPDIR) never
+   lands on the hot shared scratch the full sweep accumulates (55+
+   `meept-e2e-*` dirs / ~20G observed). The dir is reaped by the runner's
+   EXIT trap.
+
+Pinned by `scripts/gates-speedup-selftest.sh` cases `flake_retry_recovers`,
+`retry_isolation_fresh_tmpdir`, and `retry_isolation_optout_ambient_tmpdir`.
+
 **Skip (emergencies only — prints a loud warning):**
 ```bash
 MEEPT_SKIP_E2E=1 git commit -m "..."
