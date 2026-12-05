@@ -199,6 +199,19 @@ type AgentRegistry struct {
 	// construction, so its ContextFirewall bakes the decision-compaction
 	// lane (resolver + decision_enabled).
 	compactionCfg config.CompactionConfig
+	// promptMaskingCfg mirrors RegistryConfig.PromptMasking (leaf 03-02):
+	// task-scoped loops (GetForTask/createLoop) must carry the masking
+	// config too — the template-loop-only wiring leaves them inert.
+	promptMaskingCfg config.PromptMaskingConfig
+	// toolDigestCfg mirrors RegistryConfig.ToolDigest (leaf 03-03): the
+	// [agent.tool_digest] digest-at-entry settings carried into every
+	// registry-built loop — the template-loop-only wiring leaves
+	// task-scoped executor loops with the hook inert.
+	toolDigestCfg config.ToolDigestConfig
+	// toolDigestSpill mirrors RegistryConfig.ToolDigestSpill: the shared
+	// SpillService the digest entry hook spills originals to. Nil keeps
+	// the spill lane off (no digest without a recall affordance).
+	toolDigestSpill *llm.SpillService
 
 	// groupsResolver mirrors RegistryConfig.GroupsResolver (agent-groups
 	// leaf 04): the group policy resolver consulted at loop creation to
@@ -355,6 +368,16 @@ type RegistryConfig struct {
 	// late for the firewall. Zero value keeps every lane off (pre-wiring
 	// behavior, byte-identical).
 	Compaction config.CompactionConfig
+	// PromptMasking carries the user-facing [agent.prompt_masking] block
+	// (leaf 03-02) into task-scoped loop construction.
+	PromptMasking config.PromptMaskingConfig
+	// ToolDigest carries the user-facing [agent.tool_digest] block (leaf
+	// 03-03) into task-scoped loop construction.
+	ToolDigest config.ToolDigestConfig
+	// ToolDigestSpill is the shared SpillService the digest entry hook
+	// spills originals to. Nil keeps the spill lane off; a loop built
+	// with the digest config but no service keeps its hook inert.
+	ToolDigestSpill *llm.SpillService
 
 	// GroupsResolver is the daemon's group policy resolver (agent-groups
 	// leaf 04). When set, every registry-built loop resolves its spec's
@@ -431,6 +454,9 @@ func NewAgentRegistry(cfg RegistryConfig) *AgentRegistry {
 		plannerChatter:         cfg.PlannerChatter,
 		hookRegistry:           cfg.HookRegistry,
 		compactionCfg:          cfg.Compaction,
+		promptMaskingCfg:       cfg.PromptMasking,
+		toolDigestCfg:          cfg.ToolDigest,
+		toolDigestSpill:        cfg.ToolDigestSpill,
 		groupsResolver:         cfg.GroupsResolver,
 		decisionLogLevel:       cfg.DecisionLogLevel,
 		codemodeEnabled:        cfg.CodemodeEnabled,
@@ -824,6 +850,17 @@ func (r *AgentRegistry) createLoop(spec *AgentSpec) *AgentLoop {
 	if r.compactionCfg != (config.CompactionConfig{}) {
 		opts = append(opts, WithCompactionConfig(r.compactionCfg))
 	}
+	if r.promptMaskingCfg != (config.PromptMaskingConfig{}) {
+		opts = append(opts, WithPromptMaskingConfig(r.promptMaskingCfg))
+	}
+	// Tool digest-at-entry (leaf 03-03): task-scoped loops read the
+	// digest config + spill service per turn, so a post-construction
+	// setter would work — but a construction-time option keeps the
+	// wiring identical to the template loop's. Zero config (disabled)
+	// or a nil service keeps the hook byte-identically inert.
+	if r.toolDigestCfg != (config.ToolDigestConfig{}) {
+		opts = append(opts, WithToolDigestConfig(r.toolDigestCfg))
+	}
 
 	if r.llm != nil {
 		// Dedicated planner_model slot (issue #53 direction 4): when the
@@ -1056,6 +1093,14 @@ func (r *AgentRegistry) createLoop(spec *AgentSpec) *AgentLoop {
 	// Agent loops created by registry use agentID as sessionID
 	// workingDir is set later via SetWorkingDir when session binds to project
 	loop := NewAgentLoop(spec.ID, "", opts...)
+	// Tool digest-at-entry (leaf 03-03): attach the shared SpillService
+	// the digest entry hook spills originals to. The digest config rides
+	// the construction-time option above; the spill service is a plain
+	// nil-guarded setter (mirrors SetSchemaModeConfig's post-construction
+	// stamp). Nil = spill lane off, hook inert.
+	if r.toolDigestSpill != nil {
+		loop.SetToolDigestService(r.toolDigestSpill)
+	}
 	// dynamic-tools leaf 05: stamp the [agent.tools] schema + exposure config
 	// onto the registry-built loop so the warn-once capability-gate in
 	// ApplyRequestModel can resolve the active tier. Without this, registry

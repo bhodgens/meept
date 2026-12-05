@@ -4466,8 +4466,18 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 
 		c.AgentRegistry = agent.NewAgentRegistry(agent.RegistryConfig{
 			MemvidClient: c.MemvidClient,
-			TaskStore:    taskStore,
-			LLMClient:    c.LLMClient,
+			// PromptMasking (context-engineering leaf 03-02): task-scoped
+			// loops (GetForTask/createLoop) must carry the masking config —
+			// the template-loop-only wiring leaves them inert.
+			PromptMasking: cfg.Agent.PromptMasking,
+			// ToolDigest (context-engineering leaf 03-03): task-scoped
+			// loops must carry the digest-at-entry config AND a SpillService
+			// handle — same shared service the template loop uses (below),
+			// else the digest hook stays inert on every dispatched turn.
+			ToolDigest:      cfg.Agent.ToolDigest,
+			ToolDigestSpill: llm.NewSpillService(""),
+			TaskStore:       taskStore,
+			LLMClient:       c.LLMClient,
 			// Late discovery (leaf 03-agent-recall-wiring): definitions
 			// seeded into the discovery tiers after boot join at first
 			// dispatch. Daemon-only opt-in — test registries never rescan.

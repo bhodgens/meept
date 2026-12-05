@@ -7,7 +7,6 @@
 package contextengineering
 
 import (
-	"bytes"
 	"crypto/tls"
 	"fmt"
 	"io"
@@ -141,25 +140,4 @@ func ceRestartDaemon(t testing.TB, s *harness.Stack) func() {
 			ceStopDaemonPID(t, pid, s.SocketPath)
 		}
 	}
-}
-
-// cePostJSON is a small HTTPS POST helper for sandbox JSON endpoints.
-func cePostJSON(t testing.TB, url string, payload []byte) (int, []byte) {
-	t.Helper()
-	client := &http.Client{
-		Timeout: 15 * time.Second,
-		Transport: &http.Transport{
-			TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, //nolint:gosec // scratch self-signed cert
-		},
-	}
-	resp, err := client.Post(url, "application/json", bytes.NewReader(payload)) //nolint:noctx // bounded test call
-	if err != nil {
-		t.Fatalf("POST %s: %v", url, err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		t.Fatalf("read body: %v", err)
-	}
-	return resp.StatusCode, body
 }

@@ -30,13 +30,12 @@
 package contextengineering
 
 import (
-	"context"
 	"encoding/json"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/caimlas/meept/e2e/harness"
-	"github.com/caimlas/meept/internal/llm"
 )
 
 // TestMain is the suite scaffold (leaf 00T T1): standard runner; sandbox
@@ -72,12 +71,23 @@ func pinChat(s *harness.Stack, reply string) {
 
 // mustJSON serializes v deterministically for byte-equality asserts over
 // recorded request bodies (json.Marshal of the already-decoded body map).
+// HTML escaping is DISABLED: Go's default json.Marshal escapes <, >, and &
+// to \u003c/\u003e/\u0026, which would hide every wire marker that carries
+// angle brackets (the C4 placeholder `<<<masked: ...>>>`, the TOOL_OUTPUT
+// fence literals) from any strings.Contains needle built on this helper —
+// the F6/F6b gates count marker bytes on the marshaled form, so the bytes
+// must survive marshaling verbatim. The trailing newline json.Encoder
+// appends is trimmed to keep the output byte-comparable with the old
+// marshal form (equality asserts in append_only/flagoff rely on
+// deterministic output, not on the trailing newline).
 func mustJSON(v any) string {
-	b, err := json.Marshal(v)
-	if err != nil {
+	var buf strings.Builder
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
 		return "<unmarshalable>"
 	}
-	return string(b)
+	return strings.TrimSuffix(buf.String(), "\n")
 }
 
 // requestMessages decodes the messages array of one recorded request body.
@@ -105,29 +115,4 @@ func requestLacksKey(body map[string]any, key string) bool {
 		return false
 	}
 	return true
-}
-
-// ceStubChatter is the in-process llm.Chatter double for contract-level
-// tests (boundary-hardening bhStubChatter shape).
-type ceStubChatter struct {
-	resp *llm.Response
-	seen [][]llm.ChatMessage
-}
-
-func (c *ceStubChatter) Chat(_ context.Context, msgs []llm.ChatMessage, _ ...llm.ChatOption) (*llm.Response, error) {
-	cp := make([]llm.ChatMessage, len(msgs))
-	copy(cp, msgs)
-	c.seen = append(c.seen, cp)
-	if c.resp != nil {
-		return c.resp, nil
-	}
-	return &llm.Response{Content: "ce-stub-ok", FinishReason: "stop"}, nil
-}
-
-func (c *ceStubChatter) ChatWithProgress(ctx context.Context, msgs []llm.ChatMessage, _ llm.ProgressCallback, opts ...llm.ChatOption) (*llm.Response, error) {
-	return c.Chat(ctx, msgs, opts...)
-}
-
-func (c *ceStubChatter) Config() *llm.ModelConfig {
-	return &llm.ModelConfig{ModelID: "ce-stub"}
 }

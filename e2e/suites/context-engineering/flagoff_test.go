@@ -26,12 +26,19 @@ package contextengineering
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/caimlas/meept/e2e/harness"
+	"os"
+	"path/filepath"
 )
+
+// callIDRE matches pkg/id timestamp-embedded tool-call ids
+// (call-<nanos>): scrubbed before hashing in F20a.
+var callIDRE = regexp.MustCompile(`call-[0-9]+`)
 
 // TestFlagOffByteIdentical (F20a): two identical scripted turns under a
 // fully flag-off config produce byte-identical executor request bodies
@@ -46,29 +53,79 @@ func TestFlagOffByteIdentical(t *testing.T) {
 		"compaction.progressive.enabled":   false,
 		"llm.akv.enabled":                  false,
 	})
-	sessionID := s.CreateSession(t, "ce-f20", s.ProjectDir)
+	// F20a fixture fix (orchestrator review): each turn runs in its OWN
+	// session. Two turns in one session legitimately differ (turn 2
+	// carries turn 1's history), which is context divergence, not a
+	// flag-off render divergence. Identical rig + identical input ->
+	// byte-identical request bodies is the contract.
+	sessionIDs := make([]string, 0, 2)
+	for i := 0; i < 2; i++ {
+		sessionIDs = append(sessionIDs, s.CreateSession(t, "ce-f20-"+twoDigits(i), s.ProjectDir))
+	}
 	pinChat(s, "flag-off control reply.")
 
 	hashes := make([]string, 0, 4)
+	lastBodies := make([]string, 0, 4)
 	for i := 0; i < 2; i++ {
+		// IDENTICAL scripted input per turn (same message text, same
+		// tool arguments) - only the session id varies, and the hash
+		// covers the messages array only.
 		s.Fake.EnqueueToolCalls(harness.ToolCall{
 			Name:      "file_read",
-			Arguments: `{"path":"` + s.ProjectDir + `/ce-f20-` + twoDigits(i) + `.txt","limit":1}`,
+			Arguments: `{"path":"` + s.ProjectDir + `/ce-f20-probe.txt","limit":1}`,
 		})
+		// Deterministic file target: create the probe file with IDENTICAL
+		// content before each turn, so file_read succeeds with the same
+		// bytes every time (a missing-path error string can embed
+		// timing/attempt detail that would diverge the hash).
+		probePath := filepath.Join(s.ProjectDir, "ce-f20-probe.txt")
+		if werr := os.WriteFile(probePath, []byte("flag-off probe content\n"), 0o644); werr != nil {
+			t.Fatalf("write probe file: %v", werr)
+		}
 		before := len(executorRequests(s.Fake))
-		s.ChatTurn(t, sessionID, "ce-f20-probe deterministic turn "+twoDigits(i), 120*time.Second)
+		s.ChatTurn(t, sessionIDs[i], "ce-f20-probe deterministic turn", 120*time.Second)
 		reqs := executorRequests(s.Fake)
 		if len(reqs) <= before {
 			t.Fatalf("F20: turn %d produced no executor requests", i+1)
 		}
 		// Hash the turn's LAST executor body (the final iteration render).
+		// Normalize per-turn-unique IDs before hashing: tool-call ids embed
+		// a pkg/id timestamp (call-<nanos>), which is CORRECT uniqueness
+		// behavior — two turns minutes apart can never share ids, so raw
+		// bodies can never be byte-identical. The flag-off contract is that
+		// the RENDER SHAPE is identical; scrub id payloads to a canonical
+		// form before hashing.
 		raw := mustJSON(requestMessages(reqs[len(reqs)-1]))
+		raw = callIDRE.ReplaceAllString(raw, "call-N")
+		lastBodies = append(lastBodies, raw)
 		sum := sha256.Sum256([]byte(raw))
 		hashes = append(hashes, hex.EncodeToString(sum[:]))
 	}
 
 	// The in-process determinism pin: two identically-rigged turns render
 	// byte-identical request lists (same flags, same fixture shape).
+	if hashes[0] != hashes[1] {
+		// DEBUG: dump the first divergence point for the orchestrator.
+		b0 := lastBodies[0]
+		b1 := lastBodies[1]
+		i := 0
+		for i < len(b0) && i < len(b1) && b0[i] == b1[i] {
+			i++
+		}
+		lo := i - 80
+		if lo < 0 {
+			lo = 0
+		}
+		hi0 := i + 80
+		if hi0 > len(b0) {
+			hi0 = len(b0)
+		}
+		hi1 := i + 80
+		if hi1 > len(b1) {
+			hi1 = len(b1)
+		}
+		t.Fatalf("F20 DEBUG: first divergence at byte %d of %d/%d; A[...%s...] B[...%s...]", i, len(b0), len(b1), b0[lo:hi0], b1[lo:hi1])
+	}
 	if hashes[0] != hashes[1] {
 		t.Fatalf("F20 RED: flag-off turns diverged byte-wise (%s vs %s) — a tree feature mutates the flag-off render; guardrails violated", hashes[0], hashes[1])
 	}
@@ -108,7 +165,16 @@ func TestMemoryBudgetRespected(t *testing.T) {
 	if estimateTokens(joined) > 2000+len(strings.Repeat("x", 0))+estimateTokens(memoryBudgetTruncatedMarker()) {
 		t.Fatalf("F20b: enforced list estimated at %d tokens, exceeds the 2000 budget beyond the marker allowance", estimateTokens(joined))
 	}
-	if len(got) >= len(items) {
+	// Count CONTENT entries (the marker element is not an item): the
+	// bughunt-M6 contract keeps the top item whole when it alone exceeds
+	// the budget, then drops the rest WHOLE and appends the marker.
+	contentKept := 0
+	for _, g := range got {
+		if !strings.Contains(g, "memory truncated due to token budget") {
+			contentKept++
+		}
+	}
+	if contentKept >= len(items) {
 		t.Fatalf("F20b RED: EnforceMemoryItemBudget kept all %d items over a 2000-token budget — the enforcement path regressed", len(items))
 	}
 	if !strings.Contains(joined, "memory truncated due to token budget") {
