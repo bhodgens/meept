@@ -1700,10 +1700,35 @@ func TestSession_HumanRelayOptionsCapped(t *testing.T) {
 	sendPermissionRequest(t, toClient, sb.String())
 	waitForEvent(t, s, "permission_requested", 5*time.Second)
 
+	// The relay emits the "permission_requested" session event BEFORE
+	// the notifier fanout (relay.go: emit then Notify), so under CI load
+	// waitForEvent can return while n.requested is still empty —
+	// lastRequested() would then index an empty slice. Wait FOR the
+	// notification itself (deadline-bounded), never count-then-assert.
+	waitForRequested(t, notif, 5*time.Second)
+
 	p := notif.lastRequested()
 	if len(p.Options) != maxPermissionOptions {
 		t.Fatalf("published Options = %d, want cap %d", len(p.Options), maxPermissionOptions)
 	}
+}
+
+// waitForRequested polls until the stub notifier has recorded at least
+// one permission_requested notification (or the deadline fails the
+// test) — the condition wait that closes the emit-then-notify race.
+func waitForRequested(t *testing.T, n *stubNotifier, within time.Duration) {
+	t.Helper()
+	deadline := time.Now().Add(within)
+	for time.Now().Before(deadline) {
+		n.mu.Lock()
+		nReq := len(n.requested)
+		n.mu.Unlock()
+		if nReq > 0 {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("no permission_requested notification within %s (fanout never ran)", within)
 }
 
 // TestSession_HumanRelayApproverAttribution pins audit-M5 attribution: the
