@@ -293,7 +293,15 @@ func TestT5_StructuredScanBlockAllow(t *testing.T) {
 	// Blocked: the session fails at the driver->observer handoff and the
 	// block reason names the STRUCTURED FIELD (leaf 03-02 contract),
 	// alongside the deny class from the real boundary inventory.
-	harness.WaitFor(t, 120*time.Second, "the structured scan to block the driver->observer handoff (leaf 03-02)", func() bool {
+	// 4-minute window: this WaitFor races the async collaboration
+	// session's daemon-log flush. Under full-sweep -p 2 load the
+	// handoff-block line landed past 120s twice on the push gate
+	// (2026-12-04: suite wall 140-145s vs this 120s internal wall) while
+	// the mechanism itself verified correct - 9/9 quiet-load passes at
+	// the same SHA, control 8/8 at the parent commit. Deadline-adjacent
+	// flake class: size the window above the observed worst-case wall,
+	// never tune production code for it.
+	harness.WaitFor(t, 4*time.Minute, "the structured scan to block the driver->observer handoff (leaf 03-02)", func() bool {
 		return coordLogLinePresent(t, s, "Collaboration session failed", "handoff_blocked") &&
 			coordLogNamesField(s, "file_paths")
 	})
