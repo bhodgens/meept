@@ -312,19 +312,19 @@
     "budget-resume-": [
       {
         "file": "internal/agent/handler.go",
-        "line": 4077,
+        "line": 4072,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/agent/handler.go",
-        "line": 4134,
+        "line": 4129,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/agent/handler.go",
-        "line": 4160,
+        "line": 4155,
         "payload_keys": [],
         "via_helper": true
       }
@@ -397,14 +397,14 @@
     "chat.response": [
       {
         "file": "internal/agent/handler.go",
-        "line": 2315,
+        "line": 2310,
         "payload_keys": []
       }
     ],
     "chat_message": [
       {
         "file": "internal/agent/handler.go",
-        "line": 2363,
+        "line": 2358,
         "payload_keys": []
       }
     ],
@@ -447,7 +447,7 @@
     "collab-result-": [
       {
         "file": "internal/agent/handler.go",
-        "line": 4604,
+        "line": 4599,
         "payload_keys": [],
         "via_helper": true
       }
@@ -877,7 +877,7 @@
     "orchestrator.plan": [
       {
         "file": "internal/agent/handler.go",
-        "line": 2260,
+        "line": 2255,
         "payload_keys": []
       },
       {
@@ -926,7 +926,7 @@
     "pair-result-": [
       {
         "file": "internal/agent/handler.go",
-        "line": 4650,
+        "line": 4645,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1005,7 +1005,7 @@
     "pair.start": [
       {
         "file": "internal/agent/handler.go",
-        "line": 3922,
+        "line": 3917,
         "payload_keys": [],
         "via_const": true
       }
@@ -1435,13 +1435,13 @@
     "quota-resume-": [
       {
         "file": "internal/agent/handler.go",
-        "line": 3422,
+        "line": 3417,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/agent/handler.go",
-        "line": 3610,
+        "line": 3605,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2067,13 +2067,13 @@
     "task-completed-": [
       {
         "file": "internal/agent/handler.go",
-        "line": 2628,
+        "line": 2623,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/agent/handler.go",
-        "line": 2633,
+        "line": 2628,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2081,13 +2081,13 @@
     "task-failed-": [
       {
         "file": "internal/agent/handler.go",
-        "line": 2885,
+        "line": 2880,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/agent/handler.go",
-        "line": 2890,
+        "line": 2885,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2586,7 +2586,7 @@
     "throttle-giveup-": [
       {
         "file": "internal/agent/handler.go",
-        "line": 3382,
+        "line": 3377,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2619,7 +2619,7 @@
     "turn.terminal": [
       {
         "file": "internal/agent/handler.go",
-        "line": 2485,
+        "line": 2480,
         "payload_keys": [],
         "typed": true
       }
