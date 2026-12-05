@@ -92,6 +92,8 @@ func newFakeQwen3Bar(t *testing.T) *fakeQwen3Bar {
 func (f *fakeQwen3Bar) baseURL() string { return f.srv.URL }
 
 // spokeTexts returns every input the fake endpoint synthesized.
+//
+//lint:ignore U1000 -- suite helper convention: kept for scenario variants
 func (f *fakeQwen3Bar) spokeTexts() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -100,6 +102,8 @@ func (f *fakeQwen3Bar) spokeTexts() []string {
 
 // awaitSpoke polls until the endpoint has synthesized at least one
 // utterance containing substr.
+//
+//lint:ignore U1000 -- suite helper convention: kept for scenario variants
 func (f *fakeQwen3Bar) awaitSpoke(substr string, within time.Duration) {
 	f.t.Helper()
 	deadline := time.Now().Add(within)
@@ -349,10 +353,19 @@ func TestVoicePartialBargein(t *testing.T) {
 	fake.awaitSayContaining(ccid, 20*time.Second)
 	awaitExecutorPrompt(t, s, "is the shipment still on friday", 20*time.Second)
 
-	// Playback of the reply is now LIVE on the child side (stub TTS
-	// streams the say straight onto C2 .out; the splice paces it to the
-	// client). Give the first chunk time to be spoken before barging in.
-	time.Sleep(150 * time.Millisecond)
+	// Playback of the reply is now LIVE on the child side: the talk loop
+	// dispatched the say (the stub TTS streams it onto C2 .out; the
+	// splice paces it to the client). Wait for the daemon-side
+	// `voice_play` telemetry event before barging in — the former fixed
+	// 150ms sleep raced daemon-side say dispatch under CI load (a
+	// barge-in fired before the say reached the child never interrupts).
+	// The harness's fake classifier serves no ALLOW verdict, so the
+	// reply's content sentence fails CLOSED through the C6 supervisor
+	// gate and the caller hears the FALLBACK line ("I cannot confirm
+	// that yet.") — that fallback IS the spoken output of the turn
+	// (emitVoicePlay fires on the fallback send, talkloop.go playVerdict),
+	// so waiting for its voice_play is the same playback-live edge.
+	awaitCallEvent(t, s, ccid, "voice_play", "I cannot confirm that yet", 20*time.Second)
 
 	// The partial lands WHILE speaking: the fake child replays the
 	// leaf-06 transcript-branch frame sequence (interrupt BEFORE the
@@ -375,12 +388,57 @@ func TestVoicePartialBargein(t *testing.T) {
 	// The fresh draft's reply reaches the child as a NEW say after the
 	// clear (playback restarted post-barge-in: F-1 re-arm on the live
 	// call), and exactly one interrupt was emitted for the whole barge-in.
-	if after := fake.sayFrameCountAfterClear(ccid); after == 0 {
-		t.Fatalf("no say frame after clear for %s; the fresh turn's reply never restarted playback", ccid)
+	// Count-then-assert raced the mirror under CI load: awaitExecutorPrompt
+	// proves the turn RAN, but the reply's say frame can land on the
+	// control mirror a beat later — wait FOR the say (deadline-bounded).
+	{
+		deadline := time.Now().Add(15 * time.Second)
+		for fake.sayFrameCountAfterClear(ccid) == 0 {
+			if time.Now().After(deadline) {
+				t.Fatalf("no say frame after clear for %s; the fresh turn's reply never restarted playback", ccid)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
 	}
 	if got := fake.interruptCount(ccid); got != 1 {
 		t.Fatalf("interrupt frames for %s = %d after the full cycle, want exactly 1", ccid, got)
 	}
+}
+
+// awaitCallEvent polls voice.local.events until the call's telemetry
+// ring carries an event of the given kind containing substr. The
+// pre-barge-in playback-live signal is kind=voice_play (the say choke:
+// emitted ONLY on a successful sayClip send of the first spoken model
+// output — talkloop.go emitVoicePlay call sites), the same observable
+// the voice-local suite pins. The former fixed 150ms sleep raced
+// daemon-side say dispatch under CI load: a barge-in fired before the
+// say reached the child never interrupts.
+func awaitCallEvent(t *testing.T, s *harness.Stack, ccid, kind, substr string, within time.Duration) {
+	t.Helper()
+	client := harness.DialRPC(t, s.SocketPath)
+	deadline := time.Now().Add(within)
+	var lastRes map[string]any
+	for time.Now().Before(deadline) {
+		res := client.CallResult("voice.local.events", map[string]any{
+			"call_id": ccid,
+			"limit":   100,
+		})
+		lastRes = res
+		events, _ := res["events"].([]any)
+		for _, e := range events {
+			m, ok := e.(map[string]any)
+			if !ok {
+				continue
+			}
+			k, _ := m["kind"].(string)
+			text, _ := m["text"].(string)
+			if k == kind && (substr == "" || strings.Contains(text, substr)) {
+				return
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("no %s event matching %q for %s within %s; raw ring: %+v", kind, substr, ccid, within, lastRes)
 }
 
 // awaitExecutorPrompt polls the FakeLLM request log until an executor
