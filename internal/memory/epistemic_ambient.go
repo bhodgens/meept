@@ -218,6 +218,12 @@ func (ex *AmbientExtractor) WriteCandidates(ctx context.Context, candidates []Am
 	return ids, nil
 }
 
+// ErrNoAmbientArray is returned when a genuinely non-array ambient-classifier
+// response is seen. A non-array response is an expected degraded shape (an
+// unconstrained endpoint's prose, a chatty wrapper model) — not a system
+// fault — so callers log it at DEBUG and skip any retry (issue #237).
+var ErrNoAmbientArray = errors.New("no JSON array in ambient classifier response")
+
 // ParseAmbientCandidates parses the raw JSON body returned by the LLM into
 // AmbientCandidate values.
 //
@@ -267,5 +273,5 @@ func ParseAmbientCandidates(raw []byte) ([]AmbientCandidate, error) {
 			return out, nil
 		}
 	}
-	return nil, errors.New("unmarshal candidates: no JSON array in ambient classifier response")
+	return nil, fmt.Errorf("unmarshal candidates: %w", ErrNoAmbientArray)
 }
