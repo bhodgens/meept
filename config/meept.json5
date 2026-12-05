@@ -115,7 +115,7 @@
       "wrap_up_threshold": 0.50,        // Soft limit - inject wrap-up suggestions
       "hard_limit": 0.80,               // Hard limit - drop context and reattempt
       "drop_context_on_hard_limit": true,
-      "proactive_compression": false,   // Enable multi-stage ContextCompressor
+      "proactive_compression": true,    // Enable multi-stage ContextCompressor
       "model_context_limit": 0,         // Override model's ContextLimit (0 = use model default)
       "hierarchical_summarization": false,
       "max_summary_level": 3,           // Max recursion depth for re-summarization
@@ -1304,7 +1304,7 @@
 
   // LLM-based context compaction (preserves knowledge instead of discarding messages)
   "compaction": {
-    "enabled": true,                   // Master switch (enabled by default)
+    "enabled": false,                  // Master switch (default false; opt-in)
     "model": "",                      // Compaction model ref (empty = small_model, then working model)
     "reserve_tokens": 16384,           // Tokens reserved for response after compaction
     "keep_recent_tokens": 20000,       // Recent tokens to keep verbatim
