@@ -118,10 +118,10 @@ Verbatim from ../master.md Coding Conventions.
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 01-prefix-blocks | PENDING | 0 | |
-| 02-background-summarizer | PENDING | 0 | |
-| 03-trigger-epoch | PENDING | 0 | |
-| 04-tree-persistence | PENDING | 0 | |
+| 01-prefix-blocks | VALIDATED | 1 | ef3b3fcea; canonical marker constants; budget-reserved render in both producers |
+| 02-background-summarizer | VALIDATED | 1 | ef3b3fcea; SegmentStore narrow interface; replace-discard pin exactly-once |
+| 03-trigger-epoch | VALIDATED | 1 | ef3b3fcea; APEC order + high-water mark; firewall demotion via progressiveActive; orchestrator dropped 2 deadcode helpers |
+| 04-tree-persistence | VALIDATED | 1 | ef3b3fcea; PASS-THROUGH marker rule; voice restore site included; revives InsertCompaction/ReparentAfterCompaction |
 
 ## Execution Budgets
 

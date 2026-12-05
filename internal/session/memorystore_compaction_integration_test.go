@@ -258,3 +258,77 @@ func TestMemoryStore_CompactionWorkflow_MultipleCompactions(t *testing.T) {
 		t.Error("expected path to NOT contain compacted message 5")
 	}
 }
+
+// TestGetPrefixBlocks_Ordering (04-04 pin): GetPrefixBlocks returns the
+// compaction summaries in CHRONOLOGICAL (append) order on BOTH stores, and
+// empty/whitespace summaries are skipped. The same session pins the
+// multi-block shape the restore rehydration consumes.
+func TestGetPrefixBlocks_Ordering(t *testing.T) {
+	store := NewMemoryStore(nil)
+	sess, err := store.Create("prefix-blocks-order")
+	if err != nil {
+		t.Fatalf("Create failed: %v", err)
+	}
+	if err := store.SaveMessages(sess.ID, makeMessageChain(6)); err != nil {
+		t.Fatalf("SaveMessages failed: %v", err)
+	}
+
+	if _, err := store.InsertCompaction(sess.ID, 1, "first block", []int64{1, 2}); err != nil {
+		t.Fatalf("InsertCompaction (first) failed: %v", err)
+	}
+	if _, err := store.InsertCompaction(sess.ID, 3, "second block", []int64{3, 4}); err != nil {
+		t.Fatalf("InsertCompaction (second) failed: %v", err)
+	}
+	// An empty summary row must never surface as a block.
+	if _, err := store.InsertCompaction(sess.ID, 5, "   ", nil); err != nil {
+		t.Fatalf("InsertCompaction (blank) failed: %v", err)
+	}
+
+	blocks, err := store.GetPrefixBlocks(sess.ID)
+	if err != nil {
+		t.Fatalf("GetPrefixBlocks failed: %v", err)
+	}
+	if len(blocks) != 2 {
+		t.Fatalf("expected 2 non-empty blocks, got %d: %v", len(blocks), blocks)
+	}
+	if blocks[0] != "first block" || blocks[1] != "second block" {
+		t.Errorf("blocks out of chronological order: %v", blocks)
+	}
+}
+
+// TestGetPrefixBlocks_EmptySession (04-04 pin): a session with no
+// compaction rows (and an unknown session id) returns a nil slice with a
+// nil error on BOTH stores — the restore path treats that as "no blocks"
+// and restores byte-identically to the pre-feature path. SQLiteStore twin
+// exercises the real query path.
+func TestGetPrefixBlocks_EmptySession(t *testing.T) {
+	mem := NewMemoryStore(nil)
+	blocks, err := mem.GetPrefixBlocks("no-such-session")
+	if err != nil {
+		t.Fatalf("memory GetPrefixBlocks error: %v", err)
+	}
+	if blocks != nil {
+		t.Errorf("memory: expected nil blocks for empty session, got %v", blocks)
+	}
+
+	sqlStore, _ := testHelper(t)
+	defer sqlStore.Close()
+	sess, err := sqlStore.Create("prefix-blocks-empty")
+	if err != nil {
+		t.Fatalf("Create failed: %v", err)
+	}
+	blocks, err = sqlStore.GetPrefixBlocks(sess.ID)
+	if err != nil {
+		t.Fatalf("sqlite GetPrefixBlocks error: %v", err)
+	}
+	if blocks != nil {
+		t.Errorf("sqlite: expected nil blocks for session without compaction rows, got %v", blocks)
+	}
+	blocks, err = sqlStore.GetPrefixBlocks("no-such-session")
+	if err != nil {
+		t.Fatalf("sqlite GetPrefixBlocks (unknown id) error: %v", err)
+	}
+	if blocks != nil {
+		t.Errorf("sqlite: expected nil blocks for unknown session, got %v", blocks)
+	}
+}

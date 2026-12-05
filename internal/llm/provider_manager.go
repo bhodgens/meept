@@ -146,6 +146,10 @@ type ProviderManager struct {
 	// (SetSessionAffinityConfig, session-affinity tree leaf 02). Nil =
 	// header off. Guarded by mu.
 	sessionAffinity *AffinityConfig
+	// akvConfig is the [llm.akv] mirror (context-engineering 06-03, C10)
+	// propagated onto OpenAI-compatible Client chatters at registration
+	// time (SetAKVConfig, mirroring SetSessionAffinityConfig).
+	akvConfig AKVConfig
 
 	// llmCallObserverFn is the llm-hop-tracing observer attached across
 	// the boot by the daemon (SetLLMCallObserver fan-out), so Anthropic/
@@ -465,6 +469,24 @@ func (pm *ProviderManager) SetSessionAffinityConfig(cfg *AffinityConfig) {
 	}
 }
 
+// SetAKVConfig propagates the resolved [llm.akv] config onto every
+// OpenAI-compatible Client chatter this manager owns (existing and future),
+// mirroring SetSessionAffinityConfig. Nil-receiver safe; zero value =
+// disabled (fields never constructed).
+func (pm *ProviderManager) SetAKVConfig(cfg AKVConfig) {
+	if pm == nil {
+		return
+	}
+	pm.mu.Lock()
+	defer pm.mu.Unlock()
+	pm.akvConfig = cfg
+	for _, entry := range pm.providers {
+		if c, ok := entry.Chatter.(*Client); ok {
+			c.SetAKVConfig(cfg)
+		}
+	}
+}
+
 // effectiveQuotaMaxWait returns the configured block-horizon cap, falling
 // back to DefaultQuotaMaxWait. Callers must hold at least pm.mu.RLock.
 func (pm *ProviderManager) effectiveQuotaMaxWait() time.Duration {
@@ -604,8 +626,25 @@ func NewProviderManager(cfg ProviderManagerConfig) *ProviderManager {
 	return pm
 }
 
+// withAKVCallConfig prepends the per-call AKV config option (WithAKV)
+// carrying the manager-resolved [llm.akv] config, so every request travels
+// with its AKV payload config explicitly (contract C10's per-call surface).
+// A caller's own WithAKV stamp, applied later in the option order, still
+// wins over this default (mirrors request-scoped selection precedence).
+// Disabled config = the option is not constructed (flag-off inert).
+func (pm *ProviderManager) withAKVCallConfig(opts []ChatOption) []ChatOption {
+	pm.mu.RLock()
+	cfg := pm.akvConfig
+	pm.mu.RUnlock()
+	if !cfg.Enabled {
+		return opts
+	}
+	return append([]ChatOption{WithAKV(cfg)}, opts...)
+}
+
 // Chat sends a chat completion request with automatic failover.
 func (pm *ProviderManager) Chat(ctx context.Context, messages []ChatMessage, opts ...ChatOption) (*Response, error) {
+	opts = pm.withAKVCallConfig(opts)
 	pm.mu.RLock()
 	if !pm.initialized || len(pm.providers) == 0 {
 		pm.mu.RUnlock()
@@ -909,6 +948,7 @@ func (pm *ProviderManager) Chat(ctx context.Context, messages []ChatMessage, opt
 // ChatWithProgress sends a chat completion request with progress reporting.
 // Attempts each provider in order, calling progress callback on attempt starts and failures.
 func (pm *ProviderManager) ChatWithProgress(ctx context.Context, messages []ChatMessage, progress ProgressCallback, opts ...ChatOption) (*Response, error) {
+	opts = pm.withAKVCallConfig(opts)
 	pm.mu.RLock()
 	if !pm.initialized || len(pm.providers) == 0 {
 		pm.mu.RUnlock()
@@ -1195,6 +1235,7 @@ func (pm *ProviderManager) ChatWithDeltaCallbackWithAttempt(ctx context.Context,
 // underlying chatter keeps seeing a plain DeltaCallback whose invocations
 // are stamped with the CURRENT attempt index at delivery time.
 func (pm *ProviderManager) chatWithAttemptTaggedDeltas(ctx context.Context, messages []ChatMessage, onDeltaWithAttempt DeltaCallbackWithAttempt, opts ...ChatOption) (*Response, error) {
+	opts = pm.withAKVCallConfig(opts)
 	pm.mu.RLock()
 	if !pm.initialized || len(pm.providers) == 0 {
 		pm.mu.RUnlock()
@@ -1972,6 +2013,13 @@ func (pm *ProviderManager) AddProvider(cfg *ModelConfig, priority int) {
 		}
 		if c, ok := entry.Chatter.(*AnthropicClient); ok {
 			c.SetSessionAffinityConfig(pm.sessionAffinity)
+		}
+	}
+	// AKV lane (context-engineering 06-03, C10): a provider added after
+	// boot inherits the [llm.akv] config (SetAKVConfig fan-out twin).
+	if pm.akvConfig.Enabled {
+		if c, ok := entry.Chatter.(*Client); ok {
+			c.SetAKVConfig(pm.akvConfig)
 		}
 	}
 	// llm-hop-tracing fan-out: a provider added after boot inherits the

@@ -98,9 +98,9 @@ Verbatim from ../master.md Coding Conventions.
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 01-frozen-option | PENDING | 0 | |
-| 02-turn-snapshot | PENDING | 0 | |
-| 03-frozen-lanes | PENDING | 0 | |
+| 01-frozen-option | VALIDATED | 1 | landed in fcb557581 (combined with 02-02 per wire-then-land); pins green |
+| 02-turn-snapshot | VALIDATED | 1 | landed in fcb557581; orchestrator dropped production-unused exported probe (deadcode) |
+| 03-frozen-lanes | VALIDATED | 1 | d1490704d; orchestrator review caught hook-prepend unmasked-tail bug -> snapshot-tail append per leaf 02-02 checklist |
 
 ## Execution Budgets
 

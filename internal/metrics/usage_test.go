@@ -192,3 +192,41 @@ func TestOpenReadOnly_MissingFile(t *testing.T) {
 		t.Fatal("OpenReadOnly on a missing file succeeded, want error")
 	}
 }
+
+// TestReadOnlyStore_SessionCacheStats proves the HTTP fallback handle
+// serves the C1 cache block (context-engineering leaf 01-02): the same
+// SUM query as the live *Store, ok=false on unknown session / empty id.
+func TestReadOnlyStore_SessionCacheStats(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "metrics.db")
+	store, err := NewStore(&StoreConfig{DatabasePath: path, BatchSize: 1, FlushInterval: time.Hour})
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	defer store.Close()
+	store.RecordLLMCall(LLMCallRecord{Timestamp: time.Now(), Provider: "prov-ro", ModelID: "m1",
+		AgentID: "chat", SessionID: "sess-ro-cache", TokensSent: 300, TokensRecv: 30, TokensCached: 100})
+
+	ro, err := OpenReadOnly(path)
+	if err != nil {
+		t.Fatalf("OpenReadOnly: %v", err)
+	}
+	defer ro.Close()
+
+	stats, ok := ro.SessionCacheStats("sess-ro-cache")
+	if !ok {
+		t.Fatal("ok = false for a session with rows")
+	}
+	if stats.CachedTokens != 100 || stats.Calls != 1 {
+		t.Fatalf("stats = %+v, want cached=100 calls=1", stats)
+	}
+	if stats.UncachedTokens != 200 {
+		t.Fatalf("UncachedTokens = %d, want 200", stats.UncachedTokens)
+	}
+	if _, ok := ro.SessionCacheStats("sess-unknown"); ok {
+		t.Fatal("ok = true for an unknown session, want false")
+	}
+	if _, ok := ro.SessionCacheStats(""); ok {
+		t.Fatal("ok = true for an empty session id, want false")
+	}
+}

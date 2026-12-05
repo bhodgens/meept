@@ -172,6 +172,12 @@ type TokenUsage struct {
 	CachedTokens        int `json:"cached_tokens,omitempty"`
 	ReasoningTokens     int `json:"reasoning_tokens,omitempty"`
 	CacheCreationTokens int `json:"cache_creation_tokens,omitempty"`
+	// DropSkippedTokens/ReposTokens are the AKV usage echoes (branch 06
+	// leaf 03, C10): capable servers report them in
+	// usage.prompt_tokens_details. omitempty + absent-tolerant: non-AKV
+	// servers omit the keys and these decode to 0 with no error.
+	DropSkippedTokens int `json:"drop_skipped_tokens,omitempty"`
+	ReposTokens       int `json:"repos_tokens,omitempty"`
 }
 
 // Response represents a parsed response from the LLM API.
@@ -290,6 +296,10 @@ type ModelConfig struct {
 	// Timeout is the per-request timeout in seconds.
 	// When 0, the default timeout (120s) is used.
 	Timeout time.Duration
+	// ObsDrop carries the resolved ObsDrop profile (branch 06 leaf 02).
+	// Nil = no profile (flag-off). Enabled models document the server-side
+	// plugin contract; K flows nowhere at runtime.
+	ObsDrop *ObsDropProfile
 	// MaxConcurrency is the maximum number of concurrent requests allowed
 	// to this model/provider. When 0, no limit is enforced (unlimited).
 	// Use this to prevent overwhelming rate-limited APIs or local LLMs.
@@ -323,6 +333,12 @@ type ModelConfig struct {
 	// the alias-level flag; the alias's Timeout field alone cannot carry
 	// the distinction because NewResolver substitutes the 30s default.
 	ConfiguredTimeout bool
+	// CachePriceRatio is the per-model cached-input price as a fraction
+	// of full input price (contract C4, leaf 03-02 break-even masking),
+	// mapped from models.json5 `cache_price_ratio` (ModelDef). Zero
+	// means NO override: the loop's masking resolution falls back to the
+	// global [agent.prompt_masking] cache_price_ratio. Values > 0 win.
+	CachePriceRatio float64
 	// DefaultReasoning is the model-level default reasoning effort/budget
 	// configuration. When non-nil, it is used if no per-request or agent-level
 	// reasoning override is present.
@@ -673,7 +689,16 @@ type ChatResponse struct {
 		TotalTokens         int `json:"total_tokens"`
 		PromptTokensDetails struct {
 			CachedTokens int `json:"cached_tokens"`
+			// AKV echoes (branch 06 leaf 03, C10): absent on non-AKV
+			// servers, decode to 0 with no error.
+			DropSkippedTokens int `json:"drop_skipped_tokens"`
+			ReposTokens       int `json:"repos_tokens"`
 		} `json:"prompt_tokens_details"`
+		// CacheCreationTokens is the prompt-cache WRITE count (Anthropic
+		// semantic; AKV/ObsDrop echo it flat). Zero = not reported. C1 gap
+		// closure (branch 01): the llm_calls column previously had zero
+		// OpenAI-path writers.
+		CacheCreationTokens int `json:"cache_creation_tokens"`
 		// CompletionTokensDetails carries OpenAI o-series reasoning output
 		// counts. Absent from most providers' payloads; decodes to 0 there
 		// ("not reported").

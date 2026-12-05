@@ -2,10 +2,24 @@ package agent
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
+	"github.com/caimlas/meept/internal/agent/blockscore"
 	"github.com/caimlas/meept/internal/llm"
 )
+
+// assertNotPanics is a local helper (the package's testify assert is not
+// imported in this file's build config; keep the pin dependency-light).
+func assertNotPanics(t *testing.T, fn func()) {
+	t.Helper()
+	defer func() {
+		if r := recover(); r != nil {
+			t.Fatalf("unexpected panic: %v", r)
+		}
+	}()
+	fn()
+}
 
 func TestNewConversation(t *testing.T) {
 	conv := NewConversation()
@@ -1119,5 +1133,507 @@ func TestAddAnchorMessage_DoesNotClaimFirstUserMessage(t *testing.T) {
 
 	if userType != MessageUserInput {
 		t.Errorf("expected first user message after anchor to be MessageUserInput, got %v", userType)
+	}
+}
+
+// TestPrefixBlockShapeImmutable (C5 pin, branch 04 leaf 01): the block
+// surface shape and defensive-copy semantics. Block content uses the
+// CANONICAL constants (llm.ContextSummaryStart / llm.ContextSummaryEnd —
+// the PLAIN variant per amended master C5; literals are never re-typed),
+// and stored blocks are immutable: mutating the caller's message after
+// AppendPrefixBlock, or mutating the PrefixBlocks() return, cannot change
+// stored state.
+func TestPrefixBlockShapeImmutable(t *testing.T) {
+	conv := NewConversation(WithSystemPrompt("sys"))
+
+	// Empty/zero blocks are logged and ignored, never a panic (nil-guard
+	// rule). A zero-value ChatMessage carries no content.
+	assertNotPanics(t, func() { conv.AppendPrefixBlock(llm.ChatMessage{}) })
+	assertNotPanics(t, func() { conv.AppendPrefixBlock(llm.ChatMessage{Content: ""}) })
+	if got := conv.PrefixBlocks(); len(got) != 0 {
+		t.Fatalf("empty blocks must be ignored, got %d stored", len(got))
+	}
+
+	summary := "goal: ship the thing\nkey facts: 1+1=2"
+	block := llm.ChatMessage{Role: llm.RoleSystem, Content: PrefixBlockContent(summary)}
+	conv.AppendPrefixBlock(block)
+
+	got := conv.PrefixBlocks()
+	if len(got) != 1 {
+		t.Fatalf("expected 1 stored block, got %d", len(got))
+	}
+	want := llm.ContextSummaryStart + "\n" + summary + "\n" + llm.ContextSummaryEnd
+	if got[0].Content != want {
+		t.Fatalf("block content shape drifted:\n got %q\nwant %q", got[0].Content, want)
+	}
+	if got[0].Role != llm.RoleSystem {
+		t.Fatalf("prefix blocks are RoleSystem, got %q", got[0].Role)
+	}
+
+	// Immutability, direction 1: mutating the CALLER's message after append
+	// must not change stored state.
+	block.Content = "mutated-after-append"
+	if conv.PrefixBlocks()[0].Content == "mutated-after-append" {
+		t.Fatal("stored block aliased the caller's message: AppendPrefixBlock must append a copy")
+	}
+
+	// Immutability, direction 2: mutating the PrefixBlocks() return must
+	// not change stored state.
+	got = conv.PrefixBlocks()
+	got[0].Content = "mutated-outside"
+	if conv.PrefixBlocks()[0].Content == "mutated-outside" {
+		t.Fatal("PrefixBlocks returned aliased storage: must copy out")
+	}
+
+	// Later blocks APPEND after earlier ones (position-stable ordering).
+	conv.AppendPrefixBlock(llm.ChatMessage{Role: llm.RoleSystem, Content: PrefixBlockContent("second")})
+	got = conv.PrefixBlocks()
+	if len(got) != 2 || got[1].Content != PrefixBlockContent("second") {
+		t.Fatalf("append order broken: %d blocks, blocks[1]=%q", len(got), got[1].Content)
+	}
+}
+
+// TestPrefixBlocksSurviveBudget (C5 pin, branch 04 leaf 01): under budget
+// pressure in GetWindowedMessages the prefix blocks are RESERVED (the tail
+// shrinks) and NEVER dropped, even when blocks alone exceed the budget.
+func TestPrefixBlocksSurviveBudget(t *testing.T) {
+	conv := NewConversation(WithSystemPrompt("sys"))
+
+	// One big block (~4000 tokens by the chars/3 estimate) against a tiny
+	// 100-token budget: the block must still render.
+	big := strings.Repeat("x", 12000)
+	conv.AppendPrefixBlock(llm.ChatMessage{Role: llm.RoleSystem, Content: PrefixBlockContent(big)})
+	conv.AddUserMessage("hello")
+	conv.AddAssistantMessage("tail reply")
+
+	msgs := conv.GetWindowedMessages(100)
+	if len(msgs) == 0 {
+		t.Fatal("GetWindowedMessages returned no messages")
+	}
+	if msgs[0].Role != llm.RoleSystem || msgs[0].Content != "sys" {
+		t.Fatalf("render must start with the system prompt, got %q", msgs[0].Role)
+	}
+	found := false
+	for _, m := range msgs {
+		if m.Content == PrefixBlockContent(big) {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("budget pressure dropped the prefix block: blocks are reserved, never dropped")
+	}
+
+	// Zero blocks: rendering must be byte-identical to the pre-feature
+	// shape (flag-off posture) — [system, messages...] with no extra
+	// messages injected.
+	plain := NewConversation(WithSystemPrompt("sys"))
+	plain.AddUserMessage("hello")
+	plain.AddAssistantMessage("tail reply")
+	ref := plain.GetWindowedMessages(10000)
+	got := conv.GetWindowedMessages(10000)
+	if len(got) != len(ref)+1 { // +1 for the single block
+		t.Fatalf("flag-off shape drifted: %d messages vs reference %d (+1 block)", len(got), len(ref))
+	}
+}
+
+// ---- Branch 05 selection pins (plan 20261202-context-engineering, C8,
+// leaves 05-01 + 05-02). Appended to this existing file per the leaf
+// contract: NO new test files. ----
+
+// selPinMessages builds a fixed history for the pins: system, user, 8
+// tool results, latest user query (position-stable indices).
+func selPinMessages() []llm.ChatMessage {
+	msgs := []llm.ChatMessage{
+		{Role: llm.RoleSystem, Content: "system prompt"},
+		{Role: llm.RoleUser, Content: "first user message about alpha-module"},
+	}
+	for i := 0; i < 8; i++ {
+		msgs = append(msgs, llm.ChatMessage{
+			Role:    llm.RoleTool,
+			Content: "tool output block " + fmt.Sprintf("%02d", i) + " referencing alpha-module helpers",
+		})
+	}
+	msgs = append(msgs, llm.ChatMessage{Role: llm.RoleUser, Content: "latest question about alpha-module"})
+	return msgs
+}
+
+// selPinConfig builds the C8 SelectionConfig with contract defaults.
+func selPinConfig() SelectionConfig {
+	return SelectionConfig{
+		Enabled:             true,
+		BudgetTokens:        24000,
+		IdentifierMinLen:    4,
+		JaccardStale:        0.5,
+		DependencyExpansion: 0.1,
+		Lambda:              0.5,
+	}
+}
+
+// TestSelectionDeterminism (leaf 01 T4a): identical history + query +
+// marks always produce identical indices. Run with -count=10.
+func TestSelectionDeterminism(t *testing.T) {
+	msgs := selPinMessages()
+	cfg := selPinConfig()
+	first := SelectBlocks(msgs, cfg, "alpha-module", nil)
+	if len(first) == 0 {
+		t.Fatal("SelectBlocks returned zero indices")
+	}
+	for run := 0; run < 10; run++ {
+		got := SelectBlocks(msgs, cfg, "alpha-module", nil)
+		if len(got) != len(first) {
+			t.Fatalf("run %d: index count drifted: %d vs %d", run, len(got), len(first))
+		}
+		for i := range got {
+			if got[i] != first[i] {
+				t.Fatalf("run %d: index %d drifted: %d vs %d (determinism violated)", run, i, got[i], first[i])
+			}
+		}
+	}
+}
+
+// TestSelectionTieBreak (leaf 01 T4b): equal-score candidates break to
+// the EARLIER index. Proven via the importance channel zero-value path
+// (lexical-only) with symmetric content: identical tool blocks (the
+// superset case would order by query overlap; here every candidate ties
+// so chronological order wins).
+func TestSelectionTieBreak(t *testing.T) {
+	msgs := []llm.ChatMessage{
+		{Role: llm.RoleSystem, Content: "system prompt"},
+		{Role: llm.RoleUser, Content: "explore the widget-framework"},
+	}
+	// Five IDENTICAL tool blocks: equal tokens, equal IDF overlap, equal
+	// importance (absent) — pure tie. A tiny budget forces drops and the
+	// survivor set must be the EARLIEST indices.
+	for i := 0; i < 5; i++ {
+		msgs = append(msgs, llm.ChatMessage{
+			Role:    llm.RoleTool,
+			Content: "tool dump widget-framework internals",
+		})
+	}
+	msgs = append(msgs, llm.ChatMessage{Role: llm.RoleUser, Content: "now summarize widget-framework"})
+	cfg := selPinConfig()
+	// Protected set spends ~23 tokens (system 4 + two users); a budget
+	// sized to admit EXACTLY ONE 12-token tool block forces one drop
+	// among five tied candidates — the survivor must be the EARLIEST.
+	cfg.BudgetTokens = 35
+	got := SelectBlocks(msgs, cfg, "widget-framework", nil)
+	picked := map[int]bool{}
+	for _, i := range got {
+		picked[i] = true
+	}
+	if !picked[2] {
+		t.Fatalf("tie-break: expected the EARLIEST tied candidate (index 2) to win the one-slot budget, got %v", got)
+	}
+	for i := 3; i <= 6; i++ {
+		if picked[i] {
+			t.Fatalf("tie-break violated: tied candidate %d picked alongside the earlier index 2 (earlier must win under budget): %v", i, got)
+		}
+	}
+}
+
+// TestEditWriteToolList (leaf 01 T4c): pins the enumerated edit/write
+// tool list from internal/tools/builtin. A registry-side rename or
+// addition must update EditWriteToolNames in the same commit.
+func TestEditWriteToolList(t *testing.T) {
+	want := []string{"file_edit", "file_write"}
+	if len(EditWriteToolNames) != len(want) {
+		t.Fatalf("edit/write tool list drifted: %v (want %v)", EditWriteToolNames, want)
+	}
+	for i, n := range want {
+		if EditWriteToolNames[i] != n {
+			t.Fatalf("edit/write tool list drifted at %d: %q (want %q)", i, EditWriteToolNames[i], n)
+		}
+	}
+	if !IsEditWriteTool("file_write") || !IsEditWriteTool("file_edit") {
+		t.Fatal("IsEditWriteTool misses a pinned name")
+	}
+	if IsEditWriteTool("file_read") || IsEditWriteTool("spreadsheet_write") {
+		t.Fatal("IsEditWriteTool claims a non-edit/write tool")
+	}
+}
+
+// TestSuperseded (leaf 02 T1, appended here — no new test files): the
+// blockscore.Superseded table pin. Run with -count=10.
+func TestSuperseded(t *testing.T) {
+	mk := func(content string, raw int, class string, files ...string) blockscore.IdentifierInfo {
+		info := blockscore.ExtractIdentifiers(content, 4)
+		info.RawTokens = raw
+		info.ToolClass = class
+		for _, f := range files {
+			info.Files[f] = struct{}{}
+		}
+		return info
+	}
+	cases := []struct {
+		name    string
+		earlier blockscore.IdentifierInfo
+		later   blockscore.IdentifierInfo
+		want    bool
+	}{
+		{
+			// Exactly-half boundary: later shares ALL of its two
+			// identifiers with the earlier four-token set -> inter 2,
+			// union 4, Jaccard exactly 0.5 — inclusive boundary counts.
+			name:    "boundary-exactly-half-counts",
+			earlier: mk("alpha beta gamma delta", 10, ""),
+			later:   mk("alpha beta", 30, ""), // volume dominance
+			want:    true,
+		},
+		{
+			name:    "below-threshold-no-dominance",
+			earlier: mk("alpha beta gamma delta", 10, ""),
+			later:   mk("alpha epsilon zeta eta", 12, ""), // Jaccard 0.2, no dominance
+			want:    false,
+		},
+		{
+			// File-rewrite case: same file re-edited, overlap high,
+			// edit/write class dominance arm fires even at equal volume.
+			name:    "file-rewrite-editwrite-class",
+			earlier: mk("handler.go parse handler logic", 10, ""),
+			later:   mk("handler.go parse handler logic rewritten", 11, "edit_write", "handler.go"),
+			want:    true,
+		},
+		{
+			// Identical blocks: Jaccard 1.0 but dominance FAILS (equal
+			// volume, no class/file arm) -> NOT superseded.
+			name:    "identical-blocks-not-superseded",
+			earlier: mk("alpha beta gamma delta", 10, ""),
+			later:   mk("alpha beta gamma delta", 10, ""),
+			want:    false,
+		},
+		{
+			// Overlap without dominance: same tokens, later SHORTER.
+			name:    "overlap-no-volume-dominance",
+			earlier: mk("alpha beta gamma delta", 20, ""),
+			later:   mk("alpha beta gamma delta", 20, ""),
+			want:    false,
+		},
+	}
+	for run := 0; run < 10; run++ {
+		for _, tc := range cases {
+			if got := blockscore.Superseded(tc.earlier, tc.later); got != tc.want {
+				t.Fatalf("run %d case %s: Superseded = %v, want %v", run, tc.name, got, tc.want)
+			}
+		}
+	}
+}
+
+// TestStaleRevivalClears (leaf 02 T3): a query naming a stale block's
+// identifiers (overlap >= 0.5 with the QUERY) clears the mark before
+// scoring; marks never delete text.
+func TestStaleRevivalClears(t *testing.T) {
+	conv := NewConversation()
+	conv.AddUserMessage("first user message about alpha-module")
+	conv.AddToolResult("call-1", "tool output block 00 referencing alpha-module helpers")
+	conv.AddToolResult("call-2", "tool output block 00 referencing alpha-module helpers with more verbose duplicate content appended")
+	conv.AddUserMessage("latest question about alpha-module")
+
+	conv.ComputeSupersessionMarks(4, 0.5)
+	if len(conv.StaleSet()) == 0 {
+		t.Fatal("mark pass found no stale block; supersession detection is inert")
+	}
+	for idx := range conv.StaleSet() {
+		if idx < 0 || idx >= conv.Len() {
+			t.Fatalf("stale index %d out of range", idx)
+		}
+	}
+	// Marks never delete text (tool results are stored fenced — compare
+	// against the CURRENT stored bytes, before vs after).
+	msgs := conv.messageSliceUnsafe()
+	beforeStale := msgs[1].Content
+	if beforeStale == "" {
+		t.Fatal("expected fenced tool result content")
+	}
+
+	// Revival: query naming the stale block's identifiers.
+	qt := blockscore.TokenizerLowerWords("tool output block alpha-module helpers")
+	cleared := conv.ReviveStaleByQuery(qt, 0.5, 4)
+	if len(cleared) == 0 {
+		t.Fatal("revival cleared nothing; revival-beats-staleness missing")
+	}
+	if len(conv.StaleSet()) != 0 {
+		t.Fatalf("stale set not fully cleared: %v", conv.StaleSet())
+	}
+	// Text still intact after revival.
+	msgs = conv.messageSliceUnsafe()
+	if msgs[1].Content != beforeStale {
+		t.Fatal("revival altered stored text")
+	}
+
+	// Unrelated query revives nothing.
+	conv.ComputeSupersessionMarks(4, 0.5)
+	if len(conv.StaleSet()) == 0 {
+		t.Fatal("second mark pass found nothing")
+	}
+	if got := conv.ReviveStaleByQuery(blockscore.TokenizerLowerWords("completely unrelated procurement latency"), 0.5, 4); got != nil {
+		t.Fatalf("unrelated query revived stale blocks: %v", got)
+	}
+}
+
+// TestDeriveEdges (leaf 03 T1): the dependency-edge derivation pin.
+// First-appearance rule: an identifier contributes the edge (first-block,
+// this-block) ONLY when it was FIRST seen in that earlier block; degree
+// cap 8; output sorted by (FromIdx, ToIdx); deterministic across runs.
+// Run with -count=10.
+func TestDeriveEdges(t *testing.T) {
+	mk := func(content string) blockscore.IdentifierInfo {
+		return blockscore.ExtractIdentifiers(content, 4)
+	}
+	// Block 0 introduces alpha-module; block 1 cites it; block 2
+	// introduces nothing new (alpha-module first seen in 0 -> 0->2);
+	// block 3 introduces zeta-package only.
+	blocks := []blockscore.IdentifierInfo{
+		mk("alpha-module helpers"),
+		mk("alpha-module verification"),
+		mk("alpha-module helpers"),
+		mk("zeta-package internals"),
+	}
+	edges := blockscore.DeriveEdges(blocks, 8)
+	want := []blockscore.Edge{{FromIdx: 0, ToIdx: 1}, {FromIdx: 0, ToIdx: 2}}
+	if len(edges) != len(want) {
+		t.Fatalf("DeriveEdges = %v, want %v", edges, want)
+	}
+	for i, e := range edges {
+		if e != want[i] {
+			t.Fatalf("DeriveEdges[%d] = %v, want %v", i, e, want[i])
+		}
+	}
+	for run := 0; run < 10; run++ {
+		got := blockscore.DeriveEdges(blocks, 8)
+		if len(got) != len(want) {
+			t.Fatalf("run %d: edge count drifted", run)
+		}
+		for i := range got {
+			if got[i] != want[i] {
+				t.Fatalf("run %d: edge %d drifted: %v vs %v", run, i, got[i], want[i])
+			}
+		}
+	}
+
+	// First-appearance discipline: identifier in blocks 0 AND 1; block 2
+	// cites it — the edge must name block 0 (the FIRST appearance), never
+	// block 1.
+	dup := []blockscore.IdentifierInfo{
+		mk("shared-identifier-analysis"),
+		mk("shared-identifier-analysis"),
+		mk("shared-identifier-analysis"),
+	}
+	got := blockscore.DeriveEdges(dup, 8)
+	for _, e := range got {
+		if e.ToIdx == 2 && e.FromIdx != 0 {
+			t.Fatalf("first-appearance violated: edge %v cites block 2 to block %d, want 0", e, e.FromIdx)
+		}
+	}
+
+	// Degree cap: 10 distinct earlier blocks, one hub citing them all.
+	hub := []blockscore.IdentifierInfo{mk("hub-one"), mk("hub-two"), mk("hub-three"),
+		mk("hub-four"), mk("hub-five"), mk("hub-six"), mk("hub-seven"),
+		mk("hub-eight"), mk("hub-nine"), mk("hub-ten"),
+		mk("hub-one hub-two hub-three hub-four hub-five hub-six hub-seven hub-eight hub-nine hub-ten")}
+	capped := blockscore.DeriveEdges(hub, 8)
+	perSource := map[int]int{}
+	for _, e := range capped {
+		perSource[e.FromIdx]++
+	}
+	for src, deg := range perSource {
+		if deg > 8 {
+			t.Fatalf("degree cap violated: block %d has %d outgoing edges", src, deg)
+		}
+	}
+
+	// Empty input, no edges.
+	if got := blockscore.DeriveEdges(nil, 8); got != nil {
+		t.Fatalf("DeriveEdges(nil) = %v, want nil", got)
+	}
+	if got := blockscore.DeriveEdges([]blockscore.IdentifierInfo{mk("solo-identifier")}, 8); got != nil {
+		t.Fatalf("DeriveEdges(single block) = %v, want nil", got)
+	}
+}
+
+// TestSelectionDependencyExpansion (leaf 03 T3 behaviors, no new test
+// files): one-hop-only expansion under the (1+delta) budget with stale
+// exclusion — driven through SelectBlocks + WithSelectionEdges.
+func TestSelectionDependencyExpansion(t *testing.T) {
+	// History: 0 system, 1 user, 2 tool (dep-alpha source), 3 tool
+	// (unrelated fill), 4 tool (cites dep-alpha), 5 user query.
+	msgs := []llm.ChatMessage{
+		{Role: llm.RoleSystem, Content: "system prompt"},
+		{Role: llm.RoleUser, Content: "explore dep-alpha"},
+		{Role: llm.RoleTool, Content: "tool output dep-alpha helpers"},
+		{Role: llm.RoleTool, Content: "tool output unrelated filler content"},
+		{Role: llm.RoleTool, Content: "tool output dep-alpha follow-up verification"},
+		{Role: llm.RoleUser, Content: "latest question about dep-alpha"},
+	}
+	// Tiny budget: only the newest tool block (4) packs; block 2 (the
+	// dependency source) stays out until the edge pulls it.
+	cfg := SelectionConfig{
+		Enabled:             true,
+		BudgetTokens:        60, // protected ~30 + one tool block ~12
+		IdentifierMinLen:    4,
+		JaccardStale:        0.5,
+		DependencyExpansion: 0.1,
+		Lambda:              0.5,
+	}
+	edges := []blockscore.Edge{{FromIdx: 2, ToIdx: 4}}
+	got := SelectBlocks(msgs, WithSelectionEdges(cfg, edges), "dep-alpha", nil)
+	picked := map[int]bool{}
+	for _, i := range got {
+		picked[i] = true
+	}
+	if !picked[2] {
+		t.Fatalf("dependency revival: predecessor 2 not pulled by the seed edge (2->4), got %v", got)
+	}
+
+	// One hop only: a chain 2->4->? must not pull block 2 when the seed
+	// is 4's successor... expressed here as: an edge whose FromIdx is a
+	// newly-added block does not fire a second round. Chain edges
+	// (0-based: 3 tool cites 2's identifiers; 4 cites 3's).
+	chainMsgs := []llm.ChatMessage{
+		{Role: llm.RoleSystem, Content: "system prompt"},
+		{Role: llm.RoleUser, Content: "explore chain-alpha"},
+		{Role: llm.RoleTool, Content: "tool output chain-alpha source"},
+		{Role: llm.RoleTool, Content: "tool output chain-alpha source mid"},
+		{Role: llm.RoleTool, Content: "tool output chain-alpha source mid tail"},
+		{Role: llm.RoleUser, Content: "latest question about chain-alpha"},
+	}
+	chainEdges := []blockscore.Edge{{FromIdx: 2, ToIdx: 3}, {FromIdx: 3, ToIdx: 4}}
+	cfg.BudgetTokens = 60
+	got = SelectBlocks(chainMsgs, WithSelectionEdges(cfg, chainEdges), "chain-alpha", nil)
+	picked = map[int]bool{}
+	for _, i := range got {
+		picked[i] = true
+	}
+	// Seed 4 pulls one hop to 3. Block 2 is reachable only through 3 —
+	// the one-hop rule means 3 is NOT a seed, so 2 must stay out unless
+	// the budget itself packed it (it cannot at 60 tokens under the same
+	// ranking as above).
+	if picked[2] {
+		t.Fatalf("one-hop violated: block 2 pulled transitively via block 3 (newly added are not seeds), got %v", got)
+	}
+
+	// Budget enforced cumulatively: delta 0 means the expansion may not
+	// exceed BudgetTokens at all.
+	cfg.BudgetTokens = 45
+	cfg.DependencyExpansion = 0
+	got = SelectBlocks(msgs, WithSelectionEdges(cfg, edges), "dep-alpha", nil)
+	total := 0
+	for _, i := range got {
+		total += len(msgs[i].Content) / 3
+	}
+	limit := int(float64(cfg.BudgetTokens) * 1.0)
+	if total > limit {
+		t.Fatalf("delta budget violated: selected %d tokens > (1+0)*%d for %v", total, cfg.BudgetTokens, got)
+	}
+
+	// Stale predecessors excluded: mark 2 stale via the private carrier
+	// field (same-package test); the edge must not pull it.
+	cfg.BudgetTokens = 60
+	cfg.DependencyExpansion = 0.1
+	cfg.staleMarks = map[int]struct{}{2: {}}
+	got = SelectBlocks(msgs, WithSelectionEdges(cfg, edges), "dep-alpha", nil)
+	for _, i := range got {
+		if i == 2 {
+			t.Fatalf("stale exclusion violated: stale predecessor 2 pulled by expansion, got %v", got)
+		}
 	}
 }

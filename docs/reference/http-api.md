@@ -519,7 +519,7 @@ Response: `{"status": "started"}`
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/api/v1/metrics/live` | Live metrics snapshot |
+| GET | `/api/v1/metrics/live` | Live metrics snapshot; with `?session=<id>` the response gains a per-session `cache` block `{cached_tokens, uncached_tokens, output_tokens, calls, hit_ratio}` (omitted without the param; `{}` when no metrics store) |
 | GET | `/api/v1/metrics/historical` | Historical metrics (query params: `from`, `to`, `resolution`) |
 | GET | `/api/v1/metrics/stream` | WebSocket/SSE metrics stream |
 | GET | `/api/v1/metrics/rate-limits` | Rate limit summary |

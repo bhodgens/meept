@@ -190,3 +190,115 @@ func TestLiveMetrics_FallsBackToMetricsDB(t *testing.T) {
 		t.Errorf("models[0].id = %v, want p-ro/m9", got)
 	}
 }
+
+// TestLiveMetrics_SessionCacheBlock verifies ?session=<id> renders the C1
+// cache block from the metrics store, with exact key/type shape.
+func TestLiveMetrics_SessionCacheBlock(t *testing.T) {
+	store := newUsageStore(t)
+	if _, err := store.DB().Exec(`UPDATE llm_calls SET tokens_cached = 150, session_id = 'sess-cache'`); err != nil {
+		t.Fatalf("seed cache rows: %v", err)
+	}
+	s := NewServer(ServerConfig{}, nil, nil, store, nil, nil)
+	mux := http.NewServeMux()
+	s.setupRESTRoutes(mux)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/metrics/live?session=sess-cache", http.NoBody)
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body: %s", w.Code, w.Body.String())
+	}
+	var body map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	cache, ok := body["cache"].(map[string]any)
+	if !ok {
+		t.Fatalf("cache = %v (%T), want object", body["cache"], body["cache"])
+	}
+	// 2 calls, sent 300 / cached 300 -> uncached 0, hit_ratio 1.0.
+	want := map[string]any{
+		"cached_tokens":   float64(300),
+		"uncached_tokens": float64(0),
+		"output_tokens":   float64(30),
+		"calls":           float64(2),
+		"hit_ratio":       float64(1),
+	}
+	for k, v := range want {
+		if cache[k] != v {
+			t.Errorf("cache[%q] = %v, want %v", k, cache[k], v)
+		}
+	}
+	if len(cache) != len(want) {
+		t.Errorf("cache has %d keys, want %d: %v", len(cache), len(want), cache)
+	}
+}
+
+// TestLiveMetrics_SessionCacheOmittedWithoutParam verifies the ?session=
+// contract: absent param -> no "cache" key at all.
+func TestLiveMetrics_SessionCacheOmittedWithoutParam(t *testing.T) {
+	store := newUsageStore(t)
+	s := NewServer(ServerConfig{}, nil, nil, store, nil, nil)
+	mux := http.NewServeMux()
+	s.setupRESTRoutes(mux)
+
+	body := doLiveMetrics(t, s, mux)
+	if _, ok := body["cache"]; ok {
+		t.Errorf("cache present without session param: %v", body["cache"])
+	}
+}
+
+// TestLiveMetrics_SessionCacheEmptyOnUnknownSession verifies the omit rule:
+// a session with no llm_calls rows (ok=false) degrades to an empty object.
+func TestLiveMetrics_SessionCacheEmptyOnUnknownSession(t *testing.T) {
+	store := newUsageStore(t)
+	s := NewServer(ServerConfig{}, nil, nil, store, nil, nil)
+	mux := http.NewServeMux()
+	s.setupRESTRoutes(mux)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/metrics/live?session=sess-none", http.NoBody)
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", w.Code)
+	}
+	var body map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	cache, ok := body["cache"].(map[string]any)
+	if !ok {
+		t.Fatalf("cache = %v (%T), want object", body["cache"], body["cache"])
+	}
+	if len(cache) != 0 {
+		t.Errorf("cache = %v, want empty object for unknown session", cache)
+	}
+}
+
+// TestLiveMetrics_SessionCacheEmptyWhenStoreNil verifies the nil-store rule:
+// no metrics store reachable -> "cache" is {} (never an error, never null).
+func TestLiveMetrics_SessionCacheEmptyWhenStoreNil(t *testing.T) {
+	t.Setenv("MEEPT_HOME", t.TempDir()) // no metrics.db here
+	svc := &mockMetricsService{liveMetrics: &metrics.LiveMetricsSnapshot{Timestamp: time.Now()}}
+	s := NewServer(ServerConfig{}, nil, nil, svc, nil, nil)
+	mux := http.NewServeMux()
+	s.setupRESTRoutes(mux)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/metrics/live?session=sess-x", http.NoBody)
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", w.Code)
+	}
+	var body map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	cache, ok := body["cache"].(map[string]any)
+	if !ok {
+		t.Fatalf("cache = %v (%T), want object", body["cache"], body["cache"])
+	}
+	if len(cache) != 0 {
+		t.Errorf("cache = %v, want empty object with no metrics store", cache)
+	}
+}

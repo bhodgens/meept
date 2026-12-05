@@ -266,6 +266,34 @@ func (r *ReadOnlyStore) AgentUsageSince(ctx context.Context, since time.Time) ([
 	return QueryAgentUsage(ctx, r.db, since)
 }
 
+// SessionCacheStats answers the C1 per-session cache block over the same
+// read-only llm_calls query the live *Store uses (context-engineering
+// leaf 01-02: the HTTP fallback handle must serve the ?session= cache
+// block, not just the wired store).
+func (r *ReadOnlyStore) SessionCacheStats(sessionID string) (CacheStats, bool) {
+	if r == nil || r.db == nil || sessionID == "" {
+		return CacheStats{}, false
+	}
+	var stats CacheStats
+	err := r.db.Get(&stats, `SELECT
+			COALESCE(SUM(tokens_cached), 0) AS cached_tokens,
+			COALESCE(SUM(tokens_sent), 0) - COALESCE(SUM(tokens_cached), 0) AS uncached_tokens,
+			COALESCE(SUM(tokens_received), 0) AS output_tokens,
+			COUNT(*) AS calls
+		FROM llm_calls
+		WHERE session_id = ?`, sessionID)
+	if err != nil || stats.Calls == 0 {
+		return CacheStats{}, false
+	}
+	if stats.UncachedTokens < 0 {
+		stats.UncachedTokens = 0
+	}
+	if denom := stats.CachedTokens + stats.UncachedTokens; denom > 0 {
+		stats.HitRatio = float64(stats.CachedTokens) / float64(denom)
+	}
+	return stats, true
+}
+
 // Close releases the underlying connection. Safe on a nil receiver.
 func (r *ReadOnlyStore) Close() error {
 	if r == nil || r.db == nil {

@@ -167,6 +167,8 @@ type Conversation struct {
 	mu           sync.RWMutex
 	messages     []llm.ChatMessage
 	messageTypes []MessageClassification // Parallel array tracking semantic type of each message
+	staleMu      sync.RWMutex            // guards staleSet (supersession marks, conversation_marks.go)
+	staleSet     map[int]struct{}        // stale message indices (in-memory, advisory)
 	systemPrompt string
 	maxMessages  int
 	contextLimit int
@@ -194,7 +196,12 @@ type Conversation struct {
 
 	// Anchor messages are exempt from truncation (validation instructions, escalation triggers)
 	anchorMessages map[string]bool // message content hash -> isAnchor
-
+	// prefixBlocks (C5, branch 04-progressive): the ordered append-only
+	// summary blocks rendered [system, blocks..., tail] by every
+	// message-list producer. Lives OUTSIDE c.messages so no truncation,
+	// scoring, masking, or budget path can drop a block; see
+	// prefix_blocks.go.
+	prefixBlocks []llm.ChatMessage
 	// active tracks in-flight RunOnce calls. When > 0 the conversation is
 	// protected from LRU eviction by the ConversationStore.
 	active atomic.Int32
@@ -551,6 +558,10 @@ func (c *Conversation) LastUserMessage() string {
 
 // buildMessageList constructs the message list with system prompt.
 // Must be called with at least a read lock held.
+//
+// C5 render order: [system, prefixBlocks..., tail]. Prefix blocks render
+// after the system prompt, before the windowed conversation tail, and are
+// never truncated or dropped by any budget mechanism.
 func (c *Conversation) buildMessageList() []llm.ChatMessage {
 	var result []llm.ChatMessage
 
@@ -561,6 +572,9 @@ func (c *Conversation) buildMessageList() []llm.ChatMessage {
 			Content: c.systemPrompt,
 		})
 	}
+
+	// Prefix blocks (C5) render immediately after the system prompt.
+	result = c.renderPrefixBlocks(result)
 
 	result = append(result, c.messages...)
 	return result
@@ -932,7 +946,7 @@ func (c *Conversation) GetWindowedMessages(tokenBudget int) []llm.ChatMessage {
 	// Reserve tokens for system prompt
 	availableBudget := tokenBudget - systemTokens
 	if availableBudget <= 0 {
-		// System prompt alone exceeds budget, return just system + anchors + last message
+		// System prompt alone exceeds budget, return just system + blocks + anchors + last message
 		result := make([]llm.ChatMessage, 0, 4)
 		if c.systemPrompt != "" {
 			result = append(result, llm.ChatMessage{
@@ -940,6 +954,9 @@ func (c *Conversation) GetWindowedMessages(tokenBudget int) []llm.ChatMessage {
 				Content: c.systemPrompt,
 			})
 		}
+		// Prefix blocks (C5) survive even under budget collapse: they are
+		// pre-budgeted by the progressive lane and never dropped here.
+		result = c.renderPrefixBlocks(result)
 		// Always include anchor messages
 		for _, msg := range c.messages {
 			if c.isAnchorMessageUnsafe(msg.Content) {
@@ -951,6 +968,11 @@ func (c *Conversation) GetWindowedMessages(tokenBudget int) []llm.ChatMessage {
 		}
 		return result
 	}
+
+	// C5 budget reservation: prefix blocks are RESERVED before any tail
+	// selection. Blocks are pre-budgeted by the progressive lane, so under
+	// budget pressure the WINDOWED TAIL shrinks — a block is never dropped.
+	availableBudget -= c.prefixBlocksTokens(charsPerToken)
 
 	// Find the original user message (first user message after any system messages)
 	var originalUserIdx = -1
@@ -984,6 +1006,11 @@ func (c *Conversation) GetWindowedMessages(tokenBudget int) []llm.ChatMessage {
 			Content: c.systemPrompt,
 		})
 	}
+
+	// Prefix blocks (C5) render after the system prompt, before the tail.
+	// Their token cost was already reserved above; they are emitted
+	// unconditionally.
+	result = c.renderPrefixBlocks(result)
 
 	// If we have an original user message, always include it
 	if originalUserIdx >= 0 {

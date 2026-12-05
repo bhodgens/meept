@@ -408,11 +408,28 @@ type Components struct {
 	// down.
 	WorkingProducer *bus.Subscriber
 
+	// ProgressiveProducer is the turn-terminal subscriber feeding the
+	// background progressive summarizer (context-engineering C6). Nil
+	// unless the lane is enabled ([compaction.progressive].enabled) AND
+	// the compactor constructed (enabled config + chatter + store);
+	// unsubscribed in stopComponents before the session store tears down.
+	ProgressiveProducer *bus.Subscriber
+
 	// workingStore is the ring store WireContextAssembler built (nil
 	// unless the assembler is enabled and construction succeeded). The
 	// producer wiring reads it at CALL time - WireContextAssembler runs
-	// before WireWorkingProducer in NewComponents.
+	// before WireWorkingProducer in NewComponents (line ~2370 vs ~3928).
 	workingStore *working.Store
+
+	// assemblerConfig + assemblerWindow carry the leaf-05-04 ring
+	// derivation inputs (C7) from WireContextAssembler to
+	// assemblerWorkConfigValue (the tierpolicy engine build site, which
+	// runs after the wiring in NewComponents). assemblerWindow resolves
+	// through the loop's window-discovery precedence at wiring time
+	// (ModelContextLimit override > served model ContextLimit > firewall
+	// model limit; 0 = unresolved -> flat default ring).
+	assemblerConfig config.ContextAssemblerConfig
+	assemblerWindow int
 
 	// A3-5: the standalone working-tier eviction drain for the
 	// tiers-disabled branch. workingTierFlushSetup is armed at wiring
@@ -1444,6 +1461,17 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 			IdleRelease:     sa.IdleRelease,
 			TeardownTimeout: sa.TeardownTimeout,
 		})
+		// AKV payload client (context-engineering 06-03, C10): map
+		// [llm.akv] onto the client-level setter (SetSessionAffinityConfig
+		// pattern). Zero value = disabled — the drop/reposition fields are
+		// never constructed; capability is probed per (host, session) when
+		// enabled.
+		c.LLMClient.SetAKVConfig(llm.AKVConfig{
+			Enabled:         cfg.LLM.AKV.Enabled,
+			K:               cfg.LLM.AKV.K,
+			RepositionStart: cfg.LLM.AKV.RepositionStart,
+			RepositionEvery: cfg.LLM.AKV.RepositionEvery,
+		})
 		if fp.Pacing.Enabled {
 			llmMetricsStore, mErr := llm.NewMetricsStoreForPacing(filepath.Join(cfg.Daemon.DataDir, "llm_metrics.db"))
 			if mErr != nil {
@@ -2054,6 +2082,15 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 				IdleRelease:     cfg.LLM.SessionAffinity.IdleRelease,
 				TeardownTimeout: cfg.LLM.SessionAffinity.TeardownTimeout,
 			})
+			// AKV payload client (context-engineering 06-03, C10): the PM
+			// propagates [llm.akv] onto every OpenAI-compatible chatter
+			// (existing and future), mirroring the affinity propagation.
+			pm.SetAKVConfig(llm.AKVConfig{
+				Enabled:         cfg.LLM.AKV.Enabled,
+				K:               cfg.LLM.AKV.K,
+				RepositionStart: cfg.LLM.AKV.RepositionStart,
+				RepositionEvery: cfg.LLM.AKV.RepositionEvery,
+			})
 			// Session-endpoint preference (session-affinity tree leaf 04,
 			// master Contract 4): the resolver owns the sticky map; the PM
 			// reports successful serves through the single reporting seam.
@@ -2527,6 +2564,23 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 	// construction-time; the later SetCompactionConfig call only updates
 	// the loop config, not the already-built firewall).
 	agentOpts = append(agentOpts, agent.WithCompactionConfig(cfg.Compaction))
+	// Append-only turn prompt (20261202-context-engineering C3): plain
+	// config copy via WithAgentConfig merge — per-session clones inherit
+	// it through WithAgentConfig in ConfigSnapshot.
+	agentOpts = append(agentOpts, agent.WithAppendOnlyPromptConfig(cfg.Agent.AppendOnlyPrompt))
+	// Scored membership selection (20261202-context-engineering C8,
+	// leaves 05-01+05-02): construction-time wiring; the
+	// SetSelectionConfig call below catches post-construction config
+	// reloads.
+	agentOpts = append(agentOpts, agent.WithSelectionConfig(cfg.Agent.Selection))
+	// Tool digest-at-entry (20261202-context-engineering leaf 03-03):
+	// construction-time wiring; the SetToolDigestConfig call below catches
+	// post-construction config reloads.
+	agentOpts = append(agentOpts, agent.WithToolDigestConfig(cfg.Agent.ToolDigest))
+	// Break-even observation masking (20261202-context-engineering C4,
+	// leaf 03-02): construction-time wiring; the SetPromptMaskingConfig
+	// call below catches post-construction config reloads.
+	agentOpts = append(agentOpts, agent.WithPromptMaskingConfig(cfg.Agent.PromptMasking))
 	if c.SecurityChecker != nil {
 		agentOpts = append(agentOpts, agent.WithSecurityChecker(c.SecurityChecker))
 	}
@@ -2894,6 +2948,29 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 	c.AgentLoop.SetSchemaModeConfig(cfg.Agent.Tools)
 	applyGBNFConstrainedFromConfig(cfg.Agent.Tools)
 	c.AgentLoop.SetCompactionConfig(cfg.Compaction)
+	// Digest-at-entry + spill recall (20261202-context-engineering leaf
+	// 03-03): [agent.tool_digest] config plus a SpillService handle for the
+	// loop (built here, sharing the daemon's MEEPT_HOME resolution — the
+	// same service the shell tool's spill writer family uses). Opt-in;
+	// flag-off leaves the legacy truncation path untouched.
+	c.AgentLoop.SetToolDigestConfig(cfg.Agent.ToolDigest)
+	c.AgentLoop.SetToolDigestService(llm.NewSpillService(""))
+	// Append-only turn prompt (20261202-context-engineering C3): same
+	// wiring shape as SetCompactionConfig (idempotent merge; the
+	// WithAppendOnlyPromptConfig option above already carried it at
+	// construction — this catches post-construction config reloads).
+	c.AgentLoop.SetAppendOnlyPromptConfig(cfg.Agent.AppendOnlyPrompt)
+	// Scored membership selection (20261202-context-engineering C8):
+	// same wiring shape — the WithSelectionConfig option above already
+	// carried it at construction; this catches post-construction config
+	// reloads. Opt-in; flag-off keeps GetWindowedMessages byte-identical.
+	c.AgentLoop.SetSelectionConfig(cfg.Agent.Selection)
+	// Break-even observation masking (20261202-context-engineering C4,
+	// leaf 03-02): same wiring shape — the WithPromptMaskingConfig option
+	// above already carried it at construction; this catches
+	// post-construction config reloads. Opt-in; flag-off keeps the pass
+	// inert (Decide is never called).
+	c.AgentLoop.SetPromptMaskingConfig(cfg.Agent.PromptMasking)
 
 	// Wire shadow hot-swap callback so that successful adapter activations
 	// propagate the baked model ref into the agent loop's modelOverride.
@@ -3845,7 +3922,7 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 	if pq, ok := c.Queue.(*queue.PersistentQueue); ok || c.Queue == nil {
 		eng, wired, engErr := BuildTierPolicyEngine(
 			NewTiersConfigAdapter(cfg.Memory.Tiers),
-			assemblerWorkConfigValue(),
+			assemblerWorkConfigValue(c),
 			c.MemoryManager,
 			pq,
 			logger.With("component", "tierpolicy"),
@@ -3910,6 +3987,83 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 	// and after the session store exists. Nil store -> nil subscriber
 	// (the ring is simply absent, exactly the pre-leaf posture).
 	c.WorkingProducer = WireWorkingProducer(msgBus, c.SessionStore, c.workingStore, logger)
+
+	// Background progressive summarizer (context-engineering C6): the
+	// turn.terminal subscriber feeding llm.ProgressiveCompactor. Opt-in:
+	// with the flag off (default) the compactor constructs nil and this
+	// wires nothing — byte-identical pre-lane behavior. The summarizer
+	// takes the loop's chatter (the same Chatter the compactor loop builds
+	// at loop.go — normal routing/quota/slot rules, no bypass lane).
+	if cfg.Compaction.Progressive.Enabled && c.LLMProvider != nil {
+		pc := llm.NewProgressiveCompactor(
+			llm.ProgressiveConfig{
+				Enabled:             true,
+				TauSoft:             cfg.Compaction.Progressive.TauSoft,
+				TauHard:             cfg.Compaction.Progressive.TauHard,
+				SummaryCapTokens:    cfg.Compaction.Progressive.SummaryCapTokens,
+				TailBudgetTokens:    cfg.Compaction.Progressive.TailBudgetTokens,
+				PrefixSoftCapTokens: cfg.Compaction.Progressive.PrefixSoftCapTokens,
+				MaxInflight:         cfg.Compaction.Progressive.MaxInflight,
+			},
+			progressiveSegmentStore{store: c.SessionStore},
+			c.LLMProvider,
+			logger,
+		)
+		c.ProgressiveProducer = WireProgressiveCompactor(msgBus, c.SessionStore, pc, logger)
+		// KV rewind (context-engineering 06-01, C9): each completed block
+		// erases the session's llama-tier slot and rewarms the NEW prefix
+		// through the warm lane. Opt-in ([llm.kv_rewind].enabled, default
+		// false): the disabled path makes ZERO HTTP calls. Best-effort by
+		// contract — a rewind failure never fails the publish path. The
+		// hook resolves the session's sticky endpoint (llama-tier) via the
+		// resolver snapshot; a session with no endpoint (or a cloud one)
+		// rewinds nothing.
+		if cfg.LLM.KVRewind.Enabled && c.ContainerManager != nil {
+			c.ContainerManager.SetKVRewindConfig(&llm.KVRewindConfig{
+				Enabled:   cfg.LLM.KVRewind.Enabled,
+				VerifyVia: cfg.LLM.KVRewind.VerifyVia,
+			})
+			resolver := c.LLMResolver
+			c.ContainerManager.SetOnRewind(func(endpointKey string, err error) {
+				if err != nil {
+					logger.Warn("kv_rewind: failed", "endpoint_key", endpointKey, "error", err)
+					return
+				}
+				logger.Info("kv_rewind: slot erased + prefix rewarm planted",
+					"endpoint_key", endpointKey, "verify_via", cfg.LLM.KVRewind.VerifyVia)
+			})
+			pc.SetRewindSink(func(sessionID string, prefix []llm.ChatMessage) {
+				// Resolve the session's endpoint from the resolver's sticky
+				// snapshot (read-only — never perturbs rotation state).
+				if resolver == nil {
+					return
+				}
+				endpoints := resolver.SessionEndpoints()
+				endpointKey := endpoints[sessionID]
+				if endpointKey == "" {
+					return
+				}
+				if rErr := c.ContainerManager.RewindAndWarm(context.Background(), endpointKey, prefix); rErr != nil {
+					logger.Warn("kv rewind failed on block publish", "endpoint_key", endpointKey, "error", rErr)
+				}
+			})
+		}
+		// Firewall demotion (context-engineering 04-03 T4): every loop
+		// carrying the lane demotes its utilization-driven inline Compact
+		// trigger — the progressive lane owns the compaction decision.
+		// Covers the template loop AND every registered agent loop
+		// (per-session clones build their own firewall in NewAgentLoop).
+		if c.AgentLoop != nil {
+			c.AgentLoop.SetProgressiveCompactor(pc)
+		}
+		if c.AgentLoopManager != nil {
+			for _, loop := range c.AgentLoopManager.List() {
+				if loop != nil {
+					loop.SetProgressiveCompactor(pc)
+				}
+			}
+		}
+	}
 
 	// Create task registry (before agent registry so task store can be shared)
 	tasksDB := filepath.Join(cfg.Daemon.DataDir, "tasks.db")
@@ -4343,8 +4497,18 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 
 		c.AgentRegistry = agent.NewAgentRegistry(agent.RegistryConfig{
 			MemvidClient: c.MemvidClient,
-			TaskStore:    taskStore,
-			LLMClient:    c.LLMClient,
+			// PromptMasking (context-engineering leaf 03-02): task-scoped
+			// loops (GetForTask/createLoop) must carry the masking config —
+			// the template-loop-only wiring leaves them inert.
+			PromptMasking: cfg.Agent.PromptMasking,
+			// ToolDigest (context-engineering leaf 03-03): task-scoped
+			// loops must carry the digest-at-entry config AND a SpillService
+			// handle — same shared service the template loop uses (below),
+			// else the digest hook stays inert on every dispatched turn.
+			ToolDigest:      cfg.Agent.ToolDigest,
+			ToolDigestSpill: llm.NewSpillService(""),
+			TaskStore:       taskStore,
+			LLMClient:       c.LLMClient,
 			// Late discovery (leaf 03-agent-recall-wiring): definitions
 			// seeded into the discovery tiers after boot join at first
 			// dispatch. Daemon-only opt-in — test registries never rescan.
@@ -8210,6 +8374,18 @@ func (c *Components) stopComponents(ctx context.Context) error {
 		}
 		c.WorkingProducer = nil
 		c.Logger.Info("working-tier producer unsubscribed")
+	}
+
+	// Unsubscribe the progressive summarizer subscriber (C6) with the same
+	// posture as the working producer: before the session store closes, so
+	// a terminal event mid-shutdown cannot race the store; in-flight
+	// background jobs are best-effort and die with the process.
+	if c.ProgressiveProducer != nil {
+		if c.msgBus != nil {
+			c.msgBus.Unsubscribe(c.ProgressiveProducer)
+		}
+		c.ProgressiveProducer = nil
+		c.Logger.Info("progressive summarizer producer unsubscribed")
 	}
 
 	if c.SessionStore != nil {

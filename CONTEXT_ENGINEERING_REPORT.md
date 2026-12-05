@@ -389,3 +389,26 @@ revisit conditions per the standing convention.
 - CompactionBench's benchmark itself has sample-size criticism
   (8 release transitions, 4 repos); treat APEC's accuracy delta as
   direction, not magnitude.
+
+## 7. Implementation map: M0-M7 -> tree branch -> landed surface
+
+Appended by leaf 07-01 (guardrails + docs rollup). Every methodology
+section above now has a landed tree branch; this table is the
+report-to-tree map. Plan tree:
+`docs/plans/20261202-context-engineering/` (master.md + branches).
+
+| Methodology | Tree branch | Landed surface | Doc section |
+|-------------|-------------|----------------|-------------|
+| M0. Cache instrumentation | 01-instrumentation (00T + 01-01, 01-02) | `cached_tokens` / `cache_creation_tokens` / ttft parse + `llm_calls` ledger; per-session cache-hit-rate block on `/metrics/live`; break detector inputs; hermetic e2e suite (F1/F2) | `docs/workflows/metrics.md` |
+| M1. Append-only turn prompt | 02-append-only (02-01..02-03) | `agent.append_only_prompt` - turn snapshot freeze, frozen firewall bypass, once-per-turn lane discipline (transform/PII/vision/few-shot) | `docs/workflows/context-firewall.md` (append-only + render-lane table) |
+| M2. Break-even observation masking | 03-digest-masking (03-01, 03-02) | `agent.prompt_masking` - pure break-even policy (`llm.Decide`) + loop resend-view masking pass, per-model `cache_price_ratio` override | `docs/workflows/context-firewall.md` (break-even masking) |
+| M3. Progressive compaction (APEC) | 04-progressive (04-01..04-04) | `compaction.progressive` - prefix blocks + renderer, background summarizer lane, tau_soft/tau_hard trigger + epoch rollover + sync fallback, tree persistence + restore rehydration | `docs/workflows/context-firewall.md` (progressive section) |
+| M4. Selection-based assembly (ReCAP tier 1) | 05-selection (05-01..05-04) | `agent.selection` - protected set + IDF scoring, supersession marks, dependency edges + one-hop revival, working-ring capacity + sketches | `docs/workflows/context-firewall.md` (selection section), `docs/workflows/memory.md` (ring capacity) |
+| M5. Digest-at-the-source | 03-digest-masking (03-03) | `agent.tool_digest` - deterministic digest at entry + spill recall pointer | `docs/workflows/context-firewall.md` (source digests) |
+| M6. Local-tier KV work | 06-kv-tier (06-01..06-03) | `llm.kv_rewind` slot erase + re-Warm; `obsdrop` contract-only profile (models.json5); `llm.akv` payload client (AKV-patched SGLang required) | `docs/workflows/session-affinity.md` (KV rewind / ObsDrop / AKV), `docs/reference/models.md` (obsdrop schema) |
+| M7. Behavioral guardrails | 07-guardrails-docs (07-01) | memory-budget pin (MaxMemoryContextTokens 2000 tripwire, GREEN); context-economics subsection in the prompt-assembly docs; stale-doc fixes (agent-loop-tools.md token budget, session_service.go compaction comment) | `docs/workflows/context-firewall.md` (context economics), `docs/reference/agent-loop-tools.md` (token budget management) |
+| Deferred: 0.6B attention-proxy replay | 08-attention-proxy | filed for later (importance seam reserved in selection scoring) | - |
+| Deferred: AKV-style drop/reposition client | 06-kv-tier leaf 06-03 | landed as the opt-in `llm.akv` client (capability-probed) | `docs/workflows/session-affinity.md` |
+
+Branch status at append time: 01-06 COMPLETE per the master.md
+completion tracking table; branch 07 is this leaf.
