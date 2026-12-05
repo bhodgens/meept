@@ -461,7 +461,6 @@ Real-time message injection into active agent conversations without restarting t
 **Key features:**
 - Generation counters prevent stale queue operations from previous conversations
 - SQLite persistence for follow-up messages survives platform restarts
-- Write-behind buffering with configurable flush delay
 - Single-message drain for steering (processes one message at a time)
 - Agent lifecycle events for queue registration/unregistration
 
@@ -477,7 +476,6 @@ Real-time message injection into active agent conversations without restarting t
       max_steering: 1,
       max_followup: 20,
       persist_followup: true,
-      flush_delay_ms: 500,
     }
   }
 }

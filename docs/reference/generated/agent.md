@@ -12001,6 +12001,14 @@ Intent represents the classified intent of a user message.
 	    // ResumeAfterClarification can re-analyze the user's actual request
 	    // instead of the first-100-chars Summary. Empty for all other intents.
 	    OriginalInput string `json:"original_input,omitempty"`
+	    // TurnID is the originating chat.submit turn id (issue #172). Resume
+	    // seams (planApproveResumer) that mint a task LONG after the RPC turn
+	    // acked "parked" carry it so createTask stamps the task row and
+	    // WaitTurnTask registers the task→turn registry edge — the
+	    // task_terminal_relay then re-broadcasts the terminal under the
+	    // ORIGINAL turn id instead of a fresh one no awaiter matches. Empty on
+	    // ordinary classification lanes (the handler owns turn identity there).
+	    TurnID string `json:"turn_id,omitempty"`
 	    // TrueAnalysis holds the IntentGate-style pre-classification analysis if available.
 	    TrueAnalysis *TrueIntentAnalysis `json:"true_analysis,omitempty"`
 	    // ApprovalRequested mirrors TrueAnalysis.ApprovalRequested (master
@@ -20990,7 +20998,17 @@ Schema note \(Q2 ratified 2026\-11\-16, see docs/plans/20261115\-inter\-agent\-c
 	    State      AgentTurnState `json:"state"`
 	    StopReason StopReason     `json:"stop_reason,omitempty"`
 	    Phase      string         `json:"phase,omitempty"`
-	    Timestamp  time.Time      `json:"timestamp"`
+	    // TurnID carries the originating chat.submit turn id on the employee
+	    // goal-loop's running/idle edges (issue #172 turn-stamp gap). A
+	    // sweep-resumed quick-plan task has no live task→turn registry edge —
+	    // the parked turn completed long before the resume minted the task —
+	    // so the terminal relay correlates the task back to the ORIGINAL turn
+	    // through the id this event carries. Empty on chat-dispatch lanes and
+	    // legacy rows; consumers treat it as absent (omitempty). Additive,
+	    // non-frozen-field addition (the struct's frozen comment covers the
+	    // worker lane's identity fields; this key is absent there).
+	    TurnID    string    `json:"turn_id,omitempty"`
+	    Timestamp time.Time `json:"timestamp"`
 	}
 
 <a name="TurnStateEvent.WSClass"></a>

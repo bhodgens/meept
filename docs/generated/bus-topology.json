@@ -29,7 +29,7 @@
     "agent.action": [
       {
         "file": "internal/agent/loop.go",
-        "line": 10968,
+        "line": 11056,
         "payload_keys": [
           "conversation_id",
           "iteration",
@@ -56,7 +56,7 @@
     "agent.iteration.completed": [
       {
         "file": "internal/agent/loop.go",
-        "line": 11205,
+        "line": 11293,
         "payload_keys": [
           "agent_id",
           "conversation_id",
@@ -68,7 +68,7 @@
     "agent.lifecycle.ended": [
       {
         "file": "internal/agent/loop.go",
-        "line": 4526,
+        "line": 4600,
         "payload_keys": [],
         "via_const": true
       }
@@ -76,7 +76,7 @@
     "agent.lifecycle.started": [
       {
         "file": "internal/agent/loop.go",
-        "line": 4395,
+        "line": 4469,
         "payload_keys": [],
         "via_const": true
       }
@@ -112,7 +112,7 @@
       },
       {
         "file": "internal/agent/loop.go",
-        "line": 11033,
+        "line": 11121,
         "payload_keys": [
           "detail",
           "iteration",
@@ -123,7 +123,7 @@
       },
       {
         "file": "internal/agent/loop.go",
-        "line": 11087,
+        "line": 11175,
         "payload_keys": [
           "conversation_id",
           "detail",
@@ -145,7 +145,7 @@
     "agent.queue.followup.added": [
       {
         "file": "internal/agent/queue.go",
-        "line": 322,
+        "line": 323,
         "payload_keys": [],
         "via_helper": true
       }
@@ -153,7 +153,7 @@
     "agent.queue.followup.injected": [
       {
         "file": "internal/agent/loop.go",
-        "line": 11187,
+        "line": 11275,
         "payload_keys": [
           "conversation_id",
           "count",
@@ -182,7 +182,7 @@
     "agent.queue.steer.added": [
       {
         "file": "internal/agent/queue.go",
-        "line": 257,
+        "line": 258,
         "payload_keys": [],
         "via_helper": true
       }
@@ -190,7 +190,7 @@
     "agent.queue.steer.injected": [
       {
         "file": "internal/agent/loop.go",
-        "line": 11163,
+        "line": 11251,
         "payload_keys": [
           "conversation_id",
           "count",
@@ -208,7 +208,7 @@
       },
       {
         "file": "internal/agent/loop.go",
-        "line": 3684,
+        "line": 3758,
         "payload_keys": []
       },
       {
@@ -237,7 +237,7 @@
     "agent.result": [
       {
         "file": "internal/agent/loop.go",
-        "line": 10998,
+        "line": 11086,
         "payload_keys": [
           "conversation_id",
           "iteration",
@@ -248,7 +248,7 @@
     "agent.state.changed": [
       {
         "file": "internal/agent/loop.go",
-        "line": 3673,
+        "line": 3747,
         "payload_keys": [],
         "via_const": true
       }
@@ -268,13 +268,13 @@
       },
       {
         "file": "internal/employee/goal_loop.go",
-        "line": 1170,
+        "line": 1193,
         "payload_keys": [],
         "typed": true
       },
       {
         "file": "internal/employee/goal_loop.go",
-        "line": 1279,
+        "line": 1303,
         "payload_keys": [],
         "typed": true
       }
@@ -304,7 +304,7 @@
     "bot.result": [
       {
         "file": "internal/employee/goal_loop.go",
-        "line": 1275,
+        "line": 1299,
         "payload_keys": [],
         "typed": true
       }
@@ -312,19 +312,19 @@
     "budget-resume-": [
       {
         "file": "internal/agent/handler.go",
-        "line": 4014,
+        "line": 4077,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/agent/handler.go",
-        "line": 4071,
+        "line": 4134,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/agent/handler.go",
-        "line": 4097,
+        "line": 4160,
         "payload_keys": [],
         "via_helper": true
       }
@@ -332,7 +332,7 @@
     "chat.message.received": [
       {
         "file": "internal/agent/handler.go",
-        "line": 1215,
+        "line": 1217,
         "payload_keys": [
           "content",
           "session_id",
@@ -344,7 +344,7 @@
     "chat.processing": [
       {
         "file": "internal/agent/handler.go",
-        "line": 1253,
+        "line": 1255,
         "payload_keys": [
           "conversation_id",
           "request_id",
@@ -397,14 +397,14 @@
     "chat.response": [
       {
         "file": "internal/agent/handler.go",
-        "line": 2265,
+        "line": 2315,
         "payload_keys": []
       }
     ],
     "chat_message": [
       {
         "file": "internal/agent/handler.go",
-        "line": 2313,
+        "line": 2363,
         "payload_keys": []
       }
     ],
@@ -447,7 +447,7 @@
     "collab-result-": [
       {
         "file": "internal/agent/handler.go",
-        "line": 4541,
+        "line": 4604,
         "payload_keys": [],
         "via_helper": true
       }
@@ -605,7 +605,7 @@
     "daemon.reloaded": [
       {
         "file": "internal/daemon/daemon.go",
-        "line": 3435,
+        "line": 3496,
         "payload_keys": [
           "event"
         ]
@@ -644,7 +644,7 @@
     "employee.metric": [
       {
         "file": "internal/daemon/goal_loop_hire.go",
-        "line": 205,
+        "line": 211,
         "payload_keys": [
           "name",
           "tags",
@@ -670,7 +670,7 @@
     "employee.result": [
       {
         "file": "internal/employee/goal_loop.go",
-        "line": 1277,
+        "line": 1301,
         "payload_keys": [],
         "typed": true
       }
@@ -804,7 +804,7 @@
     "llm.tokens.used": [
       {
         "file": "internal/agent/loop.go",
-        "line": 11136,
+        "line": 11224,
         "payload_keys": []
       }
     ],
@@ -877,12 +877,12 @@
     "orchestrator.plan": [
       {
         "file": "internal/agent/handler.go",
-        "line": 2210,
+        "line": 2260,
         "payload_keys": []
       },
       {
         "file": "internal/agent/plan_approve_resume.go",
-        "line": 189,
+        "line": 206,
         "payload_keys": []
       }
     ],
@@ -926,7 +926,7 @@
     "pair-result-": [
       {
         "file": "internal/agent/handler.go",
-        "line": 4587,
+        "line": 4650,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1005,7 +1005,7 @@
     "pair.start": [
       {
         "file": "internal/agent/handler.go",
-        "line": 3859,
+        "line": 3922,
         "payload_keys": [],
         "via_const": true
       }
@@ -1013,13 +1013,13 @@
     "plan.approved": [
       {
         "file": "internal/plan/manager.go",
-        "line": 708,
+        "line": 726,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/plan/manager.go",
-        "line": 1460,
+        "line": 1478,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1027,7 +1027,7 @@
     "plan.cancelled": [
       {
         "file": "internal/plan/manager.go",
-        "line": 1016,
+        "line": 1034,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1035,13 +1035,13 @@
     "plan.completed": [
       {
         "file": "internal/plan/manager.go",
-        "line": 1930,
+        "line": 1948,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/plan/manager.go",
-        "line": 2389,
+        "line": 2407,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1049,7 +1049,7 @@
     "plan.confirmed": [
       {
         "file": "internal/plan/manager.go",
-        "line": 930,
+        "line": 948,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1057,7 +1057,7 @@
     "plan.created": [
       {
         "file": "internal/plan/manager.go",
-        "line": 599,
+        "line": 617,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1065,13 +1065,13 @@
     "plan.executing": [
       {
         "file": "internal/plan/manager.go",
-        "line": 1676,
+        "line": 1694,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/plan/manager.go",
-        "line": 2089,
+        "line": 2107,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1079,19 +1079,19 @@
     "plan.failed": [
       {
         "file": "internal/plan/manager.go",
-        "line": 1213,
+        "line": 1231,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/plan/manager.go",
-        "line": 1827,
+        "line": 1845,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/plan/manager.go",
-        "line": 2470,
+        "line": 2488,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1099,25 +1099,25 @@
     "plan.phase_state": [
       {
         "file": "internal/plan/manager.go",
-        "line": 2065,
+        "line": 2083,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/plan/manager.go",
-        "line": 2144,
+        "line": 2162,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/plan/manager.go",
-        "line": 2188,
+        "line": 2206,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/plan/manager.go",
-        "line": 2283,
+        "line": 2301,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1125,7 +1125,7 @@
     "plan.rejected": [
       {
         "file": "internal/plan/manager.go",
-        "line": 768,
+        "line": 786,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1133,7 +1133,7 @@
     "plan.revised": [
       {
         "file": "internal/plan/manager.go",
-        "line": 828,
+        "line": 846,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1141,7 +1141,7 @@
     "plan.revision_completed": [
       {
         "file": "internal/plan/manager.go",
-        "line": 851,
+        "line": 869,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1149,13 +1149,13 @@
     "plan.submitting": [
       {
         "file": "internal/plan/manager.go",
-        "line": 647,
+        "line": 665,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/plan/manager.go",
-        "line": 1385,
+        "line": 1403,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1435,13 +1435,13 @@
     "quota-resume-": [
       {
         "file": "internal/agent/handler.go",
-        "line": 3359,
+        "line": 3422,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/agent/handler.go",
-        "line": 3547,
+        "line": 3610,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1933,7 +1933,7 @@
     "session.title_updated": [
       {
         "file": "internal/agent/loop.go",
-        "line": 12677,
+        "line": 12771,
         "payload_keys": [
           "description",
           "name",
@@ -2067,13 +2067,13 @@
     "task-completed-": [
       {
         "file": "internal/agent/handler.go",
-        "line": 2578,
+        "line": 2628,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/agent/handler.go",
-        "line": 2583,
+        "line": 2633,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2081,13 +2081,13 @@
     "task-failed-": [
       {
         "file": "internal/agent/handler.go",
-        "line": 2822,
+        "line": 2885,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/agent/handler.go",
-        "line": 2827,
+        "line": 2890,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2586,7 +2586,7 @@
     "throttle-giveup-": [
       {
         "file": "internal/agent/handler.go",
-        "line": 3319,
+        "line": 3382,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2619,7 +2619,7 @@
     "turn.terminal": [
       {
         "file": "internal/agent/handler.go",
-        "line": 2435,
+        "line": 2485,
         "payload_keys": [],
         "typed": true
       }
@@ -2627,7 +2627,7 @@
     "voice.call.ended": [
       {
         "file": "internal/daemon/voice_wiring.go",
-        "line": 2437,
+        "line": 2456,
         "payload_keys": [],
         "typed": true
       }
@@ -2635,7 +2635,7 @@
     "voice.call.progress": [
       {
         "file": "internal/daemon/voice_employee.go",
-        "line": 1100,
+        "line": 1163,
         "payload_keys": [],
         "typed": true
       }
