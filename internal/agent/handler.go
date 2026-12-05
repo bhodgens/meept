@@ -80,6 +80,15 @@ type ChatHandler struct {
 	failureRelayMu sync.Mutex
 	failureRelayed map[string]bool
 
+	// terminalRelayMu guards terminalRelayed: turn ids whose task-end
+	// turn.terminal relay has already fired (issue #172 idempotency,
+	// pin b: never double-publish a terminal for the same turn id — a
+	// duplicate task.completed delivery or a completed/failed race on
+	// one task must not send a second terminal to a client that
+	// already got its answer).
+	terminalRelayMu sync.Mutex
+	terminalRelayed map[string]bool
+
 	metricsStore *metrics.Store  // Optional: metrics store for duration estimates
 	stepStore    *task.StepStore // Optional: step store for fetching step summaries
 	taskStore    *task.Store     // Optional: task store for looking up linked sessions
@@ -2688,6 +2697,18 @@ func (h *ChatHandler) publishTaskTerminalRelay(taskID string, linkedSessions []s
 	if turnID == "" {
 		turnID = id.Generate("turn-")
 	}
+	// Issue #172 idempotency (pin b): exactly one task-end terminal per
+	// turn id. A duplicate task.completed delivery (or a completed/failed
+	// race on the same task) returns here instead of publishing a second
+	// turn.terminal under an id whose client already got its answer.
+	if !h.claimTurnTerminalRelay(turnID) {
+		h.logger.Debug("turn.terminal relay suppressed: terminal already published for this turn id",
+			"turn_id", turnID,
+			"task_id", taskID,
+			"handler_case", handlerCase,
+		)
+		return
+	}
 	// Leaf 01 (llm-hop-tracing): the relay re-broadcasts under the
 	// SUBMITTED turn id, so it carries the SAME trace that turn minted --
 	// recovered from the registry's task->turn edge. Unknown/untracked ->
@@ -2907,6 +2928,29 @@ func (h *ChatHandler) claimFailureRelay(taskID string) bool {
 		h.failureRelayed = make(map[string]bool)
 	}
 	h.failureRelayed[taskID] = true
+	return true
+}
+
+// claimTurnTerminalRelay reports whether this turn id may receive its
+// task-end turn.terminal relay (first claim wins; issue #172 pin b).
+// Subsequent claims return false: the turn's client already got its
+// terminal answer, and a duplicate delivery — re-published
+// task.completed, a completed/failed race on one task, or a rejected
+// event arriving after the outcome relay — must never send a second
+// terminal under the same id.
+func (h *ChatHandler) claimTurnTerminalRelay(turnID string) bool {
+	if turnID == "" {
+		return true
+	}
+	h.terminalRelayMu.Lock()
+	defer h.terminalRelayMu.Unlock()
+	if h.terminalRelayed[turnID] {
+		return false
+	}
+	if h.terminalRelayed == nil {
+		h.terminalRelayed = make(map[string]bool)
+	}
+	h.terminalRelayed[turnID] = true
 	return true
 }
 
