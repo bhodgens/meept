@@ -20,6 +20,11 @@ type ModelSlots struct {
 	// (refusal_model slot). Included so its local runtime pre-warms at
 	// boot instead of being found dead on first fallback.
 	RefusalModel string
+	// SupervisorModel is the global default refusal-supervisor judge
+	// (supervisor_model slot, refusal-supervisor branch 05). Included
+	// for the same boot pre-warm parity: a local judge found dead on
+	// the first flagged reply defeats the lane.
+	SupervisorModel string
 	// DecisionModel is the dedicated decision model slot (decision-model
 	// tree leaf 04 inuse follow-up). Included so its local runtime
 	// pre-warms at boot instead of failing on first decision question.
@@ -97,6 +102,7 @@ func BuildModelsInUse(
 	add(slots.SummarizerModel)
 	add(slots.ExtractModel)
 	add(slots.RefusalModel)
+	add(slots.SupervisorModel)
 	add(slots.DecisionModel)
 
 	// 3. Alias expansion: every configured alias's full member list is

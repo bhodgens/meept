@@ -557,6 +557,8 @@ func registerLlamaSwapRuntime(c *Components, cfg *config.Config, providers *llm.
 		ClassifierModel: c.ModelsConfig.ClassifierModel,
 		SummarizerModel: c.ModelsConfig.SummarizerModel,
 		ExtractModel:    c.ModelsConfig.ExtractModel,
+		RefusalModel:    c.ModelsConfig.RefusalModel,
+		SupervisorModel: c.ModelsConfig.SupervisorModel,
 		DecisionModel:   c.ModelsConfig.DecisionModel,
 	}, providers.ModelAliases, providers.DisabledProviders)
 	if inUse == nil {
