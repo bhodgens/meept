@@ -135,9 +135,13 @@ type Config struct {
 	Parking             ParkingConfig             `json:"parking"              toml:"parking"`
 	Awareness           AwarenessConfig           `json:"awareness"            toml:"awareness"`
 	// RefusalSupervisor configures the opt-in refusal-supervisor judge
-	// lane (refusal-supervisor plan C-RS1, A1). Absent/zero block =
-	// feature off (byte-identical); defaults resolve through the
-	// RefusalSupervisorConfig Resolved* methods (config.go).
+	// lane (refusal-supervisor plan C-RS1, A1): the refusal_supervisor
+	// block of meept.json5 — a small local judge that inspects
+	// near-boundary replies and can disclose, one-hop retry, sanitize,
+	// or surface per the resolved action. Absent/zero block = feature
+	// off (byte-identical); defaults resolve through the
+	// RefusalSupervisorConfig Resolved* methods (config.go). Field docs
+	// and a live-usage quickstart: docs/workflows/refusal-supervisor.md.
 	RefusalSupervisor RefusalSupervisorConfig `json:"refusal_supervisor,omitempty" toml:"refusal_supervisor,omitempty"`
 }
 

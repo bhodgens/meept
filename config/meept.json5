@@ -1799,4 +1799,19 @@
   //     "deny_exec": [],               // absolute binaries the child may not exec
   //   },
   // },
+
+  // Refusal supervisor (opt-in, default off): a small local judge that
+  // inspects near-boundary replies and can disclose, one-hop retry,
+  // sanitize-and-redispatch, or surface. Docs + field table:
+  // docs/workflows/refusal-supervisor.md. sanitize_model is REQUIRED
+  // when actions includes "sanitize_retry".
+  // "refusal_supervisor": {
+  //   "enabled": true,
+  //   "model": "",                      // empty = classifier_model lane (models.json5 supervisor_model overrides)
+  //   "timeout_ms": 1500,               // fail-open judge budget
+  //   "retry_budget": 1,                // supervisor-armed retries per turn
+  //   "actions": ["disclose"],          // disclose | one_hop | surface | sanitize_retry
+  //   "sanitize_model": "",             // required for sanitize_retry
+  //   "sanitize_target": "fallback",    // fallback | same
+  // },
 }
