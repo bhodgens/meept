@@ -56,6 +56,15 @@ var (
 	// visibility (ERROR + stt_deaf) fires instead of silence. Var (not
 	// const) so the hang pin can shrink it; production never writes.
 	rumbleDialTimeout = 10 * time.Second
+	// rumbleDialWindowMaxBytes bounds the dial-window backlog (issue
+	// #212): while the dial/retry chain is in flight, run() stashes the
+	// arriving mic chunks so a FINITE file-mode feed is not evicted by
+	// forwardPCM's drop-oldest bound before the WS ever exists. 96 KB =
+	// 150 twenty-millisecond 640-byte frames = 3 s of audio — a sentence
+	// wav fits whole; a live call during a long outage drops its OLDEST
+	// chunks past the budget (bounded memory, the transcript just misses
+	// the oldest speech instead of the entire utterance).
+	rumbleDialWindowMaxBytes = 640 * 150
 )
 
 // dialBounded is rumbleDialer wrapped with the per-attempt timeout: the
@@ -199,27 +208,102 @@ func (s *RumbleSTT) run(ctx context.Context, pcm <-chan []byte, out chan<- voice
 	// dial error, so the pipeline's open-retry path cannot see one. The
 	// posture mirrors the pipeline (capped attempts, ctx-honoring
 	// backoff) without importing pipeline internals.
-	var sess wsSession
-	var lastErr error
-	for attempt := 1; attempt <= rumbleDialAttempts; attempt++ {
-		if ctx.Err() != nil {
-			close(out)
+	//
+	// Dial-window intake (issue #212): while the chain is in flight
+	// NOTHING used to consume the pipeline's pcmCh — forwardPCM's
+	// drop-oldest bound (8 chunks) evicted a finite file-mode feed
+	// wholesale, and by the time the session existed the pump saw an
+	// already-closed pcm: the server got (at most) a mid-file slice plus
+	// the immediate flush and never produced a final ("rumble stt stream
+	// armed" + mic flowing + ZERO STT activity, the in-call 00:19/00:20
+	// child.log shape — whenever the dial outlived the file, even a dial
+	// that eventually SUCCEEDED delivered nothing). The chain therefore
+	// runs on its own goroutine and run() drains pcm INTO A BOUNDED
+	// BACKLOG for the whole window, forwarding it (oldest first, the
+	// same stream order) through the pump once the session is up.
+	// Drop-oldest whole chunks past rumbleDialWindowMaxBytes keeps a
+	// live call's memory flat during a long outage while a sentence wav
+	// (far under the budget) survives whole.
+	type dialOutcome struct {
+		sess wsSession
+		err  error
+	}
+	dialCh := make(chan dialOutcome, 1)
+	go func() {
+		var (
+			sess    wsSession
+			lastErr error
+		)
+		for attempt := 1; attempt <= rumbleDialAttempts; attempt++ {
+			if ctx.Err() != nil {
+				break
+			}
+			sess, lastErr = dialBounded(ctx, s.cfg.BaseURL, rumbleNativeStreamPath, wsHeader{})
+			if lastErr == nil {
+				break
+			}
+			if attempt == rumbleDialAttempts {
+				break
+			}
+			slog.Warn("rumble stt dial failed; retrying",
+				"error", lastErr, "attempt", attempt, "max_attempts", rumbleDialAttempts)
+			timer := time.NewTimer(rumbleDialRetryDelay)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+			case <-timer.C:
+			}
+		}
+		dialCh <- dialOutcome{sess: sess, err: lastErr}
+	}()
+
+	var (
+		backlog   [][]byte
+		backlogSz int
+		pcmClosed bool
+		sess      wsSession
+		lastErr   error
+	)
+	stash := func(chunk []byte) {
+		if len(chunk) == 0 {
 			return
 		}
-		sess, lastErr = dialBounded(ctx, s.cfg.BaseURL, rumbleNativeStreamPath, wsHeader{})
-		if lastErr == nil {
-			break
+		for backlogSz+len(chunk) > rumbleDialWindowMaxBytes && len(backlog) > 0 {
+			backlogSz -= len(backlog[0])
+			backlog = backlog[1:]
 		}
-		if attempt == rumbleDialAttempts {
-			break
+		if backlogSz+len(chunk) > rumbleDialWindowMaxBytes {
+			return // one chunk over the budget: drop it, never block
 		}
-		slog.Warn("rumble stt dial failed; retrying",
-			"error", lastErr, "attempt", attempt, "max_attempts", rumbleDialAttempts)
-		timer := time.NewTimer(rumbleDialRetryDelay)
+		backlog = append(backlog, chunk)
+		backlogSz += len(chunk)
+	}
+	dialSettled := false
+	for !dialSettled {
+		if pcmClosed {
+			// Feed done: park on the dial result and ctx alone (a
+			// closed channel would spin the select below).
+			select {
+			case res := <-dialCh:
+				sess, lastErr, dialSettled = res.sess, res.err, true
+			case <-ctx.Done():
+				close(out)
+				return
+			}
+			continue
+		}
 		select {
+		case res := <-dialCh:
+			sess, lastErr, dialSettled = res.sess, res.err, true
+		case chunk, ok := <-pcm:
+			if !ok {
+				pcmClosed = true
+				continue
+			}
+			stash(chunk)
 		case <-ctx.Done():
-			timer.Stop()
-		case <-timer.C:
+			close(out)
+			return
 		}
 	}
 	if sess == nil {
@@ -243,10 +327,37 @@ func (s *RumbleSTT) run(ctx context.Context, pcm <-chan []byte, out chan<- voice
 	s.registerFlush(flushCh)
 	defer s.unregisterFlush(flushCh)
 
-	// Forward the chunk that triggered the dial (the pump never saw it).
+	// Forward the chunk that triggered the dial (the pump never saw it),
+	// then the dial-window backlog in stream order. The pump starts only
+	// after these writes, so the server hears the utterance in order.
 	if len(firstChunk) > 0 {
 		if werr := sess.Write(readCtx, 2, firstChunk); werr != nil {
 			return // fail-soft: no final, out closes via defer
+		}
+	}
+	for _, chunk := range backlog {
+		if werr := sess.Write(readCtx, 2, chunk); werr != nil {
+			return // fail-soft: no final, out closes via defer
+		}
+	}
+	// Final non-blocking drain: chunks that landed between dial
+	// settlement and the backlog write ride ahead of the pump too.
+drainNow:
+	for {
+		select {
+		case chunk, ok := <-pcm:
+			if !ok {
+				pcmClosed = true
+				break drainNow // closed channel is always ready: never spin
+			}
+			if len(chunk) > 0 {
+				if werr := sess.Write(readCtx, 2, chunk); werr != nil {
+					return
+				}
+			}
+			continue
+		default:
+			break drainNow
 		}
 	}
 

@@ -509,3 +509,73 @@ func TestRumbleCtxCancelBeforeFirstChunkClosesOut(t *testing.T) {
 		t.Fatal("out never closed after ctx cancel before the first chunk — teardown would hang")
 	}
 }
+
+// TestRumbleDialWindowKeepsFiniteFeed pins the issue #212 file-mode fix:
+// while the dial/retry chain is in flight, arriving pcm chunks are STASHED
+// (bounded, drop-oldest) and forwarded in stream order once the session is
+// up — a FINITE feed (file mode: the whole wav lands in a few hundred ms)
+// must not be evicted by the pipeline's drop-oldest pcmCh while nothing
+// consumed it, and the server must hear EVERY chunk. Red against the
+// pre-fix shape: the dial chain ran inline, so a delayed dial saw an
+// already-closed pcm, delivered nothing after firstChunk, and the call was
+// deaf with zero diagnostics (the in-call 00:19/00:20 child.log shape).
+func TestRumbleDialWindowKeepsFiniteFeed(t *testing.T) {
+	f := newRumbleFake(t, func(empty bool, n int) []string {
+		if empty {
+			return []string{evEndEmpty}
+		}
+		return nil
+	})
+
+	// The dialer stalls long enough for the ENTIRE finite feed to drain
+	// (the file-mode shape), then connects successfully — the pre-fix
+	// defect loses everything the pump produced after firstChunk. The
+	// pin also pins its own dial-timeout window so test ordering (any
+	// earlier test shrinking rumbleDialTimeout) cannot flake it.
+	saved := rumbleDialer
+	oldTO := rumbleDialTimeout
+	t.Cleanup(func() { rumbleDialer = saved; rumbleDialTimeout = oldTO })
+	rumbleDialTimeout = 5 * time.Second
+	rumbleDialer = func(ctx context.Context, base, path string, header wsHeader) (wsSession, error) {
+		time.Sleep(150 * time.Millisecond)
+		return dialRumble(ctx, base, path, header)
+	}
+
+	// 40 distinct 640-byte chunks = a 25.6 KB utterance, all pushed and
+	// the channel closed BEFORE Stream even runs (faster than any pump).
+	const chunks = 40
+	pcm := make(chan []byte, chunks)
+	for i := range chunks {
+		b := pcmS16LE(320) // 640 bytes
+		b[0] = byte(i + 1) // distinct first byte per chunk
+		pcm <- b
+	}
+	close(pcm)
+
+	stt, err := NewSTT(ProviderConfig{
+		Vendor: "rumble", Model: "Reson8/Rumble-2-Flash",
+		BaseURL: f.baseURL(), SampleRate: 16000,
+	}, "")
+	if err != nil {
+		t.Fatalf("NewSTT(rumble): %v", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	out, err := stt.Stream(ctx, pcm)
+	if err != nil {
+		t.Fatalf("Stream: %v", err)
+	}
+	got := drainRumble(t, out, 5*time.Second)
+	_ = got // transcripts ride the fake's event handler; frame loss is the defect under pin
+	// The server must have received EVERY fed chunk (all 40 — firstChunk
+	// plus the stashed backlog), not a mid-file slice, plus the close
+	// flush that ends the server's window.
+	_, _, frames, empties := f.snapshot()
+	if frames != chunks {
+		t.Fatalf("server received %d PCM frames, want all %d (the dial window lost the finite feed)",
+			frames, chunks)
+	}
+	if empties < 1 {
+		t.Fatalf("server saw %d empty flush frames, want >=1 (pcm close must flush)", empties)
+	}
+}
