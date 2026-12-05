@@ -175,6 +175,18 @@ func (l *AgentLoop) RunVoiceSpokenRewriteRetry(ctx context.Context, conversation
 	if err != nil {
 		l.logRestoreFailure(conversationID, err)
 	}
+	// Prefix-block rehydration (04-04): best-effort, same posture as the
+	// chat turn path — a read failure logs and continues without blocks.
+	if l.restorePrefixBlocks != nil {
+		if blocks, berr := l.restorePrefixBlocks(conversationID); berr != nil {
+			l.logger.Warn("conversation restore: prefix-block fetch failed; restoring without blocks",
+				"conversation", conversationID,
+				"error", berr,
+			)
+		} else {
+			conv.rehydratePrefixBlocks(blocks)
+		}
+	}
 	if conv.Len() == 0 {
 		// Defensive re-seed: an anchor-only-fresh conversation still needs
 		// the validation prose for the rewrite turn.

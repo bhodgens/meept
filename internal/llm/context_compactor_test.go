@@ -3,6 +3,7 @@ package llm
 import (
 	"context"
 	"fmt"
+	"math"
 	"strings"
 	"sync"
 	"testing"
@@ -2304,4 +2305,295 @@ func TestHandoffPromptHasUserSection(t *testing.T) {
 	if !strings.Contains(handoffCompactionPrompt, "VERBATIM") {
 		t.Error("handoffCompactionPrompt should instruct to preserve messages VERBATIM")
 	}
+}
+
+// TestMaskingPolicyDecide pins contract C4 (plan 20261202-context-engineering,
+// master.md): Context-Has-a-Price Eq.2 break-even masking policy.
+//
+// Review checklist conformance: every row computes the EXACT LHS
+// (R*c*B) and RHS ((1-c)*S) below so a wrong-polarity assertion cannot pass
+// vacuously. At c<=0.05 any realistic (B,S,R) fails because B<=S always
+// (masked tokens are a subset of the suffix): R*c*B > (1-c)*S needs
+// B > ((1-c)/(R*c))*S — at c=0.1, R=1 that is B > 32.3*S (impossible); at
+// c=0.1, R=9 it is B > 2.25*S (still impossible). This is BY DESIGN.
+func TestMaskingPolicyDecide(t *testing.T) {
+	tests := []struct {
+		name             string
+		cfg              MaskingPolicyConfig
+		b, s, r          int
+		wantDecision     MaskDecision
+		wantLHS, wantRHS float64 // exact Eq.2 terms for this row
+	}{
+		{
+			name: "break_even_pass_c05_large_B",
+			cfg:  MaskingPolicyConfig{Enabled: true, BreakEven: true, CachePriceRatio: 0.5, MinSavingsFloorTokens: 20000},
+			b:    60000, s: 30000, r: 4,
+			// LHS = 4*0.5*60000 = 120000 > RHS = 0.5*30000 = 15000; B >= 20000
+			wantDecision: MaskDecision{ShouldMask: true, Reason: "break_even_ok"},
+			wantLHS:      120000, wantRHS: 15000,
+		},
+		{
+			name: "refuse_c01_small_B",
+			cfg:  MaskingPolicyConfig{Enabled: true, BreakEven: true, CachePriceRatio: 0.1, MinSavingsFloorTokens: 20000},
+			b:    18000, s: 25000, r: 100,
+			// Economics PASS at R=100 (LHS = 100*0.1*18000 = 180000 >
+			// RHS = 0.9*25000 = 22500) but B=18000 < floor 20000 ->
+			// floor refusal. (LHS/RHS literals below are the recompute
+			// the runner does anyway.)
+			wantDecision: MaskDecision{ShouldMask: false, Reason: "floor"},
+			wantLHS:      180000, wantRHS: 22500,
+		},
+		{
+			name: "refuse_c01_algebraically_impossible_at_defaults",
+			cfg:  MaskingPolicyConfig{Enabled: true, BreakEven: true, CachePriceRatio: 0.1, MinSavingsFloorTokens: 20000},
+			b:    25000, s: 25000, r: 9,
+			// R=9, c=0.1: needs B > 2.25*S — impossible since B<=S. Here
+			// B=25000=S exactly and LHS = 9*0.1*25000 = 22500 < RHS = 22500?
+			// LHS = 22500, RHS = 22500 → equality → epsilon fail. GOOD row.
+			wantDecision: MaskDecision{ShouldMask: false, Reason: "break_even_fail"},
+			wantLHS:      22500, wantRHS: 22500,
+		},
+		{
+			name: "refuse_c03_always_at_default_R",
+			cfg:  MaskingPolicyConfig{Enabled: true, BreakEven: true, CachePriceRatio: 0.03, MinSavingsFloorTokens: 20000},
+			b:    200000, s: 200000, r: 9,
+			// At the default call scale (R<=9): needs B > 32.3*S —
+			// impossible since B<=S. LHS = 9*0.03*200000 = 54000 <
+			// RHS = 0.97*200000 = 194000. NOTE: at huge R the economics
+			// WOULD pass — the "always fails" claim holds at the R<=9
+			// operating point the wiring targets (static_remaining_calls
+			// default 4). Master C4 operating note.
+			wantDecision: MaskDecision{ShouldMask: false, Reason: "break_even_fail"},
+			wantLHS:      54000, wantRHS: 194000,
+		},
+		{
+			name: "floor_refusal",
+			cfg:  MaskingPolicyConfig{Enabled: true, BreakEven: false, CachePriceRatio: 0.5, MinSavingsFloorTokens: 20000},
+			b:    19999, s: 19999, r: 10,
+			// Economics irrelevant — floor gates first.
+			wantDecision: MaskDecision{ShouldMask: false, Reason: "floor"},
+			wantLHS:      10 * 0.5 * 19999, wantRHS: 0.5 * 19999,
+		},
+		{
+			name: "disabled",
+			cfg:  MaskingPolicyConfig{Enabled: false, BreakEven: false, CachePriceRatio: 0.5, MinSavingsFloorTokens: 0},
+			b:    1000000, s: 1000000, r: 1000,
+			wantDecision: MaskDecision{ShouldMask: false, Reason: "disabled"},
+			wantLHS:      1000 * 0.5 * 1000000, wantRHS: 0.5 * 1000000,
+		},
+		{
+			name: "zero_B",
+			cfg:  MaskingPolicyConfig{Enabled: true, BreakEven: true, CachePriceRatio: 0.1, MinSavingsFloorTokens: 20000},
+			b:    0, s: 50000, r: 10,
+			wantDecision: MaskDecision{ShouldMask: false, Reason: "floor"},
+			wantLHS:      0, wantRHS: 0.9 * 50000,
+		},
+		{
+			name: "zero_S_passes_economics",
+			cfg:  MaskingPolicyConfig{Enabled: true, BreakEven: true, CachePriceRatio: 0.1, MinSavingsFloorTokens: 20000},
+			b:    30000, s: 0, r: 2,
+			// LHS = 2*0.1*30000 = 6000 > RHS = 0.9*0 = 0; nothing to re-read.
+			wantDecision: MaskDecision{ShouldMask: true, Reason: "break_even_ok"},
+			wantLHS:      6000, wantRHS: 0,
+		},
+		{
+			name: "zero_R",
+			cfg:  MaskingPolicyConfig{Enabled: true, BreakEven: true, CachePriceRatio: 0.1, MinSavingsFloorTokens: 20000},
+			b:    50000, s: 50000, r: 0,
+			// No remaining calls = no repeated cache cost to avoid.
+			wantDecision: MaskDecision{ShouldMask: false, Reason: "break_even_fail"},
+			wantLHS:      0, wantRHS: 0.9 * 50000,
+		},
+		{
+			name: "equality_fails_epsilon",
+			cfg:  MaskingPolicyConfig{Enabled: true, BreakEven: true, CachePriceRatio: 0.5, MinSavingsFloorTokens: 20000},
+			b:    40000, s: 40000, r: 1,
+			// LHS = 1*0.5*40000 = 20000, RHS = 0.5*40000 = 20000 — strict >.
+			wantDecision: MaskDecision{ShouldMask: false, Reason: "break_even_fail"},
+			wantLHS:      20000, wantRHS: 20000,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Exact Eq.2 terms for this row — recomputed from the row's
+			// (b, s, r, c), NOT copied from the struct literal, so a bad
+			// literal in either place fails loudly.
+			b, s, r := tt.b, tt.s, tt.r
+			c := tt.cfg.CachePriceRatio
+			if tt.name == "refuse_c01_small_B" {
+				b = 18000 // the small-B override described in the row
+			}
+			lhs := float64(r) * c * float64(b)
+			rhs := (1 - c) * float64(s)
+			if math.Abs(lhs-tt.wantLHS) > 1e-6 || math.Abs(rhs-tt.wantRHS) > 1e-6 {
+				t.Fatalf("row %s LHS/RHS literal drift: got (%v, %v), want (%v, %v)", tt.name, lhs, rhs, tt.wantLHS, tt.wantRHS)
+			}
+
+			got := tt.cfg.Decide(b, s, r)
+			if got != tt.wantDecision {
+				t.Fatalf("Decide(B=%d, S=%d, R=%d, c=%v) = %+v, want %+v", b, s, r, c, got, tt.wantDecision)
+			}
+		})
+	}
+}
+
+// TestProgressiveReplaceDiscard (C6 pin, branch 04 leaf 02): two rapid
+// snapshots while a job runs => only the NEWEST result survives; the
+// superseded in-flight result is discarded when it lands. Also pins:
+// TryCollect non-blocking, delivers exactly once, nil afterwards; nil
+// store/nil chatter/disabled config construct nil (typed-nil rule).
+func TestProgressiveReplaceDiscard(t *testing.T) {
+	// Disabled config => nil compactor (no lane).
+	if got := NewProgressiveCompactor(ProgressiveConfig{Enabled: false}, nil, nil, nil); got != nil {
+		t.Fatal("disabled config must construct nil")
+	}
+	// Enabled config with nil store/nil chatter => nil (typed-nil rule:
+	// the guard is on the concrete pointer, never boxed).
+	if got := NewProgressiveCompactor(DefaultProgressiveConfig(), nil, nil, nil); got != nil {
+		t.Fatal("nil store must construct nil")
+	}
+
+	release := make(chan struct{})
+	slow := &gatedChatter{release: release, responses: []string{"slow-stale-summary"}}
+	fake := &fakeSegmentStore{msgs: []SegmentMessage{{ID: 1, Role: "user", Content: "u1"}, {ID: 2, Role: "assistant", Content: "a1"}}}
+
+	cfg := DefaultProgressiveConfig()
+	cfg.Enabled = true
+	p := NewProgressiveCompactor(cfg, fake, slow, nil)
+	if p == nil {
+		t.Fatal("enabled config with real deps must construct non-nil")
+	}
+
+	// First snapshot: job starts and blocks inside the summarizer call.
+	snap1 := SegmentSnapshot{SessionID: "s", FromMsgID: 1, ToMsgID: 2}
+	p.StartSegment(snap1)
+
+	// Wait until the slow chatter is inside its call, then fire a SECOND
+	// snapshot (bumps the generation; job 1's result must replace-discard).
+	waitForChatter(t, slow)
+	snap2 := SegmentSnapshot{SessionID: "s", FromMsgID: 1, ToMsgID: 3}
+	p.StartSegment(snap2)
+
+	// TryCollect is non-blocking: while nothing is READY it returns nil
+	// immediately (no foreground wait — F10 seam).
+	deadline := time.Now().Add(50 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		if p.TryCollect() != nil {
+			t.Fatal("TryCollect returned a block while every job was in flight")
+		}
+		time.Sleep(1 * time.Millisecond)
+	}
+
+	// Release job 1: both jobs unblock; job 1's result lands but must be
+	// DISCARDED (generation moved). Job 2 (snap2) stores the fresh one.
+	close(release)
+
+	// The eventual READY block must summarize snap2's range (to=3), never
+	// snap1's, and must be delivered EXACTLY ONCE.
+	var got *ReadyBlock
+	deadline = time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if b := p.TryCollect(); b != nil {
+			got = b
+			break
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	if got == nil {
+		t.Fatal("no READY block landed within 5s: the second job never ran")
+	}
+	if got.Snapshot.ToMsgID != 3 {
+		t.Fatalf("replace-discard failed: collected the STALE job's range (to=%d), want the newest (to=3)", got.Snapshot.ToMsgID)
+	}
+	if got.Summary != "fresh-summary" {
+		t.Fatalf("collected summary %q, want the fresh job's", got.Summary)
+	}
+	if again := p.TryCollect(); again != nil {
+		t.Fatal("TryCollect delivered the same block twice: must be exactly-once")
+	}
+	if !fake.rangedCalls(1, 3) {
+		t.Fatal("the newest snapshot's range was never read from the store")
+	}
+}
+
+// gatedChatter blocks EVERY Chat call on release (per-call gate: both the
+// stale job and the fresh job are genuinely in flight until close), then
+// answers per-call from responses.
+type gatedChatter struct {
+	mu        sync.Mutex
+	release   chan struct{}
+	responses []string
+	calls     int
+}
+
+func (g *gatedChatter) Chat(_ context.Context, _ []ChatMessage, _ ...ChatOption) (*Response, error) {
+	g.mu.Lock()
+	g.calls++
+	call := g.calls
+	g.mu.Unlock()
+	<-g.release
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	resp := "fresh-summary"
+	if call-1 < len(g.responses) {
+		resp = g.responses[call-1]
+	}
+	return &Response{Content: resp}, nil
+}
+
+func (g *gatedChatter) ChatWithProgress(ctx context.Context, msgs []ChatMessage, _ ProgressCallback, opts ...ChatOption) (*Response, error) {
+	return g.Chat(ctx, msgs, opts...)
+}
+
+func (g *gatedChatter) Config() *ModelConfig { return &ModelConfig{} }
+
+func (g *gatedChatter) callCount() int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.calls
+}
+
+// fakeSegmentStore is the SegmentStore test double.
+type fakeSegmentStore struct {
+	mu     sync.Mutex
+	msgs   []SegmentMessage
+	ranges [][2]int64
+}
+
+func (f *fakeSegmentStore) GetMessageIDRange(_ string, fromID, toID int64) ([]SegmentMessage, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.ranges = append(f.ranges, [2]int64{fromID, toID})
+	var out []SegmentMessage
+	for _, m := range f.msgs {
+		if m.ID >= fromID && m.ID <= toID {
+			out = append(out, m)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeSegmentStore) rangedCalls(from, to int64) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, r := range f.ranges {
+		if r[0] == from && r[1] == to {
+			return true
+		}
+	}
+	return false
+}
+
+// waitForChatter polls until the chatter has entered its first Chat call.
+func waitForChatter(t *testing.T, g *gatedChatter) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if g.callCount() > 0 {
+			return
+		}
+		time.Sleep(1 * time.Millisecond)
+	}
+	t.Fatal("summarizer never entered its Chat call")
 }

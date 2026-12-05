@@ -25,4 +25,13 @@ type ContextAssemblerConfig struct {
 	// iteration, conversation, dynamic docs) resolved from the model's
 	// discovered context window. Default false.
 	Enabled bool `json:"enabled" toml:"enabled"`
+	// WorkingMaxTokens is the working-ring capacity in tokens
+	// (context-engineering leaf 05-04, C7). 0 = DERIVED: the daemon
+	// wiring resolves the ring share as 0.20 * the discovered context
+	// window (the allocator's MemorySectionShare; falls back to the flat
+	// working.DefaultMaxTokens 8192 when no window resolves). An
+	// explicit value (> 0) is honored verbatim — model-relative capacity
+	// without touching the working package (it stays config-free; the
+	// knob crosses at the daemon wiring layer only).
+	WorkingMaxTokens int `json:"working_max_tokens" toml:"working_max_tokens"`
 }

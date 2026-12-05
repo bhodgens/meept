@@ -1060,6 +1060,83 @@ func (s *Store) QueryLLMCallUsage(from, to time.Time, groupByAgent bool) ([]LLMU
 	return rows, nil
 }
 
+// CacheStats aggregates one session's cached/uncached/output token
+// accounting over its recorded llm_calls rows (contract C1).
+type CacheStats struct {
+	// CachedTokens is SUM(tokens_cached) across the session's calls.
+	CachedTokens int64 `db:"cached_tokens"`
+	// UncachedTokens is SUM(tokens_sent) - SUM(tokens_cached), floored
+	// at 0 (a provider may report cached > sent on odd rows).
+	UncachedTokens int64 `db:"uncached_tokens"`
+	// OutputTokens is SUM(tokens_received).
+	OutputTokens int64 `db:"output_tokens"`
+	// Calls is the row count.
+	Calls int64 `db:"calls"`
+	// HitRatio is CachedTokens / (CachedTokens + UncachedTokens);
+	// 0 when the denominator is 0 (no NaN).
+	HitRatio float64 `db:"hit_ratio"`
+}
+
+// SessionCacheStats returns cached/uncached/output token sums and the
+// hit ratio for one session over its recorded llm_calls rows.
+// No rows -> zero-value CacheStats, ok=false.
+func (s *Store) SessionCacheStats(sessionID string) (CacheStats, bool) {
+	if sessionID == "" {
+		return CacheStats{}, false
+	}
+	var stats CacheStats
+	err := s.db.Get(&stats, `SELECT
+			COALESCE(SUM(tokens_cached), 0) AS cached_tokens,
+			COALESCE(SUM(tokens_sent), 0) - COALESCE(SUM(tokens_cached), 0) AS uncached_tokens,
+			COALESCE(SUM(tokens_received), 0) AS output_tokens,
+			COUNT(*) AS calls
+		FROM llm_calls
+		WHERE session_id = ?`, sessionID)
+	if err != nil {
+		s.logger.Error("failed to query session cache stats", "error", err,
+			"session_id", sessionID)
+		return CacheStats{}, false
+	}
+	if stats.Calls == 0 {
+		return CacheStats{}, false
+	}
+	if stats.UncachedTokens < 0 {
+		stats.UncachedTokens = 0
+	}
+	denom := stats.CachedTokens + stats.UncachedTokens
+	if denom > 0 {
+		stats.HitRatio = float64(stats.CachedTokens) / float64(denom)
+	}
+	return stats, true
+}
+
+// DetectCacheBreak reports whether the session's latest non-error call
+// cached fewer than half the tokens of the previous call's prompt (the
+// Context-Has-a-Price break detector). Fewer than two non-error rows
+// yields (false, nil).
+func (s *Store) DetectCacheBreak(sessionID string) (bool, error) {
+	if sessionID == "" {
+		return false, nil
+	}
+	type cacheBreakRow struct {
+		TokensSent   int64 `db:"tokens_sent"`
+		TokensCached int64 `db:"tokens_cached"`
+	}
+	var rows []cacheBreakRow
+	err := s.db.Select(&rows, `SELECT tokens_sent, tokens_cached
+		FROM llm_calls
+		WHERE session_id = ? AND error = 0
+		ORDER BY timestamp DESC, id DESC
+		LIMIT 2`, sessionID)
+	if err != nil {
+		return false, fmt.Errorf("failed to query llm calls for cache break detection: %w", err)
+	}
+	if len(rows) < 2 {
+		return false, nil
+	}
+	return rows[0].TokensCached < rows[1].TokensSent/2, nil
+}
+
 // RecordError inserts an error record for retry tracking.
 func (s *Store) RecordError(_ context.Context, record ErrorRecord) error {
 	ts := record.Timestamp

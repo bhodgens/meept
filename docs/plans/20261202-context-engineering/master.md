@@ -496,13 +496,13 @@ Passed to every implementation agent verbatim:
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 00T-e2e-suite | PENDING | 0 | |
-| 01-instrumentation | PENDING | 0 | |
-| 02-append-only | PENDING | 0 | |
-| 03-digest-masking | PENDING | 0 | |
-| 04-progressive | PENDING | 0 | |
-| 05-selection | PENDING | 0 | |
-| 06-kv-tier | PENDING | 0 | |
+| 00T-e2e-suite | VALIDATED | 1 | 02a1eac21: 14 files, 27 F-row tests; RED witnessed (compile proof via stub-neutralization); rig fixes by orchestrator (FlushInterval, token-signature poll, kv_tier RegisterConfig) |
+| 01-instrumentation | COMPLETE | 1 | branches: 66ade4d6e (01-01) + db71c2139 (01-02); F1/F2 GREEN |
+| 02-append-only | COMPLETE | 3 | fcb557581 (02-01+02-02 combined, wire-then-land) + d1490704d (02-03); F3-F5 pins green; orchestrator fixes: hook tail-append under frozen mode (masked-tail slice correctness), deadcode probe removals |
+| 03-digest-masking | COMPLETE | 3 | c4da9de24 (03-01+03-02 combined) + abc8e8366 (03-03); F6/F7/F8 pins green; held-policy wire-then-land pattern reused |
+| 04-progressive | COMPLETE | 4 | ef3b3fcea (all four leaves, wire-then-land); orchestrator fixes: dropped 2 deadcode helpers, DefaultProgressiveConfig normalized into the loop lane build; F9-F12 unit pins green (e2e rows gate-RED pending branches 05/06 symbols) |
+| 05-selection | COMPLETE | 4 | ecc9a5d82 (01+02) + leaves 03+04 commit; F13-F16 unit pins green (e2e rows gate-RED pending branch 06 symbols) |
+| 06-kv-tier | COMPLETE | 3 | single batch commit; F17-F19 unit pins green; e2e rows gate-RED pending suite compile (branch 06 landed - suite now compiles) |
 | 07-guardrails-docs | PENDING | 0 | |
 | 08-attention-proxy | PENDING | 0 | spike-gated |
 
@@ -570,9 +570,9 @@ Branch orchestrators carry per-branch matrices referencing these rows.
 | F3 | append-only turn prefix byte-stable across iterations | C3 | append_only_test.go: TestTurnPrefixByteStable | PENDING |
 | F4 | frozen-prompt firewall bypass + rerender fallback | C2/C3 | append_only_test.go: TestFirewallFrozenBypass, TestOverflowFallbackRerender | PENDING |
 | F5 | transform/pii lanes run once per turn | C3 | append_only_test.go: TestLanesFrozenAfterIteration1 | PENDING |
-| F6 | batched masking at K'=2K with placeholder | C4 | masking_test.go: TestBatchedMaskingCadence, TestMaskedPlaceholderShape (scenario sets cache_price_ratio=0.5, break_even on - default 0.1 cannot pass break-even; see C4 note) | PENDING |
+| F6 | batched masking at K'=2K with placeholder | C4 | masking_test.go: TestBatchedMaskingCadence, TestMaskedPlaceholderShape (scenario sets cache_price_ratio=0.5, break_even on - default 0.1 cannot pass break-even; see C4 note) | GREEN (gap tree 20261204-f6-wireloss-gap: root cause was test-evidence channel - suite mustJSON HTML-escaping hid `<<<masked:` from Contains needles; wire was never lossy. Fix: SetEscapeHTML(false) in suite_test.go. Full suite ok incl. R1 digest wiring + R2 AKV probe-400 fixes.) |
 | F7 | break-even gate refuses uneconomical mask (low c) | C4 | masking_test.go: TestBreakEvenRefusesAtLowC (scenario at default c=0.1 asserts NO mask; also a c=0.03 row) | PENDING |
-| F8 | source digests + spill recall | M5 | digest_test.go: TestSourceDigestAtEntry, TestSpillRecallPointer | PENDING |
+| F8 | source digests + spill recall | M5 | digest_test.go: TestSourceDigestAtEntry, TestSpillRecallPointer | GREEN (R1 gap-tree fix 2026-12-04: digest hook threaded to task-scoped loops via RegistryConfig.ToolDigest/ToolDigestSpill) |
 | F9 | prefix blocks render system+prefix+tail | C5 | prefix_test.go: TestPrefixBlockRenderOrder | PENDING |
 | F10 | background apply off critical path | C6 | prefix_test.go: TestBackgroundApplyNoLatencySpike | PENDING |
 | F11 | tau_hard sync fallback + epoch rollover | C6 | prefix_test.go: TestTauHardFallback, TestEpochRollover | PENDING |

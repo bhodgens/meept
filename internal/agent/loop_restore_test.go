@@ -476,3 +476,114 @@ func TestTitleRefreshPublishesUserDescription(t *testing.T) {
 		t.Fatal("timed out waiting for session.title_updated")
 	}
 }
+
+// fakePrefixBlockStore wraps fakeRestoreStore with the optional 04-04
+// GetPrefixBlocks capability so rehydration tests drive the real
+// SetSessionStore assertion path.
+type fakePrefixBlockStore struct {
+	*fakeRestoreStore
+	mu     sync.Mutex
+	blocks map[string][]string
+	err    error
+}
+
+func newFakePrefixBlockStore() *fakePrefixBlockStore {
+	return &fakePrefixBlockStore{
+		fakeRestoreStore: newFakeRestoreStore(),
+		blocks:           make(map[string][]string),
+	}
+}
+
+func (f *fakePrefixBlockStore) GetPrefixBlocks(sessionID string) ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.blocks[sessionID], nil
+}
+
+func (f *fakePrefixBlockStore) seedBlocks(sessionID string, blocks ...string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.blocks[sessionID] = blocks
+}
+
+// TestRestorePrefixBlockRehydration (04-04 pin): a store that carries the
+// GetPrefixBlocks capability rehydrates persisted blocks onto the restored
+// conversation in C5 shape, in chronological order, BEFORE the tail — and
+// the wrap is IDEMPOTENT: pre-wrapped content appends byte-identical (no
+// double markers), bare text gets wrapped exactly once.
+func TestRestorePrefixBlockRehydration(t *testing.T) {
+	store := newFakePrefixBlockStore()
+	store.seedBlocks("conv-rehydrate",
+		"bare summary one",
+		llm.ContextSummaryStart+"\n"+"already wrapped two"+"\n"+llm.ContextSummaryEnd,
+	)
+
+	loop := NewAgentLoop("test-session", "/tmp")
+	loop.SetSessionStore(store, config.SessionConfig{RestoreMessageLimit: 0})
+	require.NotNil(t, loop.restorePrefixBlocks, "SetSessionStore must wire the block rehydration reader")
+
+	blocks, err := loop.restorePrefixBlocks("conv-rehydrate")
+	require.NoError(t, err)
+	require.Len(t, blocks, 2)
+
+	conv := NewConversation()
+	conv.rehydratePrefixBlocks(blocks)
+	got := conv.PrefixBlocks()
+	require.Len(t, got, 2)
+	assert.Equal(t, llm.RoleSystem, got[0].Role)
+	assert.Equal(t,
+		llm.ContextSummaryStart+"\n"+"bare summary one"+"\n"+llm.ContextSummaryEnd,
+		got[0].Content,
+		"bare text must be wrapped exactly once in the C5 shape",
+	)
+	assert.Equal(t,
+		llm.ContextSummaryStart+"\n"+"already wrapped two"+"\n"+llm.ContextSummaryEnd,
+		got[1].Content,
+		"pre-wrapped content must NOT be double-wrapped (idempotency)",
+	)
+	if strings.Count(got[1].Content, llm.ContextSummaryStart) != 1 {
+		t.Errorf("double-wrapped block: %q", got[1].Content)
+	}
+}
+
+// TestRestoreWithoutBlocksUnchanged (04-04 pin): a store with the block
+// capability but ZERO persisted blocks restores byte-identically to the
+// pre-feature path — no reader wired at all behaves the same. Proves the
+// no-blocks restore path adds nothing to the model-visible message list.
+func TestRestoreWithoutBlocksUnchanged(t *testing.T) {
+	// Shape A: capability wired, store returns no blocks.
+	withCapability := newFakePrefixBlockStore()
+	seedExchange(withCapability.fakeRestoreStore, "conv-noblocks", "q1", "a1")
+	loopA := NewAgentLoop("test-session", "/tmp",
+		WithLLMChatter(newMockChatter(&llm.Response{Content: "reply", Model: "mock"})),
+		WithLoopLogger(slogDiscardLogger()),
+	)
+	loopA.SetSessionStore(withCapability, config.SessionConfig{RestoreMessageLimit: 0})
+	require.NotNil(t, loopA.restorePrefixBlocks)
+
+	// Shape B: plain store WITHOUT the capability (reader stays nil).
+	plain := newFakeRestoreStore()
+	seedExchange(plain, "conv-noblocks", "q1", "a1")
+	loopB := NewAgentLoop("test-session", "/tmp",
+		WithLLMChatter(newMockChatter(&llm.Response{Content: "reply", Model: "mock"})),
+		WithLoopLogger(slogDiscardLogger()),
+	)
+	loopB.SetSessionStore(plain, config.SessionConfig{RestoreMessageLimit: 0})
+	require.Nil(t, loopB.restorePrefixBlocks, "a store without GetPrefixBlocks must not wire the rehydration reader")
+
+	msgsA, errA := loopA.conversationRestoreFn("conv-noblocks")
+	msgsB, errB := loopB.conversationRestoreFn("conv-noblocks")
+	require.NoError(t, errA)
+	require.NoError(t, errB)
+	assert.Equal(t, msgsB, msgsA, "restore with zero persisted blocks must be byte-identical to the no-capability restore")
+
+	// And the rehydration call itself is a no-op on empty input.
+	conv := NewConversation()
+	conv.rehydratePrefixBlocks(nil)
+	assert.Empty(t, conv.PrefixBlocks())
+	conv.rehydratePrefixBlocks([]string{})
+	assert.Empty(t, conv.PrefixBlocks())
+}

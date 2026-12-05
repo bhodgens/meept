@@ -112,6 +112,55 @@ func (s *SpillService) Spill(ctx context.Context, sessionID, content string) (st
 	return fmt.Sprintf(spillPointerFormat, path, tokens), nil
 }
 
+// ReadSpilled recalls the ORIGINAL spilled content named by a pointer line
+// returned from Spill (plan 20261202-context-engineering leaf 03-03's one
+// exported addition; production recall today is the file_read tool, which
+// follows the pointer path for free — ReadSpilled is the programmatic twin
+// for tests and future recall paths).
+//
+// ref may be either the full pointer line itself ("[Output spilled to
+// <path> — re-read with the file tool if needed (N tokens)]") or the bare
+// absolute file path it names. A path that escapes the session's spill
+// directory is rejected; a missing file errors (wrapped os.ErrNotExist so
+// callers can errors.Is). No goroutines.
+func (s *SpillService) ReadSpilled(ctx context.Context, sessionID, ref string) (string, error) {
+	path := ref
+	if idx := strings.Index(ref, "spilled to "); idx >= 0 {
+		rest := ref[idx+len("spilled to "):]
+		if end := strings.Index(rest, " "); end > 0 {
+			path = rest[:end]
+		} else {
+			path = strings.TrimRight(rest, "]")
+		}
+	}
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return "", fmt.Errorf("spill: empty recall reference")
+	}
+
+	dir := filepath.Join(s.resolveSpillRoot(), sanitizeSpillSessionID(sessionID))
+	cleanDir, err := filepath.Abs(dir)
+	if err != nil {
+		return "", fmt.Errorf("spill: resolve dir %s: %w", dir, err)
+	}
+	cleanPath, err := filepath.Abs(path)
+	if err != nil {
+		return "", fmt.Errorf("spill: resolve path %s: %w", path, err)
+	}
+	if cleanPath != cleanDir && !strings.HasPrefix(cleanPath, cleanDir+string(filepath.Separator)) {
+		return "", fmt.Errorf("spill: reference %q escapes the spill directory for session %q", ref, sessionID)
+	}
+
+	data, err := os.ReadFile(cleanPath)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return "", fmt.Errorf("spill: spilled file missing (swept or never written): %s: %w", cleanPath, err)
+		}
+		return "", fmt.Errorf("spill: read %s: %w", cleanPath, err)
+	}
+	return string(data), nil
+}
+
 // countSpillTokens estimates the token count for the pointer line using the
 // same 3-chars-per-token heuristic as HeuristicTokenizer (the spill service
 // has no Tokenizer dependency; the estimate is advisory for the model).

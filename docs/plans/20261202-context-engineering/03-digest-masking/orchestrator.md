@@ -98,9 +98,9 @@ in Decide (no exact != on the product terms — use > with a 1e-9 guard).
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 01-break-even-policy | PENDING | 0 | |
-| 02-observation-masking | PENDING | 0 | |
-| 03-source-digests | PENDING | 0 | |
+| 01-break-even-policy | VALIDATED | 1 | landed in c4da9de24 (combined with 03-02 per wire-then-land); orchestrator repaired test block (dup field, math import, honest c=0.03 row at R<=9) |
+| 02-observation-masking | VALIDATED | 1 | landed in c4da9de24; gate F7 rig fix (unaddressable literal .Decide); fence-identity via marker constants |
+| 03-source-digests | VALIDATED | 1 | abc8e8366; orchestrator fixes: dropped test-only sort helper (U1000), added missing construction-time WithToolDigestConfig wiring |
 
 ## Execution Budgets
 

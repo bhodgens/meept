@@ -124,6 +124,86 @@ daemon log.
   depends on the header + prompt_cache_key matching the real turn byte
   for byte. See `internal/voice/AGENTS.md` "Partial context warm".
 
+## KV rewind (`llm.kv_rewind`, opt-in)
+
+On a prefix publish (the progressive compactor completing a block, branch
+04's publish seam), meept can convert the session's now-stale llama.cpp
+slot cache into a USEFUL one: erase the slot, then immediately re-Warm the
+NEW prefix (the compaction summary as the new cache root) through the
+existing context-warm lane. Config (defaults off — the disabled path makes
+ZERO HTTP calls):
+
+```json5
+llm: {
+  kv_rewind: {
+    enabled: false,    // opt-in; zero HTTP when off
+    verify_via: "ttft" // verification telemetry: metrics.db AvgTTFTMs deltas
+  },
+}
+```
+
+Wire shape (route at the SERVER ROOT — the version prefix `/v1` is an
+OpenAI-compatibility alias; `POST <base>/v1/slots/0` answers 404):
+
+- `SlotInfo` — `GET <base>/slots` (tolerant parse: absent `id` /
+  `is_processing` / `prefix_len` fall back to array position / false / 0).
+- `EraseSlot` — `POST <base>/slots/<id>?action=erase` (parameterized; the
+  legacy teardown route `/slots/0?action=erase` stays byte-identical).
+- `RewindAndWarm` — resolve the endpoint (the teardown `TeardownBaseURL`
+  resolution), pick the idle slot, erase, then Warm the new prefix.
+
+Idle-slot heuristic (v1): lowest slot id among slots with
+`is_processing == false`; when every slot is processing, the lowest id
+overall. Single-session-per-slot is assumed: erasing a slot that serves
+another session destroys ITS cache too — accepted for v1, visible via the
+`OnRewind` callback (fires on success AND every error path; failures never
+fail the publish). Requires `--slot-save-path` on the spawned
+llama-server. TTFT verification: RewindAndWarm never computes metrics; the
+e2e gate asserts via `metrics.db` `AvgTTFTMs` deltas (before/after).
+
+## ObsDrop vLLM profile (`obsdrop` per-model, contract-only)
+
+`models.json5` gains an optional per-model `obsdrop: {enabled, k}` profile
+(see docs/reference/models.md). It declares the SERVER-side ObsDrop plugin
+contract for a vLLM endpoint — the OPERATOR runs the server side (meept
+never installs server software). When enabled, `k` must be in [1,64]
+(config-load validation; an out-of-range k drops the profile with one boot
+warn). The K value flows NOWHERE at runtime: the server owns the OBS_K
+window; it exists so meept can compute consistent observation counts for
+future marker alignment. Verification is indirect (TTFT + cached_tokens
+telemetry) — ObsDrop defines no usage echoes (that is AKV below).
+
+## AKV payload client (`llm.akv`, opt-in)
+
+When enabled AND the endpoint proves AKV capability, meept MAY attach
+OPTIONAL top-level payload fields beside `messages` (zero-based indices
+into the CURRENT request's messages array, recomputed every call; drop
+executes before reposition at the same boundary):
+
+```json5
+llm: {
+  akv: {
+    enabled: false,        // fields are NEVER constructed when off
+    k: 12,                 // drop window: tool observations older than the
+                           // last K sent-turn boundaries
+    reposition_start: 4,   // first boundary after which repositions may fire
+    reposition_every: 2,   // reposition cadence past start
+  },
+}
+```
+
+Capability probe: the first eligible call carries ONE trivial reposition.
+(A) the response's `usage.prompt_tokens_details` echoes
+`drop_skipped_tokens` / `repos_tokens` => capable; (B) HTTP 400 (strict
+OpenAI-compatible servers reject unknown fields — the common cloud case)
+=> the turn is RETRIED ONCE without the fields (a user's turn never dies
+to a probe) and not-capable is cached; (C) 200 without echo keys =>
+lenient-ignore, not-capable cached. Verdicts cache per (host, session)
+(LRU-bounded at 256 entries); B/C mean the fields are NEVER sent again for
+that session. Requires an AKV-patched SGLang server (paper repo; meept
+never installs it). Invariant: meept NEVER removes messages from the
+request — the full history is always sent; only the indices change.
+
 ## Test coverage
 
 - `e2e/suites/session-affinity/` — headers carry the right session on

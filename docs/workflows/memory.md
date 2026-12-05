@@ -106,6 +106,34 @@ the daemon lifecycle ctx, stop joined in `stopComponents` before the
 memory manager closes. Ring absent (assembler off) or manager nil arms
 nothing — the flag-off boot stays byte-identical.
 
+### Working Ring Capacity + Eviction Upgrades (leaf 05-04, C7)
+
+- **Capacity knob:** `[agent.context_assembler] working_max_tokens`.
+  An explicit value (> 0) is the ring capacity verbatim. 0 (unset,
+  default) DERIVES the ring share as **0.20 × the discovered context
+  window** — the allocator's Memory-section fraction — resolved through
+  the loop's window-discovery precedence (`model_context_limit`
+  override > served model ContextLimit > firewall model limit); when no
+  window resolves the flat 8192 default stands, so the no-config boot
+  keeps EXACTLY today's ring. The knob crosses only at the daemon
+  wiring layer (`assemblerWorkConfig(cfg, windowTokens)`); the working
+  package stays config-free, and the tierpolicy engine reads the same
+  derived value as its working-band ceiling
+  (`assemblerWorkConfigValue`).
+- **Importance-weighted eviction:** `working.Turn.Weight` (float64,
+  default 0). Eviction picks the LOWEST (Weight, At) — weight primary,
+  oldest At breaks ties. All-zero weights reproduce the previous
+  LRU-by-At behavior byte-identically.
+- **Resident sketches:** an evicted turn leaves a one-line sketch turn
+  resident in the ring — role `"sketch"`, the turn's FIRST LINE capped
+  at 200 chars (~50 tokens), Weight 0 — so the ring always covers full
+  session history (verbatim recent, sketched old). The sketch counts
+  against `MaxTokens` like any turn; evicting a sketch is a plain drop
+  (its full-text source already went to the sink at eviction — never
+  deleted, never duplicated). Sketches are FILTERED at `Flush`, not
+  lost: the flush queue never forwards a sketch, and the queue always
+  clears (zero real turns still counts as a clean flush).
+
 ### Ambient Candidate Confidence Disposal (three bands)
 
 Ambient extraction (`memory.epistemic.ambient_extraction`) defaults **on**

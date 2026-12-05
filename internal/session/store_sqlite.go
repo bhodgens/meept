@@ -51,6 +51,11 @@ type SQLiteStore struct {
 	// best-effort: a fold failure never fails the save.
 	projections *SessionProjectionRegistry
 
+	// messageEdgesReady records that the additive session_message_edges
+	// table (leaf 05-03, store_edges.go) has been lazy-created on this
+	// handle. Guarded by mu (both Set/Get paths hold it).
+	messageEdgesReady bool
+
 	// storageEvents, when set, publishes RecordChanged events on
 	// storage.record.changed strictly AFTER durable commit (contract S4,
 	// leaf 03/04). Best-effort: a publish never fails a save/delete.
@@ -2775,6 +2780,38 @@ func (s *SQLiteStore) GetCompactionEntries(sessionID string) ([]CompactionEntry,
 	}
 
 	return entries, nil
+}
+
+// GetPrefixBlocks returns the persisted prefix-block summary texts for a
+// session (context-engineering 04-04): the CompactionContent.Summary of
+// every entry_type='compaction' row, ordered chronologically (by id, the
+// append order of the blocks). Empty/whitespace summaries are skipped;
+// unparseable rows are logged and skipped (never fail the read). A session
+// with no compaction rows returns a nil slice with a nil error — the
+// restore rehydration treats that as "no blocks" and restores
+// byte-identically to the pre-feature path.
+func (s *SQLiteStore) GetPrefixBlocks(sessionID string) ([]string, error) {
+	entries, err := s.GetCompactionEntries(sessionID)
+	if err != nil {
+		return nil, err
+	}
+
+	var blocks []string
+	for _, entry := range entries {
+		var content CompactionContent
+		if err := json.Unmarshal([]byte(entry.Content), &content); err != nil {
+			s.logger.Warn("failed to parse compaction content for prefix block",
+				"entry_id", entry.ID,
+				"error", err,
+			)
+			continue
+		}
+		if strings.TrimSpace(content.Summary) == "" {
+			continue
+		}
+		blocks = append(blocks, content.Summary)
+	}
+	return blocks, nil
 }
 
 // --- Tool call operations ---

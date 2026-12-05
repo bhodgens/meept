@@ -635,6 +635,31 @@ type AgentConfig struct {
 	SummaryLevelThreshold int
 	// Compaction holds context compaction settings for the agent loop.
 	Compaction CompactionAgentConfig
+	// AppendOnlyPrompt gates the append-only turn prompt (plan
+	// 20261202-context-engineering contract C3): iteration 1 renders once
+	// and freezes (freezeTurnPrompt); iterations 2..N append only the new
+	// assistant/tool messages and dispatch with llm.WithFrozenPrompt(true).
+	// Zero value (Enabled false) keeps every turn on the legacy render path
+	// — byte-identical. Wired from config.Agent.AppendOnlyPrompt via
+	// SetAppendOnlyPromptConfig (daemon wiring + ConfigSnapshot clones).
+	AppendOnlyPrompt AppendOnlyPromptAgentConfig
+	// ToolDigest gates digest-at-entry for oversized tool outputs (plan
+	// 20261202-context-engineering leaf 03-03). Zero value (Enabled false)
+	// keeps the legacy ToolResultMaxTokens truncation path byte-identical.
+	// Wired from config.Agent.ToolDigest via SetToolDigestConfig.
+	ToolDigest ToolDigestAgentConfig
+	// PromptMasking gates break-even observation masking (plan
+	// 20261202-context-engineering contract C4, leaf 03-02). Zero value
+	// (Enabled false) never calls Decide and keeps the resend view
+	// byte-identical. Wired from config.Agent.PromptMasking via
+	// SetPromptMaskingConfig.
+	PromptMasking PromptMaskingAgentConfig
+	// Selection gates scored membership selection (plan
+	// 20261202-context-engineering contract C8, leaf 05-01/05-02). Zero
+	// value (Enabled false) keeps the windowed path byte-identical.
+	// Wired from config.Agent.Selection via SetSelectionConfig /
+	// WithSelectionConfig.
+	Selection SelectionAgentConfig
 	// OverflowStrategy controls what happens when context hits the hard limit.
 	// Valid values: "drop", "summarize", "restart". Default: "restart".
 	// Threaded into ContextFirewallConfig at firewall construction time.
@@ -708,6 +733,96 @@ type CompactionAgentConfig struct {
 	// DecisionKeepBar is the score (0-4) an entry must reach to survive
 	// decision-model compaction (compaction.decision_keep_bar, default 2).
 	DecisionKeepBar int
+	// Progressive carries the [compaction.progressive] settings (C6,
+	// context-engineering 04-03): the loop-side trigger/apply/epoch lane.
+	// Zero value (Enabled false) = the lane is inert, byte-identical.
+	Progressive llm.ProgressiveConfig
+}
+
+// AppendOnlyPromptAgentConfig is the loop-side mirror of
+// config.AppendOnlyPromptConfig (contract C3). Kept as a distinct type so
+// the loop does not import the config schema shape directly into its
+// AgentConfig surface (mirrors CompactionAgentConfig).
+type AppendOnlyPromptAgentConfig struct {
+	// Enabled freezes the turn prompt at iteration 1 (loop_snapshot.go).
+	Enabled bool
+	// OverflowFallback is the would-be-overflow policy: "rerender" (the
+	// only supported value) drops the frozen snapshot and re-renders via
+	// the legacy path for the rest of the turn (sticky).
+	OverflowFallback string
+}
+
+// ToolDigestAgentConfig holds the agent-loop copy of [agent.tool_digest]
+// (plan 20261202-context-engineering leaf 03-03). Zero value (Enabled false)
+// = the legacy ToolResultMaxTokens truncation path, byte-identical.
+type ToolDigestAgentConfig struct {
+	// Enabled turns on digest-at-entry + spill recall.
+	Enabled bool
+	// ThresholdTokens is the output size (3 chars/token) above which an
+	// output is digested instead of truncated (default 3000).
+	ThresholdTokens int
+	// VerbatimMaxChars bounds the verbatim rule: outputs at or under this
+	// many chars are kept verbatim (default 300).
+	VerbatimMaxChars int
+}
+
+// Normalized resolves defaults for zero-valued numeric fields so an
+// explicitly-enabled but unconfigured block still behaves sanely.
+func (c ToolDigestAgentConfig) Normalized() ToolDigestAgentConfig {
+	out := c
+	if out.ThresholdTokens <= 0 {
+		out.ThresholdTokens = 3000
+	}
+	if out.VerbatimMaxChars <= 0 {
+		out.VerbatimMaxChars = 300
+	}
+	return out
+}
+
+// PromptMaskingAgentConfig is the loop-side mirror of the
+// [agent.prompt_masking] config block (contract C4, leaf 03-02). It maps
+// onto llm.MaskingPolicyConfig at the masking pass (plain struct mapping at
+// the loop — the import-cycle rule, like AppendOnlyPromptAgentConfig);
+// defaults live in Normalized, not in the policy struct (C4: the zero-value
+// policy is inert-by-value).
+type PromptMaskingAgentConfig struct {
+	// Enabled turns the masking cadence on.
+	Enabled bool
+	// KeepRecent is K: the newest K tool observations are never masked.
+	KeepRecent int
+	// CadenceMultiplier defines K' = multiplier*K; the check fires at
+	// steps where step mod K' == 0.
+	CadenceMultiplier int
+	// CachePriceRatio is c (default 0.1); a per-model override > 0 wins.
+	CachePriceRatio float64
+	// BreakEven gates on the break-even rule (default true).
+	BreakEven bool
+	// MinSavingsFloorTokens is the minimum B a mask must clear.
+	MinSavingsFloorTokens int
+	// StaticRemainingCalls is the R fallback estimate (calls, default 4).
+	StaticRemainingCalls int
+}
+
+// Normalized resolves the C4 defaults for zero-valued numeric fields so an
+// explicitly-enabled but unconfigured block still behaves sanely.
+func (c PromptMaskingAgentConfig) Normalized() PromptMaskingAgentConfig {
+	out := c
+	if out.KeepRecent <= 0 {
+		out.KeepRecent = 8
+	}
+	if out.CadenceMultiplier <= 0 {
+		out.CadenceMultiplier = 2
+	}
+	if out.CachePriceRatio <= 0 {
+		out.CachePriceRatio = 0.1
+	}
+	if out.MinSavingsFloorTokens <= 0 {
+		out.MinSavingsFloorTokens = 20000
+	}
+	if out.StaticRemainingCalls <= 0 {
+		out.StaticRemainingCalls = 4
+	}
+	return out
 }
 
 // DefaultAgentConfig returns a configuration with sensible defaults.
@@ -742,12 +857,28 @@ type AgentLoop struct {
 	llm             llm.Chatter          // Interface for LLM operations (Client or ProviderManager)
 	llmClient       *llm.Client          // Concrete client for config access (may be nil if using ProviderManager)
 	contextFirewall *llm.ContextFirewall // Reference to the context firewall wrapper (nil if not enabled)
-	resolver        *llm.Resolver        // Model resolver for alias resolution
-	modelRef        string               // Model reference from agent spec (can be alias or direct ref)
-	spec            *AgentSpec           // Agent specification (for inference parameter overrides)
-	acpExecutor     *ACPExecutor         // external acp turn producer (dim 3A); nil = local loop only. guarded by mu
-	executor        *Executor
-	registry        ToolRegistry
+	// progressiveCompactor is the C6 background summarizer lane handle
+	// (context-engineering 04-03): constructed in NewAgentLoop when
+	// [compaction.progressive].enabled and a chatter is available; also
+	// attachable post-construction via SetProgressiveCompactor (daemon
+	// wiring). Nil = lane off, byte-identical legacy.
+	progressiveCompactor *llm.ProgressiveCompactor
+	// progState is the loop-side trigger/apply/epoch state (04-03 T1-T3).
+	// Owned by progMu; see loop_progressive.go for the algorithm (APEC
+	// order: apply, then tau_hard sync fallback, then tau_soft start).
+	progState progressiveTriggerState
+	progMu    sync.Mutex
+	// Unit-test injection seams for the epoch rollover (04-03): nil in
+	// production — the rollover reaches the firewall's EXISTING compactor
+	// and the wired session store. Set only by tests.
+	epochTestCompactor epochCompactor
+	epochTestLeaf      func(sessionID string) int64
+	resolver           *llm.Resolver // Model resolver for alias resolution
+	modelRef           string        // Model reference from agent spec (can be alias or direct ref)
+	spec               *AgentSpec    // Agent specification (for inference parameter overrides)
+	acpExecutor        *ACPExecutor  // external acp turn producer (dim 3A); nil = local loop only. guarded by mu
+	executor           *Executor
+	registry           ToolRegistry
 	// dynamic-tools (branch 03): per-conversation tool-exposure plans. The
 	// LLM payload is scoped to the plan's active set and grows append-only
 	// on promotion within an episode (the token saving). Owned by
@@ -774,6 +905,10 @@ type AgentLoop struct {
 	// schemaModeSet distinguishes "explicitly set" from zero-value config.
 	schemaModeCfg config.AgentToolsConfig
 	schemaModeSet bool
+
+	// toolDigestSpill is the SpillService the digest entry hook spills
+	// oversized originals to (leaf 03-03). Nil = digest lane inert.
+	toolDigestSpill *llm.SpillService
 
 	// exposureDowngradeWarned tracks which model refs already emitted the
 	// one-time "search downgraded to predicted" warn (dynamic-tools leaf 05,
@@ -924,6 +1059,35 @@ type AgentLoop struct {
 	// per turn alongside guardRetried); if the rewrite also dumps, the
 	// canned line ships as before.
 	terminateGuardRetried bool
+
+	// --- Append-only turn prompt (plan 20261202-context-engineering C3,
+	// loop_snapshot.go). Guarded by l.mu; cleared per turn (turn START in
+	// resetTurnGuards AND turn END via reasoningCycle's clearTurnSnapshot
+	// defer) — a snapshot never persists across turns.
+	// turnPromptSnapshot is the FROZEN iteration-1 render (post-budget,
+	// post-window, post-lanes): iterations 2..N dispatch snapshot +
+	// appends instead of re-rendering. nil = frozen mode never armed.
+	turnPromptSnapshot []llm.ChatMessage
+	// turnPromptHash is the sha256 of the rendered snapshot bytes;
+	// recomputed on freeze and on every appendTurnMessages.
+	turnPromptHash string
+	// turnSnapshotSyncLen tracks how many conversation messages the
+	// snapshot already carries (snapshot = rendered window + recorded tail;
+	// conversation messages include the system-prompt-free history, while
+	// the snapshot includes the system render, so the tail diff is by
+	// conversation-history length). Cleared with the snapshot per turn.
+	turnSnapshotSyncLenCount int
+	// turnLegacyMode is the STICKY overflow-fallback flag: once armed
+	// (would-be snapshot overflow under overflow_fallback="rerender"),
+	// the REST of the turn re-renders via the legacy path — the frozen
+	// lane is not revisited this turn.
+	turnLegacyMode bool
+	// turnStepCount is the TURN-SCOPED masking step counter (contract
+	// C4, leaf 03-02): incremented at each tool-result append (the same
+	// place the appendTurnMessages sync runs), cleared per turn in
+	// resetTurnGuards. The masking cadence fires at steps where
+	// turnStepCount mod (CadenceMultiplier*KeepRecent) == 0.
+	turnStepCount int
 
 	// Turn tool ledger (anti-hallucination contract, e2e run 7 rkl3Th):
 	// per-turn count of tools the model ACTUALLY emitted for execution.
@@ -1251,6 +1415,19 @@ type AgentLoop struct {
 	// GetMessages; never used for writes.
 	sessionReader sessionMessageReader
 
+	// prefixBlocks reader (context-engineering 04-04): the narrow store
+	// capability powering restore rehydration of persisted prefix blocks.
+	// Wired alongside sessionReader when the store implements
+	// GetPrefixBlocks; nil = restore without blocks (unchanged path).
+	prefixBlockReader prefixBlockReader
+
+	// messageEdges is the derived dependency-edge store capability
+	// (context-engineering leaf 05-03): persisted per session so the
+	// one-hop expansion survives restarts. Wired via SetSessionStore
+	// when the store implements the narrow interface; nil = selection
+	// runs without edges (unchanged pre-leaf-03 behavior).
+	messageEdges messageEdgesStore
+
 	// restoreMessageLimit is session.restore_message_limit (0 = restore
 	// all). Consumed by conversationRestoreFn to tail-cap restored
 	// history.
@@ -1261,6 +1438,13 @@ type AgentLoop struct {
 	// receives a store implementing sessionMessageReader. Consumed by
 	// conversations.GetOrRestore on the turn path (RunOnceWithParts).
 	conversationRestoreFn func(id string) ([]llm.ChatMessage, error)
+
+	// restorePrefixBlocks hydrates the persisted prefix blocks for a
+	// conversation (context-engineering 04-04). Nil = no block reader
+	// wired: restore stays byte-identical to the pre-feature path. Called
+	// at GetOrRestore time, alongside conversationRestoreFn, BEFORE the
+	// first render so a restarted session keeps its compacted prefix.
+	restorePrefixBlocks func(id string) ([]string, error)
 
 	// Branch navigation (wired after construction)
 	branchManager branchManager
@@ -1544,6 +1728,26 @@ type branchManager interface {
 // and loop.go already imports internal/session.
 type sessionMessageReader interface {
 	GetMessages(sessionID string, offset, limit int) ([]session.Message, error)
+}
+
+// prefixBlockReader is the narrow structural interface for reading persisted
+// prefix blocks (context-engineering 04-04 restore rehydration). Satisfied
+// by session.Store (SQLiteStore + MemoryStore GetPrefixBlocks); asserted
+// OPTIONALLY at SetSessionStore time so readers without the capability
+// restore exactly as before (byte-identical no-blocks path).
+type prefixBlockReader interface {
+	GetPrefixBlocks(sessionID string) ([]string, error)
+}
+
+// messageEdgesStore is the narrow structural interface for the derived
+// dependency-edge table (context-engineering leaf 05-03): the loop
+// persists DeriveEdges output at freeze and reads the persisted table
+// back for the selection expansion pass. Satisfied by session.Store
+// (both stores); asserted OPTIONALLY at SetSessionStore time so stores
+// without the capability keep selection edge-free (byte-identical).
+type messageEdgesStore interface {
+	SetMessageEdges(sessionID string, edges []session.MessageEdge) error
+	GetMessageEdges(sessionID string) ([]session.MessageEdge, error)
 }
 
 // MCPServerInfo describes a connected MCP server for system prompt context.
@@ -3973,6 +4177,55 @@ func NewAgentLoop(sessionID string, workingDir string, opts ...LoopOption) *Agen
 		loop.llm = firewall
 		loop.contextFirewall = firewall
 		loop.logger.Debug("ContextFirewall enabled for agent loop")
+
+		// Progressive lane (context-engineering 04-03, C6): construct the
+		// background summarizer when [compaction.progressive].enabled and
+		// arm the firewall demotion (the utilization-driven inline Compact
+		// trigger is owned by the lane from here). Opt-in: flag off leaves
+		// nothing constructed and the firewall trigger byte-identical.
+		if loop.config.Compaction.Progressive.Enabled && loop.llmClient != nil && loop.sessionStore != nil {
+			if segStore, ok := any(loop.sessionStore).(interface {
+				GetMessageIDRange(sessionID string, fromID, toID int64) ([]llm.SegmentMessage, error)
+			}); ok {
+				// Normalize zero numeric fields through the C6 shipped
+				// defaults (an enabled-but-unconfigured block still
+				// behaves sanely; explicit config values win).
+				progCfg := loop.config.Compaction.Progressive
+				def := llm.DefaultProgressiveConfig()
+				if progCfg.TauSoft <= 0 {
+					progCfg.TauSoft = def.TauSoft
+				}
+				if progCfg.TauHard <= 0 {
+					progCfg.TauHard = def.TauHard
+				}
+				if progCfg.SummaryCapTokens <= 0 {
+					progCfg.SummaryCapTokens = def.SummaryCapTokens
+				}
+				if progCfg.TailBudgetTokens <= 0 {
+					progCfg.TailBudgetTokens = def.TailBudgetTokens
+				}
+				if progCfg.PrefixSoftCapTokens <= 0 {
+					progCfg.PrefixSoftCapTokens = def.PrefixSoftCapTokens
+				}
+				if progCfg.MaxInflight <= 0 {
+					progCfg.MaxInflight = def.MaxInflight
+				}
+				loop.progressiveCompactor = llm.NewProgressiveCompactor(
+					progCfg,
+					progressiveStoreAdapter{store: segStore},
+					loop.llm,
+					loop.logger,
+				)
+				if loop.progressiveCompactor != nil {
+					firewall.SetProgressiveActive(true)
+					loop.logger.Info("progressive compaction lane enabled",
+						"tau_soft", loop.config.Compaction.Progressive.TauSoft,
+						"tau_hard", loop.config.Compaction.Progressive.TauHard,
+						"prefix_soft_cap_tokens", loop.config.Compaction.Progressive.PrefixSoftCapTokens,
+					)
+				}
+			}
+		}
 	}
 
 	// Multi-turn budget tracker is OPT-IN, like the hierarchical budget: it
@@ -4128,6 +4381,118 @@ func WithCompactionConfig(cfg config.CompactionConfig) LoopOption {
 			SpillEnabled:      cfg.SpillEnabled,
 			DecisionEnabled:   cfg.DecisionEnabled,
 			DecisionKeepBar:   cfg.DecisionKeepBar,
+			Progressive: llm.ProgressiveConfig{
+				Enabled:             cfg.Progressive.Enabled,
+				TauSoft:             cfg.Progressive.TauSoft,
+				TauHard:             cfg.Progressive.TauHard,
+				SummaryCapTokens:    cfg.Progressive.SummaryCapTokens,
+				TailBudgetTokens:    cfg.Progressive.TailBudgetTokens,
+				PrefixSoftCapTokens: cfg.Progressive.PrefixSoftCapTokens,
+				MaxInflight:         cfg.Progressive.MaxInflight,
+			},
+		}
+	}
+}
+
+// SetAppendOnlyPromptConfig wires the append-only turn prompt settings from
+// the user-facing config schema into the agent loop config (contract C3,
+// plan 20261202-context-engineering leaf 02). No-op keeps the legacy render
+// path; the daemon calls this alongside SetCompactionConfig and per-session
+// clones inherit the setting through WithAgentConfig in ConfigSnapshot.
+func (l *AgentLoop) SetAppendOnlyPromptConfig(cfg config.AppendOnlyPromptConfig) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.config.AppendOnlyPrompt = AppendOnlyPromptAgentConfig{
+		Enabled:          cfg.Enabled,
+		OverflowFallback: cfg.OverflowFallback,
+	}
+}
+
+// WithAppendOnlyPromptConfig wires the append-only turn prompt config block
+// into the loop's AgentConfig (contract C3, leaf 02). Plain config copy —
+// the feature reads l.config.AppendOnlyPrompt per turn, so construction-time
+// vs post-construction wiring are equivalent (unlike the firewall-baked
+// compaction lane). Daemon template wiring uses this option; clones inherit
+// through WithAgentConfig in ConfigSnapshot.
+func WithAppendOnlyPromptConfig(cfg config.AppendOnlyPromptConfig) LoopOption {
+	return func(l *AgentLoop) {
+		l.config.AppendOnlyPrompt = AppendOnlyPromptAgentConfig{
+			Enabled:          cfg.Enabled,
+			OverflowFallback: cfg.OverflowFallback,
+		}
+	}
+}
+
+// SetToolDigestConfig wires the [agent.tool_digest] digest-at-entry settings
+// (plan 20261202-context-engineering leaf 03-03) into the loop config.
+// Mirrors SetAppendOnlyPromptConfig: plain config copy, read per turn; zero
+// values (Enabled false) keep the legacy truncation path byte-identical.
+// Per-session clones inherit through WithAgentConfig in ConfigSnapshot.
+func (l *AgentLoop) SetToolDigestConfig(cfg config.ToolDigestConfig) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.config.ToolDigest = ToolDigestAgentConfig{
+		Enabled:          cfg.Enabled,
+		ThresholdTokens:  cfg.ThresholdTokens,
+		VerbatimMaxChars: cfg.VerbatimMaxChars,
+	}
+}
+
+// SetToolDigestService attaches the SpillService the digest entry hook spills
+// originals to (leaf 03-03). Mirrors the Set* family: nil-guarded, safe to
+// call any time; a nil service disables the spill lane (the digest hook then
+// stays inert even when config enables it — no digest without a recall
+// affordance, Manus rule).
+func (l *AgentLoop) SetToolDigestService(svc *llm.SpillService) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.toolDigestSpill = svc
+}
+
+// WithToolDigestConfig wires the [agent.tool_digest] config block into the
+// loop's AgentConfig (leaf 03-03), mirroring WithAppendOnlyPromptConfig.
+func WithToolDigestConfig(cfg config.ToolDigestConfig) LoopOption {
+	return func(l *AgentLoop) {
+		l.config.ToolDigest = ToolDigestAgentConfig{
+			Enabled:          cfg.Enabled,
+			ThresholdTokens:  cfg.ThresholdTokens,
+			VerbatimMaxChars: cfg.VerbatimMaxChars,
+		}
+	}
+}
+
+// SetPromptMaskingConfig wires the [agent.prompt_masking] break-even
+// masking settings (plan 20261202-context-engineering contract C4, leaf
+// 03-02) into the loop config. Mirrors SetToolDigestConfig: plain config
+// copy, read per turn; zero values (Enabled false) keep the masking pass
+// inert — Decide is never called and the resend view stays byte-identical.
+// Per-session clones inherit through WithAgentConfig in ConfigSnapshot.
+func (l *AgentLoop) SetPromptMaskingConfig(cfg config.PromptMaskingConfig) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.config.PromptMasking = PromptMaskingAgentConfig{
+		Enabled:               cfg.Enabled,
+		KeepRecent:            cfg.KeepRecent,
+		CadenceMultiplier:     cfg.CadenceMultiplier,
+		CachePriceRatio:       cfg.CachePriceRatio,
+		BreakEven:             cfg.BreakEven,
+		MinSavingsFloorTokens: cfg.MinSavingsFloorTokens,
+		StaticRemainingCalls:  cfg.StaticRemainingCalls,
+	}
+}
+
+// WithPromptMaskingConfig wires the [agent.prompt_masking] config block
+// into the loop's AgentConfig (leaf 03-02), mirroring WithToolDigestConfig.
+func WithPromptMaskingConfig(cfg config.PromptMaskingConfig) LoopOption {
+	return func(l *AgentLoop) {
+		l.config.PromptMasking = PromptMaskingAgentConfig{
+			Enabled:               cfg.Enabled,
+			KeepRecent:            cfg.KeepRecent,
+			CadenceMultiplier:     cfg.CadenceMultiplier,
+			CachePriceRatio:       cfg.CachePriceRatio,
+			BreakEven:             cfg.BreakEven,
+			MinSavingsFloorTokens: cfg.MinSavingsFloorTokens,
+			StaticRemainingCalls:  cfg.StaticRemainingCalls,
 		}
 	}
 }
@@ -4151,6 +4516,15 @@ func (l *AgentLoop) SetCompactionConfig(cfg config.CompactionConfig) {
 		SpillEnabled:      cfg.SpillEnabled,
 		DecisionEnabled:   cfg.DecisionEnabled,
 		DecisionKeepBar:   cfg.DecisionKeepBar,
+		Progressive: llm.ProgressiveConfig{
+			Enabled:             cfg.Progressive.Enabled,
+			TauSoft:             cfg.Progressive.TauSoft,
+			TauHard:             cfg.Progressive.TauHard,
+			SummaryCapTokens:    cfg.Progressive.SummaryCapTokens,
+			TailBudgetTokens:    cfg.Progressive.TailBudgetTokens,
+			PrefixSoftCapTokens: cfg.Progressive.PrefixSoftCapTokens,
+			MaxInflight:         cfg.Progressive.MaxInflight,
+		},
 	}
 }
 
@@ -4635,6 +5009,22 @@ func (l *AgentLoop) RunOnceWithParts(ctx context.Context, userMessage string, pa
 	if restoreErr != nil {
 		// conv is a fresh conversation; the turn proceeds unaffected.
 		l.logRestoreFailure(conversationID, restoreErr)
+	}
+	// Prefix-block rehydration (context-engineering 04-04): AFTER restore,
+	// BEFORE any render — a restarted session keeps its compacted prefix.
+	// Best-effort: a block-read failure restores without blocks (never
+	// fails the turn); a reader not wired leaves this a no-op
+	// (byte-identical no-blocks path). Idempotent wrap: content already
+	// carrying the C5 markers is appended byte-identical (no double wrap).
+	if l.restorePrefixBlocks != nil {
+		if blocks, berr := l.restorePrefixBlocks(conversationID); berr != nil {
+			l.logger.Warn("conversation restore: prefix-block fetch failed; restoring without blocks",
+				"conversation", conversationID,
+				"error", berr,
+			)
+		} else {
+			conv.rehydratePrefixBlocks(blocks)
+		}
 	}
 
 	// Protect the conversation from LRU eviction while this turn is in-flight.
@@ -6176,6 +6566,16 @@ func (l *AgentLoop) resetTurnGuards(conversationID ...string) {
 	// a stale prompt must never gate a later turn's model choice).
 	l.turnUserPrompt = ""
 	l.clearTurnPosturePrompt()
+	// Append-only turn snapshot (C3): turn-START clear — a resumed or
+	// follow-up generation must never inherit a prior turn's frozen
+	// render. clearTurnSnapshot is nil-safe (it only resets the three
+	// fields above) and also clears the sticky legacy fallback flag.
+	l.turnPromptSnapshot = nil
+	l.turnPromptHash = ""
+	l.turnLegacyMode = false
+	// Masking cadence counter (C4, leaf 03-02): turn-scoped, reset with
+	// the rest of the guard state.
+	l.turnStepCount = 0
 	l.mu.Unlock()
 }
 
@@ -6253,6 +6653,21 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 	l.safeTransition(StateThinking, "reasoning_cycle_start", map[string]any{
 		"conversation_id": conversationID,
 	})
+
+	// Append-only turn prompt (C3): the snapshot is cleared here too (turn
+	// END), not just at turn START — a turn that ends mid-tool-loop (guard
+	// terminalization, error, park) leaves no frozen render behind for the
+	// next turn or a re-entrant cycle on the same loop.
+	defer l.clearTurnSnapshot()
+
+	// Frozen lane arming (C3): read the config once per cycle. Flag off =
+	// byte-identical legacy path (every branch below keeps the legacy
+	// render). turnLegacyMode may be armed mid-cycle by the overflow
+	// guardrail (sticky for the rest of the turn).
+	l.mu.RLock()
+	appendOnlyEnabled := l.config.AppendOnlyPrompt.Enabled
+	appendOnlyFallback := l.config.AppendOnlyPrompt.OverflowFallback
+	l.mu.RUnlock()
 
 	for iteration := 1; iteration <= l.config.MaxIterations; iteration++ {
 		// Reset per-iteration tracking
@@ -6397,20 +6812,108 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 		effectiveBudget := max(iterBudget-toolOverhead,
 			// minimum budget for messages
 			2000)
-		removed := conv.TruncateByTokens(effectiveBudget)
-		if removed > 0 {
-			l.logger.Debug("Truncated conversation for token budget",
-				"removed", removed,
-				"budget", effectiveBudget,
-				"tool_overhead", toolOverhead,
-				"conversation", conversationID,
-			)
+		var messages []llm.ChatMessage
+
+		// --- Append-only turn prompt (contract C3, loop_snapshot.go) ---
+		// Mode switch around the legacy render. Frozen mode is armed when
+		// the config flag is on AND the turn is still on the frozen lane:
+		//   iteration 1: run the legacy render (below) then FREEZE the
+		//     exact message list that goes out (freezeTurnPrompt).
+		//   iterations 2..N: SKIP TruncateByTokens/GetWindowedMessages;
+		//     use snapshot + appended messages only, with
+		//     llm.WithFrozenPrompt(true) so the firewall never reduces.
+		//   overflow before a frozen dispatch: fallback "rerender" (the
+		//     default) arms turnLegacyMode — STICKY for the rest of the
+		//     turn — and this iteration re-renders via the legacy path.
+		// Flag off (or fallback already armed): today's path, byte-identical.
+		l.mu.RLock()
+		legacyArmed := l.turnLegacyMode
+		l.mu.RUnlock()
+		frozenMode := appendOnlyEnabled && !legacyArmed
+		// Scored membership selection (contract C8, leaf 05-01): when
+		// enabled it REPLACES the windowed membership on whichever path
+		// renders this iteration — freeze-time under append-only,
+		// GetWindowedMessages replacement under legacy mode. Same
+		// SelectBlocks both paths. Flag off = nil = byte-identical.
+		l.mu.RLock()
+		selectionCfg := l.config.Selection
+		l.mu.RUnlock()
+		var selectionRun func(msgs []llm.ChatMessage, query string) []llm.ChatMessage
+		if selectionCfg.Enabled {
+			selectionRun = func(msgs []llm.ChatMessage, q string) []llm.ChatMessage {
+				return l.runSelectionMembership(conv, msgs, selectionCfg, q)
+			}
+		}
+		if frozenMode {
+			if snap, _ := l.turnSnapshot(); snap != nil {
+				// Iteration 2..N under append-only: the frozen prefix
+				// stands; skip TruncateByTokens + GetWindowedMessages.
+				messages = snap
+				// Snapshot appends happen BELOW (assistant/tool-result
+				// recording) so the next iteration sees them in the
+				// snapshot.
+			} else {
+				// Iteration 1: legacy render, then freeze below.
+				removed := conv.TruncateByTokens(effectiveBudget)
+				if removed > 0 {
+					l.logger.Debug("Truncated conversation for token budget",
+						"removed", removed,
+						"budget", effectiveBudget,
+						"tool_overhead", toolOverhead,
+						"conversation", conversationID,
+					)
+				}
+				windowed := conv.GetWindowedMessages(effectiveBudget)
+				if selectionRun != nil {
+					messages = selectionRun(windowed, normalizeSelectionQuery(conv.LastUserMessage()))
+				} else {
+					messages = windowed
+				}
+			}
+		} else {
+			// Legacy path (flag off, or sticky rerender fallback armed).
+			removed := conv.TruncateByTokens(effectiveBudget)
+			if removed > 0 {
+				l.logger.Debug("Truncated conversation for token budget",
+					"removed", removed,
+					"budget", effectiveBudget,
+					"tool_overhead", toolOverhead,
+					"conversation", conversationID,
+				)
+			}
+
+			// Get messages for LLM with windowed context to prevent token explosion
+			// This preserves system prompt, original user message, and recent context
+			// Uses the same effective budget that accounts for tool definition overhead
+			windowed := conv.GetWindowedMessages(effectiveBudget)
+			if selectionRun != nil {
+				messages = selectionRun(windowed, normalizeSelectionQuery(conv.LastUserMessage()))
+			} else {
+				messages = windowed
+			}
 		}
 
-		// Get messages for LLM with windowed context to prevent token explosion
-		// This preserves system prompt, original user message, and recent context
-		// Uses the same effective budget that accounts for tool definition overhead
-		messages := conv.GetWindowedMessages(effectiveBudget)
+		// Break-even observation masking (contract C4, leaf 03-02): the
+		// turn-scoped step counter gates the cadence (t mod K' == 0,
+		// t > 0); on a cadence step the older-than-K tool observations
+		// in THIS dispatch's view are masked per the break-even policy.
+		// Under the frozen lane the snapshot standing behind `messages`
+		// is re-frozen with the rewritten bytes (masked spans stay
+		// masked — one deliberate prefix break, then stable bytes);
+		// under the legacy path the rewrite applies to this iteration's
+		// windowed view only. Flag-off (Enabled false) never calls
+		// Decide — byte-identical.
+		l.maybeMaskObservations(&messages, frozenMode)
+
+		// Progressive trigger/apply/epoch tick (contract C6, leaf
+		// 04-03): APEC Algorithm 3 order — apply-if-READY first
+		// (TryCollect non-blocking, NEVER inside an LLM call), then the
+		// tau_hard synchronous fallback, then the tau_soft segment
+		// start. Runs BETWEEN iterations, before the dispatch; an apply
+		// intentionally forces one prefix break at the NEXT iteration
+		// (blocks append; tail shrinks from the front). Flag-off /
+		// nil-lane: returns immediately, byte-identical.
+		l.progressiveTick(ctx, conv, l.SessionID())
 
 		// Prefill retry (2026-09-24 8B prose-answer investigation): the
 		// unbacked-claims nudge stashes a prefill when the model declines
@@ -6474,7 +6977,23 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 		l.pendingHookMessages = nil
 		l.mu.Unlock()
 		if len(pending) > 0 {
-			messages = append(pending, messages...)
+			// FROZEN LANE (leaf 02-append-only/03): with a standing
+			// snapshot, hook messages APPEND at the snapshot tail — never
+			// prepended mid-list (leaf 02-02's checklist rule). The PII
+			// lane's appended-only slice (messages[len(snapshot):]) then
+			// covers exactly these messages, so staged hook text still
+			// gets the outbound security pass before dispatch.
+			frozenHookTail := false
+			if frozenMode {
+				if _, hash := l.turnSnapshot(); hash != "" {
+					frozenHookTail = true
+				}
+			}
+			if frozenHookTail {
+				messages = append(messages, pending...)
+			} else {
+				messages = append(pending, messages...)
+			}
 		}
 
 		// Inject few-shot examples from shadow training (only on first iteration)
@@ -6500,7 +7019,27 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 		// placeholders would replace the originals in every later turn.
 		// The transform lane shapes what the MODEL sees this iteration
 		// only.
-		if l.hookRegistry != nil && len(messages) > 0 {
+		//
+		// FROZEN LANE DISCIPLINE (leaf 02-append-only/03-frozen-lanes):
+		// under the frozen lane (append-only armed, snapshot standing —
+		// iterations 2..N) the fixpoint loop is SKIPPED entirely. The
+		// snapshot was fully transformed at freeze (iteration 1, pre-
+		// freezeTurnPrompt); re-running would mutate already-frozen bytes
+		// and break the byte-stability contract. Appended messages on
+		// iterations 2..N are the model's own assistant/tool output — no
+		// registered transform declares it must apply to model output
+		// (security-transform sanitizes user-role content, which never
+		// arrives mid-turn; secret-obfuscation and pii-restore are covered
+		// by the PII lane's appended pass below), so the appended tail
+		// needs no transform pass. Flag off / legacy fallback: today's
+		// per-iteration path, byte-identical.
+		skipTransformLane := false
+		if frozenMode {
+			if _, hash := l.turnSnapshot(); hash != "" {
+				skipTransformLane = true
+			}
+		}
+		if !skipTransformLane && l.hookRegistry != nil && len(messages) > 0 {
 			messages = cloneMessagesForTransform(messages)
 			for pass := range maxTransformFixpointPasses {
 				tr := func() (tr ContextTransform) {
@@ -6534,15 +7073,103 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 		// the per-iteration clone: stored conversation history keeps the
 		// raw text; nothing sessionless is ever minted. Nil/disabled hook
 		// or empty loop session -> slice unchanged, byte-identical.
+		//
+		// SECURITY LANE — NEVER FULLY SKIPPED (leaf 02-append-only/03-
+		// frozen-lanes): iteration 1's full pass ran pre-freeze and its
+		// output is what the snapshot froze, so iterations 2..N do not
+		// re-mask the frozen prefix. But appended messages (assistant/
+		// tool-result tails recorded mid-turn) are new provider-bound text
+		// that has never been masked, so the lane runs APPENDED-ONLY on
+		// iterations 2..N: mask exactly messages[len(snapshot):] (under
+		// the frozen path `messages` starts as a turnSnapshot() copy, so
+		// anything past the snapshot length is this iteration's append),
+		// then splice the masked tail back. The frozen prefix stands
+		// byte-stable; the security guarantee never lapses.
 		if hook := l.PiiRestoreHook(); hook != nil {
-			messages = hook.MaskOutboundScoped(messages, l.SessionID())
+			appendedOnly := false
+			var snapLen int
+			if frozenMode {
+				if snap, hash := l.turnSnapshot(); hash != "" {
+					appendedOnly = true
+					snapLen = len(snap)
+					if snapLen > len(messages) {
+						// Defensive: the outbound list can never be
+						// shorter than the snapshot it extends (the
+						// append sync only grows it). Clamp to no-op
+						// rather than slice out of range.
+						snapLen = len(messages)
+					}
+				}
+			}
+			if appendedOnly {
+				if tail := messages[snapLen:]; len(tail) > 0 {
+					maskedTail := hook.MaskOutboundScoped(cloneMessagesForTransform(tail), l.SessionID())
+					copy(messages[snapLen:], maskedTail)
+				}
+			} else {
+				messages = hook.MaskOutboundScoped(messages, l.SessionID())
+			}
+		}
+
+		// Freeze point (C3): all render lanes have run (budget, window,
+		// prefill stash, hook lane, few-shot, transforms, PII masking) and
+		// vision pre-flight below only POPULATES descriptions on messages
+		// this list already carries. Iteration 1 under append-only freezes
+		// the exact bytes about to be dispatched; iterations 2..N validate
+		// snapshot + appends against the model limit before the call.
+		if frozenMode {
+			if _, hash := l.turnSnapshot(); hash == "" {
+				l.freezeTurnPrompt(messages)
+				// Baseline for the append sync: the windowed render ALWAYS
+				// ends at the conversation's last message, so the count of
+				// conversation messages at freeze is the sync cursor — new
+				// tail = recorded[cursor:] (assistant/tool/nudges only).
+				l.setTurnSnapshotSyncLen(len(conv.GetMessages()))
+			} else if err := l.validateSnapshotOverflow(messages); err != nil && appendOnlyFallback == "rerender" {
+				// Would-be overflow: sticky fallback — the REST of the
+				// turn re-renders via the legacy path (this iteration
+				// included, via the mode switch at the render block).
+				l.logger.Warn("append-only snapshot would overflow model context; falling back to legacy render for the rest of the turn",
+					"error", err,
+					"conversation", conversationID,
+					"iteration", iteration,
+					"fallback", "rerender",
+				)
+				l.mu.Lock()
+				l.turnLegacyMode = true
+				l.mu.Unlock()
+				removed := conv.TruncateByTokens(effectiveBudget)
+				if removed > 0 {
+					l.logger.Debug("Truncated conversation for token budget",
+						"removed", removed,
+						"budget", effectiveBudget,
+						"tool_overhead", toolOverhead,
+						"conversation", conversationID,
+					)
+				}
+				messages = conv.GetWindowedMessages(effectiveBudget)
+			}
 		}
 
 		// Vision pre-flight: analyze undescribed images before the main turn.
 		// The messages slice is modified in-place — ImageRef.Description fields
 		// are populated so the main LLM turn uses the cached descriptions
 		// instead of raw image bytes (saves tokens + enables vision on non-vision models).
-		if iteration == 1 && needsVisionPreflight(messages) && l.resolver != nil {
+		//
+		// FROZEN LANE DISCIPLINE (leaf 02-append-only/03-frozen-lanes): the
+		// iteration == 1 gate IS the frozen-mode skip — descriptions were
+		// populated at freeze and ride inside the snapshot bytes; appended
+		// messages on iterations 2..N are the model's own assistant/tool
+		// output and never carry new user images mid-turn. The explicit
+		// frozen-mode guard keeps the lane skipped even if the iteration
+		// gate above is ever relaxed.
+		runVisionLane := iteration == 1 && needsVisionPreflight(messages) && l.resolver != nil
+		if frozenMode {
+			if _, hash := l.turnSnapshot(); hash != "" {
+				runVisionLane = false
+			}
+		}
+		if runVisionLane {
 			visionModels := l.resolver.FindByCapabilities([]string{llm.CapImages})
 			if len(visionModels) > 0 {
 				visionClient := llm.NewClient(visionModels[0], llm.WithUploadStore(l.uploadStore))
@@ -6560,6 +7187,15 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 
 		// Build chat options with resolved inference parameters from agent spec
 		chatOpts := l.resolveInferenceParams()
+		// Append-only frozen dispatch (C3): iterations 2..N under the
+		// frozen lane stamp the request so the context firewall skips
+		// every reducer — the snapshot is already the size-checked,
+		// lane-processed render. Iteration 1's freeze carries the same
+		// stamp for symmetry (the firewall bypass is a no-op on a
+		// just-rendered list; it keeps the option shape uniform).
+		if frozenMode {
+			chatOpts = append(chatOpts, llm.WithFrozenPrompt(true))
+		}
 		// In warning zone, don't send tools so the LLM produces a final text response
 		if len(tools) > 0 && !inWarningZone {
 			chatOpts = append(chatOpts, llm.WithTools(tools))
@@ -7139,6 +7775,10 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 			}
 			for _, tc := range response.ToolCalls {
 				l.turnToolCalls[tc.Function.Name]++
+				// Selection edit/write classifier seam (context-engineering
+				// leaf 05-01): the id -> name map feeds the latest-edit
+				// protected-set tracking.
+				RegisterSelectionToolCall(tc.ID, tc.Function.Name)
 			}
 			l.mu.Unlock()
 
@@ -7381,6 +8021,54 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 					}
 				}
 			}
+			// Digest-at-entry (20261202-context-engineering leaf 03-03):
+			// when [agent.tool_digest] is enabled, outputs over the token
+			// threshold are digested BEFORE the legacy budget path and the
+			// ORIGINAL goes to the spill service; the fence content below
+			// becomes digest + recall pointer (pointer INSIDE the fence —
+			// AddToolResult wraps unchanged). Flag-off (zero config, no
+			// spill service) is byte-identical: this block is skipped.
+			tdCfg := l.config.ToolDigest.Normalized()
+			type digestOverride struct {
+				toolCallID string
+				content    string // digest + pointer, replaces output below
+			}
+			var digestOverrides map[string]digestOverride
+			if tdCfg.Enabled && l.toolDigestSpill != nil && conversationID != "" {
+				digestOverrides = make(map[string]digestOverride)
+				for _, result := range results {
+					if result == nil {
+						continue
+					}
+					var raw string
+					if s, ok := result.Result.(string); ok {
+						raw = s
+					} else if m, ok := result.Result.(map[string]any); ok {
+						if out, ok := m["output"].(string); ok {
+							raw = out
+						}
+					}
+					if !ShouldDigestToolOutput(raw, tdCfg.ThresholdTokens) {
+						continue
+					}
+					pointer, spillErr := l.toolDigestSpill.Spill(ctx, conversationID, raw)
+					if spillErr != nil {
+						// Spill is best-effort: a failed spill keeps the
+						// legacy truncation path (never digest without a
+						// recall affordance).
+						l.logger.Warn("tool digest spill failed, keeping legacy truncation",
+							"conversation", conversationID,
+							"tool_call_id", result.ToolCallID,
+							"error", spillErr)
+						continue
+					}
+					digestOverrides[result.ToolCallID] = digestOverride{
+						toolCallID: result.ToolCallID,
+						content:    RenderDigestWithPointer(DigestToolOutput(raw), pointer),
+					}
+				}
+			}
+
 			// Add tool results to conversation with security boundary markers.
 			// Each result corresponds positionally to response.ToolCalls[i].
 			for i, result := range results {
@@ -7431,7 +8119,18 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 						l.securityOrch.RecordToolTaint(result.ToolCallID, toolName, output, result.TaintLabel)
 					}
 				}
+				// Digest-at-entry override (leaf 03-03): a digested result
+				// renders digest + recall pointer as the fence content —
+				// AddToolResult wraps it exactly like any other output, so
+				// the fence bytes stay byte-identical in shape and the
+				// pointer lives INSIDE the fence.
+				if ov, ok := digestOverrides[result.ToolCallID]; ok {
+					output = ov.content
+				}
 				conv.AddToolResult(result.ToolCallID, output)
+				// Masking step counter (context-engineering 03-02): one step
+				// per recorded observation, both lanes.
+				l.bumpTurnStepCount()
 
 				// Learning capture: record per-tool-call research trajectories
 				// for LoRA training data. Non-blocking on errors; warn only.
@@ -7450,6 +8149,32 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 			for range pendingNudges {
 				conv.AddUserMessage("[system: no measurable progress; change approach.]")
 			}
+
+			// Append-only snapshot sync (C3): everything the conversation
+			// recorded this iteration — the assistant tool_calls entry, the
+			// tool results, any guard nudges — is appended at the snapshot
+			// tail in the same order, so iteration N+1's frozen list is
+			// exactly iteration N's list plus these messages (no re-render,
+			// no re-window). No-op when frozen mode never armed this turn.
+			if frozenMode {
+				recorded := conv.GetMessages()
+				if _, hash := l.turnSnapshot(); hash != "" && len(recorded) > 0 {
+					prevLen := l.turnSnapshotSyncLen()
+					if newTail := recorded[prevLen:]; len(newTail) > 0 {
+						l.appendTurnMessages(newTail...)
+						l.setTurnSnapshotSyncLen(len(recorded))
+					}
+				} else if hash != "" {
+					l.setTurnSnapshotSyncLen(len(recorded))
+				}
+			}
+
+			// Masking step counter (C4, leaf 03-02): the tool results
+			// appended above are one masking STEP — increment at the
+			// same place the appendTurnMessages sync runs so the
+			// cadence (t mod K' == 0) counts observations, not
+			// reasoning-only iterations.
+			l.bumpTurnStepCount()
 
 			// Repeat-error-breaker terminalization (tool-boundary-hardening
 			// leaf 02): pendingRepeat* was set in the guard loop above when
@@ -11675,6 +12400,18 @@ func (l *AgentLoop) ConfigSnapshot() []LoopOption {
 				l2.sessionReader = l.sessionReader
 				l2.conversationRestoreFn = l.conversationRestoreFn
 			}
+			// Prefix-block rehydration wiring (04-04): clones share the
+			// stateless block reader so a cloned session restores its
+			// persisted blocks too.
+			if l.restorePrefixBlocks != nil {
+				l2.restorePrefixBlocks = l.restorePrefixBlocks
+			}
+			// Dependency-edge store wiring (leaf 05-03): clones share the
+			// store capability so a cloned session persists + reads its
+			// edge table the same as the template.
+			if l.messageEdges != nil {
+				l2.messageEdges = l.messageEdges
+			}
 		},
 		func(l2 *AgentLoop) {
 			if l.branchManager != nil {
@@ -11894,6 +12631,19 @@ func (l *AgentLoop) SetSessionStore(store any, sessionCfg any) {
 			l.sessionReader = mr
 			l.conversationRestoreFn = l.buildConversationRestoreFn()
 		}
+		// Optional capability (04-04): stores exposing GetPrefixBlocks
+		// power restore rehydration of persisted prefix blocks. Absent =
+		// restore without blocks, byte-identical to the pre-feature path.
+		if pbr, ok := store.(prefixBlockReader); ok {
+			l.prefixBlockReader = pbr
+			l.restorePrefixBlocks = l.buildPrefixBlockRestoreFn()
+		}
+		// Optional capability (leaf 05-03): stores exposing the edge
+		// table power freeze-time persistence + expansion reads. Absent
+		// = selection runs edge-free (pre-leaf-03 behavior).
+		if mes, ok := store.(messageEdgesStore); ok {
+			l.messageEdges = mes
+		}
 	}
 }
 
@@ -12012,6 +12762,23 @@ func (l *AgentLoop) buildConversationRestoreFn() func(id string) ([]llm.ChatMess
 			out = out[len(out)-limit:]
 		}
 		return out, nil
+	}
+}
+
+// buildPrefixBlockRestoreFn returns the block-rehydration half of the
+// restore path (context-engineering 04-04): a closure over the store's
+// GetPrefixBlocks read. The persisted compaction rows are NOT message rows
+// (the message filter in buildConversationRestoreFn correctly excludes
+// them), so the block TEXTS load through this separate reader and rehydrate
+// onto the conversation BEFORE the first render. Nil when no block reader
+// is wired (restore without blocks, byte-identical to the pre-feature path).
+func (l *AgentLoop) buildPrefixBlockRestoreFn() func(id string) ([]string, error) {
+	blocks := l.prefixBlockReader
+	if blocks == nil {
+		return nil
+	}
+	return func(id string) ([]string, error) {
+		return blocks.GetPrefixBlocks(id)
 	}
 }
 

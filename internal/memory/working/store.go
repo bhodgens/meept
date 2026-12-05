@@ -72,13 +72,59 @@ type Turn struct {
 	// SessionID scopes the turn to its session; recorded for the Flush
 	// adapter, not used as a Recall/Snapshot filter (whole-store semantics).
 	SessionID string
-	// Role is the speaker role (user/assistant/tool/...).
+	// Role is the speaker role (user/assistant/tool/...). The reserved
+	// role "sketch" marks a resident sketch left behind by an eviction
+	// (leaf 05-04): sketches count against MaxTokens like any turn but
+	// are FILTERED FROM FLUSH (their full-text source already went to
+	// the sink at eviction time — flushing the sketch would duplicate it
+	// into episodic).
 	Role string
 	// Content is the turn text.
 	Content string
 	// At is the turn timestamp; eviction order is approximate LRU by At.
 	At time.Time
+	// Weight is the importance weight for eviction (context-engineering
+	// leaf 05-04): eviction picks the LOWEST (Weight, At) — weight
+	// primary, then oldest. Default 0 = exactly today's LRU-by-At (all
+	// zero weights make At the only discriminator). Sketch turns always
+	// carry Weight 0, so a sketch is evicted before any weighted turn
+	// of the same recency.
+	Weight float64
 }
+
+// SketchRole is the reserved Turn.Role value marking a resident sketch.
+const SketchRole = "sketch"
+
+// SketchMaxChars caps the resident sketch line (leaf 05-04: the first
+// line of the evicted turn, ~= 50 tokens at 4 chars/token).
+const SketchMaxChars = 200
+
+// sketchOf builds the resident sketch for an evicted turn: role
+// "sketch", the turn's FIRST LINE capped at SketchMaxChars, Weight 0.
+// The sketch is placed at the evicted turn's position (chronology
+// preserved) so the ring always covers full session history — verbatim
+// recent, sketched old.
+func sketchOf(turn Turn) Turn {
+	line := turn.Content
+	if idx := strings.IndexByte(line, '\n'); idx >= 0 {
+		line = line[:idx]
+	}
+	if len(line) > SketchMaxChars {
+		line = line[:SketchMaxChars]
+	}
+	return Turn{
+		ID:        turn.ID,
+		SessionID: turn.SessionID,
+		Role:      SketchRole,
+		Content:   line,
+		At:        turn.At,
+		Weight:    0,
+	}
+}
+
+// isSketch reports whether a turn is a resident sketch (never enqueued,
+// never flushed).
+func isSketch(t Turn) bool { return t.Role == SketchRole }
 
 // TokenCounter counts tokens deterministically for budget accounting.
 // Matches the shape of internal/llm.Tokenizer.
@@ -177,14 +223,31 @@ func (s *Store) Append(_ context.Context, turn Turn) error {
 	}
 
 	// Token budget is primary (P3: token triggers for prompt-reaching
-	// tiers); MaxItems is the hard backstop. Evict oldest by At. The last
-	// remaining turn is never evicted here (see Append doc comment).
+	// tiers); MaxItems is the hard backstop. Evict the turn with the
+	// LOWEST (Weight, At): importance weight primary (leaf 05-04),
+	// oldest breaks ties — the exact pre-leaf behavior when every
+	// Weight is 0. Each evicted REAL turn leaves a resident one-line
+	// sketch (counts against MaxTokens) so the ring covers full
+	// history; the sketch's full text went to the sink at eviction
+	// (never-delete). Evicting a SKETCH is a plain drop: no enqueue
+	// (nothing was lost — the sink already holds the source), no
+	// re-sketch (sketch-on-sketch would collapse onto itself), and the
+	// token drop guarantees loop progress even when a sketch equals its
+	// source size (single-line short turns).
+	// The last remaining turn is never evicted here (see Append doc
+	// comment).
 	for (s.tokens > s.cfg.MaxTokens || len(s.turns) > s.cfg.MaxItems) && len(s.turns) > 1 {
-		idx := oldestIndex(s.turns)
+		idx := lowestWeightIndex(s.turns)
 		evicted := s.turns[idx]
 		s.turns = append(s.turns[:idx], s.turns[idx+1:]...)
 		s.tokens -= s.tk.CountTokens(evicted.Content)
+		if isSketch(evicted) {
+			continue // sketch drop: source already sunk, progress made
+		}
 		s.enqueueEvicted(evicted)
+		sketch := sketchOf(evicted)
+		s.tokens += s.tk.CountTokens(sketch.Content)
+		s.turns = append(s.turns, sketch)
 	}
 	return nil
 }
@@ -269,6 +332,13 @@ func (s *Store) Snapshot() []Turn {
 // turns sent, nil error). On a sink error the batch is restored to the
 // front of the queue, so a later retry re-sends the same turns in order.
 // Concurrent Flush calls are serialized.
+//
+// Resident sketches (leaf 05-04) are FILTERED here, at flush — never
+// enqueued in the first place, and never lost: the sketch's full-text
+// source turn went to the sink at eviction time, so forwarding the
+// sketch would duplicate it into episodic. The filter runs on the
+// drained batch (not the queue), so a queue holding only sketches sends
+// zero turns and still clears (counted, not dropped).
 func (s *Store) Flush(ctx context.Context, dst EpisodicSink) error {
 	if isNilValue(dst) {
 		return errors.New("working: Flush sink must not be nil")
@@ -281,11 +351,19 @@ func (s *Store) Flush(ctx context.Context, dst EpisodicSink) error {
 		s.mu.Unlock()
 		return nil
 	}
-	batch := make([]Turn, len(s.queue))
-	copy(batch, s.queue)
+	batch := make([]Turn, 0, len(s.queue))
+	for _, t := range s.queue {
+		if isSketch(t) {
+			continue // sketch filtered at flush; source already sunk
+		}
+		batch = append(batch, t)
+	}
 	s.queue = s.queue[:0]
 	s.mu.Unlock()
 
+	if len(batch) == 0 {
+		return nil
+	}
 	if err := dst.AppendTurns(ctx, batch); err != nil {
 		s.mu.Lock()
 		s.queue = append(batch, s.queue...)
@@ -331,12 +409,19 @@ func (s *Store) enqueueEvicted(t Turn) {
 	}
 }
 
-// oldestIndex returns the index of the turn with the smallest At
+// lowestWeightIndex returns the index of the turn with the LOWEST
+// (Weight, At): importance weight primary (leaf 05-04), oldest At breaks
+// ties. With all-zero weights this is exactly the old oldestIndex
 // (approximate LRU by timestamp). Caller holds s.mu.
-func oldestIndex(turns []Turn) int {
+func lowestWeightIndex(turns []Turn) int {
 	idx := 0
 	for i := 1; i < len(turns); i++ {
-		if turns[i].At.Before(turns[idx].At) {
+		wi, w0 := turns[i].Weight, turns[idx].Weight
+		if wi < w0 {
+			idx = i
+			continue
+		}
+		if wi == w0 && turns[i].At.Before(turns[idx].At) {
 			idx = i
 		}
 	}

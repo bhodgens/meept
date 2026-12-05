@@ -469,3 +469,95 @@ func TestContextFirewall_InertPathZeroValueBounded(t *testing.T) {
 		t.Fatalf("zero-value firewall did not bound the oversized system message: %+v", inner.got)
 	}
 }
+
+// TestFrozenPromptBypassSkipsCompactor pins the C2 frozen-prompt bypass at
+// the package level: with a compactor wired and its trigger ratio exceeded,
+// a frozen=true Chat passes the message list through with ONLY the
+// window-independent oversized-system bound applied — no compaction, no
+// compressor, no overflow handling, no chunking. The flag-off twin below
+// confirms the same rig still compacts (default byte-identical behavior).
+func TestFrozenPromptBypassSkipsCompactor(t *testing.T) {
+	model := &ModelConfig{ContextLimit: 3000}
+	cfg := ContextFirewallConfig{
+		Enabled:                true,
+		DropContextOnHardLimit: true,
+		HardLimit:              0.90,
+		WrapUpThreshold:        0.50,
+	}
+
+	inner := &stubChatter{resp: &Response{Content: "ok"}}
+	compactorMock := &compactorMockChatter{
+		response: &Response{Content: summaryResponse},
+	}
+
+	f := NewContextFirewall(inner, model, cfg, nil, nil, &HeuristicTokenizer{})
+	compactor := NewContextCompactor(
+		CompactorConfig{
+			KeepRecentTokens: 600,
+			TrackFileOps:     true,
+			TimeoutSeconds:   1,
+		},
+		compactorMock,
+		&HeuristicTokenizer{},
+		nil,
+	)
+	f.SetCompactor(compactor, 0.60)
+
+	msgs := makeIntegrationMessages(10) // ~60% utilization: above the 0.60 trigger
+
+	// Frozen: the compactor must never be consulted.
+	if _, err := f.Chat(context.Background(), msgs, WithFrozenPrompt(true)); err != nil {
+		t.Fatalf("frozen Chat: unexpected error: %v", err)
+	}
+	compactorMock.mu.Lock()
+	called := compactorMock.called
+	compactorMock.mu.Unlock()
+	if called {
+		t.Error("frozen bypass: compactor was consulted despite WithFrozenPrompt(true)")
+	}
+	if stats := f.Stats(); stats.CompactionEvents != 0 {
+		t.Errorf("frozen bypass: CompactionEvents = %d, want 0", stats.CompactionEvents)
+	}
+
+	// Flag-off twin: identical rig still compacts (default unchanged).
+	if _, err := f.Chat(context.Background(), msgs); err != nil {
+		t.Fatalf("flag-off Chat: unexpected error: %v", err)
+	}
+	compactorMock.mu.Lock()
+	calledOff := compactorMock.called
+	compactorMock.mu.Unlock()
+	if !calledOff {
+		t.Error("flag-off control: compactor was not consulted (default behavior regressed)")
+	}
+}
+
+// TestFrozenPromptBypassStillBoundsSystemMessage pins that the safety bound
+// (boundOversizedSystemMessages) survives the frozen bypass.
+func TestFrozenPromptBypassStillBoundsSystemMessage(t *testing.T) {
+	inner := &capturingChatter{}
+	model := &ModelConfig{ContextLimit: 32768}
+	cfg := ContextFirewallConfig{
+		Enabled:          true,
+		OverflowStrategy: "restart",
+		HardLimit:        0.8,
+		WrapUpThreshold:  0.5,
+	}
+	f := NewContextFirewall(inner, model, cfg, nil, nil, &HeuristicTokenizer{})
+	huge := strings.Repeat("x", maxSystemMessageBytes+1)
+	msgs := []ChatMessage{
+		{Role: RoleSystem, Content: huge},
+		{Role: RoleUser, Content: "hello"},
+	}
+	if _, err := f.Chat(context.Background(), msgs, WithFrozenPrompt(true)); err != nil {
+		t.Fatalf("frozen Chat with oversized system message: %v", err)
+	}
+	if len(inner.got) != 2 {
+		t.Fatalf("frozen bypass changed message count: %d", len(inner.got))
+	}
+	if len(inner.got[0].Content) > maxSystemMessageBytes+256 {
+		t.Errorf("frozen bypass did not bound the oversized system message (len %d)", len(inner.got[0].Content))
+	}
+	if inner.got[1].Content != "hello" {
+		t.Errorf("frozen bypass mutated the non-system message: %q", inner.got[1].Content)
+	}
+}

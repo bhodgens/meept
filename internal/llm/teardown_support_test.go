@@ -2,6 +2,7 @@ package llm_test
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -490,4 +491,240 @@ func waitForCalls(t *testing.T, a *recordingAdapter, n int, label string) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	t.Fatalf("%s did not reach %d calls in time: %v", label, n, a.recorded())
+}
+
+// --- KV rewind + parameterized slot API pins (context-engineering branch
+// 06 leaf 01, C9; package llm via teardown_support_test.go's llm_test —
+// these pins go through the EXPORTED surface so they compile in either) ---
+
+// kvRewindStub is a minimal llama-server double: GET /slots listing,
+// POST /slots/<id>?action=erase recorded, chat completions counted.
+type kvRewindStub struct {
+	mu        sync.Mutex
+	erases    []string // "POST /slots/<id>?action=erase" per erase
+	warms     int      // max_tokens=1 completions seen
+	failErase bool     // when true, erase answers 500
+	failInfo  bool     // when true, GET /slots answers 500
+	base      string   // stub base URL, set at construction
+}
+
+// serveURL returns the stub's base URL.
+func (s *kvRewindStub) serveURL() string { return s.base }
+
+// warmCountLocked is the caller-held-mu warm counter read.
+func (s *kvRewindStub) warmCountLocked() int { return s.warms }
+
+func newKVRewindStub(t *testing.T) *kvRewindStub {
+	t.Helper()
+	s := &kvRewindStub{}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"status":"ok"}`))
+	})
+	mux.HandleFunc("/slots", func(w http.ResponseWriter, _ *http.Request) {
+		s.mu.Lock()
+		fail := s.failInfo
+		s.mu.Unlock()
+		if fail {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`[{"id":0,"is_processing":false,"prefix_len":64},{"id":1,"is_processing":true}]`))
+	})
+	mux.HandleFunc("/slots/", func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		s.erases = append(s.erases, r.Method+" "+r.URL.Path+"?"+r.URL.RawQuery)
+		fail := s.failErase
+		s.mu.Unlock()
+		if fail {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"n_discarded":0}`))
+	})
+	mux.HandleFunc("/v1/chat/completions", func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		s.mu.Lock()
+		if mt, ok := body["max_tokens"].(float64); ok && int(mt) == 1 {
+			s.warms++
+		}
+		s.mu.Unlock()
+		_, _ = w.Write([]byte(`{"id":"w","object":"chat.completion","created":0,"model":"m","choices":[{"index":0,"message":{"role":"assistant","content":"w"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`))
+	})
+	srv := httptest.NewServer(mux)
+	s.base = srv.URL
+	t.Cleanup(srv.Close)
+	return s
+}
+
+// registerKVRewindRuntime registers the stub URL against a fresh manager
+// and returns the manager.
+func registerKVRewindRuntime(t *testing.T, mgr *llm.RuntimeManager, baseURL string, s *kvRewindStub) *llm.RuntimeManager {
+	t.Helper()
+	_ = s // stub lifecycle tied to t.Cleanup
+	cfg := &llm.RuntimeConfig{
+		Type:         llm.RuntimeLlamaCpp,
+		EndpointKey:  llm.ComputeEndpointKey("llama-cpp", baseURL),
+		ModelPaths:   map[string]string{"default": "/tmp/kv-rewind-fake.gguf"},
+		AutoStart:    false,
+		AutoStop:     true,
+		SpawnCommand: []string{"sleep", "1"},
+		SpawnTimeout: 2 * time.Second,
+	}
+	if err := mgr.RegisterConfig("kv-rewind-test", cfg, baseURL); err != nil {
+		t.Fatalf("RegisterConfig: %v", err)
+	}
+	return mgr
+}
+
+// TestKVRewindDisabledNoHTTP pins the disabled posture: RewindAndWarm with
+// kv_rewind disabled (the default) makes ZERO HTTP calls — no /slots read,
+// no erase, no warm — and returns nil.
+func TestKVRewindDisabledNoHTTP(t *testing.T) {
+	s := newKVRewindStub(t)
+	base := s.serveURL()
+	mgr := llm.NewRuntimeManager(teardownLogger())
+	registerKVRewindRuntime(t, mgr, base, s)
+	// Config deliberately NOT set (nil) AND explicitly-disabled both pin.
+	mgr.SetKVRewindConfig(&llm.KVRewindConfig{Enabled: false})
+	if err := mgr.RewindAndWarm(context.Background(), llm.ComputeEndpointKey("llama-cpp", base),
+		[]llm.ChatMessage{{Role: llm.RoleUser, Content: "disabled"}}); err != nil {
+		t.Fatalf("disabled rewind must return nil, got %v", err)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.erases) != 0 || s.warms != 0 {
+		t.Fatalf("disabled rewind made HTTP calls: erases=%v warms=%d — disabled path must be zero-HTTP", s.erases, s.warms)
+	}
+}
+
+// TestKVRewindEraseBeforeWarm pins the enabled composition order: erase
+// (POST /slots/<id>?action=erase, parameterized id) fires BEFORE the warm
+// request (max_tokens=1), the idle slot picked is the lowest
+// non-processing id, and OnRewind fires with err == nil on success.
+func TestKVRewindEraseBeforeWarm(t *testing.T) {
+	s := newKVRewindStub(t)
+	base := s.serveURL()
+	mgr := llm.NewRuntimeManager(teardownLogger())
+	registerKVRewindRuntime(t, mgr, base, s)
+	mgr.SetKVRewindConfig(&llm.KVRewindConfig{Enabled: true, VerifyVia: "ttft"})
+	var fired int
+	mgr.SetOnRewind(func(endpointKey string, err error) {
+		if err != nil {
+			t.Errorf("OnRewind fired with error on the happy path: %v", err)
+		}
+		fired++
+	})
+	key := llm.ComputeEndpointKey("llama-cpp", base)
+	if err := mgr.RewindAndWarm(context.Background(), key,
+		[]llm.ChatMessage{{Role: llm.RoleUser, Content: "rewind prefix"}}); err != nil {
+		t.Fatalf("enabled rewind: %v", err)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if fired != 1 {
+		t.Errorf("OnRewind fired %d times, want 1", fired)
+	}
+	if len(s.erases) != 1 || s.warms != 1 {
+		t.Fatalf("rewind recorded erases=%v warms=%d, want one of each", s.erases, s.warms)
+	}
+	// Idle-slot heuristic: slots [{0,false},{1,true}] — lowest idle id is 0.
+	if s.erases[0] != "POST /slots/0?action=erase" {
+		t.Fatalf("erase = %q, want POST /slots/0?action=erase (lowest idle slot)", s.erases[0])
+	}
+}
+
+// TestKVRewindErrorPathCallback pins the error posture: a 500 on the erase
+// is returned as a wrapped error to OnRewind (never a panic), and the warm
+// leg never runs after a failed erase.
+func TestKVRewindErrorPathCallback(t *testing.T) {
+	s := newKVRewindStub(t)
+	base := s.serveURL()
+	mgr := llm.NewRuntimeManager(teardownLogger())
+	registerKVRewindRuntime(t, mgr, base, s)
+	mgr.SetKVRewindConfig(&llm.KVRewindConfig{Enabled: true})
+	var gotErr error
+	mgr.SetOnRewind(func(_ string, err error) { gotErr = err })
+	s.mu.Lock()
+	s.failErase = true
+	s.mu.Unlock()
+	key := llm.ComputeEndpointKey("llama-cpp", base)
+	if err := mgr.RewindAndWarm(context.Background(), key,
+		[]llm.ChatMessage{{Role: llm.RoleUser, Content: "err path"}}); err != nil {
+		t.Fatalf("rewind is best-effort: %v", err)
+	}
+	if gotErr == nil {
+		t.Fatal("OnRewind did not fire on the erase-500 error path")
+	}
+	if s.warmCountLocked() != 0 {
+		t.Fatalf("warm ran after a failed erase (%d warms) — order contract broken", s.warmCountLocked())
+	}
+	// SlotInfo error path also fires the callback.
+	s.mu.Lock()
+	s.failErase = false
+	s.failInfo = true
+	s.mu.Unlock()
+	gotErr = nil
+	if err := mgr.RewindAndWarm(context.Background(), key,
+		[]llm.ChatMessage{{Role: llm.RoleUser, Content: "err path 2"}}); err != nil {
+		t.Fatalf("rewind best-effort on slot-info failure: %v", err)
+	}
+	if gotErr == nil {
+		t.Fatal("OnRewind did not fire on the slot-info error path")
+	}
+}
+
+// TestLegacyTeardownRouteUnchanged pins the byte-identity of the legacy
+// teardown erase route (branch 06 must not touch it): the route shape is
+// asserted through the exported wire evidence instead of the unexported
+// constant — a live erase against a recording stub must hit
+// /slots/0?action=erase exactly.
+func TestLegacyTeardownRouteUnchanged(t *testing.T) {
+	mux := http.NewServeMux()
+	var got string
+	mux.HandleFunc("/slots/", func(w http.ResponseWriter, r *http.Request) {
+		got = r.Method + " " + r.URL.Path + "?" + r.URL.RawQuery
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{}`))
+	})
+	mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"status":"ok"}`))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	mgr := llm.NewRuntimeManager(teardownLogger())
+	key := llm.ComputeEndpointKey("llama-cpp", srv.URL)
+	registerKVRewindRuntime(t, mgr, srv.URL, nil)
+	adapter := llm.NewLlamaServerTeardown(mgr, func() map[string]string {
+		return map[string]string{"sess": key}
+	}, 2*time.Second, teardownLogger())
+	if err := adapter.Teardown(context.Background(), "sess", key); err != nil {
+		t.Fatalf("legacy teardown: %v", err)
+	}
+	if got != "POST /slots/0?action=erase" {
+		t.Fatalf("legacy teardown route = %q, want POST /slots/0?action=erase (byte-identity pin)", got)
+	}
+}
+
+// TestSlotInfoTolerantParse pins the tolerant /slots parse: absent
+// is_processing and prefix_len fields fall back to false / 0 without error.
+func TestSlotInfoTolerantParse(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/slots", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`[{"id":3}]`))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	mgr := llm.NewRuntimeManager(teardownLogger())
+	registerKVRewindRuntime(t, mgr, srv.URL, nil)
+	slots, err := mgr.SlotInfo(context.Background(), llm.ComputeEndpointKey("llama-cpp", srv.URL))
+	if err != nil {
+		t.Fatalf("SlotInfo: %v", err)
+	}
+	if len(slots) != 1 || slots[0].ID != 3 || slots[0].IsProcessing || slots[0].PrefixLen != 0 {
+		t.Fatalf("SlotInfo = %+v, want [{ID:3 IsProcessing:false PrefixLen:0}]", slots)
+	}
 }

@@ -1810,6 +1810,28 @@ func (r *Resolver) RecordAliasFailure(aliasName string, err error, failedModel *
 		)
 		return
 	}
+	// Request-fault guard (Contract C5, fix leaf R2): a 400/413/422 is
+	// ClassifyFailure's ScopeRequest — the CALLER's fault, "never counts
+	// against the provider at any scope". The unconditional cooldown
+	// advance + TimeoutStreak below used to arm the alias-level timeout
+	// block after max_fails consecutive request faults, so a strict server
+	// rejecting an unknown-field probe parked the whole turn on
+	// ErrAllEndpointsBlocked (the TestAKVProbeFallback RED signature).
+	// Request faults never enter alias health; the turn's own retry logic
+	// owns them.
+	if status, _ := failureStatusExcerpt(err); status == 400 || status == 413 || status == 422 {
+		r.logger.Warn("Request fault not recorded as alias failure (contract C5)",
+			"alias", aliasName,
+			"provider", func() string {
+				if failedModel != nil {
+					return failedModel.ProviderID
+				}
+				return ""
+			}(),
+			"status", status,
+		)
+		return
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
