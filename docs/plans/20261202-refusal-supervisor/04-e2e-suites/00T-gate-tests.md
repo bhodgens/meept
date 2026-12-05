@@ -6,7 +6,7 @@
 ## Meta
 
 - **Parent:** ../orchestrator.md
-- **Scope:** Freeze the S1-S7 scenario table and register the suite in
+- **Scope:** Freeze the S1-S8 scenario table (S8 added by amendment A1/D3; the S1-S7 header was a doc typo) and register the suite in
   the e2e manifest. The suite directory may not exist yet — RED is the
   missing suite.
 - **Dependencies:** 01/03 + 02/02 REVIEWED
@@ -51,7 +51,7 @@ scenario table below.
 | T1 | Manifest row: register `refusal-supervisor` (name, path, selector) following the existing rows' shape | Modify: the e2e manifest file (located per Context) | `go build ./e2e/...` + `go test ./e2e/ -run TestManifest -count=1` (or manifest's own check) | row absent | manifest check GREEN | Given manifest; Then suite discoverable by selector |
 | T2 | Scenario table (below) frozen into 01's brief — no file output; verify by review | none | review | n/a | table approved | Given table; Then every root Test Gate row F2-F8 maps to a scenario |
 
-## Frozen Scenario Table (S1-S7)
+## Frozen Scenario Table (S1-S8)
 
 | ID | Scenario | Contracts exercised | Expected observable |
 |----|----------|--------------------|---------------------|

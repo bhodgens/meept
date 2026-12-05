@@ -95,8 +95,8 @@ e2e/suites/refusal/helpers_test.go patterns rather than duplicating.
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 00T-gate-tests | PENDING | 0 | |
-| 01-suite | PENDING | 0 | ~10m sweep = declared gate exception |
+| 00T-gate-tests | COMPLETE | 1 | manifest @ 7a9cb520a; reconciled post-merge | |
+| 01-suite | COMPLETE | 1 | suite @ fea0e5b2b (1.3s in-process; declared exception unspent); reconciled post-merge |
 
 ## Execution Budgets
 
