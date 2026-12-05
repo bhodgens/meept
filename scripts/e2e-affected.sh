@@ -37,6 +37,13 @@
 #              (scripts/gates-speedup-selftest.sh) drive the runner and the
 #              flake-retry logic without the Go toolchain.
 #   MEEPT_E2E_RETRY_PARALLEL  max concurrent suite retries (default 2).
+#   MEEPT_E2E_RETRY_SETTLE_SECS  bounded settle delay before the retry wave
+#              (default 5): lets PASS 1's bin-reaper watchdogs finish killing
+#              orphaned scratch daemons and releasing ports (issue #235).
+#   MEEPT_E2E_RETRY_ISOLATED_TMPDIR  1 (default) runs the retry wave under a
+#              FRESH empty TMPDIR so retry scratch never lands on the hot
+#              shared scratch (55+ meept-e2e-* dirs / ~20G observed); 0 keeps
+#              the ambient TMPDIR.
 #
 # bash-3.2 compatible (macOS /bin/bash); python3 does the JSON parsing
 # (repo convention in scripts/).
@@ -64,6 +71,14 @@ if [ "$E2E_SCOPE" != "direct" ]; then
 fi
 GO_CMD="${MEEPT_E2E_GO_TEST_CMD:-go test}"
 RETRY_PARALLEL="${MEEPT_E2E_RETRY_PARALLEL:-2}"
+# Retry-wave isolation knobs (issue #235). See the PASS 2 comment below for
+# the mechanism; both are env-overridable so selftests can shrink them.
+RETRY_SETTLE_SECS="${MEEPT_E2E_RETRY_SETTLE_SECS:-5}"
+case "${MEEPT_E2E_RETRY_ISOLATED_TMPDIR:-1}" in
+    0) RETRY_ISOLATED_TMPDIR=0 ;;
+    *) RETRY_ISOLATED_TMPDIR=1 ;;
+esac
+RETRY_TMPDIR=""
 
 usage() {
     echo "usage: scripts/e2e-affected.sh [--list] [--from-diff] [path ...]" >&2
@@ -86,7 +101,8 @@ done
 
 TMP="$(mktemp "${TMPDIR:-/tmp}/e2e-affected.XXXXXX")"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/e2e-affected-run.XXXXXX")"
-trap 'rm -f "$TMP"; rm -rf "$WORK"' EXIT
+RETRY_TMPDIR=""
+trap 'rm -f "$TMP"; rm -rf "$WORK"; [ -n "$RETRY_TMPDIR" ] && rm -rf "$RETRY_TMPDIR"' EXIT
 
 if [ "$FROM_DIFF" = "1" ]; then
     git diff --name-only HEAD > "$TMP" || exit 1
@@ -247,6 +263,26 @@ if [ -n "$run_dirs" ]; then
     # shows a BUILD/setup failure (rc=2 class — "build failed", "setup failed")
     # is NOT retried at all: a compile error cannot flake, and re-running it
     # only doubles the wall time of the failure.
+    #
+    # PASS 2 isolation (issue #235): PASS 1 is fully serial and `wait` joins
+    # every retry job before the verdict loop, so the old code's problem was
+    # never overlap — it was that "isolated re-run" was only isolated from
+    # CPU contention, not from the two host-level residues a failing PASS 1
+    # leaves behind:
+    #   (b) the harness's detached bin-reaper watchdog (e2e/harness/daemon.go,
+    #       binReaperPollInterval=2s + binReaperGrace=3s, SIGKILL escalation
+    #       at daemonKillGrace=10s) is STILL mid-kill on the failed suite's
+    #       orphaned scratch daemons when the retry starts, so retry daemon
+    #       binds race a port the reaper is about to free;
+    #   (c) the shared $TMPDIR carries the accumulated meept-e2e-* scratch of
+    #       every earlier suite in the sweep (55+ dirs / ~20G observed), and
+    #       the harness sandbox + Unix socket live under TMPDIR — a retry
+    #       booting against hot scratch blows its WaitFor wall exactly like
+    #       it did in PASS 1, and the flake "fails twice".
+    # Fix: a bounded settle delay (RETRY_SETTLE_SECS, > reaper poll+grace
+    # 2s+3s) lets the watchdogs finish, and the retry wave runs under a FRESH
+    # empty TMPDIR so retry scratch never lands on the hot shared dir. Both
+    # are named constants with env overrides (selftest shrinks/inspects them).
     go_rc=0
     retry_dirs=""
     for d in $run_dirs; do
@@ -267,6 +303,17 @@ if [ -n "$run_dirs" ]; then
     done
 
     if [ -n "$retry_dirs" ]; then
+        # Issue #235 isolation, step 1: bounded settle so PASS 1's bin-reaper
+        # watchdogs finish killing orphaned scratch daemons before any retry
+        # daemon tries to bind the same loopback ports.
+        echo "RETRY(isolation): settling ${RETRY_SETTLE_SECS}s for bin-reaper watchdogs to release ports" >&2
+        sleep "$RETRY_SETTLE_SECS"
+        # Step 2: fresh isolated TMPDIR for the retry wave — retry scratch
+        # never lands on the hot shared scratch dir.
+        if [ "$RETRY_ISOLATED_TMPDIR" = "1" ]; then
+            RETRY_TMPDIR="$(mktemp -d "${TMPDIR:-/tmp}/e2e-affected-retry-tmp.XXXXXX")"
+            echo "RETRY(isolation): retry wave TMPDIR=$RETRY_TMPDIR (fresh, isolated)" >&2
+        fi
         echo "RETRY(flake-check): parallel re-run of${retry_dirs} (max ${RETRY_PARALLEL} concurrent)" >&2
         for d in $retry_dirs; do
             tag="$(printf '%s' "$d" | tr '/.' '__')"
@@ -275,6 +322,12 @@ if [ -n "$run_dirs" ]; then
                 sleep 0.2
             done
             (
+                # TMPDIR is exported (not inlined into the command) so the
+                # go test process AND every daemon/CLI subprocess it spawns
+                # inherit the isolated scratch.
+                if [ -n "$RETRY_TMPDIR" ]; then
+                    export TMPDIR="$RETRY_TMPDIR"
+                fi
                 # shellcheck disable=SC2086  # GO_CMD is intentionally word-split.
                 $GO_CMD -tags e2e -count=1 -p 2 "./$d/..." > "$WORK/retry.$tag" 2>&1
                 rc2=$?
