@@ -686,6 +686,39 @@ func (a *planLookupAdapter) PlanCreatedAt(ctx context.Context, planID string) (t
 // Compile-time guard: planLookupAdapter must satisfy employee.PlanLookup.
 var _ employee.PlanLookup = (*planLookupAdapter)(nil)
 
+// planTurnIDLookupAdapter adapts *plan.PlanManager to
+// employee.PlanTurnIDLookup (issue #172 turn-stamp gap): loads the
+// originating chat.submit turn id off a plan row so ResumeApprovedPlan
+// can carry it onto the resumed PlanRef (the loop's turn-state edges then
+// carry the ORIGINAL turn id). A row without the stamp (pre-seam/legacy)
+// returns ok=false — the resume keeps the empty-identity edges. Same
+// adapter shape as planLookupAdapter: the employee package cannot import
+// internal/plan (cycle risk).
+type planTurnIDLookupAdapter struct {
+	pm *plan.PlanManager
+}
+
+// PlanTurnID reads the plans.turn_id column through the manager. An
+// unknown plan is ok=false; a store error propagates (both are load
+// misses for the caller).
+func (a *planTurnIDLookupAdapter) PlanTurnID(ctx context.Context, planID string) (string, bool, error) {
+	if a == nil || a.pm == nil {
+		return "", false, nil
+	}
+	p, err := a.pm.GetPlan(ctx, planID)
+	if err != nil {
+		return "", false, err
+	}
+	if p == nil || p.TurnID == "" {
+		return "", false, nil
+	}
+	return p.TurnID, true, nil
+}
+
+// Compile-time guard: planTurnIDLookupAdapter must satisfy
+// employee.PlanTurnIDLookup.
+var _ employee.PlanTurnIDLookup = (*planTurnIDLookupAdapter)(nil)
+
 // planStateLookupAdapter adapts *plan.PlanManager to
 // employee.PlanStateLookup (a plan's current signoff state as a string).
 // Same adapter shape as planLookupAdapter: the employee package cannot

@@ -1958,16 +1958,11 @@ func (h *ChatHandler) recordExchangeInSessionConv(conversationID, userMsg, reply
 // assistant row via SaveMessagesWithToolCalls. Errors are logged but never
 // propagate - persistence failure must not break the chat response path.
 //
-// turnID (issue #187) stamps the chat.submit turn id onto the USER row's
-// metadata side channel so a restored transcript can join each user
-// message to its session.dispatch_trace row EXACTLY (by turn_id) instead
-// of by input-text prefix or position — duplicate inputs ("yes" twice)
-// previously shifted the hydration join onto the wrong bubble. Empty for
-// legacy untracked turns: no stamp, no metadata key, byte-identical rows.
-func (h *ChatHandler) persistExchange(sessionID, userMsg string, parts []llm.ContentPart, reply string, agentID string) {
-	h.persistExchangeWithTurn(sessionID, userMsg, parts, reply, agentID, "")
-}
-
+// turn_id) instead of by input-text prefix or position — duplicate inputs
+// ("yes" twice) previously shifted the hydration join onto the wrong
+// bubble. Empty for legacy untracked turns: no stamp, no metadata key,
+// byte-identical rows. The zero-turn wrapper was removed (deadcode gate):
+// every production caller stamps its turn id via persistExchangeWithTurn.
 func (h *ChatHandler) persistExchangeWithTurn(sessionID, userMsg string, parts []llm.ContentPart, reply string, agentID, turnID string) {
 	if h.messageSaver == nil || sessionID == "" {
 		return

@@ -174,6 +174,12 @@ func (c *Components) startApprovedPlanResumeSweep(ctx context.Context) {
 		return
 	}
 	c.EmployeeManager.SetPlanApprovedLister(&planApprovedListerAdapter{pm: c.PlanManager})
+	// Issue #172 turn-stamp gap: arm the turn-id lookup BEFORE Start so a
+	// sweep-resumed plan carries its originating chat.submit turn id onto
+	// the resumed PlanRef (the loop's running/idle edges then reach the
+	// terminal relay under the ORIGINAL turn id). Same write-once-before-
+	// Start ordering contract as the approved lister above.
+	c.EmployeeManager.SetPlanTurnIDLookup(&planTurnIDLookupAdapter{pm: c.PlanManager})
 	c.EmployeeManager.StartApprovedPlanResumeSweep(ctx, approvedPlanResumeSweepInterval)
 	c.Logger.Info("approved plan resume sweep wired",
 		"interval", approvedPlanResumeSweepInterval)

@@ -308,6 +308,10 @@ type SessionMessage struct {
 	Role      string `json:"role"`
 	Content   string `json:"content"`
 	Timestamp string `json:"timestamp"`
+	// Metadata is the additive key/value side channel (interactive-usability
+	// leaf 04; issue #187 consumes the "turn_id" key). Legacy rows leave it
+	// nil; absent key simply carries no turn identity.
+	Metadata map[string]string `json:"metadata,omitempty"`
 }
 
 // SessionMessagesResponse represents the response from getting session messages.

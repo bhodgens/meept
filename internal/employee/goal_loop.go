@@ -191,6 +191,15 @@ type PlanRef struct {
 	// bot.result. Execute and ApproveAndExecute read this field. They do
 	// not read GoalLoop.resultTopic.
 	ResultTopic string `json:"result_topic,omitempty"`
+	// TurnID is the originating chat.submit turn id (issue #172 turn-stamp
+	// gap). ResumeApprovedPlan loads it off the plan row via the Manager's
+	// PlanTurnIDLookup seam and carries it here so Execute stamps the
+	// running/idle turn-state edges with the ORIGINAL turn id — the
+	// correlation a sweep-resumed quick-plan task's terminal relay needs
+	// (no live registry edge survives the parked turn's completion). Empty
+	// on legacy rows and every non-resume lane: those keep the pre-fix
+	// empty-identity edges.
+	TurnID string `json:"turn_id,omitempty"`
 }
 
 // PlanBrief is the title, description, and persisted candidate prompt of a
@@ -282,6 +291,16 @@ type PlanResultTopicSetter interface {
 // unknown. A non-nil error is a lookup failure. Either case is a load miss.
 type PlanResultTopicLookup interface {
 	PlanResultTopic(ctx context.Context, planID string) (topic string, ok bool, err error)
+}
+
+// PlanTurnIDLookup loads the originating chat.submit turn id (issue #172
+// turn-stamp gap) off a plan row for ResumeApprovedPlan. ok=false or a
+// non-nil error is a load miss (legacy/pre-seam row) — the resume keeps
+// the empty-identity turn edges exactly as before. The concrete adapter
+// wraps *plan.PlanManager.GetPlan so this package never imports
+// internal/plan (cycle risk).
+type PlanTurnIDLookup interface {
+	PlanTurnID(ctx context.Context, planID string) (turnID string, ok bool, err error)
 }
 
 // Reflector is the LLM chatter used for ASSESS and REFLECT prompts. It is
@@ -1165,11 +1184,16 @@ func (l *GoalLoop) Execute(ctx context.Context, plan PlanRef) (*bot.BotExecution
 	// round is actually executable; the success/failure block below always
 	// publishes the matching result + idle edge. All publishes use a
 	// snapshotted bus OUTSIDE the lock; a nil bus makes every emission a
-	// no-op, so unwired loops stay byte-identical.
+	// no-op, so unwired loops stay byte-identical. The TurnID is the plan
+	// row's originating chat.submit turn id (issue #172 turn-stamp gap):
+	// the chat handler's terminal relay correlates the sweep-resumed
+	// quick-plan task back to the ORIGINAL parked turn through the id on
+	// this edge. Empty on legacy rows/non-resume lanes — pre-fix bytes.
 	if busRef != nil {
 		bus.PublishT(busRef, agent.TopicTurnState, turnSource, agent.TurnStateEvent{
 			AgentID:   l.employeeID,
 			State:     agent.TurnStateRunning,
+			TurnID:    plan.TurnID,
 			Timestamp: time.Now().UTC(),
 		})
 	}
@@ -1280,7 +1304,10 @@ func (l *GoalLoop) Execute(ctx context.Context, plan PlanRef) (*bot.BotExecution
 			AgentID:    l.employeeID,
 			State:      agent.TurnStateIdle,
 			StopReason: stopReason,
-			Timestamp:  time.Now().UTC(),
+			// Issue #172 turn-stamp gap: same originating turn id the
+			// running edge carried — the relay's correlation anchor.
+			TurnID:    plan.TurnID,
+			Timestamp: time.Now().UTC(),
 		})
 	}
 

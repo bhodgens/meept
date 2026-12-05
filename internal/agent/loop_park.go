@@ -823,8 +823,10 @@ func (l *AgentLoop) resumeThrottledTurn(ctx context.Context, rec ParkedTurnRecor
 	if deliveryID == "" {
 		deliveryID = turn.ConversationID
 	}
-	// Persist the exchange (quota parity: the session id keys the store row).
-	handler.persistExchange(deliveryID, turn.Message, turn.Parts, reply, turn.AgentID)
+	// Persist the exchange (quota parity: the session id keys the store
+	// row). Issue #187: the parked turn id stamps the user row so the
+	// restored transcript joins dispatch rows exactly.
+	handler.persistExchangeWithTurn(deliveryID, turn.Message, turn.Parts, reply, turn.AgentID, turn.TurnID)
 
 	// Push the result back to the session via the bus (chat.response +
 	// chat_message; the push routes on SessionID like the quota resume).

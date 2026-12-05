@@ -194,20 +194,20 @@ func (m *ChatModel) renderRouteRowsFor(msg ChatMessage) string {
 // from the server has no terminal events, so without this pass a
 // reopened session renders no mode badges (F13c, 06-planning/03).
 //
-// JOIN (bughunt 2026-11-24 M12): the row <-> bubble join is
-// DETERMINISTIC BY ARRIVAL ORDER, not input text. rows arrive oldest-
-// first (the RPC answers newest-first; dispatchTraceHydrateCmd
-// reverses). nth stampable assistant bubble <-> nth stampable dispatch
-// row, scanned strictly forward. The old prefix-text join misjoined
-// identical inputs ("yes" twice) and could badge one bubble from a row
-// whose summary merely prefixed another turn's text; text is now ONLY
-// a disqualifier — when both sides carry text and it disagrees, the
-// join refuses. A legacy S4-privacy row (empty summary) badges BY
-// POSITION: at HEAD it matched nothing, so privacy sessions rendered
-// zero badges at all. Residual risk (documented deviation): bubbles
-// the daemon never persisted (client-local notices) shift the
-// positional mapping; they consume no row, so the worst case is an
-// unbadged tail, never a wrong badge on an early turn.
+// JOIN (issue #187): the primary join is the EXACT chat.submit turn id —
+// each restored user bubble carries TurnID (persisted daemon-side on the
+// user row's metadata) and each dispatch row carries turn_id; a user
+// bubble pairs with the NEXT unclassified assistant bubble under the
+// same turn id. Identical inputs never misjoin: "yes" twice is two
+// distinct turn ids. Legacy transcripts (rows or bubbles without turn
+// ids) fall back to the M12 arrival-order positional join: nth stampable
+// assistant bubble ↔ nth stampable dispatch row, scanned strictly
+// forward, with text kept only as a DISQUALIFIER when both sides carry
+// it and it disagrees. A legacy S4-privacy row (empty summary) badges BY
+// POSITION. Residual risk (documented deviation, positional fallback
+// only): bubbles the daemon never persisted (client-local notices)
+// shift the positional mapping; they consume no row, so the worst case
+// is an unbadged tail, never a wrong badge on an early turn.
 //
 // Fail-soft by design: a refused join leaves the bubble unclassified —
 // an unclassified bubble renders NO badge, never a wrong one.
@@ -215,6 +215,88 @@ func (m *ChatModel) applyRestoredClassifications(msgs []ChatMessage, rows []disp
 	if len(rows) == 0 {
 		return
 	}
+	if m.applyRestoredClassificationsByTurnID(msgs, rows) {
+		return
+	}
+	m.applyRestoredClassificationsPositional(msgs, rows)
+}
+
+// applyRestoredClassificationsByTurnID is the exact turn_id join (issue
+// #187). It returns false when the transcript cannot be joined by turn
+// id — either side lacks turn ids entirely (legacy rows before the
+// turn_id column, or S4-privacy fallback ids that match no bubble) — so
+// the caller falls back to the positional join.
+func (m *ChatModel) applyRestoredClassificationsByTurnID(msgs []ChatMessage, rows []dispatchTraceRow) bool {
+	// The RPC guarantees every wire row a non-empty turn_id
+	// (dispatchTraceRow fallback), but stay defensive: a row with no id
+	// cannot participate in an exact join.
+	rowByTurn := make(map[string]int, len(rows))
+	for i, r := range rows {
+		if r.TurnID != "" && (r.IntentType != "" || r.HandlerCase != "") {
+			rowByTurn[r.TurnID] = i
+		}
+	}
+	if len(rowByTurn) == 0 {
+		return false
+	}
+	// Every stampable user bubble must carry a turn id, or the exact
+	// join cannot cover the transcript (mixed legacy shapes would leave
+	// turns silently unbadged that the positional join can still reach).
+	joined := false
+	for i := range msgs {
+		if msgs[i].Role == RoleUser {
+			if msgs[i].TurnID == "" {
+				return false
+			}
+			joined = true
+		}
+	}
+	if !joined {
+		return false
+	}
+	// Walk forward: each user bubble's turn id claims the row for the
+	// next unclassified assistant bubble that follows it.
+	currentTurn := ""
+	currentTurnText := ""
+	for i := range msgs {
+		msg := &msgs[i]
+		switch msg.Role {
+		case RoleUser:
+			currentTurn = msg.TurnID
+			currentTurnText = msg.Content
+			continue
+		case RoleAssistant:
+			if msg.IntentType != "" || msg.HandlerCase != "" || currentTurn == "" {
+				continue
+			}
+			rowIdx, ok := rowByTurn[currentTurn]
+			if !ok {
+				continue
+			}
+			row := rows[rowIdx]
+			// Text stays a disqualifier (M12): when both sides carry
+			// text and it disagrees, refuse the stamp. (A summary is a
+			// bounded prefix of the input, so same-turn text matches.)
+			// The comparison is against the USER bubble's text — the
+			// input_summary summarizes the turn's input, not the reply.
+			if row.InputSummary != "" && !dispatchInputMatches(row.InputSummary, currentTurnText) {
+				continue
+			}
+			msg.IntentType = row.IntentType
+			msg.HandlerCase = row.HandlerCase
+			msg.rendered = ""
+			delete(rowByTurn, currentTurn)
+			currentTurn = ""
+		}
+	}
+	return true
+}
+
+// applyRestoredClassificationsPositional is the M12 fallback join for
+// legacy transcripts without turn ids: nth stampable assistant bubble ↔
+// nth stampable dispatch row, scanned strictly forward; text only
+// disqualifies. See applyRestoredClassifications for the residual risk.
+func (m *ChatModel) applyRestoredClassificationsPositional(msgs []ChatMessage, rows []dispatchTraceRow) {
 	consumed := make([]bool, len(rows))
 	lastUser := ""
 	turnIdx := 0
@@ -260,6 +342,12 @@ func (m *ChatModel) applyRestoredClassifications(msgs []ChatMessage, rows []disp
 // already loads via a tea.Cmd for the same reason, chat.go SetSession).
 // The cmd delivers a DispatchTraceLoadedMsg carrying rows in arrival
 // order; Update then applies them with applyRestoredClassifications.
+// Issue #187 staleness guard: arming bumps the model's monotonically
+// increasing badgeHydrationGen and the cmd captures that value; the
+// DispatchTraceLoadedMsg handler drops results whose generation no
+// longer matches (a later session switch superseded this fetch). The
+// fetch also passes an explicit row limit (dispatchTraceRowLimit) so a
+// long session is not silently truncated at the RPC's small default.
 // Fail-soft: an RPC error or a bad payload lands with zero rows (no
 // stamps, no panic). Returns nil when nothing needs stamping (no RPC).
 func (m *ChatModel) dispatchTraceHydrateCmd(sessionID string, msgs []ChatMessage) tea.Cmd {
@@ -277,18 +365,21 @@ func (m *ChatModel) dispatchTraceHydrateCmd(sessionID string, msgs []ChatMessage
 		return nil
 	}
 	rpc := m.rpc
+	m.badgeHydrationGen++
+	gen := m.badgeHydrationGen
 	return func() tea.Msg {
 		result, err := rpc.Call("session.dispatch_trace", map[string]any{
 			"session_id": sessionID,
+			"limit":      dispatchTraceRowLimit,
 		})
 		if err != nil {
-			return DispatchTraceLoadedMsg{SessionID: sessionID}
+			return DispatchTraceLoadedMsg{SessionID: sessionID, Generation: gen}
 		}
 		var resp struct {
 			Entries []dispatchTraceRow `json:"entries"`
 		}
 		if json.Unmarshal(result, &resp) != nil {
-			return DispatchTraceLoadedMsg{SessionID: sessionID}
+			return DispatchTraceLoadedMsg{SessionID: sessionID, Generation: gen}
 		}
 		// The RPC answers newest-first (ORDER BY id DESC); turns join in
 		// arrival order.
@@ -296,7 +387,7 @@ func (m *ChatModel) dispatchTraceHydrateCmd(sessionID string, msgs []ChatMessage
 		for i, e := range resp.Entries {
 			rows[len(resp.Entries)-1-i] = e
 		}
-		return DispatchTraceLoadedMsg{SessionID: sessionID, Rows: rows}
+		return DispatchTraceLoadedMsg{SessionID: sessionID, Rows: rows, Generation: gen}
 	}
 }
 
