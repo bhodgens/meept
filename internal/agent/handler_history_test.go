@@ -54,7 +54,7 @@ func newHistoryGateHandler(t *testing.T) (*ChatHandler, *session.SQLiteStore) {
 // gateHistoryExchange mirrors the persistExchange call shape of a
 // completed turn (handler.go:1412): user message + assistant reply.
 func gateHistoryExchange(h *ChatHandler, convID, userMsg, reply string) {
-	h.persistExchange(convID, userMsg, nil, reply, "")
+	h.persistExchangeWithTurn(convID, userMsg, nil, reply, "", "")
 }
 
 // TestConvOnlyHistoryRoundtrip pins C4 history durability for

@@ -92,6 +92,14 @@ type ChatMessage struct {
 	HandlerCase  string
 	ClassifiedBy string
 
+	// TurnID (issue #187) is the chat.submit turn identity carried on the
+	// transcript: restored user bubbles read it from the persisted user
+	// row's metadata side channel ("turn_id" key, stamped by the chat
+	// handler's persistExchangeWithTurn). The restored mode-badge
+	// hydration joins dispatch rows to assistant bubbles EXACTLY through
+	// this field; empty falls back to the arrival-order positional join.
+	TurnID string
+
 	// Rendering cache
 	rendered   string // Cached rendered output
 	renderedAt int    // Width when rendered
@@ -158,6 +166,16 @@ type ChatModel struct {
 	routeEvidence map[string][]dispatchTraceRow
 	traceFetched  map[string]bool
 	routeFetched  map[string]bool
+
+	// badgeHydrationGen (issue #187) is a monotonically increasing
+	// generation counter for the async dispatch_trace hydration: each arm
+	// bumps it and captures its value in the cmd; the DispatchTraceLoadedMsg
+	// handler drops results whose generation no longer matches, so a
+	// hydration racing a session switch can never stamp a stale session's
+	// rows onto the freshly loaded transcript. Session-switch safe without
+	// any goroutine mutation of the model (the cmd captures only the rpc
+	// handle, the session id and its own generation snapshot).
+	badgeHydrationGen uint64
 
 	// plansViewKey is the configured plans-view keybinding
 	// (client.json5 command_palette.view_plans; 09-cli-affordances
@@ -664,14 +682,29 @@ type SessionMessagesLoadedMsg struct {
 	Err       error
 }
 
+// dispatchTraceRowLimit (issue #187) is the explicit row limit the
+// badge-hydration fetch passes to session.dispatch_trace. The RPC's
+// default is 50, which silently truncated long restored sessions and
+// left tail turns unbadged; 200 covers any session the transcript load
+// itself can surface (session.messages.get caps at 1000 rows, but a
+// transcript that size renders unusably and every live dispatch row is
+// bounded by 30-day retention). Honest bound, not paging: the fetch is
+// once per session load, so a bounded larger limit is the minimal
+// change without a paging state machine on the read path.
+const dispatchTraceRowLimit = 200
+
 // DispatchTraceLoadedMsg carries the session's persisted dispatch rows
 // in arrival (oldest-first) order for async badge hydration (bughunt
 // 2026-11-24 M12 half B). Produced by ChatModel.dispatchTraceHydrateCmd
 // off the event loop; consumed by Update. Zero Rows is a soft failure
-// (RPC error or bad payload) and leaves bubbles unbadged.
+// (RPC error or bad payload) and leaves bubbles unbadged. Generation
+// (issue #187) stamps the hydration attempt that armed the fetch; the
+// consumer drops results whose generation no longer matches the model's
+// current one (a session switch superseded this attempt).
 type DispatchTraceLoadedMsg struct {
-	SessionID string
-	Rows      []dispatchTraceRow
+	SessionID  string
+	Rows       []dispatchTraceRow
+	Generation uint64
 }
 
 // SessionDescriptionUpdatedMsg signals a description update completed.
@@ -1611,6 +1644,13 @@ func (m *ChatModel) Update(msg tea.Msg) tea.Cmd {
 		// M12: the async badge hydration landed. Apply the stamps to
 		// the restored transcript of that session (fail-soft: zero
 		// rows leaves bubbles unbadged).
+		// Issue #187 staleness guard: a hydration whose generation no
+		// longer matches was superseded by a newer session switch/load
+		// (a newer arm bumped badgeHydrationGen) — its rows belong to a
+		// transcript that may no longer be on screen, so drop them.
+		if msg.Generation != 0 && msg.Generation != m.badgeHydrationGen {
+			return nil
+		}
 		saved, ok := m.sessionMessages[msg.SessionID]
 		if !ok || len(msg.Rows) == 0 {
 			return nil
@@ -2657,12 +2697,21 @@ func (m *ChatModel) loadServerMessages(sessionID string, serverMsgs []types.Sess
 
 	for _, sm := range serverMsgs {
 		ts, _ := time.Parse(time.RFC3339, sm.Timestamp)
+		// Issue #187: the persisted user row's metadata "turn_id" key
+		// (stamped daemon-side by persistExchangeWithTurn) gives restored
+		// bubbles the EXACT join key for badge hydration; legacy rows
+		// without the key leave it empty (positional fallback).
+		turnID := ""
+		if sm.Role == RoleUser && sm.Metadata != nil {
+			turnID = sm.Metadata["turn_id"]
+		}
 		chatMsgs = append(chatMsgs, ChatMessage{
 			ID:        fmt.Sprintf("msg-%d", sm.ID),
 			Role:      sm.Role,
 			Content:   sm.Content,
 			Timestamp: ts,
 			State:     MessageNormal,
+			TurnID:    turnID,
 		})
 		// Populate history from user messages
 		if sm.Role == RoleUser {

@@ -646,6 +646,11 @@ type Manager struct {
 	// SetPlanApprovedLister (before StartApprovedPlanResumeSweep),
 	// read-only afterwards; the sweep goroutine snapshots it at start.
 	planApprovedLister PlanApprovedLister
+	// planTurnIDLookup (issue #172 turn-stamp gap) loads the originating
+	// chat.submit turn id off a plan row for ResumeApprovedPlan. Wired by
+	// SetPlanTurnIDLookup at daemon init; nil = the resume keeps the
+	// empty-identity turn edges (pre-fix behavior). Read-only after init.
+	planTurnIDLookup PlanTurnIDLookup
 
 	// approvedResumeSweep controls the periodic approved-plan resume sweep
 	// goroutine started by StartApprovedPlanResumeSweep. Guarded by
@@ -2656,6 +2661,39 @@ func (m *Manager) SetPlanApprovedLister(l PlanApprovedLister) {
 	m.planApprovedLister = l
 }
 
+// SetPlanTurnIDLookup wires the read-only accessor that loads the
+// originating chat.submit turn id off a plan row (issue #172 turn-stamp
+// gap). It arms ResumeApprovedPlan to carry the id onto the resumed
+// PlanRef so the loop's turn-state edges carry the ORIGINAL turn id.
+// Nil is ignored (typed-nil rule). Write-once at daemon init before
+// StartApprovedPlanResumeSweep, read-only afterwards — same ordering
+// contract as SetPlanApprovedLister. Unwired (or a plan without the
+// turn_id column): the resume keeps the empty-identity edges.
+func (m *Manager) SetPlanTurnIDLookup(l PlanTurnIDLookup) {
+	if l == nil {
+		return
+	}
+	m.planTurnIDLookup = l
+}
+
+// planTurnID loads the originating turn id for planID through the wired
+// lookup. Unwired seam, lookup error, or unknown plan ⇒ "" (the resume
+// degrades to the pre-fix empty-identity edges — never a panic, never a
+// resume failure).
+func (m *Manager) planTurnID(ctx context.Context, planID string) string {
+	m.mu.RLock()
+	lookup := m.planTurnIDLookup
+	m.mu.RUnlock()
+	if lookup == nil {
+		return ""
+	}
+	turnID, ok, err := lookup.PlanTurnID(ctx, planID)
+	if err != nil || !ok {
+		return ""
+	}
+	return turnID
+}
+
 // DefaultApprovedPlanResumeSweepInterval is the reconciliation sweep's
 // cadence when StartApprovedPlanResumeSweep is called with a non-positive
 // interval.
@@ -3373,7 +3411,15 @@ func (m *Manager) ResumeApprovedPlan(ctx context.Context, planID, callerID strin
 	// already approved through the signoff system before this resume fired.
 	// Load the stamp persisted at round start before execute. ApproveAndExecute
 	// loads again if the ref is still empty; it does not call SetResultTopic.
-	planRef := loop.loadStampedResultTopic(ctx, PlanRef{ID: planID})
+	// Issue #172 (turn-stamp gap): the plan row's originating chat.submit
+	// turn id rides the PlanRef so the loop's Execute stamps the running/idle
+	// turn-state edges with it. A sweep-resumed quick-plan task has NO live
+	// registry edge (the parked turn completed long before this resume),
+	// so the id stamped on the idle edge is the ONLY task→turn correlation
+	// the chat handler's terminal relay can recover. A legacy row (no
+	// turn_id column) keeps the empty-identity edges — byte-identical to
+	// the pre-fix behavior, never a panic.
+	planRef := loop.loadStampedResultTopic(ctx, PlanRef{ID: planID, TurnID: m.planTurnID(ctx, planID)})
 	if _, _, err := loop.ApproveAndExecute(ctx, planRef); err != nil {
 		return fmt.Errorf("resume plan %s: approve and execute: %w", planID, err)
 	}

@@ -17,6 +17,7 @@ package employee
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"strings"
@@ -24,7 +25,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/caimlas/meept/internal/agent"
 	"github.com/caimlas/meept/internal/bot"
+	"github.com/caimlas/meept/internal/bus"
 	"github.com/caimlas/meept/internal/llm"
 )
 
@@ -186,6 +189,181 @@ func TestApprovedResumeSweep_ListerErrorRetries(t *testing.T) {
 	lister.setIDs("plan-sweep-err")
 	time.Sleep(10 * time.Millisecond)
 	m.StopApprovedPlanResumeSweep() // must not hang even mid-retry
+}
+
+// ---------------------------------------------------------------------------
+// Issue #172 turn-stamp gap: a sweep-resumed plan row carrying TurnID
+// produces a resumed PlanRef (and thus the loop's turn-state edges) with
+// the ORIGINAL chat.submit turn id.
+// ---------------------------------------------------------------------------
+
+// stubTurnIDLookup is a controllable PlanTurnIDLookup mirroring the
+// daemon's planTurnIDLookupAdapter over PlanManager.GetPlan.
+type stubTurnIDLookup struct {
+	mu      sync.Mutex
+	ids     map[string]string
+	lookups int
+	lookup  func(planID string) string
+}
+
+func (s *stubTurnIDLookup) PlanTurnID(_ context.Context, planID string) (string, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.lookups++
+	if s.lookup != nil {
+		if id := s.lookup(planID); id != "" {
+			return id, true, nil
+		}
+		return "", false, nil
+	}
+	id, ok := s.ids[planID]
+	return id, ok, nil
+}
+
+// TestApprovedResumeSweep_TurnIDCarriedOntoResumedPlan pins the turn-stamp
+// carry: a sweep-resumed plan row whose plans.turn_id column holds the
+// ORIGINAL chat.submit turn id makes Manager.ResumeApprovedPlan hand that
+// id to ApproveAndExecute on the PlanRef — the loop's turn-state edges
+// then carry the id the terminal relay needs.
+//
+// RED-PROOF: reverting the carry hunk in ResumeApprovedPlan (the
+// PlanRef{ID: planID, TurnID: m.planTurnID(...)} literal back to
+// PlanRef{ID: planID}) makes the resumed ref carry "" and this test
+// fails on the empty-turn-id assertion.
+func TestApprovedResumeSweep_TurnIDCarriedOntoResumedPlan(t *testing.T) {
+	m, gs, executor := newResumeTestManager(t)
+	const planID = "plan-sweep-turnid"
+	const originalTurnID = "turn-parked-sweep-172"
+	seedActivePlan(t, m, gs, planID)
+
+	// The loop carries a bus (unwired = emission no-ops) and an executor
+	// double that records the PlanRef the round actually executed with.
+	turnLookup := &stubTurnIDLookup{ids: map[string]string{planID: originalTurnID}}
+	m.SetPlanTurnIDLookup(turnLookup)
+
+	// Resume through the SAME seam the sweep drives (ResumeApprovedPlan —
+	// the sweep's per-plan body is exactly this call), asserting the
+	// PlanRef identity via a planner-free probe: wrap the executor and
+	// read the turn id back off the loop's stamped PlanRef by intercepting
+	// ApproveAndExecute through the registered loop's public surface. The
+	// loop's Execute stamps TurnID onto its running turn-state edge, so a
+	// wired bus + subscriber observes the id end-to-end.
+	loop := m.GetGoalLoop(resumeEmployeeID)
+	if loop == nil {
+		t.Fatal("goal loop not registered")
+	}
+	bus := bus.New(nil, slog.New(slog.DiscardHandler))
+	loop.SetBus(bus)
+	sub := bus.Subscribe("test-sweep-turnid", "agent.turn.state")
+
+	if err := m.ResumeApprovedPlan(context.Background(), planID, "user"); err != nil {
+		t.Fatalf("ResumeApprovedPlan error: %v", err)
+	}
+	if got := executor.CallCount(); got != 1 {
+		t.Fatalf("executor called %d times, want exactly 1", got)
+	}
+
+	// The running edge must carry the ORIGINAL turn id (the loop's Execute
+	// stamps PlanRef.TurnID onto it — empty means the carry hunk is gone).
+	deadline := time.Now().Add(2 * time.Second)
+	var running *agent.TurnStateEvent
+	for time.Now().Before(deadline) {
+		select {
+		case msg := <-sub.Channel:
+			if msg == nil {
+				continue
+			}
+			var ev agent.TurnStateEvent
+			if err := json.Unmarshal(msg.Payload, &ev); err != nil {
+				t.Fatalf("turn.state payload: %v", err)
+			}
+			if ev.State == agent.TurnStateRunning {
+				running = &ev
+			}
+		default:
+			time.Sleep(5 * time.Millisecond)
+		}
+		if running != nil {
+			break
+		}
+	}
+	if running == nil {
+		t.Fatal("no running turn-state edge observed on the loop bus")
+	}
+	if running.TurnID != originalTurnID {
+		t.Errorf("running edge turn_id = %q, want the ORIGINAL chat.submit turn id %q — the sweep-resumed PlanRef lost the plan row's TurnID carry",
+			running.TurnID, originalTurnID)
+	}
+
+	// The lookup actually ran (the resume consulted the seam).
+	if turnLookup.callCount() == 0 {
+		t.Error("PlanTurnIDLookup never consulted — the resume did not load the plan row's turn id")
+	}
+}
+
+// callCount returns the lookup's invocation count.
+func (s *stubTurnIDLookup) callCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.lookups
+}
+
+// TestResumeApprovedPlan_LegacyRowKeepsEmptyTurnIdentity pins the
+// compatibility posture: a plan row with NO turn_id (pre-seam/legacy data)
+// resumes with an EMPTY PlanRef.TurnID — the turn-state edges keep their
+// pre-fix empty-identity bytes, and the seam never invents an id.
+func TestResumeApprovedPlan_LegacyRowKeepsEmptyTurnIdentity(t *testing.T) {
+	m, gs, executor := newResumeTestManager(t)
+	const planID = "plan-sweep-legacy"
+	seedActivePlan(t, m, gs, planID)
+
+	// Lookup wired but the row carries no stamp (the adapter's ok=false).
+	turnLookup := &stubTurnIDLookup{ids: map[string]string{}}
+	m.SetPlanTurnIDLookup(turnLookup)
+
+	loop := m.GetGoalLoop(resumeEmployeeID)
+	if loop == nil {
+		t.Fatal("goal loop not registered")
+	}
+	bus := bus.New(nil, slog.New(slog.DiscardHandler))
+	loop.SetBus(bus)
+	sub := bus.Subscribe("test-sweep-legacy", "agent.turn.state")
+
+	if err := m.ResumeApprovedPlan(context.Background(), planID, "user"); err != nil {
+		t.Fatalf("ResumeApprovedPlan error: %v", err)
+	}
+	if got := executor.CallCount(); got != 1 {
+		t.Fatalf("executor called %d times, want exactly 1", got)
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	var running *agent.TurnStateEvent
+	for time.Now().Before(deadline) {
+		select {
+		case msg := <-sub.Channel:
+			if msg == nil {
+				continue
+			}
+			var ev agent.TurnStateEvent
+			if err := json.Unmarshal(msg.Payload, &ev); err != nil {
+				t.Fatalf("turn.state payload: %v", err)
+			}
+			if ev.State == agent.TurnStateRunning {
+				running = &ev
+			}
+		default:
+			time.Sleep(5 * time.Millisecond)
+		}
+		if running != nil {
+			break
+		}
+	}
+	if running == nil {
+		t.Fatal("no running turn-state edge observed on the loop bus")
+	}
+	if running.TurnID != "" {
+		t.Errorf("legacy row's running edge turn_id = %q, want empty (no invented identity)", running.TurnID)
+	}
 }
 
 // ---------------------------------------------------------------------

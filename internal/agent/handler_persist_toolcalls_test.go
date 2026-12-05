@@ -93,7 +93,7 @@ func TestPersistExchangeWritesToolCalls(t *testing.T) {
 	saver := &toolCallSpySaver{}
 	h := newPersistTestHandler(t, saver, seedTurnConversation())
 
-	h.persistExchange("sess-tc", "clean the tmp dir", nil, "done, cleaned /tmp/x", "")
+	h.persistExchangeWithTurn("sess-tc", "clean the tmp dir", nil, "done, cleaned /tmp/x", "", "")
 
 	if len(saver.saved) != 1 {
 		t.Fatalf("expected exactly one store write, got %d", len(saver.saved))
@@ -132,7 +132,7 @@ func TestPersistExchangeNoToolCallsFallsBack(t *testing.T) {
 	saver := &toolCallSpySaver{}
 	h := newPersistTestHandler(t, saver, conv)
 
-	h.persistExchange("sess-plain", "hi", nil, "hello", "")
+	h.persistExchangeWithTurn("sess-plain", "hi", nil, "hello", "", "")
 
 	if len(saver.saved) != 1 || !saver.fallbackSaved {
 		t.Fatalf("expected the plain SaveMessages fallback, got saved=%d fallback=%v", len(saver.saved), saver.fallbackSaved)
@@ -151,7 +151,7 @@ func TestPersistExchangeWriteFailureNeverBreaksTurn(t *testing.T) {
 	h := newPersistTestHandler(t, saver, seedTurnConversation())
 
 	// Must not panic; error is logged and swallowed.
-	h.persistExchange("sess-fail", "clean the tmp dir", nil, "done", "")
+	h.persistExchangeWithTurn("sess-fail", "clean the tmp dir", nil, "done", "", "")
 
 	if len(saver.saved) != 1 {
 		t.Fatalf("expected the attempted write to be witnessed once, got %d", len(saver.saved))
@@ -167,7 +167,7 @@ func TestPersistExchangeWithoutCapabilityFallsBack(t *testing.T) {
 	saver := &plainSaverOnly{}
 	h := newPersistTestHandler(t, saver, conv)
 
-	h.persistExchange("sess-nocap", "clean the tmp dir", nil, "done", "")
+	h.persistExchangeWithTurn("sess-nocap", "clean the tmp dir", nil, "done", "", "")
 
 	if !saver.saved {
 		t.Fatal("exchange not persisted through the plain path")
@@ -199,7 +199,7 @@ func TestTurnToolCallsTurnBoundary(t *testing.T) {
 
 	saver := &toolCallSpySaver{}
 	h := newPersistTestHandler(t, saver, conv)
-	h.persistExchange("sess-boundary", "second question", nil, "second done, no tools this turn", "")
+	h.persistExchangeWithTurn("sess-boundary", "second question", nil, "second done, no tools this turn", "", "")
 
 	if saver.toolCallBatches != nil {
 		t.Fatalf("previous turn's tool calls leaked: %+v", saver.toolCallBatches)

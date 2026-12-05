@@ -56,7 +56,17 @@ type TurnStateEvent struct {
 	State      AgentTurnState `json:"state"`
 	StopReason StopReason     `json:"stop_reason,omitempty"`
 	Phase      string         `json:"phase,omitempty"`
-	Timestamp  time.Time      `json:"timestamp"`
+	// TurnID carries the originating chat.submit turn id on the employee
+	// goal-loop's running/idle edges (issue #172 turn-stamp gap). A
+	// sweep-resumed quick-plan task has no live task→turn registry edge —
+	// the parked turn completed long before the resume minted the task —
+	// so the terminal relay correlates the task back to the ORIGINAL turn
+	// through the id this event carries. Empty on chat-dispatch lanes and
+	// legacy rows; consumers treat it as absent (omitempty). Additive,
+	// non-frozen-field addition (the struct's frozen comment covers the
+	// worker lane's identity fields; this key is absent there).
+	TurnID    string    `json:"turn_id,omitempty"`
+	Timestamp time.Time `json:"timestamp"`
 }
 
 // WSClass marks this event for the WS relay's progress lane.
