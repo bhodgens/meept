@@ -570,9 +570,9 @@ Branch orchestrators carry per-branch matrices referencing these rows.
 | F3 | append-only turn prefix byte-stable across iterations | C3 | append_only_test.go: TestTurnPrefixByteStable | PENDING |
 | F4 | frozen-prompt firewall bypass + rerender fallback | C2/C3 | append_only_test.go: TestFirewallFrozenBypass, TestOverflowFallbackRerender | PENDING |
 | F5 | transform/pii lanes run once per turn | C3 | append_only_test.go: TestLanesFrozenAfterIteration1 | PENDING |
-| F6 | batched masking at K'=2K with placeholder | C4 | masking_test.go: TestBatchedMaskingCadence, TestMaskedPlaceholderShape (scenario sets cache_price_ratio=0.5, break_even on - default 0.1 cannot pass break-even; see C4 note) | PENDING |
+| F6 | batched masking at K'=2K with placeholder | C4 | masking_test.go: TestBatchedMaskingCadence, TestMaskedPlaceholderShape (scenario sets cache_price_ratio=0.5, break_even on - default 0.1 cannot pass break-even; see C4 note) | GREEN (gap tree 20261204-f6-wireloss-gap: root cause was test-evidence channel - suite mustJSON HTML-escaping hid `<<<masked:` from Contains needles; wire was never lossy. Fix: SetEscapeHTML(false) in suite_test.go. Full suite ok incl. R1 digest wiring + R2 AKV probe-400 fixes.) |
 | F7 | break-even gate refuses uneconomical mask (low c) | C4 | masking_test.go: TestBreakEvenRefusesAtLowC (scenario at default c=0.1 asserts NO mask; also a c=0.03 row) | PENDING |
-| F8 | source digests + spill recall | M5 | digest_test.go: TestSourceDigestAtEntry, TestSpillRecallPointer | PENDING |
+| F8 | source digests + spill recall | M5 | digest_test.go: TestSourceDigestAtEntry, TestSpillRecallPointer | GREEN (R1 gap-tree fix 2026-12-04: digest hook threaded to task-scoped loops via RegistryConfig.ToolDigest/ToolDigestSpill) |
 | F9 | prefix blocks render system+prefix+tail | C5 | prefix_test.go: TestPrefixBlockRenderOrder | PENDING |
 | F10 | background apply off critical path | C6 | prefix_test.go: TestBackgroundApplyNoLatencySpike | PENDING |
 | F11 | tau_hard sync fallback + epoch rollover | C6 | prefix_test.go: TestTauHardFallback, TestEpochRollover | PENDING |

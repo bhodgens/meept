@@ -543,7 +543,9 @@ type CompactSessionRequest struct {
 }
 
 // CompactSession triggers compaction on a session by inserting a compaction entry.
-// This is a manual trigger; normally compaction happens automatically via maybeCompact.
+// This is a manual trigger; when progressive compaction is enabled, session-tree
+// compaction rows are written automatically by the progressive-compaction
+// persistence sink as background summarization completes each segment.
 // DesignatedSessionSummary is a minimal view of a session with active designation.
 type DesignatedSessionSummary struct {
 	ID           string                      `json:"id"`

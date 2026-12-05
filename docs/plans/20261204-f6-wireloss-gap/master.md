@@ -72,12 +72,14 @@ and guardrail config only). G-02 waits for both.
 
 | node | status | retries | notes |
 |---|---|---|---|
-| G-0/g0-wireloss | PENDING | 0 | blocks plan completion |
-| G-00T wire probe | PENDING | 0 | diagnostic, no fix |
-| G-01 fix | PENDING | 0 | depends G-00T row |
-| G-02 land | PENDING | 0 | orchestrator-executed |
-| 07-guardrails-docs | PENDING | 0 | pre-authored leaf |
-| master amendments | PENDING | 0 | after all above |
+| G-0/g0-wireloss | COMPLETE | 0 | blocks plan completion |
+| G-00T wire probe | REVIEWED | 0 | row S2 confirmed (provider/serialization loss); evidence independently verified in kept dir meept-e2e-2596386767; probe index-cap trap amended into leaf |
+| G-01 fix | REVIEWED | 0 | root cause: mustJSON HTML-escaping hid placeholder bytes from the test's grep; wire was never lossy. Fix: suite_test.go SetEscapeHTML(false). Gates re-verified in-session. Provider chain confirmed verbatim passthrough |
+| G-02 land | COMPLETE | 0 | orchestrator-executed; two hooks-green commits (fix + docs); master amended; NEXT-STEPS blocker removed |
+| 07-guardrails-docs | COMPLETE | 0 | T1-T5 landed; tripwire GREEN; report append-only verified; branch-03 doc gap closed in rollup |
+| R1 digest wiring (fix) | REVIEWED | 0 | TestSourceDigestAtEntry PASS; verified in-session |
+| R2 AKV probe 400 (fix) | REVIEWED | 0 | client.go streaming outcome-B + resolver.go request-fault guard; fixture repaired to strict-server semantics + session-scope assertions (orchestrator deltas); PASS x2 determinism runs |
+| master amendments | COMPLETE | 0 | F6 + F8 rows GREEN; NEXT-STEPS resolution record |
 
 ## Integration Test Plan
 

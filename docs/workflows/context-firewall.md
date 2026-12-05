@@ -173,6 +173,17 @@ synchronous full compaction; accumulated prefix beyond
 never waits on the summarizer — collection is non-blocking between turns.
 Flag off (default) is byte-identical to the pre-lane behavior.
 
+**Persistence + restore (leaf 04-04):** READY blocks persist through
+the revived tree-compaction API - the persistence sink composes
+`InsertCompaction` (parented at the segment's first message ID) with
+`ReparentAfterCompaction` (the segment's last message reparented under
+the compaction node), so the SQLite tree records exactly what the
+in-memory prefix holds. On session restore the loop rehydrates blocks
+chronologically from the store (`Store.GetPrefixBlocks`); already-fenced
+block content passes through the trust markers unchanged, bare text is
+wrapped exactly once. A sink write failure is a warn: the block stays
+in-memory only and the turn is never blocked on persistence.
+
 ## Scored membership selection (agent.selection)
 
 Opt-in lane (context-engineering C8, leaves 05-01 + 05-02): when
@@ -235,6 +246,70 @@ same function. Flag off (default) keeps the windowed path byte-identical.
   as ReCAP). Stale predecessors are excluded: the edge cannot resurrect
   a superseded block the query did not revive. Empty edge table = the
   pass is skipped (leaf-01 output byte-identical).
+
+## Context economics (prompt-assembly guardrails, M7)
+
+Policy rules for what prompt assembly is allowed to spend tokens on
+(context-engineering M7, zero infrastructure - the rules bind behavior,
+not code). Measured in the source report
+(CONTEXT_ENGINEERING_REPORT.md, M7): injecting a large pre-retrieved
+evidence block (14K tokens) into a coding prompt costs +33-42% more
+input tokens with NO resolution gain, while a ~1.2K-token locations list
+(file paths, function names, line anchors) delivers a third to half of
+the same exploration reduction at a twelfth of the cost.
+
+- **Never inject large retrieved code payloads into prompts.** Retrieval
+  results do not get pasted into the system prompt or the turn context;
+  the agent retrieves what it needs through its own tools instead.
+- **Prefer location lists over payloads.** When pre-retrieval context is
+  warranted, ship the ~1.2K-token index (where the answer lives), not
+  the content itself.
+- **Append retrieval rankings to the ANSWER, not the prompt**, whenever
+  the task shape allows - the source paper's one unambiguous win
+  (+15.2 points Acc@10 at zero token cost): the retrieval surface rides
+  the reply the user sees, not the context the model pays for on every
+  iteration.
+- Per-result budgets stay capped at the source (`ToolResultMaxTokens`);
+  digest-at-entry (`agent.tool_digest`) continues that cap past
+  truncation when enabled.
+
+## Break-even observation masking (agent.prompt_masking)
+
+Opt-in lane (context-engineering C4, leaves 03-01 + 03-02): when
+`agent.prompt_masking.enabled` is true, the loop's per-iteration masking
+pass may rewrite older fence-bearing tool observations to a one-line
+placeholder in the RESEND view - the stored conversation history is
+never altered, only what goes back out to the provider. The pass fires
+at masked-cadence steps (`step mod (cadence_multiplier * keep_recent) ==
+0`), never masks the newest `keep_recent` (K, default 8) observations,
+and never touches assistant messages or tool_calls. Whether it fires is
+a pure economics decision (`llm.Decide`): masking saves
+`R * c * B` resend tokens (R stale observations, c cached-to-full price
+ratio, B bytes saved each) but re-reads the fresh prefix at full price
+`S`; the mask happens only when `R*c*B > (1-c)*S`. At c <= 0.05 the
+rule can never pass at any realistic operating point - masking simply
+never fires, which is correct: when cached input is nearly free,
+resending is cheaper than rewriting. `cache_price_ratio` (c, default
+0.1) has a per-model override in models.json5 that wins when > 0. Flag
+off (default) never calls Decide and the resend bytes are untouched.
+
+## Source digests + spill recall (agent.tool_digest)
+
+Opt-in lane (context-engineering M5, leaf 03-03): when
+`agent.tool_digest.enabled` is true, tool outputs at or above
+`threshold_tokens` (default 3000, 3 chars/token, matching the loop's
+`ToolResultMaxTokens` ceiling) are digested AT ENTRY - deterministic,
+no LLM calls: section headers, code blocks, tables, identifiers, and
+error lines are kept; prose is compressed to one line per section.
+Outputs at or under `verbatim_max_chars` (default 300) are always kept
+verbatim (the paper's verbatim rule). The full original is spilled to
+disk; the digest carries a one-line recall pointer (`read_spilled`)
+that re-reads the verbatim source on demand. Digests are deterministic
+(same input, same digest - pinned by `TestToolDigestDeterministic`), so
+they stay byte-stable across resend iterations and preserve the
+prompt-cache prefix. Flag off (default) keeps today's
+`ToolResultMaxTokens` truncation; outputs the truncation would keep are
+byte-identical.
 
 ## Observability
 

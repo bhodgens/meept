@@ -375,7 +375,7 @@ AgentLoop.RunOnce(ctx, message, conversationID)
         |   persists tool_calls to session_tool_calls
         |
         v
-  maybeCompact(id)
+  compaction pass (context firewall)
         |   compaction enabled?
         |     GetCompactionCandidates()
         |     InsertCompaction() -> SQLite
@@ -388,18 +388,38 @@ AgentLoop.RunOnce(ctx, message, conversationID)
 
 ### Token Budget Management
 
-Two modes controlled by `session.Compaction` / `session.LegacyTruncation`:
+The per-iteration window always applies: every loop iteration runs
+`TruncateByTokens(budget)` then `GetWindowedMessages(budget)` before
+dispatch (internal/agent/loop.go). The reduction layers below add ON TOP
+of that window - they never remove it:
 
-```
-Legacy mode (Compaction=false or LegacyTruncation=true):
-  TruncateByTokens(budget) -> silently deletes old messages
-  GetWindowedMessages(budget) -> windows remaining for LLM
+- Compaction (`compaction.enabled`): the context firewall's
+  utilization trigger (~60%) adds LLM summarization - old messages are
+  replaced with a structured summary before the windowing pass. See
+  [Context Firewall](../workflows/context-firewall.md).
+- Progressive compaction (`compaction.progressive.enabled`, opt-in):
+  replaces the utilization trigger - a background summarizer distills
+  closed turns into prefix blocks rendered between the system prompt and
+  the windowed tail; at `tau_hard` with no ready block the loop falls
+  back to the synchronous compaction path.
+- Append-only turn prompt (`agent.append_only_prompt.enabled`, opt-in):
+  changes the RENDER path, not the budget math - iteration 1 renders
+  through the legacy path and freezes the dispatched message list;
+  iterations 2..N skip `TruncateByTokens`/`GetWindowedMessages` and
+  dispatch the frozen snapshot plus appended messages (byte-stable
+  provider prefix). Would-be overflow falls back to the legacy render
+  for the rest of the turn. See the append-only section in
+  [Context Firewall](../workflows/context-firewall.md).
+- Observation masking (`agent.prompt_masking.enabled`, opt-in): at
+  masked-cadence steps rewrites older fence-bearing tool observations to
+  a one-line placeholder in the resend view when the break-even rule
+  passes; the stored history is never altered.
 
-Compaction mode (Compaction=true, LegacyTruncation=false):
-  [skip TruncateByTokens entirely]
-  GetWindowedMessages(budget) -> windows messages for LLM (no deletion)
-  maybeCompact() -> [after turn] emits compaction entries to SQLite
-```
+Compaction rows in the session tree are written by the
+progressive-compaction persistence sink when progressive mode is
+enabled; `POST /api/session/compact` (CompactSession) remains the manual
+trigger. There is no `LegacyTruncation` flag and no post-turn
+`maybeCompact` pass in the current tree.
 
 ## Tool Access Matrix
 

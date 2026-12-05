@@ -96,6 +96,12 @@ for i, m := range messages {
 
 (Use i < 3 to cap the log volume.)
 
+> **Orchestrator amendment (2026-12-04, post-G-00T):** the `i < 3` cap is
+> an index cap and is a false-S3b trap - the masked messages live at
+> idx>=4 in this fixture, so a literal implementation never logs. Cap by
+> COUNT of matched messages (log the first 3 matches) instead. The
+> dispatched probe used the count-cap form and fired correctly.
+
 ### Task 4: run and report
 
 1. `gofmt -w internal/agent/loop_masking.go internal/llm/context_firewall.go internal/agent/loop.go && go build ./...`
