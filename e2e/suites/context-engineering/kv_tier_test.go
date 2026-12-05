@@ -112,6 +112,10 @@ func TestRewindAndWarm(t *testing.T) {
 	if err := mgr.EraseSlot(ctx, cfg.EndpointKey, slots[0].ID); err != nil {
 		t.Fatalf("F17: EraseSlot = %v", err)
 	}
+	// The gate exercises RewindAndWarm explicitly: arm the feature
+	// (disabled = no-op by contract; the pin TestKVRewindDisabledNoHTTP
+	// covers the disabled twin).
+	mgr.SetKVRewindConfig(&llm.KVRewindConfig{Enabled: true, VerifyVia: "ttft"})
 	if err := mgr.RewindAndWarm(ctx, cfg.EndpointKey, []llm.ChatMessage{{Role: llm.RoleUser, Content: "ce-f17 prefix"}}); err != nil {
 		t.Fatalf("F17: RewindAndWarm = %v", err)
 	}
@@ -142,12 +146,23 @@ func TestObsDropProfileFlagOff(t *testing.T) {
 	s := ceStack(t, nil) // default models.json5: no obsdrop block anywhere
 	sessionID := s.CreateSession(t, "ce-f18", s.ProjectDir)
 	pinChat(s, "obsdrop flag-off reply.")
-	s.ChatTurn(t, sessionID, "ce-f18-probe: plain turn with no obsdrop profile", 120*time.Second)
+	s.ChatTurn(t, sessionID, "ce-f18-probe: plain turn with no runtime profile overrides", 120*time.Second)
 
 	for i, body := range executorRequests(s.Fake) {
 		raw := mustJSON(body)
 		if strings.Contains(raw, "obsdrop") || strings.Contains(raw, "OBS_K") || strings.Contains(raw, "drop_skipped_tokens") {
-			t.Fatalf("F18 RED: request %d carries ObsDrop profile fields with the profile unset — flag-off must be byte-identical", i+1)
+			idx := strings.Index(raw, "obsdrop")
+			if idx < 0 {
+				idx = strings.Index(raw, "OBS_K")
+			}
+			if idx < 0 {
+				idx = strings.Index(raw, "drop_skipped_tokens")
+			}
+			lo := idx - 120
+			if lo < 0 {
+				lo = 0
+			}
+			t.Fatalf("F18 RED: request %d carries ObsDrop profile fields with the profile unset — flag-off must be byte-identical; CONTEXT[%d]: ...%s...", i+1, idx, raw[lo:min(idx+160, len(raw))])
 		}
 	}
 }

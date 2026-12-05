@@ -7778,6 +7778,9 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 					output = ov.content
 				}
 				conv.AddToolResult(result.ToolCallID, output)
+				// Masking step counter (context-engineering 03-02): one step
+				// per recorded observation, both lanes.
+				l.bumpTurnStepCount()
 
 				// Learning capture: record per-tool-call research trajectories
 				// for LoRA training data. Non-blocking on errors; warn only.

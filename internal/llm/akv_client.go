@@ -255,6 +255,22 @@ func (c *Client) logPolicyOnce(sig string, kv ...any) {
 // SetAKVConfig injects the resolved [llm.akv] config onto the client
 // (client-level setter per the SetSessionAffinityConfig exemplar).
 // Nil-receiver safe; zero value = disabled.
+// WithAKV stamps the per-call AKV config (contract C10's option shape).
+// Production wiring uses SetAKVConfig (client-level, per the
+// SetSessionAffinityConfig exemplar); the option serves per-call
+// overrides. The e2e gate pins this exact signature
+// (context-engineering akv_test.go), hence the U1000 suppression - the
+// function IS referenced, from a build-tagged gate file staticcheck's
+// default analysis does not load.
+//
+// nolint:U1000 // contract shape pinned by the e2e gate (build-tagged)
+func WithAKV(cfg AKVConfig) ChatOption {
+	return func(o *chatOptions) {
+		o.akvConfig = cfg
+		o.akvConfigSet = true
+	}
+}
+
 func (c *Client) SetAKVConfig(cfg AKVConfig) {
 	if c == nil {
 		return

@@ -1543,6 +1543,31 @@ func (c *Client) ChatWithProgress(ctx context.Context, messages []ChatMessage, p
 				return nil, err
 			}
 
+			// AKV strict-400 probe retry (branch 06 leaf 03, C10; the
+			// ChatWithProgress lane, fix leaf R2): same outcome-B shape as
+			// the Chat loop — strip the fields, cache not-capable,
+			// re-dispatch ONCE without them. Without it a probe 400 on this
+			// lane surfaced as a fatal APIError and poisoned alias health.
+			if apiErr, ok := err.(*APIError); ok && apiErr != nil && apiErr.StatusCode == http.StatusBadRequest &&
+				c.probeWasPending(chatOpts) && c.retryWithoutAKVFields(payload, chatOpts) {
+				c.logger.Info("akv: strict server rejected probe fields, retrying without them (progress)",
+					"provider", cfg.ProviderID, "model", cfg.ModelID)
+				resp, err = c.doRequestRetryTransport(ctx, cfg, func() (*Response, error) {
+					return c.doRequest(ctx, payload, cfg, chatOpts.priority, chatOpts.sessionID, chatOpts.assistantPrefill)
+				})
+				if err == nil {
+					if resp != nil {
+						c.classifyAKVResponse(resp, chatOpts)
+						resp.CostUSD = float64(resp.Usage.PromptTokens)*cfg.CostPerMillionInput/1_000_000 +
+							float64(resp.Usage.CompletionTokens)*cfg.CostPerMillionOutput/1_000_000
+					}
+					reportProgress(ProgressStageDone, "")
+					return resp, nil
+				}
+				// The retry failed too: fall through to the normal
+				// classification with the retry's error.
+			}
+
 			// Empty-completion classification (ChatWithProgress retry loop;
 			// agnes-2.5-flash hardening): same contract as the Chat loop
 			// above — bounded retry, bare sentinel on exhaustion.
@@ -3273,6 +3298,11 @@ func (c *Client) ChatWithDeltaCallback(ctx context.Context, messages []ChatMessa
 	if err != nil {
 		return nil, &ClientError{Message: "failed to marshal request", Cause: err}
 	}
+	// AKV strict-400 probe retry (branch 06 leaf 03, C10; streaming lane,
+	// fix leaf R2): the body is marshaled ONCE outside the retry loop, so
+	// the outcome-B re-dispatch below must RE-marshal after stripping the
+	// fields. attemptAkvRetried gates the single retry.
+	attemptAkvRetried := false
 
 	// Budget gate with scope
 	if c.budget != nil {
@@ -3363,6 +3393,12 @@ func (c *Client) ChatWithDeltaCallback(ctx context.Context, messages []ChatMessa
 			return c.doStreamRequest(ctx, body, onDelta, retryState, cfg, chatOpts.priority, chatOpts.sessionID, chatOpts.assistantPrefill, chatOpts)
 		})
 		if err == nil {
+			// AKV usage-echo classification (branch 06 leaf 03, C10): a
+			// streaming probe attempt's usage chunk decides capable vs
+			// lenient-silent (same verdict rules as the Chat loop).
+			if resp != nil {
+				c.classifyAKVResponse(resp, chatOpts)
+			}
 			// Dollars charged for THIS streamed response (same per-million
 			// prices the budget/cache/metrics rows below record); zero when
 			// prices are unconfigured. Stamped on EVERY success.
@@ -3465,6 +3501,41 @@ func (c *Client) ChatWithDeltaCallback(ctx context.Context, messages []ChatMessa
 		// immediately; the agent loop owns compaction + the single retry.
 		if _, ok := errors.AsType[*ContextOverflowError](err); ok {
 			return nil, err
+		}
+
+		// AKV strict-400 probe retry (branch 06 leaf 03, C10; streaming
+		// lane, fix leaf R2): a 400 on a probe-carrying attempt is a
+		// strict server rejecting the UNKNOWN FIELDS, not the turn —
+		// strip the fields, cache not-capable, re-marshal the body, and
+		// re-dispatch ONCE without them so the user's turn never dies to
+		// a probe. Without this lane the probe 400 surfaced as a fatal
+		// APIError, advanced the alias cooldown, armed the timeout
+		// block, and parked the turn (the F19 RED signature).
+		if !attemptAkvRetried && func() bool {
+			apiErr, ok := err.(*APIError)
+			return ok && apiErr != nil && apiErr.StatusCode == http.StatusBadRequest
+		}() && c.probeWasPending(chatOpts) && c.retryWithoutAKVFields(payload, chatOpts) {
+			attemptAkvRetried = true
+			c.logger.Info("akv: strict server rejected probe fields, retrying without them (stream)",
+				"provider", cfg.ProviderID, "model", cfg.ModelID)
+			body, mErr := json.Marshal(payload)
+			if mErr != nil {
+				return nil, &ClientError{Message: "failed to marshal request", Cause: mErr}
+			}
+			resp, httpStatus, err = c.doStreamRequestRetryTransport(ctx, cfg, retryState, func() (*Response, int, error) {
+				return c.doStreamRequest(ctx, body, onDelta, retryState, cfg, chatOpts.priority, chatOpts.sessionID, chatOpts.assistantPrefill, chatOpts)
+			})
+			if err == nil {
+				if resp != nil {
+					c.classifyAKVResponse(resp, chatOpts)
+					resp.CostUSD = float64(resp.Usage.PromptTokens)*cfg.CostPerMillionInput/1_000_000 +
+						float64(resp.Usage.CompletionTokens)*cfg.CostPerMillionOutput/1_000_000
+					c.recordUsageStore(cfg.ProviderID, cfg.ModelID, chatOpts.agentID, chatOpts.sessionID, resp.Usage, false, "", time.Since(start).Milliseconds(), chatOpts, resp)
+				}
+				return resp, nil
+			}
+			// The retry failed too: fall through to the normal
+			// classification with the retry's error.
 		}
 
 		// Empty-completion classification (streaming delta path; agnes-2.5-

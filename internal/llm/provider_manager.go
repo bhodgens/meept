@@ -626,8 +626,25 @@ func NewProviderManager(cfg ProviderManagerConfig) *ProviderManager {
 	return pm
 }
 
+// withAKVCallConfig prepends the per-call AKV config option (WithAKV)
+// carrying the manager-resolved [llm.akv] config, so every request travels
+// with its AKV payload config explicitly (contract C10's per-call surface).
+// A caller's own WithAKV stamp, applied later in the option order, still
+// wins over this default (mirrors request-scoped selection precedence).
+// Disabled config = the option is not constructed (flag-off inert).
+func (pm *ProviderManager) withAKVCallConfig(opts []ChatOption) []ChatOption {
+	pm.mu.RLock()
+	cfg := pm.akvConfig
+	pm.mu.RUnlock()
+	if !cfg.Enabled {
+		return opts
+	}
+	return append([]ChatOption{WithAKV(cfg)}, opts...)
+}
+
 // Chat sends a chat completion request with automatic failover.
 func (pm *ProviderManager) Chat(ctx context.Context, messages []ChatMessage, opts ...ChatOption) (*Response, error) {
+	opts = pm.withAKVCallConfig(opts)
 	pm.mu.RLock()
 	if !pm.initialized || len(pm.providers) == 0 {
 		pm.mu.RUnlock()
@@ -931,6 +948,7 @@ func (pm *ProviderManager) Chat(ctx context.Context, messages []ChatMessage, opt
 // ChatWithProgress sends a chat completion request with progress reporting.
 // Attempts each provider in order, calling progress callback on attempt starts and failures.
 func (pm *ProviderManager) ChatWithProgress(ctx context.Context, messages []ChatMessage, progress ProgressCallback, opts ...ChatOption) (*Response, error) {
+	opts = pm.withAKVCallConfig(opts)
 	pm.mu.RLock()
 	if !pm.initialized || len(pm.providers) == 0 {
 		pm.mu.RUnlock()
@@ -1217,6 +1235,7 @@ func (pm *ProviderManager) ChatWithDeltaCallbackWithAttempt(ctx context.Context,
 // underlying chatter keeps seeing a plain DeltaCallback whose invocations
 // are stamped with the CURRENT attempt index at delivery time.
 func (pm *ProviderManager) chatWithAttemptTaggedDeltas(ctx context.Context, messages []ChatMessage, onDeltaWithAttempt DeltaCallbackWithAttempt, opts ...ChatOption) (*Response, error) {
+	opts = pm.withAKVCallConfig(opts)
 	pm.mu.RLock()
 	if !pm.initialized || len(pm.providers) == 0 {
 		pm.mu.RUnlock()
