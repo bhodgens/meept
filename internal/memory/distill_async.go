@@ -327,7 +327,19 @@ func (w *DistillWorker) handleL1Extract(ctx context.Context, payload []byte) (an
 		}
 		candidates, err := ParseAmbientCandidates(raw)
 		if err != nil {
-			return nil, fmt.Errorf("distill l1: parse candidates: %w", err)
+			// A genuinely non-array ambient response is an expected degraded
+			// shape (issue #237): the distill result reports success with zero
+			// claims, the l0_progress marker still advances (the window was
+			// READ, just unextractable) and NO queue retry is armed — the
+			// same posture as the turn-terminal capture path.
+			if errors.Is(err, ErrNoAmbientArray) {
+				w.logger.Debug("distill l1: no JSON array in ambient response; skipping window",
+					"session_id", p.SessionID)
+				lastID = recs[len(recs)-1].ID
+				candidates = nil
+			} else {
+				return nil, fmt.Errorf("distill l1: parse candidates: %w", err)
+			}
 		}
 		stored, merged, err = w.storeCandidates(ctx, candidates)
 		if err != nil {
@@ -439,8 +451,16 @@ func (w *DistillWorker) handleL1RowCompress(ctx context.Context, p L1ExtractPayl
 		return nil, fmt.Errorf("distill l1: llm extraction: %w", err)
 	}
 	candidates, err := ParseAmbientCandidates(raw)
-	if err != nil {
+	if err != nil && !errors.Is(err, ErrNoAmbientArray) {
 		return nil, fmt.Errorf("distill l1: parse candidates: %w", err)
+	}
+	// A genuinely non-array ambient response is an expected degraded shape
+	// (issue #237): extract nothing here; the rows still get flagged below
+	// (the pass succeeded) so no queue retry ever re-runs the same prompt.
+	if err != nil {
+		w.logger.Debug("distill l1 row compress: no JSON array in ambient response; skipping",
+			"session_id", p.SessionID)
+		candidates = nil
 	}
 	stored, merged, err := w.storeCandidates(ctx, candidates)
 	if err != nil {

@@ -444,6 +444,16 @@ func (f *FakeLLM) SetDebugPath(path string) {
 	f.debugPath = path
 }
 
+// ambientCandidatesText is the ambient epistemic-extraction reply: a bare
+// JSON array with no candidates (the shape memory.ParseAmbientCandidates
+// accepts). Served for every "epistemic extractor" prompt so ambient
+// extraction succeeds end-to-end without scripted per-suite fixtures.
+const ambientCandidatesText = `[]`
+
+// AmbientCandidatesText exposes the ambient reply for pin tests (the
+// e2e red-proof parses it through memory.ParseAmbientCandidates).
+func AmbientCandidatesText() string { return ambientCandidatesText }
+
 // NewFakeLLM starts the fake server on an ephemeral loopback port.
 func NewFakeLLM() *FakeLLM {
 	f := &FakeLLM{
@@ -762,6 +772,19 @@ func (f *FakeLLM) classifyLocked(body map[string]any) (ChatCompletionResponse, *
 			plan = `{"steps":[{"description":"do the scripted step","tool_hint":"code","depends_on":[]}]}`
 		}
 		return envelope(body, ResponseMsg{Role: "assistant", Content: plan}, "stop"), nil
+	}
+
+	// 2. Ambient epistemic-extraction turns: the extractor prompt (user
+	// message) asks for a bare JSON array of candidates. The scripted
+	// reply MUST parse as a JSON array — memory.ParseAmbientCandidates
+	// treats anything else as the degraded no-array shape. "[]" (no
+	// candidates) is the correct default: it exercises the full
+	// extraction path end-to-end while emitting no harness noise
+	// (issue #237 — the chat text here used to route through and blow
+	// up ambient extraction in every suite run).
+	if strings.Contains(all, "epistemic extractor") &&
+		strings.Contains(all, "Return JSON array") {
+		return envelope(body, ResponseMsg{Role: "assistant", Content: ambientCandidatesText}, "stop"), nil
 	}
 
 	// 2. Executor turns: the request carries tools.

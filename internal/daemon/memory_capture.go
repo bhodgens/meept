@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"path/filepath"
 	"runtime/debug"
@@ -340,6 +341,15 @@ func (mc *memoryCapture) runAmbient(sessionID, turnID, userMsg, reply string) {
 	defer cancel()
 	candidates, err := mc.extractor.Extract(ctx, []string{userMsg, reply})
 	if err != nil {
+		// A genuinely non-array classifier response is an expected
+		// degraded shape (unconstrained endpoint, chatty wrapper model),
+		// not a system fault: DEBUG, extract nothing, continue — no
+		// error-level line, no retry fan-out (issue #237).
+		if errors.Is(err, memory.ErrNoAmbientArray) {
+			mc.logger.Debug("ambient extract: no JSON array in response; skipping",
+				"session_id", sessionID)
+			return
+		}
 		mc.logger.Warn("ambient extract failed", "session_id", sessionID, "error", err)
 		return
 	}
