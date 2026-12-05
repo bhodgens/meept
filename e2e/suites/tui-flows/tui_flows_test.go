@@ -605,8 +605,13 @@ func TestDeterministicRepeat(t *testing.T) {
 		app := hp.finish()
 		return app.View().Content
 	}
-	first := run()
-	second := run()
+	// Diff through normalizeView (#232): the rendered view embeds the
+	// sidebar's daemon uptime counter (and wall clocks), so two
+	// structurally identical runs diverge on timing alone. The freeze
+	// covers ONLY volatile substrings — normalize_view_test.go pins
+	// that real content diffs still fail the comparison.
+	first := normalizeView(run())
+	second := normalizeView(run())
 	if first != second {
 		t.Errorf("repeat run diverged (state leakage):\n--- first ---\n%s\n--- second ---\n%s", first, second)
 	}
