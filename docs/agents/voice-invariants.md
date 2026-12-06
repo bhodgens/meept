@@ -120,3 +120,25 @@ turn_confirm_ms). Whisper emits finals only, so context warm and the no-partial
 limits apply only to partial-streaming STT. Full contract in
 `internal/voice/AGENTS.md`. All new keys/selectors absent = byte-identical
 legacy request/provider.
+
+EXACTLY-ONCE KILL-PATH RETRACTION + SendSay CLEAR EDGE (bughunt 2026-12-04,
+C1/C2): a kill/barge-in retracts the aired spoken prefix EXACTLY ONCE.
+Every labelled-guard kill path in `reasoningCycle` (budget-exhausted
+unbacked-claims, no-iteration-budget, announced-action) that kills a
+non-authoritative reply generation calls `voiceDeltaRetractIfStreamed`
+BEFORE its return - it emits the `VoiceDeltaRetractPrefix` control delta
+carrying the byte-exact streamed prefix, then resets the ledger so the
+follow-up rewrite cannot double-retract (no-op when `voiceDeltaCommit`
+already retracted; chat lanes, no sink, are byte-identical). The adapter
+side consumes the marker as a per-turn `PendingClearFrame` edge
+(latched once, rides the turn ctx, never leaked across turns); the
+daemon voice binding wires `BindingDeps.SendSay` (`textFrameSender.Send`,
+the C1 seam), and `Binding.RunTurn` drains the edge via
+`ClearFrameFrom(...).TestAndClear()` to send EXACTLY ONE `EventClear` to
+the child BEFORE the corrected reply streams - the corrected rewrite is
+delivered, never dropped. Nil `SendSay` (transports without a text
+socket, tests) is the documented log-only degradation. Retry renders
+under one single-flight key re-claim through the flight map (a failed
+owner releases waiters to re-claim, not to double-speak), and the
+greeting echo rescue band additionally requires the answer-class
+provenance marker. Full contract: `internal/voice/AGENTS.md`.
