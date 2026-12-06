@@ -250,11 +250,17 @@ func TestSecurityTLS_MinVersionFloorEnforced(t *testing.T) {
 		t.Fatalf("health = %+v", body)
 	}
 
-	// --- Default floor: unspecified means 1.2 — both versions connect. ---
+	// --- Default floor: CONTRACT DELTA (2026-12-03, commit 1cdc65360,
+	// issue #230 posture) — the floor table now raises ANY MinVersion
+	// below 1.3, including the zero/unset default (pinned unit-side by
+	// internal/security/tls_floor_pin_test.go). The old expectation here
+	// ("unspecified means 1.2 — both versions connect") asserted the
+	// pre-floor contract and went red when B6 landed. A 1.2-only client
+	// now correctly fails against the default floor; only 1.3 connects.
 	defaultFloor := newTLSSandbox(t, harness.FreePort(t), "")
 	defaultFloor.boot()
-	if err := dialTLS(t, defaultFloor.HTTPAddr, tls.VersionTLS12); err != nil {
-		t.Fatalf("TLS 1.2 should connect under the default floor: %v", err)
+	if err := dialTLS(t, defaultFloor.HTTPAddr, tls.VersionTLS12); err == nil {
+		t.Fatal("TLS 1.2 handshake succeeded under the DEFAULT floor — the 1.3 floor regressed")
 	}
 	if err := dialTLS(t, defaultFloor.HTTPAddr, tls.VersionTLS13); err != nil {
 		t.Fatalf("TLS 1.3 should connect under the default floor: %v", err)
