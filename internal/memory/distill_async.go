@@ -335,7 +335,10 @@ func (w *DistillWorker) handleL1Extract(ctx context.Context, payload []byte) (an
 			if errors.Is(err, ErrNoAmbientArray) {
 				w.logger.Debug("distill l1: no JSON array in ambient response; skipping window",
 					"session_id", p.SessionID)
-				lastID = recs[len(recs)-1].ID
+				// The marker still advances to the window's last record:
+				// the block tail below sets lastID = recs[last].ID for
+				// every path, so the degraded (unextractable) window is
+				// READ-advanced exactly like the extracted one (#237).
 				candidates = nil
 			} else {
 				return nil, fmt.Errorf("distill l1: parse candidates: %w", err)
