@@ -306,7 +306,7 @@ func TestToolDigestDeterministic(t *testing.T) {
 	}
 
 	// Digest-on-selection determinism through the render seam.
-	ptr := fmt.Sprintf("[Output spilled to /tmp/spill/x/abc.txt — re-read with the file tool if needed (42 tokens)]")
+	ptr := "[Output spilled to /tmp/spill/x/abc.txt — re-read with the file tool if needed (42 tokens)]"
 	r1 := RenderDigestWithPointer(first, ptr)
 	for run := 0; run < 10; run++ {
 		if got := RenderDigestWithPointer(DigestToolOutput(content), ptr); got != r1 {

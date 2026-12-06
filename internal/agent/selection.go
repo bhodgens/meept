@@ -170,10 +170,8 @@ func SelectBlocks(messages []llm.ChatMessage, budget SelectionConfig, query stri
 	//     source marks the block; the query-revival rule applies to
 	//     both (a query naming the block's identifiers un-marks it).
 	staleEffective := make(map[int]struct{})
-	if stale != nil {
-		for k := range stale {
-			staleEffective[k] = struct{}{}
-		}
+	for k := range stale {
+		staleEffective[k] = struct{}{}
 	}
 	// Pure pass: earlier-vs-later within this message list (O(n^2) on
 	// identifier sets; selection runs once per freeze).
