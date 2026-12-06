@@ -1135,6 +1135,14 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 	}
 	c.ctx, c.cancel = context.WithCancel(ctx)
 
+	// Single shared SpillService for every digest/spill consumer (issue
+	// #238): the type carries only immutable config (root override +
+	// logger; spill.go: "No goroutines, no locks: every Spill call is
+	// independent file I/O"), so one instance is safe to share. Hoisted
+	// above the earliest use so the template loop, the registry
+	// config, and the shell tool all see the same handle. Never nil.
+	spillSvc := llm.NewSpillService("")
+
 	// Agent-groups boot hook (leaf 02, task T4): structural validation of
 	// the [security.groups] section BEFORE any component wiring — a
 	// cyclic group chain or dangling policy reference fails boot with a
@@ -2950,13 +2958,14 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 	c.AgentLoop.SetSchemaModeConfig(cfg.Agent.Tools)
 	applyGBNFConstrainedFromConfig(cfg.Agent.Tools)
 	c.AgentLoop.SetCompactionConfig(cfg.Compaction)
-	// Digest-at-entry + spill recall (20261202-context-engineering leaf
-	// 03-03): [agent.tool_digest] config plus a SpillService handle for the
-	// loop (built here, sharing the daemon's MEEPT_HOME resolution — the
-	// same service the shell tool's spill writer family uses). Opt-in;
-	// flag-off leaves the legacy truncation path untouched.
 	c.AgentLoop.SetToolDigestConfig(cfg.Agent.ToolDigest)
-	c.AgentLoop.SetToolDigestService(llm.NewSpillService(""))
+	// Digest-at-entry + spill recall (20261202-context-engineering leaf
+	// 03-03): [agent.tool_digest] config plus a SpillService handle for
+	// the loop — the ONE shared daemon instance (issue #238, hoisted at
+	// the top of NewComponents), shared with the registry loops and the
+	// shell tool's spill writer. Opt-in; flag-off leaves the legacy
+	// truncation path untouched.
+	c.AgentLoop.SetToolDigestService(spillSvc)
 	// Append-only turn prompt (20261202-context-engineering C3): same
 	// wiring shape as SetCompactionConfig (idempotent merge; the
 	// WithAppendOnlyPromptConfig option above already carried it at
@@ -4302,7 +4311,7 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 	// dedicated directory under the daemon data dir, opened lazily inside
 	// registerBuiltinTools only when enabled.
 	knowledgeDataDir := filepath.Join(cfg.Daemon.DataDir, "knowledge")
-	registerBuiltinTools(c.ToolRegistry, c.SecurityChecker, c.SecurityOrchestrator, c.MemoryManager, taskStore, pendingChangesRegistry, changeJournal, containerMgr, c.PTYManager, c.LLMClient, c.LLMProvider, logger, cfg.Media, c.LLMResolver, cfg.Security.SSRF, cfg.Browser, cfg.Transcript, transcriptChatter, c.SkillWriter, c.SkillRegistry, c.TokenStore, c.MCPManager, cfg.Memory.Knowledge, knowledgeDataDir, c.KnowledgeStore, &c.KnowledgeStore, cfg.Security.ShellPermissions, &gateCap, securityEngine, cfg.Agent.ToolTimeoutProbeEnabled, &jobGuardPermTable, &jobGuardShellTool)
+	registerBuiltinTools(c.ToolRegistry, c.SecurityChecker, c.SecurityOrchestrator, c.MemoryManager, taskStore, pendingChangesRegistry, changeJournal, containerMgr, c.PTYManager, c.LLMClient, c.LLMProvider, logger, cfg.Media, c.LLMResolver, cfg.Security.SSRF, cfg.Browser, cfg.Transcript, transcriptChatter, c.SkillWriter, c.SkillRegistry, c.TokenStore, c.MCPManager, cfg.Memory.Knowledge, knowledgeDataDir, c.KnowledgeStore, &c.KnowledgeStore, cfg.Security.ShellPermissions, &gateCap, securityEngine, cfg.Agent.ToolTimeoutProbeEnabled, &jobGuardPermTable, &jobGuardShellTool, spillSvc)
 	// Bughunt A1-4: registerBuiltinTools may have OPENED the capture store
 	// lazily (permission table wired without a decision gate — the default
 	// opt-in shape). Adopt the threaded-out handle onto Components so the
@@ -4505,10 +4514,11 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 			PromptMasking: cfg.Agent.PromptMasking,
 			// ToolDigest (context-engineering leaf 03-03): task-scoped
 			// loops must carry the digest-at-entry config AND a SpillService
-			// handle — same shared service the template loop uses (below),
-			// else the digest hook stays inert on every dispatched turn.
+			// handle — the same shared service the template loop uses (the
+			// single hoisted instance, issue #238), else the digest hook
+			// stays inert on every dispatched turn.
 			ToolDigest:      cfg.Agent.ToolDigest,
-			ToolDigestSpill: llm.NewSpillService(""),
+			ToolDigestSpill: spillSvc,
 			TaskStore:       taskStore,
 			LLMClient:       c.LLMClient,
 			// Late discovery (leaf 03-agent-recall-wiring): definitions
@@ -9161,6 +9171,7 @@ func registerBuiltinTools(
 	probeTimeoutEnabled bool,
 	permTableOut **intsecurity.PermissionTable,
 	shellToolOut **builtin.ShellExecuteTool,
+	spillSvc *llm.SpillService,
 ) {
 	readCache := builtin.NewReadCache(30)
 
@@ -9329,7 +9340,8 @@ func registerBuiltinTools(
 	// combined output is spilled to $MEEPT_HOME/spill/tools/<session>/<id>.txt
 	// via the shared SpillService (leaf 01; the sibling leaf 02 owns the TTL
 	// sweep of this tree). Best-effort -- a spill failure never fails a command.
-	shellTool.SetSpillWriter(llm.NewSpillService(""))
+	// Uses the single hoisted daemon-wide instance (issue #238).
+	shellTool.SetSpillWriter(spillSvc)
 	registry.Register(shellTool)
 	// job-tools: hand the registered shell tool to the scheduler guard builder
 	// so it reuses the tool's exported risk classifier (no duplicated logic).
