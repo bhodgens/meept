@@ -38,15 +38,20 @@ func ServerTLSConfig(cfg TLSConfig) (*tls.Config, error) {
 		return nil, fmt.Errorf("failed to load certificate: %w", err)
 	}
 
+	// TLS 1.3 floor (issue #230 posture): any caller-supplied MinVersion
+	// below 1.3 (including the 0 default) is raised — a configured 1.0/1.1/
+	// 1.2 must never silently ship a downgraded server config.
+	minVersion := cfg.MinVersion
+	if minVersion < tls.VersionTLS13 {
+		minVersion = tls.VersionTLS13
+	}
+
 	tlsConfig := &tls.Config{
 		Certificates: []tls.Certificate{cert},
-		MinVersion:   cfg.MinVersion,
+		MinVersion:   minVersion,
 		MaxVersion:   cfg.MaxVersion,
 	}
 
-	if tlsConfig.MinVersion == 0 {
-		tlsConfig.MinVersion = tls.VersionTLS12
-	}
 	if tlsConfig.MaxVersion == 0 {
 		tlsConfig.MaxVersion = tls.VersionTLS13
 	}
@@ -92,16 +97,21 @@ func ServerTLSConfig(cfg TLSConfig) (*tls.Config, error) {
 
 // ClientTLSConfig creates a tls.Config for client use.
 func ClientTLSConfig(cfg TLSConfig) (*tls.Config, error) {
-	tlsConfig := &tls.Config{
-		MinVersion: cfg.MinVersion,
-		MaxVersion: cfg.MaxVersion,
+	// TLS 1.3 floor (issue #230 posture), mirroring ServerTLSConfig:
+	// any caller-supplied MinVersion below 1.3 (including the 0 default)
+	// is raised. MaxVersion keeps the caller's value — a floor never
+	// becomes a ceiling — and the 0 default stays unset (Go negotiates
+	// up to the server's maximum), matching the client's negotiation
+	// posture (a floored client offer still handshakes with a 1.3
+	// server; negotiation is client-offer/server-select).
+	minVersion := cfg.MinVersion
+	if minVersion < tls.VersionTLS13 {
+		minVersion = tls.VersionTLS13
 	}
 
-	if tlsConfig.MinVersion == 0 {
-		tlsConfig.MinVersion = tls.VersionTLS12
-	}
-	if tlsConfig.MaxVersion == 0 {
-		tlsConfig.MaxVersion = tls.VersionTLS13
+	tlsConfig := &tls.Config{
+		MinVersion: minVersion,
+		MaxVersion: cfg.MaxVersion,
 	}
 
 	// Load client certificate if provided (for mTLS)

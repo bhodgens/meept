@@ -1077,6 +1077,34 @@ func (m *Manager) registerGoalLoopBestEffort(ctx context.Context, employeeID str
 	m.logger.Info("hire: GoalLoop registered at runtime", "employee_id", employeeID)
 }
 
+// deliverHireConstitutionToLiveLoop pushes the NEW hire's constitution
+// onto an ALREADY-REGISTERED live loop (MED-ledger A-MED-3, owner ruling
+// 2026-12-06). The registration seam's refusal shape — a loop already
+// exists for the id (a no-retire re-hire, or a boot pass racing the
+// hire seam) — keeps the LIVE loop struct untouched by design (L5: a
+// struct swap under an in-flight round is never allowed), which would
+// otherwise strand the hire-time constitution on the persisted store +
+// manager cache only while Assess/Decide/Reflect keep enforcing the
+// SUPERSEDED pre-rehire constitution. Delivering over the live loop is
+// exactly the #227 amend-delivery semantics
+// (deliverConstitutionToLiveLoop) applied to the hire seam; the loop's
+// own atomic SetConstitution makes the swap safe between rounds. A
+// fresh-hire path (no existing loop) is unchanged: the registrar
+// registers normally and the constitution was installed at loop
+// construction. Retire-then-rehire is untouched — Retire deletes the
+// loop, so the rehire registers a fresh loop at construction. Nil-safe.
+func (m *Manager) deliverHireConstitutionToLiveLoop(employeeID string, c *Constitution) {
+	m.goalLoopsMu.RLock()
+	existing := m.goalLoops[employeeID]
+	m.goalLoopsMu.RUnlock()
+	if existing == nil {
+		return // fresh-hire path: no live loop to deliver over
+	}
+	m.deliverConstitutionToLiveLoop(employeeID, c)
+	m.logger.Info("hire: constitution delivered over existing live GoalLoop (no-retire re-hire)",
+		"employee_id", employeeID, "constitution_version", c.Version)
+}
+
 // RegisterGoalLoop registers a GoalLoop for an employee. Once registered,
 // Trigger delegates to loop.Decide instead of returning a synthesized
 // TriggerResult. Nil loop is ignored (typed-nil guard per CLAUDE.md).
@@ -1782,6 +1810,20 @@ func (m *Manager) Hire(ctx context.Context, req HireRequest) (*Employee, error) 
 	// failure WARNs and leaves the restart-needed posture — the hire
 	// itself already committed and is never rolled back for it.
 	m.registerGoalLoopBestEffort(ctx, req.ID)
+
+	// A-MED-3 (owner ruling 2026-12-06): when the registration seam
+	// REFUSED because a loop already exists (no-retire re-hire over a
+	// live loop, or a boot pass racing the hire seam), the fresh loop
+	// was never installed and the live loop would keep enforcing the
+	// superseded pre-rehire constitution. Deliver the NEW hire's
+	// constitution onto that loop — the same semantics the #227 amend
+	// path implements (deliverConstitutionToLiveLoop). A fresh hire (no
+	// live loop) is untouched: the registrar installed the loop with the
+	// new constitution at construction. Retire-then-rehire is untouched
+	// (Retire deletes the loop, so the rehire registers a fresh one).
+	if loop := m.GetGoalLoop(req.ID); loop != nil {
+		m.deliverHireConstitutionToLiveLoop(req.ID, &c)
+	}
 
 	return &Employee{BotDefinition: def, Constitution: c}, nil
 }
