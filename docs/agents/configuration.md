@@ -15,6 +15,11 @@ All config uses **JSON5** format. Templates in `config/`, copied on
   block lack it and fall back to the same package defaults — see the
   `// drift:` annotation on the template block and `config-drift-check.py`.
 - **Models**: `config/models.json5` (capability-based resolution)
+- **Refusal supervisor**: the `refusal_supervisor` block in
+  `~/.meept/meept.json5` (opt-in judge lane for near-boundary replies;
+  default off). Field table, validation, and e2e scenarios:
+  `docs/workflows/refusal-supervisor.md`; also summarized under
+  `docs/configuration/llm.md` ("Refusal supervisor").
 - **MCP servers**: `~/.meept/mcp_servers.json5` (22 preconfigured, 8 enabled
   by default — incl. `obscura` browser MCP, enabled; `excel` xlsx fallback,
   disabled). Every stdio entry carries `install_hint`; `meept doctor`

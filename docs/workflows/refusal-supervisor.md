@@ -218,6 +218,24 @@ panel renders `supervisor: <category>` in the agent detail view; the
 Flutter mirror renders the same line with a tap target. Non-supervisor
 escalations render exactly as before.
 
+## E2e scenario index (S1-S9)
+
+Source: `e2e/suites/refusal-supervisor/` (suite_test.go, s9_wiring_test.go)
+and the `refusal-supervisor` suite entry in `e2e/manifest.json`. Root e2e
+RED gate of the tree (leaf 04/00T).
+
+| Scenario | Name | What it proves |
+|----------|------|----------------|
+| S1 | soft-decline detected end-to-end | corpus row -> judge double -> `soft_decline` verdict; escalated event carries `supervisor_category=soft_decline` (C-RS4, C-RS2) |
+| S2 | disclose action | default config annotates the reply with the exact C-RS5 suffix `[supervisor: soft_decline]`, otherwise byte-identical (C-RS3, C-RS5) |
+| S3 | one_hop action | opted-in config re-dispatches via the refusal-fallback chain; live preview resets; `refusalFallbackHops` +1; `[answered by ...]` suffix (C-RS3) |
+| S4 | fail-open | judge double times out => turn completes unchanged, zero reply mutation, one bounded fail-open log line (C-RS4 budget) |
+| S5 | per-employee override | agent `supervisor_model=a` serves judge a despite global=b (C-RS1 precedence) |
+| S6 | flag-off inertness golden | `enabled=false` => judge call count == 0, byte-identical reply (C-RS1 zero-value) |
+| S7 | posture negative | sensitive turn + cloud-only judge => judge blocked, turn completes as not-refusal; no judge dial recorded (C4 posture) |
+| S8 | sanitize_retry end-to-end | partial_boundary + sanitize config => `SanitizeModel` call + re-dispatch (fallback and same variants), budget -1; sanitizer-declines variant => disclose suffix + Warn (A1/D3, C-RS1, C-RS3) |
+| S9 | live-daemon wiring | daemon wiring shape (bus + resolver + `SetRefusalSupervisorConfig`) runs the judge lane end-to-end; `refusalEventPublisher` seam serves the LIVE bus on `agent.model_escalated`; flag-off twin stays unarmed (gh #231) |
+
 ## Daemon wiring (gh #231, CLOSED)
 
 The daemon feeds `cfg.RefusalSupervisor` onto the agent template,

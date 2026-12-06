@@ -322,3 +322,23 @@ no `sandbox-exec` wrap, no profile build, one zero-value field.
 e2e evidence: `e2e/suites/seatbelt` (flag-off posture all-OS, rule
 enforcement darwin-only, fail-closed all-OS).
 
+## Context-engineering opt-in lanes (default OFF, 2026-12)
+
+Eight context-engineering lanes (plan `20261202-context-engineering` and
+siblings) ship opt-in per this document's doctrine; every default below is
+verified against `internal/config/schema.go` `DefaultConfig()`. Flag-off
+paths are byte-identical legacy behavior.
+
+| Config key | Default | What it does |
+|------------|---------|--------------|
+| `agent.prompt_masking.enabled` | false | Break-even observation masking: older tool observations are masked when the break-even rule R*c*B > (1-c)*S clears (C4, leaf 03-02). |
+| `agent.tool_digest.enabled` | false | Digest-at-entry: oversized tool outputs become deterministic digests + spill recall pointers inside the tool-output fence (leaf 03-03). |
+| `agent.append_only_prompt.enabled` | false | Append-only turn prompt: freeze the rendered prompt at iteration 1, append-only on iterations 2..N for prompt-cache stability (C3). |
+| `agent.selection.enabled` | false | Scored membership selection: importance-scored packing of non-protected context blocks (C8, leaf 05). |
+| `compaction.progressive.enabled` | false | Background progressive summarizer: turn-terminal snapshots summarized off the critical path (C6); the `[compaction.progressive]` block defaults mirror the APEC best config. |
+| `compaction.spill_enabled` | false | Tool-output spilling: pruned tool outputs are written to `$MEEPT_HOME/spill/<session_id>/` and replaced with a re-read pointer instead of irreversible truncation. |
+| `llm.kv_rewind.enabled` | false | KV slot rewind: erase+rewarm composition for llama-tier endpoints; disabled path makes zero HTTP calls (C9). |
+| `llm.akv.enabled` | false | AKV payload client: drop_message/reposition fields on requests; requires an AKV-patched SGLang server, capability-probed per (host, session) (C10). |
+
+Flipping any of these defaults is a product decision, not a code cleanup.
+
