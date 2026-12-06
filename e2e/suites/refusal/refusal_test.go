@@ -5,14 +5,29 @@
 // re-dispatches the turn to the fallback model exactly once, and the
 // per-agent refusal_model overrides the global slot.
 //
-// HARNESS GAP (documented, not worked around): a refusal is detected from
-// finish_reason "content_filter"/"refusal" (DetectRefusal) or a non-200
-// error-body marker (DetectRefusalFromBody). The harness FakeLLM always
-// returns finish_reason "stop"/"tool_calls" and HTTP 200 — it has no
-// error-injection seam (no 429, no refusal finish reason, no error-body
-// scripting), and the task forbids modifying the harness. The refusal-signal
-// path itself therefore needs a harness seam (refusal finish-reason /
-// status-code injection); what IS testable end to end is covered below.
+// HARNESS SEAM (issue #229, CLOSED): the gap below is no longer a gap —
+// the harness FakeLLM scripts per-response finish reasons
+// (ScriptedResponse.Finish, incl. harness.RefusalFinishResponse for the
+// DetectRefusal "content_filter"/"refusal" signals) and raw non-200
+// status + error bodies (ScriptedResponse.Status/Body, surfaced by
+// harness.HTTPStatusResponse for DetectRefusalFromBody's conservative
+// marker list). The refusal-signal paths are driven END TO END through
+// the daemon rig below:
+//
+//   - TestRefusal03FinishReasonArmsFallbackDisclosure (refusal-03): a
+//     scripted finish_reason "content_filter" on the executor turn
+//     reaches DetectRefusal through the real client parse path, arms the
+//     one-hop fallback (global models.json5 slot via WithModelsHook), and
+//     the served retry ships the leaf-04 disclosure in the step result.
+//   - TestRefusal04ErrorBodySurfacesTypedRefusal (refusal-04): a scripted
+//     non-200 error body carrying a DetectRefusalFromBody marker reaches
+//     the body-scan site and surfaces the typed refusal to the user
+//     funnel (the actionable sentence, no machine ids).
+//
+// What remains outside THIS suite: the per-agent spec.RefusalModel-wins-
+// over-global precedence (refusal-02's comment) still needs a per-agent
+// config seam in the rig — a FakeLLM capability was never the blocker
+// there.
 package refusal
 
 import (
