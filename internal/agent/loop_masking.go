@@ -110,12 +110,15 @@ func collectMaskCandidates(msgs []llm.ChatMessage, keepRecent int) []maskCandida
 		if m.Role != llm.RoleTool {
 			continue
 		}
-		_, inner, _, fenceOK := splitToolOutputFence(m.Content)
+		_, _, _, fenceOK := splitToolOutputFence(m.Content)
 		if !fenceOK {
 			continue
 		}
-		// Already-masked spans are not candidates again (stability).
-		if strings.HasPrefix(inner, "<<<masked: ") {
+		// Already-masked spans are not candidates again (stability, and
+		// issue #236 defense in depth: an already-masked observation is
+		// never a candidate, whether it arrived masked via the carry or
+		// was masked earlier in THIS view).
+		if isMaskedFence(m.Content) {
 			continue
 		}
 		obs = append(obs, i)
@@ -134,13 +137,43 @@ func collectMaskCandidates(msgs []llm.ChatMessage, keepRecent int) []maskCandida
 
 // rewriteMaskedFence replaces ONLY the inner content of a fenced tool
 // output with the placeholder, preserving both fence lines byte-identically.
-// Non-fenced content is returned unchanged.
+// Non-fenced content is returned unchanged. IDEMPOTENT (issue #236 defense
+// in depth): content whose inner is already exactly one placeholder is
+// returned byte-identical — re-masking never nests placeholders.
 func rewriteMaskedFence(content string, tokens int) string {
-	startLine, _, endLine, ok := splitToolOutputFence(content)
+	startLine, inner, endLine, ok := splitToolOutputFence(content)
 	if !ok {
 		return content
 	}
+	if inner == maskedPlaceholder(tokens) {
+		return content
+	}
 	return joinToolOutputFence(startLine, maskedPlaceholder(tokens), endLine)
+}
+
+// isMaskedFence reports whether content is a well-formed fence whose inner
+// content is EXACTLY one frozen placeholder (the post-rewrite shape).
+func isMaskedFence(content string) bool {
+	_, inner, _, ok := splitToolOutputFence(content)
+	if !ok {
+		return false
+	}
+	ph := strings.Trim(inner, "\n")
+	if !strings.HasPrefix(ph, "<<<masked: ") || !strings.HasSuffix(ph, ">>>") {
+		return false
+	}
+	n := strings.TrimSuffix(strings.TrimPrefix(ph, "<<<masked: "), " tokens>>>")
+	return isAllDigits(n)
+}
+
+// isAllDigits reports whether s is a non-empty ASCII digit string.
+func isAllDigits(s string) bool {
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return len(s) > 0
 }
 
 // runPromptMaskingPass evaluates the break-even policy over the
@@ -264,8 +297,88 @@ func (l *AgentLoop) maybeMaskObservations(messages *[]llm.ChatMessage, frozenMod
 		}
 		return
 	}
-	// Legacy lane: rewrite this iteration's view in place.
-	l.runPromptMaskingPass(*messages, policy, remainingCalls)
+	// Legacy lane (issue #236): conversation history keeps ORIGINAL
+	// bytes, so this iteration's windowed view is re-sourced fresh each
+	// time and an earlier iteration's rewrite would be lost — the
+	// turn-scoped masked-fence cache re-applies the masked bytes BEFORE
+	// the candidate pass, so the rewrite fires ONCE per fence (already-
+	// masked content then skips the pass: masked spans stay masked).
+	l.reapplyMaskedFences(*messages, policy.KeepRecent)
+	rewrote, _ := l.runPromptMaskingPass(*messages, policy, remainingCalls)
+	if rewrote > 0 {
+		// Persist the masked bytes for the NEXT iteration's freshly-
+		// sourced view (the cache is the persistence; history stays
+		// byte-original per HISTORY NON-MUTATION).
+		l.recordMaskedFences(*messages)
+	}
+}
+
+// reapplyMaskedFences restores masked bytes into a freshly-sourced windowed
+// view: any tool message whose fence START line matches a cached masked
+// fence gets the cached masked content back. Byte-identical restore — the
+// cache stores the exact post-rewrite content. Observations within the
+// newest keepRecent are NOT restored (the candidate pass deliberately
+// keeps the newest K unmasked; a same-call-id re-execution must not have
+// its fresh observation masked early by the carry).
+func (l *AgentLoop) reapplyMaskedFences(msgs []llm.ChatMessage, keepRecent int) {
+	l.mu.RLock()
+	cache := l.turnMaskedFences
+	l.mu.RUnlock()
+	if len(cache) == 0 {
+		return
+	}
+	// Observation positions oldest-first; the newest keepRecent are
+	// exempt from restoration.
+	var obs []int
+	for i, m := range msgs {
+		if m.Role != llm.RoleTool {
+			continue
+		}
+		if _, _, _, ok := splitToolOutputFence(m.Content); ok {
+			obs = append(obs, i)
+		}
+	}
+	restoreLimit := len(obs) - keepRecent
+	if restoreLimit <= 0 {
+		return
+	}
+	exempt := map[int]bool{}
+	for _, i := range obs[restoreLimit:] {
+		exempt[i] = true
+	}
+	for i, m := range msgs {
+		if m.Role != llm.RoleTool || exempt[i] {
+			continue
+		}
+		start, _, _, ok := splitToolOutputFence(m.Content)
+		if !ok {
+			continue
+		}
+		if masked, hit := cache[start]; hit {
+			msgs[i].Content = masked
+		}
+	}
+}
+
+// recordMaskedFences snapshots the masked fences of a just-rewritten view
+// into the turn-scoped cache: for every tool message already carrying a
+// placeholder, the fence START line maps to the exact masked content.
+func (l *AgentLoop) recordMaskedFences(msgs []llm.ChatMessage) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, m := range msgs {
+		if m.Role != llm.RoleTool || !isMaskedFence(m.Content) {
+			continue
+		}
+		start, _, _, ok := splitToolOutputFence(m.Content)
+		if !ok {
+			continue
+		}
+		if l.turnMaskedFences == nil {
+			l.turnMaskedFences = make(map[string]string)
+		}
+		l.turnMaskedFences[start] = m.Content
+	}
 }
 
 // maskSnapshotInPlace runs the masking pass over the FROZEN snapshot under
