@@ -1090,16 +1090,19 @@ type AgentLoop struct {
 	turnStepCount int
 	// turnMaskedFences carries masked bytes FORWARD across legacy-lane
 	// iterations (issue #236): key = fence START line
-	// (`<<<TOOL_OUTPUT:<call-id>>>`), value = the exact masked content
-	// the masking pass produced. The legacy path re-sources the windowed
-	// view from conversation history every iteration, and history keeps
-	// ORIGINAL bytes by contract (HISTORY NON-MUTATION, loop.go
-	// cloneMessagesForTransform), so without this carry the rewrite
-	// re-fired on the same fence each iteration. Frozen lane needs no
-	// cache: the snapshot itself persists the masked bytes. Turn-scoped:
-	// cleared with the rest of the guard state in resetTurnGuards. Flag
+	// (`<<<TOOL_OUTPUT:<call-id>>>`), value = the masked-fence record
+	// (exact masked content, pre-mask original bytes, and the recorded
+	// beyond-boundary age — the A-MED-2 inputs the carry's age gate and
+	// byte-consistency check consume at reapply time). The legacy path
+	// re-sources the windowed view from conversation history every
+	// iteration, and history keeps ORIGINAL bytes by contract (HISTORY
+	// NON-MUTATION, loop.go cloneMessagesForTransform), so without this
+	// carry the rewrite re-fired on the same fence each iteration. Frozen
+	// lane needs no cache: the snapshot itself persists the masked bytes.
+	// Turn-scoped: cleared with the rest of the guard state in
+	// resetTurnGuards. Flag
 	// off = no writes, no reads = byte-identical.
-	turnMaskedFences map[string]string
+	turnMaskedFences map[string]maskedFenceRecord
 
 	// Turn tool ledger (anti-hallucination contract, e2e run 7 rkl3Th):
 	// per-turn count of tools the model ACTUALLY emitted for execution.

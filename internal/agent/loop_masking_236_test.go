@@ -255,7 +255,13 @@ func TestMaskLegacyCarryRestoresMaskedBytes(t *testing.T) {
 	require.False(t, isMaskedFence(view[0].Content))
 
 	loop.mu.Lock()
-	loop.turnMaskedFences = map[string]string{llm.ToolOutputMarkerStart("call-carry"): masked}
+	loop.turnMaskedFences = map[string]maskedFenceRecord{
+		llm.ToolOutputMarkerStart("call-carry"): {
+			content:  masked,
+			original: orig,
+			age:      0, // recorded AT the beyond-boundary edge (depth 0 past keepRecent=1)
+		},
+	}
 	loop.mu.Unlock()
 	loop.reapplyMaskedFences(view, 1)
 	require.Equal(t, masked, view[0].Content, "carry must restore the exact masked bytes")

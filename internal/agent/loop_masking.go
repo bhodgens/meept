@@ -304,13 +304,32 @@ func (l *AgentLoop) maybeMaskObservations(messages *[]llm.ChatMessage, frozenMod
 	// the candidate pass, so the rewrite fires ONCE per fence (already-
 	// masked content then skips the pass: masked spans stay masked).
 	l.reapplyMaskedFences(*messages, policy.KeepRecent)
+	// A-MED-2: snapshot the PRE-mask bytes (history non-mutation keeps
+	// every fence byte-original here) so recordMaskedFences can pin the
+	// carry's byte-consistency restore to the recorded original.
+	originals := fenceOriginals(*messages)
 	rewrote, _ := l.runPromptMaskingPass(*messages, policy, remainingCalls)
 	if rewrote > 0 {
 		// Persist the masked bytes for the NEXT iteration's freshly-
 		// sourced view (the cache is the persistence; history stays
 		// byte-original per HISTORY NON-MUTATION).
-		l.recordMaskedFences(*messages)
+		l.recordMaskedFences(*messages, policy.KeepRecent, originals)
 	}
+}
+
+// maskedFenceRecord is one turn-scoped cached masked fence (issue #236
+// carry, amended by A-MED-2, 2026-12-06 regression review MED-2): the exact
+// post-rewrite bytes, the fence observation's ORIGINAL pre-mask bytes (the
+// byte-consistency restore only fires onto an observation still carrying
+// them), and the observation's recorded AGE — its distance beyond the
+// keepRecent boundary at record time (newer-observation count minus
+// keepRecent, clamped at 0). The age is what lets reapplyMaskedFences
+// refuse to apply the carry when the fence has fallen back into the
+// CURRENT (possibly shrunk) keepRecent window's ownership.
+type maskedFenceRecord struct {
+	content  string
+	original string
+	age      int
 }
 
 // reapplyMaskedFences restores masked bytes into a freshly-sourced windowed
@@ -320,6 +339,22 @@ func (l *AgentLoop) maybeMaskObservations(messages *[]llm.ChatMessage, frozenMod
 // newest keepRecent are NOT restored (the candidate pass deliberately
 // keeps the newest K unmasked; a same-call-id re-execution must not have
 // its fresh observation masked early by the carry).
+//
+// A-MED-2: the restore is further gated so a carried fence can never land
+// on an observation the current window owns:
+//
+//   - AGE GATE — the fence's CURRENT distance beyond the keepRecent
+//     boundary must be at least its recorded age. A smaller current
+//     distance means the fence's recorded age is now within the current
+//     (possibly shrunk) window's span: the presented instance is fresher
+//     than the one the cached bytes were recorded from (a same-call-id
+//     re-execution, or the windowed view shrank under the fence). The
+//     restore is skipped and the observation re-enters the normal
+//     candidate path, which re-masks it through the idempotent rewrite —
+//     exactly once, byte-equal to a never-carried run.
+//   - BYTE CONSISTENCY — the restore fires only onto an observation still
+//     carrying the recorded ORIGINAL pre-mask bytes. Fresh bytes under a
+//     colliding start line are never clobbered by stale masked bytes.
 func (l *AgentLoop) reapplyMaskedFences(msgs []llm.ChatMessage, keepRecent int) {
 	l.mu.RLock()
 	cache := l.turnMaskedFences
@@ -346,27 +381,77 @@ func (l *AgentLoop) reapplyMaskedFences(msgs []llm.ChatMessage, keepRecent int) 
 	for _, i := range obs[restoreLimit:] {
 		exempt[i] = true
 	}
-	for i, m := range msgs {
-		if m.Role != llm.RoleTool || exempt[i] {
+	for obsPos := 0; obsPos < restoreLimit; obsPos++ {
+		i := obs[obsPos]
+		m := msgs[i]
+		start, _, _, ok := splitToolOutputFence(m.Content)
+		if !ok {
+			continue
+		}
+		rec, hit := cache[start]
+		if !hit {
+			continue
+		}
+		// A-MED-2 age gate: current beyond-boundary distance must be at
+		// least the recorded age (see the function contract above).
+		currentDepth := (len(obs) - 1 - obsPos) - keepRecent
+		if currentDepth < rec.age {
+			continue
+		}
+		// A-MED-2 byte consistency: never clobber bytes that differ from
+		// the recorded pre-mask content (an empty recorded original —
+		// impossible on the wired path — degrades to no restore, which is
+		// the safe direction: the candidate pass owns the fence).
+		if m.Content != rec.original {
+			continue
+		}
+		msgs[i].Content = rec.content
+	}
+}
+
+// fenceOriginals snapshots the PRE-mask content of every fenced tool
+// observation in msgs, keyed by fence START line. Called immediately before
+// the masking pass, so history non-mutation guarantees every fence still
+// carries its original bytes (later same-start instances overwrite earlier
+// ones, latest-wins — matching the cache's own overwrite order).
+func fenceOriginals(msgs []llm.ChatMessage) map[string]string {
+	originals := make(map[string]string)
+	for _, m := range msgs {
+		if m.Role != llm.RoleTool {
 			continue
 		}
 		start, _, _, ok := splitToolOutputFence(m.Content)
 		if !ok {
 			continue
 		}
-		if masked, hit := cache[start]; hit {
-			msgs[i].Content = masked
-		}
+		originals[start] = m.Content
 	}
+	return originals
 }
 
 // recordMaskedFences snapshots the masked fences of a just-rewritten view
 // into the turn-scoped cache: for every tool message already carrying a
-// placeholder, the fence START line maps to the exact masked content.
-func (l *AgentLoop) recordMaskedFences(msgs []llm.ChatMessage) {
+// placeholder, the fence START line maps to the exact masked content, the
+// pre-mask original bytes, and the fence observation's recorded age (its
+// distance beyond the keepRecent boundary at record time — A-MED-2).
+func (l *AgentLoop) recordMaskedFences(msgs []llm.ChatMessage, keepRecent int, originals map[string]string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	for _, m := range msgs {
+	// Observation positions oldest-first, for the age computation.
+	var obs []int
+	for i, m := range msgs {
+		if m.Role != llm.RoleTool {
+			continue
+		}
+		if _, _, _, ok := splitToolOutputFence(m.Content); ok {
+			obs = append(obs, i)
+		}
+	}
+	obsPosOf := make(map[int]int, len(obs))
+	for pos, i := range obs {
+		obsPosOf[i] = pos
+	}
+	for i, m := range msgs {
 		if m.Role != llm.RoleTool || !isMaskedFence(m.Content) {
 			continue
 		}
@@ -374,10 +459,31 @@ func (l *AgentLoop) recordMaskedFences(msgs []llm.ChatMessage) {
 		if !ok {
 			continue
 		}
-		if l.turnMaskedFences == nil {
-			l.turnMaskedFences = make(map[string]string)
+		age := (len(obs) - 1 - obsPosOf[i]) - keepRecent
+		if age < 0 {
+			age = 0
 		}
-		l.turnMaskedFences[start] = m.Content
+		if l.turnMaskedFences == nil {
+			l.turnMaskedFences = make(map[string]maskedFenceRecord)
+		}
+		// Same-start re-presentations overwrite latest-wins: the newest
+		// masked instance's bytes and age are the carry state. The
+		// ORIGINAL bytes must stay the TRUE pre-mask content: a fence
+		// restored by the carry in this view was already masked BEFORE
+		// the pass, so originals[start] holds masked bytes for it —
+		// carry the previous record's original forward (byte-consistency
+		// would otherwise block every future restore of this fence).
+		rec := maskedFenceRecord{
+			content:  m.Content,
+			original: originals[start],
+			age:      age,
+		}
+		if isMaskedFence(rec.original) || rec.original == "" {
+			if prev, ok := l.turnMaskedFences[start]; ok && !isMaskedFence(prev.original) && prev.original != "" {
+				rec.original = prev.original
+			}
+		}
+		l.turnMaskedFences[start] = rec
 	}
 }
 
