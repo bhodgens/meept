@@ -512,6 +512,16 @@ summarization_threshold = 0.75   # Threshold for auto-summarization
 summarization_model = "small"    # Model for summarization
 ```
 
+### Refusal supervisor
+
+The `refusal_supervisor` block in `meept.json5` arms an opt-in judge lane
+that inspects near-boundary replies and can disclose, retry, or escalate.
+Fields: `enabled` (default false), `model` (judge; empty = classifier
+lane), `timeout_ms` (1500), `retry_budget` (1), `actions` (default
+`["disclose"]`), `sanitize_model`, `sanitize_target`. Full field table,
+validation rules, and S1-S9 e2e scenarios:
+[refusal-supervisor workflow](../workflows/refusal-supervisor.md).
+
 ## Context Discovery Configuration
 
 Providers expose true model context lengths on their own endpoints (the

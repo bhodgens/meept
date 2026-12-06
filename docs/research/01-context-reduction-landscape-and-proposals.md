@@ -29,7 +29,7 @@ already exists. (Detail: 02-inference-stack-and-proxy.md §1.)
 | Prompt-cache boundary sentinel + CacheScope | internal/llm/prompt_cache.go:9-60 | Anthropic-wire-only (anthropic.go:1183-1191); stripped for local (client.go:460-465) |
 | Anthropic cache_control emission | internal/llm/anthropic.go:880,1183-1191 | Works; classification re-splits on "\n\n" (blank-line fragility, :1184) |
 | Overflow compactor (LLM summarize + structural prune) | internal/llm/context_compactor.go (defaults :25-35) | **OFF by default** (schema.go:3657); trigger ratio 0.60 |
-| Stage-based proactive compressor (warn→summarize→aggressive→hard) | internal/llm/context_compressor.go:53-56 | **OFF by default** (`proactive_compression: false`, schema.go:2993) |
+| Stage-based proactive compressor (warn→summarize→aggressive→hard) | internal/llm/context_compressor.go:53-56 | ON by default (`proactive_compression: true`; was false before the 2026-12 default flip, now ON by default as of 2026-12) |
 | Context firewall (summaries wrapped as untrusted) | internal/llm/context_firewall.go:15-26,1099-1104 | ON; but `<<<USER_INPUT>>>`/`<<<TOOL_OUTPUT:*>>>` markers are never emitted anywhere |
 | HALO-style turn snapshots + TurnCompactor | internal/agent/turn_compaction.go:244-247 | TurnCompactor used only inside RLM analyzer, not chat path |
 | L1/L2 response cache | internal/llm/token_cache*.go | **Disabled by default**; metrics store is nil in production wiring (components.go:770) |

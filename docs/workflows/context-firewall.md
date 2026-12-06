@@ -65,7 +65,7 @@ When `compaction.enabled` is true and utilization exceeds `trigger_ratio`, the `
 ```json5
 {
   compaction: {
-    enabled: true,                   // Master switch (enabled by default)
+    enabled: false,                  // Master switch (default false; opt-in)
     model: "",                       // Compaction model (empty = small_model or working model)
     reserve_tokens: 16384,           // Tokens reserved for response
     keep_recent_tokens: 20000,       // Recent tokens to keep verbatim
@@ -78,6 +78,12 @@ When `compaction.enabled` is true and utilization exceeds `trigger_ratio`, the `
   },
 }
 ```
+
+Note on defaults: the compaction and context-firewall defaults changed in
+2026-12. Compaction is now opt-in (`compaction.enabled` default false;
+`compaction.progressive.enabled` also default false), while
+`llm.context_firewall.proactive_compression` defaults TRUE (multi-stage
+compressor on by default).
 
 ### Context Firewall (in `meept.json5` under `llm.context_firewall`)
 
