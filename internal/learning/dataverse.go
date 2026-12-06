@@ -1,11 +1,10 @@
 package learning
 
 import (
-	"crypto/md5" //nolint:gosec // G501: md5 is used only as a non-security content checksum (dataset snapshot identity/dedup), never for security
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,30 +12,69 @@ import (
 )
 
 // DatasetVersion records metadata about a snapshot of a domain dataset.
+//
+// Checksum migration (issue #230): format v1/v2 entries stored an MD5 hex
+// digest under the "md5" JSON key; v3+ stores a SHA-256 hex digest under
+// "sha256". Custom UnmarshalJSON accepts both so historical versions.json
+// files keep loading; Checksum is authoritative for v3+, MD5Legacy is
+// read-only legacy data that is never re-emitted on write.
 type DatasetVersion struct {
 	Version      int       `json:"version"`
 	CreatedAt    time.Time `json:"created_at"`
 	Domain       string    `json:"domain"`
 	ExampleCount int       `json:"example_count"`
-	MD5          string    `json:"md5"`
+	Checksum     string    `json:"sha256"`
 	Source       string    `json:"source"` // "raw_captures" or "distillation"
+
+	MD5Legacy string `json:"-"`
+}
+
+// UnmarshalJSON decodes both the v3+ "sha256" checksum and the legacy v1/v2
+// "md5" field (kept out of the struct tag so re-marshalling never writes
+// "md5" again).
+func (v *DatasetVersion) UnmarshalJSON(data []byte) error {
+	// Alias without the checksum fields to avoid recursion.
+	type plain DatasetVersion
+	var p struct {
+		plain
+		MD5 string `json:"md5"`
+	}
+	p.MD5Legacy = "" // appease the unused-field lint on copies
+	if err := json.Unmarshal(data, &p); err != nil {
+		return err
+	}
+	*v = DatasetVersion(p.plain)
+	v.Checksum = p.Checksum
+	v.MD5Legacy = p.MD5
+	return nil
+}
+
+// SnapshotChecksum returns the hex SHA-256 of data — the content checksum
+// recorded in DatasetVersion.Checksum for snapshot identity/dedup. MD5 was
+// replaced in v3 of the format (issue #230).
+func SnapshotChecksum(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
 }
 
 // CreateSnapshot copies {datasetsDir}/{domain}.jsonl to
 // {versionsDir}/{domain}_v{N}.jsonl where N is the next version number,
-// computes the MD5 checksum, and appends a DatasetVersion entry to
+// computes the SHA-256 checksum, and appends a DatasetVersion entry to
 // {versionsDir}/versions.json.
+//
+// Historical v1/v2 entries in versions.json carry an "md5" key; unmarshal
+// tolerates those (Checksum stays empty and MD5Legacy keeps the old value)
+// and this function only ever writes v3+ entries with sha256.
 func CreateSnapshot(domain, datasetsDir, versionsDir string) (*DatasetVersion, error) {
 	if err := os.MkdirAll(versionsDir, 0o755); err != nil {
 		return nil, fmt.Errorf("learning: mkdir versions %s: %w", versionsDir, err)
 	}
 
 	srcPath := filepath.Join(datasetsDir, domain+".jsonl")
-	srcFile, err := os.Open(srcPath)
+	srcData, err := os.ReadFile(srcPath)
 	if err != nil {
 		return nil, fmt.Errorf("learning: open source dataset %s: %w", srcPath, err)
 	}
-	defer srcFile.Close()
 
 	// Count existing versions for this domain to compute the next version number.
 	nextVer, err := nextVersionNumber(domain, versionsDir)
@@ -45,44 +83,23 @@ func CreateSnapshot(domain, datasetsDir, versionsDir string) (*DatasetVersion, e
 	}
 
 	dstPath := filepath.Join(versionsDir, fmt.Sprintf("%s_v%d.jsonl", domain, nextVer))
-	dstFile, err := os.Create(dstPath)
-	if err != nil {
+	if err := os.WriteFile(dstPath, srcData, 0o644); err != nil {
 		return nil, fmt.Errorf("learning: create versioned snapshot %s: %w", dstPath, err)
 	}
 
-	// G401: md5 here is a content checksum for snapshot identity/dedup,
-	// not a security primitive.
-	hasher := md5.New() //nolint:gosec // non-security content hashing
-
-	// Copy through a tee reader, compute MD5, and count examples. A final
-	// non-empty partial line without trailing newline still counts as one
-	// example (JSONL writers normally terminate lines, but be defensive).
-	tee := io.TeeReader(srcFile, dstFile)
-	scannerBuf := make([]byte, 32*1024)
+	// Count examples: one per newline-terminated line; a final non-empty
+	// partial line without trailing newline still counts as one (JSONL
+	// writers normally terminate lines, but be defensive).
 	lineCount := 0
 	partial := false
-	for {
-		n, rerr := tee.Read(scannerBuf)
-		if n > 0 {
-			hasher.Write(scannerBuf[:n])
-			for _, b := range scannerBuf[:n] {
-				if b == '\n' {
-					lineCount++
-					partial = false
-				} else {
-					partial = true
-				}
-			}
-		}
-		if rerr == io.EOF {
-			break
-		}
-		if rerr != nil {
-			dstFile.Close()
-			return nil, fmt.Errorf("learning: copy dataset to snapshot: %w", rerr)
+	for _, b := range srcData {
+		if b == '\n' {
+			lineCount++
+			partial = false
+		} else {
+			partial = true
 		}
 	}
-	dstFile.Close()
 	exampleCount := lineCount
 	if partial {
 		exampleCount++
@@ -93,7 +110,7 @@ func CreateSnapshot(domain, datasetsDir, versionsDir string) (*DatasetVersion, e
 		CreatedAt:    time.Now().UTC(),
 		Domain:       domain,
 		ExampleCount: exampleCount,
-		MD5:          hex.EncodeToString(hasher.Sum(nil)),
+		Checksum:     SnapshotChecksum(srcData),
 		Source:       "raw_captures",
 	}
 

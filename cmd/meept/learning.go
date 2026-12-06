@@ -168,7 +168,7 @@ func runConsolidate(minQuality float64) error {
 			fmt.Fprintf(os.Stderr, "warning: snapshot %s failed: %v\n", domain, err)
 			continue
 		}
-		fmt.Printf("snapshot:  %s v%d (%d examples, md5=%s)\n", domain, snap.Version, snap.ExampleCount, snap.MD5[:8])
+		fmt.Println(snapshotLine(snap))
 		if pruned, err := learning.PruneOldVersions(domain, versionsDir, keepVersions); err != nil {
 			fmt.Fprintf(os.Stderr, "warning: prune %s versions: %v\n", domain, err)
 		} else if pruned > 0 {
@@ -394,8 +394,23 @@ func runSnapshot(domain string) error {
 		return fmt.Errorf("snapshot failed: %w", err)
 	}
 
-	fmt.Printf("snapshot:  %s v%d (%d examples, md5=%s)\n", domain, snap.Version, snap.ExampleCount, snap.MD5[:8])
+	fmt.Println(snapshotLine(snap))
 	return nil
+}
+
+// snapshotLine renders the one-line snapshot summary for CLI output. The
+// checksum is the v3+ SHA-256 (12-hex prefix); legacy v1/v2 versions
+// loaded from old versions.json fall back to their retired MD5 value.
+func snapshotLine(snap *learning.DatasetVersion) string {
+	cs := snap.Checksum
+	label := "sha256"
+	if cs == "" && snap.MD5Legacy != "" {
+		cs, label = snap.MD5Legacy, "md5(legacy)"
+	}
+	if len(cs) > 12 {
+		cs = cs[:12]
+	}
+	return fmt.Sprintf("snapshot:  %s v%d (%d examples, %s=%s)", snap.Domain, snap.Version, snap.ExampleCount, label, cs)
 }
 
 // nextAdapterVersion returns the next free version number for

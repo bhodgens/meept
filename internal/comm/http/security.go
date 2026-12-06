@@ -71,11 +71,36 @@ var ModernCiphers = []uint16{
 }
 
 // BuildTLSConfig creates a hardened tls.Config for the server.
+//
+// The internal listener is floored at TLS 1.3 unconditionally (issue #230):
+// any configured minimum below tls.VersionTLS13 is raised to 1.3. TLS 1.3
+// also enables the post-quantum key exchange X25519MLKEM768, which is in
+// crypto/tls's default curve preference list since Go 1.24 but is a
+// TLS-1.3-only key exchange (crypto/tls/common.go supportsCurve: version <
+// VersionTLS13 rejects TLS-1.3-only groups). This repo builds with
+// toolchain go1.27.3 (go.mod), so with the 1.3 floor and X25519MLKEM768
+// kept first in CurvePreferences, PQ-capable clients negotiate the hybrid
+// ML-KEM key exchange by default (GODEBUG=tlsmlkem=0 would disable it; the
+// server does not set that).
+//
+// ML-DSA certificate signatures (MLDSA44/65/87) are advertised in Go's
+// default signature algorithms, but enabling them server-side requires
+// issuing an ML-DSA certificate - tracked for a future Go release in
+// docs/configuration/ml-dsa-cert-tracking.md (issue #230, tracking item).
 func BuildTLSConfig(minVersion uint16, clientAuth tls.ClientAuthType) *tls.Config {
+	if minVersion < tls.VersionTLS13 {
+		minVersion = tls.VersionTLS13
+	}
 	return &tls.Config{
 		MinVersion:   minVersion,
+		MaxVersion:   tls.VersionTLS13,
 		CipherSuites: ModernCiphers,
+		// X25519MLKEM768 first: PQ-capable clients negotiate the hybrid
+		// ML-KEM-768 key exchange (Go >= 1.24 default behavior); the
+		// classical groups remain as fallbacks for clients that cannot
+		// do ML-KEM.
 		CurvePreferences: []tls.CurveID{
+			tls.X25519MLKEM768,
 			tls.X25519,
 			tls.CurveP256,
 			tls.CurveP384,

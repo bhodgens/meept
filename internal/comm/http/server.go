@@ -72,7 +72,7 @@ type ServerConfig struct {
 	RESTEnabled             bool                  // Enable REST API at /api/v1/* (default: true)
 	WebSocketAllowedOrigins []string              // Allowed origins for WebSocket (default: localhost, 127.0.0.1, ::1)
 	SecurityHeaders         SecurityHeadersConfig // HSTS, CSP, X-Frame-Options, etc.
-	TLSMinVersion           uint16                // Default: tls.VersionTLS12
+	TLSMinVersion           uint16                // Floor: tls.VersionTLS13 (BuildTLSConfig raises any lower value)
 	TLSClientAuth           tls.ClientAuthType    // Default: tls.NoClientCert
 	FingerprintFile         string                // Path to write cert fingerprint for client discovery
 	RateLimitPerMinute      int                   // Per-IP request rate limit (0 = default 120 req/min)
@@ -100,7 +100,10 @@ func DefaultServerConfig() ServerConfig {
 		TLSKeyFile:      defaultKeyFile,
 		RESTEnabled:     true, // REST API enabled by default
 		SecurityHeaders: DefaultSecurityHeaders(),
-		TLSMinVersion:   tls.VersionTLS12,
+		// TLS 1.3 floor (issue #230): the daemon maps config values in
+		// daemon.go ("tls1.3" vs default), but any value below 1.3 is
+		// floored again in BuildTLSConfig; see tls_floor_pin_test.go.
+		TLSMinVersion:   tls.VersionTLS13,
 		TLSClientAuth:   tls.NoClientCert,
 		FingerprintFile: filepath.Join(homeDir, ".meept", "tls", "fingerprint.txt"),
 	}
