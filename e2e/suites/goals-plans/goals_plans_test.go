@@ -31,15 +31,9 @@
 package goals_plans
 
 import (
-	"crypto/tls"
 	"fmt"
-	"io"
-	"net/http"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -96,124 +90,6 @@ func grantCoderTool(t testing.TB, st *harness.Stack, tool string) {
 	s = strings.Replace(s, marker, "  - "+tool+"\n"+marker, 1)
 	if err := os.WriteFile(path, []byte(s), 0o644); err != nil {
 		t.Fatalf("write coder AGENT.md: %v", err)
-	}
-}
-
-// stopDaemon sends SIGTERM and waits for exit (SIGKILL after 10s), then
-// removes the socket. Mirrors e2e/suites/goal-completion/helpers_test.go.
-func stopDaemon(t testing.TB, pid int, socketPath string) {
-	t.Helper()
-	if pid <= 0 {
-		return
-	}
-	proc, err := os.FindProcess(pid)
-	if err != nil {
-		return
-	}
-	_ = proc.Signal(syscall.SIGTERM)
-	done := make(chan struct{})
-	go func() { _, _ = proc.Wait(); close(done) }()
-	select {
-	case <-done:
-	case <-time.After(10 * time.Second):
-		_ = proc.Kill()
-		<-done
-	}
-	_ = os.Remove(socketPath)
-}
-
-// bootDaemon spawns a fresh scratch daemon against the stack's sandbox and
-// waits for /health. Same flags and env as the harness boot.
-func bootDaemon(t testing.TB, s *harness.Stack) {
-	t.Helper()
-
-	bin := harness.DaemonPath(t)
-	logPath := filepath.Join(s.Work, "daemon.log")
-	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
-	if err != nil {
-		t.Fatalf("open daemon log: %v", err)
-	}
-	defer logFile.Close()
-
-	cmd := exec.Command(bin,
-		"-c", filepath.Join(s.MeeptHome, "meept.json5"),
-		"-d", s.StateDir,
-		"-s", s.SocketPath,
-	)
-	cmd.Dir = s.Work
-	cmd.Stdout = logFile
-	cmd.Stderr = logFile
-	cmd.Env = s.Env()
-	if err := cmd.Start(); err != nil {
-		t.Fatalf("start daemon: %v", err)
-	}
-
-	client := &http.Client{
-		Timeout: 2 * time.Second,
-		Transport: &http.Transport{
-			TLSClientConfig:   &tls.Config{InsecureSkipVerify: true}, //nolint:gosec // self-signed scratch cert
-			ForceAttemptHTTP2: false,
-		},
-	}
-	deadline := time.Now().Add(60 * time.Second)
-	for {
-		resp, err := client.Get(s.HTTPBaseURL() + "/health") //nolint:noctx // bounded poll in test harness
-		if err == nil {
-			_, _ = io.Copy(io.Discard, resp.Body)
-			resp.Body.Close()
-			if resp.StatusCode == http.StatusOK {
-				return
-			}
-		}
-		if time.Now().After(deadline) {
-			_ = cmd.Process.Kill()
-			t.Fatalf("re-booted daemon not healthy within 60s; log tail:\n%s", s.Daemon.LogTail())
-		}
-		if err := cmd.Process.Signal(syscall.Signal(0)); err != nil {
-			t.Fatalf("re-booted daemon died during boot; log tail:\n%s", s.Daemon.LogTail())
-		}
-		time.Sleep(250 * time.Millisecond)
-	}
-}
-
-// restartDaemon stops the harness-booted daemon and re-boots a fresh daemon
-// against the SAME sandbox home. GoalLoops register ONLY at Components.Start
-// (internal/daemon/components.go, "Employee GoalLoops registered");
-// agents.create does not register one at runtime. Employees hired via RPC
-// therefore need one restart before the round driver's deferred turn can
-// reach Manager.Trigger -> the loop path (same requirement documented in
-// e2e/suites/goal-completion/helpers_test.go). The returned func stops the
-// re-booted daemon via the pidfile; the harness's own cleanup stays a safe
-// no-op afterwards.
-func restartDaemon(t testing.TB, s *harness.Stack) func() {
-	t.Helper()
-
-	oldPID := s.Daemon.Pid()
-	if oldPID == 0 {
-		t.Fatal("harness daemon pid not recorded; nothing to restart")
-	}
-	stopDaemon(t, oldPID, s.SocketPath)
-
-	// Wait for the old process to release the socket path before re-binding.
-	deadline := time.Now().Add(15 * time.Second)
-	for time.Now().Before(deadline) {
-		if _, err := os.Stat(s.SocketPath); os.IsNotExist(err) {
-			break
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-
-	bootDaemon(t, s)
-
-	return func() {
-		data, err := os.ReadFile(filepath.Join(s.StateDir, "meept.pid"))
-		if err != nil {
-			return
-		}
-		var pid int
-		if _, err := fmt.Sscanf(strings.TrimSpace(string(data)), "%d", &pid); err == nil {
-			stopDaemon(t, pid, s.SocketPath)
-		}
 	}
 }
 
@@ -336,23 +212,19 @@ func TestGoalTools_RegisteredAndAuthorityGated(t *testing.T) {
 // internal/employee/goal_authority_pins_test.go). The rig's scheduler IS
 // bound, so every accepted advance schedules a REAL deferred round through
 // Manager.Trigger. For the deferred round to actually run (not fail and
-// disarm the goal — leaf T4), the employee must have a registered GoalLoop,
-// and loops register ONLY at Components.Start. The rig therefore hires the
-// employee via agents.create and restarts the daemon once before driving
-// rounds (the documented goal-completion-suite pattern; agents.create not
-// registering a loop at runtime is a known product gap, NOT papered over
-// here). The test then waits for each round to settle between advances
-// instead of hammering synchronously — the old synchronous expectation was
-// exactly the double-reserve shape A6-4 removes.
+// disarm the goal — leaf T4), the employee must have a registered GoalLoop:
+// since #182 (hire-time registration, commit 12015a2da) agents.create fires
+// registerGoalLoopBestEffort at the hire-commit point, so NO restart is
+// needed — this suite drives the deferred rounds against the original boot
+// process, exercising the real product path end to end. (Before #182 this
+// suite carried a post-hire restart dance — commit 676f8d60 — because loops
+// registered only at Components.Start; retired by issue #221.) The test
+// waits for each round to settle between advances instead of hammering
+// synchronously — the old synchronous expectation was exactly the
+// double-reserve shape A6-4 removes.
 func TestRoundDriver_AutonomousContinuationAndAutoBlock(t *testing.T) {
 	s := harness.Start(t)
 	rpcCreateEmployee(t, s, "rounds-worker")
-
-	// GoalLoops register at boot only: restart so the runtime-created
-	// rounds-worker actually has a loop and the driver's deferred rounds
-	// run for real (advance -> real round -> cap -> auto-block).
-	stop := restartDaemon(t, s)
-	defer stop()
 
 	// Script the tier-1 round turns: ASSESS returns one candidate, the
 	// executor turn finishes plain (no tool calls needed), REFLECT reports

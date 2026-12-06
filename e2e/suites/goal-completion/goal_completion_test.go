@@ -71,10 +71,6 @@ func TestGoalCompletion01DeclaredGoalFulfils(t *testing.T) {
 		"pursue the "+goalMark+" mandate to completion",
 		gateCmd)
 
-	// GoalLoops register at boot only: restart so the new employee gets one.
-	stop := restartDaemon(t, s)
-	defer stop()
-
 	// Script the goal-loop LLM turns. The ASSESS user prompt embeds the
 	// trigger payload; we distinguish the escalating candidate (trigger #1)
 	// from the benign one (trigger #2) by payload markers.
@@ -265,16 +261,15 @@ func TestGoalCompletion04SteerMidTriggerAndIdleNoop(t *testing.T) {
 		steerMark = "GCSTEER-04-pivot-to-postgres"
 	)
 
-	// Both employees must exist before boot so both get registered GoalLoops.
-	// The harness boots during Start, so create them, then restart.
+	// Hire-time GoalLoop registration (#182) means runtime hires reach
+	// agents.trigger without a restart — the old pre-boot-hire dance is
+	// retired (issue #221).
 	hireEmployee(t, s, activeEmp, 1, "")
 	hireEmployee(t, s, idleEmp, 1, "")
 	createGoal(t, s, activeEmp,
 		"GCSTEER-04 goal",
 		"the GCSTEER-04 mandate",
 		"")
-	stop := restartDaemon(t, s)
-	defer stop()
 
 	// Script the goal-loop LLM turns: assess replies with one candidate;
 	// reflect replies healthy. The executor turn needs no tool calls.

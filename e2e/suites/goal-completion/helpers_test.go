@@ -1,28 +1,24 @@
 //go:build e2e
 
 // Shared helpers for the goal-completion suite: raw RPC over the sandbox
-// Unix socket (length-prefixed JSON-RPC framing), a restart primitive that
-// re-boots the daemon against the SAME sandbox home (GoalLoops register only
-// at boot, so employees created via RPC need a restart before agents.trigger
-// reaches the loop path), and read-only sqlite readers for the plans and
-// employee-goal stores.
+// Unix socket (length-prefixed JSON-RPC framing) and read-only sqlite
+// readers for the plans and employee-goal stores. Since #182 (hire-time
+// GoalLoop registration, commit 12015a2da) employees created via RPC reach
+// agents.trigger on the SAME boot process — the old restart primitive is
+// retired (issue #221).
 package goalcompletion
 
 import (
 	"bufio"
-	"crypto/tls"
 	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net"
-	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -118,128 +114,6 @@ func rpcResult(t *testing.T, s *harness.Stack, method string, params any) map[st
 func str(m map[string]any, key string) string {
 	v, _ := m[key].(string)
 	return v
-}
-
-// ---------------------------------------------------------------------------
-// Restart primitive
-// ---------------------------------------------------------------------------
-
-// stopDaemon sends SIGTERM and waits for exit (SIGKILL after 10s).
-func stopDaemon(t *testing.T, pid int) {
-	t.Helper()
-	if pid <= 0 {
-		return
-	}
-	proc, err := os.FindProcess(pid)
-	if err != nil {
-		return
-	}
-	_ = proc.Signal(syscall.SIGTERM)
-	done := make(chan struct{})
-	go func() { _, _ = proc.Wait(); close(done) }()
-	select {
-	case <-done:
-	case <-time.After(10 * time.Second):
-		_ = proc.Kill()
-		<-done
-	}
-	_ = os.Remove(sSocketPath)
-}
-
-// sSocketPath mirrors the socket path of the stack under test; set by
-// restartDaemon before stopDaemon runs.
-var sSocketPath string
-
-// bootDaemon spawns a fresh scratch daemon against the stack's sandbox and
-// waits for /health. Same flags and env as harness.Daemon.boot.
-func bootDaemon(t *testing.T, s *harness.Stack) {
-	t.Helper()
-
-	bin := harness.DaemonPath(t)
-	logPath := filepath.Join(s.Work, "daemon.log")
-	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
-	if err != nil {
-		t.Fatalf("open daemon log: %v", err)
-	}
-	defer logFile.Close()
-
-	cmd := exec.Command(bin,
-		"-c", filepath.Join(s.MeeptHome, "meept.json5"),
-		"-d", s.StateDir,
-		"-s", s.SocketPath,
-	)
-	cmd.Dir = s.Work
-	cmd.Stdout = logFile
-	cmd.Stderr = logFile
-	cmd.Env = s.Env()
-	if err := cmd.Start(); err != nil {
-		t.Fatalf("start daemon: %v", err)
-	}
-
-	client := &http.Client{
-		Timeout: 2 * time.Second,
-		Transport: &http.Transport{
-			TLSClientConfig:   &tls.Config{InsecureSkipVerify: true}, //nolint:gosec // self-signed scratch cert
-			ForceAttemptHTTP2: false,
-		},
-	}
-	deadline := time.Now().Add(60 * time.Second)
-	for {
-		resp, err := client.Get(s.HTTPBaseURL() + "/health") //nolint:noctx // bounded poll in test harness
-		if err == nil {
-			_, _ = io.Copy(io.Discard, resp.Body)
-			resp.Body.Close()
-			if resp.StatusCode == http.StatusOK {
-				return
-			}
-		}
-		if time.Now().After(deadline) {
-			_ = cmd.Process.Kill()
-			t.Fatalf("re-booted daemon not healthy within 60s; log tail:\n%s", s.Daemon.LogTail())
-		}
-		if err := cmd.Process.Signal(syscall.Signal(0)); err != nil {
-			t.Fatalf("re-booted daemon died during boot; log tail:\n%s", s.Daemon.LogTail())
-		}
-		time.Sleep(250 * time.Millisecond)
-	}
-}
-
-// restartDaemon stops the harness-booted daemon and re-boots a fresh daemon
-// process against the SAME sandbox home (same meept.json5, state dir, socket
-// path, and daemon.log — appended, not truncated). The returned func stops
-// the re-booted daemon via the pidfile; the harness's own cleanup remains a
-// safe no-op afterwards.
-func restartDaemon(t *testing.T, s *harness.Stack) func() {
-	t.Helper()
-
-	sSocketPath = s.SocketPath
-	oldPID := s.Daemon.Pid()
-	if oldPID == 0 {
-		t.Fatal("harness daemon pid not recorded; nothing to restart")
-	}
-	stopDaemon(t, oldPID)
-
-	// Wait for the old process to release the socket path before re-binding.
-	deadline := time.Now().Add(15 * time.Second)
-	for time.Now().Before(deadline) {
-		if _, err := os.Stat(s.SocketPath); os.IsNotExist(err) {
-			break
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-
-	bootDaemon(t, s)
-
-	return func() {
-		data, err := os.ReadFile(filepath.Join(s.StateDir, "meept.pid"))
-		if err != nil {
-			return
-		}
-		var pid int
-		if _, err := fmt.Sscanf(strings.TrimSpace(string(data)), "%d", &pid); err == nil {
-			stopDaemon(t, pid)
-		}
-	}
 }
 
 // ---------------------------------------------------------------------------
