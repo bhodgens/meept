@@ -57,6 +57,7 @@ Source: https://github.com/caimlas/meept
   - LLM Runtime Lifecycle Management
   - LLM Configuration
   - Media generation
+  - ML-DSA certificate tracking (issue #230)
   - Plans Configuration
   - Platform Configuration
   - Production Security Configuration
@@ -14078,6 +14079,49 @@ Files write under `media.output_dir` in `meept.json5` (`~/.meept/media`). Not th
   "max_fails": 2
 }
 ```
+
+---
+
+## ML-DSA certificate tracking (issue #230)
+
+> Source: `configuration/ml-dsa-cert-tracking.md`
+
+Status: TRACKED, NOT IMPLEMENTED. Do not add a third-party crypto dependency
+for this; Go stdlib or nothing.
+
+## What exists today
+
+- Go 1.24+ `crypto/tls` negotiates the hybrid post-quantum **key exchange**
+  `X25519MLKEM768` by default; meept's internal TLS listener is floored at
+  TLS 1.3 (see `internal/comm/http/security.go` `BuildTLSConfig`) so PQ key
+  exchange is active for capable clients.
+- Go (1.27 toolchain as of this note) also implements **ML-DSA signature
+  verification**: `crypto/tls` advertises MLDSA44/65/87 in its default
+  signature algorithms, and `crypto/mldsa` exists in the standard library.
+
+## What is missing
+
+The self-signed listener certificate is still ECDSA P-256
+(`internal/comm/http/server.go` `ensureTLSCert`). Serving ML-DSA
+certificate signatures would require generating and signing an ML-DSA
+certificate. Go's stdlib `crypto/x509` can **parse** ML-DSA certificates,
+but there is no stdlib API to generate an ML-DSA private key for
+certificate creation in the toolchain this repo pins (`go1.27.3`); the
+`x509.CreateCertificate` path used by `ensureTLSCert` cannot mint one
+without a non-stdlib dependency. That dependency is out of bounds by repo
+policy.
+
+## Revisit trigger
+
+Re-check each Go toolchain upgrade: once `crypto/x509` (or
+`crypto/tls`'s own generator, `tls.CertificateFrom...`-style helpers)
+supports creating ML-DSA keys/certificates in the pinned toolchain, swap
+`ensureTLSCert` to ML-DSA (or a hybrid certificate), bump the note here,
+and update the TLS docs in `docs/configuration/production-security.md`.
+
+No code change is needed until then: PQ key exchange is already the
+default transport property; this item is only about the certificate
+signature algorithm.
 
 ---
 
@@ -45331,6 +45375,7 @@ Package agent provides the agent loop and related components.
   - [func \(r \*AgentRegistry\) GetModelConfig\(agentID string\) \(\*llm.ModelConfig, error\)](<#AgentRegistry.GetModelConfig>)
   - [func \(r \*AgentRegistry\) GetQueueWithVersion\(conversationID string, expectedGen uint64\) \(\*MessageQueue, error\)](<#AgentRegistry.GetQueueWithVersion>)
   - [func \(r \*AgentRegistry\) GetSpec\(id string\) \(\*AgentSpec, bool\)](<#AgentRegistry.GetSpec>)
+  - [func \(r \*AgentRegistry\) GlobalRefusalModelSlot\(\) string](<#AgentRegistry.GlobalRefusalModelSlot>)
   - [func \(r \*AgentRegistry\) GlobalRules\(\) string](<#AgentRegistry.GlobalRules>)
   - [func \(r \*AgentRegistry\) ListSpecs\(\) \[\]\*AgentSpec](<#AgentRegistry.ListSpecs>)
   - [func \(r \*AgentRegistry\) MemvidClient\(\) \*memvid.Client](<#AgentRegistry.MemvidClient>)
@@ -50629,6 +50674,13 @@ GetQueueWithVersion performs a version\-check after lookup. Returns ErrQueueClos
 	func (r *AgentRegistry) GetSpec(id string) (*AgentSpec, bool)
 
 GetSpec returns an agent specification by ID. On a miss, a one\-shot discovery rescan runs first \(ensureAgentDiscovered\) so definitions seeded after daemon boot \(e2e harness per\-test agents\) are routable.
+
+<a name="AgentRegistry.GlobalRefusalModelSlot"></a>
+### func \(\*AgentRegistry\) GlobalRefusalModelSlot
+
+	func (r *AgentRegistry) GlobalRefusalModelSlot() string
+
+GlobalRefusalModelSlot is the exported read view of globalRefusalModel \(\#229 close follow\-up\): the daemon wiring pins assert the RegistryConfig.GlobalRefusalModel feed landed without building a loop. Empty = the refusal\-fallback feature is off for registry\-built specialists.
 
 <a name="AgentRegistry.GlobalRules"></a>
 ### func \(\*AgentRegistry\) GlobalRules
@@ -67829,6 +67881,7 @@ Package config provides configuration loading and validation for meept.
 - [func ReadMainConfig\(\) \(string, bool, error\)](<#ReadMainConfig>)
 - [func SaveACPAgents\(path string, cfg \*ACPAgentsConfig\) error](<#SaveACPAgents>)
 - [func SaveMCPConfig\(path string, cfg \*MCPServersConfig\) error](<#SaveMCPConfig>)
+- [func SetEnvVarResolver\(r EnvVarResolver\)](<#SetEnvVarResolver>)
 - [func StripJSON5Comments\(s string\) string](<#StripJSON5Comments>)
 - [func ToolHintAgent\(hint string\) \(string, bool\)](<#ToolHintAgent>)
 - [func UnmarshalJSON5\(data \[\]byte, v any\) error](<#UnmarshalJSON5>)
@@ -67950,6 +68003,7 @@ Package config provides configuration loading and validation for meept.
 - [type EnvVarCycleError](<#EnvVarCycleError>)
   - [func \(e EnvVarCycleError\) Error\(\) string](<#EnvVarCycleError.Error>)
   - [func \(EnvVarCycleError\) Is\(err error\) bool](<#EnvVarCycleError.Is>)
+- [type EnvVarResolver](<#EnvVarResolver>)
 - [type EpisodicConfig](<#EpisodicConfig>)
 - [type EpistemicConfig](<#EpistemicConfig>)
 - [type ErrorsConfig](<#ErrorsConfig>)
@@ -68804,6 +68858,13 @@ SaveACPAgents writes the ACP agent catalog atomically. Writes to path\+".tmp" th
 	func SaveMCPConfig(path string, cfg *MCPServersConfig) error
 
 SaveMCPConfig writes the MCP server configuration atomically. Writes to path\+".tmp" then renames into place \(POSIX atomic\). $\{VAR\} placeholders in env values are preserved as\-is.
+
+<a name="SetEnvVarResolver"></a>
+## func SetEnvVarResolver
+
+	func SetEnvVarResolver(r EnvVarResolver)
+
+SetEnvVarResolver installs the config\-wide env\-var fallback. Call once at daemon boot; nil \(or never calling\) preserves the env\-only behavior.
 
 <a name="StripJSON5Comments"></a>
 ## func StripJSON5Comments
@@ -70822,6 +70883,15 @@ EnvVarCycleError is returned when environment variable expansion detects a cycle
 	func (EnvVarCycleError) Is(err error) bool
 
 Is reports whether err is an EnvVarCycleError.
+
+<a name="EnvVarResolver"></a>
+## type EnvVarResolver
+
+EnvVarResolver resolves one config env\-var reference the env\-script way: the process environment first \(the resolver's own job\), then a fallback source \(for the llm resolver: the executable \`env\` script in the meept home\). Structural interface: \*llm.envScriptResolver satisfies it without an import \(internal/config cannot import internal/llm — cycle via tools/mcp\), the same adapter direction internal/llm already uses to avoid importing config.
+
+	type EnvVarResolver interface {
+	    Resolve(varName string) (value string, found bool)
+	}
 
 <a name="EpisodicConfig"></a>
 ## type EpisodicConfig
