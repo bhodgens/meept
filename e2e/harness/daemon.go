@@ -77,6 +77,9 @@ type StartOption func(*startConfig)
 type startConfig struct {
 	configOverlay func(cfg map[string]any) error
 	beforeWrite   func(s *Stack) error
+	// modelsHook post-processes the models.json5 template text right
+	// before it is written (WithModelsHook). nil = byte-identical.
+	modelsHook func(modelsJSON string) string
 	// extraEnv accumulates WithExtraEnv entries (later options win).
 	extraEnv func() map[string]string
 }
@@ -155,6 +158,16 @@ func WithConfigHook(fn func(cfg map[string]any)) StartOption {
 // acp_agents.json5, etc). Fails the test on error.
 func WithPreBootHook(fn func(s *Stack) error) StartOption {
 	return func(sc *startConfig) { sc.beforeWrite = fn }
+}
+
+// WithModelsHook post-processes the harness models.json5 template text
+// right before it is written to MeeptHome (issue #229: suites that need a
+// models-level slot the meept.json5 overlay cannot reach — e.g. a wired
+// refusal_model for the refusal-fallback lane — transform the template
+// here). A nil hook keeps the template byte-identical to Start's default
+// shape; hooks run once, after the overlay/hook chain, before the write.
+func WithModelsHook(fn func(modelsJSON string) string) StartOption {
+	return func(sc *startConfig) { sc.modelsHook = fn }
 }
 
 // WithExtraEnv injects additional environment variables into BOTH the
@@ -424,6 +437,9 @@ func (s *Stack) writeConfigs(sc *startConfig) {
     }
   }
 }`, fakeV1)
+	if sc.modelsHook != nil {
+		models = sc.modelsHook(models)
+	}
 	if err := os.WriteFile(filepath.Join(s.MeeptHome, "models.json5"), []byte(models), 0o600); err != nil {
 		t.Fatalf("harness: write models.json5: %v", err)
 	}
