@@ -66,6 +66,7 @@ Package config provides configuration loading and validation for meept.
 - [func ReadMainConfig\(\) \(string, bool, error\)](<#ReadMainConfig>)
 - [func SaveACPAgents\(path string, cfg \*ACPAgentsConfig\) error](<#SaveACPAgents>)
 - [func SaveMCPConfig\(path string, cfg \*MCPServersConfig\) error](<#SaveMCPConfig>)
+- [func SetEnvVarResolver\(r EnvVarResolver\)](<#SetEnvVarResolver>)
 - [func StripJSON5Comments\(s string\) string](<#StripJSON5Comments>)
 - [func ToolHintAgent\(hint string\) \(string, bool\)](<#ToolHintAgent>)
 - [func UnmarshalJSON5\(data \[\]byte, v any\) error](<#UnmarshalJSON5>)
@@ -187,6 +188,7 @@ Package config provides configuration loading and validation for meept.
 - [type EnvVarCycleError](<#EnvVarCycleError>)
   - [func \(e EnvVarCycleError\) Error\(\) string](<#EnvVarCycleError.Error>)
   - [func \(EnvVarCycleError\) Is\(err error\) bool](<#EnvVarCycleError.Is>)
+- [type EnvVarResolver](<#EnvVarResolver>)
 - [type EpisodicConfig](<#EpisodicConfig>)
 - [type EpistemicConfig](<#EpistemicConfig>)
 - [type ErrorsConfig](<#ErrorsConfig>)
@@ -1041,6 +1043,13 @@ SaveACPAgents writes the ACP agent catalog atomically. Writes to path\+".tmp" th
 	func SaveMCPConfig(path string, cfg *MCPServersConfig) error
 
 SaveMCPConfig writes the MCP server configuration atomically. Writes to path\+".tmp" then renames into place \(POSIX atomic\). $\{VAR\} placeholders in env values are preserved as\-is.
+
+<a name="SetEnvVarResolver"></a>
+## func SetEnvVarResolver
+
+	func SetEnvVarResolver(r EnvVarResolver)
+
+SetEnvVarResolver installs the config\-wide env\-var fallback. Call once at daemon boot; nil \(or never calling\) preserves the env\-only behavior.
 
 <a name="StripJSON5Comments"></a>
 ## func StripJSON5Comments
@@ -3059,6 +3068,15 @@ EnvVarCycleError is returned when environment variable expansion detects a cycle
 	func (EnvVarCycleError) Is(err error) bool
 
 Is reports whether err is an EnvVarCycleError.
+
+<a name="EnvVarResolver"></a>
+## type EnvVarResolver
+
+EnvVarResolver resolves one config env\-var reference the env\-script way: the process environment first \(the resolver's own job\), then a fallback source \(for the llm resolver: the executable \`env\` script in the meept home\). Structural interface: \*llm.envScriptResolver satisfies it without an import \(internal/config cannot import internal/llm — cycle via tools/mcp\), the same adapter direction internal/llm already uses to avoid importing config.
+
+	type EnvVarResolver interface {
+	    Resolve(varName string) (value string, found bool)
+	}
 
 <a name="EpisodicConfig"></a>
 ## type EpisodicConfig

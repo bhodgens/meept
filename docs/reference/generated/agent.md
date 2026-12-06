@@ -437,6 +437,7 @@ Package agent provides the agent loop and related components.
   - [func \(r \*AgentRegistry\) GetModelConfig\(agentID string\) \(\*llm.ModelConfig, error\)](<#AgentRegistry.GetModelConfig>)
   - [func \(r \*AgentRegistry\) GetQueueWithVersion\(conversationID string, expectedGen uint64\) \(\*MessageQueue, error\)](<#AgentRegistry.GetQueueWithVersion>)
   - [func \(r \*AgentRegistry\) GetSpec\(id string\) \(\*AgentSpec, bool\)](<#AgentRegistry.GetSpec>)
+  - [func \(r \*AgentRegistry\) GlobalRefusalModelSlot\(\) string](<#AgentRegistry.GlobalRefusalModelSlot>)
   - [func \(r \*AgentRegistry\) GlobalRules\(\) string](<#AgentRegistry.GlobalRules>)
   - [func \(r \*AgentRegistry\) ListSpecs\(\) \[\]\*AgentSpec](<#AgentRegistry.ListSpecs>)
   - [func \(r \*AgentRegistry\) MemvidClient\(\) \*memvid.Client](<#AgentRegistry.MemvidClient>)
@@ -5735,6 +5736,13 @@ GetQueueWithVersion performs a version\-check after lookup. Returns ErrQueueClos
 	func (r *AgentRegistry) GetSpec(id string) (*AgentSpec, bool)
 
 GetSpec returns an agent specification by ID. On a miss, a one\-shot discovery rescan runs first \(ensureAgentDiscovered\) so definitions seeded after daemon boot \(e2e harness per\-test agents\) are routable.
+
+<a name="AgentRegistry.GlobalRefusalModelSlot"></a>
+### func \(\*AgentRegistry\) GlobalRefusalModelSlot
+
+	func (r *AgentRegistry) GlobalRefusalModelSlot() string
+
+GlobalRefusalModelSlot is the exported read view of globalRefusalModel \(\#229 close follow\-up\): the daemon wiring pins assert the RegistryConfig.GlobalRefusalModel feed landed without building a loop. Empty = the refusal\-fallback feature is off for registry\-built specialists.
 
 <a name="AgentRegistry.GlobalRules"></a>
 ### func \(\*AgentRegistry\) GlobalRules
