@@ -136,9 +136,11 @@ Package agent provides the agent loop and related components.
 - [func CurrentLaneAgentIndex\(\) map\[string\]string](<#CurrentLaneAgentIndex>)
 - [func DefaultCoworkerAwareness\(\) string](<#DefaultCoworkerAwareness>)
 - [func DefaultSoulMD\(\) string](<#DefaultSoulMD>)
+- [func DigestToolOutput\(content string\) string](<#DigestToolOutput>)
 - [func DrainRecallOutcomeSnapshot\(conversationID string, loops ...\*AgentLoop\) \[\]memory.RecallOutcomeRecord](<#DrainRecallOutcomeSnapshot>)
 - [func EffectiveMemoryScope\(agentDecl, groupCeiling string\) memory.Scope](<#EffectiveMemoryScope>)
 - [func EnforceMemoryItemBudget\(items \[\]string, maxTokens int, estimate ...func\(string\) int\) \[\]string](<#EnforceMemoryItemBudget>)
+- [func EpsilonNonZero\(v float64\) bool](<#EpsilonNonZero>)
 - [func EstimateStepTokens\(desc string, cfg AllotmentConfig\) int](<#EstimateStepTokens>)
 - [func ExecutorAgentIDs\(\) \[\]string](<#ExecutorAgentIDs>)
 - [func ExposureGateRefusal\(ctx context.Context, toolName string\) \(refuse bool, directive string\)](<#ExposureGateRefusal>)
@@ -152,6 +154,7 @@ Package agent provides the agent loop and related components.
 - [func InjectGroupFence\(base \*security.PermissionChecker, res \*groups.Resolved\) \*security.PermissionChecker](<#InjectGroupFence>)
 - [func InterviewWaitingSince\(t \*task.Task\) time.Time](<#InterviewWaitingSince>)
 - [func IsAlwaysProposeOnly\(target string\) bool](<#IsAlwaysProposeOnly>)
+- [func IsEditWriteTool\(name string\) bool](<#IsEditWriteTool>)
 - [func IsFrontierClass\(mc \*llm.ModelConfig\) bool](<#IsFrontierClass>)
 - [func IsRetryable\(err error\) bool](<#IsRetryable>)
 - [func IsSafeTargetPath\(target string\) bool](<#IsSafeTargetPath>)
@@ -168,21 +171,30 @@ Package agent provides the agent loop and related components.
 - [func ParseVerdict\(output string\) \(Verdict, \[\]CheckResult\)](<#ParseVerdict>)
 - [func PhaseSpecsToPlan\(in \[\]PlanPhaseSpec\) \*plan.CompiledPlan](<#PhaseSpecsToPlan>)
 - [func PlanCriticSpawnVerifierCalls\(\) int](<#PlanCriticSpawnVerifierCalls>)
+- [func PrefixBlockContent\(summary string\) string](<#PrefixBlockContent>)
+- [func PrefixBlockContentIdempotent\(summary string\) string](<#PrefixBlockContentIdempotent>)
 - [func PresetPrompt\(presetName string, taskDescription string\) \(string, error\)](<#PresetPrompt>)
 - [func PublishLaneAgentIndex\(idx map\[string\]string\)](<#PublishLaneAgentIndex>)
 - [func RecalledSnapshotItems\(results \[\]memory.MemoryResult, query string\) \[\]memory.RecallOutcomeRecord](<#RecalledSnapshotItems>)
 - [func RecoverPendingFollowUps\(db \*sql.DB, msgBus \*bus.MessageBus, logger \*slog.Logger\)](<#RecoverPendingFollowUps>)
+- [func RegisterSelectionToolCall\(callID, toolName string\)](<#RegisterSelectionToolCall>)
+- [func RenderDigestWithPointer\(digest, pointerLine string\) string](<#RenderDigestWithPointer>)
 - [func RenderSpawnContext\(sc SpawnContext\) string](<#RenderSpawnContext>)
 - [func ResultsToChatMessages\(results \[\]\*ExecutionResult\) \[\]llm.ChatMessage](<#ResultsToChatMessages>)
 - [func ResumedTurnFromContext\(ctx context.Context\) bool](<#ResumedTurnFromContext>)
 - [func Retryable\(err error, retryable bool, retryAfter time.Duration, reason string\) error](<#Retryable>)
 - [func RunWithRetry\[T any\]\(ctx context.Context, config BackoffConfig, fn func\(\) \(T, error\)\) \(T, error\)](<#RunWithRetry>)
 - [func SeedSoulIfMissing\(path string\) \(bool, error\)](<#SeedSoulIfMissing>)
+- [func SelectBlocks\(messages \[\]llm.ChatMessage, budget SelectionConfig, query string, importance map\[string\]float64\) \[\]int](<#SelectBlocks>)
+- [func SelectBlocksForRender\(messages \[\]llm.ChatMessage, budget SelectionConfig, query string, importance map\[string\]float64\) \(\[\]llm.ChatMessage, string\)](<#SelectBlocksForRender>)
+- [func SelectionLastDropped\(\) int](<#SelectionLastDropped>)
+- [func SelectionOmissionNotice\(dropped int\) string](<#SelectionOmissionNotice>)
 - [func SetBootRecoveryInbox\(convID string, q \*MessageQueue\)](<#SetBootRecoveryInbox>)
 - [func SetDefaultBackoffOverride\(cfg BackoffConfig\)](<#SetDefaultBackoffOverride>)
 - [func SetFailurePolicyDefaults\(cfg llm.FailurePolicyConfig\)](<#SetFailurePolicyDefaults>)
 - [func SetPerOperationBackoffOverride\(key string, cfg BackoffConfig\)](<#SetPerOperationBackoffOverride>)
 - [func SetPerOperationBackoffOverrideForTest\(key string, cfg BackoffConfig\)](<#SetPerOperationBackoffOverrideForTest>)
+- [func ShouldDigestToolOutput\(content string, thresholdTokens int\) bool](<#ShouldDigestToolOutput>)
 - [func ShouldTerminate\(results \[\]\*ExecutionResult\) bool](<#ShouldTerminate>)
 - [func ShouldUseLLMResult\(intent \*Intent\) bool](<#ShouldUseLLMResult>)
 - [func SoulPath\(\) string](<#SoulPath>)
@@ -273,6 +285,7 @@ Package agent provides the agent loop and related components.
   - [func \(l \*AgentLoop\) Close\(\)](<#AgentLoop.Close>)
   - [func \(l \*AgentLoop\) CompressionPipeline\(\) \*compress.Pipeline](<#AgentLoop.CompressionPipeline>)
   - [func \(l \*AgentLoop\) ConfigSnapshot\(\) \[\]LoopOption](<#AgentLoop.ConfigSnapshot>)
+  - [func \(l \*AgentLoop\) ContextAssemblerWindow\(\) int](<#AgentLoop.ContextAssemblerWindow>)
   - [func \(l \*AgentLoop\) ContextInjector\(\) \*ContextInjector](<#AgentLoop.ContextInjector>)
   - [func \(l \*AgentLoop\) CurrentReasoningEffort\(\) string](<#AgentLoop.CurrentReasoningEffort>)
   - [func \(l \*AgentLoop\) ExecuteSkillToolCalls\(ctx context.Context, toolCalls \[\]llm.ToolCall\) \[\]\*ExecutionResult](<#AgentLoop.ExecuteSkillToolCalls>)
@@ -321,6 +334,7 @@ Package agent provides the agent loop and related components.
   - [func \(l \*AgentLoop\) SetActive\(v bool\)](<#AgentLoop.SetActive>)
   - [func \(l \*AgentLoop\) SetAgentID\(id string\)](<#AgentLoop.SetAgentID>)
   - [func \(l \*AgentLoop\) SetAgentRegistry\(r \*AgentRegistry\)](<#AgentLoop.SetAgentRegistry>)
+  - [func \(l \*AgentLoop\) SetAppendOnlyPromptConfig\(cfg config.AppendOnlyPromptConfig\)](<#AgentLoop.SetAppendOnlyPromptConfig>)
   - [func \(l \*AgentLoop\) SetAutonomous\(autonomous bool\)](<#AgentLoop.SetAutonomous>)
   - [func \(l \*AgentLoop\) SetBeforeToolCallHook\(name string, priority HookPriority, hook BeforeToolCallHook\)](<#AgentLoop.SetBeforeToolCallHook>)
   - [func \(l \*AgentLoop\) SetBranchManager\(mgr any\)](<#AgentLoop.SetBranchManager>)
@@ -355,7 +369,9 @@ Package agent provides the agent loop and related components.
   - [func \(l \*AgentLoop\) SetPersistentModelOverride\(modelRef string\)](<#AgentLoop.SetPersistentModelOverride>)
   - [func \(l \*AgentLoop\) SetPiiRestoreHook\(hook \*PiiRestoreHook\)](<#AgentLoop.SetPiiRestoreHook>)
   - [func \(l \*AgentLoop\) SetPrefetchCallback\(callback func\(query string, maxItems int\)\)](<#AgentLoop.SetPrefetchCallback>)
+  - [func \(l \*AgentLoop\) SetProgressiveCompactor\(pc \*llm.ProgressiveCompactor\)](<#AgentLoop.SetProgressiveCompactor>)
   - [func \(l \*AgentLoop\) SetProjectID\(pid string\)](<#AgentLoop.SetProjectID>)
+  - [func \(l \*AgentLoop\) SetPromptMaskingConfig\(cfg config.PromptMaskingConfig\)](<#AgentLoop.SetPromptMaskingConfig>)
   - [func \(l \*AgentLoop\) SetPromptSectionRecorder\(rec TurnMetricRecorder\)](<#AgentLoop.SetPromptSectionRecorder>)
   - [func \(l \*AgentLoop\) SetReasoningForNextTurn\(effort string\)](<#AgentLoop.SetReasoningForNextTurn>)
   - [func \(l \*AgentLoop\) SetReasoningOverride\(rc \*llm.ReasoningConfig\)](<#AgentLoop.SetReasoningOverride>)
@@ -366,6 +382,7 @@ Package agent provides the agent loop and related components.
   - [func \(l \*AgentLoop\) SetSchemaModeConfig\(cfg config.AgentToolsConfig\)](<#AgentLoop.SetSchemaModeConfig>)
   - [func \(l \*AgentLoop\) SetScopeUserID\(uid string\)](<#AgentLoop.SetScopeUserID>)
   - [func \(l \*AgentLoop\) SetSecurityChecker\(checker \*security.PermissionChecker\)](<#AgentLoop.SetSecurityChecker>)
+  - [func \(l \*AgentLoop\) SetSelectionConfig\(cfg config.SelectionConfig\)](<#AgentLoop.SetSelectionConfig>)
   - [func \(l \*AgentLoop\) SetSessionAttached\(attached bool\)](<#AgentLoop.SetSessionAttached>)
   - [func \(l \*AgentLoop\) SetSessionRefresher\(r \*session.SessionRefresher\)](<#AgentLoop.SetSessionRefresher>)
   - [func \(l \*AgentLoop\) SetSessionStore\(store any, sessionCfg any\)](<#AgentLoop.SetSessionStore>)
@@ -378,6 +395,8 @@ Package agent provides the agent loop and related components.
   - [func \(l \*AgentLoop\) SetTaskStore\(store \*task.Store\)](<#AgentLoop.SetTaskStore>)
   - [func \(l \*AgentLoop\) SetThrottleParker\(h \*ChatHandler, parker \*TurnParker\)](<#AgentLoop.SetThrottleParker>)
   - [func \(l \*AgentLoop\) SetTierBudgetProvider\(prov contextalloc.TierBudgetProvider\)](<#AgentLoop.SetTierBudgetProvider>)
+  - [func \(l \*AgentLoop\) SetToolDigestConfig\(cfg config.ToolDigestConfig\)](<#AgentLoop.SetToolDigestConfig>)
+  - [func \(l \*AgentLoop\) SetToolDigestService\(svc \*llm.SpillService\)](<#AgentLoop.SetToolDigestService>)
   - [func \(l \*AgentLoop\) SetToolRegistry\(registry ToolRegistry\)](<#AgentLoop.SetToolRegistry>)
   - [func \(l \*AgentLoop\) SetTurnParker\(parker \*TurnParker\)](<#AgentLoop.SetTurnParker>)
   - [func \(l \*AgentLoop\) SetTurnSystemPrefix\(prefix string\)](<#AgentLoop.SetTurnSystemPrefix>)
@@ -483,6 +502,7 @@ Package agent provides the agent loop and related components.
   - [func DefaultAllotmentConfig\(\) AllotmentConfig](<#DefaultAllotmentConfig>)
 - [type AmendmentSubmitter](<#AmendmentSubmitter>)
 - [type AnalyzeResult](<#AnalyzeResult>)
+- [type AppendOnlyPromptAgentConfig](<#AppendOnlyPromptAgentConfig>)
 - [type Artifact](<#Artifact>)
 - [type ArtifactManager](<#ArtifactManager>)
   - [func NewArtifactManager\(logger \*slog.Logger\) \*ArtifactManager](<#NewArtifactManager>)
@@ -726,13 +746,16 @@ Package agent provides the agent loop and related components.
   - [func \(c \*Conversation\) AddToolResult\(toolCallID, content string\)](<#Conversation.AddToolResult>)
   - [func \(c \*Conversation\) AddUserMessage\(content string\)](<#Conversation.AddUserMessage>)
   - [func \(c \*Conversation\) AddUserMessageWithParts\(content string, parts \[\]llm.ContentPart\)](<#Conversation.AddUserMessageWithParts>)
+  - [func \(c \*Conversation\) AppendPrefixBlock\(block llm.ChatMessage\)](<#Conversation.AppendPrefixBlock>)
   - [func \(c \*Conversation\) BuildPromptWithSnapshot\(\) string](<#Conversation.BuildPromptWithSnapshot>)
   - [func \(c \*Conversation\) Clear\(\)](<#Conversation.Clear>)
   - [func \(c \*Conversation\) ClearAnchors\(\)](<#Conversation.ClearAnchors>)
   - [func \(c \*Conversation\) ClearMemoryContext\(\)](<#Conversation.ClearMemoryContext>)
   - [func \(c \*Conversation\) ClearMemorySnapshot\(\)](<#Conversation.ClearMemorySnapshot>)
+  - [func \(c \*Conversation\) ClearStale\(idx int\)](<#Conversation.ClearStale>)
   - [func \(c \*Conversation\) Clone\(\) \*Conversation](<#Conversation.Clone>)
   - [func \(c \*Conversation\) CompressByImportance\(targetRatio float64\) CompressionReport](<#Conversation.CompressByImportance>)
+  - [func \(c \*Conversation\) ComputeSupersessionMarks\(minLen int, threshold float64\)](<#Conversation.ComputeSupersessionMarks>)
   - [func \(c \*Conversation\) FetchAndFreezeMemory\(ctx context.Context, fetchFn func\(ctx context.Context\) \(string, error\)\) error](<#Conversation.FetchAndFreezeMemory>)
   - [func \(c \*Conversation\) FindMessageByContent\(contentPrefix string\) int](<#Conversation.FindMessageByContent>)
   - [func \(c \*Conversation\) FreezeMemorySnapshot\(\_ context.Context\) error](<#Conversation.FreezeMemorySnapshot>)
@@ -748,22 +771,28 @@ Package agent provides the agent loop and related components.
   - [func \(c \*Conversation\) InjectContextBounded\(ctxStr string, maxTokens int\)](<#Conversation.InjectContextBounded>)
   - [func \(c \*Conversation\) IsActive\(\) bool](<#Conversation.IsActive>)
   - [func \(c \*Conversation\) IsAnchorMessage\(content string\) bool](<#Conversation.IsAnchorMessage>)
+  - [func \(c \*Conversation\) IsStale\(idx int\) bool](<#Conversation.IsStale>)
   - [func \(c \*Conversation\) LastMessage\(\) \*llm.ChatMessage](<#Conversation.LastMessage>)
   - [func \(c \*Conversation\) LastUserMessage\(\) string](<#Conversation.LastUserMessage>)
   - [func \(c \*Conversation\) Len\(\) int](<#Conversation.Len>)
   - [func \(c \*Conversation\) MarkActive\(\)](<#Conversation.MarkActive>)
   - [func \(c \*Conversation\) MarkInactive\(\)](<#Conversation.MarkInactive>)
+  - [func \(c \*Conversation\) MarkStale\(idx int\)](<#Conversation.MarkStale>)
+  - [func \(c \*Conversation\) PrefixBlocks\(\) \[\]llm.ChatMessage](<#Conversation.PrefixBlocks>)
   - [func \(c \*Conversation\) PrefixChanged\(\) bool](<#Conversation.PrefixChanged>)
   - [func \(c \*Conversation\) RecallOutcomeSnapshot\(\) \[\]memory.RecallOutcomeRecord](<#Conversation.RecallOutcomeSnapshot>)
   - [func \(c \*Conversation\) RemoveCompactedMessages\(indices \[\]int\) int](<#Conversation.RemoveCompactedMessages>)
   - [func \(c \*Conversation\) RemoveLast\(\) \*llm.ChatMessage](<#Conversation.RemoveLast>)
+  - [func \(c \*Conversation\) ReplacePrefixBlocks\(blocks \[\]llm.ChatMessage\)](<#Conversation.ReplacePrefixBlocks>)
   - [func \(c \*Conversation\) RestoreFromMessages\(messages \[\]llm.ChatMessage\)](<#Conversation.RestoreFromMessages>)
+  - [func \(c \*Conversation\) ReviveStaleByQuery\(queryTokens map\[string\]struct\{\}, threshold float64, minLen int\) \[\]int](<#Conversation.ReviveStaleByQuery>)
   - [func \(c \*Conversation\) SetBranchPoint\(index int\)](<#Conversation.SetBranchPoint>)
   - [func \(c \*Conversation\) SetMemoryContext\(ctxStr string\)](<#Conversation.SetMemoryContext>)
   - [func \(c \*Conversation\) SetRecallOutcomeSnapshot\(items \[\]memory.RecallOutcomeRecord\)](<#Conversation.SetRecallOutcomeSnapshot>)
   - [func \(c \*Conversation\) SetStandingMemoryContext\(standing string\)](<#Conversation.SetStandingMemoryContext>)
   - [func \(c \*Conversation\) SetSystemPrompt\(prompt string\)](<#Conversation.SetSystemPrompt>)
   - [func \(c \*Conversation\) StabilizeToolPrefix\(tools \[\]llm.ToolDefinition\) \[\]llm.ToolDefinition](<#Conversation.StabilizeToolPrefix>)
+  - [func \(c \*Conversation\) StaleSet\(\) map\[int\]struct\{\}](<#Conversation.StaleSet>)
   - [func \(c \*Conversation\) StandingMemoryContext\(\) string](<#Conversation.StandingMemoryContext>)
   - [func \(c \*Conversation\) Truncate\(\) int](<#Conversation.Truncate>)
   - [func \(c \*Conversation\) TruncateByImportance\(tokenBudget int\) int](<#Conversation.TruncateByImportance>)
@@ -1168,6 +1197,7 @@ Package agent provides the agent loop and related components.
   - [func WithAgentReasoning\(rc \*llm.AgentReasoningConfig\) LoopOption](<#WithAgentReasoning>)
   - [func WithAgentRegistry\(r \*AgentRegistry\) LoopOption](<#WithAgentRegistry>)
   - [func WithAgentSpec\(spec \*AgentSpec\) LoopOption](<#WithAgentSpec>)
+  - [func WithAppendOnlyPromptConfig\(cfg config.AppendOnlyPromptConfig\) LoopOption](<#WithAppendOnlyPromptConfig>)
   - [func WithArtifactManager\(am \*ArtifactManager\) LoopOption](<#WithArtifactManager>)
   - [func WithCapabilityIndex\(ci \*skills.CapabilityIndex\) LoopOption](<#WithCapabilityIndex>)
   - [func WithCompactionConfig\(cfg config.CompactionConfig\) LoopOption](<#WithCompactionConfig>)
@@ -1200,6 +1230,7 @@ Package agent provides the agent loop and related components.
   - [func WithPrefetchCallback\(callback func\(query string, maxItems int\)\) LoopOption](<#WithPrefetchCallback>)
   - [func WithProgressEnabled\(enabled bool\) LoopOption](<#WithProgressEnabled>)
   - [func WithProjectID\(pid string\) LoopOption](<#WithProjectID>)
+  - [func WithPromptMaskingConfig\(cfg config.PromptMaskingConfig\) LoopOption](<#WithPromptMaskingConfig>)
   - [func WithPromptSectionRecorder\(rec TurnMetricRecorder\) LoopOption](<#WithPromptSectionRecorder>)
   - [func WithQuotaTracker\(tracker \*QuotaEpisodeTracker\) LoopOption](<#WithQuotaTracker>)
   - [func WithReflectionCollector\(rc \*ReflectionCollector\) LoopOption](<#WithReflectionCollector>)
@@ -1211,6 +1242,7 @@ Package agent provides the agent loop and related components.
   - [func WithReviewVerdictEmitter\(pub ReviewVerdictPublisher\) LoopOption](<#WithReviewVerdictEmitter>)
   - [func WithSecurityChecker\(checker \*security.PermissionChecker\) LoopOption](<#WithSecurityChecker>)
   - [func WithSecurityOrchestrator\(orch \*intsecurity.Orchestrator\) LoopOption](<#WithSecurityOrchestrator>)
+  - [func WithSelectionConfig\(cfg config.SelectionConfig\) LoopOption](<#WithSelectionConfig>)
   - [func WithSessionAttached\(attached bool\) LoopOption](<#WithSessionAttached>)
   - [func WithSessionID\(sessionID string\) LoopOption](<#WithSessionID>)
   - [func WithSessionRefresher\(r \*session.SessionRefresher\) LoopOption](<#WithSessionRefresher>)
@@ -1222,6 +1254,7 @@ Package agent provides the agent loop and related components.
   - [func WithTTSRManager\(mgr \*TTSRManager\) LoopOption](<#WithTTSRManager>)
   - [func WithTaskCollector\(tc \*metrics.TaskCollector\) LoopOption](<#WithTaskCollector>)
   - [func WithTaskStore\(store \*task.Store\) LoopOption](<#WithTaskStore>)
+  - [func WithToolDigestConfig\(cfg config.ToolDigestConfig\) LoopOption](<#WithToolDigestConfig>)
   - [func WithToolRegistry\(registry ToolRegistry\) LoopOption](<#WithToolRegistry>)
   - [func WithTraceWriter\(tw TraceWriter\) LoopOption](<#WithTraceWriter>)
   - [func WithUploadStore\(store llm.UploadStore\) LoopOption](<#WithUploadStore>)
@@ -1445,6 +1478,8 @@ Package agent provides the agent loop and related components.
   - [func \(b \*PromptBuilder\) WithUserPreferences\(prefs map\[string\]string\) \*PromptBuilder](<#PromptBuilder.WithUserPreferences>)
 - [type PromptConfig](<#PromptConfig>)
   - [func DefaultPromptConfig\(\) PromptConfig](<#DefaultPromptConfig>)
+- [type PromptMaskingAgentConfig](<#PromptMaskingAgentConfig>)
+  - [func \(c PromptMaskingAgentConfig\) Normalized\(\) PromptMaskingAgentConfig](<#PromptMaskingAgentConfig.Normalized>)
 - [type PromptSection](<#PromptSection>)
 - [type ProposalQueueExternal](<#ProposalQueueExternal>)
   - [func NewExternalProposalQueue\(path string\) \*ProposalQueueExternal](<#NewExternalProposalQueue>)
@@ -1679,6 +1714,11 @@ Package agent provides the agent loop and related components.
 - [type SecurityTransformContext](<#SecurityTransformContext>)
   - [func NewSecurityTransformContext\(orch \*intsecurity.Orchestrator, logger \*slog.Logger\) \*SecurityTransformContext](<#NewSecurityTransformContext>)
   - [func \(s \*SecurityTransformContext\) TransformContext\(\_ context.Context, messages \[\]llm.ChatMessage, toolDefs \[\]llm.ToolDefinition\) ContextTransform](<#SecurityTransformContext.TransformContext>)
+- [type SelectionAgentConfig](<#SelectionAgentConfig>)
+- [type SelectionConfig](<#SelectionConfig>)
+  - [func SelectionConfigFromAgentConfig\(cfg SelectionAgentConfig, stale map\[int\]struct\{\}\) SelectionConfig](<#SelectionConfigFromAgentConfig>)
+  - [func WithSelectionEdges\(budget SelectionConfig, edges \[\]blockscore.Edge\) SelectionConfig](<#WithSelectionEdges>)
+  - [func \(c SelectionConfig\) Normalized\(\) SelectionConfig](<#SelectionConfig.Normalized>)
 - [type SemanticIndex](<#SemanticIndex>)
   - [func NewSemanticIndex\(client EmbeddingClient\) \*SemanticIndex](<#NewSemanticIndex>)
   - [func \(idx \*SemanticIndex\) BuildIndex\(ctx context.Context\) error](<#SemanticIndex.BuildIndex>)
@@ -1759,6 +1799,7 @@ Package agent provides the agent loop and related components.
   - [func \(r \*SpeakRouter\) DeliverIsolatedNotify\(ctx context.Context, text, sessionID, conversationID string\) error](<#SpeakRouter.DeliverIsolatedNotify>)
   - [func \(r \*SpeakRouter\) ReplyCarrier\(sessionAttached, isolatedChild bool, sessionID, conversationID string\) func\(text string\) error](<#SpeakRouter.ReplyCarrier>)
   - [func \(r \*SpeakRouter\) SetPublisher\(fn SpeakPublisher\)](<#SpeakRouter.SetPublisher>)
+- [type StaleSetProvider](<#StaleSetProvider>)
 - [type StateField](<#StateField>)
   - [func DefaultStateSchema\(\) \[\]StateField](<#DefaultStateSchema>)
 - [type StateTransition](<#StateTransition>)
@@ -1923,6 +1964,8 @@ Package agent provides the agent loop and related components.
 - [type ToolDescription](<#ToolDescription>)
   - [func ToolsFromDefinitions\(definitions \[\]ToolDefinitionInfo\) \[\]ToolDescription](<#ToolsFromDefinitions>)
 - [type ToolDescriptor](<#ToolDescriptor>)
+- [type ToolDigestAgentConfig](<#ToolDigestAgentConfig>)
+  - [func \(c ToolDigestAgentConfig\) Normalized\(\) ToolDigestAgentConfig](<#ToolDigestAgentConfig.Normalized>)
 - [type ToolExecutionEndData](<#ToolExecutionEndData>)
 - [type ToolExecutionStartData](<#ToolExecutionStartData>)
 - [type ToolExecutionUpdateData](<#ToolExecutionUpdateData>)
@@ -2420,6 +2463,16 @@ DELIVERY CONTRACT: the bus \(internal/bus\) has no latched or buffered topics �
 	    ReviewSourceVerificationHook = "verification-hook"
 	)
 
+<a name="SelectionBudgetTokensDefault"></a>C8 defaults \(master contract verbatim\).
+
+	const (
+	    SelectionBudgetTokensDefault        = 24000
+	    SelectionIdentifierMinLenDefault    = 4
+	    SelectionJaccardStaleDefault        = 0.5
+	    SelectionDependencyExpansionDefault = 0.1
+	    SelectionLambdaDefault              = 0.5
+	)
+
 <a name="ACPTurnsMetric"></a>ACPTurnsMetric is the per\-persona acp turn counter emitted once per completed ACP turn. Tags: agent \(catalog agent id, spec.ACP.Agent\), persona \(spec.ACP.Persona — an empty string is a valid tag value, the bindingless persona lane\), outcome \(success|error|cancelled\), and source \(chat|employee, acp\-employees phase\-3 D6\): chat\-slave turns carry source=chat; employee\-driven turns carry source=employee plus an employee\_id tag. The source rides a context value the employee adapter injects before RunOnce, so the executor stays the single emission site \(no adapter\-side datapoint, no double counting\).
 
 	const ACPTurnsMetric = "acp.persona.turns"
@@ -2496,6 +2549,10 @@ DELIVERY CONTRACT: the bus \(internal/bus\) has no latched or buffered topics �
 
 	const MaxSoulBytes = 64 * 1024
 
+<a name="OmissionNoticeTail"></a>OmissionNoticeTail is the PINNED omission notice \(leaf 01: pick ONE spot and pin it — the TAIL PREFIX position: it renders as the FIRST line of the omitted\-region notice block appended AFTER the selected region, before the live tail\). Exact bytes, lowercase; %d is the dropped count. Identical across iterations under append\-only \(the freeze renders it once into the snapshot\).
+
+	const OmissionNoticeTail = "[%d earlier messages omitted; workspace remains available]"
+
 <a name="ParkClassBudget"></a>ParkClassBudget is the agent.quota\_wait wire class for budget\-parked turns \(F5\). parkClassString only maps provider\-failure classes; budget waits are a distinct wire class with no FailureClass equivalent.
 
 	const ParkClassBudget = "budget"
@@ -2507,6 +2564,22 @@ DELIVERY CONTRACT: the bus \(internal/bus\) has no latched or buffered topics �
 <a name="PromptSectionBytesMetric"></a>PromptSectionBytesMetric is the per\-section system\-prompt size gauge \(issue \#193\). Tags: section \(the PromptSection name, e.g. "agents\-context", "custom\-Skills\-N"\), stable \("true"/"false"\), turn \(loop turn counter\), session\_id. One point per non\-empty section per assembly; the value is the section body's byte length.
 
 	const PromptSectionBytesMetric = "agent.prompt_section.bytes"
+
+<a name="SelectionAnchorSentinel"></a>SelectionAnchorSentinel marks anchor\-protected indices inside the importance map \(the loop's anchor pass uses this value; any value \>= the sentinel protects the index\).
+
+	const SelectionAnchorSentinel = 1e12
+
+<a name="SelectionDefaultStalePenalty"></a>SelectionDefaultStalePenalty is the kappa default \(selection.stale\_penalty\).
+
+	const SelectionDefaultStalePenalty = 2.0
+
+<a name="SelectionDefaultStalePenaltyCfg"></a>SelectionDefaultStalePenaltyCfg mirrors SelectionDefaultStalePenalty for config\-layer defaults documentation.
+
+	const SelectionDefaultStalePenaltyCfg = SelectionDefaultStalePenalty
+
+<a name="SelectionDependencyMaxOutDegree"></a>SelectionDependencyMaxOutDegree is the degree\-cap constant pinned by leaf 03 \(the cap itself lives in blockscore.DeriveEdges — enforced at derivation, never re\-applied here; the review checklist pins that split\).
+
+	const SelectionDependencyMaxOutDegree = blockscore.MaxOutDegree
 
 <a name="SoulFileName"></a>SoulFileName is the soul file's name inside the meept home directory.
 
@@ -2656,6 +2729,14 @@ DELIVERY CONTRACT: the bus \(internal/bus\) has no latched or buffered topics �
 	    "project_info",
 	    "delegate_task",
 	}
+
+<a name="EditWriteResultClass"></a>EditWriteResultClass is the loop\-injected classifier: given a tool\_call\_id, reports whether the originating call was an edit/write tool. The loop sets it per conversation \(nil = no classification; the plain\-content path still classifies via assistant ToolCalls\).
+
+	var EditWriteResultClass func(toolCallID string) bool
+
+<a name="EditWriteToolNames"></a>EditWriteToolNames is the pinned edit/write tool list, enumerated from the internal/tools/builtin registry \(file\_write: filesystem.go:472, file\_edit: file\_edit.go:105\). The agent package cannot import builtin \(cycle: builtin \-\> agent\), so the list is pinned here and guarded by TestEditWriteToolList; a registry\-side rename must update both in the same commit. blockscore.editWriteToolNames mirrors this list for the pure\-package ToolClass classification.
+
+	var EditWriteToolNames = []string{"file_edit", "file_write"}
 
 <a name="ErrACPExecutorNotWired"></a>ErrACPExecutorNotWired is the turn error for an executor: acp agent whose loop never received an ACPExecutor \(\[acp\] enabled kill switch off or wiring skipped\). The branch fails loudly with this sentinel; it never falls back to the local LLM loop.
 
@@ -3145,6 +3226,13 @@ DefaultCoworkerAwareness returns the standard coworker awareness prompt.
 
 DefaultSoulMD returns the shipped default soul text.
 
+<a name="DigestToolOutput"></a>
+## func DigestToolOutput
+
+	func DigestToolOutput(content string) string
+
+DigestToolOutput is the PURE digest function \(plan 20261202\-context\- engineering leaf 03\-03 T2\): a deterministic function of content alone — no timestamps, no durations, no map iteration order. It keeps classified lines \(definitions, grep \-n hits, test outcomes\), then the first 1400 \+ last 400 chars of the remaining content, dedups consecutive blank lines, and caps the digest at \~1800 chars. The caller decides when to apply it \(threshold gate\) and what to do with the original \(spill\).
+
 <a name="DrainRecallOutcomeSnapshot"></a>
 ## func DrainRecallOutcomeSnapshot
 
@@ -3174,6 +3262,13 @@ EnforceMemoryItemBudget drops WHOLE lowest\-ranked items from a relevance\- orde
 If a SINGLE item alone exceeds the budget, that item \(the top\-ranked one\) is kept on its own — truncated via its own 300\-rune per\-item truncation upstream — and every lower\-ranked item is dropped, rather than emptying the context entirely; the marker is appended.
 
 The optional estimate overrides the heuristic token counter \(the context assembler's seam passes the serving model's tokenizer so the budget and the content are counted by the SAME counter; leaf 03 T3\). A nil estimate keeps the historical heuristic byte\-identically.
+
+<a name="EpsilonNonZero"></a>
+## func EpsilonNonZero
+
+	func EpsilonNonZero(v float64) bool
+
+EpsilonNonZero reports |v| \> epsilon.
 
 <a name="EstimateStepTokens"></a>
 ## func EstimateStepTokens
@@ -3277,6 +3372,13 @@ InterviewWaitingSince reports when the task's interview was sent \(zero when no 
 	func IsAlwaysProposeOnly(target string) bool
 
 IsAlwaysProposeOnly is an exported wrapper around isAlwaysProposeOnly for external callers \(CLI, HTTP handlers\).
+
+<a name="IsEditWriteTool"></a>
+## func IsEditWriteTool
+
+	func IsEditWriteTool(name string) bool
+
+IsEditWriteTool reports whether a tool name is in the pinned edit/write class.
 
 <a name="IsFrontierClass"></a>
 ## func IsFrontierClass
@@ -3394,6 +3496,20 @@ PhaseSpecsToPlan converts agent phase specs back into the pure compiler/emitter 
 
 PlanCriticSpawnVerifierCalls is the F5 canary seam: the plan critic tree must NEVER route a plan draft into the implementation verifier \(that agent runs shell and tests; a plan critic has no tools\). It returns 0 always; the gate test asserts it stays 0.
 
+<a name="PrefixBlockContent"></a>
+## func PrefixBlockContent
+
+	func PrefixBlockContent(summary string) string
+
+PrefixBlockContent builds the C5 content shape for a prefix block from summary text: ContextSummaryStart \+ "\\n" \+ text \+ "\\n" \+ ContextSummaryEnd, using the canonical constants \(never re\-typed literals\).
+
+<a name="PrefixBlockContentIdempotent"></a>
+## func PrefixBlockContentIdempotent
+
+	func PrefixBlockContentIdempotent(summary string) string
+
+PrefixBlockContentIdempotent builds the C5 block content for summary text without double\-wrapping: text already carrying the canonical marker pair is returned unchanged; bare text is wrapped via PrefixBlockContent \(canonical constants, never re\-typed literals\).
+
 <a name="PresetPrompt"></a>
 ## func PresetPrompt
 
@@ -3421,6 +3537,20 @@ RecalledSnapshotItems converts prompt\-facing recall results into the C5 snapsho
 	func RecoverPendingFollowUps(db *sql.DB, msgBus *bus.MessageBus, logger *slog.Logger)
 
 RecoverPendingFollowUps loads all conversations that have persisted follow\-up messages and re\-enqueues their FULL content into the session's live inbox \(02\-routing/03 T2\). Durable rows are deleted only AFTER successful injection; a boot with no registered inbox leaves the rows intact so the next boot / reconnect still delivers them exactly once. The restore event fires only for actually\-injected conversations and its count reflects the injected messages.
+
+<a name="RegisterSelectionToolCall"></a>
+## func RegisterSelectionToolCall
+
+	func RegisterSelectionToolCall(callID, toolName string)
+
+RegisterSelectionToolCall records a tool call id \-\> name mapping for the edit/write classification seam. Called by the executor path when tool calls are dispatched.
+
+<a name="RenderDigestWithPointer"></a>
+## func RenderDigestWithPointer
+
+	func RenderDigestWithPointer(digest, pointerLine string) string
+
+RenderDigestWithPointer renders the digest \+ recall pointer as the fence content that AddToolResult wraps \(digest lives INSIDE the fence, leaf 03\-03\). The pointer line is the exact spill.go spillPointerFormat line.
 
 <a name="RenderSpawnContext"></a>
 ## func RenderSpawnContext
@@ -3466,6 +3596,38 @@ The function is called at least once. Retries happen only on retryable errors. I
 
 SeedSoulIfMissing writes the shipped default soul to path when the file does not exist. An existing file is never touched. Returns true when a seed write happened.
 
+<a name="SelectBlocks"></a>
+## func SelectBlocks
+
+	func SelectBlocks(messages []llm.ChatMessage, budget SelectionConfig, query string, importance map[string]float64) []int
+
+SelectBlocks picks history membership per C8: the CANONICAL 4\-arg shape \(deviation D6\) — importance is a map keyed by message index \(empty map = importance channel zero, lexical drives ranking\).
+
+Protected set \(always included, budget\-exempt\): every RoleUser message, every anchor message \(isAnchorMessageUnsafe\), and the latest edit/write\-class tool result per modified file. Remaining candidates are ranked importance\_std \+ lambda\*idf\_overlap\_std \(both standardized\), stale\-marked blocks take a \-kappa penalty in standardized units, and a greedy pack fills BudgetTokens. Output: indices ascending.
+
+Deterministic: identical \(messages, budget, query, importance, marks\) always yield identical indices — no map\-iteration\-order dependence \(sorted\-key iteration throughout\), epsilon float comparisons, stable tie\-break to the earlier index.
+
+<a name="SelectBlocksForRender"></a>
+## func SelectBlocksForRender
+
+	func SelectBlocksForRender(messages []llm.ChatMessage, budget SelectionConfig, query string, importance map[string]float64) ([]llm.ChatMessage, string)
+
+SelectBlocksForRender is the loop\-facing wrapper: runs SelectBlocks and returns the chosen messages plus the omission notice line \(exact pinned bytes, appended AFTER the selected region as the tail prefix of the omitted\-region notice\). Membership order is chronological; the notice is empty when nothing was dropped.
+
+<a name="SelectionLastDropped"></a>
+## func SelectionLastDropped
+
+	func SelectionLastDropped() int
+
+SelectionLastDropped reports the dropped\-count of the most recent SelectBlocks call on this goroutine's sequence \(renderer seam\).
+
+<a name="SelectionOmissionNotice"></a>
+## func SelectionOmissionNotice
+
+	func SelectionOmissionNotice(dropped int) string
+
+SelectionOmissionNotice renders the pinned omission notice for a dropped count \(exact bytes; empty when dropped \<= 0\).
+
 <a name="SetBootRecoveryInbox"></a>
 ## func SetBootRecoveryInbox
 
@@ -3500,6 +3662,13 @@ SetPerOperationBackoffOverride installs a config\-driven backoff override for a 
 	func SetPerOperationBackoffOverrideForTest(key string, cfg BackoffConfig)
 
 SetPerOperationBackoffOverrideForTest installs a per\-operation backoff override under the given key \(e.g. "http", "llm"\).
+
+<a name="ShouldDigestToolOutput"></a>
+## func ShouldDigestToolOutput
+
+	func ShouldDigestToolOutput(content string, thresholdTokens int) bool
+
+ShouldDigestToolOutput reports whether the loop should digest\+spill this output: over the token threshold \(3 chars/token, matching ToCompressedJSON\) and above the verbatim char rule. Pure function.
 
 <a name="ShouldTerminate"></a>
 ## func ShouldTerminate
@@ -4075,6 +4244,31 @@ AgentConfig holds configuration for the agent loop.
 	    SummaryLevelThreshold int
 	    // Compaction holds context compaction settings for the agent loop.
 	    Compaction CompactionAgentConfig
+	    // AppendOnlyPrompt gates the append-only turn prompt (plan
+	    // 20261202-context-engineering contract C3): iteration 1 renders once
+	    // and freezes (freezeTurnPrompt); iterations 2..N append only the new
+	    // assistant/tool messages and dispatch with llm.WithFrozenPrompt(true).
+	    // Zero value (Enabled false) keeps every turn on the legacy render path
+	    // — byte-identical. Wired from config.Agent.AppendOnlyPrompt via
+	    // SetAppendOnlyPromptConfig (daemon wiring + ConfigSnapshot clones).
+	    AppendOnlyPrompt AppendOnlyPromptAgentConfig
+	    // ToolDigest gates digest-at-entry for oversized tool outputs (plan
+	    // 20261202-context-engineering leaf 03-03). Zero value (Enabled false)
+	    // keeps the legacy ToolResultMaxTokens truncation path byte-identical.
+	    // Wired from config.Agent.ToolDigest via SetToolDigestConfig.
+	    ToolDigest ToolDigestAgentConfig
+	    // PromptMasking gates break-even observation masking (plan
+	    // 20261202-context-engineering contract C4, leaf 03-02). Zero value
+	    // (Enabled false) never calls Decide and keeps the resend view
+	    // byte-identical. Wired from config.Agent.PromptMasking via
+	    // SetPromptMaskingConfig.
+	    PromptMasking PromptMaskingAgentConfig
+	    // Selection gates scored membership selection (plan
+	    // 20261202-context-engineering contract C8, leaf 05-01/05-02). Zero
+	    // value (Enabled false) keeps the windowed path byte-identical.
+	    // Wired from config.Agent.Selection via SetSelectionConfig /
+	    // WithSelectionConfig.
+	    Selection SelectionAgentConfig
 	    // OverflowStrategy controls what happens when context hits the hard limit.
 	    // Valid values: "drop", "summarize", "restart". Default: "restart".
 	    // Threaded into ContextFirewallConfig at firewall construction time.
@@ -4439,6 +4633,15 @@ ConfigSnapshot returns a slice of LoopOptions that capture this loop's current c
 
 Used by Manager.GetOrCreateWired to spin up per\-session loops that inherit the singleton daemon loop's configuration.
 
+<a name="AgentLoop.ContextAssemblerWindow"></a>
+### func \(\*AgentLoop\) ContextAssemblerWindow
+
+	func (l *AgentLoop) ContextAssemblerWindow() int
+
+contextAssemblerWindow resolves the per\-model context window for the allocator \(T4\): the loop's ModelContextLimit override \(the SetContextFirewallConfig lane\) first, then the served model's discovered ContextLimit, then the firewall's model limit, then 0 \(= unresolved; callers fall back to the statics\). This mirrors requestIsSmallVersusLimit's precedence with the override on top.
+
+ContextAssemblerWindow is the exported twin for the daemon wiring \(leaf 05\-04\): the working\-ring derivation resolves the same window the allocator uses, so the ring share and the Memory\-section math never disagree. Nil\-safe.
+
 <a name="AgentLoop.ContextInjector"></a>
 ### func \(\*AgentLoop\) ContextInjector
 
@@ -4785,6 +4988,13 @@ Queue policy mirrors the registry's createLoop construction \(queueConfig.Enable
 
 Not safe for concurrent wiring with in\-flight turns: call once during daemon boot, before any turn runs. The l.mu lock protects the field writes against concurrent ConfigSnapshot readers.
 
+<a name="AgentLoop.SetAppendOnlyPromptConfig"></a>
+### func \(\*AgentLoop\) SetAppendOnlyPromptConfig
+
+	func (l *AgentLoop) SetAppendOnlyPromptConfig(cfg config.AppendOnlyPromptConfig)
+
+SetAppendOnlyPromptConfig wires the append\-only turn prompt settings from the user\-facing config schema into the agent loop config \(contract C3, plan 20261202\-context\-engineering leaf 02\). No\-op keeps the legacy render path; the daemon calls this alongside SetCompactionConfig and per\-session clones inherit the setting through WithAgentConfig in ConfigSnapshot.
+
 <a name="AgentLoop.SetAutonomous"></a>
 ### func \(\*AgentLoop\) SetAutonomous
 
@@ -5023,12 +5233,26 @@ SetPiiRestoreHook attaches the PII\-unmasking restore lane \(pii leaf 02\). Type
 
 SetPrefetchCallback sets the callback for prefetching memory context. This is used to wire the memory manager's QueuePrefetch method after construction.
 
+<a name="AgentLoop.SetProgressiveCompactor"></a>
+### func \(\*AgentLoop\) SetProgressiveCompactor
+
+	func (l *AgentLoop) SetProgressiveCompactor(pc *llm.ProgressiveCompactor)
+
+SetProgressiveCompactor attaches the C6 background summarizer lane \(post\-construction daemon wiring\). Mirrors the Set\* family: nil\-guarded, safe any time; nil compactor = lane off. When the lane arms and a context firewall is present, the firewall's utilization\-driven inline Compact trigger is DEMOTED \(04\-03 T4\): the progressive lane owns the compaction decision and the firewall keeps Compact reachable only via the overflow strategies and the explicit API.
+
 <a name="AgentLoop.SetProjectID"></a>
 ### func \(\*AgentLoop\) SetProjectID
 
 	func (l *AgentLoop) SetProjectID(pid string)
 
 SetProjectID sets the bound project identifier for this loop's session. Safe to call concurrently.
+
+<a name="AgentLoop.SetPromptMaskingConfig"></a>
+### func \(\*AgentLoop\) SetPromptMaskingConfig
+
+	func (l *AgentLoop) SetPromptMaskingConfig(cfg config.PromptMaskingConfig)
+
+SetPromptMaskingConfig wires the \[agent.prompt\_masking\] break\-even masking settings \(plan 20261202\-context\-engineering contract C4, leaf 03\-02\) into the loop config. Mirrors SetToolDigestConfig: plain config copy, read per turn; zero values \(Enabled false\) keep the masking pass inert — Decide is never called and the resend view stays byte\-identical. Per\-session clones inherit through WithAgentConfig in ConfigSnapshot.
 
 <a name="AgentLoop.SetPromptSectionRecorder"></a>
 ### func \(\*AgentLoop\) SetPromptSectionRecorder
@@ -5099,6 +5323,13 @@ SetScopeUserID wires the serving session's multiuser identity \(OwnerID\). Nil\-
 	func (l *AgentLoop) SetSecurityChecker(checker *security.PermissionChecker)
 
 SetSecurityChecker replaces the loop's security permission checker after construction \(agent\-groups leaf 01 T2\): session\-loop creation injects a per\-session clone carrying the session's own fence stage. Nil\-safe per setter convention \(a nil checker is a no\-op, keeping the current one\). The executor is re\-pointed too: it holds the checker it was constructed with, so checkPermission routes through the session\-scoped instance.
+
+<a name="AgentLoop.SetSelectionConfig"></a>
+### func \(\*AgentLoop\) SetSelectionConfig
+
+	func (l *AgentLoop) SetSelectionConfig(cfg config.SelectionConfig)
+
+SetSelectionConfig wires the \[agent.selection\] settings into the loop config \(contract C8, leaf 01\). Mirrors SetAppendOnlyPromptConfig: plain config copy, read per turn; daemon calls it at construction \(via the WithSelectionConfig option\) AND on config reload.
 
 <a name="AgentLoop.SetSessionAttached"></a>
 ### func \(\*AgentLoop\) SetSessionAttached
@@ -5183,6 +5414,20 @@ SetThrottleParker wires a throttle\-resume parker onto the loop, sharing the SAM
 	func (l *AgentLoop) SetTierBudgetProvider(prov contextalloc.TierBudgetProvider)
 
 SetTierBudgetProvider wires the C1 provider adapter \(branch B stores\). Typed\-nil guard \(internal/daemon/AGENTS.md wiring rule\): a nil or typed\-nil provider stores as an absent seam \-\- the query helpers then report today's path, never a half\-armed seam. The provider may be wired before OR after SetContextAssemblerConfig.
+
+<a name="AgentLoop.SetToolDigestConfig"></a>
+### func \(\*AgentLoop\) SetToolDigestConfig
+
+	func (l *AgentLoop) SetToolDigestConfig(cfg config.ToolDigestConfig)
+
+SetToolDigestConfig wires the \[agent.tool\_digest\] digest\-at\-entry settings \(plan 20261202\-context\-engineering leaf 03\-03\) into the loop config. Mirrors SetAppendOnlyPromptConfig: plain config copy, read per turn; zero values \(Enabled false\) keep the legacy truncation path byte\-identical. Per\-session clones inherit through WithAgentConfig in ConfigSnapshot.
+
+<a name="AgentLoop.SetToolDigestService"></a>
+### func \(\*AgentLoop\) SetToolDigestService
+
+	func (l *AgentLoop) SetToolDigestService(svc *llm.SpillService)
+
+SetToolDigestService attaches the SpillService the digest entry hook spills originals to \(leaf 03\-03\). Mirrors the Set\* family: nil\-guarded, safe to call any time; a nil service disables the spill lane \(the digest hook then stays inert even when config enables it — no digest without a recall affordance, Manus rule\).
 
 <a name="AgentLoop.SetToolRegistry"></a>
 ### func \(\*AgentLoop\) SetToolRegistry
@@ -6251,6 +6496,20 @@ AnalyzeResult is the output of a trace analysis run.
 	type AnalyzeResult struct {
 	    FailureModes []FailureMode `json:"failure_modes"`
 	    Report       string        `json:"report"`
+	}
+
+<a name="AppendOnlyPromptAgentConfig"></a>
+## type AppendOnlyPromptAgentConfig
+
+AppendOnlyPromptAgentConfig is the loop\-side mirror of config.AppendOnlyPromptConfig \(contract C3\). Kept as a distinct type so the loop does not import the config schema shape directly into its AgentConfig surface \(mirrors CompactionAgentConfig\).
+
+	type AppendOnlyPromptAgentConfig struct {
+	    // Enabled freezes the turn prompt at iteration 1 (loop_snapshot.go).
+	    Enabled bool
+	    // OverflowFallback is the would-be-overflow policy: "rerender" (the
+	    // only supported value) drops the frozen snapshot and re-renders via
+	    // the legacy path for the rest of the turn (sticky).
+	    OverflowFallback string
 	}
 
 <a name="Artifact"></a>
@@ -8216,6 +8475,10 @@ CompactionAgentConfig holds per\-agent compaction settings.
 	    // DecisionKeepBar is the score (0-4) an entry must reach to survive
 	    // decision-model compaction (compaction.decision_keep_bar, default 2).
 	    DecisionKeepBar int
+	    // Progressive carries the [compaction.progressive] settings (C6,
+	    // context-engineering 04-03): the loop-side trigger/apply/epoch lane.
+	    // Zero value (Enabled false) = the lane is inert, byte-identical.
+	    Progressive llm.ProgressiveConfig
 	}
 
 <a name="CompletionStatus"></a>
@@ -8479,6 +8742,13 @@ AddUserMessage is a convenience method to add a user message.
 
 AddUserMessageWithParts adds a user message with multimodal content parts. When parts is non\-empty the LLM serializer uses Parts in place of Content. The text content is still stored for FTS indexing, summarization, and context compaction fallback.
 
+<a name="Conversation.AppendPrefixBlock"></a>
+### func \(\*Conversation\) AppendPrefixBlock
+
+	func (c *Conversation) AppendPrefixBlock(block llm.ChatMessage)
+
+AppendPrefixBlock appends a copy of block to the prefix\-block list. Nil/empty blocks \(nil pointer through the interface, or empty content\) are logged and ignored \(nil\-guard rule, never a panic\). Blocks are immutable after append: the stored list holds a defensive copy of the caller's message, so later mutation of the caller's copy cannot change stored state.
+
 <a name="Conversation.BuildPromptWithSnapshot"></a>
 ### func \(\*Conversation\) BuildPromptWithSnapshot
 
@@ -8514,6 +8784,13 @@ ClearMemoryContext clears both live context and frozen snapshot.
 
 ClearMemorySnapshot clears the frozen snapshot \(e.g., at session end\).
 
+<a name="Conversation.ClearStale"></a>
+### func \(\*Conversation\) ClearStale
+
+	func (c *Conversation) ClearStale(idx int)
+
+ClearStale removes the mark on idx \(no\-op when unmarked\).
+
 <a name="Conversation.Clone"></a>
 ### func \(\*Conversation\) Clone
 
@@ -8529,6 +8806,13 @@ Clone creates a deep copy of the conversation.
 CompressByImportance removes messages based on semantic importance to reach a target token ratio. The targetRatio parameter \(0.0\-1.0\) specifies what fraction of the current token count to retain. For example, 0.5 means compress to 50% of current tokens.
 
 Messages are sorted by importance \(lowest first\), then by token count \(highest first\), and removed in that order until the target is reached. Anchor messages are never removed. User input messages are treated as ImportanceCritical and preserved.
+
+<a name="Conversation.ComputeSupersessionMarks"></a>
+### func \(\*Conversation\) ComputeSupersessionMarks
+
+	func (c *Conversation) ComputeSupersessionMarks(minLen int, threshold float64)
+
+ComputeSupersessionMarks runs the leaf\-02 mark pass over the current message list: for every pair \(earlier i, later j\>i\) where blockscore.SupersededThreshold fires \(Jaccard \>= threshold AND the dominance proxy\), MarkStale\(i\). The pass is recomputed fresh at each freeze \(clear\-then\-mark\), so marks never outlive their evidence and revivals survive the recompute. Never deletes or alters text.
 
 <a name="Conversation.FetchAndFreezeMemory"></a>
 ### func \(\*Conversation\) FetchAndFreezeMemory
@@ -8635,6 +8919,13 @@ IsActive reports whether the conversation has an in\-flight turn and is therefor
 
 IsAnchorMessage checks if a message content is anchored.
 
+<a name="Conversation.IsStale"></a>
+### func \(\*Conversation\) IsStale
+
+	func (c *Conversation) IsStale(idx int) bool
+
+IsStale reports whether idx is currently marked stale.
+
 <a name="Conversation.LastMessage"></a>
 ### func \(\*Conversation\) LastMessage
 
@@ -8670,6 +8961,20 @@ MarkActive increments the in\-flight usage counter, protecting the conversation 
 
 MarkInactive decrements the in\-flight usage counter.
 
+<a name="Conversation.MarkStale"></a>
+### func \(\*Conversation\) MarkStale
+
+	func (c *Conversation) MarkStale(idx int)
+
+MarkStale marks the message at conversation index idx stale \(idempotent\).
+
+<a name="Conversation.PrefixBlocks"></a>
+### func \(\*Conversation\) PrefixBlocks
+
+	func (c *Conversation) PrefixBlocks() []llm.ChatMessage
+
+PrefixBlocks returns a copy of the prefix\-block list. Mutating the returned slice or its elements does not affect stored state \(defensive copy out\).
+
 <a name="Conversation.PrefixChanged"></a>
 ### func \(\*Conversation\) PrefixChanged
 
@@ -8698,12 +9003,26 @@ RemoveCompactedMessages removes the messages at the given indices from the in\-m
 
 RemoveLast removes and returns the last message.
 
+<a name="Conversation.ReplacePrefixBlocks"></a>
+### func \(\*Conversation\) ReplacePrefixBlocks
+
+	func (c *Conversation) ReplacePrefixBlocks(blocks []llm.ChatMessage)
+
+ReplacePrefixBlocks swaps the whole prefix\-block list \(progressive epoch rollover, context\-engineering 04\-03 T3: after a tau\_hard sync compaction the new epoch's prefix is EXACTLY ONE block\). Nil/empty lists are logged and ignored — an epoch reset never leaves zero blocks. Defensive\-copy semantics match AppendPrefixBlock; readers \(the render sites\) stay under the same lock family.
+
 <a name="Conversation.RestoreFromMessages"></a>
 ### func \(\*Conversation\) RestoreFromMessages
 
 	func (c *Conversation) RestoreFromMessages(messages []llm.ChatMessage)
 
 RestoreFromMessages replaces the conversation's message history with the provided messages. Preserves system prompt and other config. Re\-classifies all messages for importance tracking. Assistant content is stripped once here \(not routed through the add methods\) so legacy persisted history that already carries inline \<think\> reasoning is cleaned without touching non\-assistant messages or tool call arguments.
+
+<a name="Conversation.ReviveStaleByQuery"></a>
+### func \(\*Conversation\) ReviveStaleByQuery
+
+	func (c *Conversation) ReviveStaleByQuery(queryTokens map[string]struct{}, threshold float64, minLen int) []int
+
+ReviveStaleByQuery clears the mark on every stale block whose identifier set overlaps the query token set at \>= threshold \(inclusive, epsilon\-safe\): a newer query naming a stale block's identifiers is REVIVAL — it beats staleness. Returns the cleared indices \(sorted ascending\) for logging/tests.
 
 <a name="Conversation.SetBranchPoint"></a>
 ### func \(\*Conversation\) SetBranchPoint
@@ -8746,6 +9065,13 @@ SetSystemPrompt sets or updates the system prompt.
 	func (c *Conversation) StabilizeToolPrefix(tools []llm.ToolDefinition) []llm.ToolDefinition
 
 StabilizeToolPrefix creates a deterministic byte layout for tool definitions and updates the cache prefix hash. Tools are sorted alphabetically by name, and each tool is serialized as name \+ description \+ parameters sorted by key. The resulting SHA256 hash enables detection of prefix changes for cache invalidation. Returns the stabilized tool list sorted by name.
+
+<a name="Conversation.StaleSet"></a>
+### func \(\*Conversation\) StaleSet
+
+	func (c *Conversation) StaleSet() map[int]struct{}
+
+StaleSet returns a COPY of the current stale index set \(callers must not mutate conversation state through the return value\).
 
 <a name="Conversation.StandingMemoryContext"></a>
 ### func \(\*Conversation\) StandingMemoryContext
@@ -12619,6 +12945,13 @@ WithAgentRegistry sets the agent registry for queue registration. The loop will 
 
 WithAgentSpec sets the agent specification for inference parameter overrides.
 
+<a name="WithAppendOnlyPromptConfig"></a>
+### func WithAppendOnlyPromptConfig
+
+	func WithAppendOnlyPromptConfig(cfg config.AppendOnlyPromptConfig) LoopOption
+
+WithAppendOnlyPromptConfig wires the append\-only turn prompt config block into the loop's AgentConfig \(contract C3, leaf 02\). Plain config copy — the feature reads l.config.AppendOnlyPrompt per turn, so construction\-time vs post\-construction wiring are equivalent \(unlike the firewall\-baked compaction lane\). Daemon template wiring uses this option; clones inherit through WithAgentConfig in ConfigSnapshot.
+
 <a name="WithArtifactManager"></a>
 ### func WithArtifactManager
 
@@ -12843,6 +13176,13 @@ WithProgressEnabled enables or disables progress event publishing.
 
 WithProjectID sets the bound project identifier for the loop's session.
 
+<a name="WithPromptMaskingConfig"></a>
+### func WithPromptMaskingConfig
+
+	func WithPromptMaskingConfig(cfg config.PromptMaskingConfig) LoopOption
+
+WithPromptMaskingConfig wires the \[agent.prompt\_masking\] config block into the loop's AgentConfig \(leaf 03\-02\), mirroring WithToolDigestConfig.
+
 <a name="WithPromptSectionRecorder"></a>
 ### func WithPromptSectionRecorder
 
@@ -12920,6 +13260,13 @@ WithSecurityChecker sets the security permission checker.
 
 WithSecurityOrchestrator sets the security orchestrator for input/output processing.
 
+<a name="WithSelectionConfig"></a>
+### func WithSelectionConfig
+
+	func WithSelectionConfig(cfg config.SelectionConfig) LoopOption
+
+WithSelectionConfig wires the \[agent.selection\] config block into the loop's AgentConfig at construction \(contract C8, leaf 01\). Per\-session clones inherit through WithAgentConfig in ConfigSnapshot.
+
 <a name="WithSessionAttached"></a>
 ### func WithSessionAttached
 
@@ -12996,6 +13343,13 @@ WithTaskCollector sets the task collector for metrics recording.
 	func WithTaskStore(store *task.Store) LoopOption
 
 WithTaskStore sets the task store for inherited memory fetching.
+
+<a name="WithToolDigestConfig"></a>
+### func WithToolDigestConfig
+
+	func WithToolDigestConfig(cfg config.ToolDigestConfig) LoopOption
+
+WithToolDigestConfig wires the \[agent.tool\_digest\] config block into the loop's AgentConfig \(leaf 03\-03\), mirroring WithAppendOnlyPromptConfig.
 
 <a name="WithToolRegistry"></a>
 ### func WithToolRegistry
@@ -15205,6 +15559,36 @@ PromptConfig holds configuration for building system prompts.
 
 DefaultPromptConfig returns a PromptConfig with default values.
 
+<a name="PromptMaskingAgentConfig"></a>
+## type PromptMaskingAgentConfig
+
+PromptMaskingAgentConfig is the loop\-side mirror of the \[agent.prompt\_masking\] config block \(contract C4, leaf 03\-02\). It maps onto llm.MaskingPolicyConfig at the masking pass \(plain struct mapping at the loop — the import\-cycle rule, like AppendOnlyPromptAgentConfig\); defaults live in Normalized, not in the policy struct \(C4: the zero\-value policy is inert\-by\-value\).
+
+	type PromptMaskingAgentConfig struct {
+	    // Enabled turns the masking cadence on.
+	    Enabled bool
+	    // KeepRecent is K: the newest K tool observations are never masked.
+	    KeepRecent int
+	    // CadenceMultiplier defines K' = multiplier*K; the check fires at
+	    // steps where step mod K' == 0.
+	    CadenceMultiplier int
+	    // CachePriceRatio is c (default 0.1); a per-model override > 0 wins.
+	    CachePriceRatio float64
+	    // BreakEven gates on the break-even rule (default true).
+	    BreakEven bool
+	    // MinSavingsFloorTokens is the minimum B a mask must clear.
+	    MinSavingsFloorTokens int
+	    // StaticRemainingCalls is the R fallback estimate (calls, default 4).
+	    StaticRemainingCalls int
+	}
+
+<a name="PromptMaskingAgentConfig.Normalized"></a>
+### func \(PromptMaskingAgentConfig\) Normalized
+
+	func (c PromptMaskingAgentConfig) Normalized() PromptMaskingAgentConfig
+
+Normalized resolves the C4 defaults for zero\-valued numeric fields so an explicitly\-enabled but unconfigured block still behaves sanely.
+
 <a name="PromptSection"></a>
 ## type PromptSection
 
@@ -16375,6 +16759,16 @@ RegistryConfig holds configuration for creating an AgentRegistry.
 	    // late for the firewall. Zero value keeps every lane off (pre-wiring
 	    // behavior, byte-identical).
 	    Compaction config.CompactionConfig
+	    // PromptMasking carries the user-facing [agent.prompt_masking] block
+	    // (leaf 03-02) into task-scoped loop construction.
+	    PromptMasking config.PromptMaskingConfig
+	    // ToolDigest carries the user-facing [agent.tool_digest] block (leaf
+	    // 03-03) into task-scoped loop construction.
+	    ToolDigest config.ToolDigestConfig
+	    // ToolDigestSpill is the shared SpillService the digest entry hook
+	    // spills originals to. Nil keeps the spill lane off; a loop built
+	    // with the digest config but no service keeps its hook inert.
+	    ToolDigestSpill *llm.SpillService
 	
 	    // GroupsResolver is the daemon's group policy resolver (agent-groups
 	    // leaf 04). When set, every registry-built loop resolves its spec's
@@ -17505,6 +17899,62 @@ NewSecurityTransformContext creates a new security hook for context transformati
 
 
 
+<a name="SelectionAgentConfig"></a>
+## type SelectionAgentConfig
+
+SelectionAgentConfig is the loop\-side mirror of config.SelectionConfig \(contract C8\) plus the loop\-runtime seams the pure function needs: stale marks \(leaf 02\) and the anchor\-protection pass. Wired from config.Agent.Selection via SetSelectionConfig / WithSelectionConfig.
+
+	type SelectionAgentConfig struct {
+	    Enabled             bool
+	    BudgetTokens        int
+	    IdentifierMinLen    int
+	    JaccardStale        float64
+	    DependencyExpansion float64
+	    Lambda              float64
+	    StalePenalty        float64
+	}
+
+<a name="SelectionConfig"></a>
+## type SelectionConfig
+
+SelectionConfig is the C8 selection configuration \(plan 20261202\-context\-engineering, contract C8; owner leaf 05\-selection/01\-protected\-set\-idf.md\). Field names and defaults are contractual \(master C8 verbatim; e2e gate builds it with field names\).
+
+	type SelectionConfig struct {
+	    Enabled             bool
+	    BudgetTokens        int     // default 24000
+	    IdentifierMinLen    int     // default 4
+	    JaccardStale        float64 // default 0.5
+	    DependencyExpansion float64 // delta, default 0.1
+	    Lambda              float64 // lexical channel weight, default 0.5
+	
+	    // StalePenalty is kappa: the standardized-unit score penalty a
+	    // stale-marked block takes (leaf 02; default 2.0). Carried on the
+	    // same struct so SelectBlocks keeps the 4-arg canonical shape.
+	    StalePenalty float64
+	    // contains filtered or unexported fields
+	}
+
+<a name="SelectionConfigFromAgentConfig"></a>
+### func SelectionConfigFromAgentConfig
+
+	func SelectionConfigFromAgentConfig(cfg SelectionAgentConfig, stale map[int]struct{}) SelectionConfig
+
+SelectionConfigFromAgentConfig builds the SelectBlocks\-facing SelectionConfig from the loop config \+ the conversation's stale marks, with defaults normalized. Anchor protection rides the importance map \(the loop adds anchor indices at the sentinel value before calling\).
+
+<a name="WithSelectionEdges"></a>
+### func WithSelectionEdges
+
+	func WithSelectionEdges(budget SelectionConfig, edges []blockscore.Edge) SelectionConfig
+
+WithSelectionEdges carries the \(windowed\-index\) dependency\-edge table into SelectBlocks through the SelectionConfig carrier \(the C8 canonical shape stays 4\-arg; same pattern as WithSelectionStaleMarks\).
+
+<a name="SelectionConfig.Normalized"></a>
+### func \(SelectionConfig\) Normalized
+
+	func (c SelectionConfig) Normalized() SelectionConfig
+
+Normalized returns the config with zero\-value numeric fields resolved to the C8 defaults \(mirrors PromptMaskingAgentConfig.Normalized\).
+
 <a name="SemanticIndex"></a>
 ## type SemanticIndex
 
@@ -18306,6 +18756,13 @@ Called on the tool\-execution goroutine; router/publisher safety is their own co
 	func (r *SpeakRouter) SetPublisher(fn SpeakPublisher)
 
 SetPublisher replaces the injected publisher. Typed\-nil guard: a nil fn is ignored so a wiring order bug cannot silently strip a live publisher.
+
+<a name="StaleSetProvider"></a>
+## type StaleSetProvider
+
+StaleSetProvider is the freeze\-time source of stale marks \(leaf 02\).
+
+	type StaleSetProvider = map[int]struct{}
 
 <a name="StateField"></a>
 ## type StateField
@@ -19919,6 +20376,29 @@ ToolDescriptor describes a tool with gating constraints across multiple dimensio
 	    // in which the tool becomes available. Empty means "any state".
 	    RequiresState string
 	}
+
+<a name="ToolDigestAgentConfig"></a>
+## type ToolDigestAgentConfig
+
+ToolDigestAgentConfig holds the agent\-loop copy of \[agent.tool\_digest\] \(plan 20261202\-context\-engineering leaf 03\-03\). Zero value \(Enabled false\) = the legacy ToolResultMaxTokens truncation path, byte\-identical.
+
+	type ToolDigestAgentConfig struct {
+	    // Enabled turns on digest-at-entry + spill recall.
+	    Enabled bool
+	    // ThresholdTokens is the output size (3 chars/token) above which an
+	    // output is digested instead of truncated (default 3000).
+	    ThresholdTokens int
+	    // VerbatimMaxChars bounds the verbatim rule: outputs at or under this
+	    // many chars are kept verbatim (default 300).
+	    VerbatimMaxChars int
+	}
+
+<a name="ToolDigestAgentConfig.Normalized"></a>
+### func \(ToolDigestAgentConfig\) Normalized
+
+	func (c ToolDigestAgentConfig) Normalized() ToolDigestAgentConfig
+
+Normalized resolves defaults for zero\-valued numeric fields so an explicitly\-enabled but unconfigured block still behaves sanely.
 
 <a name="ToolExecutionEndData"></a>
 ## type ToolExecutionEndData
