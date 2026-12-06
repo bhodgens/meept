@@ -101,9 +101,10 @@ jobs:
       - name: Orphan ratchet (no new unwired topics)
         run: make orphan-check
 
-      # docs/reference/generated/* (gomarkdoc pages): needs mage + gomarkdoc,
-      # which nothing else in CI installed - which is why this check was
-      # documented as a gate for months while nothing ran it.
+      # docs/reference/generated/* (gomarkdoc pages) AND
+      # docs/generated/llms-readme-full.txt (cmd/llmdoc flat doc): needs mage
+      # + gomarkdoc, which nothing else in CI installed - which is why this
+      # check was documented as a gate for months while nothing ran it.
       - name: Install docs tooling
         run: |
           go install github.com/magefile/mage@latest

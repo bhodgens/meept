@@ -1164,7 +1164,8 @@ docs-generate:
 
 # docs-check verifies docs/reference/generated/* matches the current source
 # (magefiles/docs.go DocsCheck: "Returns an error if any file differs, suitable
-# for use in CI").
+# for use in CI") AND that docs/generated/llms-readme-full.txt matches the
+# hand-written docs tree (scratch regen via cmd/llmdoc + byte compare).
 #
 # WIRED: code-quality.yml job "generated-artifacts" runs `make docs-check`, so
 # this is a hard gate. It needs mage + gomarkdoc on PATH (the job installs

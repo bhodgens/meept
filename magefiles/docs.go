@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"os"
@@ -168,6 +169,11 @@ This directory contains documentation auto-generated from Go source code using [
 // DocsCheck verifies that generated docs are up-to-date by comparing
 // them against freshly generated output. Returns an error if any file
 // differs, suitable for use in CI.
+//
+// Two artifact families are covered:
+//   - docs/reference/generated/* (gomarkdoc pages), via gomarkdoc --check
+//   - docs/generated/llms-readme-full.txt (cmd/llmdoc flat doc), via a
+//     scratch regen + byte compare — the artifact is never rewritten here
 func DocsCheck() error {
 	const outputDir = "docs/reference/generated"
 
@@ -231,7 +237,66 @@ func DocsCheck() error {
 	if stale {
 		return fmt.Errorf("generated docs are stale; run 'mage docsGenerate' to regenerate")
 	}
+
+	// llms-readme-full.txt freshness: regenerate into a scratch directory (the
+	// committed artifact is never touched) and byte-compare. Any drift between
+	// the hand-written docs tree and the committed artifact fails the gate.
+	if err := checkLLMReadmeFull(root); err != nil {
+		return err
+	}
+
 	fmt.Println("All generated docs are up-to-date.")
+	return nil
+}
+
+// llmsReadmeFullPath is the flat LLM doc produced by cmd/llmdoc from the
+// hand-written docs tree.
+const llmsReadmeFullPath = "docs/generated/llms-readme-full.txt"
+
+// checkLLMReadmeFull regenerates docs/generated/llms-readme-full.txt into a
+// scratch directory via `go run ./cmd/llmdoc` and byte-compares it with the
+// committed artifact, failing on drift. The scratch output is removed on
+// success; the in-tree artifact is never rewritten by this check.
+func checkLLMReadmeFull(root string) error {
+	committed := filepath.Join(root, filepath.FromSlash(llmsReadmeFullPath))
+	want, err := os.ReadFile(committed)
+	if err != nil {
+		return fmt.Errorf("cannot read %s: %w", llmsReadmeFullPath, err)
+	}
+
+	scratch, err := os.CreateTemp("", "llms-readme-full-*.txt")
+	if err != nil {
+		return fmt.Errorf("cannot create scratch output for llms-readme-full check: %w", err)
+	}
+	scratchPath := scratch.Name()
+	if closeErr := scratch.Close(); closeErr != nil {
+		if rmErr := os.Remove(scratchPath); rmErr != nil && !os.IsNotExist(rmErr) {
+			fmt.Fprintf(os.Stderr, "warning: failed to remove scratch output %s: %v\n", scratchPath, rmErr)
+		}
+		return fmt.Errorf("cannot close scratch output for llms-readme-full check: %w", closeErr)
+	}
+	defer func() {
+		// Cleanup is best-effort: a leftover scratch file in $TMPDIR must not
+		// mask the check's verdict, but the error is surfaced, not discarded.
+		if rmErr := os.Remove(scratchPath); rmErr != nil && !os.IsNotExist(rmErr) {
+			fmt.Fprintf(os.Stderr, "warning: failed to remove scratch output %s: %v\n", scratchPath, rmErr)
+		}
+	}()
+
+	cmd := exec.Command("go", "run", "./cmd/llmdoc", "-docs", "docs", "-output", scratchPath)
+	cmd.Dir = root
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("llms-readme-full regen failed: %w\n%s", err, out)
+	}
+
+	got, err := os.ReadFile(scratchPath)
+	if err != nil {
+		return fmt.Errorf("cannot read llms-readme-full regen output: %w", err)
+	}
+
+	if !bytes.Equal(want, got) {
+		return fmt.Errorf("%s is stale: regeneration from the docs tree differs; run 'go run ./cmd/llmdoc' and commit the result", llmsReadmeFullPath)
+	}
 	return nil
 }
 
