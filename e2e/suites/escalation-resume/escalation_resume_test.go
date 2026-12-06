@@ -20,17 +20,11 @@
 package escalationresume
 
 import (
-	"crypto/tls"
 	"database/sql"
-	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -112,22 +106,6 @@ func daemonLog(t *testing.T, s *harness.Stack) string {
 // ---------------------------------------------------------------------------
 // RPC helpers
 // ---------------------------------------------------------------------------
-
-// rpc runs one RPC call against the sandbox daemon, returning the raw
-// result JSON (empty on RPC error — callers that expect errors read ok).
-func rpc(t *testing.T, s *harness.Stack, method string, params any) (json.RawMessage, bool) {
-	t.Helper()
-	client := harness.DialRPC(t, s.SocketPath)
-	resp := client.Call(method, params)
-	if e, ok := resp["error"]; ok && e != nil {
-		return nil, false
-	}
-	raw, err := json.Marshal(resp["result"])
-	if err != nil {
-		return nil, false
-	}
-	return raw, true
-}
 
 // rpcResult runs one RPC call and fails the test on error.
 func rpcResult(t *testing.T, s *harness.Stack, method string, params any) map[string]any {
@@ -243,11 +221,6 @@ func TestApprovedPlanResumesGoalRoundOnce(t *testing.T) {
 
 	hireResumeEmployee(t, s, empID, escMarker)
 	goalID := createResumeGoal(t, s, empID, goalMark)
-
-	// GoalLoops register at boot only: restart so the new employee gets one
-	// (goal-completion restart primitive posture).
-	stop := restartResumeDaemon(t, s)
-	defer stop()
 
 	// Script the goal-loop LLM turns. ASSESS (trigger #1) proposes the
 	// escalating candidate; the tier-2 path Plans it instead of executing.
@@ -379,81 +352,10 @@ func TestApprovedPlanResumesGoalRoundOnce(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Restart primitive (goal-completion posture, trimmed to what this suite
-// needs): stop via SIGTERM + raw exec re-boot against the SAME sandbox
-// home (the harness Daemon handles are one-shot; the stop is idempotent via
-// the harness's own sync.Once, and the raw boot mirrors goal-completion's
-// bootDaemon with the pidfile-based cleanup).
-// ---------------------------------------------------------------------------
-
-func restartResumeDaemon(t *testing.T, s *harness.Stack) func() {
-	t.Helper()
-	s.Daemon.Stop()
-	return bootResumeDaemon(t, s)
-}
-
-func bootResumeDaemon(t *testing.T, s *harness.Stack) func() {
-	t.Helper()
-	logFile, err := os.OpenFile(s.Daemon.LogPath(), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
-	if err != nil {
-		t.Fatalf("open daemon log: %v", err)
-	}
-	cmd := exec.Command(harness.DaemonPath(t),
-		"-c", filepath.Join(s.MeeptHome, "meept.json5"),
-		"-d", s.StateDir,
-		"-s", s.SocketPath,
-	)
-	cmd.Dir = s.Work
-	cmd.Stdout = logFile
-	cmd.Stderr = logFile
-	cmd.Env = append(os.Environ(), "HOME="+s.Home, "MEEPT_HOME="+s.MeeptHome)
-	if err := cmd.Start(); err != nil {
-		logFile.Close()
-		t.Fatalf("start daemon: %v", err)
-	}
-	// Release the log fd once the child has duplicated it.
-	go func() {
-		time.Sleep(2 * time.Second)
-		logFile.Close()
-	}()
-
-	client := &http.Client{
-		Timeout: 2 * time.Second,
-		Transport: &http.Transport{
-			TLSClientConfig:   &tls.Config{InsecureSkipVerify: true}, //nolint:gosec // self-signed scratch cert
-			ForceAttemptHTTP2: false,
-		},
-	}
-	deadline := time.Now().Add(120 * time.Second)
-	for {
-		resp, err := client.Get(s.HTTPBaseURL() + "/health") //nolint:noctx // bounded poll in test harness
-		if err == nil {
-			_, _ = io.Copy(io.Discard, resp.Body)
-			resp.Body.Close()
-			if resp.StatusCode == http.StatusOK {
-				break
-			}
-		}
-		if time.Now().After(deadline) {
-			_ = cmd.Process.Kill()
-			t.Fatalf("re-booted daemon not healthy within 120s; log tail:\n%s", s.Daemon.LogTail())
-		}
-		if err := cmd.Process.Signal(syscall.Signal(0)); err != nil {
-			t.Fatalf("re-booted daemon died during boot; log tail:\n%s", s.Daemon.LogTail())
-		}
-		time.Sleep(250 * time.Millisecond)
-	}
-
-	return func() {
-		_ = cmd.Process.Signal(syscall.SIGTERM)
-		done := make(chan struct{})
-		go func() { _, _ = cmd.Process.Wait(); close(done) }()
-		select {
-		case <-done:
-		case <-time.After(10 * time.Second):
-			_ = cmd.Process.Kill()
-			<-done
-		}
-	}
-}
+// NOTE (issue #221): this suite carried a restart primitive
+// (restartResumeDaemon/bootResumeDaemon) that rebooted the daemon after
+// agents.create solely so the runtime-hired employee got a GoalLoop. Since
+// #182 (hire-time registration via SetGoalLoopRegistrar, commit 12015a2da)
+// the hire registers its loop in-process and the restart is retired. Any
+// future restart here must name a non-registration reason (config/model
+// change) in a comment.
