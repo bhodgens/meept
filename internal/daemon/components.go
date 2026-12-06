@@ -1223,6 +1223,14 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 	// script is never synced (config-sync refuses it -- remote code execution
 	// at boot).
 	llm.SetEnvScriptResolver(llm.NewEnvScriptResolver())
+	// Same seam for the CONFIG package's expander (internal/config
+	// cannot import internal/llm — cycle via tools/mcp): without this,
+	// models.json5 apiKey references expanded via plain os.LookupEnv only
+	// and a daemon launched outside a sourcing shell (zsh/GUI/launchd)
+	// booted with EMPTY provider keys (HTTP 401 "Token not provided",
+	// callbrief AgnesAI failure 2026-12-02). *llm.envScriptResolver
+	// satisfies config.EnvVarResolver structurally.
+	config.SetEnvVarResolver(llm.NewEnvScriptResolver())
 
 	// Load models configuration - fail explicitly if not found
 	var configPath string

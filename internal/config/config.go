@@ -395,6 +395,31 @@ func (EnvVarCycleError) Is(err error) bool {
 	return ok
 }
 
+// EnvVarResolver resolves one config env-var reference the env-script way:
+// the process environment first (the resolver's own job), then a fallback
+// source (for the llm resolver: the executable `env` script in the meept
+// home). Structural interface: *llm.envScriptResolver satisfies it without
+// an import (internal/config cannot import internal/llm — cycle via
+// tools/mcp), the same adapter direction internal/llm already uses to avoid
+// importing config.
+type EnvVarResolver interface {
+	Resolve(varName string) (value string, found bool)
+}
+
+// envVarResolver is the process-wide fallback consulted by ExpandEnvVars
+// when the process environment lacks a variable. Nil (the default) keeps
+// the pure-os.LookupEnv behavior byte-identical: tests and non-daemon
+// callers never consult the script. The daemon installs the resolver once
+// at boot, BEFORE the first models.json5 load, mirroring
+// llm.SetEnvScriptResolver.
+var envVarResolver EnvVarResolver
+
+// SetEnvVarResolver installs the config-wide env-var fallback. Call once
+// at daemon boot; nil (or never calling) preserves the env-only behavior.
+func SetEnvVarResolver(r EnvVarResolver) {
+	envVarResolver = r
+}
+
 // ExpandEnvVars expands environment variables in a string.
 // Uses a regex rather than os.ExpandEnv because configs use both $VAR and
 // ${VAR} syntax (os.ExpandEnv only supports the former).
@@ -430,6 +455,18 @@ func ExpandEnvVars(s string) (string, error) {
 			val, ok := os.LookupEnv(varName)
 			if ok && val != "" {
 				return val
+			}
+			// Not in the process environment (or empty): consult the
+			// installed fallback resolver (the daemon's env-script
+			// resolver — envscript.go's process-env-first chain means a
+			// set env var already won above). Nil = legacy env-only
+			// behavior, unchanged. A resolved EMPTY value keeps the
+			// default/warn flow below (a script that does not know the
+			// variable is indistinguishable from an unset env var).
+			if envVarResolver != nil && !ok {
+				if scriptVal, found := envVarResolver.Resolve(varName); found && scriptVal != "" {
+					return scriptVal
+				}
 			}
 			// Unset or empty with a declared default: use the default.
 			// No undefined-var warning — the config author supplied a
