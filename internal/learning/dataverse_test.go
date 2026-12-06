@@ -44,8 +44,11 @@ func TestCreateSnapshot(t *testing.T) {
 	if version.Domain != "code" {
 		t.Errorf("expected domain 'code', got %q", version.Domain)
 	}
-	if version.MD5 == "" {
-		t.Error("expected non-empty MD5")
+	if version.Checksum == "" {
+		t.Error("expected non-empty checksum")
+	}
+	if len(version.Checksum) != 64 {
+		t.Errorf("expected 64-hex sha256 checksum, got %q", version.Checksum)
 	}
 	if version.ExampleCount != 3 {
 		t.Errorf("expected 3 examples, got %d", version.ExampleCount)
