@@ -104,6 +104,7 @@ Package config provides configuration loading and validation for meept.
 - [type AllowedModelRouteConfig](<#AllowedModelRouteConfig>)
 - [type AmbientExtractionConfig](<#AmbientExtractionConfig>)
 - [type AnalyticsConfig](<#AnalyticsConfig>)
+- [type AppendOnlyPromptConfig](<#AppendOnlyPromptConfig>)
 - [type AtomicCompactionConfig](<#AtomicCompactionConfig>)
 - [type AwarenessConfig](<#AwarenessConfig>)
 - [type BackupConfig](<#BackupConfig>)
@@ -223,10 +224,12 @@ Package config provides configuration loading and validation for meept.
 - [type KanbanConfig](<#KanbanConfig>)
   - [func \(c KanbanConfig\) Validate\(\) error](<#KanbanConfig.Validate>)
 - [type KnowledgeConfig](<#KnowledgeConfig>)
+- [type LLMAKVConfig](<#LLMAKVConfig>)
 - [type LLMAdaptiveTimeoutConfig](<#LLMAdaptiveTimeoutConfig>)
 - [type LLMBrokerConfig](<#LLMBrokerConfig>)
 - [type LLMConfig](<#LLMConfig>)
 - [type LLMContextFirewallConfig](<#LLMContextFirewallConfig>)
+- [type LLMKVRewindConfig](<#LLMKVRewindConfig>)
 - [type LLMMetricsConfig](<#LLMMetricsConfig>)
 - [type LLMSimpleFeatureConfig](<#LLMSimpleFeatureConfig>)
 - [type LSPConfig](<#LSPConfig>)
@@ -316,8 +319,10 @@ Package config provides configuration loading and validation for meept.
   - [func \(p \*PresetConfig\) ApplyPreset\(model \*Model, presetName string\) error](<#PresetConfig.ApplyPreset>)
   - [func \(p \*PresetConfig\) GetPreset\(name string\) \(\*ModelPreset, error\)](<#PresetConfig.GetPreset>)
   - [func \(p \*PresetConfig\) ListPresets\(\) \[\]string](<#PresetConfig.ListPresets>)
+- [type ProgressiveConfig](<#ProgressiveConfig>)
 - [type ProjectRecentConfig](<#ProjectRecentConfig>)
 - [type ProjectsConfig](<#ProjectsConfig>)
+- [type PromptMaskingConfig](<#PromptMaskingConfig>)
 - [type Provider](<#Provider>)
 - [type ProviderOptions](<#ProviderOptions>)
 - [type QAgentConfig](<#QAgentConfig>)
@@ -359,6 +364,7 @@ Package config provides configuration loading and validation for meept.
 - [type SecurityConfig](<#SecurityConfig>)
   - [func \(c \*SecurityConfig\) Validate\(\) error](<#SecurityConfig.Validate>)
 - [type SecurityGroupsConfig](<#SecurityGroupsConfig>)
+- [type SelectionConfig](<#SelectionConfig>)
 - [type SelfImproveConfig](<#SelfImproveConfig>)
 - [type SemanticCacheConfig](<#SemanticCacheConfig>)
 - [type SessionAffinityConfig](<#SessionAffinityConfig>)
@@ -397,6 +403,7 @@ Package config provides configuration loading and validation for meept.
 - [type TelegramConfig](<#TelegramConfig>)
 - [type TestHarnessConfig](<#TestHarnessConfig>)
 - [type TierPolicyConfig](<#TierPolicyConfig>)
+- [type ToolDigestConfig](<#ToolDigestConfig>)
 - [type ToolProviderEntry](<#ToolProviderEntry>)
 - [type ToolProvidersConfig](<#ToolProvidersConfig>)
   - [func \(c ToolProvidersConfig\) EnabledNames\(all \[\]string\) \[\]string](<#ToolProvidersConfig.EnabledNames>)
@@ -1371,6 +1378,19 @@ AgentConfig holds agent loop settings.
 	    Queues AgentQueuesConfig `json:"queues" toml:"queues"`
 	    // Compaction holds context compaction settings
 	    Compaction AgentCompactionConfig `json:"compaction" toml:"compaction"`
+	    // AppendOnlyPrompt gates the append-only turn prompt (plan
+	    // 20261202-context-engineering contract C3): iteration 1 of a turn
+	    // renders the prompt once and freezes it; iterations 2..N append only
+	    // the new assistant/tool messages. Opt-in, default false
+	    // (docs/agents/opt-in-defaults.md) — flag-off is byte-identical legacy.
+	    AppendOnlyPrompt AppendOnlyPromptConfig `json:"append_only_prompt" toml:"append_only_prompt"`
+	    // Selection gates scored membership selection (plan
+	    // 20261202-context-engineering contract C8, leaves 05-01+05-02):
+	    // protected-set-first ranked packing to budget_tokens with
+	    // supersession stale marks. Opt-in, default false
+	    // (docs/agents/opt-in-defaults.md) — flag-off is byte-identical
+	    // windowing. See SelectionConfig.
+	    Selection SelectionConfig `json:"selection" toml:"selection"`
 	    // AtomicCompaction gates the memory.Compactor (HALO Phase 6 atomic
 	    // tool-turn compaction, internal/memory/consolidation_compact.go) in the
 	    // L0 distill path: L1 extraction prompts see merged tool+observation
@@ -1379,6 +1399,20 @@ AgentConfig holds agent loop settings.
 	    // prompt is byte-identical to the pre-wiring behavior and no Compactor is
 	    // constructed. See AtomicCompactionConfig.
 	    AtomicCompaction AtomicCompactionConfig `json:"atomic_compaction" toml:"atomic_compaction"`
+	    // ToolDigest gates deterministic digest of oversized tool outputs at
+	    // entry (20261202-context-engineering leaf 03-03): digest + spill
+	    // recall pointer render INSIDE the tool-output fence. Opt-in, default
+	    // false (docs/agents/opt-in-defaults.md) — flag-off is byte-identical
+	    // legacy truncation. See ToolDigestConfig.
+	    ToolDigest ToolDigestConfig `json:"tool_digest" toml:"tool_digest"`
+	    // PromptMasking gates break-even observation masking (plan
+	    // 20261202-context-engineering contract C4, leaf 03-02): at masked-
+	    // cadence steps older tool observations are rewritten to a one-line
+	    // placeholder in the resend view when the break-even rule passes.
+	    // Opt-in, default false (docs/agents/opt-in-defaults.md) — flag-off
+	    // never calls Decide and the resend bytes are untouched. See
+	    // PromptMaskingConfig.
+	    PromptMasking PromptMaskingConfig `json:"prompt_masking" toml:"prompt_masking"`
 	    // Reflection holds auto-fix reflection loop settings
 	    Reflection AgentReflectionConfig `json:"reflection" toml:"reflection"`
 	    // Lint holds linting and test runner settings
@@ -1687,6 +1721,23 @@ AnalyticsConfig holds configuration for the analytics system.
 	type AnalyticsConfig struct {
 	    Enabled       bool `json:"enabled,omitempty"          toml:"enabled"`
 	    RetentionDays int  `json:"retention_days,omitempty"   toml:"retention_days"`
+	}
+
+<a name="AppendOnlyPromptConfig"></a>
+## type AppendOnlyPromptConfig
+
+AppendOnlyPromptConfig configures the append\-only turn prompt \(plan 20261202\-context\-engineering contract C3, internal/agent loop\_snapshot.go\). Opt\-in: Enabled defaults false \(docs/agents/opt\-in\-defaults.md\) and the flag\-off path is byte\-identical legacy rendering.
+
+	type AppendOnlyPromptConfig struct {
+	    // Enabled freezes the turn prompt at iteration 1 and appends only the
+	    // new assistant/tool messages on iterations 2..N (WithFrozenPrompt).
+	    Enabled bool `json:"enabled" toml:"enabled"`
+	    // OverflowFallback names the behavior when the frozen snapshot would
+	    // overflow the model context (ValidateContextSize): "rerender" (the
+	    // only supported value, the default) re-renders via the legacy path
+	    // (TruncateByTokens + GetWindowedMessages) for the REST of the turn —
+	    // the fallback is sticky once armed.
+	    OverflowFallback string `json:"overflow_fallback" toml:"overflow_fallback"`
 	}
 
 <a name="AtomicCompactionConfig"></a>
@@ -2126,6 +2177,12 @@ CompactionConfig configures LLM\-based context compaction.
 	    // DecisionKeepBar is the score (0-4 rubric) a history entry must reach
 	    // to survive decision-model compaction. Default 2.
 	    DecisionKeepBar int `json:"decision_keep_bar" toml:"decision_keep_bar"`
+	    // Progressive configures the background progressive summarizer lane
+	    // (context-engineering C6): a turn.terminal subscriber snapshots the
+	    // completed turn range and summarizes it in the BACKGROUND (max 1
+	    // in-flight, replace-discard), so the foreground turn never waits.
+	    // Opt-in — Enabled false by default (byte-identical pre-lane behavior).
+	    Progressive ProgressiveConfig `json:"progressive" toml:"progressive"`
 	}
 
 <a name="Config"></a>
@@ -2465,6 +2522,15 @@ so the config key agent.context\_assembler.enabled resolves through the generic 
 	    // iteration, conversation, dynamic docs) resolved from the model's
 	    // discovered context window. Default false.
 	    Enabled bool `json:"enabled" toml:"enabled"`
+	    // WorkingMaxTokens is the working-ring capacity in tokens
+	    // (context-engineering leaf 05-04, C7). 0 = DERIVED: the daemon
+	    // wiring resolves the ring share as 0.20 * the discovered context
+	    // window (the allocator's MemorySectionShare; falls back to the flat
+	    // working.DefaultMaxTokens 8192 when no window resolves). An
+	    // explicit value (> 0) is honored verbatim — model-relative capacity
+	    // without touching the working package (it stays config-free; the
+	    // knob crosses at the daemon wiring layer only).
+	    WorkingMaxTokens int `json:"working_max_tokens" toml:"working_max_tokens"`
 	}
 
 <a name="ContextDiscoveryConfig"></a>
@@ -3567,6 +3633,25 @@ KnowledgeConfig gates the knowledge\-asset store \(SQLite pages \+ FTS5 full\-te
 	    CodeDirs []string `json:"code_dirs" toml:"code_dirs"`
 	}
 
+<a name="LLMAKVConfig"></a>
+## type LLMAKVConfig
+
+LLMAKVConfig configures the AKV payload client \(context\-engineering branch 06 leaf 03, C10\). JSON5 key: llm.akv. Default OFF: with enabled false the drop\_message/reposition fields are NEVER constructed on any request. Requires an AKV\-patched SGLang server \(meept never installs server software\); a capability probe gates the fields per \(host, session\).
+
+	type LLMAKVConfig struct {
+	    // Enabled turns the AKV lane on. Default false.
+	    Enabled bool `json:"enabled" toml:"enabled"`
+	    // K is the observation-drop window: only tool-role observations older
+	    // than the last K sent-turn boundaries are eligible. Default 12.
+	    K   int `json:"k" toml:"k"`
+	    // RepositionStart is the first sent-turn boundary (inclusive, 0-based
+	    // turn counter) after which repositions may fire. Default 4.
+	    RepositionStart int `json:"reposition_start" toml:"reposition_start"`
+	    // RepositionEvery is the reposition cadence in turn boundaries past
+	    // RepositionStart (every Nth boundary). Default 2.
+	    RepositionEvery int `json:"reposition_every" toml:"reposition_every"`
+	}
+
 <a name="LLMAdaptiveTimeoutConfig"></a>
 ## type LLMAdaptiveTimeoutConfig
 
@@ -3625,6 +3710,13 @@ LLMConfig holds LLM configuration including budget, broker, and metrics.
 	    Tiers   TierPolicyConfig       `json:"tiers"             toml:"tiers"`
 	    Metrics LLMMetricsConfig       `json:"metrics"           toml:"metrics"`
 	    Cache   LLMSimpleFeatureConfig `json:"cache"             toml:"cache"`
+	    // KVRewind configures llama.cpp KV slot rewind (context-engineering
+	    // branch 06, C9). Default OFF: the disabled path makes zero HTTP calls.
+	    KVRewind LLMKVRewindConfig `json:"kv_rewind" toml:"kv_rewind"`
+	    // AKV configures the AKV drop_message/reposition payload client
+	    // (context-engineering branch 06, C10). Default OFF: the fields are
+	    // never constructed; capability is probed per (host, session) when on.
+	    AKV LLMAKVConfig `json:"akv" toml:"akv"`
 	}
 
 <a name="LLMContextFirewallConfig"></a>
@@ -3667,6 +3759,21 @@ LLMContextFirewallConfig configures context budget management.
 	    // Valid values: "drop" (keep system + last N), "summarize" (legacy partial),
 	    // "restart" (summarize full conversation, fresh context). Default: "restart".
 	    OverflowStrategy string `json:"overflow_strategy" toml:"overflow_strategy"`
+	}
+
+<a name="LLMKVRewindConfig"></a>
+## type LLMKVRewindConfig
+
+LLMKVRewindConfig configures KV slot rewind \(context\-engineering branch 06 leaf 01, C9\). JSON5 key: llm.kv\_rewind. Default OFF \(opt\-in per docs/agents/opt\-in\-defaults.md\): disabled =\> RewindAndWarm makes ZERO HTTP calls.
+
+	type LLMKVRewindConfig struct {
+	    // Enabled turns the erase+rewarm composition on for llama-tier
+	    // endpoints. Default false.
+	    Enabled bool `json:"enabled"    toml:"enabled"`
+	    // VerifyVia names the verification telemetry. "ttft" (the only value
+	    // today): the e2e gate asserts via metrics.db AvgTTFTMs deltas;
+	    // RewindAndWarm itself never computes metrics.
+	    VerifyVia string `json:"verify_via" toml:"verify_via"`
 	}
 
 <a name="LLMMetricsConfig"></a>
@@ -5204,6 +5311,32 @@ GetPreset returns a specific preset by name.
 
 ListPresets returns all available preset names.
 
+<a name="ProgressiveConfig"></a>
+## type ProgressiveConfig
+
+ProgressiveConfig is the \[compaction.progressive\] block \(C6\). Defaults mirror llm.DefaultProgressiveConfig \(the APEC best config\); the internal type lives in internal/llm so the config package never imports llm \(import\-direction rule, same split as the budget tables\).
+
+	type ProgressiveConfig struct {
+	    // Enabled opts the background summarizer lane in. Default false.
+	    Enabled bool `json:"enabled" toml:"enabled"`
+	    // TauSoft is the context-usage fraction above which the lane may
+	    // launch a background segment. Default 0.5.
+	    TauSoft float64 `json:"tau_soft" toml:"tau_soft"`
+	    // TauHard is the fraction at which the loop falls back to the
+	    // SYNCHRONOUS full compaction when no READY block exists. Default 0.9.
+	    TauHard float64 `json:"tau_hard" toml:"tau_hard"`
+	    // SummaryCapTokens caps the accepted summary size. Default 40000.
+	    SummaryCapTokens int `json:"summary_cap_tokens" toml:"summary_cap_tokens"`
+	    // TailBudgetTokens is the token budget reserved for the windowed
+	    // tail. Default 20000.
+	    TailBudgetTokens int `json:"tail_budget_tokens" toml:"tail_budget_tokens"`
+	    // PrefixSoftCapTokens is the accumulated-prefix soft cap at which the
+	    // lane stops launching segments and rolls the epoch. Default 136000.
+	    PrefixSoftCapTokens int `json:"prefix_soft_cap_tokens" toml:"prefix_soft_cap_tokens"`
+	    // MaxInflight caps concurrent background jobs. Default 1.
+	    MaxInflight int `json:"max_inflight" toml:"max_inflight"`
+	}
+
 <a name="ProjectRecentConfig"></a>
 ## type ProjectRecentConfig
 
@@ -5241,6 +5374,35 @@ ProjectsConfig holds configuration for the project system.
 	    // readers — the live knob is security.fence_allow_read. A stale
 	    // projects.allow_read_system_paths key loads cleanly and is ignored.
 	    AutoSyncOnAttach bool `json:"auto_sync_on_attach"            toml:"auto_sync_on_attach"`
+	}
+
+<a name="PromptMaskingConfig"></a>
+## type PromptMaskingConfig
+
+PromptMaskingConfig configures break\-even observation masking \(plan 20261202\-context\-engineering contract C4, leaf 03\-02\). Opt\-in: Enabled defaults false \(docs/agents/opt\-in\-defaults.md\) and the flag\-off path never calls Decide — the resend view stays byte\-identical. Defaults for the numeric fields match the C4 policy defaults \(llm.MaskingPolicyConfig doc comment\); zero\-valued numeric fields resolve through PromptMaskingAgentConfig.Normalized at the loop.
+
+	type PromptMaskingConfig struct {
+	    // Enabled turns the masking cadence on.
+	    Enabled bool `json:"enabled" toml:"enabled"`
+	    // KeepRecent is K: the newest K tool observations are never masked.
+	    // Default 8.
+	    KeepRecent int `json:"keep_recent" toml:"keep_recent"`
+	    // CadenceMultiplier is K'/K: the masking check fires at steps where
+	    // step mod (CadenceMultiplier*KeepRecent) == 0. Default 2.
+	    CadenceMultiplier int `json:"cadence_multiplier" toml:"cadence_multiplier"`
+	    // CachePriceRatio is c: cached-input price as a fraction of full
+	    // input price. Default 0.1. A per-model cache_price_ratio override
+	    // (models.json5) wins when > 0.
+	    CachePriceRatio float64 `json:"cache_price_ratio" toml:"cache_price_ratio"`
+	    // BreakEven gates the mask on the break-even rule R*c*B > (1-c)*S.
+	    // Default true. false skips the rule (the floor still applies).
+	    BreakEven bool `json:"break_even" toml:"break_even"`
+	    // MinSavingsFloorTokens is the minimum B (tokens removed) a mask
+	    // event must clear. Default 20000.
+	    MinSavingsFloorTokens int `json:"min_savings_floor_tokens" toml:"min_savings_floor_tokens"`
+	    // StaticRemainingCalls is the R estimate (REMAINING CALLS, never
+	    // tokens) used when the budget tracker is absent. Default 4.
+	    StaticRemainingCalls int `json:"static_remaining_calls" toml:"static_remaining_calls"`
 	}
 
 <a name="Provider"></a>
@@ -5887,6 +6049,34 @@ SecurityGroupsConfig is the \[security.groups\] section \(C3 groups model\). Own
 	    // AdminUsers lists user ids whose human keys may mutate membership
 	    // (C5 human half of the write gate).
 	    AdminUsers []string `json:"admin_users,omitempty" toml:"admin_users"`
+	}
+
+<a name="SelectionConfig"></a>
+## type SelectionConfig
+
+SelectionConfig configures scored membership selection \(plan 20261202\-context\-engineering contract C8, leaf 05\-selection/01\+02\). Opt\-in: Enabled defaults false \(docs/agents/opt\-in\-defaults.md\); the flag\-off path keeps GetWindowedMessages byte\-identical. Numeric defaults match the C8 contract verbatim.
+
+	type SelectionConfig struct {
+	    // Enabled turns selection on (freeze-time under append-only;
+	    // window-replacement under legacy mode).
+	    Enabled bool `json:"enabled" toml:"enabled"`
+	    // BudgetTokens is the packing budget for the NON-protected blocks
+	    // (protected set is budget-exempt). Default 24000.
+	    BudgetTokens int `json:"budget_tokens" toml:"budget_tokens"`
+	    // IdentifierMinLen is the minimum code-like token length. Default 4.
+	    IdentifierMinLen int `json:"identifier_min_len" toml:"identifier_min_len"`
+	    // JaccardStale is the inclusive supersession overlap threshold
+	    // (exactly 0.5 counts). Default 0.5.
+	    JaccardStale float64 `json:"jaccard_stale" toml:"jaccard_stale"`
+	    // DependencyExpansion is delta for leaf 03's one-hop predecessor
+	    // expansion. Default 0.1.
+	    DependencyExpansion float64 `json:"dependency_expansion" toml:"dependency_expansion"`
+	    // Lambda weights the IDF-overlap channel:
+	    // score = importance_std + lambda * idf_overlap_std. Default 0.5.
+	    Lambda float64 `json:"lambda" toml:"lambda"`
+	    // StalePenalty is kappa: the standardized-unit score penalty a
+	    // stale-marked block takes (leaf 02). Default 2.0.
+	    StalePenalty float64 `json:"stale_penalty" toml:"stale_penalty"`
 	}
 
 <a name="SelfImproveConfig"></a>
@@ -6599,6 +6789,23 @@ Zero\-value semantics: Load/LoadJSON5Config unmarshal user config ONTO DefaultCo
 	    // llm_tier_depth keys are written into per-step response metadata.
 	    // Only consulted when Enabled is true. Default true when enabled.
 	    SignalDegraded bool `json:"signal_degraded" toml:"signal_degraded"`
+	}
+
+<a name="ToolDigestConfig"></a>
+## type ToolDigestConfig
+
+ToolDigestConfig configures deterministic digest of oversized tool outputs at result\-entry time \(plan 20261202\-context\-engineering leaf 03\-03\). When enabled, an output over ThresholdTokens is digested \(definitions, grep \-n hits, test outcomes, head\+tail\) and the ORIGINAL goes to the spill service; the conversation keeps digest \+ recall pointer INSIDE the tool\-output fence. Opt\-in: Enabled defaults false \(docs/agents/opt\-in\-defaults.md\) and the flag\-off path stays byte\-identical \(today's ToolResultMaxTokens truncation remains the default\). Outputs at or under VerbatimMaxChars are never digested \(paper verbatim rule\).
+
+	type ToolDigestConfig struct {
+	    // Enabled turns on digest-at-entry + spill recall.
+	    Enabled bool `json:"enabled" toml:"enabled"`
+	    // ThresholdTokens is the output token size (3 chars/token) above which
+	    // an output is digested instead of truncated; default 3000 matches the
+	    // loop's ToolResultMaxTokens ceiling.
+	    ThresholdTokens int `json:"threshold_tokens" toml:"threshold_tokens"`
+	    // VerbatimMaxChars bounds the paper verbatim rule: outputs at or under
+	    // this many chars are kept verbatim, never digested; default 300.
+	    VerbatimMaxChars int `json:"verbatim_max_chars" toml:"verbatim_max_chars"`
 	}
 
 <a name="ToolProviderEntry"></a>

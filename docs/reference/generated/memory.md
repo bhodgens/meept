@@ -707,6 +707,10 @@ reason\_hash is the first 16 hex chars of sha256\(reason\); an empty reason hash
 
 	var ErrBridgeVerify = errors.New("bridge verification: llm call failed")
 
+<a name="ErrNoAmbientArray"></a>ErrNoAmbientArray is returned when a genuinely non\-array ambient\-classifier response is seen. A non\-array response is an expected degraded shape \(an unconstrained endpoint's prose, a chatty wrapper model\) — not a system fault — so callers log it at DEBUG and skip any retry \(issue \#237\).
+
+	var ErrNoAmbientArray = errors.New("no JSON array in ambient classifier response")
+
 <a name="ErrNotFound"></a>ErrNotFound is returned when a memory is not found.
 
 	var ErrNotFound = errors.New("memory not found")

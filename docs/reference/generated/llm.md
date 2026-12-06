@@ -4,6 +4,18 @@
 
 	import "github.com/caimlas/meept/internal/llm"
 
+AKV payload client \+ capability probe \(context\-engineering branch 06 leaf 03, contract C10\).
+
+The AKV protocol adds OPTIONAL top\-level payload fields beside "messages" \(zero\-based indices into the CURRENT request's messages array, recomputed every call\):
+
+	"drop_message": {"<trigger_idx>": [<dropped_idx>, ...]}
+	"reposition":   [<trigger_idx>, ...]
+	
+
+Drop executes BEFORE reposition at the same boundary. The client NEVER removes messages from the request — the full history is always sent. Capable servers echo usage.prompt\_tokens\_details.drop\_skipped\_tokens / repos\_tokens; strict OpenAI\-compatible servers REJECT unknown fields with HTTP 400 \(pydantic\) — the common cloud case; lenient servers accept and ignore \(200 without echo\). Outcomes B and C cache not\-capable for the \(host, session\) and the fields are NEVER sent again. On the strict\-400 probe outcome the turn is RETRIED ONCE without the fields before caching, so a user's turn never dies to a probe.
+
+Policy v1: drop only tool\-role observations older than the last K sent\-turn boundaries; reposition after drops every RepositionEvery boundaries past RepositionStart. Logs once per policy CHANGE, never per call.
+
 Package llm provides LLM client functionality for various providers.
 
 CodexClient typed HTTP\-status errors \(codex 429/API\-status classification\).
@@ -36,6 +48,20 @@ Everything here stays best\-effort like the rest of the teardown path: no error 
 Package llm provides LLM client functionality for OpenAI\-compatible APIs.
 
 Package llm provides LLM client functionality for OpenAI\-compatible APIs.
+
+Package\-internal slot control \+ KV rewind \(context\-engineering branch 06 leaf 01, contract C9\).
+
+llama\-server exposes per\-slot KV state at the server ROOT \(the version prefix "/v1" is an OpenAI\-compatibility alias — teardown.go:30\-34\):
+
+	GET  /slots                 -> per-slot state listing
+	POST /slots/<id>?action=erase -> discard one slot's cached tokens
+	
+
+The legacy teardown erase \(llamaServerEraseRoute, teardown.go:50\) stays BYTE\-IDENTICAL: these are NEW, parameterized entry points beside it. RewindAndWarm composes erase \+ Warm: on a prefix publish the session's slot cache is stale by construction, so v1 converts it into a USEFUL cache by erasing the slot and immediately warming the NEW prefix through the warm lane \(same buildChatRequest serialization, max\_tokens=1, zero side effects per warm.go R8 — dispatched SYNCHRONOUSLY here so the erase→warm order is deterministic and the caller's ctx bounds it\).
+
+Idle\-slot heuristic \(v1, reported\): lowest slot id among slots that are NOT processing. llama.cpp's default server has exactly one slot \(n\_parallel=1\), so the heuristic degenerates to slot 0 in practice; with \-\-parallel N it picks a stable, deterministic slot. Single\-session\-per\- slot is assumed \(slot\_gate.go approximates isolation\); erasing a slot serving another session destroys ITS cache too — accepted for v1 and visible via OnRewind, never silently skipped.
+
+Disabled \(\[llm.kv\_rewind\] absent / enabled=false, the default\) =\> RewindAndWarm is a no\-op returning nil with ZERO HTTP traffic.
 
 teardown.go releases upstream provider resources when a session ends \(session\-affinity tree leaf 06, master Contract 6\). Local llama.cpp endpoints get a KV\-cache erase POST; cloud providers get an explicit no\-op type so the "cloud has nothing to release" decision is visible in code, not prose. The TeardownCoordinator subscribes to the session store's SessionLifecycleHook \(Contract 5\) and fans out async per event; daemon shutdown runs a synchronous, budget\-bounded sweep.
 
@@ -149,6 +175,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
 - [func ValidateToolCalls\(resp \*Response, offered \[\]string\) error](<#ValidateToolCalls>)
 - [func WrapToolOutputMarkers\(toolCallID, output string\) string](<#WrapToolOutputMarkers>)
 - [func WriteSpawnRecord\(rec SpawnRecord\) error](<#WriteSpawnRecord>)
+- [type AKVConfig](<#AKVConfig>)
 - [type APIError](<#APIError>)
   - [func \(e \*APIError\) Error\(\) string](<#APIError.Error>)
   - [func \(e \*APIError\) UserMessage\(\) string](<#APIError.UserMessage>)
@@ -201,6 +228,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func DefaultBackoffPlan\(class FailureClass, now time.Time, cfg FailurePolicyConfig\) BackoffPlan](<#DefaultBackoffPlan>)
   - [func \(p BackoffPlan\) NextAttempt\(now time.Time, attempt int, prior time.Time\) time.Time](<#BackoffPlan.NextAttempt>)
   - [func \(p BackoffPlan\) ShouldGiveUp\(now time.Time\) bool](<#BackoffPlan.ShouldGiveUp>)
+- [type BlockPersist](<#BlockPersist>)
 - [type Budget](<#Budget>)
   - [func NewBudget\(cfg BudgetConfig, logger \*slog.Logger\) \*Budget](<#NewBudget>)
   - [func \(b \*Budget\) Advisory\(\) AdvisoryVerdict](<#Budget.Advisory>)
@@ -262,11 +290,13 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(m \*ChatMessage\) ToOpenAIDictWithStore\(store UploadStore\) map\[string\]any](<#ChatMessage.ToOpenAIDictWithStore>)
 - [type ChatOption](<#ChatOption>)
   - [func DisableThinking\(\) ChatOption](<#DisableThinking>)
+  - [func WithAKV\(cfg AKVConfig\) ChatOption](<#WithAKV>)
   - [func WithAdapter\(path string\) ChatOption](<#WithAdapter>)
   - [func WithAgentScope\(agentID string\) ChatOption](<#WithAgentScope>)
   - [func WithAssistantPrefill\(content string\) ChatOption](<#WithAssistantPrefill>)
   - [func WithDifficulty\(d int\) ChatOption](<#WithDifficulty>)
   - [func WithFrequencyPenalty\(p float64\) ChatOption](<#WithFrequencyPenalty>)
+  - [func WithFrozenPrompt\(enabled bool\) ChatOption](<#WithFrozenPrompt>)
   - [func WithGrammar\(mode string\) ChatOption](<#WithGrammar>)
   - [func WithMaxTokens\(tokens int\) ChatOption](<#WithMaxTokens>)
   - [func WithModelOverride\(mc \*ModelConfig\) ChatOption](<#WithModelOverride>)
@@ -300,6 +330,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(c \*Client\) Config\(\) \*ModelConfig](<#Client.Config>)
   - [func \(c \*Client\) DrainUsageStores\(ctx context.Context\)](<#Client.DrainUsageStores>)
   - [func \(c \*Client\) Reconfigure\(cfg \*ModelConfig\)](<#Client.Reconfigure>)
+  - [func \(c \*Client\) SetAKVConfig\(cfg AKVConfig\)](<#Client.SetAKVConfig>)
   - [func \(c \*Client\) SetFailurePolicyConfig\(cfg \*FailurePolicyConfig\)](<#Client.SetFailurePolicyConfig>)
   - [func \(c \*Client\) SetLLMCallObserver\(fn func\(appmetrics.LLMCallRecord\)\)](<#Client.SetLLMCallObserver>)
   - [func \(c \*Client\) SetMetricsStore\(store \*metrics.Store\)](<#Client.SetMetricsStore>)
@@ -388,6 +419,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(f \*ContextFirewall\) ChatWithDeltaCallback\(ctx context.Context, messages \[\]ChatMessage, onDelta DeltaCallback, opts ...ChatOption\) \(\*Response, error\)](<#ContextFirewall.ChatWithDeltaCallback>)
   - [func \(f \*ContextFirewall\) ChatWithProgress\(ctx context.Context, messages \[\]ChatMessage, progress ProgressCallback, opts ...ChatOption\) \(\*Response, error\)](<#ContextFirewall.ChatWithProgress>)
   - [func \(f \*ContextFirewall\) CompactForOverflow\(ctx context.Context, messages \[\]ChatMessage\) \(\[\]ChatMessage, bool\)](<#ContextFirewall.CompactForOverflow>)
+  - [func \(f \*ContextFirewall\) CompactorForProgressive\(\) \*ContextCompactor](<#ContextFirewall.CompactorForProgressive>)
   - [func \(f \*ContextFirewall\) Compress\(ctx context.Context, messages \[\]ChatMessage\) \(CompressionResult, error\)](<#ContextFirewall.Compress>)
   - [func \(f \*ContextFirewall\) Config\(\) \*ModelConfig](<#ContextFirewall.Config>)
   - [func \(f \*ContextFirewall\) ContextUtilization\(messages \[\]ChatMessage\) float64](<#ContextFirewall.ContextUtilization>)
@@ -395,6 +427,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(f \*ContextFirewall\) DerivedIterationBudget\(\) int](<#ContextFirewall.DerivedIterationBudget>)
   - [func \(f \*ContextFirewall\) Inner\(\) Chatter](<#ContextFirewall.Inner>)
   - [func \(f \*ContextFirewall\) SetCompactor\(compactor \*ContextCompactor, triggerRatio ...float64\)](<#ContextFirewall.SetCompactor>)
+  - [func \(f \*ContextFirewall\) SetProgressiveActive\(active bool\)](<#ContextFirewall.SetProgressiveActive>)
   - [func \(f \*ContextFirewall\) Stats\(\) FirewallStats](<#ContextFirewall.Stats>)
   - [func \(f \*ContextFirewall\) TruncationNotice\(\) string](<#ContextFirewall.TruncationNotice>)
   - [func \(f \*ContextFirewall\) ValidateContextSize\(messages \[\]ChatMessage\) error](<#ContextFirewall.ValidateContextSize>)
@@ -479,6 +512,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(h \*HeuristicTokenizer\) CountTokens\(text string\) int](<#HeuristicTokenizer.CountTokens>)
 - [type ImageRef](<#ImageRef>)
 - [type InspectResult](<#InspectResult>)
+- [type KVRewindConfig](<#KVRewindConfig>)
 - [type L1Cache](<#L1Cache>)
   - [func NewL1Cache\(config L1CacheConfig\) \*L1Cache](<#NewL1Cache>)
   - [func \(c \*L1Cache\) Clear\(\)](<#L1Cache.Clear>)
@@ -521,6 +555,9 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(t \*LlamaServerTeardown\) SweepTeardown\(ctx context.Context, sessionID, endpointKey string\) error](<#LlamaServerTeardown.SweepTeardown>)
   - [func \(t \*LlamaServerTeardown\) Teardown\(ctx context.Context, sessionID, endpointKey string\) error](<#LlamaServerTeardown.Teardown>)
 - [type LoadedAdapter](<#LoadedAdapter>)
+- [type MaskDecision](<#MaskDecision>)
+- [type MaskingPolicyConfig](<#MaskingPolicyConfig>)
+  - [func \(c \*MaskingPolicyConfig\) Decide\(tokensRemoved, suffixTokens, remainingCalls int\) MaskDecision](<#MaskingPolicyConfig.Decide>)
 - [type MetricsRecorder](<#MetricsRecorder>)
 - [type ModelAliasEntry](<#ModelAliasEntry>)
 - [type ModelCatalogEntry](<#ModelCatalogEntry>)
@@ -549,6 +586,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(s \*ModelStore\) List\(\) \[\]ModelRecord](<#ModelStore.List>)
   - [func \(s \*ModelStore\) Pull\(ctx context.Context, repoID, quant string, progress func\(done, total int64\)\) \(\*ModelRecord, error\)](<#ModelStore.Pull>)
 - [type NonRetryableError](<#NonRetryableError>)
+- [type ObsDropProfile](<#ObsDropProfile>)
 - [type OrphanRuntime](<#OrphanRuntime>)
   - [func FilterLiveOwned\(cfgs \[\]\*RuntimeConfig, orphans \[\]OrphanRuntime\) \[\]OrphanRuntime](<#FilterLiveOwned>)
   - [func FindOrphanRuntimes\(cfgs \[\]\*RuntimeConfig, list RuntimeProcLister\) \(\[\]OrphanRuntime, error\)](<#FindOrphanRuntimes>)
@@ -583,6 +621,15 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(p \*ProcessLogger\) Truncate\(\)](<#ProcessLogger.Truncate>)
 - [type ProgressCallback](<#ProgressCallback>)
 - [type ProgressStage](<#ProgressStage>)
+- [type ProgressiveCompactor](<#ProgressiveCompactor>)
+  - [func NewProgressiveCompactor\(cfg ProgressiveConfig, store SegmentStore, chat Chatter, logger \*slog.Logger\) \*ProgressiveCompactor](<#NewProgressiveCompactor>)
+  - [func \(p \*ProgressiveCompactor\) Inflight\(\) bool](<#ProgressiveCompactor.Inflight>)
+  - [func \(p \*ProgressiveCompactor\) SetBlockSink\(sink func\(BlockPersist\) error\)](<#ProgressiveCompactor.SetBlockSink>)
+  - [func \(p \*ProgressiveCompactor\) SetRewindSink\(sink func\(sessionID string, prefix \[\]ChatMessage\)\)](<#ProgressiveCompactor.SetRewindSink>)
+  - [func \(p \*ProgressiveCompactor\) StartSegment\(snap SegmentSnapshot\)](<#ProgressiveCompactor.StartSegment>)
+  - [func \(p \*ProgressiveCompactor\) TryCollect\(\) \*ReadyBlock](<#ProgressiveCompactor.TryCollect>)
+- [type ProgressiveConfig](<#ProgressiveConfig>)
+  - [func DefaultProgressiveConfig\(\) ProgressiveConfig](<#DefaultProgressiveConfig>)
 - [type PromptCacheConfig](<#PromptCacheConfig>)
   - [func \(p \*PromptCacheConfig\) IsEnabled\(\) bool](<#PromptCacheConfig.IsEnabled>)
 - [type ProviderConfig](<#ProviderConfig>)
@@ -631,6 +678,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(pm \*ProviderManager\) ProviderCount\(\) int](<#ProviderManager.ProviderCount>)
   - [func \(pm \*ProviderManager\) RemoveProvider\(providerID string\) error](<#ProviderManager.RemoveProvider>)
   - [func \(pm \*ProviderManager\) ResetProviderHealth\(providerID string\) error](<#ProviderManager.ResetProviderHealth>)
+  - [func \(pm \*ProviderManager\) SetAKVConfig\(cfg AKVConfig\)](<#ProviderManager.SetAKVConfig>)
   - [func \(pm \*ProviderManager\) SetCostOptimized\(enabled bool\)](<#ProviderManager.SetCostOptimized>)
   - [func \(pm \*ProviderManager\) SetFailurePolicyConfig\(cfg \*FailurePolicyConfig\)](<#ProviderManager.SetFailurePolicyConfig>)
   - [func \(pm \*ProviderManager\) SetLLMCallObserver\(fn func\(appmetrics.LLMCallRecord\)\)](<#ProviderManager.SetLLMCallObserver>)
@@ -685,6 +733,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(e \*RateLimitError\) UserMessage\(\) string](<#RateLimitError.UserMessage>)
 - [type RawToolCall](<#RawToolCall>)
   - [func \(rtc \*RawToolCall\) ToToolCall\(\) ToolCall](<#RawToolCall.ToToolCall>)
+- [type ReadyBlock](<#ReadyBlock>)
 - [type ReasoningConfig](<#ReasoningConfig>)
   - [func ResolveReasoning\(perRequest, agentSpec, modelDefault \*ReasoningConfig\) \*ReasoningConfig](<#ResolveReasoning>)
   - [func \(r \*ReasoningConfig\) IsZero\(\) bool](<#ReasoningConfig.IsZero>)
@@ -778,6 +827,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func NewRuntimeManager\(logger \*slog.Logger\) \*RuntimeManager](<#NewRuntimeManager>)
   - [func \(m \*RuntimeManager\) EndpointBaseURL\(providerID string\) \(string, bool\)](<#RuntimeManager.EndpointBaseURL>)
   - [func \(m \*RuntimeManager\) EndpointBaseURLForEndpoint\(endpointKey string\) \(string, bool\)](<#RuntimeManager.EndpointBaseURLForEndpoint>)
+  - [func \(m \*RuntimeManager\) EraseSlot\(ctx context.Context, endpointKey string, slotID int\) error](<#RuntimeManager.EraseSlot>)
   - [func \(m \*RuntimeManager\) GetHealthChecker\(providerID string\) \(\*HealthChecker, bool\)](<#RuntimeManager.GetHealthChecker>)
   - [func \(m \*RuntimeManager\) HangRestartCount\(endpointKey string\) uint64](<#RuntimeManager.HangRestartCount>)
   - [func \(m \*RuntimeManager\) HasSwapEndpoint\(\) bool](<#RuntimeManager.HasSwapEndpoint>)
@@ -793,10 +843,14 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(m \*RuntimeManager\) RegisterLocalModel\(rec ModelRecord\) error](<#RuntimeManager.RegisterLocalModel>)
   - [func \(m \*RuntimeManager\) RegisterSwapEndpoint\(endpointKey string\)](<#RuntimeManager.RegisterSwapEndpoint>)
   - [func \(m \*RuntimeManager\) RestartProvider\(ctx context.Context, providerID string\) error](<#RuntimeManager.RestartProvider>)
+  - [func \(m \*RuntimeManager\) RewindAndWarm\(ctx context.Context, endpointKey string, messages \[\]ChatMessage\) error](<#RuntimeManager.RewindAndWarm>)
   - [func \(m \*RuntimeManager\) SetHealthEventPublisher\(fn func\(topic string, payload map\[string\]any\)\)](<#RuntimeManager.SetHealthEventPublisher>)
+  - [func \(m \*RuntimeManager\) SetKVRewindConfig\(cfg \*KVRewindConfig\)](<#RuntimeManager.SetKVRewindConfig>)
   - [func \(m \*RuntimeManager\) SetMetricsRecorder\(rec MetricsRecorder\)](<#RuntimeManager.SetMetricsRecorder>)
   - [func \(m \*RuntimeManager\) SetModelsInUse\(set map\[string\]struct\{\}\)](<#RuntimeManager.SetModelsInUse>)
+  - [func \(m \*RuntimeManager\) SetOnRewind\(fn func\(endpointKey string, err error\)\)](<#RuntimeManager.SetOnRewind>)
   - [func \(m \*RuntimeManager\) SetSwapModelNames\(endpointKey string, names map\[string\]string\)](<#RuntimeManager.SetSwapModelNames>)
+  - [func \(m \*RuntimeManager\) SlotInfo\(ctx context.Context, endpointKey string\) \(\[\]SlotState, error\)](<#RuntimeManager.SlotInfo>)
   - [func \(m \*RuntimeManager\) StartAll\(ctx context.Context\) error](<#RuntimeManager.StartAll>)
   - [func \(m \*RuntimeManager\) StartProvider\(ctx context.Context, providerID string\) error](<#RuntimeManager.StartProvider>)
   - [func \(m \*RuntimeManager\) Status\(\) \[\]RuntimeStatus](<#RuntimeManager.Status>)
@@ -826,6 +880,9 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(rt RuntimeType\) IsValid\(\) bool](<#RuntimeType.IsValid>)
   - [func \(rt RuntimeType\) String\(\) string](<#RuntimeType.String>)
 - [type SecretScanner](<#SecretScanner>)
+- [type SegmentMessage](<#SegmentMessage>)
+- [type SegmentSnapshot](<#SegmentSnapshot>)
+- [type SegmentStore](<#SegmentStore>)
 - [type SemanticCache](<#SemanticCache>)
   - [func NewSemanticCache\(embedder Embedder, cfg SemanticCacheConfig\) \*SemanticCache](<#NewSemanticCache>)
   - [func \(s \*SemanticCache\) Enabled\(\) bool](<#SemanticCache.Enabled>)
@@ -837,6 +894,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
 - [type ShadowDecision](<#ShadowDecision>)
 - [type ShadowRequest](<#ShadowRequest>)
 - [type SkillRequirements](<#SkillRequirements>)
+- [type SlotState](<#SlotState>)
 - [type SpawnRecord](<#SpawnRecord>)
   - [func CollectScratchRigSpawnRecords\(dirs \[\]string\) \(\[\]SpawnRecord, error\)](<#CollectScratchRigSpawnRecords>)
   - [func PruneStaleOperatorRecords\(records \[\]SpawnRecord\) \[\]SpawnRecord](<#PruneStaleOperatorRecords>)
@@ -845,6 +903,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
 - [type SpillRetentionOptions](<#SpillRetentionOptions>)
 - [type SpillService](<#SpillService>)
   - [func NewSpillService\(meeptHome string\) \*SpillService](<#NewSpillService>)
+  - [func \(s \*SpillService\) ReadSpilled\(ctx context.Context, sessionID, ref string\) \(string, error\)](<#SpillService.ReadSpilled>)
   - [func \(s \*SpillService\) Spill\(ctx context.Context, sessionID, content string\) \(string, error\)](<#SpillService.Spill>)
   - [func \(s \*SpillService\) WriteToolSpill\(sessionID string, data \[\]byte\) \(string, error\)](<#SpillService.WriteToolSpill>)
 - [type StaleRecordReap](<#StaleRecordReap>)
@@ -922,6 +981,14 @@ Everything here stays best\-effort exactly like the direct path: no error from t
 
 
 ## Constants
+
+<a name="DefaultAKVK"></a>DefaultAKVK / DefaultAKVRepositionStart / DefaultAKVRepositionEvery are the AKV README canonical policy defaults, mirrored from config.LLMAKVConfig defaults.
+
+	const (
+	    DefaultAKVK               = 12
+	    DefaultAKVRepositionStart = 4
+	    DefaultAKVRepositionEvery = 2
+	)
 
 <a name="AliasReasonOK"></a>Alias reason classes returned by AuditAliasReachability.
 
@@ -2434,6 +2501,18 @@ WrapToolOutputMarkers fences a raw tool output in untrusted\-content markers for
 
 WriteSpawnRecord atomically writes rec beside its PID file \(temp file \+ rename, mode 0o600\), creating the directory when needed. The write is atomic so a concurrent reader never observes a torn record, mirroring the PID\-file writer in runtime\_process.go.
 
+<a name="AKVConfig"></a>
+## type AKVConfig
+
+AKVConfig is the llm\-side mirror of \[llm.akv\] \(internal/llm cannot import internal/config — cycle via tools/mcp\). Zero value = disabled.
+
+	type AKVConfig struct {
+	    Enabled         bool
+	    K               int
+	    RepositionStart int
+	    RepositionEvery int
+	}
+
 <a name="APIError"></a>
 ## type APIError
 
@@ -2941,6 +3020,18 @@ NextAttempt returns the earliest time the next attempt may run:
 	func (p BackoffPlan) ShouldGiveUp(now time.Time) bool
 
 ShouldGiveUp answers the SCHEDULE question only: has now reached GiveUpAt? \(D8 cap.\) The decision to surface a user\-facing error belongs to callers — leaf 03's short loops and tree 03's parking layer.
+
+<a name="BlockPersist"></a>
+## type BlockPersist
+
+BlockPersist is one completed block handed to the persistence sink \(context\-engineering 04\-04\): the session to key the store row with, the bare summary text to persist as the compaction summary, and the closed message\-ID range the block summarizes \(the ReparentAfterCompaction afterID/newer\-message bounds on the daemon side\).
+
+	type BlockPersist struct {
+	    SessionID string
+	    BlockText string
+	    FromMsgID int64
+	    ToMsgID   int64
+	}
 
 <a name="Budget"></a>
 ## type Budget
@@ -3549,6 +3640,15 @@ ChatOption is a functional option for configuring a chat request.
 
 DisableThinking returns a ChatOption that explicitly disables reasoning/thinking for the request. It is the shared seam for small, fixed\-prompt machine\-parsed calls \(intent classification, session/task summarization\): a thinking model would otherwise burn the output budget on chain\-of\-thought and leak reasoning into the parsed result. The config is translated per\-vendor by applyOpenAICompatReasoning / applyAnthropicReasoning \(e.g. chat\_template\_kwargs.enable\_thinking=false for llama.cpp\-style servers\). The wire field remains subject to capability gating \(shouldSendReasoning\), so pair with output\-side stripping \(stripThinking\) for defense in depth.
 
+<a name="WithAKV"></a>
+### func WithAKV
+
+	func WithAKV(cfg AKVConfig) ChatOption
+
+SetAKVConfig injects the resolved \[llm.akv\] config onto the client \(client\-level setter per the SetSessionAffinityConfig exemplar\). Nil\-receiver safe; zero value = disabled. WithAKV stamps the per\-call AKV config \(contract C10's option shape\). Production wiring uses SetAKVConfig \(client\-level, per the SetSessionAffinityConfig exemplar\); the option serves per\-call overrides. The e2e gate pins this exact signature \(context\-engineering akv\_test.go\), hence the U1000 suppression \- the function IS referenced, from a build\-tagged gate file staticcheck's default analysis does not load.
+
+nolint:U1000 // contract shape pinned by the e2e gate \(build\-tagged\)
+
 <a name="WithAdapter"></a>
 ### func WithAdapter
 
@@ -3587,6 +3687,13 @@ WithDifficulty carries a caller\-derived routing difficulty \(1\-5, leaf 07 / Co
 	func WithFrequencyPenalty(p float64) ChatOption
 
 WithFrequencyPenalty sets the frequency penalty for the chat request.
+
+<a name="WithFrozenPrompt"></a>
+### func WithFrozenPrompt
+
+	func WithFrozenPrompt(enabled bool) ChatOption
+
+WithFrozenPrompt marks the request's message list as a FROZEN snapshot: the context firewall must not reduce, rewrite, or chunk it. The only transform that still applies is the window\-independent oversized\-system bound \(safety\) inside processMessages. Default is false — callers that do not opt in are byte\-identical to the unfrozen pipeline.
 
 <a name="WithGrammar"></a>
 ### func WithGrammar
@@ -3745,7 +3852,16 @@ ChatResponse represents the raw response from the chat completions endpoint.
 	        TotalTokens         int `json:"total_tokens"`
 	        PromptTokensDetails struct {
 	            CachedTokens int `json:"cached_tokens"`
+	            // AKV echoes (branch 06 leaf 03, C10): absent on non-AKV
+	            // servers, decode to 0 with no error.
+	            DropSkippedTokens int `json:"drop_skipped_tokens"`
+	            ReposTokens       int `json:"repos_tokens"`
 	        }   `json:"prompt_tokens_details"`
+	        // CacheCreationTokens is the prompt-cache WRITE count (Anthropic
+	        // semantic; AKV/ObsDrop echo it flat). Zero = not reported. C1 gap
+	        // closure (branch 01): the llm_calls column previously had zero
+	        // OpenAI-path writers.
+	        CacheCreationTokens int `json:"cache_creation_tokens"`
 	        // CompletionTokensDetails carries OpenAI o-series reasoning output
 	        // counts. Absent from most providers' payloads; decodes to 0 there
 	        // ("not reported").
@@ -3879,6 +3995,13 @@ DrainUsageStores waits for in\-flight recordUsageStore goroutines to finish thei
 	func (c *Client) Reconfigure(cfg *ModelConfig)
 
 Reconfigure swaps the client's underlying ModelConfig under configMu so subsequent Chat calls target the new endpoint/model. Used by alias failover \(leaf 03 of classifier\-reliability\): the classifier and intent analyzer keep a single \*llm.Client and rotate its config when the active candidate fails. Safe for concurrent readers: Chat snapshots cfg under c.configMu.RLock, and all other reads go through the same lock.
+
+<a name="Client.SetAKVConfig"></a>
+### func \(\*Client\) SetAKVConfig
+
+	func (c *Client) SetAKVConfig(cfg AKVConfig)
+
+
 
 <a name="Client.SetFailurePolicyConfig"></a>
 ### func \(\*Client\) SetFailurePolicyConfig
@@ -4613,6 +4736,13 @@ ChatWithProgress sends a request with progress reporting through context filteri
 
 CompactForOverflow applies AGGRESSIVE context reduction after a provider rejected the request for exceeding the model's context window \(F\-A1\). It is deliberately LLM\-free: the overflowing model may be unable to serve ANY request reliably right now, so the restart\-summary path is not used — reduction is purely structural: the wired compactor \(if any\), then dropOldContext \(system prompt \+ tool\-paired recent tail\). Returns the reduced messages and whether anything was actually trimmed; false means the context is already minimal and a retry cannot help.
 
+<a name="ContextFirewall.CompactorForProgressive"></a>
+### func \(\*ContextFirewall\) CompactorForProgressive
+
+	func (f *ContextFirewall) CompactorForProgressive() *ContextCompactor
+
+CompactorForProgressive returns the firewall's existing compactor for the progressive lane's tau\_hard synchronous fallback \(context\- engineering 04\-03 T3\): the loop reuses the SAME Compact \(and its findCutPoint result shape\) the overflow strategies call, never a second compactor. Nil when the firewall carries none. Snapshot under the compactorMu read lock like every other reader site.
+
 <a name="ContextFirewall.Compress"></a>
 ### func \(\*ContextFirewall\) Compress
 
@@ -4661,6 +4791,13 @@ Inner returns the wrapped chatter \(the client or manager the firewall forwards 
 	func (f *ContextFirewall) SetCompactor(compactor *ContextCompactor, triggerRatio ...float64)
 
 SetCompactor sets the ContextCompactor for smart summarization. The write to f.compactor / f.compactorTriggerRatio happens under the compactorMu write lock; the propagation to f.compressor \(which has its own internal mutex\) is performed outside the lock to avoid lock\-ordering issues.
+
+<a name="ContextFirewall.SetProgressiveActive"></a>
+### func \(\*ContextFirewall\) SetProgressiveActive
+
+	func (f *ContextFirewall) SetProgressiveActive(active bool)
+
+SetProgressiveActive demotes the utilization\-driven inline Compact trigger in processMessages \(context\-engineering 04\-03 T4\). Called by the loop wiring when compaction.progressive.enabled arms the progressive lane: the firewall keeps Compact reachable ONLY via the overflow strategies \(CompactForOverflow / summarizeAndRestart / drop\) and the explicit API — never on the hot path \(the lane owns the tau\-threshold decision\). Flag\-off: the setter is never called and the legacy trigger is byte\-identical. Nil\-guarded per the Set\* convention.
 
 <a name="ContextFirewall.Stats"></a>
 ### func \(\*ContextFirewall\) Stats
@@ -5519,6 +5656,16 @@ InspectResult holds the details of a single inspected cache entry.
 	    Source     string // "l1", "l2", or "l1+l2"
 	}
 
+<a name="KVRewindConfig"></a>
+## type KVRewindConfig
+
+KVRewindConfig is the llm\-side mirror of \[llm.kv\_rewind\] \(internal/llm cannot import internal/config — cycle via tools/mcp; same split as RuntimeConfig/FailurePolicyConfig\). VerifyVia names the verification telemetry \("ttft" today: the e2e gate asserts via metrics.db AvgTTFTMs deltas; RewindAndWarm itself never computes metrics\).
+
+	type KVRewindConfig struct {
+	    Enabled   bool
+	    VerifyVia string
+	}
+
 <a name="L1Cache"></a>
 ## type L1Cache
 
@@ -5879,6 +6026,64 @@ LoadedAdapter represents a LoRA adapter bound to the runtime apply path. Ready i
 	    Ready   bool   // true only when Model is a loaded AppliedLoRA
 	}
 
+<a name="MaskDecision"></a>
+## type MaskDecision
+
+MaskDecision is the consumer\-visible answer of Decide. Reason strings are frozen \(logs/metrics key on them\): "break\_even\_ok", "break\_even\_fail", "floor", "disabled". "cadence" is emitted by WIRING \(leaf 03\-02\), never by Decide — cadence is a scheduling answer, not an economics answer.
+
+	type MaskDecision struct {
+	    ShouldMask bool
+	    Reason     string // "break_even_ok" | "break_even_fail" | "floor" | "disabled"
+	}
+
+<a name="MaskingPolicyConfig"></a>
+## type MaskingPolicyConfig
+
+MaskingPolicyConfig is contract C4 \(plan 20261202\-context\-engineering, master.md "Break\-even masking policy"\): the pure economics half of digest masking. It carries no behavior of its own beyond Decide.
+
+Defaults do NOT live here — the zero\-value config is inert\-by\-value and Decide reads whatever the struct carries. The CONFIG LAYER \(leaf 03\-02 wiring\) applies the defaults when mapping from internal/config:
+
+	KeepRecent            8      (K — how many recent turns stay unmasked)
+	CadenceMultiplier     2      (K' = multiplier*K — mask at t mod K' == 0)
+	CachePriceRatio       0.1    (c — cached-input price as a fraction of full)
+	BreakEven             true
+	MinSavingsFloorTokens 20000  (existing minSavings, context_compactor.go:817)
+	
+
+	type MaskingPolicyConfig struct {
+	    Enabled               bool
+	    KeepRecent            int     // K, default 8
+	    CadenceMultiplier     int     // K' = multiplier*K, default 2 (mask at t mod K' == 0)
+	    CachePriceRatio       float64 // c, default 0.1
+	    BreakEven             bool    // default true
+	    MinSavingsFloorTokens int     // default 20000
+	}
+
+<a name="MaskingPolicyConfig.Decide"></a>
+### func \(\*MaskingPolicyConfig\) Decide
+
+	func (c *MaskingPolicyConfig) Decide(tokensRemoved, suffixTokens, remainingCalls int) MaskDecision
+
+Decide answers the ECONOMICS of masking the next candidate block. It is a pure function: no I/O, no clock, no randomness, no map iteration, and it returns a small struct by value \(allocation\-free\). Cadence gating \(t mod K' == 0\) is applied by the caller, not here.
+
+Inputs: tokensRemoved is B \(the tokens the mask would drop\), suffixTokens is S \(tokens after the first masked message — the cache prefix the mask would invalidate\), remainingCalls is R \(calls left in the budget window\).
+
+Rule \(Context\-Has\-a\-Price Eq. 2\): mask iff
+
+	R*c*B > (1-c)*S   AND   B >= MinSavingsFloorTokens
+	
+
+The left side is the cached re\-read cost paid R more times when masking shifts B tokens behind the suffix; the right side is the one\-time cost of re\-processing the invalidated suffix S at full price. Comparison carries a 1e\-9 epsilon; equality \(and near\-equality within epsilon\) is a FAIL — the mask must strictly beat the status quo.
+
+Decision order \(frozen, mirrors the frozen Reason set\):
+
+1. \!Enabled \-\> \{"false", "disabled"\}
+2. B \< MinSavingsFloor \-\> \{"false", "floor"\} \(savings too small to matter\)
+3. BreakEven && \!\(rule\) \-\> \{"false", "break\_even\_fail"\}
+4. otherwise \-\> \{"true", "break\_even\_ok"\} \(BreakEven=false skips step 3; the mask still needs the floor.\)
+
+OPERATING\-POINT NOTE \(by design, pinned in TestMaskingPolicyDecide\): masked tokens B are always a SUBSET of the suffix S \(masked blocks are OLDER than the cut\), so B \<= S always. At the default c=0.1 with R\<=9 the rule R\*c\*B \> \(1\-c\)\*S can NEVER hold \(it needs B \> 2.25\*S, and at R=1 it needs B \> 32.3\*S — impossible\). Break\-even masking therefore fires only on expensive\-cache or long\-remaining endpoints \(c \>= 0.2 with R \>= 8\) or when BreakEven=false. Scenarios that assert a mask event must override cache\_price\_ratio or set break\_even=false in the scenario row.
+
 <a name="MetricsRecorder"></a>
 ## type MetricsRecorder
 
@@ -6014,6 +6219,10 @@ ModelConfig holds configuration for a specific LLM model endpoint.
 	    // Timeout is the per-request timeout in seconds.
 	    // When 0, the default timeout (120s) is used.
 	    Timeout time.Duration
+	    // ObsDrop carries the resolved ObsDrop profile (branch 06 leaf 02).
+	    // Nil = no profile (flag-off). Enabled models document the server-side
+	    // plugin contract; K flows nowhere at runtime.
+	    ObsDrop *ObsDropProfile
 	    // MaxConcurrency is the maximum number of concurrent requests allowed
 	    // to this model/provider. When 0, no limit is enforced (unlimited).
 	    // Use this to prevent overwhelming rate-limited APIs or local LLMs.
@@ -6047,6 +6256,12 @@ ModelConfig holds configuration for a specific LLM model endpoint.
 	    // the alias-level flag; the alias's Timeout field alone cannot carry
 	    // the distinction because NewResolver substitutes the 30s default.
 	    ConfiguredTimeout bool
+	    // CachePriceRatio is the per-model cached-input price as a fraction
+	    // of full input price (contract C4, leaf 03-02 break-even masking),
+	    // mapped from models.json5 `cache_price_ratio` (ModelDef). Zero
+	    // means NO override: the loop's masking resolution falls back to the
+	    // global [agent.prompt_masking] cache_price_ratio. Values > 0 win.
+	    CachePriceRatio float64
 	    // DefaultReasoning is the model-level default reasoning effort/budget
 	    // configuration. When non-nil, it is used if no per-request or agent-level
 	    // reasoning override is present.
@@ -6192,6 +6407,12 @@ ModelDef represents a model definition in the config.
 	    // no provider-level option: the value maps straight through from
 	    // ModelDef.
 	    ToolExposure string `json:"tool_exposure,omitempty"`
+	    // CachePriceRatio is the per-model cached-input price as a fraction
+	    // of full input price (contract C4, leaf 03-02 break-even masking).
+	    // Optional: 0 (the zero value) means NO override — the loop then
+	    // uses the global [agent.prompt_masking] cache_price_ratio (default
+	    // 0.1). Values > 0 win over the global config at loop resolution.
+	    CachePriceRatio float64 `json:"cache_price_ratio,omitempty"`
 	    // DataPosture is the per-model data-posture label (Contract C4,
 	    // sovereign-router-parity leaf 05): "private" (no-training, cleared
 	    // for sensitive turns), "public_only" (provider may train — sensitive
@@ -6227,6 +6448,19 @@ ModelDef represents a model definition in the config.
 	    // model. Empty inherits the provider setting. See
 	    // ProviderOptionsConfig.ToolChoice.
 	    ToolChoice string `json:"tool_choice,omitempty"`
+	    // ObsDrop declares the ObsDrop vLLM plugin contract for this model
+	    // (context-engineering branch 06 leaf 02, M6). CONTRACT/DOCS ONLY:
+	    // the profile declares the SERVER-side plugin the OPERATOR runs
+	    // (vLLM 0.27.1 + the ObsDrop plugin, OBS_K window,
+	    // --disable-cascade-attn) — meept never installs server software and
+	    // never interacts with the plugin over the wire. The K value flows
+	    // NOWHERE: the server owns the window; it exists so meept can compute
+	    // consistent observation counts for FUTURE marker alignment. Tool
+	    // results already carry stable role:"tool" message-level delimiters
+	    // (the droppable unit), so no payload changes are needed. Nil (the
+	    // default) = zero behavior change (flag-off pin F18). Validation:
+	    // when enabled, K must be in [1,64].
+	    ObsDrop *ObsDropProfile `json:"obsdrop,omitempty"`
 	    // ExtraHeaders overrides/extends the provider-level extra HTTP headers
 	    // for this model (merged per key over the provider map). See
 	    // ProviderOptionsConfig.ExtraHeaders for the "${session_id}" sentinel.
@@ -6295,6 +6529,11 @@ ModelSlots bundles the six slot fields from ProvidersConfig / models.json5.
 	    // (refusal_model slot). Included so its local runtime pre-warms at
 	    // boot instead of being found dead on first fallback.
 	    RefusalModel string
+	    // SupervisorModel is the global default refusal-supervisor judge
+	    // (supervisor_model slot, refusal-supervisor branch 05). Included
+	    // for the same boot pre-warm parity: a local judge found dead on
+	    // the first flagged reply defeats the lane.
+	    SupervisorModel string
 	    // DecisionModel is the dedicated decision model slot (decision-model
 	    // tree leaf 04 inuse follow-up). Included so its local runtime
 	    // pre-warms at boot instead of failing on first decision question.
@@ -6353,6 +6592,16 @@ NonRetryableError marks errors that should not be retried. Budget exhaustion \(B
 	type NonRetryableError interface {
 	    NonRetryable() bool
 	    // contains filtered or unexported methods
+	}
+
+<a name="ObsDropProfile"></a>
+## type ObsDropProfile
+
+ObsDropProfile is the per\-model ObsDrop runtime profile \(branch 06 leaf 02\). See ModelDef.ObsDrop for the contract framing.
+
+	type ObsDropProfile struct {
+	    Enabled bool
+	    K       int
 	}
 
 <a name="OrphanRuntime"></a>
@@ -6688,6 +6937,90 @@ ProgressStage represents the current stage of an LLM request.
 	    // ProgressStageDone is when the request is complete.
 	    ProgressStageDone
 	)
+
+<a name="ProgressiveCompactor"></a>
+## type ProgressiveCompactor
+
+ProgressiveCompactor runs at most MaxInflight \(C6: 1\) background summarize jobs. StartSegment replace\-discards: a new snapshot while a job is in flight marks that job's result stale BEFORE it lands, then starts fresh from the newest range.
+
+	type ProgressiveCompactor struct {
+	    // contains filtered or unexported fields
+	}
+
+<a name="NewProgressiveCompactor"></a>
+### func NewProgressiveCompactor
+
+	func NewProgressiveCompactor(cfg ProgressiveConfig, store SegmentStore, chat Chatter, logger *slog.Logger) *ProgressiveCompactor
+
+NewProgressiveCompactor builds the lane. Nil store, nil chatter, or a disabled config returns nil — nothing to run \(typed\-nil rule: callers check the returned pointer, never an interface box\).
+
+<a name="ProgressiveCompactor.Inflight"></a>
+### func \(\*ProgressiveCompactor\) Inflight
+
+	func (p *ProgressiveCompactor) Inflight() bool
+
+Inflight reports whether a background job is currently running \(diagnostic surface for the loop's tau thresholds\).
+
+<a name="ProgressiveCompactor.SetBlockSink"></a>
+### func \(\*ProgressiveCompactor\) SetBlockSink
+
+	func (p *ProgressiveCompactor) SetBlockSink(sink func(BlockPersist) error)
+
+SetBlockSink wires the persistence sink \(context\-engineering 04\-04\): the daemon installs a closure that inserts the block as a compaction store row \(session.Store.InsertCompaction \+ ReparentAfterCompaction\). Nil\-safe: SetBlockSink\(nil\) clears the sink and a nil sink means in\-memory only — run\(\) logs the drop and keeps going, never an error to the background lane. The sink is invoked on the compactor's background goroutine AFTER the generation check, so a stale \(replace\-discarded\) result is never persisted.
+
+<a name="ProgressiveCompactor.SetRewindSink"></a>
+### func \(\*ProgressiveCompactor\) SetRewindSink
+
+	func (p *ProgressiveCompactor) SetRewindSink(sink func(sessionID string, prefix []ChatMessage))
+
+SetRewindSink wires the KV\-rewind sink \(context\-engineering 06\-01, C9\): the daemon installs a closure that erases the session's llama\-tier slot and rewarms the published prefix. The sink receives the SESSION id and the summarized PREFIX \(the compaction summary text wrapped as one system\-role message — the new cache root after the block lands\). Nil\-safe \(SetRewindSink\(nil\) disables\); invoked OUTSIDE the compactor lock; a rewind is best\-effort and never fails the publish path. The daemon wires this only when \[llm.kv\_rewind\].enabled, so the default is zero behavior.
+
+<a name="ProgressiveCompactor.StartSegment"></a>
+### func \(\*ProgressiveCompactor\) StartSegment
+
+	func (p *ProgressiveCompactor) StartSegment(snap SegmentSnapshot)
+
+StartSegment queues a snapshot for background summarization. Returns immediately \(non\-blocking\); the goroutine owns the job. A snapshot with an empty/invalid range is logged and ignored. When a job is already in flight this STILL records the newer generation — the in\-flight job's result replace\-discards when it lands and a fresh job starts from this snapshot.
+
+<a name="ProgressiveCompactor.TryCollect"></a>
+### func \(\*ProgressiveCompactor\) TryCollect
+
+	func (p *ProgressiveCompactor) TryCollect() *ReadyBlock
+
+TryCollect returns the READY block \(text \+ range\) if one completed since the last collect, nil otherwise. NON\-BLOCKING by contract \(F10\): the apply happens between iterations, never inside an LLM call. Delivered exactly once; a superseded result never surfaces \(replace\-discard\).
+
+<a name="ProgressiveConfig"></a>
+## type ProgressiveConfig
+
+ProgressiveConfig is the \[compaction.progressive\] config surface \(C6\). Zero\-value parity: the shipped defaults live in DefaultProgressiveConfig; the flag is OFF by default and the daemon wires nothing when off.
+
+	type ProgressiveConfig struct {
+	    // Enabled opts the progressive background lane in. Default false.
+	    Enabled bool
+	    // TauSoft is the context-usage fraction above which the lane may
+	    // launch a background segment (soft threshold — no urgency).
+	    TauSoft float64
+	    // TauHard is the fraction at which the loop falls back to the
+	    // SYNCHRONOUS full compaction when no READY block exists (F11a).
+	    TauHard float64
+	    // SummaryCapTokens caps the summary size the lane accepts.
+	    SummaryCapTokens int
+	    // TailBudgetTokens is the token budget reserved for the windowed tail.
+	    TailBudgetTokens int
+	    // PrefixSoftCapTokens is the accumulated-prefix soft cap at which the
+	    // lane stops launching segments and rolls the epoch (F11b).
+	    PrefixSoftCapTokens int
+	    // MaxInflight is the maximum concurrent background jobs (C6 default 1;
+	    // replace-discard keeps it at one effective job).
+	    MaxInflight int
+	}
+
+<a name="DefaultProgressiveConfig"></a>
+### func DefaultProgressiveConfig
+
+	func DefaultProgressiveConfig() ProgressiveConfig
+
+DefaultProgressiveConfig returns the C6 shipped defaults \(the APEC best config; mirrored in internal/config/schema.go's \[compaction.progressive\] defaults\).
 
 <a name="PromptCacheConfig"></a>
 ## type PromptCacheConfig
@@ -7077,6 +7410,13 @@ RemoveProvider removes a provider.
 	func (pm *ProviderManager) ResetProviderHealth(providerID string) error
 
 ResetProviderHealth resets health metrics for a provider.
+
+<a name="ProviderManager.SetAKVConfig"></a>
+### func \(\*ProviderManager\) SetAKVConfig
+
+	func (pm *ProviderManager) SetAKVConfig(cfg AKVConfig)
+
+SetAKVConfig propagates the resolved \[llm.akv\] config onto every OpenAI\-compatible Client chatter this manager owns \(existing and future\), mirroring SetSessionAffinityConfig. Nil\-receiver safe; zero value = disabled \(fields never constructed\).
 
 <a name="ProviderManager.SetCostOptimized"></a>
 ### func \(\*ProviderManager\) SetCostOptimized
@@ -7638,6 +7978,17 @@ RawToolCall represents the raw tool call from the API.
 	func (rtc *RawToolCall) ToToolCall() ToolCall
 
 ToToolCall converts a RawToolCall to a ToolCall.
+
+<a name="ReadyBlock"></a>
+## type ReadyBlock
+
+ReadyBlock is a completed background summary: the READY block text plus the message\-ID range it summarizes. TryCollect returns it once; a superseded \(replace\-discarded\) result is dropped, never delivered.
+
+	type ReadyBlock struct {
+	    Snapshot     SegmentSnapshot
+	    Summary      string
+	    SummarizedAt time.Time
+	}
 
 <a name="ReasoningConfig"></a>
 ## type ReasoningConfig
@@ -8571,6 +8922,13 @@ EndpointBaseURL returns the resolved base URL for a provider's runtime endpoint 
 
 EndpointBaseURLForEndpoint resolves an ENDPOINT key \(not a provider id\) to its registered base URL. The status/running path keys on endpoints while EndpointBaseURL keys on providers.
 
+<a name="RuntimeManager.EraseSlot"></a>
+### func \(\*RuntimeManager\) EraseSlot
+
+	func (m *RuntimeManager) EraseSlot(ctx context.Context, endpointKey string, slotID int) error
+
+EraseSlot POSTs /slots/\<id\>?action=erase \(route at the server ROOT, parameterized slot id — the legacy teardown route constant is untouched\). Errors are wrapped %w; ctx is honored.
+
 <a name="RuntimeManager.GetHealthChecker"></a>
 ### func \(\*RuntimeManager\) GetHealthChecker
 
@@ -8678,12 +9036,28 @@ RegisterSwapEndpoint marks endpointKey as the llama\-swap proxy endpoint. Idempo
 
 RestartProvider restarts a specific provider's runtime.
 
+<a name="RuntimeManager.RewindAndWarm"></a>
+### func \(\*RuntimeManager\) RewindAndWarm
+
+	func (m *RuntimeManager) RewindAndWarm(ctx context.Context, endpointKey string, messages []ChatMessage) error
+
+RewindAndWarm erases the endpoint's idle slot then warms the NEW prefix through the warm lane. Disabled config =\> no\-op returning nil with ZERO HTTP traffic \(pinned\). Best\-effort by contract: a rewind failure never fails the publish path — every error is logged and reported through OnRewind \(which fires on error paths too\), and nil is returned.
+
+Idle\-slot heuristic as landed: lowest slot id among slots with is\_processing == false; when EVERY slot is processing, falls back to the lowest id overall \(the erase will queue behind the in\-flight decode on the server rather than skipping the rewind\).
+
 <a name="RuntimeManager.SetHealthEventPublisher"></a>
 ### func \(\*RuntimeManager\) SetHealthEventPublisher
 
 	func (m *RuntimeManager) SetHealthEventPublisher(fn func(topic string, payload map[string]any))
 
 SetHealthEventPublisher wires the optional bus seam for Contract\-2 runtime.health events \(llama\-hang\-watchdog tree\). The daemon passes a closure around its raw bus Publish; the manager itself stays bus\-free. Nil\-safe: publishing stays disabled until a non\-nil publisher is set, and every publish site no\-ops while it is nil.
+
+<a name="RuntimeManager.SetKVRewindConfig"></a>
+### func \(\*RuntimeManager\) SetKVRewindConfig
+
+	func (m *RuntimeManager) SetKVRewindConfig(cfg *KVRewindConfig)
+
+SetKVRewindConfig injects the resolved \[llm.kv\_rewind\] config. Nil\-guarded; a nil cfg disables rewind entirely \(zero\-value default posture\).
 
 <a name="RuntimeManager.SetMetricsRecorder"></a>
 ### func \(\*RuntimeManager\) SetMetricsRecorder
@@ -8699,12 +9073,26 @@ SetMetricsRecorder sets the metrics recorder for runtime events.
 
 SetModelsInUse sets the in\-use set used by StartAll to gate spawning.
 
+<a name="RuntimeManager.SetOnRewind"></a>
+### func \(\*RuntimeManager\) SetOnRewind
+
+	func (m *RuntimeManager) SetOnRewind(fn func(endpointKey string, err error))
+
+SetOnRewind installs the optional rewind callback. Nil\-guarded. It fires on SUCCESS \(err == nil\) AND on every error path, so daemon\-side logging and TTFT verification see both edges. The callback is read under m.mu and invoked OUTSIDE it \(no\-I/O\-under\-mutex rule\).
+
 <a name="RuntimeManager.SetSwapModelNames"></a>
 ### func \(\*RuntimeManager\) SetSwapModelNames
 
 	func (m *RuntimeManager) SetSwapModelNames(endpointKey string, names map[string]string)
 
 SetSwapModelNames records the endpoint's wire\-model\-NAME → llama\-swap\-KEY identity map \(from the generator's ModelNames\). The dispatch feed carries the NAME; the idle driver unloads the KEY. Idempotent per endpoint.
+
+<a name="RuntimeManager.SlotInfo"></a>
+### func \(\*RuntimeManager\) SlotInfo
+
+	func (m *RuntimeManager) SlotInfo(ctx context.Context, endpointKey string) ([]SlotState, error)
+
+SlotInfo GETs the endpoint's /slots listing. Tolerant parse: absent id / is\_processing / prefix\_len fields fall back to safe defaults \(array position / false / 0\). Errors are wrapped %w; ctx is honored.
 
 <a name="RuntimeManager.StartAll"></a>
 ### func \(\*RuntimeManager\) StartAll
@@ -8953,6 +9341,37 @@ SecretScanner is the narrow structural seam over internal/security.SecretScanner
 	    Scan(text string) []string
 	}
 
+<a name="SegmentMessage"></a>
+## type SegmentMessage
+
+SegmentMessage is one persisted message as the summarizer sees it. Shapes the session.Message triple the loop serializes \(role/content and the tool\-call arguments, folded into Content by the caller when present\).
+
+	type SegmentMessage struct {
+	    ID      int64
+	    Role    string
+	    Content string
+	}
+
+<a name="SegmentSnapshot"></a>
+## type SegmentSnapshot
+
+SegmentSnapshot is one queued summarize job: the closed message\-ID range to summarize. IDs are stable across concurrent appends; the store is re\-read at job time so the segment reflects exactly what landed.
+
+	type SegmentSnapshot struct {
+	    SessionID string
+	    FromMsgID int64
+	    ToMsgID   int64
+	}
+
+<a name="SegmentStore"></a>
+## type SegmentStore
+
+SegmentStore is the read surface the compactor needs from session.Store: the ID\-range read \(see session.Store.GetMessageIDRange\). Kept as a narrow interface so llm does not import session \(import\-direction rule\) and so tests can inject a fake.
+
+	type SegmentStore interface {
+	    GetMessageIDRange(sessionID string, fromID, toID int64) ([]SegmentMessage, error)
+	}
+
 <a name="SemanticCache"></a>
 ## type SemanticCache
 
@@ -9099,6 +9518,17 @@ SkillRequirements defines the capability requirements for a skill.
 	    Requires []string
 	}
 
+<a name="SlotState"></a>
+## type SlotState
+
+SlotState is one llama\-server slot from the tolerant /slots parse. All fields tolerate ABSENT server JSON: llama.cpp versions vary, so id falls back to the array position, is\_processing to false, prefix\_len to 0.
+
+	type SlotState struct {
+	    ID           int
+	    IsProcessing bool
+	    PrefixLen    int64
+	}
+
 <a name="SpawnRecord"></a>
 ## type SpawnRecord
 
@@ -9173,6 +9603,15 @@ No goroutines, no locks: every Spill call is independent file I/O.
 	func NewSpillService(meeptHome string) *SpillService
 
 NewSpillService builds a SpillService rooted at $MEEPT\_HOME/spill. meeptHome overrides the home directory resolution \(tests, rigs\); empty means the standard MEEPT\_HOME / \~/.meept resolution. Nil\-receiver\-safe.
+
+<a name="SpillService.ReadSpilled"></a>
+### func \(\*SpillService\) ReadSpilled
+
+	func (s *SpillService) ReadSpilled(ctx context.Context, sessionID, ref string) (string, error)
+
+ReadSpilled recalls the ORIGINAL spilled content named by a pointer line returned from Spill \(plan 20261202\-context\-engineering leaf 03\-03's one exported addition; production recall today is the file\_read tool, which follows the pointer path for free — ReadSpilled is the programmatic twin for tests and future recall paths\).
+
+ref may be either the full pointer line itself \("\[Output spilled to \<path\> — re\-read with the file tool if needed \(N tokens\)\]"\) or the bare absolute file path it names. A path that escapes the session's spill directory is rejected; a missing file errors \(wrapped os.ErrNotExist so callers can errors.Is\). No goroutines.
 
 <a name="SpillService.Spill"></a>
 ### func \(\*SpillService\) Spill
@@ -9768,6 +10207,12 @@ TokenUsage represents token usage counters returned by the API.
 	    CachedTokens        int `json:"cached_tokens,omitempty"`
 	    ReasoningTokens     int `json:"reasoning_tokens,omitempty"`
 	    CacheCreationTokens int `json:"cache_creation_tokens,omitempty"`
+	    // DropSkippedTokens/ReposTokens are the AKV usage echoes (branch 06
+	    // leaf 03, C10): capable servers report them in
+	    // usage.prompt_tokens_details. omitempty + absent-tolerant: non-AKV
+	    // servers omit the keys and these decode to 0 with no error.
+	    DropSkippedTokens int `json:"drop_skipped_tokens,omitempty"`
+	    ReposTokens       int `json:"repos_tokens,omitempty"`
 	}
 
 <a name="Tokenizer"></a>
