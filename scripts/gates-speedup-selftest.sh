@@ -244,7 +244,7 @@ check flake_retry_recovers "$ok" "rc=$rc out=$(printf '%s' "$out" | head -c 300)
 # [3b] Issue-#235 retry isolation: the settle delay honors the env override
 # (wall time >= settle) and the retry wave's TMPDIR is a FRESH dir that the
 # runner process actually inherits (stub prints its own TMPDIR; it must be
-# the isolated e2e-affected-retry-tmp.* dir, not the ambient one, and must
+# the isolated /tmp/meept-e2e-retry.* dir, not the ambient one, and must
 # be gone after the run — the EXIT trap reaps it).
 ambient_tmp="$(printf '%s' "${TMPDIR:-/tmp}" | sed 's:/*$::')"
 t0="$(date +%s)"
@@ -287,6 +287,60 @@ out="$(printf 'e2e/suites/smoke/suite_test.go\n' | MEEPT_E2E_GO_TEST_CMD="$WORK/
 ok=1
 [ "$rc" != "0" ] && printf '%s\n' "$out" | grep -qF "failed TWICE" || ok=0
 check double_failure_still_blocks "$ok" "rc=$rc"
+
+# [3d] Issue-#235 phase 2, PASS-1 TMPDIR isolation: EVERY PASS-1 suite
+# invocation mints its OWN fresh /tmp/meept-e2e-pass1.* dir (two suites ->
+# two distinct dirs, neither the ambient one), the runner inherits exactly
+# the dir announced for its pass, and every dir is reaped by the EXIT trap.
+# (Short /tmp path: macOS rejects unix socket binds past ~104 bytes —
+# <sandbox>/state/meept.sock must still fit.)
+# The stub prints each invocation's inherited TMPDIR to STUB_TMPFILE and
+# always exits 0 (no retry wave: this pins PASS 1 only).
+cat > "$WORK/stub-printtmp" <<'STUB'
+#!/usr/bin/env bash
+printf 'invoked pkg=%s TMPDIR=%s\n' "$*" "${TMPDIR:-/tmp}" >> "${STUB_TMPFILE:-/dev/null}"
+exit 0
+STUB
+chmod +x "$WORK/stub-printtmp"
+ambient_tmp="$(printf '%s' "${TMPDIR:-/tmp}" | sed 's:/*$::')"
+rm -f "$WORK/stub-pass1.observed"
+printf 'e2e/suites/smoke/suite_test.go\ne2e/suites/manifest/manifest_test.go\n' | \
+  STUB_TMPFILE="$WORK/stub-pass1.observed" MEEPT_E2E_GO_TEST_CMD="$WORK/stub-printtmp" \
+  MEEPT_E2E_SCOPE=full bash "$AFFECTED" > "$WORK/pass1.out" 2>&1; rc=$?
+announced="$(printf '%s\n' "$(cat "$WORK/pass1.out")" | grep -oE 'PASS1\(isolation\): suite TMPDIR=[^ ]+' | sed 's/^.*TMPDIR=//' | sed 's:/*$::')"
+n_minted="$(printf '%s\n' "$announced" | grep -c .)"
+ok=1
+[ "$rc" = "0" ] || ok=0
+[ "$n_minted" = "2" ] || ok=0                                  # one dir PER suite
+[ "$(printf '%s\n' "$announced" | sort -u | grep -c .)" = "2" ] || ok=0  # dirs DISTINCT
+for d in $announced; do
+    case "$d" in "$ambient_tmp") ok=0 ;; esac                   # never the ambient dir
+    printf '%s\n' "$d/e2e-affected" | grep -q '/tmp/meept-e2e-pass1.' || ok=0
+done
+# Each invoked runner inherited EXACTLY its announced dir.
+invoked_n="$(sed -n 's/^invoked pkg=.* TMPDIR=//p' "$WORK/stub-pass1.observed" | sed 's:/*$::' | sort | tr '\n' ' ')"
+want_n="$(printf '%s\n' "$announced" | sort | tr '\n' ' ')"
+[ "$invoked_n" = "$want_n" ] || ok=0
+# All minted dirs reaped by the EXIT trap.
+for d in $announced; do
+    [ ! -d "$d" ] || ok=0
+done
+check pass1_per_suite_fresh_tmpdir "$ok" "rc=$rc minted=$n_minted announced=$(printf '%s' "$announced" | tr '\n' ',') invoked=$invoked_n out=$(head -c 300 "$WORK/pass1.out" | tr '\n' ',')"
+
+# [3e] Red-proof partner: MEEPT_E2E_PASS1_ISOLATED_TMPDIR=0 keeps the
+# AMBIENT TMPDIR for every PASS-1 suite and mints nothing — proves the
+# fresh dirs in [3d] come from the new script logic.
+rm -f "$WORK/stub-pass1.observed"
+printf 'e2e/suites/smoke/suite_test.go\ne2e/suites/manifest/manifest_test.go\n' | \
+  STUB_TMPFILE="$WORK/stub-pass1.observed" MEEPT_E2E_GO_TEST_CMD="$WORK/stub-printtmp" \
+  MEEPT_E2E_SCOPE=full MEEPT_E2E_PASS1_ISOLATED_TMPDIR=0 bash "$AFFECTED" > "$WORK/pass1-off.out" 2>&1; rc=$?
+ok=1
+[ "$rc" = "0" ] || ok=0
+! grep -qF "PASS1(isolation)" "$WORK/pass1-off.out" || ok=0     # nothing minted
+invoked_all="$(sed -n 's/^invoked pkg=.* TMPDIR=//p' "$WORK/stub-pass1.observed" | sed 's:/*$::' | sort -u)"
+[ "$invoked_all" = "$ambient_tmp" ] || ok=0                     # every suite saw ambient
+[ "$(grep -c 'invoked pkg=' "$WORK/stub-pass1.observed")" = "2" ] || ok=0  # BOTH suites ran
+check pass1_tmpdir_optout_ambient "$ok" "rc=$rc invoked='$invoked_all' ambient='$ambient_tmp'"
 
 # ==========================================================================
 # [5] Deadcode cache (speedup item 5) — scratch repo + stub deadcode.

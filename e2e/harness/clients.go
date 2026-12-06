@@ -47,12 +47,16 @@ type WSClient struct {
 // (the daemon's {"type":"status"} welcome) is consumed and returned.
 func DialWS(t testing.TB, stack *Stack, apiKey string) *WSClient {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	// The dial and welcome-frame budgets are env-tunable together
+	// (MEEPT_E2E_WEBHOOK_TIMEOUT, see e2eWebhookTimeout) so a gate operator
+	// can raise the webhook/WS client walls under sweep load.
+	wall := e2eWebhookTimeout()
+	ctx, cancel := context.WithTimeout(context.Background(), wall)
 	defer cancel()
 	wsURL := "wss://" + stack.Daemon.httpAddr + "/ws"
 	opts := &websocket.DialOptions{
 		HTTPClient: &http.Client{
-			Timeout: 15 * time.Second,
+			Timeout: wall,
 			Transport: &http.Transport{
 				TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, //nolint:gosec // self-signed scratch cert
 			},
@@ -69,9 +73,9 @@ func DialWS(t testing.TB, stack *Stack, apiKey string) *WSClient {
 		defer resp.Body.Close()
 	}
 	c := &WSClient{conn: conn, t: t}
-	welcome := c.RecvEvent(10 * time.Second) // welcome {"type":"status","connected":true}
+	welcome := c.RecvEvent(wall) // welcome {"type":"status","connected":true}
 	if welcome == nil {
-		t.Fatalf("harness: ws connect: no welcome frame within 10s")
+		t.Fatalf("harness: ws connect: no welcome frame within %s", wall)
 	}
 	t.Cleanup(func() { _ = c.conn.Close(websocket.StatusNormalClosure, "e2e done") })
 	return c
@@ -92,10 +96,11 @@ func (c *WSClient) Subscribe(channel, sessionID string) {
 	raw, _ := json.Marshal(data)
 	payload, _ := json.Marshal(map[string]any{"type": "subscribe", "data": json.RawMessage(raw)})
 	c.write(payload)
+	// Ack budget is the MEEPT_E2E_WEBHOOK_TIMEOUT wall (see e2eWebhookTimeout).
 	for {
-		msg := c.RecvEvent(10 * time.Second)
+		msg := c.RecvEvent(e2eWebhookTimeout())
 		if msg == nil {
-			c.t.Fatalf("harness: ws subscribe: no ack within 10s")
+			c.t.Fatalf("harness: ws subscribe: no ack within %s", e2eWebhookTimeout())
 		}
 		if msg.Type == "subscribed" {
 			return
@@ -123,7 +128,9 @@ func (c *WSClient) Unsubscribe(channel, sessionID string) {
 
 func (c *WSClient) write(payload []byte) {
 	c.t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	// Write budget is the MEEPT_E2E_WEBHOOK_TIMEOUT wall (see
+	// e2eWebhookTimeout).
+	ctx, cancel := context.WithTimeout(context.Background(), e2eWebhookTimeout())
 	defer cancel()
 	if err := c.conn.Write(ctx, websocket.MessageText, payload); err != nil {
 		c.t.Fatalf("harness: ws write: %v", err)
