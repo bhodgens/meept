@@ -2702,10 +2702,29 @@ func (h *ChatHandler) publishTaskTerminalRelay(taskID string, linkedSessions []s
 	// race on the same task) returns here instead of publishing a second
 	// turn.terminal under an id whose client already got its answer.
 	if !h.claimTurnTerminalRelay(turnID) {
-		h.logger.Debug("turn.terminal relay suppressed: terminal already published for this turn id",
+		// A-MED-1 (2026-12-06 regression review, MED-1): the claim stays
+		// first-claim-wins (clients must never receive a second
+		// turn.terminal), but the refused verdict must not vanish at
+		// Debug with its typed user copy unreachable. Map it through the
+		// SAME typed seam the first publication used
+		// (relayUserFacingIfTyped — the #223/#185 lane that restores
+		// RelayError causes so *llm.QuotaResetError renders its
+		// actionable UserMessage sentence, never the raw resets_at
+		// machine string) and log the mapped sentence at INFO with the
+		// turn id and outcome kind, so a late quota verdict after an
+		// earlier relay on the same turn is diagnosable and searchable
+		// in logs. No event is published, no second terminal, no UX
+		// change: this line is log-only observability.
+		suppressedText := reply
+		if handlerCase == "task_failed_relay" {
+			suppressedText = errMsg
+		}
+		h.logger.Info("turn.terminal relay suppressed: terminal already published for this turn id; late verdict mapped for diagnosability",
 			"turn_id", turnID,
 			"task_id", taskID,
 			"handler_case", handlerCase,
+			"status", status,
+			"user_sentence", relayUserFacingIfTyped(suppressedText),
 		)
 		return
 	}
