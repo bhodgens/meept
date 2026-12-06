@@ -559,7 +559,7 @@ before re-running anything:
    (bounded, > poll+grace) lets the watchdogs finish first.
 2. **Fresh isolated TMPDIR** — unless
    `MEEPT_E2E_RETRY_ISOLATED_TMPDIR=0`, the retry wave runs under a newly
-   minted empty `e2e-affected-retry-tmp.*` dir exported as `TMPDIR`, so
+   minted empty `/tmp/meept-e2e-retry.*` dir exported as `TMPDIR`, so
    retry scratch (harness sandbox + Unix socket live under TMPDIR) never
    lands on the hot shared scratch the full sweep accumulates (55+
    `meept-e2e-*` dirs / ~20G observed). The dir is reaped by the runner's

@@ -527,13 +527,18 @@ const daemonKillGrace = 10
 // binSweepAge is the age beyond which a /tmp/meept* scratch dir is
 // considered orphaned (no live test process can still be using it). The
 // fallback layer for dirs whose watchdog died with its process group.
-const binSweepAge = 24 * time.Hour
+// 24h held 26G of scratch (49 dirs) on a 95%-full disk (issue #235): a
+// day's churn became the next day's headwind for every suite boot. 4h is
+// still an order of magnitude above any live suite's lifetime (longest
+// observed suite wall ~600s), and the floor remains the sole safety gate —
+// a live run's dir has a fresh mtime and is never touched.
+const binSweepAge = 4 * time.Hour
 
 // scratchSweepPrefixes is the set of scratch-dir name prefixes swept by the
 // age-floored stale-dir reaper. It covers every known /tmp/meept* scratch
 // writer: e2e binary builds, build/branch/bench scratch dirs, and the
-// scratch rig. The 24h age floor is the sole safety gate — a concurrently
-// live run's dir has a fresh mtime and is never touched.
+// scratch rig. The age floor (binSweepAge) is the sole safety gate — a
+// concurrently live run's dir has a fresh mtime and is never touched.
 var scratchSweepPrefixes = []string{
 	"meept-e2e-",
 	"meept-build-",
@@ -634,7 +639,7 @@ func spawnBinReaper(dir string, ownerPid int) {
 	// watchdog from the test binary's process group so a group-wide
 	// Ctrl-C does not kill it mid-flight. stdout/stderr stay nil (discard).
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	// Best-effort: if the spawn fails, the 24h sweep and
+	// Best-effort: if the spawn fails, the binSweepAge sweep and
 	// `make e2e-clean-tmp` remain the cleanup layers.
 	_ = cmd.Start()
 	if cmd.Process != nil {
@@ -761,6 +766,46 @@ func e2eBootTimeout() time.Duration {
 		return def
 	}
 	return d
+}
+
+// e2eEnvDuration resolves an env-tunable duration wall against def, the
+// default used when the variable is unset, empty, or unparseable. Same
+// contract as e2eBootTimeout (MEEPT_E2E_BOOT_TIMEOUT): the knob exists so a
+// gate operator can raise a wall under load without an edit — defaults stay
+// byte-identical to the pre-knob behavior.
+func e2eEnvDuration(envKey string, def time.Duration) time.Duration {
+	v := strings.TrimSpace(os.Getenv(envKey))
+	if v == "" {
+		return def
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d <= 0 {
+		return def
+	}
+	return d
+}
+
+// e2eCLITimeout returns the per-call wall for Stack.RunCLI (and the
+// RegisterProject/CreateSession helpers). MEEPT_E2E_RUNCLI_TIMEOUT overrides
+// the 30s default (duration string); unset/unparseable falls back to the
+// default. Issue #235: CLI subprocess victims died at exactly this wall
+// under sweep load, with no retry and no way to raise it.
+func e2eCLITimeout() time.Duration {
+	return e2eEnvDuration("MEEPT_E2E_RUNCLI_TIMEOUT", 30*time.Second)
+}
+
+// e2eWebhookTimeout returns the harness-side webhook/WS client wall:
+// DialWS's dial+welcome budget and the Subscribe ack / write budgets.
+// MEEPT_E2E_WEBHOOK_TIMEOUT overrides the historical 15s dial / 10s frame
+// values — the knob sets BOTH families to one duration (default 15s, the
+// larger of the two, so the default loosens nothing); suites that pass
+// explicit per-call timeouts (RecvEvent/WaitEvent) are unchanged.
+// fakeTelnyx's insecure webhook poster lives in the per-suite helpers
+// (e2e/suites/*/fake_telnyx_test.go, 10s hardcoded) — harness cannot reach
+// those from here without editing do-not-edit suite files; they adopt the
+// same env name when their owner allows.
+func e2eWebhookTimeout() time.Duration {
+	return e2eEnvDuration("MEEPT_E2E_WEBHOOK_TIMEOUT", 15*time.Second)
 }
 
 // boot starts the daemon with cwd deliberately different from any project
@@ -991,10 +1036,14 @@ func (s *Stack) CLIArgv(t testing.TB, args ...string) []string {
 
 // RunCLI runs one meept CLI command against the sandbox and returns
 // (stdout, stderr). It fails the test when the command fails unless
-// ignoreError is true.
+// ignoreError is true. The per-call wall defaults to 30s and is env-tunable
+// via MEEPT_E2E_RUNCLI_TIMEOUT (see e2eCLITimeout).
 func (s *Stack) RunCLI(t testing.TB, timeout time.Duration, ignoreError bool, args ...string) (string, string) {
 	t.Helper()
 	argv := s.CLIArgv(t, args...)
+	if timeout <= 0 {
+		timeout = e2eCLITimeout()
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
@@ -1012,15 +1061,19 @@ func (s *Stack) RunCLI(t testing.TB, timeout time.Duration, ignoreError bool, ar
 }
 
 // RegisterProject registers ProjectDir under the given name via the CLI.
+// The 30s wall is the MEEPT_E2E_RUNCLI_TIMEOUT default (time.Duration(0)
+// asks RunCLI to resolve it).
 func (s *Stack) RegisterProject(t testing.TB, name string) {
 	t.Helper()
-	s.RunCLI(t, 30*time.Second, false, "projects", "add", s.ProjectDir, "--name", name)
+	s.RunCLI(t, e2eCLITimeout(), false, "projects", "add", s.ProjectDir, "--name", name)
 }
 
 // CreateSession creates a named session bound to cwd and returns its id.
+// The 30s wall is the MEEPT_E2E_RUNCLI_TIMEOUT default (time.Duration(0)
+// asks RunCLI to resolve it).
 func (s *Stack) CreateSession(t testing.TB, name, cwd string) string {
 	t.Helper()
-	out, _ := s.RunCLI(t, 30*time.Second, false,
+	out, _ := s.RunCLI(t, e2eCLITimeout(), false,
 		"--cwd", cwd, "session", "create", name)
 	// Output: "Created session: <id>"
 	for line := range strings.SplitSeq(out, "\n") {

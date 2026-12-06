@@ -249,6 +249,65 @@ func TestHarnessBinDirSweep(t *testing.T) {
 	}
 }
 
+// TestHarnessBinDirSweepFloorAndLiveGuard pins the issue-#235 phase-2
+// reaper contract at the NEW 4h floor: dirs past the floor are removed,
+// dirs inside the floor are kept (a concurrently LIVE run's dir always has
+// a fresh mtime — the age floor is the sole active-run safety gate), and
+// the boundary itself behaves (binSweepAge keeps; binSweepAge+epsilon
+// removes). nonSweepPrefix proves unrelated entries are never touched
+// regardless of age.
+func TestHarnessBinDirSweepFloorAndLiveGuard(t *testing.T) {
+	tmp := t.TempDir()
+	// Just inside the floor: a live run's scratch — must survive.
+	justInside := filepath.Join(tmp, "meept-e2e-live")
+	// Just outside the floor: an orphan from before the floor — must go.
+	justOutside := filepath.Join(tmp, "meept-e2e-orphan")
+	// Deep-past floor sanity entry (a different sweep prefix).
+	oldBuild := filepath.Join(tmp, "meept-build-orphan")
+	// Unrelated old dir: never touched, whatever its age.
+	unrelated := filepath.Join(tmp, "unrelated-old")
+	mk := func(d string, age time.Duration) {
+		t.Helper()
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", d, err)
+		}
+		mt := time.Now().Add(-age)
+		if err := os.Chtimes(d, mt, mt); err != nil {
+			t.Fatalf("chtimes %s: %v", d, err)
+		}
+	}
+	mk(justInside, binSweepAge-time.Minute)
+	mk(justOutside, binSweepAge+time.Minute)
+	mk(oldBuild, 2*binSweepAge)
+	mk(unrelated, 10*binSweepAge)
+
+	removed := sweepStaleBinDirs(tmp, binSweepAge)
+
+	if removed != 2 {
+		t.Fatalf("sweep removed %d dirs, want exactly 2 (justOutside + oldBuild)", removed)
+	}
+	if _, err := os.Stat(justInside); err != nil {
+		t.Fatalf("ACTIVE-RUN dir %s (mtime just inside the %s floor) was reaped: %v", justInside, binSweepAge, err)
+	}
+	for _, gone := range []string{justOutside, oldBuild} {
+		if _, err := os.Stat(gone); !os.IsNotExist(err) {
+			t.Fatalf("stale dir %s survived the sweep (stat err=%v)", gone, err)
+		}
+	}
+	if _, err := os.Stat(unrelated); err != nil {
+		t.Fatalf("unrelated dir %s was removed: %v", unrelated, err)
+	}
+}
+
+// TestHarnessBinSweepAgeFloor pins the floor VALUE itself: 4h (issue #235
+// phase 2 — 24h held 26G/49 stale dirs on a 95%-full disk). Changing the
+// floor further must update this pin deliberately, not silently.
+func TestHarnessBinSweepAgeFloor(t *testing.T) {
+	if binSweepAge != 4*time.Hour {
+		t.Fatalf("binSweepAge = %s, want 4h (issue #235 phase 2 reaper floor)", binSweepAge)
+	}
+}
+
 // TestHarnessOrphanDaemonKiller proves the bin-dir watchdog kills
 // meept-daemon processes spawned from its dir after the owning test
 // process exits. This is the second half of the scratch-hygiene contract:

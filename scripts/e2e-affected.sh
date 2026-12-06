@@ -44,6 +44,11 @@
 #              FRESH empty TMPDIR so retry scratch never lands on the hot
 #              shared scratch (55+ meept-e2e-* dirs / ~20G observed); 0 keeps
 #              the ambient TMPDIR.
+#   MEEPT_E2E_PASS1_ISOLATED_TMPDIR  1 (default, issue #235 phase 2) mints a
+#              FRESH empty TMPDIR PER SUITE in PASS 1 too, so each suite's
+#              sandbox/Unix-socket/scratch-bin churn lands in an empty dir
+#              instead of the hot shared scratch (26G / 49 dirs observed on a
+#              95%-full disk); 0 keeps the ambient TMPDIR for all suites.
 #
 # bash-3.2 compatible (macOS /bin/bash); python3 does the JSON parsing
 # (repo convention in scripts/).
@@ -79,6 +84,13 @@ case "${MEEPT_E2E_RETRY_ISOLATED_TMPDIR:-1}" in
     *) RETRY_ISOLATED_TMPDIR=1 ;;
 esac
 RETRY_TMPDIR=""
+# PASS-1 isolation knob (issue #235 phase 2): same mechanism as the retry
+# wave, applied to the pass that actually runs ~95 suites.
+case "${MEEPT_E2E_PASS1_ISOLATED_TMPDIR:-1}" in
+    0) PASS1_ISOLATED_TMPDIR=0 ;;
+    *) PASS1_ISOLATED_TMPDIR=1 ;;
+esac
+PASS1_TMPDIRS=""
 
 usage() {
     echo "usage: scripts/e2e-affected.sh [--list] [--from-diff] [path ...]" >&2
@@ -102,7 +114,7 @@ done
 TMP="$(mktemp "${TMPDIR:-/tmp}/e2e-affected.XXXXXX")"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/e2e-affected-run.XXXXXX")"
 RETRY_TMPDIR=""
-trap 'rm -f "$TMP"; rm -rf "$WORK"; [ -n "$RETRY_TMPDIR" ] && rm -rf "$RETRY_TMPDIR"' EXIT
+trap 'rm -f "$TMP"; rm -rf "$WORK"; [ -n "$RETRY_TMPDIR" ] && rm -rf "$RETRY_TMPDIR"; for p1d in $PASS1_TMPDIRS; do rm -rf "$p1d"; done' EXIT
 
 if [ "$FROM_DIFF" = "1" ]; then
     git diff --name-only HEAD > "$TMP" || exit 1
@@ -285,12 +297,46 @@ if [ -n "$run_dirs" ]; then
     # are named constants with env overrides (selftest shrinks/inspects them).
     go_rc=0
     retry_dirs=""
+    # The ambient TMPDIR snapshot is taken BEFORE the first suite mints its
+    # fresh dir, so later suites (and the retry wave below, which mints
+    # relative to "${TMPDIR:-/tmp}") always resolve against the original.
+    PASS1_AMBIENT_TMPDIR="${TMPDIR:-}"
     for d in $run_dirs; do
         tag="$(printf '%s' "$d" | tr '/.' '__')"
         log="$WORK/first.$tag"
+        # Issue #235 phase 2: mint a FRESH empty TMPDIR per suite so PASS 1's
+        # sandbox/Unix-socket/scratch-bin churn lands in an empty dir instead
+        # of the hot shared scratch — the same mechanism the retry wave uses
+        # below, exported (not inlined) so the go test process AND every
+        # daemon/CLI subprocess it spawns inherits the isolated scratch.
+        # Each dir is recorded in $PASS1_TMPDIRS and reaped by the EXIT trap;
+        # the harness's detached bin-reaper stays the abnormal-exit layer.
+        suite_tmpdir=""
+        if [ "$PASS1_ISOLATED_TMPDIR" = "1" ]; then
+            # macOS rejects unix socket binds past ~104 bytes: the minted dir
+            # must be SHORT so <sandbox>/state/meept.sock still fits. mktemp
+            # -d in /tmp keeps the whole path compact (the socket sits at
+            # ~55 chars, well inside the limit — a long $TMPDIR-prefixed
+            # name made daemon-lifecycle's boot die with "bind: invalid
+            # argument"). The meept-e2e- prefix keeps the dir visible to the
+            # harness's binSweepAge stale-dir reaper and make e2e-clean-tmp.
+            suite_tmpdir="$(mktemp -d /tmp/meept-e2e-pass1.XXXXXX)"
+            PASS1_TMPDIRS="$PASS1_TMPDIRS $suite_tmpdir"
+            export TMPDIR="$suite_tmpdir"
+            echo "PASS1(isolation): suite TMPDIR=$suite_tmpdir (fresh, per-suite)" >&2
+        fi
         # shellcheck disable=SC2086  # GO_CMD is intentionally word-split.
         $GO_CMD -tags e2e -count=1 -p 2 "./$d/..." 2>&1 | tee "$log"
         rc="${PIPESTATUS[0]}"
+        if [ -n "$suite_tmpdir" ]; then
+            # Restore the ambient TMPDIR for the next suite (each suite gets
+            # its own fresh dir, never a sibling's leftovers).
+            if [ -n "${PASS1_AMBIENT_TMPDIR:-}" ]; then
+                export TMPDIR="$PASS1_AMBIENT_TMPDIR"
+            else
+                unset TMPDIR
+            fi
+        fi
         if [ "$rc" != "0" ]; then
             if grep -qEi 'build failed|setup failed|cannot find package' "$log"; then
                 # Build failure — retrying re-compiles the same error.
@@ -311,7 +357,10 @@ if [ -n "$run_dirs" ]; then
         # Step 2: fresh isolated TMPDIR for the retry wave — retry scratch
         # never lands on the hot shared scratch dir.
         if [ "$RETRY_ISOLATED_TMPDIR" = "1" ]; then
-            RETRY_TMPDIR="$(mktemp -d "${TMPDIR:-/tmp}/e2e-affected-retry-tmp.XXXXXX")"
+            # Same macOS ~104-byte socket-path limit as PASS 1 above: mint
+            # SHORT (the long "${TMPDIR}/e2e-affected-retry-tmp.*" spelling
+            # pushed <sandbox>/state/meept.sock past the bind limit).
+            RETRY_TMPDIR="$(mktemp -d /tmp/meept-e2e-retry.XXXXXX)"
             echo "RETRY(isolation): retry wave TMPDIR=$RETRY_TMPDIR (fresh, isolated)" >&2
         fi
         echo "RETRY(flake-check): parallel re-run of${retry_dirs} (max ${RETRY_PARALLEL} concurrent)" >&2
