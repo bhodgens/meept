@@ -2252,6 +2252,17 @@ func (r *AgentRegistry) GlobalRules() string {
 	return r.globalRules
 }
 
+// GlobalRefusalModelSlot is the exported read view of globalRefusalModel
+// (#229 close follow-up): the daemon wiring pins assert the
+// RegistryConfig.GlobalRefusalModel feed landed without building a loop.
+// Empty = the refusal-fallback feature is off for registry-built
+// specialists.
+func (r *AgentRegistry) GlobalRefusalModelSlot() string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.globalRefusalModel
+}
+
 // SetGlobalRules sets the global rules content.
 func (r *AgentRegistry) SetGlobalRules(rules string) {
 	r.mu.Lock()
