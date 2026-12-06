@@ -3846,6 +3846,18 @@ func (c *Client) doStreamRequest(ctx context.Context, body []byte, onDelta Delta
 			return nil, 0, overflow
 		}
 
+		// Refusal surfacing (refusal-fallback leaf 01, #229 follow-up):
+		// mirrors the non-streaming twin above — a typed safeguard /
+		// content-filter error body on any non-OK status is a RefusalError,
+		// not a bare APIError, so the streaming short-retry loop (which
+		// honors NonRetryable) exits immediately instead of burning the
+		// empty-retry storm on marker bodies. Conservative marker list —
+		// no match, no change.
+		if refusal := DetectRefusalFromBody(providerID, modelID, resp.StatusCode, string(detail)); refusal != nil {
+			refusal.Cause = apiErr
+			return nil, 0, refusal
+		}
+
 		// Quota-window classification (quota-reset-resilience): 429/402
 		// usage-window/billing shapes become QuotaResetError so callers
 		// rotate/block instead of short-retrying; short-cycle retriable

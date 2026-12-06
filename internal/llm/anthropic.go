@@ -1857,6 +1857,16 @@ func (c *AnthropicClient) doStreamingRequest(ctx context.Context, reqBody *anthr
 			overflow.Cause = &APIError{StatusCode: resp.StatusCode, Detail: truncateContextOverflowMessage(string(respBody))}
 			return nil, overflow
 		}
+		// Refusal surfacing (refusal-fallback leaf 01, #229 follow-up):
+		// mirrors the non-streaming twin's scan-site order (overflow, then
+		// refusal) — a typed safeguard / content-filter error body is a
+		// RefusalError, not a bare APIError, so the streaming retry lane
+		// exits on NonRetryable instead of short-retrying. Conservative
+		// marker list — no match, no change.
+		if refusal := DetectRefusalFromBody(cfg.ProviderID, cfg.ModelID, resp.StatusCode, string(respBody)); refusal != nil {
+			refusal.Cause = &APIError{StatusCode: resp.StatusCode, Detail: truncateContextOverflowMessage(string(respBody))}
+			return nil, refusal
+		}
 		var apiErr anthropicErrorResponse
 		if err := json.Unmarshal(respBody, &apiErr); err == nil && apiErr.Error.Message != "" {
 			return nil, &APIError{StatusCode: resp.StatusCode, Detail: apiErr.Error.Message}

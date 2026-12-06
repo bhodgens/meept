@@ -4357,6 +4357,19 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 	// re-registered as cache-gated wrappers; off => no-op.
 	applyDeterministicToolsFromConfig(c.ToolRegistry, cfg.Agent.Tools)
 
+	// Legacy fixture migration (#230 follow-up): the deterministic cache
+	// switched its fixture stems from sha1 to sha256; convert any v1
+	// (40-hex) entries in the live cache directory at boot so older
+	// captures keep serving. Best-effort — a migration failure logs
+	// WARN and boot continues, never fails startup. Idempotent (the
+	// v1 file is retained; already-migrated URLs are skipped), so the
+	// call is safe on every boot and config reload that reaches here.
+	if n, err := builtin.MigrateLegacyCacheEntries(builtin.DeterministicCacheDir()); err != nil {
+		logger.Warn("legacy deterministic-cache migration failed (continuing)", "error", err)
+	} else if n > 0 {
+		logger.Info("migrated legacy deterministic-cache fixtures to sha256", "entries", n)
+	}
+
 	// Codemode sandbox tool (token-efficiency branch 02 leaf 02): register
 	// the `codemode` builtin only when [agent.tools].codemode_enabled is on
 	// (default false => tool ABSENT from the shared registry, byte-identical
@@ -4631,6 +4644,20 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 			// disabled posture; the lane's !cfg.Enabled guard keeps flag-off
 			// byte-identical on every specialist turn.
 			RefusalSupervisor: cfg.RefusalSupervisor,
+			// Global refusal_model slot (#229 follow-up, bughunt F5 twin):
+			// registry-built specialists inherit the global models.json5
+			// refusal_model exactly as the SetGlobalRefusalModel mirror
+			// above feeds the template loop — without it every dispatched
+			// specialist's one-hop refusal fallback stayed inert even with
+			// the slot configured. Empty slot = fallback off (spec
+			// RefusalModel still outranks it; fallback-sorted-id behavior
+			// unchanged).
+			GlobalRefusalModel: func() string {
+				if c.ModelsConfig != nil {
+					return c.ModelsConfig.RefusalModel
+				}
+				return ""
+			}(),
 		})
 		logger.Info("Agent registry initialized", "specs", len(c.AgentRegistry.ListSpecs()))
 
