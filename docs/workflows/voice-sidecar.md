@@ -863,6 +863,41 @@ Changed (do not copy the uptractor shape):
 - No CLI or GUI surface in this spec. A later change adds `meept voice`
   status and a matching Flutter control. UI text is lowercase.
 
+## As-built (2026-12-04, bughunt C-1/C-2/C-6/C-8 + 54c10931e): exactly-once kill-path retraction + SendSay clear edge
+
+The spoken guard's kill paths now honor the exactly-once retraction
+contract end to end:
+
+- **Loop side (C1)**: every labelled-guard kill path in `reasoningCycle`
+  (budget-exhausted unbacked-claims, no-iteration-budget, announced-action)
+  calls `voiceDeltaRetractIfStreamed` (`internal/agent/loop.go`) before its
+  return - it emits the `VoiceDeltaRetractPrefix` control delta carrying
+  the byte-exact aired prefix, then clears the ledger so the rearm/rewrite
+  cannot double-retract (no-op when the commit already retracted; chat
+  lanes without a sink stay byte-identical). The labelled reply text is
+  unchanged.
+- **Adapter side (C2)**: when the guard trips at the ADAPTER (no talk-loop
+  `wasGuarded` handoff), `voice_employee.go` latches a per-turn
+  `PendingClearFrame` edge (rides the turn ctx, reused when the caller
+  wired one, never leaked across turns). The daemon binding wires
+  `BindingDeps.SendSay` = `textFrameSender{srv: textServer}.Send` (the
+  same C1 seam the talk loop uses; 54c10931e - before that wiring the
+  clear edge existed but was INERT: it drained log-only and the spoken
+  `EventClear` never reached the child). `Binding.RunTurn` drains the
+  edge via `ClearFrameFrom(...).TestAndClear()` and sends EXACTLY ONE
+  `EventClear` ahead of the corrected reply; the corrected rewrite is
+  DELIVERED, never dropped. Nil `SendSay` (transports without a text
+  socket, tests) stays the documented log-only degradation.
+- **Companions**: a failed single-flight owner releases waiters to
+  RE-CLAIM through the flight map (first re-claimant owns the retry
+  render; concurrent re-claimants wait), never to double-speak (C6); the
+  greeting echo rescue band additionally requires the answer-class
+  provenance marker, so greeting-only vocabulary can never rescue a
+  garbled echo into user speech (C8).
+
+Full invariants: `docs/agents/voice-invariants.md` ("Exactly-once
+kill-path retraction + SendSay clear edge").
+
 ## As-built (2026-11-04, plan docs/plans/20261102-voice-sidecar/)
 
 All leaves 00T-16 complete. Deviations from this spec, as named in the

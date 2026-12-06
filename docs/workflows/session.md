@@ -65,6 +65,22 @@ Deleting a session does NOT currently remove its `<home>/scratch/<id>`
 directory; a future sweep should reap it the way tool spills are swept
 (`SweepToolSpills`).
 
+## Terminal outcome relay (issue #172)
+
+When a chat turn's work finishes on the task path instead of the originating
+chat turn (async dispatch, deferred quick-plan execution, approved-plan
+resume), the daemon re-broadcasts the outcome as a `turn.terminal` event
+under the ORIGINAL `chat.submit` turn id - never a fresh one - so the
+awaiting client's turn-scoped filter matches (`publishTaskTerminalRelay`,
+`internal/agent/handler.go`). Turn-id recovery precedence: live task→turn
+registry edge > persisted `Task.TurnID` > fresh id (untracked legacy).
+The task-end relay is idempotent per turn id (`claimTurnTerminalRelay`,
+first-claim-wins): a duplicate `task.completed` delivery or a
+completed/failed race can never send a second terminal under an already-
+answered turn id, while the async-ack `parked` terminal never claims the
+slot, so the real result still flows. Full TUI-side semantics (badge join,
+what the client sees): `tui.md`, "Terminal outcome relay".
+
 ## Archive
 
 Sessions can be soft-archived without deleting the underlying messages, branches, or embeddings. Archived sessions stay queryable (FTS5 keyword and vec0 semantic search continue to return hits from archived sessions), but are visually de-emphasized in client UIs.
