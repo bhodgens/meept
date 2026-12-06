@@ -824,6 +824,37 @@ func TestShellSpillFailure(t *testing.T) {
 		"spill-failure note must state total + omitted bytes without a path")
 }
 
+// listenLocalProbe binds the egress probe listener with ONE retry on
+// "address already in use" (#239 flake fix). The bind is already
+// ephemeral (:0) — the CI failure was a kernel-level collision while a
+// parallel package's listener was releasing its ephemeral port, so a
+// single short retry covers the race without masking a genuinely busy
+// fixed port (a port that is still occupied after the retry still
+// fails, pinned by TestListenWithRetryNeverMasksBusyPort).
+func listenLocalProbe(network, addr string) (net.Listener, error) {
+	return listenWithRetry(network, addr, 2, net.Listen)
+}
+
+// listenWithRetry attempts listen(network, addr) up to attempts times,
+// retrying ONLY the "address already in use" shape (any other listen
+// error returns immediately). The listen func is injectable so tests
+// can force the first-bind-failure shape hermetically.
+func listenWithRetry(network, addr string, attempts int, listen func(string, string) (net.Listener, error)) (net.Listener, error) {
+	var lastErr error
+	for i := 0; i < attempts; i++ {
+		ln, err := listen(network, addr)
+		if err == nil {
+			return ln, nil
+		}
+		lastErr = err
+		if !strings.Contains(err.Error(), "address already in use") {
+			return nil, err
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	return nil, lastErr
+}
+
 // TestShellExecuteTool_NetworkClassDeniesLocalEgress pins issue 71: a
 // restrictive network class is applied before local backend.Execute, and
 // the child cannot egress. Empty and unrestricted stay open. Removing the
@@ -835,7 +866,7 @@ func TestShellExecuteTool_NetworkClassDeniesLocalEgress(t *testing.T) {
 		t.Fatal("curl is required to pin network-class egress")
 	}
 
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	ln, err := listenLocalProbe("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 	srv := &http.Server{ReadHeaderTimeout: 5 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		if _, werr := w.Write([]byte("ok")); werr != nil {
@@ -900,4 +931,45 @@ func TestShellExecuteTool_NetworkClassDeniesLocalEgress(t *testing.T) {
 		assert.Equal(t, 0, sr.ReturnCode)
 		assert.Contains(t, sr.Stdout, "still-local")
 	})
+}
+
+// #239 flake pin: the probe listener's retry path. Force the first bind
+// to fail with the exact "address already in use" shape the CI flake
+// produced (run 47582876015) and observe the retry bind succeeding on
+// attempt 2. The negative shape is pinned too: a genuinely-busy port
+// (held by a live listener for the whole window) still fails after the
+// retry — the retry must never mask a real bind failure.
+func TestListenWithRetryForcesFirstBindFailure(t *testing.T) {
+	// Hermetic first-failure shape: a fake listen func that fails the
+	// first call with the collision error, then delegates to the real
+	// net.Listen (a fresh ephemeral :0 bind — never busy under test).
+	calls := 0
+	realListen := net.Listen
+	ln, err := listenWithRetry("tcp", "127.0.0.1:0", 2, func(network, addr string) (net.Listener, error) {
+		calls++
+		if calls == 1 {
+			return nil, &net.OpError{
+				Op: "listen", Net: network,
+				Err: errors.New("listen tcp 127.0.0.1:0: bind: address already in use"),
+			}
+		}
+		return realListen(network, addr)
+	})
+	require.NoError(t, err, "retry must recover the first bind collision")
+	require.NotNil(t, ln)
+	ln.Close()
+	if calls != 2 {
+		t.Fatalf("expected exactly 2 listen attempts (1 collision + 1 success), got %d", calls)
+	}
+
+	// Negative shape: the port stays busy for the whole retry window —
+	// the listener must surface the collision error, never a mask.
+	held, herr := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, herr)
+	defer held.Close()
+	busyAddr := held.Addr().String()
+	_, berr := listenWithRetry("tcp", busyAddr, 2, net.Listen)
+	require.Error(t, berr, "a genuinely-busy port must still fail after the retry")
+	assert.Contains(t, berr.Error(), "address already in use",
+		"the surfaced error must be the bind collision, not something invented")
 }

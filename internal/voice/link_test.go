@@ -2600,9 +2600,16 @@ func TestBackchannelSoftenMarginReleaseDefersShortPark(t *testing.T) {
 	stateA := c.TurnStateFor(LinkSideA)
 	stateA("cc-a-drain", 1, TurnKindFinal) // no live splice -> margin fires in 80ms
 
-	waitFor(t, 3*time.Second, "margin release fired", func() bool {
+	// FLAKE FIX (#239, same class as #143-3): floor_released is logged
+	// strictly BEFORE backchannel_softened in releaseFloor (the two
+	// c.log.Info calls sandwich the c.mu.Unlock), so waiting on
+	// floor_released alone can race the soften line into the buffer.
+	// backchannel_softened is written after floor_released, so this
+	// wait subsumes the release wait.
+	waitFor(t, 3*time.Second, "margin release softened B's short park", func() bool {
 		return strings.Contains(buf.String(), "kind=floor_released") &&
-			strings.Contains(buf.String(), "reason=margin")
+			strings.Contains(buf.String(), "reason=margin") &&
+			strings.Contains(buf.String(), "kind=backchannel_softened")
 	})
 	// Soften pin: the floor IS released, but the short park is NOT
 	// flushed — kind=backchannel_softened and B still parked.
@@ -2967,9 +2974,22 @@ func TestBackchannelSoftenSidesParkedRowDefersAtPeerRelease(t *testing.T) {
 	stateB := c.TurnStateFor(LinkSideB)
 	stateB("cc-b-drain", 1, TurnKindFinal) // holder B final -> margin fires in 80ms (no live splice)
 
-	waitFor(t, 3*time.Second, "margin release fired", func() bool {
+	// FLAKE FIX (#239): wait on kind=backchannel_softened, NOT
+	// kind=floor_released. releaseFloor writes the floor_released log
+	// line strictly BEFORE the backchannel_softened line (link.go: the
+	// two c.log.Info calls sandwich the c.mu.Unlock), so a waiter that
+	// returns on floor_released can read the buffer in that window and
+	// Fatalf before the soften line lands — the CI flake shape (run
+	// 47597225887: WARN drain_arm_missed 80ms before release proves the
+	// margin path ran; only the log read raced). backchannel_softened
+	// is written after floor_released, so this wait subsumes the
+	// release wait; the drain_arm_missed WARN here is the CONTRACT
+	// (genuinely-absent splice -> margin watchdog, link.go TurnKindFinal),
+	// not a defect.
+	waitFor(t, 3*time.Second, "margin release softened A's short park", func() bool {
 		return strings.Contains(buf.String(), "kind=floor_released") &&
-			strings.Contains(buf.String(), "reason=margin")
+			strings.Contains(buf.String(), "reason=margin") &&
+			strings.Contains(buf.String(), "kind=backchannel_softened")
 	})
 	logs := buf.String()
 	if !strings.Contains(logs, "kind=backchannel_softened") {
