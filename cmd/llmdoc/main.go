@@ -16,7 +16,6 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"time"
 )
 
 // docSection defines a top-level section in the output document.
@@ -98,7 +97,10 @@ func writeHeader(b *strings.Builder) {
 	b.WriteString("This document is a complete flattening of all Meept documentation into a single ")
 	b.WriteString("text file, designed to be fed to LLMs as context. It covers installation, ")
 	b.WriteString("architecture, configuration, workflows, and API reference.\n\n")
-	fmt.Fprintf(b, "Generated: %s\n", time.Now().UTC().Format(time.RFC3339))
+	// No wall-clock timestamp: docs/generated/llms-readme-full.txt is a gated
+	// artifact (mage docsCheck regenerates and diffs it), so output must be
+	// byte-deterministic for a given docs tree or every check would fail on
+	// the timestamp line alone.
 	b.WriteString("Source: https://github.com/caimlas/meept\n\n")
 	b.WriteString("---\n\n")
 }

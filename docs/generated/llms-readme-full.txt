@@ -2,7 +2,6 @@
 
 This document is a complete flattening of all Meept documentation into a single text file, designed to be fed to LLMs as context. It covers installation, architecture, configuration, workflows, and API reference.
 
-Generated: 2026-12-06T01:27:52Z
 Source: https://github.com/caimlas/meept
 
 ---
