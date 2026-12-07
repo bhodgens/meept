@@ -16,7 +16,8 @@ import '../../providers/session_project_provider.dart';
 import '../../providers/status_message_provider.dart';
 import '../../providers/tab_activation_provider.dart';
 import '../../providers/tool_exit_guard.dart';
-import '../../services/session_notifier.dart' show SessionState;
+import '../../services/session_notifier.dart'
+    show SessionState, originFilterModes;
 import 'session_tree.dart';
 
 /// Sessions list widget - displays all sessions with selection
@@ -29,7 +30,8 @@ class SessionsList extends ConsumerStatefulWidget {
 
 class _SessionsListState extends ConsumerState<SessionsList> {
   /// Cursor into [_visibleRows] — the bucket-ordered list of rows the
-  /// render actually shows (headers + children of expanded buckets).
+  /// render actually shows (headers + children of expanded buckets +
+  /// show-more tiles).
   int _selectedIndex = 0;
   final FocusNode _focusNode = FocusNode();
 
@@ -39,14 +41,32 @@ class _SessionsListState extends ConsumerState<SessionsList> {
   /// flat-list indexing could activate a session hidden in a collapsed
   /// bucket). Mirrors the TUI's collapsed map: collapsed children are
   /// unreachable by arrows/enter.
+  ///
+  /// Keys are namespace-safe collapse keys (C4: 'proj:'/'emp:'/'ag:'
+  /// prefixes) so a bucket name cannot collide across group modes.
   final Set<String> _collapsedBuckets = {};
+
+  /// Per-bucket visible row count (namespaced key -> shown). Default is
+  /// the C4 cap ([bucketRowCap]); each show-more press adds
+  /// [bucketShowMoreStep] without a refetch.
+  final Map<String, int> _bucketShown = {};
 
   /// Per-bucket ExpansionTile controllers so a keyboard enter on a header
   /// drives the SAME widget the mouse toggles (one source of truth).
   final Map<String, ExpansibleController> _bucketControllers = {};
 
-  ExpansibleController _bucketController(String bucket) =>
-      _bucketControllers.putIfAbsent(bucket, ExpansibleController.new);
+  ExpansibleController _bucketController(String collapseKey) =>
+      _bucketControllers.putIfAbsent(collapseKey, ExpansibleController.new);
+
+  int _shownFor(String groupMode, String bucket) =>
+      _bucketShown[collapseKey(groupMode, bucket)] ?? bucketRowCap;
+
+  void _showMore(String groupMode, String bucket) {
+    setState(() {
+      _bucketShown[collapseKey(groupMode, bucket)] =
+          _shownFor(groupMode, bucket) + bucketShowMoreStep;
+    });
+  }
 
   @override
   void dispose() {
@@ -81,21 +101,50 @@ class _SessionsListState extends ConsumerState<SessionsList> {
   }
 
   /// One navigable row of the sessions tree: a bucket header (session ==
-  /// null) or a session child of an expanded bucket.
+  /// null and showMore == false), a session child of an expanded bucket,
+  /// or a bucket's show-more tile (session == null, showMore == true).
   ///
-  /// Built from the SAME grouping + collapse state the render uses, in
-  /// render order (bucket insertion order, sessions in list order inside
-  /// each bucket).
-  List<({String bucket, Session? session})> _visibleRows(
-    SessionState sessionState,
-  ) {
-    final grouped = groupSessionsByBucket(sessionState.sessions);
-    final rows = <({String bucket, Session? session})>[];
+  /// Built from the SAME grouping + collapse + cap state the render uses,
+  /// in render order (bucket insertion order, sessions in list order
+  /// inside each bucket, capped at the bucket's shown count).
+  List<({String bucket, String collapseKey, Session? session, bool showMore})>
+  _visibleRows(SessionState sessionState) {
+    final grouped = groupSessionsByBucket(
+      sessionState.sessions,
+      groupMode: sessionState.groupMode,
+    );
+    final rows =
+        <
+          ({String bucket, String collapseKey, Session? session, bool showMore})
+        >[];
     for (final entry in grouped.entries) {
-      rows.add((bucket: entry.key, session: null));
-      if (_collapsedBuckets.contains(entry.key)) continue;
-      for (final session in entry.value) {
-        rows.add((bucket: entry.key, session: session));
+      final key = collapseKey(sessionState.groupMode, entry.key);
+      rows.add((
+        bucket: entry.key,
+        collapseKey: key,
+        session: null,
+        showMore: false,
+      ));
+      if (_collapsedBuckets.contains(key)) continue;
+      final visibleCount = visibleBucketCount(
+        entry.value.length,
+        _shownFor(sessionState.groupMode, entry.key),
+      );
+      for (final session in entry.value.take(visibleCount)) {
+        rows.add((
+          bucket: entry.key,
+          collapseKey: key,
+          session: session,
+          showMore: false,
+        ));
+      }
+      if (visibleCount < entry.value.length) {
+        rows.add((
+          bucket: entry.key,
+          collapseKey: key,
+          session: null,
+          showMore: true,
+        ));
       }
     }
     return rows;
@@ -129,12 +178,17 @@ class _SessionsListState extends ConsumerState<SessionsList> {
       if (event.logicalKey == LogicalKeyboardKey.enter) {
         final row = rows[index];
         final session = row.session;
+        if (row.showMore) {
+          // Show-more tile: extend this bucket by one step (no activation).
+          _showMore(ref.read(sessionProvider).groupMode, row.bucket);
+          return KeyEventResult.handled;
+        }
         if (session == null) {
           // Header row: toggle the bucket through its ExpansionTile
           // controller — onExpansionChanged mirrors the state into
           // _collapsedBuckets and fixes up the cursor.
-          final controller = _bucketController(row.bucket);
-          if (_collapsedBuckets.contains(row.bucket)) {
+          final controller = _bucketController(row.collapseKey);
+          if (_collapsedBuckets.contains(row.collapseKey)) {
             controller.expand();
           } else {
             controller.collapse();
@@ -388,10 +442,14 @@ class _SessionsListState extends ConsumerState<SessionsList> {
     final sessionState = ref.watch(sessionProvider);
     final activeSession = ref.watch(activeSessionProvider);
 
-    // C2: group sessions into project buckets for the expandable tree.
-    // Keyboard navigation indexes the SAME bucket/collapse state via
+    // C4: group sessions into buckets for the CURRENT group mode
+    // (project/employee/agent) for the expandable tree. Keyboard
+    // navigation indexes the SAME bucket/collapse/cap state via
     // _visibleRows (M14), not the flat session list.
-    final groupedSessions = groupSessionsByBucket(sessionState.sessions);
+    final groupedSessions = groupSessionsByBucket(
+      sessionState.sessions,
+      groupMode: sessionState.groupMode,
+    );
     final bucketOrder = groupedSessions.keys.toList();
     final visibleRows = _visibleRows(sessionState);
     if (_selectedIndex >= visibleRows.length) {
@@ -449,6 +507,92 @@ class _SessionsListState extends ConsumerState<SessionsList> {
               ],
             ),
           ),
+          // C4 controls row: origin dropdown + group-mode dropdown.
+          // PopupMenuButtons (not DropdownButton — its internal IndexedStack
+          // collides with the session-info-overlay's IndexedStack pin).
+          // Current selections stay visible in the trigger labels; all
+          // labels lowercase (UI rule).
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: PopupMenuButton<String>(
+                    key: const ValueKey('session-origin-filter'),
+                    tooltip: 'origin filter',
+                    color: CyberpunkColors.darkGray,
+                    padding: EdgeInsets.zero,
+                    initialValue: sessionState.originFilter,
+                    onSelected: (mode) {
+                      unawaited(
+                        ref
+                            .read(sessionProvider.notifier)
+                            .setOriginFilter(mode),
+                      );
+                    },
+                    itemBuilder: (context) => [
+                      for (final mode in originFilterModes)
+                        PopupMenuItem<String>(
+                          value: mode,
+                          child: Text(
+                            'origin: $mode',
+                            style: CyberpunkTypography.bodySmall,
+                          ),
+                        ),
+                    ],
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 6,
+                      ),
+                      child: Text(
+                        'origin: ${sessionState.originFilter}',
+                        style: CyberpunkTypography.bodySmall.copyWith(
+                          color: CyberpunkColors.orangePrimary,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                PopupMenuButton<String>(
+                  key: const ValueKey('session-group-mode'),
+                  tooltip: 'group by',
+                  color: CyberpunkColors.darkGray,
+                  padding: EdgeInsets.zero,
+                  initialValue: sessionState.groupMode,
+                  onSelected: (mode) {
+                    setState(() {
+                      ref.read(sessionProvider.notifier).setGroupMode(mode);
+                    });
+                  },
+                  itemBuilder: (context) => [
+                    for (final mode in groupModes)
+                      PopupMenuItem<String>(
+                        value: mode,
+                        child: Text(
+                          'by: $mode',
+                          style: CyberpunkTypography.bodySmall,
+                        ),
+                      ),
+                  ],
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 6,
+                    ),
+                    child: Text(
+                      'by: ${sessionState.groupMode}',
+                      style: CyberpunkTypography.bodySmall.copyWith(
+                        color: CyberpunkColors.orangePrimary,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 4),
           if (sessionState.isLoading)
             const Expanded(child: Center(child: CircularProgressIndicator()))
           else if (sessionState.error != null)
@@ -489,6 +633,7 @@ class _SessionsListState extends ConsumerState<SessionsList> {
                   itemBuilder: (context, groupIndex) {
                     final bucket = bucketOrder[groupIndex];
                     return _buildBucketGroup(
+                      sessionState.groupMode,
                       bucket,
                       groupedSessions[bucket]!,
                       visibleRows,
@@ -503,34 +648,46 @@ class _SessionsListState extends ConsumerState<SessionsList> {
     );
   }
 
-  /// Build one C2 project bucket as an expandable group. Headers render the
-  /// bucket name (project id, project path, or 'unbound') in lowercase;
-  /// children are the existing session tiles indented under it. Groups start
-  /// expanded; `ExpansionTile` owns its own expand/collapse state, keyed by
-  /// the stable bucket key so it survives rebuilds — onExpansionChanged
-  /// mirrors that state into [_collapsedBuckets] for keyboard nav (M14).
+  /// Build one C4 bucket (per the current group mode) as an expandable
+  /// group. Headers render the bucket name (project: id/path/'unbound';
+  /// employee/agent: id/'unassigned') in lowercase; children are the
+  /// existing session tiles indented under it, capped at the bucket's
+  /// shown count with a 'show more (N)' tile extending it by
+  /// [bucketShowMoreStep] per press. Groups start expanded;
+  /// `ExpansionTile` owns its own expand/collapse state, keyed by the
+  /// NAMESPACED collapse key so it survives rebuilds and cannot collide
+  /// across group modes — onExpansionChanged mirrors that state into
+  /// [_collapsedBuckets] for keyboard nav (M14).
   Widget _buildBucketGroup(
+    String groupMode,
     String bucket,
     List<Session> bucketSessions,
-    List<({String bucket, Session? session})> visibleRows,
+    List<({String bucket, String collapseKey, Session? session, bool showMore})>
+    visibleRows,
     Session? activeSession,
   ) {
-    final collapsed = _collapsedBuckets.contains(bucket);
+    final key = collapseKey(groupMode, bucket);
+    final collapsed = _collapsedBuckets.contains(key);
     final headerIndex = visibleRows.indexWhere(
-      (r) => r.bucket == bucket && r.session == null,
+      (r) => r.collapseKey == key && r.session == null && !r.showMore,
     );
     final isHeaderKeyboardSelected =
         headerIndex >= 0 && _selectedIndex == headerIndex;
+    final visibleCount = visibleBucketCount(
+      bucketSessions.length,
+      _shownFor(groupMode, bucket),
+    );
+    final remaining = bucketSessions.length - visibleCount;
     return ExpansionTile(
-      key: ValueKey('session-bucket-$bucket'),
-      controller: _bucketController(bucket),
+      key: ValueKey('session-bucket-$key'),
+      controller: _bucketController(key),
       initiallyExpanded: !collapsed,
       onExpansionChanged: (expanded) {
         setState(() {
           if (expanded) {
-            _collapsedBuckets.remove(bucket);
+            _collapsedBuckets.remove(key);
           } else {
-            _collapsedBuckets.add(bucket);
+            _collapsedBuckets.add(key);
           }
           // If the cursor sat on a child that just became hidden, move it
           // to this bucket's header (TUI parity: the cursor returns to
@@ -541,7 +698,7 @@ class _SessionsListState extends ConsumerState<SessionsList> {
           if (row == null ||
               (!expanded && row.session != null && row.bucket == bucket)) {
             final h = rows.indexWhere(
-              (r) => r.bucket == bucket && r.session == null,
+              (r) => r.collapseKey == key && r.session == null && !r.showMore,
             );
             if (h >= 0) _selectedIndex = h;
           } else {
@@ -560,12 +717,14 @@ class _SessionsListState extends ConsumerState<SessionsList> {
           : null,
       title: Text(
         bucket.toLowerCase(),
-        key: ValueKey('session-bucket-label-$bucket'),
+        key: ValueKey('session-bucket-label-$key'),
         style: CyberpunkTypography.bodyMedium.copyWith(
           color: CyberpunkColors.orangePrimary,
           fontWeight: FontWeight.bold,
         ),
       ),
+      // Header count is the bucket TOTAL (cap only slices the rendered
+      // children, TUI parity).
       subtitle: Text(
         '${bucketSessions.length}',
         style: CyberpunkTypography.bodySmall.copyWith(
@@ -573,7 +732,7 @@ class _SessionsListState extends ConsumerState<SessionsList> {
         ),
       ),
       children: [
-        for (final session in bucketSessions)
+        for (final session in bucketSessions.take(visibleCount))
           Padding(
             padding: const EdgeInsets.only(left: 16),
             child: _buildSessionTile(
@@ -583,12 +742,35 @@ class _SessionsListState extends ConsumerState<SessionsList> {
               _isKeyboardRow(visibleRows, session.id),
             ),
           ),
+        if (remaining > 0)
+          // C4 show-more tile: extends this bucket by one step (no
+          // refetch — the full list is cached in the notifier).
+          Padding(
+            padding: const EdgeInsets.only(left: 16),
+            child: InkWell(
+              key: ValueKey('session-show-more-$key'),
+              onTap: () => _showMore(groupMode, bucket),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
+                child: Text(
+                  'show more ($remaining)',
+                  style: CyberpunkTypography.bodySmall.copyWith(
+                    color: CyberpunkColors.orangePrimary,
+                  ),
+                ),
+              ),
+            ),
+          ),
       ],
     );
   }
 
   bool _isKeyboardRow(
-    List<({String bucket, Session? session})> visibleRows,
+    List<({String bucket, String collapseKey, Session? session, bool showMore})>
+    visibleRows,
     String sessionId,
   ) {
     if (_selectedIndex < 0 || _selectedIndex >= visibleRows.length) {

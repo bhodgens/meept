@@ -225,8 +225,10 @@ class _StubSdkClient extends SdkApiClient {
   final List<Map<String, dynamic>> _agentRows;
 
   @override
-  Future<List<Map<String, dynamic>>> listSessions({int? limit}) async =>
-      const [];
+  Future<List<Map<String, dynamic>>> listSessions({
+    int? limit,
+    List<String>? origin,
+  }) async => const [];
 
   @override
   Future<List<Map<String, dynamic>>> listPlansBySession(

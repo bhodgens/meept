@@ -725,6 +725,134 @@ void main() {
       await notifier.unarchiveSession(_testSessions[0].id);
       expect(notifier.state.error, isNull);
     });
+
+    // ===== session-origin-views C4 =====
+
+    test('state defaults: origin filter human, group mode project', () {
+      final notifier = SessionNotifier(
+        sdkClient: _OriginCapturingClient(),
+        websocket: MockWebSocketService(),
+      );
+      expect(notifier.state.originFilter, 'human');
+      expect(notifier.state.groupMode, 'project');
+    });
+
+    test('loadSessions passes the human allow-list by default', () async {
+      final client = _OriginCapturingClient();
+      final notifier = SessionNotifier(
+        sdkClient: client,
+        websocket: MockWebSocketService(),
+      );
+      await notifier.loadSessions();
+      expect(client.lastOrigin, humanOrigins);
+    });
+
+    test('setOriginFilter reloads with the server-side list', () async {
+      final client = _OriginCapturingClient();
+      final notifier = SessionNotifier(
+        sdkClient: client,
+        websocket: MockWebSocketService(),
+      );
+      await notifier.setOriginFilter('voice');
+      expect(notifier.state.originFilter, 'voice');
+      expect(client.lastOrigin, ['voice']);
+
+      // 'all' and 'other' send NO param (other filters client-side).
+      await notifier.setOriginFilter('all');
+      expect(client.lastOrigin, isNull);
+      await notifier.setOriginFilter('other');
+      expect(client.lastOrigin, isNull);
+    });
+
+    test("'other' mode client-drops known origins, keeps unknown", () async {
+      final notifier = SessionNotifier(
+        sdkClient: _OriginCapturingClient(seedRows: true),
+        websocket: MockWebSocketService(),
+      );
+      await notifier.setOriginFilter('all');
+      expect(notifier.state.sessions, hasLength(5));
+      await notifier.setOriginFilter('other');
+      expect(notifier.state.sessions.map((s) => s.id).toList(), [
+        'mcp',
+        'legacy',
+      ]);
+    });
+
+    test('setGroupMode is client-side (no refetch)', () async {
+      final client = _OriginCapturingClient();
+      final notifier = SessionNotifier(
+        sdkClient: client,
+        websocket: MockWebSocketService(),
+      );
+      await notifier.loadSessions();
+      final callsBefore = client.calls;
+      notifier.setGroupMode('employee');
+      expect(notifier.state.groupMode, 'employee');
+      expect(client.calls, callsBefore, reason: 'group mode never refetches');
+    });
+
+    test('restore helpers ignore the active origin filter', () async {
+      // Seeded rows: most-recent has history but origin 'voice' (hidden by
+      // the default human filter); an older gui row has no history.
+      final notifier = SessionNotifier(
+        sdkClient: _OriginCapturingClient(seedRows: true),
+        websocket: MockWebSocketService(),
+      );
+      await notifier.loadSessions();
+      // Filtered view: human origins only.
+      expect(notifier.state.sessions.map((s) => s.origin).toSet(), {
+        'tui',
+        'gui',
+      });
+      expect(notifier.findMostRecentSessionWithHistory()?.id, 'gui-empty-hist');
+
+      // Restore path must still find the voice session with real history.
+      final restored = await notifier.findMostRecentSessionForRestore();
+      expect(restored?.id, 'voice-latest');
+
+      final reusable = await notifier.findReusableEmptyForRestore();
+      expect(
+        reusable?.id,
+        'tui-plain',
+        reason: 'first non-archived row without history',
+      );
+    });
+  });
+
+  group('SessionsList dropdown reload (C4)', () {
+    testWidgets('dropdown selection drives a filtered refetch', (tester) async {
+      final client = _OriginCapturingClient(seedRows: true);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sessionProvider.overrideWith(
+              (ref) => SessionNotifier(
+                sdkClient: client,
+                websocket: MockWebSocketService(),
+              ),
+            ),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(
+              body: SizedBox(width: 300, height: 600, child: SessionsList()),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Only human-origin rows visible under the default filter.
+      expect(find.text('gui row'), findsOneWidget);
+      expect(find.text('voice row'), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('session-origin-filter')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('origin: all').last);
+      await tester.pumpAndSettle();
+
+      expect(client.lastOrigin, isNull);
+      expect(find.text('voice row'), findsOneWidget);
+    });
   });
 }
 
@@ -755,7 +883,10 @@ class _TestSdkClient extends SdkApiClient {
   _TestSdkClient(this._sessions) : super(host: 'localhost', port: 65432);
 
   @override
-  Future<List<Map<String, dynamic>>> listSessions({int? limit}) async {
+  Future<List<Map<String, dynamic>>> listSessions({
+    int? limit,
+    List<String>? origin,
+  }) async {
     return [..._sessions, ..._localSessions].map((s) => s.toJson()).toList();
   }
 
@@ -798,7 +929,10 @@ class _SlowLoadSdkClient extends SdkApiClient {
   _SlowLoadSdkClient() : super(host: 'localhost', port: 65431);
 
   @override
-  Future<List<Map<String, dynamic>>> listSessions({int? limit}) async {
+  Future<List<Map<String, dynamic>>> listSessions({
+    int? limit,
+    List<String>? origin,
+  }) async {
     // 50ms delay so loading state is visible
     await Future.delayed(const Duration(milliseconds: 50));
     return [];
@@ -810,7 +944,10 @@ class _ThrowingSdkClient extends SdkApiClient {
   _ThrowingSdkClient() : super(host: 'localhost', port: 65433);
 
   @override
-  Future<List<Map<String, dynamic>>> listSessions({int? limit}) async {
+  Future<List<Map<String, dynamic>>> listSessions({
+    int? limit,
+    List<String>? origin,
+  }) async {
     throw Exception('connection refused');
   }
 }
@@ -821,7 +958,10 @@ class _ArchiveThrowingSdkClient extends SdkApiClient {
   _ArchiveThrowingSdkClient() : super(host: 'localhost', port: 65434);
 
   @override
-  Future<List<Map<String, dynamic>>> listSessions({int? limit}) async {
+  Future<List<Map<String, dynamic>>> listSessions({
+    int? limit,
+    List<String>? origin,
+  }) async {
     return [
       Session(
         id: '1',
@@ -846,7 +986,10 @@ class _DeleteThrowingSdkClient extends SdkApiClient {
   _DeleteThrowingSdkClient() : super(host: 'localhost', port: 65435);
 
   @override
-  Future<List<Map<String, dynamic>>> listSessions({int? limit}) async {
+  Future<List<Map<String, dynamic>>> listSessions({
+    int? limit,
+    List<String>? origin,
+  }) async {
     return [
       Session(
         id: '1',
@@ -859,5 +1002,73 @@ class _DeleteThrowingSdkClient extends SdkApiClient {
   @override
   Future<void> deleteSession(String id) async {
     throw Exception('delete rpc failed');
+  }
+}
+
+/// Origin-aware stub: records the allow-list and call count; with
+/// [seedRows] returns five rows across origins (voice row is most recent
+/// WITH history, gui row older with history, plus an empty legacy set) so
+/// filter/restore semantics are testable without a daemon.
+class _OriginCapturingClient extends SdkApiClient {
+  _OriginCapturingClient({this.seedRows = false})
+    : super(host: 'localhost', port: 65436);
+
+  List<String>? lastOrigin;
+  int calls = 0;
+  final bool seedRows;
+
+  static final _rows = <Map<String, dynamic>>[
+    {
+      'id': 'voice-latest',
+      'name': 'voice row',
+      'created_at': '2026-01-01T00:00:00Z',
+      'last_activity': '2026-01-05T00:00:00Z',
+      'origin': 'voice',
+      'leaf_message_id': 12,
+    },
+    {
+      'id': 'gui-empty-hist',
+      'name': 'gui row',
+      'created_at': '2026-01-01T00:00:00Z',
+      'last_activity': '2026-01-04T00:00:00Z',
+      'origin': 'gui',
+      'leaf_message_id': 7,
+    },
+    {
+      'id': 'tui-plain',
+      'name': 'tui row',
+      'created_at': '2026-01-01T00:00:00Z',
+      'last_activity': '2026-01-03T00:00:00Z',
+      'origin': 'tui',
+      'leaf_message_id': null,
+    },
+    {
+      'id': 'mcp',
+      'name': 'mcp row',
+      'created_at': '2026-01-01T00:00:00Z',
+      'last_activity': '2026-01-02T00:00:00Z',
+      'origin': 'mcp',
+      'leaf_message_id': 3,
+    },
+    {
+      'id': 'legacy',
+      'name': 'legacy row',
+      'created_at': '2026-01-01T00:00:00Z',
+      'last_activity': '2026-01-01T00:00:00Z',
+      'origin': '',
+      'leaf_message_id': 2,
+    },
+  ];
+
+  @override
+  Future<List<Map<String, dynamic>>> listSessions({
+    int? limit,
+    List<String>? origin,
+  }) async {
+    calls++;
+    lastOrigin = origin;
+    if (!seedRows) return const [];
+    if (origin == null) return _rows;
+    return _rows.where((r) => origin.contains(r['origin'])).toList();
   }
 }

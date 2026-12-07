@@ -16,7 +16,10 @@ class _EmptySdkClient extends SdkApiClient {
   _EmptySdkClient() : super(host: 'localhost', port: 65439);
 
   @override
-  Future<List<Map<String, dynamic>>> listSessions({int? limit}) async => [];
+  Future<List<Map<String, dynamic>>> listSessions({
+    int? limit,
+    List<String>? origin,
+  }) async => [];
 }
 
 void main() {
