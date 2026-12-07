@@ -172,8 +172,11 @@ class _SidebarHomeScreenState extends ConsumerState<SidebarHomeScreen> {
   /// Falls back to creating a new session when none is reusable.
   Future<void> _createInitialSession() async {
     final notifier = ref.read(sessionProvider.notifier);
+    // Restore path: scan the UNFILTERED list (session-origin-views C4) so
+    // the default human-origin view filter cannot hide a reusable empty
+    // session created by another origin.
     final session =
-        notifier.findReusableEmptySession() ??
+        await notifier.findReusableEmptyForRestore() ??
         await notifier.createSession('new session');
     if (session != null && mounted) {
       setState(() => _selectedSession = session);
@@ -241,9 +244,10 @@ class _SidebarHomeScreenState extends ConsumerState<SidebarHomeScreen> {
         // Aligned restore policy (03-restore-queue-visibility T1): prefer
         // the most recent session WITH history (the one the user actually
         // used); only reuse an empty session or create one when nothing
-        // has content.
+        // has content. Restore scans the UNFILTERED list (session-origin-
+        // views C4) so the default human-origin filter can't hide it.
         final notifier = ref.read(sessionProvider.notifier);
-        var last = notifier.findMostRecentSessionWithHistory();
+        var last = await notifier.findMostRecentSessionForRestore();
         if (last == null) {
           await _createInitialSession();
           last = ref.read(activeSessionProvider);

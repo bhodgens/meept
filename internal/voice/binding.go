@@ -92,7 +92,16 @@ type SessionStore interface {
 	List() ([]NamedSession, error)
 	UpdateName(sessionID, name string) error
 	SetEmployeeID(sessionID, employeeID string) error
+	// SetOrigin stamps the C1 creation origin (session-origin-views
+	// leaf 02) on a freshly minted row. The daemon adapter delegates to
+	// session.Store.SetOrigin; internal/voice keeps its no-import seam.
+	SetOrigin(sessionID, origin string) error
 }
+
+// originVoice mirrors session.OriginVoice (C1). internal/voice must not
+// import internal/session (seam rule above), so the value is pinned here
+// and the e2e gate (session-origin-02) asserts the row carries it.
+const originVoice = "voice"
 
 // NamedSession is the projection of a stored session the name lookup
 // needs. It carries both identity keys.
@@ -505,6 +514,13 @@ func (b *Binding) resolveSession(employeeID, number string) (SessionHandle, erro
 	if err := b.deps.Sessions.SetEmployeeID(sess.ID, employeeID); err != nil {
 		return SessionHandle{}, fmt.Errorf("voice binding: bind employee on %s: %w", sess.ID, err)
 	}
+	// Creation stamp (session-origin-views leaf 02, C1): only the create
+	// branch below can mint a row, so the reuse branch above never
+	// overwrites an existing row's origin. Best-effort: a stamp failure
+	// must never fail the call binding (the row still lists as legacy).
+	if err := b.deps.Sessions.SetOrigin(sess.ID, originVoice); err != nil {
+		b.logger.Warn("voice binding: origin stamp failed", "session_id", sess.ID, "error", err)
+	}
 	return sess, nil
 }
 
@@ -525,6 +541,11 @@ func (b *Binding) createFreshSession(employeeID, ccid string) (SessionHandle, er
 	}
 	if err := b.deps.Sessions.SetEmployeeID(sess.ID, employeeID); err != nil {
 		return SessionHandle{}, fmt.Errorf("voice binding: bind employee on fresh %s: %w", sess.ID, err)
+	}
+	// Creation stamp (leaf 02, C1): fresh sessions always mint a new row,
+	// so this can never overwrite an existing row's origin. Best-effort.
+	if err := b.deps.Sessions.SetOrigin(sess.ID, originVoice); err != nil {
+		b.logger.Warn("voice binding: origin stamp failed on fresh", "session_id", sess.ID, "error", err)
 	}
 	return sess, nil
 }

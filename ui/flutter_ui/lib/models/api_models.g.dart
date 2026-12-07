@@ -79,6 +79,13 @@ _$SessionImpl _$$SessionImplFromJson(Map<String, dynamic> json) =>
       archived: json['archived'] as bool? ?? false,
       projectId: json['project_id'] as String?,
       projectPath: json['project_path'] as String?,
+      origin: json['origin'] as String? ?? '',
+      employeeId: json['employee_id'] as String? ?? '',
+      agents:
+          (json['agents'] as List<dynamic>?)
+              ?.map((e) => e as String)
+              .toList() ??
+          const <String>[],
       worktreeId: json['worktree_id'] as String?,
       worktreePath: json['worktree_path'] as String?,
       detectionContext: json['detection_context'] == null
@@ -102,6 +109,9 @@ Map<String, dynamic> _$$SessionImplToJson(_$SessionImpl instance) =>
       'archived': instance.archived,
       'project_id': instance.projectId,
       'project_path': instance.projectPath,
+      'origin': instance.origin,
+      'employee_id': instance.employeeId,
+      'agents': instance.agents,
       'worktree_id': instance.worktreeId,
       'worktree_path': instance.worktreePath,
       'detection_context': instance.detectionContext,

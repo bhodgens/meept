@@ -601,6 +601,10 @@ func (c *RPCClient) ListWorkers() (*types.WorkerListResponse, error) {
 // CreateSession creates a new session.
 func (c *RPCClient) CreateSession(name string, cwd string) (*types.Session, error) {
 	params := map[string]any{ParamName: name}
+	// Creation stamp (session-origin-views leaf 02): the TUI's create
+	// call declares its C1 origin. An older daemon handler that ignores
+	// unknown params is unaffected; leaf 03 consumes it in handleCreate.
+	params["origin"] = "tui"
 	if cwd != "" {
 		params["detection_context"] = map[string]string{"cwd": cwd}
 	}
@@ -617,9 +621,25 @@ func (c *RPCClient) CreateSession(name string, cwd string) (*types.Session, erro
 	return &resp, nil
 }
 
-// ListSessions gets all sessions.
+// ListSessions gets all sessions (no origin filter — the legacy C2 path,
+// byte-identical to pre-session-origin-views behavior). Kept with its
+// original signature because internal/transport and internal/sharedclient
+// pin it; the sessions tab uses ListSessionsFiltered.
 func (c *RPCClient) ListSessions() (*types.SessionListResponse, error) {
-	result, err := c.Call("session.list", nil)
+	return c.ListSessionsFiltered(nil)
+}
+
+// ListSessionsFiltered gets sessions whose origin is in originAny
+// (session-origin-views C2: session.list {"origin_any": [...]}). A nil or
+// empty originAny omits the param entirely and lists EVERYTHING — the
+// absent-filter legacy contract (the sessions tab's "all" mode relies on
+// this exact shape).
+func (c *RPCClient) ListSessionsFiltered(originAny []string) (*types.SessionListResponse, error) {
+	var params any
+	if len(originAny) > 0 {
+		params = map[string]any{"origin_any": originAny}
+	}
+	result, err := c.Call("session.list", params)
 	if err != nil {
 		return nil, err
 	}

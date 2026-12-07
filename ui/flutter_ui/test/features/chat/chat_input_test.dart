@@ -230,7 +230,10 @@ class _RaceSdkClient extends _StubSdkClient {
   Future<String> getClientConfig() async => '';
 
   @override
-  Future<List<Map<String, dynamic>>> listSessions({int? limit}) async => [];
+  Future<List<Map<String, dynamic>>> listSessions({
+    int? limit,
+    List<String>? origin,
+  }) async => [];
 
   @override
   Future<Map<String, dynamic>> updateSessionDescription(

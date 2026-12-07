@@ -25,7 +25,10 @@ class _StubSidebarSdkClient extends SdkApiClient {
   _StubSidebarSdkClient() : super(host: 'localhost', port: 65441);
 
   @override
-  Future<List<Map<String, dynamic>>> listSessions({int? limit}) async => [];
+  Future<List<Map<String, dynamic>>> listSessions({
+    int? limit,
+    List<String>? origin,
+  }) async => [];
 
   @override
   Future<List<Map<String, dynamic>>> listProjects() async => [];

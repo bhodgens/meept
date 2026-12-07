@@ -153,6 +153,10 @@ Mirrors the TUI's `d` / `shift+d` keys with pointer affordances. See [session.md
 - long-press opens a context menu with "delete permanently" (hard `DELETE`)
 - double-tap activates the session and routes to chat (`tabActivationProvider = HomeTab.chat`, `context.go('/')`)
 
+### Session origin filter + group modes (session-origin-views C4)
+
+The sessions view (`ui/flutter_ui/lib/features/sessions/sessions_list.dart`) carries a TUI-parity control row above the tree: an origin dropdown (key `session-origin-filter`) cycling `all / human / voice / employee / agent / other` — default `human` (origins `tui`/`cli`/`gui`) — and a group-mode dropdown (key `session-group-mode`) cycling `project / employee / agent`. Same semantics as the TUI (`docs/workflows/tui.md`): `human`/`voice`/`employee`/`agent` fetch server-side via `GET /api/v1/sessions?origin=a,b`; `all`/`other` fetch everything and `other` client-drops the known origins (`originQueryParam` / `sessionMatchesOriginFilter` in `session_notifier.dart`), keeping the TUI complement rule so mcp/telegram/daemon/legacy `''` rows land in `other`. Buckets are collapsible with namespaced collapse keys (`proj:`/`emp:`/`ag:` prefixes) so a bucket name cannot collide across group modes; each bucket shows the newest 20 (`bucketRowCap` in `session_tree.dart`) with a `show more (N)` tile that raises that bucket's slice by 20 per press, no refetch. Startup restore/auto-resume always scan an unfiltered `all`-origins fetch (`_sessionsForRestore` in `session_notifier.dart`) so the visible filter can never hide a session from restore. The `Session.origin` field is parsed from the API row (`api_models.dart`).
+
 ### Cached detail providers
 
 A `FutureProvider.family<Session, String>` (`sessionDetailFamily` in `ui/flutter_ui/lib/providers/session_detail.dart`) provides per-id caching for the sessions detail pane.

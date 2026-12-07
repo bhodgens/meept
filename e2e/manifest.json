@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generated": "2026-12-03",
+  "generated": "2026-12-07",
   "comment": "Maps repo path prefixes to e2e suites and lists the e2e scenario inventory. Consumed by scripts/e2e-affected.sh (path->suite mapping) and the pre-commit-e2e hook (coverage requirement). status: todo|implemented|deferred. diff: S|M|L. Coverage policy: every internal/ package maps to at least one suite. Thin smoke-only mappings (registry, resources, templates, preferences, pathutil, util, version, errcls, context, compress, sharedclient, shadow, gate, lint, debug, configui, integration, repomap, learning, selfimprove, agents, benchmark, bot, calendar, cluster, code, runtime, tui, placement) are deliberately thin coverage — behavioral suites welcome. stt/tts/browser/pty map to smoke only because no behavioral suite exists yet. Flutter surface (ui/flutter_ui/**) is covered Dart-side by the gui-flows suite (gui-terminal-01, gui-session-01, gui-quota-01, gui-stream-01, gui-stream-02) against a wire-shape stub: `cd ui/flutter_ui && flutter test test/e2e`. The ui/** path_map keys below make a Flutter change select that suite; scripts/e2e-affected.sh dispatches on suites[].runner to run the Dart command instead of go test (the pre-commit-e2e Go hook does not scan Dart files, so `make e2e-affected-area AREA=gui-flows` / CI's e2e-gui job is the gate). New-package census (pre-commit-e2e): every NEW internal/|pkg/|cmd/ package dir in a commit's staged ADDITIONS must match a path_map key (bidirectional slash-boundary prefix, trailing slashes stripped) or an 'exempt' entry mapping dir -> non-empty reason string; exempt entries are printed as residual risk on every hook run.",
   "path_map": {
     "e2e/suites/smoke": [
@@ -18,7 +18,8 @@
       "session-binding",
       "session-storage",
       "acp-wire",
-      "dispatch-trace"
+      "dispatch-trace",
+      "session-origin"
     ],
     "internal/comm/": [
       "ws-classification",
@@ -130,7 +131,8 @@
       "session-storage",
       "session-teardown",
       "state-identity",
-      "state-restart"
+      "state-restart",
+      "session-origin"
     ],
     "internal/memory/": [
       "bridges",
@@ -254,7 +256,8 @@
     "cmd/meept/": [
       "cli-surface",
       "skills-refresh-origin",
-      "employee-markdown"
+      "employee-markdown",
+      "session-origin"
     ],
     "cmd/meept-daemon/": [
       "daemon-lifecycle"
@@ -565,7 +568,8 @@
       "intake-status",
       "execution-observability",
       "dispatch-trace",
-      "payload-strip"
+      "payload-strip",
+      "session-origin"
     ],
     "internal/comm/web/": [
       "hitl-notifications"
@@ -792,6 +796,9 @@
     ],
     "e2e/suites/session-storage": [
       "session-storage"
+    ],
+    "e2e/suites/session-origin": [
+      "session-origin"
     ],
     "e2e/suites/naive-user-chat": [
       "naive-user-chat"
@@ -2029,6 +2036,11 @@
         "context-engineering-10 flagoff F20 (M7): flag-off turns byte-identical (in-test hash pin over recorded bodies); MaxMemoryContextTokens=2000 tripwire"
       ],
       "note": "ROOT e2e RED gate of the context-engineering tree (leaf 00T): contract-level files reference the C1-C10 symbols (metrics SessionCacheStats/DetectCacheBreak, llm.WithFrozenPrompt/MaskingPolicyConfig/ProgressiveConfig/AKVConfig/WithAKV/RuntimeManager SlotInfo+EraseSlot+RewindAndWarm, agent SelectionConfig+SelectBlocks, config WorkingMaxTokens) and are compile-RED until the owning branches land; flagoff_test.go is GREEN from day one (baseline pin) and must STAY green. Status flips to implemented when the suite goes GREEN."
+    },
+    {
+      "name": "session-origin",
+      "dir": "e2e/suites/session-origin",
+      "status": "implemented"
     }
   ],
   "scenarios": [
@@ -7650,6 +7662,67 @@
         "internal/agent/",
         "internal/llm/",
         "internal/metrics/"
+      ]
+    },
+    {
+      "id": "session-origin-01",
+      "suite": "session-origin",
+      "diff": "M",
+      "status": "todo",
+      "title": "session.list rows carry the C3 origin key (string, C1 value set) on every creation path — origin column present",
+      "paths": [
+        "internal/session/",
+        "internal/rpc/",
+        "e2e/suites/session-origin"
+      ]
+    },
+    {
+      "id": "session-origin-02",
+      "suite": "session-origin",
+      "diff": "M",
+      "status": "todo",
+      "title": "creation stamps on harness-reachable paths: CLI session create rows origin=cli, POST /api/v1/sessions rows origin=gui (voice/employee/mcp/telegram unreachable hermetically — unit-covered by leaf 02)",
+      "paths": [
+        "internal/session/",
+        "cmd/meept/",
+        "internal/comm/http/",
+        "e2e/suites/session-origin"
+      ]
+    },
+    {
+      "id": "session-origin-03",
+      "suite": "session-origin",
+      "diff": "M",
+      "status": "todo",
+      "title": "session.list {\"origin_any\":[...]} filters over the bus RPC; absent origin_any lists ALL (superset of any filtered set)",
+      "paths": [
+        "internal/session/",
+        "internal/rpc/",
+        "e2e/suites/session-origin"
+      ]
+    },
+    {
+      "id": "session-origin-04",
+      "suite": "session-origin",
+      "diff": "M",
+      "status": "todo",
+      "title": "GET /api/v1/sessions?origin=a,b filters; absent param is the legacy listing identity (superset assertion)",
+      "paths": [
+        "internal/comm/http/",
+        "internal/services/",
+        "e2e/suites/session-origin"
+      ]
+    },
+    {
+      "id": "session-origin-05",
+      "suite": "session-origin",
+      "diff": "M",
+      "status": "todo",
+      "title": "list rows carry the C3 agents array (DISTINCT message agent_ids); every row has the key, empty list allowed",
+      "paths": [
+        "internal/session/",
+        "internal/rpc/",
+        "e2e/suites/session-origin"
       ]
     }
   ]

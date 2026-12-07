@@ -57,6 +57,10 @@ type CreateSessionRequest struct {
 	ProjectID        string                    `json:"project_id,omitempty"`
 	DetectionContext *session.DetectionContext `json:"detection_context,omitempty"`
 	OwnerID          string                    `json:"owner_id,omitempty"` // multi-user: auth user id; "" = legacy unowned
+	// Origin stamps the creation origin (session-origin-views C1) at
+	// insert. The HTTP POST /api/v1/sessions handler always sets it to
+	// session.OriginGUI (leaf 02 ruling T2); empty = unstamped (legacy).
+	Origin string `json:"origin,omitempty"`
 }
 
 // CreateSession creates a new session.
@@ -72,7 +76,7 @@ func (s *SessionService) CreateSession(ctx context.Context, req CreateSessionReq
 	var err error
 	switch ownerStore := s.ownerStore(); {
 	case req.OwnerID != "" && ownerStore != nil:
-		sess, err = ownerStore.CreateForOwner(ctx, session.CreateForOwnerRequest{Name: name, OwnerID: req.OwnerID})
+		sess, err = ownerStore.CreateForOwner(ctx, session.CreateForOwnerRequest{Name: name, OwnerID: req.OwnerID, Origin: req.Origin})
 	case req.OwnerID != "":
 		// Ownership requested but the store predates OwnerStore: fall back
 		// to a plain create and stamp in memory so visibility rules still
@@ -83,6 +87,20 @@ func (s *SessionService) CreateSession(ctx context.Context, req CreateSessionReq
 		}
 	default:
 		sess, err = s.store.Create(name)
+	}
+	if err == nil && sess != nil && req.Origin != "" && sess.Origin == "" {
+		// Plain-Create paths (no OwnerStore / no owner): stamp the origin
+		// durably right after insert. The CreateForOwner path already
+		// carried it at INSERT, so this never double-writes.
+		if stampErr := s.store.SetOrigin(sess.ID, req.Origin); stampErr != nil {
+			s.logger.Warn("SetOrigin failed during session creation",
+				"session_id", sess.ID,
+				"origin", req.Origin,
+				"error", stampErr,
+			)
+		} else {
+			sess.Origin = req.Origin
+		}
 	}
 	if err != nil {
 		return nil, wrapError("session", "CreateSession", err)
@@ -249,6 +267,11 @@ func (s *SessionService) DeleteSession(ctx context.Context, req DeleteSessionReq
 type ListSessionsRequest struct {
 	Limit       int     `json:"limit,omitempty"`
 	Designation *string `json:"designation,omitempty"`
+	// OriginAny restricts results to sessions whose origin is in this
+	// allow-list (session-origin-views C2). nil/empty = ALL rows — the
+	// exact legacy listing. Composes with Designation/Viewer via AND;
+	// never overrides them.
+	OriginAny []string `json:"origin_any,omitempty"`
 	// Viewer restricts results to sessions owned by this multi-user viewer.
 	// nil = unfiltered (legacy single-user behavior).
 	Viewer *session.Viewer `json:"-"`
@@ -288,7 +311,10 @@ func (s *SessionService) GetMostRecent(ctx context.Context) (*session.Session, e
 	return sess, nil
 }
 
-// List returns all sessions, optionally filtered by designation status.
+// List returns all sessions, optionally filtered by designation status and
+// origin allow-list (session-origin-views C2: req.OriginAny nil/empty = ALL,
+// the exact legacy listing; a set allow-list ANDs with the other filters, it
+// never overrides designation or viewer scoping).
 // When req.Viewer is non-nil, results are restricted to that owner (plus
 // unowned legacy sessions); a nil viewer lists everything, exactly as before
 // multi-user support existed.
@@ -302,8 +328,13 @@ func (s *SessionService) List(ctx context.Context, req ListSessionsRequest) ([]*
 	)
 	if req.Viewer != nil {
 		sessions, err = s.listForViewer(ctx, req.Viewer)
+		// Viewer scoping comes from the OwnerStore surface (no origin
+		// arg); narrow in-process so the origin filter ANDs with it.
+		if err == nil && len(req.OriginAny) > 0 {
+			sessions = filterByOrigin(sessions, req.OriginAny)
+		}
 	} else {
-		sessions, err = s.store.List()
+		sessions, err = s.store.ListFiltered(req.OriginAny)
 	}
 	if err != nil {
 		return nil, wrapError("session", "List", err)
@@ -347,6 +378,24 @@ func (s *SessionService) listForViewer(ctx context.Context, viewer *session.View
 		return os.ListForViewer(ctx, viewer)
 	}
 	return session.OwnedListFallback(ctx, s.store, viewer)
+}
+
+// filterByOrigin keeps rows whose Origin is in originAny (session-origin-views
+// C2 allow-list semantics), preserving order. Used on the viewer-scoped path
+// where the OwnerStore listing carries no origin arg, so the origin filter
+// ANDs with viewer scoping instead of replacing it.
+func filterByOrigin(sessions []*session.Session, originAny []string) []*session.Session {
+	allow := make(map[string]bool, len(originAny))
+	for _, o := range originAny {
+		allow[o] = true
+	}
+	filtered := make([]*session.Session, 0, len(sessions))
+	for _, sess := range sessions {
+		if allow[sess.Origin] {
+			filtered = append(filtered, sess)
+		}
+	}
+	return filtered
 }
 
 // GetSessionViewable retrieves a session by ID with an optional ownership

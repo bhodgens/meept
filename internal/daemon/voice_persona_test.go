@@ -279,6 +279,10 @@ func (f fakeVoiceSessions) SetEmployeeID(sessionID, employeeID string) error {
 	return f.store.SetEmployeeID(sessionID, employeeID)
 }
 
+func (f fakeVoiceSessions) SetOrigin(sessionID, origin string) error {
+	return f.store.SetOrigin(sessionID, origin)
+}
+
 type captureRunner struct {
 	run func(context.Context, voice.SessionHandle, string) (string, error)
 }

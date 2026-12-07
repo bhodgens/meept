@@ -120,6 +120,13 @@ type Store interface {
 	// bughunt wave2 finding 4 — mirrors the GUI's auto-resume predicate).
 	GetMostRecent() *Session
 	List() ([]*Session, error)
+	// ListFiltered returns sessions whose origin is in originAny, in the
+	// exact same order List uses (session-origin-views C2). An empty or
+	// nil originAny lists everything — List() is ListFiltered(nil), so
+	// old callers (absent filter) keep byte-identical behavior. Every row
+	// carries the C3 agents projection (DISTINCT non-empty message
+	// agent_ids, one grouped query, empty slice allowed).
+	ListFiltered(originAny []string) ([]*Session, error)
 	Delete(id string) bool
 	Attach(sessionID, clientID string) error
 	Detach(sessionID, clientID string) error
@@ -203,6 +210,11 @@ type Store interface {
 	// SetEmployeeID persists the explicitly bound employee on a session
 	// (goal-completion follow-up #5). An empty employeeID clears it.
 	SetEmployeeID(sessionID, employeeID string) error
+	// SetOrigin stamps the creation origin (session-origin-views C1: one
+	// of the package Origin* constants, "" = legacy/unstamped) on a
+	// session after Create/Ensure. It never bumps last_activity — origin
+	// is a creation-time fact, not an activity. Errors on a missing row.
+	SetOrigin(sessionID, origin string) error
 	// SetPlanMode persists the per-session plan-mode collaboration flag
 	// (dsh DSH-9c) so the toggle survives a daemon restart. It backs the
 	// PlanModeController's PlanModePersistence seam; the durable read side

@@ -706,6 +706,21 @@ class Session with _$Session {
     @Default(false) @JsonKey(name: 'archived') bool archived,
     @JsonKey(name: 'project_id') String? projectId,
     @JsonKey(name: 'project_path') String? projectPath,
+
+    /// Creation origin stamped by the daemon (session-origin-views C1):
+    /// 'tui' | 'cli' | 'gui' | 'voice' | 'employee' | 'agent' | 'mcp' |
+    /// 'telegram' | 'daemon'; '' = legacy/unknown. Old daemons omit the
+    /// key entirely — _normaliseSessionJson defaults it.
+    @Default('') @JsonKey(name: 'origin') String origin,
+
+    /// Backend field 'employee_id' ('' when the session is not bound to
+    /// an employee). Drives the employee group-mode buckets (C4).
+    @Default('') @JsonKey(name: 'employee_id') String employeeId,
+
+    /// DISTINCT non-empty session_messages.agent_id values (C3). Empty
+    /// when no agent authored messages yet. Drives the agent group-mode
+    /// buckets (C4) — a session repeats under every agent.
+    @Default(<String>[]) @JsonKey(name: 'agents') List<String> agents,
     @JsonKey(name: 'worktree_id') String? worktreeId,
     @JsonKey(name: 'worktree_path') String? worktreePath,
     @JsonKey(name: 'detection_context') DetectionContext? detectionContext,
@@ -737,7 +752,23 @@ class Session with _$Session {
     final displayTitle = (description != null && description.isNotEmpty)
         ? description
         : (name.isEmpty ? 'Untitled' : name);
-    return {...json, 'name': displayTitle};
+
+    // Defensive origin/agents coercion (session-origin-views C3): OLD
+    // daemons omit both keys, and a key may arrive with an unexpected
+    // runtime type — never let that throw in fromJson.
+    final originRaw = json['origin'];
+    final agentsRaw = json['agents'];
+    return {
+      ...json,
+      'name': displayTitle,
+      'origin': originRaw is String ? originRaw : '',
+      'agents': agentsRaw is List
+          ? agentsRaw
+                .whereType<String>()
+                .where((a) => a.isNotEmpty)
+                .toList(growable: false)
+          : const <String>[],
+    };
   }
 }
 

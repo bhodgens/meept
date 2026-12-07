@@ -576,9 +576,19 @@ class SdkApiClient {
   /// The SDK does not currently model the Session entity because the
   /// OpenAPI spec leaves the response shape untyped; callers must
   /// deserialize each entry via the local `Session.fromJson`.
-  Future<List<Map<String, dynamic>>> listSessions({int? limit}) async {
+  ///
+  /// [origin] is the session-origin-views C2 allow-list: when non-empty
+  /// it is sent as `?origin=a,b` (comma-joined); nil/empty fetches ALL
+  /// rows, byte-identical to the legacy call.
+  Future<List<Map<String, dynamic>>> listSessions({
+    int? limit,
+    List<String>? origin,
+  }) async {
     final query = <String, dynamic>{};
     if (limit != null) query['limit'] = limit;
+    if (origin != null && origin.isNotEmpty) {
+      query['origin'] = origin.join(',');
+    }
 
     final raw = await _get('/api/v1/sessions', query: query);
     final sessionsRaw = raw['sessions'] as List?;

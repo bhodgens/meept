@@ -411,11 +411,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       if (active == null) {
         // Prefer the most recent session WITH history (the one the user
         // actually used); only reuse an empty session or create one when
-        // nothing has content.
+        // nothing has content. Restore scans the UNFILTERED list
+        // (session-origin-views C4) so the default human-origin view
+        // filter cannot change which session auto-resume picks.
         final notifier = ref.read(sessionProvider.notifier);
-        var session = notifier.findMostRecentSessionWithHistory();
+        var session = await notifier.findMostRecentSessionForRestore();
         session ??=
-            notifier.findReusableEmptySession() ??
+            await notifier.findReusableEmptyForRestore() ??
             await notifier.createSession('new session');
         if (session != null) {
           ref.read(activeSessionProvider.notifier).state = session;
