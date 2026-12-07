@@ -323,3 +323,102 @@ func TestCreateSession_ResolverFailureStillPersistsDetectionCWD(t *testing.T) {
 		t.Errorf("ResolveWorkingDir() = (%q, %q), want the detection CWD", dir, src)
 	}
 }
+
+// --- session-origin-views leaf 03: service filter + stamp plumbing --------
+
+// TestSessionServiceList_OriginAnyFilter pins ListSessionsRequest.OriginAny:
+// nil/empty = ALL rows in the legacy order; a set allow-list narrows, ANDing
+// with designation/limit rather than overriding them.
+func TestSessionServiceList_OriginAnyFilter(t *testing.T) {
+	ctx := context.Background()
+	store := session.NewMemoryStore(slog.New(slog.DiscardHandler))
+	svc := NewSessionService(store)
+
+	mk := func(name, origin string) {
+		sess, err := svc.CreateSession(ctx, CreateSessionRequest{Name: name, Origin: origin})
+		if err != nil {
+			t.Fatalf("CreateSession %s: %v", name, err)
+		}
+		// MemoryStore.List drops response-less sessions (pre-existing
+		// semantics) — seed an assistant message so rows are listable.
+		if err := store.SaveMessages(sess.ID, []session.Message{
+			{Role: "assistant", Content: "ok", EntryType: "message", BranchID: "main"},
+		}); err != nil {
+			t.Fatalf("SaveMessages: %v", err)
+		}
+	}
+	mk("gui-a", session.OriginGUI)
+	mk("cli-b", session.OriginCLI)
+	mk("legacy-c", "")
+
+	names := func(rows []*session.Session) map[string]bool {
+		out := map[string]bool{}
+		for _, r := range rows {
+			out[r.Name] = true
+		}
+		return out
+	}
+
+	all, err := svc.List(ctx, ListSessionsRequest{})
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if got := names(all); !got["gui-a"] || !got["cli-b"] || !got["legacy-c"] {
+		t.Errorf("absent OriginAny must list ALL, got %v", got)
+	}
+
+	filtered, err := svc.List(ctx, ListSessionsRequest{OriginAny: []string{session.OriginGUI}})
+	if err != nil {
+		t.Fatalf("List origin_any=[gui]: %v", err)
+	}
+	if got := names(filtered); !got["gui-a"] || got["cli-b"] || got["legacy-c"] {
+		t.Errorf("OriginAny=[gui] = %v, want only gui-a", got)
+	}
+
+	// Filter ANDs with limit: newest-first order preserved, capped.
+	capped, err := svc.List(ctx, ListSessionsRequest{OriginAny: []string{session.OriginGUI, session.OriginCLI}, Limit: 1})
+	if err != nil {
+		t.Fatalf("List filtered+limit: %v", err)
+	}
+	if len(capped) != 1 || (capped[0].Name != "cli-b" && capped[0].Name != "gui-a") {
+		t.Errorf("filter+limit = %v, want exactly one of the two stamped rows", names(capped))
+	}
+}
+
+// TestSessionServiceCreateSession_OriginStamp pins the create-path stamp:
+// CreateSessionRequest.Origin reaches the store row on the plain-Create
+// path (SetOrigin) and the CreateForOwner path (INSERT).
+func TestSessionServiceCreateSession_OriginStamp(t *testing.T) {
+	ctx := context.Background()
+	store := session.NewMemoryStore(slog.New(slog.DiscardHandler))
+	svc := NewSessionService(store)
+
+	sess, err := svc.CreateSession(ctx, CreateSessionRequest{Name: "stamped", Origin: session.OriginGUI})
+	if err != nil {
+		t.Fatalf("CreateSession: %v", err)
+	}
+	if sess.Origin != session.OriginGUI {
+		t.Errorf("response row Origin = %q, want %q", sess.Origin, session.OriginGUI)
+	}
+	if got := store.Get(sess.ID); got == nil || got.Origin != session.OriginGUI {
+		t.Errorf("store row Origin = %+v, want stamped %q", got, session.OriginGUI)
+	}
+
+	// Owner path rides CreateForOwner (Origin at INSERT).
+	owned, err := svc.CreateSession(ctx, CreateSessionRequest{Name: "owned", OwnerID: "user-x", Origin: session.OriginCLI})
+	if err != nil {
+		t.Fatalf("CreateSession owner: %v", err)
+	}
+	if owned.Origin != session.OriginCLI {
+		t.Errorf("owner row Origin = %q, want %q", owned.Origin, session.OriginCLI)
+	}
+
+	// Empty Origin stays unstamped (legacy identity).
+	plain, err := svc.CreateSession(ctx, CreateSessionRequest{Name: "plain"})
+	if err != nil {
+		t.Fatalf("CreateSession plain: %v", err)
+	}
+	if plain.Origin != "" {
+		t.Errorf("origin-less create stamped %q, want \"\"", plain.Origin)
+	}
+}
