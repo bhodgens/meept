@@ -321,8 +321,12 @@ func (t *FileEditTool) Execute(ctx context.Context, args map[string]any) (any, e
 				if recoverErr == nil {
 					// Recovery succeeded -- write the recovered content
 					result := strings.Join(recovered, "\n")
+					backupPath := editGuardSnapshot("file_edit: stale-anchor recovery", resolved, content)
 					if err := os.WriteFile(resolved, []byte(result), 0o644); err != nil { //nolint:gosec // G703: path is resolvePath()d and fence-checked ("write") at Execute entry
 						return nil, fmt.Errorf("recovery succeeded but write failed: %w", err)
+					}
+					if verr := editGuardVerify("file_edit: stale-anchor recovery", resolved, backupPath, []byte(result)); verr != nil {
+						return editGuardFailResult("file_edit: stale-anchor recovery", resolved, backupPath, verr), nil
 					}
 					msg := fmt.Sprintf("Edit applied with stale-anchor recovery to %s (%d lines, strategy: %s)", resolved, len(recovered), strategy)
 					if t.lspNotifier != nil {
@@ -332,7 +336,7 @@ func (t *FileEditTool) Execute(ctx context.Context, args map[string]any) (any, e
 					}
 					return tools.ToolResult{
 						Success: true,
-						Result:  msg,
+						Result:  editGuardMarker(msg, backupPath),
 					}, nil
 				}
 			}
@@ -343,8 +347,12 @@ func (t *FileEditTool) Execute(ctx context.Context, args map[string]any) (any, e
 				recovered, strategy, recoverErr := t.attemptSessionChainRecovery(lines, history, ops)
 				if recoverErr == nil {
 					result := strings.Join(recovered, "\n")
+					backupPath := editGuardSnapshot("file_edit: session-chain recovery", resolved, content)
 					if err := os.WriteFile(resolved, []byte(result), 0o644); err != nil { //nolint:gosec // G703: path is resolvePath()d and fence-checked ("write") at Execute entry
 						return nil, fmt.Errorf("session chain recovery succeeded but write failed: %w", err)
+					}
+					if verr := editGuardVerify("file_edit: session-chain recovery", resolved, backupPath, []byte(result)); verr != nil {
+						return editGuardFailResult("file_edit: session-chain recovery", resolved, backupPath, verr), nil
 					}
 					msg := fmt.Sprintf("Edit applied with session chain recovery to %s (%d lines, strategy: %s)", resolved, len(recovered), strategy)
 					if t.lspNotifier != nil {
@@ -354,7 +362,7 @@ func (t *FileEditTool) Execute(ctx context.Context, args map[string]any) (any, e
 					}
 					return tools.ToolResult{
 						Success: true,
-						Result:  msg,
+						Result:  editGuardMarker(msg, backupPath),
 					}, nil
 				}
 			}
@@ -434,8 +442,12 @@ func (t *FileEditTool) Execute(ctx context.Context, args map[string]any) (any, e
 	}
 
 	// Direct mode: write result immediately
+	backupPath := editGuardSnapshot("file_edit", resolved, content)
 	if err := os.WriteFile(resolved, []byte(output), 0o644); err != nil {
 		return nil, fmt.Errorf("failed to write file: %w", err)
+	}
+	if verr := editGuardVerify("file_edit", resolved, backupPath, []byte(output)); verr != nil {
+		return editGuardFailResult("file_edit", resolved, backupPath, verr), nil
 	}
 
 	// Compute evidence and summary (shared across both branches)
@@ -460,7 +472,7 @@ func (t *FileEditTool) Execute(ctx context.Context, args map[string]any) (any, e
 
 	return tools.ToolResult{
 		Success:  true,
-		Result:   summary,
+		Result:   editGuardMarker(summary, backupPath),
 		Evidence: evidence,
 	}, nil
 }

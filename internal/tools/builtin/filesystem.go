@@ -681,6 +681,16 @@ func (t *WriteFileTool) executeWrite(ctx context.Context, args map[string]any, p
 		flag = os.O_WRONLY | os.O_CREATE | os.O_TRUNC
 	}
 
+	// EditGuard (C2 row 4): snapshot the existing file ONLY when it exists
+	// and this is an overwrite (not append, not a new-file create). Append
+	// and create take NO snapshot and append NO marker (R5).
+	var backupPath string
+	if !appendMode {
+		if preData, readErr := os.ReadFile(resolved); readErr == nil {
+			backupPath = editGuardSnapshot("file_write", resolved, preData)
+		}
+	}
+
 	//nolint:gosec // user config directory/file permissions
 	f, err := os.OpenFile(resolved, flag, 0o644)
 	if err != nil {
@@ -690,6 +700,16 @@ func (t *WriteFileTool) executeWrite(ctx context.Context, args map[string]any, p
 
 	if _, err := f.WriteString(content); err != nil {
 		return nil, fmt.Errorf("failed to write file: %w", err)
+	}
+
+	// EditGuard (C2 row 4): verify the write landed the intended bytes.
+	// Overwrite only — an append's on-disk result is pre-image+content, not
+	// `content`, so the whole-file hash compare does not apply (and append
+	// takes no snapshot/marker per C2/R5).
+	if !appendMode {
+		if verr := editGuardVerify("file_write", resolved, backupPath, []byte(content)); verr != nil {
+			return editGuardFailResult("file_write", resolved, backupPath, verr), nil
+		}
 	}
 
 	// LSP writethrough notification
@@ -743,6 +763,7 @@ func (t *WriteFileTool) executeWrite(ctx context.Context, args map[string]any, p
 	if lspSuffix != "" {
 		msg += lspSuffix
 	}
+	msg = editGuardMarker(msg, backupPath)
 
 	return tools.ToolResult{
 		Success:  true,
@@ -849,6 +870,10 @@ func (t *DeleteFileTool) Execute(ctx context.Context, args map[string]any) (any,
 		return nil, fmt.Errorf("path is a directory, not a file: %s", resolved)
 	}
 
+	// EditGuard (C2 row 5): snapshot the file's bytes before unlinking —
+	// the backup becomes the only remaining copy. No verify after a delete.
+	backupPath := editGuardSnapshot("file_delete", resolved, mustReadIfExists(resolved))
+
 	if err := os.Remove(resolved); err != nil {
 		return nil, fmt.Errorf("failed to delete file: %w", err)
 	}
@@ -877,7 +902,7 @@ func (t *DeleteFileTool) Execute(ctx context.Context, args map[string]any) (any,
 
 	return tools.ToolResult{
 		Success:  true,
-		Result:   fmt.Sprintf("Successfully deleted %s (%d bytes)", resolved, fileSize),
+		Result:   editGuardMarker(fmt.Sprintf("Successfully deleted %s (%d bytes)", resolved, fileSize), backupPath),
 		Evidence: evidence,
 	}, nil
 }
