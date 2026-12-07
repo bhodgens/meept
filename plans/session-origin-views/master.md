@@ -179,11 +179,11 @@ The orchestrator (main model) verifies each child in-session:
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
 | 00T-gate-session-origin-e2e | TESTS_VALIDATED | 1 | RED verified in-session (5/5 assertion-level, commit 57cb7aaba); SO-02 partial (voice/employee/mcp unreachable e2e -> leaf 02 existing-file unit extensions); backfill -> leaf 01 T2; gate frozen |
-| 01-store-schema | IN_PROGRESS | 0 | Wave A dispatched |
-| 02-creation-stamps | PENDING | 0 | |
-| 03-api-filter | PENDING | 0 | |
-| 04-tui-views | PENDING | 0 | |
-| 05-gui-views | PENDING | 0 | |
+| 01-store-schema | COMPLETE | 1 | Reviewed in-session: gate untouched, ORDER BY preserved, ListFiltered/SetOrigin shapes pinned (366659f7b); SO-01/05 green; deviation: Agents no-omitempty (resolved toward frozen gate, recorded) |
+| 02-creation-stamps | COMPLETE | 1 | Reviewed in-session: mint-branch-only stamps verified, reuse never overwrites; SO-02/04 green, voice/daemon/telegram/http suites green (2465e37de) |
+| 03-api-filter | COMPLETE | 1 | Reviewed in-session: session.go hunks = filter surface only (disjoint from 02), SO-03/04 green, comm/http+services+session suites green (e28cdfa67) |
+| 04-tui-views | IN_PROGRESS | 0 | Wave C dispatched |
+| 05-gui-views | IN_PROGRESS | 0 | Wave C dispatched |
 | 06-docs-regen | PENDING | 0 | |
 
 ## Execution Budgets
