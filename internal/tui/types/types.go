@@ -251,6 +251,23 @@ type Session struct {
 	// Session designation (Plan 4.1)
 	Designation *SessionDesignation `json:"designation,omitempty"`
 
+	// Session-origin-views C3 row keys, mirrored from
+	// internal/session.Session. Both marshal WITHOUT omitempty so the
+	// keys are always present on the wire ("" origin and [] agents are
+	// real values, not absent fields).
+	//
+	// Origin is the creation-origin discriminator (one of
+	// tui|cli|gui|voice|employee|agent|mcp|telegram|daemon, "" for
+	// legacy/unstamped rows). Agents is the distinct non-empty
+	// session_messages.agent_id set projected by the store.
+	Origin string   `json:"origin"`
+	Agents []string `json:"agents"`
+
+	// EmployeeID mirrors the daemon's employee binding (goal-completion
+	// follow-up #5). Empty = unbound: the employee group mode renders it
+	// under "unassigned" (session-origin-views C4).
+	EmployeeID string `json:"employee_id,omitempty"`
+
 	// Project binding for agent execution context
 	ProjectID        string            `json:"project_id,omitempty"`
 	ProjectPath      string            `json:"project_path,omitempty"`

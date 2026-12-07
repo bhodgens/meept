@@ -396,6 +396,10 @@ func NewApp(socketPath string, cwd string) *App {
 	// 09-cli-affordances task 3: the plan card hint must name the real
 	// plans-view key, not a hardcoded "[5]".
 	app.chat.SetPlansViewKey(clientConfig.Keybindings.CommandPalette.ViewPlans)
+	// session-origin-views C4: the sessions tab's origin-filter/group
+	// cycle keys are config-overridable (keybindings.sessions).
+	app.sessions.SetViewKeys(clientConfig.Keybindings.Sessions.OriginFilter,
+		clientConfig.Keybindings.Sessions.GroupMode)
 
 	// Create modals
 	app.commandPalette = CommandPaletteModal(styles, clientConfig)

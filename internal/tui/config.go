@@ -97,6 +97,16 @@ type KeybindingsConfig struct {
 	Quit           string             `json:"quit"`            // Key to quit (default: "ctrl+c")
 	EscapeBehavior string             `json:"escape_behavior"` // "once", "twice", or "off" for clearing input (default: "once")
 	CommandPalette CommandPaletteKeys `json:"command_palette"` // Keys within command palette
+	Sessions       SessionsKeys       `json:"sessions"`        // Keys within the sessions tab
+}
+
+// SessionsKeys defines keys for the sessions tab (session-origin-views C4).
+// "" keeps the built-in default for each field.
+type SessionsKeys struct {
+	// OriginFilter cycles the origin filter (default: "o").
+	OriginFilter string `json:"origin_filter"`
+	// GroupMode cycles the group axis project/employee/agent (default: "g").
+	GroupMode string `json:"group_mode"`
 }
 
 // CommandPaletteKeys defines keys for command palette actions.
@@ -184,6 +194,16 @@ func DefaultClientConfig() *ClientConfig {
 				MemoryReview:  "v",
 				ViewActivity:  "a",
 				ViewKanban:    "b",
+			},
+			Sessions: SessionsKeys{
+				// session-origin-views C4: cycles inside the sessions
+				// tab. "o" also sits on command_palette.projects, but
+				// that binding resolves on the chat/palette/modal key
+				// paths before the sessions view ever sees a key, so
+				// the documented defaults stand (see the pin note in
+				// models/sessions.go).
+				OriginFilter: "o",
+				GroupMode:    "g",
 			},
 		},
 		Session: SessionConfig{
