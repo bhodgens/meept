@@ -81,6 +81,31 @@ answered turn id, while the async-ack `parked` terminal never claims the
 slot, so the real result still flows. Full TUI-side semantics (badge join,
 what the client sees): `tui.md`, "Terminal outcome relay".
 
+## Session origins
+
+Every session row carries an `origin` column (`sessions.origin`, `TEXT NOT NULL
+DEFAULT ''`) stamped at creation (session-origin-views C1). Canonical values:
+`tui`, `cli`, `gui`, `voice`, `employee`, `agent`, `mcp`, `telegram`, `daemon`;
+`''` = legacy/unknown. `migrate()` runs a one-shot, idempotent name-prefix
+backfill for legacy rows (`default`→tui, `cli-chat`/`oneshot_responses`→cli,
+`new session`→gui, `voice:`/`voice `→voice, `emp-sess-*`/`employee `→employee,
+`mcp-session`→mcp, `telegram-*`→telegram).
+
+- **RPC:** `session.list` accepts `{"origin_any": ["tui","cli","gui"]}` —
+  absent means list-everything (legacy callers unaffected). `session.create`
+  accepts an optional `"origin"` validated against the C1 set (unknown value
+  degrades to unstamped with a WARN, never fails the create). Rows gain
+  additive `origin` and `agents` (distinct non-empty `session_messages.agent_id`)
+  keys.
+- **HTTP:** `GET /api/v1/sessions?origin=a,b` (absent = all);
+  `POST /api/v1/sessions` stamps `gui`.
+- **CLI:** `meept session list --origin tui,cli` (repeatable or comma list;
+  absent = all).
+- **Surfaces:** the TUI sessions tab (`o`/`g` keys) and the GUI sessions view
+  (origin + group-mode dropdowns) filter by origin (default: human = tui/cli/gui)
+  and group by project/employee/agent with a 20-per-bucket cap — see
+  `docs/workflows/tui.md` and `docs/workflows/flutter_gui.md`.
+
 ## Archive
 
 Sessions can be soft-archived without deleting the underlying messages, branches, or embeddings. Archived sessions stay queryable (FTS5 keyword and vec0 semantic search continue to return hits from archived sessions), but are visually de-emphasized in client UIs.
