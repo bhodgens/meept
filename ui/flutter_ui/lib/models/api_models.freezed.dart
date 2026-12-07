@@ -775,6 +775,24 @@ mixin _$Session {
   String? get projectId => throw _privateConstructorUsedError;
   @JsonKey(name: 'project_path')
   String? get projectPath => throw _privateConstructorUsedError;
+
+  /// Creation origin stamped by the daemon (session-origin-views C1):
+  /// 'tui' | 'cli' | 'gui' | 'voice' | 'employee' | 'agent' | 'mcp' |
+  /// 'telegram' | 'daemon'; '' = legacy/unknown. Old daemons omit the
+  /// key entirely — _normaliseSessionJson defaults it.
+  @JsonKey(name: 'origin')
+  String get origin => throw _privateConstructorUsedError;
+
+  /// Backend field 'employee_id' ('' when the session is not bound to
+  /// an employee). Drives the employee group-mode buckets (C4).
+  @JsonKey(name: 'employee_id')
+  String get employeeId => throw _privateConstructorUsedError;
+
+  /// DISTINCT non-empty session_messages.agent_id values (C3). Empty
+  /// when no agent authored messages yet. Drives the agent group-mode
+  /// buckets (C4) — a session repeats under every agent.
+  @JsonKey(name: 'agents')
+  List<String> get agents => throw _privateConstructorUsedError;
   @JsonKey(name: 'worktree_id')
   String? get worktreeId => throw _privateConstructorUsedError;
   @JsonKey(name: 'worktree_path')
@@ -814,6 +832,9 @@ abstract class $SessionCopyWith<$Res> {
     @JsonKey(name: 'archived') bool archived,
     @JsonKey(name: 'project_id') String? projectId,
     @JsonKey(name: 'project_path') String? projectPath,
+    @JsonKey(name: 'origin') String origin,
+    @JsonKey(name: 'employee_id') String employeeId,
+    @JsonKey(name: 'agents') List<String> agents,
     @JsonKey(name: 'worktree_id') String? worktreeId,
     @JsonKey(name: 'worktree_path') String? worktreePath,
     @JsonKey(name: 'detection_context') DetectionContext? detectionContext,
@@ -847,6 +868,9 @@ class _$SessionCopyWithImpl<$Res, $Val extends Session>
     Object? archived = null,
     Object? projectId = freezed,
     Object? projectPath = freezed,
+    Object? origin = null,
+    Object? employeeId = null,
+    Object? agents = null,
     Object? worktreeId = freezed,
     Object? worktreePath = freezed,
     Object? detectionContext = freezed,
@@ -898,6 +922,18 @@ class _$SessionCopyWithImpl<$Res, $Val extends Session>
                 ? _value.projectPath
                 : projectPath // ignore: cast_nullable_to_non_nullable
                       as String?,
+            origin: null == origin
+                ? _value.origin
+                : origin // ignore: cast_nullable_to_non_nullable
+                      as String,
+            employeeId: null == employeeId
+                ? _value.employeeId
+                : employeeId // ignore: cast_nullable_to_non_nullable
+                      as String,
+            agents: null == agents
+                ? _value.agents
+                : agents // ignore: cast_nullable_to_non_nullable
+                      as List<String>,
             worktreeId: freezed == worktreeId
                 ? _value.worktreeId
                 : worktreeId // ignore: cast_nullable_to_non_nullable
@@ -957,6 +993,9 @@ abstract class _$$SessionImplCopyWith<$Res> implements $SessionCopyWith<$Res> {
     @JsonKey(name: 'archived') bool archived,
     @JsonKey(name: 'project_id') String? projectId,
     @JsonKey(name: 'project_path') String? projectPath,
+    @JsonKey(name: 'origin') String origin,
+    @JsonKey(name: 'employee_id') String employeeId,
+    @JsonKey(name: 'agents') List<String> agents,
     @JsonKey(name: 'worktree_id') String? worktreeId,
     @JsonKey(name: 'worktree_path') String? worktreePath,
     @JsonKey(name: 'detection_context') DetectionContext? detectionContext,
@@ -990,6 +1029,9 @@ class __$$SessionImplCopyWithImpl<$Res>
     Object? archived = null,
     Object? projectId = freezed,
     Object? projectPath = freezed,
+    Object? origin = null,
+    Object? employeeId = null,
+    Object? agents = null,
     Object? worktreeId = freezed,
     Object? worktreePath = freezed,
     Object? detectionContext = freezed,
@@ -1041,6 +1083,18 @@ class __$$SessionImplCopyWithImpl<$Res>
             ? _value.projectPath
             : projectPath // ignore: cast_nullable_to_non_nullable
                   as String?,
+        origin: null == origin
+            ? _value.origin
+            : origin // ignore: cast_nullable_to_non_nullable
+                  as String,
+        employeeId: null == employeeId
+            ? _value.employeeId
+            : employeeId // ignore: cast_nullable_to_non_nullable
+                  as String,
+        agents: null == agents
+            ? _value._agents
+            : agents // ignore: cast_nullable_to_non_nullable
+                  as List<String>,
         worktreeId: freezed == worktreeId
             ? _value.worktreeId
             : worktreeId // ignore: cast_nullable_to_non_nullable
@@ -1082,11 +1136,15 @@ class _$SessionImpl extends _Session {
     @JsonKey(name: 'archived') this.archived = false,
     @JsonKey(name: 'project_id') this.projectId,
     @JsonKey(name: 'project_path') this.projectPath,
+    @JsonKey(name: 'origin') this.origin = '',
+    @JsonKey(name: 'employee_id') this.employeeId = '',
+    @JsonKey(name: 'agents') final List<String> agents = const <String>[],
     @JsonKey(name: 'worktree_id') this.worktreeId,
     @JsonKey(name: 'worktree_path') this.worktreePath,
     @JsonKey(name: 'detection_context') this.detectionContext,
     @JsonKey(name: 'leaf_message_id') this.leafMessageId,
   }) : _attachedClients = attachedClients,
+       _agents = agents,
        super._();
 
   factory _$SessionImpl.fromJson(Map<String, dynamic> json) =>
@@ -1137,6 +1195,37 @@ class _$SessionImpl extends _Session {
   @override
   @JsonKey(name: 'project_path')
   final String? projectPath;
+
+  /// Creation origin stamped by the daemon (session-origin-views C1):
+  /// 'tui' | 'cli' | 'gui' | 'voice' | 'employee' | 'agent' | 'mcp' |
+  /// 'telegram' | 'daemon'; '' = legacy/unknown. Old daemons omit the
+  /// key entirely — _normaliseSessionJson defaults it.
+  @override
+  @JsonKey(name: 'origin')
+  final String origin;
+
+  /// Backend field 'employee_id' ('' when the session is not bound to
+  /// an employee). Drives the employee group-mode buckets (C4).
+  @override
+  @JsonKey(name: 'employee_id')
+  final String employeeId;
+
+  /// DISTINCT non-empty session_messages.agent_id values (C3). Empty
+  /// when no agent authored messages yet. Drives the agent group-mode
+  /// buckets (C4) — a session repeats under every agent.
+  final List<String> _agents;
+
+  /// DISTINCT non-empty session_messages.agent_id values (C3). Empty
+  /// when no agent authored messages yet. Drives the agent group-mode
+  /// buckets (C4) — a session repeats under every agent.
+  @override
+  @JsonKey(name: 'agents')
+  List<String> get agents {
+    if (_agents is EqualUnmodifiableListView) return _agents;
+    // ignore: implicit_dynamic_type
+    return EqualUnmodifiableListView(_agents);
+  }
+
   @override
   @JsonKey(name: 'worktree_id')
   final String? worktreeId;
@@ -1155,7 +1244,7 @@ class _$SessionImpl extends _Session {
 
   @override
   String toString() {
-    return 'Session(id: $id, title: $title, description: $description, conversationId: $conversationId, createdAt: $createdAt, lastActivity: $lastActivity, attachedClients: $attachedClients, designation: $designation, archived: $archived, projectId: $projectId, projectPath: $projectPath, worktreeId: $worktreeId, worktreePath: $worktreePath, detectionContext: $detectionContext, leafMessageId: $leafMessageId)';
+    return 'Session(id: $id, title: $title, description: $description, conversationId: $conversationId, createdAt: $createdAt, lastActivity: $lastActivity, attachedClients: $attachedClients, designation: $designation, archived: $archived, projectId: $projectId, projectPath: $projectPath, origin: $origin, employeeId: $employeeId, agents: $agents, worktreeId: $worktreeId, worktreePath: $worktreePath, detectionContext: $detectionContext, leafMessageId: $leafMessageId)';
   }
 
   @override
@@ -1185,6 +1274,10 @@ class _$SessionImpl extends _Session {
                 other.projectId == projectId) &&
             (identical(other.projectPath, projectPath) ||
                 other.projectPath == projectPath) &&
+            (identical(other.origin, origin) || other.origin == origin) &&
+            (identical(other.employeeId, employeeId) ||
+                other.employeeId == employeeId) &&
+            const DeepCollectionEquality().equals(other._agents, _agents) &&
             (identical(other.worktreeId, worktreeId) ||
                 other.worktreeId == worktreeId) &&
             (identical(other.worktreePath, worktreePath) ||
@@ -1210,6 +1303,9 @@ class _$SessionImpl extends _Session {
     archived,
     projectId,
     projectPath,
+    origin,
+    employeeId,
+    const DeepCollectionEquality().hash(_agents),
     worktreeId,
     worktreePath,
     detectionContext,
@@ -1246,6 +1342,9 @@ abstract class _Session extends Session {
     @JsonKey(name: 'archived') final bool archived,
     @JsonKey(name: 'project_id') final String? projectId,
     @JsonKey(name: 'project_path') final String? projectPath,
+    @JsonKey(name: 'origin') final String origin,
+    @JsonKey(name: 'employee_id') final String employeeId,
+    @JsonKey(name: 'agents') final List<String> agents,
     @JsonKey(name: 'worktree_id') final String? worktreeId,
     @JsonKey(name: 'worktree_path') final String? worktreePath,
     @JsonKey(name: 'detection_context')
@@ -1292,6 +1391,24 @@ abstract class _Session extends Session {
   @override
   @JsonKey(name: 'project_path')
   String? get projectPath;
+  @override
+  /// Creation origin stamped by the daemon (session-origin-views C1):
+  /// 'tui' | 'cli' | 'gui' | 'voice' | 'employee' | 'agent' | 'mcp' |
+  /// 'telegram' | 'daemon'; '' = legacy/unknown. Old daemons omit the
+  /// key entirely — _normaliseSessionJson defaults it.
+  @JsonKey(name: 'origin')
+  String get origin;
+  @override
+  /// Backend field 'employee_id' ('' when the session is not bound to
+  /// an employee). Drives the employee group-mode buckets (C4).
+  @JsonKey(name: 'employee_id')
+  String get employeeId;
+  @override
+  /// DISTINCT non-empty session_messages.agent_id values (C3). Empty
+  /// when no agent authored messages yet. Drives the agent group-mode
+  /// buckets (C4) — a session repeats under every agent.
+  @JsonKey(name: 'agents')
+  List<String> get agents;
   @override
   @JsonKey(name: 'worktree_id')
   String? get worktreeId;

@@ -36,11 +36,12 @@ func newSessionCmd() *cobra.Command {
 func newSessionListCmd() *cobra.Command {
 	var limit int
 	var outputJSON bool
+	var origins []string
 
 	cmd := &cobra.Command{
 		Use:   "list",
 		Short: "List sessions",
-		Long:  "List all chat sessions.",
+		Long:  "List all chat sessions. --origin filters by creation origin (tui, cli, gui, voice, employee, agent, mcp, telegram, daemon).",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client, err := connectDaemon()
 			if err != nil {
@@ -48,7 +49,12 @@ func newSessionListCmd() *cobra.Command {
 			}
 			defer client.Close()
 
-			rawResult, err := client.Call("session.list", map[string]any{"limit": limit})
+			params := map[string]any{"limit": limit}
+			if len(origins) > 0 {
+				// session-origin-views C2: absent origin_any lists everything
+				params["origin_any"] = origins
+			}
+			rawResult, err := client.Call("session.list", params)
 			if err != nil {
 				return fmt.Errorf("failed to list sessions: %w", err)
 			}
@@ -120,6 +126,7 @@ func newSessionListCmd() *cobra.Command {
 
 	cmd.Flags().IntVarP(&limit, "limit", "n", 50, "Maximum number of sessions to return")
 	cmd.Flags().BoolVar(&outputJSON, "json", false, "Output as JSON")
+	cmd.Flags().StringSliceVar(&origins, "origin", nil, "filter by creation origin (repeatable or comma list); absent = all")
 
 	return cmd
 }
@@ -159,6 +166,10 @@ func newSessionCreateCmd() *cobra.Command {
 			params := map[string]any{
 				"name":        name,
 				"description": description,
+				// Creation stamp (session-origin-views leaf 02):
+				// `meept session create` declares C1 origin "cli";
+				// leaf 03's handleCreate consumes it.
+				"origin": "cli",
 			}
 			if sessionCWD != "" {
 				params["detection_context"] = map[string]any{"cwd": sessionCWD}

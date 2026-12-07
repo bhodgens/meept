@@ -38,7 +38,10 @@ class _RestoreStubClient extends SdkApiClient {
   final created = <String>[];
 
   @override
-  Future<List<Map<String, dynamic>>> listSessions({int? limit}) async => [
+  Future<List<Map<String, dynamic>>> listSessions({
+    int? limit,
+    List<String>? origin,
+  }) async => [
     {
       'id': 'sess-last',
       'name': 'last real session',

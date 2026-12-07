@@ -19,6 +19,12 @@ import "context"
 type CreateForOwnerRequest struct {
 	Name    string // display name; defaults like Store.Create when empty
 	OwnerID string // auth user id stamping the session; "" = unowned
+	// Origin stamps the creation origin at insert (session-origin-views
+	// C1; the origin-aware half of the create-path shape). Empty = ""
+	// (legacy/unstamped), identical behavior to the pre-column path.
+	// Leaf 02 wires creation sites through either this field or
+	// Store.SetOrigin.
+	Origin string // one of the session Origin* constants; "" = unstamped
 }
 
 // Viewer filters listing/reads by owner identity.

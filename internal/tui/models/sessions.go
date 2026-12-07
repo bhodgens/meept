@@ -68,6 +68,19 @@ type SessionsModel struct {
 	err          error
 	plansErr     error // Error from fetching plans for selected session
 
+	// Origin filter + group modes (session-origin-views C4).
+	// originFilterMode selects the origin allow-list sent to
+	// session.list (filterHuman default); groupMode selects the tree
+	// bucket axis (groupProject default). showMore holds per-bucket
+	// visible caps, reset on every refresh. The cycle/group keys are
+	// config-overridable (Keybindings.Sessions) with the documented
+	// "o"/"g" defaults.
+	originFilterMode int
+	groupMode        int
+	showMore         map[string]int
+	originKey        string
+	groupKey         string
+
 	// Dispatch-trace surfacing (09-cli-affordances task 6): rows fetched
 	// via session.dispatch_trace for the selected session, plus the
 	// fetch error and loading flag. Shown in the detail pane.
@@ -83,16 +96,100 @@ type SessionsModel struct {
 	// Project-grouped tree state. collapsed holds C2 buckets whose children
 	// are hidden; the remaining fields are derived from the last row build
 	// and map table rows (which include group headers) back to sessions.
-	collapsed   map[string]bool
-	rowSessions []*types.Session // nil for group header rows
-	rowBuckets  []string         // C2 bucket of each rendered row
-	headerRows  map[string]int   // bucket -> row index of its group header
+	collapsed    map[string]bool
+	rowSessions  []*types.Session // nil for group header rows
+	rowBuckets   []string         // namespaced bucket of each rendered row
+	rowKinds     []int8           // rowKind{Session,Header,ShowMore} per row
+	headerRows   map[string]int   // bucket -> row index of its group header
+	showMoreRows map[string]int   // bucket -> row index of its show-more row
+}
+
+// Group modes (session-origin-views C4): `g` cycles project -> employee ->
+// agent. The numeric values are the pinned cycle order (groupMode int).
+const (
+	groupProject = iota
+	groupEmployee
+	groupAgent
+	groupModeCount
+)
+
+// groupLabels are the lowercase status-line names of the group modes,
+// indexed by groupMode.
+var groupLabels = [groupModeCount]string{"project", "employee", "agent"}
+
+// Origin filter modes (session-origin-views C4): `o` cycles
+// all -> human -> voice -> employee -> agent -> other. The numeric values
+// are the pinned cycle order (originFilterMode int).
+const (
+	filterAll = iota
+	filterHuman
+	filterVoice
+	filterEmployee
+	filterAgent
+	filterOther
+	filterModeCount
+)
+
+// filterLabels are the lowercase status-line names of the origin filters,
+// indexed by originFilterMode.
+var filterLabels = [filterModeCount]string{"all", "human", "voice", "employee", "agent", "other"}
+
+// originHuman / originVoice / originEmployee / originAgent are the C1
+// canonical origin sets behind the explicit filters. The "other" filter is
+// NOT sent server-side: the client fetches everything and drops rows whose
+// origin is in one of these sets (originKnown), so an origin value newer
+// than this client still lands in "other" instead of vanishing.
+var (
+	originHuman    = []string{"tui", "cli", "gui"}
+	originVoice    = []string{"voice"}
+	originEmployee = []string{"employee"}
+	originAgent    = []string{"agent"}
+)
+
+// originKnown is the union of the explicit filter sets — the client-side
+// complement rule for the "other" filter.
+var originKnown = map[string]bool{
+	"tui": true, "cli": true, "gui": true,
+	"voice": true, "employee": true, "agent": true,
+}
+
+// originAnyFor returns the session.list origin_any allow-list for a filter
+// mode, or nil when the fetch must be unfiltered (modes "all" and "other"
+// both fetch everything; "other" trims client-side after landing).
+func originAnyFor(mode int) []string {
+	switch mode {
+	case filterHuman:
+		return originHuman
+	case filterVoice:
+		return originVoice
+	case filterEmployee:
+		return originEmployee
+	case filterAgent:
+		return originAgent
+	default: // filterAll, filterOther
+		return nil
+	}
+}
+
+// filterRowsForOther implements the C4 "other" complement: keep rows whose
+// origin is not in any explicit filter set (legacy "" counts as other).
+func filterRowsForOther(rows []types.Session) []types.Session {
+	out := make([]types.Session, 0, len(rows))
+	for _, s := range rows {
+		if !originKnown[s.Origin] {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // SessionsRPCClient interface for the sessions model.
 type SessionsRPCClient interface {
 	Call(method string, params any) (json.RawMessage, error)
-	ListSessions() (*types.SessionListResponse, error)
+	// ListSessionsFiltered lists sessions whose origin is in originAny;
+	// nil/empty originAny lists everything (session-origin-views C2:
+	// absent origin_any = ALL).
+	ListSessionsFiltered(originAny []string) (*types.SessionListResponse, error)
 	IsConnected() bool
 }
 
@@ -144,7 +241,52 @@ func NewSessionsModel(rpc SessionsRPCClient) *SessionsModel {
 	return &SessionsModel{
 		rpc:   rpc,
 		table: t,
+		// C4 default view: human-origin sessions grouped by project.
+		originFilterMode: filterHuman,
+		originKey:        defaultSessionsOriginKey,
+		groupKey:         defaultSessionsGroupKey,
 	}
+}
+
+// Default `o`/`g` keys (session-origin-views C4). `o` was NOT free
+// repo-wide — Keybindings.CommandPalette.Projects binds "o" — but that
+// binding lives on the chat/palette/modal key paths in app.go, which all
+// resolve before the sessions view ever sees the key (app.go delegates
+// non-modal keys straight to SessionsModel.Update), so "o"/"g" stay the
+// documented defaults inside the sessions tab.
+const (
+	defaultSessionsOriginKey = "o"
+	defaultSessionsGroupKey  = "g"
+)
+
+// SetViewKeys overrides the origin-filter / group-cycle keys from config
+// (Keybindings.Sessions.OriginFilter / GroupMode). An empty value keeps
+// the "o"/"g" default. Called by App once at construction.
+func (m *SessionsModel) SetViewKeys(originKey, groupKey string) {
+	if originKey != "" {
+		m.originKey = originKey
+	}
+	if groupKey != "" {
+		m.groupKey = groupKey
+	}
+}
+
+// cycleOriginFilter advances the origin filter one step in the pinned C4
+// cycle (all -> human -> voice -> employee -> agent -> other -> all) and
+// refetches. The show-more caps reset with the fresh fetch.
+func (m *SessionsModel) cycleOriginFilter() tea.Cmd {
+	m.originFilterMode = (m.originFilterMode + 1) % filterModeCount
+	m.showMore = nil
+	return m.fetchSessions
+}
+
+// cycleGroupMode advances the group axis one step (project -> employee ->
+// agent -> project). Pure re-render: the cached rows already carry
+// employee_id/agents, so no refetch is needed.
+func (m *SessionsModel) cycleGroupMode() {
+	m.groupMode = (m.groupMode + 1) % groupModeCount
+	m.showMore = nil
+	m.updateSessionsTable()
 }
 
 // SetSize updates the model dimensions.
@@ -203,7 +345,9 @@ func (m *SessionsModel) fetchSessions() tea.Msg {
 		return SessionsUpdateMsg{Err: fmt.Errorf("not connected")}
 	}
 
-	resp, err := m.rpc.ListSessions()
+	// C2/C4: the sessions tab sends the active origin filter as
+	// origin_any; "all"/"other" send nil (absent param = ALL rows).
+	resp, err := m.rpc.ListSessionsFiltered(originAnyFor(m.originFilterMode))
 	if err != nil {
 		return SessionsUpdateMsg{Err: err}
 	}
@@ -262,7 +406,17 @@ func (m *SessionsModel) Update(msg tea.Msg) tea.Cmd {
 			return nil
 		}
 		m.err = nil
-		m.sessions = msg.Sessions
+		if m.originFilterMode == filterOther {
+			// C4 "other" = complement of the explicit sets, applied
+			// client-side on an unfiltered fetch (origin values newer
+			// than this client stay visible instead of vanishing).
+			m.sessions = filterRowsForOther(msg.Sessions)
+		} else {
+			m.sessions = msg.Sessions
+		}
+		// Fresh list = fresh caps: per-bucket show-more counts reset on
+		// every refresh (the cached row set changed).
+		m.showMore = nil
 		m.sortSessions()
 		prevID := ""
 		if m.selected != nil {
@@ -317,6 +471,16 @@ func (m *SessionsModel) Update(msg tea.Msg) tea.Cmd {
 		return nil
 
 	case tea.KeyPressMsg:
+		// Defensive normalization: a SessionsModel built without
+		// NewSessionsModel (zero value) must not have an empty cycle
+		// key matching no-op keys.
+		if m.originKey == "" {
+			m.originKey = defaultSessionsOriginKey
+		}
+		if m.groupKey == "" {
+			m.groupKey = defaultSessionsGroupKey
+		}
+
 		if m.showingDetail {
 			if msg.String() == KeyEsc || msg.String() == "q" {
 				m.showingDetail = false
@@ -341,6 +505,18 @@ func (m *SessionsModel) Update(msg tea.Msg) tea.Cmd {
 			return func() tea.Msg {
 				return OpenSearchViewMsg{Scope: "sessions"}
 			}
+
+		case m.originKey:
+			// C4: cycle the origin filter (all -> human -> voice ->
+			// employee -> agent -> other) and refetch through the
+			// existing refresh path.
+			return m.cycleOriginFilter()
+
+		case m.groupKey:
+			// C4: cycle the group axis (project -> employee -> agent).
+			// Re-renders from cached rows; no refetch needed.
+			m.cycleGroupMode()
+			return nil
 
 		case "r":
 			m.loading = true
@@ -397,6 +573,12 @@ func (m *SessionsModel) Update(msg tea.Msg) tea.Cmd {
 			return nil
 
 		case KeyEnter:
+			// On a "show more" row the key extends that bucket's cap
+			// (C4) instead of opening a session detail.
+			if m.cursorIsShowMore() {
+				m.expandShowMore()
+				return nil
+			}
 			if s := m.selectedSession(); s != nil {
 				// Return command that signals session switch with chat view
 				return func() tea.Msg {
@@ -411,6 +593,12 @@ func (m *SessionsModel) Update(msg tea.Msg) tea.Cmd {
 			return nil
 
 		case KeyRight:
+			// Right on a "show more" row extends that bucket's cap by
+			// another 20 (C4); otherwise it expands the group.
+			if m.cursorIsShowMore() {
+				m.expandShowMore()
+				return nil
+			}
 			// Expand the project group under the cursor (show its children).
 			m.setBucketCollapsed(m.bucketAtCursor(), false)
 			return nil
@@ -469,7 +657,9 @@ func (m *SessionsModel) updateSessionsTable() {
 	tree := m.buildSessionTreeRows()
 	m.rowSessions = tree.sessions
 	m.rowBuckets = tree.buckets
+	m.rowKinds = tree.kinds
 	m.headerRows = tree.headers
+	m.showMoreRows = tree.showMoreRows
 
 	tableutil.SetRows(&m.table, tree.rows)
 
@@ -591,7 +781,7 @@ func (m *SessionsModel) View() string {
 		MaxWidth(m.width)
 
 	b.WriteString("\n")
-	b.WriteString(hintStyle.Render("n: new | d: archive | D: delete | t: trace | r: refresh | enter: details | up/down: navigate | left/right: collapse/expand | f: search | ?: help"))
+	b.WriteString(hintStyle.Render("n: new | d: archive | D: delete | t: trace | r: refresh | o: origin filter | g: group | enter: details | up/down: navigate | left/right: collapse/expand | f: search | ?: help"))
 
 	return b.String()
 }
@@ -606,8 +796,13 @@ func (m *SessionsModel) renderHeader() string {
 
 	title := titleStyle.Render("sessions")
 	count := countStyle.Render(fmt.Sprintf("(%d)", len(m.sessions)))
+	// C4 status readout: current origin filter + group mode, lowercase.
+	// The counts sit outside the golden's uppercase probe by construction
+	// (no uppercase letters in either label set).
+	mode := countStyle.Render(fmt.Sprintf("  filter: %s  group: %s",
+		filterLabels[m.originFilterMode], groupLabels[m.groupMode]))
 
-	return lipgloss.JoinHorizontal(lipgloss.Left, title, "  ", count)
+	return lipgloss.JoinHorizontal(lipgloss.Left, title, "  ", count, mode)
 }
 
 func (m *SessionsModel) renderSessionDetail() string {
@@ -917,6 +1112,8 @@ func (m *SessionsModel) renderHelp() string {
 	content += keyStyle.Render("t") + descStyle.Render("show dispatch trace for selected session") + "\n"
 	content += keyStyle.Render("esc") + descStyle.Render("close detail") + "\n"
 	content += keyStyle.Render("r") + descStyle.Render("refresh sessions") + "\n"
+	content += keyStyle.Render(m.originKey) + descStyle.Render("cycle origin filter (all, human, voice, employee, agent, other)") + "\n"
+	content += keyStyle.Render(m.groupKey) + descStyle.Render("cycle group mode (project, employee, agent)") + "\n"
 	content += keyStyle.Render("f") + descStyle.Render("search sessions") + "\n"
 	content += keyStyle.Render("?") + descStyle.Render("toggle this help") + "\n"
 

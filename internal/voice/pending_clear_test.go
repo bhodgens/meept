@@ -87,6 +87,7 @@ func (s *c2SessionStore) Create(name string) (SessionHandle, error) {
 func (s *c2SessionStore) List() ([]NamedSession, error)   { return nil, nil }
 func (s *c2SessionStore) UpdateName(_, _ string) error    { return nil }
 func (s *c2SessionStore) SetEmployeeID(_, _ string) error { return nil }
+func (s *c2SessionStore) SetOrigin(_, _ string) error     { return nil }
 
 // frameRecorder captures SendSay frames.
 type frameRecorder struct {

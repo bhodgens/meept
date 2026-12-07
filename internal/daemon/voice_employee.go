@@ -279,6 +279,12 @@ func (a sessionStoreAdapter) SetEmployeeID(sessionID, employeeID string) error {
 	return a.store.SetEmployeeID(sessionID, employeeID)
 }
 
+// SetOrigin implements voice.SessionStore (session-origin-views leaf 02):
+// delegates the C1 creation stamp onto the real session.Store.
+func (a sessionStoreAdapter) SetOrigin(sessionID, origin string) error {
+	return a.store.SetOrigin(sessionID, origin)
+}
+
 // loopTurnRunner adapts agent.Manager onto voice.TurnRunner: the loop is
 // cloned per session via GetOrCreateWired (never the shared template),
 // the BOUND EMPLOYEE'S DEFINITION is stamped onto the loop before every

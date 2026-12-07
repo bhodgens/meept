@@ -37,9 +37,10 @@ class _RenameSdkClient extends SdkApiClient {
   };
 
   @override
-  Future<List<Map<String, dynamic>>> listSessions({int? limit}) async => [
-    Map<String, dynamic>.from(backendRow),
-  ];
+  Future<List<Map<String, dynamic>>> listSessions({
+    int? limit,
+    List<String>? origin,
+  }) async => [Map<String, dynamic>.from(backendRow)];
 
   @override
   Future<Map<String, dynamic>> updateSessionDescription(
