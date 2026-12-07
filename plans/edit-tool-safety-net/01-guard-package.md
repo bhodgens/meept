@@ -20,6 +20,12 @@
 - **Budget exceptions:** none
 - **Concurrency Group:** serial
 - **Audit references:** master.md R1, R3, R6
+- **COMMIT POSTURE (dated addendum 2026-12-07, post-gate-validation):**
+  gate tests land TOGETHER with this leaf's implementation in ONE commit
+  (meept pre-commit-u1000 blocks a test-only RED gate commit; sanctioned
+  co-commit shape from red-gate-test-parking). RED was proven in-session
+  before implementation dispatch: both suites fail on undefined C1
+  symbols only. Orchestrator commits; you still must NOT commit.
 
 ## Goal
 
