@@ -178,8 +178,8 @@ The orchestrator (main model) verifies each child in-session:
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 00T-gate-session-origin-e2e | PENDING | 0 | |
-| 01-store-schema | PENDING | 0 | |
+| 00T-gate-session-origin-e2e | TESTS_VALIDATED | 1 | RED verified in-session (5/5 assertion-level, commit 57cb7aaba); SO-02 partial (voice/employee/mcp unreachable e2e -> leaf 02 existing-file unit extensions); backfill -> leaf 01 T2; gate frozen |
+| 01-store-schema | IN_PROGRESS | 0 | Wave A dispatched |
 | 02-creation-stamps | PENDING | 0 | |
 | 03-api-filter | PENDING | 0 | |
 | 04-tui-views | PENDING | 0 | |
@@ -217,14 +217,16 @@ validated by the control agent (orchestrator, in-session).
 
 | # | Feature | Source | Unit tests | E2E tests | Status |
 |---|---------|--------|-----------|-----------|--------|
-| F1 | origin column + backfill | 01 | store_sqlite_test additions via e2e only? NO — new feature tests go e2e (AGENTS.md); backfill covered in e2e | session-origin-01 | PENDING |
-| F2 | creation stamps | 02 | n/a (covered via F1/F3 e2e) | session-origin-02 | PENDING |
-| F3 | origin filter RPC+HTTP | 03 | n/a | session-origin-03, -04 | PENDING |
-| F4 | agents array in rows | 01 | n/a | session-origin-05 | PENDING |
+| F1 | origin column + backfill | 01 | store_sqlite_test.go EXTENSION (existing file; backfill incl. — per 00T report, harness has no pre-migration seed path) | session-origin-01 | VALIDATED |
+| F2 | creation stamps | 02 | existing-file extensions: voice/binding_test.go, daemon employee_chat_session test, comm http + telegram handler tests (e2e-unreachable paths; repo rule bans NEW feature-test files, extension is the sanctioned shape) | session-origin-02 | VALIDATED |
+| F3 | origin filter RPC+HTTP | 03 | n/a | session-origin-03, -04 | VALIDATED |
+| F4 | agents array in rows | 01 | n/a | session-origin-05 | VALIDATED |
 | F5 | TUI filter+group+cap | 04 | golden `sessions_view.txt` + sessions_test.go | cli-surface n/a | PENDING |
 | F6 | GUI filter+group+cap | 05 | dart tests in test/features/sessions/ | n/a | PENDING |
 
-Statuses: PENDING | DELTA (mismatch, resolution in progress) | VALIDATED
+Delta log: 2026-12-07, F1, plan->tests+leaf, backfill seeded via store unit
+extension (harness limitation); F2, plan->leaf, 4 creation paths unreachable
+hermetically, covered as existing-file unit extensions (00T report).
 
 ## Frozen Documents
 
