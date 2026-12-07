@@ -149,8 +149,8 @@ func newHeadlessAppSessions(t *testing.T, w, h int) *headlessProgram {
 	hp := newHeadlessApp(t, w, h)
 	old := goldenSessionStamp
 	sessions := []types.Session{
-		{ID: "sess-alpha", Name: "alpha", Description: "alpha session", CreatedAt: old, LastActivity: old},
-		{ID: "sess-beta", Name: "beta", Description: "beta session", CreatedAt: old, LastActivity: old},
+		{ID: "sess-alpha", Name: "alpha", Description: "alpha session", Origin: "tui", CreatedAt: old, LastActivity: old},
+		{ID: "sess-beta", Name: "beta", Description: "beta session", Origin: "cli", CreatedAt: old, LastActivity: old},
 	}
 	raw, err := json.Marshal(map[string]any{"sessions": sessions})
 	if err != nil {

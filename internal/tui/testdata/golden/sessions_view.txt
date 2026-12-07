@@ -1,5 +1,5 @@
  meept
-sessions  (2)                                          ╭───────────────────────╮
+sessions  (2)  filter: human  group: project           ╭───────────────────────╮
 ╭───────────────────────╮╭──────────────────────────╮  │  meept dev (commit:   │
 │ title       cr…  las… ││alpha session             │  │    unknown, built:    │
 │───────────────────────││                          │  │       unknown)        │
@@ -16,9 +16,9 @@ sessions  (2)                                          ╭───────�
 ╰───────────────────────╯╰──────────────────────────╯  │                       │
                                                        │ ⢰⣆⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢰⡆   │
 n: new | d: archive | D: delete | t: trace | r: refresh│ ⠈⠁⠀⠈⠁⠀⠢⠀⢠⣤⣄⠀⠠⠂⠀⠉⠀⠈⠁   │
-| enter: details | up/down: navigate | left/right:     │ ⢀⡀⠀⠀⠀⠀⡠⠀⠘⠛⠓⠀⠠⡀⠀⠀⠀⢀⡀   │
-collapse/expand | f: search | ?: help                  │ ⠸⠗⠀⠈⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠉⠀⠸⠇   │
-                                                       │                       │
+| o: origin filter | g: group | enter: details |       │ ⢀⡀⠀⠀⠀⠀⡠⠀⠘⠛⠓⠀⠠⡀⠀⠀⠀⢀⡀   │
+up/down: navigate | left/right: collapse/expand | f:   │ ⠸⠗⠀⠈⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠉⠀⠸⠇   │
+search | ?: help                                       │                       │
                                                        │                       │
                                                        ╰───────────────────────╯
  ● │ ^X menu │ ^S sessions │ ^P find │ ^C quit │

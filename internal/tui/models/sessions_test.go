@@ -12,19 +12,25 @@ import (
 )
 
 // mockSessionsRPC implements SessionsRPCClient for sessions model tests.
+// lastOriginAny records the origin filter of the most recent
+// ListSessionsFiltered call (C4 fetch-on-filter-change assertions).
 type mockSessionsRPC struct {
-	connected  bool
-	sessions   []types.Session
-	listErr    error
-	callResult json.RawMessage
-	callErr    error
+	connected     bool
+	sessions      []types.Session
+	listErr       error
+	callResult    json.RawMessage
+	callErr       error
+	lastOriginAny []string
+	listCalls     int
 }
 
 func (m *mockSessionsRPC) Call(method string, params any) (json.RawMessage, error) {
 	return m.callResult, m.callErr
 }
 
-func (m *mockSessionsRPC) ListSessions() (*types.SessionListResponse, error) {
+func (m *mockSessionsRPC) ListSessionsFiltered(originAny []string) (*types.SessionListResponse, error) {
+	m.lastOriginAny = originAny
+	m.listCalls++
 	if m.listErr != nil {
 		return nil, m.listErr
 	}
@@ -468,5 +474,187 @@ func TestSessionsModel_DesignationBadgeLowercase(t *testing.T) {
 	}
 	if badge := m.getDesignationBadge(normal); contains(badge, "[normal]") || contains(badge, "[NORMAL]") {
 		t.Errorf("normal priority should render no priority badge; got %q", badge)
+	}
+}
+
+// --- session-origin-views leaf 04: origin filter + group modes ---
+
+func pressKey(r rune) tea.KeyPressMsg { return tea.KeyPressMsg{Code: r, Text: string(r)} }
+
+func containsAll(s string, subs ...string) bool {
+	for _, sub := range subs {
+		if !strings.Contains(s, sub) {
+			return false
+		}
+	}
+	return true
+}
+
+// C4 default: the sessions tab's initial origin filter is HUMAN and the
+// first fetch sends origin_any ["tui","cli","gui"].
+func TestSessionsModel_OriginFilter_DefaultIsHumanOnFirstFetch(t *testing.T) {
+	rpc := &mockSessionsRPC{connected: true}
+	m := NewSessionsModel(rpc)
+	m.SetSize(120, 40)
+
+	cmd := m.Init()
+	if cmd == nil {
+		t.Fatal("Init did not return a fetch command")
+	}
+	msg := cmd()
+	if _, ok := msg.(SessionsUpdateMsg); !ok {
+		t.Fatalf("Init cmd msg = %T, want SessionsUpdateMsg", msg)
+	}
+	if len(rpc.lastOriginAny) != 3 || rpc.lastOriginAny[0] != "tui" ||
+		rpc.lastOriginAny[1] != "cli" || rpc.lastOriginAny[2] != "gui" {
+		t.Errorf("first fetch origin_any = %v, want [tui cli gui] (C4 default human)", rpc.lastOriginAny)
+	}
+	if m.originFilterMode != filterHuman {
+		t.Errorf("default filter mode = %d, want filterHuman (%d)", m.originFilterMode, filterHuman)
+	}
+}
+
+// C4 pinned cycle order: human -> voice -> employee -> agent -> other -> all
+// -> human (the cycle starts at human by default), and the RPC carries the
+// matching origin_any (nil for all/other).
+func TestSessionsModel_OriginFilter_CycleOrderAndParams(t *testing.T) {
+	rpc := &mockSessionsRPC{connected: true}
+	m := NewSessionsModel(rpc)
+	m.SetSize(120, 40)
+
+	type step struct {
+		wantMode  int
+		wantLabel string
+		wantAny   []string
+	}
+	steps := []step{
+		{filterVoice, "voice", []string{"voice"}},
+		{filterEmployee, "employee", []string{"employee"}},
+		{filterAgent, "agent", []string{"agent"}},
+		{filterOther, "other", nil}, // complement applied client-side; fetch unfiltered
+		{filterAll, "all", nil},     // absent origin_any = ALL
+		{filterHuman, "human", []string{"tui", "cli", "gui"}},
+	}
+	if m.originFilterMode != filterHuman {
+		t.Fatalf("setup: default filter = %d, want filterHuman", m.originFilterMode)
+	}
+	for i, s := range steps {
+		cmd := m.Update(pressKey('o'))
+		if cmd == nil {
+			t.Fatalf("step %d: 'o' did not trigger a refetch", i)
+		}
+		if msg, ok := cmd().(SessionsUpdateMsg); !ok || msg.Err != nil {
+			t.Fatalf("step %d: 'o' cmd did not land a clean SessionsUpdateMsg (%T)", i, cmd())
+		}
+		if m.originFilterMode != s.wantMode {
+			t.Fatalf("step %d: filter mode = %d, want %d", i, m.originFilterMode, s.wantMode)
+		}
+		if len(rpc.lastOriginAny) != len(s.wantAny) {
+			t.Errorf("step %d: origin_any = %v, want %v", i, rpc.lastOriginAny, s.wantAny)
+		} else {
+			for j := range s.wantAny {
+				if rpc.lastOriginAny[j] != s.wantAny[j] {
+					t.Errorf("step %d: origin_any = %v, want %v", i, rpc.lastOriginAny, s.wantAny)
+					break
+				}
+			}
+		}
+		if !strings.Contains(m.View(), "filter: "+s.wantLabel) {
+			t.Errorf("step %d: status line missing %q", i, "filter: "+s.wantLabel)
+		}
+	}
+}
+
+// C4 "other" complement: client-side, on an unfiltered fetch. Rows whose
+// origin is in {tui,cli,gui,voice,employee,agent} are dropped; legacy ""
+// and the mcp/telegram/daemon origins survive.
+func TestSessionsModel_OriginFilter_OtherComplementClientSide(t *testing.T) {
+	rpc := &mockSessionsRPC{connected: true, sessions: []types.Session{
+		{ID: "h", Name: "h", Origin: "tui", LastActivity: "2026-06-29T13:00:00Z"},
+		{ID: "v", Name: "v", Origin: "voice", LastActivity: "2026-06-29T12:00:00Z"},
+		{ID: "e", Name: "e", Origin: "employee", LastActivity: "2026-06-29T11:00:00Z"},
+		{ID: "a", Name: "a", Origin: "agent", LastActivity: "2026-06-29T10:00:00Z"},
+		{ID: "m", Name: "m", Origin: "mcp", LastActivity: "2026-06-29T09:00:00Z"},
+		{ID: "t", Name: "t", Origin: "telegram", LastActivity: "2026-06-29T08:00:00Z"},
+		{ID: "d", Name: "d", Origin: "daemon", LastActivity: "2026-06-29T07:00:00Z"},
+		{ID: "l", Name: "l", Origin: "", LastActivity: "2026-06-29T06:00:00Z"},
+	}}
+	m := NewSessionsModel(rpc)
+	m.SetSize(120, 40)
+
+	// cycle human -> voice -> employee -> agent -> other (4 presses)
+	for range 4 {
+		if cmd := m.Update(pressKey('o')); cmd != nil {
+			m.Update(cmd())
+		}
+	}
+	if m.originFilterMode != filterOther {
+		t.Fatalf("filter = %d, want filterOther", m.originFilterMode)
+	}
+	// the fetch itself was unfiltered (server complement NOT used)
+	if rpc.lastOriginAny != nil {
+		t.Errorf("other-mode fetch sent origin_any %v, want nil (client-side complement)", rpc.lastOriginAny)
+	}
+	want := map[string]bool{"m": true, "t": true, "d": true, "l": true}
+	if len(m.sessions) != len(want) {
+		t.Fatalf("other-mode rows = %d, want %d (%v)", len(m.sessions), len(want), want)
+	}
+	for _, s := range m.sessions {
+		if !want[s.ID] {
+			t.Errorf("other-mode kept %q (origin %q), want only mcp/telegram/daemon/''", s.ID, s.Origin)
+		}
+	}
+}
+
+// C4: the status/header line reports both filter and group mode, lowercase.
+func TestSessionsModel_GroupMode_HeaderReadout(t *testing.T) {
+	rpc := &mockSessionsRPC{connected: true}
+	m := newSessionsModelWithSessions(rpc, []types.Session{
+		{ID: "s1", Name: "one", Origin: "tui", EmployeeID: "companion", Agents: []string{"coder"}},
+	})
+	if !containsAll(m.View(), "filter: human", "group: project") {
+		t.Errorf("default header readout missing filter/group: %q", m.View())
+	}
+	m.Update(pressKey('g')) // -> employee
+	if !containsAll(m.View(), "group: employee") {
+		t.Errorf("header missing 'group: employee' after g")
+	}
+	m.Update(pressKey('g')) // -> agent
+	if !containsAll(m.View(), "group: agent") {
+		t.Errorf("header missing 'group: agent' after second g")
+	}
+	m.Update(pressKey('g')) // wraps -> project
+	if !containsAll(m.View(), "group: project") {
+		t.Errorf("header missing 'group: project' after wrap")
+	}
+	// lowercase UI rule: no uppercase in the mode readouts
+	for _, banned := range []string{"Filter:", "Group:", "HUMAN", "PROJECT"} {
+		if strings.Contains(m.View(), banned) {
+			t.Errorf("header renders %q (must be lowercase)", banned)
+		}
+	}
+}
+
+// C4: cycling group mode does NOT refetch (rows are cached with
+// employee_id/agents); cycling the origin filter DOES.
+func TestSessionsModel_GroupMode_CycleNoRefetch(t *testing.T) {
+	rpc := &mockSessionsRPC{connected: true}
+	m := newSessionsModelWithSessions(rpc, []types.Session{
+		{ID: "s1", Name: "one", Origin: "tui"},
+	})
+	before := rpc.listCalls
+	if cmd := m.Update(pressKey('g')); cmd != nil {
+		t.Errorf("'g' returned a cmd (%T), want pure re-render from cache", cmd)
+	}
+	if rpc.listCalls != before {
+		t.Errorf("'g' refetched: listCalls %d -> %d", before, rpc.listCalls)
+	}
+	if cmd := m.Update(pressKey('o')); cmd == nil {
+		t.Error("'o' returned nil cmd, want a refetch")
+	} else {
+		cmd()
+		if rpc.listCalls != before+1 {
+			t.Errorf("'o' refetch count = %d, want %d", rpc.listCalls, before+1)
+		}
 	}
 }
