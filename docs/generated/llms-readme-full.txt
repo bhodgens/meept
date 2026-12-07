@@ -37416,6 +37416,8 @@ backfill for legacy rows (`default`→tui, `cli-chat`/`oneshot_responses`→cli,
   keys.
 - **HTTP:** `GET /api/v1/sessions?origin=a,b` (absent = all);
   `POST /api/v1/sessions` stamps `gui`.
+- **CLI:** `meept session list --origin tui,cli` (repeatable or comma list;
+  absent = all).
 - **Surfaces:** the TUI sessions tab (`o`/`g` keys) and the GUI sessions view
   (origin + group-mode dropdowns) filter by origin (default: human = tui/cli/gui)
   and group by project/employee/agent with a 20-per-bucket cap — see
