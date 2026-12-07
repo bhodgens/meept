@@ -19,6 +19,33 @@ import (
 	"github.com/caimlas/meept/pkg/models"
 )
 
+// Session origin values (session-origin-views C1). Origin is the durable
+// discriminator stamped at every creation site: it separates human-origin
+// sessions (tui/cli/gui) from machine traffic (voice/employee/agent/mcp/
+// telegram/daemon). Empty string = legacy/unknown (pre-column row or a
+// creation site that has not stamped yet). Backfilled best-effort from
+// legacy name patterns inside SQLiteStore.migrate().
+const (
+	// OriginTUI is a session created from the terminal UI.
+	OriginTUI = "tui"
+	// OriginCLI is a session created via the `meept` CLI.
+	OriginCLI = "cli"
+	// OriginGUI is a session created from the Flutter GUI surface.
+	OriginGUI = "gui"
+	// OriginVoice is a session minted by a voice call leg.
+	OriginVoice = "voice"
+	// OriginEmployee is a standing employee session (emp-sess-*).
+	OriginEmployee = "employee"
+	// OriginAgent is a session spawned by an agent (delegation/subagent).
+	OriginAgent = "agent"
+	// OriginMCP is a session created through the MCP transport.
+	OriginMCP = "mcp"
+	// OriginTelegram is a session created by the Telegram channel.
+	OriginTelegram = "telegram"
+	// OriginDaemon is a session created by daemon-internal machinery.
+	OriginDaemon = "daemon"
+)
+
 // Constants for session management.
 const (
 	// BranchMain is the default branch ID for sessions.
@@ -146,6 +173,23 @@ type Session struct {
 	// explicitly routed to an employee. Persisted via Store.SetEmployeeID
 	// (employee_id column), mirroring the goal_id precedent.
 	EmployeeID string `json:"employee_id,omitempty"`
+
+	// Origin is the durable creation-origin discriminator
+	// (session-origin-views C1): one of the package Origin* constants, or
+	// "" for legacy/unstamped rows. Persisted via the sessions.origin
+	// column (additive migration + name-pattern backfill in migrate());
+	// stamped at creation sites through Store.SetOrigin (leaf 02 wires the
+	// call sites). Marshals WITHOUT omitempty: contract C3 requires the
+	// "origin" key on every list row, "" included (gate SO-01).
+	Origin string `json:"origin"`
+
+	// Agents is the DISTINCT non-empty session_messages.agent_id set for
+	// this session, projected by List/ListFiltered from ONE grouped query
+	// (never per-row). It is a read projection, never written through the
+	// Session struct. Marshals WITHOUT omitempty so every list row carries
+	// the key — an agent-less session gets [], never a missing key (C3,
+	// gate SO-05).
+	Agents []string `json:"agents"`
 
 	// PlanMode is the per-session plan-mode collaboration flag (dsh
 	// DSH-9c): durable so a daemon restart does not drop an active
@@ -424,9 +468,33 @@ func (s *MemoryStore) GetMostRecent() *Session {
 }
 
 // List returns all sessions that have assistant responses.
+// Legacy identity: List() == ListFiltered(nil) (session-origin-views C2).
 func (s *MemoryStore) List() ([]*Session, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+	return s.ListFiltered(nil)
+}
+
+// ListFiltered returns sessions whose Origin is in originAny. An empty or
+// nil originAny lists EVERYTHING unchanged (C2: absent filter = ALL — a
+// filter is an allow-list narrowing, it never surfaces new rows). Rows are
+// sorted exactly as List sorts them (last_activity DESC), and every row
+// carries the agents projection (C3): the DISTINCT non-empty AgentID set of
+// its stored messages, computed once per listing via a single map pass —
+// never per-row queries (SQLite parity: one grouped SELECT).
+func (s *MemoryStore) ListFiltered(originAny []string) ([]*Session, error) {
+	// Full write lock, not RLock: ListFiltered is a Store method (mutex
+	// contract) and mutates the shared Session pointers it returns (Agents
+	// projection; MemoryStore hands out stored pointers, no copy), so an
+	// RLock would race against itself under concurrent listings.
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	var allow map[string]bool
+	if len(originAny) > 0 {
+		allow = make(map[string]bool, len(originAny))
+		for _, o := range originAny {
+			allow[o] = true
+		}
+	}
 
 	sessions := make([]*Session, 0, len(s.sessions))
 	for _, session := range s.sessions {
@@ -439,9 +507,43 @@ func (s *MemoryStore) List() ([]*Session, error) {
 				break
 			}
 		}
-		if hasResponse {
-			sessions = append(sessions, session)
+		if !hasResponse {
+			continue
 		}
+		if allow != nil && !allow[session.Origin] {
+			continue
+		}
+		sessions = append(sessions, session)
+	}
+
+	// One pass over the messages map fans agent ids onto rows (C3 agents
+	// projection; empty session -> empty slice, key always present).
+	agentsBySession := make(map[string][]string, len(s.sessions))
+	agentSeen := make(map[string]map[string]bool, len(s.messages))
+	for sessionID, msgs := range s.messages {
+		for _, msg := range msgs {
+			if msg.AgentID == "" {
+				continue
+			}
+			seen := agentSeen[sessionID]
+			if seen == nil {
+				seen = map[string]bool{}
+				agentSeen[sessionID] = seen
+			}
+			if seen[msg.AgentID] {
+				continue
+			}
+			seen[msg.AgentID] = true
+			agentsBySession[sessionID] = append(agentsBySession[sessionID], msg.AgentID)
+		}
+	}
+	for _, sess := range sessions {
+		agents := agentsBySession[sess.ID]
+		if agents == nil {
+			agents = []string{}
+		}
+		sort.Strings(agents)
+		sess.Agents = agents
 	}
 
 	// Sort by last activity descending
@@ -478,6 +580,7 @@ func (s *MemoryStore) CreateForOwner(_ context.Context, req CreateForOwnerReques
 		AttachedClients: []string{},
 		WorkerIDs:       []string{},
 		OwnerID:         req.OwnerID,
+		Origin:          req.Origin,
 	}
 
 	s.sessions[id] = session
@@ -886,6 +989,25 @@ func (s *MemoryStore) SetEmployeeID(sessionID, employeeID string) error {
 		return fmt.Errorf("session not found: %s", sessionID)
 	}
 	session.EmployeeID = employeeID
+	return nil
+}
+
+// SetOrigin stamps the creation origin (session-origin-views C1) on a
+// session after Create/Ensure — the simplest seam for creation sites that
+// cannot pass an origin through the constructor (they call SetOrigin
+// immediately after Create). An unknown origin value is accepted verbatim
+// (the constant set is a convention, not an enum wall; backfill/UI map
+// known values, "" clears back to legacy). MemoryStore mirrors SQLiteStore:
+// the field assignment IS the persistence (shared pointer, no recency bump).
+func (s *MemoryStore) SetOrigin(sessionID, origin string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	session, exists := s.sessions[sessionID]
+	if !exists {
+		return fmt.Errorf("session not found: %s", sessionID)
+	}
+	session.Origin = origin
 	return nil
 }
 

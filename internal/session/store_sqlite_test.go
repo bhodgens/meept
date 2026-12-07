@@ -1,11 +1,14 @@
 package session
 
 import (
+	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -2267,5 +2270,485 @@ func TestSQLiteStore_RecencyCrossFormatOrdering(t *testing.T) {
 		if order[i] != want[i] {
 			t.Fatalf("cross-format order = %v, want %v (same-second legacy/padded row must sort BEFORE the fractional row by the prefix rule)", order, want)
 		}
+	}
+}
+
+// --- session-origin-views leaf 01: origin column, backfill, filtering, agents ---
+
+// TestSQLiteStore_OriginColumnConstantsAndRoundTrip pins C1 on a fresh
+// store: the origin column exists, the package constants hold the exact
+// C1 values, Create leaves rows unstamped (""), SetOrigin persists through
+// a fresh SELECT and a reopen, and the JSON row shape always carries the
+// "origin" key even when empty (C3 / gate SO-01).
+func TestSQLiteStore_OriginColumnConstantsAndRoundTrip(t *testing.T) {
+	// C1 value set, verbatim.
+	constants := map[string]string{
+		OriginTUI:      "tui",
+		OriginCLI:      "cli",
+		OriginGUI:      "gui",
+		OriginVoice:    "voice",
+		OriginEmployee: "employee",
+		OriginAgent:    "agent",
+		OriginMCP:      "mcp",
+		OriginTelegram: "telegram",
+		OriginDaemon:   "daemon",
+	}
+	for got, want := range constants {
+		if got != want {
+			t.Errorf("origin constant = %q, want %q", got, want)
+		}
+	}
+
+	store, dbPath := testHelper(t)
+	defer store.Close()
+
+	// Column exists on the migrated schema.
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer db.Close()
+	var originCol int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('sessions') WHERE name = 'origin'`).Scan(&originCol); err != nil {
+		t.Fatalf("pragma probe: %v", err)
+	}
+	if originCol != 1 {
+		t.Fatalf("sessions.origin column missing after migrate (pragma count %d)", originCol)
+	}
+
+	sess, err := store.Create("origin-roundtrip")
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if sess.Origin != "" {
+		t.Fatalf("fresh Create Origin = %q, want empty (legacy/unstamped)", sess.Origin)
+	}
+
+	if err := store.SetOrigin(sess.ID, OriginVoice); err != nil {
+		t.Fatalf("SetOrigin: %v", err)
+	}
+	got := store.Get(sess.ID)
+	if got == nil || got.Origin != OriginVoice {
+		t.Fatalf("Origin after SetOrigin = %v, want %q", got, OriginVoice)
+	}
+
+	// SetOrigin must NOT bump last_activity (creation-time fact, not activity).
+	if !got.LastActivity.Equal(sess.LastActivity) {
+		t.Errorf("SetOrigin bumped last_activity (%v -> %v); recency order must stay untouched", sess.LastActivity, got.LastActivity)
+	}
+
+	// Unknown session surfaces an error (mirrors SetEmployeeID).
+	if err := store.SetOrigin("session-does-not-exist", OriginCLI); err == nil {
+		t.Error("SetOrigin on missing session: expected error, got nil")
+	}
+
+	// Reopen: the stamped origin is durable.
+	if err := store.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+	store2, err := NewSQLiteStore(dbPath, slog.Default())
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	defer store2.Close()
+	if r := store2.Get(sess.ID); r == nil || r.Origin != OriginVoice {
+		t.Fatalf("Origin after reopen = %v, want %q", r, OriginVoice)
+	}
+
+	// C3 row shape: origin and agents keys marshal even when empty.
+	raw, err := json.Marshal(&Session{ID: "x", Name: "row"})
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	var keys map[string]any
+	if err := json.Unmarshal(raw, &keys); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if _, ok := keys["origin"]; !ok {
+		t.Errorf("marshalled row has no \"origin\" key: %s", raw)
+	}
+}
+
+// TestSQLiteStore_OriginBackfillMapping pins the C1 name-prefix backfill:
+// a pre-column fixture db is opened through the migrated store and every
+// legacy pattern row gets its mapped origin; unmatched rows stay ""; an
+// explicitly stamped row is never overwritten by a later migration pass
+// (idempotence).
+func TestSQLiteStore_OriginBackfillMapping(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "legacy_origin.db")
+
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("open fixture: %v", err)
+	}
+	oldSchema := `
+	CREATE TABLE sessions (
+		id              TEXT PRIMARY KEY,
+		name            TEXT NOT NULL,
+		conversation_id TEXT UNIQUE NOT NULL,
+		created_at      TEXT NOT NULL,
+		last_activity   TEXT NOT NULL,
+		attached_clients TEXT DEFAULT '[]',
+		worker_ids      TEXT DEFAULT '[]',
+		description     TEXT DEFAULT ''
+	);`
+	if _, err := db.Exec(oldSchema); err != nil {
+		db.Close()
+		t.Fatalf("create old schema: %v", err)
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	fixtures := []struct{ id, name, want string }{
+		{"s-tui", "default", OriginTUI},
+		{"s-cli1", "cli-chat", OriginCLI},
+		{"s-cli2", "oneshot_responses", OriginCLI},
+		{"s-gui", "new session", OriginGUI},
+		{"s-voice1", "voice:companion local-x", OriginVoice},
+		{"s-voice2", "voice companion local-y", OriginVoice},
+		{"emp-sess-companion", "standing employee row", OriginEmployee},
+		{"s-emp-name", "employee companion", OriginEmployee},
+		{"s-mcp", "mcp-session", OriginMCP},
+		{"s-tg", "telegram-123456", OriginTelegram},
+		{"s-none", "some human session", ""}, // no pattern matches -> stays legacy
+	}
+	for _, f := range fixtures {
+		if _, err := db.Exec(
+			`INSERT INTO sessions (id, name, conversation_id, created_at, last_activity) VALUES (?, ?, ?, ?, ?)`,
+			f.id, f.name, "conv-"+f.id, now, now,
+		); err != nil {
+			db.Close()
+			t.Fatalf("insert fixture %s: %v", f.id, err)
+		}
+	}
+	db.Close()
+
+	store, err := NewSQLiteStore(dbPath, slog.Default())
+	if err != nil {
+		t.Fatalf("open migrated store: %v", err)
+	}
+	// Stamp one pattern row AFTER the first backfill pass (it was mapped,
+	// then we override to daemon) — reopening must not re-run any mapping
+	// over it since its origin is non-empty.
+	if err := store.SetOrigin("s-mcp", OriginDaemon); err != nil {
+		t.Fatalf("override stamp: %v", err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+	store2, err := NewSQLiteStore(dbPath, slog.Default())
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	defer store2.Close()
+
+	want := map[string]string{}
+	for _, f := range fixtures {
+		want[f.id] = f.want
+	}
+	want["s-mcp"] = OriginDaemon // stamped override survives the second pass
+
+	for id, expected := range want {
+		sess := store2.Get(id)
+		if sess == nil {
+			t.Errorf("fixture row %s missing after migration", id)
+			continue
+		}
+		if sess.Origin != expected {
+			t.Errorf("backfill: row %s origin = %q, want %q", id, sess.Origin, expected)
+		}
+	}
+}
+
+// TestSQLiteStore_ListFilteredAllowlist pins C2 store-side: the allow-list
+// keeps exactly the matching rows, List() == ListFiltered(nil) with an
+// identical order (ORDER BY archived ASC, last_activity DESC untouched),
+// and any filtered set is a subset of the unfiltered listing.
+func TestSQLiteStore_ListFilteredAllowlist(t *testing.T) {
+	store, _ := testHelper(t)
+	defer store.Close()
+
+	origins := map[string]string{
+		"lf-tui":    OriginTUI,
+		"lf-cli":    OriginCLI,
+		"lf-voice":  OriginVoice,
+		"lf-legacy": "",
+	}
+	names := make([]string, 0, len(origins))
+	for name := range origins {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		sess, err := store.Create(name)
+		if err != nil {
+			t.Fatalf("create %s: %v", name, err)
+		}
+		if err := store.SetOrigin(sess.ID, origins[name]); err != nil {
+			t.Fatalf("SetOrigin %s: %v", name, err)
+		}
+	}
+
+	// Distinct last_activity so the DESC order is deterministic.
+	for i, name := range names {
+		sess := listByName(store, name)
+		if sess == nil {
+			t.Fatalf("session %s not found", name)
+		}
+		if _, err := store.db.Exec(`UPDATE sessions SET last_activity = ? WHERE id = ?`,
+			fmt.Sprintf("2026-01-0%dT00:00:00.000000000Z", i+1), sess.ID); err != nil {
+			t.Fatalf("seed activity: %v", err)
+		}
+	}
+
+	unfiltered, err := store.List()
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	identity, err := store.ListFiltered(nil)
+	if err != nil {
+		t.Fatalf("ListFiltered(nil): %v", err)
+	}
+	if len(unfiltered) != len(identity) {
+		t.Fatalf("List vs ListFiltered(nil) length: %d vs %d", len(unfiltered), len(identity))
+	}
+	for i := range unfiltered {
+		if unfiltered[i].ID != identity[i].ID {
+			t.Fatalf("List vs ListFiltered(nil) order differs at %d: %s vs %s", i, unfiltered[i].ID, identity[i].ID)
+		}
+	}
+
+	voiceOnly, err := store.ListFiltered([]string{OriginVoice})
+	if err != nil {
+		t.Fatalf("ListFiltered(voice): %v", err)
+	}
+	if len(voiceOnly) != 1 || voiceOnly[0].Name != "lf-voice" {
+		t.Fatalf("voice filter rows = %v, want exactly the lf-voice row", namesOf(voiceOnly))
+	}
+
+	multi, err := store.ListFiltered([]string{OriginTUI, OriginCLI})
+	if err != nil {
+		t.Fatalf("ListFiltered(tui,cli): %v", err)
+	}
+	if got := namesOf(multi); len(got) != 2 {
+		t.Fatalf("multi filter rows = %v, want 2 rows", got)
+	}
+
+	// Subset identity: every filtered row is in the unfiltered listing.
+	seen := make(map[string]bool, len(unfiltered))
+	for _, s := range unfiltered {
+		seen[s.ID] = true
+	}
+	for _, s := range multi {
+		if !seen[s.ID] {
+			t.Errorf("filtered row %s absent from unfiltered listing", s.ID)
+		}
+	}
+
+	// Unknown-origin filter matches nothing but never errors.
+	none, err := store.ListFiltered([]string{"nonexistent-origin"})
+	if err != nil {
+		t.Fatalf("ListFiltered(unknown): %v", err)
+	}
+	if len(none) != 0 {
+		t.Errorf("unknown filter returned %d rows, want 0", len(none))
+	}
+}
+
+func namesOf(sessions []*Session) []string {
+	out := make([]string, 0, len(sessions))
+	for _, s := range sessions {
+		out = append(out, s.Name)
+	}
+	return out
+}
+
+// listByName resolves a row through List() — Create() mints conv- ids the
+// test does not control, so name lookup rides the listing itself.
+func listByName(store *SQLiteStore, name string) *Session {
+	sessions, err := store.List()
+	if err != nil {
+		return nil
+	}
+	for _, s := range sessions {
+		if s.Name == name {
+			return s
+		}
+	}
+	return nil
+}
+
+// TestSQLiteStore_ListAgentsGrouping pins C3 store-side: ONE grouped query
+// fans the DISTINCT non-empty session_messages.agent_id set onto every
+// list row; agent-less sessions get an empty slice (never nil, key always
+// marshals); multi-agent sessions list every distinct id.
+func TestSQLiteStore_ListAgentsGrouping(t *testing.T) {
+	store, _ := testHelper(t)
+	defer store.Close()
+
+	multi, err := store.Create("agents-multi")
+	if err != nil {
+		t.Fatalf("create multi: %v", err)
+	}
+	empty, err := store.Create("agents-none")
+	if err != nil {
+		t.Fatalf("create none: %v", err)
+	}
+	single, err := store.Create("agents-single")
+	if err != nil {
+		t.Fatalf("create single: %v", err)
+	}
+
+	now := time.Now().UTC()
+	if err := store.SaveMessages(multi.ID, []Message{
+		{Role: "user", Content: "a", Timestamp: now, EntryType: "message", BranchID: "main", AgentID: "atlas"},
+		{Role: "assistant", Content: "b", Timestamp: now.Add(time.Second), EntryType: "message", BranchID: "main", AgentID: "borg"},
+		{Role: "user", Content: "c", Timestamp: now.Add(2 * time.Second), EntryType: "message", BranchID: "main", AgentID: "atlas"},
+	}); err != nil {
+		t.Fatalf("save multi msgs: %v", err)
+	}
+	if err := store.SaveMessages(single.ID, []Message{
+		{Role: "user", Content: "x", Timestamp: now, EntryType: "message", BranchID: "main", AgentID: ""},
+		{Role: "assistant", Content: "y", Timestamp: now.Add(time.Second), EntryType: "message", BranchID: "main", AgentID: "solo"},
+	}); err != nil {
+		t.Fatalf("save single msgs: %v", err)
+	}
+	if err := store.SaveMessages(empty.ID, []Message{
+		{Role: "user", Content: "no agent", Timestamp: now, EntryType: "message", BranchID: "main"},
+	}); err != nil {
+		t.Fatalf("save empty msgs: %v", err)
+	}
+
+	rows, err := store.List()
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	byName := map[string]*Session{}
+	for _, r := range rows {
+		byName[r.Name] = r
+	}
+	if got := byName["agents-multi"].Agents; strings.Join(got, ",") != "atlas,borg" {
+		t.Errorf("multi agents = %v, want [atlas borg] DISTINCT", got)
+	}
+	if got := byName["agents-single"].Agents; strings.Join(got, ",") != "solo" {
+		t.Errorf("single agents = %v, want [solo] (empty message agent_ids excluded)", got)
+	}
+	none := byName["agents-none"].Agents
+	if none == nil {
+		t.Error("agent-less session Agents = nil, want empty slice (C3 key always present)")
+	} else if len(none) != 0 {
+		t.Errorf("agent-less session Agents = %v, want empty", none)
+	}
+
+	// Marshal proof: every row carries the "agents" key, [] when empty.
+	raw, err := json.Marshal(byName["agents-none"])
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	var keys map[string]any
+	if err := json.Unmarshal(raw, &keys); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if v, ok := keys["agents"]; !ok || v == nil {
+		t.Errorf("marshalled row missing \"agents\" key: %s", raw)
+	}
+}
+
+// TestMemoryStore_OriginFilterAndAgents pins T4 parity: MemoryStore
+// ListFiltered applies the same allow-list semantics (empty = ALL,
+// subset identity) and projects the same agents grouping.
+func TestMemoryStore_OriginFilterAndAgents(t *testing.T) {
+	store := NewMemoryStore(nil)
+
+	voice, err := store.Create("mem-voice")
+	if err != nil {
+		t.Fatalf("create voice: %v", err)
+	}
+	if err := store.SetOrigin(voice.ID, OriginVoice); err != nil {
+		t.Fatalf("SetOrigin: %v", err)
+	}
+	gui, err := store.Create("mem-gui")
+	if err != nil {
+		t.Fatalf("create gui: %v", err)
+	}
+	if err := store.SetOrigin(gui.ID, OriginGUI); err != nil {
+		t.Fatalf("SetOrigin gui: %v", err)
+	}
+	if err := store.SetOrigin("session-missing", OriginCLI); err == nil {
+		t.Error("MemoryStore.SetOrigin on missing session: expected error, got nil")
+	}
+
+	assistant := func(s *Session, agents ...string) []Message {
+		msgs := []Message{{Role: "user", Content: "q", AgentID: agents[0]}}
+		for i, a := range agents[1:] {
+			msgs = append(msgs, Message{Role: "assistant", Content: fmt.Sprintf("a%d", i), AgentID: a})
+		}
+		msgs = append(msgs, Message{Role: "assistant", Content: "last", AgentID: agents[len(agents)-1]})
+		return msgs
+	}
+	if err := store.SaveMessages(voice.ID, assistant(voice, "atlas", "borg", "atlas")); err != nil {
+		t.Fatalf("save voice msgs: %v", err)
+	}
+	if err := store.SaveMessages(gui.ID, assistant(gui, "chat")); err != nil {
+		t.Fatalf("save gui msgs: %v", err)
+	}
+
+	all, err := store.List()
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if len(all) != 2 {
+		t.Fatalf("List rows = %d, want 2 (absent filter = ALL)", len(all))
+	}
+	if got := strings.Join(all[0].Agents, ","); got != "atlas,borg" && got != "chat" {
+		t.Errorf("unexpected agents projection %q", got)
+	}
+
+	filtered, err := store.ListFiltered([]string{OriginVoice})
+	if err != nil {
+		t.Fatalf("ListFiltered: %v", err)
+	}
+	if len(filtered) != 1 || filtered[0].Name != "mem-voice" {
+		t.Fatalf("voice filter rows = %v, want only mem-voice", namesOf(filtered))
+	}
+	if got := strings.Join(filtered[0].Agents, ","); got != "atlas,borg" {
+		t.Errorf("memory agents = %v, want [atlas borg] DISTINCT sorted", got)
+	}
+
+	// Subset identity: filtered ⊆ unfiltered.
+	seen := map[string]bool{}
+	for _, s := range all {
+		seen[s.ID] = true
+	}
+	for _, s := range filtered {
+		if !seen[s.ID] {
+			t.Errorf("filtered row %s not in unfiltered listing", s.ID)
+		}
+	}
+
+	// CreateForOwner Origin field (create-path shape for leaves 02/03).
+	req, err := store.CreateForOwner(context.Background(), CreateForOwnerRequest{Name: "mem-owned", OwnerID: "u1", Origin: OriginTUI})
+	if err != nil {
+		t.Fatalf("CreateForOwner: %v", err)
+	}
+	if req.Origin != OriginTUI {
+		t.Errorf("CreateForOwner Origin = %q, want %q", req.Origin, OriginTUI)
+	}
+}
+
+// TestMemoryStoreOriginCreateForOwnerSQLite mirrors the memory CreateForOwner
+// origin stamp on the SQLite side (insert writes the origin column).
+func TestSQLiteStoreOriginCreateForOwnerOrigin(t *testing.T) {
+	store, _ := testHelper(t)
+	defer store.Close()
+
+	sess, err := store.CreateForOwner(context.Background(), CreateForOwnerRequest{Name: "sf-owned", OwnerID: "u1", Origin: OriginGUI})
+	if err != nil {
+		t.Fatalf("CreateForOwner: %v", err)
+	}
+	if sess.Origin != OriginGUI {
+		t.Fatalf("returned Origin = %q, want %q", sess.Origin, OriginGUI)
+	}
+	got := store.Get(sess.ID)
+	if got == nil || got.Origin != OriginGUI {
+		t.Fatalf("persisted Origin = %v, want %q", got, OriginGUI)
 	}
 }

@@ -41,8 +41,8 @@ func (s *SQLiteStore) ensureSessionRowInTx(tx *sql.Tx, sessionID string) error {
 
 	now := nowRecency()
 	if _, err := tx.Exec(`
-		INSERT INTO sessions (id, name, conversation_id, created_at, last_activity, attached_clients, worker_ids, description, leaf_message_id, project_id, project_path, no_fence, detection_context, schema_version)
-		VALUES (?, ?, ?, ?, ?, '[]', '[]', '', NULL, '', '', false, '', ?)
+		INSERT INTO sessions (id, name, conversation_id, created_at, last_activity, attached_clients, worker_ids, description, leaf_message_id, project_id, project_path, no_fence, detection_context, schema_version, origin)
+		VALUES (?, ?, ?, ?, ?, '[]', '[]', '', NULL, '', '', false, '', ?, '')
 		ON CONFLICT DO NOTHING`,
 		sessionID, sessionID, sessionID, now, now, SessionFormatVersion,
 	); err != nil {
@@ -90,8 +90,8 @@ func (s *SQLiteStore) EnsureSessionRow(conversationID string) (*Session, error) 
 	}
 
 	if _, err := s.db.Exec(`
-		INSERT INTO sessions (id, name, conversation_id, created_at, last_activity, attached_clients, worker_ids, description, leaf_message_id, project_id, project_path, no_fence, detection_context, schema_version)
-		VALUES (?, ?, ?, ?, ?, '[]', '[]', '', NULL, '', '', false, '', ?)
+		INSERT INTO sessions (id, name, conversation_id, created_at, last_activity, attached_clients, worker_ids, description, leaf_message_id, project_id, project_path, no_fence, detection_context, schema_version, origin)
+		VALUES (?, ?, ?, ?, ?, '[]', '[]', '', NULL, '', '', false, '', ?, '')
 		ON CONFLICT DO NOTHING`,
 		sess.ID,
 		sess.Name,
