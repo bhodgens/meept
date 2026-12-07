@@ -191,9 +191,9 @@ declared bounded sweep above must be read as progress, not a hang.
 
 | Child | Status |
 |---|---|
-| 01T-guard-and-tool-tests.md | PENDING |
-| 01-guard-package.md | PENDING |
-| 02-tool-integration.md | PENDING |
+| 01T-guard-and-tool-tests.md | VALIDATED (tests committed with leaf 01 — co-commit posture, u1000 blocks test-only RED commits) |
+| 01-guard-package.md | COMPLETE (6912d3e93, gate tests co-committed; 1 mechanical gate-test regex fix sanctioned) |
+| 02-tool-integration.md | COMPLETE (1ee031b98; 8/8 integration tests, full builtin suite green) |
 
 ## Test Gate
 
