@@ -182,9 +182,9 @@ The orchestrator (main model) verifies each child in-session:
 | 01-store-schema | COMPLETE | 1 | Reviewed in-session: gate untouched, ORDER BY preserved, ListFiltered/SetOrigin shapes pinned (366659f7b); SO-01/05 green; deviation: Agents no-omitempty (resolved toward frozen gate, recorded) |
 | 02-creation-stamps | COMPLETE | 1 | Reviewed in-session: mint-branch-only stamps verified, reuse never overwrites; SO-02/04 green, voice/daemon/telegram/http suites green (2465e37de) |
 | 03-api-filter | COMPLETE | 1 | Reviewed in-session: session.go hunks = filter surface only (disjoint from 02), SO-03/04 green, comm/http+services+session suites green (e28cdfa67) |
-| 04-tui-views | IN_PROGRESS | 0 | Wave C dispatched |
+| 04-tui-views | COMPLETE | 1 | Reviewed in-session: domain clean, parity with 05 verified both ways (complement set, proj:/emp:/ag:, unassigned/unbound), tui suite green (69b6e78cb); o/g key errata resolved in-session |
 | 05-gui-views | COMPLETE | 2 | Reviewed in-session: domain clean, complement set retains mcp/daemon/legacy, restore unfiltered by ruling; dart-format gate rerun (f8fb1d73e), sessions+providers 211 green post-format; PopupMenuButton erratum recorded |
-| 06-docs-regen | PENDING | 0 | |
+| 06-docs-regen | IN_PROGRESS | 0 | Wave D dispatched |
 
 ## Execution Budgets
 
