@@ -235,6 +235,9 @@ func getOrCreateOneshotSession(client transport.Client) (string, error) {
 	// never use its own CWD).
 	oneshotParams := map[string]any{
 		"name": "oneshot_responses",
+		// Creation stamp (session-origin-views leaf 02): the CLI chat
+		// surface declares C1 origin "cli"; leaf 03 consumes it.
+		"origin": "cli",
 	}
 	oneshotCWD := chatCwd
 	if oneshotCWD == "" {
@@ -301,6 +304,9 @@ func resolveProjectByName(client transport.Client, name string) (projectID, proj
 func createFlaggedSession(client transport.Client, name, projectID, projectPath string, noFence bool) (string, error) {
 	createParams := map[string]any{
 		"name": name,
+		// Creation stamp (session-origin-views leaf 02): the CLI chat
+		// surface declares C1 origin "cli"; leaf 03 consumes it.
+		"origin": "cli",
 	}
 	// The client's CWD becomes the session's detection-context directory, the
 	// last session-bound source in the working-directory precedence

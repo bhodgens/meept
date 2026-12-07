@@ -84,6 +84,7 @@ func (f *callerGateFakeSessions) Create(name string) (voice.SessionHandle, error
 func (f *callerGateFakeSessions) List() ([]voice.NamedSession, error)              { return nil, nil }
 func (f *callerGateFakeSessions) UpdateName(sessionID, name string) error          { return nil }
 func (f *callerGateFakeSessions) SetEmployeeID(sessionID, employeeID string) error { return nil }
+func (f *callerGateFakeSessions) SetOrigin(sessionID, origin string) error         { return nil }
 
 // callerGateCaptureTurns captures the FULL onward context of every turn -
 // the §4 review checklist's "right layer": whatever bindingTurnRunner.Run

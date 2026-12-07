@@ -159,6 +159,10 @@ func newSessionCreateCmd() *cobra.Command {
 			params := map[string]any{
 				"name":        name,
 				"description": description,
+				// Creation stamp (session-origin-views leaf 02):
+				// `meept session create` declares C1 origin "cli";
+				// leaf 03's handleCreate consumes it.
+				"origin": "cli",
 			}
 			if sessionCWD != "" {
 				params["detection_context"] = map[string]any{"cwd": sessionCWD}

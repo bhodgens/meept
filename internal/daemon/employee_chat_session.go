@@ -26,6 +26,14 @@ func ensureEmployeeChatSession(store session.Store, employeeID string) error {
 		if err != nil {
 			return err
 		}
+		// Creation stamp (session-origin-views leaf 02, C1): only the
+		// mint branch — an already-present row keeps whatever origin it
+		// was created with (no stray overwrite of EXISTING rows). The
+		// id is employee-scoped (emp-sess-*), so a concurrent Ensure
+		// racing in here writes the same value: idempotent.
+		if err := store.SetOrigin(sessionID, session.OriginEmployee); err != nil {
+			return err
+		}
 	}
 	if existing != nil && existing.EmployeeID != employeeID {
 		return store.SetEmployeeID(sessionID, employeeID)
