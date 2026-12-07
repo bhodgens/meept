@@ -246,6 +246,15 @@ func (s *SQLiteStore) migrate() error {
 	// backfill — unbound sessions fall back to sole-employee resolution.
 	s.migrationAddColumn("ALTER TABLE sessions ADD COLUMN employee_id TEXT DEFAULT ''", "employee_id")
 
+	// Add the creation-origin discriminator (session-origin-views C1):
+	// one of the package Origin* constants, TEXT NOT NULL DEFAULT ''
+	// where '' means "legacy/unknown". Legacy rows get a best-effort
+	// name-pattern backfill immediately below (migrationBackfillOrigin).
+	s.migrationAddColumn("ALTER TABLE sessions ADD COLUMN origin TEXT NOT NULL DEFAULT ''", "origin")
+	if err := s.migrationBackfillOrigin(); err != nil {
+		return fmt.Errorf("failed to backfill session origins: %w", err)
+	}
+
 	// Add the per-session plan-mode flag (dsh-convergence DSH-9c).
 	// INTEGER DEFAULT 0 means "not in plan mode"; pre-existing rows need no
 	// backfill. Read via Store.Get (plan_mode field on Session), written via
@@ -411,6 +420,36 @@ func (s *SQLiteStore) migrationCreateIndex(stmt, indexName string) {
 	}
 }
 
+// migrationBackfillOrigin is the one-shot, best-effort legacy origin
+// backfill (session-origin-views C1): rows written before the origin
+// column existed are mapped from their durable name/id patterns. Every
+// statement is an UPDATE ... WHERE origin = ” guard, so re-running the
+// migration never overwrites an explicitly stamped origin and a second
+// pass is a pure no-op (idempotent, safe at every store open — the same
+// re-run-safety discipline as migrationAddColumn). Order is deliberate:
+// the exact-name matches run first, then the LIKE patterns; an already
+// mapped row drops out of every later statement via the origin = ” guard.
+func (s *SQLiteStore) migrationBackfillOrigin() error {
+	backfills := []struct {
+		origin string
+		stmt   string
+	}{
+		{OriginTUI, `UPDATE sessions SET origin = 'tui' WHERE origin = '' AND name = 'default'`},
+		{OriginCLI, `UPDATE sessions SET origin = 'cli' WHERE origin = '' AND (name = 'cli-chat' OR name = 'oneshot_responses')`},
+		{OriginGUI, `UPDATE sessions SET origin = 'gui' WHERE origin = '' AND name = 'new session'`},
+		{OriginVoice, `UPDATE sessions SET origin = 'voice' WHERE origin = '' AND (name LIKE 'voice:%' OR name LIKE 'voice %')`},
+		{OriginEmployee, `UPDATE sessions SET origin = 'employee' WHERE origin = '' AND (id LIKE 'emp-sess-%' OR name LIKE 'employee %')`},
+		{OriginMCP, `UPDATE sessions SET origin = 'mcp' WHERE origin = '' AND name = 'mcp-session'`},
+		{OriginTelegram, `UPDATE sessions SET origin = 'telegram' WHERE origin = '' AND name LIKE 'telegram-%'`},
+	}
+	for _, bf := range backfills {
+		if _, err := s.db.Exec(bf.stmt); err != nil {
+			return fmt.Errorf("origin backfill (%s): %w", bf.origin, err)
+		}
+	}
+	return nil
+}
+
 // migrationBackfillParentID populates parent_id for messages that were created
 // before the column existed. For each session it chains messages in insertion
 // order (id ASC) so each message points to the previous one. The first message
@@ -564,8 +603,8 @@ func (s *SQLiteStore) Create(name string) (*Session, error) {
 	workersJSON, _ := json.Marshal(session.WorkerIDs)
 
 	_, err := s.db.Exec(`
-		INSERT INTO sessions (id, name, conversation_id, created_at, last_activity, attached_clients, worker_ids, description, leaf_message_id, project_id, project_path, no_fence, detection_context, schema_version)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, '', '', false, '', ?)`,
+		INSERT INTO sessions (id, name, conversation_id, created_at, last_activity, attached_clients, worker_ids, description, leaf_message_id, project_id, project_path, no_fence, detection_context, schema_version, origin)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, '', '', false, '', ?, '')`,
 		session.ID,
 		session.Name,
 		session.ConversationID,
@@ -625,8 +664,8 @@ func (s *SQLiteStore) Ensure(id, name string) (*Session, error) {
 	}
 
 	_, err = s.db.Exec(`
-		INSERT INTO sessions (id, name, conversation_id, created_at, last_activity, attached_clients, worker_ids, description, leaf_message_id, project_id, project_path, no_fence, detection_context, schema_version)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, '', '', false, '', ?)`,
+		INSERT INTO sessions (id, name, conversation_id, created_at, last_activity, attached_clients, worker_ids, description, leaf_message_id, project_id, project_path, no_fence, detection_context, schema_version, origin)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, '', '', false, '', ?, '')`,
 		sess.ID,
 		sess.Name,
 		sess.ConversationID,
@@ -670,14 +709,15 @@ func (s *SQLiteStore) CreateForOwner(_ context.Context, req CreateForOwnerReques
 		AttachedClients: []string{},
 		WorkerIDs:       []string{},
 		OwnerID:         req.OwnerID,
+		Origin:          req.Origin,
 	}
 
 	attachedJSON, _ := json.Marshal(session.AttachedClients)
 	workersJSON, _ := json.Marshal(session.WorkerIDs)
 
 	_, err := s.db.Exec(`
-		INSERT INTO sessions (id, name, conversation_id, created_at, last_activity, attached_clients, worker_ids, description, leaf_message_id, project_id, project_path, no_fence, owner_id, detection_context, schema_version)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, '', '', false, ?, '', ?)`,
+		INSERT INTO sessions (id, name, conversation_id, created_at, last_activity, attached_clients, worker_ids, description, leaf_message_id, project_id, project_path, no_fence, owner_id, detection_context, schema_version, origin)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, '', '', false, ?, '', ?, ?)`,
 		session.ID,
 		session.Name,
 		session.ConversationID,
@@ -688,6 +728,7 @@ func (s *SQLiteStore) CreateForOwner(_ context.Context, req CreateForOwnerReques
 		session.Description,
 		session.OwnerID,
 		SessionFormatVersion,
+		session.Origin,
 	) //nolint:mutexio // mutex serializes sqlite connection access
 
 	if err != nil {
@@ -753,7 +794,7 @@ func (s *SQLiteStore) GetMostRecent() *Session {
 	defer s.mu.RUnlock()
 
 	row := s.db.QueryRow(`
-		SELECT id, name, conversation_id, created_at, last_activity, attached_clients, worker_ids, description, leaf_message_id, project_id, project_path, no_fence, archived, worktree_id, worktree_path, owner_id, foreground, last_user_message_at, detection_context, goal_id, employee_id, plan_mode, description_user_set
+		SELECT id, name, conversation_id, created_at, last_activity, attached_clients, worker_ids, description, leaf_message_id, project_id, project_path, no_fence, archived, worktree_id, worktree_path, owner_id, foreground, last_user_message_at, detection_context, goal_id, employee_id, plan_mode, description_user_set, origin
 		FROM sessions
 		WHERE archived = 0
 		ORDER BY (leaf_message_id IS NOT NULL) DESC, last_activity DESC
@@ -766,7 +807,7 @@ func (s *SQLiteStore) getByColumn(column, value string) *Session {
 	// #nosec G201 -- column name is hardcoded at call sites, not user input
 	//nolint:gosec // column name is hardcoded at call sites, not user input
 	query := fmt.Sprintf(`
-		SELECT id, name, conversation_id, created_at, last_activity, attached_clients, worker_ids, description, leaf_message_id, project_id, project_path, no_fence, archived, worktree_id, worktree_path, owner_id, foreground, last_user_message_at, detection_context, goal_id, employee_id, plan_mode, description_user_set
+		SELECT id, name, conversation_id, created_at, last_activity, attached_clients, worker_ids, description, leaf_message_id, project_id, project_path, no_fence, archived, worktree_id, worktree_path, owner_id, foreground, last_user_message_at, detection_context, goal_id, employee_id, plan_mode, description_user_set, origin
 		FROM sessions
 		WHERE %s = ?`, column)
 
@@ -806,9 +847,10 @@ func (s *SQLiteStore) scanSessionRow(scan func(dest ...any) error) *Session {
 		employeeID                sql.NullString
 		planMode                  bool
 		descriptionUserSet        bool
+		origin                    sql.NullString
 	)
 
-	err := scan(&id, &name, &convID, &createdAt, &lastActivity, &attachedJSON, &workersJSON, &description, &leafMessageID, &projectID, &projectPath, &noFence, &archived, &worktreeID, &worktreePath, &ownerID, &foreground, &lastUserMessageAt, &detectionContextJSON, &goalID, &employeeID, &planMode, &descriptionUserSet)
+	err := scan(&id, &name, &convID, &createdAt, &lastActivity, &attachedJSON, &workersJSON, &description, &leafMessageID, &projectID, &projectPath, &noFence, &archived, &worktreeID, &worktreePath, &ownerID, &foreground, &lastUserMessageAt, &detectionContextJSON, &goalID, &employeeID, &planMode, &descriptionUserSet, &origin)
 	if err != nil {
 		if !errors.Is(err, sql.ErrNoRows) {
 			s.logger.Error("Failed to scan session", "error", err)
@@ -864,6 +906,9 @@ func (s *SQLiteStore) scanSessionRow(scan func(dest ...any) error) *Session {
 	if employeeID.Valid {
 		session.EmployeeID = employeeID.String
 	}
+	if origin.Valid {
+		session.Origin = origin.String
+	}
 	session.PlanMode = planMode
 
 	if t, err := time.Parse(time.RFC3339, createdAt); err == nil {
@@ -884,14 +929,38 @@ func (s *SQLiteStore) scanSessionRow(scan func(dest ...any) error) *Session {
 }
 
 // List returns all sessions ordered by archived status and last activity.
+// Legacy identity: List() == ListFiltered(nil) (session-origin-views C2).
 func (s *SQLiteStore) List() ([]*Session, error) {
+	return s.ListFiltered(nil)
+}
+
+// ListFiltered returns sessions whose origin is in originAny, in the exact
+// order List orders them (ORDER BY archived ASC, last_activity DESC —
+// untouched; the filter is appended to the WHERE clause, never to the
+// ORDER BY). An empty or nil originAny lists EVERYTHING (C2: absent filter
+// = ALL). Every row carries the C3 agents projection: one grouped
+// SELECT DISTINCT over session_messages fans agent ids onto all rows at
+// once — never a per-row query.
+func (s *SQLiteStore) ListFiltered(originAny []string) ([]*Session, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	rows, err := s.db.Query(`
-		SELECT s.id, s.name, s.conversation_id, s.created_at, s.last_activity, s.attached_clients, s.worker_ids, s.description, s.leaf_message_id, s.project_id, s.project_path, s.no_fence, s.archived, s.worktree_id, s.worktree_path, s.owner_id, s.foreground, s.last_user_message_at, s.detection_context, s.goal_id, s.employee_id, s.plan_mode, s.description_user_set
-		FROM sessions s
-		ORDER BY s.archived ASC, s.last_activity DESC`) //nolint:mutexio // mutex serializes sqlite connection access
+	query := `
+		SELECT s.id, s.name, s.conversation_id, s.created_at, s.last_activity, s.attached_clients, s.worker_ids, s.description, s.leaf_message_id, s.project_id, s.project_path, s.no_fence, s.archived, s.worktree_id, s.worktree_path, s.owner_id, s.foreground, s.last_user_message_at, s.detection_context, s.goal_id, s.employee_id, s.plan_mode, s.description_user_set, s.origin
+		FROM sessions s`
+	var args []any
+	if len(originAny) > 0 {
+		placeholders := make([]string, 0, len(originAny))
+		for _, o := range originAny {
+			placeholders = append(placeholders, "?")
+			args = append(args, o)
+		}
+		// #nosec G201 -- placeholders are generated, values are bound
+		query += " WHERE s.origin IN (" + strings.Join(placeholders, ",") + ")"
+	}
+	query += " ORDER BY s.archived ASC, s.last_activity DESC"
+
+	rows, err := s.db.Query(query, args...) //nolint:mutexio // mutex serializes sqlite connection access
 	if err != nil {
 		s.logger.Error("Failed to list sessions", "error", err)
 		return nil, fmt.Errorf("failed to list sessions: %w", err)
@@ -902,7 +971,51 @@ func (s *SQLiteStore) List() ([]*Session, error) {
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("failed to iterate sessions: %w", err)
 	}
+
+	// C3 agents projection: ONE grouped query fans distinct agent ids
+	// onto every row (never per-row). Sessions with no agent-tagged
+	// messages get an empty (non-nil) slice so the JSON key always
+	// marshals.
+	agents, err := s.agentsBySessionLocked()
+	if err != nil {
+		return nil, err
+	}
+	for _, sess := range sessions {
+		list := agents[sess.ID]
+		if list == nil {
+			list = []string{}
+		}
+		sess.Agents = list
+	}
 	return sessions, nil
+}
+
+// agentsBySessionLocked runs the single grouped DISTINCT query over
+// session_messages and returns sessionID -> sorted distinct agent ids.
+// Caller holds s.mu (read or write — the query is read-only).
+func (s *SQLiteStore) agentsBySessionLocked() (map[string][]string, error) {
+	rows, err := s.db.Query(`
+		SELECT DISTINCT session_id, agent_id FROM session_messages
+		WHERE agent_id != ''
+		ORDER BY session_id ASC, agent_id ASC`) //nolint:mutexio // mutex serializes sqlite connection access
+	if err != nil {
+		s.logger.Error("Failed to project session agents", "error", err)
+		return nil, fmt.Errorf("failed to project session agents: %w", err)
+	}
+	defer rows.Close()
+
+	agents := make(map[string][]string)
+	for rows.Next() {
+		var sessionID, agentID string
+		if err := rows.Scan(&sessionID, &agentID); err != nil {
+			return nil, fmt.Errorf("failed to scan session agent row: %w", err)
+		}
+		agents[sessionID] = append(agents[sessionID], agentID)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed to iterate session agent rows: %w", err)
+	}
+	return agents, nil
 }
 
 func (s *SQLiteStore) scanSessionRows(rows *sql.Rows) []*Session {
@@ -1850,7 +1963,7 @@ func (s *SQLiteStore) getByColumnUnsafe(column, value string) *Session {
 	// #nosec G201 -- column name is hardcoded at call sites, not user input
 	//nolint:gosec // column name is hardcoded at call sites, not user input
 	query := fmt.Sprintf(`
-		SELECT id, name, conversation_id, created_at, last_activity, attached_clients, worker_ids, description, leaf_message_id, project_id, project_path, no_fence, archived, worktree_id, worktree_path, owner_id, foreground, last_user_message_at, detection_context, goal_id, employee_id, plan_mode, description_user_set
+		SELECT id, name, conversation_id, created_at, last_activity, attached_clients, worker_ids, description, leaf_message_id, project_id, project_path, no_fence, archived, worktree_id, worktree_path, owner_id, foreground, last_user_message_at, detection_context, goal_id, employee_id, plan_mode, description_user_set, origin
 		FROM sessions
 		WHERE %s = ?`, column)
 
@@ -2029,6 +2142,31 @@ func (s *SQLiteStore) SetEmployeeID(sessionID, employeeID string) error {
 	) //nolint:mutexio // mutex serializes sqlite connection access
 	if err != nil {
 		return fmt.Errorf("failed to set employee for session: %w", err)
+	}
+	rows, _ := result.RowsAffected()
+	if rows == 0 {
+		return fmt.Errorf("session not found: %s", sessionID)
+	}
+	return nil
+}
+
+// SetOrigin stamps the creation origin (session-origin-views C1) on a
+// session after Create/Ensure — the seam leaf 02's creation sites call
+// right after the insert. Deliberately does NOT bump last_activity (unlike
+// SetEmployeeID): origin is a creation-time fact, and a stamp written
+// moments after Create must never reorder the recency listing. An empty
+// origin clears back to legacy/unknown. Errors when the session row does
+// not exist.
+func (s *SQLiteStore) SetOrigin(sessionID, origin string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	result, err := s.db.Exec(
+		`UPDATE sessions SET origin = ? WHERE id = ?`,
+		origin, sessionID,
+	) //nolint:mutexio // mutex serializes sqlite connection access
+	if err != nil {
+		return fmt.Errorf("failed to set origin for session: %w", err)
 	}
 	rows, _ := result.RowsAffected()
 	if rows == 0 {
@@ -2413,8 +2551,8 @@ func (s *SQLiteStore) ForkSession(sourceSessionID string, fromMessageID int64, n
 	workersJSON, _ := json.Marshal([]string{})
 
 	_, err = tx.Exec(`
-		INSERT INTO sessions (id, name, conversation_id, created_at, last_activity, attached_clients, worker_ids, description, leaf_message_id, project_id, project_path, no_fence, schema_version)
-		VALUES (?, ?, ?, ?, ?, ?, ?, '', NULL, '', '', false, ?)`,
+		INSERT INTO sessions (id, name, conversation_id, created_at, last_activity, attached_clients, worker_ids, description, leaf_message_id, project_id, project_path, no_fence, schema_version, origin)
+		VALUES (?, ?, ?, ?, ?, ?, ?, '', NULL, '', '', false, ?, '')`,
 		newID, newName, newConvID,
 		recencyTime(now), recencyTime(now),
 		string(attachedJSON), string(workersJSON),
