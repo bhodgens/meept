@@ -190,7 +190,10 @@ class _ArchiveTestClient extends SdkApiClient {
   _ArchiveTestClient(this.sessions) : super(host: 'localhost', port: 65440);
 
   @override
-  Future<List<Map<String, dynamic>>> listSessions({int? limit}) async {
+  Future<List<Map<String, dynamic>>> listSessions({
+    int? limit,
+    List<String>? origin,
+  }) async {
     return sessions.map((s) => s.toJson()).toList();
   }
 

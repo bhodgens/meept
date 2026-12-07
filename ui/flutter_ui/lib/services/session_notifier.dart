@@ -7,27 +7,90 @@ import 'websocket_service.dart';
 
 const _unset = Object();
 
+/// Origin filter modes (C4): `all | human | voice | employee | agent | other`.
+///
+/// - human  = server-side fetch of the origins {tui, cli, gui}
+/// - voice / employee / agent = server-side fetch of that single origin
+/// - all    = no origin param (legacy fetch-everything)
+/// - other  = fetch ALL, then client-drop the known origins
+///            {tui, cli, gui, voice, employee, agent} — same complement
+///            rule as the TUI (leaf 04); catches mcp/telegram/daemon/''.
+const List<String> originFilterModes = [
+  'all',
+  'human',
+  'voice',
+  'employee',
+  'agent',
+  'other',
+];
+
+/// Origins considered "human" — the default view (C4).
+const List<String> humanOrigins = ['tui', 'cli', 'gui'];
+
+/// All known origins; the client-side 'other' filter drops anything here.
+const Set<String> knownOrigins = {
+  'tui',
+  'cli',
+  'gui',
+  'voice',
+  'employee',
+  'agent',
+};
+
+/// Server-side origin allow-list for a filter mode, or null when the mode
+/// needs no `?origin=` param ('all' and 'other' both fetch everything).
+List<String>? originQueryParam(String mode) {
+  switch (mode) {
+    case 'human':
+      return humanOrigins;
+    case 'voice':
+    case 'employee':
+    case 'agent':
+      return [mode];
+    default:
+      return null; // 'all' | 'other' -> no server param
+  }
+}
+
+/// Client-side predicate for the 'other' mode (complement of [knownOrigins]).
+bool sessionMatchesOriginFilter(Session session, String mode) {
+  if (mode != 'other') return true;
+  return !knownOrigins.contains(session.origin);
+}
+
 /// Session state tracked by SessionNotifier
 class SessionState {
   final List<Session> sessions;
   final bool isLoading;
   final String? error;
 
+  /// Current origin filter mode (see [originFilterModes]); default 'human'.
+  final String originFilter;
+
+  /// Current group-mode axis: 'project' | 'employee' | 'agent'.
+  final String groupMode;
+
   const SessionState({
     this.sessions = const [],
     this.isLoading = false,
     this.error,
+    this.originFilter = 'human',
+    this.groupMode = 'project',
   });
 
   SessionState copyWith({
     List<Session>? sessions,
     bool? isLoading,
     Object? error = _unset,
+    String? originFilter,
+    String? groupMode,
   }) {
     return SessionState(
       sessions: sessions ?? this.sessions,
       isLoading: isLoading ?? this.isLoading,
       error: identical(error, _unset) ? this.error : error as String?,
+      originFilter: originFilter ?? this.originFilter,
+      groupMode: groupMode ?? this.groupMode,
     );
   }
 }
@@ -85,21 +148,76 @@ class SessionNotifier extends StateNotifier<SessionState> {
     super.dispose();
   }
 
-  /// Fetch all sessions from the server
+  /// Fetch sessions from the server for the CURRENT origin filter mode.
+  ///
+  /// Server-side modes (human/voice/employee/agent) pass the origin
+  /// allow-list to `?origin=`; 'all' and 'other' fetch everything and
+  /// 'other' then client-drops the known origins (C4 complement rule).
   Future<void> loadSessions() async {
     state = state.copyWith(isLoading: true, error: null);
     try {
-      // SdkApiClient.listSessions returns the raw `sessions` array;
-      // callers deserialize each entry via Session.fromJson because
-      // the OpenAPI spec leaves the Session entity untyped.
-      final rawSessions = await sdkClient.listSessions();
-      final sessions = rawSessions
-          .map(Session.fromJson)
-          .toList(growable: false);
+      final sessions = await _fetchFiltered(state.originFilter);
       state = state.copyWith(sessions: sessions, isLoading: false);
     } catch (e) {
       state = state.copyWith(isLoading: false, error: e.toString());
     }
+  }
+
+  /// Change the origin filter mode and reload from the server.
+  Future<void> setOriginFilter(String mode) async {
+    if (mode == state.originFilter) return;
+    state = state.copyWith(originFilter: mode);
+    await loadSessions();
+  }
+
+  /// Change the group-mode axis (client-side only — no refetch needed;
+  /// the cached list is regrouped by the view).
+  void setGroupMode(String mode) {
+    if (mode == state.groupMode) return;
+    state = state.copyWith(groupMode: mode);
+  }
+
+  Future<List<Session>> _fetchFiltered(String mode) async {
+    // SdkApiClient.listSessions returns the raw `sessions` array;
+    // callers deserialize each entry via Session.fromJson because
+    // the OpenAPI spec leaves the Session entity untyped.
+    final rawSessions = await sdkClient.listSessions(
+      origin: originQueryParam(mode),
+    );
+    final sessions = rawSessions
+        .map(Session.fromJson)
+        .where((s) => sessionMatchesOriginFilter(s, mode))
+        .toList(growable: false);
+    return sessions;
+  }
+
+  /// Unfiltered session list for the restore/reuse paths (C4 safety):
+  /// the VIEW default filter ('human') must never hide the most recent
+  /// voice/employee session from startup restore, so restore scans an
+  /// ALL-origins fetch exactly like pre-leaf behaviour, never the
+  /// possibly-narrowed filtered cache. On fetch failure it degrades to
+  /// the cached list (restore then behaves like the filtered view).
+  Future<List<Session>> _sessionsForRestore() async {
+    if (state.originFilter == 'all') return state.sessions;
+    try {
+      return await _fetchFiltered('all');
+    } catch (e) {
+      state = state.copyWith(error: e.toString());
+      return state.sessions;
+    }
+  }
+
+  /// Restore-path variant of [findMostRecentSessionWithHistory]: always
+  /// evaluates against an UNFILTERED fetch so the default human-origin
+  /// view filter cannot change which session auto-resume restores.
+  Future<Session?> findMostRecentSessionForRestore() async {
+    return _mostRecentWithHistory(await _sessionsForRestore());
+  }
+
+  /// Restore-path variant of [findReusableEmptySession] with the same
+  /// unfiltered-fetch guarantee.
+  Future<Session?> findReusableEmptyForRestore() async {
+    return _reusableEmpty(await _sessionsForRestore());
   }
 
   /// Find an existing empty session to reuse instead of creating a new one.
@@ -111,8 +229,12 @@ class SessionNotifier extends StateNotifier<SessionState> {
   ///
   /// Callers should prefer this over [createSession] on startup so relaunching
   /// the UI doesn't accumulate a pile of unused "new session" entries.
-  Session? findReusableEmptySession() {
-    for (final s in state.sessions) {
+  /// NOTE: scans the CURRENT (filtered) list — startup restore paths must use
+  /// [findReusableEmptyForRestore] instead.
+  Session? findReusableEmptySession() => _reusableEmpty(state.sessions);
+
+  Session? _reusableEmpty(List<Session> sessions) {
+    for (final s in sessions) {
       if (s.archived) continue;
       if (s.leafMessageId == null) return s;
     }
@@ -125,8 +247,13 @@ class SessionNotifier extends StateNotifier<SessionState> {
   /// aligned policy - restore the LAST session the user actually used,
   /// never a leftover empty one). Returns null when no session has
   /// content; callers then fall back to [findReusableEmptySession].
-  Session? findMostRecentSessionWithHistory() {
-    for (final s in state.sessions) {
+  /// NOTE: scans the CURRENT (filtered) list — startup restore paths must
+  /// use [findMostRecentSessionForRestore] instead.
+  Session? findMostRecentSessionWithHistory() =>
+      _mostRecentWithHistory(state.sessions);
+
+  Session? _mostRecentWithHistory(List<Session> sessions) {
+    for (final s in sessions) {
       if (s.archived) continue;
       if (s.leafMessageId != null) return s;
     }
