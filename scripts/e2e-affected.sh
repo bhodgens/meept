@@ -313,14 +313,18 @@ if [ -n "$run_dirs" ]; then
         # the harness's detached bin-reaper stays the abnormal-exit layer.
         suite_tmpdir=""
         if [ "$PASS1_ISOLATED_TMPDIR" = "1" ]; then
-            # macOS rejects unix socket binds past ~104 bytes: the minted dir
-            # must be SHORT so <sandbox>/state/meept.sock still fits. mktemp
-            # -d in /tmp keeps the whole path compact (the socket sits at
-            # ~55 chars, well inside the limit — a long $TMPDIR-prefixed
-            # name made daemon-lifecycle's boot die with "bind: invalid
-            # argument"). The meept-e2e- prefix keeps the dir visible to the
-            # harness's binSweepAge stale-dir reaper and make e2e-clean-tmp.
-            suite_tmpdir="$(mktemp -d /tmp/meept-e2e-pass1.XXXXXX)"
+            # macOS rejects unix socket binds past 103 bytes (sun_path): the
+            # minted dir must be SHORT enough for the DEEPEST socket. Budget
+            # history (2026-12-06): the original /tmp/meept-e2e-pass1.XXXXXX
+            # (30 chars) was sized for <dir>/state/meept.sock and broke the
+            # voice leg — the CLIENT pair binds <sandbox>/home/.meept/voice/
+            # sock/local-<16hex>.c.out = 52 chars past the sandbox root, and
+            # /private resolves +8: 105 chars, bind: invalid argument across
+            # context_warm/voice-bargein. /tmp/meept2-XXXXXX (17->25 chars
+            # resolved) leaves the worst case at 99. The meept2- stem keeps
+            # matching e2e-clean-tmp's meept* glob; the harness's binSweepAge
+            # reaper matches the INNER meept-e2e-<pid> sandbox, unchanged.
+            suite_tmpdir="$(mktemp -d /tmp/meept2-XXXXXX)"
             PASS1_TMPDIRS="$PASS1_TMPDIRS $suite_tmpdir"
             export TMPDIR="$suite_tmpdir"
             echo "PASS1(isolation): suite TMPDIR=$suite_tmpdir (fresh, per-suite)" >&2
@@ -360,7 +364,7 @@ if [ -n "$run_dirs" ]; then
             # Same macOS ~104-byte socket-path limit as PASS 1 above: mint
             # SHORT (the long "${TMPDIR}/e2e-affected-retry-tmp.*" spelling
             # pushed <sandbox>/state/meept.sock past the bind limit).
-            RETRY_TMPDIR="$(mktemp -d /tmp/meept-e2e-retry.XXXXXX)"
+            RETRY_TMPDIR="$(mktemp -d /tmp/meept2r.XXXXX)"
             echo "RETRY(isolation): retry wave TMPDIR=$RETRY_TMPDIR (fresh, isolated)" >&2
         fi
         echo "RETRY(flake-check): parallel re-run of${retry_dirs} (max ${RETRY_PARALLEL} concurrent)" >&2
