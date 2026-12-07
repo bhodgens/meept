@@ -184,7 +184,7 @@ The orchestrator (main model) verifies each child in-session:
 | 03-api-filter | COMPLETE | 1 | Reviewed in-session: session.go hunks = filter surface only (disjoint from 02), SO-03/04 green, comm/http+services+session suites green (e28cdfa67) |
 | 04-tui-views | COMPLETE | 1 | Reviewed in-session: domain clean, parity with 05 verified both ways (complement set, proj:/emp:/ag:, unassigned/unbound), tui suite green (69b6e78cb); o/g key errata resolved in-session |
 | 05-gui-views | COMPLETE | 2 | Reviewed in-session: domain clean, complement set retains mcp/daemon/legacy, restore unfiltered by ruling; dart-format gate rerun (f8fb1d73e), sessions+providers 211 green post-format; PopupMenuButton erratum recorded |
-| 06-docs-regen | IN_PROGRESS | 0 | Wave D dispatched |
+| 06-docs-regen | COMPLETE | 2 | Child report good; fixed forward in-session: CLI --origin gap closed (5f6... session.go), llms-readme refresh needed go run ./cmd/llmdoc (docs-generate doesn't cover it); docs-check + agents-check green |
 
 ## Execution Budgets
 
@@ -221,8 +221,8 @@ validated by the control agent (orchestrator, in-session).
 | F2 | creation stamps | 02 | existing-file extensions: voice/binding_test.go, daemon employee_chat_session test, comm http + telegram handler tests (e2e-unreachable paths; repo rule bans NEW feature-test files, extension is the sanctioned shape) | session-origin-02 | VALIDATED |
 | F3 | origin filter RPC+HTTP | 03 | n/a | session-origin-03, -04 | VALIDATED |
 | F4 | agents array in rows | 01 | n/a | session-origin-05 | VALIDATED |
-| F5 | TUI filter+group+cap | 04 | golden `sessions_view.txt` + sessions_test.go | cli-surface n/a | PENDING |
-| F6 | GUI filter+group+cap | 05 | dart tests in test/features/sessions/ | n/a | PENDING |
+| F5 | TUI filter+group+cap | 04 | golden `sessions_view.txt` + sessions_test.go | cli-surface n/a | VALIDATED |
+| F6 | GUI filter+group+cap | 05 | dart tests in test/features/sessions/ | n/a | VALIDATED |
 
 Delta log: 2026-12-07, F1, plan->tests+leaf, backfill seeded via store unit
 extension (harness limitation); F2, plan->leaf, 4 creation paths unreachable
