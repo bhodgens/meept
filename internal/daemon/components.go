@@ -90,6 +90,7 @@ import (
 	"github.com/caimlas/meept/internal/toolprov"
 	"github.com/caimlas/meept/internal/tools"
 	"github.com/caimlas/meept/internal/tools/builtin"
+	"github.com/caimlas/meept/internal/tools/guard"
 	"github.com/caimlas/meept/internal/tools/mcp"
 	"github.com/caimlas/meept/internal/validator"
 	voicetelnyx "github.com/caimlas/meept/internal/voice/telnyx"
@@ -4215,6 +4216,15 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 	// Create shared pending changes registry for preview/accept workflow
 	pendingChangesRegistry := builtin.NewPendingChangesRegistry()
 	c.PendingChanges = pendingChangesRegistry
+
+	// EditGuard (plans/edit-tool-safety-net C3): arm the process-wide edit
+	// safety net next to the registry it protects. The guard dir lives under
+	// the same resolved data dir the change journal uses
+	// (journal DB = <DataDir>/changes.db; default DataDir = ~/.meept).
+	// Without this call guard.Default stays nil and every guard call no-ops
+	// (R6) — CLI-only surfaces keep working unguarded.
+	guard.InitGuard(filepath.Join(cfg.Daemon.DataDir, "editguard"))
+	logger.Info("EditGuard armed", "dir", filepath.Join(cfg.Daemon.DataDir, "editguard"))
 
 	// Create the change journal so every accepted change can be reverted
 	// later (`meept changes revert`). Default ON, stored under the daemon

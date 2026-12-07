@@ -261,9 +261,20 @@ func (t *ResolveTool) AcceptChange(id string) (string, error) {
 		return change.FilePath, refusal
 	}
 
+	// EditGuard (C2 row 6): snapshot the staged Original before the write,
+	// verify Modified landed after. Snapshot failure logs-and-continues
+	// (R4); verify failure fails this change.
+	backupPath := editGuardSnapshot("resolve: accept", change.FilePath, []byte(change.Original))
+
 	// Write the modified content to the file.
 	if err := os.WriteFile(change.FilePath, []byte(change.Modified), 0644); err != nil {
 		return change.FilePath, fmt.Errorf("write accepted change to %s: %w", change.FilePath, err)
+	}
+
+	// EditGuard (C2 row 6): verify the accepted bytes landed.
+	if verr := editGuardVerify("resolve: accept", change.FilePath, backupPath, []byte(change.Modified)); verr != nil {
+		return change.FilePath, fmt.Errorf("%s: editguard verification failed for %s (backup: %s): %w",
+			"resolve: accept", change.FilePath, backupPath, verr)
 	}
 
 	// Journal the applied change so it can be reverted later. The pre-image
