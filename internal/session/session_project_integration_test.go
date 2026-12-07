@@ -366,3 +366,130 @@ func TestSessionCreate_DescriptionIsUserSet(t *testing.T) {
 		t.Error("auto-namer could not name a description-less session")
 	}
 }
+
+// --- session-origin-views leaf 03: bus handler filter surface -------------
+
+// TestHandleList_OriginAnyFilter pins C2 on session.list: origin_any
+// narrows the listing to matching rows, absent/empty origin_any lists
+// everything with the exact legacy order (List() == ListFiltered(nil)).
+func TestHandleList_OriginAnyFilter(t *testing.T) {
+	store := NewMemoryStore(slog.Default())
+	handler := NewHandler(store, nil, slog.Default())
+
+	mkSession := func(name, origin string) *Session {
+		t.Helper()
+		params := map[string]any{"name": name}
+		if origin != "" {
+			params["origin"] = origin
+		}
+		raw, err := json.Marshal(params)
+		if err != nil {
+			t.Fatalf("marshal: %v", err)
+		}
+		res, err := handler.handleCreate(&models.BusMessage{Payload: raw})
+		if err != nil {
+			t.Fatalf("handleCreate %s: %v", name, err)
+		}
+		sess := res.(*Session)
+		// MemoryStore.List drops sessions with no assistant message —
+		// seed one so the row is listable (pre-existing List semantics).
+		if err := store.SaveMessages(sess.ID, []Message{
+			{Role: "assistant", Content: "ok", EntryType: "message", BranchID: "main"},
+		}); err != nil {
+			t.Fatalf("SaveMessages: %v", err)
+		}
+		return sess
+	}
+
+	gui := mkSession("origin-gui", OriginGUI)
+	cli := mkSession("origin-cli", OriginCLI)
+	mkSession("origin-legacy", "")
+	if gui.Origin != OriginGUI || cli.Origin != OriginCLI {
+		t.Fatalf("handleCreate origin stamp missing: gui=%q cli=%q", gui.Origin, cli.Origin)
+	}
+
+	listWith := func(params map[string]any) []*Session {
+		t.Helper()
+		raw, err := json.Marshal(params)
+		if err != nil {
+			t.Fatalf("marshal: %v", err)
+		}
+		res, err := handler.handleList(&models.BusMessage{Payload: raw})
+		if err != nil {
+			t.Fatalf("handleList: %v", err)
+		}
+		return res.(map[string]any)["sessions"].([]*Session)
+	}
+
+	// A1: single-value filter keeps only the matching stamped row.
+	names := func(rows []*Session) map[string]bool {
+		out := map[string]bool{}
+		for _, r := range rows {
+			out[r.Name] = true
+		}
+		return out
+	}
+	got := names(listWith(map[string]any{"origin_any": []string{OriginGUI}}))
+	if !got["origin-gui"] || got["origin-cli"] || got["origin-legacy"] {
+		t.Errorf("origin_any=[gui] rows = %v, want only origin-gui", got)
+	}
+
+	// A2: multi-value filter ANDs nothing away from its own set.
+	got = names(listWith(map[string]any{"origin_any": []string{OriginGUI, OriginCLI}}))
+	if !got["origin-gui"] || !got["origin-cli"] || got["origin-legacy"] {
+		t.Errorf("origin_any=[gui,cli] rows = %v, want gui+cli only", got)
+	}
+
+	// A3: legacy identity — absent param lists EVERYTHING in the exact
+	// List() order.
+	plain, err := store.List()
+	if err != nil {
+		t.Fatalf("store.List: %v", err)
+	}
+	filtered := listWith(map[string]any{})
+	if len(filtered) != len(plain) {
+		t.Fatalf("absent origin_any must list all: got %d rows, List() has %d", len(filtered), len(plain))
+	}
+	for i := range plain {
+		if filtered[i].ID != plain[i].ID {
+			t.Errorf("row %d order changed: absent-param list must be identical to List() (got %s want %s)",
+				i, filtered[i].ID, plain[i].ID)
+		}
+	}
+}
+
+// TestHandleCreate_OriginParam pins C2 on session.create: known origins
+// stamp through, unknown values WARN and leave the row unstamped, never
+// failing the create.
+func TestHandleCreate_OriginParam(t *testing.T) {
+	store := NewMemoryStore(slog.Default())
+	handler := NewHandler(store, nil, slog.Default())
+
+	create := func(params map[string]any) *Session {
+		t.Helper()
+		raw, err := json.Marshal(params)
+		if err != nil {
+			t.Fatalf("marshal: %v", err)
+		}
+		res, err := handler.handleCreate(&models.BusMessage{Payload: raw})
+		if err != nil {
+			t.Fatalf("handleCreate: %v", err)
+		}
+		return res.(*Session)
+	}
+
+	if sess := create(map[string]any{"name": "known", "origin": OriginTUI}); sess.Origin != OriginTUI {
+		t.Errorf("known origin: got %q, want %q", sess.Origin, OriginTUI)
+	}
+	if sess := create(map[string]any{"name": "unknown"}); sess.Origin != "" {
+		t.Errorf("absent origin: got %q, want \"\"", sess.Origin)
+	}
+	// Unknown value: create succeeds, row stays unstamped ("").
+	sess := create(map[string]any{"name": "bogus", "origin": "not-an-origin"})
+	if sess.Origin != "" {
+		t.Errorf("unknown origin must degrade to unstamped, got %q", sess.Origin)
+	}
+	if store.Get(sess.ID).Origin != "" {
+		t.Errorf("unknown origin leaked to the store row: %q", store.Get(sess.ID).Origin)
+	}
+}

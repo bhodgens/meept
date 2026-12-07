@@ -842,6 +842,11 @@ func (s *Server) handleSessionCreate(w http.ResponseWriter, r *http.Request) {
 		req.OwnerID = identity.UserID
 	}
 
+	// session-origin-views: POST /api/v1/sessions is the GUI's create
+	// route — every row it mints is stamped origin "gui" (leaf 02 ruling
+	// T2). A client-supplied origin is not honored on this route.
+	req.Origin = session.OriginGUI
+
 	session, err := s.services.Session.CreateSession(r.Context(), req)
 	if err != nil {
 		s.handleServiceError(w, err)
@@ -862,9 +867,12 @@ func (s *Server) handleSessionList(w http.ResponseWriter, r *http.Request) {
 
 	// Multi-user: scope the listing to the caller's identity. Legacy mode
 	// passes a nil viewer = unfiltered (byte-identical behavior).
+	// OriginAny (from ?origin=a,b) ANDs with the other scoping; absent =
+	// ALL rows (session-origin-views C2 legacy identity).
 	sessions, err := s.services.Session.List(r.Context(), services.ListSessionsRequest{
 		Limit:       opts.Limit,
 		Designation: opts.Designation,
+		OriginAny:   opts.OriginAny,
 		Viewer:      viewerFromContext(r.Context()),
 	})
 	if err != nil {
@@ -4153,6 +4161,9 @@ func (s *Server) handleSessionAcknowledge(w http.ResponseWriter, r *http.Request
 type sessionFilterOptions struct {
 	Designation *string
 	Limit       int
+	// OriginAny is the origin allow-list from ?origin=a,b (session-
+	// origin-views C2). nil/empty = ALL rows (legacy behavior).
+	OriginAny []string
 }
 
 // parseSessionListQuery parses query parameters for session list filtering.
@@ -4162,6 +4173,16 @@ func parseSessionListQuery(r *http.Request) sessionFilterOptions {
 	// Optional designation filter
 	if d := r.URL.Query().Get("designation"); d != "" {
 		opts.Designation = &d
+	}
+
+	// Optional origin allow-list: ?origin=tui,cli (absent = ALL). Blank
+	// entries are dropped; an all-blank value behaves as absent.
+	if o := r.URL.Query().Get("origin"); o != "" {
+		for _, part := range strings.Split(o, ",") {
+			if v := strings.TrimSpace(part); v != "" {
+				opts.OriginAny = append(opts.OriginAny, v)
+			}
+		}
 	}
 
 	opts.Limit = 50

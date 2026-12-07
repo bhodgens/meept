@@ -2989,3 +2989,142 @@ func TestWSBridgeClassifiesMidTurnTaskEventsAsProgress(t *testing.T) {
 		}
 	}
 }
+
+// --- session-origin-views leaf 03: HTTP origin filter + GUI stamp ---------
+
+// TestSessionListOriginQueryParsing pins parseSessionListQuery's ?origin=
+// comma allow-list: absent = nil (ALL, legacy), present = the split values,
+// blank entries dropped.
+func TestSessionListOriginQueryParsing(t *testing.T) {
+	cases := []struct {
+		query string
+		want  []string
+	}{
+		{"", nil},
+		{"?origin=tui,cli", []string{"tui", "cli"}},
+		{"?origin=voice", []string{"voice"}},
+		{"?origin=", nil},
+		{"?origin=tui,,cli", []string{"tui", "cli"}},
+		{"?designation=active&limit=10&origin=gui", []string{"gui"}},
+	}
+	for _, tc := range cases {
+		r := httptest.NewRequest(http.MethodGet, "/api/v1/sessions"+tc.query, nil)
+		opts := parseSessionListQuery(r)
+		if strings.Join(opts.OriginAny, ",") != strings.Join(tc.want, ",") {
+			t.Errorf("parseSessionListQuery(%q).OriginAny = %v, want %v", tc.query, opts.OriginAny, tc.want)
+		}
+	}
+	// Composition: designation/limit still parse alongside origin.
+	r := httptest.NewRequest(http.MethodGet, "/api/v1/sessions?designation=active&limit=7&origin=gui", nil)
+	opts := parseSessionListQuery(r)
+	if opts.Designation == nil || *opts.Designation != "active" || opts.Limit != 7 {
+		t.Errorf("origin param must not disturb designation/limit: %+v", opts)
+	}
+}
+
+// TestHandleSessionCreateStampsGUI pins the POST /api/v1/sessions route's
+// origin stamp (leaf 02 ruling T2): every GUI-created row carries
+// origin "gui" in the create response AND in the subsequent GET.
+func TestHandleSessionCreateStampsGUI(t *testing.T) {
+	srv := newArchiveTestServer(t)
+
+	body := strings.NewReader(`{"name":"gui-stamp-test"}`)
+	createReq := httptest.NewRequest(http.MethodPost, "/api/v1/sessions", body)
+	createReq.Header.Set("Content-Type", "application/json")
+	createRR := httptest.NewRecorder()
+	srv.handleSessionCreate(createRR, createReq)
+	if createRR.Code != http.StatusCreated {
+		t.Fatalf("create: expected 201, got %d: %s", createRR.Code, createRR.Body.String())
+	}
+	var createResp map[string]any
+	if err := json.Unmarshal(createRR.Body.Bytes(), &createResp); err != nil {
+		t.Fatalf("unmarshal create resp: %v", err)
+	}
+	if got, _ := createResp["origin"].(string); got != "gui" {
+		t.Fatalf("POST create response origin = %q, want \"gui\"", got)
+	}
+	id, _ := createResp["id"].(string)
+	if id == "" {
+		t.Fatal("no id in create response")
+	}
+
+	getReq := httptest.NewRequest(http.MethodGet, "/api/v1/sessions/"+id, nil)
+	getReq.SetPathValue("id", id)
+	getRR := httptest.NewRecorder()
+	srv.handleSessionGet(getRR, getReq)
+	var getResp map[string]any
+	if err := json.Unmarshal(getRR.Body.Bytes(), &getResp); err != nil {
+		t.Fatalf("unmarshal get resp: %v", err)
+	}
+	if got, _ := getResp["origin"].(string); got != "gui" {
+		t.Fatalf("persisted row origin = %q, want \"gui\"", got)
+	}
+}
+
+// TestHandleSessionListOriginFilter pins GET /api/v1/sessions?origin= end to
+// end through the service: stamped rows filter, absent param = ALL rows in
+// the legacy listing order (superset identity).
+func TestHandleSessionListOriginFilter(t *testing.T) {
+	store := session.NewMemoryStore(slog.New(slog.DiscardHandler))
+	svcReg := &services.ServiceRegistry{
+		Session:      services.NewSessionService(store),
+		SessionStore: store,
+	}
+	srv := NewServer(ServerConfig{}, nil, nil, nil, svcReg, nil)
+	ctx := context.Background()
+
+	mk := func(name, origin string) {
+		t.Helper()
+		sess, err := svcReg.Session.CreateSession(ctx, services.CreateSessionRequest{Name: name, Origin: origin})
+		if err != nil {
+			t.Fatalf("CreateSession %s: %v", name, err)
+		}
+		// MemoryStore lists only sessions with an assistant message
+		// (pre-existing List semantics) — seed one so rows appear.
+		if err := store.SaveMessages(sess.ID, []session.Message{
+			{Role: "assistant", Content: "ok", EntryType: "message", BranchID: "main"},
+		}); err != nil {
+			t.Fatalf("SaveMessages: %v", err)
+		}
+	}
+	mk("http-gui", "gui")
+	mk("http-cli", "cli")
+
+	listNames := func(t *testing.T, path string) map[string]bool {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		rr := httptest.NewRecorder()
+		srv.handleSessionList(rr, req)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d: %s", path, rr.Code, rr.Body.String())
+		}
+		var resp struct {
+			Sessions []map[string]any `json:"sessions"`
+		}
+		if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		out := map[string]bool{}
+		for _, row := range resp.Sessions {
+			n, _ := row["name"].(string)
+			out[n] = true
+		}
+		return out
+	}
+
+	filtered := listNames(t, "/api/v1/sessions?origin=gui")
+	if !filtered["http-gui"] || filtered["http-cli"] {
+		t.Errorf("?origin=gui = %v, want http-gui only", filtered)
+	}
+	multi := listNames(t, "/api/v1/sessions?origin=gui,cli")
+	if !multi["http-gui"] || !multi["http-cli"] {
+		t.Errorf("?origin=gui,cli = %v, want both", multi)
+	}
+	// Legacy identity: absent param = superset of any filtered set.
+	unfiltered := listNames(t, "/api/v1/sessions")
+	for name := range multi {
+		if !unfiltered[name] {
+			t.Errorf("absent param must list ALL; %q missing", name)
+		}
+	}
+}

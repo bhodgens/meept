@@ -46,6 +46,22 @@ const (
 	OriginDaemon = "daemon"
 )
 
+// validOrigins is the C1 origin value set. The empty string (legacy /
+// unstamped) is a valid value; anything else must be one of the Origin*
+// constants. handleCreate validates client-supplied origins against it.
+var validOrigins = map[string]bool{
+	"":             true,
+	OriginTUI:      true,
+	OriginCLI:      true,
+	OriginGUI:      true,
+	OriginVoice:    true,
+	OriginEmployee: true,
+	OriginAgent:    true,
+	OriginMCP:      true,
+	OriginTelegram: true,
+	OriginDaemon:   true,
+}
+
 // Constants for session management.
 const (
 	// BranchMain is the default branch ID for sessions.
@@ -2076,14 +2092,32 @@ func (h *Handler) handleCreate(msg *models.BusMessage) (any, error) {
 		NoFence          bool              `json:"no_fence,omitempty"`
 		ProjectID        string            `json:"project_id,omitempty"`
 		ProjectPath      string            `json:"project_path,omitempty"`
+		Origin           string            `json:"origin,omitempty"`
 	}
 	if err := json.Unmarshal(msg.Payload, &params); err != nil {
 		return nil, err
 	}
 
+	// session-origin-views C2: optional creation origin (leaf 02's clients
+	// send "tui"/"cli"). An unknown value degrades to unstamped ("") with a
+	// WARN naming it — it must never fail the create.
+	origin := params.Origin
+	if !validOrigins[origin] {
+		h.logger.Warn("session.create called with unknown origin; leaving session unstamped",
+			"origin", params.Origin,
+		)
+		origin = ""
+	}
+
 	session, err := h.store.Create(params.Name)
 	if err != nil {
 		return nil, err
+	}
+	if origin != "" {
+		if err := h.store.SetOrigin(session.ID, origin); err != nil {
+			return nil, fmt.Errorf("failed to set origin: %w", err)
+		}
+		session.Origin = origin
 	}
 
 	// Apply description if provided. A create-time description IS
@@ -2251,17 +2285,24 @@ func (h *Handler) handleSetLastUserMessage(msg *models.BusMessage) (any, error) 
 }
 
 // handleList lists all sessions.
+//
+// Params (session-origin-views C2): optional {"origin_any": ["tui",...],
+// "limit": N}. An absent/empty origin_any lists EVERYTHING through the exact
+// legacy path (List() == ListFiltered(nil) — byte-identical behavior for old
+// callers); a set origin_any narrows the listing to rows whose origin is in
+// the allow-list, order preserved.
 func (h *Handler) handleList(msg *models.BusMessage) (any, error) {
-	sessions, err := h.store.List()
-	if err != nil {
-		return nil, err
-	}
-	// Apply limit if provided in the payload
+	// Apply limit + optional origin filter if provided in the payload
 	var params struct {
-		Limit int `json:"limit"`
+		Limit     int      `json:"limit"`
+		OriginAny []string `json:"origin_any"`
 	}
 	if msg.Payload != nil {
 		_ = json.Unmarshal(msg.Payload, &params)
+	}
+	sessions, err := h.store.ListFiltered(params.OriginAny)
+	if err != nil {
+		return nil, err
 	}
 	if params.Limit > 0 && params.Limit < len(sessions) {
 		sessions = sessions[:params.Limit]
