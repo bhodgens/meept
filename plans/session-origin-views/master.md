@@ -183,7 +183,7 @@ The orchestrator (main model) verifies each child in-session:
 | 02-creation-stamps | COMPLETE | 1 | Reviewed in-session: mint-branch-only stamps verified, reuse never overwrites; SO-02/04 green, voice/daemon/telegram/http suites green (2465e37de) |
 | 03-api-filter | COMPLETE | 1 | Reviewed in-session: session.go hunks = filter surface only (disjoint from 02), SO-03/04 green, comm/http+services+session suites green (e28cdfa67) |
 | 04-tui-views | IN_PROGRESS | 0 | Wave C dispatched |
-| 05-gui-views | IN_PROGRESS | 0 | Wave C dispatched |
+| 05-gui-views | COMPLETE | 2 | Reviewed in-session: domain clean, complement set retains mcp/daemon/legacy, restore unfiltered by ruling; dart-format gate rerun (f8fb1d73e), sessions+providers 211 green post-format; PopupMenuButton erratum recorded |
 | 06-docs-regen | PENDING | 0 | |
 
 ## Execution Budgets
