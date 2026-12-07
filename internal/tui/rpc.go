@@ -601,6 +601,10 @@ func (c *RPCClient) ListWorkers() (*types.WorkerListResponse, error) {
 // CreateSession creates a new session.
 func (c *RPCClient) CreateSession(name string, cwd string) (*types.Session, error) {
 	params := map[string]any{ParamName: name}
+	// Creation stamp (session-origin-views leaf 02): the TUI's create
+	// call declares its C1 origin. An older daemon handler that ignores
+	// unknown params is unaffected; leaf 03 consumes it in handleCreate.
+	params["origin"] = "tui"
 	if cwd != "" {
 		params["detection_context"] = map[string]string{"cwd": cwd}
 	}

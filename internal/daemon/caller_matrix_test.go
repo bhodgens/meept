@@ -121,6 +121,7 @@ func (matrixFakeSessions) Create(name string) (voice.SessionHandle, error) {
 func (matrixFakeSessions) List() ([]voice.NamedSession, error)              { return nil, nil }
 func (matrixFakeSessions) UpdateName(sessionID, name string) error          { return nil }
 func (matrixFakeSessions) SetEmployeeID(sessionID, employeeID string) error { return nil }
+func (matrixFakeSessions) SetOrigin(sessionID, origin string) error         { return nil }
 
 type matrixFakeProgress struct{}
 

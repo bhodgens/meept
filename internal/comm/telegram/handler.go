@@ -105,6 +105,12 @@ func (h *AgentHandler) getOrCreateSession(chatID int64) string {
 		h.logger.Error("failed to create session", "error", err, "chat_id", chatID)
 		return ""
 	}
+	// Creation stamp (session-origin-views leaf 02, C1): minted here,
+	// so no existing row's origin is ever overwritten. Best-effort — a
+	// stamp failure never drops the telegram session.
+	if err := h.sessionMgr.SetOrigin(sess.ID, session.OriginTelegram); err != nil {
+		h.logger.Warn("failed to stamp telegram session origin", "session_id", sess.ID, "error", err)
+	}
 
 	h.sessions[chatID] = sess.ConversationID
 	h.logger.Info("created session for telegram chat",

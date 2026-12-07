@@ -17,6 +17,9 @@ type fakeSessions struct {
 	created  []string
 	renamed  map[string]string
 	employee map[string]string
+	// origin records SetOrigin stamps (session-origin-views leaf 02):
+	// session id -> stamped origin value.
+	origin   map[string]string
 	sessions []NamedSession
 	nextID   int
 }
@@ -25,6 +28,7 @@ func newFakeSessions() *fakeSessions {
 	return &fakeSessions{
 		renamed:  make(map[string]string),
 		employee: make(map[string]string),
+		origin:   make(map[string]string),
 	}
 }
 
@@ -68,6 +72,13 @@ func (f *fakeSessions) SetEmployeeID(sessionID, employeeID string) error {
 			f.sessions[i].EmployeeID = employeeID
 		}
 	}
+	return nil
+}
+
+func (f *fakeSessions) SetOrigin(sessionID, origin string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.origin[sessionID] = origin
 	return nil
 }
 
@@ -433,5 +444,51 @@ func TestBindingRecordSpokenLine(t *testing.T) {
 	}
 	if err := b.RecordSpokenLine("cc-spoken", "late"); !errors.Is(err, ErrCallNotFound) {
 		t.Fatalf("RecordSpokenLine(after end) = %v, want ErrCallNotFound", err)
+	}
+}
+
+// TestBindingOriginStamp pins the session-origin-views leaf 02 C1 stamp
+// over the e2e-unreachable voice path: a shared-session create and a
+// fresh-session create both stamp origin "voice" on the minted row, and a
+// REUSE of an existing session writes no new stamp (no stray overwrite of
+// an EXISTING row's origin — the leaf review checklist's hard line).
+func TestBindingOriginStamp(t *testing.T) {
+	b, sessions, _, _ := newTestBinding(t)
+	ctx := context.Background()
+
+	// Shared resolve: creates + stamps.
+	sid1, err := b.OnCallStart(ctx, "cc-o1", "+155****0030", "emp-o", DirectionIncoming, DayBrief{})
+	if err != nil {
+		t.Fatalf("OnCallStart shared: %v", err)
+	}
+	if got := sessions.origin[sid1]; got != "voice" {
+		t.Errorf("shared create origin = %q; want %q (C1)", got, "voice")
+	}
+
+	// Fresh resolve: a second mint, also stamped.
+	sid2, err := b.OnCallStart(ctx, "cc-o2", "+155****0030", "emp-o", DirectionIncoming, DayBrief{}, true)
+	if err != nil {
+		t.Fatalf("OnCallStart fresh: %v", err)
+	}
+	if got := sessions.origin[sid2]; got != "voice" {
+		t.Errorf("fresh create origin = %q; want %q (C1)", got, "voice")
+	}
+
+	// Reuse of the shared row: no new stamp call, and the recorded stamp
+	// must be untouched (the reuse branch returns before any stamp).
+	stampCalls := len(sessions.origin)
+	sid3, err := b.OnCallStart(ctx, "cc-o3", "+155****0030", "emp-o", DirectionIncoming, DayBrief{})
+	if err != nil {
+		t.Fatalf("OnCallStart reuse: %v", err)
+	}
+	if sid3 != sid1 {
+		t.Fatalf("reuse resolved %q; want %q", sid3, sid1)
+	}
+	if len(sessions.origin) != stampCalls {
+		t.Errorf("reuse wrote %d extra origin stamps; want 0 (existing rows never restamped)",
+			len(sessions.origin)-stampCalls)
+	}
+	if got := sessions.origin[sid1]; got != "voice" {
+		t.Errorf("reused row origin = %q; want the original %q", got, "voice")
 	}
 }

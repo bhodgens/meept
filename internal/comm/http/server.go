@@ -36,6 +36,7 @@ import (
 	"github.com/caimlas/meept/internal/mcp"
 	"github.com/caimlas/meept/internal/metrics"
 	"github.com/caimlas/meept/internal/services"
+	sessionpkg "github.com/caimlas/meept/internal/session"
 	"github.com/caimlas/meept/internal/task"
 	"github.com/caimlas/meept/internal/tools/builtin"
 	"github.com/caimlas/meept/pkg/constants"
@@ -3541,6 +3542,12 @@ func (s *Server) mcpToolSessions(args map[string]any) (any, error) {
 		sess, err := s.mcpServices.SessionStore.Create(name)
 		if err != nil {
 			return nil, err
+		}
+		// Creation stamp (session-origin-views leaf 02, C1): rows minted
+		// through the MCP transport carry origin "mcp". Best-effort — a
+		// stamp failure never fails the create the caller asked for.
+		if err := s.mcpServices.SessionStore.SetOrigin(sess.ID, sessionpkg.OriginMCP); err != nil {
+			s.logger.Warn("mcp sessions: origin stamp failed", "session_id", sess.ID, "error", err)
 		}
 		return sess, nil
 	case "attach":
