@@ -232,7 +232,7 @@ arrives via turn.terminal"` — the work is never published twice.
 
 #### `session.list` - List Sessions
 
-Get list of sessions. Optional params: `{"limit": 50}`.
+Get list of sessions. Optional params: `{"limit": 50, "origin_any": ["tui","cli","gui"]}` — `origin_any` is a session-origin allow-list (C1 values `tui`/`cli`/`gui`/`voice`/`employee`/`agent`/`mcp`/`telegram`/`daemon`); absent `origin_any` lists everything (legacy behavior, byte-identical results and order). Rows carry the additive `origin` and `agents` (distinct non-empty message agent ids) keys.
 
 **Request:**
 ```json
@@ -258,7 +258,9 @@ Get list of sessions. Optional params: `{"limit": 50}`.
         "last_activity": "2026-04-18T10:45:00Z",
         "attached_clients": ["tui-1"],
         "project_id": "proj-1",
-        "project_path": "/Users/example/app"
+        "project_path": "/Users/example/app",
+        "origin": "tui",
+        "agents": ["coder"]
       },
       {
         "id": "session-def456",
@@ -275,7 +277,7 @@ Get list of sessions. Optional params: `{"limit": 50}`.
 
 #### `session.create` - Create Session
 
-Create a new session. Params: `{"name": "...", "description": "...", "project_id": "...", "project_path": "...", "detection_context": {"cwd": "..."}, "no_fence": false}` — all optional. Project binding is per-session: explicit `project_id`/`project_path`, else the detection-context CWD resolved into a project, else the session stays unbound (never the global active project).
+Create a new session. Params: `{"name": "...", "description": "...", "project_id": "...", "project_path": "...", "detection_context": {"cwd": "..."}, "no_fence": false, "origin": "cli"}` — all optional. `origin` (session-origin-views C1) is validated against the canonical set (`tui`/`cli`/`gui`/`voice`/`employee`/`agent`/`mcp`/`telegram`/`daemon`); an unknown value degrades to unstamped with a WARN and never fails the create. Project binding is per-session: explicit `project_id`/`project_path`, else the detection-context CWD resolved into a project, else the session stays unbound (never the global active project).
 
 **Request:**
 ```json

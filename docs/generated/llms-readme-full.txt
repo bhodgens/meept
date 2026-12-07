@@ -25060,6 +25060,10 @@ Mirrors the TUI's `d` / `shift+d` keys with pointer affordances. See [session.md
 - long-press opens a context menu with "delete permanently" (hard `DELETE`)
 - double-tap activates the session and routes to chat (`tabActivationProvider = HomeTab.chat`, `context.go('/')`)
 
+### Session origin filter + group modes (session-origin-views C4)
+
+The sessions view (`ui/flutter_ui/lib/features/sessions/sessions_list.dart`) carries a TUI-parity control row above the tree: an origin dropdown (key `session-origin-filter`) cycling `all / human / voice / employee / agent / other` — default `human` (origins `tui`/`cli`/`gui`) — and a group-mode dropdown (key `session-group-mode`) cycling `project / employee / agent`. Same semantics as the TUI (`docs/workflows/tui.md`): `human`/`voice`/`employee`/`agent` fetch server-side via `GET /api/v1/sessions?origin=a,b`; `all`/`other` fetch everything and `other` client-drops the known origins (`originQueryParam` / `sessionMatchesOriginFilter` in `session_notifier.dart`), keeping the TUI complement rule so mcp/telegram/daemon/legacy `''` rows land in `other`. Buckets are collapsible with namespaced collapse keys (`proj:`/`emp:`/`ag:` prefixes) so a bucket name cannot collide across group modes; each bucket shows the newest 20 (`bucketRowCap` in `session_tree.dart`) with a `show more (N)` tile that raises that bucket's slice by 20 per press, no refetch. Startup restore/auto-resume always scan an unfiltered `all`-origins fetch (`_sessionsForRestore` in `session_notifier.dart`) so the visible filter can never hide a session from restore. The `Session.origin` field is parsed from the API row (`api_models.dart`).
+
 ### Cached detail providers
 
 A `FutureProvider.family<Session, String>` (`sessionDetailFamily` in `ui/flutter_ui/lib/providers/session_detail.dart`) provides per-id caching for the sessions detail pane.
@@ -37394,6 +37398,29 @@ answered turn id, while the async-ack `parked` terminal never claims the
 slot, so the real result still flows. Full TUI-side semantics (badge join,
 what the client sees): `tui.md`, "Terminal outcome relay".
 
+## Session origins
+
+Every session row carries an `origin` column (`sessions.origin`, `TEXT NOT NULL
+DEFAULT ''`) stamped at creation (session-origin-views C1). Canonical values:
+`tui`, `cli`, `gui`, `voice`, `employee`, `agent`, `mcp`, `telegram`, `daemon`;
+`''` = legacy/unknown. `migrate()` runs a one-shot, idempotent name-prefix
+backfill for legacy rows (`default`→tui, `cli-chat`/`oneshot_responses`→cli,
+`new session`→gui, `voice:`/`voice `→voice, `emp-sess-*`/`employee `→employee,
+`mcp-session`→mcp, `telegram-*`→telegram).
+
+- **RPC:** `session.list` accepts `{"origin_any": ["tui","cli","gui"]}` —
+  absent means list-everything (legacy callers unaffected). `session.create`
+  accepts an optional `"origin"` validated against the C1 set (unknown value
+  degrades to unstamped with a WARN, never fails the create). Rows gain
+  additive `origin` and `agents` (distinct non-empty `session_messages.agent_id`)
+  keys.
+- **HTTP:** `GET /api/v1/sessions?origin=a,b` (absent = all);
+  `POST /api/v1/sessions` stamps `gui`.
+- **Surfaces:** the TUI sessions tab (`o`/`g` keys) and the GUI sessions view
+  (origin + group-mode dropdowns) filter by origin (default: human = tui/cli/gui)
+  and group by project/employee/agent with a 20-per-bucket cap — see
+  `docs/workflows/tui.md` and `docs/workflows/flutter_gui.md`.
+
 ## Archive
 
 Sessions can be soft-archived without deleting the underlying messages, branches, or embeddings. Archived sessions stay queryable (FTS5 keyword and vec0 semantic search continue to return hits from archived sessions), but are visually de-emphasized in client UIs.
@@ -40050,7 +40077,7 @@ The platform exposes RPC + HTTP; the TUI is the primary interactive client for t
 - **Pending changes modal** (`internal/tui/modals/pending_changes.go`): `ctrl+d` lists staged changes of the current session (via `changes.*` RPC); `j`/`k` navigate, `v` views the full diff, `a` accepts, `r` rejects, `esc` closes. Status bar shows a count indicator while changes await review. See [change review](change-review.md).
 - **ACP permission relay modal** (`internal/tui/acp_permission.go`, acp-human-permission-relay leaf 04): when the daemon's human relay publishes `acp.permission.requested` (permission_mode "human" or decision-lane escalation), the TUI opens a modal showing agent id, session id, bounded summary, created time, and request id. Keys reuse the destructive-confirm precedent's vocabulary — `y` allow, `a` always (acp-always-allow leaf 02: resolves decision `always`, echoing the agent's own `allow_always` option; the modal footer advertises `[a] always` ONLY when the pending head carries an `allow_always`-kind option in the frame's additive `options` key, otherwise the 3-key footer stays), `n` deny, `esc` dismiss without answering (the request stays pending and the daemon's `relay_timeout` fails it closed). No new global keybinding, so the palette manifest (`gui_inventory.json`) and parity test are untouched. `y`/`a`/`n` answer via RPC `acp.permissions.resolve`; the modal auto-dismisses (or walks to the next queued head, FIFO) when the `acp.permission.resolved` frame lands — including when another client (GUI/CLI) or the timeout answered it — and toasts the decision. A failed resolve keeps the modal open and allows retry (press `y`/`n` again). Pending count line "acp perms: N pending" shows in the modal footer while open and in the status bar after an esc-dismiss.
 - **Chat view** (`internal/tui/models/chat.go`): message rendering, input textarea, in-session find via `ctrl+f` (Spec A). Find bar supports case-sensitive (`alt+c`), regex (`alt+r`), prev/next (`shift+enter`/`enter`), and ANSI highlighting.
-- **Sessions view** (`internal/tui/models/sessions.go`): list sessions, switch, delete. Press `f` to open global search.
+- **Sessions view** (`internal/tui/models/sessions.go`): list sessions, switch, delete. Press `f` to open global search. Origin filter + grouping (session-origin-views C4): `o` cycles the origin filter `all -> human -> voice -> employee -> agent -> other` (default `human` = origins `tui`/`cli`/`gui`; `other` is the client-side complement — an unfiltered fetch with the known origins dropped, so legacy `''` rows and any future origin value land there instead of vanishing). `g` cycles the tree group mode `project -> employee -> agent` (project buckets from `project_id`/`project_path`/`unbound`; employee from `employee_id` with an `unassigned` catch-all; agent fans a session out under every id in its `agents` array). Each bucket shows the newest 20 sessions; the remainder collapses into a `show more (N)` row that `Enter`/`Right` extends by another 20 per press (per-bucket caps, reset on refresh, no refetch — the full filtered list is cached). The header carries a lowercase `filter: <mode>  group: <mode>` readout. The explicit human/voice/employee/agent modes are server-side: the fetch sends `session.list` `origin_any` (`ListSessionsFiltered`); `all`/`other` fetch unfiltered. Keys are overridable via `keybindings.sessions.origin_filter` / `keybindings.sessions.group_mode` in `~/.meept/client.json5` (defaults `o`/`g`).
 - **Search view** (`internal/tui/models/search.go`): debounced semantic search (250ms) across all scopes. Scope cycling via `tab`, navigate via `up`/`down`/`j`/`k`, open via `enter`, close via `esc`.
 - **Tasks view** (`internal/tui/models/tasks.go`): three modes cycled with `tab` — tasks, scheduled jobs, lineage (`t` toggles lineage). Each mode has its own column set; switching modes reinstalls the columns and re-renders the cached rows together. Rows are only ever written for the mode that is displayed, so a fetch that lands after a mode switch is ignored.
 - **Table rendering** (`internal/tui/models/*.go`, `internal/tui/agents_panel.go`): every table is sized on both axes through `internal/tui/tableutil.Size` and its rows written through `tableutil.SetRows`. Two failures come from skipping that: a table given only a height keeps a zero-width viewport and renders a header over an empty body, and a row with more cells than the column list panics (`index out of range`) inside `bubbles/table`. Changing columns must clear the rows first (`SetColumns` re-renders them) and repopulate from cache afterwards, or every terminal resize blanks the table.
@@ -98000,8 +98027,8 @@ The platform will log a **security warning** at startup if you're using the defa
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/api/v1/sessions` | List sessions |
-| POST | `/api/v1/sessions` | Create session |
+| GET | `/api/v1/sessions` | List sessions (optional `?origin=tui,cli,gui` allow-list; absent = all) |
+| POST | `/api/v1/sessions` | Create session (stamps origin `gui`) |
 | GET | `/api/v1/sessions/{id}` | Get session |
 | DELETE | `/api/v1/sessions/{id}` | Delete session |
 | POST | `/api/v1/sessions/{id}/resume` | Resume session |
@@ -101591,7 +101618,7 @@ arrives via turn.terminal"` — the work is never published twice.
 
 #### `session.list` - List Sessions
 
-Get list of sessions. Optional params: `{"limit": 50}`.
+Get list of sessions. Optional params: `{"limit": 50, "origin_any": ["tui","cli","gui"]}` — `origin_any` is a session-origin allow-list (C1 values `tui`/`cli`/`gui`/`voice`/`employee`/`agent`/`mcp`/`telegram`/`daemon`); absent `origin_any` lists everything (legacy behavior, byte-identical results and order). Rows carry the additive `origin` and `agents` (distinct non-empty message agent ids) keys.
 
 **Request:**
 ```json
@@ -101617,7 +101644,9 @@ Get list of sessions. Optional params: `{"limit": 50}`.
         "last_activity": "2026-04-18T10:45:00Z",
         "attached_clients": ["tui-1"],
         "project_id": "proj-1",
-        "project_path": "/Users/example/app"
+        "project_path": "/Users/example/app",
+        "origin": "tui",
+        "agents": ["coder"]
       },
       {
         "id": "session-def456",
@@ -101634,7 +101663,7 @@ Get list of sessions. Optional params: `{"limit": 50}`.
 
 #### `session.create` - Create Session
 
-Create a new session. Params: `{"name": "...", "description": "...", "project_id": "...", "project_path": "...", "detection_context": {"cwd": "..."}, "no_fence": false}` — all optional. Project binding is per-session: explicit `project_id`/`project_path`, else the detection-context CWD resolved into a project, else the session stays unbound (never the global active project).
+Create a new session. Params: `{"name": "...", "description": "...", "project_id": "...", "project_path": "...", "detection_context": {"cwd": "..."}, "no_fence": false, "origin": "cli"}` — all optional. `origin` (session-origin-views C1) is validated against the canonical set (`tui`/`cli`/`gui`/`voice`/`employee`/`agent`/`mcp`/`telegram`/`daemon`); an unknown value degrades to unstamped with a WARN and never fails the create. Project binding is per-session: explicit `project_id`/`project_path`, else the detection-context CWD resolved into a project, else the session stays unbound (never the global active project).
 
 **Request:**
 ```json
