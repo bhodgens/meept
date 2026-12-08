@@ -416,11 +416,20 @@ func (p *pipeline) omniRealSpeechGate(trimmed string) bool {
 		return false
 	}
 	p.playMu.Lock()
-	echoDrop := p.echoWin.matches(trimmed)
+	// Timing evidence gate (same contract as the cascade path's
+	// echoDropLocked): a fuzzy match is provenance only; the drop needs
+	// the agent's own audio live at or within the tail before now.
+	echoDrop := p.echoTimingEvidenceLocked(time.Now()) && p.echoWin.matches(trimmed)
 	p.playMu.Unlock()
 	if echoDrop {
 		p.logger.Info("voicechild: echo final dropped",
 			"call_id", p.ccid, "text", transcriptPreview(trimmed))
+		// False-rejection visibility (same frame as the cascade path):
+		// best-effort, never affects the call.
+		if derr := p.child.emitEchoDropped(p.ctx, p.ccid, transcriptPreview(trimmed)); derr != nil {
+			p.logger.Debug("voicechild: echo_dropped frame send failed",
+				"err", derr, "call_id", p.ccid)
+		}
 		return false
 	}
 	if verdict, words, reason := p.evaluateShortFinal(trimmed); verdict != gatePass {

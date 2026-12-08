@@ -214,6 +214,17 @@ const (
 	// text appears instead of staying silent. An old daemon drops the
 	// unknown event silently.
 	EventSttDeaf = "stt_deaf"
+
+	// EventEchoDropped is the child -> daemon report of one STT final
+	// DROPPED as a suspected agent echo by the echo window (false
+	// echo-rejection visibility, live call local-1b61e0c6cbfd00e8):
+	// the caller spoke, STT heard words, and the provenance gate
+	// classified the final as the agent's own voice — the operator
+	// feed must say so instead of staying silent while the caller
+	// repeats themselves. Text carries the dropped final's preview.
+	// ADDITIVE kind per the C3 convention: an old daemon drops the
+	// unknown event silently; an old child never sends it.
+	EventEchoDropped = "echo_dropped"
 )
 
 // EncodeFrame serializes f as one JSON line: compact JSON plus '\n'.

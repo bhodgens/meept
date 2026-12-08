@@ -362,6 +362,17 @@ type pipeline struct {
 	dropQueued  bool // clear received: drop queued audio, stop writes
 	interrupted bool // one interrupt per barge-in until playback restarts
 	speaking    bool // playback active (say in flight)
+	// lastSelfAudioAt (playMu) is the most recent time the pipeline's OWN
+	// TTS audio was live: stamped when a playback stream starts
+	// (speaking=true), stamped again when playback stops normally (the
+	// deferred clear at stream end) and at the barge-in stops. The echo
+	// timing gate (echoWithinPlayback) reads it: a final that
+	// fuzzy-matches agent speech is an echo ONLY if the agent's own audio
+	// was live within the tail window — a human retry that shares
+	// vocabulary with the reply arrives in the quiet window after
+	// playback ended and must dispatch (live call
+	// local-1b61e0c6cbfd00e8: every caller retry was echo-dropped).
+	lastSelfAudioAt time.Time
 	// writingNow (playMu) is true while the worker is INSIDE a frame's
 	// chunk write loop (set with speaking==true in playbackStream,
 	// cleared on its exit). It is telemetry/state only: the enqueueSay
@@ -1560,6 +1571,15 @@ func (p *pipeline) consumeTranscripts(trans <-chan Transcript) {
 			if echoDrop {
 				p.logger.Info("voicechild: echo final dropped",
 					"call_id", p.ccid, "text", transcriptPreview(trimmed))
+				// False-rejection visibility: ride the additive
+				// echo_dropped frame so the operator feed shows the
+				// dropped utterance instead of silence while the
+				// caller repeats themselves. Best-effort: a send
+				// failure never affects the call.
+				if derr := p.child.emitEchoDropped(p.ctx, p.ccid, transcriptPreview(trimmed)); derr != nil {
+					p.logger.Debug("voicechild: echo_dropped frame send failed",
+						"err", derr, "call_id", p.ccid)
+				}
 				continue
 			}
 			// Short-final gate (voice-microfrag, live call
@@ -2047,6 +2067,31 @@ func (p *pipeline) enqueueSay(frame voiceframe.Frame) error {
 	return nil
 }
 
+// echoWithinPlaybackTail is the timing evidence window for the echo
+// gate: a fuzzy echo match drops only when the agent's own TTS audio was
+// live at (speaking) or within this tail AFTER the final's arrival — an
+// echo is the mic re-hearing agent audio, so it tracks the playback
+// timeline; a human retry that shares vocabulary with the reply arrives
+// seconds after playback ended (live call local-1b61e0c6cbfd00e8: the
+// retries came 13-23 s after the reply finished) and misses the window.
+// Long enough to cover a whisper finalization lag behind the audio tail
+// (the echo final lands after the last PCM byte), short enough that the
+// next conversational beat is already human territory.
+const echoPlaybackTail = 2 * time.Second
+
+// echoTimingEvidenceLocked reports whether the agent's own audio was live
+// at now or stopped within echoPlaybackTail before it. Caller holds
+// playMu (reads speaking + lastSelfAudioAt).
+func (p *pipeline) echoTimingEvidenceLocked(now time.Time) bool {
+	if p.speaking {
+		return true
+	}
+	if p.lastSelfAudioAt.IsZero() {
+		return false
+	}
+	return now.Sub(p.lastSelfAudioAt) <= echoPlaybackTail
+}
+
 // echoDropLocked is the issue #215-aware echo decision for one FINAL:
 // true = drop it as agent echo. Byte-identical to echoWin.matches while
 // the opening lane is off (the keys selector absent = false — every
@@ -2062,10 +2107,17 @@ func (p *pipeline) enqueueSay(frame voiceframe.Frame) error {
 // non-short final — the self-answer loop stays closed (BARGE-IN
 // CONTRACT untouched). Caller holds playMu; pure bookkeeping, no I/O.
 func (p *pipeline) echoDropLocked(trimmed string) bool {
+	// Timing evidence gate: a fuzzy match against agent speech is echo
+	// PROVENANCE only — the drop requires the agent's own audio to have
+	// been live at (or within the tail before) the final's arrival. A
+	// human retry in the quiet window after playback ended shares
+	// vocabulary with the reply by construction (the reply informed it)
+	// and must dispatch, not drop.
+	timing := p.echoTimingEvidenceLocked(time.Now())
 	if !p.openingArmed || p.firstSayText == "" {
-		return p.echoWin.matches(trimmed)
+		return timing && p.echoWin.matches(trimmed)
 	}
-	if p.echoWin.matchesIgnoring(trimmed, p.firstSayText) {
+	if timing && p.echoWin.matchesIgnoring(trimmed, p.firstSayText) {
 		return true // a NON-greeting entry supports the match: normal drop
 	}
 	if !p.echoWin.matches(trimmed) {
@@ -2628,6 +2680,7 @@ func (p *pipeline) playbackStream(pcm io.ReadCloser, gen uint64, synthDur time.D
 	p.rmsRun = 0
 	p.rmsEnergyRun = 0
 	p.speaking = true
+	p.lastSelfAudioAt = time.Now()
 	p.writingNow = true
 	p.playMu.Unlock()
 	defer func() {
@@ -2637,6 +2690,7 @@ func (p *pipeline) playbackStream(pcm io.ReadCloser, gen uint64, synthDur time.D
 		// aborted stream must not mute the barge-in VAD of a newer say).
 		if p.playGen == gen {
 			p.speaking = false
+			p.lastSelfAudioAt = time.Now()
 		}
 		p.playMu.Unlock()
 	}()
