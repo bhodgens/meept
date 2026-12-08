@@ -164,3 +164,6 @@ docs/plans/sealed-plan*.md
 # the repo (they carry stale dev_keys, sockets, sqlite dbs, and binaries).
 .*-probe-home/
 .hermes/worktrees/
+
+# In-tree sibling repo (private hosting portal); meept git must never see it.
+/portal/
