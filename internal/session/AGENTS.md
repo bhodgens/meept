@@ -70,6 +70,38 @@ auto-resume in `internal/tui/app.go` consumes `session.get_most_recent`
 and previously bound exactly those). Pinned by
 `TestGetMostRecentRestorePolicy` / `TestMemoryStoreGetMostRecentRestorePolicy`.
 
+## Origin column and ListFiltered contract (session-origin-views)
+
+Every session row carries a durable `origin` column naming the creation
+surface: the enum is `tui`, `cli`, `gui`, `voice`, `employee`, `agent`,
+`mcp`, `telegram`, `daemon` (the `Origin*` constants plus
+`validOrigins` in `session.go`), with the EMPTY STRING as the
+legacy/unknown bucket (pre-column rows, unstamped creation sites, and
+forks — see below). `migrate()` backfills legacy rows best-effort from
+name patterns; the column is additive and validation rejects anything
+outside the set plus `""`.
+
+- `Store.ListFiltered(originAny)` (both stores) is the origin-aware
+  listing: nil/empty `originAny` = ALL sessions (the exact legacy
+  listing), a set allow-list ANDs with the other filters and preserves
+  the `ORDER BY s.archived ASC, s.last_activity DESC` invariant. The
+  empty string is a first-class value: an allow-list containing `""`
+  surfaces the legacy bucket; one without it hides those rows. RPC
+  (`session.list` `origin_any` param) and HTTP (`?origin=` +
+  `OriginAny` in `parseSessionListQuery`) feed it; the service's
+  `filterByOrigin` applies the identical allow-set semantics when
+  viewer scoping already narrowed the rows in-process.
+- FORKS DO NOT INHERIT ORIGIN (current behavior, both stores): SQLite
+  `ForkSession` inserts the fork with `origin=''` and MemoryStore's
+  fork copies no origin either — a fork lands in the legacy bucket
+  regardless of its source's origin, so re-running a fork under a new
+  surface never mislabels it. If inherited-origin semantics land
+  later, update this bullet and its pointer in the same commit.
+- Creation sites stamp at the surface (TUI rpc, CLI chat/session, GUI
+  api_handlers, voice binding, employee chat, MCP server, Telegram
+  handler); `OriginDaemon` has no creation site today and is a
+  sanctioned may-exist value.
+
 ## User renames are durable (description_user_set)
 
 `Session.DescriptionUserSet` (column `description_user_set`, additive

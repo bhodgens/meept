@@ -148,7 +148,7 @@ appends NO marker.
    gate tests green for C1. Do NOT commit.
 2. **Review leaf 01 in-session** (main model reads the diff, runs
    `go test ./internal/tools/guard/ ./internal/tools/builtin/ -run
-   TestGuard -count=1`). Commit on pass.
+   TestEditGuard -count=1`). Commit on pass.
 3. **Leaf 02** dispatch (single task): integrate all six sites + wiring.
    Do NOT commit.
 4. **Review leaf 02 in-session**: run `go build ./... && go vet ./... &&
@@ -202,12 +202,16 @@ Index). Coverage matrix:
 
 | Feature (Req) | Unit test (leaf 01T T1/T2) | Integration test (leaf 01T T3) | Status |
 |---|---|---|---|
-| R1 snapshot-before-write | TestSnapshot* | TestEditGuard* per site | PENDING |
-| R2 read-back verify | TestVerify* | TestEditGuard* marker+content | PENDING |
-| R3 disk backup + prune 20 | TestSnapshot prune, TestBackupsFor | backup-file assertions | PENDING |
-| R4 failure semantics | TestVerify mismatch | invalid-guard-dir subtest | PENDING |
-| R5 token transparency | — (marker is string shape) | exactly-one-marker-line assertions | PENDING |
-| R6 nil no-op | TestNilDefault | — (unit covers) | PENDING |
+| R1 snapshot-before-write | `TestSnapshotCreatesBackupWithPreBytes`, `TestSnapshotOverwritePathIsUnique` | `TestEditGuardFileEditDirectWrite`, `TestEditGuardFileEditRecoveryWrite`, `TestEditGuardFileWriteOverwrite`, `TestEditGuardFileDelete`, `TestEditGuardResolveAcceptChange` | COMPLETE |
+| R2 read-back verify | `TestVerifyMatch`, `TestVerifyMismatchNamesPathAndHashes` | marker + content assertions in the per-site tests above | COMPLETE |
+| R3 disk backup + prune 20 | `TestSnapshotPrunesTo20NewestPerBasename`, `TestPruneKeeps20PerBasenameNotGlobal`, `TestBackupsForNewestFirst`, `TestBackupsForUnknownPathEmpty` | backup-file assertions in the per-site tests | COMPLETE |
+| R4 failure semantics | `TestVerifyUnreadableFileErrors`, `TestSnapshotAgainstInvalidDirFailsBestEffort` | `TestEditGuardInvalidGuardDirEditStillApplies` (fail-open) | COMPLETE |
+| R5 token transparency | — (marker is string shape) | exactly-one-marker-line assertions (`editguard_integration_test.go` marker helpers) | COMPLETE |
+| R6 nil no-op | `TestNilReceiverSnapshotNoOp`, `TestNilReceiverVerifyNoOp`, `TestNilReceiverBackupsForNoOp`, `TestNilDefaultWrappersNoOp`, `TestDefaultWrappersDelegateWhenSet` | — (unit covers) | COMPLETE |
+
+(There is no single `TestGuard` entry point; gate runs scope by the
+function names above, e.g. `go test ./internal/tools/guard/ -count=1`
+and `go test ./internal/tools/builtin/ -run TestEditGuard -count=1`.)
 
 ## Integration Test Plan
 
