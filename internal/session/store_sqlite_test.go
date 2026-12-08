@@ -2752,3 +2752,100 @@ func TestSQLiteStoreOriginCreateForOwnerOrigin(t *testing.T) {
 		t.Fatalf("persisted Origin = %v, want %q", got, OriginGUI)
 	}
 }
+
+// --- session-origin MED-1/MED-2 pins (fixer 4, 2026-12-08) ----------------
+
+// TestSQLiteStore_ForkSession_InheritsOrigin pins MED-2: a fork is a
+// continuation of the source conversation, so it inherits the source's
+// C1 origin instead of minting as legacy (”).
+func TestSQLiteStore_ForkSession_InheritsOrigin(t *testing.T) {
+	store, _ := testHelper(t)
+	defer store.Close()
+
+	session, err := store.Create("fork-origin-source")
+	if err != nil {
+		t.Fatalf("failed to create session: %v", err)
+	}
+	if err := store.SetOrigin(session.ID, OriginCLI); err != nil {
+		t.Fatalf("SetOrigin: %v", err)
+	}
+
+	now := time.Now().UTC()
+	msg := Message{
+		SessionID: session.ID,
+		Role:      "user",
+		Content:   "fork me",
+		Timestamp: now,
+		EntryType: "message",
+		BranchID:  "main",
+	}
+	if err := store.SaveMessages(session.ID, []Message{msg}); err != nil {
+		t.Fatalf("SaveMessages: %v", err)
+	}
+	msgs, _ := store.GetMessages(session.ID, 0, 10)
+	if len(msgs) == 0 {
+		t.Fatal("no messages saved")
+	}
+
+	forked, err := store.ForkSession(session.ID, msgs[0].ID, "fork origin pin")
+	if err != nil {
+		t.Fatalf("ForkSession: %v", err)
+	}
+	if forked.Origin != OriginCLI {
+		t.Errorf("forked session Origin = %q, want %q (fork must inherit the source origin)", forked.Origin, OriginCLI)
+	}
+	got := store.Get(forked.ID)
+	if got == nil {
+		t.Fatalf("forked row %s missing", forked.ID)
+	}
+	if got.Origin != OriginCLI {
+		t.Errorf("persisted fork Origin = %q, want %q", got.Origin, OriginCLI)
+	}
+}
+
+// TestEnsureSessionRow_MintsDaemonOrigin pins MED-1 (backstop half): the
+// conversation-only upsert backstop fires ONLY when no client-created
+// session exists — the no-client-identity path leaf 02 rules may default
+// to OriginDaemon — so a minted row carries "daemon", while an existing
+// row keeps its own origin (no stray overwrite).
+func TestEnsureSessionRow_MintsDaemonOrigin(t *testing.T) {
+	store, _ := testHelper(t)
+	defer store.Close()
+
+	// Mint branch: brand-new conversation id gets the daemon origin.
+	sess, err := store.EnsureSessionRow("conv-daemon-mint")
+	if err != nil {
+		t.Fatalf("EnsureSessionRow: %v", err)
+	}
+	if sess.Origin != OriginDaemon {
+		t.Errorf("minted row Origin = %q, want %q", sess.Origin, OriginDaemon)
+	}
+
+	// Existing row: never overwritten.
+	if err := store.SetOrigin("conv-daemon-mint", OriginAgent); err != nil {
+		t.Fatalf("SetOrigin: %v", err)
+	}
+	again, err := store.EnsureSessionRow("conv-daemon-mint")
+	if err != nil {
+		t.Fatalf("second EnsureSessionRow: %v", err)
+	}
+	if again.Origin != OriginAgent {
+		t.Errorf("existing row Origin = %q, want %q (mint stamp must not overwrite)", again.Origin, OriginAgent)
+	}
+
+	// Conversation-id lookup keeps the client-created row untouched too.
+	client, err := store.Create("client-created")
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if err := store.SetOrigin(client.ID, OriginTUI); err != nil {
+		t.Fatalf("SetOrigin: %v", err)
+	}
+	ensured, err := store.EnsureSessionRow(client.ID)
+	if err != nil {
+		t.Fatalf("EnsureSessionRow(existing): %v", err)
+	}
+	if ensured.Origin != OriginTUI {
+		t.Errorf("client-created row Origin = %q, want %q", ensured.Origin, OriginTUI)
+	}
+}

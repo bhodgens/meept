@@ -104,3 +104,35 @@ func TestSessionMetadataSurvivesPaths(t *testing.T) {
 		t.Error("marked message metadata lost after compaction insert")
 	}
 }
+
+// TestMemoryStore_ForkSession_InheritsOrigin is the MemoryStore twin of
+// TestSQLiteStore_ForkSession_InheritsOrigin (MED-2 pin): the in-memory
+// fork inherits the source's C1 origin instead of dropping it.
+func TestMemoryStore_ForkSession_InheritsOrigin(t *testing.T) {
+	s := NewMemoryStore(testLoggerOrNil())
+
+	src, err := s.Create("memory fork origin source")
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if err := s.SetOrigin(src.ID, OriginCLI); err != nil {
+		t.Fatalf("SetOrigin: %v", err)
+	}
+
+	msg := Message{SessionID: src.ID, Role: "user", Content: "fork me", EntryType: "message", BranchID: "main"}
+	if err := s.SaveMessages(src.ID, []Message{msg}); err != nil {
+		t.Fatalf("SaveMessages: %v", err)
+	}
+	msgs, err := s.GetMessages(src.ID, 0, 10)
+	if err != nil || len(msgs) == 0 {
+		t.Fatalf("GetMessages: %v (%d msgs)", err, len(msgs))
+	}
+
+	forked, err := s.ForkSession(src.ID, msgs[0].ID, "memory fork origin pin")
+	if err != nil {
+		t.Fatalf("ForkSession: %v", err)
+	}
+	if forked.Origin != OriginCLI {
+		t.Errorf("memory fork Origin = %q, want %q", forked.Origin, OriginCLI)
+	}
+}

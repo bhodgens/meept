@@ -5,7 +5,9 @@ package session
 // never creates a sessions row, so session_messages inserts hit the
 // sessions(id) foreign key ("FOREIGN KEY constraint failed (787)") and
 // the exchange is silently lost. EnsureSessionRow upserts the backing
-// row BEFORE any message write so conversation-only history survives.
+// row BEFORE any message write so conversation-only history survives;
+// a minted row carries OriginDaemon (session-origin-views C1 — the
+// no-client-identity path).
 
 import (
 	"database/sql"
@@ -42,9 +44,9 @@ func (s *SQLiteStore) ensureSessionRowInTx(tx *sql.Tx, sessionID string) error {
 	now := nowRecency()
 	if _, err := tx.Exec(`
 		INSERT INTO sessions (id, name, conversation_id, created_at, last_activity, attached_clients, worker_ids, description, leaf_message_id, project_id, project_path, no_fence, detection_context, schema_version, origin)
-		VALUES (?, ?, ?, ?, ?, '[]', '[]', '', NULL, '', '', false, '', ?, '')
+		VALUES (?, ?, ?, ?, ?, '[]', '[]', '', NULL, '', '', false, '', ?, ?)
 		ON CONFLICT DO NOTHING`,
-		sessionID, sessionID, sessionID, now, now, SessionFormatVersion,
+		sessionID, sessionID, sessionID, now, now, SessionFormatVersion, OriginDaemon,
 	); err != nil {
 		return fmt.Errorf("failed to upsert sessions row for %q: %w", sessionID, err)
 	}
@@ -87,11 +89,18 @@ func (s *SQLiteStore) EnsureSessionRow(conversationID string) (*Session, error) 
 		LastActivity:    now,
 		AttachedClients: []string{},
 		WorkerIDs:       []string{},
+		// Creation stamp (session-origin-views C1, leaf 02 ruling): the
+		// mint branch only fires when no client-created session exists,
+		// which by definition is the no-client-identity daemon-internal
+		// path — stamped OriginDaemon, not ''. Like the in-tx backstop,
+		// this only ever writes a NEW row: an existing row matched by id
+		// or conversation id returned above keeps its own origin.
+		Origin: OriginDaemon,
 	}
 
 	if _, err := s.db.Exec(`
 		INSERT INTO sessions (id, name, conversation_id, created_at, last_activity, attached_clients, worker_ids, description, leaf_message_id, project_id, project_path, no_fence, detection_context, schema_version, origin)
-		VALUES (?, ?, ?, ?, ?, '[]', '[]', '', NULL, '', '', false, '', ?, '')
+		VALUES (?, ?, ?, ?, ?, '[]', '[]', '', NULL, '', '', false, '', ?, ?)
 		ON CONFLICT DO NOTHING`,
 		sess.ID,
 		sess.Name,
@@ -99,6 +108,7 @@ func (s *SQLiteStore) EnsureSessionRow(conversationID string) (*Session, error) 
 		recencyTime(sess.CreatedAt),
 		recencyTime(sess.LastActivity),
 		SessionFormatVersion,
+		sess.Origin,
 	); err != nil { //nolint:mutexio // mutex serializes sqlite connection access
 		return nil, fmt.Errorf("failed to upsert sessions row for %q: %w", conversationID, err)
 	}

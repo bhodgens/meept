@@ -2550,13 +2550,17 @@ func (s *SQLiteStore) ForkSession(sourceSessionID string, fromMessageID int64, n
 	attachedJSON, _ := json.Marshal([]string{})
 	workersJSON, _ := json.Marshal([]string{})
 
+	// A fork is a continuation of the source conversation, so the copy
+	// inherits the source's origin (session-origin-views C1): forking a
+	// cli-origin session must not mint the fork as legacy ('').
 	_, err = tx.Exec(`
 		INSERT INTO sessions (id, name, conversation_id, created_at, last_activity, attached_clients, worker_ids, description, leaf_message_id, project_id, project_path, no_fence, schema_version, origin)
-		VALUES (?, ?, ?, ?, ?, ?, ?, '', NULL, '', '', false, ?, '')`,
+		VALUES (?, ?, ?, ?, ?, ?, ?, '', NULL, '', '', false, ?, ?)`,
 		newID, newName, newConvID,
 		recencyTime(now), recencyTime(now),
 		string(attachedJSON), string(workersJSON),
 		SessionFormatVersion,
+		source.Origin,
 	) //nolint:mutexio // mutex serializes sqlite connection access
 	if err != nil {
 		return nil, fmt.Errorf("failed to create forked session: %w", err)
@@ -2770,6 +2774,7 @@ func (s *SQLiteStore) ForkSession(sourceSessionID string, fromMessageID int64, n
 		AttachedClients: []string{},
 		WorkerIDs:       []string{},
 		LeafMessageID:   &newLeafID,
+		Origin:          source.Origin, // matches the INSERT above (fork inherits origin)
 	}
 
 	s.logger.Info("Session forked",
