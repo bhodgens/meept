@@ -1,11 +1,16 @@
 package llm
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
+	"net/http"
 	"strings"
+	"time"
 )
 
 // DecisionClient: typed-decision seam (decision-model tree leaf 02,
@@ -143,6 +148,15 @@ func (d *DecisionClient) Ask(ctx context.Context, q DecisionQuestion) (*Decision
 		return nil, fmt.Errorf("decision question %q: no options", q.Type)
 	}
 
+	// systemone transport branch (jev-voice-supervisor tree, leaf 03;
+	// plan C1): the resolved model config declares
+	// decision_type:"systemone", so the question goes out as ONE C1 POST
+	// to <base>/v1/systemone instead of the prompt-parse completion
+	// transport. The chatter/lazy resolution below is bypassed entirely.
+	if cfg := d.resolver.DecisionModel(); cfg != nil && cfg.DecisionType == "systemone" {
+		return d.askSystemOne(ctx, cfg, q)
+	}
+
 	chatter, err := d.chatterFor()
 	if err != nil {
 		return nil, err
@@ -220,4 +234,126 @@ func parseDecisionAnswer(content string, options []string) (string, error) {
 		}
 	}
 	return "", fmt.Errorf("%w: %q is not one of %v", ErrDecisionParse, content, options)
+}
+
+type systemOneCriteria struct {
+	True  string `json:"true"`
+	False string `json:"false"`
+}
+
+type systemOneQBody struct {
+	Type         string             `json:"type"`
+	Instructions string             `json:"instructions"`
+	Criteria     *systemOneCriteria `json:"criteria,omitempty"`
+}
+
+type systemOneRequest struct {
+	State     string                    `json:"state"`
+	Questions map[string]systemOneQBody `json:"questions"`
+}
+
+type systemOneAnswer struct {
+	Noul *float64 `json:"noul"`
+}
+
+type systemOneResponse struct {
+	Answers map[string]systemOneAnswer `json:"answers"`
+	Usage   map[string]any             `json:"usage"`
+}
+
+// askSystemOne serves ONE Ask through the C1 systemone transport:
+// a single POST to <base>/v1/systemone (BaseURL already ends in /v1) whose
+// body is {"state":..., "questions":{"speak":{"type":"noul",
+// "instructions":...,"criteria":{"true":...,"false":...}}}}. The answer
+// maps answers["speak"].noul -> Confidence verbatim; the threshold picks
+// the option label (p >= Threshold -> Options[0], else Options[1], >=
+// semantics). Transport posture mirrors the canary/Warm infra-call
+// contract (internal/llm/AGENTS.md): fresh http.Client, ctx-bounded,
+// SINGLE attempt — no retry loop, no ledger row, no alias health, no slot
+// gate, no RecordAliasFailure. Bad status / malformed JSON return as
+// plain errors, never panic.
+func (d *DecisionClient) askSystemOne(ctx context.Context, cfg *ModelConfig, q DecisionQuestion) (*DecisionResult, error) {
+	if len(q.Options) < 2 {
+		return nil, fmt.Errorf("decision question %q: systemone transport needs true/false options, got %d", q.Type, len(q.Options))
+	}
+
+	body := systemOneRequest{
+		State: q.State,
+		Questions: map[string]systemOneQBody{
+			// C1 pins the question key verbatim as "speak".
+			"speak": {
+				Type:         q.Type,
+				Instructions: q.Prompt,
+				Criteria: &systemOneCriteria{
+					True:  q.Options[0],
+					False: q.Options[1],
+				},
+			},
+		},
+	}
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, fmt.Errorf("decision systemone: encode request: %w", err)
+	}
+
+	url := strings.TrimSuffix(cfg.BaseURL, "/") + "/systemone"
+	// Infra-call posture: own client, no shared transport state, single
+	// attempt bounded by the caller's ctx.
+	client := &http.Client{Timeout: 30 * time.Second}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(payload))
+	if err != nil {
+		return nil, fmt.Errorf("decision systemone: build request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("decision systemone: POST %s: %w", url, err)
+	}
+	defer resp.Body.Close()
+	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, fmt.Errorf("decision systemone: read response: %w", err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("decision systemone: unexpected status %d: %s", resp.StatusCode, strings.TrimSpace(string(respBody)))
+	}
+
+	var parsed systemOneResponse
+	if err := json.Unmarshal(respBody, &parsed); err != nil {
+		return nil, fmt.Errorf("decision systemone: malformed response: %w", err)
+	}
+	ans, ok := parsed.Answers["speak"]
+	if !ok || ans.Noul == nil {
+		return nil, fmt.Errorf("decision systemone: response missing answers.speak.noul")
+	}
+	p := *ans.Noul
+
+	// Threshold mapping: p >= Threshold allows (the true/Options[0]
+	// label); p < Threshold denies (false/Options[1]). == is allow (>=
+	// semantics). Confidence is the raw probability, not degraded.
+	answer := q.Options[1]
+	if p >= q.Threshold {
+		answer = q.Options[0]
+	}
+
+	// Raw carries the served response distribution; the noul probability
+	// must be among the values.
+	raw := map[string]float64{
+		"noul":      p,
+		"threshold": q.Threshold,
+	}
+
+	d.logger.Debug("decision systemone served",
+		"model", cfg.ProviderID+"/"+cfg.ModelID,
+		"noul", p,
+		"threshold", q.Threshold,
+		"answer", answer,
+	)
+
+	return &DecisionResult{
+		Answer:     answer,
+		Confidence: p,
+		Raw:        raw,
+	}, nil
 }

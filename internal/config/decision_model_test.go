@@ -140,6 +140,68 @@ func TestLoadModelsConfig_DecisionEscalationThreshold(t *testing.T) {
 	}
 }
 
+// TestLoadModelsConfig_DecisionType pins the per-model decision_type key
+// (jev-voice-supervisor tree, leaf 03 T1): models.json5
+// providers.<p>.models.<m>.decision_type:"systemone" parses into
+// ModelsConfig.Providers[...].Models[...].DecisionType; an absent key stays
+// empty (the prompt-parse fallback). Struct-tag driven.
+func TestLoadModelsConfig_DecisionType(t *testing.T) {
+	t.Run("set", func(t *testing.T) {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "models.json5")
+		content := `{
+  "model": "main/primary",
+  "providers": {
+    "d1": {
+      "api": "openai",
+      "models": {
+        "decision": {
+          "name": "decision",
+          // C1 typed-decision endpoint transport (leaf 03)
+          "decision_type": "systemone"
+        }
+      }
+    }
+  }
+}`
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatalf("write models.json5: %v", err)
+		}
+		cfg, err := LoadModelsConfig(path)
+		if err != nil {
+			t.Fatalf("LoadModelsConfig: %v", err)
+		}
+		got := cfg.Providers["d1"].Models["decision"].DecisionType
+		if got != "systemone" {
+			t.Fatalf("DecisionType = %q, want %q (json5 decision_type not wired)", got, "systemone")
+		}
+	})
+
+	t.Run("absent_empty", func(t *testing.T) {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "models.json5")
+		content := `{
+  "model": "main/primary",
+  "providers": {
+    "d1": {
+      "api": "openai",
+      "models": {"decision": {"name": "decision"}}
+    }
+  }
+}`
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatalf("write models.json5: %v", err)
+		}
+		cfg, err := LoadModelsConfig(path)
+		if err != nil {
+			t.Fatalf("LoadModelsConfig: %v", err)
+		}
+		if got := cfg.Providers["d1"].Models["decision"].DecisionType; got != "" {
+			t.Fatalf("DecisionType = %q, want empty (absent key = prompt-parse fallback, byte-identical)", got)
+		}
+	})
+}
+
 // TestLoadModelsConfig_DecisionCompactionKnobs pins the compaction-section
 // decision knobs when set explicitly in user config (JSON5 round trip).
 func TestLoadModelsConfig_DecisionCompactionKnobs(t *testing.T) {
