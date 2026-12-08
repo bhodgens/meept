@@ -1391,6 +1391,7 @@ func (s *MemoryStore) ForkSession(sourceSessionID string, fromMessageID int64, n
 		LastActivity:    now,
 		AttachedClients: []string{},
 		WorkerIDs:       []string{},
+		Origin:          source.Origin, // fork inherits the source's origin (C1)
 	}
 
 	s.sessions[newID] = newSession
