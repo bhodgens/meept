@@ -1475,8 +1475,10 @@
     "backchannel_soften": false,            // opt-in (plan #130 A/B): the voice link softens short backchannel flush timing against the peer's audio tail. COST (measured 2026-11-12, operator A/B): turn pace drops noticeably - each handoff gains ~0.5s tail pad + waits the drained edge (margin 12s->15s); measured talk-over fell 4.96s->2.54s per 90s link but at the latency price; the operator chose RESPONSIVENESS: keep false. Set true only if double-talk texture bothers you more than slower turn-taking. false = today's coordinator, byte-identical; per-employee override: employee_leg[].backchannel_soften
     "supervisor_employee": "",              // employee id supervising calls
     "supervisor_enabled": true,             // run the call supervisor
-    "supervisor_model": "",                 // empty = use small_model
+    "supervisor_model": "",                 // empty = use small_model; set to a decision_type "systemone" model to switch the gate to the probability decide path
     "supervisor_timeout_ms": 400,           // supervisor decision timeout
+    "supervisor_threshold": 0,              // decide-path allow bar: allow when P(speak) >= threshold; 0 = unset (the daemon applies a 0.5 pre-calibration default when supervisor_model is decision-shaped; only leaf-calibrated values belong here)
+    "supervisor_fail_open": false,          // decide-path error posture: false = legacy fail-closed deny (default); true = allow on decider outage so the call keeps talking
     "voice_model": "",                      // model used for voice interactions
     "public_stream_url": "",                // public media stream URL; empty = refusal until configured
     "connection_id": "",                    // Telnyx connection id

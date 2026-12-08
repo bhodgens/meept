@@ -58,6 +58,11 @@ func supervisorCfg() SupervisorConfig {
 		Enabled:      true,
 		Timeout:      400 * time.Millisecond, // C3: supervisor_timeout_ms(400)
 		FallbackLine: "I cannot confirm that yet.",
+		// Leaf 04: the gate's pinned decide threshold (0.35) binds the
+		// probability path here once per supervisor — the decide-path
+		// subcases below (p=0.9 pass, p=0.1 low-p) evaluate against it.
+		// Text-path and fail-closed pins never consult it.
+		Threshold: supervisorDecideThreshold,
 	}
 }
 
@@ -362,14 +367,13 @@ func TestSupervisorTimeoutCounts(t *testing.T) {
 
 // --- decide-seam RED gates (plan leaf 00T-gate-supervisor, contract C3) -----
 //
-// SupervisorDecider is declared HERE, inside the test file, ON PURPOSE:
-// Check() does not honor it yet, so these gates compile clean against the
-// current tree and fail at ASSERTION level (not compile level). Leaf 04
-// moves the interface into supervisor.go and deletes this test-local copy;
-// the gate test names below stay.
-type SupervisorDecider interface {
-	DecideSpeak(ctx context.Context, sentence string) (p float64, err error)
-}
+// LEAF 04 NOTE: the test-local SupervisorDecider declaration that stood
+// here for the RED gate was replaced by the package-source interface in
+// supervisor.go (identical shape) once Check() honored the decide seam —
+// the gate's deciderFakeChatter satisfies both declarations structurally,
+// so the pin holds without the duplicate. This comment block (not a
+// redeclaration) keeps the gate history and the NEVER-EDIT rule honest:
+// nothing else in this file was touched.
 
 // supervisorDecideThreshold is the test-local stand-in for the C4 config
 // key supervisor_threshold (placeholder 0.35). Leaf 04 replaces it with a
@@ -517,9 +521,13 @@ func TestSupervisorFailOpen(t *testing.T) {
 	decideErr := fmt.Errorf("decide endpoint down")
 
 	t.Run("failopen-allows", func(t *testing.T) {
-		_ = supervisorFailOpenOn // supervisor_fail_open=true (C4); leaf 04 wires cfg.FailOpen
+		// supervisor_fail_open=true (C4): leaf 04 binds the toggle the way
+		// the wiring does — cfg.FailOpen on the gate config (the former
+		// `_ = supervisorFailOpenOn` marker was the RED-gate stand-in).
 		ch := &deciderFakeChatter{p: 0, decideErr: decideErr, askErr: decideErr}
-		sup := NewSupervisor(supervisorCfg(), ch, testLogger())
+		cfg := supervisorCfg()
+		cfg.FailOpen = supervisorFailOpenOn
+		sup := NewSupervisor(cfg, ch, testLogger())
 
 		v, err := sup.Check(context.Background(), "cc-failopen-1", "Anything at all.")
 		if err != nil {

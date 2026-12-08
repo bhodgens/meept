@@ -1,16 +1,11 @@
 package llm
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
-	"net/http"
 	"strings"
-	"time"
 )
 
 // DecisionClient: typed-decision seam (decision-model tree leaf 02,
@@ -277,57 +272,10 @@ func (d *DecisionClient) askSystemOne(ctx context.Context, cfg *ModelConfig, q D
 		return nil, fmt.Errorf("decision question %q: systemone transport needs true/false options, got %d", q.Type, len(q.Options))
 	}
 
-	body := systemOneRequest{
-		State: q.State,
-		Questions: map[string]systemOneQBody{
-			// C1 pins the question key verbatim as "speak".
-			"speak": {
-				Type:         q.Type,
-				Instructions: q.Prompt,
-				Criteria: &systemOneCriteria{
-					True:  q.Options[0],
-					False: q.Options[1],
-				},
-			},
-		},
-	}
-	payload, err := json.Marshal(body)
+	p, err := SystemOneNoul(ctx, d.logger, cfg, q.State, q.Type, q.Prompt, q.Options[0], q.Options[1])
 	if err != nil {
-		return nil, fmt.Errorf("decision systemone: encode request: %w", err)
+		return nil, err
 	}
-
-	url := strings.TrimSuffix(cfg.BaseURL, "/") + "/systemone"
-	// Infra-call posture: own client, no shared transport state, single
-	// attempt bounded by the caller's ctx.
-	client := &http.Client{Timeout: 30 * time.Second}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(payload))
-	if err != nil {
-		return nil, fmt.Errorf("decision systemone: build request: %w", err)
-	}
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("decision systemone: POST %s: %w", url, err)
-	}
-	defer resp.Body.Close()
-	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err != nil {
-		return nil, fmt.Errorf("decision systemone: read response: %w", err)
-	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("decision systemone: unexpected status %d: %s", resp.StatusCode, strings.TrimSpace(string(respBody)))
-	}
-
-	var parsed systemOneResponse
-	if err := json.Unmarshal(respBody, &parsed); err != nil {
-		return nil, fmt.Errorf("decision systemone: malformed response: %w", err)
-	}
-	ans, ok := parsed.Answers["speak"]
-	if !ok || ans.Noul == nil {
-		return nil, fmt.Errorf("decision systemone: response missing answers.speak.noul")
-	}
-	p := *ans.Noul
 
 	// Threshold mapping: p >= Threshold allows (the true/Options[0]
 	// label); p < Threshold denies (false/Options[1]). == is allow (>=
