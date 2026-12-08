@@ -201,7 +201,7 @@ Then merge to main, remove worktree, delete branch.
 | 01-serving-upgrade | BLOCKED | 0 | PRE-STAGE DONE: /tmp/d1-verify.sh staged (bash -n ok), prestate in /tmp/d1-prestate.txt (7730 d34aa0719 -> 1.1.0 bottled). owner approval gate: brew upgrade llama.cpp |
 | 02-serving-launch | PENDING | 0 | after 01 |
 | 03-decision-client | COMPLETE | 1 | commit e86df4efa; 4 gate tests GREEN; DecisionType on ModelDef+ModelConfig+config.Model; regression ok |
-| 04-decide-seam | IN_PROGRESS | 0 | dispatched wave C |
+| 04-decide-seam | COMPLETE | 1 | commit bfcc0815c; 3 sanctioned gate-binding deltas (threshold/failopen binds + interface move per gate Notes); reasons decision:pass/decision:low-p/failopen; cache = shared sentenceCache, denies never cached; wiring default threshold 0.5 when unset |
 | 05-config-surface | PENDING | 0 | after 04 |
 | 06-eval-corpus | COMPLETE | 1 | commit 2edc92d68; 160 lines (135 allow / 25 deny); 22 real rows from calls.db; parses clean |
 | 07-threshold-calibration | PENDING | 0 | |
