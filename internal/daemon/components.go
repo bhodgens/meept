@@ -93,6 +93,7 @@ import (
 	"github.com/caimlas/meept/internal/tools/guard"
 	"github.com/caimlas/meept/internal/tools/mcp"
 	"github.com/caimlas/meept/internal/validator"
+	"github.com/caimlas/meept/internal/voice"
 	voicetelnyx "github.com/caimlas/meept/internal/voice/telnyx"
 	"github.com/caimlas/meept/internal/weather"
 	"github.com/caimlas/meept/internal/worker"
@@ -6325,6 +6326,17 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 		// uses (bughunt M1); nil/empty falls back to the classifier
 		// chatter below. nil chatter degrades the gate to allow-all with
 		// a single construction warning (NewSupervisor logs it).
+		//
+		// DECIDE-SEAM SHAPE CHOICE (jev-voice-supervisor leaf 04, C2b):
+		// when the resolved supervisor model's ModelConfig carries
+		// decision_type "systemone", the wiring exposes a DECIDER (a
+		// thin adapter over the SAME ModelConfig riding llm's shared
+		// SystemOneNoul transport) instead of the text chatter — the
+		// gate's Check() honors voice.SupervisorDecider via an interface
+		// check and runs the probability path. A text-shaped model keeps
+		// the *llm.Client chatter byte-identically. Both satisfy
+		// voice.SupervisorChatter; the adapter also satisfies the decider
+		// interface.
 		vdeps.SupervisorChatterClient = func(modelRef string) *llm.Client {
 			return createAuxiliaryLLMClientWithResolver(
 				c.ModelsConfig,
@@ -6334,6 +6346,19 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 				budgetTracker,
 				c.MetricsStore,
 			)
+		}
+		vdeps.SupervisorDeciderFactory = func(modelRef string) voice.SupervisorDecider {
+			cfg := resolveVoiceSupervisorModelConfig(c, modelRef, logger)
+			if cfg == nil || cfg.DecisionType != "systemone" {
+				return nil
+			}
+			logger.Info("voice supervisor model is decision-shaped; wiring the decide seam",
+				"supervisor_model", modelRef,
+				"decision_type", cfg.DecisionType)
+			return &voiceSupervisorDecider{
+				cfg:    cfg,
+				logger: logger.With("component", "voice-supervisor-llm"),
+			}
 		}
 		vdeps.SupervisorChatter = voiceSupervisorChatter(c)
 		// SMS store + replay nonce (plan 20261110-telnyx-texting leaf

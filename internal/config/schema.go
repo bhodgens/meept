@@ -6491,16 +6491,32 @@ type VoiceConfig struct {
 	// replies ("mm-hm" reactions) against the peer's audio tail. The
 	// link coordinator consumes the per-call resolved value.
 	// Per-employee override: employee_leg[].backchannel_soften.
-	BackchannelSoften   *bool    `json:"backchannel_soften" toml:"backchannel_soften"`
-	SupervisorEmployee  string   `json:"supervisor_employee"    toml:"supervisor_employee"`
-	SupervisorEnabled   bool     `json:"supervisor_enabled"     toml:"supervisor_enabled"`
-	SupervisorModel     string   `json:"supervisor_model"       toml:"supervisor_model"`
-	SupervisorTimeoutMs int      `json:"supervisor_timeout_ms"  toml:"supervisor_timeout_ms"`
-	VoiceModel          string   `json:"voice_model"            toml:"voice_model"`
-	PublicStreamURL     string   `json:"public_stream_url"      toml:"public_stream_url"`
-	ConnectionID        string   `json:"connection_id"          toml:"connection_id"`
-	FromNumber          string   `json:"from_number"           toml:"from_number"`
-	AllowedNumbers      []string `json:"allowed_numbers"       toml:"allowed_numbers"`
+	BackchannelSoften   *bool  `json:"backchannel_soften" toml:"backchannel_soften"`
+	SupervisorEmployee  string `json:"supervisor_employee"    toml:"supervisor_employee"`
+	SupervisorEnabled   bool   `json:"supervisor_enabled"     toml:"supervisor_enabled"`
+	SupervisorModel     string `json:"supervisor_model"       toml:"supervisor_model"`
+	SupervisorTimeoutMs int    `json:"supervisor_timeout_ms"  toml:"supervisor_timeout_ms"`
+	// SupervisorThreshold is the decide-path allow bar (jev-voice-
+	// supervisor C4, leaf 04): when voice.supervisor_model resolves to a
+	// decision-shaped model (decision_type "systemone"), the gate allows
+	// a sentence at P(speak) >= threshold instead of parsing ALLOW/DENY
+	// text. Zero (the default) = UNSET: the daemon wiring applies a 0.5
+	// pre-calibration default when the decide path is active (a raw zero
+	// would deny everything at p >= 0); leaf 07 ships the calibrated
+	// number. Inert for a text-shaped supervisor model.
+	SupervisorThreshold float64 `json:"supervisor_threshold,omitempty" toml:"supervisor_threshold,omitempty"`
+	// SupervisorFailOpen is the decide-error posture (C4): false (the
+	// default = today's pinned fail-closed behavior) denies a sentence
+	// when the decision call errors; true allows it (the call keeps
+	// talking rather than dropping every sentence on a decider outage).
+	// Inert for a text-shaped supervisor model and for the never-pattern
+	// pre-check (which never calls the model).
+	SupervisorFailOpen bool     `json:"supervisor_fail_open,omitempty" toml:"supervisor_fail_open,omitempty"`
+	VoiceModel         string   `json:"voice_model"            toml:"voice_model"`
+	PublicStreamURL    string   `json:"public_stream_url"      toml:"public_stream_url"`
+	ConnectionID       string   `json:"connection_id"          toml:"connection_id"`
+	FromNumber         string   `json:"from_number"           toml:"from_number"`
+	AllowedNumbers     []string `json:"allowed_numbers"       toml:"allowed_numbers"`
 	// UnapprovedCallerAllowedTools is the step-1c action gate for
 	// inbound callers NOT voice-approved in contacts.db (plan
 	// 20261110-caller-authz, decision O3): the only tools an unapproved

@@ -28,6 +28,17 @@ func TestVoiceConfigDefaults(t *testing.T) {
 	if v.SupervisorTimeoutMs != 400 {
 		t.Errorf("voice.supervisor_timeout_ms default = %d, want 400", v.SupervisorTimeoutMs)
 	}
+	// Leaf 04 (jev-voice-supervisor C4): the decide-seam fields default to
+	// UNSET — Threshold 0 means "no operator bar; the daemon wiring applies
+	// its 0.5 pre-calibration default when the decide path is active", and
+	// FailOpen false is today's pinned fail-closed behavior. Both are
+	// inert for a text-shaped supervisor model.
+	if v.SupervisorThreshold != 0 {
+		t.Errorf("voice.supervisor_threshold default = %v, want 0 (unset; wiring applies the 0.5 decide default)", v.SupervisorThreshold)
+	}
+	if v.SupervisorFailOpen != false {
+		t.Errorf("voice.supervisor_fail_open default = %v, want false (legacy fail-closed posture)", v.SupervisorFailOpen)
+	}
 	if v.TimeoutSecs != 30 {
 		t.Errorf("voice.timeout_secs default = %d, want 30", v.TimeoutSecs)
 	}
@@ -123,6 +134,41 @@ func TestVoiceConfigDefaults(t *testing.T) {
 	}
 	if v.Local.Name != "" {
 		t.Errorf("voice.local.name default = %q, want empty (= hostname)", v.Local.Name)
+	}
+}
+
+// TestSupervisorDecideConfig (jev-voice-supervisor leaf 04): the new
+// decide-seam keys parse from JSON5 and explicit values survive the load
+// — an operator setting supervisor_threshold/supervisor_fail_open is not
+// clobbered by the defaults.
+func TestSupervisorDecideConfig(t *testing.T) {
+	if got := DefaultConfig().Voice.SupervisorThreshold; got != 0 {
+		t.Errorf("default supervisor_threshold = %v, want 0 (unset)", got)
+	}
+	if DefaultConfig().Voice.SupervisorFailOpen {
+		t.Errorf("default supervisor_fail_open = true, want false (legacy fail-closed)")
+	}
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "meept.json5")
+	body := `{
+  "voice": {
+    "supervisor_threshold": 0.35,
+    "supervisor_fail_open": true,
+  },
+}`
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c := DefaultConfig()
+	if err := LoadJSON5(path, c); err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if c.Voice.SupervisorThreshold != 0.35 {
+		t.Errorf("supervisor_threshold = %v, want 0.35 (explicit value must survive the load)", c.Voice.SupervisorThreshold)
+	}
+	if !c.Voice.SupervisorFailOpen {
+		t.Errorf("supervisor_fail_open = false, want true (explicit value must survive the load)")
 	}
 }
 
