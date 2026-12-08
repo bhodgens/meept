@@ -274,6 +274,35 @@ func withTestServerTransport(server *httptest.Server) HTTPClientOption {
 	}
 }
 
+// TestDefaultTLSMinVersion_IsTLS13 pins the LIVE default dial path to TLS
+// 1.3 (issue #230 posture). NewHTTPClient with no explicit version option
+// must install MinVersion == DefaultTLSMinVersion == tls.VersionTLS13 on
+// the transport's TLSClientConfig — the fix must live on the dial path,
+// not only on dead constructors.
+func TestDefaultTLSMinVersion_IsTLS13(t *testing.T) {
+	if DefaultTLSMinVersion != tls.VersionTLS13 {
+		t.Fatalf("DefaultTLSMinVersion = %x, want tls.VersionTLS13", DefaultTLSMinVersion)
+	}
+
+	client := NewHTTPClient("https://localhost:9999", 5*time.Second)
+	defer client.Close()
+
+	hc, ok := client.(*httpClient)
+	if !ok {
+		t.Fatalf("NewHTTPClient returned %T, want *httpClient", client)
+	}
+	transport, ok := hc.client.Transport.(*http.Transport)
+	if !ok {
+		t.Fatalf("client transport is %T, want *http.Transport", hc.client.Transport)
+	}
+	if transport.TLSClientConfig == nil {
+		t.Fatal("transport.TLSClientConfig is nil")
+	}
+	if got := transport.TLSClientConfig.MinVersion; got != tls.VersionTLS13 {
+		t.Fatalf("live dial path MinVersion = %x, want tls.VersionTLS13", got)
+	}
+}
+
 // Reference the tls package so the import stays used even if the compile-time
 // signature of the test file evolves.
 var _ = tls.VersionTLS12

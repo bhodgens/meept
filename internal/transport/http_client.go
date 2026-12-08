@@ -52,9 +52,13 @@ func WithAPIKey(key string) HTTPClientOption {
 // httpClient implements transport.Client over HTTP REST.
 // All RPC-style methods are proxied through the /api/v1/bus/call endpoint,
 // which mirrors the JSON-RPC interface over HTTP.
-// DefaultTLSMinVersion is the minimum TLS version used by the HTTP client
-// when no explicit version is configured.
-const DefaultTLSMinVersion = tls.VersionTLS12
+// DefaultTLSMinVersion is the minimum TLS version used by the live HTTP
+// client dial path (NewHTTPClient → http.Transport.TLSClientConfig) when
+// no explicit version is configured. It carries the issue #230 posture:
+// the floor is TLS 1.3. An explicit WithTLSMinVersion(tls.VersionTLS12)
+// at a call site still overrides this constant, so a peer that cannot do
+// TLS 1.3 can be opted back per-dial without weakening the global floor.
+const DefaultTLSMinVersion = tls.VersionTLS13
 
 type httpClient struct {
 	baseURL         string
