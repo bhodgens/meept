@@ -202,7 +202,7 @@ Then merge to main, remove worktree, delete branch.
 | 02-serving-launch | PENDING | 0 | after 01 |
 | 03-decision-client | COMPLETE | 1 | commit e86df4efa; 4 gate tests GREEN; DecisionType on ModelDef+ModelConfig+config.Model; regression ok |
 | 04-decide-seam | COMPLETE | 1 | commit bfcc0815c; 3 sanctioned gate-binding deltas (threshold/failopen binds + interface move per gate Notes); reasons decision:pass/decision:low-p/failopen; cache = shared sentenceCache, denies never cached; wiring default threshold 0.5 when unset |
-| 05-config-surface | PENDING | 0 | after 04 |
+| 05-config-surface | COMPLETE | 1 | commit 21153529e; defaultSupervisorPolicy single source (C4 verbatim); daemon dupes deleted; Q3 answered: capabilities=["decision"] is inert marker, live selector is decision_type:"systemone"; template needed zero edits (leaf 04 landed keys; supervisor_enabled ships true per frozen contract — decide path inert while supervisor_model="") |
 | 06-eval-corpus | COMPLETE | 1 | commit 2edc92d68; 160 lines (135 allow / 25 deny); 22 real rows from calls.db; parses clean |
 | 07-threshold-calibration | PENDING | 0 | |
 | 08-docs-defaults | PENDING | 0 | |
