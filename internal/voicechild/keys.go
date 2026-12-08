@@ -512,6 +512,19 @@ func (c *Child) emitSttDeaf(ctx context.Context, ccid, reason string) error {
 	})
 }
 
+// emitEchoDropped reports one STT final dropped as a suspected agent
+// echo (echo-window false-rejection visibility). Text carries the
+// dropped final's preview. ADDITIVE kind (EventEchoDropped): an old
+// daemon drops the unknown event silently; a send failure is logged at
+// DEBUG by sendFrame's caller discipline and never affects the call.
+func (c *Child) emitEchoDropped(ctx context.Context, ccid, text string) error {
+	return c.sendFrame(ctx, voiceframe.Frame{
+		CallID: ccid,
+		Event:  voiceframe.EventEchoDropped,
+		Text:   text,
+	})
+}
+
 // haruKindResume is the one kind whose Reason field carries payload
 // (the lane that ended the duck window); every other haru telemetry
 // kind rides name-only.

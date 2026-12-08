@@ -83,6 +83,13 @@ func (w *echoWindow) add(text string) {
 // echoMinContentTokens) is recognizably contained in some sentence the
 // agent recently spoke. Caller holds playMu (the pipeline's read sites —
 // consumeTranscripts and rmsBargeInCheck — call it under that lock).
+// The TIMING gate (echoWithinPlayback) is applied by the CALLERS
+// (echoDropLocked / omniRealSpeechGate): a match alone does not drop —
+// a caller utterance that shares vocabulary with a recent reply
+// ("give me a list of" after a reply mentioning "list of open threads",
+// live call local-1b61e0c6cbfd00e8) scored 0.63-0.75 against the single
+// bar and was wrongly dropped; an echo arrives while the agent's own
+// audio is live, a human retry arrives in the quiet window after it.
 func (w *echoWindow) matches(text string) bool {
 	query := provenanceQuery(text)
 	if query == "" {

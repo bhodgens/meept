@@ -1390,16 +1390,20 @@ func (w *VoiceWiring) routeFrame(f voice.Frame) {
 			Kind:   f.Event,
 			Reason: f.Reason,
 		})
-	case voiceframe.EventHaruSaid, voiceframe.EventSttDeaf:
+	case voiceframe.EventHaruSaid, voiceframe.EventSttDeaf, voiceframe.EventEchoDropped:
 		// Voice speaker-attribution rows (additive): the child relays
 		// Haru's self-text speech (haru_said — text IS the payload, the
 		// same class every said/stt row rides; the C4 name-only rule
-		// governs engine telemetry, not the model's spoken words) and the
+		// governs engine telemetry, not the model's spoken words), the
 		// permanent STT-open failure (stt_deaf — the call is deaf, the
-		// operator feed must say why instead of staying silent). The
-		// frames are CONSUMED here (the talk loop has no branch for
-		// either). An old child never sends them; a lookalike event
-		// value cannot classify (the case names are exact constants).
+		// operator feed must say why instead of staying silent), and
+		// one STT final dropped as a suspected agent echo
+		// (echo_dropped — false-rejection visibility: the caller spoke,
+		// the provenance gate said echo, the operator feed must show
+		// what was lost instead of silence). The frames are CONSUMED
+		// here (the talk loop has no branch for either). An old child
+		// never sends them; a lookalike event value cannot classify
+		// (the case names are exact constants).
 		w.callEvents.Append(f.CallID, voice.EventInput{
 			Kind:   f.Event,
 			Text:   strings.TrimSpace(f.Text),

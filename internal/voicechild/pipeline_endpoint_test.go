@@ -174,6 +174,11 @@ func TestEndpointGuards(t *testing.T) {
 		p.playMu.Lock()
 		p.deepgramEndpointMs = 20
 		p.echoWin.add("the quarterly revenue report shows steady growth across every region")
+		// An echo physically requires the agent's own audio to have
+		// played (the mic re-hears the TTS): stamp the playback
+		// precondition the timing gate reads. Fixture-only — the
+		// assertion (drop, no prompt, no pending) is unchanged.
+		p.lastSelfAudioAt = time.Now()
 		p.playMu.Unlock()
 
 		// The endpoint final is the agent's own sentence re-heard

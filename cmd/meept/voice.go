@@ -1662,6 +1662,15 @@ func voiceEventRender(ev voiceEventRow) string {
 			reason = "stt stream open permanently failed"
 		}
 		return at + " STT UNAVAILABLE (deaf call): " + strings.ToLower(reason)
+	case "echo_dropped":
+		// One STT final was dropped as a suspected agent echo (false-
+		// rejection visibility): the caller SPOKE and the child's echo
+		// gate swallowed it. Name what was lost so the operator knows
+		// the silence is the guard, not deafness — and can rephrase.
+		if ev.Text != "" {
+			return at + " heard (dropped as agent-echo guard): " + ev.Text
+		}
+		return at + " heard (dropped as agent-echo guard)"
 	default:
 		return at + " " + ev.Kind
 	}
