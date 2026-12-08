@@ -285,6 +285,14 @@ type ModelConfig struct {
 	// sending "required" on a prose turn produced spurious calls 5/5 in
 	// the llama.cpp/LFM2.5 measurement (see docs/reference/agent-loop-tools.md).
 	ToolChoice string
+	// DecisionType selects the decision-model wire transport for this
+	// model (jev-voice-supervisor tree, leaf 03; plan C1). The only value
+	// today is "systemone": DecisionClient.Ask posts to <base>/v1/systemone
+	// and maps answers["speak"].noul instead of riding the prompt-parse
+	// completion transport. Empty (the default) = the prompt-parse path,
+	// byte-identical to pre-leaf. Mapped straight through from
+	// ModelDef.DecisionType (models.json5 `decision_type`).
+	DecisionType string
 	// OAuthProvider identifies the OAuth provider (e.g. "github-models",
 	// "google-oauth") whose token should be used in place of a static API
 	// key. When non-empty, the LLM client resolves a fresh access token

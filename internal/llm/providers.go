@@ -158,6 +158,13 @@ type ModelDef struct {
 	// model. Empty inherits the provider setting. See
 	// ProviderOptionsConfig.ToolChoice.
 	ToolChoice string `json:"tool_choice,omitempty"`
+	// DecisionType selects the decision-model wire transport for this
+	// model (jev-voice-supervisor tree, leaf 03; plan C1). The only value
+	// today is "systemone": Ask() posts to <base>/v1/systemone and maps
+	// answers["speak"].noul instead of riding the prompt-parse completion
+	// transport. Empty (the default) = the prompt-parse path,
+	// byte-identical to pre-leaf.
+	DecisionType string `json:"decision_type,omitempty"`
 	// ObsDrop declares the ObsDrop vLLM plugin contract for this model
 	// (context-engineering branch 06 leaf 02, M6). CONTRACT/DOCS ONLY:
 	// the profile declares the SERVER-side plugin the OPERATOR runs
@@ -839,19 +846,24 @@ func modelConfigFrom(providerID, mapKey string, provider ProviderConfig, modelDe
 		// absent/unknown keys become PosturePrivate (the backward-
 		// compatible default, master Q3) instead of leaking the zero
 		// value into the gate.
-		DataPosture:      ParsePosture(string(modelDef.DataPosture)),
-		Pool:             modelDef.Pool,
-		MaxTokens:        modelDef.MaxOutput,
-		Temperature:      modelDef.Temperature,
-		TopP:             modelDef.TopP,
-		ContextLimit:     modelDef.ContextLimit,
-		Capabilities:     caps,
-		ProviderID:       providerID,
-		CatalogRef:       providerID + "/" + mapKey,
-		ToolConstraint:   mode,
-		SchemaMode:       schemaMode,
-		ToolExposure:     toolExposure,
-		ToolChoice:       toolChoice,
+		DataPosture:    ParsePosture(string(modelDef.DataPosture)),
+		Pool:           modelDef.Pool,
+		MaxTokens:      modelDef.MaxOutput,
+		Temperature:    modelDef.Temperature,
+		TopP:           modelDef.TopP,
+		ContextLimit:   modelDef.ContextLimit,
+		Capabilities:   caps,
+		ProviderID:     providerID,
+		CatalogRef:     providerID + "/" + mapKey,
+		ToolConstraint: mode,
+		SchemaMode:     schemaMode,
+		ToolExposure:   toolExposure,
+		ToolChoice:     toolChoice,
+		// DecisionType maps straight through (leaf 03): empty = the
+		// prompt-parse fallback transport, "systemone" = the C1
+		// typed-decision endpoint. No validation here — unknown values
+		// fall through to the prompt-parse path at the Ask site.
+		DecisionType:     modelDef.DecisionType,
 		ExtraHeaders:     extraHeaders,
 		Timeout:          time.Duration(opts.Timeout) * time.Second,
 		MaxConcurrency:   modelDef.MaxConcurrency,
