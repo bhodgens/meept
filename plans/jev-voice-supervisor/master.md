@@ -196,14 +196,14 @@ Then merge to main, remove worktree, delete branch.
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 00T-gate-client | PENDING | 0 | |
-| 00T-gate-supervisor | PENDING | 0 | |
-| 01-serving-upgrade | BLOCKED | 0 | owner approval gate: brew upgrade llama.cpp |
-| 02-serving-launch | PENDING | 0 | |
-| 03-decision-client | PENDING | 0 | |
-| 04-decide-seam | PENDING | 0 | |
-| 05-config-surface | PENDING | 0 | |
-| 06-eval-corpus | PENDING | 0 | |
+| 00T-gate-client | COMPLETE | 1 | commit a39491a2e; RED-at-assertion verified; gate questions-key pinned literal "speak" |
+| 00T-gate-supervisor | COMPLETE | 1 | commit ee237a38f; RED-at-assertion verified; existing 12 supervisor pins untouched |
+| 01-serving-upgrade | BLOCKED | 0 | PRE-STAGE DONE: /tmp/d1-verify.sh staged (bash -n ok), prestate in /tmp/d1-prestate.txt (7730 d34aa0719 -> 1.1.0 bottled). owner approval gate: brew upgrade llama.cpp |
+| 02-serving-launch | PENDING | 0 | after 01 |
+| 03-decision-client | COMPLETE | 1 | commit e86df4efa; 4 gate tests GREEN; DecisionType on ModelDef+ModelConfig+config.Model; regression ok |
+| 04-decide-seam | IN_PROGRESS | 0 | dispatched wave C |
+| 05-config-surface | PENDING | 0 | after 04 |
+| 06-eval-corpus | COMPLETE | 1 | commit 2edc92d68; 160 lines (135 allow / 25 deny); 22 real rows from calls.db; parses clean |
 | 07-threshold-calibration | PENDING | 0 | |
 | 08-docs-defaults | PENDING | 0 | |
 
