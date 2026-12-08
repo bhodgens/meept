@@ -31,6 +31,7 @@ import (
 	"time"
 
 	"github.com/caimlas/meept/internal/agent"
+	"github.com/caimlas/meept/internal/auth"
 	"github.com/caimlas/meept/internal/bus"
 	"github.com/caimlas/meept/internal/llm"
 	"github.com/caimlas/meept/internal/mcp"
@@ -2978,8 +2979,17 @@ func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	// Sec-WebSocket-Protocol header ("bearer.<key>" subprotocol), validates
 	// it, and stashes it in the request context. We only need to confirm it
 	// ran.
+	//
+	// Multi-user note (hosted-portal leaf 06 finding, verified live): the
+	// store-backed StoreAuth middleware (identity.go) validates the same
+	// bearer.<key> subprotocol but stashes an *auth.Identity under
+	// ctxIdentityKey — it never writes apiKeyContextKey. Gate on EITHER
+	// marker so multi-user WS upgrades authenticate exactly like REST
+	// calls; legacy single-key mode keeps the original check.
 	if s.config.RequireAuth {
-		if _, ok := r.Context().Value(apiKeyContextKey).(string); !ok {
+		_, hasLegacyKey := r.Context().Value(apiKeyContextKey).(string)
+		identity, _ := r.Context().Value(ctxIdentityKey{}).(*auth.Identity)
+		if !hasLegacyKey && identity == nil {
 			s.writeError(w, http.StatusUnauthorized, "unauthorized: missing API token")
 			return
 		}
