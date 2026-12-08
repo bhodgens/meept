@@ -53,7 +53,20 @@ that tree's master.md; the invariants below are the as-built form).
   dispatch.
 - DTMF frames decode as a counted no-op - a voicemail-tree "press 1"
   must never error the call.
-- The child sends setup/prompt/interrupt/end/played/clip_ready; the
+- ADDITIVE child frame `echo_dropped` (EventEchoDropped): when the
+  child's echo gate drops one STT final as a suspected agent echo, the
+  child emits one `{"call_id":...,"event":"echo_dropped","text":<preview>}`
+  line — false-rejection visibility, so the operator feed shows WHAT was
+  swallowed instead of silence while the caller repeats themselves. The
+  daemon decodes it as a voice speaker-attribution row
+  (`internal/daemon/voice_wiring.go`) and the CLI renders it as
+  "heard (dropped as agent-echo guard): <preview>"
+  (`cmd/meept/voice.go`). Best-effort: a send failure is DEBUG-logged
+  child-side and never affects the call. ADDITIVE kind per the C3
+  convention: an old daemon drops the unknown event silently; an old
+  child never sends it.
+- The child sends setup/prompt/interrupt/end/played/clip_ready/
+  echo_dropped; the
   daemon sends say/clear/end/clip_render. `played` (EventPlayed) is the
   child's end-of-turn AUDIO
   marker: exactly one frame `{"call_id":...,"event":"played","last":true}`
@@ -1170,6 +1183,21 @@ and plays them from the same clip store the filler cache uses. Operator doc:
   worded collision-free; keep both when rewording
   (`internal/voicechild/echo_window.go`, `internal/voicechild/pipeline.go`
   `echoDropLocked`, `internal/config/voice_greeting_215_test.go`).
+- **Echo drop requires playback-timing evidence, not provenance alone
+  (a0d0050bd).** A fuzzy match against agent speech is echo PROVENANCE
+  only; the drop additionally requires the pipeline's OWN audio to have
+  been live at the final's arrival or stopped within `echoPlaybackTail`
+  (2 s — long enough to cover whisper finalization lag behind the audio
+  tail, short enough that the next beat is human territory:
+  `pipeline.echoTimingEvidenceLocked`, gated under `playMu` via
+  `speaking` + `lastSelfAudioAt`). A human retry in the quiet window
+  after playback ended shares vocabulary with the reply by construction
+  (the reply informed it) and MUST dispatch, not drop — provenance match
+  + no recent self-audio = no drop. This is the intended contract for the
+  barge-in path too: a final arriving during or immediately after
+  barge-in-cancelled playback carries fresh timing evidence and still
+  needs the provenance match; the evidence gate narrows WHEN a drop may
+  happen and never widens it.
 - **Inbound hold is fail-open, ceiling 3500 ms (CP8).** The manager answers on
   `call.initiated` unless `AnswerHoldMs > 0`; `maxInboundAnswerHold` clamps
   the configured value, so a misconfigured budget is never sat out
