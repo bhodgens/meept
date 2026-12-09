@@ -15,7 +15,7 @@ import (
 // hook (see zz_guard_verify_swap_test.go) that runs BEFORE the real verify;
 // a hook error short-circuits and simulates on-disk divergence cleanly.
 //
-//nolint:U1000 // armed only by tests; the seam itself is production surface
+// nolint:U1000 // armed only by tests; the seam itself is production surface
 var editGuardVerifyHook func(path string, want []byte) error
 
 // guardVerifyCurrent resolves the active verifier: the armed hook (if any)
