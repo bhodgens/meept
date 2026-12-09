@@ -138,7 +138,7 @@
     "agent.progress.synthesized": [
       {
         "file": "internal/daemon/components.go",
-        "line": 3129,
+        "line": 3130,
         "payload_keys": []
       }
     ],
@@ -218,7 +218,7 @@
       },
       {
         "file": "internal/daemon/components.go",
-        "line": 1378,
+        "line": 1379,
         "payload_keys": [
           "agent_id",
           "cap",
@@ -230,7 +230,7 @@
       },
       {
         "file": "internal/daemon/components.go",
-        "line": 12518,
+        "line": 12543,
         "payload_keys": []
       }
     ],
@@ -297,7 +297,7 @@
     "agent.workers.result": [
       {
         "file": "internal/agent/handler.go",
-        "line": 809,
+        "line": 811,
         "payload_keys": []
       }
     ],
@@ -312,19 +312,19 @@
     "budget-resume-": [
       {
         "file": "internal/agent/handler.go",
-        "line": 4135,
+        "line": 4229,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/agent/handler.go",
-        "line": 4192,
+        "line": 4286,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/agent/handler.go",
-        "line": 4218,
+        "line": 4312,
         "payload_keys": [],
         "via_helper": true
       }
@@ -332,7 +332,7 @@
     "chat.message.received": [
       {
         "file": "internal/agent/handler.go",
-        "line": 1226,
+        "line": 1228,
         "payload_keys": [
           "content",
           "session_id",
@@ -344,7 +344,7 @@
     "chat.processing": [
       {
         "file": "internal/agent/handler.go",
-        "line": 1264,
+        "line": 1266,
         "payload_keys": [
           "conversation_id",
           "request_id",
@@ -397,14 +397,14 @@
     "chat.response": [
       {
         "file": "internal/agent/handler.go",
-        "line": 2319,
+        "line": 2321,
         "payload_keys": []
       }
     ],
     "chat_message": [
       {
         "file": "internal/agent/handler.go",
-        "line": 2367,
+        "line": 2369,
         "payload_keys": []
       }
     ],
@@ -447,7 +447,7 @@
     "collab-result-": [
       {
         "file": "internal/agent/handler.go",
-        "line": 4662,
+        "line": 4756,
         "payload_keys": [],
         "via_helper": true
       }
@@ -623,7 +623,7 @@
     "dispatcher.stats.result": [
       {
         "file": "internal/daemon/components.go",
-        "line": 5099,
+        "line": 5100,
         "payload_keys": []
       }
     ],
@@ -877,7 +877,7 @@
     "orchestrator.plan": [
       {
         "file": "internal/agent/handler.go",
-        "line": 2264,
+        "line": 2266,
         "payload_keys": []
       },
       {
@@ -926,7 +926,7 @@
     "pair-result-": [
       {
         "file": "internal/agent/handler.go",
-        "line": 4708,
+        "line": 4802,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1005,7 +1005,7 @@
     "pair.start": [
       {
         "file": "internal/agent/handler.go",
-        "line": 3980,
+        "line": 4074,
         "payload_keys": [],
         "via_const": true
       }
@@ -1435,13 +1435,13 @@
     "quota-resume-": [
       {
         "file": "internal/agent/handler.go",
-        "line": 3480,
+        "line": 3574,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/agent/handler.go",
-        "line": 3668,
+        "line": 3762,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1942,7 +1942,7 @@
       },
       {
         "file": "internal/session/session.go",
-        "line": 3034,
+        "line": 3039,
         "payload_keys": []
       }
     ],
@@ -2031,7 +2031,7 @@
     "status.response": [
       {
         "file": "internal/daemon/components.go",
-        "line": 11440,
+        "line": 11465,
         "payload_keys": []
       }
     ],
@@ -2067,13 +2067,13 @@
     "task-completed-": [
       {
         "file": "internal/agent/handler.go",
-        "line": 2632,
+        "line": 2634,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/agent/handler.go",
-        "line": 2637,
+        "line": 2639,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2081,13 +2081,13 @@
     "task-failed-": [
       {
         "file": "internal/agent/handler.go",
-        "line": 2920,
+        "line": 2975,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/agent/handler.go",
-        "line": 2925,
+        "line": 2980,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2561,13 +2561,13 @@
     "team.start": [
       {
         "file": "internal/daemon/components.go",
-        "line": 9928,
+        "line": 9953,
         "payload_keys": [],
         "via_const": true
       },
       {
         "file": "internal/daemon/components.go",
-        "line": 9965,
+        "line": 9990,
         "payload_keys": [],
         "via_const": true
       }
@@ -2586,7 +2586,7 @@
     "throttle-giveup-": [
       {
         "file": "internal/agent/handler.go",
-        "line": 3440,
+        "line": 3534,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2619,7 +2619,7 @@
     "turn.terminal": [
       {
         "file": "internal/agent/handler.go",
-        "line": 2489,
+        "line": 2491,
         "payload_keys": [],
         "typed": true
       }
@@ -2627,7 +2627,7 @@
     "voice.call.ended": [
       {
         "file": "internal/daemon/voice_wiring.go",
-        "line": 2460,
+        "line": 2501,
         "payload_keys": [],
         "typed": true
       }
@@ -2758,7 +2758,7 @@
     "worker.stop": [
       {
         "file": "internal/session/session.go",
-        "line": 2677,
+        "line": 2682,
         "payload_keys": [
           "action",
           "worker_id"
@@ -2800,7 +2800,7 @@
     "agent.event.*": [
       {
         "file": "internal/daemon/components.go",
-        "line": 3099,
+        "line": 3100,
         "subscriber_id": "progress-synthesizer"
       }
     ],
@@ -2819,7 +2819,7 @@
       },
       {
         "file": "internal/agent/handler.go",
-        "line": 449,
+        "line": 451,
         "subscriber_id": "chat-handler"
       },
       {
@@ -2858,7 +2858,7 @@
     "agent.workers.list": [
       {
         "file": "internal/agent/handler.go",
-        "line": 429,
+        "line": 431,
         "subscriber_id": "worker-handler"
       }
     ],
@@ -2916,7 +2916,7 @@
     "chat.request": [
       {
         "file": "internal/agent/handler.go",
-        "line": 426,
+        "line": 428,
         "subscriber_id": "chat-handler"
       }
     ],
@@ -2971,7 +2971,7 @@
     "collaboration.result": [
       {
         "file": "internal/agent/handler.go",
-        "line": 458,
+        "line": 460,
         "subscriber_id": "chat-handler"
       },
       {
@@ -3014,7 +3014,7 @@
     "dispatcher.stats": [
       {
         "file": "internal/daemon/components.go",
-        "line": 5077,
+        "line": 5078,
         "subscriber_id": "dispatcher-stats-handler"
       }
     ],
@@ -3029,7 +3029,7 @@
     "employee.critical_finding": [
       {
         "file": "internal/daemon/components.go",
-        "line": 6124,
+        "line": 6125,
         "subscriber_id": "employee-critical-finding"
       }
     ],
@@ -3221,7 +3221,7 @@
     "pair.result": [
       {
         "file": "internal/agent/handler.go",
-        "line": 455,
+        "line": 457,
         "subscriber_id": "chat-handler"
       }
     ],
@@ -3945,7 +3945,7 @@
     "status.request": [
       {
         "file": "internal/daemon/components.go",
-        "line": 11366,
+        "line": 11391,
         "subscriber_id": "status-handler"
       }
     ],
@@ -4013,7 +4013,7 @@
     "task.completed": [
       {
         "file": "internal/agent/handler.go",
-        "line": 432,
+        "line": 434,
         "subscriber_id": "chat-handler"
       },
       {
@@ -4042,7 +4042,7 @@
     "task.failed": [
       {
         "file": "internal/agent/handler.go",
-        "line": 433,
+        "line": 435,
         "subscriber_id": "chat-handler"
       }
     ],
@@ -4057,7 +4057,7 @@
     "task.interview": [
       {
         "file": "internal/agent/handler.go",
-        "line": 466,
+        "line": 468,
         "subscriber_id": "chat-handler"
       }
     ],
@@ -4088,14 +4088,14 @@
     "task.progress": [
       {
         "file": "internal/agent/handler.go",
-        "line": 445,
+        "line": 447,
         "subscriber_id": "chat-handler"
       }
     ],
     "task.rejected": [
       {
         "file": "internal/agent/handler.go",
-        "line": 437,
+        "line": 439,
         "subscriber_id": "chat-handler"
       }
     ],
@@ -4164,7 +4164,7 @@
     "task.review_completed": [
       {
         "file": "internal/agent/handler.go",
-        "line": 452,
+        "line": 454,
         "subscriber_id": "chat-handler"
       }
     ],
@@ -4266,7 +4266,7 @@
       },
       {
         "file": "internal/daemon/components.go",
-        "line": 11551,
+        "line": 11576,
         "subscriber_id": "agent-job-processor-evidence"
       }
     ],
