@@ -955,7 +955,7 @@ func (s *SQLiteStore) ListFiltered(originAny []string) ([]*Session, error) {
 			placeholders = append(placeholders, "?")
 			args = append(args, o)
 		}
-		// #nosec G201 -- placeholders are generated, values are bound
+		// #nosec G201,G202 -- placeholders are generated, values are bound
 		query += " WHERE s.origin IN (" + strings.Join(placeholders, ",") + ")"
 	}
 	query += " ORDER BY s.archived ASC, s.last_activity DESC"
