@@ -63,6 +63,19 @@ func NewManager(cfg config.LSPConfig, opts ...ManagerOption) *Manager {
 	return m
 }
 
+// NewManagerWithServer creates a new LSP manager with a pre-registered server
+// instance. Used by tests (and embedding hosts) that drive the manager
+// against a scripted client instead of spawning a real server process; the
+// instance is reachable through GetServerForLanguage exactly like one started
+// by StartServer.
+func NewManagerWithServer(cfg config.LSPConfig, name string, srv *ServerInstance, opts ...ManagerOption) *Manager {
+	m := NewManager(cfg, opts...)
+	if srv != nil {
+		m.servers[name] = srv
+	}
+	return m
+}
+
 // GetServerForLanguage returns a server that handles the given language.
 func (m *Manager) GetServerForLanguage(ctx context.Context, languageID string) (*ServerInstance, error) {
 	m.mu.RLock()
