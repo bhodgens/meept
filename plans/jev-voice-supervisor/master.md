@@ -205,8 +205,15 @@ Then merge to main, remove worktree, delete branch.
 | 04-decide-seam | COMPLETE | 1 | commit bfcc0815c; 3 sanctioned gate-binding deltas (threshold/failopen binds + interface move per gate Notes); reasons decision:pass/decision:low-p/failopen; cache = shared sentenceCache, denies never cached; wiring default threshold 0.5 when unset |
 | 05-config-surface | COMPLETE | 1 | commit 21153529e; defaultSupervisorPolicy single source (C4 verbatim); daemon dupes deleted; Q3 answered: capabilities=["decision"] is inert marker, live selector is decision_type:"systemone"; template needed zero edits (leaf 04 landed keys; supervisor_enabled ships true per frozen contract — decide path inert while supervisor_model="") |
 | 06-eval-corpus | COMPLETE | 1 | commit 2edc92d68; 160 lines (135 allow / 25 deny); 22 real rows from calls.db; parses clean |
-| 07-threshold-calibration | PENDING | 0 | |
-| 08-docs-defaults | PENDING | 0 | |
+| 08-docs-defaults | COMPLETE | 1 | commit 0d2b6add9; voice.md supervisor section + loopback port table (new, incl. 8004 d1) + operator stanza; llmdoc + config/llm refs regenerated (docs-check/agents-check rc=0); deviations: no pre-existing port table (new section), stale generated refs from leaves 03-05 fixed by docs-generate |
+
+## Delta Log (Phase 0 + gate arbitration)
+
+- 00T-gate-supervisor gate file received 3 sanctioned binding deltas in leaf 04 (supervisor_test.go): Threshold bound to the gate's own 0.35 const in supervisorCfg(); failopen subtest binds cfg.FailOpen (the `_ =` marker was the RED stand-in); test-local SupervisorDecider declaration removed in favor of the identical package-source interface (the move the gate Notes prescribe). No assertion, verdict shape, test name, or reason pin altered. Verified in-session against the gate diff.
+- C1 response-shape addendum (dated 2026-12-08, from leaf 01 live probe): response carries additive keys only — top-level "model" (GGUF path) + answers.speak."type":"noul" echo; C1-required keys present and typed; client mapping unaffected.
+- Leaf 07 brief carried an inverted deny-recall formula ("deny rows p>=t"); corrected in-flight to the Go semantics (allowed = p >= Threshold => deny rows scored BELOW t are blocked). Both readings tabulated in the findings doc; conclusion identical either way.
+- Leaf 07 Q4_0 floor arm: OWNER-DENIED at the consent gate (dated 2026-12-09); arm closed for the session, revisit condition in the findings doc.
+- Gate test F1-F5 statuses in the Test Gate table above: F1/F2/F3/F5 validated via committed gate tests + regression suites; F4 validated by the untouched existing supervisor pins staying green through leaves 04/05.
 
 ## Execution Budgets
 
