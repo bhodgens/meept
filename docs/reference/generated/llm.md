@@ -164,6 +164,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
 - [func SweepSpill\(ctx context.Context, opts SpillRetentionOptions\) \(int, error\)](<#SweepSpill>)
 - [func SweepStaleSpawnRecords\(cfgs \[\]\*RuntimeConfig, records \[\]SpawnRecord, maxAge time.Duration, now func\(\) time.Time\) \[\]int](<#SweepStaleSpawnRecords>)
 - [func SweepToolSpills\(root string, maxAge time.Duration, maxBytes int64, now time.Time\) \(removed int, err error\)](<#SweepToolSpills>)
+- [func SystemOneNoul\(ctx context.Context, logger \*slog.Logger, cfg \*ModelConfig, state, qType, instructions, criteriaTrue, criteriaFalse string\) \(float64, error\)](<#SystemOneNoul>)
 - [func SystemPromptOf\(messages \[\]ChatMessage\) string](<#SystemPromptOf>)
 - [func SystemPromptSections\(systemPrompt string\) \[\]string](<#SystemPromptSections>)
 - [func ToolChoiceOf\(opts \[\]ChatOption\) string](<#ToolChoiceOf>)
@@ -2420,6 +2421,15 @@ Passes, in order:
 In\-flight protection: a file whose mtime is within 1h of now is NEVER deleted by either pass — its spill may still be re\-read by the model. When the size pass can reach the cap only by deleting protected files, it stops and returns the removed count; the overflow stays \(a later sweep re\-tries once the files age out\).
 
 Individual per\-file remove/stat failures are skipped \(they surface on the next sweep\); only a failure to read the tree is returned, wrapped. The caller logs the removed count; errors here are never fatal to a daemon startup.
+
+<a name="SystemOneNoul"></a>
+## func SystemOneNoul
+
+	func SystemOneNoul(ctx context.Context, logger *slog.Logger, cfg *ModelConfig, state, qType, instructions, criteriaTrue, criteriaFalse string) (float64, error)
+
+SystemOneNoul is the C1 systemone transport \(jev\-voice\-supervisor plan, leaf 03\): ONE POST to \<base\>/v1/systemone \(BaseURL already ends in /v1\) whose body is \{"state":..., "questions":\{"speak":\{"type":"noul", "instructions":..., "criteria":\{"true":...,"false":...\}\}\}\}; the answer maps answers\["speak"\].noul \-\> P\(yes\) verbatim. Shared by the decision client's Ask path \(decision\_client.go askSystemOne\) and the daemon's voice\-supervisor decider adapter \(components.go voice\-supervisor\-llm\): one transport, one wire shape, never a fork.
+
+Transport posture mirrors the canary/Warm infra\-call contract \(internal/llm/AGENTS.md\): fresh http.Client, ctx\-bounded, SINGLE attempt — no retry loop, no ledger row, no alias health, no slot gate, no RecordAliasFailure. Bad status / malformed JSON return as plain errors, never panic. logger may be nil \(no DEBUG line\).
 
 <a name="SystemPromptOf"></a>
 ## func SystemPromptOf
@@ -6208,6 +6218,14 @@ ModelConfig holds configuration for a specific LLM model endpoint.
 	    // sending "required" on a prose turn produced spurious calls 5/5 in
 	    // the llama.cpp/LFM2.5 measurement (see docs/reference/agent-loop-tools.md).
 	    ToolChoice string
+	    // DecisionType selects the decision-model wire transport for this
+	    // model (jev-voice-supervisor tree, leaf 03; plan C1). The only value
+	    // today is "systemone": DecisionClient.Ask posts to <base>/v1/systemone
+	    // and maps answers["speak"].noul instead of riding the prompt-parse
+	    // completion transport. Empty (the default) = the prompt-parse path,
+	    // byte-identical to pre-leaf. Mapped straight through from
+	    // ModelDef.DecisionType (models.json5 `decision_type`).
+	    DecisionType string
 	    // OAuthProvider identifies the OAuth provider (e.g. "github-models",
 	    // "google-oauth") whose token should be used in place of a static API
 	    // key. When non-empty, the LLM client resolves a fresh access token
@@ -6448,6 +6466,13 @@ ModelDef represents a model definition in the config.
 	    // model. Empty inherits the provider setting. See
 	    // ProviderOptionsConfig.ToolChoice.
 	    ToolChoice string `json:"tool_choice,omitempty"`
+	    // DecisionType selects the decision-model wire transport for this
+	    // model (jev-voice-supervisor tree, leaf 03; plan C1). The only value
+	    // today is "systemone": Ask() posts to <base>/v1/systemone and maps
+	    // answers["speak"].noul instead of riding the prompt-parse completion
+	    // transport. Empty (the default) = the prompt-parse path,
+	    // byte-identical to pre-leaf.
+	    DecisionType string `json:"decision_type,omitempty"`
 	    // ObsDrop declares the ObsDrop vLLM plugin contract for this model
 	    // (context-engineering branch 06 leaf 02, M6). CONTRACT/DOCS ONLY:
 	    // the profile declares the SERVER-side plugin the OPERATOR runs

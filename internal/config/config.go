@@ -836,6 +836,10 @@ type Model struct {
 	ResponseB64Path  string         `json:"response_b64_json_path,omitempty"`
 	ImageApp         string         `json:"image_app,omitempty"`
 	VideoApp         string         `json:"video_app,omitempty"`
+	// DecisionType selects the decision-model wire transport for this
+	// model ("systemone" = the C1 typed-decision endpoint; see
+	// llm.ModelDef.DecisionType). Empty = prompt-parse fallback.
+	DecisionType string `json:"decision_type,omitempty"`
 	// TransientRetries: per-model same-provider re-dial budget for
 	// connection-level failures (proxy worker death: EOF/reset, no HTTP
 	// status). Mirrors llm.ModelDef.transient_retries; consumed by
