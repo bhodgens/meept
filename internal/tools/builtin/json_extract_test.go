@@ -514,7 +514,7 @@ func TestJSONExtract_RelativeTraversalStillDenied(t *testing.T) {
 
 	// Write escapes.
 	for _, raw := range []string{"../../x.json", "../../etc/x.json", ".."} {
-		_, err := tool.Execute(ctx, map[string]any{
+		res, err := tool.Execute(ctx, map[string]any{
 			"schema":             map[string]any{"type": "object"},
 			schemaPropText:       "text",
 			schemaPropOutputPath: raw,
@@ -522,6 +522,11 @@ func TestJSONExtract_RelativeTraversalStillDenied(t *testing.T) {
 		if err == nil {
 			t.Errorf("output_path %q: expected rejection, got nil error", raw)
 			continue
+		}
+		// A verify failure inside the fence is a failed ToolResult, not a
+		// Go error — it must never masquerade as a path-policy rejection.
+		if res != nil {
+			t.Errorf("output_path %q: rejection must carry nil result, got %+v", raw, res)
 		}
 		msg := err.Error()
 		if !strings.Contains(msg, "may not escape it") {

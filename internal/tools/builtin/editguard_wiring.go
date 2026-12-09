@@ -41,7 +41,7 @@ func editGuardSnapshot(site string, path string, pre []byte) string {
 // and the backup path (R4) so the caller can fail the ToolResult with a
 // self-sufficient recovery message.
 func editGuardVerify(site string, path string, backupPath string, want []byte) error {
-	if err := guard.DefaultVerify(path, want); err != nil {
+	if err := guardVerifyCurrent(path, want); err != nil {
 		return fmt.Errorf("%s: editguard verification failed for %s (backup: %s): %w", site, path, backupPath, err)
 	}
 	return nil

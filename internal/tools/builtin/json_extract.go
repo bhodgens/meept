@@ -201,11 +201,24 @@ func (t *JSONExtractTool) Execute(ctx context.Context, args map[string]any) (any
 		"model":   extractionModelRef(t.chatter),
 	}
 	if path := stringArg(args, schemaPropOutputPath); path != "" {
-		written, werr := t.writeOutput(ctx, path, string(out))
+		written, backupPath, werr := t.writeOutput(ctx, path, string(out))
 		if werr != nil {
-			return nil, werr
+			if backupPath == "" && written == "" {
+				// Pre-write failure (path policy, mkdir, write error):
+				// nothing was written — surface it as a plain error.
+				return nil, werr
+			}
+			// Post-write verify failure: the R4 failed-ToolResult shape
+			// naming editguard, the path, and the backup for recovery.
+			return editGuardFailResult("json_extract: output_path overwrite", written, backupPath, werr), nil
 		}
 		result["path"] = written
+		if backupPath != "" {
+			// R5: one marker per snapshot, on the result payload (the
+			// result payload is a map for this tool, so the marker is the
+			// bare backup path rather than the rendered marker line).
+			result["editguard_backup"] = backupPath
+		}
 	}
 	tr := tools.NewSuccessResult(result)
 	// The extracted payload derives from external text; label it so
@@ -318,18 +331,31 @@ func (t *JSONExtractTool) resolveText(ctx context.Context, args map[string]any) 
 // writeOutput writes the JSON document through the same path policy as
 // resolveText (resolveExtractPath): relative output_path stays fenced to the
 // session working dir, an explicit absolute output_path is honored.
-func (t *JSONExtractTool) writeOutput(ctx context.Context, rawPath, doc string) (string, error) {
+//
+// EditGuard (C2: every destructive write): when the target file already
+// exists, its pre-image bytes are snapshotted before the truncate and the
+// landed bytes are verified after — the verify failure surfaces as the
+// shared editGuardFailResult shape so the model can recover from the backup.
+// A NEW file takes no snapshot and carries no marker (R5).
+func (t *JSONExtractTool) writeOutput(ctx context.Context, rawPath, doc string) (string, string, error) {
 	p, err := resolveExtractPath(ctx, rawPath, schemaPropOutputPath)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-		return "", fmt.Errorf("json_extract: create output dir: %w", err)
+		return "", "", fmt.Errorf("json_extract: create output dir: %w", err)
+	}
+	var backupPath string
+	if pre, readErr := os.ReadFile(p); readErr == nil {
+		backupPath = editGuardSnapshot("json_extract: output_path overwrite", p, pre)
 	}
 	if err := os.WriteFile(p, []byte(doc+"\n"), 0o644); err != nil {
-		return "", fmt.Errorf("json_extract: write %s: %w", p, err)
+		return "", "", fmt.Errorf("json_extract: write %s: %w", p, err)
 	}
-	return p, nil
+	if verr := editGuardVerify("json_extract: output_path overwrite", p, backupPath, []byte(doc+"\n")); verr != nil {
+		return "", backupPath, verr
+	}
+	return p, backupPath, nil
 }
 
 // extractSchemaArg pulls and normalizes the schema argument. A JSON-encoded
