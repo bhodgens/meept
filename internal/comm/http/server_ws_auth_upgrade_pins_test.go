@@ -300,12 +300,14 @@ func TestWSConn_IdentityCapturedAtUpgrade(t *testing.T) {
 	if !srv.wsSubscribeOwnershipViolation(aliceSess.ID, bobID) {
 		t.Fatalf("bob subscribing to alice's session %s NOT flagged — ownership decision function is vacuous", aliceSess.ID)
 	}
-	// Unowned sessions stay unrestricted (legacy rows); unknown ids too.
+	// Unowned sessions stay unrestricted (legacy rows); unknown ids are
+	// DENIED with the same decision as foreign-owned (indistinguishability
+	// pair — owner decision (a), 2026-12-08).
 	if srv.wsSubscribeOwnershipViolation(unowned.ID, bobID) {
 		t.Fatal("unowned (legacy) session flagged as violation — must stay unrestricted")
 	}
-	if srv.wsSubscribeOwnershipViolation("session-does-not-exist", bobID) {
-		t.Fatal("unknown session id flagged as violation — must stay unrestricted")
+	if !srv.wsSubscribeOwnershipViolation("session-does-not-exist", bobID) {
+		t.Fatal("unknown session id NOT flagged — must deny identically to foreign-owned so the response cannot reveal existence")
 	}
 	if aliceID == "" || bobID == "" || aliceID == bobID {
 		t.Fatalf("store user ids not distinct: alice=%q bob=%q", aliceID, bobID)

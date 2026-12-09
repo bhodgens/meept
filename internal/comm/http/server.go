@@ -3191,32 +3191,40 @@ func (s *Server) handleWSSubscribe(wc *wsConn, msg *WSMessage) {
 	}
 	channel = normalizeChannel(channel)
 
-	// Subscription authorization seam (owner decision pending — log-only).
+	// Subscription authorization (owner decision (a), 2026-12-08 — REJECT).
 	//
-	// Ownership data EXISTS (sessions.owner_id column, internal/session
-	// store_sqlite.go:282; auth.Identity.UserID), so the data needed to
-	// reject cross-owner subscribes is present on BOTH sides: the
-	// connection carries its authenticated principal (wsConn.identity,
-	// captured at upgrade) and the store can resolve the named session's
-	// owner. Today an authenticated user A can subscribe to any session id,
-	// including sessions owned by user B — this check documents and LOGS
-	// the violation but does not yet reject the frame. Enabling the reject
-	// requires an owner decision because cross-owner subscriptions are the
-	// documented operator surface (internal/comm/AGENTS.md broadcast
-	// semantics) until subscription authorization is switched on.
+	// An identified connection (store-backed multi-user mode) may subscribe
+	// only to sessions it owns or to unowned legacy rows. Anything else —
+	// a foreign-owned session OR an unknown session id — is rejected with
+	// the SAME error frame and no grant, so the frame cannot reveal whether
+	// a foreign id exists. Connections without an identity (legacy
+	// single-key mode) and stores without ownership support are
+	// unrestricted: flipping this on can never deny-open existing legacy
+	// clients.
 	//
-	// Enforcement shape (mirrors session.VisibleTo): a connection without
-	// an identity (legacy single-key mode) and sessions that resolve to no
-	// owner (unowned legacy rows) are unrestricted — flipping this on can
-	// never deny-open existing legacy clients.
+	// Seam: this decision function also gates unsubscribe and any future
+	// WS-reachable session resource (MCP surfaces); the privileged-observe
+	// bypass lever is identity.Role.
 	if sessionID != "" {
 		if userID := wc.wsIdentityUserID(); userID != "" {
 			if denied := s.wsSubscribeOwnershipViolation(sessionID, userID); denied {
-				s.logger.Warn("ws subscribe ownership violation (log-only; owner decision pending)",
+				s.logger.Warn("ws subscribe ownership violation (rejected)",
 					"remote", wc.conn.RemoteAddr(),
 					"user", userID,
 					"session", sessionID,
 					"channel", channel)
+				if err := wc.sendJSON(WSMessage{Type: "error", Data: json.RawMessage(`{"message":"forbidden: session not owned by you"}`)}); err != nil {
+					s.logger.Debug("ws error send failed", "error", err)
+				}
+				// No grant AND an explicit suppression: a connection with no
+				// filter entry is in BROADCAST mode (ShouldSend), so merely
+				// skipping SubscribeSession would still deliver the foreign
+				// session's events. UnsubscribeSession records the opt-out
+				// (and flips the connection off broadcast), making the deny
+				// real on the relay path — and observationally identical to
+				// a probe of a nonexistent id.
+				s.wsHub.UnsubscribeSession(wc, sessionID, channel)
+				return
 			}
 		}
 	}
@@ -3296,24 +3304,38 @@ func (s *Server) handleWSUnsubscribe(wc *wsConn, msg *WSMessage) {
 // forbidden from subscribing to the named session. The session store is
 // OPTIONAL here: when no store is wired (bare test servers, minimal
 // deployments) the check is unrestricted, matching the legacy surface.
-// Resolution mirrors session.VisibleTo exactly:
+// Resolution mirrors session.VisibleTo for EXISTING rows:
 //   - no wired store                          → not a violation
-//   - unknown session id (already deleted)    → not a violation
 //   - unowned session (owner_id == "" legacy) → not a violation
 //   - owner == the subscriber                 → not a violation
 //   - owner != the subscriber                 → violation
 //
+// UNKNOWN session ids are a violation by decision (owner decision (a),
+// 2026-12-08, indistinguishability pair): with a store wired, an id that
+// resolves to nothing is denied with the SAME frame as a foreign-owned id,
+// so the subscribe response never reveals whether a probed id exists.
+// (Unowned rows still resolve to a real row, so the legacy-unrestricted
+// surface stays reachable; only existence-probing is denied.)
+//
 // Callers gate on an identified connection (wsIdentityUserID() != ""), so
 // legacy unidentified connections never reach the ownership comparison at
-// all. This is the log-only seam's decision function; flipping the
-// enforcement from log to reject reuses it unchanged.
+// all. OBSERVABILITY CONTRACT: the deny decision is the ONLY observable —
+// callers send one fixed error frame for every deny.
+//
+// Seam: this same decision gates unsubscribe and any future WS-reachable
+// session resource (MCP surfaces); the privileged-observe bypass lever is
+// identity.Role.
 func (s *Server) wsSubscribeOwnershipViolation(sessionID, userID string) bool {
 	if s.mcpServices == nil || s.mcpServices.SessionStore == nil {
 		return false
 	}
 	if ownerStore, ok := s.mcpServices.SessionStore.(sessionpkg.OwnerStore); ok {
 		sess := ownerStore.GetForViewer(context.Background(), nil, sessionID)
-		if sess == nil || sess.OwnerID == "" || sess.OwnerID == userID {
+		if sess == nil {
+			// Unknown id: deny identically to foreign-owned (see header).
+			return true
+		}
+		if sess.OwnerID == "" || sess.OwnerID == userID {
 			return false
 		}
 		return true
