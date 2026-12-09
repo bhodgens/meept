@@ -104,10 +104,18 @@ outside the set plus `""`.
   handler). `OriginDaemon` stamps the EnsureSessionRow MINT branch only
   (`store_upsert.go` — the conversation-only backstop that fires when no
   client-created session exists; existing rows are never overwritten,
-  pinned by `TestEnsureSessionRow_MintsDaemonOrigin`). `OriginAgent` has
-  no creation site today and is a sanctioned may-exist value (agent
-  VIEWING is grouped per-message via `session_messages.agent_id`, not by
-  a session-origin stamp — see the session-origin-views tree).
+  pinned by `TestEnsureSessionRow_MintsDaemonOrigin`). `OriginAgent`
+  stamps the delegate child seam: `DelegateManager.Spawn` mints the
+  dedicated `delegate-*` child conversation's backing row via
+  `ensureChildSessionRow` (internal/agent/delegate.go — mint-branch only,
+  best-effort, never for acp children; pinned by
+  `TestDelegateSpawn_MintsAgentOriginRow` and the ListFiltered/red-proof
+  neighbors in `delegate_origin_stamp_test.go`). The employee stamp is
+  pinned by `TestEnsureEmployeeChatSession_StampsEmployeeOrigin`
+  (internal/daemon/employee_origin_stamp_pin_test.go). Agent VIEWING
+  remains grouped per-message via `session_messages.agent_id`; the
+  origin stamp only feeds the TUI/GUI agent origin filter
+  (origin_any=["agent"]).
 
 ## User renames are durable (description_user_set)
 
