@@ -69,13 +69,13 @@
     "topic": "agents.roster",
     "handler": "func(ctx context.Context, params json.RawMessage",
     "file": "internal/daemon/roster_rpc.go",
-    "line": 215
+    "line": 236
   },
   {
     "topic": "agents.roster",
     "handler": "h.handleRoster",
     "file": "internal/rpc/roster.go",
-    "line": 122
+    "line": 141
   },
   {
     "topic": "backup.list",

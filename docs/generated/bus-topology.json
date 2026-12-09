@@ -29,7 +29,7 @@
     "agent.action": [
       {
         "file": "internal/agent/loop.go",
-        "line": 11794,
+        "line": 11797,
         "payload_keys": [
           "conversation_id",
           "iteration",
@@ -56,7 +56,7 @@
     "agent.iteration.completed": [
       {
         "file": "internal/agent/loop.go",
-        "line": 12031,
+        "line": 12034,
         "payload_keys": [
           "agent_id",
           "conversation_id",
@@ -68,7 +68,7 @@
     "agent.lifecycle.ended": [
       {
         "file": "internal/agent/loop.go",
-        "line": 4986,
+        "line": 4989,
         "payload_keys": [],
         "via_const": true
       }
@@ -76,7 +76,7 @@
     "agent.lifecycle.started": [
       {
         "file": "internal/agent/loop.go",
-        "line": 4855,
+        "line": 4858,
         "payload_keys": [],
         "via_const": true
       }
@@ -112,7 +112,7 @@
       },
       {
         "file": "internal/agent/loop.go",
-        "line": 11859,
+        "line": 11862,
         "payload_keys": [
           "detail",
           "iteration",
@@ -123,7 +123,7 @@
       },
       {
         "file": "internal/agent/loop.go",
-        "line": 11913,
+        "line": 11916,
         "payload_keys": [
           "conversation_id",
           "detail",
@@ -138,7 +138,7 @@
     "agent.progress.synthesized": [
       {
         "file": "internal/daemon/components.go",
-        "line": 3128,
+        "line": 3129,
         "payload_keys": []
       }
     ],
@@ -153,7 +153,7 @@
     "agent.queue.followup.injected": [
       {
         "file": "internal/agent/loop.go",
-        "line": 12013,
+        "line": 12016,
         "payload_keys": [
           "conversation_id",
           "count",
@@ -190,7 +190,7 @@
     "agent.queue.steer.injected": [
       {
         "file": "internal/agent/loop.go",
-        "line": 11989,
+        "line": 11992,
         "payload_keys": [
           "conversation_id",
           "count",
@@ -208,7 +208,7 @@
       },
       {
         "file": "internal/agent/loop.go",
-        "line": 3974,
+        "line": 3977,
         "payload_keys": []
       },
       {
@@ -218,7 +218,7 @@
       },
       {
         "file": "internal/daemon/components.go",
-        "line": 1377,
+        "line": 1378,
         "payload_keys": [
           "agent_id",
           "cap",
@@ -230,14 +230,14 @@
       },
       {
         "file": "internal/daemon/components.go",
-        "line": 12493,
+        "line": 12518,
         "payload_keys": []
       }
     ],
     "agent.result": [
       {
         "file": "internal/agent/loop.go",
-        "line": 11824,
+        "line": 11827,
         "payload_keys": [
           "conversation_id",
           "iteration",
@@ -248,7 +248,7 @@
     "agent.state.changed": [
       {
         "file": "internal/agent/loop.go",
-        "line": 3963,
+        "line": 3966,
         "payload_keys": [],
         "via_const": true
       }
@@ -312,19 +312,19 @@
     "budget-resume-": [
       {
         "file": "internal/agent/handler.go",
-        "line": 4116,
+        "line": 4135,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/agent/handler.go",
-        "line": 4173,
+        "line": 4192,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/agent/handler.go",
-        "line": 4199,
+        "line": 4218,
         "payload_keys": [],
         "via_helper": true
       }
@@ -447,7 +447,7 @@
     "collab-result-": [
       {
         "file": "internal/agent/handler.go",
-        "line": 4643,
+        "line": 4662,
         "payload_keys": [],
         "via_helper": true
       }
@@ -605,7 +605,7 @@
     "daemon.reloaded": [
       {
         "file": "internal/daemon/daemon.go",
-        "line": 3496,
+        "line": 3503,
         "payload_keys": [
           "event"
         ]
@@ -614,7 +614,7 @@
     "daemon.stopping": [
       {
         "file": "internal/daemon/daemon.go",
-        "line": 3033,
+        "line": 3040,
         "payload_keys": [
           "event"
         ]
@@ -623,7 +623,7 @@
     "dispatcher.stats.result": [
       {
         "file": "internal/daemon/components.go",
-        "line": 5085,
+        "line": 5099,
         "payload_keys": []
       }
     ],
@@ -804,7 +804,7 @@
     "llm.tokens.used": [
       {
         "file": "internal/agent/loop.go",
-        "line": 11962,
+        "line": 11965,
         "payload_keys": []
       }
     ],
@@ -926,7 +926,7 @@
     "pair-result-": [
       {
         "file": "internal/agent/handler.go",
-        "line": 4689,
+        "line": 4708,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1005,7 +1005,7 @@
     "pair.start": [
       {
         "file": "internal/agent/handler.go",
-        "line": 3961,
+        "line": 3980,
         "payload_keys": [],
         "via_const": true
       }
@@ -1435,13 +1435,13 @@
     "quota-resume-": [
       {
         "file": "internal/agent/handler.go",
-        "line": 3461,
+        "line": 3480,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/agent/handler.go",
-        "line": 3649,
+        "line": 3668,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1848,7 +1848,7 @@
     "session.result": [
       {
         "file": "internal/session/session.go",
-        "line": 1933,
+        "line": 2072,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1916,24 +1916,24 @@
     "session.store": [
       {
         "file": "internal/session/store_sqlite.go",
-        "line": 962,
+        "line": 1075,
         "payload_keys": []
       },
       {
         "file": "internal/session/store_sqlite.go",
-        "line": 1197,
+        "line": 1310,
         "payload_keys": []
       },
       {
         "file": "internal/session/store_sqlite.go",
-        "line": 1461,
+        "line": 1574,
         "payload_keys": []
       }
     ],
     "session.title_updated": [
       {
         "file": "internal/agent/loop.go",
-        "line": 13551,
+        "line": 13554,
         "payload_keys": [
           "description",
           "name",
@@ -1942,7 +1942,7 @@
       },
       {
         "file": "internal/session/session.go",
-        "line": 2870,
+        "line": 3034,
         "payload_keys": []
       }
     ],
@@ -2031,7 +2031,7 @@
     "status.response": [
       {
         "file": "internal/daemon/components.go",
-        "line": 11415,
+        "line": 11440,
         "payload_keys": []
       }
     ],
@@ -2081,13 +2081,13 @@
     "task-failed-": [
       {
         "file": "internal/agent/handler.go",
-        "line": 2901,
+        "line": 2920,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/agent/handler.go",
-        "line": 2906,
+        "line": 2925,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2561,13 +2561,13 @@
     "team.start": [
       {
         "file": "internal/daemon/components.go",
-        "line": 9903,
+        "line": 9928,
         "payload_keys": [],
         "via_const": true
       },
       {
         "file": "internal/daemon/components.go",
-        "line": 9940,
+        "line": 9965,
         "payload_keys": [],
         "via_const": true
       }
@@ -2586,7 +2586,7 @@
     "throttle-giveup-": [
       {
         "file": "internal/agent/handler.go",
-        "line": 3421,
+        "line": 3440,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2627,7 +2627,7 @@
     "voice.call.ended": [
       {
         "file": "internal/daemon/voice_wiring.go",
-        "line": 2456,
+        "line": 2460,
         "payload_keys": [],
         "typed": true
       }
@@ -2635,7 +2635,7 @@
     "voice.call.progress": [
       {
         "file": "internal/daemon/voice_employee.go",
-        "line": 1163,
+        "line": 1169,
         "payload_keys": [],
         "typed": true
       }
@@ -2758,7 +2758,7 @@
     "worker.stop": [
       {
         "file": "internal/session/session.go",
-        "line": 2513,
+        "line": 2677,
         "payload_keys": [
           "action",
           "worker_id"
@@ -2778,14 +2778,14 @@
     "*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 3448,
+        "line": 3570,
         "subscriber_id": "session.sessionID"
       }
     ],
     "acp.*.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 833,
+        "line": 856,
         "subscriber_id": "slice:topics:acp.*.*",
         "via_topic_slice": true
       }
@@ -2800,7 +2800,7 @@
     "agent.event.*": [
       {
         "file": "internal/daemon/components.go",
-        "line": 3098,
+        "line": 3099,
         "subscriber_id": "progress-synthesizer"
       }
     ],
@@ -2836,7 +2836,7 @@
       },
       {
         "file": "internal/comm/http/server.go",
-        "line": 845,
+        "line": 868,
         "subscriber_id": "http-ws-agent.progress.synthesized"
       }
     ],
@@ -2850,7 +2850,7 @@
     "agent.turn.state": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 833,
+        "line": 856,
         "subscriber_id": "slice:topics:agent.turn.state",
         "via_topic_slice": true
       }
@@ -2878,7 +2878,7 @@
       },
       {
         "file": "internal/comm/http/server.go",
-        "line": 833,
+        "line": 856,
         "subscriber_id": "slice:topics:bot.result",
         "via_topic_slice": true
       }
@@ -2886,7 +2886,7 @@
     "chat.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 833,
+        "line": 856,
         "subscriber_id": "slice:topics:chat.*",
         "via_topic_slice": true
       }
@@ -2894,7 +2894,7 @@
     "chat.*.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 833,
+        "line": 856,
         "subscriber_id": "slice:topics:chat.*.*",
         "via_topic_slice": true
       }
@@ -2931,7 +2931,7 @@
     "collaboration.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 833,
+        "line": 856,
         "subscriber_id": "slice:topics:collaboration.*",
         "via_topic_slice": true
       }
@@ -2999,7 +2999,7 @@
     "daemon.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 833,
+        "line": 856,
         "subscriber_id": "slice:topics:daemon.*",
         "via_topic_slice": true
       }
@@ -3014,14 +3014,14 @@
     "dispatcher.stats": [
       {
         "file": "internal/daemon/components.go",
-        "line": 5063,
+        "line": 5077,
         "subscriber_id": "dispatcher-stats-handler"
       }
     ],
     "employee.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 833,
+        "line": 856,
         "subscriber_id": "slice:topics:employee.*",
         "via_topic_slice": true
       }
@@ -3029,7 +3029,7 @@
     "employee.critical_finding": [
       {
         "file": "internal/daemon/components.go",
-        "line": 6110,
+        "line": 6124,
         "subscriber_id": "employee-critical-finding"
       }
     ],
@@ -3041,7 +3041,7 @@
       },
       {
         "file": "internal/comm/http/server.go",
-        "line": 833,
+        "line": 856,
         "subscriber_id": "slice:topics:employee.result",
         "via_topic_slice": true
       }
@@ -3091,7 +3091,7 @@
     "kanban.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 833,
+        "line": 856,
         "subscriber_id": "slice:topics:kanban.*",
         "via_topic_slice": true
       }
@@ -3099,7 +3099,7 @@
     "kanban.*.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 833,
+        "line": 856,
         "subscriber_id": "slice:topics:kanban.*.*",
         "via_topic_slice": true
       }
@@ -3114,7 +3114,7 @@
     "llm.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 833,
+        "line": 856,
         "subscriber_id": "slice:topics:llm.*",
         "via_topic_slice": true
       }
@@ -3197,7 +3197,7 @@
     "pair.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 833,
+        "line": 856,
         "subscriber_id": "slice:topics:pair.*",
         "via_topic_slice": true
       }
@@ -3251,7 +3251,7 @@
     "plan.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 833,
+        "line": 856,
         "subscriber_id": "slice:topics:plan.*",
         "via_topic_slice": true
       }
@@ -3259,7 +3259,7 @@
     "plan.*.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 833,
+        "line": 856,
         "subscriber_id": "slice:topics:plan.*.*",
         "via_topic_slice": true
       }
@@ -3326,7 +3326,7 @@
     "queue.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 833,
+        "line": 856,
         "subscriber_id": "slice:topics:queue.*",
         "via_topic_slice": true
       }
@@ -3334,7 +3334,7 @@
     "queue.*.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 833,
+        "line": 856,
         "subscriber_id": "slice:topics:queue.*.*",
         "via_topic_slice": true
       }
@@ -3587,7 +3587,7 @@
     "review.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 833,
+        "line": 856,
         "subscriber_id": "slice:topics:review.*",
         "via_topic_slice": true
       }
@@ -3603,7 +3603,7 @@
     "session.attach": [
       {
         "file": "internal/session/session.go",
-        "line": 1712,
+        "line": 1851,
         "subscriber_id": "topics:session.attach",
         "via_handler_table": true
       }
@@ -3611,7 +3611,7 @@
     "session.branch.navigate": [
       {
         "file": "internal/session/session.go",
-        "line": 1712,
+        "line": 1851,
         "subscriber_id": "topics:session.branch.navigate",
         "via_handler_table": true
       }
@@ -3619,7 +3619,7 @@
     "session.branches.list": [
       {
         "file": "internal/session/session.go",
-        "line": 1712,
+        "line": 1851,
         "subscriber_id": "topics:session.branches.list",
         "via_handler_table": true
       }
@@ -3627,7 +3627,7 @@
     "session.create": [
       {
         "file": "internal/session/session.go",
-        "line": 1712,
+        "line": 1851,
         "subscriber_id": "topics:session.create",
         "via_handler_table": true
       }
@@ -3635,7 +3635,7 @@
     "session.delete": [
       {
         "file": "internal/session/session.go",
-        "line": 1712,
+        "line": 1851,
         "subscriber_id": "topics:session.delete",
         "via_handler_table": true
       }
@@ -3643,7 +3643,7 @@
     "session.detach": [
       {
         "file": "internal/session/session.go",
-        "line": 1712,
+        "line": 1851,
         "subscriber_id": "topics:session.detach",
         "via_handler_table": true
       }
@@ -3651,7 +3651,7 @@
     "session.fork": [
       {
         "file": "internal/session/session.go",
-        "line": 1712,
+        "line": 1851,
         "subscriber_id": "topics:session.fork",
         "via_handler_table": true
       }
@@ -3659,7 +3659,7 @@
     "session.generate_description": [
       {
         "file": "internal/session/session.go",
-        "line": 1712,
+        "line": 1851,
         "subscriber_id": "topics:session.generate_description",
         "via_handler_table": true
       }
@@ -3667,7 +3667,7 @@
     "session.get": [
       {
         "file": "internal/session/session.go",
-        "line": 1712,
+        "line": 1851,
         "subscriber_id": "topics:session.get",
         "via_handler_table": true
       }
@@ -3675,7 +3675,7 @@
     "session.get_child_tasks": [
       {
         "file": "internal/session/session.go",
-        "line": 1712,
+        "line": 1851,
         "subscriber_id": "topics:session.get_child_tasks",
         "via_handler_table": true
       }
@@ -3683,7 +3683,7 @@
     "session.get_most_recent": [
       {
         "file": "internal/session/session.go",
-        "line": 1712,
+        "line": 1851,
         "subscriber_id": "topics:session.get_most_recent",
         "via_handler_table": true
       }
@@ -3691,7 +3691,7 @@
     "session.list": [
       {
         "file": "internal/session/session.go",
-        "line": 1712,
+        "line": 1851,
         "subscriber_id": "topics:session.list",
         "via_handler_table": true
       }
@@ -3699,7 +3699,7 @@
     "session.messages.get": [
       {
         "file": "internal/session/session.go",
-        "line": 1712,
+        "line": 1851,
         "subscriber_id": "topics:session.messages.get",
         "via_handler_table": true
       }
@@ -3707,7 +3707,7 @@
     "session.messages.save": [
       {
         "file": "internal/session/session.go",
-        "line": 1712,
+        "line": 1851,
         "subscriber_id": "topics:session.messages.save",
         "via_handler_table": true
       }
@@ -3715,7 +3715,7 @@
     "session.refresh_title": [
       {
         "file": "internal/session/session.go",
-        "line": 1712,
+        "line": 1851,
         "subscriber_id": "topics:session.refresh_title",
         "via_handler_table": true
       }
@@ -3857,7 +3857,7 @@
     "session.set_foreground": [
       {
         "file": "internal/session/session.go",
-        "line": 1712,
+        "line": 1851,
         "subscriber_id": "topics:session.set_foreground",
         "via_handler_table": true
       }
@@ -3865,7 +3865,7 @@
     "session.set_last_user_message": [
       {
         "file": "internal/session/session.go",
-        "line": 1712,
+        "line": 1851,
         "subscriber_id": "topics:session.set_last_user_message",
         "via_handler_table": true
       }
@@ -3873,7 +3873,7 @@
     "session.set_nofence": [
       {
         "file": "internal/session/session.go",
-        "line": 1712,
+        "line": 1851,
         "subscriber_id": "topics:session.set_nofence",
         "via_handler_table": true
       }
@@ -3881,7 +3881,7 @@
     "session.stop": [
       {
         "file": "internal/session/session.go",
-        "line": 1712,
+        "line": 1851,
         "subscriber_id": "topics:session.stop",
         "via_handler_table": true
       }
@@ -3889,7 +3889,7 @@
     "session.thread.current": [
       {
         "file": "internal/session/session.go",
-        "line": 1712,
+        "line": 1851,
         "subscriber_id": "topics:session.thread.current",
         "via_handler_table": true
       }
@@ -3897,7 +3897,7 @@
     "session.thread.delete": [
       {
         "file": "internal/session/session.go",
-        "line": 1712,
+        "line": 1851,
         "subscriber_id": "topics:session.thread.delete",
         "via_handler_table": true
       }
@@ -3905,7 +3905,7 @@
     "session.thread.list": [
       {
         "file": "internal/session/session.go",
-        "line": 1712,
+        "line": 1851,
         "subscriber_id": "topics:session.thread.list",
         "via_handler_table": true
       }
@@ -3913,7 +3913,7 @@
     "session.thread.new": [
       {
         "file": "internal/session/session.go",
-        "line": 1712,
+        "line": 1851,
         "subscriber_id": "topics:session.thread.new",
         "via_handler_table": true
       }
@@ -3921,7 +3921,7 @@
     "session.thread.switch": [
       {
         "file": "internal/session/session.go",
-        "line": 1712,
+        "line": 1851,
         "subscriber_id": "topics:session.thread.switch",
         "via_handler_table": true
       }
@@ -3929,7 +3929,7 @@
     "session.tree.get": [
       {
         "file": "internal/session/session.go",
-        "line": 1712,
+        "line": 1851,
         "subscriber_id": "topics:session.tree.get",
         "via_handler_table": true
       }
@@ -3937,7 +3937,7 @@
     "session.update_description": [
       {
         "file": "internal/session/session.go",
-        "line": 1712,
+        "line": 1851,
         "subscriber_id": "topics:session.update_description",
         "via_handler_table": true
       }
@@ -3945,7 +3945,7 @@
     "status.request": [
       {
         "file": "internal/daemon/components.go",
-        "line": 11341,
+        "line": 11366,
         "subscriber_id": "status-handler"
       }
     ],
@@ -3967,7 +3967,7 @@
     "storage.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 833,
+        "line": 856,
         "subscriber_id": "slice:topics:storage.*",
         "via_topic_slice": true
       }
@@ -4239,7 +4239,7 @@
     "terminal.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 833,
+        "line": 856,
         "subscriber_id": "slice:topics:terminal.*",
         "via_topic_slice": true
       }
@@ -4247,7 +4247,7 @@
     "tool.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 833,
+        "line": 856,
         "subscriber_id": "slice:topics:tool.*",
         "via_topic_slice": true
       }
@@ -4266,7 +4266,7 @@
       },
       {
         "file": "internal/daemon/components.go",
-        "line": 11526,
+        "line": 11551,
         "subscriber_id": "agent-job-processor-evidence"
       }
     ],
@@ -4307,7 +4307,7 @@
     "turn.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 833,
+        "line": 856,
         "subscriber_id": "slice:topics:turn.*",
         "via_topic_slice": true
       }
