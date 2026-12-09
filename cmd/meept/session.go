@@ -10,6 +10,8 @@ import (
 	"text/tabwriter"
 
 	"github.com/spf13/cobra"
+
+	"github.com/caimlas/meept/internal/session"
 )
 
 func newSessionCmd() *cobra.Command {
@@ -33,6 +35,12 @@ func newSessionCmd() *cobra.Command {
 	return cmd
 }
 
+// sessionListConnectDaemon is the session list command's dial seam for
+// tests (same pattern as kanbanConnectDaemon): tests swap it to a fake
+// client and restore it on cleanup, so the RunE body executes end-to-end
+// without a daemon.
+var sessionListConnectDaemon = connectDaemon
+
 func newSessionListCmd() *cobra.Command {
 	var limit int
 	var outputJSON bool
@@ -43,7 +51,14 @@ func newSessionListCmd() *cobra.Command {
 		Short: "List sessions",
 		Long:  "List all chat sessions. --origin filters by creation origin (tui, cli, gui, voice, employee, agent, mcp, telegram, daemon).",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			client, err := connectDaemon()
+			// Unknown origin values are rejected at the surface with the
+			// valid set named (bughunt 2026-12-08 D F1). Absent --origin
+			// stays "no filter" (lists everything); the empty string is
+			// the legacy bucket and remains legal.
+			if err := session.ValidateOrigins(origins); err != nil {
+				return fmt.Errorf("--origin: %w", err)
+			}
+			client, err := sessionListConnectDaemon()
 			if err != nil {
 				return fmt.Errorf("failed to connect to daemon: %w", err)
 			}

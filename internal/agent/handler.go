@@ -85,9 +85,11 @@ type ChatHandler struct {
 	// pin b: never double-publish a terminal for the same turn id — a
 	// duplicate task.completed delivery or a completed/failed race on
 	// one task must not send a second terminal to a client that
-	// already got its answer).
+	// already got its answer). The value is the relayed outcome
+	// ("handler_case\x00task_id"), stamped post-publish so the refusal
+	// branch can classify a re-delivery as duplicate vs novel.
 	terminalRelayMu sync.Mutex
-	terminalRelayed map[string]bool
+	terminalRelayed map[string]string
 
 	metricsStore *metrics.Store  // Optional: metrics store for duration estimates
 	stepStore    *task.StepStore // Optional: step store for fetching step summaries
@@ -2644,6 +2646,15 @@ func (h *ChatHandler) handleTaskCompleted(msg *models.BusMessage) {
 	// worker matches, the task_id sentinel keys the event for consumers.
 	h.publishTaskTerminalRelay(payload.TaskID, payload.LinkedSessions,
 		"task_completed_relay", status, relayReply, relayError, "")
+	// Finding 5: the relay claims the turn id internally before publishing;
+	// when it refuses the delivery, publishTaskTerminalRelay classifies the
+	// refusal as duplicate (same outcome+task as the relayed record) or
+	// novel. Record the outcome this delivery WOULD have relayed BEFORE the
+	// relay call so the first (claiming) delivery and any re-delivery of the
+	// same outcome both classify correctly; the claim leaves a prior record
+	// untouched, so an earlier DIFFERENT outcome (MED-1: completed relayed,
+	// then a late failed verdict) still reads as novel.
+	h.rememberTurnRelayOutcomeForTask(payload.TaskID, "task_completed_relay\x00"+payload.TaskID)
 }
 
 // publishTaskTerminalRelay emits the turn.terminal event for a task-end
@@ -2701,7 +2712,7 @@ func (h *ChatHandler) publishTaskTerminalRelay(taskID string, linkedSessions []s
 	// turn id. A duplicate task.completed delivery (or a completed/failed
 	// race on the same task) returns here instead of publishing a second
 	// turn.terminal under an id whose client already got its answer.
-	if !h.claimTurnTerminalRelay(turnID) {
+	if priorOutcome, claimed := h.claimTurnTerminalRelay(turnID); !claimed {
 		// A-MED-1 (2026-12-06 regression review, MED-1): the claim stays
 		// first-claim-wins (clients must never receive a second
 		// turn.terminal), but the refused verdict must not vanish at
@@ -2710,14 +2721,37 @@ func (h *ChatHandler) publishTaskTerminalRelay(taskID string, linkedSessions []s
 		// (relayUserFacingIfTyped — the #223/#185 lane that restores
 		// RelayError causes so *llm.QuotaResetError renders its
 		// actionable UserMessage sentence, never the raw resets_at
-		// machine string) and log the mapped sentence at INFO with the
-		// turn id and outcome kind, so a late quota verdict after an
-		// earlier relay on the same turn is diagnosable and searchable
-		// in logs. No event is published, no second terminal, no UX
-		// change: this line is log-only observability.
+		// machine string).
+		//
+		// Finding 5 (2026-12-08 regression-meds audit): a benign
+		// DUPLICATE delivery — the same task-end outcome re-published on
+		// the same task after the turn already relayed — is log noise
+		// (an idempotent double-mapping; verified harmless in the
+		// regression audit) and logs at Debug with a duplicate marker.
+		// A genuinely NEW verdict on a claimed turn — the MED-1 defect
+		// shape: a late task.failed arriving after an earlier
+		// task.completed relay on the same turn id — keeps its
+		// diagnosability at INFO with the mapped user sentence. The
+		// discriminator is the previously RELAYED outcome record, never
+		// the payload text: handleTaskFailed maps its error BEFORE
+		// relaying (handler.go relayErr), so every second delivery
+		// through that path arrives pre-mapped and an idempotent
+		// re-map cannot distinguish duplicate from novel. No event is
+		// published, no second terminal, no UX change: log-only
+		// observability; the mapping behavior is unchanged.
 		suppressedText := reply
 		if handlerCase == "task_failed_relay" {
 			suppressedText = errMsg
+		}
+		if priorOutcome == handlerCase+"\x00"+taskID {
+			h.logger.Debug("turn.terminal relay suppressed: duplicate task-end delivery on a claimed turn (idempotent re-delivery, no new verdict)",
+				"turn_id", turnID,
+				"task_id", taskID,
+				"handler_case", handlerCase,
+				"status", status,
+				"delivery", "duplicate",
+			)
+			return
 		}
 		h.logger.Info("turn.terminal relay suppressed: terminal already published for this turn id; late verdict mapped for diagnosability",
 			"turn_id", turnID,
@@ -2725,9 +2759,14 @@ func (h *ChatHandler) publishTaskTerminalRelay(taskID string, linkedSessions []s
 			"handler_case", handlerCase,
 			"status", status,
 			"user_sentence", relayUserFacingIfTyped(suppressedText),
+			"delivery", "novel",
 		)
 		return
 	}
+	// Finding 5: stamp the relayed outcome before publishing so a refused
+	// re-delivery can be classified duplicate (same outcome+task) vs
+	// novel (the MED-1 late-verdict shape) at log level only.
+	h.recordTurnTerminalRelayOutcome(turnID, handlerCase+"\x00"+taskID)
 	// Leaf 01 (llm-hop-tracing): the relay re-broadcasts under the
 	// SUBMITTED turn id, so it carries the SAME trace that turn minted --
 	// recovered from the registry's task->turn edge. Unknown/untracked ->
@@ -2758,6 +2797,22 @@ func (h *ChatHandler) publishTaskTerminalRelay(taskID string, linkedSessions []s
 	// recovered the originating id): drop the entry so the watchdog does
 	// not later reap an already-answered turn. Untracked turns no-op.
 	h.completeTurn(turnID)
+}
+
+// rememberTurnRelayOutcomeForTask is the task-store fallback of
+// recordTurnTerminalRelayOutcome: when the turn→task edge is live it
+// pre-records the outcome the delivery would have relayed, keyed on the
+// turn id the relay will resolve, so the refusal branch sees the outcome
+// even when the claiming relay happens after this call in handleTaskFailed.
+// No-op when the edge is unknown (the relay's own post-claim stamp covers
+// that path).
+func (h *ChatHandler) rememberTurnRelayOutcomeForTask(taskID, outcome string) {
+	if taskID == "" || h.turnRegistry == nil {
+		return
+	}
+	if turnID := h.turnRegistry.TurnIDForTask(taskID); turnID != "" {
+		h.recordTurnTerminalRelayOutcomeIfAbsent(turnID, outcome)
+	}
 }
 
 // workerConversationForSession looks up the conversation a live worker bound
@@ -2956,21 +3011,60 @@ func (h *ChatHandler) claimFailureRelay(taskID string) bool {
 // terminal answer, and a duplicate delivery — re-published
 // task.completed, a completed/failed race on one task, or a rejected
 // event arriving after the outcome relay — must never send a second
-// terminal under the same id.
-func (h *ChatHandler) claimTurnTerminalRelay(turnID string) bool {
+// terminal under the same id. The previously relayed outcome record
+// ("handler_case\x00task_id", "" when this call claimed) lets the
+// refusal branch tell a benign re-delivery (same outcome, same task)
+// apart from a genuinely NEW verdict arriving after the turn already
+// ended (finding 5, 2026-12-08 regression-meds audit).
+func (h *ChatHandler) claimTurnTerminalRelay(turnID string) (priorOutcome string, claimed bool) {
 	if turnID == "" {
-		return true
+		return "", true
 	}
 	h.terminalRelayMu.Lock()
 	defer h.terminalRelayMu.Unlock()
-	if h.terminalRelayed[turnID] {
-		return false
+	if prior, ok := h.terminalRelayed[turnID]; ok {
+		return prior, false
 	}
 	if h.terminalRelayed == nil {
-		h.terminalRelayed = make(map[string]bool)
+		h.terminalRelayed = make(map[string]string)
 	}
-	h.terminalRelayed[turnID] = true
-	return true
+	h.terminalRelayed[turnID] = ""
+	return "", true
+}
+
+// recordTurnTerminalRelayOutcome stamps the outcome a claimed turn id was
+// relayed under, so a refused re-delivery can be classified as duplicate
+// (same outcome, same task) or novel (a different verdict — the MED-1
+// shape) without re-deriving it from already-mapped prose.
+func (h *ChatHandler) recordTurnTerminalRelayOutcome(turnID, outcome string) {
+	if turnID == "" {
+		return
+	}
+	h.terminalRelayMu.Lock()
+	defer h.terminalRelayMu.Unlock()
+	if h.terminalRelayed == nil {
+		h.terminalRelayed = make(map[string]string)
+	}
+	h.terminalRelayed[turnID] = outcome
+}
+
+// recordTurnTerminalRelayOutcomeIfAbsent pre-records a delivery's outcome
+// WITHOUT overwriting an earlier relayed outcome (the first relayed verdict
+// for a turn is the classification anchor — a later delivery must compare
+// against it, never replace it).
+func (h *ChatHandler) recordTurnTerminalRelayOutcomeIfAbsent(turnID, outcome string) {
+	if turnID == "" {
+		return
+	}
+	h.terminalRelayMu.Lock()
+	defer h.terminalRelayMu.Unlock()
+	if _, ok := h.terminalRelayed[turnID]; ok {
+		return
+	}
+	if h.terminalRelayed == nil {
+		h.terminalRelayed = make(map[string]string)
+	}
+	h.terminalRelayed[turnID] = outcome
 }
 
 // handleTaskRejected relays a user rejection (StrategicPlanner.RejectPlan's

@@ -2291,7 +2291,9 @@ func (h *Handler) handleSetLastUserMessage(msg *models.BusMessage) (any, error) 
 // "limit": N}. An absent/empty origin_any lists EVERYTHING through the exact
 // legacy path (List() == ListFiltered(nil) — byte-identical behavior for old
 // callers); a set origin_any narrows the listing to rows whose origin is in
-// the allow-list, order preserved.
+// the allow-list, order preserved. Unknown origin values are an RPC ERROR,
+// not a silent zero-row result (bughunt 2026-12-08 D F1: reject at the
+// surface; the empty string stays valid as the legacy bucket).
 func (h *Handler) handleList(msg *models.BusMessage) (any, error) {
 	// Apply limit + optional origin filter if provided in the payload
 	var params struct {
@@ -2300,6 +2302,9 @@ func (h *Handler) handleList(msg *models.BusMessage) (any, error) {
 	}
 	if msg.Payload != nil {
 		_ = json.Unmarshal(msg.Payload, &params)
+	}
+	if err := ValidateOrigins(params.OriginAny); err != nil {
+		return nil, err
 	}
 	sessions, err := h.store.ListFiltered(params.OriginAny)
 	if err != nil {

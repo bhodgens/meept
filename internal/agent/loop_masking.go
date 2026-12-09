@@ -377,10 +377,8 @@ func (l *AgentLoop) reapplyMaskedFences(msgs []llm.ChatMessage, keepRecent int) 
 	if restoreLimit <= 0 {
 		return
 	}
-	exempt := map[int]bool{}
-	for _, i := range obs[restoreLimit:] {
-		exempt[i] = true
-	}
+	// The newest keepRecent observations are exempt from restoration by
+	// construction: the loop below bounds iteration at restoreLimit.
 	for obsPos := 0; obsPos < restoreLimit; obsPos++ {
 		i := obs[obsPos]
 		m := msgs[i]
