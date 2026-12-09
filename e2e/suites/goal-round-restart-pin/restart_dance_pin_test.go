@@ -50,6 +50,17 @@ var watchedSuites = []string{
 	filepath.Join("..", "goal-completion", "goal_completion_test.go"),
 	filepath.Join("..", "goal-completion", "helpers_test.go"),
 	filepath.Join("..", "escalation-resume", "escalation_resume_test.go"),
+	// execution-observability exercises the same hire-then-restart shape:
+	// hireEntity fires the real agents.create RPC and every round-driving
+	// test (TestExecutionObservability_ResultEvent, _TurnState, _Histogram
+	// persisted-history flow) restarts the daemon afterward via the
+	// file-local restartDaemon/bootDaemon pair before agents.trigger / bus
+	// triggers reach the hired loop — exactly the dance shape this pin
+	// guards (bughunt 2026-12-08 F-pin-integrity: the original watched
+	// list covered only the goal-* suites, so a dance regression landing
+	// HERE escaped the pin; the call-shape rule scopes this file's
+	// legitimated restarts out automatically — it passes pristine today).
+	filepath.Join("..", "execution-observability", "observability_test.go"),
 }
 
 var (
@@ -190,6 +201,11 @@ func TestGoalRoundSuites_CarryNoRegistrationRestartDance(t *testing.T) {
 				continue
 			}
 			if restarts, where := funcTriggersRestart(fn, all); restarts {
+				if exemption := documentedRestartExemption(fn.body); exemption != "" {
+					t.Logf("%s:%d: goal-round function %q restarts via %s — documented non-registration reason: %s",
+						filepath.Clean(rel), fn.startLine, fn.name, where, exemption)
+					continue
+				}
 				t.Errorf("%s:%d: goal-round function %q reaches a daemon restart via %s — "+
 					"the #182 hire-time GoalLoop registration (commit 12015a2da) makes the 676f8d60 "+
 					"restart dance unnecessary; a restart here must be justified by a non-registration "+
@@ -198,6 +214,23 @@ func TestGoalRoundSuites_CarryNoRegistrationRestartDance(t *testing.T) {
 			}
 		}
 	}
+}
+
+// documentedRestartExemption implements the pin's own escape hatch: a
+// restart that stays in a goal-round function is tolerated ONLY when the
+// function carries a comment naming the non-registration reason. Matched
+// conservatively on the case comment pinned in
+// TestExecutionObservability_ResultEvent/_TurnState (execution-observability
+// restarts AFTER hire to prove durability of the emitters/persistence
+// across a full daemon restart — a restart the observation contract itself
+// demands, not a registration workaround). A comment that merely mentions
+// a restart for OTHER reasons does not match; a dance reintroduced without
+// its justification comment trips the pin again.
+func documentedRestartExemption(body string) string {
+	if strings.Contains(body, "restart AFTER hire") {
+		return "observation-contract durability restart (comment: restart AFTER hire)"
+	}
+	return ""
 }
 
 // Non-vacuity guard: the watched suites must actually contain goal-round

@@ -1065,6 +1065,9 @@
     ],
     "e2e/suites/escalation-resume/escalation_resume_test.go": [
       "goal-round-restart-pin"
+    ],
+    "e2e/suites/execution-observability/observability_test.go": [
+      "goal-round-restart-pin"
     ]
   },
   "exempt": {},
