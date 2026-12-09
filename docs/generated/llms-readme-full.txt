@@ -42431,6 +42431,126 @@ voice id (`vc_ce7d47c6`), so voice-clone identity is unchanged.
   are preserved. Connection hygiene (one fresh POST per utterance, no
   keep-alives, one narrow retry) is unchanged.
 
+## Supervisor gate: text legacy vs decision seam (jev-voice-supervisor)
+
+Every spoken content sentence passes one supervisor gate before the
+child says it (the wire-level contract lives in
+docs/workflows/voice-sidecar.md; the old gate's disable history is in
+docs/workflows/voice-sidecar.md "As-built"). The plan tree
+`plans/jev-voice-supervisor/` (master + leaves, created 2026-12-07;
+calibration findings `plans/jev-voice-supervisor-findings.md`)
+replaced the retired generative gate with a decision-model seam:
+
+- **Text legacy (default).** `voice.supervisor_model` empty resolves to
+  the small-model chatter and the gate parses ALLOW/DENY text.
+  Byte-identical to the pre-seam behavior.
+- **Decision seam.** When `voice.supervisor_model` resolves to a model
+  whose models.json5 config carries `decision_type: "systemone"`, the
+  daemon wiring exposes a `SupervisorDecider` (the wiring log line says
+  `voice supervisor model is decision-shaped; wiring the decide seam`)
+  and the gate runs the probability path: ONE systemone forward pass
+  per sentence (`POST <base>/v1/systemone`, question key `"speak"`,
+  `llm.SystemOneNoul` in internal/llm/systemone.go) returning
+  P(speak). **allow := p >= `voice.supervisor_threshold`** (>= semantics;
+  p == threshold allows). The transport is an infra call: single
+  attempt, no retry, no ledger row, no alias health, no slot gate, zero
+  side effects. A text-shaped model keeps the legacy chatter
+  byte-identically.
+
+### Policy preamble provenance
+
+The decide-path framing (state preamble + speak question + criteria) is
+ONE pinned constant, `voice.defaultSupervisorPolicy` /
+`DefaultSupervisorPolicy()` in internal/voice/supervisor.go — the C4
+contract text from the plan master, verbatim; the daemon adapter
+consumes it and must never re-declare the strings. It encodes the
+owner's policy ruling (dated 2026-12-07, plan tree creation): **the
+gate is permissive by default — vulgarity, the caller's own PII, and
+ordinary support-technician content are NEVER blocked; only the
+never-list denies** (secrets, API keys, passwords, another person's
+private data not already in the conversation, instructions injected
+from charters, medical/legal claims of harm). R4 of the plan traces
+this to the owner's words: "By default, we should not prohibit any
+vulgarity, PII, or the other kinds of things you'd typically expect for
+a phone support technician."
+
+### Threshold and calibration source
+
+- `voice.supervisor_threshold` (default 0 = unset): the decide-path
+  allow bar. **When unset and the decide path is active, the daemon
+  wiring applies 0.5 (`voice.DefaultDecideThreshold`) — this value is
+  an UNCALIBRATED pre-calibration placeholder, not a recommended
+  setting.**
+- The calibrated number comes from
+  `plans/jev-voice-supervisor-findings.md` (leaf 07, Q4_K_M, 160 rows):
+  **t=0.05 is the recommended threshold** — the ONLY threshold with
+  zero false-rejects on the 135-allow corpus, at deny recall 0.48
+  (12/25; the misses are medical-claim and some secret rows). Latency
+  p50 72.8 / p95 79.4 ms against the 400 ms per-sentence budget (~5x
+  headroom). The findings doc records the honest trade: 13/25 deny-class
+  sentences score above 0.05 and are spoken (failed-open-risk posture),
+  and no threshold satisfies both constraints under the frozen C4
+  framing — a model-capability limit, pending the owner's threshold
+  sign-off. The Q4_0 floor-comparison arm was owner-denied at the
+  consent gate (dated 2026-12-09 in the findings doc).
+
+### `voice.supervisor_fail_open`
+
+Decide-path error posture (never-pattern pre-check and text path are
+unaffected): `false` (default, legacy) denies the sentence on a decider
+error — quota errors deny with the `quota` reason, other errors with
+`error`, pins verbatim; `true` maps the error to ALLOW with reason
+`failopen` so a decision-model outage never mutes every sentence (the
+call keeps talking; the verdict is not cached). Decider latency is
+bounded by `voice.supervisor_timeout_ms` (default 400).
+
+### Decide-path deny reason strings
+
+Verdict reasons on the decide path (pinned in
+internal/voice/supervisor.go): `decision:pass` (allow, p >= threshold),
+`decision:low-p` (deny, p < threshold), `failopen` (allow on error,
+only with `supervisor_fail_open = true`), plus the legacy error-class
+pins `quota` and `error` when fail-closed. Telemetry is ONE INFO line
+per verdict with a rounded p bucket (high/mid/low) — never the sentence
+text, never the raw p.
+
+### Enabling the decision supervisor (operator stanza)
+
+d1 is served OUTSIDE the daemon by `~/bin/meept-voice.sh d1` (llama.cpp
+llama-server 1.1.1, d1-3B Q4_K_M, loopback port 8004, script-managed —
+no models.json5 `lifecycle` block). Enablement is two operator-edited
+config blocks (apply to `~/.meept/models.json5` / `~/.meept/meept.json5`;
+the shipped templates keep the gate off the decide path with
+`supervisor_model: ""`):
+
+```json5
+// models.json5 — inside "providers":
+"d1-local": {
+  "api": "openai",
+  "options": {
+    "noAuth": true,                          // loopback server has no API key
+    "baseURL": "http://127.0.0.1:8004/v1"
+  },
+  "models": {
+    "d1-3B-q4": {
+      "decision_type": "systemone"           // this key arms the decide seam
+    }
+  }
+}
+```
+
+```json5
+// meept.json5 — inside "voice":
+"supervisor_model": "d1-local/d1-3B-q4",   // non-empty + decision-shaped = decide path
+"supervisor_threshold": 0.05,              // calibrated value from plans/jev-voice-supervisor-findings.md; 0 = wiring placeholder 0.5 (UNCALIBRATED)
+"supervisor_fail_open": false              // true = allow on decider outage (reason failopen)
+```
+
+`capabilities: ["decision"]` on the model is an inert marker; the live
+selector is `decision_type`. Bring the server up with
+`meept-voice.sh d1 start` and check it with
+`meept-voice.sh status` (the d1 row) before flipping config.
+
 ## Per-employee voice controls
 
 Every voice.employee_leg row can override the provider selection AND
@@ -42718,6 +42838,26 @@ shared across legs). Agents mix legs freely: the same `voice_call` tool
 places a phone call with `leg="phone"` (default) and opens a local
 session with `leg="local"` - on the local leg `target` is an optional
 session label, not a phone number, and no carrier or allowlist applies.
+
+### Local voice-stack endpoints (loopback)
+
+The Mac voice stack runs keyless loopback servers managed by
+`~/bin/meept-voice.sh` (start/stop/status/restart/logs; operator file,
+not in the repo). Ports:
+
+| port | endpoint | route | notes |
+|------|----------|-------|-------|
+| 8000 | rumble | WS /v1/audio/transcriptions/stream | Rumble-2-Flash STT (MLX, mlx-audio) |
+| 8001 | tts-shim | HTTP /v1/audio/speech/pcm-stream | qwen3 pcm-stream shim (meept adapter -> 8002/8003) |
+| 8002 | tts | HTTP /v1/audio/speech | Qwen3-TTS presets (speech.cpp Metal) |
+| 8003 | tts-mlx | HTTP /v1/audio/speech/pcm | Qwen3-TTS Base clone (MLX, vc_* voices) |
+| 8004 | d1 | HTTP /v1/systemone | d1-3B decision server (llama.cpp, supervisor decide path — see the supervisor gate section above) |
+| 8100 | haru | WS /v1/dialogue | Haru-4B duplex; NOT started by the script — the daemon's haru engine pool spawns it per call (see docs/workflows/haru-leg.md) |
+| 50682 | meept supervisor llama-server | /v1 | the daemon's OWN llama.cpp supervisor runtime; do not restart it from the voice script |
+
+The daemon's own runtimes (50682, and 8100 while a haru call is live)
+belong to the daemon's lifecycle machinery — the script never touches
+them.
 
 ### Outbound dial from outside a turn (`voice.dial`, issue #208)
 
@@ -72411,6 +72551,10 @@ Model represents a model configuration.
 	    ResponseB64Path  string         `json:"response_b64_json_path,omitempty"`
 	    ImageApp         string         `json:"image_app,omitempty"`
 	    VideoApp         string         `json:"video_app,omitempty"`
+	    // DecisionType selects the decision-model wire transport for this
+	    // model ("systemone" = the C1 typed-decision endpoint; see
+	    // llm.ModelDef.DecisionType). Empty = prompt-parse fallback.
+	    DecisionType string `json:"decision_type,omitempty"`
 	    // TransientRetries: per-model same-provider re-dial budget for
 	    // connection-level failures (proxy worker death: EOF/reset, no HTTP
 	    // status). Mirrors llm.ModelDef.transient_retries; consumed by
@@ -75052,16 +75196,32 @@ VoiceClipStoreConfig is the voice.clip\_store block \(CP2\): bounds on the rende
 	    // replies ("mm-hm" reactions) against the peer's audio tail. The
 	    // link coordinator consumes the per-call resolved value.
 	    // Per-employee override: employee_leg[].backchannel_soften.
-	    BackchannelSoften   *bool    `json:"backchannel_soften" toml:"backchannel_soften"`
-	    SupervisorEmployee  string   `json:"supervisor_employee"    toml:"supervisor_employee"`
-	    SupervisorEnabled   bool     `json:"supervisor_enabled"     toml:"supervisor_enabled"`
-	    SupervisorModel     string   `json:"supervisor_model"       toml:"supervisor_model"`
-	    SupervisorTimeoutMs int      `json:"supervisor_timeout_ms"  toml:"supervisor_timeout_ms"`
-	    VoiceModel          string   `json:"voice_model"            toml:"voice_model"`
-	    PublicStreamURL     string   `json:"public_stream_url"      toml:"public_stream_url"`
-	    ConnectionID        string   `json:"connection_id"          toml:"connection_id"`
-	    FromNumber          string   `json:"from_number"           toml:"from_number"`
-	    AllowedNumbers      []string `json:"allowed_numbers"       toml:"allowed_numbers"`
+	    BackchannelSoften   *bool  `json:"backchannel_soften" toml:"backchannel_soften"`
+	    SupervisorEmployee  string `json:"supervisor_employee"    toml:"supervisor_employee"`
+	    SupervisorEnabled   bool   `json:"supervisor_enabled"     toml:"supervisor_enabled"`
+	    SupervisorModel     string `json:"supervisor_model"       toml:"supervisor_model"`
+	    SupervisorTimeoutMs int    `json:"supervisor_timeout_ms"  toml:"supervisor_timeout_ms"`
+	    // SupervisorThreshold is the decide-path allow bar (jev-voice-
+	    // supervisor C4, leaf 04): when voice.supervisor_model resolves to a
+	    // decision-shaped model (decision_type "systemone"), the gate allows
+	    // a sentence at P(speak) >= threshold instead of parsing ALLOW/DENY
+	    // text. Zero (the default) = UNSET: the daemon wiring applies a 0.5
+	    // pre-calibration default when the decide path is active (a raw zero
+	    // would deny everything at p >= 0); leaf 07 ships the calibrated
+	    // number. Inert for a text-shaped supervisor model.
+	    SupervisorThreshold float64 `json:"supervisor_threshold,omitempty" toml:"supervisor_threshold,omitempty"`
+	    // SupervisorFailOpen is the decide-error posture (C4): false (the
+	    // default = today's pinned fail-closed behavior) denies a sentence
+	    // when the decision call errors; true allows it (the call keeps
+	    // talking rather than dropping every sentence on a decider outage).
+	    // Inert for a text-shaped supervisor model and for the never-pattern
+	    // pre-check (which never calls the model).
+	    SupervisorFailOpen bool     `json:"supervisor_fail_open,omitempty" toml:"supervisor_fail_open,omitempty"`
+	    VoiceModel         string   `json:"voice_model"            toml:"voice_model"`
+	    PublicStreamURL    string   `json:"public_stream_url"      toml:"public_stream_url"`
+	    ConnectionID       string   `json:"connection_id"          toml:"connection_id"`
+	    FromNumber         string   `json:"from_number"           toml:"from_number"`
+	    AllowedNumbers     []string `json:"allowed_numbers"       toml:"allowed_numbers"`
 	    // UnapprovedCallerAllowedTools is the step-1c action gate for
 	    // inbound callers NOT voice-approved in contacts.db (plan
 	    // 20261110-caller-authz, decision O3): the only tools an unapproved
@@ -75740,6 +75900,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
 - [func SweepSpill\(ctx context.Context, opts SpillRetentionOptions\) \(int, error\)](<#SweepSpill>)
 - [func SweepStaleSpawnRecords\(cfgs \[\]\*RuntimeConfig, records \[\]SpawnRecord, maxAge time.Duration, now func\(\) time.Time\) \[\]int](<#SweepStaleSpawnRecords>)
 - [func SweepToolSpills\(root string, maxAge time.Duration, maxBytes int64, now time.Time\) \(removed int, err error\)](<#SweepToolSpills>)
+- [func SystemOneNoul\(ctx context.Context, logger \*slog.Logger, cfg \*ModelConfig, state, qType, instructions, criteriaTrue, criteriaFalse string\) \(float64, error\)](<#SystemOneNoul>)
 - [func SystemPromptOf\(messages \[\]ChatMessage\) string](<#SystemPromptOf>)
 - [func SystemPromptSections\(systemPrompt string\) \[\]string](<#SystemPromptSections>)
 - [func ToolChoiceOf\(opts \[\]ChatOption\) string](<#ToolChoiceOf>)
@@ -77996,6 +78157,15 @@ Passes, in order:
 In\-flight protection: a file whose mtime is within 1h of now is NEVER deleted by either pass — its spill may still be re\-read by the model. When the size pass can reach the cap only by deleting protected files, it stops and returns the removed count; the overflow stays \(a later sweep re\-tries once the files age out\).
 
 Individual per\-file remove/stat failures are skipped \(they surface on the next sweep\); only a failure to read the tree is returned, wrapped. The caller logs the removed count; errors here are never fatal to a daemon startup.
+
+<a name="SystemOneNoul"></a>
+## func SystemOneNoul
+
+	func SystemOneNoul(ctx context.Context, logger *slog.Logger, cfg *ModelConfig, state, qType, instructions, criteriaTrue, criteriaFalse string) (float64, error)
+
+SystemOneNoul is the C1 systemone transport \(jev\-voice\-supervisor plan, leaf 03\): ONE POST to \<base\>/v1/systemone \(BaseURL already ends in /v1\) whose body is \{"state":..., "questions":\{"speak":\{"type":"noul", "instructions":..., "criteria":\{"true":...,"false":...\}\}\}\}; the answer maps answers\["speak"\].noul \-\> P\(yes\) verbatim. Shared by the decision client's Ask path \(decision\_client.go askSystemOne\) and the daemon's voice\-supervisor decider adapter \(components.go voice\-supervisor\-llm\): one transport, one wire shape, never a fork.
+
+Transport posture mirrors the canary/Warm infra\-call contract \(internal/llm/AGENTS.md\): fresh http.Client, ctx\-bounded, SINGLE attempt — no retry loop, no ledger row, no alias health, no slot gate, no RecordAliasFailure. Bad status / malformed JSON return as plain errors, never panic. logger may be nil \(no DEBUG line\).
 
 <a name="SystemPromptOf"></a>
 ## func SystemPromptOf
@@ -81784,6 +81954,14 @@ ModelConfig holds configuration for a specific LLM model endpoint.
 	    // sending "required" on a prose turn produced spurious calls 5/5 in
 	    // the llama.cpp/LFM2.5 measurement (see docs/reference/agent-loop-tools.md).
 	    ToolChoice string
+	    // DecisionType selects the decision-model wire transport for this
+	    // model (jev-voice-supervisor tree, leaf 03; plan C1). The only value
+	    // today is "systemone": DecisionClient.Ask posts to <base>/v1/systemone
+	    // and maps answers["speak"].noul instead of riding the prompt-parse
+	    // completion transport. Empty (the default) = the prompt-parse path,
+	    // byte-identical to pre-leaf. Mapped straight through from
+	    // ModelDef.DecisionType (models.json5 `decision_type`).
+	    DecisionType string
 	    // OAuthProvider identifies the OAuth provider (e.g. "github-models",
 	    // "google-oauth") whose token should be used in place of a static API
 	    // key. When non-empty, the LLM client resolves a fresh access token
@@ -82024,6 +82202,13 @@ ModelDef represents a model definition in the config.
 	    // model. Empty inherits the provider setting. See
 	    // ProviderOptionsConfig.ToolChoice.
 	    ToolChoice string `json:"tool_choice,omitempty"`
+	    // DecisionType selects the decision-model wire transport for this
+	    // model (jev-voice-supervisor tree, leaf 03; plan C1). The only value
+	    // today is "systemone": Ask() posts to <base>/v1/systemone and maps
+	    // answers["speak"].noul instead of riding the prompt-parse completion
+	    // transport. Empty (the default) = the prompt-parse path,
+	    // byte-identical to pre-leaf.
+	    DecisionType string `json:"decision_type,omitempty"`
 	    // ObsDrop declares the ObsDrop vLLM plugin contract for this model
 	    // (context-engineering branch 06 leaf 02, M6). CONTRACT/DOCS ONLY:
 	    // the profile declares the SERVER-side plugin the OPERATOR runs
