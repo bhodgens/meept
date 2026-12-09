@@ -377,6 +377,18 @@ type pipeline struct {
 	// playback ended and must dispatch (live call
 	// local-1b61e0c6cbfd00e8: every caller retry was echo-dropped).
 	lastSelfAudioAt time.Time
+	// echoNow is the injection seam for the echo-tail window CLOCK and
+	// only that: the two echoTimingEvidenceLocked comparison sites (the
+	// cascade path's echoDropLocked and the omni leg's gate) read the
+	// current time through it so pins can place a final at
+	// tail-minus-epsilon / tail-plus-epsilon deterministically instead of
+	// sleeping across the 2 s wall (scheduler slippage at exactly the
+	// wall would flake). Default time.Now (set in the constructor; nil on
+	// zero-value pipelines falls back in echoClock) = production behavior
+	// byte-identical. The lastSelfAudioAt stamps above stay on the real
+	// clock — only the window comparison is seamable. Guarded by playMu
+	// (the comparison sites read it under playMu).
+	echoNow func() time.Time
 	// writingNow (playMu) is true while the worker is INSIDE a frame's
 	// chunk write loop (set with speaking==true in playbackStream,
 	// cleared on its exit). It is telemetry/state only: the enqueueSay
@@ -594,6 +606,10 @@ func (c *Child) newPipeline(frame voiceframe.Frame) (*pipeline, error) {
 		logger:   c.logger,
 		stt:      stubSTT{},
 		tts:      stubTTS{},
+		// Echo-tail clock seam default: production compares against the
+		// real wall clock, byte-identical to the pre-seam behavior (tests
+		// override the field directly, under playMu).
+		echoNow: time.Now,
 		// Clip cache: the store is shared across calls (constructed once
 		// per child); keysReady gates the background render worker.
 		clipStore: c.clipStoreFor(),
@@ -2083,6 +2099,16 @@ func (p *pipeline) enqueueSay(frame voiceframe.Frame) error {
 // next conversational beat is already human territory.
 const echoPlaybackTail = 2 * time.Second
 
+// echoClock is the echo-tail window's clock seam: the injected echoNow
+// when a test installed one, wall-clock time.Now otherwise (zero-value
+// pipelines never see a constructor).
+func (p *pipeline) echoClock() time.Time {
+	if p.echoNow == nil {
+		return time.Now()
+	}
+	return p.echoNow()
+}
+
 // echoTimingEvidenceLocked reports whether the agent's own audio was live
 // at now or stopped within echoPlaybackTail before it. Caller holds
 // playMu (reads speaking + lastSelfAudioAt).
@@ -2129,7 +2155,7 @@ func (p *pipeline) echoDropLocked(trimmed string) bool {
 	// human retry in the quiet window after playback ended shares
 	// vocabulary with the reply by construction (the reply informed it)
 	// and must dispatch, not drop.
-	timing := p.echoTimingEvidenceLocked(time.Now())
+	timing := p.echoTimingEvidenceLocked(p.echoClock())
 	if !p.openingArmed || p.firstSayText == "" {
 		return timing && p.echoWin.matches(trimmed)
 	}

@@ -76,6 +76,20 @@ func TestBargeInDuringSelfAudioKeepsEchoTailGated(t *testing.T) {
 
 	// WITHIN the echo tail of the just-interrupted self-audio: whisper
 	// re-hears the agent's own sentence (garbled tail, the fuzzy lane).
+	// The final's arrival is placed at tail-MINUS-EPSILON on the INJECTED
+	// echo clock (anchored to real time captured after the stop — the
+	// stamps stay on the real clock, only the window comparison is
+	// seamable), so the gated side of the wall is deterministic instead
+	// of racing the 2 s wall on a raw sleep. The anchor stays EXTERNAL
+	// (captured here, not read from lastSelfAudioAt) so the pin's
+	// red-proof survives: if the barge-in stop stamps were removed, the
+	// only evidence would be the 2.1-s-stale stream-START stamp and this
+	// anchor-minus-stamp gap exceeds the tail — the final would dispatch
+	// and the pin would fail on the un-gated behavior, exactly as before.
+	stopRef := time.Now()
+	p.playMu.Lock()
+	p.echoNow = func() time.Time { return stopRef.Add(echoPlaybackTail - 500*time.Millisecond) }
+	p.playMu.Unlock()
 	stt.emit(Transcript{Text: "the weather today is definitely sunney", Final: true})
 	time.Sleep(200 * time.Millisecond) // a leaked final would dispatch by now
 
@@ -104,9 +118,20 @@ func TestEchoTailExpiredAfterBargeInDispatches(t *testing.T) {
 	child.handleClear(voiceframe.Frame{CallID: ccid, Event: voiceframe.EventClear})
 	waitFor(t, func() bool { return !p.isSpeaking() })
 
-	// Past the echo tail (echoPlaybackTail = 2 s, measured from the
-	// STOP stamp the barge-in sites lay down).
-	time.Sleep(2300 * time.Millisecond)
+	// PAST the echo tail (echoPlaybackTail = 2 s, measured from the STOP
+	// stamp the barge-in sites lay down): the final's arrival is placed
+	// at tail-PLUS-EPSILON on the INJECTED echo clock (again anchored to
+	// real time captured after the stop), so the expired side of the wall
+	// is deterministic instead of sleeping 2.3 s of wall and racing
+	// scheduler slippage at exactly the boundary. Neutralization
+	// red-proof: revert the echoClock() call at the comparison site back
+	// to raw time.Now and this pin FAILS — the raw now is milliseconds
+	// past the stop stamp, inside the tail, so the echo final is gated
+	// and never reaches the prompt this test demands.
+	stopRef := time.Now()
+	p.playMu.Lock()
+	p.echoNow = func() time.Time { return stopRef.Add(echoPlaybackTail + 500*time.Millisecond) }
+	p.playMu.Unlock()
 	stt.emit(Transcript{Text: "the weather today is definitely sunney", Final: true})
 	f := d.waitFrame(t)
 	if f.Event != voiceframe.EventPrompt {
