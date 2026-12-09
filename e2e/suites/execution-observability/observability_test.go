@@ -667,6 +667,11 @@ func TestExecutionObservability_ResultEvent(t *testing.T) {
 	s := obsStack(t)
 	hireEntity(t, s, "obs-result-bot", "obs.result.trigger")
 	hireEntity(t, s, "obs-result-emp", "")
+	// restart AFTER hire (registration-independent: the #182 hire-time
+	// registrar already registered both loops at the agents.create commit
+	// point; the restart exists to prove result-event emitters survive a
+	// full daemon restart against the SAME sandbox home — observation
+	// contract F9/C2, not a registration workaround).
 	stop := restartDaemon(t, s)
 	defer stop()
 	collector := collectWS(t, s, 4*time.Minute)
@@ -700,6 +705,11 @@ func TestExecutionObservability_ResultEvent(t *testing.T) {
 func TestExecutionObservability_TurnState(t *testing.T) {
 	s := obsStack(t)
 	hireEntity(t, s, "obs-turn-emp", "")
+	// restart AFTER hire (registration-independent: the #182 hire-time
+	// registrar already registered the loop at the agents.create commit
+	// point; the restart exists to prove turn-state edges survive a full
+	// daemon restart against the SAME sandbox home — observation contract
+	// C2, not a registration workaround).
 	stop := restartDaemon(t, s)
 	defer stop()
 	collector := collectWS(t, s, 4*time.Minute)
@@ -781,6 +791,10 @@ func TestExecutionObservability_BotInbox(t *testing.T) {
 		harness.WithPreBootHook(grantChatMessaging),
 	)
 	hireEntity(t, s, "obs-inbox-bot", "obs.inbox.trigger")
+	// restart AFTER hire (registration-independent: the #182 hire-time
+	// registrar already registered the bot's loop at the agents.create
+	// commit point; the restart exists so the inbox drain rides a fresh
+	// boot — observation contract C4, not a registration workaround).
 	stop := restartDaemon(t, s)
 	defer stop()
 	s.Fake.SetClassifierOutput(`{"intent":"chat","confidence":0.95,"reasoning":"pinned chat for bot inbox"}`)
