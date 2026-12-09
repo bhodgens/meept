@@ -136,6 +136,10 @@ childAspectRatio:   2.6
 
 Each tile is a single row: a 20px agent icon followed by the agent name in `bodySmall` with text ellipsis. Tiles are keyed by `ValueKey(agent.id)` so Riverpod rebuilds are stable across list mutations.
 
+### Voice badge (voice-agent-visibility C3)
+
+A voice-bound employee's tile carries a mic badge (`Icons.mic` + `Tooltip`) in the card trailing row, rendered only when the roster row's `voice_legs` is non-empty — voice-less fleets render nothing new. The tooltip text is `voice: <tts_voice>·<leg> (+haru)` (`(+haru)` only when `haru == true`; the space before `(` is a documented GUI-vs-TUI deviation from the TUI cell's no-space `+haru`, noted inline in `agents_tab.dart`). The roster `type:` line gains a `voice: <tts_voice>·<leg>` segment (`, '`-joined for multi-leg rows) under the same non-empty gate.
+
 ### Supervisor escalation element (bughunt C-5 mount)
 
 The agents tab goals pane (the agent-detail surface, the same one the TUI detail view renders the element on) mounts `SupervisorStatusWidget` (`supervisor_status.dart`) when the event-sourced `supervisor_category` is present for the selected agent (`agentProvider.supervisorCategories`). The category is event-sourced only: `agent.model_escalated` rides the WS `agent_progress` lane, a supervisor-sourced payload carries the additive `supervisor_category` key (C-RS5), and a frame on that topic WITHOUT the key clears the element — the exact `supervisorStateMsg` semantics of `internal/tui/agents_panel.go`. The agents.roster serves no supervisor category, so this event cache is the only source on both surfaces; the element text is byte-matched to the TUI (`supervisor: <category>`, lowercase) and pinned by `test/features/agents/supervisor_mount_test.dart` plus the cross-surface gate fixture.

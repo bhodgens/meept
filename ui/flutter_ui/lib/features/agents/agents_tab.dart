@@ -22,8 +22,13 @@ import 'supervisor_status.dart';
 ///
 /// This is the Flutter full-window agents view. The menubar app
 /// (menubar/MeeptMenuBar/Views/AgentsView.swift) is a separate native
-/// Swift implementation for the macOS menu bar. Both surfaces query
-/// the same REST API (/api/v1/agents/*) but serve different UX roles:
+/// Swift implementation for the macOS menu bar. All three agents
+/// surfaces read the same unified roster list: the TUI via the
+/// `agents.roster` RPC, the Flutter GUI and the menubar via
+/// GET /api/v1/agents/roster (menubar leaf 04 switched the list off
+/// GET /api/v1/agents, employees-only). The menubar detail sheet
+/// fetches GET /api/v1/agents/{id} and merges the constitution fields
+/// over its roster row. The surfaces serve different UX roles:
 /// - Swift menubar tab: quick status, approve plans
 /// - Flutter full window: detailed constitution editing, audit review,
 ///   plus pause/resume and status chips (GUI parity with the TUI agents

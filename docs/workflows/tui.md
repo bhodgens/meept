@@ -36,6 +36,7 @@ Keybindings configurable via `~/.meept/client.json5`. Default leader key: `space
 - Find bar auto-closes on session change.
 - Search result navigation for non-message types (task/memory/plan): logs debug; MVP-deferred.
 - Agents panel supervisor element survives roster refresh (bughunt C-5): the C-RS5 `supervisor_category` is event-sourced from `agent.model_escalated` (WS agent_progress); `agents.roster` rows carry none, so the panel caches the category per agent id and merges it back onto every fresh roster and drill-in row (merge, not overwrite). An empty category in the event payload clears both the row and the cache.
+- Agents panel voice column (voice-agent-visibility C2): a `voice` column inserts between `type` and `active` when ANY cached roster row carries the `voice_legs` key — the column is absent entirely (not `n/a`-filled) for a voice-less fleet, which keeps the legacy layout byte-identical. Cell tokens are `<tts_voice>·<leg>` (U+00B7 middle dot; bare `<leg>` when `tts_voice` is empty), `haru == true` appends `+haru` with no space, multiple legs join with `, `. The detail view prints the same tokens on a `voice:` line, untruncated.
 
 ---
 

@@ -265,13 +265,17 @@ push; run the push as a tracked background process).
 
 | Doc | Status | Notes |
 |-----|--------|-------|
-| 00T-go | PENDING | |
-| 00T-dart | PENDING | |
-| 01-daemon | PENDING | |
-| 02-tui | PENDING | |
-| 03-gui | PENDING | |
-| 04-menubar | PENDING | |
-| 05-docs | PENDING | |
+| 00T-go | TESTS_VALIDATED | returned 2026-12-08, RED verified in-session; uncommitted (pre-commit hook compiles test pkgs — pitfall-22a: gates commit WITH their impl leaf: rpc/daemon set rides 01, tui set rides 02) |
+| 00T-dart | TESTS_VALIDATED | returned 2026-12-08, RED verified (VoiceLeg missing-symbol); committed WITH 03 |
+| 01-daemon | COMPLETE | commit 66dc6d3e4 (gate rpc/daemon riding along); 2 delta-commented fixture repairs verified legit |
+| 02-tui | COMPLETE | commit 40a0ee5ed; full internal/tui suite green; goldens untouched |
+| 03-gui | COMPLETE | commit 5b21ece6c; 15/15 re-verified post dart-format; analyze new 0 |
+| 04-menubar | COMPLETE | commit 9e7101bd5; SPM build clean; decode proof on 3 fixtures |
+| 05-docs | IN_PROGRESS | dispatched 2026-12-08 |
+
+Discovered-issue filings (standing rule): #243 (roster per-employee COUNT x
+menubar 5s poll). Leaf-02 mid-rune truncation edge was mitigated in-commit
+(min column width 13) — no issue needed.
 
 ## Execution Budgets
 
