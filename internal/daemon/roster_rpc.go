@@ -74,6 +74,12 @@ type rosterEmployeeSnapshot struct {
 	employees []employee.Employee
 	ids       map[string]struct{}
 	findings  map[string]int
+	// voiceLegs (plan tree voice-agent-visibility C1, leaf 01): employee
+	// id -> that employee's [voice].employee_leg rows in config order.
+	// Built ONCE here from c.Config.Voice.EmployeeLeg (no per-row config
+	// walk); rows whose employee id is not in ids are dropped (ghost rule:
+	// an unhired employee's config row is inert). Empty map on nil Config.
+	voiceLegs map[string][]rpc.RosterVoiceLeg
 }
 
 // takeRosterEmployeeSnapshot reads the hired-employee list ONCE. A missing
@@ -82,8 +88,9 @@ type rosterEmployeeSnapshot struct {
 // partial list, never an error).
 func takeRosterEmployeeSnapshot(c *Components, ctx context.Context, logger *slog.Logger) rosterEmployeeSnapshot {
 	snap := rosterEmployeeSnapshot{
-		ids:      make(map[string]struct{}),
-		findings: make(map[string]int),
+		ids:       make(map[string]struct{}),
+		findings:  make(map[string]int),
+		voiceLegs: make(map[string][]rpc.RosterVoiceLeg),
 	}
 	if c == nil || c.EmployeeManager == nil {
 		return snap
@@ -96,6 +103,20 @@ func takeRosterEmployeeSnapshot(c *Components, ctx context.Context, logger *slog
 	snap.employees = emps
 	for _, emp := range emps {
 		snap.ids[emp.ID] = struct{}{}
+	}
+	// C1 voice_legs (leaf 01): group the [voice].employee_leg rows by
+	// employee ONCE per call, preserving config order (append order over
+	// the config slice). Rows for employee ids not in the snapshot are
+	// dropped here — the ghost rule: an unhired employee's config row is
+	// inert and never surfaces on any roster row. Nil-safe on nil Config.
+	if c.Config != nil && len(c.Config.Voice.EmployeeLeg) > 0 {
+		for _, row := range c.Config.Voice.EmployeeLeg {
+			if _, hired := snap.ids[row.Employee]; !hired {
+				continue
+			}
+			snap.voiceLegs[row.Employee] = append(snap.voiceLegs[row.Employee],
+				rpc.RosterVoiceLeg{Leg: row.Leg, TTSVoice: row.TTSVoice, Haru: row.Haru})
+		}
 	}
 	if len(emps) == 0 {
 		return snap
@@ -272,6 +293,10 @@ func rosterEmployeeEntry(c *Components, ctx context.Context, def bot.BotDefiniti
 		row.DriftScore = c.EmployeeManager.DriftScore(def.ID)
 	}
 	row.FindingsCount = snap.findings[def.ID]
+	// C1 voice_legs (leaf 01): the snapshot already applied the ghost rule
+	// (unhired ids dropped) and preserved config order; a nil map lookup
+	// yields nil = wire-absent, so voice-less employees stay byte-identical.
+	row.VoiceLegs = snap.voiceLegs[def.ID]
 	return row
 }
 
