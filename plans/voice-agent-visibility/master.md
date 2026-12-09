@@ -271,7 +271,22 @@ push; run the push as a tracked background process).
 | 02-tui | COMPLETE | commit 40a0ee5ed; full internal/tui suite green; goldens untouched |
 | 03-gui | COMPLETE | commit 5b21ece6c; 15/15 re-verified post dart-format; analyze new 0 |
 | 04-menubar | COMPLETE | commit 9e7101bd5; SPM build clean; decode proof on 3 fixtures |
-| 05-docs | IN_PROGRESS | dispatched 2026-12-08 |
+| 05-docs | COMPLETE | commit 14dcd3bbc; docs-check green (regeneration carried +72 pre-existing editguard lines from 649a9efa0 — on-branch drift, noted in commit msg) |
+
+Integration gates (2026-12-08, worktree): go vet ./... + vet -tags e2e
+clean; go test -p 2 rpc/daemon/tui/employee/comm-http all ok; e2e
+tui-flows green (one flake of TestRestoreMarksInterruptedWorkOnResume in
+the first full run, green on x2 re-runs + main repro -> issue #245);
+flutter full suite 950/950; make menubar clean; make lint red ONLY on
+pre-existing gosec G202 (store_sqlite.go:959, repros on main -> issue
+#244). Live proof (scratch daemon, copied stores + pinned employee_leg
+config): agents.roster returns type=employee rows carrying
+`"voice_legs":[{"leg":"local","tts_voice":"vc_nicodemus","haru":true}]`
+(companion) and `[{"leg":"phone","tts_voice":"vc_secretary"}]`
+(secretary); unbound agents carry no key. Scratch home /tmp/
+vav-scratch-home left on disk for owner inspection.
+PENDING: merge to main (owner go — sibling session holds a staged
+editguard set in the primary checkout, no file overlap with this tree).
 
 Discovered-issue filings (standing rule): #243 (roster per-employee COUNT x
 menubar 5s poll). Leaf-02 mid-rune truncation edge was mitigated in-commit
