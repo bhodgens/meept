@@ -98,6 +98,7 @@ Source: https://github.com/caimlas/meept
   - Dynamic Tool Exposure (as-needed tool definitions)
   - Chat harness regression checks
   - e2e Testing
+  - Edit safety net (editguard)
   - Effects (External-Effect Idempotency Ledger)
   - AI Employees
   - Evaluation (Eval) & Harness
@@ -23169,6 +23170,78 @@ Practical rules:
 
 ---
 
+## Edit safety net (editguard)
+
+> Source: `workflows/editguard.md`
+
+Pre-image backups and post-edit verification for the file-mutating tools.
+Package: `internal/tools/guard` (stdlib-only file I/O, no tool/config
+dependencies); wiring helpers live in
+`internal/tools/builtin/editguard_wiring.go`.
+
+## What the guard does
+
+- `Guard.Snapshot(path, pre)` writes the file's PRE-IMAGE bytes to
+  `<backup-dir>/<basename>.<20-digit-unixnano>.bak` (dir created 0o700,
+  file 0o600) and prunes to the 20 newest backups **per basename** (not
+  globally). Returns the backup path.
+- `Guard.Verify(path, want)` re-reads the file after the write and
+  SHA256-compares it against the intended bytes; on mismatch the error
+  names the path plus expected/actual short hashes (prefixed
+  `editguard`).
+- `Guard.BackupsFor(path)` lists that path's surviving backups,
+  newest first (revert surfaces are future work; no non-test consumer
+  yet).
+- All public methods are nil-receiver safe (no-ops), so callers can wire
+  the guard without nil checks. `InitGuard(dir)` installs the process
+  default; `DefaultSnapshot`/`DefaultVerify` delegate to it.
+
+The daemon wires the store at startup:
+`guard.InitGuard(filepath.Join(cfg.Daemon.DataDir, "editguard"))`
+(`internal/daemon/components.go`). Backups therefore live under the
+daemon data dir and survive across restarts.
+
+## The six wired write sites
+
+Every destructive tool write wraps the same pair:
+`editGuardSnapshot` before the write, `editGuardVerify` after it
+(site tag names the surface in errors and telemetry):
+
+| # | Site | Location |
+|---|---|---|
+| 1 | `file_edit` direct write | `internal/tools/builtin/file_edit.go` |
+| 2 | `file_edit` stale-anchor recovery write | same file |
+| 3 | `file_edit` session-chain recovery write | same file |
+| 4 | `file_write` overwrite path | `internal/tools/builtin/filesystem.go` (new-file and append writes take NO snapshot — there is no pre-image to lose) |
+| 5 | `file_delete` | same file (snapshot only; no verify after an unlink — the backup IS the remaining copy) |
+| 6 | `resolve` AcceptChange apply | `internal/tools/builtin/resolve.go` |
+
+## Fail-open snapshot semantics
+
+Snapshot failure NEVER blocks the edit: `editGuardSnapshot` logs a
+site-tagged WARN and returns `""`, and the tool proceeds without a
+backup. The model-facing success result carries exactly one appended
+`\n[editguard backup: <path>]` line when — and only when — a snapshot
+was taken, so the operator (and the model) can always tell whether a
+recoverable backup exists. A verify failure, by contrast, FAILS the
+tool result: `Success: false` with an error naming `editguard`, the
+file path, and the backup path — a self-sufficient recovery message.
+
+`editGuardVerify` runs only inside the six wired sites above (via the
+shared helper) — there is no background or post-hoc verification pass.
+
+## Tests
+
+Unit: `internal/tools/guard/guard_test.go` (snapshot shape/uniqueness,
+verify match/mismatch/unreadable, prune-to-20-per-basename,
+`BackupsFor` ordering, nil-receiver no-ops, invalid backup dir).
+Integration: `internal/tools/builtin/editguard_integration_test.go`
+(one test per wired site, marker-line assertions, and the
+invalid-guard-dir fail-open case). Plan tree:
+`plans/edit-tool-safety-net/`.
+
+---
+
 ## Effects (External-Effect Idempotency Ledger)
 
 > Source: `workflows/effects.md`
@@ -23489,7 +23562,12 @@ not the local LLM executor — "bob the autonomous employee"
 - `executor_agent` rides the agents.roster wire (additive M11 keys,
   bughunt 2026-11-19) alongside `drift_score`, `findings_count` and
   `last_invocation`; both the TUI agents panel and the Flutter GUI render
-  them. GUI as-built: the tile's acp badge and the goals-pane
+  them. Additive `voice_legs` (plan voice-agent-visibility C1): employee
+  rows only, a zero-omitted list of `{leg, tts_voice, haru?}` mirroring
+  the employee's `voice.employee_leg` config rows in config order (ghost
+  rows for unhired employees are dropped); the TUI voice column, the GUI
+  mic badge, and the menubar voice marker all render from it. GUI
+  as-built: the tile's acp badge and the goals-pane
   `executor: <id> (acp)` line read the roster row's `executor_agent`
   (Agent.executorAgent; the legacy 404-fallback still enriches from the
   employee list), and roster tiles carry a
@@ -25042,6 +25120,10 @@ childAspectRatio:   2.6
 ```
 
 Each tile is a single row: a 20px agent icon followed by the agent name in `bodySmall` with text ellipsis. Tiles are keyed by `ValueKey(agent.id)` so Riverpod rebuilds are stable across list mutations.
+
+### Voice badge (voice-agent-visibility C3)
+
+A voice-bound employee's tile carries a mic badge (`Icons.mic` + `Tooltip`) in the card trailing row, rendered only when the roster row's `voice_legs` is non-empty — voice-less fleets render nothing new. The tooltip text is `voice: <tts_voice>·<leg> (+haru)` (`(+haru)` only when `haru == true`; the space before `(` is a documented GUI-vs-TUI deviation from the TUI cell's no-space `+haru`, noted inline in `agents_tab.dart`). The roster `type:` line gains a `voice: <tts_voice>·<leg>` segment (`, '`-joined for multi-leg rows) under the same non-empty gate.
 
 ### Supervisor escalation element (bughunt C-5 mount)
 
@@ -40101,6 +40183,7 @@ Keybindings configurable via `~/.meept/client.json5`. Default leader key: `space
 - Find bar auto-closes on session change.
 - Search result navigation for non-message types (task/memory/plan): logs debug; MVP-deferred.
 - Agents panel supervisor element survives roster refresh (bughunt C-5): the C-RS5 `supervisor_category` is event-sourced from `agent.model_escalated` (WS agent_progress); `agents.roster` rows carry none, so the panel caches the category per agent id and merges it back onto every fresh roster and drill-in row (merge, not overwrite). An empty category in the event payload clears both the row and the cache.
+- Agents panel voice column (voice-agent-visibility C2): a `voice` column inserts between `type` and `active` when ANY cached roster row carries the `voice_legs` key — the column is absent entirely (not `n/a`-filled) for a voice-less fleet, which keeps the legacy layout byte-identical. Cell tokens are `<tts_voice>·<leg>` (U+00B7 middle dot; bare `<leg>` when `tts_voice` is empty), `haru == true` appends `+haru` with no space, multiple legs join with `, `. The detail view prints the same tokens on a `voice:` line, untruncated.
 
 ---
 
@@ -42368,6 +42451,15 @@ and its "Local leg (C11)" section for the local keys:
 - `default_leg` - `phone` (default) or `local`.
 - `employee_leg` - per-employee `{employee, leg, tts_voice, tts_model}`
   defaults, so different employees default to different legs/voices.
+  These bindings are now visible on every agents surface (plan tree
+  voice-agent-visibility): the `agents.roster` / `GET /api/v1/agents/roster`
+  wire carries them as a `voice_legs` list of `{leg, tts_voice, haru?}` on
+  hired employee rows only (config order; rows for unhired employees are
+  inert), the TUI agents panel shows a conditional `voice` column, the
+  Flutter GUI shows a mic badge plus a roster-line voice segment, and the
+  menubar card shows a speaker symbol with the same `voice: <tts_voice>·<leg>`
+  token. Bound employees only — an unbound employee's row carries the key
+  not at all and no surface renders anything for it.
 - `local.enabled` - the local leg master switch (opt-in; default false).
 - `local.stt_provider` / `local.tts_provider` - local vendors; empty
   falls back to the global `voice.stt_provider` / `voice.tts_provider`.
@@ -98163,6 +98255,24 @@ The platform will log a **security warning** at startup if you're using the defa
 |--------|------|-------------|
 | POST | `/api/v1/bus/publish` | Publish message |
 | GET | `/api/v1/bus/stats` | Bus statistics |
+
+---
+
+## Agents
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/api/v1/agents/roster` | Unified agents roster (registry agents + bots + employees) — the agents list the TUI, Flutter GUI, and menubar read |
+| GET | `/api/v1/agents/{id}` | Employee detail (constitution fields) — the menubar detail sheet merges these over its roster row |
+
+Roster row keys: the nine frozen keys `id`, `name`, `type`, `status`,
+`active_count`, `daily_cost_cents`, `role`, `description`, `enabled`, plus
+additive zero-omitted keys `executor_agent`, `drift_score`,
+`findings_count`, `last_invocation`, and `voice_legs`. `voice_legs`
+(voice-agent-visibility C1) rides employee rows only — a list of
+`{leg, tts_voice?, haru?}` routing rows in `voice.employee_leg` config
+order, absent entirely when the employee has no binding. Full wire and
+rendering semantics: `docs/workflows/employees.md`.
 
 ---
 

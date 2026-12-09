@@ -107,6 +107,13 @@ struct AgentCard: View {
         }
     }
 
+    /// Accessibility label for the voice marker: `voice: <tts_voice>·<leg>`
+    /// per leg (middle dot U+00B7, `+haru` suffix), legs joined ", ". Shared
+    /// C2 token format with the TUI column and the GUI badge tooltip.
+    static func voiceAccessibilityLabel(for agent: Employee) -> String {
+        "voice: " + agent.voiceLegs.map(rosterVoiceLegToken).joined(separator: ", ")
+    }
+
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             // Health dot
@@ -120,6 +127,19 @@ struct AgentCard: View {
                     Text(agent.name)
                         .font(.system(size: 13, weight: .medium))
                     Spacer()
+                    // Roster type label, lowercase (C4, leaf 04).
+                    if !agent.kind.isEmpty {
+                        Text(agent.kind.lowercased())
+                            .font(.system(size: 10, design: .monospaced))
+                            .foregroundColor(.secondary)
+                    }
+                    // Voice marker: row has voice_legs bindings (C1/C4).
+                    if !agent.voiceLegs.isEmpty {
+                        Image(systemName: "speaker.wave.2.fill")
+                            .font(.system(size: 10))
+                            .foregroundColor(.purple)
+                            .accessibilityLabel(Self.voiceAccessibilityLabel(for: agent))
+                    }
                     Text(agent.tierLabel)
                         .font(.system(size: 10, design: .monospaced))
                         .padding(.horizontal, 6)
@@ -150,16 +170,21 @@ struct AgentCard: View {
 
                     Spacer()
 
-                    if agent.status == "running" {
-                        Button("pause", action: onPause)
-                            .buttonStyle(.borderless)
-                            .font(.system(size: 10))
-                            .disabled(isPending)
-                    } else if agent.status == "paused" {
-                        Button("resume", action: onResume)
-                            .buttonStyle(.borderless)
-                            .font(.system(size: 10))
-                            .disabled(isPending)
+                    // Pause/resume are employee-endpoint verbs; roster rows
+                    // for registry agents/bots have no employee document, so
+                    // the controls only render on employee rows (leaf 04).
+                    if agent.isEmployeeLike {
+                        if agent.status == "running" {
+                            Button("pause", action: onPause)
+                                .buttonStyle(.borderless)
+                                .font(.system(size: 10))
+                                .disabled(isPending)
+                        } else if agent.status == "paused" {
+                            Button("resume", action: onResume)
+                                .buttonStyle(.borderless)
+                                .font(.system(size: 10))
+                                .disabled(isPending)
+                        }
                     }
                 }
             }
@@ -182,19 +207,38 @@ struct AgentDetailSheet: View {
     @State private var goals: [Goal] = []
     @State private var goalsError: String?
     @State private var pendingGoal: String?
+    /// Constitution detail merged from `GET /api/v1/agents/{id}` (the roster
+    /// list row carries no constitution — leaf 04/C4). Only fetched for
+    /// employee-kind rows; agents/bots have no per-id employee document.
+    @State private var detail: Employee?
+
+    /// Rendered row: the roster row enriched with constitution fields from
+    /// the per-id detail fetch (tier/purpose/charter/escalates). Roster stats
+    /// (kind, voice legs, drift/cost/findings) always survive the merge.
+    private var row: Employee {
+        guard let detail else { return agent }
+        var merged = agent
+        merged.tier = detail.tier
+        merged.purpose = detail.purpose
+        merged.charter = detail.charter
+        merged.escalatesTo = detail.escalatesTo
+        if !detail.name.isEmpty && detail.name != detail.id { merged.name = detail.name }
+        if !detail.role.isEmpty { merged.role = detail.role }
+        return merged
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
                 VStack(alignment: .leading) {
-                    Text(agent.name)
+                    Text(row.name)
                         .font(.headline)
                     Text(agent.id)
                         .font(.system(size: 10, design: .monospaced))
                         .foregroundColor(.secondary)
                 }
                 Spacer()
-                Text(agent.tierLabel)
+                Text(row.tierLabel)
                     .font(.system(size: 11, design: .monospaced))
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
@@ -204,32 +248,43 @@ struct AgentDetailSheet: View {
 
             Divider()
 
+            // Voice bindings (C1 keys via the roster row; C2 token format).
+            if !agent.voiceLegs.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("voice")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(.secondary)
+                    Text("voice: " + agent.voiceLegs.map(rosterVoiceLegToken).joined(separator: ", "))
+                        .font(.system(size: 12))
+                }
+            }
+
             // Constitution summary
             VStack(alignment: .leading, spacing: 4) {
                 Text("purpose")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundColor(.secondary)
-                Text(agent.purpose.isEmpty ? "no purpose set" : agent.purpose)
+                Text(row.purpose.isEmpty ? "no purpose set" : row.purpose)
                     .font(.system(size: 12))
             }
 
-            if !agent.charter.isEmpty {
+            if !row.charter.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("charter")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundColor(.secondary)
-                    Text(agent.charter)
+                    Text(row.charter)
                         .font(.system(size: 12))
                         .lineLimit(5)
                 }
             }
 
-            if !agent.escalatesTo.isEmpty {
+            if !row.escalatesTo.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("escalates to")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundColor(.secondary)
-                    Text(agent.escalatesTo.joined(separator: ", "))
+                    Text(row.escalatesTo.joined(separator: ", "))
                         .font(.system(size: 12))
                 }
             }
@@ -294,17 +349,20 @@ struct AgentDetailSheet: View {
 
             Spacer()
 
-            // Action row
+            // Action row — employee-endpoint verbs only; registry agent/bot
+            // rows have no employee document to pause/trigger (leaf 04).
             HStack(spacing: 12) {
-                if agent.status == "running" {
-                    Button("pause", action: onPause)
-                        .disabled(isPending)
-                } else if agent.status == "paused" {
-                    Button("resume", action: onResume)
+                if agent.isEmployeeLike {
+                    if agent.status == "running" {
+                        Button("pause", action: onPause)
+                            .disabled(isPending)
+                    } else if agent.status == "paused" {
+                        Button("resume", action: onResume)
+                            .disabled(isPending)
+                    }
+                    Button("trigger", action: onTrigger)
                         .disabled(isPending)
                 }
-                Button("trigger", action: onTrigger)
-                    .disabled(isPending)
                 Spacer()
                 Button("close") { dismiss() }
                     .buttonStyle(.borderedProminent)
@@ -313,7 +371,14 @@ struct AgentDetailSheet: View {
         .padding()
         .frame(width: 420, height: 520)
         .task {
-            await loadGoals()
+            // Roster list rows carry no constitution; the per-id detail
+            // fetch still fills tier/purpose/charter for employee rows
+            // (C4). Agents/bots have no employee document or goals — skip
+            // both fetches and let the roster fields render alone.
+            if agent.isEmployeeLike {
+                do { detail = try await api.getAgent(id: agent.id) } catch { detail = nil }
+                await loadGoals()
+            }
         }
     }
 

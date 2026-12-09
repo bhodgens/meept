@@ -832,6 +832,21 @@ class TaskStep with _$TaskStep {
 
 // ===== Agent Models =====
 
+/// One voice leg of an employee (plan voice-agent-visibility, contract C3).
+/// Wire keys are snake_case from the C1 roster payload: `leg`, `tts_voice`.
+/// `haru` is tri-state: ABSENT decodes to null (inherit), never false.
+@freezed
+class VoiceLeg with _$VoiceLeg {
+  const factory VoiceLeg({
+    @Default('') String leg,
+    @JsonKey(name: 'tts_voice') @Default('') String ttsVoice,
+    bool? haru,
+  }) = _VoiceLeg;
+
+  factory VoiceLeg.fromJson(Map<String, dynamic> json) =>
+      _$$VoiceLegImplFromJson(json);
+}
+
 @freezed
 class Agent with _$Agent {
   const factory Agent({
@@ -861,6 +876,9 @@ class Agent with _$Agent {
     @JsonKey(name: 'drift_score') @Default(0.0) double driftScore,
     @JsonKey(name: 'findings_count') @Default(0) int findingsCount,
     @JsonKey(name: 'last_invocation') DateTime? lastInvocation,
+    // C3 voice visibility (plan voice-agent-visibility): roster rows for
+    // voice-bound employees carry their legs; absent key -> empty (R5).
+    @JsonKey(name: 'voice_legs') @Default([]) List<VoiceLeg> voiceLegs,
   }) = _Agent;
 
   factory Agent.fromJson(Map<String, dynamic> json) =>
