@@ -419,7 +419,7 @@ func (p *pipeline) omniRealSpeechGate(trimmed string) bool {
 	// Timing evidence gate (same contract as the cascade path's
 	// echoDropLocked): a fuzzy match is provenance only; the drop needs
 	// the agent's own audio live at or within the tail before now.
-	echoDrop := p.echoTimingEvidenceLocked(time.Now()) && p.echoWin.matches(trimmed)
+	echoDrop := p.echoTimingEvidenceLocked(p.echoClock()) && p.echoWin.matches(trimmed)
 	p.playMu.Unlock()
 	if echoDrop {
 		p.logger.Info("voicechild: echo final dropped",
