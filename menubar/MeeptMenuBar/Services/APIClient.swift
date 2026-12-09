@@ -163,12 +163,16 @@ class APIClient {
 
     // MARK: - Agents / Employees (async/await)
 
-    /// Lists all AI employees. Backed by `GET /api/v1/agents` (RPC: `agents.list`).
+    /// Lists the unified agent population. Backed by
+    /// `GET /api/v1/agents/roster` (RPC: `agents.roster`) — registry agents +
+    /// bots + employees, the same rows TUI/GUI show (leaf 04, contract C4).
+    /// Previously `GET /api/v1/agents` (employees only), which hid voice-bound
+    /// employees and every registry agent from this surface (defect B).
     func listAgents() async throws -> [Employee] {
-        let request = try makeRequest(path: "/api/v1/agents", method: "GET")
+        let request = try makeRequest(path: "/api/v1/agents/roster", method: "GET")
         let data = try await performData(request: request)
         let decoder = JSONDecoder()
-        let resp = try decoder.decode(EmployeeListResponse.self, from: data)
+        let resp = try decoder.decode(RosterListResponse.self, from: data)
         return resp.agents.map { Employee(from: $0) }
     }
 
