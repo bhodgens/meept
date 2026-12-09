@@ -60,6 +60,11 @@ type AgentsPanel struct {
 	// (updateAgentsTable refits columns when this flips).
 	execColumn bool
 
+	// voiceColumn mirrors showVoice() at the last column fit: the voice
+	// column exists only when some cached agent carries voice_legs
+	// (updateAgentsTable refits columns when either flips).
+	voiceColumn bool
+
 	// Currently selected agent ID (drives the detail view).
 	selectedID string
 
@@ -180,6 +185,20 @@ type AgentSummary struct {
 	// event. Empty = no supervisor element renders (non-supervisor
 	// escalations keep the existing status render untouched).
 	SupervisorCategory string `json:"supervisor_category,omitempty"`
+	// VoiceLegs is the C1 roster voice_legs key (voice-agent-visibility):
+	// the voice.employee_leg bindings for this row, in config order.
+	// Empty for agents without voice legs — the panel then renders no
+	// voice column at all (contract C2, R5). Decoded via the local twin
+	// struct below so the panel keeps its no-internal/rpc-import style.
+	VoiceLegs []agentVoiceLeg `json:"voice_legs,omitempty"`
+}
+
+// agentVoiceLeg mirrors the C1 RosterVoiceLeg wire shape (json tags only;
+// same twin pattern AgentSummary uses for the roster).
+type agentVoiceLeg struct {
+	Leg      string `json:"leg"`
+	TTSVoice string `json:"tts_voice,omitempty"`
+	Haru     *bool  `json:"haru,omitempty"`
 }
 
 // AgentDetail is the drill-in payload. Combines the employee definition
@@ -692,6 +711,18 @@ func (p *AgentsPanel) resizeColumns() {
 		{Title: "type"},
 		{Title: "active"},
 	}
+	if p.showVoice() {
+		// voice (contract C2) inserts BETWEEN "type" and "active" — not
+		// appended like exec. The min is the length of the shortest full
+		// frozen token ("vc_nicodemus", 12) + one: below that the
+		// bubbles MaxWidth ellipsis eats into the voice-id prefix the
+		// surfaces/parity tests assert on. Weight 8 matches the type/
+		// active siblings so FitWidthsMin keeps it >= 1 at the narrowest
+		// permitted panel (same M12 reasoning as the exec column).
+		mins = insertInt(mins, 13, 8)
+		weights = insertInt(weights, 8, 8)
+		cols = insertColumn(cols, table.Column{Title: "voice"}, 8)
+	}
 	if p.showExec() {
 		// exec carries weight 8, not its visual 5: at the narrowest permitted
 		// panel (width 30 -> budget 12) FitWidthsMin's floors do not fit and it
@@ -755,6 +786,71 @@ func (p *AgentsPanel) showExec() bool {
 		}
 	}
 	return false
+}
+
+// showVoice reports whether the agents list should carry the voice column:
+// true when ANY cached agent carries at least one voice leg (C1
+// voice_legs). Rows with an empty or absent voice_legs list never flip it,
+// so a voice-less fleet keeps the legacy column set byte-identical (R5).
+func (p *AgentsPanel) showVoice() bool {
+	for _, a := range p.agents {
+		if len(a.VoiceLegs) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// voiceLegToken renders one leg's frozen C2 cell token:
+// "<tts_voice>·<leg>" (U+00B7 middle dot) when tts_voice is set, bare
+// "<leg>" otherwise; haru == *true appends "+haru" with no space.
+func voiceLegToken(leg agentVoiceLeg) string {
+	token := leg.Leg
+	if leg.TTSVoice != "" {
+		token = leg.TTSVoice + "·" + leg.Leg
+	}
+	if leg.Haru != nil && *leg.Haru {
+		token += "+haru"
+	}
+	return token
+}
+
+// voiceCellText renders the voice column cell: every leg's token joined
+// with ", " in config order (frozen C2).
+func voiceCellText(legs []agentVoiceLeg) string {
+	tokens := make([]string, len(legs))
+	for i, leg := range legs {
+		tokens[i] = voiceLegToken(leg)
+	}
+	return strings.Join(tokens, ", ")
+}
+
+// voiceDetailLine renders the detail-view line "voice: <tokens>" fully
+// joined (no width truncation in detail). Returns "" when the agent has no
+// legs so the detail view renders no line at all — executorDetailLine
+// precedent.
+func voiceDetailLine(legs []agentVoiceLeg) string {
+	if len(legs) == 0 {
+		return ""
+	}
+	return "voice: " + voiceCellText(legs)
+}
+
+// insertInt returns s with v inserted at index i (append when i >= len).
+func insertInt(s []int, v, i int) []int {
+	s = append(s, 0)
+	copy(s[i+1:], s[i:])
+	s[i] = v
+	return s
+}
+
+// insertColumn returns cols with c inserted at index i (append when
+// i >= len).
+func insertColumn(cols []table.Column, c table.Column, i int) []table.Column {
+	cols = append(cols, table.Column{})
+	copy(cols[i+1:], cols[i:])
+	cols[i] = c
+	return cols
 }
 
 // resizeGoalColumns fits the goals table to the current width through the
@@ -1526,14 +1622,17 @@ func (p *AgentsPanel) handleDetailKey(msg tea.KeyPressMsg) tea.Cmd {
 
 // updateAgentsTable rebuilds the table rows from the cached agents slice.
 func (p *AgentsPanel) updateAgentsTable() {
-	// The exec column rides the rows: a fetched fleet that gained (or lost)
-	// an acp-backed agent changes the column shape, so refit the columns
-	// before emitting rows. SetColumns clears the rows (the resizeColumns
-	// contract), and rows are rebuilt immediately below, so the clear is
-	// invisible; only refit when the shape actually changes to keep the
-	// steady-state refresh cheap.
-	if want := p.showExec(); want != p.execColumn {
-		p.execColumn = want
+	// The exec and voice columns ride the rows: a fetched fleet that gained
+	// (or lost) an acp-backed agent or a voice-bound employee changes the
+	// column shape, so refit the columns before emitting rows. SetColumns
+	// clears the rows (the resizeColumns contract), and rows are rebuilt
+	// immediately below, so the clear is invisible; only refit when either
+	// shape actually changes to keep the steady-state refresh cheap.
+	wantExec := p.showExec()
+	wantVoice := p.showVoice()
+	if wantExec != p.execColumn || wantVoice != p.voiceColumn {
+		p.execColumn = wantExec
+		p.voiceColumn = wantVoice
 		p.resizeColumns()
 		if p.width < 30 {
 			return
@@ -1557,8 +1656,17 @@ func (p *AgentsPanel) updateAgentsTable() {
 			fmt.Sprintf("%d", a.FindingsCount),
 			formatTimeAgoTime(a.LastInvocation),
 			truncate(a.Type, 10),
-			fmt.Sprintf("%d", a.ActiveCount),
 		}
+		// voice cell rides the header insert: between "type" and "active"
+		// (frozen C2 order), truncate helper for width. Truncate on RUNE
+		// boundaries: the token contains the 2-byte U+00B7 middle dot and
+		// bubbles/table's MaxWidth cut is byte-based — a mid-rune slice
+		// renders U+FFFD and breaks the contiguous "vc_nicodemus" prefix
+		// the gate pins in the view.
+		if p.voiceColumn {
+			row = append(row, truncate(voiceCellText(a.VoiceLegs), 32))
+		}
+		row = append(row, fmt.Sprintf("%d", a.ActiveCount))
 		if p.execColumn {
 			row = append(row, executorListMarker(a.ExecutorAgent))
 		}
@@ -1873,6 +1981,14 @@ func (p *AgentsPanel) renderDetail() string {
 	if line := executorDetailLine(d.Agent.ExecutorAgent); line != "" {
 		b.WriteString(labelStyle.Render("executor:"))
 		b.WriteString(valueStyle.Render(strings.TrimPrefix(line, "executor: ")))
+		b.WriteString("\n")
+	}
+	// Voice legs (voice-agent-visibility C2): "voice: <tokens>" fully
+	// joined, no width truncation in detail. Rendered as one string —
+	// the padded labelStyle would break the contiguous token join the
+	// gate pins. No line at all when the agent has no legs.
+	if line := voiceDetailLine(d.Agent.VoiceLegs); line != "" {
+		b.WriteString(valueStyle.Render(line))
 		b.WriteString("\n")
 	}
 	b.WriteString(labelStyle.Render("status:"))
