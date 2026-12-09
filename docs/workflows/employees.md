@@ -153,7 +153,12 @@ not the local LLM executor — "bob the autonomous employee"
 - `executor_agent` rides the agents.roster wire (additive M11 keys,
   bughunt 2026-11-19) alongside `drift_score`, `findings_count` and
   `last_invocation`; both the TUI agents panel and the Flutter GUI render
-  them. GUI as-built: the tile's acp badge and the goals-pane
+  them. Additive `voice_legs` (plan voice-agent-visibility C1): employee
+  rows only, a zero-omitted list of `{leg, tts_voice, haru?}` mirroring
+  the employee's `voice.employee_leg` config rows in config order (ghost
+  rows for unhired employees are dropped); the TUI voice column, the GUI
+  mic badge, and the menubar voice marker all render from it. GUI
+  as-built: the tile's acp badge and the goals-pane
   `executor: <id> (acp)` line read the roster row's `executor_agent`
   (Agent.executorAgent; the legacy 404-fallback still enriches from the
   employee list), and roster tiles carry a
