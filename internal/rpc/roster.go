@@ -62,6 +62,25 @@ type RosterEntry struct {
 	DriftScore     float64   `json:"drift_score,omitempty"`
 	FindingsCount  int       `json:"findings_count,omitempty"`
 	LastInvocation time.Time `json:"last_invocation,omitzero"`
+	// Additive voice key (plan tree voice-agent-visibility, leaf 01, C1):
+	// the employee's [voice].employee_leg routing rows, in config order.
+	// Employee rows only — agent/bot sources never populate it. omitempty
+	// so nil AND empty slices are wire-absent, keeping every voice-less row
+	// byte-identical to the pre-C1 shape (R5, pinned by
+	// TestRosterEntry_VoiceOmittedWhenEmpty).
+	VoiceLegs []RosterVoiceLeg `json:"voice_legs,omitempty"`
+}
+
+// RosterVoiceLeg is one wire-visible voice routing row (plan tree
+// voice-agent-visibility C1). Mirrors the routing keys of
+// config.EmployeeLegConfig that the UI surfaces (leg + tts_voice + the
+// haru tri-state); Haru is a pointer so nil = "inherit voice.haru.enabled"
+// stays distinguishable from an explicit false on the wire (nil is
+// omitted, the FreshSession/Haru pointer precedent in schema.go).
+type RosterVoiceLeg struct {
+	Leg      string `json:"leg"`
+	TTSVoice string `json:"tts_voice,omitempty"`
+	Haru     *bool  `json:"haru,omitempty"`
 }
 
 // RosterDeps holds the three injected source funcs. Every field is optional:
