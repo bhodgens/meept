@@ -865,6 +865,13 @@ func (s *Server) handleSessionList(w http.ResponseWriter, r *http.Request) {
 
 	opts := parseSessionListQuery(r)
 
+	// Unknown origin values are rejected (bughunt 2026-12-08 D F1): 400
+	// naming the valid set, never a silent zero-row listing.
+	if opts.OriginError != nil {
+		s.writeError(w, http.StatusBadRequest, opts.OriginError.Error())
+		return
+	}
+
 	// Multi-user: scope the listing to the caller's identity. Legacy mode
 	// passes a nil viewer = unfiltered (byte-identical behavior).
 	// OriginAny (from ?origin=a,b) ANDs with the other scoping; absent =
@@ -4164,6 +4171,9 @@ type sessionFilterOptions struct {
 	// OriginAny is the origin allow-list from ?origin=a,b (session-
 	// origin-views C2). nil/empty = ALL rows (legacy behavior).
 	OriginAny []string
+	// OriginError carries the validation failure for unknown origin
+	// values (bughunt 2026-12-08 D F1); the handler renders it as a 400.
+	OriginError error
 }
 
 // parseSessionListQuery parses query parameters for session list filtering.
@@ -4176,12 +4186,14 @@ func parseSessionListQuery(r *http.Request) sessionFilterOptions {
 	}
 
 	// Optional origin allow-list: ?origin=tui,cli (absent = ALL). Blank
-	// entries are dropped; an all-blank value behaves as absent.
+	// entries are dropped; an all-blank value behaves as absent. Unknown
+	// origin values are REJECTED via opts.OriginError (bughunt 2026-12-08
+	// D F1): a typo filtering to zero rows is not a valid query. The
+	// handler turns OriginError into a 400 naming the valid values.
 	if o := r.URL.Query().Get("origin"); o != "" {
-		for _, part := range strings.Split(o, ",") {
-			if v := strings.TrimSpace(part); v != "" {
-				opts.OriginAny = append(opts.OriginAny, v)
-			}
+		opts.OriginAny = session.SplitOriginQuery(o)
+		if err := session.ValidateOrigins(opts.OriginAny); err != nil {
+			opts.OriginError = err
 		}
 	}
 

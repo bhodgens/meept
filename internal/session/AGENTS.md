@@ -90,7 +90,11 @@ outside the set plus `""`.
   (`session.list` `origin_any` param) and HTTP (`?origin=` +
   `OriginAny` in `parseSessionListQuery`) feed it; the service's
   `filterByOrigin` applies the identical allow-set semantics when
-  viewer scoping already narrowed the rows in-process.
+  viewer scoping already narrowed the rows in-process. Unknown origin
+  values are REJECTED at every accepting surface (CLI `--origin`
+  usage error, HTTP 400, RPC error result — `session.ValidateOrigins`
+  in `origin.go`), never silently narrowed to zero rows; the empty
+  string remains the legacy bucket.
 - FORKS INHERIT THE SOURCE ORIGIN (both stores, wave 2026-12-08): SQLite
   `ForkSession` inserts the fork with `Origin: source.Origin`
   (`store_sqlite.go`, "fork inherits origin") and MemoryStore's fork

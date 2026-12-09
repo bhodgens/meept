@@ -66,14 +66,15 @@ func editGuardFailResult(site string, path string, backupPath string, err error)
 	}
 }
 
-// mustReadIfExists reads path's bytes, returning nil when the file cannot
-// be read (including not-exists). Used by the delete site: the stat check
-// above already proved existence, so a read failure here means the backup
-// will be empty rather than the delete aborting.
-func mustReadIfExists(path string) []byte {
+// readPreImageForDelete reads the bytes that BOTH the editguard backup
+// and the delete decision consume, so a vanishing/unreadable target
+// aborts the delete instead of storing empty bytes as the pre-image
+// (replaces mustReadIfExists, bughunt 2026-12-08 Finding 6). A var seam
+// so tests can inject a concurrent vanish deterministically.
+var readPreImageForDelete = func(path string) ([]byte, error) {
 	data, err := os.ReadFile(path) //nolint:gosec // path is resolvePath()d by every caller
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("file_delete: pre-delete read failed (not deleting; delete aborted): %w", err)
 	}
-	return data
+	return data, nil
 }

@@ -8,9 +8,16 @@ dependencies); wiring helpers live in
 ## What the guard does
 
 - `Guard.Snapshot(path, pre)` writes the file's PRE-IMAGE bytes to
-  `<backup-dir>/<basename>.<20-digit-unixnano>.bak` (dir created 0o700,
-  file 0o600) and prunes to the 20 newest backups **per basename** (not
-  globally). Returns the backup path.
+  `<backup-dir>/<basename>.<pathhash16>.<20-digit-unixnano>.bak`, where
+  `pathhash16` is the first 16 hex chars of the SHA-256 of the FULL
+  logical path (dir created 0o700, file 0o600). The prune pool is keyed
+  on that full-path derivation — the 20 newest backups **per path**
+  survive (not per basename, and not globally), so two same-named files
+  in different directories hold DISTINCT backup sets and neither's
+  snapshots evict the other's. Total pool size is bounded at 20 ×
+  (distinct paths ever snapshotted). Returns the backup path. A failed
+  prune is reported at WARN (with the dropped count and the path) and
+  never fails the snapshot itself.
 - `Guard.Verify(path, want)` re-reads the file after the write and
   SHA256-compares it against the intended bytes; on mismatch the error
   names the path plus expected/actual short hashes (prefixed
@@ -39,7 +46,7 @@ Every destructive tool write wraps the same pair:
 | 2 | `file_edit` stale-anchor recovery write | same file |
 | 3 | `file_edit` session-chain recovery write | same file |
 | 4 | `file_write` overwrite path | `internal/tools/builtin/filesystem.go` (new-file and append writes take NO snapshot — there is no pre-image to lose) |
-| 5 | `file_delete` | same file (snapshot only; no verify after an unlink — the backup IS the remaining copy) |
+| 5 | `file_delete` | same file (snapshot only; no verify after an unlink — the backup IS the remaining copy). The pre-image read and the delete decision share ONE read: a target that vanishes or becomes unreadable before the pre-image read ABORTS the delete (error, no backup) instead of storing empty bytes |
 | 6 | `resolve` AcceptChange apply | `internal/tools/builtin/resolve.go` |
 
 ## Fail-open snapshot semantics
@@ -59,7 +66,8 @@ shared helper) — there is no background or post-hoc verification pass.
 ## Tests
 
 Unit: `internal/tools/guard/guard_test.go` (snapshot shape/uniqueness,
-verify match/mismatch/unreadable, prune-to-20-per-basename,
+verify match/mismatch/unreadable, prune-to-20-per-path,
+same-basename-distinct-dirs distinctness, prune-failure WARN capture,
 `BackupsFor` ordering, nil-receiver no-ops, invalid backup dir).
 Integration: `internal/tools/builtin/editguard_integration_test.go`
 (one test per wired site, marker-line assertions, and the

@@ -200,6 +200,127 @@ func TestAMED1_SecondVerdictLoggedNotDropped(t *testing.T) {
 		"the INFO line must carry the outcome kind")
 }
 
+// TestAMED1_DuplicateDeliveryLogsDebugNotInfo pins finding 5 (2026-12-08
+// regression-meds audit): a BENIGN duplicate task-end delivery on a
+// claimed turn — the same task.completed re-published after the turn
+// already got its terminal — must stay silent at Debug with a duplicate
+// marker. Only a NOVEL verdict (a mapped user sentence that differs from
+// the raw payload — the MED-1 shape, pinned above) logs at INFO.
+//
+// RED-PROOF (flip the levels — Debug for novel, Info for duplicates):
+// this pin fails at the "duplicate delivery must NOT log at INFO"
+// assertion (an Info record appears), and the INFO pin above fails at
+// "suppressed late verdict must log at INFO" — both halves are
+// non-vacuous. Mapping behavior is untouched either way: no second
+// turn.terminal is asserted as in the pin above.
+func TestAMED1_DuplicateDeliveryLogsDebugNotInfo(t *testing.T) {
+	reg, err := task.NewRegistry(filepath.Join(t.TempDir(), "tasks.db"), bus.New(nil, slogDiscardLogger()), slogDiscardLogger())
+	if err != nil {
+		t.Fatalf("task registry: %v", err)
+	}
+	t.Cleanup(func() { _ = reg.Close() })
+
+	capture := &levelCaptureHandler{}
+	h := NewChatHandler(nil, nil, bus.New(nil, slogDiscardLogger()), slog.New(capture))
+	h.SetTurnRegistry(NewTurnRegistry())
+	h.SetTaskStore(reg.Store())
+
+	const turnID = "turn-amed1-duplicate-delivery"
+	const taskID = "task-amed1-duplicate-delivery"
+	h.turnRegistry.Register(turnID, "conv-amed1-dup")
+
+	tk := task.NewTask("approved quick plan", "do the planned work")
+	tk.ID = taskID
+	tk.TurnID = turnID
+	if err := reg.Store().Create(tk); err != nil {
+		t.Fatalf("create task: %v", err)
+	}
+
+	sub := h.bus.Subscribe("test-amed1-dup", "turn.terminal")
+	defer h.bus.Unsubscribe(sub)
+
+	// First delivery: the real completed relay claims the turn id.
+	payload, _ := json.Marshal(map[string]any{
+		"task_id":         taskID,
+		"name":            "approved quick plan",
+		"completed_jobs":  1,
+		"total_jobs":      1,
+		"linked_sessions": []string{},
+		"result":          "the planned work is done",
+		"status":          "completed",
+	})
+	h.handleTaskCompleted(&models.BusMessage{
+		ID: "tc-amed1-dup-first", Type: models.MessageTypeEvent, Source: "test",
+		Timestamp: time.Now().UTC(), Payload: payload,
+	})
+	first := waitTurnTerminal(t, sub)
+	require.Equal(t, turnID, first.TurnID)
+	require.Equal(t, "completed", first.Status)
+
+	// Second delivery: the SAME benign re-published task.completed on the
+	// claimed turn id (the supported duplicate shape from the branch's own
+	// comment). No second terminal, and the refusal must log at Debug —
+	// never at Info.
+	h.handleTaskCompleted(&models.BusMessage{
+		ID: "tc-amed1-dup-second", Type: models.MessageTypeEvent, Source: "test",
+		Timestamp: time.Now().UTC(), Payload: payload,
+	})
+	assertNoSecondTurnTerminal(t, sub)
+
+	recs := capture.suppressedRecords()
+	require.Len(t, recs, 1, "exactly one suppressed-relay record expected")
+	rec := recs[0]
+	require.NotEqual(t, slog.LevelInfo, rec.Level,
+		"duplicate delivery must NOT log at INFO (benign idempotent re-map)")
+	require.Equal(t, slog.LevelDebug, rec.Level,
+		"duplicate delivery must log at Debug (got %v)", rec.Level)
+	require.Equal(t, "duplicate", captureAttrs(t, rec, "delivery"),
+		"the Debug line must carry the duplicate marker")
+	require.Equal(t, turnID, captureAttrs(t, rec, "turn_id"))
+}
+
+// TestAMED1_NovelSuppressedVerdictStillLogsInfo pins the non-vacuous half
+// of finding 5 at the HANDLER seam (the pin above already covers the
+// typed-quota shape end-to-end through handleTaskFailed): a direct call to
+// publishTaskTerminalRelay with a NOVEL unmapped payload — the machine
+// verdict text still transforms under relayUserFacingIfTyped — must keep
+// logging at INFO with delivery=novel. Flipping the levels (Debug for
+// novel) fails this assertion.
+func TestAMED1_NovelSuppressedVerdictStillLogsInfo(t *testing.T) {
+	capture := &levelCaptureHandler{}
+	h := NewChatHandler(nil, nil, bus.New(nil, slogDiscardLogger()), slog.New(capture))
+	h.SetTurnRegistry(NewTurnRegistry())
+
+	const turnID = "turn-amed1-novel-suppressed"
+	const taskID = "task-amed1-novel"
+	// The relay re-derives the turn id from the task→turn edge: attach it
+	// so the second delivery actually collides with a CLAIMED id (a
+	// detached task would mint a fresh id and claim successfully — no
+	// suppression, no record).
+	h.turnRegistry.Register(turnID, "conv-amed1-novel")
+	h.turnRegistry.AttachTask(turnID, taskID)
+
+	// Claim the turn directly, then re-deliver with a raw machine verdict
+	// that relayUserFacingIfTyped still maps (novel shape).
+	if _, claimed := h.claimTurnTerminalRelay(turnID); !claimed {
+		t.Fatalf("first claim must succeed")
+	}
+	resetAt := time.Now().UTC().Add(2 * time.Hour).Format(time.RFC3339)
+	machineVerdict := "quota limit exceeded: provider=p1 model=m1 code=usage_limit_reached resets_at=" + resetAt
+	h.publishTaskTerminalRelay(taskID, []string{}, "task_failed_relay", "failed", "reply", machineVerdict, "")
+
+	recs := capture.suppressedRecords()
+	require.Len(t, recs, 1, "exactly one suppressed-relay record expected")
+	rec := recs[0]
+	require.Equal(t, slog.LevelInfo, rec.Level,
+		"novel suppressed verdict must still log at INFO (got %v)", rec.Level)
+	require.Equal(t, "novel", captureAttrs(t, rec, "delivery"))
+	sentence := captureAttrs(t, rec, "user_sentence")
+	require.Contains(t, sentence, "quota limit reached",
+		"the novel verdict must render as the typed quota sentence")
+	require.NotContains(t, sentence, "resets_at=")
+}
+
 // ---------------------------------------------------------------------------
 // A-MED-2: masked-carry window edge
 // ---------------------------------------------------------------------------

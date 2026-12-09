@@ -410,6 +410,53 @@ func TestEditGuardFileDelete(t *testing.T) {
 	}
 }
 
+// TestEditGuardFileDeleteVanishedBetweenStatAndRead pins the race fix
+// (bughunt 2026-12-08 Finding 6): when the file vanishes between the
+// pre-delete stat and the pre-image read, the delete must ABORT with an
+// error — no empty-bytes backup may be stored and the tool must not
+// report a successful delete. Previously mustReadIfExists returned nil
+// on the read error and the delete proceeded with a zero-byte .bak as
+// "the only remaining copy".
+//
+// Drive mechanism: the readPreImageForDelete seam removes the file
+// immediately before the real read — a deterministic simulation of the
+// concurrent vanish, no goroutine timing.
+func TestEditGuardFileDeleteVanishedBetweenStatAndRead(t *testing.T) {
+	guardDir := editGuardInit(t)
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "vanishing.txt")
+	if err := os.WriteFile(path, []byte("still here"), 0o644); err != nil { //nolint:gosec // test temp dir
+		t.Fatal(err)
+	}
+
+	prev := readPreImageForDelete
+	readPreImageForDelete = func(p string) ([]byte, error) {
+		// Concurrent vanish: drop the file just before the read runs.
+		if err := os.Remove(p); err != nil {
+			t.Errorf("vanish hook: %v", err)
+		}
+		return prev(p)
+	}
+	t.Cleanup(func() { readPreImageForDelete = prev })
+
+	tool := NewDeleteFileTool(nil)
+	_, err := tool.Execute(context.Background(), map[string]any{
+		"path": path,
+	})
+	if err == nil {
+		t.Fatal("delete with vanished pre-image must abort with an error, got nil")
+	}
+	if !strings.Contains(err.Error(), "pre-delete read failed") {
+		t.Errorf("abort error %v does not name the pre-delete read failure", err)
+	}
+
+	// No backup was stored — in particular no EMPTY backup.
+	if backups := editGuardBackups(t, guardDir); len(backups) != 0 {
+		t.Errorf("aborted delete stored %v backups, want none", backups)
+	}
+}
+
 // --- Site 7: resolve AcceptChange (C2 row 6: snapshot Original before
 // os.WriteFile, verify Modified after) ---
 

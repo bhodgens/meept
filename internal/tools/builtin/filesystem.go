@@ -871,8 +871,26 @@ func (t *DeleteFileTool) Execute(ctx context.Context, args map[string]any) (any,
 	}
 
 	// EditGuard (C2 row 5): snapshot the file's bytes before unlinking —
-	// the backup becomes the only remaining copy. No verify after a delete.
-	backupPath := editGuardSnapshot("file_delete", resolved, mustReadIfExists(resolved))
+	// the backup becomes the only remaining copy. No verify after a
+	// delete.
+	//
+	// Race note (bughunt 2026-12-08 Finding 6): the pre-image read and
+	// the delete decision come from ONE read. Previously the backup fed
+	// on mustReadIfExists, which returned nil on ANY read error, so a
+	// file that vanished or became unreadable between the stat above and
+	// this read was deleted with a zero-byte .bak as "the only remaining
+	// copy". Now a failed pre-image read ABORTS the delete: either the
+	// same bytes that are backed up are the bytes whose absence the
+	// Remove confirms, or the tool errors out with the file still
+	// intact. The stat→read window can still observe a concurrent
+	// REWRITE (the read is a consistent snapshot of whatever bytes are
+	// current at read time), but it can no longer observe a VANISHED
+	// file as an empty backup.
+	preImage, err := readPreImageForDelete(resolved)
+	if err != nil {
+		return nil, err
+	}
+	backupPath := editGuardSnapshot("file_delete", resolved, preImage)
 
 	if err := os.Remove(resolved); err != nil {
 		return nil, fmt.Errorf("failed to delete file: %w", err)

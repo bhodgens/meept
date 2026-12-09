@@ -18,9 +18,18 @@ import (
 	"time"
 )
 
-// maxBackups is the per-basename retention cap (R3): the 20 newest
-// backups survive; older ones are pruned.
+// maxBackups is the per-path retention cap (R3): the 20 newest backups
+// for a given logical file path survive; older ones are pruned. The
+// bound is PER PATH (full logical path, not basename — see backupKey),
+// so total pool size is bounded at 20 × (number of distinct paths ever
+// snapshotted).
 const maxBackups = 20
+
+// maxBaseLen caps the basename component of a backup key so the derived
+// file name always fits a 255-byte name field even for long basenames
+// (64 + 1 + 64 + 1 + 20 + 4 = 154 bytes). Uniqueness is carried by the
+// hash suffix, not the basename.
+const maxBaseLen = 64
 
 // Guard stores pre-image backups under a single state dir. Create one
 // with InitGuard (which installs it as Default) or by hand in tests.
@@ -40,16 +49,17 @@ func InitGuard(dir string) {
 }
 
 // Snapshot writes the pre-image bytes to
-// <dir>/<basename>.<20-digit-unixnano>.bak, creating dir if needed, and
-// prunes to the 20 newest backups for that basename. It returns the
-// backup path. A nil receiver is a no-op returning ("", nil). On error
-// it returns ("", err); the backup is not created.
+// <dir>/<basename>.<sha256(full-path)>.<20-digit-unixnano>.bak, creating
+// dir if needed, and prunes to the 20 newest backups for that same full
+// path (per-path bound; see backupKey). It returns the backup path. A
+// nil receiver is a no-op returning ("", nil). On error it returns
+// ("", err); the backup is not created.
 func (g *Guard) Snapshot(path string, pre []byte) (string, error) {
 	if g == nil {
 		return "", nil
 	}
-	base := sanitizeBase(path)
-	name := fmt.Sprintf("%s.%020d.bak", base, time.Now().UnixNano()) //nolint:predictableids // genuine filename timestamp, not an identifier; uniqueness asserted by gate tests
+	key := backupKey(path)
+	name := fmt.Sprintf("%s.%020d.bak", key, time.Now().UnixNano()) //nolint:predictableids // genuine filename timestamp, not an identifier; uniqueness asserted by gate tests
 
 	if err := os.MkdirAll(g.dir, 0o700); err != nil {
 		return "", fmt.Errorf("editguard: create backup dir %s: %w", g.dir, err)
@@ -59,9 +69,11 @@ func (g *Guard) Snapshot(path string, pre []byte) (string, error) {
 		return "", fmt.Errorf("editguard: write backup %s: %w", bakPath, err)
 	}
 	// Prune is best-effort: a failed prune must not fail the snapshot
-	// itself (the safety copy is already on disk).
-	if err := g.pruneLocked(base); err != nil {
-		slog.Debug("editguard: backup prune failed", "basename", base, "error", err)
+	// itself (the safety copy is already on disk). A lapsed prune leaves
+	// the pool growing unbounded, so the failure is operator-visible
+	// (Warn, not Debug) and carries the dropped count and the path family.
+	if dropped, err := g.pruneLocked(key); err != nil {
+		slog.Warn("editguard: backup prune failed", "path", path, "dropped", dropped, "error", err)
 	}
 	return bakPath, nil
 }
@@ -87,14 +99,15 @@ func (g *Guard) Verify(path string, want []byte) error {
 	return nil
 }
 
-// BackupsFor lists backup paths for path's basename, newest first. A
-// nil receiver returns (nil, nil). An unknown basename returns an
-// empty slice.
+// BackupsFor lists backup paths for path's full logical path, newest
+// first. A nil receiver returns (nil, nil). A path that was never
+// snapshotted returns an empty slice. Same-named files in different
+// directories hold DISTINCT backup sets.
 func (g *Guard) BackupsFor(path string) ([]string, error) {
 	if g == nil {
 		return nil, nil
 	}
-	base := sanitizeBase(path)
+	key := backupKey(path)
 	entries, err := os.ReadDir(g.dir)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -103,7 +116,7 @@ func (g *Guard) BackupsFor(path string) ([]string, error) {
 		return nil, fmt.Errorf("editguard: list backups in %s: %w", g.dir, err)
 	}
 	var out []string
-	prefix := base + "."
+	prefix := key + "."
 	for _, e := range entries {
 		name := e.Name()
 		if e.IsDir() || !strings.HasPrefix(name, prefix) || !strings.HasSuffix(name, ".bak") {
@@ -128,28 +141,74 @@ func DefaultVerify(path string, want []byte) error {
 	return Default.Verify(path, want)
 }
 
-// pruneLocked keeps only the maxBackups newest backups for base.
-func (g *Guard) pruneLocked(base string) error {
-	backups, err := g.BackupsFor(base)
+// BackupsForKey is BackupsFor for an already-derived backup key (no
+// re-hashing). Used by pruneLocked.
+func (g *Guard) BackupsForKey(key string) ([]string, error) {
+	if g == nil {
+		return nil, nil
+	}
+	entries, err := os.ReadDir(g.dir)
 	if err != nil {
-		return err
-	}
-	if len(backups) <= maxBackups {
-		return nil
-	}
-	for _, old := range backups[maxBackups:] {
-		if err := os.Remove(old); err != nil && !os.IsNotExist(err) {
-			return err
+		if os.IsNotExist(err) {
+			return nil, nil
 		}
+		return nil, fmt.Errorf("editguard: list backups in %s: %w", g.dir, err)
 	}
-	return nil
+	var out []string
+	prefix := key + "."
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || !strings.HasPrefix(name, prefix) || !strings.HasSuffix(name, ".bak") {
+			continue
+		}
+		out = append(out, filepath.Join(g.dir, name))
+	}
+	// Fixed-width zero-padded timestamps: lexical descending == numeric
+	// descending == newest first.
+	sort.Sort(sort.Reverse(sort.StringSlice(out)))
+	return out, nil
 }
 
-// sanitizeBase reduces a logical path to its bare filename so backup
-// names never carry directory components (no path traversal into the
-// state dir).
-func sanitizeBase(path string) string {
-	return filepath.Base(path)
+// pruneRemove is the removal seam used by pruneLocked; a variable so
+// tests can inject removal failures deterministically.
+var pruneRemove = os.Remove
+
+// pruneLocked keeps only the maxBackups newest backups for key. It
+// returns how many backups were dropped (0 when the pool is within the
+// cap) alongside the error, so a failed prune can still report the
+// surplus it would have removed.
+func (g *Guard) pruneLocked(key string) (int, error) {
+	backups, err := g.BackupsForKey(key)
+	if err != nil {
+		return 0, err
+	}
+	if len(backups) <= maxBackups {
+		return 0, nil
+	}
+	dropped := 0
+	for _, old := range backups[maxBackups:] {
+		if err := pruneRemove(old); err != nil && !os.IsNotExist(err) {
+			return dropped, err
+		}
+		dropped++
+	}
+	return dropped, nil
+}
+
+// backupKey derives the deterministic, collision-free backup-pool key
+// from a logical path: the file's basename (truncated to maxBaseLen,
+// kept for human readability) plus "." plus the first 16 hex chars of
+// the SHA-256 of the FULL path. Two same-named files in different
+// directories hash to different keys; every directory component of the
+// path is encoded through the hash, so no path traversal or filesystem
+// metacharacter can reach the state dir.
+func backupKey(path string) string {
+	base := filepath.Base(path)
+	if len(base) > maxBaseLen {
+		base = base[:maxBaseLen]
+	}
+	full := sha256.Sum256([]byte(path))
+	return base + "." + hex.EncodeToString(full[:])[:16]
 }
 
 // shortHash renders a SHA256 sum as its first 12 hex chars.

@@ -1,6 +1,7 @@
 package guard
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -8,9 +9,12 @@ import (
 	"testing"
 )
 
-// bakNameRe matches the frozen C1 backup layout:
-// <basename>.<zero-padded-20-digit-unixnano>.bak
-var bakNameRe = regexp.MustCompile(`^(.+)\.(\d{20})\.bak$`)
+// bakNameRe matches the backup layout:
+// <basename>.<pathhash16>.<zero-padded-20-digit-unixnano>.bak
+// The pathhash16 is the first 16 hex chars of SHA-256 of the FULL logical
+// path (backupKey), which keeps same-named files in different directories
+// in distinct prune pools.
+var bakNameRe = regexp.MustCompile(`^(.+)\.([0-9a-f]{16})\.(\d{20})\.bak$`)
 
 // initGuard wires InitGuard to a fresh temp state dir, saves the resulting
 // *Guard, and guarantees Default is restored to nil after the test so
@@ -78,11 +82,11 @@ func TestSnapshotCreatesBackupWithPreBytes(t *testing.T) {
 	// owned by InitGuard, not exposed).
 	guardDir := filepath.Dir(bakPath)
 
-	// Layout: <basename>.<20-digit-unixnano>.bak
+	// Layout: <basename>.<pathhash16>.<20-digit-unixnano>.bak
 	base := filepath.Base(bakPath)
 	m := bakNameRe.FindStringSubmatch(base)
 	if m == nil {
-		t.Fatalf("backup name %q does not match <basename>.<20-digit-unixnano>.bak", base)
+		t.Fatalf("backup name %q does not match <basename>.<pathhash16>.<20-digit-unixnano>.bak", base)
 	}
 	if m[1] != "hello.txt" {
 		t.Errorf("backup name keeps basename: got %q, want %q", m[1], "hello.txt")
@@ -180,12 +184,12 @@ func TestVerifyUnreadableFileErrors(t *testing.T) {
 	}
 }
 
-func TestSnapshotPrunesTo20NewestPerBasename(t *testing.T) {
+func TestSnapshotPrunesTo20NewestPerPath(t *testing.T) {
 	g := initTempGuard(t)
 	dir := t.TempDir()
 	target := filepath.Join(dir, "churn.txt")
 
-	// 25 snapshots against ONE basename: cap is 20 (R3), oldest pruned.
+	// 25 snapshots against ONE path: cap is 20 (R3), oldest pruned.
 	const total = 25
 	const keep = 20
 	firstPath := ""
@@ -220,13 +224,13 @@ func TestSnapshotPrunesTo20NewestPerBasename(t *testing.T) {
 	}
 }
 
-func TestPruneKeeps20PerBasenameNotGlobal(t *testing.T) {
+func TestPruneKeeps20PerPathNotGlobal(t *testing.T) {
 	g := initTempGuard(t)
 	dir := t.TempDir()
 	alpha := filepath.Join(dir, "alpha.txt")
 	beta := filepath.Join(dir, "beta.txt")
 
-	// Two basenames interleaved: prune is PER BASENAME (20 each), not 20
+	// Two paths interleaved: prune is PER PATH (20 each), not 20
 	// per guard dir.
 	for i := 0; i < 21; i++ {
 		mustSnapshot(t, g, alpha, []byte("a"))
@@ -248,7 +252,89 @@ func TestPruneKeeps20PerBasenameNotGlobal(t *testing.T) {
 		t.Errorf("beta.txt backups = %d, want 20", len(betaBackups))
 	}
 	if got := len(backupsInDir(t, filepath.Dir(alphaBackups[0]))); got != 40 {
-		t.Errorf("guard dir holds %d .bak files, want 40 (20 per basename)", got)
+		t.Errorf("guard dir holds %d .bak files, want 40 (20 per path)", got)
+	}
+}
+
+// TestSameBasenameDistinctDirsDistinctBackups pins the path-keyed pool
+// (bughunt 2026-12-08 Finding 7): two same-named files in different
+// directories must hold DISTINCT backup sets — neither pool may evict
+// the other's snapshots, and pruning must still bound each pool.
+//
+// RED-PROOF: revert backupKey to the bare basename (return
+// filepath.Base(path)) and this test FAILS — BackupsFor(a/main.go)
+// returns the interleaved b/main.go snapshots (30 entries, not 20),
+// and each pool's pruning evicts the other's backups.
+func TestSameBasenameDistinctDirsDistinctBackups(t *testing.T) {
+	g := initTempGuard(t)
+	root := t.TempDir()
+	dirA := filepath.Join(root, "a")
+	dirB := filepath.Join(root, "b")
+	for _, d := range []string{dirA, dirB} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pathA := filepath.Join(dirA, "main.go")
+	pathB := filepath.Join(dirB, "main.go")
+
+	// Interleave 20 snapshots each against the SAME basename.
+	for i := 0; i < 20; i++ {
+		mustSnapshot(t, g, pathA, []byte("A"+fmt.Sprint(i)))
+		mustSnapshot(t, g, pathB, []byte("B"+fmt.Sprint(i)))
+	}
+
+	backupsA, err := g.BackupsFor(pathA)
+	if err != nil {
+		t.Fatalf("BackupsFor(%s): %v", pathA, err)
+	}
+	backupsB, err := g.BackupsFor(pathB)
+	if err != nil {
+		t.Fatalf("BackupsFor(%s): %v", pathB, err)
+	}
+	if len(backupsA) != 20 {
+		t.Errorf("a/main.go backups = %d, want 20 (pool must not be conflated)", len(backupsA))
+	}
+	if len(backupsB) != 20 {
+		t.Errorf("b/main.go backups = %d, want 20 (pool must not be conflated)", len(backupsB))
+	}
+	// Distinct sets: no backup path may appear in both pools.
+	seen := make(map[string]bool, len(backupsA))
+	for _, p := range backupsA {
+		seen[p] = true
+	}
+	for _, p := range backupsB {
+		if seen[p] {
+			t.Errorf("backup %s appears in BOTH pools: same-named files in different dirs must hold distinct backups", p)
+		}
+	}
+	// A's newest backup holds A's pre-image, not B's.
+	got, readErr := os.ReadFile(backupsA[0])
+	if readErr != nil {
+		t.Fatalf("read newest A backup: %v", readErr)
+	}
+	if !strings.HasPrefix(string(got), "A") {
+		t.Errorf("newest a/main.go backup bytes = %q, want A-pool pre-image", got)
+	}
+
+	// Pruning still bounds the pool: push 5 more A snapshots and the
+	// A pool must stay at 20 while B's are untouched.
+	for i := 0; i < 5; i++ {
+		mustSnapshot(t, g, pathA, []byte("A-extra"))
+	}
+	backupsA2, err := g.BackupsFor(pathA)
+	if err != nil {
+		t.Fatalf("BackupsFor after extra snapshots: %v", err)
+	}
+	if len(backupsA2) != 20 {
+		t.Errorf("a/main.go backups after churn = %d, want 20 (prune still bounds per path)", len(backupsA2))
+	}
+	backupsB2, err := g.BackupsFor(pathB)
+	if err != nil {
+		t.Fatalf("BackupsFor(B) after A churn: %v", err)
+	}
+	if len(backupsB2) != 20 {
+		t.Errorf("b/main.go backups disturbed by A churn = %d, want 20", len(backupsB2))
 	}
 }
 
