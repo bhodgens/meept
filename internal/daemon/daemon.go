@@ -1741,9 +1741,16 @@ func New(cfg *Config) (daemon *Daemon, err error) {
 						usersFile = filepath.Join(homeDir2, ".meept", "users.json5")
 					}
 					if usersStore, uErr := auth.NewStore(usersFile); uErr != nil {
-						logger.Error("failed to open multi-user store; HTTP auth falls back to legacy keys",
+						// Hosted-portal finding (meept issue #242): a broken
+						// users store used to log-and-continue here, silently
+						// degrading to legacy single-key auth. With multiuser
+						// explicitly enabled, silent auth downgrade is a
+						// security posture change the operator never asked
+						// for — fail the daemon startup instead.
+						logger.Error("multi-user store failed to load; refusing to silently downgrade auth",
 							"users_file", usersFile,
 							"error", uErr)
+						return nil, fmt.Errorf("multiuser.enabled is set but the users store failed to load (%s): %w", usersFile, uErr)
 					} else if usersStore != nil {
 						httpCfg.AuthStore = usersStore
 						logger.Info(fmt.Sprintf("multi-user authentication enabled (%d users)", usersStore.UserCount()))

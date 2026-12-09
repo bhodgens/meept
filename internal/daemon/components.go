@@ -3430,14 +3430,18 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 		var usersStore *authpkg.Store
 		if multiuserEnabled {
 			store, sErr := authpkg.NewStore(usersFile)
+			// Hosted-portal finding (meept issue #242), same class as the
+			// daemon.go HTTP wiring: with multiuser explicitly enabled, a
+			// broken users store must not silently downgrade auth to
+			// legacy keys. Fail component construction.
 			if sErr != nil || store == nil {
-				logger.Error("multi-user enabled but users store failed to open; pooling disabled",
+				logger.Error("multi-user enabled but users store failed to open; refusing to silently downgrade auth",
 					"users_file", usersFile, "error", sErr)
-			} else {
-				usersStore = store
-				c.AuthUsersStore = store
-				logger.Info(fmt.Sprintf("multi-user authentication enabled (%d users)", store.UserCount()))
+				return nil, fmt.Errorf("multiuser.enabled is set but the users store failed to load (%s): %w", usersFile, sErr)
 			}
+			usersStore = store
+			c.AuthUsersStore = store
+			logger.Info(fmt.Sprintf("multi-user authentication enabled (%d users)", store.UserCount()))
 		}
 		usersSync := bkpkg.NewUsersSync(
 			bkpkg.UsersSyncConfig{
