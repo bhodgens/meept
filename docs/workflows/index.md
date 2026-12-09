@@ -42,3 +42,9 @@ Feature specifications describing how each Meept subsystem works, with configura
 |---------|-------------|
 | [Self-Improvement](self-improvement.md) | Automated issue detection and code fixing |
 | [Routing Decisions](routing-decisions.md) | Persistent log of every LLM model-resolution decision |
+
+## Operations
+
+| Feature | Description |
+|---------|-------------|
+| [Go-Live Levers](go-live-levers.md) | The behavior changes currently live on main, each with its observable consequence and the exact revert lever (symbol + file + commit) |
