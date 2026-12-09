@@ -251,6 +251,24 @@ The platform will log a **security warning** at startup if you're using the defa
 
 ---
 
+## Agents
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/api/v1/agents/roster` | Unified agents roster (registry agents + bots + employees) — the agents list the TUI, Flutter GUI, and menubar read |
+| GET | `/api/v1/agents/{id}` | Employee detail (constitution fields) — the menubar detail sheet merges these over its roster row |
+
+Roster row keys: the nine frozen keys `id`, `name`, `type`, `status`,
+`active_count`, `daily_cost_cents`, `role`, `description`, `enabled`, plus
+additive zero-omitted keys `executor_agent`, `drift_score`,
+`findings_count`, `last_invocation`, and `voice_legs`. `voice_legs`
+(voice-agent-visibility C1) rides employee rows only — a list of
+`{leg, tts_voice?, haru?}` routing rows in `voice.employee_leg` config
+order, absent entirely when the employee has no binding. Full wire and
+rendering semantics: `docs/workflows/employees.md`.
+
+---
+
 ## Config
 
 | Method | Path | Description |

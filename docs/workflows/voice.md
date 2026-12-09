@@ -73,6 +73,15 @@ and its "Local leg (C11)" section for the local keys:
 - `default_leg` - `phone` (default) or `local`.
 - `employee_leg` - per-employee `{employee, leg, tts_voice, tts_model}`
   defaults, so different employees default to different legs/voices.
+  These bindings are now visible on every agents surface (plan tree
+  voice-agent-visibility): the `agents.roster` / `GET /api/v1/agents/roster`
+  wire carries them as a `voice_legs` list of `{leg, tts_voice, haru?}` on
+  hired employee rows only (config order; rows for unhired employees are
+  inert), the TUI agents panel shows a conditional `voice` column, the
+  Flutter GUI shows a mic badge plus a roster-line voice segment, and the
+  menubar card shows a speaker symbol with the same `voice: <tts_voice>·<leg>`
+  token. Bound employees only — an unbound employee's row carries the key
+  not at all and no surface renders anything for it.
 - `local.enabled` - the local leg master switch (opt-in; default false).
 - `local.stt_provider` / `local.tts_provider` - local vendors; empty
   falls back to the global `voice.stt_provider` / `voice.tts_provider`.

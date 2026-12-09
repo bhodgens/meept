@@ -69,6 +69,75 @@ struct ConstraintsWire: Codable {
     }
 }
 
+// MARK: - Roster wire types
+//
+// plan/voice-agent-visibility leaf 04 (contract C4): the menubar agents LIST
+// moved from GET /api/v1/agents (employees only) to GET /api/v1/agents/roster
+// (unified population: registry agents + bots + employees), so it shows the
+// same rows as TUI/GUI and voice-bound employees finally appear here.
+// RosterWire mirrors the frozen C1 + M11 key set of rpc.RosterEntry
+// (internal/rpc/roster.go) plus the additive C1 voice_legs key. EVERY field
+// except id is optional — forward-compatible Codable, mirroring the
+// EmployeeWire pattern above: unknown or absent future keys never break the
+// decode.
+
+/// Wrapper for the `GET /api/v1/agents/roster` response: `{"agents": [...]}`.
+struct RosterListResponse: Codable {
+    let agents: [RosterWire]
+}
+
+/// Single unified-roster row. Field list is frozen by contract C4; snake_case
+/// keys get explicit CodingKeys so the decode is byte-exact vs the Go tags.
+struct RosterWire: Codable {
+    let id: String
+    let name: String?
+    let type: String?        // "agent" | "bot" | "employee"
+    let status: String?      // running | paused | error | stopped | quota_wait
+    let role: String?
+    let description: String?
+    let enabled: Bool?
+    let activeCount: Int?    // active_count
+    let dailyCostCents: Int? // daily_cost_cents
+    let driftScore: Double?  // drift_score
+    let findingsCount: Int?  // findings_count
+    let executorAgent: String? // executor_agent
+    let voiceLegs: [RosterVoiceLegWire]? // voice_legs (C1; employee rows only)
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, type, status, role, description, enabled
+        case activeCount = "active_count"
+        case dailyCostCents = "daily_cost_cents"
+        case driftScore = "drift_score"
+        case findingsCount = "findings_count"
+        case executorAgent = "executor_agent"
+        case voiceLegs = "voice_legs"
+    }
+}
+
+/// One voice binding on a roster row (C1 `RosterVoiceLeg`). All fields
+/// optional: `haru` is tri-state (nil = inherit), `tts_voice` may be absent.
+struct RosterVoiceLegWire: Codable {
+    let leg: String?
+    let ttsVoice: String?    // tts_voice
+    let haru: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case leg, haru
+        case ttsVoice = "tts_voice"
+    }
+}
+
+/// Frozen C2 token for one leg: `<tts_voice>·<leg>` (middle dot U+00B7) when
+/// tts_voice is non-empty, bare `<leg>` otherwise; `+haru` appended when
+/// haru == true. Shared format with the TUI voice column and GUI badge.
+func rosterVoiceLegToken(_ l: RosterVoiceLegWire) -> String {
+    let name = (l.leg?.isEmpty == false) ? l.leg! : "leg"
+    let voice = (l.ttsVoice?.isEmpty == false) ? l.ttsVoice! : "unknown voice"
+    var token = "\(voice)·\(name)"
+    if l.haru == true { token += "+haru" }
+    return token
+}
+
 // MARK: - Row model
 
 /// Flattened, Identifiable row model used by AgentsView. Built from
@@ -86,6 +155,12 @@ struct Employee: Codable, Identifiable {
     var purpose: String
     var escalatesTo: [String]
     var charter: String
+    /// Roster type discriminator ("agent" | "bot" | "employee"); "employee"
+    /// for rows built from the legacy EmployeeWire detail payload. C4, leaf 04.
+    var kind: String = "employee"
+    /// Voice bindings for this row (C1 `voice_legs`); empty for unbound rows
+    /// and for every non-employee. C4, leaf 04.
+    var voiceLegs: [RosterVoiceLegWire] = []
 
     /// Builds a row model from the wire type with safe defaults for every
     /// optional field so the view never has to nil-check.
@@ -102,10 +177,39 @@ struct Employee: Codable, Identifiable {
         self.purpose = wire.constitution?.purpose ?? ""
         self.escalatesTo = wire.constitution?.escalatesTo ?? []
         self.charter = wire.constitution?.charter ?? ""
+        // The detail endpoint serves employees only.
+        self.kind = "employee"
+        self.voiceLegs = []
+    }
+
+    /// Builds a row model from a unified-roster row (C4 mapping). The roster
+    /// wire carries no constitution, so tier/health are honestly "unknown"
+    /// until the per-id detail fetch fills them; drift/cost/findings ride
+    /// the M11 keys when present.
+    init(from wire: RosterWire) {
+        self.id = wire.id
+        self.name = wire.name ?? wire.id
+        self.role = wire.role ?? wire.description ?? wire.type ?? ""
+        self.tier = "unknown"
+        self.health = "unknown"
+        self.status = wire.status ?? (wire.enabled == false ? "paused" : "running")
+        self.driftScore = wire.driftScore ?? 0
+        self.dailyCostCents = wire.dailyCostCents ?? 0
+        self.findingsCount = wire.findingsCount ?? 0
+        self.purpose = ""
+        self.escalatesTo = []
+        self.charter = ""
+        self.kind = wire.type ?? ""
+        self.voiceLegs = wire.voiceLegs ?? []
     }
 }
 
 extension Employee {
+    /// True for rows the employee endpoints (`/api/v1/agents/{id}` pause/
+    /// resume/trigger/goals) actually serve: explicit "employee" roster rows
+    /// and legacy EmployeeWire detail rows (kind defaults to "employee").
+    var isEmployeeLike: Bool { kind.isEmpty || kind == "employee" }
+
     /// Formatted daily cost in USD (e.g. "$1.23"). Returns "$0.00" when the
     /// daemon has not reported any cost.
     var formattedDailyCost: String {

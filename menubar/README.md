@@ -231,6 +231,20 @@ gets 403 on that read.
 | GET | `/api/v1/daemon/status` | Get daemon status |
 | POST | `/api/v1/daemon/restart` | Restart daemon |
 
+### Agent Endpoints
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| GET | `/api/v1/agents/roster` | Agents list — unified population (registry agents + bots + employees) with `voice_legs` on voice-bound employee rows. The Agents tab list uses this (leaf 04); it replaced `/api/v1/agents`, which served employees only. |
+| GET | `/api/v1/agents/:id` | Employee detail (constitution: tier, purpose, charter) — merged into the roster row by the detail sheet |
+| POST | `/api/v1/agents/:id/pause` | Pause an employee |
+| POST | `/api/v1/agents/:id/resume` | Resume an employee |
+| POST | `/api/v1/agents/:id/trigger` | Trigger one employee invocation |
+
+The config editor keeps its own lane on `/api/v1/config/agents`
+(`ConfigService.getAgentsList`) — registry-agent config, not the runtime
+population; it is intentionally not switched to the roster.
+
 ### Metrics Endpoints
 
 | Method | Endpoint | Description |

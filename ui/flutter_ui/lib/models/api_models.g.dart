@@ -181,6 +181,20 @@ Map<String, dynamic> _$$TaskStepImplToJson(_$TaskStepImpl instance) =>
       'created_at': instance.createdAt?.toIso8601String(),
     };
 
+_$VoiceLegImpl _$$VoiceLegImplFromJson(Map<String, dynamic> json) =>
+    _$VoiceLegImpl(
+      leg: json['leg'] as String? ?? '',
+      ttsVoice: json['tts_voice'] as String? ?? '',
+      haru: json['haru'] as bool?,
+    );
+
+Map<String, dynamic> _$$VoiceLegImplToJson(_$VoiceLegImpl instance) =>
+    <String, dynamic>{
+      'leg': instance.leg,
+      'tts_voice': instance.ttsVoice,
+      'haru': instance.haru,
+    };
+
 _$AgentImpl _$$AgentImplFromJson(Map<String, dynamic> json) => _$AgentImpl(
   id: json['id'] as String,
   name: json['name'] as String,
@@ -199,6 +213,11 @@ _$AgentImpl _$$AgentImplFromJson(Map<String, dynamic> json) => _$AgentImpl(
   lastInvocation: json['last_invocation'] == null
       ? null
       : DateTime.parse(json['last_invocation'] as String),
+  voiceLegs:
+      (json['voice_legs'] as List<dynamic>?)
+          ?.map((e) => VoiceLeg.fromJson(e as Map<String, dynamic>))
+          .toList() ??
+      const [],
 );
 
 Map<String, dynamic> _$$AgentImplToJson(_$AgentImpl instance) =>
@@ -218,6 +237,7 @@ Map<String, dynamic> _$$AgentImplToJson(_$AgentImpl instance) =>
       'drift_score': instance.driftScore,
       'findings_count': instance.findingsCount,
       'last_invocation': instance.lastInvocation?.toIso8601String(),
+      'voice_legs': instance.voiceLegs,
     };
 
 _$JobImpl _$$JobImplFromJson(Map<String, dynamic> json) => _$JobImpl(
