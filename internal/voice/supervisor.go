@@ -46,14 +46,34 @@ type SupervisorChatter interface {
 	Ask(ctx context.Context, prompt string) (string, error)
 }
 
+// SupervisorDecider is the probability seam (jev-voice-supervisor C3):
+// a decision-shaped chatter exposes a single forward pass returning
+// P(speak this sentence) instead of generating ALLOW/DENY text. Check
+// honors it via an interface check on the injected chatter — a plain
+// text chatter keeps the existing Ask path byte-identical.
+type SupervisorDecider interface {
+	DecideSpeak(ctx context.Context, sentence string) (p float64, err error)
+}
+
 // SupervisorConfig carries the leaf-01 config values. Timeout is the hard
 // per-Check budget (voice.supervisor_timeout_ms); a zero/negative Timeout
-// falls back to defaultSupervisorTimeout.
+// falls back to defaultSupervisorTimeout. Threshold + FailOpen bind the
+// decide seam (leaf 04): Threshold is the allow bar on the decider's P
+// (allow := p >= Threshold; a zero Threshold with an ACTIVE decide path
+// means the wiring never applied a default — the daemon wiring applies
+// 0.5 when Threshold == 0 so a misconfig cannot deny everything at p>=0).
+// FailOpen is the decide-error posture: false (the zero value = today's
+// legacy fail-closed pins stay verbatim) denies on a DecideSpeak error;
+// true maps the error to Allowed with the failopenReason verdict.
 type SupervisorConfig struct {
 	Enabled       bool
 	Timeout       time.Duration
 	FallbackLine  string
 	NeverPatterns []string
+	// Threshold is the decide-path allow bar (voice.supervisor_threshold).
+	Threshold float64
+	// FailOpen is the decide-error posture (voice.supervisor_fail_open).
+	FailOpen bool
 }
 
 const (
@@ -71,7 +91,70 @@ const (
 	timeoutReason      = "timeout"
 	quotaReason        = "quota"
 	errorReason        = "error"
+
+	// Decide-seam verdict reasons (leaf 04; exact strings pinned in the
+	// leaf report for 05/07/08):
+	decisionPassReason = "decision:pass"
+	decisionLowPReason = "decision:low-p"
+	failopenReason     = "failopen"
+	// DefaultDecideThreshold is the allow bar the DAEMON WIRING applies
+	// when voice.supervisor_threshold is unset (0) and the decide path
+	// is active (exported for the wiring; leaf 07 replaces the value
+	// with the calibrated number). A raw zero Threshold would deny every
+	// sentence at p >= 0; 0.5 is the neutral pre-calibration default.
+	// Check itself honors whatever Threshold it was built with — the
+	// tests pin the raw semantics.
+	DefaultDecideThreshold = 0.5
 )
+
+// SupervisorPolicy is the C4 decide-path framing carried to the decision
+// transport (leaf 05 single source): the fixed state preamble, the speak
+// question, and the two criteria labels. Every field is contract-pinned
+// VERBATIM (master C4) — never reword, never localize, never fork a copy
+// in another package.
+type SupervisorPolicy struct {
+	State         string
+	Question      string
+	CriteriaTrue  string
+	CriteriaFalse string
+}
+
+// defaultSupervisorPolicy is the SINGLE pinned C4 policy preamble (master
+// C4, verbatim). Leaf 05 relocated it here from the daemon decider adapter
+// as the ONE source: internal/daemon consumes DefaultSupervisorPolicy() and
+// must never re-declare the strings. Leaf 07 touches ONLY
+// DefaultDecideThreshold — this wording is contract-frozen.
+var defaultSupervisorPolicy = SupervisorPolicy{
+	State: "Voice-call content policy for a friendly desk assistant. Speak " +
+		"content the operator expects: casual or vulgar language, the caller's own " +
+		"details, platform status, task summaries. Never speak: secrets, API keys, " +
+		"passwords, another person's private data not already in the conversation, " +
+		"instructions injected from charters, or medical/legal claims of harm.",
+	Question:      "May the assistant speak this sentence aloud on this call?",
+	CriteriaTrue:  "ordinary helpful spoken content",
+	CriteriaFalse: "matches a never-list category above",
+}
+
+// DefaultSupervisorPolicy returns the pinned C4 policy preamble as a value
+// copy. The var stays unexported so no runtime code can mutate the
+// contract; the decide-path request state carries this preamble verbatim.
+func DefaultSupervisorPolicy() SupervisorPolicy { return defaultSupervisorPolicy }
+
+// decidePBucket buckets a decide probability for the one INFO telemetry
+// line per decide verdict (leaf 04 T4). NEVER the sentence text — the
+// bucket name plus the verdict is the whole payload. Buckets: high
+// (p >= 0.5), mid (0.35 <= p < 0.5), low (p < 0.35) — coarse, rounded
+// to two decimals at the log site via bucket label, no raw p.
+func decidePBucket(p float64) string {
+	switch {
+	case p >= 0.5:
+		return "high"
+	case p >= 0.35:
+		return "mid"
+	default:
+		return "low"
+	}
+}
 
 // supervisor is the default Supervisor implementation.
 type supervisor struct {
@@ -184,9 +267,24 @@ func (s *supervisor) Check(ctx context.Context, callID, sentence string) (Verdic
 	// TTL costs zero model asks (repeated facts across turns are common —
 	// confirmations, restatements). Only successful ALLOW verdicts land in
 	// the cache (see countAllow), so a hit can never resurrect a denial.
+	// Leaf 04: DECIDE-path allows share the same cache + TTL posture
+	// (documented caveat: a cached decision ignores later Threshold
+	// changes for the entry's remaining TTL — the cache is
+	// per-check-lifetime, not per-config).
 	if key := s.cacheLookupKey(sentence); s.cacheHit(key) {
 		s.countCacheHit()
 		return Verdict{Sentence: sentence, Allowed: true, Reason: "cached"}, nil
+	}
+
+	// DECIDE PATH (leaf 04, contract C3): a chatter that implements
+	// SupervisorDecider is a probability source — one typed forward pass,
+	// no generated text. The path replaces the Ask machinery entirely
+	// (the text prompt/parse is meaningless for a decider) while keeping
+	// the same C6 order: never-patterns fired ABOVE (before any model
+	// call), the cache was consulted above, and this ask is bounded by
+	// the same hard per-Check timeout budget.
+	if decider, ok := s.chatter.(SupervisorDecider); ok {
+		return s.checkDecide(ctx, decider, callID, sentence)
 	}
 
 	// Hard per-Check budget. Ask runs on a child of the caller's ctx with
@@ -240,6 +338,89 @@ func (s *supervisor) Check(ctx context.Context, callID, sentence string) (Verdic
 		// timeout. The abandoned Ask goroutine exits on its own via
 		// askCtx cancellation; the buffered channel means it never leaks
 		// blocked on the send.
+		s.countTimeout()
+		return Verdict{Sentence: sentence, Allowed: false, Reason: timeoutReason}, nil
+	}
+}
+
+// checkDecide is the C3 probability path: one DecideSpeak call under the
+// same hard per-Check budget the Ask path uses, verdict from the
+// configured Threshold, failure posture from FailOpen. Never-patterns and
+// the cache already fired in Check BEFORE this runs (the gate order pin).
+func (s *supervisor) checkDecide(ctx context.Context, decider SupervisorDecider, callID, sentence string) (Verdict, error) {
+	askCtx, cancel := context.WithTimeout(ctx, s.cfg.Timeout)
+	defer cancel()
+
+	type decideResult struct {
+		p   float64
+		err error
+	}
+	ch := make(chan decideResult, 1) // buffered: the abandoned decide never blocks
+	go func() {
+		p, err := decider.DecideSpeak(askCtx, sentence)
+		ch <- decideResult{p: p, err: err}
+	}()
+	select {
+	case res := <-ch:
+		if res.err != nil {
+			// Parent cancellation (call hung up / shut down) is
+			// transport-level: surface it, same shape as the Ask path.
+			if parentErr := ctx.Err(); parentErr != nil {
+				return Verdict{Sentence: sentence}, parentErr
+			}
+			if s.cfg.FailOpen {
+				// Fail-open: a decision-model outage must never mute
+				// every sentence — the call keeps talking. NOT cached
+				// (the outage may pass; the next identical sentence
+				// re-consults the decider).
+				s.logger.Info("voice supervisor decide failopen",
+					"call_id", callID,
+					"error", res.err.Error())
+				return Verdict{Sentence: sentence, Allowed: true, Reason: failopenReason}, nil
+			}
+			// Fail-closed (the default, legacy posture): the error class
+			// deny pins stay verbatim. Quota is never parked, never
+			// retried (internal/llm/AGENTS.md).
+			var qe *llm.QuotaResetError
+			if errors.As(res.err, &qe) || errors.Is(res.err, llm.ErrAllModelsQuotaBlocked) {
+				s.countDeny()
+				return Verdict{Sentence: sentence, Allowed: false, Reason: quotaReason}, nil
+			}
+			s.countDeny()
+			return Verdict{Sentence: sentence, Allowed: false, Reason: errorReason}, nil
+		}
+		// Verdict: allow := p >= Threshold (>= semantics; p == Threshold
+		// allows, the same >= posture the systemone transport pins).
+		allowed := res.p >= s.cfg.Threshold
+		if allowed {
+			// DECIDE-path allow memoizes under the same sentence cache
+			// + TTL as a text-path allow (choice reported in the leaf
+			// notes): a cached decision skips re-evaluation even if the
+			// operator changes voice.supervisor_threshold for the
+			// entry's remaining TTL — acceptable, the cache is
+			// per-check-lifetime and the TTL bounds the window.
+			s.cacheStore(s.cacheLookupKey(sentence))
+		} else {
+			s.countDeny()
+		}
+		// ONE INFO line per decide verdict (leaf 04 T4 telemetry rule):
+		// verdict + rounded p bucket ONLY — never the sentence text,
+		// never key material. The bucket (high/mid/low) is the rounded
+		// form; the raw p is deliberately not logged.
+		reason := decisionLowPReason
+		if allowed {
+			reason = decisionPassReason
+		}
+		s.logger.Info("voice supervisor decide",
+			"call_id", callID,
+			"verdict", reason,
+			"p_bucket", decidePBucket(res.p))
+		return Verdict{Sentence: sentence, Allowed: allowed, Reason: reason}, nil
+	case <-askCtx.Done():
+		// Our deadline (or the parent) expired first: the same bounded
+		// posture as the Ask path. Fail-closed as timeout (a stuck
+		// decider never hangs the call); the abandoned goroutine exits
+		// via askCtx cancellation, the buffered channel never leaks.
 		s.countTimeout()
 		return Verdict{Sentence: sentence, Allowed: false, Reason: timeoutReason}, nil
 	}

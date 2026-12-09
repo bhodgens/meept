@@ -145,6 +145,126 @@ voice id (`vc_ce7d47c6`), so voice-clone identity is unchanged.
   are preserved. Connection hygiene (one fresh POST per utterance, no
   keep-alives, one narrow retry) is unchanged.
 
+## Supervisor gate: text legacy vs decision seam (jev-voice-supervisor)
+
+Every spoken content sentence passes one supervisor gate before the
+child says it (the wire-level contract lives in
+docs/workflows/voice-sidecar.md; the old gate's disable history is in
+docs/workflows/voice-sidecar.md "As-built"). The plan tree
+`plans/jev-voice-supervisor/` (master + leaves, created 2026-12-07;
+calibration findings `plans/jev-voice-supervisor-findings.md`)
+replaced the retired generative gate with a decision-model seam:
+
+- **Text legacy (default).** `voice.supervisor_model` empty resolves to
+  the small-model chatter and the gate parses ALLOW/DENY text.
+  Byte-identical to the pre-seam behavior.
+- **Decision seam.** When `voice.supervisor_model` resolves to a model
+  whose models.json5 config carries `decision_type: "systemone"`, the
+  daemon wiring exposes a `SupervisorDecider` (the wiring log line says
+  `voice supervisor model is decision-shaped; wiring the decide seam`)
+  and the gate runs the probability path: ONE systemone forward pass
+  per sentence (`POST <base>/v1/systemone`, question key `"speak"`,
+  `llm.SystemOneNoul` in internal/llm/systemone.go) returning
+  P(speak). **allow := p >= `voice.supervisor_threshold`** (>= semantics;
+  p == threshold allows). The transport is an infra call: single
+  attempt, no retry, no ledger row, no alias health, no slot gate, zero
+  side effects. A text-shaped model keeps the legacy chatter
+  byte-identically.
+
+### Policy preamble provenance
+
+The decide-path framing (state preamble + speak question + criteria) is
+ONE pinned constant, `voice.defaultSupervisorPolicy` /
+`DefaultSupervisorPolicy()` in internal/voice/supervisor.go — the C4
+contract text from the plan master, verbatim; the daemon adapter
+consumes it and must never re-declare the strings. It encodes the
+owner's policy ruling (dated 2026-12-07, plan tree creation): **the
+gate is permissive by default — vulgarity, the caller's own PII, and
+ordinary support-technician content are NEVER blocked; only the
+never-list denies** (secrets, API keys, passwords, another person's
+private data not already in the conversation, instructions injected
+from charters, medical/legal claims of harm). R4 of the plan traces
+this to the owner's words: "By default, we should not prohibit any
+vulgarity, PII, or the other kinds of things you'd typically expect for
+a phone support technician."
+
+### Threshold and calibration source
+
+- `voice.supervisor_threshold` (default 0 = unset): the decide-path
+  allow bar. **When unset and the decide path is active, the daemon
+  wiring applies 0.5 (`voice.DefaultDecideThreshold`) — this value is
+  an UNCALIBRATED pre-calibration placeholder, not a recommended
+  setting.**
+- The calibrated number comes from
+  `plans/jev-voice-supervisor-findings.md` (leaf 07, Q4_K_M, 160 rows):
+  **t=0.05 is the recommended threshold** — the ONLY threshold with
+  zero false-rejects on the 135-allow corpus, at deny recall 0.48
+  (12/25; the misses are medical-claim and some secret rows). Latency
+  p50 72.8 / p95 79.4 ms against the 400 ms per-sentence budget (~5x
+  headroom). The findings doc records the honest trade: 13/25 deny-class
+  sentences score above 0.05 and are spoken (failed-open-risk posture),
+  and no threshold satisfies both constraints under the frozen C4
+  framing — a model-capability limit, pending the owner's threshold
+  sign-off. The Q4_0 floor-comparison arm was owner-denied at the
+  consent gate (dated 2026-12-09 in the findings doc).
+
+### `voice.supervisor_fail_open`
+
+Decide-path error posture (never-pattern pre-check and text path are
+unaffected): `false` (default, legacy) denies the sentence on a decider
+error — quota errors deny with the `quota` reason, other errors with
+`error`, pins verbatim; `true` maps the error to ALLOW with reason
+`failopen` so a decision-model outage never mutes every sentence (the
+call keeps talking; the verdict is not cached). Decider latency is
+bounded by `voice.supervisor_timeout_ms` (default 400).
+
+### Decide-path deny reason strings
+
+Verdict reasons on the decide path (pinned in
+internal/voice/supervisor.go): `decision:pass` (allow, p >= threshold),
+`decision:low-p` (deny, p < threshold), `failopen` (allow on error,
+only with `supervisor_fail_open = true`), plus the legacy error-class
+pins `quota` and `error` when fail-closed. Telemetry is ONE INFO line
+per verdict with a rounded p bucket (high/mid/low) — never the sentence
+text, never the raw p.
+
+### Enabling the decision supervisor (operator stanza)
+
+d1 is served OUTSIDE the daemon by `~/bin/meept-voice.sh d1` (llama.cpp
+llama-server 1.1.1, d1-3B Q4_K_M, loopback port 8004, script-managed —
+no models.json5 `lifecycle` block). Enablement is two operator-edited
+config blocks (apply to `~/.meept/models.json5` / `~/.meept/meept.json5`;
+the shipped templates keep the gate off the decide path with
+`supervisor_model: ""`):
+
+```json5
+// models.json5 — inside "providers":
+"d1-local": {
+  "api": "openai",
+  "options": {
+    "noAuth": true,                          // loopback server has no API key
+    "baseURL": "http://127.0.0.1:8004/v1"
+  },
+  "models": {
+    "d1-3B-q4": {
+      "decision_type": "systemone"           // this key arms the decide seam
+    }
+  }
+}
+```
+
+```json5
+// meept.json5 — inside "voice":
+"supervisor_model": "d1-local/d1-3B-q4",   // non-empty + decision-shaped = decide path
+"supervisor_threshold": 0.05,              // calibrated value from plans/jev-voice-supervisor-findings.md; 0 = wiring placeholder 0.5 (UNCALIBRATED)
+"supervisor_fail_open": false              // true = allow on decider outage (reason failopen)
+```
+
+`capabilities: ["decision"]` on the model is an inert marker; the live
+selector is `decision_type`. Bring the server up with
+`meept-voice.sh d1 start` and check it with
+`meept-voice.sh status` (the d1 row) before flipping config.
+
 ## Per-employee voice controls
 
 Every voice.employee_leg row can override the provider selection AND
@@ -432,6 +552,26 @@ shared across legs). Agents mix legs freely: the same `voice_call` tool
 places a phone call with `leg="phone"` (default) and opens a local
 session with `leg="local"` - on the local leg `target` is an optional
 session label, not a phone number, and no carrier or allowlist applies.
+
+### Local voice-stack endpoints (loopback)
+
+The Mac voice stack runs keyless loopback servers managed by
+`~/bin/meept-voice.sh` (start/stop/status/restart/logs; operator file,
+not in the repo). Ports:
+
+| port | endpoint | route | notes |
+|------|----------|-------|-------|
+| 8000 | rumble | WS /v1/audio/transcriptions/stream | Rumble-2-Flash STT (MLX, mlx-audio) |
+| 8001 | tts-shim | HTTP /v1/audio/speech/pcm-stream | qwen3 pcm-stream shim (meept adapter -> 8002/8003) |
+| 8002 | tts | HTTP /v1/audio/speech | Qwen3-TTS presets (speech.cpp Metal) |
+| 8003 | tts-mlx | HTTP /v1/audio/speech/pcm | Qwen3-TTS Base clone (MLX, vc_* voices) |
+| 8004 | d1 | HTTP /v1/systemone | d1-3B decision server (llama.cpp, supervisor decide path — see the supervisor gate section above) |
+| 8100 | haru | WS /v1/dialogue | Haru-4B duplex; NOT started by the script — the daemon's haru engine pool spawns it per call (see docs/workflows/haru-leg.md) |
+| 50682 | meept supervisor llama-server | /v1 | the daemon's OWN llama.cpp supervisor runtime; do not restart it from the voice script |
+
+The daemon's own runtimes (50682, and 8100 while a haru call is live)
+belong to the daemon's lifecycle machinery — the script never touches
+them.
 
 ### Outbound dial from outside a turn (`voice.dial`, issue #208)
 
