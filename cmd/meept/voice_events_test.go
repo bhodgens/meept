@@ -73,6 +73,15 @@ func TestVoiceEventRenderKinds(t *testing.T) {
 			"10:00:11 STT UNAVAILABLE (deaf call): dial tcp: connect refused"},
 		{voiceEventRow{Kind: "stt_deaf", At: "2026-11-11T10:00:11Z"},
 			"10:00:11 STT UNAVAILABLE (deaf call): stt stream open permanently failed"},
+		// echo_dropped (MED-2 chain pin, render half): one STT final was
+		// dropped as a suspected agent echo — the operator feed must name
+		// what was lost, not render silence or a raw kind. Emitted
+		// child-side, classified daemon-side (voice_wiring.go, Kind = the
+		// frame event), rendered HERE (voice.go echo_dropped case).
+		{voiceEventRow{Kind: "echo_dropped", At: "2026-11-11T10:00:12Z", Text: "yeah here"},
+			"10:00:12 heard (dropped as agent-echo guard): yeah here"},
+		{voiceEventRow{Kind: "echo_dropped", At: "2026-11-11T10:00:12Z"},
+			"10:00:12 heard (dropped as agent-echo guard)"},
 	}
 	for _, c := range cases {
 		if got := voiceEventRender(c.ev); got != c.want {
