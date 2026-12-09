@@ -1,6 +1,7 @@
 package builtin
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -131,7 +132,18 @@ func (t *SpreadsheetWriteTool) Execute(ctx context.Context, args map[string]any)
 		rowsWritten int
 		written     int64
 		err2        error
+		backupPath  string
 	)
+	// EditGuard (C2: every destructive write): both format writers truncate
+	// the target through os.Create, so an EXISTING file loses its bytes.
+	// Snapshot the pre-image first (R4: failure logs and continues) and
+	// verify the landed bytes after; verify failure surfaces as the shared
+	// editGuardFailResult shape naming editguard, the path, and the backup
+	// so the model can recover from the marker. A NEW file takes no
+	// snapshot and carries no marker (R5).
+	if pre, readErr := os.ReadFile(resolved); readErr == nil {
+		backupPath = editGuardSnapshot("spreadsheet_write", resolved, pre)
+	}
 	switch format {
 	case "csv":
 		rawRows, ok := args["rows"].([]any)
@@ -160,14 +172,51 @@ func (t *SpreadsheetWriteTool) Execute(ctx context.Context, args map[string]any)
 		return nil, err2
 	}
 
+	// Post-write verify (C2/R2): the LANDED bytes must match the INTENDED
+	// rendering, not just "a fresh read of itself". Re-render the payload
+	// through the same writer seam (a cheap buffer write) and hash-compare
+	// through the guard; a torn write (short write, mid-sync crash, or an
+	// external clobber between os.Create and now) flips the tool result to
+	// the shared editGuardFailResult shape.
+	var intended bytes.Buffer
+	switch format {
+	case "csv":
+		rows, rowsErr := parseCSVRows(args["rows"].([]any))
+		if rowsErr != nil {
+			return nil, rowsErr
+		}
+		if _, err := writeCSV(&intended, header, rows); err != nil {
+			return nil, fmt.Errorf("spreadsheet_write: re-render for verify: %w", err)
+		}
+	case "xlsx":
+		sheets, sheetsErr := parseSheetSpecs(args["sheets"].([]any))
+		if sheetsErr != nil {
+			return nil, sheetsErr
+		}
+		if _, err := writeXLSX(&intended, sheets); err != nil {
+			return nil, fmt.Errorf("spreadsheet_write: re-render for verify: %w", err)
+		}
+	}
+	if verr := editGuardVerify("spreadsheet_write", resolved, backupPath, intended.Bytes()); verr != nil {
+		return editGuardFailResult("spreadsheet_write", resolved, backupPath, verr), nil
+	}
+
+	resultPayload := map[string]any{
+		"path":         resolved,
+		"format":       format,
+		"rows_written": rowsWritten,
+		"bytes":        written,
+	}
+	if backupPath != "" {
+		// R5: one marker per snapshot. The result payload is a map for
+		// this tool, so the marker is the bare backup path rather than
+		// the rendered marker line.
+		resultPayload["editguard_backup"] = backupPath
+	}
+
 	return tools.ToolResult{
 		Success: true,
-		Result: map[string]any{
-			"path":         resolved,
-			"format":       format,
-			"rows_written": rowsWritten,
-			"bytes":        written,
-		},
+		Result:  resultPayload,
 		Evidence: []models.Evidence{
 			models.NewEvidence(
 				models.EvidenceFileExists,

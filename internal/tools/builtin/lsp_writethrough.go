@@ -15,6 +15,15 @@ import (
 	"github.com/caimlas/meept/internal/config"
 )
 
+// notifyVerifyDivergence reports a divergence between what a write tool
+// verified and what the LSP reformat write actually left on disk. NotifyWrite
+// has no ToolResult to fail (its return is a diagnostics summary), so the R4
+// report surface here is a warning-level log; the function exists so tests
+// can intercept it without scraping logs.
+var notifyVerifyDivergence = func(site string, path string, err error) {
+	slog.Warn(site+": editguard reformat re-verify failed", "path", path, "error", err)
+}
+
 // DiagnosticsSummary holds a summary of LSP diagnostics for a file.
 type DiagnosticsSummary struct {
 	Errors   int `json:"errors"`
@@ -191,6 +200,30 @@ func (n *lspWriteNotifier) formatFile(ctx context.Context, srv *lsp.ServerInstan
 		return nil
 	}
 
+	// EditGuard re-verify (C2/R2): applyFormattingEdits rewrote the file
+	// AFTER the caller's editGuardVerify checked the direct write, so the
+	// bytes now under the guard marker were unverified until now. The
+	// intended post-reformat bytes are reconstructed by replaying the SAME
+	// edits in memory over the reformat's pre-image (a fresh read right
+	// after the reformat would make verify a no-op read==read). A diverged
+	// reformat write — torn write, or a concurrent writer landing between
+	// the reformat's read and write — is caught against intent. NotifyWrite
+	// has no ToolResult channel, so R4 report-and-continue (warn) is the
+	// strongest available surface here.
+	if intended, replayErr := replayFormatEdits(absPath, edits); replayErr == nil {
+		if verr := guardVerifyCurrent(absPath, intended); verr != nil {
+			notifyVerifyDivergence("lsp writethrough", absPath, verr)
+		}
+	} else {
+		// Could not reconstruct intent (read failure): fall back to
+		// verifying the file is still readable and whole.
+		if formatted, err := os.ReadFile(absPath); err != nil { //nolint:gosec // G703: absPath is resolvePath()d and fence-checked ("write") above
+			notifyVerifyDivergence("lsp writethrough", absPath, fmt.Errorf("reformat re-verify read failed: %w", err))
+		} else if verr := guardVerifyCurrent(absPath, formatted); verr != nil {
+			notifyVerifyDivergence("lsp writethrough", absPath, verr)
+		}
+	}
+
 	// Notify LSP of the formatting change
 	if updated, err := os.ReadFile(absPath); err == nil { //nolint:gosec // G703: absPath is resolvePath()d and fence-checked ("write") at the top of NotifyWrite
 		if err := srv.DocMgr.UpdateFile(ctx, absPath, string(updated)); err != nil {
@@ -324,7 +357,28 @@ func applyFormattingEdits(filePath string, edits []lsp.TextEdit) error {
 	}
 
 	lines := strings.Split(string(content), "\n")
+	lines = spliceTextEdits(lines, edits)
+	return os.WriteFile(filePath, []byte(strings.Join(lines, "\n")), 0o644) //nolint:gosec // G703: filePath passed fence-check ("write") in formatFile before this call
+}
 
+// replayFormatEdits reconstructs the INTENDED post-reformat bytes: the same
+// read → splice pipeline applyFormattingEdits runs, without the write. Used
+// by the editguard re-verify in formatFile so the landed bytes are checked
+// against intent instead of a no-op read==read.
+func replayFormatEdits(filePath string, edits []lsp.TextEdit) ([]byte, error) {
+	content, err := os.ReadFile(filePath) //nolint:gosec // G703: filePath passed fence-check ("write") in formatFile before this call
+	if err != nil {
+		return nil, fmt.Errorf("failed to read file: %w", err)
+	}
+	lines := strings.Split(string(content), "\n")
+	lines = spliceTextEdits(lines, edits)
+	return []byte(strings.Join(lines, "\n")), nil
+}
+
+// spliceTextEdits applies LSP text edits to split line content, returning the
+// new lines. Shared by applyFormattingEdits (writes) and replayFormatEdits
+// (verifies) so both compute byte-identical results.
+func spliceTextEdits(lines []string, edits []lsp.TextEdit) []string {
 	// Sort edits by descending start position so earlier edits don't shift
 	// later offsets. LSP spec doesn't guarantee pre-sorted/non-overlapping.
 	sorted := make([]lsp.TextEdit, len(edits))
@@ -369,5 +423,5 @@ func applyFormattingEdits(filePath string, edits []lsp.TextEdit) error {
 		lines = strings.Split(newContent, "\n")
 	}
 
-	return os.WriteFile(filePath, []byte(strings.Join(lines, "\n")), 0o644) //nolint:gosec // G703: filePath passed fence-check ("write") in formatFile before this call
+	return lines
 }
