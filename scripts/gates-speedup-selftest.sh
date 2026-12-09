@@ -315,7 +315,7 @@ ok=1
 [ "$(printf '%s\n' "$announced" | sort -u | grep -c .)" = "2" ] || ok=0  # dirs DISTINCT
 for d in $announced; do
     case "$d" in "$ambient_tmp") ok=0 ;; esac                   # never the ambient dir
-    printf '%s\n' "$d/e2e-affected" | grep -q '/tmp/meept-e2e-pass1.' || ok=0
+    printf '%s\n' "$d/e2e-affected" | grep -q '/tmp/meept2-' || ok=0
 done
 # Each invoked runner inherited EXACTLY its announced dir.
 invoked_n="$(sed -n 's/^invoked pkg=.* TMPDIR=//p' "$WORK/stub-pass1.observed" | sed 's:/*$::' | sort | tr '\n' ' ')"
