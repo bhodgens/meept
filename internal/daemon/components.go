@@ -7912,9 +7912,20 @@ func escalationGateForTier(c *employee.Constitution, employeeID string, logger *
 	if c == nil || c.AutonomyTier != employee.Tier3Autonomous {
 		return nil
 	}
-	constitution := c
+	// hireSnapshot is the constitution this gate was built from (hire /
+	// boot time). It is only a FALLBACK: decideTier3 passes the loop's
+	// LIVE constitution on every decision — the same pointer SetConstitution
+	// replaces on amend/rehire-over-live-loop. Binding the gate to the
+	// snapshot instead made a rehire over a live tier-3 loop a split-brain
+	// charter: Assess/Decide enforced the NEW charter while escalation kept
+	// enforcing the OLD one (bughunt 2026-12-08 M8).
+	hireSnapshot := c
 	log := logger.With("component", "escalation-gate", "employee_id", employeeID)
-	return func(_ *employee.Constitution, cand employee.CandidatePlan) (bool, string) {
+	return func(live *employee.Constitution, cand employee.CandidatePlan) (bool, string) {
+		constitution := hireSnapshot
+		if live != nil {
+			constitution = live
+		}
 		escalate, reason := employee.ShouldEscalate(constitution, cand)
 		if escalate {
 			log.Info("candidate escalated to plan signoff",

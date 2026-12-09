@@ -365,6 +365,36 @@ func (m *DelegateManager) SetAbortReasonReader(f func(workerID string) (string, 
 	m.abortReader = f
 }
 
+// ensureChildSessionRow backs a dedicated delegate child conversation with
+// a sessions row stamped OriginAgent (owner decision 2026-12-08). The
+// child's turn path never writes the store for its delegate-* conversation,
+// so without this the row would never exist and the agent origin filter
+// (origin_any=["agent"]) would return nothing. Mint-branch only, mirroring
+// the employee standing-session seam (internal/daemon
+// ensureEmployeeChatSession): an existing row — matched by id or
+// conversation id — is returned untouched and never re-stamped. Best-effort:
+// nil store or an error is logged and never fails the spawn.
+func (m *DelegateManager) ensureChildSessionRow(conversationID, agentID string) {
+	if m.store == nil || conversationID == "" {
+		return
+	}
+	if existing := m.store.Get(conversationID); existing != nil {
+		return
+	}
+	if existing := m.store.GetByConversationID(conversationID); existing != nil {
+		return
+	}
+	if _, err := m.store.Ensure(conversationID, "delegate: "+agentID); err != nil {
+		m.log().Debug("delegate: child session row ensure failed",
+			"conversation_id", conversationID, "agent_id", agentID, "error", err)
+		return
+	}
+	if err := m.store.SetOrigin(conversationID, session.OriginAgent); err != nil {
+		m.log().Debug("delegate: child session origin stamp failed",
+			"conversation_id", conversationID, "agent_id", agentID, "error", err)
+	}
+}
+
 // NewDelegateManager constructs the manager. A nil registry disables child
 // execution (children are still registered and can be settled through the
 // test seam / external hooks); publisher and cancelHook are optional and
@@ -615,6 +645,17 @@ func (m *DelegateManager) Spawn(ctx context.Context, req DelegateRequest, parent
 	childID := id.Generate("delegate-")
 	conversationID := id.Generate("delegate-")
 	now := time.Now()
+
+	// Agent-origin stamp (owner decision 2026-12-08): a spawn/fork child
+	// runs in a DEDICATED conversation (delegate-*), so its backing
+	// sessions row — minted here when absent — carries OriginAgent and
+	// the TUI/GUI agent origin filter (origin_any=["agent"]) returns it.
+	// Best-effort, mint-branch only: an existing row keeps its own origin,
+	// and a store failure never fails the spawn. acp children run through
+	// the persona manager's own session and mint nothing.
+	if mode != "acp" {
+		m.ensureChildSessionRow(conversationID, req.AgentID)
+	}
 
 	rec := ChildRecord{
 		ChildID:         childID,
