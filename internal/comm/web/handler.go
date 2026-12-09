@@ -11,6 +11,10 @@ type SessionInfo struct {
 	CreatedAt    string `json:"created_at"`
 	LastActivity string `json:"last_activity"`
 	RequestCount int    `json:"request_count"`
+	// Origin is the creation-surface stamp (session-origin-views C1).
+	// Empty = the legacy/unstamped bucket; omitted from the JSON body when
+	// empty so legacy responses keep their historical wire shape.
+	Origin string `json:"origin,omitempty"`
 }
 
 // AgentEntry represents an agent for listing via the API.
@@ -81,6 +85,16 @@ type SessionManager interface {
 	CreateSession(ctx context.Context, name string) (SessionInfo, error)
 	GetSession(ctx context.Context, id string) (SessionInfo, error)
 	DeleteSession(ctx context.Context, id string) error
+}
+
+// SessionOriginFilterer is the optional origin-filtering extension of
+// SessionManager (bughunt 2026-12-08 D F3): GET /api/v1/sessions applies
+// ?origin= through it with the same store predicate the modern path uses
+// (ListFiltered allow-list semantics; nil = ALL rows). Managers that do not
+// implement it keep the legacy unfiltered listing and reject an explicit
+// ?origin= with 501 instead of silently ignoring the filter.
+type SessionOriginFilterer interface {
+	ListSessionsByOrigin(ctx context.Context, originAny []string) ([]SessionInfo, error)
 }
 
 // AgentLister provides agent listing and delegation.

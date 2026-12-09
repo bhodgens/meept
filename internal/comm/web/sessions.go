@@ -2,9 +2,18 @@ package web
 
 import (
 	"net/http"
+
+	"github.com/caimlas/meept/internal/session"
 )
 
 // handleSessionsList handles GET /api/v1/sessions.
+//
+// Origin parity with the modern HTTP surface (bughunt 2026-12-08 D F3):
+// ?origin= is parsed through the same validation (session.ValidOrigin; the
+// empty string is the legacy bucket) and, when the session manager supports
+// it (SessionOriginFilterer), applied with the same store predicate the
+// modern path uses. An unknown origin is a 400-shaped error naming the
+// valid values, never a silent unfiltered listing.
 func (s *Server) handleSessionsList(w http.ResponseWriter, r *http.Request) {
 	if s.sessionManager == nil {
 		s.writeJSON(w, http.StatusOK, map[string]any{
@@ -15,7 +24,33 @@ func (s *Server) handleSessionsList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sessions, err := s.sessionManager.ListSessions(r.Context())
+	var originAny []string
+	if raw := r.URL.Query().Get("origin"); raw != "" {
+		originAny = session.SplitOriginQuery(raw)
+		if err := session.ValidateOrigins(originAny); err != nil {
+			s.writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+
+	var (
+		sessions []SessionInfo
+		err      error
+	)
+	switch fm := s.sessionManager.(type) {
+	case SessionOriginFilterer:
+		sessions, err = fm.ListSessionsByOrigin(r.Context(), originAny)
+	default:
+		// No origin filtering available: an absent ?origin= keeps the
+		// legacy identity; a present ?origin= without filtering support
+		// is a 501-shaped gap rather than silently ignoring the filter.
+		if originAny != nil {
+			s.writeError(w, http.StatusNotImplemented,
+				"origin filtering not supported by this session manager")
+			return
+		}
+		sessions, err = s.sessionManager.ListSessions(r.Context())
+	}
 	if err != nil {
 		s.writeError(w, http.StatusInternalServerError, "failed to list sessions: "+err.Error())
 		return

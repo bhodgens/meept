@@ -314,6 +314,111 @@ func TestSessionsList_WithManager(t *testing.T) {
 	}
 }
 
+// --- origin parity on the legacy web sessions endpoint --------------------
+// (bughunt 2026-12-08 D F3: ?origin= is parsed through the same validation
+// + store predicate the modern path uses; unknown values are a 400-shaped
+// error, never a silent unfiltered listing.)
+
+// mockOriginSessionManager implements SessionManager AND
+// SessionOriginFilterer, recording the origin allow-list it was called with.
+type mockOriginSessionManager struct {
+	mockSessionManager
+	lastOriginAny []string
+}
+
+func (m *mockOriginSessionManager) ListSessionsByOrigin(ctx context.Context, originAny []string) ([]SessionInfo, error) {
+	m.lastOriginAny = originAny
+	if originAny == nil {
+		return m.sessions, nil
+	}
+	// Same allow-set predicate shape the store's ListFiltered applies.
+	allow := make(map[string]bool, len(originAny))
+	for _, o := range originAny {
+		allow[o] = true
+	}
+	var out []SessionInfo
+	for _, s := range m.sessions {
+		if allow[s.Origin] {
+			out = append(out, s)
+		}
+	}
+	return out, nil
+}
+
+func TestSessionsList_OriginFilterValid(t *testing.T) {
+	sm := &mockOriginSessionManager{}
+	sm.sessions = []SessionInfo{
+		{ID: "s-tui", Name: "tui session", Origin: "tui"},
+		{ID: "s-cli", Name: "cli session", Origin: "cli"},
+	}
+	s := newTestServer(WithSessionManager(sm))
+
+	w := doRequest(s, http.MethodGet, "/api/v1/sessions?origin=tui", nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("valid origin: expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	body := parseBody(t, w)
+	if body["count"].(float64) != 1 {
+		t.Fatalf("valid origin: expected only the tui bucket (1), got %v", body["count"])
+	}
+	if got := body["sessions"].([]any)[0].(map[string]any)["id"]; got != "s-tui" {
+		t.Fatalf("valid origin: expected s-tui, got %v", got)
+	}
+	if len(sm.lastOriginAny) != 1 || sm.lastOriginAny[0] != "tui" {
+		t.Fatalf("filterer called with %v, want [tui]", sm.lastOriginAny)
+	}
+
+	// Composition: multi-value origin.
+	w = doRequest(s, http.MethodGet, "/api/v1/sessions?origin=tui,cli", nil)
+	if w.Code != http.StatusOK || len(sm.lastOriginAny) != 2 {
+		t.Fatalf("multi origin: status %d, filterer saw %v", w.Code, sm.lastOriginAny)
+	}
+}
+
+func TestSessionsList_OriginEmptyMeansAll(t *testing.T) {
+	sm := &mockOriginSessionManager{}
+	sm.sessions = []SessionInfo{
+		{ID: "s-tui", Name: "tui session", Origin: "tui"},
+		{ID: "s-legacy", Name: "legacy session", Origin: ""},
+	}
+	s := newTestServer(WithSessionManager(sm))
+
+	// Absent ?origin= = ALL rows (legacy identity).
+	w := doRequest(s, http.MethodGet, "/api/v1/sessions", nil)
+	if w.Code != http.StatusOK || parseBody(t, w)["count"].(float64) != 2 {
+		t.Fatalf("absent origin: status %d body %s", w.Code, w.Body.String())
+	}
+	if sm.lastOriginAny != nil {
+		t.Fatalf("absent origin must reach the filterer as nil, got %v", sm.lastOriginAny)
+	}
+
+	// An all-blank ?origin= behaves as absent too.
+	w = doRequest(s, http.MethodGet, "/api/v1/sessions?origin=", nil)
+	if w.Code != http.StatusOK || parseBody(t, w)["count"].(float64) != 2 {
+		t.Fatalf("blank origin: status %d body %s", w.Code, w.Body.String())
+	}
+}
+
+func TestSessionsList_OriginInvalidIs400(t *testing.T) {
+	sm := &mockOriginSessionManager{}
+	sm.sessions = []SessionInfo{{ID: "s1", Name: "one", Origin: "tui"}}
+	s := newTestServer(WithSessionManager(sm))
+
+	w := doRequest(s, http.MethodGet, "/api/v1/sessions?origin=nonsense", nil)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("invalid origin: expected 400, got %d: %s", w.Code, w.Body.String())
+	}
+	body := parseBody(t, w)
+	errMsg, _ := body["error"].(string)
+	if !strings.Contains(errMsg, "nonsense") || !strings.Contains(errMsg, "valid origins") {
+		t.Fatalf("400 body must name the bad value and the valid set, got: %s", errMsg)
+	}
+	// The filterer must never have been invoked with the bad value.
+	if sm.lastOriginAny != nil {
+		t.Fatalf("filterer invoked despite invalid origin: %v", sm.lastOriginAny)
+	}
+}
+
 func TestSessionsCreate(t *testing.T) {
 	sm := &mockSessionManager{}
 	s := newTestServer(WithSessionManager(sm))
