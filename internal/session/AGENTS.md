@@ -91,16 +91,23 @@ outside the set plus `""`.
   `OriginAny` in `parseSessionListQuery`) feed it; the service's
   `filterByOrigin` applies the identical allow-set semantics when
   viewer scoping already narrowed the rows in-process.
-- FORKS DO NOT INHERIT ORIGIN (current behavior, both stores): SQLite
-  `ForkSession` inserts the fork with `origin=''` and MemoryStore's
-  fork copies no origin either — a fork lands in the legacy bucket
-  regardless of its source's origin, so re-running a fork under a new
-  surface never mislabels it. If inherited-origin semantics land
-  later, update this bullet and its pointer in the same commit.
+- FORKS INHERIT THE SOURCE ORIGIN (both stores, wave 2026-12-08): SQLite
+  `ForkSession` inserts the fork with `Origin: source.Origin`
+  (`store_sqlite.go`, "fork inherits origin") and MemoryStore's fork
+  copies the source origin too — a fork of an origin='cli' session is a
+  'cli' session (pinned by `TestSQLiteStore_ForkSession_InheritsOrigin`
+  / `TestMemoryStore_ForkSession_InheritsOrigin`). Unstamped ('')
+  sources still mint '' forks, so the legacy bucket persists only where
+  the source never carried an origin.
 - Creation sites stamp at the surface (TUI rpc, CLI chat/session, GUI
   api_handlers, voice binding, employee chat, MCP server, Telegram
-  handler); `OriginDaemon` has no creation site today and is a
-  sanctioned may-exist value.
+  handler). `OriginDaemon` stamps the EnsureSessionRow MINT branch only
+  (`store_upsert.go` — the conversation-only backstop that fires when no
+  client-created session exists; existing rows are never overwritten,
+  pinned by `TestEnsureSessionRow_MintsDaemonOrigin`). `OriginAgent` has
+  no creation site today and is a sanctioned may-exist value (agent
+  VIEWING is grouped per-message via `session_messages.agent_id`, not by
+  a session-origin stamp — see the session-origin-views tree).
 
 ## User renames are durable (description_user_set)
 
