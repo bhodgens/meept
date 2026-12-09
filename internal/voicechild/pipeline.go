@@ -365,10 +365,14 @@ type pipeline struct {
 	// lastSelfAudioAt (playMu) is the most recent time the pipeline's OWN
 	// TTS audio was live: stamped when a playback stream starts
 	// (speaking=true), stamped again when playback stops normally (the
-	// deferred clear at stream end) and at the barge-in stops. The echo
-	// timing gate (echoWithinPlayback) reads it: a final that
-	// fuzzy-matches agent speech is an echo ONLY if the agent's own audio
-	// was live within the tail window — a human retry that shares
+	// deferred clear at stream end), and stamped at EVERY barge-in stop
+	// site — noteBargeIn, omniNoteBargeIn, the RMS latch trip, and
+	// clear() itself (before the playGen bump, MED-1: the aborted
+	// stream's deferred reset skips itself on the gen mismatch, so the
+	// barge-in sites are the ONLY writers a stop-aborted playback has).
+	// The echo timing gate (echoTimingEvidenceLocked) reads it: a final
+	// that fuzzy-matches agent speech is an echo ONLY if the agent's own
+	// audio was live within the tail window — a human retry that shares
 	// vocabulary with the reply arrives in the quiet window after
 	// playback ended and must dispatch (live call
 	// local-1b61e0c6cbfd00e8: every caller retry was echo-dropped).
@@ -2092,6 +2096,18 @@ func (p *pipeline) echoTimingEvidenceLocked(now time.Time) bool {
 	return now.Sub(p.lastSelfAudioAt) <= echoPlaybackTail
 }
 
+// stampSelfAudioStopLocked records the moment the pipeline's OWN audio
+// stopped — a barge-in stop site, a stop-normal stream end, or clear()'s
+// playback retirement (MED-1, commit a0d0050bd's timing-evidence rule).
+// Without it, a barge-in's echo tail loses all playback-timing evidence:
+// the deferred playbackStream reset skips itself on the gen mismatch, so
+// lastSelfAudioAt kept only the stream-START stamp from possibly many
+// seconds ago — past the tail — and the echo gate let a re-heard agent
+// sentence through, re-opening the self-answer loop. Caller holds playMu.
+func (p *pipeline) stampSelfAudioStopLocked() {
+	p.lastSelfAudioAt = time.Now()
+}
+
 // echoDropLocked is the issue #215-aware echo decision for one FINAL:
 // true = drop it as agent echo. Byte-identical to echoWin.matches while
 // the opening lane is off (the keys selector absent = false — every
@@ -2980,6 +2996,16 @@ func (p *pipeline) trimEchoWindowByRunes(start, end int) {
 func (p *pipeline) clear() {
 	p.playMu.Lock()
 	p.dropQueued = true
+	// MED-1 (stamp BEFORE the gen bump): a barge-in clear stops the
+	// agent's own audio mid-stream, and the interrupted playbackStream's
+	// deferred reset skips itself on the gen mismatch below — so the
+	// stop must be stamped HERE, before the bump retires the generation.
+	// Without it the echo tail after a barge-in loses all playback-timing
+	// evidence (only the stale stream-START stamp remains) and the echo
+	// gate re-opens the self-answer loop (commit a0d0050bd's rule).
+	// Pure bookkeeping under the held lock; the field's doc (above) pins
+	// "stamped at the barge-in stops", which the clear IS.
+	p.stampSelfAudioStopLocked()
 	p.playGen++
 	// Turn aggregation (C1 point 5): a clear normally DROPS the pending
 	// aggregated buffer — an interrupted operator's partial utterance
@@ -3044,6 +3070,11 @@ func (p *pipeline) noteBargeIn() bool {
 		return false
 	}
 	p.interrupted = true
+	// MED-1 (timing evidence, commit a0d0050bd's rule): the trip STOPS
+	// the agent's own audio — stamp the stop, or the echo tail after this
+	// barge-in carries only the stale stream-START stamp (possibly past
+	// echoPlaybackTail) and a re-heard agent sentence escapes the gate.
+	p.stampSelfAudioStopLocked()
 	// The trip STOPS the playback (R3: caller speech stops playout): the
 	// interrupted stream aborts on clear/gen bump, but until that frame
 	// lands the pipeline must not present itself as speaking — otherwise
@@ -3325,6 +3356,20 @@ func (p *pipeline) rmsBargeInCheck(chunk []byte) {
 	// pre-dispatch fast lane below safe to re-open: without it, the
 	// self-answer echo finals would re-authorize the very cancellations
 	// the watermark exists to stop.
+	//
+	// TIMING GATE DIVERGENCE (MED-1 fix, deliberate): this consumer does
+	// NOT also require echoTimingEvidenceLocked (fresh lastSelfAudioAt).
+	// The lanes are inverse, not parallel: the cascade echo drop reads
+	// matches() while playback may be IDLE (the gate decides whether a
+	// quiet-window match is still echo), whereas THIS lane has already
+	// required p.speaking under playMu — the trip above ran only while
+	// this pipeline's own audio is LIVE RIGHT NOW — plus the energy
+	// echo-guard and the watermark. Timing evidence is therefore
+	// structurally implied here (adding the gate would be redundant),
+	// and this is barge-in SUPPRESSION (declining to cancel), not echo
+	// DETECTION of a dispatch: no echo_dropped frame is emitted because
+	// nothing was dropped — the reply keeps playing. A human talking
+	// over live playback is exactly the case this lane must still trip.
 	if p.echoWin.matches(p.lastFinalText) {
 		p.logger.Debug("voicechild: rms barge-in suppressed (evidence is agent echo)",
 			"call_id", p.ccid)
@@ -3416,6 +3461,10 @@ func (p *pipeline) rmsBargeInCheck(chunk []byte) {
 	// noteBargeIn: interrupted latches one-interrupt-per-barge-in,
 	// speaking drops so playback stops presenting as live (R3).
 	p.interrupted = true
+	// MED-1: mirror noteBargeIn/omniNoteBargeIn — this trip stops the
+	// agent's own audio, so stamp the stop before speaking drops (the
+	// echo tail after this barge-in must keep fresh timing evidence).
+	p.stampSelfAudioStopLocked()
 	p.speaking = false
 	// Evidence is CONSUMED (defect 2026-11-09, one-shot): the final
 	// that authorized this trip already dispatched its own turn — the

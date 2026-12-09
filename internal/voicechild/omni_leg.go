@@ -950,6 +950,11 @@ func (p *pipeline) omniNoteBargeIn(source string) {
 		return
 	}
 	p.interrupted = true
+	// MED-1: mirror noteBargeIn — the trip stops the agent's own audio,
+	// so the echo tail after this barge-in must carry a fresh stop stamp
+	// (see stampSelfAudioStopLocked; the deferred playbackStream reset
+	// skips itself on the gen mismatch clear() will bump).
+	p.stampSelfAudioStopLocked()
 	p.speaking = false
 	p.playMu.Unlock()
 	if err := p.child.emitInterrupt(p.ctx, p.ccid); err != nil {
