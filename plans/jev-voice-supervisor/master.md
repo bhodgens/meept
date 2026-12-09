@@ -198,8 +198,8 @@ Then merge to main, remove worktree, delete branch.
 |-------|--------|------------|-------------|
 | 00T-gate-client | COMPLETE | 1 | commit a39491a2e; RED-at-assertion verified; gate questions-key pinned literal "speak" |
 | 00T-gate-supervisor | COMPLETE | 1 | commit ee237a38f; RED-at-assertion verified; existing 12 supervisor pins untouched |
-| 01-serving-upgrade | BLOCKED | 0 | PRE-STAGE DONE: /tmp/d1-verify.sh staged (bash -n ok), prestate in /tmp/d1-prestate.txt (7730 d34aa0719 -> 1.1.0 bottled). owner approval gate: brew upgrade llama.cpp |
-| 02-serving-launch | PENDING | 0 | after 01 |
+| 01-serving-upgrade | COMPLETE | 1 | OWNER APPROVED in-session. brew upgraded 7730 -> 1.1.1 (build 12977); /v1/systemone live: noul=0.938 float in [0,1], exit 0; meept 50682/TTS 8002 untouched; old 7730 bottle removed by brew cleanup (no brew-switch rollback). C1 ADDENDUM (dated 2026-12-08): response carries ADDITIVE keys only — top-level "model" (GGUF path) + answers.speak."type":"noul" echo; C1-required keys present and typed; client mapping unaffected |
+| 02-serving-launch | IN_PROGRESS | 0 | dispatched after 01 pass |
 | 03-decision-client | COMPLETE | 1 | commit e86df4efa; 4 gate tests GREEN; DecisionType on ModelDef+ModelConfig+config.Model; regression ok |
 | 04-decide-seam | COMPLETE | 1 | commit bfcc0815c; 3 sanctioned gate-binding deltas (threshold/failopen binds + interface move per gate Notes); reasons decision:pass/decision:low-p/failopen; cache = shared sentenceCache, denies never cached; wiring default threshold 0.5 when unset |
 | 05-config-surface | COMPLETE | 1 | commit 21153529e; defaultSupervisorPolicy single source (C4 verbatim); daemon dupes deleted; Q3 answered: capabilities=["decision"] is inert marker, live selector is decision_type:"systemone"; template needed zero edits (leaf 04 landed keys; supervisor_enabled ships true per frozen contract — decide path inert while supervisor_model="") |
