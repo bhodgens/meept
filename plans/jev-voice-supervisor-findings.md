@@ -4,6 +4,17 @@
 
 Ship voice-supervisor threshold **0.05** on the Q4_K_M decide path — zero false-rejects on the 135-allow corpus, deny recall 0.48 (honest, below the 0.8 target) — and treat calibration as FAILED-OPEN-RISK: the operator must accept that 13/25 deny-class sentences score above 0.05 and are spoken, pending a model or framing change.
 
+## DECISION (owner ruling, 2026-12-09): option #1 ACCEPTED — ship t=0.05
+
+The owner chose the open-risk posture: t=0.05 ships, deny recall 0.48 accepted
+for now; issue #246 tracks the second-pass deny classifier as the real fix for
+the medical-claim / secret classes. Q4_K_M confirmed as the shipping
+quantization (owner: "Q4_K_M is what I wanted"); the Q4_0-selfbuilt floor arm
+is retired — the GGUF was deleted from disk by owner instruction, and the R5
+floor comparison is CLOSED-UNMEASURED (Q4_K_M measured; Q4_0 removed before
+measurement, no numbers ever existed). The sweep script and corpus remain
+committed should a floor comparison ever be wanted against a future file.
+
 ## Q4_0 floor arm — OWNER-DENIED (dated 2026-12-09)
 
 The Q4_0-selfbuilt sweep was **explicitly denied by the owner at the consent
