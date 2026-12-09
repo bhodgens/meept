@@ -466,6 +466,17 @@ class _AgentsTabState extends ConsumerState<AgentsTab> {
     bool isSelected,
     AgentQuotaState? quotaState,
   ) {
+    // C3 voice tokens (plan voice-agent-visibility): one 'tts_voice·leg'
+    // per leg, multi-leg tokens ', ' joined. The tooltip token additionally
+    // gets ' (+haru)' only when haru == true (null = inherit, false = off);
+    // the roster line prints bare 'tts_voice·leg' segments per C3. GUI
+    // tooltip keeps the space before '(+haru)' (documented deviation vs
+    // the TUI cell's no-space '+haru').
+    final voiceTokens = [
+      for (final v in agent.voiceLegs) '${v.ttsVoice}\u00B7${v.leg}',
+    ];
+    final voiceTooltip =
+        'voice: ${agent.voiceLegs.map((v) => '${v.ttsVoice}\u00B7${v.leg}${v.haru == true ? ' (+haru)' : ''}').join(', ')}';
     // acp executor reference straight off the roster row's M11
     // executor_agent key (Agent.executorAgent). The provider's legacy
     // 404-fallback enrichment copies the employee-list reference onto
@@ -582,6 +593,20 @@ class _AgentsTabState extends ConsumerState<AgentsTab> {
                             ),
                             if (executorAgent.isNotEmpty)
                               const _AcpExecutorBadge(),
+                            // C3 mic badge (plan voice-agent-visibility):
+                            // voice-bound employees only, tooltip carries
+                            // the shared C2 token format.
+                            if (agent.voiceLegs.isNotEmpty)
+                              Tooltip(
+                                message: voiceTooltip,
+                                child: Icon(
+                                  Icons.mic,
+                                  size: 14,
+                                  color: isSelected
+                                      ? CyberpunkColors.orangePrimary
+                                      : CyberpunkColors.greenSuccess,
+                                ),
+                              ),
                             _AgentStatusChip(status: status),
                           ],
                         ),
@@ -594,11 +619,15 @@ class _AgentsTabState extends ConsumerState<AgentsTab> {
                         // config rows carry no C1 fields and render nothing.
                         if (agent.type.isNotEmpty ||
                             agent.activeCount > 0 ||
-                            agent.dailyCostCents > 0)
+                            agent.dailyCostCents > 0 ||
+                            agent.voiceLegs.isNotEmpty)
                           Text(
                             'type: ${agent.type.isEmpty ? 'n/a' : agent.type.toLowerCase()}'
                             ' · active: ${agent.activeCount}'
-                            ' · cost: \$${(agent.dailyCostCents / 100).toStringAsFixed(2)}',
+                            ' · cost: \$${(agent.dailyCostCents / 100).toStringAsFixed(2)}'
+                            // C3: voice segment per leg (', ' joined, same
+                            // style); voice-less rows print nothing new.
+                            '${agent.voiceLegs.isEmpty ? '' : ' · voice: ${voiceTokens.join(', ')}'}',
                             key: ValueKey('agent-roster-${agent.id}'),
                             style: CyberpunkTypography.bodySmall.copyWith(
                               color: CyberpunkColors.midGray,
@@ -772,7 +801,8 @@ class _AgentsTabState extends ConsumerState<AgentsTab> {
             child: SupervisorStatusWidget(
               key: ValueKey('agent-supervisor-${agent.id}'),
               payload: {'supervisor_category': supervisorCategory},
-              zoneId: 'supervisor-${agent.id.toLowerCase()}-$supervisorCategory',
+              zoneId:
+                  'supervisor-${agent.id.toLowerCase()}-$supervisorCategory',
             ),
           ),
         // acp executor detail line (phase 3 display parity with the

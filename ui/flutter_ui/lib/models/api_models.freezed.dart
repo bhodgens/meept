@@ -2184,6 +2184,199 @@ abstract class _TaskStep implements TaskStep {
       throw _privateConstructorUsedError;
 }
 
+VoiceLeg _$VoiceLegFromJson(Map<String, dynamic> json) {
+  return _VoiceLeg.fromJson(json);
+}
+
+/// @nodoc
+mixin _$VoiceLeg {
+  String get leg => throw _privateConstructorUsedError;
+  @JsonKey(name: 'tts_voice')
+  String get ttsVoice => throw _privateConstructorUsedError;
+  bool? get haru => throw _privateConstructorUsedError;
+
+  Map<String, dynamic> toJson() => throw _privateConstructorUsedError;
+  @JsonKey(ignore: true)
+  $VoiceLegCopyWith<VoiceLeg> get copyWith =>
+      throw _privateConstructorUsedError;
+}
+
+/// @nodoc
+abstract class $VoiceLegCopyWith<$Res> {
+  factory $VoiceLegCopyWith(VoiceLeg value, $Res Function(VoiceLeg) then) =
+      _$VoiceLegCopyWithImpl<$Res, VoiceLeg>;
+  @useResult
+  $Res call({
+    String leg,
+    @JsonKey(name: 'tts_voice') String ttsVoice,
+    bool? haru,
+  });
+}
+
+/// @nodoc
+class _$VoiceLegCopyWithImpl<$Res, $Val extends VoiceLeg>
+    implements $VoiceLegCopyWith<$Res> {
+  _$VoiceLegCopyWithImpl(this._value, this._then);
+
+  // ignore: unused_field
+  final $Val _value;
+  // ignore: unused_field
+  final $Res Function($Val) _then;
+
+  @pragma('vm:prefer-inline')
+  @override
+  $Res call({
+    Object? leg = null,
+    Object? ttsVoice = null,
+    Object? haru = freezed,
+  }) {
+    return _then(
+      _value.copyWith(
+            leg: null == leg
+                ? _value.leg
+                : leg // ignore: cast_nullable_to_non_nullable
+                      as String,
+            ttsVoice: null == ttsVoice
+                ? _value.ttsVoice
+                : ttsVoice // ignore: cast_nullable_to_non_nullable
+                      as String,
+            haru: freezed == haru
+                ? _value.haru
+                : haru // ignore: cast_nullable_to_non_nullable
+                      as bool?,
+          )
+          as $Val,
+    );
+  }
+}
+
+/// @nodoc
+abstract class _$$VoiceLegImplCopyWith<$Res>
+    implements $VoiceLegCopyWith<$Res> {
+  factory _$$VoiceLegImplCopyWith(
+    _$VoiceLegImpl value,
+    $Res Function(_$VoiceLegImpl) then,
+  ) = __$$VoiceLegImplCopyWithImpl<$Res>;
+  @override
+  @useResult
+  $Res call({
+    String leg,
+    @JsonKey(name: 'tts_voice') String ttsVoice,
+    bool? haru,
+  });
+}
+
+/// @nodoc
+class __$$VoiceLegImplCopyWithImpl<$Res>
+    extends _$VoiceLegCopyWithImpl<$Res, _$VoiceLegImpl>
+    implements _$$VoiceLegImplCopyWith<$Res> {
+  __$$VoiceLegImplCopyWithImpl(
+    _$VoiceLegImpl _value,
+    $Res Function(_$VoiceLegImpl) _then,
+  ) : super(_value, _then);
+
+  @pragma('vm:prefer-inline')
+  @override
+  $Res call({
+    Object? leg = null,
+    Object? ttsVoice = null,
+    Object? haru = freezed,
+  }) {
+    return _then(
+      _$VoiceLegImpl(
+        leg: null == leg
+            ? _value.leg
+            : leg // ignore: cast_nullable_to_non_nullable
+                  as String,
+        ttsVoice: null == ttsVoice
+            ? _value.ttsVoice
+            : ttsVoice // ignore: cast_nullable_to_non_nullable
+                  as String,
+        haru: freezed == haru
+            ? _value.haru
+            : haru // ignore: cast_nullable_to_non_nullable
+                  as bool?,
+      ),
+    );
+  }
+}
+
+/// @nodoc
+@JsonSerializable()
+class _$VoiceLegImpl implements _VoiceLeg {
+  const _$VoiceLegImpl({
+    this.leg = '',
+    @JsonKey(name: 'tts_voice') this.ttsVoice = '',
+    this.haru,
+  });
+
+  factory _$VoiceLegImpl.fromJson(Map<String, dynamic> json) =>
+      _$$VoiceLegImplFromJson(json);
+
+  @override
+  @JsonKey()
+  final String leg;
+  @override
+  @JsonKey(name: 'tts_voice')
+  final String ttsVoice;
+  @override
+  final bool? haru;
+
+  @override
+  String toString() {
+    return 'VoiceLeg(leg: $leg, ttsVoice: $ttsVoice, haru: $haru)';
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        (other.runtimeType == runtimeType &&
+            other is _$VoiceLegImpl &&
+            (identical(other.leg, leg) || other.leg == leg) &&
+            (identical(other.ttsVoice, ttsVoice) ||
+                other.ttsVoice == ttsVoice) &&
+            (identical(other.haru, haru) || other.haru == haru));
+  }
+
+  @JsonKey(ignore: true)
+  @override
+  int get hashCode => Object.hash(runtimeType, leg, ttsVoice, haru);
+
+  @JsonKey(ignore: true)
+  @override
+  @pragma('vm:prefer-inline')
+  _$$VoiceLegImplCopyWith<_$VoiceLegImpl> get copyWith =>
+      __$$VoiceLegImplCopyWithImpl<_$VoiceLegImpl>(this, _$identity);
+
+  @override
+  Map<String, dynamic> toJson() {
+    return _$$VoiceLegImplToJson(this);
+  }
+}
+
+abstract class _VoiceLeg implements VoiceLeg {
+  const factory _VoiceLeg({
+    final String leg,
+    @JsonKey(name: 'tts_voice') final String ttsVoice,
+    final bool? haru,
+  }) = _$VoiceLegImpl;
+
+  factory _VoiceLeg.fromJson(Map<String, dynamic> json) =
+      _$VoiceLegImpl.fromJson;
+
+  @override
+  String get leg;
+  @override
+  @JsonKey(name: 'tts_voice')
+  String get ttsVoice;
+  @override
+  bool? get haru;
+  @override
+  @JsonKey(ignore: true)
+  _$$VoiceLegImplCopyWith<_$VoiceLegImpl> get copyWith =>
+      throw _privateConstructorUsedError;
+}
+
 Agent _$AgentFromJson(Map<String, dynamic> json) {
   return _Agent.fromJson(json);
 }
@@ -2220,7 +2413,10 @@ mixin _$Agent {
   @JsonKey(name: 'findings_count')
   int get findingsCount => throw _privateConstructorUsedError;
   @JsonKey(name: 'last_invocation')
-  DateTime? get lastInvocation => throw _privateConstructorUsedError;
+  DateTime? get lastInvocation => throw _privateConstructorUsedError; // C3 voice visibility (plan voice-agent-visibility): roster rows for
+  // voice-bound employees carry their legs; absent key -> empty (R5).
+  @JsonKey(name: 'voice_legs')
+  List<VoiceLeg> get voiceLegs => throw _privateConstructorUsedError;
 
   Map<String, dynamic> toJson() => throw _privateConstructorUsedError;
   @JsonKey(ignore: true)
@@ -2248,6 +2444,7 @@ abstract class $AgentCopyWith<$Res> {
     @JsonKey(name: 'drift_score') double driftScore,
     @JsonKey(name: 'findings_count') int findingsCount,
     @JsonKey(name: 'last_invocation') DateTime? lastInvocation,
+    @JsonKey(name: 'voice_legs') List<VoiceLeg> voiceLegs,
   });
 }
 
@@ -2279,6 +2476,7 @@ class _$AgentCopyWithImpl<$Res, $Val extends Agent>
     Object? driftScore = null,
     Object? findingsCount = null,
     Object? lastInvocation = freezed,
+    Object? voiceLegs = null,
   }) {
     return _then(
       _value.copyWith(
@@ -2342,6 +2540,10 @@ class _$AgentCopyWithImpl<$Res, $Val extends Agent>
                 ? _value.lastInvocation
                 : lastInvocation // ignore: cast_nullable_to_non_nullable
                       as DateTime?,
+            voiceLegs: null == voiceLegs
+                ? _value.voiceLegs
+                : voiceLegs // ignore: cast_nullable_to_non_nullable
+                      as List<VoiceLeg>,
           )
           as $Val,
     );
@@ -2372,6 +2574,7 @@ abstract class _$$AgentImplCopyWith<$Res> implements $AgentCopyWith<$Res> {
     @JsonKey(name: 'drift_score') double driftScore,
     @JsonKey(name: 'findings_count') int findingsCount,
     @JsonKey(name: 'last_invocation') DateTime? lastInvocation,
+    @JsonKey(name: 'voice_legs') List<VoiceLeg> voiceLegs,
   });
 }
 
@@ -2402,6 +2605,7 @@ class __$$AgentImplCopyWithImpl<$Res>
     Object? driftScore = null,
     Object? findingsCount = null,
     Object? lastInvocation = freezed,
+    Object? voiceLegs = null,
   }) {
     return _then(
       _$AgentImpl(
@@ -2465,6 +2669,10 @@ class __$$AgentImplCopyWithImpl<$Res>
             ? _value.lastInvocation
             : lastInvocation // ignore: cast_nullable_to_non_nullable
                   as DateTime?,
+        voiceLegs: null == voiceLegs
+            ? _value._voiceLegs
+            : voiceLegs // ignore: cast_nullable_to_non_nullable
+                  as List<VoiceLeg>,
       ),
     );
   }
@@ -2489,7 +2697,9 @@ class _$AgentImpl implements _Agent {
     @JsonKey(name: 'drift_score') this.driftScore = 0.0,
     @JsonKey(name: 'findings_count') this.findingsCount = 0,
     @JsonKey(name: 'last_invocation') this.lastInvocation,
-  }) : _frontmatter = frontmatter;
+    @JsonKey(name: 'voice_legs') final List<VoiceLeg> voiceLegs = const [],
+  }) : _frontmatter = frontmatter,
+       _voiceLegs = voiceLegs;
 
   factory _$AgentImpl.fromJson(Map<String, dynamic> json) =>
       _$$AgentImplFromJson(json);
@@ -2554,10 +2764,22 @@ class _$AgentImpl implements _Agent {
   @override
   @JsonKey(name: 'last_invocation')
   final DateTime? lastInvocation;
+  // C3 voice visibility (plan voice-agent-visibility): roster rows for
+  // voice-bound employees carry their legs; absent key -> empty (R5).
+  final List<VoiceLeg> _voiceLegs;
+  // C3 voice visibility (plan voice-agent-visibility): roster rows for
+  // voice-bound employees carry their legs; absent key -> empty (R5).
+  @override
+  @JsonKey(name: 'voice_legs')
+  List<VoiceLeg> get voiceLegs {
+    if (_voiceLegs is EqualUnmodifiableListView) return _voiceLegs;
+    // ignore: implicit_dynamic_type
+    return EqualUnmodifiableListView(_voiceLegs);
+  }
 
   @override
   String toString() {
-    return 'Agent(id: $id, name: $name, description: $description, enabled: $enabled, prompt: $prompt, frontmatter: $frontmatter, type: $type, status: $status, role: $role, activeCount: $activeCount, dailyCostCents: $dailyCostCents, executorAgent: $executorAgent, driftScore: $driftScore, findingsCount: $findingsCount, lastInvocation: $lastInvocation)';
+    return 'Agent(id: $id, name: $name, description: $description, enabled: $enabled, prompt: $prompt, frontmatter: $frontmatter, type: $type, status: $status, role: $role, activeCount: $activeCount, dailyCostCents: $dailyCostCents, executorAgent: $executorAgent, driftScore: $driftScore, findingsCount: $findingsCount, lastInvocation: $lastInvocation, voiceLegs: $voiceLegs)';
   }
 
   @override
@@ -2589,7 +2811,11 @@ class _$AgentImpl implements _Agent {
             (identical(other.findingsCount, findingsCount) ||
                 other.findingsCount == findingsCount) &&
             (identical(other.lastInvocation, lastInvocation) ||
-                other.lastInvocation == lastInvocation));
+                other.lastInvocation == lastInvocation) &&
+            const DeepCollectionEquality().equals(
+              other._voiceLegs,
+              _voiceLegs,
+            ));
   }
 
   @JsonKey(ignore: true)
@@ -2611,6 +2837,7 @@ class _$AgentImpl implements _Agent {
     driftScore,
     findingsCount,
     lastInvocation,
+    const DeepCollectionEquality().hash(_voiceLegs),
   );
 
   @JsonKey(ignore: true)
@@ -2642,6 +2869,7 @@ abstract class _Agent implements Agent {
     @JsonKey(name: 'drift_score') final double driftScore,
     @JsonKey(name: 'findings_count') final int findingsCount,
     @JsonKey(name: 'last_invocation') final DateTime? lastInvocation,
+    @JsonKey(name: 'voice_legs') final List<VoiceLeg> voiceLegs,
   }) = _$AgentImpl;
 
   factory _Agent.fromJson(Map<String, dynamic> json) = _$AgentImpl.fromJson;
@@ -2691,6 +2919,10 @@ abstract class _Agent implements Agent {
   @override
   @JsonKey(name: 'last_invocation')
   DateTime? get lastInvocation;
+  @override // C3 voice visibility (plan voice-agent-visibility): roster rows for
+  // voice-bound employees carry their legs; absent key -> empty (R5).
+  @JsonKey(name: 'voice_legs')
+  List<VoiceLeg> get voiceLegs;
   @override
   @JsonKey(ignore: true)
   _$$AgentImplCopyWith<_$AgentImpl> get copyWith =>
