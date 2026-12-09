@@ -363,6 +363,27 @@ func NewServer(cfg ServerConfig, configSvc *ConfigService, daemonCtrl DaemonCont
 type wsConn struct {
 	conn *websocket.Conn
 	mu   sync.Mutex
+
+	// identity is the authenticated principal captured from the upgrade
+	// request context in handleWebSocket (store-backed multi-user mode:
+	// StoreAuth stashes an *auth.Identity under ctxIdentityKey{}). It is
+	// nil in legacy single-key mode and for unidentified upgrades.
+	// IMPORTANT (owner-decision seam, subscription authorization): a nil
+	// identity or an identity with an empty UserID means the connection is
+	// UNRESTRICTED — exactly the legacy behavior. Ownership enforcement in
+	// handleWSSubscribe only applies to connections carrying a real user
+	// id, so this field can never deny-open legacy clients.
+	identity *auth.Identity
+}
+
+// wsIdentityUserID returns the owning user id recorded on the connection,
+// or "" when the connection is unidentified (legacy mode / no stashed
+// identity). Unidentified connections are unrestricted by design.
+func (w *wsConn) wsIdentityUserID() string {
+	if w == nil || w.identity == nil {
+		return ""
+	}
+	return w.identity.UserID
 }
 
 // write writes a pre-marshaled payload under the per-connection mutex.
@@ -3032,6 +3053,15 @@ func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	wsServer := &websocket.Server{
 		Handler: websocket.Handler(func(conn *websocket.Conn) {
 			wc := &wsConn{conn: conn}
+			// Capture the authenticated principal stashed by whichever auth
+			// middleware ran on the upgrade request (identity.go: StoreAuth
+			// stashes *auth.Identity under ctxIdentityKey{}; the legacy
+			// middleware stashes only the raw key string). Nil in legacy
+			// single-key mode — the connection is then unrestricted (see the
+			// wsConn.identity owner-decision seam comment).
+			if identity, ok := IdentityFromContext(r.Context()); ok {
+				wc.identity = identity
+			}
 			s.wsHub.Register(wc)
 			// Use r.RemoteAddr instead of conn.RemoteAddr() because x/net/websocket's
 			// RemoteAddr() returns config.Origin which is nil for server-side conns
@@ -3161,6 +3191,36 @@ func (s *Server) handleWSSubscribe(wc *wsConn, msg *WSMessage) {
 	}
 	channel = normalizeChannel(channel)
 
+	// Subscription authorization seam (owner decision pending — log-only).
+	//
+	// Ownership data EXISTS (sessions.owner_id column, internal/session
+	// store_sqlite.go:282; auth.Identity.UserID), so the data needed to
+	// reject cross-owner subscribes is present on BOTH sides: the
+	// connection carries its authenticated principal (wsConn.identity,
+	// captured at upgrade) and the store can resolve the named session's
+	// owner. Today an authenticated user A can subscribe to any session id,
+	// including sessions owned by user B — this check documents and LOGS
+	// the violation but does not yet reject the frame. Enabling the reject
+	// requires an owner decision because cross-owner subscriptions are the
+	// documented operator surface (internal/comm/AGENTS.md broadcast
+	// semantics) until subscription authorization is switched on.
+	//
+	// Enforcement shape (mirrors session.VisibleTo): a connection without
+	// an identity (legacy single-key mode) and sessions that resolve to no
+	// owner (unowned legacy rows) are unrestricted — flipping this on can
+	// never deny-open existing legacy clients.
+	if sessionID != "" {
+		if userID := wc.wsIdentityUserID(); userID != "" {
+			if denied := s.wsSubscribeOwnershipViolation(sessionID, userID); denied {
+				s.logger.Warn("ws subscribe ownership violation (log-only; owner decision pending)",
+					"remote", wc.conn.RemoteAddr(),
+					"user", userID,
+					"session", sessionID,
+					"channel", channel)
+			}
+		}
+	}
+
 	// Register session filter for progress event filtering BEFORE the ack:
 	// a client that fires a turn on "subscribed" receipt must have its
 	// early events evaluated with the filter already armed, or they are
@@ -3230,6 +3290,35 @@ func (s *Server) handleWSUnsubscribe(wc *wsConn, msg *WSMessage) {
 		s.wsHub.SuppressAll(wc)
 		s.logger.Debug("ws connection-wide unsubscribe", "remote", wc.conn.RemoteAddr(), "channel", channel)
 	}
+}
+
+// wsSubscribeOwnershipViolation reports whether the identified user is
+// forbidden from subscribing to the named session. The session store is
+// OPTIONAL here: when no store is wired (bare test servers, minimal
+// deployments) the check is unrestricted, matching the legacy surface.
+// Resolution mirrors session.VisibleTo exactly:
+//   - no wired store                          → not a violation
+//   - unknown session id (already deleted)    → not a violation
+//   - unowned session (owner_id == "" legacy) → not a violation
+//   - owner == the subscriber                 → not a violation
+//   - owner != the subscriber                 → violation
+//
+// Callers gate on an identified connection (wsIdentityUserID() != ""), so
+// legacy unidentified connections never reach the ownership comparison at
+// all. This is the log-only seam's decision function; flipping the
+// enforcement from log to reject reuses it unchanged.
+func (s *Server) wsSubscribeOwnershipViolation(sessionID, userID string) bool {
+	if s.mcpServices == nil || s.mcpServices.SessionStore == nil {
+		return false
+	}
+	if ownerStore, ok := s.mcpServices.SessionStore.(sessionpkg.OwnerStore); ok {
+		sess := ownerStore.GetForViewer(context.Background(), nil, sessionID)
+		if sess == nil || sess.OwnerID == "" || sess.OwnerID == userID {
+			return false
+		}
+		return true
+	}
+	return false
 }
 
 // handleMCPPost handles POST /mcp - JSON-RPC requests over HTTP.
