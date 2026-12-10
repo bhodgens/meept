@@ -51,6 +51,7 @@ Examples:
   meept agents amend <id> --field=constraints.risk_ceiling high
   meept agents goals --employee=researcher       # list goals with health
   meept agents audit <id> --since=24h            # recent audit findings
+  meept agents export <id> employee.md             # share as markdown
 
 See: docs/workflows/employees.md
 `
@@ -84,6 +85,7 @@ func newAgentsCmd() *cobra.Command {
 	cmd.AddCommand(newAgentsSetGateCmd())
 	cmd.AddCommand(newAgentsAuditCmd())
 	cmd.AddCommand(newAgentsChildrenCmd())
+	cmd.AddCommand(newAgentsExportCmd())
 
 	return cmd
 }
