@@ -173,10 +173,10 @@ After all leaves REVIEWED:
 
 | Leaf | Status | Notes |
 |------|--------|-------|
-| 01-export-renderer | PENDING | |
-| 02-cli-export | PENDING | |
-| 03-e2e-manifest | PENDING | |
-| 04-docs | PENDING | |
+| 01-export-renderer | COMPLETE | commit 670aa46f8; independent round-trip proof re-run in-session (Parse(Render(example))==orig, reflect.DeepEqual) |
+| 02-cli-export | COMPLETE | commit 163909357; live-daemon stdout/file byte-identity proof |
+| 03-e2e-manifest | COMPLETE | commit db34aa567 (+path_map fix in 670aa46f8); suite GREEN: TestExportHiredEmployeeMarkdown 47.9s, TestExportImportRoundTrip 0.4s |
+| 04-docs | COMPLETE | commit 8b5fa4b1e; make agents-check passed |
 
 ## Open Questions
 
