@@ -238,6 +238,9 @@
       "goal-loop",
       "goals-plans"
     ],
+    "internal/employeemd/": [
+      "employee-markdown"
+    ],
     "internal/acp/": [
       "acp-persona-route",
       "acp-wire",
@@ -1829,7 +1832,9 @@
         "employee-markdown-01 agents validate companion.md accepts a markdown employee definition and reports it valid, naming the id",
         "employee-markdown-02 agents create companion.md registers the employee (visible in agents list) and persists a constitution whose purpose matches the fixture frontmatter",
         "employee-markdown-03 the .md frontmatter constitution round-trips unchanged through agents.get (purpose, autonomy_tier= tier_2_propose, constraints.risk_ceiling= low)",
-        "employee-markdown-04 agents update companion <companion_updated.md> adopts the updated file's body as the new prompt, read back over agents.get"
+        "employee-markdown-04 agents update companion <companion_updated.md> adopts the updated file's body as the new prompt, read back over agents.get",
+        "employee-markdown-05 agents export <id> <file> writes an EMPLOYEE.md whose frontmatter carries id, purpose, autonomy_tier, risk_ceiling and the prompt body",
+        "employee-markdown-06 the exported .md re-imports (agents create) into an equal employee (constitution purpose/tier/risk_ceiling + prompt via agents.get)"
       ],
       "note": "RED gate for the employee-markdown tree: an EMPLOYEE.md definition (frontmatter -> employee definition, body -> prompt) flowing through agents validate/create/update to a persisted employee, asserted over the live harness daemon (CLI + agents.get RPC). Fails RED today for the missing-implementation reason - the employeemd parser and the CLI .md dispatch do not exist (readDefinitionFile JSON5-parses the file, so a .md path is rejected); no rigging or assertion bug makes these fail. Goes GREEN when the .md parse + dispatch land."
     },
@@ -5908,6 +5913,26 @@
       "title": "agents update companion <companion_updated.md> adopts the updated file's body as the new prompt via agents.get",
       "paths": [
         "cmd/meept/agents_cmd.go"
+      ]
+    },
+    {
+      "id": "employee-markdown-05",
+      "suite": "employee-markdown",
+      "diff": "M",
+      "title": "agents export <id> <file> writes an EMPLOYEE.md whose frontmatter carries id, purpose, autonomy_tier, risk_ceiling and the prompt body",
+      "paths": [
+        "cmd/meept/agents_export.go",
+        "internal/employeemd/export.go"
+      ]
+    },
+    {
+      "id": "employee-markdown-06",
+      "suite": "employee-markdown",
+      "diff": "M",
+      "title": "the exported .md re-imports (agents create) into an equal employee (constitution purpose/tier/risk_ceiling + prompt via agents.get)",
+      "paths": [
+        "cmd/meept/agents_export.go",
+        "internal/employeemd/export.go"
       ]
     },
     {
