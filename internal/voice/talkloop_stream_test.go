@@ -150,6 +150,14 @@ func TestStreamSaySequence(t *testing.T) {
 		}
 		return normalizeWords(strings.Join(spoken, " ")) == normalizeWords(reply)
 	})
+	// Wait for the completion frame's last=true too: the streamed says
+	// alone can carry the full reply text, so the concat wait above can
+	// pass before the completion path's own frame is captured (CI run at
+	// fe9c6f92e: concat passed, finalFlags read 0). Wait FOR the flag,
+	// then assert the exact count.
+	waitFor(t, 2*time.Second, "the completion say with last=true", func() bool {
+		return finalFlags(frames) >= 1
+	})
 	if got := finalFlags(frames); got != 1 {
 		t.Errorf("say frames with last=true = %d, want exactly 1", got)
 	}
