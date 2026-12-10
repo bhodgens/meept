@@ -629,6 +629,31 @@ meept agents create config/employees/example-employee.md     # registers the emp
 .`json5` definitions remain fully supported - `.md` is an additional surface,
 not a replacement.
 
+## Sharing employees as markdown
+
+`meept agents export` turns a hired employee back into an `EMPLOYEE.md` - its
+definition plus constitution - the inverse of the authoring path above. The
+path argument is optional: omit it (or pass `-`) and the markdown goes to
+stdout, so you can pipe or preview it; pass a file path and it writes that
+file and prints `exported agent <id> -> <path>`.
+
+```bash
+meept agents export secretary secretary.md        # write the file
+# then send secretary.md to whoever should run the employee
+meept agents validate secretary.md                # recipient: offline check
+meept agents create secretary.md                  # recipient: hire it
+```
+
+Round-trip guarantee: an exported file re-parses through the existing
+`agents create <file>.md` path - `Parse(Render(def))` reproduces the
+definition - so a recipient's `create` sees exactly what the source daemon
+holds for the markdown-representable fields.
+
+Source of truth: the sqlite store stays authoritative at runtime. Live state
+(goals, audit findings, amendments) is not in the export; amendments route via
+`agents amend`, as always. Editing an exported file and re-creating from it is
+operator intent - a new or replaced employee - not a sync mechanism.
+
 ---
 
 ## TUI
