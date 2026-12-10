@@ -238,6 +238,9 @@
       "goal-loop",
       "goals-plans"
     ],
+    "internal/employeemd/": [
+      "employee-markdown"
+    ],
     "internal/acp/": [
       "acp-persona-route",
       "acp-wire",
