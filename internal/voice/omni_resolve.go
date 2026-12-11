@@ -89,9 +89,9 @@ func ResolveOmni(cfg config.VoiceConfig, employeeID string) OmniProfile {
 		rowTimeout = entry.OmniRouterTimeoutMs
 	}
 	p := OmniProfile{
-		Provider:        cfg.OmniProvider,
-		Model:           cfg.OmniModel,
-		InjectMode:      omniString(rowInject, cfg.OmniInjectMode, OmniInjectParaphrase),
+		Provider:   cfg.OmniProvider,
+		Model:      cfg.OmniModel,
+		InjectMode: omniString(rowInject, cfg.OmniInjectMode, OmniInjectParaphrase),
 		// Row > global per schema.go:7488 (the tts_voice chain); reading
 		// cfg.OmniVoice only (the pre-fix shape) silently dropped the
 		// per-employee clone id and every row-configured leg spoke the
