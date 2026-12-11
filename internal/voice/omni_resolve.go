@@ -80,18 +80,23 @@ func omniInt(row *int, global, def int) int {
 // resolves it once per call at the wiring sites.
 func ResolveOmni(cfg config.VoiceConfig, employeeID string) OmniProfile {
 	entry := omniEntry(cfg, employeeID)
-	var rowInject, rowRouter string
+	var rowInject, rowRouter, rowVoice string
 	var rowTimeout *int
 	if entry != nil {
 		rowInject = entry.OmniInjectMode
 		rowRouter = entry.OmniRouter
+		rowVoice = entry.OmniVoice
 		rowTimeout = entry.OmniRouterTimeoutMs
 	}
 	p := OmniProfile{
 		Provider:        cfg.OmniProvider,
 		Model:           cfg.OmniModel,
 		InjectMode:      omniString(rowInject, cfg.OmniInjectMode, OmniInjectParaphrase),
-		Voice:           cfg.OmniVoice,
+		// Row > global per schema.go:7488 (the tts_voice chain); reading
+		// cfg.OmniVoice only (the pre-fix shape) silently dropped the
+		// per-employee clone id and every row-configured leg spoke the
+		// adapter's vendor default (bughunt 2026-12-11, call-out).
+		Voice:           omniString(rowVoice, cfg.OmniVoice, ""),
 		Router:          omniString(rowRouter, cfg.OmniRouter, OmniRouterAuto),
 		RouterTimeoutMs: omniInt(rowTimeout, cfg.OmniRouterTimeoutMs, config.DefaultOmniRouterTimeoutMs),
 	}
