@@ -672,9 +672,11 @@ func (p *pipeline) omniAudioChunk(pcm []byte) {
 	if len(pcm) == 0 {
 		return
 	}
-	// Retention tee (03/04 T2, C-O10): the EXACT bytes this lane hands
-	// to the .out socket, when retention is on (default off = no-op).
-	p.omniTeePlay(pcm)
+	// The vendor-rate -> call-rate hop runs in omniOutReader (the
+	// stream's C-O6 seam, decided at open); this lane carries raw
+	// adapter bursts into the segment pipe. The retention tee moved
+	// beside the socket write so it keeps recording the EXACT bytes
+	// handed to .out (post-resample), not the vendor stream.
 	if _, err := p.omniActivePipe().Write(pcm); err != nil {
 		// The read side died: pipeline teardown, or the writer side
 		// errored and closed its end. The stream is over either way.
@@ -826,6 +828,37 @@ func (p *pipeline) omniOutReader(pr *io.PipeReader, gen uint64) {
 	defer pr.Close()         //nolint:errcheck // read-side close is fire-and-forget
 	buf := make([]byte, 960) // 30 ms at 16k s16le — > any single resampler hop
 	eof := false
+	// C-O6 hosted-lane hop (bughunt 2026-12-11, call-out): the adapter
+	// emits at NegotiatedOutputRate() (24 kHz for qwen + gemini), the
+	// .out socket is negotiated at p.sampleRt (16 kHz). Writing raw
+	// vendor bytes made every hosted answer play 1.5x slow and low —
+	// the splice path already resampled (:1083); this lane missed it.
+	// ONE converter for the stream's life: sub-sample carry is
+	// preserved across bursts, and a stream torn down mid-segment loses
+	// only the truncated residue (the reader discards it at EOF).
+	var src io.Reader = pr
+	p.playMu.Lock()
+	sess := p.omniSess
+	dstRate := p.sampleRt
+	p.playMu.Unlock()
+	if sess != nil {
+		if outRate := sess.NegotiatedOutputRate(); outRate > 0 && outRate != dstRate {
+			rs := p.resamplerForChild()
+			if rs == nil {
+				// No seam: degrade to passthrough (pitch-shifted audio
+				// beats silence — same posture as a failed conversion).
+				// Loud once per stream, never per chunk.
+				p.logger.Warn("voicechild: omni hosted lane rate mismatch and no resampler wired; passthrough",
+					"vendor_rate", outRate, "call_rate", dstRate, "call_id", p.ccid)
+			} else if rc, rerr := rs(pr, outRate, dstRate); rerr != nil {
+				p.logger.Warn("voicechild: omni hosted lane resample failed; passthrough",
+					"err", rerr, "call_id", p.ccid)
+			} else {
+				defer rc.Close() //nolint:errcheck // wraps pr; both close paths idempotent
+				src = rc
+			}
+		}
+	}
 	for !eof {
 		p.playMu.Lock()
 		dropped := p.dropQueued || p.playGen != gen
@@ -833,7 +866,7 @@ func (p *pipeline) omniOutReader(pr *io.PipeReader, gen uint64) {
 		if dropped {
 			return // barge-in: played SUPPRESSED (phantom guard)
 		}
-		n, err := pr.Read(buf)
+		n, err := src.Read(buf)
 		if n > 0 {
 			p.playMu.Lock()
 			dropped = p.dropQueued || p.playGen != gen
@@ -841,6 +874,10 @@ func (p *pipeline) omniOutReader(pr *io.PipeReader, gen uint64) {
 			if dropped {
 				return // clear landed mid-chunk: drop, no played
 			}
+			// Retention tee (03/04 T2, C-O10): the EXACT bytes this
+			// reader hands to the .out socket — post-hop since the
+			// bughunt 2026-12-11 fix (the tee doc names 16 kHz raw).
+			p.omniTeePlay(buf[:n])
 			if _, werr := p.audioOut.Write(buf[:n]); werr != nil {
 				p.logger.Warn("voicechild: omni audio out write", "err", werr, "call_id", p.ccid)
 				return
