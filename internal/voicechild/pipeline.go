@@ -133,10 +133,28 @@ type pipeline struct {
 	// pending on the open stream's natural drain (cleared by a barge-in
 	// — the :470 phantom guard). omniInjectMode is the keys frame's
 	// omni_inject_mode (empty = paraphrase default, C-O3).
-	omniStream      *omniOutStream
-	omniPlayedArmed bool
-	omniPlayedStamp bool
-	omniInjectMode  string
+	//
+	// omniLegClosed arms the M25 exactly-once-per-call leg_closed frame;
+	// omniLastInjectSeq is the A8 stale-inject guard's last APPLIED
+	// director TurnSeq (L6; 0 = none applied yet — a stamped inject
+	// only applies when its seq strictly exceeds this value, an
+	// unstamped (0) inject always applies per A8); omniPlaying is the
+	// M4 playback-state mirror's OWNER token (bughunt 2026-12-11): the
+	// hosted output chain whose audio is on .out RIGHT NOW. Set at
+	// stream install alongside speaking=true + lastSelfAudioAt; the
+	// owner's natural drain or its own close clears speaking + lands
+	// the stop stamp. Pointer identity makes a stale reader or a
+	// superseded stream never mute a newer stream's claim (mirrors the
+	// cascade playbackStream's gen-scoped speaking bookkeeping, so
+	// rmsBargeInCheck's omni branch and echoTimingEvidence become
+	// reachable on the hosted leg).
+	omniStream        *omniOutStream
+	omniPlayedArmed   bool
+	omniPlayedStamp   bool
+	omniInjectMode    string
+	omniLegClosed     bool
+	omniLastInjectSeq int
+	omniPlaying       *omniOutStream
 
 	// Local haru leg (plan 20261129-haru-voice-leg CH5, haru_leg.go):
 	// the attached duplex-session driver. playMu-guarded like every
@@ -3261,15 +3279,17 @@ func (p *pipeline) rmsBargeInCheck(chunk []byte) {
 		// energy/echo/evidence gates below, and NEVER emits a second
 		// frame of its own. The early-return cascade below is untouched:
 		// phone and plain-local legs keep byte-identical behavior.
-		if !p.speaking {
-			return
-		}
+		//
+		// F1/M4 pin (bughunt 2026-12-11): the state snapshot is ONE
+		// playMu take (speaking/interrupted/dropQueued are all playMu-
+		// guarded fields, and the omni stream install/close sites now
+		// write speaking from the pump/gap-watcher goroutines — an
+		// unsynchronized read here would race them under -race once the
+		// hosted playback mirror is real). Semantics unchanged: the trip
+		// needs speaking AND a loud chunk AND an unlatched floor.
 		over := rmsChunkOver(chunk, p.bargeInRms)
-		if !over {
-			return
-		}
 		p.playMu.Lock()
-		loud := !p.interrupted && !p.dropQueued
+		loud := p.speaking && over && !p.interrupted && !p.dropQueued
 		p.playMu.Unlock()
 		if !loud {
 			return

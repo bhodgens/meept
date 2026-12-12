@@ -161,7 +161,23 @@ func (p *pipeline) startOmniLeg(k KeysFrame, factory omniSessionFactory) error {
 		}
 		return fmt.Errorf("omni: connect %s for call %s: %w", vendor, p.ccid, err)
 	}
+	// L5 (bughunt 2026-12-11): a teardown racing the vendor dial would
+	// publish omniSess AFTER close()'s teardown take had already run,
+	// orphaning the vendor session (nothing would ever Close it). Re-check
+	// the pipeline ctx under the same playMu take that publishes, so
+	// publish-vs-teardown is one atomic decision: a cancelled pipeline
+	// closes the fresh session and fails the start (the caller's WARN
+	// fallback then degrades the already-dead call — a no-op against the
+	// cancelled ctx).
 	p.playMu.Lock()
+	if p.ctx.Err() != nil {
+		p.playMu.Unlock()
+		if cerr := sess.Close(); cerr != nil {
+			p.logger.Debug("voicechild: omni session close after cancelled connect",
+				"err", cerr, "call_id", p.ccid)
+		}
+		return fmt.Errorf("omni: pipeline closed during connect for call %s", p.ccid)
+	}
 	p.omniSess = sess
 	p.playMu.Unlock()
 	p.omniMaybeArmRecorder(k)
@@ -192,6 +208,57 @@ func (p *pipeline) omniAdapterFor(vendor string, factory omniSessionFactory) omn
 		return nil
 	}
 	return a
+}
+
+// degradeToCascade is THE ONE hosted-leg -> cascade-leg degrade (bughunt
+// 2026-12-11 H1, shared with the M25 mid-call death). Clearing the
+// applied omni selectors under playMu is the load-bearing half: without
+// it the latch keeps omniSelected() true, pipeline.go's mic pump
+// `continue`s past pcmCh forever (the call is permanently deaf — no STT
+// consumer), and omniHandleInject WARN-drops every director inject (the
+// call is permanently mute). After the clear the cascade lanes re-open
+// exactly like the normal keys path: the mic pump feeds pcmCh,
+// constructProviders installs the real STT/TTS, startTranscripts dials
+// the transcript session (the once-guard makes a repeat call a no-op),
+// and say frames + inject-driven local TTS speak again.
+//
+// cause names the trigger for the operator WARN ("start failed" at keys
+// time, "session closed mid-call" for M25). An already-running omni
+// session is closed best-effort; the open output stream is retired
+// WITHOUT a played edge (cut hosted audio never fakes an end-of-turn —
+// the :470 phantom guard; the daemon's drain watch rides its fallback
+// margin). Teardown-safe: a pipeline whose ctx already cancelled needs
+// no re-arm (close() is draining everything).
+func (p *pipeline) degradeToCascade(c *Child, cause string) error {
+	p.playMu.Lock()
+	vendor := p.omniVendor
+	sess := p.omniSess
+	p.omniVendor = ""
+	p.omniInjectMode = ""
+	p.omniSess = nil
+	// The host-side playback mirror dies with the leg (L7 parity: the
+	// turn origin is meaningless once the hosted session is gone).
+	p.omniTurnStartedAt = time.Time{}
+	p.playMu.Unlock()
+	// Off-lock: stream retirement + vendor close (mutexio).
+	p.omniCloseStream(false)
+	if sess != nil {
+		if cerr := sess.Close(); cerr != nil {
+			p.logger.Debug("voicechild: omni session close during cascade degrade",
+				"err", cerr, "call_id", p.ccid)
+		}
+	}
+	p.omniCloseRecorder()
+	p.logger.Warn("voicechild: omni leg degraded to cascade",
+		"cause", cause, "vendor", vendor, "call_id", p.ccid)
+	if p.ctx.Err() != nil {
+		return nil // teardown racing the degrade: no provider lane to re-arm
+	}
+	if err := c.constructProviders(p); err != nil {
+		return err
+	}
+	p.startTranscripts()
+	return nil
 }
 
 // omniPump consumes the session's C-O1 event channel until the pipeline
@@ -246,6 +313,32 @@ func (p *pipeline) omniPump(sess omni.Session) {
 			}
 			if ev.Kind == omni.EventClosed {
 				p.omniDispatch(ev)
+				// M25 (bughunt 2026-12-11): a mid-call hosted death must
+				// NOT end the call silently. Exactly once per call:
+				// emit the additive omni_leg_closed frame so the daemon
+				// learns the leg died, then degrade through the SAME
+				// shared path the keys-time failure uses (clear the
+				// selectors + constructProviders + startTranscripts) so
+				// the call continues audibly on the cascade leg. The
+				// ctx-done guard skips the normal teardown path (the
+				// call is ending anyway — no frame, no re-arm).
+				p.playMu.Lock()
+				already := p.omniLegClosed
+				alive := p.ctx.Err() == nil
+				if !already {
+					p.omniLegClosed = true
+				}
+				p.playMu.Unlock()
+				if !already && alive && p.child != nil {
+					if ferr := p.child.emitOmniLegClosed(p.ctx, p.ccid); ferr != nil {
+						p.logger.Warn("voicechild: emit omni_leg_closed frame",
+							"err", ferr, "call_id", p.ccid)
+					}
+					if derr := p.degradeToCascade(p.child, "session closed mid-call"); derr != nil {
+						p.logger.Error("voicechild: cascade re-arm after omni leg death failed",
+							"err", derr, "call_id", p.ccid)
+					}
+				}
 				return
 			}
 			p.omniDispatch(ev)
@@ -317,7 +410,12 @@ func (p *pipeline) omniPartial(text string) {
 	// The user speaking into a hosted turn is the SAME barge-in signal
 	// the cascade partial path carries (C5): route through the shared
 	// omni latch so a hosted interrupt and this lane cannot double-fire.
-	if p.speaking {
+	// F1/M4: speaking is now written from the stream install/close sites
+	// on other goroutines, so the read rides a playMu snapshot.
+	p.playMu.Lock()
+	speaking := p.speaking
+	p.playMu.Unlock()
+	if speaking {
 		p.omniNoteBargeIn("partial")
 	}
 	if err := p.child.emitPrompt(p.ctx, p.ccid, text, false, ""); err != nil {
@@ -340,10 +438,13 @@ func (p *pipeline) omniFinal(text string) {
 		return
 	}
 	// Turn-latency telemetry (03/02 T3): hosted-turn duration from the
-	// last turn_start edge, off-lock.
+	// last turn_start edge, off-lock. L7 (bughunt 2026-12-11): the turn
+	// CLOSES here, so the same take clears the origin stamp — a stale
+	// turn_start must never widen a later S4 interrupt-latency measure.
 	p.playMu.Lock()
 	startedAt := p.omniTurnStartedAt
 	seq := p.omniTurnSeq
+	p.omniTurnStartedAt = time.Time{}
 	p.playMu.Unlock()
 	if !startedAt.IsZero() {
 		p.logger.Info("voicechild: omni turn_end",
@@ -371,8 +472,10 @@ func (p *pipeline) omniFinal(text string) {
 	// C5 speaking-final interrupt on ARRIVAL (only the turn DISPATCH
 	// waits for the confirm window) — same shape as the cascade path.
 	// Routed through the shared omni latch (T2: one interrupt per
-	// barge-in across every source).
-	if p.speaking {
+	// barge-in across every source). F1/M4: read the SNAPSHOT the
+	// locked take above captured (the bare p.speaking read outside the
+	// lock raced the new stream-goroutine writes).
+	if speaking {
 		p.omniNoteBargeIn("final")
 	}
 	// The dispatched turn's hosted answer owes ONE end-of-turn played
@@ -705,6 +808,11 @@ func (p *pipeline) omniActivePipe() *io.PipeWriter {
 		p.omniPlayedArmed = false
 		p.omniPlayedStamp = true // the edge lands with THIS stream's drain
 	}
+	// L7 (bughunt 2026-12-11): an output chain opening means the user
+	// turn that started it is OVER — clear the stale turn-origin stamp
+	// so S4 interrupt latency never measures from an old ACTIVITY_START
+	// edge (the chain's own open time becomes the honest origin).
+	p.omniTurnStartedAt = time.Time{}
 	gen := p.playGen
 	p.playMu.Unlock()
 	pr, pw := io.Pipe()
@@ -723,7 +831,21 @@ func (p *pipeline) omniActivePipe() *io.PipeWriter {
 		}
 		return pw
 	}
-	p.omniStream = &omniOutStream{pw: pw, startedAt: time.Now(), gen: gen, wake: make(chan struct{}, 1)}
+	// M4 (bughunt 2026-12-11): hosted audio is now PLAYING — mirror the
+	// cascade playbackStream's state at INSTALL time (never on the
+	// rejected race path above, where no reader will ever run):
+	// speaking=true + a fresh lastSelfAudioAt + the omniPlaying OWNER
+	// token (the stream itself). This makes rmsBargeInCheck's omni
+	// fallback branch and echoTimingEvidenceLocked (the echo drop / C5
+	// gates) actually see the hosted leg's own playback. The pointer
+	// claim scopes the clear sites: omniCloseStream and the reader's
+	// natural drain touch speaking ONLY while this exact stream is the
+	// owner, so a superseded stream can never mute a newer one.
+	s := &omniOutStream{pw: pw, startedAt: time.Now(), gen: gen, wake: make(chan struct{}, 1)}
+	p.omniStream = s
+	p.omniPlaying = s
+	p.speaking = true
+	p.lastSelfAudioAt = time.Now()
 	p.playMu.Unlock()
 	go p.omniOutReader(pr, gen)
 	go p.omniStreamGapWatch(gen)
@@ -823,7 +945,9 @@ func (p *pipeline) omniStreamGapWatch(gen uint64) {
 // chunk, a barge-in abort (gen moved) closes the stream with played
 // SUPPRESSED (the :470 phantom guard), and a natural drain emits the
 // armed end-of-turn edge strictly after the final byte's Write on this
-// same goroutine.
+// same goroutine. The M4 playback mirror releases in omniCloseStream —
+// the ONLY site that ever closes the pipe writer, so the reader's EOF
+// always trails that release.
 func (p *pipeline) omniOutReader(pr *io.PipeReader, gen uint64) {
 	defer pr.Close()         //nolint:errcheck // read-side close is fire-and-forget
 	buf := make([]byte, 960) // 30 ms at 16k s16le — > any single resampler hop
@@ -882,6 +1006,19 @@ func (p *pipeline) omniOutReader(pr *io.PipeReader, gen uint64) {
 				p.logger.Warn("voicechild: omni audio out write", "err", werr, "call_id", p.ccid)
 				return
 			}
+			// M4 (bughunt 2026-12-11): the reply-window exemption's
+			// spoken-audio activity stamp — hosted output IS the
+			// agent's own voice, so the short-final gate's reply window
+			// must see it (markSayActivity is the cascade playbackStream
+			// stamp, inert unless the gate is armed). The lastSelfAudioAt
+			// refresh keeps echoTimingEvidenceLocked's tail covering a
+			// long hosted answer (the same freshness the splice loop
+			// keeps), and noteOutgoingChunk feeds the echo-reference
+			// energy the RMS fallback branch compares against.
+			p.playMu.Lock()
+			p.lastSelfAudioAt = time.Now()
+			p.playMu.Unlock()
+			p.markSayActivity()
 			p.noteOutgoingChunk(buf[:n])
 		}
 		if err != nil {
@@ -923,6 +1060,26 @@ func (p *pipeline) omniCloseStream(natural bool) time.Time {
 	if !natural {
 		p.omniPlayedStamp = false
 		p.omniPlayedArmed = false
+	}
+	// M4 (bughunt 2026-12-11): the stream that owned the hosted playback
+	// mirror is done — release the claim, drop `speaking`, and land the
+	// stop stamp (echoTimingEvidenceLocked's tail then measures from the
+	// real end of hosted audio, mirroring playbackStream's deferred
+	// reset). The pointer check means a close of a SUPERSEDED stream (a
+	// newer chain already owns the mirror, or nothing does) never mutes
+	// the newer claim. omniNoteBargeIn's own stop stamp + speaking=false
+	// make this idempotent on the barge-in path (the same shape as
+	// stampSelfAudioStopLocked's three stop sites). writingNow guards the
+	// overlap case: a CASCADE playback stream running concurrently owns
+	// the speaking truth while it writes (playbackStream's deferred
+	// reset clears it by gen); muting from the hosted close would strand
+	// a live say's barge-in gating off.
+	if s != nil && p.omniPlaying == s {
+		p.omniPlaying = nil
+		if !p.writingNow {
+			p.speaking = false
+		}
+		p.stampSelfAudioStopLocked()
 	}
 	p.playMu.Unlock()
 	if s == nil {
@@ -1024,29 +1181,99 @@ func (p *pipeline) omniSaid(text string, final bool) {
 // mode=verbatim is the C-O5 hybrid — Duck(true) at the adapter (NO
 // hosted text turn is ever sent: no assistant-text spoof per A9) plus
 // the local-TTS splice through this file's output lane. A nil session
-// is a WARN drop (the frame may race the leg fallback), never an error.
+// on a STILL-SELECTED leg is a WARN drop (the frame may race the leg
+// start), never an error. bughunt 2026-12-11 additions: the frame's own
+// Mode beats the keys-captured mode when non-empty and the A8 stale-
+// inject TurnSeq guard applies per pipeline (L6); a paraphrase-capable
+// vendor whose InjectText reports ErrUnsupported (qwen) DEGRADES to the
+// supported verbatim splice instead of silently dropping the director
+// reply (M2); on a degraded cascade leg (selectors cleared by
+// degradeToCascade) the inject rides the local-TTS say lane so the
+// call keeps speaking after a hosted death (H1/M25).
 func (p *pipeline) omniHandleInject(frame voiceframe.Frame) {
 	p.playMu.Lock()
 	sess := p.omniSess
-	mode := p.omniInjectMode
+	vendor := p.omniVendor
+	keysMode := p.omniInjectMode
+	// L6 (A8 stale-inject guard): stamped injects apply in increasing
+	// order only; an unstamped (TurnSeq 0) inject always applies and
+	// never advances the watermark (scripted lanes omit the seq).
+	stale := false
+	if frame.TurnSeq > 0 {
+		if frame.TurnSeq <= p.omniLastInjectSeq {
+			stale = true
+		} else {
+			p.omniLastInjectSeq = frame.TurnSeq
+		}
+	}
 	p.playMu.Unlock()
-	if sess == nil {
-		p.logger.Warn("voicechild: inject for call without a live omni session",
-			"call_id", frame.CallID)
+	if stale {
+		p.logger.Debug("voicechild: stale omni inject dropped",
+			"turn_seq", frame.TurnSeq, "call_id", p.ccid)
 		return
+	}
+	// L6: frame.Mode (the daemon's per-reply choice) wins over the
+	// keys-captured mode; empty on both = the paraphrase default.
+	mode := frame.Mode
+	if mode == "" {
+		mode = keysMode
 	}
 	if mode == "" {
 		mode = string(omni.InjectParaphrase)
 	}
+	if sess == nil {
+		if vendor != "" {
+			// Hosted leg still selected, session not live (the start
+			// is in flight or a teardown race): today's WARN drop.
+			p.logger.Warn("voicechild: inject for call without a live omni session",
+				"call_id", frame.CallID)
+			return
+		}
+		// H1/M25: the leg degraded to cascade — the director reply
+		// still owes the caller audio. Ride the existing say lane
+		// (local TTS, last:true so the played edge lands exactly like
+		// a synthesized reply); the daemon keeps directing with inject
+		// frames until its leg_closed consumer (daemon half of M25)
+		// or the call ends.
+		if frame.Text == "" {
+			return
+		}
+		p.logger.Info("voicechild: inject on the degraded cascade leg; routed to local TTS say",
+			"call_id", p.ccid)
+		last := true
+		if err := p.enqueueSay(voiceframe.Frame{
+			CallID: frame.CallID,
+			Event:  voiceframe.EventSay,
+			Text:   frame.Text,
+			Last:   &last,
+		}); err != nil {
+			p.logger.Error("voicechild: cascade inject say enqueue", "err", err, "call_id", p.ccid)
+		}
+		return
+	}
 	switch omni.InjectMode(mode) {
 	case omni.InjectParaphrase:
 		if err := sess.InjectText(frame.Text, omni.InjectParaphrase); err != nil {
+			if errors.Is(err, omni.ErrUnsupported) {
+				// M2 (qwen silent-call trap): the vendor cannot voice
+				// a paraphrase turn — degrade to the SUPPORTED
+				// verbatim splice (duck + local TTS) instead of
+				// WARN-dropping the director reply into silence.
+				p.logger.Info("voicechild: omni paraphrase inject unsupported; degraded to verbatim splice",
+					"err", err, "call_id", p.ccid)
+				p.omniVerbatimSplice(sess, frame.Text)
+				return
+			}
 			p.logger.Warn("voicechild: omni paraphrase inject failed", "err", err, "call_id", p.ccid)
 		}
 	case omni.InjectVerbatim:
 		p.omniVerbatimSplice(sess, frame.Text)
 	default:
-		p.logger.Warn("voicechild: omni inject unknown mode", "mode", mode, "call_id", p.ccid)
+		// M2 (unknown mode): splice the text verbatim — a director
+		// reply must never be silently dropped.
+		p.logger.Warn("voicechild: omni inject unknown mode; degraded to verbatim splice",
+			"mode", mode, "call_id", p.ccid)
+		p.omniVerbatimSplice(sess, frame.Text)
 	}
 }
 
@@ -1059,6 +1286,7 @@ func (p *pipeline) omniHandleInject(frame voiceframe.Frame) {
 func (p *pipeline) omniHandleToolResponse(frame voiceframe.Frame) {
 	p.playMu.Lock()
 	sess := p.omniSess
+	vendor := p.omniVendor
 	p.playMu.Unlock()
 	if sess == nil {
 		p.logger.Warn("voicechild: tool_response for call without a live omni session",
@@ -1070,7 +1298,7 @@ func (p *pipeline) omniHandleToolResponse(frame voiceframe.Frame) {
 	})
 	if !ok {
 		p.logger.Warn("voicechild: omni adapter does not expose the tool-response capability",
-			"call_id", frame.CallID, "vendor", p.omniVendor)
+			"call_id", frame.CallID, "vendor", vendor)
 		return
 	}
 	if err := responder.RespondToolResult(frame.Text); err != nil {
@@ -1112,10 +1340,36 @@ func (p *pipeline) omniVerbatimSplice(sess omni.Session, text string) {
 		return
 	}
 	defer pcm.Close() //nolint:errcheck // splice teardown; the read path owns errors
+	// M3 (bughunt 2026-12-11): the splice IS the agent's own voice —
+	// mirror enqueueSay's echo bookkeeping so the mic re-hearing it is
+	// provenance-classified as echo instead of dispatching as a caller
+	// turn (the self-answer loop). The text goes into the echo window at
+	// splice START (the words are committed the moment the audio enters
+	// the pipeline), speaking=true + a fresh lastSelfAudioAt make
+	// echoTimingEvidenceLocked's tail + rmsBargeInCheck's omni branch
+	// cover the splice exactly like a cascade playback, and per-chunk
+	// marks keep the stamps fresh while the splice writes.
 	p.playMu.Lock()
+	p.echoWin.add(text)
+	p.speaking = true
+	p.lastSelfAudioAt = time.Now()
 	gen := p.playGen
 	dstRate := p.sampleRt
 	p.playMu.Unlock()
+	// M3 (bughunt 2026-12-11): the splice's own audio has stopped by the
+	// time this returns (natural EOF, a barge-in break, a write failure,
+	// a resample degrade, or teardown) — land the stop stamp + drop the
+	// speaking mirror exactly like playbackStream's deferred reset, so
+	// the echo tail after the splice carries fresh playback-timing
+	// evidence (stampSelfAudioStopLocked's contract). Registered BEFORE
+	// the resample early-returns so no path that raised the mirror can
+	// strand it; idempotent against omniNoteBargeIn's own stop stamp.
+	defer func() {
+		p.playMu.Lock()
+		p.stampSelfAudioStopLocked()
+		p.speaking = false
+		p.playMu.Unlock()
+	}()
 	reader := io.Reader(pcm)
 	if outRate := sess.NegotiatedOutputRate(); outRate > 0 && outRate != dstRate {
 		rs := p.resamplerForChild()
@@ -1155,6 +1409,15 @@ func (p *pipeline) omniVerbatimSplice(sess omni.Session, text string) {
 				p.logger.Warn("voicechild: omni splice write", "err", werr, "call_id", p.ccid)
 				break
 			}
+			// M3 (bughunt 2026-12-11): per-chunk playback mirrors — the
+			// hosted splice's bytes ARE the agent's own audio, so refresh
+			// the self-audio activity stamp and the reply-window stamp the
+			// same way playbackStream does for cascade says.
+			p.playMu.Lock()
+			p.lastSelfAudioAt = time.Now()
+			p.playMu.Unlock()
+			p.markSayActivity()
+			p.noteOutgoingChunk(buf[:n])
 			wrote = true
 		}
 		if err != nil {

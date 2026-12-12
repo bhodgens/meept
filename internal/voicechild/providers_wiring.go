@@ -442,15 +442,24 @@ func (c *Child) handleKeys(k KeysFrame) error {
 		if err := p.omniStart(k); err != nil {
 			c.logger.Warn("voicechild: omni leg unavailable; falling back to cascade",
 				"err", err, "call_id", k.CallID)
-			if err := c.constructProviders(p); err != nil {
-				c.logger.Error("voicechild: provider construction failed", "err", err, "call_id", k.CallID)
+			// H1 (bughunt 2026-12-11): the fallback must CLEAR the
+			// applied omni selectors, not just construct the cascade
+			// providers — otherwise omniSelected() stays true, the mic
+			// pump's pcmCh `continue` starves the STT lane (deaf), and
+			// omniHandleInject WARN-drops every director reply (mute).
+			// degradeToCascade is the ONE shared path (the M25 mid-call
+			// death uses it too): selectors cleared, open stream retired
+			// without a phantom played edge, providers constructed,
+			// transcripts started. A construction failure keeps the
+			// today's call-fail shape (tear down only this pipeline).
+			if derr := p.degradeToCascade(c, "start failed"); derr != nil {
+				c.logger.Error("voicechild: provider construction failed", "err", derr, "call_id", k.CallID)
 				// Fail the call, not the child: tear down only this pipeline.
 				c.dropPipeline(k.CallID)
 				p.close(context.Background())
 				return nil
 			}
 			c.logger.Info("voicechild: providers constructed", "call_id", k.CallID)
-			p.startTranscripts()
 		}
 		return nil
 	}
