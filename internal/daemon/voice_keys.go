@@ -386,7 +386,7 @@ func (w *VoiceWiring) sendKeysFrame(ccid, turnText string) {
 	// skip must never touch them). An unselected leg leaves all eight
 	// omni_* fields zero, which omitempty drops from the wire entirely
 	// (A8 byte-identity). Empty config = no omni model = cascade.
-	w.resolveOmniLeg(ccid, employeeID, turnText, &kw)
+	w.resolveOmniLeg(ccid, employeeID, leg, turnText, &kw)
 	// Haru leg (plan 20261129-haru-voice-leg CH2/CH5, leaf 05): the local
 	// speech.cpp duplex engine as the omni-precedence ALTERNATIVE. The
 	// omni decision above is the tiebreak input: omni-admitted calls
@@ -448,6 +448,29 @@ func (w *VoiceWiring) voiceSecret(name string) string {
 	return val
 }
 
+// omniAdapterVendor maps a models.json5 provider row id to the child's
+// omni adapter registry key (H19, bughunt 2026-12-11). The bundled
+// registry rows are named google (Gemini Live) and dashscope (Qwen
+// realtime), while the child's adapter registry (internal/voicechild/
+// providers) registers its adapters under "gemini" and "qwen" —
+// stamping ProviderID straight onto the keys line selected a vendor no
+// adapter registers, and the leg WARN-fell-back to cascade. A row id
+// already equal to an adapter key (an operator overlay row named
+// gemini/qwen, the e2e overlay's shape) passes through unchanged; an
+// unknown row id passes through too — the registry is child-side, the
+// daemon cannot know its full key set, and the child's own
+// no-adapter-for-vendor WARN-fallback covers the desync (F1+F5).
+func omniAdapterVendor(providerID string) string {
+	switch providerID {
+	case "google":
+		return "gemini"
+	case "dashscope":
+		return "qwen"
+	default:
+		return providerID
+	}
+}
+
 // resolveOmniLeg resolves the hosted omni leg for THIS call and, when
 // admitted, populates kw's C-O2 omni_* fields (voice-omni-leg leaf
 // 01/02, T2; owner of the R4 posture admission on the keys emit path).
@@ -473,7 +496,7 @@ func (w *VoiceWiring) voiceSecret(name string) string {
 // Resolution is fail-soft end to end: no registry config, a nil
 // resolver, or an unresolvable ref all leave the cascade leg untouched
 // — an unselected omni leg must never break the call.
-func (w *VoiceWiring) resolveOmniLeg(ccid, employeeID, turnText string, kw *keysWire) {
+func (w *VoiceWiring) resolveOmniLeg(ccid, employeeID, leg, turnText string, kw *keysWire) {
 	// The per-employee omni MODEL config source (leaf 04/02): the
 	// injectable omniModelRef seam, whose REAL default resolves
 	// voice.OmniModelRef over the LIVE [voice] snapshot (employee_leg
@@ -496,6 +519,12 @@ func (w *VoiceWiring) resolveOmniLeg(ccid, employeeID, turnText string, kw *keys
 	}
 	mc := llm.ResolveModelRef(omniRef, providers)
 	if mc == nil {
+		// H19b (bughunt 2026-12-11): an unresolvable ref was a SILENT
+		// no-arm — an operator whose omni_provider named a row that
+		// does not exist got cascade with zero diagnostics. One INFO
+		// naming the ref (config material, never secret material).
+		w.logger.Info("omni_leg_unresolved_model_ref",
+			"ccid", ccid, "employee", employeeID, "omni_model_ref", omniRef)
 		return
 	}
 	if !w.omniLegAdmitted(mc, turnText) {
@@ -507,7 +536,12 @@ func (w *VoiceWiring) resolveOmniLeg(ccid, employeeID, turnText string, kw *keys
 			"omni_model", mc.ModelID, "posture", string(mc.DataPosture))
 		return
 	}
-	kw.OmniVendor = mc.ProviderID
+	// H19: the child's adapter registry keys are "gemini"/"qwen" —
+	// the bundled rows are named "google"/"dashscope". Map the row id
+	// to the adapter key when stamping (identity for rows already
+	// named gemini/qwen). The broker secret stays <rowid>_api_key —
+	// it names the registry row, NOT the mapped adapter (below).
+	kw.OmniVendor = omniAdapterVendor(mc.ProviderID)
 	kw.OmniModel = mc.ModelID
 	kw.OmniBaseURL = mc.BaseURL
 	// The per-call omni PROFILE (leaf 03/03 e2e finding): inject_mode /
@@ -519,15 +553,22 @@ func (w *VoiceWiring) resolveOmniLeg(ccid, employeeID, turnText string, kw *keys
 	prof := voice.ResolveOmni(w.currentVoiceCfg(), employeeID)
 	kw.OmniInjectMode = prof.InjectMode
 	kw.OmniVoice = prof.Voice
+	// M20 (bughunt 2026-12-11): the omni_system_instruction wire field
+	// finally has a producer — row > global via ResolveOmni, stamped
+	// ONLY on the admitted leg (the posture-skipped line stays
+	// all-zero, the gate's assertOmniFieldsZero pin).
+	kw.OmniSystemInstruction = prof.SystemInstruction
 	// C-O10 (A6/A8): the resolved hosted raw-audio retention rides the
 	// ADMITTED leg only (the posture-skipped line stays all-zero —
 	// the gate pins omni_record_audio absent on a skipped leg). The
-	// AGENT.md voice_audio_retention frontmatter override rides the
-	// helper's agentFrontmatter parameter — "" here (the definition
-	// field's own lane wires the lookup; the employee_leg row and the
-	// voice.hosted.record_audio global both resolve inside).
+	// real call leg from the registry row selects the retention block
+	// (M22: LegPhone hardcoded every call onto voice.hosted — a local
+	// leg's omni-adjacent retention read the wrong global block); the
+	// AGENT.md frontmatter lane does not exist (filed-deferred — the
+	// parser never grew a voice_audio_retention key), so the
+	// employee_leg row and the leg's global block are the whole chain.
 	kw.OmniRecordAudio = voice.ResolveAudioRetention(
-		w.currentVoiceCfg(), employeeID, voice.LegPhone, "")
+		w.currentVoiceCfg(), employeeID, leg, "")
 	// The key rides ONLY the admitted leg — never the skipped one
 	// (R4: a posture-skipped omni leg must emit NO key material).
 	if w.broker != nil {
