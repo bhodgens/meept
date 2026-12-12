@@ -1,0 +1,200 @@
+BUILD_EXIT=0
+?   	github.com/caimlas/meept/cmd/animation	[no test files]
+?   	github.com/caimlas/meept/cmd/artifact-demo	[no test files]
+?   	github.com/caimlas/meept/cmd/backfill-evolver-plans	[no test files]
+?   	github.com/caimlas/meept/cmd/gendoc	[no test files]
+?   	github.com/caimlas/meept/cmd/gendoc-openapi	[no test files]
+?   	github.com/caimlas/meept/cmd/llmdoc	[no test files]
+ok  	github.com/caimlas/meept/cmd/meept	10.267s
+?   	github.com/caimlas/meept/cmd/meept-classifier-test	[no test files]
+ok  	github.com/caimlas/meept/cmd/meept-daemon	0.887s
+?   	github.com/caimlas/meept/cmd/meept-kanban	[no test files]
+?   	github.com/caimlas/meept/cmd/meept-lite	[no test files]
+ok  	github.com/caimlas/meept/cmd/meept-voice	0.672s
+?   	github.com/caimlas/meept/cmd/tmp-verify	[no test files]
+ok  	github.com/caimlas/meept/e2e/harness	0.629s
+ok  	github.com/caimlas/meept/e2e/suites/contact-chain	17.279s
+?   	github.com/caimlas/meept/e2e/suites/runtime-hang/fakeserver	[no test files]
+?   	github.com/caimlas/meept/e2e/suites/voice_opening	[no test files]
+ok  	github.com/caimlas/meept/internal/acp	22.511s
+ok  	github.com/caimlas/meept/internal/activity	0.955s
+ok  	github.com/caimlas/meept/internal/agent	107.429s
+?   	github.com/caimlas/meept/internal/agent/blockscore	[no test files]
+ok  	github.com/caimlas/meept/internal/agent/contextalloc	1.814s
+ok  	github.com/caimlas/meept/internal/agent/modelselect	0.430s
+ok  	github.com/caimlas/meept/internal/agent/prompt	0.260s
+ok  	github.com/caimlas/meept/internal/agent/prompts	0.249s
+ok  	github.com/caimlas/meept/internal/agent/q	0.425s
+ok  	github.com/caimlas/meept/internal/agent/turnjournal	0.347s
+ok  	github.com/caimlas/meept/internal/agents	0.492s
+ok  	github.com/caimlas/meept/internal/auditlog	0.466s
+ok  	github.com/caimlas/meept/internal/auth	10.778s
+ok  	github.com/caimlas/meept/internal/backup	3.144s
+ok  	github.com/caimlas/meept/internal/benchmark	0.282s
+ok  	github.com/caimlas/meept/internal/bot	1.353s
+ok  	github.com/caimlas/meept/internal/browser	2.022s
+ok  	github.com/caimlas/meept/internal/bus	0.519s
+ok  	github.com/caimlas/meept/internal/calendar	0.326s
+ok  	github.com/caimlas/meept/internal/callerid	0.221s
+ok  	github.com/caimlas/meept/internal/cluster	45.254s
+ok  	github.com/caimlas/meept/internal/code/ast	0.357s
+ok  	github.com/caimlas/meept/internal/code/lsp	0.897s
+?   	github.com/caimlas/meept/internal/code/lsp/transport	[no test files]
+ok  	github.com/caimlas/meept/internal/code/tools	0.609s
+ok  	github.com/caimlas/meept/internal/codemode	3.129s
+ok  	github.com/caimlas/meept/internal/comm/http	88.080s
+ok  	github.com/caimlas/meept/internal/comm/slack	2.898s
+ok  	github.com/caimlas/meept/internal/comm/telegram	0.545s
+ok  	github.com/caimlas/meept/internal/comm/web	1.404s
+ok  	github.com/caimlas/meept/internal/comm/wsclass	0.283s
+ok  	github.com/caimlas/meept/internal/compress	0.408s
+ok  	github.com/caimlas/meept/internal/config	4.175s
+ok  	github.com/caimlas/meept/internal/configui	0.736s
+ok  	github.com/caimlas/meept/internal/contact	0.526s
+ok  	github.com/caimlas/meept/internal/context	0.275s
+ok  	github.com/caimlas/meept/internal/context/sessionref	1.407s
+ok  	github.com/caimlas/meept/internal/daemon	108.757s
+ok  	github.com/caimlas/meept/internal/daystate	0.293s
+ok  	github.com/caimlas/meept/internal/debug	0.329s
+ok  	github.com/caimlas/meept/internal/effects	0.331s
+ok  	github.com/caimlas/meept/internal/employee	35.914s
+ok  	github.com/caimlas/meept/internal/employeemd	0.651s
+ok  	github.com/caimlas/meept/internal/errcls	0.591s
+ok  	github.com/caimlas/meept/internal/eval	0.595s
+ok  	github.com/caimlas/meept/internal/eval/hitl	3.195s
+ok  	github.com/caimlas/meept/internal/eval/trajectorydiff	0.419s
+ok  	github.com/caimlas/meept/internal/gate	0.281s
+ok  	github.com/caimlas/meept/internal/gatecapture	0.440s
+ok  	github.com/caimlas/meept/internal/githubsvc	0.325s
+ok  	github.com/caimlas/meept/internal/groups	0.434s
+ok  	github.com/caimlas/meept/internal/hermes	0.724s
+ok  	github.com/caimlas/meept/internal/intake	0.682s
+ok  	github.com/caimlas/meept/internal/integration	0.875s
+ok  	github.com/caimlas/meept/internal/jevgate	0.570s
+ok  	github.com/caimlas/meept/internal/kanban	1.055s
+ok  	github.com/caimlas/meept/internal/kanbansvc	0.929s
+ok  	github.com/caimlas/meept/internal/langcode	0.321s
+ok  	github.com/caimlas/meept/internal/learning	0.555s
+ok  	github.com/caimlas/meept/internal/ledger	0.623s
+ok  	github.com/caimlas/meept/internal/lint	0.428s
+?   	github.com/caimlas/meept/internal/lint/languages	[no test files]
+?   	github.com/caimlas/meept/internal/lint/types	[no test files]
+ok  	github.com/caimlas/meept/internal/llm	91.012s
+ok  	github.com/caimlas/meept/internal/llm/llamaswap	0.407s
+ok  	github.com/caimlas/meept/internal/llm/metrics	0.356s
+ok  	github.com/caimlas/meept/internal/logrotate	0.328s
+ok  	github.com/caimlas/meept/internal/mcp	1.698s
+ok  	github.com/caimlas/meept/internal/memory	3.038s
+ok  	github.com/caimlas/meept/internal/memory/conflict	0.243s
+ok  	github.com/caimlas/meept/internal/memory/knowledge	1.190s
+ok  	github.com/caimlas/meept/internal/memory/knowledge/codeindex	0.624s
+ok  	github.com/caimlas/meept/internal/memory/l0	0.432s
+ok  	github.com/caimlas/meept/internal/memory/memvid	0.613s
+ok  	github.com/caimlas/meept/internal/memory/sync	0.431s
+ok  	github.com/caimlas/meept/internal/memory/tierpolicy	0.755s
+ok  	github.com/caimlas/meept/internal/memory/vector	0.499s
+ok  	github.com/caimlas/meept/internal/memory/working	0.462s
+ok  	github.com/caimlas/meept/internal/metrics	2.819s
+ok  	github.com/caimlas/meept/internal/migrate	0.323s
+ok  	github.com/caimlas/meept/internal/modelrating	0.248s
+ok  	github.com/caimlas/meept/internal/moment	0.260s
+ok  	github.com/caimlas/meept/internal/pathutil	0.240s
+ok  	github.com/caimlas/meept/internal/placement	0.242s
+ok  	github.com/caimlas/meept/internal/plan	1.908s
+ok  	github.com/caimlas/meept/internal/preferences	0.307s
+ok  	github.com/caimlas/meept/internal/process	0.216s
+ok  	github.com/caimlas/meept/internal/project	5.545s
+ok  	github.com/caimlas/meept/internal/pty	0.386s
+ok  	github.com/caimlas/meept/internal/queue	6.870s
+ok  	github.com/caimlas/meept/internal/registry	0.328s
+ok  	github.com/caimlas/meept/internal/repomap	0.404s
+?   	github.com/caimlas/meept/internal/repomap/queries	[no test files]
+ok  	github.com/caimlas/meept/internal/resources	1.554s
+ok  	github.com/caimlas/meept/internal/rpc	6.729s
+ok  	github.com/caimlas/meept/internal/runtime	0.702s
+ok  	github.com/caimlas/meept/internal/scheduler	22.180s
+ok  	github.com/caimlas/meept/internal/secrets	4.824s
+ok  	github.com/caimlas/meept/internal/security	1.413s
+ok  	github.com/caimlas/meept/internal/security/pii	14.988s
+ok  	github.com/caimlas/meept/internal/security/ssrf	1.856s
+ok  	github.com/caimlas/meept/internal/security/taint	0.255s
+ok  	github.com/caimlas/meept/internal/selfimprove	1.457s
+ok  	github.com/caimlas/meept/internal/services	2.306s
+ok  	github.com/caimlas/meept/internal/session	2.557s
+ok  	github.com/caimlas/meept/internal/shadow	0.656s
+?   	github.com/caimlas/meept/internal/shadow/adapters	[no test files]
+ok  	github.com/caimlas/meept/internal/sharedclient	0.264s
+?   	github.com/caimlas/meept/internal/sharedclient/menus	[no test files]
+ok  	github.com/caimlas/meept/internal/signal	1.543s
+ok  	github.com/caimlas/meept/internal/signalleg	3.544s
+ok  	github.com/caimlas/meept/internal/skills	1.445s
+ok  	github.com/caimlas/meept/internal/skills/lifecycle	14.096s
+ok  	github.com/caimlas/meept/internal/sms	0.498s
+ok  	github.com/caimlas/meept/internal/storage	0.387s
+ok  	github.com/caimlas/meept/internal/stt	1.755s
+ok  	github.com/caimlas/meept/internal/task	9.792s
+ok  	github.com/caimlas/meept/internal/telnyx	2.062s
+ok  	github.com/caimlas/meept/internal/templates	0.474s
+ok  	github.com/caimlas/meept/internal/testhttp	0.508s
+ok  	github.com/caimlas/meept/internal/toolprov	0.304s
+ok  	github.com/caimlas/meept/internal/tools	0.299s
+ok  	github.com/caimlas/meept/internal/tools/builtin	21.086s
+ok  	github.com/caimlas/meept/internal/tools/guard	0.718s
+ok  	github.com/caimlas/meept/internal/tools/mcp	0.449s
+ok  	github.com/caimlas/meept/internal/tools/mcp/transport	4.627s
+ok  	github.com/caimlas/meept/internal/transport	0.684s
+ok  	github.com/caimlas/meept/internal/tts	0.259s
+ok  	github.com/caimlas/meept/internal/tui	38.494s
+ok  	github.com/caimlas/meept/internal/tui/commands	1.028s
+ok  	github.com/caimlas/meept/internal/tui/components	0.573s
+?   	github.com/caimlas/meept/internal/tui/components/palette	[no test files]
+ok  	github.com/caimlas/meept/internal/tui/modals	0.212s
+ok  	github.com/caimlas/meept/internal/tui/models	23.984s
+ok  	github.com/caimlas/meept/internal/tui/prompts	0.243s
+?   	github.com/caimlas/meept/internal/tui/render	[no test files]
+ok  	github.com/caimlas/meept/internal/tui/tableutil	0.220s
+?   	github.com/caimlas/meept/internal/tui/types	[no test files]
+ok  	github.com/caimlas/meept/internal/tui/vim	0.202s
+ok  	github.com/caimlas/meept/internal/tui/viz	0.229s
+ok  	github.com/caimlas/meept/internal/util/envexpand	0.240s
+ok  	github.com/caimlas/meept/internal/util/fuzzy	0.234s
+ok  	github.com/caimlas/meept/internal/util/markdown	0.256s
+ok  	github.com/caimlas/meept/internal/validator	6.045s
+?   	github.com/caimlas/meept/internal/version	[no test files]
+ok  	github.com/caimlas/meept/internal/voice	103.976s
+ok  	github.com/caimlas/meept/internal/voice/clipstore	0.788s
+ok  	github.com/caimlas/meept/internal/voice/eval	0.417s
+ok  	github.com/caimlas/meept/internal/voice/haru	0.308s
+ok  	github.com/caimlas/meept/internal/voice/omni	0.246s
+ok  	github.com/caimlas/meept/internal/voice/opening	0.303s
+ok  	github.com/caimlas/meept/internal/voice/telnyx	0.444s
+ok  	github.com/caimlas/meept/internal/voicechild	85.060s
+ok  	github.com/caimlas/meept/internal/voicechild/providers	45.714s
+ok  	github.com/caimlas/meept/internal/voiceframe	0.334s
+ok  	github.com/caimlas/meept/internal/voiceintake	0.253s
+ok  	github.com/caimlas/meept/internal/weather	2.435s
+ok  	github.com/caimlas/meept/internal/worker	2.248s
+ok  	github.com/caimlas/meept/internal/workspace	7.063s
+ok  	github.com/caimlas/meept/pkg/constants	0.274s
+ok  	github.com/caimlas/meept/pkg/id	0.402s
+ok  	github.com/caimlas/meept/pkg/models	0.268s
+ok  	github.com/caimlas/meept/pkg/security	0.867s
+ok  	github.com/caimlas/meept/pkg/sqlite	0.398s
+?   	github.com/caimlas/meept/pkg/tlsutil	[no test files]
+ok  	github.com/caimlas/meept/tests	1.134s
+ok  	github.com/caimlas/meept/tests/integration	12.554s
+ok  	github.com/caimlas/meept/tests/liteclient	0.813s
+ok  	github.com/caimlas/meept/theme	0.838s
+?   	github.com/caimlas/meept/tools/analyzers/fieldguard	[no test files]
+ok  	github.com/caimlas/meept/tools/analyzers/fieldguard/fieldguard	0.676s
+?   	github.com/caimlas/meept/tools/analyzers/mutexio	[no test files]
+?   	github.com/caimlas/meept/tools/analyzers/mutexio/gclplugin	[no test files]
+ok  	github.com/caimlas/meept/tools/analyzers/mutexio/mutexio	1.440s
+?   	github.com/caimlas/meept/tools/analyzers/predid	[no test files]
+?   	github.com/caimlas/meept/tools/analyzers/predid/predid	[no test files]
+?   	github.com/caimlas/meept/tools/analyzers/selflock	[no test files]
+ok  	github.com/caimlas/meept/tools/analyzers/selflock/selflock	0.878s
+?   	github.com/caimlas/meept/tools/bridges-eval	[no test files]
+ok  	github.com/caimlas/meept/tools/memory-eval	6.575s
+ok  	github.com/caimlas/meept/tools/mutation	1.650s
+TEST_EXIT=0

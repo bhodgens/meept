@@ -1,0 +1,552 @@
+BUILD_EXIT=0
+?   	github.com/caimlas/meept/cmd/animation	[no test files]
+?   	github.com/caimlas/meept/cmd/artifact-demo	[no test files]
+?   	github.com/caimlas/meept/cmd/backfill-evolver-plans	[no test files]
+?   	github.com/caimlas/meept/cmd/gendoc	[no test files]
+?   	github.com/caimlas/meept/cmd/gendoc-openapi	[no test files]
+?   	github.com/caimlas/meept/cmd/llmdoc	[no test files]
+ok  	github.com/caimlas/meept/cmd/meept	10.140s
+?   	github.com/caimlas/meept/cmd/meept-classifier-test	[no test files]
+ok  	github.com/caimlas/meept/cmd/meept-daemon	0.894s
+?   	github.com/caimlas/meept/cmd/meept-kanban	[no test files]
+?   	github.com/caimlas/meept/cmd/meept-lite	[no test files]
+ok  	github.com/caimlas/meept/cmd/meept-voice	0.644s
+?   	github.com/caimlas/meept/cmd/tmp-verify	[no test files]
+ok  	github.com/caimlas/meept/e2e/harness	1.135s
+ok  	github.com/caimlas/meept/e2e/suites/contact-chain	40.714s
+?   	github.com/caimlas/meept/e2e/suites/runtime-hang/fakeserver	[no test files]
+?   	github.com/caimlas/meept/e2e/suites/voice_opening	[no test files]
+ok  	github.com/caimlas/meept/internal/acp	42.815s
+ok  	github.com/caimlas/meept/internal/activity	0.932s
+ok  	github.com/caimlas/meept/internal/agent	107.260s
+?   	github.com/caimlas/meept/internal/agent/blockscore	[no test files]
+ok  	github.com/caimlas/meept/internal/agent/contextalloc	0.813s
+ok  	github.com/caimlas/meept/internal/agent/modelselect	0.397s
+ok  	github.com/caimlas/meept/internal/agent/prompt	0.200s
+ok  	github.com/caimlas/meept/internal/agent/prompts	0.234s
+ok  	github.com/caimlas/meept/internal/agent/q	0.434s
+ok  	github.com/caimlas/meept/internal/agent/turnjournal	0.324s
+ok  	github.com/caimlas/meept/internal/agents	0.400s
+ok  	github.com/caimlas/meept/internal/auditlog	0.504s
+ok  	github.com/caimlas/meept/internal/auth	10.820s
+ok  	github.com/caimlas/meept/internal/backup	4.146s
+ok  	github.com/caimlas/meept/internal/benchmark	1.056s
+ok  	github.com/caimlas/meept/internal/bot	1.306s
+ok  	github.com/caimlas/meept/internal/browser	1.938s
+ok  	github.com/caimlas/meept/internal/bus	0.513s
+ok  	github.com/caimlas/meept/internal/calendar	0.333s
+ok  	github.com/caimlas/meept/internal/callerid	0.248s
+ok  	github.com/caimlas/meept/internal/cluster	45.527s
+ok  	github.com/caimlas/meept/internal/code/ast	0.375s
+ok  	github.com/caimlas/meept/internal/code/lsp	0.910s
+?   	github.com/caimlas/meept/internal/code/lsp/transport	[no test files]
+ok  	github.com/caimlas/meept/internal/code/tools	0.601s
+ok  	github.com/caimlas/meept/internal/codemode	3.095s
+ok  	github.com/caimlas/meept/internal/comm/http	101.924s
+ok  	github.com/caimlas/meept/internal/comm/slack	2.876s
+ok  	github.com/caimlas/meept/internal/comm/telegram	0.522s
+ok  	github.com/caimlas/meept/internal/comm/web	0.739s
+ok  	github.com/caimlas/meept/internal/comm/wsclass	0.246s
+ok  	github.com/caimlas/meept/internal/compress	0.373s
+ok  	github.com/caimlas/meept/internal/config	4.752s
+ok  	github.com/caimlas/meept/internal/configui	0.709s
+ok  	github.com/caimlas/meept/internal/contact	0.510s
+ok  	github.com/caimlas/meept/internal/context	0.293s
+ok  	github.com/caimlas/meept/internal/context/sessionref	0.399s
+ok  	github.com/caimlas/meept/internal/daemon	103.036s
+ok  	github.com/caimlas/meept/internal/daystate	0.229s
+ok  	github.com/caimlas/meept/internal/debug	0.341s
+ok  	github.com/caimlas/meept/internal/effects	0.354s
+ok  	github.com/caimlas/meept/internal/employee	35.497s
+ok  	github.com/caimlas/meept/internal/employeemd	0.632s
+ok  	github.com/caimlas/meept/internal/errcls	0.589s
+ok  	github.com/caimlas/meept/internal/eval	0.543s
+ok  	github.com/caimlas/meept/internal/eval/hitl	2.949s
+ok  	github.com/caimlas/meept/internal/eval/trajectorydiff	0.430s
+ok  	github.com/caimlas/meept/internal/gate	0.268s
+ok  	github.com/caimlas/meept/internal/gatecapture	0.446s
+ok  	github.com/caimlas/meept/internal/githubsvc	0.299s
+ok  	github.com/caimlas/meept/internal/groups	0.371s
+ok  	github.com/caimlas/meept/internal/hermes	0.881s
+ok  	github.com/caimlas/meept/internal/intake	0.665s
+ok  	github.com/caimlas/meept/internal/integration	0.726s
+ok  	github.com/caimlas/meept/internal/jevgate	0.776s
+ok  	github.com/caimlas/meept/internal/kanban	0.909s
+ok  	github.com/caimlas/meept/internal/kanbansvc	0.994s
+ok  	github.com/caimlas/meept/internal/langcode	0.225s
+ok  	github.com/caimlas/meept/internal/learning	0.267s
+ok  	github.com/caimlas/meept/internal/ledger	0.570s
+ok  	github.com/caimlas/meept/internal/lint	0.253s
+?   	github.com/caimlas/meept/internal/lint/languages	[no test files]
+?   	github.com/caimlas/meept/internal/lint/types	[no test files]
+2026/12/08 21:51:42 INFO alias reachability audit alias=coder members=2 reachable=2
+2026/12/08 21:51:42 INFO alias reachability audit alias=empty members=0 reachable=0
+2026/12/08 21:51:42 WARN alias empty has no reachable members; turns resolving it will fail alias=empty members=0 reachable=0
+2026/12/08 21:51:42 INFO alias reachability audit alias=planner members=3 reachable=0
+2026/12/08 21:51:42 WARN alias member unreachable alias=planner member=disabled/m provider=disabled reason=disabled fix="remove the provider from disabled_providers"
+2026/12/08 21:51:42 WARN alias member unreachable alias=planner member=nokey/m provider=nokey reason=no-api-key-noauth fix="add noAuth or apiKey to the provider options"
+2026/12/08 21:51:42 WARN alias member unreachable alias=planner member=ghost/m provider=ghost reason=unknown-provider fix="add the provider to models.json5 or fix the alias member spelling"
+2026/12/08 21:51:42 WARN alias planner has no reachable members; turns resolving it will fail alias=planner members=3 reachable=0
+2026/12/08 21:51:42 INFO SQLite pool created path=/var/folders/mf/1mvt9vbx7q3f9ynln1p79cfr0000gn/T/TestAnthropicClient_RecordsMetrics950769904/001/metrics.db pool_size=3 wal_mode=true
+2026/12/08 21:51:42 INFO schema migration already present db=llm-metrics version=1 name=provider_requests.cached_tokens
+2026/12/08 21:51:42 INFO schema migration applied db=llm-metrics version=2 name=provider_requests.cost_usd
+2026/12/08 21:51:42 INFO SQLite pool closed path=/var/folders/mf/1mvt9vbx7q3f9ynln1p79cfr0000gn/T/TestAnthropicClient_RecordsMetrics950769904/001/metrics.db
+2026/12/08 21:51:42 INFO schema migration already present component=metrics-store db=metrics version=1 name="model_performance.agent_id (table rebuild)"
+2026/12/08 21:51:42 INFO schema migration already present component=metrics-store db=metrics version=2 name=llm_calls.session_id
+2026/12/08 21:51:42 INFO schema migration already present component=metrics-store db=metrics version=3 name="llm_calls reasoning/cache token columns"
+2026/12/08 21:51:42 INFO schema migration applied component=metrics-store db=metrics version=4 name="idx_llm_calls_session_ts session index"
+2026/12/08 21:51:42 INFO schema migration applied component=metrics-store db=metrics version=5 name="dispatch_log outcome-loop columns"
+2026/12/08 21:51:42 INFO schema migration applied component=metrics-store db=metrics version=6 name="dispatch_log hash/outcome indexes"
+2026/12/08 21:51:42 INFO schema migration already present component=metrics-store db=metrics version=7 name=llm_calls.trace_id/span_id
+2026/12/08 21:51:42 INFO schema migration applied component=metrics-store db=metrics version=8 name="idx_llm_calls_trace index"
+2026/12/08 21:51:42 INFO schema migration already present component=metrics-store db=metrics version=9 name=llm_calls.ttft_ms
+2026/12/08 21:51:42 INFO schema migration already present component=metrics-store db=metrics version=10 name="llm_calls tier columns"
+2026/12/08 21:51:42 INFO schema migration already present component=metrics-store db=metrics version=11 name=dispatch_log.turn_id
+2026/12/08 21:51:43 INFO Rate limited - waiting duration=59.999983083s
+2026/12/08 21:51:43 INFO Rate limited - waiting duration=59.9999865s
+2026/12/08 21:51:43 INFO Rate limited - waiting duration=59.999906708s
+2026/12/08 21:51:43 INFO Rate limited - waiting duration=59.999936625s
+2026/12/08 21:51:43 INFO Rate limited - waiting duration=59.99999325s
+2026/12/08 21:51:43 INFO Rate limited - waiting duration=59.99999725s
+2026/12/08 21:51:43 INFO Rate limited - waiting duration=59.999914125s
+2026/12/08 21:51:43 INFO Rate limited - waiting duration=59.999927333s
+2026/12/08 21:51:43 INFO Rate limited - waiting duration=59.999927792s
+2026/12/08 21:51:48 WARN cannot read file for cache key hash, skipping component=cache_key_builder path=/nonexistent/file1.go error="open /nonexistent/file1.go: no such file or directory"
+2026/12/08 21:51:48 WARN cannot read file for cache key hash, skipping component=cache_key_builder path=/nonexistent/file2.go error="open /nonexistent/file2.go: no such file or directory"
+2026/12/08 21:51:48 WARN cannot read file for cache key hash, skipping component=cache_key_builder path=/nonexistent/missing.go error="open /nonexistent/missing.go: no such file or directory"
+2026/12/08 21:51:48 INFO schema migration already present component=metrics-store db=metrics version=1 name="model_performance.agent_id (table rebuild)"
+2026/12/08 21:51:48 INFO schema migration already present component=metrics-store db=metrics version=2 name=llm_calls.session_id
+2026/12/08 21:51:48 INFO schema migration already present component=metrics-store db=metrics version=3 name="llm_calls reasoning/cache token columns"
+2026/12/08 21:51:48 INFO schema migration applied component=metrics-store db=metrics version=4 name="idx_llm_calls_session_ts session index"
+2026/12/08 21:51:48 INFO schema migration applied component=metrics-store db=metrics version=5 name="dispatch_log outcome-loop columns"
+2026/12/08 21:51:48 INFO schema migration applied component=metrics-store db=metrics version=6 name="dispatch_log hash/outcome indexes"
+2026/12/08 21:51:48 INFO schema migration already present component=metrics-store db=metrics version=7 name=llm_calls.trace_id/span_id
+2026/12/08 21:51:48 INFO schema migration applied component=metrics-store db=metrics version=8 name="idx_llm_calls_trace index"
+2026/12/08 21:51:48 INFO schema migration already present component=metrics-store db=metrics version=9 name=llm_calls.ttft_ms
+2026/12/08 21:51:48 INFO schema migration already present component=metrics-store db=metrics version=10 name="llm_calls tier columns"
+2026/12/08 21:51:48 INFO schema migration already present component=metrics-store db=metrics version=11 name=dispatch_log.turn_id
+2026/12/08 21:51:48 INFO schema migration already present component=metrics-store db=metrics version=1 name="model_performance.agent_id (table rebuild)"
+2026/12/08 21:51:48 INFO schema migration already present component=metrics-store db=metrics version=2 name=llm_calls.session_id
+2026/12/08 21:51:48 INFO schema migration already present component=metrics-store db=metrics version=3 name="llm_calls reasoning/cache token columns"
+2026/12/08 21:51:48 INFO schema migration applied component=metrics-store db=metrics version=4 name="idx_llm_calls_session_ts session index"
+2026/12/08 21:51:48 INFO schema migration applied component=metrics-store db=metrics version=5 name="dispatch_log outcome-loop columns"
+2026/12/08 21:51:48 INFO schema migration applied component=metrics-store db=metrics version=6 name="dispatch_log hash/outcome indexes"
+2026/12/08 21:51:48 INFO schema migration already present component=metrics-store db=metrics version=7 name=llm_calls.trace_id/span_id
+2026/12/08 21:51:48 INFO schema migration applied component=metrics-store db=metrics version=8 name="idx_llm_calls_trace index"
+2026/12/08 21:51:48 INFO schema migration already present component=metrics-store db=metrics version=9 name=llm_calls.ttft_ms
+2026/12/08 21:51:48 INFO schema migration already present component=metrics-store db=metrics version=10 name="llm_calls tier columns"
+2026/12/08 21:51:48 INFO schema migration already present component=metrics-store db=metrics version=11 name=dispatch_log.turn_id
+2026/12/08 21:51:48 INFO akv: policy changed akv_probe=true host=127.0.0.1:57612
+2026/12/08 21:51:48 ERROR LLM request failed with 400 Bad Request url=http://127.0.0.1:57612/v1/chat/completions model=akv-test provider=akv-test status=400 error_detail="{\"error\":\"extra fields not allowed\"}"
+2026/12/08 21:51:48 INFO akv: policy changed akv_capability=not_capable outcome=strict_400
+2026/12/08 21:51:48 INFO akv: strict server rejected probe fields, retrying without them provider=akv-test model=akv-test
+2026/12/08 21:51:48 INFO akv: policy changed akv_probe=true host=127.0.0.1:57614
+2026/12/08 21:51:48 INFO akv: policy changed akv_capability=not_capable outcome=lenient_silent
+2026/12/08 21:51:48 INFO akv: policy changed akv_probe=true host=127.0.0.1:57616
+2026/12/08 21:51:48 INFO akv: policy changed akv_capability=capable outcome=echo
+2026/12/08 21:51:48 WARN Retryable server error status=503 attempt=1 max_retries=3
+2026/12/08 21:51:48 WARN Retryable server error status=503 attempt=2 max_retries=3
+2026/12/08 21:51:48 ERROR LLM request failed with 400 Bad Request url=http://127.0.0.1:57628/chat/completions model=test-model provider="" status=400 error_detail="Invalid request"
+2026/12/08 21:51:48 INFO schema migration already present component=metrics-store db=metrics version=1 name="model_performance.agent_id (table rebuild)"
+2026/12/08 21:51:48 INFO schema migration already present component=metrics-store db=metrics version=2 name=llm_calls.session_id
+2026/12/08 21:51:48 INFO schema migration already present component=metrics-store db=metrics version=3 name="llm_calls reasoning/cache token columns"
+2026/12/08 21:51:48 INFO schema migration applied component=metrics-store db=metrics version=4 name="idx_llm_calls_session_ts session index"
+2026/12/08 21:51:48 INFO schema migration applied component=metrics-store db=metrics version=5 name="dispatch_log outcome-loop columns"
+2026/12/08 21:51:48 INFO schema migration applied component=metrics-store db=metrics version=6 name="dispatch_log hash/outcome indexes"
+2026/12/08 21:51:48 INFO schema migration already present component=metrics-store db=metrics version=7 name=llm_calls.trace_id/span_id
+2026/12/08 21:51:48 INFO schema migration applied component=metrics-store db=metrics version=8 name="idx_llm_calls_trace index"
+2026/12/08 21:51:48 INFO schema migration already present component=metrics-store db=metrics version=9 name=llm_calls.ttft_ms
+2026/12/08 21:51:48 INFO schema migration already present component=metrics-store db=metrics version=10 name="llm_calls tier columns"
+2026/12/08 21:51:48 INFO schema migration already present component=metrics-store db=metrics version=11 name=dispatch_log.turn_id
+2026/12/08 21:51:48 INFO schema migration already present component=metrics-store db=metrics version=1 name="model_performance.agent_id (table rebuild)"
+2026/12/08 21:51:48 INFO schema migration already present component=metrics-store db=metrics version=2 name=llm_calls.session_id
+2026/12/08 21:51:48 INFO schema migration already present component=metrics-store db=metrics version=3 name="llm_calls reasoning/cache token columns"
+2026/12/08 21:51:48 INFO schema migration applied component=metrics-store db=metrics version=4 name="idx_llm_calls_session_ts session index"
+2026/12/08 21:51:48 INFO schema migration applied component=metrics-store db=metrics version=5 name="dispatch_log outcome-loop columns"
+2026/12/08 21:51:48 INFO schema migration applied component=metrics-store db=metrics version=6 name="dispatch_log hash/outcome indexes"
+2026/12/08 21:51:48 INFO schema migration already present component=metrics-store db=metrics version=7 name=llm_calls.trace_id/span_id
+2026/12/08 21:51:48 INFO schema migration applied component=metrics-store db=metrics version=8 name="idx_llm_calls_trace index"
+2026/12/08 21:51:48 INFO schema migration already present component=metrics-store db=metrics version=9 name=llm_calls.ttft_ms
+2026/12/08 21:51:48 INFO schema migration already present component=metrics-store db=metrics version=10 name="llm_calls tier columns"
+2026/12/08 21:51:48 INFO schema migration already present component=metrics-store db=metrics version=11 name=dispatch_log.turn_id
+2026/12/08 21:51:51 WARN Transient transport failure, re-dialing same provider provider="" model=m redials_remaining=1 error="request failed: Post \"http://127.0.0.1:57647/chat/completions\": EOF"
+2026/12/08 21:51:51 WARN Transient transport failure, re-dialing same provider provider="" model=m redials_remaining=1 error="request failed: Post \"http://127.0.0.1:57652/chat/completions\": EOF"
+2026/12/08 21:51:51 WARN Transient transport failure, re-dialing same provider provider="" model=m redials_remaining=0 error="request failed: Post \"http://127.0.0.1:57652/chat/completions\": EOF"
+2026/12/08 21:51:51 WARN Stream transport failure before first delta, re-dialing same provider provider="" model=m redials_remaining=1 error="stream read failed: unexpected EOF"
+2026/12/08 21:51:51 WARN Transient transport failure, re-dialing same provider provider="" model=m redials_remaining=1 error="request failed: Post \"http://127.0.0.1:57660/chat/completions\": EOF"
+2026/12/08 21:51:51 WARN Transient transport failure, re-dialing same provider provider="" model=m redials_remaining=0 error="request failed: Post \"http://127.0.0.1:57660/chat/completions\": EOF"
+2026/12/08 21:51:51 WARN Mid-stream transport failure with delivered deltas: not re-dialing (duplication guard) provider="" model=m error="stream read failed: unexpected EOF"
+2026/12/08 21:51:51 WARN Mid-stream transport failure with delivered deltas: not re-dialing (duplication guard) provider="" model=m error="stream read failed: unexpected EOF"
+2026/12/08 21:51:51 WARN Mid-stream transport failure with delivered deltas: not re-dialing (duplication guard) provider="" model=m error="stream read failed: unexpected EOF"
+2026/12/08 21:51:51 WARN Stream transport failure before first delta, re-dialing same provider provider=p model=flaky-alias redials_remaining=1 error="stream read failed: unexpected EOF"
+2026/12/08 21:51:51 INFO SQLite pool created path=/var/folders/mf/1mvt9vbx7q3f9ynln1p79cfr0000gn/T/TestChatWithDeltaCallback_StreamDeathWritesMetricsRow846917519/001/metrics.db pool_size=3 wal_mode=true
+2026/12/08 21:51:51 INFO schema migration already present db=llm-metrics version=1 name=provider_requests.cached_tokens
+2026/12/08 21:51:51 INFO schema migration applied db=llm-metrics version=2 name=provider_requests.cost_usd
+2026/12/08 21:51:51 INFO SQLite pool closed path=/var/folders/mf/1mvt9vbx7q3f9ynln1p79cfr0000gn/T/TestChatWithDeltaCallback_StreamDeathWritesMetricsRow846917519/001/metrics.db
+2026/12/08 21:51:51 WARN Empty completion, retrying (stream) provider="" model=m attempt=0 max_retries=3
+2026/12/08 21:51:51 WARN Stream transport failure before first delta, re-dialing same provider provider="" model=m redials_remaining=1 error="stream read failed: unexpected EOF"
+2026/12/08 21:51:51 WARN Mid-stream transport failure with delivered deltas: not re-dialing (duplication guard) provider="" model=m error="stream read failed: unexpected EOF"
+2026/12/08 21:51:51 WARN Stream transport failure before first delta, re-dialing same provider provider="" model=m redials_remaining=1 error="stream read failed: unexpected EOF"
+2026/12/08 21:51:51 WARN Stream transport failure before first delta, re-dialing same provider provider="" model=m redials_remaining=0 error="stream read failed: unexpected EOF"
+2026/12/08 21:51:51 WARN Mid-stream transport failure with delivered deltas: not re-dialing (duplication guard) provider="" model=m error="consumer write failed: broken pipe"
+2026/12/08 21:51:51 INFO SQLite pool created path=/var/folders/mf/1mvt9vbx7q3f9ynln1p79cfr0000gn/T/TestChatWithDeltaCallback_PreResponseDeathWritesMetricsRow3280632083/001/metrics.db pool_size=3 wal_mode=true
+2026/12/08 21:51:51 INFO schema migration already present db=llm-metrics version=1 name=provider_requests.cached_tokens
+2026/12/08 21:51:51 INFO schema migration applied db=llm-metrics version=2 name=provider_requests.cost_usd
+2026/12/08 21:51:51 WARN Stream transport failure before first delta, re-dialing same provider provider=p model=m redials_remaining=1 error="request failed: Post \"http://127.0.0.1:57683/chat/completions\": EOF"
+2026/12/08 21:51:51 WARN Stream transport failure before first delta, re-dialing same provider provider=p model=m redials_remaining=0 error="request failed: Post \"http://127.0.0.1:57683/chat/completions\": EOF"
+2026/12/08 21:51:51 INFO SQLite pool closed path=/var/folders/mf/1mvt9vbx7q3f9ynln1p79cfr0000gn/T/TestChatWithDeltaCallback_PreResponseDeathWritesMetricsRow3280632083/001/metrics.db
+2026/12/08 21:51:51 INFO schema migration already present component=metrics-store db=metrics version=1 name="model_performance.agent_id (table rebuild)"
+2026/12/08 21:51:51 INFO schema migration already present component=metrics-store db=metrics version=2 name=llm_calls.session_id
+2026/12/08 21:51:51 INFO schema migration already present component=metrics-store db=metrics version=3 name="llm_calls reasoning/cache token columns"
+2026/12/08 21:51:51 INFO schema migration applied component=metrics-store db=metrics version=4 name="idx_llm_calls_session_ts session index"
+2026/12/08 21:51:51 INFO schema migration applied component=metrics-store db=metrics version=5 name="dispatch_log outcome-loop columns"
+2026/12/08 21:51:51 INFO schema migration applied component=metrics-store db=metrics version=6 name="dispatch_log hash/outcome indexes"
+2026/12/08 21:51:51 INFO schema migration already present component=metrics-store db=metrics version=7 name=llm_calls.trace_id/span_id
+2026/12/08 21:51:51 INFO schema migration applied component=metrics-store db=metrics version=8 name="idx_llm_calls_trace index"
+2026/12/08 21:51:51 INFO schema migration already present component=metrics-store db=metrics version=9 name=llm_calls.ttft_ms
+2026/12/08 21:51:51 INFO schema migration already present component=metrics-store db=metrics version=10 name="llm_calls tier columns"
+2026/12/08 21:51:51 INFO schema migration already present component=metrics-store db=metrics version=11 name=dispatch_log.turn_id
+2026/12/08 21:51:52 INFO schema migration already present component=metrics-store db=metrics version=1 name="model_performance.agent_id (table rebuild)"
+2026/12/08 21:51:52 INFO schema migration already present component=metrics-store db=metrics version=2 name=llm_calls.session_id
+2026/12/08 21:51:52 INFO schema migration already present component=metrics-store db=metrics version=3 name="llm_calls reasoning/cache token columns"
+2026/12/08 21:51:52 INFO schema migration applied component=metrics-store db=metrics version=4 name="idx_llm_calls_session_ts session index"
+2026/12/08 21:51:52 INFO schema migration applied component=metrics-store db=metrics version=5 name="dispatch_log outcome-loop columns"
+2026/12/08 21:51:52 INFO schema migration applied component=metrics-store db=metrics version=6 name="dispatch_log hash/outcome indexes"
+2026/12/08 21:51:52 INFO schema migration already present component=metrics-store db=metrics version=7 name=llm_calls.trace_id/span_id
+2026/12/08 21:51:52 INFO schema migration applied component=metrics-store db=metrics version=8 name="idx_llm_calls_trace index"
+2026/12/08 21:51:52 INFO schema migration already present component=metrics-store db=metrics version=9 name=llm_calls.ttft_ms
+2026/12/08 21:51:52 INFO schema migration already present component=metrics-store db=metrics version=10 name="llm_calls tier columns"
+2026/12/08 21:51:52 INFO schema migration already present component=metrics-store db=metrics version=11 name=dispatch_log.turn_id
+2026/12/08 21:51:52 INFO schema migration already present component=metrics-store db=metrics version=1 name="model_performance.agent_id (table rebuild)"
+2026/12/08 21:51:52 INFO schema migration already present component=metrics-store db=metrics version=2 name=llm_calls.session_id
+2026/12/08 21:51:52 INFO schema migration already present component=metrics-store db=metrics version=3 name="llm_calls reasoning/cache token columns"
+2026/12/08 21:51:52 INFO schema migration applied component=metrics-store db=metrics version=4 name="idx_llm_calls_session_ts session index"
+2026/12/08 21:51:52 INFO schema migration applied component=metrics-store db=metrics version=5 name="dispatch_log outcome-loop columns"
+2026/12/08 21:51:52 INFO schema migration applied component=metrics-store db=metrics version=6 name="dispatch_log hash/outcome indexes"
+2026/12/08 21:51:52 INFO schema migration already present component=metrics-store db=metrics version=7 name=llm_calls.trace_id/span_id
+2026/12/08 21:51:52 INFO schema migration applied component=metrics-store db=metrics version=8 name="idx_llm_calls_trace index"
+2026/12/08 21:51:52 INFO schema migration already present component=metrics-store db=metrics version=9 name=llm_calls.ttft_ms
+2026/12/08 21:51:52 INFO schema migration already present component=metrics-store db=metrics version=10 name="llm_calls tier columns"
+2026/12/08 21:51:52 INFO schema migration already present component=metrics-store db=metrics version=11 name=dispatch_log.turn_id
+2026/12/08 21:51:52 INFO schema migration already present component=metrics-store db=metrics version=1 name="model_performance.agent_id (table rebuild)"
+2026/12/08 21:51:52 INFO schema migration already present component=metrics-store db=metrics version=2 name=llm_calls.session_id
+2026/12/08 21:51:52 INFO schema migration already present component=metrics-store db=metrics version=3 name="llm_calls reasoning/cache token columns"
+2026/12/08 21:51:52 INFO schema migration applied component=metrics-store db=metrics version=4 name="idx_llm_calls_session_ts session index"
+2026/12/08 21:51:52 INFO schema migration applied component=metrics-store db=metrics version=5 name="dispatch_log outcome-loop columns"
+2026/12/08 21:51:52 INFO schema migration applied component=metrics-store db=metrics version=6 name="dispatch_log hash/outcome indexes"
+2026/12/08 21:51:52 INFO schema migration already present component=metrics-store db=metrics version=7 name=llm_calls.trace_id/span_id
+2026/12/08 21:51:52 INFO schema migration applied component=metrics-store db=metrics version=8 name="idx_llm_calls_trace index"
+2026/12/08 21:51:52 INFO schema migration already present component=metrics-store db=metrics version=9 name=llm_calls.ttft_ms
+2026/12/08 21:51:52 INFO schema migration already present component=metrics-store db=metrics version=10 name="llm_calls tier columns"
+2026/12/08 21:51:52 INFO schema migration already present component=metrics-store db=metrics version=11 name=dispatch_log.turn_id
+2026/12/08 21:51:52 INFO schema migration already present component=metrics-store db=metrics version=1 name="model_performance.agent_id (table rebuild)"
+2026/12/08 21:51:52 INFO schema migration already present component=metrics-store db=metrics version=2 name=llm_calls.session_id
+2026/12/08 21:51:52 INFO schema migration already present component=metrics-store db=metrics version=3 name="llm_calls reasoning/cache token columns"
+2026/12/08 21:51:52 INFO schema migration applied component=metrics-store db=metrics version=4 name="idx_llm_calls_session_ts session index"
+2026/12/08 21:51:52 INFO schema migration applied component=metrics-store db=metrics version=5 name="dispatch_log outcome-loop columns"
+2026/12/08 21:51:52 INFO schema migration applied component=metrics-store db=metrics version=6 name="dispatch_log hash/outcome indexes"
+2026/12/08 21:51:52 INFO schema migration already present component=metrics-store db=metrics version=7 name=llm_calls.trace_id/span_id
+2026/12/08 21:51:52 INFO schema migration applied component=metrics-store db=metrics version=8 name="idx_llm_calls_trace index"
+2026/12/08 21:51:52 INFO schema migration already present component=metrics-store db=metrics version=9 name=llm_calls.ttft_ms
+2026/12/08 21:51:52 INFO schema migration already present component=metrics-store db=metrics version=10 name="llm_calls tier columns"
+2026/12/08 21:51:52 INFO schema migration already present component=metrics-store db=metrics version=11 name=dispatch_log.turn_id
+2026/12/08 21:51:52 INFO schema migration already present component=metrics-store db=metrics version=1 name="model_performance.agent_id (table rebuild)"
+2026/12/08 21:51:52 INFO schema migration already present component=metrics-store db=metrics version=2 name=llm_calls.session_id
+2026/12/08 21:51:52 INFO schema migration already present component=metrics-store db=metrics version=3 name="llm_calls reasoning/cache token columns"
+2026/12/08 21:51:52 INFO schema migration applied component=metrics-store db=metrics version=4 name="idx_llm_calls_session_ts session index"
+2026/12/08 21:51:52 INFO schema migration applied component=metrics-store db=metrics version=5 name="dispatch_log outcome-loop columns"
+2026/12/08 21:51:52 INFO schema migration applied component=metrics-store db=metrics version=6 name="dispatch_log hash/outcome indexes"
+2026/12/08 21:51:52 INFO schema migration already present component=metrics-store db=metrics version=7 name=llm_calls.trace_id/span_id
+2026/12/08 21:51:52 INFO schema migration applied component=metrics-store db=metrics version=8 name="idx_llm_calls_trace index"
+2026/12/08 21:51:52 INFO schema migration already present component=metrics-store db=metrics version=9 name=llm_calls.ttft_ms
+2026/12/08 21:51:52 INFO schema migration already present component=metrics-store db=metrics version=10 name="llm_calls tier columns"
+2026/12/08 21:51:52 INFO schema migration already present component=metrics-store db=metrics version=11 name=dispatch_log.turn_id
+2026/12/08 21:51:53 INFO schema migration already present component=metrics-store db=metrics version=1 name="model_performance.agent_id (table rebuild)"
+2026/12/08 21:51:53 INFO schema migration already present component=metrics-store db=metrics version=2 name=llm_calls.session_id
+2026/12/08 21:51:53 INFO schema migration already present component=metrics-store db=metrics version=3 name="llm_calls reasoning/cache token columns"
+2026/12/08 21:51:53 INFO schema migration applied component=metrics-store db=metrics version=4 name="idx_llm_calls_session_ts session index"
+2026/12/08 21:51:53 INFO schema migration applied component=metrics-store db=metrics version=5 name="dispatch_log outcome-loop columns"
+2026/12/08 21:51:53 INFO schema migration applied component=metrics-store db=metrics version=6 name="dispatch_log hash/outcome indexes"
+2026/12/08 21:51:53 INFO schema migration already present component=metrics-store db=metrics version=7 name=llm_calls.trace_id/span_id
+2026/12/08 21:51:53 INFO schema migration applied component=metrics-store db=metrics version=8 name="idx_llm_calls_trace index"
+2026/12/08 21:51:53 INFO schema migration already present component=metrics-store db=metrics version=9 name=llm_calls.ttft_ms
+2026/12/08 21:51:53 INFO schema migration already present component=metrics-store db=metrics version=10 name="llm_calls tier columns"
+2026/12/08 21:51:53 INFO schema migration already present component=metrics-store db=metrics version=11 name=dispatch_log.turn_id
+2026/12/08 21:51:53 WARN Empty completion, retrying (codex) provider=openai-codex model=gpt-5.1-codex attempt=1 max_retries=3
+2026/12/08 21:51:53 WARN Empty completion, retrying (codex) provider=openai-codex model=gpt-5.1-codex attempt=2 max_retries=3
+2026/12/08 21:51:53 WARN Empty completion, retrying (codex) provider=openai-codex model=gpt-5.1-codex attempt=3 max_retries=3
+2026/12/08 21:51:53 INFO context compacted tokens_before=1915 tokens_after=836 split_turn=false files_tracked=3
+2026/12/08 21:51:53 INFO context compaction applied tokens_before=1915 tokens_after=836 utilization_before=0.6383333333333333
+2026/12/08 21:51:53 WARN compaction summarization failed error="compaction LLM unavailable"
+2026/12/08 21:51:53 WARN compaction summarization failed error="compaction LLM unavailable"
+2026/12/08 21:51:53 WARN compactor returned without compacting, falling back
+2026/12/08 21:51:53 INFO context compressed via summarization utilization=0.6383333333333333 tokens_before=1915 tokens_after=396 saved=1519
+2026/12/08 21:51:53 INFO context compacted tokens_before=1915 tokens_after=836 split_turn=false files_tracked=3
+2026/12/08 21:51:53 INFO context compaction applied tokens_before=1915 tokens_after=836 utilization_before=0.7979166666666667
+2026/12/08 21:51:53 INFO context compacted tokens_before=1915 tokens_after=836 split_turn=false files_tracked=3
+2026/12/08 21:51:53 INFO context compaction applied tokens_before=1915 tokens_after=836 utilization_before=0.6383333333333333
+2026/12/08 21:51:53 INFO context compacted tokens_before=1005 tokens_after=863 split_turn=false files_tracked=3
+2026/12/08 21:51:53 INFO context compressed via summarization utilization=0.65 tokens_before=1005 tokens_after=863 saved=142
+2026/12/08 21:51:53 INFO context compacted tokens_before=2007 tokens_after=261 split_turn=false files_tracked=3
+2026/12/08 21:51:53 INFO context compaction applied tokens_before=2007 tokens_after=261 utilization_before=0.669
+2026/12/08 21:51:53 INFO context compacted tokens_before=1915 tokens_after=836 split_turn=false files_tracked=3
+2026/12/08 21:51:53 INFO context compaction applied tokens_before=1915 tokens_after=836 utilization_before=0.6383333333333333
+2026/12/08 21:51:53 INFO context compacted tokens_before=1915 tokens_after=836 split_turn=false files_tracked=3
+2026/12/08 21:51:53 INFO context compaction applied tokens_before=1915 tokens_after=836 utilization_before=0.6383333333333333
+2026/12/08 21:51:53 INFO context compacted tokens_before=1915 tokens_after=666 split_turn=false files_tracked=1
+2026/12/08 21:51:53 INFO context compaction applied tokens_before=1915 tokens_after=666 utilization_before=0.6383333333333333
+2026/12/08 21:51:53 INFO context compacted tokens_before=1915 tokens_after=680 split_turn=false files_tracked=2
+2026/12/08 21:51:53 INFO context compaction applied tokens_before=1915 tokens_after=680 utilization_before=0.6383333333333333
+2026/12/08 21:51:53 WARN compaction summarization failed error="context deadline exceeded"
+2026/12/08 21:51:53 INFO context exceeded wrap-up threshold, consider wrapping up utilization=0.6383333333333333 wrap_up_threshold=0.5
+2026/12/08 21:51:53 INFO context compacted tokens_before=1915 tokens_after=851 split_turn=false files_tracked=3
+2026/12/08 21:51:53 INFO context compaction applied tokens_before=1915 tokens_after=851 utilization_before=0.6383333333333333
+2026/12/08 21:51:53 INFO context compacted tokens_before=1864 tokens_after=759 split_turn=false files_tracked=3
+2026/12/08 21:51:53 INFO context compaction applied tokens_before=1874 tokens_after=759 utilization_before=0.6246666666666667
+2026/12/08 21:51:53 INFO context compacted tokens_before=1915 tokens_after=836 split_turn=false files_tracked=3
+2026/12/08 21:51:53 INFO context compaction applied tokens_before=1915 tokens_after=836 utilization_before=0.6383333333333333
+2026/12/08 21:51:53 INFO context compacted tokens_before=1915 tokens_after=836 split_turn=false files_tracked=3
+2026/12/08 21:51:53 INFO context compaction applied tokens_before=1915 tokens_after=836 utilization_before=0.6383333333333333
+2026/12/08 21:51:53 INFO context compacted tokens_before=1915 tokens_after=836 split_turn=false files_tracked=3
+2026/12/08 21:51:53 INFO context compaction applied tokens_before=1915 tokens_after=836 utilization_before=0.6383333333333333
+2026/12/08 21:51:53 INFO context compacted tokens_before=1915 tokens_after=836 split_turn=false files_tracked=3
+2026/12/08 21:51:53 INFO context compaction applied tokens_before=1915 tokens_after=836 utilization_before=0.6383333333333333
+2026/12/08 21:51:53 INFO context compacted tokens_before=1915 tokens_after=836 split_turn=false files_tracked=3
+2026/12/08 21:51:53 INFO context compaction applied tokens_before=1915 tokens_after=836 utilization_before=0.6383333333333333
+2026/12/08 21:51:53 INFO context compacted tokens_before=1915 tokens_after=793 split_turn=false files_tracked=0
+2026/12/08 21:51:53 INFO context compressed via summarization utilization=0.6383333333333333 tokens_before=1915 tokens_after=793 saved=1122
+2026/12/08 21:51:53 INFO context exceeded hard limit, applying restart strategy utilization=1.915 hard_limit=0.9
+2026/12/08 21:51:53 INFO context restart applied tokens_before=1915 tokens_after=107 restart_events_total=1
+2026/12/08 21:51:53 INFO context compacted tokens_before=1915 tokens_after=836 split_turn=false files_tracked=3
+2026/12/08 21:51:53 INFO context compaction applied tokens_before=1915 tokens_after=836 utilization_before=1.915
+2026/12/08 21:51:53 INFO context exceeded wrap-up threshold, consider wrapping up utilization=0.836 wrap_up_threshold=0.5
+2026/12/08 21:51:53 WARN context size approaching model limit estimated=836 limit=1000 utilization=0.836
+2026/12/08 21:51:53 INFO context compacted tokens_before=1915 tokens_after=297 split_turn=false files_tracked=1
+2026/12/08 21:51:53 WARN compaction summarization failed error="LLM unavailable"
+2026/12/08 21:51:53 INFO context compacted tokens_before=1915 tokens_after=301 split_turn=false files_tracked=3
+2026/12/08 21:51:53 INFO context compacted tokens_before=1915 tokens_after=287 split_turn=false files_tracked=1
+2026/12/08 21:51:53 INFO context compacted tokens_before=1915 tokens_after=301 split_turn=false files_tracked=2
+2026/12/08 21:51:53 WARN compaction summarization failed error="context canceled"
+2026/12/08 21:51:53 WARN turn prefix summarization failed, using raw text error=timeout
+2026/12/08 21:51:53 INFO context compacted tokens_before=686 tokens_after=353 split_turn=true files_tracked=1
+2026/12/08 21:51:53 WARN split-turn compaction failed, falling back to single summary error="history summarization failed: history summarization failed"
+2026/12/08 21:51:53 INFO context compacted tokens_before=468 tokens_after=268 split_turn=true files_tracked=0
+2026/12/08 21:51:53 INFO pruned oversized tool outputs candidates=1 tokens_saved=29986
+2026/12/08 21:51:53 INFO pruned oversized tool outputs candidates=2 tokens_saved=29972
+2026/12/08 21:51:53 INFO pruned oversized tool outputs candidates=1 tokens_saved=49986
+2026/12/08 21:51:53 INFO context compacted tokens_before=1915 tokens_after=680 split_turn=false files_tracked=6
+2026/12/08 21:51:53 INFO pruned oversized tool outputs candidates=2 tokens_saved=90972
+2026/12/08 21:51:53 INFO context compacted tokens_before=523 tokens_after=253 split_turn=false files_tracked=0
+2026/12/08 21:51:53 WARN context utilization entering warning zone utilization=0.55 stage=warning tokens=1005
+2026/12/08 21:51:53 INFO context compressed via summarization utilization=0.65 tokens_before=1005 tokens_after=405 saved=600
+2026/12/08 21:51:53 WARN aggressive context compression applied utilization=0.75 tokens_before=1005 tokens_after=405 saved=600
+2026/12/08 21:51:53 ERROR hard limit reached, old context dropped utilization=0.85 tokens_before=1005 tokens_after=205 saved=800
+2026/12/08 21:51:53 INFO context compressed via summarization utilization=0.65 tokens_before=1005 tokens_after=405 saved=600
+2026/12/08 21:51:53 INFO context compressed via summarization utilization=0.65 tokens_before=1005 tokens_after=405 saved=600
+2026/12/08 21:51:53 INFO context compressed via summarization utilization=0.65 tokens_before=1005 tokens_after=605 saved=400
+2026/12/08 21:51:53 WARN context utilization entering warning zone utilization=0.55 stage=warning tokens=1005
+2026/12/08 21:51:53 INFO context compressed via summarization utilization=0.65 tokens_before=1005 tokens_after=405 saved=600
+2026/12/08 21:51:53 WARN aggressive context compression applied utilization=0.75 tokens_before=1005 tokens_after=405 saved=600
+2026/12/08 21:51:53 ERROR hard limit reached, old context dropped utilization=0.85 tokens_before=1005 tokens_after=205 saved=800
+2026/12/08 21:51:53 INFO context compressed via summarization utilization=0.65 tokens_before=1005 tokens_after=405 saved=600
+2026/12/08 21:51:53 WARN aggressive context compression applied utilization=0.75 tokens_before=1005 tokens_after=405 saved=600
+2026/12/08 21:51:53 INFO context compressed via summarization utilization=0.655 tokens_before=655 tokens_after=364 saved=291
+2026/12/08 21:51:53 WARN context utilization entering warning zone utilization=0.55 stage=warning tokens=1005
+2026/12/08 21:51:53 INFO context compressed via summarization utilization=0.65 tokens_before=1005 tokens_after=405 saved=600
+2026/12/08 21:51:53 WARN aggressive context compression applied utilization=0.75 tokens_before=1005 tokens_after=405 saved=600
+2026/12/08 21:51:53 ERROR hard limit reached, old context dropped utilization=0.85 tokens_before=1005 tokens_after=205 saved=800
+2026/12/08 21:51:53 WARN context utilization entering warning zone utilization=0.5 stage=warning tokens=1005
+2026/12/08 21:51:53 INFO context compressed via summarization utilization=0.6 tokens_before=1005 tokens_after=405 saved=600
+2026/12/08 21:51:53 WARN aggressive context compression applied utilization=0.7 tokens_before=1005 tokens_after=405 saved=600
+2026/12/08 21:51:53 ERROR hard limit reached, old context dropped utilization=0.8 tokens_before=1005 tokens_after=205 saved=800
+2026/12/08 21:51:53 INFO context compressed via summarization utilization=0.65 tokens_before=24 tokens_after=18 saved=6
+2026/12/08 21:51:53 ERROR hard limit reached, old context dropped utilization=0.9 tokens_before=24 tokens_after=12 saved=12
+2026/12/08 21:51:53 INFO context compressed via summarization utilization=0.65 tokens_before=1005 tokens_after=405 saved=600
+2026/12/08 21:51:53 WARN aggressive context compression applied utilization=0.75 tokens_before=1005 tokens_after=405 saved=600
+2026/12/08 21:51:53 ERROR hard limit reached, old context dropped utilization=0.9 tokens_before=3 tokens_after=3 saved=0
+2026/12/08 21:51:53 INFO context compressed via summarization utilization=0.65 tokens_before=805 tokens_after=434 saved=371
+2026/12/08 21:51:53 WARN LLM summarization failed, falling back to tail-keep error="summarizer chat failed: LLM unavailable"
+2026/12/08 21:51:53 INFO context compressed via summarization utilization=0.65 tokens_before=805 tokens_after=405 saved=400
+2026/12/08 21:51:53 INFO context compressed via summarization utilization=0.65 tokens_before=805 tokens_after=405 saved=400
+2026/12/08 21:51:53 WARN aggressive context compression applied utilization=0.75 tokens_before=1005 tokens_after=605 saved=400
+2026/12/08 21:51:53 INFO context compressed via summarization utilization=0.65 tokens_before=1005 tokens_after=405 saved=600
+2026/12/08 21:51:53 WARN aggressive context compression applied utilization=0.75 tokens_before=1005 tokens_after=405 saved=600
+2026/12/08 21:51:53 ERROR hard limit reached, old context dropped utilization=0.85 tokens_before=1005 tokens_after=205 saved=800
+2026/12/08 21:51:53 WARN context discovery: malformed JSON response url=http://127.0.0.1:57788/api/tags error="parsing response: invalid character 'o' in literal null (expecting 'u')"
+2026/12/08 21:51:53 WARN context discovery: ollama /api/show failed model=broken error="parsing response: invalid character 'o' looking for beginning of object key string"
+2026/12/08 21:51:53 WARN context discovery: malformed JSON response url=http://127.0.0.1:57794 error="parsing response: invalid character 'b' looking for beginning of value"
+2026/12/08 21:51:53 WARN context discovery: llama.cpp /props fetch failed error="parsing response: invalid character 'n' looking for beginning of object key string"
+2026/12/08 21:51:53 INFO context window updated provider=cdtest model=zero from=0 to=222
+2026/12/08 21:51:53 INFO context window updated provider=cdtest model=catalogonly from=0 to=222
+2026/12/08 21:51:53 INFO context window updated provider=cdtest model=zero from=0 to=222
+2026/12/08 21:51:53 INFO context window updated provider=cdtest model=catalogonly from=4096 to=222 surface=catalog
+2026/12/08 21:51:53 WARN context discovery: provider fetch failed provider=broken error=boom
+2026/12/08 21:51:53 INFO context window updated provider=cdtest model=zero from=0 to=222
+2026/12/08 21:51:53 INFO context window updated provider=cdtest model=zero from=0 to=222
+2026/12/08 21:51:53 WARN context utilization entering warning zone utilization=0.555 stage=warning tokens=555
+2026/12/08 21:51:53 INFO context compressed via summarization utilization=0.655 tokens_before=655 tokens_after=364 saved=291
+2026/12/08 21:51:53 WARN aggressive context compression applied utilization=0.755 tokens_before=755 tokens_after=355 saved=400
+2026/12/08 21:51:53 ERROR hard limit reached, old context dropped utilization=0.855 tokens_before=855 tokens_after=155 saved=700
+2026/12/08 21:51:53 INFO context compressed via summarization utilization=0.655 tokens_before=655 tokens_after=364 saved=291
+2026/12/08 21:51:53 INFO context compressed via summarization utilization=0.655 tokens_before=655 tokens_after=364 saved=291
+2026/12/08 21:51:53 INFO context exceeded hard limit, summarize strategy active utilization=0.483 hard_limit=0.3
+2026/12/08 21:51:53 INFO context exceeded hard limit, summarize strategy active utilization=0.483 hard_limit=0.3
+2026/12/08 21:51:53 INFO context exceeded hard limit, summarize strategy active utilization=0.483 hard_limit=0.3
+2026/12/08 21:51:53 INFO context exceeded hard limit, summarize strategy active utilization=0.483 hard_limit=0.3
+2026/12/08 21:51:53 WARN context exceeded hard limit, dropping old context utilization=0.323 hard_limit=0.3 overflow_strategy=drop
+2026/12/08 21:51:53 WARN dropped old context original_count=6 new_count=5 dropped_count=1 dropped_total=1
+2026/12/08 21:51:53 INFO context exceeded wrap-up threshold, consider wrapping up utilization=0.243 wrap_up_threshold=0.1
+2026/12/08 21:51:53 INFO context exceeded hard limit, applying restart strategy utilization=0.483 hard_limit=0.3
+2026/12/08 21:51:53 WARN restart summarization failed, falling back to dropOldContext error="summarizer unavailable" summarization_failures_total=1
+2026/12/08 21:51:53 WARN dropped old context original_count=8 new_count=5 dropped_count=3 dropped_total=3
+2026/12/08 21:51:53 INFO context exceeded wrap-up threshold, consider wrapping up utilization=0.243 wrap_up_threshold=0.1
+2026/12/08 21:51:53 INFO context exceeded hard limit, applying restart strategy utilization=0.33 hard_limit=0.3
+2026/12/08 21:51:53 INFO context restart applied tokens_before=330 tokens_after=24 restart_events_total=1
+2026/12/08 21:51:53 INFO context exceeded hard limit, applying restart strategy utilization=0.323 hard_limit=0.3
+2026/12/08 21:51:53 WARN restart summarization failed, falling back to dropOldContext error="model unavailable" summarization_failures_total=1
+2026/12/08 21:51:53 WARN dropped old context original_count=6 new_count=5 dropped_count=1 dropped_total=1
+2026/12/08 21:51:53 INFO context exceeded wrap-up threshold, consider wrapping up utilization=0.243 wrap_up_threshold=0.1
+2026/12/08 21:51:53 WARN context firewall: truncated oversized system message (window-independent bound) messages=2
+2026/12/08 21:51:53 WARN context exceeded hard limit, dropping old context utilization=0.323 hard_limit=0.3 overflow_strategy=drop
+2026/12/08 21:51:53 WARN dropped old context original_count=6 new_count=5 dropped_count=1 dropped_total=1
+2026/12/08 21:51:53 INFO context exceeded wrap-up threshold, consider wrapping up utilization=0.243 wrap_up_threshold=0.1
+2026/12/08 21:51:53 WARN context firewall: truncated oversized system message (window-independent bound) messages=2
+2026/12/08 21:51:53 WARN context firewall: truncated oversized system message (window-independent bound) messages=2
+2026/12/08 21:51:53 WARN context firewall: truncated oversized system message (window-independent bound) messages=2
+time=2026-12-08T21:51:53.333-07:00 level=WARN msg="context firewall: truncated oversized system message (window-independent bound)" messages=1
+2026/12/08 21:51:53 INFO context compacted tokens_before=1915 tokens_after=836 split_turn=false files_tracked=3
+2026/12/08 21:51:53 INFO context compaction applied tokens_before=1915 tokens_after=836 utilization_before=0.6383333333333333
+2026/12/08 21:51:53 WARN context firewall: truncated oversized system message (window-independent bound) messages=2
+2026/12/08 21:51:53 WARN decision_model ref does not resolve to a configured model; decision-model features disabled ref=prov/does-not-exist
+2026/12/08 21:51:53 WARN decision compaction: client error, keeping remaining entries (fail open) error="decision model call failed: boom"
+2026/12/08 21:51:53 INFO context compressed via summarization utilization=0.65 tokens_before=43 tokens_after=59 saved=-16
+2026/12/08 21:51:53 WARN env script in meept home is not executable; ignoring it path=/var/folders/mf/1mvt9vbx7q3f9ynln1p79cfr0000gn/T/TestEnvScriptNonExecutableIgnored704701610/001/env hint="chmod 700 env"
+2026/12/08 21:52:03 WARN env script timed out resolving variable; treating as not-found var=MEEPT_TEST_VAR timeout=5s
+out:  probe
+time=2026-12-08T21:52:20.559-07:00 level=INFO msg="Registered runtime config" provider=zzz-owner endpoint_key=llama-cpp:127.0.0.1:21762 runtime=llama-cpp auto_restart=false
+time=2026-12-08T21:52:20.559-07:00 level=WARN msg="Conflicting pid_file for shared endpoint; keeping the first" provider=aaa-later existing=/var/folders/mf/1mvt9vbx7q3f9ynln1p79cfr0000gn/T/TestRuntimeManager_RestartAttribution_OwnerProvider1792248646/003/owner.pid new=/var/folders/mf/1mvt9vbx7q3f9ynln1p79cfr0000gn/T/TestRuntimeManager_RestartAttribution_OwnerProvider1792248646/006/later.pid
+time=2026-12-08T21:52:20.559-07:00 level=INFO msg="Merged runtime config into existing endpoint" provider=aaa-later endpoint_key=llama-cpp:127.0.0.1:21762 runtime=llama-cpp
+time=2026-12-08T21:52:22.919-07:00 level=WARN msg="orphan sweep: stopping runtime left behind by a previous meept process" endpoint_key=llama-swap-upstream pid=4242 command="llama-server --model m.gguf --port 5801"
+--- FAIL: TestRuntimeManager_SharedProcess_Merge (0.51s)
+    runtime_manager_test.go:506: no PID reported from either provider (process not running)
+FAIL
+FAIL	github.com/caimlas/meept/internal/llm	89.964s
+ok  	github.com/caimlas/meept/internal/llm/llamaswap	0.836s
+ok  	github.com/caimlas/meept/internal/llm/metrics	0.304s
+ok  	github.com/caimlas/meept/internal/logrotate	0.288s
+ok  	github.com/caimlas/meept/internal/mcp	1.644s
+ok  	github.com/caimlas/meept/internal/memory	2.425s
+ok  	github.com/caimlas/meept/internal/memory/conflict	0.266s
+ok  	github.com/caimlas/meept/internal/memory/knowledge	0.657s
+ok  	github.com/caimlas/meept/internal/memory/knowledge/codeindex	0.631s
+ok  	github.com/caimlas/meept/internal/memory/l0	0.413s
+ok  	github.com/caimlas/meept/internal/memory/memvid	0.287s
+ok  	github.com/caimlas/meept/internal/memory/sync	0.409s
+ok  	github.com/caimlas/meept/internal/memory/tierpolicy	0.606s
+ok  	github.com/caimlas/meept/internal/memory/vector	0.458s
+ok  	github.com/caimlas/meept/internal/memory/working	0.422s
+ok  	github.com/caimlas/meept/internal/metrics	2.589s
+ok  	github.com/caimlas/meept/internal/migrate	0.315s
+ok  	github.com/caimlas/meept/internal/modelrating	0.199s
+ok  	github.com/caimlas/meept/internal/moment	0.343s
+ok  	github.com/caimlas/meept/internal/pathutil	0.223s
+ok  	github.com/caimlas/meept/internal/placement	0.234s
+ok  	github.com/caimlas/meept/internal/plan	1.682s
+ok  	github.com/caimlas/meept/internal/preferences	0.292s
+ok  	github.com/caimlas/meept/internal/process	0.218s
+ok  	github.com/caimlas/meept/internal/project	5.591s
+ok  	github.com/caimlas/meept/internal/pty	0.424s
+ok  	github.com/caimlas/meept/internal/queue	6.837s
+ok  	github.com/caimlas/meept/internal/registry	0.309s
+ok  	github.com/caimlas/meept/internal/repomap	0.423s
+?   	github.com/caimlas/meept/internal/repomap/queries	[no test files]
+ok  	github.com/caimlas/meept/internal/resources	1.704s
+ok  	github.com/caimlas/meept/internal/rpc	6.218s
+ok  	github.com/caimlas/meept/internal/runtime	0.736s
+ok  	github.com/caimlas/meept/internal/scheduler	22.224s
+ok  	github.com/caimlas/meept/internal/secrets	4.821s
+ok  	github.com/caimlas/meept/internal/security	1.252s
+ok  	github.com/caimlas/meept/internal/security/pii	14.984s
+ok  	github.com/caimlas/meept/internal/security/ssrf	0.294s
+ok  	github.com/caimlas/meept/internal/security/taint	0.224s
+ok  	github.com/caimlas/meept/internal/selfimprove	1.290s
+ok  	github.com/caimlas/meept/internal/services	2.158s
+ok  	github.com/caimlas/meept/internal/session	2.120s
+ok  	github.com/caimlas/meept/internal/shadow	0.437s
+?   	github.com/caimlas/meept/internal/shadow/adapters	[no test files]
+ok  	github.com/caimlas/meept/internal/sharedclient	0.262s
+?   	github.com/caimlas/meept/internal/sharedclient/menus	[no test files]
+ok  	github.com/caimlas/meept/internal/signal	1.322s
+ok  	github.com/caimlas/meept/internal/signalleg	3.278s
+ok  	github.com/caimlas/meept/internal/skills	1.438s
+ok  	github.com/caimlas/meept/internal/skills/lifecycle	12.229s
+ok  	github.com/caimlas/meept/internal/sms	0.299s
+ok  	github.com/caimlas/meept/internal/storage	0.372s
+ok  	github.com/caimlas/meept/internal/stt	1.738s
+ok  	github.com/caimlas/meept/internal/task	9.686s
+ok  	github.com/caimlas/meept/internal/telnyx	1.994s
+ok  	github.com/caimlas/meept/internal/templates	0.452s
+ok  	github.com/caimlas/meept/internal/testhttp	0.470s
+ok  	github.com/caimlas/meept/internal/toolprov	0.290s
+ok  	github.com/caimlas/meept/internal/tools	0.303s
+ok  	github.com/caimlas/meept/internal/tools/builtin	21.021s
+ok  	github.com/caimlas/meept/internal/tools/guard	0.958s
+ok  	github.com/caimlas/meept/internal/tools/mcp	0.414s
+ok  	github.com/caimlas/meept/internal/tools/mcp/transport	3.019s
+ok  	github.com/caimlas/meept/internal/transport	0.687s
+ok  	github.com/caimlas/meept/internal/tts	0.255s
+ok  	github.com/caimlas/meept/internal/tui	38.464s
+ok  	github.com/caimlas/meept/internal/tui/commands	0.208s
+ok  	github.com/caimlas/meept/internal/tui/components	0.241s
+?   	github.com/caimlas/meept/internal/tui/components/palette	[no test files]
+ok  	github.com/caimlas/meept/internal/tui/modals	0.258s
+ok  	github.com/caimlas/meept/internal/tui/models	23.919s
+ok  	github.com/caimlas/meept/internal/tui/prompts	0.258s
+?   	github.com/caimlas/meept/internal/tui/render	[no test files]
+ok  	github.com/caimlas/meept/internal/tui/tableutil	0.286s
+?   	github.com/caimlas/meept/internal/tui/types	[no test files]
+ok  	github.com/caimlas/meept/internal/tui/vim	0.233s
+ok  	github.com/caimlas/meept/internal/tui/viz	0.251s
+ok  	github.com/caimlas/meept/internal/util/envexpand	0.279s
+ok  	github.com/caimlas/meept/internal/util/fuzzy	0.359s
+ok  	github.com/caimlas/meept/internal/util/markdown	0.226s
+ok  	github.com/caimlas/meept/internal/validator	3.276s
+?   	github.com/caimlas/meept/internal/version	[no test files]
+ok  	github.com/caimlas/meept/internal/voice	104.528s
+ok  	github.com/caimlas/meept/internal/voice/clipstore	0.766s
+ok  	github.com/caimlas/meept/internal/voice/eval	0.428s
+ok  	github.com/caimlas/meept/internal/voice/haru	0.327s
+ok  	github.com/caimlas/meept/internal/voice/omni	0.259s
+ok  	github.com/caimlas/meept/internal/voice/opening	0.469s
+ok  	github.com/caimlas/meept/internal/voice/telnyx	0.441s
+ok  	github.com/caimlas/meept/internal/voicechild	89.146s
+ok  	github.com/caimlas/meept/internal/voicechild/providers	46.338s
+ok  	github.com/caimlas/meept/internal/voiceframe	0.308s
+ok  	github.com/caimlas/meept/internal/voiceintake	0.242s
+ok  	github.com/caimlas/meept/internal/weather	2.447s
+ok  	github.com/caimlas/meept/internal/worker	1.978s
+ok  	github.com/caimlas/meept/internal/workspace	6.966s
+ok  	github.com/caimlas/meept/pkg/constants	0.270s
+ok  	github.com/caimlas/meept/pkg/id	0.295s
+ok  	github.com/caimlas/meept/pkg/models	0.246s
+ok  	github.com/caimlas/meept/pkg/security	0.886s
+ok  	github.com/caimlas/meept/pkg/sqlite	0.384s
+?   	github.com/caimlas/meept/pkg/tlsutil	[no test files]
+ok  	github.com/caimlas/meept/tests	1.096s
+ok  	github.com/caimlas/meept/tests/integration	12.161s
+ok  	github.com/caimlas/meept/tests/liteclient	1.522s
+ok  	github.com/caimlas/meept/theme	0.224s
+?   	github.com/caimlas/meept/tools/analyzers/fieldguard	[no test files]
+ok  	github.com/caimlas/meept/tools/analyzers/fieldguard/fieldguard	0.705s
+?   	github.com/caimlas/meept/tools/analyzers/mutexio	[no test files]
+?   	github.com/caimlas/meept/tools/analyzers/mutexio/gclplugin	[no test files]
+ok  	github.com/caimlas/meept/tools/analyzers/mutexio/mutexio	1.464s
+?   	github.com/caimlas/meept/tools/analyzers/predid	[no test files]
+?   	github.com/caimlas/meept/tools/analyzers/predid/predid	[no test files]
+?   	github.com/caimlas/meept/tools/analyzers/selflock	[no test files]
+ok  	github.com/caimlas/meept/tools/analyzers/selflock/selflock	1.063s
+?   	github.com/caimlas/meept/tools/bridges-eval	[no test files]
+ok  	github.com/caimlas/meept/tools/memory-eval	6.552s
+ok  	github.com/caimlas/meept/tools/mutation	1.419s
+FAIL
+TEST_EXIT=1
