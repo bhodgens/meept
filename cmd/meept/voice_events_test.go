@@ -73,6 +73,17 @@ func TestVoiceEventRenderKinds(t *testing.T) {
 			"10:00:11 STT UNAVAILABLE (deaf call): dial tcp: connect refused"},
 		{voiceEventRow{Kind: "stt_deaf", At: "2026-11-11T10:00:11Z"},
 			"10:00:11 STT UNAVAILABLE (deaf call): stt stream open permanently failed"},
+		// omni_leg_closed (bughunt 2026-12-11 F5/M25, render half): the
+		// hosted omni leg died mid-call — the operator feed names the
+		// degrade + the cascade fallback, never silence or a raw kind.
+		{voiceEventRow{Kind: "omni_leg_closed", At: "2026-12-11T10:00:12Z"},
+			"10:00:12 omni: leg closed, call continues on cascade"},
+		{voiceEventRow{Kind: "omni_leg_closed", At: "2026-12-11T10:00:12Z", Reason: "Session Closed by Vendor"},
+			"10:00:12 omni: leg closed (session closed by vendor)"},
+		// Hosted said rows (H24): the routeFrame ring row carries
+		// Source "omni-hosted" — the CLI's attribution render names it.
+		{voiceEventRow{Kind: "said", At: "2026-12-11T10:00:13Z", Text: "You have two meetings.", Source: "omni-hosted"},
+			"10:00:13 said (omni-hosted): You have two meetings."},
 		// echo_dropped (MED-2 chain pin, render half): one STT final was
 		// dropped as a suspected agent echo — the operator feed must name
 		// what was lost, not render silence or a raw kind. Emitted

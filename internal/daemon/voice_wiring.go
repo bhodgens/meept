@@ -1413,6 +1413,59 @@ func (w *VoiceWiring) routeFrame(f voice.Frame) {
 			Kind:   "clip_ready",
 			Reason: f.Key,
 		})
+	case voiceframe.EventSaid:
+		// Hosted assistant speech marker (C-O3/A8, H24): the child relays
+		// every FINAL hosted assistant transcript segment as a `said`
+		// frame. Bookkeeping consumes final:true segments only (A3/R9:
+		// mid-segment updates ride the same wire but never double-count;
+		// the child's own echo window already carries partials).
+		// (a) the ring row (name-bearing, mirroring the haru_said rows:
+		// the Source attributes the VOICE so the operator can tell
+		// hosted speech apart from a daemon say), (b) the cross-call
+		// echo roster feed — the SAME voice.RecordSpoken the say choke
+		// uses, so hosted speech stops self-triggering echoes on other
+		// live calls (R9), and (c) the C-O9 omni-native assistant row,
+		// delegated to the talk loop's current-turn NATIVE latch (the
+		// said frame carries no turn_seq — voiceframe is F1-owned and
+		// the shape is pinned {call_id,event:said,text,final}; the loop
+		// correlates by turn state and honestly drops a final that
+		// arrives after a newer turn superseded the native verdict).
+		// A non-final segment is DEBUG-only. An old child never sends
+		// the frame; an old daemon drops the unknown event silently.
+		text := strings.TrimSpace(f.Text)
+		if !f.Final || text == "" {
+			w.logger.Debug("voice wiring: hosted said segment not final",
+				"ccid", f.CallID, "final", f.Final)
+			return
+		}
+		w.callEvents.Append(f.CallID, voice.EventInput{
+			Kind:   f.Event,
+			Text:   text,
+			Words:  len(strings.Fields(text)),
+			Source: "omni-hosted",
+		})
+		voice.RecordSpoken(f.CallID, text)
+		w.loopsMu.Lock()
+		saidLoop := w.loops[f.CallID]
+		w.loopsMu.Unlock()
+		if saidLoop != nil {
+			saidLoop.NoteHostedSaidFinal(f.CallID, text)
+		}
+	case "omni_leg_closed":
+		// Omni leg degrade (M25): the child's hosted session closed
+		// mid-call (terminal EventClosed); the call continues on the
+		// cascade fallback and the operator must SEE it instead of
+		// reading child.log. Kind-only, C4 discipline (no text/paths/
+		// error strings — the reason rides the Reason field only if the
+		// emitter supplied one). The child-side emit + the voiceframe
+		// const are F1's surface; the kind string is the frozen wire
+		// contract, so the case names the literal. Renderers live in
+		// internal/tui/omni_status.go + cmd/meept/voice.go + the Dart
+		// voiceEventLine mirror (parity-pinned).
+		w.callEvents.Append(f.CallID, voice.EventInput{
+			Kind:   f.Event,
+			Reason: f.Reason,
+		})
 	case "haru_leg_attached", "haru_duck_start", "haru_duck_end",
 		"haru_inject_done", "haru_duck_cap_reengaged", "haru_resume",
 		"haru_pool_unavailable":
@@ -1600,6 +1653,28 @@ func (w *VoiceWiring) routeFrame(f voice.Frame) {
 		if omniActive {
 			omniToolExec = w.omniToolExecFor(inst)
 		}
+		// A3/R9 nudge-deferral feed (bughunt 2026-12-11 F5/H24): on an
+		// omni-accepted call the silence seam ORs the splice tail (local
+		// legs) with the loop's hosted-said stamp — a NATIVE turn speaks
+		// NO daemon say, so without the said feed the seam reports
+		// silence while the hosted model is mid-sentence and the nudge
+		// lands on top of it (the exact pre-omni worst case the
+		// TalkDeps.AudioActive doc names). CASCADE/PHONE NON-OMNI calls
+		// keep silenceAudioActiveFor EXACTLY (byte-identical; the
+		// optional-seam mirror rule). loopRef is written before Run
+		// starts (go-statement happens-before) and read only from the
+		// silence-fire path.
+		var omniLoopRef *voice.TalkLoop
+		omniAudioSeam := silenceAudioActiveFor(inst.Leg)
+		if omniActive {
+			baseAudio := omniAudioSeam
+			omniAudioSeam = func(ccid string, window time.Duration) bool {
+				if baseAudio != nil && baseAudio(ccid, window) {
+					return true
+				}
+				return omniLoopRef != nil && omniLoopRef.HostedSaidActive(window)
+			}
+		}
 		// Call-opening lane (plan 20261130-voice-opening-prewarm, leaf 08
 		// T6 + A10): the PURE VoiceOpeningLanes pools combined with the
 		// resolved enabled flag (global voice.opening.enabled, row tri-state
@@ -1690,7 +1765,11 @@ func (w *VoiceWiring) routeFrame(f voice.Frame) {
 			// stay nil = the loop's silence path is byte-identical
 			// (mirror rule of the link seams above: OPTIONAL seams only,
 			// never wire link-era postures onto the phone lane).
-			AudioActive:  silenceAudioActiveFor(inst.Leg),
+			// Omni-accepted calls wrap this seam with the loop's
+			// hosted-said stamp (omniAudioSeam above — byte-identical
+			// to silenceAudioActiveFor on every NON-omni call, so the
+			// cascade/phone lanes never gain behavior here; A3/R9).
+			AudioActive:  omniAudioSeam,
 			CallerActive: silenceCallerActiveFor(inst.Leg),
 			// Operator telemetry (voice-events): append the loop's
 			// dispatch/final/barge-in/ended events to the shared per-call
@@ -1770,6 +1849,11 @@ func (w *VoiceWiring) routeFrame(f voice.Frame) {
 			OmniRouterTimeoutMs: omniProfile.RouterTimeoutMs,
 			Classify:            omniClassify,
 		})
+		// Hand the AudioActive wrapper its loop (the hosted-said stamp
+		// reader). Written here, BEFORE loop.Run spawns below (the
+		// go-statement gives happens-before), and read only when the
+		// silence seam fires — the wrapper never runs during construction.
+		omniLoopRef = loop
 		// H4 + A10: arm the per-call context and install the loop in ONE
 		// critical section. releaseCall cancels the ctx so a released
 		// call's talk loop exits promptly instead of self-reaping after

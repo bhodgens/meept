@@ -1647,6 +1647,16 @@ func voiceEventRender(ev voiceEventRow) string {
 		return at + " haru: resumed"
 	case "haru_pool_unavailable":
 		return at + " haru: pool unavailable, call continues on cascade leg"
+	case "omni_leg_closed":
+		// Omni leg degrade (bughunt 2026-12-11 F5/M25): the hosted
+		// session reached terminal close mid-call; the call continues on
+		// the cascade fallback. Parity strings: internal/tui/omni_status.go
+		// + the Dart voiceEventLine mirror. A reason the emitter supplied
+		// replaces the label tail (lowercase, repo UI rule).
+		if ev.Reason != "" {
+			return at + " omni: leg closed (" + strings.ToLower(ev.Reason) + ")"
+		}
+		return at + " omni: leg closed, call continues on cascade"
 	case "haru_said":
 		// Haru's SELF-TEXT speech (additive attribution kind): rendered
 		// with the [haru] speaker tag so the operator sees WHO spoke.

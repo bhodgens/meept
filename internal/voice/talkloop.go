@@ -575,6 +575,31 @@ type TalkLoop struct {
 	// fire speaks SilencePromptLine, the second hangs up.
 	silencePrompted bool
 
+	// Omni hosted-turn state (H24/M10, plan 20261128-voice-omni-leg):
+	// omniMu guards three small pieces of bookkeeping shared between the
+	// Run goroutine (dispatchPrompt's router verdict) and the daemon's
+	// text-socket router goroutine (NoteHostedSaidFinal).
+	//   nativeTurnOn: the CURRENT turn's route verdict was NATIVE — the
+	//     said frame carries no turn_seq (voiceframe is the shared
+	//     codec, the frame shape is pinned {call_id,event:said,text,
+	//     final}), so native-vs-director correlation rides this latch.
+	//     KNOWN LIMITATION (reported honestly): a final said frame that
+	//     arrives AFTER a newer prompt re-routed the turn to DIRECTOR
+	//     (hosted latency racing the caller) lands no native row — the
+	//     latch says the current turn is not native. The window is one
+	//     turn boundary; a wrong turn attribution was judged worse than
+	//     a possibly-late row.
+	//   lastHostedSaidAt: most recent final said stamp — the A3/R9
+	//     AudioActive feed for hosted legs (the nudge must not fire
+	//     over the hosted model's own voice; there is no daemon say to
+	//     consult because a NATIVE turn speaks none).
+	//   omniRouterInertLogged: M10 once-per-CALL latch for the
+	//     auto->native inert-classifier INFO (never per turn).
+	omniMu                sync.Mutex
+	nativeTurnOn          bool
+	lastHostedSaidAt      time.Time
+	omniRouterInertLogged bool
+
 	// drainSignal wakes Run's select after cancelPipeline drops a LIVE
 	// draft (barge-in/supersede). The silence clock is suspended from
 	// dispatch until the draft DRAINS, and the drain edge is normally the
@@ -998,15 +1023,26 @@ const (
 func (t *TalkLoop) routeHostedTurn(prompt string) omniRouteVerdict {
 	switch t.cfg.OmniRouter {
 	case OmniRouterNative:
+		t.setNativeTurnVerdict(true)
 		return omniRouteNative
 	case OmniRouterAuto:
 	default:
 		// "" and "director": every turn runs the loop.
+		t.setNativeTurnVerdict(false)
 		return omniRouteDirector
 	}
 	if t.cfg.Classify == nil {
 		// Fail open to NATIVE: a nil classifier answers nothing, and a
-		// stalled router must never wedge the conversation.
+		// stalled router must never wedge the conversation. M10: the
+		// downgrade was silent — an operator running omni_router=auto
+		// with no classifier client saw "native" turns and no clue why.
+		// Log ONCE PER CALL at INFO (latched; a per-turn line would
+		// spam the log on exactly this static configuration).
+		if !t.logOmniRouterInert() {
+			t.log.Info("voice talk loop: omni router inert: no classifier (auto->native)",
+				"kind", "omni_route", "outcome", "native", "why", "no_classifier")
+		}
+		t.setNativeTurnVerdict(true)
 		return omniRouteNative
 	}
 	budget := t.cfg.OmniRouterTimeoutMs
@@ -1029,20 +1065,101 @@ func (t *TalkLoop) routeHostedTurn(prompt string) omniRouteVerdict {
 		if v.err != nil {
 			t.log.Info("voice talk loop: omni route fail-open (classifier error)",
 				"kind", "omni_route", "outcome", "native", "why", "fail_open_error")
+			t.setNativeTurnVerdict(true)
 			return omniRouteNative
 		}
 		if v.needs {
+			t.setNativeTurnVerdict(false)
 			return omniRouteDirector
 		}
 		t.log.Info("voice talk loop: omni route native (classifier no)",
 			"kind", "omni_route", "outcome", "native", "why", "classifier")
+		t.setNativeTurnVerdict(true)
 		return omniRouteNative
 	case <-ctx.Done():
 		t.log.Info("voice talk loop: omni route fail-open (classifier timeout)",
 			"kind", "omni_route", "outcome", "native", "why", "fail_open_timeout",
 			"budget_ms", budget)
+		t.setNativeTurnVerdict(true)
 		return omniRouteNative
 	}
+}
+
+// setNativeTurnVerdict records the CURRENT turn's route verdict for the
+// H24 said-frame correlation: the child's said frame carries no turn id,
+// so NoteHostedSaidFinal consults this latch to decide whether a final
+// hosted segment is a NATIVE-turn assistant row (omni-native source) or
+// DIRECTOR-turn echo traffic (row owned by the binding's RunTurn — the
+// loop must not double-row it, the H15 one-writer-per-row pin).
+// Run-owned write; read from the daemon's frame-router goroutine.
+func (t *TalkLoop) setNativeTurnVerdict(native bool) {
+	t.omniMu.Lock()
+	t.nativeTurnOn = native
+	t.omniMu.Unlock()
+}
+
+// logOmniRouterInert returns true when the once-per-call inert-router
+// INFO was already emitted (the M10 latch — one line per call, never
+// per turn).
+func (t *TalkLoop) logOmniRouterInert() bool {
+	t.omniMu.Lock()
+	defer t.omniMu.Unlock()
+	if t.omniRouterInertLogged {
+		return true
+	}
+	t.omniRouterInertLogged = true
+	return false
+}
+
+// NoteHostedSaidFinal is the daemon routeFrame entry for one FINAL
+// hosted said frame (H24). It stamps the A3/R9 audio-activity feed
+// (lastHostedSaidAt: the hosted model just spoke — the silence nudge
+// must defer over it like it defers over paced local audio) and, when
+// the CURRENT turn's route verdict was NATIVE, appends the C-O9
+// assistant transcript row with source TranscriptSourceOmniNative
+// through the existing appendTurnRow path. A DIRECTOR turn's hosted
+// speech is echoed transcript traffic the binding's RunTurn already
+// rows — no second row (the H15 one-writer pin). LIMITATION (pinned,
+// reported): correlation rides the current-turn latch because the
+// frame shape is frozen ({call_id,event:said,text,final}, voiceframe
+// is F1-owned); a final that arrives after a newer prompt already
+// re-routed the turn lands audio-stamp + echo-roster feed only, never
+// a mis-attributed row. The echo-roster feed itself happens at the
+// daemon routeFrame site (voice.RecordSpoken, R9).
+func (t *TalkLoop) NoteHostedSaidFinal(ccid, text string) {
+	if strings.TrimSpace(text) == "" {
+		return
+	}
+	t.omniMu.Lock()
+	t.lastHostedSaidAt = t.now()
+	native := t.nativeTurnOn
+	t.omniMu.Unlock()
+	if !native {
+		return
+	}
+	t.log.Info("voice talk loop: hosted native speech row",
+		"ccid", ccid, "kind", "omni_native_row",
+		"text_preview", previewPrompt(text))
+	appendTurnRow(context.Background(), ccid, "assistant", text, TranscriptSourceOmniNative)
+}
+
+// HostedSaidActive reports whether a FINAL hosted said frame landed
+// within window — the A3/R9 nudge-deferral feed for omni legs (a NATIVE
+// turn speaks no daemon say, so the splice tail never moves and the
+// pre-omni seam would report silence while the hosted model is mid-
+// sentence; the said stamp IS the hosted audio-truth edge). False on a
+// zero stamp. The daemon's wiring consults it ONLY behind omniActive,
+// so every cascade/phone construction keeps the exact nil-seam shape.
+func (t *TalkLoop) HostedSaidActive(window time.Duration) bool {
+	if window <= 0 {
+		return false
+	}
+	t.omniMu.Lock()
+	defer t.omniMu.Unlock()
+	if t.lastHostedSaidAt.IsZero() {
+		return false
+	}
+	return t.now().Sub(t.lastHostedSaidAt) < window
 }
 
 // say sends one say frame. last marks the final sentence of a turn.

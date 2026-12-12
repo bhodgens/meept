@@ -3680,12 +3680,21 @@ func (a *App) renderStatusBar() string {
 				// Dart GUI feed use. Empty until a haru kind actually
 				// rode the ring for this call.
 				if m := a.voice.HaruEventRow(); m != nil {
-					parts = append(parts, a.styles.Muted.Render(HaruEventLine(HaruEventRow{
-						Kind:   m.Kind,
-						At:     m.At,
-						Text:   m.Text,
-						Reason: m.Reason,
-					})))
+					// Omni-family kinds (omni_leg_closed) render through
+					// the omni parity family (OmniEventLine); the haru
+					// kinds keep HaruEventLine. Both feed the SAME
+					// status-path row committed by ApplyHaruEvent.
+					omniRow := OmniEventRow{Kind: m.Kind, At: m.At, Reason: m.Reason}
+					if IsOmniStatusKind(m.Kind) {
+						parts = append(parts, a.styles.Muted.Render(OmniEventLine(omniRow)))
+					} else {
+						parts = append(parts, a.styles.Muted.Render(HaruEventLine(HaruEventRow{
+							Kind:   m.Kind,
+							At:     m.At,
+							Text:   m.Text,
+							Reason: m.Reason,
+						})))
+					}
 				}
 			}
 		}

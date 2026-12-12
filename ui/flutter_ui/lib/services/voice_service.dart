@@ -638,6 +638,16 @@ String voiceEventLine(VoiceCallEvent ev) {
       return '$at haru: resumed';
     case 'haru_pool_unavailable':
       return '$at haru: pool unavailable, call continues on cascade leg';
+    // Omni leg degrade (bughunt 2026-12-11 F5/M25): the hosted session
+    // reached terminal close mid-call; the call continues on the
+    // cascade fallback. Parity strings mirror internal/tui/omni_status.go
+    // (Go parity test: omni_status_test.go).
+    case 'omni_leg_closed':
+      final omniReason = ev.reason;
+      if (omniReason.isNotEmpty) {
+        return '$at omni: leg closed (${omniReason.toLowerCase()})';
+      }
+      return '$at omni: leg closed, call continues on cascade';
     case 'haru_said':
       // Haru's self-text speech (additive attribution kind): rendered
       // with the [haru] speaker tag so the operator sees WHO spoke.
