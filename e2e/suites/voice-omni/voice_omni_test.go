@@ -768,8 +768,21 @@ func omniTranscript(t *testing.T, s *harness.Stack, ccid string) []map[string]an
 	return out
 }
 
+// omniSourceAny is the EXPLICIT wildcard for omniAwaitTranscriptRow's
+// source pin: only callers that genuinely don't care about provenance
+// may pass it (wave 2, audit L28 — the old bare "" read as BOTH "must be
+// empty" and "any source", so six call sites that intended exact-empty
+// were vacuously green). A call site that wants the legacy empty stamp
+// passes omniSourceEmpty.
+const (
+	omniSourceAny   = "*"
+	omniSourceEmpty = ""
+)
+
 // omniAwaitTranscriptRow polls until a row with role+text-substr (+source
-// when pinned) exists. Source is read from calls.db DIRECTLY: the
+// when pinned) exists. Source semantics (wave 2, L28): omniSourceEmpty
+// pins the row's source EXACTLY empty; omniSourceAny is the explicit
+// wildcard. Source is read from calls.db DIRECTLY: the
 // voice.local.transcript RPC surface (VoiceCallTranscriptLine) predates
 // C-O9 and does not project the source field - the store row is the
 // provenance-of-record.
@@ -787,7 +800,7 @@ func omniAwaitTranscriptRow(t *testing.T, s *harness.Stack, ccid, role, textSubs
 				continue
 			}
 			src, _ := row["source"].(string)
-			if source == "" || src == source {
+			if source == omniSourceAny || src == source {
 				return row
 			}
 		}
@@ -962,6 +975,7 @@ const (
 	omniLiveScenarioInterruptFu = "interrupt_flush"
 	omniLiveScenarioGoAway      = "goaway_resume"
 	omniLiveScenarioToolCall    = "tool_call"
+	omniLiveScenarioDieOnAudio  = "die_on_audio"
 )
 
 // omniLiveBehavior / omniLiveConn / omniLiveServer and the scenario

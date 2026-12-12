@@ -60,6 +60,18 @@ type omniLiveServer struct {
 	// channel releases the script after the ev client is attached — the
 	// production ordering (the CLI dials ev_path right after open).
 	interruptGate chan struct{}
+
+	// dieGate, when non-nil, holds the die_on_audio teardown until the
+	// test releases it (the same live-only discipline as interruptGate:
+	// the S11 kill must not land while the setup handshake or the
+	// afterSetup script is still in flight — a close racing
+	// sendSetupComplete surfaces client-side as a confusing
+	// MessageTooBig close-frame error instead of the terminal
+	// EventClosed the scenario pins). The kill closes the conn AND the
+	// listener: a wire break the fake keeps accepting on is just a T3
+	// reconnect (C-O8 transparency — no EventClosed, no degrade), a
+	// dial that FAILS spends the reconnect budget and surrenders.
+	dieGate chan struct{}
 }
 
 type omniLiveConn struct {
@@ -235,6 +247,13 @@ func newOmniLiveServerVendor(t *testing.T, scenario, vendor string) *omniLiveSer
 	if scenario == omniLiveScenarioInterruptFu {
 		f.interruptGate = make(chan struct{})
 	}
+	// dieGate, when non-nil, arms the die_on_audio scenario (mirrors the
+	// interruptGate pre-listener arming: the afterSetup script reads it
+	// from the serve goroutine, so allocating here keeps that read
+	// race-free).
+	if scenario == omniLiveScenarioDieOnAudio {
+		f.dieGate = make(chan struct{})
+	}
 	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.srv.Close)
 	return f
@@ -271,6 +290,16 @@ func (f *omniLiveServer) serve(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
+	// H13 raised the setup message's ceiling: the client's setup carries
+	// the employee's FULL filtered tool-declaration set (real JSON
+	// Schemas, tools_allowed "*" in the harness employee), which blows
+	// past coder/websocket's 32768-byte default read limit. Without this
+	// the fake answers every dial with a 1009 close frame and the child
+	// leg falls back to cascade ("read limited at 32769 bytes") — the
+	// whole suite cascade-falls. 16 MB mirrors jargo wsutil's
+	// DefaultReadLimit (the production dial posture for the OTHER vendor
+	// lanes); a test double must never be the size bottleneck.
+	conn.SetReadLimit(16 << 20)
 	f.mu.Lock()
 	fc := &omniLiveConn{
 		srv:       f,
@@ -602,6 +631,37 @@ func omniLiveScenarioBehavior(scenario string) omniLiveBehavior {
 			// vendor round-trip WITHOUT running the employee loop.
 			_ = fc.sendLine(omniLiveToolCallLine("call-e2e-1", "get_weather")) //nolint:errcheck // scripted sink
 		}}
+
+	case omniLiveScenarioDieOnAudio:
+		// S11 leg-death lane (wave 2, M27/M25): the fake scripts ONE
+		// hosted turn (vad builders, the afterSetup lane), then on the
+		// FIRST client audio frame hard-drops the connection AND shuts
+		// the listener down — the deterministic teardown point (the S8
+		// fake-clock pattern; the client joins through runOmniScenario
+		// and seeds one mic byte, so the frame is guaranteed). Closing
+		// the listener too is load-bearing: a wire break the fake keeps
+		// accepting on is just a T3 reconnect (the C-O8 transparency
+		// lane — no EventClosed, no degrade); a dial that FAILS spends
+		// the reconnect budget and surrenders into the terminal
+		// EventClosed the M25 frame rides. The child must emit the
+		// additive omni_leg_closed frame and degrade to the cascade
+		// leg; this scenario pins the DAEMON-side visibility half (the
+		// ring row) plus cascade re-arm end to end.
+		return omniLiveBehavior{
+			afterSetup: func(fc *omniLiveConn) {
+				_ = fc.sendScenarioLine("voiceActivity")          //nolint:errcheck // scripted sink
+				_ = fc.sendScenarioLine("interim", "hello")       //nolint:errcheck // scripted sink
+				_ = fc.sendScenarioLine("userTurnFinal", "hello") //nolint:errcheck // scripted sink
+				// Gated teardown (the S4 interruptGate discipline): hold
+				// until the test releases the kill. The conn close races
+				// NOTHING here — the vad script is fully flushed.
+				if fc.srv.dieGate != nil {
+					<-fc.srv.dieGate
+				}
+				_ = fc.conn.Close(websocket.StatusInternalError, "fake omni-live mid-call death") //nolint:errcheck // scripted teardown
+				fc.srv.srv.Close()                                                                //nolint:errcheck // the listener dies with the session: reconnects must fail
+			},
+		}
 	}
 	return omniLiveBehavior{}
 }

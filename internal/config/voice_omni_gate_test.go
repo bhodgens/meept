@@ -1,12 +1,12 @@
-//go:build omni_director_pending
-
 package config
 
 // Gate tests for the omni config fields + resolution (plan
 // 20261128-voice-omni-leg, master.md C-O2 selectors + C-O7 router fields;
-// gate owner 04-director-lane/00T, T2 config half). TESTS ONLY, RED while
-// the fields/defaults/normalizer are unimplemented (04/02 + 04/03 land
-// them). The implementation must match these pins — do NOT edit the gate.
+// gate owner 04-director-lane/00T, T2 config half). UNTAGGED since the
+// omni wave-2 lift (audit H26): the omni_director_pending tag ran in no
+// make/CI target, so these pins never compiled anywhere. They run in
+// every go-test sweep now; all pins were verified GREEN against the
+// landed fields/defaults/normalizer at lift time.
 //
 // Precedence chain under test (mirrors internal/voice/profile.go:90,
 // ResolveProfile / ResolveAcoustics row>global shape):

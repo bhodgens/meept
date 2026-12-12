@@ -699,6 +699,22 @@ func (v *fakeChildLiveVerbs) duckState() (bool, bool) {
 	return v.ducked[len(v.ducked)-1], true
 }
 
+// everMuted reports whether ANY recorded duck call muted the hosted
+// output (wave 2, audit L28: the verbatim-inject gate must require the
+// OBSERVED mute value, not duck-log presence — a point sample of the
+// latest value can read the post-splice unduck and miss the mute that
+// DID happen).
+func (v *fakeChildLiveVerbs) everMuted() bool {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	for _, m := range v.ducked {
+		if m {
+			return true
+		}
+	}
+	return false
+}
+
 type fakeChildLiveSession struct {
 	verbs fakeChildLiveVerbs
 
