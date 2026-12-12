@@ -226,6 +226,14 @@ type keysWire struct {
 	// the echo guard even when the greeting echoes it. Absent on an old
 	// daemon line or a lane-off call = false = today's bytes exactly.
 	OpeningArmed bool `json:"opening_armed,omitempty"`
+	// OmniTools is the H13 tools-declaration selector (ADDITIVE +
+	// OMITEMPTY, the OmniVendor block shape): the daemon's decoded
+	// per-employee tool declarations ride as [{name, description,
+	// schema}]. Absent on an old daemon's line (or a posture-skipped
+	// leg) = nil = the leg runs toolless — byte-identical to the
+	// pre-H13 shape. Mirrors the child KeysFrame OmniTools tag
+	// BYTE-EXACT (keys.go); consumed by startOmniLeg BEFORE Connect.
+	OmniTools []OmniToolDecl `json:"omni_tools,omitempty"`
 }
 
 // handleKeysFrame decodes one raw keys line into the redacting KeysFrame
@@ -366,6 +374,11 @@ func keysFrameFromWire(w keysWire) KeysFrame {
 		// OpeningArmed (issue #215): plain bool, absent-on-wire = false
 		// = today's window exactly.
 		OpeningArmed: w.OpeningArmed,
+		// H13 tools declarations: absent-on-wire = nil = the leg runs
+		// toolless (the pre-H13 shape). The element shape decodes
+		// verbatim; the leg caller asserts the SetToolDecls capability
+		// off the applied frame BEFORE Connect.
+		OmniTools: w.OmniTools,
 	}
 }
 
