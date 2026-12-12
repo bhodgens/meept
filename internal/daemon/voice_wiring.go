@@ -212,6 +212,17 @@ type VoiceWiring struct {
 	// echo-ack behavior.
 	omniTools agent.ToolRegistry
 
+	// omniEmployeeDef resolves the bound employee's definition for the
+	// H13 tools-declaration producer: resolveOmniLeg filters the
+	// omniTools registry through the employee's constitution
+	// (employeeVisibleTools — the SAME allowlist the text lane
+	// enforces) and stamps omni_tools onto the admitted leg. nil
+	// (hand-built test wirings, definition store unavailable) = no
+	// declarations (the leg runs toolless; SEC: never declare a set
+	// that was not constitution-filtered). Injectable, mirroring the
+	// omniModelRef seam shape.
+	omniEmployeeDef EmployeeDefinitionResolver
+
 	// stopCtx/stopCancel bound the text server lifetime (set at Start).
 	// They are also the lifetime ctx every inbound prewarm lane binds
 	// (bughunt 2026-11-30 MED-3, via prewarmLifetimeCtx): a wiring
@@ -997,6 +1008,7 @@ func WireVoice(ctx context.Context, deps WireVoiceDeps) (*VoiceWiring, error) {
 		loopCancels:        make(map[string]context.CancelFunc),
 		gateSnapshots:      make(map[string]callGateSnapshot),
 		omniTools:          templateRegistry(deps.Template),
+		omniEmployeeDef:    deps.Employees,
 		linkTurns:          voice.NewLinkTurnRegistry(vlog.With("sub", "link-turns")),
 		callEvents:         voice.NewTelemetryRing(voice.DefaultCallEvents, voice.DefaultCallEventRings),
 		dlrSlot:            &dlrAttemptSlot{},

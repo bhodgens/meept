@@ -143,6 +143,32 @@ func (p *pipeline) startOmniLeg(k KeysFrame, factory omniSessionFactory) error {
 	if err != nil {
 		return fmt.Errorf("omni: new session for %s: %w", vendor, err)
 	}
+	// H13 caller half (C-O7): declare the employee's constitution-
+	// filtered tool set to the hosted session BEFORE Connect — setup is
+	// the only declaration point on gemini (§10 forbids mid-session
+	// config updates) and the handshake shape on qwen. Empty list = no
+	// call (the leg runs toolless, byte-identical to the pre-H13
+	// shape). The narrow-interface assertion is the repo idiom
+	// (rumbleFlusher / EventSource): an adapter without the capability
+	// (a gate-test double) WARNs and the leg continues toolless —
+	// degrade, never die.
+	if len(k.OmniTools) > 0 {
+		// The interface names the CHILD-side element type
+		// (voicechild.OmniToolDecl) — internal/voicechild cannot import
+		// providers (providers -> voicechild is one-way), and the
+		// adapters' providers.ToolDecl is an ALIAS of this type, so the
+		// method sets match structurally (the narrow-interface idiom).
+		setter, ok := sess.(interface {
+			SetToolDecls([]OmniToolDecl) error
+		})
+		if !ok {
+			p.logger.Warn("voicechild: omni session lacks SetToolDecls; leg runs toolless",
+				"call_id", p.ccid, "vendor", vendor)
+		} else if err := setter.SetToolDecls(append([]OmniToolDecl(nil), k.OmniTools...)); err != nil {
+			p.logger.Warn("voicechild: omni SetToolDecls failed; leg runs toolless",
+				"err", err, "call_id", p.ccid, "vendor", vendor)
+		}
+	}
 	cfg := omni.SessionConfig{
 		Vendor:            vendor,
 		Model:             model,

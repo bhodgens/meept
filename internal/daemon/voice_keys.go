@@ -26,7 +26,10 @@ package daemon
 //     booleans ride the debug line only.
 
 import (
+	"context"
 	"encoding/json"
+	"sort"
+	"time"
 
 	"github.com/caimlas/meept/internal/config"
 	"github.com/caimlas/meept/internal/llm"
@@ -164,6 +167,16 @@ type keysWire struct {
 	// OmniRecordAudio is the A6 retention flag (C-O10): hosted-leg
 	// recording, default FALSE — posture-skipped legs emit zero.
 	OmniRecordAudio bool `json:"omni_record_audio,omitempty"`
+	// OmniTools is the H13 tools-declaration selector (ADDITIVE +
+	// OMITEMPTY, the OmniVendor block shape): the admitted leg carries
+	// the employee's constitution-filtered tool declarations as
+	// [{name, description, schema}] (element tags mirror the child
+	// keysWire OmniToolDecl BYTE-EXACT). Absent on a non-omni line, a
+	// posture-skipped leg, or an unresolvable definition = the leg runs
+	// toolless, byte-identical to the pre-H13 shape. Declaring an
+	// UNFILTERED set is forbidden (SEC): resolveOmniLeg stamps this
+	// ONLY through employeeVisibleTools over the omniTools registry.
+	OmniTools []omniToolDeclWire `json:"omni_tools,omitempty"`
 	// ---- local haru leg selectors (plan 20261129-haru-voice-leg CH2,
 	// ADDITIVE + OMITEMPTY, the OmniVendor block shape above) ----
 	// All six mirror the child-side keysWire haru_* tags BYTE-EXACT
@@ -220,6 +233,50 @@ const (
 // voiceframe.Frame: the frame codec carries no key material, and the keys
 // line is decoded raw child-side (exactly as before this leaf).
 const keysEvent = "keys"
+
+// omniToolsResolveBudget bounds the H13 employee-definition lookup on
+// the keys emit path (the 2 s budget the loopTurnRunner's definition
+// resolution uses): the send is on the setup path and must not hang
+// the call on a wedged store. Expiry = toolless leg (fail-soft).
+const omniToolsResolveBudget = 2 * time.Second
+
+// omniToolDeclWire is ONE element of the omni_tools keys selector (H13
+// producer half): the daemon-side wire shape of the employee's
+// constitution-filtered tool declarations. Tags mirror the child
+// voicechild.OmniToolDecl BYTE-EXACT (name/description/schema).
+type omniToolDeclWire struct {
+	Name                 string         `json:"name"`
+	Description          string         `json:"description,omitempty"`
+	ParametersJSONSchema map[string]any `json:"schema,omitempty"`
+}
+
+// omniToolDeclsWire maps the constitution-filtered registry definitions
+// onto the wire elements. The tool's parameters schema renders through
+// the SAME JSON tags the text lane's OpenAI-compatible wire uses
+// (FunctionParameters {type, properties, required} — the object shape
+// both vendors' frozen §8 quote). A schema that fails the map round-
+// trip still declares name+description (the frozen §8 name-only
+// minimal form); an empty-name definition is skipped.
+func omniToolDeclsWire(defs []llm.ToolDefinition) []omniToolDeclWire {
+	var decls []omniToolDeclWire
+	for _, def := range defs {
+		if def.Function.Name == "" {
+			continue
+		}
+		decl := omniToolDeclWire{
+			Name:        def.Function.Name,
+			Description: def.Function.Description,
+		}
+		if b, err := json.Marshal(def.Function.Parameters); err == nil {
+			var schema map[string]any
+			if json.Unmarshal(b, &schema) == nil && len(schema) > 0 {
+				decl.ParametersJSONSchema = schema
+			}
+		}
+		decls = append(decls, decl)
+	}
+	return decls
+}
 
 // sendKeysFrame builds and sends the extended C1 keys frame for ccid.
 // Called once per call from routeFrame's EventSetup branch AFTER the talk
@@ -569,6 +626,36 @@ func (w *VoiceWiring) resolveOmniLeg(ccid, employeeID, leg, turnText string, kw 
 	// employee_leg row and the leg's global block are the whole chain.
 	kw.OmniRecordAudio = voice.ResolveAudioRetention(
 		w.currentVoiceCfg(), employeeID, leg, "")
+	// H13 producer half (C-O7): stamp the employee's constitution-
+	// filtered tool declarations onto the ADMITTED leg. The filter is
+	// the SAME allowlist the text lane enforces (employeeVisibleTools
+	// over the omniTools registry — the template loop's set the
+	// per-session clones draw from); a forbidden tool can never be
+	// declared vendor-side (SEC). Resolution is fail-soft: a nil seam
+	// (hand-built test wirings), an unresolvable definition, or an
+	// empty visible set all leave omni_tools ABSENT (the leg runs
+	// toolless, byte-identical to the pre-H13 shape) — never a
+	// broader-than-constitution declaration. Deterministic wire order:
+	// sorted by name (the client.go tools wire-order precedent).
+	if w.omniTools != nil && w.omniEmployeeDef != nil {
+		// stopCtx is nil on hand-built wirings armed before Start (the
+		// loopContext posture): fall to Background — the lookup budget
+		// below still bounds the wait.
+		parent := w.loopContext(ccid)
+		defCtx, defCancel := context.WithTimeout(parent, omniToolsResolveBudget)
+		def, defErr := w.omniEmployeeDef.GetEmployee(defCtx, employeeID)
+		defCancel()
+		if defErr != nil || def == nil {
+			w.logger.Info("omni_leg_tools_unresolved_definition",
+				"ccid", ccid, "employee", employeeID)
+		} else if visible := employeeVisibleTools(w.omniTools, &def.Constitution); visible != nil {
+			defs := visible.GetDefinitions()
+			sort.Slice(defs, func(i, j int) bool {
+				return defs[i].Function.Name < defs[j].Function.Name
+			})
+			kw.OmniTools = omniToolDeclsWire(defs)
+		}
+	}
 	// The key rides ONLY the admitted leg — never the skipped one
 	// (R4: a posture-skipped omni leg must emit NO key material).
 	if w.broker != nil {

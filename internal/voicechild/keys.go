@@ -197,11 +197,33 @@ type KeysFrame struct {
 	// clamps to 0 (the store's own zero-value defaults then apply).
 	ClipSweepMaxKeyed int `json:"clip_sweep_max_keyed,omitempty"`
 	ClipSweepTTLMin   int `json:"clip_sweep_ttl_min,omitempty"`
+	// OmniTools is the decoded omni_tools selector: the hosted session's
+	// tool declarations (H13). ADDITIVE + OMITEMPTY mirroring the
+	// OmniVendor block: absent on an old daemon's line (or a
+	// posture-skipped leg) = nil = the leg runs toolless, byte-identical
+	// to the pre-H13 shape. Consumed by startOmniLeg BEFORE Connect.
+	OmniTools []OmniToolDecl `json:"omni_tools,omitempty"`
 	// OpeningArmed (issue #215, ADDITIVE + OMITEMPTY, mirrors keysWire
 	// BYTE-EXACT): true = the call runs the opening-branch lane, so the
 	// pipeline exempts the greeting (first scripted say) from the echo
 	// window. Absent on a live line = false = today's bytes exactly.
 	OpeningArmed bool `json:"opening_armed,omitempty"`
+}
+
+// OmniToolDecl is one hosted tool declaration riding omni_tools (H13
+// caller half): the daemon producer resolves the EMPLOYEE's
+// constitution-filtered tool set and declares it to the vendor at
+// session setup (gemini functionDeclarations / qwen session.update
+// tools). Element shape {name, description, schema} — schema is the
+// tool's JSON Schema object (nil/empty = a name-only declaration, the
+// frozen research §8 minimal form). The adapter-side providers.ToolDecl
+// is an ALIAS of this type (the ProviderConfig alias precedent), so the
+// leg caller's narrow interface assertion and the adapter's setter
+// parameter are the SAME type.
+type OmniToolDecl struct {
+	Name                 string         `json:"name"`
+	Description          string         `json:"description,omitempty"`
+	ParametersJSONSchema map[string]any `json:"schema,omitempty"`
 }
 
 // Redacted is what String prints instead of key material.

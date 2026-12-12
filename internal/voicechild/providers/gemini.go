@@ -43,6 +43,7 @@ import (
 	"time"
 
 	"github.com/caimlas/meept/internal/voice/omni"
+	"github.com/caimlas/meept/internal/voicechild"
 	"github.com/coder/websocket"
 )
 
@@ -107,17 +108,15 @@ func (a *geminiAdapter) NewSession() (omni.Session, error) { return newGeminiLiv
 func init() { omni.Register(&geminiAdapter{}) }
 
 // ToolDecl is one hosted tool declaration carried to the vendor at setup
-// (H13 / C-O7): the adapter-side half of the tools-declaration carrier.
-// The leg caller (omni_leg.go) maps the employee's allowed tool set onto
-// these and calls SetToolDecls BEFORE Connect; ParametersJSONSchema is
-// the tool's JSON Schema for its arguments (object shape; nil/empty = a
-// name-only declaration, the exact minimal form the frozen research doc
-// §8 example shows: {"name": "turn_on_the_lights"}).
-type ToolDecl struct {
-	Name                 string
-	Description          string
-	ParametersJSONSchema map[string]any
-}
+// (H13 / C-O7): an ALIAS of voicechild.OmniToolDecl (the ProviderConfig
+// alias precedent — the wire element shape {name, description, schema}
+// decodes ONCE in the child keys lane, and both the leg caller's narrow
+// SetToolDecls interface and this adapter-side carrier name the SAME
+// type). ParametersJSONSchema is the tool's JSON Schema for its
+// arguments (object shape; nil/empty = a name-only declaration, the
+// exact minimal form the frozen research doc §8 example shows:
+// {"name": "turn_on_the_lights"}).
+type ToolDecl = voicechild.OmniToolDecl
 
 // geminiSanitizeDialErr redacts the query of every URL quoted in a dial
 // error (H11). The API key rides the dial URL as ?key= (frozen §1: "your
