@@ -296,7 +296,7 @@ func TestOmniCall(t *testing.T) {
 	// (d) transcript rows both roles (C-O9): the DIRECTOR turn's
 	// assistant row is provenance-stamped omni-injected; the user row
 	// rides the prompt-frame path (source "" per the landed shape).
-	omniAwaitTranscriptRow(t, d.s, ccid, "user", "hello", "", 30*time.Second)
+	omniAwaitTranscriptRow(t, d.s, ccid, "user", "hello", omniSourceEmpty, 30*time.Second)
 	omniAwaitTranscriptRow(t, d.s, ccid, "assistant", "OMNI_REPLY_MARKER", "omni-injected", 30*time.Second)
 
 	// (e) retention ON (scenario-scoped A8 scoping): the .raw recording
@@ -795,7 +795,7 @@ func TestOmniRouter(t *testing.T) {
 		// (the loop never runs; the ring never shows prompt_dispatch —
 		// pinned NEGATIVE below), and NO assistant row exists yet (the
 		// skeleton's omni-native assistant row is the 06/02 target).
-		omniAwaitTranscriptRow(t, d.s, d.ccid, "user", "hello", "", 30*time.Second)
+		omniAwaitTranscriptRow(t, d.s, d.ccid, "user", "hello", omniSourceEmpty, 30*time.Second)
 		for _, ev := range newOmniEventRing(t, d.s, d.ccid).pollAll() {
 			if k, _ := ev["kind"].(string); k == "prompt_dispatch" {
 				t.Fatalf("chitchat NATIVE verdict dispatched a loop turn (C-O7: NATIVE runs NO employee loop); event=%v", ev)
@@ -845,7 +845,7 @@ func TestOmniRouter(t *testing.T) {
 		d.awaitDaemonLog("omni route fail-open (classifier timeout)", 30*time.Second)
 		// The call never stalled: the user row still landed (bookkeeping
 		// ran on the fail-open NATIVE outcome), and no loop dispatch ran.
-		omniAwaitTranscriptRow(t, d.s, d.ccid, "user", "hello", "", 30*time.Second)
+		omniAwaitTranscriptRow(t, d.s, d.ccid, "user", "hello", omniSourceEmpty, 30*time.Second)
 		for _, ev := range newOmniEventRing(t, d.s, d.ccid).pollAll() {
 			if k, _ := ev["kind"].(string); k == "prompt_dispatch" {
 				t.Fatalf("classifier-timeout fail-open dispatched a loop turn (A3: fail-open is NATIVE, bookkeeping only); event=%v", ev)
@@ -990,7 +990,7 @@ func TestOmniGoAwayResume(t *testing.T) {
 	// seam (the call did not end on the goAway; the resumed connection
 	// scripted a fresh hosted user turn, and its prompt-frame user row
 	// landed with the landed source "").
-	omniAwaitTranscriptRow(t, d.s, d.ccid, "user", "hello", "", 45*time.Second)
+	omniAwaitTranscriptRow(t, d.s, d.ccid, "user", "hello", omniSourceEmpty, 45*time.Second)
 	omniEndCall(t, d.s, d.ccid)
 }
 
@@ -1024,7 +1024,7 @@ func TestOmniRetentionOff(t *testing.T) {
 	d.awaitChildLog("hosted audio retention off", 30*time.Second)
 
 	// The call ran (transcripts complete - text is unconditional C-O9).
-	omniAwaitTranscriptRow(t, d.s, ccid, "user", "hello", "", 30*time.Second)
+	omniAwaitTranscriptRow(t, d.s, ccid, "user", "hello", omniSourceEmpty, 30*time.Second)
 
 	// NO .raw bytes on disk for this call (both tees).
 	sockDir := filepath.Join(d.s.MeeptHome, "voice", "sock")
@@ -1046,6 +1046,128 @@ func TestOmniRetentionOff(t *testing.T) {
 	}
 
 	// Transcript rows keep their source values with retention off.
-	omniAwaitTranscriptRow(t, d.s, ccid, "user", "hello", "", 10*time.Second)
+	omniAwaitTranscriptRow(t, d.s, ccid, "user", "hello", omniSourceEmpty, 10*time.Second)
+	omniEndCall(t, d.s, ccid)
+}
+
+// ---------------------------------------------------------------------------
+// S10 - TestOmniClassifierErrorFailOpen (wave 2, M27): a GARBAGE classify
+// verdict (an unparseable classifier reply — the omniClassifyFor error
+// arm) fail-opens to NATIVE: "omni route fail-open (classifier error)"
+// in the daemon log, NO loop dispatch, the user row still lands (the
+// conversation never stalls on the router).
+//
+// The garbage verdict is the honest error trigger here: the classifier
+// closure returns an error ONLY on (transport error | nil response |
+// unparseable verdict), and an unparseable verdict is the one shape the
+// fake can script deterministically (a 500 body would retry through the
+// resolver's alias lane). "banana" contains neither yes nor no -> the
+// closure's default arm errors -> the loop's fail-open logs the line.
+// ---------------------------------------------------------------------------
+func TestOmniClassifierErrorFailOpen(t *testing.T) {
+	live := newOmniLiveServer(t, omniLiveScenarioVADTurn)
+	d := runOmniScenario(t, live, nil, nil, nil)
+	// The classifier lane answers GARBAGE: unparseable -> closure error
+	// -> fail-open NATIVE (bounded by the 400 ms budget, never a stall).
+	d.s.Fake.Script(
+		omniClassifyPredicate(),
+		harness.TextResponse("banana"),
+	)
+	// The fail-open telemetry line, verbatim (the talk loop's M10 lane).
+	d.awaitDaemonLog("omni route fail-open (classifier error)", 30*time.Second)
+	// NATIVE bookkeeping ran: the user row landed; NO dispatch, NO
+	// employee-loop request reached the fake LLM for this turn.
+	omniAwaitTranscriptRow(t, d.s, d.ccid, "user", "hello", omniSourceEmpty, 30*time.Second)
+	for _, ev := range newOmniEventRing(t, d.s, d.ccid).pollAll() {
+		if k, _ := ev["kind"].(string); k == "prompt_dispatch" {
+			t.Fatalf("classifier-error fail-open dispatched a loop turn (A3/C-O7: fail-open is NATIVE, bookkeeping only); event=%v", ev)
+		}
+	}
+	omniEndCall(t, d.s, d.ccid)
+}
+
+// ---------------------------------------------------------------------------
+// S11 - TestOmniLegClosedCascadeReArm (wave 2, M27/M25): the hosted
+// session dies mid-call (the fake drops conn1 hard after setup) -> the
+// additive omni_leg_closed frame surfaces through the daemon (the
+// operator ring), the call re-arms on cascade (the cascade reply lane
+// answers a post-death turn), and the call does NOT end.
+//
+// The drop is SCRIPTED at the fake's first audio frame (the deterministic
+// teardown point — the S8 fake-clock pattern); the resumed-cascade proof
+// is the REAL whisper/piper shims (the S5 pattern).
+// ---------------------------------------------------------------------------
+func TestOmniLegClosedCascadeReArm(t *testing.T) {
+	live := newOmniLiveServer(t, omniLiveScenarioDieOnAudio)
+	// omni_router=director: the scenario pins the CASCADE RE-ARM half of
+	// the degrade, not the router. The default auto router fail-opens a
+	// post-death cascade turn to NATIVE (the classifier error lane) —
+	// bookkeeping only, no employee loop — so no cascade reply could
+	// exist to pin. Director keeps every turn running the loop, which is
+	// the production posture for an operator who wants loop answers on
+	// the hosted leg.
+	d := runOmniScenario(t, live, nil, map[string]any{"omni_router": "director"}, nil)
+	ccid := d.ccid
+
+	// The hosted leg ran: conn1 was accepted and the scripted hosted
+	// turn reached the daemon (the `said` ring row proves the vad
+	// script flushed).
+	ring := newOmniEventRing(t, d.s, ccid)
+	ring.await("said", 30*time.Second)
+
+	// Release the gated teardown: the fake kills conn1 AND its listener
+	// (the reconnect dials must fail so the leg surrenders into the
+	// terminal EventClosed).
+	close(live.dieGate)
+
+	// The degrade surfaced through the daemon: the ring carries the
+	// omni_leg_closed row (the M25 operator-visibility pin).
+	ring.await("omni_leg_closed", 45*time.Second)
+
+	// The child re-armed the cascade leg (the shared degradeToCascade
+	// path): the whisper shim's fixed final dispatches a turn and its
+	// reply lands through the loop. The call did NOT end. The cascade
+	// reply is scripted BEFORE the mic work (the S6 lesson: the dispatch
+	// can fire while the writes are still in flight — the classifier
+	// budget and the shim exec are fast on loopback).
+	d.s.Fake.Script(
+		harness.And(harness.IsExecutorRequest(), harness.LastUserMessageContains("local utterance one")),
+		harness.TextResponse("CASCADE_AFTER_DEATH_MARKER the call survived the hosted death."),
+	)
+	// REUSE the client runOmniScenario already dialed + joined: the
+	// local pair accepts EXACTLY ONE connection per socket (the S6
+	// lesson — a second dial sits in the backlog un-accepted and its
+	// mic writes block forever).
+	if d.client == nil {
+		d.client = dialLocalClient(t, d.openRes)
+		go d.client.speakMic()
+	}
+	const rate = 16000
+	tone := make([]byte, rate*320/1000*2)
+	for i := 0; i < len(tone)/2; i++ {
+		binary.LittleEndian.PutUint16(tone[i*2:], uint16(2000+i%400))
+	}
+	silence := make([]byte, rate*600/1000*2)
+	utterance := append(tone, silence...)
+	for off := 0; off < len(utterance); off += 640 {
+		end := off + 640
+		if end > len(utterance) {
+			end = len(utterance)
+		}
+		if _, err := d.client.mic.Write(utterance[off:end]); err != nil {
+			t.Fatalf("client mic write: %v", err)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	// The reply row landed through the loop (the employee turn ran) —
+	// source omni-injected per the SHIPPED shape: the daemon's loop
+	// keeps its setup-time OmniLeg posture for the life of the call (the
+	// operator-visibility frame rings the degrade; the loop's reply
+	// transport stays the inject lane until the call ends). omniSourceAny
+	// here is deliberate: the provenance pin this scenario owns is "the
+	// reply EXISTS post-death" (cascade re-arm), not the C-O9 stamp.
+	omniAwaitTranscriptRow(t, d.s, ccid, "assistant", "CASCADE_AFTER_DEATH_MARKER", omniSourceAny, 60*time.Second)
+
+	// The call is still alive: end it explicitly through the RPC.
 	omniEndCall(t, d.s, ccid)
 }

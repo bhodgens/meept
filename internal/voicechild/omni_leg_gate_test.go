@@ -841,9 +841,16 @@ func TestOmniInject(t *testing.T) {
 	if s == nil {
 		t.Fatalf("no omni session recorded for the verbatim inject (leg switch absent — RED)")
 	}
+	// Wave-2 vacuity repair (audit L28): the fallback branch passed on
+	// duckState PRESENCE regardless of the observed value — a log with
+	// no mute in it satisfied the gate while the output was never
+	// muted. Require the OBSERVED mute value: at least one recorded
+	// Duck call must carry muted=true (the "ever muted" scan, not a
+	// latest-value point sample — the post-splice unduck legitimately
+	// lands after the mute).
 	if !ducked {
-		if _, ok := s.recorded().duckState(); !ok {
-			t.Fatalf("verbatim inject never invoked the duck control (C-O5 hybrid path absent — RED)")
+		if !s.recorded().everMuted() {
+			t.Fatalf("verbatim inject's duck log never recorded muted=true (gate passed on presence, not value — L28)")
 		}
 	}
 	// Absence pin: a verbatim inject must NOT produce a hosted text turn
@@ -1396,5 +1403,663 @@ func TestOmniInjectFrameModeAndTurnSeq(t *testing.T) {
 	}
 	if n := f1DuckCount(sess().recorded()); n != duckAfter {
 		t.Fatalf("keys-mode paraphrase inject also ducked (%d calls)", n)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// H13 — the SetToolDecls CALLER (wave 2): the omni_tools keys selector
+// decodes off the wire and startOmniLeg asserts the narrow capability
+// on the constructed session BEFORE Connect, feeding it the decoded
+// declarations. Absent omni_tools = no call (the leg runs toolless,
+// byte-identical to the pre-H13 shape). A session without the
+// capability (a fake double) WARNs and the leg continues toolless —
+// degrade, never die.
+// ---------------------------------------------------------------------------
+
+// omniToolsKeysLine builds a keys line whose omni_tools array carries
+// the given declarations (the wire element shape {name, description,
+// schema} the daemon producer emits).
+func omniToolsKeysLine(ccid, base string, toolsJSON string) string {
+	return `{"call_id":"` + ccid + `","event":"keys","stt_key":"stt-secret","tts_key":"tts-secret",` +
+		`"omni_key":"omni-secret","omni_vendor":"gemini","omni_model":"` + fakeChildLiveModelID + `",` +
+		`"omni_base_url":"` + base + `","omni_voice":"` + fakeChildLiveVoice + `",` +
+		`"omni_tools":` + toolsJSON + `}`
+}
+
+func TestOmniToolsKeysDecode(t *testing.T) {
+	ccid := "omnitools-decode"
+	line := omniToolsKeysLine("ignored", "wss://example.invalid/live",
+		`[{"name":"get_weather","description":"Current weather","schema":{"type":"object","properties":{"location":{"type":"string"}},"required":["location"]}},{"name":"name_only"}]`)
+	w := decodeOmniKeysWire(t, line)
+	toolsField, ok := reflect.TypeOf(keysWire{}).FieldByName("OmniTools")
+	if !ok {
+		t.Fatal("missing symbol keysWire.OmniTools (H13 carrier)")
+	}
+	if got := strings.Split(toolsField.Tag.Get("json"), ",")[0]; got != "omni_tools" {
+		t.Errorf("keysWire.OmniTools json tag = %q, want omni_tools (byte-exact)", got)
+	}
+	if !strings.Contains(toolsField.Tag.Get("json"), "omitempty") {
+		t.Error("keysWire.OmniTools json tag lacks omitempty (A8: a toolless leg must marshal WITHOUT the key)")
+	}
+	if _, ok := reflect.TypeOf(KeysFrame{}).FieldByName("OmniTools"); !ok {
+		t.Fatal("missing symbol KeysFrame.OmniTools (H13 carry-forward)")
+	}
+	toolsV := w.FieldByName("OmniTools")
+	if !toolsV.IsValid() || toolsV.Kind() != reflect.Slice || toolsV.Len() != 2 {
+		t.Fatalf("omni_tools decoded %d elements, want 2", toolsV.Len())
+	}
+	d0 := toolsV.Index(0)
+	if d0.FieldByName("Name").String() != "get_weather" || d0.FieldByName("Description").String() != "Current weather" {
+		t.Errorf("omni_tools[0] = %s/%s, want get_weather/Current weather",
+			d0.FieldByName("Name").String(), d0.FieldByName("Description").String())
+	}
+	schema := d0.FieldByName("ParametersJSONSchema")
+	if !schema.IsValid() || schema.IsNil() {
+		t.Fatal("omni_tools[0].schema is nil, want the JSON Schema object")
+	}
+	if schema.MapIndex(reflect.ValueOf("type")).Interface().(string) != "object" {
+		t.Errorf("omni_tools[0].schema.type = %v, want object (frozen §8)", schema.MapIndex(reflect.ValueOf("type")).Interface())
+	}
+	if got := toolsV.Index(1).FieldByName("Name").String(); got != "name_only" {
+		t.Errorf("omni_tools[1].Name = %q, want name_only", got)
+	}
+
+	// Absent omni_tools decodes nil (the toolless default).
+	w2 := decodeOmniKeysWire(t, omniKeysLine(ccid, map[string]string{"omni_vendor": "gemini"}))
+	abs := w2.FieldByName("OmniTools")
+	if !abs.IsValid() || !abs.IsNil() {
+		t.Errorf("absent omni_tools decoded non-nil; want nil (toolless leg default)")
+	}
+}
+
+// fakeToolSession wraps the gate's fakeChildLiveSession and RECORDS the
+// SetToolDecls call: the observable for the caller pin.
+type fakeToolSession struct {
+	*fakeChildLiveSession
+	mu    sync.Mutex
+	decls []OmniToolDecl
+	// setDone: SetToolDecls happened; setBeforeConnect snapshots it
+	// against Connect-time (the harness sets connectedAt on first
+	// recorded setup... simplified: the leg caller's contract is that
+	// SetToolDecls precedes Connect, and Connect is only invoked AFTER
+	// the caller returns from construction — recorded via connectSeen).
+	setDone     bool
+	connectSeen bool
+}
+
+func (s *fakeToolSession) SetToolDecls(decls []OmniToolDecl) error {
+	s.mu.Lock()
+	if s.connectSeen {
+		s.mu.Unlock()
+		panic("SetToolDecls called AFTER Connect (H13 ordering violated)")
+	}
+	s.setDone = true
+	s.decls = append([]OmniToolDecl(nil), decls...)
+	s.mu.Unlock()
+	return nil
+}
+
+func (s *fakeToolSession) Connect(ctx context.Context, cfg omni.SessionConfig) error {
+	s.mu.Lock()
+	s.connectSeen = true
+	s.mu.Unlock()
+	return s.fakeChildLiveSession.Connect(ctx, cfg)
+}
+
+func (s *fakeToolSession) setBeforeConnect() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.setDone
+}
+
+func (s *fakeToolSession) recordedDecls() []OmniToolDecl {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]OmniToolDecl(nil), s.decls...)
+}
+
+func TestOmniLegSetToolDeclsBeforeConnect(t *testing.T) {
+	fake := newFakeChildLive(t, fakeChildLiveScenarioSetupOK)
+	ccid := "omnitools-leg"
+	var sessLog childOmniSessionLog
+	var wrapped atomic.Pointer[fakeToolSession]
+	h := newOmniHarnessOpt(t, ccid, nil, omniHarnessOpts{
+		omniFactory: func(vendor string) (omni.Adapter, bool) {
+			return omniSessionFunc(func() omni.Session {
+				s := &fakeToolSession{fakeChildLiveSession: newFakeChildLiveSession()}
+				sessLog.add(s.fakeChildLiveSession)
+				wrapped.Store(s)
+				return s
+			}), true
+		},
+	})
+	_ = h
+	// The keys line rides AFTER the harness already sent the default
+	// omni-less one; drive the tools line directly through the same
+	// pipeline's keys handler.
+	toolsLine := omniToolsKeysLine(ccid, fake.baseURL(),
+		`[{"name":"get_weather","description":"Current weather","schema":{"type":"object"}},{"name":"name_only"}]`)
+	if err := h.child.handleKeysFrame(toolsLine); err != nil {
+		t.Fatalf("handleKeysFrame with omni_tools: %v", err)
+	}
+	s := wrapped.Load()
+	if s == nil {
+		t.Fatal("no omni session constructed for the tools keys line")
+	}
+	if !s.setBeforeConnect() {
+		t.Fatal("SetToolDecls was NOT called before Connect (H13 ordering: declarations must land at setup)")
+	}
+	decls := s.recordedDecls()
+	if len(decls) != 2 {
+		t.Fatalf("SetToolDecls recorded %d declarations, want 2 (the decoded omni_tools list)", len(decls))
+	}
+	if decls[0].Name != "get_weather" || decls[0].Description != "Current weather" {
+		t.Errorf("decls[0] = %s/%s, want get_weather/Current weather", decls[0].Name, decls[0].Description)
+	}
+	if len(decls[0].ParametersJSONSchema) == 0 {
+		t.Error("decls[0].ParametersJSONSchema empty, want the decoded schema object")
+	}
+	if decls[1].Name != "name_only" || len(decls[1].ParametersJSONSchema) != 0 {
+		t.Errorf("decls[1] = %s (schema %d keys), want name_only, schema-less (the §8 name-only minimal form)",
+			decls[1].Name, len(decls[1].ParametersJSONSchema))
+	}
+	// The wire SHAPES the declarations land in (gemini
+	// setup.tools[{functionDeclarations:[…]}] / qwen session.update
+	// tools[]) are pinned adapter-side
+	// (TestGeminiSetupCarriesFunctionDeclarations /
+	// TestQwenSessionUpdateCarriesTools); this pin owns the CALLER half.
+}
+
+// TestOmniLegToollessKeysNoSetToolDecls: a legacy omni line (NO
+// omni_tools) must NOT call SetToolDecls — the empty-list no-op clause
+// (byte-identical to the pre-H13 shape).
+func TestOmniLegToollessKeysNoSetToolDecls(t *testing.T) {
+	fake := newFakeChildLive(t, fakeChildLiveScenarioSetupOK)
+	ccid := "omnitools-absent"
+	var wrapped atomic.Pointer[fakeToolSession]
+	h := newOmniHarnessOpt(t, ccid, map[string]string{
+		"omni_key":      "omni-secret",
+		"omni_vendor":   "gemini",
+		"omni_model":    fakeChildLiveModelID,
+		"omni_base_url": fake.baseURL(),
+		"omni_voice":    fakeChildLiveVoice,
+	}, omniHarnessOpts{
+		omniFactory: func(vendor string) (omni.Adapter, bool) {
+			return omniSessionFunc(func() omni.Session {
+				s := &fakeToolSession{fakeChildLiveSession: newFakeChildLiveSession()}
+				wrapped.Store(s)
+				return s
+			}), true
+		},
+	})
+	_ = h
+	if s := wrapped.Load(); s == nil {
+		t.Fatal("no omni session constructed")
+	} else if n := len(s.recordedDecls()); n != 0 {
+		t.Fatalf("SetToolDecls called with %d decls on a toolless keys line; want NO call (empty-list no-op clause)", n)
+	}
+	fc := fake.connAt(t, 1)
+	setup := fc.awaitSetup(t)
+	if _, ok := fakeChildLivePath(setup, "setup", "tools"); ok {
+		t.Error("toolless leg's setup carries a tools key; want none (pre-H13 byte-identity)")
+	}
+	fc.validateAll(t)
+}
+
+// omniSessionFuncAdapter adapts a session constructor onto omni.Adapter
+// (the H13 pins' tool-session injection; Name must match the registered
+// fake's key so the LEG strategy resolves through the injected factory).
+type omniSessionFuncAdapter struct {
+	name string
+	new  func() omni.Session
+}
+
+func (a *omniSessionFuncAdapter) Name() string { return a.name }
+
+func (a *omniSessionFuncAdapter) NewSession() (omni.Session, error) { return a.new(), nil }
+
+// omniSessionFunc builds an adapter over a session constructor.
+func omniSessionFunc(new func() omni.Session) omni.Adapter {
+	return &omniSessionFuncAdapter{name: "gemini", new: new}
+}
+
+// ---------------------------------------------------------------------------
+// bughunt 2026-12-11 wave 2 (F6/M27) — verbatim-degrade coverage holes.
+//
+// The F1 fixes landed degrade paths with no gate rows: (a) Duck error ->
+// Interrupt fallback + unduck, (b) Duck ErrUnsupported -> Interrupt +
+// splice, (c) no TTS factory -> duck-only WARN, (d) EventInterrupted
+// mid-splice -> no played edge, (e) EventTurnFinal with empty text ->
+// WARN + zero prompt frames, (f) out-of-enum inject mode -> splice
+// degrade (M2's splice-not-drop fix), (g) connect-fail adapter-miss ->
+// degradeToCascade telemetry + call survival (the H1 keys-time arm).
+// Fakes extend the F1 fixture set minimally and live in this file.
+// ---------------------------------------------------------------------------
+
+// m27VerbSession is a controllable session whose Duck can be scripted to
+// fail (a wrapped error, or omni.ErrUnsupported for the vendor-without-
+// duck row). Verbs are recorded exactly like f1HostedSession.
+type m27VerbSession struct {
+	events chan omni.Event
+	mu     sync.Mutex
+	// duckErr, when non-nil, is returned by every Duck call.
+	duckErr    error
+	injects    []string
+	ducks      []bool
+	interrupts int
+}
+
+func newM27VerbSession(duckErr error) *m27VerbSession {
+	return &m27VerbSession{events: make(chan omni.Event, 64), duckErr: duckErr}
+}
+
+func (s *m27VerbSession) Connect(ctx context.Context, cfg omni.SessionConfig) error { return nil }
+func (s *m27VerbSession) SendAudio(pcm16le []byte) error                            { return nil }
+func (s *m27VerbSession) AppendTurn(role, text string, interrupt bool) error        { return nil }
+func (s *m27VerbSession) SetVADMode(m omni.VADMode) error                           { return omni.ErrUnsupported }
+func (s *m27VerbSession) NegotiatedOutputRate() int                                 { return 24000 }
+func (s *m27VerbSession) Events() <-chan omni.Event                                 { return s.events }
+func (s *m27VerbSession) Close() error                                              { return nil }
+
+func (s *m27VerbSession) InjectText(text string, mode omni.InjectMode) error {
+	s.mu.Lock()
+	s.injects = append(s.injects, text)
+	s.mu.Unlock()
+	return omni.ErrUnsupported // qwen shape: the splice degrade owns the audio
+}
+
+func (s *m27VerbSession) Duck(muted bool) error {
+	s.mu.Lock()
+	s.ducks = append(s.ducks, muted)
+	s.mu.Unlock()
+	return s.duckErr
+}
+
+func (s *m27VerbSession) Interrupt() error {
+	s.mu.Lock()
+	s.interrupts++
+	s.mu.Unlock()
+	return nil
+}
+
+func (s *m27VerbSession) duckCalls() []bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]bool(nil), s.ducks...)
+}
+
+func (s *m27VerbSession) interruptCalls() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.interrupts
+}
+
+func (s *m27VerbSession) injectCalls() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.injects)
+}
+
+func m27Factory(vendor string, s omni.Session) omniSessionFactory {
+	return func(v string) (omni.Adapter, bool) {
+		if v != vendor {
+			return nil, false
+		}
+		return omniSessionFunc(func() omni.Session { return s }), true
+	}
+}
+
+// (a) Duck WRAPPED error -> Interrupt fallback + unduck attempted (the
+// warn-but-continue arm; the splice still renders through local TTS).
+func TestOmniSpliceDuckErrorInterruptFallback(t *testing.T) {
+	const ccid = "m27duckerr"
+	sess := newM27VerbSession(errors.New("m27: duck transport wedged"))
+	var ttsCalls atomic.Int64
+	h := newOmniHarnessOpt(t, ccid, map[string]string{
+		"omni_key":         "omni-secret",
+		"omni_vendor":      "m27vendor",
+		"omni_inject_mode": "verbatim",
+	}, omniHarnessOpts{
+		omniFactory:  m27Factory("m27vendor", sess),
+		tts:          func(cfg ProviderConfig, key string) (TTSProvider, error) { return f1CountingTTS{&ttsCalls}, nil },
+		identityRate: true,
+	})
+	waitFor(t, func() bool { return h.p.omniSelected() })
+	sendRaw(t, h.conn, `{"call_id":"`+ccid+`","event":"inject","text":"the duck died mid splice","mode":"verbatim","turn_seq":1}`)
+	// RED at HEAD: a non-ErrUnsupported duck error WARN-dropped the whole
+	// splice. Post-fix: the Interrupt fallback runs and the splice still
+	// renders (duck attempted twice: mute + unduck; TTS called; audio out).
+	deadline := time.Now().Add(childOmniEventWait)
+	for time.Now().Before(deadline) {
+		if n := sess.interruptCalls(); n >= 1 && ttsCalls.Load() >= 1 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if n := sess.interruptCalls(); n < 1 {
+		t.Fatalf("Duck error produced %d Interrupt fallbacks, want >=1 (C-O5: the hosted audio is CUT when it cannot be muted)", n)
+	}
+	if ttsCalls.Load() < 1 {
+		t.Fatal("Duck error degraded to NO splice render; want the local-TTS splice (duck-is-the-mechanism floor, not a drop)")
+	}
+	ducks := sess.duckCalls()
+	if len(ducks) < 2 || ducks[0] != true || ducks[len(ducks)-1] != false {
+		t.Fatalf("duck verbs = %v, want mute-first + unduck-last (best-effort unduck after the failed mute)", ducks)
+	}
+	audio := f1ReadOut(t, h.out, 640, 5*time.Second)
+	if len(audio) < 640 {
+		t.Fatalf("duck-error degrade produced %d .out bytes, want splice audio", len(audio))
+	}
+}
+
+// (b) Duck ErrUnsupported (vendor without a duck) -> Interrupt + splice,
+// with NO warn-fatigue: the unduck attempt must not error-spam either.
+func TestOmniSpliceDuckUnsupportedInterruptSplice(t *testing.T) {
+	const ccid = "m27duckunsup"
+	sess := newM27VerbSession(omni.ErrUnsupported)
+	var ttsCalls atomic.Int64
+	h := newOmniHarnessOpt(t, ccid, map[string]string{
+		"omni_key":         "omni-secret",
+		"omni_vendor":      "m27vendor2",
+		"omni_inject_mode": "verbatim",
+	}, omniHarnessOpts{
+		omniFactory:  m27Factory("m27vendor2", sess),
+		tts:          func(cfg ProviderConfig, key string) (TTSProvider, error) { return f1CountingTTS{&ttsCalls}, nil },
+		identityRate: true,
+	})
+	waitFor(t, func() bool { return h.p.omniSelected() })
+	sendRaw(t, h.conn, `{"call_id":"`+ccid+`","event":"inject","text":"vendor has no duck","mode":"verbatim","turn_seq":1}`)
+	deadline := time.Now().Add(childOmniEventWait)
+	for time.Now().Before(deadline) {
+		if n := sess.interruptCalls(); n >= 1 && ttsCalls.Load() >= 1 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if n := sess.interruptCalls(); n < 1 {
+		t.Fatalf("ErrUnsupported duck produced %d Interrupts, want >=1 (the C-O5 contract line: cut instead of mute)", n)
+	}
+	if ttsCalls.Load() < 1 {
+		t.Fatal("ErrUnsupported duck dropped the splice; want the local-TTS render")
+	}
+	audio := f1ReadOut(t, h.out, 640, 5*time.Second)
+	if len(audio) < 640 {
+		t.Fatalf("ErrUnsupported-duck splice produced %d .out bytes, want audio", len(audio))
+	}
+}
+
+// (c) no TTS factory -> duck-only WARN + best-effort unduck; the leg
+// stays live (a subsequent paraphrase inject still reaches the adapter).
+func TestOmniSpliceNoTTSFactoryDuckOnly(t *testing.T) {
+	const ccid = "m27notts"
+	sess := newM27VerbSession(nil) // duck works
+	h := newOmniHarnessOpt(t, ccid, map[string]string{
+		"omni_key":         "omni-secret",
+		"omni_vendor":      "m27vendor3",
+		"omni_inject_mode": "verbatim",
+	}, omniHarnessOpts{
+		omniFactory: m27Factory("m27vendor3", sess),
+		// tts left nil -> the harness's stubTTS default. The no-factory
+		// arm needs a child with NO tts factory at all: swap it out via
+		// the zero-value posture — the harness always wires one, so pin
+		// the observable through a factory that FAILS construction
+		// instead (omniRenderVerbatim's !ok path is identical: render
+		// failure -> duck-only + unduck).
+		tts: func(cfg ProviderConfig, key string) (TTSProvider, error) {
+			return nil, errors.New("m27: no tts configured")
+		},
+	})
+	waitFor(t, func() bool { return h.p.omniSelected() })
+	sendRaw(t, h.conn, `{"call_id":"`+ccid+`","event":"inject","text":"nothing can render me","mode":"verbatim","turn_seq":1}`)
+	// Duck(true) + Duck(false) both land (mute + best-effort unduck); no
+	// .out audio (the render failed); the leg SURVIVES.
+	deadline := time.Now().Add(childOmniEventWait)
+	for time.Now().Before(deadline) {
+		d := sess.duckCalls()
+		if len(d) >= 2 && d[0] && !d[len(d)-1] {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	d := sess.duckCalls()
+	if len(d) < 2 || d[0] != true || d[len(d)-1] != false {
+		t.Fatalf("no-render splice duck verbs = %v, want mute + best-effort unduck (A9 duck-is-the-mechanism floor)", d)
+	}
+	// No phantom audio: nothing was written to .out within the window.
+	audio := f1ReadOut(t, h.out, 64, 300*time.Millisecond)
+	if len(audio) != 0 {
+		t.Fatalf("failed splice render wrote %d .out bytes; want none", len(audio))
+	}
+	// The leg survived: a follow-up inject still reaches the adapter.
+	sendRaw(t, h.conn, `{"call_id":"`+ccid+`","event":"inject","text":"still here","mode":"verbatim","turn_seq":2}`)
+	deadline = time.Now().Add(childOmniEventWait)
+	for time.Now().Before(deadline) {
+		if len(sess.duckCalls()) >= 4 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if n := len(sess.duckCalls()); n < 4 {
+		t.Fatalf("post-degrade inject produced %d duck calls total, want >=4 (the leg must stay live after a no-render splice)", n)
+	}
+}
+
+// (d) EventInterrupted mid-splice -> the splice stops, and NO played
+// edge lands (a barge-in-aborted splice never fakes end-of-turn).
+var slowM27Open chan struct{}
+
+func TestOmniSpliceBargeInMidSpliceNoPlayed(t *testing.T) {
+	const ccid = "m27midsplice"
+	sess := newM27VerbSession(nil)
+	// A slow-DRAIN TTS: Speak returns immediately; the splice's write
+	// loop paces the 64 KB buffer through the paced .out writer long
+	// enough to barge into. The .out socket is drained by a reader
+	// goroutine (the daemon side) so the writes never block on a full
+	// pipe.
+	slowM27Open = make(chan struct{})
+	t.Cleanup(func() {
+		select {
+		case <-slowM27Open:
+		default:
+			close(slowM27Open)
+		}
+	})
+	h := newOmniHarnessOpt(t, ccid, map[string]string{
+		"omni_key":         "omni-secret",
+		"omni_vendor":      "m27vendor4",
+		"omni_inject_mode": "verbatim",
+	}, omniHarnessOpts{
+		omniFactory: m27Factory("m27vendor4", sess),
+		tts: func(cfg ProviderConfig, key string) (TTSProvider, error) {
+			return slowM27TTS{open: slowM27Open}, nil
+		},
+		identityRate: true,
+	})
+	// No .out reader yet: the splice's direct socket writes block on the
+	// full unix buffer once the kernel backlog fills, parking the write
+	// loop INSIDE the splice with speaking=true — a stable mid-splice
+	// state to barge into (no polling race).
+	waitFor(t, func() bool { return h.p.omniSelected() })
+	sendRaw(t, h.conn, `{"call_id":"`+ccid+`","event":"inject","text":"a long verbatim line to barge into","mode":"verbatim","turn_seq":1}`)
+	// Wait until the splice is mid-write.
+	waitFor(t, func() bool {
+		p := h.p
+		p.playMu.Lock()
+		defer p.playMu.Unlock()
+		return p.speaking
+	})
+	// Hosted barge-in mid-splice.
+	h.p.omniDispatch(omni.Event{Kind: omni.EventInterrupted})
+	// Drain so the (now-dropped) write loop can unblock, observe
+	// dropQueued, and exit WITHOUT the played edge.
+	readerDone := make(chan struct{})
+	go func() {
+		defer close(readerDone)
+		buf := make([]byte, 65536)
+		for {
+			if _, err := h.out.Read(buf); err != nil {
+				return
+			}
+		}
+	}()
+	t.Cleanup(func() { _ = h.out.SetReadDeadline(time.Now()) })
+	close(slowM27Open)
+	deadline := time.Now().Add(childOmniEventWait)
+	for time.Now().Before(deadline) {
+		if n := playedM27Count(h); n == 0 && !spliceLiveM27(h.p) {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if n := playedM27Count(h); n != 0 {
+		t.Fatalf("barge-in mid-splice emitted %d played edges, want ZERO (aborted splice never fakes end-of-turn)", n)
+	}
+	// The barge-in latched: exactly one interrupt frame for the caller.
+	if f := waitM27InterruptFrame(t, h); f == nil {
+		t.Fatal("barge-in mid-splice produced no interrupt frame for the daemon")
+	}
+	// readerDone is NOT joined: the reader parks on h.out.Read until the
+	// harness cleanup closes the socket (the SetReadDeadline cleanup
+	// above unblocks it first); joining here would deadlock the test
+	// after the assertions have already landed.
+}
+
+// slowM27TTS yields a long deterministic buffer (the mid-splice window);
+// the drain pace comes from the paced .out writer, not from Speak.
+type slowM27TTS struct{ open chan struct{} }
+
+func (s slowM27TTS) Speak(ctx context.Context, text string) (io.ReadCloser, error) {
+	select {
+	case <-s.open:
+		// Already barged before render: still yield the buffer; the
+		// write loop will drop it.
+	default:
+	}
+	pcm := make([]byte, 256*1024)
+	for i := range pcm {
+		pcm[i] = byte(i % 251)
+	}
+	return io.NopCloser(bytes.NewReader(pcm)), nil
+}
+
+func spliceLiveM27(p *pipeline) bool {
+	p.playMu.Lock()
+	defer p.playMu.Unlock()
+	return p.speaking
+}
+
+func playedM27Count(h *childOmniHarness) int {
+	h.d.mu.Lock()
+	defer h.d.mu.Unlock()
+	n := 0
+	for _, f := range h.d.queueSnapshotLocked() {
+		if f.Event == voiceframe.EventPlayed {
+			n++
+		}
+	}
+	return n
+}
+
+func waitM27InterruptFrame(t *testing.T, h *childOmniHarness) *voiceframe.Frame {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		h.d.mu.Lock()
+		for _, f := range h.d.queueSnapshotLocked() {
+			if f.Event == voiceframe.EventInterrupt {
+				h.d.mu.Unlock()
+				cp := f
+				return &cp
+			}
+		}
+		h.d.mu.Unlock()
+		time.Sleep(10 * time.Millisecond)
+	}
+	return nil
+}
+
+// (e) EventTurnFinal with EMPTY text -> the WARN arm, zero prompt frames.
+func TestOmniTurnFinalEmptyNoPrompt(t *testing.T) {
+	const ccid = "m27emptyfinal"
+	fake := newFakeChildLive(t, fakeChildLiveScenarioSetupOK)
+	h := newOmniHarnessRaw(t, ccid, fake.baseURL(), 40)
+	p := h.p
+	p.omniDispatch(omni.Event{Kind: omni.EventTurnFinal, Text: "   "})
+	// No prompt frame may land (bounded absence window).
+	deadline := time.Now().Add(400 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		h.d.mu.Lock()
+		n := 0
+		for _, f := range h.d.queueSnapshotLocked() {
+			if f.Event == voiceframe.EventPrompt {
+				n++
+			}
+		}
+		h.d.mu.Unlock()
+		if n > 0 {
+			t.Fatalf("empty turn_end produced %d prompt frames, want ZERO (the C5 silence rule)", n)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// (f) out-of-enum inject mode -> splice-degrade per M2 (a director reply
+// is never dropped for a mode string the child does not know).
+func TestOmniInjectUnknownModeSplices(t *testing.T) {
+	const ccid = "m27unknownmode"
+	sess := newM27VerbSession(nil)
+	var ttsCalls atomic.Int64
+	h := newOmniHarnessOpt(t, ccid, map[string]string{
+		"omni_key":         "omni-secret",
+		"omni_vendor":      "m27vendor5",
+		"omni_inject_mode": "paraphrase",
+	}, omniHarnessOpts{
+		omniFactory:  m27Factory("m27vendor5", sess),
+		tts:          func(cfg ProviderConfig, key string) (TTSProvider, error) { return f1CountingTTS{&ttsCalls}, nil },
+		identityRate: true,
+	})
+	waitFor(t, func() bool { return h.p.omniSelected() })
+	sendRaw(t, h.conn, `{"call_id":"`+ccid+`","event":"inject","text":"shout mode is not a mode","mode":"shout","turn_seq":1}`)
+	deadline := time.Now().Add(childOmniEventWait)
+	for time.Now().Before(deadline) {
+		if ttsCalls.Load() >= 1 && len(sess.duckCalls()) >= 1 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if ttsCalls.Load() < 1 {
+		t.Fatal("unknown-mode inject never spliced (the reply was dropped — M2 regression)")
+	}
+	if n := sess.injectCalls(); n != 0 {
+		t.Fatalf("unknown-mode inject reached InjectText %d time(s); the unknown mode must degrade to the SPLICE, not the paraphrase lane", n)
+	}
+	audio := f1ReadOut(t, h.out, 640, 5*time.Second)
+	if len(audio) < 640 {
+		t.Fatalf("unknown-mode splice produced %d .out bytes, want audio", len(audio))
+	}
+}
+
+// (g) startOmniLeg adapter miss (a vendor the factory + registry do not
+// know) -> degradeToCascade: the WARN telemetry names the cause and the
+// call SURVIVES audibly (mirrors the H1 latch row's survival pins with
+// the adapter-miss trigger, not the vendor-miss one — the registry
+// lookup is the OTHER half of omniAdapterFor).
+func TestOmniStartAdapterMissCascadeSurvival(t *testing.T) {
+	const ccid = "m27adaptermiss"
+	h := newOmniHarness(t, ccid, map[string]string{
+		"omni_key":    "omni-secret",
+		"omni_vendor": "ghostvendor", // resolves nowhere in factory or registry
+		"omni_model":  fakeChildLiveModelID,
+		"omni_voice":  fakeChildLiveVoice,
+	})
+	// Selectors cleared (the degrade latch), cascade re-armed.
+	waitFor(t, func() bool { return !h.p.omniSelected() })
+	waitFor(t, func() bool { return h.stt.streamCalls() == 1 })
+	writeMicChunk(t, h.micIn, 2)
+	waitFor(t, func() bool { return h.stt.sttBytesAtLeast(640) })
+	sendRaw(t, h.conn, `{"call_id":"`+ccid+`","event":"inject","text":"still directing after the miss","turn_seq":1}`)
+	audio := f1ReadOut(t, h.out, 640, 5*time.Second)
+	if len(audio) < 640 {
+		t.Fatalf("adapter-miss degrade produced %d .out bytes, want say-path audio", len(audio))
 	}
 }

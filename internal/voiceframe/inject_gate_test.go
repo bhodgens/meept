@@ -1,14 +1,11 @@
-//go:build omni_director_pending
-
 package voiceframe
 
 // Gate tests for the omni inject/said/tool frame kinds (plan
 // 20261128-voice-omni-leg, master.md C-O3 as amended by A8; gate owner
-// 04-director-lane/00T). TESTS ONLY, RED against the not-yet-implemented
-// symbols: the EventInject/EventSaid/EventToolCall/EventToolResponse
-// consts and the Frame.Mode/TurnSeq/Final fields. The implementation
-// leaves (04/01, 04/03) lift the build tag; do NOT edit these pins to
-// make an implementation pass — the implementation must match the gate.
+// 04-director-lane/00T). UNTAGGED since the omni wave-2 lift (audit
+// H26): the omni_director_pending tag ran in no make/CI target. All
+// pins verified GREEN against the landed Frame fields and event consts
+// at lift time — the implementation matched the gate.
 //
 // Wire contract (C-O3 + A8):
 //   {"call_id":"<ccid>","event":"inject","text":"<reply>","mode":"paraphrase","turn_seq":7}

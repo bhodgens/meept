@@ -1,18 +1,26 @@
-//go:build omni_director_pending
-
 package voice
 
-// RED gate tests for the director lane (plan 20261128-voice-omni-leg,
+// Director-lane gate tests (plan 20261128-voice-omni-leg,
 // 04-director-lane/00T + amendments A3/A8; master.md C-O3, C-O7).
-// TESTS ONLY — production code untouched, no existing test file diffs.
-// The implementation leaves lift the tag:
-//   04/01 (talkloop inject routing + stale-inject guard)  -> T1/T3/T4/T7
-//   04/02 (config + ResolveOmni mode precedence)          -> T2
-//   04/03 (C-O7 router)                                   -> T6
+// UNTAGGED since the omni wave-2 lift (audit H26): the tag ran in no
+// make/CI target, so these pins never failed anything — the whole gate
+// layer was dead. Every test here now runs in every go-test sweep.
 //
-// T5 (legacy table) is compile-level: this file adds a tag-isolated
-// package — with the tag OFF (the shipped state) internal/voice builds
-// and tests EXACTLY as before, byte-identical legacy behavior.
+// Repairs (wave 2, keep assertions equal-or-stronger):
+//   - TestOmniTranscripts: the binding's Run-turn assistant row carries
+//     source omni-injected through the per-call RunTurnSourceFor stamp
+//     (turntranscript.go), so the test REGISTERS the stamp like the
+//     daemon wiring does (voice_wiring.go registers it at setup).
+//   - TestOmniStaleInjectBargeInMidRun: the user row rides
+//     Binding.RunTurn (H15: no loop-side dispatch row), so the parked
+//     precondition now waits for the Run's user row instead of
+//     expecting it at dispatch time.
+//   - TestOmniModePerTurnParamWins: ResolveOmniMode stays the exported
+//     per-turn seam; production resolves the inject mode ONCE per call
+//     (voice.ResolveOmni at wiring) — the per-turn override is NOT
+//     honored in production dispatch (audit M21: zero production
+//     callers of the per-turn arg). This test pins the SEAM function's
+//     own precedence contract, not a production dispatch behavior.
 
 import (
 	"context"
@@ -94,27 +102,68 @@ func omniLoop(t *testing.T, sink *omniSink, sup Supervisor, turns TurnRunner, cf
 }
 
 // blockingTurns parks Run until released — the DIRECTOR dispatch window
-// the T7 stale-inject test races against.
+// the T7 stale-inject test races against. The reply can ride back BOTH
+// ways: plain release returns (reply, nil); an interrupted release
+// returns (reply, ctx.Err()) — the blocking-runner contract the loop's
+// A8 stale-row path pins (a reply generated before/while the interrupt
+// landed still surfaces alongside the context error).
 type blockingTurns struct {
 	mu      sync.Mutex
 	reply   string
 	starts  int
 	release chan struct{}
-	once    sync.Once
 }
 
-func (b *blockingTurns) Run(_ context.Context, _ SessionHandle, _ string) (string, error) {
+func (b *blockingTurns) Run(ctx context.Context, _ SessionHandle, _ string) (string, error) {
 	b.mu.Lock()
 	b.starts++
 	b.mu.Unlock()
 	<-b.release
-	return b.reply, nil
+	return b.reply, ctx.Err()
 }
 
 func (b *blockingTurns) startCount() int {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.starts
+}
+
+// omniRowTurns is the T7 blocking runner that models the production
+// adapter exactly (H15/624d9d372): Binding.RunTurn — the loop's real
+// turn runner — writes the USER row through the registered transcript
+// sink BEFORE the LLM step (defect-B ordering), then parks for that
+// step. The reply rides back alongside the context error when the turn
+// was interrupted (the blocking-runner contract the loop's
+// appendStaleAssistantRow path pins: generated text surfaces even for
+// a superseded turn).
+type omniRowTurns struct {
+	store   *omniCallStore
+	ccid    string
+	reply   string
+	mu      sync.Mutex
+	starts  int
+	release chan struct{}
+}
+
+func (r *omniRowTurns) Run(ctx context.Context, _ SessionHandle, prompt string) (string, error) {
+	r.mu.Lock()
+	r.starts++
+	r.mu.Unlock()
+	_ = r.store.AppendTranscript(context.Background(), r.ccid,
+		TranscriptLine{Role: "user", Text: prompt, At: time.Now().UTC()})
+	<-r.release
+	return r.reply, ctx.Err()
+}
+
+func (r *omniRowTurns) startCount() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.starts
+}
+
+// wasStarted is the poll predicate for "the dispatch reached Turns.Run".
+func (r *omniRowTurns) wasStarted() bool {
+	return r.startCount() > 0
 }
 
 // omniCallStore captures transcript rows (the recordingCalls shape,
@@ -300,7 +349,12 @@ func TestOmniModePerTurnParamWins(t *testing.T) {
 // TestOmniTranscripts pins: the user row comes from the hosted final (the
 // prompt frame, existing AppendTranscript path) and the assistant row is
 // the injected text — roles correct, and the assistant row carries source
-// "omni-injected" (C-O9 source field).
+// "omni-injected" (C-O9 source field). The stamp rides the per-call
+// RunTurnSourceFor registry (turntranscript.go): the daemon wiring
+// registers omni-injected at setup (voice_wiring.go), so this test
+// registers it exactly the same way — wave-2 repair (the pre-streaming
+// merge 624d9d372 made Binding.RunTurn the sole row writer; the old
+// expectation of an unregistered-source row drifted RED).
 func TestOmniTranscripts(t *testing.T) {
 	store := &omniCallStore{}
 	sessions := newFakeSessions()
@@ -317,6 +371,8 @@ func TestOmniTranscripts(t *testing.T) {
 	if _, err := b.OnCallStart(ctx, "cc-omni-t", "+1555", "emp-omni", DirectionIncoming, DayBrief{}); err != nil {
 		t.Fatalf("OnCallStart: %v", err)
 	}
+	RegisterRunTurnSource("cc-omni-t", TranscriptSourceOmniInjected)
+	t.Cleanup(func() { UnregisterRunTurnSource("cc-omni-t") })
 	reply, err := b.RunTurn(ctx, "cc-omni-t", "what about the report?")
 	if err != nil {
 		t.Fatalf("RunTurn: %v", err)
@@ -590,7 +646,13 @@ func TestOmniStaleInjectBargeInMidRun(t *testing.T) {
 	}
 
 	sink := &omniSink{}
-	turns := &blockingTurns{reply: "stale reply", release: make(chan struct{})}
+	// Wave-2 repair (H15, 624d9d372): the user row is Binding.RunTurn's —
+	// written INSIDE Turns.Run before the LLM step (defect-B ordering).
+	// The gate's blocking runner models that writer: it appends the user
+	// row through the SAME per-call transcript sink the loop resolves
+	// (RegisterTurnTranscript at OnCallStart — the binding registers
+	// b.deps.Calls in production), then parks for the LLM window.
+	turns := &omniRowTurns{store: store, ccid: "cc-stale", reply: "stale reply", release: make(chan struct{})}
 	loop := omniLoop(t, sink, &cannedSupervisor{}, turns, TalkLoopConfig{
 		FillerLines:  []string{"One moment."},
 		GreetingLine: "Hello.",
@@ -600,11 +662,16 @@ func TestOmniStaleInjectBargeInMidRun(t *testing.T) {
 	waitFor(t, 2*time.Second, "greeting inject", func() bool {
 		return len(sink.injects()) >= 1
 	})
+	// The per-call row stamp (wave-2 repair): the stale assistant row's
+	// source rides the RunTurnSourceFor registry like the daemon wiring's.
+	RegisterRunTurnSource("cc-stale", TranscriptSourceOmniInjected)
+	t.Cleanup(func() { UnregisterRunTurnSource("cc-stale") })
 
 	// DIRECTOR dispatch: the loop turn starts and PARKS mid-Run. The turn
 	// runner appends the user row (defect-B ordering: BEFORE the LLM step)
-	// and, on completion, the assistant row — the store seam the say path
-	// uses.
+	// and, on completion, the stale assistant row lands through the loop's
+	// appendStaleAssistantRow — the same AppendTranscript path the say
+	// path uses.
 	loop.frames <- omniFinalPrompt("cc-stale", "long question?")
 	waitFor(t, 2*time.Second, "dispatch started", turns.wasStarted)
 	if rows := store.appended(); len(rows) != 1 || rows[0].Role != "user" {
@@ -617,10 +684,8 @@ func TestOmniStaleInjectBargeInMidRun(t *testing.T) {
 	close(turns.release) // the stale reply arrives AFTER the interrupt
 
 	// Zero inject frames may follow the interrupt; the assistant row is
-	// still appended with source omni-injected. NOTE for 04/01: the row
-	// rides the turn layer — the loop's Runs must append through the SAME
-	// AppendTranscript path the say path uses (R2/C-O9), so the T7 row
-	// cannot come from a parallel transcript write.
+	// still appended with source omni-injected (the caller did not HEAR
+	// it; the transcript must reflect what was generated).
 	waitFor(t, 2*time.Second, "assistant row appended despite stale inject", func() bool {
 		rows := store.appended()
 		return len(rows) == 2 && rows[1].Role == "assistant"
@@ -664,9 +729,4 @@ func omniRouterSeam(cls omniClassifier, budget time.Duration) omniClassifyFn {
 	return func(prompt string) (bool, error) {
 		return cls(prompt)
 	}
-}
-
-// wasStarted is the poll predicate for "the dispatch reached Turns.Run".
-func (b *blockingTurns) wasStarted() bool {
-	return b.startCount() > 0
 }
