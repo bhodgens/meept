@@ -6691,6 +6691,13 @@ type VoiceConfig struct {
 	// OmniVoice is the preset or clone voice id for the hosted session
 	// (clone per the Q-O1 gate).
 	OmniVoice string `json:"omni_voice" toml:"omni_voice"`
+	// OmniSystemInstruction is the hosted session's system instruction
+	// (C-O2 wire field omni_system_instruction; "" = the adapter's
+	// vendor default). Resolution mirrors the omni_voice chain
+	// (employee_leg row > global; voice.ResolveOmni). Free-form text —
+	// config material, never secret material; it rides the C1 keys
+	// line ONLY on admitted legs, like the rest of the omni selectors.
+	OmniSystemInstruction string `json:"omni_system_instruction" toml:"omni_system_instruction"`
 	// OmniRouter is the C-O7 router policy (A3): "native" (hosted model
 	// keeps the floor; no loop run) | "director" (every turn runs the
 	// employee loop — pre-amendment behavior) | "auto" (classifier
@@ -7490,6 +7497,10 @@ type EmployeeLegConfig struct {
 	OmniProvider string `json:"omni_provider" toml:"omni_provider"`
 	OmniModel    string `json:"omni_model"    toml:"omni_model"`
 	OmniVoice    string `json:"omni_voice"    toml:"omni_voice"`
+	// OmniSystemInstruction: per-row hosted system-instruction override
+	// (row non-empty > global voice.omni_system_instruction; the
+	// omni_voice chain, resolved by voice.ResolveOmni).
+	OmniSystemInstruction string `json:"omni_system_instruction" toml:"omni_system_instruction"`
 	// OmniRouter: per-row C-O7 router policy ("" inherits the global;
 	// a set value must be one of native|director|auto — validated at
 	// the load boundary).
@@ -7497,9 +7508,11 @@ type EmployeeLegConfig struct {
 	// OmniRouterTimeoutMs: per-row classifier budget (tri-state: nil
 	// inherits the global; an explicit 0 is a real value).
 	OmniRouterTimeoutMs *int `json:"omni_router_timeout_ms" toml:"omni_router_timeout_ms"`
-	// VoiceAudioRetention: this employee's C-O10 retention override
-	// (AGENT.md frontmatter voice_audio_retention, mirrored in the
-	// employee_leg row): "" (inherit voice.hosted.record_audio) | "on"
+	// VoiceAudioRetention: this employee's C-O10 retention override —
+	// the REAL per-employee override lane (the planned AGENT.md
+	// frontmatter lane was never implemented: the agent frontmatter
+	// parser has no voice_audio_retention key, filed-deferred): ""
+	// (inherit voice.hosted.record_audio) | "on"
 	// (retain this employee's hosted audio) | "off" (suppress it).
 	// Non-empty values must be on|off — validated at the load boundary
 	// (ValidateVoiceOmni); resolved by voice.ResolveAudioRetention

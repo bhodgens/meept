@@ -36,13 +36,29 @@ const (
 // InjectMode carries the effective wire mode for every inject frame the
 // call's loop emits.
 type OmniProfile struct {
+	// Provider / Model resolve through the SAME row-first chain as the
+	// OmniModelRef lane (employee_leg row > global) so no reader ever
+	// gets global-over-row from these fields. NOTE: they carry the
+	// raw [voice] selector names as configured — the omni keys lane
+	// resolves the actual models.json5 row through
+	// OmniModelRef/llm.ResolveModelRef, and stamps the child's adapter
+	// vendor via daemon.omniAdapterVendor (H19), NOT through these
+	// fields.
 	Provider   string
 	Model      string
 	InjectMode string
 	Voice      string
-	Router     string
-	// RouterTimeoutMs is the C-O7 classifier budget (0 = unset; the
-	// daemon's router seam applies its own default).
+	// SystemInstruction is the hosted session's system instruction
+	// (row > global, the omni_voice chain; "" = the adapter default).
+	SystemInstruction string
+	Router            string
+	// RouterTimeoutMs is the C-O7 classifier budget. Tri-state truth:
+	// the load boundary (NormalizeVoiceOmniDefaults) clamps the GLOBAL
+	// non-positive value to DefaultOmniRouterTimeoutMs, but a row
+	// pointer is kept as-is (explicit 0/NEGATIVE clamped to 0 at load),
+	// and the talk loop treats ANY <= 0 resolved budget as the 400 ms
+	// omniRouterTimeoutDefault (talkloop.go:1012-1014). So a row 0 and
+	// a row negative both mean "default 400" at the consumer.
 	RouterTimeoutMs int
 }
 
@@ -59,8 +75,12 @@ func omniString(row, global, def string) string {
 }
 
 // omniInt resolves one omni int selector: a non-nil row pointer wins
-// (explicit 0 is a real value, the tri-state pickInt semantics), else
-// the global, else the default.
+// (the tri-state pickInt semantics), else the global, else the default.
+// Router-timeout tri-state TRUTH (L23): for omni_router_timeout_ms a
+// row 0 is NOT "budget zero" — the load boundary clamps row negatives
+// to 0 (NormalizeVoiceOmniDefaults) and the consumer treats ANY <= 0
+// resolved budget as the 400 ms default (talkloop.go:1012-1014), so
+// row 0 and row negative both mean "default", never a zero budget.
 func omniInt(row *int, global, def int) int {
 	if row != nil {
 		return *row
@@ -80,25 +100,34 @@ func omniInt(row *int, global, def int) int {
 // resolves it once per call at the wiring sites.
 func ResolveOmni(cfg config.VoiceConfig, employeeID string) OmniProfile {
 	entry := omniEntry(cfg, employeeID)
-	var rowInject, rowRouter, rowVoice string
+	var rowInject, rowRouter, rowVoice, rowSysInstr, rowProvider, rowModel string
 	var rowTimeout *int
 	if entry != nil {
 		rowInject = entry.OmniInjectMode
 		rowRouter = entry.OmniRouter
 		rowVoice = entry.OmniVoice
+		rowSysInstr = entry.OmniSystemInstruction
+		rowProvider = entry.OmniProvider
+		rowModel = entry.OmniModel
 		rowTimeout = entry.OmniRouterTimeoutMs
 	}
 	p := OmniProfile{
-		Provider:   cfg.OmniProvider,
-		Model:      cfg.OmniModel,
+		// Row > global for the provider/model selectors too (L23): the
+		// SAME chain OmniModelRef runs — reading cfg.OmniProvider/
+		// OmniModel only let a future reader resolve global-over-row.
+		// These fields carry the configured selector names; the keys
+		// lane resolves the registry row through OmniModelRef.
+		Provider:   omniString(rowProvider, cfg.OmniProvider, ""),
+		Model:      omniString(rowModel, cfg.OmniModel, ""),
 		InjectMode: omniString(rowInject, cfg.OmniInjectMode, OmniInjectParaphrase),
-		// Row > global per schema.go:7488 (the tts_voice chain); reading
+		// Row > global per schema.go (the tts_voice chain); reading
 		// cfg.OmniVoice only (the pre-fix shape) silently dropped the
 		// per-employee clone id and every row-configured leg spoke the
 		// adapter's vendor default (bughunt 2026-12-11, call-out).
-		Voice:           omniString(rowVoice, cfg.OmniVoice, ""),
-		Router:          omniString(rowRouter, cfg.OmniRouter, OmniRouterAuto),
-		RouterTimeoutMs: omniInt(rowTimeout, cfg.OmniRouterTimeoutMs, config.DefaultOmniRouterTimeoutMs),
+		Voice:             omniString(rowVoice, cfg.OmniVoice, ""),
+		SystemInstruction: omniString(rowSysInstr, cfg.OmniSystemInstruction, ""),
+		Router:            omniString(rowRouter, cfg.OmniRouter, OmniRouterAuto),
+		RouterTimeoutMs:   omniInt(rowTimeout, cfg.OmniRouterTimeoutMs, config.DefaultOmniRouterTimeoutMs),
 	}
 	return p
 }
@@ -142,15 +171,19 @@ func OmniModelRef(cfg config.VoiceConfig, employeeID string) string {
 
 // ResolveAudioRetention resolves ONE call's C-O10 raw-audio retention
 // (plan 20261128-voice-omni-leg A6) in the ResolveProfile
-// row-precedence shape (profile.go:90): the agentFrontmatter override
-// (AGENT.md voice_audio_retention, "" = inherit) > the employee_leg row
-// (voice_audio_retention, "" = inherit) > the leg's global block. Leg
+// row-precedence shape (profile.go:90): the employee_leg row
+// (voice_audio_retention, "" = inherit) > the leg's global block. The
+// AGENT.md frontmatter lane was NEVER IMPLEMENTED (the agent frontmatter
+// parser has no voice_audio_retention key — filed-deferred
+// 2026-12-11): the agentFrontmatter parameter is the reserved hook for
+// it and every production caller passes ""; the employee_leg row is the
+// REAL per-employee override. Leg
 // selection: leg == LegLocal reads voice.local.record_audio (DEFAULT
 // TRUE, preserving commit 85bf112bb); every hosted leg (phone/signal/
 // omni/link) reads voice.hosted.record_audio (DEFAULT FALSE). The
 // resolved boolean gates AUDIO FILES ONLY — text transcripts (C-O9)
-// stay unconditional. "on"/"off" overrides win at both override
-// layers; an unknown frontmatter value is a load-time validation error
+// stay unconditional. "on"/"off" overrides win at the row layer; an
+// unknown row value is a load-time validation error
 // (config.ValidateVoiceOmni), so here it inherits (fail-soft to the
 // block default, never a panic on a hand-built config). Pure config
 // read: the daemon resolves once per call at the keys/recorder sites.
