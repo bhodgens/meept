@@ -44,14 +44,19 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/caimlas/meept/internal/voice/omni"
 	"github.com/caimlas/meept/internal/voiceframe"
 )
 
@@ -128,6 +133,9 @@ type childOmniHarness struct {
 	child *Child
 	// conn is the daemon side of the TEXT socket (frame/raw lane).
 	conn interface{ Write([]byte) (int, error) }
+	// out is the daemon side of the C2 `.out` audio socket (the bytes
+	// the child writes: hosted output, splice PCM, cascade say PCM).
+	out net.Conn
 	// micIn is the daemon side of the C2 `.in` audio pair: mic PCM rides
 	// HERE (raw bytes), never on the text socket.
 	micIn    interface{ Write([]byte) (int, error) }
@@ -136,9 +144,26 @@ type childOmniHarness struct {
 	sessions *childOmniSessionLog
 }
 
+// omniHarnessOpts are the bughunt 2026-12-11 F1 gate knobs: a custom
+// omni adapter factory (the qwen-style ErrUnsupported injection fake),
+// a custom TTS factory (the splice/say render counter), and whether to
+// mount the identity resampler so the 24k->16k rate hop passes through
+// (without it the splice degrades to a duck-only drop).
+type omniHarnessOpts struct {
+	omniFactory  omniSessionFactory
+	tts          TTSFactory
+	identityRate bool
+}
+
 // newOmniHarness builds the fixture: fake daemon, live child, pipeline
 // registered via setup, keys line sent with the given selectors.
 func newOmniHarness(t *testing.T, ccid string, omniSel map[string]string) *childOmniHarness {
+	t.Helper()
+	return newOmniHarnessOpt(t, ccid, omniSel, omniHarnessOpts{})
+}
+
+// newOmniHarnessOpt is the opts-carrying variant (F1 gate rows).
+func newOmniHarnessOpt(t *testing.T, ccid string, omniSel map[string]string, opts omniHarnessOpts) *childOmniHarness {
 	t.Helper()
 	log := childOmniEnsureAdapter(t)
 	dir := shortTempDir(t)
@@ -146,10 +171,22 @@ func newOmniHarness(t *testing.T, ccid string, omniSel map[string]string) *child
 	d.listenPair(ccid)
 	child := newTestChild(t, d, "tok-omni")
 	stt := newRecordingSTT()
+	tts := opts.tts
+	if tts == nil {
+		tts = func(cfg ProviderConfig, key string) (TTSProvider, error) { return stubTTS{}, nil }
+	}
 	child.SetProviderFactories(
 		func(cfg ProviderConfig, key string) (STTProvider, error) { return stt, nil },
-		func(cfg ProviderConfig, key string) (TTSProvider, error) { return stubTTS{}, nil },
+		tts,
 	)
+	if opts.omniFactory != nil {
+		child.SetOmniSessionFactory(opts.omniFactory)
+	}
+	if opts.identityRate {
+		child.SetResampler(func(src io.Reader, inRate, outRate int) (io.ReadCloser, error) {
+			return io.NopCloser(src), nil
+		})
+	}
 	runDone := make(chan error, 1)
 	go func() { runDone <- child.Run(context.Background()) }()
 	childConn := d.serveText()
@@ -185,7 +222,7 @@ func newOmniHarness(t *testing.T, ccid string, omniSel map[string]string) *child
 	if !ok {
 		t.Fatalf("pipeline %s missing after setup+keys", ccid)
 	}
-	return &childOmniHarness{d: d, child: child, conn: childConn, micIn: in, p: p, stt: stt, sessions: log}
+	return &childOmniHarness{d: d, child: child, conn: childConn, out: out, micIn: in, p: p, stt: stt, sessions: log}
 }
 
 // ---------------------------------------------------------------------------
@@ -984,5 +1021,380 @@ func TestOmniRetention(t *testing.T) {
 	}
 	if len(playRaw)%2 != 0 {
 		t.Fatalf("playback tee size %d not even (not s16le frames)", len(playRaw))
+	}
+}
+
+// ---------------------------------------------------------------------------
+// bughunt 2026-12-11 F1 — cluster pins (H1 / M2 / M25 / L6).
+//
+// (a) H1 fallback latch: a keys frame whose omni vendor cannot resolve
+//     must end on a FULLY live cascade leg — mic chunks reach the STT
+//     factory input (the pump no longer starves pcmCh) and an inject
+//     frame produces say-path audio on .out (the call can hear AND
+//     speak after the fallback).
+// (b) M2 inject degrade: a qwen-style adapter whose paraphrase InjectText
+//     returns ErrUnsupported must fall through to the verbatim splice
+//     (duck + local-TTS render observed), never WARN-drop into silence.
+// (c) M25 leg death: a terminal EventClosed mid-call must write exactly
+//     one additive {"event":"omni_leg_closed"} frame to the text socket
+//     AND re-arm the cascade leg (STT dialed, mic flowing, inject speaks).
+// (d) L6 inject precedence/staleness: the frame's Mode beats the keys-
+//     captured mode; stamped TurnSeq values <= the last applied one are
+//     dropped; TurnSeq 0 always applies; empty frame.Mode falls back to
+//     the keys mode.
+// ---------------------------------------------------------------------------
+
+// f1HostedSession is a controllable omni.Session double: no wire, verbs
+// recorded, and a kill() that pushes a TERMINAL EventClosed onto the
+// stable event channel (the M25 mid-call hosted death).
+type f1HostedSession struct {
+	events  chan omni.Event
+	killCh  chan struct{}
+	mu      sync.Mutex
+	injects []string // InjectText calls, in order (text)
+	ducks   []bool   // Duck calls, in order
+}
+
+func newF1HostedSession() *f1HostedSession {
+	s := &f1HostedSession{
+		events: make(chan omni.Event, 64),
+		killCh: make(chan struct{}),
+	}
+	go func() {
+		<-s.killCh
+		select {
+		case s.events <- omni.Event{Kind: omni.EventClosed, Err: errors.New("f1: hosted session died mid-call")}:
+		default:
+		}
+	}()
+	return s
+}
+
+func (s *f1HostedSession) Connect(ctx context.Context, cfg omni.SessionConfig) error { return nil }
+func (s *f1HostedSession) SendAudio(pcm16le []byte) error                            { return nil }
+func (s *f1HostedSession) AppendTurn(role, text string, interrupt bool) error        { return nil }
+func (s *f1HostedSession) Interrupt() error                                          { return nil }
+func (s *f1HostedSession) SetVADMode(m omni.VADMode) error                           { return omni.ErrUnsupported }
+func (s *f1HostedSession) NegotiatedOutputRate() int                                 { return 24000 }
+func (s *f1HostedSession) Events() <-chan omni.Event                                 { return s.events }
+
+func (s *f1HostedSession) Close() error { return nil }
+
+func (s *f1HostedSession) InjectText(text string, mode omni.InjectMode) error {
+	s.mu.Lock()
+	s.injects = append(s.injects, text)
+	s.mu.Unlock()
+	if mode == omni.InjectParaphrase {
+		// qwen.go:513-516 shape: paraphrase is NOT supported, wrapped.
+		return fmt.Errorf("f1: paraphrase inject: %w", omni.ErrUnsupported)
+	}
+	return s.Duck(true)
+}
+
+func (s *f1HostedSession) Duck(muted bool) error {
+	s.mu.Lock()
+	s.ducks = append(s.ducks, muted)
+	s.mu.Unlock()
+	return nil
+}
+
+// kill pushes the terminal EventClosed exactly once (M25 mid-call death).
+func (s *f1HostedSession) kill() { close(s.killCh) }
+
+func (s *f1HostedSession) duckCalls() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.ducks)
+}
+
+func (s *f1HostedSession) injectCalls() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.injects)
+}
+
+// f1HostedAdapter constructs f1HostedSessions under a test vendor name.
+type f1HostedAdapter struct {
+	name     string
+	mu       sync.Mutex
+	sessions []*f1HostedSession
+}
+
+func (a *f1HostedAdapter) Name() string { return a.name }
+
+func (a *f1HostedAdapter) NewSession() (omni.Session, error) {
+	s := newF1HostedSession()
+	a.mu.Lock()
+	a.sessions = append(a.sessions, s)
+	a.mu.Unlock()
+	return s, nil
+}
+
+func (a *f1HostedAdapter) latest() *f1HostedSession {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if len(a.sessions) == 0 {
+		return nil
+	}
+	return a.sessions[len(a.sessions)-1]
+}
+
+func f1Factory(a *f1HostedAdapter) omniSessionFactory {
+	return func(vendor string) (omni.Adapter, bool) {
+		if vendor != a.name {
+			return nil, false
+		}
+		return a, true
+	}
+}
+
+// f1CountingTTS wraps stubTTS and counts Speak calls (the splice/say
+// render observable).
+type f1CountingTTS struct{ calls *atomic.Int64 }
+
+func (t f1CountingTTS) Speak(ctx context.Context, text string) (io.ReadCloser, error) {
+	t.calls.Add(1)
+	return stubTTS{}.Speak(ctx, text)
+}
+
+// f1ReadOut reads up to n bytes from the .out socket with a deadline
+// (no sleeps-as-sync: the socket read itself blocks, bounded).
+func f1ReadOut(t *testing.T, out net.Conn, n int, within time.Duration) []byte {
+	t.Helper()
+	deadline := time.Now().Add(within)
+	if derr := out.SetReadDeadline(deadline); derr != nil {
+		t.Fatalf("set .out read deadline: %v", derr)
+	}
+	buf := make([]byte, n)
+	got := make([]byte, 0, n)
+	for len(got) < n && time.Now().Before(deadline) {
+		cn, rerr := out.Read(buf[len(got):])
+		if cn > 0 {
+			got = append(got, buf[:cn]...)
+		}
+		if rerr != nil {
+			break
+		}
+	}
+	if derr := out.SetReadDeadline(time.Time{}); derr != nil {
+		t.Fatalf("clear .out read deadline: %v", derr)
+	}
+	return got
+}
+
+// f1DuckCount counts Duck() calls recorded on the gemini-shaped fake
+// (same-package access to the fixture's verb log; the fixture itself is
+// byte-frozen, so the extra probe lives in the gate file).
+func f1DuckCount(v *fakeChildLiveVerbs) int {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return len(v.ducked)
+}
+
+// (a) H1 — the fallback latch.
+func TestOmniFallbackLatchCascadeLive(t *testing.T) {
+	const ccid = "f1fallbacklatch"
+	h := newOmniHarness(t, ccid, map[string]string{
+		"omni_key":    "omni-secret",
+		"omni_vendor": "nosuchvendor", // factory nil + registry miss -> omniStart fails
+		"omni_model":  fakeChildLiveModelID,
+		"omni_voice":  fakeChildLiveVoice,
+	})
+	// The RED at HEAD: the failure fallback never cleared omniVendor, so
+	// omniSelected() stayed true — the mic pump starved pcmCh (deaf) and
+	// every inject was WARN-dropped (mute).
+	if h.p.omniSelected() {
+		t.Fatalf("omni fallback kept the vendor selector latched: the cascade leg is deaf+mute (H1)")
+	}
+	// The cascade providers + transcripts re-armed by the degrade path.
+	waitFor(t, func() bool { return h.stt.streamCalls() == 1 })
+	// Mic chunks reach the STT factory input (the pump feeds pcmCh again).
+	writeMicChunk(t, h.micIn, 2)
+	waitFor(t, func() bool { return h.stt.sttBytesAtLeast(640) })
+	// The fallback call can SPEAK: an inject frame rides the say lane ->
+	// local-TTS audio on the .out socket.
+	sendRaw(t, h.conn, `{"call_id":"`+ccid+`","event":"inject","text":"director line after the latch fix","turn_seq":3}`)
+	audio := f1ReadOut(t, h.out, 640, 5*time.Second)
+	if len(audio) < 640 {
+		t.Fatalf("inject on the cascade-degraded leg produced %d .out bytes, want say-path audio (H1)", len(audio))
+	}
+}
+
+// (b) M2 — qwen-style ErrUnsupported paraphrase degrades to the splice.
+func TestOmniInjectUnsupportedSpliceDegrade(t *testing.T) {
+	const ccid = "f1qweninject"
+	adapter := &f1HostedAdapter{name: "qwenish"}
+	var ttsCalls atomic.Int64
+	h := newOmniHarnessOpt(t, ccid, map[string]string{
+		"omni_key":         "omni-secret",
+		"omni_vendor":      "qwenish",
+		"omni_inject_mode": "paraphrase",
+	}, omniHarnessOpts{
+		omniFactory:  f1Factory(adapter),
+		tts:          func(cfg ProviderConfig, key string) (TTSProvider, error) { return f1CountingTTS{&ttsCalls}, nil },
+		identityRate: true,
+	})
+	waitFor(t, func() bool { return adapter.latest() != nil })
+	sess := adapter.latest()
+	sendRaw(t, h.conn, `{"call_id":"`+ccid+`","event":"inject","text":"the director reply anyway","mode":"paraphrase","turn_seq":1}`)
+	// RED at HEAD: InjectText ErrUnsupported was WARN-dropped — the
+	// director reply never reached audio. Post-fix: one paraphrase
+	// attempt, then the verbatim splice (duck observed, TTS rendered,
+	// PCM on .out).
+	waitFor(t, func() bool { return sess.duckCalls() >= 1 && ttsCalls.Load() >= 1 })
+	if n := sess.injectCalls(); n != 1 {
+		t.Fatalf("InjectText calls = %d, want 1 (the unsupported attempt only; the degrade rides the splice)", n)
+	}
+	audio := f1ReadOut(t, h.out, 640, 5*time.Second)
+	if len(audio) < 640 {
+		t.Fatalf("ErrUnsupported degrade produced %d .out bytes, want splice audio (M2)", len(audio))
+	}
+}
+
+// (c) M25 — terminal EventClosed mid-call: leg_closed frame + cascade re-arm.
+func TestOmniLegClosedFrameCascadeRearm(t *testing.T) {
+	const ccid = "f1legclosed"
+	adapter := &f1HostedAdapter{name: "f1hosted"}
+	var ttsCalls atomic.Int64
+	h := newOmniHarnessOpt(t, ccid, map[string]string{
+		"omni_key":    "omni-secret",
+		"omni_vendor": "f1hosted",
+	}, omniHarnessOpts{
+		omniFactory: f1Factory(adapter),
+		tts:         func(cfg ProviderConfig, key string) (TTSProvider, error) { return f1CountingTTS{&ttsCalls}, nil },
+	})
+	waitFor(t, func() bool { return adapter.latest() != nil })
+	if !h.p.omniSelected() {
+		t.Fatalf("live hosted leg reports omniSelected false before the kill")
+	}
+	// The hosted leg is up: NO cascade STT dialed yet.
+	if n := h.stt.streamCalls(); n != 0 {
+		t.Fatalf("hosted leg dialed the cascade STT %d time(s)", n)
+	}
+	// Mid-call hosted death.
+	adapter.latest().kill()
+	// Exactly one additive omni_leg_closed frame, byte-exact shape.
+	deadline := time.Now().Add(childOmniEventWait)
+	var closedRaw string
+	for time.Now().Before(deadline) && closedRaw == "" {
+		if line := h.d.waitRawLineTimeout(t, 200*time.Millisecond); line != "" &&
+			strings.Contains(line, `"event":"omni_leg_closed"`) {
+			closedRaw = line
+		}
+	}
+	if closedRaw == "" {
+		t.Fatalf("terminal EventClosed produced no omni_leg_closed frame (M25)")
+	}
+	want := `{"call_id":"` + ccid + `","event":"omni_leg_closed"}` + "\n"
+	if closedRaw != want {
+		t.Fatalf("omni_leg_closed wire bytes:\n got %s\nwant %s", closedRaw, want)
+	}
+	// The cascade leg is re-armed exactly like the H1 fallback path:
+	// selectors cleared, providers constructed, transcripts dialed.
+	waitFor(t, func() bool { return !h.p.omniSelected() })
+	waitFor(t, func() bool { return h.stt.streamCalls() == 1 })
+	writeMicChunk(t, h.micIn, 2)
+	waitFor(t, func() bool { return h.stt.sttBytesAtLeast(640) })
+	// And the call speaks: a post-death inject rides the say lane.
+	sendRaw(t, h.conn, `{"call_id":"`+ccid+`","event":"inject","text":"the call continues audibly","turn_seq":2}`)
+	audio := f1ReadOut(t, h.out, 640, 5*time.Second)
+	if len(audio) < 640 {
+		t.Fatalf("post-leg-death inject produced %d .out bytes, want say-path audio (M25)", len(audio))
+	}
+	// Exactly-once per call: no second frame after the queue drains.
+	for range 2 {
+		if line := h.d.waitRawLineTimeout(t, 150*time.Millisecond); line != "" &&
+			strings.Contains(line, `"event":"omni_leg_closed"`) {
+			t.Fatalf("second omni_leg_closed frame for one death: %s", line)
+		}
+	}
+}
+
+// (d) L6 — frame.Mode precedence + A8 stale-TurnSeq drop.
+func TestOmniInjectFrameModeAndTurnSeq(t *testing.T) {
+	const ccid = "f1injectprecedence"
+	fake := newFakeChildLive(t, fakeChildLiveScenarioSetupOK)
+	h := newOmniHarness(t, ccid, map[string]string{
+		"omni_key":         "omni-secret",
+		"omni_vendor":      "gemini",
+		"omni_model":       fakeChildLiveModelID,
+		"omni_base_url":    fake.baseURL(),
+		"omni_voice":       fakeChildLiveVoice,
+		"omni_inject_mode": "paraphrase", // keys mode
+	})
+	fc := fake.connAt(t, 1)
+	_ = fc.awaitSetup(t)
+	sess := func() *fakeChildLiveSession { return h.sessions.latest() }
+	waitFor(t, func() bool { return sess() != nil })
+
+	// Row 1: frame.Mode=verbatim BEATS keys mode=paraphrase -> the duck
+	// lane runs (verbs), NO clientContent turn reaches the fake Live.
+	sendRaw(t, h.conn, `{"call_id":"`+ccid+`","event":"inject","text":"frame mode wins","mode":"verbatim","turn_seq":5}`)
+	waitFor(t, func() bool {
+		s := sess()
+		if s == nil {
+			return false
+		}
+		return f1DuckCount(s.recorded()) >= 1
+	})
+	_, _, msgs := fc.snapshot()
+	for _, m := range msgs {
+		if _, isAppend := fakeChildLivePath(m, "clientContent", "turns", "0", "parts", "0", "text"); isAppend {
+			t.Fatalf("frame.Mode=verbatim still applied the keys paraphrase mode (clientContent sent): %v", m)
+		}
+	}
+	// Quiesce the row-1 splice (Duck(true) then Duck(false) both land
+	// once the splice ends) before snapshotting the duck count, so the
+	// stale-drop compare below cannot race the unduck.
+	waitFor(t, func() bool {
+		s := sess()
+		if s == nil {
+			return false
+		}
+		muted, seen := s.recorded().duckState()
+		return seen && !muted
+	})
+	duckAfter := f1DuckCount(sess().recorded())
+
+	// Row 2: a STALE stamped inject (turn_seq <= the last applied 5) is
+	// DROPPED: no new duck, no new clientContent.
+	sendRaw(t, h.conn, `{"call_id":"`+ccid+`","event":"inject","text":"stale directive","mode":"verbatim","turn_seq":5}`)
+	time.Sleep(300 * time.Millisecond) // generous settle bound, loopback is us
+	if n := f1DuckCount(sess().recorded()); n != duckAfter {
+		t.Fatalf("stale turn_seq=5 inject applied (duck calls %d -> %d): A8 stale-drop missing (L6)", duckAfter, n)
+	}
+	_, _, msgs = fc.snapshot()
+	for _, m := range msgs {
+		if txt, isAppend := fakeChildLivePath(m, "clientContent", "turns", "0", "parts", "0", "text"); isAppend && txt == "stale directive" {
+			t.Fatalf("stale turn_seq=5 inject reached the hosted turn: %v (L6)", m)
+		}
+	}
+
+	// Row 3: an UNSTAMPED (turn_seq absent = 0) inject ALWAYS applies.
+	sendRaw(t, h.conn, `{"call_id":"`+ccid+`","event":"inject","text":"unstamped applies","mode":"verbatim"}`)
+	waitFor(t, func() bool { return f1DuckCount(sess().recorded()) > duckAfter })
+	// Quiesce again before re-capturing so row 3's unduck cannot land
+	// between the capture and row 4's equality assert.
+	waitFor(t, func() bool {
+		s := sess()
+		if s == nil {
+			return false
+		}
+		muted, seen := s.recorded().duckState()
+		return seen && !muted
+	})
+	duckAfter = f1DuckCount(sess().recorded())
+
+	// Row 4: empty frame.Mode falls back to the keys mode (paraphrase)
+	// and a HIGHER stamp applies -> the clientContent turn reaches the
+	// fake Live.
+	sendRaw(t, h.conn, `{"call_id":"`+ccid+`","event":"inject","text":"keys mode still applies","turn_seq":9}`)
+	cc := fc.awaitClientContent(t)
+	text, _ := fakeChildLivePath(cc, "clientContent", "turns", "0", "parts", "0", "text")
+	if text != "keys mode still applies" {
+		t.Fatalf("keys-mode fallback inject clientContent text = %v", text)
+	}
+	if n := f1DuckCount(sess().recorded()); n != duckAfter {
+		t.Fatalf("keys-mode paraphrase inject also ducked (%d calls)", n)
 	}
 }

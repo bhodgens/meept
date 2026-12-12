@@ -525,6 +525,22 @@ func (c *Child) emitEchoDropped(ctx context.Context, ccid, text string) error {
 	})
 }
 
+// emitOmniLegClosed reports the M25 mid-call hosted-leg death to the
+// daemon: the omni session hit its terminal EventClosed and the child
+// has re-armed the cascade leg, so the call continues audibly. Wire
+// shape is exactly {"call_id":...,"event":"omni_leg_closed"} —
+// call_id + event only, never text/reason (the vendor error text stays
+// in the child's WARN line; the frame must never carry it, same C4
+// name-only posture as the haru telemetry kinds). ADDITIVE kind
+// (EventOmniLegClosed): an old daemon DEBUG-drops the unknown event
+// silently.
+func (c *Child) emitOmniLegClosed(ctx context.Context, ccid string) error {
+	return c.sendFrame(ctx, voiceframe.Frame{
+		CallID: ccid,
+		Event:  voiceframe.EventOmniLegClosed,
+	})
+}
+
 // haruKindResume is the one kind whose Reason field carries payload
 // (the lane that ended the duck window); every other haru telemetry
 // kind rides name-only.

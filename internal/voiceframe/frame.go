@@ -225,6 +225,17 @@ const (
 	// ADDITIVE kind per the C3 convention: an old daemon drops the
 	// unknown event silently; an old child never sends it.
 	EventEchoDropped = "echo_dropped"
+
+	// EventOmniLegClosed is the child -> daemon report that a live
+	// hosted omni leg died MID-CALL (terminal EventClosed on the
+	// session's event lane; bughunt 2026-12-11 M25): the child has
+	// degraded the call to the cascade leg and the call continues
+	// audibly. Emitted exactly once per call; the frame carries only
+	// call_id + event (no key material, no vendor error text — the
+	// degrade WARN log line on the child carries that). ADDITIVE kind
+	// per the C3 convention: an old daemon DEBUG-drops the unknown
+	// event silently; an old child never sends it.
+	EventOmniLegClosed = "omni_leg_closed"
 )
 
 // EncodeFrame serializes f as one JSON line: compact JSON plus '\n'.
