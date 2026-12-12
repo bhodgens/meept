@@ -142,3 +142,28 @@ under one single-flight key re-claim through the flight map (a failed
 owner releases waiters to re-claim, not to double-speak), and the
 greeting echo rescue band additionally requires the answer-class
 provenance marker. Full contract: `internal/voice/AGENTS.md`.
+
+## Hosted omni leg (plan 20261128-voice-omni-leg)
+
+Full contract in `internal/voice/AGENTS.md` "Hosted omni leg": a keys
+frame carrying a
+non-empty `omni_vendor` switches the call from the cascade to a hosted
+realtime-omni session (Gemini Live / DashScope Qwen-Omni). Hard rules:
+the eight additive `omni_*` selectors are omitempty on both wire sides
+— a non-omni keys line is byte-identical (golden-pinned). `omni_key` is
+secret material: redacted String/LogValue, never logged, and NEVER
+rides a posture-skipped line (R4: clearance is decided ONCE at leg
+selection via the shared data_posture chain — a sensitive turn only
+dials a private-cleared model). The four new C1 frame kinds
+(`inject`, `tool_response` daemon->child; `said`, `tool_call`
+child->daemon) are additive: an old peer drops the unknown event
+silently. The C-O7 router (`native|director|auto`, default auto) FAILS
+OPEN TO NATIVE on classifier timeout/error/nil — a voice call never
+stalls on the router. Hosted replies ride `inject` (paraphrase =
+hosted-voiced text turn; verbatim = Duck + local-TTS splice, no hosted
+text turn, no assistant-text spoof), never `say`; the A8 `turn_seq`
+stale-inject guard drops superseded replies. Text transcripts are
+UNCONDITIONAL (C-O9); raw-audio retention is config (C-O10:
+employee_leg row > hosted/local block; the AGENT.md frontmatter layer
+is documented-but-unwired, audit M22). Every hosted-session failure
+degrades THAT call to cascade with a WARN — the call never dies.

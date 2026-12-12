@@ -66,8 +66,10 @@ that tree's master.md; the invariants below are the as-built form).
   convention: an old daemon drops the unknown event silently; an old
   child never sends it.
 - The child sends setup/prompt/interrupt/end/played/clip_ready/
-  echo_dropped; the
-  daemon sends say/clear/end/clip_render. `played` (EventPlayed) is the
+  echo_dropped — plus `said` and `tool_call` on hosted omni legs (see
+  "Hosted omni leg", C-O3/A8); the
+  daemon sends say/clear/end/clip_render — plus `inject` and
+  `tool_response` on hosted omni legs. `played` (EventPlayed) is the
   child's end-of-turn AUDIO
   marker: exactly one frame `{"call_id":...,"event":"played","last":true}`
   after the FINAL byte of a `last:true` say stream is written to the
@@ -1426,6 +1428,118 @@ scope) so the final turn pays decode, not prefill.
   `<call>-mic.raw` (mic tee) + meta, and `runVoiceLocalLive` tees the
   mic copy through `micTee`, which SWALLOWS file-write errors (a full
   disk must never kill the mic stream to the daemon).
+
+## Hosted omni leg (plan 20261128-voice-omni-leg, Contracts C-O1..C-O10 summary)
+
+The FIRST construction-site switch (haru below is its local mirror): a
+keys frame carrying a non-empty `omni_vendor` makes the child attach a
+HOSTED realtime-omni session (Gemini Live or DashScope Qwen-Omni
+realtime; adapter registry `internal/voice/omni`, stdlib-only seam per
+A2 — adapter implementations in `internal/voicechild/providers`
+(`gemini.go`, `qwen.go`), the leg itself in
+`internal/voicechild/omni_leg.go`). The omni leg REPLACES
+the cascade providers on that call (the hosted session owns
+transcription and voice output); a failed attach degrades the call to
+cascade with a WARN (the child never dies from a hosted-session
+failure). Operator docs: `docs/workflows/voice-sidecar.md`
+("Omni-leg selectors", Leg matrix omni column).
+
+- **O1 leg-selection switch**: `Child.handleKeys` checks
+  `p.omniSelected()` (the stored `omni_vendor` is non-empty) BEFORE
+  `constructProviders` — an admitted omni call never dials the cascade
+  STT/TTS providers. A nil factory, registry miss, or Connect failure
+  falls back: cascade providers are constructed and the call runs
+  legacy. The keys-line selectors are the sole trigger; no other config
+  reaches the child (C-O2).
+- **C-O2 keys selectors**: eight additive `omni_*` fields
+  (`omni_key`, `omni_vendor`, `omni_model`, `omni_base_url`,
+  `omni_voice`, `omni_inject_mode`, `omni_system_instruction`,
+  `omni_record_audio`), omitempty on BOTH wire sides
+  (`internal/daemon/voice_keys.go` keysWire + `internal/voicechild/keys.go`
+  KeysFrame, tags BYTE-EXACT); a non-omni employee's keys line is
+  byte-identical to the pre-omni shape (golden-pinned). `omni_key`
+  rides the stt_key/tts_key secret pattern (String/LogValue redact;
+  never logged). The resolved model comes from the routable
+  models.json5 ref via `voice.OmniModelRef` (employee_leg row >
+  global `omni_provider`/`omni_model`; "" = cascade). `omni_vendor`
+  stamps the ADAPTER key, not the raw row id: `omniAdapterVendor`
+  (fix wave 2026-12-11, audit H19) maps bundled rows google->gemini and
+  dashscope->qwen; rows already named gemini/qwen pass through; unknown
+  names pass through unchanged and the child WARN-falls back to cascade.
+  The broker secret stays named after the ROW id (`<rowid>_api_key`).
+- **Four new C1 frame kinds** (C-O3 + A8, additive-omitempty: an old
+  peer drops an unknown event silently, a peer predating the kind never
+  sends it; the degrade frame `omni_leg_closed` below makes five):
+  - `inject` (daemon -> child): the DIRECTOR reply on an omni leg,
+    replacing `say`. `mode` carries the C-O1 wire string;
+    `turn_seq` carries the per-call dispatch sequence (A8
+    stale-inject guard: a reply superseded by a barge-in or a newer
+    draft mid-run is dropped, never spoken late).
+  - `said` (child -> daemon): the hosted assistant transcript segment
+    for EVERY finished segment on both router outcomes (on NATIVE turns
+    it IS the spoken record; on DIRECTOR turns it feeds the echo
+    roster). `final` marks the finished segment; mid-segment updates
+    omit the key. The daemon consumes it (fix wave 2026-12-11, audit
+    H24): routeFrame appends the ring row, feeds RecordSpoken, and a
+    NATIVE-verdict final lands the assistant transcript row with source
+    `omni-native` (a DIRECTOR turn's row is the loop's own RunTurn
+    output — one writer per turn).
+  - `tool_call` (child -> daemon): the hosted model's tool request
+    (C-O7 vendor-native route); the daemon executes it through the
+    tool lane and answers with `tool_response`. The employee loop does
+    NOT run for that turn.
+  - `tool_response` (daemon -> child): the tool result feeding the
+    hosted session (the child answers by id through the adapter's
+    `RespondToolResult` narrow-interface capability; no capability or
+    nil session = WARN drop, never a call failure).
+- **Turn vs hybrid (C-O1/C-O5) inject semantics**: mode
+  `paraphrase` (TURN) = `InjectText` appends a text turn and the hosted
+  model voices it in its own words. Mode `verbatim` (HYBRID) = the
+  adapter Duck(true) — no hosted text turn is ever sent (no
+  assistant-text spoof, A9) — plus the LOCAL-TTS splice through the
+  child's omni output lane, the reply spoken exactly. The Qwen
+  co-target supports verbatim only (Q-O2: `InjectText` paraphrase is
+  `ErrUnsupported`; A9 degrades). `omni_inject_mode` resolution:
+  per-turn override > employee_leg row > global > paraphrase
+  (`voice.ResolveOmniMode` / `voice.ResolveOmni` chains).
+- **C-O7 router (daemon-side, talkloop `routeHostedTurn`)**: policy
+  `native` | `director` | `auto` (default auto; ""/unknown =
+  DIRECTOR, the pre-A3 anchor). `auto` consults the classifier under
+  the `omni_router_timeout_ms` budget (default 400 ms) and FAILS OPEN
+  TO NATIVE on timeout, error, or a nil classifier — the conversation
+  must never stall on the router. Native/director force their outcome
+  unconsulted. Cascade legs never reach it (dispatch gates on
+  `TalkDeps.OmniLeg`, which mirrors `resolveOmniLeg` exactly).
+- **Posture-at-leg-selection (A5/R4)**: `resolveOmniLeg` admits the
+  hosted leg only when a SENSITIVE turn's resolved model is
+  `data_posture: "private"`-cleared (the SAME scanner rule over the
+  turn text the text lane's postureFilter consults; an empty/
+  unscannable turn is not sensitive — fail-open per posture.go). A
+  skipped leg emits ALL-ZERO omni fields (omitempty drops them from
+  the wire, no key material rides a skipped line) with INFO
+  `omni_leg_skipped_posture`. Clearance happens ONCE at selection,
+  never re-checked per turn.
+- **C-O10 retention (current truth)**: the resolved
+  `omni_record_audio` boolean gates hosted raw-AUDIO FILES only; text
+  transcripts (C-O9) stay unconditional. Resolution chain:
+  `voice.employee_leg` row `voice_audio_retention`
+  (""|on|off) > the leg's global block (`voice.hosted.record_audio`
+  default FALSE for every hosted leg incl. phone; `voice.local.record_audio`
+  default TRUE for local). resolveOmniLeg passes the call's REAL leg
+  (fix wave 2026-12-11, audit M22 — the old hardcoded LegPhone made a
+  local omni call read the hosted block). The AGENT.md
+  `voice_audio_retention` frontmatter layer is DOCUMENTED but currently
+  UNWIRED (the definition parser never reads it); the employee_leg row
+  is the real override.
+- **Telemetry**: `omni_route` (outcome + why, incl.
+  fail_open_error/fail_open_timeout), `omni_leg_skipped_posture`
+  (INFO), `omni interrupt latency_ms=`. The `omni capability duck=…`
+  probe line from C-O1 is NOT emitted (audit L-low; the leg learns
+  capabilities from the degrade paths instead). Names only —
+  never text/key material (C4/R4). On a hosted session's terminal
+  close mid-call the child emits the additive `omni_leg_closed`
+  C1 frame once, the daemon rings + renders it, and the call re-arms
+  on cascade (audit M25; degradeToCascade is the shared path).
 
 ## Local haru leg (plan 20261129-haru-voice-leg, Contracts CH2/CH5 summary)
 

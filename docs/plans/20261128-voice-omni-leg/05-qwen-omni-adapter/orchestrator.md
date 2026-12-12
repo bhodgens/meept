@@ -134,10 +134,10 @@ audio; `github.com/coder/websocket` (repo precedent stt_deepgram.go:13).
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 00T-gate-tests | PENDING | 0 | blocked on CONTRACT_FROZEN_QWEN |
-| 01-adapter-session-lifecycle | PENDING | 0 | |
-| 02-audio-and-events | PENDING | 0 | |
-| 03-voice-clone-hook | PENDING | 0 | BLOCKED-parked unless Q-O1 verdict YES (owner decision A1) |
+| 00T-gate-tests | COMPLETE | 1 | @ 46154ad01 (CONTRACT_FROZEN_QWEN @ 75414a7bb) |
+| 01-adapter-session-lifecycle | COMPLETE | 1 | @ 9827e6b96 |
+| 02-audio-and-events | COMPLETE | 1 | @ 6d08f58ed; reopened by 2026-12-11 omni audit (H12 tool round-trip broken: auto-ack placeholder, no RespondToolResult; feeds M2 silent-call trap) |
+| 03-voice-clone-hook | COMPLETE | 1 | @ e9c539196 (Q-O1 verdict YES ⇒ unblocked; clone passthrough + loud degrade + capability marker; OPEN caveat: vc_ce7d47c6 enrollment is an operator/config action, non-transferable per A9) |
 
 ## Integration Test Plan
 
@@ -153,9 +153,9 @@ Test leaf: 00T-gate-tests.md.
 
 | # | Feature | Source | Unit tests | E2E tests | Status |
 |---|---------|--------|-----------|-----------|--------|
-| F12 | qwen lifecycle/auth/reconnect vs frozen qwen shapes | 05/01 | fake session.created/updated handshake, error frame, bounded retry | via 06 parity | PENDING |
-| F13 | audio in/out + VAD→C-O1 events + AppendTurn + ToolCall route | 05/02 | 16k passthrough, out-rate event, speech_started/stopped mapping, function_call_arguments round-trip | via 06 parity | PENDING |
-| F14 | clone-voice hook (gated Q-O1) | 05/03 | voice value plumbing + ErrUnsupported when unenrolled | owner decision | PENDING |
+| F12 | qwen lifecycle/auth/reconnect vs frozen qwen shapes | 05/01 | fake session.created/updated handshake, error frame, bounded retry | via 06 parity | COMPLETE (@ 9827e6b96) |
+| F13 | audio in/out + VAD→C-O1 events + AppendTurn + ToolCall route | 05/02 | 16k passthrough, out-rate event, speech_started/stopped mapping, function_call_arguments round-trip | via 06 parity | COMPLETE (@ 6d08f58ed; reopened by 2026-12-11 omni audit H12) |
+| F14 | clone-voice hook (gated Q-O1) | 05/03 | voice value plumbing + ErrUnsupported when unenrolled | owner decision | COMPLETE (@ e9c539196) |
 
 Delta protocol: on mismatch update lesser artifact; fake-fixture growth
 allowed, assertion weakening not.

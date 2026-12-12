@@ -112,11 +112,11 @@ re-timers audio.
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 00T-gate-tests | PENDING | 0 | blocked on CONTRACT_FROZEN |
-| 01-adapter-session-lifecycle | PENDING | 0 | |
-| 02-audio-and-events | PENDING | 0 | |
-| 03-function-injection | PENDING | 0 | |
-| 04-session-lifecycle | PENDING | 0 | new leaf (A4) |
+| 00T-gate-tests | COMPLETE | 2 | @ 8edaa6094 (CONTRACT_FROZEN @ 75414a7bb) |
+| 01-adapter-session-lifecycle | COMPLETE | 2 | @ bd42441e8 (fix cycle 1, 13/13 GREEN + race); reopened by 2026-12-11 omni audit (H11 key-in-dial-URL log leak, M14 Close-nil, M15 emit-on-closed, L18 hygiene) |
+| 02-audio-and-events | COMPLETE | 2 | @ 359de90b0 (assistant-transcript coverage) |
+| 03-function-injection | COMPLETE | 2 | @ 7649d9bea (observation line + independence pins); reopened by 2026-12-11 omni audit (H13 tools never declared, M16 Interrupt frame vs frozen doc) |
+| 04-session-lifecycle | COMPLETE | 2 | @ 42fa6c023 (doc completion; gate-covers-brief verdict; new leaf A4) |
 
 ## Integration Test Plan
 
@@ -131,10 +131,10 @@ Test leaf: 00T-gate-tests.md.
 
 | # | Feature | Source | Unit tests | E2E tests | Status |
 |---|---------|--------|-----------|-----------|--------|
-| F3 | lifecycle/auth/reconnect | 02/01 | fake setup handshake, bad-key close, bounded retry | via 06 | PENDING |
-| F4 | audio in/out, VAD→events | 02/02 | 16k passthrough, out-rate event, turn_start/end, interrupt flush | via 06 | PENDING |
-| F5 | injection modes | 02/03 | paraphrase clientContent turn; verbatim per C-O5 | via 06 | PENDING |
-| F16 | goAway/resumption/compression (A4) | 02/04 | fake-clock goAway→resume, reject→clientContent replay, compression field pin | 06 goAway-resume test | PENDING |
+| F3 | lifecycle/auth/reconnect | 02/01 | fake setup handshake, bad-key close, bounded retry | via 06 | COMPLETE (@ bd42441e8; reopened by 2026-12-11 omni audit H11/M14/M15) |
+| F4 | audio in/out, VAD→events | 02/02 | 16k passthrough, out-rate event, turn_start/end, interrupt flush | via 06 | COMPLETE (@ 359de90b0) |
+| F5 | injection modes | 02/03 | paraphrase clientContent turn; verbatim per C-O5 | via 06 | COMPLETE (@ 7649d9bea; reopened by 2026-12-11 omni audit H13/M16) |
+| F16 | goAway/resumption/compression (A4) | 02/04 | fake-clock goAway→resume, reject→clientContent replay, compression field pin | 06 goAway-resume test | COMPLETE (@ 42fa6c023) |
 
 Delta protocol: on mismatch update lesser artifact; fake-fixture growth
 allowed, assertion weakening not.

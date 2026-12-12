@@ -41951,15 +41951,31 @@ The hosted omni leg (Gemini Live / Qwen-Omni realtime) is config, all
 additive: zero values keep the call on the cascade leg (stt+tts)
 byte-identically.
 
-- `omni_provider` / `omni_model` - the hosted vendor + model
-  (`gemini` | `qwen`). The REAL leg selection resolves a
-  `provider/model` ref through the same models.json5 registry the text
-  lane uses (bundled rows: `google/gemini-3.8-live`,
+- `omni_provider` / `omni_model` - the hosted vendor + model. The REAL
+  leg selection resolves a `provider/model` ref through the same
+  models.json5 registry the text lane uses (bundled rows:
+  `google/gemini-3.8-live`,
   `dashscope/qwen3.8-omni-flash-realtime` — the dashscope row carries
   `${DASHSCOPE_API_KEY}` and needs the workspace-specific realtime base
   URL set in the user overlay per deployment), then posture-checks it:
-  a sensitive turn only dials a `data_posture: "private"` model. An
-  unset or unresolvable ref = cascade, never a call failure.
+  a sensitive turn only dials a `data_posture: "private"` model.
+  `omni_provider` must name a registry ROW whose id maps to a child
+  adapter key: the daemon maps bundled row ids `google` → `gemini` and
+  `dashscope` → `qwen` when stamping the keys line's `omni_vendor`
+  (bughunt H19), and row ids already named `gemini`/`qwen` (e.g. a
+  user-overlay row, the e2e harness's shape) pass through unchanged.
+  The broker secret is named after the ROW id, not the mapped adapter:
+  `<rowid>_api_key` — so `GOOGLE_API_KEY` / `DASHSCOPE_API_KEY` for the
+  bundled rows (`voiceSecret(rowid+"_api_key")` in
+  `internal/daemon/voice_keys.go`). A ref that resolves to no registry
+  row logs one INFO `omni_leg_unresolved_model_ref` and stays cascade.
+  An unset or unresolvable ref = cascade, never a call failure.
+- `omni_system_instruction` - the hosted session's system instruction
+  (`""` = the adapter's vendor default). `employee_leg[].omni_system_instruction`
+  overrides per employee (row > global, the `omni_voice` chain,
+  resolved by `voice.ResolveOmni`); the resolved value rides the keys
+  line as `omni_system_instruction` on admitted legs only. Free-form
+  text — config material, never secret material.
 - `omni_inject_mode` - default director-reply inject mode
   (`paraphrase` | `verbatim`, default paraphrase when an omni leg is
   selected); `employee_leg[].omni_inject_mode` overrides per employee;
@@ -43311,10 +43327,12 @@ recording above is preserved, never flipped) gates the default dir, and
 (phone / signal / omni) raw call audio; an omni leg learns its resolved
 value from the keys line (`omni_record_audio`) and writes NO .raw files
 when it resolves false — text transcripts stay complete either way.
-`voice.employee_leg[].voice_audio_retention` (`""` | `on` | `off`) and
-the matching `AGENT.md` frontmatter field override per employee
-(`on` retains that employee's hosted audio even with the global off;
-`off` suppresses it even with a global opt-in). The CLI flags keep
+`voice.employee_leg[].voice_audio_retention` (`""` | `on` | `off`)
+overrides per employee (`on` retains that employee's hosted audio even
+with the global off; `off` suppresses it even with a global opt-in).
+The planned matching `AGENT.md` frontmatter field was never implemented
+— the employee_leg row is the only per-employee override (filed
+2026-12-11). The CLI flags keep
 precedence over the local config: `--record DIR` wins over
 `record_audio = false`, and `--no-record` wins over everything.
 
@@ -71344,6 +71362,10 @@ EmployeeLegConfig is one per\-agent voice routing default \(voice tree CL4, OQ4 
 	    OmniProvider string `json:"omni_provider" toml:"omni_provider"`
 	    OmniModel    string `json:"omni_model"    toml:"omni_model"`
 	    OmniVoice    string `json:"omni_voice"    toml:"omni_voice"`
+	    // OmniSystemInstruction: per-row hosted system-instruction override
+	    // (row non-empty > global voice.omni_system_instruction; the
+	    // omni_voice chain, resolved by voice.ResolveOmni).
+	    OmniSystemInstruction string `json:"omni_system_instruction" toml:"omni_system_instruction"`
 	    // OmniRouter: per-row C-O7 router policy ("" inherits the global;
 	    // a set value must be one of native|director|auto — validated at
 	    // the load boundary).
@@ -71351,9 +71373,11 @@ EmployeeLegConfig is one per\-agent voice routing default \(voice tree CL4, OQ4 
 	    // OmniRouterTimeoutMs: per-row classifier budget (tri-state: nil
 	    // inherits the global; an explicit 0 is a real value).
 	    OmniRouterTimeoutMs *int `json:"omni_router_timeout_ms" toml:"omni_router_timeout_ms"`
-	    // VoiceAudioRetention: this employee's C-O10 retention override
-	    // (AGENT.md frontmatter voice_audio_retention, mirrored in the
-	    // employee_leg row): "" (inherit voice.hosted.record_audio) | "on"
+	    // VoiceAudioRetention: this employee's C-O10 retention override —
+	    // the REAL per-employee override lane (the planned AGENT.md
+	    // frontmatter lane was never implemented: the agent frontmatter
+	    // parser has no voice_audio_retention key, filed-deferred): ""
+	    // (inherit voice.hosted.record_audio) | "on"
 	    // (retain this employee's hosted audio) | "off" (suppress it).
 	    // Non-empty values must be on|off — validated at the load boundary
 	    // (ValidateVoiceOmni); resolved by voice.ResolveAudioRetention
@@ -75908,6 +75932,13 @@ VoiceClipStoreConfig is the voice.clip\_store block \(CP2\): bounds on the rende
 	    // OmniVoice is the preset or clone voice id for the hosted session
 	    // (clone per the Q-O1 gate).
 	    OmniVoice string `json:"omni_voice" toml:"omni_voice"`
+	    // OmniSystemInstruction is the hosted session's system instruction
+	    // (C-O2 wire field omni_system_instruction; "" = the adapter's
+	    // vendor default). Resolution mirrors the omni_voice chain
+	    // (employee_leg row > global; voice.ResolveOmni). Free-form text —
+	    // config material, never secret material; it rides the C1 keys
+	    // line ONLY on admitted legs, like the rest of the omni selectors.
+	    OmniSystemInstruction string `json:"omni_system_instruction" toml:"omni_system_instruction"`
 	    // OmniRouter is the C-O7 router policy (A3): "native" (hosted model
 	    // keeps the floor; no loop run) | "director" (every turn runs the
 	    // employee loop — pre-amendment behavior) | "auto" (classifier

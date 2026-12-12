@@ -13,6 +13,10 @@ Checks:
     and pkg/ appears in the Key Components table. The baseline tolerates the
     117 pre-existing directories that are not named there; a NEW directory
     must be added to the table. --rebaseline is a deliberate human step.
+  * omni sections: internal/voice/AGENTS.md and
+    docs/agents/voice-invariants.md each carry an "omni" heading (the
+    hosted omni leg contract home, plan 20261128-voice-omni-leg; audit
+    M29 ratchet — deleting the sections must fail the gate, not drift).
 """
 
 from __future__ import annotations
@@ -198,6 +202,23 @@ def main() -> int:
             )
         else:
             print(f"coverage: {len(covered)} packages listed; no new omissions")
+
+    # 5. Omni contract-home sections (audit M29 ratchet): the hosted omni
+    # leg must keep a heading in both contract homes — a markdown heading
+    # (## ...) or bold-lead paragraph line whose lead names omni.
+    heading_re = re.compile(
+        r"^(?:#{1,6}\s+[^\n(]{0,80}?omni|\*\*[^\n(]{0,80}?omni)",
+        re.IGNORECASE | re.MULTILINE,
+    )
+    for rel in ("internal/voice/AGENTS.md", "docs/agents/voice-invariants.md"):
+        doc = ROOT / rel
+        if not doc.exists():
+            failures.append(f"omni sections: {rel} missing")
+            continue
+        if not heading_re.search(doc.read_text(encoding="utf-8")):
+            failures.append(f"omni sections: no omni heading in {rel}")
+    if not any(f.startswith("omni sections:") for f in failures):
+        print("omni sections: heading present in both contract homes")
 
     if failures:
         for failure in failures:

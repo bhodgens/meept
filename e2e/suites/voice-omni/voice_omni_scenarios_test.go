@@ -1002,10 +1002,22 @@ func TestOmniGoAwayResume(t *testing.T) {
 // ---------------------------------------------------------------------------
 func TestOmniRetentionOff(t *testing.T) {
 	live := newOmniLiveServer(t, omniLiveScenarioAudioOut)
-	// No hostedExtra: the DEFAULT hosted block (record_audio absent =
-	// false, C-O10). voice.local.record_audio default true is UNTOUCHED -
-	// S9 asserts NO hosted .raw on the default HOSTED config only.
-	d := runOmniScenario(t, live, nil, nil, nil)
+	// Contract delta (2026-12-11, bughunt M22 fix): resolveOmniLeg now
+	// passes the call's REAL leg to ResolveAudioRetention instead of
+	// hardcoding LegPhone, so this LOCAL-call scenario reads the
+	// voice.local block — whose harness default (omniVoiceExtras) leaves
+	// record_audio unset = TRUE (docs/workflows/voice.md local leg is
+	// default-on). The pre-fix "off" came from the hardcoded-leg bug this
+	// pin used to bake in. Assert the retention-off posture honestly by
+	// flipping the LOCAL block off via the scenario's extra knobs (it
+	// merges over omniVoiceExtras's "local" — later keys win).
+	d := runOmniScenario(t, live, nil, map[string]any{
+		"local": map[string]any{
+			"enabled":      true,
+			"barge_in_rms": 3000,
+			"record_audio": false,
+		},
+	}, nil)
 	ccid := d.ccid
 
 	// The retention-off INFO line fired (03/04's zero-files INFO).

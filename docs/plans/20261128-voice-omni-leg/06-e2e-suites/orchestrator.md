@@ -99,9 +99,9 @@ voice-local (`*_test.go`, package per suite convention).
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 00T-gate-tests | PENDING | 0 | |
-| 01-hermetic-suite | PENDING | 0 | |
-| 02-dual-adapter-parity-suite | PENDING | 0 | new leaf (A1/A3/A4/A6) |
+| 00T-gate-tests | REVIEWED | 2 | @ 8f7555245 (RPC source @ 67be7cace) |
+| 01-hermetic-suite | REVIEWED | 2 | PARTIAL @ 8f9176871 (S1-S3+S5; S4 latency-log shape + post-merge fixes @ 624d9d372, per master.md); reopened by 2026-12-11 omni audit (H26 dead omni_director_pending gate layer, M27 coverage holes, L28 vacuity) |
+| 02-dual-adapter-parity-suite | REVIEWED | 2 | PARTIAL @ da98a87c2 (S7+S8; tool_response lane end-to-end); MERGED @ b6490fded; S4/S6 GREEN post-merge; reopened by 2026-12-11 omni audit (H26/M27) |
 
 ## Integration Test Plan
 
@@ -113,8 +113,8 @@ pre-existing voice suites stay green in the same sweep.
 
 | # | Feature | Source | Unit tests | E2E tests | Status |
 |---|---------|--------|-----------|-----------|--------|
-| F1-F11 | (all) acceptance roll-up | master matrix | branch gates (already VALIDATED) | S1-S5 in 06/01 | PENDING |
-| F12-F17 | amendment acceptance (A1-A7) | master matrix | branch gates 05/04/02/03 | S6-S9 in 06/02 | PENDING |
+| F1-F11 | (all) acceptance roll-up | master matrix | branch gates (already VALIDATED) | S1-S5 in 06/01 | PARTIAL GREEN (S1-S3+S5 @ 8f9176871; S4 GREEN post-merge @ 624d9d372; suite voice-omni on merged main) |
+| F12-F17 | amendment acceptance (A1-A7) | master matrix | branch gates 05/04/02/03 | S6-S9 in 06/02 | PARTIAL GREEN (S6+S7+S8; S6 parity fixed @ 624d9d372; `MEEPT_E2E_SUITES=voice-omni go test -tags e2e -count=1 ./e2e/suites/voice-omni/` GREEN ~112s) |
 
 ## Frozen Documents
 

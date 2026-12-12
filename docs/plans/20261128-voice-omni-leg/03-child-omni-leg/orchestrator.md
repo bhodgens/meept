@@ -119,11 +119,11 @@ chunk math stays 640B/20ms L16@16k on the splice (C-O6).
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 00T-gate-tests | PENDING | 0 | rebase gate vs turn-streaming |
-| 01-leg-strategy-switch | PENDING | 0 | |
-| 02-prompt-frame-from-hosted-vad | PENDING | 0 | |
-| 03-duck-interrupt-played-edge | PENDING | 0 | |
-| 04-retention-gate | PENDING | 0 | new leaf (A6) |
+| 00T-gate-tests | COMPLETE | 2 | @ 411f9f06d (rebase gate vs turn-streaming) |
+| 01-leg-strategy-switch | COMPLETE | 2 | @ 52a3a5810 (legacy goldens byte-identical); reopened by 2026-12-11 omni audit (H1 fallback latch keeps omniVendor) |
+| 02-prompt-frame-from-hosted-vad | COMPLETE | 2 | @ f8709d8aa |
+| 03-duck-interrupt-played-edge | COMPLETE | 2 | @ 08d0bd4d6 (ALL 6 gate rows GREEN race-clean); reopened by 2026-12-11 omni audit (M2, M3, M4, L5, L6, L7) |
+| 04-retention-gate | COMPLETE | 2 | @ 3be3d9bc4 (tee flag-gated default-off, CLI config gate, F17 rows); reopened by 2026-12-11 omni audit (M22 — keys-path ResolveAudioRetention call site) |
 
 ## Integration Test Plan
 
@@ -139,10 +139,10 @@ Test leaf: 00T-gate-tests.md.
 
 | # | Feature | Source | Unit tests | E2E tests | Status |
 |---|---------|--------|-----------|-----------|--------|
-| F6 | leg strategy switch + additive keys + byte-identity | 03/01 | keys golden, strategy construct, legacy untouched | cascade suites in 06 regression | PENDING |
-| F7 | hosted finals → last:true prompt frames | 03/02 | fake vad_turn → one last:true frame; turn_confirm interaction pinned | 06 dispatch/transcript rows | PENDING |
-| F8 | duck/interrupt/played edge + RMS demotion + echo feed | 03/03 | interrupt frame/clear, played edge on flush, rms suppressed, RecordSpoken fed | 06 fake-VAD barge-in | PENDING |
-| F17 | audio-retention gate + transcript source stamping (A6) | 03/04 | keys decode, tee-gate on/off, source values, CLI record-dir precedence | 06 retention-off case | PENDING |
+| F6 | leg strategy switch + additive keys + byte-identity | 03/01 | keys golden, strategy construct, legacy untouched | cascade suites in 06 regression | COMPLETE (@ 52a3a5810; reopened by 2026-12-11 omni audit H1) |
+| F7 | hosted finals → last:true prompt frames | 03/02 | fake vad_turn → one last:true frame; turn_confirm interaction pinned | 06 dispatch/transcript rows | COMPLETE (@ f8709d8aa) |
+| F8 | duck/interrupt/played edge + RMS demotion + echo feed | 03/03 | interrupt frame/clear, played edge on flush, rms suppressed, RecordSpoken fed | 06 fake-VAD barge-in | COMPLETE (@ 08d0bd4d6; reopened by 2026-12-11 omni audit M2-M4, L5-L7) |
+| F17 | audio-retention gate + transcript source stamping (A6) | 03/04 | keys decode, tee-gate on/off, source values, CLI record-dir precedence | 06 retention-off case | COMPLETE (@ 3be3d9bc4; reopened by 2026-12-11 omni audit M22) |
 
 ## Frozen Documents
 

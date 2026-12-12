@@ -103,9 +103,9 @@ comment every exported symbol citing master contract ID.
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 00T-gate-tests | PENDING | 0 | |
-| 01-omni-session-interface | PENDING | 0 | |
-| 02-posture-routing-hook | PENDING | 0 | |
+| 00T-gate-tests | COMPLETE | 1 | @ b5c01ea24 (branch review @ 01/01+01/02, master.md) |
+| 01-omni-session-interface | COMPLETE | 1 | @ 72c59e550 |
+| 02-posture-routing-hook | COMPLETE | 1 | @ 824066746 (posture gate 5/5 GREEN); reopened by 2026-12-11 omni audit (H19, M20, M22 — the keys-emit site internal/daemon/voice_keys.go) |
 
 ## Integration Test Plan
 
@@ -120,8 +120,8 @@ Test leaf: 00T-gate-tests.md (Phase 0, validated in-session).
 
 | # | Feature | Source | Unit tests | E2E tests | Status |
 |---|---------|--------|-----------|-----------|--------|
-| F1 | C-O1 types/registry | 01/01 | omni.Register/Lookup + interface-conformance + import-whitelist | via 06 | PENDING |
-| F2 | posture admission | 01/02 | voice_keys posture table test | via 06 negative case | PENDING |
+| F1 | C-O1 types/registry | 01/01 | omni.Register/Lookup + interface-conformance + import-whitelist | via 06 | COMPLETE (@ b5c01ea24; live in internal/voice/omni/) |
+| F2 | posture admission | 01/02 | voice_keys posture table test | via 06 negative case | COMPLETE (@ 824066746; reopened by 2026-12-11 omni audit H19/M22) |
 
 Delta protocol: lesser artifact updated to reflect greater.
 

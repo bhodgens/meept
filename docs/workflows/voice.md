@@ -513,10 +513,12 @@ recording above is preserved, never flipped) gates the default dir, and
 (phone / signal / omni) raw call audio; an omni leg learns its resolved
 value from the keys line (`omni_record_audio`) and writes NO .raw files
 when it resolves false — text transcripts stay complete either way.
-`voice.employee_leg[].voice_audio_retention` (`""` | `on` | `off`) and
-the matching `AGENT.md` frontmatter field override per employee
-(`on` retains that employee's hosted audio even with the global off;
-`off` suppresses it even with a global opt-in). The CLI flags keep
+`voice.employee_leg[].voice_audio_retention` (`""` | `on` | `off`)
+overrides per employee (`on` retains that employee's hosted audio even
+with the global off; `off` suppresses it even with a global opt-in).
+The planned matching `AGENT.md` frontmatter field was never implemented
+— the employee_leg row is the only per-employee override (filed
+2026-12-11). The CLI flags keep
 precedence over the local config: `--record DIR` wins over
 `record_audio = false`, and `--no-record` wins over everything.
 
