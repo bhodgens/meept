@@ -26,6 +26,7 @@ package providers
 // TestQwen* + fakeDS* only (branch 02 shares this package).
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -521,23 +522,153 @@ func TestQwenInjectionTools(t *testing.T) {
 		if string(tool.Args) != fakeDSFuncArgs {
 			t.Errorf("EventToolCall Args = %s, want the COMPLETE .done arguments %s (§8: parse from done, not concatenated deltas)", tool.Args, fakeDSFuncArgs)
 		}
-		// The result round-trip: conversation.item.create
-		// (function_call_output + call_id + output) then response.create
-		// (§8 flow, verbatim order).
+		// H12 (audit 2026-12-11 F3): the round-trip is DEFERRED until the
+		// daemon answers — NO fabricated placeholder pair may hit the wire
+		// at .done. (The pre-H12 gate could not see this: the old adapter
+		// auto-acked instantly with qwenToolAckOutput and the leg's real
+		// tool_response had nowhere to land; the audit ruled the auto-ack a
+		// HIGH defect and this gate row was rewritten to the fixed
+		// contract. Implementation matches H12, not the old bug shape.)
 		fc := f.connAt(t, 1)
+		if item, resp := fc.countToolFrames(); item != 0 || resp != 0 {
+			t.Fatalf("adapter wrote the tool round-trip BEFORE the daemon answer (item.create=%d response.create=%d, want 0/0 — the fabricated auto-ack is H12)", item, resp)
+		}
+		// The real result rides RespondToolResult (the narrow capability
+		// the child leg probes — omni_leg.go omniHandleToolResponse):
+		// conversation.item.create (function_call_output + call_id + the
+		// REAL output) then response.create (§8 flow, verbatim order).
+		responder, ok := sess.(interface {
+			RespondToolResult(result string) error
+		})
+		if !ok {
+			t.Fatalf("qwen session %T lacks RespondToolResult (the C-O7 leg capability — H12)", sess)
+		}
+		realResult := "The weather in Beijing today is 4 degrees and clear."
+		if err := responder.RespondToolResult(realResult); err != nil {
+			t.Fatalf("RespondToolResult: %v", err)
+		}
 		item := fc.awaitItemCreate(t)
 		if typ, _ := fakeDSPath(item, "item", "type"); typ != "function_call_output" {
 			t.Errorf("item.type = %v, want \"function_call_output\" (frozen §8 shape)", typ)
 		}
 		if cid, _ := fakeDSPath(item, "item", "call_id"); cid != fakeDSCallID {
-			t.Errorf("item.call_id = %v, want the tool call's %q", cid, fakeDSCallID)
+			t.Errorf("item.call_id = %v, want the RETAINED call_id %q", cid, fakeDSCallID)
 		}
-		if out, _ := fakeDSPath(item, "item", "output"); out == "" || out == nil {
-			t.Errorf("item.output empty (frozen §8: \"Required only for function_call_output. The tool function execution result.\")")
+		if out, _ := fakeDSPath(item, "item", "output"); out != realResult {
+			t.Errorf("item.output = %v, want the REAL tool result %q verbatim (H12: never the fabricated ack on the answered path)", out, realResult)
+		}
+		if id, _ := fakeDSPath(item, "item", "id"); id != fakeDSItemTool {
+			t.Errorf("item.id = %v, want the retained item_id %q", id, fakeDSItemTool)
 		}
 		fc.awaitResponseCreate(t)
+		// No retained call left: a second answer is an ERROR, never a
+		// silent duplicate pair (the leg WARN-drops this posture).
+		if err := responder.RespondToolResult("late duplicate"); err == nil {
+			t.Error("RespondToolResult with no retained call = nil, want an error")
+		}
+		if item, resp := fc.countToolFrames(); item != 1 || resp != 1 {
+			t.Errorf("tool frames after the duplicate answer: item.create=%d response.create=%d, want 1/1 (the error must write nothing)", item, resp)
+		}
 		fc.validateAll(t)
 	})
+
+	t.Run("tool_result_timeout_fallback_ack", func(t *testing.T) {
+		// H12 bounded fallback: when NO daemon answer arrives, the frozen
+		// §8 pair still closes with the fabricated ack after
+		// qwenToolResultTimeout — the vendor's response slot must never
+		// wedge on silence. The gate shrinks the window via the
+		// test-only override (production default stays the documented
+		// 45 s const).
+		f := newFakeDashScope(t, fakeDSScenarioFunctionCall)
+		adapter, ok := omni.Lookup("qwen")
+		if !ok {
+			t.Fatal("omni.Lookup(\"qwen\") = not-found")
+		}
+		sess, err := adapter.NewSession()
+		if err != nil {
+			t.Fatalf("qwen NewSession: %v", err)
+		}
+		qi, ok := sess.(*qwenSessionImpl)
+		if !ok {
+			t.Fatalf("qwen session is %T, want *qwenSessionImpl", sess)
+		}
+		qi.toolTimeoutOverride = 400 * time.Millisecond
+		if err := sess.Connect(t.Context(), omni.SessionConfig{
+			Vendor: "qwen", Model: fakeDSModelID,
+			BaseURL: f.baseURL(), APIKey: "fake-...ey",
+			VoiceID: fakeDSVoice,
+		}); err != nil {
+			t.Fatalf("qwen Connect: %v", err)
+		}
+		t.Cleanup(func() { _ = sess.Close() })
+		events := qwenEventsOf(t, sess)
+		if ev := qwenWaitEvent(t, events); ev.Kind != omni.EventReady {
+			t.Fatalf("first event = %s, want EventReady", ev.Kind)
+		}
+		qwenSendAudio(t, sess)
+		var sawTool bool
+		for _, ev := range rangeUntilClosed(t, events, 3*time.Second) {
+			if ev.Kind == omni.EventToolCall {
+				sawTool = true
+			}
+		}
+		if !sawTool {
+			t.Fatal("no EventToolCall on the function_call scenario")
+		}
+		fc := f.connAt(t, 1)
+		item := fc.awaitItemCreate(t) // arrives on the fallback timer, NOT instantly
+		if out, _ := fakeDSPath(item, "item", "output"); out != qwenToolAckOutput {
+			t.Errorf("fallback item.output = %v, want the fabricated ack %q", out, qwenToolAckOutput)
+		}
+		if cid, _ := fakeDSPath(item, "item", "call_id"); cid != fakeDSCallID {
+			t.Errorf("fallback item.call_id = %v, want %q", cid, fakeDSCallID)
+		}
+		fc.awaitResponseCreate(t)
+		// The retained slot drained: a late daemon answer is an error and
+		// must not double-answer.
+		if err := qi.RespondToolResult("too late"); err == nil {
+			t.Error("RespondToolResult after the fallback fired = nil, want an error (no retained call)")
+		}
+		if item, resp := fc.countToolFrames(); item != 1 || resp != 1 {
+			t.Errorf("tool frames = %d/%d, want exactly 1/1 (no double round-trip)", item, resp)
+		}
+		fc.validateAll(t)
+	})
+}
+
+// countToolFrames reports how many conversation.item.create and
+// response.create frames the connection has recorded (H12 timing pins).
+func (c *fakeDSConn) countToolFrames() (itemCreates, responseCreates int) {
+	_, _, _, msgs := c.snapshot()
+	for _, m := range msgs {
+		switch typ, _ := m["type"].(string); typ {
+		case "conversation.item.create":
+			itemCreates++
+		case "response.create":
+			responseCreates++
+		}
+	}
+	return itemCreates, responseCreates
+}
+
+// rangeUntilClosed collects until the stream closes OR the deadline fires,
+// WITHOUT failing (the fallback row must observe events while the timer is
+// still armed).
+func rangeUntilClosed(t *testing.T, events <-chan omni.Event, within time.Duration) []omni.Event {
+	t.Helper()
+	var got []omni.Event
+	deadline := time.After(within)
+	for {
+		select {
+		case ev, ok := <-events:
+			if !ok {
+				return got
+			}
+			got = append(got, ev)
+		case <-deadline:
+			return got
+		}
+	}
 }
 
 // isQwenErrUnsupported reports whether err is (or wraps) omni.ErrUnsupported.
@@ -739,5 +870,128 @@ func TestQwenCloneCapability(t *testing.T) {
 	}
 	if !capable.SupportsClonedVoice() {
 		t.Error("SupportsClonedVoice() = false, want true (Q-O1 verdict YES: the adapter forwards SessionConfig.VoiceID as the realtime voice)")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// F3 fix-wave pins (audit 2026-12-11-omni-leg-audit.md, cluster F3):
+// H13 session.update tools carrier, L18 real-path ErrUnsupported.
+// APPENDED test funcs only (existing gate funcs untouched except the
+// H12 tool-row rewrite above).
+// ---------------------------------------------------------------------------
+
+// TestQwenSessionUpdateCarriesTools (H13): SetToolDecls BEFORE Connect
+// must land in session.update as the frozen §8 shape — `tools[]` elements
+// {type:"function", function:{name, description, parameters}} (quoted
+// field rows: type "Must be `function`", function.name,
+// function.description, function.parameters). Unset = NO tools key
+// (byte-identical to the pre-H13 update), never an error.
+func TestQwenSessionUpdateCarriesTools(t *testing.T) {
+	t.Run("declared_update_carries_tools", func(t *testing.T) {
+		f := newFakeDashScope(t, fakeDSScenarioSetupOK)
+		adapter, ok := omni.Lookup("qwen")
+		if !ok {
+			t.Fatal("omni.Lookup(\"qwen\") = not-found")
+		}
+		sess, err := adapter.NewSession()
+		if err != nil {
+			t.Fatalf("qwen NewSession: %v", err)
+		}
+		setter, ok := sess.(interface{ SetToolDecls([]ToolDecl) error })
+		if !ok {
+			t.Fatalf("qwen session %T lacks SetToolDecls (H13 carrier)", sess)
+		}
+		if err := setter.SetToolDecls([]ToolDecl{
+			{Name: "get_current_weather", Description: "Fetch current weather",
+				ParametersJSONSchema: map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"location": map[string]any{"type": "string"},
+					},
+					"required": []any{"location"},
+				}},
+		}); err != nil {
+			t.Fatalf("SetToolDecls: %v", err)
+		}
+		if err := sess.Connect(t.Context(), omni.SessionConfig{
+			Vendor: "qwen", Model: fakeDSModelID,
+			BaseURL: f.baseURL(), APIKey: "fake-...ey",
+			VoiceID: fakeDSVoice,
+		}); err != nil {
+			t.Fatalf("qwen Connect: %v", err)
+		}
+		t.Cleanup(func() { _ = sess.Close() })
+		if ev := qwenWaitEvent(t, qwenEventsOf(t, sess)); ev.Kind != omni.EventReady {
+			t.Fatalf("first event = %s, want EventReady", ev.Kind)
+		}
+		m := f.connAt(t, 1).awaitUpdate(t)
+		toolsV, ok := fakeDSPath(m, "session", "tools")
+		if !ok {
+			t.Fatalf("session.update carries no tools (frozen §8): keys %v", fakeDSKeysOf(m))
+		}
+		tools := toolsV.([]any)
+		if len(tools) != 1 {
+			t.Fatalf("session.tools = %d entries, want 1", len(tools))
+		}
+		tool := tools[0].(map[string]any)
+		if tool["type"] != "function" { // §8: "Must be `function`"
+			t.Errorf("tools[0].type = %v, want \"function\" (frozen §8)", tool["type"])
+		}
+		fn, _ := tool["function"].(map[string]any)
+		if fn["name"] != "get_current_weather" || fn["description"] != "Fetch current weather" {
+			t.Errorf("tools[0].function = %v, want name/description verbatim", fn)
+		}
+		params, ok := fn["parameters"].(map[string]any)
+		if !ok || params["type"] != "object" {
+			t.Errorf("function.parameters = %v, want the JSON Schema object (§8: object with properties, required)", fn["parameters"])
+		}
+		if _, ok := params["properties"].(map[string]any); !ok {
+			t.Errorf("function.parameters.properties = %v, want the properties object", params["properties"])
+		}
+		f.connAt(t, 1).validateAll(t)
+	})
+
+	t.Run("unset_update_carries_no_tools", func(t *testing.T) {
+		f := newFakeDashScope(t, fakeDSScenarioSetupOK)
+		_, events := qwenSession(t, f)
+		if ev := qwenWaitEvent(t, events); ev.Kind != omni.EventReady {
+			t.Fatalf("first event = %s, want EventReady", ev.Kind)
+		}
+		m := f.connAt(t, 1).awaitUpdate(t)
+		if _, ok := fakeDSPath(m, "session", "tools"); ok {
+			t.Error("unset SetToolDecls must send NO tools key (no-op clause, pre-H13 byte-identity)")
+		}
+		f.connAt(t, 1).validateAll(t)
+	})
+}
+
+// TestQwenErrUnsupportedRealPath (L18): the tautological
+// errors.Is(ErrUnsupported, ErrUnsupported) sentinel test (internal/voice/
+// omni/omni_gate_test.go — a package this leaf does not own, and omni is
+// stdlib-only by its imports gate, so the real-path assertion lands HERE,
+// in the providers gate that can construct sessions). This asserts
+// errors.Is against the SENTINEL on a REAL unsupported call path: qwen
+// AppendTurn and InjectText(paraphrase) must WRAP omni.ErrUnsupported
+// (not merely mention its text), per the A9 degradation clause.
+func TestQwenErrUnsupportedRealPath(t *testing.T) {
+	sess, err := func() (omni.Session, error) {
+		adapter, ok := omni.Lookup("qwen")
+		if !ok {
+			return nil, errors.New("omni.Lookup(\"qwen\") = not-found")
+		}
+		return adapter.NewSession()
+	}()
+	if err != nil {
+		t.Fatalf("qwen NewSession: %v", err)
+	}
+	if err := sess.AppendTurn("user", "hello", false); !errors.Is(err, omni.ErrUnsupported) {
+		t.Errorf("AppendTurn error %v does not satisfy errors.Is(err, omni.ErrUnsupported) (Q-O2/A9 wrap contract)", err)
+	}
+	if err := sess.InjectText("say hi", omni.InjectParaphrase); !errors.Is(err, omni.ErrUnsupported) {
+		t.Errorf("InjectText(paraphrase) error %v does not satisfy errors.Is(err, omni.ErrUnsupported) (Q-O2/A9 wrap contract)", err)
+	}
+	// The degradation is local-only: an unconnected session never writes.
+	if err := sess.Close(); err != nil {
+		t.Fatalf("Close on the never-connected session: %v", err)
 	}
 }

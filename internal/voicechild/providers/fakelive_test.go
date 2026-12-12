@@ -421,6 +421,12 @@ type fakeLiveConn struct {
 	audioCh    chan map[string]any
 	contentCh  chan map[string]any
 	toolRespCh chan map[string]any
+	// closeCh is signalled (buffered, once) when serveConn's read loop
+	// exits — i.e. the fake OBSERVED the client terminate the WS (clean
+	// close frame, drop, or its own read deadline). M14 pin: a Close()
+	// that never closes the socket keeps the fake parked until the 12 s
+	// read timeout, so a short await deadline discriminates.
+	closeCh chan struct{}
 
 	audioSeq int // reader-goroutine-only: 1-based realtimeInput audio count
 }
@@ -431,6 +437,26 @@ func (c *fakeLiveConn) sendLine(line string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), fakeLiveEventWait)
 	defer cancel()
 	return c.conn.Write(ctx, websocket.MessageText, []byte(line))
+}
+
+// signalClosed fires the fake's "client went away" latch (buffered, once).
+func (c *fakeLiveConn) signalClosed() {
+	select {
+	case c.closeCh <- struct{}{}:
+	default:
+	}
+}
+
+// awaitClosed waits until the fake observed the client terminate the WS
+// (close frame received, or its read loop otherwise exited) within the
+// given window. M14 pin: a session Close() must actually close the socket.
+func (c *fakeLiveConn) awaitClosed(t *testing.T, within time.Duration) {
+	t.Helper()
+	select {
+	case <-c.closeCh:
+	case <-time.After(within):
+		t.Fatalf("fake live conn %d: the client never terminated the WebSocket within %s (Close() must close the socket, not just nil the field)", c.index, within)
+	}
 }
 
 // drop terminates the connection abruptly (simulates the documented ~10 min
@@ -460,6 +486,30 @@ func (c *fakeLiveConn) snapshot() (path string, query url.Values, msgs []map[str
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.path, c.query, append([]map[string]any(nil), c.msgs...)
+}
+
+// rawAt returns the n-th (0-based) recorded RAW client frame text — the
+// byte-exact wire form, for frame-shape pins (M16). Fatal past the end.
+func (c *fakeLiveConn) rawAt(t *testing.T, n int) string {
+	t.Helper()
+	deadline := time.Now().Add(fakeLiveEventWait)
+	for {
+		c.mu.Lock()
+		got := len(c.raws)
+		var raw string
+		if got > n {
+			raw = c.raws[n]
+		}
+		c.mu.Unlock()
+		if got > n {
+			return raw
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("fake live conn %d: only %d raw frames recorded, wanted frame #%d", c.index, got, n)
+			return ""
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 }
 
 // awaitSetup/awaitAudio/awaitClientContent/awaitToolResponse block on the
@@ -607,6 +657,7 @@ func (f *fakeLiveServer) handle(w http.ResponseWriter, r *http.Request) {
 		audioCh:    make(chan map[string]any, 256),
 		contentCh:  make(chan map[string]any, 256),
 		toolRespCh: make(chan map[string]any, 256),
+		closeCh:    make(chan struct{}, 1),
 	}
 	f.mu.Lock()
 	f.conns = append(f.conns, fc)
@@ -625,6 +676,7 @@ func (f *fakeLiveServer) notify(ch chan struct{}) {
 
 func (f *fakeLiveServer) serveConn(fc *fakeLiveConn) {
 	defer func() {
+		fc.signalClosed()
 		_ = fc.conn.Close(websocket.StatusNormalClosure, "fake live done")
 	}()
 	behavior := fakeLiveScenarioBehavior(f.scenario, fc.index)
