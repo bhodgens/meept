@@ -209,6 +209,20 @@ void main() {
       line('haru_pool_unavailable'),
       '10:01:02 haru: pool unavailable, call continues on cascade leg',
     );
+    // Omni leg degrade (bughunt 2026-12-11 F5/M25): omni_leg_closed
+    // renders the TUI parity strings (internal/tui/omni_status.go).
+    // The Go test TestOmniLineDartParitySource greps this file for the
+    // same strings — change both in the same commit. RED-PROOF:
+    // deleting the Dart string fails the Go parity test; deleting the
+    // Go string fails this expect.
+    expect(
+      line('omni_leg_closed'),
+      '10:01:02 omni: leg closed, call continues on cascade',
+    );
+    expect(
+      line('omni_leg_closed', reason: 'Session Closed by Vendor'),
+      '10:01:02 omni: leg closed (session closed by vendor)',
+    );
     // Every haru line is lowercase (repo UI rule).
     for (final kind in const [
       'haru_leg_attached',

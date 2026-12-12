@@ -160,7 +160,7 @@ func isHaruVoiceEventKind(kind string) bool {
 	case tuiHaruKindAttached, tuiHaruKindDuckStart, tuiHaruKindDuckEnd,
 		tuiHaruKindInjectDone, tuiHaruKindDuckCapReengaged,
 		tuiHaruKindResume, tuiHaruKindPoolUnavailable,
-		tuiHaruKindSaid, tuiHaruKindSttDeaf:
+		tuiHaruKindSaid, tuiHaruKindSttDeaf, tuiOmniKindLegClosed:
 		return true
 	}
 	return false
@@ -182,6 +182,11 @@ const (
 	tuiHaruKindPoolUnavailable  = "haru_pool_unavailable"
 	tuiHaruKindSaid             = "haru_said"
 	tuiHaruKindSttDeaf          = "stt_deaf"
+	// tuiOmniKindLegClosed mirrors tui.OmniKindLegClosed (bughunt
+	// 2026-12-11 F5/M25): the hosted omni leg's terminal close — the
+	// degrade marker the status row surfaces. It arms the SAME status
+	// path (VoiceHaruEventMsg) but renders through OmniEventLine.
+	tuiOmniKindLegClosed = "omni_leg_closed"
 )
 
 // VoiceSessionModel tracks the TUI's one local voice session. It is

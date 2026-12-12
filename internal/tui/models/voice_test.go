@@ -419,6 +419,62 @@ func TestVoiceModelPollHaruEventsDeliversHaruRows(t *testing.T) {
 	}
 }
 
+// F5/M25 (bughunt 2026-12-11 omni-leg audit): the omni degrade kind
+// (omni_leg_closed) rides the SAME status path — the poll gate
+// delivers it and ApplyHaruEvent commits it (tui.OmniKindLegClosed
+// whitelisted as tuiOmniKindLegClosed). RED-PROOF: reverting the
+// whitelist entry drops the row at BOTH gates, so this fails with 0
+// messages and an unarmed row.
+func TestVoiceModelPollDeliversOmniLegClosed(t *testing.T) {
+	fake := newOpenFake()
+	fake.eventsCallID = "call-1"
+	fake.eventRows = []map[string]any{
+		{"seq": 1, "kind": "heard", "at": "2026-12-11T10:00:00Z"},
+		{"seq": 2, "kind": "omni_leg_closed", "at": "2026-12-11T10:00:01Z", "reason": "session closed by vendor"},
+	}
+	fake.eventsCursor = 2
+	m := NewVoiceSessionModel(fake)
+	if err := m.Start("eve", ""); err != nil {
+		t.Fatalf("Start(eve) = %v", err)
+	}
+	msg := m.PollHaruEvents()
+	if msg == nil {
+		t.Fatal("PollHaruEvents returned nil with an omni_leg_closed row pending")
+	}
+	var omni int
+	var harvest func(m tea.Msg)
+	harvest = func(m tea.Msg) {
+		switch v := m.(type) {
+		case tea.BatchMsg:
+			for _, cmd := range v {
+				harvest(cmd())
+			}
+		case tea.Cmd:
+			harvest(v())
+		case VoiceHaruEventMsg:
+			if v.Kind == "omni_leg_closed" {
+				omni++
+				if v.Reason != "session closed by vendor" {
+					t.Fatalf("omni_leg_closed msg lost the reason: %q", v.Reason)
+				}
+			}
+		}
+	}
+	harvest(msg)
+	if omni != 1 {
+		t.Fatalf("poll delivered omni_leg_closed=%d, want 1 (whitelist reverted?)", omni)
+	}
+	m.ApplyHaruEvent(VoiceHaruEventMsg{Kind: "omni_leg_closed", At: "2026-12-11T10:00:01Z"})
+	if got := m.HaruStatusLine(); got != "omni_leg_closed" {
+		t.Fatalf("ApplyHaruEvent never committed the omni row: HaruStatusLine=%q", got)
+	}
+	// A non-status kind still never arms the state.
+	m.ApplyHaruEvent(VoiceHaruEventMsg{Kind: "said", At: "2026-12-11T10:00:02Z"})
+	if got := m.HaruStatusLine(); got != "omni_leg_closed" {
+		t.Fatalf("non-status kind overwrote the omni row: %q", got)
+	}
+}
+
 // wave2 fix W2-A-5: the two payload kinds (haru_said, stt_deaf) arm
 // the TUI status path exactly like the seven engine kinds — the poll
 // delivers them as VoiceHaruEventMsg with Text/Reason intact, and
