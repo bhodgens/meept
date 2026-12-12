@@ -34,8 +34,11 @@ package providers
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"log/slog"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -129,9 +132,16 @@ func geminiSendAudio(t *testing.T, s omni.Session) {
 // reconstructed 2026-11-29 during the orchestrator gate restoration —
 // Connect is synchronous through setupComplete per the adapter contract,
 // so no extra readiness wait is needed beyond the first waitEvent).
+// L18: constructed via the C-O1 registry (omni.Lookup("gemini")) — the
+// exported NewGeminiAdapter bypass is gone; the registry row is the only
+// supported construction route.
 func geminiSession(t *testing.T, f *fakeLiveServer) (omni.Session, <-chan omni.Event) {
 	t.Helper()
-	sess, err := NewGeminiAdapter().NewSession()
+	adapter, ok := omni.Lookup("gemini")
+	if !ok {
+		t.Fatal("omni.Lookup(\"gemini\") = not-found — the gemini adapter is not registered")
+	}
+	sess, err := adapter.NewSession()
 	if err != nil {
 		t.Fatalf("gemini NewSession: %v", err)
 	}
@@ -854,6 +864,306 @@ func mustSetup(m map[string]any) map[string]any {
 	v, _ := fakeLivePath(m, "setup")
 	s, _ := v.(map[string]any)
 	return s
+}
+
+// ---------------------------------------------------------------------------
+// F3 fix-wave pins (audit 2026-12-11-omni-leg-audit.md, cluster F3):
+// H11 key-redaction, M14 WS-close-on-Close, M15 emit-after-terminal,
+// M16 Interrupt frame byte-shape, H13 setup functionDeclarations.
+// APPENDED test funcs only (existing gate funcs untouched).
+// ---------------------------------------------------------------------------
+
+// TestGeminiDialErrorRedactsAPIKey (H11): the API key rides the dial URL
+// as ?key= (frozen §1), and coder/websocket's handshake-request failures
+// embed the full URL (`Get "<url>": ...`). Every wrap of a dial error must
+// carry the REDACTED form — the file header's "never logged" claim holds
+// only if Connect's returned error and every EventError text are scrubbed.
+func TestGeminiDialErrorRedactsAPIKey(t *testing.T) {
+	const secret = "SEKRIT-gemini-key-0123456789"
+
+	t.Run("refused_port_error_has_no_key", func(t *testing.T) {
+		// Dial a DEAD port (connection refused — the net/http `Get
+		// "<url>"` error form the raw failure would otherwise echo with
+		// the key inside). The fake server is created then closed so the
+		// port refuses.
+		f := newFakeLive(t, fakeLiveScenarioSetupOK)
+		base := f.baseURL()
+		f.srv.Close()
+		adapter, ok := omni.Lookup("gemini")
+		if !ok {
+			t.Fatal("omni.Lookup(\"gemini\") = not-found")
+		}
+		sess, err := adapter.NewSession()
+		if err != nil {
+			t.Fatalf("NewSession: %v", err)
+		}
+		err = sess.Connect(context.Background(), omni.SessionConfig{
+			Vendor:  "gemini",
+			Model:   fakeLiveModelID,
+			BaseURL: base,
+			APIKey:  secret,
+		})
+		if err == nil {
+			t.Fatal("Connect against a refused port = nil error, want a dial failure")
+		}
+		if strings.Contains(err.Error(), secret) {
+			t.Errorf("Connect error leaks the API key: %v", err)
+		}
+		if !strings.Contains(err.Error(), "key=[REDACTED]") {
+			t.Errorf("Connect error lacks the key=[REDACTED] marker: %v", err)
+		}
+		// The terminal EventClosed carries the same wrapped error — it must
+		// be scrubbed too (the leg WARN-logs it).
+		for _, ev := range collectEvents(t, eventsOf(t, sess), 1500*time.Millisecond) {
+			if ev.Err != nil && strings.Contains(ev.Err.Error(), secret) {
+				t.Errorf("%s event error leaks the API key: %v", ev.Kind, ev.Err)
+			}
+		}
+	})
+
+	t.Run("reconnect_eventerrors_have_no_key", func(t *testing.T) {
+		// error_close: the fake drops conn1 and refuses every redial
+		// (429). The reconnect EventError wraps (gemini.go ~763) are the
+		// audited leak surface — none may carry the key.
+		f := newFakeLive(t, fakeLiveScenarioErrorClose)
+		adapter, _ := omni.Lookup("gemini")
+		sess, err := adapter.NewSession()
+		if err != nil {
+			t.Fatalf("NewSession: %v", err)
+		}
+		if err := sess.Connect(context.Background(), omni.SessionConfig{
+			Vendor:  "gemini",
+			Model:   fakeLiveModelID,
+			BaseURL: f.baseURL(),
+			APIKey:  secret,
+		}); err != nil {
+			t.Fatalf("gemini Connect: %v", err)
+		}
+		t.Cleanup(func() { _ = sess.Close() })
+		geminiSendAudio(t, sess) // triggers the drop + refused redials
+		for _, ev := range collectEvents(t, eventsOf(t, sess), fakeLiveReconnectWait+2*time.Second) {
+			if ev.Err != nil && strings.Contains(ev.Err.Error(), secret) {
+				t.Errorf("%s event error leaks the API key: %v", ev.Kind, ev.Err)
+			}
+		}
+	})
+
+	t.Run("sanitizer unit", func(t *testing.T) {
+		// The exact recorded net/http/coder error shape (probe,
+		// coder/websocket v1.8.16): the ws URL appears with the http
+		// scheme the handshake request rewrote it to.
+		raw := errors.New(`failed to WebSocket dial: failed to send handshake request: ` +
+			`Get "http://127.0.0.1:1/ws/x?key=` + secret + `": dial tcp: connect: connection refused`)
+		got := geminiSanitizeDialErr(raw).Error()
+		if strings.Contains(got, secret) {
+			t.Errorf("sanitized error still carries the key: %s", got)
+		}
+		if !strings.Contains(got, "?key=[REDACTED]") {
+			t.Errorf("sanitized error lacks the marker: %s", got)
+		}
+		if !strings.Contains(got, "/ws/x") {
+			t.Errorf("sanitized error lost the diagnostic path: %s", got)
+		}
+		if geminiSanitizeDialErr(nil) != nil {
+			t.Error("geminiSanitizeDialErr(nil) must be nil")
+		}
+	})
+}
+
+// TestGeminiCloseClosesSocket (M14): Close must actually terminate the WS
+// (the fake observes the socket close) — the old line order read conn
+// AFTER nil-ing it, so closeConnLogged never ran and every call leaked the
+// vendor socket. The broken shape only surfaces a fake read-loop
+// termination after the fake's 12 s read deadline, so a short window
+// discriminates.
+func TestGeminiCloseClosesSocket(t *testing.T) {
+	f := newFakeLive(t, fakeLiveScenarioSetupOK)
+	sess, events := geminiSession(t, f)
+	_ = events
+	if err := sess.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	f.connAt(t, 1).awaitClosed(t, 3*time.Second)
+}
+
+// TestGeminiEmitAfterTerminalNoPanic (M15): emits racing the terminal
+// close must DROP, never panic-send on the closed channel (a panic here
+// kills the shared child process and every live call). Run under -race.
+func TestGeminiEmitAfterTerminalNoPanic(t *testing.T) {
+	f := newFakeLive(t, fakeLiveScenarioSetupOK)
+	sess, _ := geminiSession(t, f)
+	gs, ok := sess.(*geminiLiveSession)
+	if !ok {
+		t.Fatalf("gemini session is %T, want *geminiLiveSession", sess)
+	}
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			for j := 0; j < 50; j++ {
+				gs.emit(omni.Event{Kind: omni.EventError, Err: errors.New("racer")})
+				gs.emit(omni.Event{Kind: omni.EventAudioChunk, Audio: []byte{1}})
+			}
+		}(i)
+	}
+	// Teardown concurrent with the emitters (terminal + Close paths).
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		_ = sess.Close()
+	}()
+	wg.Wait()
+	// Post-terminal emits: the latch drops them (no panic, no block).
+	gs.emit(omni.Event{Kind: omni.EventError, Err: errors.New("after terminal")})
+	gs.emit(omni.Event{Kind: omni.EventClosed})
+	// Channel must be drained/closed already — receiving never blocks.
+	for range eventsOf(t, sess) {
+	}
+}
+
+// TestGeminiInterruptFrameShape (M16, owner-call O-A): the EXACT frame the
+// adapter sends on Interrupt() is pinned byte-for-byte. The shipped shape
+// is clientContent{turns:[], turnComplete:true}: the research doc §6/D5
+// froze turnComplete:false, but master.md amendment A9 (binding, ruling
+// (ii)) froze turnComplete:true per the capabilities quote "turn_complete
+// =true unconditionally interrupts generation" (§9/Q-V4). The gate fake
+// CANNOT prove interrupted:true off a clientContent interrupt — its
+// interrupt_flush scenario fires `interrupted` on the THIRD realtimeInput
+// AUDIO frame (server-VAD barge-in path), never in reaction to any
+// clientContent frame — so the fake cannot adjudicate O-A; this pin makes
+// any future flip a deliberate, evidence-carrying change instead of drift.
+func TestGeminiInterruptFrameShape(t *testing.T) {
+	f := newFakeLive(t, fakeLiveScenarioSetupOK)
+	sess, events := geminiSession(t, f)
+	if ev := waitEvent(t, events); ev.Kind != omni.EventReady {
+		t.Fatalf("first event = %s, want EventReady", ev.Kind)
+	}
+	if err := sess.Interrupt(); err != nil {
+		t.Fatalf("Interrupt: %v", err)
+	}
+	fc := f.connAt(t, 1)
+	fc.awaitClientContent(t) // frame #1 (frame #0 is the setup)
+	raw := fc.rawAt(t, 1)
+	// Byte-shape: exactly the clientContent envelope, empty turns, and
+	// turnComplete:true (Go map marshalling sorts keys: turnComplete
+	// before turns).
+	var m map[string]any
+	if err := json.Unmarshal([]byte(raw), &m); err != nil {
+		t.Fatalf("interrupt frame is not JSON: %s", raw)
+	}
+	if len(m) != 1 {
+		t.Fatalf("interrupt frame top-level keys %v, want exactly one (clientContent)", fakeLiveKeysOf(m))
+	}
+	cc, ok := m["clientContent"].(map[string]any)
+	if !ok {
+		t.Fatalf("interrupt frame = %s, want {\"clientContent\":{…}}", raw)
+	}
+	if len(cc) != 2 {
+		t.Fatalf("clientContent keys %v, want exactly turns + turnComplete", cc)
+	}
+	turns, ok := cc["turns"].([]any)
+	if !ok || len(turns) != 0 {
+		t.Errorf("clientContent.turns = %v, want the EMPTY array (interrupt adds no history)", cc["turns"])
+	}
+	if tc, ok := cc["turnComplete"].(bool); !ok || !tc {
+		t.Errorf("clientContent.turnComplete = %v, want true (A9 ruling (ii); O-A doc-vs-A9 conflict stays an owner call — see the test header and gemini.go Interrupt doc comment)", cc["turnComplete"])
+	}
+	// And the fake must NOT react to the interrupt frame with an
+	// interrupted event (evidence for O-A: turnComplete:false would yield
+	// NOTHING observable on this fake either).
+	for _, ev := range collectEvents(t, events, 1200*time.Millisecond) {
+		if ev.Kind == omni.EventInterrupted {
+			t.Error("fake fired EventInterrupted in reaction to a clientContent frame (the interrupted script is audio-VAD-driven; if this ever changes, O-A can be adjudicated — re-run the doc-shape flip)")
+		}
+	}
+	// Interrupted HANDLING itself stays proven on the server-VAD path:
+	// TestGeminiAudioEvents/interrupt_flush_stops_pending_audio asserts
+	// scripted interrupted:true ⇒ EventInterrupted + pending audio stop.
+	fc.validateAll(t)
+}
+
+// TestGeminiSetupCarriesFunctionDeclarations (H13): SetToolDecls BEFORE
+// Connect must land in the setup turn as the frozen §8 shape
+// `tools[{functionDeclarations:[…]}]`; UNSET must be a no-op (no tools
+// key — byte-identical to the pre-H13 setup, ErrUnsupported-free).
+func TestGeminiSetupCarriesFunctionDeclarations(t *testing.T) {
+	t.Run("declared_setup_carries_tools", func(t *testing.T) {
+		f := newFakeLive(t, fakeLiveScenarioSetupOK)
+		adapter, _ := omni.Lookup("gemini")
+		sess, err := adapter.NewSession()
+		if err != nil {
+			t.Fatalf("NewSession: %v", err)
+		}
+		setter, ok := sess.(interface{ SetToolDecls([]ToolDecl) error })
+		if !ok {
+			t.Fatalf("gemini session %T lacks SetToolDecls (H13 carrier)", sess)
+		}
+		if err := setter.SetToolDecls([]ToolDecl{
+			{Name: "get_weather", Description: "Current weather for a city",
+				ParametersJSONSchema: map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"location": map[string]any{"type": "string"},
+					},
+					"required": []string{"location"},
+				}},
+			{Name: "name_only"},
+			{Name: ""}, // skipped
+		}); err != nil {
+			t.Fatalf("SetToolDecls: %v", err)
+		}
+		if err := sess.Connect(context.Background(), omni.SessionConfig{
+			Vendor: "gemini", Model: fakeLiveModelID,
+			BaseURL: f.baseURL(), APIKey: "fake-...ey",
+			VoiceID: fakeLiveVoice,
+		}); err != nil {
+			t.Fatalf("Connect: %v", err)
+		}
+		t.Cleanup(func() { _ = sess.Close() })
+		setup := f.connAt(t, 1).awaitSetup(t)
+		toolsV, ok := fakeLivePath(setup, "setup", "tools")
+		if !ok {
+			t.Fatalf("setup carries no tools (frozen §8): keys %v", fakeLiveKeysOf(mustSetup(setup)))
+		}
+		tools := toolsV.([]any)
+		if len(tools) != 1 {
+			t.Fatalf("setup.tools = %d entries, want 1 (one Tool with functionDeclarations)", len(tools))
+		}
+		tool := tools[0].(map[string]any)
+		fdsV, ok := tool["functionDeclarations"]
+		if !ok {
+			t.Fatalf("Tool keys %v, want functionDeclarations (frozen §8 wire shape)", fakeLiveKeysOf(tool))
+		}
+		fds := fdsV.([]any)
+		if len(fds) != 2 {
+			t.Fatalf("functionDeclarations = %d entries, want 2 (empty name skipped)", len(fds))
+		}
+		fd0 := fds[0].(map[string]any)
+		if fd0["name"] != "get_weather" || fd0["description"] != "Current weather for a city" {
+			t.Errorf("functionDeclarations[0] = %v, want name/description verbatim", fd0)
+		}
+		params, ok := fd0["parameters"].(map[string]any)
+		if !ok || params["type"] != "object" {
+			t.Errorf("functionDeclarations[0].parameters = %v, want the JSON Schema object", fd0["parameters"])
+		}
+		fd1 := fds[1].(map[string]any)
+		if fd1["name"] != "name_only" || len(fd1) != 1 {
+			t.Errorf("functionDeclarations[1] = %v, want the minimal name-only declaration (frozen §8 example form)", fd1)
+		}
+		f.connAt(t, 1).validateAll(t)
+	})
+
+	t.Run("unset_setup_carries_no_tools", func(t *testing.T) {
+		f := newFakeLive(t, fakeLiveScenarioSetupOK)
+		_, events := geminiSession(t, f)
+		_ = events
+		setup := f.connAt(t, 1).awaitSetup(t)
+		if _, ok := fakeLivePath(setup, "setup", "tools"); ok {
+			t.Error("unset SetToolDecls must send NO tools key (no-op clause, pre-H13 byte-identity)")
+		}
+		f.connAt(t, 1).validateAll(t)
+	})
 }
 
 // The gate consumes ONLY the landed C-O1 surface (registry + Session +

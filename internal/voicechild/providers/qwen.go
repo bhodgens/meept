@@ -100,11 +100,39 @@ const (
 	qwenWriteTimeout    = 5 * time.Second
 
 	// qwenToolAckOutput is the non-empty function_call_output the adapter
-	// auto-sends at response.function_call_arguments.done to complete the
-	// frozen §8 round-trip (conversation.item.create + response.create).
-	// The host tool lane learns of the call via the C-O1 EventToolCall.
+	// writes ONLY as the bounded-timeout fallback (H12) when the daemon's
+	// tool_response never arrives: the frozen §8 round-trip REQUIRES the
+	// pair (conversation.item.create + response.create) to close the
+	// vendor's response slot — silence wedges the session's turn loop.
+	// The PRIMARY path is RespondToolResult with the REAL tool result;
+	// this fabricated ack is the loud-ish last resort that keeps the call
+	// alive (the hosted model hears "delivered by the host tool lane"
+	// instead of the data — a degraded answer beats a dead session).
 	qwenToolAckOutput = "tool call accepted; result delivered by the host tool lane"
+
+	// qwenToolResultTimeout bounds how long the adapter waits for the
+	// daemon's tool_response (the leg relays it to RespondToolResult)
+	// before falling back to the fabricated ack above. Sized above the
+	// daemon's own tool-lane bound (internal/daemon/
+	// voice_omni_wiring.go omniToolExecTimeout = 30 s, plus RPC hop
+	// slack): the fallback only fires when the result can never arrive,
+	// never while the tool lane is still legitimately executing.
+	qwenToolResultTimeout = 45 * time.Second
 )
+
+// Compile pins (L18): the qwen session satisfies omni.Session — a
+// signature drift fails the build, not a test.
+var _ omni.Session = (*qwenSessionImpl)(nil)
+
+// qwenPendingToolCall is one hosted tool call whose REAL result is still
+// owed to the vendor (H12): {call_id, item_id} retained from
+// response.function_call_arguments.done until RespondToolResult answers
+// it or the bounded fallback timer fires.
+type qwenPendingToolCall struct {
+	callID string
+	itemID string
+	timer  *time.Timer
+}
 
 // qwenResponseCancel is the §6/§12 response.cancel client event, quoted by
 // NAME only in the frozen contract — no payload fields exist for it.
@@ -132,16 +160,28 @@ type qwenSessionImpl struct {
 
 	done chan struct{} // closed once by Close; aborts every blocking select
 
-	mu         sync.Mutex // guards conn + config below (fetch-only from callers)
-	conn       *websocket.Conn
-	ctx        context.Context    // session lifetime; never mutated after Connect
-	cancel     context.CancelFunc // nil until Connect
-	baseURL    string             // dialed VERBATIM (A9: never rebuilt)
-	apiKey     string             // handshake header ONLY; never logged
-	voiceID    string
-	vadWire    any // turn_detection payload for the session.update builder
-	closed     bool
-	runStarted bool
+	mu      sync.Mutex // guards conn + config below (fetch-only from callers)
+	conn    *websocket.Conn
+	ctx     context.Context    // session lifetime; never mutated after Connect
+	cancel  context.CancelFunc // nil until Connect
+	baseURL string             // dialed VERBATIM (A9: never rebuilt)
+	apiKey  string             // handshake header ONLY; never logged
+	voiceID string
+	vadWire any // turn_detection payload for the session.update builder
+	// toolDecls: H13 pre-Connect tool declarations (SetToolDecls),
+	// emitted in every session.update's `tools` array (frozen §8 shape).
+	toolDecls []ToolDecl
+	// pendingTools: H12 retained {call_id, item_id} of hosted tool calls
+	// whose REAL result is still owed to the vendor, oldest first. Each
+	// entry arms its own bounded fallback timer; RespondToolResult pops
+	// the head, the fallback writes the fabricated ack. mu-guarded.
+	pendingTools []*qwenPendingToolCall
+	// toolTimeoutOverride lets a test shrink the fallback window (0 = the
+	// production qwenToolResultTimeout). mu-guarded, read-only in
+	// retainToolCall.
+	toolTimeoutOverride time.Duration
+	closed              bool
+	runStarted          bool
 
 	wg         sync.WaitGroup // the single run goroutine
 	readyOnce  sync.Once      // EventReady exactly once per session lifetime
@@ -265,6 +305,11 @@ func (s *qwenSessionImpl) run(initial *websocket.Conn) {
 			slog.Debug("qwen omni: conn close during pump exit", "err", cerr)
 		}
 		s.setConn(nil)
+		// H12 teardown hygiene: retained tool calls belonged to the DEAD
+		// conn — a fallback ack fired later onto a rebuilt/fresh session
+		// would answer a call the new session never made. Drop them (and
+		// stop their timers) before any reconnect or exit path.
+		s.cancelPendingTools()
 		if s.isDone() {
 			return // Close-initiated teardown: errors never surface (never fail the call)
 		}
@@ -396,23 +441,165 @@ func (s *qwenSessionImpl) dispatch(conn *websocket.Conn, m map[string]any) {
 		callID, _ := m["call_id"].(string)
 		name, _ := m["name"].(string)
 		args, _ := m["arguments"].(string)
+		itemID := qwenString(m["item_id"])
+		// H12: the round-trip is DEFERRED, not auto-acked. The fabricated
+		// placeholder the old code wrote here made the hosted model speak
+		// as if the tool had succeeded with no data, and the leg's real
+		// tool_response frame (narrow-interface probe, omni_leg.go) had no
+		// RespondToolResult to land on — the whole vendor-native tool route
+		// was broken. Now: RETAIN {call_id, item_id} BEFORE announcing the
+		// call (a consumer that answers immediately can never race the
+		// retention — the gemini adapter keeps the same order), and arm the
+		// bounded fallback; the daemon's tool_response arrives via
+		// RespondToolResult(result) and writes the REAL §8 pair
+		// (conversation.item.create(function_call_output) + response.create,
+		// verbatim order). The frozen ack fires ONLY when no daemon answer
+		// ever arrives — the round-trip pair must still close, or the
+		// vendor's response slot wedges the session.
+		s.retainToolCall(callID, itemID)
 		s.emit(omni.Event{Kind: omni.EventToolCall, ID: callID, Name: name, Args: []byte(args)})
-		// Frozen §8 round-trip, verbatim order: conversation.item.create
-		// (function_call_output + call_id + output) then response.create.
-		item := map[string]any{
-			"type": "conversation.item.create",
-			"item": map[string]any{
-				"id":      qwenString(m["item_id"]),
-				"type":    "function_call_output",
-				"call_id": callID,
-				"output":  qwenToolAckOutput,
-			},
-		}
-		s.writeJSON(conn, item)
-		s.writeJSON(conn, map[string]any{"type": "response.create"})
 		s.closeEventStream() // the tool turn closed with the round-trip
 	default:
 		// Unknown vendor event: tolerated, never fatal (A9 type-only rule).
+	}
+}
+
+// ---------------------------------------------------------------------------
+// H12: deferred tool round-trip (the C-O7 vendor-native route's qwen half)
+// ---------------------------------------------------------------------------
+
+// retainToolCall stores one hosted tool call's {call_id, item_id} (from
+// response.function_call_arguments.done) and arms the bounded fallback
+// timer (qwenToolResultTimeout). If the daemon's tool_response never
+// reaches RespondToolResult, the timer writes the frozen §8 pair with the
+// fabricated ack so the vendor's response slot still closes — a degraded
+// answer beats a wedged session. STOPPED on RespondToolResult, Close, and
+// connection rebuild (the old conn is dead; a late frame there is worse
+// than silence the fresh session's turn flow replaces).
+func (s *qwenSessionImpl) retainToolCall(callID, itemID string) {
+	p := &qwenPendingToolCall{callID: callID, itemID: itemID}
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return
+	}
+	// time.AfterFunc idiom (repo: voicechild clips.go/pipeline.go timer
+	// fields): created UNDER mu so a racing RespondToolResult can never
+	// observe a half-written p.timer; the callback itself re-takes mu and
+	// re-checks membership, so a concurrent answer/Close wins cleanly.
+	timeout := s.toolTimeoutOverride
+	if timeout <= 0 {
+		timeout = qwenToolResultTimeout // production default (documented const)
+	}
+	p.timer = time.AfterFunc(timeout, func() { s.toolFallback(p) })
+	s.pendingTools = append(s.pendingTools, p)
+	s.mu.Unlock()
+}
+
+// toolFallback answers ONE retained call with the fabricated ack after the
+// bounded timeout — only if it is still pending (RespondToolResult/Close
+// never raced ahead).
+func (s *qwenSessionImpl) toolFallback(p *qwenPendingToolCall) {
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return
+	}
+	idx := -1
+	for i, pend := range s.pendingTools {
+		if pend == p {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		s.mu.Unlock() // answered by RespondToolResult first: nothing owed
+		return
+	}
+	s.pendingTools = append(s.pendingTools[:idx], s.pendingTools[idx+1:]...)
+	conn := s.conn
+	s.mu.Unlock()
+	slog.Warn("qwen omni: tool result timeout, sending fabricated ack",
+		"call_id", p.callID, "timeout", qwenToolResultTimeout.String())
+	// The pair rides the conn captured under mu; conn nil (reconnect in
+	// flight) drops the ack — the rebuild path never replays a dead
+	// session's tool turn.
+	s.writeToolOutput(conn, p, qwenToolAckOutput)
+}
+
+// RespondToolResult answers the OLDEST retained tool call with the tool
+// lane's REAL result (§8: conversation.item.create with
+// function_call_output + the retained call_id + output, then
+// response.create, verbatim order). The optional adapter-local capability
+// the child leg probes (omni_leg.go omniHandleToolResponse's narrow
+// interface) — the gemini adapter carries the same verb, same contract.
+// No retained call (or a torn-down session) is an error, never a silent
+// no-op: the leg WARN-logs the drop posture.
+func (s *qwenSessionImpl) RespondToolResult(result string) error {
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return errors.New("qwen: tool response with no live session")
+	}
+	if len(s.pendingTools) == 0 {
+		s.mu.Unlock()
+		return errors.New("qwen: RespondToolResult with no retained tool call")
+	}
+	p := s.pendingTools[0]
+	s.pendingTools = s.pendingTools[1:]
+	conn := s.conn
+	s.mu.Unlock()
+	if p.timer != nil {
+		p.timer.Stop() // the fabricated-ack fallback never fires for this call
+	}
+	if conn == nil {
+		return errors.New("qwen: tool response with no live connection")
+	}
+	// §8: output is a string ("The tool function execution result").
+	// Pass the tool lane's payload verbatim; empty degrades to a
+	// non-empty marker so the vendor never receives a blank output.
+	out := result
+	if out == "" {
+		out = qwenToolAckOutput
+	}
+	s.writeToolOutput(conn, p, out)
+	return nil
+}
+
+// writeToolOutput writes the frozen §8 round-trip pair for one retained
+// call: conversation.item.create(function_call_output + call_id + item_id
+// + output) then response.create. conn may be nil (dropped, debug-logged).
+func (s *qwenSessionImpl) writeToolOutput(conn *websocket.Conn, p *qwenPendingToolCall, output string) {
+	if conn == nil {
+		slog.Debug("qwen omni: tool output write skipped (no live conn)", "call_id", p.callID)
+		return
+	}
+	item := map[string]any{
+		"type": "conversation.item.create",
+		"item": map[string]any{
+			"id":      p.itemID,
+			"type":    "function_call_output",
+			"call_id": p.callID,
+			"output":  output,
+		},
+	}
+	s.writeJSON(conn, item)
+	s.writeJSON(conn, map[string]any{"type": "response.create"})
+}
+
+// cancelPendingTools stops every armed fallback timer and drops the
+// retained calls (Close + every connection rebuild: a late fabricated ack
+// on a dead/fresh conn is worse than no ack — the fresh session's turn
+// flow takes over).
+func (s *qwenSessionImpl) cancelPendingTools() {
+	s.mu.Lock()
+	pend := s.pendingTools
+	s.pendingTools = nil
+	s.mu.Unlock()
+	for _, p := range pend {
+		if p.timer != nil {
+			p.timer.Stop()
+		}
 	}
 }
 
@@ -443,30 +630,88 @@ func (s *qwenSessionImpl) sessionUpdatePayload() map[string]any {
 	if voice == "" {
 		voice = qwenDefaultVoice
 	}
-	return map[string]any{
-		"type": "session.update",
-		"session": map[string]any{
-			"modalities":     []string{"text", "audio"},
-			"turn_detection": s.vadWire,
-			"audio": map[string]any{
-				"input": map[string]any{
-					"format": map[string]any{
-						"type":           "pcm",
-						"sample_rate":    16000,
-						"sample_format":  "s16le",
-						"channels":       1,
-						"packing":        "interleaved",
-						"channel_layout": "mono",
-					},
-				},
-				"output": map[string]any{
-					"voice":  voice,
-					"format": map[string]any{"type": "pcm", "sample_rate": 24000},
+	sess := map[string]any{
+		"modalities":     []string{"text", "audio"},
+		"turn_detection": s.vadWire,
+		"audio": map[string]any{
+			"input": map[string]any{
+				"format": map[string]any{
+					"type":           "pcm",
+					"sample_rate":    16000,
+					"sample_format":  "s16le",
+					"channels":       1,
+					"packing":        "interleaved",
+					"channel_layout": "mono",
 				},
 			},
-			"input_audio_transcription": map[string]any{"model": qwenASRModel},
+			"output": map[string]any{
+				"voice":  voice,
+				"format": map[string]any{"type": "pcm", "sample_rate": 24000},
+			},
 		},
+		"input_audio_transcription": map[string]any{"model": qwenASRModel},
 	}
+	// H13 (C-O7): declare the tool set on session.update — frozen §8
+	// ([client-events] §session.update → `tools`): array elements with
+	// `type` "Must be `function`", `function.name`, `function.description`,
+	// `function.parameters` (object with properties, required). Set only
+	// when the caller used SetToolDecls (unset = byte-identical to the
+	// pre-H13 update; the §8 caveat "tools and enable_search are
+	// incompatible" never applies here — enable_search is never sent).
+	if tools := qwenToolsWire(s.snapshotToolDecls()); len(tools) > 0 {
+		sess["tools"] = tools
+	}
+	return map[string]any{
+		"type":    "session.update",
+		"session": sess,
+	}
+}
+
+// qwenToolsWire maps []ToolDecl onto the frozen §8 wire array:
+// [{type:"function", function:{name, description, parameters}}]. Empty
+// name = skipped; empty description/parameters = omitted (the doc quotes
+// all three fields; name-only is the minimal legal declaration).
+func qwenToolsWire(decls []ToolDecl) []map[string]any {
+	var tools []map[string]any
+	for _, d := range decls {
+		if d.Name == "" {
+			continue
+		}
+		fn := map[string]any{"name": d.Name}
+		if d.Description != "" {
+			fn["description"] = d.Description
+		}
+		if len(d.ParametersJSONSchema) > 0 {
+			fn["parameters"] = d.ParametersJSONSchema
+		}
+		tools = append(tools, map[string]any{"type": "function", "function": fn})
+	}
+	return tools
+}
+
+// SetToolDecls is the H13 pre-Connect tools-declaration carrier. Store
+// BEFORE Connect (the session.update handshake picks them up on the pump);
+// on a LIVE ready session the declaration rides a fresh session.update —
+// legal on this vendor (unlike Gemini, DashScope documents repeated
+// session.update; the VAD-mode switch already uses the same frozen
+// builder mid-session). An empty list is a clean no-op returning nil.
+func (s *qwenSessionImpl) SetToolDecls(decls []ToolDecl) error {
+	s.mu.Lock()
+	s.toolDecls = append([]ToolDecl(nil), decls...)
+	conn := s.conn
+	s.mu.Unlock()
+	if conn == nil || !s.ready.Load() {
+		return nil // pre-Connect: applied at the handshake; mid-dial: same
+	}
+	s.writeJSON(conn, s.sessionUpdatePayload())
+	return nil
+}
+
+// snapshotToolDecls copies the stored declarations under mu.
+func (s *qwenSessionImpl) snapshotToolDecls() []ToolDecl {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]ToolDecl(nil), s.toolDecls...)
 }
 
 // SendAudio forwards one 16k s16le mono chunk as the frozen §3
@@ -615,7 +860,10 @@ func (s *qwenSessionImpl) Close() error {
 		cancel()
 	}
 	close(s.done) // unblocks any emit/backoff BEFORE wg.Wait (no deadlock)
-	s.wg.Wait()   // run's deferred closeEventStream closes the stream
+	// H12: drop retained tool calls + stop their fallback timers — a timer
+	// firing after teardown must never write onto a dead conn.
+	s.cancelPendingTools()
+	s.wg.Wait() // run's deferred closeEventStream closes the stream
 	return nil
 }
 

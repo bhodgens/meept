@@ -36,6 +36,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -84,20 +85,72 @@ const (
 // flood is worthless).
 const geminiEventBuffer = 256
 
-// Adapter is the gemini omni.Adapter (C-O1). Constructed via init-time
-// registration; NewGeminiAdapter is exported for direct use in tests.
-type Adapter struct{}
+// geminiAdapter is the gemini omni.Adapter (C-O1). Unexported (L18): the
+// ONLY supported construction route is the C-O1 registry inversion —
+// omni.Lookup("gemini") (the package's API surface is the registry row,
+// not a bare exported Adapter symbol). Registered at init time.
+type geminiAdapter struct{}
 
-// NewGeminiAdapter returns the gemini Adapter.
-func NewGeminiAdapter() *Adapter { return &Adapter{} }
+// Compile pins (L18): the adapter satisfies omni.Adapter and the session
+// satisfies omni.Session — a signature drift fails the build, not a test.
+var (
+	_ omni.Adapter = (*geminiAdapter)(nil)
+	_ omni.Session = (*geminiLiveSession)(nil)
+)
 
 // Name is the registry key == the C-O2 omni_vendor value.
-func (a *Adapter) Name() string { return "gemini" }
+func (a *geminiAdapter) Name() string { return "gemini" }
 
 // NewSession constructs a fresh, unconnected gemini Session.
-func (a *Adapter) NewSession() (omni.Session, error) { return newGeminiLiveSession(), nil }
+func (a *geminiAdapter) NewSession() (omni.Session, error) { return newGeminiLiveSession(), nil }
 
-func init() { omni.Register(NewGeminiAdapter()) }
+func init() { omni.Register(&geminiAdapter{}) }
+
+// ToolDecl is one hosted tool declaration carried to the vendor at setup
+// (H13 / C-O7): the adapter-side half of the tools-declaration carrier.
+// The leg caller (omni_leg.go) maps the employee's allowed tool set onto
+// these and calls SetToolDecls BEFORE Connect; ParametersJSONSchema is
+// the tool's JSON Schema for its arguments (object shape; nil/empty = a
+// name-only declaration, the exact minimal form the frozen research doc
+// §8 example shows: {"name": "turn_on_the_lights"}).
+type ToolDecl struct {
+	Name                 string
+	Description          string
+	ParametersJSONSchema map[string]any
+}
+
+// geminiSanitizeDialErr redacts the query of every URL quoted in a dial
+// error (H11). The API key rides the dial URL as ?key= (frozen §1: "your
+// API key as a query parameter"), and coder/websocket wraps handshake
+// failures with the net/http form `Get "<url>": ...` — the full
+// key-bearing URL. Every wrap of a websocket.Dial error goes through this
+// FIRST, so no EventError/Connect error text (all of which the child
+// WARN-logs) can carry the secret. Redaction is regex-driven over any
+// http/https URL with a query — not just the Get "..." fragment — so an
+// unexpected vendor error form cannot smuggle the key through.
+func geminiSanitizeDialErr(err error) error {
+	if err == nil {
+		return nil
+	}
+	return errors.New(geminiRedactURLQuery(err.Error()))
+}
+
+// geminiURLWithQuery matches an http(s)/ws(s) URL carrying a query string
+// (coder/websocket normalizes ws→http in its wrapped net/http errors; the
+// broader class also covers any raw-URL echo form).
+var geminiURLWithQuery = regexp.MustCompile(`(?i)(?:https?|wss?)://[^\s"]*\?[^\s"]*`)
+
+// geminiRedactURLQuery replaces every query in every URL with a
+// key=[REDACTED] marker — the URL path/authority stays (diagnostically
+// valuable), the credentials never do.
+func geminiRedactURLQuery(s string) string {
+	return geminiURLWithQuery.ReplaceAllStringFunc(s, func(u string) string {
+		if i := strings.Index(u, "?"); i >= 0 {
+			return u[:i] + "?key=[REDACTED]"
+		}
+		return u
+	})
+}
 
 // geminiLiveSession is one Gemini Live session (C-O1). It owns the WS conn,
 // the read pump goroutine, and the event delivery channel (omni.EventSource).
@@ -123,6 +176,10 @@ type geminiLiveSession struct {
 	cancel context.CancelFunc // cancels the session-scope context
 	events chan omni.Event    // event delivery (omni.EventSource)
 	deferq []omni.Event       // head-of-line requeue (once-guard drain)
+	// toolDecls: H13 pre-Connect tool declarations (SetToolDecls).
+	// Written before Connect (or under mu); read by setupMessage on
+	// every dial, so lifecycle re-dials carry the same tools.
+	toolDecls []ToolDecl
 	// readySeen is the EventReady once-guard; re-armed by a lifecycle
 	// resume (C-O8 interlock: EventReady re-emits after auto-resume).
 	readySeen bool
@@ -234,6 +291,7 @@ func (s *geminiLiveSession) setupMessage() map[string]any {
 	s.mu.Lock()
 	cfg := s.cfg
 	handle := s.handle
+	decls := s.toolDecls
 	s.mu.Unlock()
 
 	model := cfg.Model
@@ -275,6 +333,33 @@ func (s *geminiLiveSession) setupMessage() map[string]any {
 	if handle != "" {
 		setup["sessionResumption"] = map[string]any{"handle": handle} // §10: resume dial
 	}
+	// H13 (C-O7): declare the employee's tool set at setup — frozen §8:
+	// setup `tools[{functionDeclarations:[…]}]` (wire casing per the
+	// §2 field table's camelCase rule; the §8 example's minimal
+	// declaration is {"name": …}, with description/parameters added only
+	// when the caller carries them). Config is immutable mid-session
+	// (§10: "You cannot update the configuration while the connection is
+	// open"), so this setup carrier is the ONLY declaration point —
+	// re-dials rebuild setup from the retained s.toolDecls.
+	if len(decls) > 0 {
+		fds := make([]map[string]any, 0, len(decls))
+		for _, d := range decls {
+			if d.Name == "" {
+				continue
+			}
+			fd := map[string]any{"name": d.Name}
+			if d.Description != "" {
+				fd["description"] = d.Description
+			}
+			if len(d.ParametersJSONSchema) > 0 {
+				fd["parameters"] = d.ParametersJSONSchema
+			}
+			fds = append(fds, fd)
+		}
+		if len(fds) > 0 {
+			setup["tools"] = []map[string]any{{"functionDeclarations": fds}}
+		}
+	}
 	return map[string]any{"setup": setup}
 }
 
@@ -300,7 +385,15 @@ func (s *geminiLiveSession) dialAndSetup(ctx context.Context) error {
 	// 2026-11-29).
 	conn, _, err := websocket.Dial(dialCtx, geminiDialURL(cfg.BaseURL, geminiBidiPath, cfg.APIKey), nil) //nolint:mutexio
 	if err != nil {
-		return fmt.Errorf("gemini: dial: %w", err)
+		// H11: the raw dial error embeds the FULL URL — including
+		// ?key=<APIKey> — in its `Get "<url>"` fragment (coder/websocket
+		// wraps net/http errors). Sanitize BEFORE wrapping so every
+		// downstream surface (this error's Connect return, the reconnect
+		// EventError, the WARN logs the leg writes on those) carries the
+		// redacted form; the file header's "never logged" claim holds.
+		// The wrap is a NEW error (chain intentionally dropped: the
+		// un-redacted cause text must never be reachable via Unwrap).
+		return fmt.Errorf("gemini: dial: %w", geminiSanitizeDialErr(err))
 	}
 
 	if err := writeConnJSON(ctx, conn, mustMarshal(s.setupMessage())); err != nil {
@@ -400,7 +493,25 @@ func writeConnJSON(ctx context.Context, conn *websocket.Conn, data []byte) error
 // emit enqueues one event; drop-with-log on a full buffer (backpressure
 // policy: the realtime audio lane never blocks the pump). A terminal
 // event (Closed) always makes room — it is the lifecycle's last word.
+//
+// M15: the send is gated on the terminated latch UNDER s.mu. terminal()
+// sets terminated and close(s.events) inside one mu section, so an emit
+// that observes terminated==false either completes before the close (the
+// channel is still open) or drops after it — a reconnect-path emit racing
+// the teardown can never panic-send on a closed channel.
 func (s *geminiLiveSession) emit(ev omni.Event) {
+	s.mu.Lock()
+	s.emitLocked(ev)
+	s.mu.Unlock()
+}
+
+// emitLocked is the gated send; CALLER HOLDS s.mu (never I/O or blocking —
+// every send is a non-blocking select with a default).
+func (s *geminiLiveSession) emitLocked(ev omni.Event) {
+	if s.terminated {
+		slog.Debug("gemini omni: event dropped after terminal close", "kind", string(ev.Kind))
+		return
+	}
 	select {
 	case s.events <- ev:
 		return
@@ -433,7 +544,7 @@ func (s *geminiLiveSession) emitReady() {
 		return
 	}
 	s.readySeen = true
-	s.emit(omni.Event{Kind: omni.EventReady})
+	s.emitLocked(omni.Event{Kind: omni.EventReady})
 }
 
 // armReady re-arms the once-guard for a lifecycle resume.
@@ -856,35 +967,34 @@ func (s *geminiLiveSession) freshSessionFallback(ctx context.Context, cause erro
 }
 
 // terminal ends the session: EventClosed (unless teardown-silent), drain
-// the deferred queue, close the event channel. Exactly-once.
+// the deferred queue, close the event channel. Exactly-once. The whole
+// sequence runs under s.mu (M15): the terminal EventClosed and the
+// deferred drain land BEFORE the terminated latch drops later sends, then
+// the latch is set and the channel closed in the same mu section — every
+// concurrent emit either lands in the buffer before the close or sees the
+// latch and drops; a send-on-closed panic is structurally impossible.
 func (s *geminiLiveSession) terminal(err error) {
 	s.mu.Lock()
 	if s.terminated {
 		s.mu.Unlock()
 		return
 	}
-	s.terminated = true
-	s.mu.Unlock()
 	if err != nil {
-		s.emit(omni.Event{Kind: omni.EventClosed, Err: err})
+		s.emitLocked(omni.Event{Kind: omni.EventClosed, Err: err})
 	}
-	s.drainDeferred()
+	s.drainDeferredLocked()
+	s.terminated = true
 	close(s.events)
+	s.mu.Unlock()
 }
 
-// drainDeferred flushes the head-of-line requeue into the channel before
-// the terminal close so no deferred event is lost.
-func (s *geminiLiveSession) drainDeferred() {
-	for {
-		s.mu.Lock()
-		if len(s.deferq) == 0 {
-			s.mu.Unlock()
-			return
-		}
+// drainDeferredLocked flushes the head-of-line requeue into the channel
+// before the terminal close so no deferred event is lost. Caller holds s.mu.
+func (s *geminiLiveSession) drainDeferredLocked() {
+	for len(s.deferq) > 0 {
 		ev := s.deferq[0]
 		s.deferq = s.deferq[1:]
-		s.mu.Unlock()
-		s.emit(ev)
+		s.emitLocked(ev)
 	}
 }
 
@@ -967,16 +1077,53 @@ func (s *geminiLiveSession) InjectText(text string, mode omni.InjectMode) error 
 	}
 }
 
-// Interrupt barges in on current output via the documented mechanism
-// (§6/Q-V4 resolution: an explicit clientContent send interrupts current
-// generation; an empty turns[] with turnComplete=true triggers the
-// interrupt without adding history).
+// Interrupt barges in on current output via the documented mechanism.
+//
+// M16 (owner-call O-A, UNRESOLVED — evidence pinned, choice not silent):
+// the two frozen authorities disagree:
+//   - docs/research/gemini-live-wire.md §6/D5 (lines 462-465): send an
+//     empty clientContent with `turnComplete: false` "to avoid triggering
+//     generation" and gate playback on the resulting `interrupted: true`.
+//   - master.md amendment A9 (binding, 2026-11-29, ruling (ii)): "C-O1
+//     Interrupt() on Gemini = adapter synthesis via clientContent
+//     turn_complete:true (no dedicated interrupt message; turn_complete=
+//     true unconditionally interrupts generation per capabilities doc)" —
+//     quoting Q-V4/§9: "turn_complete=true unconditionally interrupts
+//     generation."
+//
+// The gate fake CANNOT prove interrupted handling from a clientContent
+// interrupt at all: its interrupt_flush scenario fires
+// `serverContent.interrupted:true` on the THIRD realtimeInput audio frame
+// (server VAD barge-in, §5 path), never as a reaction to any clientContent
+// frame — so `turnComplete:false` yields no interrupted event on the fake
+// (per the task's escape clause). The shipped frame therefore keeps
+// turnComplete:true (the A9 ruling + §9 quote: the only documented bit
+// whose interrupt effect is verbatim-official), and the exact frame shape
+// is pinned by TestGeminiInterruptFrameShape so any future flip is a
+// deliberate, evidence-carrying change. O-A stays an owner call.
 func (s *geminiLiveSession) Interrupt() error {
 	msg := map[string]any{"clientContent": map[string]any{
 		"turns":        []map[string]any{},
 		"turnComplete": true,
 	}}
 	return s.writeJSON(context.Background(), msg)
+}
+
+// SetToolDecls is the H13 pre-Connect tools-declaration carrier (C-O7
+// vendor-native route was unreachable in production: nothing ever declared
+// tools). Store BEFORE Connect; every setup dial (initial, reconnect, and
+// lifecycle resume alike — §10 forbids config updates mid-session, so
+// setup is the ONLY declaration point) carries them as the frozen §8
+// shape `setup.tools[{functionDeclarations:[…]}]`. An empty list is a
+// clean no-op (no `tools` key on the wire, byte-identical to the
+// pre-H13 setup). The leg caller maps the employee's allowed tool set
+// onto []ToolDecl and asserts this narrow capability (the repo's
+// rumbleFlusher / EventSource idiom).
+func (s *geminiLiveSession) SetToolDecls(decls []ToolDecl) error {
+	s.mu.Lock()
+	s.toolDecls = append([]ToolDecl(nil), decls...)
+	s.mu.Unlock()
+	return nil
 }
 
 // SetVADMode: the gemini tier ships automatic server VAD only (§pins VAD
@@ -1009,9 +1156,12 @@ func (s *geminiLiveSession) Close() error {
 		return nil
 	}
 	s.closed = true
+	// M14 line-order fix: capture the conn BEFORE nil-ing it — the old
+	// order read back the field AFTER the nil, so closeConnLogged never
+	// ran and every Close leaked the vendor WS + its fd.
+	conn := s.conn
 	s.conn = nil // the pump surrenders to EventClosed, NOT the goAway path
 	cancel := s.cancel
-	conn := s.conn
 	s.mu.Unlock()
 	if cancel != nil {
 		cancel()
