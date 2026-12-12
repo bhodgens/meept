@@ -5,12 +5,9 @@ package omni
 // coder/websocket, google (any vendor SDK), internal/llm,
 // internal/config, or any non-stdlib path. The scan uses go/parser over
 // the package directory (NOT grep, NOT build-tag hacks): it runs against
-// whatever .go sources exist here, so it stays meaningful as leaves
-// 01/01+ land files.
-//
-// RED state today: the production package omni does not exist yet, so
-// this package cannot build at all until leaf 01/01 lands it (the file
-// fails to build until the package exists).
+// whatever .go sources exist here, so it stays meaningful as the
+// package grows. Pin-only: the test runs untagged in every go-test
+// sweep; a future vendor import anywhere in this package fails the gate.
 
 import (
 	"go/parser"

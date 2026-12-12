@@ -1114,6 +1114,7 @@ reorder/transcode policy differ per leg:
 | Transcode | PCMU negotiated = mu-law both ways | same | NO - L16 s16le@16000 only, anything else is a named refusal (ErrL16Only) |
 | Barge-in trigger | STT partial (Tier A D1) | STT partial (Tier A D1) | RMS VAD, Local==true only (internal/voicechild/pipeline.go:430-432) |
 | Keys frame | at EventSetup (Tier A) | at EventSetup (Tier A) | the wiring emits it at setup, same wire shape |
+| Omni overlay (hosted omni leg admitted, plan 20261128-voice-omni-leg) | same Telnyx media socket: carrier, effects reservation, reorder, and transcode are UNCHANGED - the hosted session replaces the cascade STT+TTS inside the child; replies ride `inject` not `say`; barge-in primary source = hosted EventInterrupted (RMS gate demoted to fallback, one interrupt per barge-in via the shared latch) | same as inbound | same hosted overlay on the CL5 unix-pair transport (no carrier, L16@16k only, no reorder - the leg's CL5 posture holds; retention reads the local block default TRUE) |
 | Cap / one-live-per-employee / per-target | shared ACROSS legs (internal/voice/dial.go:621-628) | shared | shared |
 
 ### Local leg lifecycle (CL5)

@@ -105,11 +105,11 @@ comments at declaration (VoiceConfig style); nil-guard optional seams
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 00T-gate-tests | PENDING | 0 | |
-| 01-dispatch-to-loop | PENDING | 0 | talkloop.go rebase gate; A3 flow rewrite (DIRECTOR-only) |
-| 02-injection-mode-config | PENDING | 0 | gains A6 retention config fields |
-| 03-router | PENDING | 0 | new leaf (A3) |
-| 05-farewell-silence-lane | PENDING | 0 | |
+| 00T-gate-tests | COMPLETE | 2 | @ 8c5b4ae80; reopened by 2026-12-11 omni audit (H26 — the omni_director_pending tags made the layer invisible to make/CI; lift + repair) |
+| 01-dispatch-to-loop | COMPLETE | 2 | @ 16a9cdd5c (say-vs-inject routing; T1 routing audit-verified landed) |
+| 02-injection-mode-config | COMPLETE | 2 | @ a455c6357 (gains A6 retention config fields); reopened by 2026-12-11 omni audit (M20 system_instruction config field, M21 ResolveOmniMode seam, L23) |
+| 03-router | COMPLETE | 2 | @ 9e5c9a4e7 (new leaf A3; T3 safe-by-construction); reopened by 2026-12-11 omni audit (H8 tool-gate bypass, M9 context detach, M10 silent downgrades — voice_omni_wiring.go) |
+| 05-farewell-silence-lane | COMPLETE | 2 | @ f82edf68f (farewell drain 2s timer/ctx; DISCOVERED-06: configurable drain window if e2e needs it) |
 
 ## Integration Test Plan
 
@@ -124,10 +124,10 @@ Test leaf: 00T-gate-tests.md.
 
 | # | Feature | Source | Unit tests | E2E tests | Status |
 |---|---------|--------|-----------|-----------|--------|
-| F9 | loop dispatch + inject routing | 04/01 | say-vs-inject router table, mode carry, legacy say untouched | 06 | PENDING |
-| F10 | config fields + precedence | 04/02 | schema round-trip, employee_leg override, defaults | 06 config case | PENDING |
-| F11 | scripted lanes on omni leg | 04/05 | greeting/filler/silence/farewell router cases | 06 farewell | PENDING |
-| F15 | C-O7 router (A3) | 04/03 | router table: native/director/auto, fail-open timeout+error, ToolCall route, zero loop calls on NATIVE | 06 fail-open + native rows | PENDING |
+| F9 | loop dispatch + inject routing | 04/01 | say-vs-inject router table, mode carry, legacy say untouched | 06 | COMPLETE (@ 16a9cdd5c) |
+| F10 | config fields + precedence | 04/02 | schema round-trip, employee_leg override, defaults | 06 config case | COMPLETE (@ a455c6357; reopened by 2026-12-11 omni audit M20/M21/L23) |
+| F11 | scripted lanes on omni leg | 04/05 | greeting/filler/silence/farewell router cases | 06 farewell | COMPLETE (@ f82edf68f) |
+| F15 | C-O7 router (A3) | 04/03 | router table: native/director/auto, fail-open timeout+error, ToolCall route, zero loop calls on NATIVE | 06 fail-open + native rows | COMPLETE (@ 9e5c9a4e7; reopened by 2026-12-11 omni audit H8/M9/M10) |
 
 ## Frozen Documents
 

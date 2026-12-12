@@ -15,7 +15,9 @@
 // Qwen-Omni realtime are the two co-targets (frozen wire contracts:
 // docs/research/gemini-live-wire.md, docs/research/qwen-omni-realtime-wire.md).
 //
-// The interface/type implementation lands with tree leaf 01/01. The
-// branch gate tests are guarded by the omni_gate_pending build tag and
-// compile RED until then; the tag lifts when the types exist.
+// The contract types landed with tree leaf 01/01. The gate tests in this
+// package (omni_gate_test.go, imports_gate_test.go) are PIN-ONLY:
+// untagged, they run in every `go test` / make target, and any edit
+// that drifts from the frozen C-O1/C-O2 shapes fails the gate — the
+// implementation must match the gate, never the reverse.
 package omni
