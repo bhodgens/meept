@@ -868,6 +868,22 @@ func (p *pipeline) omniActivePipe() *io.PipeWriter {
 	// natural drain touch speaking ONLY while this exact stream is the
 	// owner, so a superseded stream can never mute a newer one.
 	s := &omniOutStream{pw: pw, startedAt: time.Now(), gen: gen, wake: make(chan struct{}, 1)}
+	// Barge-in wedge 2026-12-14 (call-out local-4454c41be57f4925): a
+	// clear() sets dropQueued=true + interrupted=true, and on a CASCADE
+	// call the next playbackStream run re-arms both (:2738). On a
+	// hosted-omni NATIVE call no cascade stream ever runs — without this
+	// reset the latch stays latched until call end and omniOutReader's
+	// dropped check exits at its first read: every hosted audio burst
+	// after the FIRST barge-in is dropped child-side even when the
+	// vendor answers. Fresh hosted playback restarts the barge-in VAD
+	// latch exactly like playbackStream (one interrupt per barge-in, T5
+	// — the mirror image: this is the omni lane's copy of that re-arm),
+	// and the RMS accumulators reset with it so a partial window from
+	// the retired utterance never feeds the next one's compare.
+	p.dropQueued = false
+	p.interrupted = false
+	p.rmsRun = 0
+	p.rmsEnergyRun = 0
 	p.omniStream = s
 	p.omniPlaying = s
 	p.speaking = true

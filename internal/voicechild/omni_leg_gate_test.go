@@ -1108,6 +1108,25 @@ func (s *f1HostedSession) Duck(muted bool) error {
 // kill pushes the terminal EventClosed exactly once (M25 mid-call death).
 func (s *f1HostedSession) kill() { close(s.killCh) }
 
+// pushAudio emits one EventAudioChunk on demand (the bargein-rearm gate
+// drives hosted output bursts at scripted moments).
+func (s *f1HostedSession) pushAudio(pcm []byte) {
+	select {
+	case s.events <- omni.Event{Kind: omni.EventAudioChunk, Audio: pcm}:
+	default:
+	}
+}
+
+// pushInterrupted emits one EventInterrupted (the vendor's mid-response
+// barge-in flush: the production lane that retires the open output
+// stream via omniCloseStream).
+func (s *f1HostedSession) pushInterrupted() {
+	select {
+	case s.events <- omni.Event{Kind: omni.EventInterrupted}:
+	default:
+	}
+}
+
 func (s *f1HostedSession) duckCalls() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -2061,5 +2080,68 @@ func TestOmniStartAdapterMissCascadeSurvival(t *testing.T) {
 	audio := f1ReadOut(t, h.out, 640, 5*time.Second)
 	if len(audio) < 640 {
 		t.Fatalf("adapter-miss degrade produced %d .out bytes, want say-path audio", len(audio))
+	}
+}
+
+
+// (h) Barge-in latch re-arm on the hosted lane (wedge 2026-12-14, call-out
+// local-4454c41be57f4925): a clear() latches dropQueued=true and
+// interrupted=true; on a CASCADE call the next playbackStream run resets
+// both (pipeline.go), but on a hosted-omni call no cascade stream ever
+// runs - the reset must live at the omni stream INSTALL site. Gate: after
+// a barge-in latches the pipeline, the NEXT hosted audio burst's stream
+// install re-arms the latch and its bytes reach the .out socket. RED at
+// HEAD: omniActivePipe never resets, omniOutReader exits on its first
+// dropped check, and the post-barge-in burst never plays.
+func TestOmniBargeInLatchRearmsOnNextStream(t *testing.T) {
+	const ccid = "wedgeLatchRearm"
+	adapter := &f1HostedAdapter{name: "wedgevendor"}
+	h := newOmniHarnessOpt(t, ccid, map[string]string{
+		"omni_key":    "omni-secret",
+		"omni_vendor": "wedgevendor",
+	}, omniHarnessOpts{
+		omniFactory:  f1Factory(adapter),
+		identityRate: true,
+	})
+	waitFor(t, func() bool { return adapter.latest() != nil })
+	sess := adapter.latest()
+
+	// Burst 1 plays (proves the lane works before the barge-in).
+	sess.pushAudio(make([]byte, 960))
+	b1 := f1ReadOut(t, h.out, 640, 5*time.Second)
+	if len(b1) < 640 {
+		t.Fatalf("burst 1 produced %d .out bytes, want audio (lane dead before any barge-in)", len(b1))
+	}
+
+	// Barge-in, the production pairing: the vendor's EventInterrupted
+	// retires the open output stream (omniCloseStream), then the daemon's
+	// clear frame latches the pipeline (dropQueued + gen bump). Both the
+	// REAL paths - no hand-set fields.
+	sess.pushInterrupted()
+	waitFor(t, func() bool {
+		h.p.playMu.Lock()
+		defer h.p.playMu.Unlock()
+		return h.p.omniStream == nil
+	})
+	sendRaw(t, h.conn, `{"call_id":"`+ccid+`","event":"clear"}`)
+	waitFor(t, func() bool {
+		h.p.playMu.Lock()
+		defer h.p.playMu.Unlock()
+		return h.p.dropQueued
+	})
+
+	// Burst 2: the vendor's next answer after the barge-in. The stream
+	// install must re-arm the latch; the reader must deliver the bytes.
+	sess.pushAudio(make([]byte, 960))
+	b2 := f1ReadOut(t, h.out, 640, 5*time.Second)
+	if len(b2) < 640 {
+		t.Fatalf("post-barge-in hosted burst produced %d .out bytes, want audio (latch never re-armed - the wedge deafness, RED at HEAD)", len(b2))
+	}
+	// The latch really did re-arm (not just a gen-tolerant reader).
+	h.p.playMu.Lock()
+	latchCleared := !h.p.dropQueued && !h.p.interrupted
+	h.p.playMu.Unlock()
+	if !latchCleared {
+		t.Fatalf("burst 2 played but dropQueued/interrupted stayed latched (a later barge-in would still misbehave)")
 	}
 }
