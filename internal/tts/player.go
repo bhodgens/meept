@@ -2,6 +2,7 @@ package tts
 
 import (
 	"bytes"
+	"encoding/binary"
 	"io"
 	"sync"
 
@@ -85,11 +86,87 @@ func resolveSampleRate(cfg PlaybackConfig) int {
 	return cfg.SampleRate
 }
 
+// Burst-edge fade guards (clipping fix 2026-12-14). Byte-level forensics
+// on a live local-call recording (~/.meept/voice_recordings/local-*.raw)
+// showed every burst enters oto at FULL PCM amplitude: a burst beginning
+// mid-phoneme is a hard attack (audible click/crackle at the start and
+// end of AI speech), and overlapping bursts SUM in oto's mixer and can
+// exceed device range (digital clipping at the driver; a single afplay of
+// the same audio is clean). The guards shape the burst copy Play already
+// makes - no extra allocation, no locks, and no pause of the previous
+// burst, so the 2026-11-09 chop regression (commit 1cfc360bf) cannot
+// re-occur: at a >350 ms SinkGap split the old burst has long finished
+// anyway, and the fades bound the amplitude-sum window of any residual
+// live-mode overlap (the ~150 ms backlog handoff).
+const (
+	// burstFadeInMs is the linear fade-in applied to the head of every
+	// burst (soft attack: no full-amplitude first sample).
+	burstFadeInMs = 5
+	// burstFadeOutMs is the linear fade-out applied to the tail of every
+	// burst (soft release: the overlap sum decays instead of stacking at
+	// full amplitude).
+	burstFadeOutMs = 10
+)
+
+// fadeBurstEdges applies a linear fade-in (first burstFadeInMs ms) and
+// fade-out (last burstFadeOutMs ms) to a s16le mono PCM buffer IN PLACE.
+// A buffer carrying a canonical 44-byte PCM WAV header (the piper path
+// hands whole WAV files to Play) fades from byte 44 so the ramp shapes
+// the AUDIO DATA, never the header bytes. sampleRate maps the
+// millisecond windows onto whole samples (clamped to the buffer length:
+// a burst shorter than a fade window fades as a whole). A region smaller
+// than one full sample (odd trailing byte, nil, empty) is left
+// untouched. The middle of the burst is never re-read or rewritten, so
+// the per-burst cost is two passes over the edge windows only - no
+// allocation.
+func fadeBurstEdges(pcm []byte, sampleRate int) {
+	if sampleRate <= 0 || len(pcm) < 2 {
+		return
+	}
+	// Canonical WAV detection mirrors validateMicWAVHeader's posture
+	// (internal/voice): magic present at the canonical offsets -> skip
+	// the 44-byte header; anything else is raw PCM (the voice leg's
+	// burst format) and fades from byte 0. oto itself parses no headers,
+	// so this only decides WHERE the fade lives, never what is played.
+	start := 0
+	if len(pcm) >= 44 && string(pcm[0:4]) == "RIFF" && string(pcm[8:12]) == "WAVE" && string(pcm[12:16]) == "fmt " {
+		start = 44
+	}
+	samples := (len(pcm) - start) / 2 // s16le: 2 bytes/sample; a trailing odd byte is not amplitude data
+	if samples <= 0 {
+		return
+	}
+	inN := sampleRate * burstFadeInMs / 1000
+	outN := sampleRate * burstFadeOutMs / 1000
+	if inN > samples {
+		inN = samples
+	}
+	if outN > samples {
+		outN = samples
+	}
+	for i := 0; i < inN; i++ { // fade-in: sample i scaled by i/inN
+		off := start + i*2
+		v := int32(int16(binary.LittleEndian.Uint16(pcm[off:])))
+		v = v * int32(i) / int32(inN)
+		binary.LittleEndian.PutUint16(pcm[off:], uint16(v))
+	}
+	for i := 0; i < outN; i++ { // fade-out: sample j from the end scaled by j/outN
+		off := start + (samples-1-i)*2
+		v := int32(int16(binary.LittleEndian.Uint16(pcm[off:])))
+		v = v * int32(i) / int32(outN)
+		binary.LittleEndian.PutUint16(pcm[off:], uint16(v))
+	}
+}
+
 // Play plays audio data (WAV/PCM) through the system audio output.
 // Bursts OVERLAP: previous live bursts are NOT paused (leaf-01's
 // per-handoff pause chopped paced real-time audio at every burst
 // boundary - the 2026-11-09 chop regression). Cancellation lives in
 // Stop(), which pauses every live burst at once.
+// Clipping fix 2026-12-14: every burst is faded in (5 ms) and out
+// (10 ms) in the copy below, so no burst starts or ends at full
+// amplitude and the overlap sum of two live bursts is bounded instead of
+// stacking at full PCM amplitude (digital clipping at the device).
 //
 // Mutex scope: the lock covers ONLY the map bookkeeping (lazy ctx init +
 // prune + the live-set insert). The driver calls - newContext (which may
@@ -100,6 +177,13 @@ func resolveSampleRate(cfg PlaybackConfig) int {
 // promises. Two concurrent Play calls cannot double-init the context: the
 // first publishes it under the lock, the second finds it non-nil there.
 func (p *AudioPlayer) Play(audioData []byte) error {
+	// Empty bursts (nil or zero-length) are no-ops: nothing is handed to
+	// the driver, the context is not opened, and the live set is
+	// untouched (clipping fix 2026-12-14). A 1-byte burst keeps the
+	// legacy path - existing callers pin it.
+	if len(audioData) == 0 {
+		return nil
+	}
 	// Phase 1 - lock: lazy context init (re-checked under the lock so a
 	// concurrent Play cannot re-open the device) and the finished-burst
 	// prune.
@@ -129,6 +213,12 @@ func (p *AudioPlayer) Play(audioData []byte) error {
 	// Phase 2 - no lock: the driver I/O. newContext's failure mode and a
 	// NewPlayer panic are the only reasons this can fail; a panic here
 	// leaves the live set untouched (nothing was inserted yet).
+	//
+	// audioData is already Play's private copy (the sink copies its
+	// buffer before handing it over, and this reader is the only
+	// consumer), so the fade can edit it in place with zero extra
+	// allocation. Zero/odd-length bursts are no-ops inside the fade.
+	fadeBurstEdges(audioData, resolveSampleRate(p.config))
 	player := drv.NewPlayer(io.Reader(bytes.NewReader(audioData)))
 	player.Play()
 
