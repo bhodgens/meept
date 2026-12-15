@@ -38,9 +38,9 @@
 
 | Doc | Status |
 |-----|--------|
-| 01-code-latency-audit | PENDING |
-| 02-ssm-landscape | PENDING |
-| 03-model-scan | PENDING |
+| 01-code-latency-audit | COMPLETE (report committed) |
+| 02-ssm-landscape | COMPLETE (report committed) |
+| 03-model-scan | COMPLETE (report committed) |
 
 ## Integration Test Plan
 

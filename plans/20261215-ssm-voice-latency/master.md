@@ -74,10 +74,10 @@ sizing, orchestrator stall-steers at 1.5x. No embedded long sweeps.
 
 | Doc | Status |
 |-----|--------|
-| 01-research/01-code-latency-audit | PENDING |
-| 01-research/02-ssm-landscape | PENDING |
-| 01-research/03-model-scan | PENDING |
-| 02-synthesis | PENDING (blocked on all three) |
+| 01-research/01-code-latency-audit | COMPLETE (report committed) |
+| 01-research/02-ssm-landscape | COMPLETE (report committed) |
+| 01-research/03-model-scan | COMPLETE (report committed) |
+| 02-synthesis | REVIEWED (2026-12-15; verdict NO for SSM response latency; awaiting owner gate on S6 probe plan) |
 
 ## Integration Test Plan
 
