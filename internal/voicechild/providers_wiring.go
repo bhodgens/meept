@@ -80,6 +80,9 @@ func (c *Child) constructProviders(p *pipeline) error {
 	p.playMu.Lock()
 	sttKey, ttsKey := p.sttKey, p.ttsKey
 	sttCfg, ttsCfg := p.sttCfg, p.ttsCfg
+	// Clone association (voice-clone-ensure leaf 02): snapshotted under
+	// the same playMu read as the configs.
+	cloneWAV, cloneRef := p.cloneWAV, p.cloneRefText
 	p.playMu.Unlock()
 	sttCfg.SampleRate = p.sampleRt
 	ttsCfg.SampleRate = p.sampleRt
@@ -97,6 +100,29 @@ func (c *Child) constructProviders(p *pipeline) error {
 		tts, err := ttsFactory(ttsCfg, ttsKey)
 		if err != nil {
 			return fmt.Errorf("voicechild: tts provider for call %s: %w", p.ccid, err)
+		}
+		// voice-clone-ensure hook (leaf 02, C3): runs on the freshly
+		// constructed adapter BEFORE p.tts is installed. Every synth
+		// path reads p.tts (ttsProvider under playMu — a nil/blank
+		// install means NO real Speak can start), and the STT transcript
+		// lane (startTranscripts) runs only after constructProviders
+		// returns in handleKeys, so the hook strictly precedes the
+		// first synthesis ("at agent launch", R2).
+		//
+		// Failure posture: false => blank the voice on both the stored
+		// and the factory config (engine server default) and rebuild the
+		// adapter — the concrete adapters snapshot Voice at construction
+		// (tts_openai.go:211), so blanking alone would not bind. The
+		// call NEVER fails here (master, frozen).
+		if !EnsureHook(p.ctx, tts, ttsCfg, cloneWAV, cloneRef, c.logger) && ttsCfg.Voice != "" {
+			ttsCfg.Voice = ""
+			p.playMu.Lock()
+			p.ttsCfg.Voice = ""
+			p.playMu.Unlock()
+			tts, err = ttsFactory(ttsCfg, ttsKey)
+			if err != nil {
+				return fmt.Errorf("voicechild: tts provider rebuild for call %s: %w", p.ccid, err)
+			}
 		}
 		p.playMu.Lock()
 		p.tts = tts
@@ -226,6 +252,13 @@ type keysWire struct {
 	// the echo guard even when the greeting echoes it. Absent on an old
 	// daemon line or a lane-off call = false = today's bytes exactly.
 	OpeningArmed bool `json:"opening_armed,omitempty"`
+	// ---- voice-clone-ensure leaf 02 (C3): clone-source association
+	// (ADDITIVE + OMITEMPTY) ----
+	// Mirror the daemon keysWire Clone* tags BYTE-EXACT; absent on an
+	// old daemon's line or a preset/non-clone voice = "" = the ensure
+	// hook (clone.go) skips and the call is byte-identical to legacy.
+	CloneWAV     string `json:"clone_wav,omitempty"`
+	CloneRefText string `json:"clone_ref,omitempty"`
 	// OmniTools is the H13 tools-declaration selector (ADDITIVE +
 	// OMITEMPTY, the OmniVendor block shape): the daemon's decoded
 	// per-employee tool declarations ride as [{name, description,
@@ -374,6 +407,11 @@ func keysFrameFromWire(w keysWire) KeysFrame {
 		// OpeningArmed (issue #215): plain bool, absent-on-wire = false
 		// = today's window exactly.
 		OpeningArmed: w.OpeningArmed,
+		// Clone-source association (voice-clone-ensure leaf 02, C3):
+		// absent-on-wire (old daemon / preset voice) = "" = the hook
+		// skips and the call is byte-identical to legacy.
+		CloneWAV:     w.CloneWAV,
+		CloneRefText: w.CloneRefText,
 		// H13 tools declarations: absent-on-wire = nil = the leg runs
 		// toolless (the pre-H13 shape). The element shape decodes
 		// verbatim; the leg caller asserts the SetToolDecls capability

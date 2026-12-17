@@ -6605,9 +6605,24 @@ type VoiceConfig struct {
 	// missing/unreadable file degrades to the same posture with a
 	// one-shot WARN, never a failed call.
 	TTSRefAudio string `json:"tts_ref_audio" toml:"tts_ref_audio"`
-	STTModel    string `json:"stt_model"             toml:"stt_model"`
-	TTSBaseURL  string `json:"tts_base_url"          toml:"tts_base_url"`
-	STTBaseURL  string `json:"stt_base_url"          toml:"stt_base_url"`
+	// Voices (json voices) is the CLONE-SOURCE registry added by plan
+	// 20261215-voice-clone-ensure (C1): a map from a clone voice id (the
+	// exact string an employee_leg's tts_voice resolves to) to the wav +
+	// transcript the voice sidecar ENSURES the clone from at agent
+	// launch. An id absent from this map is a preset/already-registered
+	// voice and the ensure hook skips it entirely (byte-identical
+	// legacy). WAV entries may be absolute, ~-prefixed, or relative —
+	// relative paths resolve under <MEEPT_HOME>/voices/, so the shipped
+	// convention is voice.voices["caimlas"].wav = "caimlas.wav" with the
+	// audio living at ~/.meept/voices/caimlas.wav. Resolution and the
+	// exists-check happen at CALL time via CloneSource (never at config
+	// load — a missing file degrades to not-a-clone at launch, per C1's
+	// best-effort failure posture). nil/absent = no clone voices
+	// configured; zero behavior change.
+	Voices     map[string]VoiceCloneSource `json:"voices" toml:"voices"`
+	STTModel   string                      `json:"stt_model"             toml:"stt_model"`
+	TTSBaseURL string                      `json:"tts_base_url"          toml:"tts_base_url"`
+	STTBaseURL string                      `json:"stt_base_url"          toml:"stt_base_url"`
 
 	// RumbleRuntime carries the legacy Rumble server's coexistence knobs
 	// and the source of the derived default stt_base_url (vendor "rumble"
