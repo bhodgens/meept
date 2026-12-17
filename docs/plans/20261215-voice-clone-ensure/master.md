@@ -216,12 +216,12 @@ The orchestrator (main model) verifies each child in-session:
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 00T-voice-clone-gates.md | PENDING | 0 | |
-| 01-config-voices-map.md | PENDING | 0 | |
-| 02-keysframe-and-hook.md | PENDING | 0 | |
-| 03-qwen3-ensurer.md | PENDING | 0 | |
-| 04-omni-hosted-ensurer.md | PENDING | 0 | |
-| 05-python-register-endpoint.md | PENDING | 0 | |
+| 00T-voice-clone-gates.md | COMPLETE | 2 | landed IN 7d955f0d1 alongside impl (repo test-first rule: RED proven pre-dispatch at 95b1f84ad, sha-pinned, diff-verified intact at commit) |
+| 01-config-voices-map.md | COMPLETE | 1 | 7d955f0d1; gauntlet 23/23 green after disk recovery (GOTMPDIR/GOCACHE off /Volumes/tmp) |
+| 02-keysframe-and-hook.md | COMPLETE | 1 | 7d955f0d1; adapter-rebuild deviation accepted; daemon suite green |
+| 03-qwen3-ensurer.md | IN_PROGRESS | 0 | dispatched sa-0-af104f8a (wave D) |
+| 04-omni-hosted-ensurer.md | IN_PROGRESS | 0 | dispatched sa-1-829a5269 (wave D) |
+| 05-python-register-endpoint.md | IN_PROGRESS | 0 | dispatched sa-2-bd079b76 (wave D, ~/meept-voice) |
 
 Status values: PENDING | TESTS_IN_PROGRESS | TESTS_VALIDATED | IN_PROGRESS |
 IMPLEMENTED | REVIEWED | COMPLETE | BLOCKED
