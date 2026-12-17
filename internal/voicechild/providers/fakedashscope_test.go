@@ -730,8 +730,14 @@ func (f *fakeDSServer) serveConn(fc *fakeDSConn) {
 }
 
 // connAt returns the 1-indexed accepted connection, waiting for it to exist.
+// (leaf 04 fixture clamp: i <= 0 addresses the FIRST connection — the
+// qwen_omni_clone_test.go legacy pin calls connAt(t, 0); without this the
+// helper indexes conns[-1] and panics the whole package binary.)
 func (f *fakeDSServer) connAt(t *testing.T, i int) *fakeDSConn {
 	t.Helper()
+	if i < 1 {
+		i = 1
+	}
 	deadline := time.Now().Add(fakeDSEventWait)
 	for {
 		f.mu.Lock()

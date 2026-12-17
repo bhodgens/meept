@@ -177,6 +177,46 @@ func (p *pipeline) startOmniLeg(k KeysFrame, factory omniSessionFactory) error {
 		VoiceID:           voice,
 		SystemInstruction: k.OmniSystemInstruction,
 	}
+	// voice-clone-ensure leaf 04 (C4 hosted lane): when this call carries
+	// a clone association (keys frame CloneWAV, leaf 02) AND the vendor
+	// adapter exposes the hosted enrollment capability (narrow-interface
+	// assertion — the repo idiom, rumbleFlusher/EventSource; gemini's
+	// preset adapter does NOT implement it and the leg stays
+	// byte-identical), ensure the clone BEFORE Connect. The lane owns its
+	// idempotency (the hosted API has no list probe per Q-O1, so the
+	// hook's voiceLister is absent and the ensurer goes cache-first:
+	// <MEEPT_HOME>/voice/enrolled.json — providers/qwen_omni_clone.go).
+	//
+	// NO double-ensure with leaf 02: the TTS-lane hook at
+	// providers_wiring.go runs against the LOCAL engine adapter with
+	// ttsCfg; this one runs against a SEPARATE ensurer built from the
+	// omni SessionConfig with its own cache namespace — one ensure per
+	// lane per call, zero cross-lane POSTs.
+	//
+	// Failure posture (04 checklist): EnsureHook false => WARN only (the
+	// hook logged it); the configured omni voice STAYS verbatim in cfg
+	// (04's posture: fallback to the configured omni_voice when present)
+	// and the call never dies. On success, re-bind VoiceID to the
+	// enrolled vendor id (qwen-omni-vc-...): the §10 create-then-use
+	// contract is that the enrollment's output.voice is what the realtime
+	// session speaks with.
+	if k.CloneWAV != "" && voice != "" {
+		if ce, ok := adapter.(interface {
+			NewCloneEnsurer(omni.SessionConfig) VoiceEnsurer
+		}); ok {
+			ens := ce.NewCloneEnsurer(cfg)
+			omniCfg := ProviderConfig{Vendor: vendor, Model: model, BaseURL: baseURL, Voice: voice}
+			if EnsureHook(p.ctx, ens, omniCfg, k.CloneWAV, k.CloneRefText, p.logger) {
+				if rb, ok := ens.(interface {
+					EnrolledVoiceID(id string) (string, bool)
+				}); ok {
+					if enrolled, found := rb.EnrolledVoiceID(voice); found && enrolled != "" {
+						cfg.VoiceID = enrolled
+					}
+				}
+			}
+		}
+	}
 	// Connect off-lock (mutexio): the vendor dial + setup handshake is
 	// I/O. A failure here is the caller's WARN-fallback, never a dead
 	// call (the brief's degrade clause).
