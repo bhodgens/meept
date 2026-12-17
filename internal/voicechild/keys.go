@@ -208,6 +208,16 @@ type KeysFrame struct {
 	// pipeline exempts the greeting (first scripted say) from the echo
 	// window. Absent on a live line = false = today's bytes exactly.
 	OpeningArmed bool `json:"opening_armed,omitempty"`
+	// ---- voice-clone-ensure leaf 02 (C3): clone-source association
+	// (ADDITIVE + OMITEMPTY) ----
+	// Mirror the daemon keysWire Clone* tags BYTE-EXACT (the house
+	// mirror rule above): absent on an old daemon's line (or a
+	// preset/non-clone voice) = "" = the ensure hook (clone.go) skips
+	// entirely and the call stays byte-identical to legacy. CloneWAV is
+	// a resolved wav PATH — like HaruVoiceRef it never renders in
+	// String/LogValue.
+	CloneWAV     string `json:"clone_wav,omitempty"`
+	CloneRefText string `json:"clone_ref,omitempty"`
 }
 
 // OmniToolDecl is one hosted tool declaration riding omni_tools (H13
@@ -423,6 +433,14 @@ func (p *pipeline) applyKeys(k KeysFrame) {
 		Voice:          k.TTSVoice,
 		Qwen3ChunkSize: k.Qwen3ChunkSize,
 	}
+	// Clone-source association (voice-clone-ensure leaf 02, C3): stored
+	// under the same playMu regime as the configs; consumed by the
+	// ensure hook inside constructProviders AFTER the TTS adapter
+	// constructs and BEFORE p.tts is installed (no real synth can run
+	// before the hook has returned). Absent on the wire = "" = the hook
+	// skips entirely (byte-identical legacy).
+	p.cloneWAV = k.CloneWAV
+	p.cloneRefText = k.CloneRefText
 	// Omni leg selectors (C-O2): stored under the same playMu regime;
 	// OmniVendor != "" arms the strategy switch in handleKeys. The key
 	// material rides the KeysFrame value (redacted on any log path) —

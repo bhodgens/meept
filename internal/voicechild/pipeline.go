@@ -542,6 +542,13 @@ type pipeline struct {
 	// child-side ClipKey computation is byte-testable against the daemon
 	// path, and the render meta carries the same identity (adjudication A4).
 	ttsRefHash []byte
+	// cloneWAV/cloneRefText (voice-clone-ensure leaf 02, C3): the
+	// resolved voice.voices[<tts_voice>] wav path + transcript from the
+	// keys frame, stored by applyKeys under playMu, consumed by the
+	// EnsureHook in constructProviders. "" = not a configured clone =
+	// the hook skips (legacy).
+	cloneWAV     string
+	cloneRefText string
 	// clipMu guards the background render queue ONLY (never held across
 	// file I/O or Speak — mutexio). clipQueue holds pending
 	// voiceframe.ClipSpec entries; clipWorkerUp is released under clipMu

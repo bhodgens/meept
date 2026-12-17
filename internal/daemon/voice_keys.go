@@ -219,6 +219,18 @@ type keysWire struct {
 	// today's live-call keys line byte-identical (the absent-invariant
 	// posture of the clip_*/haru_* selector families).
 	OpeningArmed bool `json:"opening_armed,omitempty"`
+	// ---- voice-clone-ensure leaf 02 (C3): clone-source association
+	// (ADDITIVE + OMITEMPTY) ----
+	// Byte-exact mirror of the child-side KeysFrame Clone* tags (house
+	// mirror rule, internal/voicechild/keys.go:45): a keys line WITHOUT
+	// them — preset voice, unconfigured clone, old child — decodes to
+	// "" child-side, the ensure hook skips entirely, and the line is
+	// byte-identical to the pre-change shape (pinned by
+	// TestKeysWireEmptyByteIdentical). CloneWAV is the RESOLVED absolute
+	// wav path for voice.voices[<tts_voice>] (leaf 01 C1); CloneRefText
+	// is its transcript. PATH material: like HaruVoiceRef, never logged.
+	CloneWAV     string `json:"clone_wav,omitempty"`
+	CloneRefText string `json:"clone_ref,omitempty"`
 }
 
 // Default vendor adapters when the config fields are empty (C4: preserves
@@ -394,6 +406,25 @@ func (w *VoiceWiring) sendKeysFrame(ccid, turnText string) {
 		// live-call keys line stays byte-identical to the pre-change
 		// shape.
 		OpeningArmed: openingLanesForCall(&config.Config{Voice: vcfg}, employeeID) != nil,
+	}
+	// Clone-source association (voice-clone-ensure leaf 02, C3): when the
+	// RESOLVED tts_voice has a voice.voices entry whose wav exists
+	// (leaf 01 C1 CloneSource — stat at call time, no load-time I/O),
+	// fill both keysWire fields with the resolved values; the child's
+	// ensure hook then probe-then-registers at open before the first
+	// synth. Preset/unconfigured/deleted-wav voices leave both empty =>
+	// omitempty => the keys line stays byte-identical to today's shape.
+	// The missing-file degradation (C1: "WARN at launch, skip hook")
+	// logs path + id only, never wav bytes. A nil/absent voices map (the
+	// common preset case) never reaches the WARN: no entry, no log.
+	if _, mapped := vcfg.Voices[kw.TTSVoice]; mapped && kw.TTSVoice != "" {
+		if src, ok := vcfg.CloneSource(kw.TTSVoice, config.MeeptHome()); ok {
+			kw.CloneWAV = src.WAV
+			kw.CloneRefText = src.RefText
+		} else {
+			w.logger.Warn("voice wiring: configured clone voice has no readable wav; treating as a plain voice",
+				"voice", kw.TTSVoice, "employee", employeeID)
+		}
 	}
 	if kw.STTVendor == "" {
 		kw.STTVendor = defaultSTTVendor
