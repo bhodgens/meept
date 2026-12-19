@@ -5,8 +5,8 @@ import 'app_palette.dart';
 import 'colors.dart';
 import 'cyberpunk_theme.dart';
 
-/// Name of the active ui theme variant ('cyberpunk' | 'midnight' |
-/// 'solarized').
+/// Name of the active ui theme variant — any name in the palette registry
+/// (built-ins from the tokens mirror plus user-file variants).
 ///
 /// Initial state comes from [initialThemeName], populated at startup from
 /// storage before runApp; defaults to cyberpunk when nothing was stored.

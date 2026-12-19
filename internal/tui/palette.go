@@ -1,14 +1,18 @@
 package tui
 
 import (
+	"errors"
 	"fmt"
 	"image/color"
-	"slices"
 	"strings"
 	"sync"
 
+	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
+	"github.com/caimlas/meept/internal/tui/components/palette"
+	"github.com/caimlas/meept/internal/tui/models"
+	"github.com/caimlas/meept/internal/tui/viz"
 	"github.com/caimlas/meept/theme"
 )
 
@@ -36,14 +40,16 @@ type Palette struct {
 	TerminalAmber color.Color // terminal-style amber output
 }
 
-// The palette state is written by SetPalette before the bubbletea program
-// starts (NewApp) and is intentionally not synchronized afterwards: themes
-// are restart-applied, there is no hot reload, and styles are read from the
-// program goroutine only.
+// The palette state is written by SetPalette at startup (NewApp) and by
+// ApplyTheme at runtime (live swap, leaf 06). The vars below are guarded by
+// paletteMu so a runtime swap on the program goroutine never tears against a
+// concurrent read; reads take the RLock via Current()/PaletteNames.
 var (
 	paletteOnce     sync.Once
 	paletteTokens   theme.Tokens
 	errPaletteParse error
+
+	paletteMu sync.RWMutex
 
 	// Initialized as a var initializer (not in init()): styles.go's Color*
 	// vars call Current(), and Go initializes same-package vars in
@@ -78,36 +84,54 @@ func newDefaultPalette() *Palette {
 	}
 }
 
-// loadTokens parses the embedded theme tokens exactly once. Both the parse
-// result and any parse error are cached; SetPalette surfaces the error.
+// loadTokens resolves the theme tokens exactly once. Leaf 07 (C6): the
+// source is theme.Registry() — built-ins merged with the user file
+// ~/.meept/theme.json5 — not the raw embed, so user variants join palette
+// validation for free. Registry() itself is once-cached and never fails;
+// errPaletteParse stays only for the empty-registry guard (embedded tokens
+// unusable). SetPalette surfaces it.
 func loadTokens() (theme.Tokens, error) {
 	paletteOnce.Do(func() {
-		tokens, err := theme.Parse(theme.TokensJSON5)
-		paletteTokens, errPaletteParse = tokens, err
+		tokens := theme.Registry()
+		if len(tokens) == 0 {
+			errPaletteParse = errors.New("theme: registry empty (embedded tokens unusable)")
+		}
+		paletteTokens = tokens
 	})
 	return paletteTokens, errPaletteParse
 }
 
-// PaletteNames lists the selectable theme variants.
+// PaletteNames lists the selectable theme variants. (Kept as the frozen
+// baseline set: existing pins expect exactly the required variants; the
+// full registry drives validation in SetPalette/buildPalette and the
+// bridges' SetVariant.)
 func PaletteNames() []string {
 	names := make([]string, len(theme.FrozenVariants))
 	copy(names, theme.FrozenVariants)
 	return names
 }
 
-// buildPalette resolves one validated variant into a Palette. Only variants
-// in theme.FrozenVariants are selectable: theme.Parse validates exactly that
-// set, so anything else in the token file is unvetted.
-func buildPalette(tokens theme.Tokens, name string) (*Palette, error) {
-	if !slices.Contains(theme.FrozenVariants, name) {
-		return nil, fmt.Errorf("tui: unknown ui theme %q (valid: %s)",
-			name, strings.Join(PaletteNames(), ", "))
+// registryNames returns every selectable variant: the parsed embedded
+// registry (built-ins plus any complete extra variants, theme-variants
+// C1). Falls back to the frozen baseline list when tokens are unusable so
+// error messages still name something.
+func registryNames(tokens theme.Tokens) []string {
+	if names := tokens.Names(); len(names) > 0 {
+		return names
 	}
+	return PaletteNames()
+}
+
+// buildPalette resolves one registry variant into a Palette. Validation is
+// data-driven (20261219-theme-variants C1): theme.Parse accepts any variant
+// whose name matches the C1 pattern and defines exactly the frozen roles,
+// so membership in the parsed registry — not the frozen baseline list —
+// makes a variant selectable.
+func buildPalette(tokens theme.Tokens, name string) (*Palette, error) {
 	roles, ok := tokens[name]
 	if !ok {
-		// Unreachable while theme.Parse validates the frozen variants, kept
-		// as a guard against future parser changes.
-		return nil, fmt.Errorf("tui: ui theme %q missing from tokens", name)
+		return nil, fmt.Errorf("tui: unknown ui theme %q (valid: %s)",
+			name, strings.Join(registryNames(tokens), ", "))
 	}
 	get := func(role string) color.Color {
 		// Presence is guaranteed by theme.Parse validation.
@@ -138,7 +162,8 @@ func buildPalette(tokens theme.Tokens, name string) (*Palette, error) {
 // SetPalette switches the active theme variant by name and repoints the
 // package-level Color* style vars to match. Call it once at startup (see
 // NewApp) before building styles; unknown names return an error listing the
-// valid ones and leave the current palette untouched.
+// valid ones and leave the current palette untouched. Runtime swaps go
+// through ApplyTheme, which layers the full live chain on top of this.
 func SetPalette(name string) error {
 	tokens, err := loadTokens()
 	if err != nil {
@@ -148,19 +173,104 @@ func SetPalette(name string) error {
 	if err != nil {
 		return err
 	}
+	paletteMu.Lock()
 	currentPalette = pal
 	applyPalette(pal)
+	paletteMu.Unlock()
 	return nil
 }
 
 // Current returns the active palette. Without a prior SetPalette call this
 // is the built-in default palette.
 func Current() *Palette {
+	paletteMu.RLock()
+	defer paletteMu.RUnlock()
 	if currentPalette == nil {
 		// Defensive: only reachable if initialization order ever changes.
 		currentPalette = newDefaultPalette()
 	}
 	return currentPalette
+}
+
+// ApplyTheme is the ONE canonical live theme-swap entrypoint (master C7,
+// leaf 06). Startup (NewApp) and the runtime /theme command (leaf 03) both
+// call it, so there is exactly one chain to keep correct:
+//
+//	SetPalette -> viz.SetPalette -> models.SetVariant -> palette.SetVariant
+//	-> re-derive the cached *Styles in place -> repaint.
+//
+// Unknown names abort at the first setter, leaving the prior theme fully
+// intact (every setter validates the same parsed registry first). Callable
+// before any App exists — the styles rebuild and repaint are no-ops until an
+// app registers, so the package-level palette state is always swapped.
+//
+// Concurrency: the swap mutates package vars read by the renderer, so
+// production callers must invoke it from the bubbletea Update goroutine
+// (the /theme handler does). The palette vars are RWMutex-guarded so
+// concurrent readers never tear; the Styles re-derivation and the
+// WindowSizeMsg resend happen under that guard's snapshot.
+func ApplyTheme(name string) error {
+	// Setter 1 (SetPalette) validates the parsed registry first and aborts
+	// the chain untouched on unknown names; its applyPalette step
+	// re-derives the cached *Styles singleton in place (styles.go), which
+	// live-heals every component holding the same pointer — sidebar,
+	// modals, autocomplete — without a restart or per-component re-seed.
+	// viz and the two bridges validate identically against the same
+	// tokens, so a mid-chain error is effectively unreachable; if it ever
+	// fires, the earlier repoints are semantically complete (all consumers
+	// resolve the same variant).
+	if err := SetPalette(name); err != nil {
+		return err
+	}
+	if err := viz.SetPalette(name); err != nil {
+		return err
+	}
+	if err := models.SetVariant(name); err != nil {
+		return err
+	}
+	if err := palette.SetVariant(name); err != nil {
+		return err
+	}
+
+	// The repaint trigger (C7: resend WindowSizeMsg with current dims) is
+	// delivered through the bubbletea Update loop — runtime callers chain
+	// RepaintCmd() as the tea.Cmd returned from Update, since bubbletea v2
+	// gives models no program handle to Send on directly. Palette and
+	// styles state above is already swapped when this returns, so the next
+	// render reflects the new theme.
+	return nil
+}
+
+// RepaintCmd returns a bubbletea command resending a WindowSizeMsg with the
+// live app's current dimensions — the C7 repaint trigger for callers inside
+// the Update loop (leaf 03's /theme handler: `return a, tui.RepaintCmd()`).
+// Returns nil before any App exists, keeping ApplyTheme callable pre-app.
+func RepaintCmd() tea.Cmd {
+	app := liveApp()
+	if app == nil {
+		return nil
+	}
+	w, h := app.repaintDims()
+	return func() tea.Msg { return tea.WindowSizeMsg{Width: w, Height: h} }
+}
+
+// liveAppMu guards the app registration used for repaint dims. NewApp sets
+// it; the program runs one app per process, so a plain pointer suffices.
+var (
+	liveAppMu sync.Mutex
+	appRef    *App
+)
+
+func registerLiveApp(a *App) {
+	liveAppMu.Lock()
+	appRef = a
+	liveAppMu.Unlock()
+}
+
+func liveApp() *App {
+	liveAppMu.Lock()
+	defer liveAppMu.Unlock()
+	return appRef
 }
 
 // applyPalette repoints the exported legacy Color* vars so the hundreds of
@@ -177,4 +287,7 @@ func applyPalette(p *Palette) {
 	ColorForeground = p.TextPrimary
 	ColorBackground = p.Background
 	ColorBorder = p.Border
+	// Rebuild the cached Styles singleton in place (palette.go chain).
+	// Callers hold paletteMu; components sharing the pointer heal live.
+	refreshBaseStyles()
 }

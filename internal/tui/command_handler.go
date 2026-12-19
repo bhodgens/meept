@@ -43,6 +43,14 @@ type CommandResult struct {
 	// successful /voice start; App.Update turns it into the model's
 	// StartHaruPoll command (a no-op when no session is live).
 	ArmVoiceHaruPoll bool
+	// OpenThemePicker requests the app to show the /theme picker modal
+	// (theme-variants leaf 03, C3 bare form). Nothing is persisted or
+	// applied until the user selects a variant.
+	OpenThemePicker bool
+	// Repaint requests the app to resend the C7 repaint trigger
+	// (tui.RepaintCmd) after a successful live theme swap, so the new
+	// palette renders in the same session without a restart.
+	Repaint bool
 }
 
 // CommandResultMsg is a bubbletea message containing a command result.
@@ -58,6 +66,7 @@ type CommandHandler struct {
 	skillCommand *commands.SkillCommand
 	notifier     NotificationToggler
 	voice        *models.VoiceSessionModel
+	theme        themeState
 }
 
 // NotificationToggler lets slash commands toggle Do-Not-Disturb mode on the
@@ -200,6 +209,8 @@ func (h *CommandHandler) executeBuiltin(cmd *SlashCommand) *CommandResult {
 		return h.executeStatus()
 	case "intake":
 		return h.executeIntake()
+	case "theme":
+		return h.executeTheme(cmd.Args)
 	case "voice":
 		return h.executeVoice(cmd.Args)
 	case CmdTasks:
@@ -290,6 +301,7 @@ func (h *CommandHandler) executeHelp(args []string) *CommandResult {
 	sb.WriteString("  /project [subcmd]   manage projects (list, set, add, sync, status, rename)\n")
 	sb.WriteString("  /skill [name|search <q>] list, show, or search skills\n")
 	sb.WriteString("  /dnd [on|off]       toggle or set do-not-disturb (suppresses toasts)\n")
+	sb.WriteString("  /theme [name]       pick or set the ui theme live (no restart)\n")
 	sb.WriteString("  /remember <rule>    save a proposed improvement to the queue\n")
 	sb.WriteString("  /implement-improvements [list|apply <id>|skip <id>]\n")
 	sb.WriteString("                      review and apply or skip pending proposals\n")
@@ -358,6 +370,14 @@ show comprehensive platform health status including:
 
 toggle vim-style keybindings in the chat input. when enabled,
 use vim keys for navigation (h/j/k/l) and modal editing.`,
+
+		"theme": `usage: /theme [name]
+
+without a name, open the theme picker listing every registry variant
+with the current one highlighted. with a name, apply that variant live
+in this session (no restart) and persist rendering.ui_theme to
+client.json5. unknown names error listing the valid variants and leave
+the config untouched.`,
 
 		"tasks": `usage: /tasks [state]
 

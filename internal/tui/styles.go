@@ -99,8 +99,38 @@ type Styles struct {
 	PlanStateCancelled lipgloss.Style
 }
 
-// DefaultStyles returns the default style set.
+// baseStyles is the most recent Styles built by DefaultStyles. applyPalette
+// re-derives it IN PLACE on every palette switch (under paletteMu), so
+// components that captured the pointer at construction — App.styles, the
+// sidebar, the long-lived modals — see live-swapped colors without a
+// restart (leaf 06 / master C7). nil until the first DefaultStyles call.
+var baseStyles *Styles
+
+// DefaultStyles returns the active style set, derived from the current
+// palette, and registers it as the live-swap rebuild target.
 func DefaultStyles() *Styles {
+	paletteMu.Lock()
+	defer paletteMu.Unlock()
+	s := deriveStyles()
+	baseStyles = s
+	return s
+}
+
+// refreshBaseStyles re-derives the cached Styles singleton in place after a
+// palette repoint. Called by applyPalette while paletteMu is already held —
+// the Color* vars it reads were repointed moments earlier under the same
+// lock, so the rebuild is internally consistent.
+func refreshBaseStyles() {
+	if baseStyles == nil {
+		return
+	}
+	*baseStyles = *deriveStyles()
+}
+
+// deriveStyles builds the full style set from the package-level Color*
+// vars. All reads happen inside this function, so a rebuild after
+// applyPalette picks up the new palette everywhere.
+func deriveStyles() *Styles {
 	s := &Styles{}
 
 	// Base styles

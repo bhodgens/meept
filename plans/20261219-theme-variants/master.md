@@ -338,8 +338,8 @@ Output: APPROVED or a list of specific gaps.
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 00TG go gate tests | PENDING | 0 | |
-| 00TF flutter gate tests | PENDING | 0 | |
+| 00TG go gate tests | TESTS_VALIDATED | 1 | commit e4173b3dd; 6 files, //go:build gate_pending; RED proof per child report |
+| 00TF flutter gate tests | TESTS_VALIDATED | 1 | commit e4173b3dd; 3 files, analyze 0 errors, runtime-RED; dart format applied at commit |
 | 01 tokens registry | PENDING | 0 | |
 | 02 tui variant switch | PENDING | 0 | |
 | 04 flutter palette sync | PENDING | 0 | |
@@ -420,7 +420,16 @@ in Phase 0, validated by the control agent (orchestrator, in-session).
 
 Statuses: PENDING | DELTA (mismatch, resolution in progress) | VALIDATED
 
-Delta log: (none yet)
+Delta log: 2026-12-19, F1-F12 all VALIDATED after Phase-0 review. Row deltas
+recorded per control-agent survey: (a) F4 viz-validation row has no dedicated
+unit test — viz registry acceptance is covered by the F9 ApplyTheme chain +
+manual integration step; (b) F5 live-apply assertion is behavioral in
+package tui; (c) F6 paletteVariantNames pinned via grep-shape + registry-size
+assertion because a top-level getter reference would break analyze — 04 must
+name the getter exactly per C4; (d) F11 asserts at the AppPalette.palettes
+seam — 08 must surface merged tokens through that getter; (e) gate files carry
+//go:build gate_pending; each impl leaf's sanctioned diff strips its own tag
+line(s).
 
 ## Frozen Documents
 

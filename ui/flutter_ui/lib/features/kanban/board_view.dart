@@ -27,6 +27,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../theme/colors.dart';
 import 'card_detail_sheet.dart';
 import 'card_tile.dart';
 import 'kanban_errors.dart';
@@ -270,7 +271,7 @@ class _KanbanBoardViewState extends ConsumerState<KanbanBoardView> {
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      backgroundColor: const Color(0xFF1E1E24),
+      backgroundColor: CyberpunkColors.darkGray,
       builder: (sheetContext) => CardDetailSheet(
         service: service,
         card: card,
@@ -468,7 +469,7 @@ class _Header extends StatelessWidget {
             DropdownButton<String>(
               key: const ValueKey('kanban-board-selector'),
               value: selectedBoardId,
-              dropdownColor: const Color(0xFF24242A),
+              dropdownColor: CyberpunkColors.darkGray,
               style: const TextStyle(color: Colors.white70, fontSize: 12),
               items: [
                 for (final b in boards)

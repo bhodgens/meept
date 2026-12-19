@@ -60,7 +60,7 @@ type RenderingConfig struct {
 	Markdown           bool          `json:"markdown"`            // Enable markdown rendering (default: true)
 	SyntaxHighlighting bool          `json:"syntax_highlighting"` // Enable syntax highlighting (default: true)
 	Theme              string        `json:"theme"`               // Syntax theme (default: "monokai")
-	UITheme            string        `json:"ui_theme"`            // UI color palette variant: "cyberpunk", "midnight", or "solarized" (default: "cyberpunk")
+	UITheme            string        `json:"ui_theme"`            // UI color palette variant: any name in theme.Registry() — built-ins from theme/tokens.json5 plus user variants from ~/.meept/theme.json5 (default: "cyberpunk")
 	WordWrap           bool          `json:"word_wrap"`           // Enable word wrap (default: true)
 	ShowHeader         bool          `json:"show_header"`         // Show header bar with session info (default: true)
 	SidebarAnimation   bool          `json:"sidebar_animation"`   // Enable animated dispatch visualization in sidebar (default: true)
@@ -442,6 +442,69 @@ func persistVerbosity(path, level string) error {
 	}
 	if err := os.Rename(tmpPath, path); err != nil {
 		_ = os.Remove(tmpPath)
+		return fmt.Errorf("rename: %w", err)
+	}
+	return nil
+}
+
+// persistUITheme writes rendering.ui_theme=<name> into the client.json5 at
+// path. Same atomic read-standardize-mutate-write pattern as
+// persistVerbosity above (leaf 03, master C3): the file is read, converted
+// JSON5 → JSON via hujson, unmarshaled, mutated at rendering.ui_theme, and
+// written back atomically. If path does not exist, a minimal file is
+// created. Failure is reported to the caller — the /theme command must not
+// claim the choice was saved when it wasn't.
+func persistUITheme(path, name string) error {
+	existing, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("read client config: %w", err)
+	}
+	if os.IsNotExist(err) {
+		existing = []byte("{}")
+	}
+
+	stdJSON, err := hujson.Standardize(existing)
+	if err != nil {
+		return fmt.Errorf("parse client.json5: %w", err)
+	}
+
+	var root map[string]any
+	if err := json.Unmarshal(stdJSON, &root); err != nil {
+		return fmt.Errorf("unmarshal client.json5: %w", err)
+	}
+	if root == nil {
+		root = map[string]any{}
+	}
+
+	rendering, _ := root["rendering"].(map[string]any)
+	if rendering == nil {
+		rendering = map[string]any{}
+	}
+	rendering["ui_theme"] = name
+	root["rendering"] = rendering
+
+	out, err := json.MarshalIndent(root, "", "  ")
+	if err != nil {
+		return fmt.Errorf("marshal client config: %w", err)
+	}
+	out = append(out, '\n')
+
+	// A fresh HOME may have no ~/.meept yet — create the parent dir so a
+	// first /theme persist succeeds (the isolated gate path never loaded a
+	// config file that would have created it).
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return fmt.Errorf("mkdir config dir: %w", err)
+	}
+
+	tmpPath := path + ".tmp"
+	//nolint:gosec // user config file; restrictive perms intended
+	if err := os.WriteFile(tmpPath, out, 0o600); err != nil {
+		return fmt.Errorf("write temp: %w", err)
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		if rmErr := os.Remove(tmpPath); rmErr != nil {
+			return fmt.Errorf("rename: %w (temp %s also not cleaned: %v)", err, tmpPath, rmErr)
+		}
 		return fmt.Errorf("rename: %w", err)
 	}
 	return nil

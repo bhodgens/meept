@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 
 import 'tokens_data.dart';
+import 'user_tokens.dart';
 
 /// Immutable runtime palette: one entry per variant in `theme/tokens.json5`.
 ///
-/// Fields map 1:1 to the 18 frozen roles. Built from the const [kTokensData]
-/// copy of `theme/tokens.json5`; see [palettes] for all known variants and
-/// [forName] for the unknown-name fallback.
+/// Fields map 1:1 to the 19 frozen roles. Built from the merged registry
+/// (the const [kTokensData] mirror of `theme/tokens.json5` folded with
+/// `~/.meept/theme.json5` per C6); see [palettes] for all known variants
+/// and [forName] for the unknown-name fallback.
 class AppPalette {
   final String name;
 
@@ -28,6 +30,7 @@ class AppPalette {
   final Color textMuted;
   final Color terminalGreen;
   final Color terminalAmber;
+  final Color backgroundTint;
 
   const AppPalette({
     required this.name,
@@ -49,16 +52,18 @@ class AppPalette {
     required this.textMuted,
     required this.terminalGreen,
     required this.terminalAmber,
+    required this.backgroundTint,
   });
 
   /// Parse a `#RRGGBB` hex string into an opaque [Color].
   static Color _hex(String hex) =>
       Color(int.parse(hex.substring(1), radix: 16) | 0xFF000000);
 
-  /// Build a palette from one variant of [kTokensData]. Throws if the
-  /// variant is missing (the tokens file is guarded by tests).
+  /// Build a palette from one variant of the merged registry (built-ins +
+  /// valid user-file variants, C6). Throws if the variant is missing (the
+  /// tokens file is guarded by tests).
   factory AppPalette.fromTokens(String name) {
-    final roles = kTokensData[name]!;
+    final roles = mergedTokensData[name]!;
     return AppPalette(
       name: name,
       primary: AppPalette._hex(roles['primary']!),
@@ -79,18 +84,28 @@ class AppPalette {
       textMuted: AppPalette._hex(roles['textMuted']!),
       terminalGreen: AppPalette._hex(roles['terminalGreen']!),
       terminalAmber: AppPalette._hex(roles['terminalAmber']!),
+      backgroundTint: AppPalette._hex(roles['backgroundTint']!),
     );
   }
 
-  /// All known palettes, keyed by variant name.
+  /// All known palettes, keyed by variant name — the resolved registry:
+  /// built-ins merged with valid user-file variants (C6, leaf 08).
   static Map<String, AppPalette> get palettes => {
-    for (final name in kTokensData.keys) name: AppPalette.fromTokens(name),
+    for (final name in mergedTokensData.keys) name: AppPalette.fromTokens(name),
   };
 
   /// Resolve a stored theme name; unknown names fall back to cyberpunk
-  /// so a stale preference can never produce an invalid palette.
+  /// so a stale preference can never produce an invalid palette. User
+  /// variants (once `loadUserTokens` has merged them, C6) resolve here too.
   static AppPalette forName(String name) {
-    if (kTokensData.containsKey(name)) return AppPalette.fromTokens(name);
+    if (mergedTokensData.containsKey(name)) return AppPalette.fromTokens(name);
     return AppPalette.fromTokens('cyberpunk');
   }
 }
+
+/// Registry-driven variant names in tokens-file order (C4). The settings
+/// dropdown renders from this list instead of a hard-coded set, so adding a
+/// variant to `theme/tokens.json5` (and regenerating the mirror) is all it
+/// takes for it to appear in the UI.
+List<String> get paletteVariantNames =>
+    List.unmodifiable(AppPalette.palettes.keys);
