@@ -275,9 +275,9 @@ Output: APPROVED or a list of specific gaps.
 | 05 | IN_PROGRESS | 0 | child deleg_343a80d3 (goal_graph.go; C2 rollup wired; disk-full workaround briefed) |
 | 07 | PENDING | 0 | after 04/05/06 |
 | 08 | IN_PROGRESS | 0 | child deleg_47cb36d9/0 (executor.go route) |
-| 09 | IN_PROGRESS | 0 | child deleg_47cb36d9/1 (bounded respawn, no-IO-under-mutex) |
+| 09 | COMPLETE | 0 | commit 594099d7b; RestartServer 3/hr rolling cap, give-up sticky+WARN; gate fixture delta level=warn; white-box aging test (documented tier deviation) |
 | 10 | IN_PROGRESS | 0 | child deleg_68caec1d (RecordError at retry-decision sites; post-02 signature aware) |
-| 11 | IN_PROGRESS | 0 | child deleg_bb86bd2d (publisher + collector SUBSCRIPTION per T-G4 discovered issue; docs) |
+| 11 | COMPLETE | 0 | commit 95314f953; publishCompressSaved both Run paths + TopicCompressSaved + collector subscription (dead-listener fix) + metrics.md/logging.md corrections; compress gate GREEN |
 
 Status values: PENDING | TESTS_IN_PROGRESS | TESTS_VALIDATED | IN_PROGRESS |
 IMPLEMENTED | REVIEWED | COMPLETE | BLOCKED
