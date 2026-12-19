@@ -10,6 +10,7 @@ import '../sessions/sessions_overview_tab.dart';
 import '../plans/plans_tab.dart';
 import '../tasks/tasks_tab.dart';
 import '../agents/agents_tab.dart';
+import '../overwatch/overwatch_tab.dart';
 import '../queue/queue_tab.dart' as queue;
 import '../../models/api_models.dart';
 
@@ -40,6 +41,8 @@ class TabContent extends ConsumerWidget {
         return const TasksTab();
       case HomeTab.agents:
         return const AgentsTab();
+      case HomeTab.overwatch:
+        return const OverwatchTab();
       case HomeTab.queue:
         return const queue.QueueTab();
     }

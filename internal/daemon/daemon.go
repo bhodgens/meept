@@ -1650,6 +1650,18 @@ func New(cfg *Config) (daemon *Daemon, err error) {
 	// cycle rule). Nil handles degrade sections to empty, never boot.
 	registerGoalGraphRPC(components, rpcServer, planStoreInst, metricsStore, logger)
 
+	// project.missions RPC (overwatch-tab leaf 01, contract OW-C1 join):
+	// the project-scoped missions index over the same goal/plan/task/
+	// metrics handles goal.graph uses. registerGoalGraphRPC pattern —
+	// nil-safe; unwired stores degrade sections, never boot.
+	registerProjectMissionsRPC(components, rpcServer, planStoreInst, metricsStore, logger)
+
+	// attention.list RPC (overwatch-tab leaf 02, contract OW-C2 feed):
+	// the operator-question feed over the same task/plan handles plus
+	// the gate park store and the live budget snapshot. Same nil-safe
+	// registration pattern.
+	registerAttentionRPC(components, rpcServer, planStoreInst, logger)
+
 	// goal.pause / goal.resume / goal.cancel RPC (mission-control-
 	// foundation leaf 04, contract C3 control half): the fenced control
 	// handlers over the employee goal store. registerIntakeStatusRPC

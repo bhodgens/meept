@@ -1635,6 +1635,7 @@ Three media specialists sit beside that roster: `image-gen` and `video-gen` each
 | **Hermes Interop** | Native HTTP client for a running Hermes gateway API server (`hermes` builtin tool; `[hermes]` off by default, env-var API key; REST + SSE streaming + approval relay). See [Hermes interop](workflows/hermes.md). |
 | **Distributed Cluster** | P2P mesh networking with gossip protocol for multi-node coordination |
 | **Flutter GUI** | Cross-platform GUI client (desktop + web) with chat, sessions, tasks, agents, metrics panels, live rendering prefs and theme picker |
+| **Overwatch tab** | GUI mission-control surface (next to Agents): project board cards (mission/ask/cost rollups) drill into per-mission GRAPH/COST/VERDICTS panes beside an attention decision queue with one-tap resolve (approve/reject dispatch the feed's own rpc envelopes; option-level resolve carries task.reject). Sources: OW-C1 `project.missions` (per-project scope, Unassigned bucket all-scope) + OW-C2 `attention.list` (gate/task approvals, budget pressure, reopen, blocked) — asks badges and the pane read the SAME feed. Polls every 15s while the tab is active only. See [Flutter GUI](workflows/flutter_gui.md). |
 
 ---
 

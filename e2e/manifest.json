@@ -22,7 +22,8 @@
       "session-origin",
       "mission-reopen",
       "mission-goals",
-      "goal-cost-rollup"
+      "goal-cost-rollup",
+      "overwatch-apis"
     ],
     "internal/comm/": [
       "ws-classification",
@@ -84,7 +85,8 @@
     "internal/queue/": [
       "goal-loop",
       "task-queue",
-      "cluster-reclaim"
+      "cluster-reclaim",
+      "overwatch-apis"
     ],
     "internal/task/": [
       "task-state",
@@ -384,7 +386,8 @@
       "continuity-regressions",
       "plan-lifecycle",
       "goal-completion",
-      "usability-gates"
+      "usability-gates",
+      "overwatch-apis"
     ],
     "internal/preferences/": [
       "smoke"
@@ -2110,6 +2113,11 @@
     {
       "name": "goal-cost-rollup",
       "dir": "e2e/suites/goal-cost-rollup",
+      "status": "implemented"
+    },
+    {
+      "name": "overwatch-apis",
+      "dir": "e2e/suites/overwatch-apis",
       "status": "implemented"
     }
   ],
