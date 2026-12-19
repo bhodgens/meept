@@ -307,7 +307,17 @@ func (h *VerificationAutoTrigger) PrepareNextTurn(ctx context.Context, state Tur
 	// ref applies.
 	modelRef := h.escalatedModelRef
 	if modelRef == "" {
-		modelRef = h.config.EffectiveModel(state.ModelRef)
+		// Leaf 07 (gate F7/T3): tier-aware resolution — v.Model ->
+		// supervisor/judge tier (AgentSpec.SupervisorModel when
+		// configured) -> agent model. h.spec is nil until SetAgentSpec,
+		// and SupervisorModel is empty unless the agent's AGENT.md
+		// frontmatter carries supervisor_model: both cases collapse to
+		// the old EffectiveModel behavior (fallback strictly opt-in).
+		supervisorTier := ""
+		if h.spec != nil {
+			supervisorTier = h.spec.SupervisorModel
+		}
+		modelRef = h.config.EffectiveModelWithTier(state.ModelRef, supervisorTier)
 		// Track the base ref so the bus payload's from_model reports the
 		// model the agent actually ran before escalation (Contract 4).
 		h.baseModelRef = modelRef
