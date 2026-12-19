@@ -57,7 +57,24 @@ type VerifyResult struct {
 
 // VerifyChain walks the audit_log_chain table in seq order and verifies each
 // record's hash and its prev-hash link. The first failure short-circuits.
+//
+// Retention bridge (leaf 05, finding H): after a policy Prune the live set
+// starts at the checkpoint's floor_after, not genesis. The walk accepts the
+// first row if EITHER it is genesis (seq 1, empty prev_hash) OR a
+// well-formed chain_checkpoint's floor pin equals its seq. The checkpoint
+// row is itself a hash-chain member and is verified in place when the walk
+// reaches it, so a forged/edited bridge payload fails its own record_hash
+// check. The bridge ONLY excuses head-side truncation below the pinned
+// floor: interior seq gaps and prev_hash breaks still fail exactly as
+// before — tamper detection is never weakened.
 func VerifyChain(ctx context.Context, db *sql.DB) (VerifyResult, error) {
+	// The bridge evidence is read BEFORE the walk cursor opens: the store
+	// pool pins MaxOpenConns(1), and a query while the cursor holds the
+	// only connection would deadlock.
+	bridge, err := latestCheckpointBridge(ctx, db)
+	if err != nil {
+		return VerifyResult{}, err
+	}
 	rows, err := db.QueryContext(ctx, `
         SELECT seq, prev_hash, record_hash, type, employee_id, payload, at
         FROM audit_log_chain ORDER BY seq ASC`)
@@ -88,7 +105,10 @@ func VerifyChain(ctx context.Context, db *sql.DB) (VerifyResult, error) {
 		}
 		res.Records++
 		if first {
-			if rec.Seq != 1 || rec.PrevHash != "" {
+			// Bridge acceptance: the walk may start at a prune checkpoint's
+			// pinned floor instead of genesis (see function doc).
+			bridgeOK := bridge.known && rec.Seq == bridge.floorAfter
+			if (rec.Seq != 1 || rec.PrevHash != "") && !bridgeOK {
 				res.OK, res.BrokenAt, res.Reason = false, rec.Seq,
 					"genesis must be seq 1 with empty prev_hash"
 				return res, nil

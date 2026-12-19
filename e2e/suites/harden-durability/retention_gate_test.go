@@ -1,4 +1,4 @@
-//go:build e2e && harden_durability_pending
+//go:build e2e
 
 // TestAuditRetention_PruneBoundary is the G-DUR gate pin for finding H
 // (audit chain unbounded, no prune) against the leaf-05 retention design:
