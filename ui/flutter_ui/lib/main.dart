@@ -12,6 +12,7 @@ import 'services/storage_service.dart';
 import 'services/sdk_client.dart';
 import 'services/websocket_service.dart';
 import 'services/window_geometry_service.dart';
+import 'services/route_restore.dart';
 import 'theme/app_palette.dart';
 import 'theme/colors.dart';
 import 'theme/palette_provider.dart';
@@ -88,6 +89,12 @@ void main() async {
   if (!kIsWeb) {
     await SdkApiClient.initCertPinning();
   }
+
+  // Restore the last view (ui.last_view.flutter) before the router is
+  // first touched: the fetch is awaited so the first frame opens on the
+  // saved route. Any failure degrades to '/' without blocking startup.
+  gRestoredRoute = await loadRestoredRoute();
+  attachRoutePersistence();
 
   // Initialize Sentry for crash reporting (only when a real DSN is configured)
   // Environment variables not available on web
