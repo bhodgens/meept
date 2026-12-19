@@ -196,6 +196,20 @@ re-planning.
   568f604d1 = leaf 08 enforce_uids field, leaf 01 CompletionStrict
   field+default+features.md section (also 1ccc62fc6); all
   annotated, all verified intact, no rewrites.
+- Leaf 02 committed 08:22 (178241f25, 23/23): T1 scope PRE-SHIPPED
+  inside leaf 01's 19a0abb0e (AllStepsHaveTerminalEvidence/hasStepRows/
+  completionStrict+CompleteJob gate) — recorded overlap, no rework;
+  leaf 02's delta = D3 rollback-flag MIRROR pins (gate-side +
+  unit-side: strict=false restores count-only byte-identically
+  against the same evidence-less fixture). 16/18 units committed.
+- Dispatched 08:23: rh leaf 12 (StateBlocked + HI-4 edges,
+  deleg_bbbb25c2) — blessed #271 skip recipe in brief; sole
+  runner; wholesale staging legal again after it. Remaining:
+  18 (last, post-12), integration leaf, merge.
+- Queue census for 18: #253 registry.go:410 doc wording, finding-F
+  production-security staleness (pre-verified leaf 07), generated-
+  docs churn via make docsGenerate + llmdoc, #266 intake.md row
+  verify, features.md Overwatch entry cross-check.
 - 'Remaining issues' scope = these three trees + their filed issues. The
   repo's ~80 older open issues are pre-existing backlog, out of scope;
   final report lists disposition without touching them.
