@@ -15,6 +15,7 @@ import (
 	"github.com/caimlas/meept/internal/bus"
 	"github.com/caimlas/meept/internal/errcls"
 	"github.com/caimlas/meept/internal/llm"
+	"github.com/caimlas/meept/internal/metrics"
 	"github.com/caimlas/meept/internal/process"
 	"github.com/caimlas/meept/pkg/id"
 	"github.com/caimlas/meept/pkg/models"
@@ -154,12 +155,23 @@ type Server struct {
 	// Per-request handlers
 	requestHandlers []func()
 
-	// Peer-credential policy (leaf 06). allowedUIDs is a set keyed by UID;
-	// nil or empty means no rejection (log-only mode). peerCredLog enables
-	// the per-connection Debug log of the peer UID. Stored as an immutable
-	// map so reads in acceptLoop need no synchronization.
-	allowedUIDs map[int]bool
-	peerCredLog bool
+	// Peer-credential policy (leaf 06, hardened by leaf 08). allowedUIDs is a
+	// set keyed by UID; nil or empty means no rejection (single-user path,
+	// log-only). With a NON-empty list, enforceAllowedUIDs decides the fate of
+	// an unlisted peer: true (the config default — a non-empty list is the
+	// operator's intent) rejects the connection at the accept stage before any
+	// handler dispatch and counts rpc.uid_rejected; false preserves the
+	// leaf-06 log-only behavior as an explicit rollback flag. peerCredLog
+	// enables the per-connection Debug log of the peer UID. Stored as an
+	// immutable map so reads in acceptLoop need no synchronization.
+	allowedUIDs        map[int]bool
+	enforceAllowedUIDs bool
+	peerCredLog        bool
+
+	// metricsStore is the optional metrics_live sink for the uid_rejected
+	// counter (leaf 08). Set via SetMetricsStore; nil keeps the accept path
+	// allocation-free and the counter disabled.
+	metricsStore *metrics.Store
 
 	// dispatchTraceMu guards dispatchSessionStore, the optional session
 	// store the session.dispatch_trace handler uses for C5 dual-key
@@ -177,9 +189,21 @@ type Config struct {
 
 	// AllowedUIDs optionally restricts Unix-socket RPC connections to these
 	// kernel-verified peer UIDs. Empty/nil preserves single-user behavior
-	// (socket is still 0600); connections are logged but never rejected on
-	// this basis.
+	// (socket is still 0600) with no rejections on this basis. When
+	// non-empty, EnforceAllowedUIDs decides what happens to an unlisted
+	// peer: enforced (default) rejects at the accept stage before any
+	// handler dispatch; off keeps the leaf-06 log-only behavior.
 	AllowedUIDs []int
+
+	// EnforceAllowedUIDs turns the AllowedUIDs allowlist into an actual
+	// accept-time rejection (leaf 08, finding F). Only meaningful when
+	// AllowedUIDs is non-empty — an empty list always preserves the
+	// single-user path regardless of this flag. New honors it verbatim;
+	// the config layer (transport.rpc.enforce_allowed_uids) defaults it
+	// TRUE, because a non-empty list is the operator's intent. Set it
+	// false as the rollback flag to keep log-only behavior without
+	// removing the list.
+	EnforceAllowedUIDs bool
 
 	// PeerCredLog controls per-connection Debug logging of the kernel-verified
 	// peer UID. Default true; irrelevant on platforms without peer-credential
@@ -219,6 +243,13 @@ func New(cfg *Config, msgBus *bus.MessageBus, logger *slog.Logger) *Server {
 		peerCredLog = *cfg.PeerCredLog
 	}
 	s.peerCredLog = peerCredLog
+	// Leaf 08 (finding F): EnforceAllowedUIDs makes a non-empty allowlist an
+	// accept-time rejection instead of a warning log. The config layer
+	// (transport.rpc.enforce_allowed_uids, default true) is the intent
+	// knob; here the flag is honored verbatim so callers — including the
+	// G-SEC gate — get exact flag semantics. An empty list enforces nothing
+	// in either mode (checkPeerCred), preserving single-user behavior.
+	s.enforceAllowedUIDs = cfg.EnforceAllowedUIDs
 	if len(cfg.AllowedUIDs) > 0 {
 		uidSet := make(map[int]bool, len(cfg.AllowedUIDs))
 		for _, uid := range cfg.AllowedUIDs {
@@ -420,13 +451,22 @@ func (s *Server) acceptLoop() {
 			if s.peerCredLog {
 				s.logger.Debug("rpc: connection accepted", "peer_uid", uid, "peer_pid", pid)
 			}
-			if len(s.allowedUIDs) > 0 && !s.allowedUIDs[uid] {
-				s.logger.Warn("rpc: connection rejected by uid allowlist",
-					"peer_uid", uid,
-					"allowlist_size", len(s.allowedUIDs))
-				conn.Close()
-				continue
+		}
+		// Leaf 08 (finding F): the allowlist is enforcement, not just an
+		// observation. Rejection happens HERE, at the accept stage, before
+		// the conn is registered or handleConnection dispatches any handler.
+		if err := s.CheckPeerCred(conn); err != nil {
+			s.logger.Warn("rpc: connection rejected by uid allowlist",
+				"peer_uid", uid,
+				"allowlist_size", len(s.allowedUIDs),
+				"reason", peerCredRejectReason(err))
+			if s.metricsStore != nil {
+				s.metricsStore.Record("rpc.uid_rejected", 1, map[string]string{
+					"reason": peerCredRejectReason(err),
+				})
 			}
+			conn.Close()
+			continue
 		}
 
 		s.connMu.Lock()
@@ -442,6 +482,61 @@ func (s *Server) acceptLoop() {
 			SpawnedByDaemon: spawnedByDaemon,
 		})
 	}
+}
+
+// CheckPeerCred is the exported accept-time peer-credential decision seam
+// (leaf 08, finding F; pinned by the G-SEC gate). It returns a non-nil error
+// exactly when the connection must be rejected before any handler dispatch:
+// the peer's kernel-verified UID is absent from a non-empty AllowedUIDs list
+// AND enforcement is on (Config.EnforceAllowedUIDs). Cases:
+//
+//   - empty/nil allowlist: always nil — the single-user path is preserved
+//     exactly regardless of the enforce flag;
+//   - unreadable peer creds (platform stub, non-Unix conn): nil — the
+//     leaf-06 log-only semantics are kept; identity-dependent gates (ACP
+//     approver) still fail closed on their own via HasUID;
+//   - enforcement off: nil, and the allowlist miss is only logged — the
+//     operator rollback flag (transport.rpc.enforce_allowed_uids=false)
+//     reverts to pre-leaf-08 behavior without removing the list.
+//
+// The peer-cred read goes through the same peerCredential(conn) accessor the
+// existing peercred tests exercise, so a faked seam is a faked decision.
+func (s *Server) CheckPeerCred(conn net.Conn) error {
+	if len(s.allowedUIDs) == 0 || !s.enforceAllowedUIDs {
+		return nil
+	}
+	uid, ok := peerCredential(conn)
+	if !ok {
+		return nil
+	}
+	if !s.allowedUIDs[uid] {
+		return fmt.Errorf("%w: uid %d", ErrPeerUIDNotAllowed, uid)
+	}
+	return nil
+}
+
+// ErrPeerUIDNotAllowed is the rejection cause returned by CheckPeerCred. It
+// doubles as the rpc.uid_rejected metric tag value.
+var ErrPeerUIDNotAllowed = errors.New("rpc: peer uid not in allowlist")
+
+// peerCredRejectReason maps a CheckPeerCred error to the stable metrics_live
+// tag value for rpc.uid_rejected.
+func peerCredRejectReason(err error) string {
+	if errors.Is(err, ErrPeerUIDNotAllowed) {
+		return "uid_not_allowed"
+	}
+	return "unknown"
+}
+
+// SetMetricsStore attaches the metrics_live sink used to count
+// rpc.uid_rejected at the accept stage. Nil store is ignored (setter
+// convention); wiring happens before Start, reads happen in acceptLoop, so
+// no synchronization is needed.
+func (s *Server) SetMetricsStore(store *metrics.Store) {
+	if s == nil || store == nil {
+		return
+	}
+	s.metricsStore = store
 }
 
 func (s *Server) handleConnection(conn net.Conn, peer PeerIdentity) {

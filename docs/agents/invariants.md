@@ -21,7 +21,10 @@ Full rules live in `docs/agents/projects-and-workdirs.md`. Short form: never use
 `os.Getwd()` as a fallback in `internal/`/`pkg/` daemon code; projects bind PER
 SESSION with no global active-project fallback; `multiuser.enabled=false` preserves
 the legacy flat-key HTTP path byte-identically; Unix RPC stays owner-trusted (no
-token auth on the socket).
+token auth on the socket). RPC peer-credential allowlist: an empty
+`transport.rpc.allowed_uids` (default) is byte-identical log-only; a non-empty
+list REJECTS unlisted peers at the accept stage (rpc.uid_rejected metric), with
+`enforce_allowed_uids=false` as the log-only rollback flag (leaf 08).
 
 ### First-run pairing and the dev key
 

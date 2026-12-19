@@ -107,6 +107,7 @@ Package config provides configuration loading and validation for meept.
 - [type AnalyticsConfig](<#AnalyticsConfig>)
 - [type AppendOnlyPromptConfig](<#AppendOnlyPromptConfig>)
 - [type AtomicCompactionConfig](<#AtomicCompactionConfig>)
+- [type AuditLogConfig](<#AuditLogConfig>)
 - [type AwarenessConfig](<#AwarenessConfig>)
 - [type BackupConfig](<#BackupConfig>)
   - [func DefaultBackupConfig\(\) BackupConfig](<#DefaultBackupConfig>)
@@ -410,6 +411,10 @@ Package config provides configuration loading and validation for meept.
 - [type ToolProvidersConfig](<#ToolProvidersConfig>)
   - [func \(c ToolProvidersConfig\) EnabledNames\(all \[\]string\) \[\]string](<#ToolProvidersConfig.EnabledNames>)
 - [type ToolingConfig](<#ToolingConfig>)
+- [type ToolsConfig](<#ToolsConfig>)
+  - [func \(c ToolsConfig\) DefaultToolTimeout\(\) time.Duration](<#ToolsConfig.DefaultToolTimeout>)
+  - [func \(c ToolsConfig\) ToolTimeout\(name string\) \(time.Duration, bool\)](<#ToolsConfig.ToolTimeout>)
+  - [func \(c ToolsConfig\) Validate\(\) error](<#ToolsConfig.Validate>)
 - [type TraceAnalysisConfig](<#TraceAnalysisConfig>)
 - [type TranscriptConfig](<#TranscriptConfig>)
   - [func DefaultTranscriptConfig\(\) TranscriptConfig](<#DefaultTranscriptConfig>)
@@ -420,7 +425,9 @@ Package config provides configuration loading and validation for meept.
 - [type VectorHybridConfig](<#VectorHybridConfig>)
 - [type VerificationDefaults](<#VerificationDefaults>)
 - [type VoiceClipStoreConfig](<#VoiceClipStoreConfig>)
+- [type VoiceCloneSource](<#VoiceCloneSource>)
 - [type VoiceConfig](<#VoiceConfig>)
+  - [func \(v VoiceConfig\) CloneSource\(voiceID, home string\) \(VoiceCloneSource, bool\)](<#VoiceConfig.CloneSource>)
 - [type VoiceHaruConfig](<#VoiceHaruConfig>)
 - [type VoiceHostedConfig](<#VoiceHostedConfig>)
 - [type VoiceInboundConfig](<#VoiceInboundConfig>)
@@ -1381,6 +1388,17 @@ AgentConfig holds agent loop settings.
 	    Review ReviewConfig `json:"review" toml:"review"`
 	    // Validation holds task completion validation settings
 	    Validation ValidationConfig `json:"validation" toml:"validation"`
+	    // CompletionStrict gates the HI-1 strict completion semantics (plan
+	    // 20261218-review-hardening): a task with a terminalized step that was
+	    // never reviewed (TaskStep.Unreviewed) and carries no Evidence rows
+	    // cannot silently reach completed — the completion check parks it at
+	    // awaiting_approval for a human; a needs_info review verdict terminalizes
+	    // the step as needs_info and parks the task the same way.
+	    // Registry.CompleteJob's count-only auto-complete additionally requires
+	    // Task.AllStepsHaveTerminalEvidence. Default TRUE (owner ruling
+	    // 2026-12-18, master.md Open Question 2); set false to restore the
+	    // pre-HI-1 self-report behavior byte-identically (rollback flag).
+	    CompletionStrict bool `json:"completion_strict" toml:"completion_strict"`
 	    // Watchdog holds agent monitoring settings
 	    Watchdog WatchdogConfig `json:"watchdog" toml:"watchdog"`
 	    // Queues holds steering and follow-up message queue settings
@@ -1764,6 +1782,21 @@ AtomicCompactionConfig configures the memory.Compactor \(HALO Phase 6 atomic too
 	    MaxToolCallsPerTurn int `json:"max_tool_calls_per_turn" toml:"max_tool_calls_per_turn"`
 	    // KeepLastNTurns is the never-compacted recent tail (default 10).
 	    KeepLastNTurns int `json:"keep_last_n_turns" toml:"keep_last_n_turns"`
+	}
+
+<a name="AuditLogConfig"></a>
+## type AuditLogConfig
+
+AuditLogConfig configures retention of the tamper\-evident audit hash chain \(internal/auditlog; plans/20261218\-review\-hardening leaf 05, finding H\). The daily retention loop prunes rows older than RetentionDays AND beyond the newest KeepLast, anchoring the pruned tail with a chain\_checkpoint record.
+
+	type AuditLogConfig struct {
+	    // RetentionDays is how long audit chain records are kept. <= 0 disables
+	    // the prune sweep entirely (keep forever). Default 90.
+	    RetentionDays int `json:"retention_days" toml:"retention_days"`
+	    // KeepLast is the minimum number of newest records the prune always
+	    // spares, regardless of age. <= 0 disables the prune sweep. Default
+	    // 10000.
+	    KeepLast int `json:"keep_last" toml:"keep_last"`
 	}
 
 <a name="AwarenessConfig"></a>
@@ -2232,6 +2265,7 @@ Config is the root configuration structure loaded from meept.toml.
 	    Tooling             ToolingConfig             `json:"tooling"            toml:"tooling"`
 	    Compaction          CompactionConfig          `json:"compaction"         toml:"compaction"`
 	    Spill               SpillConfig               `json:"spill"              toml:"spill"`
+	    AuditLog            AuditLogConfig            `json:"auditlog"           toml:"auditlog"`
 	    Session             SessionConfig             `json:"session"            toml:"session"`
 	    Cluster             ClusterConfig             `json:"cluster"             toml:"cluster"`
 	    Bots                BotsConfig                `json:"bots"                toml:"bots"`
@@ -2263,14 +2297,18 @@ Config is the root configuration structure loaded from meept.toml.
 	    Metrics             MetricsConfig             `json:"metrics"              toml:"metrics"`
 	    GitHub              GitHubConfig              `json:"github"               toml:"github"`
 	    Intake              IntakeConfig              `json:"intake"               toml:"intake"`
-	    Kanban              KanbanConfig              `json:"kanban"               toml:"kanban"`
-	    Slack               SlackConfig               `json:"slack"                toml:"slack"`
-	    Signal              SignalConfig              `json:"signal"               toml:"signal"`
-	    Delegation          DelegationConfig          `json:"delegation,omitzero"  toml:"delegation"`
-	    Contact             ContactConfig             `json:"contact,omitzero"     toml:"contact"`
-	    Ledger              LedgerConfig              `json:"ledger"               toml:"ledger"`
-	    Parking             ParkingConfig             `json:"parking"              toml:"parking"`
-	    Awareness           AwarenessConfig           `json:"awareness"            toml:"awareness"`
+	    // Tools is the ROOT [tools] section (registry tool-execution
+	    // defaults, HI-3) — NOT the nested [agent.tools] (AgentToolsConfig)
+	    // above. The daemon arms tools.Registry from it at construction.
+	    Tools      ToolsConfig      `json:"tools"                toml:"tools"`
+	    Kanban     KanbanConfig     `json:"kanban"               toml:"kanban"`
+	    Slack      SlackConfig      `json:"slack"                toml:"slack"`
+	    Signal     SignalConfig     `json:"signal"               toml:"signal"`
+	    Delegation DelegationConfig `json:"delegation,omitzero"  toml:"delegation"`
+	    Contact    ContactConfig    `json:"contact,omitzero"     toml:"contact"`
+	    Ledger     LedgerConfig     `json:"ledger"               toml:"ledger"`
+	    Parking    ParkingConfig    `json:"parking"              toml:"parking"`
+	    Awareness  AwarenessConfig  `json:"awareness"            toml:"awareness"`
 	    // RefusalSupervisor configures the opt-in refusal-supervisor judge
 	    // lane (refusal-supervisor plan C-RS1, A1): the refusal_supervisor
 	    // block of meept.json5 — a small local judge that inspects
@@ -5576,9 +5614,18 @@ RPCTransportConfig configures the Unix socket RPC transport.
 	    Enabled    bool   `json:"enabled"     toml:"enabled"`     // Enable Unix socket RPC (default: true)
 	    SocketPath string `json:"socket_path" toml:"socket_path"` // Unix socket path (default: "~/.meept/meept.sock")
 	    // AllowedUIDs restricts Unix-socket RPC connections to these
-	    // kernel-verified peer UIDs. Empty (default) disables enforcement —
-	    // log-only mode. The daemon logs each connection's OS user.
+	    // kernel-verified peer UIDs. Empty (default) disables the check
+	    // entirely — single-user path, connections are logged (peer_cred_log)
+	    // but never rejected on this basis. Non-empty + EnforceAllowedUIDs:
+	    // unlisted peers are closed at the accept stage before any handler
+	    // runs.
 	    AllowedUIDs []int `json:"allowed_uids" toml:"allowed_uids"`
+	    // EnforceAllowedUIDs (leaf 08, finding F) makes a non-empty
+	    // AllowedUIDs list reject unlisted peers instead of only warning.
+	    // Default true — a configured list is the operator's intent; set it
+	    // false as the rollback flag to restore log-only behavior without
+	    // deleting the list. Irrelevant while AllowedUIDs is empty.
+	    EnforceAllowedUIDs bool `json:"enforce_allowed_uids" toml:"enforce_allowed_uids"`
 	    // PeerCredLog controls per-connection Debug logging of the peer UID
 	    // (default: true).
 	    PeerCredLog bool `json:"peer_cred_log" toml:"peer_cred_log"`
@@ -6891,6 +6938,47 @@ ToolingConfig holds tool call serialization sidecar settings. Used for delegatin
 	    LogUnknownTools bool `json:"log_unknown_tools" toml:"log_unknown_tools"`
 	}
 
+<a name="ToolsConfig"></a>
+## type ToolsConfig
+
+ToolsConfig configures the registry\-level tool\-execution defaults \(20261218\-review\-hardening HI\-3\). This is the ROOT \[tools\] section — distinct from \[agent.tools\] \(AgentToolsConfig\), which governs the agent loop's schema/exposure behavior. The daemon reads it at registry construction and arms tools.Registry with the resolved budgets, so the wrapper bounds every tool call without the agent loop's cooperation.
+
+	type ToolsConfig struct {
+	    // DefaultTimeoutSecs is the registry-applied per-call timeout for
+	    // tools that declare no self-timeout (Tool.TimeoutMs() == 0).
+	    // Default 120. 0 disables the registry wrapper entirely (legacy
+	    // unbounded delegate); negative is a config error. MCP-proxied
+	    // tools (dotted server.tool names) are exempt — their CallTool
+	    // stdio path already holds its own read context.
+	    DefaultTimeoutSecs int `json:"default_timeout_secs" toml:"default_timeout_secs"`
+	    // Timeouts is the optional per-tool override map, keyed by exact
+	    // tool name, in seconds. An override wins over the default for
+	    // that name and still yields to the tool's own declared
+	    // TimeoutMs (declare-and-respect). <= 0 values are config errors.
+	    Timeouts map[string]int `json:"timeouts" toml:"timeouts"`
+	}
+
+<a name="ToolsConfig.DefaultToolTimeout"></a>
+### func \(ToolsConfig\) DefaultToolTimeout
+
+	func (c ToolsConfig) DefaultToolTimeout() time.Duration
+
+DefaultToolTimeout returns the resolved registry budget as a duration. \<= 0 means "no registry wrapper" \(the daemon skips arming\).
+
+<a name="ToolsConfig.ToolTimeout"></a>
+### func \(ToolsConfig\) ToolTimeout
+
+	func (c ToolsConfig) ToolTimeout(name string) (time.Duration, bool)
+
+ToolTimeout returns the per\-tool override for name, if present.
+
+<a name="ToolsConfig.Validate"></a>
+### func \(ToolsConfig\) Validate
+
+	func (c ToolsConfig) Validate() error
+
+Validate rejects negative timeout knobs. Called unconditionally from ValidateAll: an unset block resolves to the defaults \(120, empty map\), so valid configs stay byte\-identical.
+
 <a name="TraceAnalysisConfig"></a>
 ## type TraceAnalysisConfig
 
@@ -7048,6 +7136,20 @@ VoiceClipStoreConfig is the voice.clip\_store block \(CP2\): bounds on the rende
 	    // (default) = clipstore.SweepPolicy's 1h (60 min). Negative clamps
 	    // to 0.
 	    EphemeralTTLMin int `json:"ephemeral_ttl_min" toml:"ephemeral_ttl_min"`
+	}
+
+<a name="VoiceCloneSource"></a>
+## type VoiceCloneSource
+
+VoiceCloneSource is one voice.voices entry: the reference audio and its transcript used to \(re\)create a cloned voice on the upstream TTS engine \(plan 20261215\-voice\-clone\-ensure C1\).
+
+WAV \(json wav\) is the clone reference wav path. It accepts the three C1 forms: an absolute path stays verbatim; a "\~"\-prefixed path expands against the user home; anything else is RELATIVE and resolves under \<home\>/voices/, so "caimlas.wav" with home \~/.meept points at \~/.meept/voices/caimlas.wav \(the shipped convention\). Resolution happens in VoiceConfig.CloneSource, never at config load.
+
+RefText \(json ref\_text\) is the transcript spoken in the reference wav. The qwen3 clone lane conditions the voice on wav\+text; it rides the keys frame verbatim \(C3's clone\_ref\). Empty is legal only where the engine accepts transcript\-less clones.
+
+	type VoiceCloneSource struct {
+	    WAV     string `json:"wav" toml:"wav"`
+	    RefText string `json:"ref_text" toml:"ref_text"`
 	}
 
 <a name="VoiceConfig"></a>
@@ -7332,9 +7434,24 @@ VoiceClipStoreConfig is the voice.clip\_store block \(CP2\): bounds on the rende
 	    // missing/unreadable file degrades to the same posture with a
 	    // one-shot WARN, never a failed call.
 	    TTSRefAudio string `json:"tts_ref_audio" toml:"tts_ref_audio"`
-	    STTModel    string `json:"stt_model"             toml:"stt_model"`
-	    TTSBaseURL  string `json:"tts_base_url"          toml:"tts_base_url"`
-	    STTBaseURL  string `json:"stt_base_url"          toml:"stt_base_url"`
+	    // Voices (json voices) is the CLONE-SOURCE registry added by plan
+	    // 20261215-voice-clone-ensure (C1): a map from a clone voice id (the
+	    // exact string an employee_leg's tts_voice resolves to) to the wav +
+	    // transcript the voice sidecar ENSURES the clone from at agent
+	    // launch. An id absent from this map is a preset/already-registered
+	    // voice and the ensure hook skips it entirely (byte-identical
+	    // legacy). WAV entries may be absolute, ~-prefixed, or relative —
+	    // relative paths resolve under <MEEPT_HOME>/voices/, so the shipped
+	    // convention is voice.voices["caimlas"].wav = "caimlas.wav" with the
+	    // audio living at ~/.meept/voices/caimlas.wav. Resolution and the
+	    // exists-check happen at CALL time via CloneSource (never at config
+	    // load — a missing file degrades to not-a-clone at launch, per C1's
+	    // best-effort failure posture). nil/absent = no clone voices
+	    // configured; zero behavior change.
+	    Voices     map[string]VoiceCloneSource `json:"voices" toml:"voices"`
+	    STTModel   string                      `json:"stt_model"             toml:"stt_model"`
+	    TTSBaseURL string                      `json:"tts_base_url"          toml:"tts_base_url"`
+	    STTBaseURL string                      `json:"stt_base_url"          toml:"stt_base_url"`
 	
 	    // RumbleRuntime carries the legacy Rumble server's coexistence knobs
 	    // and the source of the derived default stt_base_url (vendor "rumble"
@@ -7470,6 +7587,17 @@ VoiceClipStoreConfig is the voice.clip\_store block \(CP2\): bounds on the rende
 	    // to CP1's SweepPolicy at the call site.
 	    ClipStore VoiceClipStoreConfig `json:"clip_store" toml:"clip_store"`
 	}
+
+<a name="VoiceConfig.CloneSource"></a>
+### func \(VoiceConfig\) CloneSource
+
+	func (v VoiceConfig) CloneSource(voiceID, home string) (VoiceCloneSource, bool)
+
+CloneSource resolves voiceID against the voice.voices map to a usable clone source, reporting ok ONLY when the id has an entry AND its wav exists on disk after resolution \(C1\). The stat is at call time by design: config load performs NO filesystem I/O, so a deleted or never\-copied wav degrades to "not a configured clone" at launch — the daemon caller WARNs and skips the ensure hook instead of failing the call \(frozen best\-effort failure posture\).
+
+home is the caller\-supplied MEEPT\_HOME root \(the daemon passes config.MeeptHome\(\)\); relative wavs join under \<home\>/voices/. The helper never reads environment variables itself.
+
+ok=false \(zero VoiceCloneSource\) for: a nil/absent map \(preset voices, zero behavior change\), an entry with an empty wav, or a resolved path that does not stat.
 
 <a name="VoiceHaruConfig"></a>
 ## type VoiceHaruConfig

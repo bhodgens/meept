@@ -74,6 +74,7 @@ Source: https://github.com/caimlas/meept
   - Agent Groups: Policy Binding Layer
   - Agent Lateral Interrogation Howto
   - Multi-Agent Orchestration
+  - Auditlog
   - OAuth Device-Code Providers
   - backfill-evolver-plans
   - Backup
@@ -12621,6 +12622,24 @@ go build -o bin/meept-daemon ./cmd/meept-daemon
 | `analytics.enabled` | bool | false | Enable analytics collection |
 | `analytics.retention_days` | int | 90 | Days to retain analytics data |
 
+### Registry Tool Timeout (`tools`)
+
+Root `[tools]` section — distinct from `[agent.tools]` (agent-loop schema
+and exposure knobs). The daemon arms the shared tool registry at boot
+(`internal/daemon/components.go`), and `tools.Registry.Execute` wraps every
+dispatched call in `context.WithTimeout` when the tool declares no
+self-timeout of its own (`TimeoutMs() == 0`). MCP-proxied tools (dotted
+`server.tool` names) are exempt — their stdio `CallTool` path already
+carries its own read timeout. A registry budget expiry surfaces as the
+normalized tool-error envelope with `ErrCode: "TOOL_TIMEOUT"` (typed
+`tools.ErrToolTimeout`, classified by `errcls.IsTimeout`), never a raw
+deadline error, so the agent loop sees "tool failed" instead of a hang.
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `tools.default_timeout_secs` | int | 120 | Per-call timeout applied to tools without a self-declared budget; `0` disables the wrapper; negative is a validation error |
+| `tools.timeouts` | map[string]int | `{}` | Per-tool overrides in seconds, keyed by exact tool name; a named entry overrides the default for that tool; `<= 0` values are validation errors |
+
 ### Notifications
 
 | Field | Type | Default | Description |
@@ -19142,6 +19161,49 @@ provider reachable via env credentials (config/models.json5 is copied
 into the sandbox); provider-unreachable turns are reported as SKIP
 with a printed reason — never silent. `--keep` preserves the scratch
 workdir for inspection.
+
+---
+
+## Auditlog
+
+> Source: `workflows/auditlog.md`
+
+---
+title: Auditlog
+---
+
+
+## Overview
+Hash-chained record of tool-gate decisions (allow/deny/confirm) written by
+the security engine. Retention now prunes old rows safely.
+
+## Retention (leaf 05, finding H)
+Config section `auditlog` in `internal/config/schema.go`:
+
+- `retention_days` (default 90): rows older than this are prune-eligible.
+- `keep_last` (default 10000): this many newest rows always survive.
+
+A row is deleted only when BOTH policies agree (older than
+`retention_days` AND beyond the newest `keep_last`). `retention_days <= 0`
+disables pruning (the daemon loop still runs, cheap no-op).
+
+`Store.Prune(ctx, RetentionPolicy)` (internal/auditlog/prune.go) performs
+one sweep and returns a `PruneReport` (deleted count, boundary seq/hash).
+Before deleting, it writes a `chain_checkpoint` anchor record
+(`seq_at`, `head_hash`, `count_pruned`, `floor_after` — the lowest
+surviving original seq, the pin VerifyChain uses; payload hashed via the
+same CanonicalJSON/HashRecord path as normal rows) so `VerifyChain`
+pruned tail: verification resumes from the checkpoint hash instead of
+reporting the missing head as tampering. A post-prune tamper inside kept
+rows still fails at the exact seq.
+
+The daemon starts a daily `RetentionLoop` against the shared tool-gate
+audit store at startup (daemon.go, same async pattern as the spill
+sweep). Degraded (nil) stores return immediately.
+
+## Related
+- e2e oracle: e2e/suites/harden-durability/retention_gate_test.go
+- Unit tests: internal/auditlog/*_test.go
 
 ---
 
@@ -39717,6 +39779,27 @@ block_financial = true
 - Suggests similar tools if available
 - Logs missing tool requests
 
+### Retry Ownership (agent loop, mission-control-foundation leaf 08)
+- Exactly ONE retry layer owns every tool call. When the loop's registry
+  resolves to a retry-owning executor (the production `*tools.Registry`,
+  directly or through `FilteredToolRegistry`) and the tool name has an
+  explicit entry in the registry retry policy table
+  (`tools.HasRetryPolicy`), non-streaming dispatch routes through
+  `Registry.ExecuteWithRetry`: total attempts == policy max, and the
+  executor backoff loop never runs for the call.
+- The executor loop remains the sole owner for: streaming tools with a
+  bus (progress-callback dispatch), placeholder/test registries, and tool
+  names absent from the policy table (legacy posture, byte-identical).
+- Side-effect tools listed in the policy table with `Retryable: false`
+  (`task_create`, `task_update`, `delete_file`) execute exactly once on
+  the lane. `shell`/`file_write` are streaming builtins, so with a bus
+  they keep the loop's own retry config (`tool_shell`: 2 attempts) —
+  unchanged, single-owner. Gate blocks and schema rejections
+  (`gate_blocked`/`invalid_args` ErrCodes) are deterministic refusals and
+  are never retried by `ExecuteWithRetry`.
+- Declared `TimeoutMs` budgets still bound the WHOLE retry sequence
+  (contract B1): the lane derives its deadline around `ExecuteWithRetry`.
+
 ### Permission Denied
 - Security engine blocks execution
 - Audit log records denial
@@ -41951,31 +42034,15 @@ The hosted omni leg (Gemini Live / Qwen-Omni realtime) is config, all
 additive: zero values keep the call on the cascade leg (stt+tts)
 byte-identically.
 
-- `omni_provider` / `omni_model` - the hosted vendor + model. The REAL
-  leg selection resolves a `provider/model` ref through the same
-  models.json5 registry the text lane uses (bundled rows:
-  `google/gemini-3.8-live`,
+- `omni_provider` / `omni_model` - the hosted vendor + model
+  (`gemini` | `qwen`). The REAL leg selection resolves a
+  `provider/model` ref through the same models.json5 registry the text
+  lane uses (bundled rows: `google/gemini-3.8-live`,
   `dashscope/qwen3.8-omni-flash-realtime` — the dashscope row carries
   `${DASHSCOPE_API_KEY}` and needs the workspace-specific realtime base
   URL set in the user overlay per deployment), then posture-checks it:
-  a sensitive turn only dials a `data_posture: "private"` model.
-  `omni_provider` must name a registry ROW whose id maps to a child
-  adapter key: the daemon maps bundled row ids `google` → `gemini` and
-  `dashscope` → `qwen` when stamping the keys line's `omni_vendor`
-  (bughunt H19), and row ids already named `gemini`/`qwen` (e.g. a
-  user-overlay row, the e2e harness's shape) pass through unchanged.
-  The broker secret is named after the ROW id, not the mapped adapter:
-  `<rowid>_api_key` — so `GOOGLE_API_KEY` / `DASHSCOPE_API_KEY` for the
-  bundled rows (`voiceSecret(rowid+"_api_key")` in
-  `internal/daemon/voice_keys.go`). A ref that resolves to no registry
-  row logs one INFO `omni_leg_unresolved_model_ref` and stays cascade.
-  An unset or unresolvable ref = cascade, never a call failure.
-- `omni_system_instruction` - the hosted session's system instruction
-  (`""` = the adapter's vendor default). `employee_leg[].omni_system_instruction`
-  overrides per employee (row > global, the `omni_voice` chain,
-  resolved by `voice.ResolveOmni`); the resolved value rides the keys
-  line as `omni_system_instruction` on admitted legs only. Free-form
-  text — config material, never secret material.
+  a sensitive turn only dials a `data_posture: "private"` model. An
+  unset or unresolvable ref = cascade, never a call failure.
 - `omni_inject_mode` - default director-reply inject mode
   (`paraphrase` | `verbatim`, default paraphrase when an omni leg is
   selected); `employee_leg[].omni_inject_mode` overrides per employee;
@@ -42351,6 +42418,7 @@ reorder/transcode policy differ per leg:
 | Transcode | PCMU negotiated = mu-law both ways | same | NO - L16 s16le@16000 only, anything else is a named refusal (ErrL16Only) |
 | Barge-in trigger | STT partial (Tier A D1) | STT partial (Tier A D1) | RMS VAD, Local==true only (internal/voicechild/pipeline.go:430-432) |
 | Keys frame | at EventSetup (Tier A) | at EventSetup (Tier A) | the wiring emits it at setup, same wire shape |
+| Omni overlay (hosted omni leg admitted, plan 20261128-voice-omni-leg) | same Telnyx media socket: carrier, effects reservation, reorder, and transcode are UNCHANGED - the hosted session replaces the cascade STT+TTS inside the child; replies ride `inject` not `say`; barge-in primary source = hosted EventInterrupted (RMS gate demoted to fallback, one interrupt per barge-in via the shared latch) | same as inbound | same hosted overlay on the CL5 unix-pair transport (no carrier, L16@16k only, no reorder - the leg's CL5 posture holds; retention reads the local block default TRUE) |
 | Cap / one-live-per-employee / per-target | shared ACROSS legs (internal/voice/dial.go:621-628) | shared | shared |
 
 ### Local leg lifecycle (CL5)
@@ -45776,6 +45844,7 @@ Package agent provides the agent loop and related components.
 - [func DigestToolOutput\(content string\) string](<#DigestToolOutput>)
 - [func DrainRecallOutcomeSnapshot\(conversationID string, loops ...\*AgentLoop\) \[\]memory.RecallOutcomeRecord](<#DrainRecallOutcomeSnapshot>)
 - [func EffectiveMemoryScope\(agentDecl, groupCeiling string\) memory.Scope](<#EffectiveMemoryScope>)
+- [func EffectiveModelWithTier\(agentModel, supervisorModel string\) string](<#EffectiveModelWithTier>)
 - [func EnforceMemoryItemBudget\(items \[\]string, maxTokens int, estimate ...func\(string\) int\) \[\]string](<#EnforceMemoryItemBudget>)
 - [func EpsilonNonZero\(v float64\) bool](<#EpsilonNonZero>)
 - [func EstimateStepTokens\(desc string, cfg AllotmentConfig\) int](<#EstimateStepTokens>)
@@ -46361,6 +46430,7 @@ Package agent provides the agent loop and related components.
 - [type CompletionStatus](<#CompletionStatus>)
 - [type ComplexityTier](<#ComplexityTier>)
   - [func EvaluatePlanComplexity\(req PlanRequest\) ComplexityTier](<#EvaluatePlanComplexity>)
+- [type CompressSavedEvent](<#CompressSavedEvent>)
 - [type CompressionReport](<#CompressionReport>)
 - [type ContextInjector](<#ContextInjector>)
   - [func NewContextInjector\(learning \*selfimprove.LearningPipeline, instructions \*preferences.Store\) \*ContextInjector](<#NewContextInjector>)
@@ -47269,6 +47339,7 @@ Package agent provides the agent loop and related components.
   - [func \(m \*RetryMetrics\) RecordRetry\(opType string, err error, delay time.Duration\)](<#RetryMetrics.RecordRetry>)
   - [func \(m \*RetryMetrics\) Snapshot\(\) RetryMetricsSnapshot](<#RetryMetrics.Snapshot>)
 - [type RetryMetricsSnapshot](<#RetryMetricsSnapshot>)
+- [type RetryOwningRegistry](<#RetryOwningRegistry>)
 - [type RetryableError](<#RetryableError>)
 - [type ReviewManager](<#ReviewManager>)
   - [func NewReviewManager\(cfg ReviewManagerConfig\) \*ReviewManager](<#NewReviewManager>)
@@ -47756,6 +47827,7 @@ Package agent provides the agent loop and related components.
 - [type VerificationConfig](<#VerificationConfig>)
   - [func DefaultVerificationConfig\(\) VerificationConfig](<#DefaultVerificationConfig>)
   - [func \(v VerificationConfig\) EffectiveModel\(agentModel string\) string](<#VerificationConfig.EffectiveModel>)
+  - [func \(v VerificationConfig\) EffectiveModelWithTier\(agentModel, supervisorModel string\) string](<#VerificationConfig.EffectiveModelWithTier>)
 - [type VerificationTracker](<#VerificationTracker>)
   - [func NewVerificationTracker\(threshold int\) \*VerificationTracker](<#NewVerificationTracker>)
   - [func \(t \*VerificationTracker\) RecordToolCall\(toolName string, filePath string\)](<#VerificationTracker.RecordToolCall>)
@@ -48684,6 +48756,10 @@ Consumers: prefilter vote\(\) cue guard, LLM\-chain post\-check \(leaf 02, optio
 
 	var TopicBotResult = bus.NewTopic[ExecutionResultEvent]("bot.result")
 
+<a name="TopicCompressSaved"></a>TopicCompressSaved is the typed declaration for the compress.saved bus topic \(mission\-control\-foundation C5, leaf 11\). The agent loop publishes this ONCE PER TURN at turn end, carrying only the delta of the context firewall's cumulative CompressionTokensSaved counter since the previous publish \(zero delta = no publish\). The in\-process consumer is the metrics Collector \(internal/metrics/collector.go\), which turns each event into a compression.tokens\_saved metric row \+ compression.saved event row.
+
+	var TopicCompressSaved = bus.NewTopic[CompressSavedEvent]("compress.saved")
+
 <a name="TopicEmployeeResult"></a>TopicEmployeeResult carries ExecutionResultEvent publishes on the "employee.result" bus topic. It shares the exact ExecutionResultEvent wire shape with TopicBotResult \(issue \#140\).
 
 	var TopicEmployeeResult = bus.NewTopic[ExecutionResultEvent]("employee.result")
@@ -48889,6 +48965,13 @@ EffectiveMemoryScope narrows an agent's declared max scope by a group policy cei
 	
 
 scope order project \< user \< global. Groups NEVER widen \(T3 pin\): a wider ceiling than the declaration is inert. agentDecl follows the B1 vocabulary with the same fail\-safe defaults resolveScopeInputs applies \(empty = project; invalid = project, never global\). groupCeiling "" = unrestricted \(no group policy bound, or the bound policies declare no ceiling\) and never narrows; an INVALID ceiling never narrows either — both fail toward the agent's own resolution rather than inventing a scope the agent did not declare.
+
+<a name="EffectiveModelWithTier"></a>
+## func EffectiveModelWithTier
+
+	func EffectiveModelWithTier(agentModel, supervisorModel string) string
+
+EffectiveModelWithTier is the package\-level tier resolver: with no explicit VerificationConfig override in play, resolution is supervisorModel \(the supervisor/judge tier alias, when configured\) \-\> agentModel. Empty supervisorModel = agentModel \(opt\-in fallback\). This is the frozen leaf\-07 helper shape; the method form above layers the v.Model override in front of it.
 
 <a name="EnforceMemoryItemBudget"></a>
 ## func EnforceMemoryItemBudget
@@ -54178,6 +54261,16 @@ Signals, in priority order:
 4. Otherwise → TierStandard.
 
 The first matching signal wins; nothing here is cumulative.
+
+<a name="CompressSavedEvent"></a>
+## type CompressSavedEvent
+
+CompressSavedEvent is the C5\-frozen compress.saved payload. Key names are pinned by the contract and parsed by the metrics collector's recordCompression — the collector MUST stay in sync with these json tags.
+
+	type CompressSavedEvent struct {
+	    TokensSaved int64  `json:"tokens_saved"`
+	    SessionID   string `json:"session_id"`
+	}
 
 <a name="CompressionReport"></a>
 ## type CompressionReport
@@ -62766,6 +62859,15 @@ RetryMetricsSnapshot is an immutable point\-in\-time copy of RetryMetrics. The m
 	    BackoffDuration time.Duration
 	}
 
+<a name="RetryOwningRegistry"></a>
+## type RetryOwningRegistry
+
+RetryOwningRegistry is the OPTIONAL capability the executor probes for when deciding whether a tool call can route through the registry\-owned retry lane \(mission\-control\-foundation leaf 08 / C5\). The production \*tools.Registry satisfies it via ExecuteWithRetry; placeholder/test registries do not and keep the executor\-loop path unchanged.
+
+	type RetryOwningRegistry interface {
+	    ExecuteWithRetry(ctx context.Context, name string, args map[string]any) (*tools.ToolResult, error)
+	}
+
 <a name="RetryableError"></a>
 ## type RetryableError
 
@@ -67539,7 +67641,19 @@ DefaultVerificationConfig returns sensible verification defaults.
 
 	func (v VerificationConfig) EffectiveModel(agentModel string) string
 
-EffectiveModel returns the verification model to use: the explicit override if set, otherwise the agent's own model.
+EffectiveModel returns the verification model to use: the explicit override if set, otherwise the agent's own model. Delegates through the tier\-aware form with an empty supervisor tier so existing callers keep the old two\-step resolution verbatim \(mission\-control\-foundation leaf 07: the supervisor\-tier fallback is strictly opt\-in — only callers that KNOW a supervisor/judge tier is configured reach it, via EffectiveModelWithTier\).
+
+<a name="VerificationConfig.EffectiveModelWithTier"></a>
+### func \(VerificationConfig\) EffectiveModelWithTier
+
+	func (v VerificationConfig) EffectiveModelWithTier(agentModel, supervisorModel string) string
+
+EffectiveModelWithTier returns the verification model with the leaf\-07 resolution order:
+
+	v.Model (explicit override) -> supervisorModel tier -> agentModel.
+	
+
+supervisorModel is the caller\-resolved supervisor/judge tier alias — AgentSpec.SupervisorModel \(spec.go\) when configured. An empty supervisor collapses to the plain EffectiveModel behavior, so agents without a supervisor tier keep verifying on their own model \(opt\-in fallback, per the leaf review checklist\).
 
 <a name="VerificationTracker"></a>
 ## type VerificationTracker
@@ -68621,6 +68735,7 @@ Package config provides configuration loading and validation for meept.
 - [type AnalyticsConfig](<#AnalyticsConfig>)
 - [type AppendOnlyPromptConfig](<#AppendOnlyPromptConfig>)
 - [type AtomicCompactionConfig](<#AtomicCompactionConfig>)
+- [type AuditLogConfig](<#AuditLogConfig>)
 - [type AwarenessConfig](<#AwarenessConfig>)
 - [type BackupConfig](<#BackupConfig>)
   - [func DefaultBackupConfig\(\) BackupConfig](<#DefaultBackupConfig>)
@@ -68924,6 +69039,10 @@ Package config provides configuration loading and validation for meept.
 - [type ToolProvidersConfig](<#ToolProvidersConfig>)
   - [func \(c ToolProvidersConfig\) EnabledNames\(all \[\]string\) \[\]string](<#ToolProvidersConfig.EnabledNames>)
 - [type ToolingConfig](<#ToolingConfig>)
+- [type ToolsConfig](<#ToolsConfig>)
+  - [func \(c ToolsConfig\) DefaultToolTimeout\(\) time.Duration](<#ToolsConfig.DefaultToolTimeout>)
+  - [func \(c ToolsConfig\) ToolTimeout\(name string\) \(time.Duration, bool\)](<#ToolsConfig.ToolTimeout>)
+  - [func \(c ToolsConfig\) Validate\(\) error](<#ToolsConfig.Validate>)
 - [type TraceAnalysisConfig](<#TraceAnalysisConfig>)
 - [type TranscriptConfig](<#TranscriptConfig>)
   - [func DefaultTranscriptConfig\(\) TranscriptConfig](<#DefaultTranscriptConfig>)
@@ -68934,7 +69053,9 @@ Package config provides configuration loading and validation for meept.
 - [type VectorHybridConfig](<#VectorHybridConfig>)
 - [type VerificationDefaults](<#VerificationDefaults>)
 - [type VoiceClipStoreConfig](<#VoiceClipStoreConfig>)
+- [type VoiceCloneSource](<#VoiceCloneSource>)
 - [type VoiceConfig](<#VoiceConfig>)
+  - [func \(v VoiceConfig\) CloneSource\(voiceID, home string\) \(VoiceCloneSource, bool\)](<#VoiceConfig.CloneSource>)
 - [type VoiceHaruConfig](<#VoiceHaruConfig>)
 - [type VoiceHostedConfig](<#VoiceHostedConfig>)
 - [type VoiceInboundConfig](<#VoiceInboundConfig>)
@@ -69895,6 +70016,17 @@ AgentConfig holds agent loop settings.
 	    Review ReviewConfig `json:"review" toml:"review"`
 	    // Validation holds task completion validation settings
 	    Validation ValidationConfig `json:"validation" toml:"validation"`
+	    // CompletionStrict gates the HI-1 strict completion semantics (plan
+	    // 20261218-review-hardening): a task with a terminalized step that was
+	    // never reviewed (TaskStep.Unreviewed) and carries no Evidence rows
+	    // cannot silently reach completed — the completion check parks it at
+	    // awaiting_approval for a human; a needs_info review verdict terminalizes
+	    // the step as needs_info and parks the task the same way.
+	    // Registry.CompleteJob's count-only auto-complete additionally requires
+	    // Task.AllStepsHaveTerminalEvidence. Default TRUE (owner ruling
+	    // 2026-12-18, master.md Open Question 2); set false to restore the
+	    // pre-HI-1 self-report behavior byte-identically (rollback flag).
+	    CompletionStrict bool `json:"completion_strict" toml:"completion_strict"`
 	    // Watchdog holds agent monitoring settings
 	    Watchdog WatchdogConfig `json:"watchdog" toml:"watchdog"`
 	    // Queues holds steering and follow-up message queue settings
@@ -70278,6 +70410,21 @@ AtomicCompactionConfig configures the memory.Compactor \(HALO Phase 6 atomic too
 	    MaxToolCallsPerTurn int `json:"max_tool_calls_per_turn" toml:"max_tool_calls_per_turn"`
 	    // KeepLastNTurns is the never-compacted recent tail (default 10).
 	    KeepLastNTurns int `json:"keep_last_n_turns" toml:"keep_last_n_turns"`
+	}
+
+<a name="AuditLogConfig"></a>
+## type AuditLogConfig
+
+AuditLogConfig configures retention of the tamper\-evident audit hash chain \(internal/auditlog; plans/20261218\-review\-hardening leaf 05, finding H\). The daily retention loop prunes rows older than RetentionDays AND beyond the newest KeepLast, anchoring the pruned tail with a chain\_checkpoint record.
+
+	type AuditLogConfig struct {
+	    // RetentionDays is how long audit chain records are kept. <= 0 disables
+	    // the prune sweep entirely (keep forever). Default 90.
+	    RetentionDays int `json:"retention_days" toml:"retention_days"`
+	    // KeepLast is the minimum number of newest records the prune always
+	    // spares, regardless of age. <= 0 disables the prune sweep. Default
+	    // 10000.
+	    KeepLast int `json:"keep_last" toml:"keep_last"`
 	}
 
 <a name="AwarenessConfig"></a>
@@ -70746,6 +70893,7 @@ Config is the root configuration structure loaded from meept.toml.
 	    Tooling             ToolingConfig             `json:"tooling"            toml:"tooling"`
 	    Compaction          CompactionConfig          `json:"compaction"         toml:"compaction"`
 	    Spill               SpillConfig               `json:"spill"              toml:"spill"`
+	    AuditLog            AuditLogConfig            `json:"auditlog"           toml:"auditlog"`
 	    Session             SessionConfig             `json:"session"            toml:"session"`
 	    Cluster             ClusterConfig             `json:"cluster"             toml:"cluster"`
 	    Bots                BotsConfig                `json:"bots"                toml:"bots"`
@@ -70777,14 +70925,18 @@ Config is the root configuration structure loaded from meept.toml.
 	    Metrics             MetricsConfig             `json:"metrics"              toml:"metrics"`
 	    GitHub              GitHubConfig              `json:"github"               toml:"github"`
 	    Intake              IntakeConfig              `json:"intake"               toml:"intake"`
-	    Kanban              KanbanConfig              `json:"kanban"               toml:"kanban"`
-	    Slack               SlackConfig               `json:"slack"                toml:"slack"`
-	    Signal              SignalConfig              `json:"signal"               toml:"signal"`
-	    Delegation          DelegationConfig          `json:"delegation,omitzero"  toml:"delegation"`
-	    Contact             ContactConfig             `json:"contact,omitzero"     toml:"contact"`
-	    Ledger              LedgerConfig              `json:"ledger"               toml:"ledger"`
-	    Parking             ParkingConfig             `json:"parking"              toml:"parking"`
-	    Awareness           AwarenessConfig           `json:"awareness"            toml:"awareness"`
+	    // Tools is the ROOT [tools] section (registry tool-execution
+	    // defaults, HI-3) — NOT the nested [agent.tools] (AgentToolsConfig)
+	    // above. The daemon arms tools.Registry from it at construction.
+	    Tools      ToolsConfig      `json:"tools"                toml:"tools"`
+	    Kanban     KanbanConfig     `json:"kanban"               toml:"kanban"`
+	    Slack      SlackConfig      `json:"slack"                toml:"slack"`
+	    Signal     SignalConfig     `json:"signal"               toml:"signal"`
+	    Delegation DelegationConfig `json:"delegation,omitzero"  toml:"delegation"`
+	    Contact    ContactConfig    `json:"contact,omitzero"     toml:"contact"`
+	    Ledger     LedgerConfig     `json:"ledger"               toml:"ledger"`
+	    Parking    ParkingConfig    `json:"parking"              toml:"parking"`
+	    Awareness  AwarenessConfig  `json:"awareness"            toml:"awareness"`
 	    // RefusalSupervisor configures the opt-in refusal-supervisor judge
 	    // lane (refusal-supervisor plan C-RS1, A1): the refusal_supervisor
 	    // block of meept.json5 — a small local judge that inspects
@@ -74090,9 +74242,18 @@ RPCTransportConfig configures the Unix socket RPC transport.
 	    Enabled    bool   `json:"enabled"     toml:"enabled"`     // Enable Unix socket RPC (default: true)
 	    SocketPath string `json:"socket_path" toml:"socket_path"` // Unix socket path (default: "~/.meept/meept.sock")
 	    // AllowedUIDs restricts Unix-socket RPC connections to these
-	    // kernel-verified peer UIDs. Empty (default) disables enforcement —
-	    // log-only mode. The daemon logs each connection's OS user.
+	    // kernel-verified peer UIDs. Empty (default) disables the check
+	    // entirely — single-user path, connections are logged (peer_cred_log)
+	    // but never rejected on this basis. Non-empty + EnforceAllowedUIDs:
+	    // unlisted peers are closed at the accept stage before any handler
+	    // runs.
 	    AllowedUIDs []int `json:"allowed_uids" toml:"allowed_uids"`
+	    // EnforceAllowedUIDs (leaf 08, finding F) makes a non-empty
+	    // AllowedUIDs list reject unlisted peers instead of only warning.
+	    // Default true — a configured list is the operator's intent; set it
+	    // false as the rollback flag to restore log-only behavior without
+	    // deleting the list. Irrelevant while AllowedUIDs is empty.
+	    EnforceAllowedUIDs bool `json:"enforce_allowed_uids" toml:"enforce_allowed_uids"`
 	    // PeerCredLog controls per-connection Debug logging of the peer UID
 	    // (default: true).
 	    PeerCredLog bool `json:"peer_cred_log" toml:"peer_cred_log"`
@@ -75405,6 +75566,47 @@ ToolingConfig holds tool call serialization sidecar settings. Used for delegatin
 	    LogUnknownTools bool `json:"log_unknown_tools" toml:"log_unknown_tools"`
 	}
 
+<a name="ToolsConfig"></a>
+## type ToolsConfig
+
+ToolsConfig configures the registry\-level tool\-execution defaults \(20261218\-review\-hardening HI\-3\). This is the ROOT \[tools\] section — distinct from \[agent.tools\] \(AgentToolsConfig\), which governs the agent loop's schema/exposure behavior. The daemon reads it at registry construction and arms tools.Registry with the resolved budgets, so the wrapper bounds every tool call without the agent loop's cooperation.
+
+	type ToolsConfig struct {
+	    // DefaultTimeoutSecs is the registry-applied per-call timeout for
+	    // tools that declare no self-timeout (Tool.TimeoutMs() == 0).
+	    // Default 120. 0 disables the registry wrapper entirely (legacy
+	    // unbounded delegate); negative is a config error. MCP-proxied
+	    // tools (dotted server.tool names) are exempt — their CallTool
+	    // stdio path already holds its own read context.
+	    DefaultTimeoutSecs int `json:"default_timeout_secs" toml:"default_timeout_secs"`
+	    // Timeouts is the optional per-tool override map, keyed by exact
+	    // tool name, in seconds. An override wins over the default for
+	    // that name and still yields to the tool's own declared
+	    // TimeoutMs (declare-and-respect). <= 0 values are config errors.
+	    Timeouts map[string]int `json:"timeouts" toml:"timeouts"`
+	}
+
+<a name="ToolsConfig.DefaultToolTimeout"></a>
+### func \(ToolsConfig\) DefaultToolTimeout
+
+	func (c ToolsConfig) DefaultToolTimeout() time.Duration
+
+DefaultToolTimeout returns the resolved registry budget as a duration. \<= 0 means "no registry wrapper" \(the daemon skips arming\).
+
+<a name="ToolsConfig.ToolTimeout"></a>
+### func \(ToolsConfig\) ToolTimeout
+
+	func (c ToolsConfig) ToolTimeout(name string) (time.Duration, bool)
+
+ToolTimeout returns the per\-tool override for name, if present.
+
+<a name="ToolsConfig.Validate"></a>
+### func \(ToolsConfig\) Validate
+
+	func (c ToolsConfig) Validate() error
+
+Validate rejects negative timeout knobs. Called unconditionally from ValidateAll: an unset block resolves to the defaults \(120, empty map\), so valid configs stay byte\-identical.
+
 <a name="TraceAnalysisConfig"></a>
 ## type TraceAnalysisConfig
 
@@ -75562,6 +75764,20 @@ VoiceClipStoreConfig is the voice.clip\_store block \(CP2\): bounds on the rende
 	    // (default) = clipstore.SweepPolicy's 1h (60 min). Negative clamps
 	    // to 0.
 	    EphemeralTTLMin int `json:"ephemeral_ttl_min" toml:"ephemeral_ttl_min"`
+	}
+
+<a name="VoiceCloneSource"></a>
+## type VoiceCloneSource
+
+VoiceCloneSource is one voice.voices entry: the reference audio and its transcript used to \(re\)create a cloned voice on the upstream TTS engine \(plan 20261215\-voice\-clone\-ensure C1\).
+
+WAV \(json wav\) is the clone reference wav path. It accepts the three C1 forms: an absolute path stays verbatim; a "\~"\-prefixed path expands against the user home; anything else is RELATIVE and resolves under \<home\>/voices/, so "caimlas.wav" with home \~/.meept points at \~/.meept/voices/caimlas.wav \(the shipped convention\). Resolution happens in VoiceConfig.CloneSource, never at config load.
+
+RefText \(json ref\_text\) is the transcript spoken in the reference wav. The qwen3 clone lane conditions the voice on wav\+text; it rides the keys frame verbatim \(C3's clone\_ref\). Empty is legal only where the engine accepts transcript\-less clones.
+
+	type VoiceCloneSource struct {
+	    WAV     string `json:"wav" toml:"wav"`
+	    RefText string `json:"ref_text" toml:"ref_text"`
 	}
 
 <a name="VoiceConfig"></a>
@@ -75846,9 +76062,24 @@ VoiceClipStoreConfig is the voice.clip\_store block \(CP2\): bounds on the rende
 	    // missing/unreadable file degrades to the same posture with a
 	    // one-shot WARN, never a failed call.
 	    TTSRefAudio string `json:"tts_ref_audio" toml:"tts_ref_audio"`
-	    STTModel    string `json:"stt_model"             toml:"stt_model"`
-	    TTSBaseURL  string `json:"tts_base_url"          toml:"tts_base_url"`
-	    STTBaseURL  string `json:"stt_base_url"          toml:"stt_base_url"`
+	    // Voices (json voices) is the CLONE-SOURCE registry added by plan
+	    // 20261215-voice-clone-ensure (C1): a map from a clone voice id (the
+	    // exact string an employee_leg's tts_voice resolves to) to the wav +
+	    // transcript the voice sidecar ENSURES the clone from at agent
+	    // launch. An id absent from this map is a preset/already-registered
+	    // voice and the ensure hook skips it entirely (byte-identical
+	    // legacy). WAV entries may be absolute, ~-prefixed, or relative —
+	    // relative paths resolve under <MEEPT_HOME>/voices/, so the shipped
+	    // convention is voice.voices["caimlas"].wav = "caimlas.wav" with the
+	    // audio living at ~/.meept/voices/caimlas.wav. Resolution and the
+	    // exists-check happen at CALL time via CloneSource (never at config
+	    // load — a missing file degrades to not-a-clone at launch, per C1's
+	    // best-effort failure posture). nil/absent = no clone voices
+	    // configured; zero behavior change.
+	    Voices     map[string]VoiceCloneSource `json:"voices" toml:"voices"`
+	    STTModel   string                      `json:"stt_model"             toml:"stt_model"`
+	    TTSBaseURL string                      `json:"tts_base_url"          toml:"tts_base_url"`
+	    STTBaseURL string                      `json:"stt_base_url"          toml:"stt_base_url"`
 	
 	    // RumbleRuntime carries the legacy Rumble server's coexistence knobs
 	    // and the source of the derived default stt_base_url (vendor "rumble"
@@ -75984,6 +76215,17 @@ VoiceClipStoreConfig is the voice.clip\_store block \(CP2\): bounds on the rende
 	    // to CP1's SweepPolicy at the call site.
 	    ClipStore VoiceClipStoreConfig `json:"clip_store" toml:"clip_store"`
 	}
+
+<a name="VoiceConfig.CloneSource"></a>
+### func \(VoiceConfig\) CloneSource
+
+	func (v VoiceConfig) CloneSource(voiceID, home string) (VoiceCloneSource, bool)
+
+CloneSource resolves voiceID against the voice.voices map to a usable clone source, reporting ok ONLY when the id has an entry AND its wav exists on disk after resolution \(C1\). The stat is at call time by design: config load performs NO filesystem I/O, so a deleted or never\-copied wav degrades to "not a configured clone" at launch — the daemon caller WARNs and skips the ensure hook instead of failing the call \(frozen best\-effort failure posture\).
+
+home is the caller\-supplied MEEPT\_HOME root \(the daemon passes config.MeeptHome\(\)\); relative wavs join under \<home\>/voices/. The helper never reads environment variables itself.
+
+ok=false \(zero VoiceCloneSource\) for: a nil/absent map \(preset voices, zero behavior change\), an entry with an empty wav, or a resolved path that does not stat.
 
 <a name="VoiceHaruConfig"></a>
 ## type VoiceHaruConfig
@@ -76385,9 +76627,11 @@ Everything here stays best\-effort exactly like the direct path: no error from t
 - [func EstimateTokenCountHeuristic\(content string\) int](<#EstimateTokenCountHeuristic>)
 - [func FailureCooldown\(cls FailureCategory\) time.Duration](<#FailureCooldown>)
 - [func FetchLMStudioContexts\(ctx context.Context, client \*http.Client, logger \*slog.Logger, baseURL, apiKey string\) \(map\[string\]int, error\)](<#FetchLMStudioContexts>)
+- [func FetchLlamaServerContexts\(ctx context.Context, client \*http.Client, logger \*slog.Logger, baseURL, apiKey string\) \(map\[string\]int, error\)](<#FetchLlamaServerContexts>)
 - [func FetchLocalModelsContexts\(ctx context.Context, client \*http.Client, logger \*slog.Logger, baseURL string, modelKeys \[\]string\) map\[string\]int](<#FetchLocalModelsContexts>)
 - [func FetchOllamaContexts\(ctx context.Context, client \*http.Client, logger \*slog.Logger, baseURL, apiKey string\) \(map\[string\]int, error\)](<#FetchOllamaContexts>)
 - [func FetchOpenRouterContexts\(ctx context.Context, client \*http.Client, logger \*slog.Logger, baseURL, apiKey string\) \(map\[string\]int, error\)](<#FetchOpenRouterContexts>)
+- [func FetchVLLMContexts\(ctx context.Context, client \*http.Client, logger \*slog.Logger, baseURL, apiKey string\) \(map\[string\]int, error\)](<#FetchVLLMContexts>)
 - [func FormatPIDFilePath\(pidFile string\) \(string, error\)](<#FormatPIDFilePath>)
 - [func GBNFConstrainedEnabled\(\) bool](<#GBNFConstrainedEnabled>)
 - [func GrammarForTools\(defs \[\]ToolDefinition\) \(string, bool\)](<#GrammarForTools>)
@@ -76612,6 +76856,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(c \*Client\) Reconfigure\(cfg \*ModelConfig\)](<#Client.Reconfigure>)
   - [func \(c \*Client\) SetAKVConfig\(cfg AKVConfig\)](<#Client.SetAKVConfig>)
   - [func \(c \*Client\) SetFailurePolicyConfig\(cfg \*FailurePolicyConfig\)](<#Client.SetFailurePolicyConfig>)
+  - [func \(c \*Client\) SetGoalResolver\(fn func\(taskID string\) string\)](<#Client.SetGoalResolver>)
   - [func \(c \*Client\) SetLLMCallObserver\(fn func\(appmetrics.LLMCallRecord\)\)](<#Client.SetLLMCallObserver>)
   - [func \(c \*Client\) SetMetricsStore\(store \*metrics.Store\)](<#Client.SetMetricsStore>)
   - [func \(c \*Client\) SetPacer\(p \*AdaptivePacer\)](<#Client.SetPacer>)
@@ -76761,6 +77006,8 @@ Everything here stays best\-effort exactly like the direct path: no error from t
 - [type FailureScope](<#FailureScope>)
 - [type Fetcher](<#Fetcher>)
   - [func NewLMStudioFetcher\(client \*http.Client, logger \*slog.Logger\) Fetcher](<#NewLMStudioFetcher>)
+  - [func NewLlamaServerFetcher\(client \*http.Client, logger \*slog.Logger\) Fetcher](<#NewLlamaServerFetcher>)
+  - [func NewVLLMFetcher\(client \*http.Client, logger \*slog.Logger\) Fetcher](<#NewVLLMFetcher>)
 - [type FileOperationSet](<#FileOperationSet>)
   - [func NewFileOperationSet\(\) \*FileOperationSet](<#NewFileOperationSet>)
   - [func \(f \*FileOperationSet\) FileCount\(\) int](<#FileOperationSet.FileCount>)
@@ -77322,9 +77569,9 @@ Summaries produced by summarizeWithLevel are wrapped in these markers to indicat
 Empty means the endpoint accepts no grammar constraint; nothing is attached.
 
 	const (
-	    ToolConstraintLlamaCPP  = "llamacpp"
-	    ToolConstraintVLLM      = "vllm"
-	    ToolConstraintJSONSchea = "json_schema"
+	    ToolConstraintLlamaCPP   = "llamacpp"
+	    ToolConstraintVLLM       = "vllm"
+	    ToolConstraintJSONSchema = "json_schema"
 	)
 
 <a name="ReasonStickyRequest"></a>
@@ -77346,14 +77593,16 @@ Empty means the endpoint accepts no grammar constraint; nothing is attached.
 <a name="ProviderIDAnthropic"></a>Provider ID constants used across catalog, registry, and broker.
 
 	const (
-	    ProviderIDAnthropic = "anthropic"
-	    ProviderIDOpenAI    = "openai"
-	    ProviderIDOllama    = "ollama"
-	    ProviderIDLMStudio  = "lmstudio"
-	    ProviderIDZAI       = "zai"
-	    ProviderIDGoogle    = "google"
-	    ProviderIDDeepSeek  = "deepseek"
-	    ProviderIDBedrock   = "bedrock"
+	    ProviderIDAnthropic   = "anthropic"
+	    ProviderIDOpenAI      = "openai"
+	    ProviderIDOllama      = "ollama"
+	    ProviderIDLMStudio    = "lmstudio"
+	    ProviderIDVLLM        = "vllm"
+	    ProviderIDLlamaServer = "llama-server"
+	    ProviderIDZAI         = "zai"
+	    ProviderIDGoogle      = "google"
+	    ProviderIDDeepSeek    = "deepseek"
+	    ProviderIDBedrock     = "bedrock"
 	)
 
 <a name="ContentTypeText"></a>Content type constants for API response parsing.
@@ -77582,6 +77831,26 @@ This gives the context firewall's boundary\-preservation instruction \(structure
 	        BaseURL:   "http://localhost:1234/v1",
 	        DocURL:    "https://lmstudio.ai/docs/api",
 	        Supports:  []string{CapStreaming, CapTools, "local"},
+	    },
+	
+	    {
+	        ID:        ProviderIDVLLM,
+	        Name:      "vLLM",
+	        Transport: TransportOpenAIChat,
+	        AuthType:  AuthEnvVar,
+	        BaseURL:   "http://localhost:8000/v1",
+	        DocURL:    "https://docs.vllm.ai/en/latest/serving/openai_compatible_server.html",
+	        Supports:  []string{CapStreaming, CapTools, CapToolConstraint, "local"},
+	    },
+	
+	    {
+	        ID:        ProviderIDLlamaServer,
+	        Name:      "llama-server",
+	        Transport: TransportOpenAIChat,
+	        AuthType:  AuthEnvVar,
+	        BaseURL:   "http://localhost:8080/v1",
+	        DocURL:    "https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md",
+	        Supports:  []string{CapStreaming, CapTools, CapToolConstraint, "local"},
 	    },
 	
 	    {
@@ -78214,6 +78483,13 @@ Failures are tolerated, not surfaced:
 - /api/v0/models unreachable/non\-2xx/malformed → ids kept, context 0.
 - Hostile ids \(see sanitizeLMStudioModelID\) skipped \+ logged.
 
+<a name="FetchLlamaServerContexts"></a>
+## func FetchLlamaServerContexts
+
+	func FetchLlamaServerContexts(ctx context.Context, client *http.Client, logger *slog.Logger, baseURL, apiKey string) (map[string]int, error)
+
+FetchLlamaServerContexts discovers models for a named llama\-server endpoint: /v1/models lists the served ids, and the llama.cpp /props default\_generation\_settings.n\_ctx supplies ONE server\-wide n\_ctx \(the same shape FetchLocalModelsContexts documents for the runtime\-lifecycle "local\-models" endpoint — a llama\-server serves one n\_ctx while several GGUFs share it\). /props failure degrades to context 0 per id. Keys are "llama\-server/\<id\>".
+
 <a name="FetchLocalModelsContexts"></a>
 ## func FetchLocalModelsContexts
 
@@ -78234,6 +78510,13 @@ FetchOllamaContexts lists models via /api/tags then queries /api/show per model 
 	func FetchOpenRouterContexts(ctx context.Context, client *http.Client, logger *slog.Logger, baseURL, apiKey string) (map[string]int, error)
 
 FetchOpenRouterContexts parses context lengths from OpenRouter's models endpoint. Keys are registry ids: openrouter/\<openrouter\-id\>. Malformed JSON is tolerated: empty result \+ logged warning \(leaf Task 1\).
+
+<a name="FetchVLLMContexts"></a>
+## func FetchVLLMContexts
+
+	func FetchVLLMContexts(ctx context.Context, client *http.Client, logger *slog.Logger, baseURL, apiKey string) (map[string]int, error)
+
+FetchVLLMContexts lists vLLM models via /v1/models and reads each entry's max\_model\_len \(vLLM exposes it on the OpenAI\-compat list\). All failure modes degrade tolerantly \(empty/partial \+ warning\), never an error — mirroring FetchLMStudioContexts so discovery can never break the daemon's sync loop. Keys are "vllm/\<id\>".
 
 <a name="FormatPIDFilePath"></a>
 ## func FormatPIDFilePath
@@ -80299,6 +80582,13 @@ Reconfigure swaps the client's underlying ModelConfig under configMu so subseque
 
 SetFailurePolicyConfig injects the tree\-02 failure\-policy config \(leaf 03 Task 5\): ShortRetries bounds all retry loops; a nil or invalid \(\<=0\) ShortRetries keeps the nil\-safe default of 3 \(config.DefaultFailurePolicy\- ShortRetries\). Nil\-receiver safe. The wiring point mirrors SetQuotaMaxWait; the daemon maps config.FailurePolicyConfig onto \*llm.FailurePolicyConfig there \(internal/llm cannot import internal/config — import cycle\).
 
+<a name="Client.SetGoalResolver"></a>
+### func \(\*Client\) SetGoalResolver
+
+	func (c *Client) SetGoalResolver(fn func(taskID string) string)
+
+SetGoalResolver attaches the taskID \-\> goalID resolver used to stamp GoalID on llm\_calls records \(mission\-control\-foundation leaf 02\). Nil\-safe \(nil receiver and nil fn ignored, mirroring SetLLMCallObserver's attach\-only contract\). The resolver is called from the record goroutine OFF the request path; results are cached per client.
+
 <a name="Client.SetLLMCallObserver"></a>
 ### func \(\*Client\) SetLLMCallObserver
 
@@ -81632,6 +81922,20 @@ Fetcher fetches context lengths for one provider. Keys are "provider/model" ids 
 	func NewLMStudioFetcher(client *http.Client, logger *slog.Logger) Fetcher
 
 NewLMStudioFetcher returns a ContextDiscovery Fetcher \(leaf 01's registered shape: func\(ctx, baseURL, apiKey\) \(map\[string\]int, error\)\) bound to the given HTTP client and logger. The daemon wiring \(orchestrator task, NOT this leaf — components.go is owned elsewhere\) registers it via ContextDiscovery.RegisterFetcher\(ProviderIDLMStudio, NewLMStudioFetcher\(...\)\) after resolving the base URL from provider config, mirroring the ollama/openrouter/local\-models registrations.
+
+<a name="NewLlamaServerFetcher"></a>
+### func NewLlamaServerFetcher
+
+	func NewLlamaServerFetcher(client *http.Client, logger *slog.Logger) Fetcher
+
+NewLlamaServerFetcher returns a ContextDiscovery Fetcher for the llama\-server canonical provider \(daemon wiring mirrors the lmstudio registration: RegisterFetcher\(ProviderIDLlamaServer, ...\)\).
+
+<a name="NewVLLMFetcher"></a>
+### func NewVLLMFetcher
+
+	func NewVLLMFetcher(client *http.Client, logger *slog.Logger) Fetcher
+
+NewVLLMFetcher returns a ContextDiscovery Fetcher for the vllm canonical provider \(daemon wiring: RegisterFetcher\(ProviderIDVLLM, ...\) alongside the lmstudio registration\).
 
 <a name="FileOperationSet"></a>
 ## type FileOperationSet
@@ -97422,6 +97726,7 @@ Tools are the primary mechanism by which the LLM agent interacts with the system
 - [func ConversationFromContext\(ctx context.Context\) any](<#ConversationFromContext>)
 - [func GetCategory\(t Tool\) string](<#GetCategory>)
 - [func GetMaxResultTokens\(t Tool\) int](<#GetMaxResultTokens>)
+- [func HasRetryPolicy\(toolName string\) bool](<#HasRetryPolicy>)
 - [func IsNoWorkingDir\(err error\) bool](<#IsNoWorkingDir>)
 - [func NetworkClassFromContext\(ctx context.Context\) string](<#NetworkClassFromContext>)
 - [func NoPathError\(tool string\) error](<#NoPathError>)
@@ -97456,8 +97761,10 @@ Tools are the primary mechanism by which the LLM agent interacts with the system
   - [func \(r \*Registry\) List\(\) \[\]Tool](<#Registry.List>)
   - [func \(r \*Registry\) Names\(\) \[\]string](<#Registry.Names>)
   - [func \(r \*Registry\) Register\(tool Tool\)](<#Registry.Register>)
+  - [func \(r \*Registry\) SetDefaultToolTimeout\(d time.Duration\)](<#Registry.SetDefaultToolTimeout>)
   - [func \(r \*Registry\) SetGate\(g ExecGate\)](<#Registry.SetGate>)
   - [func \(r \*Registry\) SetSchemaMode\(mode SchemaMode, alwaysFull \[\]string\)](<#Registry.SetSchemaMode>)
+  - [func \(r \*Registry\) SetToolTimeout\(name string, d time.Duration\)](<#Registry.SetToolTimeout>)
   - [func \(r \*Registry\) ToLLMDefinitions\(\) \[\]llm.ToolDefinition](<#Registry.ToLLMDefinitions>)
   - [func \(r \*Registry\) ToolsByCategory\(\) map\[string\]\[\]string](<#Registry.ToolsByCategory>)
   - [func \(r \*Registry\) Unregister\(name string\) error](<#Registry.Unregister>)
@@ -97546,6 +97853,10 @@ Tools are the primary mechanism by which the LLM agent interacts with the system
 <a name="ErrCodeInvalidArgs"></a>ErrCodeInvalidArgs is the machine\-readable ErrCode stamped on tool\-result envelopes whose arguments failed the registry\-level schema gate \(ValidateToolArgs\) before the tool could run.
 
 	const ErrCodeInvalidArgs = "invalid_args"
+
+<a name="ErrCodeToolTimeout"></a>ErrCodeToolTimeout is the machine\-readable ErrCode stamped on result envelopes whose execution was cut short by the registry\-applied timeout. The agent executor uses the same string for its declared TimeoutMs lane \(internal/agent toolTimeoutErrCode\).
+
+	const ErrCodeToolTimeout = "TOOL_TIMEOUT"
 
 ## Variables
 
@@ -97662,6 +97973,13 @@ GetCategory returns the tool's category, or "general" if it doesn't implement Ca
 	func GetMaxResultTokens(t Tool) int
 
 GetMaxResultTokens returns the tool's declared result\-token floor, or 0 when the tool does not implement ResultSizer or declares a non\-positive floor. The returned value is the RAW declaration: the agent loop caps it at ToolResultMaxTokens \(kept in internal/agent to avoid an import cycle\).
+
+<a name="HasRetryPolicy"></a>
+## func HasRetryPolicy
+
+	func HasRetryPolicy(toolName string) bool
+
+HasRetryPolicy reports whether toolName has an EXPLICIT entry in the registry retry policy table \(as opposed to the conservative "default" fallback\). Callers that must not change behavior for unlisted tools — the agent executor's registry\-retry lane, mission\-control\-foundation leaf 08 — consult this to route only policy\-covered names through ExecuteWithRetry and leave every other name on their legacy path.
 
 <a name="IsNoWorkingDir"></a>
 ## func IsNoWorkingDir
@@ -97998,6 +98316,13 @@ Names returns a sorted list of all registered tool names.
 
 Register adds a tool to the registry. If a tool with the same name already exists, it will be replaced.
 
+<a name="Registry.SetDefaultToolTimeout"></a>
+### func \(\*Registry\) SetDefaultToolTimeout
+
+	func (r *Registry) SetDefaultToolTimeout(d time.Duration)
+
+SetDefaultToolTimeout arms the registry\-wide per\-call budget applied to tools without a self\-declared timeout and without a per\-name override. d \<= 0 disables the wrapper \(legacy unbounded delegate\). This is the daemon's config seam for tools.default\_timeout\_secs.
+
 <a name="Registry.SetGate"></a>
 ### func \(\*Registry\) SetGate
 
@@ -98017,6 +98342,13 @@ SetSchemaMode configures how tool definitions are exposed to the LLM.
 In SchemaModeIndexed, tools named in alwaysFull keep their complete schemas; all other tools are stubbed to a one\-line description ending in \` use tool\_view\{name\}.\` and an empty object parameter schema. The tool\_view meta tool is always implicitly added to the always\-full set so the expansion mechanism is itself never stubbed, even if the caller omits it. In SchemaModeFull \(and for any unrecognized mode value, which is treated as full\) every tool ships its complete schema — byte\-identical legacy behavior.
 
 It is safe to call at runtime while other goroutines read definitions; mode switches take effect on the next GetDefinitions/ToLLMDefinitions call. Note that switching modes changes the definitions payload and will invalidate provider\-side prompt caches by design.
+
+<a name="Registry.SetToolTimeout"></a>
+### func \(\*Registry\) SetToolTimeout
+
+	func (r *Registry) SetToolTimeout(name string, d time.Duration)
+
+SetToolTimeout sets the per\-tool override budget for one exact tool name \(the registry seam for the tools.timeouts map\). The daemon wires it from config at registry construction. d \<= 0 removes an override and falls back to the default.
 
 <a name="Registry.ToLLMDefinitions"></a>
 ### func \(\*Registry\) ToLLMDefinitions
@@ -100496,48 +100828,49 @@ Meept supports standard log levels:
 
 ### Default Log Level
 
-- **Platform**: INFO (configurable via `[daemon] log_level`)
-- **CLI**: WARN (unless `--debug` flag is used)
+- **Platform (daemon)**: INFO (configurable via `daemon.log_level`; invalid values fall back to INFO with a Warn line)
+- **CLI**: no logging by default (all slog output is discarded); `--debug` enables DEBUG to `debug.log` (or `-` for stderr, or a chosen filename)
 
 ## Log Configuration
 
 ### Configuration File
 
-Logging can be configured in `~/.meept/meept.toml`:
+Logging is configured in `~/.meept/meept.json5` (JSON5; all config is JSON5
+first, a legacy `meept.toml` still loads). The daemon log level is a config
+field, not an env var:
 
-```toml
-[daemon]
-log_level = "INFO"  # DEBUG, INFO, WARN, ERROR
-
-[logging]
-# File-based logging (when running in background)
-file_path = "~/.meept/meept.log"
-max_size_mb = 100
-max_backups = 5
-max_age_days = 30
-
-# Console logging format
-format = "text"  # text or json
-color = true
+```json5
+{
+  "daemon": {
+    "log_level": "INFO",     // DEBUG, INFO, WARN, ERROR
+    // Caps $MEEPT_HOME/meept.log; 0 or less selects the 256 MiB default.
+    // Two rotated generations are retained, so worst-case disk cost is
+    // 3x this value (see Log Rotation below).
+    "log_max_bytes": 268435456,
+  }
+}
 ```
+
+The daemon writes through a size-capped rotating writer to
+`$MEEPT_HOME/meept.log`, teed to the console, and the handler is a
+**text** handler (`slog.NewTextHandler`) — the default output format is
+key-value text lines, not JSON. There is no format toggle in config.
 
 ### Environment Variables
 
 ```bash
-# Set log level
-MEEPT_LOG_LEVEL=DEBUG
-
-# Log to file
-MEEPT_LOG_FILE=/path/to/logfile.log
-
-# JSON format
-MEEPT_LOG_FORMAT=json
+# Home override (moves meept.log with it)
+MEEPT_HOME=/path/to/home
 ```
+
+There are no `MEEPT_LOG_LEVEL` / `MEEPT_LOG_FILE` / `MEEPT_LOG_FORMAT`
+overrides — the level is `daemon.log_level` in the config file (or the
+`--debug` flag, which wins).
 
 ### CLI Flags
 
 ```bash
-# Enable debug logging
+# Enable debug logging (default target: debug.log)
 meept --debug status
 
 # Debug to specific file
@@ -100545,6 +100878,9 @@ meept --debug=debug.log chat "Hello"
 
 # Debug to stderr
 meept --debug=- status
+
+# Daemon: debug wins over daemon.log_level
+./bin/meept-daemon --debug
 ```
 
 ## Structured Fields
@@ -100556,6 +100892,8 @@ Log entries include structured fields for better filtering and analysis:
 - `component` - Component name (e.g., "rpc.server", "agent.coder")
 - `agent_id` - Agent identifier
 - `session_id` - Session identifier
+- `turn_id` - Per-chat-request turn identifier (turn-lifecycle and dispatch-log correlation)
+- `trace_id` - 32-hex LLM-hop trace minted beside the turn ID; correlates every LLM call and tool execution of the turn (llm-hop-tracing)
 - `tool` - Tool name being executed
 - `duration_ms` - Operation duration
 - `error` - Error details
@@ -100621,16 +100959,17 @@ Log entries include structured fields for better filtering and analysis:
 ### Foreground Mode
 
 When running in foreground (`meept-daemon -f`):
-- Logs go to stdout
-- Colorized output (if terminal supports it)
-- Human-readable format
+- Logs go to the console (stderr)
+- Text format (`slog.NewTextHandler`), key=value lines
 
 ### Background Mode
 
 When running as a resident platform (`meept-daemon -d`):
-- Logs go to file (`~/.meept/meept.log`)
-- JSON format for machine parsing
-- Log rotation with size and age limits
+- Logs go to file (`$MEEPT_HOME/meept.log`, default `~/.meept/meept.log`),
+  teed from the console writer
+- **Text** format — the daemon has no JSON handler; the jq examples below
+  only work if you point a custom handler at the log yourself
+- Size-capped rotation (see Log Rotation)
 
 ### Debug Mode
 
@@ -100684,8 +101023,7 @@ INFO  memory: consolidation completed memories_processed=150
 # Start platform with debug logging
 ./bin/meept-daemon -f --debug
 
-# Or set environment variable
-MEEPT_LOG_LEVEL=DEBUG ./bin/meept-daemon -f
+# Or set daemon.log_level = "DEBUG" in ~/.meept/meept.json5
 ```
 
 ### Tail Log Files
@@ -100725,17 +101063,19 @@ jq -r '.component' ~/.meept/meept.log | sort | uniq -c | sort -nr
 
 ## Log Rotation
 
-Log files are automatically rotated:
+The daemon caps its own log in-process via `internal/logrotate` (a size-cap
+writer — there is no age-based pruning):
 
-- **Max size**: 100 MB per file
-- **Max backups**: 5 files
-- **Max age**: 30 days
+- **Max size**: `daemon.log_max_bytes` per file (0 or less selects the
+  256 MiB default)
+- **Max backups**: 2 rotated generations retained
 
 Rotation creates files like:
 - `meept.log` (current)
 - `meept.log.1` (previous)
 - `meept.log.2` (older)
-- etc.
+
+Worst-case disk cost is 3x the cap.
 
 ## Custom Log Handlers
 
@@ -100837,32 +101177,37 @@ Meept uses a SQLite-backed metrics store for persistent metric collection.
 
 ### Configuration
 
-```toml
-[metrics]
-enabled = true
-store_path = "~/.meept/metrics.db"
-retention_days = 30
-flush_interval_seconds = 60
+Metrics config lives under `llm.metrics` in `~/.meept/meept.json5` (JSON5,
+not TOML). The local SQLite store always records in-process when enabled;
+the separate top-level `metrics.otlp` block is the opt-in exporter that
+ships batches off-host (default off).
 
-[metrics.agent]
-enable_loop_metrics = true
-enable_tool_metrics = true
-enable_memory_metrics = true
-
-[metrics.llm]
-enable_token_tracking = true
-enable_cost_tracking = true
-enable_error_tracking = true
+```json5
+{
+  "llm": {
+    "metrics": {
+      "enabled": true,
+      "db_path": "~/.meept/metrics.db",
+      "retention_days": 7,
+      "stats_refresh_minutes": 5,
+    }
+  },
+  // Optional OTLP export (default OFF - metrics stay local otherwise):
+  // "metrics": { "otlp": { "enabled": true, "endpoint": "http://localhost:4317", "interval": "30s" } }
+}
 ```
 
 ### Schema
 
-Key metric tables:
-- `agent_iterations` - Agent loop performance
-- `tool_executions` - Tool usage and timing
-- `memory_operations` - Memory access patterns
-- `llm_requests` - LLM API usage and costs
-- `security_events` - Security-related metrics
+Key tables in `metrics.db` (created by `internal/metrics/store.go`):
+- `metrics_live` - Batched metric name/value/tags rows
+- `metrics_hourly` - Hourly rollups of `metrics_live`
+- `events` - Discrete event log (severity + JSON context)
+- `llm_calls` - Per-call LLM usage, latency, tier, cost
+- `error_records` - Retry/error tracking
+- `model_performance` - Per-model performance rollups
+- `response_quality` - Response well-formedness records
+- `dispatch_log` - Intent-dispatch decisions
 
 ## Adaptive Timeout Behavior
 
@@ -100927,46 +101272,45 @@ Enable detailed debugging with `--log-level debug` or `--debug` flag.
 ### Key Metrics Collected
 
 #### Iteration Statistics
-- `iterations_total` - Total iterations across all agents
-- `iterations_completed` - Successfully completed iterations
-- `iterations_timed_out` - Iterations that exceeded timeout
-- `iterations_failed` - Iterations that failed with errors
+- `agent.iterations` - Per-iteration count (agent_id-tagged)
+- `session.iterations` - Total iterations for a finished session
+- `agent.active` - Currently active agent count (polled)
 
 #### Tool Usage
-- `tools_executed_total` - Total tool executions
-- `tool_duration_ms` - Execution time per tool type
-- `tool_success_rate` - Success percentage per tool
-- `tool_errors` - Error counts by tool and error type
+- `tool.calls` - Total tool executions (tool_name-tagged; `error` tag on failures)
+- `tool.duration` - Execution time per tool type (seconds)
+- `agent.tool_turns` - Iterations that executed tool calls
 
 #### Token Usage
-- `tokens_used_total` - Total tokens consumed
-- `tokens_per_iteration` - Average tokens per iteration
-- `tokens_by_agent` - Token usage breakdown by agent
-- `token_efficiency` - Tokens per successful completion
+- `tokens.input` / `tokens.output` - Per-LLM-call token volume (model-tagged)
+- `llm.tokens_used` - Total tokens consumed, per `llm.tokens.used` bus event
+- `session.tokens` - Per-session token total (session_end event)
+- `compression.tokens_saved` / `compression.calls` - Context compression savings, per `compress.saved` bus event (leaf 11)
 
 ### Metric Examples
 
 ```sql
--- Recent agent performance
+-- Recent LLM call volume and cost by model
 SELECT
-    agent_id,
-    COUNT(*) as iterations,
-    AVG(duration_ms) as avg_duration,
-    AVG(tokens_used) as avg_tokens,
-    AVG(tool_calls) as avg_tools
-FROM agent_iterations
+    model_id,
+    COUNT(*) AS calls,
+    SUM(tokens_sent + tokens_received) AS tokens,
+    AVG(latency_ms) AS avg_latency_ms,
+    SUM(cost_usd) AS cost
+FROM llm_calls
 WHERE timestamp > datetime('now', '-1 hour')
-GROUP BY agent_id;
+GROUP BY model_id;
 
--- Tool success rates
+-- Compression savings trend (metrics_live)
 SELECT
-    tool_name,
-    COUNT(*) as executions,
-    SUM(CASE WHEN success = 1 THEN 1 ELSE 0 END) as successes,
-    AVG(duration_ms) as avg_duration
-FROM tool_executions
-WHERE timestamp > datetime('now', '-24 hours')
-GROUP BY tool_name;
+    metric_name,
+    value,
+    tags,
+    timestamp
+FROM metrics_live
+WHERE metric_name = 'compression.tokens_saved'
+ORDER BY id DESC
+LIMIT 20;
 ```
 
 ## Memory Statistics

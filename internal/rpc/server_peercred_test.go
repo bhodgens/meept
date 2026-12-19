@@ -3,6 +3,7 @@ package rpc
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net"
 	"os"
@@ -116,8 +117,9 @@ func newPeerCredTestServer(t *testing.T, allowed []int, logs *logCapture) (*Serv
 	logger := slog.New(logs)
 
 	srv := New(&Config{
-		SocketPath:  sock,
-		AllowedUIDs: allowed,
+		SocketPath:         sock,
+		AllowedUIDs:        allowed,
+		EnforceAllowedUIDs: true,
 	}, nil, logger)
 
 	ctx := context.Background()
@@ -378,4 +380,72 @@ func TestServer_RejectsForeignUID(t *testing.T) {
 	if unmarshalErr := json.Unmarshal(result, &pong); unmarshalErr != nil || pong != "pong" {
 		t.Fatalf("expected pong after rejection, got %s (err=%v)", result, unmarshalErr)
 	}
+}
+
+// TestCheckPeerCred_Seam pins the exported leaf 08 decision seam directly:
+// the enforce flag and the empty-list rule decide, without needing a foreign
+// UID (which is impossible to produce hermetically over a Unix socket — the
+// end-to-end pair self-UID vs [foreign] lives in the G-SEC gate).
+func TestCheckPeerCred_Seam(t *testing.T) {
+	requirePeerCred(t)
+	self := os.Getuid()
+	foreign := self + 65536
+
+	newSeamServer := func(allowed []int, enforce bool) *Server {
+		return New(&Config{
+			SocketPath:         filepath.Join(shortSocketDir(t), "seam.sock"),
+			AllowedUIDs:        allowed,
+			EnforceAllowedUIDs: enforce,
+		}, nil, slog.New(&logCapture{}))
+	}
+
+	// Real unixpair: the accepted side's peerCredential resolves to self.
+	ln, err := net.Listen("unix", filepath.Join(shortSocketDir(t), "seam-ln.sock"))
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	defer ln.Close()
+	dial, err := net.Dial("unix", ln.Addr().String())
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	defer dial.Close()
+	acc, err := ln.Accept()
+	if err != nil {
+		t.Fatalf("accept: %v", err)
+	}
+	defer acc.Close()
+
+	// dialed side sees the listener's process (same self uid on this host).
+	t.Run("empty list never rejects, flag on", func(t *testing.T) {
+		if err := newSeamServer(nil, true).CheckPeerCred(acc); err != nil {
+			t.Errorf("empty allowlist: got %v, want nil", err)
+		}
+	})
+	t.Run("flag off serves foreign-list peer", func(t *testing.T) {
+		if err := newSeamServer([]int{foreign}, false).CheckPeerCred(acc); err != nil {
+			t.Errorf("enforce=false: got %v, want nil (log-only rollback flag)", err)
+		}
+	})
+	t.Run("flag on rejects unlisted peer", func(t *testing.T) {
+		if err := newSeamServer([]int{foreign}, true).CheckPeerCred(acc); !errors.Is(err, ErrPeerUIDNotAllowed) {
+			t.Errorf("enforce=true, self not listed: got %v, want ErrPeerUIDNotAllowed", err)
+		}
+	})
+	t.Run("flag on serves listed peer", func(t *testing.T) {
+		if err := newSeamServer([]int{self}, true).CheckPeerCred(acc); err != nil {
+			t.Errorf("enforce=true, self listed: got %v, want nil", err)
+		}
+	})
+	// Non-Unix conn: unreadable creds must not panic and must not reject
+	// (fail-open at THIS gate only; identity-dependent handlers still fail
+	// closed via HasUID).
+	t.Run("unreadable creds pass the seam", func(t *testing.T) {
+		p1, p2 := net.Pipe()
+		defer p1.Close()
+		defer p2.Close()
+		if err := newSeamServer([]int{foreign}, true).CheckPeerCred(p1); err != nil {
+			t.Errorf("net.Pipe conn: got %v, want nil", err)
+		}
+	})
 }

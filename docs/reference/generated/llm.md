@@ -106,9 +106,11 @@ Everything here stays best\-effort exactly like the direct path: no error from t
 - [func EstimateTokenCountHeuristic\(content string\) int](<#EstimateTokenCountHeuristic>)
 - [func FailureCooldown\(cls FailureCategory\) time.Duration](<#FailureCooldown>)
 - [func FetchLMStudioContexts\(ctx context.Context, client \*http.Client, logger \*slog.Logger, baseURL, apiKey string\) \(map\[string\]int, error\)](<#FetchLMStudioContexts>)
+- [func FetchLlamaServerContexts\(ctx context.Context, client \*http.Client, logger \*slog.Logger, baseURL, apiKey string\) \(map\[string\]int, error\)](<#FetchLlamaServerContexts>)
 - [func FetchLocalModelsContexts\(ctx context.Context, client \*http.Client, logger \*slog.Logger, baseURL string, modelKeys \[\]string\) map\[string\]int](<#FetchLocalModelsContexts>)
 - [func FetchOllamaContexts\(ctx context.Context, client \*http.Client, logger \*slog.Logger, baseURL, apiKey string\) \(map\[string\]int, error\)](<#FetchOllamaContexts>)
 - [func FetchOpenRouterContexts\(ctx context.Context, client \*http.Client, logger \*slog.Logger, baseURL, apiKey string\) \(map\[string\]int, error\)](<#FetchOpenRouterContexts>)
+- [func FetchVLLMContexts\(ctx context.Context, client \*http.Client, logger \*slog.Logger, baseURL, apiKey string\) \(map\[string\]int, error\)](<#FetchVLLMContexts>)
 - [func FormatPIDFilePath\(pidFile string\) \(string, error\)](<#FormatPIDFilePath>)
 - [func GBNFConstrainedEnabled\(\) bool](<#GBNFConstrainedEnabled>)
 - [func GrammarForTools\(defs \[\]ToolDefinition\) \(string, bool\)](<#GrammarForTools>)
@@ -333,6 +335,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(c \*Client\) Reconfigure\(cfg \*ModelConfig\)](<#Client.Reconfigure>)
   - [func \(c \*Client\) SetAKVConfig\(cfg AKVConfig\)](<#Client.SetAKVConfig>)
   - [func \(c \*Client\) SetFailurePolicyConfig\(cfg \*FailurePolicyConfig\)](<#Client.SetFailurePolicyConfig>)
+  - [func \(c \*Client\) SetGoalResolver\(fn func\(taskID string\) string\)](<#Client.SetGoalResolver>)
   - [func \(c \*Client\) SetLLMCallObserver\(fn func\(appmetrics.LLMCallRecord\)\)](<#Client.SetLLMCallObserver>)
   - [func \(c \*Client\) SetMetricsStore\(store \*metrics.Store\)](<#Client.SetMetricsStore>)
   - [func \(c \*Client\) SetPacer\(p \*AdaptivePacer\)](<#Client.SetPacer>)
@@ -482,6 +485,8 @@ Everything here stays best\-effort exactly like the direct path: no error from t
 - [type FailureScope](<#FailureScope>)
 - [type Fetcher](<#Fetcher>)
   - [func NewLMStudioFetcher\(client \*http.Client, logger \*slog.Logger\) Fetcher](<#NewLMStudioFetcher>)
+  - [func NewLlamaServerFetcher\(client \*http.Client, logger \*slog.Logger\) Fetcher](<#NewLlamaServerFetcher>)
+  - [func NewVLLMFetcher\(client \*http.Client, logger \*slog.Logger\) Fetcher](<#NewVLLMFetcher>)
 - [type FileOperationSet](<#FileOperationSet>)
   - [func NewFileOperationSet\(\) \*FileOperationSet](<#NewFileOperationSet>)
   - [func \(f \*FileOperationSet\) FileCount\(\) int](<#FileOperationSet.FileCount>)
@@ -1043,9 +1048,9 @@ Summaries produced by summarizeWithLevel are wrapped in these markers to indicat
 Empty means the endpoint accepts no grammar constraint; nothing is attached.
 
 	const (
-	    ToolConstraintLlamaCPP  = "llamacpp"
-	    ToolConstraintVLLM      = "vllm"
-	    ToolConstraintJSONSchea = "json_schema"
+	    ToolConstraintLlamaCPP   = "llamacpp"
+	    ToolConstraintVLLM       = "vllm"
+	    ToolConstraintJSONSchema = "json_schema"
 	)
 
 <a name="ReasonStickyRequest"></a>
@@ -1067,14 +1072,16 @@ Empty means the endpoint accepts no grammar constraint; nothing is attached.
 <a name="ProviderIDAnthropic"></a>Provider ID constants used across catalog, registry, and broker.
 
 	const (
-	    ProviderIDAnthropic = "anthropic"
-	    ProviderIDOpenAI    = "openai"
-	    ProviderIDOllama    = "ollama"
-	    ProviderIDLMStudio  = "lmstudio"
-	    ProviderIDZAI       = "zai"
-	    ProviderIDGoogle    = "google"
-	    ProviderIDDeepSeek  = "deepseek"
-	    ProviderIDBedrock   = "bedrock"
+	    ProviderIDAnthropic   = "anthropic"
+	    ProviderIDOpenAI      = "openai"
+	    ProviderIDOllama      = "ollama"
+	    ProviderIDLMStudio    = "lmstudio"
+	    ProviderIDVLLM        = "vllm"
+	    ProviderIDLlamaServer = "llama-server"
+	    ProviderIDZAI         = "zai"
+	    ProviderIDGoogle      = "google"
+	    ProviderIDDeepSeek    = "deepseek"
+	    ProviderIDBedrock     = "bedrock"
 	)
 
 <a name="ContentTypeText"></a>Content type constants for API response parsing.
@@ -1303,6 +1310,26 @@ This gives the context firewall's boundary\-preservation instruction \(structure
 	        BaseURL:   "http://localhost:1234/v1",
 	        DocURL:    "https://lmstudio.ai/docs/api",
 	        Supports:  []string{CapStreaming, CapTools, "local"},
+	    },
+	
+	    {
+	        ID:        ProviderIDVLLM,
+	        Name:      "vLLM",
+	        Transport: TransportOpenAIChat,
+	        AuthType:  AuthEnvVar,
+	        BaseURL:   "http://localhost:8000/v1",
+	        DocURL:    "https://docs.vllm.ai/en/latest/serving/openai_compatible_server.html",
+	        Supports:  []string{CapStreaming, CapTools, CapToolConstraint, "local"},
+	    },
+	
+	    {
+	        ID:        ProviderIDLlamaServer,
+	        Name:      "llama-server",
+	        Transport: TransportOpenAIChat,
+	        AuthType:  AuthEnvVar,
+	        BaseURL:   "http://localhost:8080/v1",
+	        DocURL:    "https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md",
+	        Supports:  []string{CapStreaming, CapTools, CapToolConstraint, "local"},
 	    },
 	
 	    {
@@ -1935,6 +1962,13 @@ Failures are tolerated, not surfaced:
 - /api/v0/models unreachable/non\-2xx/malformed → ids kept, context 0.
 - Hostile ids \(see sanitizeLMStudioModelID\) skipped \+ logged.
 
+<a name="FetchLlamaServerContexts"></a>
+## func FetchLlamaServerContexts
+
+	func FetchLlamaServerContexts(ctx context.Context, client *http.Client, logger *slog.Logger, baseURL, apiKey string) (map[string]int, error)
+
+FetchLlamaServerContexts discovers models for a named llama\-server endpoint: /v1/models lists the served ids, and the llama.cpp /props default\_generation\_settings.n\_ctx supplies ONE server\-wide n\_ctx \(the same shape FetchLocalModelsContexts documents for the runtime\-lifecycle "local\-models" endpoint — a llama\-server serves one n\_ctx while several GGUFs share it\). /props failure degrades to context 0 per id. Keys are "llama\-server/\<id\>".
+
 <a name="FetchLocalModelsContexts"></a>
 ## func FetchLocalModelsContexts
 
@@ -1955,6 +1989,13 @@ FetchOllamaContexts lists models via /api/tags then queries /api/show per model 
 	func FetchOpenRouterContexts(ctx context.Context, client *http.Client, logger *slog.Logger, baseURL, apiKey string) (map[string]int, error)
 
 FetchOpenRouterContexts parses context lengths from OpenRouter's models endpoint. Keys are registry ids: openrouter/\<openrouter\-id\>. Malformed JSON is tolerated: empty result \+ logged warning \(leaf Task 1\).
+
+<a name="FetchVLLMContexts"></a>
+## func FetchVLLMContexts
+
+	func FetchVLLMContexts(ctx context.Context, client *http.Client, logger *slog.Logger, baseURL, apiKey string) (map[string]int, error)
+
+FetchVLLMContexts lists vLLM models via /v1/models and reads each entry's max\_model\_len \(vLLM exposes it on the OpenAI\-compat list\). All failure modes degrade tolerantly \(empty/partial \+ warning\), never an error — mirroring FetchLMStudioContexts so discovery can never break the daemon's sync loop. Keys are "vllm/\<id\>".
 
 <a name="FormatPIDFilePath"></a>
 ## func FormatPIDFilePath
@@ -4020,6 +4061,13 @@ Reconfigure swaps the client's underlying ModelConfig under configMu so subseque
 
 SetFailurePolicyConfig injects the tree\-02 failure\-policy config \(leaf 03 Task 5\): ShortRetries bounds all retry loops; a nil or invalid \(\<=0\) ShortRetries keeps the nil\-safe default of 3 \(config.DefaultFailurePolicy\- ShortRetries\). Nil\-receiver safe. The wiring point mirrors SetQuotaMaxWait; the daemon maps config.FailurePolicyConfig onto \*llm.FailurePolicyConfig there \(internal/llm cannot import internal/config — import cycle\).
 
+<a name="Client.SetGoalResolver"></a>
+### func \(\*Client\) SetGoalResolver
+
+	func (c *Client) SetGoalResolver(fn func(taskID string) string)
+
+SetGoalResolver attaches the taskID \-\> goalID resolver used to stamp GoalID on llm\_calls records \(mission\-control\-foundation leaf 02\). Nil\-safe \(nil receiver and nil fn ignored, mirroring SetLLMCallObserver's attach\-only contract\). The resolver is called from the record goroutine OFF the request path; results are cached per client.
+
 <a name="Client.SetLLMCallObserver"></a>
 ### func \(\*Client\) SetLLMCallObserver
 
@@ -5353,6 +5401,20 @@ Fetcher fetches context lengths for one provider. Keys are "provider/model" ids 
 	func NewLMStudioFetcher(client *http.Client, logger *slog.Logger) Fetcher
 
 NewLMStudioFetcher returns a ContextDiscovery Fetcher \(leaf 01's registered shape: func\(ctx, baseURL, apiKey\) \(map\[string\]int, error\)\) bound to the given HTTP client and logger. The daemon wiring \(orchestrator task, NOT this leaf — components.go is owned elsewhere\) registers it via ContextDiscovery.RegisterFetcher\(ProviderIDLMStudio, NewLMStudioFetcher\(...\)\) after resolving the base URL from provider config, mirroring the ollama/openrouter/local\-models registrations.
+
+<a name="NewLlamaServerFetcher"></a>
+### func NewLlamaServerFetcher
+
+	func NewLlamaServerFetcher(client *http.Client, logger *slog.Logger) Fetcher
+
+NewLlamaServerFetcher returns a ContextDiscovery Fetcher for the llama\-server canonical provider \(daemon wiring mirrors the lmstudio registration: RegisterFetcher\(ProviderIDLlamaServer, ...\)\).
+
+<a name="NewVLLMFetcher"></a>
+### func NewVLLMFetcher
+
+	func NewVLLMFetcher(client *http.Client, logger *slog.Logger) Fetcher
+
+NewVLLMFetcher returns a ContextDiscovery Fetcher for the vllm canonical provider \(daemon wiring: RegisterFetcher\(ProviderIDVLLM, ...\) alongside the lmstudio registration\).
 
 <a name="FileOperationSet"></a>
 ## type FileOperationSet
