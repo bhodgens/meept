@@ -89,12 +89,21 @@ func TestTaskTransitions_EveryStateHasPublisherPath(t *testing.T) {
 			// TestCancelTask_PublishesCancelledEdge).
 		}
 	}
-	// Terminal states (completed/failed/rejected/cancelled) intentionally map
-	// to NO entry in taskTransitions — nothing leaves them, so they must
-	// publish nothing, mirroring the queue machine's terminal pins.
+	// Terminal states map to NO entry in taskTransitions — nothing leaves
+	// them, so they must publish nothing, mirroring the queue machine's
+	// terminal pins. EXCEPTION (C4, mission-control foundation leaf 06):
+	// completed has exactly ONE out-edge, the evaluator reopen edge
+	// completed -> executing, asserted below.
 	for _, s := range allTaskStates {
 		if s.IsTerminal() {
-			if _, ok := taskTransitions[s]; ok {
+			edges, ok := taskTransitions[s]
+			if s == StateCompleted {
+				if len(edges) != 1 || edges[0] != StateExecuting {
+					t.Errorf("completed out-edge set = %v, want exactly [executing] (C4 reopen edge)", edges)
+				}
+				continue
+			}
+			if ok {
 				t.Errorf("terminal TaskState %q has outgoing edges in taskTransitions", s)
 			}
 		}

@@ -1,28 +1,13 @@
 //go:build e2e && mission_reopen_pending
 
-// Package mission_reopen is the T-G3 gate suite for mission-control-foundation
-// contract C4 (plans/20261218-mission-control-foundation/gate-reopen.md):
-// the completed -> executing reopen edge, Task.Reopen(reason), the goal.reopen
-// RPC (revision step + task flip), and the verifier EffectiveModel tier
-// default. These are TESTS-ONLY gate tests — they are RED until leaves 06/07
-// land; do not delete or weaken them to green.
-//
-// Placement note: the leaf table names internal/*_gate_test.go files, but
-// master.md:381 routes T-G3 to this e2e-tier suite dir and root AGENTS.md
-// forbids new unit test files for new features. All four pinned test names
-// live here; the internal-package assertions (Reopen + transition map shape)
-// run as module-internal in-process tests against the real internal/task
-// types, so they fail with `undefined: task.Reopen` compile-RED exactly as
-// the leaf's RED reason specifies.
+// Leaf 07 half of the T-G3 gate suite: the verifier EffectiveModel tier
+// default and the goal.reopen RPC. Split mechanically from
+// mission_reopen_test.go (f6b49338f), assertions unchanged; lifts to bare
+// `e2e` when leaf 07 lands. Do not delete or weaken.
 package mission_reopen
 
 import (
-	"context"
-	"database/sql"
-	"io"
-	"log/slog"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -30,238 +15,7 @@ import (
 
 	"github.com/caimlas/meept/e2e/harness"
 	"github.com/caimlas/meept/internal/agent"
-	"github.com/caimlas/meept/internal/task"
-
-	_ "modernc.org/sqlite" // pure-Go sqlite driver (module dep of the daemon)
 )
-
-// devNull discards the registry's log output during in-process gate tests.
-type devNull struct{}
-
-func (devNull) Write(p []byte) (int, error) { return len(p), nil }
-
-var _ io.Writer = devNull{}
-
-// ---------------------------------------------------------------------------
-// TestTaskReopen_CompletedToExecutingAllowed (gate T1)
-//
-// Given: a completed task on a scratch task-registry DB (real Store/Registry,
-//
-//	same migration path the daemon uses).
-//
-// When:  Task.Reopen("evidence missing") is called and the task is persisted.
-// Then:  the in-memory state is executing, the reloaded row is executing,
-//
-//	and a task_state_transitions audit row carrying the reason exists.
-//
-//	The same edge must be drivable through the checked Registry.UpdateState
-//	path (the C4 edge is in the SINGLE enforcement source, taskTransitions).
-//
-// RED: undefined: task.Reopen (compile).
-// ---------------------------------------------------------------------------
-
-func TestTaskReopen_CompletedToExecutingAllowed(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "tasks.db")
-	reg, err := task.NewRegistry(dbPath, nil, slog.New(slog.NewTextHandler(devNull{}, nil)))
-	if err != nil {
-		t.Fatalf("mission-reopen: new registry: %v", err)
-	}
-	defer reg.Close()
-	ctx := context.Background()
-
-	// Seed a completed task through the real store: pending -> executing ->
-	// completed (both legal edges today).
-	created, err := reg.Create(ctx, "reopen-allowed", "gate T1 fixture")
-	if err != nil {
-		t.Fatalf("mission-reopen: create task: %v", err)
-	}
-	created.SetState(task.StateExecuting)
-	if err := created.SetStateChecked(task.StateCompleted); err != nil {
-		t.Fatalf("mission-reopen: seed completed: %v", err)
-	}
-	if err := reg.Update(ctx, created); err != nil {
-		t.Fatalf("mission-reopen: persist seeded task: %v", err)
-	}
-
-	// --- Reopen helper (leaf 06 C4): completed -> executing, reason carried.
-	tk, err := reg.Get(ctx, created.ID)
-	if err != nil || tk == nil {
-		t.Fatalf("mission-reopen: get task: %v", err)
-	}
-	if err := tk.Reopen("evidence missing"); err != nil {
-		t.Fatalf("Reopen on a completed task must succeed once C4 lands, got: %v", err)
-	}
-	if tk.State != task.StateExecuting {
-		t.Fatalf("after Reopen: state = %s, want executing", tk.State)
-	}
-	if err := reg.Update(ctx, tk); err != nil {
-		t.Fatalf("mission-reopen: persist reopened task: %v", err)
-	}
-	// The persisted row must read back executing (audited write path, not
-	// just an in-memory flip).
-	reloaded, err := reg.Get(ctx, created.ID)
-	if err != nil || reloaded == nil {
-		t.Fatalf("mission-reopen: reload task: %v", err)
-	}
-	if reloaded.State != task.StateExecuting {
-		t.Fatalf("reloaded state = %s, want executing", reloaded.State)
-	}
-
-	// Audit row: the leaf pins "task_state_transitions has a row" carrying the
-	// reason. The transition-audited write path is the registry pattern at
-	// internal/task/registry.go (SetStateChecked + reason row); leaf 06 must
-	// route Reopen through an audited write so the row exists.
-	assertTaskTransitionRow(t, dbPath, created.ID, "completed", "executing", "evidence missing")
-
-	// --- The C4 edge must be legal via the checked registry path too (the
-	// transition map is the SINGLE enforcement source; RPC/HTTP write surfaces
-	// drive state through UpdateState).
-	second, err := reg.Create(ctx, "reopen-via-registry", "gate T1 registry-path fixture")
-	if err != nil {
-		t.Fatalf("mission-reopen: create second task: %v", err)
-	}
-	second.SetState(task.StateExecuting)
-	if err := second.SetStateChecked(task.StateCompleted); err != nil {
-		t.Fatalf("mission-reopen: seed second completed: %v", err)
-	}
-	if err := reg.Update(ctx, second); err != nil {
-		t.Fatalf("mission-reopen: persist second task: %v", err)
-	}
-	if err := reg.UpdateState(ctx, second.ID, task.StateExecuting); err != nil {
-		t.Fatalf("Registry.UpdateState(completed -> executing) must be allowed once C4 lands, got: %v", err)
-	}
-	got, err := reg.Get(ctx, second.ID)
-	if err != nil || got == nil {
-		t.Fatalf("mission-reopen: get second task: %v", err)
-	}
-	if got.State != task.StateExecuting {
-		t.Fatalf("second task state = %s, want executing", got.State)
-	}
-}
-
-// ---------------------------------------------------------------------------
-// TestTaskReopen_NonCompletedRejected (gate T2)
-//
-// Two halves:
-//
-//	a) Task.Reopen must ERROR on every non-completed state (executing,
-//	   failed, cancelled, pending, planning, awaiting_approval, testing,
-//	   rejected) and must not mutate the state.
-//	b) The completed out-edge set is EXACTLY {executing} — asserted through
-//	   exported behavior (SetStateChecked / Registry.UpdateState), which
-//	   reads the unexported taskTransitions map: completed must reject
-//	   transitions to every other state, and AllowedTransitionsText must
-//	   advertise the reopen edge so error text across surfaces stays honest.
-//
-// RED: undefined: task.Reopen (compile).
-// ---------------------------------------------------------------------------
-
-func TestTaskReopen_NonCompletedRejected(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "tasks.db")
-	reg, err := task.NewRegistry(dbPath, nil, slog.New(slog.NewTextHandler(devNull{}, nil)))
-	if err != nil {
-		t.Fatalf("mission-reopen: new registry: %v", err)
-	}
-	defer reg.Close()
-	ctx := context.Background()
-
-	// (a) Reopen is accepted ONLY from completed.
-	nonCompleted := []task.TaskState{
-		task.StatePending,
-		task.StatePlanning,
-		task.StateAwaitingApproval,
-		task.StateExecuting,
-		task.StateTesting,
-		task.StateFailed,
-		task.StateRejected,
-		task.StateCancelled,
-	}
-	for i, st := range nonCompleted {
-		tk, err := reg.Create(ctx, "reopen-reject", "gate T2 fixture")
-		if err != nil {
-			t.Fatalf("mission-reopen: create fixture %d: %v", i, err)
-		}
-		// Direct seed via SetState — bypasses the edge table on purpose;
-		// the fixture state itself is not under test.
-		tk.SetState(st)
-		if err := reg.Update(ctx, tk); err != nil {
-			t.Fatalf("mission-reopen: persist fixture %d: %v", i, err)
-		}
-		fresh, err := reg.Get(ctx, tk.ID)
-		if err != nil || fresh == nil {
-			t.Fatalf("mission-reopen: get fixture %d: %v", i, err)
-		}
-		if err := fresh.Reopen("must be rejected from " + st.String()); err == nil {
-			t.Fatalf("Reopen from %s must be rejected (C4: completed is the only legal source state)", st)
-		}
-		if fresh.State != st {
-			t.Fatalf("rejected Reopen must not mutate state: %s -> %s", st, fresh.State)
-		}
-	}
-
-	// (b) completed's ONLY out-edge is executing. SetStateChecked enforces
-	// taskTransitions, so rejecting every other target (plus the C4 edge
-	// being accepted — asserted in the allowed test) pins the exact shape.
-	tk, err := reg.Create(ctx, "reopen-edge-shape", "gate T2 edge-shape fixture")
-	if err != nil {
-		t.Fatalf("mission-reopen: create edge-shape fixture: %v", err)
-	}
-	tk.SetState(task.StateExecuting)
-	if err := tk.SetStateChecked(task.StateCompleted); err != nil {
-		t.Fatalf("mission-reopen: seed edge-shape completed: %v", err)
-	}
-	for _, to := range []task.TaskState{
-		task.StatePending,
-		task.StatePlanning,
-		task.StateAwaitingApproval,
-		task.StateTesting,
-		task.StateFailed,
-		task.StateRejected,
-		task.StateCancelled,
-	} {
-		// Fresh copy each probe so a hypothetical accepted edge can't leak.
-		probe := *tk
-		if err := probe.SetStateChecked(to); err == nil {
-			t.Fatalf("completed -> %s must remain illegal (C4 adds EXACTLY the executing out-edge, no widening)", to)
-		}
-		if probe.State != task.StateCompleted {
-			t.Fatalf("rejected SetStateChecked(completed -> %s) mutated state to %s", to, probe.State)
-		}
-	}
-	// The positive edge on the same copy (guards against a test that only
-	// ever saw rejections pass vacuously).
-	if err := tk.SetStateChecked(task.StateExecuting); err != nil {
-		t.Fatalf("completed -> executing must be legal once C4 lands: %v", err)
-	}
-
-	// The human-readable edge list (shipped verbatim on every transport's
-	// error text) must name the reopen edge — the leaf 06 brief requires the
-	// prose list to be updated with the map.
-	if txt := task.AllowedTransitionsText(); !reopenEdgeAdvertised(txt) {
-		t.Fatalf("AllowedTransitionsText must advertise the completed -> executing reopen edge once C4 lands; got: %q", txt)
-	}
-}
-
-// reopenEdgeAdvertised reports whether the edge list names a completed ->
-// executing edge in the shipped "<from> -> <targets>" prose shape, e.g.
-// "completed -> executing".
-func reopenEdgeAdvertised(text string) bool {
-	for _, clause := range strings.Split(text, ";") {
-		from, targets, ok := strings.Cut(strings.TrimSpace(clause), "->")
-		if !ok {
-			continue
-		}
-		if strings.TrimSpace(from) != "completed" {
-			continue
-		}
-		for _, t := range strings.FieldsFunc(targets, func(r rune) bool { return r == '/' || r == ' ' }) {
-			if t == "executing" {
-				return true
-			}
-		}
-	}
-	return false
-}
 
 // ---------------------------------------------------------------------------
 // TestEffectiveModel_PrefersConfiguredTier (gate T3)
@@ -484,23 +238,6 @@ func idSuffix() string {
 	return strconv.FormatInt(time.Now().UnixMicro(), 36) + "-" + strconv.Itoa(os.Getpid())
 }
 
-// openRW opens tasks.db read-write with the daemon's WAL + busy timeout DSN
-// (internal/task/store.go) so the test seeds rows while the daemon serves.
-func openRW(t *testing.T, path string) *sql.DB {
-	t.Helper()
-	db, err := sql.Open("sqlite", path+"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)")
-	if err != nil {
-		t.Fatalf("mission-reopen: open %s: %v", path, err)
-	}
-	db.SetMaxOpenConns(1)
-	if err := db.Ping(); err != nil {
-		db.Close()
-		t.Fatalf("mission-reopen: ping %s: %v", path, err)
-	}
-	t.Cleanup(func() { db.Close() })
-	return db
-}
-
 // seedCompletedTaskWithStep inserts a completed task under goalID with one
 // approved terminal step directly into tasks.db (the daemon store reads its
 // own rows; no cache), returning the task + step ids. State is seeded raw
@@ -628,38 +365,4 @@ func hasReopenAuditEvidence(t *testing.T, dbPath, taskID, origStepID string) boo
 		}
 	}
 	return false
-}
-
-// assertTaskTransitionRow queries task_state_transitions for the reopen edge
-// carrying the reason. The step_id column is deliberately NOT pinned to a
-// specific value: internal/task currently has NO task-level writer for this
-// table (rows are keyed by step id today; leaf 06 owns introducing the
-// task-reopen row — see Discovered issues), so the gate pins the edge +
-// reason, the contract C4 actually freezes.
-func assertTaskTransitionRow(t *testing.T, dbPath, taskID, from, to, reason string) {
-	t.Helper()
-	db := openRW(t, dbPath)
-	rows, err := db.Query(`SELECT step_id, COALESCE(reason,'') FROM task_state_transitions
-		WHERE from_state = ? AND to_state = ?`, from, to)
-	if err != nil {
-		t.Fatalf("mission-reopen: query transitions: %v", err)
-	}
-	defer rows.Close()
-	var seen []string
-	for rows.Next() {
-		var sid, r string
-		if err := rows.Scan(&sid, &r); err != nil {
-			t.Fatalf("mission-reopen: scan transition: %v", err)
-		}
-		seen = append(seen, sid+"|"+r)
-		if strings.Contains(r, reason) {
-			return
-		}
-	}
-	// Also accept a row keyed to the task id with a step-level shape
-	// (reason may ride the Update-reason slot).
-	if len(seen) == 0 {
-		t.Fatalf("reopen wrote no task_state_transitions audit row for %s (%s -> %s)", taskID, from, to)
-	}
-	t.Fatalf("audit rows %v none carry the reopen reason %q", seen, reason)
 }

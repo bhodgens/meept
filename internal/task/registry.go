@@ -293,6 +293,18 @@ func (r *Registry) Update(ctx context.Context, task *Task) error {
 		return err
 	}
 
+	// Audited reopen (C4, leaf 06): a Reopen stashed an audit note on the
+	// task; the row only becomes durable history once the state change is
+	// persisted, so the task_state_transitions write rides the same Update.
+	// Transition-audit failures mirror the StepStore writers: Warn, never
+	// fail the state write.
+	if note := task.takePendingReopenAudit(); note != nil {
+		if err := r.store.RecordTaskTransition(task.ID, note.From, note.To, note.Reason); err != nil {
+			r.logger.Warn("failed to record task reopen transition",
+				KeyTaskID, task.ID, "error", err)
+		}
+	}
+
 	r.publishTaskUpdate(task.ID, task.State)
 
 	return nil
