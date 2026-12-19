@@ -88,7 +88,7 @@ abstract class CyberpunkColors { static Color get backgroundTint; }
 
 | Task ID | Objective | Files | Verify command | RED reason | PASS state | Given/When/Then |
 |---------|-----------|-------|----------------|------------|------------|------------------|
-| T1 | Regenerate token mirror + backgroundTint through palette layer | Modify: lib/theme/tokens_data.dart, app_palette.dart, colors.dart | `flutter test test/theme/` | parity test RED on 8 vs 3; role missing | pass | Given mirror; Then equals tokens.json5 byte-for-byte semantically; every AppPalette has backgroundTint |
+| T1 | Regenerate token mirror + backgroundTint through palette layer | Modify: lib/theme/tokens_data.dart, app_palette.dart, colors.dart; Test: test/theme/app_palette_test.dart (midnight textMuted pin :26 -> #767FA8, dated delta comment) | `flutter test test/theme/` | parity test RED on 9 vs 3; role missing; midnight pin RED | pass | Given mirror; Then equals tokens.json5 semantically incl. ruling-(d) midnight textMuted #767FA8; every AppPalette has backgroundTint |
 | T2 | Registry-driven dropdown | Modify: lib/features/settings/settings_panel.dart | `flutter test test/theme/variants_gate_test.dart` | items hard-coded 3 | pass | Given 8 palettes; Then 8 DropdownMenuItems, values == paletteVariantNames |
 | T3 | Background matte | Modify: lib/widgets/background_image.dart | `flutter test test/widgets/background_matte_gate_test.dart` | no matte layer | pass | Given BackgroundImage; Then ColoredBox backgroundTint alpha 0x33 between image and child |
 | T4 | Sidebar tint + kanban strays | Modify: sidebar_home_screen.dart:746, board_view.dart:273,471, card_tile.dart:38 | `flutter analyze && flutter test` | n/a | pass | Given kanban widgets; Then no raw Color(0x outside lib/theme |

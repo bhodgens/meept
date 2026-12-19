@@ -137,6 +137,12 @@ ink text, saturated accents dark enough for 4.5:1 on white):
 backgroundTint for the three existing variants (T1):
 cyberpunk #33200A  midnight #292E42  solarized #0A4250
 
+Owner ruling (d) 2026-12-19 — the only permitted pre-existing-hex edit:
+midnight textMuted #565F89 -> #767FA8 (WCAG muted floor fix; 2.76:1 -> 4.37:1
+against #1A1B26). Add a dated json5 comment: "// textMuted nudged 2026-12-19
+for AA contrast (was #565F89)". Note ui/flutter_ui/test/theme/
+app_palette_test.dart:26 pins the old hex — leaf 04 owns that file update.
+
 ## Self-Verification Checklist
 
 - [ ] `go test ./theme/` fully green (new gate tests + pre-existing pins)

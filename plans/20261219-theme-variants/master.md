@@ -27,6 +27,10 @@ metadata:
   (c) Variant mix: 3 proven community palettes (nord, gruvbox, dracula)
   + 2 in-house neon-family (acid, ember) + 1 light theme named sociopath.
   6 new variants, 9 total. Light themes are now in scope (sociopath only).
+  (d) Contrast preview found existing midnight textMuted (#565F89) = 2.76:1
+  vs background — below the planned 3.0 AA floor. Owner ruling: nudge it to
+  #767FA8 (4.37:1, same blue-gray family). This is the ONLY allowed edit to
+  a pre-existing hex; cyberpunk/midnight-elsewhere/solarized stay pinned.
 
 ## Meta
 
@@ -312,9 +316,10 @@ Output: APPROVED or a list of specific gaps.
   gruvbox, dracula, acid, ember, sociopath. Role keys lowerCamel
   (backgroundTint).
 - **Comments explain WHY; no TODO/placeholder artifacts in landed work.**
-- **Never edit the three existing variants' committed hexes** — cyberpunk is
-  pinned zero-visual-diff by parity tests; midnight/solarized only gain the
-  backgroundTint role.
+- **Never edit the existing variants' committed hexes** — EXCEPT ruling (d):
+  midnight textMuted #565F89 -> #767FA8 (dated comment required at all three
+  sites: tokens.json5, tokens_data.dart, app_palette_test.dart:26 pin).
+  cyberpunk stays fully pinned; solarized gains only backgroundTint.
 - Leaf agents: do NOT commit, do NOT git add; the orchestrator handles git.
 
 ## Requirement Traceability
