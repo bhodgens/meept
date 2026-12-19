@@ -9107,12 +9107,15 @@ func createSecurityOrchestrator(cfg *config.Config, logger *slog.Logger) *intsec
 	orchCfg := intsecurity.OrchestratorConfig{
 		SanitizeInputs:     cfg.Security.SanitizeInputs,
 		SanitizeStrictness: intsecurity.ParseStrictnessLevel(cfg.Security.SanitizeStrictness),
-		MonitorOutput:      cfg.Security.MonitorOutput,
-		RedactOutput:       cfg.Security.RedactOutput,
-		ScanShellCommands:  cfg.Security.ScanShellCommands,
-		TirithBinary:       cfg.Security.TirithBinary,
-		EnableAuditLog:     cfg.Security.EnableAuditLog,
-		AuditDBPath:        cfg.Security.AuditDBPath,
+		// G-SEC F7 (leaf 09): security.injection_mode tier. Empty/unset ->
+		// InjectionModeUnset -> today's behavior byte-identical.
+		InjectionMode:     intsecurity.ParseInjectionMode(cfg.Security.InjectionMode),
+		MonitorOutput:     cfg.Security.MonitorOutput,
+		RedactOutput:      cfg.Security.RedactOutput,
+		ScanShellCommands: cfg.Security.ScanShellCommands,
+		TirithBinary:      cfg.Security.TirithBinary,
+		EnableAuditLog:    cfg.Security.EnableAuditLog,
+		AuditDBPath:       cfg.Security.AuditDBPath,
 	}
 
 	orch := intsecurity.NewOrchestrator(orchCfg, logger)

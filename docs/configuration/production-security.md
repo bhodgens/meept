@@ -309,6 +309,32 @@ The `InputSanitizer` (`internal/security/sanitizer.go`) detects and neutralizes 
 }
 ```
 
+**Injection enforcement tier** (`security.injection_mode`, G-SEC F7):
+
+The boundary markers above stay the primary defense in every mode; this
+knob grades what happens to DETECTED findings at the `SanitizeInput`
+choke point:
+
+| Value | Behavior |
+|-------|----------|
+| unset (default) | Today's behavior byte-identical: the sanitizer's critical-threat path blocks, prompt-guard findings warn |
+| `"warn"` | Findings are reported as warnings, content passes through; the injection tier never blocks or withholds |
+| `"quarantine"` | High-confidence findings (threat type critical per the existing `isCriticalThreat` vocabulary — no separate scoring) have their content REPLACED in the sanitized context by a withheld notice, plus one `injection_quarantined` audit record; medium/low keep the warn path |
+
+Quarantine is deliberately NEVER default-on: false-positive quarantine
+bricks sessions (owner-visible risk), so it is an explicit opt-in per
+`docs/agents/opt-in-defaults.md`. The finding stays reported (warnings +
+the audit row + the `inputs_quarantined` orchestrator stat) so the
+gate/attention surface can show the flagged turn.
+
+```json5
+{
+  security: {
+    "injection_mode": "quarantine",  // unset | "warn" | "quarantine"
+  },
+}
+```
+
 ### Prompt Guard
 
 The `PromptGuard` (`internal/security/prompt_guard.go`) provides ongoing injection resistance during multi-turn conversations:

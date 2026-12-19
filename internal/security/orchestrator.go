@@ -18,11 +18,97 @@ import (
 	_ "modernc.org/sqlite" //nolint:revive // blank import for side effects
 )
 
+// InjectionMode selects the enforcement tier for injection findings
+// (G-SEC F7, leaf 09 / finding G): the boundary-marker defense
+// (prompt_guard WrapToolOutput/WrapUserInput) is unchanged; this knob
+// governs what happens to DETECTED findings at the grading point in
+// SanitizeInput.
+type InjectionMode string
+
+const (
+	// InjectionModeUnset ("" zero value) keeps today's shape byte-identical:
+	// the sanitizer's critical-threat path still blocks, and prompt-guard
+	// findings only append warnings. Production configs that never set
+	// security.injection_mode land here — no behavior change.
+	InjectionModeUnset InjectionMode = ""
+	// InjectionModeWarn is the explicit tier-1 policy: findings are REPORTED
+	// as warnings and the content passes through (modulo ordinary
+	// sanitization); the injection tier never blocks or withholds. False
+	// positives can therefore never brick a session (owner-visible risk,
+	// master.md Open Qs).
+	InjectionModeWarn InjectionMode = "warn"
+	// InjectionModeQuarantine is the opt-in tier-2 policy: HIGH-confidence
+	// findings (an injection match whose threat type is critical per
+	// isCriticalThreat — the existing severity vocabulary, no new scoring)
+	// get the raw content REPLACED in the sanitized context by
+	// InjectionQuarantineNotice, plus one injection_quarantined audit record
+	// and a warning so the gate/attention surface can flag the turn.
+	// Medium/low-confidence findings keep the warn path.
+	InjectionModeQuarantine InjectionMode = "quarantine"
+)
+
+// InjectionQuarantineEventType is the audit_log event_type written when the
+// quarantine tier withholds content (leaf 09 exposed contract).
+const InjectionQuarantineEventType = "injection_quarantined"
+
+// InjectionQuarantineNotice replaces quarantined content in the sanitized
+// context. It deliberately carries none of the original text: withheld
+// means withheld.
+const InjectionQuarantineNotice = "[content withheld by security sanitizer: high-confidence prompt injection detected]"
+
+// String returns the config-surface name of the mode.
+func (m InjectionMode) String() string {
+	if m == InjectionModeUnset {
+		return "unset"
+	}
+	return string(m)
+}
+
+// ParseInjectionMode maps a security.injection_mode config string onto the
+// tier. Unknown values fall back to InjectionModeUnset (today's behavior —
+// fail-open toward the documented no-change default, mirroring
+// AgentHandoffMode's empty/invalid fallback precedent).
+func ParseInjectionMode(s string) InjectionMode {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "warn":
+		return InjectionModeWarn
+	case "quarantine":
+		return InjectionModeQuarantine
+	default:
+		return InjectionModeUnset
+	}
+}
+
+// injectionHighConfidence grades detected findings with the EXISTING
+// severity vocabulary: any threat/match whose type is critical per
+// isCriticalThreat is a high-confidence finding (the quarantine tier's
+// threshold); everything else stays on the warn path. No new scoring is
+// invented (leaf 09 goal item 4).
+func injectionHighConfidence(threats []Warning, matches []InjectionMatch) bool {
+	for _, t := range threats {
+		if isCriticalThreat(t.Type) {
+			return true
+		}
+	}
+	for _, m := range matches {
+		if isCriticalThreat(m.Type) {
+			return true
+		}
+	}
+	return false
+}
+
 // OrchestratorConfig holds configuration for the security orchestrator.
 type OrchestratorConfig struct {
 	// Input sanitization settings
 	SanitizeInputs     bool
 	SanitizeStrictness StrictnessLevel
+
+	// InjectionMode is the G-SEC F7 enforcement tier (security.injection_mode,
+	// leaf 09). Zero value = InjectionModeUnset = today's behavior, byte-
+	// identical. NEVER default-on: quarantine false-positives brick sessions
+	// (master.md Open Qs).
+	InjectionMode InjectionMode
 
 	// Output monitoring settings
 	MonitorOutput bool
@@ -51,15 +137,16 @@ type Orchestrator struct {
 	auditDB       *sql.DB // SQLite database for audit logging (nil when disabled)
 
 	// Metrics tracking (atomic for thread safety)
-	inputsProcessed  atomic.Int64
-	inputsSanitized  atomic.Int64
-	inputsBlocked    atomic.Int64
-	outputsScanned   atomic.Int64
-	outputsWithCreds atomic.Int64
-	outputsRedacted  atomic.Int64
-	commandsScanned  atomic.Int64
-	commandsBlocked  atomic.Int64
-	commandsWarned   atomic.Int64
+	inputsProcessed   atomic.Int64
+	inputsSanitized   atomic.Int64
+	inputsBlocked     atomic.Int64
+	inputsQuarantined atomic.Int64
+	outputsScanned    atomic.Int64
+	outputsWithCreds  atomic.Int64
+	outputsRedacted   atomic.Int64
+	commandsScanned   atomic.Int64
+	commandsBlocked   atomic.Int64
+	commandsWarned    atomic.Int64
 
 	// Mutex for complex operations
 	mu sync.RWMutex
@@ -140,12 +227,44 @@ func (o *Orchestrator) SanitizeInput(text string) (sanitized string, ok bool, wa
 	// Run through input sanitizer
 	result := o.sanitizer.Sanitize(text)
 
+	// Prompt-guard detection feeds BOTH the warn reporting path and the
+	// confidence grading below; run it first so the tier decision sees the
+	// combined findings (sanitizer threats + guard matches).
+	// Also run prompt guard detection for additional warnings
+	var guardMatches []InjectionMatch
+	if o.promptGuard != nil {
+		hasInjection, matches := o.promptGuard.DetectInjection(text)
+		if hasInjection && len(matches) > 0 {
+			guardMatches = matches
+			for _, match := range matches {
+				result.ThreatsDetected = append(result.ThreatsDetected, Warning{
+					Type:    match.Type,
+					Message: "Detected injection pattern: " + match.Pattern,
+				})
+			}
+		}
+	}
+
+	// G-SEC F7 (leaf 09): two-tier warn/quarantine enforcement. Confidence
+	// comes from the existing severity vocabulary (isCriticalThreat over the
+	// combined findings) — no new scoring.
+	quarantine := o.config.InjectionMode == InjectionModeQuarantine &&
+		injectionHighConfidence(result.ThreatsDetected, guardMatches)
+
 	// Check for severe threats that should block the input
 	blocked := false
 	for _, threat := range result.ThreatsDetected {
-		// Block on critical injection patterns
+		// Block on critical injection patterns. The legacy critical-threat
+		// block stays for the unset default (byte-identical today); an
+		// EXPLICIT tier supersedes it — warn never blocks/withholds via the
+		// injection tier, quarantine withholds instead of blocking (the
+		// gate pins SanitizeInput(blocked=false) + replaced content under
+		// both explicit modes).
 		if !isCriticalThreat(threat.Type) {
 			continue
+		}
+		if o.config.InjectionMode != InjectionModeUnset {
+			break
 		}
 		blocked = true
 		o.inputsBlocked.Add(1)
@@ -159,6 +278,27 @@ func (o *Orchestrator) SanitizeInput(text string) (sanitized string, ok bool, wa
 			"text_length": len(text),
 		}, "sanitizer")
 		break
+	}
+
+	if quarantine {
+		// High-confidence finding under quarantine mode: REPLACE the raw
+		// content in the context (the sanitized output never carries it),
+		// audit the event, keep the finding REPORTED via warnings so the
+		// gate/attention surface can show the flag. One audit row per call
+		// (the gate pins count==1).
+		o.inputsQuarantined.Add(1)
+		o.logger.Warn("Input quarantined: high-confidence injection finding under quarantine mode",
+			"text_length", len(text),
+			"threats", len(result.ThreatsDetected),
+		)
+		o.logAuditEvent(InjectionQuarantineEventType, "critical", map[string]any{
+			"threats":     result.ThreatsDetected,
+			"text_length": len(text),
+			"mode":        o.config.InjectionMode.String(),
+		}, "injection_tier")
+		result.CleanText = InjectionQuarantineNotice
+		result.WasModified = true
+		return result.CleanText, blocked, result.ThreatsDetected
 	}
 
 	if result.WasModified {
@@ -186,17 +326,9 @@ func (o *Orchestrator) SanitizeInput(text string) (sanitized string, ok bool, wa
 	}
 
 	// Also run prompt guard detection for additional warnings
-	if o.promptGuard != nil {
-		hasInjection, matches := o.promptGuard.DetectInjection(text)
-		if hasInjection && len(matches) > 0 {
-			for _, match := range matches {
-				result.ThreatsDetected = append(result.ThreatsDetected, Warning{
-					Type:    match.Type,
-					Message: "Detected injection pattern: " + match.Pattern,
-				})
-			}
-		}
-	}
+	// (moved ABOVE the tier decision — guardMatches feeds the F7 confidence
+	// grading; the warnings appended into result.ThreatsDetected here are
+	// the same warnings the legacy warn-only path reported.)
 
 	return result.CleanText, blocked, result.ThreatsDetected
 }
@@ -467,6 +599,7 @@ func (o *Orchestrator) Stats() map[string]int64 {
 		"inputs_processed":   o.inputsProcessed.Load(),
 		"inputs_sanitized":   o.inputsSanitized.Load(),
 		"inputs_blocked":     o.inputsBlocked.Load(),
+		"inputs_quarantined": o.inputsQuarantined.Load(),
 		"outputs_scanned":    o.outputsScanned.Load(),
 		"outputs_with_creds": o.outputsWithCreds.Load(),
 		"outputs_redacted":   o.outputsRedacted.Load(),
