@@ -2093,7 +2093,7 @@
     {
       "name": "mission-reopen",
       "dir": "e2e/suites/mission-reopen",
-      "status": "todo"
+      "status": "implemented"
     },
     {
       "name": "mission-wiring",

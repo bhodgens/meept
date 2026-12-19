@@ -3,9 +3,9 @@
 // Shared DB helpers for the mission-reopen T-G3 gate suite. The suite file
 // was split leaf-wise (orchestrator-sanctioned, zero assertion changes):
 // leaf 06 reopen pins -> reopen_gate_test.go (tag e2e); leaf 07
-// verifier/goal.reopen pins -> verifier_gate_test.go (tag
-// e2e && mission_reopen_pending). openRW is used by both halves, so it
-// lives here, compiled whenever the e2e tag is on.
+// verifier/goal.reopen pins -> verifier_gate_test.go (tag e2e; the
+// mission_reopen_pending token lifted when leaf 07 landed). openRW is used
+// by both halves, so it lives here, compiled whenever the e2e tag is on.
 package mission_reopen
 
 import (

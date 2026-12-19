@@ -1,9 +1,10 @@
-//go:build e2e && mission_reopen_pending
+//go:build e2e
 
 // Leaf 07 half of the T-G3 gate suite: the verifier EffectiveModel tier
 // default and the goal.reopen RPC. Split mechanically from
-// mission_reopen_test.go (f6b49338f), assertions unchanged; lifts to bare
-// `e2e` when leaf 07 lands. Do not delete or weaken.
+// mission_reopen_test.go (f6b49338f), assertions unchanged; leaf 07 landed
+// (goal.reopen RPC + EffectiveModelWithTier), so the pending tag is lifted.
+// Do not delete or weaken.
 package mission_reopen
 
 import (
