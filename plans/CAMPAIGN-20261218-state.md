@@ -132,6 +132,12 @@ re-planning.
   board (numeric-issue gate vs source_id/# ids) — v1 boundary,
   documented in intake.md; lazy-resolution invariant for HTTP
   options recorded on the issue.
+- #267 filed (leaf 04): Signal(0) liveness polling passes on macOS
+  ZOMBIES — systemic e2e harness class, ~15 suites on main; fix =
+  cmd.Wait() reaper goroutine + select (leaf 04's proven shape).
+  Leaf 04 also fixed it in durability_gate's waitForExit + flagged
+  4 OTHER silent in-memory fallbacks (NewDualStore, parks.db,
+  turnjournal.db, agent-state persister) left as HI-2 out-of-scope.
 - 'Remaining issues' scope = these three trees + their filed issues. The
   repo's ~80 older open issues are pre-existing backlog, out of scope;
   final report lists disposition without touching them.
