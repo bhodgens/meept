@@ -20,6 +20,12 @@
     // job. Leave false unless debugging the resume path; flipping the
     // default is a product decision.
     "turn_journal_enabled": false,
+    // Durability fallback (HI-2): when the SQLite session store fails to
+    // open at boot, the daemon REFUSES to start (default false) instead of
+    // silently serving on an in-memory store that forgets every session at
+    // exit. Set true only deliberately: the daemon then boots DEGRADED,
+    // logs ERROR, and every status surface reports "persistence":"degraded".
+    "allow_in_memory": false,
     "uploads": {
       "enabled": true,
       "max_size_mb": 20,

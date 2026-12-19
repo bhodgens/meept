@@ -581,6 +581,19 @@ func New(cfg *Config) (daemon *Daemon, err error) {
 			rpcServer.SecretsProxyStatusGetter = components.SecretsProxyStatus
 		}
 
+		// Wire the session-store durability state getter (HI-2, finding B):
+		// "degraded" when boot fell back to the in-memory session store via
+		// daemon.allow_in_memory. The flag is set inside NewComponents and
+		// never mutated afterwards, so the closure is race-free.
+		if rpcServer != nil {
+			rpcServer.PersistenceGetter = func() string {
+				if components.DegradedPersistence {
+					return "degraded"
+				}
+				return "durable"
+			}
+		}
+
 		// Wire dispatcher classification-method stats getter (exposes the
 		// dispatcher's ByMethod dispatch counts via daemon.status for
 		// classifier regression tracking).

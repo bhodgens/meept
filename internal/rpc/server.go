@@ -142,6 +142,13 @@ type Server struct {
 	// meept-bench can preflight suites that require tools.cached_fetch.
 	DeterministicToolsGetter func() bool
 
+	// PersistenceGetter is an optional callback returning the session-store
+	// durability state for the status payload (HI-2, finding B):
+	// "degraded" when the daemon booted on the in-memory fallback after
+	// daemon.allow_in_memory, "durable" otherwise. nil leaves the
+	// "persistence" key out of the status response (unwired surface).
+	PersistenceGetter func() string
+
 	// Connection tracking
 	connMu   sync.Mutex
 	conns    map[net.Conn]struct{}
@@ -748,6 +755,16 @@ func (s *Server) registerBuiltinHandlers() {
 		// getter is configured (meept-bench suite preflight, P2.3).
 		if s.DeterministicToolsGetter != nil {
 			result["deterministic_tools"] = s.DeterministicToolsGetter()
+		}
+
+		// Include the session-store durability state when a getter is
+		// configured (HI-2): "degraded" means the daemon booted on the
+		// in-memory session fallback via daemon.allow_in_memory and
+		// sessions will not survive restart — never a silent state.
+		if s.PersistenceGetter != nil {
+			if p := s.PersistenceGetter(); p != "" {
+				result["persistence"] = p
+			}
 		}
 
 		// Include budget stats if a getter is configured (FIX #0031/#0035).

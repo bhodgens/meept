@@ -202,13 +202,21 @@ type Components struct {
 	// PiiRestoreHook is the shared PII-unmasking restore lane (bughunt C19).
 	// Non-nil only when the feature is enabled; wired onto the agent
 	// registry so registry-built loops mask/restore like the template lane.
-	PiiRestoreHook  *agent.PiiRestoreHook
-	Soul            *agent.SoulProvider
-	ChatHandler     *agent.ChatHandler
-	StatusHandler   *StatusHandler
-	SessionStore    session.Store
-	SessionHandler  *session.Handler
-	EmbeddingWorker *session.EmbeddingWorker
+	PiiRestoreHook *agent.PiiRestoreHook
+	Soul           *agent.SoulProvider
+	ChatHandler    *agent.ChatHandler
+	StatusHandler  *StatusHandler
+	SessionStore   session.Store
+	// DegradedPersistence is true when the durable SQLite session store
+	// failed to open at boot and daemon.allow_in_memory opted in to the
+	// in-memory fallback (HI-2, finding B). When set, every status
+	// surface carries "persistence":"degraded" so clients see the lost
+	// durability instead of a silently memory-backed daemon. Zero value
+	// (healthy boot) surfaces "durable" only on surfaces that wire the
+	// getter; the RPC status omits the key when unwired.
+	DegradedPersistence bool
+	SessionHandler      *session.Handler
+	EmbeddingWorker     *session.EmbeddingWorker
 
 	// ParkStore persists parked turns (quota/throttle-parked chat turns
 	// and goal-loop episodes) across daemon restarts
@@ -3539,9 +3547,27 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 		)
 	}
 	if err != nil {
-		// Fall back to in-memory store if SQLite fails
-		logger.Warn("Failed to create SQLite session store, using in-memory", "error", err)
+		// HI-2 (finding B): the old path logged a Warn and swapped in an
+		// in-memory store, so the daemon served chat that silently forgot
+		// every session at exit. Default (daemon.allow_in_memory=false)
+		// now REFUSES boot with an error naming the failed path; the
+		// explicit opt-in keeps the old fallback but loudly: ERROR log,
+		// DegradedPersistence set, surfaced in every status payload.
+		if !cfg.Daemon.AllowInMemory {
+			logger.Error("Failed to create SQLite session store; refusing to boot on a silent in-memory fallback",
+				"sessions_db", sessionsDB,
+				"error", err,
+				"hint", "fix the store path/permissions, or set daemon.allow_in_memory=true to boot degraded with an explicit in-memory session store",
+			)
+			return nil, fmt.Errorf("session store (SQLite) at %s failed to open: %w — refusing to boot with a non-durable in-memory session store; fix the path or set daemon.allow_in_memory=true", sessionsDB, err)
+		}
+		logger.Error("Failed to create SQLite session store; booting DEGRADED on the in-memory fallback (daemon.allow_in_memory=true; sessions will NOT survive daemon restart)",
+			"sessions_db", sessionsDB, "error", err)
 		c.SessionStore = session.NewMemoryStore(logger)
+		c.DegradedPersistence = true
+		if c.StatusHandler != nil {
+			c.StatusHandler.degradedPersistence = true
+		}
 	} else {
 		if c.DualStore != nil {
 			sessionStore.SetTurnGossipPublisher(c.DualStore)
@@ -11464,6 +11490,17 @@ func (c *Components) initializeTemplates(_ *config.Config, logger *slog.Logger) 
 	}
 }
 
+// persistenceStatus maps the DegradedPersistence flag to the status key
+// value (HI-2): "degraded" when the session store is the in-memory
+// fallback (sessions do not survive restart), "durable" for the normal
+// SQLite-backed store.
+func persistenceStatus(degraded bool) string {
+	if degraded {
+		return "degraded"
+	}
+	return "durable"
+}
+
 // StatusHandler handles status.request messages on the bus.
 type StatusHandler struct {
 	bus           *bus.MessageBus
@@ -11475,6 +11512,12 @@ type StatusHandler struct {
 	// gate (OR'd with the MEEPT_DETERMINISTIC_TOOLS env override) so the
 	// `status` payload can disclose cached-fetch mode to meept-bench.
 	deterministicTools bool
+	// degradedPersistence mirrors Components.DegradedPersistence (HI-2):
+	// the bus status.response payload (what the RPC proxy's "status"
+	// method returns) carries "persistence":"degraded" when the session
+	// store fell back to in-memory after an explicit
+	// daemon.allow_in_memory opt-in.
+	degradedPersistence bool
 }
 
 // StatusHandlerOption is a functional option for configuring StatusHandler.
@@ -11543,6 +11586,10 @@ func (h *StatusHandler) handleStatusRequest(msg *models.BusMessage) {
 		// Deterministic (cached-fetch) tool mode, for meept-bench suite
 		// preflight (phase-2-3 P2.3).
 		"deterministic_tools": h.deterministicTools,
+		// HI-2: durability state. Always explicit so a degraded boot
+		// (in-memory session fallback via daemon.allow_in_memory) can
+		// never be mistaken for a durable one by clients.
+		"persistence": persistenceStatus(h.degradedPersistence),
 	}
 
 	// Include token usage from budget tracker if available
@@ -12687,6 +12734,9 @@ func (h *webHandlerAdapter) Status(ctx context.Context) (map[string]any, error) 
 	status := map[string]any{
 		KeyStatus: StateRunning,
 		"version": "0.3.0-go",
+		// HI-2: durability state on GET /api/v1/status (same key/value
+		// shape as the RPC status payload).
+		"persistence": persistenceStatus(h.statusHandler != nil && h.statusHandler.degradedPersistence),
 	}
 
 	if h.statusHandler != nil {
