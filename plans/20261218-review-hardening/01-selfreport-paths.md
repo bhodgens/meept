@@ -54,11 +54,19 @@
 
 - existing step store, transitions, gate machinery
 
+## Amendment A1 (2026-12-18, owner ruling before dispatch)
+
+Open Question 2 ruled: `agent.completion_strict` default TRUE confirmed
+(owner answered "true"). T1 scope gains a release-note row: docs/features.md
+agent section states the behavior change (tasks with unreviewed,
+evidence-less steps no longer auto-complete; rollback via the false flag).
+Gate false-side regression pins stay as written.
+
 ## Tasks
 
 | Task ID | Objective | Files | Verify command | RED reason | PASS state | Given/When/Then |
 |---------|-----------|-------|----------------|------------|------------|-----------------|
-| T1 | config flag + docs | internal/config/schema.go; docs/reference row | `go test ./internal/config -run TestValidate -count=1` | n/a | green | default true validated |
+| T1 | config flag + docs + release-note row | internal/config/schema.go; docs/reference row; docs/features.md row | `go test ./internal/config -run TestValidate -count=1` | n/a | green | default true validated |
 | T2 | Unreviewed column + migration + stamping | internal/task/step.go (+migrations), internal/agent/tactical.go | `-run TestStrictCompletion_Unreviewed` | was RED | GREEN | strict blocks; non-strict pins old behavior |
 | T3 | StepNeedsInfo + task awaiting_approval | step.go, tactical.go | `-run TestStrictCompletion_NeedsInfo` | was RED | GREEN | table |
 | T4 | evidence-gated completion check | tactical.go | `-run 'TestStrictCompletion|TestTacticalCompletion'` | was RED | GREEN | existing completion pins stay green |
