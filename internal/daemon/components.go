@@ -2027,6 +2027,19 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 
 	// Create tool registry (builtin tools registered after all dependencies are available)
 	c.ToolRegistry = tools.NewRegistry(logger)
+	// HI-3 (leaf 03): arm the registry tool-execution timeout from the
+	// root [tools] section — tools.default_timeout_secs (default 120) as
+	// the registry-wide budget, tools.timeouts as per-name overrides.
+	// Unset block resolves to the same defaults, so the wrapper is on by
+	// default; default_timeout_secs = 0 disables it (legacy delegate).
+	if d := cfg.Tools.DefaultToolTimeout(); d > 0 {
+		c.ToolRegistry.SetDefaultToolTimeout(d)
+	}
+	for name := range cfg.Tools.Timeouts {
+		if d, ok := cfg.Tools.ToolTimeout(name); ok {
+			c.ToolRegistry.SetToolTimeout(name, d)
+		}
+	}
 
 	// Initialize skills system. The hot-reload watcher rides the
 	// NewComponents msgBus parameter directly (leaf 03's skills/change

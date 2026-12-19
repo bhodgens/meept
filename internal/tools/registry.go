@@ -63,6 +63,13 @@ type Registry struct {
 	// past the lock and read it without further synchronization.
 	schemaMode SchemaMode
 	alwaysFull map[string]struct{}
+
+	// HI-3 registry tool-timeout arm (registry_timeout.go): the
+	// daemon-resolved tools.default_timeout_secs budget and the
+	// tools.timeouts per-name overrides. Guarded by mu. Zero default =
+	// wrapper disabled (legacy byte-identical delegate).
+	defaultToolTimeout time.Duration
+	toolTimeouts       map[string]time.Duration
 }
 
 // NewRegistry creates a new empty tool registry.
@@ -360,19 +367,28 @@ func (r *Registry) Execute(ctx context.Context, name string, args map[string]any
 			return res, nil
 		}
 
-		result, execErr := tool.Execute(ctx, args)
+		// HI-3: one shared timeout wrapper (registry_timeout.go). The
+		// gate already ran BEFORE this call — order preserved.
+		result, execErr, timedOut := r.executeBounded(ctx, name, seen, args)
 		res := buildToolResult(r.logger, name, result, execErr)
+		if timedOut {
+			res.ErrCode = ErrCodeToolTimeout
+		}
 		gate.AfterExecute(ctx, seen, args, res, execErr)
 		return res, nil
 	}
 
-	result, err := tool.Execute(ctx, args)
+	result, err, timedOut := r.executeBounded(ctx, name, tool, args)
 	if err != nil {
 		r.logger.Warn("tool execution failed",
 			"name", name,
 			"error", err,
 		)
-		return NewErrorResultErr(err), nil
+		res := NewErrorResultErr(err)
+		if timedOut {
+			res.ErrCode = ErrCodeToolTimeout
+		}
+		return res, nil
 	}
 
 	// If result is already a ToolResult, return it directly to preserve evidence

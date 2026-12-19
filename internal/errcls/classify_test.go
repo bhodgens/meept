@@ -12,6 +12,7 @@ import (
 	"github.com/caimlas/meept/internal/errcls"
 	"github.com/caimlas/meept/internal/llm"
 	"github.com/caimlas/meept/internal/services"
+	"github.com/caimlas/meept/internal/tools"
 )
 
 func init() {
@@ -196,3 +197,31 @@ type timeoutNetError struct{}
 func (timeoutNetError) Error() string   { return "timeout net error" }
 func (timeoutNetError) Timeout() bool   { return true }
 func (timeoutNetError) Temporary() bool { return false }
+
+// TestIsTimeout pins HI-3 (plans/20261218-review-hardening leaf 03): the
+// timeout CLASS — raw deadline, the wrapped tools.ErrToolTimeout the
+// registry substitute returns, the bare sentinel, and net timeout errors
+// all classify; cancellation and unrelated errors do not.
+func TestIsTimeout(t *testing.T) {
+	tests := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"nil", nil, false},
+		{"deadline exceeded", context.DeadlineExceeded, true},
+		{"wrapped deadline", fmt.Errorf("step: %w", context.DeadlineExceeded), true},
+		{"tool timeout sentinel", tools.ErrToolTimeout, true},
+		{"wrapped tool timeout", fmt.Errorf("%w after 2s", tools.ErrToolTimeout), true},
+		{"net timeout", timeoutNetError{}, true},
+		{"cancellation", context.Canceled, false},
+		{"plain error", errors.New("boom"), false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := errcls.IsTimeout(tt.err); got != tt.want {
+				t.Errorf("IsTimeout(%v) = %v, want %v", tt.err, got, tt.want)
+			}
+		})
+	}
+}

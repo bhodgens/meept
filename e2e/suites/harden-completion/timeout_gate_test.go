@@ -1,4 +1,4 @@
-//go:build e2e && harden_completion_pending
+//go:build e2e
 
 // G-INT gate suite (plans/20261218-review-hardening, HI-3 registry tool
 // timeout; matrix rows F2). In-process against the real internal/tools
@@ -21,6 +21,7 @@ package harden_completion
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"testing"
 	"time"
 
@@ -28,6 +29,18 @@ import (
 	"github.com/caimlas/meept/internal/llm"
 	"github.com/caimlas/meept/internal/tools"
 )
+
+// timeoutGateLogger duplicates the completion-gate dev-null logger under a
+// leaf-03-owned name (Addendum A1 point 4: shared helpers between
+// split-landing gate files are duplicated, not hoisted — a hoisted helper
+// would collide when leaf 01 lifts its token and both files build together).
+type timeoutGateDevNull struct{}
+
+func (timeoutGateDevNull) Write(p []byte) (int, error) { return len(p), nil }
+
+func timeoutGateLogger() *slog.Logger {
+	return slog.New(slog.NewTextHandler(timeoutGateDevNull{}, nil))
+}
 
 // hangingTool blocks until its ctx is cancelled, then returns the ctx error
 // — the "tool ignores cooperative budget" shape HI-3's registry wrapper
@@ -85,7 +98,7 @@ type registryTimeoutArm interface {
 
 func armedRegistry(t *testing.T, budget time.Duration) (*tools.Registry, bool) {
 	t.Helper()
-	reg := tools.NewRegistry(gateLogger())
+	reg := tools.NewRegistry(timeoutGateLogger())
 	t.Cleanup(func() { /* Registry has no Close; GC is fine */ })
 	arm, ok := any(reg).(registryTimeoutArm)
 	if !ok {
