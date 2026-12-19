@@ -17,6 +17,7 @@ func TestTask_SetStateChecked(t *testing.T) {
 		{"Valid: Planning to Executing", StatePlanning, StateExecuting, false},
 		{"Valid: Executing to Testing", StateExecuting, StateTesting, false},
 		{"Valid: Testing to Completed", StateTesting, StateCompleted, false},
+		{"Valid: Completed to Executing (C4 reopen)", StateCompleted, StateExecuting, false},
 		{"Invalid: Pending to Completed", StatePending, StateCompleted, true},
 		{"Invalid: Completed to Pending", StateCompleted, StatePending, true},
 		{"Invalid: Terminal to anything", StateCompleted, StatePlanning, true},
@@ -91,6 +92,7 @@ func TestTask_StateTransitions(t *testing.T) {
 		{StateTesting, StatePlanning, false},
 
 		// Terminal
+		{StateCompleted, StateExecuting, true}, // C4 evaluator reopen edge
 		{StateCompleted, StatePlanning, false},
 		{StateFailed, StatePlanning, false},
 		{StateCancelled, StatePlanning, false},

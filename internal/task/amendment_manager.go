@@ -45,8 +45,11 @@ func NewAmendmentManager(msgBus *bus.MessageBus, logger *slog.Logger) *Amendment
 		taskIndex: make(map[string][]string),
 	}
 
-	// Start subscription goroutine
-	mgr.subscribe()
+	// Start subscription goroutine — nil-bus no-op rule (see Registry.Bus):
+	// a registry built without a bus must not panic at construction.
+	if msgBus != nil {
+		mgr.subscribe()
+	}
 
 	return mgr
 }
