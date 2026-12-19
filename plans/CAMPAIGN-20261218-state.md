@@ -342,6 +342,13 @@ re-planning.
   docs + registry guard; carry-overs: tui.md /theme row,
   theme.json5 both-sides prose, dropdown registry note,
   apply-then-persist honesty).
+- Leaf 07 FORMAL reconciled 11:08 (53 calls; all 10 files in
+  e28a087d7 incl theme/user_registry_test.go doc-sanctioned T2
+  pins hitting un-onced mergeRegistry per gate header rule; C6
+  parity + MEEPT_HOME via config.MeeptHome = single resolution
+  point; theme->internal/config import direction verified). No
+  new issues: PaletteNames 3-baseline split recorded intentional
+  (palette_test pin; picker uses registryThemeNames).
 
 ## Environment / hazards
 
