@@ -21,7 +21,8 @@
       "dispatch-trace",
       "session-origin",
       "mission-reopen",
-      "mission-goals"
+      "mission-goals",
+      "goal-cost-rollup"
     ],
     "internal/comm/": [
       "ws-classification",
@@ -344,7 +345,8 @@
       "model-rating",
       "context-engineering",
       "mission-cost",
-      "mission-wiring"
+      "mission-wiring",
+      "goal-cost-rollup"
     ],
     "internal/metrics/collector.go": [
       "model-rating"
@@ -2103,6 +2105,11 @@
     {
       "name": "mission-goals",
       "dir": "e2e/suites/mission-goals",
+      "status": "implemented"
+    },
+    {
+      "name": "goal-cost-rollup",
+      "dir": "e2e/suites/goal-cost-rollup",
       "status": "implemented"
     }
   ],
