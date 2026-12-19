@@ -114,6 +114,12 @@ re-planning.
   stayed unstaged (interleaved sibling schema content). Integration
   leaf must run make docsGenerate once on the merged rh tree and
   sweep all generated churn in one docs commit (or fold into 18).
+- Progress 06:55: rh leaves 13 (5a67d2ae6), 09 (bb297cf97), 16
+  (68ae5fc2c) committed from disk (unit not closed). U1000 catch
+  #4: leaf 16's dead awaitErr helper dropped pre-commit. Leaf 17
+  dispatched (post-16 seam). Still running: 01 (task/agent), 04
+  (daemon/rpc — 8 components.go hunks), 15 (intake — 3 schema
+  hunks). 10/18 impl leaves committed.
 - 'Remaining issues' scope = these three trees + their filed issues. The
   repo's ~80 older open issues are pre-existing backlog, out of scope;
   final report lists disposition without touching them.
