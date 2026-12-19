@@ -229,7 +229,7 @@ func TestMCPHealthRespawns(t *testing.T) {
 	warned := false
 	for _, line := range strings.Split(logs.String(), "\n") {
 		l := strings.ToLower(line)
-		if strings.Contains(l, "level=WARN") &&
+		if strings.Contains(l, "level=warn") &&
 			(strings.Contains(l, "restart") || strings.Contains(l, "respawn") || strings.Contains(l, "give")) {
 			warned = true
 			break
