@@ -192,6 +192,103 @@ type Client struct {
 	// plain func-field write racing request-path reads is a data race
 	// (bughunt 2026-11-07 infra-fixes F-3).
 	llmCallObserver atomic.Pointer[func(appmetrics.LLMCallRecord)]
+
+	// goalResolver is the mission-control-foundation leaf 02 seam: when
+	// set, recordUsageStore derives the GoalID for a task-attributed call
+	// by resolving taskID -> goalID through it (the daemon wires a closure
+	// over the task store; internal/llm never imports internal/task).
+	// Atomic, mirroring llmCallObserver: SetGoalResolver writes while
+	// every completed call's record goroutine reads.
+	goalResolver atomic.Pointer[func(taskID string) string]
+	// goalCache bounds the resolver's store hits: positive resolutions
+	// (goal linked) are cached for the client's lifetime — a task's goal
+	// link is append-only in practice — and negative resolutions
+	// (no goal yet / unknown task) get a short TTL so SetGoalID landing
+	// mid-session still reflects without hammering tasks.db per call.
+	// Guarded by goalCacheMu; the resolver call itself runs OUTSIDE the
+	// lock (no I/O under mutex).
+	goalCacheMu sync.Mutex
+	goalCache   map[string]goalCacheEntry
+}
+
+// goalCacheEntry is one cached taskID -> goalID resolution. Empty GoalID
+// with a future ExpiresAt is a cached miss (re-probed after the TTL);
+// non-empty GoalID never expires (cached positive).
+type goalCacheEntry struct {
+	GoalID    string
+	ExpiresAt time.Time
+}
+
+// goalCacheMaxEntries bounds the taskID->goalID cache; goalCacheNegTTL is
+// how long a "no goal for this task" answer stays cached.
+const (
+	goalCacheMaxEntries = 1024
+	goalCacheNegTTL     = 30 * time.Second
+)
+
+// SetGoalResolver attaches the taskID -> goalID resolver used to stamp
+// GoalID on llm_calls records (mission-control-foundation leaf 02).
+// Nil-safe (nil receiver and nil fn ignored, mirroring SetLLMCallObserver's
+// attach-only contract). The resolver is called from the record goroutine
+// OFF the request path; results are cached per client.
+func (c *Client) SetGoalResolver(fn func(taskID string) string) {
+	if c == nil || fn == nil {
+		return
+	}
+	c.goalResolver.Store(&fn)
+}
+
+// resolveGoalID maps a task id to its goal id via the injected resolver,
+// hitting the bounded cache first. "" for: empty taskID, no resolver set,
+// or a resolver that reports no goal (unknown task / task without a goal
+// link). Never panics on resolver errors — the daemon-side closure owns
+// its error handling and returns "" for anything unresolvable.
+func (c *Client) resolveGoalID(taskID string) string {
+	if c == nil || taskID == "" {
+		return ""
+	}
+	rp := c.goalResolver.Load()
+	if rp == nil {
+		return ""
+	}
+	resolver := *rp
+
+	now := time.Now()
+	c.goalCacheMu.Lock()
+	if entry, ok := c.goalCache[taskID]; ok {
+		if entry.GoalID != "" || now.Before(entry.ExpiresAt) {
+			c.goalCacheMu.Unlock()
+			return entry.GoalID
+		}
+	}
+	c.goalCacheMu.Unlock()
+
+	goalID := resolver(taskID)
+
+	c.goalCacheMu.Lock()
+	if c.goalCache == nil {
+		c.goalCache = make(map[string]goalCacheEntry, 16)
+	}
+	if len(c.goalCache) >= goalCacheMaxEntries {
+		// Bounded: purge expired entries first; if still full (all
+		// positives), drop the cache wholesale — it is a pure
+		// performance cache, correctness never depends on it.
+		for k, e := range c.goalCache {
+			if e.GoalID == "" && !now.Before(e.ExpiresAt) {
+				delete(c.goalCache, k)
+			}
+		}
+		if len(c.goalCache) >= goalCacheMaxEntries {
+			c.goalCache = make(map[string]goalCacheEntry, 16)
+		}
+	}
+	entry := goalCacheEntry{GoalID: goalID}
+	if goalID == "" {
+		entry.ExpiresAt = now.Add(goalCacheNegTTL)
+	}
+	c.goalCache[taskID] = entry
+	c.goalCacheMu.Unlock()
+	return goalID
 }
 
 // llmCallObserverFn loads the attached observer (nil when unset).
@@ -1220,7 +1317,7 @@ func (c *Client) Chat(ctx context.Context, messages []ChatMessage, opts ...ChatO
 			// Bughunt F12: the refused call still consumed tokens — ledger
 			// the provider-reported usage BEFORE surfacing the refusal.
 			if refusal, ok := errors.AsType[*RefusalError](err); ok {
-				c.recordUsageStore(refusalProviderOr(cfg.ProviderID, refusal), refusal.ModelID, chatOpts.agentID, chatOpts.sessionID, refusal.Usage, true, "model refusal", time.Since(start).Milliseconds(), chatOpts, nil)
+				c.recordUsageStore(refusalProviderOr(cfg.ProviderID, refusal), refusal.ModelID, chatOpts.agentID, chatOpts.sessionID, refusal.Usage, true, "model refusal", time.Since(start).Milliseconds(), chatOpts, nil, refusalCostUSD(refusal.Usage, cfg))
 				c.recordRefusalBudget(refusal, cfg, chatOpts)
 				return nil, err
 			}
@@ -1559,7 +1656,7 @@ func (c *Client) ChatWithProgress(ctx context.Context, messages []ChatMessage, p
 			// Bughunt F12: ledger the refused call's provider-reported
 			// usage BEFORE surfacing the refusal.
 			if refusal, ok := errors.AsType[*RefusalError](err); ok {
-				c.recordUsageStore(refusalProviderOr(cfg.ProviderID, refusal), refusal.ModelID, chatOpts.agentID, chatOpts.sessionID, refusal.Usage, true, "model refusal", time.Since(start).Milliseconds(), chatOpts, nil)
+				c.recordUsageStore(refusalProviderOr(cfg.ProviderID, refusal), refusal.ModelID, chatOpts.agentID, chatOpts.sessionID, refusal.Usage, true, "model refusal", time.Since(start).Milliseconds(), chatOpts, nil, refusalCostUSD(refusal.Usage, cfg))
 				c.recordRefusalBudget(refusal, cfg, chatOpts)
 				reportProgress(ProgressStageDone, fmt.Sprintf("Error: %v", err))
 				return nil, err
@@ -2985,7 +3082,18 @@ func ttftMS(chatOpts *chatOptions) int64 {
 // the shared trace. With no trace the span still mints (a record can carry
 // span-only identity); both fields are "" in the pre-leaf posture only when
 // the caller passes neither.
-func (c *Client) recordUsageStore(providerID, modelID, agentID, sessionID string, usage TokenUsage, isErr bool, errMsg string, latencyMs int64, chatOpts *chatOptions, resp *Response) {
+//
+// Leaf 02 (mission-control-foundation, contract C1 wiring): the record also
+// carries cost_usd / task_id / goal_id. Cost precedence: an explicit
+// costUSD argument (refusal sites price via refusalCostUSD; TokenUsage{}
+// error sites keep 0) > resp.CostUSD (every success site stamps it from the
+// effective config's per-million prices right before this call) > 0.
+// Cache-hit responses never reach this function (the chat entry points
+// return cacheHitResponse before any record), matching the pre-leaf posture.
+// TaskID is chatOpts.taskID verbatim ("" when nil chatOpts). GoalID is derived via the
+// SetGoalResolver seam (cached, bounded); nil resolver -> "". The goal
+// resolution runs in the async record goroutine, never on the request path.
+func (c *Client) recordUsageStore(providerID, modelID, agentID, sessionID string, usage TokenUsage, isErr bool, errMsg string, latencyMs int64, chatOpts *chatOptions, resp *Response, costUSD ...float64) {
 	traceID, spanID := traceScopeOf(chatOpts)
 	// TTFT (llm-serving-tiers leaf 04): captured from the request-scoped
 	// first-delta state; -1 on non-streaming calls, cache hits, and
@@ -3004,6 +3112,20 @@ func (c *Client) recordUsageStore(providerID, modelID, agentID, sessionID string
 		return
 	}
 	done := c.trackUsageRecord()
+	// Task attribution is a chatOptions read (request-scoped, safe here).
+	recordedTaskID := ""
+	if chatOpts != nil {
+		recordedTaskID = chatOpts.taskID
+	}
+	// Explicit cost argument wins (refusal sites); otherwise the response's
+	// stamped CostUSD (every success site prices it from the effective
+	// config just before this call); nil resp / no arg = 0.
+	recordedCostUSD := 0.0
+	if len(costUSD) > 0 {
+		recordedCostUSD = costUSD[0]
+	} else if resp != nil && resp.CostUSD > 0 {
+		recordedCostUSD = resp.CostUSD
+	}
 	//nolint:gosec // goroutine outlives request context
 	go func() {
 		defer done()
@@ -3027,6 +3149,12 @@ func (c *Client) recordUsageStore(providerID, modelID, agentID, sessionID string
 			LLMTierDepth:        tierDepth,
 			TraceID:             traceID,
 			SpanID:              spanID,
+			CostUSD:             recordedCostUSD,
+			TaskID:              recordedTaskID,
+			// Goal attribution derives from the task via the injected
+			// resolver (cached); runs HERE in the record goroutine so a
+			// tasks.db hit never touches the request path.
+			GoalID: c.resolveGoalID(recordedTaskID),
 		}
 		if c.usageStore != nil {
 			c.usageStore.RecordLLMCall(record)
@@ -3545,7 +3673,7 @@ func (c *Client) ChatWithDeltaCallback(ctx context.Context, messages []ChatMessa
 		// BEFORE surfacing the refusal. (The duplicated branch below was
 		// collapsed into this one — identical semantics.)
 		if refusal, ok := errors.AsType[*RefusalError](err); ok {
-			c.recordUsageStore(refusalProviderOr(cfg.ProviderID, refusal), refusal.ModelID, chatOpts.agentID, chatOpts.sessionID, refusal.Usage, true, "model refusal", time.Since(start).Milliseconds(), chatOpts, nil)
+			c.recordUsageStore(refusalProviderOr(cfg.ProviderID, refusal), refusal.ModelID, chatOpts.agentID, chatOpts.sessionID, refusal.Usage, true, "model refusal", time.Since(start).Milliseconds(), chatOpts, nil, refusalCostUSD(refusal.Usage, cfg))
 			c.recordRefusalBudget(refusal, cfg, chatOpts)
 			return nil, err
 		}
