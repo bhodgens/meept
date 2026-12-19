@@ -192,10 +192,10 @@ Output: APPROVED or a list of specific gaps.
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 00T-tui-tests | PENDING | 0 | |
-| 00T-flutter-tests | PENDING | 0 | |
-| 01-tui-view-restore | PENDING | 0 | gated on 00T-tui-tests |
-| 02-flutter-route-restore | PENDING | 0 | gated on 00T-flutter-tests |
+| 00T-tui-tests | COMPLETE | 1 | naming deviation (hyphens->camelCase) logged in delta |
+| 00T-flutter-tests | COMPLETE | 1 | seam injection logged in delta |
+| 01-tui-view-restore | COMPLETE | 1 | REVIEWED in-session: gate diff empty, full suite green, grep proof verified; commit after review |
+| 02-flutter-route-restore | COMPLETE | 1 | REVIEWED in-session: 16/16 gate + 60/60 core green, analyzer clean; commit after review |
 
 Status values: PENDING | TESTS_IN_PROGRESS | TESTS_VALIDATED | IN_PROGRESS |
 IMPLEMENTED | REVIEWED | COMPLETE | BLOCKED
