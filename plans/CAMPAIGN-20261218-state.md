@@ -140,6 +140,20 @@ re-planning.
   lint) + 7 triaged nolint sites; stray re-appeared intake hunk
   in config/meept.json5 reverted (leaf 15 owns it, committed).
   Count now 14/18 (13 impl + spike). Running: leaf 01 only.
+- Batch unit ffa67f25 fully reconciled 07:18 (all 4 reports match
+  5a67d2ae6/bb297cf97/1ccc62fc6/845874bdc + 68ae5fc2c). #269 filed
+  = leaf 09's recorded design ruling (explicit warn supersedes
+  legacy critical block; default unchanged). Leaf 13's schema.go
+  gofmt note verified RESOLVED (committed + worktree both clean —
+  was a mid-run transient).
+- PROVENANCE WART (honest record): 568f604d1 (leaf 03) pre-landed
+  TWO sibling schema.go fields via the retry git add: leaf 08's
+  EnforceAllowedUIDs (noted at addc43fbc) AND leaf 01's
+  CompletionStrict field+default (grep misread at the time —
+  "3 matches" WAS the leak; leaf 01 itself now flags it at
+  schema.go:5146). Tree consistent, hooks green; leaf 01's own
+  commit must carry the same NOTE line. No rewrite (siblings
+  building on tree).
 - #266 filed (leaf 15): webhook events never project to the GitHub
   board (numeric-issue gate vs source_id/# ids) — v1 boundary,
   documented in intake.md; lazy-resolution invariant for HTTP
