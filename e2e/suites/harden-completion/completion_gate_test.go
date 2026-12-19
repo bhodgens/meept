@@ -245,3 +245,46 @@ func TestStrictCompletion_CountOnly(t *testing.T) {
 		t.Fatalf("HI-1 D3: count-only CompleteJob auto-completed a task whose terminal steps lack evidence — under completion_strict=true the registry must gate the auto-complete on AllStepsHaveTerminalEvidence() until leaf 02 ships it")
 	}
 }
+
+// TestStrictCompletion_CountOnly_StrictFalse is the D3 rollback mirror
+// (leaf 02 T2): with SetCompletionStrict(false) the SAME fixture — legal
+// executing state, terminal evidence-less step, counter parity — must
+// auto-complete exactly as pre-HI-1. Strict=false restores today's behavior
+// byte-identically (master.md HI-1 ruling), so the gate must not consult
+// evidence at all on that path.
+func TestStrictCompletion_CountOnly_StrictFalse(t *testing.T) {
+	reg, err := task.NewRegistry(t.TempDir()+"/tasks.db", nil, gateLogger())
+	if err != nil {
+		t.Fatalf("harden-completion: new task registry: %v", err)
+	}
+	defer reg.Close()
+	reg.SetCompletionStrict(false)
+	ctx := context.Background()
+
+	created, err := reg.Create(ctx, "hi1-d3-strict-false", "rollback pin: count-only restored")
+	if err != nil {
+		t.Fatalf("harden-completion: create: %v", err)
+	}
+	if err := reg.UpdateState(ctx, created.ID, task.StateExecuting); err != nil {
+		t.Fatalf("harden-completion: to executing: %v", err)
+	}
+	step := task.NewTaskStep(created.ID, "self-reported complete", 0)
+	step.State = task.StepCompleted
+	if err := reg.StepStore().Create(step); err != nil {
+		t.Fatalf("harden-completion: seed step: %v", err)
+	}
+	if err := reg.IncrementJobCount(ctx, created.ID); err != nil {
+		t.Fatalf("harden-completion: increment: %v", err)
+	}
+	if err := reg.CompleteJob(ctx, created.ID); err != nil {
+		t.Fatalf("harden-completion: CompleteJob: %v", err)
+	}
+
+	got, err := reg.Get(ctx, created.ID)
+	if err != nil || got == nil {
+		t.Fatalf("harden-completion: reload: %v", err)
+	}
+	if got.State != task.StateCompleted {
+		t.Fatalf("HI-1 D3 rollback: strict=false state = %s, want completed — SetCompletionStrict(false) must restore the legacy count-only auto-complete byte-identically (same fixture the strict pin blocks)", got.State)
+	}
+}
