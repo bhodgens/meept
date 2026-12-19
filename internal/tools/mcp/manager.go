@@ -69,6 +69,11 @@ type ServerStats struct {
 	LastError     string      `json:"last_error"`                // trimmed; "" if none
 	LastErrorAt   *time.Time  `json:"last_error_at,omitempty"`   // time of last error
 	LastRequestAt *time.Time  `json:"last_request_at,omitempty"` // time of last request
+	// RespawnGivenUp is true when the health monitor exhausted the
+	// bounded respawn budget (C5: 3 restarts per rolling hour) for this
+	// server and stopped trying. Operator-visible; cleared when a fresh
+	// restart is allowed after the window rolls.
+	RespawnGivenUp bool `json:"respawn_given_up,omitempty"`
 }
 
 // ServerStatusEntry pairs a config with its runtime stats for UI consumption.
@@ -98,10 +103,16 @@ type Manager struct {
 	clients      map[string]*Client
 	logger       *slog.Logger
 	stats        map[string]*ServerStats  // in-memory runtime stats, guarded by mu
+	restarts     map[string][]time.Time   // rolling respawn-attempt timestamps per server, guarded by mu (see mcp_respawn.go)
 	configs      map[string]ServerConfig  // snapshot of all configured servers (incl. disabled)
 	localTools   map[string]LocalToolkit  // keyed by toolkit name prefix
 	rateLimiters map[string]*rate.Limiter // per-server rate limiters
 	rateLimitMu  sync.RWMutex
+	// respawnNow is the clock used by the rolling respawn window. Set to
+	// time.Now by NewManager; overridable in white-box tests only (the
+	// gate doc notes the aging leg is unpinnable externally without such
+	// a seam).
+	respawnNow func() time.Time
 }
 
 // NewManager creates a new MCP manager.
@@ -112,9 +123,11 @@ func NewManager(logger *slog.Logger) *Manager {
 	return &Manager{
 		clients:      make(map[string]*Client),
 		stats:        make(map[string]*ServerStats),
+		restarts:     make(map[string][]time.Time),
 		configs:      make(map[string]ServerConfig),
 		localTools:   make(map[string]LocalToolkit),
 		rateLimiters: make(map[string]*rate.Limiter),
+		respawnNow:   time.Now,
 		logger:       logger.With("component", "mcp-manager"),
 	}
 }
@@ -246,9 +259,11 @@ func (m *Manager) AllServerStatuses() []ServerStatusEntry {
 }
 
 // StartHealthMonitor launches a background goroutine that periodically
-// updates state for enabled-but-disconnected servers to "error". Cancels
-// when ctx is done. Safe to call multiple times (each call spawns one
-// goroutine; callers should typically call once at daemon startup).
+// refreshes state for enabled-but-disconnected servers: marks them
+// "error" and attempts a bounded automatic respawn via RestartServer (C5:
+// max 3 restarts per server per rolling hour, then give-up + one warn).
+// Cancels when ctx is done. Safe to call multiple times (each call spawns
+// one goroutine; callers should typically call once at daemon startup).
 func (m *Manager) StartHealthMonitor(ctx context.Context) {
 	go func() {
 		ticker := time.NewTicker(60 * time.Second)
@@ -258,7 +273,7 @@ func (m *Manager) StartHealthMonitor(ctx context.Context) {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				m.checkHealth()
+				m.checkHealth(ctx)
 			}
 		}
 	}()
@@ -266,10 +281,15 @@ func (m *Manager) StartHealthMonitor(ctx context.Context) {
 
 // checkHealth walks the running clients and, for any client that is no
 // longer connected, marks its stats entry as StateError (creating the
-// entry if missing). Pure in-memory mutation under m.mu.
-func (m *Manager) checkHealth() {
+// entry if missing). Pure in-memory mutation under m.mu. Then it collects
+// the newly-erroring server names and, OUTSIDE the lock, attempts a
+// bounded respawn for each via RestartServer — the cap and give-up latch
+// live there (mcp_respawn.go), so the monitor never spawns a parallel
+// restart path and never holds m.mu across process-spawn I/O. Restart
+// failures are logged by StartServer and never panic or stop the loop.
+func (m *Manager) checkHealth(ctx context.Context) {
+	var dead []string
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	for name, client := range m.clients {
 		if client.IsConnected() {
 			continue
@@ -285,6 +305,38 @@ func (m *Manager) checkHealth() {
 			m.stats[name] = st
 		} else {
 			st.State = StateError
+		}
+		// Only servers that are still configured + enabled are respawn
+		// candidates; disabled entries are operator intent.
+		if cfg, known := m.configs[name]; known && cfg.IsEnabled() {
+			dead = append(dead, name)
+		}
+	}
+	// A restart that failed removed its client entry entirely: the dead
+	// server lives on only as a config with an error-state stats record.
+	// Pick those up too — but NOT inactive ones (operator-stopped or
+	// never-started servers are intent, not a crash to heal).
+	for name, cfg := range m.configs {
+		if !cfg.IsEnabled() {
+			continue
+		}
+		if _, hasClient := m.clients[name]; hasClient {
+			continue
+		}
+		if st, ok := m.stats[name]; ok && st != nil && st.State == StateError {
+			dead = append(dead, name)
+		}
+	}
+	m.mu.Unlock()
+
+	for _, name := range dead {
+		if ctx.Err() != nil {
+			return
+		}
+		// Error here is expected in the failing case (StartServer already
+		// logged it); cap/give-up transitions warn inside RestartServer.
+		if err := m.RestartServer(ctx, name); err != nil {
+			m.logger.Debug("mcp health respawn attempt ended", "server", name, "error", err)
 		}
 	}
 }
