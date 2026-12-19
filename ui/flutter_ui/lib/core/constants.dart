@@ -43,7 +43,9 @@ abstract class AppConstants {
   static const String apiKeyPref = 'api_key';
   static const String themePref = 'theme';
 
-  /// UI color-variant preference ('cyberpunk' | 'midnight' | 'solarized').
+  /// UI color-variant preference: any name in the palette registry
+  /// (paletteVariantNames in lib/theme/app_palette.dart — built-ins plus
+  /// user-file variants).
   static const String uiThemePref = 'ui_theme';
   // TTS preferences
   static const String ttsEnabledPref = 'tts_enabled';
