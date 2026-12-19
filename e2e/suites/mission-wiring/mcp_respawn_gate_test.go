@@ -1,4 +1,4 @@
-//go:build e2e && mission_wiring_pending
+//go:build e2e
 
 package mission_wiring
 
