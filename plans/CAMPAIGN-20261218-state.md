@@ -128,6 +128,10 @@ re-planning.
   committed. manifest.json flips (durability+security implemented)
   rode the 15 commit. 12/18 impl leaves committed. Remaining:
   01 running; 02/12 after 01; 17 running; 18 last.
+- #266 filed (leaf 15): webhook events never project to the GitHub
+  board (numeric-issue gate vs source_id/# ids) — v1 boundary,
+  documented in intake.md; lazy-resolution invariant for HTTP
+  options recorded on the issue.
 - 'Remaining issues' scope = these three trees + their filed issues. The
   repo's ~80 older open issues are pre-existing backlog, out of scope;
   final report lists disposition without touching them.
