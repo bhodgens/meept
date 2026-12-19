@@ -236,7 +236,7 @@ Output: APPROVED or specific gaps.
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| T-G1 | PENDING | 0 | |
+| T-G1 | TESTS_VALIDATED | 0 | orchestrator-verified RED (-32601 on both methods, 4 pinned names, manifest registered todo); gate committed; helpers tagged overwatch_apis_pending — leaf 01 lift mechanics pre-briefed |
 | T-G2 | PENDING | 0 | |
 | 01 | PENDING | 0 | |
 | 02 | PENDING | 0 | |
