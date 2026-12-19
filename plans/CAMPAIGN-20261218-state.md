@@ -79,6 +79,16 @@ re-planning.
   into IsRetryable (deadcode gate catch #2 this tree — pattern:
   leaves ship test-only seams; verify wiring before commit). rh
   leaf 04 dispatched (schema-serial advanced past 03).
+- Progress 06:10: rh leaf 08 committed (addc43fbc). Finding-F
+  nuance: audit 'never enforced' claim was stale doc — leaf 06
+  (cbda76c99) already rejects in acceptLoop; the PRODUCTION hole
+  was transport.rpc.allowed_uids never reaching rpc.New in
+  daemon.go (dead knob) — leaf 08 wired it + flag + metric. Doc
+  staleness swept by leaf 18. #263 filed ([tools] boot-time only
+  on reload, leaf 03). #264 filed (rpc cross-build cgo failure,
+  pre-existing, stash-verified). Wave dispatched: rh 09/11/13/15/
+  16 + 04 running = 6 in rh; staging-sweep trap hit once (leaf 08
+  schema field pre-landed in 568f604d1; annotated, no rewrite).
 - 'Remaining issues' scope = these three trees + their filed issues. The
   repo's ~80 older open issues are pre-existing backlog, out of scope;
   final report lists disposition without touching them.
