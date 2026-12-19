@@ -38,7 +38,8 @@ hang.
 ## Verified Anchors
 
 - internal/tools/registry.go:796 — Registry.Execute ctx.Done() select
-- internal/mcp/client.go:306 — stdio read ctx exemption basis
+- internal/tools/mcp/client.go:306 — stdio read ctx exemption basis
+  (anchor corrected by leaf 03: path was stale as internal/mcp/)
 
 ## Interface Contracts (From Parent)
 
