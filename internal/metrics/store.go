@@ -1186,13 +1186,16 @@ func (s *Store) DetectCacheBreak(sessionID string) (bool, error) {
 	return rows[0].TokensCached < rows[1].TokensSent/2, nil
 }
 
-// RecordError inserts an error record for retry tracking.
-func (s *Store) RecordError(_ context.Context, record ErrorRecord) error {
+// RecordError inserts an error record for retry tracking. ctx is honored:
+// a cancelled context fails the INSERT (production callers fire from the
+// llm retry-scheduling path, which carries the turn ctx).
+func (s *Store) RecordError(ctx context.Context, record ErrorRecord) error {
 	ts := record.Timestamp
 	if ts == "" {
 		ts = time.Now().UTC().Format(time.RFC3339)
 	}
-	_, err := s.db.Exec(
+	_, err := s.db.ExecContext(
+		ctx,
 		`INSERT INTO error_records
 			(timestamp, provider, model_id, error_type, error_message,
 			 limit_type, retry_attempts, final_outcome)

@@ -1360,6 +1360,11 @@ func (c *Client) Chat(ctx context.Context, messages []ChatMessage, opts ...ChatO
 				// window — waiting a 30s throttle step here burns the
 				// turn's budget for nothing.
 				if attempt < shortRetries {
+					// Leaf 10 (C5): the blank-completion re-dispatch is
+					// a retried transient failure — record it (its own
+					// error_type; no Classify verdict behind it).
+					recordRetryError(ctx, c.usageStore, c.trackUsageRecord, c.logger,
+						cfg.ProviderID, cfg.ModelID, errorTypeEmptyResponse, err, attempt)
 					continue
 				}
 				// L4: exhaustion of blank completions still burned prompt
@@ -1414,6 +1419,11 @@ func (c *Client) Chat(ctx context.Context, messages []ChatMessage, opts ...ChatO
 					"max_retries", shortRetries,
 				)
 				if attempt < shortRetries {
+					// Leaf 10 (C5): a retry IS scheduled here — one
+					// error_records row per retried transient failure
+					// (not per request, not on success/exhaustion).
+					recordRetryError(ctx, c.usageStore, c.trackUsageRecord, c.logger,
+						cfg.ProviderID, cfg.ModelID, verdict.Reason, err, attempt)
 					wait := shortThrottleSleep(header, plan, time.Now(), attempt-1)
 					c.logger.Debug("Retry backoff", "attempt", attempt, "sleep", wait)
 					select {
@@ -1441,6 +1451,11 @@ func (c *Client) Chat(ctx context.Context, messages []ChatMessage, opts ...ChatO
 					"max_retries", shortRetries,
 				)
 				if attempt < shortRetries {
+					// Leaf 10 (C5): retry scheduled — record the retried
+					// server error once (taxonomy: throttle vs server vs
+					// empty, attempts-so-far, limit_type when known).
+					recordRetryError(ctx, c.usageStore, c.trackUsageRecord, c.logger,
+						cfg.ProviderID, cfg.ModelID, verdict.Reason, err, attempt)
 					wait := shortThrottleSleep(nil, plan, time.Now(), attempt-1)
 					c.logger.Debug("Retry backoff", "attempt", attempt, "sleep", wait)
 					select {
@@ -1718,6 +1733,9 @@ func (c *Client) ChatWithProgress(ctx context.Context, messages []ChatMessage, p
 				)
 				// Immediate re-dispatch, NO plan sleep (see Chat loop).
 				if attempt < shortRetries {
+					// Leaf 10 (C5): retried transient failure — record.
+					recordRetryError(ctx, c.usageStore, c.trackUsageRecord, c.logger,
+						cfg.ProviderID, cfg.ModelID, errorTypeEmptyResponse, err, attempt)
 					continue
 				}
 				// L4: ledger the burned blank completions (see Chat loop).
@@ -1746,6 +1764,10 @@ func (c *Client) ChatWithProgress(ctx context.Context, messages []ChatMessage, p
 					"max_retries", shortRetries,
 				)
 				if attempt < shortRetries {
+					// Leaf 10 (C5): retry scheduled — one error_records
+					// row per retried transient failure.
+					recordRetryError(ctx, c.usageStore, c.trackUsageRecord, c.logger,
+						cfg.ProviderID, cfg.ModelID, verdict.Reason, err, attempt)
 					wait := shortThrottleSleep(header, plan, time.Now(), attempt-1)
 					c.logger.Debug("Retry backoff", "attempt", attempt, "sleep", wait)
 					select {
@@ -1774,6 +1796,10 @@ func (c *Client) ChatWithProgress(ctx context.Context, messages []ChatMessage, p
 					"max_retries", shortRetries,
 				)
 				if attempt < shortRetries {
+					// Leaf 10 (C5): retry scheduled — record the retried
+					// server error once.
+					recordRetryError(ctx, c.usageStore, c.trackUsageRecord, c.logger,
+						cfg.ProviderID, cfg.ModelID, verdict.Reason, err, attempt)
 					wait := shortThrottleSleep(nil, plan, time.Now(), attempt-1)
 					c.logger.Debug("Retry backoff", "attempt", attempt, "sleep", wait)
 					select {
@@ -3752,6 +3778,10 @@ func (c *Client) ChatWithDeltaCallback(ctx context.Context, messages []ChatMessa
 			// a wrapped ClientError instead of the bare sentinel (audit
 			// finding L2, sibling loops are correct).
 			if attempt < shortRetries-1 {
+				// Leaf 10 (C5): retried transient failure — record (the
+				// loop is 0-indexed: attempts made = attempt+1).
+				recordRetryError(ctx, c.usageStore, c.trackUsageRecord, c.logger,
+					cfg.ProviderID, cfg.ModelID, errorTypeEmptyResponse, err, attempt+1)
 				continue
 			}
 			// L4: exhaustion means shortRetries blank completions were
@@ -3797,6 +3827,10 @@ func (c *Client) ChatWithDeltaCallback(ctx context.Context, messages []ChatMessa
 
 			// D4: backoff honoring the server Retry-After (ParseRetryAfter)
 			// over the plan's computed step, capped by the plan (D8).
+			// Leaf 10 (C5): the exhaustion guard above returned; reaching
+			// here means a retry IS scheduled — record it once.
+			recordRetryError(ctx, c.usageStore, c.trackUsageRecord, c.logger,
+				cfg.ProviderID, cfg.ModelID, verdict.Reason, err, attempt+1)
 			backoff := shortThrottleSleep(header, plan, time.Now(), attempt)
 			if rl, ok := errors.AsType[*RateLimitError](err); ok && rl.RetryAfter > 0 && rl.RetryAfter < backoff {
 				// Parity with the legacy loop: a server-suggested shorter
@@ -3820,7 +3854,10 @@ func (c *Client) ChatWithDeltaCallback(ctx context.Context, messages []ChatMessa
 			}
 
 			// D4: bounded backoff via the plan (server-error path carries
-			// no Retry-After schedule).
+			// no Retry-After schedule). Leaf 10 (C5): retry scheduled —
+			// record once (0-indexed loop: attempts made = attempt+1).
+			recordRetryError(ctx, c.usageStore, c.trackUsageRecord, c.logger,
+				cfg.ProviderID, cfg.ModelID, verdict.Reason, err, attempt+1)
 			backoff := shortThrottleSleep(nil, plan, time.Now(), attempt)
 			c.logger.Debug("stream server-error backoff", "attempt", attempt+1, "sleep", backoff)
 
