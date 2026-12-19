@@ -40,8 +40,10 @@ All config uses **JSON5** format. Templates in `config/`, copied on
   CLI, and `make sync-config` — they all honor it.
 - **ACP agents**: `~/.meept/acp_agents.json5` (catalog of external ACP
   agents; `[acp] enabled` defaults false — no subprocesses until opted in)
-- **UI theme** (TUI + GUI): shared tokens in `theme/tokens.json5`; select per
-  client via `rendering.ui_theme` — see `docs/configuration/theming.md`.
+- **UI theme** (TUI + GUI): shared tokens in `theme/tokens.json5` (9
+  built-in variants), user overrides in `~/.meept/theme.json5`; select per
+  client via `rendering.ui_theme` or the TUI `/theme` command — see
+  `docs/configuration/theming.md`.
 - **Client**: `~/.meept/client.json5` (TUI keybindings)
 - **Voice config**: all `[voice]` keys live in `~/.meept/meept.json5`;
   the full table is in `docs/workflows/voice.md` and the as-built wire

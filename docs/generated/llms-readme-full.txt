@@ -15758,33 +15758,52 @@ the repo root is the single source of truth.
 | cyberpunk  | default — orange-on-black, matches the historical GUI palette exactly |
 | midnight   | tokyo-night style blues/greens on deep indigo |
 | solarized  | classic solarized dark tones |
+| nord       | arctic blues/purples on slate |
+| gruvbox    | warm orange/accent on dark grey |
+| dracula    | purple/pink on dark blue-grey |
+| acid       | lime/cyan on near-black green |
+| ember      | hot orange/amber on near-black brown |
+| sociopath  | LIGHT variant — blood red on off-white |
 
 ## Roles
 
-Every variant defines exactly these 18 roles (frozen; enforced by tests):
+Every variant defines exactly these 19 roles (frozen; enforced by tests):
 
 primary, primaryBright, primaryDark, primaryGlow, accent, secondary,
-success, warning, error, info, background, surface, surfaceAlt, border,
-textPrimary, textMuted, terminalGreen, terminalAmber
+success, warning, error, info, background, backgroundTint, surface,
+surfaceAlt, border, textPrimary, textMuted, terminalGreen, terminalAmber
+
+`backgroundTint` is the GUI background matte: the Flutter app draws it over
+`gui-bg.png` at alpha 0x33 (~20%), so the background image reads as a
+theme-matched wash instead of a fixed color.
 
 ## Selecting a theme
 
-### GUI (Flutter)
-
-- Settings panel → "theme" dropdown. The swap applies immediately and is
-  saved to the `ui_theme` key in local storage.
-- The preference also mirrors to client config (`rendering.ui_theme`) when
-  saved through settings.
-- Unknown or stale values fall back to cyberpunk.
+Both surfaces list variants from the registry, never from a hard-coded list:
+Go uses `theme.Registry()` (built-ins merged with the user file), Flutter
+uses `paletteVariantNames` (mirror plus user file). The GUI settings
+dropdown is registry-driven the same way.
 
 ### TUI
 
-- Client config (`~/.meept/client.json5`):
+- Live swap via the `/theme` slash command — no restart needed:
+
+  ```
+  /theme              # opens a picker modal: j/k or up/down move, enter
+                      # selects, esc cancels without touching anything
+  /theme midnight     # applies immediately and persists the choice
+  ```
+
+  `/theme <name>` applies first, then saves `rendering.ui_theme` to
+  `~/.meept/client.json5`. If the save fails, the theme stays applied for
+  the current session and the status line says so. An unknown name errors
+  with the valid variant list and leaves everything untouched.
+- Or set the startup value in client config (`~/.meept/client.json5`):
 
   ```json5
   {
     rendering: {
-      ui_theme: "midnight", // cyberpunk | midnight | solarized
+      ui_theme: "midnight", // any registry name
     }
   }
   ```
@@ -15795,26 +15814,79 @@ textPrimary, textMuted, terminalGreen, terminalAmber
   meept config set rendering.ui_theme midnight
   ```
 
-- Applied at startup (restart to see a change). An invalid name logs a
-  warning and keeps the built-in defaults.
+- Unknown or stale values in the config fall back to cyberpunk with a warn.
 - Note: `rendering.theme` is a different key — it selects the *syntax
   highlighting* theme (chroma), not the UI palette.
 
+### GUI (Flutter)
+
+- Settings panel → "theme" dropdown (lists every registry variant). The
+  swap applies immediately and is saved to the `ui_theme` key in local
+  storage.
+- The preference also mirrors to client config (`rendering.ui_theme`) when
+  saved through settings.
+- Unknown or stale values fall back to cyberpunk.
+- Brightness follows the palette, not the name: a palette whose background
+  luminance exceeds 0.5 (e.g. sociopath, or a light user variant) renders
+  with `Brightness.light` and a light ColorScheme automatically.
+- The background matte (`backgroundTint`, see Roles) tints `gui-bg.png` in
+  every view that uses the background image.
+
+## User theme file
+
+Both clients read `~/.meept/theme.json5` (under `$MEEPT_HOME` when set).
+The file has the same shape as the embedded `theme/tokens.json5`:
+
+```json5
+{
+  // JSON with // line comments is accepted (both sides strip comments
+  // before parsing); trailing commas are tolerated.
+  "mytheme": {
+    "primary": "#FFAA00",
+    // ... all 19 roles, each a #RRGGBB hex
+    "backgroundTint": "#332200"
+  }
+}
+```
+
+Rules (identical on both sides):
+
+- Variant names must match `^[a-z0-9][a-z0-9-]{0,31}$`.
+- A variant must define the full frozen role set (19 roles incl.
+  `backgroundTint`), every value a `#RRGGBB` hex.
+- A name that collides with a built-in variant: the USER FILE WINS
+  (override, with a warning).
+- An invalid or incomplete variant is skipped with a warning; valid
+  siblings survive.
+- An absent, empty, or malformed file is a silent no-op — the app starts
+  with built-ins regardless.
+
 ## How consumers read the tokens
 
-- Go: package `theme` embeds tokens.json5 and exposes `Parse`; both
-  `internal/tui` and `internal/tui/viz` resolve palettes through it.
+- Go: package `theme` embeds tokens.json5 and exposes `Parse`; `theme.Registry()`
+  is the merged built-ins + user-file view used by `internal/tui`, `internal/tui/viz`,
+  and both palette bridges.
 - Flutter: `lib/theme/tokens_data.dart` holds a const copy of the same map;
-  a parity test (`test/theme/`) fails if the copy drifts from tokens.json5.
+  `lib/theme/user_tokens.dart` loads the user file and merges it at the same
+  seam. A parity test (`test/theme/`) fails if the copy drifts from
+  tokens.json5, and a Go guard test
+  (`internal/tui/theme_registry_guard_test.go`) fails if any consumer
+  re-introduces a hard-coded variant list.
 
-## Adding a variant
+## Adding a built-in variant
 
-1. Add the variant with all 18 roles to `theme/tokens.json5`.
-2. Mirror it in `ui/flutter_ui/lib/theme/tokens_data.dart` (keep byte-exact).
-3. Add the name to `theme.FrozenVariants` in `theme/tokens.go`.
-4. Run: `go test ./theme/... && cd ui/flutter_ui && flutter test test/theme/`
-5. The GUI dropdown lists variants from the token data automatically once
-   steps 2–3 land.
+1. Add the variant with all 19 roles to `theme/tokens.json5` (file order =
+   picker/dropdown order).
+2. Mirror it byte-exact in `ui/flutter_ui/lib/theme/tokens_data.dart`.
+3. Run: `go test ./theme/ ./internal/tui/ -run 'TestVariantSet|TestRoleSetComplete|TestContrastWCAG|TestNoHardcodedVariantLists' -count=1`
+   and `cd ui/flutter_ui && flutter test test/theme/`.
+   Nothing else needs editing: the registry, both pickers, and the settings
+   dropdown read the lists from the data.
+
+Adding a personal theme needs no repo change at all — drop it in
+`~/.meept/theme.json5`. The GUI picks it up on next launch; the TUI caches
+the merged registry once per process, so restart the TUI (or the client)
+before `/theme <newname>` will accept it.
 
 ---
 
@@ -40836,6 +40908,7 @@ The platform exposes RPC + HTTP; the TUI is the primary interactive client for t
   - **Parked quick-plan turns** (`5f7b2c210`): `publishTaskTerminalRelay` recovers the originating turn id with the live task→turn registry edge first, then falls back to the persisted `Task.TurnID` when no live edge exists (the parked turn completed long before the approval resume minted the task); with neither, it mints a fresh id (headless/legacy, no turn-scoped awaiter). The handler keeps the task→turn registry edge alive at the parked ack so the later task-end relay can reuse it.
   - **Idempotency per turn id** (`660da856c`, pin b): the task-end relay is idempotent per turn id - `claimTurnTerminalRelay` is mutex-guarded first-claim-wins, so a duplicate `task.completed` delivery, a completed/failed race on one task, or a rejected event arriving after the outcome relay can never publish a SECOND `turn.terminal` under an id whose client already got its answer.
   - **Claim-first-wins contrast**: the handler's own async-ack `parked` terminal (`publishTurnTerminal` direct, not the relay funnel) never claims the relay slot, so the real result relay still flows after the ack - suppressing it would reintroduce the #172 hang.
+- **Theme swap (`/theme`, plan 20261219-theme-variants leaf 03)** (`internal/tui/command_handler_theme.go`, `internal/tui/modals/theme_picker.go`): `/theme` opens a picker modal listing every registry variant (built-ins from `theme/tokens.json5` + user variants from `~/.meept/theme.json5`, via `theme.Registry()`), current one highlighted, `j`/`k`/up/down move, enter selects, esc dismisses without touching anything. `/theme <name>` applies the palette LIVE for the running session (`ApplyTheme` + repaint — no restart) and then persists `rendering.ui_theme` to `~/.meept/client.json5`; semantics are apply-then-persist, so if the config save fails the theme stays applied for the session and the status line says so. An unknown name errors with the valid variant list and leaves config and palettes untouched. Full behavior: `docs/configuration/theming.md`.
 - **RPC client** (`internal/tui/rpc.go`): calls `search.semantic` and other RPC methods on the platform.
 
 ## Configuration

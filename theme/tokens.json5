@@ -1,7 +1,13 @@
 {
   // Unified meept color tokens — single source of truth for TUI + GUI.
-  // Roles are frozen: both consumers must define exactly these keys.
-  // Guarded by theme/tokens_test.go and ui/flutter_ui parity test.
+  // Roles are frozen: both consumers must define exactly these 19 keys.
+  // Variants: 9 (3 required baselines + 6 registry variants, plan
+  // 20261219-theme-variants). Any extra variant key matching
+  // ^[a-z0-9][a-z0-9-]{0,31}$ with the full role set is legal — theme.Parse
+  // is data-driven; adding a theme = editing this file + regenerating the
+  // Dart mirror, no Go changes.
+  // Guarded by theme/tokens_test.go, theme/tokens_gate_test.go and the
+  // ui/flutter_ui parity test.
   "cyberpunk": {
     "primary": "#FF6600",
     "primaryBright": "#FF8800",
@@ -20,7 +26,8 @@
     "textPrimary": "#E0E0E0",
     "textMuted": "#6B7280",
     "terminalGreen": "#33FF33",
-    "terminalAmber": "#FFB000"
+    "terminalAmber": "#FFB000",
+    "backgroundTint": "#33200A"
   },
   "midnight": {
     "primary": "#7DC4FF",
@@ -38,9 +45,12 @@
     "surfaceAlt": "#2F334D",
     "border": "#414868",
     "textPrimary": "#C0CAF5",
-    "textMuted": "#565F89",
+    // textMuted nudged 2026-12-19 for AA contrast (was #565F89) — owner
+    // ruling (d): 2.76:1 -> 4.37:1 vs background, same blue-gray family.
+    "textMuted": "#767FA8",
     "terminalGreen": "#73DACA",
-    "terminalAmber": "#E0AF68"
+    "terminalAmber": "#E0AF68",
+    "backgroundTint": "#292E42"
   },
   "solarized": {
     "primary": "#B58900",
@@ -60,6 +70,141 @@
     "textPrimary": "#93A1A1",
     "textMuted": "#657B83",
     "terminalGreen": "#859900",
-    "terminalAmber": "#B58900"
+    "terminalAmber": "#B58900",
+    "backgroundTint": "#0A4250"
+  },
+  // nord — official Nord palette (nordtheme.com), polar-night foundation.
+  "nord": {
+    "primary": "#88C0D0",
+    "primaryBright": "#8FBCBB",
+    "primaryDark": "#5E81AC",
+    "primaryGlow": "#81A1C1",
+    "accent": "#B48EAD",
+    "secondary": "#A3BE8C",
+    "success": "#A3BE8C",
+    "warning": "#EBCB8B",
+    "error": "#BF616A",
+    "info": "#81A1C1",
+    "background": "#2E3440",
+    "surface": "#3B4252",
+    "surfaceAlt": "#434C5E",
+    "border": "#4C566A",
+    "textPrimary": "#ECEFF4",
+    "textMuted": "#94A4B8",
+    "terminalGreen": "#A3BE8C",
+    "terminalAmber": "#EBCB8B",
+    "backgroundTint": "#3E4F63"
+  },
+  // gruvbox — official gruvbox dark palette (morhetz/gruvbox).
+  "gruvbox": {
+    "primary": "#FE8019",
+    "primaryBright": "#FABD2F",
+    "primaryDark": "#AF600A",
+    "primaryGlow": "#FEAE54",
+    "accent": "#D3869B",
+    "secondary": "#8EC07C",
+    "success": "#B8BB26",
+    "warning": "#FABD2F",
+    "error": "#FB4934",
+    "info": "#83A598",
+    "background": "#282828",
+    "surface": "#3C3836",
+    "surfaceAlt": "#504945",
+    "border": "#665C54",
+    "textPrimary": "#EBDBB2",
+    "textMuted": "#BDAE96",
+    "terminalGreen": "#B8BB26",
+    "terminalAmber": "#FABD2F",
+    "backgroundTint": "#4A3F33"
+  },
+  // dracula — official Dracula palette (draculatheme.com).
+  "dracula": {
+    "primary": "#BD93F9",
+    "primaryBright": "#D6ACFF",
+    "primaryDark": "#9A75D6",
+    "primaryGlow": "#E3CDFF",
+    "accent": "#FF79C6",
+    "secondary": "#8BE9FD",
+    "success": "#50FA7B",
+    "warning": "#F1FA8C",
+    "error": "#FF5555",
+    "info": "#8BE9FD",
+    "background": "#282A36",
+    "surface": "#343746",
+    "surfaceAlt": "#44475A",
+    "border": "#6272A4",
+    "textPrimary": "#F8F8F2",
+    "textMuted": "#A9B5DE",
+    "terminalGreen": "#50FA7B",
+    "terminalAmber": "#FFB86C",
+    "backgroundTint": "#3E405C"
+  },
+  // acid — in-house neon-family scheme (cyberpunk sibling): lime on charcoal.
+  "acid": {
+    "primary": "#B6FF3C",
+    "primaryBright": "#D2FF7A",
+    "primaryDark": "#7ACC1F",
+    "primaryGlow": "#E0FF9E",
+    "accent": "#3CFFD2",
+    "secondary": "#3CFFD2",
+    "success": "#66FF66",
+    "warning": "#F5E663",
+    "error": "#FF4D6D",
+    "info": "#4DD2FF",
+    "background": "#0A0F0A",
+    "surface": "#141B14",
+    "surfaceAlt": "#1E281E",
+    "border": "#2E3D2E",
+    "textPrimary": "#DDF5DD",
+    "textMuted": "#77907A",
+    "terminalGreen": "#66FF66",
+    "terminalAmber": "#F5E663",
+    "backgroundTint": "#14290F"
+  },
+  // ember — in-house neon-family scheme (cyberpunk drifted hotter): warm
+  // red-amber on near-black brown.
+  "ember": {
+    "primary": "#FF5C33",
+    "primaryBright": "#FF8A66",
+    "primaryDark": "#CC3A1F",
+    "primaryGlow": "#FFB199",
+    "accent": "#FFAA33",
+    "secondary": "#FFC300",
+    "success": "#B8E986",
+    "warning": "#FFC300",
+    "error": "#FF2D55",
+    "info": "#58A6FF",
+    "background": "#120D0B",
+    "surface": "#1F1712",
+    "surfaceAlt": "#2B211A",
+    "border": "#43342A",
+    "textPrimary": "#F2E8E1",
+    "textMuted": "#9A8878",
+    "terminalGreen": "#B8E986",
+    "terminalAmber": "#FFC300",
+    "backgroundTint": "#33150A"
+  },
+  // sociopath — LIGHT theme (master ruling (c)): near-white paper, ink text,
+  // saturated accents dark enough for AA on white. textPrimary is DARK.
+  "sociopath": {
+    "primary": "#B42318",
+    "primaryBright": "#D92D20",
+    "primaryDark": "#7A271A",
+    "primaryGlow": "#F97066",
+    "accent": "#93370D",
+    "secondary": "#067647",
+    "success": "#067647",
+    "warning": "#B54708",
+    "error": "#D92D20",
+    "info": "#175CD3",
+    "background": "#FAFAF8",
+    "surface": "#F2F1EE",
+    "surfaceAlt": "#E9E8E4",
+    "border": "#C9C7C0",
+    "textPrimary": "#161616",
+    "textMuted": "#6A6A64",
+    "terminalGreen": "#067647",
+    "terminalAmber": "#B54708",
+    "backgroundTint": "#F3E9DC"
   }
 }

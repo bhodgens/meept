@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
-	"sync"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -32,38 +31,39 @@ type SelfImprovePanel struct {
 	lastAction   string
 }
 
-// si* styles are lazily built so they resolve the runtime palette on first
-// use instead of freezing literals at init time.
-var (
-	siTitleStyle = sync.OnceValue(func() lipgloss.Style {
-		return lipgloss.NewStyle().Bold(true).Foreground(Current().Info) // was #7dc4ff
-	})
-	siFixStyle = sync.OnceValue(func() lipgloss.Style {
-		return lipgloss.NewStyle().Foreground(Current().TextPrimary) // was #c0caf5
-	})
-	siSelStyle = sync.OnceValue(func() lipgloss.Style {
-		return lipgloss.NewStyle().Bold(true).Foreground(Current().Success) // was #9ece6a
-	})
-	siRiskLow = sync.OnceValue(func() lipgloss.Style {
-		return lipgloss.NewStyle().Foreground(Current().Success)
-	})
-	// palette-exempt: #e0af68 (terminal amber family, no exact palette role)
-	siRiskMed = sync.OnceValue(func() lipgloss.Style {
-		return lipgloss.NewStyle().Foreground(lipgloss.Color("#e0af68")) // palette-exempt
-	})
-	siRiskHigh = sync.OnceValue(func() lipgloss.Style {
-		return lipgloss.NewStyle().Foreground(Current().ErrorC) // was #f7768e
-	})
-	siHelpStyle = sync.OnceValue(func() lipgloss.Style {
-		return lipgloss.NewStyle().Foreground(Current().TextMuted) // was #565f89
-	})
-	siErrorStyle = sync.OnceValue(func() lipgloss.Style {
-		return lipgloss.NewStyle().Foreground(Current().ErrorC)
-	})
-	siOkStyle = sync.OnceValue(func() lipgloss.Style {
-		return lipgloss.NewStyle().Foreground(Current().Success)
-	})
-)
+// si* styles are rebuilt per call so they always resolve the CURRENT
+// palette — including after a live theme swap (leaf 06 ApplyTheme). The
+// former sync.OnceValue wrappers baked the first-use palette forever.
+// Call sites (siTitleStyle() etc.) are unchanged.
+func siTitleStyle() lipgloss.Style {
+	return lipgloss.NewStyle().Bold(true).Foreground(Current().Info) // was #7dc4ff
+}
+func siFixStyle() lipgloss.Style {
+	return lipgloss.NewStyle().Foreground(Current().TextPrimary) // was #c0caf5
+}
+func siSelStyle() lipgloss.Style {
+	return lipgloss.NewStyle().Bold(true).Foreground(Current().Success) // was #9ece6a
+}
+func siRiskLow() lipgloss.Style {
+	return lipgloss.NewStyle().Foreground(Current().Success)
+}
+
+// palette-exempt: #e0af68 (terminal amber family, no exact palette role)
+func siRiskMed() lipgloss.Style {
+	return lipgloss.NewStyle().Foreground(lipgloss.Color("#e0af68")) // palette-exempt
+}
+func siRiskHigh() lipgloss.Style {
+	return lipgloss.NewStyle().Foreground(Current().ErrorC) // was #f7768e
+}
+func siHelpStyle() lipgloss.Style {
+	return lipgloss.NewStyle().Foreground(Current().TextMuted) // was #565f89
+}
+func siErrorStyle() lipgloss.Style {
+	return lipgloss.NewStyle().Foreground(Current().ErrorC)
+}
+func siOkStyle() lipgloss.Style {
+	return lipgloss.NewStyle().Foreground(Current().Success)
+}
 
 // NewSelfImprovePanel creates a new approval panel.
 func NewSelfImprovePanel(client *RPCClient) *SelfImprovePanel {

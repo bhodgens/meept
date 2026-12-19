@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	"charm.land/bubbles/v2/table"
@@ -635,12 +634,12 @@ func (m *SessionsModel) Update(msg tea.Msg) tea.Cmd {
 }
 
 // archivedRowStyle dims archived session rows. Applied per-cell since
-// bubbles/table has no per-row style API. Foreground resolves the palette's
-// textMuted role lazily at first use so it tracks the active theme instead
-// of being frozen at init time.
-var archivedRowStyle = sync.OnceValue(func() lipgloss.Style {
+// bubbles/table has no per-row style API. Rebuilt per call so it always
+// tracks the active palette — including after a live theme swap (leaf 06
+// ApplyTheme); the former sync.OnceValue froze the first-use theme forever.
+func archivedRowStyle() lipgloss.Style {
 	return lipgloss.NewStyle().Foreground(paletteColor("textMuted"))
-})
+}
 
 func (m *SessionsModel) updateSessionsTable() {
 	// L14: preserve the selected session id across rebuilds (refresh and

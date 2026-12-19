@@ -15,35 +15,66 @@ abstract class CyberpunkTheme {
   /// Legacy accessor: theme built from the active [AppPalette].
   static ThemeData get darkTheme => build(CyberpunkColors.active);
 
+  /// WCAG relative luminance of a color (0.0 black .. 1.0 white).
+  static double _relativeLuminance(Color color) => color.computeLuminance();
+
+  /// F12: a palette is "light" when its background luminance exceeds 0.5.
+  /// Derivation is from the palette data, never the variant name, so a
+  /// future light user theme (C6/08) needs zero code here.
+  static bool isLightPalette(AppPalette palette) =>
+      _relativeLuminance(palette.background) > 0.5;
+
   /// Build the full app theme from a palette. Ports every field of the
   /// original hand-written darkTheme, mapping colors through frozen roles.
-  static ThemeData build(AppPalette palette) => ThemeData(
-    useMaterial3: false,
-    brightness: Brightness.dark,
-    scaffoldBackgroundColor: palette.background,
-    primaryColor: palette.primary,
-    colorScheme: ColorScheme.dark(
-      primary: palette.primary,
-      secondary: palette.primaryBright,
-      tertiary: palette.primaryGlow,
-      surface: palette.surface,
-      error: palette.error,
-      onPrimary: palette.background,
-      onSecondary: palette.background,
-      onTertiary: palette.background,
-      onSurface: palette.primaryGlow,
-      onError: palette.background,
-    ),
-    fontFamily: CyberpunkTypography.primaryFont,
-    textTheme: _textTheme,
-    appBarTheme: _appBarTheme(palette),
-    cardTheme: _cardTheme(palette),
-    elevatedButtonTheme: _elevatedButtonTheme(palette),
-    outlinedButtonTheme: _outlinedButtonTheme(palette),
-    inputDecorationTheme: _inputDecorationTheme(palette),
-    dividerTheme: _dividerTheme(palette),
-    iconTheme: _iconTheme(palette),
-  );
+  /// Brightness follows the palette (F12): light backgrounds get
+  /// Brightness.light + ColorScheme.light with dark on* roles.
+  static ThemeData build(AppPalette palette) {
+    final light = isLightPalette(palette);
+    // On top of primary/accent fills, text must contrast with the FILL,
+    // not the page: dark variants keep the legacy background-on-primary;
+    // light variants use ink text from the textPrimary family.
+    final onAccent = light ? palette.textPrimary : palette.background;
+    return ThemeData(
+      useMaterial3: false,
+      brightness: light ? Brightness.light : Brightness.dark,
+      scaffoldBackgroundColor: palette.background,
+      primaryColor: palette.primary,
+      colorScheme: light
+          ? ColorScheme.light(
+              primary: palette.primary,
+              secondary: palette.primaryBright,
+              tertiary: palette.primaryGlow,
+              surface: palette.surface,
+              error: palette.error,
+              onPrimary: palette.textPrimary,
+              onSecondary: palette.textPrimary,
+              onTertiary: palette.textPrimary,
+              onSurface: palette.textPrimary,
+              onError: palette.background,
+            )
+          : ColorScheme.dark(
+              primary: palette.primary,
+              secondary: palette.primaryBright,
+              tertiary: palette.primaryGlow,
+              surface: palette.surface,
+              error: palette.error,
+              onPrimary: palette.background,
+              onSecondary: palette.background,
+              onTertiary: palette.background,
+              onSurface: palette.primaryGlow,
+              onError: palette.background,
+            ),
+      fontFamily: CyberpunkTypography.primaryFont,
+      textTheme: _textTheme,
+      appBarTheme: _appBarTheme(palette),
+      cardTheme: _cardTheme(palette),
+      elevatedButtonTheme: _elevatedButtonTheme(palette, onAccent),
+      outlinedButtonTheme: _outlinedButtonTheme(palette),
+      inputDecorationTheme: _inputDecorationTheme(palette),
+      dividerTheme: _dividerTheme(palette),
+      iconTheme: _iconTheme(palette),
+    );
+  }
 
   static TextTheme get _textTheme => const TextTheme(
     displayLarge: CyberpunkTypography.displayLarge,
@@ -73,18 +104,20 @@ abstract class CyberpunkTheme {
     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
   );
 
-  static ElevatedButtonThemeData _elevatedButtonTheme(AppPalette palette) =>
-      ElevatedButtonThemeData(
-        style: ElevatedButton.styleFrom(
-          backgroundColor: palette.primary,
-          foregroundColor: palette.background,
-          elevation: 2,
-          shadowColor: palette.primaryGlow,
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(2)),
-          textStyle: CyberpunkTypography.label,
-        ),
-      );
+  static ElevatedButtonThemeData _elevatedButtonTheme(
+    AppPalette palette,
+    Color onAccent,
+  ) => ElevatedButtonThemeData(
+    style: ElevatedButton.styleFrom(
+      backgroundColor: palette.primary,
+      foregroundColor: onAccent,
+      elevation: 2,
+      shadowColor: palette.primaryGlow,
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(2)),
+      textStyle: CyberpunkTypography.label,
+    ),
+  );
 
   static OutlinedButtonThemeData _outlinedButtonTheme(AppPalette palette) =>
       OutlinedButtonThemeData(

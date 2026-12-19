@@ -16,6 +16,7 @@ import 'services/route_restore.dart';
 import 'theme/app_palette.dart';
 import 'theme/colors.dart';
 import 'theme/palette_provider.dart';
+import 'theme/user_tokens.dart';
 import 'core/constants.dart';
 import 'core/deep_link_listener.dart';
 import 'core/router.dart';
@@ -60,6 +61,12 @@ void main() async {
 
   // Initialize persistent storage before any provider or service reads
   await StorageService.instance.init();
+
+  // Fold ~/.meept/theme.json5 (C6) into the palette registry before any
+  // theme resolution: user variants then flow through initStoredTheme,
+  // AppPalette.forName, and the settings dropdown for free. Silent no-op
+  // when the file is absent; never blocks startup on a bad file.
+  await loadUserTokens(defaultUserThemeDir());
 
   // Resolve the stored ui theme before runApp so the first frame already
   // renders in the saved palette and CyberpunkColors forwards to it.

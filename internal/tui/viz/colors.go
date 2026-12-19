@@ -3,7 +3,6 @@ package viz
 import (
 	"fmt"
 	"image/color"
-	"slices"
 	"strings"
 
 	"charm.land/lipgloss/v2"
@@ -32,19 +31,20 @@ var (
 )
 
 // SetPalette switches visualization colors to a named theme variant by
-// parsing the shared embedded tokens via the theme package. Unknown names
-// return an error listing valid ones and leave the current colors untouched.
+// parsing the shared embedded tokens via the theme package. Validation is
+// registry-driven (20261219-theme-variants C1; live-swap acceptance pinned
+// by the F9 ApplyTheme chain): any complete variant in the parsed registry
+// is selectable. Unknown names return an error listing valid ones and leave
+// the current colors untouched.
 func SetPalette(name string) error {
-	tokens, err := theme.Parse(theme.TokensJSON5)
-	if err != nil {
-		return fmt.Errorf("viz: load theme tokens: %w", err)
-	}
-	frozen := slices.Contains(theme.FrozenVariants, name)
-	if !frozen {
+	// Leaf 07 (C6): validate against the merged registry (built-ins +
+	// ~/.meept/theme.json5 user variants), not the raw embed.
+	tokens := theme.Registry()
+	roles, ok := tokens[name] // Registry validation covered the role set of every entry
+	if !ok {
 		return fmt.Errorf("viz: unknown ui theme %q (valid: %s)",
-			name, strings.Join(theme.FrozenVariants, ", "))
+			name, strings.Join(tokens.Names(), ", "))
 	}
-	roles := tokens[name] // present for every frozen variant; Parse validated
 
 	ColorIdle = lipgloss.Color(roles["textPrimary"])
 	ColorWorking = lipgloss.Color(roles["primary"])

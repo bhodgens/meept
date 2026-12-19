@@ -216,6 +216,23 @@ func TestGoldenPaletteOpen(t *testing.T) {
 	assertGolden(t, "palette_open", captureView(t, app))
 }
 
+func TestGoldenThemePicker(t *testing.T) {
+	// leaf 03 T4: the /theme picker overlay (C3 bare form), driven through
+	// the real CommandResultMsg route so the golden covers the same path
+	// the Enter-on-"/theme" flow takes. Rows come from the parsed registry
+	// (sorted Names), so the fixture pins the shipped variant set.
+	app := retryWithFreshApp(t, "theme picker", func(t *testing.T) *App {
+		hp := newHeadlessApp(t, goldenWidth, goldenHeight)
+		hp.send(CommandResultMsg{Result: &CommandResult{OpenThemePicker: true}})
+		hp.settle(goldenWidth, goldenHeight)
+		return hp.finish(goldenWidth, goldenHeight)
+	})
+	if app.activeModal != ModalThemePicker {
+		t.Fatalf("picker did not open on OpenThemePicker (activeModal=%v)", app.activeModal)
+	}
+	assertGolden(t, "theme_picker", captureView(t, app))
+}
+
 func TestGoldenStatusBar(t *testing.T) {
 	hp := newHeadlessApp(t, goldenWidth, goldenHeight)
 	// renderStatusBar is a pure function of app state; the fixture
