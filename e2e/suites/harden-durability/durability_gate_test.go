@@ -1,4 +1,4 @@
-//go:build e2e && harden_durability_pending
+//go:build e2e
 
 // TestDegradedBoot_* are the G-DUR gate pins for HI-2 (review-hardening
 // finding B: the silent in-memory session-store fallback at
@@ -187,19 +187,32 @@ func (s *scratchSandbox) spawn(t *testing.T) {
 
 // waitForExit polls until the process exits or the deadline passes
 // (returns false).
+//
+// Fix (leaf 04): the previous liveness probe was Signal(0), which on
+// macOS SUCCEEDS for a zombie — a child that has exited but not yet been
+// Wait()ed by this process. A refuse-boot daemon dies within seconds,
+// stayed unreaped (spawn deliberately does not Wait), and looked alive
+// for the whole deadline: a CORRECT refuse-boot could never pass. The
+// goroutine below reaps the child for real and reports its exit status;
+// the assertions on (exited, code) are unchanged.
 func (s *scratchSandbox) waitForExit(deadline time.Duration) (exitCode int, exited bool) {
-	deadlineAt := time.Now().Add(deadline)
-	for time.Now().Before(deadlineAt) {
-		if err := s.cmd.Process.Signal(syscall.Signal(0)); err != nil {
-			state, _ := s.cmd.Process.Wait()
-			if state != nil {
-				return state.ExitCode(), true
-			}
-			return -1, true
-		}
-		time.Sleep(200 * time.Millisecond)
+	type reap struct {
+		state *os.ProcessState
 	}
-	return 0, false
+	done := make(chan reap, 1)
+	go func() {
+		state, _ := s.cmd.Process.Wait()
+		done <- reap{state: state}
+	}()
+	select {
+	case r := <-done:
+		if r.state != nil {
+			return r.state.ExitCode(), true
+		}
+		return -1, true
+	case <-time.After(deadline):
+		return 0, false
+	}
 }
 
 func (s *scratchSandbox) healthy() bool {

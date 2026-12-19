@@ -4,12 +4,13 @@
 // leaves 04) and audit chain retention (finding H — prune via
 // auditlog.Store.Prune with a chain_checkpoint bridge, leaf 05).
 //
-// The gate tests themselves carry `//go:build e2e && harden_durability_pending`
-// and are intentionally excluded from the default e2e sweep until leaves
-// 04/05 land; the impl leaves lift only the `&& harden_durability_pending`
-// token. T1/T2 (degraded boot) are behavior-assertion RED — today's boot
-// silently falls back to the in-memory store and the status payload has no
-// persistence field. T3 (retention) is compile-RED — auditlog.Prune /
-// RetentionPolicy do not exist yet. This doc.go keeps the package loadable
-// for the pre-commit analyzers.
+// The gate tests carry `//go:build e2e`; the `&& harden_durability_pending`
+// token was lifted by the impl leaves (05 for T3/retention, 04 for the
+// T1/T2 degraded-boot pins). T1 (refuse-boot) asserts the daemon exits
+// non-zero when <data_dir>/sessions.db cannot be opened and
+// daemon.allow_in_memory is false (the shipped default); T2
+// (SurfacesStatus) asserts the RPC status payload carries
+// "persistence":"degraded" on the explicit allow_in_memory=true degraded
+// boot. T3 (retention) covers auditlog.Store.Prune. This doc.go keeps the
+// package loadable for the pre-commit analyzers.
 package harden_durability
