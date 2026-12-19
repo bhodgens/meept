@@ -358,11 +358,14 @@ func NewApp(socketPath string, cwd string) *App {
 	openingStatus := loadVoiceOpeningStatus()
 
 	app := &App{
-		styles:          styles,
-		rpc:             rpc,
-		sessionMgr:      sharedclient.NewSessionManager(rpc, clientConfig.Session.DefaultName),
-		eventRPC:        eventRPC,
-		currentView:     ViewChat,
+		styles:     styles,
+		rpc:        rpc,
+		sessionMgr: sharedclient.NewSessionManager(rpc, clientConfig.Session.DefaultName),
+		eventRPC:   eventRPC,
+		// Leaf 01-tui-view-restore: open on the saved view when
+		// ui.restore.tui is enabled (absent key = enabled). This changes
+		// only the VIEW; SetTargetSession still wins for the session.
+		currentView:     restoredStartupView(clientConfig),
 		branchesEnabled: branchesEnabled,
 		openingStatus:   openingStatus,
 		chat: models.NewChatModelWithConfig(rpc, styles.UserMessage, styles.AssistantMessage, styles.SystemMessage, clientConfig.Keybindings.EscapeBehavior, inputConfig, models.ChatConfig{
@@ -1116,7 +1119,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return a, nil
 			}
 			// Navigate to sessions tab
-			a.currentView = ViewSessions
+			a.setView(ViewSessions)
 			a.statusMessage = "sessions tab (create: n, archive: d, delete: shift+d)"
 			a.statusMessageTime = time.Now()
 			clearCmd := tea.Tick(3*time.Second, func(_ time.Time) tea.Msg {
@@ -1200,9 +1203,8 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			// If on non-chat view, switch to chat
 			if a.currentView != ViewChat {
-				a.currentView = ViewChat
+				cmd := a.setView(ViewChat)
 				a.chat.SetFocus(models.FocusInput)
-				cmd := a.initCurrentView()
 				return a, cmd
 			}
 			// Delegate to chat's escape handling
@@ -1373,8 +1375,8 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if a.tasks != nil {
 			a.tasks.OpenTaskDetailByID(msg.TaskID)
 		}
-		a.currentView = ViewTasks
-		return a, nil
+		a.setView(ViewTasks)
+		return a, a.initCurrentView()
 
 	case models.TasksUpdateMsg:
 		// A post-restore awareness fetch (leaf 05-navigation/03 T1) is
@@ -1439,7 +1441,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			})
 			// Switch to chat view if requested
 			if msg.SwitchToChat {
-				a.currentView = ViewChat
+				a.setView(ViewChat)
 			}
 			// TUI/GUI parity: the Flutter GUI prompts for a project binding
 			// when an activated session carries none
@@ -1479,7 +1481,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return StatusMessageClearMsg{}
 			})
 			// Switch to chat view
-			a.currentView = ViewChat
+			a.setView(ViewChat)
 			if sessionCmd != nil {
 				return a, tea.Batch(sessionCmd, clearCmd)
 			}
@@ -1572,7 +1574,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case models.OpenSearchViewMsg:
 		// Switch to the search view. An empty Scope keeps the global
 		// "all" search; the sessions tree opens with Scope "sessions".
-		a.currentView = ViewSearch
+		a.setView(ViewSearch)
 		if a.search != nil {
 			return a, a.search.Open(msg.Scope)
 		}
@@ -1580,7 +1582,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case models.CloseSearchViewMsg:
 		// Return to the sessions view
-		a.currentView = ViewSessions
+		a.setView(ViewSessions)
 		return a, nil
 
 	case models.NavigateToSessionMsg:
@@ -2938,43 +2940,34 @@ func (a *App) handleModalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		keys := a.clientConfig.Keybindings.CommandPalette
 		switch action {
 		case keys.ViewChat:
-			a.currentView = ViewChat
-			cmd := a.initCurrentView()
+			cmd := a.setView(ViewChat)
 			return a, cmd
 		case keys.ViewSessions:
-			a.currentView = ViewSessions
-			cmd := a.initCurrentView()
+			cmd := a.setView(ViewSessions)
 			return a, cmd
 		case keys.ViewTasks:
-			a.currentView = ViewTasks
-			cmd := a.initCurrentView()
+			cmd := a.setView(ViewTasks)
 			return a, cmd
 		case keys.ViewQueue:
-			a.currentView = ViewQueue
-			cmd := a.initCurrentView()
+			cmd := a.setView(ViewQueue)
 			return a, cmd
 		case keys.ViewMemory:
-			a.currentView = ViewMemory
-			cmd := a.initCurrentView()
+			cmd := a.setView(ViewMemory)
 			return a, cmd
 		case keys.ViewPlans:
-			a.currentView = ViewPlans
-			cmd := a.initCurrentView()
+			cmd := a.setView(ViewPlans)
 			return a, cmd
 		case keys.ViewAgents:
-			a.currentView = ViewAgents
-			cmd := a.initCurrentView()
+			cmd := a.setView(ViewAgents)
 			return a, cmd
 		case keys.ViewActivity:
 			if keys.ViewActivity != "" {
-				a.currentView = ViewActivity
-				cmd := a.initCurrentView()
+				cmd := a.setView(ViewActivity)
 				return a, cmd
 			}
 		case keys.ViewKanban:
 			if keys.ViewKanban != "" {
-				a.currentView = ViewKanban
-				cmd := a.initCurrentView()
+				cmd := a.setView(ViewKanban)
 				return a, cmd
 			}
 		case keys.Sidebar:
@@ -2984,7 +2977,7 @@ func (a *App) handleModalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 		case keys.Sessions:
 			// Navigate to sessions tab (Issue 9: replaces deprecated ModalSessionPicker).
-			a.currentView = ViewSessions
+			a.setView(ViewSessions)
 			a.statusMessage = "sessions tab (create: n, archive: d, delete: shift+d)"
 			a.statusMessageTime = time.Now()
 			clearCmd := tea.Tick(3*time.Second, func(_ time.Time) tea.Msg {
@@ -3110,7 +3103,7 @@ func (a *App) handleModalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				// keeps the view mode it was left in, so force the tasks mode:
 				// otherwise this lands on the jobs table and the picked task is
 				// not in the list at all.
-				a.currentView = ViewTasks
+				a.setView(ViewTasks)
 				a.tasks.SetViewMode(models.ViewModeTasks)
 				a.tasks.SetFilter(models.FilterAll)
 				cmd := a.initCurrentView()

@@ -22,6 +22,19 @@ type ClientConfig struct {
 	STT           STTConfig                 `json:"stt"`
 	TTS           TTSConfig                 `json:"tts"`
 	Notifications NotificationsClientConfig `json:"notifications"`
+	UI            UIConfig                  `json:"ui"`
+}
+
+// UIConfig holds UI state persistence settings shared by clients. Each
+// client reads/writes its own key ("tui", "flutter") so multiple clients
+// can persist independent state in one client.json5.
+type UIConfig struct {
+	// Restore gates view restore per client. A missing key means enabled;
+	// only an explicit false disables restore for that client.
+	Restore map[string]bool `json:"restore"`
+	// LastView stores each client's last active view name. Absent keys
+	// mean the client falls back to its default view.
+	LastView map[string]string `json:"last_view"`
 }
 
 // NotificationsClientConfig controls TUI-side notification behavior. This is
