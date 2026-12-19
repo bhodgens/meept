@@ -224,6 +224,16 @@ re-planning.
   0.43s, task/config/tui, build. 17/18 units committed. Formal
   report pending (transcript truncated at Discovered issues —
   reconcile on arrival).
+- Leaf 18 FORMAL reconciled 09:25 (matches 003d04fe8). Two
+  residuals closed: (a) T1 python-era banners were owner-consent
+  blocked IN the child (approvals auto-deny in deleg children) —
+  applied in PARENT on main (3733c4603, hyphen copy style);
+  docs/ grep for src/meept now hits only the 3 banner'd history
+  files. (b) My truncated brief meant census items 3+ ran via the
+  leaf's own doc spec + my direct checks: intake.md webhook row
+  (8 hits) + features.md Overwatch entry (line 1667) VERIFIED;
+  generated churn was regenerated inside 003d04fe8. rh tree:
+  18/18 complete, merged, doc-drift fully swept.
 - Leaf 12 FORMAL reconciled 08:55 (63 calls, matches 72f9fbf71 +
   my pre-commit audit; note: I ran ~85 calls, child ~63 — my
   agent-sweep overlap was redundant load, lesson: last-runner
