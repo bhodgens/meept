@@ -59,6 +59,9 @@ var nonTerminalTaskStates = map[string]bool{
 	"awaiting_approval": true,
 	"executing":         true,
 	"testing":           true,
+	// HI-4 (leaf 12): blocked is non-terminal parked work — exactly the
+	// interrupted work restore awareness must surface.
+	"blocked": true,
 }
 
 // ArmRestoreAwareness marks the next tasks fetch as a post-restore
@@ -828,6 +831,8 @@ func (m *TasksModel) getStateIcon(state string) string {
 		return "● exec"
 	case "testing":
 		return "◑ test"
+	case "blocked":
+		return "⦸ blkd" // HI-4: parked on an external condition
 	case StateCompleted:
 		return "✓ done"
 	case "failed":
@@ -1521,6 +1526,9 @@ func (m *TasksModel) getStateColor(state string) string {
 		return "#3B82F6" // Blue
 	case "testing":
 		return "#8B5CF6" // Purple
+	case "blocked":
+		// HI-4: parked, waiting on an external condition — amber like planning.
+		return paletteHex("warning") // Amber
 	case StateCompleted:
 		return paletteHex("success") // Green
 	case StateFailed:
@@ -1859,6 +1867,7 @@ func (m *TasksModel) renderHelp() string {
 	content += keyStyle.Render("○") + descStyle.Render("pending") + "\n"
 	content += keyStyle.Render("◐") + descStyle.Render("planning") + "\n"
 	content += keyStyle.Render("●") + descStyle.Render("executing") + "\n"
+	content += keyStyle.Render("⦸") + descStyle.Render("blocked") + "\n"
 	content += keyStyle.Render("✓") + descStyle.Render("completed") + "\n"
 	content += keyStyle.Render("✗") + descStyle.Render("failed") + "\n"
 

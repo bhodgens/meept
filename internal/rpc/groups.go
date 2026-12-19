@@ -1048,6 +1048,9 @@ func (h *GroupsHandler) emitAudit(ctx context.Context, action, subject, detail s
 			"caller":  describeCaller(ctx, &assignRequest{}),
 		}),
 	}
+	//nolint:contextcheck // auditlog.Store.Emit has no ctx parameter (it uses
+	// Background for its Append internally); the audit append must not be
+	// cancelled by the RPC caller's ctx. Follow-up: EmitContext in auditlog.
 	if err := h.audit.Emit(rec); err != nil {
 		if h.auditRefusal != nil {
 			h.auditRefusal(action, "audit append failed: "+err.Error())

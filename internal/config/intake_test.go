@@ -150,3 +150,84 @@ func marshalConfigForRoundTrip(t *testing.T, cfg *Config) string {
 	}
 	return string(b)
 }
+
+// TestIntakeSources_RegistryDecode (HI-6, leaf 15): the intake.sources
+// registry decodes through the same JSON5 loader path as the rest of the
+// block, ValidateEnabled accepts the shipped kinds and rejects unknown
+// kinds / missing per-kind params, and legacy blocks (no sources key)
+// round-trip with an empty registry.
+func TestIntakeSources_RegistryDecode(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "meept.json5")
+	content := `{
+  "intake": {
+    "enabled": true,
+    "default_employee": "factory-bot",
+    "watch_repo": "octo/forge",
+    "sources": [
+      { "kind": "github", "repo": "octo/forge", "required_labels": ["factory"] },
+      { "kind": "webhook", "source_id": "wh-main" },
+    ],
+  },
+}`
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+	cfg, err := LoadJSON5Config(path)
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if len(cfg.Intake.Sources) != 2 {
+		t.Fatalf("intake.sources decoded %d entries, want 2", len(cfg.Intake.Sources))
+	}
+	if cfg.Intake.Sources[0].Kind != "github" || cfg.Intake.Sources[0].Repo != "octo/forge" ||
+		len(cfg.Intake.Sources[0].RequiredLabels) != 1 || cfg.Intake.Sources[0].RequiredLabels[0] != "factory" {
+		t.Errorf("github entry decoded wrong: %+v", cfg.Intake.Sources[0])
+	}
+	if cfg.Intake.Sources[1].Kind != "webhook" || cfg.Intake.Sources[1].SourceID != "wh-main" {
+		t.Errorf("webhook entry decoded wrong: %+v", cfg.Intake.Sources[1])
+	}
+	if err := cfg.Intake.ValidateEnabled(); err != nil {
+		t.Errorf("ValidateEnabled(github+webhook): %v, want accepted", err)
+	}
+
+	// Per-kind rejection matrix.
+	cases := []struct {
+		name    string
+		sources []IntakeSource
+	}{
+		{"unknown kind", []IntakeSource{{Kind: "jira"}}},
+		{"webhook without source_id", []IntakeSource{{Kind: "webhook"}}},
+		{"github without repo", []IntakeSource{{Kind: "github"}}},
+		{"github repo not owner/repo", []IntakeSource{{Kind: "github", Repo: "nosep"}}},
+		{"empty kind", []IntakeSource{{Kind: ""}}},
+	}
+	for _, tc := range cases {
+		bad := cfg.Intake
+		bad.Sources = tc.sources
+		if err := bad.ValidateEnabled(); err == nil {
+			t.Errorf("ValidateEnabled(%s): accepted, want rejection", tc.name)
+		}
+	}
+
+	// Legacy block without sources: empty registry stays valid (the
+	// single watch_repo poller shape is byte-identical wiring).
+	legacy := IntakeConfig{Enabled: true, DefaultEmployee: "factory-bot", WatchRepo: "octo/forge"}
+	if err := legacy.ValidateEnabled(); err != nil {
+		t.Errorf("ValidateEnabled(legacy, no sources): %v, want accepted", err)
+	}
+	if len(legacy.Sources) != 0 {
+		t.Errorf("legacy Sources = %d, want 0", len(legacy.Sources))
+	}
+
+	// Round-trip through the writer path keeps the registry (JSON-only
+	// schema, like the rest of the intake block).
+	round := marshalConfigForRoundTrip(t, cfg)
+	var back Config
+	if err := json.Unmarshal([]byte(round), &back); err != nil {
+		t.Fatalf("round-trip unmarshal: %v", err)
+	}
+	if len(back.Intake.Sources) != 2 || back.Intake.Sources[1].SourceID != "wh-main" {
+		t.Errorf("round-trip lost intake.sources: %+v", back.Intake.Sources)
+	}
+}

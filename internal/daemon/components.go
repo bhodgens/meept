@@ -202,13 +202,21 @@ type Components struct {
 	// PiiRestoreHook is the shared PII-unmasking restore lane (bughunt C19).
 	// Non-nil only when the feature is enabled; wired onto the agent
 	// registry so registry-built loops mask/restore like the template lane.
-	PiiRestoreHook  *agent.PiiRestoreHook
-	Soul            *agent.SoulProvider
-	ChatHandler     *agent.ChatHandler
-	StatusHandler   *StatusHandler
-	SessionStore    session.Store
-	SessionHandler  *session.Handler
-	EmbeddingWorker *session.EmbeddingWorker
+	PiiRestoreHook *agent.PiiRestoreHook
+	Soul           *agent.SoulProvider
+	ChatHandler    *agent.ChatHandler
+	StatusHandler  *StatusHandler
+	SessionStore   session.Store
+	// DegradedPersistence is true when the durable SQLite session store
+	// failed to open at boot and daemon.allow_in_memory opted in to the
+	// in-memory fallback (HI-2, finding B). When set, every status
+	// surface carries "persistence":"degraded" so clients see the lost
+	// durability instead of a silently memory-backed daemon. Zero value
+	// (healthy boot) surfaces "durable" only on surfaces that wire the
+	// getter; the RPC status omits the key when unwired.
+	DegradedPersistence bool
+	SessionHandler      *session.Handler
+	EmbeddingWorker     *session.EmbeddingWorker
 
 	// ParkStore persists parked turns (quota/throttle-parked chat turns
 	// and goal-loop episodes) across daemon restarts
@@ -1554,6 +1562,17 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 			// skipping on llm.quota_retry.
 			quotaCfg := llm.ConfigFromSchema(&cfg.LLM.QuotaRetry)
 			c.LLMResolver.SetQuotaConfig(&quotaCfg)
+			// Unrated-model policy (review-hardening leaf 11, finding K):
+			// llm.unrated_policy = warn (default) | floor | exclude. An
+			// empty/unknown value parses to warn — the pre-leaf outcome —
+			// with a startup warn naming the typo (fail-open, never a
+			// boot-fail).
+			unratedPolicy, unratedOK := llm.ParseUnratedPolicy(cfg.LLM.UnratedPolicy)
+			if !unratedOK {
+				logger.Warn("llm.unrated_policy value not recognized; falling back to \"warn\"",
+					"value", cfg.LLM.UnratedPolicy)
+			}
+			c.LLMResolver.SetUnratedPolicy(unratedPolicy)
 			logger.Debug("LLM resolver initialized")
 
 			// Decision-model irreversibility gate (decision-model tree leaf
@@ -1785,6 +1804,18 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 				discovery.SetEndpoint(llm.ProviderIDLMStudio, lmsDef.BaseURL, "")
 				discovery.RegisterFetcher(llm.ProviderIDLMStudio, llm.NewLMStudioFetcher(discovery.Client(), logger))
 			}
+			// vllm + llama-server first-class discovery (review-hardening
+			// leaf 10, finding J): same canonical-provider registration
+			// shape as lmstudio — static default endpoints, tolerant
+			// fetchers (unreachable server -> empty map, no merge).
+			if vllmDef, ok := llm.GetProviderByID(llm.ProviderIDVLLM); ok {
+				discovery.SetEndpoint(llm.ProviderIDVLLM, vllmDef.BaseURL, "")
+				discovery.RegisterFetcher(llm.ProviderIDVLLM, llm.NewVLLMFetcher(discovery.Client(), logger))
+			}
+			if lsDef, ok := llm.GetProviderByID(llm.ProviderIDLlamaServer); ok {
+				discovery.SetEndpoint(llm.ProviderIDLlamaServer, lsDef.BaseURL, "")
+				discovery.RegisterFetcher(llm.ProviderIDLlamaServer, llm.NewLlamaServerFetcher(discovery.Client(), logger))
+			}
 			// llama.cpp local-models: the /props fetch uses the base URL
 			// the RuntimeManager resolved for the shared endpoint (spec:
 			// endpoint resolution, not provider config). The accessor is
@@ -2015,6 +2046,19 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 
 	// Create tool registry (builtin tools registered after all dependencies are available)
 	c.ToolRegistry = tools.NewRegistry(logger)
+	// HI-3 (leaf 03): arm the registry tool-execution timeout from the
+	// root [tools] section — tools.default_timeout_secs (default 120) as
+	// the registry-wide budget, tools.timeouts as per-name overrides.
+	// Unset block resolves to the same defaults, so the wrapper is on by
+	// default; default_timeout_secs = 0 disables it (legacy delegate).
+	if d := cfg.Tools.DefaultToolTimeout(); d > 0 {
+		c.ToolRegistry.SetDefaultToolTimeout(d)
+	}
+	for name := range cfg.Tools.Timeouts {
+		if d, ok := cfg.Tools.ToolTimeout(name); ok {
+			c.ToolRegistry.SetToolTimeout(name, d)
+		}
+	}
 
 	// Initialize skills system. The hot-reload watcher rides the
 	// NewComponents msgBus parameter directly (leaf 03's skills/change
@@ -3503,9 +3547,27 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 		)
 	}
 	if err != nil {
-		// Fall back to in-memory store if SQLite fails
-		logger.Warn("Failed to create SQLite session store, using in-memory", "error", err)
+		// HI-2 (finding B): the old path logged a Warn and swapped in an
+		// in-memory store, so the daemon served chat that silently forgot
+		// every session at exit. Default (daemon.allow_in_memory=false)
+		// now REFUSES boot with an error naming the failed path; the
+		// explicit opt-in keeps the old fallback but loudly: ERROR log,
+		// DegradedPersistence set, surfaced in every status payload.
+		if !cfg.Daemon.AllowInMemory {
+			logger.Error("Failed to create SQLite session store; refusing to boot on a silent in-memory fallback",
+				"sessions_db", sessionsDB,
+				"error", err,
+				"hint", "fix the store path/permissions, or set daemon.allow_in_memory=true to boot degraded with an explicit in-memory session store",
+			)
+			return nil, fmt.Errorf("session store (SQLite) at %s failed to open: %w — refusing to boot with a non-durable in-memory session store; fix the path or set daemon.allow_in_memory=true", sessionsDB, err)
+		}
+		logger.Error("Failed to create SQLite session store; booting DEGRADED on the in-memory fallback (daemon.allow_in_memory=true; sessions will NOT survive daemon restart)",
+			"sessions_db", sessionsDB, "error", err)
 		c.SessionStore = session.NewMemoryStore(logger)
+		c.DegradedPersistence = true
+		if c.StatusHandler != nil {
+			c.StatusHandler.degradedPersistence = true
+		}
 	} else {
 		if c.DualStore != nil {
 			sessionStore.SetTurnGossipPublisher(c.DualStore)
@@ -3914,6 +3976,11 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 		logger.Warn("Failed to create job queue", "error", err)
 	} else {
 		c.Queue = jobQueue
+		// HI-5 (leaf 13): arm the hard claim partition from
+		// queue.hard_claims (default false = today's soft preference).
+		// Set before any worker polls, so no claim ever sees a
+		// half-initialized mode.
+		jobQueue.Store().SetHardClaims(cfg.Queue.HardClaims)
 		c.QueueHandler = queue.NewHandler(jobQueue, msgBus, logger)
 	}
 
@@ -4109,6 +4176,11 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 		c.StepStore = taskRegistry.StepStore()
 		c.TaskHandler = task.NewHandler(taskRegistry, msgBus, logger)
 		c.AmendmentMgr = taskRegistry.AmendmentManager()
+		// HI-1 D3 (plan 20261218-review-hardening): mirror the operator's
+		// agent.completion_strict onto the registry's CompleteJob gate.
+		// Both ship default-true; an explicit false restores the legacy
+		// count-only auto-complete (rollback flag).
+		taskRegistry.SetCompletionStrict(cfg.Agent.CompletionStrict)
 
 		// Mission-control-foundation leaf 02 (C1): the llm_calls GoalID
 		// resolver. The client stamps task_id/cost_usd at every
@@ -5289,6 +5361,10 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 				MaxHandoffSteps:     cfg.Orchestrator.MaxHandoffSteps,
 				HandoffUseAmendment: cfg.Orchestrator.HandoffUseAmendment,
 				AmendmentManager:    c.AmendmentMgr,
+				// HI-1 (plan 20261218-review-hardening): operator mirror of
+				// agent.completion_strict (default true) onto the D1/D2
+				// strict completion semantics in OnJobCompleted.
+				CompletionStrict: &cfg.Agent.CompletionStrict,
 			})
 			// Interactive stamp origin lookup (tree 04 leaf 02, D11).
 			tacticalScheduler.SetSessionStore(c.SessionStore)
@@ -9066,12 +9142,15 @@ func createSecurityOrchestrator(cfg *config.Config, logger *slog.Logger) *intsec
 	orchCfg := intsecurity.OrchestratorConfig{
 		SanitizeInputs:     cfg.Security.SanitizeInputs,
 		SanitizeStrictness: intsecurity.ParseStrictnessLevel(cfg.Security.SanitizeStrictness),
-		MonitorOutput:      cfg.Security.MonitorOutput,
-		RedactOutput:       cfg.Security.RedactOutput,
-		ScanShellCommands:  cfg.Security.ScanShellCommands,
-		TirithBinary:       cfg.Security.TirithBinary,
-		EnableAuditLog:     cfg.Security.EnableAuditLog,
-		AuditDBPath:        cfg.Security.AuditDBPath,
+		// G-SEC F7 (leaf 09): security.injection_mode tier. Empty/unset ->
+		// InjectionModeUnset -> today's behavior byte-identical.
+		InjectionMode:     intsecurity.ParseInjectionMode(cfg.Security.InjectionMode),
+		MonitorOutput:     cfg.Security.MonitorOutput,
+		RedactOutput:      cfg.Security.RedactOutput,
+		ScanShellCommands: cfg.Security.ScanShellCommands,
+		TirithBinary:      cfg.Security.TirithBinary,
+		EnableAuditLog:    cfg.Security.EnableAuditLog,
+		AuditDBPath:       cfg.Security.AuditDBPath,
 	}
 
 	orch := intsecurity.NewOrchestrator(orchCfg, logger)
@@ -11420,6 +11499,17 @@ func (c *Components) initializeTemplates(_ *config.Config, logger *slog.Logger) 
 	}
 }
 
+// persistenceStatus maps the DegradedPersistence flag to the status key
+// value (HI-2): "degraded" when the session store is the in-memory
+// fallback (sessions do not survive restart), "durable" for the normal
+// SQLite-backed store.
+func persistenceStatus(degraded bool) string {
+	if degraded {
+		return "degraded"
+	}
+	return "durable"
+}
+
 // StatusHandler handles status.request messages on the bus.
 type StatusHandler struct {
 	bus           *bus.MessageBus
@@ -11431,6 +11521,12 @@ type StatusHandler struct {
 	// gate (OR'd with the MEEPT_DETERMINISTIC_TOOLS env override) so the
 	// `status` payload can disclose cached-fetch mode to meept-bench.
 	deterministicTools bool
+	// degradedPersistence mirrors Components.DegradedPersistence (HI-2):
+	// the bus status.response payload (what the RPC proxy's "status"
+	// method returns) carries "persistence":"degraded" when the session
+	// store fell back to in-memory after an explicit
+	// daemon.allow_in_memory opt-in.
+	degradedPersistence bool
 }
 
 // StatusHandlerOption is a functional option for configuring StatusHandler.
@@ -11499,6 +11595,10 @@ func (h *StatusHandler) handleStatusRequest(msg *models.BusMessage) {
 		// Deterministic (cached-fetch) tool mode, for meept-bench suite
 		// preflight (phase-2-3 P2.3).
 		"deterministic_tools": h.deterministicTools,
+		// HI-2: durability state. Always explicit so a degraded boot
+		// (in-memory session fallback via daemon.allow_in_memory) can
+		// never be mistaken for a durable one by clients.
+		"persistence": persistenceStatus(h.degradedPersistence),
 	}
 
 	// Include token usage from budget tracker if available
@@ -12643,6 +12743,9 @@ func (h *webHandlerAdapter) Status(ctx context.Context) (map[string]any, error) 
 	status := map[string]any{
 		KeyStatus: StateRunning,
 		"version": "0.3.0-go",
+		// HI-2: durability state on GET /api/v1/status (same key/value
+		// shape as the RPC status payload).
+		"persistence": persistenceStatus(h.statusHandler != nil && h.statusHandler.degradedPersistence),
 	}
 
 	if h.statusHandler != nil {

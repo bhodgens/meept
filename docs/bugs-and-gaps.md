@@ -1,6 +1,18 @@
 # Meept — Bugs & Gaps Audit
 
 **Date**: 2026-04-16
+**Currency re-check**: 2026-12-19 (harden leaf 18 doc-drift sweep) — spot-
+verified against current source: CRITICAL #1 (fail-open `checkPath` on DB
+error) is fixed — the query error now returns a fail-closed deny
+(`internal/security/engine.go:1079-1087` block rules, `:1134-1142` allow
+rules, `RuleSourceFailClosed`; unknown
+actions likewise fail closed at :951-960, bughunt A3-8); CRITICAL #2 rollback
+path-loss is fixed via recorded `OriginalPath` (`internal/selfimprove/
+applier.go:324-333`); the `loadState` stub now applies the deserialized state
+(`internal/selfimprove/controller.go:848-858`); `AnthropicClient.metricsStore`
+is read at multiple call sites (no longer dead wiring). Treat the entries
+below as dated history; the remediation table above remains the status record.
+
 **Scope**: `cmd/`, `internal/` (excluding `archive/` legacy Python and third-party vendored code)
 **Nature**: Diagnostic. Each entry cites `file:line` and is verified against current source. This document describes what exists today; remediation is out of scope.
 

@@ -430,6 +430,127 @@ func FetchLocalModelsContexts(ctx context.Context, client *http.Client, logger *
 	return out
 }
 
+// ---------------------------------------------------------------------------
+// vLLM + llama-server built-in fetchers (review-hardening leaf 10, finding J)
+// ---------------------------------------------------------------------------
+
+// openAICompatModelsResponse models the OpenAI-compat /v1/models list. The
+// max_model_len field is provider-optional: vLLM serves it per entry; plain
+// llama.cpp server lists ids only. An absent field parses to zero, which the
+// tolerant merge treats as "discovered, context unknown" (key present with
+// 0), same as leaf 03's LM Studio rule.
+type openAICompatModelsResponse struct {
+	Data []struct {
+		ID          string `json:"id"`
+		MaxModelLen int    `json:"max_model_len"`
+	} `json:"data"`
+}
+
+// FetchVLLMContexts lists vLLM models via /v1/models and reads each
+// entry's max_model_len (vLLM exposes it on the OpenAI-compat list).
+// All failure modes degrade tolerantly (empty/partial + warning), never
+// an error — mirroring FetchLMStudioContexts so discovery can never
+// break the daemon's sync loop. Keys are "vllm/<id>".
+func FetchVLLMContexts(ctx context.Context, client *http.Client, logger *slog.Logger, baseURL, apiKey string) (map[string]int, error) {
+	if logger == nil {
+		logger = slog.Default()
+	}
+	out := make(map[string]int)
+	if baseURL == "" {
+		return out, nil
+	}
+	listURL := strings.TrimSuffix(baseURL, "/") + "/models"
+	if !strings.HasSuffix(strings.TrimRight(baseURL, "/"), "/v1") {
+		listURL = strings.TrimSuffix(baseURL, "/") + "/v1/models"
+	}
+	list, err := getJSONTolerant[openAICompatModelsResponse](ctx, client, logger, listURL, apiKey)
+	if err != nil {
+		logger.Warn("context discovery: vllm /v1/models fetch failed",
+			"base_url", baseURL, "error", err)
+		return out, nil
+	}
+	for _, m := range list.Data {
+		id := sanitizeLMStudioModelID(m.ID)
+		if id == "" {
+			logger.Warn("context discovery: skipping hostile vllm model id", "id", m.ID)
+			continue
+		}
+		// Presence with 0 = discovered, context unknown (D13 precedence).
+		out[ProviderIDVLLM+"/"+id] = m.MaxModelLen
+	}
+	return out, nil
+}
+
+// NewVLLMFetcher returns a ContextDiscovery Fetcher for the vllm
+// canonical provider (daemon wiring: RegisterFetcher(ProviderIDVLLM, ...)
+// alongside the lmstudio registration).
+func NewVLLMFetcher(client *http.Client, logger *slog.Logger) Fetcher {
+	return func(ctx context.Context, baseURL, apiKey string) (map[string]int, error) {
+		return FetchVLLMContexts(ctx, client, logger, baseURL, apiKey)
+	}
+}
+
+// FetchLlamaServerContexts discovers models for a named llama-server
+// endpoint: /v1/models lists the served ids, and the llama.cpp /props
+// default_generation_settings.n_ctx supplies ONE server-wide n_ctx (the
+// same shape FetchLocalModelsContexts documents for the runtime-lifecycle
+// "local-models" endpoint — a llama-server serves one n_ctx while several
+// GGUFs share it). /props failure degrades to context 0 per id. Keys are
+// "llama-server/<id>".
+func FetchLlamaServerContexts(ctx context.Context, client *http.Client, logger *slog.Logger, baseURL, apiKey string) (map[string]int, error) {
+	if logger == nil {
+		logger = slog.Default()
+	}
+	out := make(map[string]int)
+	if baseURL == "" {
+		return out, nil
+	}
+	// baseURL may carry the /v1 version suffix (the canonical entry's
+	// default); /props lives at the server ROOT, so strip it the same way
+	// the teardown adapter does before its slot route.
+	trimmed := strings.TrimRight(baseURL, "/")
+	root := strings.TrimSuffix(trimmed, "/v1")
+
+	listURL := trimmed + "/models"
+	if !strings.HasSuffix(trimmed, "/v1") {
+		listURL = trimmed + "/v1/models"
+	}
+	list, err := getJSONTolerant[openAICompatModelsResponse](ctx, client, logger, listURL, apiKey)
+	if err != nil {
+		logger.Warn("context discovery: llama-server /v1/models fetch failed",
+			"base_url", baseURL, "error", err)
+		return out, nil
+	}
+
+	// One /props fetch for the whole server; tolerated to 0.
+	nCtx := 0
+	if props, err := getJSON[localModelsPropsResponse](ctx, client, root, ""); err == nil {
+		nCtx = props.DefaultGenerationSettings.NCtx
+	} else {
+		logger.Warn("context discovery: llama-server /props fetch failed; contexts unknown",
+			"base_url", baseURL, "error", err)
+	}
+
+	for _, m := range list.Data {
+		id := sanitizeLMStudioModelID(m.ID)
+		if id == "" {
+			logger.Warn("context discovery: skipping hostile llama-server model id", "id", m.ID)
+			continue
+		}
+		out[ProviderIDLlamaServer+"/"+id] = nCtx
+	}
+	return out, nil
+}
+
+// NewLlamaServerFetcher returns a ContextDiscovery Fetcher for the
+// llama-server canonical provider (daemon wiring mirrors the lmstudio
+// registration: RegisterFetcher(ProviderIDLlamaServer, ...)).
+func NewLlamaServerFetcher(client *http.Client, logger *slog.Logger) Fetcher {
+	return func(ctx context.Context, baseURL, apiKey string) (map[string]int, error) {
+		return FetchLlamaServerContexts(ctx, client, logger, baseURL, apiKey)
+	}
+}
+
 // jsonDecodeError marks a malformed-JSON failure distinctly from
 // transport failures, so fetchers can tolerate it (empty result + logged
 // warning) while still surfacing unreachable-server errors to Sync.

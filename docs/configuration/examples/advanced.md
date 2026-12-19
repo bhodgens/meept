@@ -217,8 +217,8 @@ require_human_approval = false
 max_files_per_fix = 20
 max_lines_changed_per_fix = 1000
 blocked_paths = [
-    "src/meept/selfimprove/*",
-    "src/meept/security/*",
+    "internal/selfimprove/*",
+    "internal/security/*",
     ".git/*",
     "*.toml",
     "*.json5",

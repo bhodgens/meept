@@ -132,7 +132,7 @@ func (s *TaskService) Update(ctx context.Context, req UpdateTaskRequest) (*task.
 	if req.State != "" {
 		if !task.ValidTaskState(task.TaskState(req.State)) {
 			return nil, wrapError("task", "Update", fmt.Errorf(
-				"%w: %w: invalid task state %q: must be one of pending, planning, awaiting_approval, executing, testing, completed, failed, rejected, cancelled",
+				"%w: %w: invalid task state %q: must be one of pending, planning, awaiting_approval, executing, testing, blocked, completed, failed, rejected, cancelled",
 				ErrInvalidInput, task.ErrInvalidTaskState, req.State))
 		}
 		if err := t.SetStateChecked(task.TaskState(req.State)); err != nil {

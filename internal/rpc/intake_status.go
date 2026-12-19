@@ -14,7 +14,11 @@ import (
 // the daemon handler renders. Field names are the frozen cross-surface
 // contract (TUI internal/tui/intake_view.go, GUI, CLI): enabled,
 // watch_repo, poll_interval, required_labels, done_label, default_employee,
-// gate_command, project_number, poller_scheduled, note.
+// gate_command, project_number, poller_scheduled, note. webhook_sources
+// (HI-6, leaf 15) is the additive extension: the source_ids of the
+// intake.sources kind="webhook" entries the daemon mounted (absent = no
+// webhook surface); existing clients ignore unknown fields, so it is
+// purely additive to the frozen shape.
 type IntakeStatusView struct {
 	Enabled         bool     `json:"enabled"`
 	WatchRepo       string   `json:"watch_repo"`
@@ -26,6 +30,10 @@ type IntakeStatusView struct {
 	ProjectNumber   int64    `json:"project_number"`
 	PollerScheduled bool     `json:"poller_scheduled"`
 	Note            string   `json:"note"`
+	// WebhookSources lists the mounted intake webhook source ids
+	// (config intake.sources kind="webhook"); empty when no webhook
+	// source is wired.
+	WebhookSources []string `json:"webhook_sources,omitempty"`
 }
 
 // IntakeStatusHandler serves intake.status. Config is a snapshot function

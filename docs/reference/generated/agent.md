@@ -139,6 +139,7 @@ Package agent provides the agent loop and related components.
 - [func DigestToolOutput\(content string\) string](<#DigestToolOutput>)
 - [func DrainRecallOutcomeSnapshot\(conversationID string, loops ...\*AgentLoop\) \[\]memory.RecallOutcomeRecord](<#DrainRecallOutcomeSnapshot>)
 - [func EffectiveMemoryScope\(agentDecl, groupCeiling string\) memory.Scope](<#EffectiveMemoryScope>)
+- [func EffectiveModelWithTier\(agentModel, supervisorModel string\) string](<#EffectiveModelWithTier>)
 - [func EnforceMemoryItemBudget\(items \[\]string, maxTokens int, estimate ...func\(string\) int\) \[\]string](<#EnforceMemoryItemBudget>)
 - [func EpsilonNonZero\(v float64\) bool](<#EpsilonNonZero>)
 - [func EstimateStepTokens\(desc string, cfg AllotmentConfig\) int](<#EstimateStepTokens>)
@@ -724,6 +725,7 @@ Package agent provides the agent loop and related components.
 - [type CompletionStatus](<#CompletionStatus>)
 - [type ComplexityTier](<#ComplexityTier>)
   - [func EvaluatePlanComplexity\(req PlanRequest\) ComplexityTier](<#EvaluatePlanComplexity>)
+- [type CompressSavedEvent](<#CompressSavedEvent>)
 - [type CompressionReport](<#CompressionReport>)
 - [type ContextInjector](<#ContextInjector>)
   - [func NewContextInjector\(learning \*selfimprove.LearningPipeline, instructions \*preferences.Store\) \*ContextInjector](<#NewContextInjector>)
@@ -1632,6 +1634,7 @@ Package agent provides the agent loop and related components.
   - [func \(m \*RetryMetrics\) RecordRetry\(opType string, err error, delay time.Duration\)](<#RetryMetrics.RecordRetry>)
   - [func \(m \*RetryMetrics\) Snapshot\(\) RetryMetricsSnapshot](<#RetryMetrics.Snapshot>)
 - [type RetryMetricsSnapshot](<#RetryMetricsSnapshot>)
+- [type RetryOwningRegistry](<#RetryOwningRegistry>)
 - [type RetryableError](<#RetryableError>)
 - [type ReviewManager](<#ReviewManager>)
   - [func NewReviewManager\(cfg ReviewManagerConfig\) \*ReviewManager](<#NewReviewManager>)
@@ -2119,6 +2122,7 @@ Package agent provides the agent loop and related components.
 - [type VerificationConfig](<#VerificationConfig>)
   - [func DefaultVerificationConfig\(\) VerificationConfig](<#DefaultVerificationConfig>)
   - [func \(v VerificationConfig\) EffectiveModel\(agentModel string\) string](<#VerificationConfig.EffectiveModel>)
+  - [func \(v VerificationConfig\) EffectiveModelWithTier\(agentModel, supervisorModel string\) string](<#VerificationConfig.EffectiveModelWithTier>)
 - [type VerificationTracker](<#VerificationTracker>)
   - [func NewVerificationTracker\(threshold int\) \*VerificationTracker](<#NewVerificationTracker>)
   - [func \(t \*VerificationTracker\) RecordToolCall\(toolName string, filePath string\)](<#VerificationTracker.RecordToolCall>)
@@ -3047,6 +3051,10 @@ Consumers: prefilter vote\(\) cue guard, LLM\-chain post\-check \(leaf 02, optio
 
 	var TopicBotResult = bus.NewTopic[ExecutionResultEvent]("bot.result")
 
+<a name="TopicCompressSaved"></a>TopicCompressSaved is the typed declaration for the compress.saved bus topic \(mission\-control\-foundation C5, leaf 11\). The agent loop publishes this ONCE PER TURN at turn end, carrying only the delta of the context firewall's cumulative CompressionTokensSaved counter since the previous publish \(zero delta = no publish\). The in\-process consumer is the metrics Collector \(internal/metrics/collector.go\), which turns each event into a compression.tokens\_saved metric row \+ compression.saved event row.
+
+	var TopicCompressSaved = bus.NewTopic[CompressSavedEvent]("compress.saved")
+
 <a name="TopicEmployeeResult"></a>TopicEmployeeResult carries ExecutionResultEvent publishes on the "employee.result" bus topic. It shares the exact ExecutionResultEvent wire shape with TopicBotResult \(issue \#140\).
 
 	var TopicEmployeeResult = bus.NewTopic[ExecutionResultEvent]("employee.result")
@@ -3252,6 +3260,13 @@ EffectiveMemoryScope narrows an agent's declared max scope by a group policy cei
 	
 
 scope order project \< user \< global. Groups NEVER widen \(T3 pin\): a wider ceiling than the declaration is inert. agentDecl follows the B1 vocabulary with the same fail\-safe defaults resolveScopeInputs applies \(empty = project; invalid = project, never global\). groupCeiling "" = unrestricted \(no group policy bound, or the bound policies declare no ceiling\) and never narrows; an INVALID ceiling never narrows either — both fail toward the agent's own resolution rather than inventing a scope the agent did not declare.
+
+<a name="EffectiveModelWithTier"></a>
+## func EffectiveModelWithTier
+
+	func EffectiveModelWithTier(agentModel, supervisorModel string) string
+
+EffectiveModelWithTier is the package\-level tier resolver: with no explicit VerificationConfig override in play, resolution is supervisorModel \(the supervisor/judge tier alias, when configured\) \-\> agentModel. Empty supervisorModel = agentModel \(opt\-in fallback\). This is the frozen leaf\-07 helper shape; the method form above layers the v.Model override in front of it.
 
 <a name="EnforceMemoryItemBudget"></a>
 ## func EnforceMemoryItemBudget
@@ -8541,6 +8556,16 @@ Signals, in priority order:
 4. Otherwise → TierStandard.
 
 The first matching signal wins; nothing here is cumulative.
+
+<a name="CompressSavedEvent"></a>
+## type CompressSavedEvent
+
+CompressSavedEvent is the C5\-frozen compress.saved payload. Key names are pinned by the contract and parsed by the metrics collector's recordCompression — the collector MUST stay in sync with these json tags.
+
+	type CompressSavedEvent struct {
+	    TokensSaved int64  `json:"tokens_saved"`
+	    SessionID   string `json:"session_id"`
+	}
 
 <a name="CompressionReport"></a>
 ## type CompressionReport
@@ -17129,6 +17154,15 @@ RetryMetricsSnapshot is an immutable point\-in\-time copy of RetryMetrics. The m
 	    BackoffDuration time.Duration
 	}
 
+<a name="RetryOwningRegistry"></a>
+## type RetryOwningRegistry
+
+RetryOwningRegistry is the OPTIONAL capability the executor probes for when deciding whether a tool call can route through the registry\-owned retry lane \(mission\-control\-foundation leaf 08 / C5\). The production \*tools.Registry satisfies it via ExecuteWithRetry; placeholder/test registries do not and keep the executor\-loop path unchanged.
+
+	type RetryOwningRegistry interface {
+	    ExecuteWithRetry(ctx context.Context, name string, args map[string]any) (*tools.ToolResult, error)
+	}
+
 <a name="RetryableError"></a>
 ## type RetryableError
 
@@ -19669,6 +19703,15 @@ TacticalSchedulerConfig holds configuration for the tactical scheduler.
 	    // AllotmentCfg controls the allotment math. Zero value is defaulted to
 	    // DefaultAllotmentConfig() in NewTacticalScheduler.
 	    AllotmentCfg AllotmentConfig
+	
+	    // CompletionStrict mirrors agent.completion_strict (HI-1, plan
+	    // 20261218-review-hardening): nil = STRICT (the unconfigured default,
+	    // owner ruling 2026-12-18) — an Unreviewed terminal step with no
+	    // evidence rows blocks silent task completion, and a needs_info review
+	    // terminalizes the step as StepNeedsInfo and parks the task at
+	    // awaiting_approval instead of force-completing it. A pointer to false
+	    // restores the pre-HI-1 behavior byte-identically (rollback flag).
+	    CompletionStrict *bool
 	}
 
 <a name="TaintBeforeToolCall"></a>
@@ -21902,7 +21945,19 @@ DefaultVerificationConfig returns sensible verification defaults.
 
 	func (v VerificationConfig) EffectiveModel(agentModel string) string
 
-EffectiveModel returns the verification model to use: the explicit override if set, otherwise the agent's own model.
+EffectiveModel returns the verification model to use: the explicit override if set, otherwise the agent's own model. Delegates through the tier\-aware form with an empty supervisor tier so existing callers keep the old two\-step resolution verbatim \(mission\-control\-foundation leaf 07: the supervisor\-tier fallback is strictly opt\-in — only callers that KNOW a supervisor/judge tier is configured reach it, via EffectiveModelWithTier\).
+
+<a name="VerificationConfig.EffectiveModelWithTier"></a>
+### func \(VerificationConfig\) EffectiveModelWithTier
+
+	func (v VerificationConfig) EffectiveModelWithTier(agentModel, supervisorModel string) string
+
+EffectiveModelWithTier returns the verification model with the leaf\-07 resolution order:
+
+	v.Model (explicit override) -> supervisorModel tier -> agentModel.
+	
+
+supervisorModel is the caller\-resolved supervisor/judge tier alias — AgentSpec.SupervisorModel \(spec.go\) when configured. An empty supervisor collapses to the plain EffectiveModel behavior, so agents without a supervisor tier keep verifying on their own model \(opt\-in fallback, per the leaf review checklist\).
 
 <a name="VerificationTracker"></a>
 ## type VerificationTracker

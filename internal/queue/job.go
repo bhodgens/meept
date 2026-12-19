@@ -124,9 +124,13 @@ func (j *Job) WithMaxRetries(n int) *Job {
 	return j
 }
 
-// WithAgentID sets the target agent as a soft scheduling preference:
-// pinned jobs sort first for that agent's workers, but any unpinned
-// worker may still claim the job; see ClaimNextForAgent in store.go.
+// WithAgentID sets the target agent. Two scheduling modes (HI-5):
+// with queue.hard_claims=false (default) the pin is a SOFT PREFERENCE —
+// pinned jobs sort first for that agent's workers, but any unpinned worker
+// may still claim the job. With hard_claims=true the pin is an EXCLUSIVITY
+// partition — only that agent's workers and wildcard-visible claims can see
+// the job; an empty-agentID pool worker claims wildcard jobs only. See
+// ClaimNextForAgent in store.go.
 func (j *Job) WithAgentID(agentID string) *Job {
 	j.AgentID = agentID
 	return j

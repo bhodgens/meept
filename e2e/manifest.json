@@ -23,7 +23,8 @@
       "mission-reopen",
       "mission-goals",
       "goal-cost-rollup",
-      "overwatch-apis"
+      "overwatch-apis",
+      "harden-security"
     ],
     "internal/comm/": [
       "ws-classification",
@@ -73,7 +74,8 @@
       "refusal-supervisor",
       "context-engineering",
       "mission-reopen",
-      "mission-wiring"
+      "mission-wiring",
+      "harden-completion"
     ],
     "internal/validator/": [
       "output-filters",
@@ -86,7 +88,8 @@
       "goal-loop",
       "task-queue",
       "cluster-reclaim",
-      "overwatch-apis"
+      "overwatch-apis",
+      "harden-routing"
     ],
     "internal/task/": [
       "task-state",
@@ -94,7 +97,9 @@
       "task-queue",
       "goal-completion",
       "payload-strip",
-      "mission-reopen"
+      "mission-reopen",
+      "harden-completion",
+      "harden-routing"
     ],
     "internal/worker/": [
       "goal-loop",
@@ -123,7 +128,8 @@
       "tools-memory",
       "tools-tasks",
       "tools-web-ssrf",
-      "mission-wiring"
+      "mission-wiring",
+      "harden-completion"
     ],
     "internal/eval/": [
       "eval-judge",
@@ -162,7 +168,8 @@
       "auth-multiuser"
     ],
     "internal/auditlog/": [
-      "audit-chain"
+      "audit-chain",
+      "harden-durability"
     ],
     "internal/activity/": [
       "smoke",
@@ -188,10 +195,15 @@
       "context_warm",
       "voice_tts_stt",
       "llama-swap",
-      "refusal-supervisor"
+      "refusal-supervisor",
+      "harden-completion",
+      "harden-durability",
+      "harden-routing",
+      "harden-intake"
     ],
     "internal/daemon/": [
-      "daemon-lifecycle"
+      "daemon-lifecycle",
+      "harden-durability"
     ],
     "internal/llm/": [
       "daemon-lifecycle",
@@ -207,7 +219,8 @@
       "refusal-supervisor",
       "context-engineering",
       "mission-cost",
-      "mission-wiring"
+      "mission-wiring",
+      "harden-routing"
     ],
     "internal/logrotate/": [
       "logrotate"
@@ -216,7 +229,8 @@
       "security-fence",
       "security-tls",
       "agent-groups",
-      "tools-jobs"
+      "tools-jobs",
+      "harden-security"
     ],
     "internal/security/pii/": [
       "boundary-hardening"
@@ -499,7 +513,8 @@
       "skills-refresh-origin"
     ],
     "internal/intake/": [
-      "github-intake"
+      "github-intake",
+      "harden-intake"
     ],
     "e2e/suites/github-intake": [
       "github-intake"
@@ -2118,6 +2133,31 @@
     {
       "name": "overwatch-apis",
       "dir": "e2e/suites/overwatch-apis",
+      "status": "implemented"
+    },
+    {
+      "name": "harden-completion",
+      "dir": "e2e/suites/harden-completion",
+      "status": "implemented"
+    },
+    {
+      "name": "harden-durability",
+      "dir": "e2e/suites/harden-durability",
+      "status": "implemented"
+    },
+    {
+      "name": "harden-security",
+      "dir": "e2e/suites/harden-security",
+      "status": "implemented"
+    },
+    {
+      "name": "harden-routing",
+      "dir": "e2e/suites/harden-routing",
+      "status": "implemented"
+    },
+    {
+      "name": "harden-intake",
+      "dir": "e2e/suites/harden-intake",
       "status": "implemented"
     }
   ],

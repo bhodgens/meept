@@ -510,6 +510,10 @@ func TestTacticalScheduler_NeedsInfoPersistsTerminalStateWithEvidence(t *testing
 		TaskStore: ts.taskStore,
 		Logger:    slogDiscardLogger(),
 	})
+	// HI-1 D2 (plan 20261218-review-hardening): under the strict default a
+	// needs_info verdict terminalizes the STEP as needs_info and parks the
+	// TASK at awaiting_approval — no force-complete, no completion-time
+	// Validated stamp. Pin that side first...
 	if err := ts.handleReviewResult(t.Context(), step, &ReviewResult{
 		Status:     ReviewNeedsInfo,
 		Feedback:   "need more info from the operator",
@@ -517,8 +521,43 @@ func TestTacticalScheduler_NeedsInfoPersistsTerminalStateWithEvidence(t *testing
 	}); err != nil {
 		t.Fatalf("handleReviewResult: %v", err)
 	}
-
 	persisted, err := ts.stepStore.GetByID(step.ID)
+	if err != nil || persisted == nil {
+		t.Fatalf("failed to re-read step: %v", err)
+	}
+	if persisted.State != task.StepNeedsInfo {
+		t.Fatalf("persisted step state = %q, want %q (HI-1 D2: needs_info is the strict terminal state, never a silent completion)", persisted.State, task.StepNeedsInfo)
+	}
+	if !persisted.State.IsTerminal() {
+		t.Fatalf("HI-1 D2: StepNeedsInfo reported non-terminal")
+	}
+	if parked, perr := ts.taskStore.GetByID(parent.ID); perr != nil || parked == nil {
+		t.Fatalf("failed to re-read task: %v", perr)
+	} else if parked.State != task.StateAwaitingApproval {
+		t.Fatalf("task state = %q, want %q (D2 parks the task at the approval gate)", parked.State, task.StateAwaitingApproval)
+	}
+
+	// ...then the legacy force-complete side (rollback flag off): the F72
+	// stale-write pin — a full-row Update after the terminal SetState must
+	// not revert it — and the evidence-gated Validated stamp stay exactly
+	// as written for the completion_strict=false path.
+	ts.completionStrict = false
+	if err := ts.stepStore.SetState(step.ID, task.StepReviewing); err != nil {
+		t.Fatalf("failed to re-arm reviewing: %v", err)
+	}
+	// Fresh pre-review copy again (the strict pass advanced the row).
+	preReview, err := ts.stepStore.GetByID(step.ID)
+	if err != nil || preReview == nil {
+		t.Fatalf("failed to re-read step: %v", err)
+	}
+	if err := ts.handleReviewResult(t.Context(), preReview, &ReviewResult{
+		Status:     ReviewNeedsInfo,
+		Feedback:   "need more info from the operator",
+		Confidence: 0.7,
+	}); err != nil {
+		t.Fatalf("handleReviewResult (legacy): %v", err)
+	}
+	persisted, err = ts.stepStore.GetByID(step.ID)
 	if err != nil || persisted == nil {
 		t.Fatalf("failed to re-read step: %v", err)
 	}
@@ -550,6 +589,12 @@ func TestTacticalScheduler_RetryPassClearsStaleValidationError(t *testing.T) {
 		cfg.ValidatorManager = validator.NewValidatorManager()
 	})
 	defer cleanup()
+	// HI-1 (plan 20261218-review-hardening): this pin's purpose is the
+	// PASS-clears-stale-verdict bookkeeping on the completed task. Under
+	// strict default the review-disabled, evidence-less terminalization
+	// parks the task at awaiting_approval (gate-suite pin), so run the
+	// legacy finalization side with the rollback flag off.
+	ts.completionStrict = false
 
 	parent := newGateTestTask(t, ts, "stale-validation-error", 1)
 	step := newGateTestStep(t, ts, parent.ID, "job-stale-1", "file_write", "artifact produced")

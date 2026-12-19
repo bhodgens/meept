@@ -38,6 +38,9 @@ func (h *CacheHandler) handleStats(ctx context.Context, params json.RawMessage) 
 		return nil, fmt.Errorf("cache not enabled")
 	}
 
+	//nolint:contextcheck // TokenCacheCoordinator.Stats (internal/llm) has no
+	// ctx parameter; L2 Count queries create their own Background+timeout ctx.
+	// Follow-up: thread ctx through Stats/Clear/Inspect -> L2Cache.
 	stats := h.cache.Stats()
 
 	return map[string]any{
@@ -59,6 +62,8 @@ func (h *CacheHandler) handleClear(ctx context.Context, params json.RawMessage) 
 		return nil, fmt.Errorf("cache not enabled")
 	}
 
+	//nolint:contextcheck // see handleStats above: L2Cache.Clear takes no ctx
+	// (own Background+timeout internally); follow-up tracked with Stats lane.
 	h.cache.Clear()
 	h.logger.Info("cache cleared")
 
@@ -110,6 +115,8 @@ func (h *CacheHandler) handleInspect(ctx context.Context, params json.RawMessage
 		return nil, fmt.Errorf("prompt_hash is required")
 	}
 
+	//nolint:contextcheck // see handleStats above: L2Cache.Inspect takes no ctx
+	// (own Background+timeout internally); follow-up tracked with Stats lane.
 	results := h.cache.Inspect(req.PromptHash)
 	if len(results) == 0 {
 		return map[string]any{
