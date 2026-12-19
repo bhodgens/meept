@@ -89,6 +89,15 @@ re-planning.
   pre-existing, stash-verified). Wave dispatched: rh 09/11/13/15/
   16 + 04 running = 6 in rh; staging-sweep trap hit once (leaf 08
   schema field pre-landed in 568f604d1; annotated, no rewrite).
+- OVERWATCH TREE CLOSED 06:26: leaf 07 committed (9be95d925, all
+  3 addenda: composition, verdicts fold-in, option-level resolve
+  + new Go pins TestAttentionList_OptionResolve + verdicts test)
+  and MERGED to main (bc6a34d34). Post-merge verify on main: go
+  build green; overwatch-apis + mission-goals + mission-wiring
+  e2e suites green; flutter e2e tier 60/60. NOTE for rh merge:
+  daemon.go/rpc registration regions now carry ovw code — expect
+  and resolve conflicts at rh integration (merge rh, do not
+  rebase over the running leaves).
 - 'Remaining issues' scope = these three trees + their filed issues. The
   repo's ~80 older open issues are pre-existing backlog, out of scope;
   final report lists disposition without touching them.
