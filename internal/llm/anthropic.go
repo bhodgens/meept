@@ -546,6 +546,9 @@ func (c *AnthropicClient) Chat(ctx context.Context, messages []ChatMessage, opts
 					"max_retries", shortRetries,
 				)
 				if attempt < shortRetries {
+					// Leaf 10 (C5): retried transient failure — record.
+					recordRetryError(ctx, c.usageStore, c.trackUsageRecord, c.logger,
+						effCfg.ProviderID, effCfg.ModelID, errorTypeEmptyResponse, err, attempt)
 					continue
 				}
 				// Ledger the burned blank completions (every 200-OK
@@ -573,6 +576,11 @@ func (c *AnthropicClient) Chat(ctx context.Context, messages []ChatMessage, opts
 					"max_retries", shortRetries,
 				)
 				if attempt < shortRetries {
+					// Leaf 10 (C5): retry scheduled — one error_records
+					// row per retried transient failure (not per request,
+					// not on success/exhaustion).
+					recordRetryError(ctx, c.usageStore, c.trackUsageRecord, c.logger,
+						effCfg.ProviderID, effCfg.ModelID, verdict.Reason, err, attempt)
 					wait := shortThrottleSleep(header, plan, time.Now(), attempt-1)
 					if rlErr, ok := errors.AsType[*RateLimitError](err); ok && rlErr.RetryAfter > 0 && rlErr.RetryAfter < wait {
 						// Parity with the legacy loop: a smaller
@@ -604,6 +612,10 @@ func (c *AnthropicClient) Chat(ctx context.Context, messages []ChatMessage, opts
 					"max_retries", shortRetries,
 				)
 				if attempt < shortRetries {
+					// Leaf 10 (C5): retry scheduled — record the retried
+					// server error once.
+					recordRetryError(ctx, c.usageStore, c.trackUsageRecord, c.logger,
+						effCfg.ProviderID, effCfg.ModelID, verdict.Reason, err, attempt)
 					wait := shortThrottleSleep(nil, plan, time.Now(), attempt-1)
 					c.logger.Debug("Retry backoff", "attempt", attempt, "sleep", wait)
 					select {
@@ -824,6 +836,9 @@ func (c *AnthropicClient) ChatWithProgress(ctx context.Context, messages []ChatM
 					"max_retries", shortRetries,
 				)
 				if attempt < shortRetries {
+					// Leaf 10 (C5): retried transient failure — record.
+					recordRetryError(ctx, c.usageStore, c.trackUsageRecord, c.logger,
+						effCfg.ProviderID, effCfg.ModelID, errorTypeEmptyResponse, err, attempt)
 					continue
 				}
 				c.recordUsageStore(effCfg, TokenUsage{}, true, ErrEmptyResponse.Message, time.Since(start).Milliseconds(), chatOpts, nil)
@@ -846,6 +861,11 @@ func (c *AnthropicClient) ChatWithProgress(ctx context.Context, messages []ChatM
 					"max_retries", shortRetries,
 				)
 				if attempt < shortRetries {
+					// Leaf 10 (C5): retry scheduled — one error_records
+					// row per retried transient failure (not per request,
+					// not on success/exhaustion).
+					recordRetryError(ctx, c.usageStore, c.trackUsageRecord, c.logger,
+						effCfg.ProviderID, effCfg.ModelID, verdict.Reason, err, attempt)
 					wait := shortThrottleSleep(header, plan, time.Now(), attempt-1)
 					if rlErr, ok := errors.AsType[*RateLimitError](err); ok && rlErr.RetryAfter > 0 && rlErr.RetryAfter < wait {
 						// Parity with the legacy loop: a smaller
@@ -879,6 +899,10 @@ func (c *AnthropicClient) ChatWithProgress(ctx context.Context, messages []ChatM
 					"max_retries", shortRetries,
 				)
 				if attempt < shortRetries {
+					// Leaf 10 (C5): retry scheduled — record the retried
+					// server error once.
+					recordRetryError(ctx, c.usageStore, c.trackUsageRecord, c.logger,
+						effCfg.ProviderID, effCfg.ModelID, verdict.Reason, err, attempt)
 					wait := shortThrottleSleep(nil, plan, time.Now(), attempt-1)
 					c.logger.Debug("Retry backoff", "attempt", attempt, "sleep", wait)
 					select {

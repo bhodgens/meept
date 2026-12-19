@@ -2098,7 +2098,7 @@
     {
       "name": "mission-wiring",
       "dir": "e2e/suites/mission-wiring",
-      "status": "todo"
+      "status": "implemented"
     },
     {
       "name": "mission-goals",
