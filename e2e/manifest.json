@@ -69,7 +69,8 @@
       "usability-gates",
       "refusal-supervisor",
       "context-engineering",
-      "mission-reopen"
+      "mission-reopen",
+      "mission-wiring"
     ],
     "internal/validator/": [
       "output-filters",
@@ -117,7 +118,8 @@
       "tools-mcp",
       "tools-memory",
       "tools-tasks",
-      "tools-web-ssrf"
+      "tools-web-ssrf",
+      "mission-wiring"
     ],
     "internal/eval/": [
       "eval-judge",
@@ -200,7 +202,8 @@
       "sovereign-parity",
       "refusal-supervisor",
       "context-engineering",
-      "mission-cost"
+      "mission-cost",
+      "mission-wiring"
     ],
     "internal/logrotate/": [
       "logrotate"
@@ -338,7 +341,8 @@
       "dispatch-trace",
       "model-rating",
       "context-engineering",
-      "mission-cost"
+      "mission-cost",
+      "mission-wiring"
     ],
     "internal/metrics/collector.go": [
       "model-rating"
@@ -1076,6 +1080,9 @@
     ],
     "e2e/suites/execution-observability/observability_test.go": [
       "goal-round-restart-pin"
+    ],
+    "internal/tools/mcp/": [
+      "mission-wiring"
     ]
   },
   "exempt": {},
@@ -2083,6 +2090,11 @@
     {
       "name": "mission-reopen",
       "dir": "e2e/suites/mission-reopen",
+      "status": "todo"
+    },
+    {
+      "name": "mission-wiring",
+      "dir": "e2e/suites/mission-wiring",
       "status": "todo"
     }
   ],
