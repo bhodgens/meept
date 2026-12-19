@@ -257,7 +257,7 @@ Output: APPROVED or a list of specific gaps.
 | R4 | "completed -> reopened transition edge" | 06, 07 / C4 | T-G3 tests |
 | R5 | "verifier model defaults to a different model than the worker when configured" | 07 / C4 | T-G3 TestEffectiveModel_* |
 | R6 | "wire-or-delete sweep: ExecuteWithRetry, MCP respawn, retry_attempts writer, compress.saved publisher, metrics.md" | 08, 09, 10, 11 + 11's doc task / C5 | T-G4 tests |
-| R7 | Mission Control client view | DEFERRED — owner ideation in progress; mockups at sketches/mission-control/ (outside this tree); follow-on tree consumes C3 | n/a |
+| R7 | Mission Control client view | DEFERRED — owner ideation in progress; mockups at sketches/mission-control/ and attention-queue component spec at plans/20261218-mission-control-foundation-attention-queue-spec.md (both outside this tree); follow-on tree consumes C3 | n/a |
 
 ## Completion Tracking Table
 
