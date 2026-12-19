@@ -20,10 +20,16 @@
 
 ## Goal
 
-Grow the shared token file from 3 to 8 variants and make the Go theme
+Grow the shared token file from 3 to 9 variants and make the Go theme
 package variant-set-agnostic: any variant present in the file is legal as
-long as it defines the full frozen role set. After this leaf, adding a 9th
+long as it defines the full frozen role set. After this leaf, adding a 10th
 theme = editing tokens.json5 + regenerating the Dart mirror — no Go changes.
+
+The six new variants (owner ruling 2026-12-19): three proven community
+palettes (nord, gruvbox, dracula), two in-house neon-family schemes (acid,
+ember), and one light theme named sociopath ("a light theme for the
+sociopaths"). Sociopath is the tree's only light variant, so its contrast
+direction inverts: textPrimary is DARK on the light background.
 
 ## Context
 
@@ -32,12 +38,12 @@ theme = editing tokens.json5 + regenerating the Dart mirror — no Go changes.
 - `theme/tokens.go` — FrozenRoles (line 14), FrozenVariants (line 22),
   Parse() validating exactly those lists, Hex(), Tokens type.
 - `theme/tokens_test.go` — existing pins (cyberpunk zero-visual-diff).
-- The five new variants are the community-consensus dark UI palettes
-  (nord, gruvbox, onedark, dracula, catppuccin). The starting hex table below
-  is derived from each palette's official colors; the WCAG gate test (T1 of
-  00TG) is the authority — if a role fails the contrast floor, nudge that
-  role's hex toward the palette's next-lighter/darker official tone and
-  re-run. Document any nudge in the json5 comment.
+- The six new variants (owner ruling): nord, gruvbox, dracula are official
+  community palettes; acid + ember are in-house neon-family schemes derived
+  from cyberpunk; sociopath is light. The WCAG gate test (T1 of 00TG) is the
+  authority — if a role fails the contrast floor, nudge that role's hex
+  toward the palette's next-lighter/darker official tone (in-house: any hue
+  in family) and re-run. Document any nudge in the json5 comment.
 
 ## Verified Anchors
 
@@ -70,7 +76,7 @@ var FrozenRoles = [... 19 entries ..., "backgroundTint"]
 | Task ID | Objective | Files | Verify command | RED reason | PASS state | Given/When/Then |
 |---------|-----------|-------|----------------|------------|------------|------------------|
 | T1 | Add backgroundTint to the three existing variants | Modify: theme/tokens.json5 | `go test ./theme/ -run TestRoleSetComplete` | missing role | pass | Given any variant; Then backgroundTint present, #RRGGBB |
-| T2 | Add five new variant blocks | Modify: theme/tokens.json5 | `go test ./theme/ -run TestVariantSet` | 3 != 8 | pass | Given file; Then names == the 8 in master's list |
+| T2 | Add six new variant blocks | Modify: theme/tokens.json5 | `go test ./theme/ -run TestVariantSet` | 3 != 9 | pass | Given file; Then names == the 9 in master's list |
 | T3 | Data-driven Parse + Names | Modify: theme/tokens.go; Test: theme/tokens_test.go (extend) | `go test ./theme/` | TestParseExtraVariant fails | pass | Given a file with a 9th complete variant; Then Parse succeeds and Names includes it |
 | T4 | WCAG contrast gate green for all 8 | Modify: theme/tokens.json5 values only (nudge hexes) | `go test ./theme/ -run TestContrastWCAG` | fails on nudges needed | pass | Given every variant; Then AA floors per 00TG T1 note |
 
@@ -92,14 +98,6 @@ gruvbox:   primary #FE8019  primaryBright #FABD2F  primaryDark #AF600A
            terminalGreen #B8BB26  terminalAmber #FABD2F
            backgroundTint #4A3F33
 
-onedark:   primary #61AFEF  primaryBright #82C4FF  primaryDark #3A82C4
-           primaryGlow #A1D4FF  accent #C678DD  secondary #56B6C2
-           success #98C379  warning #E5C07B  error #E06C75  info #56B6C2
-           background #282C34  surface #353B45  surfaceAlt #3E4451
-           border #545862  textPrimary #ABB2BF  textMuted #828A99
-           terminalGreen #98C379  terminalAmber #E5C07B
-           backgroundTint #33445C
-
 dracula:   primary #BD93F9  primaryBright #D6ACFF  primaryDark #9A75D6
            primaryGlow #E3CDFF  accent #FF79C6  secondary #8BE9FD
            success #50FA7B  warning #F1FA8C  error #FF5555  info #8BE9FD
@@ -108,13 +106,33 @@ dracula:   primary #BD93F9  primaryBright #D6ACFF  primaryDark #9A75D6
            terminalGreen #50FA7B  terminalAmber #FFB86C
            backgroundTint #3E405C
 
-catppuccin: primary #CBA6F7 primaryBright #DDBDF8  primaryDark #A88BD8
-           primaryGlow #E8D5FF  accent #F5C2E7  secondary #94E2D5
-           success #A6E3A1  warning #F9E2AF  error #F38BA8  info #89B4FA
-           background #1E1E2E  surface #313244  surfaceAlt #45475A
-           border #585B70  textPrimary #CDD6F4  textMuted #A6ADC8
-           terminalGreen #A6E3A1  terminalAmber #FAB387
-           backgroundTint #3B3A5A
+acid (in-house, neon lime-on-charcoal — cyberpunk's sibling):
+           primary #B6FF3C  primaryBright #D2FF7A  primaryDark #7ACC1F
+           primaryGlow #E0FF9E  accent #3CFFD2  secondary #3CFFD2
+           success #66FF66  warning #F5E663  error #FF4D6D  info #4DD2FF
+           background #0A0F0A  surface #141B14  surfaceAlt #1E281E
+           border #2E3D2E  textPrimary #DDF5DD  textMuted #77907A
+           terminalGreen #66FF66  terminalAmber #F5E663
+           backgroundTint #14290F
+
+ember (in-house, warm red-amber — cyberpunk drifted hotter):
+           primary #FF5C33  primaryBright #FF8A66  primaryDark #CC3A1F
+           primaryGlow #FFB199  accent #FFAA33  secondary #FFC300
+           success #B8E986  warning #FFC300  error #FF2D55  info #58A6FF
+           background #120D0B  surface #1F1712  surfaceAlt #2B211A
+           border #43342A  textPrimary #F2E8E1  textMuted #9A8878
+           terminalGreen #B8E986  terminalAmber #FFC300
+           backgroundTint #33150A
+
+sociopath (LIGHT theme — note inverted text direction; near-white paper,
+ink text, saturated accents dark enough for 4.5:1 on white):
+           primary #B42318  primaryBright #D92D20  primaryDark #7A271A
+           primaryGlow #F97066  accent #93370D  secondary #067647
+           success #067647  warning #B54708  error #D92D20  info #175CD3
+           background #FAFAF8  surface #F2F1EE  surfaceAlt #E9E8E4
+           border #C9C7C0  textPrimary #161616
+           textMuted #6A6A64  terminalGreen #067647  terminalAmber #B54708
+           backgroundTint #F3E9DC
 
 backgroundTint for the three existing variants (T1):
 cyberpunk #33200A  midnight #292E42  solarized #0A4250
@@ -122,7 +140,7 @@ cyberpunk #33200A  midnight #292E42  solarized #0A4250
 ## Self-Verification Checklist
 
 - [ ] `go test ./theme/` fully green (new gate tests + pre-existing pins)
-- [ ] tokens.json5 keeps the header comment updated (19 roles, 8 variants)
+- [ ] tokens.json5 keeps the header comment updated (19 roles, 9 variants; sociopath marked light in its comment)
 - [ ] No changes outside the owned files; tokens_test.go extended, not rewritten
 - [ ] Nudges (if any) documented in json5 comments naming the palette tone used
 - [ ] gofmt clean
@@ -137,7 +155,7 @@ cyberpunk #33200A  midnight #292E42  solarized #0A4250
 
 ## Review Checklist (For Review Agent)
 
-- [ ] 8 variants x 19 roles, hexes valid, names lowercase
+- [ ] 9 variants x 19 roles, hexes valid, names lowercase
 - [ ] Pre-existing cyberpunk/midnight/solarized hexes UNCHANGED except the
       added backgroundTint (zero-visual-diff guarantee)
 - [ ] Parse accepts complete extras, rejects incomplete/unknown-role variants

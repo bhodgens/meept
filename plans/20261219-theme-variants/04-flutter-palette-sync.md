@@ -15,7 +15,7 @@
 - **Scope:** Regenerate the Dart token mirror; add backgroundTint through the
   palette layer; registry-driven settings dropdown; theme-matched background
   matte; sweep 3 stray kanban hex literals.
-- **Dependencies:** 00TF, 01 (tokens.json5 has 8 variants x 19 roles)
+- **Dependencies:** 00TF, 01 (tokens.json5 has 9 variants x 19 roles)
 - **Estimated Context:** 50K
 - **Budget:** wall 25m | tool calls 100 | thinking full
 - **Budget exceptions:** none
@@ -24,11 +24,13 @@
 
 ## Goal
 
-Bring the Flutter side to parity with the expanded registry (R1, R3, R4, R5):
-the settings dropdown lists whatever variants exist (not the hard-coded 3),
-every palette carries a `backgroundTint` color, and the gui-bg.png image gets
+Bring the Flutter side to parity with the expanded registry (R1, R3, R4, R5,
+R7): the settings dropdown lists whatever variants exist (not the hard-coded
+3), every palette carries a `backgroundTint` color, the gui-bg.png image gets
 a per-theme color matte so the background reads as part of the theme instead
-of a cyberpunk-only artifact.
+of a cyberpunk-only artifact, and the light variant sociopath switches
+Material to Brightness.light with dark dropdown surfaces (a light ThemeData
+on light palette or the dark-on-white menus break).
 
 ## Context
 
@@ -51,6 +53,9 @@ of a cyberpunk-only artifact.
   guard class): `features/kanban/board_view.dart:273` (#1E1E24 -> surface),
   `board_view.dart:471` (#24242A -> surface), `card_tile.dart:38` (#2A2A31 ->
   surfaceAlt).
+- `ui/flutter_ui/lib/theme/cyberpunk_theme.dart:22-23` — `build()` hard-codes
+  `Brightness.dark` + `ColorScheme.dark(...)`; sociopath needs a luminance-
+  derived brightness with matching `ColorScheme.light(...)` on* roles.
 
 ## Verified Anchors
 
@@ -60,6 +65,7 @@ of a cyberpunk-only artifact.
 - ui/flutter_ui/lib/features/settings/settings_panel.dart:911-923 - items const list - replace
 - ui/flutter_ui/lib/widgets/background_image.dart:15-31,38-60 - both widgets - matte layer per C5
 - ui/flutter_ui/lib/features/kanban/board_view.dart:273,471 + card_tile.dart:38 - strays
+- ui/flutter_ui/lib/theme/cyberpunk_theme.dart:22 - Brightness.dark hard-coded - T5 target
 
 ## Interface Contracts (From Parent)
 
@@ -75,7 +81,7 @@ abstract class CyberpunkColors { static Color get backgroundTint; }
 
 ### What This Leaf Consumes
 
-- C1 role set - `theme/tokens.json5` 8 variants x 19 roles (transcribe) - owner 01
+- C1 role set - `theme/tokens.json5` 9 variants x 19 roles (transcribe) - owner 01
 - C4/C5 semantics as pinned in master.md
 
 ## Tasks
@@ -86,10 +92,16 @@ abstract class CyberpunkColors { static Color get backgroundTint; }
 | T2 | Registry-driven dropdown | Modify: lib/features/settings/settings_panel.dart | `flutter test test/theme/variants_gate_test.dart` | items hard-coded 3 | pass | Given 8 palettes; Then 8 DropdownMenuItems, values == paletteVariantNames |
 | T3 | Background matte | Modify: lib/widgets/background_image.dart | `flutter test test/widgets/background_matte_gate_test.dart` | no matte layer | pass | Given BackgroundImage; Then ColoredBox backgroundTint alpha 0x33 between image and child |
 | T4 | Sidebar tint + kanban strays | Modify: sidebar_home_screen.dart:746, board_view.dart:273,471, card_tile.dart:38 | `flutter analyze && flutter test` | n/a | pass | Given kanban widgets; Then no raw Color(0x outside lib/theme |
+| T5 | Light brightness rule | Modify: lib/theme/cyberpunk_theme.dart (build()) | `flutter test test/theme/variants_gate_test.dart` | brightness always dark | pass | Given a palette whose background luminance > 0.5 (sociopath); Then ThemeData uses Brightness.light + ColorScheme.light with on* roles from palette.textPrimary family; all dark variants unchanged |
 
 T2 detail: keep the live-swap `onChanged` behavior untouched
 (settings_panel.dart:919-922); only the `items:` list changes from a const
 list to `paletteVariantNames.map(...)`. Label text = variant name lowercase.
+
+T5 detail: keep the mapping mechanical — brightness derives from the
+palette, not the variant name, so a future light user theme (C6) works with
+zero code. onPrimary/onSurface roles in ColorScheme follow the brightness
+branch (dark text roles on light schemes).
 
 T3 detail: cyberpunk's backgroundTint (#33200A, warm dark amber) keeps the
 existing look approximately intact — that satisfies the zero-surprise
@@ -97,7 +109,7 @@ default; other themes get a visibly matching matte.
 
 ## Self-Verification Checklist
 
-- [ ] Both gate files + parity test green
+- [ ] All gate files + parity test green (variants, matte, brightness)
 - [ ] `flutter analyze` 0 errors; `flutter test` full suite green
 - [ ] CyberpunkColors member names unchanged (1,076 call-sites)
 - [ ] No raw Color(0x added anywhere outside lib/theme
