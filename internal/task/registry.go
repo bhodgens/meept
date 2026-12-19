@@ -147,6 +147,14 @@ type Registry struct {
 	amendmentMgr    *AmendmentManager
 	amendmentMgrBus *bus.MessageBus
 
+	// completionStrict gates the HI-1 D3 evidence condition on CompleteJob's
+	// auto-complete (plan 20261218-review-hardening). Default TRUE (owner
+	// ruling 2026-12-18): a constructed Registry blocks the count-only
+	// auto-complete when step rows exist but lack terminal evidence, unless
+	// SetCompletionStrict(false) restores the legacy rule (the
+	// agent.completion_strict rollback flag, wired by the daemon).
+	completionStrict bool
+
 	// kanbanEvents is the opt-in gate (plan 02/03) for the typed
 	// kanban.event.task.state StateEvent publishers on the state-change
 	// paths. Default false = no publish at all = byte-identical behavior.
@@ -177,6 +185,8 @@ func NewRegistry(dbPath string, msgBus *bus.MessageBus, logger *slog.Logger) (*R
 		interruptMgrBus: msgBus,
 		amendmentMgr:    NewAmendmentManager(msgBus, logger.With("component", "amendment-mgr")),
 		amendmentMgrBus: msgBus,
+		// HI-1 strict completion ships ON (owner ruling 2026-12-18).
+		completionStrict: true,
 	}
 
 	// Wire up amendment handlers
@@ -208,6 +218,18 @@ func (r *Registry) SetKanbanEventPublishing(enabled bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.kanbanEvents = enabled
+}
+
+// SetCompletionStrict sets the HI-1 D3 strict condition on CompleteJob
+// (plan 20261218-review-hardening). NewRegistry ships strict=true (owner
+// ruling 2026-12-18); the daemon mirrors agent.completion_strict through
+// this setter so an operator's false restores the legacy count-only rule
+// (rollback flag). Same mutex-guarded setter pattern as
+// SetKanbanEventPublishing.
+func (r *Registry) SetCompletionStrict(enabled bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.completionStrict = enabled
 }
 
 // publishTaskState emits a task-machine StateEvent on kanban.event.task.state
@@ -681,6 +703,15 @@ func (r *Registry) IncrementJobCount(ctx context.Context, taskID string) error {
 // without ever executing. The auto-complete now only fires from a legal
 // source state; an illegal edge leaves the state untouched (the job counter
 // still increments — that is bookkeeping, not a state transition).
+//
+// HI-1 D3 (plan 20261218-review-hardening): under completionStrict (default
+// true, owner ruling 2026-12-18), the legal auto-complete additionally
+// requires task.AllStepsHaveTerminalEvidence() — count parity alone is a
+// self-report, and a task whose terminal steps carry no evidence rows must
+// not silently complete. Tasks with NO step rows at all (legacy jobs-only
+// workloads) keep today's count rule, with an slog.Info marker as the audit
+// trail, so non-step callers do not deadlock. Strict=false restores the
+// pre-HI-1 behavior byte-identically (agent.completion_strict rollback).
 func (r *Registry) CompleteJob(ctx context.Context, taskID string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -701,7 +732,36 @@ func (r *Registry) CompleteJob(ctx context.Context, taskID string) error {
 
 	// Auto-complete task if all jobs done — only via a LEGAL transition.
 	if task.CompletedJobs == task.TotalJobs && task.TotalJobs > 0 {
-		if err := task.SetStateChecked(StateCompleted); err != nil {
+		blockReason := ""
+		if r.completionStrict && !task.AllStepsHaveTerminalEvidence() {
+			// D3: distinguish the legacy jobs-only fallback from a real
+			// step-row evidence gap. No step rows (or an unreadable step
+			// store) -> today's count rule + Info marker; step rows that
+			// are non-terminal or evidence-less -> block the transition.
+			hasSteps, stepErr := task.hasStepRows()
+			if stepErr != nil {
+				r.logger.Warn("strict completion: step rows unreadable; legacy count rule applies",
+					KeyTaskID, task.ID, "error", stepErr)
+			} else if hasSteps {
+				blockReason = "terminal steps lack evidence rows"
+			} else {
+				r.logger.Info("strict completion: legacy jobs-only task (no step rows) auto-completes on the count rule",
+					KeyTaskID, task.ID,
+					"completed_jobs", task.CompletedJobs,
+					"total_jobs", task.TotalJobs,
+				)
+			}
+		}
+		if blockReason != "" {
+			// Mirror the M-3 illegal-edge precedent: keep the bookkeeping,
+			// block the TRANSITION. The task stays in its current state for
+			// the operator/leaf-02 escalation lane to resolve.
+			r.logger.Warn("skipping strict-blocked auto-complete",
+				KeyTaskID, task.ID,
+				"state", task.State.String(),
+				"reason", blockReason,
+			)
+		} else if err := task.SetStateChecked(StateCompleted); err != nil {
 			r.logger.Warn("skipping illegal auto-complete transition",
 				KeyTaskID, task.ID,
 				"state", task.State.String(),

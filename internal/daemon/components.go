@@ -4176,6 +4176,11 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 		c.StepStore = taskRegistry.StepStore()
 		c.TaskHandler = task.NewHandler(taskRegistry, msgBus, logger)
 		c.AmendmentMgr = taskRegistry.AmendmentManager()
+		// HI-1 D3 (plan 20261218-review-hardening): mirror the operator's
+		// agent.completion_strict onto the registry's CompleteJob gate.
+		// Both ship default-true; an explicit false restores the legacy
+		// count-only auto-complete (rollback flag).
+		taskRegistry.SetCompletionStrict(cfg.Agent.CompletionStrict)
 
 		// Mission-control-foundation leaf 02 (C1): the llm_calls GoalID
 		// resolver. The client stamps task_id/cost_usd at every
@@ -5356,6 +5361,10 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 				MaxHandoffSteps:     cfg.Orchestrator.MaxHandoffSteps,
 				HandoffUseAmendment: cfg.Orchestrator.HandoffUseAmendment,
 				AmendmentManager:    c.AmendmentMgr,
+				// HI-1 (plan 20261218-review-hardening): operator mirror of
+				// agent.completion_strict (default true) onto the D1/D2
+				// strict completion semantics in OnJobCompleted.
+				CompletionStrict: &cfg.Agent.CompletionStrict,
 			})
 			// Interactive stamp origin lookup (tree 04 leaf 02, D11).
 			tacticalScheduler.SetSessionStore(c.SessionStore)

@@ -125,6 +125,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
 - [func IsRateLimitErrorMessage\(errMsg string\) bool](<#IsRateLimitErrorMessage>)
 - [func IsSupportedRuntime\(rt string\) bool](<#IsSupportedRuntime>)
 - [func IsTierFloorError\(err error\) bool](<#IsTierFloorError>)
+- [func IsUnrated\(m \*ModelConfig\) bool](<#IsUnrated>)
 - [func IsValidEffort\(s string\) bool](<#IsValidEffort>)
 - [func JSONSchemaForTools\(defs \[\]ToolDefinition\) string](<#JSONSchemaForTools>)
 - [func LessonGrammar\(\) string](<#LessonGrammar>)
@@ -174,6 +175,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
 - [func ToolConstraintForRuntime\(rt RuntimeType\) string](<#ToolConstraintForRuntime>)
 - [func ToolConstraintSupported\(mode string\) bool](<#ToolConstraintSupported>)
 - [func ToolOutputMarkerStart\(toolCallID string\) string](<#ToolOutputMarkerStart>)
+- [func UnratedPasses\(policy UnratedPolicy, q Quality, floor int\) bool](<#UnratedPasses>)
 - [func UserMessage\(err error\) string](<#UserMessage>)
 - [func ValidateToolCalls\(resp \*Response, offered \[\]string\) error](<#ValidateToolCalls>)
 - [func WrapToolOutputMarkers\(toolCallID, output string\) string](<#WrapToolOutputMarkers>)
@@ -804,6 +806,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(r \*Resolver\) SetQuotaConfig\(cfg \*QuotaWaitConfig\)](<#Resolver.SetQuotaConfig>)
   - [func \(r \*Resolver\) SetResolvePostureContext\(fn ResolvePostureContext\)](<#Resolver.SetResolvePostureContext>)
   - [func \(r \*Resolver\) SetRoutingLogger\(rl \*RoutingLogger\)](<#Resolver.SetRoutingLogger>)
+  - [func \(r \*Resolver\) SetUnratedPolicy\(p UnratedPolicy\)](<#Resolver.SetUnratedPolicy>)
   - [func \(r \*Resolver\) SmallModel\(\) \*ModelConfig](<#Resolver.SmallModel>)
   - [func \(r \*Resolver\) VideoModel\(\) \*ModelConfig](<#Resolver.VideoModel>)
 - [type Response](<#Response>)
@@ -979,6 +982,9 @@ Everything here stays best\-effort exactly like the direct path: no error from t
 - [type ToolDefinition](<#ToolDefinition>)
   - [func NewToolDefinition\(name, description string, params FunctionParameters\) ToolDefinition](<#NewToolDefinition>)
   - [func \(t \*ToolDefinition\) CountTokens\(tokenizer Tokenizer\) int](<#ToolDefinition.CountTokens>)
+- [type UnratedPolicy](<#UnratedPolicy>)
+  - [func ParseUnratedPolicy\(s string\) \(UnratedPolicy, bool\)](<#ParseUnratedPolicy>)
+  - [func \(p UnratedPolicy\) String\(\) string](<#UnratedPolicy.String>)
 - [type UploadStore](<#UploadStore>)
 - [type UsageStoreAttacher](<#UsageStoreAttacher>)
 - [type UsageStoreDrainer](<#UsageStoreDrainer>)
@@ -2101,6 +2107,13 @@ IsSupportedRuntime checks if the given runtime string is supported.
 
 IsTierFloorError reports whether err is \(or wraps\) a \*TierFloorError.
 
+<a name="IsUnrated"></a>
+## func IsUnrated
+
+	func IsUnrated(m *ModelConfig) bool
+
+IsUnrated reports whether a model is unrated for routing purposes: a nil model counts as unrated \(no measured block can exist\), otherwise it is exactly Quality.IsZero — the "dimension not measured" state \(quality.go IsZero doc\).
+
 <a name="IsValidEffort"></a>
 ## func IsValidEffort
 
@@ -2520,6 +2533,26 @@ ToolConstraintSupported reports whether a mode string is a recognized constraint
 	func ToolOutputMarkerStart(toolCallID string) string
 
 ToolOutputMarkerStart returns the START marker for a tool result, anchored on the tool\_call\_id so downstream consumers can correlate the fence with the originating tool call.
+
+<a name="UnratedPasses"></a>
+## func UnratedPasses
+
+	func UnratedPasses(policy UnratedPolicy, q Quality, floor int) bool
+
+UnratedPasses is the frozen gate semantic \(G\-RTS F9, leaf 11\): may a model of this quality participate on a lane whose difficulty\-derived floor is floor?
+
+	rated model (any non-zero Quality) -> always true: this policy
+	    governs UNRATED models only; sub-floor measured scores are the
+	    qualityFilter's own business (position 2, verbatim unchanged).
+	floor <= 0 (unclassified difficulty / non-quality class) -> always
+	    true: the lane is not quality-critical, the dimension is inert
+	    (C2 inertness rule survives the feature).
+	unrated + floor > 0:
+	    warn    -> true  (today's outcome pinned: serve, logged once)
+	    floor   -> false (cannot satisfy a non-zero bar)
+	    exclude -> false (dropped; the last-resort rule lives at the
+	              call site, not in this predicate)
+	
 
 <a name="UserMessage"></a>
 ## func UserMessage
@@ -8611,6 +8644,13 @@ SetResolvePostureContext installs the prompt seam. Nil is a no\-op \(typed\-nil 
 
 SetRoutingLogger attaches a routing decision logger. Pass nil to disable \(the setter is a no\-op on nil to honor the CLAUDE.md typed\-nil setter rule\).
 
+<a name="Resolver.SetUnratedPolicy"></a>
+### func \(\*Resolver\) SetUnratedPolicy
+
+	func (r *Resolver) SetUnratedPolicy(p UnratedPolicy)
+
+SetUnratedPolicy installs the finding\-K unrated\-model policy \(daemon wiring of llm.unrated\_policy, leaf 11\). Stored on the resolver's atomic so the selection chain and the alias rotation hooks read it lock\-free; warn \(the zero value\) needs no call at all — an unwired resolver is byte\-identical to the pre\-leaf behavior.
+
 <a name="Resolver.SmallModel"></a>
 ### func \(\*Resolver\) SmallModel
 
@@ -10377,6 +10417,47 @@ NewToolDefinition creates a new tool definition.
 	func (t *ToolDefinition) CountTokens(tokenizer Tokenizer) int
 
 CountTokens returns the approximate token count for a tool definition. Uses the provided tokenizer if available, otherwise falls back to character\-based heuristic.
+
+<a name="UnratedPolicy"></a>
+## type UnratedPolicy
+
+UnratedPolicy decides how a model with an all\-zero Quality block \("unrated": never measured\) participates in selection when a difficulty\-derived quality floor actually binds \(floor \> 0\). Finding K: zero Quality previously passed silently, so complexity\-aware routing fell through to plain cost/health ordering on exactly the turns the floor exists to police.
+
+Config surface: llm.unrated\_policy \(review\-hardening tree, leaf 11\). The default is UnratedPolicyWarn: behavior is byte\-identical to the pre\-leaf outcome \(the unrated model serves\), with one slog.Info per model — the silent degradation becomes an observed one, never a new gate. floor and exclude are opt\-in and only bind on quality\-critical lanes \(floor \> 0\); no policy ever hard\-fails selection \(the exclude last\-resort rule below\).
+
+	type UnratedPolicy int
+
+<a name="UnratedPolicyWarn"></a>
+
+	const (
+	    // UnratedPolicyWarn serves an unrated model on a floored lane and
+	    // logs once per model. Zero-value default.
+	    UnratedPolicyWarn UnratedPolicy = iota
+	    // UnratedPolicyFloor treats an unrated model as the lowest quality
+	    // tier: it cannot satisfy a difficulty-derived QualityFloorFor bar
+	    // above zero (it is skipped, like a measured model scoring below
+	    // the floor).
+	    UnratedPolicyFloor
+	    // UnratedPolicyExclude drops unrated models from candidate sets —
+	    // UNLESS dropping them would starve the request: when every
+	    // remaining candidate is unrated, the first one serves with a warn
+	    // (never a hard-fail; selection must always land somewhere).
+	    UnratedPolicyExclude
+	)
+
+<a name="ParseUnratedPolicy"></a>
+### func ParseUnratedPolicy
+
+	func ParseUnratedPolicy(s string) (UnratedPolicy, bool)
+
+ParseUnratedPolicy maps a config string to the enum. Unknown or empty values fall back to the warn default \(never a fail\-closed surprise for a typo\); the bool is false when the input was non\-empty and unrecognized so callers can warn about the typo.
+
+<a name="UnratedPolicy.String"></a>
+### func \(UnratedPolicy\) String
+
+	func (p UnratedPolicy) String() string
+
+String renders the policy back to its config vocabulary.
 
 <a name="UploadStore"></a>
 ## type UploadStore

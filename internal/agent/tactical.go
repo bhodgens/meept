@@ -105,9 +105,17 @@ type TacticalScheduler struct {
 	validatorManager  *validator.ValidatorManager
 	escalationManager *EscalationManager
 	logger            *slog.Logger
-	globalSemaphore   chan struct{}            // Global execution limit
-	agentSemaphore    map[string]chan struct{} // Per-agent concurrency slots
-	semaphoreMu       sync.Mutex               // Protects agentSemaphore map
+	// completionStrict resolves TacticalSchedulerConfig.CompletionStrict:
+	// nil config = true (HI-1 strict completion is the shipped default,
+	// owner ruling 2026-12-18, plan 20261218-review-hardening). When true:
+	// an Unreviewed successfully-terminal step without evidence rows blocks
+	// silent task completion (D1), and a needs_info review terminalizes the
+	// step as task.StepNeedsInfo and parks the task at awaiting_approval
+	// instead of force-completing it (D2).
+	completionStrict bool
+	globalSemaphore  chan struct{}            // Global execution limit
+	agentSemaphore   map[string]chan struct{} // Per-agent concurrency slots
+	semaphoreMu      sync.Mutex               // Protects agentSemaphore map
 	// slotLeases maps a step ID to the execution slot scheduleStep
 	// acquired for that step. Release returns only that lease, once.
 	// Retry requeues keep the lease so the continuation still occupies
@@ -473,6 +481,15 @@ type TacticalSchedulerConfig struct {
 	// AllotmentCfg controls the allotment math. Zero value is defaulted to
 	// DefaultAllotmentConfig() in NewTacticalScheduler.
 	AllotmentCfg AllotmentConfig
+
+	// CompletionStrict mirrors agent.completion_strict (HI-1, plan
+	// 20261218-review-hardening): nil = STRICT (the unconfigured default,
+	// owner ruling 2026-12-18) — an Unreviewed terminal step with no
+	// evidence rows blocks silent task completion, and a needs_info review
+	// terminalizes the step as StepNeedsInfo and parks the task at
+	// awaiting_approval instead of force-completing it. A pointer to false
+	// restores the pre-HI-1 behavior byte-identically (rollback flag).
+	CompletionStrict *bool
 }
 
 // NewTacticalScheduler creates a new tactical scheduler.
@@ -523,16 +540,19 @@ func NewTacticalScheduler(cfg TacticalSchedulerConfig) *TacticalScheduler {
 	}
 
 	return &TacticalScheduler{
-		stepStore:              cfg.StepStore,
-		taskStore:              cfg.TaskStore,
-		queue:                  cfg.Queue,
-		registry:               cfg.Registry,
-		bus:                    cfg.Bus,
-		pairManager:            cfg.PairManager,
-		reviewManager:          cfg.ReviewManager,
-		validatorManager:       cfg.ValidatorManager,
-		escalationManager:      cfg.EscalationManager,
-		logger:                 cfg.Logger,
+		stepStore:         cfg.StepStore,
+		taskStore:         cfg.TaskStore,
+		queue:             cfg.Queue,
+		registry:          cfg.Registry,
+		bus:               cfg.Bus,
+		pairManager:       cfg.PairManager,
+		reviewManager:     cfg.ReviewManager,
+		validatorManager:  cfg.ValidatorManager,
+		escalationManager: cfg.EscalationManager,
+		logger:            cfg.Logger,
+		// HI-1: unconfigured = strict (owner ruling 2026-12-18); an explicit
+		// &false is the agent.completion_strict rollback.
+		completionStrict:       cfg.CompletionStrict == nil || *cfg.CompletionStrict,
 		globalSemaphore:        globalSemaphore,
 		agentSemaphore:         agentSemaphore,
 		semaphoreMu:            sync.Mutex{},
@@ -1339,8 +1359,25 @@ func (ts *TacticalScheduler) recordQuotaDeferral(stepID string, now time.Time) i
 // verdict (ValidationError) is. Validated stays FALSE here — nothing was
 // validated — and the in-memory state is assigned so a later full-row write
 // cannot serialize the pre-review state back over this one.
-func (ts *TacticalScheduler) terminalizeStepCompleted(step *task.TaskStep, reason string) {
+//
+// HI-1 D1 (plan 20261218-review-hardening): callers whose path ran NO review
+// flow AT ALL (the review-disabled branch) pass unreviewed=true; the stamp is
+// persisted alongside the terminalization so the strict completion gate can
+// see the gap. The reviewer-error and pair-managed callers keep the flag
+// false — the frozen pins (TestTacticalScheduler_ReviewerErrorDoesNotBlockTask)
+// hold their completion semantics, and the D1 scope in the leaf doc names the
+// review-disabled branch only.
+func (ts *TacticalScheduler) terminalizeStepCompleted(step *task.TaskStep, reason string, unreviewed bool) {
 	step.State = task.StepCompleted
+	if unreviewed {
+		// Assign-then-persist (the F2/F7 order rule): Update serializes
+		// unreviewed by value at call time.
+		step.Unreviewed = true
+		if err := ts.stepStore.Update(step); err != nil {
+			ts.logger.Warn("failed to persist unreviewed stamp",
+				"step_id", step.ID, "reason", reason, "error", err)
+		}
+	}
 	if err := ts.stepStore.SetState(step.ID, task.StepCompleted); err != nil {
 		ts.logger.Error("Failed to set step completed",
 			"step_id", step.ID, "reason", reason, "error", err)
@@ -1669,7 +1706,7 @@ func (ts *TacticalScheduler) OnJobCompleted(ctx context.Context, jobID string, r
 			// PairManager without any validation/review flow; the
 			// task-level gate no longer blocks a missing Validated flag
 			// (see the gate scoping in the finalize block).
-			ts.terminalizeStepCompleted(step, "pair-managed step handed back to PairManager")
+			ts.terminalizeStepCompleted(step, "pair-managed step handed back to PairManager", false)
 
 			// Run next pair round asynchronously. The error return is
 			// deliberately discarded: this is a fire-and-forget round with
@@ -2280,7 +2317,7 @@ func (ts *TacticalScheduler) OnJobCompleted(ctx context.Context, jobID string, r
 			// permanently block the task — the step executed
 			// successfully, so terminalize it and record that no
 			// validation/review flow ran.
-			ts.terminalizeStepCompleted(step, "reviewer error: "+err.Error())
+			ts.terminalizeStepCompleted(step, "reviewer error: "+err.Error(), false)
 		} else {
 			// Handle review result
 			if err := ts.handleReviewResult(ctx, step, reviewResult); err != nil {
@@ -2291,7 +2328,9 @@ func (ts *TacticalScheduler) OnJobCompleted(ctx context.Context, jobID string, r
 		// No review manager or review disabled - mark completed directly.
 		// F3: this path runs no validation/review flow either; the gate
 		// below no longer treats a missing Validated flag as failure.
-		ts.terminalizeStepCompleted(step, "review disabled or no review manager")
+		// HI-1 D1: this is the review-disabled path the leaf names — stamp
+		// Unreviewed so the strict completion gate below sees the gap.
+		ts.terminalizeStepCompleted(step, "review disabled or no review manager", true)
 	}
 
 	// Propagate context to next ready steps (handoff if wired, legacy fallback otherwise)
@@ -2495,9 +2534,49 @@ func (ts *TacticalScheduler) OnJobCompleted(ctx context.Context, jobID string, r
 		// terminal (and is the outcome the claim-vs-evidence backstop
 		// needs, now that the branch is reachable).
 		taskFailed := len(failedSteps) > 0 || validationBlock != ""
-		if taskFailed {
+		switch {
+		case taskFailed:
 			t.SetState(task.StateFailed)
-		} else {
+		case ts.completionStrict && t.State == task.StateAwaitingApproval:
+			// The D2 needs_info park (handleReviewResult earlier in this
+			// same invocation, or a sibling step's park) owns this task:
+			// completion never overwrites a pending human decision.
+			ts.logger.Info("Task parked at approval gate; skipping completion finalization",
+				"task_id", step.TaskID)
+			return nil
+		case ts.completionStrict:
+			// HI-1 D1 (plan 20261218-review-hardening): strict completion —
+			// an Unreviewed, evidence-less successfully-terminal step (or an
+			// unresolved needs_info step) blocks StateCompleted through this
+			// check. Park the task at awaiting_approval instead (legal edge;
+			// the existing task.approve/task.reject RPC cards + the
+			// task.pending_approval listener are the escalation surface —
+			// no new surface) and keep all bookkeeping that already landed.
+			if reason := ts.strictCompletionBlock(step.TaskID); reason != "" {
+				if err := t.SetStateChecked(task.StateAwaitingApproval); err != nil {
+					// Illegal source edge: mirror the M-3 registry precedent —
+					// keep the bookkeeping, block the TRANSITION; the task
+					// stays non-terminal and the gap stays visible.
+					ts.logger.Warn("strict completion: cannot park task at approval gate; leaving state untouched",
+						"task_id", step.TaskID, "state", string(t.State), "reason", reason, "error", err)
+					return nil
+				}
+				if err := ts.taskStore.Update(t); err != nil {
+					ts.logger.Error("strict completion: failed to persist awaiting_approval park",
+						"task_id", step.TaskID, "error", err)
+					return nil
+				}
+				ts.logger.Warn("HI-1 strict completion: task parked at approval gate instead of completing",
+					"task_id", step.TaskID, "reason", reason)
+				// Existing approval-notification path (leaf 01 goal 5): the
+				// TUI renders task.pending_approval as the approval card
+				// (internal/tui/approval_card.go).
+				ts.parkApprovalEvent(step.TaskID, reason, t)
+				return nil
+			}
+			t.SetState(task.StateCompleted)
+		default:
+			// strict=false: pre-HI-1 behavior, byte-identical (rollback flag).
 			t.SetState(task.StateCompleted)
 		}
 		if err := ts.taskStore.Update(t); err != nil {
@@ -2620,7 +2699,26 @@ func (ts *TacticalScheduler) handleReviewResult(ctx context.Context, step *task.
 
 	// NeedsInfo: tactical forces completion so the overall task can proceed;
 	// humans can intervene out-of-band if needed.
+	//
+	// HI-1 D2 (plan 20261218-review-hardening): under completion_strict
+	// (the unconfigured default) the verdict terminalizes the step as
+	// task.StepNeedsInfo instead of StepCompleted and parks the TASK at
+	// awaiting_approval via the legal executing -> awaiting_approval edge,
+	// so an unresolved needs_info review can never ride into a silent task
+	// completion; the existing task.approve/task.reject RPC cards are the
+	// escalation surface. Strict=false keeps the legacy force-complete below
+	// byte-identically.
 	if result.Status == ReviewNeedsInfo {
+		if ts.completionStrict {
+			if err := ts.stepStore.SetState(step.ID, task.StepNeedsInfo); err != nil {
+				ts.logger.Error("Failed to terminalize step as needs_info", "step_id", step.ID, "error", err)
+			}
+			step.State = task.StepNeedsInfo
+			ts.logger.Info("Review needs_info: step terminalized, task parked at approval gate",
+				"step_id", step.ID, "task_id", step.TaskID)
+			ts.parkTaskForNeedsInfo(step.TaskID, step.ID, result.Feedback)
+			return nil
+		}
 		if err := ts.stepStore.SetState(step.ID, task.StepCompleted); err != nil {
 			ts.logger.Error("Failed to set step to completed", "error", err)
 		}
@@ -3361,6 +3459,109 @@ func (ts *TacticalScheduler) runValidationGate(_ context.Context, taskID string)
 		"steps_checked", len(steps),
 	)
 	return nil
+}
+
+// parkApprovalEvent publishes the existing approval-notification surface for
+// a HI-1-parked task (leaf 01 goal 5): the TUI renders task.pending_approval
+// as the approval card (internal/tui/approval_card.go). The session_id key is
+// OMITTED for unbound tasks on purpose: the card handler treats an explicit
+// empty session_id as "belongs to no chat" and drops the event, while a
+// missing key follows the legacy-publisher best-effort render path.
+func (ts *TacticalScheduler) parkApprovalEvent(taskID, reason string, t *task.Task) {
+	payload := map[string]any{
+		KeyTaskID: taskID,
+		"reason":  reason,
+	}
+	if sid := firstLinkedSession(t); sid != "" {
+		payload["session_id"] = sid
+	}
+	ts.publishEvent("task.pending_approval", payload)
+}
+
+// strictCompletionBlock returns a human-readable reason when HI-1 blocks a
+// task from reaching StateCompleted through the completion check
+// (completion_strict=true), or "" when the task may complete:
+//   - D1: any successfully-terminal step stamped Unreviewed with ZERO
+//     meaningful Evidence rows — the step was terminalized by a path that
+//     ran no review/validation flow and carries no independently observed
+//     proof, so completing the task would be trusting a self-report.
+//   - D2: any step terminalized as task.StepNeedsInfo — the review verdict
+//     was never resolved.
+//
+// The evidence read mirrors ralph_loop's hasIndependentCapEvidence shape —
+// the step.Evidence persisted JSON via the structural zero-value rule
+// (hasMeaningfulEvidence) — without importing loop internals.
+func (ts *TacticalScheduler) strictCompletionBlock(taskID string) string {
+	steps, err := ts.stepStore.ListByTaskID(taskID)
+	if err != nil {
+		// Fail closed: the strict flag means "do not complete without
+		// proof", and proof we could not read is not proof.
+		ts.logger.Warn("strict completion: step listing failed; treating evidence as absent",
+			"task_id", taskID, "error", err)
+		return "steps unreadable under completion_strict"
+	}
+	for _, s := range steps {
+		if s == nil {
+			continue
+		}
+		if s.State == task.StepNeedsInfo {
+			return fmt.Sprintf("step %s awaits human input (needs_info)", s.ID)
+		}
+		if s.Unreviewed && s.State.IsSuccessfullyTerminal() && !hasMeaningfulEvidence(s.Evidence) {
+			return fmt.Sprintf("step %s terminalized without review and carries no evidence rows", s.ID)
+		}
+	}
+	return ""
+}
+
+// parkTaskForNeedsInfo executes the HI-1 D2 task-side move: park the task at
+// awaiting_approval via the legal edge and notify the existing approval
+// surface. A task already awaiting_approval or terminal is left alone; an
+// illegal source edge (e.g. testing) keeps today's bookkeeping and blocks
+// the transition (M-3 precedent). Errors are logged, never returned: the
+// step terminalization already landed and the caller's review handling must
+// not fail on the task-side escalation.
+func (ts *TacticalScheduler) parkTaskForNeedsInfo(taskID, stepID, feedback string) {
+	if ts.taskStore == nil {
+		return
+	}
+	t, err := ts.taskStore.GetByID(taskID)
+	if err != nil || t == nil {
+		ts.logger.Error("needs_info park: task read failed", "task_id", taskID, "error", err)
+		return
+	}
+	if t.State == task.StateAwaitingApproval {
+		return // already parked
+	}
+	if t.State.IsTerminal() {
+		// F6 rule: never resurrect a terminalized task.
+		ts.logger.Info("needs_info park: task already terminal; skipping",
+			"task_id", taskID, "state", string(t.State))
+		return
+	}
+	if err := t.SetStateChecked(task.StateAwaitingApproval); err != nil {
+		ts.logger.Warn("needs_info park: illegal edge; leaving task state untouched",
+			"task_id", taskID, "state", string(t.State), "error", err)
+		return
+	}
+	if err := ts.taskStore.UpdateWithoutCounters(t); err != nil {
+		ts.logger.Error("needs_info park: persist failed", "task_id", taskID, "error", err)
+		return
+	}
+	ts.logger.Info("Task parked at approval gate after needs_info review",
+		"task_id", taskID, "step_id", stepID)
+	ts.parkApprovalEvent(taskID,
+		fmt.Sprintf("step %s review needs more info: %s", stepID, truncateString(feedback, 200)), t)
+}
+
+// firstLinkedSession is the owning-session hint for approval cards
+// (strategic.awaitUserApproval ships the same key); "" when unbound, which
+// the TUI treats as belonging to the active transcript.
+func firstLinkedSession(t *task.Task) string {
+	if t == nil || len(t.LinkedSessions) == 0 {
+		return ""
+	}
+	return t.LinkedSessions[0]
 }
 
 // allStepsTerminalWithFailures reports whether every step for a task is in a

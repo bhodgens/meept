@@ -5,9 +5,8 @@
 // tool timeout: tools.default_timeout_secs, typed ErrToolTimeout, per-tool
 // override, MCP exemption).
 //
-// The gate tests themselves carry `//go:build e2e && harden_completion_pending`
-// and are intentionally excluded from the default e2e sweep until impl
-// leaves 01/02/03 land; those leaves lift only the ` &&
-// harden_completion_pending` token. This doc.go keeps the package loadable
-// for the pre-commit analyzers.
+// The ` && harden_completion_pending` token was lifted by impl leaves
+// 01 (completion_gate_test.go, HI-1 D1/D2/D3) and 03 (timeout_gate_test.go,
+// HI-3); both files now run in the default e2e sweep. This doc.go keeps
+// the package loadable for the pre-commit analyzers.
 package harden_completion

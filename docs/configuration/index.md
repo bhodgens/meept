@@ -105,6 +105,22 @@ deadline error, so the agent loop sees "tool failed" instead of a hang.
 | `tools.default_timeout_secs` | int | 120 | Per-call timeout applied to tools without a self-declared budget; `0` disables the wrapper; negative is a validation error |
 | `tools.timeouts` | map[string]int | `{}` | Per-tool overrides in seconds, keyed by exact tool name; a named entry overrides the default for that tool; `<= 0` values are validation errors |
 
+### Strict Completion (`agent.completion_strict`)
+
+HI-1 (plan 20261218-review-hardening): tasks with unreviewed, evidence-less
+steps no longer auto-complete. Under the strict default a step terminalized
+with no review flow (`unreviewed` stamp) and zero tool-issued evidence rows —
+or a step whose review ended `needs_info` — parks its task at
+`awaiting_approval` for the human approval surfaces (`task.approve` /
+`task.reject`) instead of reaching `completed`; the registry job-count
+auto-complete additionally requires every step row terminal AND evidence-
+bearing. `false` restores the pre-HI-1 self-report behavior byte-identically
+(rollback flag; see [Features](../features.md#strict-completion-agentcompletion_strict-default-true)).
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `agent.completion_strict` | bool | true | Block silent task completion on unreviewed, evidence-less steps (D1/D2/D3); false = legacy behavior |
+
 ### Notifications
 
 | Field | Type | Default | Description |

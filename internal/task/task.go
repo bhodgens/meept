@@ -92,6 +92,82 @@ type Task struct {
 	// task_state_transitions row. Not a persisted column, not serialized;
 	// consumed via takePendingReopenAudit. See internal/task/reopen.go.
 	pendingAudit *taskAuditNote
+
+	// stepSource is the in-memory step-store handle stamped by the Store
+	// scans (never serialized, never a column): it lets a loaded Task grade
+	// its own step evidence for HI-1 D3 strict completion
+	// (AllStepsHaveTerminalEvidence, plan 20261218-review-hardening).
+	// A Task built bare (no store round-trip) has no visible step rows and
+	// the predicate falls back to the legacy jobs-only rule.
+	stepSource *StepStore
+}
+
+// AllStepsHaveTerminalEvidence reports (HI-1 D3, plan
+// 20261218-review-hardening) whether every step row of this task is BOTH
+// terminal AND carries at least one tool-issued Evidence row — the
+// integrity condition the strict Registry.CompleteJob auto-complete gates
+// on. Semantics:
+//   - no step source or zero step rows: true — the legacy jobs-only task
+//     keeps today's count rule (leaf 02's documented fallback; the caller
+//     marks the audit trail).
+//   - any non-terminal step: false — counts satisfied while a step is
+//     still open is itself a self-report that must not auto-complete.
+//   - any terminal step without a meaningful Evidence row (Type/Subject/
+//     Value all zero): false — a terminal, evidence-less step is exactly
+//     the unverified self-report HI-1 closes. Structural check mirrors the
+//     agent layer's hasMeaningfulEvidence zero-value-artifact rule: an
+//     all-zero entry is NOT evidence.
+//   - a step-store read error fails CLOSED (false): the strict flag means
+//     "do not complete without proof," and proof we could not read is not
+//     proof.
+func (t *Task) AllStepsHaveTerminalEvidence() bool {
+	if t == nil {
+		return true
+	}
+	if t.stepSource == nil {
+		return true // bare Task: no step rows visible -> legacy jobs-only fallback
+	}
+	steps, err := t.stepSource.ListByTaskID(t.ID)
+	if err != nil {
+		return false
+	}
+	for _, s := range steps {
+		if s == nil || !s.State.IsTerminal() {
+			return false
+		}
+		if !stepEvidenceRowsPresent(s) {
+			return false
+		}
+	}
+	return true
+}
+
+// stepEvidenceRowsPresent reports whether the step carries at least one
+// structurally meaningful evidence row. A zero-value entry (the daemon
+// prose-envelope decode artifact — see the F8 comment in
+// internal/agent/tactical.go) is not evidence.
+func stepEvidenceRowsPresent(s *TaskStep) bool {
+	for _, e := range s.Evidence {
+		if e.Type != "" || e.Subject != "" || e.Value != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// hasStepRows reports whether this task's store view has any step rows at
+// all (the legacy jobs-only detection for the D3 audit marker). A read
+// error is reported as "unknown" (false, nil) so callers keep the count
+// rule rather than dead-locking on a transient DB failure.
+func (t *Task) hasStepRows() (bool, error) {
+	if t == nil || t.stepSource == nil {
+		return false, nil
+	}
+	steps, err := t.stepSource.ListByTaskID(t.ID)
+	if err != nil {
+		return false, err
+	}
+	return len(steps) > 0, nil
 }
 
 // NewTask creates a new task with default values.

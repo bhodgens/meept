@@ -19703,6 +19703,15 @@ TacticalSchedulerConfig holds configuration for the tactical scheduler.
 	    // AllotmentCfg controls the allotment math. Zero value is defaulted to
 	    // DefaultAllotmentConfig() in NewTacticalScheduler.
 	    AllotmentCfg AllotmentConfig
+	
+	    // CompletionStrict mirrors agent.completion_strict (HI-1, plan
+	    // 20261218-review-hardening): nil = STRICT (the unconfigured default,
+	    // owner ruling 2026-12-18) — an Unreviewed terminal step with no
+	    // evidence rows blocks silent task completion, and a needs_info review
+	    // terminalizes the step as StepNeedsInfo and parks the task at
+	    // awaiting_approval instead of force-completing it. A pointer to false
+	    // restores the pre-HI-1 behavior byte-identically (rollback flag).
+	    CompletionStrict *bool
 	}
 
 <a name="TaintBeforeToolCall"></a>
