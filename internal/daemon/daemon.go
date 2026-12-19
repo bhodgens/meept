@@ -19,6 +19,7 @@ import (
 
 	"github.com/caimlas/meept/internal/agent"
 	"github.com/caimlas/meept/internal/agent/turnjournal"
+	"github.com/caimlas/meept/internal/auditlog"
 	"github.com/caimlas/meept/internal/auth"
 	"github.com/caimlas/meept/internal/bus"
 	"github.com/caimlas/meept/internal/calendar"
@@ -256,6 +257,12 @@ func New(cfg *Config) (daemon *Daemon, err error) {
 	if fullCfg.Transport.RPC.Enabled {
 		rpcServer = rpc.New(&rpc.Config{
 			SocketPath: cfg.SocketPath,
+			// Leaf 08 (finding F): the peer-cred allowlist is now real
+			// enforcement at the accept stage when a list is set.
+			// enforce_allowed_uids=false is the log-only rollback flag.
+			AllowedUIDs:        fullCfg.Transport.RPC.AllowedUIDs,
+			EnforceAllowedUIDs: fullCfg.Transport.RPC.EnforceAllowedUIDs,
+			PeerCredLog:        &fullCfg.Transport.RPC.PeerCredLog,
 		}, msgBus, logger)
 
 		// Async chat submit (leaf 02): the proxy's default submit handler
@@ -572,6 +579,19 @@ func New(cfg *Config) (daemon *Daemon, err error) {
 		// bound loopback address and leak-attempt counter via daemon.status.
 		if rpcServer != nil {
 			rpcServer.SecretsProxyStatusGetter = components.SecretsProxyStatus
+		}
+
+		// Wire the session-store durability state getter (HI-2, finding B):
+		// "degraded" when boot fell back to the in-memory session store via
+		// daemon.allow_in_memory. The flag is set inside NewComponents and
+		// never mutated afterwards, so the closure is race-free.
+		if rpcServer != nil {
+			rpcServer.PersistenceGetter = func() string {
+				if components.DegradedPersistence {
+					return "degraded"
+				}
+				return "durable"
+			}
 		}
 
 		// Wire dispatcher classification-method stats getter (exposes the
@@ -907,6 +927,9 @@ func New(cfg *Config) (daemon *Daemon, err error) {
 		// maps a primary session id or thread id to the owning
 		// conversation. nil-safe setter: unset keeps legacy behavior.
 		rpcServer.SetDispatchSessionStore(nilSafeSessionStore(components))
+		// Leaf 08: count accept-stage UID rejections in metrics_live
+		// (rpc.uid_rejected, tag reason). Nil-safe setter.
+		rpcServer.SetMetricsStore(metricsStore)
 		logger.Info("Dispatch trace RPC handlers registered")
 	}
 
@@ -1851,6 +1874,16 @@ func New(cfg *Config) (daemon *Daemon, err error) {
 				httpOpts = append(httpOpts, http.WithWebhookRoute(components.EmployeeManager.RegisterWebhookRoute))
 				logger.Info("webhook trigger route enabled", "path", "POST /api/v1/webhooks/{id}")
 			}
+
+			// Intake webhook source seam (HI-6, leaf 15): mounts
+			// POST /api/v1/intake/events ONLY when intake.sources lists
+			// kind="webhook" entries under an enabled [intake] block.
+			// The bridge resolves the goal linker lazily per request —
+			// this options block runs before components.Start, where
+			// EmployeeManager/EffectsLedger land.
+			if bridge := wireIntakeWebhookSources(components, logger); bridge != nil {
+				httpOpts = append(httpOpts, http.WithIntakeWebhookRoute(bridge.RegisterRoutes))
+			}
 			if rpcServer != nil && components.EmployeeManager != nil {
 				agentHandler := employeepkg.NewAgentAPIHandler(employeepkg.RPCCallback(rpcServer.CallMethod))
 				// Same store HTTP auth already validated against. Nil when
@@ -2684,6 +2717,23 @@ func (d *Daemon) Run(ctx context.Context) error {
 			RetentionDays: retention,
 			Logger:        d.logger,
 		})
+	}
+
+	// Audit chain retention sweep (plans/20261218-review-hardening
+	// leaf 05, finding H): daily Prune of the tool-gate audit chain —
+	// rows older than auditlog.retention_days AND beyond auditlog.keep_last,
+	// anchored with a chain_checkpoint record so VerifyChain bridges the
+	// pruned tail. Same async-startup pattern as the spill sweep above;
+	// retention_days <= 0 (or keep_last <= 0) disables the prune inside
+	// RetentionPolicyFromDays, the loop still runs (cheap no-op). Only the
+	// ONE shared chain store (bughunt D3) is swept; a degraded (nil) store
+	// returns from RetentionLoop immediately. Shutdown cancels ctx.
+	if d.fullConfig != nil && d.components != nil && d.components.ToolGateAudit != nil {
+		go auditlog.RetentionLoop(ctx, d.components.ToolGateAudit,
+			auditlog.RetentionPolicyFromDays(
+				d.fullConfig.AuditLog.RetentionDays,
+				d.fullConfig.AuditLog.KeepLast),
+			d.logger)
 	}
 
 	// Consolidation tick (bughunt M3): start the memory manager's own periodic

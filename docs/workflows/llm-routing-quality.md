@@ -45,6 +45,20 @@ surfaces `*QualityFloorError` (wraps `ErrQualityFloor`, NonRetryable) —
 never a best-effort sub-floor serve. `config/models.json5` ships the shape
 documented but UNSET (plan Q1 ruling: ship EMPTY).
 
+**Unrated policy (finding K, leaf 11)**: `llm.unrated_policy` governs
+models whose Quality block is entirely zero ("unrated") once a floor
+binds. `warn` (default, empty = same): the model serves exactly as before
+with one `slog.Info` per model per process — the silent degradation
+becomes observable, never a new gate. `floor`: the model is treated as the
+lowest tier and cannot satisfy a non-zero floor (chain Skip; alias
+rotation re-picks via `unratedPass`, sticky pin follows). `exclude`: the
+model is dropped from candidates — with a LAST-RESORT rule everywhere:
+if every candidate would be dropped, the original winner serves with a
+`slog.Warn`; selection never hard-fails from this policy. The seam lives
+INSIDE `qualityFilter` (position 2), not as a chain position 4 (C1 stays
+frozen); difficulty 0 / non-quality capabilities keep the whole dimension
+inert. `UnratedPasses` is the pure predicate the gate pins.
+
 ## R2 admission (C3) — `admission.go` + rotation/bare-client gates
 
 Pre-dispatch context-fit rejection, the frozen rule

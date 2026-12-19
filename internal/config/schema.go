@@ -95,6 +95,7 @@ type Config struct {
 	Tooling             ToolingConfig             `json:"tooling"            toml:"tooling"`
 	Compaction          CompactionConfig          `json:"compaction"         toml:"compaction"`
 	Spill               SpillConfig               `json:"spill"              toml:"spill"`
+	AuditLog            AuditLogConfig            `json:"auditlog"           toml:"auditlog"`
 	Session             SessionConfig             `json:"session"            toml:"session"`
 	Cluster             ClusterConfig             `json:"cluster"             toml:"cluster"`
 	Bots                BotsConfig                `json:"bots"                toml:"bots"`
@@ -126,14 +127,18 @@ type Config struct {
 	Metrics             MetricsConfig             `json:"metrics"              toml:"metrics"`
 	GitHub              GitHubConfig              `json:"github"               toml:"github"`
 	Intake              IntakeConfig              `json:"intake"               toml:"intake"`
-	Kanban              KanbanConfig              `json:"kanban"               toml:"kanban"`
-	Slack               SlackConfig               `json:"slack"                toml:"slack"`
-	Signal              SignalConfig              `json:"signal"               toml:"signal"`
-	Delegation          DelegationConfig          `json:"delegation,omitzero"  toml:"delegation"`
-	Contact             ContactConfig             `json:"contact,omitzero"     toml:"contact"`
-	Ledger              LedgerConfig              `json:"ledger"               toml:"ledger"`
-	Parking             ParkingConfig             `json:"parking"              toml:"parking"`
-	Awareness           AwarenessConfig           `json:"awareness"            toml:"awareness"`
+	// Tools is the ROOT [tools] section (registry tool-execution
+	// defaults, HI-3) — NOT the nested [agent.tools] (AgentToolsConfig)
+	// above. The daemon arms tools.Registry from it at construction.
+	Tools      ToolsConfig      `json:"tools"                toml:"tools"`
+	Kanban     KanbanConfig     `json:"kanban"               toml:"kanban"`
+	Slack      SlackConfig      `json:"slack"                toml:"slack"`
+	Signal     SignalConfig     `json:"signal"               toml:"signal"`
+	Delegation DelegationConfig `json:"delegation,omitzero"  toml:"delegation"`
+	Contact    ContactConfig    `json:"contact,omitzero"     toml:"contact"`
+	Ledger     LedgerConfig     `json:"ledger"               toml:"ledger"`
+	Parking    ParkingConfig    `json:"parking"              toml:"parking"`
+	Awareness  AwarenessConfig  `json:"awareness"            toml:"awareness"`
 	// RefusalSupervisor configures the opt-in refusal-supervisor judge
 	// lane (refusal-supervisor plan C-RS1, A1): the refusal_supervisor
 	// block of meept.json5 — a small local judge that inspects
@@ -238,6 +243,34 @@ type IntakeConfig struct {
 	// ProjectNumber is a GitHub Projects V2 project number for
 	// ticket projection; 0 = projection disabled.
 	ProjectNumber int64 `json:"project_number" toml:"project_number"`
+	// Sources is the intake source registry (HI-6, leaf 15): a list of
+	// kind-bearing entries driving daemon wiring — {kind:"github",
+	// repo, required_labels} and {kind:"webhook", source_id}. Empty
+	// (the shipped default) keeps the legacy single-poller shape: the
+	// top-level watch_repo/required_labels fields build the one GitHub
+	// source, byte-identical wiring. When non-empty the registry is
+	// authoritative and each entry is validated per kind.
+	Sources []IntakeSource `json:"sources" toml:"sources"`
+}
+
+// IntakeSource is one entry of intake.sources (HI-6). Kind selects the
+// built-in source implementation; the kind-specific params are flat
+// here because the registry is small and config decoding stays
+// schema-typed (no map[string]any escape hatch).
+type IntakeSource struct {
+	// Kind is the registry key: "github" (poll watch repo) or "webhook"
+	// (push source feeding the same ticket->goal->projection seam). Any
+	// other value fails ValidateEnabled — the registry knows only
+	// shipped kinds.
+	Kind string `json:"kind" toml:"kind"`
+	// Repo is the "owner/repo" watched — REQUIRED for kind "github".
+	Repo string `json:"repo" toml:"repo"`
+	// RequiredLabels is the per-source label gate (github kind; empty
+	// = no gate).
+	RequiredLabels []string `json:"required_labels" toml:"required_labels"`
+	// SourceID identifies a webhook source (its tickets namespace as
+	// intake:<sourceID>#<event_id>) — REQUIRED for kind "webhook".
+	SourceID string `json:"source_id" toml:"source_id"`
 }
 
 // KanbanConfig carries the [kanban] board-projection subsystem block
@@ -354,6 +387,24 @@ func (c IntakeConfig) ValidateEnabled() error {
 	}
 	if len(missing) > 0 {
 		return fmt.Errorf("intake.enabled requires intake.%s to be set", strings.Join(missing, " and intake."))
+	}
+	// Per-kind source-registry validation (HI-6, leaf 15): the registry
+	// knows only shipped kinds, and each kind's required params must be
+	// present. Empty Sources is the legacy single-poller shape — valid.
+	for i, src := range c.Sources {
+		switch src.Kind {
+		case "github":
+			owner, repo, ok := strings.Cut(src.Repo, "/")
+			if !ok || owner == "" || repo == "" {
+				return fmt.Errorf("intake.sources[%d]: kind \"github\" requires a valid repo \"owner/repo\", got %q", i, src.Repo)
+			}
+		case "webhook":
+			if src.SourceID == "" {
+				return fmt.Errorf("intake.sources[%d]: kind \"webhook\" requires source_id", i)
+			}
+		default:
+			return fmt.Errorf("intake.sources[%d]: unknown kind %q (registry knows %q and %q)", i, src.Kind, "github", "webhook")
+		}
 	}
 	return nil
 }
@@ -1052,6 +1103,21 @@ type SpillConfig struct {
 	RetentionDays int `json:"retention_days" toml:"retention_days"`
 }
 
+// AuditLogConfig configures retention of the tamper-evident audit hash
+// chain (internal/auditlog; plans/20261218-review-hardening leaf 05,
+// finding H). The daily retention loop prunes rows older than
+// RetentionDays AND beyond the newest KeepLast, anchoring the pruned tail
+// with a chain_checkpoint record.
+type AuditLogConfig struct {
+	// RetentionDays is how long audit chain records are kept. <= 0 disables
+	// the prune sweep entirely (keep forever). Default 90.
+	RetentionDays int `json:"retention_days" toml:"retention_days"`
+	// KeepLast is the minimum number of newest records the prune always
+	// spares, regardless of age. <= 0 disables the prune sweep. Default
+	// 10000.
+	KeepLast int `json:"keep_last" toml:"keep_last"`
+}
+
 // SessionConfig holds session persistence and branching settings.
 type SessionConfig struct {
 	// Persistence enables session restore from SQLite on startup.
@@ -1173,11 +1239,25 @@ type DaemonConfig struct {
 	// is a product decision. When false the store is never opened and
 	// legacy behaviour is byte-identical. Wiring lands in leaves
 	// 02/03 of that tree; this field is respected nowhere else yet.
-	TurnJournalEnabled bool                 `json:"turn_journal_enabled"   toml:"turn_journal_enabled"`
-	Uploads            UploadsConfig        `json:"uploads"              toml:"uploads"`
-	UserInstructions   InstructionConfig    `json:"user_instructions"    toml:"user_instructions"`
-	Verification       VerificationDefaults `json:"verification"         toml:"verification"`
-	OutputFilters      OutputFiltersConfig  `json:"output_filters"       toml:"output_filters"`
+	TurnJournalEnabled bool `json:"turn_journal_enabled"   toml:"turn_journal_enabled"`
+	// AllowInMemory is the operator opt-in for the in-memory session
+	// store fallback (HI-2, review-hardening finding B). When the
+	// SQLite session store fails to open at boot, the daemon REFUSES
+	// to start by default (false): serving chat on a store that forgets
+	// every session at exit is worse than not starting, and the old
+	// Warn-and-continue path made the data loss invisible. With
+	// allow_in_memory=true the daemon boots degraded instead — it logs
+	// ERROR, sets Components.DegradedPersistence, and every status
+	// surface (RPC "status"/"daemon.status", GET /api/v1/status)
+	// carries "persistence":"degraded" so clients can see the loss of
+	// durability. Shipped default FALSE is deliberate (opt-in rule,
+	// docs/agents/opt-in-defaults.md): the fallback is a footgun, not a
+	// feature.
+	AllowInMemory    bool                 `json:"allow_in_memory"        toml:"allow_in_memory"`
+	Uploads          UploadsConfig        `json:"uploads"              toml:"uploads"`
+	UserInstructions InstructionConfig    `json:"user_instructions"    toml:"user_instructions"`
+	Verification     VerificationDefaults `json:"verification"         toml:"verification"`
+	OutputFilters    OutputFiltersConfig  `json:"output_filters"       toml:"output_filters"`
 }
 
 // OutputFiltersConfig holds daemon-level output-filter defaults
@@ -1292,9 +1372,18 @@ type RPCTransportConfig struct {
 	Enabled    bool   `json:"enabled"     toml:"enabled"`     // Enable Unix socket RPC (default: true)
 	SocketPath string `json:"socket_path" toml:"socket_path"` // Unix socket path (default: "~/.meept/meept.sock")
 	// AllowedUIDs restricts Unix-socket RPC connections to these
-	// kernel-verified peer UIDs. Empty (default) disables enforcement —
-	// log-only mode. The daemon logs each connection's OS user.
+	// kernel-verified peer UIDs. Empty (default) disables the check
+	// entirely — single-user path, connections are logged (peer_cred_log)
+	// but never rejected on this basis. Non-empty + EnforceAllowedUIDs:
+	// unlisted peers are closed at the accept stage before any handler
+	// runs.
 	AllowedUIDs []int `json:"allowed_uids" toml:"allowed_uids"`
+	// EnforceAllowedUIDs (leaf 08, finding F) makes a non-empty
+	// AllowedUIDs list reject unlisted peers instead of only warning.
+	// Default true — a configured list is the operator's intent; set it
+	// false as the rollback flag to restore log-only behavior without
+	// deleting the list. Irrelevant while AllowedUIDs is empty.
+	EnforceAllowedUIDs bool `json:"enforce_allowed_uids" toml:"enforce_allowed_uids"`
 	// PeerCredLog controls per-connection Debug logging of the peer UID
 	// (default: true).
 	PeerCredLog bool `json:"peer_cred_log" toml:"peer_cred_log"`
@@ -1410,6 +1499,15 @@ type LLMConfig struct {
 	// (context-engineering branch 06, C10). Default OFF: the fields are
 	// never constructed; capability is probed per (host, session) when on.
 	AKV LLMAKVConfig `json:"akv" toml:"akv"`
+	// UnratedPolicy governs models whose quality block is entirely zero
+	// ("unrated") on quality-critical turns (llm.unrated_policy, review-
+	// hardening leaf 11, finding K): "warn" (default — serve and log once
+	// per model, today's outcome pinned) | "floor" (treated as the lowest
+	// quality tier: cannot satisfy a difficulty-derived floor above zero)
+	// | "exclude" (dropped from candidates unless every candidate would
+	// drop — then serve with a warn; selection is never hard-failed).
+	// Empty = "warn".
+	UnratedPolicy string `json:"unrated_policy" toml:"unrated_policy"`
 }
 
 // SessionAffinityConfig configures per-session affinity headers sent on
@@ -2559,6 +2657,17 @@ type AgentConfig struct {
 	Review ReviewConfig `json:"review" toml:"review"`
 	// Validation holds task completion validation settings
 	Validation ValidationConfig `json:"validation" toml:"validation"`
+	// CompletionStrict gates the HI-1 strict completion semantics (plan
+	// 20261218-review-hardening): a task with a terminalized step that was
+	// never reviewed (TaskStep.Unreviewed) and carries no Evidence rows
+	// cannot silently reach completed — the completion check parks it at
+	// awaiting_approval for a human; a needs_info review verdict terminalizes
+	// the step as needs_info and parks the task the same way.
+	// Registry.CompleteJob's count-only auto-complete additionally requires
+	// Task.AllStepsHaveTerminalEvidence. Default TRUE (owner ruling
+	// 2026-12-18, master.md Open Question 2); set false to restore the
+	// pre-HI-1 self-report behavior byte-identically (rollback flag).
+	CompletionStrict bool `json:"completion_strict" toml:"completion_strict"`
 	// Watchdog holds agent monitoring settings
 	Watchdog WatchdogConfig `json:"watchdog" toml:"watchdog"`
 	// Queues holds steering and follow-up message queue settings
@@ -3348,6 +3457,21 @@ type SecurityConfig struct {
 	// docs/agents/opt-in-defaults.md).
 	AgentHandoffMode string `json:"agent_handoff_mode" toml:"agent_handoff_mode"`
 
+	// InjectionMode governs the injection-findings enforcement tier
+	// ([security.injection_mode], G-SEC F7, leaf 09):
+	//   ""           (default) - today's behavior, byte-identical: the
+	//                sanitizer's critical-threat path blocks, findings warn
+	//   "warn"     - explicit tier-1: findings are reported as warnings,
+	//                content passes through; the injection tier never blocks
+	//   "quarantine" - opt-in tier-2: HIGH-confidence findings (critical per
+	//                isCriticalThreat) have their content REPLACED in the
+	//                sanitized context by the sanitizer notice + an
+	//                injection_quarantined audit record; medium/low warns
+	// Empty or invalid values fall back to the no-change posture — NEVER
+	// default-on: false-positive quarantine bricks sessions (master.md
+	// Open Qs; docs/agents/opt-in-defaults.md).
+	InjectionMode string `json:"injection_mode" toml:"injection_mode"`
+
 	// Path fencing for agent sandboxing
 	FenceEnabled   bool     `json:"fence_enabled"    toml:"fence_enabled"`
 	FenceAllowRead []string `json:"fence_allow_read" toml:"fence_allow_read"`
@@ -3574,6 +3698,15 @@ func (c *SecurityConfig) Validate() error {
 	if slices.Contains(c.AllowedPaths, "") {
 		return fmt.Errorf("allowed_paths contains empty string")
 	}
+	// injection_mode (G-SEC F7, leaf 09): empty = today's unset posture;
+	// only the two explicit tiers are accepted. Quarantine is opt-in —
+	// never default-on (false-positive quarantine bricks sessions).
+	switch c.InjectionMode {
+	case "", "warn", "quarantine":
+		// valid
+	default:
+		return fmt.Errorf("invalid injection_mode %q: must be warn, quarantine, or empty", c.InjectionMode)
+	}
 	if slices.Contains(c.BlockedPaths, "") {
 		return fmt.Errorf("blocked_paths contains empty string")
 	}
@@ -3752,6 +3885,15 @@ type QueueConfig struct {
 	// config over this knob would be worse than falling back to the Q1
 	// default in the getter.
 	InteractiveWindow string `json:"interactive_window" toml:"interactive_window"`
+
+	// HardClaims (HI-5, leaf 13) partitions claim visibility at the store.
+	// false (default) = today's soft preference: a job's AgentID pins
+	// ordering for that agent's workers but an unpinned (generic pool)
+	// worker may still claim ANY pending job. true = hard mode: a generic
+	// (empty-agentID) worker claims ONLY wildcard jobs (AgentID == ""), and
+	// jobs pinned to another agent stay invisible to every claimant that
+	// isn't their pinned agent. See ClaimNextForAgent in internal/queue.
+	HardClaims bool `json:"hard_claims" toml:"hard_claims"`
 }
 
 // WorkersConfig holds worker pool settings.
@@ -4657,6 +4799,10 @@ func DefaultConfig() *Config {
 				Enabled:     true,
 				SocketPath:  "~/.meept/meept.sock",
 				PeerCredLog: true,
+				// Leaf 08: a non-empty allowed_uids list means intent,
+				// so enforcement ships default-on. Empty list (the
+				// default) is unaffected either way.
+				EnforceAllowedUIDs: true,
 			},
 			HTTP: HTTPTransportConfig{
 				Enabled: false,
@@ -4994,6 +5140,10 @@ func DefaultConfig() *Config {
 		Agent: AgentConfig{
 			ProgressEnabled:         true, // Enabled by default for TUI progress bars
 			ProgressIntervalSeconds: 30,
+			// HI-1 strict completion ships ON (owner ruling 2026-12-18;
+			// plans/20261218-review-hardening Open Question 2). Rollback:
+			// agent.completion_strict = false restores pre-HI-1 behavior.
+			CompletionStrict: true,
 			Cache: CacheConfig{
 				Enabled:            false, // Disabled by default
 				MaxEntries:         1000,
@@ -5661,6 +5811,17 @@ func DefaultConfig() *Config {
 		},
 		Spill: SpillConfig{
 			RetentionDays: 30,
+		},
+		AuditLog: AuditLogConfig{
+			// Leaf 05 (finding H): bounded audit chain growth. Defaults
+			// per plans/20261218-review-hardening/05-audit-retention.md.
+			RetentionDays: 90,
+			KeepLast:      10000,
+		},
+		Tools: ToolsConfig{
+			// HI-3 (plans/20261218-review-hardening/03-registry-timeout.md):
+			// registry-applied default tool-execution timeout, seconds.
+			DefaultTimeoutSecs: 120,
 		},
 		Session: SessionConfig{
 			Persistence:                  false,
@@ -7805,6 +7966,13 @@ func (c *Config) ValidateAll() error {
 	// Validate plans config
 	if err := c.Plans.Validate(); err != nil {
 		return fmt.Errorf("plans config: %w", err)
+	}
+
+	// Validate root [tools] registry-timeout knobs (HI-3, leaf 03).
+	// Unconditional: the default block (120, empty map) always passes,
+	// so valid configs stay byte-identical.
+	if err := c.Tools.Validate(); err != nil {
+		return fmt.Errorf("tools config: %w", err)
 	}
 
 	// Validate [agent.tools] schema mode (loop-economics leaf 02).

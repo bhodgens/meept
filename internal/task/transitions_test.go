@@ -91,6 +91,23 @@ func TestTask_StateTransitions(t *testing.T) {
 		{StateTesting, StateExecuting, true},
 		{StateTesting, StatePlanning, false},
 
+		// Blocked (HI-4, leaf 12): non-terminal parked state with an exact
+		// edge set — in from pending/planning, out to executing/cancelled/
+		// failed. Everything else stays illegal (no widening without owner
+		// approval, G-RTS F10).
+		{StatePending, StateBlocked, true},
+		{StatePlanning, StateBlocked, true},
+		{StateAwaitingApproval, StateBlocked, false},
+		{StateExecuting, StateBlocked, false},
+		{StateTesting, StateBlocked, false},
+		{StateBlocked, StateExecuting, true},
+		{StateBlocked, StateCancelled, true},
+		{StateBlocked, StateFailed, true},
+		{StateBlocked, StatePending, false},
+		{StateBlocked, StateCompleted, false},
+		{StateBlocked, StateTesting, false},
+		{StateBlocked, StateBlocked, false},
+
 		// Terminal
 		{StateCompleted, StateExecuting, true}, // C4 evaluator reopen edge
 		{StateCompleted, StatePlanning, false},

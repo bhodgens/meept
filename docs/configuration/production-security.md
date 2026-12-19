@@ -309,6 +309,32 @@ The `InputSanitizer` (`internal/security/sanitizer.go`) detects and neutralizes 
 }
 ```
 
+**Injection enforcement tier** (`security.injection_mode`, G-SEC F7):
+
+The boundary markers above stay the primary defense in every mode; this
+knob grades what happens to DETECTED findings at the `SanitizeInput`
+choke point:
+
+| Value | Behavior |
+|-------|----------|
+| unset (default) | Today's behavior byte-identical: the sanitizer's critical-threat path blocks, prompt-guard findings warn |
+| `"warn"` | Findings are reported as warnings, content passes through; the injection tier never blocks or withholds |
+| `"quarantine"` | High-confidence findings (threat type critical per the existing `isCriticalThreat` vocabulary — no separate scoring) have their content REPLACED in the sanitized context by a withheld notice, plus one `injection_quarantined` audit record; medium/low keep the warn path |
+
+Quarantine is deliberately NEVER default-on: false-positive quarantine
+bricks sessions (owner-visible risk), so it is an explicit opt-in per
+`docs/agents/opt-in-defaults.md`. The finding stays reported (warnings +
+the audit row + the `inputs_quarantined` orchestrator stat) so the
+gate/attention surface can show the flagged turn.
+
+```json5
+{
+  security: {
+    "injection_mode": "quarantine",  // unset | "warn" | "quarantine"
+  },
+}
+```
+
 ### Prompt Guard
 
 The `PromptGuard` (`internal/security/prompt_guard.go`) provides ongoing injection resistance during multi-turn conversations:
@@ -436,27 +462,28 @@ chat, dispatch, and step-job lanes; `internal/agent/fence_stage.go`):
 
 The `SecurityEngine` (`internal/security/engine.go`) is the central security decision maker with an SQLite-backed rule system:
 
-**Tool Risk Classification (11 tool actions):**
+**Tool Risk Classification (16 seeded tool rules — source of truth:
+`internal/security/seed_rules.go` `seedToolRules()`; DB rows can be
+overridden per-installation):**
 
-| Tool Action | Default Risk Level |
-|-------------|-------------------|
-| `shell_execute` | HIGH |
-| `file_read` | LOW |
-| `file_write` | MEDIUM |
-| `file_delete` | CRITICAL |
-| `web_request` | MEDIUM |
-| `code_analyze` | SAFE |
-| `memory_query` | LOW |
-| `memory_store` | LOW |
-| `plan_create` | LOW |
-| `plan_approve` | MEDIUM |
-| `delegate_task` | MEDIUM |
+| Tool | Default Risk Level | Confirmation |
+|------|-------------------|--------------|
+| `file_read` / `list_directory` | SAFE | no |
+| `file_write` | MEDIUM | no |
+| `file_delete` | HIGH | yes |
+| `shell` (`shell_execute`) | MEDIUM | no |
+| `network` (`network_request`), `web_fetch`, `web_search`, `transcript_fetch` | LOW | no |
+| `send_message` | MEDIUM | yes |
+| `install_package` | HIGH | yes |
+| `system_modify` | CRITICAL | yes (immutable rule) |
+| `generate_image` / `generate_video` | MEDIUM | no |
+| `skills_create` / `skills_patch` | HIGH | yes |
 
 **Decision Pipeline:**
 
 1. **Financial pattern check** - Immutable block if `block_financial: true` (13 financial patterns)
 2. **Base tool rule** - Lookup default risk from tool rules table
-3. **Context analysis** - Command pattern matching (60 regex patterns), path boundary checks
+3. **Context analysis** - Command pattern matching (62 regex patterns), path boundary checks
 4. **Fence boundary** - Verify operation is within project worktree
 5. **Override check** - User-granted temporary overrides with usage limits and expiration
 6. **Confirmation gate** - HIGH and CRITICAL risk actions require user confirmation
@@ -818,9 +845,9 @@ API-key middleware.
               ┌────────────▼────────────┐
               │     Security Engine      │
               │  ┌────────────────────┐  │
-              │  │ Tool Risk Rules    │  │  11 tool actions
-              │  │ Command Patterns   │  │  60 regex patterns
-              │  │ Path Rules         │  │  29 blocked/allowed paths
+              │  │ Tool Risk Rules    │  │  16 seeded tool rules
+              │  │ Command Patterns   │  │  62 regex patterns
+              │  │ Path Rules         │  │  32 blocked/allowed paths
               │  │ Financial Patterns │  │  13 immutable patterns
               │  │ Permission Overrides│  │  Usage limits + expiration
               │  │ Confirmation Gate  │  │  HIGH/CRITICAL actions

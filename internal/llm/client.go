@@ -2405,7 +2405,7 @@ func (c *Client) attachToolGrammar(payload map[string]any, cfg *ModelConfig, cha
 	var grammar string
 	var complete bool
 	switch mode {
-	case ToolConstraintJSONSchea:
+	case ToolConstraintJSONSchema:
 		grammar = JSONSchemaForTools(chatOpts.tools)
 		complete = len(chatOpts.tools) > 0
 	default:

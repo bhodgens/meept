@@ -1,0 +1,55 @@
+# Scoped contextcheck trial config — plan 20261218-review-hardening leaf 17.
+#
+# WHY THIS FILE EXISTS (finding O2): .golangci.yml disables contextcheck
+# repo-wide claiming a "near-100% false-positive rate". This trial ran the
+# linter per-package over the four ctx-critical packages with data:
+#
+#   internal/transport: 0 findings  (leaf 16's CtxClient made it clean)
+#   internal/mcp:       0 findings
+#   internal/rpc:       10 findings -> 1 REAL fix (cluster_handler.go
+#                       handleStatus now threads ctx into ClusterStats);
+#                       9 triaged FP/API-gap, each pinned with a
+#                       //nolint:contextcheck comment quoting the reason
+#   internal/queue:     1 finding  -> FP (documented nil-ctx contract in
+#                       StartSweeper), nolint-pinned
+#
+# Net FP rate: 10/11 = 91% suppressed-with-evidence, 1 real. The
+# "near-100% FP" claim is roughly right on volume BUT every finding was
+# classifiable in seconds and each suppression now carries a rationale
+# comment — the linter is a working ctx-hygiene ratchet for these
+# packages. Recommendation: keep this scoped config as a periodic gate
+# (`make lint-context`); do NOT repo-wide-enable contextcheck yet (tui,
+# llm, daemon paths were never triaged).
+#
+# Falsity of a bare `disable-all + contextcheck` default: golangci-lint v2
+# uses `default: none` (verified on v2.14.0). This config is additive to
+# the repo lint chain — `make lint` / `make lint-ci` never read it.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - contextcheck
+  exclusions:
+    rules:
+      # internal/rpc/proxy.go handleBusSubscribe: FP. contextcheck flags the
+      # FUNCTION SIGNATURE (nolint-at-assignment doesn't suppress it) because
+      # subCtx = WithCancel(Background()) is DELIBERATE: subscriptions must
+      # outlive the subscribe RPC — opCtx is request-scoped and cancels the
+      # moment the handler returns (documented Bug C8 shape); lifetime is
+      # bounded by the connDone watch in the body.
+      - path: internal/rpc/proxy\.go
+        text: "Non-inherited new context"
+        linters: [contextcheck]
+      # server.go:361 acceptLoop: REAL finding (acceptLoop runs for the
+      # server's lifetime with no ctx; shutdown is via running + listener
+      # close). Fix = thread a server ctx through Start/acceptLoop — owned
+      # by the leaf-04 server.go work (shared-tree ownership), not this
+      # trial. Re-triage and drop this rule once that lands.
+      - path: internal/rpc/server\.go
+        text: "acceptLoop"
+        linters: [contextcheck]
+
+linters-settings:
+  # contextcheck has no settings knobs; nolint directives in source carry
+  # the per-site rationale (grep "nolint:contextcheck").

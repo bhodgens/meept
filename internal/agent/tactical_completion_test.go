@@ -107,6 +107,12 @@ func TestTacticalScheduler_SuccessTaskStillCompletes(t *testing.T) {
 	if err := ts.stepStore.SetJobID(okStep.ID, "job-honest-ok-1"); err != nil {
 		t.Fatalf("failed to set job ID: %v", err)
 	}
+	// HI-1 (plan 20261218-review-hardening) ships completion_strict=true,
+	// under which a review-disabled, evidence-less step parks the task at
+	// awaiting_approval instead of completing (pinned by the G-INT gate
+	// suite). This pin guards the honest-completion flip side on the
+	// LEGACY path, so run it with the rollback flag off.
+	ts.completionStrict = false
 	resultJSON, _ := json.Marshal(map[string]any{"success": true, "result": "work done"})
 
 	if err := ts.OnJobCompleted(t.Context(), "job-honest-ok-1", resultJSON); err != nil {

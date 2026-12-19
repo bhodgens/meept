@@ -82,11 +82,13 @@ func TestStepStore_UpdateAndUpdatePhaseStepsAgreeOnColumns(t *testing.T) {
 	}
 	// Sanity-pin the post-fix width so a future "trim the fat" edit that drops
 	// columns from BOTH statements still trips this test.
-	if got := countPlaceholders(stepUpdateQuery); got != 29 {
-		t.Errorf("stepUpdateQuery placeholders = %d, want 29 (28 pre-M11 + suggested_next_hint)", got)
+	// HI-1 leaf 01 (plan 20261218-review-hardening) added `unreviewed`:
+	// 28 pre-M11 + suggested_next_hint + unreviewed = 30.
+	if got := countPlaceholders(stepUpdateQuery); got != 30 {
+		t.Errorf("stepUpdateQuery placeholders = %d, want 30 (28 pre-M11 + suggested_next_hint + unreviewed)", got)
 	}
-	if got := countPlaceholders(stepPhaseUpdateQuery); got != 29 {
-		t.Errorf("stepPhaseUpdateQuery placeholders = %d, want 29 (28 pre-M11 + suggested_next_hint)", got)
+	if got := countPlaceholders(stepPhaseUpdateQuery); got != 30 {
+		t.Errorf("stepPhaseUpdateQuery placeholders = %d, want 30 (28 pre-M11 + suggested_next_hint + unreviewed)", got)
 	}
 }
 

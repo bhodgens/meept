@@ -20,7 +20,7 @@ func (s *StepStore) ListAllSteps() ([]*TaskStep, error) {
 		       filter_retry_count, filter_error,
 		       token_usage, memory_refs, accumulated_context, model_override,
 		       checklist, phase, checkpoint_gate, is_handoff, conversation_id,
-		       session_id, suggested_next_hint, created_at, updated_at
+		       session_id, suggested_next_hint, unreviewed, created_at, updated_at
 		       FROM task_steps
 		ORDER BY updated_at ASC`)
 	if err != nil {

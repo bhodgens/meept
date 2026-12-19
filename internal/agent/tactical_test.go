@@ -570,6 +570,12 @@ func TestTacticalScheduler_CompletesWhenValidatorAbsent(t *testing.T) {
 	if err := ts.stepStore.SetState(step1.ID, task.StepScheduled); err != nil {
 		t.Fatalf("set state: %v", err)
 	}
+	// HI-1 (plan 20261218-review-hardening): this pin guards the legacy
+	// "no validator wired => a successful step still completes the task"
+	// contract (the F3 regression). Under strict default a review-disabled,
+	// evidence-less step parks at awaiting_approval instead — pinned by the
+	// gate suite. Run this one with the rollback flag off.
+	ts.completionStrict = false
 
 	resultJSON, err := json.Marshal(map[string]any{"success": true, "result": "wrote 42"})
 	if err != nil {

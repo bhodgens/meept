@@ -77,7 +77,7 @@ type StatusResponse struct {
 }
 
 // handleStatus returns the current cluster status.
-func (h *ClusterHandler) handleStatus(_ context.Context, params json.RawMessage) (any, error) {
+func (h *ClusterHandler) handleStatus(ctx context.Context, params json.RawMessage) (any, error) {
 	resp := StatusResponse{
 		Enabled:  h.cfg != nil,
 		GossipOK: h.gossip != nil,
@@ -94,7 +94,7 @@ func (h *ClusterHandler) handleStatus(_ context.Context, params json.RawMessage)
 	}
 
 	if h.clusterMQ != nil {
-		stats, err := h.clusterMQ.ClusterStats(context.Background())
+		stats, err := h.clusterMQ.ClusterStats(ctx)
 		if err == nil {
 			resp.Claims = stats.LocalClaims
 			resp.ClusterNode = stats.LocalNode
@@ -239,6 +239,8 @@ func (h *ClusterHandler) handleLeave(_ context.Context, params json.RawMessage) 
 
 	if h.gitSync != nil && h.cfg != nil {
 		// Stop git sync which will push a leave event
+		//nolint:contextcheck // cluster.GitSync.Leave has no ctx parameter
+		// (internal/cluster owns the API). Follow-up: thread ctx Leave(ctx).
 		if err := h.gitSync.Leave(); err != nil {
 			return nil, fmt.Errorf("failed to leave cluster: %w", err)
 		}

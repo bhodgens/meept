@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -102,6 +103,16 @@ type Resolver struct {
 	// must not touch shared resolver state. Registration order is the
 	// FROZEN contract: posture (R3) > quality (R1) > admission (R2).
 	selectionFilters []Filter
+
+	// unratedPolicy is the finding-K unrated-model policy (leaf 11,
+	// llm.unrated_policy): stored as an atomic so the chain filter and the
+	// rotation hooks can read it lock-free — runSelectionFilters runs both
+	// WITH (alias path) and WITHOUT (skill path) r.mu held, so a plain
+	// field written by the daemon setter would be a data race. Zero value
+	// = UnratedPolicyWarn = the inert default (byte-identical pre-leaf
+	// outcomes, warn-once logging only). Wired once at daemon
+	// construction via SetUnratedPolicy.
+	unratedPolicy atomic.Int32
 
 	// postureScanner is the C4 data-posture secret scanner (leaf 05,
 	// narrow structural seam over *security.SecretScanner — the direct
@@ -271,6 +282,73 @@ func (r *Resolver) SetQuotaConfig(cfg *QuotaWaitConfig) {
 // Resolver.mu.
 func (r *Resolver) quotaEnabled() bool {
 	return r.quotaCfg != nil && r.quotaCfg.Enabled
+}
+
+// SetUnratedPolicy installs the finding-K unrated-model policy (daemon
+// wiring of llm.unrated_policy, leaf 11). Stored on the resolver's
+// atomic so the selection chain and the alias rotation hooks read it
+// lock-free; warn (the zero value) needs no call at all — an unwired
+// resolver is byte-identical to the pre-leaf behavior.
+func (r *Resolver) SetUnratedPolicy(p UnratedPolicy) {
+	if r == nil {
+		return
+	}
+	r.unratedPolicy.Store(int32(p))
+}
+
+// unratedPolicyValue reads the installed policy (nil receiver = warn).
+func (r *Resolver) unratedPolicyValue() UnratedPolicy {
+	if r == nil {
+		return UnratedPolicyWarn
+	}
+	return UnratedPolicy(r.unratedPolicy.Load())
+}
+
+// unratedPass returns the index of the FIRST candidate at/after startIdx
+// (wrapping) that the resolver's unrated policy lets serve this request,
+// or startIdx itself when EVERY candidate is gated — the last-resort rule
+// (finding K: exclude/floor can never starve a request; serving a
+// policy-blocked unrated model beats refusing a turn the pre-leaf chain
+// would have served). startIdx is a valid, block-filtered index chosen by
+// the caller. A negative startIdx passes through unchanged.
+//
+// Runs ONLY the unrated-policy judgment (not the whole chain), mirroring
+// posturePass's narrow-filter discipline: later filters' semantics can
+// never silently change this rotation. The warn policy (default) is a
+// pure no-op: startIdx comes back untouched. r.mu held by the alias
+// callers; the judgment itself is lock-free.
+func (r *Resolver) unratedPass(alias *AliasEntry, aliasName string, fc *FilterCtx, startIdx int) int {
+	if startIdx < 0 || alias == nil || len(alias.Models) == 0 {
+		return startIdx
+	}
+	policy := r.unratedPolicyValue()
+	floor := unratedFloorFor(fc)
+	if policy == UnratedPolicyWarn || floor <= 0 {
+		return startIdx // inert: byte-identical cursor
+	}
+	n := len(alias.Models)
+	for i := range n {
+		idx := (startIdx + i) % n
+		m := alias.Models[idx]
+		if m == nil {
+			continue
+		}
+		if UnratedPasses(policy, m.Quality, floor) {
+			if idx != startIdx {
+				r.logger.Info("Rotated past unrated model per llm.unrated_policy",
+					"alias", aliasName,
+					"from_index", startIdx,
+					"to_index", idx,
+					"unrated_policy", policy.String(),
+				)
+			}
+			return idx
+		}
+	}
+	// Every candidate unrated: serve startIdx with a warn — never a
+	// starvation (the chain hook treats this as Allow-with-logging).
+	warnUnratedLastResort(alias.Models[startIdx%n], policy, floor)
+	return startIdx
 }
 
 // DefaultModel returns the default model configuration.
@@ -501,10 +579,24 @@ func (r *Resolver) ResolveForSkill(skill *SkillRequirements, currentModel *Model
 			floor := QualityFloorFor(difficulty, string(class))
 			best := 0
 			measured := 0
+			// Unrated policy (leaf 11, finding K): with the warn default
+			// an unrated model joins `passing` exactly as pre-leaf
+			// (byte-identical). Under floor/exclude it is held back as a
+			// LAST-RESORT pool: if no measured model clears the bar, the
+			// unrated pool serves (with a warn) rather than the block
+			// turning into a refusal the pre-leaf path never produced —
+			// exclude must never starve a request.
+			policy := r.unratedPolicyValue()
 			passing := candidates[:0:0]
+			var unratedPool []*ModelConfig
 			for _, m := range candidates {
 				if m.Quality.IsZero() {
-					passing = append(passing, m)
+					if policy == UnratedPolicyWarn {
+						warnUnratedServing(m, policy, floor)
+						passing = append(passing, m)
+					} else {
+						unratedPool = append(unratedPool, m)
+					}
 					continue
 				}
 				measured++
@@ -515,6 +607,12 @@ func (r *Resolver) ResolveForSkill(skill *SkillRequirements, currentModel *Model
 				if score >= floor {
 					passing = append(passing, m)
 				}
+			}
+			if len(passing) == 0 && len(unratedPool) > 0 {
+				for _, m := range unratedPool {
+					warnUnratedLastResort(m, policy, floor)
+				}
+				passing = append(passing, unratedPool...)
 			}
 			if measured > 0 && len(passing) == 0 {
 				return nil, &QualityFloorError{
@@ -774,6 +872,7 @@ func (r *Resolver) ResolveForAliasDifficulty(aliasName string, sessionID string,
 		pfc := &FilterCtx{
 			SessionID:  sessionID,
 			PromptText: promptText,
+			Difficulty: difficulty,
 			Now:        r.clock(),
 		}
 		sensitive, _ := r.postureSensitive(promptText)
@@ -803,6 +902,24 @@ func (r *Resolver) ResolveForAliasDifficulty(aliasName string, sessionID string,
 		}
 		if chosenIdx >= 0 {
 			chosen = alias.Models[chosenIdx]
+		}
+		// Unrated-policy rotation (leaf 11, finding K): mirror of the
+		// posture re-rotation above. Under llm.unrated_policy floor/
+		// exclude the chain hook below refuses ONLY on VerdictFloor, so
+		// an unrated Skip needs an explicit re-rotation to take effect
+		// here. Warn (default) and unclassified difficulty are no-ops —
+		// the chosen index is returned untouched (byte-identical sticky
+		// behavior; the chain-side seam still emits the once-per-model
+		// Info when an unrated winner serves).
+		if chosenIdx >= 0 {
+			if idx := r.unratedPass(alias, aliasName, pfc, chosenIdx); idx != chosenIdx {
+				if pin, ok := health.StickyPins[sessionID]; ok {
+					pin.Index = idx
+					health.StickyPins[sessionID] = pin
+				}
+				chosenIdx = idx
+				chosen = alias.Models[chosenIdx]
+			}
 		}
 		if v, _ := r.runSelectionFilters(&Candidate{
 			Model:     chosen,
@@ -1054,6 +1171,7 @@ func (r *Resolver) ResolveForAliasDifficulty(aliasName string, sessionID string,
 		pfc := &FilterCtx{
 			SessionID:  sessionID,
 			PromptText: promptText,
+			Difficulty: difficulty,
 			Now:        r.clock(),
 		}
 		if sensitive, _ := r.postureSensitive(promptText); sensitive {
@@ -1073,6 +1191,15 @@ func (r *Resolver) ResolveForAliasDifficulty(aliasName string, sessionID string,
 			}
 		}
 		chosen := alias.Models[selectedIdx]
+		// Unrated-policy rotation (leaf 11, finding K): same mirror rule
+		// as the sticky hook above — the chain hook only refuses on
+		// VerdictFloor, so re-rotate the cursor past an unrated winner
+		// when llm.unrated_policy gates it. Warn default / unclassified
+		// difficulty: no-op, exact pre-leaf cursor.
+		if idx := r.unratedPass(alias, aliasName, pfc, selectedIdx); idx != selectedIdx {
+			selectedIdx = idx
+			chosen = alias.Models[selectedIdx]
+		}
 		if v, _ := r.runSelectionFilters(&Candidate{
 			Model:     chosen,
 			Alias:     aliasName,

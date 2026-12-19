@@ -42,6 +42,22 @@ Queue settings are configured in `~/.meept/meept.json5` under the `queue` sectio
   See `docs/workflows/job-scheduling.md` ("Claim Ordering") for the full
   ordering and stamping semantics.
 
+### hard_claims
+- **Type**: bool
+- **Default**: `false`
+- **Description**: Scheduling partition (HI-5). `false` keeps the long-
+  standing soft-preference behavior: `AgentID` on a job pins claim ORDER for
+  that agent's workers, but any worker — including the generic pool workers
+  the worker pool starts with an empty agentID — may still claim any pending
+  job. `true` enforces the partition: a generic (empty-agentID) pool worker
+  claims ONLY wildcard jobs (`agent_id == ""`), and jobs pinned to an agent
+  become invisible to every claimant except that agent's workers. Wildcard
+  jobs stay open to all in both modes, so hard mode cannot strand wildcard
+  work behind a pinned backlog. When hard mode is armed and pinned jobs age
+  past the dead-letter aging window (1h) with no wildcard work left for the
+  pool, the queue emits a throttled Warn plus a
+  `queue.hardclaim_pinned_waiting` bus event carrying the aged-pinned count.
+
 ## Notes
 
 - Chat turns themselves bypass the queue (they dispatch directly), so this

@@ -581,6 +581,35 @@ The validator detects mismatches between agent claims and evidence:
 - Checks all completed steps have `Validated = true`
 - **Validation retry loop**: On validation failure, steps are re-queued up to `MaxValidationLoops` (default 2) before escalating to human review
 
+#### Strict Completion (`agent.completion_strict`, default true)
+
+Behavior change (plan 20261218-review-hardening, HI-1; owner ruling
+2026-12-18): tasks with unreviewed, evidence-less steps no longer
+auto-complete. Under the strict default:
+
+- A step terminalized by a path that ran **no review flow at all** (review
+  disabled / no review manager) is stamped `unreviewed`; if it also carries
+  zero tool-issued evidence rows, the completion check parks the task at
+  `awaiting_approval` (approval cards via `task.approve` / `task.reject`)
+  instead of reporting `completed`.
+- A `needs_info` review verdict terminalizes the STEP as `needs_info`
+  (new terminal step state) and parks the TASK at `awaiting_approval` —
+  no more silent force-completion.
+- The job-count auto-complete additionally requires every step row to be
+  terminal AND evidence-bearing (`Task.AllStepsHaveTerminalEvidence`);
+  legacy jobs-only tasks keep the count rule with an Info audit marker.
+
+Rollback: set `agent.completion_strict = false` — the pre-HI-1 self-report
+behavior ships byte-identically, no rebuild.
+
+```json5
+{
+  agent: {
+    completion_strict: true, // default; false = legacy silent completion
+  },
+}
+```
+
 #### Output Filter Chain
 
 Post-step content filters (milter-style, frozen stage order: evidence

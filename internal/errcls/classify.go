@@ -10,6 +10,7 @@ import (
 	"syscall"
 
 	"github.com/caimlas/meept/internal/llm"
+	"github.com/caimlas/meept/internal/tools"
 )
 
 // Registered sentinels for packages that errcls cannot import directly.
@@ -54,6 +55,29 @@ func IsRateLimit(err error) bool {
 	return false
 }
 
+// IsTimeout reports whether err represents an execution timeout: a
+// context deadline (including the registry-applied tool budget from
+// HI-3, which substitutes tools.ErrToolTimeout and wraps it with the
+// budget), a net.Error with Timeout(), or the ErrToolTimeout sentinel
+// itself. Distinct from IsRetryable: callers (breakers, retry policy,
+// result normalization) classify timeout shape explicitly — a timed-out
+// side-effecting tool must stay non-retryable per the foundation-08
+// retry table, so the timeout CLASS and the retry decision are separate
+// questions (plans/20261218-review-hardening HI-3).
+func IsTimeout(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	if errors.Is(err, tools.ErrToolTimeout) {
+		return true
+	}
+	var netErr net.Error
+	return errors.As(err, &netErr) && netErr.Timeout()
+}
+
 // IsRetryable reports whether err represents a transient error that warrants
 // retry: rate limits, server errors (5xx incl. 529), context deadlines,
 // network errors, and other temporary failures. Non-retryable errors
@@ -71,11 +95,7 @@ func IsRetryable(err error) bool {
 	if apiErr, ok := errors.AsType[*llm.APIError](err); ok {
 		return apiErr.StatusCode >= 500 && apiErr.StatusCode < 600
 	}
-	if errors.Is(err, context.DeadlineExceeded) {
-		return true
-	}
-	var netErr net.Error
-	if errors.As(err, &netErr) && netErr.Timeout() {
+	if IsTimeout(err) {
 		return true
 	}
 	if isConnError(err) {

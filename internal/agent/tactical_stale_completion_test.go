@@ -156,6 +156,12 @@ func TestOnJobCompleted_FreshCompletionStillProcessed(t *testing.T) {
 	if err := ts.stepStore.SetJobID(step.ID, claimed.ID); err != nil {
 		t.Fatalf("SetJobID: %v", err)
 	}
+	// HI-1 (plan 20261218-review-hardening) strict completion would park
+	// this review-disabled, evidence-less task at awaiting_approval — that
+	// is the gate suite's pin, not this one's purpose. This test pins the
+	// stale-guard discrimination on the legacy completion path, so run it
+	// with the rollback flag off.
+	ts.completionStrict = false
 
 	// Mirror the production sequence: the worker completes the job (state
 	// -> completed) BEFORE the bus event fires OnJobCompleted.

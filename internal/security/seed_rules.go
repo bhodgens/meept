@@ -44,7 +44,8 @@ type SeedFinancialPattern struct {
 	Description string
 }
 
-// SeedRules returns all pre-populated security rules (146 rules total).
+// SeedRules returns all pre-populated security rules (123 rules total:
+// 16 tool + 62 command + 32 path + 13 financial — verified via CountRules()).
 func SeedRules() SeedData {
 	return SeedData{
 		ToolRules:         seedToolRules(),
@@ -54,7 +55,7 @@ func SeedRules() SeedData {
 	}
 }
 
-// seedToolRules returns pre-populated tool rules (11 rules).
+// seedToolRules returns pre-populated tool rules (16 rules).
 func seedToolRules() []SeedToolRule {
 	return []SeedToolRule{
 		// Basic file operations
@@ -66,8 +67,15 @@ func seedToolRules() []SeedToolRule {
 		{ToolName: "shell", Action: ActionShellExecute, RiskLevel: RiskMedium, Description: "Execute a shell command", RequiresConfirmation: false, Immutable: false},
 		{ToolName: "network", Action: "network_request", RiskLevel: RiskLow, Description: "Make an outbound HTTP/HTTPS request", RequiresConfirmation: false, Immutable: false},
 
-		// Messaging and packages
-		{ToolName: "send_message", Action: "send_message", RiskLevel: RiskMedium, Description: "Send a message to a user or external service", RequiresConfirmation: false, Immutable: false},
+		// Messaging and packages. send_message is Medium+confirm (finding
+		// E, leaf 07): outbound messaging is an external side effect, so
+		// it gates like file_delete's Medium-shape precedent rather than
+		// going High (High would double-prompt against the
+		// install_package precedent). Existing databases get the flag
+		// bumped by the targeted UPDATE in Engine.initialize —
+		// seedDefaults is INSERT OR IGNORE and cannot change a row that
+		// is already present.
+		{ToolName: "send_message", Action: "send_message", RiskLevel: RiskMedium, Description: "Send a message to a user or external service", RequiresConfirmation: true, Immutable: false},
 		{ToolName: "install_package", Action: "install_package", RiskLevel: RiskHigh, Description: "Install a software package on the system", RequiresConfirmation: true, Immutable: false},
 
 		// System level
@@ -94,7 +102,7 @@ func seedToolRules() []SeedToolRule {
 	}
 }
 
-// seedCommandPatterns returns pre-populated command patterns (60 rules).
+// seedCommandPatterns returns pre-populated command patterns (62 rules).
 func seedCommandPatterns() []SeedCommandPattern {
 	return []SeedCommandPattern{
 		// CRITICAL (4) -- Immutable, always blocked
@@ -173,7 +181,7 @@ func seedCommandPatterns() []SeedCommandPattern {
 	}
 }
 
-// seedPathRules returns pre-populated path rules (29 rules).
+// seedPathRules returns pre-populated path rules (32 rules).
 func seedPathRules() []SeedPathRule {
 	return []SeedPathRule{
 		// Blocked paths (immutable) - Critical

@@ -23,7 +23,10 @@ package llm
 // that adds a filter appends it to this list and updates this contract in
 // the same commit.
 
-import "time"
+import (
+	"sync/atomic"
+	"time"
+)
 
 // Candidate is one model under selection-filter consideration.
 type Candidate struct {
@@ -81,16 +84,53 @@ type Filter interface {
 // qualityFilter is the R1 floor filter (position 2). Inert until a model
 // declares quality: with an all-zero candidate Quality the floor is never
 // consulted and the verdict is Allow (flag-off byte-identical).
-type qualityFilter struct{}
+//
+// Leaf 11 (finding K) adds the unrated-policy seam INSIDE this filter —
+// the frozen chain has no position 4, and the unrated rule is a quality
+// dimension rule, so it lives here: for an all-zero (unrated) model on a
+// quality-critical lane (floor > 0), the resolver's llm.unrated_policy
+// decides (warn serve+log-once | floor skip | exclude skip). policy is
+// the resolver's atomic (nil = UnratedPolicyWarn default), read lock-free
+// because this filter runs both with and without r.mu held.
+type qualityFilter struct {
+	policy *atomic.Int32
+}
 
 func (qualityFilter) Name() string { return "quality" }
+
+// unratedPolicyValue reads the installed policy (nil pointer = the warn
+// default, keeping hand-built zero-value filters inert).
+func (f qualityFilter) unratedPolicyValue() UnratedPolicy {
+	if f.policy == nil {
+		return UnratedPolicyWarn
+	}
+	return UnratedPolicy(f.policy.Load())
+}
 
 // Filter applies QualityFloorFor(fc.Difficulty, fc.Capability) to the
 // candidate. Difficulty 0 (unclassified) or a capability outside the five
 // quality classes yields floor 0, which every score passes — inert.
-func (qualityFilter) Filter(c *Candidate, fc *FilterCtx) Verdict {
-	if c == nil || c.Model == nil || fc == nil || c.Model.Quality.IsZero() {
+func (f qualityFilter) Filter(c *Candidate, fc *FilterCtx) Verdict {
+	if c == nil || c.Model == nil || fc == nil {
 		return VerdictAllow
+	}
+	if IsUnrated(c.Model) {
+		// Unrated policy seam (leaf 11, finding K). Pre-leaf this was an
+		// unconditional Allow — the silent zero-Quality degradation.
+		policy := f.unratedPolicyValue()
+		uf := unratedFloorFor(fc)
+		if uf <= 0 || policy == UnratedPolicyWarn {
+			// Not a quality-critical lane, or the warn default: serve,
+			// logging once per model on a floored lane. Warn keeps
+			// today's outcomes byte-identically (the leaf-11 pin).
+			warnUnratedServing(c.Model, policy, uf)
+			return VerdictAllow
+		}
+		// floor / exclude: an unrated model cannot satisfy a non-zero
+		// bar. Skip — the alias hooks re-rotate via unratedPass (the
+		// last-resort rule lives there; a chain Skip alone never
+		// starves a request since only VerdictFloor refuses a turn).
+		return VerdictSkip
 	}
 	floor := QualityFloorFor(fc.Difficulty, fc.Capability)
 	if floor <= 0 {
@@ -113,9 +153,9 @@ func (qualityFilter) Reason() string { return "quality_below_required" }
 // same commit.
 func (r *Resolver) registerSelectionFilters() {
 	r.selectionFilters = []Filter{
-		postureFilter{},   // Position 1 (R3, leaf 05) — hard compliance boundary; MUST stay first: it is evaluated even when a later filter would skip the same candidate, so the routing log names the binding constraint (master C1).
-		qualityFilter{},   // Position 2 (R1)
-		admissionFilter{}, // Position 3 (R2, leaf 02) — context fit
+		postureFilter{},                         // Position 1 (R3, leaf 05) — hard compliance boundary; MUST stay first: it is evaluated even when a later filter would skip the same candidate, so the routing log names the binding constraint (master C1).
+		qualityFilter{policy: &r.unratedPolicy}, // Position 2 (R1) — quality floor for the classified difficulty + the leaf-11 unrated-policy seam (llm.unrated_policy)
+		admissionFilter{},                       // Position 3 (R2, leaf 02) — context fit
 	}
 }
 
