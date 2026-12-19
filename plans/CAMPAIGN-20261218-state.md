@@ -128,6 +128,18 @@ re-planning.
   committed. manifest.json flips (durability+security implemented)
   rode the 15 commit. 12/18 impl leaves committed. Remaining:
   01 running; 02/12 after 01; 17 running; 18 last.
+- Leaf 04 FORMAL report reconciled 07:12. TWO follow-on commits:
+  (a) 4e8fa4d3c had missed the gate files — the add-chain aborted
+  atomically on a non-existent path (session_persistence.go) and
+  the empty grep read as success; completed in 15385a39d (tag
+  lift + waitForExit zombie/reap fix + doc.go sync; suite green
+  16.2s under plain e2e). LESSON: never chain a conditional git
+  add with a path that may not exist.
+  (b) leaf 17 committed (1ccc62fc6): contextcheck scoped trial —
+  .golangci-contextcheck.yml + make lint-context (NOT wired into
+  lint) + 7 triaged nolint sites; stray re-appeared intake hunk
+  in config/meept.json5 reverted (leaf 15 owns it, committed).
+  Count now 14/18 (13 impl + spike). Running: leaf 01 only.
 - #266 filed (leaf 15): webhook events never project to the GitHub
   board (numeric-issue gate vs source_id/# ids) — v1 boundary,
   documented in intake.md; lazy-resolution invariant for HTTP
