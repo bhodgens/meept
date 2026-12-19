@@ -30,12 +30,20 @@ import (
 
 // gateFullRoles builds a complete role map from the live FrozenRoles list so
 // the fixtures track role-set growth (19 after backgroundTint) for free.
+// Control-agent fix 2026-12-19 (master delta (f)): the original expression
+// emitted 5-hex-digit values ("#1X2Y0"), violating the #RRGGBB rule this
+// same gate enforces in Parse — no honest implementation could pass. Now
+// emits valid 6-digit hexes; all assertions below are unchanged.
 func gateFullRoles(base byte) map[string]string {
 	const digits = "0123456789ABCDEF"
 	roles := make(map[string]string, len(FrozenRoles))
 	for i, r := range FrozenRoles {
 		v := (base + byte(i*7)) & 0xFF
-		roles[r] = "#1" + string(digits[(v>>4)&0xF]) + "2" + string(digits[v&0xF]) + "0"
+		roles[r] = "#" + string([]byte{
+			digits[(v>>4)&0xF], digits[v&0xF],
+			digits[(v>>4)&0xF], digits[v&0xF],
+			digits[v&0xF], digits[(v>>4)&0xF],
+		})
 	}
 	return roles
 }
@@ -71,16 +79,22 @@ func TestUserTheme(t *testing.T) {
 
 	// Fixture: one custom variant, one cyberpunk override (collision ->
 	// user wins), one incomplete variant (skip, no abort).
+	// Control-agent fix 2026-12-19 (delta (f) cont.): pin the primary of the
+	// custom fixture explicitly — the generator's own first role value never
+	// equalled customPrimary, so the assertion contradicted its fixture.
 	const userPrimary = "#12AB34"
 	const customPrimary = "#0F0F0F"
 	incomplete := gateFullRoles(0x20)
 	delete(incomplete, FrozenRoles[0]) // missing one role -> invalid
 
+	custom := gateFullRoles(0x0F)
+	custom["primary"] = customPrimary
+
 	cyberpunkOverride := gateFullRoles(0x30)
 	cyberpunkOverride["primary"] = userPrimary
 
 	gateWriteUserTheme(t, userDir, map[string]map[string]string{
-		"my-custom":   gateFullRoles(0x0F),
+		"my-custom":   custom,
 		"cyberpunk":   cyberpunkOverride,
 		"broken-half": incomplete,
 	})

@@ -1,5 +1,3 @@
-//go:build gate_pending
-
 package theme
 
 // 20261219-theme-variants TEST-GATE T1 (leaf 00TG, matrix F1/F2/F3; master C1).
