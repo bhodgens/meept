@@ -87,6 +87,24 @@ go build -o bin/meept-daemon ./cmd/meept-daemon
 | `analytics.enabled` | bool | false | Enable analytics collection |
 | `analytics.retention_days` | int | 90 | Days to retain analytics data |
 
+### Registry Tool Timeout (`tools`)
+
+Root `[tools]` section — distinct from `[agent.tools]` (agent-loop schema
+and exposure knobs). The daemon arms the shared tool registry at boot
+(`internal/daemon/components.go`), and `tools.Registry.Execute` wraps every
+dispatched call in `context.WithTimeout` when the tool declares no
+self-timeout of its own (`TimeoutMs() == 0`). MCP-proxied tools (dotted
+`server.tool` names) are exempt — their stdio `CallTool` path already
+carries its own read timeout. A registry budget expiry surfaces as the
+normalized tool-error envelope with `ErrCode: "TOOL_TIMEOUT"` (typed
+`tools.ErrToolTimeout`, classified by `errcls.IsTimeout`), never a raw
+deadline error, so the agent loop sees "tool failed" instead of a hang.
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `tools.default_timeout_secs` | int | 120 | Per-call timeout applied to tools without a self-declared budget; `0` disables the wrapper; negative is a validation error |
+| `tools.timeouts` | map[string]int | `{}` | Per-tool overrides in seconds, keyed by exact tool name; a named entry overrides the default for that tool; `<= 0` values are validation errors |
+
 ### Notifications
 
 | Field | Type | Default | Description |

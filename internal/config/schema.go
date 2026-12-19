@@ -127,14 +127,18 @@ type Config struct {
 	Metrics             MetricsConfig             `json:"metrics"              toml:"metrics"`
 	GitHub              GitHubConfig              `json:"github"               toml:"github"`
 	Intake              IntakeConfig              `json:"intake"               toml:"intake"`
-	Kanban              KanbanConfig              `json:"kanban"               toml:"kanban"`
-	Slack               SlackConfig               `json:"slack"                toml:"slack"`
-	Signal              SignalConfig              `json:"signal"               toml:"signal"`
-	Delegation          DelegationConfig          `json:"delegation,omitzero"  toml:"delegation"`
-	Contact             ContactConfig             `json:"contact,omitzero"     toml:"contact"`
-	Ledger              LedgerConfig              `json:"ledger"               toml:"ledger"`
-	Parking             ParkingConfig             `json:"parking"              toml:"parking"`
-	Awareness           AwarenessConfig           `json:"awareness"            toml:"awareness"`
+	// Tools is the ROOT [tools] section (registry tool-execution
+	// defaults, HI-3) — NOT the nested [agent.tools] (AgentToolsConfig)
+	// above. The daemon arms tools.Registry from it at construction.
+	Tools      ToolsConfig      `json:"tools"                toml:"tools"`
+	Kanban     KanbanConfig     `json:"kanban"               toml:"kanban"`
+	Slack      SlackConfig      `json:"slack"                toml:"slack"`
+	Signal     SignalConfig     `json:"signal"               toml:"signal"`
+	Delegation DelegationConfig `json:"delegation,omitzero"  toml:"delegation"`
+	Contact    ContactConfig    `json:"contact,omitzero"     toml:"contact"`
+	Ledger     LedgerConfig     `json:"ledger"               toml:"ledger"`
+	Parking    ParkingConfig    `json:"parking"              toml:"parking"`
+	Awareness  AwarenessConfig  `json:"awareness"            toml:"awareness"`
 	// RefusalSupervisor configures the opt-in refusal-supervisor judge
 	// lane (refusal-supervisor plan C-RS1, A1): the refusal_supervisor
 	// block of meept.json5 — a small local judge that inspects
@@ -1308,9 +1312,18 @@ type RPCTransportConfig struct {
 	Enabled    bool   `json:"enabled"     toml:"enabled"`     // Enable Unix socket RPC (default: true)
 	SocketPath string `json:"socket_path" toml:"socket_path"` // Unix socket path (default: "~/.meept/meept.sock")
 	// AllowedUIDs restricts Unix-socket RPC connections to these
-	// kernel-verified peer UIDs. Empty (default) disables enforcement —
-	// log-only mode. The daemon logs each connection's OS user.
+	// kernel-verified peer UIDs. Empty (default) disables the check
+	// entirely — single-user path, connections are logged (peer_cred_log)
+	// but never rejected on this basis. Non-empty + EnforceAllowedUIDs:
+	// unlisted peers are closed at the accept stage before any handler
+	// runs.
 	AllowedUIDs []int `json:"allowed_uids" toml:"allowed_uids"`
+	// EnforceAllowedUIDs (leaf 08, finding F) makes a non-empty
+	// AllowedUIDs list reject unlisted peers instead of only warning.
+	// Default true — a configured list is the operator's intent; set it
+	// false as the rollback flag to restore log-only behavior without
+	// deleting the list. Irrelevant while AllowedUIDs is empty.
+	EnforceAllowedUIDs bool `json:"enforce_allowed_uids" toml:"enforce_allowed_uids"`
 	// PeerCredLog controls per-connection Debug logging of the peer UID
 	// (default: true).
 	PeerCredLog bool `json:"peer_cred_log" toml:"peer_cred_log"`
@@ -2575,6 +2588,17 @@ type AgentConfig struct {
 	Review ReviewConfig `json:"review" toml:"review"`
 	// Validation holds task completion validation settings
 	Validation ValidationConfig `json:"validation" toml:"validation"`
+	// CompletionStrict gates the HI-1 strict completion semantics (plan
+	// 20261218-review-hardening): a task with a terminalized step that was
+	// never reviewed (TaskStep.Unreviewed) and carries no Evidence rows
+	// cannot silently reach completed — the completion check parks it at
+	// awaiting_approval for a human; a needs_info review verdict terminalizes
+	// the step as needs_info and parks the task the same way.
+	// Registry.CompleteJob's count-only auto-complete additionally requires
+	// Task.AllStepsHaveTerminalEvidence. Default TRUE (owner ruling
+	// 2026-12-18, master.md Open Question 2); set false to restore the
+	// pre-HI-1 self-report behavior byte-identically (rollback flag).
+	CompletionStrict bool `json:"completion_strict" toml:"completion_strict"`
 	// Watchdog holds agent monitoring settings
 	Watchdog WatchdogConfig `json:"watchdog" toml:"watchdog"`
 	// Queues holds steering and follow-up message queue settings
@@ -4673,6 +4697,10 @@ func DefaultConfig() *Config {
 				Enabled:     true,
 				SocketPath:  "~/.meept/meept.sock",
 				PeerCredLog: true,
+				// Leaf 08: a non-empty allowed_uids list means intent,
+				// so enforcement ships default-on. Empty list (the
+				// default) is unaffected either way.
+				EnforceAllowedUIDs: true,
 			},
 			HTTP: HTTPTransportConfig{
 				Enabled: false,
@@ -5010,6 +5038,10 @@ func DefaultConfig() *Config {
 		Agent: AgentConfig{
 			ProgressEnabled:         true, // Enabled by default for TUI progress bars
 			ProgressIntervalSeconds: 30,
+			// HI-1 strict completion ships ON (owner ruling 2026-12-18;
+			// plans/20261218-review-hardening Open Question 2). Rollback:
+			// agent.completion_strict = false restores pre-HI-1 behavior.
+			CompletionStrict: true,
 			Cache: CacheConfig{
 				Enabled:            false, // Disabled by default
 				MaxEntries:         1000,
@@ -5683,6 +5715,11 @@ func DefaultConfig() *Config {
 			// per plans/20261218-review-hardening/05-audit-retention.md.
 			RetentionDays: 90,
 			KeepLast:      10000,
+		},
+		Tools: ToolsConfig{
+			// HI-3 (plans/20261218-review-hardening/03-registry-timeout.md):
+			// registry-applied default tool-execution timeout, seconds.
+			DefaultTimeoutSecs: 120,
 		},
 		Session: SessionConfig{
 			Persistence:                  false,
@@ -7827,6 +7864,13 @@ func (c *Config) ValidateAll() error {
 	// Validate plans config
 	if err := c.Plans.Validate(); err != nil {
 		return fmt.Errorf("plans config: %w", err)
+	}
+
+	// Validate root [tools] registry-timeout knobs (HI-3, leaf 03).
+	// Unconditional: the default block (120, empty map) always passes,
+	// so valid configs stay byte-identical.
+	if err := c.Tools.Validate(); err != nil {
+		return fmt.Errorf("tools config: %w", err)
 	}
 
 	// Validate [agent.tools] schema mode (loop-economics leaf 02).
