@@ -59,6 +59,10 @@ re-planning.
   at discovery (standing rule). Recorded so far: task-level
   task_state_transitions writer gap (fed to leaf 06 via steer),
   compress.saved collector subscription gap (fed to leaf 11).
+- #256 filed (leaf 07 discovery): pkg/security BuiltinRules still
+  seeds send_message confirm=false — production agent-loop path
+  (executor.go imports pkg/security); two-engine drift class noted
+  on the issue for any future seed bump.
 - 'Remaining issues' scope = these three trees + their filed issues. The
   repo's ~80 older open issues are pre-existing backlog, out of scope;
   final report lists disposition without touching them.
