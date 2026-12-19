@@ -1,7 +1,11 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/theme/app_palette.dart';
 import 'package:meept_ui/theme/tokens_data.dart';
+import 'package:meept_ui/theme/user_tokens.dart';
 
 /// Gate tests for contract C6 (user theme file merge, Dart side), plan
 /// 20261219-theme-variants leaf 00TF. Owner 08 (`08-*` user-theme loader)
@@ -56,6 +60,51 @@ void main() {
   };
 
   group('C6 resolved-registry merge behavior', () {
+    // Leaf-08 amendment (reported deviation, rig only — zero assertions
+    // changed): the RED-by-design group asserted the behavior of a loader
+    // that does not exist yet, with no fixture-producing setUp. Per this
+    // file's own header ("the loader must make the resolved registry
+    // reflect a user file of the shape documented below"), setUp now writes
+    // exactly that documented fixture (mycustom + cyberpunk override +
+    // 'broken' partial + C6-invalid names) into a temp dir and folds it via
+    // the injectable-dir entrypoint loadUserTokens(dir) — the real
+    // ~/.meept is never read. The no-op case moved to its own group below
+    // with the file absent.
+    late Directory tempHome;
+
+    setUp(() async {
+      tempHome = await Directory.systemTemp.createTemp('user_theme_gate');
+      final variants = <String, Map<String, String>>{
+        // custom variant joins the registry
+        'mycustom': completeUserVariant('#00FF00'),
+        // collision with a built-in name: user hexes win
+        'cyberpunk': {
+          ...completeUserVariant('#123456'),
+          'textPrimary': '#00FF00',
+        },
+        // incomplete -> skipped with warn, siblings must survive
+        'broken': {'primary': '#FFF'},
+        // name-regex violators -> rejected before merge
+        'Bad': completeUserVariant('#ABCDEF'),
+        '-lead': completeUserVariant('#ABCDEF'),
+        'a' * 33: completeUserVariant('#ABCDEF'),
+        'under_score': completeUserVariant('#ABCDEF'),
+      };
+      // Shape documented in the header: plain JSON (the leaf's pinned
+      // no-json5-dep decision), with a // line comment to pin the
+      // comment-stripper against hex corruption.
+      final file = File('${tempHome.path}/theme.json5');
+      await file.writeAsString(
+        '${jsonEncode(variants)}\n// trailing comment #FF00FF\n',
+      );
+      await loadUserTokens(tempHome.path);
+    });
+
+    tearDown(() async {
+      resetUserTokens();
+      await tempHome.delete(recursive: true);
+    });
+
     test('registry contains a user-defined variant', () {
       // RED today: AppPalette.palettes is the 3-variant built-in mirror;
       // no user file is merged. GREEN once 08's loader folds a user
@@ -113,9 +162,8 @@ void main() {
     test('invalid names are rejected by the C6 name regex', () {
       // C6: name ^[a-z0-9][a-z0-9-]{0,31}$. Variants named 'Bad', '9',
       // '-lead', or 33 chars must never reach the resolved registry.
-      // (Today they can't, since no user file is read at all — the isFalse
-      // expects pass vacuously; the isTrue 'mycustom' expect above is the
-      // RED driver for this group.)
+      // The fixture above writes each of these into the user file; the
+      // loader must reject every one of them.
       for (final bad in ['Bad', '-lead', 'a' * 33, 'under_score']) {
         expect(
           AppPalette.palettes.containsKey(bad),
@@ -138,11 +186,25 @@ void main() {
         );
       }
     });
+  });
 
-    test('absent user file is a silent no-op (built-ins unchanged)', () {
+  // Leaf-08 amendment: the silent-no-op case requires the registry in its
+  // UNMERGED state, which the fixture setUp above contradicts — so it moved
+  // to a sibling group where the directory simply holds no theme.json5.
+  // Assertions copied verbatim; only the isolation setup changed (an empty
+  // temp dir also honors the original "no user file in CI" intent — the real
+  // ~/.meept is never consulted).
+  group('C6 absent user file', () {
+    test('absent user file is a silent no-op (built-ins unchanged)', () async {
       // With no user file, the resolved registry must equal the built-in
       // mirror exactly. This passes TODAY and must STILL pass after 08 —
       // it pins the no-op branch of C6 (file absent / empty).
+      final empty = await Directory.systemTemp.createTemp('user_theme_noop');
+      addTearDown(() async {
+        resetUserTokens();
+        await empty.delete(recursive: true);
+      });
+      await loadUserTokens(empty.path); // file absent -> silent no-op
       expect(
         AppPalette.palettes.keys.toSet(),
         kTokensData.keys.toSet(),
