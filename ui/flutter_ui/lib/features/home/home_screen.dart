@@ -96,8 +96,8 @@ class _ConnectionDetailsDialog extends ConsumerWidget {
   }
 }
 
-/// Home tab enum - 6 tabs
-enum HomeTab { chat, sessions, plans, tasks, agents, queue }
+/// Home tab enum - 7 tabs
+enum HomeTab { chat, sessions, plans, tasks, agents, overwatch, queue }
 
 /// Connection status dot - small indicator in toolbar.
 /// Tapping opens a popup menu with details, disconnect/reconnect actions.
@@ -205,6 +205,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     'plans',
     'tasks',
     'agents',
+    'overwatch',
     'queue',
   ];
 
@@ -215,6 +216,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     '/plans',
     '/tasks',
     '/agents',
+    '/overwatch',
     '/queue',
   ];
 
@@ -560,6 +562,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         break;
       case 'agents':
         _onLeaderTabSelected(HomeTab.agents.index);
+        break;
+      case 'overwatch':
+        _onLeaderTabSelected(HomeTab.overwatch.index);
         break;
       case 'find…':
         _leaderController.onFind?.call();
