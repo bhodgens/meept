@@ -97,6 +97,9 @@ Package security provides the security engine with SQLite\-backed decision makin
 - [type FinancialPattern](<#FinancialPattern>)
 - [type GateAskCapture](<#GateAskCapture>)
 - [type InjectionMatch](<#InjectionMatch>)
+- [type InjectionMode](<#InjectionMode>)
+  - [func ParseInjectionMode\(s string\) InjectionMode](<#ParseInjectionMode>)
+  - [func \(m InjectionMode\) String\(\) string](<#InjectionMode.String>)
 - [type InputSanitizer](<#InputSanitizer>)
   - [func NewInputSanitizer\(strictness StrictnessLevel\) \*InputSanitizer](<#NewInputSanitizer>)
   - [func \(s \*InputSanitizer\) IsSafe\(text string\) bool](<#InputSanitizer.IsSafe>)
@@ -318,6 +321,14 @@ Package security provides the security engine with SQLite\-backed decision makin
 	    PresetReadonly  = "readonly"
 	    PresetDanger    = "danger"
 	)
+
+<a name="InjectionQuarantineEventType"></a>InjectionQuarantineEventType is the audit\_log event\_type written when the quarantine tier withholds content \(leaf 09 exposed contract\).
+
+	const InjectionQuarantineEventType = "injection_quarantined"
+
+<a name="InjectionQuarantineNotice"></a>InjectionQuarantineNotice replaces quarantined content in the sanitized context. It deliberately carries none of the original text: withheld means withheld.
+
+	const InjectionQuarantineNotice = "[content withheld by security sanitizer: high-confidence prompt injection detected]"
 
 <a name="SafetyReminder"></a>SafetyReminder is the text injected periodically in long conversations.
 
@@ -872,6 +883,51 @@ InjectionMatch represents a detected injection pattern.
 	    Type     string `json:"type"`
 	}
 
+<a name="InjectionMode"></a>
+## type InjectionMode
+
+InjectionMode selects the enforcement tier for injection findings \(G\-SEC F7, leaf 09 / finding G\): the boundary\-marker defense \(prompt\_guard WrapToolOutput/WrapUserInput\) is unchanged; this knob governs what happens to DETECTED findings at the grading point in SanitizeInput.
+
+	type InjectionMode string
+
+<a name="InjectionModeUnset"></a>
+
+	const (
+	    // InjectionModeUnset ("" zero value) keeps today's shape byte-identical:
+	    // the sanitizer's critical-threat path still blocks, and prompt-guard
+	    // findings only append warnings. Production configs that never set
+	    // security.injection_mode land here — no behavior change.
+	    InjectionModeUnset InjectionMode = ""
+	    // InjectionModeWarn is the explicit tier-1 policy: findings are REPORTED
+	    // as warnings and the content passes through (modulo ordinary
+	    // sanitization); the injection tier never blocks or withholds. False
+	    // positives can therefore never brick a session (owner-visible risk,
+	    // master.md Open Qs).
+	    InjectionModeWarn InjectionMode = "warn"
+	    // InjectionModeQuarantine is the opt-in tier-2 policy: HIGH-confidence
+	    // findings (an injection match whose threat type is critical per
+	    // isCriticalThreat — the existing severity vocabulary, no new scoring)
+	    // get the raw content REPLACED in the sanitized context by
+	    // InjectionQuarantineNotice, plus one injection_quarantined audit record
+	    // and a warning so the gate/attention surface can flag the turn.
+	    // Medium/low-confidence findings keep the warn path.
+	    InjectionModeQuarantine InjectionMode = "quarantine"
+	)
+
+<a name="ParseInjectionMode"></a>
+### func ParseInjectionMode
+
+	func ParseInjectionMode(s string) InjectionMode
+
+ParseInjectionMode maps a security.injection\_mode config string onto the tier. Unknown values fall back to InjectionModeUnset \(today's behavior — fail\-open toward the documented no\-change default, mirroring AgentHandoffMode's empty/invalid fallback precedent\).
+
+<a name="InjectionMode.String"></a>
+### func \(InjectionMode\) String
+
+	func (m InjectionMode) String() string
+
+String returns the config\-surface name of the mode.
+
 <a name="InputSanitizer"></a>
 ## type InputSanitizer
 
@@ -1168,6 +1224,12 @@ OrchestratorConfig holds configuration for the security orchestrator.
 	    // Input sanitization settings
 	    SanitizeInputs     bool
 	    SanitizeStrictness StrictnessLevel
+	
+	    // InjectionMode is the G-SEC F7 enforcement tier (security.injection_mode,
+	    // leaf 09). Zero value = InjectionModeUnset = today's behavior, byte-
+	    // identical. NEVER default-on: quarantine false-positives brick sessions
+	    // (master.md Open Qs).
+	    InjectionMode InjectionMode
 	
 	    // Output monitoring settings
 	    MonitorOutput bool

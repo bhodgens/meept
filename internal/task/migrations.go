@@ -77,6 +77,20 @@ func migrations() []migrate.Migration {
 			SQL:     "ALTER TABLE tasks ADD COLUMN turn_id TEXT",
 			Guard:   tasksColumnMissingGuard("turn_id"),
 		},
+		{
+			// Unreviewed stamp (HI-1 D1, plan 20261218-review-hardening
+			// leaf 01): a step terminalized through a no-review path
+			// (review disabled / reviewer error / pair-managed) is stamped
+			// so the strict completion gate can block silent task
+			// completion. Fresh databases get it from the task_steps CREATE
+			// script; this guarded step covers pre-registry databases.
+			// Version 32: appended after tasks.turn_id (31) — the registry
+			// history stays contiguous.
+			Version: 32,
+			Name:    "task_steps.unreviewed no-review terminalization stamp",
+			SQL:     "ALTER TABLE task_steps ADD COLUMN unreviewed BOOLEAN DEFAULT FALSE",
+			Guard:   taskStepsColumnMissingGuard("unreviewed"),
+		},
 	}
 }
 
@@ -139,5 +153,25 @@ func tasksColumnMissingGuard(column string) func(*sql.DB) (bool, error) {
 	return func(db *sql.DB) (bool, error) {
 		exists, err := migrate.ColumnExists(db, "tasks", column)
 		return !exists, err
+	}
+}
+
+// taskStepsColumnMissingGuard is the task_steps twin of
+// tasksColumnMissingGuard, with the ColumnSteps guard's table-presence
+// short-circuit: on a fresh database Store.migrate applies the whole
+// history BEFORE StepStore.migrate creates task_steps, so a missing table
+// means the CREATE script will bring the current column shape — record the
+// version instead of ALTERing a table that does not exist yet.
+func taskStepsColumnMissingGuard(column string) func(*sql.DB) (bool, error) {
+	return func(db *sql.DB) (bool, error) {
+		exists, err := migrate.TableExists(db, "task_steps")
+		if err != nil {
+			return false, err
+		}
+		if !exists {
+			return false, nil
+		}
+		has, err := migrate.ColumnExists(db, "task_steps", column)
+		return !has, err
 	}
 }

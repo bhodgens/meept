@@ -35,7 +35,7 @@ func AllowedTransitionsText() string {
 	return "allowed transitions: pending -> planning/awaiting_approval/executing/cancelled; " +
 		"planning -> awaiting_approval/executing/testing/cancelled/failed; " +
 		"awaiting_approval -> executing/testing/cancelled/failed/rejected; " +
-		"executing -> testing/completed/failed/rejected/cancelled; " +
+		"executing -> testing/completed/failed/rejected/cancelled/awaiting_approval; " +
 		"testing -> completed/failed/rejected/cancelled/executing; " +
 		"completed -> executing (evaluator reopen only)"
 }
@@ -58,8 +58,12 @@ var taskTransitions = map[TaskState][]TaskState{
 	StatePlanning: {StateAwaitingApproval, StateExecuting, StateTesting, StateCancelled, StateFailed},
 	// awaiting_approval -> executing, testing, cancelled, failed, rejected
 	StateAwaitingApproval: {StateExecuting, StateTesting, StateCancelled, StateFailed, StateRejected},
-	// executing -> testing, completed, failed, rejected, cancelled
-	StateExecuting: {StateTesting, StateCompleted, StateFailed, StateRejected, StateCancelled},
+	// executing -> testing, completed, failed, rejected, cancelled;
+	// awaiting_approval (HI-1, plan 20261218-review-hardening): the strict
+	// completion gate parks a task at the approval gate when a terminalized
+	// step was never reviewed and carries no evidence (D1) or a review
+	// returned needs_info (D2), instead of completing it silently.
+	StateExecuting: {StateTesting, StateCompleted, StateFailed, StateRejected, StateCancelled, StateAwaitingApproval},
 	// testing -> completed, failed, rejected, cancelled, executing
 	StateTesting: {StateCompleted, StateFailed, StateRejected, StateCancelled, StateExecuting},
 	// completed -> executing (evaluator reopen only, C4 mission-control

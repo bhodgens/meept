@@ -222,6 +222,7 @@ Package config provides configuration loading and validation for meept.
 - [type InstructionConfig](<#InstructionConfig>)
 - [type IntakeConfig](<#IntakeConfig>)
   - [func \(c IntakeConfig\) ValidateEnabled\(\) error](<#IntakeConfig.ValidateEnabled>)
+- [type IntakeSource](<#IntakeSource>)
 - [type IsolationConfig](<#IsolationConfig>)
 - [type JevGateConfig](<#JevGateConfig>)
 - [type KanbanConfig](<#KanbanConfig>)
@@ -2634,11 +2635,25 @@ DaemonConfig holds daemon\-specific settings.
 	    // is a product decision. When false the store is never opened and
 	    // legacy behaviour is byte-identical. Wiring lands in leaves
 	    // 02/03 of that tree; this field is respected nowhere else yet.
-	    TurnJournalEnabled bool                 `json:"turn_journal_enabled"   toml:"turn_journal_enabled"`
-	    Uploads            UploadsConfig        `json:"uploads"              toml:"uploads"`
-	    UserInstructions   InstructionConfig    `json:"user_instructions"    toml:"user_instructions"`
-	    Verification       VerificationDefaults `json:"verification"         toml:"verification"`
-	    OutputFilters      OutputFiltersConfig  `json:"output_filters"       toml:"output_filters"`
+	    TurnJournalEnabled bool `json:"turn_journal_enabled"   toml:"turn_journal_enabled"`
+	    // AllowInMemory is the operator opt-in for the in-memory session
+	    // store fallback (HI-2, review-hardening finding B). When the
+	    // SQLite session store fails to open at boot, the daemon REFUSES
+	    // to start by default (false): serving chat on a store that forgets
+	    // every session at exit is worse than not starting, and the old
+	    // Warn-and-continue path made the data loss invisible. With
+	    // allow_in_memory=true the daemon boots degraded instead — it logs
+	    // ERROR, sets Components.DegradedPersistence, and every status
+	    // surface (RPC "status"/"daemon.status", GET /api/v1/status)
+	    // carries "persistence":"degraded" so clients can see the loss of
+	    // durability. Shipped default FALSE is deliberate (opt-in rule,
+	    // docs/agents/opt-in-defaults.md): the fallback is a footgun, not a
+	    // feature.
+	    AllowInMemory    bool                 `json:"allow_in_memory"        toml:"allow_in_memory"`
+	    Uploads          UploadsConfig        `json:"uploads"              toml:"uploads"`
+	    UserInstructions InstructionConfig    `json:"user_instructions"    toml:"user_instructions"`
+	    Verification     VerificationDefaults `json:"verification"         toml:"verification"`
+	    OutputFilters    OutputFiltersConfig  `json:"output_filters"       toml:"output_filters"`
 	}
 
 <a name="DelegationConfig"></a>
@@ -3578,6 +3593,14 @@ IntakeConfig configures the GitHub ticket intake \(\[intake\]\): a poller watche
 	    // ProjectNumber is a GitHub Projects V2 project number for
 	    // ticket projection; 0 = projection disabled.
 	    ProjectNumber int64 `json:"project_number" toml:"project_number"`
+	    // Sources is the intake source registry (HI-6, leaf 15): a list of
+	    // kind-bearing entries driving daemon wiring — {kind:"github",
+	    // repo, required_labels} and {kind:"webhook", source_id}. Empty
+	    // (the shipped default) keeps the legacy single-poller shape: the
+	    // top-level watch_repo/required_labels fields build the one GitHub
+	    // source, byte-identical wiring. When non-empty the registry is
+	    // authoritative and each entry is validated per kind.
+	    Sources []IntakeSource `json:"sources" toml:"sources"`
 	}
 
 <a name="IntakeConfig.ValidateEnabled"></a>
@@ -3586,6 +3609,27 @@ IntakeConfig configures the GitHub ticket intake \(\[intake\]\): a poller watche
 	func (c IntakeConfig) ValidateEnabled() error
 
 ValidateEnabled checks the REQUIRED\-when\-enabled fields: it names EVERY missing one so the operator can fix the config in one pass. No\-op when Enabled=false.
+
+<a name="IntakeSource"></a>
+## type IntakeSource
+
+IntakeSource is one entry of intake.sources \(HI\-6\). Kind selects the built\-in source implementation; the kind\-specific params are flat here because the registry is small and config decoding stays schema\-typed \(no map\[string\]any escape hatch\).
+
+	type IntakeSource struct {
+	    // Kind is the registry key: "github" (poll watch repo) or "webhook"
+	    // (push source feeding the same ticket->goal->projection seam). Any
+	    // other value fails ValidateEnabled — the registry knows only
+	    // shipped kinds.
+	    Kind string `json:"kind" toml:"kind"`
+	    // Repo is the "owner/repo" watched — REQUIRED for kind "github".
+	    Repo string `json:"repo" toml:"repo"`
+	    // RequiredLabels is the per-source label gate (github kind; empty
+	    // = no gate).
+	    RequiredLabels []string `json:"required_labels" toml:"required_labels"`
+	    // SourceID identifies a webhook source (its tickets namespace as
+	    // intake:<sourceID>#<event_id>) — REQUIRED for kind "webhook".
+	    SourceID string `json:"source_id" toml:"source_id"`
+	}
 
 <a name="IsolationConfig"></a>
 ## type IsolationConfig
@@ -3779,6 +3823,15 @@ LLMConfig holds LLM configuration including budget, broker, and metrics.
 	    // (context-engineering branch 06, C10). Default OFF: the fields are
 	    // never constructed; capability is probed per (host, session) when on.
 	    AKV LLMAKVConfig `json:"akv" toml:"akv"`
+	    // UnratedPolicy governs models whose quality block is entirely zero
+	    // ("unrated") on quality-critical turns (llm.unrated_policy, review-
+	    // hardening leaf 11, finding K): "warn" (default — serve and log once
+	    // per model, today's outcome pinned) | "floor" (treated as the lowest
+	    // quality tier: cannot satisfy a difficulty-derived floor above zero)
+	    // | "exclude" (dropped from candidates unless every candidate would
+	    // drop — then serve with a warn; selection is never hard-failed).
+	    // Empty = "warn".
+	    UnratedPolicy string `json:"unrated_policy" toml:"unrated_policy"`
 	}
 
 <a name="LLMContextFirewallConfig"></a>
@@ -5553,6 +5606,15 @@ QueueConfig holds job queue settings.
 	    // config over this knob would be worse than falling back to the Q1
 	    // default in the getter.
 	    InteractiveWindow string `json:"interactive_window" toml:"interactive_window"`
+	
+	    // HardClaims (HI-5, leaf 13) partitions claim visibility at the store.
+	    // false (default) = today's soft preference: a job's AgentID pins
+	    // ordering for that agent's workers but an unpinned (generic pool)
+	    // worker may still claim ANY pending job. true = hard mode: a generic
+	    // (empty-agentID) worker claims ONLY wildcard jobs (AgentID == ""), and
+	    // jobs pinned to another agent stay invisible to every claimant that
+	    // isn't their pinned agent. See ClaimNextForAgent in internal/queue.
+	    HardClaims bool `json:"hard_claims" toml:"hard_claims"`
 	}
 
 <a name="QuotaRetryConfig"></a>
@@ -6044,6 +6106,21 @@ SecurityConfig holds security settings.
 	    // flipping to "block" is a product decision per
 	    // docs/agents/opt-in-defaults.md).
 	    AgentHandoffMode string `json:"agent_handoff_mode" toml:"agent_handoff_mode"`
+	
+	    // InjectionMode governs the injection-findings enforcement tier
+	    // ([security.injection_mode], G-SEC F7, leaf 09):
+	    //   ""           (default) - today's behavior, byte-identical: the
+	    //                sanitizer's critical-threat path blocks, findings warn
+	    //   "warn"     - explicit tier-1: findings are reported as warnings,
+	    //                content passes through; the injection tier never blocks
+	    //   "quarantine" - opt-in tier-2: HIGH-confidence findings (critical per
+	    //                isCriticalThreat) have their content REPLACED in the
+	    //                sanitized context by the sanitizer notice + an
+	    //                injection_quarantined audit record; medium/low warns
+	    // Empty or invalid values fall back to the no-change posture — NEVER
+	    // default-on: false-positive quarantine bricks sessions (master.md
+	    // Open Qs; docs/agents/opt-in-defaults.md).
+	    InjectionMode string `json:"injection_mode" toml:"injection_mode"`
 	
 	    // Path fencing for agent sandboxing
 	    FenceEnabled   bool     `json:"fence_enabled"    toml:"fence_enabled"`

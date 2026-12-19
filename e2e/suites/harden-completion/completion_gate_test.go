@@ -1,4 +1,4 @@
-//go:build e2e && harden_completion_pending
+//go:build e2e
 
 // G-INT gate suite (plans/20261218-review-hardening, HI-1 strict completion
 // semantics; matrix rows F1). In-process against the real internal/task

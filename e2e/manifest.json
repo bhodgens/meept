@@ -2130,7 +2130,7 @@
     {
       "name": "harden-completion",
       "dir": "e2e/suites/harden-completion",
-      "status": "todo"
+      "status": "implemented"
     },
     {
       "name": "harden-durability",

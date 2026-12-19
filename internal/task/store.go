@@ -734,6 +734,10 @@ func (s *Store) buildTask(id, name, state string,
 		CompletedJobs: completedJobs,
 		FailedJobs:    failedJobs,
 		TokenUsage:    tokenUsage,
+		// HI-1 D3: a store-loaded task carries its step-store handle so the
+		// strict completion gate can grade AllStepsHaveTerminalEvidence.
+		// In-memory only (unexported, never serialized, never a column).
+		stepSource: s.stepStore,
 	}
 
 	if description.Valid {
@@ -925,7 +929,7 @@ func (s *Store) RecoverStaleTasks(journal turnjournal.JournalStore, jobs queue.Q
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE task_steps
 			SET state = 'failed', result = 'daemon_shutdown', updated_at = ?
-			WHERE task_id = ? AND state NOT IN ('completed', 'approved', 'failed', 'skipped', 'rejected')`,
+			WHERE task_id = ? AND state NOT IN ('completed', 'approved', 'failed', 'skipped', 'rejected', 'needs_info')`,
 			now, taskID); err != nil {
 			s.logger.Error("Failed to mark stale steps as failed", "task_id", taskID, "error", err)
 			// Continue processing remaining tasks.

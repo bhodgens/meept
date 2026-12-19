@@ -14264,6 +14264,19 @@ data_dir = "~/.meept"
 - **Default**: `~/.meept`
 - **Description**: Base directory for all platform data files
 
+### allow_in_memory
+- **Type**: bool
+- **Default**: `false`
+- **Description**: Durability fallback gate (HI-2). The session store is
+  SQLite (`<data_dir>/sessions.db`). If it fails to open at boot, the
+  daemon **refuses to start** by default and the error names the failed
+  path — serving chat on an in-memory store that forgets every session at
+  exit is worse than not starting. Set `true` only deliberately: the
+  daemon then boots DEGRADED, logs ERROR, and every status surface (RPC
+  `status`/`daemon.status`, `GET /api/v1/status`) reports
+  `"persistence": "degraded"` so clients can see that sessions will not
+  survive a restart.
+
 ## Log Levels
 
 Meept uses structured logging with the following levels:
@@ -14605,6 +14618,32 @@ The `InputSanitizer` (`internal/security/sanitizer.go`) detects and neutralizes 
   security: {
     "sanitize_inputs": true,
     "sanitize_strictness": "standard",  // "permissive", "standard", "strict"
+  },
+}
+```
+
+**Injection enforcement tier** (`security.injection_mode`, G-SEC F7):
+
+The boundary markers above stay the primary defense in every mode; this
+knob grades what happens to DETECTED findings at the `SanitizeInput`
+choke point:
+
+| Value | Behavior |
+|-------|----------|
+| unset (default) | Today's behavior byte-identical: the sanitizer's critical-threat path blocks, prompt-guard findings warn |
+| `"warn"` | Findings are reported as warnings, content passes through; the injection tier never blocks or withholds |
+| `"quarantine"` | High-confidence findings (threat type critical per the existing `isCriticalThreat` vocabulary — no separate scoring) have their content REPLACED in the sanitized context by a withheld notice, plus one `injection_quarantined` audit record; medium/low keep the warn path |
+
+Quarantine is deliberately NEVER default-on: false-positive quarantine
+bricks sessions (owner-visible risk), so it is an explicit opt-in per
+`docs/agents/opt-in-defaults.md`. The finding stays reported (warnings +
+the audit row + the `inputs_quarantined` orchestrator stat) so the
+gate/attention surface can show the flagged turn.
+
+```json5
+{
+  security: {
+    "injection_mode": "quarantine",  // unset | "warn" | "quarantine"
   },
 }
 ```
@@ -15335,6 +15374,22 @@ Queue settings are configured in `~/.meept/meept.json5` under the `queue` sectio
   ordering. Unparseable or non-positive values fall back to the default.
   See `docs/workflows/job-scheduling.md` ("Claim Ordering") for the full
   ordering and stamping semantics.
+
+### hard_claims
+- **Type**: bool
+- **Default**: `false`
+- **Description**: Scheduling partition (HI-5). `false` keeps the long-
+  standing soft-preference behavior: `AgentID` on a job pins claim ORDER for
+  that agent's workers, but any worker — including the generic pool workers
+  the worker pool starts with an empty agentID — may still claim any pending
+  job. `true` enforces the partition: a generic (empty-agentID) pool worker
+  claims ONLY wildcard jobs (`agent_id == ""`), and jobs pinned to an agent
+  become invisible to every claimant except that agent's workers. Wildcard
+  jobs stay open to all in both modes, so hard mode cannot strand wildcard
+  work behind a pinned backlog. When hard mode is armed and pinned jobs age
+  past the dead-letter aging window (1h) with no wildcard work left for the
+  pool, the queue emits a throttled Warn plus a
+  `queue.hardclaim_pinned_waiting` bus event carrying the aged-pinned count.
 
 ## Notes
 
@@ -29712,6 +29767,20 @@ When every measured candidate sits below the floor, `ResolveForSkill`
 surfaces `*QualityFloorError` (wraps `ErrQualityFloor`, NonRetryable) —
 never a best-effort sub-floor serve. `config/models.json5` ships the shape
 documented but UNSET (plan Q1 ruling: ship EMPTY).
+
+**Unrated policy (finding K, leaf 11)**: `llm.unrated_policy` governs
+models whose Quality block is entirely zero ("unrated") once a floor
+binds. `warn` (default, empty = same): the model serves exactly as before
+with one `slog.Info` per model per process — the silent degradation
+becomes observable, never a new gate. `floor`: the model is treated as the
+lowest tier and cannot satisfy a non-zero floor (chain Skip; alias
+rotation re-picks via `unratedPass`, sticky pin follows). `exclude`: the
+model is dropped from candidates — with a LAST-RESORT rule everywhere:
+if every candidate would be dropped, the original winner serves with a
+`slog.Warn`; selection never hard-fails from this policy. The seam lives
+INSIDE `qualityFilter` (position 2), not as a chain position 4 (C1 stays
+frozen); difficulty 0 / non-quality capabilities keep the whole dimension
+inert. `UnratedPasses` is the pure predicate the gate pins.
 
 ## R2 admission (C3) — `admission.go` + rotation/bare-client gates
 
@@ -65408,6 +65477,15 @@ TacticalSchedulerConfig holds configuration for the tactical scheduler.
 	    // AllotmentCfg controls the allotment math. Zero value is defaulted to
 	    // DefaultAllotmentConfig() in NewTacticalScheduler.
 	    AllotmentCfg AllotmentConfig
+	
+	    // CompletionStrict mirrors agent.completion_strict (HI-1, plan
+	    // 20261218-review-hardening): nil = STRICT (the unconfigured default,
+	    // owner ruling 2026-12-18) — an Unreviewed terminal step with no
+	    // evidence rows blocks silent task completion, and a needs_info review
+	    // terminalizes the step as StepNeedsInfo and parks the task at
+	    // awaiting_approval instead of force-completing it. A pointer to false
+	    // restores the pre-HI-1 behavior byte-identically (rollback flag).
+	    CompletionStrict *bool
 	}
 
 <a name="TaintBeforeToolCall"></a>
@@ -68850,6 +68928,7 @@ Package config provides configuration loading and validation for meept.
 - [type InstructionConfig](<#InstructionConfig>)
 - [type IntakeConfig](<#IntakeConfig>)
   - [func \(c IntakeConfig\) ValidateEnabled\(\) error](<#IntakeConfig.ValidateEnabled>)
+- [type IntakeSource](<#IntakeSource>)
 - [type IsolationConfig](<#IsolationConfig>)
 - [type JevGateConfig](<#JevGateConfig>)
 - [type KanbanConfig](<#KanbanConfig>)
@@ -71262,11 +71341,25 @@ DaemonConfig holds daemon\-specific settings.
 	    // is a product decision. When false the store is never opened and
 	    // legacy behaviour is byte-identical. Wiring lands in leaves
 	    // 02/03 of that tree; this field is respected nowhere else yet.
-	    TurnJournalEnabled bool                 `json:"turn_journal_enabled"   toml:"turn_journal_enabled"`
-	    Uploads            UploadsConfig        `json:"uploads"              toml:"uploads"`
-	    UserInstructions   InstructionConfig    `json:"user_instructions"    toml:"user_instructions"`
-	    Verification       VerificationDefaults `json:"verification"         toml:"verification"`
-	    OutputFilters      OutputFiltersConfig  `json:"output_filters"       toml:"output_filters"`
+	    TurnJournalEnabled bool `json:"turn_journal_enabled"   toml:"turn_journal_enabled"`
+	    // AllowInMemory is the operator opt-in for the in-memory session
+	    // store fallback (HI-2, review-hardening finding B). When the
+	    // SQLite session store fails to open at boot, the daemon REFUSES
+	    // to start by default (false): serving chat on a store that forgets
+	    // every session at exit is worse than not starting, and the old
+	    // Warn-and-continue path made the data loss invisible. With
+	    // allow_in_memory=true the daemon boots degraded instead — it logs
+	    // ERROR, sets Components.DegradedPersistence, and every status
+	    // surface (RPC "status"/"daemon.status", GET /api/v1/status)
+	    // carries "persistence":"degraded" so clients can see the loss of
+	    // durability. Shipped default FALSE is deliberate (opt-in rule,
+	    // docs/agents/opt-in-defaults.md): the fallback is a footgun, not a
+	    // feature.
+	    AllowInMemory    bool                 `json:"allow_in_memory"        toml:"allow_in_memory"`
+	    Uploads          UploadsConfig        `json:"uploads"              toml:"uploads"`
+	    UserInstructions InstructionConfig    `json:"user_instructions"    toml:"user_instructions"`
+	    Verification     VerificationDefaults `json:"verification"         toml:"verification"`
+	    OutputFilters    OutputFiltersConfig  `json:"output_filters"       toml:"output_filters"`
 	}
 
 <a name="DelegationConfig"></a>
@@ -72206,6 +72299,14 @@ IntakeConfig configures the GitHub ticket intake \(\[intake\]\): a poller watche
 	    // ProjectNumber is a GitHub Projects V2 project number for
 	    // ticket projection; 0 = projection disabled.
 	    ProjectNumber int64 `json:"project_number" toml:"project_number"`
+	    // Sources is the intake source registry (HI-6, leaf 15): a list of
+	    // kind-bearing entries driving daemon wiring — {kind:"github",
+	    // repo, required_labels} and {kind:"webhook", source_id}. Empty
+	    // (the shipped default) keeps the legacy single-poller shape: the
+	    // top-level watch_repo/required_labels fields build the one GitHub
+	    // source, byte-identical wiring. When non-empty the registry is
+	    // authoritative and each entry is validated per kind.
+	    Sources []IntakeSource `json:"sources" toml:"sources"`
 	}
 
 <a name="IntakeConfig.ValidateEnabled"></a>
@@ -72214,6 +72315,27 @@ IntakeConfig configures the GitHub ticket intake \(\[intake\]\): a poller watche
 	func (c IntakeConfig) ValidateEnabled() error
 
 ValidateEnabled checks the REQUIRED\-when\-enabled fields: it names EVERY missing one so the operator can fix the config in one pass. No\-op when Enabled=false.
+
+<a name="IntakeSource"></a>
+## type IntakeSource
+
+IntakeSource is one entry of intake.sources \(HI\-6\). Kind selects the built\-in source implementation; the kind\-specific params are flat here because the registry is small and config decoding stays schema\-typed \(no map\[string\]any escape hatch\).
+
+	type IntakeSource struct {
+	    // Kind is the registry key: "github" (poll watch repo) or "webhook"
+	    // (push source feeding the same ticket->goal->projection seam). Any
+	    // other value fails ValidateEnabled — the registry knows only
+	    // shipped kinds.
+	    Kind string `json:"kind" toml:"kind"`
+	    // Repo is the "owner/repo" watched — REQUIRED for kind "github".
+	    Repo string `json:"repo" toml:"repo"`
+	    // RequiredLabels is the per-source label gate (github kind; empty
+	    // = no gate).
+	    RequiredLabels []string `json:"required_labels" toml:"required_labels"`
+	    // SourceID identifies a webhook source (its tickets namespace as
+	    // intake:<sourceID>#<event_id>) — REQUIRED for kind "webhook".
+	    SourceID string `json:"source_id" toml:"source_id"`
+	}
 
 <a name="IsolationConfig"></a>
 ## type IsolationConfig
@@ -72407,6 +72529,15 @@ LLMConfig holds LLM configuration including budget, broker, and metrics.
 	    // (context-engineering branch 06, C10). Default OFF: the fields are
 	    // never constructed; capability is probed per (host, session) when on.
 	    AKV LLMAKVConfig `json:"akv" toml:"akv"`
+	    // UnratedPolicy governs models whose quality block is entirely zero
+	    // ("unrated") on quality-critical turns (llm.unrated_policy, review-
+	    // hardening leaf 11, finding K): "warn" (default — serve and log once
+	    // per model, today's outcome pinned) | "floor" (treated as the lowest
+	    // quality tier: cannot satisfy a difficulty-derived floor above zero)
+	    // | "exclude" (dropped from candidates unless every candidate would
+	    // drop — then serve with a warn; selection is never hard-failed).
+	    // Empty = "warn".
+	    UnratedPolicy string `json:"unrated_policy" toml:"unrated_policy"`
 	}
 
 <a name="LLMContextFirewallConfig"></a>
@@ -74181,6 +74312,15 @@ QueueConfig holds job queue settings.
 	    // config over this knob would be worse than falling back to the Q1
 	    // default in the getter.
 	    InteractiveWindow string `json:"interactive_window" toml:"interactive_window"`
+	
+	    // HardClaims (HI-5, leaf 13) partitions claim visibility at the store.
+	    // false (default) = today's soft preference: a job's AgentID pins
+	    // ordering for that agent's workers but an unpinned (generic pool)
+	    // worker may still claim ANY pending job. true = hard mode: a generic
+	    // (empty-agentID) worker claims ONLY wildcard jobs (AgentID == ""), and
+	    // jobs pinned to another agent stay invisible to every claimant that
+	    // isn't their pinned agent. See ClaimNextForAgent in internal/queue.
+	    HardClaims bool `json:"hard_claims" toml:"hard_claims"`
 	}
 
 <a name="QuotaRetryConfig"></a>
@@ -74672,6 +74812,21 @@ SecurityConfig holds security settings.
 	    // flipping to "block" is a product decision per
 	    // docs/agents/opt-in-defaults.md).
 	    AgentHandoffMode string `json:"agent_handoff_mode" toml:"agent_handoff_mode"`
+	
+	    // InjectionMode governs the injection-findings enforcement tier
+	    // ([security.injection_mode], G-SEC F7, leaf 09):
+	    //   ""           (default) - today's behavior, byte-identical: the
+	    //                sanitizer's critical-threat path blocks, findings warn
+	    //   "warn"     - explicit tier-1: findings are reported as warnings,
+	    //                content passes through; the injection tier never blocks
+	    //   "quarantine" - opt-in tier-2: HIGH-confidence findings (critical per
+	    //                isCriticalThreat) have their content REPLACED in the
+	    //                sanitized context by the sanitizer notice + an
+	    //                injection_quarantined audit record; medium/low warns
+	    // Empty or invalid values fall back to the no-change posture — NEVER
+	    // default-on: false-positive quarantine bricks sessions (master.md
+	    // Open Qs; docs/agents/opt-in-defaults.md).
+	    InjectionMode string `json:"injection_mode" toml:"injection_mode"`
 	
 	    // Path fencing for agent sandboxing
 	    FenceEnabled   bool     `json:"fence_enabled"    toml:"fence_enabled"`
@@ -76646,6 +76801,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
 - [func IsRateLimitErrorMessage\(errMsg string\) bool](<#IsRateLimitErrorMessage>)
 - [func IsSupportedRuntime\(rt string\) bool](<#IsSupportedRuntime>)
 - [func IsTierFloorError\(err error\) bool](<#IsTierFloorError>)
+- [func IsUnrated\(m \*ModelConfig\) bool](<#IsUnrated>)
 - [func IsValidEffort\(s string\) bool](<#IsValidEffort>)
 - [func JSONSchemaForTools\(defs \[\]ToolDefinition\) string](<#JSONSchemaForTools>)
 - [func LessonGrammar\(\) string](<#LessonGrammar>)
@@ -76695,6 +76851,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
 - [func ToolConstraintForRuntime\(rt RuntimeType\) string](<#ToolConstraintForRuntime>)
 - [func ToolConstraintSupported\(mode string\) bool](<#ToolConstraintSupported>)
 - [func ToolOutputMarkerStart\(toolCallID string\) string](<#ToolOutputMarkerStart>)
+- [func UnratedPasses\(policy UnratedPolicy, q Quality, floor int\) bool](<#UnratedPasses>)
 - [func UserMessage\(err error\) string](<#UserMessage>)
 - [func ValidateToolCalls\(resp \*Response, offered \[\]string\) error](<#ValidateToolCalls>)
 - [func WrapToolOutputMarkers\(toolCallID, output string\) string](<#WrapToolOutputMarkers>)
@@ -77325,6 +77482,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(r \*Resolver\) SetQuotaConfig\(cfg \*QuotaWaitConfig\)](<#Resolver.SetQuotaConfig>)
   - [func \(r \*Resolver\) SetResolvePostureContext\(fn ResolvePostureContext\)](<#Resolver.SetResolvePostureContext>)
   - [func \(r \*Resolver\) SetRoutingLogger\(rl \*RoutingLogger\)](<#Resolver.SetRoutingLogger>)
+  - [func \(r \*Resolver\) SetUnratedPolicy\(p UnratedPolicy\)](<#Resolver.SetUnratedPolicy>)
   - [func \(r \*Resolver\) SmallModel\(\) \*ModelConfig](<#Resolver.SmallModel>)
   - [func \(r \*Resolver\) VideoModel\(\) \*ModelConfig](<#Resolver.VideoModel>)
 - [type Response](<#Response>)
@@ -77500,6 +77658,9 @@ Everything here stays best\-effort exactly like the direct path: no error from t
 - [type ToolDefinition](<#ToolDefinition>)
   - [func NewToolDefinition\(name, description string, params FunctionParameters\) ToolDefinition](<#NewToolDefinition>)
   - [func \(t \*ToolDefinition\) CountTokens\(tokenizer Tokenizer\) int](<#ToolDefinition.CountTokens>)
+- [type UnratedPolicy](<#UnratedPolicy>)
+  - [func ParseUnratedPolicy\(s string\) \(UnratedPolicy, bool\)](<#ParseUnratedPolicy>)
+  - [func \(p UnratedPolicy\) String\(\) string](<#UnratedPolicy.String>)
 - [type UploadStore](<#UploadStore>)
 - [type UsageStoreAttacher](<#UsageStoreAttacher>)
 - [type UsageStoreDrainer](<#UsageStoreDrainer>)
@@ -78622,6 +78783,13 @@ IsSupportedRuntime checks if the given runtime string is supported.
 
 IsTierFloorError reports whether err is \(or wraps\) a \*TierFloorError.
 
+<a name="IsUnrated"></a>
+## func IsUnrated
+
+	func IsUnrated(m *ModelConfig) bool
+
+IsUnrated reports whether a model is unrated for routing purposes: a nil model counts as unrated \(no measured block can exist\), otherwise it is exactly Quality.IsZero — the "dimension not measured" state \(quality.go IsZero doc\).
+
 <a name="IsValidEffort"></a>
 ## func IsValidEffort
 
@@ -79041,6 +79209,26 @@ ToolConstraintSupported reports whether a mode string is a recognized constraint
 	func ToolOutputMarkerStart(toolCallID string) string
 
 ToolOutputMarkerStart returns the START marker for a tool result, anchored on the tool\_call\_id so downstream consumers can correlate the fence with the originating tool call.
+
+<a name="UnratedPasses"></a>
+## func UnratedPasses
+
+	func UnratedPasses(policy UnratedPolicy, q Quality, floor int) bool
+
+UnratedPasses is the frozen gate semantic \(G\-RTS F9, leaf 11\): may a model of this quality participate on a lane whose difficulty\-derived floor is floor?
+
+	rated model (any non-zero Quality) -> always true: this policy
+	    governs UNRATED models only; sub-floor measured scores are the
+	    qualityFilter's own business (position 2, verbatim unchanged).
+	floor <= 0 (unclassified difficulty / non-quality class) -> always
+	    true: the lane is not quality-critical, the dimension is inert
+	    (C2 inertness rule survives the feature).
+	unrated + floor > 0:
+	    warn    -> true  (today's outcome pinned: serve, logged once)
+	    floor   -> false (cannot satisfy a non-zero bar)
+	    exclude -> false (dropped; the last-resort rule lives at the
+	              call site, not in this predicate)
+	
 
 <a name="UserMessage"></a>
 ## func UserMessage
@@ -85132,6 +85320,13 @@ SetResolvePostureContext installs the prompt seam. Nil is a no\-op \(typed\-nil 
 
 SetRoutingLogger attaches a routing decision logger. Pass nil to disable \(the setter is a no\-op on nil to honor the CLAUDE.md typed\-nil setter rule\).
 
+<a name="Resolver.SetUnratedPolicy"></a>
+### func \(\*Resolver\) SetUnratedPolicy
+
+	func (r *Resolver) SetUnratedPolicy(p UnratedPolicy)
+
+SetUnratedPolicy installs the finding\-K unrated\-model policy \(daemon wiring of llm.unrated\_policy, leaf 11\). Stored on the resolver's atomic so the selection chain and the alias rotation hooks read it lock\-free; warn \(the zero value\) needs no call at all — an unwired resolver is byte\-identical to the pre\-leaf behavior.
+
 <a name="Resolver.SmallModel"></a>
 ### func \(\*Resolver\) SmallModel
 
@@ -86898,6 +87093,47 @@ NewToolDefinition creates a new tool definition.
 	func (t *ToolDefinition) CountTokens(tokenizer Tokenizer) int
 
 CountTokens returns the approximate token count for a tool definition. Uses the provided tokenizer if available, otherwise falls back to character\-based heuristic.
+
+<a name="UnratedPolicy"></a>
+## type UnratedPolicy
+
+UnratedPolicy decides how a model with an all\-zero Quality block \("unrated": never measured\) participates in selection when a difficulty\-derived quality floor actually binds \(floor \> 0\). Finding K: zero Quality previously passed silently, so complexity\-aware routing fell through to plain cost/health ordering on exactly the turns the floor exists to police.
+
+Config surface: llm.unrated\_policy \(review\-hardening tree, leaf 11\). The default is UnratedPolicyWarn: behavior is byte\-identical to the pre\-leaf outcome \(the unrated model serves\), with one slog.Info per model — the silent degradation becomes an observed one, never a new gate. floor and exclude are opt\-in and only bind on quality\-critical lanes \(floor \> 0\); no policy ever hard\-fails selection \(the exclude last\-resort rule below\).
+
+	type UnratedPolicy int
+
+<a name="UnratedPolicyWarn"></a>
+
+	const (
+	    // UnratedPolicyWarn serves an unrated model on a floored lane and
+	    // logs once per model. Zero-value default.
+	    UnratedPolicyWarn UnratedPolicy = iota
+	    // UnratedPolicyFloor treats an unrated model as the lowest quality
+	    // tier: it cannot satisfy a difficulty-derived QualityFloorFor bar
+	    // above zero (it is skipped, like a measured model scoring below
+	    // the floor).
+	    UnratedPolicyFloor
+	    // UnratedPolicyExclude drops unrated models from candidate sets —
+	    // UNLESS dropping them would starve the request: when every
+	    // remaining candidate is unrated, the first one serves with a warn
+	    // (never a hard-fail; selection must always land somewhere).
+	    UnratedPolicyExclude
+	)
+
+<a name="ParseUnratedPolicy"></a>
+### func ParseUnratedPolicy
+
+	func ParseUnratedPolicy(s string) (UnratedPolicy, bool)
+
+ParseUnratedPolicy maps a config string to the enum. Unknown or empty values fall back to the warn default \(never a fail\-closed surprise for a typo\); the bool is false when the input was non\-empty and unrecognized so callers can warn about the typo.
+
+<a name="UnratedPolicy.String"></a>
+### func \(UnratedPolicy\) String
+
+	func (p UnratedPolicy) String() string
+
+String renders the policy back to its config vocabulary.
 
 <a name="UploadStore"></a>
 ## type UploadStore
@@ -93772,6 +94008,9 @@ Package security provides the security engine with SQLite\-backed decision makin
 - [type FinancialPattern](<#FinancialPattern>)
 - [type GateAskCapture](<#GateAskCapture>)
 - [type InjectionMatch](<#InjectionMatch>)
+- [type InjectionMode](<#InjectionMode>)
+  - [func ParseInjectionMode\(s string\) InjectionMode](<#ParseInjectionMode>)
+  - [func \(m InjectionMode\) String\(\) string](<#InjectionMode.String>)
 - [type InputSanitizer](<#InputSanitizer>)
   - [func NewInputSanitizer\(strictness StrictnessLevel\) \*InputSanitizer](<#NewInputSanitizer>)
   - [func \(s \*InputSanitizer\) IsSafe\(text string\) bool](<#InputSanitizer.IsSafe>)
@@ -93993,6 +94232,14 @@ Package security provides the security engine with SQLite\-backed decision makin
 	    PresetReadonly  = "readonly"
 	    PresetDanger    = "danger"
 	)
+
+<a name="InjectionQuarantineEventType"></a>InjectionQuarantineEventType is the audit\_log event\_type written when the quarantine tier withholds content \(leaf 09 exposed contract\).
+
+	const InjectionQuarantineEventType = "injection_quarantined"
+
+<a name="InjectionQuarantineNotice"></a>InjectionQuarantineNotice replaces quarantined content in the sanitized context. It deliberately carries none of the original text: withheld means withheld.
+
+	const InjectionQuarantineNotice = "[content withheld by security sanitizer: high-confidence prompt injection detected]"
 
 <a name="SafetyReminder"></a>SafetyReminder is the text injected periodically in long conversations.
 
@@ -94547,6 +94794,51 @@ InjectionMatch represents a detected injection pattern.
 	    Type     string `json:"type"`
 	}
 
+<a name="InjectionMode"></a>
+## type InjectionMode
+
+InjectionMode selects the enforcement tier for injection findings \(G\-SEC F7, leaf 09 / finding G\): the boundary\-marker defense \(prompt\_guard WrapToolOutput/WrapUserInput\) is unchanged; this knob governs what happens to DETECTED findings at the grading point in SanitizeInput.
+
+	type InjectionMode string
+
+<a name="InjectionModeUnset"></a>
+
+	const (
+	    // InjectionModeUnset ("" zero value) keeps today's shape byte-identical:
+	    // the sanitizer's critical-threat path still blocks, and prompt-guard
+	    // findings only append warnings. Production configs that never set
+	    // security.injection_mode land here — no behavior change.
+	    InjectionModeUnset InjectionMode = ""
+	    // InjectionModeWarn is the explicit tier-1 policy: findings are REPORTED
+	    // as warnings and the content passes through (modulo ordinary
+	    // sanitization); the injection tier never blocks or withholds. False
+	    // positives can therefore never brick a session (owner-visible risk,
+	    // master.md Open Qs).
+	    InjectionModeWarn InjectionMode = "warn"
+	    // InjectionModeQuarantine is the opt-in tier-2 policy: HIGH-confidence
+	    // findings (an injection match whose threat type is critical per
+	    // isCriticalThreat — the existing severity vocabulary, no new scoring)
+	    // get the raw content REPLACED in the sanitized context by
+	    // InjectionQuarantineNotice, plus one injection_quarantined audit record
+	    // and a warning so the gate/attention surface can flag the turn.
+	    // Medium/low-confidence findings keep the warn path.
+	    InjectionModeQuarantine InjectionMode = "quarantine"
+	)
+
+<a name="ParseInjectionMode"></a>
+### func ParseInjectionMode
+
+	func ParseInjectionMode(s string) InjectionMode
+
+ParseInjectionMode maps a security.injection\_mode config string onto the tier. Unknown values fall back to InjectionModeUnset \(today's behavior — fail\-open toward the documented no\-change default, mirroring AgentHandoffMode's empty/invalid fallback precedent\).
+
+<a name="InjectionMode.String"></a>
+### func \(InjectionMode\) String
+
+	func (m InjectionMode) String() string
+
+String returns the config\-surface name of the mode.
+
 <a name="InputSanitizer"></a>
 ## type InputSanitizer
 
@@ -94843,6 +95135,12 @@ OrchestratorConfig holds configuration for the security orchestrator.
 	    // Input sanitization settings
 	    SanitizeInputs     bool
 	    SanitizeStrictness StrictnessLevel
+	
+	    // InjectionMode is the G-SEC F7 enforcement tier (security.injection_mode,
+	    // leaf 09). Zero value = InjectionModeUnset = today's behavior, byte-
+	    // identical. NEVER default-on: quarantine false-positives brick sessions
+	    // (master.md Open Qs).
+	    InjectionMode InjectionMode
 	
 	    // Output monitoring settings
 	    MonitorOutput bool
