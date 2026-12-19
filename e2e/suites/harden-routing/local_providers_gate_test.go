@@ -1,4 +1,4 @@
-//go:build e2e && harden_routing_pending
+//go:build e2e
 
 // TestVLLMLlamaFirstClass is the G-RTS F8 pin for finding J (leaf 10):
 // CanonicalProviders must list vllm and llama-server as named local

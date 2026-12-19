@@ -1785,6 +1785,18 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 				discovery.SetEndpoint(llm.ProviderIDLMStudio, lmsDef.BaseURL, "")
 				discovery.RegisterFetcher(llm.ProviderIDLMStudio, llm.NewLMStudioFetcher(discovery.Client(), logger))
 			}
+			// vllm + llama-server first-class discovery (review-hardening
+			// leaf 10, finding J): same canonical-provider registration
+			// shape as lmstudio — static default endpoints, tolerant
+			// fetchers (unreachable server -> empty map, no merge).
+			if vllmDef, ok := llm.GetProviderByID(llm.ProviderIDVLLM); ok {
+				discovery.SetEndpoint(llm.ProviderIDVLLM, vllmDef.BaseURL, "")
+				discovery.RegisterFetcher(llm.ProviderIDVLLM, llm.NewVLLMFetcher(discovery.Client(), logger))
+			}
+			if lsDef, ok := llm.GetProviderByID(llm.ProviderIDLlamaServer); ok {
+				discovery.SetEndpoint(llm.ProviderIDLlamaServer, lsDef.BaseURL, "")
+				discovery.RegisterFetcher(llm.ProviderIDLlamaServer, llm.NewLlamaServerFetcher(discovery.Client(), logger))
+			}
 			// llama.cpp local-models: the /props fetch uses the base URL
 			// the RuntimeManager resolved for the shared endpoint (spec:
 			// endpoint resolution, not provider config). The accessor is

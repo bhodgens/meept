@@ -12,14 +12,16 @@ const (
 
 // Provider ID constants used across catalog, registry, and broker.
 const (
-	ProviderIDAnthropic = "anthropic"
-	ProviderIDOpenAI    = "openai"
-	ProviderIDOllama    = "ollama"
-	ProviderIDLMStudio  = "lmstudio"
-	ProviderIDZAI       = "zai"
-	ProviderIDGoogle    = "google"
-	ProviderIDDeepSeek  = "deepseek"
-	ProviderIDBedrock   = "bedrock"
+	ProviderIDAnthropic   = "anthropic"
+	ProviderIDOpenAI      = "openai"
+	ProviderIDOllama      = "ollama"
+	ProviderIDLMStudio    = "lmstudio"
+	ProviderIDVLLM        = "vllm"
+	ProviderIDLlamaServer = "llama-server"
+	ProviderIDZAI         = "zai"
+	ProviderIDGoogle      = "google"
+	ProviderIDDeepSeek    = "deepseek"
+	ProviderIDBedrock     = "bedrock"
 )
 
 // Content type constants for API response parsing.
@@ -142,6 +144,40 @@ var CanonicalProviders = []ProviderDef{
 		BaseURL:   "http://localhost:1234/v1",
 		DocURL:    "https://lmstudio.ai/docs/api",
 		Supports:  []string{CapStreaming, CapTools, "local"},
+	},
+	// Leaf 10 (finding J, G-RTS F8): vLLM is a first-class local provider —
+	// same AuthEnvVar-with-no-APIKeyEnvVar shape as Ollama/LM Studio. Its
+	// tool-constraint wire mode is "vllm" (payload["guided_grammar"],
+	// gbnf.go); models.json5 declares the per-provider `tool_constraint`
+	// option that feeds ModelConfig.ToolConstraint — the capability tag on
+	// the catalog entry marks the runtime as constraint-capable.
+	// Discovery rides the generic OpenAI-compat /v1/models path with the
+	// vLLM max_model_len extension (see NewVLLMFetcher in
+	// context_discovery.go).
+	{
+		ID:        ProviderIDVLLM,
+		Name:      "vLLM",
+		Transport: TransportOpenAIChat,
+		AuthType:  AuthEnvVar,
+		BaseURL:   "http://localhost:8000/v1",
+		DocURL:    "https://docs.vllm.ai/en/latest/serving/openai_compatible_server.html",
+		Supports:  []string{CapStreaming, CapTools, CapToolConstraint, "local"},
+	},
+	// Leaf 10 (finding J, G-RTS F8): llama-server (llama.cpp tools/server)
+	// as a named provider. Wire mode is "llamacpp" (payload["grammar"],
+	// gbnf.go). Context discovery uses the llama.cpp /props fetch plus
+	// /v1/models (see NewLlamaServerFetcher); the daemon's runtime-lifecycle
+	// "local-models" endpoint keys on LocalModelsProviderID separately —
+	// this entry is the catalog identity for a llama-server you address
+	// directly.
+	{
+		ID:        ProviderIDLlamaServer,
+		Name:      "llama-server",
+		Transport: TransportOpenAIChat,
+		AuthType:  AuthEnvVar,
+		BaseURL:   "http://localhost:8080/v1",
+		DocURL:    "https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md",
+		Supports:  []string{CapStreaming, CapTools, CapToolConstraint, "local"},
 	},
 	//nolint:gosec // field name, not a secret
 	{
