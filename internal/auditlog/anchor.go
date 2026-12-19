@@ -20,6 +20,8 @@ const anchorFileName = "audit-anchors.jsonl"
 // ExportDigest appends the current chain head to <dir>/anchors/
 // audit-anchors.jsonl as one canonical JSON line:
 // {"exported_at":"<RFC3339Nano>","seq":<N>,"chain_head":"<hex>"}
+// plus, when a retention checkpoint anchors the live set (leaf 05), a
+// "checkpoint": {"seq_at","head_hash"} pin of the newest checkpoint row.
 // An empty chain writes no line. Returns the file path.
 func (s *Store) ExportDigest(ctx context.Context, dir string) (string, error) {
 	head, ok, err := s.Head(ctx)
@@ -42,11 +44,23 @@ func (s *Store) ExportDigest(ctx context.Context, dir string) (string, error) {
 		}
 		return anchorPath, nil
 	}
-	line, err := json.Marshal(map[string]any{
+	line := map[string]any{
 		"exported_at": time.Now().UTC().Format(time.RFC3339Nano),
 		"seq":         head.Seq,
 		"chain_head":  head.RecordHash,
-	})
+	}
+	// Leaf 05: the digest additionally carries the newest retention
+	// checkpoint's anchor pin so an off-host snapshot names the pruned
+	// tail's pre-prune head too. Absent checkpoint = absent key.
+	if cp, found, err := s.latestCheckpoint(ctx); err != nil {
+		return "", fmt.Errorf("export digest: %w", err)
+	} else if found {
+		line["checkpoint"] = map[string]any{
+			"seq_at":    cp.Payload["seq_at"],
+			"head_hash": cp.Payload["head_hash"],
+		}
+	}
+	snapshot, err := json.Marshal(line)
 	if err != nil {
 		return "", fmt.Errorf("export digest: %w", err)
 	}
@@ -55,7 +69,7 @@ func (s *Store) ExportDigest(ctx context.Context, dir string) (string, error) {
 		return "", fmt.Errorf("export digest: %w", err)
 	}
 	defer f.Close() //nolint:errcheck // write error below is the reported one
-	if _, err := f.Write(append(line, '\n')); err != nil {
+	if _, err := f.Write(append(snapshot, '\n')); err != nil {
 		return "", fmt.Errorf("export digest: %w", err)
 	}
 	return anchorPath, nil

@@ -28,8 +28,10 @@ CREATE TABLE IF NOT EXISTS audit_log_chain (
 `
 
 // Migrate creates the audit_log_chain table if missing. Idempotent.
-// INSERT-only by convention in this plan; an UPDATE/DELETE-blocking trigger
-// is OPEN-QUESTIONS.md Q1 (recommended fast-follow, deliberately not here).
+// INSERT-mostly by convention: rows are only ever removed by Store.Prune
+// (leaf 05 retention), which anchors the pruned tail with a chain_checkpoint
+// row in the same transaction. The UPDATE/DELETE-blocking trigger from
+// OPEN-QUESTIONS.md Q1 never landed (verified 2026-12-19, gate author).
 func Migrate(ctx context.Context, db *sql.DB) error {
 	if _, err := db.ExecContext(ctx, auditLogSchemaSQL); err != nil {
 		return fmt.Errorf("migrate audit log: %w", err)

@@ -95,6 +95,7 @@ type Config struct {
 	Tooling             ToolingConfig             `json:"tooling"            toml:"tooling"`
 	Compaction          CompactionConfig          `json:"compaction"         toml:"compaction"`
 	Spill               SpillConfig               `json:"spill"              toml:"spill"`
+	AuditLog            AuditLogConfig            `json:"auditlog"           toml:"auditlog"`
 	Session             SessionConfig             `json:"session"            toml:"session"`
 	Cluster             ClusterConfig             `json:"cluster"             toml:"cluster"`
 	Bots                BotsConfig                `json:"bots"                toml:"bots"`
@@ -1050,6 +1051,21 @@ type SpillConfig struct {
 	// retention sweep deletes them. Default 30. Consumed by the spill
 	// retention sweep (plans/context-reduction/08-spill-retention.md).
 	RetentionDays int `json:"retention_days" toml:"retention_days"`
+}
+
+// AuditLogConfig configures retention of the tamper-evident audit hash
+// chain (internal/auditlog; plans/20261218-review-hardening leaf 05,
+// finding H). The daily retention loop prunes rows older than
+// RetentionDays AND beyond the newest KeepLast, anchoring the pruned tail
+// with a chain_checkpoint record.
+type AuditLogConfig struct {
+	// RetentionDays is how long audit chain records are kept. <= 0 disables
+	// the prune sweep entirely (keep forever). Default 90.
+	RetentionDays int `json:"retention_days" toml:"retention_days"`
+	// KeepLast is the minimum number of newest records the prune always
+	// spares, regardless of age. <= 0 disables the prune sweep. Default
+	// 10000.
+	KeepLast int `json:"keep_last" toml:"keep_last"`
 }
 
 // SessionConfig holds session persistence and branching settings.
@@ -5661,6 +5677,12 @@ func DefaultConfig() *Config {
 		},
 		Spill: SpillConfig{
 			RetentionDays: 30,
+		},
+		AuditLog: AuditLogConfig{
+			// Leaf 05 (finding H): bounded audit chain growth. Defaults
+			// per plans/20261218-review-hardening/05-audit-retention.md.
+			RetentionDays: 90,
+			KeepLast:      10000,
 		},
 		Session: SessionConfig{
 			Persistence:                  false,
