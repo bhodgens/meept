@@ -23,7 +23,9 @@ void main() {
       expect(p.surfaceAlt, const Color(0xFF2F334D));
       expect(p.border, const Color(0xFF414868));
       expect(p.textPrimary, const Color(0xFFC0CAF5));
-      expect(p.textMuted, const Color(0xFF565F89));
+      // Owner ruling (d) 2026-12-19: textMuted nudged #565F89 -> #767FA8 for
+      // the 3.0:1 muted-text contrast floor vs #1A1B26 (theme-variants leaf 01).
+      expect(p.textMuted, const Color(0xFF767FA8));
       expect(p.terminalGreen, const Color(0xFF73DACA));
       expect(p.terminalAmber, const Color(0xFFE0AF68));
     });
@@ -43,6 +45,12 @@ void main() {
         'cyberpunk',
         'midnight',
         'solarized',
+        'nord',
+        'gruvbox',
+        'dracula',
+        'acid',
+        'ember',
+        'sociopath',
       });
     });
   });

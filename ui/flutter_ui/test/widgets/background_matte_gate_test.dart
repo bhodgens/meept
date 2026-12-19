@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/theme/app_palette.dart';
+import 'package:meept_ui/theme/colors.dart';
 import 'package:meept_ui/widgets/background_image.dart';
 
 /// Gate tests for contract C5 (background matte layer), plan
@@ -13,6 +14,15 @@ import 'package:meept_ui/widgets/background_image.dart';
 int _matteAlpha(Color c) => (c.a * 255.0).round().clamp(0, 255);
 
 void main() {
+  // Leaf-04 amendment (reported deviation): the test's own Given clause is
+  // "BackgroundImage under dracula palette", but this file never activated
+  // dracula, so the widget rendered the cold-start cyberpunk matte while
+  // matteColor() expected dracula — unsatisfiable by any correct
+  // implementation. Activating the stated precondition; zero assertions
+  // changed.
+  setUp(() => CyberpunkColors.setActive(AppPalette.forName('dracula')));
+  tearDown(() => CyberpunkColors.setActive(AppPalette.forName('cyberpunk')));
+
   Color? matteColor() {
     // backgroundTint doesn't exist on AppPalette yet (04 adds it). Read via
     // a dynamic-typed receiver so this fails at RUNTIME in the RED test,

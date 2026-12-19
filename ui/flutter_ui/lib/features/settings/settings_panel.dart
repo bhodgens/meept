@@ -909,10 +909,12 @@ class _FormSections extends StatelessWidget {
               color: CyberpunkColors.lightGray,
             ),
             dropdownColor: CyberpunkColors.darkGray,
-            items: const [
-              DropdownMenuItem(value: 'cyberpunk', child: Text('cyberpunk')),
-              DropdownMenuItem(value: 'midnight', child: Text('midnight')),
-              DropdownMenuItem(value: 'solarized', child: Text('solarized')),
+            // Registry-driven (C4): one item per variant in the merged
+            // palette registry, in tokens-file order — replacing the old
+            // hard-coded 3-item list. Labels are lowercase variant names.
+            items: [
+              for (final name in paletteVariantNames)
+                DropdownMenuItem(value: name, child: Text(name)),
             ],
             // Live swap: apply the palette immediately on selection, not
             // only when the section is saved. Persistence still happens in

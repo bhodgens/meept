@@ -743,7 +743,9 @@ class _SidebarState extends ConsumerState<_Sidebar> {
       width: 220,
       child: TintedBackgroundImage(
         imageOpacity: 0.15,
-        tintColor: CyberpunkColors.greenSuccess,
+        // C5: tint defaults to the active palette's backgroundTint; the
+        // old hard-coded greenSuccess tint is gone so the matte follows
+        // the theme.
         tintOpacity: 0.08,
         child: Column(
           children: [

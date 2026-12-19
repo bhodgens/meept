@@ -60,6 +60,9 @@ abstract class CyberpunkColors {
   static Color get terminalGreen => _active.terminalGreen;
   static Color get terminalAmber => _active.terminalAmber;
 
+  // Background matte role (C4): theme-matched tint drawn over gui-bg.png.
+  static Color get backgroundTint => _active.backgroundTint;
+
   // Transparent variants
   static Color orangeTransparent(double opacity) =>
       orangePrimary.withValues(alpha: opacity);

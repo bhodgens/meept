@@ -6,6 +6,7 @@
 
 import 'package:flutter/material.dart';
 
+import '../../theme/colors.dart';
 import 'kanban_models.dart';
 
 class KanbanCardTile extends StatelessWidget {
@@ -35,7 +36,7 @@ class KanbanCardTile extends StatelessWidget {
       if (card.employeeId.isNotEmpty) 'emp ${card.employeeId}',
     ];
     return Card(
-      color: const Color(0xFF2A2A31),
+      color: CyberpunkColors.surfaceAlt,
       margin: const EdgeInsets.only(bottom: 6),
       child: InkWell(
         key: ValueKey('kanban-card-${card.id}'),
