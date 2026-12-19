@@ -1,5 +1,8 @@
 # Meept: Self-Executing Autonomous Bot - Implementation Plan
 
+> As of 2026-12, Meept is a Go codebase; `src/meept/*.py` paths in this
+> document are pre-Go history - see docs/concepts/architecture.md.
+
 ## Assumptions
 - **Language**: Python 3.12+ (best ecosystem fit for memU, memvid, APScheduler, Telegram, Google Calendar)
 - **OpenClaw**: Inspiration only for plugin compatibility; not a dependency or fork

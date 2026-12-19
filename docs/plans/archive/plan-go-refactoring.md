@@ -1,5 +1,8 @@
 # Meept Go Refactoring Plan
 
+> As of 2026-12, Meept is a Go codebase; `src/meept/*.py` paths in this
+> document are pre-Go history - see docs/concepts/architecture.md.
+
 ## Executive Summary
 
 This plan outlines a selective refactoring strategy to rewrite Meept's server/core infrastructure in Go while keeping AI/business logic in Python. The architecture naturally supports this split—the daemon, message bus, and RPC server are well-isolated from agent/LLM logic.
