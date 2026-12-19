@@ -23,7 +23,11 @@ func NewRPCClient(socketPath string, timeout time.Duration) Client {
 	return &rpcAdapter{client: c}
 }
 
-func (a *rpcAdapter) Connect() error    { return a.client.Connect() }
+func (a *rpcAdapter) Connect() error {
+	// Legacy entry point; the widening form is ConnectContext. Background
+	// is never cancelled, so this behaves identically to a direct call.
+	return a.ConnectContext(context.Background())
+}
 func (a *rpcAdapter) Close() error      { return a.client.Close() }
 func (a *rpcAdapter) IsConnected() bool { return a.client.IsConnected() }
 
@@ -129,6 +133,8 @@ func (a *rpcAdapter) ScaleWorkerPool(targetCount int) error {
 	return a.client.ScaleWorkerPool(targetCount)
 }
 func (a *rpcAdapter) Call(method string, params any) (json.RawMessage, error) {
-	return a.client.Call(method, params)
+	// Deprecated: prefer CallContext so caller cancellation propagates
+	// (leaf 16, finding O1). Background keeps the exact legacy semantics.
+	return a.CallContext(context.Background(), method, params)
 }
 func (a *rpcAdapter) SetTimeout(d time.Duration) { a.client.SetTimeout(d) }

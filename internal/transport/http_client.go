@@ -225,42 +225,15 @@ func IsLoopbackBaseURL(baseURL string) bool {
 }
 
 func (c *httpClient) Connect() error {
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, c.baseURL+"/api/v1/health", http.NoBody)
-	if err != nil {
-		return fmt.Errorf("build health request: %w", err)
-	}
-	if c.apiKey != "" {
-		req.Header.Set("Authorization", "Bearer "+c.apiKey)
-	}
-	resp, err := c.client.Do(req)
-	if err != nil {
-		return fmt.Errorf("daemon not reachable: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("daemon returned %d", resp.StatusCode)
-	}
-	return nil
+	// Legacy entry point: context.Background root, bounded by client
+	// timeout via ConnectContext's ceiling merge (unchanged behavior).
+	return c.ConnectContext(context.Background())
 }
 
 func (c *httpClient) Close() error { return nil }
 
 func (c *httpClient) IsConnected() bool {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/api/v1/health", http.NoBody)
-	if err != nil {
-		return false
-	}
-	if c.apiKey != "" {
-		req.Header.Set("Authorization", "Bearer "+c.apiKey)
-	}
-	resp, err := c.client.Do(req)
-	if err != nil {
-		return false
-	}
-	defer resp.Body.Close()
-	return resp.StatusCode == http.StatusOK
+	return c.IsConnectedContext(context.Background())
 }
 
 func (c *httpClient) SetTimeout(d time.Duration) {
@@ -315,6 +288,10 @@ func (c *httpClient) callAPI(ctx context.Context, method string, params any) (js
 }
 
 // Call makes a generic API call via the bus proxy.
+//
+// Deprecated: prefer CallContext so the caller's cancellation and deadline
+// propagate through the request (leaf 16, finding O1). This form stays
+// context.Background-rooted for interface compatibility.
 func (c *httpClient) Call(method string, params any) (json.RawMessage, error) {
 	return c.callAPI(context.Background(), method, params)
 }
