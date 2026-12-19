@@ -274,7 +274,7 @@ Output: APPROVED or a list of specific gaps.
 | 04 | COMPLETE | 0 | co-commit w/ 05; control gates GREEN (20.6s+0.4s scratch, then full suite GREEN 32s post-lift); graceful pause = fenced durable write only; reason via blocked_reason_json; audit ToolGateAudit+slog |
 | 05 | COMPLETE | 0 | same commit; graph gates GREEN; revision_of inferred (IsRevisionStep), phase deps sequence-derived; sample JSON == C3 verbatim |
 | 07 | IN_PROGRESS | 0 | child deleg_467d57a9 (goal.reopen RPC + EffectiveModelWithTier; verifier tag lift on green) |
-| 08 | IN_PROGRESS | 0 | child deleg_47cb36d9/0 (executor.go route) |
+| 08 | COMPLETE | 0 | commit 16d563c28; registry retry lane for policy-covered non-streaming tools, executor keeps streaming/unlisted ownership — no N×M double-retry; HasRetryPolicy exported; refusals non-retryable; pins appended to EXISTING executor_retry_test.go; docs/workflows/tool-routing.md section; gate retry-half GREEN under pending tag |
 | 09 | COMPLETE | 0 | commit 594099d7b; RestartServer 3/hr rolling cap, give-up sticky+WARN; gate fixture delta level=warn; white-box aging test (documented tier deviation) |
 | 10 | IN_PROGRESS | 0 | child deleg_68caec1d (RecordError at retry-decision sites; post-02 signature aware) |
 | 11 | COMPLETE | 0 | commit 95314f953; publishCompressSaved both Run paths + TopicCompressSaved + collector subscription (dead-listener fix) + metrics.md/logging.md corrections; compress gate GREEN |
