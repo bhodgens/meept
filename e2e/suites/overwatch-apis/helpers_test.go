@@ -1,4 +1,4 @@
-//go:build e2e && overwatch_apis_pending
+//go:build e2e
 
 // Shared helpers for the T-G1 overwatch gate suite (overwatch-tab
 // contracts OW-C1 project.missions / OW-C2 attention.list; impl leaves

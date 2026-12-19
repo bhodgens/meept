@@ -1,4 +1,4 @@
-//go:build e2e && overwatch_apis_pending
+//go:build e2e
 
 // TestProjectMissions_* are the T-G1 gate pins for overwatch-tab contract
 // OW-C1 (plans/20261218-overwatch-tab/master.md): RPC project.missions

@@ -269,6 +269,15 @@ rendering semantics: `docs/workflows/employees.md`.
 
 ---
 
+## Projects / Missions
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/api/v1/projects/{id}/missions` | OW-C1 project.missions mirror — per-project index of goals/plans/tasks with C2 cost rollups + ask counts (result `{project, missions[], attention[]}`; identical JSON to the `project.missions` RPC) |
+| GET | `/api/v1/missions` | All-scope form (`project_id: ""`): every project's missions plus the frozen "Unassigned" bucket for goals no project-linked plan reaches |
+
+---
+
 ## Config
 
 | Method | Path | Description |
