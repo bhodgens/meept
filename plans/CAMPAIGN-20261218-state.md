@@ -305,6 +305,19 @@ re-planning.
   gate lifted. 5/8 theme leaves. Leaf 03 dispatched
   (deleg_8461f797, /theme command; solo runner). Then: 07 -> 05
   -> merge -> closeout.
+- Leaf 03 committed 10:46 (3a1604dbb, 23/23 after ORCHESTRATOR
+  REPAIRS: error-handling gate blocked twice-leaf's code —
+  ignored os.Remove cleanup + swallowed LoadClientConfigPath
+  value — fixed in-session pre-commit, named in message; write-
+  now + contract steers both converted into its 30-patch burst).
+  Scope: command_handler_theme.go + modals/theme_picker.go +
+  sharedclient slash entry + persistUITheme + handler/picker
+  tests (doc-sanctioned T1/T2 rows); theme_switch gate lifted
+  (tag deletion only). TestThemeCommand re-green on my run.
+  6/8 theme leaves. Leaf 07 dispatched (deleg_8d3bc932, Go
+  LoadUser/Registry; C6-parity brief cross-refs leaf 08's
+  shipped Dart rules; gate_pending lift + TestUserTheme green).
+  Then: 05 -> theme merge.
 
 ## Environment / hazards
 
