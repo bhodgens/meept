@@ -1,4 +1,4 @@
-//go:build gate_pending
+//go:build !gate_pending
 
 package theme
 

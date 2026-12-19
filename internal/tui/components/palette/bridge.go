@@ -28,11 +28,9 @@ var (
 
 func loadRoles() (map[string]string, error) {
 	roleOnce.Do(func() {
-		tokens, err := theme.Parse(theme.TokensJSON5)
-		if err != nil {
-			errRoleParse = err
-			return
-		}
+		// Leaf 07 (C6): source is the merged registry (built-ins +
+		// ~/.meept/theme.json5), so user variants join SetVariant.
+		tokens := theme.Registry()
 		roles, ok := tokens[theme.FrozenVariants[0]]
 		if !ok {
 			errRoleParse = errThemeVariant(theme.FrozenVariants[0])
