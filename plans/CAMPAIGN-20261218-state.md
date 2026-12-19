@@ -69,6 +69,10 @@ re-planning.
   force-fail before reclaim), #259 (same-second claim-reset + flag
   default decision). Drift class: #260 (two rule engines — parity
   test vs unification options on the issue).
+- #261 filed (ovw leaf 02 discovery): ParkStore.LoadOwned prunes on
+  zero-now (read path deletes; callers pin time.Now().UTC()).
+- #262 filed (ovw leaf 02): gate_approval kind invisible under
+  parking.queue_backend=true (queue-backend parity follow-up).
 - 'Remaining issues' scope = these three trees + their filed issues. The
   repo's ~80 older open issues are pre-existing backlog, out of scope;
   final report lists disposition without touching them.
