@@ -1,0 +1,874 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mission Control — Hierarchy Constellation</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0a0a0f;
+    --surface:#0d0d13;
+    --card:#111118;
+    --card-2:#14141c;
+    --line:#1d1d27;
+    --line-soft:#181820;
+    --text:#e9e9ef;
+    --muted:#8b8b99;
+    --faint:#585866;
+    --cyan:#38cfe8;
+    --cyan-dim:rgba(56,207,232,.14);
+    --amber:#e8b13e;
+    --red:#ef5f66;
+    --violet:#a78bfa;
+    --green:#3ecf8e;
+    --drawer-w:408px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{
+    background:var(--bg);
+    color:var(--text);
+    font-family:'Inter',-apple-system,BlinkMacSystemFont,sans-serif;
+    font-size:13.5px;
+    line-height:1.55;
+    letter-spacing:-0.006em;
+    padding-right:0;
+    transition:padding-right .28s cubic-bezier(.4,0,.2,1);
+  }
+  body.drawer-open{padding-right:var(--drawer-w)}
+  button{font-family:inherit;color:inherit;background:none;border:none;cursor:pointer}
+
+  /* ---------- header ---------- */
+  header{
+    position:sticky;top:0;z-index:20;
+    display:flex;align-items:center;justify-content:space-between;
+    padding:18px 32px;
+    background:rgba(10,10,15,.86);
+    backdrop-filter:blur(8px);
+    border-bottom:1px solid var(--line);
+  }
+  .brand{display:flex;align-items:baseline;gap:12px}
+  .brand h1{font-size:14px;font-weight:600}
+  .brand .sub{font-size:11px;color:var(--faint);font-weight:500;text-transform:uppercase;letter-spacing:.08em}
+  .head-right{display:flex;align-items:center;gap:16px}
+  .totals{display:flex;gap:14px;font-size:11.5px;color:var(--muted)}
+  .totals b{color:var(--text);font-weight:600}
+  .attn-btn{
+    display:flex;align-items:center;gap:8px;
+    padding:7px 14px;border-radius:8px;
+    border:1px solid rgba(56,207,232,.45);
+    background:var(--cyan-dim);
+    box-shadow:0 0 0 1px rgba(56,207,232,.08), 0 0 20px rgba(56,207,232,.18);
+    font-size:12.5px;font-weight:600;color:var(--cyan);
+    transition:box-shadow .2s,background .2s;
+  }
+  .attn-btn:hover{background:rgba(56,207,232,.2)}
+  .attn-btn .badge{
+    min-width:19px;height:19px;padding:0 5px;border-radius:10px;
+    background:var(--cyan);color:#062429;
+    font-size:11px;font-weight:700;
+    display:inline-flex;align-items:center;justify-content:center;
+  }
+  .attn-btn.zero{border-color:var(--line);background:transparent;box-shadow:none;color:var(--muted)}
+  .attn-btn.zero .badge{background:var(--line);color:var(--faint)}
+
+  /* ---------- canvas ---------- */
+  main{max-width:1040px;margin:0 auto;padding:44px 32px 120px}
+  .canvas-label{
+    font-size:11px;font-weight:600;color:var(--faint);
+    text-transform:uppercase;letter-spacing:.1em;margin-bottom:18px;
+  }
+  .goals{display:flex;flex-direction:column;gap:14px}
+
+  .goal{
+    background:var(--card);
+    border:1px solid var(--line);
+    border-radius:12px;
+    overflow:hidden;
+    transition:border-color .2s;
+  }
+  .goal:hover{border-color:#262632}
+  .goal.open{border-color:#2a2a38}
+  .goal-head{
+    display:flex;align-items:center;gap:14px;
+    padding:16px 20px;cursor:pointer;user-select:none;
+  }
+  .goal-id{
+    flex:0 0 34px;height:34px;border-radius:8px;
+    border:1px solid var(--line);background:var(--card-2);
+    display:flex;align-items:center;justify-content:center;
+    font-size:12px;font-weight:700;color:var(--muted);
+  }
+  .goal-title{flex:1;min-width:0}
+  .goal-title h3{font-size:14px;font-weight:600}
+  .goal-meta{display:flex;gap:12px;margin-top:2px;font-size:11.5px;color:var(--muted);flex-wrap:wrap}
+  .goal-meta .k{color:var(--faint)}
+  .goal-meta .emp{color:var(--text);font-weight:500}
+  .pill{
+    display:inline-flex;align-items:center;gap:6px;
+    padding:3px 10px;border-radius:20px;
+    border:1px solid var(--line);background:var(--card-2);
+    font-size:11px;font-weight:600;color:var(--muted);white-space:nowrap;
+  }
+  .pill .dot{width:6px;height:6px;border-radius:50%;background:currentColor}
+  .pill.active{color:var(--cyan);border-color:rgba(56,207,232,.25)}
+  .pill.awaiting{color:var(--violet);border-color:rgba(167,139,250,.25)}
+  .pill.paused{color:var(--faint)}
+  .chevron{
+    flex:0 0 auto;width:28px;height:28px;border-radius:6px;
+    display:flex;align-items:center;justify-content:center;
+    color:var(--faint);transition:transform .28s cubic-bezier(.4,0,.2,1),background .15s;
+  }
+  .chevron:hover{background:var(--card-2);color:var(--muted)}
+  .goal.open .chevron{transform:rotate(90deg)}
+
+  /* collapsible flow area */
+  .flow-wrap{display:grid;grid-template-rows:0fr;transition:grid-template-rows .32s cubic-bezier(.4,0,.2,1)}
+  .goal.open .flow-wrap{grid-template-rows:1fr}
+  .flow{overflow:hidden}
+  .flow-inner{
+    border-top:1px solid var(--line-soft);
+    padding:24px 20px 26px;
+    background:var(--surface);
+    position:relative;
+  }
+  .lane{display:flex;align-items:center;flex-wrap:nowrap;gap:0;margin-bottom:14px}
+  .lane:last-child{margin-bottom:0}
+  .lane-label{
+    flex:0 0 74px;font-size:10px;font-weight:600;color:var(--faint);
+    text-transform:uppercase;letter-spacing:.08em;
+  }
+
+  /* nodes */
+  .node{
+    flex:0 0 auto;width:236px;
+    background:var(--card-2);
+    border:1px solid var(--line);
+    border-radius:9px;padding:11px 13px;
+  }
+  .node-top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:5px}
+  .node-name{font-size:12px;font-weight:600}
+  .node-tag{font-size:9.5px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--faint)}
+  .node-sub{font-size:11px;color:var(--muted);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .st{display:inline-flex;align-items:center;gap:5px;font-size:10.5px;font-weight:600}
+  .st .dot{width:5px;height:5px;border-radius:50%;background:currentColor}
+  .st.running{color:var(--cyan)}
+  .st.testing{color:var(--muted)}
+  .st.done{color:var(--green)}
+  .st.pending{color:var(--faint)}
+  .st.blocked{color:var(--amber)}
+  .st.awaiting{color:var(--violet)}
+  .st.failed{color:var(--red)}
+  .phase-chips{display:flex;gap:4px;margin-top:8px}
+  .ph{
+    width:26px;height:18px;border-radius:4px;border:1px solid var(--line);
+    font-size:9.5px;font-weight:600;color:var(--faint);
+    display:flex;align-items:center;justify-content:center;background:transparent;
+  }
+  .ph.done{color:var(--green);border-color:rgba(62,207,142,.25);background:rgba(62,207,142,.06)}
+  .ph.now{color:var(--cyan);border-color:rgba(56,207,232,.35);background:var(--cyan-dim)}
+
+  /* segmented step bars */
+  .steps{display:flex;gap:3px;margin-top:9px}
+  .seg{width:15px;height:4px;border-radius:2px;background:#43434f;box-shadow:inset 0 0 0 1px rgba(233,233,239,.07)}
+  .seg.done{background:#b9b9cb}
+  .seg.now{background:var(--cyan)}
+  .seg.fail{background:var(--red)}
+  .steps-note{font-size:10.5px;color:var(--faint);margin-top:5px}
+  .steps-note b{color:var(--muted);font-weight:600}
+  .over{color:var(--red);font-weight:600}
+
+  /* CSS-drawn connector edges */
+  .edge{position:relative;flex:1 1 56px;min-width:56px;height:1px;background:var(--line);margin:0 6px}
+  .edge::after{
+    content:'';position:absolute;right:-1px;top:-3.5px;
+    border:4px solid transparent;border-left:5px solid #33333f;
+  }
+  .edge.blocked{background:none;border-top:1px dashed rgba(232,177,62,.65)}
+  .edge.blocked::after{border-top-color:transparent;border-left-color:rgba(232,177,62,.75)}
+  .edge.fail-edge{background:none;border-top:1px dashed rgba(239,95,102,.6)}
+  .edge.fail-edge::after{border-left-color:rgba(239,95,102,.7)}
+  .edge-label{
+    position:absolute;top:-16px;left:50%;transform:translateX(-50%);
+    font-size:9.5px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;
+    color:var(--faint);white-space:nowrap;
+  }
+  .edge.blocked .edge-label{color:var(--amber)}
+  .edge.ghost{background:none;border-top:1px dotted #26262f}
+  .edge.ghost::after{display:none}
+  /* plan→task connector: elbow bridging the plan card down into the t-102 lane */
+  .lane-branch .lane-label{flex:0 0 316px}
+  .lane-connector{
+    position:absolute;display:none;width:11px;pointer-events:none;
+    border-left:1px solid #2e2e3c;border-bottom:1px solid #2e2e3c;
+    border-radius:0 0 0 8px;
+  }
+  .edge.from-plan{background:#2e2e3c;margin:0 6px 0 -1px}
+  .edge.from-plan::after{border-left-color:#4b4b5c}
+
+  .empty-note{font-size:12px;color:var(--faint);padding:6px 2px}
+
+  /* ---------- drawer ---------- */
+  .drawer{
+    position:fixed;top:0;right:0;bottom:0;z-index:30;
+    width:var(--drawer-w);
+    background:var(--surface);
+    border-left:1px solid var(--line);
+    transform:translateX(100%);
+    transition:transform .28s cubic-bezier(.4,0,.2,1);
+    display:flex;flex-direction:column;
+  }
+  body.drawer-open .drawer{transform:translateX(0)}
+  .drawer-head{
+    display:flex;align-items:center;justify-content:space-between;
+    padding:18px 22px;border-bottom:1px solid var(--line);flex:0 0 auto;
+  }
+  .drawer-head h2{font-size:13.5px;font-weight:600;display:flex;align-items:center;gap:9px}
+  .drawer-head .count{
+    min-width:20px;height:20px;padding:0 6px;border-radius:10px;
+    background:var(--cyan);color:#062429;font-size:11px;font-weight:700;
+    display:inline-flex;align-items:center;justify-content:center;
+    box-shadow:0 0 16px rgba(56,207,232,.35);
+  }
+  .drawer-head .count.zero{background:var(--line);color:var(--faint);box-shadow:none}
+  .close-x{
+    width:28px;height:28px;border-radius:6px;color:var(--faint);font-size:16px;
+    display:flex;align-items:center;justify-content:center;
+  }
+  .close-x:hover{background:var(--card-2);color:var(--muted)}
+  .drawer-body{flex:1;overflow-y:auto;padding:18px 20px 40px}
+  .drawer-body::-webkit-scrollbar{width:8px}
+  .drawer-body::-webkit-scrollbar-thumb{background:#22222d;border-radius:4px}
+
+  .att-card{
+    background:var(--card);
+    border:1px solid var(--line);
+    border-radius:11px;
+    padding:15px 16px;
+    margin-bottom:12px;
+    animation:cardIn .3s ease;
+  }
+  @keyframes cardIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+  .att-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:9px}
+  .kind{
+    font-size:9.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;
+    padding:3px 9px;border-radius:5px;border:1px solid var(--line);color:var(--muted);background:var(--card-2);
+  }
+  .kind.gate{color:var(--cyan);border-color:rgba(56,207,232,.25)}
+  .kind.budget{color:var(--red);border-color:rgba(239,95,102,.25)}
+  .kind.reopen{color:var(--amber);border-color:rgba(232,177,62,.25)}
+  .age{font-size:11px;color:var(--faint)}
+  .att-q{font-size:13px;font-weight:600;line-height:1.45;margin-bottom:8px}
+  .att-why{font-size:11.5px;color:var(--muted);margin-bottom:12px}
+  .att-why .lbl{font-size:9.5px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--faint);display:block;margin-bottom:2px}
+  .opt{
+    position:relative;
+    display:flex;align-items:flex-start;gap:10px;width:100%;text-align:left;
+    padding:9px 11px;border-radius:8px;border:1px solid var(--line);
+    background:var(--card-2);margin-bottom:7px;
+    transition:border-color .15s,background .15s;
+  }
+  .opt-body{flex:1;min-width:0;padding-right:58px}
+  .opt:hover{border-color:#2e2e3c;background:#181822}
+  .opt-key{
+    flex:0 0 20px;height:20px;border-radius:5px;border:1px solid var(--line);
+    font-size:10.5px;font-weight:700;color:var(--muted);
+    display:flex;align-items:center;justify-content:center;margin-top:1px;
+  }
+  .opt-name{font-size:12px;font-weight:600}
+  .opt-tl{font-size:10.5px;color:var(--faint);margin-top:1px;line-height:1.5}
+  .opt-tl .pro{color:var(--green)}
+  .opt-tl .con{color:var(--red)}
+  .opt.rec{
+    border-color:rgba(56,207,232,.5);
+    background:rgba(56,207,232,.05);
+    box-shadow:0 0 0 1px rgba(56,207,232,.07), 0 0 18px rgba(56,207,232,.14);
+  }
+  .opt.rec .opt-key{border-color:rgba(56,207,232,.4);color:var(--cyan)}
+  .rec-tag{
+    position:absolute;top:9px;right:11px;
+    font-size:9px;font-weight:700;letter-spacing:.07em;
+    text-transform:uppercase;color:var(--cyan);
+    background:rgba(56,207,232,.10);border:1px solid rgba(56,207,232,.4);
+    border-radius:4px;padding:1px 5px;line-height:1.35;
+  }
+  .evidence{font-size:10.5px;color:var(--faint);margin-top:9px}
+  .evidence code{
+    font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10px;
+    background:var(--card-2);border:1px solid var(--line);border-radius:4px;padding:1px 5px;color:var(--muted);
+  }
+  .resolve-hint{font-size:10.5px;color:var(--faint);margin-top:10px;padding-top:9px;border-top:1px solid var(--line-soft)}
+
+  .resolved-zone{margin-top:22px}
+  .resolved-zone h4{
+    font-size:10px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;
+    color:var(--faint);margin-bottom:10px;
+  }
+  .resolved-card{
+    border:1px solid var(--line-soft);border-radius:9px;
+    background:transparent;margin-bottom:8px;overflow:hidden;
+  }
+  .resolved-line{
+    display:flex;align-items:center;gap:9px;width:100%;text-align:left;
+    padding:10px 13px;font-size:11.5px;color:var(--faint);
+  }
+  .resolved-line .chk{color:var(--green);font-size:11px;flex:0 0 auto}
+  .resolved-line .rq{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .resolved-line:hover{color:var(--muted);background:var(--card)}
+  .resolved-detail{display:none;padding:0 13px 11px 33px;font-size:11px;color:var(--muted)}
+  .resolved-card.open .resolved-detail{display:block}
+
+  /* ---------- v2: cross-link dim/flash · focus badge · undo toast · live ---------- */
+  .att-card.dimmed{opacity:.24;filter:saturate(.4);transition:opacity .25s,filter .25s}
+  .goal.flash .goal-head{background:rgba(232,177,62,.08)}
+  .goal{transition:border-color .2s,box-shadow .2s}
+  .goal.flash{border-color:rgba(232,177,62,.6);box-shadow:0 0 0 1px rgba(232,177,62,.25)}
+  .goal-id{cursor:pointer;transition:border-color .15s,background .15s}
+  .goal-id:hover{border-color:var(--cyan);color:var(--cyan)}
+  .goal-id .fcnt{
+    position:absolute;top:-6px;right:-6px;min-width:16px;height:16px;padding:0 4px;border-radius:8px;
+    background:var(--amber);color:#241a05;font-size:10px;font-weight:700;
+    display:flex;align-items:center;justify-content:center;
+  }
+  .goal-id{position:relative}
+  .kind[data-goal]{cursor:pointer;text-decoration:underline dotted rgba(139,139,153,.5);text-underline-offset:2px}
+  .kind[data-goal]:hover{color:var(--amber);border-color:rgba(232,177,62,.5)}
+  .live-btn{
+    font-size:11.5px;font-weight:600;color:var(--muted);
+    padding:7px 12px;border-radius:8px;border:1px solid var(--line);background:var(--card);
+    transition:border-color .15s,color .15s;
+  }
+  .live-btn:hover{border-color:#2e2e3c;color:var(--text)}
+  .live-btn.on{color:var(--cyan);border-color:rgba(56,207,232,.4)}
+  #spend-live{transition:color .2s}
+  #spend-live.bump{color:var(--cyan)}
+  #undo-toast{
+    position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(14px);z-index:40;
+    display:flex;align-items:center;gap:14px;
+    background:var(--card);border:1px solid rgba(56,207,232,.5);border-radius:10px;
+    padding:11px 16px;font-size:12px;color:var(--text);
+    box-shadow:0 8px 30px rgba(0,0,0,.5);opacity:0;pointer-events:none;
+    transition:opacity .2s,transform .2s;
+  }
+  #undo-toast.show{opacity:1;transform:translateX(-50%) translateY(0);pointer-events:auto}
+  #undo-toast button{
+    font-size:11px;font-weight:700;letter-spacing:.05em;color:var(--cyan);
+    border:1px solid rgba(56,207,232,.5);border-radius:6px;padding:4px 12px;
+  }
+  #undo-toast button:hover{background:rgba(56,207,232,.12)}
+</style>
+</head>
+<body class="drawer-open">
+
+<header>
+  <div class="brand">
+    <h1>Mission Control</h1>
+    <span class="sub">Hierarchy Constellation</span>
+  </div>
+  <div class="head-right">
+    <div class="totals">
+      <span><b>4</b> goals</span>
+      <span><b>2</b> active</span>
+      <span><b id="spend-live">$17.49</b> spend</span>
+    </div>
+    <button class="live-btn on" id="live-toggle" title="Simulated live tick — click to freeze">❚❚ live</button>
+    <button class="attn-btn" id="attn-toggle" aria-expanded="true" aria-controls="drawer">
+      Attention <span class="badge" id="attn-badge">3</span>
+    </button>
+  </div>
+</header>
+
+<main>
+  <div class="canvas-label">Goals — click to unfold the plan tree</div>
+  <div class="goals">
+
+    <!-- ============ G1 ============ -->
+    <article class="goal open" data-goal="G1">
+      <div class="goal-head" role="button" tabindex="0" aria-expanded="true">
+        <div class="goal-id">G1</div>
+        <div class="goal-title">
+          <h3>Voice clone ensure pipeline</h3>
+          <div class="goal-meta">
+            <span><span class="k">emp</span> <span class="emp">forge</span></span>
+            <span><span class="k">rounds</span> 3/5</span>
+            <span><span class="k">cost</span> $4.21</span>
+          </div>
+        </div>
+        <span class="pill active"><span class="dot"></span>active</span>
+        <span class="chevron" aria-hidden="true">
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M4 2l4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </span>
+      </div>
+      <div class="flow-wrap"><div class="flow"><div class="flow-inner">
+        <div class="lane-connector" aria-hidden="true"></div>
+
+        <div class="lane">
+          <span class="lane-label">Plan</span>
+          <div class="node">
+            <div class="node-top"><span class="node-name">voice-clone-ensure</span><span class="node-tag">plan</span></div>
+            <div class="node-sub"><span class="st done"><span class="dot"></span>phases 00–04</span><span class="st running"><span class="dot"></span>05 in progress</span></div>
+            <div class="phase-chips">
+              <span class="ph done">00</span><span class="ph done">01</span><span class="ph done">02</span>
+              <span class="ph done">03</span><span class="ph done">04</span><span class="ph now">05</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="lane">
+          <span class="lane-label">Tasks</span>
+          <div class="node">
+            <div class="node-top"><span class="node-name">t-101</span><span class="st running"><span class="dot"></span>executing</span></div>
+            <div class="node-sub"><span class="emp" style="color:var(--muted)">coder</span><span>step 4/7</span></div>
+            <div class="steps">
+              <span class="seg done"></span><span class="seg done"></span><span class="seg done"></span><span class="seg now"></span>
+              <span class="seg"></span><span class="seg"></span><span class="seg"></span>
+            </div>
+            <div class="steps-note">step dep <b>s3 → s4</b></div>
+          </div>
+          <div class="edge blocked"><span class="edge-label">blocked by t-101</span></div>
+          <div class="node">
+            <div class="node-top"><span class="node-name">t-103</span><span class="st blocked"><span class="dot"></span>blocked</span></div>
+            <div class="node-sub"><span>pending</span></div>
+            <div class="steps">
+              <span class="seg"></span><span class="seg"></span><span class="seg"></span><span class="seg"></span>
+              <span class="seg"></span><span class="seg"></span><span class="seg"></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="lane lane-branch">
+          <span class="lane-label">&nbsp;</span>
+          <div class="edge from-plan"><span class="edge-label">from plan · leaf 05</span></div>
+          <div class="node">
+            <div class="node-top"><span class="node-name">t-102</span><span class="st testing"><span class="dot"></span>testing</span></div>
+            <div class="node-sub"><span style="color:var(--muted)">reviewer</span><span>gate pending · 8m</span></div>
+            <div class="steps">
+              <span class="seg done"></span><span class="seg done"></span><span class="seg done"></span><span class="seg done"></span>
+              <span class="seg done"></span><span class="seg now"></span><span class="seg"></span>
+            </div>
+          </div>
+        </div>
+
+      </div></div></div>
+    </article>
+
+    <!-- ============ G2 ============ -->
+    <article class="goal" data-goal="G2">
+      <div class="goal-head" role="button" tabindex="0" aria-expanded="false">
+        <div class="goal-id">G2</div>
+        <div class="goal-title">
+          <h3>Bug hunt wave B closure</h3>
+          <div class="goal-meta">
+            <span><span class="k">emp</span> <span class="emp">sentry</span></span>
+            <span><span class="k">rounds</span> 1/3</span>
+            <span><span class="k">cost</span> $0.88</span>
+          </div>
+        </div>
+        <span class="pill active"><span class="dot"></span>active</span>
+        <span class="chevron" aria-hidden="true">
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M4 2l4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </span>
+      </div>
+      <div class="flow-wrap"><div class="flow"><div class="flow-inner">
+
+        <div class="lane">
+          <span class="lane-label">Plan</span>
+          <div class="node">
+            <div class="node-top"><span class="node-name">week-bughunt-B</span><span class="node-tag">plan</span></div>
+            <div class="node-sub"><span class="st done"><span class="dot"></span>2 COMPLETE</span><span class="st pending"><span class="dot"></span>1 IMPLEMENTED</span></div>
+          </div>
+          <div class="edge"><span class="edge-label">last leaf</span></div>
+          <div class="node">
+            <div class="node-top"><span class="node-name">t-201</span><span class="st awaiting"><span class="dot"></span>awaiting approval</span></div>
+            <div class="node-sub"><span style="color:var(--muted)">fence-sweep</span><span>auditor rejected · 2h</span></div>
+          </div>
+        </div>
+
+      </div></div></div>
+    </article>
+
+    <!-- ============ G3 ============ -->
+    <article class="goal" data-goal="G3">
+      <div class="goal-head" role="button" tabindex="0" aria-expanded="false">
+        <div class="goal-id">G3</div>
+        <div class="goal-title">
+          <h3>Strata FS capacity report</h3>
+          <div class="goal-meta">
+            <span><span class="k">rounds</span> 0/1</span>
+          </div>
+        </div>
+        <span class="pill awaiting"><span class="dot"></span>awaiting approval</span>
+        <span class="chevron" aria-hidden="true">
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M4 2l4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </span>
+      </div>
+      <div class="flow-wrap"><div class="flow"><div class="flow-inner">
+        <div class="empty-note">No plan unfolded yet — goal is waiting for operator approval before scheduling.</div>
+      </div></div></div>
+    </article>
+
+    <!-- ============ G4 ============ -->
+    <article class="goal" data-goal="G4">
+      <div class="goal-head" role="button" tabindex="0" aria-expanded="false">
+        <div class="goal-id">G4</div>
+        <div class="goal-title">
+          <h3>Nightly benchmark sweep</h3>
+          <div class="goal-meta">
+            <span><span class="k">rounds</span> 12/14</span>
+            <span><span class="k">cost</span> $12.40</span>
+          </div>
+        </div>
+        <span class="pill paused"><span class="dot"></span>paused</span>
+        <span class="chevron" aria-hidden="true">
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M4 2l4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </span>
+      </div>
+      <div class="flow-wrap"><div class="flow"><div class="flow-inner">
+
+        <div class="lane">
+          <span class="lane-label">Tasks</span>
+          <div class="node">
+            <div class="node-top"><span class="node-name">t-401</span><span class="st failed"><span class="dot"></span>failed · step 6</span></div>
+            <div class="node-sub"><span class="over">$12.40 / $10.00 budget</span><span>6/9 steps done</span></div>
+            <div class="steps">
+              <span class="seg done"></span><span class="seg done"></span><span class="seg done"></span>
+              <span class="seg done"></span><span class="seg done"></span><span class="seg fail"></span>
+              <span class="seg"></span><span class="seg"></span><span class="seg"></span>
+            </div>
+            <div class="steps-note">halted at cap · <b>decision queued</b></div>
+          </div>
+        </div>
+
+      </div></div></div>
+    </article>
+
+  </div>
+</main>
+
+<!-- ---------- attention drawer ---------- -->
+<aside class="drawer" id="drawer" aria-label="Attention queue">
+  <div class="drawer-head">
+    <h2>Attention queue <span class="count" id="drawer-count">3</span></h2>
+    <button class="close-x" id="drawer-close" aria-label="Close drawer">✕</button>
+  </div>
+  <div class="drawer-body">
+    <div id="pending">
+
+      <!-- A -->
+      <div class="att-card" data-att="A">
+        <div class="att-top"><span class="kind gate" data-goal="G1" title="Click to jump to G1">gate_approval · G1 / t-102</span><span class="age">8m</span></div>
+        <div class="att-q">Ship qwen-omni hosted ensurer without the local qwen3 probe passing?</div>
+        <div class="att-why"><span class="lbl">Why this is stuck</span>Local probe returned 502 on 3/3 attempts in the last 20 min. Hosted ensurer costs +$0.04/min while the lane runs.</div>
+        <button class="opt rec" data-opt="A" data-label="hosted-now">
+          <span class="opt-key">A</span>
+          <span class="opt-body"><span class="opt-name">Ship hosted-now</span>
+            <span class="opt-tl"><span class="pro">Pro:</span> unblocks leaf 05 &nbsp;·&nbsp; <span class="con">Con:</span> +$0.04/min cost</span></span>
+          <span class="rec-tag">Rec</span>
+        </button>
+        <button class="opt" data-opt="B" data-label="park-retry-hourly">
+          <span class="opt-key">B</span>
+          <span><span class="opt-name">Park &amp; retry hourly</span>
+            <span class="opt-tl"><span class="pro">Pro:</span> zero cost &nbsp;·&nbsp; <span class="con">Con:</span> lane stays dark</span></span>
+        </button>
+        <div class="evidence">evidence <code>turnjournal:run_42</code> <code>bench cell-9</code></div>
+        <div class="resolve-hint">Pick an option to resolve — the operator answer is journaled.</div>
+      </div>
+
+      <!-- B -->
+      <div class="att-card" data-att="B">
+        <div class="att-top"><span class="kind budget" data-goal="G4" title="Click to jump to G4">budget · G4 / t-401</span><span class="age">41m</span></div>
+        <div class="att-q">Sweep exceeded the $10 cap at step 6/9. Extend to $15 or stop with partial results?</div>
+        <div class="att-why"><span class="lbl">Why this is stuck</span>6 of 9 steps already completed. Finishing the sweep is projected at <b>+$4.10</b> over the current cap.</div>
+        <button class="opt" data-opt="A" data-label="extend-to-15">
+          <span class="opt-key">A</span>
+          <span><span class="opt-name">Extend budget to $15</span>
+            <span class="opt-tl"><span class="pro">Pro:</span> full sweep coverage &nbsp;·&nbsp; <span class="con">Con:</span> +$4.10 projected spend</span></span>
+        </button>
+        <button class="opt rec" data-opt="B" data-label="stop-partial">
+          <span class="opt-key">B</span>
+          <span class="opt-body"><span class="opt-name">Stop with partial results</span>
+            <span class="opt-tl"><span class="pro">Pro:</span> holds the $10 cap &nbsp;·&nbsp; <span class="con">Con:</span> 3 steps unmeasured</span></span>
+          <span class="rec-tag">Rec</span>
+        </button>
+        <div class="resolve-hint">Pick an option to resolve — the operator answer is journaled.</div>
+      </div>
+
+      <!-- C -->
+      <div class="att-card" data-att="C">
+        <div class="att-top"><span class="kind reopen" data-goal="G2" title="Click to jump to G2">reopen · G2 / t-201</span><span class="age">2h</span></div>
+        <div class="att-q">Auditor rejected leaf fence-sweep after completion — narration-only evidence. Accept the revision or override?</div>
+        <div class="att-why"><span class="lbl">Why this is stuck</span>The vacuity gate found zero tool proof behind the completion claim. A revision run (s2r) is already queued.</div>
+        <button class="opt rec" data-opt="A" data-label="accept-revision">
+          <span class="opt-key">A</span>
+          <span class="opt-body"><span class="opt-name">Accept revision (s2r)</span>
+            <span class="opt-tl"><span class="pro">Pro:</span> gate satisfied with real tool proof &nbsp;·&nbsp; <span class="con">Con:</span> ~1 extra cycle</span></span>
+          <span class="rec-tag">Rec</span>
+        </button>
+        <button class="opt" data-opt="B" data-label="override">
+          <span class="opt-key">B</span>
+          <span><span class="opt-name">Override the auditor</span>
+            <span class="opt-tl"><span class="pro">Pro:</span> closes wave B now &nbsp;·&nbsp; <span class="con">Con:</span> ships an unverified claim</span></span>
+        </button>
+        <div class="resolve-hint">Pick an option to resolve — the operator answer is journaled.</div>
+      </div>
+
+    </div>
+
+    <div class="resolved-zone">
+      <h4>Resolved</h4>
+      <div id="resolved-list">
+        <div class="resolved-card">
+          <button class="resolved-line" aria-expanded="false">
+            <span class="chk">✓</span>
+            <span class="rq">Approve tier-2 plan for G3?</span>
+            <span class="age">3h ago</span>
+          </button>
+          <div class="resolved-detail">Answered <b>B — approved</b> by operator. G3 scheduling unlocked; rounds 0/1 still pending first run.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</aside>
+
+<div id="undo-toast"><span id="undo-msg"></span><button id="undo-btn">UNDO</button></div>
+
+<script>
+(function(){
+  'use strict';
+
+  /* ----- plan→task elbow connector (G1) ----- */
+  function layoutConnectors(){
+    var branch = document.querySelector('.lane-branch');
+    if (!branch) return;
+    var inner = branch.closest('.flow-inner');
+    var planNode = inner.querySelector('.lane:not(.lane-branch) .node');
+    var edge = branch.querySelector('.edge.from-plan');
+    var el = inner.querySelector('.lane-connector');
+    if (!planNode || !edge || !el) return;
+    var ir = inner.getBoundingClientRect();
+    var pr = planNode.getBoundingClientRect();
+    var er = edge.getBoundingClientRect();
+    if (er.width === 0 || pr.width === 0){ el.style.display = 'none'; return; }
+    el.style.display = 'block';
+    var x = Math.round(pr.right - ir.left) - 1;   /* flush with plan card right edge */
+    var yTop = Math.round(pr.bottom - ir.top);
+    var yMid = Math.round(er.top - ir.top + er.height / 2);
+    el.style.left = x + 'px';
+    el.style.top = yTop + 'px';
+    el.style.width = Math.max(6, Math.round(er.left - ir.left) - x) + 'px';
+    el.style.height = Math.max(0, yMid - yTop) + 'px';
+  }
+  window.addEventListener('resize', layoutConnectors);
+  window.addEventListener('load', layoutConnectors);
+
+  /* ----- goal expand / collapse ----- */
+  document.querySelectorAll('.goal').forEach(function(goal){
+    var head = goal.querySelector('.goal-head');
+    function toggle(){
+      var open = goal.classList.toggle('open');
+      head.setAttribute('aria-expanded', open ? 'true' : 'false');
+      setTimeout(layoutConnectors, 340);
+    }
+    head.addEventListener('click', toggle);
+    head.addEventListener('keydown', function(e){
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); }
+    });
+  });
+
+  /* ----- drawer open / close ----- */
+  var body = document.body;
+  var toggleBtn = document.getElementById('attn-toggle');
+  function setDrawer(open){
+    body.classList.toggle('drawer-open', open);
+    toggleBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+  toggleBtn.addEventListener('click', function(){
+    setDrawer(!body.classList.contains('drawer-open'));
+  });
+  document.getElementById('drawer-close').addEventListener('click', function(){ setDrawer(false); });
+  document.addEventListener('keydown', function(e){
+    if (e.key === 'Escape') setDrawer(false);
+  });
+
+  /* ----- attention badge sync ----- */
+  function refreshBadge(){
+    var n = document.querySelectorAll('#pending .att-card').length;
+    var badge = document.getElementById('attn-badge');
+    var count = document.getElementById('drawer-count');
+    badge.textContent = n;
+    count.textContent = n;
+    count.classList.toggle('zero', n === 0);
+    toggleBtn.classList.toggle('zero', n === 0);
+    if (n === 0) toggleBtn.firstChild.textContent = 'All clear ';
+  }
+
+  /* ----- option click resolves card (v2: +snapshot for undo, toast) ----- */
+  var SNAPS = {}, RESOLVED = {};
+  function bindResolve(card){
+    if (card.dataset.bound) return;
+    card.dataset.bound = '1';
+    var att = card.getAttribute('data-att');
+    SNAPS[att] = { html: card.outerHTML, next: card.nextElementSibling };
+    card.querySelectorAll('.opt').forEach(function(opt){
+      opt.addEventListener('click', function(){
+        var kind = card.querySelector('.kind').textContent;
+        var q = card.querySelector('.att-q').textContent;
+        var label = opt.getAttribute('data-label');
+        var key = opt.getAttribute('data-opt');
+
+        var resolved = document.createElement('div');
+        resolved.className = 'resolved-card';
+        resolved.innerHTML =
+          '<button class="resolved-line" aria-expanded="false">' +
+            '<span class="chk">✓</span>' +
+            '<span class="rq"></span>' +
+            '<span class="age">just now</span>' +
+          '</button>' +
+          '<div class="resolved-detail"></div>';
+        resolved.querySelector('.rq').textContent = q;
+        var detail = resolved.querySelector('.resolved-detail');
+        detail.innerHTML = 'Answered <b>' + key + ' — ' + label + '</b> by operator · ' + kind;
+        bindResolvedLine(resolved);
+
+        var list = document.getElementById('resolved-list');
+        list.insertBefore(resolved, list.firstChild);
+        RESOLVED[att] = resolved;
+        card.remove();
+        refreshBadge();
+        showToast('Card ' + att + ' resolved', att);   /* v2: 5s undo window */
+      });
+    });
+  }
+  document.querySelectorAll('.att-card').forEach(bindResolve);
+
+  /* ----- v2 UNDO: toast restores the resolved card (5s window) ----- */
+  var toastTimer = null, lastUndo = null;
+  function showToast(msg, att){
+    document.getElementById('undo-msg').textContent = msg;
+    var t = document.getElementById('undo-toast');
+    t.classList.add('show');
+    lastUndo = att;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function(){ t.classList.remove('show'); lastUndo = null; }, 5000);
+  }
+  document.getElementById('undo-btn').addEventListener('click', function(){
+    if (!lastUndo) return;
+    var s = SNAPS[lastUndo];
+    var pending = document.getElementById('pending');
+    if (s && pending){
+      var tpl = document.createElement('template');
+      tpl.innerHTML = s.html.trim();
+      var el = tpl.content.firstElementChild;
+      el.dataset.bound = '';   /* allow rebind */
+      if (s.next && s.next.parentNode === pending) pending.insertBefore(el, s.next);
+      else pending.appendChild(el);
+      bindResolve(el);
+      bindGoalTag(el.querySelector('.kind[data-goal]'));
+      var done = RESOLVED[lastUndo];   /* drop the exact resolved entry this undo restores */
+      if (done && done.parentNode) done.remove();
+      delete RESOLVED[lastUndo];
+      refreshBadge();
+    }
+    document.getElementById('undo-toast').classList.remove('show');
+    lastUndo = null;
+  });
+
+  /* ----- v2 CROSS-LINKING ----- */
+  /* goal-id chip click → focus drawer: dim other cards + count badge on the chip */
+  var ATT_GOAL = { G1: ['A'], G2: ['C'], G3: [], G4: ['B'] };
+  var focusedGoal = null;
+  function clearFocus(){
+    focusedGoal = null;
+    document.querySelectorAll('.att-card.dimmed').forEach(function(c){ c.classList.remove('dimmed'); });
+    document.querySelectorAll('.goal-id .fcnt').forEach(function(b){ b.remove(); });
+  }
+  function focusGoal(g){
+    if (focusedGoal === g){ clearFocus(); return; }
+    clearFocus();
+    focusedGoal = g;
+    var ids = ATT_GOAL[g] || [];
+    document.querySelectorAll('#pending .att-card').forEach(function(c){
+      c.classList.toggle('dimmed', ids.indexOf(c.getAttribute('data-att')) === -1);
+    });
+    var chip = document.querySelector('.goal[data-goal="' + g + '"] .goal-id');
+    if (chip){
+      var b = document.createElement('span');
+      b.className = 'fcnt'; b.textContent = ids.length;
+      b.title = ids.length + ' attention card(s)';
+      chip.appendChild(b);
+    }
+    setDrawer(true);   /* the focused cards live in the drawer */
+  }
+  /* card goal tag click → expand + flash + scroll the goal card */
+  function bindGoalTag(tag){
+    if (!tag || tag.dataset.bound) return;
+    tag.dataset.bound = '1';
+    tag.addEventListener('click', function(e){
+      e.stopPropagation();
+      var g = tag.getAttribute('data-goal');
+      var goal = document.querySelector('.goal[data-goal="' + g + '"]');
+      if (!goal) return;
+      if (!goal.classList.contains('open')){
+        goal.classList.add('open');
+        goal.querySelector('.goal-head').setAttribute('aria-expanded', 'true');
+        setTimeout(layoutConnectors, 340);
+      }
+      goal.classList.add('flash');
+      goal.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      setTimeout(function(){ goal.classList.remove('flash'); }, 1800);
+    });
+  }
+  document.querySelectorAll('.goal .goal-id').forEach(function(chip){
+    chip.addEventListener('click', function(e){
+      e.stopPropagation();   /* don't toggle collapse when focusing */
+      focusGoal(chip.closest('.goal').getAttribute('data-goal'));
+    });
+  });
+  document.querySelectorAll('.kind[data-goal]').forEach(bindGoalTag);
+  /* clicking a dimmed card's empty area clears the focus */
+  document.getElementById('pending').addEventListener('click', function(e){
+    if (focusedGoal && e.target.classList.contains('att-card')) clearFocus();
+  });
+
+  /* ----- v2 SIMULATED LIVE TICK (pause/play via header live-btn) ----- */
+  var live = true, spend = 17.49, ageA = 8 * 60;  /* card A age in seconds */
+  setInterval(function(){
+    if (!live) return;
+    spend += 0.02;   /* t-101 executing on G1 */
+    var sp = document.getElementById('spend-live');
+    if (sp){
+      sp.textContent = '$' + spend.toFixed(2);
+      sp.classList.add('bump');
+      setTimeout(function(){ sp.classList.remove('bump'); }, 700);
+    }
+    ageA += 5;
+    var a = document.querySelector('.att-card[data-att="A"] .age');
+    if (a) a.textContent = Math.floor(ageA / 60) + 'm';
+  }, 5000);
+  document.getElementById('live-toggle').addEventListener('click', function(){
+    live = !live;
+    this.classList.toggle('on', live);
+    this.textContent = live ? '❚❚ live' : '▶ paused';
+    this.title = live ? 'Simulated live tick — click to freeze' : 'Frozen — click to resume live tick';
+  });
+
+
+  /* ----- resolved history collapse ----- */
+  function bindResolvedLine(rc){
+    var line = rc.querySelector('.resolved-line');
+    line.addEventListener('click', function(){
+      var open = rc.classList.toggle('open');
+      line.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
+  }
+  document.querySelectorAll('.resolved-card').forEach(bindResolvedLine);
+
+  layoutConnectors();
+  refreshBadge();
+})();
+</script>
+</body>
+</html>

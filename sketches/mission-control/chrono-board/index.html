@@ -1,0 +1,670 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MISSION CONTROL — CHRONO BOARD</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#04070a; --panel:#080d12; --panel2:#0b1118;
+  --line:#131e28; --line2:#1c2c3a;
+  --teal:#35d0c0; --teal-dim:#144e4a; --teal-fill:rgba(53,208,192,.16);
+  --amber:#f0a832; --amber-dim:#5c4113; --amber-fill:rgba(240,168,50,.20);
+  --coral:#e8695a; --coral-dim:#5e2620; --coral-fill:rgba(232,105,90,.22);
+  --txt:#c4d4dc; --dim:#7d8f9c; --faint:#42525e;
+  --mono:'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{height:100%}
+body{
+  background:var(--bg); color:var(--txt); font-family:var(--mono); font-size:13px;
+  display:flex; flex-direction:column; overflow:hidden;
+  background-image:linear-gradient(var(--line) 1px,transparent 1px);
+  background-size:100% 96px;
+}
+body::after{
+  content:""; position:fixed; inset:0; pointer-events:none; z-index:60;
+  background:repeating-linear-gradient(0deg,rgba(255,255,255,.015) 0 1px,transparent 1px 3px);
+}
+::selection{background:var(--teal-dim)}
+button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
+
+/* ══ HEADER ══ */
+header{
+  flex:0 0 42px; display:flex; align-items:center; gap:0;
+  background:var(--panel); border-bottom:1px solid var(--line2);
+}
+.brand{display:flex;align-items:center;gap:10px;padding:0 16px;height:100%;border-right:1px solid var(--line)}
+.brand .dot{width:7px;height:7px;border-radius:50%;background:var(--teal);box-shadow:0 0 8px var(--teal)}
+.brand b{font-weight:600;letter-spacing:.16em;font-size:12px}
+.brand span{color:var(--faint);font-size:10px;letter-spacing:.14em}
+.hstats{display:flex;flex:1;overflow:hidden}
+.hstat{display:flex;align-items:baseline;gap:7px;padding:0 16px;border-right:1px solid var(--line);white-space:nowrap}
+.hstat .k{font-size:9px;letter-spacing:.18em;color:var(--faint)}
+.hstat .v{font-size:14px;font-weight:600;color:var(--teal)}
+.hstat .v.warn{color:var(--amber)} .hstat .v.bad{color:var(--coral)}
+.clock{padding:0 16px;font-size:11px;color:var(--dim);letter-spacing:.1em}
+.keys{padding:0 16px;border-left:1px solid var(--line);font-size:10px;color:var(--faint);letter-spacing:.06em;white-space:nowrap}
+.keys kbd{border:1px solid var(--line2);border-radius:3px;padding:0 4px;color:var(--dim);font-family:var(--mono);font-size:10px}
+
+/* ══ CHRONO (top third) ══ */
+#chrono{
+  flex:0 0 auto; display:flex; flex-direction:column;
+  background:linear-gradient(180deg,var(--panel) 0%,var(--bg) 100%);
+  border-bottom:1px solid var(--line2); position:relative; padding:10px 0 4px;
+}
+.chrono-head{display:flex;align-items:baseline;justify-content:space-between;padding:0 18px 6px}
+.chrono-head h1{font-size:11px;font-weight:600;letter-spacing:.22em;color:var(--dim)}
+.legend{display:flex;gap:14px;font-size:9px;letter-spacing:.12em;color:var(--faint)}
+.legend i{display:inline-block;width:14px;height:6px;margin-right:5px;vertical-align:middle;border-radius:1px}
+.legend .l-done{background:var(--teal-fill);border:1px solid var(--teal-dim)}
+.legend .l-run{background:var(--amber-fill);border:1px solid var(--amber-dim)}
+.legend .l-fail{background:var(--coral-fill);border:1px solid var(--coral-dim)}
+.legend .l-block{background:repeating-linear-gradient(45deg,rgba(125,143,156,.25) 0 3px,transparent 3px 6px);border:1px dashed var(--faint)}
+
+.axis{position:relative;height:20px;margin-left:150px;margin-right:16px;border-bottom:1px solid var(--line2)}
+.axis .tick{position:absolute;bottom:0;width:1px;height:6px;background:var(--line2);transform:translateX(-.5px)}
+.axis .lab{position:absolute;top:1px;transform:translateX(-50%);font-size:9px;color:var(--faint);letter-spacing:.08em}
+.axis .lab.now{color:var(--teal);font-weight:600}
+
+.lanes{flex:1;position:relative;margin-right:16px;margin-left:0;overflow:hidden}
+.lane{
+  position:relative; height:42px; margin-left:0;
+  border-bottom:1px solid var(--line);
+  display:flex; align-items:stretch;
+  transition:opacity .35s;
+}
+.lane:last-child{border-bottom:none}
+.lane .name{
+  flex:0 0 150px; display:flex;align-items:center;gap:8px;padding-left:18px;
+  font-size:10px;letter-spacing:.06em;color:var(--dim);white-space:nowrap;overflow:hidden;
+}
+.lane .name .gid{color:var(--faint);font-weight:600}
+.lane .name .st{font-size:8px;letter-spacing:.14em;padding:1px 5px;border:1px solid var(--line2);border-radius:2px;color:var(--faint)}
+.lane .track{flex:1;position:relative}
+.lanes.focusing .lane{opacity:.28}
+.lanes.focusing .lane.focused{opacity:1}
+.lane.focused .name{color:var(--txt)}
+.lane.focused .name .gid{color:var(--teal)}
+/* FIX G1: sub-row lives below the phase row so the clamped task label no
+   longer bleeds onto the '05' cell (styling on .bar.sub below) */
+
+.bar{
+  position:absolute; height:10px; top:14px; border-radius:2px; cursor:pointer;
+  background:var(--teal-fill); border:1px solid var(--teal-dim);
+  display:flex; align-items:center; overflow:visible;
+  transition:box-shadow .2s;
+  z-index:2; /* lane content stays above the NOW line */
+  max-width:calc(100% - 8px); /* FIX: bars stop 8px short of the NOW line */
+}
+.bar.sub{height:7px;top:30px}
+.bar:hover{box-shadow:0 0 0 1px var(--teal-dim),0 0 10px rgba(53,208,192,.25)}
+.bar .tag{font-size:8px;letter-spacing:.1em;color:var(--dim);padding:0 5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;max-width:100%;line-height:10px}
+.bar.sub .tag{padding:0 3px;line-height:7px}
+/* FIX G2/G3: readable label rendered ABOVE a bar instead of over its hatch/fill */
+.barlab{position:absolute;font-size:8px;letter-spacing:.1em;color:var(--txt);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;z-index:2;max-width:calc(100% - 14px)}
+.bar.run{background:var(--amber-fill);border-color:var(--amber-dim)}
+.bar.fail{background:var(--coral-fill);border-color:var(--coral-dim)}
+/* FIX G3: hatch identical to the legend BLOCKED/PENDING swatch */
+.bar.ghost{
+  background:repeating-linear-gradient(45deg,rgba(125,143,156,.25) 0 3px,transparent 3px 6px);
+  border:1px dashed var(--faint);
+}
+.bar .head{ /* in-progress amber head */
+  position:absolute;right:-1px;top:-2px;bottom:-2px;width:5px;border-radius:2px;
+  background:var(--amber);box-shadow:0 0 8px var(--amber);
+  animation:pulse 1.6s ease-in-out infinite;
+}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.45}}
+.bar .tick{position:absolute;top:1px;bottom:1px;width:1px;background:rgba(53,208,192,.5)}
+.capline{position:absolute;top:12px;height:14px;width:1px;background:var(--coral);opacity:.85;z-index:2}
+/* FIX G4: CAP label above the bar row, anchored LEFT of the cap line (and the fail box) */
+.capline::after{content:attr(data-l);position:absolute;top:-9px;right:4px;font-size:8px;color:var(--coral);letter-spacing:.1em;white-space:nowrap}
+/* FIX: NOW line behind lane content; bars/labels stop short of it */
+.nowline{position:absolute;top:0;bottom:0;width:1px;background:var(--teal);pointer-events:none;z-index:1}
+.nowline::after{content:"NOW";position:absolute;top:2px;left:4px;font-size:8px;color:var(--teal);letter-spacing:.16em}
+#scrub{position:absolute;top:0;bottom:0;width:1px;background:rgba(196,212,220,.35);pointer-events:none;display:none;z-index:4}
+#scrub-lab{position:fixed;z-index:70;pointer-events:none;display:none;background:var(--panel2);border:1px solid var(--line2);padding:2px 7px;font-size:10px;color:var(--txt);letter-spacing:.08em}
+
+/* ══ BELOW: two columns ══ */
+.frame{flex:1;display:flex;min-height:0}
+
+/* ── EVENT STREAM (left 60%) ── */
+#stream{
+  flex:0 0 60%; display:flex;flex-direction:column;min-width:0;
+  background:rgba(8,13,18,.6); border-right:1px solid var(--line2);
+}
+.panel-head{
+  flex:0 0 34px;display:flex;align-items:center;gap:10px;padding:0 14px;
+  border-bottom:1px solid var(--line);background:var(--panel);
+}
+.panel-head h2{font-size:10px;font-weight:600;letter-spacing:.2em;color:var(--dim)}
+.chips{display:flex;gap:6px;flex:1}
+.chip{
+  font-size:9px;letter-spacing:.14em;padding:3px 9px;border:1px solid var(--line2);
+  border-radius:2px;color:var(--faint);transition:all .15s;
+}
+.chip:hover{color:var(--txt);border-color:var(--dim)}
+.chip.on{color:var(--bg);font-weight:600}
+.chip.on[data-k=ALL]{background:var(--dim)}
+.chip.on[data-k=FAIL]{background:var(--coral)}
+.chip.on[data-k=REVIEW]{background:var(--teal)}
+.chip.on[data-k=BUDGET]{background:var(--amber)}
+.chip.on[data-k=PROBE]{background:#7fb4e8}
+.live-btn{display:flex;align-items:center;gap:7px;font-size:9px;letter-spacing:.16em;color:var(--faint);border:1px solid var(--line2);padding:3px 10px;border-radius:2px;transition:all .15s}
+.live-btn .d{width:6px;height:6px;border-radius:50%;background:var(--faint)}
+.live-btn.on{color:var(--teal);border-color:var(--teal-dim)}
+.live-btn.on .d{background:var(--teal);box-shadow:0 0 7px var(--teal);animation:pulse 1.2s infinite}
+.focused-pill{display:none;font-size:9px;letter-spacing:.12em;color:var(--amber);border:1px solid var(--amber-dim);padding:2px 8px;border-radius:2px}
+body.focus-on .focused-pill{display:inline-block}
+
+#log{flex:1;overflow-y:auto;padding:6px 0 40px}
+#log::-webkit-scrollbar,#attn::-webkit-scrollbar{width:8px}
+#log::-webkit-scrollbar-thumb,#attn::-webkit-scrollbar-thumb{background:var(--line2)}
+.ev{
+  display:flex;align-items:baseline;gap:10px;padding:3px 14px;
+  border-bottom:1px solid rgba(19,30,40,.55);font-size:11px;cursor:pointer;
+  transition:background .15s;
+}
+.ev:hover{background:rgba(53,208,192,.05)}
+.ev.hidden{display:none}
+.ev.new{animation:evin .8s ease}
+@keyframes evin{from{background:rgba(53,208,192,.18);transform:translateX(-6px);opacity:0}to{background:transparent;transform:none;opacity:1}}
+.ev .ts{flex:0 0 62px;color:var(--faint);font-size:10px}
+.ev .kind{flex:0 0 54px;font-size:8px;letter-spacing:.12em;text-align:center;padding:1px 0;border-radius:2px}
+.k-fail{color:var(--coral);background:rgba(232,105,90,.10)}
+.k-review{color:var(--teal);background:rgba(53,208,192,.10)}
+.k-budget{color:var(--amber);background:rgba(240,168,50,.10)}
+.k-probe{color:#7fb4e8;background:rgba(127,180,232,.10)}
+.k-info{color:var(--dim);background:rgba(125,143,156,.08)}
+.ev .goal{flex:0 0 26px;font-size:9px;color:var(--faint);font-weight:600}
+.ev .msg{color:var(--txt);min-width:0}
+.ev .msg em{font-style:normal;color:var(--dim)}
+.ev.dimrow .msg{color:var(--dim)}
+.stream-empty{display:none;padding:30px 14px;font-size:10px;letter-spacing:.16em;color:var(--faint)}
+.stream-empty.show{display:block}
+
+/* ── ATTENTION (right 40%) ── */
+#attn{flex:1;display:flex;flex-direction:column;min-width:0;background:var(--panel)}
+#attn .panel-head .count{font-size:9px;color:var(--amber);letter-spacing:.12em}
+#attnList{flex:1;overflow-y:auto;padding:8px 12px 40px}
+.card{border:1px solid var(--line2);border-radius:3px;margin-bottom:8px;background:var(--panel2);overflow:hidden;transition:border-color .2s,opacity .3s}
+.card.expanded{border-color:var(--dim)}
+.card.faded{opacity:.4}
+.card .row{display:flex;align-items:center;gap:9px;padding:8px 10px;cursor:pointer}
+.card .row:hover{background:rgba(255,255,255,.02)}
+.card .kind{font-size:8px;letter-spacing:.1em;padding:2px 6px;border-radius:2px;white-space:nowrap}
+.kind-gate{color:var(--teal);border:1px solid var(--teal-dim)}
+.kind-budget{color:var(--amber);border:1px solid var(--amber-dim)}
+.kind-reopen{color:var(--coral);border:1px solid var(--coral-dim)}
+.card .ref{font-size:9px;color:var(--faint);flex:0 0 auto}
+.card .q{flex:1;font-size:11px;color:var(--txt);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.card .age{font-size:9px;color:var(--faint);flex:0 0 auto}
+.card .chev{font-size:9px;color:var(--faint);transition:transform .2s}
+.card.expanded .chev{transform:rotate(90deg)}
+.body{display:none;padding:0 12px 10px;border-top:1px solid var(--line)}
+.card.expanded .body{display:block}
+.why{font-size:10px;color:var(--dim);margin:8px 0;line-height:1.5}
+.why b{color:var(--coral);font-weight:500}
+.trade{display:flex;gap:8px;font-size:10px;line-height:1.5;margin-bottom:6px}
+.trade .tkey{flex:0 0 14px;color:var(--faint);font-weight:600}
+.trade .pro{color:var(--teal)} .trade .con{color:var(--coral)}
+.trade .opt{color:var(--txt)}
+.rec-line{font-size:9px;color:var(--amber);letter-spacing:.1em;margin-bottom:8px}
+.evidence{font-size:9px;color:var(--faint);margin-bottom:9px}
+.opts{display:flex;gap:8px}
+.opt-btn{font-size:10px;letter-spacing:.08em;padding:5px 12px;border:1px solid var(--line2);border-radius:2px;color:var(--dim);transition:all .15s}
+.opt-btn:hover{color:var(--txt);border-color:var(--dim)}
+.opt-btn.primary{color:var(--bg);background:var(--teal);border-color:var(--teal);font-weight:600}
+.opt-btn.primary:hover{background:#4fe3d3}
+.resolved-line{display:flex;align-items:center;gap:8px;padding:6px 10px;font-size:10px;color:var(--faint)}
+.resolved-line .chk{color:var(--teal)}
+#attn-empty{display:none;padding:26px 14px;text-align:center;border:1px dashed var(--line2);border-radius:3px;margin-top:8px}
+#attn-empty.show{display:block}
+#attn-empty .big{font-size:13px;letter-spacing:.3em;color:var(--teal);font-weight:600}
+#attn-empty .sub{font-size:9px;letter-spacing:.14em;color:var(--faint);margin-top:8px}
+#attn-note{display:none;padding:10px 12px;border:1px solid var(--line);border-radius:3px;margin-top:8px;font-size:10px;color:var(--dim);letter-spacing:.06em;line-height:1.6;background:rgba(8,13,18,.5)}
+#attn-note.show{display:block}
+#attn-note b{color:var(--amber);font-weight:500;letter-spacing:.12em}
+
+/* ══ TOAST ══ */
+#toast{
+  position:fixed;bottom:26px;left:50%;transform:translate(-50%,20px);z-index:80;
+  background:var(--panel2);border:1px solid var(--teal-dim);border-left:3px solid var(--teal);
+  padding:9px 18px;font-size:11px;letter-spacing:.06em;color:var(--txt);
+  opacity:0;pointer-events:none;transition:all .3s;box-shadow:0 4px 24px rgba(0,0,0,.6);
+}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand"><span class="dot"></span><b>CHRONO BOARD</b><span>MISSION TIMELINE / T-24H</span></div>
+  <div class="hstats">
+    <div class="hstat"><span class="k">GOALS</span><span class="v">4</span></div>
+    <div class="hstat"><span class="k">RUNNING</span><span class="v warn" id="hRun">2</span></div>
+    <div class="hstat"><span class="k">DECISIONS</span><span class="v bad" id="hDec">3</span></div>
+    <div class="hstat"><span class="k">SPEND</span><span class="v">$17.49</span></div>
+  </div>
+  <div class="clock" id="clock">--:--:--</div>
+  <div class="keys"><kbd>F</kbd> focus &nbsp;<kbd>L</kbd> live &nbsp;<kbd>1-4</kbd> goal &nbsp;<kbd>ESC</kbd> clear</div>
+</header>
+
+<section id="chrono" aria-label="24-hour mission timeline">
+  <div class="chrono-head">
+    <h1>24H MISSION TIMELINE — ONE SWIMLANE PER GOAL</h1>
+    <div class="legend">
+      <span><i class="l-done"></i>DONE</span>
+      <span><i class="l-run"></i>IN-PROGRESS</span>
+      <span><i class="l-fail"></i>FAILED</span>
+      <span><i class="l-block"></i>BLOCKED / PENDING</span>
+    </div>
+  </div>
+  <div class="axis" id="axis"></div>
+  <div class="lanes" id="lanes">
+    <div class="nowline" id="nowline"></div>
+    <div id="scrub"></div>
+  </div>
+</section>
+
+<div class="frame">
+  <section id="stream">
+    <div class="panel-head">
+      <h2>EVENT STREAM</h2>
+      <div class="chips" id="chips">
+        <button class="chip on" data-k="ALL">ALL</button>
+        <button class="chip" data-k="FAIL">FAIL</button>
+        <button class="chip" data-k="REVIEW">REVIEW</button>
+        <button class="chip" data-k="BUDGET">BUDGET</button>
+        <button class="chip" data-k="PROBE">PROBE</button>
+      </div>
+      <span class="focused-pill" id="streamPill">FOCUS: —</span>
+      <button class="live-btn" id="liveBtn"><span class="d"></span>LIVE</button>
+    </div>
+    <div id="log"></div>
+    <div class="stream-empty" id="streamEmpty">NO EVENTS MATCH FILTER</div>
+  </section>
+
+  <section id="attn">
+    <div class="panel-head">
+      <h2>ATTENTION QUEUE</h2><span class="count" id="attnCount">3 OPEN</span>
+    </div>
+    <div id="attnList"></div>
+    <div id="attn-note"></div>
+    <div id="attn-empty"><div class="big">ALL CLEAR</div><div class="sub">NO OPEN DECISIONS — MISSION PROCEEDS UNDER AUTONOMY</div></div>
+  </section>
+</div>
+
+<div id="toast"></div>
+
+<script>
+/* ═══════════ MODEL ═══════════
+   Time axis: hours ago (0 = NOW at right edge, 24 = left edge). x% = (24-a)/24*100 */
+const H = 24;
+const xp = a => ((H - a) / H) * 100;
+const NOW = Date.now();
+const tsOf = (hAgo) => {
+  const d = new Date(NOW - hAgo * 3600e3);
+  return String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0') + ':' + String(d.getSeconds()).padStart(2,'0');
+};
+
+const GOALS = {
+  G1:{name:'Voice clone ensure', st:'ACTIVE', stCls:'run'},
+  G2:{name:'Bug hunt wave B', st:'ACTIVE', stCls:'run'},
+  G3:{name:'Strata FS report', st:'AWAIT', stCls:'ghost'},
+  G4:{name:'Nightly sweep', st:'PAUSED', stCls:'fail'},
+};
+/* lane rows: array of bar groups; each bar {a,b hoursAgo, cls, tag, head?, ticks?, sub?} */
+const LANES = {
+  G1:[
+    {kind:'phases', bars:[
+      {a:6.0,b:5.0,cls:'',tag:'00'},
+      {a:5.0,b:4.1,cls:'',tag:'01'},
+      {a:4.1,b:3.2,cls:'',tag:'02'},
+      {a:3.2,b:2.4,cls:'',tag:'03'},
+      {a:2.4,b:1.5,cls:'',tag:'04'},
+      {a:1.5,b:0.0,cls:'run',tag:'05 ensure',head:true},
+    ], goal:'G1'},
+    {kind:'tasks', bars:[
+      {a:2.0,b:0.0,cls:'run sub',tag:'t-101 coder 4/7',head:true,goal:'G1',focus:true},
+      {a:0.8,b:0.05,cls:'sub',tag:'t-102 review',goal:'G1',focus:true},
+      {a:0.6,b:0.05,cls:'ghost sub',tag:'t-103 blocked',goal:'G1',focus:true},
+    ], goal:'G1'},
+  ],
+  G2:[
+    {kind:'phases', bars:[
+      {a:24.0,b:20.0,cls:'',tag:'2× plan COMPLETE',goal:'G2',focus:true},
+      {a:20.0,b:16.0,cls:'',tag:'1 IMPLEMENTED',goal:'G2',focus:true},
+      /* FIX G2: labels for hatch/fail bars render ABOVE the bar, not over it */
+      {a:14.5,b:13.5,cls:'fail',tag:'first pass rejected',goal:'G2',focus:true,labAbove:true},
+      {a:13.5,b:0.4,cls:'ghost',tag:'t-201 awaiting approval',goal:'G2',focus:true,labAbove:true,labBelow:true},
+    ], goal:'G2'},
+  ],
+  G3:[
+    {kind:'phases', bars:[
+      {a:8.7,b:8.2,cls:'ghost',tag:'plan 00-capacity-scan',goal:'G3',focus:true,labAbove:true},
+      /* FIX G3: pending-approval span rendered as a dashed ghost bar near NOW,
+         label right-aligned so it ends 8px short of the NOW line */
+      {a:0.9,b:0.05,cls:'ghost',tag:'awaiting approval',goal:'G3',focus:true,labAbove:true,labRight:true},
+    ], goal:'G3'},
+  ],
+  G4:[
+    {kind:'phases', bars:[
+      {a:20.0,b:4.0,cls:'',tag:'sweep · rounds 1–12',ticks:12,goal:'G4',focus:true},
+      {a:4.0,b:3.45,cls:'fail',tag:'t-401 FAIL',goal:'G4',focus:true,labAbove:true,labBelow:true},
+      {a:3.45,b:3.0,cls:'ghost',tag:'halted',goal:'G4',focus:true,labAbove:true},
+    ], goal:'G4', capAt:4.0, capLab:'$10 CAP'},
+  ],
+};
+
+/* attention cards */
+const CARDS = [
+  {id:'A', goal:'G1', kind:'gate_approval', ref:'G1 / t-102', age:'8m',
+   q:'Ship qwen-omni hosted ensurer without the local qwen3 probe passing?',
+   why:'probe <b>GET /v1/voices → 502 ×3</b> in last 20 min; hosted path adds <b>+$0.04/min</b> burn.',
+   opts:[{key:'A',label:'hosted-now',pro:'unblocks leaf 05',con:'cost +$0.04/min',rec:true},
+         {key:'B',label:'park-hourly',pro:'free',con:'lane goes dark'}],
+   evidence:'run_42 · cell-9'},
+  {id:'B', goal:'G4', kind:'budget', ref:'G4 / t-401', age:'41m',
+   q:'Sweep over $10 cap at 6/9 — extend to $15 or stop partial?',
+   why:'6/9 sub-rounds done, ETA <b>+$4.10</b> over cap ($12.40 / $10.00).',
+   opts:[{key:'A',label:'extend $15',pro:'complete sweep',con:'blows cap',rec:false},
+         {key:'B',label:'stop-partial',pro:'holds budget',con:'report gap',rec:true}],
+   evidence:'t-401 · step 6'},
+  {id:'C', goal:'G2', kind:'reopen', ref:'G2 / t-201', age:'2h',
+   q:'Auditor rejected fence-sweep leaf: narration-only evidence — accept revision s2r or override?',
+   why:'<b>vacuity gate</b> flagged fence-sweep; s2r revision queued behind approval.',
+   opts:[{key:'A',label:'accept s2r',pro:'evidence holds',con:'+1 cycle',rec:true},
+         {key:'B',label:'override',pro:'fast',con:'gate integrity lost',rec:false}],
+   evidence:'vacuity gate · fence-sweep'},
+];
+let resolved = []; /* {id, choice, ts} */
+
+/* seed events: [hoursAgo, goal, kind, text] */
+let EVENTS = [
+  [0.13,'G1','REVIEW','t-102 review verdict: <em>pending</em>'],
+  [0.34,'G1','PROBE','probe GET /v1/voices → <em>502 ×3</em> in 20 min'],
+  [0.62,'G4','BUDGET','budget breach — <em>$12.40 / $10.00 cap</em> (t-401)'],
+  [0.90,'G2','REVIEW','vacuity gate flagged <em>fence-sweep</em> — narration-only evidence'],
+  [1.10,'G1','INFO','t-103 <em>blocked-on</em> t-101 (dep s3→s4)'],
+  [1.40,'G1','INFO','t-101 coder step 4/7 · dep s3→s4 resolved'],
+  [1.80,'G4','FAIL','t-401 <em>FAILED</em> at step 6 — sweep halted'],
+  [2.30,'G2','INFO','wave-B: 2 plans COMPLETE · 1 IMPLEMENTED'],
+  [3.00,'G3','REVIEW','decision resolved: tier-2 plan for G3 <em>approved</em>'],
+  [3.10,'G1','REVIEW','phase-04 artifacts approved → phase-05 unsealed'],
+  [3.90,'G1','PROBE','probe cell-9 attached · run_42'],
+  [5.20,'G4','BUDGET','round 12/14 accepted — cumulative $9.71'],
+  [6.40,'G1','INFO','forge rounds 3/5 · $4.21 spent'],
+  [8.70,'G3','INFO','plan 00-capacity-scan awaiting approval (0/1)'],
+  [11.2,'G4','INFO','nightly benchmark sweep opened (schedule 22:00)'],
+  [13.6,'G2','FAIL','t-201 first pass rejected — <em>narration-only</em>'],
+  [17.5,'G1','INFO','voice-clone-ensure plan sealed · phases 00–05'],
+  [21.8,'G2','INFO','week-bughunt-B opened'],
+];
+const LIVE_POOL = [
+  ['G1','PROBE','probe retry backoff 30s → GET /v1/voices'],
+  ['G1','INFO','t-101 coder heartbeat · step 4 trial <n>'],
+  ['G1','REVIEW','reviewer idle — no verdict on t-102 (<n> min)'],
+  ['G4','BUDGET','paused-sweep cost ledger frozen at $12.40'],
+  ['G2','REVIEW','s2r revision re-check queued · fence-sweep'],
+  ['G3','INFO','G3 reminder: plan approval outstanding'],
+  ['G4','FAIL','t-401 retry suppressed — budget gate closed'],
+  ['G1','BUDGET','hosted leg estimate: +$0.04/min if option A'],
+];
+let liveN = 0, liveTimer = null, liveOn = false, filter = 'ALL', focus = null;
+
+/* ═══════════ RENDER: timeline ═══════════ */
+const $ = s => document.querySelector(s);
+function renderAxis(){
+  const ax = $('#axis'); ax.innerHTML='';
+  for(let h=24; h>=0; h-=3){
+    const x = xp(h);
+    const t=document.createElement('div'); t.className='tick'; t.style.left=x+'%'; ax.appendChild(t);
+    const l=document.createElement('div'); l.className='lab'+(h===0?' now':''); l.style.left=x+'%';
+    l.textContent = h===0 ? 'NOW' : 'T−'+h+'h'; ax.appendChild(l);
+  }
+  $('#nowline').style.left = 'calc(150px + (100% - 16px - 150px) * 1 )';
+  /* nowline anchored at right edge of tracks */
+  $('#nowline').style.left=''; $('#nowline').style.right='0';
+}
+function renderLanes(){
+  const lanes=$('#lanes');
+  lanes.querySelectorAll('.lane').forEach(e=>e.remove());
+  for(const gid of ['G1','G2','G3','G4']){
+    const g=GOALS[gid];
+    const lane=document.createElement('div'); lane.className='lane'; lane.dataset.goal=gid;
+    lane.innerHTML = `<div class="name"><span class="gid">${gid}</span> ${g.name} <span class="st ${g.st==='ACTIVE'?'':''}">${g.st}</span></div><div class="track"></div>`;
+    const track=lane.querySelector('.track');
+    for(const row of LANES[gid]){
+      for(const b of row.bars){
+        const d=document.createElement('div');
+        d.className='bar '+(b.cls||''); d.dataset.goal=b.goal||gid;
+        const L=xp(b.a), R=xp(b.b), W=R-L;
+        const sub=b.cls&&b.cls.includes('sub');
+        const barTop=sub?30:14, barH=sub?7:10;
+        d.style.left=L+'%';
+        /* FIX: bars that run to NOW stop 8px short of the NOW line */
+        if(R>=98){ d.style.right='8px'; }
+        else { d.style.width=Math.max(W,0.7)+'%'; }
+        if(sub){ d.style.top=barTop+'px'; d.style.height=barH+'px'; }
+        let inner='';
+        if(b.ticks){
+          for(let i=1;i<b.ticks;i++) inner+=`<span class="tick" style="left:${(i/b.ticks)*100}%"></span>`;
+        }
+        if(b.head) inner+='<span class="head"></span>';
+        /* FIX G2/G3/G4: hatch/fail bars render their label above (or below)
+           the bar instead of over the pattern, so text stays readable */
+        inner+=`<span class="tag">${b.labAbove?'':b.tag}</span>`;
+        d.innerHTML=inner;
+        if(b.labAbove){
+          const txt=b.lab||b.tag;
+          if(txt){
+            const lab=document.createElement('div'); lab.className='barlab'; lab.textContent=txt;
+            if(b.labBelow){ lab.style.top=(barTop+barH+2)+'px'; }
+            else{ lab.style.top=Math.max(1,barTop-11)+'px'; }
+            if(b.labRight){ lab.style.textAlign='right'; lab.style.right=Math.max(100-R,0.9)+'%'; }
+            else{ lab.style.left=L+'%'; }
+            track.appendChild(lab);
+          }
+        }
+        d.title=`${b.goal||gid} · ${b.tag||b.lab||''}`;
+        if(b.goal||gid) d.addEventListener('click',e=>{e.stopPropagation();setFocus(b.goal||gid);});
+        track.appendChild(d);
+      }
+      if(row.capAt!=null){
+        const c=document.createElement('div'); c.className='capline';
+        c.style.left=xp(row.capAt)+'%'; c.dataset.l=row.capLab; track.appendChild(c);
+      }
+    }
+    lanes.insertBefore(lane,$('#nowline'));
+  }
+  applyFocus();
+}
+
+/* ═══════════ RENDER: events ═══════════ */
+function renderEvents(){
+  const log=$('#log'); log.innerHTML='';
+  let shown=0;
+  for(const ev of EVENTS){
+    const [a,g,k,msg]=ev;
+    const row=document.createElement('div');
+    row.className='ev'+(k==='INFO'?' dimrow':''); row.dataset.goal=g; row.dataset.kind=k;
+    if(focus&&g!==focus) row.classList.add('hidden');
+    if(filter!=='ALL'&&k!==filter) row.classList.add('hidden');
+    if(!row.classList.contains('hidden')) shown++;
+    row.innerHTML=`<span class="ts">${tsOf(a)}</span><span class="kind k-${k.toLowerCase()}">${k}</span><span class="goal">${g}</span><span class="msg">${msg}</span>`;
+    row.addEventListener('click',()=>setFocus(g));
+    log.appendChild(row);
+  }
+  $('#streamEmpty').classList.toggle('show',shown===0);
+}
+function prependEvent(ev,isNew){
+  EVENTS.unshift(ev);
+  const row=document.createElement('div');
+  const [a,g,k,msg]=ev;
+  row.className='ev'+(k==='INFO'?' dimrow':'')+(isNew?' new':'');
+  row.dataset.goal=g; row.dataset.kind=k;
+  if(focus&&g!==focus) row.classList.add('hidden');
+  if(filter!=='ALL'&&k!==filter) row.classList.add('hidden');
+  row.innerHTML=`<span class="ts">${tsOf(a)}</span><span class="kind k-${k.toLowerCase()}">${k}</span><span class="goal">${g}</span><span class="msg">${msg}</span>`;
+  row.addEventListener('click',()=>setFocus(g));
+  $('#log').prepend(row);
+}
+
+/* ═══════════ RENDER: attention ═══════════ */
+function cardEl(c){
+  const el=document.createElement('div'); el.className='card'; el.id='card-'+c.id; el.dataset.goal=c.goal;
+  const rec=c.opts.find(o=>o.rec);
+  el.innerHTML=`
+    <div class="row">
+      <span class="kind kind-${c.kind==='gate_approval'?'gate':c.kind}">${c.kind.toUpperCase()}</span>
+      <span class="ref">${c.ref}</span>
+      <span class="q">${c.q}</span>
+      <span class="age">${c.age}</span>
+      <span class="chev">▶</span>
+    </div>
+    <div class="body">
+      <div class="why">WHY NOW — ${c.why}</div>
+      ${c.opts.map(o=>`<div class="trade">
+        <span class="tkey">${o.key}</span>
+        <span><span class="opt">${o.label}</span> · <span class="pro">+${o.pro}</span> / <span class="con">−${o.con}</span></span>
+      </div>`).join('')}
+      <div class="rec-line">REC: ${rec.key} — ${rec.label}</div>
+      <div class="evidence">EVIDENCE: ${c.evidence}</div>
+      <div class="opts">
+        ${c.opts.map(o=>`<button class="opt-btn${o.rec?' primary':''}" data-card="${c.id}" data-opt="${o.key}">${o.key} · ${o.label}</button>`).join('')}
+      </div>
+    </div>`;
+  el.querySelector('.row').addEventListener('click',()=>el.classList.toggle('expanded'));
+  el.querySelectorAll('.opt-btn').forEach(b=>b.addEventListener('click',e=>{
+    e.stopPropagation();
+    resolveCard(b.dataset.card,b.dataset.opt);
+  }));
+  return el;
+}
+function renderAttention(){
+  const list=$('#attnList'); list.innerHTML='';
+  const open=CARDS.filter(c=>!resolved.find(r=>r.id===c.id));
+  for(const c of open){
+    const el=cardEl(c);
+    if(focus&&c.goal!==focus) el.classList.add('faded');
+    if(focus&&c.goal===focus) el.classList.add('expanded');
+    list.appendChild(el);
+  }
+  for(const r of resolved){
+    const d=document.createElement('div'); d.className='resolved-line';
+    d.innerHTML=`<span class="chk">✓</span> RESOLVED ${r.id} · ${r.choice} · ${r.ts}`;
+    list.appendChild(d);
+  }
+  $('#attn-empty').classList.toggle('show',open.length===0);
+  $('#attnCount').textContent = open.length+' OPEN';
+  $('#hDec').textContent = open.length;
+  const note=$('#attn-note');
+  if(focus==='G3'){
+    note.innerHTML=`<b>NO OPEN DECISIONS FOR G3.</b> Capacity report is 0/1 — plan awaiting approval; nothing to unblock here. The stall lives in the plan gate, not in the queue.`;
+    note.classList.add('show');
+  } else note.classList.remove('show');
+}
+function resolveCard(id,opt){
+  const c=CARDS.find(x=>x.id===id);
+  const o=c.opts.find(x=>x.key===opt);
+  resolved.push({id,choice:o.label,ts:tsOf(0)});
+  renderAttention(); applyFocus();
+  toast(`✓ ${id} resolved — ${opt} · ${o.label} → ${c.goal} lane ${opt==='A'?'advances':'holds'}`);
+}
+let toastT=null;
+function toast(msg){
+  const t=$('#toast'); t.textContent=msg; t.classList.add('show');
+  clearTimeout(toastT); toastT=setTimeout(()=>t.classList.remove('show'),3200);
+}
+
+/* ═══════════ FOCUS (master interaction) ═══════════ */
+function setFocus(g){
+  focus = (focus===g) ? null : g;
+  applyFocus();
+}
+function applyFocus(){
+  document.body.classList.toggle('focus-on',!!focus);
+  $('#lanes').classList.toggle('focusing',!!focus);
+  document.querySelectorAll('.lane').forEach(l=>l.classList.toggle('focused',l.dataset.goal===focus));
+  $('#streamPill').textContent='FOCUS: '+(focus||'—');
+  renderEvents(); renderAttention();
+}
+
+/* ═══════════ CONTROLS ═══════════ */
+$('#chips').addEventListener('click',e=>{
+  const b=e.target.closest('.chip'); if(!b)return;
+  filter=b.dataset.k;
+  document.querySelectorAll('.chip').forEach(c=>c.classList.toggle('on',c===b));
+  renderEvents();
+});
+function toggleLive(){
+  liveOn=!liveOn;
+  $('#liveBtn').classList.toggle('on',liveOn);
+  if(liveOn){
+    liveTick();
+    liveTimer=setInterval(liveTick,4000);
+    toast('LIVE ON — appending simulated events every 4s');
+  } else { clearInterval(liveTimer); toast('LIVE OFF — stream frozen'); }
+}
+function liveTick(){
+  const [g,k,tmpl]=LIVE_POOL[liveN%LIVE_POOL.length]; liveN++;
+  prependEvent([0.001,g,k,tmpl.replace('<n>',(liveN*7)%60+1)],true);
+}
+$('#liveBtn').addEventListener('click',toggleLive);
+
+document.addEventListener('keydown',e=>{
+  if(e.metaKey||e.ctrlKey||e.altKey)return;
+  const k=e.key.toLowerCase();
+  if(k==='l'){e.preventDefault();toggleLive();}
+  else if(k==='f'){
+    e.preventDefault();
+    const order=[null,'G1','G2','G3','G4'];
+    focus=order[(order.indexOf(focus)+1)%order.length];
+    applyFocus();
+    if(focus) toast('FOCUS → '+focus+' · '+GOALS[focus].name);
+  }
+  else if(k==='escape'){focus=null;applyFocus();}
+  else if('1234'.includes(k)){setFocus('G'+k);}
+});
+document.addEventListener('click',e=>{
+  if(!e.target.closest('.bar')&&!e.target.closest('.ev')&&!e.target.closest('.card')&&focus&&!e.target.closest('#chrono')){/* keep focus outside; scrub handles inside */}
+});
+
+/* global scrub crosshair across all lanes */
+const scrub=$('#scrub'),scrubLab=$('#scrub-lab');
+$('#lanes').addEventListener('mousemove',e=>{
+  const track=document.querySelector('.lane .track');
+  const r=track.getBoundingClientRect();
+  const x=e.clientX;
+  if(x<r.left||x>r.right){scrub.style.display='none';scrubLab.style.display='none';return;}
+  const frac=(x-r.left)/r.width;
+  const hAgo=(1-frac)*24;
+  scrub.style.display='block';
+  scrub.style.left=`calc(150px + ${frac*100}% * 0 + ${(x-r.left)}px)`;
+  /* lanes container starts at 0; track starts at 150px */
+  scrub.style.left=(x-$('#lanes').getBoundingClientRect().left)+'px';
+  scrubLab.style.display='block';
+  scrubLab.style.left=(x+12)+'px';
+  scrubLab.style.top=(e.clientY-8)+'px';
+  const mins=Math.round(hAgo*60);
+  scrubLab.textContent = hAgo<0.02 ? 'NOW' : `T−${String(Math.floor(mins/60)).padStart(2,'0')}:${String(mins%60).padStart(2,'0')}`;
+});
+$('#lanes').addEventListener('mouseleave',()=>{scrub.style.display='none';scrubLab.style.display='none';});
+
+/* clock */
+setInterval(()=>{
+  const d=new Date();
+  $('#clock').textContent=d.toTimeString().slice(0,8)+' LOCAL';
+},1000);
+
+/* init */
+renderAxis(); renderLanes(); renderEvents(); renderAttention();
+toast('CHRONO BOARD ONLINE — click any timeline bar to focus a goal');
+</script>
+</body>
+</html>

@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MISSION CONTROL — ATTENTION DECK</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#05080b; --panel:#0a0f14; --panel2:#0d1319; --line:#16222c; --line2:#1f3040;
+  --cyan:#3fd6e8; --cyan-dim:#1b5c66; --amber:#f0a832; --amber-dim:#6b4c14;
+  --red:#c8564f; --grey:#5b6b78; --txt:#c8d6de; --txt-dim:#7c8d99; --txt-faint:#465661;
+  --mono:'IBM Plex Mono',ui-monospace,monospace; --sans:'IBM Plex Sans',sans-serif;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{height:100%}
+body{
+  background:var(--bg); color:var(--txt); font-family:var(--mono); font-size:13px;
+  display:flex; flex-direction:column; overflow:hidden;
+  background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px);
+  background-size:120px 120px; background-position:center;
+}
+body::after{ /* minimal scanline */
+  content:""; position:fixed; inset:0; pointer-events:none; z-index:50;
+  background:repeating-linear-gradient(0deg,rgba(255,255,255,.018) 0 1px,transparent 1px 3px);
+}
+::selection{background:var(--cyan-dim)}
+
+/* ── TELEMETRY STRIP ─────────────────────────────── */
+header{
+  flex:0 0 44px; display:flex; align-items:stretch; gap:0;
+  background:var(--panel); border-bottom:1px solid var(--line2);
+}
+.brand{display:flex;align-items:center;gap:10px;padding:0 18px;border-right:1px solid var(--line);white-space:nowrap}
+.brand .dot{width:8px;height:8px;border-radius:50%;background:var(--cyan);box-shadow:0 0 8px var(--cyan)}
+.brand b{font-weight:600;letter-spacing:.14em;font-size:12px}
+.brand span{color:var(--txt-faint);font-size:11px;letter-spacing:.1em}
+.stats{display:flex;flex:1}
+.stat{flex:1;display:flex;align-items:baseline;gap:8px;padding:0 18px;border-right:1px solid var(--line)}
+.stat .k{font-size:10px;letter-spacing:.16em;color:var(--txt-faint)}
+.stat .v{font-size:16px;font-weight:600;color:var(--cyan)}
+.stat .v.warn{color:var(--amber)}
+.stat .u{font-size:10px;color:var(--txt-dim)}
+.clock{display:flex;align-items:center;padding:0 18px;font-size:11px;color:var(--txt-dim);letter-spacing:.08em;white-space:nowrap}
+
+/* ── FRAME ───────────────────────────────────────── */
+.frame{flex:1;display:flex;min-height:0}
+
+/* ── LEFT RAIL: MISSION HIERARCHY ────────────────── */
+aside{
+  flex:0 0 296px; background:rgba(10,15,20,.92); border-right:1px solid var(--line2);
+  display:flex;flex-direction:column;overflow-y:auto;padding:14px 0 30px;
+}
+.rail-h{padding:0 16px 10px;font-size:10px;letter-spacing:.2em;color:var(--txt-faint);border-bottom:1px solid var(--line);margin-bottom:8px}
+.g{margin:2px 0}
+.row{display:flex;align-items:baseline;gap:8px;padding:4px 16px;cursor:default;border-left:2px solid transparent}
+.row:hover{background:var(--panel2);border-left-color:var(--cyan-dim)}
+.row .dot{flex:0 0 7px;width:7px;height:7px;border-radius:50%;transform:translateY(1px)}
+.s-active{background:var(--cyan);box-shadow:0 0 6px var(--cyan)}
+.s-await{background:var(--amber)}
+.s-fail{background:var(--red)}
+.s-idle{background:var(--grey)}
+.s-pulse{animation:pulse 1.6s infinite}
+@keyframes pulse{50%{opacity:.35}}
+.row .id{font-weight:600;font-size:12px;letter-spacing:.04em}
+.row .nm{color:var(--txt-dim);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.row .pg{font-size:10px;color:#7c8d99}
+.kid .id{font-weight:500}
+.kid{padding-left:34px}
+.kid2{padding-left:52px}
+.tag{font-size:9px;letter-spacing:.12em;padding:1px 5px;border:1px solid var(--line2);color:var(--txt-dim);border-radius:2px}
+.tag.exec{color:var(--cyan);border-color:var(--cyan-dim)}
+.tag.test{color:var(--cyan);border-color:var(--cyan-dim)}
+.tag.blk{color:var(--txt-faint)}
+.tag.appr{color:var(--amber);border-color:var(--amber-dim)}
+.tag.fail{color:var(--red);border-color:#4a2523}
+.g.paused .row{opacity:.38}
+.g.paused:hover .row{opacity:.6}
+.hlink{cursor:pointer}
+.hlink.hl{background:rgba(63,214,232,.10)!important;border-left-color:var(--cyan)!important}
+.rail-foot{margin-top:auto;padding:12px 16px 0;font-size:10px;color:var(--txt-faint);border-top:1px solid var(--line)}
+
+/* ── INBOX (HERO) ────────────────────────────────── */
+main{flex:1;min-width:0;display:flex;flex-direction:column}
+.inbox-head{
+  flex:0 0 auto;display:flex;align-items:center;gap:14px;padding:12px 24px;
+  border-bottom:1px solid var(--line2);background:rgba(10,15,20,.7);flex-wrap:wrap;row-gap:8px
+}
+.inbox-head h1{font-size:12px;font-weight:600;letter-spacing:.24em;color:var(--cyan)}
+.filters{display:flex;gap:6px;row-gap:6px;margin-left:auto;flex-wrap:wrap;justify-content:flex-end;min-width:0;flex:1 1 auto}
+.fbtn{
+  font-family:var(--mono);font-size:10px;letter-spacing:.12em;color:var(--txt-dim);
+  background:transparent;border:1px solid var(--line2);padding:4px 10px;cursor:pointer;border-radius:2px;
+  white-space:nowrap;flex:0 1 auto;min-width:0;text-overflow:ellipsis
+}
+.kbd-mod{ /* 'CMD' micro-label inside palette chip — no platform key glyph dependency */
+  display:inline-block;font-size:8px;letter-spacing:.14em;line-height:1;
+  color:var(--txt-faint);border:1px solid var(--line2);border-radius:2px;
+  padding:2px 3px;margin-right:5px;vertical-align:1px
+}
+#paletteBtn{display:inline-flex;align-items:center}
+.fbtn:hover{color:var(--txt);border-color:var(--cyan-dim)}
+.fbtn.on{color:var(--bg);background:var(--cyan);border-color:var(--cyan);font-weight:600}
+.scroll{flex:1;overflow-y:auto;padding:20px 24px 60px}
+.scroll::-webkit-scrollbar{width:8px}.scroll::-webkit-scrollbar-thumb{background:var(--line2)}
+
+.card{
+  background:var(--panel);border:1px solid var(--line2);border-radius:3px;
+  margin-bottom:18px;position:relative;transition:opacity .35s,transform .35s,margin .35s,max-height .35s;
+  max-height:900px;overflow:hidden;
+}
+.card::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px}
+.card.gate::before{background:var(--amber)}
+.card.budget::before{background:var(--red)}
+.card.reopen::before{background:var(--cyan)}
+.card:hover{border-color:var(--cyan-dim)}
+.chead{display:flex;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid var(--line);font-size:10px;letter-spacing:.14em}
+.kind{font-weight:600;padding:2px 7px;border-radius:2px;border:1px solid}
+.kind.gate{color:var(--amber);border-color:var(--amber-dim)}
+.kind.budget{color:var(--red);border-color:#4a2523}
+.kind.reopen{color:var(--cyan);border-color:var(--cyan-dim)}
+.ref{color:var(--txt-dim);cursor:pointer}
+.ref:hover{color:var(--cyan);text-decoration:underline}
+.age{margin-left:auto;color:var(--txt-faint)}
+.age.hot{color:var(--amber)}
+.q{font-family:var(--sans);font-size:15.5px;line-height:1.45;padding:14px 16px 6px;font-weight:500}
+.why{padding:4px 16px 12px;font-size:11.5px;color:var(--txt-dim);line-height:1.5;border-left:2px solid var(--line2);margin-left:16px;padding-left:12px}
+.why b{color:var(--amber);font-weight:500;font-size:10px;letter-spacing:.12em}
+table{width:calc(100% - 32px);margin:0 16px;border-collapse:collapse;font-size:11px}
+th{font-size:9px;letter-spacing:.16em;color:var(--txt-faint);text-align:left;padding:5px 8px;border-bottom:1px solid var(--line2);font-weight:500}
+td{padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top;line-height:1.45;color:var(--txt-dim)}
+td.opt{white-space:nowrap;color:var(--txt);font-weight:500}
+td .letter{display:inline-block;width:16px;height:16px;line-height:15px;text-align:center;border:1px solid var(--line2);border-radius:2px;margin-right:7px;font-size:10px;color:var(--txt-dim)}
+tr.rec{background:rgba(63,214,232,.06)}
+tr.rec td.opt{color:var(--cyan)}
+tr.rec td .letter{border-color:var(--cyan);color:var(--cyan)}
+tr:hover td{background:var(--panel2)}
+.recnote{padding:10px 16px 4px;font-size:11px;color:var(--txt-dim)}
+.recnote b{color:var(--cyan);letter-spacing:.1em;font-size:10px}
+.evid{padding:8px 16px;font-size:10px;color:var(--txt-faint)}
+.evid a{color:#2f93a6;text-decoration:none;border-bottom:1px dotted var(--cyan-dim);cursor:pointer}
+.evid a:hover{color:var(--cyan);border-bottom-color:var(--cyan)}
+.ops{display:flex;gap:10px;padding:12px 16px 16px}
+.opbtn{
+  flex:1;font-family:var(--mono);font-size:12px;letter-spacing:.06em;padding:9px;cursor:pointer;
+  background:transparent;color:var(--txt-dim);border:1px solid var(--line2);border-radius:2px;transition:.15s
+}
+.opbtn:hover{color:var(--txt);border-color:var(--txt-dim)}
+.opbtn.rec-btn{border-color:var(--cyan);color:var(--cyan)}
+.opbtn.rec-btn:hover{background:var(--cyan);color:var(--bg);font-weight:600;box-shadow:0 0 14px rgba(63,214,232,.35)}
+.card.resolving{opacity:0;transform:translateX(30px) scale(.98);max-height:0;margin-bottom:0;border-width:0}
+.card.hidden{display:none}
+
+.hist-h{font-size:10px;letter-spacing:.2em;color:var(--txt-faint);margin:26px 0 10px;display:flex;align-items:center;gap:10px}
+.hist-h::after{content:"";flex:1;border-top:1px solid var(--line)}
+.res{opacity:.5;transition:opacity .2s}
+.res:hover{opacity:.9}
+.res .q{font-size:13px;padding-bottom:2px}
+.res .rh{display:flex;gap:10px;padding:8px 16px;font-size:10px;letter-spacing:.12em;color:var(--txt-faint)}
+.res .ans{color:var(--cyan)}
+.res::before{background:var(--grey)!important}
+.hiddenhist .res{display:none}
+
+/* ── v2: cross-link dim / focus badge / toast / live / palette ── */
+.card.dimmed{opacity:.18;filter:saturate(.4)}
+.row .fcnt{font-size:9px;letter-spacing:.1em;background:var(--cyan);color:var(--bg);font-weight:600;padding:1px 5px;border-radius:2px;margin-left:6px}
+#liveBtn{font-family:var(--mono);font-size:10px;letter-spacing:.12em;color:var(--txt-dim);background:transparent;border:1px solid var(--line2);padding:4px 10px;cursor:pointer;border-radius:2px}
+#liveBtn.on{color:var(--cyan);border-color:var(--cyan-dim)}
+#toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%) translateY(20px);z-index:60;display:flex;align-items:center;gap:14px;background:var(--panel);border:1px solid var(--cyan-dim);border-radius:3px;padding:10px 16px;font-size:11px;letter-spacing:.1em;color:var(--txt);opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;box-shadow:0 0 24px rgba(0,0,0,.6)}
+#toast.show{opacity:1;transform:translateX(-50%) translateY(0);pointer-events:auto}
+#toast button{font-family:var(--mono);font-size:10px;letter-spacing:.14em;color:var(--cyan);background:transparent;border:1px solid var(--cyan);padding:4px 10px;cursor:pointer;border-radius:2px}
+#toast button:hover{background:var(--cyan);color:var(--bg)}
+#palette{position:fixed;inset:0;z-index:70;display:none;align-items:flex-start;justify-content:center;background:rgba(5,8,11,.72)}
+#palette.show{display:flex}
+.pal-box{margin-top:12vh;width:520px;max-width:92vw;background:var(--panel);border:1px solid var(--cyan-dim);border-radius:3px;overflow:hidden;box-shadow:0 12px 60px rgba(0,0,0,.7)}
+.pal-box input{width:100%;background:transparent;border:none;border-bottom:1px solid var(--line2);color:var(--txt);font-family:var(--mono);font-size:14px;padding:14px 16px;outline:none}
+.pal-item{display:flex;gap:10px;align-items:baseline;padding:8px 16px;cursor:pointer;font-size:11.5px;color:var(--txt-dim)}
+.pal-item .pk{color:var(--cyan);font-size:9px;letter-spacing:.14em;flex:0 0 76px}
+.pal-item.sel{background:rgba(63,214,232,.10);color:var(--txt)}
+.pal-hint{padding:8px 16px;border-top:1px solid var(--line);font-size:9px;letter-spacing:.14em;color:var(--txt-faint)}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand"><span class="dot"></span><b>MISSION CONTROL</b><span>ATTENTION DECK</span></div>
+  <div class="stats">
+    <div class="stat"><span class="k">ACTIVE GOALS</span><span class="v">2</span><span class="u">/ 4</span></div>
+    <div class="stat"><span class="k">IN-FLIGHT TASKS</span><span class="v">2</span></div>
+    <div class="stat"><span class="k">SPEND TODAY</span><span class="v warn" id="spend">$17.49</span></div>
+    <div class="stat"><span class="k">QUEUE DEPTH</span><span class="v warn" id="qdepth">3</span></div>
+  </div>
+  <div class="clock" id="clock">UTC ——:——:——</div>
+</header>
+
+<div class="frame">
+
+  <!-- MISSION HIERARCHY RAIL -->
+  <aside>
+    <div class="rail-h">MISSION HIERARCHY</div>
+
+    <div class="g">
+      <div class="row hlink" id="node-G1"><span class="dot s-active"></span><span class="id">G1</span><span class="nm" title="Voice clone ensure pipeline">Voice clone ensure pipeline</span><span class="pg">forge · 3/5</span></div>
+      <div class="row kid"><span class="dot s-idle"></span><span class="id">voice-clone-ensure</span><span class="pg">ph 04/05</span></div>
+      <div class="row kid2"><span class="dot s-active s-pulse"></span><span class="id">t-101</span><span class="nm">coder 4/7</span><span class="tag exec">EXEC</span></div>
+      <div class="row kid2"><span class="dot s-active"></span><span class="id">t-102</span><span class="nm">reviewer</span><span class="tag test">TEST</span></div>
+      <div class="row kid2"><span class="dot s-idle"></span><span class="id">t-103</span><span class="nm">s3→s4</span><span class="tag blk">BLOCKED</span></div>
+    </div>
+
+    <div class="g">
+      <div class="row hlink" id="node-G2"><span class="dot s-active"></span><span class="id">G2</span><span class="nm" title="Bug hunt wave B closure">Bug hunt wave B closure</span><span class="pg">sentry · 1/3</span></div>
+      <div class="row kid"><span class="dot s-idle"></span><span class="id">week-bughunt-B</span><span class="pg">2✓ 1imp</span></div>
+      <div class="row kid2"><span class="dot s-await"></span><span class="id">t-201</span><span class="nm">tier-2 plan</span><span class="tag appr">AWAIT</span></div>
+    </div>
+
+    <div class="g">
+      <div class="row hlink" id="node-G3"><span class="dot s-await"></span><span class="id">G3</span><span class="nm" title="Strata FS capacity report">Strata FS capacity report</span><span class="pg">0/1</span></div>
+      <div class="row kid"><span class="dot s-idle"></span><span class="nm" style="padding-left:15px">awaiting approval</span></div>
+    </div>
+
+    <div class="g paused">
+      <div class="row hlink" id="node-G4"><span class="dot s-idle"></span><span class="id">G4</span><span class="nm" title="Nightly benchmark sweep">Nightly benchmark sweep</span><span class="pg">PAUSED · 12/14</span></div>
+      <div class="row kid2"><span class="dot s-fail"></span><span class="id">t-401</span><span class="nm">step 6/9</span><span class="tag fail">FAIL·BUDGET</span></div>
+    </div>
+
+    <div class="rail-foot">
+      COST ROLLUP — G1 $4.21 · G2 $0.88 · G4 $12.40<br>
+      ROLLOUT r142 · LINK NOMINAL · 4 EMPLOYEES
+    </div>
+  </aside>
+
+  <!-- ATTENTION INBOX -->
+  <main>
+    <div class="inbox-head">
+      <h1>ATTENTION QUEUE</h1>
+      <div class="filters">
+        <button class="fbtn on" data-f="all">ALL</button>
+        <button class="fbtn" data-f="gate">GATE</button>
+        <button class="fbtn" data-f="budget">BUDGET</button>
+        <button class="fbtn" data-f="reopen">REOPEN</button>
+        <button class="fbtn" data-f="hist" id="histToggle">HISTORY</button>
+        <button class="fbtn on" id="liveBtn" title="Simulated live telemetry tick">LIVE ▮▮</button>
+        <button class="fbtn" id="paletteBtn" title="Open command palette (Ctrl/Cmd K)" aria-label="Open command palette (Ctrl/Cmd K)"><span class="kbd-mod">CMD</span>K</button>
+      </div>
+    </div>
+    <div class="scroll hiddenhist" id="scroll">
+
+      <!-- CARD A -->
+      <article class="card gate" data-kind="gate" data-goal="G1" id="cardA">
+        <div class="chead"><span class="kind gate">GATE_APPROVAL</span><span class="ref" data-node="node-G1">G1 / t-102</span><span class="age hot">AGE 00:08:12</span></div>
+        <div class="q">Ship qwen-omni hosted ensurer without the local qwen3 probe passing?</div>
+        <div class="why"><b>WHY NOW</b> — Local probe GET /v1/voices 502'd on 3/3 attempts in the last 20 min; hosted path costs ~$0.04/min extra.</div>
+        <table>
+          <tr><th>OPTION</th><th>TRADE-OFF</th></tr>
+          <tr class="rec"><td class="opt"><span class="letter">A</span>Hosted fallback now</td><td>+ unblocks leaf 05 tonight · − per-minute cost until local recovers</td></tr>
+          <tr><td class="opt"><span class="letter">B</span>Park, retry local hourly</td><td>+ zero extra cost · − voice lane dark</td></tr>
+        </table>
+        <div class="recnote"><b>RECOMMEND A</b> — probe failed 3 consecutive windows; B has no deadline.</div>
+        <div class="evid">EVIDENCE → <a>turnjournal:run_42</a> · <a>bench cell-9</a></div>
+        <div class="ops">
+          <button class="opbtn rec-btn" data-card="cardA" data-opt="A — Hosted fallback now">SELECT A · HOSTED FALLBACK</button>
+          <button class="opbtn" data-card="cardA" data-opt="B — Park, retry local hourly">SELECT B · PARK</button>
+        </div>
+      </article>
+
+      <!-- CARD B -->
+      <article class="card budget" data-kind="budget" data-goal="G4" id="cardB">
+        <div class="chead"><span class="kind budget">BUDGET</span><span class="ref" data-node="node-G4">G4 / t-401</span><span class="age">AGE 00:41:07</span></div>
+        <div class="q">Nightly sweep exceeded its $10 cap at step 6/9. Extend to $15 or stop with partial results?</div>
+        <div class="why"><b>WHY NOW</b> — 6 of 9 benches complete; ETA for remaining 3 is $4.10 at current rate.</div>
+        <table>
+          <tr><th>OPTION</th><th>TRADE-OFF</th></tr>
+          <tr><td class="opt"><span class="letter">A</span>Extend to $15</td><td>+ full sweep · − $5 headroom at risk, 3 cells marginal</td></tr>
+          <tr class="rec"><td class="opt"><span class="letter">B</span>Stop, report partial (6/9)</td><td>+ caps spend · − claim rests on 6/9 cells</td></tr>
+        </table>
+        <div class="recnote"><b>RECOMMEND B</b> — partial results already cover the claim under test.</div>
+        <div class="evid">EVIDENCE → <a>bench rollup $12.40/$10.00</a> · <a>t-401 failure log</a></div>
+        <div class="ops">
+          <button class="opbtn" data-card="cardB" data-opt="A — Extend to $15">SELECT A · EXTEND</button>
+          <button class="opbtn rec-btn" data-card="cardB" data-opt="B — Stop, report partial (6/9)">SELECT B · STOP PARTIAL</button>
+        </div>
+      </article>
+
+      <!-- CARD C -->
+      <article class="card reopen" data-kind="reopen" data-goal="G2" id="cardC">
+        <div class="chead"><span class="kind reopen">REOPEN</span><span class="ref" data-node="node-G2">G2 / t-201</span><span class="age">AGE 02:04:55</span></div>
+        <div class="q">Auditor rejected leaf "fence sweep" after completion — evidence was narration-only. Accept revision task or override?</div>
+        <div class="why"><b>WHY NOW</b> — review_vacuity gate flagged zero tool-issued proof; revision step s2r queued.</div>
+        <table>
+          <tr><th>OPTION</th><th>TRADE-OFF</th></tr>
+          <tr class="rec"><td class="opt"><span class="letter">A</span>Accept revision</td><td>+ gate integrity · − wave-B slips ~2h</td></tr>
+          <tr><td class="opt"><span class="letter">B</span>Override with your reason</td><td>+ keeps schedule · − sets override precedent</td></tr>
+        </table>
+        <div class="recnote"><b>RECOMMEND A</b> — no tool-issued proof exists to override on.</div>
+        <div class="evid">EVIDENCE → <a>review_vacuity finding</a> · <a>leaf fence-sweep transcript</a></div>
+        <div class="ops">
+          <button class="opbtn rec-btn" data-card="cardC" data-opt="A — Accept revision">SELECT A · ACCEPT REVISION</button>
+          <button class="opbtn" data-card="cardC" data-opt="B — Override">SELECT B · OVERRIDE</button>
+        </div>
+      </article>
+
+      <div class="hist-h">RESOLVED — TODAY</div>
+
+      <!-- muted resolved example -->
+      <article class="card res" data-kind="all">
+        <div class="rh"><span class="kind reopen" style="opacity:.6">GATE_APPROVAL</span><span>G1 / t-100</span><span class="ans">→ A — Confirmed phase 04</span><span class="age" style="margin-left:auto">ANSWERED 3H AGO</span></div>
+        <div class="q">Confirm phase 00-04 outputs and advance voice-clone-ensure to phase 05?</div>
+      </article>
+
+    </div>
+  </main>
+</div>
+
+<div id="toast"><span></span><button id="undoBtn">UNDO</button></div>
+<div id="palette"><div class="pal-box"><input id="palInput" placeholder="jump to goal / filter / action…" autocomplete="off"><div id="palList"></div><div class="pal-hint">↑↓ SELECT · ENTER EXECUTE · ESC CLOSE</div></div></div>
+
+<script>
+// clock
+const clk=document.getElementById('clock');
+setInterval(()=>{clk.textContent='UTC '+new Date().toISOString().slice(11,19)},1000);
+
+// filters
+let fmode='all';
+document.querySelectorAll('.fbtn').forEach(b=>{
+  b.addEventListener('click',()=>{
+    if(b.dataset.f==='hist'){b.classList.toggle('on');document.getElementById('scroll').classList.toggle('hiddenhist',!b.classList.contains('on'));return;}
+    fmode=b.dataset.f;
+    document.querySelectorAll('.fbtn[data-f]:not([data-f=hist])').forEach(x=>x.classList.toggle('on',x===b));
+    document.querySelectorAll('.card[data-kind]').forEach(c=>{
+      if(c.classList.contains('res'))return;
+      c.classList.toggle('hidden',!(fmode==='all'||c.dataset.kind===fmode));
+    });
+  });
+});
+
+// option click -> resolve: fade card, move to history, bump queue depth (v2: +snapshot/undo toast)
+let depth=3;
+const SNAPS={};
+document.querySelectorAll('#scroll .card:not(.res)').forEach(c=>{
+  SNAPS[c.id]={html:c.outerHTML,parent:c.parentNode,next:c.nextElementSibling};
+});
+function setDepth(d){depth=Math.max(0,d);const q=document.getElementById('qdepth');q.textContent=depth;q.classList.toggle('warn',depth>0);}
+function bindOps(scope){
+  (scope||document).querySelectorAll('.opbtn').forEach(b=>{
+    if(b.dataset.bound)return;b.dataset.bound='1';
+    b.addEventListener('click',()=>{
+      const card=document.getElementById(b.dataset.card);
+      card.querySelector('.ops').innerHTML='<div style="flex:1;text-align:center;font-size:10px;letter-spacing:.14em;color:var(--cyan)">ACK '+b.dataset.opt+'</div>';
+      card.classList.add('resolving');
+      setDepth(depth-1);
+      setTimeout(()=>{
+        card.classList.remove('resolving');
+        card.classList.add('res');card.dataset.kind='all';
+        card.innerHTML='<div class="rh"><span class="kind '+(card.className.includes('gate')?'gate':card.className.includes('budget')?'budget':'reopen')+'" style="opacity:.6">'+(card.querySelector('.kind')?card.querySelector('.kind').textContent:'RESOLVED')+'</span><span class="ans">→ '+b.dataset.opt+'</span><span class="age" style="margin-left:auto">ANSWERED '+new Date().toTimeString().slice(0,5)+' LOCAL</span></div><div class="q">'+card.querySelector('.q').textContent+'</div>';
+        document.querySelector('.hist-h').after(card);
+        showToast('RESOLVED '+card.id.replace('card','')+' · '+b.dataset.opt,card.id);
+      },380);
+    });
+  });
+}
+bindOps(document);
+
+// ref click -> highlight tree node (v2: reusable for restored cards)
+function bindRefs(scope){
+  (scope||document).querySelectorAll('.ref').forEach(r=>{
+    if(r.dataset.bound)return;r.dataset.bound='1';
+    r.addEventListener('click',()=>{
+      const n=document.getElementById(r.dataset.node);
+      document.querySelectorAll('.row.hl').forEach(x=>x.classList.remove('hl'));
+      n.classList.add('hl'); n.scrollIntoView({block:'center',behavior:'smooth'});
+      setTimeout(()=>n.classList.remove('hl'),2200);
+    });
+  });
+}
+bindRefs(document);
+
+/* ── v2 · UNDO (5s window on resolve toast) ─────────────── */
+let toastTimer=null,lastUndo=null;
+function showToast(msg,undoId){
+  const t=document.getElementById('toast');
+  t.querySelector('span').textContent=msg;
+  t.classList.add('show');
+  lastUndo=undoId;
+  clearTimeout(toastTimer);
+  toastTimer=setTimeout(()=>{t.classList.remove('show');lastUndo=null;},5000);
+}
+document.getElementById('undoBtn').addEventListener('click',()=>{
+  const id=lastUndo;if(!id)return;
+  const s=SNAPS[id];const cur=document.getElementById(id);
+  if(cur)cur.remove();
+  const tpl=document.createElement('template');tpl.innerHTML=s.html.trim();
+  const el=tpl.content.firstElementChild;
+  s.parent.insertBefore(el,s.next);
+  bindOps(el);bindRefs(el);
+  setDepth(depth+1);
+  clearFocus();
+  document.getElementById('toast').classList.remove('show');lastUndo=null;
+});
+
+/* ── v2 · CROSS-LINKING: rail node click -> focus its cards ── */
+const GOAL_CARDS={G1:['cardA'],G2:['cardC'],G3:[],G4:['cardB']};
+let focusedGoal=null;
+function clearFocus(){
+  focusedGoal=null;
+  document.querySelectorAll('.card.dimmed').forEach(c=>c.classList.remove('dimmed'));
+  document.querySelectorAll('.row .fcnt').forEach(b=>b.remove());
+  document.querySelectorAll('.hlink').forEach(r=>r.style.background='');
+}
+function focusGoal(g){
+  if(focusedGoal===g){clearFocus();return;}
+  clearFocus();focusedGoal=g;
+  const ids=GOAL_CARDS[g]||[];
+  document.querySelectorAll('.card[data-goal]').forEach(c=>{
+    if(!c.classList.contains('res'))c.classList.toggle('dimmed',c.dataset.goal!==g);
+  });
+  const row=document.getElementById('node-'+g);
+  if(row){const b=document.createElement('span');b.className='fcnt';b.textContent=ids.length;b.title=ids.length+' attention card(s)';row.appendChild(b);row.style.background='rgba(63,214,232,.10)';}
+  const first=document.getElementById(ids[0]);if(first)first.scrollIntoView({block:'nearest',behavior:'smooth'});
+}
+document.querySelectorAll('.hlink').forEach(r=>{
+  r.style.cursor='pointer';
+  r.addEventListener('click',()=>focusGoal(r.id.replace('node-','')));
+});
+// tree task rows -> jump to their card + flash the goal row
+const TASK_ROW={'t-101':'cardA','t-102':'cardA','t-201':'cardC','t-401':'cardB'};
+document.querySelectorAll('aside .row').forEach(r=>{
+  const idEl=r.querySelector('.id');if(!idEl||!TASK_ROW[idEl.textContent])return;
+  r.style.cursor='pointer';
+  r.addEventListener('click',()=>{
+    const c=document.getElementById(TASK_ROW[idEl.textContent]);
+    if(c){c.scrollIntoView({block:'center',behavior:'smooth'});c.style.outline='1px solid var(--cyan)';setTimeout(()=>c.style.outline='',1500);}
+  });
+});
+
+/* ── v2 · SIMULATED LIVE TICK (spend +$0.02 while t-101 executes; card A ages) ── */
+let live=true,spend=17.49,ageA=8*60+12;
+function fmtAge(s){const h=String(Math.floor(s/3600)).padStart(2,'0'),m=String(Math.floor(s%3600/60)).padStart(2,'0'),x=String(s%60).padStart(2,'0');return 'AGE '+h+':'+m+':'+x;}
+setInterval(()=>{
+  if(!live)return;
+  spend+=0.02;
+  const sp=document.getElementById('spend');if(sp)sp.textContent='$'+spend.toFixed(2);
+  const t101=document.getElementById('node-G1');
+  const exec=(t101&&t101.parentNode.querySelector('.id')&&[...t101.parentNode.querySelectorAll('.id')].some(i=>i.textContent==='t-101'));
+  if(exec){ageA+=5;const a=document.querySelector('#cardA .age');if(a)a.textContent=fmtAge(ageA);}
+},5000);
+document.getElementById('liveBtn').addEventListener('click',function(){
+  live=!live;
+  this.classList.toggle('on',live);
+  this.textContent=live?'LIVE ▮▮':'LIVE ▶';
+  this.title=live?'Live tick running — click to freeze':'Frozen — click to resume live tick';
+});
+
+/* ── v2 · COMMAND PALETTE (Ctrl/Cmd+K) ──────────────────── */
+const PAL_ITEMS=[
+  {k:'FOCUS',label:'Focus goal G1 — Voice clone ensure pipeline',run:()=>focusGoal('G1')},
+  {k:'FOCUS',label:'Focus goal G2 — Bug hunt wave B closure',run:()=>focusGoal('G2')},
+  {k:'FOCUS',label:'Focus goal G3 — Strata FS capacity report',run:()=>focusGoal('G3')},
+  {k:'FOCUS',label:'Focus goal G4 — Nightly benchmark sweep',run:()=>focusGoal('G4')},
+  {k:'ACTION',label:'Resolve recommended on all',run:()=>{document.querySelectorAll('.card:not(.res) .opbtn.rec-btn').forEach(b=>b.click());}},
+  {k:'FILTER',label:'Filter: GATE',run:()=>document.querySelector('.fbtn[data-f="gate"]').click()},
+  {k:'FILTER',label:'Filter: BUDGET',run:()=>document.querySelector('.fbtn[data-f="budget"]').click()},
+  {k:'FILTER',label:'Filter: REOPEN',run:()=>document.querySelector('.fbtn[data-f="reopen"]').click()},
+  {k:'FILTER',label:'Filter: ALL',run:()=>document.querySelector('.fbtn[data-f="all"]').click()},
+  {k:'VIEW',label:'Toggle HISTORY',run:()=>document.getElementById('histToggle').click()},
+  {k:'VIEW',label:live?'Freeze live tick':'Resume live tick',run:()=>document.getElementById('liveBtn').click()},
+];
+const pal=document.getElementById('palette');const palInput=document.getElementById('palInput');const palList=document.getElementById('palList');
+let palSel=0,palMatches=[];
+function palRender(){
+  const q=palInput.value.toLowerCase();
+  palMatches=PAL_ITEMS.filter(i=>!q||i.label.toLowerCase().includes(q)||i.k.toLowerCase().includes(q));
+  palSel=Math.min(palSel,Math.max(0,palMatches.length-1));
+  palList.innerHTML=palMatches.map((i,n)=>'<div class="pal-item'+(n===palSel?' sel':'')+'" data-n="'+n+'"><span class="pk">'+i.k+'</span><span>'+i.label+'</span></div>').join('')||'<div class="pal-item"><span class="pk">—</span><span>no match</span></div>';
+  palList.querySelectorAll('.pal-item[data-n]').forEach(el=>el.addEventListener('click',()=>palRun(+el.dataset.n)));
+}
+function palOpen(){pal.classList.add('show');palInput.value='';palSel=0;palRender();palInput.focus();}
+function palClose(){pal.classList.remove('show');}
+function palRun(n){const it=palMatches[n];if(it){palClose();it.run();}}
+palInput.addEventListener('input',()=>{palSel=0;palRender();});
+document.addEventListener('keydown',e=>{
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();pal.classList.contains('show')?palClose():palOpen();return;}
+  if(!pal.classList.contains('show'))return;
+  if(e.key==='Escape'){e.preventDefault();palClose();}
+  else if(e.key==='ArrowDown'){e.preventDefault();palSel=Math.min(palMatches.length-1,palSel+1);palRender();}
+  else if(e.key==='ArrowUp'){e.preventDefault();palSel=Math.max(0,palSel-1);palRender();}
+  else if(e.key==='Enter'){e.preventDefault();palRun(palSel);}
+});
+pal.addEventListener('click',e=>{if(e.target===pal)palClose();});
+document.getElementById('paletteBtn').addEventListener('click',palOpen);
+</script>
+</body>
+</html>

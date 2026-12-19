@@ -1,0 +1,624 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MISSION CONTROL // LCARS COMMAND DECK</title>
+<style>
+/* ============ LCARS COMMAND DECK ============
+   Shape language: asymmetric rounded-rect color blocks ("elbows"),
+   uppercase condensed labels, deep-space field. No glow text. */
+:root{
+  --space:#05070f;
+  --panel:#0b1120;
+  --ink:#060a12;           /* text on light blocks */
+  --amber:#ff9e64;
+  --teal:#7eb8da;
+  --lilac:#8c7fa0;
+  --rose:#e8836f;          /* alarms */
+  --dim:#9fb3c8;           /* body text on space */
+  --faint:#5d7186;
+  --mono:ui-monospace,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace;
+  --cond:'Arial Narrow','Helvetica Neue',Impact,sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:var(--space);color:var(--dim);font-family:var(--mono);font-size:14px}
+body{padding:14px 14px 110px;min-height:100vh}
+/* bottom scroll cue: fixed fade so footer/G4 rows read as scrollable, not clipped */
+body::after{content:'';position:fixed;left:0;right:0;bottom:0;height:46px;pointer-events:none;z-index:5;
+  background:linear-gradient(to top,var(--space) 35%,rgba(5,7,15,0))}
+/* cue is a self-contained chip pinned fully above the viewport bottom edge so it
+   can never be sliced by the fade; bob moves UP only (never dips past bottom:8px) */
+.scroll-cue{position:fixed;right:22px;bottom:8px;z-index:6;pointer-events:none;color:var(--dim);
+  font-family:var(--cond);font-size:10px;letter-spacing:.18em;text-transform:uppercase;
+  line-height:1.5;padding:3px 12px;border:1px solid #1c2a44;border-radius:12px;
+  background:rgba(11,17,32,.92);
+  animation:cue-bob 1.6s ease-in-out infinite}
+.scroll-cue.hide{opacity:0;transition:opacity .25s}
+@keyframes cue-bob{0%,100%{transform:translateY(0);opacity:.55}50%{transform:translateY(-4px);opacity:.9}}
+
+.lbl{font-family:var(--cond);text-transform:uppercase;letter-spacing:.14em;font-weight:700}
+.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+
+/* ---------- frame elbows ---------- */
+.elbow{border-radius:0 42px 42px 0}
+.elbow-r{border-radius:42px 0 0 42px}
+
+/* ---------- header ---------- */
+header{display:flex;align-items:stretch;gap:10px;margin-bottom:14px}
+.h-elbow{background:var(--amber);width:170px;min-height:56px;display:flex;align-items:flex-end;justify-content:flex-end;padding:6px 46px 8px 18px;border-radius:0 42px 42px 0}
+.h-elbow .lbl{color:var(--ink);font-size:20px}
+.h-strip{flex:1;display:flex;flex-direction:column;justify-content:space-between;padding:8px 0}
+.h-strip .row1{display:flex;gap:8px;align-items:baseline}
+.h-tag{background:var(--teal);color:var(--ink);padding:2px 14px;border-radius:14px;font-family:var(--cond);font-weight:700;letter-spacing:.12em;text-transform:uppercase;font-size:12px}
+.h-tag.lilac{background:var(--lilac)}
+.h-clock{color:var(--amber);font-size:13px;letter-spacing:.1em}
+.h-pill{background:var(--panel);border:1px solid #1c2a44;border-radius:22px;padding:6px 22px 6px 14px;font-size:12px}
+.h-pill b{color:var(--rose)}
+
+/* ---------- bay frames ---------- */
+.bay{border:2px solid #16233c;border-radius:24px;background:
+  linear-gradient(180deg,#0a101f 0%,#070c17 100%);
+  padding:0;margin-bottom:14px;overflow:hidden}
+.bay-hd{display:flex;align-items:stretch;gap:0;height:44px}
+.bay-hd .key{width:120px;border-radius:0 22px 22px 0;color:var(--ink);
+  display:flex;align-items:center;justify-content:flex-end;padding-right:16px;
+  font-family:var(--cond);font-size:20px;font-weight:700;letter-spacing:.14em}
+.bay-hd .ttl{flex:1;display:flex;align-items:center;padding:0 18px;gap:14px}
+.bay-hd .ttl .lbl{color:var(--dim);font-size:18px}
+.bay-hd .cap{align-self:center;background:var(--panel);border-radius:16px;padding:4px 16px;
+  font-size:11px;letter-spacing:.12em;color:var(--faint);white-space:nowrap}
+.bay-hd .cap b{color:var(--amber)}
+#filterTag{cursor:pointer;display:none}
+#filterTag b{color:var(--teal)}
+
+/* ---------- BAY 1 : attention cards ---------- */
+#bay1{position:relative}
+/* right-edge fade-mask so card D truncation reads as scroll affordance */
+#bay1::after{content:'';position:absolute;top:44px;right:0;bottom:0;width:72px;pointer-events:none;z-index:3;
+  background:linear-gradient(to left,#070c17 18%,rgba(7,12,23,0))}
+#bay1.scrolled-end::after{opacity:0;transition:opacity .2s}
+.row{display:flex;gap:14px;overflow-x:auto;scroll-snap-type:x mandatory;padding:6px 14px 18px}
+.row::-webkit-scrollbar{height:8px}
+.row::-webkit-scrollbar-thumb{background:#1c2a44;border-radius:4px}
+.card{scroll-snap-align:start;flex:0 0 430px;background:var(--panel);border-radius:6px 26px 26px 6px;
+  display:flex;overflow:hidden;transition:opacity .15s;border:1px solid #16233c}
+.card .spine{width:56px;flex:none;display:flex;flex-direction:column;justify-content:space-between;
+  align-items:center;padding:10px 0;color:var(--ink)}
+.card.hot .spine{background:var(--amber)}
+.card.warm .spine{background:var(--teal)}
+.card.cool .spine{background:var(--lilac)}
+.card .spine .k{font-family:var(--cond);font-size:26px;font-weight:700}
+.card .spine .t{writing-mode:vertical-rl;font-size:10px;letter-spacing:.18em;text-transform:uppercase;opacity:.75}
+.card .body{flex:1;padding:12px 14px 12px 12px;min-width:0}
+.card .kind{font-size:10px;letter-spacing:.16em;color:var(--faint);margin-bottom:6px}
+.card .kind b{color:var(--rose)}
+.card .q{font-family:var(--cond);font-weight:700;text-transform:uppercase;letter-spacing:.04em;
+  font-size:17px;line-height:1.2;color:#e8f0f8;margin-bottom:8px}
+.card .why{font-size:12px;line-height:1.45;color:var(--dim);margin-bottom:10px}
+/* ONE evidence style across all cards: full rounded outline + left rule accent.
+   Every card renders this strip (B/C show an explicit 'none attached' state),
+   so evidence can never look like a bare left-rule on some cards, chips on others. */
+.evi{display:flex;align-items:center;gap:8px;flex-wrap:wrap;border:1px solid #24365a;
+  border-left:3px solid #24365a;border-radius:4px 14px 14px 4px;padding:4px 10px;margin-bottom:10px;
+  font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--faint)}
+.evi .evt{background:#111a30;border:1px solid #24365a;border-radius:10px;padding:1px 8px;color:#cfdce9}
+.evi .none{color:var(--faint);font-style:italic;text-transform:none;letter-spacing:.04em}
+.opts{display:flex;flex-direction:column;gap:6px;margin-bottom:8px}
+.opt{display:flex;align-items:stretch;gap:0;background:none;border:none;cursor:pointer;text-align:left;padding:0}
+.opt .tab{width:34px;flex:none;border-radius:12px 0 0 12px;display:flex;align-items:center;justify-content:center;
+  font-family:var(--cond);font-weight:700;font-size:16px;color:var(--ink)}
+.opt.a .tab{background:var(--teal)}
+.opt.b .tab{background:var(--lilac)}
+.opt .txt{flex:1;background:#111a30;border-radius:0 12px 12px 0;padding:6px 10px;font-size:12px;color:#cfdce9;line-height:1.35}
+.opt .txt b{display:block;font-family:var(--cond);letter-spacing:.08em;text-transform:uppercase;color:#e8f0f8;font-size:13px}
+.opt:hover .txt{background:#182545}
+.opt .txt::after{content:'> SELECT';float:right;color:var(--faint);font-size:9px;letter-spacing:.14em;align-self:center}
+.meta{display:flex;gap:10px;flex-wrap:wrap;font-size:10px;letter-spacing:.1em;color:var(--faint);text-transform:uppercase}
+.meta .rec{background:var(--amber);color:var(--ink);border-radius:10px;padding:2px 10px;font-weight:700}
+.meta .age{color:var(--rose)}
+/* resolved flip */
+.card.resolved .spine{background:#2b3a55;color:var(--faint)}
+.card.resolved .body{display:flex;align-items:center;gap:12px;min-height:150px}
+.resblock{flex:1;background:repeating-linear-gradient(135deg,#101a30,#101a30 14px,#0e1728 14px,#0e1728 28px);
+  border-radius:4px 18px 18px 4px;padding:12px 14px}
+.resblock .big{font-family:var(--cond);font-weight:700;letter-spacing:.18em;font-size:22px;color:var(--teal)}
+.resblock .sel{margin-top:6px;font-size:12px;color:#cfdce9}
+.resblock .sel b{color:var(--amber)}
+
+/* ---------- BAY 2 : mission board ---------- */
+.goals{padding:4px 14px 16px;display:flex;flex-direction:column;gap:10px}
+.goal{cursor:pointer;border-radius:4px 20px 20px 4px;background:var(--panel);border:1px solid #16233c;
+  transition:border-color .15s}
+.goal:hover{border-color:#2a3f66}
+.goal.active-filter{border-color:var(--teal);box-shadow:inset 0 0 0 1px var(--teal)}
+.goal .bar{display:flex;align-items:stretch}
+.goal .gkey{width:88px;flex:none;border-radius:4px 0 0 0;color:var(--ink);display:flex;align-items:center;
+  justify-content:center;font-family:var(--cond);font-weight:700;font-size:18px;letter-spacing:.1em}
+.g1 .gkey{background:var(--teal)} .g2 .gkey{background:var(--lilac)}
+.g3 .gkey{background:var(--amber)} .g4 .gkey{background:var(--rose)}
+.goal .gmain{flex:1;padding:8px 14px;min-width:0}
+.goal .gname{font-family:var(--cond);font-weight:700;text-transform:uppercase;letter-spacing:.06em;
+  font-size:16px;color:#e8f0f8}
+.goal .gsub{font-size:10px;letter-spacing:.14em;color:var(--faint);text-transform:uppercase;margin-top:2px}
+.goal .gright{flex:none;display:flex;flex-direction:column;justify-content:center;align-items:flex-end;gap:4px;padding:8px 16px}
+.goal .rounds{font-family:var(--mono);font-size:22px;color:var(--amber);letter-spacing:.02em}
+.goal .rounds small{font-size:12px;color:var(--faint)}
+.pill{font-family:var(--cond);font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;
+  padding:2px 12px;border-radius:10px;white-space:nowrap}
+.pill.ok{background:var(--teal);color:var(--ink)}
+.pill.warn{background:var(--amber);color:var(--ink)}
+.pill.bad{background:var(--rose);color:var(--ink)}
+.pill.hold{background:#22314f;color:var(--dim)}
+.chips{display:flex;gap:8px;flex-wrap:wrap;padding:0 14px 12px 102px}
+.chip{display:flex;align-items:center;gap:8px;background:#0f1830;border-radius:14px;padding:4px 12px 4px 6px;font-size:11px}
+.chip .cstate{border-radius:9px;padding:1px 9px;font-family:var(--cond);font-weight:700;letter-spacing:.1em;
+  font-size:10px;text-transform:uppercase}
+.chip .cstate.exec{background:var(--teal);color:var(--ink)}
+.chip .cstate.test{background:var(--lilac);color:var(--ink)}
+.chip .cstate.pend{background:#22314f;color:var(--dim)}
+.chip .cstate.appro{background:var(--amber);color:var(--ink)}
+.chip .cstate.fail{background:var(--rose);color:var(--ink)}
+.chip .cstate.done{background:#33507a;color:#cfe2f5}
+.chip .cid{color:#cfdce9}
+.chip .cnote{color:var(--faint);font-size:10px;letter-spacing:.06em}
+/* progress segment strips */
+.segs{display:inline-flex;gap:2px}
+.segs i{width:14px;height:8px;border-radius:2px 6px 6px 2px;background:#1c2a44}
+.segs i.on{background:var(--teal)}
+.segs i.mid{background:var(--amber)}
+.segs i.err{background:var(--rose)}
+/* phase / budget bars */
+.planbar{display:flex;align-items:center;gap:8px;padding:0 14px 8px 102px;font-size:11px}
+.planbar .pname{color:#cfdce9;letter-spacing:.06em}
+.planbar .pdesc{color:var(--faint);font-size:10px;letter-spacing:.12em;text-transform:uppercase}
+.budgetline{margin-left:auto;color:var(--rose);letter-spacing:.08em}
+
+/* ---------- BAY 3 : telemetry ---------- */
+.telem{display:flex;gap:10px;padding:4px 14px 16px;flex-wrap:wrap}
+.tcell{flex:1;min-width:150px;background:var(--panel);border-radius:18px 18px 4px 18px;padding:10px 14px;
+  border-top:6px solid var(--lilac)}
+.tcell.a{border-top-color:var(--amber)} .tcell.t{border-top-color:var(--teal)} .tcell.r{border-top-color:var(--rose)}
+.tcell .cap{font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--faint)}
+.tcell .big{font-family:var(--mono);font-size:30px;color:#e8f0f8;letter-spacing:.02em;line-height:1.2}
+.tcell .big small{font-size:14px;color:var(--faint)}
+.tcell .sub{font-size:10px;color:var(--faint);letter-spacing:.08em;margin-top:2px}
+.tcell.r .big{color:var(--rose)}
+.tcell.a .big{color:var(--amber)}
+
+footer{display:flex;align-items:center;gap:10px;margin-top:2px}
+.f-elbow{height:26px;flex:1;background:var(--lilac);border-radius:34px 0 0 34px;
+  display:flex;align-items:center;justify-content:flex-end;padding:0 18px;color:var(--ink);
+  font-family:var(--cond);font-size:11px;font-weight:700;letter-spacing:.2em}
+.f-block{width:110px;height:26px;background:var(--amber);border-radius:13px}
+
+/* hidden by filter */
+.card.hidden{display:none}
+
+/* ── v2: cross-link flash / undo toast / live / palette ── */
+.goal.flash{border-color:var(--amber);box-shadow:inset 0 0 0 1px var(--amber),0 0 18px rgba(255,158,100,.25)}
+.card.dimmed{opacity:.16;filter:saturate(.35)}
+.gcnt{font-family:var(--cond);font-weight:700;font-size:11px;letter-spacing:.12em;background:var(--amber);color:var(--ink);border-radius:10px;padding:1px 9px;margin-left:10px}
+#livePill{cursor:pointer;user-select:none}
+#livePill b{color:var(--teal)}
+#livePill.paused b{color:var(--faint)}
+#toast{position:fixed;left:50%;bottom:64px;transform:translateX(-50%) translateY(16px);z-index:60;display:flex;align-items:center;gap:16px;
+  background:var(--panel);border:1px solid var(--teal);border-radius:4px 18px 18px 4px;padding:10px 20px;color:#e8f0f8;
+  font-family:var(--cond);font-size:13px;letter-spacing:.14em;text-transform:uppercase;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s}
+#toast.show{opacity:1;transform:translateX(-50%) translateY(0);pointer-events:auto}
+#toast button{background:var(--teal);color:var(--ink);border:none;border-radius:12px;padding:4px 16px;cursor:pointer;
+  font-family:var(--cond);font-weight:700;letter-spacing:.14em;font-size:12px}
+#toast button:hover{background:var(--amber)}
+#palette{position:fixed;inset:0;z-index:70;display:none;align-items:flex-start;justify-content:center;background:rgba(5,7,15,.78)}
+#palette.show{display:flex}
+.pal-box{margin-top:12vh;width:560px;max-width:92vw;background:var(--panel);border:2px solid var(--teal);border-radius:4px 24px 24px 4px;overflow:hidden}
+.pal-box input{width:100%;background:#0f1830;border:none;color:#e8f0f8;font-family:var(--mono);font-size:15px;padding:14px 18px;outline:none;letter-spacing:.06em}
+.pal-item{display:flex;gap:14px;align-items:baseline;padding:8px 18px;cursor:pointer;font-size:12px;color:var(--dim)}
+.pal-item .pk{font-family:var(--cond);font-weight:700;letter-spacing:.14em;color:var(--teal);flex:0 0 84px;font-size:11px;text-transform:uppercase}
+.pal-item.sel{background:#182545;color:#e8f0f8}
+.pal-hint{padding:8px 18px;border-top:1px solid #1c2a44;font-family:var(--cond);font-size:10px;letter-spacing:.18em;color:var(--faint);text-transform:uppercase}
+@media (max-width:900px){.card{flex-basis:86vw}.chips,.planbar{padding-left:14px}}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="h-elbow"><span class="lbl">MC-01</span></div>
+  <div class="h-strip">
+    <div class="row1">
+      <span class="lbl" style="font-size:24px;letter-spacing:.18em;color:#e8f0f8">Mission Control — LCARS Command Deck</span>
+      <span class="h-tag">Forge</span><span class="h-tag lilac">Sentry</span>
+    </div>
+    <div class="row1">
+      <span class="h-clock num" id="clock">----.--.-- // --:--:-- UTC</span>
+      <span class="h-pill lbl">Attention queue: <b id="qDepth">3</b> awaiting commander input</span>
+      <span class="h-pill lbl" id="livePill" title="Simulated live telemetry tick">LIVE: <b>RUNNING</b> | CMD-K PALETTE</span>
+    </div>
+  </div>
+</header>
+
+<!-- ============ BAY 1 = ATTENTION ============ -->
+<section class="bay" id="bay1">
+  <div class="bay-hd">
+    <div class="key" style="background:var(--amber)">Bay 1</div>
+    <div class="ttl"><span class="lbl">Attention</span>
+      <span class="cap" id="filterTag">Acting on <b id="filterName"></b> - click to clear</span>
+    </div>
+    <div class="cap" style="margin-right:16px">Decision cards | scroll right | resolve to flip</div>
+  </div>
+  <div class="row" id="cards"></div>
+</section>
+
+<!-- ============ BAY 2 = MISSION BOARD ============ -->
+<section class="bay" id="bay2">
+  <div class="bay-hd">
+    <div class="key" style="background:var(--teal)">Bay 2</div>
+    <div class="ttl"><span class="lbl">Mission Board</span></div>
+    <div class="cap" style="margin-right:16px">Click a goal bar to filter Bay 1</div>
+  </div>
+  <div class="goals" id="goals"></div>
+</section>
+
+<!-- ============ BAY 3 = TELEMETRY ============ -->
+<section class="bay" id="bay3">
+  <div class="bay-hd">
+    <div class="key" style="background:var(--lilac)">Bay 3</div>
+    <div class="ttl"><span class="lbl">Telemetry</span></div>
+    <div class="cap" style="margin-right:16px">Live readouts</div>
+  </div>
+  <div class="telem" id="telem"></div>
+</section>
+
+<footer>
+  <div class="f-block"></div>
+  <div class="f-elbow">LCARS COMMAND DECK · MOCKUP · SHARED FAKE DATA</div>
+</footer>
+
+<div class="scroll-cue lbl" aria-hidden="true">&gt;&gt; more readouts below</div>
+
+<div id="toast"><span></span><button id="undoBtn">UNDO</button></div>
+<div id="palette"><div class="pal-box"><input id="palInput" placeholder="jump / filter / action…" autocomplete="off"><div id="palList"></div><div class="pal-hint">↑↓ select · enter execute · esc close</div></div></div>
+
+<script>
+/* ================= SHARED FAKE DATA ================= */
+const GOALS = [
+  { id:'G1', cls:'g1', name:'Voice clone ensure pipeline', sub:'forge · plan voice-clone-ensure',
+    status:['ok','Active'], rounds:[3,5],
+    plan:{name:'voice-clone-ensure', segs:[1,1,1,1,1,2], segLabels:['00','01','02','03','04','05'],
+          desc:'phases 00-04 complete · 05 in progress'},
+    tasks:[
+      {id:'t-101', st:['exec','Executing'], note:'coder · step 4/7 · dep s3→s4', segs:[1,1,1,1,2,0,0]},
+      {id:'t-102', st:['test','Testing'],  note:'reviewer'},
+      {id:'t-103', st:['pend','Pending'],  note:'blocked-on t-101'},
+    ], cost:4.21 },
+  { id:'G2', cls:'g2', name:'Bug hunt wave B closure', sub:'sentry · plan week-bughunt-B',
+    status:['ok','Active'], rounds:[1,3],
+    plan:{name:'week-bughunt-B', segs:[1,1,2], desc:'2 COMPLETE · 1 IMPLEMENTED'},
+    tasks:[ {id:'t-201', st:['appro','Awaiting approval'], note:'leaf s2'} ], cost:0.88 },
+  { id:'G3', cls:'g3', name:'Strata FS capacity report', sub:'forge · report lane',
+    status:['warn','Awaiting approval'], rounds:null, plan:null, tasks:[], cost:null },
+  { id:'G4', cls:'g4', name:'Nightly benchmark sweep', sub:'sentry · budget breach',
+    status:['bad','Paused'], rounds:[12,14], plan:null,
+    tasks:[ {id:'t-401', st:['fail','Failed'], note:'step 6 · $12.40 / $10.00 cap', segs:[1,1,1,1,1,3,0]} ],
+    cost:12.40, over:true },
+];
+const CARDS = [
+  { key:'A', goal:'G1', cls:'hot',  kind:'gate_approval · G1 / t-102', age:'8m', rec:'A',
+    q:'Ship qwen-omni hosted ensurer without local qwen3 probe passing?',
+    why:'Local probe returning 502 on 3/3 attempts, last 20 min. Hosted leg holds the lane — cost delta +$0.04/min.',
+    opts:[['A','Hosted now','unblocks lane / +$0.04 per min burning'],
+          ['B','Park + re-probe hourly','no spend / lane dark until probe clears']],
+    ev:['run_42','bench cell-9'] },
+  { key:'B', goal:'G4', cls:'warm', kind:'budget · G4', age:'41m', rec:'B',
+    q:'Sweep over $10 cap at 6/9 — extend to $15 or stop partial?',
+    why:'6/9 cells done, ETA +$4.10 to finish. t-401 already failed step 6 on budget.',
+    opts:[['A','Extend cap to $15','full sweep / +$4.10 over charter'],
+          ['B','Stop at partial','hold $12.40 / 3 cells dark']],
+    ev:[] },
+  { key:'C', goal:'G2', cls:'cool', kind:'reopen · G2', age:'2h', rec:'A',
+    q:'Auditor rejected fence-sweep leaf: narration-only evidence. Accept revision s2r or override?',
+    why:'Evidence grade below gate bar; override weakens the bughunt audit chain for wave B.',
+    opts:[['A','Accept revision s2r','one redo cycle / clean evidence trail'],
+          ['B','Override auditor','ship now / precedent for narration-only']],
+    ev:[] },
+  { key:'D', goal:'G3', cls:'cool', kind:'throttle · G3', age:'6h', rec:'A', resolved:'A',
+    resolvedText:'Ingest window widened to 02:00-05:00 MST. No fleet contention overnight.',
+    q:'Raise nightly ingest throttle to 4 workers during 02:00-05:00 window?',
+    why:'Report freshness lagging 40 min at 2 workers.',
+    opts:[['A','Widen window','fresher / quieter hours only'],
+          ['B','Keep 2 workers','no change / lag persists']],
+    ev:[] },
+];
+
+/* ================= RENDER: BAY 1 ================= */
+function segs(arr){ return '<span class="segs">'+arr.map(v=>
+  '<i class="'+(v===1?'on':v===2?'mid':v===3?'err':'')+'"></i>').join('')+'</span>'; }
+function ageText(secs){ /* whole-token rewrite: 'AGE 8m 55s' / 'AGE 2h 3m' */
+  const h=Math.floor(secs/3600), m=Math.floor(secs%3600/60), s=secs%60;
+  return h?('AGE '+h+'h '+m+'m'):('AGE '+m+'m '+String(s).padStart(2,'0')+'s'); }
+function meta(c){ return '<div class="meta"><span class="rec">Rec '+c.rec+'</span>'+
+  '<span class="age" data-secs="'+ageSecs(c.age)+'">'+ageText(ageSecs(c.age))+'</span></div>'; }
+function eviHTML(c){ /* unified evidence strip: same bordered style on EVERY card */
+  return '<div class="evi">Evidence:'+
+    (c.ev.length?c.ev.map(e=>'<span class="evt">'+e+'</span>').join('')
+               :'<span class="none">none attached</span>')+'</div>'; }
+function ageSecs(a){ /* parse '8m' / '2h' / '41m' static age -> seconds */
+  const h=/(\d+)h/.exec(a), m=/(\d+)m/.exec(a);
+  return (h?+h[1]*3600:0)+(m?+m[1]*60:0); }
+
+function cardHTML(c){
+  return '<div class="spine"><span class="k">'+c.key+'</span><span class="t">'+c.goal+'</span></div>'+
+  '<div class="body"><div class="kind">'+c.kind+'</div>'+
+  '<div class="q">'+c.q+'</div>'+
+  '<div class="why">'+c.why+'</div>'+
+  '<div class="opts">'+c.opts.map(o=>
+    '<button class="opt '+o[0].toLowerCase()+'" data-key="'+c.key+'" data-opt="'+o[0]+'">'+
+    '<span class="tab">'+o[0]+'</span><span class="txt"><b>'+o[1]+'</b>'+o[2]+'</span></button>').join('')+
+  '</div>'+eviHTML(c)+meta(c)+'</div>';
+}
+function resolvedHTML(c, pick, label, tradeoff){
+  return '<div class="spine"><span class="k">'+c.key+'</span><span class="t">'+c.goal+'</span></div>'+
+  '<div class="body"><div class="resblock">'+
+  '<div class="big lbl">Resolved — Option '+pick+'</div>'+
+  '<div class="sel"><b>'+label+'</b> — '+tradeoff+'</div>'+
+  '<div class="meta" style="margin-top:8px"><span>Logged '+nowUTC()+'</span><span>Card flipped · Bay 1</span></div>'+
+  '</div></div>';
+}
+
+const cardsEl = document.getElementById('cards');
+CARDS.forEach(c=>{
+  const el=document.createElement('div');
+  el.className='card '+c.cls; el.dataset.key=c.key; el.dataset.goal=c.goal;
+  if(c.resolved){ el.classList.add('resolved');
+    const o=c.opts[c.resolved==='A'?0:1];
+    el.innerHTML=resolvedHTML(c,o[0],o[1],o[2]);
+    el.querySelector('.resblock').style.opacity=.8;
+  } else el.innerHTML=cardHTML(c);
+  cardsEl.appendChild(el);
+});
+cardsEl.addEventListener('click',e=>{
+  const btn=e.target.closest('.opt'); if(!btn) return;
+  const c=CARDS.find(x=>x.key===btn.dataset.key);
+  const el=cardsEl.querySelector('[data-key="'+c.key+'"]:not(.resolved)');
+  const o=c.opts[btn.dataset.opt==='A'?0:1];
+  el.dataset.prev=el.innerHTML;              /* v2: undo snapshot */
+  el.classList.remove('hot','warm','cool');
+  el.classList.add('resolved');
+  el.querySelector('.spine').style.background='#2b3a55';
+  el.querySelector('.spine').style.color='var(--faint)';
+  el.innerHTML='<div class="spine"><span class="k">'+c.key+'</span><span class="t">'+c.goal+'</span></div>'+
+    '<div class="body"><div class="resblock">'+
+    '<div class="big lbl">Resolved — Option '+o[0]+'</div>'+
+    '<div class="sel"><b>'+o[1]+'</b> — '+o[2]+'</div>'+
+    '<div class="meta" style="margin-top:8px"><span>Logged '+nowUTC()+' UTC</span><span>Card flipped · Bay 1</span></div>'+
+    '</div></div>';
+  updateQueue();
+  showToast('CARD '+c.key+' RESOLVED — '+o[0],c.key);      /* v2 */
+});
+
+/* ================= RENDER: BAY 2 ================= */
+const goalsEl=document.getElementById('goals');
+GOALS.forEach(g=>{
+  const el=document.createElement('div');
+  el.className='goal '+g.cls; el.dataset.goal=g.id;
+  let inner='<div class="bar"><div class="gkey">'+g.id+'</div><div class="gmain">'+
+    '<div class="gname">'+g.name+'</div><div class="gsub">'+g.sub+'</div></div>'+
+    '<div class="gright"><span class="pill '+g.status[0]+'">'+g.status[1]+'</span>'+
+    (g.rounds?'<span class="rounds num">'+g.rounds[0]+'<small>/'+g.rounds[1]+' rds</small></span>':'')+'</div></div>';
+  if(g.plan) inner+='<div class="planbar"><span class="pname">'+g.plan.name+'</span>'+
+    segs(g.plan.segs)+'<span class="pdesc">'+g.plan.desc+'</span></div>';
+  if(g.tasks.length) inner+='<div class="chips">'+g.tasks.map(t=>
+    '<span class="chip"><span class="cstate '+t.st[0]+'">'+t.st[1]+'</span><span class="cid num">'+t.id+'</span>'+
+    (t.segs?segs(t.segs):'')+'<span class="cnote">'+t.note+'</span></span>').join('')+'</div>';
+  if(g.over) inner+='<div class="planbar"><span class="pdesc">Budget</span>'+segs([3,3,3,3,3,3,3])+'<span class="budgetline">$12.40 / $10.00 · OVER CAP</span></div>';
+  if(!g.tasks.length&&!g.plan) inner+='<div class="chips"><span class="chip"><span class="cstate pend">No active tasks</span><span class="cnote">report lane idle pending approval</span></span></div>';
+  el.innerHTML=inner;
+  goalsEl.appendChild(el);
+});
+
+/* goal-bar click → filter BAY 1 (toggle) — v2: +count badge, reusable via applyFilter */
+let filter=null;
+function applyFilter(id){
+  filter = (filter===id)?null:id;
+  document.querySelectorAll('.goal').forEach(x=>{
+    const on=x.dataset.goal===filter;
+    x.classList.toggle('active-filter',on);
+    x.querySelectorAll('.gcnt').forEach(b=>b.remove());
+    if(on){
+      const n=document.querySelectorAll('.card[data-goal="'+filter+'"]').length;
+      const b=document.createElement('span');b.className='gcnt';b.textContent=n+' CARD'+(n===1?'':'S');
+      x.querySelector('.gmain .gsub').appendChild(b);
+    }
+  });
+  document.querySelectorAll('.card').forEach(x=>x.classList.toggle('hidden',!!filter&&x.dataset.goal!==filter));
+  const tag=document.getElementById('filterTag');
+  tag.style.display=filter?'inline-block':'none';
+  if(filter) document.getElementById('filterName').textContent=filter;
+  if(filter){ const m=cardsEl.querySelector('.card:not(.hidden)'); if(m) m.scrollIntoView({behavior:'smooth',inline:'start',block:'nearest'}); }
+}
+goalsEl.addEventListener('click',e=>{
+  if(e.target.closest('.chip'))return; /* v2: chips are for focus, not filter */
+  const g=e.target.closest('.goal'); if(!g) return;
+  applyFilter(g.dataset.goal);
+});
+
+/* ================= RENDER: BAY 3 ================= */
+const tot=GOALS.reduce((s,g)=>s+(g.cost||0),0);
+const rOn=GOALS.reduce((s,g)=>s+(g.rounds?g.rounds[0]:0),0);
+const rCap=GOALS.reduce((s,g)=>s+(g.rounds?g.rounds[1]:0),0);
+const T=[
+  ['a','Total Spend','$'+tot.toFixed(2),'G1 4.21 · G2 0.88 · G4 12.40'],
+  ['r','Cap Breaches','1','G4 over $10.00 charter'],
+  ['t','Rounds Burned',rOn+'<small>/'+rCap+'</small>','across G1 · G2 · G4'],
+  ['','Queue Depth','<span id="qD2">3</span>','open decision cards'],
+  ['t','Missions','4','2 active · 1 approval · 1 paused'],
+  ['a','Oldest Ask','2h','card C · reopen G2'],
+];
+document.getElementById('telem').innerHTML=T.map(t=>
+  '<div class="tcell '+t[0]+'"><div class="cap lbl">'+t[1]+'</div>'+
+  '<div class="big num">'+t[2]+'</div><div class="sub">'+t[3]+'</div></div>').join('');
+function updateQueue(){
+  const open=document.querySelectorAll('.card:not(.resolved)').length;
+  document.getElementById('qDepth').textContent=open;
+  document.getElementById('qD2').textContent=open;
+}
+
+/* ================= CLOCK ================= */
+function nowUTC(){ const d=new Date();
+  return d.toISOString().slice(0,10).replace(/-/g,'.')+' // '+d.toISOString().slice(11,19); }
+function tickClock(){ document.getElementById('clock').textContent='STARDATE '+nowUTC()+' UTC'; }
+/* fill immediately — never leave the placeholder dashes after load */
+let clockStarted=false;
+function startClock(){ if(clockStarted) return; clockStarted=true;
+  tickClock(); setInterval(tickClock,1000); }
+document.addEventListener('DOMContentLoaded',()=>{
+  startClock();
+  /* hide bottom fade cue once the page is scrolled to the very end */
+  const cue=document.querySelector('.scroll-cue');
+  const checkCue=()=>{ if(!cue) return;
+    const atEnd=window.innerHeight+window.scrollY>=document.documentElement.scrollHeight-8;
+    cue.classList.toggle('hide',atEnd); };
+  window.addEventListener('scroll',checkCue,{passive:true});
+  window.addEventListener('resize',checkCue);
+  checkCue();
+});
+/* script sits at end of body: DOM is already parsed, so tick now as well (guarded, no duplicate interval) */
+startClock();
+
+/* ================= BAY 1 scroll-fade / bottom cue ================= */
+cardsEl.addEventListener('scroll',()=>{
+  const atEnd=cardsEl.scrollLeft>=cardsEl.scrollWidth-cardsEl.clientWidth-4;
+  document.getElementById('bay1').classList.toggle('scrolled-end',atEnd);
+},{passive:true});
+
+/* ═════════ v2 · UNDO (5s window after resolve) ═════════ */
+let toastTimer=null,lastUndo=null;
+function showToast(msg,key){
+  const t=document.getElementById('toast');
+  t.querySelector('span').textContent=msg;
+  t.classList.add('show');lastUndo=key;
+  clearTimeout(toastTimer);
+  toastTimer=setTimeout(()=>{t.classList.remove('show');lastUndo=null;},5000);
+}
+document.getElementById('undoBtn').addEventListener('click',()=>{
+  if(!lastUndo)return;
+  const el=cardsEl.querySelector('[data-key="'+lastUndo+'"]');
+  if(el&&el.dataset.prev){
+    el.innerHTML=el.dataset.prev;
+    el.classList.remove('resolved');
+    const c=CARDS.find(x=>x.key===lastUndo);
+    el.classList.add(c.cls);
+    el.querySelector('.spine').style.background='';
+    el.querySelector('.spine').style.color='';
+    delete el.dataset.prev;
+    updateQueue();
+  }
+  document.getElementById('toast').classList.remove('show');lastUndo=null;
+});
+
+/* ═════════ v2 · CROSS-LINKING ═════════ */
+/* card spine (goal tag) click → flash the matching bay-2 goal bar */
+cardsEl.addEventListener('click',e=>{
+  const sp=e.target.closest('.spine'); if(!sp) return;
+  const g=sp.textContent.replace(/^[A-D]/,'').trim();
+  flashGoal(g);
+});
+function flashGoal(g){
+  const bar=goalsEl.querySelector('.goal[data-goal="'+g+'"]');
+  if(!bar)return;
+  bar.classList.add('flash');
+  bar.scrollIntoView({behavior:'smooth',block:'center'});
+  setTimeout(()=>bar.classList.remove('flash'),1800);
+}
+/* goal-bar chip click → dim other bay-1 cards + count badge (distinct from bar=filter) */
+goalsEl.addEventListener('click',e=>{
+  const chip=e.target.closest('.chip'); if(!chip) return;
+  const g=chip.closest('.goal').dataset.goal;
+  focusGoalCards(g);
+});
+let focusGoal=null;
+function clearFocus(){
+  focusGoal=null;
+  document.querySelectorAll('.card.dimmed').forEach(c=>c.classList.remove('dimmed'));
+  document.querySelectorAll('.goal .fcnt').forEach(b=>b.remove());
+}
+function focusGoalCards(g){
+  if(focusGoal===g){clearFocus();return;}
+  clearFocus();focusGoal=g;
+  document.querySelectorAll('.card').forEach(x=>x.classList.toggle('dimmed',x.dataset.goal!==g));
+  const bar=goalsEl.querySelector('.goal[data-goal="'+g+'"]');
+  if(bar){
+    const n=document.querySelectorAll('.card[data-goal="'+g+'"]').length;
+    const b=document.createElement('span');b.className='gcnt fcnt';b.textContent=n+' FOCUS';
+    bar.querySelector('.gmain .gsub').appendChild(b);
+  }
+  const first=cardsEl.querySelector('.card[data-goal="'+g+'"]');
+  if(first)first.scrollIntoView({behavior:'smooth',inline:'start',block:'nearest'});
+}
+
+/* ═════════ v2 · SIMULATED LIVE TICK ═════════ */
+let live=true;
+setInterval(()=>{
+  if(!live)return;
+  /* spend +$0.02 while t-101 executing; every card ages */
+  const spendCell=[...document.querySelectorAll('.tcell')].find(t=>t.querySelector('.cap').textContent==='Total Spend');
+  if(spendCell){
+    const cur=parseFloat(spendCell.querySelector('.big').textContent.replace('$',''))||tot;
+    spendCell.querySelector('.big').textContent='$'+(cur+0.02).toFixed(2);
+  }
+  /* rewrite the WHOLE age token (never append to existing text) */
+  cardsEl.querySelectorAll('.meta .age').forEach(a=>{
+    const secs=(parseInt(a.dataset.secs,10)||0)+5;
+    a.dataset.secs=secs;
+    a.textContent=ageText(secs);
+  });
+},5000);
+document.getElementById('livePill').addEventListener('click',function(){
+  live=!live;
+  this.classList.toggle('paused',!live);
+  this.querySelector('b').textContent=live?'RUNNING':'PAUSED';
+  this.title=live?'Live tick running — click to freeze':'Frozen — click to resume';
+});
+
+/* ═════════ v2 · COMMAND PALETTE (Ctrl/Cmd+K) ═════════ */
+const PAL_ITEMS=[
+  {k:'Jump G1',label:'Filter Bay 1 to G1 · Voice clone ensure',run:()=>applyFilter('G1')},
+  {k:'Jump G2',label:'Filter Bay 1 to G2 · Bug hunt wave B',run:()=>applyFilter('G2')},
+  {k:'Jump G3',label:'Filter Bay 1 to G3 · Strata FS report',run:()=>applyFilter('G3')},
+  {k:'Jump G4',label:'Filter Bay 1 to G4 · Nightly sweep',run:()=>applyFilter('G4')},
+  {k:'Action',label:'Resolve recommended on all',run:()=>{
+    CARDS.forEach(c=>{ if(c.resolved)return;
+      const b=cardsEl.querySelector('[data-key="'+c.key+'"] .opt.'+c.rec.toLowerCase());
+      if(b)b.click(); }); }},
+  {k:'Filter',label:'Clear goal filter',run:()=>{if(filter)applyFilter(filter);}},
+  {k:'Focus',label:'Focus cards on G1 (dim others)',run:()=>focusGoalCards('G1')},
+  {k:'Focus',label:'Focus cards on G2 (dim others)',run:()=>focusGoalCards('G2')},
+  {k:'Focus',label:'Focus cards on G4 (dim others)',run:()=>focusGoalCards('G4')},
+  {k:'View',label:live?'Freeze live tick':'Resume live tick',run:()=>document.getElementById('livePill').click()},
+];
+const pal=document.getElementById('palette'),palInput=document.getElementById('palInput'),palList=document.getElementById('palList');
+let palSel=0,palMatches=[];
+function palRender(){
+  const q=palInput.value.toLowerCase();
+  palMatches=PAL_ITEMS.filter(i=>!q||(i.label+' '+i.k).toLowerCase().includes(q));
+  palSel=Math.min(palSel,Math.max(0,palMatches.length-1));
+  palList.innerHTML=palMatches.map((i,n)=>'<div class="pal-item'+(n===palSel?' sel':'')+'" data-n="'+n+'"><span class="pk">'+i.k+'</span><span>'+i.label+'</span></div>').join('')
+    ||'<div class="pal-item"><span class="pk">—</span><span>no match</span></div>';
+  palList.querySelectorAll('.pal-item[data-n]').forEach(el=>el.addEventListener('click',()=>palRun(+el.dataset.n)));
+}
+function palOpen(){pal.classList.add('show');palInput.value='';palSel=0;palRender();palInput.focus();}
+function palClose(){pal.classList.remove('show');}
+function palRun(n){const it=palMatches[n];if(it){palClose();it.run();}}
+palInput.addEventListener('input',()=>{palSel=0;palRender();});
+document.addEventListener('keydown',e=>{
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();pal.classList.contains('show')?palClose():palOpen();return;}
+  if(!pal.classList.contains('show'))return;
+  if(e.key==='Escape'){e.preventDefault();palClose();}
+  else if(e.key==='ArrowDown'){e.preventDefault();palSel=Math.min(palMatches.length-1,palSel+1);palRender();}
+  else if(e.key==='ArrowUp'){e.preventDefault();palSel=Math.max(0,palSel-1);palRender();}
+  else if(e.key==='Enter'){e.preventDefault();palRun(palSel);}
+});
+pal.addEventListener('click',e=>{if(e.target===pal)palClose();});
+</script>
+</body>
+</html>
