@@ -237,12 +237,12 @@ Output: APPROVED or specific gaps.
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
 | T-G1 | TESTS_VALIDATED | 0 | orchestrator-verified RED (-32601 on both methods, 4 pinned names, manifest registered todo); gate committed; helpers tagged overwatch_apis_pending — leaf 01 lift mechanics pre-briefed |
-| T-G2 | PENDING | 0 | |
-| 01 | PENDING | 0 | |
-| 02 | PENDING | 0 | |
-| 03 | PENDING | 0 | |
-| 04 | PENDING | 0 | |
-| 05 | PENDING | 0 | |
+| T-G2 | TESTS_VALIDATED | 0 | committed (4 Dart gate files, compile-RED verified, format clean; gui-flows tier) |
+| 01 | IN_PROGRESS | 0 | child deleg_959698ca (project_missions.go; near verify) |
+| 02 | PENDING | 0 | after 01 REVIEWED (internal/rpc serialize); attention_gate stays tagged |
+| 03 | COMPLETE | 0 | committed; enum+router (A2 site)+TabContent+4 shell files; 11/11 T-G2 gates GREEN; format+hooks clean |
+| 04 | IN_PROGRESS | 0 | child deleg_c3c45054 (board_view.dart only; BoardView frozen name) |
+| 05 | IN_PROGRESS | 0 | child deleg_644fd767 (mission_panes.dart only; MissionPanes frozen name) |
 | 06 | PENDING | 0 | |
 | 07 | PENDING | 0 | |
 
