@@ -1,4 +1,4 @@
-//go:build e2e && mission_cost_rollup_pending
+//go:build e2e
 
 // T3/T4 half of the mission-control-foundation T-G1 gate: the C2 rollup
 // pins (metrics.CostRollup, Store.CostByGoal, Store.CostByTask) owned by
