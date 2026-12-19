@@ -63,6 +63,12 @@ re-planning.
   seeds send_message confirm=false — production agent-loop path
   (executor.go imports pkg/security); two-engine drift class noted
   on the issue for any future seed bump.
+- Leaf 14 spike VERDICT: ADOPT-EXISTING (534180bc6, results at
+  plans/20261218-review-hardening/14-checkpoint-spike-results.md).
+  Seeds filed: #257 (OpenRuns multi-round keying), #258 (boot
+  force-fail before reclaim), #259 (same-second claim-reset + flag
+  default decision). Drift class: #260 (two rule engines — parity
+  test vs unification options on the issue).
 - 'Remaining issues' scope = these three trees + their filed issues. The
   repo's ~80 older open issues are pre-existing backlog, out of scope;
   final report lists disposition without touching them.
