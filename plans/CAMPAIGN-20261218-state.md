@@ -98,6 +98,13 @@ re-planning.
   daemon.go/rpc registration regions now carry ovw code — expect
   and resolve conflicts at rh integration (merge rh, do not
   rebase over the running leaves).
+- Progress 06:40: rh leaf 11 committed (6f666f753) after deadcode
+  catch #3 (IsUnrated + ParseUnratedPolicy unreachable because
+  their caller hunk sat in components.go, staged out by the split;
+  fix = split components.go too — 1 of 11 hunks were leaf 11's;
+  selection.go seam routed through IsUnrated). Skill updated.
+  rh census: leaf 04 owns 5 components.go hunks (boot/status/degraded),
+  leaf 09 owns 1 (createSecurityOrchestrator); wave still running.
 - 'Remaining issues' scope = these three trees + their filed issues. The
   repo's ~80 older open issues are pre-existing backlog, out of scope;
   final report lists disposition without touching them.
