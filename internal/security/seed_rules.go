@@ -66,8 +66,15 @@ func seedToolRules() []SeedToolRule {
 		{ToolName: "shell", Action: ActionShellExecute, RiskLevel: RiskMedium, Description: "Execute a shell command", RequiresConfirmation: false, Immutable: false},
 		{ToolName: "network", Action: "network_request", RiskLevel: RiskLow, Description: "Make an outbound HTTP/HTTPS request", RequiresConfirmation: false, Immutable: false},
 
-		// Messaging and packages
-		{ToolName: "send_message", Action: "send_message", RiskLevel: RiskMedium, Description: "Send a message to a user or external service", RequiresConfirmation: false, Immutable: false},
+		// Messaging and packages. send_message is Medium+confirm (finding
+		// E, leaf 07): outbound messaging is an external side effect, so
+		// it gates like file_delete's Medium-shape precedent rather than
+		// going High (High would double-prompt against the
+		// install_package precedent). Existing databases get the flag
+		// bumped by the targeted UPDATE in Engine.initialize —
+		// seedDefaults is INSERT OR IGNORE and cannot change a row that
+		// is already present.
+		{ToolName: "send_message", Action: "send_message", RiskLevel: RiskMedium, Description: "Send a message to a user or external service", RequiresConfirmation: true, Immutable: false},
 		{ToolName: "install_package", Action: "install_package", RiskLevel: RiskHigh, Description: "Install a software package on the system", RequiresConfirmation: true, Immutable: false},
 
 		// System level

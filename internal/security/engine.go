@@ -141,6 +141,38 @@ func (e *Engine) initialize() error {
 		return fmt.Errorf("failed to seed defaults: %w", err)
 	}
 
+	// Leaf 07 (20261218-review-hardening, finding E): the seeded
+	// send_message rule now carries requires_confirmation=1 (Medium +
+	// confirm, matching the file_delete shape). seedDefaults above is
+	// INSERT OR IGNORE, so an existing database keeps its pre-leaf row
+	// untouched — fresh installs alone would get the flag. This targeted
+	// UPDATE closes that gap, following the precedent of the #224
+	// decision_log timestamp backfill below (an open-time, idempotent,
+	// best-effort data fix in initialize()).
+	//
+	// Scope guard: the WHERE claims ONLY rows still shaped exactly like
+	// the old seed (medium risk, confirm=0, immutable=0, the seed
+	// description verbatim). An operator who edited the row — raised or
+	// lowered risk, changed the text, or (via an older binary) left the
+	// flag set — does not match and keeps their override; the row stays
+	// mutable (immutable=0) so operators can still turn confirmation back
+	// off. Idempotent: once bumped, requires_confirmation=1 never matches
+	// again.
+	const sendConfirmSeedBump = `UPDATE tool_rules
+		SET requires_confirmation = 1,
+		    updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+		WHERE tool_name = 'send_message'
+		  AND action = 'send_message'
+		  AND risk_level = ?
+		  AND requires_confirmation = 0
+		  AND immutable = 0
+		  AND description = 'Send a message to a user or external service'`
+	if res, err := e.db.DB.ExecContext(context.Background(), sendConfirmSeedBump, int(RiskMedium)); err != nil {
+		e.logger.Warn("security engine: send_message seed confirmation bump failed", "error", err)
+	} else if n, err := res.RowsAffected(); err == nil && n > 0 {
+		e.logger.Info("security engine: send_message seed rule upgraded to requires_confirmation", "rows", n)
+	}
+
 	// #224 (the #198 follow-up, DDL-side variant): the decision_log
 	// timestamp DDL DEFAULT emits strftime %f (always 3 fraction
 	// digits) while legacy Go writers/cutoffs rendered whole-second
