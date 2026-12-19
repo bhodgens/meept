@@ -2088,7 +2088,7 @@
     {
       "name": "mission-cost",
       "dir": "e2e/suites/mission-cost",
-      "status": "todo"
+      "status": "implemented"
     },
     {
       "name": "mission-reopen",
@@ -2103,7 +2103,7 @@
     {
       "name": "mission-goals",
       "dir": "e2e/suites/mission-goals",
-      "status": "todo"
+      "status": "implemented"
     }
   ],
   "scenarios": [
