@@ -219,6 +219,27 @@ block_financial = true
 - Suggests similar tools if available
 - Logs missing tool requests
 
+### Retry Ownership (agent loop, mission-control-foundation leaf 08)
+- Exactly ONE retry layer owns every tool call. When the loop's registry
+  resolves to a retry-owning executor (the production `*tools.Registry`,
+  directly or through `FilteredToolRegistry`) and the tool name has an
+  explicit entry in the registry retry policy table
+  (`tools.HasRetryPolicy`), non-streaming dispatch routes through
+  `Registry.ExecuteWithRetry`: total attempts == policy max, and the
+  executor backoff loop never runs for the call.
+- The executor loop remains the sole owner for: streaming tools with a
+  bus (progress-callback dispatch), placeholder/test registries, and tool
+  names absent from the policy table (legacy posture, byte-identical).
+- Side-effect tools listed in the policy table with `Retryable: false`
+  (`task_create`, `task_update`, `delete_file`) execute exactly once on
+  the lane. `shell`/`file_write` are streaming builtins, so with a bus
+  they keep the loop's own retry config (`tool_shell`: 2 attempts) —
+  unchanged, single-owner. Gate blocks and schema rejections
+  (`gate_blocked`/`invalid_args` ErrCodes) are deterministic refusals and
+  are never retried by `ExecuteWithRetry`.
+- Declared `TimeoutMs` budgets still bound the WHOLE retry sequence
+  (contract B1): the lane derives its deadline around `ExecuteWithRetry`.
+
 ### Permission Denied
 - Security engine blocks execution
 - Audit log records denial
