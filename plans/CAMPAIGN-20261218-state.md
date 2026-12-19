@@ -296,6 +296,15 @@ re-planning.
   go green as-committed without rig amendment — same class as
   matte gate (gate authors should add fixture producers when
   behavior needs fixtures). 4/8 theme leaves.
+- Leaf 06 committed 10:10 (1d8ecf585, 23/23; 2901s wall — over
+  budget but converged after write-now steer): ApplyTheme C7
+  canonical chain under paletteMu (orchestrator -race GREEN
+  2.136s), app.go single-ApplyTheme startup (ABSORBS leaf 02 T3),
+  viz Names validation (ABSORBS T4 — micro-commit cancelled),
+  styles re-derivation + session/selfimprove sites, live_swap
+  gate lifted. 5/8 theme leaves. Leaf 03 dispatched
+  (deleg_8461f797, /theme command; solo runner). Then: 07 -> 05
+  -> merge -> closeout.
 
 ## Environment / hazards
 
