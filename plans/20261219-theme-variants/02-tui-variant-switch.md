@@ -37,9 +37,11 @@ palette consumer follows the config value, closing R5 for the TUI.
   Add the two bridge calls beside them (import path: models is already
   imported by app.go's package graph; components/palette bridge is package
   `palette`).
-- Both bridges are restart-applied by design; SetVariant is called ONCE at
-  startup before the program runs, so the sync.Once may become a plain mutex
-  or a pre-Once variant set — keep the never-panic fallback behavior intact.
+- SetVariant is called at startup today, and again per live swap by leaf 06
+  (contract C7, tui.ApplyTheme). The sync.Once that guards token PARSING can
+  stay; the active-variant selection must become a mutex-guarded variable
+  (or atomic.Value) so a later SetVariant re-points lookups without racing
+  the program goroutine. Keep the never-panic fallback behavior intact.
 
 ## Verified Anchors
 
@@ -113,5 +115,5 @@ Output: APPROVED or specific gaps with file + line references.
 
 ## Notes
 
-- Do NOT add hot-reload: startup-only call, same contract as today's
-  SetPalette (master.md Open Question Q1 keeps this out of scope).
+- Do NOT rebuild styles or force repaints here — that is leaf 06's job
+  (C7). This leaf only makes the bridges re-pointable and correct.

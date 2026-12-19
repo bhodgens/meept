@@ -10,7 +10,8 @@
 - **Parent:** ../master.md
 - **Scope:** Update theming docs for 8 variants + /theme + matte; add a
   guard test that fails if any consumer hard-codes the variant list again.
-- **Dependencies:** 01, 02, 03, 04 (documents shipped behavior)
+- **Dependencies:** 01-04, 06-08 (documents shipped behavior)
+- **Dispatch note:** starts ONLY after leaves 03, 07, 08 all commit.
 - **Estimated Context:** 25K
 - **Budget:** wall 15m | tool calls 40 | thinking low
   (MECHANICAL LEAF: minimal deliberation; facts are settled by 01-04.)
@@ -26,8 +27,11 @@ A guard test prevents regression of the data-driven registry.
 
 ## Context
 
-- `docs/configuration/theming.md` — current doc lists 3 variants; update
-  variant table, add /theme section, backgroundTint role, matte note.
+- `docs/configuration/theming.md` — current doc lists 3 variants + restart
+  wording; update to: 9-variant table (mark sociopath light), 19 roles +
+  backgroundTint, TUI `/theme` live-swap section, GUI dropdown + matte
+  sections, user file `~/.meept/theme.json5` section (shape, JSON-with-
+  comments rule, collision/override semantics), add-a-theme recipe.
 - `docs/agents/configuration.md` — mentions ui_theme (verify with grep
   before editing; only touch if a stale claim exists).
 - `internal/tui/config.go:50` — UITheme comment says
@@ -66,7 +70,7 @@ A guard test prevents regression of the data-driven registry.
 
 | Task ID | Objective | Files | Verify command | RED reason | PASS state | Given/When/Then |
 |---------|-----------|-------|----------------|------------|------------|------------------|
-| T1 | Update theming doc | Modify: docs/configuration/theming.md | read + link check | n/a | pass | Given doc; Then 8 variants, 19 roles, TUI /theme + GUI dropdown + matte + add-a-variant recipe |
+| T1 | Update theming doc | Modify: docs/configuration/theming.md | read + link check | n/a | pass | Given doc; Then 9 variants incl. sociopath light, 19 roles, live /theme + GUI dropdown + matte + user file + add-a-theme recipe |
 | T2 | Stale 3-variant comments | Modify: internal/tui/config.go:50, ui/flutter_ui/lib/core/constants.dart:46, lib/services/storage_service.dart:160, lib/theme/palette_provider.dart:8 | `go build ./... && flutter analyze` | n/a | pass | Given comments; Then registry-generic wording |
 | T3 | Guard test | Create: internal/tui/theme_registry_guard_test.go | `go test ./internal/tui/ -run TestNoHardcodedVariantLists` | n/a (new) | pass | Given a file with literal 'midnight' outside exemptions; Then test fails (prove with scratch temp file, then remove) |
 | T4 | Docs gate regen if needed | Modify: docs/reference/generated/** (only if changed) | `make docs-check` | n/a | pass | Given theme API change; Then generated mirrors current surface |
