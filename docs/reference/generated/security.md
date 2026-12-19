@@ -1724,7 +1724,7 @@ SeedData contains all pre\-populated security rules.
 
 	func SeedRules() SeedData
 
-SeedRules returns all pre\-populated security rules \(146 rules total\).
+SeedRules returns all pre\-populated security rules \(123 rules total: 16 tool \+ 62 command \+ 32 path \+ 13 financial — verified via CountRules\(\)\).
 
 <a name="SeedFinancialPattern"></a>
 ## type SeedFinancialPattern
