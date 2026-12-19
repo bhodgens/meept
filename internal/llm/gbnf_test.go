@@ -396,7 +396,7 @@ func TestAttachGrammar_Modes(t *testing.T) {
 	t.Run("json_schema", func(t *testing.T) {
 		schema := JSONSchemaForTools(nil)
 		p := map[string]any{}
-		AttachGrammar(p, ToolConstraintJSONSchea, schema)
+		AttachGrammar(p, ToolConstraintJSONSchema, schema)
 		rf, ok := p["response_format"].(map[string]any)
 		if !ok {
 			t.Fatalf("response_format missing: %v", p)
