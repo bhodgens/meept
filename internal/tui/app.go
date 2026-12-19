@@ -161,6 +161,8 @@ type App struct {
 	memoryReviewPending int // status-bar pending-claims count (0 hides it)
 	pendingChangesModal *modals.PendingChangesModal
 	projectPrompt       *modals.ProjectPromptModal
+	// themePicker is the /theme variant picker (leaf 03, C3).
+	themePicker         *modals.ThemePickerModal
 	pendingChangesCount int // status bar indicator (0 hides it)
 	acpLive             int // live non-closed acp sessions; 0 hides the token
 	// ACP human-permission relay (acp-human-permission-relay leaf 04,
@@ -418,6 +420,9 @@ func NewApp(socketPath string, cwd string) *App {
 	app.memoryReview = models.NewMemoryReviewModal(rpc)
 	app.pendingChangesModal = modals.NewPendingChangesModal(&changesRPCAPI{rpc: rpc})
 	app.projectPrompt = modals.NewProjectPromptModal("", "")
+	// /theme picker (leaf 03): list is re-snapshotted from the registry on
+	// every Show, so a later leaf-07 user file needs no re-init here.
+	app.themePicker = modals.NewThemePickerModal(registryThemeNames(), clientConfig.Rendering.UITheme)
 
 	// Initialize slash autocomplete
 	app.slashAutocomplete = NewSlashAutocomplete(styles)
@@ -429,6 +434,13 @@ func NewApp(socketPath string, cwd string) *App {
 		}),
 		WithProjectIDGetter(func() string {
 			return app.currentProjectID
+		}),
+		// /theme state lives on the App's in-memory client config, so a
+		// second /theme in one session highlights the latest pick (leaf 03).
+		WithThemeState(func() string {
+			return app.clientConfig.Rendering.UITheme
+		}, func(name string) {
+			app.clientConfig.Rendering.UITheme = name
 		}),
 	}
 	// Wire /skill command via RPC-backed lister (nil-guard for defense in depth).
@@ -1626,6 +1638,29 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.projectPrompt.Show(msg.SessionID, msg.DefaultPath)
 		return a, nil
 
+	case modals.ThemePickedMsg:
+		// Picker Enter = the same direct-set path as "/theme <name>" (C3):
+		// run it synchronously on the Update goroutine, which is where
+		// ApplyTheme is allowed to mutate the palette (C7 concurrency note).
+		a.activeModal = ModalNone
+		if a.commandHandler != nil {
+			res := a.commandHandler.executeSync(&SlashCommand{Name: "theme", Args: []string{msg.Name}})
+			if res != nil {
+				if res.Output != "" {
+					a.chat.AddSystemMessage(res.Output)
+				}
+				if res.Repaint {
+					return a, RepaintCmd()
+				}
+			}
+		}
+		return a, nil
+
+	case modals.ThemePickerDismissedMsg:
+		// Esc: close, config untouched (C3).
+		a.activeModal = ModalNone
+		return a, nil
+
 	case modals.ProjectConfirmedMsg:
 		// The modal hid itself before emitting this; mirror that on the
 		// App side so the overlay closes either way.
@@ -2469,6 +2504,19 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					cmds = append(cmds, cmd)
 				}
 			}
+			// /theme bare form: open the picker over a fresh registry
+			// snapshot with the current variant highlighted (leaf 03, C3).
+			if msg.Result.OpenThemePicker && a.themePicker != nil {
+				a.themePicker.Show(registryThemeNames(), a.clientConfig.Rendering.UITheme)
+				a.activeModal = ModalThemePicker
+			}
+			// /theme live swap landed (C7): repaint via the canonical
+			// RepaintCmd — no restart needed.
+			if msg.Result.Repaint {
+				if cmd := RepaintCmd(); cmd != nil {
+					cmds = append(cmds, cmd)
+				}
+			}
 			// Display the output in the chat transcript (not status bar)
 			if msg.Result.Output != "" {
 				a.chat.AddSystemMessage(msg.Result.Output)
@@ -3173,6 +3221,17 @@ func (a *App) handleModalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		a.activeModal = ModalNone
 		return a, nil
+
+	case ModalThemePicker:
+		if a.themePicker != nil {
+			_, cmd := a.themePicker.Update(msg)
+			if !a.themePicker.IsVisible() {
+				a.activeModal = ModalNone
+			}
+			return a, cmd
+		}
+		a.activeModal = ModalNone
+		return a, nil
 	}
 
 	return a, nil
@@ -3474,6 +3533,12 @@ func (a *App) renderModalOverlay() string {
 			return ""
 		}
 		return a.projectPrompt.View().Content
+
+	case ModalThemePicker:
+		if a.themePicker == nil {
+			return ""
+		}
+		return a.themePicker.View().Content
 	}
 	return ""
 }

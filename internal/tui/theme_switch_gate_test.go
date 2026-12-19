@@ -1,5 +1,3 @@
-//go:build gate_pending
-
 package tui
 
 // 20261219-theme-variants TEST-GATE T4 (leaf 00TG, matrix F5; master C3).

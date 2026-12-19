@@ -3942,6 +3942,7 @@ func builtinCommands() []string {
 		"task",
 		"skill",
 		"project",
+		"theme",
 	}
 }
 
