@@ -246,14 +246,21 @@ Phase 0, validated by the control agent (orchestrator, in-session).
 
 | # | Feature (from plan) | Source (leaf/spec section) | Unit tests | E2E tests | Status |
 |---|---------------------|----------------------------|-----------|-----------|--------|
-| F1 | TUI persists view on every switch | 01 T1 | TestTUI-PersistOnSwitch, TestTUI-AllViewsPersist, TestTUI-PersistFileShape | n/a (headless unit covers) | PENDING |
-| F2 | TUI restores saved view at startup, gated by ui.restore.tui | 01 T2 | TestTUI-RestoreAgentsView, TestTUI-RestoreDisabled, TestTUI-RestoreUnknownFallsBack | n/a | PENDING |
-| F3 | Flutter restores saved route at startup, gated by ui.restore.flutter | 02 T1, T2 | route_restore_test: loadRestoredRoute cases | n/a | PENDING |
-| F4 | Flutter persists route on navigation (tabs + tool panels) | 02 T3 | route_restore_test: listener fires, PATCH payload shape, deep-link precedence | n/a | PENDING |
+| F1 | TUI persists view on every switch | 01 T1 | TestTUIPersistOnSwitch, TestViewNameRoundTrip, TestPersistUILastView(+NewFile) | n/a (headless unit covers) | VALIDATED |
+| F2 | TUI restores saved view at startup, gated by ui.restore.tui | 01 T2 | TestTUIRestoreAgentsView, TestTUIRestoreDisabled, TestTUIRestoreUnknownFallsBack | n/a | VALIDATED |
+| F3 | Flutter restores saved route at startup, gated by ui.restore.flutter | 02 T1, T2 | route_restore_test: loadRestoredRoute group, buildRouter/gRestoredRoute group | n/a | VALIDATED |
+| F4 | Flutter persists route on navigation (tabs + tool panels) | 02 T3 | route_restore_test: attachRoutePersistence group, PATCH shape, deep-link precedence | n/a | VALIDATED |
 
 Statuses: PENDING | DELTA (mismatch, resolution in progress) | VALIDATED
 
-Delta log: (empty at authoring)
+Delta log:
+- 2026-12-19, F1/F2, direction: plan->tests, Go identifiers cannot carry
+  hyphens: matrix names are TestTUIPersistOnSwitch, TestTUIRestoreAgentsView,
+  TestTUIRestoreDisabled, TestTUIRestoreUnknownFallsBack; `-run 'TestTUI'`.
+- 2026-12-19, F3/F4, direction: plan->tests, C3 grew sanctioned optional
+  injection (loadRestoredRoute({SdkApiClient?}), attachRoutePersistence({GoRouter?, SdkApiClient?}))
+  and router seam buildRouter({String? initialLocation}) + module-level
+  gRestoredRoute (call-compatible with pinned no-arg forms).
 
 ## Frozen Documents
 
