@@ -288,7 +288,10 @@ CREATE TABLE IF NOT EXISTS llm_calls (
     llm_tier_depth  INTEGER NOT NULL DEFAULT -1,
     duration        REAL NOT NULL DEFAULT 0,
     trace_id        TEXT NOT NULL DEFAULT '',
-    span_id         TEXT NOT NULL DEFAULT ''
+    span_id         TEXT NOT NULL DEFAULT '',
+    cost_usd        REAL NOT NULL DEFAULT 0,
+    task_id         TEXT NOT NULL DEFAULT '',
+    goal_id         TEXT NOT NULL DEFAULT ''
 );
 
 -- Error records for retry tracking
@@ -596,6 +599,39 @@ ALTER TABLE llm_calls ADD COLUMN llm_tier_depth INTEGER NOT NULL DEFAULT -1;`,
 			SQL:     "ALTER TABLE dispatch_log ADD COLUMN turn_id TEXT NOT NULL DEFAULT ''",
 			Guard:   columnMissingGuard("dispatch_log", "turn_id"),
 		},
+		{
+			// Mission-control-foundation leaf 01 (C1): per-call cost and
+			// task/goal attribution columns on llm_calls. llm_calls is a
+			// plain table (no UNIQUE constraint involved), so SQLite
+			// ALTER TABLE ADD COLUMN works without a rebuild. Existing
+			// rows get the NOT NULL DEFAULTs (0 / '' = uncosted,
+			// unattributed). Fresh databases get the columns inline in
+			// the CREATE script, making the guard a no-op there.
+			Version: 12,
+			Name:    "llm_calls cost_usd/task_id/goal_id",
+			SQL: `ALTER TABLE llm_calls ADD COLUMN cost_usd REAL NOT NULL DEFAULT 0;
+ALTER TABLE llm_calls ADD COLUMN task_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE llm_calls ADD COLUMN goal_id TEXT NOT NULL DEFAULT '';`,
+			Guard: migrate.ColumnsMissingGuard("llm_calls", "cost_usd", "task_id", "goal_id"),
+		},
+		{
+			// The goal/task rollup indexes must be created AFTER the
+			// columns exist (same ordering rule as
+			// idx_llm_calls_session_ts, version 4). Guarded on the
+			// indexes themselves so they are (re)created on fresh and
+			// legacy databases alike.
+			Version: 13,
+			Name:    "idx_llm_calls_goal/task indexes",
+			SQL: `CREATE INDEX IF NOT EXISTS idx_llm_calls_goal ON llm_calls(goal_id, timestamp);
+CREATE INDEX IF NOT EXISTS idx_llm_calls_task ON llm_calls(task_id, timestamp);`,
+			Guard: func(db *sql.DB) (bool, error) {
+				hasGoal, err := indexMissingGuard("idx_llm_calls_goal")(db)
+				if err != nil || !hasGoal {
+					return hasGoal, err
+				}
+				return indexMissingGuard("idx_llm_calls_task")(db)
+			},
+		},
 	})
 	if err != nil {
 		panic(fmt.Sprintf("metrics store migration registry invalid: %v", err))
@@ -900,6 +936,17 @@ type LLMCallRecord struct {
 	DurationMs   float64 // wall-clock duration (duplicate of LatencyMs kept for schema parity)
 	TraceID      string  // 32-char lowercase hex; "" when no WithTraceID scope
 	SpanID       string  // 16-char lowercase hex; fresh per call
+	// CostUSD is the per-call cost in USD (mission-control-foundation
+	// C1). 0 = not costed (legacy rows / providers without pricing);
+	// writers populate it in leaf 02.
+	CostUSD float64 `json:"cost_usd"`
+	// TaskID attributes the call to a mission-control task; "" = no
+	// task attribution (legacy rows / unattributed calls).
+	TaskID string `json:"task_id"`
+	// GoalID attributes the call to a mission-control goal; "" = no
+	// goal attribution. A goal-only row (GoalID set, TaskID empty) is
+	// valid and rolls up separately from its goal's task rows.
+	GoalID string `json:"goal_id"`
 }
 
 // RecordLLMCall appends one LLM call to llm_calls and updates the
@@ -936,8 +983,9 @@ func (s *Store) RecordLLMCall(record LLMCallRecord) {
 			 tokens_received, tokens_cached, reasoning_tokens, cache_creation_tokens,
 			 error, error_message, latency_ms, ttft_ms,
 			 llm_tier, llm_tier_degraded, llm_tier_depth,
-			 duration, trace_id, span_id)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			 duration, trace_id, span_id,
+			 cost_usd, task_id, goal_id)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		ts.UTC().Format(time.RFC3339), record.Provider, record.ModelID, record.AgentID,
 		record.SessionID, record.TokensSent, record.TokensRecv, record.TokensCached,
 		record.ReasoningTokens, record.CacheCreationTokens, isErr,
@@ -945,6 +993,7 @@ func (s *Store) RecordLLMCall(record LLMCallRecord) {
 		record.LLMTier, record.LLMTierDegraded, record.LLMTierDepth,
 		record.DurationMs,
 		record.TraceID, record.SpanID,
+		record.CostUSD, record.TaskID, record.GoalID,
 	)
 	if err != nil {
 		llmCallInsertFailures.Add(1)
@@ -1137,13 +1186,16 @@ func (s *Store) DetectCacheBreak(sessionID string) (bool, error) {
 	return rows[0].TokensCached < rows[1].TokensSent/2, nil
 }
 
-// RecordError inserts an error record for retry tracking.
-func (s *Store) RecordError(_ context.Context, record ErrorRecord) error {
+// RecordError inserts an error record for retry tracking. ctx is honored:
+// a cancelled context fails the INSERT (production callers fire from the
+// llm retry-scheduling path, which carries the turn ctx).
+func (s *Store) RecordError(ctx context.Context, record ErrorRecord) error {
 	ts := record.Timestamp
 	if ts == "" {
 		ts = time.Now().UTC().Format(time.RFC3339)
 	}
-	_, err := s.db.Exec(
+	_, err := s.db.ExecContext(
+		ctx,
 		`INSERT INTO error_records
 			(timestamp, provider, model_id, error_type, error_message,
 			 limit_type, retry_attempts, final_outcome)

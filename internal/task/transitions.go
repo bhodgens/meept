@@ -16,6 +16,12 @@ var ErrInvalidTransition = errors.New("invalid task state transition")
 // enum BEFORE consulting taskTransitions.
 var ErrInvalidTaskState = errors.New("invalid task state")
 
+// ErrNotReopenable is returned by Task.Reopen when the task is not in
+// StateCompleted: reopen is a completed-only edge (C4, mission-control
+// foundation leaf 06), and every other source state must fail with this
+// typed error without mutating the task.
+var ErrNotReopenable = errors.New("task not reopenable")
+
 // knownTaskStates is the human-readable enum listing used in error text, in
 // declaration order.
 const knownTaskStates = "pending, planning, awaiting_approval, executing, testing, completed, failed, rejected, cancelled"
@@ -30,7 +36,8 @@ func AllowedTransitionsText() string {
 		"planning -> awaiting_approval/executing/testing/cancelled/failed; " +
 		"awaiting_approval -> executing/testing/cancelled/failed/rejected; " +
 		"executing -> testing/completed/failed/rejected/cancelled; " +
-		"testing -> completed/failed/rejected/cancelled/executing"
+		"testing -> completed/failed/rejected/cancelled/executing; " +
+		"completed -> executing (evaluator reopen only)"
 }
 
 // validateTaskStateString is the single state-string gate for every write
@@ -55,6 +62,9 @@ var taskTransitions = map[TaskState][]TaskState{
 	StateExecuting: {StateTesting, StateCompleted, StateFailed, StateRejected, StateCancelled},
 	// testing -> completed, failed, rejected, cancelled, executing
 	StateTesting: {StateCompleted, StateFailed, StateRejected, StateCancelled, StateExecuting},
+	// completed -> executing (evaluator reopen only, C4 mission-control
+	// foundation leaf 06); every other out-edge from completed stays illegal.
+	StateCompleted: {StateExecuting},
 }
 
 // taskAllows reports whether from -> to is a member of the taskTransitions map.

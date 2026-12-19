@@ -1644,6 +1644,25 @@ func New(cfg *Config) (daemon *Daemon, err error) {
 	// a daemon without [intake] answers the disabled envelope.
 	registerIntakeStatusRPC(components, rpcServer, logger)
 
+	// goal.graph RPC (mission-control-foundation leaf 05, contract C3
+	// join): registered over the live plan/task/metrics handles + a
+	// closure onto the employee goal store (rpc cannot import employee —
+	// cycle rule). Nil handles degrade sections to empty, never boot.
+	registerGoalGraphRPC(components, rpcServer, planStoreInst, metricsStore, logger)
+
+	// goal.pause / goal.resume / goal.cancel RPC (mission-control-
+	// foundation leaf 04, contract C3 control half): the fenced control
+	// handlers over the employee goal store. registerIntakeStatusRPC
+	// pattern — nil-safe; an unwired goal store still answers with a
+	// clean "not configured" RPC error, never method-not-found.
+	registerGoalControlRPC(components, rpcServer, logger)
+
+	// goal.reopen RPC (mission-control-foundation leaf 07, contract C4
+	// task half): reopen a completed task under a goal -> executing,
+	// spawn one revision step carrying the reviewer reason, audited via
+	// the leaf-06 task-level transition row. Same nil-safe posture.
+	registerGoalReopenRPC(components, rpcServer, logger)
+
 	// agents.roster RPC (tui-gui-consistency-fixes 01-backend/01+02):
 	// register the unified agent/bot/employee roster over live daemon
 	// sources. The closure-based seam keeps the domain types out of

@@ -1586,6 +1586,15 @@ type AgentLoop struct {
 	currentTaskID    string
 	currentSessionID string
 
+	// compressSavedPublished is the cumulative context-firewall
+	// CompressionTokensSaved value at the last compress.saved publish
+	// (mission-control-foundation C5, leaf 11): each turn publishes only the
+	// DELTA since this marker, so the counter's lifetime-cumulative shape
+	// never replays on every turn. Reset markers live per-loop, so a loop
+	// clone starts a fresh baseline (the clone's firewall counters start at
+	// zero too). Guarded by l.mu.
+	compressSavedPublished uint64
+
 	// turnAccountingSessionID is the per-turn ACCOUNTING scope for
 	// interactive turns (H2, bughunt 2026-09-08): RunOnceWithParts snapshots
 	// the turn's conversation id here so chatWithFailoverRaw's WithTaskScope
@@ -4685,6 +4694,9 @@ func (l *AgentLoop) RunOnceWithParts(ctx context.Context, userMessage string, pa
 	// a parked loop is safe to close (nothing is executing on it).
 	l.isActive.Store(true)
 	defer l.isActive.Store(false)
+	// C5/leaf 11: compress.saved fires once at this turn's terminal boundary
+	// (delta since last publish; zero delta publishes nothing).
+	defer l.publishCompressSaved()
 	// C2: the one-shot prefix applies only to this RunOnce, then clears,
 	// even if the turn returns before the prompt is sent.
 	turnPrefix := l.consumeTurnSystemPrefix()
@@ -9829,6 +9841,10 @@ func (l *AgentLoop) RunWithTask(ctx context.Context, t *task.Task) (string, erro
 	// closing a stale loop while a turn executes on it.
 	l.isActive.Store(true)
 	defer l.isActive.Store(false)
+	// C5/leaf 11: same turn-terminal compress.saved publish as
+	// RunOnceWithParts (the task path calls reasoningCycle directly and
+	// never passes through it; delta tracking makes double-fires impossible).
+	defer l.publishCompressSaved()
 
 	// Use first linked session or task ID as conversation ID
 	conversationID := t.ID
@@ -11934,6 +11950,39 @@ func tierMetadataFromResponse(resp *llm.Response) (tier string, degraded bool, d
 		depth = v
 	}
 	return tier, degraded, depth
+}
+
+// publishCompressSaved emits the compress.saved bus event for the tokens
+// the context firewall saved since the last publish (mission-control-
+// foundation C5, leaf 11). Called once per turn at the turn-terminal
+// boundary — never per message — and a zero delta (no compression this
+// turn) publishes nothing. Nil bus/firewall = no publish, no panic. The
+// payload keys are the C5-frozen {"tokens_saved":N,"session_id":S} pair the
+// metrics collector's recordCompression parses; see TopicCompressSaved.
+func (l *AgentLoop) publishCompressSaved() {
+	if l.bus == nil || l.contextFirewall == nil {
+		return
+	}
+	total := l.contextFirewall.Stats().CompressionTokensSaved
+
+	l.mu.Lock()
+	var delta uint64
+	if total > l.compressSavedPublished {
+		delta = total - l.compressSavedPublished
+	}
+	l.compressSavedPublished = total
+	l.mu.Unlock()
+
+	if delta == 0 {
+		return
+	}
+	delivered := bus.PublishT(l.bus, TopicCompressSaved, "agent-loop", CompressSavedEvent{
+		TokensSaved: int64(delta),
+		SessionID:   l.SessionID(),
+	})
+	if delivered == 0 {
+		l.logger.Debug("compress.saved event published (no subscribers)")
+	}
 }
 
 // publishTokenUsage publishes token usage to the message bus. The tier

@@ -783,6 +783,12 @@ func (c *CodexClient) doRequestWithEmptyRetry(ctx context.Context, payload *code
 			"attempt", attempt,
 			"max_retries", DefaultEmptyCompletionRetries,
 		)
+		// Leaf 10 (C5): retry scheduled — one error_records row per
+		// retried transient failure (exhaustion stays unrecorded).
+		if attempt < DefaultEmptyCompletionRetries {
+			recordRetryError(ctx, c.usageStore, c.trackUsageRecord, c.logger,
+				cfg.ProviderID, cfg.ModelID, errorTypeEmptyResponse, err, attempt)
+		}
 	}
 	return nil, lastErr
 }

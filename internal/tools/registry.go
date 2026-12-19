@@ -720,6 +720,17 @@ func getRetryPolicy(toolName string) ToolRetryPolicy {
 	return policy
 }
 
+// HasRetryPolicy reports whether toolName has an EXPLICIT entry in the
+// registry retry policy table (as opposed to the conservative "default"
+// fallback). Callers that must not change behavior for unlisted tools —
+// the agent executor's registry-retry lane, mission-control-foundation
+// leaf 08 — consult this to route only policy-covered names through
+// ExecuteWithRetry and leave every other name on their legacy path.
+func HasRetryPolicy(toolName string) bool {
+	_, ok := defaultRetryPolicies[toolName]
+	return ok
+}
+
 // isRetryableError checks if an error matches retryable patterns.
 func isRetryableError(errMsg string, patterns []*regexp.Regexp) bool {
 	if len(patterns) == 0 {
@@ -751,6 +762,16 @@ func (r *Registry) ExecuteWithRetry(ctx context.Context, name string, args map[s
 
 		if err == nil && result != nil && result.Success {
 			// Success - return immediately
+			return result, nil
+		}
+
+		// Deterministic refusals are never retried (leaf 08 boundary
+		// rule, mirroring agent.IsRetryable's ErrGateBlocked exclusion):
+		// a gate block or a schema-validation rejection re-runs the
+		// identical denied call and burns the budget. Return the typed
+		// envelope immediately — the block stays a block.
+		if err == nil && result != nil &&
+			(result.ErrCode == ErrCodeGateBlocked || result.ErrCode == ErrCodeInvalidArgs) {
 			return result, nil
 		}
 
