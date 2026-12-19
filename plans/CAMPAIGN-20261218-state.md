@@ -26,11 +26,16 @@ re-planning.
      persistence check, pitfall-49 grep (ExecuteWithRetry|RecordError|
      compress.saved callers), merge to main, worktree closeout.
 
-2. plans/20261218-overwatch-tab/ — QUEUED after foundation merge
-   - Master A1 addendum already encodes: e2e gate placement
-     (overwatch-apis suite), Dart gates under test/e2e gui-flows tier,
-     harness seams (DialRPC clients.go:306, Stack helpers daemon.go:1010+),
-     manifest/doc.go rules. Prereq: foundation leaves 03+05 merged (C2/C3).
+2. plans/20261218-overwatch-tab/ — EXECUTING (Phase 0)
+   - Worktree: /Users/caimlas/git/meept/.hermes/worktrees/ovw
+   - Branch: plan/20261218-overwatch-tab (base c03c6dac3 = foundation merge;
+     prereq C2/C3/C4 all present)
+   - Phase 0 in flight: T-G1 deleg_2d2db2a5 (e2e/suites/overwatch-apis:
+     project.missions + attention.list, pending-tag), T-G2 deleg_54bbbe47
+     (Dart tab-shell/model/no-hex pins in ui/flutter_ui/test)
+   - On validation: commit gates, dispatch 01 (be-project-index) || 03
+     (fe-tab-shell), then 02 -> 04/05/06 -> 07; integration: make build,
+     flutter analyze + test, e2e area, merge, closeout.
 
 3. plans/20261218-review-hardening/ — QUEUED after overwatch
    - Master A1 addendum (391b97736) encodes same protocol for its five
