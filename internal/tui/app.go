@@ -306,17 +306,15 @@ func NewApp(socketPath string, cwd string) *App {
 	// on the main client's callMu while a Chat call is in-flight
 	eventRPC := NewRPCClient(socketPath)
 
-	// Load client configuration first: the UI theme must be applied to the
-	// package-level Color* vars before DefaultStyles() derives from them.
+	// Load client configuration first, then run the ONE canonical theme
+	// chain (master C7; leaf 06 T4): ApplyTheme repoints the palette, viz,
+	// and both bridges, then DefaultStyles() below derives from the fresh
+	// Color* vars. Fail-soft: an unknown ui_theme logs and keeps the
+	// built-in cyberpunk defaults, exactly as the previous hand-rolled
+	// SetPalette/viz blocks did.
 	clientConfig, clientConfigPath := LoadClientConfigPath()
-	if err := SetPalette(clientConfig.Rendering.UITheme); err != nil {
+	if err := ApplyTheme(clientConfig.Rendering.UITheme); err != nil {
 		slog.Warn("client config: failed to set ui theme, using built-in defaults",
-			"theme", clientConfig.Rendering.UITheme, "error", err)
-	}
-	// Keep the sidebar visualization palette in sync with the UI theme. A
-	// failure here is non-fatal: viz keeps its built-in defaults.
-	if err := viz.SetPalette(clientConfig.Rendering.UITheme); err != nil {
-		slog.Debug("client config: failed to set viz theme, using built-in defaults",
 			"theme", clientConfig.Rendering.UITheme, "error", err)
 	}
 	// M9: quota HH:MM timestamps render daemon-local by default (the offset
@@ -399,6 +397,9 @@ func NewApp(socketPath string, cwd string) *App {
 	// 09-cli-affordances task 3: the plan card hint must name the real
 	// plans-view key, not a hardcoded "[5]".
 	app.chat.SetPlansViewKey(clientConfig.Keybindings.CommandPalette.ViewPlans)
+	// Leaf 06 (C7): register as the live app so ApplyTheme/RepaintCmd can
+	// read current dims for the WindowSizeMsg repaint trigger.
+	registerLiveApp(app)
 	// session-origin-views C4: the sessions tab's origin-filter/group
 	// cycle keys are config-overridable (keybindings.sessions).
 	app.sessions.SetViewKeys(clientConfig.Keybindings.Sessions.OriginFilter,
@@ -532,6 +533,18 @@ func (a *App) SetTargetSession(sessionID string) {
 	if sessionID != "" {
 		a.targetSessionID = sessionID
 	}
+}
+
+// repaintDims returns the current window dimensions for the C7 live-swap
+// repaint (tea.WindowSizeMsg resend). Before the first WindowSizeMsg the
+// app falls back to the 80x24 construction default (same dims the sidebar
+// toggle repaint path at keys.Sidebar uses).
+func (a *App) repaintDims() (int, int) {
+	w, h := a.width, a.height
+	if w <= 0 || h <= 0 {
+		return 80, 24
+	}
+	return w, h
 }
 
 // ActiveModal reports the currently open modal (ModalNone when closed).
