@@ -2067,6 +2067,9 @@ func (s *Store) StartSweeper(ctx context.Context, interval, olderThan time.Durat
 		return
 	}
 	if ctx == nil {
+		//nolint:contextcheck // documented contract (C-Q2 wrapper): a nil ctx
+		// deliberately falls back to Background; the sweeper goroutine is
+		// caller-owned and has no inherited ctx on this path.
 		ctx = context.Background()
 	}
 	if interval <= 0 {

@@ -1,4 +1,4 @@
-.PHONY: sdk-generate sdk-generate-go sdk-generate-dart sdk-clean localcert localcert-check localcert-install help build build-all uninstall-all uninstall-gui build-daemon build-cli build-voice build-gui build-gui-dist test test-verbose test-cover test-race test-record test-efficacy bench bench-all daemon daemon-debug devbuild status clean lint fmt fmt-check fmt-gui fmt-check-gui vet mod-tidy deps deps-go deps-llama deps-llama-check update-deps install install-cli install-desktop meept-voice-install setup hooks build-linux build-darwin build-cross docs-serve docs-build docs-generate docs-check menubar menubar-clean menubar-install menubar-xcode menubar-install-app gui-deps gui-clean gui-web gui-web-run gui-dev-server webui graphs graphs-check compare-prep config-bootstrap dev-key gui-connect-setup gui-connect-check sync-config
+.PHONY: sdk-generate sdk-generate-go sdk-generate-dart sdk-clean localcert localcert-check localcert-install help build build-all uninstall-all uninstall-gui build-daemon build-cli build-voice build-gui build-gui-dist test test-verbose test-cover test-race test-record test-efficacy bench bench-all daemon daemon-debug devbuild status clean lint lint-context fmt fmt-check fmt-gui fmt-check-gui vet mod-tidy deps deps-go deps-llama deps-llama-check update-deps install install-cli install-desktop meept-voice-install setup hooks build-linux build-darwin build-cross docs-serve docs-build docs-generate docs-check menubar menubar-clean menubar-install menubar-xcode menubar-install-app gui-deps gui-clean gui-web gui-web-run gui-dev-server webui graphs graphs-check compare-prep config-bootstrap dev-key gui-connect-setup gui-connect-check sync-config
 	@echo "  localcert        Generate trusted SSL cert for localhost (requires mkcert)"
 	@echo "  localcert-install Install mkcert and local CA (one-time setup)"
 
@@ -852,6 +852,17 @@ lint: gosec mutexio
 	@echo "Running linter..."
 	@which golangci-lint > /dev/null 2>&1 || (echo "Install: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest (or: brew install golangci-lint)" && exit 1)
 	golangci-lint run ./...
+
+# lint-context: per-package contextcheck trial (plan 20261218-review-hardening
+# leaf 17, finding O2). contextcheck stays disabled repo-wide in
+# .golangci.yml; this scoped config runs it ONLY on the ctx-critical packages
+# listed below, where every finding is triaged (real fix or //nolint:contextcheck
+# with rationale). Add a package here only after triaging it clean. NOT wired
+# into lint/lint-ci — run it deliberately, e.g. when touching these packages.
+CONTEXT_CHECK_PACKAGES := ./internal/transport/... ./internal/rpc/... ./internal/queue/... ./internal/mcp/...
+lint-context:
+	@which golangci-lint > /dev/null 2>&1 || (echo "Install: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest (or: brew install golangci-lint)" && exit 1)
+	golangci-lint run -c .golangci-contextcheck.yml $(CONTEXT_CHECK_PACKAGES)
 
 gosec:
 	@echo "Running gosec security scan (G201, G202)..."
