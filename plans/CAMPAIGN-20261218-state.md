@@ -120,6 +120,14 @@ re-planning.
   dispatched (post-16 seam). Still running: 01 (task/agent), 04
   (daemon/rpc — 8 components.go hunks), 15 (intake — 3 schema
   hunks). 10/18 impl leaves committed.
+- Progress 07:05: rh leaves 04 (4e8fa4d3c — refuse-boot + degraded
+  status + persistence surfaces; components.go 6/8 hunks, census
+  caught 2 unclaimed hunks as leaf 01's HI-1 wiring — excluded)
+  and 15 (845874bdc — webhook source + /api/v1/intake/events;
+  staged-build gate caught missing http option, added same commit)
+  committed. manifest.json flips (durability+security implemented)
+  rode the 15 commit. 12/18 impl leaves committed. Remaining:
+  01 running; 02/12 after 01; 17 running; 18 last.
 - 'Remaining issues' scope = these three trees + their filed issues. The
   repo's ~80 older open issues are pre-existing backlog, out of scope;
   final report lists disposition without touching them.
