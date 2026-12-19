@@ -2145,7 +2145,7 @@
     {
       "name": "harden-routing",
       "dir": "e2e/suites/harden-routing",
-      "status": "todo"
+      "status": "implemented"
     },
     {
       "name": "harden-intake",

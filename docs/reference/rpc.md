@@ -533,8 +533,8 @@ and `memory.retainPrediction` (`{"forecast", "horizon", "related_decision"}`).
 > is singular `task.*` (`create`, `get`, `list`, `list_extended`, `update`,
 > `cancel`, `delete`, `link`, `unlink`, `steps`, plus direct `task.approve` /
 > `task.reject` / `task.amend.submit`). Task status lives in the `state`
-> field (pending, planning, awaiting_approval, executing, testing, completed,
-> failed, rejected, cancelled).
+> field (pending, planning, awaiting_approval, executing, testing, blocked,
+> completed, failed, rejected, cancelled).
 
 #### `task.list` - List Tasks
 
