@@ -37,11 +37,16 @@ re-planning.
      (fe-tab-shell), then 02 -> 04/05/06 -> 07; integration: make build,
      flutter analyze + test, e2e area, merge, closeout.
 
-3. plans/20261218-review-hardening/ — QUEUED after overwatch
-   - Master A1 addendum (391b97736) encodes same protocol for its five
-     gates (harden-completion/-durability/-security/-routing/-intake).
-   - Owner rulings locked: completion_strict default TRUE (A1 2eae4ce4e);
-     god-file split deferred (#251).
+3. plans/20261218-review-hardening/ — EXECUTING (Phase 0, parallel-started)
+   - Worktree: /Users/caimlas/git/meept/.hermes/worktrees/rh
+   - Branch: plan/20261218-review-hardening (base 8bed1cf1e, contains
+     foundation)
+   - Gates in flight: G-INT deleg_539118e1 (harden-completion),
+     G-DUR deleg_a84afbd8 (harden-durability),
+     G-SEC+G-RTS+G-INTK deleg_04604b1b (one child, three suite dirs)
+   - HOLD RULE: hardening IMPL leaves touching internal/rpc registration
+     or daemon.go wait for overwatch leaves 01/02 commits + merge order
+     decided at gate validation (likely: merge overwatch first, rebase rh)
 
 ## Issues
 
