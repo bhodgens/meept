@@ -271,9 +271,9 @@ Output: APPROVED or a list of specific gaps.
 | 02 | COMPLETE | 0 | commit bf976d1ff; resolver seam + 13-site wiring table verified, U1000 dead usageCostUSD removed at commit, probe deleted; issue #254 filed (anthropic/codex twins) |
 | 03 | COMPLETE | 0 | commit 92438c5cc; usage_cost.go C2 verbatim, rollup tag lifted, T-G1 suite 4/4 GREEN; delta: gofmt smart-quote ascii repair |
 | 06 | COMPLETE | 0 | commit 46dd4574c; reopen edge exact [executing]; audited task-level transition row via RecordTaskTransition; #251-sibling issue filed: #252 (step_id slot hack); reopen half green, verifier half tagged for 07 |
-| 04 | IN_PROGRESS | 0 | child deleg_2f796a9a (goal_control.go; scratch-copy verify pattern, suite frozen) |
-| 05 | IN_PROGRESS | 0 | child deleg_343a80d3 (goal_graph.go; C2 rollup wired; disk-full workaround briefed) |
-| 07 | PENDING | 0 | after 04/05/06 |
+| 04 | COMPLETE | 0 | co-commit w/ 05; control gates GREEN (20.6s+0.4s scratch, then full suite GREEN 32s post-lift); graceful pause = fenced durable write only; reason via blocked_reason_json; audit ToolGateAudit+slog |
+| 05 | COMPLETE | 0 | same commit; graph gates GREEN; revision_of inferred (IsRevisionStep), phase deps sequence-derived; sample JSON == C3 verbatim |
+| 07 | IN_PROGRESS | 0 | child deleg_467d57a9 (goal.reopen RPC + EffectiveModelWithTier; verifier tag lift on green) |
 | 08 | IN_PROGRESS | 0 | child deleg_47cb36d9/0 (executor.go route) |
 | 09 | COMPLETE | 0 | commit 594099d7b; RestartServer 3/hr rolling cap, give-up sticky+WARN; gate fixture delta level=warn; white-box aging test (documented tier deviation) |
 | 10 | IN_PROGRESS | 0 | child deleg_68caec1d (RecordError at retry-decision sites; post-02 signature aware) |
