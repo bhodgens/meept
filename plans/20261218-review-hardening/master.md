@@ -319,6 +319,35 @@ validated by the control agent in-session.
 
 Statuses: PENDING | DELTA | VALIDATED. Delta log: (empty)
 
+## Dispatch Addenda (dated)
+
+### A1 — 2026-12-19: gate placement + tag protocol (inherited from foundation execution)
+
+1. Test-tier rule (root AGENTS.md): no new unit test files for new
+   features; hermetic e2e tier instead (docs/workflows/e2e-testing.md).
+   Gate-leaf doc file paths naming internal/*_gate_test.go are OVERRIDDEN:
+   - G-INT -> e2e/suites/harden-completion/ (HI-1 + HI-3)
+   - G-DUR -> e2e/suites/harden-durability/ (HI-2 + audit retention)
+   - G-SEC -> e2e/suites/harden-security/ (E/F/G)
+   - G-RTS -> e2e/suites/harden-routing/ (HI-4/HI-5/J/K)
+   - G-INTK -> e2e/suites/harden-intake/ (HI-6)
+2. RED gates must NOT be committed uncompilable: the pre-commit U1000
+   staticcheck lane loads tagged test packages. Every gate file carries
+   `//go:build e2e && harden_<area>_pending` (line 1, before package).
+   Impl leaves lift ONLY their own ` && harden_<area>_pending` token.
+   Each suite dir gets a docs-only doc.go (package clause + note) so the
+   analyzer lane loads it. Manifest registration (suites + path_map) is
+   ORCHESTRATOR-owned at gate commit — leaves never edit e2e/manifest.json.
+3. Module-internal assertions (transition tables, EffectiveModel-style)
+   work fine from e2e suite packages — suites import internal/... directly
+   (precedent: foundation mission-reopen T-G3 suite).
+4. Shared helpers inside a suite that split-lands across leaves: put
+   helpers in their own *_test.go with the pending tag, or duplicate;
+   decide at gate validation, record in tracking (foundation precedent:
+   mission-reopen split reopen_gate/verifier_gate/helpers).
+5. Disk: /Volumes/tmp runs hot (99% observed 2026-12-19). Scratch under
+   $TMPDIR per session; test runs may need GOTMPDIR/GOCACHE redirected.
+
 ## Open Questions
 
 1. R-O3 god files (agent/loop.go 13.7k lines, daemon/components.go 13k,
