@@ -15638,33 +15638,52 @@ the repo root is the single source of truth.
 | cyberpunk  | default — orange-on-black, matches the historical GUI palette exactly |
 | midnight   | tokyo-night style blues/greens on deep indigo |
 | solarized  | classic solarized dark tones |
+| nord       | arctic blues/purples on slate |
+| gruvbox    | warm orange/accent on dark grey |
+| dracula    | purple/pink on dark blue-grey |
+| acid       | lime/cyan on near-black green |
+| ember      | hot orange/amber on near-black brown |
+| sociopath  | LIGHT variant — blood red on off-white |
 
 ## Roles
 
-Every variant defines exactly these 18 roles (frozen; enforced by tests):
+Every variant defines exactly these 19 roles (frozen; enforced by tests):
 
 primary, primaryBright, primaryDark, primaryGlow, accent, secondary,
-success, warning, error, info, background, surface, surfaceAlt, border,
-textPrimary, textMuted, terminalGreen, terminalAmber
+success, warning, error, info, background, backgroundTint, surface,
+surfaceAlt, border, textPrimary, textMuted, terminalGreen, terminalAmber
+
+`backgroundTint` is the GUI background matte: the Flutter app draws it over
+`gui-bg.png` at alpha 0x33 (~20%), so the background image reads as a
+theme-matched wash instead of a fixed color.
 
 ## Selecting a theme
 
-### GUI (Flutter)
-
-- Settings panel → "theme" dropdown. The swap applies immediately and is
-  saved to the `ui_theme` key in local storage.
-- The preference also mirrors to client config (`rendering.ui_theme`) when
-  saved through settings.
-- Unknown or stale values fall back to cyberpunk.
+Both surfaces list variants from the registry, never from a hard-coded list:
+Go uses `theme.Registry()` (built-ins merged with the user file), Flutter
+uses `paletteVariantNames` (mirror plus user file). The GUI settings
+dropdown is registry-driven the same way.
 
 ### TUI
 
-- Client config (`~/.meept/client.json5`):
+- Live swap via the `/theme` slash command — no restart needed:
+
+  ```
+  /theme              # opens a picker modal: j/k or up/down move, enter
+                      # selects, esc cancels without touching anything
+  /theme midnight     # applies immediately and persists the choice
+  ```
+
+  `/theme <name>` applies first, then saves `rendering.ui_theme` to
+  `~/.meept/client.json5`. If the save fails, the theme stays applied for
+  the current session and the status line says so. An unknown name errors
+  with the valid variant list and leaves everything untouched.
+- Or set the startup value in client config (`~/.meept/client.json5`):
 
   ```json5
   {
     rendering: {
-      ui_theme: "midnight", // cyberpunk | midnight | solarized
+      ui_theme: "midnight", // any registry name
     }
   }
   ```
@@ -15675,26 +15694,79 @@ textPrimary, textMuted, terminalGreen, terminalAmber
   meept config set rendering.ui_theme midnight
   ```
 
-- Applied at startup (restart to see a change). An invalid name logs a
-  warning and keeps the built-in defaults.
+- Unknown or stale values in the config fall back to cyberpunk with a warn.
 - Note: `rendering.theme` is a different key — it selects the *syntax
   highlighting* theme (chroma), not the UI palette.
 
+### GUI (Flutter)
+
+- Settings panel → "theme" dropdown (lists every registry variant). The
+  swap applies immediately and is saved to the `ui_theme` key in local
+  storage.
+- The preference also mirrors to client config (`rendering.ui_theme`) when
+  saved through settings.
+- Unknown or stale values fall back to cyberpunk.
+- Brightness follows the palette, not the name: a palette whose background
+  luminance exceeds 0.5 (e.g. sociopath, or a light user variant) renders
+  with `Brightness.light` and a light ColorScheme automatically.
+- The background matte (`backgroundTint`, see Roles) tints `gui-bg.png` in
+  every view that uses the background image.
+
+## User theme file
+
+Both clients read `~/.meept/theme.json5` (under `$MEEPT_HOME` when set).
+The file has the same shape as the embedded `theme/tokens.json5`:
+
+```json5
+{
+  // JSON with // line comments is accepted (both sides strip comments
+  // before parsing); trailing commas are tolerated.
+  "mytheme": {
+    "primary": "#FFAA00",
+    // ... all 19 roles, each a #RRGGBB hex
+    "backgroundTint": "#332200"
+  }
+}
+```
+
+Rules (identical on both sides):
+
+- Variant names must match `^[a-z0-9][a-z0-9-]{0,31}$`.
+- A variant must define the full frozen role set (19 roles incl.
+  `backgroundTint`), every value a `#RRGGBB` hex.
+- A name that collides with a built-in variant: the USER FILE WINS
+  (override, with a warning).
+- An invalid or incomplete variant is skipped with a warning; valid
+  siblings survive.
+- An absent, empty, or malformed file is a silent no-op — the app starts
+  with built-ins regardless.
+
 ## How consumers read the tokens
 
-- Go: package `theme` embeds tokens.json5 and exposes `Parse`; both
-  `internal/tui` and `internal/tui/viz` resolve palettes through it.
+- Go: package `theme` embeds tokens.json5 and exposes `Parse`; `theme.Registry()`
+  is the merged built-ins + user-file view used by `internal/tui`, `internal/tui/viz`,
+  and both palette bridges.
 - Flutter: `lib/theme/tokens_data.dart` holds a const copy of the same map;
-  a parity test (`test/theme/`) fails if the copy drifts from tokens.json5.
+  `lib/theme/user_tokens.dart` loads the user file and merges it at the same
+  seam. A parity test (`test/theme/`) fails if the copy drifts from
+  tokens.json5, and a Go guard test
+  (`internal/tui/theme_registry_guard_test.go`) fails if any consumer
+  re-introduces a hard-coded variant list.
 
-## Adding a variant
+## Adding a built-in variant
 
-1. Add the variant with all 18 roles to `theme/tokens.json5`.
-2. Mirror it in `ui/flutter_ui/lib/theme/tokens_data.dart` (keep byte-exact).
-3. Add the name to `theme.FrozenVariants` in `theme/tokens.go`.
-4. Run: `go test ./theme/... && cd ui/flutter_ui && flutter test test/theme/`
-5. The GUI dropdown lists variants from the token data automatically once
-   steps 2–3 land.
+1. Add the variant with all 19 roles to `theme/tokens.json5` (file order =
+   picker/dropdown order).
+2. Mirror it byte-exact in `ui/flutter_ui/lib/theme/tokens_data.dart`.
+3. Run: `go test ./theme/ ./internal/tui/ -run 'TestVariantSet|TestRoleSetComplete|TestContrastWCAG|TestNoHardcodedVariantLists' -count=1`
+   and `cd ui/flutter_ui && flutter test test/theme/`.
+   Nothing else needs editing: the registry, both pickers, and the settings
+   dropdown read the lists from the data.
+
+Adding a personal theme needs no repo change at all — drop it in
+`~/.meept/theme.json5`. The GUI picks it up on next launch; the TUI caches
+the merged registry once per process, so restart the TUI (or the client)
+before `/theme <newname>` will accept it.
 
 ---
 
@@ -40591,6 +40663,7 @@ The platform exposes RPC + HTTP; the TUI is the primary interactive client for t
   - **Parked quick-plan turns** (`5f7b2c210`): `publishTaskTerminalRelay` recovers the originating turn id with the live task→turn registry edge first, then falls back to the persisted `Task.TurnID` when no live edge exists (the parked turn completed long before the approval resume minted the task); with neither, it mints a fresh id (headless/legacy, no turn-scoped awaiter). The handler keeps the task→turn registry edge alive at the parked ack so the later task-end relay can reuse it.
   - **Idempotency per turn id** (`660da856c`, pin b): the task-end relay is idempotent per turn id - `claimTurnTerminalRelay` is mutex-guarded first-claim-wins, so a duplicate `task.completed` delivery, a completed/failed race on one task, or a rejected event arriving after the outcome relay can never publish a SECOND `turn.terminal` under an id whose client already got its answer.
   - **Claim-first-wins contrast**: the handler's own async-ack `parked` terminal (`publishTurnTerminal` direct, not the relay funnel) never claims the relay slot, so the real result relay still flows after the ack - suppressing it would reintroduce the #172 hang.
+- **Theme swap (`/theme`, plan 20261219-theme-variants leaf 03)** (`internal/tui/command_handler_theme.go`, `internal/tui/modals/theme_picker.go`): `/theme` opens a picker modal listing every registry variant (built-ins from `theme/tokens.json5` + user variants from `~/.meept/theme.json5`, via `theme.Registry()`), current one highlighted, `j`/`k`/up/down move, enter selects, esc dismisses without touching anything. `/theme <name>` applies the palette LIVE for the running session (`ApplyTheme` + repaint — no restart) and then persists `rendering.ui_theme` to `~/.meept/client.json5`; semantics are apply-then-persist, so if the config save fails the theme stays applied for the session and the status line says so. An unknown name errors with the valid variant list and leaves config and palettes untouched. Full behavior: `docs/configuration/theming.md`.
 - **RPC client** (`internal/tui/rpc.go`): calls `search.semantic` and other RPC methods on the platform.
 
 ## Configuration
@@ -41951,31 +42024,15 @@ The hosted omni leg (Gemini Live / Qwen-Omni realtime) is config, all
 additive: zero values keep the call on the cascade leg (stt+tts)
 byte-identically.
 
-- `omni_provider` / `omni_model` - the hosted vendor + model. The REAL
-  leg selection resolves a `provider/model` ref through the same
-  models.json5 registry the text lane uses (bundled rows:
-  `google/gemini-3.8-live`,
+- `omni_provider` / `omni_model` - the hosted vendor + model
+  (`gemini` | `qwen`). The REAL leg selection resolves a
+  `provider/model` ref through the same models.json5 registry the text
+  lane uses (bundled rows: `google/gemini-3.8-live`,
   `dashscope/qwen3.8-omni-flash-realtime` — the dashscope row carries
   `${DASHSCOPE_API_KEY}` and needs the workspace-specific realtime base
   URL set in the user overlay per deployment), then posture-checks it:
-  a sensitive turn only dials a `data_posture: "private"` model.
-  `omni_provider` must name a registry ROW whose id maps to a child
-  adapter key: the daemon maps bundled row ids `google` → `gemini` and
-  `dashscope` → `qwen` when stamping the keys line's `omni_vendor`
-  (bughunt H19), and row ids already named `gemini`/`qwen` (e.g. a
-  user-overlay row, the e2e harness's shape) pass through unchanged.
-  The broker secret is named after the ROW id, not the mapped adapter:
-  `<rowid>_api_key` — so `GOOGLE_API_KEY` / `DASHSCOPE_API_KEY` for the
-  bundled rows (`voiceSecret(rowid+"_api_key")` in
-  `internal/daemon/voice_keys.go`). A ref that resolves to no registry
-  row logs one INFO `omni_leg_unresolved_model_ref` and stays cascade.
-  An unset or unresolvable ref = cascade, never a call failure.
-- `omni_system_instruction` - the hosted session's system instruction
-  (`""` = the adapter's vendor default). `employee_leg[].omni_system_instruction`
-  overrides per employee (row > global, the `omni_voice` chain,
-  resolved by `voice.ResolveOmni`); the resolved value rides the keys
-  line as `omni_system_instruction` on admitted legs only. Free-form
-  text — config material, never secret material.
+  a sensitive turn only dials a `data_posture: "private"` model. An
+  unset or unresolvable ref = cascade, never a call failure.
 - `omni_inject_mode` - default director-reply inject mode
   (`paraphrase` | `verbatim`, default paraphrase when an omni leg is
   selected); `employee_leg[].omni_inject_mode` overrides per employee;
@@ -42351,6 +42408,7 @@ reorder/transcode policy differ per leg:
 | Transcode | PCMU negotiated = mu-law both ways | same | NO - L16 s16le@16000 only, anything else is a named refusal (ErrL16Only) |
 | Barge-in trigger | STT partial (Tier A D1) | STT partial (Tier A D1) | RMS VAD, Local==true only (internal/voicechild/pipeline.go:430-432) |
 | Keys frame | at EventSetup (Tier A) | at EventSetup (Tier A) | the wiring emits it at setup, same wire shape |
+| Omni overlay (hosted omni leg admitted, plan 20261128-voice-omni-leg) | same Telnyx media socket: carrier, effects reservation, reorder, and transcode are UNCHANGED - the hosted session replaces the cascade STT+TTS inside the child; replies ride `inject` not `say`; barge-in primary source = hosted EventInterrupted (RMS gate demoted to fallback, one interrupt per barge-in via the shared latch) | same as inbound | same hosted overlay on the CL5 unix-pair transport (no carrier, L16@16k only, no reorder - the leg's CL5 posture holds; retention reads the local block default TRUE) |
 | Cap / one-live-per-employee / per-target | shared ACROSS legs (internal/voice/dial.go:621-628) | shared | shared |
 
 ### Local leg lifecycle (CL5)
@@ -68934,7 +68992,9 @@ Package config provides configuration loading and validation for meept.
 - [type VectorHybridConfig](<#VectorHybridConfig>)
 - [type VerificationDefaults](<#VerificationDefaults>)
 - [type VoiceClipStoreConfig](<#VoiceClipStoreConfig>)
+- [type VoiceCloneSource](<#VoiceCloneSource>)
 - [type VoiceConfig](<#VoiceConfig>)
+  - [func \(v VoiceConfig\) CloneSource\(voiceID, home string\) \(VoiceCloneSource, bool\)](<#VoiceConfig.CloneSource>)
 - [type VoiceHaruConfig](<#VoiceHaruConfig>)
 - [type VoiceHostedConfig](<#VoiceHostedConfig>)
 - [type VoiceInboundConfig](<#VoiceInboundConfig>)
@@ -75564,6 +75624,20 @@ VoiceClipStoreConfig is the voice.clip\_store block \(CP2\): bounds on the rende
 	    EphemeralTTLMin int `json:"ephemeral_ttl_min" toml:"ephemeral_ttl_min"`
 	}
 
+<a name="VoiceCloneSource"></a>
+## type VoiceCloneSource
+
+VoiceCloneSource is one voice.voices entry: the reference audio and its transcript used to \(re\)create a cloned voice on the upstream TTS engine \(plan 20261215\-voice\-clone\-ensure C1\).
+
+WAV \(json wav\) is the clone reference wav path. It accepts the three C1 forms: an absolute path stays verbatim; a "\~"\-prefixed path expands against the user home; anything else is RELATIVE and resolves under \<home\>/voices/, so "caimlas.wav" with home \~/.meept points at \~/.meept/voices/caimlas.wav \(the shipped convention\). Resolution happens in VoiceConfig.CloneSource, never at config load.
+
+RefText \(json ref\_text\) is the transcript spoken in the reference wav. The qwen3 clone lane conditions the voice on wav\+text; it rides the keys frame verbatim \(C3's clone\_ref\). Empty is legal only where the engine accepts transcript\-less clones.
+
+	type VoiceCloneSource struct {
+	    WAV     string `json:"wav" toml:"wav"`
+	    RefText string `json:"ref_text" toml:"ref_text"`
+	}
+
 <a name="VoiceConfig"></a>
 ## type VoiceConfig
 
@@ -75846,9 +75920,24 @@ VoiceClipStoreConfig is the voice.clip\_store block \(CP2\): bounds on the rende
 	    // missing/unreadable file degrades to the same posture with a
 	    // one-shot WARN, never a failed call.
 	    TTSRefAudio string `json:"tts_ref_audio" toml:"tts_ref_audio"`
-	    STTModel    string `json:"stt_model"             toml:"stt_model"`
-	    TTSBaseURL  string `json:"tts_base_url"          toml:"tts_base_url"`
-	    STTBaseURL  string `json:"stt_base_url"          toml:"stt_base_url"`
+	    // Voices (json voices) is the CLONE-SOURCE registry added by plan
+	    // 20261215-voice-clone-ensure (C1): a map from a clone voice id (the
+	    // exact string an employee_leg's tts_voice resolves to) to the wav +
+	    // transcript the voice sidecar ENSURES the clone from at agent
+	    // launch. An id absent from this map is a preset/already-registered
+	    // voice and the ensure hook skips it entirely (byte-identical
+	    // legacy). WAV entries may be absolute, ~-prefixed, or relative —
+	    // relative paths resolve under <MEEPT_HOME>/voices/, so the shipped
+	    // convention is voice.voices["caimlas"].wav = "caimlas.wav" with the
+	    // audio living at ~/.meept/voices/caimlas.wav. Resolution and the
+	    // exists-check happen at CALL time via CloneSource (never at config
+	    // load — a missing file degrades to not-a-clone at launch, per C1's
+	    // best-effort failure posture). nil/absent = no clone voices
+	    // configured; zero behavior change.
+	    Voices     map[string]VoiceCloneSource `json:"voices" toml:"voices"`
+	    STTModel   string                      `json:"stt_model"             toml:"stt_model"`
+	    TTSBaseURL string                      `json:"tts_base_url"          toml:"tts_base_url"`
+	    STTBaseURL string                      `json:"stt_base_url"          toml:"stt_base_url"`
 	
 	    // RumbleRuntime carries the legacy Rumble server's coexistence knobs
 	    // and the source of the derived default stt_base_url (vendor "rumble"
@@ -75984,6 +76073,17 @@ VoiceClipStoreConfig is the voice.clip\_store block \(CP2\): bounds on the rende
 	    // to CP1's SweepPolicy at the call site.
 	    ClipStore VoiceClipStoreConfig `json:"clip_store" toml:"clip_store"`
 	}
+
+<a name="VoiceConfig.CloneSource"></a>
+### func \(VoiceConfig\) CloneSource
+
+	func (v VoiceConfig) CloneSource(voiceID, home string) (VoiceCloneSource, bool)
+
+CloneSource resolves voiceID against the voice.voices map to a usable clone source, reporting ok ONLY when the id has an entry AND its wav exists on disk after resolution \(C1\). The stat is at call time by design: config load performs NO filesystem I/O, so a deleted or never\-copied wav degrades to "not a configured clone" at launch — the daemon caller WARNs and skips the ensure hook instead of failing the call \(frozen best\-effort failure posture\).
+
+home is the caller\-supplied MEEPT\_HOME root \(the daemon passes config.MeeptHome\(\)\); relative wavs join under \<home\>/voices/. The helper never reads environment variables itself.
+
+ok=false \(zero VoiceCloneSource\) for: a nil/absent map \(preset voices, zero behavior change\), an entry with an empty wav, or a resolved path that does not stat.
 
 <a name="VoiceHaruConfig"></a>
 ## type VoiceHaruConfig

@@ -157,7 +157,8 @@ class StorageService {
     await _prefs?.setString(AppConstants.themePref, theme);
   }
 
-  /// UI color variant ('cyberpunk' | 'midnight' | 'solarized'). Separate
+  /// UI color variant: any name in the palette registry (paletteVariantNames)
+  /// — built-ins plus user-file variants. Separate
   /// from the legacy [getTheme] key, which stores a chroma syntax theme.
   String? getUiTheme() => _prefs?.getString(AppConstants.uiThemePref);
 
