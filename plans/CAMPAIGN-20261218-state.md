@@ -283,6 +283,19 @@ re-planning.
   by orchestrator re-runs). Leaf 06 dispatched (deleg_2fcc3bf4,
   ApplyTheme live swap, builds on 95f0fe625; fenced from leaf
   04's ui/ work). Leaf 04 still running (Flutter).
+- Leaf 08 committed 10:00 (e15599a65, 23/23; formal report
+  reconciled 10:02): user_tokens.dart C6 loader (regex + 19-role
+  exact + collision-wins + skip-invalid, kIsWeb-guarded, JSON +
+  comment-strip, no json5 dep), app_palette source-swap to
+  mergedTokensData, main.dart pre-init hook. test/theme/ 33/33
+  on my run; their tier math 144+4=148 matches; full-tier 1 red
+  = #274 (they independently reproduced at base 5d26f9c66 —
+  corroborates). Rig amendment = leaf-04 precedent (fixture
+  setUp the header demanded; assertions zero-changed). Noted
+  00TF latent-contradiction class: user_theme_gate could never
+  go green as-committed without rig amendment — same class as
+  matte gate (gate authors should add fixture producers when
+  behavior needs fixtures). 4/8 theme leaves.
 
 ## Environment / hazards
 
