@@ -22,7 +22,8 @@
       "session-origin",
       "mission-reopen",
       "mission-goals",
-      "goal-cost-rollup"
+      "goal-cost-rollup",
+      "harden-security"
     ],
     "internal/comm/": [
       "ws-classification",
@@ -85,7 +86,8 @@
     "internal/queue/": [
       "goal-loop",
       "task-queue",
-      "cluster-reclaim"
+      "cluster-reclaim",
+      "harden-routing"
     ],
     "internal/task/": [
       "task-state",
@@ -94,7 +96,8 @@
       "goal-completion",
       "payload-strip",
       "mission-reopen",
-      "harden-completion"
+      "harden-completion",
+      "harden-routing"
     ],
     "internal/worker/": [
       "goal-loop",
@@ -192,7 +195,9 @@
       "llama-swap",
       "refusal-supervisor",
       "harden-completion",
-      "harden-durability"
+      "harden-durability",
+      "harden-routing",
+      "harden-intake"
     ],
     "internal/daemon/": [
       "daemon-lifecycle",
@@ -212,7 +217,8 @@
       "refusal-supervisor",
       "context-engineering",
       "mission-cost",
-      "mission-wiring"
+      "mission-wiring",
+      "harden-routing"
     ],
     "internal/logrotate/": [
       "logrotate"
@@ -221,7 +227,8 @@
       "security-fence",
       "security-tls",
       "agent-groups",
-      "tools-jobs"
+      "tools-jobs",
+      "harden-security"
     ],
     "internal/security/pii/": [
       "boundary-hardening"
@@ -503,7 +510,8 @@
       "skills-refresh-origin"
     ],
     "internal/intake/": [
-      "github-intake"
+      "github-intake",
+      "harden-intake"
     ],
     "e2e/suites/github-intake": [
       "github-intake"
@@ -2127,6 +2135,21 @@
     {
       "name": "harden-durability",
       "dir": "e2e/suites/harden-durability",
+      "status": "todo"
+    },
+    {
+      "name": "harden-security",
+      "dir": "e2e/suites/harden-security",
+      "status": "todo"
+    },
+    {
+      "name": "harden-routing",
+      "dir": "e2e/suites/harden-routing",
+      "status": "todo"
+    },
+    {
+      "name": "harden-intake",
+      "dir": "e2e/suites/harden-intake",
       "status": "todo"
     }
   ],
