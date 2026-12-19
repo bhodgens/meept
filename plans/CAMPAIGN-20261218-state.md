@@ -158,6 +158,13 @@ re-planning.
   board (numeric-issue gate vs source_id/# ids) — v1 boundary,
   documented in intake.md; lazy-resolution invariant for HTTP
   options recorded on the issue.
+- Leaf 17 FORMAL report reconciled 07:20 (matches 1ccc62fc6):
+  make lint-context re-verified exit 0 by orchestrator on the
+  committed tree; FP table (11 findings, 1 real fix, rest cited
+  API gaps); server.go acceptLoop config-excluded not nolint'd
+  (leaf-04-owned). #270 filed = the 5 ctx-less API threading
+  follow-ups (backup RunNow/PullNow, L2Cache chain, audit.Emit,
+  GitSync.Leave, acceptLoop re-triage).
 - #267 filed (leaf 04): Signal(0) liveness polling passes on macOS
   ZOMBIES — systemic e2e harness class, ~15 suites on main; fix =
   cmd.Wait() reaper goroutine + select (leaf 04's proven shape).
