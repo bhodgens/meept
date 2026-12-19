@@ -322,12 +322,16 @@ Statuses: PENDING | DELTA | VALIDATED. Delta log: (empty)
 ## Open Questions
 
 1. R-O3 god files (agent/loop.go 13.7k lines, daemon/components.go 13k,
-   config/schema.go 7.9k): split campaign is large and cross-cutting;
-   recommend a separate gh issue + dedicated tree later. Owner decides.
-2. HI-1 strict default = true changes behavior for existing installs
-   (tasks that today complete unreviewed will block). Alternative:
-   default false + advisory metric. Tree ships default true per repo
-   philosophy; flip in leaf review if owner objects.
+   config/schema.go 7.9k): split campaign is large and cross-cutting.
+   RESOLVED 2026-12-18 (owner): deferred to dedicated tree — tracked as
+   bhodgens/meept#251 with prerequisites + revisit measures. Not in this
+   tree.
+2. HI-1 strict default. RESOLVED 2026-12-18 (owner ruling: "true"):
+   agent.completion_strict defaults true — tasks with unreviewed,
+   evidence-less steps cannot complete. The false side stays fully pinned
+   by G-INT regression cases (old behavior preserved for rollback).
+   Release note row required at leaf 01 commit time (behavior change for
+   existing installs).
 3. 05 audit retention: prune-by-age vs prune-by-count vs export-then-prune;
    tree specifies age+count dual policy with anchor digest preserved —
    adjust at gate validation if the auditlog open-question trigger
