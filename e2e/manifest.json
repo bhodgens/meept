@@ -72,7 +72,8 @@
       "refusal-supervisor",
       "context-engineering",
       "mission-reopen",
-      "mission-wiring"
+      "mission-wiring",
+      "harden-completion"
     ],
     "internal/validator/": [
       "output-filters",
@@ -92,7 +93,8 @@
       "task-queue",
       "goal-completion",
       "payload-strip",
-      "mission-reopen"
+      "mission-reopen",
+      "harden-completion"
     ],
     "internal/worker/": [
       "goal-loop",
@@ -121,7 +123,8 @@
       "tools-memory",
       "tools-tasks",
       "tools-web-ssrf",
-      "mission-wiring"
+      "mission-wiring",
+      "harden-completion"
     ],
     "internal/eval/": [
       "eval-judge",
@@ -186,7 +189,8 @@
       "context_warm",
       "voice_tts_stt",
       "llama-swap",
-      "refusal-supervisor"
+      "refusal-supervisor",
+      "harden-completion"
     ],
     "internal/daemon/": [
       "daemon-lifecycle"
@@ -2111,6 +2115,11 @@
       "name": "goal-cost-rollup",
       "dir": "e2e/suites/goal-cost-rollup",
       "status": "implemented"
+    },
+    {
+      "name": "harden-completion",
+      "dir": "e2e/suites/harden-completion",
+      "status": "todo"
     }
   ],
   "scenarios": [
