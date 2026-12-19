@@ -366,6 +366,31 @@ Delta log: (empty)
 Leaf documents freeze at dispatch. Corrections ride dispatch context as
 dated addenda. Never edit a dispatched leaf document mid-execution.
 
+## Dispatch Addenda (dated)
+
+### A1 — 2026-12-19: e2e-tier test placement (repo invariant)
+
+AGENTS.md hard rule discovered at execution bring-up: "All new feature
+tests go in the hermetic e2e tier. No new unit test files for new
+features" (docs/workflows/e2e-testing.md). For GATE leaves only, this
+overrides the file paths in the leaf docs; test NAMES and assertions stay
+frozen as pinned. Placement:
+
+- T-G1 -> e2e/suites/mission-cost/ (new suite; `//go:build e2e`, harness.Start pattern from e2e/suites/smoke/)
+- T-G2 -> e2e/suites/mission-goals/
+- T-G3 -> e2e/suites/mission-reopen/
+- T-G4 -> e2e/suites/mission-wiring/
+
+Verify commands become `go test -tags e2e ./e2e/suites/<suite> -run '<TestName>' -count=1`.
+RED proof = run with the tag, expect the pinned missing-implementation
+failure. e2e/manifest.json registration (suites + path_map entries) is
+ORCHESTRATOR-owned at each gate commit — leaves must NOT edit the manifest
+(four parallel writers on one file). Full-suite check: `make
+e2e-fast-area AREA=<suite>`. Implementation leaves turn the tagged suites
+GREEN; internal-package unit-style assertions move into the suites
+directly (query store APIs via the sandbox daemon's DBs, per smoke's
+TasksDBPath pattern, or via harness CLI/RPC calls).
+
 ## Notes
 
 - Sibling-session check before wave 1: `git worktree list` — this repo is
