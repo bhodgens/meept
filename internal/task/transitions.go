@@ -24,7 +24,7 @@ var ErrNotReopenable = errors.New("task not reopenable")
 
 // knownTaskStates is the human-readable enum listing used in error text, in
 // declaration order.
-const knownTaskStates = "pending, planning, awaiting_approval, executing, testing, completed, failed, rejected, cancelled"
+const knownTaskStates = "pending, planning, awaiting_approval, executing, testing, blocked, completed, failed, rejected, cancelled"
 
 // AllowedTransitionsText renders the legal edge set for an error message. The
 // agent task-update tool has shipped this exact shape since bughunt M-1; every
@@ -32,11 +32,12 @@ const knownTaskStates = "pending, planning, awaiting_approval, executing, testin
 // Exported so callers outside internal/task (e.g. internal/services) do not
 // keep a second copy of the legal-edge list that can silently drift.
 func AllowedTransitionsText() string {
-	return "allowed transitions: pending -> planning/awaiting_approval/executing/cancelled; " +
-		"planning -> awaiting_approval/executing/testing/cancelled/failed; " +
+	return "allowed transitions: pending -> planning/awaiting_approval/executing/blocked/cancelled; " +
+		"planning -> awaiting_approval/executing/testing/blocked/cancelled/failed; " +
 		"awaiting_approval -> executing/testing/cancelled/failed/rejected; " +
 		"executing -> testing/completed/failed/rejected/cancelled/awaiting_approval; " +
 		"testing -> completed/failed/rejected/cancelled/executing; " +
+		"blocked -> executing/cancelled/failed; " +
 		"completed -> executing (evaluator reopen only)"
 }
 
@@ -52,10 +53,10 @@ func validateTaskStateString(s string) error {
 
 // taskTransitions is the SINGLE source of legal task state transitions.
 var taskTransitions = map[TaskState][]TaskState{
-	// pending -> planning, awaiting_approval, executing, cancelled
-	StatePending: {StatePlanning, StateAwaitingApproval, StateExecuting, StateCancelled},
-	// planning -> awaiting_approval, executing, testing, cancelled, failed
-	StatePlanning: {StateAwaitingApproval, StateExecuting, StateTesting, StateCancelled, StateFailed},
+	// pending -> planning, awaiting_approval, executing, blocked, cancelled
+	StatePending: {StatePlanning, StateAwaitingApproval, StateExecuting, StateBlocked, StateCancelled},
+	// planning -> awaiting_approval, executing, testing, blocked, cancelled, failed
+	StatePlanning: {StateAwaitingApproval, StateExecuting, StateTesting, StateBlocked, StateCancelled, StateFailed},
 	// awaiting_approval -> executing, testing, cancelled, failed, rejected
 	StateAwaitingApproval: {StateExecuting, StateTesting, StateCancelled, StateFailed, StateRejected},
 	// executing -> testing, completed, failed, rejected, cancelled;
@@ -66,6 +67,11 @@ var taskTransitions = map[TaskState][]TaskState{
 	StateExecuting: {StateTesting, StateCompleted, StateFailed, StateRejected, StateCancelled, StateAwaitingApproval},
 	// testing -> completed, failed, rejected, cancelled, executing
 	StateTesting: {StateCompleted, StateFailed, StateRejected, StateCancelled, StateExecuting},
+	// blocked -> executing, cancelled, failed (HI-4, leaf 12). The out-edge
+	// set is frozen by the G-RTS F10 gate: unblock goes straight to
+	// executing (the scheduler promote path), plus the two terminal exits.
+	// blocked -> pending is NOT legal — no silent re-queue.
+	StateBlocked: {StateExecuting, StateCancelled, StateFailed},
 	// completed -> executing (evaluator reopen only, C4 mission-control
 	// foundation leaf 06); every other out-edge from completed stays illegal.
 	StateCompleted: {StateExecuting},

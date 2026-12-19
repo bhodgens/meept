@@ -505,7 +505,7 @@ func (r *Registry) updateState(ctx context.Context, taskID string, state TaskSta
 func ValidTaskState(s TaskState) bool {
 	switch s {
 	case StatePending, StatePlanning, StateAwaitingApproval, StateExecuting,
-		StateTesting, StateCompleted, StateFailed, StateRejected, StateCancelled:
+		StateTesting, StateBlocked, StateCompleted, StateFailed, StateRejected, StateCancelled:
 		return true
 	}
 	return false

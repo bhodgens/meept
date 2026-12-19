@@ -53,7 +53,7 @@ func (d *Dispatcher) sessionEvidence(ctx context.Context, sessionID string) (boo
 			}
 			switch tk.State {
 			case task.StatePending, task.StatePlanning, task.StateAwaitingApproval,
-				task.StateExecuting, task.StateTesting:
+				task.StateExecuting, task.StateTesting, task.StateBlocked:
 				active++
 			}
 		}

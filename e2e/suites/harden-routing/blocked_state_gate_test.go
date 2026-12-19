@@ -1,4 +1,4 @@
-//go:build e2e && harden_routing_pending
+//go:build e2e
 
 // TestBlockedState_* are the G-RTS F10 pins for HI-4 (leaf 12): 'blocked'
 // becomes a first-class, NON-terminal TaskState. Edge set is frozen by the

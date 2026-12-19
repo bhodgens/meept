@@ -20,10 +20,18 @@ const (
 	StateAwaitingApproval TaskState = "awaiting_approval"
 	StateExecuting        TaskState = "executing"
 	StateTesting          TaskState = "testing"
-	StateCompleted        TaskState = "completed"
-	StateFailed           TaskState = "failed"
-	StateRejected         TaskState = "rejected"
-	StateCancelled        TaskState = "cancelled"
+	// StateBlocked is HI-4 (plan 20261218-review-hardening, leaf 12): a
+	// first-class, NON-terminal parked state for work that cannot proceed
+	// until an external condition clears (dependency/gate wait). The legal
+	// edges are frozen by the G-RTS F10 gate: pending/planning -> blocked
+	// in, blocked -> executing|cancelled|failed out. completed -> blocked is
+	// deliberately ILLEGAL (completed's only out-edge stays the C4
+	// evaluator reopen to executing).
+	StateBlocked   TaskState = "blocked"
+	StateCompleted TaskState = "completed"
+	StateFailed    TaskState = "failed"
+	StateRejected  TaskState = "rejected"
+	StateCancelled TaskState = "cancelled"
 )
 
 func (s TaskState) String() string {

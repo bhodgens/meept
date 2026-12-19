@@ -210,8 +210,8 @@ func (t *TaskListTool) Parameters() llm.FunctionParameters {
 		Properties: map[string]llm.ParameterProperty{
 			schemaPropState: {
 				Type:        schemaTypeString,
-				Description: "Optional state filter: pending, planning, executing, testing, completed, failed, cancelled.",
-				Enum:        []string{"pending", "planning", "executing", "testing", "completed", "failed", "cancelled", ""},
+				Description: "Optional state filter: pending, planning, executing, testing, blocked, completed, failed, cancelled.",
+				Enum:        []string{"pending", "planning", "executing", "testing", "blocked", "completed", "failed", "cancelled", ""},
 			},
 			schemaPropLimit: {
 				Type:        schemaTypeInteger,
@@ -309,8 +309,8 @@ func (t *TaskUpdateTool) Parameters() llm.FunctionParameters {
 			},
 			schemaPropState: {
 				Type:        schemaTypeString,
-				Description: "New state: pending, planning, executing, testing, completed, failed, cancelled.",
-				Enum:        []string{"pending", "planning", "executing", "testing", "completed", "failed", "cancelled"},
+				Description: "New state: pending, planning, executing, testing, blocked, completed, failed, cancelled.",
+				Enum:        []string{"pending", "planning", "executing", "testing", "blocked", "completed", "failed", "cancelled"},
 			},
 			"add_memory_ref": {
 				Type:        schemaTypeString,
@@ -362,10 +362,10 @@ func (t *TaskUpdateTool) Execute(ctx context.Context, args map[string]any) (any,
 		// write ANY string as state with no validity or transition check.
 		// Validate the enum value, then enforce the taskTransitions edge.
 		if !task.ValidTaskState(task.TaskState(stateStr)) {
-			return nil, fmt.Errorf("invalid task state %q: must be one of pending, planning, awaiting_approval, executing, testing, completed, failed, rejected, cancelled", stateStr)
+			return nil, fmt.Errorf("invalid task state %q: must be one of pending, planning, awaiting_approval, executing, testing, blocked, completed, failed, rejected, cancelled", stateStr)
 		}
 		if err := taskObj.SetStateChecked(task.TaskState(stateStr)); err != nil {
-			return nil, fmt.Errorf("invalid task state transition: %w (allowed transitions: pending -> planning/awaiting_approval/executing/cancelled; planning -> awaiting_approval/executing/testing/cancelled/failed; awaiting_approval -> executing/testing/cancelled/failed/rejected; executing -> testing/completed/failed/rejected/cancelled/awaiting_approval; testing -> completed/failed/rejected/cancelled/executing; completed -> executing (evaluator reopen only))", err)
+			return nil, fmt.Errorf("invalid task state transition: %w (allowed transitions: pending -> planning/awaiting_approval/executing/blocked/cancelled; planning -> awaiting_approval/executing/testing/blocked/cancelled/failed; awaiting_approval -> executing/testing/cancelled/failed/rejected; executing -> testing/completed/failed/rejected/cancelled/awaiting_approval; testing -> completed/failed/rejected/cancelled/executing; blocked -> executing/cancelled/failed; completed -> executing (evaluator reopen only))", err)
 		}
 	}
 
