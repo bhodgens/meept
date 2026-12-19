@@ -137,7 +137,8 @@ re-planning.
   cmd.Wait() reaper goroutine + select (leaf 04's proven shape).
   Leaf 04 also fixed it in durability_gate's waitForExit + flagged
   4 OTHER silent in-memory fallbacks (NewDualStore, parks.db,
-  turnjournal.db, agent-state persister) left as HI-2 out-of-scope.
+  turnjournal.db, agent-state persister) left as HI-2 out-of-scope
+  -> filed as #268 (per-site refuse-or-surface decisions).
 - 'Remaining issues' scope = these three trees + their filed issues. The
   repo's ~80 older open issues are pre-existing backlog, out of scope;
   final report lists disposition without touching them.
