@@ -318,6 +318,17 @@ re-planning.
   LoadUser/Registry; C6-parity brief cross-refs leaf 08's
   shipped Dart rules; gate_pending lift + TestUserTheme green).
   Then: 05 -> theme merge.
+- Leaf 03 FORMAL reconciled 10:49 (matches 3a1604dbb; all 14
+  files accounted incl headless_test rig mirror + golden
+  theme_picker.txt; gate = tag-line only confirmed). Adjudicati-
+  ons: (a) apply-then-persist DEVIATION ACCEPTED — structurally
+  equivalent to C3 persist-then-apply (bad names abort in
+  ApplyTheme before any write; persist failure honestly reported
+  as session-only), safer error semantics. (b) #275 filed:
+  persistVerbosity sibling lacks the MkdirAll fresh-HOME fix
+  (:495 exists ONLY in persistUITheme — verified). (c) leaf-05
+  brief MUST include docs/workflows/tui.md /theme row (its own
+  note: C3 consumers = leaf 05).
 
 ## Environment / hazards
 
