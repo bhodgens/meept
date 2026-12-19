@@ -26,6 +26,7 @@ Tools are the primary mechanism by which the LLM agent interacts with the system
 - [func ConversationFromContext\(ctx context.Context\) any](<#ConversationFromContext>)
 - [func GetCategory\(t Tool\) string](<#GetCategory>)
 - [func GetMaxResultTokens\(t Tool\) int](<#GetMaxResultTokens>)
+- [func HasRetryPolicy\(toolName string\) bool](<#HasRetryPolicy>)
 - [func IsNoWorkingDir\(err error\) bool](<#IsNoWorkingDir>)
 - [func NetworkClassFromContext\(ctx context.Context\) string](<#NetworkClassFromContext>)
 - [func NoPathError\(tool string\) error](<#NoPathError>)
@@ -60,8 +61,10 @@ Tools are the primary mechanism by which the LLM agent interacts with the system
   - [func \(r \*Registry\) List\(\) \[\]Tool](<#Registry.List>)
   - [func \(r \*Registry\) Names\(\) \[\]string](<#Registry.Names>)
   - [func \(r \*Registry\) Register\(tool Tool\)](<#Registry.Register>)
+  - [func \(r \*Registry\) SetDefaultToolTimeout\(d time.Duration\)](<#Registry.SetDefaultToolTimeout>)
   - [func \(r \*Registry\) SetGate\(g ExecGate\)](<#Registry.SetGate>)
   - [func \(r \*Registry\) SetSchemaMode\(mode SchemaMode, alwaysFull \[\]string\)](<#Registry.SetSchemaMode>)
+  - [func \(r \*Registry\) SetToolTimeout\(name string, d time.Duration\)](<#Registry.SetToolTimeout>)
   - [func \(r \*Registry\) ToLLMDefinitions\(\) \[\]llm.ToolDefinition](<#Registry.ToLLMDefinitions>)
   - [func \(r \*Registry\) ToolsByCategory\(\) map\[string\]\[\]string](<#Registry.ToolsByCategory>)
   - [func \(r \*Registry\) Unregister\(name string\) error](<#Registry.Unregister>)
@@ -150,6 +153,10 @@ Tools are the primary mechanism by which the LLM agent interacts with the system
 <a name="ErrCodeInvalidArgs"></a>ErrCodeInvalidArgs is the machine\-readable ErrCode stamped on tool\-result envelopes whose arguments failed the registry\-level schema gate \(ValidateToolArgs\) before the tool could run.
 
 	const ErrCodeInvalidArgs = "invalid_args"
+
+<a name="ErrCodeToolTimeout"></a>ErrCodeToolTimeout is the machine\-readable ErrCode stamped on result envelopes whose execution was cut short by the registry\-applied timeout. The agent executor uses the same string for its declared TimeoutMs lane \(internal/agent toolTimeoutErrCode\).
+
+	const ErrCodeToolTimeout = "TOOL_TIMEOUT"
 
 ## Variables
 
@@ -266,6 +273,13 @@ GetCategory returns the tool's category, or "general" if it doesn't implement Ca
 	func GetMaxResultTokens(t Tool) int
 
 GetMaxResultTokens returns the tool's declared result\-token floor, or 0 when the tool does not implement ResultSizer or declares a non\-positive floor. The returned value is the RAW declaration: the agent loop caps it at ToolResultMaxTokens \(kept in internal/agent to avoid an import cycle\).
+
+<a name="HasRetryPolicy"></a>
+## func HasRetryPolicy
+
+	func HasRetryPolicy(toolName string) bool
+
+HasRetryPolicy reports whether toolName has an EXPLICIT entry in the registry retry policy table \(as opposed to the conservative "default" fallback\). Callers that must not change behavior for unlisted tools — the agent executor's registry\-retry lane, mission\-control\-foundation leaf 08 — consult this to route only policy\-covered names through ExecuteWithRetry and leave every other name on their legacy path.
 
 <a name="IsNoWorkingDir"></a>
 ## func IsNoWorkingDir
@@ -602,6 +616,13 @@ Names returns a sorted list of all registered tool names.
 
 Register adds a tool to the registry. If a tool with the same name already exists, it will be replaced.
 
+<a name="Registry.SetDefaultToolTimeout"></a>
+### func \(\*Registry\) SetDefaultToolTimeout
+
+	func (r *Registry) SetDefaultToolTimeout(d time.Duration)
+
+SetDefaultToolTimeout arms the registry\-wide per\-call budget applied to tools without a self\-declared timeout and without a per\-name override. d \<= 0 disables the wrapper \(legacy unbounded delegate\). This is the daemon's config seam for tools.default\_timeout\_secs.
+
 <a name="Registry.SetGate"></a>
 ### func \(\*Registry\) SetGate
 
@@ -621,6 +642,13 @@ SetSchemaMode configures how tool definitions are exposed to the LLM.
 In SchemaModeIndexed, tools named in alwaysFull keep their complete schemas; all other tools are stubbed to a one\-line description ending in \` use tool\_view\{name\}.\` and an empty object parameter schema. The tool\_view meta tool is always implicitly added to the always\-full set so the expansion mechanism is itself never stubbed, even if the caller omits it. In SchemaModeFull \(and for any unrecognized mode value, which is treated as full\) every tool ships its complete schema — byte\-identical legacy behavior.
 
 It is safe to call at runtime while other goroutines read definitions; mode switches take effect on the next GetDefinitions/ToLLMDefinitions call. Note that switching modes changes the definitions payload and will invalidate provider\-side prompt caches by design.
+
+<a name="Registry.SetToolTimeout"></a>
+### func \(\*Registry\) SetToolTimeout
+
+	func (r *Registry) SetToolTimeout(name string, d time.Duration)
+
+SetToolTimeout sets the per\-tool override budget for one exact tool name \(the registry seam for the tools.timeouts map\). The daemon wires it from config at registry construction. d \<= 0 removes an override and falls back to the default.
 
 <a name="Registry.ToLLMDefinitions"></a>
 ### func \(\*Registry\) ToLLMDefinitions

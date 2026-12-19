@@ -1,4 +1,4 @@
-//go:build e2e && harden_security_pending
+//go:build e2e
 
 // TestAllowedUIDs_Rejects is the G-SEC F6 pin (finding F, leaf 08): with a
 // non-empty AllowedUIDs list and enforcement on, a peer whose kernel-

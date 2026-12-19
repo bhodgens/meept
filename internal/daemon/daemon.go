@@ -257,6 +257,12 @@ func New(cfg *Config) (daemon *Daemon, err error) {
 	if fullCfg.Transport.RPC.Enabled {
 		rpcServer = rpc.New(&rpc.Config{
 			SocketPath: cfg.SocketPath,
+			// Leaf 08 (finding F): the peer-cred allowlist is now real
+			// enforcement at the accept stage when a list is set.
+			// enforce_allowed_uids=false is the log-only rollback flag.
+			AllowedUIDs:        fullCfg.Transport.RPC.AllowedUIDs,
+			EnforceAllowedUIDs: fullCfg.Transport.RPC.EnforceAllowedUIDs,
+			PeerCredLog:        &fullCfg.Transport.RPC.PeerCredLog,
 		}, msgBus, logger)
 
 		// Async chat submit (leaf 02): the proxy's default submit handler
@@ -908,6 +914,9 @@ func New(cfg *Config) (daemon *Daemon, err error) {
 		// maps a primary session id or thread id to the owning
 		// conversation. nil-safe setter: unset keeps legacy behavior.
 		rpcServer.SetDispatchSessionStore(nilSafeSessionStore(components))
+		// Leaf 08: count accept-stage UID rejections in metrics_live
+		// (rpc.uid_rejected, tag reason). Nil-safe setter.
+		rpcServer.SetMetricsStore(metricsStore)
 		logger.Info("Dispatch trace RPC handlers registered")
 	}
 
