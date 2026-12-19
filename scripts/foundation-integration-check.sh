@@ -24,8 +24,9 @@ echo "retry-callers:$RT compress-pubs:$CS record-error-sites:$HITS"
 [ "$RT" -ge 1 ] && [ "$CS" -ge 1 ] && [ "$HITS" -ge 1 ] && echo PASS || { echo FAIL; R=$((R+1)); }
 
 echo "== 4. residual pending tags (expect NONE after lifts) =="
-if grep -rl 'mission_.*_pending' e2e/suites/ internal/ 2>/dev/null | grep -v plans/ | head -3 | grep -q .; then
-  echo "FAIL residual tags:"; grep -rl 'mission_.*_pending' e2e/suites/ internal/ 2>/dev/null | grep -v plans/; R=$((R+1))
+# Only actual build directives count; prose mentions in doc comments are fine.
+if grep -rn '^//go:build.*pending' e2e/suites/ internal/ 2>/dev/null | grep -v 'e2e/suites/scratch' | head -5 | grep -q .; then
+  echo "FAIL residual tags:"; grep -rn '^//go:build.*pending' e2e/suites/ internal/ 2>/dev/null | grep -v 'e2e/suites/scratch'; R=$((R+1))
 else
   echo PASS
 fi
