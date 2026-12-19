@@ -187,6 +187,15 @@ re-planning.
 - Dispatched 08:04: rh leaf 02 (completejob evidence gating on
   HI-1, deleg_cbd3613a). Remaining rh queue: 12 after 02 (table
   deps G-RTS+02), 18 doc sweep last, integration leaf, merge.
+- Leaf 01 FORMAL closeout 08:07: report reconciles with
+  19a0abb0e. #271 filed: ToolTimeout/Execute_Timeout hang
+  bisect-PROVEN pre-existing at 568f604d1 (leaf 01 ran my steer's
+  baseline command in /tmp/rh-b568); interim skip recipe is now
+  load-bearing in two leaves' verifies -> fix right after merge.
+  Staging-sweep tally complete: sibling content absorbed by
+  568f604d1 = leaf 08 enforce_uids field, leaf 01 CompletionStrict
+  field+default+features.md section (also 1ccc62fc6); all
+  annotated, all verified intact, no rewrites.
 - 'Remaining issues' scope = these three trees + their filed issues. The
   repo's ~80 older open issues are pre-existing backlog, out of scope;
   final report lists disposition without touching them.
