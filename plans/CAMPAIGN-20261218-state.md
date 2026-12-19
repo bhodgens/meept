@@ -243,6 +243,20 @@ re-planning.
 - 'Remaining issues' scope = these three trees + their filed issues. The
   repo's ~80 older open issues are pre-existing backlog, out of scope;
   final report lists disposition without touching them.
+- CAMPAIGN MERGE COMPLETE 09:08: rh merged to main (79fb5ddea;
+  sole conflict e2e/manifest.json resolved take-both — regex
+  first-pass corrupted JSON, redone via validated script +
+  git checkout -m restore; harden-intake flipped implemented,
+  suite green on branch). Post-merge serial verify: build +
+  8 e2e suites green. ALL THREE TREES ON MAIN (foundation,
+  overwatch bc6a34d34, review-hardening 79fb5ddea).
+- Dispositions 09:09: #253 CLOSED (leaf 18 fix), #269 CLOSED
+  (recorded-decision pattern), #251 open w/ prerequisites-met
+  comment (needs dedicated tree, owner go). All other open
+  issues (#252, #254-268, #271-273 minus closes) are follow-up
+  class with revisit conditions on-file per standing rule.
+- NOT PUSHED: main is 129 ahead of upstream/main. Push is an
+  owner decision (pre-push gate + repo rule: never push unasked).
 
 ## Environment / hazards
 
