@@ -2,11 +2,11 @@
 // backend API contracts OW-C1 (project.missions, leaf 01) and OW-C2
 // (attention.list, leaf 02) from plans/20261218-overwatch-tab/master.md.
 //
-// The gate tests carry `//go:build e2e && overwatch_apis_pending` and are
-// intentionally excluded from the default e2e sweep until leaves 01/02
-// register the handlers; the impl leaves lift only the
-// `&& overwatch_apis_pending` token (master.md A1). This doc.go keeps the
-// package loadable for the pre-commit analyzers.
+// The gate tests originally carried `//go:build e2e &&
+// overwatch_apis_pending` and were excluded from the default e2e sweep
+// until leaves 01/02 registered the handlers; both impl leaves lifted the
+// `&& overwatch_apis_pending` token once green (master.md A1). This
+// doc.go keeps the package loadable for the pre-commit analyzers.
 //
 // Seam: behavior-at-the-socket over the hermetic scratch daemon
 // (harness.Start + harness.DialRPC), seeding through existing surfaces
