@@ -265,14 +265,14 @@ Output: APPROVED or a list of specific gaps.
 |-------|--------|------------|-------------|
 | T-G1 | TESTS_VALIDATED (commit 30bfee15b; tagged RED, manifest todo->green at impl) | 0 | e2e/suites/mission-cost; A2 tag protocol applied |
 | T-G2 | IN_PROGRESS | 0 | gate child sa-1 running |
-| T-G3 | IN_PROGRESS | 0 | gate child sa-2 running |
+| T-G3 | TESTS_VALIDATED | 0 | commit f6b49338f (retagged mission_reopen_pending + doc.go + manifest todo) |
 | T-G4 | IN_PROGRESS | 0 | gate child sa-3 running |
-| 01 | IN_PROGRESS | 0 | leaf child dispatched (deleg_1a3b9e12) |
-| 02 | PENDING | 0 | |
-| 03 | PENDING | 0 | |
+| 01 | COMPLETE | 0 | commits de6813963+1fc2f2f48; T-G1 schema+round-trip GREEN; delta: dflt_value db-tag |
+| 02 | IN_PROGRESS | 0 | child deleg_c3e5f583 (client.go + resolver wiring) |
+| 03 | COMPLETE | 0 | commit 92438c5cc; usage_cost.go C2 verbatim, rollup tag lifted, T-G1 suite 4/4 GREEN; delta: gofmt smart-quote ascii repair |
+| 06 | IN_PROGRESS | 0 | child deleg_9c7708ab (reopen edge vs T-G3 half; gate-file split sanctioned) |
 | 04 | PENDING | 0 | |
 | 05 | PENDING | 0 | |
-| 06 | PENDING | 0 | |
 | 07 | PENDING | 0 | |
 | 08 | PENDING | 0 | |
 | 09 | PENDING | 0 | |
