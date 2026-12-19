@@ -114,6 +114,17 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
         return const NoTransitionPage(child: _LayoutShell(tab: HomeTab.agents));
       },
     ),
+    // Overwatch (plan 20261218-overwatch-tab, OW-C3): mission board next to
+    // the agents tab. Same shell shape as the other HomeTab routes.
+    GoRoute(
+      path: '/overwatch',
+      name: 'overwatch',
+      pageBuilder: (context, state) {
+        return const NoTransitionPage(
+          child: _LayoutShell(tab: HomeTab.overwatch),
+        );
+      },
+    ),
     GoRoute(
       path: '/activity',
       name: 'activity',
@@ -421,6 +432,9 @@ extension AppRouterExtension on BuildContext {
 
   /// Navigate to the agents tab (replace current entry).
   void goAgents() => go('/agents');
+
+  /// Navigate to the overwatch tab (replace current entry).
+  void goOverwatch() => go('/overwatch');
 
   /// Navigate to the queue tab (replace current entry).
   void goQueue() => go('/queue');
