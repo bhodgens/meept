@@ -196,12 +196,16 @@ re-planning.
   568f604d1 = leaf 08 enforce_uids field, leaf 01 CompletionStrict
   field+default+features.md section (also 1ccc62fc6); all
   annotated, all verified intact, no rewrites.
-- Leaf 02 committed 08:22 (178241f25, 23/23): T1 scope PRE-SHIPPED
+- Leaf 02 committed 08:22, amended 08:25 -> 279f4f9d6 (23/23):
+  4 pins total (rollback pair + legacy-jobs-only no-deadlock +
+  allow-side anti-over-block; report completeness check caught
+  my first message naming only 2). T1 scope PRE-SHIPPED
   inside leaf 01's 19a0abb0e (AllStepsHaveTerminalEvidence/hasStepRows/
-  completionStrict+CompleteJob gate) — recorded overlap, no rework;
-  leaf 02's delta = D3 rollback-flag MIRROR pins (gate-side +
-  unit-side: strict=false restores count-only byte-identically
-  against the same evidence-less fixture). 16/18 units committed.
+  completionStrict+CompleteJob gate) — recorded overlap, no rework.
+  NOTE on record: Registry.CompleteJob has NO production callers
+  (defense-in-depth API kept alive per leaf doc; builtin/task.go
+  uses SetStateChecked) — final-report disposition item.
+  16/18 units committed.
 - Dispatched 08:23: rh leaf 12 (StateBlocked + HI-4 edges,
   deleg_bbbb25c2) — blessed #271 skip recipe in brief; sole
   runner; wholesale staging legal again after it. Remaining:
