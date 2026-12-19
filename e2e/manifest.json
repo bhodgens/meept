@@ -2135,12 +2135,12 @@
     {
       "name": "harden-durability",
       "dir": "e2e/suites/harden-durability",
-      "status": "todo"
+      "status": "implemented"
     },
     {
       "name": "harden-security",
       "dir": "e2e/suites/harden-security",
-      "status": "todo"
+      "status": "implemented"
     },
     {
       "name": "harden-routing",

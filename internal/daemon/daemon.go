@@ -1862,6 +1862,16 @@ func New(cfg *Config) (daemon *Daemon, err error) {
 				httpOpts = append(httpOpts, http.WithWebhookRoute(components.EmployeeManager.RegisterWebhookRoute))
 				logger.Info("webhook trigger route enabled", "path", "POST /api/v1/webhooks/{id}")
 			}
+
+			// Intake webhook source seam (HI-6, leaf 15): mounts
+			// POST /api/v1/intake/events ONLY when intake.sources lists
+			// kind="webhook" entries under an enabled [intake] block.
+			// The bridge resolves the goal linker lazily per request —
+			// this options block runs before components.Start, where
+			// EmployeeManager/EffectsLedger land.
+			if bridge := wireIntakeWebhookSources(components, logger); bridge != nil {
+				httpOpts = append(httpOpts, http.WithIntakeWebhookRoute(bridge.RegisterRoutes))
+			}
 			if rpcServer != nil && components.EmployeeManager != nil {
 				agentHandler := employeepkg.NewAgentAPIHandler(employeepkg.RPCCallback(rpcServer.CallMethod))
 				// Same store HTTP auth already validated against. Nil when

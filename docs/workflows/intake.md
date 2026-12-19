@@ -91,7 +91,54 @@ by default:
 
 `ValidateEnabled` names EVERY missing required field, and the wiring is
 fail-closed: an invalid block logs Warn naming the fields and schedules
-nothing.
+nothing. With `sources` present it also validates each entry per kind
+(`github` needs a valid `repo` "owner/repo", `webhook` needs a
+`source_id`, any other kind is rejected).
+
+## Webhook intake source (HI-6, leaf 15)
+
+`intake.sources` is the provider-agnostic source registry. A
+`{"kind": "webhook", "source_id": "wh-main"}` entry makes the daemon
+mount `POST /api/v1/intake/events` (only when the block is enabled and
+at least one webhook entry exists; `sources` empty = no route at all).
+The route is served on the normal protected mux: it inherits the
+server's rate-limit + bearer-key auth chain exactly like every other
+`/api/v1` endpoint — unlike the Telnyx voice/messaging webhooks there is
+no signature exemption, since intake events are operator/GUI posts.
+
+Wire payload: `{source_id, event_id, title, body, labels}`.
+`source_id` may be omitted when exactly one webhook source is wired.
+Responses:
+
+- `202 {accepted, ticket_id}` — new event mapped to a goal;
+- `200 {duplicate: true}` — repeat `event_id`: idempotent no-op, the
+  event projects exactly once ever (dedupe is pinned at the source seam,
+  `WebhookSource.Ingest`, on top of the effects-ledger IntakeKey);
+- `400` — malformed JSON, missing `event_id`, or empty title+body;
+- `404` — unknown `source_id` (fail closed: only registry ids answer);
+- `503` — intake disabled (config reload) or linker deps unwired;
+- `500` — goal mapping failed after accept; the event id stays deduped,
+  so re-posting under the SAME id replays nothing: fix routing and
+  re-post under a fresh `event_id`.
+
+One projection path: the webhook event maps to the same provider-agnostic
+`intake.Ticket` the GitHub poller emits (Ticket.ID = event_id, Repo =
+source_id, so the goal's TriggerRef is `intake:<source_id>#<event_id>`)
+and runs through the same `Linker.EnsureGoal` the poll tick uses. The
+plan->projection pipeline downstream of that is the existing
+`plan.executing`/`plan.phase_state` bus subscription path — the handler
+never calls the projector. Scope note: the GitHub Projects board
+projection stays watch-repo-scoped — `projectPlanFromEvent` skips goals
+whose TriggerRef repo differs from `watch_repo`, and webhook tickets
+carry the source_id in that slot, so a webhook goal's plan tree is NOT
+mirrored to the GitHub board today (documented v1 boundary; the goal/plan
+pipeline itself is identical for both sources). Seam shape: `intake.WebhookSource` satisfies the exported
+`intake.Poller` interface with a no-op `Poll()` (push adapter — the
+registry keeps poll and push sources under one interface).
+
+The in-memory dedupe window holds 4096 event ids per source (FIFO);
+older re-posts re-accept at the seam, where the ledger-level IntakeKey
+dedupe remains the outer guard.
 
 For projection (`project_number` > 0): the board must already exist in
 the watch repo's GitHub Projects V2, owned by the token's user or

@@ -243,6 +243,34 @@ type IntakeConfig struct {
 	// ProjectNumber is a GitHub Projects V2 project number for
 	// ticket projection; 0 = projection disabled.
 	ProjectNumber int64 `json:"project_number" toml:"project_number"`
+	// Sources is the intake source registry (HI-6, leaf 15): a list of
+	// kind-bearing entries driving daemon wiring — {kind:"github",
+	// repo, required_labels} and {kind:"webhook", source_id}. Empty
+	// (the shipped default) keeps the legacy single-poller shape: the
+	// top-level watch_repo/required_labels fields build the one GitHub
+	// source, byte-identical wiring. When non-empty the registry is
+	// authoritative and each entry is validated per kind.
+	Sources []IntakeSource `json:"sources" toml:"sources"`
+}
+
+// IntakeSource is one entry of intake.sources (HI-6). Kind selects the
+// built-in source implementation; the kind-specific params are flat
+// here because the registry is small and config decoding stays
+// schema-typed (no map[string]any escape hatch).
+type IntakeSource struct {
+	// Kind is the registry key: "github" (poll watch repo) or "webhook"
+	// (push source feeding the same ticket->goal->projection seam). Any
+	// other value fails ValidateEnabled — the registry knows only
+	// shipped kinds.
+	Kind string `json:"kind" toml:"kind"`
+	// Repo is the "owner/repo" watched — REQUIRED for kind "github".
+	Repo string `json:"repo" toml:"repo"`
+	// RequiredLabels is the per-source label gate (github kind; empty
+	// = no gate).
+	RequiredLabels []string `json:"required_labels" toml:"required_labels"`
+	// SourceID identifies a webhook source (its tickets namespace as
+	// intake:<sourceID>#<event_id>) — REQUIRED for kind "webhook".
+	SourceID string `json:"source_id" toml:"source_id"`
 }
 
 // KanbanConfig carries the [kanban] board-projection subsystem block
@@ -359,6 +387,24 @@ func (c IntakeConfig) ValidateEnabled() error {
 	}
 	if len(missing) > 0 {
 		return fmt.Errorf("intake.enabled requires intake.%s to be set", strings.Join(missing, " and intake."))
+	}
+	// Per-kind source-registry validation (HI-6, leaf 15): the registry
+	// knows only shipped kinds, and each kind's required params must be
+	// present. Empty Sources is the legacy single-poller shape — valid.
+	for i, src := range c.Sources {
+		switch src.Kind {
+		case "github":
+			owner, repo, ok := strings.Cut(src.Repo, "/")
+			if !ok || owner == "" || repo == "" {
+				return fmt.Errorf("intake.sources[%d]: kind \"github\" requires a valid repo \"owner/repo\", got %q", i, src.Repo)
+			}
+		case "webhook":
+			if src.SourceID == "" {
+				return fmt.Errorf("intake.sources[%d]: kind \"webhook\" requires source_id", i)
+			}
+		default:
+			return fmt.Errorf("intake.sources[%d]: unknown kind %q (registry knows %q and %q)", i, src.Kind, "github", "webhook")
+		}
 	}
 	return nil
 }

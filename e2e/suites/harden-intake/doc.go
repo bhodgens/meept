@@ -3,8 +3,11 @@
 // config intake.sources, and the webhook intake source feeding
 // Projector.EnsureProjectionWithSteps with event_id dedupe.
 //
-// The gate tests carry `//go:build e2e && harden_intake_pending` and are
-// excluded from the default e2e sweep until leaf 15 lands; it lifts only
-// the `&& harden_intake_pending` token. This doc.go keeps the package
-// loadable for the pre-commit analyzers.
+// The gate tests carry `//go:build e2e`; the `&& harden_intake_pending`
+// token was lifted by leaf 15 (intake.WebhookSource/NewWebhookSource/
+// WebhookEvent + config.IntakeSource + IntakeConfig.Sources with
+// per-kind ValidateEnabled now ship). TestPollerSeam_Webhook pins the
+// push source satisfying intake.Poller with source-seam event_id
+// dedupe; TestPollerSeam_Registry pins the intake.sources config shape.
+// This doc.go keeps the package loadable for the pre-commit analyzers.
 package harden_intake

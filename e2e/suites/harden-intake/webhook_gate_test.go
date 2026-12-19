@@ -1,4 +1,4 @@
-//go:build e2e && harden_intake_pending
+//go:build e2e
 
 // TestPollerSeam_* are the G-INTK F12 pins for HI-6 (leaf 15): non-GitHub
 // objective intake reaches the SAME plan projection path as the GitHub
