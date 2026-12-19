@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"errors"
 	"fmt"
 	"image/color"
 	"strings"
@@ -83,12 +84,19 @@ func newDefaultPalette() *Palette {
 	}
 }
 
-// loadTokens parses the embedded theme tokens exactly once. Both the parse
-// result and any parse error are cached; SetPalette surfaces the error.
+// loadTokens resolves the theme tokens exactly once. Leaf 07 (C6): the
+// source is theme.Registry() — built-ins merged with the user file
+// ~/.meept/theme.json5 — not the raw embed, so user variants join palette
+// validation for free. Registry() itself is once-cached and never fails;
+// errPaletteParse stays only for the empty-registry guard (embedded tokens
+// unusable). SetPalette surfaces it.
 func loadTokens() (theme.Tokens, error) {
 	paletteOnce.Do(func() {
-		tokens, err := theme.Parse(theme.TokensJSON5)
-		paletteTokens, errPaletteParse = tokens, err
+		tokens := theme.Registry()
+		if len(tokens) == 0 {
+			errPaletteParse = errors.New("theme: registry empty (embedded tokens unusable)")
+		}
+		paletteTokens = tokens
 	})
 	return paletteTokens, errPaletteParse
 }

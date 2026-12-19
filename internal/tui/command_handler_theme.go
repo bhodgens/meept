@@ -56,14 +56,15 @@ func WithThemeState(get func() string, set func(string)) CommandHandlerOption {
 	}
 }
 
-// registryThemeNames returns every selectable variant from the parsed
-// theme registry (master C1: adding a tokens.json5 variant needs zero
-// code here — this is NOT PaletteNames(), which stays pinned to the three
-// frozen baselines by palette_test.go).
+// registryThemeNames returns every selectable variant from the theme
+// registry (master C1 + leaf 07 C6: adding a tokens.json5 variant or a
+// ~/.meept/theme.json5 user variant needs zero code here — this is NOT
+// PaletteNames(), which stays pinned to the three frozen baselines by
+// palette_test.go).
 func registryThemeNames() []string {
-	tokens, err := theme.Parse(theme.TokensJSON5)
-	if err != nil {
-		// Unusable tokens: name the frozen baselines so error text and the
+	tokens := theme.Registry()
+	if len(tokens) == 0 {
+		// Unusable registry: name the frozen baselines so error text and the
 		// picker still show something (mirrors the bridges' never-panic rule).
 		return append([]string(nil), theme.FrozenVariants...)
 	}

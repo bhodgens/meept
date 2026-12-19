@@ -37,11 +37,10 @@ var (
 // is selectable. Unknown names return an error listing valid ones and leave
 // the current colors untouched.
 func SetPalette(name string) error {
-	tokens, err := theme.Parse(theme.TokensJSON5)
-	if err != nil {
-		return fmt.Errorf("viz: load theme tokens: %w", err)
-	}
-	roles, ok := tokens[name] // Parse validated the role set of every entry
+	// Leaf 07 (C6): validate against the merged registry (built-ins +
+	// ~/.meept/theme.json5 user variants), not the raw embed.
+	tokens := theme.Registry()
+	roles, ok := tokens[name] // Registry validation covered the role set of every entry
 	if !ok {
 		return fmt.Errorf("viz: unknown ui theme %q (valid: %s)",
 			name, strings.Join(tokens.Names(), ", "))

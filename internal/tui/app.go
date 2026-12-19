@@ -311,9 +311,12 @@ func NewApp(socketPath string, cwd string) *App {
 	// Load client configuration first, then run the ONE canonical theme
 	// chain (master C7; leaf 06 T4): ApplyTheme repoints the palette, viz,
 	// and both bridges, then DefaultStyles() below derives from the fresh
-	// Color* vars. Fail-soft: an unknown ui_theme logs and keeps the
-	// built-in cyberpunk defaults, exactly as the previous hand-rolled
-	// SetPalette/viz blocks did.
+	// Color* vars. Leaf 07 (C6): the palette setter's first read warms
+	// theme.Registry() — embedded built-ins merged once with the user file
+	// ~/.meept/theme.json5 — so a user-defined ui_theme validates here and
+	// the /theme picker lists user variants from startup. Fail-soft: an
+	// unknown ui_theme logs and keeps the built-in cyberpunk defaults,
+	// exactly as the previous hand-rolled SetPalette/viz blocks did.
 	clientConfig, clientConfigPath := LoadClientConfigPath()
 	if err := ApplyTheme(clientConfig.Rendering.UITheme); err != nil {
 		slog.Warn("client config: failed to set ui theme, using built-in defaults",

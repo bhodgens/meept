@@ -60,7 +60,7 @@ type RenderingConfig struct {
 	Markdown           bool          `json:"markdown"`            // Enable markdown rendering (default: true)
 	SyntaxHighlighting bool          `json:"syntax_highlighting"` // Enable syntax highlighting (default: true)
 	Theme              string        `json:"theme"`               // Syntax theme (default: "monokai")
-	UITheme            string        `json:"ui_theme"`            // UI color palette variant: "cyberpunk", "midnight", or "solarized" (default: "cyberpunk")
+	UITheme            string        `json:"ui_theme"`            // UI color palette variant: any name in theme.Registry() — built-ins ("cyberpunk", "midnight", "solarized", ...) plus user variants from ~/.meept/theme.json5 (leaf 07 C6) (default: "cyberpunk")
 	WordWrap           bool          `json:"word_wrap"`           // Enable word wrap (default: true)
 	ShowHeader         bool          `json:"show_header"`         // Show header bar with session info (default: true)
 	SidebarAnimation   bool          `json:"sidebar_animation"`   // Enable animated dispatch visualization in sidebar (default: true)
