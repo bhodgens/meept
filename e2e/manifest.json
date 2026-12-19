@@ -163,7 +163,8 @@
       "auth-multiuser"
     ],
     "internal/auditlog/": [
-      "audit-chain"
+      "audit-chain",
+      "harden-durability"
     ],
     "internal/activity/": [
       "smoke",
@@ -190,10 +191,12 @@
       "voice_tts_stt",
       "llama-swap",
       "refusal-supervisor",
-      "harden-completion"
+      "harden-completion",
+      "harden-durability"
     ],
     "internal/daemon/": [
-      "daemon-lifecycle"
+      "daemon-lifecycle",
+      "harden-durability"
     ],
     "internal/llm/": [
       "daemon-lifecycle",
@@ -2119,6 +2122,11 @@
     {
       "name": "harden-completion",
       "dir": "e2e/suites/harden-completion",
+      "status": "todo"
+    },
+    {
+      "name": "harden-durability",
+      "dir": "e2e/suites/harden-durability",
       "status": "todo"
     }
   ],
