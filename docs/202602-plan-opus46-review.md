@@ -1,5 +1,8 @@
 # Meept Codebase Review & Remediation Plan
 
+> As of 2026-12, Meept is a Go codebase; `src/meept/*.py` paths in this
+> document are pre-Go history - see docs/concepts/architecture.md.
+
 **Date**: 2026-02-06
 **Reviewer**: Claude Opus 4.6 (8 parallel code-explorer subagents)
 **Scope**: Full codebase — all Python, Rust, JS, config, docs, and tests
