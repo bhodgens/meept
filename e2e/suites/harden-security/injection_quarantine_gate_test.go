@@ -1,4 +1,4 @@
-//go:build e2e && harden_security_pending
+//go:build e2e
 
 // TestInjectionQuarantine_* are the G-SEC F7 pins (finding G, leaf 09): a
 // security Orchestrator configured with security.injection_mode

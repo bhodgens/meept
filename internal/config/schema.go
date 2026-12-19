@@ -3397,6 +3397,21 @@ type SecurityConfig struct {
 	// docs/agents/opt-in-defaults.md).
 	AgentHandoffMode string `json:"agent_handoff_mode" toml:"agent_handoff_mode"`
 
+	// InjectionMode governs the injection-findings enforcement tier
+	// ([security.injection_mode], G-SEC F7, leaf 09):
+	//   ""           (default) - today's behavior, byte-identical: the
+	//                sanitizer's critical-threat path blocks, findings warn
+	//   "warn"     - explicit tier-1: findings are reported as warnings,
+	//                content passes through; the injection tier never blocks
+	//   "quarantine" - opt-in tier-2: HIGH-confidence findings (critical per
+	//                isCriticalThreat) have their content REPLACED in the
+	//                sanitized context by the sanitizer notice + an
+	//                injection_quarantined audit record; medium/low warns
+	// Empty or invalid values fall back to the no-change posture — NEVER
+	// default-on: false-positive quarantine bricks sessions (master.md
+	// Open Qs; docs/agents/opt-in-defaults.md).
+	InjectionMode string `json:"injection_mode" toml:"injection_mode"`
+
 	// Path fencing for agent sandboxing
 	FenceEnabled   bool     `json:"fence_enabled"    toml:"fence_enabled"`
 	FenceAllowRead []string `json:"fence_allow_read" toml:"fence_allow_read"`
@@ -3622,6 +3637,15 @@ func (c *SecurityConfig) Validate() error {
 	// Validate allowed/blocked paths don't have obvious conflicts
 	if slices.Contains(c.AllowedPaths, "") {
 		return fmt.Errorf("allowed_paths contains empty string")
+	}
+	// injection_mode (G-SEC F7, leaf 09): empty = today's unset posture;
+	// only the two explicit tiers are accepted. Quarantine is opt-in —
+	// never default-on (false-positive quarantine bricks sessions).
+	switch c.InjectionMode {
+	case "", "warn", "quarantine":
+		// valid
+	default:
+		return fmt.Errorf("invalid injection_mode %q: must be warn, quarantine, or empty", c.InjectionMode)
 	}
 	if slices.Contains(c.BlockedPaths, "") {
 		return fmt.Errorf("blocked_paths contains empty string")
