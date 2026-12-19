@@ -313,6 +313,32 @@ Statuses: PENDING | DELTA | VALIDATED. Delta log: (empty)
 Leaf documents freeze at dispatch. Corrections ride dispatch context as
 dated addenda. Never edit a dispatched leaf document mid-execution.
 
+## Dispatch Addenda (dated)
+
+### A1 — 2026-12-19: test-tier placement (repo invariants, learned at foundation execution)
+
+1. Go gate tests go in the hermetic e2e tier (AGENTS.md: "All new feature
+   tests go in the hermetic e2e tier. No new unit test files for new
+   features" — docs/workflows/e2e-testing.md). Placement + tags:
+   - gate-backend-apis.md (T-G1) -> e2e/suites/overwatch-apis/ with
+     `//go:build e2e && overwatch_apis_pending`; verify
+     `go test -tags 'e2e overwatch_apis_pending' ./e2e/suites/overwatch-apis ...`.
+     Impl leaves lift ONLY the `&& overwatch_apis_pending` token.
+   - e2e/manifest.json registration (suites + path_map) is ORCHESTRATOR-
+     owned at gate commit; leaves never edit the manifest.
+   - Harness seams (verified live in mcf worktree):
+     e2e/harness.DialRPC(t, socket).Call/CallResult/CallError
+     (clients.go:306-376), Stack.RunCLI (:1041), RegisterProject (:1066),
+     GetTaskHTTP (:1128), TasksDBPath (:1013), HTTPBaseURL (:1010).
+2. Dart gate tests (gate-client-shell.md) go in ui/flutter_ui/test/e2e/
+   (the gui-flows tier, `flutter test test/e2e`), mirroring pump_app.dart
+   / stub_daemon.dart idioms — NOT test/overwatch/. Red-at-compile is
+   acceptable there (no Go-analyzer equivalent blocks Dart).
+3. RED gates vs the U1000 hook: the foundation tree proved the staticcheck
+   lane compiles tagged test packages and blocks non-compiling commits —
+   the `_pending` tag pattern is mandatory for Go gates, sanctioned-diff
+   token lift for impl leaves.
+
 ## Notes
 
 - Check sibling sessions before wave 1 (`git worktree list`); create the
