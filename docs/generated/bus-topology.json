@@ -613,7 +613,7 @@
     "daemon.reloaded": [
       {
         "file": "internal/daemon/daemon.go",
-        "line": 3503,
+        "line": 3522,
         "payload_keys": [
           "event"
         ]
@@ -622,7 +622,7 @@
     "daemon.stopping": [
       {
         "file": "internal/daemon/daemon.go",
-        "line": 3040,
+        "line": 3059,
         "payload_keys": [
           "event"
         ]
@@ -2610,14 +2610,14 @@
     "tool.execution.complete": [
       {
         "file": "internal/agent/executor.go",
-        "line": 2698,
+        "line": 2826,
         "payload_keys": []
       }
     ],
     "tool.execution.progress": [
       {
         "file": "internal/agent/executor.go",
-        "line": 2643,
+        "line": 2771,
         "payload_keys": [
           "message",
           "percent"

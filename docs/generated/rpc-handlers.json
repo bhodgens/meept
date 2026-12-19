@@ -408,6 +408,36 @@
     "line": 714
   },
   {
+    "topic": "goal.cancel",
+    "handler": "h.handleCancel",
+    "file": "internal/rpc/goal_control.go",
+    "line": 154
+  },
+  {
+    "topic": "goal.graph",
+    "handler": "h.handleGoalGraph",
+    "file": "internal/rpc/goal_graph.go",
+    "line": 168
+  },
+  {
+    "topic": "goal.pause",
+    "handler": "h.handlePause",
+    "file": "internal/rpc/goal_control.go",
+    "line": 152
+  },
+  {
+    "topic": "goal.reopen",
+    "handler": "h.handleReopen",
+    "file": "internal/rpc/goal_reopen.go",
+    "line": 106
+  },
+  {
+    "topic": "goal.resume",
+    "handler": "h.handleResume",
+    "file": "internal/rpc/goal_control.go",
+    "line": 153
+  },
+  {
     "topic": "groups.assign",
     "handler": "h.handleAssign",
     "file": "internal/rpc/groups.go",
