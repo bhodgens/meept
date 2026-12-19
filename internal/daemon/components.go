@@ -515,6 +515,14 @@ type Components struct {
 	// LLM provider manager (for multi-provider failover)
 	LLMProvider llm.Chatter
 
+	// llmGoalResolver is the mission-control-foundation leaf 02 seam:
+	// taskID -> goalID via the task store, set when the task registry
+	// exists. The wiring site bulk-attaches it to the primary and every
+	// auxiliary *llm.Client built so far, and attachLLMGoalResolver covers
+	// clients built later (lazy voice-supervisor path). internal/llm
+	// stays task-import-free; unwired clients keep goal_id "".
+	llmGoalResolver func(taskID string) string
+
 	// Token cache for LLM responses
 	TokenCache *llm.TokenCacheCoordinator
 
@@ -4102,6 +4110,43 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 		c.TaskHandler = task.NewHandler(taskRegistry, msgBus, logger)
 		c.AmendmentMgr = taskRegistry.AmendmentManager()
 
+		// Mission-control-foundation leaf 02 (C1): the llm_calls GoalID
+		// resolver. The client stamps task_id/cost_usd at every
+		// recordUsageStore site; goal_id derives through the stored
+		// closure so internal/llm never imports internal/task
+		// (package-boundary rule). Errors and unknown tasks resolve to
+		// "" (a task without a goal link is legitimate, not a failure).
+		// The client caches resolutions (bounded, negatives TTL'd), so
+		// the tasks.db hit rate is one-per-linked-task, not per-call.
+		if taskStore := c.TaskStore; taskStore != nil {
+			c.llmGoalResolver = func(taskID string) string {
+				if taskID == "" {
+					return ""
+				}
+				t, err := taskStore.GetByID(taskID)
+				if err != nil || t == nil {
+					return ""
+				}
+				return t.GoalID
+			}
+			// Primary + every auxiliary client built so far (classifier,
+			// summarizer, extract, memory/planner/critic models, transcript
+			// summarizer). ProviderManager-internal chatters are reached
+			// through the primary entry below; clients built later go
+			// through attachLLMGoalResolver at their construction site.
+			c.attachLLMGoalResolver(c.LLMClient,
+				c.ClassifierClient, c.SummarizerClient, c.TranscriptSummarizerClient,
+				c.ExtractClient, c.MemoryModelClient, c.PlannerModelClient,
+				c.CriticModelClient, c.HostileCriticModelClient)
+			if pm, ok := c.LLMProvider.(*llm.ProviderManager); ok {
+				if entry := pm.GetPrimaryProvider(); entry != nil {
+					if cli, ok := entry.Chatter.(*llm.Client); ok {
+						c.attachLLMGoalResolver(cli)
+					}
+				}
+			}
+		}
+
 		// Wire up queue with task cancellation callback for interrupt-aware job claiming
 		if c.Queue != nil && taskRegistry.InterruptManager() != nil {
 			c.Queue.(*queue.PersistentQueue).SetTaskCancelledCallback(func(taskID string) (bool, string) {
@@ -6342,7 +6387,7 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 		// voice.SupervisorChatter; the adapter also satisfies the decider
 		// interface.
 		vdeps.SupervisorChatterClient = func(modelRef string) *llm.Client {
-			return createAuxiliaryLLMClientWithResolver(
+			cli := createAuxiliaryLLMClientWithResolver(
 				c.ModelsConfig,
 				modelRef,
 				c.LLMResolver,
@@ -6350,6 +6395,10 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 				budgetTracker,
 				c.MetricsStore,
 			)
+			// Leaf 02 (mcf): lazily-built client, after the bulk
+			// task-store wiring — attach the goal resolver here too.
+			c.attachLLMGoalResolver(cli)
+			return cli
 		}
 		vdeps.SupervisorDeciderFactory = func(modelRef string) voice.SupervisorDecider {
 			cfg := resolveVoiceSupervisorModelConfig(c, modelRef, logger)
@@ -7289,6 +7338,9 @@ func (c *Components) Start(ctx context.Context) error {
 			if modelCfg != nil {
 				auditChatter := llm.NewClient(modelCfg, llm.WithLogger(
 					c.Logger.With("component", "employee-audit-llm")))
+				// Leaf 02 (mcf): late-built client — attach the goal
+				// resolver so its llm_calls rows carry goal attribution.
+				c.attachLLMGoalResolver(auditChatter)
 				auditStore := c.EmployeeManager.AuditStore()
 				postTurn := employee.NewPostTurnAuditor(auditChatter, auditStore, "")
 				periodic := employee.NewPeriodicAuditor(auditChatter, auditStore, driftThreshold)
@@ -7528,8 +7580,12 @@ func (c *Components) Start(ctx context.Context) error {
 					modelCfg = def
 				}
 				if modelCfg != nil {
-					reflector = llm.NewClient(modelCfg, llm.WithLogger(
+					goalLoopCLI := llm.NewClient(modelCfg, llm.WithLogger(
 						c.Logger.With("component", "employee-goal-loop-llm")))
+					// Leaf 02 (mcf): late-built client — goal
+					// attribution on its llm_calls rows too.
+					c.attachLLMGoalResolver(goalLoopCLI)
+					reflector = goalLoopCLI
 				}
 			}
 
@@ -8892,6 +8948,21 @@ func createAuxiliaryLLMClientWithResolver(
 		cli.SetUsageStore(metricsStore)
 	}
 	return cli
+}
+
+// attachLLMGoalResolver applies the taskID->goalID resolver (mission-control
+// foundation leaf 02) to the given clients. Nil-safe on both sides: an
+// unwired resolver (no task store) leaves every client byte-identical to the
+// pre-leaf posture (goal_id "" rows).
+func (c *Components) attachLLMGoalResolver(clis ...*llm.Client) {
+	if c == nil || c.llmGoalResolver == nil {
+		return
+	}
+	for _, cli := range clis {
+		if cli != nil {
+			cli.SetGoalResolver(c.llmGoalResolver)
+		}
+	}
 }
 
 // resolveModelRef resolves a "provider/model-id" reference into an LLM config.
