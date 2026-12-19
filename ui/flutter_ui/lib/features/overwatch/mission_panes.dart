@@ -1,0 +1,1092 @@
+/// Overwatch drill detail pane (leaf 05, plan 20261218-overwatch-tab).
+///
+/// Mirrors the LEFT pane of sketches/mission-control/mission-commander:
+/// goal header (title + state pill + meta + phase chips), then a
+/// GRAPH / COST / VERDICTS tab set over the selected mission's OW-C1
+/// blocks. Colors ONLY via OverwatchColors getters (R4 no-hex gate);
+/// data ONLY via fields present in overwatch_models.dart — display
+/// values the payload lacks are reported as contract gaps in the leaf
+/// report, never invented (see the verdicts[] note in _VerdictsTab and
+/// the budget-cap note in _CostTab).
+///
+/// Leaf 07 composes this into the drill scaffold's detail slot (frozen
+/// class name `MissionPanes`).
+library;
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../theme/typography.dart';
+import 'overwatch_models.dart';
+import 'overwatch_provider.dart';
+import 'overwatch_theme.dart';
+
+/// Drill detail pane for the selected mission (or an explicit mission).
+///
+/// When [mission] is null it follows selectedMissionProvider; with no
+/// mission selected it renders a quiet empty state (never crashes — the
+/// provider may hold data from before a project switch).
+class MissionPanes extends ConsumerStatefulWidget {
+  final ProjectMission? mission;
+
+  const MissionPanes({super.key, this.mission});
+
+  @override
+  ConsumerState<MissionPanes> createState() => _MissionPanesState();
+}
+
+enum _PaneTab { graph, cost, verdicts }
+
+class _MissionPanesState extends ConsumerState<MissionPanes> {
+  _PaneTab _tab = _PaneTab.graph;
+
+  @override
+  Widget build(BuildContext context) {
+    final mission = widget.mission ?? ref.watch(selectedMissionProvider);
+    if (mission == null) {
+      return Center(
+        key: const ValueKey('overwatch-mission-panes-empty'),
+        child: Text(
+          'no mission selected',
+          style: CyberpunkTypography.bodyMedium.copyWith(
+            color: OverwatchColors.textMuted,
+          ),
+        ),
+      );
+    }
+    return Container(
+      key: const ValueKey('overwatch-mission-panes'),
+      color: OverwatchColors.background,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _GoalHeader(mission: mission),
+          _TabBar(
+            selected: _tab,
+            rightLabel: _tabCountLabel(mission),
+            onSelect: (tab) => setState(() => _tab = tab),
+          ),
+          Expanded(
+            child: IndexedStack(
+              index: _tab.index,
+              children: [
+                _GraphTab(mission: mission),
+                _CostTab(mission: mission),
+                _VerdictsTab(mission: mission),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Mockup #tabcount: per-tab summary shown on the tab strip.
+  String _tabCountLabel(ProjectMission mission) {
+    switch (_tab) {
+      case _PaneTab.graph:
+        return '${mission.tasks.length} tasks · ${_stepCount(mission)} steps';
+      case _PaneTab.cost:
+        return '\$${mission.rollup.costUsd.toStringAsFixed(2)} rollup';
+      case _PaneTab.verdicts:
+        return '${_verdictRows(mission).length} review rows';
+    }
+  }
+}
+
+// ===== shared state-string mapping (wire enums verbatim) =====
+
+/// goal.state <- employee.GoalState: active|paused|retired|blocked.
+/// plan/task states extend it with pending|planning|awaiting_approval|
+/// executing|testing|completed|failed|rejected|cancelled|in_progress.
+class _StateRole {
+  final Color color;
+
+  /// true when the pane should pulse/emphasise (mockup blink roles).
+  final bool live;
+
+  const _StateRole(this.color, {this.live = false});
+}
+
+_StateRole _stateRole(String state) {
+  switch (state) {
+    case 'active':
+    case 'in_progress':
+    case 'executing':
+    case 'running':
+    case 'scheduled':
+      return _StateRole(OverwatchColors.stateActive, live: true);
+    case 'testing':
+    case 'reviewing':
+      return _StateRole(OverwatchColors.info, live: true);
+    case 'awaiting_approval':
+    case 'blocked':
+      return _StateRole(OverwatchColors.attention);
+    case 'failed':
+    case 'rejected':
+      return _StateRole(OverwatchColors.stateFailed);
+    case 'completed':
+    case 'approved':
+    case 'confirmed':
+      return _StateRole(OverwatchColors.stateCompleted);
+    case 'retired':
+    case 'cancelled':
+    case 'skipped':
+    default:
+      return _StateRole(OverwatchColors.statePending);
+  }
+}
+
+/// Step state -> mockup step class (done/run/fail/queue).
+enum _StepMark { done, run, fail, queue }
+
+_StepMark _stepMark(String state) {
+  switch (state) {
+    case 'completed':
+    case 'approved':
+      return _StepMark.done;
+    case 'running':
+    case 'reviewing':
+    case 'scheduled':
+      return _StepMark.run;
+    case 'failed':
+    case 'rejected':
+      return _StepMark.fail;
+    default:
+      return _StepMark.queue;
+  }
+}
+
+Color _stepMarkColor(_StepMark mark) {
+  switch (mark) {
+    case _StepMark.done:
+      return OverwatchColors.stateCompleted;
+    case _StepMark.run:
+      return OverwatchColors.stateActive;
+    case _StepMark.fail:
+      return OverwatchColors.stateFailed;
+    case _StepMark.queue:
+      return OverwatchColors.textMuted;
+  }
+}
+
+int _stepCount(ProjectMission mission) =>
+    mission.tasks.fold(0, (sum, t) => sum + t.steps.length);
+
+/// Steps whose depends_on within the same task are not yet done — the
+/// model-derivable blocked-on source (leaf doc: "from pending+unmet-dep").
+List<String> _unmetDeps(MissionTask task, MissionStep step) {
+  const doneStates = {'completed', 'approved'};
+  final byId = {for (final s in task.steps) s.id: s};
+  return step.dependsOn
+      .where((d) => !doneStates.contains(byId[d]?.state))
+      .toList(growable: false);
+}
+
+/// VERDICTS rows: derived from step states (the C3 verdicts[] block is
+/// absent from the frozen OW-C1 model — contract gap, see report).
+class _VerdictRow {
+  final String subjectId;
+  final String verdictLabel;
+  final Color color;
+
+  /// revision pointer: this step revises [revOf], or a later step revises it.
+  final String revisionNote;
+
+  const _VerdictRow(
+    this.subjectId,
+    this.verdictLabel,
+    this.color,
+    this.revisionNote,
+  );
+}
+
+List<_VerdictRow> _verdictRows(ProjectMission mission) {
+  final rows = <_VerdictRow>[];
+  for (final task in mission.tasks) {
+    for (final step in task.steps) {
+      final revises = mission.tasks
+          .expand((t) => t.steps)
+          .where((s) => s.revisionOf == step.id)
+          .map((s) => s.id)
+          .toList(growable: false);
+      final revNote = step.revisionOf.isNotEmpty
+          ? 'revision of ${step.revisionOf}'
+          : revises.isNotEmpty
+          ? '-> ${revises.first}'
+          : '';
+      switch (step.state) {
+        case 'approved':
+        case 'completed':
+          rows.add(
+            _VerdictRow(
+              '${task.id}/${step.id}',
+              'pass',
+              OverwatchColors.stateCompleted,
+              revNote,
+            ),
+          );
+          break;
+        case 'rejected':
+          rows.add(
+            _VerdictRow(
+              '${task.id}/${step.id}',
+              'rejected',
+              OverwatchColors.stateFailed,
+              revNote,
+            ),
+          );
+          break;
+        case 'failed':
+          rows.add(
+            _VerdictRow(
+              '${task.id}/${step.id}',
+              'failed',
+              OverwatchColors.error,
+              revNote,
+            ),
+          );
+          break;
+        case 'reviewing':
+          rows.add(
+            _VerdictRow(
+              '${task.id}/${step.id}',
+              'pending review',
+              OverwatchColors.info,
+              revNote,
+            ),
+          );
+          break;
+        default:
+          // pending/ready/running/scheduled/skipped steps carry no verdict.
+          break;
+      }
+    }
+  }
+  return rows;
+}
+
+// ===== header: title, state pill, meta, phase chips =====
+
+class _GoalHeader extends StatelessWidget {
+  final ProjectMission mission;
+
+  const _GoalHeader({required this.mission});
+
+  @override
+  Widget build(BuildContext context) {
+    final goal = mission.goal;
+    final role = _stateRole(goal.state);
+    final phases = [
+      for (final plan in mission.plans)
+        for (final phase in plan.phases) MapEntry(plan.title, phase),
+    ];
+    return Container(
+      key: const ValueKey('overwatch-goal-header'),
+      padding: const EdgeInsets.fromLTRB(18, 14, 18, 10),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: OverwatchColors.border)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Flexible(
+                child: Text(
+                  goal.objective.isEmpty ? goal.id : goal.objective,
+                  key: const ValueKey('overwatch-goal-title'),
+                  overflow: TextOverflow.ellipsis,
+                  style: CyberpunkTypography.headlineSmall.copyWith(
+                    color: OverwatchColors.textPrimary,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              _StatePill(label: goal.state, color: role.color),
+            ],
+          ),
+          const SizedBox(height: 7),
+          Wrap(
+            spacing: 22,
+            runSpacing: 4,
+            children: [
+              if (mission.plans.isNotEmpty)
+                _meta('plan', mission.plans.first.id),
+              _meta('employee', goal.employeeId),
+              _meta('rounds', '${goal.roundsStarted}/${goal.maxRounds}'),
+              _meta('health', goal.health),
+              _meta('tier', '${goal.autonomyTier}'),
+              _metaNum(
+                'cost rollup',
+                '\$${mission.rollup.costUsd.toStringAsFixed(2)}',
+              ),
+            ],
+          ),
+          if (phases.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            SingleChildScrollView(
+              key: const ValueKey('overwatch-phase-strip'),
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (final entry in phases)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: _PhaseChip(
+                        label: entry.value.name,
+                        tooltip: entry.key.isEmpty
+                            ? entry.value.name
+                            : '${entry.key} · ${entry.value.name}',
+                        role: _stateRole(entry.value.state),
+                        deps: entry.value.dependsOn,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _meta(String label, String value) => _metaRow(label, value, false);
+
+  Widget _metaNum(String label, String value) => _metaRow(label, value, true);
+
+  Widget _metaRow(String label, String value, bool emphasize) {
+    return Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(
+            text: '$label ',
+            style: CyberpunkTypography.bodySmall.copyWith(
+              color: OverwatchColors.textMuted,
+            ),
+          ),
+          TextSpan(
+            text: value,
+            style: CyberpunkTypography.bodySmall.copyWith(
+              color: emphasize
+                  ? OverwatchColors.textPrimary
+                  : OverwatchColors.textPrimary.withValues(alpha: 0.8),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StatePill extends StatelessWidget {
+  final String label;
+  final Color color;
+
+  const _StatePill({required this.label, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+      decoration: BoxDecoration(
+        border: Border.all(color: color.withValues(alpha: 0.5)),
+        borderRadius: BorderRadius.circular(2),
+      ),
+      child: Text(
+        label.toUpperCase(),
+        style: CyberpunkTypography.label.copyWith(
+          fontSize: 10,
+          letterSpacing: 1.6,
+          color: color,
+        ),
+      ),
+    );
+  }
+}
+
+class _PhaseChip extends StatelessWidget {
+  final String label;
+  final String tooltip;
+  final _StateRole role;
+  final List<String> deps;
+
+  const _PhaseChip({
+    required this.label,
+    required this.tooltip,
+    required this.role,
+    required this.deps,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final depText = deps.isEmpty ? '' : '  dep ${deps.join(', ')} -> $label';
+    return Tooltip(
+      message: deps.isEmpty ? tooltip : '$tooltip$depText',
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+        decoration: BoxDecoration(
+          border: Border.all(color: role.color.withValues(alpha: 0.5)),
+          borderRadius: BorderRadius.circular(2),
+          color: role.live
+              ? role.color.withValues(alpha: 0.12)
+              : Colors.transparent,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 5,
+              height: 5,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: role.color,
+              ),
+            ),
+            const SizedBox(width: 6),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 140),
+              child: Text(
+                label,
+                overflow: TextOverflow.ellipsis,
+                style: CyberpunkTypography.bodySmall.copyWith(
+                  fontSize: 10,
+                  letterSpacing: 0.8,
+                  color: role.color,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ===== tab strip =====
+
+class _TabBar extends StatelessWidget {
+  final _PaneTab selected;
+  final String rightLabel;
+  final ValueChanged<_PaneTab> onSelect;
+
+  const _TabBar({
+    required this.selected,
+    required this.rightLabel,
+    required this.onSelect,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 18),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: OverwatchColors.border)),
+      ),
+      child: Row(
+        children: [
+          for (final tab in _PaneTab.values) _tabButton(_paneTabName(tab), tab),
+          const Spacer(),
+          Text(
+            rightLabel,
+            key: const ValueKey('overwatch-pane-tabcount'),
+            style: CyberpunkTypography.bodySmall.copyWith(
+              fontSize: 10,
+              letterSpacing: 1,
+              color: OverwatchColors.textMuted,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _paneTabName(_PaneTab tab) {
+    switch (tab) {
+      case _PaneTab.graph:
+        return 'graph';
+      case _PaneTab.cost:
+        return 'cost';
+      case _PaneTab.verdicts:
+        return 'verdicts';
+    }
+  }
+
+  Widget _tabButton(String label, _PaneTab tab) {
+    final sel = tab == selected;
+    return GestureDetector(
+      key: ValueKey('overwatch-pane-tab-$label'),
+      onTap: () => onSelect(tab),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+        decoration: BoxDecoration(
+          border: Border(
+            bottom: BorderSide(
+              color: sel ? OverwatchColors.info : Colors.transparent,
+              width: 2,
+            ),
+          ),
+        ),
+        child: Text(
+          label.toUpperCase(),
+          style: CyberpunkTypography.label.copyWith(
+            fontSize: 11,
+            letterSpacing: 1.8,
+            color: sel
+                ? OverwatchColors.info
+                : OverwatchColors.textMuted.withValues(alpha: 0.7),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ===== GRAPH tab =====
+
+class _GraphTab extends StatelessWidget {
+  final ProjectMission mission;
+
+  const _GraphTab({required this.mission});
+
+  @override
+  Widget build(BuildContext context) {
+    final taskCount = mission.tasks.length;
+    final stepTotal = _stepCount(mission);
+    return ListView(
+      key: const ValueKey('overwatch-graph-body'),
+      padding: const EdgeInsets.fromLTRB(18, 14, 18, 40),
+      children: [
+        for (final task in mission.tasks) _TaskCard(task: task),
+        // end-of-graph marker so trailing blank space reads intentional.
+        Padding(
+          padding: const EdgeInsets.only(top: 22, left: 2),
+          child: Text(
+            '// end of graph - $taskCount task${taskCount == 1 ? '' : 's'}, '
+            '$stepTotal steps',
+            key: const ValueKey('overwatch-graph-end'),
+            style: CyberpunkTypography.bodySmall.copyWith(
+              fontSize: 10,
+              letterSpacing: 1.2,
+              color: OverwatchColors.textMuted.withValues(alpha: 0.7),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _TaskCard extends StatelessWidget {
+  final MissionTask task;
+
+  const _TaskCard({required this.task});
+
+  @override
+  Widget build(BuildContext context) {
+    final role = _stateRole(task.state);
+    // blocked-on: pending/ready steps with unmet deps (mockup .blk marker).
+    final blockedSteps = task.steps
+        .where((s) => _stepMark(s.state) == _StepMark.queue)
+        .where((s) => _unmetDeps(task, s).isNotEmpty)
+        .toList(growable: false);
+    return Container(
+      key: ValueKey('overwatch-task-${task.id}'),
+      margin: const EdgeInsets.only(bottom: 14),
+      decoration: BoxDecoration(
+        color: OverwatchColors.surface,
+        border: Border.all(color: OverwatchColors.border),
+        borderRadius: BorderRadius.circular(3),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsets.fromLTRB(12, 9, 12, 9),
+            decoration: BoxDecoration(
+              border: Border(bottom: BorderSide(color: OverwatchColors.border)),
+            ),
+            child: Row(
+              children: [
+                // left rail state accent (mockup .task border-left).
+                Container(
+                  width: 2,
+                  height: 14,
+                  margin: const EdgeInsets.only(right: 10),
+                  color: role.color,
+                ),
+                Text(
+                  task.id,
+                  style: CyberpunkTypography.bodyMedium.copyWith(
+                    color: OverwatchColors.textPrimary,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Text(
+                  task.assignedAgent.toUpperCase(),
+                  style: CyberpunkTypography.label.copyWith(
+                    fontSize: 10,
+                    letterSpacing: 1.2,
+                    color: OverwatchColors.textMuted,
+                  ),
+                ),
+                if (blockedSteps.isNotEmpty) ...[
+                  const SizedBox(width: 10),
+                  Flexible(
+                    child: Text(
+                      '⛌ blocked on '
+                      '${_unmetDeps(task, blockedSteps.first).join(', ')}',
+                      overflow: TextOverflow.ellipsis,
+                      style: CyberpunkTypography.bodySmall.copyWith(
+                        fontSize: 10,
+                        color: OverwatchColors.attention,
+                      ),
+                    ),
+                  ),
+                ],
+                const Spacer(),
+                Text(
+                  '${task.progress.completed}/${task.progress.total}',
+                  style: CyberpunkTypography.bodySmall.copyWith(
+                    color: OverwatchColors.textMuted,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Text(
+                  task.state,
+                  style: CyberpunkTypography.label.copyWith(
+                    fontSize: 10,
+                    letterSpacing: 1.4,
+                    color: role.color,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final step in task.steps) _StepRow(task: task, step: step),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StepRow extends StatelessWidget {
+  final MissionTask task;
+  final MissionStep step;
+
+  const _StepRow({required this.task, required this.step});
+
+  @override
+  Widget build(BuildContext context) {
+    final mark = _stepMark(step.state);
+    final color = _stepMarkColor(mark);
+    final unmet = _unmetDeps(task, step);
+    final depText = step.dependsOn.isEmpty
+        ? null
+        : 'dep ${step.dependsOn.join(', ')} -> ${step.id}';
+    return Padding(
+      key: ValueKey('overwatch-step-${task.id}/${step.id}'),
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
+        children: [
+          // left rail connector tick (mockup .step::before).
+          Container(width: 12, height: 1, color: OverwatchColors.border),
+          const SizedBox(width: 9),
+          Container(
+            width: 9,
+            height: 9,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(2),
+              border: Border.all(
+                color: color,
+                width: 1,
+                strokeAlign: BorderSide.strokeAlignCenter,
+              ),
+              color: mark == _StepMark.queue
+                  ? Colors.transparent
+                  : color.withValues(alpha: mark == _StepMark.run ? 0.5 : 1.0),
+            ),
+          ),
+          const SizedBox(width: 10),
+          SizedBox(
+            width: 44,
+            child: Text(
+              step.id,
+              style: CyberpunkTypography.bodySmall.copyWith(
+                fontSize: 10,
+                color: OverwatchColors.textMuted,
+              ),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              step.state,
+              overflow: TextOverflow.ellipsis,
+              style: CyberpunkTypography.bodyMedium.copyWith(
+                fontSize: 11.5,
+                color: mark == _StepMark.fail
+                    ? OverwatchColors.stateFailed
+                    : OverwatchColors.textPrimary.withValues(alpha: 0.85),
+              ),
+            ),
+          ),
+          if (depText != null) ...[
+            const SizedBox(width: 8),
+            Text(
+              depText,
+              key: ValueKey('overwatch-step-dep-${task.id}/${step.id}'),
+              style: CyberpunkTypography.bodySmall.copyWith(
+                fontSize: 10,
+                // unmet deps read amber (blocked-on), met read dim.
+                color: unmet.isEmpty
+                    ? OverwatchColors.textMuted.withValues(alpha: 0.7)
+                    : OverwatchColors.attention,
+              ),
+            ),
+          ],
+          if (step.revisionOf.isNotEmpty) ...[
+            const SizedBox(width: 8),
+            Text(
+              'rev ${step.revisionOf}',
+              style: CyberpunkTypography.bodySmall.copyWith(
+                fontSize: 9,
+                color: OverwatchColors.info,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+// ===== COST tab =====
+
+class _CostTab extends StatelessWidget {
+  final ProjectMission mission;
+
+  const _CostTab({required this.mission});
+
+  @override
+  Widget build(BuildContext context) {
+    final rollup = mission.rollup;
+    // Only mission-level rollup fields exist in OW-C1 (no per-task/per-plan
+    // cost rows, no budget cap) — bars render the fields that are present.
+    final bars = <(String, String, double)>[
+      ('cost usd', '\$${rollup.costUsd.toStringAsFixed(2)}', 1.0),
+      (
+        'tokens sent',
+        _compact(rollup.tokensSent),
+        _ratio(rollup.tokensSent, rollup.tokensSent + rollup.tokensRecv),
+      ),
+      (
+        'tokens recv',
+        _compact(rollup.tokensRecv),
+        _ratio(rollup.tokensRecv, rollup.tokensSent + rollup.tokensRecv),
+      ),
+      ('calls', '${rollup.calls}', _ratio(rollup.calls, 1 + rollup.calls)),
+      ('errors', '${rollup.errors}', _ratio(rollup.errors, 1 + rollup.calls)),
+    ];
+    return ListView(
+      key: const ValueKey('overwatch-cost-body'),
+      padding: const EdgeInsets.fromLTRB(18, 14, 18, 40),
+      children: [
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 640),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic,
+                children: [
+                  Text(
+                    '\$${rollup.costUsd.toStringAsFixed(2)}',
+                    key: const ValueKey('overwatch-cost-total'),
+                    style: CyberpunkTypography.headlineLarge.copyWith(
+                      color: OverwatchColors.textPrimary,
+                    ),
+                  ),
+                  const Spacer(),
+                  // budget cap is NOT in the OW-C1 payload (contract gap):
+                  // per the leaf doc the cap line is omitted with a note.
+                  Text(
+                    'cap n/a — no budget field in payload',
+                    style: CyberpunkTypography.bodySmall.copyWith(
+                      fontSize: 11,
+                      color: OverwatchColors.textMuted,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 20),
+              for (final bar in bars)
+                _CostBar(label: bar.$1, value: bar.$2, fraction: bar.$3),
+              const SizedBox(height: 18),
+              Container(
+                padding: const EdgeInsets.only(left: 12),
+                decoration: BoxDecoration(
+                  border: Border(
+                    left: BorderSide(color: OverwatchColors.border, width: 2),
+                  ),
+                ),
+                child: Text.rich(
+                  TextSpan(
+                    children: [
+                      const TextSpan(text: 'missions on board: '),
+                      TextSpan(
+                        text:
+                            '${mission.plans.length} plans · '
+                            '${mission.tasks.length} tasks · '
+                            '${_stepCount(mission)} steps · '
+                            '${mission.asks} open asks',
+                        style: CyberpunkTypography.bodySmall.copyWith(
+                          color: OverwatchColors.textPrimary,
+                        ),
+                      ),
+                    ],
+                    style: CyberpunkTypography.bodySmall.copyWith(
+                      height: 1.6,
+                      color: OverwatchColors.textMuted,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  static double _ratio(num part, num total) {
+    if (total <= 0) return 0;
+    return (part / total).clamp(0.0, 1.0).toDouble();
+  }
+
+  static String _compact(int n) {
+    if (n >= 1000000) return '${(n / 1000000).toStringAsFixed(1)}m';
+    if (n >= 1000) return '${(n / 1000).toStringAsFixed(1)}k';
+    return '$n';
+  }
+}
+
+class _CostBar extends StatelessWidget {
+  final String label;
+  final String value;
+  final double fraction;
+
+  const _CostBar({
+    required this.label,
+    required this.value,
+    required this.fraction,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final over = label == 'errors' && fraction > 0;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 150,
+            child: Text(
+              label,
+              textAlign: TextAlign.right,
+              style: CyberpunkTypography.bodySmall.copyWith(
+                fontSize: 11,
+                color: OverwatchColors.textPrimary.withValues(alpha: 0.8),
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Container(
+              height: 22,
+              key: ValueKey('overwatch-cost-bar-$label'),
+              decoration: BoxDecoration(
+                border: Border.all(color: OverwatchColors.border),
+                color: OverwatchColors.surface,
+              ),
+              alignment: Alignment.centerLeft,
+              child: FractionallySizedBox(
+                widthFactor: fraction.clamp(0.0, 1.0),
+                child: Container(
+                  color: (over ? OverwatchColors.error : OverwatchColors.info)
+                      .withValues(alpha: 0.85),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          SizedBox(
+            width: 62,
+            child: Text(
+              value,
+              style: CyberpunkTypography.bodySmall.copyWith(
+                fontSize: 11,
+                color: OverwatchColors.textPrimary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ===== VERDICTS tab =====
+
+class _VerdictsTab extends StatelessWidget {
+  final ProjectMission mission;
+
+  const _VerdictsTab({required this.mission});
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = _verdictRows(mission);
+    return ListView(
+      key: const ValueKey('overwatch-verdicts-body'),
+      padding: const EdgeInsets.fromLTRB(18, 14, 18, 40),
+      children: [
+        // honest gap note: OW-C1 payload carries no verdicts[] block
+        // (subject_id/verdict/judge_model_id absent from the frozen
+        // model) — rows below are derived from step states only.
+        Container(
+          key: const ValueKey('overwatch-verdicts-gapnote'),
+          margin: const EdgeInsets.only(bottom: 14),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            border: Border.all(color: OverwatchColors.border),
+            borderRadius: BorderRadius.circular(3),
+          ),
+          child: Text(
+            'verdicts block not in payload — rows derived from step '
+            'states; judge model unavailable',
+            style: CyberpunkTypography.bodySmall.copyWith(
+              fontSize: 10,
+              color: OverwatchColors.textMuted,
+            ),
+          ),
+        ),
+        if (rows.isEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 20),
+            child: Text(
+              '// no verdicted steps yet',
+              style: CyberpunkTypography.bodySmall.copyWith(
+                fontSize: 10,
+                letterSpacing: 1.2,
+                color: OverwatchColors.textMuted.withValues(alpha: 0.7),
+              ),
+            ),
+          ),
+        for (final row in rows)
+          Container(
+            key: ValueKey('overwatch-verdict-row-${row.subjectId}'),
+            margin: const EdgeInsets.only(bottom: 8),
+            decoration: BoxDecoration(
+              color: OverwatchColors.surface,
+              border: Border.all(color: OverwatchColors.border),
+              borderRadius: BorderRadius.circular(3),
+            ),
+            child: IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // left verdict accent (mockup .vrow border-left).
+                  Container(
+                    width: 2,
+                    decoration: BoxDecoration(
+                      color: row.color.withValues(alpha: 0.7),
+                      borderRadius: const BorderRadius.only(
+                        topLeft: Radius.circular(3),
+                        bottomLeft: Radius.circular(3),
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SizedBox(
+                            width: 84,
+                            child: Text(
+                              row.subjectId,
+                              style: CyberpunkTypography.bodySmall.copyWith(
+                                fontSize: 11,
+                                color: OverwatchColors.textPrimary,
+                              ),
+                            ),
+                          ),
+                          _VerdictBadge(
+                            label: row.verdictLabel,
+                            color: row.color,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              row.revisionNote.isEmpty
+                                  ? 'state-derived verdict'
+                                  : row.revisionNote,
+                              style: CyberpunkTypography.bodySmall.copyWith(
+                                fontSize: 11,
+                                height: 1.55,
+                                color: row.revisionNote.isEmpty
+                                    ? OverwatchColors.textMuted
+                                    : OverwatchColors.info,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _VerdictBadge extends StatelessWidget {
+  final String label;
+  final Color color;
+
+  const _VerdictBadge({required this.label, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+      decoration: BoxDecoration(
+        border: Border.all(color: color.withValues(alpha: 0.5)),
+        borderRadius: BorderRadius.circular(2),
+      ),
+      child: Text(
+        label,
+        style: CyberpunkTypography.label.copyWith(
+          fontSize: 9,
+          letterSpacing: 1,
+          color: color,
+        ),
+      ),
+    );
+  }
+}
