@@ -23,6 +23,9 @@ import '../theme/colors.dart';
 import '../theme/typography.dart';
 import '../providers/preferences_provider.dart';
 import '../providers/tool_exit_guard.dart';
+// gRestoredRoute: module-level restore seam (circular import is fine in
+// Dart; route_restore.dart re-exports buildRouter from this file).
+import '../services/route_restore.dart' show gRestoredRoute;
 
 /// Global GoRouter instance, accessible via [routerProvider] or directly.
 ///
@@ -48,9 +51,28 @@ final GlobalKey<NavigatorState> rootNavigatorKey = GlobalKey<NavigatorState>(
   debugLabel: 'root',
 );
 
-final GoRouter router = GoRouter(
+/// Restored-route seam (ui-view-restore leaf 02): the app's startup
+/// initialLocation, seeded by main() from the daemon client config before
+/// the router is first built. Defined in services/route_restore.dart (C3
+/// option A); router.dart imports it so the seam stays module-level.
+final GoRouter router = buildRouter();
+
+/// Builds the app router.
+///
+/// [initialLocation] wins when given; the default reads the module-level
+/// [gRestoredRoute] (seeded by main() after the restore fetch), falling
+/// back to '/'. Exposed on this module because the gate tests pin it here.
+GoRouter buildRouter({String? initialLocation}) {
+  final location = initialLocation ?? gRestoredRoute;
+  if (location != null && location.isNotEmpty && location.startsWith('/')) {
+    return _buildRouter(initialLocation: location);
+  }
+  return _buildRouter(initialLocation: '/');
+}
+
+GoRouter _buildRouter({required String initialLocation}) => GoRouter(
   navigatorKey: rootNavigatorKey,
-  initialLocation: '/',
+  initialLocation: initialLocation,
   debugLogDiagnostics: true,
   routes: [
     // --- Top-level tab routes ---
