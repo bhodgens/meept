@@ -114,6 +114,13 @@ type PersistentQueue struct {
 	// signal must stay visible for as long as the condition persists.
 	scanBoundWarnAt time.Time
 
+	// hardClaimWarnAt is the next time the hard-claim pinned-waiting Warn
+	// may be emitted (HI-5 starvation guard). Same throttle idiom as
+	// scanBoundWarnAt: it fires on every generic-pool poll that finds no
+	// wildcard work while pinned jobs age past the window, so it must be
+	// rate-limited, not per-poll.
+	hardClaimWarnAt time.Time
+
 	// Wake plumbing: Enqueue non-blockingly signals registered waiter
 	// channels so workers claim immediately instead of polling. The send
 	// loop snapshots the waiter set under wakeMu but sends OUTSIDE the
@@ -394,6 +401,9 @@ func (q *PersistentQueue) Claim(ctx context.Context, workerID string, caps []str
 	if !q.hasCancelFilter {
 		claimedJob, err := q.store.ClaimNextForAgent(workerID, caps, agentID)
 		if err != nil {
+			if errors.Is(err, ErrNoJobAvailable) {
+				q.warnHardClaimPinnedWaiting(agentID)
+			}
 			return nil, err
 		}
 		if claimedJob != nil {
@@ -450,8 +460,16 @@ func (q *PersistentQueue) Claim(ctx context.Context, workerID string, caps []str
 			if job.NextRetryAt != nil && !job.NextRetryAt.IsZero() && job.NextRetryAt.After(now) {
 				continue
 			}
-			// Skip jobs targeted to a different agent
-			if agentID != "" && job.AgentID != "" && job.AgentID != agentID {
+			// Skip jobs targeted to a different agent.
+			// Soft mode: a named claimant sees own-pinned + wildcard;
+			// an empty-agentID claimant has no filter (any job).
+			// Hard mode (HI-5): an empty-agentID claimant sees ONLY
+			// wildcard jobs — same partition as the fast-path SQL.
+			if agentID != "" {
+				if job.AgentID != "" && job.AgentID != agentID {
+					continue
+				}
+			} else if q.store.HardClaims() && job.AgentID != "" {
 				continue
 			}
 			// Skip cancelled tasks
@@ -494,6 +512,7 @@ func (q *PersistentQueue) Claim(ctx context.Context, workerID string, caps []str
 	}
 
 	if targetJob == nil {
+		q.warnHardClaimPinnedWaiting(agentID)
 		return nil, ErrNoJobAvailable
 	}
 
@@ -945,6 +964,48 @@ func (q *PersistentQueue) warnScanBound(scanned, bound int) {
 	q.logger.Warn("Claim scan hit row bound with no claimable job",
 		"scanned", scanned, "bound", bound,
 		"warn_throttled_to", scanBoundWarnInterval)
+}
+
+// hardClaimWarnInterval bounds how often the hard-claim pinned-waiting Warn /
+// metric emission may fire (HI-5 starvation guard). Same rationale as
+// scanBoundWarnInterval: this runs once per generic-pool poll.
+const hardClaimWarnInterval = 30 * time.Second
+
+// warnHardClaimPinnedWaiting is the HI-5 starvation guard. In hard claim
+// mode, a generic (empty-agentID) pool worker that found no claimable
+// wildcard job checks whether jobs PINNED to an agent are waiting past the
+// dead-letter aging window (sweepDefaultOlderThan — the repo's existing
+// aging knob; no dedicated config section exists for the queue's sweeper
+// timings, per the reuse directive in the leaf). If so it emits a throttled
+// Warn and the queue.hardclaim_pinned_waiting bus event (carrying the
+// aged-pinned count) so operators/metrics see that the partition is
+// starving pinned work — the intended tradeoff of hard_claims, not a bug,
+// but one an operator should see move. No-op in soft mode (the store probe
+// short-circuits) and for named claimants: their own-pinned backlog is
+// theirs to drain, and a miss there is ordinary contention, not partition
+// starvation. Callers hold q.mu (the whole Claim does), which serializes
+// the throttle; the store query runs under the same lock every other claim
+// call already uses.
+func (q *PersistentQueue) warnHardClaimPinnedWaiting(agentID string) {
+	if agentID != "" {
+		return
+	}
+	waiting, ok := q.store.HardClaimPinnedWaiting(sweepDefaultOlderThan)
+	if !ok || waiting == 0 {
+		return
+	}
+	now := time.Now()
+	if now.Before(q.hardClaimWarnAt) {
+		return
+	}
+	q.hardClaimWarnAt = now.Add(hardClaimWarnInterval)
+	q.logger.Warn("Hard claim mode: agent-pinned jobs waiting past the aging window with no wildcard work for pool workers",
+		"pinned_waiting", waiting,
+		"aging_window", sweepDefaultOlderThan.String(),
+		"warn_throttled_to", hardClaimWarnInterval)
+	q.publishEvent("queue.hardclaim_pinned_waiting", map[string]any{
+		"pinned_waiting": waiting,
+	})
 }
 
 // WakeNotifier is an optional interface a Queue may implement to let

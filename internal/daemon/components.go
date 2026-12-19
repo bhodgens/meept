@@ -3950,6 +3950,11 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 		logger.Warn("Failed to create job queue", "error", err)
 	} else {
 		c.Queue = jobQueue
+		// HI-5 (leaf 13): arm the hard claim partition from
+		// queue.hard_claims (default false = today's soft preference).
+		// Set before any worker polls, so no claim ever sees a
+		// half-initialized mode.
+		jobQueue.Store().SetHardClaims(cfg.Queue.HardClaims)
 		c.QueueHandler = queue.NewHandler(jobQueue, msgBus, logger)
 	}
 

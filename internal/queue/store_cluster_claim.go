@@ -34,7 +34,9 @@ func (s *Store) ClaimNextClustered(workerID, nodeID string, caps []string, agent
 	// Mirrors ClaimNextForAgent's soft-preference query (see that method
 	// for the semantics rationale; kept textually identical on purpose -
 	// divergent claim ordering between clustered and non-clustered paths
-	// would be undebuggable).
+	// would be undebuggable). The HI-5 hard_claims partition applies here
+	// too: with the flag armed, an empty-agentID claimant gets wildcard
+	// jobs only on BOTH paths, so ClusterQueue cannot bypass hard mode.
 	var query string
 	var args []any
 	if agentID != "" {
@@ -52,6 +54,18 @@ func (s *Store) ClaimNextClustered(workerID, nodeID string, caps []string, agent
 			  priority DESC, created_at ASC, id ASC
 			LIMIT 10`
 		args = []any{now, now, agentID, agentID}
+	} else if s.hardClaims.Load() {
+		query = `
+			SELECT id, task_id, agent_id, type, priority, state, payload, required_caps,
+			       max_retries, retry_count, interactive, claimed_by, result, error, created_at, updated_at, due_at, next_retry_at, claim_token
+			FROM jobs
+			WHERE state = 'pending'
+			  AND (due_at IS NULL OR due_at <= ?)
+			  AND (next_retry_at IS NULL OR next_retry_at <= ?)
+			  AND (agent_id IS NULL OR agent_id = '')
+			ORDER BY interactive DESC, priority DESC, created_at ASC, id ASC
+			LIMIT 10`
+		args = []any{now, now}
 	} else {
 		query = `
 			SELECT id, task_id, agent_id, type, priority, state, payload, required_caps,
