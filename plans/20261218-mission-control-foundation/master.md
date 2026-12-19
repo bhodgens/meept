@@ -368,6 +368,19 @@ dated addenda. Never edit a dispatched leaf document mid-execution.
 
 ## Dispatch Addenda (dated)
 
+### A2 — 2026-12-19: gate-tag protocol (compile-hook coexistence)
+
+Gate suites carry `//go:build e2e && <suite>_pending` (directive line 1,
+BEFORE package clause) because the U1000/staticcheck hook lane loads tagged
+test packages and blocks commits that fail to compile (proven at T-G1
+first commit attempt). Protocol:
+
+- RED/gate verification runs: `go test -tags 'e2e <suite>_pending' ./e2e/suites/<suite> -run '<names>' -count=1`
+- Impl leaf sanctioned diff: remove ONLY the `&& <suite>_pending` token from
+  the build line; any other gate-file edit = NEEDS_FIXES.
+- Suite dirs: mission-cost (T-G1), mission-goals (T-G2), mission-reopen
+  (T-G3), mission-wiring (T-G4); tags mission_{cost,goals,reopen,wiring}_pending.
+
 ### A1 — 2026-12-19: e2e-tier test placement (repo invariant)
 
 AGENTS.md hard rule discovered at execution bring-up: "All new feature

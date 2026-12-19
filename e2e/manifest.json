@@ -196,7 +196,8 @@
       "context_warm",
       "sovereign-parity",
       "refusal-supervisor",
-      "context-engineering"
+      "context-engineering",
+      "mission-cost"
     ],
     "internal/logrotate/": [
       "logrotate"
@@ -333,7 +334,8 @@
       "llm-serving-tiers",
       "dispatch-trace",
       "model-rating",
-      "context-engineering"
+      "context-engineering",
+      "mission-cost"
     ],
     "internal/metrics/collector.go": [
       "model-rating"
@@ -2069,6 +2071,11 @@
       "name": "session-origin",
       "dir": "e2e/suites/session-origin",
       "status": "implemented"
+    },
+    {
+      "name": "mission-cost",
+      "dir": "e2e/suites/mission-cost",
+      "status": "todo"
     }
   ],
   "scenarios": [
