@@ -276,7 +276,7 @@ Output: APPROVED or a list of specific gaps.
 | 07 | IN_PROGRESS | 0 | child deleg_467d57a9 (goal.reopen RPC + EffectiveModelWithTier; verifier tag lift on green) |
 | 08 | COMPLETE | 0 | commit 16d563c28; registry retry lane for policy-covered non-streaming tools, executor keeps streaming/unlisted ownership — no N×M double-retry; HasRetryPolicy exported; refusals non-retryable; pins appended to EXISTING executor_retry_test.go; docs/workflows/tool-routing.md section; gate retry-half GREEN under pending tag |
 | 09 | COMPLETE | 0 | commit 594099d7b; RestartServer 3/hr rolling cap, give-up sticky+WARN; gate fixture delta level=warn; white-box aging test (documented tier deviation) |
-| 10 | IN_PROGRESS | 0 | child deleg_68caec1d (RecordError at retry-decision sites; post-02 signature aware) |
+| 10 | COMPLETE | 0 | commit cc1c9ef6d; recordRetryError at retry-scheduling sites in all 3 clients (openai/anthropic/codex), ctx honored in RecordError (ExecContext); error_record+retry_caller tags lifted, mission-wiring GREEN under plain e2e, manifest implemented; also narrows #254 (record-path hunks landed for both twins — cost fields still open) |
 | 11 | COMPLETE | 0 | commit 95314f953; publishCompressSaved both Run paths + TopicCompressSaved + collector subscription (dead-listener fix) + metrics.md/logging.md corrections; compress gate GREEN |
 
 Status values: PENDING | TESTS_IN_PROGRESS | TESTS_VALIDATED | IN_PROGRESS |
