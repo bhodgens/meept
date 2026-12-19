@@ -268,7 +268,7 @@ Output: APPROVED or a list of specific gaps.
 | T-G3 | TESTS_VALIDATED | 0 | commit f6b49338f (retagged mission_reopen_pending + doc.go + manifest todo) |
 | T-G4 | TESTS_VALIDATED | 0 | commit a7aa6b8e4 (4 honest REDs: no restart knob, dead compress listener, error_records unwired, zero ExecuteWithRetry callers) |
 | 01 | COMPLETE | 0 | commits de6813963+1fc2f2f48; T-G1 schema+round-trip GREEN; delta: dflt_value db-tag |
-| 02 | IN_PROGRESS | 0 | child deleg_c3e5f583 (client.go + resolver wiring) |
+| 02 | COMPLETE | 0 | commit bf976d1ff; resolver seam + 13-site wiring table verified, U1000 dead usageCostUSD removed at commit, probe deleted; issue #254 filed (anthropic/codex twins) |
 | 03 | COMPLETE | 0 | commit 92438c5cc; usage_cost.go C2 verbatim, rollup tag lifted, T-G1 suite 4/4 GREEN; delta: gofmt smart-quote ascii repair |
 | 06 | COMPLETE | 0 | commit 46dd4574c; reopen edge exact [executing]; audited task-level transition row via RecordTaskTransition; #251-sibling issue filed: #252 (step_id slot hack); reopen half green, verifier half tagged for 07 |
 | 04 | IN_PROGRESS | 0 | child deleg_2f796a9a (goal_control.go; scratch-copy verify pattern, suite frozen) |
@@ -276,7 +276,7 @@ Output: APPROVED or a list of specific gaps.
 | 07 | PENDING | 0 | after 04/05/06 |
 | 08 | IN_PROGRESS | 0 | child deleg_47cb36d9/0 (executor.go route) |
 | 09 | IN_PROGRESS | 0 | child deleg_47cb36d9/1 (bounded respawn, no-IO-under-mutex) |
-| 10 | PENDING | 0 | after 02 (internal/llm serialize) |
+| 10 | IN_PROGRESS | 0 | child deleg_68caec1d (RecordError at retry-decision sites; post-02 signature aware) |
 | 11 | IN_PROGRESS | 0 | child deleg_bb86bd2d (publisher + collector SUBSCRIPTION per T-G4 discovered issue; docs) |
 
 Status values: PENDING | TESTS_IN_PROGRESS | TESTS_VALIDATED | IN_PROGRESS |
