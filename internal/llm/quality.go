@@ -11,7 +11,169 @@ package llm
 // consults this dimension falls back to its pre-leaf pure-cost order
 // byte-identically. The feature is opt-in by construction.
 
-import "math"
+import (
+	"log/slog"
+	"math"
+	"sync"
+)
+
+// UnratedPolicy decides how a model with an all-zero Quality block
+// ("unrated": never measured) participates in selection when a
+// difficulty-derived quality floor actually binds (floor > 0). Finding K:
+// zero Quality previously passed silently, so complexity-aware routing
+// fell through to plain cost/health ordering on exactly the turns the
+// floor exists to police.
+//
+// Config surface: llm.unrated_policy (review-hardening tree, leaf 11).
+// The default is UnratedPolicyWarn: behavior is byte-identical to the
+// pre-leaf outcome (the unrated model serves), with one slog.Info per
+// model — the silent degradation becomes an observed one, never a new
+// gate. floor and exclude are opt-in and only bind on quality-critical
+// lanes (floor > 0); no policy ever hard-fails selection (the exclude
+// last-resort rule below).
+type UnratedPolicy int
+
+const (
+	// UnratedPolicyWarn serves an unrated model on a floored lane and
+	// logs once per model. Zero-value default.
+	UnratedPolicyWarn UnratedPolicy = iota
+	// UnratedPolicyFloor treats an unrated model as the lowest quality
+	// tier: it cannot satisfy a difficulty-derived QualityFloorFor bar
+	// above zero (it is skipped, like a measured model scoring below
+	// the floor).
+	UnratedPolicyFloor
+	// UnratedPolicyExclude drops unrated models from candidate sets —
+	// UNLESS dropping them would starve the request: when every
+	// remaining candidate is unrated, the first one serves with a warn
+	// (never a hard-fail; selection must always land somewhere).
+	UnratedPolicyExclude
+)
+
+// ParseUnratedPolicy maps a config string to the enum. Unknown or empty
+// values fall back to the warn default (never a fail-closed surprise for
+// a typo); the bool is false when the input was non-empty and unrecognized
+// so callers can warn about the typo.
+func ParseUnratedPolicy(s string) (UnratedPolicy, bool) {
+	switch s {
+	case "", "warn":
+		return UnratedPolicyWarn, true
+	case "floor":
+		return UnratedPolicyFloor, true
+	case "exclude":
+		return UnratedPolicyExclude, true
+	default:
+		return UnratedPolicyWarn, false
+	}
+}
+
+// String renders the policy back to its config vocabulary.
+func (p UnratedPolicy) String() string {
+	switch p {
+	case UnratedPolicyFloor:
+		return "floor"
+	case UnratedPolicyExclude:
+		return "exclude"
+	default:
+		return "warn"
+	}
+}
+
+// IsUnrated reports whether a model is unrated for routing purposes: a
+// nil model counts as unrated (no measured block can exist), otherwise it
+// is exactly Quality.IsZero — the "dimension not measured" state
+// (quality.go IsZero doc).
+func IsUnrated(m *ModelConfig) bool {
+	return m == nil || m.Quality.IsZero()
+}
+
+// UnratedPasses is the frozen gate semantic (G-RTS F9, leaf 11): may a
+// model of this quality participate on a lane whose difficulty-derived
+// floor is floor?
+//
+//	rated model (any non-zero Quality) -> always true: this policy
+//	    governs UNRATED models only; sub-floor measured scores are the
+//	    qualityFilter's own business (position 2, verbatim unchanged).
+//	floor <= 0 (unclassified difficulty / non-quality class) -> always
+//	    true: the lane is not quality-critical, the dimension is inert
+//	    (C2 inertness rule survives the feature).
+//	unrated + floor > 0:
+//	    warn    -> true  (today's outcome pinned: serve, logged once)
+//	    floor   -> false (cannot satisfy a non-zero bar)
+//	    exclude -> false (dropped; the last-resort rule lives at the
+//	              call site, not in this predicate)
+func UnratedPasses(policy UnratedPolicy, q Quality, floor int) bool {
+	if floor <= 0 || !q.IsZero() {
+		return true
+	}
+	return policy == UnratedPolicyWarn
+}
+
+// unratedFloorFor resolves the bar an unrated model faces in one
+// FilterCtx. The chain's Capability is the authoritative class (the
+// qualityFilter already gates on it); when the caller supplied no
+// capability — the live alias paths carry none — the policy must not
+// silently skip the check on every class, so the floor is taken at its
+// WORST across the five measured classes (max floor). Difficulty 0 or a
+// known capability outside the five classes yields 0 = inert, exactly
+// like QualityFloorFor itself.
+func unratedFloorFor(fc *FilterCtx) int {
+	if fc == nil || fc.Difficulty <= 0 {
+		return 0
+	}
+	if fc.Capability != "" {
+		return QualityFloorFor(fc.Difficulty, fc.Capability)
+	}
+	f := 0
+	for _, class := range []QualityClass{QualityChat, QualityCode, QualityReasoning, QualityTooling, QualityLongContext} {
+		if v := QualityFloorFor(fc.Difficulty, string(class)); v > f {
+			f = v
+		}
+	}
+	return f
+}
+
+// unratedWarnOnce dedups the warn policy's "unrated model serving a
+// quality-critical turn" Info to once per model for the lifetime of the
+// process. sync.Map rather than a mutex-guarded map: runSelectionFilters
+// runs both WITH (alias path) and WITHOUT (skill path) r.mu held, so any
+// lock this touched would self-deadlock one side (posture.go lesson); the
+// key space is the configured model set, so it is naturally bounded.
+// Package-level (like stickySessionEndpointCap-style shared conventions):
+// a process serves one logical fleet; a second Resolver must not mint a
+// fresh silence.
+var unratedWarnOnce sync.Map // key: providerID+"\x00"+ModelID
+
+func warnUnratedServing(m *ModelConfig, policy UnratedPolicy, floor int) {
+	if m == nil || policy != UnratedPolicyWarn || floor <= 0 {
+		return
+	}
+	key := m.ProviderID + "\x00" + m.ModelID
+	if _, loaded := unratedWarnOnce.LoadOrStore(key, struct{}{}); loaded {
+		return
+	}
+	slog.Info("unrated model serving a quality-critical turn (llm.unrated_policy=warn; set floor or exclude to gate it)",
+		"provider", m.ProviderID,
+		"model", m.ModelID,
+		"quality_floor", floor,
+	)
+}
+
+// warnUnratedLastResort is the exclude/floor starvation guard's log: the
+// policy would have dropped this unrated model but the candidate set
+// would be empty without it, so it serves with a warning — the leaf-11
+// rule "exclude ... UNLESS it is the only viable option (then serve +
+// warn, never hard-fail selection)".
+func warnUnratedLastResort(m *ModelConfig, policy UnratedPolicy, floor int) {
+	if m == nil {
+		return
+	}
+	slog.Warn("unrated model served as last resort despite llm.unrated_policy gating (never starving a request)",
+		"provider", m.ProviderID,
+		"model", m.ModelID,
+		"unrated_policy", policy.String(),
+		"quality_floor", floor,
+	)
+}
 
 // QualityClass names one measured quality dimension. The five classes are
 // the frozen C2 vocabulary and match the Sovereign Router registry's

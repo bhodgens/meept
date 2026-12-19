@@ -1,4 +1,4 @@
-//go:build e2e && harden_routing_pending
+//go:build e2e
 
 // TestUnrated_PolicyFlagged is the G-RTS F9 pin for finding K (leaf 11):
 // config llm.unrated_policy = warn (default, today's outcome pinned) |
