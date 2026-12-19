@@ -12,20 +12,35 @@ library;
 // ===== OW-C2: attention item =====
 
 /// One option in an attention card's A/B choice (`options[]`).
+/// `resolve` is the leaf-07 option-level wiring: when the option names an
+/// action with a real backend rpc (today task_approval's reject ->
+/// task.reject), the feed carries THAT option's resolve envelope and the
+/// pane dispatches it; null means the option has no server action (stays
+/// disabled with the documented tooltip). Older payloads without the key
+/// parse as null (backward shape tolerance — the item-level resolve stays).
 class AttentionOption {
   final String key;
   final String label;
+  final AttentionResolve? resolve;
 
-  const AttentionOption({required this.key, required this.label});
+  const AttentionOption({required this.key, required this.label, this.resolve});
 
   factory AttentionOption.fromJson(Map<String, dynamic> json) {
+    final resolveRaw = json['resolve'];
     return AttentionOption(
       key: json['key'] as String? ?? '',
       label: json['label'] as String? ?? '',
+      resolve: resolveRaw is Map<String, dynamic>
+          ? AttentionResolve.fromJson(resolveRaw)
+          : null,
     );
   }
 
-  Map<String, dynamic> toJson() => {'key': key, 'label': label};
+  Map<String, dynamic> toJson() => {
+    'key': key,
+    'label': label,
+    if (resolve != null) 'resolve': resolve!.toJson(),
+  };
 }
 
 /// The recommendation attached to an attention item; may be absent/null
@@ -452,13 +467,49 @@ class MissionRollup {
   };
 }
 
-/// One mission: goal + its plans + its tasks + rollup + open asks count.
+/// One model-review verdict (`missions[].verdicts[]`) — the C3
+/// GoalGraphVerdict block reused verbatim (leaf 07 gap-1 fold-in: master.md
+/// Leaf 05 addendum). `subjectId` is the graded step id; `verdict` carries
+/// the frozen category vocabulary ("pass" plus the defect categories).
+class MissionVerdict {
+  final String subjectId;
+  final String verdict;
+  final String judgeModelId;
+  final String createdAt;
+
+  const MissionVerdict({
+    required this.subjectId,
+    required this.verdict,
+    required this.judgeModelId,
+    required this.createdAt,
+  });
+
+  factory MissionVerdict.fromJson(Map<String, dynamic> json) {
+    return MissionVerdict(
+      subjectId: json['subject_id'] as String? ?? '',
+      verdict: json['verdict'] as String? ?? '',
+      judgeModelId: json['judge_model_id'] as String? ?? '',
+      createdAt: json['created_at'] as String? ?? '',
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'subject_id': subjectId,
+    'verdict': verdict,
+    'judge_model_id': judgeModelId,
+    'created_at': createdAt,
+  };
+}
+
+/// One mission: goal + its plans + its tasks + rollup + open asks count
+/// + (leaf 07) its model-review verdicts.
 class ProjectMission {
   final MissionGoal goal;
   final List<MissionPlan> plans;
   final List<MissionTask> tasks;
   final MissionRollup rollup;
   final int asks;
+  final List<MissionVerdict> verdicts;
 
   const ProjectMission({
     required this.goal,
@@ -466,6 +517,7 @@ class ProjectMission {
     required this.tasks,
     required this.rollup,
     required this.asks,
+    this.verdicts = const [],
   });
 
   factory ProjectMission.fromJson(Map<String, dynamic> json) {
@@ -506,6 +558,14 @@ class ProjectMission {
               errors: 0,
             ),
       asks: (json['asks'] as num?)?.toInt() ?? 0,
+      // Leaf 07 gap-1 fold-in: additive key — payloads from a daemon
+      // predating it simply yield an empty list (VERDICTS tab then falls
+      // back to its state-derived rows).
+      verdicts: json['verdicts'] is List
+          ? (json['verdicts'] as List)
+                .map((e) => MissionVerdict.fromJson(e as Map<String, dynamic>))
+                .toList(growable: false)
+          : const [],
     );
   }
 
@@ -515,6 +575,7 @@ class ProjectMission {
     'tasks': tasks.map((e) => e.toJson()).toList(),
     'rollup': rollup.toJson(),
     'asks': asks,
+    'verdicts': verdicts.map((e) => e.toJson()).toList(),
   };
 }
 

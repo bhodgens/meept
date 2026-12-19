@@ -18,6 +18,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../theme/typography.dart';
+import 'attention_pane.dart';
+import 'board_view.dart';
+import 'mission_panes.dart';
 import 'overwatch_provider.dart';
 import 'overwatch_theme.dart';
 
@@ -136,30 +139,10 @@ class _OverwatchTabState extends ConsumerState<OverwatchTab> {
     );
   }
 
-  /// Board mode: project list. Leaf 04 (board_view.dart) replaces this
-  /// placeholder container's internals with the real mission-card grid;
-  /// the ValueKey + slot location are part of the shell contract.
+  /// Board mode: leaf 04's real board surface (project rail + mission grid
+  /// + loading/empty/stale states) in the shell's board slot.
   Widget _buildBoard(BuildContext context) {
-    final state = ref.watch(overwatchProvider);
-    final projectIds = state.resultsByProject.keys.toList()..sort();
-    return Center(
-      child: Container(
-        key: const ValueKey('overwatch-board-slot'),
-        child: projectIds.isEmpty
-            ? Text(
-                state.isLoading ? 'loading projects…' : 'no projects yet',
-                style: CyberpunkTypography.bodyMedium.copyWith(
-                  color: OverwatchColors.textMuted,
-                ),
-              )
-            : Text(
-                '${projectIds.length} projects on board',
-                style: CyberpunkTypography.bodyMedium.copyWith(
-                  color: OverwatchColors.textPrimary,
-                ),
-              ),
-      ),
-    );
+    return const BoardView();
   }
 }
 
@@ -186,9 +169,12 @@ class _StaleBanner extends ConsumerWidget {
   }
 }
 
-/// Drill mode skeleton: goal strip on top, detail + attention panes side by
-/// side. Leaves 05 (mission_panes.dart) and 06 (attention_pane.dart) fill
-/// the three named slots; the slots stay dumb until then.
+/// Drill mode (leaf 07 composition): back affordance, then MissionPanes
+/// (leaf 05 — goal header + GRAPH/COST/VERDICTS tabs) on the left and the
+/// AttentionPane (leaf 06 — decision queue) on the right, split per the
+/// mockup (detail 2/3, attention 1/3). Board -> drill -> board is driven
+/// purely by selectedProjectProvider: mission-card taps write it (via
+/// board_view.dart), the back button clears it + selectedMissionProvider.
 class _DrillScaffold extends ConsumerWidget {
   final String projectId;
 
@@ -196,67 +182,70 @@ class _DrillScaffold extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final mission = ref.watch(selectedMissionProvider);
+    final state = ref.watch(overwatchProvider);
+    final projectName =
+        state.resultsByProject[projectId]?.project.name ?? projectId;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Slot: goal strip (leaf 05).
-        const _Slot(
-          key: ValueKey('overwatch-goal-strip-slot'),
-          label: 'goal strip',
+        InkWell(
+          key: const ValueKey('overwatch-back'),
+          onTap: () {
+            // Back to the board: clearing the project flips the shell's
+            // mode (build() above); the mission selection rides along.
+            ref.read(selectedProjectProvider.notifier).state = null;
+            ref.read(selectedMissionProvider.notifier).state = null;
+          },
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.arrow_back,
+                  size: 14,
+                  color: OverwatchColors.textMuted,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  'board',
+                  style: CyberpunkTypography.bodySmall.copyWith(
+                    color: OverwatchColors.textMuted,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Text(
+                  '/ $projectName'.toLowerCase(),
+                  style: CyberpunkTypography.bodySmall.copyWith(
+                    color: OverwatchColors.textPrimary,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
         Expanded(
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Slot: mission detail (leaf 05 — GRAPH/COST/VERDICTS panes).
+              // Detail: leaf 05's goal header + GRAPH/COST/VERDICTS panes
+              // over selectedMissionProvider (the tapped mission card).
+              const Expanded(flex: 2, child: MissionPanes()),
+              // Attention: leaf 06's decision queue — the single
+              // attentionProvider watch site lives inside it (drift rule).
               Expanded(
-                flex: 2,
-                child: _Slot(
-                  key: const ValueKey('overwatch-detail-pane-slot'),
-                  label: mission == null
-                      ? 'mission detail ($projectId)'
-                      : 'mission detail: ${mission.goal.objective}',
-                ),
-              ),
-              // Slot: attention pane (leaf 06 — A/B cards + resolve).
-              const Expanded(
-                child: _Slot(
-                  key: ValueKey('overwatch-attention-pane-slot'),
-                  label: 'attention pane',
+                child: Container(
+                  decoration: BoxDecoration(
+                    border: Border(
+                      left: BorderSide(color: OverwatchColors.border),
+                    ),
+                  ),
+                  child: const AttentionPane(),
                 ),
               ),
             ],
           ),
         ),
       ],
-    );
-  }
-}
-
-/// Visually inert named slot with a label; 04-06 replace the subtree under
-/// the pinned ValueKey while keeping the key (shell-test contract).
-class _Slot extends StatelessWidget {
-  final String label;
-
-  const _Slot({super.key, required this.label});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.all(8),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: OverwatchColors.surface,
-        border: Border.all(color: OverwatchColors.border),
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: Text(
-        label,
-        style: CyberpunkTypography.bodySmall.copyWith(
-          color: OverwatchColors.textMuted,
-        ),
-      ),
     );
   }
 }

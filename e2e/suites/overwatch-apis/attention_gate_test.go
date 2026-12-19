@@ -271,3 +271,88 @@ func requireAttentionItemKeys(t *testing.T, item map[string]any, where string) {
 		requireKeys(t, resObj, "attention item "+where+" resolve", "rpc", "params")
 	}
 }
+
+// TestAttentionList_OptionResolve (leaf-07 addition, sanctioned single
+// function) pins the option-level resolve fold-in: task_approval's paired
+// reject option carries resolve{rpc:"task.reject", params.task_id} naming
+// a REGISTERED rpc, while options without a backend action (reopen B
+// "leave closed", blocked pair) stay envelope-free. The item-level resolve
+// stays verbatim (backward shape tolerance — additive key only, the frozen
+// pins above must not change).
+func TestAttentionList_OptionResolve(t *testing.T) {
+	s := harness.Start(t)
+	const (
+		empID    = "ovw-optresolve-emp"
+		projID   = "ovw-proj-optresolve"
+		apprTask = "ovw-optresolve-task"
+		rejTask  = "ovw-optresolve-rejtask"
+		rejStep  = "ovw-optresolve-rejstep"
+	)
+
+	rpcCreateEmployee(t, s, empID)
+	registerProject(t, s, projID, "optresolve", s.ProjectDir)
+	client := harness.DialRPC(t, s.SocketPath)
+
+	goalID := createGoal(t, s, empID, "optresolve mission", "optresolve mandate", 5)
+	seedPlan(t, s, "ovw-plan-optresolve", goalID, projID, apprTask, "optresolve plan", "executing", nil)
+	seedTask(t, s, apprTask, goalID, "coder", "awaiting_approval",
+		[][2]string{{"ovw-optresolve-step", "pending"}}, nil)
+	seedTask(t, s, rejTask, goalID, "coder", "running",
+		[][2]string{{rejStep, "rejected"}}, nil)
+
+	resp := client.Call("attention.list", map[string]any{"project_id": projID})
+	requireMethodNotRegistered(t, resp, "attention.list (option resolve)", "leaf 02")
+	result := asObject(t, resp["result"], "attention.list result")
+	items := asArray(t, result["items"], "attention.list result.items")
+
+	// -- task_approval: option B carries task.reject -----------------------
+	appr := findItemByID(t, items, "att:task_approval:"+apprTask, "option-resolve items")
+	// Item-level resolve stays (backward shape pin, unchanged).
+	apprResolve := asObject(t, appr["resolve"], "appr.resolve")
+	if rpc := asString(t, apprResolve["rpc"], "appr.resolve.rpc"); rpc != "task.approve" {
+		t.Errorf("appr item resolve.rpc = %q, want task.approve (item-level stays)", rpc)
+	}
+	opts := asArray(t, appr["options"], "appr.options")
+	var rejectOpt map[string]any
+	for _, o := range opts {
+		obj := o.(map[string]any)
+		if key, _ := obj["key"].(string); key == "B" {
+			rejectOpt = obj
+		}
+	}
+	if rejectOpt == nil {
+		t.Fatalf("task_approval item has no option B")
+	}
+	optResolve, ok := rejectOpt["resolve"].(map[string]any)
+	if !ok || optResolve == nil {
+		t.Fatalf("task_approval option B has no resolve envelope (leaf-07 wiring: reject -> task.reject)")
+	}
+	if rpc := asString(t, optResolve["rpc"], "option B resolve.rpc"); rpc != "task.reject" {
+		t.Errorf("option B resolve.rpc = %q, want task.reject", rpc)
+	}
+	params := asObject(t, optResolve["params"], "option B resolve.params")
+	if tid, _ := params["task_id"].(string); tid != apprTask {
+		t.Errorf("option B resolve.params.task_id = %q, want %s", tid, apprTask)
+	}
+	// passthrough liveness: task.reject must be a registered method.
+	live := client.CallError("task.reject", params)
+	if e, ok := live["error"].(map[string]any); ok {
+		if code, _ := e["code"].(float64); code == -32601 {
+			t.Errorf("option resolve.rpc %q answered method-not-found — must name a registered RPC", optResolve["rpc"])
+		}
+	}
+
+	// -- reopen: no option carries an envelope (no paired backend rpc) ----
+	reopen := findItemByID(t, items, "att:reopen:"+rejStep, "option-resolve items")
+	for _, o := range asArray(t, reopen["options"], "reopen.options") {
+		obj := o.(map[string]any)
+		if res, present := obj["resolve"]; present && res != nil {
+			t.Errorf("reopen option %v carries an option-level resolve — only task_approval.reject has a backend rpc pair (leaf-07 wiring table)", obj["key"])
+		}
+	}
+	// -- blocked: this fixture has no pending-task dep chain, so the
+	// blocked kind is absent here; its read-only posture is pinned by the
+	// frozen shape sweep in TestAttentionList_Sources above (resolve may be
+	// null; option envelopes only ride task_approval B per the wiring
+	// table).
+}

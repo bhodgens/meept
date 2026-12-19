@@ -233,6 +233,22 @@ func seedLLMCalls(t *testing.T, s *harness.Stack, goalID, taskID string, rows []
 	}
 }
 
+// seedVerdict inserts one model_review_verdicts row graded on a step
+// (leaf-07 gap-1 fold-in pin; goal-cost-rollup helper idiom). The rows are
+// append-only and never retention-pruned (VR-RET-1), so a direct insert is
+// stable within the test run.
+func seedVerdict(t *testing.T, s *harness.Stack, stepID, judgeModel, category string) {
+	t.Helper()
+	db := openSandboxDB(t, filepath.Join(s.StateDir, "metrics.db"))
+	if _, err := db.Exec(
+		`INSERT INTO model_review_verdicts (step_id, category, judge_model_id, scope)
+		 VALUES (?, ?, ?, 'overwatch')`,
+		stepID, category, judgeModel,
+	); err != nil {
+		t.Fatalf("overwatch-apis: seed verdict for step %s: %v", stepID, err)
+	}
+}
+
 // ---------------------------------------------------------------------------
 // RED evidence + C3/OW-C2 JSON shape assertions
 // ---------------------------------------------------------------------------

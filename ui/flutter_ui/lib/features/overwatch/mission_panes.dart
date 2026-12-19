@@ -42,7 +42,14 @@ class _MissionPanesState extends ConsumerState<MissionPanes> {
 
   @override
   Widget build(BuildContext context) {
-    final mission = widget.mission ?? ref.watch(selectedMissionProvider);
+    final snapshot = widget.mission ?? ref.watch(selectedMissionProvider);
+    // Leaf-07 T1: re-anchor the snapshot to the LATEST poll so a resolve's
+    // re-poll updates the drill's asks/step/verdict states immediately
+    // (journaled cards must not linger against stale mission data). Falls
+    // back to the snapshot when the payload no longer serves the goal.
+    final mission = snapshot == null
+        ? null
+        : ref.watch(selectedMissionForProvider(snapshot.goal.id)) ?? snapshot;
     if (mission == null) {
       return Center(
         key: const ValueKey('overwatch-mission-panes-empty'),
@@ -183,8 +190,10 @@ List<String> _unmetDeps(MissionTask task, MissionStep step) {
       .toList(growable: false);
 }
 
-/// VERDICTS rows: derived from step states (the C3 verdicts[] block is
-/// absent from the frozen OW-C1 model — contract gap, see report).
+/// VERDICTS rows. Preferred source: the payload's C3 verdicts[] block
+/// (leaf 07 gap-1 fold-in — judge_model_id/created_at render for real).
+/// Older daemons without the key fall back to rows derived from step
+/// states, flagged by the gap note (leaf 05 honest-gap posture).
 class _VerdictRow {
   final String subjectId;
   final String verdictLabel;
@@ -193,15 +202,45 @@ class _VerdictRow {
   /// revision pointer: this step revises [revOf], or a later step revises it.
   final String revisionNote;
 
+  /// payload rows: the judging model + verdict timestamp ('' on derived rows).
+  final String judgeModelId;
+  final String createdAt;
+
+  /// True when this row came from the verdicts[] payload, not step states.
+  final bool fromPayload;
+
   const _VerdictRow(
     this.subjectId,
     this.verdictLabel,
     this.color,
-    this.revisionNote,
-  );
+    this.revisionNote, {
+    this.judgeModelId = '',
+    this.createdAt = '',
+    this.fromPayload = false,
+  });
 }
 
+/// Frozen category vocabulary (internal/modelrating/catalog.go): 'pass' is
+/// the verdict-free row; every other category is a defect.
+bool _isPassVerdict(String category) => category == 'pass';
+
 List<_VerdictRow> _verdictRows(ProjectMission mission) {
+  if (mission.verdicts.isNotEmpty) {
+    return [
+      for (final v in mission.verdicts)
+        _VerdictRow(
+          v.subjectId,
+          v.verdict,
+          _isPassVerdict(v.verdict)
+              ? OverwatchColors.stateCompleted
+              : OverwatchColors.error,
+          '',
+          judgeModelId: v.judgeModelId,
+          createdAt: v.createdAt,
+          fromPayload: true,
+        ),
+    ];
+  }
   final rows = <_VerdictRow>[];
   for (final task in mission.tasks) {
     for (final step in task.steps) {
@@ -958,26 +997,28 @@ class _VerdictsTab extends StatelessWidget {
       key: const ValueKey('overwatch-verdicts-body'),
       padding: const EdgeInsets.fromLTRB(18, 14, 18, 40),
       children: [
-        // honest gap note: OW-C1 payload carries no verdicts[] block
-        // (subject_id/verdict/judge_model_id absent from the frozen
-        // model) — rows below are derived from step states only.
-        Container(
-          key: const ValueKey('overwatch-verdicts-gapnote'),
-          margin: const EdgeInsets.only(bottom: 14),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          decoration: BoxDecoration(
-            border: Border.all(color: OverwatchColors.border),
-            borderRadius: BorderRadius.circular(3),
-          ),
-          child: Text(
-            'verdicts block not in payload — rows derived from step '
-            'states; judge model unavailable',
-            style: CyberpunkTypography.bodySmall.copyWith(
-              fontSize: 10,
-              color: OverwatchColors.textMuted,
+        // Honest gap note ONLY when the payload carries no verdicts[]
+        // block (older daemon): rows then derive from step states. With
+        // the leaf-07 fold-in present, rows come straight from the C3
+        // verdict rows (judge model + timestamp render below).
+        if (mission.verdicts.isEmpty)
+          Container(
+            key: const ValueKey('overwatch-verdicts-gapnote'),
+            margin: const EdgeInsets.only(bottom: 14),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              border: Border.all(color: OverwatchColors.border),
+              borderRadius: BorderRadius.circular(3),
+            ),
+            child: Text(
+              'verdicts block not in payload — rows derived from step '
+              'states; judge model unavailable',
+              style: CyberpunkTypography.bodySmall.copyWith(
+                fontSize: 10,
+                color: OverwatchColors.textMuted,
+              ),
             ),
           ),
-        ),
         if (rows.isEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 20),
@@ -1040,13 +1081,25 @@ class _VerdictsTab extends StatelessWidget {
                           const SizedBox(width: 12),
                           Expanded(
                             child: Text(
-                              row.revisionNote.isEmpty
+                              // Payload rows (leaf 07 fold-in) render the
+                              // real judge model + timestamp; derived rows
+                              // keep the revision note / honest label.
+                              row.fromPayload
+                                  ? [
+                                      if (row.judgeModelId.isNotEmpty)
+                                        'judge ${row.judgeModelId}',
+                                      if (row.createdAt.isNotEmpty)
+                                        row.createdAt,
+                                    ].join(' · ')
+                                  : row.revisionNote.isEmpty
                                   ? 'state-derived verdict'
                                   : row.revisionNote,
                               style: CyberpunkTypography.bodySmall.copyWith(
                                 fontSize: 11,
                                 height: 1.55,
-                                color: row.revisionNote.isEmpty
+                                color: row.fromPayload
+                                    ? OverwatchColors.textMuted
+                                    : row.revisionNote.isEmpty
                                     ? OverwatchColors.textMuted
                                     : OverwatchColors.info,
                               ),

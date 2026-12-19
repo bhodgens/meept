@@ -8,13 +8,14 @@ package rpc
 //	{"project": {...}|null, "missions": [...], "attention": [...]}
 //
 // with the key names frozen verbatim by master.md OW-C1. Each mission is
-// {goal, plans, tasks, rollup, asks} reusing the C3 block shapes from
-// goal_graph.go (same package: the C3 readers are called directly, no
-// serialization copy). Join path pinned by OW-C1: plans WHERE project_id
-// = ? -> goal ids from plans.goal_id (+ plans.task_id -> tasks.goal_id);
-// goals have no project column — never invent one. Goals with no
-// project-linked plan surface under the "Unassigned" bucket ONLY in the
-// all-scope (project_id == "") call.
+// {goal, plans, tasks, rollup, asks, verdicts} reusing the C3 block shapes
+// from goal_graph.go (same package: the C3 readers are called directly, no
+// serialization copy). verdicts[] is the leaf-07 gap-1 fold-in (additive
+// key; see the MissionEntry doc). Join path pinned by OW-C1: plans WHERE
+// project_id = ? -> goal ids from plans.goal_id (+ plans.task_id ->
+// tasks.goal_id); goals have no project column — never invent one. Goals
+// with no project-linked plan surface under the "Unassigned" bucket ONLY
+// in the all-scope (project_id == "") call.
 //
 // LAYERING: same rule as goal_graph.go — internal/rpc may not import
 // internal/employee, so the goal halves arrive through the injected
@@ -85,15 +86,19 @@ func NewProjectMissionsHandler(deps ProjectMissionsDeps) *ProjectMissionsHandler
 // MissionEntry is one OW-C1 missions[] element. The five contract keys are
 // goal / plans / tasks / rollup / asks; project_id / project_name are the
 // per-mission attribution the all-scope call needs (the frozen
-// "Unassigned" bucket rides on project_name).
+// "Unassigned" bucket rides on project_name). verdicts is the leaf-07
+// contract-gap fold-in (master.md addendum, gap 1): the C3 GoalGraphVerdict
+// rows for the mission's steps, same builder goal.graph uses — additive
+// key, same sanction posture as project_id/project_name.
 type MissionEntry struct {
-	Goal        *GoalGraphNode  `json:"goal"`
-	Plans       []GoalGraphPlan `json:"plans"`
-	Tasks       []GoalGraphTask `json:"tasks"`
-	Rollup      GoalGraphRollup `json:"rollup"`
-	Asks        int             `json:"asks"`
-	ProjectID   string          `json:"project_id"`
-	ProjectName string          `json:"project_name"`
+	Goal        *GoalGraphNode     `json:"goal"`
+	Plans       []GoalGraphPlan    `json:"plans"`
+	Tasks       []GoalGraphTask    `json:"tasks"`
+	Rollup      GoalGraphRollup    `json:"rollup"`
+	Asks        int                `json:"asks"`
+	Verdicts    []GoalGraphVerdict `json:"verdicts"`
+	ProjectID   string             `json:"project_id"`
+	ProjectName string             `json:"project_name"`
 }
 
 // ProjectMissionsResponse is the complete OW-C1 result. Attention is the
@@ -221,6 +226,7 @@ func (h *ProjectMissionsHandler) handleProjectMissions(ctx context.Context, raw 
 			Goal:        goal,
 			Plans:       []GoalGraphPlan{},
 			Tasks:       []GoalGraphTask{},
+			Verdicts:    []GoalGraphVerdict{},
 			Asks:        0,
 			ProjectID:   projID,
 			ProjectName: projName,
@@ -236,6 +242,25 @@ func (h *ProjectMissionsHandler) handleProjectMissions(ctx context.Context, raw 
 				return nil, err
 			}
 			entry.Tasks = tasks
+			// Leaf-07 gap-1 fold-in: the C3 verdict rows for this
+			// mission's steps, same reader goal.graph uses (the
+			// graph handler was built over the same deps, so the
+			// Metrics seam is shared — nil Metrics just skips).
+			if h.deps.Metrics != nil {
+				var stepIDs []string
+				for _, t := range tasks {
+					for _, s := range t.Steps {
+						stepIDs = append(stepIDs, s.ID)
+					}
+				}
+				if len(stepIDs) > 0 {
+					verdicts, err := h.graph.readVerdicts(stepIDs)
+					if err != nil {
+						return nil, err
+					}
+					entry.Verdicts = verdicts
+				}
+			}
 			// Leaf-02 wiring: the asks count AND the result.attention
 			// items come from the SAME assembly (openAttentionItems,
 			// the one count path) — asks == len(attention items for

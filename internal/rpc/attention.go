@@ -68,9 +68,15 @@ const (
 )
 
 // AttentionOption is one answer choice (frozen key/label pair shape).
+// Resolve is the leaf-07 option-level wiring (additive, omitted when the
+// option has no backend rpc): where an option names an action a registered
+// RPC serves — today only task_approval's reject -> task.reject — the pane
+// can dispatch THAT option instead of leaving it disabled. The item-level
+// resolve stays verbatim for backward shape tolerance.
 type AttentionOption struct {
-	Key   string `json:"key"`
-	Label string `json:"label"`
+	Key     string            `json:"key"`
+	Label   string            `json:"label"`
+	Resolve *AttentionResolve `json:"resolve,omitempty"`
 }
 
 // AttentionRecommendation is the derived best option (nullable).
@@ -534,7 +540,19 @@ func openAttentionItems(ctx context.Context, tasksDB *sql.DB, goalID, projectID,
 			Why:       fmt.Sprintf("Task %s is parked in state awaiting_approval; it executes only after an approval, and stays parked otherwise.", tid),
 			Options: []AttentionOption{
 				{Key: "A", Label: "approve"},
-				{Key: "B", Label: "reject"},
+				{
+					Key:   "B",
+					Label: "reject",
+					// Leaf-07 option-level wiring: task.reject IS a
+					// registered rpc (task_approval.go), so the
+					// paired B option dispatches it instead of
+					// rendering disabled; the item-level resolve
+					// stays task.approve (backward shape).
+					Resolve: &AttentionResolve{
+						RPC:    "task.reject",
+						Params: map[string]any{"task_id": tid},
+					},
+				},
 			},
 			Evidence:  []AttentionEvidence{},
 			CreatedAt: formatAttentionTime(createdAt),
