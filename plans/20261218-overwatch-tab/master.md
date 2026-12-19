@@ -339,6 +339,15 @@ dated addenda. Never edit a dispatched leaf document mid-execution.
    the `_pending` tag pattern is mandatory for Go gates, sanctioned-diff
    token lift for impl leaves.
 
+### A2 — 2026-12-19: second tab-registration site (found at leaf 03 dispatch)
+
+lib/core/router.dart carries one GoRoute per HomeTab (path/name/'agents'
+pattern ~:100-118) consumed by the ui-view-restore route persistence.
+Leaf 03's allowed file list extends to router.dart: add '/overwatch'
+GoRoute after agents + audit every `HomeTab.agents` reference site
+(grep). Gate files remain the frozen oracle. Tracking note: commit the
+route site in leaf 03's commit.
+
 ## Notes
 
 - Check sibling sessions before wave 1 (`git worktree list`); create the
