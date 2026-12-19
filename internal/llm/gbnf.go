@@ -16,9 +16,9 @@ import (
 //
 // Empty means the endpoint accepts no grammar constraint; nothing is attached.
 const (
-	ToolConstraintLlamaCPP  = "llamacpp"
-	ToolConstraintVLLM      = "vllm"
-	ToolConstraintJSONSchea = "json_schema"
+	ToolConstraintLlamaCPP   = "llamacpp"
+	ToolConstraintVLLM       = "vllm"
+	ToolConstraintJSONSchema = "json_schema"
 )
 
 // maxGBNFDepth is the maximum nesting depth (of objects/arrays) the converter
@@ -359,7 +359,7 @@ func AttachGrammar(reqPayload map[string]any, mode string, g string) {
 		reqPayload["grammar"] = g
 	case ToolConstraintVLLM:
 		reqPayload["guided_grammar"] = g
-	case ToolConstraintJSONSchea:
+	case ToolConstraintJSONSchema:
 		reqPayload["response_format"] = map[string]any{
 			"type": "json_schema",
 			"json_schema": map[string]any{
@@ -376,7 +376,7 @@ func AttachGrammar(reqPayload map[string]any, mode string, g string) {
 // constraint mode.
 func ToolConstraintSupported(mode string) bool {
 	switch mode {
-	case ToolConstraintLlamaCPP, ToolConstraintVLLM, ToolConstraintJSONSchea:
+	case ToolConstraintLlamaCPP, ToolConstraintVLLM, ToolConstraintJSONSchema:
 		return true
 	}
 	return false

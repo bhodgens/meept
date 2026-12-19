@@ -111,11 +111,11 @@ func TestAttachToolGrammar_Integration(t *testing.T) {
 	t.Run("json_schema mode attaches response_format", func(t *testing.T) {
 		restore(t, true)
 		buf := &bytes.Buffer{}
-		c := newGbnfTestClient(&ModelConfig{ToolConstraint: ToolConstraintJSONSchea}, buf)
+		c := newGbnfTestClient(&ModelConfig{ToolConstraint: ToolConstraintJSONSchema}, buf)
 		_, payload, _ := c.buildChatRequest(
 			[]ChatMessage{{Role: RoleUser, Content: "hi"}},
 			c.Config(),
-			[]ChatOption{WithTools([]ToolDefinition{gbnfFixtureTool()}), WithGrammar(ToolConstraintJSONSchea)},
+			[]ChatOption{WithTools([]ToolDefinition{gbnfFixtureTool()}), WithGrammar(ToolConstraintJSONSchema)},
 			false,
 		)
 		rf, ok := payload["response_format"].(map[string]any)
@@ -185,7 +185,7 @@ func TestModelConfigFrom_ToolConstraintPlumbing(t *testing.T) {
 				},
 				Models: map[string]ModelDef{
 					"inherit": {Name: "inherit-model"},
-					"own":     {Name: "own-model", ToolConstraint: ToolConstraintJSONSchea},
+					"own":     {Name: "own-model", ToolConstraint: ToolConstraintJSONSchema},
 					"junk":    {Name: "junk-model", ToolConstraint: "bogus_mode"},
 				},
 			},
@@ -202,7 +202,7 @@ func TestModelConfigFrom_ToolConstraintPlumbing(t *testing.T) {
 		t.Errorf("inherit model should inherit provider vllm constraint: %+v", inh)
 	}
 	own := byName["local/own-model"]
-	if own == nil || own.ToolConstraint != ToolConstraintJSONSchea || !own.HasCapability(CapToolConstraint) {
+	if own == nil || own.ToolConstraint != ToolConstraintJSONSchema || !own.HasCapability(CapToolConstraint) {
 		t.Errorf("per-model override failed: %+v", own)
 	}
 	junk := byName["local/junk-model"]
