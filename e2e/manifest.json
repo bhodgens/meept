@@ -19,7 +19,8 @@
       "session-storage",
       "acp-wire",
       "dispatch-trace",
-      "session-origin"
+      "session-origin",
+      "mission-reopen"
     ],
     "internal/comm/": [
       "ws-classification",
@@ -67,7 +68,8 @@
       "chat-identity",
       "usability-gates",
       "refusal-supervisor",
-      "context-engineering"
+      "context-engineering",
+      "mission-reopen"
     ],
     "internal/validator/": [
       "output-filters",
@@ -86,7 +88,8 @@
       "step-pipeline",
       "task-queue",
       "goal-completion",
-      "payload-strip"
+      "payload-strip",
+      "mission-reopen"
     ],
     "internal/worker/": [
       "goal-loop",
@@ -2075,6 +2078,11 @@
     {
       "name": "mission-cost",
       "dir": "e2e/suites/mission-cost",
+      "status": "todo"
+    },
+    {
+      "name": "mission-reopen",
+      "dir": "e2e/suites/mission-reopen",
       "status": "todo"
     }
   ],
