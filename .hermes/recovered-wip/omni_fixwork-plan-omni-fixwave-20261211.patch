@@ -1,0 +1,464 @@
+diff --git a/docs/agents/voice-invariants.md b/docs/agents/voice-invariants.md
+index 5165f43e8..7d0c67f73 100644
+--- a/docs/agents/voice-invariants.md
++++ b/docs/agents/voice-invariants.md
+@@ -142,3 +142,28 @@ under one single-flight key re-claim through the flight map (a failed
+ owner releases waiters to re-claim, not to double-speak), and the
+ greeting echo rescue band additionally requires the answer-class
+ provenance marker. Full contract: `internal/voice/AGENTS.md`.
++
++## Hosted omni leg (plan 20261128-voice-omni-leg)
++
++Full contract in `internal/voice/AGENTS.md` "Hosted omni leg": a keys
++frame carrying a
++non-empty `omni_vendor` switches the call from the cascade to a hosted
++realtime-omni session (Gemini Live / DashScope Qwen-Omni). Hard rules:
++the eight additive `omni_*` selectors are omitempty on both wire sides
++— a non-omni keys line is byte-identical (golden-pinned). `omni_key` is
++secret material: redacted String/LogValue, never logged, and NEVER
++rides a posture-skipped line (R4: clearance is decided ONCE at leg
++selection via the shared data_posture chain — a sensitive turn only
++dials a private-cleared model). The four new C1 frame kinds
++(`inject`, `tool_response` daemon->child; `said`, `tool_call`
++child->daemon) are additive: an old peer drops the unknown event
++silently. The C-O7 router (`native|director|auto`, default auto) FAILS
++OPEN TO NATIVE on classifier timeout/error/nil — a voice call never
++stalls on the router. Hosted replies ride `inject` (paraphrase =
++hosted-voiced text turn; verbatim = Duck + local-TTS splice, no hosted
++text turn, no assistant-text spoof), never `say`; the A8 `turn_seq`
++stale-inject guard drops superseded replies. Text transcripts are
++UNCONDITIONAL (C-O9); raw-audio retention is config (C-O10:
++employee_leg row > hosted/local block; the AGENT.md frontmatter layer
++is documented-but-unwired, audit M22). Every hosted-session failure
++degrades THAT call to cascade with a WARN — the call never dies.
+diff --git a/docs/plans/20261128-voice-omni-leg/01-omni-core/orchestrator.md b/docs/plans/20261128-voice-omni-leg/01-omni-core/orchestrator.md
+index 94c9741aa..84a4c1ae4 100644
+--- a/docs/plans/20261128-voice-omni-leg/01-omni-core/orchestrator.md
++++ b/docs/plans/20261128-voice-omni-leg/01-omni-core/orchestrator.md
+@@ -103,9 +103,9 @@ comment every exported symbol citing master contract ID.
+ 
+ | Child | Status | Iterations | Review Notes |
+ |-------|--------|------------|-------------|
+-| 00T-gate-tests | PENDING | 0 | |
+-| 01-omni-session-interface | PENDING | 0 | |
+-| 02-posture-routing-hook | PENDING | 0 | |
++| 00T-gate-tests | COMPLETE | 1 | @ b5c01ea24 (branch review @ 01/01+01/02, master.md) |
++| 01-omni-session-interface | COMPLETE | 1 | @ 72c59e550 |
++| 02-posture-routing-hook | COMPLETE | 1 | @ 824066746 (posture gate 5/5 GREEN); reopened by 2026-12-11 omni audit (H19, M20, M22 — the keys-emit site internal/daemon/voice_keys.go) |
+ 
+ ## Integration Test Plan
+ 
+@@ -120,8 +120,8 @@ Test leaf: 00T-gate-tests.md (Phase 0, validated in-session).
+ 
+ | # | Feature | Source | Unit tests | E2E tests | Status |
+ |---|---------|--------|-----------|-----------|--------|
+-| F1 | C-O1 types/registry | 01/01 | omni.Register/Lookup + interface-conformance + import-whitelist | via 06 | PENDING |
+-| F2 | posture admission | 01/02 | voice_keys posture table test | via 06 negative case | PENDING |
++| F1 | C-O1 types/registry | 01/01 | omni.Register/Lookup + interface-conformance + import-whitelist | via 06 | COMPLETE (@ b5c01ea24; live in internal/voice/omni/) |
++| F2 | posture admission | 01/02 | voice_keys posture table test | via 06 negative case | COMPLETE (@ 824066746; reopened by 2026-12-11 omni audit H19/M22) |
+ 
+ Delta protocol: lesser artifact updated to reflect greater.
+ 
+diff --git a/docs/plans/20261128-voice-omni-leg/02-gemini-live-adapter/orchestrator.md b/docs/plans/20261128-voice-omni-leg/02-gemini-live-adapter/orchestrator.md
+index 4a100d0f0..55c9fe0cf 100644
+--- a/docs/plans/20261128-voice-omni-leg/02-gemini-live-adapter/orchestrator.md
++++ b/docs/plans/20261128-voice-omni-leg/02-gemini-live-adapter/orchestrator.md
+@@ -112,11 +112,11 @@ re-timers audio.
+ 
+ | Child | Status | Iterations | Review Notes |
+ |-------|--------|------------|-------------|
+-| 00T-gate-tests | PENDING | 0 | blocked on CONTRACT_FROZEN |
+-| 01-adapter-session-lifecycle | PENDING | 0 | |
+-| 02-audio-and-events | PENDING | 0 | |
+-| 03-function-injection | PENDING | 0 | |
+-| 04-session-lifecycle | PENDING | 0 | new leaf (A4) |
++| 00T-gate-tests | COMPLETE | 2 | @ 8edaa6094 (CONTRACT_FROZEN @ 75414a7bb) |
++| 01-adapter-session-lifecycle | COMPLETE | 2 | @ bd42441e8 (fix cycle 1, 13/13 GREEN + race); reopened by 2026-12-11 omni audit (H11 key-in-dial-URL log leak, M14 Close-nil, M15 emit-on-closed, L18 hygiene) |
++| 02-audio-and-events | COMPLETE | 2 | @ 359de90b0 (assistant-transcript coverage) |
++| 03-function-injection | COMPLETE | 2 | @ 7649d9bea (observation line + independence pins); reopened by 2026-12-11 omni audit (H13 tools never declared, M16 Interrupt frame vs frozen doc) |
++| 04-session-lifecycle | COMPLETE | 2 | @ 42fa6c023 (doc completion; gate-covers-brief verdict; new leaf A4) |
+ 
+ ## Integration Test Plan
+ 
+@@ -131,10 +131,10 @@ Test leaf: 00T-gate-tests.md.
+ 
+ | # | Feature | Source | Unit tests | E2E tests | Status |
+ |---|---------|--------|-----------|-----------|--------|
+-| F3 | lifecycle/auth/reconnect | 02/01 | fake setup handshake, bad-key close, bounded retry | via 06 | PENDING |
+-| F4 | audio in/out, VAD→events | 02/02 | 16k passthrough, out-rate event, turn_start/end, interrupt flush | via 06 | PENDING |
+-| F5 | injection modes | 02/03 | paraphrase clientContent turn; verbatim per C-O5 | via 06 | PENDING |
+-| F16 | goAway/resumption/compression (A4) | 02/04 | fake-clock goAway→resume, reject→clientContent replay, compression field pin | 06 goAway-resume test | PENDING |
++| F3 | lifecycle/auth/reconnect | 02/01 | fake setup handshake, bad-key close, bounded retry | via 06 | COMPLETE (@ bd42441e8; reopened by 2026-12-11 omni audit H11/M14/M15) |
++| F4 | audio in/out, VAD→events | 02/02 | 16k passthrough, out-rate event, turn_start/end, interrupt flush | via 06 | COMPLETE (@ 359de90b0) |
++| F5 | injection modes | 02/03 | paraphrase clientContent turn; verbatim per C-O5 | via 06 | COMPLETE (@ 7649d9bea; reopened by 2026-12-11 omni audit H13/M16) |
++| F16 | goAway/resumption/compression (A4) | 02/04 | fake-clock goAway→resume, reject→clientContent replay, compression field pin | 06 goAway-resume test | COMPLETE (@ 42fa6c023) |
+ 
+ Delta protocol: on mismatch update lesser artifact; fake-fixture growth
+ allowed, assertion weakening not.
+diff --git a/docs/plans/20261128-voice-omni-leg/03-child-omni-leg/orchestrator.md b/docs/plans/20261128-voice-omni-leg/03-child-omni-leg/orchestrator.md
+index 131322cc4..1faae3269 100644
+--- a/docs/plans/20261128-voice-omni-leg/03-child-omni-leg/orchestrator.md
++++ b/docs/plans/20261128-voice-omni-leg/03-child-omni-leg/orchestrator.md
+@@ -119,11 +119,11 @@ chunk math stays 640B/20ms L16@16k on the splice (C-O6).
+ 
+ | Child | Status | Iterations | Review Notes |
+ |-------|--------|------------|-------------|
+-| 00T-gate-tests | PENDING | 0 | rebase gate vs turn-streaming |
+-| 01-leg-strategy-switch | PENDING | 0 | |
+-| 02-prompt-frame-from-hosted-vad | PENDING | 0 | |
+-| 03-duck-interrupt-played-edge | PENDING | 0 | |
+-| 04-retention-gate | PENDING | 0 | new leaf (A6) |
++| 00T-gate-tests | COMPLETE | 2 | @ 411f9f06d (rebase gate vs turn-streaming) |
++| 01-leg-strategy-switch | COMPLETE | 2 | @ 52a3a5810 (legacy goldens byte-identical); reopened by 2026-12-11 omni audit (H1 fallback latch keeps omniVendor) |
++| 02-prompt-frame-from-hosted-vad | COMPLETE | 2 | @ f8709d8aa |
++| 03-duck-interrupt-played-edge | COMPLETE | 2 | @ 08d0bd4d6 (ALL 6 gate rows GREEN race-clean); reopened by 2026-12-11 omni audit (M2, M3, M4, L5, L6, L7) |
++| 04-retention-gate | COMPLETE | 2 | @ 3be3d9bc4 (tee flag-gated default-off, CLI config gate, F17 rows); reopened by 2026-12-11 omni audit (M22 — keys-path ResolveAudioRetention call site) |
+ 
+ ## Integration Test Plan
+ 
+@@ -139,10 +139,10 @@ Test leaf: 00T-gate-tests.md.
+ 
+ | # | Feature | Source | Unit tests | E2E tests | Status |
+ |---|---------|--------|-----------|-----------|--------|
+-| F6 | leg strategy switch + additive keys + byte-identity | 03/01 | keys golden, strategy construct, legacy untouched | cascade suites in 06 regression | PENDING |
+-| F7 | hosted finals → last:true prompt frames | 03/02 | fake vad_turn → one last:true frame; turn_confirm interaction pinned | 06 dispatch/transcript rows | PENDING |
+-| F8 | duck/interrupt/played edge + RMS demotion + echo feed | 03/03 | interrupt frame/clear, played edge on flush, rms suppressed, RecordSpoken fed | 06 fake-VAD barge-in | PENDING |
+-| F17 | audio-retention gate + transcript source stamping (A6) | 03/04 | keys decode, tee-gate on/off, source values, CLI record-dir precedence | 06 retention-off case | PENDING |
++| F6 | leg strategy switch + additive keys + byte-identity | 03/01 | keys golden, strategy construct, legacy untouched | cascade suites in 06 regression | COMPLETE (@ 52a3a5810; reopened by 2026-12-11 omni audit H1) |
++| F7 | hosted finals → last:true prompt frames | 03/02 | fake vad_turn → one last:true frame; turn_confirm interaction pinned | 06 dispatch/transcript rows | COMPLETE (@ f8709d8aa) |
++| F8 | duck/interrupt/played edge + RMS demotion + echo feed | 03/03 | interrupt frame/clear, played edge on flush, rms suppressed, RecordSpoken fed | 06 fake-VAD barge-in | COMPLETE (@ 08d0bd4d6; reopened by 2026-12-11 omni audit M2-M4, L5-L7) |
++| F17 | audio-retention gate + transcript source stamping (A6) | 03/04 | keys decode, tee-gate on/off, source values, CLI record-dir precedence | 06 retention-off case | COMPLETE (@ 3be3d9bc4; reopened by 2026-12-11 omni audit M22) |
+ 
+ ## Frozen Documents
+ 
+diff --git a/docs/plans/20261128-voice-omni-leg/04-director-lane/orchestrator.md b/docs/plans/20261128-voice-omni-leg/04-director-lane/orchestrator.md
+index 0b11056ef..e1ee5906c 100644
+--- a/docs/plans/20261128-voice-omni-leg/04-director-lane/orchestrator.md
++++ b/docs/plans/20261128-voice-omni-leg/04-director-lane/orchestrator.md
+@@ -105,11 +105,11 @@ comments at declaration (VoiceConfig style); nil-guard optional seams
+ 
+ | Child | Status | Iterations | Review Notes |
+ |-------|--------|------------|-------------|
+-| 00T-gate-tests | PENDING | 0 | |
+-| 01-dispatch-to-loop | PENDING | 0 | talkloop.go rebase gate; A3 flow rewrite (DIRECTOR-only) |
+-| 02-injection-mode-config | PENDING | 0 | gains A6 retention config fields |
+-| 03-router | PENDING | 0 | new leaf (A3) |
+-| 05-farewell-silence-lane | PENDING | 0 | |
++| 00T-gate-tests | COMPLETE | 2 | @ 8c5b4ae80; reopened by 2026-12-11 omni audit (H26 — the omni_director_pending tags made the layer invisible to make/CI; lift + repair) |
++| 01-dispatch-to-loop | COMPLETE | 2 | @ 16a9cdd5c (say-vs-inject routing; T1 routing audit-verified landed) |
++| 02-injection-mode-config | COMPLETE | 2 | @ a455c6357 (gains A6 retention config fields); reopened by 2026-12-11 omni audit (M20 system_instruction config field, M21 ResolveOmniMode seam, L23) |
++| 03-router | COMPLETE | 2 | @ 9e5c9a4e7 (new leaf A3; T3 safe-by-construction); reopened by 2026-12-11 omni audit (H8 tool-gate bypass, M9 context detach, M10 silent downgrades — voice_omni_wiring.go) |
++| 05-farewell-silence-lane | COMPLETE | 2 | @ f82edf68f (farewell drain 2s timer/ctx; DISCOVERED-06: configurable drain window if e2e needs it) |
+ 
+ ## Integration Test Plan
+ 
+@@ -124,10 +124,10 @@ Test leaf: 00T-gate-tests.md.
+ 
+ | # | Feature | Source | Unit tests | E2E tests | Status |
+ |---|---------|--------|-----------|-----------|--------|
+-| F9 | loop dispatch + inject routing | 04/01 | say-vs-inject router table, mode carry, legacy say untouched | 06 | PENDING |
+-| F10 | config fields + precedence | 04/02 | schema round-trip, employee_leg override, defaults | 06 config case | PENDING |
+-| F11 | scripted lanes on omni leg | 04/05 | greeting/filler/silence/farewell router cases | 06 farewell | PENDING |
+-| F15 | C-O7 router (A3) | 04/03 | router table: native/director/auto, fail-open timeout+error, ToolCall route, zero loop calls on NATIVE | 06 fail-open + native rows | PENDING |
++| F9 | loop dispatch + inject routing | 04/01 | say-vs-inject router table, mode carry, legacy say untouched | 06 | COMPLETE (@ 16a9cdd5c) |
++| F10 | config fields + precedence | 04/02 | schema round-trip, employee_leg override, defaults | 06 config case | COMPLETE (@ a455c6357; reopened by 2026-12-11 omni audit M20/M21/L23) |
++| F11 | scripted lanes on omni leg | 04/05 | greeting/filler/silence/farewell router cases | 06 farewell | COMPLETE (@ f82edf68f) |
++| F15 | C-O7 router (A3) | 04/03 | router table: native/director/auto, fail-open timeout+error, ToolCall route, zero loop calls on NATIVE | 06 fail-open + native rows | COMPLETE (@ 9e5c9a4e7; reopened by 2026-12-11 omni audit H8/M9/M10) |
+ 
+ ## Frozen Documents
+ 
+diff --git a/docs/plans/20261128-voice-omni-leg/05-qwen-omni-adapter/orchestrator.md b/docs/plans/20261128-voice-omni-leg/05-qwen-omni-adapter/orchestrator.md
+index 7d08471ff..6ca173165 100644
+--- a/docs/plans/20261128-voice-omni-leg/05-qwen-omni-adapter/orchestrator.md
++++ b/docs/plans/20261128-voice-omni-leg/05-qwen-omni-adapter/orchestrator.md
+@@ -134,10 +134,10 @@ audio; `github.com/coder/websocket` (repo precedent stt_deepgram.go:13).
+ 
+ | Child | Status | Iterations | Review Notes |
+ |-------|--------|------------|-------------|
+-| 00T-gate-tests | PENDING | 0 | blocked on CONTRACT_FROZEN_QWEN |
+-| 01-adapter-session-lifecycle | PENDING | 0 | |
+-| 02-audio-and-events | PENDING | 0 | |
+-| 03-voice-clone-hook | PENDING | 0 | BLOCKED-parked unless Q-O1 verdict YES (owner decision A1) |
++| 00T-gate-tests | COMPLETE | 1 | @ 46154ad01 (CONTRACT_FROZEN_QWEN @ 75414a7bb) |
++| 01-adapter-session-lifecycle | COMPLETE | 1 | @ 9827e6b96 |
++| 02-audio-and-events | COMPLETE | 1 | @ 6d08f58ed; reopened by 2026-12-11 omni audit (H12 tool round-trip broken: auto-ack placeholder, no RespondToolResult; feeds M2 silent-call trap) |
++| 03-voice-clone-hook | COMPLETE | 1 | @ e9c539196 (Q-O1 verdict YES ⇒ unblocked; clone passthrough + loud degrade + capability marker; OPEN caveat: vc_ce7d47c6 enrollment is an operator/config action, non-transferable per A9) |
+ 
+ ## Integration Test Plan
+ 
+@@ -153,9 +153,9 @@ Test leaf: 00T-gate-tests.md.
+ 
+ | # | Feature | Source | Unit tests | E2E tests | Status |
+ |---|---------|--------|-----------|-----------|--------|
+-| F12 | qwen lifecycle/auth/reconnect vs frozen qwen shapes | 05/01 | fake session.created/updated handshake, error frame, bounded retry | via 06 parity | PENDING |
+-| F13 | audio in/out + VAD→C-O1 events + AppendTurn + ToolCall route | 05/02 | 16k passthrough, out-rate event, speech_started/stopped mapping, function_call_arguments round-trip | via 06 parity | PENDING |
+-| F14 | clone-voice hook (gated Q-O1) | 05/03 | voice value plumbing + ErrUnsupported when unenrolled | owner decision | PENDING |
++| F12 | qwen lifecycle/auth/reconnect vs frozen qwen shapes | 05/01 | fake session.created/updated handshake, error frame, bounded retry | via 06 parity | COMPLETE (@ 9827e6b96) |
++| F13 | audio in/out + VAD→C-O1 events + AppendTurn + ToolCall route | 05/02 | 16k passthrough, out-rate event, speech_started/stopped mapping, function_call_arguments round-trip | via 06 parity | COMPLETE (@ 6d08f58ed; reopened by 2026-12-11 omni audit H12) |
++| F14 | clone-voice hook (gated Q-O1) | 05/03 | voice value plumbing + ErrUnsupported when unenrolled | owner decision | COMPLETE (@ e9c539196) |
+ 
+ Delta protocol: on mismatch update lesser artifact; fake-fixture growth
+ allowed, assertion weakening not.
+diff --git a/docs/plans/20261128-voice-omni-leg/06-e2e-suites/orchestrator.md b/docs/plans/20261128-voice-omni-leg/06-e2e-suites/orchestrator.md
+index 266f97295..a93a3920e 100644
+--- a/docs/plans/20261128-voice-omni-leg/06-e2e-suites/orchestrator.md
++++ b/docs/plans/20261128-voice-omni-leg/06-e2e-suites/orchestrator.md
+@@ -99,9 +99,9 @@ voice-local (`*_test.go`, package per suite convention).
+ 
+ | Child | Status | Iterations | Review Notes |
+ |-------|--------|------------|-------------|
+-| 00T-gate-tests | PENDING | 0 | |
+-| 01-hermetic-suite | PENDING | 0 | |
+-| 02-dual-adapter-parity-suite | PENDING | 0 | new leaf (A1/A3/A4/A6) |
++| 00T-gate-tests | REVIEWED | 2 | @ 8f7555245 (RPC source @ 67be7cace) |
++| 01-hermetic-suite | REVIEWED | 2 | PARTIAL @ 8f9176871 (S1-S3+S5; S4 latency-log shape + post-merge fixes @ 624d9d372, per master.md); reopened by 2026-12-11 omni audit (H26 dead omni_director_pending gate layer, M27 coverage holes, L28 vacuity) |
++| 02-dual-adapter-parity-suite | REVIEWED | 2 | PARTIAL @ da98a87c2 (S7+S8; tool_response lane end-to-end); MERGED @ b6490fded; S4/S6 GREEN post-merge; reopened by 2026-12-11 omni audit (H26/M27) |
+ 
+ ## Integration Test Plan
+ 
+@@ -113,8 +113,8 @@ pre-existing voice suites stay green in the same sweep.
+ 
+ | # | Feature | Source | Unit tests | E2E tests | Status |
+ |---|---------|--------|-----------|-----------|--------|
+-| F1-F11 | (all) acceptance roll-up | master matrix | branch gates (already VALIDATED) | S1-S5 in 06/01 | PENDING |
+-| F12-F17 | amendment acceptance (A1-A7) | master matrix | branch gates 05/04/02/03 | S6-S9 in 06/02 | PENDING |
++| F1-F11 | (all) acceptance roll-up | master matrix | branch gates (already VALIDATED) | S1-S5 in 06/01 | PARTIAL GREEN (S1-S3+S5 @ 8f9176871; S4 GREEN post-merge @ 624d9d372; suite voice-omni on merged main) |
++| F12-F17 | amendment acceptance (A1-A7) | master matrix | branch gates 05/04/02/03 | S6-S9 in 06/02 | PARTIAL GREEN (S6+S7+S8; S6 parity fixed @ 624d9d372; `MEEPT_E2E_SUITES=voice-omni go test -tags e2e -count=1 ./e2e/suites/voice-omni/` GREEN ~112s) |
+ 
+ ## Frozen Documents
+ 
+diff --git a/docs/workflows/voice-sidecar.md b/docs/workflows/voice-sidecar.md
+index 38d6664f9..3f2c48611 100644
+--- a/docs/workflows/voice-sidecar.md
++++ b/docs/workflows/voice-sidecar.md
+@@ -1114,6 +1114,7 @@ reorder/transcode policy differ per leg:
+ | Transcode | PCMU negotiated = mu-law both ways | same | NO - L16 s16le@16000 only, anything else is a named refusal (ErrL16Only) |
+ | Barge-in trigger | STT partial (Tier A D1) | STT partial (Tier A D1) | RMS VAD, Local==true only (internal/voicechild/pipeline.go:430-432) |
+ | Keys frame | at EventSetup (Tier A) | at EventSetup (Tier A) | the wiring emits it at setup, same wire shape |
++| Omni overlay (hosted omni leg admitted, plan 20261128-voice-omni-leg) | same Telnyx media socket: carrier, effects reservation, reorder, and transcode are UNCHANGED - the hosted session replaces the cascade STT+TTS inside the child; replies ride `inject` not `say`; barge-in primary source = hosted EventInterrupted (RMS gate demoted to fallback, one interrupt per barge-in via the shared latch) | same as inbound | same hosted overlay on the CL5 unix-pair transport (no carrier, L16@16k only, no reorder - the leg's CL5 posture holds; retention reads the local block default TRUE) |
+ | Cap / one-live-per-employee / per-target | shared ACROSS legs (internal/voice/dial.go:621-628) | shared | shared |
+ 
+ ### Local leg lifecycle (CL5)
+diff --git a/internal/voice/AGENTS.md b/internal/voice/AGENTS.md
+index c3796e8e2..f99563066 100644
+--- a/internal/voice/AGENTS.md
++++ b/internal/voice/AGENTS.md
+@@ -66,8 +66,10 @@ that tree's master.md; the invariants below are the as-built form).
+   convention: an old daemon drops the unknown event silently; an old
+   child never sends it.
+ - The child sends setup/prompt/interrupt/end/played/clip_ready/
+-  echo_dropped; the
+-  daemon sends say/clear/end/clip_render. `played` (EventPlayed) is the
++  echo_dropped — plus `said` and `tool_call` on hosted omni legs (see
++  "Hosted omni leg", C-O3/A8); the
++  daemon sends say/clear/end/clip_render — plus `inject` and
++  `tool_response` on hosted omni legs. `played` (EventPlayed) is the
+   child's end-of-turn AUDIO
+   marker: exactly one frame `{"call_id":...,"event":"played","last":true}`
+   after the FINAL byte of a `last:true` say stream is written to the
+@@ -1427,6 +1429,109 @@ scope) so the final turn pays decode, not prefill.
+   mic copy through `micTee`, which SWALLOWS file-write errors (a full
+   disk must never kill the mic stream to the daemon).
+ 
++## Hosted omni leg (plan 20261128-voice-omni-leg, Contracts C-O1..C-O10 summary)
++
++The FIRST construction-site switch (haru below is its local mirror): a
++keys frame carrying a non-empty `omni_vendor` makes the child attach a
++HOSTED realtime-omni session (Gemini Live or DashScope Qwen-Omni
++realtime; adapter registry `internal/voice/omni`, stdlib-only seam per
++A2 — adapter implementations in `internal/voicechild/providers`
++(`gemini.go`, `qwen.go`), the leg itself in
++`internal/voicechild/omni_leg.go`). The omni leg REPLACES
++the cascade providers on that call (the hosted session owns
++transcription and voice output); a failed attach degrades the call to
++cascade with a WARN (the child never dies from a hosted-session
++failure). Operator docs: `docs/workflows/voice-sidecar.md`
++("Omni-leg selectors", Leg matrix omni column).
++
++- **O1 leg-selection switch**: `Child.handleKeys` checks
++  `p.omniSelected()` (the stored `omni_vendor` is non-empty) BEFORE
++  `constructProviders` — an admitted omni call never dials the cascade
++  STT/TTS providers. A nil factory, registry miss, or Connect failure
++  falls back: cascade providers are constructed and the call runs
++  legacy. The keys-line selectors are the sole trigger; no other config
++  reaches the child (C-O2).
++- **C-O2 keys selectors**: eight additive `omni_*` fields
++  (`omni_key`, `omni_vendor`, `omni_model`, `omni_base_url`,
++  `omni_voice`, `omni_inject_mode`, `omni_system_instruction`,
++  `omni_record_audio`), omitempty on BOTH wire sides
++  (`internal/daemon/voice_keys.go` keysWire + `internal/voicechild/keys.go`
++  KeysFrame, tags BYTE-EXACT); a non-omni employee's keys line is
++  byte-identical to the pre-omni shape (golden-pinned). `omni_key`
++  rides the stt_key/tts_key secret pattern (String/LogValue redact;
++  never logged). The resolved model comes from the routable
++  models.json5 ref via `voice.OmniModelRef` (employee_leg row >
++  global `omni_provider`/`omni_model`; "" = cascade).
++  ## as-built (fix wave 2026-12-11)
++  CURRENT shipped truth: `kw.OmniVendor = mc.ProviderID` — the raw
++  models.json5 provider id — while the child registry keys are the
++  adapter names `"gemini"` / `"qwen"`, so the bundled `google/…` and
++  `dashscope/…` rows arm an unregistered vendor (audit H19).
++- **Four new C1 frame kinds** (C-O3 + A8, additive-omitempty: an old
++  peer drops an unknown event silently, a peer predating the kind never
++  sends it):
++  - `inject` (daemon -> child): the DIRECTOR reply on an omni leg,
++    replacing `say`. `mode` carries the C-O1 wire string;
++    `turn_seq` carries the per-call dispatch sequence (A8
++    stale-inject guard: a reply superseded by a barge-in or a newer
++    draft mid-run is dropped, never spoken late).
++  - `said` (child -> daemon): the hosted assistant transcript segment
++    for EVERY finished segment on both router outcomes (on NATIVE turns
++    it IS the spoken record; on DIRECTOR turns it feeds the echo
++    roster). `final` marks the finished segment; mid-segment updates
++    omit the key. The daemon's TalkLoop deliberately has no consumer
++    yet (audit H24: the native-rows consumer is open work).
++  - `tool_call` (child -> daemon): the hosted model's tool request
++    (C-O7 vendor-native route); the daemon executes it through the
++    tool lane and answers with `tool_response`. The employee loop does
++    NOT run for that turn.
++  - `tool_response` (daemon -> child): the tool result feeding the
++    hosted session (the child answers by id through the adapter's
++    `RespondToolResult` narrow-interface capability; no capability or
++    nil session = WARN drop, never a call failure).
++- **Turn vs hybrid (C-O1/C-O5) inject semantics**: mode
++  `paraphrase` (TURN) = `InjectText` appends a text turn and the hosted
++  model voices it in its own words. Mode `verbatim` (HYBRID) = the
++  adapter Duck(true) — no hosted text turn is ever sent (no
++  assistant-text spoof, A9) — plus the LOCAL-TTS splice through the
++  child's omni output lane, the reply spoken exactly. The Qwen
++  co-target supports verbatim only (Q-O2: `InjectText` paraphrase is
++  `ErrUnsupported`; A9 degrades). `omni_inject_mode` resolution:
++  per-turn override > employee_leg row > global > paraphrase
++  (`voice.ResolveOmniMode` / `voice.ResolveOmni` chains).
++- **C-O7 router (daemon-side, talkloop `routeHostedTurn`)**: policy
++  `native` | `director` | `auto` (default auto; ""/unknown =
++  DIRECTOR, the pre-A3 anchor). `auto` consults the classifier under
++  the `omni_router_timeout_ms` budget (default 400 ms) and FAILS OPEN
++  TO NATIVE on timeout, error, or a nil classifier — the conversation
++  must never stall on the router. Native/director force their outcome
++  unconsulted. Cascade legs never reach it (dispatch gates on
++  `TalkDeps.OmniLeg`, which mirrors `resolveOmniLeg` exactly).
++- **Posture-at-leg-selection (A5/R4)**: `resolveOmniLeg` admits the
++  hosted leg only when a SENSITIVE turn's resolved model is
++  `data_posture: "private"`-cleared (the SAME scanner rule over the
++  turn text the text lane's postureFilter consults; an empty/
++  unscannable turn is not sensitive — fail-open per posture.go). A
++  skipped leg emits ALL-ZERO omni fields (omitempty drops them from
++  the wire, no key material rides a skipped line) with INFO
++  `omni_leg_skipped_posture`. Clearance happens ONCE at selection,
++  never re-checked per turn.
++- **C-O10 retention (current truth)**: the resolved
++  `omni_record_audio` boolean gates hosted raw-AUDIO FILES only; text
++  transcripts (C-O9) stay unconditional. Resolution chain:
++  `voice.employee_leg` row `voice_audio_retention`
++  (""|on|off) > the leg's global block (`voice.hosted.record_audio`
++  default FALSE for every hosted leg incl. phone; `voice.local.record_audio`
++  default TRUE for local). The AGENT.md `voice_audio_retention`
++  frontmatter layer is DOCUMENTED but currently UNWIRED —
++  `resolveOmniLeg` passes `agentFrontmatter=""` and hardcodes the
++  phone leg (audit M22; open).
++- **Telemetry**: `omni_route` (outcome + why, incl.
++  fail_open_error/fail_open_timeout), `omni_leg_skipped_posture`
++  (INFO), `omni interrupt latency_ms=`; capability probe
++  `omni capability duck=<bool> semantic_vad=<bool>`. Names only —
++  never text/key material (C4/R4).
++
+ ## Local haru leg (plan 20261129-haru-voice-leg, Contracts CH2/CH5 summary)
+ 
+ The SECOND construction-site switch (the omni O1 mirror): a keys frame
+diff --git a/internal/voice/omni/doc.go b/internal/voice/omni/doc.go
+index 5accc56e5..bd34cce90 100644
+--- a/internal/voice/omni/doc.go
++++ b/internal/voice/omni/doc.go
+@@ -15,7 +15,9 @@
+ // Qwen-Omni realtime are the two co-targets (frozen wire contracts:
+ // docs/research/gemini-live-wire.md, docs/research/qwen-omni-realtime-wire.md).
+ //
+-// The interface/type implementation lands with tree leaf 01/01. The
+-// branch gate tests are guarded by the omni_gate_pending build tag and
+-// compile RED until then; the tag lifts when the types exist.
++// The contract types landed with tree leaf 01/01. The gate tests in this
++// package (omni_gate_test.go, imports_gate_test.go) are PIN-ONLY:
++// untagged, they run in every `go test` / make target, and any edit
++// that drifts from the frozen C-O1/C-O2 shapes fails the gate — the
++// implementation must match the gate, never the reverse.
+ package omni
+diff --git a/internal/voice/omni/imports_gate_test.go b/internal/voice/omni/imports_gate_test.go
+index 085f1be18..317893da5 100644
+--- a/internal/voice/omni/imports_gate_test.go
++++ b/internal/voice/omni/imports_gate_test.go
+@@ -5,12 +5,9 @@ package omni
+ // coder/websocket, google (any vendor SDK), internal/llm,
+ // internal/config, or any non-stdlib path. The scan uses go/parser over
+ // the package directory (NOT grep, NOT build-tag hacks): it runs against
+-// whatever .go sources exist here, so it stays meaningful as leaves
+-// 01/01+ land files.
+-//
+-// RED state today: the production package omni does not exist yet, so
+-// this package cannot build at all until leaf 01/01 lands it (the file
+-// fails to build until the package exists).
++// whatever .go sources exist here, so it stays meaningful as the
++// package grows. Pin-only: the test runs untagged in every go-test
++// sweep; a future vendor import anywhere in this package fails the gate.
+ 
+ import (
+ 	"go/parser"
+diff --git a/internal/voice/omni/omni_gate_test.go b/internal/voice/omni/omni_gate_test.go
+index fbe235bae..cf0211aaa 100644
+--- a/internal/voice/omni/omni_gate_test.go
++++ b/internal/voice/omni/omni_gate_test.go
+@@ -1,10 +1,10 @@
+ package omni
+ 
+-// Gate tests T1+T3 (leaf 01/00T; master.md C-O1/C-O2). TESTS ONLY: the
+-// production omni package does not exist yet — this file is RED against
+-// the not-yet-implemented contract (undefined symbols) and goes GREEN
+-// when leaf 01/01 lands the exact C-O1 shapes. Do NOT edit this file to
+-// make an implementation pass; the implementation must match the gate.
++// Gate tests T1+T3 (leaf 01/00T; master.md C-O1/C-O2). TESTS ONLY,
++// pin-only (the C-O1 shapes landed with leaf 01/01): these tests run
++// untagged in every go-test sweep and pin the frozen contract shapes.
++// Do NOT edit this file to make an implementation pass; the
++// implementation must match the gate.
+ //
+ // T1: registry round-trip, duplicate-Register panic, unknown-Lookup false
+ //     — through a FULL fake in-test Session+Adapter (the compile-time
+diff --git a/scripts/agents-check.py b/scripts/agents-check.py
+index b34bdde17..feae8f5ae 100644
+--- a/scripts/agents-check.py
++++ b/scripts/agents-check.py
+@@ -13,6 +13,10 @@ Checks:
+     and pkg/ appears in the Key Components table. The baseline tolerates the
+     117 pre-existing directories that are not named there; a NEW directory
+     must be added to the table. --rebaseline is a deliberate human step.
++  * omni sections: internal/voice/AGENTS.md and
++    docs/agents/voice-invariants.md each carry an "omni" heading (the
++    hosted omni leg contract home, plan 20261128-voice-omni-leg; audit
++    M29 ratchet — deleting the sections must fail the gate, not drift).
+ """
+ 
+ from __future__ import annotations
+@@ -199,6 +203,23 @@ def main() -> int:
+         else:
+             print(f"coverage: {len(covered)} packages listed; no new omissions")
+ 
++    # 5. Omni contract-home sections (audit M29 ratchet): the hosted omni
++    # leg must keep a heading in both contract homes — a markdown heading
++    # (## ...) or bold-lead paragraph line whose lead names omni.
++    heading_re = re.compile(
++        r"^(?:#{1,6}\s+[^\n(]{0,80}?omni|\*\*[^\n(]{0,80}?omni)",
++        re.IGNORECASE | re.MULTILINE,
++    )
++    for rel in ("internal/voice/AGENTS.md", "docs/agents/voice-invariants.md"):
++        doc = ROOT / rel
++        if not doc.exists():
++            failures.append(f"omni sections: {rel} missing")
++            continue
++        if not heading_re.search(doc.read_text(encoding="utf-8")):
++            failures.append(f"omni sections: no omni heading in {rel}")
++    if not any(f.startswith("omni sections:") for f in failures):
++        print("omni sections: heading present in both contract homes")
++
+     if failures:
+         for failure in failures:
+             print(f"FAIL: {failure}", file=sys.stderr)
