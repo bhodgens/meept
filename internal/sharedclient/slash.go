@@ -112,6 +112,11 @@ var builtinCommands = map[string]struct{}{
 	// internal/tui/command_handler.go via the VoiceSessionModel
 	// (internal/tui/models/voice.go).
 	"voice": {},
+
+	// Theme picker / live theme swap (20261219-theme-variants leaf 03,
+	// C3): /theme opens the picker, /theme <name> applies and persists.
+	// Routed to executeTheme in internal/tui/command_handler_theme.go.
+	"theme": {},
 }
 
 // CommandTasks is the "tasks" command name, exported for compatibility with tui/constants.go.

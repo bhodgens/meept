@@ -304,6 +304,9 @@ func newHeadlessAppSocket(t *testing.T, socketPath string, w, h int) *headlessPr
 	app.projectPicker = NewProjectPickerModal(app.styles, rpc)
 	app.usersModal = NewUsersModal(app.styles)
 	app.pendingChangesModal = modals.NewPendingChangesModal(&changesRPCAPI{rpc: rpc})
+	// /theme picker (leaf 03): NewApp wires it; mirror it so the bare
+	// /theme overlay flow works in the headless rig.
+	app.themePicker = modals.NewThemePickerModal(registryThemeNames(), app.clientConfig.Rendering.UITheme)
 	app.chat = models.NewChatModelWithConfig(rpc, DefaultStyles().UserMessage, DefaultStyles().AssistantMessage, DefaultStyles().SystemMessage, "once", models.InputBehaviorConfig{EnterBehavior: "shift_sends"}, models.ChatConfig{LivenessTimeout: 120 * time.Second})
 	app.sessions = models.NewSessionsModel(rpc)
 	app.tasks = models.NewTasksModel(rpc)

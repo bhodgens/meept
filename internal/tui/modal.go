@@ -37,6 +37,9 @@ const (
 	// parity: the Flutter GUI's ProjectPromptDialog). Appended last so
 	// existing enum values are untouched.
 	ModalProjectPrompt
+	// ModalThemePicker is the /theme variant picker (20261219-theme-variants
+	// leaf 03, C3). Appended last so existing enum values are untouched.
+	ModalThemePicker
 )
 
 // ModalItem represents an item in a modal menu.
