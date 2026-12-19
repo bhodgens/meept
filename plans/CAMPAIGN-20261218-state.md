@@ -342,6 +342,19 @@ re-planning.
   docs + registry guard; carry-overs: tui.md /theme row,
   theme.json5 both-sides prose, dropdown registry note,
   apply-then-persist honesty).
+- Leaf 05 committed 11:22 (cba3fcf46, 23/23; 835s): theming.md
+  rewrite + tui.md /theme row + agents/config.md/llms-readme
+  regen + NEW internal/tui/theme_registry_guard_test.go
+  (TestNoHardcodedVariantLists — >=2 quoted variant names in a
+  non-exempt consumer = fail; registry-derived names; minimal
+  exemptions) + 4 stale-list doc comments (config.go + 3 Dart,
+  zero behavior). Guard PASS + flutter theme 33/33 on my runs.
+  THEME TREE 8/8 -> MERGED f6fa24d28 (post-merge verify: build,
+  theme/tui 39.3s/models/palette, flutter theme+e2e 93/93).
+- CAMPAIGN CLOSED 11:25: all four trees on main. Final report
+  written: plans/CAMPAIGN-20261218-final-report.md (merges,
+  per-area verdicts, #248-275 dispositions, hazards record,
+  owner actions: push, cleanup, optional #251 go).
 - Leaf 07 FORMAL reconciled 11:08 (53 calls; all 10 files in
   e28a087d7 incl theme/user_registry_test.go doc-sanctioned T2
   pins hitting un-onced mergeRegistry per gate header rule; C6
