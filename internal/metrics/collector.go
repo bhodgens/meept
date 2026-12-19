@@ -252,6 +252,19 @@ func (c *Collector) subscribeToBus() {
 			c.handleBusMessage(msg)
 		}
 	})
+
+	// Compression savings from AgentLoop.publishCompressSaved
+	// (mission-control-foundation C5, leaf 11). The 'case
+	// "compress.saved"' dispatch below was dead code before this
+	// subscription existed: no subscription pattern routed the topic, so
+	// even a published event dropped on the floor.
+	compressSub := c.bus.Subscribe("metrics-collector-compress", "compress.saved")
+	c.subs = append(c.subs, compressSub)
+	c.wg.Go(func() {
+		for msg := range compressSub.Channel {
+			c.handleBusMessage(msg)
+		}
+	})
 }
 
 // handleBusMessage processes bus messages for metrics collection.
@@ -322,40 +335,41 @@ func (c *Collector) RecordCompression(tokensSaved int, strategy string) {
 }
 
 // recordCompression extracts compression metrics from a bus message.
+//
+// Payload shape is the C5-frozen compress.saved contract
+// (mission-control-foundation leaf 11): {"tokens_saved": N, "session_id": S}.
+// The legacy {"event":{"tokens_before","tokens_after"}} shape this parser
+// used to read had NO publisher anywhere in the repo (pitfall-49 audit), so
+// the frozen keys replace it outright — strategy stays optional (absent ->
+// "unknown") and rides the DimModel tag like RecordCompression's direct API.
 func (c *Collector) recordCompression(msg *models.BusMessage) {
 	var payload struct {
-		Event struct {
-			TokensBefore int    `json:"tokens_before"`
-			TokensAfter  int    `json:"tokens_after"`
-			Strategy     string `json:"strategy"`
-			ToolName     string `json:"tool_name"`
-			Hash         string `json:"hash"`
-		} `json:"event"`
+		TokensSaved int64  `json:"tokens_saved"`
+		SessionID   string `json:"session_id"`
+		Strategy    string `json:"strategy"`
 	}
 	if err := json.Unmarshal(msg.Payload, &payload); err != nil {
 		c.logger.Error("failed to unmarshal compression payload", "error", err)
 		return
 	}
 
-	strategy := payload.Event.Strategy
+	strategy := payload.Strategy
 	if strategy == "" {
 		strategy = "unknown"
 	}
-	tokensSaved := max(payload.Event.TokensBefore-payload.Event.TokensAfter, 0)
+	tokensSaved := max(payload.TokensSaved, 0)
 
 	c.store.RecordEvent("compression.saved", "info",
 		fmt.Sprintf("Compressed content: %d tokens saved (%s)", tokensSaved, strategy),
 		map[string]any{
-			DimModel:        strategy,
-			"tool_name":     payload.Event.ToolName,
-			"tokens_before": payload.Event.TokensBefore,
-			"tokens_after":  payload.Event.TokensAfter,
-			"tokens_saved":  tokensSaved,
-			"hash":          payload.Event.Hash,
+			DimModel:       strategy,
+			"tool_name":    "compress",
+			"tokens_saved": tokensSaved,
+			"session_id":   payload.SessionID,
 		},
 	)
 
-	c.RecordCompression(tokensSaved, strategy)
+	c.RecordCompression(int(tokensSaved), strategy)
 }
 
 // RecordAgentIteration records an agent iteration.
