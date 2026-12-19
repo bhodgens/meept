@@ -257,6 +257,17 @@ re-planning.
   class with revisit conditions on-file per standing rule.
 - NOT PUSHED: main is 129 ahead of upstream/main. Push is an
   owner decision (pre-push gate + repo rule: never push unasked).
+- SCOPE FINDING 09:13: fourth tree — plans/20261219-theme-variants
+  (v2 owner-ruling tree: 9-variant registry, TUI /theme picker,
+  Flutter dropdown sync, user theme files, live swap). Was idle
+  7h post-leaf-01 (5626c9f37 on its branch; Phase-0 gates
+  00TG/00TF validated at e4173b3dd; 5 Go gate_pending files on
+  disk). In campaign scope -> RESUMED: Wave C dispatched
+  (deleg_acd1ee13: leaf 02 SetVariant bridges + leaf 04 Flutter
+  palette sync; file-disjoint). Queue after: 06 after 02
+  (ApplyTheme live swap), then 03 after 02+06, 07 after
+  01+02+06, 08 after 04, 05 docs/guard last, then merge.
+  Standing consents still open: push, cleanup pass.
 
 ## Environment / hazards
 
