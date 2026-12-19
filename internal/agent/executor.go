@@ -1800,6 +1800,38 @@ func (e *Executor) executeToolWithRetry(ctx context.Context, tool tools.Tool, co
 	// strictly from this filtered set, never widening the agent's scope —
 	// can read it via ToolRegistryFromContext.
 	ctx = ContextWithToolRegistry(ctx, registry)
+
+	// Registry-owned retry lane (mission-control-foundation leaf 08 / C5):
+	// when the executor's registry resolves to a retry-owning executor
+	// (the production *tools.Registry, directly or through
+	// FilteredToolRegistry) AND the tool name has an EXPLICIT entry in the
+	// registry retry policy table, non-streaming dispatch routes through
+	// Registry.ExecuteWithRetry — the single retry-ownership point.
+	//
+	// Retry-ownership boundary (exactly one owner per call — T2):
+	//   - Lane: policy-covered name + non-streaming tool (or no bus).
+	//     Total attempts == policy MaxRetries+1, never policy x loop.
+	//     Retryable=false policy tools (task_create/task_update, and the
+	//     "default" class reached only via HasRetryPolicy) execute exactly
+	//     once — behaviorally identical to the pre-leaf single dispatch.
+	//   - Legacy loop: streaming tools with a bus (progress-callback
+	//     dispatch: file_read/file_write/shell/web_fetch builtins),
+	//     placeholder/test registries, and names absent from the policy
+	//     table. The executor backoff loop stays the sole owner there.
+	//
+	// Gate semantics are preserved, not doubled: Registry.Execute runs the
+	// armed ExecGate BeforeExecute/AfterExecute per attempt (the registry's
+	// own audited-execution shape, which this lane inherits), so the
+	// bracket below is SKIPPED for lane calls. A gate block surfaces as a
+	// typed
+	// ErrCodeGateBlocked/ErrCodeInvalidArgs *ToolResult envelope; the
+	// caller already understands that shape (tr.Success/tr.ErrCode).
+	if owner, ok := registryRetryOwner(registry); ok && tools.HasRetryPolicy(toolName) {
+		if _, streams := tool.(tools.StreamingTool); !streams || e.bus == nil {
+			return e.executeViaRegistryRetry(ctx, owner, tool, toolName, args)
+		}
+	}
+
 	// Centralized execution gate bracket (tool-provider-seam leaf 05 finding,
 	// 2026-10-31): a gate armed on the production *tools.Registry is dead on
 	// this path unless the executor brackets the body with
@@ -1938,6 +1970,102 @@ func (e *Executor) executeToolWithRetry(ctx context.Context, tool tools.Tool, co
 			}
 		}
 	}
+}
+
+// RetryOwningRegistry is the OPTIONAL capability the executor probes for
+// when deciding whether a tool call can route through the registry-owned
+// retry lane (mission-control-foundation leaf 08 / C5). The production
+// *tools.Registry satisfies it via ExecuteWithRetry; placeholder/test
+// registries do not and keep the executor-loop path unchanged.
+type RetryOwningRegistry interface {
+	ExecuteWithRetry(ctx context.Context, name string, args map[string]any) (*tools.ToolResult, error)
+}
+
+// registryRetryOwner resolves the retry-owning executor behind the loop's
+// registry view. A direct *tools.Registry answers for itself;
+// FilteredToolRegistry (agent-layer allowlist view over the shared parent)
+// resolves through to its parent. denyAll filtered views never reach this
+// code (their Get returns nil upstream), but the guard keeps the seam
+// fail-closed. Any other registry shape (placeholder, depth/gated test
+// registries) reports no owner and stays on the legacy executor-loop path.
+func registryRetryOwner(registry ToolRegistry) (RetryOwningRegistry, bool) {
+	switch r := registry.(type) {
+	case RetryOwningRegistry:
+		return r, true
+	case *FilteredToolRegistry:
+		if r == nil || r.denyAll {
+			return nil, false
+		}
+		if owner, ok := r.parent.(RetryOwningRegistry); ok {
+			return owner, true
+		}
+	}
+	return nil, false
+}
+
+// executeViaRegistryRetry runs one tool dispatch through the registry's
+// ExecuteWithRetry — the single retry-ownership point for policy-covered
+// names (leaf 08 T1/T2). The executor backoff loop is NOT entered for
+// lane calls, so total attempts == registry policy max, never
+// policy x loop.
+//
+// Contract B1 parity: the tool's declared TimeoutMs budget bounds the
+// WHOLE retry sequence (deadline derived around the ExecuteWithRetry
+// call, not per attempt), and the structured TOOL_TIMEOUT substitution
+// fires ONLY when the derived timer expired while the upstream ctx is
+// still alive — turn cancellation never gets masked.
+func (e *Executor) executeViaRegistryRetry(ctx context.Context, owner RetryOwningRegistry, tool tools.Tool, toolName string, args map[string]any) (any, error) {
+	deadlineCtx := ctx
+	timeoutBudget := time.Duration(0)
+	if t, ok := tool.(interface{ TimeoutMs() time.Duration }); ok {
+		if d := t.TimeoutMs(); d > 0 {
+			timeoutBudget = d
+			var cancel context.CancelFunc
+			deadlineCtx, cancel = context.WithTimeout(ctx, d)
+			defer cancel()
+		}
+	}
+	// Group network class (issue 71): same stamp the legacy dispatch
+	// applies — read under RLock, never across Execute.
+	e.mu.RLock()
+	netClass := ""
+	if e.groupResolution != nil {
+		netClass = e.groupResolution.NetworkClass
+	}
+	e.mu.RUnlock()
+	if netClass != "" {
+		deadlineCtx = tools.ContextWithNetworkClass(deadlineCtx, netClass)
+	}
+
+	result, err := owner.ExecuteWithRetry(deadlineCtx, toolName, args)
+
+	// Go errors from the registry lane are transport/cancellation shapes
+	// (the registry converts tool failures to error RESULTS). Substitute
+	// the structured tool-timeout error only when THIS tool's derived
+	// timer fired and the upstream ctx is still alive (T5 parity with
+	// dispatchToolBody).
+	if err != nil {
+		if timeoutBudget > 0 &&
+			errors.Is(err, context.DeadlineExceeded) &&
+			!errors.Is(err, tools.ErrToolTimeout) &&
+			ctx.Err() == nil {
+			return nil, fmt.Errorf("%w after %s", tools.ErrToolTimeout, timeoutBudget)
+		}
+		return nil, err
+	}
+	// A tool failure arrives as a *ToolResult envelope (ExecuteWithRetry
+	// normalizes via NewErrorResultErr, which keeps the typed Err). Apply
+	// the same timeout substitution to the carried typed error so the
+	// envelope's ErrCode/IsBreakableRepeat classification upstream stays
+	// identical to the legacy loop's final-outcome shape.
+	if result != nil && !result.Success && timeoutBudget > 0 &&
+		result.Err != nil &&
+		errors.Is(result.Err, context.DeadlineExceeded) &&
+		!errors.Is(result.Err, tools.ErrToolTimeout) &&
+		ctx.Err() == nil {
+		return nil, fmt.Errorf("%w after %s", tools.ErrToolTimeout, timeoutBudget)
+	}
+	return result, nil
 }
 
 // getRetryConfigForTool returns the backoff configuration appropriate for the

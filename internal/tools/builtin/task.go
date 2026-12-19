@@ -365,7 +365,7 @@ func (t *TaskUpdateTool) Execute(ctx context.Context, args map[string]any) (any,
 			return nil, fmt.Errorf("invalid task state %q: must be one of pending, planning, awaiting_approval, executing, testing, completed, failed, rejected, cancelled", stateStr)
 		}
 		if err := taskObj.SetStateChecked(task.TaskState(stateStr)); err != nil {
-			return nil, fmt.Errorf("invalid task state transition: %w (allowed transitions: pending -> planning/awaiting_approval/executing/cancelled; planning -> awaiting_approval/executing/testing/cancelled/failed; awaiting_approval -> executing/testing/cancelled/failed/rejected; executing -> testing/completed/failed/rejected/cancelled; testing -> completed/failed/rejected/cancelled/executing)", err)
+			return nil, fmt.Errorf("invalid task state transition: %w (allowed transitions: pending -> planning/awaiting_approval/executing/cancelled; planning -> awaiting_approval/executing/testing/cancelled/failed; awaiting_approval -> executing/testing/cancelled/failed/rejected; executing -> testing/completed/failed/rejected/cancelled; testing -> completed/failed/rejected/cancelled/executing; completed -> executing (evaluator reopen only))", err)
 		}
 	}
 

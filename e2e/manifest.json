@@ -19,7 +19,10 @@
       "session-storage",
       "acp-wire",
       "dispatch-trace",
-      "session-origin"
+      "session-origin",
+      "mission-reopen",
+      "mission-goals",
+      "goal-cost-rollup"
     ],
     "internal/comm/": [
       "ws-classification",
@@ -67,7 +70,9 @@
       "chat-identity",
       "usability-gates",
       "refusal-supervisor",
-      "context-engineering"
+      "context-engineering",
+      "mission-reopen",
+      "mission-wiring"
     ],
     "internal/validator/": [
       "output-filters",
@@ -86,7 +91,8 @@
       "step-pipeline",
       "task-queue",
       "goal-completion",
-      "payload-strip"
+      "payload-strip",
+      "mission-reopen"
     ],
     "internal/worker/": [
       "goal-loop",
@@ -114,7 +120,8 @@
       "tools-mcp",
       "tools-memory",
       "tools-tasks",
-      "tools-web-ssrf"
+      "tools-web-ssrf",
+      "mission-wiring"
     ],
     "internal/eval/": [
       "eval-judge",
@@ -196,7 +203,9 @@
       "context_warm",
       "sovereign-parity",
       "refusal-supervisor",
-      "context-engineering"
+      "context-engineering",
+      "mission-cost",
+      "mission-wiring"
     ],
     "internal/logrotate/": [
       "logrotate"
@@ -236,7 +245,8 @@
       "escalation-resume",
       "goal-completion",
       "goal-loop",
-      "goals-plans"
+      "goals-plans",
+      "mission-goals"
     ],
     "internal/employeemd/": [
       "employee-markdown"
@@ -333,7 +343,10 @@
       "llm-serving-tiers",
       "dispatch-trace",
       "model-rating",
-      "context-engineering"
+      "context-engineering",
+      "mission-cost",
+      "mission-wiring",
+      "goal-cost-rollup"
     ],
     "internal/metrics/collector.go": [
       "model-rating"
@@ -572,7 +585,8 @@
       "execution-observability",
       "dispatch-trace",
       "payload-strip",
-      "session-origin"
+      "session-origin",
+      "mission-goals"
     ],
     "internal/comm/web/": [
       "hitl-notifications"
@@ -1071,6 +1085,9 @@
     ],
     "e2e/suites/execution-observability/observability_test.go": [
       "goal-round-restart-pin"
+    ],
+    "internal/tools/mcp/": [
+      "mission-wiring"
     ]
   },
   "exempt": {},
@@ -2068,6 +2085,31 @@
     {
       "name": "session-origin",
       "dir": "e2e/suites/session-origin",
+      "status": "implemented"
+    },
+    {
+      "name": "mission-cost",
+      "dir": "e2e/suites/mission-cost",
+      "status": "implemented"
+    },
+    {
+      "name": "mission-reopen",
+      "dir": "e2e/suites/mission-reopen",
+      "status": "implemented"
+    },
+    {
+      "name": "mission-wiring",
+      "dir": "e2e/suites/mission-wiring",
+      "status": "implemented"
+    },
+    {
+      "name": "mission-goals",
+      "dir": "e2e/suites/mission-goals",
+      "status": "implemented"
+    },
+    {
+      "name": "goal-cost-rollup",
+      "dir": "e2e/suites/goal-cost-rollup",
       "status": "implemented"
     }
   ],

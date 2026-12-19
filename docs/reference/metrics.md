@@ -17,32 +17,37 @@ Meept uses a SQLite-backed metrics store for persistent metric collection.
 
 ### Configuration
 
-```toml
-[metrics]
-enabled = true
-store_path = "~/.meept/metrics.db"
-retention_days = 30
-flush_interval_seconds = 60
+Metrics config lives under `llm.metrics` in `~/.meept/meept.json5` (JSON5,
+not TOML). The local SQLite store always records in-process when enabled;
+the separate top-level `metrics.otlp` block is the opt-in exporter that
+ships batches off-host (default off).
 
-[metrics.agent]
-enable_loop_metrics = true
-enable_tool_metrics = true
-enable_memory_metrics = true
-
-[metrics.llm]
-enable_token_tracking = true
-enable_cost_tracking = true
-enable_error_tracking = true
+```json5
+{
+  "llm": {
+    "metrics": {
+      "enabled": true,
+      "db_path": "~/.meept/metrics.db",
+      "retention_days": 7,
+      "stats_refresh_minutes": 5,
+    }
+  },
+  // Optional OTLP export (default OFF - metrics stay local otherwise):
+  // "metrics": { "otlp": { "enabled": true, "endpoint": "http://localhost:4317", "interval": "30s" } }
+}
 ```
 
 ### Schema
 
-Key metric tables:
-- `agent_iterations` - Agent loop performance
-- `tool_executions` - Tool usage and timing
-- `memory_operations` - Memory access patterns
-- `llm_requests` - LLM API usage and costs
-- `security_events` - Security-related metrics
+Key tables in `metrics.db` (created by `internal/metrics/store.go`):
+- `metrics_live` - Batched metric name/value/tags rows
+- `metrics_hourly` - Hourly rollups of `metrics_live`
+- `events` - Discrete event log (severity + JSON context)
+- `llm_calls` - Per-call LLM usage, latency, tier, cost
+- `error_records` - Retry/error tracking
+- `model_performance` - Per-model performance rollups
+- `response_quality` - Response well-formedness records
+- `dispatch_log` - Intent-dispatch decisions
 
 ## Adaptive Timeout Behavior
 
@@ -107,46 +112,45 @@ Enable detailed debugging with `--log-level debug` or `--debug` flag.
 ### Key Metrics Collected
 
 #### Iteration Statistics
-- `iterations_total` - Total iterations across all agents
-- `iterations_completed` - Successfully completed iterations
-- `iterations_timed_out` - Iterations that exceeded timeout
-- `iterations_failed` - Iterations that failed with errors
+- `agent.iterations` - Per-iteration count (agent_id-tagged)
+- `session.iterations` - Total iterations for a finished session
+- `agent.active` - Currently active agent count (polled)
 
 #### Tool Usage
-- `tools_executed_total` - Total tool executions
-- `tool_duration_ms` - Execution time per tool type
-- `tool_success_rate` - Success percentage per tool
-- `tool_errors` - Error counts by tool and error type
+- `tool.calls` - Total tool executions (tool_name-tagged; `error` tag on failures)
+- `tool.duration` - Execution time per tool type (seconds)
+- `agent.tool_turns` - Iterations that executed tool calls
 
 #### Token Usage
-- `tokens_used_total` - Total tokens consumed
-- `tokens_per_iteration` - Average tokens per iteration
-- `tokens_by_agent` - Token usage breakdown by agent
-- `token_efficiency` - Tokens per successful completion
+- `tokens.input` / `tokens.output` - Per-LLM-call token volume (model-tagged)
+- `llm.tokens_used` - Total tokens consumed, per `llm.tokens.used` bus event
+- `session.tokens` - Per-session token total (session_end event)
+- `compression.tokens_saved` / `compression.calls` - Context compression savings, per `compress.saved` bus event (leaf 11)
 
 ### Metric Examples
 
 ```sql
--- Recent agent performance
+-- Recent LLM call volume and cost by model
 SELECT
-    agent_id,
-    COUNT(*) as iterations,
-    AVG(duration_ms) as avg_duration,
-    AVG(tokens_used) as avg_tokens,
-    AVG(tool_calls) as avg_tools
-FROM agent_iterations
+    model_id,
+    COUNT(*) AS calls,
+    SUM(tokens_sent + tokens_received) AS tokens,
+    AVG(latency_ms) AS avg_latency_ms,
+    SUM(cost_usd) AS cost
+FROM llm_calls
 WHERE timestamp > datetime('now', '-1 hour')
-GROUP BY agent_id;
+GROUP BY model_id;
 
--- Tool success rates
+-- Compression savings trend (metrics_live)
 SELECT
-    tool_name,
-    COUNT(*) as executions,
-    SUM(CASE WHEN success = 1 THEN 1 ELSE 0 END) as successes,
-    AVG(duration_ms) as avg_duration
-FROM tool_executions
-WHERE timestamp > datetime('now', '-24 hours')
-GROUP BY tool_name;
+    metric_name,
+    value,
+    tags,
+    timestamp
+FROM metrics_live
+WHERE metric_name = 'compression.tokens_saved'
+ORDER BY id DESC
+LIMIT 20;
 ```
 
 ## Memory Statistics

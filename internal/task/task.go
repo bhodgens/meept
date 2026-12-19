@@ -86,6 +86,12 @@ type Task struct {
 	TurnID string `json:"turn_id,omitempty"`
 	// TokenUsage tracks total tokens consumed during task execution.
 	TokenUsage int `json:"token_usage,omitempty"`
+
+	// pendingAudit is an in-memory Reopen audit note (from/to/reason) awaiting
+	// the next persist through Registry.Update, which writes the
+	// task_state_transitions row. Not a persisted column, not serialized;
+	// consumed via takePendingReopenAudit. See internal/task/reopen.go.
+	pendingAudit *taskAuditNote
 }
 
 // NewTask creates a new task with default values.
