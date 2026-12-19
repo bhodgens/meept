@@ -4,7 +4,7 @@ import 'tokens_data.dart';
 
 /// Immutable runtime palette: one entry per variant in `theme/tokens.json5`.
 ///
-/// Fields map 1:1 to the 18 frozen roles. Built from the const [kTokensData]
+/// Fields map 1:1 to the 19 frozen roles. Built from the const [kTokensData]
 /// copy of `theme/tokens.json5`; see [palettes] for all known variants and
 /// [forName] for the unknown-name fallback.
 class AppPalette {
@@ -28,6 +28,7 @@ class AppPalette {
   final Color textMuted;
   final Color terminalGreen;
   final Color terminalAmber;
+  final Color backgroundTint;
 
   const AppPalette({
     required this.name,
@@ -49,6 +50,7 @@ class AppPalette {
     required this.textMuted,
     required this.terminalGreen,
     required this.terminalAmber,
+    required this.backgroundTint,
   });
 
   /// Parse a `#RRGGBB` hex string into an opaque [Color].
@@ -79,6 +81,7 @@ class AppPalette {
       textMuted: AppPalette._hex(roles['textMuted']!),
       terminalGreen: AppPalette._hex(roles['terminalGreen']!),
       terminalAmber: AppPalette._hex(roles['terminalAmber']!),
+      backgroundTint: AppPalette._hex(roles['backgroundTint']!),
     );
   }
 
@@ -94,3 +97,10 @@ class AppPalette {
     return AppPalette.fromTokens('cyberpunk');
   }
 }
+
+/// Registry-driven variant names in tokens-file order (C4). The settings
+/// dropdown renders from this list instead of a hard-coded set, so adding a
+/// variant to `theme/tokens.json5` (and regenerating the mirror) is all it
+/// takes for it to appear in the UI.
+List<String> get paletteVariantNames =>
+    List.unmodifiable(AppPalette.palettes.keys);
