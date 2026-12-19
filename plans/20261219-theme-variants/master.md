@@ -340,7 +340,7 @@ Output: APPROVED or a list of specific gaps.
 |-------|--------|------------|-------------|
 | 00TG go gate tests | TESTS_VALIDATED | 1 | commit e4173b3dd; 6 files, //go:build gate_pending; RED proof per child report |
 | 00TF flutter gate tests | TESTS_VALIDATED | 1 | commit e4173b3dd; 3 files, analyze 0 errors, runtime-RED; dart format applied at commit |
-| 01 tokens registry | PENDING | 0 | |
+| 01 tokens registry | COMPLETE | 1 | commit 5626c9f37; 9x19 variants, gate tags lifted, contrast all-green no nudges; control fix (f): user_gate fixture hex generator repaired |
 | 02 tui variant switch | PENDING | 0 | |
 | 04 flutter palette sync | PENDING | 0 | |
 | 06 tui live swap | PENDING | 0 | |
@@ -405,9 +405,9 @@ in Phase 0, validated by the control agent (orchestrator, in-session).
 
 | # | Feature (from plan) | Source (leaf/spec section) | Unit tests | E2E tests | Status |
 |---|---------------------|----------------------------|-----------|-----------|--------|
-| F1 | 9-variant registry + backgroundTint role | 01 T1/T2 | theme/tokens_gate_test.go:TestVariantSet, TestRoleSetComplete | n/a — data file | PENDING |
-| F2 | WCAG contrast gate (incl. sociopath light) | 01 T4 | TestContrastWCAG | n/a — test IS the gate | PENDING |
-| F3 | Data-driven Parse | 01 T3 | TestParseExtraVariant | step 3 of Integration plan | PENDING |
+| F1 | 9-variant registry + backgroundTint role | 01 T1/T2 | theme/tokens_gate_test.go:TestVariantSet, TestRoleSetComplete | n/a — data file | VALIDATED |
+| F2 | WCAG contrast gate (incl. sociopath light) | 01 T4 | TestContrastWCAG | n/a — test IS the gate | VALIDATED |
+| F3 | Data-driven Parse | 01 T3 | TestParseExtraVariant | step 3 of Integration plan | VALIDATED |
 | F4 | TUI bridges honor variant | 02 T1-T4 | models/palette_variant_gate_test.go, components/palette/variant_gate_test.go | step 4 | PENDING |
 | F5 | /theme command + picker + persistence | 03 T1-T4 | internal/tui/theme_switch_gate_test.go | same file drives handler headless | PENDING |
 | F6 | Flutter dropdown from registry | 04 T2 | test/theme/variants_gate_test.dart | widget test pumps settings form | PENDING |
