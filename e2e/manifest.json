@@ -20,7 +20,8 @@
       "acp-wire",
       "dispatch-trace",
       "session-origin",
-      "mission-reopen"
+      "mission-reopen",
+      "mission-goals"
     ],
     "internal/comm/": [
       "ws-classification",
@@ -243,7 +244,8 @@
       "escalation-resume",
       "goal-completion",
       "goal-loop",
-      "goals-plans"
+      "goals-plans",
+      "mission-goals"
     ],
     "internal/employeemd/": [
       "employee-markdown"
@@ -581,7 +583,8 @@
       "execution-observability",
       "dispatch-trace",
       "payload-strip",
-      "session-origin"
+      "session-origin",
+      "mission-goals"
     ],
     "internal/comm/web/": [
       "hitl-notifications"
@@ -2095,6 +2098,11 @@
     {
       "name": "mission-wiring",
       "dir": "e2e/suites/mission-wiring",
+      "status": "todo"
+    },
+    {
+      "name": "mission-goals",
+      "dir": "e2e/suites/mission-goals",
       "status": "todo"
     }
   ],
