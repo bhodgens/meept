@@ -105,6 +105,15 @@ re-planning.
   selection.go seam routed through IsUnrated). Skill updated.
   rh census: leaf 04 owns 5 components.go hunks (boot/status/degraded),
   leaf 09 owns 1 (createSecurityOrchestrator); wave still running.
+- #265 filed (leaf 11 report, formal reconciliation): qualityFilter
+  was silently inert on alias resolves (difficulty dropped from
+  FilterCtx pre-leaf); leaf 11's threading revived the existing
+  quality floor there. Follow-up pin noted on the issue.
+- Stale-doc note for integration: leaf 11's regenerated
+  docs/{reference/generated,generated/llms-readme-full.txt} churn
+  stayed unstaged (interleaved sibling schema content). Integration
+  leaf must run make docsGenerate once on the merged rh tree and
+  sweep all generated churn in one docs commit (or fold into 18).
 - 'Remaining issues' scope = these three trees + their filed issues. The
   repo's ~80 older open issues are pre-existing backlog, out of scope;
   final report lists disposition without touching them.
