@@ -78,6 +78,12 @@
     "line": 141
   },
   {
+    "topic": "attention.list",
+    "handler": "h.handleAttentionList",
+    "file": "internal/rpc/attention.go",
+    "line": 184
+  },
+  {
     "topic": "backup.list",
     "handler": "h.handleBackupList",
     "file": "internal/rpc/backup_sync.go",
@@ -904,6 +910,12 @@
     "handler": "h.handleList",
     "file": "internal/rpc/projects.go",
     "line": 76
+  },
+  {
+    "topic": "project.missions",
+    "handler": "h.handleProjectMissions",
+    "file": "internal/rpc/project_missions.go",
+    "line": 120
   },
   {
     "topic": "project.readdir",

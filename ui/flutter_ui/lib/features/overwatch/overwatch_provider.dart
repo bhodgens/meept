@@ -180,30 +180,42 @@ class OverwatchNotifier extends StateNotifier<OverwatchState> {
   }
 
   /// Resolve action (OW-C3 provider surface): dispatch the item's
-  /// `resolve.rpc` through the existing bus/call RPC proxy, then re-poll
-  /// so the card clears from the same source that rendered it (no second
-  /// count path — master Notes pin). Returns true on RPC success.
-  Future<bool> resolveAttention(AttentionItem item) async {
-    if (item.resolve.rpc.isEmpty) return false;
+  /// `resolve.rpc` (or, leaf-07 option-level wiring, the tapped OPTION's
+  /// own resolve envelope when it carries one) through the existing
+  /// bus/call RPC proxy, then re-poll so the card clears from the same
+  /// source that rendered it (no second count path — master Notes pin).
+  /// Returns true on RPC success. Existing item-level callers are
+  /// unchanged: [via] null keeps the frozen item.resolve path.
+  Future<bool> resolveAttention(
+    AttentionItem item, {
+    AttentionResolve? via,
+  }) async {
+    final resolve = via ?? item.resolve;
+    if (resolve.rpc.isEmpty) return false;
+    // The journaled strip + card removal ride the re-poll; an option-level
+    // resolve for a NON-item resolve (e.g. task.reject while item resolve
+    // is task.approve) still re-polls the same feed — one refresh covers
+    // both the attention list and the affected mission's asks/step states
+    // (leaf 07 T1: no lingering journaled cards without waiting a poll).
     try {
       await _client.dio.post<Map<String, dynamic>>(
         '/api/v1/bus/call',
-        data: {'method': item.resolve.rpc, 'params': item.resolve.params},
+        data: {'method': resolve.rpc, 'params': resolve.params},
       );
     } on DioException catch (e) {
       if (!_disposed) {
         state = state.copyWith(
-          error: 'resolve ${item.resolve.rpc} failed: ${e.message ?? e.type}',
+          error: 'resolve ${resolve.rpc} failed: ${e.message ?? e.type}',
           stale: true,
         );
       }
-      debugPrint('[overwatch] resolve ${item.resolve.rpc} failed: $e');
+      debugPrint('[overwatch] resolve ${resolve.rpc} failed: $e');
       return false;
     } catch (e) {
       if (!_disposed) {
         state = state.copyWith(error: 'resolve failed: $e', stale: true);
       }
-      debugPrint('[overwatch] resolve ${item.resolve.rpc} failed: $e');
+      debugPrint('[overwatch] resolve ${resolve.rpc} failed: $e');
       return false;
     }
     unawaited(refresh());
@@ -250,6 +262,24 @@ final selectedProjectProvider = StateProvider<String?>((ref) => null);
 /// Currently selected mission inside the drilled project (detail pane focus
 /// for leaf 05's panes).
 final selectedMissionProvider = StateProvider<ProjectMission?>((ref) => null);
+
+/// Leaf-07: the selected mission re-anchored to the LATEST poll. The
+/// snapshot above freezes the payload at tap time; this derived view keeps
+/// the drill panes honest across refreshes (after a resolve the asks/step
+/// states in MissionPanes reflect the re-polled OW-C1 payload, falling
+/// back to the snapshot when the mission id is no longer served).
+final selectedMissionForProvider =
+    StateProvider.family<ProjectMission?, String>((ref, goalId) {
+      final snapshot = ref.watch(selectedMissionProvider);
+      final byProject = ref.watch(overwatchProvider).resultsByProject;
+      for (final result in byProject.values) {
+        for (final mission in result.missions) {
+          if (mission.goal.id == goalId) return mission;
+        }
+      }
+      if (snapshot?.goal.id == goalId) return snapshot;
+      return null;
+    });
 
 /// Attention feed scoped to the selected project (all items when no project
 /// is selected). Same source as the board asks badges (master Notes: never a

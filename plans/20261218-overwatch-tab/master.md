@@ -363,3 +363,28 @@ dated addenda. Never edit a dispatched leaf document mid-execution.
    (server cost rollups are per-goal C2). COST tab shows rollup fields.
 4. Step name/description not in OW-C1 MissionStep; step rows label by
    state. Accept v1.
+
+## Leaf 07 close-out addendum (2026-12-19)
+
+Gap-1 fold-in SHIPPED (project_missions.go + overwatch_models.dart +
+mission_panes.dart): missions[].verdicts[] reuses the C3 GoalGraphVerdict
+builder (additive key, same sanction as leaf 01 project_id/name); the
+VERDICTS tab prefers payload rows (real judge_model_id/created_at), state-
+derived rows + gap note remain the fallback for pre-fold-in daemons.
+Pinned: TestProjectMissions_VerdictsFoldIn + overwatch_integration_test.dart.
+
+Leaf 06 contract gap #1 SHIPPED (option-level resolve): options[] entries
+gain an optional resolve{rpc,params} where a backend rpc exists — wiring
+table shipped: task_approval B reject -> task.reject {task_id}; gate_approval
+B decline -> none (no server-side gate reject; stays disabled, tooltip);
+budget A continue -> none (cap-raise out of scope; item resolve task.cancel
+names B); reopen B leave-closed -> client-local, none; blocked pair ->
+read-only, item resolve null. Item-level resolve stays verbatim (backward
+shape). AttentionOption.resolve nullable in Dart; resolveAttention widened
+with an optional {via} param (existing callers unchanged). Pinned:
+TestAttentionList_OptionResolve + integration test (A posts task.approve, B
+posts task.reject).
+
+Leaf 06 gaps #2 (per-option pro/con text) and #3 (evidence-jump anchors):
+ACCEPTED v1 — not built this campaign; the option labels + evidence refs
+carry the surface as-is.

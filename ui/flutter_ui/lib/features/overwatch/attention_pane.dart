@@ -400,10 +400,27 @@ class _AttentionPaneState extends ConsumerState<AttentionPane> {
 
   // ---------- option rows / resolve seam ----------
 
-  /// The item's `resolve.rpc` verb matched against an option label: the
-  /// option that names the pinned rpc is the live button. Unknown rpc verbs
-  /// fall back to the recommendation key, then option 'A' — never a call
-  /// the item itself did not name.
+  /// Resolve seam for an option (leaf-07 option-level wiring). An option
+  /// carrying its OWN resolve envelope (feed: task_approval B ->
+  /// task.reject) is live and dispatches THAT rpc. Otherwise the frozen
+  /// leaf-06 rule holds: the item-level `resolve.rpc` verb matched against
+  /// the option label selects the live button; unknown rpc verbs fall back
+  /// to the recommendation key, then option 'A' — never a call the item
+  /// itself did not name.
+  static AttentionResolve? _optionResolve(
+    AttentionItem item,
+    AttentionOption opt,
+  ) {
+    final own = opt.resolve;
+    if (own != null && own.rpc.isNotEmpty) return own;
+    if (!_isLiveOption(item, opt)) return null;
+    return item.resolve.rpc.isEmpty ? null : item.resolve;
+  }
+
+  /// The frozen leaf-06 live-option rule: item-level `resolve.rpc` verb
+  /// matched against the option label selects the live button; unknown rpc
+  /// verbs fall back to the recommendation key, then option 'A' — never a
+  /// call the item itself did not name.
   static bool _isLiveOption(AttentionItem item, AttentionOption opt) {
     final rpc = item.resolve.rpc.toLowerCase();
     if (rpc.isEmpty) return false;
@@ -421,19 +438,24 @@ class _AttentionPaneState extends ConsumerState<AttentionPane> {
   }
 
   Widget _optionRow(AttentionItem item, AttentionOption opt) {
-    final live = _isLiveOption(item, opt);
+    // Leaf-07 option-level wiring: an option with its own resolve envelope
+    // is live and dispatches THAT rpc; otherwise the frozen leaf-06
+    // item-level rule decides (option B of task_approval used to render
+    // disabled here purely because no seam could carry the paired rpc).
+    final resolve = _optionResolve(item, opt);
+    final live = resolve != null;
     final isRec = item.recommendation?.key == opt.key;
     final tooltip = live
-        ? 'resolve via ${item.resolve.rpc}'
+        ? 'resolve via ${resolve.rpc}'
         : item.resolve.rpc.isEmpty
         ? 'read-only item — the feed named no resolve rpc'
-        : 'paired action has no client rpc seam (resolve is frozen to '
+        : 'paired action has no backend rpc (item resolve is frozen to '
               '${item.resolve.rpc})';
     return Tooltip(
       message: tooltip.toLowerCase(),
       child: OutlinedButton(
         key: ValueKey('overwatch-option-${item.id}-${opt.key}'),
-        onPressed: live ? () => _resolve(item, opt) : null,
+        onPressed: live ? () => _resolve(item, opt, resolve) : null,
         style: OutlinedButton.styleFrom(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
           alignment: Alignment.centerLeft,
@@ -519,7 +541,11 @@ class _AttentionPaneState extends ConsumerState<AttentionPane> {
     );
   }
 
-  Future<void> _resolve(AttentionItem item, AttentionOption opt) async {
+  Future<void> _resolve(
+    AttentionItem item,
+    AttentionOption opt,
+    AttentionResolve? via,
+  ) async {
     if (_resolving.contains(item.id)) return;
     setState(() {
       _resolving.add(item.id);
@@ -527,7 +553,7 @@ class _AttentionPaneState extends ConsumerState<AttentionPane> {
     });
     final ok = await ref
         .read(overwatchProvider.notifier)
-        .resolveAttention(item);
+        .resolveAttention(item, via: via);
     if (!mounted) return;
     setState(() {
       _resolving.remove(item.id);
