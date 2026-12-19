@@ -264,20 +264,20 @@ Output: APPROVED or a list of specific gaps.
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
 | T-G1 | TESTS_VALIDATED (commit 30bfee15b; tagged RED, manifest todo->green at impl) | 0 | e2e/suites/mission-cost; A2 tag protocol applied |
-| T-G2 | IN_PROGRESS | 0 | gate child sa-1 running |
+| T-G2 | TESTS_VALIDATED | 0 | commit 41f3ac658 (socket-level RED -32601 only; manifest todo) |
 | T-G3 | TESTS_VALIDATED | 0 | commit f6b49338f (retagged mission_reopen_pending + doc.go + manifest todo) |
-| T-G4 | IN_PROGRESS | 0 | gate child sa-3 running |
+| T-G4 | TESTS_VALIDATED | 0 | commit a7aa6b8e4 (4 honest REDs: no restart knob, dead compress listener, error_records unwired, zero ExecuteWithRetry callers) |
 | 01 | COMPLETE | 0 | commits de6813963+1fc2f2f48; T-G1 schema+round-trip GREEN; delta: dflt_value db-tag |
 | 02 | IN_PROGRESS | 0 | child deleg_c3e5f583 (client.go + resolver wiring) |
 | 03 | COMPLETE | 0 | commit 92438c5cc; usage_cost.go C2 verbatim, rollup tag lifted, T-G1 suite 4/4 GREEN; delta: gofmt smart-quote ascii repair |
 | 06 | IN_PROGRESS | 0 | child deleg_9c7708ab (reopen edge vs T-G3 half; gate-file split sanctioned) |
-| 04 | PENDING | 0 | |
-| 05 | PENDING | 0 | |
-| 07 | PENDING | 0 | |
-| 08 | PENDING | 0 | |
-| 09 | PENDING | 0 | |
-| 10 | PENDING | 0 | |
-| 11 | PENDING | 0 | |
+| 04 | IN_PROGRESS | 0 | child deleg_2f796a9a (goal_control.go; scratch-copy verify pattern, suite frozen) |
+| 05 | IN_PROGRESS | 0 | child deleg_343a80d3 (goal_graph.go; C2 rollup wired; disk-full workaround briefed) |
+| 07 | PENDING | 0 | after 04/05/06 |
+| 08 | IN_PROGRESS | 0 | child deleg_47cb36d9/0 (executor.go route) |
+| 09 | IN_PROGRESS | 0 | child deleg_47cb36d9/1 (bounded respawn, no-IO-under-mutex) |
+| 10 | PENDING | 0 | after 02 (internal/llm serialize) |
+| 11 | IN_PROGRESS | 0 | child deleg_bb86bd2d (publisher + collector SUBSCRIPTION per T-G4 discovered issue; docs) |
 
 Status values: PENDING | TESTS_IN_PROGRESS | TESTS_VALIDATED | IN_PROGRESS |
 IMPLEMENTED | REVIEWED | COMPLETE | BLOCKED
