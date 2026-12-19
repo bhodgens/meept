@@ -73,6 +73,12 @@ re-planning.
   zero-now (read path deletes; callers pin time.Now().UTC()).
 - #262 filed (ovw leaf 02): gate_approval kind invisible under
   parking.queue_backend=true (queue-backend parity follow-up).
+- Progress 05:45: ovw leaves 02 (a20803ca4) + 06 (b494fafc5)
+  committed; leaf 07 integration RUNNING. rh leaf 03 committed
+  (568f604d1) after orchestrator wired orphaned errcls.IsTimeout
+  into IsRetryable (deadcode gate catch #2 this tree — pattern:
+  leaves ship test-only seams; verify wiring before commit). rh
+  leaf 04 dispatched (schema-serial advanced past 03).
 - 'Remaining issues' scope = these three trees + their filed issues. The
   repo's ~80 older open issues are pre-existing backlog, out of scope;
   final report lists disposition without touching them.
