@@ -77,6 +77,12 @@ func TestEffectsLedgerWiringDegradedPath(t *testing.T) {
 
 	cfg := config.DefaultConfig()
 	cfg.Daemon.DataDir = blocker
+	// HI-2 (leaf 04): a blocked DataDir now also fails the session-store
+	// open, and the shipped default REFUSES boot. This test pins the
+	// EFFECTS-LEDGER degradation posture (nil ledger, no setter panic),
+	// so it opts into the same degraded boot the pre-HI-2 tree had by
+	// default; every assertion below is unchanged.
+	cfg.Daemon.AllowInMemory = true
 
 	comps, err := NewComponents(context.Background(), cfg, msgBus, logger)
 	if err != nil {

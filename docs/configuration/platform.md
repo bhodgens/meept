@@ -54,6 +54,19 @@ data_dir = "~/.meept"
 - **Default**: `~/.meept`
 - **Description**: Base directory for all platform data files
 
+### allow_in_memory
+- **Type**: bool
+- **Default**: `false`
+- **Description**: Durability fallback gate (HI-2). The session store is
+  SQLite (`<data_dir>/sessions.db`). If it fails to open at boot, the
+  daemon **refuses to start** by default and the error names the failed
+  path — serving chat on an in-memory store that forgets every session at
+  exit is worse than not starting. Set `true` only deliberately: the
+  daemon then boots DEGRADED, logs ERROR, and every status surface (RPC
+  `status`/`daemon.status`, `GET /api/v1/status`) reports
+  `"persistence": "degraded"` so clients can see that sessions will not
+  survive a restart.
+
 ## Log Levels
 
 Meept uses structured logging with the following levels:

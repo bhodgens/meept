@@ -1193,11 +1193,25 @@ type DaemonConfig struct {
 	// is a product decision. When false the store is never opened and
 	// legacy behaviour is byte-identical. Wiring lands in leaves
 	// 02/03 of that tree; this field is respected nowhere else yet.
-	TurnJournalEnabled bool                 `json:"turn_journal_enabled"   toml:"turn_journal_enabled"`
-	Uploads            UploadsConfig        `json:"uploads"              toml:"uploads"`
-	UserInstructions   InstructionConfig    `json:"user_instructions"    toml:"user_instructions"`
-	Verification       VerificationDefaults `json:"verification"         toml:"verification"`
-	OutputFilters      OutputFiltersConfig  `json:"output_filters"       toml:"output_filters"`
+	TurnJournalEnabled bool `json:"turn_journal_enabled"   toml:"turn_journal_enabled"`
+	// AllowInMemory is the operator opt-in for the in-memory session
+	// store fallback (HI-2, review-hardening finding B). When the
+	// SQLite session store fails to open at boot, the daemon REFUSES
+	// to start by default (false): serving chat on a store that forgets
+	// every session at exit is worse than not starting, and the old
+	// Warn-and-continue path made the data loss invisible. With
+	// allow_in_memory=true the daemon boots degraded instead — it logs
+	// ERROR, sets Components.DegradedPersistence, and every status
+	// surface (RPC "status"/"daemon.status", GET /api/v1/status)
+	// carries "persistence":"degraded" so clients can see the loss of
+	// durability. Shipped default FALSE is deliberate (opt-in rule,
+	// docs/agents/opt-in-defaults.md): the fallback is a footgun, not a
+	// feature.
+	AllowInMemory    bool                 `json:"allow_in_memory"        toml:"allow_in_memory"`
+	Uploads          UploadsConfig        `json:"uploads"              toml:"uploads"`
+	UserInstructions InstructionConfig    `json:"user_instructions"    toml:"user_instructions"`
+	Verification     VerificationDefaults `json:"verification"         toml:"verification"`
+	OutputFilters    OutputFiltersConfig  `json:"output_filters"       toml:"output_filters"`
 }
 
 // OutputFiltersConfig holds daemon-level output-filter defaults
