@@ -268,6 +268,11 @@ re-planning.
   (ApplyTheme live swap), then 03 after 02+06, 07 after
   01+02+06, 08 after 04, 05 docs/guard last, then merge.
   Standing consents still open: push, cleanup pass.
+- Theme progress 09:20: leaf 02 COMMITTED (95f0fe625, 210s —
+  fastest leaf; both SetVariant bridges, gates lifted, verified
+  by orchestrator re-runs). Leaf 06 dispatched (deleg_2fcc3bf4,
+  ApplyTheme live swap, builds on 95f0fe625; fenced from leaf
+  04's ui/ work). Leaf 04 still running (Flutter).
 
 ## Environment / hazards
 
