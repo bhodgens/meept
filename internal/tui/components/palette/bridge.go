@@ -2,6 +2,7 @@ package palette
 
 import (
 	"image/color"
+	"strings"
 	"sync"
 
 	"charm.land/lipgloss/v2"
@@ -12,13 +13,17 @@ import (
 // The components and prompts sub-packages cannot import the parent tui
 // package (tui imports them), so they resolve theme roles directly from the
 // embedded tokens via this bridge — mirroring models/palette_bridge.go.
-// Like the parent palette, themes are restart-applied: the tokens are parsed
-// once and the active variant is fixed at process start, so the once-guarded
-// lookup needs no synchronization afterwards.
+// Token PARSING stays once-guarded; the active-variant selection is a
+// mutex-guarded variable so SetVariant can re-point lookups at startup (and
+// per live swap, leaf 06) without racing the program goroutine.
 var (
 	roleOnce     sync.Once
 	roleMap      map[string]string
 	errRoleParse error
+
+	rolesMu      sync.RWMutex
+	cachedTokens theme.Tokens
+	activeRoles  map[string]string
 )
 
 func loadRoles() (map[string]string, error) {
@@ -34,6 +39,10 @@ func loadRoles() (map[string]string, error) {
 			return
 		}
 		roleMap = roles
+		cachedTokens = tokens
+		rolesMu.Lock()
+		activeRoles = roles
+		rolesMu.Unlock()
 	})
 	return roleMap, errRoleParse
 }
@@ -46,10 +55,50 @@ func (e *themeError) Error() string {
 	return "palette: default theme variant " + e.variant + " missing from tokens"
 }
 
+// unknownVariantError is returned by SetVariant for names absent from the
+// theme registry; it lists every valid variant so callers can surface the
+// choice (master C2).
+type unknownVariantError struct {
+	name    string
+	valid   []string
+	loadErr error
+}
+
+func (e *unknownVariantError) Error() string {
+	msg := "palette: unknown theme variant " + e.name + "; valid variants: " + strings.Join(e.valid, ", ")
+	if e.loadErr != nil {
+		msg += " (token load failed: " + e.loadErr.Error() + ", keeping cyberpunk fallback)"
+	}
+	return msg
+}
+
+// SetVariant re-points every role lookup (Current/roleHex) to the named theme
+// variant read from the embedded tokens — post leaf 07, from theme.Registry().
+// Unknown names return an error listing the valid variants and leave prior
+// state untouched; a token parse failure never panics and keeps the cyberpunk
+// fallback. Safe to call concurrently with renders.
+func SetVariant(name string) error {
+	// Seed the once-guarded parse cache first so registry names and role
+	// maps come from the same parsed snapshot.
+	if _, err := loadRoles(); err != nil {
+		return &unknownVariantError{name: name, valid: theme.FrozenVariants, loadErr: err}
+	}
+	roles, ok := cachedTokens[name]
+	if !ok {
+		return &unknownVariantError{name: name, valid: cachedTokens.Names()}
+	}
+	rolesMu.Lock()
+	activeRoles = roles
+	rolesMu.Unlock()
+	return nil
+}
+
 // roleHex returns the hex value for a theme role in the active variant, or
 // fallback (a historical literal) when the tokens are unavailable.
 func roleHex(role, fallback string) string {
-	roles, _ := loadRoles()
+	rolesMu.RLock()
+	roles := activeRoles
+	rolesMu.RUnlock()
 	if hex, ok := roles[role]; ok && hex != "" {
 		return hex
 	}
