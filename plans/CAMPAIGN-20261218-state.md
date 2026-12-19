@@ -329,6 +329,19 @@ re-planning.
   (:495 exists ONLY in persistUITheme — verified). (c) leaf-05
   brief MUST include docs/workflows/tui.md /theme row (its own
   note: C3 consumers = leaf 05).
+- Leaf 07 committed 11:06 (e28a087d7, 23/23; 794s): theme/user.go
+  LoadUser + once-cached Registry() (~/.meept/theme.json5, leaf 08
+  C6 parity disk-verified: regex/FrozenRoles-exact/#RRGGBB/user-
+  wins/skip/silent-no-op), consumers re-pointed (both bridges,
+  buildPalette, viz). Deviation kept w/ note: lifted user_gate to
+  //go:build !gate_pending instead of the delete-line convention
+  (leaf 02/06) — verified no exclusion depends on the tag (both
+  tag lanes green on my runs). Orchestrator runs: theme 0.53s,
+  tui 38.8s, models 24.3s, palette 0.39s, build, 0 error-gate
+  sites. 7/8 theme. Leaf 05 dispatched (deleg_5af3905c, final:
+  docs + registry guard; carry-overs: tui.md /theme row,
+  theme.json5 both-sides prose, dropdown registry note,
+  apply-then-persist honesty).
 
 ## Environment / hazards
 
