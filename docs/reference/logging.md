@@ -17,48 +17,49 @@ Meept supports standard log levels:
 
 ### Default Log Level
 
-- **Platform**: INFO (configurable via `[daemon] log_level`)
-- **CLI**: WARN (unless `--debug` flag is used)
+- **Platform (daemon)**: INFO (configurable via `daemon.log_level`; invalid values fall back to INFO with a Warn line)
+- **CLI**: no logging by default (all slog output is discarded); `--debug` enables DEBUG to `debug.log` (or `-` for stderr, or a chosen filename)
 
 ## Log Configuration
 
 ### Configuration File
 
-Logging can be configured in `~/.meept/meept.toml`:
+Logging is configured in `~/.meept/meept.json5` (JSON5; all config is JSON5
+first, a legacy `meept.toml` still loads). The daemon log level is a config
+field, not an env var:
 
-```toml
-[daemon]
-log_level = "INFO"  # DEBUG, INFO, WARN, ERROR
-
-[logging]
-# File-based logging (when running in background)
-file_path = "~/.meept/meept.log"
-max_size_mb = 100
-max_backups = 5
-max_age_days = 30
-
-# Console logging format
-format = "text"  # text or json
-color = true
+```json5
+{
+  "daemon": {
+    "log_level": "INFO",     // DEBUG, INFO, WARN, ERROR
+    // Caps $MEEPT_HOME/meept.log; 0 or less selects the 256 MiB default.
+    // Two rotated generations are retained, so worst-case disk cost is
+    // 3x this value (see Log Rotation below).
+    "log_max_bytes": 268435456,
+  }
+}
 ```
+
+The daemon writes through a size-capped rotating writer to
+`$MEEPT_HOME/meept.log`, teed to the console, and the handler is a
+**text** handler (`slog.NewTextHandler`) — the default output format is
+key-value text lines, not JSON. There is no format toggle in config.
 
 ### Environment Variables
 
 ```bash
-# Set log level
-MEEPT_LOG_LEVEL=DEBUG
-
-# Log to file
-MEEPT_LOG_FILE=/path/to/logfile.log
-
-# JSON format
-MEEPT_LOG_FORMAT=json
+# Home override (moves meept.log with it)
+MEEPT_HOME=/path/to/home
 ```
+
+There are no `MEEPT_LOG_LEVEL` / `MEEPT_LOG_FILE` / `MEEPT_LOG_FORMAT`
+overrides — the level is `daemon.log_level` in the config file (or the
+`--debug` flag, which wins).
 
 ### CLI Flags
 
 ```bash
-# Enable debug logging
+# Enable debug logging (default target: debug.log)
 meept --debug status
 
 # Debug to specific file
@@ -66,6 +67,9 @@ meept --debug=debug.log chat "Hello"
 
 # Debug to stderr
 meept --debug=- status
+
+# Daemon: debug wins over daemon.log_level
+./bin/meept-daemon --debug
 ```
 
 ## Structured Fields
@@ -77,6 +81,8 @@ Log entries include structured fields for better filtering and analysis:
 - `component` - Component name (e.g., "rpc.server", "agent.coder")
 - `agent_id` - Agent identifier
 - `session_id` - Session identifier
+- `turn_id` - Per-chat-request turn identifier (turn-lifecycle and dispatch-log correlation)
+- `trace_id` - 32-hex LLM-hop trace minted beside the turn ID; correlates every LLM call and tool execution of the turn (llm-hop-tracing)
 - `tool` - Tool name being executed
 - `duration_ms` - Operation duration
 - `error` - Error details
@@ -142,16 +148,17 @@ Log entries include structured fields for better filtering and analysis:
 ### Foreground Mode
 
 When running in foreground (`meept-daemon -f`):
-- Logs go to stdout
-- Colorized output (if terminal supports it)
-- Human-readable format
+- Logs go to the console (stderr)
+- Text format (`slog.NewTextHandler`), key=value lines
 
 ### Background Mode
 
 When running as a resident platform (`meept-daemon -d`):
-- Logs go to file (`~/.meept/meept.log`)
-- JSON format for machine parsing
-- Log rotation with size and age limits
+- Logs go to file (`$MEEPT_HOME/meept.log`, default `~/.meept/meept.log`),
+  teed from the console writer
+- **Text** format — the daemon has no JSON handler; the jq examples below
+  only work if you point a custom handler at the log yourself
+- Size-capped rotation (see Log Rotation)
 
 ### Debug Mode
 
@@ -205,8 +212,7 @@ INFO  memory: consolidation completed memories_processed=150
 # Start platform with debug logging
 ./bin/meept-daemon -f --debug
 
-# Or set environment variable
-MEEPT_LOG_LEVEL=DEBUG ./bin/meept-daemon -f
+# Or set daemon.log_level = "DEBUG" in ~/.meept/meept.json5
 ```
 
 ### Tail Log Files
@@ -246,17 +252,19 @@ jq -r '.component' ~/.meept/meept.log | sort | uniq -c | sort -nr
 
 ## Log Rotation
 
-Log files are automatically rotated:
+The daemon caps its own log in-process via `internal/logrotate` (a size-cap
+writer — there is no age-based pruning):
 
-- **Max size**: 100 MB per file
-- **Max backups**: 5 files
-- **Max age**: 30 days
+- **Max size**: `daemon.log_max_bytes` per file (0 or less selects the
+  256 MiB default)
+- **Max backups**: 2 rotated generations retained
 
 Rotation creates files like:
 - `meept.log` (current)
 - `meept.log.1` (previous)
 - `meept.log.2` (older)
-- etc.
+
+Worst-case disk cost is 3x the cap.
 
 ## Custom Log Handlers
 
