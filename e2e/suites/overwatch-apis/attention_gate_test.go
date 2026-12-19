@@ -1,4 +1,4 @@
-//go:build e2e && overwatch_apis_pending
+//go:build e2e
 
 // TestAttentionList_* are the T-G1 gate pins for overwatch-tab contract
 // OW-C2 (plans/20261218-overwatch-tab/master.md): RPC attention.list

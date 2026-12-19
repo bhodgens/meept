@@ -1970,6 +1970,7 @@ func (s *Server) setupRESTRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/projects/{id}/rename", s.handleProjectRename)
 	mux.HandleFunc("GET /api/v1/projects/{id}/missions", s.handleProjectMissions)
 	mux.HandleFunc("GET /api/v1/missions", s.handleMissionsAll)
+	mux.HandleFunc("GET /api/v1/attention", s.handleAttentionList)
 	mux.HandleFunc("POST /api/v1/projects/detect", s.handleProjectDetect)
 
 	// Search endpoint

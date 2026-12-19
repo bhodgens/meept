@@ -30,7 +30,6 @@ import (
 
 	"github.com/caimlas/meept/internal/metrics"
 	"github.com/caimlas/meept/internal/project"
-	"github.com/caimlas/meept/internal/task"
 )
 
 // unassignedBucketName is the frozen OW-C1 attribution for goals that no
@@ -98,9 +97,9 @@ type MissionEntry struct {
 }
 
 // ProjectMissionsResponse is the complete OW-C1 result. Attention is the
-// project-scoped OW-C2 item list; leaf 01 ships the frozen key as the
-// empty array — attention.list is leaf 02's endpoint (seam comment in
-// handleProjectMissions).
+// project-scoped OW-C2 item list (leaf 02): the SAME task-store assembly
+// behind the asks count (openAttentionItems), so the gate pin
+// asks == len(attention items for that goal) holds by construction.
 type ProjectMissionsResponse struct {
 	Project   *project.Project `json:"project"`
 	Missions  []MissionEntry   `json:"missions"`
@@ -237,17 +236,27 @@ func (h *ProjectMissionsHandler) handleProjectMissions(ctx context.Context, raw 
 				return nil, err
 			}
 			entry.Tasks = tasks
-			// Leaf-02 seam: attention[] (OW-C2 items) is served by
-			// attention.list once leaf 02 lands; asks counts the SAME
-			// pinned sources over existing state via
-			// countOpenAttentionItems, the one-count-path helper leaf 02
-			// reuses when it wires the badge path (02 checklist
-			// "ask-count reuse").
-			asks, err := countOpenAttentionItems(ctx, tasksDB, goalID)
+			// Leaf-02 wiring: the asks count AND the result.attention
+			// items come from the SAME assembly (openAttentionItems,
+			// the one count path) — asks == len(attention items for
+			// this goal) by construction, and the frozen gate key
+			// plan_id rides the mission's first plan (the join's
+			// created_at order). The live gate/budget sources are
+			// NOT task-store rows: attention.list folds them in for
+			// the feed, project.missions keeps the task-store half
+			// so the asks pin holds.
+			planID := ""
+			if len(entry.Plans) > 0 {
+				planID = entry.Plans[0].ID
+			}
+			attnItems, err := openAttentionItems(ctx, tasksDB, goalID, projID, planID)
 			if err != nil {
 				return nil, err
 			}
-			entry.Asks = asks
+			entry.Asks = len(attnItems)
+			for i := range attnItems {
+				resp.Attention = append(resp.Attention, attnItems[i])
+			}
 		}
 		// C2 rollup fold, same rename posture as goal.graph
 		// (tokens_received -> tokens_recv).
@@ -378,142 +387,4 @@ func projectNameOf(p *project.Project) string {
 		return ""
 	}
 	return p.Name
-}
-
-// countOpenAttentionItems is the OW-C1 asks count: the three
-// state-seedable attention sources from the OW-C2 pinned mapping,
-// counted over existing rows only (no new tables, no new columns):
-//
-//   - task_approval: tasks WHERE state='awaiting_approval' (task.go:20)
-//   - reopen:        steps in state 'rejected' with no successful
-//     revision (the same resolution rule as
-//     internal/task/step.go's AreAllCompleted /
-//     goal_graph readSteps: a successfully-terminal
-//     revision step naming the original as its LAST
-//     depends_on entry resolves the rejection)
-//   - blocked:       tasks in state 'pending' with a pending step whose
-//     dependency is terminally unsatisfied (failed, or
-//     rejected without a successful revision)
-//
-// UNIFICATION POINT (leaf 02, master.md "one count path"): this helper is
-// exported to the package (lowercase-internal, same package as
-// attention.list will live in) so leaf 02 builds its items from the same
-// rows and the asks value and attention[] agree by construction.
-func countOpenAttentionItems(ctx context.Context, tasksDB *sql.DB, goalID string) (int, error) {
-	trows, err := tasksDB.QueryContext(ctx, `SELECT id, state FROM tasks WHERE goal_id = ?`, goalID)
-	if err != nil {
-		return 0, fmt.Errorf("project.missions: ask-count tasks: %w", err)
-	}
-	defer trows.Close()
-	type taskInfo struct {
-		state string
-	}
-	tasks := map[string]taskInfo{}
-	taskOrder := []string{}
-	for trows.Next() {
-		var id, state string
-		if err := trows.Scan(&id, &state); err != nil {
-			return 0, fmt.Errorf("project.missions: ask-count scan task: %w", err)
-		}
-		if _, seen := tasks[id]; !seen {
-			taskOrder = append(taskOrder, id)
-		}
-		tasks[id] = taskInfo{state: state}
-	}
-	if err := trows.Err(); err != nil {
-		return 0, fmt.Errorf("project.missions: ask-count task rows: %w", err)
-	}
-	trows.Close()
-
-	srows, err := tasksDB.QueryContext(ctx,
-		`SELECT s.task_id, s.id, s.state, s.depends_on
-		 FROM task_steps s JOIN tasks t ON t.id = s.task_id
-		 WHERE t.goal_id = ?
-		 ORDER BY s.task_id ASC, s.sequence ASC`, goalID)
-	if err != nil {
-		return 0, fmt.Errorf("project.missions: ask-count steps: %w", err)
-	}
-	defer srows.Close()
-	type stepInfo struct {
-		taskID    string
-		state     string
-		dependsOn []string
-	}
-	steps := map[string]stepInfo{}
-	stepOrder := []string{}
-	for srows.Next() {
-		var (
-			stepID    string
-			st        stepInfo
-			dependsOn sql.NullString
-		)
-		if err := srows.Scan(&st.taskID, &stepID, &st.state, &dependsOn); err != nil {
-			return 0, fmt.Errorf("project.missions: ask-count scan step: %w", err)
-		}
-		if dependsOn.Valid && dependsOn.String != "" {
-			if err := json.Unmarshal([]byte(dependsOn.String), &st.dependsOn); err != nil {
-				return 0, fmt.Errorf("project.missions: ask-count step depends_on: %w", err)
-			}
-		}
-		if _, seen := steps[stepID]; !seen {
-			stepOrder = append(stepOrder, stepID)
-		}
-		steps[stepID] = st
-	}
-	if err := srows.Err(); err != nil {
-		return 0, fmt.Errorf("project.missions: ask-count step rows: %w", err)
-	}
-	srows.Close()
-
-	// Rejections resolved by a successful revision (step.go rule; same
-	// inference as goal_graph's readSteps revision_of).
-	resolvedRejected := map[string]bool{}
-	for _, sid := range stepOrder {
-		s := steps[sid]
-		if task.StepState(s.state).IsSuccessfullyTerminal() &&
-			task.IsRevisionStep(sid) && len(s.dependsOn) > 0 {
-			resolvedRejected[s.dependsOn[len(s.dependsOn)-1]] = true
-		}
-	}
-
-	count := 0
-	for _, tid := range taskOrder {
-		if tasks[tid].state == string(task.StateAwaitingApproval) {
-			count++
-		}
-	}
-	for _, sid := range stepOrder {
-		s := steps[sid]
-		if s.state == string(task.StepRejected) && !resolvedRejected[sid] {
-			count++
-		}
-	}
-	blockedTask := map[string]bool{}
-	for _, sid := range stepOrder {
-		s := steps[sid]
-		if s.state != string(task.StepPending) {
-			continue
-		}
-		t, ok := tasks[s.taskID]
-		if !ok || t.state != string(task.StatePending) {
-			continue
-		}
-		if blockedTask[s.taskID] {
-			continue
-		}
-		for _, dep := range s.dependsOn {
-			ds, known := steps[dep]
-			if !known {
-				continue
-			}
-			dState := task.StepState(ds.state)
-			if dState == task.StepFailed ||
-				(dState == task.StepRejected && !resolvedRejected[dep]) {
-				blockedTask[s.taskID] = true
-				count++
-				break
-			}
-		}
-	}
-	return count, nil
 }

@@ -3165,6 +3165,34 @@ func (s *Server) handleMissionsAll(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, result)
 }
 
+// handleAttentionList handles GET /api/v1/attention — the OW-C2 HTTP
+// mirror of the attention.list RPC (overwatch-tab leaf 02; pattern:
+// handleMissionsAll — dispatch via rpcCall, echo the result verbatim so
+// the frozen item keys ride through untouched). The optional
+// ?project_id= query param scopes the feed (absent/empty = all).
+func (s *Server) handleAttentionList(w http.ResponseWriter, r *http.Request) {
+	if s.rpcCall == nil {
+		s.writeError(w, http.StatusServiceUnavailable, "attention service not available")
+		return
+	}
+
+	params, err := json.Marshal(map[string]string{
+		"project_id": r.URL.Query().Get("project_id"),
+	})
+	if err != nil {
+		s.writeError(w, http.StatusInternalServerError, "failed to encode request")
+		return
+	}
+
+	result, err := s.rpcCall(r.Context(), "attention.list", params)
+	if err != nil {
+		s.handleServiceError(w, err)
+		return
+	}
+
+	s.writeJSON(w, http.StatusOK, result)
+}
+
 // ===== Plan Endpoints =====
 
 // handlePlanList handles GET /api/v1/plans.
