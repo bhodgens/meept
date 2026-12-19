@@ -71,7 +71,7 @@ func registerIntakeStatusRPC(c *Components, server *rpc.Server, logger *slog.Log
 // frozen cross-surface view. Defaults live in the client renderers, not
 // here: the view mirrors exactly what the operator configured.
 func intakeStatusViewFromConfig(cfg config.IntakeConfig) rpc.IntakeStatusView {
-	return rpc.IntakeStatusView{
+	view := rpc.IntakeStatusView{
 		Enabled:         cfg.Enabled,
 		WatchRepo:       cfg.WatchRepo,
 		PollInterval:    cfg.PollInterval,
@@ -81,4 +81,12 @@ func intakeStatusViewFromConfig(cfg config.IntakeConfig) rpc.IntakeStatusView {
 		GateCommand:     cfg.GateCommand,
 		ProjectNumber:   cfg.ProjectNumber,
 	}
+	// HI-6 (leaf 15) additive row: the webhook source_ids the registry
+	// declares (the daemon mounts the route for exactly these).
+	for _, src := range cfg.Sources {
+		if src.Kind == "webhook" && src.SourceID != "" {
+			view.WebhookSources = append(view.WebhookSources, src.SourceID)
+		}
+	}
+	return view
 }

@@ -1711,6 +1711,10 @@
   //   "done_label": "factory:done",
   //   "gate_command": "",
   //   "project_number": 0,
+  //   "sources": [
+  //     { "kind": "github", "repo": "octo/forge", "required_labels": ["factory"] },
+  //     { "kind": "webhook", "source_id": "wh-main" },
+  //   ],
   // },
 
   // HITL Slack approval channel (opt-in, disabled by default). Publishes

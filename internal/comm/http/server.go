@@ -239,6 +239,10 @@ type Server struct {
 	// webhookRoute mounts the bot webhook trigger (routing-funnel C6).
 	// Nil means the route is not registered.
 	webhookRoute func(mux *http.ServeMux)
+	// intakeWebhookRoute mounts POST /api/v1/intake/events (HI-6,
+	// leaf 15): the intake webhook source bridge from daemon wiring.
+	// Nil means the route is not registered.
+	intakeWebhookRoute func(mux *http.ServeMux)
 	// dispatchSubmitter handles cross-daemon task dispatch (optional).
 	// When nil, dispatch endpoints return 503.
 	dispatchSubmitter DispatchSubmitter
@@ -1328,6 +1332,20 @@ func WithWebhookRoute(register func(mux *http.ServeMux)) ServerOption {
 	}
 }
 
+// WithIntakeWebhookRoute mounts the intake webhook source bridge route
+// (HI-6, leaf 15): POST /api/v1/intake/events. register is typically
+// (*daemon bridge).RegisterRoutes. Nil is ignored. The route is served
+// through the normal mux: it inherits the server's rate-limit + auth
+// middleware chain exactly like every other /api/v1 endpoint.
+func WithIntakeWebhookRoute(register func(mux *http.ServeMux)) ServerOption {
+	return func(s *Server) {
+		if register == nil {
+			return
+		}
+		s.intakeWebhookRoute = register
+	}
+}
+
 // WithInstructions enables user instructions endpoints under /api/v1/instructions/*.
 // Routes inherit the server's authentication middleware when RequireAuth is enabled.
 func WithInstructions(h *InstructionsHandler) ServerOption {
@@ -1998,6 +2016,13 @@ func (s *Server) setupRESTRoutes(mux *http.ServeMux) {
 	}
 	if s.webhookRoute != nil {
 		s.webhookRoute(mux)
+	}
+	// Intake webhook source bridge (HI-6, leaf 15): POST
+	// /api/v1/intake/events, mounted on the protected mux so the route
+	// inherits the rate-limit + auth chain (no provider-signature
+	// exemption — operator/GUI posts authenticate with the bearer key).
+	if s.intakeWebhookRoute != nil {
+		s.intakeWebhookRoute(mux)
 	}
 
 	// PTY session endpoints (optional, depends on WithPTY option)
