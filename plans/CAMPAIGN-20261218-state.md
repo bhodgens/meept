@@ -210,6 +210,32 @@ re-planning.
   deleg_bbbb25c2) — blessed #271 skip recipe in brief; sole
   runner; wholesale staging legal again after it. Remaining:
   18 (last, post-12), integration leaf, merge.
+- Leaf 12 committed 08:46 (72f9fbf71, 23/23): HI-4 StateBlocked
+  (non-terminal by design; ValidTaskState-only membership —
+  audited that terminality untouched), F10 edge set exact incl
+  twins, tui/services/session_state_gate surfacing, manifest
+  harden-routing -> implemented (ALL 5 suites now implemented on
+  branch). Deliberate decision recorded in commit msg:
+  RecoverStaleTasks still force-fails blocked on restart (restart
+  can't clear external condition; owner may revisit — matches
+  awaiting_approval asymmetry). Write-first steer likely
+  missed_steer (marker never appeared; child converged on its
+  own at call ~61). Orchestrator re-runs green: routing suite
+  0.43s, task/config/tui, build. 17/18 units committed. Formal
+  report pending (transcript truncated at Discovered issues —
+  reconcile on arrival).
+- Leaf 12 FORMAL reconciled 08:55 (63 calls, matches 72f9fbf71 +
+  my pre-commit audit; note: I ran ~85 calls, child ~63 — my
+  agent-sweep overlap was redundant load, lesson: last-runner
+  children running blessed recipes = skip orchestrator re-sweep).
+  Discovered issues dispositioned: #272 filed (StateBlocked has
+  NO production producer — dep-cascade wiring = new subsystem,
+  recorded decision), #273 filed (kanban EventKindTask classifier
+  missing blocked arm; verified: :1062 case is EventKindGoal).
+  Corrected record: RecoverStaleTasks IN-list = pending/planning/
+  executing/testing => blocked SURVIVES boot un-reaped (same
+  asymmetry as awaiting_approval; leaf prose was confusing,
+  effect verified correct).
 - Queue census for 18: #253 registry.go:410 doc wording, finding-F
   production-security staleness (pre-verified leaf 07), generated-
   docs churn via make docsGenerate + llmdoc, #266 intake.md row
