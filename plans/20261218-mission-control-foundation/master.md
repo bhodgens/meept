@@ -270,7 +270,7 @@ Output: APPROVED or a list of specific gaps.
 | 01 | COMPLETE | 0 | commits de6813963+1fc2f2f48; T-G1 schema+round-trip GREEN; delta: dflt_value db-tag |
 | 02 | IN_PROGRESS | 0 | child deleg_c3e5f583 (client.go + resolver wiring) |
 | 03 | COMPLETE | 0 | commit 92438c5cc; usage_cost.go C2 verbatim, rollup tag lifted, T-G1 suite 4/4 GREEN; delta: gofmt smart-quote ascii repair |
-| 06 | IN_PROGRESS | 0 | child deleg_9c7708ab (reopen edge vs T-G3 half; gate-file split sanctioned) |
+| 06 | COMPLETE | 0 | commit 46dd4574c; reopen edge exact [executing]; audited task-level transition row via RecordTaskTransition; #251-sibling issue filed: #252 (step_id slot hack); reopen half green, verifier half tagged for 07 |
 | 04 | IN_PROGRESS | 0 | child deleg_2f796a9a (goal_control.go; scratch-copy verify pattern, suite frozen) |
 | 05 | IN_PROGRESS | 0 | child deleg_343a80d3 (goal_graph.go; C2 rollup wired; disk-full workaround briefed) |
 | 07 | PENDING | 0 | after 04/05/06 |
