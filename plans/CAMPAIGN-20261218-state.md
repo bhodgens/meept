@@ -172,6 +172,21 @@ re-planning.
   4 OTHER silent in-memory fallbacks (NewDualStore, parks.db,
   turnjournal.db, agent-state persister) left as HI-2 out-of-scope
   -> filed as #268 (per-site refuse-or-surface decisions).
+- Leaf 01 FORMAL + committed 08:02: leaf 01 HI-1 (19a0abb0e) —
+  the campaign's hardest leaf (13194s wall, 360 calls). All
+  pre-staged checks green on my runs (repo build, 4/4 gate tests
+  under plain e2e 0.994s); completion_gate tag lifted; 5 legacy
+  pins reconciled under explicit completion_strict=false per the
+  steer protocol (rollback-flag pattern, purposes preserved,
+  HI-1-cited); manifest harden-completion -> implemented (all 5
+  harden suites now flipped); NOTE for provenance in message;
+  wholesale add legal (leaf 01 was last runner). Steer cycle
+  worth keeping: proc_167de9f9166 targeted sweep read directly
+  from the child's background process gave the 4-site triage
+  before its own report. 15/18 rh units committed.
+- Dispatched 08:04: rh leaf 02 (completejob evidence gating on
+  HI-1, deleg_cbd3613a). Remaining rh queue: 12 after 02 (table
+  deps G-RTS+02), 18 doc sweep last, integration leaf, merge.
 - 'Remaining issues' scope = these three trees + their filed issues. The
   repo's ~80 older open issues are pre-existing backlog, out of scope;
   final report lists disposition without touching them.
