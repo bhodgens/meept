@@ -1,5 +1,3 @@
-//go:build gate_pending
-
 package models
 
 // 20261219-theme-variants TEST-GATE T2a (leaf 00TG, matrix F4; master C2).
