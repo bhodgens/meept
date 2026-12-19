@@ -3801,6 +3801,15 @@ type QueueConfig struct {
 	// config over this knob would be worse than falling back to the Q1
 	// default in the getter.
 	InteractiveWindow string `json:"interactive_window" toml:"interactive_window"`
+
+	// HardClaims (HI-5, leaf 13) partitions claim visibility at the store.
+	// false (default) = today's soft preference: a job's AgentID pins
+	// ordering for that agent's workers but an unpinned (generic pool)
+	// worker may still claim ANY pending job. true = hard mode: a generic
+	// (empty-agentID) worker claims ONLY wildcard jobs (AgentID == ""), and
+	// jobs pinned to another agent stay invisible to every claimant that
+	// isn't their pinned agent. See ClaimNextForAgent in internal/queue.
+	HardClaims bool `json:"hard_claims" toml:"hard_claims"`
 }
 
 // WorkersConfig holds worker pool settings.

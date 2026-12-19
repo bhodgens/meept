@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"crypto/ed25519"
@@ -57,6 +58,27 @@ var ErrRetryBudgetExhausted = errors.New("job retry budget exhausted")
 type Store struct {
 	db     *sql.DB
 	logger *slog.Logger
+
+	// hardClaims is the HI-5 (leaf 13) scheduling partition switch, fed
+	// from config queue.hard_claims via SetHardClaims. atomic because
+	// workers poll ClaimNextForAgent concurrently while the daemon sets it
+	// once at boot: no lock is held around the read in the claim SQL.
+	// false = today's soft preference (regression-pinned); true = hard
+	// mode (generic pool workers see wildcard jobs only).
+	hardClaims atomic.Bool
+}
+
+// SetHardClaims arms/disarms hard claim mode (HI-5). Safe on a nil store.
+func (s *Store) SetHardClaims(v bool) {
+	if s == nil {
+		return
+	}
+	s.hardClaims.Store(v)
+}
+
+// HardClaims reports whether hard claim mode (HI-5) is armed.
+func (s *Store) HardClaims() bool {
+	return s != nil && s.hardClaims.Load()
 }
 
 // NewStore creates a new SQLite-backed job store.
@@ -643,6 +665,21 @@ func (s *Store) ClaimNext(workerID string, caps []string) (*Job, error) {
 // If agentID is empty, claims any job matching capabilities.
 // If agentID is specified, only claims jobs targeted to that agent OR unassigned jobs.
 // Respects next_retry_at for jobs with retry backoff.
+//
+// Two scheduling modes (HI-5, queue.hard_claims — see SetHardClaims):
+//   - soft (default, hard_claims=false): AgentID is a SOFT PREFERENCE, not
+//     exclusivity — a named worker prefers its own jobs (ORDER BY pins them
+//     first) but any worker, including an EMPTY-agentID pool worker, may
+//     still claim any pending job, pinned ones included. This is today's
+//     shipped behavior and the e2e gate pins it as a regression floor.
+//   - hard (hard_claims=true): the partition is enforced. A named worker
+//     keeps exactly its own-pinned + wildcard visibility (unchanged), but an
+//     EMPTY-agentID generic pool worker sees ONLY wildcard jobs
+//     (agent_id IS NULL or empty string): jobs pinned to another agent
+//     are invisible to it (finding M — the soft-mode hole where the pool
+//     swept up pinned work). Wildcard jobs stay open to all claimants in
+//     both modes, so hard mode cannot strand wildcard work behind a
+//     pinned backlog.
 func (s *Store) ClaimNextForAgent(workerID string, caps []string, agentID string) (*Job, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -663,12 +700,18 @@ func (s *Store) ClaimNextForAgent(workerID string, caps []string, agentID string
 	// to skip pinned jobs without also changing the pool's construction
 	// (internal/worker/pool.go AddWorker starts every worker with an empty
 	// agentID).
+	//
+	// queue.hard_claims=true IS that change, armed per-store: the
+	// empty-agentID branch below gains the wildcard-only predicate. With
+	// the flag off (default) both branches stay byte-identical to the
+	// historical SQL above.
 
 	// Build query with optional agent filtering
 	// Jobs can be claimed if:
 	// - They have no agent_id (unassigned, any agent can claim)
 	// - Their agent_id matches the claiming agent
 	// - Retry backoff has elapsed (next_retry_at <= now)
+	// - Hard mode + empty agentID: wildcard jobs ONLY (HI-5)
 	var query string
 	var args []any
 
@@ -687,6 +730,19 @@ func (s *Store) ClaimNextForAgent(workerID string, caps []string, agentID string
 			  priority DESC, created_at ASC, id ASC
 			LIMIT 10`
 		args = []any{now, now, agentID, agentID}
+	} else if s.hardClaims.Load() {
+		// Hard mode, generic pool worker: pinned jobs are invisible.
+		query = `
+			SELECT id, task_id, agent_id, type, priority, state, payload, required_caps,
+			       max_retries, retry_count, interactive, claimed_by, result, error, created_at, updated_at, due_at, next_retry_at, claim_token
+			FROM jobs
+			WHERE state = 'pending'
+			  AND (due_at IS NULL OR due_at <= ?)
+			  AND (next_retry_at IS NULL OR next_retry_at <= ?)
+			  AND (agent_id IS NULL OR agent_id = '')
+			ORDER BY interactive DESC, priority DESC, created_at ASC, id ASC
+			LIMIT 10`
+		args = []any{now, now}
 	} else {
 		query = `
 			SELECT id, task_id, agent_id, type, priority, state, payload, required_caps,
@@ -755,6 +811,31 @@ func (s *Store) ClaimNextForAgent(workerID string, caps []string, agentID string
 	claimableJob.ClaimToken = claimToken
 	s.logger.Info("Job claimed", "id", claimableJob.ID, "worker", workerID, "agent", claimableJob.AgentID)
 	return claimableJob, nil
+}
+
+// HardClaimPinnedWaiting reports, in hard claim mode (HI-5), the pinned-job
+// backlog that a generic pool worker can no longer claim: the count of
+// pending jobs with a non-empty agent_id whose created_at is older than
+// olderThan. This is the starvation signal for the hard partition — pinned
+// work waits for its agent's workers and the pool deliberately cannot help.
+// The age threshold reuses the dead-letter aging window (sweepDefaultOlderThan,
+// 1h) — there is no dedicated config knob (leaf 13: "reuse ... if one exists").
+// Returns (0, false) in soft mode or on a query error (never fails a claim).
+func (s *Store) HardClaimPinnedWaiting(olderThan time.Duration) (int, bool) {
+	if !s.hardClaims.Load() {
+		return 0, false
+	}
+	cutoff := time.Now().UTC().Add(-olderThan).Format(time.RFC3339)
+	var count int
+	err := s.db.QueryRow(`
+		SELECT COUNT(*) FROM jobs
+		WHERE state = 'pending'
+		  AND agent_id IS NOT NULL AND agent_id != ''
+		  AND created_at < ?`, cutoff).Scan(&count)
+	if err != nil {
+		return 0, false
+	}
+	return count, true
 }
 
 // MarkProcessing promotes a claimed attempt to 'processing' — but only for

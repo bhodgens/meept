@@ -1,4 +1,4 @@
-//go:build e2e && harden_routing_pending
+//go:build e2e
 
 // TestHardClaim_OpaqueAndWildcard is the G-RTS F11 pin for HI-5 (leaf 13):
 // queue.hard_claims=true partitions claim visibility. Today a claim with an
