@@ -897,6 +897,27 @@ func (p *pipeline) omniActivePipe() *io.PipeWriter {
 		}
 		return pw
 	}
+	// N1 (bughunt 2026-12-19): a vendor EventInterrupted latches
+	// `interrupted` and retires the open stream, but the daemon's `clear`
+	// frame (the authority that the turn is cancelled) has not landed
+	// yet. In that window the vendor may still flush the INTERRUPTED
+	// turn's tail; playing it is the ghost-tail bug. Hold (drop) it:
+	// close the pipe and return the closed writer, so omniAudioChunk's
+	// write errors and the chunk is discarded without opening a stream.
+	// The daemon sends EventClear on every interrupt (talkloop.go
+	// handleInterrupt), so this hold is bounded by the IPC latency. Once
+	// the clear lands (`dropQueued`), the normal install below re-arms
+	// the latch exactly like the cascade's gen-retired stream.
+	if p.interrupted && !p.dropQueued {
+		p.playMu.Unlock()
+		if cerr := pw.Close(); cerr != nil {
+			p.logger.Debug("voicechild: omni held writer close", "err", cerr, "call_id", p.ccid)
+		}
+		if cerr := pr.Close(); cerr != nil {
+			p.logger.Debug("voicechild: omni held reader close", "err", cerr, "call_id", p.ccid)
+		}
+		return pw
+	}
 	// M4 (bughunt 2026-12-11): hosted audio is now PLAYING — mirror the
 	// cascade playbackStream's state at INSTALL time (never on the
 	// rejected race path above, where no reader will ever run):

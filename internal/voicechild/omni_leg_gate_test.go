@@ -2083,7 +2083,6 @@ func TestOmniStartAdapterMissCascadeSurvival(t *testing.T) {
 	}
 }
 
-
 // (h) Barge-in latch re-arm on the hosted lane (wedge 2026-12-14, call-out
 // local-4454c41be57f4925): a clear() latches dropQueued=true and
 // interrupted=true; on a CASCADE call the next playbackStream run resets
@@ -2142,6 +2141,78 @@ func TestOmniBargeInLatchRearmsOnNextStream(t *testing.T) {
 	latchCleared := !h.p.dropQueued && !h.p.interrupted
 	h.p.playMu.Unlock()
 	if !latchCleared {
-		t.Fatalf("burst 2 played but dropQueued/interrupted stayed latched (a later barge-in would still misbehave)")
+		t.Fatalf("barge-in latch never re-armed after the daemon clear (audio stayed held)")
+	}
+}
+
+// f1OutHasAudio reports whether any bytes arrive on the .out socket within
+// the window. Used to assert that held audio does NOT play — a plain
+// f1ReadOut would block forever if the child correctly drops it.
+func f1OutHasAudio(t *testing.T, out net.Conn, within time.Duration) bool {
+	t.Helper()
+	buf := make([]byte, 640)
+	_ = out.SetReadDeadline(time.Now().Add(within))
+	n, _ := out.Read(buf)
+	_ = out.SetReadDeadline(time.Time{})
+	return n > 0
+}
+
+// TestOmniBargeInInterleavedAudioHeldUntilClear is the N1 regression pin
+// (bughunt 2026-12-19). The vendor sends EventInterrupted (the child
+// retires the open stream and latches the barge-in) and then, BEFORE the
+// daemon's clear frame lands, flushes the interrupted turn's next audio
+// burst. On the buggy code that bare chunk installs a new stream and
+// resets the latch, so the cancelled turn's audio plays (ghost tail).
+// Correct behaviour: hold (drop) it until the daemon clear lands, then
+// the next answer plays.
+func TestOmniBargeInInterleavedAudioHeldUntilClear(t *testing.T) {
+	const ccid = "wedgeInterleave"
+	adapter := &f1HostedAdapter{name: "wedgevendor-interleave"}
+	h := newOmniHarnessOpt(t, ccid, map[string]string{
+		"omni_key":    "omni-secret",
+		"omni_vendor": "wedgevendor-interleave",
+	}, omniHarnessOpts{
+		omniFactory:  f1Factory(adapter),
+		identityRate: true,
+	})
+	waitFor(t, func() bool { return adapter.latest() != nil })
+	sess := adapter.latest()
+
+	// Burst 1 plays; read it fully and drain any residue so the hold
+	// assertion measures only the interleaved chunk.
+	sess.pushAudio(make([]byte, 960))
+	if b1 := f1ReadOut(t, h.out, 960, 5*time.Second); len(b1) < 960 {
+		t.Fatalf("burst 1 produced %d .out bytes, want 960 (lane dead before barge-in)", len(b1))
+	}
+	_ = h.out.SetReadDeadline(time.Now().Add(150 * time.Millisecond))
+	_, _ = h.out.Read(make([]byte, 640))
+	_ = h.out.SetReadDeadline(time.Time{})
+
+	// Barge-in: vendor interrupt retires the stream and latches.
+	sess.pushInterrupted()
+	waitFor(t, func() bool {
+		h.p.playMu.Lock()
+		defer h.p.playMu.Unlock()
+		return h.p.omniStream == nil && h.p.interrupted
+	})
+
+	// INTERLEAVED: the interrupted turn's next burst arrives before the
+	// daemon clear. It must be held, not played.
+	sess.pushAudio(make([]byte, 960))
+	if f1OutHasAudio(t, h.out, 700*time.Millisecond) {
+		t.Fatalf("interleaved audio after the barge-in (before the daemon clear) reached .out — " +
+			"the interrupted turn's tail played; it must be held until the clear")
+	}
+
+	// Daemon clear lands (the production authority), then the answer plays.
+	sendRaw(t, h.conn, `{"call_id":"`+ccid+`","event":"clear"}`)
+	waitFor(t, func() bool {
+		h.p.playMu.Lock()
+		defer h.p.playMu.Unlock()
+		return h.p.dropQueued
+	})
+	sess.pushAudio(make([]byte, 960))
+	if b2 := f1ReadOut(t, h.out, 640, 5*time.Second); len(b2) < 640 {
+		t.Fatalf("post-clear burst produced %d .out bytes, want audio (latch never re-armed)", len(b2))
 	}
 }

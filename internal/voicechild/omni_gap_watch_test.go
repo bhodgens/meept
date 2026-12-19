@@ -157,9 +157,14 @@ func TestOmniGapWatcherOwnsItsStream(t *testing.T) {
 		t.Fatalf("stream A survived EventInterrupted (barge-in close broken)")
 	}
 	time.Sleep(100 * time.Millisecond) // ~200 ms: stream B opens
+	// Production pairing on a barge-in is interrupt -> daemon clear ->
+	// next answer. The clear is the authority that the interrupted turn
+	// is cancelled; without it the child now holds (drops) vendor audio
+	// (N1, bughunt 2026-12-19). Send it, then open B.
+	p.clear()
 	p.omniDispatch(omni.Event{Kind: omni.EventAudioChunk, Audio: append([]byte(nil), pcm...)})
 	if !omniGapLive(p) {
-		t.Fatalf("stream B failed to open after the barge-in")
+		t.Fatalf("stream B failed to open after the barge-in clear")
 	}
 	// Past A's one-shot deadline (~500 ms from A's open) but inside
 	// B's own window (opens ~200 ms, closes ~700 ms): B must STILL be
