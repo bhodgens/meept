@@ -3118,6 +3118,53 @@ func (s *Server) handleProjectRename(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, result)
 }
 
+// handleProjectMissions handles GET /api/v1/projects/{id}/missions — the
+// OW-C1 HTTP mirror of the project.missions RPC (overwatch-tab leaf 01;
+// pattern: handleIntakeStatus — dispatch via rpcCall, echo the result
+// verbatim so the frozen cross-surface JSON keys ride through untouched).
+// The all-scope form (project_id "") is NOT expressible as a path param
+// here; use GET /api/v1/missions below or the RPC.
+func (s *Server) handleProjectMissions(w http.ResponseWriter, r *http.Request) {
+	if s.rpcCall == nil {
+		s.writeError(w, http.StatusServiceUnavailable, "project service not available")
+		return
+	}
+
+	params, err := json.Marshal(map[string]string{
+		"project_id": r.PathValue("id"),
+	})
+	if err != nil {
+		s.writeError(w, http.StatusInternalServerError, "failed to encode request")
+		return
+	}
+
+	result, err := s.rpcCall(r.Context(), "project.missions", params)
+	if err != nil {
+		s.handleServiceError(w, err)
+		return
+	}
+
+	s.writeJSON(w, http.StatusOK, result)
+}
+
+// handleMissionsAll handles GET /api/v1/missions — the all-scope
+// project.missions form (OW-C1: project_id "" => all projects +
+// Unassigned bucket) for HTTP clients.
+func (s *Server) handleMissionsAll(w http.ResponseWriter, r *http.Request) {
+	if s.rpcCall == nil {
+		s.writeError(w, http.StatusServiceUnavailable, "project service not available")
+		return
+	}
+
+	result, err := s.rpcCall(r.Context(), "project.missions", json.RawMessage(`{"project_id": ""}`))
+	if err != nil {
+		s.handleServiceError(w, err)
+		return
+	}
+
+	s.writeJSON(w, http.StatusOK, result)
+}
+
 // ===== Plan Endpoints =====
 
 // handlePlanList handles GET /api/v1/plans.
