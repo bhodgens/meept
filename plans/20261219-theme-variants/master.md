@@ -340,15 +340,15 @@ Output: APPROVED or a list of specific gaps.
 |-------|--------|------------|-------------|
 | 00TG go gate tests | TESTS_VALIDATED | 1 | commit e4173b3dd; 6 files, //go:build gate_pending; RED proof per child report |
 | 00TF flutter gate tests | TESTS_VALIDATED | 1 | commit e4173b3dd; 3 files, analyze 0 errors, runtime-RED; dart format applied at commit |
-| 01 tokens registry | PENDING | 0 | |
-| 02 tui variant switch | PENDING | 0 | |
-| 04 flutter palette sync | PENDING | 0 | |
-| 06 tui live swap | PENDING | 0 | |
-| 03 tui theme command | PENDING | 0 | |
-| 07 user theme file go | PENDING | 0 | |
-| 08 user theme file flutter | PENDING | 0 | |
-| 05 docs and guard | PENDING | 0 | |
-| Integration gates | PENDING | 0 | |
+| 01 tokens registry | COMPLETE | 1 | commit 5626c9f37; 9x19 variants, gate tags lifted, contrast all-green no nudges; control fix (f): user_gate fixture hex generator repaired |
+| 02 tui variant switch | COMPLETE | 1 | commit 95f0fe625; verified in-session 2026-12-19: TestSetVariant green both bridges |
+| 04 flutter palette sync | COMPLETE | 1 | commit 5d26f9c66; verified: matte+variants gates 35/35, analyze 0 errors |
+| 06 tui live swap | COMPLETE | 1 | commit 1d8ecf585; -race green per leaf report; absorbed 02 T3/T4 (ApplyTheme chain) |
+| 03 tui theme command | COMPLETE | 1 | commit 3a1604dbb; /theme + picker + persist + live apply; golden green |
+| 07 user theme file go | COMPLETE | 1 | commit e28a087d7; LoadUser/Registry merge; consumers re-pointed |
+| 08 user theme file flutter | COMPLETE | 1 | commit e15599a65; user_theme_gate 4 tests green at palettes seam |
+| 05 docs and guard | COMPLETE | 1 | commit cba3fcf46; theming.md rewrite + registry guard test + comment fixes |
+| Integration gates | COMPLETE | 1 | 2026-12-19 in-session: go build ./... OK; go test ./theme/ ./internal/tui/... -count=1 all green; stray-literal + hardcoded-variant guards PASS; flutter test/theme 35/35, full suite 990 pass/1 pre-existing fail (tasks_detail_test, reproduced at 5d26f9c66^ AND on primary main -> filed as issue); integration step 3 (scratch 10th variant) covered by TestParseExtraVariant after owner declined the live-file proof |
 
 Status values: PENDING | TESTS_IN_PROGRESS | TESTS_VALIDATED | IN_PROGRESS |
 IMPLEMENTED | REVIEWED | COMPLETE | BLOCKED
@@ -405,18 +405,18 @@ in Phase 0, validated by the control agent (orchestrator, in-session).
 
 | # | Feature (from plan) | Source (leaf/spec section) | Unit tests | E2E tests | Status |
 |---|---------------------|----------------------------|-----------|-----------|--------|
-| F1 | 9-variant registry + backgroundTint role | 01 T1/T2 | theme/tokens_gate_test.go:TestVariantSet, TestRoleSetComplete | n/a — data file | PENDING |
-| F2 | WCAG contrast gate (incl. sociopath light) | 01 T4 | TestContrastWCAG | n/a — test IS the gate | PENDING |
-| F3 | Data-driven Parse | 01 T3 | TestParseExtraVariant | step 3 of Integration plan | PENDING |
-| F4 | TUI bridges honor variant | 02 T1-T4 | models/palette_variant_gate_test.go, components/palette/variant_gate_test.go | step 4 | PENDING |
-| F5 | /theme command + picker + persistence | 03 T1-T4 | internal/tui/theme_switch_gate_test.go | same file drives handler headless | PENDING |
-| F6 | Flutter dropdown from registry | 04 T2 | test/theme/variants_gate_test.dart | widget test pumps settings form | PENDING |
-| F7 | Background matte | 04 T3/T4 | test/widgets/background_matte_gate_test.dart | n/a | PENDING |
-| F8 | Flutter token mirror | 04 T1 | existing tokens_data_parity_test.dart (auto-extends) | n/a | PENDING |
-| F9 | TUI live swap (no restart) | 06 T1-T3 | internal/tui/live_swap_gate_test.go | step 4 | PENDING |
-| F10 | Go user theme file merge/override | 07 T1-T3 | theme/user_gate_test.go | step 5 | PENDING |
-| F11 | Flutter user theme file merge/override | 08 T1-T2 | test/theme/user_theme_gate_test.dart | step 5 | PENDING |
-| F12 | Light brightness rule for sociopath | 04 T5 | variants_gate_test.dart (brightness assertion) | step 6 | PENDING |
+| F1 | 9-variant registry + backgroundTint role | 01 T1/T2 | theme/tokens_gate_test.go:TestVariantSet, TestRoleSetComplete | n/a — data file | VALIDATED |
+| F2 | WCAG contrast gate (incl. sociopath light) | 01 T4 | TestContrastWCAG | n/a — test IS the gate | VALIDATED |
+| F3 | Data-driven Parse | 01 T3 | TestParseExtraVariant | step 3 of Integration plan | VALIDATED |
+| F4 | TUI bridges honor variant | 02 T1-T4 | models/palette_variant_gate_test.go, components/palette/variant_gate_test.go | step 4 | VALIDATED (95f0fe625) |
+| F5 | /theme command + picker + persistence | 03 T1-T4 | internal/tui/theme_switch_gate_test.go | same file drives handler headless | VALIDATED (3a1604dbb) |
+| F6 | Flutter dropdown from registry | 04 T2 | test/theme/variants_gate_test.dart | widget test pumps settings form | VALIDATED (5d26f9c66) |
+| F7 | Background matte | 04 T3/T4 | test/widgets/background_matte_gate_test.dart | n/a | VALIDATED (5d26f9c66) |
+| F8 | Flutter token mirror | 04 T1 | existing tokens_data_parity_test.dart (auto-extends) | n/a | VALIDATED (5d26f9c66) |
+| F9 | TUI live swap (no restart) | 06 T1-T3 | internal/tui/live_swap_gate_test.go | step 4 | VALIDATED (1d8ecf585, -race) |
+| F10 | Go user theme file merge/override | 07 T1-T3 | theme/user_gate_test.go | step 5 | VALIDATED (e28a087d7) |
+| F11 | Flutter user theme file merge/override | 08 T1-T2 | test/theme/user_theme_gate_test.dart | step 5 | VALIDATED (e15599a65) |
+| F12 | Light brightness rule for sociopath | 04 T5 | variants_gate_test.dart (brightness assertion) | step 6 | VALIDATED (5d26f9c66) |
 
 Statuses: PENDING | DELTA (mismatch, resolution in progress) | VALIDATED
 
