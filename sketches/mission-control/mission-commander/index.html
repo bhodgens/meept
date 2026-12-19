@@ -1,0 +1,783 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MISSION CONTROL // COMMANDER SPLIT</title>
+<style>
+/* ============ MISSION COMMANDER SPLIT ============
+   Two-pane commander console. LEFT 55% = goal detail
+   (GRAPH | COST | VERDICTS), RIGHT 45% = attention inbox,
+   TOP = goal selector strip. Quiet dark, thin cyan focus
+   lines, amber attention. Futuristic by precision, not decoration. */
+:root{
+  --bg:#0b0e13;
+  --panel:#0e131a;
+  --panel2:#111826;
+  --line:#1b2431;
+  --line2:#243244;
+  --ink:#dde7f0;
+  --dim:#8b99a9;
+  --faint:#586675;
+  --cyan:#3fd6e6;
+  --cyan-dim:rgba(63,214,230,.14);
+  --amber:#f2a93c;
+  --amber-dim:rgba(242,169,60,.12);
+  --green:#57d9a3;
+  --rose:#f2687a;
+  --violet:#9a8fd0;
+  --mono:'IBM Plex Mono',ui-monospace,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{background:var(--bg);color:var(--dim);font-family:var(--mono);font-size:13px;
+  display:flex;flex-direction:column;overflow:hidden}
+.num{font-variant-numeric:tabular-nums}
+.lbl{text-transform:uppercase;letter-spacing:.14em;font-size:10px;color:var(--faint)}
+button{font-family:inherit;color:inherit;background:none;border:none;cursor:pointer}
+button:focus-visible,a:focus-visible{outline:1px solid var(--cyan);outline-offset:1px}
+::-webkit-scrollbar{width:9px;height:9px}
+::-webkit-scrollbar-thumb{background:var(--line2);border-radius:4px}
+::-webkit-scrollbar-track{background:transparent}
+
+/* ---------- top strip : goal selector ---------- */
+#topbar{flex:none;border-bottom:1px solid var(--line);background:var(--panel);
+  display:flex;align-items:stretch}
+#brand{flex:none;display:flex;flex-direction:column;justify-content:center;
+  padding:0 18px;border-right:1px solid var(--line);min-width:190px}
+#brand .t{color:var(--ink);letter-spacing:.22em;font-size:12px;text-transform:uppercase}
+#brand .s{color:var(--faint);font-size:10px;letter-spacing:.14em;margin-top:3px}
+#brand .s b{color:var(--cyan);font-weight:400}
+#goaltabs{flex:1;display:flex;min-width:0}
+.gtab{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;gap:4px;
+  padding:10px 14px;border-right:1px solid var(--line);position:relative;text-align:left}
+.gtab:hover{background:#0f151d}
+.gtab .r1{display:flex;align-items:center;gap:8px}
+.dot{width:7px;height:7px;flex:none;border-radius:50%}
+.dot.active{background:var(--cyan);box-shadow:0 0 6px var(--cyan-dim)}
+.dot.awaiting{background:var(--amber)}
+.dot.paused{background:var(--faint)}
+.gtab .gid{color:var(--faint);font-size:10px}
+.gtab .gname{color:var(--dim);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gtab .r2{display:flex;gap:12px;font-size:10px;color:var(--faint);align-items:center}
+.gtab.sel{background:var(--panel2)}
+.gtab.sel::before{content:'';position:absolute;left:0;right:0;top:0;height:2px;background:var(--cyan)}
+.gtab.sel .gname{color:var(--ink)}
+.askbadge{margin-left:auto;font-size:10px;color:var(--amber);border:1px solid rgba(242,169,60,.4);
+  border-radius:2px;padding:0 5px;line-height:15px;letter-spacing:.06em;white-space:nowrap}
+.askbadge.none{color:var(--faint);border-color:var(--line2)}
+#clockcell{flex:none;display:flex;flex-direction:column;justify-content:center;align-items:flex-end;
+  padding:0 16px;border-left:1px solid var(--line);min-width:150px}
+#clock{color:var(--cyan);font-size:14px;letter-spacing:.08em}
+#clockl{font-size:9px;letter-spacing:.18em;color:var(--faint);margin-top:3px;text-transform:uppercase}
+kbd-hint,.khint{font-size:9px;color:var(--faint);letter-spacing:.1em}
+/* keyboard hint sits inline in the tab padding — never absolute, so it
+   can't overlap the divider or clip at the tab edge */
+.khint{flex:none;opacity:.8}
+
+/* ---------- main split ---------- */
+#main{flex:1;display:flex;min-height:0}
+#left{flex:0 0 55%;max-width:55%;border-right:1px solid var(--line);display:flex;flex-direction:column;min-width:0}
+#right{flex:0 0 45%;display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--panel);position:relative}
+
+/* ---------- left : header ---------- */
+#ghd{flex:none;padding:14px 18px 10px;border-bottom:1px solid var(--line)}
+#ghd .row1{display:flex;align-items:baseline;gap:12px}
+#gttl{color:var(--ink);font-size:16px;letter-spacing:.02em}
+#gstate{font-size:10px;letter-spacing:.16em;text-transform:uppercase;border:1px solid var(--line2);
+  border-radius:2px;padding:1px 7px}
+#gstate.active{color:var(--cyan);border-color:rgba(63,214,230,.45)}
+#gstate.awaiting{color:var(--amber);border-color:rgba(242,169,60,.5)}
+#gstate.paused{color:var(--faint)}
+#ghd .meta{margin-top:7px;display:flex;gap:22px;font-size:11px;color:var(--faint)}
+#ghd .meta b{color:var(--dim);font-weight:400}
+#ghd .meta .cost{color:var(--ink)}
+/* phase strip */
+#phases{margin-top:12px;display:flex;gap:6px;align-items:center}
+.ph{display:flex;align-items:center;gap:6px;border:1px solid var(--line2);border-radius:2px;
+  padding:3px 9px;font-size:10px;letter-spacing:.08em;color:var(--faint);white-space:nowrap}
+.ph .pd{width:5px;height:5px;border-radius:50%;background:var(--faint)}
+.ph.done{border-color:rgba(87,217,163,.35);color:var(--dim)}
+.ph.done .pd{background:var(--green)}
+.ph.prog{border-color:rgba(63,214,230,.5);color:var(--cyan);background:var(--cyan-dim)}
+.ph.prog .pd{background:var(--cyan);animation:blink 1.4s steps(2) infinite}
+.ph.blocked{border-color:rgba(242,169,60,.4);color:var(--amber)}
+.ph.blocked .pd{background:var(--amber)}
+.ph.fail{border-color:rgba(242,104,122,.5);color:var(--rose)}
+.ph.fail .pd{background:var(--rose)}
+.ph .pl{max-width:110px;overflow:hidden;text-overflow:ellipsis}
+@keyframes blink{50%{opacity:.35}}
+
+/* ---------- left : tabs ---------- */
+#ltabs{flex:none;display:flex;border-bottom:1px solid var(--line);padding:0 18px;gap:2px}
+.ltab{padding:9px 16px;font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--faint);
+  border-bottom:2px solid transparent}
+.ltab:hover{color:var(--dim)}
+.ltab.sel{color:var(--cyan);border-bottom-color:var(--cyan)}
+#tabcount{margin-left:auto;align-self:center;font-size:10px;color:var(--faint);letter-spacing:.1em}
+
+/* ---------- left : body ---------- */
+#lbody{flex:1;overflow-y:auto;padding:14px 18px 40px;position:relative}
+#lbody.paused-dim .task,#lbody.paused-dim .costchart,#lbody.paused-dim .vrow{opacity:.55}
+#pausednote{display:none;border:1px dashed var(--line2);border-radius:3px;padding:10px 12px;
+  margin-bottom:14px;color:var(--faint);font-size:11px;line-height:1.6;background:#0c1016}
+#pausednote.show{display:block}
+#pausednote b{color:var(--dim);font-weight:400}
+#pausednote .k{color:var(--rose)}
+
+/* task/step graph */
+.task{border:1px solid var(--line);border-left:2px solid var(--line2);border-radius:3px;
+  background:var(--panel);margin-bottom:14px;transition:border-color .2s,background .2s}
+.task.executing{border-left-color:var(--cyan)}
+.task.testing{border-left-color:var(--violet)}
+.task.approval{border-left-color:var(--amber)}
+.task.failed{border-left-color:var(--rose)}
+.task.pending{border-left-color:var(--line2)}
+.task-hd{display:flex;align-items:center;gap:10px;padding:9px 12px;border-bottom:1px solid var(--line)}
+.task-hd .tid{color:var(--ink);font-size:12px}
+.task-hd .trole{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--faint)}
+.tstatus{margin-left:auto;font-size:10px;letter-spacing:.14em;text-transform:uppercase}
+.tstatus.executing{color:var(--cyan)} .tstatus.testing{color:var(--violet)}
+.tstatus.awaiting{color:var(--amber)} .tstatus.failed{color:var(--rose)}
+.tstatus.pending{color:var(--faint)}
+.tprog{font-size:10px;color:var(--faint)}
+/* steps */
+.steps{padding:6px 12px 10px}
+.step{display:flex;align-items:center;gap:10px;padding:5px 0;font-size:11.5px;position:relative}
+.step .sdot{width:9px;height:9px;flex:none;border-radius:2px;border:1px solid var(--line2);background:transparent}
+.step.done .sdot{background:var(--green);border-color:var(--green)}
+.step.run .sdot{background:var(--cyan);border-color:var(--cyan);animation:blink 1.4s steps(2) infinite}
+.step.fail .sdot{background:var(--rose);border-color:var(--rose)}
+.step.queue .sdot{border-style:dashed}
+.step .sid{color:var(--faint);font-size:10px;flex:none;width:44px}
+.step .slabel{color:var(--dim);flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.step.fail .slabel{color:var(--rose)}
+.step .dep{font-size:10px;color:var(--faint);flex:none}
+.step .dep b{color:var(--violet);font-weight:400}
+.vbadge{flex:none;font-size:9px;letter-spacing:.1em;text-transform:uppercase;border-radius:2px;
+  padding:1px 6px;border:1px solid}
+.vbadge.pass{color:var(--green);border-color:rgba(87,217,163,.4)}
+.vbadge.rej{color:var(--rose);border-color:rgba(242,104,122,.5);background:rgba(242,104,122,.08)}
+.vbadge.flag{color:var(--amber);border-color:rgba(242,169,60,.45)}
+.vbadge.na{color:var(--faint);border-color:var(--line2)}
+/* connector arrows down the left rail */
+.steps{border-left:1px solid var(--line2);margin-left:26px;padding-left:16px}
+.step::before{content:'';position:absolute;left:-21px;top:50%;width:12px;height:1px;background:var(--line2)}
+/* highlight from evidence jump */
+.graphend{margin-top:22px;padding:0 2px;font-size:10px;letter-spacing:.12em;color:var(--faint);
+  opacity:.7}
+.task.hl{border-color:var(--cyan);background:var(--cyan-dim)}
+.step.hl{outline:1px solid var(--cyan);outline-offset:2px;border-radius:2px}
+.step.hl .slabel{color:var(--cyan)}
+.blk{display:inline-flex;align-items:center;gap:6px;color:var(--amber);font-size:10px}
+.blk::before{content:'⛌';font-size:11px}
+
+/* cost tab */
+.costchart{max-width:640px}
+.cc-hd{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:14px}
+.cc-hd .tot{color:var(--ink);font-size:20px}
+.cc-hd .cap{font-size:11px;color:var(--faint)}
+.cc-hd .cap b{color:var(--amber);font-weight:400}
+.cc-hd .cap b.over{color:var(--rose)}
+.bar-row{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.bar-row .bl{flex:0 0 150px;font-size:11px;color:var(--dim);text-align:right}
+.bar-wrap{flex:1;position:relative;height:22px;border:1px solid var(--line);background:#0c1016}
+.bar{height:100%;background:linear-gradient(90deg,#16697a,var(--cyan));opacity:.85}
+.bar.v2{background:linear-gradient(90deg,#5a4a86,var(--violet))}
+.bar.v3{background:linear-gradient(90deg,#7a5a20,var(--amber))}
+.bar-row .bv{flex:0 0 62px;font-size:11px;color:var(--ink)}
+#capline{position:absolute;top:-46px;bottom:-6px;width:0;border-left:1px dashed var(--rose);z-index:2}
+#capline span{position:absolute;top:-14px;left:5px;font-size:9px;letter-spacing:.12em;color:var(--rose);white-space:nowrap}
+.bar-plot{position:relative;margin-top:20px;padding-top:6px}
+.costnote{margin-top:18px;border-left:2px solid var(--line2);padding:4px 0 4px 12px;font-size:11px;
+  color:var(--faint);line-height:1.6}
+.costnote b{color:var(--dim);font-weight:400}
+
+/* verdicts tab */
+.vrow{display:flex;gap:12px;border:1px solid var(--line);border-radius:3px;background:var(--panel);
+  padding:10px 12px;margin-bottom:8px;align-items:flex-start}
+.vrow .vid{flex:0 0 84px;font-size:11px;color:var(--ink)}
+.vrow .vwhat{flex:1;font-size:11px;color:var(--dim);line-height:1.55}
+.vrow .vwhat .gate{color:var(--violet)}
+.vrow .vbadge{margin-top:1px}
+.vrow.rej{border-left:2px solid var(--rose)}
+.vrow.pass{border-left:2px solid rgba(87,217,163,.5)}
+.vrow.flag{border-left:2px solid rgba(242,169,60,.6)}
+
+/* ---------- right : attention inbox ---------- */
+#rhd{flex:none;padding:12px 18px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px}
+#rhd .rt{color:var(--amber);letter-spacing:.22em;font-size:12px;text-transform:uppercase}
+#rhd .rc{margin-left:auto;font-size:11px;color:var(--faint)}
+#rhd .rc b{color:var(--amber);font-weight:400}
+#inbox{flex:1;overflow-y:auto;padding:14px 18px 40px;min-height:0}
+/* bottom fade: only visible while the inbox can scroll, so the last
+   card never disappears under the footer without an affordance */
+#inboxfade{position:absolute;left:0;right:0;bottom:0;height:44px;pointer-events:none;z-index:5;
+  background:linear-gradient(180deg,transparent,rgba(11,14,19,.92));opacity:0;transition:opacity .25s}
+#right.scrollable #inboxfade{opacity:1}
+.acard{border:1px solid var(--line2);border-top:2px solid var(--amber);border-radius:3px;
+  background:var(--panel2);margin-bottom:14px;padding:12px 14px;transition:opacity .3s}
+.acard .r1{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.akind{font-size:9px;letter-spacing:.16em;text-transform:uppercase;color:var(--amber);
+  border:1px solid rgba(242,169,60,.45);border-radius:2px;padding:1px 6px}
+.aref{font-size:10px;color:var(--faint)}
+.aref b{color:var(--dim);font-weight:400}
+.aage{margin-left:auto;font-size:10px;color:var(--amber)}
+.aq{color:var(--ink);font-size:13px;line-height:1.45;margin-bottom:8px}
+.awhy{border-left:2px solid var(--line2);padding-left:10px;font-size:11px;line-height:1.55;
+  color:var(--dim);margin-bottom:10px}
+.awhy i{color:var(--faint);font-style:normal}
+.opts{display:flex;flex-direction:column;gap:6px;margin-bottom:10px}
+.opt{display:flex;text-align:left;border:1px solid var(--line2);border-radius:2px;overflow:hidden;
+  background:#0c1119}
+.opt:hover{border-color:var(--cyan);background:#0e1622}
+.opt .ok{flex:none;width:30px;display:flex;align-items:center;justify-content:center;
+  background:var(--line);color:var(--ink);font-size:12px}
+.opt.rec .ok{background:rgba(63,214,230,.18);color:var(--cyan)}
+.opt .obody{flex:1;padding:6px 10px;min-width:0}
+.opt .ol{display:flex;align-items:center;gap:8px;color:var(--ink);font-size:11.5px;margin-bottom:2px}
+.rec-tag{font-size:8.5px;letter-spacing:.14em;color:var(--cyan);border:1px solid rgba(63,214,230,.5);
+  border-radius:2px;padding:0 4px;line-height:13px}
+.opt .ot{font-size:10px;color:var(--faint);line-height:1.45}
+.opt .ot .pro{color:rgba(87,217,163,.75)}
+.opt .ot .con{color:rgba(242,104,122,.75)}
+.arow{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.ev{font-size:10px;color:var(--faint);letter-spacing:.04em}
+.ev a{color:var(--cyan);text-decoration:none;border-bottom:1px dotted var(--cyan);cursor:pointer}
+.ev a:hover{background:var(--cyan-dim)}
+/* resolved strip */
+.aresolved{border:1px solid var(--line);border-left:2px solid var(--green);border-radius:3px;
+  background:var(--panel);padding:8px 12px;margin-bottom:10px;font-size:11px;color:var(--faint);
+  display:flex;align-items:center;gap:10px;animation:flip .3s ease}
+.aresolved .rq{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--dim)}
+.aresolved .rj{color:var(--green);font-size:10px;letter-spacing:.08em;flex:none}
+.aresolved .rage{flex:none;font-size:10px}
+.aresolved.just{border-left-color:var(--cyan)}
+.aresolved.just .rj{color:var(--cyan)}
+@keyframes flip{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+/* all clear */
+#allclear{display:none;flex-direction:column;align-items:center;justify-content:center;
+  border:1px dashed var(--line2);border-radius:4px;margin-top:20px;padding:46px 20px;text-align:center}
+#allclear.show{display:flex;animation:flip .4s ease}
+#allclear .big{color:var(--cyan);font-size:20px;letter-spacing:.34em;margin-bottom:10px}
+#allclear .sub{font-size:11px;color:var(--faint);letter-spacing:.1em;line-height:1.8}
+#restore{margin-top:16px;border:1px solid var(--line2);border-radius:2px;padding:5px 14px;
+  font-size:10px;letter-spacing:.14em;color:var(--faint);text-transform:uppercase}
+#restore:hover{color:var(--cyan);border-color:var(--cyan)}
+
+/* ---------- toast ---------- */
+#toast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,20px);opacity:0;
+  background:#0d1520;border:1px solid var(--cyan);border-radius:3px;color:var(--ink);
+  padding:9px 18px;font-size:12px;letter-spacing:.05em;pointer-events:none;z-index:50;
+  box-shadow:0 0 24px rgba(63,214,230,.12);transition:opacity .25s,transform .25s;white-space:nowrap}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+#toast .tk{color:var(--cyan)}
+#toast .amber{color:var(--amber)}
+
+/* ---------- footer strip ---------- */
+#foot{flex:none;border-top:1px solid var(--line);background:var(--panel);padding:5px 18px;
+  display:flex;gap:22px;font-size:9.5px;letter-spacing:.12em;color:var(--faint);text-transform:uppercase}
+#foot b{color:var(--dim);font-weight:400}
+#foot .ok{color:var(--green)}
+@media (max-width:900px){
+  #main{flex-direction:column;overflow-y:auto}
+  #left,#right{flex:1 1 auto;max-width:100%;width:100%}
+  body{overflow:auto}
+}
+</style>
+</head>
+<body>
+
+<!-- ============ TOP : goal selector ============ -->
+<div id="topbar">
+  <div id="brand">
+    <div class="t">Mission Control</div>
+    <div class="s">COMMANDER SPLIT · <b>forge-07</b></div>
+  </div>
+  <div id="goaltabs" role="tablist" aria-label="goals"></div>
+  <div id="clockcell">
+    <div id="clock" class="num">--:--:--</div>
+    <div id="clockl">Mission Clock UTC</div>
+  </div>
+</div>
+
+<!-- ============ MAIN SPLIT ============ -->
+<div id="main">
+
+  <!-- LEFT : detail pane -->
+  <section id="left">
+    <div id="ghd">
+      <div class="row1">
+        <div id="gttl"></div>
+        <div id="gstate" class="lbl"></div>
+      </div>
+      <div class="meta" id="gmeta"></div>
+      <div id="phases"></div>
+    </div>
+    <div id="ltabs" role="tablist">
+      <button class="ltab sel" data-tab="graph" role="tab">Graph</button>
+      <button class="ltab" data-tab="cost" role="tab">Cost</button>
+      <button class="ltab" data-tab="verdicts" role="tab">Verdicts</button>
+      <div id="tabcount"></div>
+    </div>
+    <div id="lbody"></div>
+  </section>
+
+  <!-- RIGHT : attention inbox -->
+  <aside id="right">
+    <div id="rhd">
+      <div class="rt">Attention</div>
+      <div class="rc" id="inboxcount"></div>
+    </div>
+    <div id="inbox"></div>
+    <div id="inboxfade" aria-hidden="true"></div>
+  </aside>
+</div>
+
+<div id="foot">
+  <span>keys <b>1–4</b> goal</span>
+  <span><b>g</b>/<b>c</b>/<b>v</b> tab</span>
+  <span><b>esc</b> clear focus</span>
+  <span>link status <b class="ok">nominal</b></span>
+  <span id="feettick">heartbeat <b class="num">0000</b></span>
+</div>
+
+<div id="toast"></div>
+
+<script>
+'use strict';
+/* ================= SHARED FAKE DATA ================= */
+const GOALS = {
+  G1:{ id:'G1', name:'Voice clone ensure pipeline', emp:'forge', state:'active',
+       rounds:'3/5', cost:'$4.21',
+       plan:'voice-clone-ensure',
+       phases:[['00','intake','done'],['01','voice-survey','done'],['02','probe-harness','done'],
+               ['03','clone-loop','done'],['04','bench-matrix','done'],['05','ensurer-ship','prog']],
+       tasks:[
+         {id:'t-101', role:'coder', status:'executing', prog:'step 4/7',
+          steps:[
+            ['s1','seed registry snapshot','done',''],
+            ['s2','spike tts adapter surface','done',''],
+            ['s3','clone qwen3 local probe','done','pass','dep s2'],
+            ['s4','wire hosted qwen-omni lane','run','',"dep s3 → s4"],
+            ['s5','latency bench cell-9','queue',''],
+            ['s6','ensurer contract tests','queue',''],
+            ['s7','rollback drill','queue','']]},
+         {id:'t-102', role:'reviewer', status:'testing', prog:'review 2/4',
+          steps:[
+            ['r1','diff vs plan §05','done','pass'],
+            ['r2','qwen3 probe evidence','run','flag'],
+            ['r3','cost-model sanity','queue',''],
+            ['r4','ship verdict','queue','']],
+          cls:'testing'},
+         {id:'t-103', role:'integrator', status:'pending', prog:'queued', blocked:'blocked-on t-101',
+          steps:[
+            ['i1','assemble release bundle','queue',''],
+            ['i2','journal handoff','queue','']]}
+       ],
+       costs:[['local probe runs','$1.10',18,'v1'],['hosted qwen-omni','$2.05',34,'v2'],['tooling / bench','$1.06',17,'v3']],
+       cap:'$6.00', capPct:74,
+       costnote:'Rollup <b>$4.21</b> of <b>$6.00</b> cap. Hosted lane adds <b>+$0.04/min</b> while open. Card A gate is the pending spend decision.'},
+  G2:{ id:'G2', name:'Bug hunt wave B closure', emp:'sentry', state:'active',
+       rounds:'1/3', cost:'$0.88',
+       plan:'week-bughunt-B',
+       phases:[['00','surface sweep','done'],['01','repro harness','done'],['02','audit leaves','done'],
+               ['03','tier-2 closure','blocked']],
+       tasks:[
+         {id:'t-201', role:'planner', status:'awaiting', prog:'tier-2 plan', blocked:'awaiting approval',
+          steps:[['p1','draft tier-2 plan','done','pass'],['p2','approval gate','queue','na']]},
+         {id:'t-202', role:'auditor', status:'testing', prog:'review 1/3',
+          steps:[
+            ['a1','leaf auth-sweep','done','pass'],
+            ['a2','leaf queue-drain','done','pass'],
+            ['a3','leaf fence-sweep','done','rej'],
+            ['a4','revision s2r','queue','na']], cls:'testing'}
+       ],
+       costs:[['audit tokens','$0.54',9,'v1'],['repro harness','$0.21',4,'v2'],['planner','$0.13',2,'v3']],
+       cap:'$3.00', capPct:29,
+       costnote:'Rollup <b>$0.88</b> of <b>$3.00</b> cap. 2 leaves COMPLETE, 1 IMPLEMENTED pending revision (card C).'},
+  G3:{ id:'G3', name:'Strata FS capacity report', emp:'quartermaster', state:'awaiting',
+       rounds:'0/1', cost:'—',
+       plan:'strata-capacity-report',
+       phases:[['00','await approval','blocked'],['01','zpool survey','queue'],['02','capacity report','queue']],
+       tasks:[
+         {id:'t-301', role:'planner', status:'awaiting', prog:'tier-2 plan', blocked:'approved 3h ago · awaiting run slot',
+          steps:[['p1','scope report','done','pass'],['p2','approval gate','done','pass'],['p3','dispatch','queue','na']]}
+       ],
+       costs:[['planning','$0.02',1,'v1'],['run (est.)','$0.30',6,'v3'],['host access','$0.00',0,'v2']],
+       cap:'$1.50', capPct:10,
+       costnote:'No rounds fired yet. Tier-2 approval journaled <b>3h ago</b> (option A); dispatch waiting on a host lease.'},
+  G4:{ id:'G4', name:'Nightly benchmark sweep', emp:'sentinel', state:'paused',
+       rounds:'12/14', cost:'$12.40',
+       plan:'nightly-bench-sweep', paused:{round:'R12 · 03:41 MST', why:'budget cap $10.00 exceeded at step 6/9', detail:'partial results: 6/9 bench cells journaled'},
+       phases:[['00','model matrix','done'],['01','harness v3','done'],['02','calibration','done'],
+               ['03','sweep core','fail'],['04','tail cells','blocked'],['05','report','queue']],
+       tasks:[
+         {id:'t-401', role:'runner', status:'failed', prog:'failed step 6/9', fail:'over budget $12.40 / $10.00 cap',
+          steps:[
+            ['b1','calibrate clocks','done','pass'],
+            ['b2','cell-1..3 throughput','done','pass'],
+            ['b3','cell-4..5 long-context','done','pass'],
+            ['b4','gpu thermals hold','done',''],
+            ['b5','cell-6 batch sweep','done','flag'],
+            ['b6','cell-7 prefill sweep','fail','na'],
+            ['b7','cell-8 decode sweep','queue',''],
+            ['b8','cell-9 mixed load','queue',''],
+            ['b9','compile matrix','queue','']]}
+       ],
+       costs:[['gpu hours','$9.60',96,'v1'],['token spend','$2.15',22,'v2'],['storage/journal','$0.65',7,'v3']],
+       cap:'$10.00', capPct:100, over:true,
+       costnote:'Rollup <b class="over">$12.40</b> over cap <b>$10.00</b> — hard stop fired at step 6. Card B: extend to $15 or close with 6/9 partial.'}
+};
+
+let ATTENTION = [
+  {id:'A', kind:'gate approval', goal:'G1', ref:'G1 · t-102', age:'8m',
+   q:'Ship qwen-omni hosted ensurer without the local qwen3 probe passing?',
+   why:"probe GET /v1/voices 502'd 3/3 in 20 min. Hosted lane adds +$0.04/min while open.",
+   opts:[{k:'A',label:'Host now',pro:'unblocks leaf 05 tonight',con:'per-minute cost',rec:true},
+         {k:'B',label:'Park + retry hourly',pro:'zero cost',con:'voice lane dark'}],
+   ev:[['turnjournal:run_42','G1','t-102'],['bench cell-9','G1','t-101/s5']]},
+  {id:'B', kind:'budget', goal:'G4', ref:'G4 · t-401', age:'41m',
+   q:'Nightly sweep exceeded its $10 cap at step 6/9. Extend to $15 or stop with partial results?',
+   why:'6/9 bench cells journaled. Remaining cells ETA $4.10 at current gpu rate.',
+   opts:[{k:'A',label:'Extend cap to $15.00',pro:'full matrix lands tonight',con:'+ $4.10 exposure, thermal headroom thin'},
+         {k:'B',label:'Stop — ship partial 6/9',pro:'journal stays clean, zero added spend',con:'cells 7–9 unmeasured'}],
+   rec:'B',
+   ev:[['budget-event:cap-breach-0341','G4',null]]},
+  {id:'C', kind:'reopen', goal:'G2', ref:'G2 · t-201', age:'2h',
+   q:'Auditor rejected leaf fence-sweep after completion — evidence was narration-only. Accept revision task or override?',
+   why:'review_vacuity gate flagged zero tool-issued proof. Revision step s2r already queued behind a4.',
+   opts:[{k:'A',label:'Accept revision task s2r',pro:'evidence becomes tool-issued',con:'+~20 min, wave B slips a beat'},
+         {k:'B',label:'Override with reason',pro:'closure stays on schedule',con:'sets vacuity precedent'}],
+   rec:'A',
+   ev:[['review:fence-sweep-vacuity','G2','t-202/a3']]}
+];
+let PRE_RESOLVED = [
+  {q:'Approve tier-2 plan for G3?', journaled:'option A — approved', age:'3h ago'}
+];
+let G1_AGE_MIN = 8; /* live-minutes for card A badge */
+
+/* ================= STATE ================= */
+let curGoal = 'G1';
+let curTab  = 'graph';
+
+/* ================= HELPERS ================= */
+const $ = s => document.querySelector(s);
+function el(tag, cls, html){ const e=document.createElement(tag); if(cls)e.className=cls; if(html!=null)e.innerHTML=html; return e; }
+function esc(s){ return String(s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+let toastTimer=null;
+function toast(msg, amber){
+  const t=$('#toast');
+  t.innerHTML='<span class="tk">›</span> '+msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer=setTimeout(()=>t.classList.remove('show'),2600);
+}
+
+/* ================= TOP STRIP ================= */
+function oldestAskMin(g){
+  const ages={}; const mins={'8m':8,'41m':41,'2h':120};
+  ATTENTION.forEach(a=>{ if(a.goal===g){ const m=(g==='G1')?G1_AGE_MIN:mins[a.age];
+    ages[g]=Math.min(ages[g]??1e9,m);} });
+  return ages[g];
+}
+function renderGoalTabs(){
+  const wrap=$('#goaltabs'); wrap.innerHTML='';
+  Object.values(GOALS).forEach((g,i)=>{
+    const b=el('button','gtab'+(g.id===curGoal?' sel':''));
+    b.setAttribute('role','tab');
+    b.dataset.goal=g.id;
+    const ask=oldestAskMin(g);
+    const askHtml = ask!=null
+      ? '<span class="askbadge">▲ '+(g.id==='G1'?G1_AGE_MIN+'m':(ask>=120?'2h':ask+'m'))+'</span>'
+      : '<span class="askbadge none">no asks</span>';
+    b.innerHTML='<span class="r1"><span class="dot '+g.state+'"></span>'+
+      '<span class="khint num">['+(i+1)+']</span>'+
+      '<span class="gid">'+g.id+'</span><span class="gname">'+esc(g.name)+'</span></span>'+
+      '<span class="r2"><span>'+esc(g.emp)+'</span><span class="num">'+g.rounds+'</span><span class="num">'+g.cost+'</span>'+
+      askHtml+'</span>';
+    b.onclick=()=>selectGoal(g.id);
+    wrap.appendChild(b);
+  });
+}
+
+/* ================= LEFT PANE ================= */
+function selectGoal(id, tabHint){
+  curGoal=id;
+  renderGoalTabs();
+  renderLeft();
+  if(tabHint && tabHint!==curTab){ setTab(tabHint); } else { renderLeftBody(); }
+}
+function renderLeft(){
+  const g=GOALS[curGoal];
+  $('#gttl').textContent=g.name;
+  const st=$('#gstate');
+  st.textContent=g.state; st.className=''; st.id='gstate'; st.classList.add(g.state);
+  $('#gmeta').innerHTML=
+    '<span>plan <b>'+esc(g.plan)+'</b></span>'+
+    '<span>employee <b>'+esc(g.emp)+'</b></span>'+
+    '<span>rounds <b class="num">'+g.rounds+'</b></span>'+
+    '<span>cost rollup <b class="cost num">'+g.cost+'</b></span>';
+  const ph=$('#phases'); ph.innerHTML='';
+  g.phases.forEach(p=>{
+    const chip=el('div','ph '+p[2]);
+    chip.innerHTML='<span class="pd"></span><span>'+p[0]+'</span><span class="pl">'+esc(p[1])+'</span>';
+    chip.title=p[1]+' — '+({done:'done',prog:'in progress',blocked:'blocked',fail:'failed',queue:'queued'}[p[2]]||p[2]);
+    ph.appendChild(chip);
+  });
+  const lb=$('#lbody');
+  lb.classList.toggle('paused-dim', g.state==='paused');
+}
+function setTab(t){
+  curTab=t;
+  document.querySelectorAll('.ltab').forEach(b=>b.classList.toggle('sel',b.dataset.tab===t));
+  renderLeftBody();
+}
+function vbadge(v){
+  const map={pass:['pass','verdict pass'],rej:['rej','rejected'],flag:['flag','flagged'],na:['na','—']};
+  if(!v) return '';
+  const m=map[v]||map.na;
+  return '<span class="vbadge '+m[0]+'">'+m[1]+'</span>';
+}
+function renderLeftBody(){
+  const g=GOALS[curGoal];
+  const lb=$('#lbody'); lb.innerHTML='';
+
+  if(g.paused){
+    const n=el('div','show'); n.id='pausednote';
+    n.innerHTML='<span class="k">PAUSED</span> — '+esc(g.paused.why)+'<br>'+
+      'last round <b>'+esc(g.paused.round)+'</b> · '+esc(g.paused.detail);
+    lb.appendChild(n);
+  }
+
+  if(curTab==='graph'){
+    $('#tabcount').textContent=g.tasks.length+' tasks · '+(g.tasks.reduce((a,t)=>a+t.steps.length,0))+' steps';
+    g.tasks.forEach(t=>{
+      const cls = t.status==='executing'?'executing':t.status==='testing'?'testing':
+                  t.status==='awaiting'?'approval':t.status==='failed'?'failed':'pending';
+      const card=el('div','task '+cls); card.dataset.task=t.id;
+      let hd='<div class="task-hd"><span class="tid">'+t.id+'</span>'+
+        '<span class="trole">'+esc(t.role)+'</span>';
+      if(t.blocked) hd+='<span class="blk">'+esc(t.blocked)+'</span>';
+      if(t.fail) hd+='<span class="blk">'+esc(t.fail)+'</span>';
+      hd+='<span class="tprog num">'+esc(t.prog)+'</span>'+
+        '<span class="tstatus '+cls+'">'+t.status+'</span></div>';
+      let body='<div class="steps">';
+      t.steps.forEach(s=>{
+        const stepCls = s[2]==='done'?'done':s[2]==='run'?'run':s[2]==='fail'?'fail':'queue';
+        const dep = s[4]? '<span class="dep">'+esc(s[4]).replace('-&gt;','→')+'</span>':'';
+        body+='<div class="step '+stepCls+'" data-step="'+t.id+'/'+s[0]+'">'+
+          '<span class="sdot"></span><span class="sid">'+s[0]+'</span>'+
+          '<span class="slabel">'+esc(s[1])+'</span>'+dep+vbadge(s[3])+'</div>';
+      });
+      body+='</div>';
+      card.innerHTML=hd+body;
+      lb.appendChild(card);
+    });
+    /* end-of-graph marker so trailing blank space reads intentional */
+    const endnote=el('div','graphend');
+    endnote.textContent='// end of graph — '+g.tasks.length+' task'+(g.tasks.length===1?'':'s')+', '+
+      g.tasks.reduce((a,t)=>a+t.steps.length,0)+' steps';
+    lb.appendChild(endnote);
+  }
+  else if(curTab==='cost'){
+    $('#tabcount').textContent=g.cost+' · cap '+g.cap;
+    const c=el('div','costchart');
+    const capCls = g.over?' over':'';
+    c.innerHTML='<div class="cc-hd"><div class="tot num">'+g.cost+'</div>'+
+      '<div class="cap">cap <b class="num'+capCls+'">'+g.cap+'</b></div></div>'+
+      '<div class="bar-plot" id="barplot"></div>'+
+      '<div class="costnote">'+g.costnote+'</div>';
+    lb.appendChild(c);
+    const plot=$('#barplot',c)||c.querySelector('#barplot');
+    g.costs.forEach(row=>{
+      const r=el('div','bar-row');
+      r.innerHTML='<span class="bl">'+esc(row[0])+'</span>'+
+        '<span class="bar-wrap"><span class="bar '+row[3]+'" style="width:'+row[2]+'%"></span></span>'+
+        '<span class="bv num">'+row[1]+'</span>';
+      plot.appendChild(r);
+    });
+    const cl=el('div'); cl.id='capline'; cl.style.left=g.capPct+'%';
+    cl.innerHTML='<span>CAP '+g.cap+'</span>';
+    plot.appendChild(cl);
+  }
+  else { /* verdicts */
+    const rows=verdictRows(g);
+    $('#tabcount').textContent=rows.length+' review rows';
+    rows.forEach(v=>{
+      const r=el('div','vrow '+v.cls);
+      r.innerHTML='<span class="vid">'+v.id+'</span><span class="vbadge '+v.v+'">'+v.vt+'</span>'+
+        '<span class="vwhat">'+v.what+'</span>';
+      lb.appendChild(r);
+    });
+  }
+}
+function verdictRows(g){
+  if(g.id==='G1') return [
+    {id:'t-101/s3',v:'pass',vt:'pass',cls:'pass',what:'qwen3 local clone probe — evidence tool-issued, bench matrix attached.'},
+    {id:'t-101/s4',v:'na',vt:'pending',cls:'',what:'hosted qwen-omni lane — awaiting gate approval (<span class="gate">card A</span> open 8m).'},
+    {id:'t-102/r1',v:'pass',vt:'pass',cls:'pass',what:'diff vs plan §05 — clean, no scope creep.'},
+    {id:'t-102/r2',v:'flag',vt:'flagged',cls:'flag',what:'<span class="gate">review_vacuity</span> advisory: probe GET /v1/voices 502×3 — hosted verdict not yet grounded.'}
+  ];
+  if(g.id==='G2') return [
+    {id:'t-202/a1',v:'pass',vt:'pass',cls:'pass',what:'leaf auth-sweep — COMPLETE, tool-issued proof.'},
+    {id:'t-202/a2',v:'pass',vt:'pass',cls:'pass',what:'leaf queue-drain — COMPLETE, tool-issued proof.'},
+    {id:'t-202/a3',v:'rej',vt:'rejected',cls:'rej',what:'<b>fence-sweep</b> — IMPLEMENTED rejected post-completion: <span class="gate">review_vacuity</span> flagged narration-only evidence. Revision step s2r queued (<span class="gate">card C</span>).'},
+    {id:'t-201/p1',v:'pass',vt:'pass',cls:'pass',what:'tier-2 plan draft — sound; gate open (<span class="gate">awaiting approval</span>).'}
+  ];
+  if(g.id==='G3') return [
+    {id:'t-301/p1',v:'pass',vt:'pass',cls:'pass',what:'scope report — accepted by planner review.'},
+    {id:'t-301/p2',v:'pass',vt:'approved',cls:'pass',what:'tier-2 approval gate — journaled <b>option A · 3h ago</b>.'}
+  ];
+  return [
+    {id:'t-401/b2',v:'pass',vt:'pass',cls:'pass',what:'cells 1–3 throughput — reproducible ±2%.'},
+    {id:'t-401/b3',v:'pass',vt:'pass',cls:'pass',what:'cells 4–5 long-context — journaled.'},
+    {id:'t-401/b5',v:'flag',vt:'flagged',cls:'flag',what:'cell-6 — thermal throttle advisory, result kept.'},
+    {id:'t-401/b6',v:'na',vt:'hard-stop',cls:'rej',what:'cell-7 prefill sweep — killed at <b>$12.40 / $10.00 cap</b>. No verdict issued (<span class="gate">card B</span>).'}
+  ];
+}
+
+/* ================= RIGHT PANE ================= */
+function updateInboxScroll(){
+  const box=$('#inbox');
+  const scrollable = box.scrollHeight > box.clientHeight + 1;
+  const atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 2;
+  $('#right').classList.toggle('scrollable', scrollable && !atBottom);
+}
+function renderInbox(){
+  const box=$('#inbox'); box.innerHTML='';
+  const open=ATTENTION.filter(a=>!a.done);
+  $('#inboxcount').innerHTML= open.length
+    ? '<b>'+open.length+'</b> open · '+ATTENTION.filter(a=>a.done).length+' journaled'
+    : 'queue drained';
+  ATTENTION.forEach(a=>{
+    if(a.done){
+      const s=el('div','aresolved'+(a.just?' just':''));
+      s.innerHTML='<span>✓</span><span class="rq">'+esc(a.q)+'</span>'+
+        '<span class="rj">journaled: option '+a.doneOpt+'</span>'+
+        '<span class="rage num">'+(a.just?'now':a.age)+'</span>';
+      box.appendChild(s); return;
+    }
+    const c=el('div','acard'); c.dataset.card=a.id;
+    let h='<div class="r1"><span class="akind">'+esc(a.kind)+'</span>'+
+      '<span class="aref">ref <b>'+esc(a.ref)+'</b></span>'+
+      '<span class="aage num">▲ '+a.age+'</span></div>'+
+      '<div class="aq">'+esc(a.q)+'</div>'+
+      '<div class="awhy"><i>why:</i> '+esc(a.why)+'</div><div class="opts">';
+    a.opts.forEach(o=>{
+      const isRec = (a.rec? o.k===a.rec : !!o.rec);
+      h+='<button class="opt '+(isRec?'rec':'')+'" data-opt="'+o.k+'" data-card="'+a.id+'">'+
+        '<span class="ok num">'+o.k+'</span><span class="obody">'+
+        '<span class="ol">'+esc(o.label)+(isRec?'<span class="rec-tag">REC</span>':'')+'</span>'+
+        '<span class="ot"><span class="pro">+</span> '+esc(o.pro)+' &nbsp;<span class="con">−</span> '+esc(o.con)+'</span>'+
+        '</span></button>';
+    });
+    h+='</div><div class="arow"><span class="ev">evidence: ';
+    h+=a.ev.map(e=> e[2]
+      ? '<a data-jump="'+e[2]+'" data-goal="'+e[1]+'" title="jump to '+e[2]+' in detail pane">'+esc(e[0])+'</a>'
+      : esc(e[0])).join(' · ');
+    h+='</span></div>';
+    c.innerHTML=h;
+    box.appendChild(c);
+  });
+  /* historical pre-resolved strips */
+  PRE_RESOLVED.forEach(p=>{
+    const s=el('div','aresolved');
+    s.innerHTML='<span>✓</span><span class="rq">'+esc(p.q)+'</span>'+
+      '<span class="rj">'+esc(p.journaled)+'</span><span class="rage num">'+p.age+'</span>';
+    box.appendChild(s);
+  });
+  if(!open.length){
+    const ac=el('div','show'); ac.id='allclear';
+    ac.innerHTML='<div class="big">ALL CLEAR</div>'+
+      '<div class="sub">every attention item journaled.<br>next sweep in <b class="num">04:00:00</b> · standing by.</div>'+
+      '<button id="restore">replay open cards</button>';
+    box.appendChild(ac);
+    $('#restore').onclick=()=>{ ATTENTION.forEach(a=>{delete a.done;delete a.just;}); renderInbox(); renderGoalTabs(); toast('drill: open cards restored'); };
+  }
+  updateInboxScroll();
+}
+
+function resolveCard(cardId, optK){
+  const a=ATTENTION.find(x=>x.id===cardId && !x.done);
+  if(!a) return;
+  a.done=true; a.doneOpt=optK; a.just=true;
+  setTimeout(()=>{a.just=false;},4000);
+  const opt=a.opts.find(o=>o.k===optK);
+  toast('journaled: option <b>'+optK+'</b> — '+esc(opt?opt.label:optK)+' <span class="num">('+a.ref+')</span>');
+  renderInbox();
+  renderGoalTabs();   /* ask badge may clear */
+}
+
+/* evidence jump: highlight + scroll matching step in left pane */
+function jumpTo(target, goal){
+  if(!target){ toast('no local anchor — evidence is journal-only'); return; }
+  if(goal && goal!==curGoal) selectGoal(goal,'graph'); else setTab('graph');
+  clearHighlight();
+  const tsel=target.split('/');
+  const task=$('.task[data-task="'+tsel[0]+'"]');
+  const step=target.includes('/')? document.querySelector('#lbody .step[data-step="'+target+'"]'):task;
+  if(!step && !task){ toast('no local anchor for <span class="num">'+esc(target)+'</span> — opened card '+curGoal); return; }
+  const node=step||task;
+  node.classList.add('hl');
+  if(node!==task && task) task.classList.add('hl');
+  node.scrollIntoView({behavior:'smooth',block:'center'});
+  setTimeout(clearHighlight,2600);
+}
+function clearHighlight(){
+  document.querySelectorAll('#lbody .hl').forEach(n=>n.classList.remove('hl'));
+}
+
+/* ================= BOOT ================= */
+function boot(){
+  renderGoalTabs();
+  renderLeft();
+  setTab('graph');
+  renderInbox();
+}
+boot();
+
+/* delegated listeners */
+document.addEventListener('click', e=>{
+  const opt=e.target.closest('.opt');
+  if(opt){ resolveCard(opt.dataset.card, opt.dataset.opt); return; }
+  const jump=e.target.closest('[data-jump]');
+  if(jump){ jumpTo(jump.dataset.jump, jump.dataset.goal); return; }
+});
+document.querySelectorAll('.ltab').forEach(b=> b.onclick=()=>setTab(b.dataset.tab));
+$('#inbox').addEventListener('scroll', updateInboxScroll);
+window.addEventListener('resize', updateInboxScroll);
+document.addEventListener('keydown', e=>{
+  if(e.key==='Escape'){
+    document.activeElement && document.activeElement.blur();
+    clearHighlight();
+    toast('focus cleared');
+    return;
+  }
+  if(e.target.closest('input,textarea')) return;
+  const n=parseInt(e.key,10);
+  if(n>=1 && n<=4){ selectGoal('G'+n); toast('detail pane → <span class="num">G'+n+'</span> '+esc(GOALS['G'+n].name)); return; }
+  const k=e.key.toLowerCase();
+  if(k==='g') setTab('graph');
+  else if(k==='c') setTab('cost');
+  else if(k==='v') setTab('verdicts');
+});
+
+/* ================= LIVE ELEMENTS ================= */
+function tickClock(){
+  const d=new Date();
+  const p=x=>String(x).padStart(2,'0');
+  $('#clock').textContent=p(d.getUTCHours())+':'+p(d.getUTCMinutes())+':'+p(d.getUTCSeconds())+'Z';
+}
+setInterval(tickClock,1000); tickClock();
+
+let beats=0;
+setInterval(()=>{
+  beats=(beats+1)%10000;
+  $('#feettick').innerHTML='heartbeat <b class="num">'+String(beats).padStart(4,'0')+'</b>';
+  if(beats%12===0){ G1_AGE_MIN++; renderGoalTabs(); }  /* card A ages live */
+},1000);
+</script>
+</body>
+</html>
