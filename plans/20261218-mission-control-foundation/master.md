@@ -263,11 +263,11 @@ Output: APPROVED or a list of specific gaps.
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| T-G1 | PENDING | 0 | |
-| T-G2 | PENDING | 0 | |
-| T-G3 | PENDING | 0 | |
-| T-G4 | PENDING | 0 | |
-| 01 | PENDING | 0 | |
+| T-G1 | TESTS_VALIDATED (commit 30bfee15b; tagged RED, manifest todo->green at impl) | 0 | e2e/suites/mission-cost; A2 tag protocol applied |
+| T-G2 | IN_PROGRESS | 0 | gate child sa-1 running |
+| T-G3 | IN_PROGRESS | 0 | gate child sa-2 running |
+| T-G4 | IN_PROGRESS | 0 | gate child sa-3 running |
+| 01 | IN_PROGRESS | 0 | leaf child dispatched (deleg_1a3b9e12) |
 | 02 | PENDING | 0 | |
 | 03 | PENDING | 0 | |
 | 04 | PENDING | 0 | |
