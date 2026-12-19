@@ -44,7 +44,8 @@ type SeedFinancialPattern struct {
 	Description string
 }
 
-// SeedRules returns all pre-populated security rules (146 rules total).
+// SeedRules returns all pre-populated security rules (123 rules total:
+// 16 tool + 62 command + 32 path + 13 financial — verified via CountRules()).
 func SeedRules() SeedData {
 	return SeedData{
 		ToolRules:         seedToolRules(),
@@ -54,7 +55,7 @@ func SeedRules() SeedData {
 	}
 }
 
-// seedToolRules returns pre-populated tool rules (11 rules).
+// seedToolRules returns pre-populated tool rules (16 rules).
 func seedToolRules() []SeedToolRule {
 	return []SeedToolRule{
 		// Basic file operations
@@ -101,7 +102,7 @@ func seedToolRules() []SeedToolRule {
 	}
 }
 
-// seedCommandPatterns returns pre-populated command patterns (60 rules).
+// seedCommandPatterns returns pre-populated command patterns (62 rules).
 func seedCommandPatterns() []SeedCommandPattern {
 	return []SeedCommandPattern{
 		// CRITICAL (4) -- Immutable, always blocked
@@ -180,7 +181,7 @@ func seedCommandPatterns() []SeedCommandPattern {
 	}
 }
 
-// seedPathRules returns pre-populated path rules (29 rules).
+// seedPathRules returns pre-populated path rules (32 rules).
 func seedPathRules() []SeedPathRule {
 	return []SeedPathRule{
 		// Blocked paths (immutable) - Critical

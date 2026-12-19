@@ -406,8 +406,13 @@ func (r *Registry) ListSummaries(ctx context.Context, limit int) ([]TaskSummary,
 //	design and stays that way; it is a field-level row write used by
 //	amendment_handlers.go:54 (ContextQuery only), taskCreatorAdapter.SetTaskJobCount
 //	(internal/daemon/daemon.go:3450), handleCancel and the agent planners, which
-//	mutate fields they read back from the store. None of them set .State, so
-//	none of them is a state-write path. Wrapping Update would break all of them.
+//	mutate fields they read back from the store. None of the listed callers
+//	set .State, so Update is not the STATE-TRANSITION enforcement path
+//	(UpdateState owns that — the transition-table guard). It IS, however, a
+//	persistence path that may carry audited reopen writes: Reopen stashes a
+//	transition note (see takePendingReopenAudit, reopen.go) and the
+//	task_state_transitions row rides this Update (#253). Wrapping Update in
+//	the transition guard would break all the field-level callers above.
 //	HANDLER.handleUpdate (task.update bus contract) — should-be-checked; the
 //	RPC (internal/rpc/proxy.go:210) and HTTP (PUT /api/v1/tasks/{id}) surfaces
 //	both proxy onto it.

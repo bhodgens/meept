@@ -1,5 +1,14 @@
 # Audit Bugs & Gaps 2026-04-25 - Final Implementation Report
 
+> **As-of 2026-04 — historical snapshot.** The completion percentages and
+> deferred/unverified lists below reflect 2026-04-26 only. Many deferred
+> items were addressed by later campaigns (e.g. the 2026-12
+> review-hardening plan tree, `plans/20261218-review-hardening/`, and the
+> security fail-closed work now at `internal/security/engine.go:951-960`).
+> Do not read the "31.3%" or "Deferred" tables as current status —
+> re-verify against code before acting on any row. (Currency-checked
+> 2026-12-19, harden leaf 18 doc-drift sweep.)
+
 **Date:** 2026-04-26
 **Source Audit:** `docs/audit-bugs-gaps-2026-04-25.md` (115 issues)
 

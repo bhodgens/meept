@@ -811,6 +811,35 @@ The validator detects mismatches between agent claims and evidence:
 - Checks all completed steps have `Validated = true`
 - **Validation retry loop**: On validation failure, steps are re-queued up to `MaxValidationLoops` (default 2) before escalating to human review
 
+#### Strict Completion (`agent.completion_strict`, default true)
+
+Behavior change (plan 20261218-review-hardening, HI-1; owner ruling
+2026-12-18): tasks with unreviewed, evidence-less steps no longer
+auto-complete. Under the strict default:
+
+- A step terminalized by a path that ran **no review flow at all** (review
+  disabled / no review manager) is stamped `unreviewed`; if it also carries
+  zero tool-issued evidence rows, the completion check parks the task at
+  `awaiting_approval` (approval cards via `task.approve` / `task.reject`)
+  instead of reporting `completed`.
+- A `needs_info` review verdict terminalizes the STEP as `needs_info`
+  (new terminal step state) and parks the TASK at `awaiting_approval` —
+  no more silent force-completion.
+- The job-count auto-complete additionally requires every step row to be
+  terminal AND evidence-bearing (`Task.AllStepsHaveTerminalEvidence`);
+  legacy jobs-only tasks keep the count rule with an Info audit marker.
+
+Rollback: set `agent.completion_strict = false` — the pre-HI-1 self-report
+behavior ships byte-identically, no rebuild.
+
+```json5
+{
+  agent: {
+    completion_strict: true, // default; false = legacy silent completion
+  },
+}
+```
+
 #### Output Filter Chain
 
 Post-step content filters (milter-style, frozen stage order: evidence
@@ -11489,8 +11518,8 @@ require_human_approval = false
 max_files_per_fix = 20
 max_lines_changed_per_fix = 1000
 blocked_paths = [
-    "src/meept/selfimprove/*",
-    "src/meept/security/*",
+    "internal/selfimprove/*",
+    "internal/security/*",
     ".git/*",
     "*.toml",
     "*.json5",
@@ -12260,8 +12289,8 @@ require_human_approval = true
 max_files_per_fix = 5
 max_lines_changed_per_fix = 200
 blocked_paths = [
-    "src/meept/selfimprove/*",
-    "src/meept/security/*",
+    "internal/selfimprove/*",
+    "internal/security/*",
     ".git/*",
     "*.toml",
     "*.json5",
@@ -12639,6 +12668,22 @@ deadline error, so the agent loop sees "tool failed" instead of a hang.
 |-------|------|---------|-------------|
 | `tools.default_timeout_secs` | int | 120 | Per-call timeout applied to tools without a self-declared budget; `0` disables the wrapper; negative is a validation error |
 | `tools.timeouts` | map[string]int | `{}` | Per-tool overrides in seconds, keyed by exact tool name; a named entry overrides the default for that tool; `<= 0` values are validation errors |
+
+### Strict Completion (`agent.completion_strict`)
+
+HI-1 (plan 20261218-review-hardening): tasks with unreviewed, evidence-less
+steps no longer auto-complete. Under the strict default a step terminalized
+with no review flow (`unreviewed` stamp) and zero tool-issued evidence rows —
+or a step whose review ended `needs_info` — parks its task at
+`awaiting_approval` for the human approval surfaces (`task.approve` /
+`task.reject`) instead of reaching `completed`; the registry job-count
+auto-complete additionally requires every step row terminal AND evidence-
+bearing. `false` restores the pre-HI-1 self-report behavior byte-identically
+(rollback flag; see [Features](../features.md#strict-completion-agentcompletion_strict-default-true)).
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `agent.completion_strict` | bool | true | Block silent task completion on unreviewed, evidence-less steps (D1/D2/D3); false = legacy behavior |
 
 ### Notifications
 
@@ -14775,27 +14820,28 @@ chat, dispatch, and step-job lanes; `internal/agent/fence_stage.go`):
 
 The `SecurityEngine` (`internal/security/engine.go`) is the central security decision maker with an SQLite-backed rule system:
 
-**Tool Risk Classification (11 tool actions):**
+**Tool Risk Classification (16 seeded tool rules — source of truth:
+`internal/security/seed_rules.go` `seedToolRules()`; DB rows can be
+overridden per-installation):**
 
-| Tool Action | Default Risk Level |
-|-------------|-------------------|
-| `shell_execute` | HIGH |
-| `file_read` | LOW |
-| `file_write` | MEDIUM |
-| `file_delete` | CRITICAL |
-| `web_request` | MEDIUM |
-| `code_analyze` | SAFE |
-| `memory_query` | LOW |
-| `memory_store` | LOW |
-| `plan_create` | LOW |
-| `plan_approve` | MEDIUM |
-| `delegate_task` | MEDIUM |
+| Tool | Default Risk Level | Confirmation |
+|------|-------------------|--------------|
+| `file_read` / `list_directory` | SAFE | no |
+| `file_write` | MEDIUM | no |
+| `file_delete` | HIGH | yes |
+| `shell` (`shell_execute`) | MEDIUM | no |
+| `network` (`network_request`), `web_fetch`, `web_search`, `transcript_fetch` | LOW | no |
+| `send_message` | MEDIUM | yes |
+| `install_package` | HIGH | yes |
+| `system_modify` | CRITICAL | yes (immutable rule) |
+| `generate_image` / `generate_video` | MEDIUM | no |
+| `skills_create` / `skills_patch` | HIGH | yes |
 
 **Decision Pipeline:**
 
 1. **Financial pattern check** - Immutable block if `block_financial: true` (13 financial patterns)
 2. **Base tool rule** - Lookup default risk from tool rules table
-3. **Context analysis** - Command pattern matching (60 regex patterns), path boundary checks
+3. **Context analysis** - Command pattern matching (62 regex patterns), path boundary checks
 4. **Fence boundary** - Verify operation is within project worktree
 5. **Override check** - User-granted temporary overrides with usage limits and expiration
 6. **Confirmation gate** - HIGH and CRITICAL risk actions require user confirmation
@@ -15157,9 +15203,9 @@ API-key middleware.
               ┌────────────▼────────────┐
               │     Security Engine      │
               │  ┌────────────────────┐  │
-              │  │ Tool Risk Rules    │  │  11 tool actions
-              │  │ Command Patterns   │  │  60 regex patterns
-              │  │ Path Rules         │  │  29 blocked/allowed paths
+              │  │ Tool Risk Rules    │  │  16 seeded tool rules
+              │  │ Command Patterns   │  │  62 regex patterns
+              │  │ Path Rules         │  │  32 blocked/allowed paths
               │  │ Financial Patterns │  │  13 immutable patterns
               │  │ Permission Overrides│  │  Usage limits + expiration
               │  │ Confirmation Gate  │  │  HIGH/CRITICAL actions
@@ -26988,7 +27034,54 @@ by default:
 
 `ValidateEnabled` names EVERY missing required field, and the wiring is
 fail-closed: an invalid block logs Warn naming the fields and schedules
-nothing.
+nothing. With `sources` present it also validates each entry per kind
+(`github` needs a valid `repo` "owner/repo", `webhook` needs a
+`source_id`, any other kind is rejected).
+
+## Webhook intake source (HI-6, leaf 15)
+
+`intake.sources` is the provider-agnostic source registry. A
+`{"kind": "webhook", "source_id": "wh-main"}` entry makes the daemon
+mount `POST /api/v1/intake/events` (only when the block is enabled and
+at least one webhook entry exists; `sources` empty = no route at all).
+The route is served on the normal protected mux: it inherits the
+server's rate-limit + bearer-key auth chain exactly like every other
+`/api/v1` endpoint — unlike the Telnyx voice/messaging webhooks there is
+no signature exemption, since intake events are operator/GUI posts.
+
+Wire payload: `{source_id, event_id, title, body, labels}`.
+`source_id` may be omitted when exactly one webhook source is wired.
+Responses:
+
+- `202 {accepted, ticket_id}` — new event mapped to a goal;
+- `200 {duplicate: true}` — repeat `event_id`: idempotent no-op, the
+  event projects exactly once ever (dedupe is pinned at the source seam,
+  `WebhookSource.Ingest`, on top of the effects-ledger IntakeKey);
+- `400` — malformed JSON, missing `event_id`, or empty title+body;
+- `404` — unknown `source_id` (fail closed: only registry ids answer);
+- `503` — intake disabled (config reload) or linker deps unwired;
+- `500` — goal mapping failed after accept; the event id stays deduped,
+  so re-posting under the SAME id replays nothing: fix routing and
+  re-post under a fresh `event_id`.
+
+One projection path: the webhook event maps to the same provider-agnostic
+`intake.Ticket` the GitHub poller emits (Ticket.ID = event_id, Repo =
+source_id, so the goal's TriggerRef is `intake:<source_id>#<event_id>`)
+and runs through the same `Linker.EnsureGoal` the poll tick uses. The
+plan->projection pipeline downstream of that is the existing
+`plan.executing`/`plan.phase_state` bus subscription path — the handler
+never calls the projector. Scope note: the GitHub Projects board
+projection stays watch-repo-scoped — `projectPlanFromEvent` skips goals
+whose TriggerRef repo differs from `watch_repo`, and webhook tickets
+carry the source_id in that slot, so a webhook goal's plan tree is NOT
+mirrored to the GitHub board today (documented v1 boundary; the goal/plan
+pipeline itself is identical for both sources). Seam shape: `intake.WebhookSource` satisfies the exported
+`intake.Poller` interface with a no-op `Poll()` (push adapter — the
+registry keeps poll and push sources under one interface).
+
+The in-memory dedupe window holds 4096 event ids per source (FIFO);
+older re-posts re-accept at the seam, where the ledger-level IntakeKey
+dedupe remains the outer guard.
 
 For projection (`project_number` > 0): the board must already exist in
 the watch repo's GitHub Projects V2, owned by the token's user or
@@ -95635,7 +95728,7 @@ SeedData contains all pre\-populated security rules.
 
 	func SeedRules() SeedData
 
-SeedRules returns all pre\-populated security rules \(146 rules total\).
+SeedRules returns all pre\-populated security rules \(123 rules total: 16 tool \+ 62 command \+ 32 path \+ 13 financial — verified via CountRules\(\)\).
 
 <a name="SeedFinancialPattern"></a>
 ## type SeedFinancialPattern
@@ -103309,8 +103402,8 @@ and `memory.retainPrediction` (`{"forecast", "horizon", "related_decision"}`).
 > is singular `task.*` (`create`, `get`, `list`, `list_extended`, `update`,
 > `cancel`, `delete`, `link`, `unlink`, `steps`, plus direct `task.approve` /
 > `task.reject` / `task.amend.submit`). Task status lives in the `state`
-> field (pending, planning, awaiting_approval, executing, testing, completed,
-> failed, rejected, cancelled).
+> field (pending, planning, awaiting_approval, executing, testing, blocked,
+> completed, failed, rejected, cancelled).
 
 #### `task.list` - List Tasks
 
