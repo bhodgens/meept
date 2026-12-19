@@ -1,4 +1,4 @@
-//go:build e2e && mission_goals_pending
+//go:build e2e
 
 // TestGoalControl_* are the T-G2 gate pins for mission-control-foundation
 // contract C3's control half (leaf 04, plans/20261218-mission-control-

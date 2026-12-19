@@ -1,4 +1,4 @@
-//go:build e2e && mission_goals_pending
+//go:build e2e
 
 // Shared helpers for the T-G2 gate suite (mission-control-foundation C3:
 // goal.pause / goal.resume / goal.cancel control RPC + goal.graph join
