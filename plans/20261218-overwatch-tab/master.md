@@ -348,3 +348,18 @@ dated addenda. Never edit a dispatched leaf document mid-execution.
   children may not browse the repo mockup reliably.
 - The "asks" badge count on goal tabs must come from attention.list, same
   source as the pane — never a second count path (drift bug class).
+
+## Leaf 05 contract-gap addendum (committed ae320de1d)
+1. project.missions payload omits `verdicts[]` (goal.graph has it,
+   project_missions.go:11 block list). VERDICTS tab currently derives
+   rows from step states. FOLD INTO LEAF 07: add verdicts to the
+   project.missions join (reuse C3 GoalGraphVerdict builder; additive
+   key, same sanction as leaf 01's project_id/name) + ProjectMission.
+   verdicts model field. judge_model_id/created_at then render.
+2. No budget-cap field in OW-C1 anywhere. MOCKUP cap line stays
+   omitted-by-design. Out of scope this campaign; revisit if goal
+   budgets ship.
+3. Rollup is mission-level only; per-plan/task cost bars deferred
+   (server cost rollups are per-goal C2). COST tab shows rollup fields.
+4. Step name/description not in OW-C1 MissionStep; step rows label by
+   state. Accept v1.
