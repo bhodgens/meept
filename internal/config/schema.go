@@ -1439,6 +1439,15 @@ type LLMConfig struct {
 	// (context-engineering branch 06, C10). Default OFF: the fields are
 	// never constructed; capability is probed per (host, session) when on.
 	AKV LLMAKVConfig `json:"akv" toml:"akv"`
+	// UnratedPolicy governs models whose quality block is entirely zero
+	// ("unrated") on quality-critical turns (llm.unrated_policy, review-
+	// hardening leaf 11, finding K): "warn" (default — serve and log once
+	// per model, today's outcome pinned) | "floor" (treated as the lowest
+	// quality tier: cannot satisfy a difficulty-derived floor above zero)
+	// | "exclude" (dropped from candidates unless every candidate would
+	// drop — then serve with a warn; selection is never hard-failed).
+	// Empty = "warn".
+	UnratedPolicy string `json:"unrated_policy" toml:"unrated_policy"`
 }
 
 // SessionAffinityConfig configures per-session affinity headers sent on

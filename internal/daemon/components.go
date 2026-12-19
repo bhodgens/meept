@@ -1554,6 +1554,17 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 			// skipping on llm.quota_retry.
 			quotaCfg := llm.ConfigFromSchema(&cfg.LLM.QuotaRetry)
 			c.LLMResolver.SetQuotaConfig(&quotaCfg)
+			// Unrated-model policy (review-hardening leaf 11, finding K):
+			// llm.unrated_policy = warn (default) | floor | exclude. An
+			// empty/unknown value parses to warn — the pre-leaf outcome —
+			// with a startup warn naming the typo (fail-open, never a
+			// boot-fail).
+			unratedPolicy, unratedOK := llm.ParseUnratedPolicy(cfg.LLM.UnratedPolicy)
+			if !unratedOK {
+				logger.Warn("llm.unrated_policy value not recognized; falling back to \"warn\"",
+					"value", cfg.LLM.UnratedPolicy)
+			}
+			c.LLMResolver.SetUnratedPolicy(unratedPolicy)
 			logger.Debug("LLM resolver initialized")
 
 			// Decision-model irreversibility gate (decision-model tree leaf
