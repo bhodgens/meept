@@ -1,6 +1,10 @@
 package theme
 
-import "testing"
+import (
+	"sort"
+	"strings"
+	"testing"
+)
 
 func TestParseEmbeddedTokens(t *testing.T) {
 	tokens, err := Parse(TokensJSON5)
@@ -94,4 +98,152 @@ func TestCyberpunkMatchesTodayGUI(t *testing.T) {
 			t.Errorf("cyberpunk.%s = %s, want %s (GUI parity)", role, got, hex)
 		}
 	}
+}
+
+// TestNamesFileOrder (leaf 01, C1): Names() reads top-level variant keys in
+// file order, including registry variants beyond the FrozenVariants baselines;
+// Tokens.Names() is the sorted view.
+func TestNamesFileOrder(t *testing.T) {
+	names, err := Names(TokensJSON5)
+	if err != nil {
+		t.Fatalf("Names(TokensJSON5): %v", err)
+	}
+	want := []string{"cyberpunk", "midnight", "solarized", "nord", "gruvbox",
+		"dracula", "acid", "ember", "sociopath"}
+	if len(names) != len(want) {
+		t.Fatalf("Names() = %d entries %v, want %d", len(names), names, len(want))
+	}
+	for i, w := range want {
+		if names[i] != w {
+			t.Errorf("Names()[%d] = %q, want %q (file order)", i, names[i], w)
+		}
+	}
+	tokens, err := Parse(TokensJSON5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sorted := tokens.Names()
+	if len(sorted) != len(names) {
+		t.Fatalf("Tokens.Names() = %v, want %d entries", sorted, len(names))
+	}
+	for i := 1; i < len(sorted); i++ {
+		if sorted[i-1] > sorted[i] {
+			t.Errorf("Tokens.Names() not sorted: %v", sorted)
+			break
+		}
+	}
+}
+
+// TestParseExtraVariantsTable (leaf 01 T3): data-driven Parse accepts any
+// complete extra variant and rejects malformed ones — table-driven beside
+// the gate test so regressions name the exact case.
+func TestParseExtraVariantsTable(t *testing.T) {
+	base, err := Parse(TokensJSON5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	complete := func() map[string]string {
+		roles := make(map[string]string, len(FrozenRoles))
+		for _, r := range FrozenRoles {
+			roles[r] = "#102030"
+		}
+		return roles
+	}
+	// render builds strict JSON: every registry variant from the embedded
+	// file, plus the extra under test. Roles absent from the map are
+	// OMITTED (not placeholder-filled), so the missing-role case genuinely
+	// shortens the role list.
+	render := func(extraName string, roles map[string]string) []byte {
+		var sb strings.Builder
+		sb.WriteByte('{')
+		names := base.Names()
+		if extraName != "" && !roleListContains(names, extraName) {
+			names = append(names, extraName)
+		}
+		sort.Strings(names)
+		for i, v := range names {
+			if i > 0 {
+				sb.WriteByte(',')
+			}
+			rs := base[v]
+			if v == extraName {
+				rs = roles
+			}
+			sb.WriteString(`"` + v + `":{`)
+			first := true
+			for _, r := range FrozenRoles {
+				h, ok := rs[r]
+				if !ok {
+					continue
+				}
+				if !first {
+					sb.WriteByte(',')
+				}
+				first = false
+				sb.WriteString(`"` + r + `":"` + h + `"`)
+			}
+			for r, h := range rs {
+				if roleListContains(FrozenRoles, r) {
+					continue
+				}
+				if !first {
+					sb.WriteByte(',')
+				}
+				first = false
+				sb.WriteString(`"` + r + `":"` + h + `"`)
+			}
+			sb.WriteByte('}')
+		}
+		sb.WriteByte('}')
+		return []byte(sb.String())
+	}
+	cases := []struct {
+		name    string
+		extra   string
+		roles   map[string]string
+		wantErr bool
+	}{
+		{"complete extra", "ten", complete(), false},
+		{"hyphenated extra", "my-theme-2", complete(), false},
+		{"digit-leading extra", "9volt", complete(), false},
+		{"extra missing role", "short", func() map[string]string {
+			r := complete()
+			delete(r, "backgroundTint")
+			return r
+		}(), true},
+		{"extra unknown role", "weird", func() map[string]string {
+			r := complete()
+			r["notARealRole"] = "#102030"
+			return r
+		}(), true},
+		{"extra bad hex", "badhex", func() map[string]string {
+			r := complete()
+			r["primary"] = "rebeccapurple"
+			return r
+		}(), true},
+		{"extra uppercase name", "NEON", complete(), true},
+		{"extra underscore name", "ok_name", complete(), true},
+		{"extra name too long", strings.Repeat("a", 33), complete(), true},
+		{"extra name hyphen-lead", "-neon", complete(), true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := Parse(render(tc.extra, tc.roles))
+			if tc.wantErr && err == nil {
+				t.Error("Parse accepted invalid case")
+			}
+			if !tc.wantErr && err != nil {
+				t.Errorf("Parse rejected valid case: %v", err)
+			}
+		})
+	}
+}
+
+func roleListContains(list []string, want string) bool {
+	for _, s := range list {
+		if s == want {
+			return true
+		}
+	}
+	return false
 }
