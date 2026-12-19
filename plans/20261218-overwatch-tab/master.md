@@ -236,13 +236,13 @@ Output: APPROVED or specific gaps.
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| T-G1 | PENDING | 0 | |
-| T-G2 | PENDING | 0 | |
-| 01 | PENDING | 0 | |
-| 02 | PENDING | 0 | |
-| 03 | PENDING | 0 | |
-| 04 | PENDING | 0 | |
-| 05 | PENDING | 0 | |
+| T-G1 | TESTS_VALIDATED | 0 | orchestrator-verified RED (-32601 on both methods, 4 pinned names, manifest registered todo); gate committed; helpers tagged overwatch_apis_pending — leaf 01 lift mechanics pre-briefed |
+| T-G2 | TESTS_VALIDATED | 0 | committed (4 Dart gate files, compile-RED verified, format clean; gui-flows tier) |
+| 01 | IN_PROGRESS | 0 | child deleg_959698ca (project_missions.go; near verify) |
+| 02 | PENDING | 0 | after 01 REVIEWED (internal/rpc serialize); attention_gate stays tagged |
+| 03 | COMPLETE | 0 | committed; enum+router (A2 site)+TabContent+4 shell files; 11/11 T-G2 gates GREEN; format+hooks clean |
+| 04 | IN_PROGRESS | 0 | child deleg_c3c45054 (board_view.dart only; BoardView frozen name) |
+| 05 | IN_PROGRESS | 0 | child deleg_644fd767 (mission_panes.dart only; MissionPanes frozen name) |
 | 06 | PENDING | 0 | |
 | 07 | PENDING | 0 | |
 
@@ -357,3 +357,43 @@ route site in leaf 03's commit.
   children may not browse the repo mockup reliably.
 - The "asks" badge count on goal tabs must come from attention.list, same
   source as the pane — never a second count path (drift bug class).
+
+## Leaf 05 contract-gap addendum (committed ae320de1d)
+1. project.missions payload omits `verdicts[]` (goal.graph has it,
+   project_missions.go:11 block list). VERDICTS tab currently derives
+   rows from step states. FOLD INTO LEAF 07: add verdicts to the
+   project.missions join (reuse C3 GoalGraphVerdict builder; additive
+   key, same sanction as leaf 01's project_id/name) + ProjectMission.
+   verdicts model field. judge_model_id/created_at then render.
+2. No budget-cap field in OW-C1 anywhere. MOCKUP cap line stays
+   omitted-by-design. Out of scope this campaign; revisit if goal
+   budgets ship.
+3. Rollup is mission-level only; per-plan/task cost bars deferred
+   (server cost rollups are per-goal C2). COST tab shows rollup fields.
+4. Step name/description not in OW-C1 MissionStep; step rows label by
+   state. Accept v1.
+
+## Leaf 07 close-out addendum (2026-12-19)
+
+Gap-1 fold-in SHIPPED (project_missions.go + overwatch_models.dart +
+mission_panes.dart): missions[].verdicts[] reuses the C3 GoalGraphVerdict
+builder (additive key, same sanction as leaf 01 project_id/name); the
+VERDICTS tab prefers payload rows (real judge_model_id/created_at), state-
+derived rows + gap note remain the fallback for pre-fold-in daemons.
+Pinned: TestProjectMissions_VerdictsFoldIn + overwatch_integration_test.dart.
+
+Leaf 06 contract gap #1 SHIPPED (option-level resolve): options[] entries
+gain an optional resolve{rpc,params} where a backend rpc exists — wiring
+table shipped: task_approval B reject -> task.reject {task_id}; gate_approval
+B decline -> none (no server-side gate reject; stays disabled, tooltip);
+budget A continue -> none (cap-raise out of scope; item resolve task.cancel
+names B); reopen B leave-closed -> client-local, none; blocked pair ->
+read-only, item resolve null. Item-level resolve stays verbatim (backward
+shape). AttentionOption.resolve nullable in Dart; resolveAttention widened
+with an optional {via} param (existing callers unchanged). Pinned:
+TestAttentionList_OptionResolve + integration test (A posts task.approve, B
+posts task.reject).
+
+Leaf 06 gaps #2 (per-option pro/con text) and #3 (evidence-jump anchors):
+ACCEPTED v1 — not built this campaign; the option labels + evidence refs
+carry the surface as-is.

@@ -1,0 +1,509 @@
+/// Overwatch project board + mission card grid (leaf 04, F4).
+///
+/// Board mode of the shell (leaf 03's `overwatch-board-slot`): a project
+/// rail (ALL bucket + one card per project: status dot, name, mode badge,
+/// mission count, asks count, $ total) over a wrapping grid of MissionCards
+/// for the rail selection. Anatomy mirrors the mockup top-tab strip
+/// (sketches/mission-control/mission-commander/index.html): state dot,
+/// objective, employee, rounds started/max, cost rollup, amber asks badge.
+///
+/// Selection contract (frozen surface from leaf 03):
+///  - rail tap filters the grid locally (board mode stays board mode);
+///  - mission-card tap writes selectedProjectProvider + selectedMission-
+///    Provider, which is what flips the shell into drill mode (leaf 05's
+///    panes take over there);
+///  - asks badges count the SAME attentionProvider list the shell header
+///    shows (master Notes: never a second count path).
+///
+/// Theme: OverwatchColors getters only — zero literal hex colors (the
+/// test/e2e/overwatch_no_hex_test.dart gate scans this file). All UI text
+/// lowercase per repo convention.
+library;
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart' as intl;
+
+import '../../theme/typography.dart';
+import 'overwatch_models.dart';
+import 'overwatch_provider.dart';
+import 'overwatch_theme.dart';
+
+/// Width of one mission card in the auto-wrapping grid (mockup: generous
+/// negative space, minimalist frame).
+const double _missionCardWidth = 264;
+
+/// Board surface: project rail + mission grid + loading/empty/stale states.
+/// Leaf 07 swaps this into overwatch_tab.dart's `overwatch-board-slot`.
+class BoardView extends ConsumerStatefulWidget {
+  const BoardView({super.key});
+
+  @override
+  ConsumerState<BoardView> createState() => _BoardViewState();
+}
+
+class _BoardViewState extends ConsumerState<BoardView> {
+  /// Rail filter ('' = ALL bucket). Local to the board: the shell's
+  /// selectedProjectProvider means "drill mode", not "board filtered".
+  String _projectId = '';
+
+  /// Wall clock of the last fully-successful poll, updated via ref.listen —
+  /// drives the stale banner's "showing data from HH:MM" line (T3) without
+  /// touching the frozen provider state shape.
+  DateTime? _lastGoodAt;
+
+  static final intl.DateFormat _clock = intl.DateFormat('HH:mm');
+
+  @override
+  Widget build(BuildContext context) {
+    // Wall-clock of the last fully-successful poll. ref.listen lives in
+    // build() (flutter_riverpod 2.x asserts it there) — drives the stale
+    // banner's "showing data from HH:MM" line (T3) without touching the
+    // frozen provider state shape.
+    ref.listen(overwatchProvider, (_, next) {
+      if (!next.stale &&
+          next.error == null &&
+          next.resultsByProject.isNotEmpty &&
+          _lastGoodAt == null) {
+        setState(() => _lastGoodAt = DateTime.now());
+      }
+    });
+    final state = ref.watch(overwatchProvider);
+    final attention = ref.watch(attentionProvider);
+
+    final projectIds = state.resultsByProject.keys.toList()..sort();
+
+    return Container(
+      key: const ValueKey('overwatch-board-view'),
+      color: OverwatchColors.background,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (state.stale && state.error != null) _staleBanner(state),
+          Expanded(
+            child: projectIds.isEmpty
+                ? _emptyOrLoading(state)
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _rail(projectIds, state, attention),
+                      Expanded(child: _grid(projectIds, state, attention)),
+                    ],
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ---------- T3: loading / empty / stale ----------
+
+  /// Error keeps the last payload (OW-C3 contract); this banner surfaces
+  /// that the view lags the daemon ("showing data from HH:MM").
+  Widget _staleBanner(OverwatchState state) {
+    final from = _lastGoodAt == null
+        ? ''
+        : ' — showing data from ${_clock.format(_lastGoodAt!)}';
+    return Container(
+      key: const ValueKey('overwatch-board-stale'),
+      color: OverwatchColors.staleBanner,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      child: Text(
+        'stale: ${state.error}$from'.toLowerCase(),
+        style: CyberpunkTypography.bodySmall.copyWith(
+          color: OverwatchColors.background,
+        ),
+      ),
+    );
+  }
+
+  Widget _emptyOrLoading(OverwatchState state) {
+    if (state.isLoading && state.resultsByProject.isEmpty) {
+      return Center(
+        key: const ValueKey('overwatch-board-loading'),
+        // Spinner, not shimmer (leaf brief: "loading shimmer-free simple
+        // spinner").
+        child: SizedBox(
+          width: 22,
+          height: 22,
+          child: CircularProgressIndicator(
+            strokeWidth: 2,
+            color: OverwatchColors.accent,
+          ),
+        ),
+      );
+    }
+    return Center(
+      child: Container(
+        key: const ValueKey('overwatch-board-empty'),
+        constraints: const BoxConstraints(maxWidth: 360),
+        margin: const EdgeInsets.all(24),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+        decoration: BoxDecoration(
+          border: Border.all(color: OverwatchColors.border),
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'no projects on board',
+              style: CyberpunkTypography.headlineSmall.copyWith(
+                color: OverwatchColors.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'bind a project to this daemon and the mission grid fills in.',
+              style: CyberpunkTypography.bodySmall.copyWith(
+                color: OverwatchColors.textMuted,
+              ),
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ---------- T1: project rail ----------
+
+  Widget _rail(
+    List<String> projectIds,
+    OverwatchState state,
+    List<AttentionItem> attention,
+  ) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+      child: Wrap(
+        spacing: 10,
+        runSpacing: 10,
+        children: [
+          _projectCard(
+            keyPrefix: 'overwatch-all-bucket',
+            label: 'all',
+            status: '',
+            mode: '',
+            selected: _projectId.isEmpty,
+            missions: projectIds.fold(
+              0,
+              (n, id) => n + state.resultsByProject[id]!.missions.length,
+            ),
+            asks: attention.length,
+            costUsd: _totalCost(state, projectIds, null),
+            onTap: () => setState(() => _projectId = ''),
+          ),
+          for (final id in projectIds)
+            _projectCard(
+              keyPrefix: 'overwatch-project-card',
+              label: state.resultsByProject[id]!.project.name,
+              status: state.resultsByProject[id]!.project.status,
+              mode: state.resultsByProject[id]!.project.mode,
+              selected: _projectId == id,
+              missions: state.resultsByProject[id]!.missions.length,
+              // Same-source asks: count the attentionProvider list.
+              asks: attention.where((a) => a.projectId == id).length,
+              costUsd: _totalCost(state, projectIds, id),
+              onTap: () => setState(() => _projectId = id),
+            ),
+        ],
+      ),
+    );
+  }
+
+  static double _totalCost(
+    OverwatchState state,
+    List<String> projectIds,
+    String? onlyId,
+  ) {
+    var total = 0.0;
+    for (final id in projectIds) {
+      if (onlyId != null && id != onlyId) continue;
+      for (final m in state.resultsByProject[id]!.missions) {
+        total += m.rollup.costUsd;
+      }
+    }
+    return total;
+  }
+
+  Widget _projectCard({
+    required String keyPrefix,
+    required String label,
+    required String status,
+    required String mode,
+    required bool selected,
+    required int missions,
+    required int asks,
+    required double costUsd,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      key: ValueKey('$keyPrefix-$label'),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+        decoration: BoxDecoration(
+          color: selected
+              ? OverwatchColors.surfaceAlt
+              : OverwatchColors.surface,
+          border: Border.all(
+            color: selected ? OverwatchColors.accent : OverwatchColors.border,
+          ),
+          borderRadius: BorderRadius.circular(4),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (status.isNotEmpty) _dot(_statusColor(status)),
+                if (status.isNotEmpty) const SizedBox(width: 7),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 160),
+                  child: Text(
+                    label,
+                    overflow: TextOverflow.ellipsis,
+                    style: CyberpunkTypography.label.copyWith(
+                      color: selected
+                          ? OverwatchColors.textPrimary
+                          : OverwatchColors.textMuted,
+                    ),
+                  ),
+                ),
+                if (mode.isNotEmpty) ...[
+                  const SizedBox(width: 8),
+                  Text(
+                    mode.toLowerCase(),
+                    style: CyberpunkTypography.bodySmall.copyWith(
+                      color: OverwatchColors.info,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '$missions missions · $asks asks · \$${costUsd.toStringAsFixed(2)}',
+              style: CyberpunkTypography.bodySmall.copyWith(
+                color: OverwatchColors.textMuted,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ---------- T2: mission grid ----------
+
+  Widget _grid(
+    List<String> projectIds,
+    OverwatchState state,
+    List<AttentionItem> attention,
+  ) {
+    final scoped = <_MissionEntry>[];
+    for (final id in projectIds) {
+      if (_projectId.isNotEmpty && id != _projectId) continue;
+      for (final mission in state.resultsByProject[id]!.missions) {
+        scoped.add(_MissionEntry(id, mission));
+      }
+    }
+    // Unassigned missions (no employee bound) sort to the end of any view.
+    scoped.sort((a, b) {
+      final au = a.mission.goal.employeeId.isEmpty ? 1 : 0;
+      final bu = b.mission.goal.employeeId.isEmpty ? 1 : 0;
+      if (au != bu) return au.compareTo(bu);
+      return a.goalId.compareTo(b.goalId);
+    });
+
+    if (scoped.isEmpty) {
+      return Center(
+        key: const ValueKey('overwatch-board-no-missions'),
+        child: Text(
+          _projectId.isEmpty
+              ? 'no missions yet'
+              : 'no missions in this project',
+          style: CyberpunkTypography.bodyMedium.copyWith(
+            color: OverwatchColors.textMuted,
+          ),
+        ),
+      );
+    }
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 32),
+      child: Wrap(
+        spacing: 14,
+        runSpacing: 14,
+        children: [
+          for (final entry in scoped)
+            _missionCard(
+              entry,
+              // Asks badge = count of the SAME attentionProvider list for
+              // this goal (T2 same-source pin — never a second query).
+              attention.where((a) => a.goalId == entry.mission.goal.id).length,
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _missionCard(_MissionEntry entry, int asks) {
+    final goal = entry.mission.goal;
+    final objective = goal.objective.isEmpty ? goal.id : goal.objective;
+    return InkWell(
+      key: ValueKey('overwatch-mission-card-${goal.id}'),
+      onTap: () {
+        // Drill handoff: mission tap is what enters drill mode — project
+        // first (shell swaps board->drill), then the mission detail focus
+        // for leaf 05's panes.
+        ref.read(selectedProjectProvider.notifier).state = entry.projectId;
+        ref.read(selectedMissionProvider.notifier).state = entry.mission;
+      },
+      child: Container(
+        width: _missionCardWidth,
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
+        decoration: BoxDecoration(
+          color: OverwatchColors.surface,
+          border: Border.all(color: OverwatchColors.border),
+          borderRadius: BorderRadius.circular(4),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                _dot(_statusColor(goal.state)),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    objective,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: CyberpunkTypography.bodyMedium.copyWith(
+                      color: OverwatchColors.textPrimary,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                _asksBadge(asks),
+              ],
+            ),
+            const SizedBox(height: 7),
+            Row(
+              children: [
+                Expanded(
+                  flex: 2,
+                  child: Text(
+                    goal.employeeId.isEmpty ? 'unassigned' : goal.employeeId,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: CyberpunkTypography.bodySmall.copyWith(
+                      color: OverwatchColors.textMuted,
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: Text(
+                    '${goal.roundsStarted}/${goal.maxRounds} rounds',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.right,
+                    style: CyberpunkTypography.bodySmall.copyWith(
+                      color: OverwatchColors.textMuted,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 7),
+            Row(
+              children: [
+                Text(
+                  '\$${entry.mission.rollup.costUsd.toStringAsFixed(2)}',
+                  style: CyberpunkTypography.bodySmall.copyWith(
+                    color: OverwatchColors.textPrimary,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '${entry.mission.plans.length} plans · ${entry.mission.tasks.length} tasks',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.right,
+                    style: CyberpunkTypography.bodySmall.copyWith(
+                      color: OverwatchColors.textMuted,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Amber asks badge (mockup .askbadge); faint border + '0' when clear.
+  Widget _asksBadge(int asks) {
+    final clear = asks == 0;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+      decoration: BoxDecoration(
+        border: Border.all(
+          color: clear ? OverwatchColors.border : OverwatchColors.attention,
+        ),
+        borderRadius: BorderRadius.circular(2),
+      ),
+      child: Text(
+        key: const ValueKey('overwatch-asks-badge'),
+        '$asks',
+        style: CyberpunkTypography.bodySmall.copyWith(
+          color: clear ? OverwatchColors.textMuted : OverwatchColors.attention,
+        ),
+      ),
+    );
+  }
+
+  Widget _dot(Color color) => Container(
+    width: 7,
+    height: 7,
+    decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+  );
+
+  /// State/health string -> semantic role color (theme getters only; the
+  /// no-hex gate rejects literals here). Unknown states read as pending.
+  static Color _statusColor(String state) {
+    final s = state.toLowerCase();
+    if (s.contains('fail') || s.contains('error')) {
+      return OverwatchColors.stateFailed;
+    }
+    if (s.contains('complete') || s == 'done' || s == 'closed') {
+      return OverwatchColors.stateCompleted;
+    }
+    if (s.contains('await') ||
+        s.contains('blocked') ||
+        s.contains('attention')) {
+      return OverwatchColors.attention;
+    }
+    if (s.contains('active') || s.contains('running') || s == 'prog') {
+      return OverwatchColors.stateActive;
+    }
+    return OverwatchColors.statePending;
+  }
+}
+
+/// Grid-row glue: a mission plus the project it came from (the ALL bucket
+/// spans projects, cards still need their project id for the drill handoff).
+class _MissionEntry {
+  final String projectId;
+  final ProjectMission mission;
+
+  const _MissionEntry(this.projectId, this.mission);
+
+  String get goalId => mission.goal.id;
+}

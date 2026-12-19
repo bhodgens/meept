@@ -190,6 +190,29 @@ route, mirroring the TUI's `runModal` layering; it is web-safe (no
 `dart:io`). The status bar shows the `<n> acp permissions pending` span
 (segment 10 above) while any request awaits an answer.
 
+### Overwatch tab (overwatch-tab tree, 2026-12)
+
+The GUI's mission-control surface, routed from `HomeTab.overwatch` next to
+Agents (`lib/features/overwatch/`). Board mode: a project rail (ALL bucket +
+per-project cards with mission/ask/cost rollups) over a mission-card grid;
+`selectedProjectProvider`/`selectedMissionProvider` drive the board -> drill
+swap — card taps enter drill (MissionPanes GRAPH/COST/VERDICTS left,
+AttentionPane decision queue right, per the mockup), the back affordance
+clears both providers. Data sources are the OW contracts: OW-C1
+`GET /api/v1/projects/{id}/missions` (missions carry goal/plans/tasks/rollup/
+asks + the leaf-07 `verdicts[]` fold-in) and OW-C2 `GET /api/v1/attention`
+(gate_approval/task_approval/budget/reopen/blocked). Drift rule: asks badges
+and the pane watch the SAME `attentionProvider` — one count path. Resolve
+dispatches the feed's own envelope through `/api/v1/bus/call`: the item-level
+rpc names the live option, and leaf-07 option-level `options[].resolve`
+carries task_approval's paired reject -> `task.reject` (options with no
+backend rpc stay disabled with a tooltip). Poll cadence is 15s, armed only
+while the tab is visible (activation-gated like the agents tab); failed polls
+keep the last data behind the stale banner. Theme follows AppPalette via
+`OverwatchColors` getters only (no literal hex — gate test). Pinned by
+`test/e2e/overwatch_*_test.dart` (integration path:
+`overwatch_integration_test.dart`).
+
 ### Layout modes
 
 The Flutter GUI supports two layout modes controlled by the `gui.layout` config option in `~/.meept/client.json5`.
