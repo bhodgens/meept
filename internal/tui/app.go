@@ -111,6 +111,18 @@ type App struct {
 	eventRPC     *RPCClient // Separate connection for event polling
 	currentView  ViewType
 
+	// viewPersistMu serializes client-config view-persist writes. setView
+	// starts one write per view switch; without serialization two
+	// read-modify-write cycles interleave and a stale write can land
+	// last, leaving the persisted view disagreeing with the app (bughunt
+	// 2026-12-19 F1). viewPersistWant is the newest requested view and
+	// viewPersistLast/ok track what was last persisted, so a writer that
+	// started on an older view re-writes the newer one before returning.
+	viewPersistMu   sync.Mutex
+	viewPersistWant ViewType
+	viewPersistLast ViewType
+	viewPersistOK   bool
+
 	// loadSessionMu serializes loadSession: App.Init and the
 	// ConnectSuccessMsg handler both dispatch it, and the two cmd
 	// goroutines raced sessionMgr writes (double load per startup). The

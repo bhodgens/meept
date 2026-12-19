@@ -263,3 +263,41 @@ func TestTUIPersistOnSwitch(t *testing.T) {
 	}
 	waitForLastView(t, filepath.Join(dir, ".meept", "client.json5"), "tasks")
 }
+
+// TestTUIRapidViewSwitchesPersistLastView pins the F1 fix (2026-12-19):
+// setView used to start one read-modify-write goroutine per switch with no
+// lock, so a persist that started earlier could finish after a later one
+// and client.json5 would hold an older view than the app shows (restart
+// then restores the wrong view). The coalesced writer always lands the
+// newest requested view; this test fires a burst of switches and asserts
+// the file settles on the LAST one and stays there.
+func TestTUIRapidViewSwitchesPersistLastView(t *testing.T) {
+	dir := t.TempDir()
+	app := newAppInDir(t, dir, `{"ui":{"restore":{"tui":true},"last_view":{"tui":"chat"}}}`)
+	path := filepath.Join(dir, ".meept", "client.json5")
+
+	switches := []ViewType{
+		ViewAgents, ViewChat, ViewTasks, ViewAgents, ViewQueue,
+		ViewChat, ViewPlans, ViewAgents, ViewSessions, ViewTasks,
+		ViewAgents, ViewChat, ViewQueue, ViewPlans, ViewAgents,
+	}
+	for _, v := range switches {
+		app.setView(v)
+	}
+	last := switches[len(switches)-1]
+	waitForLastView(t, path, ViewName(last))
+
+	// A stale writer landing late would clobber the final view after the
+	// poll above observed it. Settle, then re-assert the file still holds
+	// the last view.
+	time.Sleep(200 * time.Millisecond)
+	root := persistedConfig(t, path)
+	ui, _ := root["ui"].(map[string]any)
+	lv, _ := ui["last_view"].(map[string]any)
+	if got := lv["tui"]; got != ViewName(last) {
+		t.Fatalf("ui.last_view.tui = %v after rapid switches, want %q (a stale write clobbered the current view)", got, ViewName(last))
+	}
+	if app.ActiveView() != last {
+		t.Fatalf("ActiveView() = %v, want %v", app.ActiveView(), last)
+	}
+}

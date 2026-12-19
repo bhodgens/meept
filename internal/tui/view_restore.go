@@ -150,15 +150,39 @@ func (a *App) restoredStartupView() ViewType {
 // resolved client.json5 asynchronously (fire-and-forget; failures are
 // logged and non-fatal — never block the key handler on disk I/O). It
 // always returns the new view's init command.
+//
+// The persist is COALESCED, not per-switch: see persistViewCoalesced.
 func (a *App) setView(v ViewType) tea.Cmd {
 	a.currentView = v
 	if path := a.clientConfigPath; path != "" {
-		name := ViewName(v)
-		go func(path, name string) {
-			if err := persistUILastView(path, name); err != nil {
-				slog.Warn("ui last_view persist: write failed", "err", err, "path", path)
-			}
-		}(path, name)
+		a.viewPersistMu.Lock()
+		a.viewPersistWant = v
+		a.viewPersistMu.Unlock()
+		go a.persistViewCoalesced(path)
 	}
 	return a.initCurrentView()
+}
+
+// persistViewCoalesced serializes the client-config write and always lands
+// the LATEST requested view, so a slow earlier write can never clobber a
+// newer switch. Callers hold nothing; the mutex is taken here and held
+// across the read-modify-write, which is what makes concurrent switches
+// safe (bughunt 2026-12-19 F1).
+func (a *App) persistViewCoalesced(path string) {
+	a.viewPersistMu.Lock()
+	defer a.viewPersistMu.Unlock()
+	for {
+		want := a.viewPersistWant
+		if a.viewPersistOK && a.viewPersistLast == want {
+			return // already persisted this view
+		}
+		if err := persistUILastView(path, ViewName(want)); err != nil {
+			slog.Warn("ui last_view persist: write failed", "err", err, "path", path)
+			return
+		}
+		a.viewPersistLast = want
+		a.viewPersistOK = true
+		// A newer switch during the write changed the want; loop and land
+		// it too, still holding the lock, before any other writer runs.
+	}
 }
