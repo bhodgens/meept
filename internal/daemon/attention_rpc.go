@@ -21,11 +21,22 @@ package daemon
 //     (NON-DURABLE in-memory map — staleness stated in each item's why
 //     text). cap 0 (budget disabled / no per-task cost limit) => kind
 //     absent.
+//
+// The session-scoped `changes` source (issue #287) rides two closures over
+// handles the daemon already owns:
+//   - ListSessionScopes asserts the narrow ListProjectScopes capability on
+//     the session store (concrete on both stores; deliberately NOT a
+//     session.Store interface method, which would break every embedding fake)
+//     so a change's session resolves to its project/goal binding in ONE read.
+//   - ListPendingChanges wraps PendingChangesRegistry.GetBySessions — the
+//     aggregate read: one pass over the registry for the whole session set,
+//     never one changes.list per session.
 
 import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -34,7 +45,16 @@ import (
 	"github.com/caimlas/meept/internal/llm"
 	"github.com/caimlas/meept/internal/plan"
 	"github.com/caimlas/meept/internal/rpc"
+	"github.com/caimlas/meept/internal/session"
 )
+
+// sessionScopeLister is the optional capability the `changes` source needs
+// from the session store: one bulk session->project/goal read. Declared here
+// (not on session.Store) because that interface is wide and test fakes embed
+// it — an added method would be a nil-call trap for every fake.
+type sessionScopeLister interface {
+	ListProjectScopes(projectID string) ([]session.ProjectScope, error)
+}
 
 // registerAttentionRPC registers attention.list on the RPC server over
 // the live plan/task/park-store/budget handles. Nil server -> no-op.
@@ -112,6 +132,50 @@ func registerAttentionRPC(c *Components, server *rpc.Server, planStore *plan.SQL
 				}
 			}
 		}
+		// changes source: aggregate pending-change read over the registry
+		// the file-write/file-edit tools stage into.
+		if c.PendingChanges != nil {
+			registry := c.PendingChanges
+			deps.ListPendingChanges = func(_ context.Context, sessionIDs []string) ([]rpc.AttentionPendingChange, error) {
+				staged := registry.GetBySessions(sessionIDs)
+				changes := make([]rpc.AttentionPendingChange, 0, len(staged))
+				for _, ch := range staged {
+					changes = append(changes, rpc.AttentionPendingChange{
+						ID:        ch.ID,
+						SessionID: ch.SessionID,
+						FilePath:  ch.FilePath,
+						Diff:      ch.Diff,
+						CreatedAt: ch.CreatedAt,
+					})
+				}
+				return changes, nil
+			}
+		}
+		// changes source: session->project/goal attribution, one bulk read.
+		if c.SessionStore != nil {
+			if scopes, ok := c.SessionStore.(sessionScopeLister); ok {
+				deps.ListSessionScopes = func(_ context.Context, projectID string) ([]rpc.AttentionSessionScope, error) {
+					rows, err := scopes.ListProjectScopes(projectID)
+					if err != nil {
+						return nil, err
+					}
+					out := make([]rpc.AttentionSessionScope, 0, len(rows))
+					for _, sc := range rows {
+						out = append(out, rpc.AttentionSessionScope{
+							SessionID: sc.SessionID,
+							ProjectID: sc.ProjectID,
+							GoalID:    sc.GoalID,
+						})
+					}
+					return out, nil
+				}
+			} else {
+				// Degradation is documented, never silent: without the
+				// capability the kind is absent from the feed.
+				logger.Warn("attention feed: session store lacks ListProjectScopes; changes kind disabled",
+					"store", fmt.Sprintf("%T", c.SessionStore))
+			}
+		}
 	}
 	if planStore != nil {
 		ps := planStore
@@ -125,3 +189,12 @@ func registerAttentionRPC(c *Components, server *rpc.Server, planStore *plan.SQL
 // compile-time pin: the snapshot seam's shape (added here rather than
 // relying on inference at the closure above).
 var _ func(context.Context) (map[string]float64, float64) = (&llm.Budget{}).TaskCostSnapshot
+
+// compile-time pins: BOTH session stores must satisfy the attribution
+// capability the `changes` source needs, or the kind silently disappears
+// from the feed (the daemon holds a session.Store interface, so only these
+// assertions prove the concrete types still implement it).
+var (
+	_ sessionScopeLister = (*session.SQLiteStore)(nil)
+	_ sessionScopeLister = (*session.MemoryStore)(nil)
+)

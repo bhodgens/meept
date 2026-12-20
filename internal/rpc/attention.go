@@ -8,7 +8,7 @@ package rpc
 //
 // Every item is synthesized from EXISTING state — no new tables, no new
 // columns, no LLM call for the question/why text (plain sentences
-// assembled from the source record fields). Five pinned sources:
+// assembled from the source record fields). Six pinned sources:
 //
 //	1. task_approval  <- tasks WHERE state='awaiting_approval';
 //	   resolve -> task.approve (reject option -> task.reject, params
@@ -32,27 +32,55 @@ package rpc
 //	   CleanupStaleEntries evicts quiet entries; staleness is stated
 //	   in the item's why text. resolve -> task.cancel (the stop option;
 //	   "continue" clears only by raising the cap = out of scope).
+//	6. changes        <- staged pending file changes (the pending-changes
+//	   registry, the same rows POST /api/v1/pending-changes/{id}/accept
+//	   and changes.accept resolve). SESSION-scoped source bridged into
+//	   the GOAL/PROJECT-scoped feed through the session's own binding
+//	   (session.project_id / session.goal_id, read in ONE bulk pass by
+//	   the ListSessionScopes seam, then ONE aggregate change read — see
+//	   changesAttentionItems). Resolve -> changes.accept: the FIFTH
+//	   item-level resolve verb, and the sanctioned widening of OW-C2's pinned
+//	   verb set (task.approve|task.reject|agents.goals.approve_gate|
+//	   goal.reopen) — see the verb-set note below.
+//
+// VERB SET (widened 2026-12-20, issue #287). OW-C2 pinned four item-level
+// resolve verbs. `changes` adds a fifth: changes.accept (params {"id": ...},
+// the shape internal/daemon/changes_rpc.go registers, which dispatches the
+// shared builtin.ResolveTool.AcceptChange path the HTTP accept route uses).
+// The overwatch leaf-07 close-out addendum's rule — an option with no
+// backend rpc stays disabled with a tooltip — is thereby LIFTED FOR THIS
+// KIND: every changes option dispatches a real registered method
+// (A -> changes.accept item-level, B -> changes.reject at OPTION level, the
+// same additive options[].resolve slot leaf 07 introduced for
+// task_approval's reject). No existing kind's shape or ordering changes.
 //
 // ONE COUNT PATH (master.md + leaf 01 handoff): the durable task-store
 // half of the feed is openAttentionItems below; countOpenAttentionItems
 // (project.missions asks) is its len() projection, so asks == the
 // attention[] items for a goal by construction, and project.missions
 // result.attention and attention.list are fed by the SAME assembly.
-// attention.list additionally folds the two LIVE sources (gate/budget)
-// which are not task-store rows and therefore never counted in asks —
-// project.missions carries the task-store half only, so the
-// asks == len(attention-for-goal) invariant holds on that payload.
+// attention.list additionally folds the LIVE/NON-TASK-STORE sources
+// (gate/budget) and the session-scoped `changes` source, which are not
+// task-store rows and therefore never counted in asks — project.missions
+// carries the task-store half only, so the asks ==
+// len(attention-for-goal) invariant holds on that payload. A `changes`
+// item is therefore counted by attention.list and NOT by asks: the
+// project.missions ask badge is narrower than the queue.
 //
 // LAYERING: same rule as project_missions.go — the goal halves arrive
-// through the injected GetGoal seam; the park-store and budget reads
-// arrive as closures the daemon wiring fills (internal/rpc keeps its
-// imports at project/task/plan/metrics level).
+// through the injected GetGoal seam; the park-store, budget, and
+// pending-changes reads arrive as closures the daemon wiring fills
+// (internal/rpc keeps its imports at project/task/plan/metrics level —
+// internal/tools/builtin is NOT importable here, hence the plain
+// AttentionPendingChange seam type).
 
 import (
 	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"sort"
+	"strings"
 	"time"
 
 	"github.com/caimlas/meept/internal/task"
@@ -65,6 +93,10 @@ const (
 	AttentionKindBudget       = "budget"
 	AttentionKindReopen       = "reopen"
 	AttentionKindBlocked      = "blocked"
+	// AttentionKindChanges is the sixth kind (issue #287): staged pending
+	// file changes, session-scoped at the source and project-attributed
+	// through the session's own binding.
+	AttentionKindChanges = "changes"
 )
 
 // AttentionOption is one answer choice (frozen key/label pair shape).
@@ -134,9 +166,33 @@ type ParkedGate struct {
 	RequestedAt time.Time
 }
 
+// AttentionPendingChange is one staged file change as the attention feed
+// consumes it (the `changes` source). Deliberately a plain seam struct:
+// internal/rpc cannot import internal/tools/builtin (the registry's package)
+// without an import cycle, so the daemon maps builtin.PendingChange into this
+// shape. Diff travels so the item's why text can state the change size; it is
+// never emitted in the item (the feed carries no file bodies).
+type AttentionPendingChange struct {
+	ID        string
+	SessionID string
+	FilePath  string
+	Diff      string
+	CreatedAt time.Time
+}
+
+// AttentionSessionScope is one session's project attribution — the bridge
+// between the feed's GOAL/PROJECT scope and the change source's SESSION scope
+// (session.project_id / session.goal_id). The daemon maps
+// session.ProjectScope into this shape.
+type AttentionSessionScope struct {
+	SessionID string
+	ProjectID string
+	GoalID    string
+}
+
 // AttentionDeps wires the feed's sources. TasksDB/PlansDB are the same
-// handles project.missions uses; the goal/park/budget seams are injected
-// closures (nil degrades its kind to absent, never an error).
+// handles project.missions uses; the goal/park/budget/session/change seams are
+// injected closures (nil degrades its kind to absent, never an error).
 type AttentionDeps struct {
 	// TasksDB / PlansDB are the store handles (task.Store.DB() /
 	// plan.SQLiteStore.DB()). TasksDB nil => the call answers a clear
@@ -157,6 +213,18 @@ type AttentionDeps struct {
 	// in-memory Budget snapshot, staleness stated in the item why text.
 	// nil => kind absent.
 	TaskCosts func(ctx context.Context) (costs map[string]float64, perTaskCostCap float64)
+	// ListSessionScopes resolves the session->project/goal attribution for
+	// every session bound to projectID ("" = every session bound to some
+	// project), in ONE bulk read. This is the scope bridge for the
+	// session-scoped `changes` source: a change carries a session id, never
+	// a project, so the feed needs the binding before it can place the item.
+	// Either this or ListPendingChanges nil => kind absent.
+	ListSessionScopes func(ctx context.Context, projectID string) ([]AttentionSessionScope, error)
+	// ListPendingChanges is the AGGREGATE pending-change read: every staged
+	// change for a SET of session ids in ONE pass. The feed calls it ONCE per
+	// attention.list call, never once per session (an N-query feed is what
+	// issue #287 exists to avoid). Empty/nil ids = every pending change.
+	ListPendingChanges func(ctx context.Context, sessionIDs []string) ([]AttentionPendingChange, error)
 }
 
 // AttentionHandler serves attention.list over the same OW-C1 join used
@@ -322,7 +390,175 @@ func (h *AttentionHandler) handleAttentionList(ctx context.Context, raw json.Raw
 		}
 	}
 
+	// Source 6 — changes (staged file changes, session-scoped at the
+	// source and project-attributed through the session binding). Runs
+	// last so every existing kind keeps its position in the feed.
+	changeItems, err := h.changesAttentionItems(ctx, params.ProjectID, planByGoal)
+	if err != nil {
+		return nil, err
+	}
+	items = append(items, changeItems...)
+
 	return map[string]any{"items": items}, nil
+}
+
+// changesAttentionItems is source 6: the `changes` kind. Two reads, both
+// aggregate, neither scaled by the number of sessions:
+//
+//  1. ListSessionScopes(projectID) — ONE bulk session->project/goal read.
+//     Scoped calls get that project's sessions; the all-scope call ("" )
+//     gets every session bound to SOME project, which is exactly the
+//     all-scope rule: an unbound session's change cannot be attributed and
+//     is left out rather than dumped in the Unassigned bucket (a file change
+//     with no project is not a project ask).
+//  2. ListPendingChanges(ids) — ONE aggregate pending-change read over that
+//     id set. Deliberately not `changes.list {session_id}` per session: the
+//     N+1 shape is what made this source impossible before issue #287.
+//
+// A change's goal comes from the session binding (session.goal_id); plan_id
+// then comes from the same first-plan-per-goal map the other kinds use.
+// task_id is empty — a staged write belongs to a session, not to a task, and
+// OW-C2 requires the key to be present as a string either way.
+func (h *AttentionHandler) changesAttentionItems(ctx context.Context, projectID string, planByGoal map[string]string) ([]AttentionItem, error) {
+	if h.deps.ListSessionScopes == nil || h.deps.ListPendingChanges == nil {
+		return nil, nil
+	}
+
+	scopes, err := h.deps.ListSessionScopes(ctx, projectID)
+	if err != nil {
+		return nil, fmt.Errorf("attention.list: session scopes: %w", err)
+	}
+	scopeBySession := make(map[string]AttentionSessionScope, len(scopes))
+	sessionIDs := make([]string, 0, len(scopes))
+	for _, sc := range scopes {
+		if sc.SessionID == "" {
+			continue
+		}
+		scopeBySession[sc.SessionID] = sc
+		sessionIDs = append(sessionIDs, sc.SessionID)
+	}
+	if len(sessionIDs) == 0 {
+		// No session is bound into this scope: answer without touching
+		// the change registry at all.
+		return nil, nil
+	}
+
+	changes, err := h.deps.ListPendingChanges(ctx, sessionIDs)
+	if err != nil {
+		return nil, fmt.Errorf("attention.list: pending changes: %w", err)
+	}
+	if len(changes) == 0 {
+		return nil, nil
+	}
+
+	// Deterministic order: oldest first, id as the tie-break. The registry
+	// already returns a stable order, but the seam is an injected closure —
+	// sorting here keeps item order fixed for any implementation, which the
+	// idempotency guarantee depends on.
+	ordered := make([]AttentionPendingChange, len(changes))
+	copy(ordered, changes)
+	sort.SliceStable(ordered, func(i, j int) bool {
+		if !ordered[i].CreatedAt.Equal(ordered[j].CreatedAt) {
+			return ordered[i].CreatedAt.Before(ordered[j].CreatedAt)
+		}
+		return ordered[i].ID < ordered[j].ID
+	})
+
+	items := []AttentionItem{}
+	for _, c := range ordered {
+		sc, inScope := scopeBySession[c.SessionID]
+		if !inScope {
+			continue
+		}
+		// Belt and braces: ListSessionScopes already filtered, but the
+		// seam is injected and a scoped call must never leak another
+		// project's file changes.
+		if projectID != "" && sc.ProjectID != projectID {
+			continue
+		}
+		if c.ID == "" {
+			continue
+		}
+
+		goalID := sc.GoalID
+		planID := ""
+		if goalID != "" {
+			planID = planByGoal[goalID]
+		}
+
+		added, removed := countDiffLines(c.Diff)
+		subject := c.FilePath
+		if subject == "" {
+			subject = c.ID
+		}
+		createdAt := c.CreatedAt
+		items = append(items, AttentionItem{
+			ID:        attentionChangeID(c.SessionID, c.ID),
+			Kind:      AttentionKindChanges,
+			ProjectID: sc.ProjectID,
+			GoalID:    goalID,
+			PlanID:    planID,
+			TaskID:    "",
+			Question:  fmt.Sprintf("Accept the staged change to %s?", subject),
+			Why: fmt.Sprintf("Session %s staged a write to %s (%d added, %d removed lines). Accepting applies it through the shared accept path (fence re-check, drift check, write, journal record); rejecting leaves the file untouched. The change expires on its own if left alone.",
+				c.SessionID, subject, added, removed),
+			Options: []AttentionOption{
+				{Key: "A", Label: "accept change"},
+				{
+					Key:   "B",
+					Label: "reject change",
+					// Option-level resolve (leaf-07 slot): changes.reject
+					// is a registered RPC (internal/daemon/changes_rpc.go)
+					// whose params are the same {id} shape as accept.
+					Resolve: &AttentionResolve{
+						RPC:    "changes.reject",
+						Params: map[string]any{"id": c.ID},
+					},
+				},
+			},
+			Recommendation: &AttentionRecommendation{
+				Key:       "A",
+				Rationale: "the staged change is the agent's proposed write; accepting is the decision the user is being asked for, and it is journalled so it can be reverted",
+			},
+			Evidence:  []AttentionEvidence{{Kind: "change", Ref: c.ID}},
+			CreatedAt: formatAttentionTime(createdAt),
+			AgeSecs:   attentionAgeSecs(createdAt),
+			// Item-level resolve: changes.accept with the {id} params the
+			// registered handler binds — the same accept path the HTTP
+			// route POST /api/v1/pending-changes/{id}/accept calls.
+			Resolve: &AttentionResolve{RPC: "changes.accept", Params: map[string]any{"id": c.ID}},
+		})
+	}
+	if len(items) == 0 {
+		return nil, nil
+	}
+	return items, nil
+}
+
+// countDiffLines counts the added/removed lines of a unified diff preview
+// (the +/- body lines the builtin diff generator emits; the ---/+++ headers
+// are skipped). Unparseable/absent diffs degrade to 0/0 — the why text then
+// states a size of zero rather than failing the feed.
+func countDiffLines(diff string) (added, removed int) {
+	for line := range strings.SplitSeq(diff, "\n") {
+		switch {
+		case strings.HasPrefix(line, "+++"), strings.HasPrefix(line, "---"):
+			continue
+		case strings.HasPrefix(line, "+"):
+			added++
+		case strings.HasPrefix(line, "-"):
+			removed++
+		}
+	}
+	return added, removed
+}
+
+// attentionChangeID is the deterministic id for a change item: the OW-C2
+// att:<kind>:<subject> form with the session qualified subject, because a
+// change id alone is not unique across the feed's all-scope view and the id
+// must stay stable (and idempotent) for a given staged change.
+func attentionChangeID(sessionID, changeID string) string {
+	return attentionID(AttentionKindChanges, sessionID+":"+changeID)
 }
 
 // scopeGoals runs the OW-C1 join for the feed's goal set: goal ids in

@@ -140,7 +140,10 @@ func TestAttentionList_Sources(t *testing.T) {
 		requireAttentionItemKeys(t, obj, "items["+itoa(i)+"]")
 		kind, _ := obj["kind"].(string)
 		switch kind {
-		case "gate_approval", "task_approval", "budget", "reopen", "blocked":
+		// `changes` joined the enum with issue #287 (staged file changes,
+		// session-scoped at the source, project-attributed through the
+		// session binding). It is pinned by attention_changes_test.go.
+		case "gate_approval", "task_approval", "budget", "reopen", "blocked", "changes":
 		default:
 			t.Errorf("items[%d].kind = %q, not in the OW-C2 kind enum", i, kind)
 		}
