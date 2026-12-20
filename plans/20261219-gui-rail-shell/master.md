@@ -369,19 +369,19 @@ commit, fix the staged set; never `--no-verify` for `.dart` files.
 | leaf | status | commit | notes |
 |---|---|---|---|
 | 00T gate | TESTS_VALIDATED | aca803e97 | 8 files + additive no-hex edit; RED verified per file; 2 contract defects found and repaired in eeae5f86c |
-| 01-01 shell scaffold | PENDING | — | — |
-| 01-02 navigation model | PENDING | — | — |
-| 01-03 dialog extraction | PENDING | — | — |
+| 01-01 shell scaffold | REVIEWED | 49c302011 | 5 new files; gui_shell 5/5, accent_law 2/2; rail gate blocked on 01-02 |
+| 01-02 navigation model | IN_PROGRESS | — | dispatched with the 5 mount obligations; this is the unblocker |
+| 01-03 dialog extraction | REVIEWED | e8e7a2235 | home_screen 768->492; palette/help/connection extracted; gui_flows 7/7 + 24/24 on real HomeScreen |
 | 01-04 legacy removal | PENDING | — | — |
-| 02-01 chat header | PENDING | — | — |
-| 02-02 composer | PENDING | — | — |
-| 02-03 reading measure | PENDING | — | — |
-| 03-01 session column | PENDING | — | — |
+| 02-01 chat header | REVIEWED | 2faf3e741 | 48px surface header, no accent band; 5/5 harness; branch chip unwired (issue 281) |
+| 02-02 composer | REVIEWED | e739946d6 | pane-wide, live chips, 44x44 send; orchestrator fixed 8 Icons.send refs; hints filed as 282 |
+| 02-03 reading measure | REVIEWED | 66a4416be | 0.84 at all widths, cap removed; orchestrator repointed blueInfo to secondary |
+| 03-01 session column | REVIEWED | 0ef13a1e9 | 774 lines, project grouping, filters; 1/4 gate pending mount; per-row GET filed as 283 |
 | 03-02 attention cards | PENDING | — | — |
 | 03-03 context drawer | PENDING | — | — |
 | 04-01 go default variant | REVIEWED | ce94080f1 | 10 variants, 19 roles, meept default in code + config/client.json5; go build clean, theme + internal/tui green; 2 declared paths were wrong and are corrected; issues 279, 280 filed |
 | 04-02 dart default variant | REVIEWED | 80abb9cb6 | 19 roles, info #FFAA33, textMuted #8A93A3; test/theme 38/38; 1 scope extension accepted (settings_panel dropdown fallback); follow-up issue #278 |
-| 05-00T tui gate | PENDING | — | — |
+| 05-00T tui gate | IN_PROGRESS | — | dispatched behind a tui_shell_pending build tag so the package stays buildable |
 | 05-01 tui shell layout | PENDING | — | — |
 | 05-02 tui overwatch view | PENDING | — | — |
 | 05-03 tui change cards | PENDING | — | — |
