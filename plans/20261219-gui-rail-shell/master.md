@@ -380,7 +380,7 @@ commit, fix the staged set; never `--no-verify` for `.dart` files.
 | 03-02 attention cards | PENDING | — | — |
 | 03-03 context drawer | PENDING | — | — |
 | 04-01 go default variant | IN_PROGRESS | — | dispatched 2026-12-19; Go-only, runs ahead of the Dart gate because it does not depend on it |
-| 04-02 dart default variant | PENDING | — | — |
+| 04-02 dart default variant | REVIEWED | 80abb9cb6 | 19 roles, info #FFAA33, textMuted #8A93A3; test/theme 38/38; 1 scope extension accepted (settings_panel dropdown fallback); follow-up issue #278 |
 | 05-00T tui gate | PENDING | — | — |
 | 05-01 tui shell layout | PENDING | — | — |
 | 05-02 tui overwatch view | PENDING | — | — |
@@ -580,6 +580,14 @@ Updated by the orchestrator between waves. Resume from this block, not from memo
   never commit; max 3 fix iterations; status resets to IN_PROGRESS on re-dispatch.
 - Gate state: 00T is TESTS_VALIDATED at `aca803e97`. All three branches may now
   run implementation leaves.
+- Review deltas recorded:
+  - 04-02 extended scope to `settings_panel.dart:465` + `theme_dropdown_test.dart`
+    (a fourth 'cyberpunk' fallback feeding the dropdown). Accepted: without it a
+    cold start renders meept while the dropdown claims cyberpunk.
+  - 04-02 depends on 04-01's `theme/tokens.json5` for the parity pin to be green.
+    Both live in this branch; commit 04-01 as soon as its report lands.
+  - Issue #278 filed: `colors.dart:22` seeds `_active` from cyberpunk before
+    `initStoredTheme`.
 - Known-good baseline after the gate: `test/e2e` = 9 failing (the gate), rest green;
   `test/theme` = 4 failing (house variant), variants_gate / tokens_data_parity /
   app_palette green.
