@@ -382,6 +382,21 @@ func (s *Stack) writeConfigs(sc *startConfig) {
 	// wrong number. Suites that need the gate off set it themselves.
 	applyLocked(parsed, "agent.review.enabled", false)
 	applyLocked(parsed, "plans.approval.require_approval", false)
+	// HI-1 strict completion (plan 20261218-review-hardening leaf 02,
+	// agent.completion_strict, default true per owner ruling 2026-12-18)
+	// is the fourth post-wave posture default scripted suites never
+	// accounted for. With review locked off above, every step stamps
+	// Unreviewed and carries no evidence rows, so strict completion
+	// parks each task at the approval gate; the Ralph loop then reads
+	// "evidence insufficient", retries three times and fails the task
+	// ("could not verify the work after 3 attempts"), which surfaced as
+	// empty/stalled chat turns in agent-groups, context-engineering,
+	// delegate-seam, execution-observability, github-pr-ci,
+	// memory-knowledge-assets, naive-user-chat and sovereign-parity.
+	// Suites that GRADE strict semantics set the key explicitly through
+	// WithConfigOverlay (harden-completion checks the shipped default
+	// in-process, so this pin never touches it).
+	applyLocked(parsed, "agent.completion_strict", false)
 	if sc.configOverlay != nil {
 		if err := sc.configOverlay(parsed); err != nil {
 			t.Fatalf("harness: config overlay: %v", err)
