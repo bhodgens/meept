@@ -370,7 +370,7 @@ commit, fix the staged set; never `--no-verify` for `.dart` files.
 |---|---|---|---|
 | 00T gate | TESTS_VALIDATED | aca803e97 | 8 files + additive no-hex edit; RED verified per file; 2 contract defects found and repaired in eeae5f86c |
 | 01-01 shell scaffold | REVIEWED | 49c302011 | 5 new files; gui_shell 5/5, accent_law 2/2; rail gate blocked on 01-02 |
-| 01-02 navigation model | IN_PROGRESS | — | dispatched with the 5 mount obligations; this is the unblocker |
+| 01-02 navigation model | REVIEWED | b8db31e63 | all 7 routes mount GuiShell; shell 5/5, rail 8/8 (after gate repair 0790ee6d0), flows 7/7, overwatch order 3/3 |
 | 01-03 dialog extraction | REVIEWED | e8e7a2235 | home_screen 768->492; palette/help/connection extracted; gui_flows 7/7 + 24/24 on real HomeScreen |
 | 01-04 legacy removal | PENDING | — | — |
 | 02-01 chat header | REVIEWED | 2faf3e741 | 48px surface header, no accent band; 5/5 harness; branch chip unwired (issue 281) |
@@ -378,11 +378,11 @@ commit, fix the staged set; never `--no-verify` for `.dart` files.
 | 02-03 reading measure | REVIEWED | 66a4416be | 0.84 at all widths, cap removed; orchestrator repointed blueInfo to secondary |
 | 03-01 session column | REVIEWED | 0ef13a1e9 | 774 lines, project grouping, filters; 1/4 gate pending mount; per-row GET filed as 283 |
 | 03-02 attention cards | PENDING | — | — |
-| 03-03 context drawer | PENDING | — | — |
+| 03-03 context drawer | IN_PROGRESS | — | dispatched; mounts into the existing GuiShell drawer slot |
 | 04-01 go default variant | REVIEWED | ce94080f1 | 10 variants, 19 roles, meept default in code + config/client.json5; go build clean, theme + internal/tui green; 2 declared paths were wrong and are corrected; issues 279, 280 filed |
 | 04-02 dart default variant | REVIEWED | 80abb9cb6 | 19 roles, info #FFAA33, textMuted #8A93A3; test/theme 38/38; 1 scope extension accepted (settings_panel dropdown fallback); follow-up issue #278 |
-| 05-00T tui gate | IN_PROGRESS | — | dispatched behind a tui_shell_pending build tag so the package stays buildable |
-| 05-01 tui shell layout | PENDING | — | — |
+| 05-00T tui gate | REVIEWED | — | 4 tagged Go files; 22 RED symbols verified with -gcflags=-e; untagged suite stays green |
+| 05-01 tui shell layout | IN_PROGRESS | — | dispatched; also lifts the tags it makes pass |
 | 05-02 tui overwatch view | PENDING | — | — |
 | 05-03 tui change cards | PENDING | — | — |
 
@@ -594,7 +594,19 @@ Updated by the orchestrator between waves. Resume from this block, not from memo
     cold start renders meept while the dropdown claims cyberpunk.
   - 04-02 depends on 04-01's `theme/tokens.json5` for the parity pin to be green.
     Both live in this branch; commit 04-01 as soon as its report lands.
-  - Issues filed from the theme branch reviews:
+  - Gate defects found by implementation leaves (all verified by running them, all
+  repaired by the orchestrator, none were implementation bugs):
+  - gui_rail_test TestRailToolsThenSettings required SettingsPanel in the tree,
+    forcing the settings page's real config fetches into a rail test (30s dio
+    timeouts + pending timers). Routing claim moved to gui_shell_test.
+  - gui_rail_test TestCompactRailKeepsAccessibleNames disposed its SemanticsHandle
+    in addTearDown; Flutter 3.44 checks handles before teardown runs.
+  - gui_conversation_test and gui_session_column_test pump real HTTP without
+    tester.runAsync and without a seeded active session. Repair dispatched.
+- 01-02 failure attribution: the child's work was complete and correct; its
+  final report failed output_schema validation after one retry. Verified by
+  re-running the suites myself rather than trusting or discarding the report.
+- Issues filed from the theme branch reviews:
   - #278 extended by comment: `command_handler_theme.go:34` is a second literal
     'cyberpunk' fallback (same class as `colors.dart:22`).
   - #279: the TUI theme picker renders 9 rows, so a 10th variant is unreachable
