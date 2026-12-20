@@ -15,6 +15,8 @@ import '../../theme/typography.dart';
 import 'section_content.dart';
 import 'tools_dropdown.dart' show HamburgerMenu, openToolFromMenu;
 import 'widgets/connection_status.dart' show showConnectionStatus;
+import 'widgets/context_drawer.dart'
+    show ContextDrawer, ContextTab, kContextDrawerWidth;
 import 'widgets/gui_footer.dart';
 import 'widgets/gui_rail.dart'
     show GuiRail, kRailContainerKey, kRailWidthExpanded;
@@ -30,12 +32,23 @@ import 'widgets/session_description_dialog.dart'
 /// need a second import to route a section — so it is re-exported here too.
 export '../../core/gui_section.dart';
 
+/// GUI-C2: the drawer's frozen width lives beside the drawer itself
+/// (`widgets/context_drawer.dart`), so the drawer and its collapsed slot can
+/// never disagree about it.
+export 'widgets/context_drawer.dart'
+    show ContextDrawer, ContextTab, kContextDrawerKey, kContextDrawerWidth;
+
 /// GUI-C2: context column width (min 240 / max 380 in the resize contract that
 /// lands with the column itself).
 const double kContextColumnWidth = 288;
 
-/// GUI-C2: context drawer width; 0 when closed.
-const double kContextDrawerWidth = 340;
+/// Stable handle for the drawer slot: 340 wide while open, exactly 0 while
+/// collapsed (GUI-C2 — a collapsed drawer must not leave a gap).
+const Key kContextDrawerSlotKey = ValueKey('context-drawer-slot');
+
+/// Stable handle for the drawer's focus anchor, which is what `esc` checks
+/// before closing.
+const Key kContextDrawerFocusKey = ValueKey('context-drawer-focus');
 
 /// R10: below this window height the rail collapses to its compact density.
 const double kGuiCompactHeight = 720;
@@ -86,6 +99,14 @@ class _GuiShellState extends ConsumerState<GuiShell> {
   bool _drawerOpen = true;
   bool _columnOpen = true;
 
+  /// Selected drawer tab. It lives here (not in [ContextDrawer]) so a
+  /// collapse can unmount the drawer body without losing the tab.
+  ContextTab _drawerTab = ContextTab.plan;
+
+  /// Focus anchor for the drawer. `esc` closes only while this subtree holds
+  /// focus (a composer-focused or dialog-focused Escape is not ours).
+  final FocusNode _drawerFocusNode = FocusNode(debugLabel: 'context-drawer');
+
   /// One controller for the whole shell: the leader key, the palette and the
   /// direct chords all land here, and every section callback is retargeted to
   /// [GuiSection] rather than the retired `HomeTab`.
@@ -115,6 +136,8 @@ class _GuiShellState extends ConsumerState<GuiShell> {
     _leaderController.onToggleSteer = _toggleSteerMode;
     _leaderController.onToggleTts = _toggleTts;
     _leaderController.onStopCurrentTurn = _stopCurrentTurn;
+    _leaderController.onToggleDrawer = _toggleDrawer;
+    _leaderController.onEscape = _closeDrawerOnEscape;
 
     // Nothing is fetched at mount: the daemon is not necessarily reachable
     // yet, and the connection listener in build() is the single refresh
@@ -124,6 +147,7 @@ class _GuiShellState extends ConsumerState<GuiShell> {
   @override
   void dispose() {
     _leaderController.dispose();
+    _drawerFocusNode.dispose();
     super.dispose();
   }
 
@@ -193,16 +217,28 @@ class _GuiShellState extends ConsumerState<GuiShell> {
                 ),
               ),
             ),
-            if (_drawerOpen)
-              SizedBox(
-                width: kContextDrawerWidth,
-                child:
-                    widget.drawer ??
-                    _ChromePane(
-                      edge: BorderSide(color: palette.border),
-                      child: const SizedBox.expand(),
-                    ),
-              ),
+            // GUI-C2: collapsed means exactly 0 width, not hidden-but-
+            // allocated. The slot stays in the Row so a test (and a reader of
+            // the tree) can see the width go to zero, and the body is
+            // unmounted (the tab choice lives in the shell, so nothing is
+            // lost by it).
+            SizedBox(
+              key: kContextDrawerSlotKey,
+              width: _drawerOpen ? kContextDrawerWidth : 0,
+              child: _drawerOpen
+                  ? Focus(
+                      key: kContextDrawerFocusKey,
+                      focusNode: _drawerFocusNode,
+                      child:
+                          widget.drawer ??
+                          ContextDrawer(
+                            tab: _drawerTab,
+                            onTab: _selectDrawerTab,
+                            onClose: _closeDrawer,
+                          ),
+                    )
+                  : null,
+            ),
           ],
         ),
       ),
@@ -397,9 +433,14 @@ class _GuiShellState extends ConsumerState<GuiShell> {
     ref.read(createSessionRequestProvider.notifier).state = true;
   }
 
-  void _toggleDrawer() {
+  void _toggleDrawer() => _setDrawerOpen(!_drawerOpen);
+
+  /// Single place that moves the drawer, so the narrow-window yield rule
+  /// (opening one side panel closes the other) can never be skipped by a
+  /// caller.
+  void _setDrawerOpen(bool open) {
     setState(() {
-      _drawerOpen = !_drawerOpen;
+      _drawerOpen = open;
       // Under this width the two side panels compete for the same space;
       // opening one yields the other instead of squeezing the centre pane
       // below the conversation-column contract. Wide windows keep both, which
@@ -408,6 +449,27 @@ class _GuiShellState extends ConsumerState<GuiShell> {
         _columnOpen = !_drawerOpen;
       }
     });
+  }
+
+  void _selectDrawerTab(ContextTab tab) {
+    if (tab == _drawerTab) return;
+    setState(() => _drawerTab = tab);
+  }
+
+  void _closeDrawer() => _setDrawerOpen(false);
+
+  /// `esc`: close only when the drawer holds focus and no dialog sits above
+  /// the shell. Returning false leaves the press to the Focus system, so
+  /// dialog/dismissal EscapeIntent keeps working.
+  bool _closeDrawerOnEscape() {
+    if (!_drawerOpen) return false;
+    if (!_drawerFocusNode.hasFocus) return false;
+    // A dialog is its own route; while one is on top the shell's route is no
+    // longer current, so this also covers dialogs that took focus with them.
+    final route = ModalRoute.of(context);
+    if (route != null && !route.isCurrent) return false;
+    _closeDrawer();
+    return true;
   }
 
   /// Rail tools entry: opening a tool is a chat-pane action, so the rail asks
@@ -480,27 +542,5 @@ class _GuiShellState extends ConsumerState<GuiShell> {
     ref.read(taskProvider.notifier).loadTasks();
     ref.read(agentProvider.notifier).loadAgents();
     ref.read(currentProjectProvider.notifier).refresh();
-  }
-}
-
-/// Empty chrome pane used while a panel component is not wired yet.
-///
-/// It carries the border and the surface fill the real panel will have, so the
-/// grid is already correct and there is no stand-in copy on screen.
-class _ChromePane extends StatelessWidget {
-  const _ChromePane({required this.edge, required this.child});
-
-  final BorderSide edge;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: CyberpunkColors.active.surface,
-        border: Border(right: edge),
-      ),
-      child: child,
-    );
   }
 }
