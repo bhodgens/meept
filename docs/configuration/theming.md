@@ -7,7 +7,8 @@ the repo root is the single source of truth.
 
 | Variant    | Look |
 |------------|------|
-| cyberpunk  | default — orange-on-black, matches the historical GUI palette exactly |
+| meept      | **default** — the house palette: the original GUI orange and green, no blue role (`info` is amber `#FFAA33`), muted text lifted to `#8A93A3` for 4.5:1 |
+| cyberpunk  | orange-on-black, matches the historical GUI palette exactly |
 | midnight   | tokyo-night style blues/greens on deep indigo |
 | solarized  | classic solarized dark tones |
 | nord       | arctic blues/purples on slate |
@@ -16,6 +17,12 @@ the repo root is the single source of truth.
 | acid       | lime/cyan on near-black green |
 | ember      | hot orange/amber on near-black brown |
 | sociopath  | LIGHT variant — blood red on off-white |
+
+`meept` copies `cyberpunk` role for role and changes exactly two: `info`
+(`#3399FF` blue → `#FFAA33`, cyberpunk's own `primaryGlow`) and `textMuted`
+(`#6B7280` → `#8A93A3`). It is the shipped default for the TUI, the Flutter
+GUI, and `config/client.json5`; `cyberpunk` stays available untouched, so
+anyone on it sees no change.
 
 ## Roles
 

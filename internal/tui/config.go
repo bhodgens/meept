@@ -60,7 +60,7 @@ type RenderingConfig struct {
 	Markdown           bool          `json:"markdown"`            // Enable markdown rendering (default: true)
 	SyntaxHighlighting bool          `json:"syntax_highlighting"` // Enable syntax highlighting (default: true)
 	Theme              string        `json:"theme"`               // Syntax theme (default: "monokai")
-	UITheme            string        `json:"ui_theme"`            // UI color palette variant: any name in theme.Registry() — built-ins from theme/tokens.json5 plus user variants from ~/.meept/theme.json5 (default: "cyberpunk")
+	UITheme            string        `json:"ui_theme"`            // UI color palette variant: any name in theme.Registry() — built-ins from theme/tokens.json5 plus user variants from ~/.meept/theme.json5 (default: "meept")
 	WordWrap           bool          `json:"word_wrap"`           // Enable word wrap (default: true)
 	ShowHeader         bool          `json:"show_header"`         // Show header bar with session info (default: true)
 	SidebarAnimation   bool          `json:"sidebar_animation"`   // Enable animated dispatch visualization in sidebar (default: true)
@@ -232,7 +232,7 @@ func DefaultClientConfig() *ClientConfig {
 			Markdown:           true,
 			SyntaxHighlighting: true,
 			Theme:              "monokai",
-			UITheme:            "cyberpunk",
+			UITheme:            "meept",
 			WordWrap:           true,
 			ShowHeader:         true,
 			SidebarAnimation:   true,
@@ -347,8 +347,8 @@ func checkClientConfigDefaults(path string, cfg *ClientConfig) {
 		cfg.Rendering.Theme = "monokai"
 	}
 	if cfg.Rendering.UITheme == "" {
-		slog.Warn("client config: using default for missing field", "field", "rendering.ui_theme", "default", "cyberpunk", "path", path)
-		cfg.Rendering.UITheme = "cyberpunk"
+		slog.Warn("client config: using default for missing field", "field", "rendering.ui_theme", "default", "meept", "path", path)
+		cfg.Rendering.UITheme = "meept"
 	}
 	if cfg.STT.Engine == "" {
 		slog.Warn("client config: using default for missing field", "field", "stt.engine", "default", "whisper", "path", path)

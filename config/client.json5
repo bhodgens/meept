@@ -78,6 +78,9 @@
     "syntax_highlighting": true,
     // Syntax highlighting theme (e.g., "monokai", "dracula")
     "theme": "monokai",
+    // UI palette variant (theme/tokens.json5 registry names). The shipped
+    // default is the house palette "meept"; "cyberpunk" remains available.
+    "ui_theme": "meept",
     // Enable word wrap for long lines
     "word_wrap": true,
     // Show header bar with session info
