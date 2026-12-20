@@ -30,9 +30,15 @@ const Map<GuiSection, IconData> _sectionIcons = {
 ///
 /// The e2e gate derives every rail handle through `railKey(name)`, which
 /// prefixes `rail-`, and asks for the container as `railKey('rail')` — i.e.
-/// `rail-rail`. The container answers to exactly that so the frozen gate can
-/// measure it; entries answer to `rail-<section name>`, `rail-tools` and
-/// `rail-settings`.
+/// `rail-rail`. Entries answer to `rail-<section name>`, `rail-tools` and
+/// `rail-settings`; the container handle has to be the *mount point*, not a
+/// descendant of [GuiRail], so the entry sweep (`startsWith('rail-')`
+/// beneath [GuiRail]) counts exactly the nine entries. The shell therefore
+/// passes this key when it mounts the rail:
+///
+/// ```dart
+/// GuiRail(key: kRailContainerKey, section: ..., ...)
+/// ```
 const ValueKey<String> kRailContainerKey = ValueKey('rail-rail');
 
 /// The left navigation rail: 7 sections from [GuiSection.values], then tools,
@@ -77,7 +83,6 @@ class GuiRail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      key: kRailContainerKey,
       width: compact ? kRailWidthCompact : kRailWidthExpanded,
       child: DecoratedBox(
         decoration: BoxDecoration(

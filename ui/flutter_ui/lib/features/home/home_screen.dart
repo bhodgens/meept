@@ -21,7 +21,8 @@ import '../../providers/session_detail.dart';
 import '../../providers/status_message_provider.dart';
 import '../../providers/tab_activation_provider.dart';
 import '../../providers/tool_exit_guard.dart';
-import 'tab_content.dart';
+import '../../core/gui_section.dart';
+import 'section_content.dart';
 import 'tools_dropdown.dart'
     show HamburgerMenu, ToolMenuOutcome, openToolFromMenu;
 import 'widgets/connection_status.dart';
@@ -487,6 +488,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   Widget _buildTabContent() {
     final activeSession = ref.watch(activeSessionProvider);
-    return TabContent(selectedTab: _selectedTab, activeSession: activeSession);
+    return SectionContent(
+      section: GuiSection.values[_selectedTab.index],
+      activeSession: activeSession,
+    );
   }
 }
