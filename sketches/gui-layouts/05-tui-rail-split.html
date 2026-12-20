@@ -300,7 +300,7 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
               <span class="send" id="sendhint">enter ⏎</span>
             </div>
             <div class="chints">
-              <span>enter send</span><span>1-7 section</span>
+              <span>enter send</span><span>c s p t e w q section</span>
               <span>ctrl+\ panel</span><span>ctrl+d changes</span><span>esc stop</span>
             </div>
           </div>
@@ -323,7 +323,7 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
         <span class="led" aria-hidden="true">●</span>
         <span class="st" id="statest"><b>idle</b> · turn 42</span>
         <span class="grow"></span>
-        <span class="hint" id="stathint">1-7 sections · ctrl+\ panel · ctrl+x palette</span>
+        <span class="hint" id="stathint">c/s/p/t/e/w/q sections · ctrl+\ panel · ctrl+x palette</span>
         <span class="grow"></span>
         <span class="chips">
           <span class="c" id="sc-verb">verbosity: normal</span>
@@ -364,14 +364,18 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) =>
   ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 
 /* ------------------------------------------------------------------ data */
+// Keys are the real configurable defaults from internal/tui/config.go:
+// command_palette.view_chat "c", view_sessions "s", view_plans "p",
+// view_tasks "t", view_agents "e", view_queue "q". overwatch has no binding
+// yet; "w" is the proposed free letter (v, o, y, a, b are taken).
 const SECTIONS = [
-  {id:"chat",     key:"1", glyph:"◆", label:"chat"},
-  {id:"sessions", key:"2", glyph:"▤", label:"sessions"},
-  {id:"plans",    key:"3", glyph:"▦", label:"plans"},
-  {id:"tasks",    key:"4", glyph:"✓", label:"tasks"},
-  {id:"agents",   key:"5", glyph:"◎", label:"agents"},
-  {id:"overwatch",key:"6", glyph:"◈", label:"overwatch"},
-  {id:"queue",    key:"7", glyph:"≡", label:"queue"}
+  {id:"chat",     key:"c", glyph:"◆", label:"chat"},
+  {id:"sessions", key:"s", glyph:"▤", label:"sessions"},
+  {id:"plans",    key:"p", glyph:"▦", label:"plans"},
+  {id:"tasks",    key:"t", glyph:"✓", label:"tasks"},
+  {id:"agents",   key:"e", glyph:"◎", label:"agents"},
+  {id:"overwatch",key:"w", glyph:"◈", label:"overwatch"},
+  {id:"queue",    key:"q", glyph:"≡", label:"queue"}
 ];
 
 const SESSIONS = [
@@ -624,10 +628,10 @@ function togglePanel(force){
 
 /* ------------------------------------------------------------------ palette */
 const CMD = [
-  {l:"chat", g:"view", k:"1"},{l:"sessions", g:"view", k:"2"},
-  {l:"plans", g:"view", k:"3"},{l:"tasks", g:"view", k:"4"},
-  {l:"agents", g:"view", k:"5"},{l:"overwatch", g:"view", k:"6"},
-  {l:"queue", g:"view", k:"7"},
+  {l:"chat", g:"view", k:"c"},{l:"sessions", g:"view", k:"s"},
+  {l:"plans", g:"view", k:"p"},{l:"tasks", g:"view", k:"t"},
+  {l:"agents", g:"view", k:"e"},{l:"overwatch", g:"view", k:"w"},
+  {l:"queue", g:"view", k:"q"},
   {l:"changes", g:"action", k:"ctrl+d"},{l:"toggle context panel", g:"action", k:"ctrl+\\"},
   {l:"/theme", g:"command", k:""},{l:"/help", g:"command", k:""},
   {l:"compact layout", g:"action", k:""},{l:"wide layout", g:"action", k:""}
@@ -709,7 +713,7 @@ $("palwrap").addEventListener("click", (e) => {
   if (e.target.id === "palwrap") closePal();
 });
 $("helpbtn").addEventListener("click", () => {
-  $("statest").innerHTML = "<b>keys</b> · 1-7 sections · ctrl+\\ panel · " +
+  $("statest").innerHTML = "<b>keys</b> · c s p t e w q sections · ctrl+\\ panel · " +
     "ctrl+d changes · ctrl+x palette · esc stop";
 });
 document.addEventListener("keydown", (e) => {
@@ -736,10 +740,9 @@ document.addEventListener("keydown", (e) => {
       x.setAttribute("aria-selected", String(x.dataset.p === "changes")));
     renderPanel(); return;
   }
-  if (!cmd && /^[1-7]$/.test(e.key) &&
-      document.activeElement.id !== "input"){
-    const s = SECTIONS[Number(e.key) - 1];
-    if (s) setSection(s.id);
+  if (!cmd && document.activeElement.id !== "input"){
+    const s = SECTIONS.find((x) => x.key === e.key);
+    if (s){ e.preventDefault(); setSection(s.id); }
   }
 });
 
