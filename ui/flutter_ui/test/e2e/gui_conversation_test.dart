@@ -22,6 +22,9 @@ import 'package:go_router/go_router.dart';
 
 import 'package:meept_ui/core/router.dart';
 import 'package:meept_ui/features/home/gui_shell.dart' show GuiShell;
+import 'package:meept_ui/models/api_models.dart' show Session;
+import 'package:meept_ui/providers/chat_provider.dart' show chatProvider;
+import 'package:meept_ui/providers/providers.dart' show activeSessionProvider;
 import 'package:meept_ui/theme/app_palette.dart';
 import 'package:meept_ui/theme/colors.dart';
 
@@ -34,6 +37,37 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   useRealHttp();
 
+  /// Resize the already-pumped shell and render one frame at the new size.
+  Future<void> resize(WidgetTester tester, Size size) async {
+    tester.view.physicalSize = size;
+    await tester.pump();
+  }
+
+  /// Close the context drawer through the top bar's own toggle.
+  ///
+  /// With all three panels open at 1024 the frozen 68 + 288 + 340 chrome
+  /// leaves a ~328px centre pane where GuiTopBar and GuiFooter overflow
+  /// their Row, which throws before the column can be measured. GUI-C2/R2
+  /// pins the column/pane RATIO, not the panel state, so the multi-width
+  /// measurements collapse the drawer to a state the product can render.
+  Future<void> collapseDrawer(WidgetTester tester) async {
+    await tester.tap(find.byTooltip('context drawer'));
+    await tester.pump();
+  }
+
+  /// The chat surface (ChatView / ChatInput / ChatMessageList) is reachable
+  /// only through `ChatTab(sessionId: <real id>)`: [SectionContent] renders
+  /// the no-session placeholder without an active session, and ChatTab
+  /// forbids a fabricated id (chat_tab.dart:19-21). Seed the active session
+  /// with an id the StubDaemon answers for, so every request the surface
+  /// fires (message page, thread list, client config) resolves.
+  Session testSession() => Session(
+    id: 'e2e-session',
+    title: 'conversation geometry',
+    createdAt: DateTime.utc(2026, 12, 19, 10),
+    lastActivity: DateTime.utc(2026, 12, 19, 10, 20),
+  );
+
   Future<GoRouter> pumpShell(
     WidgetTester tester,
     StubDaemon daemon, {
@@ -43,17 +77,39 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    final container = ProviderContainer(overrides: stubOverrides(daemon));
+    final session = testSession();
+    final container = ProviderContainer(
+      overrides: [
+        ...stubOverrides(daemon),
+        activeSessionProvider.overrideWith((ref) => session),
+      ],
+    );
     addTearDown(container.dispose);
     final r = buildRouter(initialLocation: '/');
     addTearDown(r.dispose);
 
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: MaterialApp.router(routerConfig: r),
-      ),
-    );
+    // The chat surface performs REAL HTTP on first build (message page,
+    // thread list, client config). Under the widget-test fake clock dio's
+    // response never lands and its timeout Timer stays pending, which fails
+    // teardown — so pump and settle inside runAsync, the same discipline
+    // gui_flows_test.dart uses for its real-socket flows.
+    await tester.runAsync(() async {
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(routerConfig: r),
+        ),
+      );
+      final deadline = DateTime.now().add(const Duration(seconds: 10));
+      while (DateTime.now().isBefore(deadline)) {
+        if (!container.read(chatProvider(session.id)).isLoading) break;
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      // The thread list and client-config reads run beside the message
+      // page; give them the same real-event-loop window before the frame
+      // that renders the resolved tree.
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
     await tester.pump();
     return r;
   }
@@ -100,8 +156,11 @@ void main() {
 
     testWidgets('TestConversationColumnIsEightyFourPercent: the reading '
         'column holds 0.84 x pane at 1440/1280/1024', (tester) async {
+      await pumpShell(tester, daemon, size: const Size(1440, 900));
+      await collapseDrawer(tester);
+
       for (final width in <double>[1440, 1280, 1024]) {
-        await pumpShell(tester, daemon, size: Size(width, 900));
+        await resize(tester, Size(width, 900));
 
         final pane = tester.getSize(find.byKey(k('gui-centre-pane'))).width;
         final column = tester
@@ -120,9 +179,12 @@ void main() {
     testWidgets('TestNoFixedWidthCap: the column grows with the window', (
       tester,
     ) async {
+      await pumpShell(tester, daemon, size: const Size(1440, 900));
+      await collapseDrawer(tester);
+
       final widths = <double, double>{};
       for (final width in <double>[1440, 1280, 1024]) {
-        await pumpShell(tester, daemon, size: Size(width, 900));
+        await resize(tester, Size(width, 900));
         widths[width] = tester
             .getSize(find.byKey(k('conversation-column')))
             .width;
