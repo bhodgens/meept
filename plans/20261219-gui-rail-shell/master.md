@@ -145,9 +145,12 @@ The TUI half has three contracts of its own, stated in full in
 - TUI-C1 geometry in cells: rail 4, session column 25 (or min(30%,35) floor 25),
   context panel 34, status 1 line. Panel hidden under 120 cols; rail and column
   hidden under 90. The session column moves from the RIGHT edge to the LEFT.
-- TUI-C2 view parity: `1 chat, 2 sessions, 3 plans, 4 tasks, 5 agents,
-  6 overwatch, 7 queue`. Memory, search, activity and kanban become
-  palette-only. This re-numbers the TUI deliberately.
+- TUI-C2 view parity: the rail shows the keys the TUI actually binds, read from
+  `clientConfig.Keybindings.CommandPalette` (`internal/tui/config.go:194-210`):
+  `c` chat, `s` sessions, `p` plans, `t` tasks, `e` agents, `w` overwatch (new),
+  `q` queue. Memory, search, activity and kanban keep their palette letters and
+  get no rail slot. Correction: the TUI has NO digit view keys, so nothing is
+  renumbered; the rail must DERIVE its key label from config, never hard-code one.
 - TUI-C3 change cards: the GUI-C4 anatomy rendered in cells.
 
 The shared values (section order, card field order) are authoritative in the GUI

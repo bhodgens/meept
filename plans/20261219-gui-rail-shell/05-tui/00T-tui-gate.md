@@ -45,11 +45,14 @@ File: `internal/tui/layout_shell_test.go`
 
 File: `internal/tui/view_keys_test.go`
 
-- `TestTUIViewKeys`: digits `1`..`7` select exactly
-  `[chat, sessions, plans, tasks, agents, overwatch, queue]` in that order.
-- `TestTUIUnnumberedViews`: memory, search, activity and kanban are reachable
-  from the palette and are NOT bound to a digit.
-- `TestTUIHelpListsAllKeys`: the help modal lists all seven digit keys.
+- `TestTUIViewKeys`: the keys read from `clientConfig.Keybindings.CommandPalette`
+  select exactly `[chat, sessions, plans, tasks, agents, overwatch, queue]`.
+  With DEFAULT config that is `c s p t e w q`. A test with a CUSTOM keybinding
+  set must still pass, which is what proves the rail derives labels from config.
+- `TestTUIUnboundViews`: memory, search, activity and kanban are reachable from
+  the palette and have no rail slot.
+- `TestTUIHelpListsAllKeys`: the help modal lists all seven section keys, read
+  from config rather than hard-coded.
 
 ### 3. Overwatch view
 

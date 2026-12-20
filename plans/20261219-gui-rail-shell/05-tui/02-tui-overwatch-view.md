@@ -35,15 +35,19 @@ Add `ViewOverwatch` to `ViewType` after `ViewAgents`
 
 ### 2. Key map (TUI-C2)
 
-Digits select exactly:
+Do NOT invent keys. Reuse the configured set and add one:
 
 ```
-1 chat  2 sessions  3 plans  4 tasks  5 agents  6 overwatch  7 queue
+c chat  s sessions  p plans  t tasks  e agents  w overwatch (new)  q queue
 ```
 
-Remove digits from memory, search, activity and kanban. Keep their palette
-entries. If they already have letters (`m`, `/`, `a`, `b`), keep those letters and
-document them in the help modal.
+- Read the six existing bindings from `clientConfig.Keybindings.CommandPalette`
+  (`internal/tui/config.go:194-210`).
+- Add `ViewOverwatch` with default `w` and document that `v`, `o`, `y`, `a`, `b`,
+  `m`, `n`, `r` are already bound.
+- The rail renders `LayoutKey + glyph`, so a custom binding changes the rail
+  automatically.
+- memory, search, activity and kanban keep their letters and get no rail slot.
 
 ### 3. Overwatch view
 
@@ -58,14 +62,14 @@ New `internal/tui/overwatch_view.go`:
 
 ### 4. Tests to update deliberately
 
-Every test that pins view order or a digit key must change in this commit and the
+Every test that pins view order or a key binding must be checked in this commit and the
 report must list them: `internal/tui/app_test.go`, any `tab order` pins, and the
 help-modal expectations. Do not delete assertions; update the expected order.
 
 ### 5. Help modal
 
-The `?` dialog lists the seven digit keys plus the palette-only views and their
-letters.
+The `?` dialog lists the seven section keys (read from config) plus the
+palette-only views and their letters.
 
 ## Interface Contract
 
@@ -83,7 +87,7 @@ Section order is shared with the GUI and must not diverge.
 
 ## Review Checklist
 
-- [ ] No digit collides with a palette-only view.
+- [ ] No new key collides with an existing binding (checked against config defaults).
 - [ ] Order matches GUI `GuiSection` exactly.
 - [ ] Overwatch reuses existing RPCs, adds none.
 - [ ] Updated tests are listed in the report, none deleted.
