@@ -29,7 +29,9 @@ Only the master contracts apply (GUI-C1, C2, C3). Additional local contracts:
   | drawer (340). Drawer collapses to 0 and the centre pane grows.
 - `GuiShell` reads `activeSessionProvider` once and passes it down; children do
   not re-read it.
-- `GuiRail` exposes `onSection(GuiSection)` and `onSettings()`.
+- `GuiRail` exposes `onSection(GuiSection)` and `onSettings()`. Each entry shows its
+  configured key letter (`c s l t e o q`, answer 2a), matching the TUI. digits
+  remain available as `ctrl+1..7` but are never the label.
 - `GuiTopBar` exposes `onSearch()`, `onToggleDrawer(bool)`, and renders the
   breadcrumb from `(section, activeSession)`.
 - `GuiFooter` renders three zones: state, hint, chips. It never truncates the

@@ -47,18 +47,32 @@ the two clients match. `app.go` currently joins `mainView` then `sidebarView`
 ### TUI-C2: View parity and keys
 
 ```
-c chat   s sessions   p plans   t tasks   e agents   w overwatch   q queue
+c chat   s sessions   l plans   t tasks   e agents   o overwatch   q queue
 ```
 
-Keys are NOT new. They are the existing configurable defaults in
-`internal/tui/config.go:194-210`: `view_chat c`, `view_sessions s`,
-`view_plans p`, `view_tasks t`, `view_agents e`, `view_queue q`. The rail must
-render whatever the config says, so a user with custom bindings sees their own
-keys.
+Owner remap (answer 1): `projects` moves to `p`, `overwatch` takes `o`. `p` was
+`view_plans`, so plans moves to `l` (free; reads as "plan").
+
+| action | old | new | note |
+|---|---|---|---|
+| view_chat | c | c | unchanged |
+| view_sessions | s | s | unchanged |
+| view_plans | p | **l** | vacated by projects |
+| view_tasks | t | t | unchanged |
+| view_agents | e | e | unchanged |
+| view_overwatch | none | **o** | new |
+| view_queue | q | q | unchanged |
+| projects | o | **p** | owner remap |
+| view_memory / activity / kanban | m / a / b | same | palette only |
+| sidebar / new / rename / memory_review | y / n / r / v | same | unchanged |
+
+Collision rule the leaf must assert: the seven rail actions hold seven distinct
+letters, none of which equals `m`, `a`, `b`, `y`, `n`, `r` or `v`. The sessions
+view's `o` origin filter keeps working because `o` resolves on the palette path
+before the sessions view sees it (`internal/tui/config.go:211-218`).
 
 `ViewOverwatch` is added to the `ViewType` enum after `ViewAgents`
-(`internal/tui/app.go:46-60`). Its proposed default key is `w`; `v`, `o`, `y`,
-`a`, `b`, `m`, `n`, `r` are already bound.
+(`internal/tui/app.go:46-60`).
 
 Memory, search, activity and kanban keep their palette letters (`m`, `/`, `a`,
 `b`) and get no rail slot. Nothing is renumbered; the correction that killed the

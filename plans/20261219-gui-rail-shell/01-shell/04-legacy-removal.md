@@ -84,7 +84,27 @@ After the deletions are committed, file a GitHub issue titled
 - the acceptance criterion for closing it: the shell has run on a real desktop
   for a release without a rollback request.
 
-Report the issue URL in the leaf report. Do not close the issue.
+### 7. File the backend `changes` issue with a rationale (Q6)
+
+File a second issue, `feat(attention): a changes source in attention.list`, whose
+body carries reasoning, not just a task list:
+
+- why: there are two decision surfaces today, changes resolving through
+  `/api/v1/pending-changes/{id}/accept` and approvals through `task.approve`, so a
+  user learns two mental models for one act.
+- what blocks it: `attention.list` is goal/project scoped
+  (`internal/rpc/attention.go:198-230`); changes are session scoped; no aggregate
+  read exists; the OW-C2 resolve verb set would gain `changes.accept` and reopen
+  the "no-backend options stay disabled" rule.
+- why not in this tree: it changes a contract frozen 2026-12-19 and adds Go plus a
+  pinned Dart resolve path to a tree already at 23 documents.
+- what makes it cheap later: `ChangeCardModel` is frozen to the OW-C2 field names,
+  so migration repoints one provider and changes no widget.
+- portal impact: none. One daemon per tenant, `/api/v1/*` already proxied.
+- acceptance: a `changes` kind in `attention.list`, resolve through
+  `resolve.rpc`, and the pending-changes modal gone from both clients.
+
+Report BOTH issue URLs in the leaf report. Close neither issue.
 
 ## Interface Contract
 

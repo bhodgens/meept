@@ -146,11 +146,20 @@ The TUI half has three contracts of its own, stated in full in
   context panel 34, status 1 line. Panel hidden under 120 cols; rail and column
   hidden under 90. The session column moves from the RIGHT edge to the LEFT.
 - TUI-C2 view parity: the rail shows the keys the TUI actually binds, read from
-  `clientConfig.Keybindings.CommandPalette` (`internal/tui/config.go:194-210`):
-  `c` chat, `s` sessions, `p` plans, `t` tasks, `e` agents, `w` overwatch (new),
-  `q` queue. Memory, search, activity and kanban keep their palette letters and
-  get no rail slot. Correction: the TUI has NO digit view keys, so nothing is
-  renumbered; the rail must DERIVE its key label from config, never hard-code one.
+  `clientConfig.Keybindings.CommandPalette` (`internal/tui/config.go:194-210`).
+  Owner remap 2026-12-19:
+
+  ```
+  c chat   s sessions   l plans   t tasks   e agents   o overwatch   q queue
+  ```
+
+  `projects` takes `p` (was `o`) and `overwatch` takes `o` (was unbound). Because
+  `p` was `view_plans`, plans moves to `l`, which is free. Full binding table and
+  the collision proof live in `05-tui/orchestrator.md` (TUI-C2).
+
+  Memory, search, activity and kanban keep their palette letters (`m`, `/`, `a`,
+  `b`) and get no rail slot. The TUI has NO digit view keys, so nothing is
+  renumbered; the rail DERIVES its key label from config, never hard-codes one.
 - TUI-C3 change cards: the GUI-C4 anatomy rendered in cells.
 
 The shared values (section order, card field order) are authoritative in the GUI
@@ -414,8 +423,9 @@ After wave 4, in the worktree, all must pass on the merged tree:
     identical in `kSectionRoutes` (Dart) and the TUI key map; the change-card
     field order is identical in `ChangeCard` (Dart) and `change_card.go`.
 
-Then merge to main in the primary checkout, re-run steps 1-3 scoped to the
-merged diff, remove the worktree, delete the branch.
+Then merge to main in the primary checkout ONCE (answer 3a: one branch, one merge,
+so the two clients are never observed out of step), re-run steps 1-3 scoped to
+the merged diff, remove the worktree, delete the branch.
 
 ## Test Gate
 
@@ -447,6 +457,10 @@ answers are binding; the branch or leaf that implements each is named.
 | Q3b | compact rail for short windows? | **yes.** Add a compact mode: 44px rail, icon only, label in a tooltip. Expands on hover or focus. | 01-01 |
 | Q4 | default theme? | **add a new variant** carrying the pre-theme orange and green motif with no blue role, and make it the default. `cyberpunk` stays available and unchanged. | branch 04 |
 | Q5 | old layout code? | **delete all** in leaf 01-04, and file a GitHub issue recording how to review the absence and recover the code from history. | 01-04 |
+| Q6 | backend `changes` source | **file the issue now, with a written rationale**; build it as its own tree after this merge. | 01-04 |
+| Q7 | `ctrl+d` pending-changes modal | **replace** it with the panel changes tab; accept confirmation lives in the card option row. | 05-03 |
+| Q8 | variant name and info role | `meept` / `#FFAA33`. | 04-01, 04-02 |
+| Q9 | GUI rail labels | letters, not digits. | 01-01 |
 
 Open sub-questions carried into execution (cheap to reverse, owner may overrule
 at review):
