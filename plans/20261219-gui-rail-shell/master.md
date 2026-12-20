@@ -383,7 +383,7 @@ commit, fix the staged set; never `--no-verify` for `.dart` files.
 | 01-01 shell scaffold | REVIEWED | 49c302011 | 5 new files; gui_shell 5/5, accent_law 2/2; rail gate blocked on 01-02 |
 | 01-02 navigation model | REVIEWED | b8db31e63 | all 7 routes mount GuiShell; shell 5/5, rail 8/8 (after gate repair 0790ee6d0), flows 7/7, overwatch order 3/3 |
 | 01-03 dialog extraction | REVIEWED | e8e7a2235 | home_screen 768->492; palette/help/connection extracted; gui_flows 7/7 + 24/24 on real HomeScreen |
-| 01-04 legacy removal | IN_PROGRESS | — | dispatched; also owns GUI key parity (the rail advertises c s l t e o q, the palette still binds p/o) |
+| 01-04 legacy removal | REVIEWED | 178da2442 | 13 files deleted by the orchestrator (subagents cannot approve git rm); pref + shim retired; palette keys DERIVED from the section model; e2e +95 green, full +1062 with 1 pre-existing failure |
 | 02-01 chat header | REVIEWED | 2faf3e741 | 48px surface header, no accent band; 5/5 harness; branch chip unwired (issue 281) |
 | 02-02 composer | REVIEWED | e739946d6 | pane-wide, live chips, 44x44 send; orchestrator fixed 8 Icons.send refs; hints filed as 282 |
 | 02-03 reading measure | REVIEWED | 66a4416be | 0.84 at all widths, cap removed; orchestrator repointed blueInfo to secondary |
@@ -558,6 +558,25 @@ Do not edit inside this tree:
   compiling until 01-04.
 - The overlay-style tool panels (`ToolPanelShell`) stay as they are. The drawer
   hosts the plan/tools/changes views; it does not replace tool panels.
+
+## Closeout Record
+
+All 17 leaves are REVIEWED. Tree state at closeout:
+
+- GUI: one shell, seven sections, rail / session column / context drawer / footer,
+  change cards in the drawer, `meept` as the default theme.
+- TUI: rail shell with the session column moved to the left, context panel,
+  three-zone status line, overwatch view, change cards, and the pending-changes
+  modal deleted rather than wrapped.
+- Gates: the Dart gate is green for every suite this tree owns; the Go gate is
+  green with zero `tui_shell_pending` tags left anywhere in internal/tui.
+- One pre-existing failure remains (`tasks_detail_test`), which fails identically
+  on untouched main.
+- `docs-check` drift cleared by regenerating `docs/generated/llms-readme-full.txt`.
+- Eleven issues filed instead of hidden: #277 through #287.
+
+Closeout sequence: merge `plan/gui-rail-shell` to main ONCE, re-run the scoped gates
+against the merged diff, remove the worktree, delete the branch.
 
 ## Campaign State (live)
 
