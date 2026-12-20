@@ -6,7 +6,6 @@ import '../features/activity/activity_tab.dart';
 import '../features/intake/intake_tab.dart';
 import '../features/kanban/kanban_tab.dart';
 import '../features/home/gui_shell.dart' show GuiShell, GuiSection;
-import '../features/home/home_screen.dart' show HomeTab;
 import '../features/voice/voice_page.dart';
 import '../features/settings/settings_panel.dart';
 import '../features/search/search_panel.dart';
@@ -29,9 +28,9 @@ import '../services/route_restore.dart' show gRestoredRoute;
 /// Global GoRouter instance, accessible via [routerProvider] or directly.
 ///
 /// Route map:
-///   /              -> HomeScreen (chat tab, default)
-///   /sessions      -> HomeScreen (sessions tab)
-///   /tasks         -> HomeScreen (tasks tab)
+///   /              -> section shell, chat
+///   /sessions      -> shell, sessions
+///   /tasks         -> shell, tasks
 ///   /settings      -> SettingsPanel (full-screen)
 ///   /tools/search   -> SearchPanel
 ///   /tools/branches -> BranchesPanel
@@ -122,7 +121,7 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       },
     ),
     // Overwatch (plan 20261218-overwatch-tab, OW-C3): mission board next to
-    // the agents tab. Same shell shape as the other HomeTab routes.
+    // the agents tab. Same shell shape as every other section route.
     GoRoute(
       path: '/overwatch',
       name: 'overwatch',
@@ -341,33 +340,6 @@ class _LayoutShell extends ConsumerStatefulWidget {
 class _LayoutShellState extends ConsumerState<_LayoutShell> {
   @override
   Widget build(BuildContext context) => GuiShell(section: widget.section);
-}
-
-/// InheritedWidget that lets the legacy [HomeScreen] read the router-forced
-/// initial tab without knowing about go_router.
-///
-/// Deprecated: the shell reads its section from the route directly, so nothing
-/// routes through this any more. It stays only while `home_screen.dart` still
-/// compiles; leaf 01-04 deletes both.
-@Deprecated('deleted with features/home/home_screen.dart in leaf 01-04')
-class TabOverrideScope extends InheritedWidget {
-  final HomeTab initialTab;
-
-  const TabOverrideScope({
-    super.key,
-    required this.initialTab,
-    required super.child,
-  });
-
-  static HomeTab? of(BuildContext context) {
-    final scope = context
-        .dependOnInheritedWidgetOfExactType<TabOverrideScope>();
-    return scope?.initialTab;
-  }
-
-  @override
-  bool updateShouldNotify(covariant TabOverrideScope oldWidget) =>
-      oldWidget.initialTab != initialTab;
 }
 
 // ---------------------------------------------------------------------------

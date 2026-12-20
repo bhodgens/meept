@@ -31,27 +31,8 @@ class ModifierKeyNotifier extends StateNotifier<String> {
   }
 }
 
-/// GUI layout preference: "toptabs" (default) or "sidebar".
-/// Controls the overall navigation structure of the Flutter UI.
-/// Defaults to "toptabs" (traditional horizontal tab bar).
-final guiLayoutProvider = StateNotifierProvider<GuiLayoutNotifier, String>((
-  ref,
-) {
-  return GuiLayoutNotifier();
-});
-
-class GuiLayoutNotifier extends StateNotifier<String> {
-  GuiLayoutNotifier() : super('toptabs');
-
-  /// Load the preference from storage. Call this at app startup.
-  Future<void> load() async {
-    final value = StorageService.instance.getGuiLayout();
-    state = value ?? 'toptabs';
-  }
-
-  /// Set the preference and persist to storage.
-  Future<void> set(String value) async {
-    await StorageService.instance.setGuiLayout(value);
-    state = value;
-  }
-}
+// The retired `guiLayoutProvider` / `GuiLayoutNotifier` pair lived here
+// (`toptabs` / `sidebar`). The rail shell is the only shell (GUI-C1), so there
+// is no layout to switch: leaf 01-04 of the 20261219-gui-rail-shell tree
+// deleted both. A persisted `gui.layout` value is still READ by
+// `StorageService.getGuiLayout()` for one release and ignored by the client.

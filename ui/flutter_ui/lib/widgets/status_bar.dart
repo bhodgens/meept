@@ -8,16 +8,6 @@ import '../providers/acp_status_provider.dart';
 import '../providers/acp_permission_provider.dart';
 import '../widgets/thread_selector.dart' show threadServiceProvider;
 
-/// Pending-changes count for a session.
-///
-/// The provider itself moved to `providers/session_pending_changes.dart` (leaf
-/// 03-02) so the change-card projection and this bar read one fetch. It is
-/// re-exported here so the call-sites that import it from this library
-/// (`gui_footer.dart`, `session_column.dart`) keep compiling; leaf 01-04
-/// deletes the shim and points them at the provider file.
-export '../providers/session_pending_changes.dart'
-    show sessionPendingChangesProvider;
-
 /// Daemon-global pending auto-claims count for the status bar (TUI parity:
 /// "N claims to review", fed by the same memory.reviewQueue RPC the TUI
 /// review modal uses, reached through the daemon's REST bridge

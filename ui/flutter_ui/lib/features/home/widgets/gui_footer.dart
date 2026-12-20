@@ -9,8 +9,7 @@ import '../../../providers/verbosity_provider.dart';
 import '../../../theme/app_palette.dart';
 import '../../../theme/colors.dart';
 import '../../../theme/typography.dart';
-import '../../../widgets/status_bar.dart'
-    show sessionBranchProvider, sessionPendingChangesProvider;
+import '../../../widgets/status_bar.dart' show sessionBranchProvider;
 
 /// GUI-C2: frozen footer height.
 const double kFooterHeight = 32;

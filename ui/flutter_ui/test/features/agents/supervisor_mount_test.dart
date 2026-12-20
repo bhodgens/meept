@@ -54,7 +54,10 @@ Future<void> _pumpAgentsTab(
       overrides: [
         agentProvider.overrideWith(
           (ref) => AgentNotifier(sdkClient: _FakeSdkClient(agents: agents))
-            ..state = AgentState(agents: agents, supervisorCategories: supervisorCategories),
+            ..state = AgentState(
+              agents: agents,
+              supervisorCategories: supervisorCategories,
+            ),
         ),
       ],
       child: const MaterialApp(home: Scaffold(body: AgentsTab())),

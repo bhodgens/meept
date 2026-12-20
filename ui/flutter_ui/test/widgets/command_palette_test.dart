@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:meept_ui/core/gui_section.dart';
 import 'package:meept_ui/widgets/command_palette.dart';
 
 void main() {
@@ -22,7 +23,10 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(CommandPalette.defaultItems.length, 16);
+    // 18 = six section rows (chat, sessions, plans, tasks, agents, overwatch)
+    // + twelve actions. Leaf 01-04 of the 20261219-gui-rail-shell tree added
+    // overwatch and search and moved voice p -> w, taking it from 16.
+    expect(CommandPalette.defaultItems.length, 18);
     expect(find.text('chat'), findsOneWidget);
     expect(find.text('sessions'), findsOneWidget);
     expect(find.text('agents'), findsOneWidget);
@@ -56,6 +60,40 @@ void main() {
     expect(items['activity view'], 'a');
   });
 
+  test('rail parity: section rows derive every key from kSectionKeys', () {
+    final items = {for (final i in CommandPalette.defaultItems) i.label: i};
+    // TUI-C2 owner remap: plans l, projects p, overwatch o.
+    expect(items['plans']!.keybinding, 'l');
+    expect(items['projects']!.keybinding, 'p');
+    expect(items['overwatch']!.keybinding, 'o');
+    // '/' is the TUI global-search key; 'find…' keeps 'f'.
+    expect(items['search']!.keybinding, '/');
+    expect(items['find…']!.keybinding, 'f');
+    // Voice moved off 'p' (it collided with projects).
+    expect(items['voice']!.keybinding, 'w');
+    for (final section in kPaletteSections) {
+      expect(
+        items[kSectionLabels[section]]!.keybinding,
+        kSectionKeys[section],
+        reason: 'palette row for ${section.name} disagrees with the rail',
+      );
+    }
+  });
+
+  test('every keybinding is unique (a duplicate silently shadows a row)', () {
+    final seen = <String, String>{};
+    for (final item in CommandPalette.defaultItems) {
+      final previous = seen[item.keybinding];
+      expect(
+        previous,
+        isNull,
+        reason: '${item.label} and $previous both bind ${item.keybinding}',
+      );
+      seen[item.keybinding] = item.label;
+    }
+    expect(CommandPalette.keyIndex.length, CommandPalette.defaultItems.length);
+  });
+
   test('activity view carries the existing /activity route', () {
     final activity = CommandPalette.defaultItems
         .where((item) => item.label == 'activity view')
@@ -79,6 +117,7 @@ void main() {
       'plans',
       'tasks',
       'agents',
+      'overwatch',
       'find…',
       'new session',
       'edit description',
@@ -345,8 +384,9 @@ void main() {
       final controller = controllerOf(tester);
       expect(controller.offset, 0);
 
-      // 16 items in a ~180px list viewport: walk to the last row.
-      for (var i = 0; i < 15; i++) {
+      // Every item but the first in a ~180px list viewport: walk to the last
+      // row (18 rows since leaf 01-04 added overwatch + search).
+      for (var i = 0; i < CommandPalette.defaultItems.length - 1; i++) {
         await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
         await tester.pumpAndSettle();
       }
@@ -369,7 +409,7 @@ void main() {
       await pumpBounded(tester);
       final controller = controllerOf(tester);
 
-      for (var i = 0; i < 15; i++) {
+      for (var i = 0; i < CommandPalette.defaultItems.length - 1; i++) {
         await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
         await tester.pumpAndSettle();
       }

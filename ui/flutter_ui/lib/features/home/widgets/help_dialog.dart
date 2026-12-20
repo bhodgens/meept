@@ -27,6 +27,11 @@ void showShortcutHelp(BuildContext context) {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _buildHelpRow('cmd+x / ctrl+x', 'command palette'),
+            // The rail letters are real bindings (leaf 01-04 single-key
+            // dispatch), not decoration: one key switches sections.
+            _buildHelpRow('c s l t e o q', 'switch section'),
+            _buildHelpRow('p / w', 'projects / voice'),
+            _buildHelpRow('/', 'search'),
             _buildHelpRow('ctrl+v', 'cycle verbosity'),
             _buildHelpRow('cmd+k / ctrl+k', 'focus input (/)'),
             _buildHelpRow('cmd+f / ctrl+f', 'find in session'),

@@ -5,8 +5,6 @@ import 'package:timeago/timeago.dart' as timeago;
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
 import '../../providers/providers.dart';
-import '../../providers/tab_activation_provider.dart'
-    show keyboardFocusProvider;
 import '../../models/api_models.dart';
 
 /// Tasks list widget - displays all tasks for the active session
@@ -142,11 +140,6 @@ class _TasksListState extends ConsumerState<TasksList> {
             Expanded(
               child: Focus(
                 focusNode: _listFocusNode,
-                onFocusChange: (hasFocus) {
-                  if (hasFocus) {
-                    ref.read(keyboardFocusProvider.notifier).setFocusedPane(0);
-                  }
-                },
                 onKeyEvent: _handleKey,
                 child: ListView.builder(
                   itemCount: taskState.tasks.length,

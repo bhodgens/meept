@@ -24,7 +24,8 @@ import 'mission_panes.dart';
 import 'overwatch_provider.dart';
 import 'overwatch_theme.dart';
 
-/// The Overwatch tab (routed from HomeTab.overwatch in tab_content.dart).
+/// The Overwatch tab (routed from `GuiSection.overwatch` in the section body
+/// router).
 class OverwatchTab extends ConsumerStatefulWidget {
   const OverwatchTab({super.key});
 

@@ -38,12 +38,6 @@ const _prefs = <_Pref>[
     choices: ['quiet', 'normal', 'verbose'],
   ),
   (
-    key: 'gui.layout',
-    label: 'gui layout',
-    kind: _PrefKind.choice,
-    choices: ['toptabs', 'sidebar'],
-  ),
-  (
     key: 'rendering.markdown',
     label: 'markdown rendering',
     kind: _PrefKind.boolToggle,
@@ -205,10 +199,6 @@ class _ClientPrefsEditorState extends ConsumerState<ClientPrefsEditor> {
         _error = null;
       });
       // Live-apply prefs that the running app reads from providers.
-      if (key == 'gui.layout' && mounted) {
-        final notifier = ref.read(guiLayoutProvider.notifier);
-        await notifier.set(value as String);
-      }
       if (key == 'chat.verbosity' && mounted) {
         // Map the string level to the provider's int enum and apply via
         // setLevel. persist: false — this method already PATCHed; the
