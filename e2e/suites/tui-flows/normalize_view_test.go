@@ -38,6 +38,12 @@ var volatilePatterns = []struct {
 	// each side plus the hour/minute range check keeps ordinary numeric
 	// content from matching.
 	{re: nil, repl: "<clock>", freezer: clockPattern{}.replaceAll},
+	// Sandbox project path: harness.Start creates a random
+	// e2e-<digits> temp dir per stack, and the rail-shell status bar
+	// renders the resolved project path verbatim. Two runs therefore
+	// embed two different random ids. Freeze the digits only, so a real
+	// path change still shows (e2e-<volatile>/project).
+	{re: regexp.MustCompile(`e2e-\d+`), repl: "e2e-<volatile>"},
 }
 
 // clockPattern is an ANSI-safe freezing rule for wall-clock stamps.

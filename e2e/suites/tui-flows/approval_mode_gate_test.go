@@ -176,7 +176,7 @@ func TestTUIEvolverDocRender(t *testing.T) {
 	settleAsync()
 	hp.sendKey("ctrl+x")
 	hp.settle()
-	hp.sendKey("p") // plans view
+	hp.sendKey("l") // plans view (ViewPlans default "l"; "p" vacated for projects, TUI-C2)
 	settleAsync()
 	app := hp.finish()
 	if app.ActiveView() != tui.ViewPlans {

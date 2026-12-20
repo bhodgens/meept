@@ -439,7 +439,13 @@ func (s *paritySandbox) writeDaemonConfig(cfg parityConfig) {
   // (the file-evidence gate fail-closes legacy scripted steps). Gate
   // suites opt in through harness.Start overlays; this sandbox boots its
   // own daemon and must declare the posture itself.
-  "agent": { "review": { "enabled": false } },
+  // completion_strict=false for the same reason (harness daemon.go:385
+  // pins it in StartDaemon-land; this sandbox must mirror the pin):
+  // with review off, steps stamp Unreviewed without evidence rows, and
+  // the HI-1 strict gate parks every task at the approval gate - the
+  // Ralph loop then fails with "could not verify the work after 3
+  // attempts" on every scripted chat turn.
+  "agent": { "review": { "enabled": false }, "completion_strict": false },
   "llm": {
     "failure_policy": {
       "base_throttle": "1s",
