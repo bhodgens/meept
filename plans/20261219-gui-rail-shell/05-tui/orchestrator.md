@@ -177,3 +177,7 @@ Gate owned by this branch: `00T-tui-gate.md` (Go). The root gate stays Dart-only
   binds letters from config. The only new binding is `w` for overwatch.
 - Q-TUI2: whether the GUI rail should ALSO show digits (cmd+1..7). That is a GUI
   question, not a TUI one; the TUI shows letters because that is what it binds.
+- Q-TUI3 (deferred, tracked): the duplication this branch lives with is filed as
+  GitHub issue #277 "refactor(config): one global keybinding table in its own
+  file, read by TUI and GUI". This branch edits the current two-table arrangement
+  and records the duplication in its leaf reports; #277 removes it.
