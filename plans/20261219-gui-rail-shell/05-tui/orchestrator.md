@@ -28,7 +28,7 @@ Master GUI-C1 and GUI-C4 apply. TUI-specific:
 
 | element | value | today |
 |---|---|---|
-| rail | 4 cells (digit + glyph), hidden under 90 cols | none |
+| rail | 4 cells (configured key + glyph), hidden under 90 cols | none |
 | session column | 25 (standard), `min(30%,35)` floor 25 (wide) | same formula, but on the RIGHT |
 | context panel | 34 cells, hidden under 120 cols | none |
 | header | 1 line (existing optional header) | same |
@@ -47,17 +47,22 @@ the two clients match. `app.go` currently joins `mainView` then `sidebarView`
 ### TUI-C2: View parity and keys
 
 ```
-1 chat   2 sessions   3 plans   4 tasks   5 agents   6 overwatch   7 queue
+c chat   s sessions   p plans   t tasks   e agents   w overwatch   q queue
 ```
 
-`ViewOverwatch` is added to the `ViewType` enum after `ViewAgents`
-(`internal/tui/app.go:46-60`). Memory, search, activity and kanban become
-palette-only, keeping their existing letters (`m`, `/`, `a`, `b`) where they
-exist today.
+Keys are NOT new. They are the existing configurable defaults in
+`internal/tui/config.go:194-210`: `view_chat c`, `view_sessions s`,
+`view_plans p`, `view_tasks t`, `view_agents e`, `view_queue q`. The rail must
+render whatever the config says, so a user with custom bindings sees their own
+keys.
 
-This RE-NUMBERS the TUI: today the numbered set is chat, sessions, tasks, queue,
-memory, plans, search, agents. Every test that pins view order or a digit key is
-updated deliberately in this branch, not silently.
+`ViewOverwatch` is added to the `ViewType` enum after `ViewAgents`
+(`internal/tui/app.go:46-60`). Its proposed default key is `w`; `v`, `o`, `y`,
+`a`, `b`, `m`, `n`, `r` are already bound.
+
+Memory, search, activity and kanban keep their palette letters (`m`, `/`, `a`,
+`b`) and get no rail slot. Nothing is renumbered; the correction that killed the
+earlier "1-7" proposal is recorded in master Open Questions.
 
 ### TUI-C3: Change cards
 
@@ -95,7 +100,7 @@ file-disjoint would be a lie that costs a stopped child.
 
 - [ ] Portrait of the layout matches the mockup at 132x43, 96x30 and 80x24.
 - [ ] Column is on the LEFT; panel on the RIGHT.
-- [ ] Rail shows digits 1-7 and the active row is marked.
+- [ ] Rail shows each section's configured key and marks the active row.
 - [ ] Panel hidden under 120 cols; rail and column hidden under 90.
 - [ ] `ViewOverwatch` renders mission rows, not a stub.
 - [ ] `ctrl+d` shows cards with question + why + options.
@@ -135,7 +140,7 @@ Children run under the no-progress stall watchdog, not a wall-clock cap.
 2. `go test ./internal/tui/... -count=1`
 3. Golden refresh: `go test ./internal/tui -run TestGolden -update` then a clean
    run to confirm stability.
-4. Manual at 132x43, 96x30, 80x24: all 7 sections reachable by digit, panel
+4. Manual at 132x43, 96x30, 80x24: all 7 sections reachable by key, panel
    toggle by `ctrl+\`, changes by `ctrl+d`, palette by `ctrl+x`.
 5. Parity check against the GUI: same section order, same status fields, same
    change-card fields.
@@ -147,16 +152,14 @@ Gate owned by this branch: `00T-tui-gate.md` (Go). The root gate stays Dart-only
 | feature | gate test | status |
 |---|---|---|
 | layout math at 3 sizes | `TestTUILayoutColumns` | PENDING |
-| key map 1-7 | `TestTUIViewKeys` | PENDING |
+| key map from config | `TestTUIViewKeys` | PENDING |
 | overwatch view | `TestViewOverwatchRenders` | PENDING |
 | change card anatomy | `TestTUIChangeCard` | PENDING |
 | status zones | `TestTUIStatusZones` | PENDING |
 
 ## Open Questions
 
-- Q-TUI1: re-numbering the views (TUI-C2) breaks muscle memory for anyone using
-  `3` for tasks today. Assumed answer: adopt GUI order anyway, because one mental
-  model across clients is the reason this tree exists. Cost to reverse: revert one
-  enum order and one key table.
-- Q-TUI2: if you want the old digits kept as aliases for one release, say so and
-  leaf 02 adds a compatibility table.
+- Q-TUI1 (resolved by measurement): there is no renumbering, because the TUI
+  binds letters from config. The only new binding is `w` for overwatch.
+- Q-TUI2: whether the GUI rail should ALSO show digits (cmd+1..7). That is a GUI
+  question, not a TUI one; the TUI shows letters because that is what it binds.

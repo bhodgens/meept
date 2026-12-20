@@ -52,7 +52,8 @@ Change to a four-way join in this order: rail, sidebar, main, panel. Add a
 
 New `internal/tui/rail.go`:
 
-- Seven rows, one per section, each `"<digit> <glyph>"` in 4 cells.
+- Seven rows, one per section, each `"<key> <glyph>"` in 4 cells, where `<key>`
+  is read from `clientConfig.Keybindings.CommandPalette` (never a literal).
 - Active section: `primary` foreground plus a left marker cell; inactive:
   `textMuted`.
 - Clickable with the mouse (the app already sets `MouseModeAllMotion`).
@@ -103,7 +104,7 @@ this leaf renders the rail but does not change key handling (leaf 02 does).
 ## Review Checklist
 
 - [ ] Column is left of main; panel is right of main.
-- [ ] Rail digits come from the section order, not hard-coded strings.
+- [ ] Rail keys come from config, not hard-coded strings; a custom binding test passes.
 - [ ] Panel toggle leaves rail and column widths untouched.
 - [ ] Status chips never truncate before the hint.
 - [ ] Golden diffs are explained one by one in the report.
