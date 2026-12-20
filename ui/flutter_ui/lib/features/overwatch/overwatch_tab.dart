@@ -18,6 +18,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../theme/typography.dart';
+import '../../widgets/background_image.dart';
 import 'attention_pane.dart';
 import 'board_view.dart';
 import 'mission_panes.dart';
@@ -78,20 +79,25 @@ class _OverwatchTabState extends ConsumerState<OverwatchTab> {
   @override
   Widget build(BuildContext context) {
     final selectedProject = ref.watch(selectedProjectProvider);
-    return Container(
-      key: const ValueKey('overwatch-tab'),
-      color: OverwatchColors.background,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _buildHeader(context),
-          const _StaleBanner(),
-          Expanded(
-            child: selectedProject == null || selectedProject.isEmpty
-                ? _buildBoard(context)
-                : _DrillScaffold(projectId: selectedProject),
-          ),
-        ],
+    // Background image retained across every section (owner ask): the
+    // tab paints the shared gui-bg.png behind the board/drill content
+    // with the palette matte, exactly like chat/tasks/plans/agents.
+    return BackgroundImage(
+      child: Container(
+        key: const ValueKey('overwatch-tab'),
+        color: Colors.transparent,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _buildHeader(context),
+            const _StaleBanner(),
+            Expanded(
+              child: selectedProject == null || selectedProject.isEmpty
+                  ? _buildBoard(context)
+                  : _DrillScaffold(projectId: selectedProject),
+            ),
+          ],
+        ),
       ),
     );
   }

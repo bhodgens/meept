@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../theme/colors.dart';
-import '../../widgets/background_image.dart';
 import '../../theme/typography.dart';
 import '../../providers/providers.dart';
 import '../../widgets/destructive_confirmation_dialog.dart';
@@ -106,93 +105,89 @@ class _ChatViewState extends ConsumerState<ChatView> {
       headerText = 'meept';
     }
 
-    return BackgroundImage(
-      child: Column(
-        children: [
-          // Header band (GUI-C2/R3): 48px surface bar with a 1px bottom
-          // border — no saturated accent fill.
-          Container(
-            key: const ValueKey('chat-header'),
-            height: 48,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            decoration: BoxDecoration(
-              color: CyberpunkColors.active.surface,
-              border: Border(
-                bottom: BorderSide(
-                  color: CyberpunkColors.active.border,
-                  width: 1,
-                ),
+    return Column(
+      children: [
+        // Header band (GUI-C2/R3): 48px surface bar with a 1px bottom
+        // border — no saturated accent fill.
+        Container(
+          key: const ValueKey('chat-header'),
+          height: 48,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          decoration: BoxDecoration(
+            color: CyberpunkColors.active.surface,
+            border: Border(
+              bottom: BorderSide(
+                color: CyberpunkColors.active.border,
+                width: 1,
               ),
             ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    headerText.toLowerCase(),
-                    key: const ValueKey('chat-header-title'),
-                    style: CyberpunkTypography.bodyLarge.copyWith(
-                      color: CyberpunkColors.active.textPrimary,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  headerText.toLowerCase(),
+                  key: const ValueKey('chat-header-title'),
+                  style: CyberpunkTypography.bodyLarge.copyWith(
+                    color: CyberpunkColors.active.textPrimary,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                  maxLines: 1,
+                ),
+              ),
+              if (branch != null) ...[
+                const SizedBox(width: 8),
+                Tooltip(
+                  message: 'git branch $branch',
+                  child: Container(
+                    key: const ValueKey('chat-header-branch'),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
                     ),
-                    overflow: TextOverflow.ellipsis,
-                    maxLines: 1,
+                    decoration: BoxDecoration(
+                      border: Border.all(color: CyberpunkColors.active.border),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.call_split,
+                          size: 12,
+                          color: CyberpunkColors.active.textMuted,
+                        ),
+                        const SizedBox(width: 4),
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 160),
+                          child: Text(
+                            branch.toLowerCase(),
+                            style: CyberpunkTypography.bodySmall.copyWith(
+                              color: CyberpunkColors.active.textMuted,
+                              fontSize: 11,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-                if (branch != null) ...[
-                  const SizedBox(width: 8),
-                  Tooltip(
-                    message: 'git branch $branch',
-                    child: Container(
-                      key: const ValueKey('chat-header-branch'),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        border: Border.all(
-                          color: CyberpunkColors.active.border,
-                        ),
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.call_split,
-                            size: 12,
-                            color: CyberpunkColors.active.textMuted,
-                          ),
-                          const SizedBox(width: 4),
-                          ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 160),
-                            child: Text(
-                              branch.toLowerCase(),
-                              style: CyberpunkTypography.bodySmall.copyWith(
-                                color: CyberpunkColors.active.textMuted,
-                                fontSize: 11,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-                const SizedBox(width: 8),
-                // Thread selector — context isolation per topic.
-                ThreadSelector(sessionId: widget.sessionId),
               ],
-            ),
+              const SizedBox(width: 8),
+              // Thread selector — context isolation per topic.
+              ThreadSelector(sessionId: widget.sessionId),
+            ],
           ),
-          // Message list
-          Expanded(child: ChatMessageList(sessionId: widget.sessionId)),
-          // Input area
-          ChatInput(sessionId: widget.sessionId),
-        ],
-      ),
+        ),
+        // Message list
+        Expanded(child: ChatMessageList(sessionId: widget.sessionId)),
+        // Input area
+        ChatInput(sessionId: widget.sessionId),
+      ],
     );
   }
 }
