@@ -1,0 +1,805 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>meept gui — variant c · command center</title>
+<style>
+:root{
+  --bg:#0A0B0D; --sur:#12141A; --sur2:#191C24; --sur3:#232833; --line:#2B303C;
+  --tx:#E6E8EC; --muted:#98A0AE; --faint:#6B7280;
+  --p:#FF6A00; --p2:#FF8A33; --ps:rgba(255,106,0,.13);
+  --ok:#2BD9A0; --warn:#FFC24D; --err:#FF5E7E; --info:#66ABFF;
+  --mono:ui-monospace,"SF Mono",Menlo,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  --rowh:34px; --fsm:12.5px; --fsb:14px;
+  --left:300px; --right:384px;
+}
+body.compact{--rowh:28px;--fsm:11.5px;--fsb:13px}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--tx);
+  font:400 var(--fsb)/1.5 var(--sans);overflow:hidden;
+  -webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+:focus-visible{outline:2px solid var(--p);outline-offset:2px;border-radius:3px}
+::selection{background:rgba(255,106,0,.3)}
+p{margin:0 0 9px}
+p:last-child{margin-bottom:0}
+code{font:.88em var(--mono);background:var(--sur3);padding:1px 5px;
+  border-radius:3px;color:#FFB584}
+pre{font:.8em/1.6 var(--mono);background:var(--sur);border:1px solid var(--line);
+  border-radius:5px;padding:10px 12px;overflow-x:auto;margin:0 0 9px}
+
+.skip{position:fixed;left:12px;top:-80px;z-index:500;background:var(--p);color:#000;
+  padding:9px 14px;border-radius:4px;font-weight:600}
+.skip:focus{top:10px}
+
+.app{height:100vh;display:grid;grid-template-rows:46px 1fr 30px;
+  grid-template-columns:var(--left) 1fr var(--right);
+  grid-template-areas:"omni omni omni" "queue work inspect" "stat stat stat"}
+
+/* ------------------ omnibar ------------------ */
+.omni{grid-area:omni;display:flex;align-items:center;gap:0;
+  border-bottom:1px solid var(--line);background:var(--sur);padding:0 12px;min-width:0}
+.mark{display:flex;align-items:center;gap:9px;padding-right:14px;
+  border-right:1px solid var(--line);height:100%;flex:0 0 auto}
+.mark .box{width:20px;height:20px;border-radius:4px;background:var(--p);
+  display:flex;align-items:center;justify-content:center;
+  font:700 9px/1 var(--mono);color:#180A00}
+.mark .nm{font:600 12.5px/1 var(--sans);letter-spacing:-.01em}
+.omnifield{flex:1;display:flex;align-items:center;gap:9px;padding:0 14px;
+  min-width:0;height:100%}
+.omnifield input{flex:1;border:0;background:none;outline:0;color:var(--tx);
+  font:400 14px/1 var(--sans);min-width:0}
+.omnifield input::placeholder{color:var(--faint)}
+.omnifield .glyph{color:var(--faint);font:13px/1 var(--mono);flex:0 0 auto}
+.omnifield kbd{flex:0 0 auto}
+kbd{font:10px/1 var(--mono);border:1px solid var(--line);border-bottom-width:2px;
+  border-radius:4px;padding:2px 5px;color:var(--muted);background:var(--bg)}
+.statuschips{display:flex;align-items:center;gap:7px;flex:0 0 auto}
+.sc{display:flex;align-items:center;gap:6px;height:26px;padding:0 9px;
+  border-radius:4px;border:1px solid var(--line);font:11px/1 var(--mono);
+  color:var(--muted)}
+.sc .led{width:6px;height:6px;border-radius:50%;background:var(--ok)}
+.sc.warn{color:var(--warn);border-color:rgba(255,194,77,.42);
+  background:rgba(255,194,77,.07)}
+.sc.info{color:var(--info);border-color:rgba(102,171,255,.4)}
+.sc:hover{border-color:var(--sur3);color:var(--tx)}
+.ibtn{width:30px;height:30px;display:flex;align-items:center;justify-content:center;
+  border-radius:4px;color:var(--muted);flex:0 0 auto;font:13px/1 var(--mono)}
+.ibtn:hover{background:var(--sur2);color:var(--tx)}
+
+/* ------------------ queue (left) ------------------ */
+.queue{grid-area:queue;border-right:1px solid var(--line);background:var(--bg);
+  display:flex;flex-direction:column;min-width:0;overflow:hidden}
+.panehead{display:flex;align-items:center;gap:7px;padding:0 10px;min-height:40px;
+  border-bottom:1px solid var(--line);flex:0 0 auto}
+.panehead h2{margin:0;font:600 10.5px/1 var(--mono);letter-spacing:.08em;
+  text-transform:uppercase;color:var(--muted)}
+.panehead .n{font:10.5px/1 var(--mono);color:var(--faint);
+  background:var(--sur2);padding:3px 6px;border-radius:99px}
+.panehead .grow{flex:1}
+.qlist{flex:1;overflow-y:auto;min-height:0}
+.qgroup{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:7px;
+  padding:7px 10px;background:var(--sur);border-bottom:1px solid var(--line);
+  font:600 10px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;
+  color:var(--faint)}
+.qgroup .c{color:var(--muted)}
+.qitem{display:flex;gap:8px;align-items:center;width:100%;text-align:left;
+  padding:0 10px;height:var(--rowh);border-bottom:1px solid #1A1E26;
+  font-size:var(--fsm);min-width:0}
+.qitem:hover{background:var(--sur)}
+.qitem[aria-selected="true"]{background:var(--sur2);box-shadow:inset 2px 0 0 var(--p)}
+.qitem .ck{width:14px;height:14px;border-radius:3px;border:1.5px solid #3A404D;
+  flex:0 0 14px;display:flex;align-items:center;justify-content:center;
+  font:9px/1 var(--mono);color:#08120C}
+.qitem .ck[aria-checked="true"]{background:var(--ok);border-color:var(--ok)}
+.qitem .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;
+  white-space:nowrap}
+.qitem .time{font:10px/1 var(--mono);color:var(--faint);flex:0 0 auto}
+.qitem.urgent .t{color:#FFD9A3}
+.qitem.done .t{color:var(--faint)}
+.bulkbar{display:none;align-items:center;gap:8px;padding:0 10px;height:38px;
+  background:var(--sur2);border-bottom:1px solid var(--line);flex:0 0 auto;
+  font:11px/1 var(--mono);color:var(--muted)}
+.bulkbar.on{display:flex}
+.bulkbar .grow{flex:1}
+.bulkbar button{height:24px;padding:0 8px;border-radius:4px;border:1px solid var(--line);
+  font:10.5px/1 var(--mono);color:var(--tx)}
+.bulkbar button:hover{border-color:var(--ok);color:var(--ok)}
+
+/* ------------------ work (center) ------------------ */
+.work{grid-area:work;display:flex;flex-direction:column;min-width:0;overflow:hidden}
+.workhead{display:flex;align-items:center;gap:10px;padding:0 14px;min-height:40px;
+  border-bottom:1px solid var(--line);flex:0 0 auto;min-width:0}
+.seg{display:flex;gap:2px;background:var(--sur);border:1px solid var(--line);
+  border-radius:5px;padding:2px}
+.seg button{height:24px;padding:0 10px;border-radius:3px;font:11px/1 var(--mono);
+  color:var(--muted)}
+.seg button[aria-selected="true"]{background:var(--sur3);color:var(--tx)}
+.workhead .title{font:600 13px/1.3 var(--sans);overflow:hidden;text-overflow:ellipsis;
+  white-space:nowrap;flex:1;min-width:0}
+.density{display:flex;gap:2px;border:1px solid var(--line);border-radius:5px;
+  padding:2px;flex:0 0 auto}
+.density button{height:24px;padding:0 8px;font:10.5px/1 var(--mono);color:var(--muted);
+  border-radius:3px}
+.density button[aria-pressed="true"]{background:var(--sur3);color:var(--tx)}
+
+.surface{flex:1;overflow-y:auto;min-height:0}
+.surface .pad{padding:16px 18px 20px;max-width:900px}
+
+/* conversation, compact by design */
+.msg{display:grid;grid-template-columns:64px 1fr;gap:12px;padding:11px 0;
+  border-bottom:1px solid #1A1E26;font-size:var(--fsb)}
+.msg:last-child{border-bottom:0}
+.msg .who{font:600 10px/1.5 var(--mono);color:var(--faint);text-transform:uppercase;
+  letter-spacing:.06em;padding-top:2px}
+.msg.you .who{color:var(--p)}
+.msg .c{min-width:0}
+
+/* board view: a real table with sizing */
+.board{width:100%;border-collapse:collapse;font-size:var(--fsm)}
+.board th{position:sticky;top:0;z-index:2;background:var(--sur);
+  border-bottom:1px solid var(--line);padding:8px 10px;text-align:left;
+  font:600 10px/1 var(--mono);letter-spacing:.07em;text-transform:uppercase;
+  color:var(--faint);white-space:nowrap;cursor:pointer;user-select:none}
+.board th:hover{color:var(--tx)}
+.board th .dir{color:var(--p);margin-left:4px}
+.board td{padding:0 10px;height:var(--rowh);border-bottom:1px solid #1A1E26;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.board tr:hover td{background:var(--sur)}
+.board .num{text-align:right;font-family:var(--mono);font-size:10.5px}
+.pill{display:inline-block;font:10px/1 var(--mono);padding:3px 7px;border-radius:99px;
+  border:1px solid var(--line);color:var(--muted)}
+.pill.run{color:var(--warn);border-color:rgba(255,194,77,.42)}
+.pill.ok{color:var(--ok);border-color:rgba(43,217,160,.42)}
+.pill.err{color:var(--err);border-color:rgba(255,94,126,.42)}
+
+/* plan view */
+.pstep{display:grid;grid-template-columns:18px 1fr 74px;gap:10px;align-items:center;
+  padding:8px 0;border-bottom:1px solid #1A1E26;font-size:var(--fsm)}
+.pstep .ic{width:16px;height:16px;border-radius:50%;border:1.5px solid #3A404D;
+  display:flex;align-items:center;justify-content:center;font-size:9px;color:var(--faint)}
+.pstep.done .ic{border-color:var(--ok);color:var(--ok)}
+.pstep.run .ic{border-color:var(--warn);color:var(--warn)}
+.pstep.todo{color:var(--faint)}
+.pstep .st{font:10px/1 var(--mono);color:var(--faint)}
+
+/* composer */
+.composer{flex:0 0 auto;border-top:1px solid var(--line);padding:9px 14px;
+  background:var(--bg)}
+.composer .row{display:flex;gap:9px;align-items:flex-end;border:1px solid var(--line);
+  border-radius:6px;background:var(--sur);padding:7px 8px 7px 11px}
+.composer .row:focus-within{border-color:var(--p)}
+.composer textarea{flex:1;border:0;background:none;color:var(--tx);resize:none;
+  outline:0;font:var(--fsb)/1.5 var(--sans);min-height:22px;max-height:150px;padding:1px 0}
+.composer textarea::placeholder{color:var(--faint)}
+.composer .send{width:32px;height:32px;border-radius:4px;background:var(--p);
+  color:#180A00;display:flex;align-items:center;justify-content:center;
+  font:700 14px/1 var(--mono);flex:0 0 32px}
+.composer .send:hover{background:var(--p2)}
+.composer .hint{margin-top:6px;display:flex;gap:12px;font:10.5px/1 var(--mono);
+  color:var(--faint)}
+
+/* ------------------ inspector (right) ------------------ */
+.inspect{grid-area:inspect;border-left:1px solid var(--line);background:var(--sur);
+  display:flex;flex-direction:column;min-width:0;overflow:hidden}
+.inspect .panehead{background:var(--sur)}
+.ibody{flex:1;overflow-y:auto;padding:12px;display:grid;gap:10px;align-content:start}
+.icard{border:1px solid var(--line);border-radius:5px;background:var(--bg);
+  padding:11px 12px}
+.icard h3{margin:0 0 8px;font:600 10px/1 var(--mono);letter-spacing:.08em;
+  text-transform:uppercase;color:var(--faint)}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:5px 10px;font:11.5px/1.5 var(--mono)}
+.kv .k{color:var(--faint)}
+.actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
+.actions button{height:30px;padding:0 11px;border-radius:4px;border:1px solid var(--line);
+  font:11px/1 var(--mono);color:var(--tx)}
+.actions .primary{background:var(--ok);border-color:var(--ok);color:#04140E;
+  font-weight:700}
+.actions .danger:hover{border-color:var(--err);color:var(--err)}
+.actions button:hover{border-color:var(--sur3)}
+.diff{font:10.5px/1.6 var(--mono);white-space:pre-wrap;color:var(--muted)}
+.diff .add{color:var(--ok)}
+.diff .del{color:var(--err)}
+.empty{font:11.5px/1.6 var(--mono);color:var(--faint)}
+
+/* ------------------ status strip ------------------ */
+.stat{grid-area:stat;display:flex;align-items:center;gap:10px;padding:0 12px;
+  border-top:1px solid var(--line);background:var(--sur);font:11px/1 var(--mono);
+  color:var(--muted);overflow:hidden;white-space:nowrap}
+.stat .z{display:flex;align-items:center;gap:8px;min-width:0}
+.stat .grow{flex:1}
+.stat .sep{width:1px;height:13px;background:var(--line);flex:0 0 1px}
+.stat .led{width:6px;height:6px;border-radius:50%;background:var(--ok);flex:0 0 6px}
+.stat b{color:var(--tx);font-weight:600}
+.stat .w{color:var(--warn)}
+.stat button.more{color:var(--faint);font:10.5px/1 var(--mono)}
+.stat button.more:hover{color:var(--tx)}
+
+/* ------------------ command overlay ------------------ */
+.overlay{position:fixed;inset:0;z-index:300;display:none;justify-content:center;
+  align-items:flex-start;padding-top:12vh;background:rgba(5,6,8,.66);
+  backdrop-filter:blur(2px)}
+.overlay.open{display:flex}
+.cmdbox{width:640px;max-width:94vw;background:var(--sur2);border:1px solid var(--sur3);
+  border-radius:8px;overflow:hidden;box-shadow:0 30px 80px rgba(0,0,0,.72)}
+.cmdbox .line{display:flex;align-items:center;gap:10px;padding:12px 14px;
+  border-bottom:1px solid var(--line)}
+.cmdbox input{flex:1;border:0;background:none;outline:0;color:var(--tx);
+  font:14px/1.4 var(--sans)}
+.cmdbox input::placeholder{color:var(--faint)}
+.cmdlist{max-height:56vh;overflow-y:auto;padding:6px}
+.cmditem{display:flex;align-items:center;gap:10px;width:100%;text-align:left;
+  padding:9px 10px;border-radius:4px;font-size:13px}
+.cmditem .kind{font:10px/1 var(--mono);color:var(--faint);margin-left:auto;
+  text-transform:uppercase;letter-spacing:.06em}
+.cmditem[aria-selected="true"]{background:var(--ps);color:var(--p)}
+.cmdfoot{display:flex;gap:14px;padding:8px 14px;border-top:1px solid var(--line);
+  font:10.5px/1 var(--mono);color:var(--faint)}
+
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);
+  white-space:nowrap}
+@media (max-width:1240px){:root{--right:320px;--left:260px}}
+@media (max-width:1000px){:root{--right:0px} .inspect{display:none}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<a class="skip" href="#surface">skip to work area</a>
+
+<div class="app">
+
+  <!-- omnibar -->
+  <header class="omni">
+    <div class="mark"><span class="box" aria-hidden="true">mp</span>
+      <span class="nm">meept</span></div>
+    <div class="omnifield">
+      <span class="glyph" aria-hidden="true">&#9906;</span>
+      <input id="omni" placeholder="filter work, or type a command…"
+        aria-label="filter work or run a command" autocomplete="off">
+      <kbd>cmd k</kbd>
+    </div>
+    <div class="statuschips">
+      <span class="sc"><span class="led" aria-hidden="true"></span>connected</span>
+      <button class="sc warn" id="chipchanges" aria-label="pending changes">2 changes</button>
+      <button class="sc info" id="chipacp" aria-label="acp permissions">acp 1</button>
+      <button class="ibtn" id="btnhelp" aria-label="keyboard help">?</button>
+    </div>
+  </header>
+
+  <!-- attention queue -->
+  <section class="queue" aria-label="attention queue">
+    <div class="panehead">
+      <h2>attention</h2>
+      <span class="n" id="qcount">0</span>
+      <span class="grow"></span>
+      <button class="ibtn" id="qselectall" aria-label="select all in queue"
+        title="select all">&#9744;</button>
+    </div>
+    <div class="bulkbar" id="bulkbar" role="region" aria-label="bulk actions">
+      <span id="bulkcount">0 selected</span>
+      <span class="grow"></span>
+      <button id="bulkapprove">approve</button>
+      <button id="bulkdismiss">dismiss</button>
+    </div>
+    <div class="qlist" id="qlist" role="listbox" aria-label="work items"
+      aria-multiselectable="true"></div>
+  </section>
+
+  <!-- work surface -->
+  <section class="work" aria-label="work surface">
+    <div class="workhead">
+      <div class="seg" role="tablist" aria-label="work views">
+        <button role="tab" data-v="conversation" aria-selected="true">conversation</button>
+        <button role="tab" data-v="board" aria-selected="false">board</button>
+        <button role="tab" data-v="plan" aria-selected="false">plan</button>
+      </div>
+      <span class="title" id="worktitle">theme-variants tree — leaf 06</span>
+      <div class="density" role="group" aria-label="row density">
+        <button data-d="comfortable" aria-pressed="true">comfortable</button>
+        <button data-d="compact" aria-pressed="false">compact</button>
+      </div>
+    </div>
+    <div class="surface" id="surface" tabindex="-1"></div>
+    <div class="composer">
+      <div class="row">
+        <textarea id="input" rows="1" aria-label="message meept"
+          placeholder="reply, or type / for commands…"></textarea>
+        <button class="send" id="send" aria-label="send">&#8593;</button>
+      </div>
+      <div class="hint"><span>enter send</span><span>j/k queue</span>
+        <span>esc clear filter</span><span>cmd+1..3 views</span></div>
+    </div>
+  </section>
+
+  <!-- inspector -->
+  <aside class="inspect" aria-label="inspector">
+    <div class="panehead">
+      <h2>inspector</h2>
+      <span class="grow"></span>
+      <button class="ibtn" id="inspectclear" aria-label="clear selection">&#10005;</button>
+    </div>
+    <div class="ibody" id="ibody"></div>
+  </aside>
+
+  <!-- status strip -->
+  <footer class="stat">
+    <div class="z"><span class="led" aria-hidden="true"></span>
+      <span id="statemini"><b>idle</b> · turn 42</span></div>
+    <span class="sep" aria-hidden="true"></span>
+    <div class="z grow"><span id="statemore" class="statmore"
+      style="overflow:hidden;text-overflow:ellipsis">session: leaf 06 · project: meept</span></div>
+    <button class="more" id="statbtn" aria-expanded="false">more</button>
+  </footer>
+</div>
+
+<div class="overlay" id="overlay" role="dialog" aria-modal="true" aria-label="command palette">
+  <div class="cmdbox">
+    <div class="line">
+      <span aria-hidden="true" style="color:var(--p)">&#9906;</span>
+      <input id="cmdinput" placeholder="run a command…" aria-label="command">
+      <kbd>esc</kbd>
+    </div>
+    <div class="cmdlist" id="cmdlist" role="listbox" aria-label="commands"></div>
+    <div class="cmdfoot"><span>&#8593;&#8595; move</span><span>&#9166; run</span>
+      <span>fuzzy match</span></div>
+  </div>
+</div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) =>
+  ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+/* ------------------------------------------------------------------ data */
+const ITEMS = [
+  {id:"i1", g:"needs action", t:"2 pending changes in theme/", time:"2m", st:"warn",
+   kind:"change", urgent:true,
+   detail:{file:"ui/flutter_ui/lib/theme/tokens_data.dart",
+     diff:"- 'primary': '#FF6600'\n+ 'primary': '#FF7A1A'\n- 'surface': '#1A1A1A'\n+ 'surface': '#141519'"}},
+  {id:"i2", g:"needs action", t:"memory claim · owner wants -p 2", time:"9m", st:"warn",
+   kind:"claim", urgent:true,
+   detail:{file:"memory/claims/p2-on-macos.md",
+     diff:"+ owner: \"port sweeps for this repo run at -p 2\""}},
+  {id:"i3", g:"needs action", t:"acp permission · write to /Volumes/tmp", time:"11m",
+   st:"warn", kind:"permission", urgent:true,
+   detail:{file:"acp/write:/Volumes/tmp/aptarget/leaf-06",
+     diff:"+ requested by leaf-06 · 1 write · expires in 4m"}},
+  {id:"i4", g:"running", t:"leaf-06 · applytheme implementation", time:"14m", st:"run",
+   kind:"task", detail:{file:"internal/theme/apply.go",
+     diff:"+ ApplyTheme(palette AppPalette) error\n+ live swap wired to paletteProvider"}},
+  {id:"i5", g:"running", t:"leaf-02 · acp relay dialog", time:"26m", st:"run",
+   kind:"task", detail:{file:"ui/flutter_ui/lib/widgets/acp_permission_dialog.dart",
+     diff:"+ _AcpPermissionDialogHost rebuilds on provider change"}},
+  {id:"i6", g:"running", t:"turn 42 · reading router", time:"now", st:"run",
+   kind:"turn", detail:{file:"core/router.dart", diff:"— read only, no writes"}},
+  {id:"i7", g:"recent", t:"leaf-05 · board_event classification", time:"1h", st:"ok",
+   kind:"task", detail:{file:"internal/comm/ws_classify.go", diff:"— merged, 0 conflicts"}},
+  {id:"i8", g:"recent", t:"gate · make test -p 2", time:"1h", st:"ok",
+   kind:"gate", detail:{file:"make test -p 2", diff:"— 41 packages ok, 0 failures"}},
+  {id:"i9", g:"recent", t:"leaf-03 · latency probe", time:"2h", st:"err",
+   kind:"task", detail:{file:"internal/voice/probe.go",
+     diff:"! blocked: no gpu lease for local qwen"}}
+];
+
+const CONVO = [
+  {who:"meept", t:"i read <code>core/router.dart</code>. the router picks a shell from <code>guiLayoutProvider</code>. five layout widgets exist; two are reachable."},
+  {who:"you", t:"which one do we keep?"},
+  {who:"meept", t:"neither, as written. the top-tabs shell puts six destinations in a tab bar; the sidebar shell carries the session list but renders only chat. that is two navigation models, and one of them is incomplete."},
+  {who:"meept", t:"the fix is a layout finding: give the session list and the six sections one shell, then let a context panel carry plan and changes."}
+];
+
+const BOARD = [
+  {leaf:"06 applytheme", phase:"1 · contracts", owner:"leaf-06", st:"run", files:4, gate:"pending"},
+  {leaf:"02 registry", phase:"1 · contracts", owner:"leaf-02", st:"ok", files:3, gate:"pass"},
+  {leaf:"01 contracts", phase:"1 · contracts", owner:"leaf-01", st:"ok", files:6, gate:"pass"},
+  {leaf:"07 user theme file", phase:"2 · clients", owner:"—", st:"todo", files:0, gate:"—"},
+  {leaf:"08 web client", phase:"2 · clients", owner:"—", st:"todo", files:0, gate:"—"}
+];
+const PLAN = [
+  {t:"01 contracts", s:"done"},{t:"02 registry", s:"done"},
+  {t:"03 tokens parity test", s:"done"},{t:"06 applytheme", s:"run"},
+  {t:"07 user theme file", s:"todo"},{t:"08 web client", s:"todo"}
+];
+const CMDS = [
+  {l:"approve selected", k:"action"},{l:"dismiss selected", k:"action"},
+  {l:"show board", k:"view"},{l:"show plan", k:"view"},
+  {l:"show conversation", k:"view"},{l:"compact density", k:"view"},
+  {l:"comfortable density", k:"view"},{l:"new session", k:"action"},
+  {l:"open changes panel", k:"action"},{l:"settings", k:"go"},
+  {l:"theme-variants tree — leaf 06", k:"session"},
+  {l:"bughunt wave a — omni providers", k:"session"}
+];
+
+const state = {view:"conversation", sel:null, selIds:new Set(), q:"",
+  density:"comfortable", convOpen:false, cmdOpen:false, cmdIdx:0, cmdQ:"",
+  boardSort:{col:"leaf", dir:1}, statMore:false};
+
+/* ------------------------------------------------------------------ queue */
+function itemLabel(it){
+  if (it.kind === "change") return "review changes · theme tokens";
+  if (it.kind === "claim") return "review memory claim";
+  if (it.kind === "permission") return "answer acp permission";
+  return it.t;
+}
+function renderQueue(){
+  const groups = ["needs action", "running", "recent"];
+  let html = "";
+  let count = 0;
+  groups.forEach((g) => {
+    const items = ITEMS.filter((i) => i.g === g);
+    count += items.length;
+    html += '<div class="qgroup" role="presentation"><span>' + g +
+      '</span><span class="c">' + items.length + '</span></div>';
+    items.forEach((it) => {
+      html += '<div class="qitem' + (it.urgent ? " urgent" : "") +
+        (it.st === "ok" ? " done" : "") + '" role="option" tabindex="0" data-id="' +
+        it.id + '" aria-selected="' + (state.sel === it.id) + '">' +
+        '<span class="ck" role="checkbox" aria-checked="' +
+        state.selIds.has(it.id) + '" aria-label="select ' + esc(it.t) + '"></span>' +
+        '<span class="t" title="' + esc(it.t) + '">' + esc(it.t) + '</span>' +
+        '<span class="time">' + esc(it.time) + '</span></div>';
+    });
+  });
+  $("qlist").innerHTML = html;
+  $("qcount").textContent = String(count);
+  $("qlist").querySelectorAll(".qitem").forEach((row) => {
+    row.addEventListener("click", (e) => {
+      if (e.target.closest(".ck")){
+        toggleSel(row.dataset.id); return;
+      }
+      state.sel = row.dataset.id;
+      renderQueue(); renderInspector();
+      row.focus();
+    });
+    row.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " "){
+        e.preventDefault(); state.sel = row.dataset.id;
+        renderQueue(); renderInspector();
+      }
+      if (e.key === "ArrowDown" || e.key === "ArrowUp"){
+        e.preventDefault();
+        const rows = Array.from(document.querySelectorAll(".qitem"));
+        const i = rows.indexOf(row);
+        const n = rows[i + (e.key === "ArrowDown" ? 1 : -1)];
+        if (n){ state.sel = n.dataset.id; renderQueue(); renderInspector();
+          const again = document.querySelector('.qitem[data-id="' + state.sel + '"]');
+          if (again) again.focus();
+        }
+      }
+    });
+  });
+  renderBulk();
+}
+function toggleSel(id){
+  if (state.selIds.has(id)) state.selIds.delete(id); else state.selIds.add(id);
+  renderQueue();
+}
+function renderBulk(){
+  const n = state.selIds.size;
+  $("bulkbar").classList.toggle("on", n > 0);
+  $("bulkcount").textContent = n + " selected";
+}
+
+/* ------------------------------------------------------------------ work */
+function renderWork(){
+  const s = $("surface");
+  if (state.view === "conversation"){
+    s.innerHTML = '<div class="pad">' + CONVO.map((m) =>
+      '<div class="msg ' + (m.who === "you" ? "you" : "") + '">' +
+      '<div class="who">' + m.who + '</div><div class="c"><p>' + m.t +
+      '</p></div></div>').join("") + '</div>';
+  } else if (state.view === "board"){
+    const rows = BOARD.slice().sort((a, b) => {
+      const c = state.boardSort.col;
+      const x = String(a[c]), y = String(b[c]);
+      return x.localeCompare(y) * state.boardSort.dir;
+    });
+    const th = (col, label, num) =>
+      '<th data-col="' + col + '"' + (num ? ' class="num"' : "") + '>' + label +
+      (state.boardSort.col === col ? '<span class="dir">' +
+        (state.boardSort.dir > 0 ? "&#9650;" : "&#9660;") + '</span>' : "") + '</th>';
+    s.innerHTML = '<table class="board"><thead><tr>' +
+      th("leaf","leaf") + th("phase","phase") + th("owner","owner") +
+      th("st","status") + th("files","files",true) + th("gate","gate") +
+      '</tr></thead><tbody>' + rows.map((r) =>
+      '<tr><td>' + esc(r.leaf) + '</td><td>' + esc(r.phase) + '</td><td>' +
+      esc(r.owner) + '</td><td><span class="pill ' + r.st + '">' + r.st +
+      '</span></td><td class="num">' + r.files + '</td><td>' + esc(r.gate) +
+      '</td></tr>').join("") + '</tbody></table>';
+    s.querySelectorAll("th[data-col]").forEach((h) => {
+      h.addEventListener("click", () => {
+        const c = h.dataset.col;
+        state.boardSort = {col:c, dir:state.boardSort.col === c ? -state.boardSort.dir : 1};
+        renderWork();
+      });
+    });
+  } else {
+    const done = PLAN.filter((p) => p.s === "done").length;
+    s.innerHTML = '<div class="pad"><p style="font:11px var(--mono);color:var(--faint);' +
+      'margin-bottom:10px">' + done + ' of ' + PLAN.length + ' leaves complete</p>' +
+      PLAN.map((p) => '<div class="pstep ' + p.s + '"><span class="ic" aria-hidden="true">' +
+      (p.s === "done" ? "\u2714" : p.s === "run" ? "\u25CF" : "") +
+      '</span><span>' + esc(p.t) + '</span><span class="st">' + p.s +
+      '</span></div>').join("") + '</div>';
+  }
+}
+
+/* ------------------------------------------------------------------ inspector */
+function renderInspector(){
+  const b = $("ibody");
+  if (!state.sel){
+    const urgent = ITEMS.filter((i) => i.g === "needs action").length;
+    b.innerHTML = '<div class="icard"><h3>nothing selected</h3>' +
+      '<div class="empty">' + urgent + ' items need action. pick one on the left, ' +
+      'or press j to walk the queue.</div></div>' +
+      '<div class="icard"><h3>queue summary</h3><div class="kv">' +
+      '<span class="k">needs action</span><span>' + urgent + '</span>' +
+      '<span class="k">running</span><span>' +
+      ITEMS.filter((i) => i.g === "running").length + '</span>' +
+      '<span class="k">recent</span><span>' +
+      ITEMS.filter((i) => i.g === "recent").length + '</span>' +
+      '<span class="k">selected</span><span>' + state.selIds.size + '</span>' +
+      '</div></div>';
+    return;
+  }
+  const it = ITEMS.find((x) => x.id === state.sel);
+  const acts = it.kind === "permission"
+    ? '<button class="primary" data-act="approve">allow once</button>' +
+      '<button data-act="deny" class="danger">deny</button>'
+    : it.kind === "claim" || it.kind === "change"
+      ? '<button class="primary" data-act="approve">approve</button>' +
+        '<button data-act="dismiss" class="danger">dismiss</button>'
+      : '<button data-act="open">open in editor</button>' +
+        '<button data-act="dismiss" class="danger">dismiss</button>';
+  b.innerHTML =
+    '<div class="icard"><h3>' + esc(it.kind) + '</h3>' +
+    '<div style="font-size:13.5px;margin-bottom:9px">' + esc(it.t) + '</div>' +
+    '<div class="kv"><span class="k">group</span><span>' + esc(it.g) + '</span>' +
+    '<span class="k">path</span><span>' + esc(it.detail.file) + '</span>' +
+    '<span class="k">age</span><span>' + esc(it.time) + '</span>' +
+    '<span class="k">state</span><span>' + esc(it.st) + '</span></div>' +
+    '<div class="actions">' + acts + '</div></div>' +
+    '<div class="icard"><h3>change</h3><div class="diff">' +
+    esc(it.detail.diff).split("\n").map((line) =>
+      '<span class="' + (line.startsWith("+") ? "add" : line.startsWith("-") ?
+        "del" : "") + '">' + esc(line) + '</span>').join("\n") + '</div></div>' +
+    '<div class="icard"><h3>related</h3><div class="empty">' +
+    'leaf-06 · theme-variants tree · phase 1 contracts</div></div>';
+  b.querySelectorAll("[data-act]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const act = btn.dataset.act;
+      if (act === "approve" || act === "dismiss" || act === "deny"){
+        const idx = ITEMS.indexOf(it);
+        if (idx >= 0) ITEMS.splice(idx, 1);
+        state.sel = null;
+        renderQueue(); renderInspector(); updateChips();
+        $("statemini").innerHTML = "<b>" + esc(act) + "ed</b> · " + esc(it.kind) +
+          " removed from queue";
+      } else {
+        $("statemini").innerHTML = "<b>opened</b> · " + esc(it.detail.file);
+      }
+    });
+  });
+}
+function updateChips(){
+  const pending = ITEMS.filter((i) => i.g === "needs action").length;
+  $("chipchanges").textContent = pending + " pending";
+  $("chipchanges").style.display = pending ? "" : "none";
+}
+
+/* ------------------------------------------------------------------ omni */
+function renderOmni(){
+  const q = state.q.toLowerCase();
+  if (!q){ renderQueue(); return; }
+  const hits = ITEMS.filter((i) => i.t.toLowerCase().includes(q));
+  $("qlist").innerHTML = '<div class="qgroup"><span>filter "' + esc(state.q) +
+    '"</span><span class="c">' + hits.length + '</span></div>' +
+    (hits.length ? hits.map((it) => '<div class="qitem" role="option" tabindex="0" ' +
+      'data-id="' + it.id + '" aria-selected="' + (state.sel === it.id) + '">' +
+      '<span class="ck" role="checkbox" aria-checked="' + state.selIds.has(it.id) +
+      '" aria-label="select"></span><span class="t">' + esc(it.t) +
+      '</span><span class="time">' + esc(it.time) + '</span></div>').join("")
+      : '<div class="icard" style="margin:10px"><div class="empty">no item matches</div></div>');
+  $("qlist").querySelectorAll(".qitem").forEach((row) => {
+    row.addEventListener("click", () => {
+      state.sel = row.dataset.id; renderQueue(); renderInspector();
+    });
+  });
+}
+
+/* ------------------------------------------------------------------ command */
+function fuzzy(q, s){
+  q = q.toLowerCase(); s = s.toLowerCase();
+  if (!q) return true;
+  let i = 0;
+  for (const ch of s){ if (ch === q[i]) i++; if (i === q.length) return true; }
+  return false;
+}
+function renderCmd(){
+  const items = CMDS.filter((c) => fuzzy(state.cmdQ, c.l));
+  state.cmdItems = items;
+  if (state.cmdIdx >= items.length) state.cmdIdx = Math.max(0, items.length - 1);
+  $("cmdlist").innerHTML = items.length
+    ? items.map((c, i) => '<button class="cmditem" role="option" aria-selected="' +
+      (i === state.cmdIdx) + '" data-i="' + i + '"><span>' + esc(c.l) +
+      '</span><span class="kind">' + esc(c.k) + '</span></button>').join("")
+    : '<div class="cmditem" style="color:var(--faint)">no command matches</div>';
+  $("cmdlist").querySelectorAll(".cmditem[data-i]").forEach((b) =>
+    b.addEventListener("click", () => runCmd(Number(b.dataset.i))));
+}
+function openCmd(){
+  state.cmdOpen = true; state.cmdQ = ""; state.cmdIdx = 0;
+  $("overlay").classList.add("open"); $("cmdinput").value = "";
+  renderCmd(); $("cmdinput").focus();
+}
+function closeCmd(){ state.cmdOpen = false; $("overlay").classList.remove("open"); }
+function runCmd(i){
+  const c = (state.cmdItems || CMDS)[i];
+  if (!c) return;
+  closeCmd();
+  if (c.l === "approve selected"){ bulkAction("approved"); return; }
+  if (c.l === "dismiss selected"){ bulkAction("dismissed"); return; }
+  if (c.l === "show board"){ setView("board"); return; }
+  if (c.l === "show plan"){ setView("plan"); return; }
+  if (c.l === "show conversation"){ setView("conversation"); return; }
+  if (c.l === "compact density"){ setDensity("compact"); return; }
+  if (c.l === "comfortable density"){ setDensity("comfortable"); return; }
+  if (c.k === "session"){ $("worktitle").textContent = c.l; return; }
+  $("statemini").innerHTML = "<b>" + esc(c.l) + "</b> · mockup";
+}
+
+/* ------------------------------------------------------------------ bulk */
+function bulkAction(verb){
+  if (!state.selIds.size) return;
+  const ids = Array.from(state.selIds);
+  ids.forEach((id) => {
+    const idx = ITEMS.findIndex((x) => x.id === id);
+    if (idx >= 0) ITEMS.splice(idx, 1);
+  });
+  state.selIds.clear();
+  if (state.sel && !ITEMS.find((x) => x.id === state.sel)) state.sel = null;
+  renderQueue(); renderInspector(); updateChips();
+  $("statemini").innerHTML = "<b>" + ids.length + " " + verb + "</b> · queue updated";
+}
+
+/* ------------------------------------------------------------------ views */
+function setView(v){
+  state.view = v;
+  document.querySelectorAll(".seg button").forEach((b) =>
+    b.setAttribute("aria-selected", String(b.dataset.v === v)));
+  renderWork();
+}
+function setDensity(d){
+  state.density = d;
+  document.body.classList.toggle("compact", d === "compact");
+  document.querySelectorAll(".density button").forEach((b) =>
+    b.setAttribute("aria-pressed", String(b.dataset.d === d)));
+}
+
+/* ------------------------------------------------------------------ send */
+function send(){
+  const ta = $("input");
+  const text = ta.value.trim();
+  if (!text) return;
+  CONVO.push({who:"you", t:esc(text)});
+  ta.value = ""; ta.style.height = "auto";
+  if (state.view !== "conversation") setView("conversation"); else renderWork();
+  $("statemini").innerHTML = "<b>working</b> · turn 43";
+  setTimeout(() => {
+    CONVO.push({who:"meept", t:"mockup only — no daemon behind this page. the queue, " +
+      "inspector, bulk actions and density control all work."});
+    renderWork();
+    $("statemini").innerHTML = "<b>idle</b> · turn 43";
+  }, 700);
+}
+
+/* ------------------------------------------------------------------ wiring */
+$("send").addEventListener("click", send);
+$("input").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey){ e.preventDefault(); send(); }
+});
+$("input").addEventListener("input", (e) => {
+  e.target.style.height = "auto";
+  e.target.style.height = Math.min(150, e.target.scrollHeight) + "px";
+});
+document.querySelector(".seg").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-v]");
+  if (b) setView(b.dataset.v);
+});
+document.querySelector(".density").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-d]");
+  if (b) setDensity(b.dataset.d);
+});
+$("omni").addEventListener("input", (e) => {
+  const v = e.target.value;
+  if (v.startsWith(">")){ state.q = ""; renderQueue(); openCmd();
+    $("cmdinput").value = v.slice(1); state.cmdQ = v.slice(1); renderCmd(); return; }
+  state.q = v; renderOmni();
+});
+$("omni").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && state.q){
+    const first = ITEMS.find((i) => i.t.toLowerCase().includes(state.q.toLowerCase()));
+    if (first){ state.sel = first.id; renderInspector(); }
+  }
+  if (e.key === "Escape"){ $("omni").value = ""; state.q = ""; renderQueue(); }
+});
+$("qselectall").addEventListener("click", () => {
+  const visible = Array.from(document.querySelectorAll(".qitem")).map((r) => r.dataset.id);
+  const all = visible.every((id) => state.selIds.has(id));
+  visible.forEach((id) => all ? state.selIds.delete(id) : state.selIds.add(id));
+  renderQueue();
+});
+$("bulkapprove").addEventListener("click", () => bulkAction("approved"));
+$("bulkdismiss").addEventListener("click", () => bulkAction("dismissed"));
+$("inspectclear").addEventListener("click", () => {
+  state.sel = null; renderQueue(); renderInspector();
+});
+$("chipchanges").addEventListener("click", () => {
+  const first = ITEMS.find((i) => i.kind === "change");
+  if (first){ state.sel = first.id; renderQueue(); renderInspector(); }
+});
+$("chipacp").addEventListener("click", () => {
+  const first = ITEMS.find((i) => i.kind === "permission");
+  if (first){ state.sel = first.id; renderQueue(); renderInspector(); }
+});
+$("btnhelp").addEventListener("click", () => {
+  $("statemini").innerHTML = "<b>keys</b> · cmd+k palette · j/k queue · " +
+    "enter select · cmd+1..3 views · esc clear";
+});
+$("statbtn").addEventListener("click", () => {
+  state.statMore = !state.statMore;
+  $("statbtn").setAttribute("aria-expanded", String(state.statMore));
+  $("statemore").textContent = state.statMore
+    ? "session: leaf 06 · project: meept · verbosity: normal · acp 1 · branch leaf/06 · 0 unpushed"
+    : "session: leaf 06 · project: meept";
+});
+$("cmdinput").addEventListener("input", (e) => {
+  state.cmdQ = e.target.value; state.cmdIdx = 0; renderCmd();
+});
+$("overlay").addEventListener("click", (e) => {
+  if (e.target.id === "overlay") closeCmd();
+});
+
+document.addEventListener("keydown", (e) => {
+  const cmd = e.metaKey || e.ctrlKey;
+  if (e.key === "Escape"){
+    if (state.cmdOpen){ closeCmd(); return; }
+    if (state.q){ $("omni").value = ""; state.q = ""; renderQueue(); }
+    return;
+  }
+  if (state.cmdOpen && (e.key === "ArrowDown" || e.key === "ArrowUp")){
+    e.preventDefault();
+    const n = (state.cmdItems || CMDS).length || 1;
+    state.cmdIdx = (state.cmdIdx + (e.key === "ArrowDown" ? 1 : -1) + n) % n;
+    renderCmd(); return;
+  }
+  if (state.cmdOpen && e.key === "Enter"){
+    e.preventDefault(); runCmd(state.cmdIdx); return;
+  }
+  if (cmd && e.key.toLowerCase() === "k"){ e.preventDefault(); openCmd(); return; }
+  if (cmd && /^[1-3]$/.test(e.key)){
+    e.preventDefault(); setView(["conversation","board","plan"][Number(e.key) - 1]); return;
+  }
+  if (!cmd && (e.key === "j" || e.key === "k") &&
+      !["INPUT","TEXTAREA"].includes(document.activeElement.tagName)){
+    e.preventDefault();
+    const rows = Array.from(document.querySelectorAll(".qitem"));
+    if (!rows.length) return;
+    const cur = rows.findIndex((r) => r.dataset.id === state.sel);
+    const next = rows[Math.max(0, Math.min(rows.length - 1,
+      cur + (e.key === "j" ? 1 : -1)))];
+    state.sel = next.dataset.id;
+    renderQueue(); renderInspector();
+    const again = document.querySelector('.qitem[data-id="' + state.sel + '"]');
+    if (again) again.focus();
+  }
+});
+
+renderQueue(); renderWork(); renderInspector(); updateChips();
+</script>
+</body>
+</html>
