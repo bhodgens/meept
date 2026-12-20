@@ -214,9 +214,17 @@ is testable without a provider graph):
 List<ChangeCardModel> projectPendingChanges({
   required String sessionId,
   required List<String> paths,
+  int? ageSecs,        // added by leaf 03-02: a path list cannot carry age
+  int? addedLines,     // added by leaf 03-02: nor diffstat
+  int? removedLines,
 });
 class ChangeCardsPane extends StatelessWidget { /* composes cards + empty state */ }
-``` `option A` resolves through the existing approve path. `option B` opens
+```
+
+Correction 2026-12-19: the three optional parameters were added because the `why`
+line needs counts and age, which the two-argument projection cannot supply. The
+gate's two-argument call still passes. Also: the question string has NO trailing
+`?` (the gate pins it; the earlier field comment here showed one). `option A` resolves through the existing approve path. `option B` opens
 the existing changes tool panel. If the count is 0 the drawer renders the empty
 state, never a card.
 
@@ -375,19 +383,19 @@ commit, fix the staged set; never `--no-verify` for `.dart` files.
 | 01-01 shell scaffold | REVIEWED | 49c302011 | 5 new files; gui_shell 5/5, accent_law 2/2; rail gate blocked on 01-02 |
 | 01-02 navigation model | REVIEWED | b8db31e63 | all 7 routes mount GuiShell; shell 5/5, rail 8/8 (after gate repair 0790ee6d0), flows 7/7, overwatch order 3/3 |
 | 01-03 dialog extraction | REVIEWED | e8e7a2235 | home_screen 768->492; palette/help/connection extracted; gui_flows 7/7 + 24/24 on real HomeScreen |
-| 01-04 legacy removal | PENDING | — | — |
+| 01-04 legacy removal | IN_PROGRESS | — | dispatched; also owns GUI key parity (the rail advertises c s l t e o q, the palette still binds p/o) |
 | 02-01 chat header | REVIEWED | 2faf3e741 | 48px surface header, no accent band; 5/5 harness; branch chip unwired (issue 281) |
 | 02-02 composer | REVIEWED | e739946d6 | pane-wide, live chips, 44x44 send; orchestrator fixed 8 Icons.send refs; hints filed as 282 |
 | 02-03 reading measure | REVIEWED | 66a4416be | 0.84 at all widths, cap removed; orchestrator repointed blueInfo to secondary |
 | 03-01 session column | REVIEWED | 0ef13a1e9 | 774 lines, project grouping, filters; 1/4 gate pending mount; per-row GET filed as 283 |
-| 03-02 attention cards | IN_PROGRESS | — | dispatched; gate test read first so symbols match exactly |
+| 03-02 attention cards | REVIEWED | — | 6/6; card strings pinned; Q7 keep-confirm; GUI-C5 widened with 3 optional params |
 | 03-03 context drawer | REVIEWED | 449e07077 | 340 open / 0.0 measured closed (unmounted), 3 tabs in order, plan tab reuses PlansTab providers, cmd+backslash wired, esc scoped |
 | 04-01 go default variant | REVIEWED | ce94080f1 | 10 variants, 19 roles, meept default in code + config/client.json5; go build clean, theme + internal/tui green; 2 declared paths were wrong and are corrected; issues 279, 280 filed |
 | 04-02 dart default variant | REVIEWED | 80abb9cb6 | 19 roles, info #FFAA33, textMuted #8A93A3; test/theme 38/38; 1 scope extension accepted (settings_panel dropdown fallback); follow-up issue #278 |
 | 05-00T tui gate | REVIEWED | — | 4 tagged Go files; 22 RED symbols verified with -gcflags=-e; untagged suite stays green |
 | 05-01 tui shell layout | REVIEWED | see git log | widths 4/35/34/59 at 132, 4/25/0/67 at 96, 0/0/0/80 at 80; column moved left; 10 goldens reviewed; U1000 helper deleted |
-| 05-02 tui overwatch view | IN_PROGRESS | — | dispatched with the owner key remap (projects p, plans l, overwatch o) |
-| 05-03 tui change cards | PENDING | — | — |
+| 05-02 tui overwatch view | REVIEWED | cc9b81f20 | remap landed TUI-side; overwatch view + palette search/overwatch; exposed the GUI key mismatch now owned by 01-04 |
+| 05-03 tui change cards | IN_PROGRESS | — | dispatched; also deletes the pending-changes modal (owner Q7) and lifts the last tag |
 
 ## Execution Budgets
 
@@ -617,6 +625,22 @@ Updated by the orchestrator between waves. Resume from this block, not from memo
 - 01-02 failure attribution: the child's work was complete and correct; its
   final report failed output_schema validation after one retry. Verified by
   re-running the suites myself rather than trusting or discarding the report.
+- Issues filed (running total from this tree's reviews):
+  - #277 keybindings are duplicated per client and partly hard-coded
+  - #278 colors.dart seeds _active from cyberpunk (+ command_handler_theme fallback)
+  - #279 TUI theme picker shows 9 of 10 variants
+  - #280 App panics on a zero-value App (nil tabFlash)
+  - #281 branch chip reads a provider nothing sets
+  - #282 two advertised hints with no bindings
+  - #283 one message-count GET per row
+  - #284 goldens render a doubled 'queue: queue:' label
+  - #285 pending-change/claim providers leak dio timers on dispose
+  - #286 how to review the deleted layouts (filed to satisfy 01-04 step 6)
+  - #287 a changes source in attention.list (filed to satisfy 01-04 step 7)
+- GUI key parity defect found by 05-02 and assigned to 01-04: the rail renders
+  kSectionKeys (c s l t e o q) while command_palette.dart still binds plans 'p',
+  projects 'o', and binds 'p' twice (plans + voice). 01-04 fixes it and flips
+  gui_inventory.json to gui:true for plans/projects/overwatch/search.
 - Issues filed from the theme branch reviews:
   - #278 extended by comment: `command_handler_theme.go:34` is a second literal
     'cyberpunk' fallback (same class as `colors.dart:22`).
