@@ -11,6 +11,11 @@ library;
 
 // ===== OW-C2: attention item =====
 
+/// OW-C2 kind tag for staged file changes (issue #287): the pending-changes
+/// registry bridged into the feed, session-scoped at the source and
+/// project-attributed through the session binding.
+const String attentionKindChanges = 'changes';
+
 /// One option in an attention card's A/B choice (`options[]`).
 /// `resolve` is the leaf-07 option-level wiring: when the option names an
 /// action with a real backend rpc (today task_approval's reject ->
@@ -190,6 +195,46 @@ class AttentionItem {
     'age_secs': ageSecs,
     'resolve': resolve.toJson(),
   };
+}
+
+/// The resolve envelope an option dispatches, or null when the option names
+/// no server action (the caller renders it disabled with a tooltip — the
+/// leaf-07 disabled-option rule).
+///
+/// Option-level `options[].resolve` wins: the feed names the rpc THAT option
+/// runs (task_approval's reject -> `task.reject`, the `changes` kind's
+/// reject -> `changes.reject`). Otherwise the frozen leaf-06 item-level rule
+/// decides: the item's `resolve.rpc` verb matched against the option label
+/// selects the live button, unknown verbs fall back to the recommendation
+/// key, then option 'A' — never a call the item itself did not name.
+///
+/// One rule, two callers: the overwatch attention pane and the drawer's
+/// change cards (which project feed `changes` items) both read it here, so a
+/// paired option cannot be live on one surface and dead on the other.
+AttentionResolve? resolveForOption(AttentionItem item, AttentionOption opt) {
+  final own = opt.resolve;
+  if (own != null && own.rpc.isNotEmpty) return own;
+  if (!isLiveOption(item, opt)) return null;
+  return item.resolve.rpc.isEmpty ? null : item.resolve;
+}
+
+/// The frozen leaf-06 live-option rule: item-level `resolve.rpc` verb matched
+/// against the option label selects the live button; unknown rpc verbs fall
+/// back to the recommendation key, then option 'A'.
+bool isLiveOption(AttentionItem item, AttentionOption opt) {
+  final rpc = item.resolve.rpc.toLowerCase();
+  if (rpc.isEmpty) return false;
+  final verb = rpc.split('.').last;
+  final label = opt.label.toLowerCase();
+  if (verb.contains('cancel') || verb.contains('stop')) {
+    return label.contains('cancel') || label.contains('stop');
+  }
+  if (verb.contains('reject')) return label.contains('reject');
+  if (verb.contains('approve')) return label.contains('approve');
+  if (verb.contains('reopen')) return label.contains('reopen');
+  final rec = item.recommendation?.key ?? '';
+  if (rec.isNotEmpty) return opt.key == rec;
+  return opt.key == 'A';
 }
 
 // ===== OW-C1: project.missions =====

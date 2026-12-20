@@ -183,6 +183,32 @@ class StubDaemon {
   _sessionMessages = {};
   int _submitCount = 0;
 
+  /// Scripted OW-C2 attention items served by GET /api/v1/attention
+  /// (internal/rpc/attention.go AttentionItem shapes, `{items: []}` envelope).
+  /// Empty until a test scripts them — the GUI's attention feed and the
+  /// drawer's change cards both read this one route.
+  List<Map<String, dynamic>> _attentionItems = const [];
+
+  /// POST /api/v1/bus/call bodies, in call order (`{method, params}`). The
+  /// resolve-path tests read this to prove WHICH rpc an option dispatched.
+  final List<Map<String, dynamic>> _busCalls = [];
+
+  /// Per-session scripted pending-change rows for
+  /// GET /api/v1/sessions/{id}/pending-changes (bare array: id, file_path,
+  /// diff, created_at, expires_at).
+  final Map<String, List<Map<String, dynamic>>> _pendingChanges = {};
+
+  /// Accept/reject ids recorded off POST
+  /// /api/v1/pending-changes/{id}/{accept,reject}, in call order.
+  final List<String> _acceptedChangeIds = [];
+  final List<String> _rejectedChangeIds = [];
+
+  /// Number of GET /api/v1/sessions/{id}/pending-changes requests served. The
+  /// drawer's change CARDS must come from the attention feed (issue #286), so
+  /// a card render leaves this at ZERO; the footer/status counts are the only
+  /// readers of this route.
+  int _pendingChangesRequestCount = 0;
+
   /// Number of GET /api/v1/sessions/{id}/messages requests served. The
   /// session column must never hit this route to learn a row's count (issue
   /// #283): the list payload carries `message_count` for every row.
@@ -337,6 +363,36 @@ class StubDaemon {
     _projectStatus[projectId] = Map<String, dynamic>.from(status);
   }
 
+  /// Script the OW-C2 attention feed body (`{items: [...]}`, item maps already
+  /// in the Go handler's wire shape — see internal/rpc/attention.go
+  /// AttentionItem: id, kind, project_id, goal_id, plan_id, task_id, step_id,
+  /// question, why, options[{key,label,resolve?}], recommendation, evidence,
+  /// created_at, age_secs, resolve).
+  void enqueueAttentionItems(List<Map<String, dynamic>> items) {
+    _attentionItems = List.of(items);
+  }
+
+  /// Script GET /api/v1/sessions/{id}/pending-changes (bare array of
+  /// `{id, file_path, diff, created_at, expires_at}`).
+  void enqueuePendingChanges(
+    String sessionId,
+    List<Map<String, dynamic>> entries,
+  ) {
+    _pendingChanges[sessionId] = List.of(entries);
+  }
+
+  /// Bodies POSTed to /api/v1/bus/call, in call order.
+  List<Map<String, dynamic>> get busCalls => List.unmodifiable(_busCalls);
+
+  /// Change ids accepted through POST /api/v1/pending-changes/{id}/accept.
+  List<String> get acceptedChangeIds => List.unmodifiable(_acceptedChangeIds);
+
+  /// Change ids rejected through POST /api/v1/pending-changes/{id}/reject.
+  List<String> get rejectedChangeIds => List.unmodifiable(_rejectedChangeIds);
+
+  /// Number of GET /api/v1/sessions/{id}/pending-changes requests served.
+  int get pendingChangesRequestCount => _pendingChangesRequestCount;
+
   /// Push [event] to every connected WebSocket client the daemon's
   /// per-connection session filter selects for it
   /// (transformBusEventToWS envelope: {"type": <type>, "data": <payload>}).
@@ -453,6 +509,74 @@ class StubDaemon {
           'projects': _projects,
           'count': _projects.length,
         });
+      }
+      final projectMissionsMatch = RegExp(
+        r'^/api/v1/projects/([^/]+)/missions$',
+      ).firstMatch(path);
+      if (req.method == 'GET' && projectMissionsMatch != null) {
+        // OW-C1 GET /api/v1/projects/{id}/missions shape
+        // (internal/rpc/project_missions.go): project + missions + the
+        // project's attention slice. The stub serves an empty mission set —
+        // the attention feed is scripted separately.
+        final id = projectMissionsMatch.group(1)!;
+        return _writeJson(req, 200, {
+          'project': {'id': id, 'name': id, 'mode': 'git', 'status': 'active'},
+          'missions': const <Map<String, dynamic>>[],
+          'attention': const <Map<String, dynamic>>[],
+        });
+      }
+      if (req.method == 'GET' && path == '/api/v1/attention') {
+        // OW-C2 attention.list mirror (internal/rpc/attention.go handleAttentionList):
+        // {"items": [...], "count": N}; ?project_id= scopes the feed, which
+        // the handler implements by filtering item.project_id.
+        final projectId = req.uri.queryParameters['project_id'] ?? '';
+        final items = projectId.isEmpty
+            ? _attentionItems
+            : _attentionItems
+                  .where((item) => item['project_id'] == projectId)
+                  .toList(growable: false);
+        return _writeJson(req, 200, {'items': items, 'count': items.length});
+      }
+      if (req.method == 'POST' && path == '/api/v1/bus/call') {
+        // POST /api/v1/bus/call (the RPC bridge every attention resolve uses):
+        // record {method, params} and answer {"result": {}}. The attention
+        // resolve contract is "dispatch the feed's own envelope", so the test
+        // asserts the METHOD + PARAMS that arrived, not a side effect.
+        final raw = await utf8.decoder.bind(req).join();
+        Map<String, dynamic> body = {};
+        if (raw.isNotEmpty) {
+          final decoded = jsonDecode(raw);
+          if (decoded is Map) {
+            body = decoded.map((k, v) => MapEntry('$k', v));
+          }
+        }
+        _busCalls.add(body);
+        return _writeJson(req, 200, {'result': <String, dynamic>{}});
+      }
+      final pendingChangesMatch = RegExp(
+        r'^/api/v1/sessions/([^/]+)/pending-changes$',
+      ).firstMatch(path);
+      if (req.method == 'GET' && pendingChangesMatch != null) {
+        // listPendingChanges: a BARE array ({id, file_path, diff, created_at,
+        // expires_at}). Only the pending-count surfaces read this route now
+        // (issue #286 moved the change cards onto the attention feed).
+        _pendingChangesRequestCount++;
+        final sid = pendingChangesMatch.group(1)!;
+        return _writeJson(req, 200, _pendingChanges[sid] ?? const []);
+      }
+      final changeResolveMatch = RegExp(
+        r'^/api/v1/pending-changes/([^/]+)/(accept|reject)$',
+      ).firstMatch(path);
+      if (req.method == 'POST' && changeResolveMatch != null) {
+        // POST /api/v1/pending-changes/{id}/accept -> {status:"applied"}
+        // POST /api/v1/pending-changes/{id}/reject -> {status:"rejected"}
+        final id = changeResolveMatch.group(1)!;
+        if (changeResolveMatch.group(2) == 'accept') {
+          _acceptedChangeIds.add(id);
+          return _writeJson(req, 200, {'status': 'applied'});
+        }
+        _rejectedChangeIds.add(id);
+        return _writeJson(req, 200, {'status': 'rejected'});
       }
       final projectStatusMatch = RegExp(
         r'^/api/v1/projects/([^/]+)/status$',
