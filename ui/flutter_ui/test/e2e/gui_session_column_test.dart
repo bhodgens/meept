@@ -27,6 +27,7 @@ import 'package:go_router/go_router.dart';
 
 import 'package:meept_ui/core/router.dart';
 import 'package:meept_ui/features/home/widgets/session_column.dart';
+import 'package:meept_ui/providers/providers.dart' show sessionProvider;
 
 import 'pump_app.dart';
 import 'stub_daemon.dart';
@@ -63,24 +64,62 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   useRealHttp();
 
-  Future<GoRouter> pumpSessions(WidgetTester tester, StubDaemon daemon) async {
+  /// The pumped shell, rebuilt by [app] when a test needs another frame on
+  /// the real event loop (see [pumpSessions]).
+  late ProviderContainer container;
+  late GoRouter router;
+
+  Widget app() => UncontrolledProviderScope(
+    container: container,
+    child: MaterialApp.router(routerConfig: router),
+  );
+
+  /// Pump the shell on the sessions route and settle its real daemon calls.
+  ///
+  /// The session list arrives over HTTP from the StubDaemon, triggered by
+  /// the sessions view's post-frame load. Only `runAsync` gives dio a real
+  /// event loop, so the pump and the wait happen inside it (the discipline
+  /// gui_flows_test.dart uses). The per-row `N msgs` counts are seeded the
+  /// same way — created and awaited here, with a listener holding each
+  /// autoDispose entry alive — so the frame that mounts the rows reads
+  /// already-resolved providers instead of queueing a dio request on the
+  /// fake clock, whose timeout Timer would fail teardown.
+  Future<void> pumpSessions(WidgetTester tester, StubDaemon daemon) async {
     tester.view.physicalSize = const Size(1440, 900);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    final container = ProviderContainer(overrides: stubOverrides(daemon));
+    container = ProviderContainer(overrides: stubOverrides(daemon));
     addTearDown(container.dispose);
-    final r = buildRouter(initialLocation: '/sessions');
-    addTearDown(r.dispose);
+    router = buildRouter(initialLocation: '/sessions');
+    addTearDown(router.dispose);
 
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: MaterialApp.router(routerConfig: r),
-      ),
-    );
+    await tester.runAsync(() async {
+      await tester.pumpWidget(app());
+      final deadline = DateTime.now().add(const Duration(seconds: 10));
+      while (DateTime.now().isBefore(deadline)) {
+        if (container.read(sessionProvider).sessions.isNotEmpty) break;
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+
+      final ids = container
+          .read(sessionProvider)
+          .sessions
+          .map((s) => s.id)
+          .toList();
+      for (final id in ids) {
+        final sub = container.listen(
+          sessionMessageCountProvider(id),
+          (_, __) {},
+        );
+        addTearDown(sub.close);
+      }
+      await Future.wait([
+        for (final id in ids)
+          container.read(sessionMessageCountProvider(id).future),
+      ]);
+    });
     await tester.pump();
-    return r;
   }
 
   group('session column (Q1 preserved session list)', () {
@@ -130,7 +169,16 @@ void main() {
         reason: 'nothing is selected before the tap',
       );
 
-      await tester.tap(find.byKey(k('session-row-sess-beta')));
+      // Select on the real event loop: the tap mounts the overview detail
+      // pane, whose initState fetches tasks/plans/trace. Starting those on
+      // the fake clock would leave dio's timers pending forever, so tap,
+      // render the selected frame and let the replies land inside runAsync
+      // (the same discipline pumpSessions uses).
+      await tester.runAsync(() async {
+        await tester.tap(find.byKey(k('session-row-sess-beta')));
+        await tester.pumpWidget(app());
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+      });
       await tester.pump();
 
       final after = tester
@@ -153,6 +201,18 @@ void main() {
   });
 
   group('needs review filter', () {
+    // The stub must start OUTSIDE the widget-test fake clock: its HttpServer
+    // arms a 2-minute idleTimeout Timer, and one created inside the test
+    // body's fake zone is still pending at teardown (setUp runs on the real
+    // event loop, which is why the other groups start it there too).
+    late StubDaemon daemon;
+
+    setUp(() async {
+      daemon = await StubDaemon.start();
+      addTearDown(() async => daemon.dispose());
+      daemon.enqueueSessionList(twoProjects());
+    });
+
     test('TestSessionColumnFilters: only pending changes or claims pass', () {
       expect(
         sessionNeedsReview(pendingChanges: 0, pendingClaims: 0),
@@ -173,10 +233,6 @@ void main() {
 
     testWidgets('TestSessionColumnHasNeedsReviewChip: the filter is reachable '
         'from the column', (tester) async {
-      final daemon = await StubDaemon.start();
-      addTearDown(() async => daemon.dispose());
-      daemon.enqueueSessionList(twoProjects());
-
       await pumpSessions(tester, daemon);
 
       expect(
