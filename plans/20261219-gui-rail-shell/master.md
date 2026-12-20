@@ -4,8 +4,10 @@
 
 - Tree: `plans/20261219-gui-rail-shell/`
 - Kind: code tree (Flutter GUI only, no Go changes)
-- Source of truth for visual layout: `sketches/gui-layouts/02-variant-a-rail-split.html`
+- Source of truth for the GUI layout: `sketches/gui-layouts/02-variant-a-rail-split.html`
   (owner-picked variant; committed on branch `gui-layout-explore`, commit `4e99124f2`)
+- Source of truth for the TUI layout: `sketches/gui-layouts/05-tui-rail-split.html`
+  (character-accurate, three terminal sizes, interactive)
 - Secondary reference for the changes card: `sketches/gui-layouts/04-variant-c-command-center.html`
   (its inspector "claim" block defines the anatomy copied in GUI-C4)
 - Base commit: `a195d966c` (main, plus the overwatch tree already merged as `bc6a34d34`)
@@ -19,9 +21,15 @@ every leaf (R1-R7 in Requirement Traceability). The overwatch tab, merged in
 `bc6a34d34`, must appear in the rail with the same position it has in the tab bar
 today: after agents, before queue.
 
-Non-goals: no backend, RPC or HTTP changes. No token or palette edits (the
-theme-variants tree `f6fa24d28` froze those roles; `TestNoHardcodedVariantLists`
-guards them). No new light theme. No mobile layout.
+In scope: the Flutter GUI and the Go bubbletea TUI (`internal/tui`). Both clients
+ship the same shell, the same seven sections in the same order, and the same
+change-card anatomy.
+
+Non-goals: no daemon, RPC, store or HTTP changes. No token edits beyond adding the
+one new variant in branch 04 (the theme-variants tree `f6fa24d28` froze the 18
+roles; `TestNoHardcodedVariantLists` guards them). No new light theme. No mobile
+layout. No new TUI RPC: the overwatch view reuses `project.missions` and
+`attention.list`.
 
 ## Mockup-to-Feature Map
 
@@ -129,6 +137,22 @@ is removed rather than raised.
   selectable and unchanged.
 - Brand text is `meept`, lowercase, spelled out (R6). No `mp` monogram.
 
+### TUI-C1..C3: TUI shell contracts
+
+The TUI half has three contracts of its own, stated in full in
+`05-tui/orchestrator.md` so they sit beside the leaves that implement them:
+
+- TUI-C1 geometry in cells: rail 4, session column 25 (or min(30%,35) floor 25),
+  context panel 34, status 1 line. Panel hidden under 120 cols; rail and column
+  hidden under 90. The session column moves from the RIGHT edge to the LEFT.
+- TUI-C2 view parity: `1 chat, 2 sessions, 3 plans, 4 tasks, 5 agents,
+  6 overwatch, 7 queue`. Memory, search, activity and kanban become
+  palette-only. This re-numbers the TUI deliberately.
+- TUI-C3 change cards: the GUI-C4 anatomy rendered in cells.
+
+The shared values (section order, card field order) are authoritative in the GUI
+contracts; the TUI contracts may not contradict them.
+
 ### GUI-C4: Change card anatomy (R4)
 
 Copied from `04-variant-c-command-center.html` inspector block, which the
@@ -210,6 +234,11 @@ config, shipped `config/meept.json5`, and the Flutter startup fallback.
 | 04 | `04-theme-variant/orchestrator.md` | branch | 00T | — |
 | 04-01 | `04-theme-variant/01-go-default-variant.md` | leaf (Go) | 00T | 40K |
 | 04-02 | `04-theme-variant/02-dart-default-variant.md` | leaf (Dart) | 04-01 | 35K |
+| 05 | `05-tui/orchestrator.md` | branch | 00T | — |
+| 05-00T | `05-tui/00T-tui-gate.md` | leaf (gate, Go) | 00T | 45K |
+| 05-01 | `05-tui/01-tui-shell-layout.md` | leaf (Go) | 05-00T | 60K |
+| 05-02 | `05-tui/02-tui-overwatch-view.md` | leaf (Go) | 05-01 | 55K |
+| 05-03 | `05-tui/03-tui-change-cards.md` | leaf (Go) | 05-02 | 50K |
 
 ## Dispatch Protocol
 
@@ -240,6 +269,11 @@ per leaf): Go tokens and default first.
 const copy matches a real registry entry. This wave can run in parallel with
 wave 4 if `01-04` has already been reviewed, because their file sets are
 disjoint: 01-04 deletes GUI shells, 04-02 edits `lib/theme/`.
+
+**Waves 7-10 — TUI, sequential by necessity.** `05-00T` (Go gate), then
+`05-01`, then `05-02`, then `05-03`. All three implementation leaves edit
+`internal/tui/app.go`, so they are ordered, not parallel; a parallel dispatch on
+one file costs a stopped child and a re-serialize.
 
 **Per leaf, after the implementer returns:**
 1. Review in-session (main model, never a delegated reviewer). Read the changed
@@ -297,6 +331,9 @@ commit, fix the staged set; never `--no-verify` for `.dart` files.
 | R9 | new default theme using the pre-theme orange and green motif, no blue | 04-01, 04-02, 01-01 |
 | R10 | compact rail mode for short windows | 01-01, 00T |
 | R11 | GitHub issue recording how to review the deleted layouts' absence | 01-04 |
+| R12 | TUI renders the same shell, sections and order as the GUI | 05-01, 05-02 |
+| R13 | TUI shows change cards with the same anatomy | 05-03 |
+| R14 | overwatch reachable from the TUI | 05-02 |
 
 ## Completion Tracking Table
 
@@ -315,6 +352,10 @@ commit, fix the staged set; never `--no-verify` for `.dart` files.
 | 03-03 context drawer | PENDING | — | — |
 | 04-01 go default variant | PENDING | — | — |
 | 04-02 dart default variant | PENDING | — | — |
+| 05-00T tui gate | PENDING | — | — |
+| 05-01 tui shell layout | PENDING | — | — |
+| 05-02 tui overwatch view | PENDING | — | — |
+| 05-03 tui change cards | PENDING | — | — |
 
 ## Execution Budgets
 
@@ -333,6 +374,10 @@ commit, fix the staged set; never `--no-verify` for `.dart` files.
 | 03-03 | 25 min | 80 | full | — |
 | 04-01 | 25 min | 80 | full | `go test ./theme/... ./internal/tui/...` ~40 s |
 | 04-02 | 20 min | 60 | low | `flutter test test/theme` ~20 s |
+| 05-00T | 25 min | 90 | full | `go test ./internal/tui/...` ~40 s |
+| 05-01 | 30 min | 120 | full | golden regeneration ~20 s |
+| 05-02 | 25 min | 90 | full | — |
+| 05-03 | 25 min | 90 | full | — |
 
 Dispatch policy: children run under the no-progress stall watchdog, not a
 wall-clock cap. Steer at 1.5x p50, re-dispatch a subset past 2x. Long sweeps are
@@ -360,6 +405,11 @@ After wave 4, in the worktree, all must pass on the merged tree:
    meept`, and the Flutter client with no stored theme renders `meept`.
 9. No blue on any shell surface: visual check of rail, top bar, drawer, footer,
    and a grep for `#3399FF` outside the `cyberpunk` token block.
+10. TUI: `go build ./...` and `go test ./internal/tui/... -count=1` green;
+    golden fixtures regenerated and stable on a second run.
+11. Cross-client parity check: the seven section names and their order are
+    identical in `kSectionRoutes` (Dart) and the TUI key map; the change-card
+    field order is identical in `ChangeCard` (Dart) and `change_card.go`.
 
 Then merge to main in the primary checkout, re-run steps 1-3 scoped to the
 merged diff, remove the worktree, delete the branch.
@@ -379,6 +429,7 @@ by the existing `test/theme/` parity tier plus two rows added to
 | 02-conversation | header, composer width, measure | PENDING |
 | 03-context-panels | session column, change cards, drawer | PENDING |
 | 04-theme-variant | 10th variant registered, no blue role, default resolves to it | PENDING |
+| 05-tui | layout columns at 3 sizes, key map, overwatch view, change cards | PENDING |
 
 ## Open Questions
 
