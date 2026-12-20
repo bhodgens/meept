@@ -64,4 +64,51 @@ void main() {
           'getters only — literal hex found in overwatch feature code',
     );
   });
+
+  // GUI rail shell (plans/20261219-gui-rail-shell GUI-C3, R3): the same guard
+  // is extended to the seven new shell files so ONE scan covers the whole
+  // shell. A file that does not exist yet is skipped here rather than failed
+  // — the shell's own tests are red until it appears. The assertions above
+  // are untouched.
+  const shellFiles = <String>[
+    'lib/features/home/gui_shell.dart',
+    'lib/features/home/widgets/gui_rail.dart',
+    'lib/features/home/widgets/gui_topbar.dart',
+    'lib/features/home/widgets/gui_footer.dart',
+    'lib/features/home/widgets/session_column.dart',
+    'lib/features/home/widgets/context_drawer.dart',
+    'lib/features/home/widgets/change_card.dart',
+  ];
+
+  test('no literal Color(0x hex values in the new gui shell files', () {
+    // Same walk-up discovery as featureDir() above.
+    var pkg = Directory.current;
+    for (var i = 0; i < 6; i++) {
+      if (Directory('${pkg.path}${Platform.pathSeparator}lib').existsSync()) {
+        break;
+      }
+      pkg = pkg.parent;
+    }
+
+    final offenders = <String>[];
+    var scanned = 0;
+    for (final relative in shellFiles) {
+      final file = File('${pkg.path}${Platform.pathSeparator}$relative');
+      if (!file.existsSync()) continue; // created by the shell leaves
+      scanned++;
+      final lines = file.readAsLinesSync();
+      for (var i = 0; i < lines.length; i++) {
+        if (lines[i].contains('Color(0x')) {
+          offenders.add('$relative:${i + 1}: ${lines[i].trim()}');
+        }
+      }
+    }
+    expect(
+      offenders,
+      isEmpty,
+      reason:
+          'GUI-C3/R3: theme getters only in the rail shell — scanned '
+          '$scanned of ${shellFiles.length} shell files',
+    );
+  });
 }
