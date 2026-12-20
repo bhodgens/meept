@@ -368,7 +368,7 @@ commit, fix the staged set; never `--no-verify` for `.dart` files.
 
 | leaf | status | commit | notes |
 |---|---|---|---|
-| 00T gate | IN_PROGRESS | — | dispatched 2026-12-19; 8 test files + no-hex edit written, child verifying |
+| 00T gate | TESTS_VALIDATED | aca803e97 | 8 files + additive no-hex edit; RED verified per file; 2 contract defects found and repaired in eeae5f86c |
 | 01-01 shell scaffold | PENDING | — | — |
 | 01-02 navigation model | PENDING | — | — |
 | 01-03 dialog extraction | PENDING | — | — |
@@ -578,6 +578,11 @@ Updated by the orchestrator between waves. Resume from this block, not from memo
   - 05-02, 05-03 are sequential after 05-01 (all edit internal/tui/app.go)
 - Review rule: orchestrator reviews in-session and commits per leaf; children
   never commit; max 3 fix iterations; status resets to IN_PROGRESS on re-dispatch.
+- Gate state: 00T is TESTS_VALIDATED at `aca803e97`. All three branches may now
+  run implementation leaves.
+- Known-good baseline after the gate: `test/e2e` = 9 failing (the gate), rest green;
+  `test/theme` = 4 failing (house variant), variants_gate / tokens_data_parity /
+  app_palette green.
 - Review basis: leaves implement to master.md contracts. Gate tests are checks,
   not the spec. If a gate test contradicts a contract, the contract wins and the
   gate is repaired with a recorded reason.
