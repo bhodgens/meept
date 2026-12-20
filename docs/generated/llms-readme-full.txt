@@ -1894,6 +1894,7 @@ Three media specialists sit beside that roster: `image-gen` and `video-gen` each
 | **Hermes Interop** | Native HTTP client for a running Hermes gateway API server (`hermes` builtin tool; `[hermes]` off by default, env-var API key; REST + SSE streaming + approval relay). See [Hermes interop](workflows/hermes.md). |
 | **Distributed Cluster** | P2P mesh networking with gossip protocol for multi-node coordination |
 | **Flutter GUI** | Cross-platform GUI client (desktop + web) with chat, sessions, tasks, agents, metrics panels, live rendering prefs and theme picker |
+| **Overwatch tab** | GUI mission-control surface (next to Agents): project board cards (mission/ask/cost rollups) drill into per-mission GRAPH/COST/VERDICTS panes beside an attention decision queue with one-tap resolve (approve/reject dispatch the feed's own rpc envelopes; option-level resolve carries task.reject). Sources: OW-C1 `project.missions` (per-project scope, Unassigned bucket all-scope) + OW-C2 `attention.list` (gate/task approvals, budget pressure, reopen, blocked) — asks badges and the pane read the SAME feed. Polls every 15s while the tab is active only. See [Flutter GUI](workflows/flutter_gui.md). |
 
 ---
 
@@ -15755,7 +15756,8 @@ the repo root is the single source of truth.
 
 | Variant    | Look |
 |------------|------|
-| cyberpunk  | default — orange-on-black, matches the historical GUI palette exactly |
+| meept      | **default** — the house palette: the original GUI orange and green, no blue role (`info` is amber `#FFAA33`), muted text lifted to `#8A93A3` for 4.5:1 |
+| cyberpunk  | orange-on-black, matches the historical GUI palette exactly |
 | midnight   | tokyo-night style blues/greens on deep indigo |
 | solarized  | classic solarized dark tones |
 | nord       | arctic blues/purples on slate |
@@ -15764,6 +15766,12 @@ the repo root is the single source of truth.
 | acid       | lime/cyan on near-black green |
 | ember      | hot orange/amber on near-black brown |
 | sociopath  | LIGHT variant — blood red on off-white |
+
+`meept` copies `cyberpunk` role for role and changes exactly two: `info`
+(`#3399FF` blue → `#FFAA33`, cyberpunk's own `primaryGlow`) and `textMuted`
+(`#6B7280` → `#8A93A3`). It is the shipped default for the TUI, the Flutter
+GUI, and `config/client.json5`; `cyberpunk` stays available untouched, so
+anyone on it sees no change.
 
 ## Roles
 
@@ -20013,26 +20021,49 @@ curl -s -X POST -H "Authorization: Bearer ***" \
 
 ## TUI
 
-Open the pending changes modal with **`ctrl+d`** (requires an active
-session). The status bar shows `<n> pending changes (ctrl+d)` while any
-changes await review (polled every 10 seconds and refreshed after each
-action).
+Open the changes panel with **`ctrl+d`** (requires an active session and a
+terminal at least 120 columns wide; below that the status line says
+`context panel needs 120 columns`). The key unhides the context panel, selects
+its `changes` tab and takes body focus. The status bar shows
+`<n> pending changes (ctrl+d)` while any changes await review (polled every 10
+seconds and refreshed after each action).
 
-Modal keys (all strings lowercase):
+Each directory's pending changes render as one GUI-C4 decision card (bordered,
+1-cell padding): a dim `file change` tag with the age, the question, a `why:`
+line (`n files · +added/-removed · oldest age`) behind a 2-cell left rule, the
+recommendation when the data supports one, and two option rows.
+
+Card keys (all UI strings lowercase):
 
 | Key | Action |
 |-----|--------|
-| `j` / `k` | navigate the list (also `up`/`down`) |
-| `v` | toggle the full diff view (j/k scroll inside it) |
-| `a` | accept the selected change |
-| `r` | reject the selected change |
-| `esc` | leave diff view, or close the modal |
+| `j` / `k` | move between cards (also `up`/`down`) |
+| `a` | arm option `A` — approve all |
+| `b` | arm option `B` — review one by one |
+| `enter` | activate the armed option (nothing happens with none armed) |
+| `esc` | disarm, then release panel focus |
 
-After an accept/reject the list refreshes automatically and the status bar
-shows `change accepted` / `change rejected`, or the platform error (e.g. the
-drift message) on failure. The TUI calls the platform over its RPC socket
-(`changes.list` / `changes.accept` / `changes.reject`), which dispatches to
-the same shared accept path as the HTTP routes.
+Arming and activating are separate keystrokes on purpose: `enter` alone never
+accepts anything, so a destructive approve-all is always a deliberate second
+action. Option `A` accepts every change the card owns; option `B` opens the
+per-file list.
+
+Per-file list keys:
+
+| Key | Action |
+|-----|--------|
+| `j` / `k` | move the highlighted file |
+| `a` | accept that file |
+| `r` | reject that file |
+| `esc` | back to the cards |
+
+After an accept/reject the list refreshes automatically, the resolved card
+disappears, the chip count drops, and the status bar shows `change accepted` /
+`change rejected`, or the platform error (e.g. the drift message) on failure.
+The TUI calls the platform over its RPC socket (`changes.list` /
+`changes.accept` / `changes.reject`), which dispatches to the same shared
+accept path as the HTTP routes. The older pending-changes modal (and its
+full-diff viewer) is gone.
 
 ## Flutter GUI
 
@@ -25445,55 +25476,118 @@ route, mirroring the TUI's `runModal` layering; it is web-safe (no
 `dart:io`). The status bar shows the `<n> acp permissions pending` span
 (segment 10 above) while any request awaits an answer.
 
-### Layout modes
+### Overwatch tab (overwatch-tab tree, 2026-12)
 
-The Flutter GUI supports two layout modes controlled by the `gui.layout` config option in `~/.meept/client.json5`.
+The GUI's mission-control surface, routed from `GuiSection.overwatch` next to
+Agents (`lib/features/overwatch/`). Board mode: a project rail (ALL bucket +
+per-project cards with mission/ask/cost rollups) over a mission-card grid;
+`selectedProjectProvider`/`selectedMissionProvider` drive the board -> drill
+swap — card taps enter drill (MissionPanes GRAPH/COST/VERDICTS left,
+AttentionPane decision queue right, per the mockup), the back affordance
+clears both providers. Data sources are the OW contracts: OW-C1
+`GET /api/v1/projects/{id}/missions` (missions carry goal/plans/tasks/rollup/
+asks + the leaf-07 `verdicts[]` fold-in) and OW-C2 `GET /api/v1/attention`
+(gate_approval/task_approval/budget/reopen/blocked). Drift rule: asks badges
+and the pane watch the SAME `attentionProvider` — one count path. Resolve
+dispatches the feed's own envelope through `/api/v1/bus/call`: the item-level
+rpc names the live option, and leaf-07 option-level `options[].resolve`
+carries task_approval's paired reject -> `task.reject` (options with no
+backend rpc stay disabled with a tooltip). Poll cadence is 15s, armed only
+while the tab is visible (activation-gated like the agents tab); failed polls
+keep the last data behind the stale banner. Theme follows AppPalette via
+`OverwatchColors` getters only (no literal hex — gate test). Pinned by
+`test/e2e/overwatch_*_test.dart` (integration path:
+`overwatch_integration_test.dart`).
 
-**Top-tabs (default):** Traditional horizontal tab bar with tabs for chat, sessions, plans, tasks, and agents. This is the original navigation pattern.
+### Shell (rail, context column, drawer, footer)
 
-**Sidebar:** Alternative left-sidebar layout featuring:
+There is exactly ONE shell: `GuiShell` in
+`ui/flutter_ui/lib/features/home/gui_shell.dart`. The router renders it for every
+section route (`core/router.dart`, `_LayoutShell`), and the section comes from
+the route, so the rail, top bar, body, column and footer always agree. The
+former `gui.layout` fork (`toptabs` / `sidebar`) and its five preview layouts are
+gone; a persisted `gui.layout` value is still read by
+`StorageService.getGuiLayout()` for one release and ignored.
+
+Geometry (GUI-C2, frozen):
+
+| element | value |
+|---|---|
+| rail | 68 wide (44 icon-only when the window is under 720 tall); item 60 x 52, icon 15px, label 9.5px |
+| top bar | 48 tall |
+| context column | 288 default, 240-380 resizable |
+| drawer | 340, collapsing to exactly 0 (no gap) |
+| footer | 32 tall |
+| composer | 100% of the centre pane; conversation column 84%, no fixed cap |
+
+Seven sections, in `GuiSection` declaration order — that order IS the rail order
+and the `ctrl`+1..7 order (`core/gui_section.dart`):
 
 ```
-+--------------+------------------------------------------+
-|  SESSIONS    |  Header: Session Title                   |
-|  ──────────  +──────────────────────────────────────────+
-|  [+] sess1   |                                          |
-|  ├─ task1    │           Chat Message Area              |
-|  │ └─ plan1  │                                          |
-|  ▼ sess2     │                                          |
-|  ├─ plan1    │                                          |
-|  │ └─ task1  ├──────────────────────────────────────────+
-|  │ └─ task2  │  [ Chat Input Area ]                     |
-+──────────────+──────────────────────────────────────────+
-|  [Status Bar]                                           |
-+----------------------------------------------------------+
+c chat   s sessions   l plans   t tasks   e agents   o overwatch   q queue
 ```
 
-The sidebar layout includes:
-- **Left sidebar** (220px wide): Expandable/collapsible session tree showing sessions, tasks, and plans with lazy-loaded child nodes
-- **Header bar**: Session title with description, connection status indicator, and hamburger menu for tool access
-- **Chat area**: Same `ChatTab` component used in top-tabs layout
-- **Session info overlay**: Click the [i] icon next to any session to view scoped plans, tasks, and agents in a tabbed dialog
+`projects` takes `p` and `overwatch` takes `o` (the TUI's bindings), which is
+why `plans` is `l`. The rail prints these letters; it does not hard-code digits.
 
-**Switching layouts:**
+Accent law (GUI-C3):
 
-Change `gui.layout` in `~/.meept/client.json5`:
+- Accents come from `AppPalette` roles only: `primary` for active nav and the
+  primary action, `secondary` for positive/in-progress state and tool traces,
+  `surface`/`surfaceAlt` for panels, `border` for rules. Zero literal hex in
+  `lib/`.
+- The `info` role is banned in this shell (blue). Informational marks use
+  `secondary`.
+- Brand text is `meept`, lowercase, spelled out.
 
-```json5
-{
-  "gui": {
-    "layout": "sidebar"  // or "toptabs" for the default
-  }
-}
-```
+#### Key map
 
-The layout switch takes effect immediately without restarting the app (the router listens for changes to `guiLayoutProvider` and rebuilds the shell). After a full app restart the persisted preference is loaded from storage.
+Bare letters dispatch (no modifier), through one path:
+`LeaderKeyController.onSingleKey` (`core/shortcuts.dart`) →
+`GuiShell._dispatchSingleKey` → `kSectionKeys` for a section or
+`CommandPalette.keyIndex` for everything else → `applyPaletteItem`
+(`features/home/widgets/palette_dialog.dart`), the same function the palette
+dialog uses, so a pressed letter and a clicked row cannot diverge. A focused
+text field wins: the shell declines every bare key while an `EditableText` has
+focus, so typing `l` into the composer or the palette filter never navigates.
+Pinned by `test/e2e/gui_key_dispatch_test.dart`.
 
-**Component locations:**
-- `ui/flutter_ui/lib/features/home/sidebar_home_screen.dart` — Sidebar home screen
-- `ui/flutter_ui/lib/features/home/session_info_overlay.dart` — Session info overlay dialog
-- `ui/flutter_ui/lib/core/router.dart` — `_LayoutShell` selects layout based on config
-- `ui/flutter_ui/lib/providers/preferences_provider.dart` — `GuiLayoutNotifier` for config management
+| key | action | destination |
+|---|---|---|
+| `c` | chat | `/` |
+| `s` | sessions | `/sessions` |
+| `l` | plans | `/plans` |
+| `t` | tasks | `/tasks` |
+| `e` | agents | `/agents` |
+| `o` | overwatch | `/overwatch` |
+| `q` | queue | `/queue` |
+| `p` | projects | `/tools/branches` |
+| `w` | voice | `/tools/voice` |
+| `/` | search | `/tools/search` |
+| `f` | find (sessions section only) | `/tools/search` |
+| `a` | activity view | `/activity` |
+| `b` | kanban board | `/kanban` |
+| `i` | intake status | `/intake` |
+| `m` | memory | `/tools/memory` |
+| `v` | memory review | memory review panel |
+| `u` | users | users panel |
+| `r` | edit description | session description dialog |
+| `n` | new session | sessions section, then create |
+| `?` | shortcut reference | help dialog |
+| `ctrl+x` | command palette | modal |
+| `ctrl+k` | focus composer | chat section |
+| `ctrl+f` | find in session | chat section |
+| `ctrl+v` | cycle verbosity | status |
+| `ctrl+p` | fuzzy finder | `/tools/search` |
+| `ctrl+s` | steer / sessions | chat or `/sessions` |
+| `ctrl+t` | toggle tts | status |
+| `ctrl+c` | stop the active turn | chat |
+| `cmd+\` / `ctrl+\` | toggle the drawer | shell |
+| `esc` | close drawer / dismiss dialog | shell |
+
+`queue` is the one section with no palette row (documented as `palette:queue` in
+the TUI parity manifest); its `q` still switches sections because section keys
+are read from `kSectionKeys`, not from the palette list.
 
 ## Formatting
 
@@ -40894,8 +40988,10 @@ The platform exposes RPC + HTTP; the TUI is the primary interactive client for t
 
 ## Behavior
 
-- **Views** (`internal/tui/app.go`): `ViewChat`, `ViewSessions`, `ViewTasks`, `ViewPlans`, `ViewAgents`, `ViewSearch`. Tab-switching via number keys; `?` for help.
-- **Pending changes modal** (`internal/tui/modals/pending_changes.go`): `ctrl+d` lists staged changes of the current session (via `changes.*` RPC); `j`/`k` navigate, `v` views the full diff, `a` accepts, `r` rejects, `esc` closes. Status bar shows a count indicator while changes await review. See [change review](change-review.md).
+- **Views** (`internal/tui/app.go`): `ViewChat`, `ViewSessions`, `ViewTasks`, `ViewPlans`, `ViewAgents`, `ViewOverwatch`, `ViewSearch`. Tab-switching via number keys; `?` for help.
+- **Shell layout (gui-rail-shell TUI-C1)** (`internal/tui/layout.go`, `rail.go`, `panel.go`, `status.go`, `shell_mouse.go`): the screen is four horizontal regions that tile the width exactly — section rail | session column | main | context panel. `shellColumns(width)` returns the three fixed widths and main takes the remainder (floor 40 cells). Breakpoints: the rail (4 cells) and the session column (25 standard, `min(30%,35)` wide) appear at 90 columns; the context panel (34 cells) appears at 120. The rail carries one row per section in the shared order (chat, sessions, plans, tasks, agents, overwatch, queue), each `<key> <glyph>` with the key READ FROM `keybindings.command_palette` (never a literal); the active section gets a left marker, and clicking a row switches view. The panel has one header row of three tabs (plan, tools, changes) and a scrolling body; `ctrl+\` toggles it (under 120 columns the toggle says so on the status line instead of resizing), clicking a tab selects it, and clicking the body takes scroll focus so `j`/`k` move the body and `esc` releases it. The status line is three zones — state (`● idle|working · turn N`) | contextual key hint | chips — where ONLY the hint truncates, at `<key> <label>` boundaries; the chips (branch, change count, claims, acp, voice, project, verbosity) never do.
+- **Overwatch view (gui-rail-shell TUI-C2)** (`internal/tui/overwatch_view.go`): the seventh rail section (default key `o`). The header names the project and the mission count; one row per mission from `project.missions` (OW-C1) shows the current phase, step progress `done/total`, an `asks N` badge when the project-scoped attention feed (OW-C2) has open items, and a state colour; the empty state is the literal lowercase text `no missions for this project`, never a blank pane. `r` re-fetches. Keys come from `keybindings.command_palette`: the TUI-C2 owner remap put plans on `l`, projects on `p` and overwatch on `o`, while memory/search/activity/kanban stay palette-only (`m`/`/`/`a`/`b`). The command palette (`ctrl+x`) lists every rail key read from config plus those palette-only entries.
+- **Changes panel (gui-rail-shell TUI-C3 / leaf 05-03)** (`internal/tui/change_card.go`, `changes.go`, `panel.go`): `ctrl+d` opens the context panel on its changes tab (unhiding the panel first, and saying `context panel needs 120 columns` under the 120-column breakpoint), listing the session's staged changes as GUI-C4 decision cards — one card per directory, each a bordered box with 1-cell padding: dim `file change` tag and age row, the question at `textPrimary` (wrapped, never truncated), a `why:` line behind a 2-cell border-coloured left rule, the recommendation in `secondary` when the data supports one (small, additive-only group), and option rows `A approve all` / `B review one by one` with the recommendation marked `apply`. A destructive accept takes two keystrokes — `a` arms the option, `enter` activates it — so `enter` alone never accepts anything. Option `A` accepts every change the card owns through the same `changes.accept` path the HTTP/Flutter surfaces use; option `B` opens a per-file list (`j`/`k` move, `a` accept, `r` reject, `esc` back). `j`/`k` move between cards and `esc` releases focus. After a resolve the card disappears and the status chip count drops, because one `changes.list` fetch feeds both. The older pending-changes modal is gone. Zero changes renders the literal `nothing pending.` See [change review](change-review.md).
 - **ACP permission relay modal** (`internal/tui/acp_permission.go`, acp-human-permission-relay leaf 04): when the daemon's human relay publishes `acp.permission.requested` (permission_mode "human" or decision-lane escalation), the TUI opens a modal showing agent id, session id, bounded summary, created time, and request id. Keys reuse the destructive-confirm precedent's vocabulary — `y` allow, `a` always (acp-always-allow leaf 02: resolves decision `always`, echoing the agent's own `allow_always` option; the modal footer advertises `[a] always` ONLY when the pending head carries an `allow_always`-kind option in the frame's additive `options` key, otherwise the 3-key footer stays), `n` deny, `esc` dismiss without answering (the request stays pending and the daemon's `relay_timeout` fails it closed). No new global keybinding, so the palette manifest (`gui_inventory.json`) and parity test are untouched. `y`/`a`/`n` answer via RPC `acp.permissions.resolve`; the modal auto-dismisses (or walks to the next queued head, FIFO) when the `acp.permission.resolved` frame lands — including when another client (GUI/CLI) or the timeout answered it — and toasts the decision. A failed resolve keeps the modal open and allows retry (press `y`/`n` again). Pending count line "acp perms: N pending" shows in the modal footer while open and in the status bar after an esc-dismiss.
 - **Chat view** (`internal/tui/models/chat.go`): message rendering, input textarea, in-session find via `ctrl+f` (Spec A). Find bar supports case-sensitive (`alt+c`), regex (`alt+r`), prev/next (`shift+enter`/`enter`), and ANSI highlighting.
 - **Sessions view** (`internal/tui/models/sessions.go`): list sessions, switch, delete. Press `f` to open global search. Origin filter + grouping (session-origin-views C4): `o` cycles the origin filter `all -> human -> voice -> employee -> agent -> other` (default `human` = origins `tui`/`cli`/`gui`; `other` is the client-side complement — an unfiltered fetch with the known origins dropped, so legacy `''` rows and any future origin value land there instead of vanishing). `g` cycles the tree group mode `project -> employee -> agent` (project buckets from `project_id`/`project_path`/`unbound`; employee from `employee_id` with an `unassigned` catch-all; agent fans a session out under every id in its `agents` array). Each bucket shows the newest 20 sessions; the remainder collapses into a `show more (N)` row that `Enter`/`Right` extends by another 20 per press (per-bucket caps, reset on refresh, no refetch — the full filtered list is cached). The header carries a lowercase `filter: <mode>  group: <mode>` readout. The explicit human/voice/employee/agent modes are server-side: the fetch sends `session.list` `origin_any` (`ListSessionsFiltered`); `all`/`other` fetch unfiltered. Keys are overridable via `keybindings.sessions.origin_filter` / `keybindings.sessions.group_mode` in `~/.meept/client.json5` (defaults `o`/`g`).
@@ -99705,6 +99801,16 @@ additive zero-omitted keys `executor_agent`, `drift_score`,
 `{leg, tts_voice?, haru?}` routing rows in `voice.employee_leg` config
 order, absent entirely when the employee has no binding. Full wire and
 rendering semantics: `docs/workflows/employees.md`.
+
+---
+
+## Projects / Missions
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/api/v1/projects/{id}/missions` | OW-C1 project.missions mirror — per-project index of goals/plans/tasks with C2 cost rollups, ask counts + C3 verdict rows (`missions[].verdicts`: subject_id/verdict/judge_model_id/created_at; leaf-07 fold-in) (result `{project, missions[], attention[]}`; identical JSON to the `project.missions` RPC) |
+| GET | `/api/v1/missions` | All-scope form (`project_id: ""`): every project's missions plus the frozen "Unassigned" bucket for goals no project-linked plan reaches |
+| GET | `/api/v1/attention` | OW-C2 attention.list mirror — operator-question feed (`{items[]}`, kinds gate_approval/task_approval/budget/reopen/blocked) synthesized from existing state; `?project_id=` scopes it (absent = all) |
 
 ---
 

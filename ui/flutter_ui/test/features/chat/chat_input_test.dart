@@ -414,7 +414,7 @@ void main() {
       );
       await pumpBounded(tester);
 
-      expect(find.byIcon(Icons.send), findsOneWidget);
+      expect(find.byIcon(Icons.arrow_upward), findsOneWidget);
     });
 
     testWidgets('tapping send clears the input field', (tester) async {
@@ -431,7 +431,7 @@ void main() {
       await pumpBounded(tester);
 
       // Tap send button
-      await tester.tap(find.byIcon(Icons.send));
+      await tester.tap(find.byIcon(Icons.arrow_upward));
       await pumpBounded(tester);
 
       final textField = tester.widget<TextField>(find.byType(TextField));
@@ -471,7 +471,7 @@ void main() {
       await pumpBounded(tester);
 
       // When loading, no send icon; a CircularProgressIndicator appears instead
-      expect(find.byIcon(Icons.send), findsNothing);
+      expect(find.byIcon(Icons.arrow_upward), findsNothing);
       expect(find.byType(CircularProgressIndicator), findsOneWidget);
     });
   });
@@ -582,7 +582,7 @@ void main() {
 
       await tester.enterText(find.byType(TextField), '/dnd on');
       await pumpBounded(tester);
-      await tester.tap(find.byIcon(Icons.send));
+      await tester.tap(find.byIcon(Icons.arrow_upward));
       await pumpBounded(tester, frames: 10);
 
       expect(sdk.calls, contains('setDnd:true'));
@@ -630,7 +630,7 @@ void main() {
         '/implement-improvements apply ab12cd3',
       );
       await pumpBounded(tester);
-      await tester.tap(find.byIcon(Icons.send));
+      await tester.tap(find.byIcon(Icons.arrow_upward));
       await pumpBounded(tester, frames: 10);
 
       expect(sdk.calls, contains('apply:ab12cd3'));
@@ -683,7 +683,7 @@ void main() {
 
       await tester.enterText(find.byType(TextField), '/implement-improvements');
       await pumpBounded(tester);
-      await tester.tap(find.byIcon(Icons.send));
+      await tester.tap(find.byIcon(Icons.arrow_upward));
       await pumpBounded(tester, frames: 10);
 
       expect(sdk.calls, contains('proposals'));
@@ -778,7 +778,7 @@ void main() {
       final (container, sdk) = await pumpRace(tester);
 
       await tester.enterText(find.byType(TextField), 'what is the weather');
-      await tester.tap(find.byIcon(Icons.send));
+      await tester.tap(find.byIcon(Icons.arrow_upward));
       await pumpBounded(tester);
       expect(sdk.generateCalls, ['race-session']);
 
@@ -804,7 +804,7 @@ void main() {
       final (container, sdk) = await pumpRace(tester);
 
       await tester.enterText(find.byType(TextField), 'what is the weather');
-      await tester.tap(find.byIcon(Icons.send));
+      await tester.tap(find.byIcon(Icons.arrow_upward));
       await pumpBounded(tester);
       expect(sdk.generateCalls, ['race-session']);
 

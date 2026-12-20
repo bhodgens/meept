@@ -303,7 +303,9 @@ func newHeadlessAppSocket(t *testing.T, socketPath string, w, h int) *headlessPr
 	app.fuzzyFinder = NewFuzzyFinderModal(app.styles, rpc)
 	app.projectPicker = NewProjectPickerModal(app.styles, rpc)
 	app.usersModal = NewUsersModal(app.styles)
-	app.pendingChangesModal = modals.NewPendingChangesModal(&changesRPCAPI{rpc: rpc})
+	// The pending-changes modal is gone (leaf 05-03): the changes panel reads
+	// through the same RPC-backed API.
+	app.changesAPI = &changesRPCAPI{rpc: rpc}
 	// /theme picker (leaf 03): NewApp wires it; mirror it so the bare
 	// /theme overlay flow works in the headless rig.
 	app.themePicker = modals.NewThemePickerModal(registryThemeNames(), app.clientConfig.Rendering.UITheme)

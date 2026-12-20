@@ -7,8 +7,6 @@ import '../../theme/colors.dart';
 import '../../theme/typography.dart';
 import '../../widgets/background_image.dart';
 import '../../providers/providers.dart';
-import '../../providers/tab_activation_provider.dart'
-    show keyboardFocusProvider;
 import '../../models/api_models.dart';
 // agent_provider symbols come via providers.dart (exports agent_provider).
 import 'agent_activity_widgets.dart';
@@ -433,11 +431,6 @@ class _AgentsTabState extends ConsumerState<AgentsTab> {
         else
           Expanded(
             child: Focus(
-              onFocusChange: (hasFocus) {
-                if (hasFocus) {
-                  ref.read(keyboardFocusProvider.notifier).setFocusedPane(0);
-                }
-              },
               onKeyEvent: _handleKey,
               child: GridView.builder(
                 // Issue #160 follow-up: ~30% wider tiles (225 -> 290) at

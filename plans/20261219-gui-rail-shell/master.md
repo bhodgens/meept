@@ -142,9 +142,12 @@ is removed rather than raised.
 The TUI half has three contracts of its own, stated in full in
 `05-tui/orchestrator.md` so they sit beside the leaves that implement them:
 
-- TUI-C1 geometry in cells: rail 4, session column 25 (or min(30%,35) floor 25),
-  context panel 34, status 1 line. Panel hidden under 120 cols; rail and column
-  hidden under 90. The session column moves from the RIGHT edge to the LEFT.
+- TUI-C1 geometry in cells: rail 4, context panel 34, status 1 line. Panel hidden
+  under 120 cols; rail and column hidden under 90. Session column is 25 for widths
+  in `[90, 120)` and `max(min(width*30/100, 35), 25)` above that — corrected
+  2026-12-19 after leaf 05-01 measured that the proportional rule everywhere would
+  yield 28 at width 96 while the gate asserts 25. The session column moves from the
+  RIGHT edge to the LEFT.
 - TUI-C2 view parity: the rail shows the keys the TUI actually binds, read from
   `clientConfig.Keybindings.CommandPalette` (`internal/tui/config.go:194-210`).
   Owner remap 2026-12-19:
@@ -202,7 +205,26 @@ class ChangeCardModel {
 
 `sessionPendingChangesProvider` returns a count today. This tree adds a
 projection that reads the pending set and builds `ChangeCardModel`s. No RPC
-change. `option A` resolves through the existing approve path. `option B` opens
+change.
+
+Seam pinned by the gate (must exist with this exact signature, so the projection
+is testable without a provider graph):
+
+```dart
+List<ChangeCardModel> projectPendingChanges({
+  required String sessionId,
+  required List<String> paths,
+  int? ageSecs,        // added by leaf 03-02: a path list cannot carry age
+  int? addedLines,     // added by leaf 03-02: nor diffstat
+  int? removedLines,
+});
+class ChangeCardsPane extends StatelessWidget { /* composes cards + empty state */ }
+```
+
+Correction 2026-12-19: the three optional parameters were added because the `why`
+line needs counts and age, which the two-argument projection cannot supply. The
+gate's two-argument call still passes. Also: the question string has NO trailing
+`?` (the gate pins it; the earlier field comment here showed one). `option A` resolves through the existing approve path. `option B` opens
 the existing changes tool panel. If the count is 0 the drawer renders the empty
 state, never a card.
 
@@ -221,9 +243,15 @@ info:      #FFAA33   (was #3399FF blueInfo; #FFAA33 is cyberpunk's orangeGlow)
 textMuted: #8A93A3   (was #6B7280; 4.34:1 on black and 3.60:1 on surface)
 ```
 
-Rules: 18 frozen roles, name matches `^[a-z0-9][a-z0-9-]{0,31}$`, `cyberpunk`
-unchanged, `TestVariantSet` count bumped 9 -> 10, and the default flipped in Go
-config, shipped `config/meept.json5`, and the Flutter startup fallback.
+Rules: the frozen role set as it actually is (18 base roles plus `backgroundTint`,
+added by the theme-variants tree — measured, not 18 as first written), name matches
+`^[a-z0-9][a-z0-9-]{0,31}$`, `cyberpunk` unchanged, `TestVariantSet` count bumped
+9 -> 10, and the default flipped in Go config, shipped config, and the Flutter
+startup fallback.
+
+Correction recorded 2026-12-19: an earlier draft of this contract said "18 roles".
+The gate caught it; asserting a literal 18 would either block a correct
+implementation or silently drop `backgroundTint`.
 
 ## Child Index
 
@@ -351,23 +379,23 @@ commit, fix the staged set; never `--no-verify` for `.dart` files.
 
 | leaf | status | commit | notes |
 |---|---|---|---|
-| 00T gate | PENDING | — | — |
-| 01-01 shell scaffold | PENDING | — | — |
-| 01-02 navigation model | PENDING | — | — |
-| 01-03 dialog extraction | PENDING | — | — |
-| 01-04 legacy removal | PENDING | — | — |
-| 02-01 chat header | PENDING | — | — |
-| 02-02 composer | PENDING | — | — |
-| 02-03 reading measure | PENDING | — | — |
-| 03-01 session column | PENDING | — | — |
-| 03-02 attention cards | PENDING | — | — |
-| 03-03 context drawer | PENDING | — | — |
-| 04-01 go default variant | PENDING | — | — |
-| 04-02 dart default variant | PENDING | — | — |
-| 05-00T tui gate | PENDING | — | — |
-| 05-01 tui shell layout | PENDING | — | — |
-| 05-02 tui overwatch view | PENDING | — | — |
-| 05-03 tui change cards | PENDING | — | — |
+| 00T gate | TESTS_VALIDATED | aca803e97 | 8 files + additive no-hex edit; RED verified per file; 2 contract defects found and repaired in eeae5f86c |
+| 01-01 shell scaffold | REVIEWED | 49c302011 | 5 new files; gui_shell 5/5, accent_law 2/2; rail gate blocked on 01-02 |
+| 01-02 navigation model | REVIEWED | b8db31e63 | all 7 routes mount GuiShell; shell 5/5, rail 8/8 (after gate repair 0790ee6d0), flows 7/7, overwatch order 3/3 |
+| 01-03 dialog extraction | REVIEWED | e8e7a2235 | home_screen 768->492; palette/help/connection extracted; gui_flows 7/7 + 24/24 on real HomeScreen |
+| 01-04 legacy removal | REVIEWED | 178da2442 | 13 files deleted by the orchestrator (subagents cannot approve git rm); pref + shim retired; palette keys DERIVED from the section model; e2e +95 green, full +1062 with 1 pre-existing failure |
+| 02-01 chat header | REVIEWED | 2faf3e741 | 48px surface header, no accent band; 5/5 harness; branch chip unwired (issue 281) |
+| 02-02 composer | REVIEWED | e739946d6 | pane-wide, live chips, 44x44 send; orchestrator fixed 8 Icons.send refs; hints filed as 282 |
+| 02-03 reading measure | REVIEWED | 66a4416be | 0.84 at all widths, cap removed; orchestrator repointed blueInfo to secondary |
+| 03-01 session column | REVIEWED | 0ef13a1e9 | 774 lines, project grouping, filters; 1/4 gate pending mount; per-row GET filed as 283 |
+| 03-02 attention cards | REVIEWED | — | 6/6; card strings pinned; Q7 keep-confirm; GUI-C5 widened with 3 optional params |
+| 03-03 context drawer | REVIEWED | 449e07077 | 340 open / 0.0 measured closed (unmounted), 3 tabs in order, plan tab reuses PlansTab providers, cmd+backslash wired, esc scoped |
+| 04-01 go default variant | REVIEWED | ce94080f1 | 10 variants, 19 roles, meept default in code + config/client.json5; go build clean, theme + internal/tui green; 2 declared paths were wrong and are corrected; issues 279, 280 filed |
+| 04-02 dart default variant | REVIEWED | 80abb9cb6 | 19 roles, info #FFAA33, textMuted #8A93A3; test/theme 38/38; 1 scope extension accepted (settings_panel dropdown fallback); follow-up issue #278 |
+| 05-00T tui gate | REVIEWED | — | 4 tagged Go files; 22 RED symbols verified with -gcflags=-e; untagged suite stays green |
+| 05-01 tui shell layout | REVIEWED | see git log | widths 4/35/34/59 at 132, 4/25/0/67 at 96, 0/0/0/80 at 80; column moved left; 10 goldens reviewed; U1000 helper deleted |
+| 05-02 tui overwatch view | REVIEWED | cc9b81f20 | remap landed TUI-side; overwatch view + palette search/overwatch; exposed the GUI key mismatch now owned by 01-04 |
+| 05-03 tui change cards | REVIEWED | — | cards + ctrl+d; pending-changes modal DELETED with per-test disposition; last gate tag lifted (remaining count 0) |
 
 ## Execution Budgets
 
@@ -530,3 +558,132 @@ Do not edit inside this tree:
   compiling until 01-04.
 - The overlay-style tool panels (`ToolPanelShell`) stay as they are. The drawer
   hosts the plan/tools/changes views; it does not replace tool panels.
+
+## Closeout Record
+
+All 17 leaves are REVIEWED. Tree state at closeout:
+
+- GUI: one shell, seven sections, rail / session column / context drawer / footer,
+  change cards in the drawer, `meept` as the default theme.
+- TUI: rail shell with the session column moved to the left, context panel,
+  three-zone status line, overwatch view, change cards, and the pending-changes
+  modal deleted rather than wrapped.
+- Gates: the Dart gate is green for every suite this tree owns; the Go gate is
+  green with zero `tui_shell_pending` tags left anywhere in internal/tui.
+- One pre-existing failure remains (`tasks_detail_test`), which fails identically
+  on untouched main.
+- `docs-check` drift cleared by regenerating `docs/generated/llms-readme-full.txt`.
+- Eleven issues filed instead of hidden: #277 through #287.
+
+Closeout sequence: merge `plan/gui-rail-shell` to main ONCE, re-run the scoped gates
+against the merged diff, remove the worktree, delete the branch.
+
+## Campaign State (live)
+
+Updated by the orchestrator between waves. Resume from this block, not from memory.
+
+- Worktree: `.hermes/worktrees/gui-rail-shell`, branch `plan/gui-rail-shell`.
+- Concurrency cap: 10 (`delegation.max_concurrent_children`).
+- Fleet at 2026-12-19 (9 in flight):
+
+| child | leaf | verify target |
+|---|---|---|
+| 1 | 00T-gui-test-gate | writes RED Dart gate tests |
+| 2 | 04-01 Go variant | theme + config + docs |
+| 3 | 01-01 shell scaffold | gui_rail_test, gui_shell_test |
+| 4 | 02-01 chat header | gui_conversation_test |
+| 5 | 02-02 composer | gui_conversation_test |
+| 6 | 02-03 reading measure | gui_conversation_test |
+| 7 | 03-01 session column | gui_session_column_test |
+| 8 | 01-03 dialog extraction | gui_flows_test |
+| 9 | 04-02 Dart variant | test/theme |
+
+- Blocked behind in-flight work (dispatch on completion):
+  - 01-02 navigation needs 01-01 (edits router + GuiShell body)
+  - 03-03 drawer needs 01-01 (mounts into GuiShell)
+  - 03-02 change cards needs 03-03 (fills the drawer changes body)
+  - 01-04 legacy removal needs every GUI leaf (deletes files they touch)
+  - 05-01 TUI layout needs 05-00T, which must not run while any child runs
+    `go test ./internal/tui/...` (its RED tests break that package build)
+  - 05-02, 05-03 are sequential after 05-01 (all edit internal/tui/app.go)
+- Review rule: orchestrator reviews in-session and commits per leaf; children
+  never commit; max 3 fix iterations; status resets to IN_PROGRESS on re-dispatch.
+- Gate state: 00T is TESTS_VALIDATED at `aca803e97`. All three branches may now
+  run implementation leaves.
+- Theme branch landed (04-01 `ce94080f1`, 04-02 `80abb9cb6`). Two of this leaf's
+  Three declared paths were wrong and are corrected in the leaf: the theming doc
+  is `docs/configuration/theming.md`, and the shipped default lives in
+  `config/client.json5`, not `config/meept.json5`.
+- `make docs-check` is RED at this commit for FOUR hunks: three foreign
+  (Overwatch rows, Budget docs) and one ours (llms-readme embeds the theming doc).
+  Regeneration is deferred to the integration gate so foreign drift is not swept
+  into a leaf commit.
+- Review deltas recorded:
+  - 04-02 extended scope to `settings_panel.dart:465` + `theme_dropdown_test.dart`
+    (a fourth 'cyberpunk' fallback feeding the dropdown). Accepted: without it a
+    cold start renders meept while the dropdown claims cyberpunk.
+  - 04-02 depends on 04-01's `theme/tokens.json5` for the parity pin to be green.
+    Both live in this branch; commit 04-01 as soon as its report lands.
+  - Gate repairs landed: gui_conversation 5/5 and gui_session_column 4/4 after seeding
+  a real session id and wrapping stub HTTP in `tester.runAsync`. No assertion text
+  was weakened. Note both the repair child and the 03-03 drawer child edited those
+  two files concurrently; the merged state was verified by running the whole e2e
+  tier, where only the unbuilt change-card and legacy-removal suites fail.
+- Whole-tier state at 13 leaves landed: `flutter test test/e2e` fails only
+  gui_change_card (loads: symbols absent) and the three gui_legacy_removal pins
+  (files still present). Everything else is green.
+- Gate defects found by implementation leaves (all verified by running them, all
+  repaired by the orchestrator, none were implementation bugs):
+  - gui_rail_test TestRailToolsThenSettings required SettingsPanel in the tree,
+    forcing the settings page's real config fetches into a rail test (30s dio
+    timeouts + pending timers). Routing claim moved to gui_shell_test.
+  - gui_rail_test TestCompactRailKeepsAccessibleNames disposed its SemanticsHandle
+    in addTearDown; Flutter 3.44 checks handles before teardown runs.
+  - gui_conversation_test and gui_session_column_test pump real HTTP without
+    tester.runAsync and without a seeded active session. Repair dispatched.
+- 01-02 failure attribution: the child's work was complete and correct; its
+  final report failed output_schema validation after one retry. Verified by
+  re-running the suites myself rather than trusting or discarding the report.
+- Issues filed (running total from this tree's reviews):
+  - #277 keybindings are duplicated per client and partly hard-coded
+  - #278 colors.dart seeds _active from cyberpunk (+ command_handler_theme fallback)
+  - #279 TUI theme picker shows 9 of 10 variants
+  - #280 App panics on a zero-value App (nil tabFlash)
+  - #281 branch chip reads a provider nothing sets
+  - #282 two advertised hints with no bindings
+  - #283 one message-count GET per row
+  - #284 goldens render a doubled 'queue: queue:' label
+  - #285 pending-change/claim providers leak dio timers on dispose
+  - #286 how to review the deleted layouts (filed to satisfy 01-04 step 6)
+  - #287 a changes source in attention.list (filed to satisfy 01-04 step 7)
+- Delegation constraint recorded: `git rm` is auto-denied inside subagents (the
+  approval prompt has no user in that context). Leaf 01-04 completed every other
+  task and stopped cleanly rather than routing around the denial, which was
+  correct. The orchestrator performed all 13 deletions in the parent.
+- 01-04 also replaced the hand-written palette rows with rows DERIVED from
+  GuiSection + kSectionKeys/kSectionLabels, so the rail and the palette cannot
+  drift again. It verified the dispatch path end to end (LeaderKeyController
+  onSingleKey -> GuiShell._dispatchSingleKey -> applyPaletteItem) and proved that
+  typing in the composer or palette does not navigate.
+- GUI key parity defect found by 05-02 and assigned to 01-04: the rail renders
+  kSectionKeys (c s l t e o q) while command_palette.dart still binds plans 'p',
+  projects 'o', and binds 'p' twice (plans + voice). 01-04 fixes it and flips
+  gui_inventory.json to gui:true for plans/projects/overwatch/search.
+- Issues filed from the theme branch reviews:
+  - #278 extended by comment: `command_handler_theme.go:34` is a second literal
+    'cyberpunk' fallback (same class as `colors.dart:22`).
+  - #279: the TUI theme picker renders 9 rows, so a 10th variant is unreachable
+    from the picker while `/theme <name>` still works.
+  - #280: `App` methods panic on a zero-value App (`a.tabFlash` nil map,
+    `app.go:2291`); recovered by bubbletea, but unsafe.
+- Issue #278 filed: `colors.dart:22` seeds `_active` from cyberpunk before
+    `initStoredTheme`.
+- Known-good baseline after the gate: `test/e2e` = 9 failing (the gate), rest green;
+  `test/theme` = 4 failing (house variant), variants_gate / tokens_data_parity /
+  app_palette green.
+- Review basis: leaves implement to master.md contracts. Gate tests are checks,
+  not the spec. If a gate test contradicts a contract, the contract wins and the
+  gate is repaired with a recorded reason.
+- Deviation recorded: Dart implementation leaves started while the Dart gate is
+  still being validated, because the gate files were already on disk and the
+  alternative was idling 9 slots. Every leaf brief says implement-to-contract.

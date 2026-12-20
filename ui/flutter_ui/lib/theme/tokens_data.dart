@@ -26,6 +26,32 @@ const Map<String, Map<String, String>> kTokensData = {
     'terminalAmber': '#FFB000',
     'backgroundTint': '#33200A',
   },
+  // meept — the house palette (GUI-C6): cyberpunk with the two roles the
+  // owner overrode. `info` drops the blue blueInfo value for the orange
+  // primaryGlow, `textMuted` is lightened to clear the muted-text floor
+  // (4.34:1 on black, 3.60:1 on surface). Everything else is byte-identical
+  // to cyberpunk, which is what makes it the safe startup default.
+  'meept': {
+    'primary': '#FF6600',
+    'primaryBright': '#FF8800',
+    'primaryDark': '#CC5500',
+    'primaryGlow': '#FFAA33',
+    'accent': '#FF9933',
+    'secondary': '#00FFAA',
+    'success': '#00FFAA',
+    'warning': '#FFCC00',
+    'error': '#FF3366',
+    'info': '#FFAA33',
+    'background': '#000000',
+    'surface': '#1A1A1A',
+    'surfaceAlt': '#2A2A2A',
+    'border': '#333333',
+    'textPrimary': '#E0E0E0',
+    'textMuted': '#8A93A3',
+    'terminalGreen': '#33FF33',
+    'terminalAmber': '#FFB000',
+    'backgroundTint': '#33200A',
+  },
   'midnight': {
     'primary': '#7DC4FF',
     'primaryBright': '#A5D8FF',

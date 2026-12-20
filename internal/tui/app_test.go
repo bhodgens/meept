@@ -204,6 +204,10 @@ func TestApp_RenderTabs(t *testing.T) {
 
 func TestApp_RenderStatusBar(t *testing.T) {
 	app := createTestApp()
+	// TUI-C1: the three-zone bar truncates the MIDDLE hint first, so render
+	// at a width where all three zones fit; the narrow-width behaviour is
+	// pinned by TestTUIStatusZones.
+	app.width = 200
 
 	statusBar := app.renderStatusBar()
 
@@ -822,5 +826,167 @@ func TestApp_SessionDeletedMsg_Error_UpdatesStatusMessage(t *testing.T) {
 	}
 	if !strings.Contains(newApp.statusMessage, "rpc timeout") {
 		t.Errorf("expected status message to contain error text, got %q", newApp.statusMessage)
+	}
+}
+
+// Shell chrome (gui-rail-shell TUI-C1): the rail is clickable and the context
+// panel toggles without disturbing the other regions.
+
+// TestShellRailClickSwitchesView: a click on a rail row opens that section.
+// Rail rows start under the optional header row.
+func TestShellRailClickSwitchesView(t *testing.T) {
+	app := createTestApp()
+	app.Update(tea.WindowSizeMsg{Width: 132, Height: 43})
+
+	if app.cols.Rail != shellRailWidth {
+		t.Fatalf("rail width = %d at 132 cols, want %d", app.cols.Rail, shellRailWidth)
+	}
+
+	headerRows := 0
+	if app.clientConfig != nil && app.clientConfig.Rendering.ShowHeader {
+		headerRows = 1
+	}
+
+	// Row 3 is tasks (chat, sessions, plans, tasks, agents, ...).
+	app.Update(tea.MouseClickMsg{X: 1, Y: headerRows + 3, Button: tea.MouseLeft})
+	if got := app.ActiveView(); got != ViewTasks {
+		t.Errorf("rail click on row 3 opened view %v, want ViewTasks", got)
+	}
+
+	// Row 5 is overwatch (chat, sessions, plans, tasks, agents, overwatch,
+	// queue): leaf 05-02 wired the seventh section, so the click opens it.
+	app.Update(tea.MouseClickMsg{X: 1, Y: headerRows + 5, Button: tea.MouseLeft})
+	if got := app.ActiveView(); got != ViewOverwatch {
+		t.Errorf("rail click on the overwatch row opened view %v, want ViewOverwatch", got)
+	}
+
+	// A click inside the main pane is not the rail's business.
+	app.Update(tea.MouseClickMsg{X: app.cols.Rail + 5, Y: headerRows + 1, Button: tea.MouseLeft})
+	if got := app.ActiveView(); got != ViewOverwatch {
+		t.Errorf("a main-pane click switched the view to %v", got)
+	}
+}
+
+// TestShellPanelToggle: ctrl+\ hides and shows the context panel, and neither
+// the rail nor the session column width moves while it does.
+func TestShellPanelToggle(t *testing.T) {
+	app := createTestApp()
+	app.Update(tea.WindowSizeMsg{Width: 132, Height: 43})
+
+	if got := app.panelWidth(); got != shellPanelWidth {
+		t.Fatalf("panel width = %d at 132 cols, want %d", got, shellPanelWidth)
+	}
+	railWidth, columnWidth := app.cols.Rail, app.sidebarWidth
+
+	app.Update(keyPress('\\', tea.ModCtrl))
+	if app.panelWidth() != 0 {
+		t.Errorf("ctrl+\\ did not hide the panel: width = %d", app.panelWidth())
+	}
+	if app.cols.Rail != railWidth || app.sidebarWidth != columnWidth {
+		t.Errorf("panel toggle moved the other regions: rail %d->%d, column %d->%d",
+			railWidth, app.cols.Rail, columnWidth, app.sidebarWidth)
+	}
+
+	app.Update(keyPress('\\', tea.ModCtrl))
+	if got := app.panelWidth(); got != shellPanelWidth {
+		t.Errorf("ctrl+\\ did not restore the panel: width = %d", got)
+	}
+}
+
+// TestShellRegionComposition pins the RENDERED four-region composition at the
+// three contract sizes (TUI-C1): rail | session column | main | context panel.
+// TestTUILayoutColumns pins the arithmetic; this pins that View() actually
+// composes the regions at those widths and never overflows the terminal.
+func TestShellRegionComposition(t *testing.T) {
+	cases := []struct {
+		name                      string
+		width, height             int
+		rail, column, panel, main int
+	}{
+		{name: "132x43 wide", width: 132, height: 43, rail: 4, column: 35, panel: 34, main: 59},
+		{name: "96x30 standard", width: 96, height: 30, rail: 4, column: 25, panel: 0, main: 67},
+		{name: "80x24 compact", width: 80, height: 24, rail: 0, column: 0, panel: 0, main: 80},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			app := createTestApp()
+			app.Update(tea.WindowSizeMsg{Width: tc.width, Height: tc.height})
+
+			lines := strings.Split(ansi.Strip(app.View().Content), "\n")
+			if tc.rail+tc.column+tc.panel > 0 {
+				// A multi-region shell must never overflow: an over-wide view
+				// would push the panel off the line.
+				for i, line := range lines {
+					if w := ansi.StringWidth(line); w > tc.width {
+						t.Fatalf("line %d renders %d cells in a %d-cell terminal: %q", i+1, w, tc.width, line)
+					}
+				}
+			}
+
+			// The first shell row: directly under the optional header.
+			row := 0
+			if app.clientConfig != nil && app.clientConfig.Rendering.ShowHeader {
+				row = 1
+			}
+			if row >= len(lines) {
+				t.Fatalf("view has %d lines, want at least %d", len(lines), row+1)
+			}
+			runes := []rune(lines[row])
+
+			// Rail: the first region, one cell per rail column.
+			if got := ansi.StringWidth(string(runes[:min(tc.rail, len(runes))])); got != tc.rail {
+				t.Errorf("rail occupies %d cells, want %d", got, tc.rail)
+			}
+
+			// Session column: its border opens immediately after the rail.
+			if tc.column > 0 {
+				if tc.rail >= len(runes) || runes[tc.rail] != '╭' {
+					t.Fatalf("session column does not start at cell %d: %q", tc.rail, lines[row])
+				}
+			}
+
+			// Context panel: its tab header sits flush against the right edge.
+			if tc.panel > 0 {
+				idx := strings.Index(lines[row], "plan  tools  changes")
+				if idx < 0 {
+					t.Fatalf("panel header missing at %d cols: %q", tc.width, lines[row])
+				}
+				start := ansi.StringWidth(lines[row][:idx])
+				if want := tc.width - tc.panel; start != want {
+					t.Errorf("panel starts at cell %d, want %d (width %d - panel %d)", start, want, tc.width, tc.panel)
+				}
+			} else if strings.Contains(lines[row], "plan  tools  changes") {
+				t.Errorf("panel rendered under %d cols: %q", tc.width, lines[row])
+			}
+
+			// The main pane is clipped to its cells: a view that lays out
+			// wider than the pane must not push the panel off the line.
+			if tc.rail+tc.column+tc.panel > 0 {
+				for view, name := range map[ViewType]string{ViewPlans: "plans", ViewTasks: "tasks"} {
+					app.currentView = view
+					for i, line := range strings.Split(ansi.Strip(app.View().Content), "\n") {
+						if w := ansi.StringWidth(line); w > tc.width {
+							t.Errorf("%s view line %d renders %d cells in a %d-cell terminal: %q", name, i+1, w, tc.width, line)
+						}
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestShellPanelToggleNarrow(t *testing.T) {
+	// Under 120 columns the panel has no column, so the toggle explains
+	// itself on the status line instead of resizing.
+	app := createTestApp()
+	app.Update(tea.WindowSizeMsg{Width: 96, Height: 30})
+
+	if got := app.panelWidth(); got != 0 {
+		t.Fatalf("panel width = %d at 96 cols, want 0", got)
+	}
+	app.Update(keyPress('\\', tea.ModCtrl))
+	if app.statusMessage != "context panel needs 120 columns" {
+		t.Errorf("narrow-width toggle message = %q, want %q", app.statusMessage, "context panel needs 120 columns")
 	}
 }

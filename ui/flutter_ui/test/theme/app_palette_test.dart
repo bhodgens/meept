@@ -30,19 +30,21 @@ void main() {
       expect(p.terminalAmber, const Color(0xFFE0AF68));
     });
 
-    test('unknown name falls back to cyberpunk', () {
+    test('unknown name falls back to the house variant meept', () {
       final fallback = AppPalette.forName('no-such-variant');
-      final cyber = AppPalette.forName('cyberpunk');
-      expect(fallback.name, 'cyberpunk');
-      expect(fallback.primary, cyber.primary);
-      expect(fallback.background, cyber.background);
-      // Spot-check a frozen hex.
+      final house = AppPalette.forName('meept');
+      expect(fallback.name, 'meept');
+      expect(fallback.primary, house.primary);
+      expect(fallback.background, house.background);
+      // Spot-check a frozen hex (meept keeps cyberpunk's orange primary).
       expect(fallback.primary, const Color(0xFFFF6600));
+      expect(fallback.info, const Color(0xFFFFAA33));
     });
 
     test('palettes covers every variant in tokens data', () {
       expect(AppPalette.palettes.keys.toSet(), {
         'cyberpunk',
+        'meept',
         'midnight',
         'solarized',
         'nord',

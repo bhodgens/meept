@@ -1,0 +1,586 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../core/gui_section.dart';
+import '../../core/router.dart';
+import '../../core/shortcuts.dart';
+import '../../providers/providers.dart';
+import '../../providers/status_message_provider.dart';
+import '../../providers/tool_exit_guard.dart';
+import '../../theme/colors.dart';
+import '../../theme/typography.dart';
+import '../../widgets/command_palette.dart' show CommandPalette;
+
+import 'section_content.dart';
+import 'tools_dropdown.dart' show HamburgerMenu, openToolFromMenu;
+import 'widgets/connection_status.dart' show showConnectionStatus;
+import 'widgets/context_drawer.dart'
+    show ContextDrawer, ContextTab, kContextDrawerWidth;
+import 'widgets/gui_footer.dart';
+import 'widgets/gui_rail.dart'
+    show GuiRail, kRailContainerKey, kRailWidthExpanded;
+import 'widgets/gui_topbar.dart';
+import 'widgets/help_dialog.dart' show showShortcutHelp;
+import 'widgets/palette_dialog.dart' show showCommandPalette, applyPaletteItem;
+import 'widgets/session_column.dart';
+import 'widgets/session_description_dialog.dart'
+    show showEditSessionDescription;
+
+/// The section model lives in `core/` because branch leaf 02 and the router
+/// need it without dragging the shell in, but a shell consumer should never
+/// need a second import to route a section — so it is re-exported here too.
+export '../../core/gui_section.dart';
+
+/// GUI-C2: the drawer's frozen width lives beside the drawer itself
+/// (`widgets/context_drawer.dart`), so the drawer and its collapsed slot can
+/// never disagree about it.
+export 'widgets/context_drawer.dart'
+    show ContextDrawer, ContextTab, kContextDrawerKey, kContextDrawerWidth;
+
+/// GUI-C2: context column width (min 240 / max 380 in the resize contract that
+/// lands with the column itself).
+const double kContextColumnWidth = 288;
+
+/// Stable handle for the drawer slot: 340 wide while open, exactly 0 while
+/// collapsed (GUI-C2 — a collapsed drawer must not leave a gap).
+const Key kContextDrawerSlotKey = ValueKey('context-drawer-slot');
+
+/// Stable handle for the drawer's focus anchor, which is what `esc` checks
+/// before closing.
+const Key kContextDrawerFocusKey = ValueKey('context-drawer-focus');
+
+/// R10: below this window height the rail collapses to its compact density.
+const double kGuiCompactHeight = 720;
+
+/// Width below which the rail, column and drawer no longer fit alongside a
+/// usable chat column (rail + column + drawer + 720px of centre).
+const double kCompetingPanelsWidth = 1200;
+
+/// Single application shell: `rail | context column | centre pane | drawer`.
+///
+/// The shell owns the chrome, the keyboard surface and the two panel booleans;
+/// the route table hands it a [GuiSection] and the section body comes from
+/// [SectionContent] (leaf 01-02). The session column is mounted here too, so
+/// every section sees the same session list.
+class GuiShell extends ConsumerStatefulWidget {
+  const GuiShell({
+    super.key,
+    required this.section,
+    this.body,
+    this.column,
+    this.drawer,
+    this.onSearch,
+    this.onFind,
+    this.onConnectionTap,
+  });
+
+  /// Section this shell instance is showing.
+  final GuiSection section;
+
+  /// Centre-pane body. Null renders [SectionContent] for [section].
+  final Widget? body;
+
+  /// Context column content (session list). Null renders [SessionColumn].
+  final Widget? column;
+
+  /// Context drawer content (plan / tools / changes). Null reserves the width.
+  final Widget? drawer;
+
+  final VoidCallback? onSearch;
+  final VoidCallback? onFind;
+  final VoidCallback? onConnectionTap;
+
+  @override
+  ConsumerState<GuiShell> createState() => _GuiShellState();
+}
+
+class _GuiShellState extends ConsumerState<GuiShell> {
+  bool _drawerOpen = true;
+  bool _columnOpen = true;
+
+  /// Selected drawer tab. It lives here (not in [ContextDrawer]) so a
+  /// collapse can unmount the drawer body without losing the tab.
+  ContextTab _drawerTab = ContextTab.plan;
+
+  /// Focus anchor for the drawer. `esc` closes only while this subtree holds
+  /// focus (a composer-focused or dialog-focused Escape is not ours).
+  final FocusNode _drawerFocusNode = FocusNode(debugLabel: 'context-drawer');
+
+  /// One controller for the whole shell: the rail keys, the palette and the
+  /// window shortcuts all dispatch through it, and every section callback is
+  /// typed to [GuiSection] rather than any per-shell tab enum.
+  late final LeaderKeyController _leaderController;
+
+  /// Guard so the one-shot auto-resume runs once per shell instance, exactly
+  /// like the legacy shell's `_initialLoadDone`.
+  bool _initialResumeDone = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _leaderController = LeaderKeyController();
+    _leaderController.onTabSelected = _onSectionIndex;
+    _leaderController.onShowCommandPalette = _openCommandPalette;
+    _leaderController.onShowHelp = _showShortcutHelp;
+    _leaderController.onFocusInput = _focusChatInput;
+    _leaderController.onFind = () =>
+        unawaited(_goGuarded(context.goToolSearch));
+    _leaderController.onInSessionFind = _openFindBar;
+    _leaderController.onGlobalSearch = _globalSearchFromSessions;
+    _leaderController.onBranches = () =>
+        unawaited(_goGuarded(context.goToolBranches));
+    _leaderController.onFuzzyFinder = () =>
+        unawaited(_goGuarded(context.goToolSearch));
+    _leaderController.onCycleVerbosity = _cycleVerbosity;
+    _leaderController.onToggleSteer = _toggleSteerMode;
+    _leaderController.onToggleTts = _toggleTts;
+    _leaderController.onStopCurrentTurn = _stopCurrentTurn;
+    _leaderController.onToggleDrawer = _toggleDrawer;
+    _leaderController.onEscape = _closeDrawerOnEscape;
+    // Bare letters: the rail prints c s l t e o q and the palette prints one
+    // key per row, so this is the path that makes those hints true.
+    _leaderController.onSingleKey = _dispatchSingleKey;
+
+    // Nothing is fetched at mount: the daemon is not necessarily reachable
+    // yet, and the connection listener in build() is the single refresh
+    // trigger (the same posture the top-tab shell had).
+  }
+
+  @override
+  void dispose() {
+    _leaderController.dispose();
+    _drawerFocusNode.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Reconnect handling: refresh sessions/tasks/agents on every successful
+    // connection so the shell reflects daemon state without a restart.
+    ref.listen<bool>(connectionStateProvider, (prev, connected) {
+      if (connected) unawaited(_onConnected());
+    });
+
+    final palette = CyberpunkColors.active;
+    // Read once: the top bar, the body and the column all describe the same
+    // session, and one watch keeps them from disagreeing mid-rebuild.
+    final session = ref.watch(activeSessionProvider);
+    // R10: short windows collapse the rail rather than scrolling it.
+    final compact = MediaQuery.sizeOf(context).height < kGuiCompactHeight;
+
+    return AppShortcuts(
+      controller: _leaderController,
+      child: Material(
+        color: palette.background,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            GuiRail(
+              key: kRailContainerKey,
+              section: widget.section,
+              compact: compact,
+              onSection: _selectSection,
+              onTools: _openToolsMenu,
+              onSettings: _openSettings,
+            ),
+            if (_columnOpen)
+              SizedBox(
+                width: kContextColumnWidth,
+                child: widget.column ?? const SessionColumn(),
+              ),
+            Expanded(
+              child: KeyedSubtree(
+                key: const ValueKey('gui-centre-pane'),
+                child: Column(
+                  children: [
+                    GuiTopBar(
+                      section: widget.section,
+                      session: session,
+                      drawerOpen: _drawerOpen,
+                      onToggleDrawer: _toggleDrawer,
+                      onSearch: widget.onSearch ?? _openCommandPalette,
+                      onFind:
+                          widget.onFind ??
+                          () => unawaited(_goGuarded(context.goToolSearch)),
+                      onConnectionTap:
+                          widget.onConnectionTap ??
+                          () => showConnectionStatus(context),
+                    ),
+                    Expanded(
+                      child:
+                          widget.body ??
+                          SectionContent(
+                            section: widget.section,
+                            activeSession: session,
+                          ),
+                    ),
+                    GuiFooter(section: widget.section, session: session),
+                  ],
+                ),
+              ),
+            ),
+            // GUI-C2: collapsed means exactly 0 width, not hidden-but-
+            // allocated. The slot stays in the Row so a test (and a reader of
+            // the tree) can see the width go to zero, and the body is
+            // unmounted (the tab choice lives in the shell, so nothing is
+            // lost by it).
+            SizedBox(
+              key: kContextDrawerSlotKey,
+              width: _drawerOpen ? kContextDrawerWidth : 0,
+              child: _drawerOpen
+                  ? Focus(
+                      key: kContextDrawerFocusKey,
+                      focusNode: _drawerFocusNode,
+                      child:
+                          widget.drawer ??
+                          ContextDrawer(
+                            tab: _drawerTab,
+                            onTab: _selectDrawerTab,
+                            onClose: _closeDrawer,
+                          ),
+                    )
+                  : null,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// `?` opens the shortcut reference (leaf 01-03's dialog), from either
+  /// activator [AppShortcuts] binds. Typing `?` into the composer must not
+  /// open it, so a focused text field wins.
+  void _showShortcutHelp() {
+    if (_isTextInputFocused()) return;
+    showShortcutHelp(context);
+  }
+
+  static bool _isTextInputFocused() {
+    final focused = FocusManager.instance.primaryFocus?.context;
+    if (focused == null) return false;
+    return focused.findAncestorWidgetOfExactType<EditableText>() != null;
+  }
+
+  void _onSectionIndex(int index) {
+    if (index < 0 || index >= GuiSection.values.length) return;
+    unawaited(_requestSection(GuiSection.values[index]));
+  }
+
+  void _selectSection(GuiSection section) {
+    unawaited(_requestSection(section));
+  }
+
+  /// Switch sections through the open panel's exit guard.
+  ///
+  /// A section switch replaces the centre pane, and with it any embedded tool
+  /// panel, so it drops unsaved edits exactly like leaving the panel does. A
+  /// refused switch changes nothing.
+  Future<void> _requestSection(GuiSection section) async {
+    if (section != widget.section) {
+      final allowed = await ref.read(toolExitGuardProvider).requestExit();
+      if (!allowed || !mounted) return;
+    }
+    _go(section);
+  }
+
+  /// Route change that would replace the open tool panel, guarded the same way.
+  Future<void> _goGuarded(VoidCallback navigate) async {
+    final allowed = await ref.read(toolExitGuardProvider).requestExit();
+    if (!allowed || !mounted) return;
+    navigate();
+  }
+
+  void _go(GuiSection section) {
+    context.go(kSectionRoutes[section]!);
+    ref.read(currentProjectProvider.notifier).refresh();
+  }
+
+  /// Settings is a full-screen panel route with no unsaved state of its own,
+  /// so the rail goes straight there (same as the shipped rail before this
+  /// leaf) instead of round-tripping through the open panel's exit guard.
+  void _openSettings() {
+    context.go('/settings');
+  }
+
+  void _openCommandPalette() {
+    showCommandPalette(context, onPick: _handlePalettePick);
+  }
+
+  /// One bare keystroke → a section (rail keys) or a palette row.
+  ///
+  /// Text inputs win: while the composer or any other [EditableText] holds
+  /// focus the character belongs to typing, so nothing here fires. Both tables
+  /// are the ones the UI prints ([kSectionKeys] on the rail,
+  /// [CommandPalette.keyIndex] in the palette), so a hint a user can read is a
+  /// key that actually dispatches.
+  bool _dispatchSingleKey(String char) {
+    if (_isTextInputFocused()) return false;
+    final key = char.toLowerCase();
+    for (final entry in kSectionKeys.entries) {
+      if (entry.value == key) {
+        unawaited(_requestSection(entry.key));
+        return true;
+      }
+    }
+    // 'f' keeps its shipped semantics: global search from the sessions
+    // section only (Help row and TUI both say so), not a jump from anywhere.
+    if (key == 'f') {
+      _globalSearchFromSessions();
+      return true;
+    }
+    final item = CommandPalette.keyIndex[key];
+    if (item == null) return false;
+    // Same dispatch the palette dialog runs, so a pressed letter and a
+    // clicked row behave identically.
+    applyPaletteItem(
+      item,
+      router: GoRouter.of(context),
+      navigator: Navigator.of(context),
+      onDispatch: _handlePalettePick,
+    );
+    return true;
+  }
+
+  /// Plain-`f` global search only fires from the sessions section, matching
+  /// the TUI binding.
+  void _globalSearchFromSessions() {
+    if (widget.section != GuiSection.sessions) return;
+    unawaited(_goGuarded(context.goToolSearch));
+  }
+
+  /// Ctrl+K: the chat section owns the input, so ask for it first.
+  void _focusChatInput() {
+    if (widget.section != GuiSection.chat) {
+      unawaited(_requestSection(GuiSection.chat));
+    }
+    ref.read(focusInputRequestProvider.notifier).state = true;
+  }
+
+  /// Ctrl+F: open the in-session find bar for the active session.
+  void _openFindBar() {
+    if (widget.section != GuiSection.chat) {
+      unawaited(_requestSection(GuiSection.chat));
+    }
+    final session = ref.read(activeSessionProvider);
+    if (session == null || session.id.isEmpty) {
+      showStatusMessage(ref, 'no active session');
+      return;
+    }
+    ref.read(findBarVisibleProvider(session.id).notifier).state = true;
+  }
+
+  /// Cycle the verbosity level (Ctrl+V, all platforms, TUI parity). State
+  /// cycles immediately; persistence is fire-and-forget.
+  void _cycleVerbosity() {
+    ref.read(verbosityProvider.notifier).cycle();
+    final level = ref.read(verbosityProvider);
+    showStatusMessage(ref, 'verbosity: ${VerbosityLevel.name(level)}');
+  }
+
+  /// Ctrl+S (TUI parity): arm/disarm steer while the agent is processing,
+  /// otherwise jump to the sessions section.
+  void _toggleSteerMode() {
+    final session = ref.read(activeSessionProvider);
+    final sid = session?.id;
+    if (sid == null) {
+      showStatusMessage(ref, 'no active session');
+      return;
+    }
+    final chat = ref.read(chatProvider(sid).notifier);
+    final state = ref.read(chatProvider(sid));
+    if (state.isAgentProcessing || state.isLoading) {
+      final armed = chat.toggleSteerMode();
+      showStatusMessage(ref, 'steer mode: ${armed ? 'on' : 'off'}');
+    } else {
+      unawaited(_requestSection(GuiSection.sessions));
+    }
+  }
+
+  Future<void> _toggleTts() async {
+    await ref.read(ttsProvider.notifier).toggleTts();
+    if (!mounted) return;
+    showStatusMessage(
+      ref,
+      'tts ${ref.read(ttsProvider.notifier).enabled ? 'on' : 'off'}',
+    );
+  }
+
+  /// Ctrl+C (TUI parity): stop the active turn; the GUI has no quit semantics,
+  /// so an idle press is a no-op with a status line.
+  void _stopCurrentTurn() {
+    final session = ref.read(activeSessionProvider);
+    final sid = session?.id;
+    if (sid == null) {
+      showStatusMessage(ref, 'no active session');
+      return;
+    }
+    final state = ref.read(chatProvider(sid));
+    if (!state.isAgentProcessing && !state.isLoading) {
+      showStatusMessage(ref, 'nothing to stop');
+      return;
+    }
+    ref
+        .read(chatProvider(sid).notifier)
+        .sendSteer(sessionId: sid, text: '/stop');
+    showStatusMessage(ref, 'stop requested');
+  }
+
+  /// Dispatch a palette pick. Labels that name a section route through the
+  /// same guard the rail uses; the rest reuse the shortcut callbacks.
+  void _handlePalettePick(String label) {
+    final section = _sectionForLabel(label);
+    if (section != null) {
+      unawaited(_requestSection(section));
+      return;
+    }
+    switch (label) {
+      case 'find…':
+        unawaited(_goGuarded(context.goToolSearch));
+      case 'new session':
+        unawaited(_openNewSession());
+      case 'edit description':
+        final session = ref.read(activeSessionProvider);
+        if (session == null) {
+          showStatusMessage(ref, 'no active session');
+          return;
+        }
+        unawaited(showEditSessionDescription(context, ref, session));
+      case 'projects':
+        unawaited(_goGuarded(context.goToolBranches));
+    }
+  }
+
+  /// Palette section labels (`chat` … `queue`) map through the frozen routes
+  /// so a label and its path can never drift apart.
+  GuiSection? _sectionForLabel(String label) {
+    for (final entry in kSectionRoutes.entries) {
+      if (kSectionLabels[entry.key] == label) return entry.key;
+    }
+    return null;
+  }
+
+  /// Palette 'new session': switch to the sessions section, then ask that list
+  /// to create a session. Armed only when the switch was allowed.
+  Future<void> _openNewSession() async {
+    if (widget.section != GuiSection.sessions) {
+      final allowed = await ref.read(toolExitGuardProvider).requestExit();
+      if (!allowed || !mounted) return;
+      _go(GuiSection.sessions);
+    }
+    ref.read(createSessionRequestProvider.notifier).state = true;
+  }
+
+  void _toggleDrawer() => _setDrawerOpen(!_drawerOpen);
+
+  /// Single place that moves the drawer, so the narrow-window yield rule
+  /// (opening one side panel closes the other) can never be skipped by a
+  /// caller.
+  void _setDrawerOpen(bool open) {
+    setState(() {
+      _drawerOpen = open;
+      // Under this width the two side panels compete for the same space;
+      // opening one yields the other instead of squeezing the centre pane
+      // below the conversation-column contract. Wide windows keep both, which
+      // is the default layout at 1440 and above.
+      if (MediaQuery.sizeOf(context).width < kCompetingPanelsWidth) {
+        _columnOpen = !_drawerOpen;
+      }
+    });
+  }
+
+  void _selectDrawerTab(ContextTab tab) {
+    if (tab == _drawerTab) return;
+    setState(() => _drawerTab = tab);
+  }
+
+  void _closeDrawer() => _setDrawerOpen(false);
+
+  /// `esc`: close only when the drawer holds focus and no dialog sits above
+  /// the shell. Returning false leaves the press to the Focus system, so
+  /// dialog/dismissal EscapeIntent keeps working.
+  bool _closeDrawerOnEscape() {
+    if (!_drawerOpen) return false;
+    if (!_drawerFocusNode.hasFocus) return false;
+    // A dialog is its own route; while one is on top the shell's route is no
+    // longer current, so this also covers dialogs that took focus with them.
+    final route = ModalRoute.of(context);
+    if (route != null && !route.isCurrent) return false;
+    _closeDrawer();
+    return true;
+  }
+
+  /// Rail tools entry: opening a tool is a chat-pane action, so the rail asks
+  /// for `chat` first and then opens the same menu the hamburger does.
+  Future<void> _openToolsMenu() async {
+    if (widget.section != GuiSection.chat) {
+      await _requestSection(GuiSection.chat);
+      if (!mounted) return;
+    }
+    final palette = CyberpunkColors.active;
+    final names = [
+      ...HamburgerMenu.knownToolNames,
+      ...HamburgerMenu.routeOnlyToolNames,
+    ];
+    final picked = await showMenu<String>(
+      context: context,
+      color: palette.surface,
+      position: RelativeRect.fromLTRB(
+        kRailWidthExpanded,
+        MediaQuery.sizeOf(context).height - kFooterHeight - 320,
+        kRailWidthExpanded,
+        kFooterHeight,
+      ),
+      items: [
+        for (final name in names)
+          PopupMenuItem<String>(
+            value: name,
+            height: 32,
+            child: Text(
+              name,
+              style: CyberpunkTypography.bodySmall.copyWith(
+                color: palette.textPrimary,
+                fontSize: 12,
+              ),
+            ),
+          ),
+      ],
+    );
+    if (picked == null || !mounted) return;
+    // The shipped resolver owns the exit guard + route lookup, so the rail
+    // cannot drift from the menu's behaviour.
+    await openToolFromMenu(context, ref, picked);
+  }
+
+  /// Connection work the shell took over from the deleted top-tab shell:
+  /// refresh the lists on every successful (re)connect, then - once - resume
+  /// the most recent session so the chat section always has a target.
+  Future<void> _onConnected() async {
+    await _refreshAllData();
+    if (!mounted || _initialResumeDone) return;
+    _initialResumeDone = true;
+    if (!ref.read(renderingPrefsProvider).autoResume) return;
+    if (ref.read(activeSessionProvider) != null) return;
+
+    final notifier = ref.read(sessionProvider.notifier);
+    var session = await notifier.findMostRecentSessionForRestore();
+    session ??= await notifier.findReusableEmptyForRestore();
+    session ??= await notifier.createSession('new session');
+    if (!mounted) return;
+    if (session != null) {
+      ref.read(activeSessionProvider.notifier).state = session;
+    }
+  }
+
+  /// Refresh all data providers from the daemon. Best-effort: the notifiers
+  /// swallow their own errors and surface them through provider state.
+  Future<void> _refreshAllData() async {
+    await ref.read(sessionProvider.notifier).loadSessions();
+    if (!mounted) return;
+    ref.read(taskProvider.notifier).loadTasks();
+    ref.read(agentProvider.notifier).loadAgents();
+    ref.read(currentProjectProvider.notifier).refresh();
+  }
+}

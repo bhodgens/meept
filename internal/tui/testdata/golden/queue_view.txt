@@ -1,26 +1,20 @@
  meept
-job queue                                              ╭───────────────────────╮
-                                                       │  meept dev (commit:   │
-                                                       │    unknown, built:    │
-╭─────────────────────────────────────────────────╮    │       unknown)        │
-│  pending: 2  │  processing: 0  │  completed: 5  │    │  ▾ status             │
-│  │  failed: 0                                   │    │   daemon:   connected │
-╰─────────────────────────────────────────────────╯    │   uptime:   00s       │
-filter: pending                                        │   agents:   0 active  │
-                                                       │   tasks:    0 pending │
-╭─────────────────────────────────────────────────────╮│  ▾ agent activity     │
-│ id            type    prior…  state  task           ││   no active agents    │
-│─────────────────────────────────────────────────────││   workers: none       │
-│ job-1         one_o…  normal  pend…  task-1         ││  ▾ tasks              │
-│ job-2         proje…  high    comp…  -              ││   ...                 │
-│                                                     ││                       │
-│                                                     ││ ⢰⣆⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢰⡆   │
-╰─────────────────────────────────────────────────────╯│ ⠈⠁⠀⠈⠁⠀⠢⠀⢠⣤⣄⠀⠠⠂⠀⠉⠀⠈⠁   │
-                                                       │ ⢀⡀⠀⠀⠀⠀⡠⠀⠘⠛⠓⠀⠠⡀⠀⠀⠀⢀⡀   │
-r: refresh | p/f/c/a: filter | R: retry | ?: help      │ ⠸⠗⠀⠈⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠉⠀⠸⠇   │
-                                                       │                       │
-                                                       │                       │
-                                                       ╰───────────────────────╯
- ● │ ^X menu │ ^S sessions │ ^P find │ ^C quit │ j/k
- navigate │ r refresh │ tab toggle view │
- /test/project │ verbosity: quiet
+job queue
+
+
+╭──────────────────────────────────────────────────────────────────────────╮
+│  pending: 2  │  processing: 0  │  completed: 5  │  failed: 0             │
+╰──────────────────────────────────────────────────────────────────────────╯
+filter: pending
+
+╭─────────────────────────────────────────────────────────────────────────────────╮
+│ id                      type       priority   state      task                   │
+│─────────────────────────────────────────────────────────────────────────────────│
+│ job-1                   one_off    normal     pending    task-1                 │
+│ job-2                   project_…  high       completed  -                      │
+│                                                                                 │
+│                                                                                 │
+╰─────────────────────────────────────────────────────────────────────────────────╯
+
+r: refresh | p/f/c/a: filter | R: retry | ?: help
+ ● idle · turn 0 │ ^X menu  ^S sessions… │ /test/project │ verbosity: quiet

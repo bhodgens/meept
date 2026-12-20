@@ -17,14 +17,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:meept_ui/features/home/home_screen.dart';
-import 'package:meept_ui/features/home/tab_content.dart';
+import 'package:meept_ui/core/gui_section.dart' show GuiSection;
+import 'package:meept_ui/features/home/section_content.dart';
 import 'package:meept_ui/features/overwatch/overwatch_tab.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('TabContent routes HomeTab.overwatch to OverwatchTab', (
+  testWidgets('SectionContent routes GuiSection.overwatch to OverwatchTab', (
     tester,
   ) async {
     // Desktop-ish size so no layout overflow interferes with the type assert.
@@ -34,7 +34,7 @@ void main() {
 
     await tester.pumpWidget(
       const ProviderScope(
-        child: MaterialApp(home: TabContent(selectedTab: HomeTab.overwatch)),
+        child: MaterialApp(home: SectionContent(section: GuiSection.overwatch)),
       ),
     );
     await tester.pump();

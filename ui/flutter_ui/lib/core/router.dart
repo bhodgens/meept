@@ -5,8 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../features/activity/activity_tab.dart';
 import '../features/intake/intake_tab.dart';
 import '../features/kanban/kanban_tab.dart';
-import '../features/home/home_screen.dart';
-import '../features/home/sidebar_home_screen.dart';
+import '../features/home/gui_shell.dart' show GuiShell, GuiSection;
 import '../features/voice/voice_page.dart';
 import '../features/settings/settings_panel.dart';
 import '../features/search/search_panel.dart';
@@ -21,7 +20,6 @@ import '../features/metrics/metrics_panel.dart';
 import '../models/api_models.dart';
 import '../theme/colors.dart';
 import '../theme/typography.dart';
-import '../providers/preferences_provider.dart';
 import '../providers/tool_exit_guard.dart';
 // gRestoredRoute: module-level restore seam (circular import is fine in
 // Dart; route_restore.dart re-exports buildRouter from this file).
@@ -30,9 +28,9 @@ import '../services/route_restore.dart' show gRestoredRoute;
 /// Global GoRouter instance, accessible via [routerProvider] or directly.
 ///
 /// Route map:
-///   /              -> HomeScreen (chat tab, default)
-///   /sessions      -> HomeScreen (sessions tab)
-///   /tasks         -> HomeScreen (tasks tab)
+///   /              -> section shell, chat
+///   /sessions      -> shell, sessions
+///   /tasks         -> shell, tasks
 ///   /settings      -> SettingsPanel (full-screen)
 ///   /tools/search   -> SearchPanel
 ///   /tools/branches -> BranchesPanel
@@ -81,7 +79,9 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       path: '/',
       name: 'chat',
       pageBuilder: (context, state) {
-        return const NoTransitionPage(child: _LayoutShell(tab: HomeTab.chat));
+        return const NoTransitionPage(
+          child: _LayoutShell(section: GuiSection.chat),
+        );
       },
     ),
     GoRoute(
@@ -89,7 +89,7 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       name: 'sessions',
       pageBuilder: (context, state) {
         return const NoTransitionPage(
-          child: _LayoutShell(tab: HomeTab.sessions),
+          child: _LayoutShell(section: GuiSection.sessions),
         );
       },
     ),
@@ -97,31 +97,37 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       path: '/tasks',
       name: 'tasks',
       pageBuilder: (context, state) {
-        return const NoTransitionPage(child: _LayoutShell(tab: HomeTab.tasks));
+        return const NoTransitionPage(
+          child: _LayoutShell(section: GuiSection.tasks),
+        );
       },
     ),
     GoRoute(
       path: '/plans',
       name: 'plans',
       pageBuilder: (context, state) {
-        return const NoTransitionPage(child: _LayoutShell(tab: HomeTab.plans));
+        return const NoTransitionPage(
+          child: _LayoutShell(section: GuiSection.plans),
+        );
       },
     ),
     GoRoute(
       path: '/agents',
       name: 'agents',
       pageBuilder: (context, state) {
-        return const NoTransitionPage(child: _LayoutShell(tab: HomeTab.agents));
+        return const NoTransitionPage(
+          child: _LayoutShell(section: GuiSection.agents),
+        );
       },
     ),
     // Overwatch (plan 20261218-overwatch-tab, OW-C3): mission board next to
-    // the agents tab. Same shell shape as the other HomeTab routes.
+    // the agents tab. Same shell shape as every other section route.
     GoRoute(
       path: '/overwatch',
       name: 'overwatch',
       pageBuilder: (context, state) {
         return const NoTransitionPage(
-          child: _LayoutShell(tab: HomeTab.overwatch),
+          child: _LayoutShell(section: GuiSection.overwatch),
         );
       },
     ),
@@ -153,7 +159,9 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       path: '/queue',
       name: 'queue',
       pageBuilder: (context, state) {
-        return const NoTransitionPage(child: _LayoutShell(tab: HomeTab.queue));
+        return const NoTransitionPage(
+          child: _LayoutShell(section: GuiSection.queue),
+        );
       },
     ),
 
@@ -310,21 +318,20 @@ final routerProvider = Provider<GoRouter>((ref) => router);
 // Internal helpers
 // ---------------------------------------------------------------------------
 
-/// Wraps [HomeScreen] with a forced initial tab determined by the route.
+/// Route → shell adapter (GUI-C1).
 ///
-/// This is a lightweight adapter — HomeScreen still owns tab state
-/// internally, but it will call `setState` to the provided [initialTab]
-/// during the first build frame.
-
-/// Layout shell that chooses between HomeScreen and SidebarHomeScreen
-/// based on the gui.layout configuration option.
+/// Every section route renders the same [GuiShell]; the shell's [GuiSection]
+/// comes from the route, so the rail, top bar, footer and body always agree.
+/// The seven paths and names are frozen: deep links and `route_restore.dart`
+/// persist them.
 ///
-/// Default: "toptabs" -> HomeScreen (traditional top tab bar)
-/// Alternative: "sidebar" -> SidebarHomeScreen (left sidebar navigation)
+/// The former `gui.layout` fork (`toptabs` / `sidebar`) is gone: one shell
+/// serves every section. The preference and its notifier stay alive until
+/// leaf 01-04 removes the last consumer.
 class _LayoutShell extends ConsumerStatefulWidget {
-  final HomeTab tab;
+  final GuiSection section;
 
-  const _LayoutShell({required this.tab});
+  const _LayoutShell({required this.section});
 
   @override
   ConsumerState<_LayoutShell> createState() => _LayoutShellState();
@@ -332,81 +339,7 @@ class _LayoutShell extends ConsumerStatefulWidget {
 
 class _LayoutShellState extends ConsumerState<_LayoutShell> {
   @override
-  Widget build(BuildContext context) {
-    // Watch the layout preference so the shell rebuilds on change.
-    // ref.watch must be used here (not ref.listen in initState) because
-    // Riverpod only allows ref.listen inside build.
-    final layout = ref.watch(guiLayoutProvider);
-
-    if (layout == 'sidebar') {
-      // Sidebar layout only uses the chat tab - other tabs accessed via overlay
-      return const SidebarHomeScreen();
-    }
-
-    // Default toptabs layout
-    return _HomeShell(initialTab: widget.tab);
-  }
-}
-
-class _HomeShell extends StatefulWidget {
-  final HomeTab initialTab;
-
-  const _HomeShell({required this.initialTab});
-
-  @override
-  State<_HomeShell> createState() => _HomeShellState();
-}
-
-class _HomeShellState extends State<_HomeShell> {
-  late HomeTab _selectedTab;
-
-  @override
-  void initState() {
-    super.initState();
-    _selectedTab = widget.initialTab;
-  }
-
-  @override
-  void didUpdateWidget(covariant _HomeShell oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.initialTab != widget.initialTab) {
-      _selectedTab = widget.initialTab;
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    // Delegate to HomeScreen — the router has already picked the tab.
-    // HomeScreen itself still handles the tab bar UI; this wrapper
-    // ensures the correct tab is pre-selected on route entry.
-    return TabOverrideScope(
-      initialTab: _selectedTab,
-      child: const HomeScreen(),
-    );
-  }
-}
-
-/// InheritedWidget that lets HomeScreen (or any descendant) read the
-/// router-forced initial tab without requiring HomeScreen to know
-/// about go_router.
-class TabOverrideScope extends InheritedWidget {
-  final HomeTab initialTab;
-
-  const TabOverrideScope({
-    super.key,
-    required this.initialTab,
-    required super.child,
-  });
-
-  static HomeTab? of(BuildContext context) {
-    final scope = context
-        .dependOnInheritedWidgetOfExactType<TabOverrideScope>();
-    return scope?.initialTab;
-  }
-
-  @override
-  bool updateShouldNotify(covariant TabOverrideScope oldWidget) =>
-      oldWidget.initialTab != initialTab;
+  Widget build(BuildContext context) => GuiShell(section: widget.section);
 }
 
 // ---------------------------------------------------------------------------

@@ -1,9 +1,37 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../core/gui_section.dart';
 import '../features/memory/memory_review_panel.dart';
 import '../features/settings/users_panel.dart';
 import '../theme/colors.dart';
 import '../theme/typography.dart';
+
+/// Sections that carry a palette row, in rail order.
+///
+/// Queue is deliberately absent: the palette has never carried it and the TUI
+/// parity manifest documents that gap (`palette:queue` in
+/// internal/tui/testdata/gui_inventory.json). The rail's `q` still switches
+/// sections through the shell's single-key dispatch, which reads
+/// [kSectionKeys] rather than this list.
+const List<GuiSection> kPaletteSections = [
+  GuiSection.chat,
+  GuiSection.sessions,
+  GuiSection.plans,
+  GuiSection.tasks,
+  GuiSection.agents,
+  GuiSection.overwatch,
+];
+
+/// Palette description per section row; labels and keys come from
+/// [kSectionLabels] / [kSectionKeys] so the rail and the palette cannot drift.
+const Map<GuiSection, String> _sectionDescriptions = {
+  GuiSection.chat: 'switch to chat view',
+  GuiSection.sessions: 'switch to sessions view',
+  GuiSection.plans: 'switch to plans view',
+  GuiSection.tasks: 'switch to tasks view',
+  GuiSection.agents: 'switch to employees view',
+  GuiSection.overwatch: 'project mission board',
+};
 
 /// One entry in the command palette. Mirrors the TUI modal.go:192-205 command
 /// modal, adapted to Flutter surfaces.
@@ -48,33 +76,18 @@ class CommandPalette extends StatefulWidget {
   /// Matches TUI modal.go:192-205, adapted to Flutter surfaces.
   /// Omitted TUI items: queue view, toggle sidebar (no Flutter route; see
   /// internal/tui/testdata/gui_inventory.json deviations).
+  ///
+  /// The section entries are DERIVED from [GuiSection] + [kSectionKeys] rather
+  /// than re-typed: the rail renders those same two maps, so a palette letter
+  /// can no longer drift from the key the rail advertises (issue #277, found by
+  /// leaf 05-02). Order is the rail order.
   static List<CommandPaletteItem> get defaultItems => [
-    const CommandPaletteItem(
-      keybinding: 'c',
-      label: 'chat',
-      description: 'switch to chat view',
-    ),
-    const CommandPaletteItem(
-      keybinding: 's',
-      label: 'sessions',
-      description: 'switch to sessions view',
-    ),
-    const CommandPaletteItem(
-      keybinding: 'p',
-      label: 'plans',
-      description: 'switch to plans view',
-    ),
-    const CommandPaletteItem(
-      keybinding: 't',
-      label: 'tasks',
-      description: 'switch to tasks view',
-    ),
-    // TUI ViewAgents default key (internal/tui/config.go:172) — parity.
-    const CommandPaletteItem(
-      keybinding: 'e',
-      label: 'agents',
-      description: 'switch to employees view',
-    ),
+    for (final section in kPaletteSections)
+      CommandPaletteItem(
+        keybinding: kSectionKeys[section]!,
+        label: kSectionLabels[section]!,
+        description: _sectionDescriptions[section]!,
+      ),
     // Activity view (gui_inventory.json: "activity view" entry).
     // Routed at core/router.dart (/activity), same shape as intake
     // (issue #114). 'a' matches the TUI ViewActivity key.
@@ -105,13 +118,22 @@ class CommandPalette extends StatefulWidget {
     // Local voice page - parity with the TUI's /voice slash command
     // (local-leg leaf 13a: internal/sharedclient/slash.go "voice") and
     // the CLI's `meept voice local`. Same voice.local.* RPC plane; the
-    // GUI reaches it through the daemon's bus/call bridge. 'p' (unused)
-    // echoes push-to-talk. Routed at core/router.dart (/tools/voice).
+    // GUI reaches it through the daemon's bus/call bridge. 'w' — 'p' is
+    // projects (TUI-C2 remap) and was bound twice before leaf 01-04.
     const CommandPaletteItem(
-      keybinding: 'p',
+      keybinding: 'w',
       label: 'voice',
       description: 'local voice calls (start/end, live status)',
       route: '/tools/voice',
+    ),
+    // '/': the TUI's global-search key (TUI-C2 keeps it palette-only, no
+    // rail slot). Same panel the 'f' find item opens, reached by the key
+    // the TUI actually binds.
+    const CommandPaletteItem(
+      keybinding: '/',
+      label: 'search',
+      description: 'search sessions and tasks',
+      route: '/tools/search',
     ),
     const CommandPaletteItem(
       keybinding: 'f',
@@ -129,8 +151,9 @@ class CommandPalette extends StatefulWidget {
       label: 'edit description',
       description: 'edit session description',
     ),
+    // 'p' is projects (TUI-C2 remap; plans took 'l').
     const CommandPaletteItem(
-      keybinding: 'o',
+      keybinding: 'p',
       label: 'projects',
       description: 'manage projects',
     ),
@@ -156,6 +179,16 @@ class CommandPalette extends StatefulWidget {
       page: UsersPanel.builder,
     ),
   ];
+
+  /// Binding → item, for the shell's one-keystroke dispatch.
+  ///
+  /// Built from [defaultItems], so a letter the palette prints is a letter that
+  /// actually fires. Bindings are unique across the list (the parity test pins
+  /// that); a duplicate would silently shadow its earlier item — the exact
+  /// defect that let `p` bind both plans and voice.
+  static final Map<String, CommandPaletteItem> keyIndex = {
+    for (final item in defaultItems) item.keybinding: item,
+  };
 
   @override
   State<CommandPalette> createState() => _CommandPaletteState();

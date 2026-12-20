@@ -29,7 +29,8 @@ func TestGoldenMemoryView(t *testing.T) {
 
 func TestGoldenPlansView(t *testing.T) {
 	hp := newHeadlessAppPlans(t, goldenWidth, goldenHeight)
-	switchView(t, hp, "p")
+	// TUI-C2: plans moved from p to l (projects took p).
+	switchView(t, hp, "l")
 	settleAsync()
 	app := hp.finish(goldenWidth, goldenHeight)
 	assertGolden(t, "plans_view", captureView(t, app))
@@ -50,14 +51,29 @@ func TestGoldenSearchView(t *testing.T) {
 }
 
 func TestGoldenSidebar(t *testing.T) {
-	hp := newHeadlessApp(t, goldenWidth, goldenHeight)
-	settleAsync()
 	// Goldens-only surface: capture the sidebar panel's own render (the
 	// full view mixes in the chat transcript, whose welcome bubble races
 	// the load — see golden_views_test.go chat_loaded).
-	app := hp.finish(goldenWidth, goldenHeight)
+	//
+	// TUI-C1: the session column only exists at 90+ columns (it is the
+	// left-hand column of the rail shell), so this golden is captured at the
+	// STANDARD breakpoint instead of the 80x24 compact default — at 80 the
+	// column has no width and its render would be empty.
+	const sidebarWidth, sidebarHeight = 96, 30
+	hp := newHeadlessApp(t, sidebarWidth, sidebarHeight)
+	settleAsync()
+	app := hp.finish(sidebarWidth, sidebarHeight)
 	assertGolden(t, "sidebar", app.sidebar.View())
 }
+
+// --- shell region composition (TUI-C1) -----------------------------------
+//
+// The 80x24 goldens above run in COMPACT mode, where the rail and the session
+// column are hidden. The four-region composition at the other breakpoints is
+// asserted by TestShellRegionComposition (app_test.go) instead of a golden: the
+// shell is a geometry contract, and a golden of a table view clipped to the
+// narrow main pane the panel leaves behind would record the clip, not the
+// contract.
 
 // --- stub worlds ---------------------------------------------------------
 

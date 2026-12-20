@@ -1,0 +1,93 @@
+/// Single navigation model for the rail shell (GUI-C1).
+///
+/// Replaces the retired per-shell tab enum. The declaration order IS the rail
+/// order and the `cmd`/`ctrl`+1..7 order, so a reordering here reorders both
+/// surfaces at once — add a section at the end or not at all.
+library;
+
+/// One rail slot / one centre-pane body.
+///
+/// Order is the rail order and the cmd/ctrl+1..7 order.
+enum GuiSection { chat, sessions, plans, tasks, agents, overwatch, queue }
+
+/// Frozen route paths per section (GUI-C1).
+///
+/// These strings are persisted (`route_restore.dart`) and deep-linked, so they
+/// MUST NOT change even when the shell around them is replaced.
+const Map<GuiSection, String> kSectionRoutes = {
+  GuiSection.chat: '/',
+  GuiSection.sessions: '/sessions',
+  GuiSection.plans: '/plans',
+  GuiSection.tasks: '/tasks',
+  GuiSection.agents: '/agents',
+  GuiSection.overwatch: '/overwatch',
+  GuiSection.queue: '/queue',
+};
+
+/// Lowercase display labels, one per section.
+///
+/// The repo rule is that all UI text is lowercase, so the label is the section
+/// name verbatim — no title-casing, no abbreviations.
+const Map<GuiSection, String> kSectionLabels = {
+  GuiSection.chat: 'chat',
+  GuiSection.sessions: 'sessions',
+  GuiSection.plans: 'plans',
+  GuiSection.tasks: 'tasks',
+  GuiSection.agents: 'agents',
+  GuiSection.overwatch: 'overwatch',
+  GuiSection.queue: 'queue',
+};
+
+/// Rail key letters (TUI-C2 owner remap, 2026-12-19).
+///
+/// The letters are the TUI's real bindings, never digits: the rail derives its
+/// key hint from this map instead of hard-coding `1..7`. `p` belongs to
+/// projects in the TUI, which is why plans took `l`.
+const Map<GuiSection, String> kSectionKeys = {
+  GuiSection.chat: 'c',
+  GuiSection.sessions: 's',
+  GuiSection.plans: 'l',
+  GuiSection.tasks: 't',
+  GuiSection.agents: 'e',
+  GuiSection.overwatch: 'o',
+  GuiSection.queue: 'q',
+};
+
+/// Per-section keybind hint shown in the footer hint zone.
+///
+/// Mirrors the shipped status-bar hints (`widgets/status_bar.dart`) so the new
+/// footer does not invent bindings the app does not have.
+const Map<GuiSection, String> kSectionHints = {
+  GuiSection.chat: '^k focus · / cmd · ^f find · ^v verbosity',
+  GuiSection.sessions: 'dbl-click open · tap archive icon',
+  GuiSection.plans: 'j/k navigate · enter select',
+  GuiSection.tasks: 'j/k navigate · enter select',
+  GuiSection.agents: 'j/k navigate · enter select',
+  GuiSection.overwatch: 'j/k navigate · enter select',
+  GuiSection.queue: 'j/k navigate · enter select',
+};
+
+/// Resolve a route path back to its section.
+///
+/// Trailing slashes and query/fragment suffixes are ignored so
+/// `/sessions/?x=1` still resolves. An unknown path resolves to
+/// [GuiSection.chat] — the shell must always have a body, and `/` is the
+/// default route.
+GuiSection sectionFromPath(String path) {
+  final wanted = _normalisePath(path);
+  for (final entry in kSectionRoutes.entries) {
+    if (_normalisePath(entry.value) == wanted) return entry.key;
+  }
+  return GuiSection.chat;
+}
+
+/// Strip query/fragment and trailing slashes; keep the bare `/`.
+String _normalisePath(String path) {
+  var p = path;
+  final query = p.indexOf('?');
+  if (query >= 0) p = p.substring(0, query);
+  final fragment = p.indexOf('#');
+  if (fragment >= 0) p = p.substring(0, fragment);
+  if (p.length > 1 && p.endsWith('/')) p = p.substring(0, p.length - 1);
+  return p.isEmpty ? '/' : p;
+}

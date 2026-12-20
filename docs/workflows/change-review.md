@@ -80,26 +80,49 @@ curl -s -X POST -H "Authorization: Bearer ***" \
 
 ## TUI
 
-Open the pending changes modal with **`ctrl+d`** (requires an active
-session). The status bar shows `<n> pending changes (ctrl+d)` while any
-changes await review (polled every 10 seconds and refreshed after each
-action).
+Open the changes panel with **`ctrl+d`** (requires an active session and a
+terminal at least 120 columns wide; below that the status line says
+`context panel needs 120 columns`). The key unhides the context panel, selects
+its `changes` tab and takes body focus. The status bar shows
+`<n> pending changes (ctrl+d)` while any changes await review (polled every 10
+seconds and refreshed after each action).
 
-Modal keys (all strings lowercase):
+Each directory's pending changes render as one GUI-C4 decision card (bordered,
+1-cell padding): a dim `file change` tag with the age, the question, a `why:`
+line (`n files · +added/-removed · oldest age`) behind a 2-cell left rule, the
+recommendation when the data supports one, and two option rows.
+
+Card keys (all UI strings lowercase):
 
 | Key | Action |
 |-----|--------|
-| `j` / `k` | navigate the list (also `up`/`down`) |
-| `v` | toggle the full diff view (j/k scroll inside it) |
-| `a` | accept the selected change |
-| `r` | reject the selected change |
-| `esc` | leave diff view, or close the modal |
+| `j` / `k` | move between cards (also `up`/`down`) |
+| `a` | arm option `A` — approve all |
+| `b` | arm option `B` — review one by one |
+| `enter` | activate the armed option (nothing happens with none armed) |
+| `esc` | disarm, then release panel focus |
 
-After an accept/reject the list refreshes automatically and the status bar
-shows `change accepted` / `change rejected`, or the platform error (e.g. the
-drift message) on failure. The TUI calls the platform over its RPC socket
-(`changes.list` / `changes.accept` / `changes.reject`), which dispatches to
-the same shared accept path as the HTTP routes.
+Arming and activating are separate keystrokes on purpose: `enter` alone never
+accepts anything, so a destructive approve-all is always a deliberate second
+action. Option `A` accepts every change the card owns; option `B` opens the
+per-file list.
+
+Per-file list keys:
+
+| Key | Action |
+|-----|--------|
+| `j` / `k` | move the highlighted file |
+| `a` | accept that file |
+| `r` | reject that file |
+| `esc` | back to the cards |
+
+After an accept/reject the list refreshes automatically, the resolved card
+disappears, the chip count drops, and the status bar shows `change accepted` /
+`change rejected`, or the platform error (e.g. the drift message) on failure.
+The TUI calls the platform over its RPC socket (`changes.list` /
+`changes.accept` / `changes.reject`), which dispatches to the same shared
+accept path as the HTTP routes. The older pending-changes modal (and its
+full-diff viewer) is gone.
 
 ## Flutter GUI
 

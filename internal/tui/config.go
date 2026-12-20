@@ -60,7 +60,7 @@ type RenderingConfig struct {
 	Markdown           bool          `json:"markdown"`            // Enable markdown rendering (default: true)
 	SyntaxHighlighting bool          `json:"syntax_highlighting"` // Enable syntax highlighting (default: true)
 	Theme              string        `json:"theme"`               // Syntax theme (default: "monokai")
-	UITheme            string        `json:"ui_theme"`            // UI color palette variant: any name in theme.Registry() — built-ins from theme/tokens.json5 plus user variants from ~/.meept/theme.json5 (default: "cyberpunk")
+	UITheme            string        `json:"ui_theme"`            // UI color palette variant: any name in theme.Registry() — built-ins from theme/tokens.json5 plus user variants from ~/.meept/theme.json5 (default: "meept")
 	WordWrap           bool          `json:"word_wrap"`           // Enable word wrap (default: true)
 	ShowHeader         bool          `json:"show_header"`         // Show header bar with session info (default: true)
 	SidebarAnimation   bool          `json:"sidebar_animation"`   // Enable animated dispatch visualization in sidebar (default: true)
@@ -129,21 +129,28 @@ type CommandPaletteKeys struct {
 	ViewTasks     string `json:"view_tasks"`     // Switch to tasks view (default: "t")
 	ViewQueue     string `json:"view_queue"`     // Switch to queue view (default: "q")
 	ViewMemory    string `json:"view_memory"`    // Switch to memory view (default: "m")
-	ViewPlans     string `json:"view_plans"`     // Switch to plans view (default: "p")
+	ViewPlans     string `json:"view_plans"`     // Switch to plans view (default: "l"; "p" was vacated for projects, TUI-C2)
 	ViewAgents    string `json:"view_agents"`    // Switch to agents/employees view (default: "e")
 	Sidebar       string `json:"sidebar"`        // Toggle sidebar (default: "y")
 	Sessions      string `json:"sessions"`       // Open session picker (default: "shift+s")
 	NewSession    string `json:"new_session"`    // Create new session (default: "n")
 	RenameSession string `json:"rename_session"` // Rename current session (default: "r")
-	Projects      string `json:"projects"`       // Open projects dialog (default: "o")
+	Projects      string `json:"projects"`       // Open projects dialog (default: "p"; took "p" from plans, TUI-C2)
 	// MemoryReview opens the claim review modal (leaf T03-L2). "" disables.
 	MemoryReview string `json:"memory_review"`
+	// ViewSearch switches to the global search view. Palette-only (key
+	// "/"), no rail slot — the letter set the rail must not shadow.
+	ViewSearch string `json:"view_search"`
 	// ViewActivity switches to the activity view (leaf 03, activity-views
 	// tree). "" disables the binding.
 	ViewActivity string `json:"view_activity"`
 	// ViewKanban switches to the kanban board view (kanban-board leaf
 	// 05/03). "" disables the binding.
 	ViewKanban string `json:"view_kanban"`
+	// ViewOverwatch switches to the overwatch section (gui-rail-shell
+	// TUI-C2). The rail renders this key as the seventh section's row;
+	// default "o" — the key projects vacated in the TUI-C2 remap.
+	ViewOverwatch string `json:"view_overwatch"`
 }
 
 // SessionConfig defines session behavior settings.
@@ -192,29 +199,37 @@ func DefaultClientConfig() *ClientConfig {
 			Quit:           "ctrl+c",
 			EscapeBehavior: "once",
 			CommandPalette: CommandPaletteKeys{
+				// TUI-C2 section order + owner remap: plans moved from
+				// "p" to "l" so projects could take "p", and overwatch
+				// takes the "o" projects vacated. The seven rail actions
+				// hold seven distinct letters that collide with none of
+				// memory "m", search "/", activity "a", kanban "b",
+				// sidebar "y", new "n", rename "r" or memory review "v".
 				ViewChat:      "c",
 				ViewSessions:  "s",
 				ViewTasks:     "t",
 				ViewQueue:     "q",
 				ViewMemory:    "m",
-				ViewPlans:     "p",
+				ViewPlans:     "l",
 				ViewAgents:    "e",
+				ViewOverwatch: "o",
+				ViewSearch:    "/",
 				Sidebar:       "y",
 				Sessions:      "S",
 				NewSession:    "n",
 				RenameSession: "r",
-				Projects:      "o",
+				Projects:      "p",
 				MemoryReview:  "v",
 				ViewActivity:  "a",
 				ViewKanban:    "b",
 			},
 			Sessions: SessionsKeys{
 				// session-origin-views C4: cycles inside the sessions
-				// tab. "o" also sits on command_palette.projects, but
-				// that binding resolves on the chat/palette/modal key
-				// paths before the sessions view ever sees a key, so
-				// the documented defaults stand (see the pin note in
-				// models/sessions.go).
+				// tab. "o" now also sits on command_palette.view_overwatch
+				// (TUI-C2), but the palette binding resolves on the
+				// chat/palette/modal key paths before the sessions view
+				// ever sees a key, so the documented defaults stand (see
+				// the pin note in models/sessions.go).
 				OriginFilter: "o",
 				GroupMode:    "g",
 			},
@@ -232,7 +247,7 @@ func DefaultClientConfig() *ClientConfig {
 			Markdown:           true,
 			SyntaxHighlighting: true,
 			Theme:              "monokai",
-			UITheme:            "cyberpunk",
+			UITheme:            "meept",
 			WordWrap:           true,
 			ShowHeader:         true,
 			SidebarAnimation:   true,
@@ -347,8 +362,8 @@ func checkClientConfigDefaults(path string, cfg *ClientConfig) {
 		cfg.Rendering.Theme = "monokai"
 	}
 	if cfg.Rendering.UITheme == "" {
-		slog.Warn("client config: using default for missing field", "field", "rendering.ui_theme", "default", "cyberpunk", "path", path)
-		cfg.Rendering.UITheme = "cyberpunk"
+		slog.Warn("client config: using default for missing field", "field", "rendering.ui_theme", "default", "meept", "path", path)
+		cfg.Rendering.UITheme = "meept"
 	}
 	if cfg.STT.Engine == "" {
 		slog.Warn("client config: using default for missing field", "field", "stt.engine", "default", "whisper", "path", path)

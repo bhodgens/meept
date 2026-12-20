@@ -2,7 +2,7 @@ package theme
 
 // 20261219-theme-variants TEST-GATE T1 (leaf 00TG, matrix F1/F2/F3; master C1).
 //
-// Pins the 9-variant registry, the 19-role set incl. backgroundTint, the
+// Pins the 10-variant registry, the 19-role set incl. backgroundTint, the
 // data-driven Parse rule (extra variants legal iff complete), and the WCAG
 // AA contrast floors. RED at HEAD: theme.Names does not exist (compile
 // failure), so the whole file is excluded behind the gate_pending build tag
@@ -19,14 +19,15 @@ import (
 )
 
 // wantVariants is the shipped variant set after leaf 01 (master ruling (c):
-// 3 existing + 3 community + 2 in-house neon + 1 light "sociopath").
+// 3 existing + 3 community + 2 in-house neon + 1 light "sociopath"), plus the
+// "meept" house palette added by plan 20261219-gui-rail-shell (10 total).
 var wantVariants = []string{
-	"cyberpunk", "midnight", "solarized",
+	"cyberpunk", "meept", "midnight", "solarized",
 	"nord", "gruvbox", "dracula",
 	"acid", "ember", "sociopath",
 }
 
-// TestVariantSet pins F1: the embedded tokens file carries exactly the 9
+// TestVariantSet pins F1: the embedded tokens file carries exactly the 10
 // planned variants, listed by the new data-driven theme.Names API.
 // cyberpunk/midnight/solarized remain the required baselines.
 func TestVariantSet(t *testing.T) {

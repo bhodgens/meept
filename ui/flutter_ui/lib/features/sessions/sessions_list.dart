@@ -9,12 +9,10 @@ import '../../theme/colors.dart';
 import '../../theme/typography.dart';
 import '../../dialogs/rename_session_dialog.dart' show showRenameSessionDialog;
 import '../../core/router.dart';
-import '../../features/home/home_screen.dart' show HomeTab;
 import '../../models/api_models.dart';
 import '../../providers/providers.dart';
 import '../../providers/session_project_provider.dart';
 import '../../providers/status_message_provider.dart';
-import '../../providers/tab_activation_provider.dart';
 import '../../providers/tool_exit_guard.dart';
 import '../../services/session_notifier.dart'
     show SessionState, originFilterModes;
@@ -229,7 +227,6 @@ class _SessionsListState extends ConsumerState<SessionsList> {
       return;
     }
     ref.read(activeSessionProvider.notifier).state = session;
-    ref.read(tabActivationProvider.notifier).state = HomeTab.chat;
     if (mounted) context.go('/');
   }
 
@@ -274,7 +271,6 @@ class _SessionsListState extends ConsumerState<SessionsList> {
     if (!await _maySwitchToChat()) return;
     if (!mounted) return;
     ref.read(activeSessionProvider.notifier).state = session;
-    ref.read(tabActivationProvider.notifier).state = HomeTab.chat;
     context.go('/');
   }
 
@@ -622,11 +618,6 @@ class _SessionsListState extends ConsumerState<SessionsList> {
             Expanded(
               child: Focus(
                 focusNode: _focusNode,
-                onFocusChange: (hasFocus) {
-                  if (hasFocus) {
-                    ref.read(keyboardFocusProvider.notifier).setFocusedPane(0);
-                  }
-                },
                 onKeyEvent: _handleKey,
                 child: ListView.builder(
                   itemCount: bucketOrder.length,

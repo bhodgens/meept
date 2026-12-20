@@ -8,19 +8,6 @@ import '../providers/acp_status_provider.dart';
 import '../providers/acp_permission_provider.dart';
 import '../widgets/thread_selector.dart' show threadServiceProvider;
 
-/// Pending-changes count for a session (status-bar span, TUI parity with
-/// internal/tui/app.go renderStatusBar "N pending changes"). Reuses the
-/// same client method the changes panel fetches with
-/// (`SdkApiClient.listPendingChanges`); nothing else cached this count, so
-/// this provider owns the fetch. Cached per session — the count refreshes
-/// when the session changes or the provider is invalidated.
-final sessionPendingChangesProvider = FutureProvider.autoDispose
-    .family<int, String>((ref, sessionId) async {
-      final client = ref.watch(sdkClientProvider);
-      final raw = await client.listPendingChanges(sessionId);
-      return raw.length;
-    });
-
 /// Daemon-global pending auto-claims count for the status bar (TUI parity:
 /// "N claims to review", fed by the same memory.reviewQueue RPC the TUI
 /// review modal uses, reached through the daemon's REST bridge

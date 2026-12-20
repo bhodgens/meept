@@ -49,23 +49,35 @@ original GUI orange and green, no blue role.").
 Update the count and add `meept` to the expected set. Do not loosen the test into
 a range; keep it exact.
 
+There is a SECOND exact pin the first draft missed:
+`theme/tokens_test.go` `TestNamesFileOrder` pins the 9-name file order. It must
+grow to 10 with `meept` in its file position, or the theme package fails.
+
 ### 3. Flip the default in Go
 
 - `internal/tui/config.go`: the `UITheme` doc comment says `default: "cyberpunk"`.
   Change the documented default and the actual default assignment to `meept`.
+  There are two sites: the field doc at :63 and the missing-field warn default at :350.
 - Verify with `grep -rn "cyberpunk" internal/tui/config.go internal/config/` that no
   other default site carries `cyberpunk` as a fallback.
 
 ### 4. Flip the shipped config
 
-`config/meept.json5`: set the rendering/ui_theme value to `meept`. If the key is
-absent today (relying on the code default), add it explicitly with a comment, so
-the shipped default is visible rather than implied.
+`config/client.json5`: set `rendering.ui_theme` to `meept` (line ~83).
+
+CORRECTION (measured by leaf 04-01, 2026-12-19): this leaf first named
+`config/meept.json5`, which is wrong twice over — it has no `rendering` block and
+is not decoded into `tui.ClientConfig`; `RenderingConfig` comes from
+`config/client.json5` via `LoadClientConfigPath`. Adding the key to meept.json5
+would have been dead config.
 
 ### 5. Docs
 
-`docs/workflows/theming.md`: the 9-variant table becomes 10. Add a row for
+`docs/configuration/theming.md`: the 9-variant table becomes 10. Add a row for
 `meept` stating the motif and the two changed roles, and note it is the default.
+
+CORRECTION (measured by leaf 04-01): the leaf first said `docs/workflows/theming.md`,
+which does not exist. The real document is `docs/configuration/theming.md`.
 Regenerate any generated doc that embeds the variant list (`make docs` if such a
 target exists; otherwise report the file list).
 

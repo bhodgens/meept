@@ -22,9 +22,11 @@ import 'package:meept_ui/theme/tokens_data.dart';
 /// already pins mirror-vs-tokens.json5 equality; this file covers the NEW
 /// contract assertions only.
 void main() {
-  // The nine variants pinned by the plan (C4).
+  // The ten variants pinned by the plan (C4, plus the `meept` house variant
+  // from GUI-C6 / leaf 04-02).
   const variants = <String>[
     'cyberpunk',
+    'meept',
     'midnight',
     'solarized',
     'nord',
@@ -83,13 +85,13 @@ void main() {
   }
 
   group('C4 mirror + registry', () {
-    test('tokens_data mirror contains all nine variants', () {
+    test('tokens_data mirror contains all ten variants', () {
       expect(
         kTokensData.keys.toSet(),
         containsAll(variants),
-        reason: 'tokens_data.dart must mirror the 9-variant registry',
+        reason: 'tokens_data.dart must mirror the 10-variant registry',
       );
-      expect(kTokensData.length, 9);
+      expect(kTokensData.length, 10);
     });
 
     test('every variant defines all 19 frozen roles incl backgroundTint', () {
@@ -161,7 +163,7 @@ void main() {
         // Proxy for the C4 `paletteVariantNames` helper (a static top-level
         // getter, not expressible without the symbol): the registry the
         // dropdown must render from.
-        expect(AppPalette.palettes.length, 9);
+        expect(AppPalette.palettes.length, 10);
         expect(
           AppPalette.palettes.keys.toSet(),
           kTokensData.keys.toSet(),

@@ -16,8 +16,6 @@ import '../../theme/colors.dart';
 import '../../theme/typography.dart';
 import '../../providers/providers.dart';
 import '../../providers/status_message_provider.dart';
-import '../../providers/tab_activation_provider.dart';
-import '../home/home_screen.dart' show HomeTab;
 import 'slash_autocomplete.dart';
 
 /// Image file extensions that should be uploaded as multimodal image parts
@@ -57,6 +55,43 @@ String _basename(String path) {
   final i = path.lastIndexOf(RegExp(r'[/\\]'));
   return i < 0 ? path : path.substring(i + 1);
 }
+
+// ---- Composer layout metrics (GUI-C2) -------------------------------------
+// The composer spans 100% of the centre pane (R1): horizontal padding only,
+// no max-width. Chips and the send control are frozen by the master contract.
+
+/// Horizontal padding of the composer band, each side.
+const double _kComposerPadH = 16;
+
+/// Vertical padding above/below the composer band.
+const double _kComposerPadV = 8;
+
+/// Mode-chip height (GUI-C2 chip row).
+const double _kChipHeight = 26;
+
+/// Mode-chip corner radius — a pill (99 is > half the 26px height).
+const double _kChipRadius = 99;
+
+/// Mode-chip horizontal padding.
+const double _kChipPadH = 10;
+
+/// Send control is frozen at 44 x 44 (GUI-C2).
+const double _kSendSize = 44;
+
+/// Keybind-hint font size.
+const double _kHintFontSize = 11;
+
+/// Keybind hints, in priority order: the LAST one is dropped first when the
+/// pane is too narrow for the full line (never wrap).
+const List<String> _kKeybindHints = <String>[
+  'enter send',
+  'shift+enter newline',
+  r'cmd+\ context panel',
+  'esc stop turn',
+];
+
+/// Separator between keybind hints.
+const String _kHintSeparator = '   ';
 
 /// Chat input widget - terminal-style with blinking cursor, 3 lines, black bg.
 class ChatInput extends ConsumerStatefulWidget {
@@ -1384,15 +1419,18 @@ class _ChatInputState extends ConsumerState<ChatInput>
   /// The agents tab renders EvalRunsPanel only when an agent is active, so
   /// activating the tab alone is not always enough — a follow-up owns that
   /// layout. Navigate to /agents and report via status message.
+  ///
+  /// Leaf 01-04: the old `tabActivationProvider` write is gone (the enum it
+  /// carried died with the legacy shells); the route IS the switch.
   void _showEvalRuns() {
-    ref.read(tabActivationProvider.notifier).state = HomeTab.agents;
+    router.go('/agents');
     showStatusMessage(ref, 'eval runs: see agents tab panel');
     _resetInputState();
   }
 
   /// /facts — surface the facts panel (same agents-tab pane as eval runs).
   void _showFacts() {
-    ref.read(tabActivationProvider.notifier).state = HomeTab.agents;
+    router.go('/agents');
     showStatusMessage(ref, 'facts: see agents tab panel');
     _resetInputState();
   }
@@ -2126,25 +2164,41 @@ class _ChatInputState extends ConsumerState<ChatInput>
       }
     });
 
-    final hasFocus = _focusNode.hasFocus;
+    // Real provider state, read every build so the chips paint correctly on
+    // first frame (not only after a tap).
+    final chatState = ref.watch(chatProvider(widget.sessionId));
+    final chatNotifier = ref.read(chatProvider(widget.sessionId).notifier);
+    final steerArmed = chatNotifier.steerModeArmed;
+    final verbosity = ref.watch(verbosityProvider);
+    // Watching the TTS state keeps the chip repainted on speaking changes;
+    // the on/off flag itself lives on the notifier.
+    ref.watch(ttsProvider);
+    final ttsNotifier = ref.read(ttsProvider.notifier);
+    final roles = CyberpunkColors.active;
 
     return Focus(
       onKeyEvent: _handleKeyEvent,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        key: const ValueKey('composer'),
+        // R1: the composer spans the whole centre pane — horizontal padding
+        // only, never a max-width (that cap is what produced dead space).
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(
+          horizontal: _kComposerPadH,
+          vertical: _kComposerPadV,
+        ),
         decoration: BoxDecoration(
-          color: CyberpunkColors.black,
+          color: roles.background,
           border: Border(
             top: BorderSide(
-              color: hasFocus
-                  ? CyberpunkColors.orangePrimary
-                  : CyberpunkColors.midGray,
+              color: _focusNode.hasFocus ? roles.primary : roles.border,
               width: 1,
             ),
           ),
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (_showSlashAutocomplete)
               Align(
@@ -2204,10 +2258,66 @@ class _ChatInputState extends ConsumerState<ChatInput>
                   ),
                 ),
               ),
+            // ---- Mode chips (real provider state, toggling it) -----------
+            // steer / verbose / tts are real toggles. A "share context" chip
+            // is deliberately absent: no share-context provider exists in the
+            // client, so rendering it would be a dead control (leaf 02-02
+            // contract: omit and report).
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: <Widget>[
+                  _ComposerChip(
+                    label: 'steer mode',
+                    on: steerArmed,
+                    accent: roles.primary,
+                    onTap: () {
+                      final armed = chatNotifier.toggleSteerMode();
+                      showStatusMessage(
+                        ref,
+                        'steer mode: ${armed ? 'on' : 'off'}',
+                      );
+                      setState(() {});
+                    },
+                  ),
+                  _ComposerChip(
+                    label: 'verbose ${VerbosityLevel.name(verbosity)}',
+                    on: verbosity == VerbosityLevel.verbose,
+                    accent: roles.primary,
+                    onTap: () {
+                      ref.read(verbosityProvider.notifier).cycle();
+                      showStatusMessage(
+                        ref,
+                        'verbosity: '
+                        '${VerbosityLevel.name(ref.read(verbosityProvider))}',
+                      );
+                    },
+                  ),
+                  _ComposerChip(
+                    // R3: a positive ON state marks green (secondary), never
+                    // the primary action accent.
+                    label: 'tts',
+                    on: ttsNotifier.enabled,
+                    accent: roles.secondary,
+                    onTap: () async {
+                      await ttsNotifier.toggleTts();
+                      if (!mounted) return;
+                      showStatusMessage(
+                        ref,
+                        'tts: ${ttsNotifier.enabled ? 'on' : 'off'}',
+                      );
+                      setState(() {});
+                    },
+                  ),
+                ],
+              ),
+            ),
             Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                const SizedBox(width: 8),
                 Expanded(
                   child: TextField(
                     controller: _controller,
@@ -2238,8 +2348,15 @@ class _ChatInputState extends ConsumerState<ChatInput>
                   ),
                 ),
                 const SizedBox(width: 8),
-                _buildSendButton(),
+                _buildSendButton(chatState.isLoading),
               ],
+            ),
+            // ---- Keybind hints ------------------------------------------
+            // One 11px monospace line. Never wraps: the hint line drops
+            // trailing hints until it fits the pane.
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: _buildKeybindHints(roles.textMuted),
             ),
           ],
         ),
@@ -2247,34 +2364,203 @@ class _ChatInputState extends ConsumerState<ChatInput>
     );
   }
 
-  Widget _buildSendButton() {
-    final chatState = ref.watch(chatProvider(widget.sessionId));
-    return GestureDetector(
-      onTap: chatState.isLoading ? null : () => _sendNormal(_controller.text),
-      child: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: chatState.isLoading
-              ? CyberpunkColors.orangeDark
-              : CyberpunkColors.orangePrimary,
-          borderRadius: BorderRadius.circular(4),
+  /// Render the keybind hints as a single unwrapped line, dropping hints from
+  /// the END until they fit [LayoutBuilder]'s width.
+  Widget _buildKeybindHints(Color color) {
+    final style = TextStyle(
+      fontFamily: 'SourceCodePro',
+      fontSize: _kHintFontSize,
+      color: color,
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final visible = <String>[..._kKeybindHints];
+        while (visible.length > 1 &&
+            _measureHintWidth(visible, style) > constraints.maxWidth) {
+          visible.removeLast();
+        }
+        return Text(
+          visible.join(_kHintSeparator),
+          style: style,
+          maxLines: 1,
+          softWrap: false,
+          overflow: TextOverflow.clip,
+        );
+      },
+    );
+  }
+
+  /// Width of [hints] joined by [_kHintSeparator] at [style].
+  double _measureHintWidth(List<String> hints, TextStyle style) {
+    final painter = TextPainter(
+      text: TextSpan(text: hints.join(_kHintSeparator), style: style),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+    )..layout();
+    final width = painter.width;
+    painter.dispose();
+    return width;
+  }
+
+  Widget _buildSendButton(bool loading) {
+    return _SendButton(
+      loading: loading,
+      onSend: () => _sendNormal(_controller.text),
+    );
+  }
+}
+
+/// Pill toggle for one composer mode.
+///
+/// Off: outlined in the neutral border colour. On: accent border plus a 10%
+/// accent wash, and the accent text. Exposes `Semantics(toggled:)` so assistive
+/// tech sees a real toggle rather than a label.
+class _ComposerChip extends StatelessWidget {
+  const _ComposerChip({
+    required this.label,
+    required this.on,
+    required this.accent,
+    required this.onTap,
+  });
+
+  /// Lowercase chip text.
+  final String label;
+
+  /// Whether the mode is currently on (drives both fill and semantics).
+  final bool on;
+
+  /// ON colour — the palette's `secondary` for tts, `primary` otherwise.
+  final Color accent;
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final roles = CyberpunkColors.active;
+    return Semantics(
+      button: true,
+      enabled: true,
+      toggled: on,
+      onTap: onTap,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: Container(
+            height: _kChipHeight,
+            padding: const EdgeInsets.symmetric(horizontal: _kChipPadH),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: on ? accent.withValues(alpha: 0.10) : Colors.transparent,
+              border: Border.all(color: on ? accent : roles.border, width: 1),
+              borderRadius: BorderRadius.circular(_kChipRadius),
+            ),
+            child: Text(
+              label,
+              maxLines: 1,
+              softWrap: false,
+              style: TextStyle(
+                fontFamily: 'SourceCodePro',
+                fontSize: 11,
+                color: on ? accent : roles.textMuted,
+              ),
+            ),
+          ),
         ),
-        child: chatState.isLoading
-            ? SizedBox(
-                width: 18,
-                height: 18,
-                child: AnimatedOpacity(
-                  opacity: chatState.isLoading ? 1.0 : 0.5,
-                  duration: const Duration(milliseconds: 400),
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    valueColor: AlwaysStoppedAnimation<Color>(
-                      CyberpunkColors.blackTransparent(0.8),
+      ),
+    );
+  }
+}
+
+/// 44 x 44 primary send control with a keyboard focus ring (GUI-C2).
+class _SendButton extends StatefulWidget {
+  const _SendButton({required this.loading, required this.onSend});
+
+  final bool loading;
+  final VoidCallback onSend;
+
+  @override
+  State<_SendButton> createState() => _SendButtonState();
+}
+
+class _SendButtonState extends State<_SendButton> {
+  final FocusNode _focusNode = FocusNode(debugLabel: 'composer-send');
+  bool _focused = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _focusNode.addListener(_onFocusChange);
+  }
+
+  @override
+  void dispose() {
+    _focusNode.removeListener(_onFocusChange);
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  void _onFocusChange() {
+    if (_focused == _focusNode.hasFocus) return;
+    setState(() => _focused = _focusNode.hasFocus);
+  }
+
+  void _activate() {
+    if (widget.loading) return;
+    widget.onSend();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final roles = CyberpunkColors.active;
+    return Semantics(
+      button: true,
+      enabled: !widget.loading,
+      label: 'send',
+      child: Focus(
+        focusNode: _focusNode,
+        onKeyEvent: (node, event) {
+          if (event is! KeyDownEvent) return KeyEventResult.ignored;
+          final key = event.logicalKey;
+          if (key == LogicalKeyboardKey.enter ||
+              key == LogicalKeyboardKey.space) {
+            _activate();
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.loading ? null : _activate,
+          child: Container(
+            key: const ValueKey('composer-send'),
+            width: _kSendSize,
+            height: _kSendSize,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: widget.loading ? roles.primaryDark : roles.primary,
+              borderRadius: BorderRadius.circular(4),
+              // Focus ring: drawn inside the 44x44 box so the pinned size
+              // never changes.
+              border: _focused
+                  ? Border.all(color: roles.primaryBright, width: 2)
+                  : null,
+            ),
+            child: widget.loading
+                ? SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      valueColor: AlwaysStoppedAnimation<Color>(
+                        roles.background.withValues(alpha: 0.8),
+                      ),
                     ),
-                  ),
-                ),
-              )
-            : Icon(Icons.send, color: CyberpunkColors.black, size: 18),
+                  )
+                : Icon(Icons.arrow_upward, color: roles.background, size: 20),
+          ),
+        ),
       ),
     );
   }
