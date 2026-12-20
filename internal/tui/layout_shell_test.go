@@ -5,16 +5,9 @@ package tui
 // Pins TUI-C1 (shell geometry in cells) and the TUI-C1 status rule ("status:
 // 1 line, 3 zones"; the middle hint truncates first, the chips never do).
 //
-// RED state today: leaf 05-01 has not landed, so `shellColumns`/`ShellColumns`
-// and `statusLine` do not exist and this file fails at COMPILE. Leaf 05-01
-// (tui shell layout) implements them and lifts the build tag.
-//
-// The `tui_shell_pending` tag on line 1 is deliberate (gate deviation
-// recorded by the branch orchestrator): the symbols these tests name do not
-// exist yet, so without the tag the package's test build — and therefore
-// every pre-commit gate that compiles it — would be RED for unrelated work.
-// Tagged files drop out of the default build; deleting exactly that tag line
-// is the sanctioned lift when the implementation lands.
+// RED state was closed by leaf 05-01: `shellColumns`/`ShellColumns` and
+// `statusLine` exist, so the shell gate's build tag is lifted and this file
+// runs in the default test build.
 
 import (
 	"strings"

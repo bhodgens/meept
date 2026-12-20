@@ -45,6 +45,11 @@ func (a *App) handleShellMouse(msg tea.MouseMsg) (tea.Cmd, bool) {
 	panelX := click.X - (a.width - panelWidth)
 	if row == 0 {
 		if tab, ok := a.panelTabAt(panelX); ok {
+			if tab != a.panel.Tab {
+				// Leaving the changes tab drops its card/per-file state;
+				// returning starts at the first card.
+				a.resetChangesInteraction()
+			}
 			a.panel.Tab = tab
 			a.panel.Scroll = 0
 			return nil, true
