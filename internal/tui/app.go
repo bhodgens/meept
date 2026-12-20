@@ -980,6 +980,22 @@ type ProjectInfoUpdatedMsg struct {
 	Branch      string
 }
 
+// flashTab marks view v's tab indicator as newly active.
+//
+// The map is lazily initialised HERE rather than assumed: NewApp allocates it,
+// but an App built by struct literal — the headless harness's createTestApp,
+// and any zero-value App a test constructs — leaves tabFlash nil, where a
+// plain map write panics (issue #280). bubbletea's default catch-panics turned
+// that into a swallowed panic, so the flash silently never appeared there
+// instead of failing loudly.
+func (a *App) flashTab(v ViewType) {
+	if a.tabFlash == nil {
+		a.tabFlash = make(map[ViewType]bool)
+	}
+	a.tabFlash[v] = true
+	a.tabFlashTime = time.Now()
+}
+
 // Update handles messages and updates the model.
 func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmds []tea.Cmd
@@ -2103,11 +2119,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				// Flash the Tasks tab indicator if not currently viewing tasks
 				if a.currentView != ViewTasks {
-					if a.tabFlash == nil {
-						a.tabFlash = make(map[ViewType]bool)
-					}
-					a.tabFlash[ViewTasks] = true
-					a.tabFlashTime = time.Now()
+					a.flashTab(ViewTasks)
 				}
 
 			// Agent lifecycle events
@@ -2211,11 +2223,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					// server-side, so the overlay survives any
 					// transcript rebuild.
 					if a.currentView != ViewPlans {
-						if a.tabFlash == nil {
-							a.tabFlash = make(map[ViewType]bool)
-						}
-						a.tabFlash[ViewPlans] = true
-						a.tabFlashTime = time.Now()
+						a.flashTab(ViewPlans)
 					}
 					a.plans.SetPendingTaskGates([]models.TaskGateApprovalMsg{models.TaskGateApprovalMsg{
 						TaskID:    stringField(payloadMap, "task_id"),
@@ -2336,11 +2344,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					}
 					// Flash the Plans tab indicator if not currently viewing plans
 					if a.currentView != ViewPlans {
-						if a.tabFlash == nil {
-							a.tabFlash = make(map[ViewType]bool)
-						}
-						a.tabFlash[ViewPlans] = true
-						a.tabFlashTime = time.Now()
+						a.flashTab(ViewPlans)
 					}
 				}
 			// ACP human-permission relay frames (acp-human-permission-relay
@@ -2453,9 +2457,15 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.chat.AddSystemMessage(fmt.Sprintf("event feed dropped %d buffered event(s) under load (daemon counter total: %d)", msg.Dropped-a.lastDroppedNotice, msg.Dropped))
 			a.lastDroppedNotice = msg.Dropped
 		}
-		// Also forward to sidebar for activity feed updates
-		if sidebarCmd := a.sidebar.Update(msg); sidebarCmd != nil {
-			cmds = append(cmds, sidebarCmd)
+		// Also forward to sidebar for activity feed updates. Guarded like
+		// every other forward in this pump: an App built without NewApp
+		// (headless harness, struct literal) has no sidebar, and a nil
+		// dereference here would swallow the whole event batch behind
+		// bubbletea's catch-panics.
+		if a.sidebar != nil {
+			if sidebarCmd := a.sidebar.Update(msg); sidebarCmd != nil {
+				cmds = append(cmds, sidebarCmd)
+			}
 		}
 		if len(cmds) > 0 {
 			return a, tea.Batch(cmds...)

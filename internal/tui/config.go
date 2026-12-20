@@ -11,6 +11,14 @@ import (
 	"github.com/tailscale/hujson"
 )
 
+// DefaultUITheme is the ui_theme variant used when no explicit choice is
+// known: the value a fresh client config carries, the value LoadConfig
+// backfills when client.json5 omits ui_theme, and the value ApplyTheme and
+// the bare `/theme` picker assume when config cannot be read at all.
+// One constant so those three cannot drift apart (issue #278: the picker
+// named a stale literal that no longer matched the shipped default).
+const DefaultUITheme = "meept"
+
 // ClientConfig holds TUI client configuration.
 type ClientConfig struct {
 	Keybindings   KeybindingsConfig         `json:"keybindings"`
@@ -247,7 +255,7 @@ func DefaultClientConfig() *ClientConfig {
 			Markdown:           true,
 			SyntaxHighlighting: true,
 			Theme:              "monokai",
-			UITheme:            "meept",
+			UITheme:            DefaultUITheme,
 			WordWrap:           true,
 			ShowHeader:         true,
 			SidebarAnimation:   true,
@@ -362,8 +370,8 @@ func checkClientConfigDefaults(path string, cfg *ClientConfig) {
 		cfg.Rendering.Theme = "monokai"
 	}
 	if cfg.Rendering.UITheme == "" {
-		slog.Warn("client config: using default for missing field", "field", "rendering.ui_theme", "default", "meept", "path", path)
-		cfg.Rendering.UITheme = "meept"
+		slog.Warn("client config: using default for missing field", "field", "rendering.ui_theme", "default", DefaultUITheme, "path", path)
+		cfg.Rendering.UITheme = DefaultUITheme
 	}
 	if cfg.STT.Engine == "" {
 		slog.Warn("client config: using default for missing field", "field", "stt.engine", "default", "whisper", "path", path)

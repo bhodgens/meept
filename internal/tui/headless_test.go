@@ -334,6 +334,14 @@ func newHeadlessAppSocket(t *testing.T, socketPath string, w, h int) *headlessPr
 		tea.WithContext(ctx),
 		tea.WithInput(&in),
 		tea.WithOutput(&out),
+		// No catch-panics: bubbletea's default recovers a panic in Update,
+		// paints "Caught panic" to stderr, and restores the terminal — which
+		// turned a nil-map write in the event pump (issue #280) into a
+		// silently missing tab flash that every golden still passed. Without
+		// the recovery the panic propagates out of p.Run and fails the
+		// test, so this harness asserts "zero recovered panics" by making
+		// recovery impossible.
+		tea.WithoutCatchPanics(),
 	)
 
 	hp := &headlessProgram{app: app, program: p, out: &out, done: make(chan struct{})}

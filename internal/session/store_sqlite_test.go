@@ -2849,3 +2849,168 @@ func TestEnsureSessionRow_MintsDaemonOrigin(t *testing.T) {
 		t.Errorf("client-created row Origin = %q, want %q", ensured.Origin, OriginTUI)
 	}
 }
+
+// --- issue #283: message_count on the session list payload ---------------
+
+// TestSessionStore_ListProjectsMessageCount pins issue #283 on BOTH stores:
+// every listed row carries message_count, and the value equals the exact
+// single-session GetMessageCount total (the same number
+// GET /api/v1/sessions/{id}/messages reports as "total"). The count is a
+// list projection — no per-row count query exists on the SQLite path.
+func TestSessionStore_ListProjectsMessageCount(t *testing.T) {
+	cases := []struct {
+		name string
+		open func(t *testing.T) Store
+	}{
+		{
+			name: "sqlite",
+			open: func(t *testing.T) Store {
+				store, _ := testHelper(t)
+				t.Cleanup(func() { _ = store.Close() })
+				return store
+			},
+		},
+		{name: "memory", open: func(*testing.T) Store { return NewMemoryStore(nil) }},
+	}
+	want := map[string]int{"msg-count-3": 3, "msg-count-1": 1}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			store := tc.open(t)
+
+			seed := func(name string, n int) {
+				t.Helper()
+				row, err := store.Create(name)
+				if err != nil {
+					t.Fatalf("create %s: %v", name, err)
+				}
+				msgs := make([]Message, 0, n)
+				for i := 0; i < n; i++ {
+					role := "user"
+					if i == n-1 {
+						// MemStore.List only surfaces sessions with an
+						// assistant reply; keep both stores' lists equal.
+						role = "assistant"
+					}
+					msgs = append(msgs, Message{
+						Role:      role,
+						Content:   fmt.Sprintf("m%d", i),
+						Timestamp: time.Now(),
+					})
+				}
+				if err := store.SaveMessages(row.ID, msgs); err != nil {
+					t.Fatalf("save messages %s: %v", name, err)
+				}
+			}
+			seed("msg-count-3", 3)
+			seed("msg-count-1", 1)
+
+			rows, err := store.List()
+			if err != nil {
+				t.Fatalf("List: %v", err)
+			}
+			seen := 0
+			for _, row := range rows {
+				w, tracked := want[row.Name]
+				if !tracked {
+					continue
+				}
+				seen++
+				if row.MessageCount == nil {
+					t.Fatalf("%s: MessageCount nil on a list row (issue #283: every row carries the count)", row.Name)
+				}
+				if *row.MessageCount != w {
+					t.Errorf("%s: message_count = %d, want %d", row.Name, *row.MessageCount, w)
+				}
+				exact, err := store.GetMessageCount(row.ID)
+				if err != nil {
+					t.Fatalf("GetMessageCount(%s): %v", row.Name, err)
+				}
+				if *row.MessageCount != exact {
+					t.Errorf("%s: projected count %d != GetMessageCount %d (must be the same total)", row.Name, *row.MessageCount, exact)
+				}
+
+				// Wire shape: the key must be present, numeric, on every row.
+				raw, err := json.Marshal(row)
+				if err != nil {
+					t.Fatalf("marshal %s: %v", row.Name, err)
+				}
+				var keys map[string]any
+				if err := json.Unmarshal(raw, &keys); err != nil {
+					t.Fatalf("unmarshal %s: %v", row.Name, err)
+				}
+				if v, ok := keys["message_count"]; !ok {
+					t.Errorf("%s: marshalled row has no \"message_count\" key: %s", row.Name, raw)
+				} else if got, ok := v.(float64); !ok || int(got) != w {
+					t.Errorf("%s: message_count = %v (%T), want %d", row.Name, v, v, w)
+				}
+			}
+			if seen != len(want) {
+				t.Fatalf("listed %d of %d seeded sessions (store listing filter changed?)", seen, len(want))
+			}
+		})
+	}
+}
+
+// TestSQLiteStore_ListMessageCountEmptySession pins the zero case: a
+// session with NO messages is still listed by the SQLite store and reports
+// message_count 0 (never a missing key), while a single-row Get — which
+// does not join the aggregate — omits the key rather than claiming a
+// false 0.
+func TestSQLiteStore_ListMessageCountEmptySession(t *testing.T) {
+	store, _ := testHelper(t)
+	defer store.Close()
+
+	empty, err := store.Create("msg-count-empty")
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	withMsgs, err := store.Create("msg-count-two")
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if err := store.SaveMessages(withMsgs.ID, []Message{
+		{Role: "user", Content: "q", Timestamp: time.Now()},
+		{Role: "assistant", Content: "a", Timestamp: time.Now()},
+	}); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+
+	rows, err := store.List()
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	byID := map[string]*Session{}
+	for _, r := range rows {
+		byID[r.ID] = r
+	}
+	emptyRow := byID[empty.ID]
+	if emptyRow == nil {
+		t.Fatalf("empty session missing from List")
+	}
+	if emptyRow.MessageCount == nil || *emptyRow.MessageCount != 0 {
+		t.Fatalf("empty session message_count = %v, want an explicit 0", emptyRow.MessageCount)
+	}
+	raw, err := json.Marshal(emptyRow)
+	if err != nil {
+		t.Fatalf("marshal empty row: %v", err)
+	}
+	if !strings.Contains(string(raw), `"message_count":0`) {
+		t.Errorf("empty row JSON = %s, want \"message_count\":0", raw)
+	}
+	if got := byID[withMsgs.ID]; got == nil || got.MessageCount == nil || *got.MessageCount != 2 {
+		t.Fatalf("two-message session message_count = %v, want 2", got)
+	}
+
+	// Single-row read: no aggregate join, so NO fabricated count key.
+	rawGet, err := json.Marshal(store.Get(withMsgs.ID))
+	if err != nil {
+		t.Fatalf("marshal get: %v", err)
+	}
+	if strings.Contains(string(rawGet), "message_count") {
+		t.Errorf("Get row carries message_count (%s); the projection is list-only — use GetMessageCount", rawGet)
+	}
+	if n, err := store.GetMessageCount(withMsgs.ID); err != nil || n != 2 {
+		t.Fatalf("GetMessageCount = %d, %v; want 2, nil", n, err)
+	}
+}
