@@ -114,7 +114,7 @@ The platform will log a **security warning** at startup if you're using the defa
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/api/v1/sessions` | List sessions (optional `?origin=tui,cli,gui` allow-list; absent = all) |
+| GET | `/api/v1/sessions` | List sessions (optional `?origin=tui,cli,gui` allow-list; absent = all); every row carries `message_count` (one grouped aggregate per page, issue #283) |
 | POST | `/api/v1/sessions` | Create session (stamps origin `gui`) |
 | GET | `/api/v1/sessions/{id}` | Get session |
 | DELETE | `/api/v1/sessions/{id}` | Delete session |

@@ -11,7 +11,7 @@
 │  > * meept                              │
 │      midnight                           │
 │      nord                               │
-│      sociopath                          │
+│  (2 more below)                         │
 │                                         │
 │  [enter select | esc cancel]            │
 ╰─────────────────────────────────────────╯

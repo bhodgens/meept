@@ -144,13 +144,46 @@ class _ChatMessageBubbleState extends ConsumerState<ChatMessageBubble> {
   Widget build(BuildContext context) {
     final isUser = message.role == 'user';
     final isSystem = message.role == 'system';
+    final isNotice = message.role == ChatMessage.noticeRole;
     // Live rendering prefs: markdown on/off + word wrap toggle.
     final prefs = ref.watch(renderingPrefsProvider);
+    final roles = CyberpunkColors.active;
 
     // Snapshot of image parts for this message, computed once per build.
     final imageParts = message.parts
         .where((p) => p.type == 'image_url')
         .toList(growable: false);
+
+    // Notice entries (issue #282): a control event the transcript must keep
+    // showing — e.g. 'turn cancelled'. Same non-message row shape as the
+    // system entries below, muted instead of alarming: the turn ending is not
+    // an error.
+    if (isNotice) {
+      return Container(
+        width: double.infinity,
+        margin: const EdgeInsets.symmetric(vertical: 6, horizontal: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: CyberpunkColors.midGray.withValues(alpha: 0.35),
+          border: Border.all(color: CyberpunkColors.lightGray, width: 1),
+          borderRadius: BorderRadius.circular(4),
+        ),
+        child: Row(
+          children: [
+            Icon(Icons.stop_circle_outlined, color: roles.textMuted, size: 14),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                message.content,
+                style: CyberpunkTypography.bodySmall.copyWith(
+                  color: roles.textMuted,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
 
     // System messages have distinct styling for errors and notifications
     if (isSystem) {

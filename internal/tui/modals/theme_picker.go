@@ -21,6 +21,13 @@ type ThemePickerModal struct {
 	offset     int // scroll offset into names
 }
 
+// themePickerRows is the fixed number of body rows the picker renders at every
+// registry size: the box stays one constant shape (golden-stable), and a
+// registry larger than the window SCROLLS with an explicit "more" marker
+// instead of silently dropping the variants past the window (issue #279:
+// with 10 variants the 9-row body hid the last one).
+const themePickerRows = 9
+
 // NewThemePickerModal creates the picker. names comes from the theme
 // registry (theme Registry Names); current is the active variant name
 // (rendering.ui_theme) and seeds the cursor so Enter without arrowing is a
@@ -29,7 +36,7 @@ func NewThemePickerModal(names []string, current string) *ThemePickerModal {
 	m := &ThemePickerModal{
 		names:      names,
 		current:    current,
-		maxVisible: 9,
+		maxVisible: themePickerRows,
 	}
 	m.armSelection()
 	return m
@@ -48,16 +55,68 @@ func (m *ThemePickerModal) armSelection() {
 	}
 }
 
-// clampScroll keeps the cursor inside the visible window.
+// window returns the [start,end) variant rows rendered for the current
+// scroll offset. One body row is reserved for each "more" marker that
+// applies (above when scrolled, below when variants remain), so the body
+// stays exactly maxVisible rows tall at every registry size.
+func (m *ThemePickerModal) window() (start, end int) {
+	total := len(m.names)
+	start = m.offset
+	if start < 0 {
+		start = 0
+	}
+	if start > total {
+		start = total
+	}
+	rows := m.maxVisible
+	if start > 0 {
+		rows-- // "more above" marker
+	}
+	if total-start > rows {
+		rows-- // "more below" marker
+	}
+	if rows < 1 {
+		rows = 1
+	}
+	end = start + rows
+	if end > total {
+		end = total
+	}
+	return start, end
+}
+
+// clampScroll keeps the selected row inside the rendered window. It walks
+// the window forward until the selection is visible and then back to the
+// smallest offset that still shows it, so the cursor sits at the window edge
+// rather than the window drifting away from it.
 func (m *ThemePickerModal) clampScroll() {
-	if m.selected < m.offset {
-		m.offset = m.selected
-	}
-	if m.selected >= m.offset+m.maxVisible && m.maxVisible < len(m.names) {
-		m.offset = m.selected - m.maxVisible + 1
-	}
-	if m.offset < 0 {
+	total := len(m.names)
+	if total == 0 || m.maxVisible <= 0 {
 		m.offset = 0
+		return
+	}
+	m.selected = max(min(m.selected, total-1), 0)
+	m.offset = max(min(m.offset, total-1), 0)
+	// Forward: bounded by the registry size, so a degenerate one-row window
+	// can never spin here.
+	for i := 0; i < total; i++ {
+		if _, end := m.window(); m.selected < end {
+			break
+		}
+		m.offset++
+	}
+	// Selection above the window: pull the window up to it.
+	for m.offset > m.selected {
+		m.offset--
+	}
+	// Selection visible: pull the window back down to the smallest offset
+	// that still shows it (undo the step that hides it).
+	for m.offset > 0 {
+		m.offset--
+		if _, end := m.window(); m.selected >= end {
+			m.offset++
+			break
+		}
 	}
 }
 
@@ -119,23 +178,35 @@ func (m *ThemePickerModal) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// pickerRow renders one body row: the 2-column inset, the row text, and the
+// right border. %-39s pads by BYTES, so row text stays ascii — the border is
+// drawn by hand and a multi-byte rune would shift it.
+func pickerRow(text string) string {
+	return fmt.Sprintf("│  %-39s│\n", text)
+}
+
 // View renders the picker. All UI text is lowercase (repo rule).
 func (m *ThemePickerModal) View() tea.View {
 	var b strings.Builder
 	b.WriteString("\n╭─────────────────────────────────────────╮\n")
 	// Box interior is exactly 41 columns between the │ borders.
-	b.WriteString(fmt.Sprintf("│  %-39s│\n", "theme picker"))
+	b.WriteString(pickerRow("theme picker"))
 	if m.current != "" {
-		b.WriteString(fmt.Sprintf("│  %-39s│\n", "current: "+m.current))
+		b.WriteString(pickerRow("current: " + m.current))
 	} else {
 		b.WriteString("│                                         │\n")
 	}
 	b.WriteString("│                                         │\n")
-	end := m.offset + m.maxVisible
-	if end > len(m.names) {
-		end = len(m.names)
+	start, end := m.window()
+	rows := 0
+	// Scroll markers: the body is a fixed-height window over the registry, so
+	// variants outside it are announced instead of silently disappearing
+	// (issue #279 — with 10 variants the 9-row body hid the last one).
+	if start > 0 {
+		b.WriteString(pickerRow(fmt.Sprintf("(%d more above)", start)))
+		rows++
 	}
-	for i := m.offset; i < end; i++ {
+	for i := start; i < end; i++ {
 		mark := " "
 		if i == m.selected {
 			mark = ">"
@@ -144,15 +215,19 @@ func (m *ThemePickerModal) View() tea.View {
 		if m.names[i] == m.current {
 			cur = "*"
 		}
-		label := fmt.Sprintf("%s %s %s", mark, cur, m.names[i])
-		b.WriteString(fmt.Sprintf("│  %-39s│\n", label))
+		b.WriteString(pickerRow(fmt.Sprintf("%s %s %s", mark, cur, m.names[i])))
+		rows++
+	}
+	if end < len(m.names) {
+		b.WriteString(pickerRow(fmt.Sprintf("(%d more below)", len(m.names)-end)))
+		rows++
 	}
 	// Fill short lists so the box stays a constant shape (golden-stable).
-	for i := end - m.offset; i < m.maxVisible && i < 9; i++ {
+	for ; rows < m.maxVisible; rows++ {
 		b.WriteString("│                                         │\n")
 	}
 	b.WriteString("│                                         │\n")
-	b.WriteString(fmt.Sprintf("│  %-39s│\n", "[enter select | esc cancel]"))
+	b.WriteString(pickerRow("[enter select | esc cancel]"))
 	b.WriteString("╰─────────────────────────────────────────╯\n")
 	return tea.NewView(b.String())
 }

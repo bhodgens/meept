@@ -271,7 +271,7 @@ Response: `{"status": "queued"}`
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/api/v1/sessions` | List sessions |
+| GET | `/api/v1/sessions` | List sessions (each row carries `message_count`) |
 | POST | `/api/v1/sessions` | Create session |
 | GET | `/api/v1/sessions/most-recent` | Get the most recent session |
 | GET | `/api/v1/sessions/{id}` | Get session |
@@ -297,6 +297,19 @@ Response: `{"status": "queued"}`
 | GET | `/api/v1/sessions/{id}/threads/{threadID}` | Get one thread |
 | DELETE | `/api/v1/sessions/{id}/threads/{threadID}` | Delete a thread |
 | GET | `/api/v1/sessions/{sid}/pending-changes` | List pending changes staged for human review in a session |
+
+**List (session rows):**
+```bash
+curl http://localhost:8081/api/v1/sessions
+```
+Response: `{"sessions": [...], "count": N}`. Every row carries
+`message_count` — the session's persisted message total (`COUNT(*)` over
+`session_messages`, the same number the `/messages` endpoint reports as
+`total`), projected server-side with one grouped aggregate for the whole
+page so a client can paint a per-row count without a request per row. The
+key is list-only: single-session payloads (`GET /api/v1/sessions/{id}`,
+`POST /api/v1/sessions`) omit it rather than claim a false `0`; use the
+`/messages` `total` there.
 
 **Most Recent:**
 ```bash

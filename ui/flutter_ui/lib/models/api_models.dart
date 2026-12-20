@@ -455,6 +455,11 @@ List<Map<String, dynamic>>? _toolCallsToJson(List<ToolCallRecord>? rows) =>
 class ChatMessage with _$ChatMessage {
   const ChatMessage._();
 
+  /// Role for a client-side transcript notice — a control event (e.g. a
+  /// cancelled turn), not a chat turn. Rendered in the muted notice style by
+  /// [ChatMessageBubble] and never sent to the model.
+  static const String noticeRole = 'notice';
+
   const factory ChatMessage({
     required String id,
     required String role,

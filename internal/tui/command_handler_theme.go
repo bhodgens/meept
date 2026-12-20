@@ -30,8 +30,10 @@ func (ts *themeState) current() string {
 	cfg, _ := LoadClientConfigPath() // second value is a path string, not an error
 	if cfg == nil {
 		// LoadClientConfigPath already warn-logs the reason (missing or
-		// unparsable file, or no home dir); the built-in default stands.
-		return "cyberpunk"
+		// unparsable file, or no home dir); the SHARED default variant
+		// stands — never a literal of its own, or the picker highlights a
+		// theme the config would not have chosen (issue #278).
+		return DefaultUITheme
 	}
 	return cfg.Rendering.UITheme
 }

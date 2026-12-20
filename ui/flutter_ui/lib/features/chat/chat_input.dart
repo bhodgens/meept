@@ -83,15 +83,38 @@ const double _kHintFontSize = 11;
 
 /// Keybind hints, in priority order: the LAST one is dropped first when the
 /// pane is too narrow for the full line (never wrap).
-const List<String> _kKeybindHints = <String>[
+///
+/// The esc hint states what Escape will actually do (issue #282): the esc-stop
+/// binding is only live while an agent turn is in flight, so the hint says
+/// 'esc stop turn' then and 'esc dismiss' otherwise. Hint and behaviour must
+/// agree — a hint that promises a stop on an idle composer is a lie.
+List<String> composerKeybindHints({required bool turnActive}) => <String>[
   'enter send',
   'shift+enter newline',
   r'cmd+\ context panel',
-  'esc stop turn',
+  turnActive ? 'esc stop turn' : 'esc dismiss',
 ];
 
 /// Separator between keybind hints.
 const String _kHintSeparator = '   ';
+
+/// Whether an Escape press belongs to the composer's esc-stop binding.
+///
+/// All three must hold (issue #282):
+///  * the composer holds focus — Escape pressed anywhere else is not ours;
+///  * nothing is stacked above the composer — a dialog or the command palette
+///    is a route pushed over the chat route, so that route no longer being
+///    current means the press belongs to that surface;
+///  * a turn is actually in flight — with no turn to stop, Escape keeps its
+///    dismiss/blur meaning.
+///
+/// Pulled out as a pure predicate so the rule is testable without fighting
+/// the focus system for a key delivery into a modal.
+bool escapeStopsTurn({
+  required bool composerFocused,
+  required bool routeIsCurrent,
+  required bool turnActive,
+}) => composerFocused && routeIsCurrent && turnActive;
 
 /// Chat input widget - terminal-style with blinking cursor, 3 lines, black bg.
 class ChatInput extends ConsumerStatefulWidget {
@@ -2106,9 +2129,9 @@ class _ChatInputState extends ConsumerState<ChatInput>
       }
 
       if (event.logicalKey == LogicalKeyboardKey.escape) {
-        // Escape dismisses the find bar first (defensive path — the
-        // primary close path is on the FindBar's own FocusNode, but
-        // this catches the case where focus remained on ChatInput).
+        // Escape dismisses the find bar first (primary close path is on the
+        // FindBar's own FocusNode, but this covers focus that stayed on
+        // ChatInput).
         final findVisible = ref.read(findBarVisibleProvider(widget.sessionId));
         if (findVisible) {
           ref.read(findBarVisibleProvider(widget.sessionId).notifier).state =
@@ -2123,6 +2146,24 @@ class _ChatInputState extends ConsumerState<ChatInput>
             _slashQuery = '';
             _ghostText = null;
           });
+          return KeyEventResult.handled;
+        }
+        // esc-stop (issue #282): the composer's hint promises 'esc stop turn',
+        // and until now Escape only blurred. Claim the press for the stop ONLY
+        // while the composer owns it — focus here, no dialog/palette/find bar
+        // stacked above, and a turn actually in flight. Otherwise Escape keeps
+        // its dismiss/blur meaning, and anything above the composer always
+        // keeps its own Escape (never steal dismissal from a modal).
+        if (escapeStopsTurn(
+          composerFocused: _focusNode.hasFocus,
+          routeIsCurrent: ModalRoute.of(context)?.isCurrent ?? true,
+          turnActive:
+              ref.read(chatProvider(widget.sessionId)).isAgentProcessing ||
+              ref.read(chatProvider(widget.sessionId)).isLoading,
+        )) {
+          unawaited(
+            ref.read(chatProvider(widget.sessionId).notifier).stopTurn(),
+          );
           return KeyEventResult.handled;
         }
         _focusNode.unfocus();
@@ -2356,7 +2397,10 @@ class _ChatInputState extends ConsumerState<ChatInput>
             // trailing hints until it fits the pane.
             Padding(
               padding: const EdgeInsets.only(top: 6),
-              child: _buildKeybindHints(roles.textMuted),
+              child: _buildKeybindHints(
+                roles.textMuted,
+                turnActive: chatState.isAgentProcessing || chatState.isLoading,
+              ),
             ),
           ],
         ),
@@ -2366,7 +2410,10 @@ class _ChatInputState extends ConsumerState<ChatInput>
 
   /// Render the keybind hints as a single unwrapped line, dropping hints from
   /// the END until they fit [LayoutBuilder]'s width.
-  Widget _buildKeybindHints(Color color) {
+  ///
+  /// [turnActive] selects the esc hint (stop vs dismiss) so the line never
+  /// advertises a binding that is not armed.
+  Widget _buildKeybindHints(Color color, {required bool turnActive}) {
     final style = TextStyle(
       fontFamily: 'SourceCodePro',
       fontSize: _kHintFontSize,
@@ -2374,7 +2421,9 @@ class _ChatInputState extends ConsumerState<ChatInput>
     );
     return LayoutBuilder(
       builder: (context, constraints) {
-        final visible = <String>[..._kKeybindHints];
+        final visible = <String>[
+          ...composerKeybindHints(turnActive: turnActive),
+        ];
         while (visible.length > 1 &&
             _measureHintWidth(visible, style) > constraints.maxWidth) {
           visible.removeLast();

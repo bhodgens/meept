@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -32,8 +33,9 @@ class _ChangesStubClient extends SdkApiClient {
 
   @override
   Future<List<Map<String, dynamic>>> listPendingChanges(
-    String sessionId,
-  ) async {
+    String sessionId, {
+    CancelToken? cancelToken,
+  }) async {
     listPendingSessionId = sessionId;
     return List<Map<String, dynamic>>.from(
       _pending.map((p) => Map<String, dynamic>.from(p)),

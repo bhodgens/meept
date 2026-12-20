@@ -107,3 +107,34 @@ func TestThemeCommandUsesRegistry(t *testing.T) {
 		t.Errorf("registryThemeNames() = %v, want registry Names() %v", got, names)
 	}
 }
+
+// TestThemeCurrentFallsBackToSharedDefault is the issue #278 regression: when
+// client config cannot be loaded, current() returned a hard-coded literal that
+// disagreed with the config default, so the bare /theme picker highlighted a
+// variant the client would never have selected.
+func TestThemeCurrentFallsBackToSharedDefault(t *testing.T) {
+	_, _ = gateIsolateHome(t) // no client.json5 anywhere: LoadClientConfigPath fails
+	t.Cleanup(func() { _ = SetPalette(DefaultUITheme) })
+
+	h := NewCommandHandler(nil) // no App getter -> the lazy config read path
+	if got := h.theme.current(); got != DefaultUITheme {
+		t.Fatalf("current() with unreadable client config = %q, want the shared default %q", got, DefaultUITheme)
+	}
+	// The shared default must be a real registry variant, else the picker's
+	// highlighted row would point at a name that cannot be applied.
+	names := theme.Registry().Names()
+	found := false
+	for _, n := range names {
+		if n == DefaultUITheme {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("DefaultUITheme %q is not in theme.Registry() %v", DefaultUITheme, names)
+	}
+	// And the fresh-config default must be the SAME value (one constant, not
+	// several drifting literals).
+	if got := DefaultClientConfig().Rendering.UITheme; got != DefaultUITheme {
+		t.Errorf("DefaultClientConfig ui_theme = %q, want %q", got, DefaultUITheme)
+	}
+}

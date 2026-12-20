@@ -987,6 +987,19 @@ func (s *SQLiteStore) ListFiltered(originAny []string) ([]*Session, error) {
 		}
 		sess.Agents = list
 	}
+
+	// message_count projection (issue #283): ONE grouped aggregate fans
+	// the persisted COUNT(*) onto every row, exactly like the agents
+	// projection above — never one count query per session. Sessions
+	// with no messages are absent from the map and report 0.
+	counts, err := s.messageCountsBySessionLocked()
+	if err != nil {
+		return nil, err
+	}
+	for _, sess := range sessions {
+		n := counts[sess.ID]
+		sess.MessageCount = &n
+	}
 	return sessions, nil
 }
 
@@ -1016,6 +1029,37 @@ func (s *SQLiteStore) agentsBySessionLocked() (map[string][]string, error) {
 		return nil, fmt.Errorf("failed to iterate session agent rows: %w", err)
 	}
 	return agents, nil
+}
+
+// messageCountsBySessionLocked runs the single grouped aggregate over
+// session_messages and returns sessionID -> persisted message count
+// (COUNT(*) — the same total GET /api/v1/sessions/{id}/messages reports
+// via GetMessageCount). One query serves the whole listing; sessions with
+// no messages are simply absent from the map. Caller holds s.mu (read or
+// write — the query is read-only).
+func (s *SQLiteStore) messageCountsBySessionLocked() (map[string]int, error) {
+	rows, err := s.db.Query(`
+		SELECT session_id, COUNT(*) FROM session_messages
+		GROUP BY session_id`) //nolint:mutexio // mutex serializes sqlite connection access
+	if err != nil {
+		s.logger.Error("Failed to project session message counts", "error", err)
+		return nil, fmt.Errorf("failed to project session message counts: %w", err)
+	}
+	defer rows.Close()
+
+	counts := make(map[string]int)
+	for rows.Next() {
+		var sessionID string
+		var count int
+		if err := rows.Scan(&sessionID, &count); err != nil {
+			return nil, fmt.Errorf("failed to scan session message count row: %w", err)
+		}
+		counts[sessionID] = count
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed to iterate session message count rows: %w", err)
+	}
+	return counts, nil
 }
 
 func (s *SQLiteStore) scanSessionRows(rows *sql.Rows) []*Session {

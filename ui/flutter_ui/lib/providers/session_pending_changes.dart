@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../features/changes/changes_models.dart';
@@ -23,12 +24,31 @@ export '../features/home/widgets/change_card.dart'
 /// (`SdkApiClient.listPendingChanges`); no new RPC, no new endpoint. Empty
 /// session id resolves to an empty set so a caller without a session never
 /// issues a request.
+///
+/// Cancels the request in `ref.onDispose` (issue #285): this is an
+/// `autoDispose` family, so the entry dies with the last widget watching it,
+/// and a request still in flight would otherwise keep dio's timeout timer
+/// armed after the widget tree is disposed. A cancelled fetch resolves the
+/// documented empty set rather than an error, so consumers never see a new
+/// failure mode.
 final sessionPendingChangeEntriesProvider = FutureProvider.autoDispose
     .family<List<PendingChange>, String>((ref, sessionId) async {
       if (sessionId.isEmpty) return const <PendingChange>[];
       final client = ref.watch(sdkClientProvider);
-      final raw = await client.listPendingChanges(sessionId);
-      return [for (final entry in raw) PendingChange.fromJson(entry)];
+      final cancel = CancelToken();
+      ref.onDispose(cancel.cancel);
+      try {
+        final raw = await client.listPendingChanges(
+          sessionId,
+          cancelToken: cancel,
+        );
+        return [for (final entry in raw) PendingChange.fromJson(entry)];
+      } catch (e) {
+        if (e is DioException && CancelToken.isCancel(e)) {
+          return const <PendingChange>[];
+        }
+        rethrow;
+      }
     });
 
 /// Pending-changes count for a session (status-bar span, TUI parity with

@@ -167,6 +167,21 @@ A `FutureProvider.family<Session, String>` (`sessionDetailFamily` in `ui/flutter
 
 `SessionsDetailPane` accepts an optional `sessionId`; when provided it consumes `sessionDetailFamily(sessionId)` instead of re-fetching, so navigation from the sessions list into a detail view reuses the cached row data. `HomeScreen` also warms the cache for the `default` session on connect.
 
+### Provider request lifetime (dispose cancels in-flight dio)
+
+A provider that can be disposed while its HTTP request is still out must cancel that request, or dio keeps its connect/receive timeout timers armed after the owning widget tree is gone. In widget tests that is the framework's teardown failure ("a timer is still pending even after the widget tree was disposed"); in a running app it is a request that outlives the screen which asked for it (issue #285).
+
+The contract, uniformly: create a `CancelToken`, register `ref.onDispose(cancel.cancel)` (or cancel it from the notifier's `dispose`), pass it into the dio call, and keep the provider's public type and resolved value unchanged so no caller changes — a cancelled fetch resolves the same fallback a failed one does (`0`, `null`, or an empty list).
+
+| surface | provider | cancel seam |
+|---------|----------|-------------|
+| status bar `N claims to review` | `memoryReviewPendingProvider` (`widgets/status_bar.dart`) | `ref.onDispose` → `client.dio.get(..., cancelToken:)` |
+| status bar `branch: <label>` | `sessionBranchProvider` (`widgets/status_bar.dart`) | `ref.onDispose` → `ThreadService.getActiveThread(..., cancelToken:)` |
+| status bar / drawer / footer pending count | `sessionPendingChangeEntriesProvider` (`providers/session_pending_changes.dart`) | `ref.onDispose` → `SdkApiClient.listPendingChanges(..., cancelToken:)` |
+| thread selector | `ThreadSelectorNotifier` (`widgets/thread_selector.dart`) | `dispose()` cancels; every method passes the token, and post-await state writes are `mounted`-guarded |
+
+`SdkApiClient._getList` rethrows dio's own cancellation instead of wrapping it in `SdkApiException`, so a caller can tell "cancelled" from "the daemon rejected this" (`CancelToken.isCancel`). `test/e2e/gui_provider_dispose_cancel_test.dart` is the gate: it parks one real request per surface on a daemon that never answers, unmounts the tree, disposes the container, and asserts no dio timer is still armed.
+
 ### ACP permission relay dialog
 
 TUI-parity surface for the human permission relay (full contract in
@@ -212,6 +227,26 @@ keep the last data behind the stale banner. Theme follows AppPalette via
 `OverwatchColors` getters only (no literal hex — gate test). Pinned by
 `test/e2e/overwatch_*_test.dart` (integration path:
 `overwatch_integration_test.dart`).
+
+### Chat header (branch chip)
+
+`ChatView` (`ui/flutter_ui/lib/features/chat/chat_view.dart`) renders a 48px
+surface band with the session title on the left and, when the session's bound
+project is a git repo with a live branch, a branch chip (`chat-header-branch`,
+lowercase branch name) before the thread selector.
+
+The chip is **session-scoped**: `session.projectId` →
+`projectStatusProvider(projectId)` (`lib/providers/project_provider.dart`,
+the same feed the status bar's project segment uses) →
+`GET /api/v1/projects` + `GET /api/v1/projects/{id}/status`. No active
+session, no bound project, a `local`-mode project, a git project whose status
+read fails, or an empty branch all render **no chip** — never a placeholder.
+The header deliberately does NOT fall back to `currentProjectProvider`: that
+notifier names the first `status == "active"` project in the daemon list, so
+it would label an unbound session after whichever project sorted first.
+Branch switches through the projects panel invalidate the project-status
+provider, so the chip and the status bar's project part pick up the new
+branch instead of a cached one.
 
 ### Shell (rail, context column, drawer, footer)
 
@@ -296,8 +331,19 @@ Pinned by `test/e2e/gui_key_dispatch_test.dart`.
 | `ctrl+s` | steer / sessions | chat or `/sessions` |
 | `ctrl+t` | toggle tts | status |
 | `ctrl+c` | stop the active turn | chat |
+| `esc` | stop the active turn (composer focused, nothing open above it) | chat |
 | `cmd+\` / `ctrl+\` | toggle the drawer | shell |
 | `esc` | close drawer / dismiss dialog | shell |
+
+The two `esc` rows are one binding with a precedence rule (issue #282): while
+the composer holds focus, no dialog/palette/find bar is open and a turn is in
+flight, Escape stops that turn through the SAME stop path an explicit stop uses
+(`ChatNotifier.stopTurn` → the `/stop` steer) rather than blurring. Anything
+open above the composer keeps its own Escape, and an idle composer keeps the
+dismiss/blur meaning. The transcript records the cancel as a persistent
+`notice` entry (`turn cancelled`, muted row, no bubble), never a snackbar; the
+composer's hint line states which of the two Escape means is armed
+(`esc stop turn` vs `esc dismiss`).
 
 `queue` is the one section with no palette row (documented as `palette:queue` in
 the TUI parity manifest); its `q` still switches sections because section keys
