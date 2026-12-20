@@ -536,18 +536,34 @@ Do not edit inside this tree:
 Updated by the orchestrator between waves. Resume from this block, not from memory.
 
 - Worktree: `.hermes/worktrees/gui-rail-shell`, branch `plan/gui-rail-shell`.
-- Base commit at dispatch: `2dcf56482`.
-- Fleet at last update: 2 children (00T Dart gate, 04-01 Go variant).
 - Concurrency cap: 10 (`delegation.max_concurrent_children`).
-- Review rule in force: orchestrator reviews in-session and commits; children never
-  commit. Max 3 fix iterations per leaf, status resets to IN_PROGRESS on re-dispatch.
-- Wave order: 00T -> (01-01, 02-01, 02-02, 02-03, 03-01) -> (01-02, 03-03) ->
-  (01-03, 03-02) -> 01-04 -> 04-01 (running) -> 04-02 -> 05-00T -> 05-01 ->
-  05-02 -> 05-03.
-- Deviation recorded: 04-01 runs before the Dart gate is validated. Justification:
-  it is Go-only, its pins are existing Go tests, and it shares no file with the
-  gate. No Dart implementation leaf starts before the gate is VALIDATED.
-- Known collision to avoid: `05-00T` must NOT run while any Go verify command
-  includes `./internal/tui/...`, because its intentionally-RED Go tests break that
-  package's test build. Either give its RED tests a `_pending` build tag, or run it
-  only when no other child needs that package.
+- Fleet at 2026-12-19 (9 in flight):
+
+| child | leaf | verify target |
+|---|---|---|
+| 1 | 00T-gui-test-gate | writes RED Dart gate tests |
+| 2 | 04-01 Go variant | theme + config + docs |
+| 3 | 01-01 shell scaffold | gui_rail_test, gui_shell_test |
+| 4 | 02-01 chat header | gui_conversation_test |
+| 5 | 02-02 composer | gui_conversation_test |
+| 6 | 02-03 reading measure | gui_conversation_test |
+| 7 | 03-01 session column | gui_session_column_test |
+| 8 | 01-03 dialog extraction | gui_flows_test |
+| 9 | 04-02 Dart variant | test/theme |
+
+- Blocked behind in-flight work (dispatch on completion):
+  - 01-02 navigation needs 01-01 (edits router + GuiShell body)
+  - 03-03 drawer needs 01-01 (mounts into GuiShell)
+  - 03-02 change cards needs 03-03 (fills the drawer changes body)
+  - 01-04 legacy removal needs every GUI leaf (deletes files they touch)
+  - 05-01 TUI layout needs 05-00T, which must not run while any child runs
+    `go test ./internal/tui/...` (its RED tests break that package build)
+  - 05-02, 05-03 are sequential after 05-01 (all edit internal/tui/app.go)
+- Review rule: orchestrator reviews in-session and commits per leaf; children
+  never commit; max 3 fix iterations; status resets to IN_PROGRESS on re-dispatch.
+- Review basis: leaves implement to master.md contracts. Gate tests are checks,
+  not the spec. If a gate test contradicts a contract, the contract wins and the
+  gate is repaired with a recorded reason.
+- Deviation recorded: Dart implementation leaves started while the Dart gate is
+  still being validated, because the gate files were already on disk and the
+  alternative was idling 9 slots. Every leaf brief says implement-to-contract.
