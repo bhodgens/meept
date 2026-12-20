@@ -9,7 +9,7 @@ import '../../widgets/thread_selector.dart';
 import 'chat_message_list.dart';
 import 'chat_input.dart';
 
-/// Chat view - main chat pane with orange header bar, message list, and input
+/// Chat view - main chat pane with surface header bar, message list, and input
 class ChatView extends ConsumerStatefulWidget {
   final String sessionId;
 
@@ -69,6 +69,14 @@ class _ChatViewState extends ConsumerState<ChatView> {
 
     final session = ref.watch(activeSessionProvider);
 
+    // Branch chip source: the bound project's branch. Session carries no
+    // branch field of its own, so the active project is the only role that
+    // can name one.
+    final project = ref.watch(activeProjectProvider);
+    final branch = (project != null && project.branch.isNotEmpty)
+        ? project.branch
+        : null;
+
     // Build header text matching TUI logic:
     // - Both name and description: SessionName │ Description...
     // - Name only (non-default): session-name
@@ -101,26 +109,80 @@ class _ChatViewState extends ConsumerState<ChatView> {
     return BackgroundImage(
       child: Column(
         children: [
-          // Orange header bar
+          // Header band (GUI-C2/R3): 48px surface bar with a 1px bottom
+          // border — no saturated accent fill.
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            color: CyberpunkColors.orangePrimary,
+            key: const ValueKey('chat-header'),
+            height: 48,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            decoration: BoxDecoration(
+              color: CyberpunkColors.active.surface,
+              border: Border(
+                bottom: BorderSide(
+                  color: CyberpunkColors.active.border,
+                  width: 1,
+                ),
+              ),
+            ),
             child: Row(
               children: [
                 Expanded(
                   child: Text(
                     headerText.toLowerCase(),
-                    style: CyberpunkTypography.bodyMedium.copyWith(
-                      color: CyberpunkColors.black,
-                      fontWeight: FontWeight.bold,
-                      fontFamily: 'SourceCodePro',
-                      fontSize: 13,
+                    key: const ValueKey('chat-header-title'),
+                    style: CyberpunkTypography.bodyLarge.copyWith(
+                      color: CyberpunkColors.active.textPrimary,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
                     ),
                     overflow: TextOverflow.ellipsis,
                     maxLines: 1,
                   ),
                 ),
-                // Thread selector — context isolation per topic
+                if (branch != null) ...[
+                  const SizedBox(width: 8),
+                  Tooltip(
+                    message: 'git branch $branch',
+                    child: Container(
+                      key: const ValueKey('chat-header-branch'),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        border: Border.all(
+                          color: CyberpunkColors.active.border,
+                        ),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.call_split,
+                            size: 12,
+                            color: CyberpunkColors.active.textMuted,
+                          ),
+                          const SizedBox(width: 4),
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 160),
+                            child: Text(
+                              branch.toLowerCase(),
+                              style: CyberpunkTypography.bodySmall.copyWith(
+                                color: CyberpunkColors.active.textMuted,
+                                fontSize: 11,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(width: 8),
+                // Thread selector — context isolation per topic.
                 ThreadSelector(sessionId: widget.sessionId),
               ],
             ),
