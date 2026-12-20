@@ -117,6 +117,14 @@ class LeaderKeyController extends ChangeNotifier {
   /// Cycle the verbosity level (Ctrl+V on all platforms, TUI parity).
   VoidCallback? onCycleVerbosity;
 
+  /// Toggle the context drawer (cmd+\ / ctrl+\). The shell owns the boolean.
+  VoidCallback? onToggleDrawer;
+
+  /// Escape hook. Returns true when the receiver consumed the press, so an
+  /// unclaimed Escape still reaches the Focus system (dialog dismissal via
+  /// EscapeIntent) untouched.
+  bool Function()? onEscape;
+
   /// Optional callback for go_router navigation.
   void Function(String path)? onNavigate;
 
@@ -193,7 +201,23 @@ class LeaderKeyController extends ChangeNotifier {
       return KeyEventResult.handled;
     }
 
-    // Escape is intentionally ignored here — the Focus system handles
+    // --- cmd+\ / ctrl+\ → context drawer ---
+    if (_isDrawerToggleTrigger(event)) {
+      onToggleDrawer?.call();
+      return KeyEventResult.handled;
+    }
+
+    // Escape stays with the Focus system (dialogs/popups dismiss via
+    // EscapeIntent) unless a receiver claims the press. The shell claims it
+    // only while the drawer holds focus and no dialog is on top.
+    if (event.logicalKey == LogicalKeyboardKey.escape) {
+      final handler = onEscape;
+      if (handler != null && handler()) {
+        return KeyEventResult.handled;
+      }
+    }
+
+    // Escape is intentionally ignored otherwise — the Focus system handles
     // dismissal of dialogs/popups via EscapeIntent.
     return KeyEventResult.ignored;
   }
@@ -260,6 +284,19 @@ class LeaderKeyController extends ChangeNotifier {
     if (event is! KeyDownEvent) return false;
     if (event.logicalKey != LogicalKeyboardKey.keyF) return false;
     return HardwareKeyboard.instance.isControlPressed;
+  }
+
+  /// Detect the context-drawer chord: `cmd+\` on macOS, `ctrl+\` everywhere.
+  ///
+  /// This is the one place the GUI honours a platform split, because the
+  /// contract names both chords; shift/alt must be clear so `cmd+|` (a typed
+  /// pipe on some layouts) is not swallowed.
+  static bool _isDrawerToggleTrigger(KeyEvent event) {
+    if (event is! KeyDownEvent) return false;
+    if (event.logicalKey != LogicalKeyboardKey.backslash) return false;
+    final hw = HardwareKeyboard.instance;
+    if (hw.isAltPressed || hw.isShiftPressed) return false;
+    return hw.isMetaPressed || hw.isControlPressed;
   }
 }
 
