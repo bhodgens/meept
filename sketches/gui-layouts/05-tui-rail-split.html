@@ -1,0 +1,751 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>meept tui — rail + split (proposal)</title>
+<style>
+:root{
+  --bg:#000; --panel:#0E0E10; --panel2:#16161A; --rule:#2C2C31;
+  --text:#E0E0E0; --muted:#8A8F98; --dim:#5C616B;
+  --primary:#FF6600; --bright:#FF8800; --dark:#CC5500;
+  --green:#00FFAA; --amber:#FFAA33; --red:#FF3366; --warn:#FFCC00;
+  --mono:ui-monospace,"SF Mono",Menlo,"Cascadia Mono",monospace;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:#050506;color:var(--text);
+  font:12.5px/1.45 var(--mono);-webkit-font-smoothing:antialiased;overflow:hidden}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+
+.stage{height:100vh;display:grid;grid-template-rows:auto 1fr auto;
+  gap:10px;padding:10px 12px 8px}
+.bar{display:flex;align-items:center;gap:10px;font-size:11px;color:var(--muted);
+  flex-wrap:wrap}
+.bar b{color:var(--text);font-weight:600}
+.bar .grow{flex:1}
+.seg{display:flex;border:1px solid var(--rule);border-radius:3px;overflow:hidden}
+.bar button.seg-item{padding:4px 9px;font-size:11px;color:var(--muted);
+  border-left:1px solid var(--rule)}
+.bar .seg .segbtn:first-child{border-left:0}
+.bar .seg button[aria-pressed="true"]{background:var(--panel2);color:var(--primary)}
+.bar button:hover{color:var(--text)}
+:focus-visible{outline:2px solid var(--primary);outline-offset:1px}
+
+/* ---------------- terminal ---------------- */
+.term{justify-self:center;align-self:start;background:var(--bg);
+  border:1px solid #24242A;border-radius:6px;overflow:hidden;
+  box-shadow:0 24px 70px rgba(0,0,0,.8);display:flex;flex-direction:column;
+  min-height:0}
+.termhead{display:flex;align-items:center;gap:8px;padding:5px 9px;
+  background:#101014;border-bottom:1px solid #24242A;font-size:10.5px;
+  color:var(--dim)}
+.termhead .dot{width:8px;height:8px;border-radius:50%;background:var(--primary)}
+.termhead .grow{flex:1}
+.termhead .dims{color:var(--muted)}
+
+.tui{flex:1;display:flex;flex-direction:column;min-height:0;font-size:12.5px;
+  line-height:1.5}
+
+/* header line */
+.hdr{display:flex;align-items:center;gap:0;padding:0 1ch;height:1.6em;
+  background:var(--panel);border-bottom:1px solid var(--rule);white-space:nowrap;
+  overflow:hidden}
+.hdr .brand{color:var(--primary);font-weight:700}
+.hdr .sep{color:var(--dim);padding:0 .6ch}
+.hdr .crumb{color:var(--muted);overflow:hidden;text-overflow:ellipsis}
+.hdr .crumb b{color:var(--text);font-weight:400}
+.hdr .grow{flex:1;min-width:1ch}
+.hdr .chip{color:var(--green);padding-left:1ch;flex:0 0 auto}
+.hdr .crumb{min-width:0}
+.hdr .chip.warn{color:var(--warn)}
+.hdr .chip.amber{color:var(--amber)}
+.hdr .dim{color:var(--dim)}
+
+/* body: rail | column | main | panel */
+.body{flex:1;display:grid;min-height:0;grid-template-columns:4ch 24ch 1fr 34ch}
+.body.nopanel{grid-template-columns:4ch 24ch 1fr 0ch}
+.body.nocol{grid-template-columns:4ch 0ch 1fr 0ch}
+.body.norail{grid-template-columns:0ch 24ch 1fr 0ch}
+.body.norail.nocol{grid-template-columns:0ch 0ch 1fr 0ch}
+
+/* rail */
+.rail{border-right:1px solid var(--rule);background:var(--panel);
+  display:flex;flex-direction:column;min-width:0;overflow:hidden}
+.rail button{display:flex;align-items:center;justify-content:center;height:2.1em;
+  color:var(--muted);font-size:12px;border-left:2px solid transparent}
+.rail button span{opacity:.9}
+.rail button:hover{background:var(--panel2);color:var(--text)}
+.rail button[aria-current="page"]{color:var(--primary);border-left-color:var(--primary);
+  background:rgba(255,102,0,.10)}
+.rail .gap{flex:1}
+.rail .edge{border-top:1px solid var(--rule)}
+
+/* column */
+.col{border-right:1px solid var(--rule);background:var(--bg);min-width:0;
+  overflow:hidden;display:flex;flex-direction:column}
+.colhead{display:flex;align-items:center;padding:0 1ch;height:2em;
+  color:var(--dim);font-size:11px;border-bottom:1px solid var(--rule);
+  background:var(--panel);white-space:nowrap}
+.colhead .grow{flex:1}
+.colhead .n{color:var(--muted)}
+.colbody{flex:1;overflow-y:auto;min-height:0;padding-bottom:.4em}
+.pgroup{padding:.35em 1ch 0;color:var(--dim);font-size:10.5px}
+.item{display:flex;gap:.6ch;padding:0 1ch;height:1.9em;align-items:center;
+  width:100%;text-align:left;white-space:nowrap;min-width:0;color:var(--text);
+  border-left:2px solid transparent}
+.item:hover{background:var(--panel)}
+.item[aria-current="true"]{background:var(--panel2);border-left-color:var(--primary)}
+.item .dot{flex:0 0 auto}
+.item .dot.run{color:var(--warn)}
+.item .dot.ok{color:var(--green)}
+.item .dot.err{color:var(--red)}
+.item .nm{flex:1;overflow:hidden;text-overflow:ellipsis}
+.item .age{color:var(--dim);flex:0 0 auto;font-size:11px}
+
+/* main */
+.main{display:flex;flex-direction:column;min-width:0;overflow:hidden;
+  background:var(--bg)}
+.mainhead{display:flex;align-items:center;gap:1ch;padding:0 1ch;height:2em;
+  border-bottom:1px solid var(--rule);background:var(--panel);white-space:nowrap;
+  overflow:hidden}
+.mainhead .t{color:var(--text);overflow:hidden;text-overflow:ellipsis;flex:1}
+.mainhead .k{color:var(--dim);font-size:11px}
+.stream{flex:1;overflow-y:auto;min-height:0;padding:.5em 1.5ch;
+  display:flex;flex-direction:column;gap:.55em}
+.msg{white-space:pre-wrap;overflow-wrap:anywhere}
+.msg .who{color:var(--dim);font-size:11px}
+.msg.you .who{color:var(--primary)}
+.msg .c{color:var(--text)}
+.msg .c code{color:var(--amber);background:#141416;padding:0 .3ch}
+.msg .c em{color:var(--green);font-style:normal}
+.box{border:1px solid var(--rule);background:var(--panel);align-self:stretch;
+  max-width:52em}
+.box .bh{display:flex;align-items:center;gap:1ch;padding:0 1ch;height:1.9em;
+  border-bottom:1px solid var(--rule);color:var(--dim);font-size:11px;
+  white-space:nowrap;overflow:hidden}
+.box .bh .g{flex:1}
+.box .bh button{color:var(--dim);font-size:11px}
+.box .bh button:hover{color:var(--primary)}
+.box .bb{padding:.4em 1ch;display:flex;flex-direction:column;gap:.3em}
+.box.folded .bb{display:none}
+.step{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px}
+.step .m{display:inline-block;width:2ch;color:var(--dim)}
+.step.done .m{color:var(--green)}
+.step.run .m{color:var(--warn)}
+.step.todo{color:var(--dim)}
+.composer{border-top:1px solid var(--rule);padding:.3em 1ch .45em;background:var(--bg)}
+.cline{display:flex;align-items:center;gap:1ch;border:1px solid var(--rule);
+  background:var(--panel);padding:.15em .8ch;min-height:2.1em}
+.cline:focus-within{border-color:var(--dark)}
+.cline .pr{color:var(--primary)}
+.cline input{flex:1;background:none;border:0;outline:0;color:var(--text);
+  font:inherit;min-width:0}
+.cline input::placeholder{color:var(--dim)}
+.cline .send{color:var(--primary)}
+.chints{display:flex;gap:2ch;color:var(--dim);font-size:10.5px;margin-top:.3em;
+  white-space:nowrap;overflow:hidden}
+.modes{display:flex;gap:1.2ch;font-size:10.5px;margin-bottom:.3em;flex-wrap:wrap}
+.mode{color:var(--dim)}
+.mode.on{color:var(--green)}
+
+/* panel */
+.panel{border-left:1px solid var(--rule);background:var(--panel);min-width:0;
+  overflow:hidden;display:flex;flex-direction:column}
+.phead{display:flex;align-items:center;height:2em;border-bottom:1px solid var(--rule);
+  font-size:11px;white-space:nowrap;overflow:hidden}
+.phead button{padding:0 1ch;color:var(--dim);height:100%}
+.phead button[aria-selected="true"]{color:var(--primary);
+  background:var(--panel2);box-shadow:inset 0 -2px 0 var(--primary)}
+.phead .grow{flex:1}
+.phead .x{color:var(--dim);padding:0 1ch}
+.pbody{flex:1;overflow-y:auto;padding:.5em 1ch;min-height:0;font-size:11.5px;
+  display:flex;flex-direction:column;gap:.7em}
+.kv{display:grid;grid-template-columns:9ch 1fr;gap:.1em .5ch;font-size:11.5px}
+.kv .k{color:var(--dim)}
+.kv .v{color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.psec{color:var(--dim);font-size:10.5px;text-transform:lowercase}
+.card{border:1px solid var(--rule);background:var(--bg);padding:.45em .8ch}
+.card .tag{display:flex;justify-content:space-between;color:var(--amber);
+  font-size:10.5px}
+.card .q{margin:.3em 0;color:var(--text)}
+.card .why{color:var(--muted);border-left:2px solid var(--rule);padding-left:.8ch;
+  font-size:11px;margin-bottom:.4em}
+.card .rec{color:var(--green);font-size:11px;margin-bottom:.4em}
+.opt{display:flex;gap:.8ch;align-items:center;padding:.15em 0;color:var(--text);
+  font-size:11.5px;width:100%;text-align:left}
+.opt:hover{color:var(--primary)}
+.opt .key{color:var(--primary)}
+.opt .mk{margin-left:auto;color:var(--green);font-size:10.5px}
+.opt[data-disabled="true"]{color:var(--dim)}
+.empty{color:var(--dim);font-size:11px}
+.tool{display:flex;gap:1ch;font-size:11px;color:var(--text)}
+.tool .d{color:var(--dim);flex:1;overflow:hidden;text-overflow:ellipsis}
+.tool .ms{color:var(--muted)}
+
+/* status */
+.status{display:flex;align-items:center;gap:0;height:1.7em;padding:0 1ch;
+  background:var(--panel);border-top:1px solid var(--rule);white-space:nowrap;
+  overflow:hidden;font-size:11.5px}
+.status .led{color:var(--green);padding-right:.6ch}
+.status .st{color:var(--muted)}
+.status .st b{color:var(--text);font-weight:400}
+.status .grow{flex:1;min-width:2ch}
+.status .hint{color:var(--dim);overflow:hidden;text-overflow:ellipsis}
+.status .chips{display:flex;gap:1.2ch;flex:0 0 auto}
+.status .c{color:var(--muted)}
+.status .c.warn{color:var(--warn)}
+.status .c.acc{color:var(--amber)}
+
+
+/* compact terminals drop secondary chips instead of overlapping them */
+.tui.compact .hdr .chip.amber,
+.tui.compact .hdr .dim,
+.tui.compact .status .chips .c.acc,
+.tui.compact .status .chips .c.branch{display:none}
+.tui.compact .hdr .crumb{max-width:22ch}
+
+/* overlays */
+.palwrap{position:absolute;inset:0;background:rgba(0,0,0,.62);display:none;
+  align-items:flex-start;justify-content:center;padding-top:14vh;z-index:20}
+.palwrap.open{display:flex}
+.pal{background:var(--panel2);border:1px solid var(--primary);width:56ch;
+  max-width:92%}
+.pal .ln{display:flex;gap:1ch;padding:.5em .8ch;border-bottom:1px solid var(--rule);
+  align-items:center}
+.pal .ln input{flex:1;background:none;border:0;outline:0;color:var(--text);
+  font:inherit}
+.pal .ln .pr{color:var(--primary)}
+.pal .items{padding:.3em}
+.pal .pi{display:flex;gap:1ch;padding:.22em .6ch;width:100%;text-align:left;
+  color:var(--text);font-size:12px}
+.pal .pi .g{margin-left:auto;color:var(--dim);font-size:10.5px}
+.pal .pi[aria-selected="true"]{background:rgba(255,102,0,.16);color:var(--primary)}
+.pal .ft{display:flex;gap:2ch;padding:.35em .8ch;border-top:1px solid var(--rule);
+  color:var(--dim);font-size:10.5px}
+.term{position:relative}
+.note{max-width:132ch;margin:0 auto;color:var(--dim);font-size:10.5px;
+  padding:0 2px;line-height:1.5}
+.note b{color:var(--muted);font-weight:400}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="stage">
+
+  <div class="bar">
+    <b>meept tui</b>
+    <span>rail + split proposal</span>
+    <span class="sep">·</span>
+    <span>terminal size</span>
+    <span class="seg" role="group" aria-label="terminal size">
+      <button class="segbtn" data-size="wide" aria-pressed="true">132 x 43</button>
+      <button class="segbtn" data-size="standard" aria-pressed="false">96 x 30</button>
+      <button class="segbtn" data-size="compact" aria-pressed="false">80 x 24</button>
+    </span>
+    <span class="grow"></span>
+    <span>layout mode: <b id="lmode">wide</b></span>
+    <button id="helpbtn" style="border:1px solid var(--rule);padding:4px 9px;
+      border-radius:3px">keys</button>
+  </div>
+
+  <div class="term" id="term" style="width:132ch">
+    <div class="termhead">
+      <span class="dot" aria-hidden="true"></span>
+      <span>meept chat — tui</span>
+      <span class="grow"></span>
+      <span class="dims" id="dims">132 x 43</span>
+    </div>
+
+    <div class="tui">
+      <!-- header line -->
+      <div class="hdr">
+        <span class="brand">meept</span>
+        <span class="sep">/</span>
+        <span class="crumb" id="crumb"><b>sessions</b></span>
+        <span class="sep">/</span>
+        <span class="crumb" id="crumbsess">theme-variants tree — leaf 06</span>
+        <span class="grow"></span>
+        <span class="chip" id="chipconn">● connected</span>
+        <span class="chip warn" id="chipchg">3 changes</span>
+        <span class="chip amber" id="chipacp">acp 1</span>
+        <span class="dim">  ctrl+x</span>
+      </div>
+
+      <!-- body -->
+      <div class="body" id="body">
+        <nav class="rail" id="rail" aria-label="sections"></nav>
+
+        <aside class="col" id="col" aria-label="session column">
+          <div class="colhead"><span id="coltitle">sessions</span>
+            <span class="grow"></span><span class="n" id="colcount">6</span></div>
+          <div class="colbody" id="colbody"></div>
+        </aside>
+
+        <main class="main" id="main">
+          <div class="mainhead">
+            <span class="t" id="maintitle">theme-variants tree — leaf 06 applytheme</span>
+            <span class="k" id="mainkeys">thread: main</span>
+          </div>
+          <div class="stream" id="stream" role="log" aria-live="polite"></div>
+          <div class="composer">
+            <div class="modes">
+              <span class="mode" id="m-steer">steer: off</span>
+              <span class="mode on" id="m-verb">verbosity: normal</span>
+              <span class="mode" id="m-tts">tts: off</span>
+            </div>
+            <div class="cline">
+              <span class="pr">›</span>
+              <input id="input" placeholder="reply, or / for commands…" aria-label="message">
+              <span class="send" id="sendhint">enter ⏎</span>
+            </div>
+            <div class="chints">
+              <span>enter send</span><span>1-7 section</span>
+              <span>ctrl+\ panel</span><span>ctrl+d changes</span><span>esc stop</span>
+            </div>
+          </div>
+        </main>
+
+        <aside class="panel" id="panel" aria-label="context panel">
+          <div class="phead" role="tablist">
+            <button role="tab" data-p="plan" aria-selected="true">plan</button>
+            <button role="tab" data-p="tools" aria-selected="false">tools</button>
+            <button role="tab" data-p="changes" aria-selected="false">changes</button>
+            <span class="grow"></span>
+            <button class="x" id="pclose" aria-label="close panel">✕</button>
+          </div>
+          <div class="pbody" id="pbody"></div>
+        </aside>
+      </div>
+
+      <!-- status -->
+      <div class="status">
+        <span class="led" aria-hidden="true">●</span>
+        <span class="st" id="statest"><b>idle</b> · turn 42</span>
+        <span class="grow"></span>
+        <span class="hint" id="stathint">1-7 sections · ctrl+\ panel · ctrl+x palette</span>
+        <span class="grow"></span>
+        <span class="chips">
+          <span class="c" id="sc-verb">verbosity: normal</span>
+          <span class="c acc">acp 1</span>
+          <span class="c">branch leaf/06</span>
+          <span class="c warn" id="sc-chg">3 changes</span>
+        </span>
+      </div>
+
+      <!-- palette -->
+      <div class="palwrap" id="palwrap" role="dialog" aria-modal="true"
+        aria-label="command palette">
+        <div class="pal">
+          <div class="ln"><span class="pr">:</span>
+            <input id="palinput" placeholder="command…" aria-label="command">
+            <span style="color:var(--dim);font-size:10.5px">esc</span></div>
+          <div class="items" id="palitems" role="listbox"></div>
+          <div class="ft"><span>↑↓ move</span><span>⏎ run</span>
+            <span>ctrl+x anywhere</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="note">
+    <b>what this is:</b> character-accurate proposal for the TUI shell that mirrors
+    the GUI rail layout. widths are in terminal cells: rail 4, session column 24,
+    context panel 34, status 1 line. borders shown as rules; the real TUI draws box
+    characters. resize with the buttons above: 96x30 drops the panel, 80x24 drops
+    the rail and column.
+  </div>
+</div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) =>
+  ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+/* ------------------------------------------------------------------ data */
+const SECTIONS = [
+  {id:"chat",     key:"1", glyph:"◆", label:"chat"},
+  {id:"sessions", key:"2", glyph:"▤", label:"sessions"},
+  {id:"plans",    key:"3", glyph:"▦", label:"plans"},
+  {id:"tasks",    key:"4", glyph:"✓", label:"tasks"},
+  {id:"agents",   key:"5", glyph:"◎", label:"agents"},
+  {id:"overwatch",key:"6", glyph:"◈", label:"overwatch"},
+  {id:"queue",    key:"7", glyph:"≡", label:"queue"}
+];
+
+const SESSIONS = [
+  {id:"s1", g:"meept", n:"theme-variants tree — leaf 06", age:"42m", st:"run"},
+  {id:"s2", g:"meept", n:"bughunt wave a — omni", age:"1h", st:"ok"},
+  {id:"s3", g:"meept", n:"kanban board 05/05", age:"3h", st:"ok"},
+  {id:"s4", g:"meept", n:"voice sidecar — opening", age:"1d", st:"err"},
+  {id:"s5", g:"meept", n:"gui layout explorations", age:"1d", st:"run"},
+  {id:"s6", g:"gpu-jobd", n:"jobd gpu fleet — r9700", age:"2d", st:"ok"}
+];
+
+const LISTDATA = {
+  plans:[["theme-variants tree","p1 · 3/8","run"],["review-hardening","p2 · 7/12","run"],
+         ["goal-completion","p1 · 21/21","ok"],["kanban-board","p3 · 5/5","ok"]],
+  tasks:[["release-note row · leaf 01","leaf-06","run"],["acp relay dialog","leaf-02","ok"],
+         ["board_event classify","leaf-05","ok"],["latency probe","leaf-03","err"]],
+  agents:[["leaf-06","deepseek · busy","run"],["leaf-02","claude · idle","ok"],
+          ["leaf-05","gpt · idle","ok"],["leaf-03","qwen · paused","err"]],
+  overwatch:[["project: meept","3 missions","run"],["asks open","3 items","err"],
+             ["gates parked","1","run"],["budget pressure","1 task","run"]],
+  queue:[["chat turns","depth 3","run"],["tool calls","depth 1","run"],
+         ["review","depth 7","err"],["ingest","idle","ok"]]
+};
+
+let TRANSCRIPT = [
+  {k:"meept", c:"i read <code>core/router.dart</code>. the router picks a shell from\n<code>guiLayoutProvider</code>. five widgets exist; two are reachable."},
+  {k:"you", c:"pick one shell and tell me what it costs"},
+  {k:"plan", title:"inspect shells", steps:[
+    {s:"done", t:"read core/router.dart"},
+    {s:"done", t:"confirm HomeTab has six values"},
+    {s:"run",  t:"list routes behind the hamburger"},
+    {s:"todo", t:"report the two nav systems"}]},
+  {k:"meept", c:"six destinations in one system, twelve in another, and no shared\nmodel. that is the finding."}
+];
+
+let CHANGES = [
+  {f:"ui/flutter_ui/lib/theme/tokens_data.dart", q:"approve 2 changes in theme/?",
+   why:"2 files · +41/-0 · oldest 4m", opts:[
+     {k:"A", label:"approve all", rec:true},
+     {k:"B", label:"review one by one"}]},
+  {f:"internal/tui/styles.go", q:"approve 1 change in internal/tui?",
+   why:"1 file · +6/-2 · oldest 11m", opts:[
+     {k:"A", label:"approve"},{k:"B", label:"open diff"}]}
+];
+
+const TOOLS = [["read_file","core/router.dart",41],["grep","tools_dropdown.dart",12],
+               ["read_file","main_layout_preview.dart",38]];
+
+const state = {section:"chat", session:"s1", panel:"plan", panelOpen:true,
+  size:"wide", palOpen:false, palIdx:0, palQ:"", colOpen:true, railOpen:true,
+  verbosity:"normal", steer:false, tts:false};
+
+/* ------------------------------------------------------------------ render */
+function renderRail(){
+  const compact = !state.railOpen;
+  $("rail").innerHTML = SECTIONS.map((s) =>
+    '<button data-sec="' + s.id + '" aria-current="' +
+    (state.section === s.id) + '" aria-label="' + s.label + '" title="' +
+    s.label + '">' +
+    (compact ? "" : '<span>' + s.key + " " + s.glyph + '</span>') +
+    '</button>').join("");
+  $("rail").querySelectorAll("button").forEach((b) => {
+    b.addEventListener("click", () => setSection(b.dataset.sec));
+  });
+}
+
+function renderColumn(){
+  const isSessions = state.section === "chat" || state.section === "sessions";
+  $("coltitle").textContent = isSessions ? "sessions" : state.section;
+  if (isSessions){
+    let last = null, html = "";
+    SESSIONS.forEach((s) => {
+      if (s.g !== last){ html += '<div class="pgroup">' + s.g + '</div>'; last = s.g; }
+      html += '<button class="item" data-id="' + s.id + '" aria-current="' +
+        (s.id === state.session) + '"><span class="dot ' + s.st + '">' +
+        (s.st === "run" ? "◐" : s.st === "ok" ? "●" : "✕") + '</span>' +
+        '<span class="nm">' + esc(s.n) + '</span><span class="age">' + s.age +
+        '</span></button>';
+    });
+    $("colbody").innerHTML = html;
+    $("colcount").textContent = String(SESSIONS.length);
+    $("colbody").querySelectorAll(".item").forEach((b) => {
+      b.addEventListener("click", () => {
+        state.session = b.dataset.id;
+        const s = SESSIONS.find((x) => x.id === state.session);
+        $("crumbsess").textContent = s.n.toLowerCase();
+        $("maintitle").textContent = s.n.toLowerCase();
+        renderColumn();
+      });
+    });
+  } else {
+    const rows = LISTDATA[state.section] || [];
+    $("colbody").innerHTML = rows.map((r) =>
+      '<button class="item"><span class="dot ' + r[2] + '">' +
+      (r[2] === "run" ? "◐" : r[2] === "ok" ? "●" : "✕") + '</span>' +
+      '<span class="nm">' + esc(r[0]) + '</span><span class="age">' +
+      esc(r[1]) + '</span></button>').join("");
+    $("colcount").textContent = String(rows.length);
+  }
+}
+
+function renderStream(){
+  $("stream").innerHTML = TRANSCRIPT.map((m) => {
+    if (m.k === "you")
+      return '<div class="msg you"><span class="who">you</span>\n' +
+        '<span class="c">' + esc(m.c) + '</span></div>';
+    if (m.k === "meept")
+      return '<div class="msg"><span class="who">meept</span>\n' +
+        '<span class="c">' + m.c + '</span></div>';
+    if (m.k === "plan"){
+      const steps = m.steps.map((s) =>
+        '<div class="step ' + s.s + '"><span class="m">' +
+        (s.s === "done" ? "✔" : s.s === "run" ? "▸" : "·") + '</span>' +
+        esc(s.t) + '</div>').join("");
+      return '<div class="box' + (m.folded ? " folded" : "") + '">' +
+        '<div class="bh"><span>plan · ' + esc(m.title) + '</span><span class="g"></span>' +
+        '<button class="fold">' + (m.folded ? "expand" : "collapse") + '</button></div>' +
+        '<div class="bb">' + steps + '</div></div>';
+    }
+    return "";
+  }).join("");
+  $("stream").querySelectorAll(".fold").forEach((b) => {
+    b.addEventListener("click", () => {
+      const rec = TRANSCRIPT.find((m) => m.k === "plan");
+      rec.folded = !rec.folded; renderStream();
+    });
+  });
+  $("stream").scrollTop = $("stream").scrollHeight;
+}
+
+function renderPanel(){
+  const b = $("pbody");
+  if (state.panel === "plan"){
+    const done = TRANSCRIPT.find((m) => m.k === "plan").steps
+      .filter((s) => s.s === "done").length;
+    b.innerHTML =
+      '<div class="psec">active plan</div>' +
+      '<div class="kv"><span class="k">plan</span><span class="v">theme-variants tree</span>' +
+      '<span class="k">phase</span><span class="v">p1 · contracts</span>' +
+      '<span class="k">leaf</span><span class="v">06 applytheme</span>' +
+      '<span class="k">owner</span><span class="v">leaf-06</span>' +
+      '<span class="k">gate</span><span class="v">make test -p 2</span>' +
+      '<span class="k">steps</span><span class="v">' + done + ' of 4</span></div>' +
+      '<div class="psec">leaves</div>' +
+      '<div class="step done"><span class="m">✔</span>01 contracts</div>' +
+      '<div class="step done"><span class="m">✔</span>02 registry</div>' +
+      '<div class="step run"><span class="m">▸</span>06 applytheme</div>' +
+      '<div class="step todo"><span class="m">·</span>07 user theme file</div>' +
+      '<div class="psec">blockers</div><div class="empty">none.</div>';
+  } else if (state.panel === "tools"){
+    b.innerHTML = '<div class="psec">this turn</div>' +
+      TOOLS.map((t) => '<div class="tool"><span>' + t[0] + '</span>' +
+        '<span class="d">' + t[1] + '</span><span class="ms">' + t[2] +
+        'ms</span></div>').join("") +
+      '<div class="psec">totals</div>' +
+      '<div class="kv"><span class="k">calls</span><span class="v">' + TOOLS.length +
+      '</span><span class="k">time</span><span class="v">' +
+      TOOLS.reduce((a, t) => a + t[2], 0) + 'ms</span>' +
+      '<span class="k">errors</span><span class="v">0</span></div>';
+  } else {
+    b.innerHTML = CHANGES.length
+      ? '<div class="psec">changes · ' + CHANGES.length + '</div>' +
+        CHANGES.map((c, i) => '<div class="card"><div class="tag">' +
+          '<span>file change</span><span>' + (i === 0 ? "4m" : "11m") +
+          '</span></div>' +
+          '<div class="q">' + esc(c.q) + '</div>' +
+          '<div class="why">why: ' + esc(c.why) + '</div>' +
+          (c.opts[0].rec ? '<div class="rec">rec: A · approve all</div>' : "") +
+          c.opts.map((o) => '<button class="opt" data-ci="' + i + '" data-k="' +
+            o.k + '"><span class="key">' + o.k + '</span><span>' + o.label +
+            '</span>' + (o.rec ? '<span class="mk">apply</span>' : "") +
+            '</button>').join("") + '</div>').join("")
+      : '<div class="empty">nothing pending.</div>';
+    b.querySelectorAll(".opt").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const i = Number(btn.dataset.ci);
+        CHANGES.splice(i, 1);
+        renderPanel(); updateChips();
+        $("statest").innerHTML = "<b>approved</b> · change removed";
+      });
+    });
+  }
+}
+
+function updateChips(){
+  const n = CHANGES.length;
+  $("chipchg").textContent = n ? n + " changes" : "0 changes";
+  $("chipchg").style.color = n ? "var(--warn)" : "var(--muted)";
+  $("sc-chg").textContent = n ? n + " changes" : "0 changes";
+}
+
+/* ------------------------------------------------------------------ nav */
+function setSection(id){
+  state.section = id;
+  const s = SECTIONS.find((x) => x.id === id);
+  $("crumb").innerHTML = "<b>" + s.label + "</b>";
+  $("statest").innerHTML = "<b>idle</b> · turn 42";
+  $("maintitle").textContent = id === "chat"
+    ? "theme-variants tree — leaf 06 applytheme"
+    : s.label + " · select a row";
+  $("mainkeys").textContent = id === "chat" ? "thread: main" : "keys: j k ⏎";
+  renderRail(); renderColumn();
+  // section changes swap the main area between chat and a list view
+  if (id === "chat" || id === "sessions"){ renderStream(); } else { renderListView(id); }
+}
+
+function renderListView(id){
+  const rows = LISTDATA[id] || [];
+  $("stream").innerHTML = '<div class="box"><div class="bh"><span>' + id +
+    '</span><span class="g"></span><button>esc back</button></div>' +
+    '<div class="bb">' + rows.map((r) =>
+      '<div class="step ' + (r[2] === "ok" ? "done" : r[2] === "run" ? "run" : "todo") +
+      '"><span class="m">' + (r[2] === "ok" ? "✔" : r[2] === "run" ? "▸" : "·") +
+      '</span>' + esc(r[0]) + '   <span style="color:var(--dim)">' +
+      esc(r[1]) + '</span></div>').join("") + '</div></div>';
+}
+
+/* ------------------------------------------------------------------ sizes */
+function setSize(size){
+  state.size = size;
+  document.querySelectorAll(".segbtn").forEach((b) =>
+    b.setAttribute("aria-pressed", String(b.dataset.size === size)));
+  const body = $("body");
+  body.classList.remove("nopanel", "nocol", "norail");
+  const term = $("term");
+  if (size === "wide"){
+    term.style.width = "132ch"; $("dims").textContent = "132 x 43";
+    $("lmode").textContent = "wide"; state.panelOpen = true; state.colOpen = true;
+    state.railOpen = true;
+  } else if (size === "standard"){
+    term.style.width = "96ch"; $("dims").textContent = "96 x 30";
+    $("lmode").textContent = "standard"; state.panelOpen = false;
+    state.colOpen = true; state.railOpen = true;
+  } else {
+    term.style.width = "80ch"; $("dims").textContent = "80 x 24";
+    $("lmode").textContent = "compact"; state.panelOpen = false;
+    state.colOpen = false; state.railOpen = false;
+  }
+  document.querySelector(".tui").classList.toggle("compact", size === "compact");
+  if (!state.panelOpen) body.classList.add("nopanel");
+  if (!state.colOpen) body.classList.add("nocol");
+  if (!state.railOpen) body.classList.add("norail");
+  renderRail(); renderColumn(); renderPanel(); renderStream();
+}
+
+function togglePanel(force){
+  state.panelOpen = force === undefined ? !state.panelOpen : force;
+  $("body").classList.toggle("nopanel", !state.panelOpen);
+}
+
+/* ------------------------------------------------------------------ palette */
+const CMD = [
+  {l:"chat", g:"view", k:"1"},{l:"sessions", g:"view", k:"2"},
+  {l:"plans", g:"view", k:"3"},{l:"tasks", g:"view", k:"4"},
+  {l:"agents", g:"view", k:"5"},{l:"overwatch", g:"view", k:"6"},
+  {l:"queue", g:"view", k:"7"},
+  {l:"changes", g:"action", k:"ctrl+d"},{l:"toggle context panel", g:"action", k:"ctrl+\\"},
+  {l:"/theme", g:"command", k:""},{l:"/help", g:"command", k:""},
+  {l:"compact layout", g:"action", k:""},{l:"wide layout", g:"action", k:""}
+];
+function fuzzy(q, s){
+  q = q.toLowerCase(); s = s.toLowerCase();
+  if (!q) return true;
+  let i = 0;
+  for (const ch of s){ if (ch === q[i]) i++; if (i === q.length) return true; }
+  return false;
+}
+function renderPal(){
+  const items = CMD.filter((c) => fuzzy(state.palQ, c.l));
+  state.palItems = items;
+  if (state.palIdx >= items.length) state.palIdx = Math.max(0, items.length - 1);
+  $("palitems").innerHTML = items.map((c, i) =>
+    '<button class="pi" role="option" aria-selected="' + (i === state.palIdx) +
+    '" data-i="' + i + '"><span>' + esc(c.l) + '</span><span class="g">' + c.g +
+    '</span>' + (c.k ? '<span class="g">' + esc(c.k) + '</span>' : "") +
+    '</button>').join("");
+  $("palitems").querySelectorAll(".pi").forEach((b) =>
+    b.addEventListener("click", () => pick(Number(b.dataset.i))));
+}
+function openPal(){
+  state.palOpen = true; state.palQ = ""; state.palIdx = 0;
+  $("palwrap").classList.add("open"); $("palinput").value = "";
+  renderPal(); $("palinput").focus();
+}
+function closePal(){ state.palOpen = false; $("palwrap").classList.remove("open"); }
+function pick(i){
+  const c = (state.palItems || CMD)[i];
+  if (!c) return;
+  closePal();
+  const s = SECTIONS.find((x) => x.label === c.l);
+  if (s){ setSection(s.id); return; }
+  if (c.l === "changes"){ state.panel = "changes"; togglePanel(true); renderPanel(); return; }
+  if (c.l === "toggle context panel"){ togglePanel(); return; }
+  if (c.l === "compact layout"){ setSize("compact"); return; }
+  if (c.l === "wide layout"){ setSize("wide"); return; }
+  $("statest").innerHTML = "<b>" + esc(c.l) + "</b> · mockup";
+}
+
+/* ------------------------------------------------------------------ send */
+function send(){
+  const inp = $("input");
+  const v = inp.value.trim();
+  if (!v) return;
+  TRANSCRIPT.push({k:"you", c:esc(v)});
+  inp.value = "";
+  renderStream();
+  $("statest").innerHTML = "<b>working</b> · turn 43";
+  setTimeout(() => {
+    TRANSCRIPT.push({k:"meept", c:"mockup only — no daemon behind this page."});
+    renderStream();
+    $("statest").innerHTML = "<b>idle</b> · turn 43";
+  }, 600);
+}
+
+/* ------------------------------------------------------------------ wiring */
+document.querySelectorAll(".segbtn").forEach((b) =>
+  b.addEventListener("click", () => setSize(b.dataset.size)));
+$("pclose").addEventListener("click", () => togglePanel(false));
+document.querySelector(".phead").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-p]");
+  if (!b) return;
+  state.panel = b.dataset.p;
+  document.querySelectorAll(".phead button[data-p]").forEach((x) =>
+    x.setAttribute("aria-selected", String(x === b)));
+  renderPanel();
+});
+$("sendhint").addEventListener("click", send);
+$("input").addEventListener("keydown", (e) => {
+  if (e.key === "Enter"){ e.preventDefault(); send(); }
+});
+$("palinput").addEventListener("input", (e) => {
+  state.palQ = e.target.value; state.palIdx = 0; renderPal();
+});
+$("palwrap").addEventListener("click", (e) => {
+  if (e.target.id === "palwrap") closePal();
+});
+$("helpbtn").addEventListener("click", () => {
+  $("statest").innerHTML = "<b>keys</b> · 1-7 sections · ctrl+\\ panel · " +
+    "ctrl+d changes · ctrl+x palette · esc stop";
+});
+document.addEventListener("keydown", (e) => {
+  const cmd = e.metaKey || e.ctrlKey;
+  if (e.key === "Escape"){
+    if (state.palOpen){ closePal(); return; }
+    if (document.activeElement && document.activeElement.id === "input") return;
+    togglePanel(false); return;
+  }
+  if (state.palOpen && (e.key === "ArrowDown" || e.key === "ArrowUp")){
+    e.preventDefault();
+    const n = (state.palItems || CMD).length || 1;
+    state.palIdx = (state.palIdx + (e.key === "ArrowDown" ? 1 : -1) + n) % n;
+    renderPal(); return;
+  }
+  if (state.palOpen && e.key === "Enter"){
+    e.preventDefault(); pick(state.palIdx); return;
+  }
+  if (cmd && e.key.toLowerCase() === "x"){ e.preventDefault(); openPal(); return; }
+  if (cmd && e.key === "\\"){ e.preventDefault(); togglePanel(); return; }
+  if (cmd && e.key.toLowerCase() === "d"){
+    e.preventDefault(); state.panel = "changes"; togglePanel(true);
+    document.querySelectorAll(".phead button[data-p]").forEach((x) =>
+      x.setAttribute("aria-selected", String(x.dataset.p === "changes")));
+    renderPanel(); return;
+  }
+  if (!cmd && /^[1-7]$/.test(e.key) &&
+      document.activeElement.id !== "input"){
+    const s = SECTIONS[Number(e.key) - 1];
+    if (s) setSection(s.id);
+  }
+});
+
+const bootSize = (location.hash || "").replace("#", "");
+setSize(["wide", "standard", "compact"].includes(bootSize) ? bootSize : "wide");
+renderStream(); renderPanel(); updateChips();
+</script>
+</body>
+</html>
