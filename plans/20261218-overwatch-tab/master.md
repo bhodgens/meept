@@ -397,3 +397,35 @@ posts task.reject).
 Leaf 06 gaps #2 (per-option pro/con text) and #3 (evidence-jump anchors):
 ACCEPTED v1 — not built this campaign; the option labels + evidence refs
 carry the surface as-is.
+
+## Issue #287 addendum (2026-12-20): the `changes` source
+
+OW-C2's kind enum and resolve verb set are widened by one each, deliberately,
+in the tree that follows gui-rail-shell:
+
+- kind `changes`: staged pending file changes (the pending-changes registry
+  behind `POST /api/v1/pending-changes/{id}/accept`). SESSION-scoped at the
+  source; attributed to a project through the session binding
+  (`sessions.project_id`, goal via `sessions.goal_id`) read in ONE bulk pass,
+  then ONE aggregate change read for the whole session set
+  (`PendingChangesRegistry.GetBySessions`) — never one `changes.list` per
+  session. Scoped calls see that project's sessions' changes; all-scope sees
+  every change whose session is bound to some project (an unbound session's
+  change is not attributable and is left out).
+- item id `att:changes:<session_id>:<change_id>` (the base
+  `att:<kind>:<subject>` form with a session-qualified subject, because a
+  change id alone is not unique in the all-scope view).
+- resolve verb set gains a FIFTH item-level verb: `changes.accept`
+  (`{id}` — the shape internal/daemon/changes_rpc.go registers, dispatching the
+  same shared accept path as the HTTP route). Option B carries `changes.reject`
+  at OPTION level, which is leaf 07's additive `options[].resolve` slot, not a
+  sixth item-level verb.
+- The leaf-07 close-out addendum's rule "an option with no backend rpc stays
+  disabled with a tooltip" is therefore LIFTED FOR THIS KIND ONLY: every
+  `changes` option dispatches a registered RPC.
+
+`project.missions` asks remain the task-store projection, so a `changes` item
+is counted by `attention.list` and not by `asks` — the same posture as
+`gate_approval` and `budget`. Pinned by
+`e2e/suites/overwatch-apis/attention_changes_test.go`.
+

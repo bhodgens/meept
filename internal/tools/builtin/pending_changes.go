@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -211,6 +212,59 @@ func (r *PendingChangesRegistry) GetBySession(sessionID string) []*PendingChange
 		}
 	}
 	return changes
+}
+
+// GetBySessions returns the pending changes for a SET of session ids in ONE
+// pass: a single read lock, then one index lookup per requested session (or
+// one walk of the session index when ids is empty). It exists so a
+// project-scoped consumer (attention.list's `changes` source, issue #287)
+// never issues one read per session.
+//
+// An empty/nil ids slice means "every pending change, every session". Empty
+// ids inside the set are ignored — a change with no session cannot be
+// attributed to a project.
+//
+// Order is deterministic: sessions ascending by id, changes in staging order
+// within a session. Callers derive stable item ids from this, so a
+// map-iteration order would break idempotent presentation.
+func (r *PendingChangesRegistry) GetBySessions(sessionIDs []string) []*PendingChange {
+	if r == nil {
+		return nil
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	var sessionOrder []string
+	if len(sessionIDs) == 0 {
+		sessionOrder = make([]string, 0, len(r.sessions))
+		for sessionID := range r.sessions {
+			sessionOrder = append(sessionOrder, sessionID)
+		}
+	} else {
+		seen := make(map[string]struct{}, len(sessionIDs))
+		sessionOrder = make([]string, 0, len(sessionIDs))
+		for _, sessionID := range sessionIDs {
+			if sessionID == "" {
+				continue
+			}
+			if _, dup := seen[sessionID]; dup {
+				continue
+			}
+			seen[sessionID] = struct{}{}
+			sessionOrder = append(sessionOrder, sessionID)
+		}
+	}
+	sort.Strings(sessionOrder)
+
+	out := []*PendingChange{}
+	for _, sessionID := range sessionOrder {
+		for _, changeID := range r.sessions[sessionID] {
+			if change, ok := r.changes[changeID]; ok {
+				out = append(out, change)
+			}
+		}
+	}
+	return out
 }
 
 // RemoveBySession removes all pending changes for a session (e.g., on session end).

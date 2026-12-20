@@ -1894,7 +1894,7 @@ Three media specialists sit beside that roster: `image-gen` and `video-gen` each
 | **Hermes Interop** | Native HTTP client for a running Hermes gateway API server (`hermes` builtin tool; `[hermes]` off by default, env-var API key; REST + SSE streaming + approval relay). See [Hermes interop](workflows/hermes.md). |
 | **Distributed Cluster** | P2P mesh networking with gossip protocol for multi-node coordination |
 | **Flutter GUI** | Cross-platform GUI client (desktop + web) with chat, sessions, tasks, agents, metrics panels, live rendering prefs and theme picker |
-| **Overwatch tab** | GUI mission-control surface (next to Agents): project board cards (mission/ask/cost rollups) drill into per-mission GRAPH/COST/VERDICTS panes beside an attention decision queue with one-tap resolve (approve/reject dispatch the feed's own rpc envelopes; option-level resolve carries task.reject). Sources: OW-C1 `project.missions` (per-project scope, Unassigned bucket all-scope) + OW-C2 `attention.list` (gate/task approvals, budget pressure, reopen, blocked) — asks badges and the pane read the SAME feed. Polls every 15s while the tab is active only. See [Flutter GUI](workflows/flutter_gui.md). |
+| **Overwatch tab** | GUI mission-control surface (next to Agents): project board cards (mission/ask/cost rollups) drill into per-mission GRAPH/COST/VERDICTS panes beside an attention decision queue with one-tap resolve (approve/reject dispatch the feed's own rpc envelopes; option-level resolve carries task.reject). Sources: OW-C1 `project.missions` (per-project scope, Unassigned bucket all-scope) + OW-C2 `attention.list` (gate/task approvals, budget pressure, reopen, blocked, and staged file changes via the `changes` kind — session-scoped at the source, project-attributed through the session binding, resolved through `changes.accept`) — asks badges and the pane read the SAME feed. Polls every 15s while the tab is active only. See [Flutter GUI](workflows/flutter_gui.md). |
 
 ---
 
@@ -20072,6 +20072,56 @@ accept/reject buttons) by calling the same HTTP endpoints above through the
 existing API service layer. See `ui/flutter_ui` for the implementation; the
 contract it consumes is the HTTP table above.
 
+## The attention feed (`changes` kind)
+
+`GET /api/v1/attention` (RPC `attention.list`) carries staged changes as a
+sixth kind, so approvals and file changes answer one question in one queue
+(issue #287). An item looks like:
+
+```json
+{
+  "id": "att:changes:session-abc:stage-123",
+  "kind": "changes",
+  "project_id": "proj-a", "goal_id": "goal-a", "plan_id": "plan-a",
+  "task_id": "", "step_id": "",
+  "question": "Accept the staged change to /tmp/proj-a/only.go?",
+  "why": "Session session-abc staged a write to /tmp/proj-a/only.go (1 added, 1 removed lines). ...",
+  "options": [
+    {"key": "A", "label": "accept change"},
+    {"key": "B", "label": "reject change",
+     "resolve": {"rpc": "changes.reject", "params": {"id": "stage-123"}}}
+  ],
+  "recommendation": {"key": "A", "rationale": "..."},
+  "evidence": [{"kind": "change", "ref": "stage-123"}],
+  "created_at": "2026-12-20T07:14:50Z", "age_secs": 0,
+  "resolve": {"rpc": "changes.accept", "params": {"id": "stage-123"}}
+}
+```
+
+Rules that make it cheap and correct:
+
+- **Attribution.** A change carries a session id, never a project. The feed
+  reads the session's own binding (`sessions.project_id`, plus `goal_id` for
+  the goal/plan keys) in one pass and places the change in that project. A
+  scoped call (`?project_id=`) sees only that project's sessions' changes; the
+  all-scope call sees every change whose session is bound to *some* project. A
+  session with no project binding is left out — a file change with no project
+  is not a project ask.
+- **One aggregate read.** `PendingChangesRegistry.GetBySessions(ids)` returns
+  the pending changes for a whole session set in a single pass. The feed calls
+  it once per `attention.list`, never once per session.
+- **Resolve verbs.** The item-level resolve is `changes.accept`; option B
+  carries `changes.reject` at option level. Both are registered RPCs, so no
+  option is a dead end — this is the case that lifts OW-C2's "no-backend
+  options stay disabled" rule for this kind.
+- **Ids are deterministic and idempotent**:
+  `att:changes:<session_id>:<change_id>` — stable across calls so a client can
+  dedupe, and unique in the all-scope view where a change id alone is not.
+
+`project.missions` `asks` counts stay task-store only: a `changes` item is
+counted by `attention.list` and not by `asks`, the same way `gate_approval` and
+`budget` are.
+
 ## CLI
 
 The CLI covers the journal side (see `meept changes --help`):
@@ -25453,6 +25503,21 @@ A `FutureProvider.family<Session, String>` (`sessionDetailFamily` in `ui/flutter
 
 `SessionsDetailPane` accepts an optional `sessionId`; when provided it consumes `sessionDetailFamily(sessionId)` instead of re-fetching, so navigation from the sessions list into a detail view reuses the cached row data. `HomeScreen` also warms the cache for the `default` session on connect.
 
+### Provider request lifetime (dispose cancels in-flight dio)
+
+A provider that can be disposed while its HTTP request is still out must cancel that request, or dio keeps its connect/receive timeout timers armed after the owning widget tree is gone. In widget tests that is the framework's teardown failure ("a timer is still pending even after the widget tree was disposed"); in a running app it is a request that outlives the screen which asked for it (issue #285).
+
+The contract, uniformly: create a `CancelToken`, register `ref.onDispose(cancel.cancel)` (or cancel it from the notifier's `dispose`), pass it into the dio call, and keep the provider's public type and resolved value unchanged so no caller changes — a cancelled fetch resolves the same fallback a failed one does (`0`, `null`, or an empty list).
+
+| surface | provider | cancel seam |
+|---------|----------|-------------|
+| status bar `N claims to review` | `memoryReviewPendingProvider` (`widgets/status_bar.dart`) | `ref.onDispose` → `client.dio.get(..., cancelToken:)` |
+| status bar `branch: <label>` | `sessionBranchProvider` (`widgets/status_bar.dart`) | `ref.onDispose` → `ThreadService.getActiveThread(..., cancelToken:)` |
+| status bar / drawer / footer pending count | `sessionPendingChangeEntriesProvider` (`providers/session_pending_changes.dart`) | `ref.onDispose` → `SdkApiClient.listPendingChanges(..., cancelToken:)` |
+| thread selector | `ThreadSelectorNotifier` (`widgets/thread_selector.dart`) | `dispose()` cancels; every method passes the token, and post-await state writes are `mounted`-guarded |
+
+`SdkApiClient._getList` rethrows dio's own cancellation instead of wrapping it in `SdkApiException`, so a caller can tell "cancelled" from "the daemon rejected this" (`CancelToken.isCancel`). `test/e2e/gui_provider_dispose_cancel_test.dart` is the gate: it parks one real request per surface on a daemon that never answers, unmounts the tree, disposes the container, and asserts no dio timer is still armed.
+
 ### ACP permission relay dialog
 
 TUI-parity surface for the human permission relay (full contract in
@@ -25487,17 +25552,40 @@ AttentionPane decision queue right, per the mockup), the back affordance
 clears both providers. Data sources are the OW contracts: OW-C1
 `GET /api/v1/projects/{id}/missions` (missions carry goal/plans/tasks/rollup/
 asks + the leaf-07 `verdicts[]` fold-in) and OW-C2 `GET /api/v1/attention`
-(gate_approval/task_approval/budget/reopen/blocked). Drift rule: asks badges
+(gate_approval/task_approval/budget/reopen/blocked, plus `changes` from issue
+#287 — staged file changes, session-scoped at the source and attributed to a
+project through the session binding, resolved through `changes.accept`). Drift rule: asks badges
 and the pane watch the SAME `attentionProvider` — one count path. Resolve
 dispatches the feed's own envelope through `/api/v1/bus/call`: the item-level
 rpc names the live option, and leaf-07 option-level `options[].resolve`
 carries task_approval's paired reject -> `task.reject` (options with no
-backend rpc stay disabled with a tooltip). Poll cadence is 15s, armed only
+backend rpc stay disabled with a tooltip; the `changes` kind is the exception
+that lifts it — both of its options dispatch a registered method). Poll cadence is 15s, armed only
 while the tab is visible (activation-gated like the agents tab); failed polls
 keep the last data behind the stale banner. Theme follows AppPalette via
 `OverwatchColors` getters only (no literal hex — gate test). Pinned by
 `test/e2e/overwatch_*_test.dart` (integration path:
 `overwatch_integration_test.dart`).
+
+### Chat header (branch chip)
+
+`ChatView` (`ui/flutter_ui/lib/features/chat/chat_view.dart`) renders a 48px
+surface band with the session title on the left and, when the session's bound
+project is a git repo with a live branch, a branch chip (`chat-header-branch`,
+lowercase branch name) before the thread selector.
+
+The chip is **session-scoped**: `session.projectId` →
+`projectStatusProvider(projectId)` (`lib/providers/project_provider.dart`,
+the same feed the status bar's project segment uses) →
+`GET /api/v1/projects` + `GET /api/v1/projects/{id}/status`. No active
+session, no bound project, a `local`-mode project, a git project whose status
+read fails, or an empty branch all render **no chip** — never a placeholder.
+The header deliberately does NOT fall back to `currentProjectProvider`: that
+notifier names the first `status == "active"` project in the daemon list, so
+it would label an unbound session after whichever project sorted first.
+Branch switches through the projects panel invalidate the project-status
+provider, so the chip and the status bar's project part pick up the new
+branch instead of a cached one.
 
 ### Shell (rail, context column, drawer, footer)
 
@@ -25582,8 +25670,19 @@ Pinned by `test/e2e/gui_key_dispatch_test.dart`.
 | `ctrl+s` | steer / sessions | chat or `/sessions` |
 | `ctrl+t` | toggle tts | status |
 | `ctrl+c` | stop the active turn | chat |
+| `esc` | stop the active turn (composer focused, nothing open above it) | chat |
 | `cmd+\` / `ctrl+\` | toggle the drawer | shell |
 | `esc` | close drawer / dismiss dialog | shell |
+
+The two `esc` rows are one binding with a precedence rule (issue #282): while
+the composer holds focus, no dialog/palette/find bar is open and a turn is in
+flight, Escape stops that turn through the SAME stop path an explicit stop uses
+(`ChatNotifier.stopTurn` → the `/stop` steer) rather than blurring. Anything
+open above the composer keeps its own Escape, and an idle composer keeps the
+dismiss/blur meaning. The transcript records the cancel as a persistent
+`notice` entry (`turn cancelled`, muted row, no bubble), never a snackbar; the
+composer's hint line states which of the two Escape means is armed
+(`esc stop turn` vs `esc dismiss`).
 
 `queue` is the one section with no palette row (documented as `palette:queue` in
 the TUI parity manifest); its `q` still switches sections because section keys
@@ -41004,7 +41103,7 @@ The platform exposes RPC + HTTP; the TUI is the primary interactive client for t
   - **Parked quick-plan turns** (`5f7b2c210`): `publishTaskTerminalRelay` recovers the originating turn id with the live task→turn registry edge first, then falls back to the persisted `Task.TurnID` when no live edge exists (the parked turn completed long before the approval resume minted the task); with neither, it mints a fresh id (headless/legacy, no turn-scoped awaiter). The handler keeps the task→turn registry edge alive at the parked ack so the later task-end relay can reuse it.
   - **Idempotency per turn id** (`660da856c`, pin b): the task-end relay is idempotent per turn id - `claimTurnTerminalRelay` is mutex-guarded first-claim-wins, so a duplicate `task.completed` delivery, a completed/failed race on one task, or a rejected event arriving after the outcome relay can never publish a SECOND `turn.terminal` under an id whose client already got its answer.
   - **Claim-first-wins contrast**: the handler's own async-ack `parked` terminal (`publishTurnTerminal` direct, not the relay funnel) never claims the relay slot, so the real result relay still flows after the ack - suppressing it would reintroduce the #172 hang.
-- **Theme swap (`/theme`, plan 20261219-theme-variants leaf 03)** (`internal/tui/command_handler_theme.go`, `internal/tui/modals/theme_picker.go`): `/theme` opens a picker modal listing every registry variant (built-ins from `theme/tokens.json5` + user variants from `~/.meept/theme.json5`, via `theme.Registry()`), current one highlighted, `j`/`k`/up/down move, enter selects, esc dismisses without touching anything. `/theme <name>` applies the palette LIVE for the running session (`ApplyTheme` + repaint — no restart) and then persists `rendering.ui_theme` to `~/.meept/client.json5`; semantics are apply-then-persist, so if the config save fails the theme stays applied for the session and the status line says so. An unknown name errors with the valid variant list and leaves config and palettes untouched. Full behavior: `docs/configuration/theming.md`.
+- **Theme swap (`/theme`, plan 20261219-theme-variants leaf 03)** (`internal/tui/command_handler_theme.go`, `internal/tui/modals/theme_picker.go`): `/theme` opens a picker modal listing every registry variant (built-ins from `theme/tokens.json5` + user variants from `~/.meept/theme.json5`, via `theme.Registry()`), current one highlighted, `j`/`k`/up/down move, enter selects, esc dismisses without touching anything. The body is a fixed 9-row window over the registry: when the registry holds more variants than that it scrolls, and rows outside the window are announced as `(N more below)` / `(N more above)` rather than silently dropped (issue #279), so every `theme.Registry()` name stays reachable and selectable. `/theme <name>` applies the palette LIVE for the running session (`ApplyTheme` + repaint — no restart) and then persists `rendering.ui_theme` to `~/.meept/client.json5`; semantics are apply-then-persist, so if the config save fails the theme stays applied for the session and the status line says so. An unknown name errors with the valid variant list and leaves config and palettes untouched. Full behavior: `docs/configuration/theming.md`.
 - **RPC client** (`internal/tui/rpc.go`): calls `search.semantic` and other RPC methods on the platform.
 
 ## Configuration
@@ -99810,7 +99909,7 @@ rendering semantics: `docs/workflows/employees.md`.
 |--------|------|-------------|
 | GET | `/api/v1/projects/{id}/missions` | OW-C1 project.missions mirror — per-project index of goals/plans/tasks with C2 cost rollups, ask counts + C3 verdict rows (`missions[].verdicts`: subject_id/verdict/judge_model_id/created_at; leaf-07 fold-in) (result `{project, missions[], attention[]}`; identical JSON to the `project.missions` RPC) |
 | GET | `/api/v1/missions` | All-scope form (`project_id: ""`): every project's missions plus the frozen "Unassigned" bucket for goals no project-linked plan reaches |
-| GET | `/api/v1/attention` | OW-C2 attention.list mirror — operator-question feed (`{items[]}`, kinds gate_approval/task_approval/budget/reopen/blocked) synthesized from existing state; `?project_id=` scopes it (absent = all) |
+| GET | `/api/v1/attention` | OW-C2 attention.list mirror — operator-question feed (`{items[]}`, kinds gate_approval/task_approval/budget/reopen/blocked/changes) synthesized from existing state; `?project_id=` scopes it (absent = all). The `changes` kind (#287) is session-scoped at the source and project-attributed through the session binding, and resolves through `changes.accept` (item-level) / `changes.reject` (option B) |
 
 ---
 

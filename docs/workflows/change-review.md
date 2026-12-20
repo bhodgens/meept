@@ -131,6 +131,56 @@ accept/reject buttons) by calling the same HTTP endpoints above through the
 existing API service layer. See `ui/flutter_ui` for the implementation; the
 contract it consumes is the HTTP table above.
 
+## The attention feed (`changes` kind)
+
+`GET /api/v1/attention` (RPC `attention.list`) carries staged changes as a
+sixth kind, so approvals and file changes answer one question in one queue
+(issue #287). An item looks like:
+
+```json
+{
+  "id": "att:changes:session-abc:stage-123",
+  "kind": "changes",
+  "project_id": "proj-a", "goal_id": "goal-a", "plan_id": "plan-a",
+  "task_id": "", "step_id": "",
+  "question": "Accept the staged change to /tmp/proj-a/only.go?",
+  "why": "Session session-abc staged a write to /tmp/proj-a/only.go (1 added, 1 removed lines). ...",
+  "options": [
+    {"key": "A", "label": "accept change"},
+    {"key": "B", "label": "reject change",
+     "resolve": {"rpc": "changes.reject", "params": {"id": "stage-123"}}}
+  ],
+  "recommendation": {"key": "A", "rationale": "..."},
+  "evidence": [{"kind": "change", "ref": "stage-123"}],
+  "created_at": "2026-12-20T07:14:50Z", "age_secs": 0,
+  "resolve": {"rpc": "changes.accept", "params": {"id": "stage-123"}}
+}
+```
+
+Rules that make it cheap and correct:
+
+- **Attribution.** A change carries a session id, never a project. The feed
+  reads the session's own binding (`sessions.project_id`, plus `goal_id` for
+  the goal/plan keys) in one pass and places the change in that project. A
+  scoped call (`?project_id=`) sees only that project's sessions' changes; the
+  all-scope call sees every change whose session is bound to *some* project. A
+  session with no project binding is left out — a file change with no project
+  is not a project ask.
+- **One aggregate read.** `PendingChangesRegistry.GetBySessions(ids)` returns
+  the pending changes for a whole session set in a single pass. The feed calls
+  it once per `attention.list`, never once per session.
+- **Resolve verbs.** The item-level resolve is `changes.accept`; option B
+  carries `changes.reject` at option level. Both are registered RPCs, so no
+  option is a dead end — this is the case that lifts OW-C2's "no-backend
+  options stay disabled" rule for this kind.
+- **Ids are deterministic and idempotent**:
+  `att:changes:<session_id>:<change_id>` — stable across calls so a client can
+  dedupe, and unique in the all-scope view where a change id alone is not.
+
+`project.missions` `asks` counts stay task-store only: a `changes` item is
+counted by `attention.list` and not by `asks`, the same way `gate_approval` and
+`budget` are.
+
 ## CLI
 
 The CLI covers the journal side (see `meept changes --help`):
