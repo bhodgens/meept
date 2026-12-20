@@ -144,6 +144,11 @@ type CommandPaletteKeys struct {
 	// ViewKanban switches to the kanban board view (kanban-board leaf
 	// 05/03). "" disables the binding.
 	ViewKanban string `json:"view_kanban"`
+	// ViewOverwatch switches to the overwatch section (gui-rail-shell
+	// TUI-C2). The rail renders this key as the seventh section's row;
+	// leaf 05-02 ships the default "o" together with the view itself, so
+	// "" (inert row) is the honest default until then.
+	ViewOverwatch string `json:"view_overwatch"`
 }
 
 // SessionConfig defines session behavior settings.

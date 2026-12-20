@@ -35,9 +35,9 @@ import (
 type LayoutMode int
 
 const (
-	LayoutCompact  LayoutMode = iota // < 80 cols: no sidebar, single panel
-	LayoutStandard                   // 80-120 cols: narrow sidebar (25 chars)
-	LayoutWide                       // > 120 cols: normal sidebar (35 chars)
+	LayoutCompact  LayoutMode = iota // < 90 cols: no rail, no column, single pane
+	LayoutStandard                   // 90-119 cols: rail + 25-cell column, no panel
+	LayoutWide                       // 120+ cols: rail + column + 34-cell panel
 )
 
 // ViewType represents the different views in the TUI.
@@ -106,10 +106,16 @@ type App struct {
 	height       int
 	sidebarWidth int // cached for status bar width calculation
 	layoutMode   LayoutMode
-	styles       *Styles
-	rpc          *RPCClient
-	eventRPC     *RPCClient // Separate connection for event polling
-	currentView  ViewType
+	// cols is the cached shell geometry (TUI-C1) from the last
+	// WindowSizeMsg: rail | column | main | panel. View(), the status zones
+	// and the mouse hit-tests all read this one snapshot, so a click can
+	// never land on a region the last render did not draw.
+	cols        ShellColumns
+	panel       PanelState
+	styles      *Styles
+	rpc         *RPCClient
+	eventRPC    *RPCClient // Separate connection for event polling
+	currentView ViewType
 
 	// viewPersistMu serializes client-config view-persist writes. setView
 	// starts one write per view switch; without serialization two
@@ -982,20 +988,24 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			headerOffset = 2 // header line + newline
 		}
 
-		// Calculate sidebar width based on layout mode
+		// Shell geometry (TUI-C1): rail | column | main | panel. One
+		// snapshot drives both the sizing below and the View() composition,
+		// so the drawn regions and the region widths can never disagree.
+		a.cols = shellColumns(msg.Width)
+		if a.cols.Panel == 0 {
+			// No room: the panel column is not rendered, so it must not
+			// hold focus either (it would swallow j/k from the view).
+			a.panel.Focused = false
+			a.panel.Scroll = 0
+		}
 		a.sidebarWidth = 0
-		if a.sidebar.IsVisible() && a.layoutMode != LayoutCompact {
-			switch a.layoutMode {
-			case LayoutStandard:
-				a.sidebarWidth = 25
-			case LayoutWide:
-				a.sidebarWidth = max(min(msg.Width*30/100, 35), 25)
-			}
+		if a.sidebar.IsVisible() {
+			a.sidebarWidth = a.cols.Column
 		}
 		a.sidebar.SetSize(a.sidebarWidth, msg.Height-chromeHeight)
 
 		// Update sub-models with remaining width
-		mainWidth := msg.Width - a.sidebarWidth
+		mainWidth := max(msg.Width-a.cols.Rail-a.sidebarWidth-a.panelViewWidth(), 1)
 		a.chat.SetSize(mainWidth, msg.Height-chromeHeight)
 		a.chat.SetScreenYOffset(headerOffset)
 		a.sessions.SetSize(mainWidth, msg.Height-chromeHeight)
@@ -1023,6 +1033,15 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return a, layoutCmd
 		}
 		return a, nil
+
+	case tea.MouseMsg:
+		// Shell chrome owns the rail column and the context panel (TUI-C1):
+		// a click there selects a section, a panel tab or the panel body
+		// before the active view sees it. Everywhere else the message falls
+		// through to the view's own mouse handling (chat selection, drag).
+		if cmd, handled := a.handleShellMouse(msg); handled {
+			return a, cmd
+		}
 
 	case tea.KeyPressMsg:
 		// Handle Ctrl+C - copy selection or double-press to exit
@@ -1109,6 +1128,27 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Handle modal key input first
 		if a.activeModal != ModalNone {
 			return a.handleModalKey(msg)
+		}
+
+		// Shell chrome (TUI-C1): ctrl+\ toggles the context panel; while the
+		// panel holds focus, j/k scroll its body and esc releases focus. The
+		// panel has no column under 120 cells, so the toggle explains itself
+		// there instead of resizing the shell.
+		if msg.String() == "ctrl+\\" {
+			return a, a.togglePanel()
+		}
+		if a.panel.Focused && a.panelViewWidth() > 0 {
+			switch msg.String() {
+			case "j":
+				a.panelScrollBy(1)
+				return a, nil
+			case "k":
+				a.panelScrollBy(-1)
+				return a, nil
+			case KeyEsc:
+				a.panel.Focused = false
+				return a, nil
+			}
 		}
 
 		// Check for Ctrl+X to open command palette
@@ -2058,6 +2098,9 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				// Flash the Tasks tab indicator if not currently viewing tasks
 				if a.currentView != ViewTasks {
+					if a.tabFlash == nil {
+						a.tabFlash = make(map[ViewType]bool)
+					}
 					a.tabFlash[ViewTasks] = true
 					a.tabFlashTime = time.Now()
 				}
@@ -2288,6 +2331,9 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					}
 					// Flash the Plans tab indicator if not currently viewing plans
 					if a.currentView != ViewPlans {
+						if a.tabFlash == nil {
+							a.tabFlash = make(map[ViewType]bool)
+						}
 						a.tabFlash[ViewPlans] = true
 						a.tabFlashTime = time.Now()
 					}
@@ -3471,14 +3517,39 @@ func (a *App) View() tea.View {
 		}
 	}
 
-	// If sidebar is visible, render it alongside the main view
-	if a.sidebar.IsVisible() {
-		sidebarView := a.sidebar.View()
-		mainView = lipgloss.JoinHorizontal(lipgloss.Top, mainView, sidebarView)
+	// Compose the shell (TUI-C1): rail | session column | main | panel. The
+	// session column sits LEFT of the main pane and the context panel on the
+	// right, matching the GUI's arrangement (the column used to be joined on
+	// the right edge).
+	sectionH := a.sectionHeight()
+	rail, column, panel := "", "", ""
+	if a.cols.Rail > 0 {
+		rail = a.railView(a.cols.Rail, sectionH)
+	}
+	if a.sidebarWidth > 0 {
+		column = fitRegion(a.sidebar.View(), a.sidebarWidth, sectionH)
+	}
+	if w := a.panelViewWidth(); w > 0 {
+		panel = a.panelView(w, sectionH)
 	}
 
-	// Render main view
-	b.WriteString(mainView)
+	if rail == "" && column == "" && panel == "" {
+		// Compact: the main pane IS the screen. Nothing sits beside it, so a
+		// view that lays out wider than the terminal keeps its own layout
+		// (unchanged from before the shell) rather than being cut here.
+		b.WriteString(mainView)
+	} else {
+		// Multi-region: every pane is clipped to its cells, because
+		// JoinHorizontal places blocks side by side and does NOT clip — one
+		// over-wide view would push the panel off the line.
+		parts := make([]string, 0, 4)
+		for _, part := range []string{rail, column, fitRegion(mainView, a.mainWidth(), sectionH), panel} {
+			if part != "" {
+				parts = append(parts, part)
+			}
+		}
+		b.WriteString(lipgloss.JoinHorizontal(lipgloss.Top, parts...))
+	}
 
 	// Render status bar
 	b.WriteString("\n")
@@ -3486,7 +3557,7 @@ func (a *App) View() tea.View {
 
 	// Render toast notifications overlay (positioned above status bar)
 	if a.notifications != nil && a.notifications.HasActive() {
-		notifView := a.notifications.View(a.width - a.sidebarWidth)
+		notifView := a.notifications.View(a.width - a.cols.Rail - a.sidebarWidth - a.panelViewWidth())
 		if notifView != "" {
 			b.WriteString("\n")
 			b.WriteString(notifView)
@@ -3633,10 +3704,51 @@ func (a *App) renderHeader() string {
 		Render(content)
 }
 
-// calculateLayout determines the layout mode based on terminal width.
-// Compact: < 80 cols (no sidebar, single panel)
-// Standard: 80-120 cols (narrow sidebar 25 chars)
-// Wide: > 120 cols (normal sidebar up to 35 chars)
+// mainWidth is the width of the main pane: everything the rail, the session
+// column and the context panel do not take.
+func (a *App) mainWidth() int {
+	return max(a.width-a.cols.Rail-a.sidebarWidth-a.panelViewWidth(), 1)
+}
+
+// fitRegion clips one shell region to its exact cells so a view that renders
+// wider or taller than the pane assigned to it can never push the next region
+// off the line (JoinHorizontal places blocks side by side and does NOT clip).
+//
+// Truncation is done line by line and then padded back to the full width:
+// lipgloss's Width() WRAPS an over-long line instead of cutting it, which
+// would split a table border across two rows.
+func fitRegion(view string, width, height int) string {
+	if width <= 0 || height <= 0 {
+		return ""
+	}
+	lines := strings.Split(view, "\n")
+	if len(lines) > height {
+		lines = lines[:height]
+	}
+	for i, line := range lines {
+		lines[i] = fitCells(ansi.Truncate(line, width, ""), width)
+	}
+	for len(lines) < height {
+		lines = append(lines, strings.Repeat(" ", width))
+	}
+	return strings.Join(lines, "\n")
+}
+
+// sectionHeight is the body height shared by the rail, the session column,
+// the main pane and the context panel: the terminal height minus the optional
+// header and the status line.
+func (a *App) sectionHeight() int {
+	h := a.height - 1 // status line
+	if a.clientConfig != nil && a.clientConfig.Rendering.ShowHeader {
+		h-- // header line
+	}
+	return max(h, 0)
+}
+
+// calculateLayout determines the layout mode from the terminal width. These
+// thresholds are the shell's (TUI-C1): the rail and session column appear at
+// 90 columns, the context panel at 120. Compact: < 90 (rail and column
+// hidden); Standard: 90-119 (panel hidden); Wide: 120+ (all four regions).
 //
 // Degenerate zero-size resizes are ignored: bubbletea v2 always delivers an
 // initial WindowSizeMsg{0,0} (output without a TTY reports no size at all)
@@ -3652,9 +3764,9 @@ func (a *App) calculateLayout() tea.Cmd {
 	wasCompact := a.layoutMode == LayoutCompact
 
 	switch {
-	case a.width < 80:
+	case a.width < shellRailMinWidth:
 		a.layoutMode = LayoutCompact
-	case a.width <= 120:
+	case a.width < shellPanelMinWidth:
 		a.layoutMode = LayoutStandard
 	default:
 		a.layoutMode = LayoutWide
@@ -3695,120 +3807,139 @@ func (a *App) getWindowTitle() string {
 	return title
 }
 
+// renderStatusBar draws the one-line, three-zone status bar (TUI-C1):
+// state on the left, the contextual key hint in the middle, chips on the
+// right. The middle zone truncates first, so the chips never lose a cell.
+//
+// Every field the old flat bar carried is still here: connection state, the
+// transient status message, branch, pending changes, pending claims, acp
+// sessions, the acp permission relay, the voice status/opening/haru rows, the
+// project indicator, the project directory and verbosity.
 func (a *App) renderStatusBar() string {
-	// Connection status
-	connectionStatus := "●"
-	statusStyle := a.styles.StatusStopped
-	if a.rpc.IsConnected() {
-		statusStyle = a.styles.StatusRunning
-	}
+	// styles.StatusBar pads one cell on each side and its Width counts that
+	// padding, so the composed line is sized to width-2 and the style is
+	// given the full width: the padding fills the difference instead of the
+	// line wrapping onto a second row.
+	const statusBarPadding = 2
+	inner := max(a.width-statusBarPadding, 1)
+	line := statusLine(inner, a.statusStateZone(), strings.Join(a.getQuickActions(), "  "), strings.Join(a.statusChips(), statusZoneSep))
+	return a.styles.StatusBar.
+		Width(a.width).
+		MaxWidth(a.width).
+		Render(line)
+}
 
-	// Project directory (shortened)
-	projectDisplay := a.projectDir
-	maxProjectLen := 25
-	if len(projectDisplay) > maxProjectLen {
-		projectDisplay = "..." + projectDisplay[len(projectDisplay)-maxProjectLen+3:]
-	}
-
-	// Build single line: status dot | mouse mode | context-sensitive keybindings | directory
-	var parts []string
-
-	// Status message takes priority if present
+// statusStateZone is the left zone: connection dot plus idle|working and the
+// turn counter, or the transient status message while one is up.
+func (a *App) statusStateZone() string {
 	if a.statusMessage != "" {
-		parts = append(parts, a.styles.StatusRunning.Render(a.statusMessage))
-	} else {
-		parts = append(parts, statusStyle.Render(connectionStatus))
+		return a.styles.StatusRunning.Render(a.statusMessage)
+	}
+	dot := "●"
+	style := a.styles.StatusStopped
+	if a.rpc != nil && a.rpc.IsConnected() {
+		style = a.styles.StatusRunning
+	}
+	state := "idle"
+	if a.chat != nil && (a.chat.IsLoading() || a.chat.IsAgentActive()) {
+		state = "working"
+	}
+	return style.Render(dot) + " " + a.styles.Muted.Render(fmt.Sprintf("%s · turn %d", state, a.turnCount()))
+}
 
-		// Show branch indicator if session has a leaf message set and branches are enabled
-		if a.branchesEnabled && a.currentSession != nil && a.currentSession.LeafMessageID != nil {
-			parts = append(parts, a.styles.Muted.Render("branch: "+a.currentSession.Name))
+// turnCount is the number of user turns in the loaded transcript — the same
+// count the chat pane labels its own turn headers with.
+func (a *App) turnCount() int {
+	if a.chat == nil {
+		return 0
+	}
+	turns := 0
+	for _, m := range a.chat.GetMessages() {
+		if m.Role == RoleUser {
+			turns++
 		}
+	}
+	return turns
+}
 
-		// Pending changes indicator: only shown while changes await review,
-		// and only when no transient status message is taking the bar.
-		if a.pendingChangesCount > 0 {
-			parts = append(parts, a.styles.Warning.Render(fmt.Sprintf("%d pending changes (ctrl+d)", a.pendingChangesCount)))
-		}
+// statusChips is the right zone, in priority order. Chips are never
+// truncated, so the list is ordered by what must survive: branch and review
+// counts first, then the tool plane, then project identity and verbosity.
+func (a *App) statusChips() []string {
+	var chips []string
 
-		// Pending auto-claims indicator (leaf T03-L2): refreshed by the
-		// review modal's queue fetches — no extra per-turn RPC.
-		if a.memoryReviewPending > 0 {
-			parts = append(parts, a.styles.Warning.Render(fmt.Sprintf("%d claims to review (v)", a.memoryReviewPending)))
-		}
+	// Branch indicator: shown when the session carries a leaf message and
+	// branches are enabled.
+	if a.branchesEnabled && a.currentSession != nil && a.currentSession.LeafMessageID != nil {
+		chips = append(chips, a.styles.Muted.Render("branch: "+a.currentSession.Name))
+	}
 
-		if a.acpLive > 0 {
-			parts = append(parts, a.styles.Muted.Render(fmt.Sprintf("acp:%d", a.acpLive)))
-		}
+	// Pending changes indicator: only while changes await review.
+	if a.pendingChangesCount > 0 {
+		chips = append(chips, a.styles.Warning.Render(fmt.Sprintf("%d pending changes (ctrl+d)", a.pendingChangesCount)))
+	}
 
-		// ACP human-permission relay pending count (leaf 04, Contract D):
-		// the modal footer owns the line while the modal is open (a modal
-		// overlay replaces the status bar entirely); this token surfaces
-		// the queue after esc-dismiss so pending requests are never
-		// silently invisible.
-		if a.acpPermPending > 0 {
-			parts = append(parts, a.styles.Warning.Render(a.acpPermPendingLine()))
-		}
+	// Pending auto-claims (leaf T03-L2): refreshed by the review modal's
+	// queue fetches — no extra per-turn RPC.
+	if a.memoryReviewPending > 0 {
+		chips = append(chips, a.styles.Warning.Render(fmt.Sprintf("%d claims to review (v)", a.memoryReviewPending)))
+	}
 
-		// Live local voice session (leaf 13a): employee + leg + call id
-		// while a /voice call is up.
-		if a.voice != nil {
-			if line := a.voice.StatusLine(); line != "" {
-				parts = append(parts, a.styles.StatusRunning.Render(line))
-				// Opening-lane / inbound-hold element (leaf 10): display
-				// only, from the snapshot read at construction - beside
-				// the live voice token, no per-render I/O.
-				parts = append(parts, a.styles.Muted.Render(VoiceOpeningStatusView(a.openingStatus)))
-				// Haru telemetry status row (plan 20261129-haru-voice-leg
-				// leaf 06 T3 wiring half, bughunt 2026-11-30 H14c
-				// residual): the last haru ring row rendered through the
-				// parity-pinned HaruEventLine helper — the same
-				// "HH:MM:SS haru: <label>" family the CLI feed and the
-				// Dart GUI feed use. Empty until a haru kind actually
-				// rode the ring for this call.
-				if m := a.voice.HaruEventRow(); m != nil {
-					// Omni-family kinds (omni_leg_closed) render through
-					// the omni parity family (OmniEventLine); the haru
-					// kinds keep HaruEventLine. Both feed the SAME
-					// status-path row committed by ApplyHaruEvent.
-					omniRow := OmniEventRow{Kind: m.Kind, At: m.At, Reason: m.Reason}
-					if IsOmniStatusKind(m.Kind) {
-						parts = append(parts, a.styles.Muted.Render(OmniEventLine(omniRow)))
-					} else {
-						parts = append(parts, a.styles.Muted.Render(HaruEventLine(HaruEventRow{
-							Kind:   m.Kind,
-							At:     m.At,
-							Text:   m.Text,
-							Reason: m.Reason,
-						})))
-					}
+	if a.acpLive > 0 {
+		chips = append(chips, a.styles.Muted.Render(fmt.Sprintf("acp:%d", a.acpLive)))
+	}
+
+	// ACP human-permission relay pending count (leaf 04, Contract D): the
+	// modal footer owns the line while the modal is open (a modal overlay
+	// replaces the status bar entirely); this token surfaces the queue after
+	// esc-dismiss so pending requests are never silently invisible.
+	if a.acpPermPending > 0 {
+		chips = append(chips, a.styles.Warning.Render(a.acpPermPendingLine()))
+	}
+
+	// Live local voice session (leaf 13a): employee + leg + call id while a
+	// /voice call is up, plus the opening-lane element (leaf 10) and the
+	// last haru/omni telemetry row.
+	if a.voice != nil {
+		if line := a.voice.StatusLine(); line != "" {
+			chips = append(chips, a.styles.StatusRunning.Render(line))
+			chips = append(chips, a.styles.Muted.Render(VoiceOpeningStatusView(a.openingStatus)))
+			if m := a.voice.HaruEventRow(); m != nil {
+				omniRow := OmniEventRow{Kind: m.Kind, At: m.At, Reason: m.Reason}
+				if IsOmniStatusKind(m.Kind) {
+					chips = append(chips, a.styles.Muted.Render(OmniEventLine(omniRow)))
+				} else {
+					chips = append(chips, a.styles.Muted.Render(HaruEventLine(HaruEventRow{
+						Kind:   m.Kind,
+						At:     m.At,
+						Text:   m.Text,
+						Reason: m.Reason,
+					})))
 				}
 			}
 		}
-
-		// Add context-sensitive quick actions
-		quickActions := a.getQuickActions()
-		parts = append(parts, quickActions...)
-
-		// Add project indicator
-		if a.currentProjectName != "" {
-			projectIndicator := a.renderProjectIndicator()
-			parts = append(parts, projectIndicator)
-		}
-
-		parts = append(parts, a.styles.Muted.Render(projectDisplay))
 	}
 
-	// Verbosity indicator
-	parts = append(parts, a.styles.Muted.Render(fmt.Sprintf("verbosity: %s", a.verbosity)))
+	// Project indicator and directory.
+	if a.currentProjectName != "" {
+		chips = append(chips, a.renderProjectIndicator())
+	}
+	chips = append(chips, a.styles.Muted.Render(shortProjectDir(a.projectDir)))
 
-	content := strings.Join(parts, " │ ")
+	// Verbosity indicator.
+	chips = append(chips, a.styles.Muted.Render(fmt.Sprintf("verbosity: %s", a.verbosity)))
 
-	// Status bar spans only the main content area (excludes sidebar)
-	statusWidth := a.width - a.sidebarWidth
-	return a.styles.StatusBar.
-		Width(statusWidth).
-		MaxWidth(statusWidth).
-		Render(content)
+	return chips
+}
+
+// shortProjectDir clips the project directory to its last 25 cells so a deep
+// worktree path cannot crowd the chips out.
+func shortProjectDir(dir string) string {
+	const maxProjectLen = 25
+	if len(dir) > maxProjectLen {
+		return "..." + dir[len(dir)-maxProjectLen+3:]
+	}
+	return dir
 }
 
 // getQuickActions returns context-sensitive keybinding hints based on current view and mode.

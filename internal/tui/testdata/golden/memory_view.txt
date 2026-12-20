@@ -1,26 +1,16 @@
  meept
-memory browser                                     ╭───────────────────────╮
-                                                   │  meept dev (commit:   │
-                                                   │    unknown, built:    │
-╭─────────────────────────────────────────────────╮│       unknown)        │
-│ > search memory...                              ││  ▾ status             │
-╰─────────────────────────────────────────────────╯│   daemon:   connected │
-                                                   │   uptime:   00s       │
-                                                   │   agents:   0 active  │
-                                                   │   tasks:    0 pending │
- no results. enter a search query and press enter. │  ▾ agent activity     │
-                                                   │   no active agents    │
-                                                   │   workers: none       │
-                                                   │  ▾ tasks              │
-/ focus search | tab switch focus | enter select   │   ...                 │
-                                                   │                       │
-                                                   │ ⢰⣆⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢰⡆   │
-                                                   │ ⠈⠁⠀⠈⠁⠀⠢⠀⢠⣤⣄⠀⠠⠂⠀⠉⠀⠈⠁   │
-                                                   │ ⢀⡀⠀⠀⠀⠀⡠⠀⠘⠛⠓⠀⠠⡀⠀⠀⠀⢀⡀   │
-                                                   │ ⠸⠗⠀⠈⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠉⠀⠸⠇   │
-                                                   │                       │
-                                                   │                       │
-                                                   ╰───────────────────────╯
- ● │ ^X menu │ ^S sessions │ ^P find │ ^C quit │ j/k
- navigate │ / search │ r refresh │ /test/project │
- verbosity: quiet
+memory browser
+
+
+╭──────────────────────────────────────────────────────────────────────────╮
+│ > search memory...                                                       │
+╰──────────────────────────────────────────────────────────────────────────╯
+
+
+
+             no results. enter a search query and press enter.
+
+
+
+/ focus search | tab switch focus | enter select
+ ● idle · turn 0 │ ^X menu  ^S sessions… │ /test/project │ verbosity: quiet

@@ -1,26 +1,3 @@
  meept
-search unavailable╭───────────────────────╮
-                  │  meept dev (commit:   │
-                  │    unknown, built:    │
-                  │       unknown)        │
-                  │  ▾ status             │
-                  │   daemon:   connected │
-                  │   uptime:   00s       │
-                  │   agents:   0 active  │
-                  │   tasks:    0 pending │
-                  │  ▾ agent activity     │
-                  │   no active agents    │
-                  │   workers: none       │
-                  │  ▾ tasks              │
-                  │   ...                 │
-                  │                       │
-                  │ ⢰⣆⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢰⡆   │
-                  │ ⠈⠁⠀⠈⠁⠀⠢⠀⢠⣤⣄⠀⠠⠂⠀⠉⠀⠈⠁   │
-                  │ ⢀⡀⠀⠀⠀⠀⡠⠀⠘⠛⠓⠀⠠⡀⠀⠀⠀⢀⡀   │
-                  │ ⠸⠗⠀⠈⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠉⠀⠸⠇   │
-                  │                       │
-                  │                       │
-                  ╰───────────────────────╯
- ● │ ^X menu │ ^S sessions │ ^P find │ ^C quit │ enter
- open │ esc back │ j/k navigate │ tab scope │
- /test/project │ verbosity: quiet
+search unavailable
+ ● idle · turn 0 │ ^X menu  ^S sessions… │ /test/project │ verbosity: quiet

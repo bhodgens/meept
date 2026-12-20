@@ -155,7 +155,10 @@ func assertGolden(t *testing.T, name, content string) {
 		// freezes its timestamp, so this covers a fixed month too — the
 		// names are enumerated rather than pattern-matched because the
 		// uppercase check itself is the assertion.
-		"HH:MM…", "HH:MM", "HH:", // clock placeholders from replaceClockTokens — LONGEST FIRST
+		// Clock placeholders from replaceClockTokens — LONGEST FIRST, and
+		// HH:MM:SS is listed because the normalizer swallows a trailing :SS
+		// on purpose (plan/detail timestamps render seconds).
+		"HH:MM:SS", "HH:MM…", "HH:MM", "HH:", // clock placeholders from replaceClockTokens — LONGEST FIRST
 		"Jan ", "Feb ", "Mar ", "Apr ", "May ", "Jun ",
 		"Jul ", "Aug ", "Sep ", "Oct ", "Nov ", "Dec ",
 		"Ja…", "Fe…", "Ma…", "Ap…", "Ju…", // truncated 2-letter months

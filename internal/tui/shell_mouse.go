@@ -1,0 +1,58 @@
+package tui
+
+import (
+	tea "charm.land/bubbletea/v2"
+)
+
+// Shell mouse routing (TUI-C1): the rail and the context panel are app-level
+// chrome, not part of any view, so the app answers clicks that land on them
+// before the active view's own mouse handling runs. Everything else keeps
+// flowing to the view (chat selection, drag-to-copy, modal overlays).
+//
+// Coordinates are terminal cells with (0,0) at the top-left of the screen, so
+// the rail occupies x in [0, ShellColumns.Rail) and the panel the last
+// ShellColumns.Panel cells of the row.
+
+// handleShellMouse handles a mouse event that belongs to the shell chrome and
+// reports whether it did. Unhandled events must reach the view.
+func (a *App) handleShellMouse(msg tea.MouseMsg) (tea.Cmd, bool) {
+	click, isClick := msg.(tea.MouseClickMsg)
+	if !isClick || click.Button != tea.MouseLeft {
+		return nil, false
+	}
+
+	// The header (when shown) occupies the first row; shell rows start
+	// immediately below it, matching View()'s composition order.
+	row := click.Y
+	if a.clientConfig != nil && a.clientConfig.Rendering.ShowHeader {
+		row--
+	}
+
+	// Rail: one row per section, in railSections order.
+	if a.cols.Rail > 0 && click.X < a.cols.Rail {
+		if section, ok := railHitSection(railSections(a.clientConfig), row); ok {
+			return a.setView(section.View), true
+		}
+		return nil, false
+	}
+
+	// Panel: the header row selects a tab; anywhere else in the column takes
+	// scroll focus so j/k scroll the panel body instead of the main view.
+	panelWidth := a.panelWidth()
+	if panelWidth <= 0 || click.X < a.width-panelWidth {
+		return nil, false
+	}
+	panelX := click.X - (a.width - panelWidth)
+	if row == 0 {
+		if tab, ok := a.panelTabAt(panelX); ok {
+			a.panel.Tab = tab
+			a.panel.Scroll = 0
+			return nil, true
+		}
+		return nil, true
+	}
+	if row > 0 {
+		a.panel.Focused = true
+	}
+	return nil, true
+}

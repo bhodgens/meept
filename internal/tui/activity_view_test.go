@@ -98,6 +98,9 @@ func TestActivityView_TabPresent(t *testing.T) {
 func TestActivityView_StatusBarQuickActions(t *testing.T) {
 	app := createTestApp()
 	app.currentView = ViewActivity
+	// TUI-C1: the middle hint zone truncates first; assert its content at a
+	// width where the whole zone fits.
+	app.width = 200
 	bar := stripANSIForInventory(app.renderStatusBar())
 	for _, want := range []string{"sort mode", "live tail", "findings + drift"} {
 		if !strings.Contains(bar, want) {

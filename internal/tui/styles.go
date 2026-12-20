@@ -49,6 +49,16 @@ type Styles struct {
 	StatusRunning lipgloss.Style
 	StatusStopped lipgloss.Style
 
+	// Shell chrome styles (TUI-C1): the section rail, the context panel and
+	// the status zones. Rail and panel colours come from palette roles only
+	// — no literal hex, and no `info` role.
+	RailActive     lipgloss.Style
+	RailInactive   lipgloss.Style
+	PanelHeader    lipgloss.Style
+	PanelTab       lipgloss.Style
+	PanelTabActive lipgloss.Style
+	PanelEmpty     lipgloss.Style
+
 	// Table styles
 	TableHeader   lipgloss.Style
 	TableRow      lipgloss.Style
@@ -206,6 +216,30 @@ func deriveStyles() *Styles {
 	s.StatusStopped = lipgloss.NewStyle().
 		Foreground(ColorError).
 		Bold(true)
+
+	// Shell chrome (TUI-C1). Active rail row: primary, bold. Inactive and
+	// disabled rows: muted. The panel header uses the same hierarchy so the
+	// two chrome columns read as one shell.
+	s.RailActive = lipgloss.NewStyle().
+		Foreground(ColorPrimary).
+		Bold(true)
+
+	s.RailInactive = lipgloss.NewStyle().
+		Foreground(ColorMuted)
+
+	s.PanelHeader = lipgloss.NewStyle().
+		Foreground(ColorMuted)
+
+	s.PanelTab = lipgloss.NewStyle().
+		Foreground(ColorMuted)
+
+	s.PanelTabActive = lipgloss.NewStyle().
+		Foreground(ColorPrimary).
+		Bold(true)
+
+	s.PanelEmpty = lipgloss.NewStyle().
+		Foreground(ColorMuted).
+		Italic(true)
 
 	// Table styles
 	s.TableHeader = lipgloss.NewStyle().
