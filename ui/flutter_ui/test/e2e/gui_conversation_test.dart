@@ -1,0 +1,178 @@
+// GUI test gate — plans/20261219-gui-rail-shell/00T-gui-test-gate.md
+// (section 3).
+//
+// Pins GUI-C2 conversation geometry and R1/R2/R3:
+//   R1 composer spans 100% of the centre pane
+//   R2 conversation column is 84% of the centre pane, NO fixed cap
+//   R3 the chat header is a surface band, not a saturated accent fill
+//
+// RED state today: features/home/gui_shell.dart does not exist, so this file
+// fails at COMPILE on the import below. Leaves 02-01 (header), 02-02
+// (composer) and 02-03 (reading measure) turn it GREEN.
+//
+// Key contract pinned here (no public widget API exists for the pieces of the
+// shell, so measurement needs stable handles): the centre pane is
+// `gui-centre-pane`, the reading column is `conversation-column`, the message
+// entry area is `composer`, its send control is `composer-send`, and the chat
+// header band is `chat-header`.
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+
+import 'package:meept_ui/core/router.dart';
+import 'package:meept_ui/features/home/gui_shell.dart' show GuiShell;
+import 'package:meept_ui/theme/app_palette.dart';
+import 'package:meept_ui/theme/colors.dart';
+
+import 'pump_app.dart';
+import 'stub_daemon.dart';
+
+Key k(String name) => ValueKey(name);
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  useRealHttp();
+
+  Future<GoRouter> pumpShell(
+    WidgetTester tester,
+    StubDaemon daemon, {
+    required Size size,
+  }) async {
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final container = ProviderContainer(overrides: stubOverrides(daemon));
+    addTearDown(container.dispose);
+    final r = buildRouter(initialLocation: '/');
+    addTearDown(r.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp.router(routerConfig: r),
+      ),
+    );
+    await tester.pump();
+    return r;
+  }
+
+  /// True when [finder]'s element chain up to the app root is painted with
+  /// [color] by a Container or a Material fill.
+  bool filledWith(WidgetTester tester, Finder finder, Color color) {
+    for (final c in tester.widgetList<Container>(
+      find.ancestor(of: finder, matching: find.byType(Container)),
+    )) {
+      if (c.color == color) return true;
+    }
+    for (final m in tester.widgetList<Material>(
+      find.ancestor(of: finder, matching: find.byType(Material)),
+    )) {
+      if (m.color == color) return true;
+    }
+    return false;
+  }
+
+  group('conversation geometry (R1, R2, R3 / GUI-C2)', () {
+    late StubDaemon daemon;
+
+    setUp(() async {
+      daemon = await StubDaemon.start();
+      addTearDown(() async => daemon.dispose());
+    });
+
+    testWidgets('TestComposerSpansCentrePane: at 1440x900 the composer is the '
+        'centre pane width', (tester) async {
+      await pumpShell(tester, daemon, size: const Size(1440, 900));
+
+      expect(find.byType(GuiShell), findsOneWidget);
+      final pane = tester.getSize(find.byKey(k('gui-centre-pane'))).width;
+      final composer = tester.getSize(find.byKey(k('composer'))).width;
+      expect(
+        (composer - pane).abs(),
+        lessThanOrEqualTo(1),
+        reason:
+            'R1: the message entry area fills the entire bottom middle '
+            'pane (composer $composer vs pane $pane)',
+      );
+    });
+
+    testWidgets('TestConversationColumnIsEightyFourPercent: the reading '
+        'column holds 0.84 x pane at 1440/1280/1024', (tester) async {
+      for (final width in <double>[1440, 1280, 1024]) {
+        await pumpShell(tester, daemon, size: Size(width, 900));
+
+        final pane = tester.getSize(find.byKey(k('gui-centre-pane'))).width;
+        final column = tester
+            .getSize(find.byKey(k('conversation-column')))
+            .width;
+        expect(
+          (column - pane * 0.84).abs(),
+          lessThanOrEqualTo(2),
+          reason:
+              'R2/GUI-C2: conversation column is 84% of the centre pane '
+              'at $width wide (column $column, pane $pane)',
+        );
+      }
+    });
+
+    testWidgets('TestNoFixedWidthCap: the column grows with the window', (
+      tester,
+    ) async {
+      final widths = <double, double>{};
+      for (final width in <double>[1440, 1280, 1024]) {
+        await pumpShell(tester, daemon, size: Size(width, 900));
+        widths[width] = tester
+            .getSize(find.byKey(k('conversation-column')))
+            .width;
+      }
+
+      expect(
+        widths.values.toSet().length,
+        3,
+        reason:
+            'R2: a fixed 760 cap would render one constant width — the '
+            'cap is removed, not raised ($widths)',
+      );
+      expect(
+        widths[1440]! > widths[1280]! && widths[1280]! > widths[1024]!,
+        isTrue,
+        reason: 'the column must scale monotonically with the pane ($widths)',
+      );
+    });
+
+    testWidgets('TestSendButtonSize: the send control measures 44x44', (
+      tester,
+    ) async {
+      await pumpShell(tester, daemon, size: const Size(1440, 900));
+
+      expect(
+        tester.getSize(find.byKey(k('composer-send'))),
+        const Size(44, 44),
+        reason: 'GUI-C2: send button is 44 x 44',
+      );
+    });
+
+    testWidgets('TestChatHeaderIsNotFilledAccent: the header band is a '
+        'surface role, not primary', (tester) async {
+      await pumpShell(tester, daemon, size: const Size(1440, 900));
+
+      final header = find.byKey(k('chat-header'));
+      expect(header, findsOneWidget);
+      final accent = AppPalette.forName('cyberpunk').primary;
+      expect(
+        filledWith(tester, header, accent),
+        isFalse,
+        reason:
+            'R3: no saturated accent band — the header is a surface '
+            'role (accent was $accent)',
+      );
+      expect(
+        filledWith(tester, header, CyberpunkColors.orangePrimary),
+        isFalse,
+        reason: 'R3: the legacy orange header fill must be gone',
+      );
+    });
+  });
+}
