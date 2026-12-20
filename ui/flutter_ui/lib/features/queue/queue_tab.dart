@@ -7,6 +7,7 @@ import '../../providers/providers.dart' show sdkClientProvider;
 import '../../services/sdk_client.dart';
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
+import '../../widgets/background_image.dart';
 import 'queue_detail.dart';
 import 'queue_list.dart';
 
@@ -240,22 +241,28 @@ class _QueueTabState extends ConsumerState<QueueTab> {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      color: CyberpunkColors.black,
-      child: Column(
-        children: [
-          const _QueueStatsHeader(),
-          Divider(height: 1, color: CyberpunkColors.midGray),
-          const Expanded(
-            child: Row(
-              children: [
-                SizedBox(width: 340, child: QueueList()),
-                VerticalDivider(width: 1),
-                Expanded(child: QueueDetail()),
-              ],
+    // Background image retained across every section (owner ask): queue
+    // paints the shared gui-bg.png with the palette matte like the other
+    // section bodies; the base container stays transparent so the image
+    // shows through.
+    return BackgroundImage(
+      child: Container(
+        color: Colors.transparent,
+        child: Column(
+          children: [
+            const _QueueStatsHeader(),
+            Divider(height: 1, color: CyberpunkColors.midGray),
+            const Expanded(
+              child: Row(
+                children: [
+                  SizedBox(width: 340, child: QueueList()),
+                  VerticalDivider(width: 1),
+                  Expanded(child: QueueDetail()),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

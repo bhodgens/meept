@@ -13,6 +13,7 @@ import '../plans/plans_tab.dart';
 import '../queue/queue_tab.dart' as queue;
 import '../sessions/sessions_overview_tab.dart';
 import '../tasks/tasks_tab.dart';
+import '../../widgets/background_image.dart';
 
 /// Section body router — the single place a [GuiSection] turns into a body.
 ///
@@ -98,48 +99,53 @@ class _NoSessionPlaceholderState extends ConsumerState<_NoSessionPlaceholder> {
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            'no session',
-            style: CyberpunkTypography.bodyMedium.copyWith(
-              color: CyberpunkColors.midGray,
+    // Background image retained on the landing state too (owner ask):
+    // the no-session placeholder sits on the same gui-bg.png + matte as
+    // every populated section body.
+    return BackgroundImage(
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'no session',
+              style: CyberpunkTypography.bodyMedium.copyWith(
+                color: CyberpunkColors.midGray,
+              ),
             ),
-          ),
-          const SizedBox(height: 8),
-          GestureDetector(
-            onTap: _creating ? null : _createSession,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (_creating)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: SizedBox(
-                      width: 12,
-                      height: 12,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        valueColor: AlwaysStoppedAnimation<Color>(
-                          CyberpunkColors.orangePrimary,
+            const SizedBox(height: 8),
+            GestureDetector(
+              onTap: _creating ? null : _createSession,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (_creating)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: SizedBox(
+                        width: 12,
+                        height: 12,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          valueColor: AlwaysStoppedAnimation<Color>(
+                            CyberpunkColors.orangePrimary,
+                          ),
                         ),
                       ),
                     ),
+                  Text(
+                    _creating ? 'creating...' : 'tap to create one',
+                    style: CyberpunkTypography.bodyMedium.copyWith(
+                      color: CyberpunkColors.orangePrimary,
+                      decoration: TextDecoration.underline,
+                      decorationColor: CyberpunkColors.orangePrimary,
+                    ),
                   ),
-                Text(
-                  _creating ? 'creating...' : 'tap to create one',
-                  style: CyberpunkTypography.bodyMedium.copyWith(
-                    color: CyberpunkColors.orangePrimary,
-                    decoration: TextDecoration.underline,
-                    decorationColor: CyberpunkColors.orangePrimary,
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
