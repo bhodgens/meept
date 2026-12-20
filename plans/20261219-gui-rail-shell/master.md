@@ -379,7 +379,7 @@ commit, fix the staged set; never `--no-verify` for `.dart` files.
 | 03-01 session column | PENDING | — | — |
 | 03-02 attention cards | PENDING | — | — |
 | 03-03 context drawer | PENDING | — | — |
-| 04-01 go default variant | IN_PROGRESS | — | dispatched 2026-12-19; Go-only, runs ahead of the Dart gate because it does not depend on it |
+| 04-01 go default variant | REVIEWED | ce94080f1 | 10 variants, 19 roles, meept default in code + config/client.json5; go build clean, theme + internal/tui green; 2 declared paths were wrong and are corrected; issues 279, 280 filed |
 | 04-02 dart default variant | REVIEWED | 80abb9cb6 | 19 roles, info #FFAA33, textMuted #8A93A3; test/theme 38/38; 1 scope extension accepted (settings_panel dropdown fallback); follow-up issue #278 |
 | 05-00T tui gate | PENDING | — | — |
 | 05-01 tui shell layout | PENDING | — | — |
@@ -580,13 +580,28 @@ Updated by the orchestrator between waves. Resume from this block, not from memo
   never commit; max 3 fix iterations; status resets to IN_PROGRESS on re-dispatch.
 - Gate state: 00T is TESTS_VALIDATED at `aca803e97`. All three branches may now
   run implementation leaves.
+- Theme branch landed (04-01 `ce94080f1`, 04-02 `80abb9cb6`). Two of this leaf's
+  Three declared paths were wrong and are corrected in the leaf: the theming doc
+  is `docs/configuration/theming.md`, and the shipped default lives in
+  `config/client.json5`, not `config/meept.json5`.
+- `make docs-check` is RED at this commit for FOUR hunks: three foreign
+  (Overwatch rows, Budget docs) and one ours (llms-readme embeds the theming doc).
+  Regeneration is deferred to the integration gate so foreign drift is not swept
+  into a leaf commit.
 - Review deltas recorded:
   - 04-02 extended scope to `settings_panel.dart:465` + `theme_dropdown_test.dart`
     (a fourth 'cyberpunk' fallback feeding the dropdown). Accepted: without it a
     cold start renders meept while the dropdown claims cyberpunk.
   - 04-02 depends on 04-01's `theme/tokens.json5` for the parity pin to be green.
     Both live in this branch; commit 04-01 as soon as its report lands.
-  - Issue #278 filed: `colors.dart:22` seeds `_active` from cyberpunk before
+  - Issues filed from the theme branch reviews:
+  - #278 extended by comment: `command_handler_theme.go:34` is a second literal
+    'cyberpunk' fallback (same class as `colors.dart:22`).
+  - #279: the TUI theme picker renders 9 rows, so a 10th variant is unreachable
+    from the picker while `/theme <name>` still works.
+  - #280: `App` methods panic on a zero-value App (`a.tabFlash` nil map,
+    `app.go:2291`); recovered by bubbletea, but unsafe.
+- Issue #278 filed: `colors.dart:22` seeds `_active` from cyberpunk before
     `initStoredTheme`.
 - Known-good baseline after the gate: `test/e2e` = 9 failing (the gate), rest green;
   `test/theme` = 4 failing (house variant), variants_gate / tokens_data_parity /
