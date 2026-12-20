@@ -853,15 +853,16 @@ func TestShellRailClickSwitchesView(t *testing.T) {
 		t.Errorf("rail click on row 3 opened view %v, want ViewTasks", got)
 	}
 
-	// Row 5 is overwatch: unbound until leaf 05-02, so the row is inert.
+	// Row 5 is overwatch (chat, sessions, plans, tasks, agents, overwatch,
+	// queue): leaf 05-02 wired the seventh section, so the click opens it.
 	app.Update(tea.MouseClickMsg{X: 1, Y: headerRows + 5, Button: tea.MouseLeft})
-	if got := app.ActiveView(); got != ViewTasks {
-		t.Errorf("rail click on the unbound overwatch row changed the view to %v", got)
+	if got := app.ActiveView(); got != ViewOverwatch {
+		t.Errorf("rail click on the overwatch row opened view %v, want ViewOverwatch", got)
 	}
 
 	// A click inside the main pane is not the rail's business.
 	app.Update(tea.MouseClickMsg{X: app.cols.Rail + 5, Y: headerRows + 1, Button: tea.MouseLeft})
-	if got := app.ActiveView(); got != ViewTasks {
+	if got := app.ActiveView(); got != ViewOverwatch {
 		t.Errorf("a main-pane click switched the view to %v", got)
 	}
 }

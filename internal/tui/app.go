@@ -52,6 +52,10 @@ const (
 	ViewPlans
 	ViewSearch
 	ViewAgents
+	// ViewOverwatch is the seventh rail section (gui-rail-shell TUI-C2):
+	// the project mission board. It sits after ViewAgents and before the
+	// palette-only views, matching the GUI's shared section order.
+	ViewOverwatch
 	ViewActivity
 	// ViewKanban is the kanban board surface (plans/kanban-board
 	// 05-surfaces/03-tui-board); palette-only entry (key "b"), no number
@@ -116,6 +120,13 @@ type App struct {
 	rpc         *RPCClient
 	eventRPC    *RPCClient // Separate connection for event polling
 	currentView ViewType
+
+	// Overwatch view state (TUI-C2, leaf 05-02): the last project.missions
+	// fetch. Kept on the app because the board has no sub-model — it is a
+	// pure render over these three fields.
+	overwatchMissions []overwatchMission
+	overwatchProject  string
+	overwatchErr      error
 
 	// viewPersistMu serializes client-config view-persist writes. setView
 	// starts one write per view switch; without serialization two
@@ -1156,6 +1167,13 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.activeModal = ModalCommandPalette
 			a.commandPalette.Show()
 			return a, nil
+		}
+
+		// Overwatch refresh (TUI-C2): `r` re-fetches the mission board. The
+		// board has no sub-model, so the key is answered here rather than
+		// delegated.
+		if a.currentView == ViewOverwatch && msg.String() == "r" {
+			return a, a.fetchOverwatchCmd()
 		}
 
 		// Check for Ctrl+T to toggle TTS
@@ -2867,6 +2885,16 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.currentProjectBranch = msg.Branch
 		return a, nil
 
+	case overwatchMissionsMsg:
+		// Overwatch board fetch (TUI-C2): stash the decoded rows for the
+		// pure renderer. An error replaces the board with the error pane
+		// (overwatchView checks it first) so an unreachable daemon can
+		// never read as "no missions".
+		a.overwatchProject = msg.Project
+		a.overwatchMissions = msg.Missions
+		a.overwatchErr = msg.Err
+		return a, nil
+
 	case ProjectListMsg:
 		// Update project picker with project list
 		if msg.Err == nil {
@@ -3082,6 +3110,16 @@ func (a *App) handleModalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		case keys.ViewAgents:
 			cmd := a.setView(ViewAgents)
 			return a, cmd
+		case keys.ViewOverwatch:
+			if keys.ViewOverwatch != "" {
+				cmd := a.setView(ViewOverwatch)
+				return a, cmd
+			}
+		case keys.ViewSearch:
+			if keys.ViewSearch != "" {
+				cmd := a.setView(ViewSearch)
+				return a, cmd
+			}
 		case keys.ViewActivity:
 			if keys.ViewActivity != "" {
 				cmd := a.setView(ViewActivity)
@@ -3445,6 +3483,10 @@ func (a *App) initCurrentView() tea.Cmd {
 		if a.kanban != nil {
 			return a.kanban.Init()
 		}
+	case ViewOverwatch:
+		// The board is a pure render over the last fetch; every entry to
+		// the section re-fetches so a switch never shows a stale count.
+		return a.fetchOverwatchCmd()
 	}
 	return nil
 }
@@ -3514,6 +3556,8 @@ func (a *App) View() tea.View {
 			} else {
 				mainView = "kanban unavailable"
 			}
+		case ViewOverwatch:
+			mainView = a.overwatchView(a.mainWidth(), a.sectionHeight())
 		}
 	}
 
@@ -4036,6 +4080,12 @@ func (a *App) getQuickActions() []string {
 			a.styles.HelpKey.Render(KeyEnter)+" "+a.styles.HelpValue.Render("details"),
 			a.styles.HelpKey.Render("r")+" "+a.styles.HelpValue.Render("refresh"),
 			a.styles.HelpKey.Render("1/2/3")+" "+a.styles.HelpValue.Render("list/approvals/audit"),
+		)
+
+	case ViewOverwatch:
+		actions = append(actions,
+			a.styles.HelpKey.Render("r")+" "+a.styles.HelpValue.Render("refresh board"),
+			a.styles.HelpKey.Render("ctrl+x")+" "+a.styles.HelpValue.Render("sections"),
 		)
 
 	case ViewActivity:

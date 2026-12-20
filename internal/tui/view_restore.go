@@ -24,16 +24,17 @@ import (
 // lowercase ViewType identifier set (contract C2); keep it in sync with the
 // ViewType constants in app.go.
 var viewNames = map[ViewType]string{
-	ViewChat:     "chat",
-	ViewSessions: "sessions",
-	ViewTasks:    "tasks",
-	ViewQueue:    "queue",
-	ViewMemory:   "memory",
-	ViewPlans:    "plans",
-	ViewSearch:   "search",
-	ViewAgents:   "agents",
-	ViewActivity: "activity",
-	ViewKanban:   "kanban",
+	ViewChat:      "chat",
+	ViewSessions:  "sessions",
+	ViewTasks:     "tasks",
+	ViewQueue:     "queue",
+	ViewMemory:    "memory",
+	ViewPlans:     "plans",
+	ViewSearch:    "search",
+	ViewAgents:    "agents",
+	ViewOverwatch: "overwatch",
+	ViewActivity:  "activity",
+	ViewKanban:    "kanban",
 }
 
 // ViewName returns the wire name for v ("chat", "agents", ...). Unknown

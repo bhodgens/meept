@@ -1,5 +1,3 @@
-//go:build tui_shell_pending
-
 package tui
 
 // TUI shell gate — plans/20261219-gui-rail-shell/05-tui/00T-tui-gate.md (2).

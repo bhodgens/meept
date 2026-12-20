@@ -156,7 +156,7 @@ func TestEvolverDocRenderPlansTab(t *testing.T) {
 	hp.send(SessionLoadedMsg{Session: &types.Session{ID: "sess-evolver-tab", Name: "evolver", ConversationID: "conv-evolver-tab"}})
 	hp.settle(100, 30)
 
-	switchView(t, hp, "p")
+	switchView(t, hp, "l")
 	settleAsync()
 	app := hp.finish(100, 30)
 	view := app.plans.View()
@@ -188,7 +188,7 @@ func TestEvolverDocRenderPlansDetail(t *testing.T) {
 	hp.send(SessionLoadedMsg{Session: &types.Session{ID: "sess-evolver-detail", Name: "evolver", ConversationID: "conv-evolver-detail"}})
 	hp.settle(100, 30)
 
-	switchView(t, hp, "p")
+	switchView(t, hp, "l")
 	settleAsync()
 	// Open the detail modal on the first row (Enter).
 	hp.send(tea.KeyPressMsg{Code: tea.KeyEnter})

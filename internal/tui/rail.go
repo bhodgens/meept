@@ -44,11 +44,7 @@ func railSections(cfg *ClientConfig) []railSection {
 		{Action: "view_plans", Key: cp.ViewPlans, Label: "plans", Glyph: "◇", View: ViewPlans},
 		{Action: "view_tasks", Key: cp.ViewTasks, Label: "tasks", Glyph: "✓", View: ViewTasks},
 		{Action: "view_agents", Key: cp.ViewAgents, Label: "agents", Glyph: "✦", View: ViewAgents},
-		// Overwatch is the seventh section in the shared order. Its binding
-		// and its view land in leaf 05-02 (key parity + mission rows), so
-		// the row renders inert until then rather than advertising a key
-		// that does nothing.
-		{Action: "view_overwatch", Key: cp.ViewOverwatch, Label: "overwatch", Glyph: "◈", View: viewNone},
+		{Action: "view_overwatch", Key: cp.ViewOverwatch, Label: "overwatch", Glyph: "◈", View: ViewOverwatch},
 		{Action: "view_queue", Key: cp.ViewQueue, Label: "queue", Glyph: "≡", View: ViewQueue},
 	}
 }

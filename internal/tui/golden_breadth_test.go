@@ -29,7 +29,8 @@ func TestGoldenMemoryView(t *testing.T) {
 
 func TestGoldenPlansView(t *testing.T) {
 	hp := newHeadlessAppPlans(t, goldenWidth, goldenHeight)
-	switchView(t, hp, "p")
+	// TUI-C2: plans moved from p to l (projects took p).
+	switchView(t, hp, "l")
 	settleAsync()
 	app := hp.finish(goldenWidth, goldenHeight)
 	assertGolden(t, "plans_view", captureView(t, app))
