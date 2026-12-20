@@ -142,9 +142,12 @@ is removed rather than raised.
 The TUI half has three contracts of its own, stated in full in
 `05-tui/orchestrator.md` so they sit beside the leaves that implement them:
 
-- TUI-C1 geometry in cells: rail 4, session column 25 (or min(30%,35) floor 25),
-  context panel 34, status 1 line. Panel hidden under 120 cols; rail and column
-  hidden under 90. The session column moves from the RIGHT edge to the LEFT.
+- TUI-C1 geometry in cells: rail 4, context panel 34, status 1 line. Panel hidden
+  under 120 cols; rail and column hidden under 90. Session column is 25 for widths
+  in `[90, 120)` and `max(min(width*30/100, 35), 25)` above that — corrected
+  2026-12-19 after leaf 05-01 measured that the proportional rule everywhere would
+  yield 28 at width 96 while the gate asserts 25. The session column moves from the
+  RIGHT edge to the LEFT.
 - TUI-C2 view parity: the rail shows the keys the TUI actually binds, read from
   `clientConfig.Keybindings.CommandPalette` (`internal/tui/config.go:194-210`).
   Owner remap 2026-12-19:
@@ -377,13 +380,13 @@ commit, fix the staged set; never `--no-verify` for `.dart` files.
 | 02-02 composer | REVIEWED | e739946d6 | pane-wide, live chips, 44x44 send; orchestrator fixed 8 Icons.send refs; hints filed as 282 |
 | 02-03 reading measure | REVIEWED | 66a4416be | 0.84 at all widths, cap removed; orchestrator repointed blueInfo to secondary |
 | 03-01 session column | REVIEWED | 0ef13a1e9 | 774 lines, project grouping, filters; 1/4 gate pending mount; per-row GET filed as 283 |
-| 03-02 attention cards | PENDING | — | — |
-| 03-03 context drawer | IN_PROGRESS | — | dispatched; mounts into the existing GuiShell drawer slot |
+| 03-02 attention cards | IN_PROGRESS | — | dispatched; gate test read first so symbols match exactly |
+| 03-03 context drawer | REVIEWED | 449e07077 | 340 open / 0.0 measured closed (unmounted), 3 tabs in order, plan tab reuses PlansTab providers, cmd+backslash wired, esc scoped |
 | 04-01 go default variant | REVIEWED | ce94080f1 | 10 variants, 19 roles, meept default in code + config/client.json5; go build clean, theme + internal/tui green; 2 declared paths were wrong and are corrected; issues 279, 280 filed |
 | 04-02 dart default variant | REVIEWED | 80abb9cb6 | 19 roles, info #FFAA33, textMuted #8A93A3; test/theme 38/38; 1 scope extension accepted (settings_panel dropdown fallback); follow-up issue #278 |
 | 05-00T tui gate | REVIEWED | — | 4 tagged Go files; 22 RED symbols verified with -gcflags=-e; untagged suite stays green |
-| 05-01 tui shell layout | IN_PROGRESS | — | dispatched; also lifts the tags it makes pass |
-| 05-02 tui overwatch view | PENDING | — | — |
+| 05-01 tui shell layout | REVIEWED | see git log | widths 4/35/34/59 at 132, 4/25/0/67 at 96, 0/0/0/80 at 80; column moved left; 10 goldens reviewed; U1000 helper deleted |
+| 05-02 tui overwatch view | IN_PROGRESS | — | dispatched with the owner key remap (projects p, plans l, overwatch o) |
 | 05-03 tui change cards | PENDING | — | — |
 
 ## Execution Budgets
@@ -594,7 +597,15 @@ Updated by the orchestrator between waves. Resume from this block, not from memo
     cold start renders meept while the dropdown claims cyberpunk.
   - 04-02 depends on 04-01's `theme/tokens.json5` for the parity pin to be green.
     Both live in this branch; commit 04-01 as soon as its report lands.
-  - Gate defects found by implementation leaves (all verified by running them, all
+  - Gate repairs landed: gui_conversation 5/5 and gui_session_column 4/4 after seeding
+  a real session id and wrapping stub HTTP in `tester.runAsync`. No assertion text
+  was weakened. Note both the repair child and the 03-03 drawer child edited those
+  two files concurrently; the merged state was verified by running the whole e2e
+  tier, where only the unbuilt change-card and legacy-removal suites fail.
+- Whole-tier state at 13 leaves landed: `flutter test test/e2e` fails only
+  gui_change_card (loads: symbols absent) and the three gui_legacy_removal pins
+  (files still present). Everything else is green.
+- Gate defects found by implementation leaves (all verified by running them, all
   repaired by the orchestrator, none were implementation bugs):
   - gui_rail_test TestRailToolsThenSettings required SettingsPanel in the tree,
     forcing the settings page's real config fetches into a rail test (30s dio
