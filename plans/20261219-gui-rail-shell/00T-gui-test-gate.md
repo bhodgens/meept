@@ -134,6 +134,38 @@ File: `ui/flutter_ui/test/e2e/gui_legacy_removal_test.dart`
 
 Expected failure: all three currently fail.
 
+### 9. Rail density pins (R10)
+
+File: `ui/flutter_ui/test/e2e/gui_rail_test.dart` (same file as section 2)
+
+- `TestRailCompactUnderShortWindow`: at a 1440x640 surface the rail is 44 wide
+  and every entry is 44x44.
+- `TestRailExpandedAtNormalHeight`: at 1440x900 the rail is 68 wide and items are
+  60x52.
+- `TestCompactRailKeepsAccessibleNames`: in compact mode every entry still
+  exposes a `Semantics` label equal to its section name (a tooltip alone is not
+  enough for a screen reader).
+
+### 10. House variant pins (R9)
+
+File: `ui/flutter_ui/test/theme/house_variant_test.dart`
+
+- `TestHouseVariantRegistered`: `kTokensData` contains a `meept` variant with
+  exactly 18 roles.
+- `TestHouseVariantHasNoBlue`: parsing the `meept` roles yields no hex whose blue
+  channel exceeds its red and green channels by more than 16, which excludes
+  `#3399FF` and any near-blue.
+- `TestHouseVariantMatchesCyberpunkExceptTwo`: every role equals `cyberpunk`'s
+  value except `info` and `textMuted`.
+- `TestDefaultVariantIsMeept`: with no stored theme, startup resolves
+  `initialThemeName` to `meept`.
+
+Go side is pinned by the existing suite and needs no new file:
+`theme.TestVariantSet` must report 10 variants, and
+`theme.TestNoHardcodedVariantLists` must stay green.
+
+Expected failure: `meept` is absent from `kTokensData`, so all four fail.
+
 ## Interface Contract
 
 This gate exposes nothing. It pins the contract for the implementation leaves and

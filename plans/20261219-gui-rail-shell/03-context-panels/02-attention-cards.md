@@ -98,4 +98,21 @@ Shaped so a future Go `changes` source in `attention.list` can feed it unchanged
 - [ ] Option B genuinely opens the review surface, not an alert.
 - [ ] No fabricated counts or rationales.
 
+## Q2 upgrade path (owner asked which option is architecturally superior)
+
+The owner asked whether a real backend source is better. It is, and this leaf's
+model is shaped so that change lands here without touching the widget:
+
+- Today: `changeCardsProvider` derives cards from
+  `changes.list {session_id}` via the existing client call.
+- Later tree: add a `changes` kind to `attention.list`. It needs (a) a
+  session->project join, because `attention.list` is goal/project scoped while
+  changes are session scoped, (b) an aggregate read instead of one session at a
+  time, and (c) `changes.accept` added to the OW-C2 resolve verb set.
+- Migration cost inside this file becomes: point `changeCardsProvider` at the
+  attention feed and delete the derivation. `ChangeCard` and `ChangeCardModel`
+  do not change, which is the whole reason GUI-C4 freezes the field names.
+
+Do not implement any of that here. Do not call `attention.list` from this leaf.
+
 ## Do NOT commit
