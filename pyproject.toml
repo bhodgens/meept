@@ -7,7 +7,7 @@ name = "meept"
 version = "0.1.0"
 description = "Self-executing autonomous bot with hybrid memory and multi-frontend support"
 requires-python = ">=3.12"
-license = "MIT"
+license = "LicenseRef-MITNC-1.0"
 readme = "README.md"
 
 dependencies = [
