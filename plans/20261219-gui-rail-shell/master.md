@@ -395,7 +395,7 @@ commit, fix the staged set; never `--no-verify` for `.dart` files.
 | 05-00T tui gate | REVIEWED | — | 4 tagged Go files; 22 RED symbols verified with -gcflags=-e; untagged suite stays green |
 | 05-01 tui shell layout | REVIEWED | see git log | widths 4/35/34/59 at 132, 4/25/0/67 at 96, 0/0/0/80 at 80; column moved left; 10 goldens reviewed; U1000 helper deleted |
 | 05-02 tui overwatch view | REVIEWED | cc9b81f20 | remap landed TUI-side; overwatch view + palette search/overwatch; exposed the GUI key mismatch now owned by 01-04 |
-| 05-03 tui change cards | IN_PROGRESS | — | dispatched; also deletes the pending-changes modal (owner Q7) and lifts the last tag |
+| 05-03 tui change cards | REVIEWED | — | cards + ctrl+d; pending-changes modal DELETED with per-test disposition; last gate tag lifted (remaining count 0) |
 
 ## Execution Budgets
 
@@ -637,6 +637,15 @@ Updated by the orchestrator between waves. Resume from this block, not from memo
   - #285 pending-change/claim providers leak dio timers on dispose
   - #286 how to review the deleted layouts (filed to satisfy 01-04 step 6)
   - #287 a changes source in attention.list (filed to satisfy 01-04 step 7)
+- Delegation constraint recorded: `git rm` is auto-denied inside subagents (the
+  approval prompt has no user in that context). Leaf 01-04 completed every other
+  task and stopped cleanly rather than routing around the denial, which was
+  correct. The orchestrator performed all 13 deletions in the parent.
+- 01-04 also replaced the hand-written palette rows with rows DERIVED from
+  GuiSection + kSectionKeys/kSectionLabels, so the rail and the palette cannot
+  drift again. It verified the dispatch path end to end (LeaderKeyController
+  onSingleKey -> GuiShell._dispatchSingleKey -> applyPaletteItem) and proved that
+  typing in the composer or palette does not navigate.
 - GUI key parity defect found by 05-02 and assigned to 01-04: the rail renders
   kSectionKeys (c s l t e o q) while command_palette.dart still binds plans 'p',
   projects 'o', and binds 'p' twice (plans + voice). 01-04 fixes it and flips
