@@ -24,7 +24,7 @@ import (
 	"github.com/caimlas/meept/internal/runtime"
 	"github.com/caimlas/meept/internal/secrets"
 	"github.com/caimlas/meept/internal/tools/builtin"
-	"github.com/caimlas/meept/internal/tui/modals"
+	"github.com/caimlas/meept/internal/tui"
 )
 
 // discardLogger keeps test output free of daemon log noise.
@@ -472,20 +472,22 @@ func TestStageAcceptJournalRevertChain(t *testing.T) {
 	}
 }
 
-// registryBackedChangesAPI implements modals.PendingChangeAPI over the same
+// registryBackedChangesAPI implements tui.PendingChangeAPI over the same
 // registry/resolve tool the agent and HTTP surfaces use, standing in for the
 // RPC-backed implementation in internal/tui. It proves the TUI-facing
 // interface sees identical state without depending on transport internals.
+// (Leaf 05-03 moved the interface out of internal/tui/modals when the
+// pending-changes modal was replaced by the context panel's change cards.)
 type registryBackedChangesAPI struct {
 	registry *builtin.PendingChangesRegistry
 	resolve  *builtin.ResolveTool
 }
 
-func (a *registryBackedChangesAPI) ListPendingChanges(sessionID string) ([]modals.PendingChange, error) {
+func (a *registryBackedChangesAPI) ListPendingChanges(sessionID string) ([]tui.PendingChange, error) {
 	changes := a.registry.GetBySession(sessionID)
-	out := make([]modals.PendingChange, 0, len(changes))
+	out := make([]tui.PendingChange, 0, len(changes))
 	for _, c := range changes {
-		item := modals.PendingChange{
+		item := tui.PendingChange{
 			ID:        c.ID,
 			FilePath:  c.FilePath,
 			Diff:      c.Diff,
@@ -655,16 +657,18 @@ ready:
 		t.Fatalf("GET pending-changes = %+v, want one item with ID %s path %s", items, change.ID, path)
 	}
 
-	// TUI-facing surface sees the same count via the modal's own command.
+	// TUI-facing surface sees the same state through the panel's API: the
+	// list the changes tab renders as cards is the same list HTTP returns.
 	tuiAPI := &registryBackedChangesAPI{registry: registry, resolve: resolve}
-	modal := modals.NewPendingChangesModal(tuiAPI)
-	msg := modal.FetchCount(sessionID)()
-	countMsg, ok := msg.(modals.PendingChangesCountMsg)
-	if !ok {
-		t.Fatalf("FetchCount returned %T, want modals.PendingChangesCountMsg", msg)
+	tuiChanges, err := tuiAPI.ListPendingChanges(sessionID)
+	if err != nil {
+		t.Fatalf("ListPendingChanges: %v", err)
 	}
-	if countMsg.Count != 1 {
-		t.Errorf("TUI-facing count = %d, want 1 (same as HTTP surface)", countMsg.Count)
+	if len(tuiChanges) != 1 {
+		t.Fatalf("TUI-facing count = %d, want 1 (same as HTTP surface)", len(tuiChanges))
+	}
+	if tuiChanges[0].ID != change.ID || tuiChanges[0].FilePath != path {
+		t.Errorf("TUI-facing change = %+v, want ID %s path %s", tuiChanges[0], change.ID, path)
 	}
 
 	// --- accept via the shared accept path; all surfaces converge ---

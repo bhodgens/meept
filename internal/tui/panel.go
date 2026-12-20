@@ -41,6 +41,15 @@ type PanelState struct {
 	// Focused routes j/k to the panel body instead of the main view; a
 	// click inside the column takes focus and esc releases it.
 	Focused bool
+
+	// Changes-tab interaction (leaf 05-03). Card is the selected card,
+	// Armed the option key the operator picked but has not activated yet
+	// (activation is the second, deliberate keystroke), PerFile the
+	// per-file list option B opens, and File the row selected there.
+	Card    int
+	Armed   string
+	PerFile bool
+	File    int
 }
 
 // panelWidth is the panel's rendered width: zero when the user hid it or the
@@ -63,7 +72,7 @@ func (a *App) panelView(width, height int) string {
 	if width <= 0 || height <= 0 {
 		return ""
 	}
-	body := a.panelBodyLines()
+	body := a.panelBodyLines(width)
 	bodyH := height - 1
 
 	lines := make([]string, 0, height)
@@ -92,15 +101,15 @@ func (a *App) panelHeader() string {
 	return strings.Join(parts, "  ")
 }
 
-// panelBodyLines returns the active tab's body lines. Bodies stay short and
-// factual: every line is read from state the app already holds, never from a
-// render-time RPC.
-func (a *App) panelBodyLines() []string {
+// panelBodyLines returns the active tab's body lines for a panel of width
+// cells. Bodies stay factual: every line is read from state the app already
+// holds, never from a render-time RPC.
+func (a *App) panelBodyLines(width int) []string {
 	switch a.panel.Tab {
 	case panelTabTools:
 		return a.panelToolsLines()
 	case panelTabChanges:
-		return a.panelChangesLines()
+		return a.panelChangesLines(width)
 	default:
 		return a.panelPlanLines()
 	}
@@ -150,16 +159,75 @@ func (a *App) panelToolsLines() []string {
 	return append(lines, "voice: off")
 }
 
-// panelChangesLines summarises pending review work. The zero case is the
-// panel's real empty state, not a blank body.
-func (a *App) panelChangesLines() []string {
-	if a.pendingChangesCount == 0 {
-		return []string{"nothing pending."}
+// panelChangesLines renders the changes tab: the GUI-C4 change cards (or the
+// per-file list when option B opened it), with the zero case owned by
+// renderChangeCards' literal empty state.
+func (a *App) panelChangesLines(width int) []string {
+	if a.panel.PerFile {
+		return a.panelChangeFileLines(width)
 	}
-	return []string{
-		fmt.Sprintf("%d changes awaiting review", a.pendingChangesCount),
-		"review: ctrl+d",
+	return strings.Split(renderChangeCards(a.changeCards(), width), "\n")
+}
+
+// openChangesPanel is the ctrl+d entry point (leaf 05-03): it unhides the
+// panel, selects the changes tab and takes body focus in one action. The
+// fetch runs immediately so the cards appear without waiting for the poll
+// tick, and a session-less app says why instead of showing a stale body.
+func (a *App) openChangesPanel() tea.Cmd {
+	if a.cols.Panel == 0 {
+		a.statusMessage = "context panel needs 120 columns"
+		a.statusMessageTime = time.Now()
+		return tea.Tick(2*time.Second, func(_ time.Time) tea.Msg {
+			return StatusMessageClearMsg{}
+		})
 	}
+	if a.currentSession == nil {
+		a.statusMessage = "no active session"
+		a.statusMessageTime = time.Now()
+		return tea.Tick(2*time.Second, func(_ time.Time) tea.Msg {
+			return StatusMessageClearMsg{}
+		})
+	}
+	wasHidden := a.panel.Hidden
+	a.panel.Hidden = false
+	a.panel.Tab = panelTabChanges
+	a.panel.Scroll = 0
+	a.panel.Focused = true
+	a.resetChangesInteraction()
+
+	fetch := a.refreshPendingChanges()
+	if !wasHidden {
+		return fetch
+	}
+	// The main pane gains the column, so re-run the size pass the same way
+	// the panel toggle does.
+	resize := func() tea.Msg {
+		return tea.WindowSizeMsg{Width: a.width, Height: a.height}
+	}
+	return tea.Batch(fetch, resize)
+}
+
+// handlePanelKey answers a key while the panel holds focus. The changes tab
+// owns its own card vocabulary; every other tab keeps the plain body
+// scroller (j/k move, esc releases focus).
+func (a *App) handlePanelKey(key string) (tea.Cmd, bool) {
+	if a.panel.Tab == panelTabChanges {
+		if cmd, handled := a.handleChangesPanelKey(key); handled {
+			return cmd, true
+		}
+	}
+	switch key {
+	case "j", KeyDown:
+		a.panelScrollBy(1)
+		return nil, true
+	case "k", KeyUp:
+		a.panelScrollBy(-1)
+		return nil, true
+	case KeyEsc:
+		a.panel.Focused = false
+		return nil, true
+	}
+	return nil, false
 }
 
 // togglePanel flips the context panel. Under 120 columns the column has no
@@ -184,7 +252,8 @@ func (a *App) togglePanel() tea.Cmd {
 // panelScrollBy moves the body scroll offset, clamped to the content.
 func (a *App) panelScrollBy(delta int) {
 	bodyH := a.sectionHeight() - 1
-	a.panel.Scroll = min(max(a.panel.Scroll+delta, 0), max(len(a.panelBodyLines())-bodyH, 0))
+	body := a.panelBodyLines(a.panelViewWidth())
+	a.panel.Scroll = min(max(a.panel.Scroll+delta, 0), max(len(body)-bodyH, 0))
 }
 
 // panelTabAt maps an x offset inside the header row to a tab.

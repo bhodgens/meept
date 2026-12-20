@@ -188,8 +188,13 @@ type App struct {
 	usersModal          *UsersModal
 	memoryReview        *models.MemoryReviewModal
 	memoryReviewPending int // status-bar pending-claims count (0 hides it)
-	pendingChangesModal *modals.PendingChangesModal
-	projectPrompt       *modals.ProjectPromptModal
+	// changesAPI feeds the context panel's changes tab and the status chip
+	// (leaf 05-03); the pending-changes modal it used to back is gone.
+	changesAPI PendingChangeAPI
+	// pendingChanges is the fetched list behind both the chip count and the
+	// cards, so the two can never disagree.
+	pendingChanges []PendingChange
+	projectPrompt  *modals.ProjectPromptModal
 	// themePicker is the /theme variant picker (leaf 03, C3).
 	themePicker         *modals.ThemePickerModal
 	pendingChangesCount int // status bar indicator (0 hides it)
@@ -450,7 +455,7 @@ func NewApp(socketPath string, cwd string) *App {
 	app.projectPicker = NewProjectPickerModal(styles, rpc)
 	app.usersModal = NewUsersModal(styles)
 	app.memoryReview = models.NewMemoryReviewModal(rpc)
-	app.pendingChangesModal = modals.NewPendingChangesModal(&changesRPCAPI{rpc: rpc})
+	app.changesAPI = &changesRPCAPI{rpc: rpc}
 	app.projectPrompt = modals.NewProjectPromptModal("", "")
 	// /theme picker (leaf 03): list is re-snapshotted from the registry on
 	// every Show, so a later leaf-07 user file needs no re-init here.
@@ -1095,24 +1100,14 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			})
 		}
 
-		// Handle Ctrl+D - open the pending changes review modal
-		// (containment leaf 07). The former double-press-to-exit binding
-		// moves entirely to ctrl+c so this key can serve the review
-		// surface; both actions remain reachable.
+		// ctrl+d opens the context panel on its changes tab (leaf 05-03).
+		// The pending-changes modal is gone: the panel's change cards are
+		// the one review surface, and a destructive accept costs a second
+		// keystroke there (arm the option, then enter). The former
+		// double-press-to-exit binding lives entirely on ctrl+c, so this
+		// key is free for the review surface.
 		if msg.String() == "ctrl+d" {
-			// Already open: ignore instead of resetting selection.
-			if a.activeModal == ModalPendingChanges {
-				return a, nil
-			}
-			if a.currentSession == nil {
-				a.statusMessage = "no active session"
-				a.statusMessageTime = time.Now()
-				return a, tea.Tick(2*time.Second, func(_ time.Time) tea.Msg {
-					return StatusMessageClearMsg{}
-				})
-			}
-			a.activeModal = ModalPendingChanges
-			return a, a.pendingChangesModal.Show(a.currentSession.ID)
+			return a, a.openChangesPanel()
 		}
 
 		// Handle Ctrl+G - open the project-binding prompt for the current
@@ -1149,16 +1144,8 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return a, a.togglePanel()
 		}
 		if a.panel.Focused && a.panelViewWidth() > 0 {
-			switch msg.String() {
-			case "j":
-				a.panelScrollBy(1)
-				return a, nil
-			case "k":
-				a.panelScrollBy(-1)
-				return a, nil
-			case KeyEsc:
-				a.panel.Focused = false
-				return a, nil
+			if cmd, handled := a.handlePanelKey(msg.String()); handled {
+				return a, cmd
 			}
 		}
 
@@ -1446,7 +1433,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			clearCmd := tea.Tick(2*time.Second, func(_ time.Time) tea.Msg {
 				return StatusMessageClearMsg{}
 			})
-			refreshCmd := a.refreshPendingChangesCount()
+			refreshCmd := a.refreshPendingChanges()
 			// Restored (not freshly created) session: rebuild pending-turn
 			// awareness from non-terminal task state (T1). The one-shot
 			// sink wired by armRestoreAwareness marks interrupted work.
@@ -2757,38 +2744,30 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return StatusMessageClearMsg{}
 		})
 
-	case modals.PendingChangesListMsg:
-		if a.pendingChangesModal != nil {
-			a.pendingChangesModal.SetChanges(msg.Changes)
-		}
+	case PendingChangesListMsg:
+		// One fetch feeds both the chip count and the panel cards, so the
+		// chip can never disagree with what the changes tab shows.
 		if msg.Err != nil {
 			a.statusMessage = fmt.Sprintf("pending changes: %v", msg.Err)
 			a.statusMessageTime = time.Now()
+			return a, nil
 		}
-		a.pendingChangesCount = len(msg.Changes)
+		a.applyPendingChanges(msg.Changes)
 		return a, nil
 
-	case modals.PendingChangeActionResultMsg:
-		// Refresh the list after accept/reject and surface the outcome in
-		// the status bar. Count refresh happens via the list refresh.
+	case PendingChangeActionResultMsg:
+		// Refresh after accept/reject: the resolved card disappears and the
+		// status chip count drops with the new list.
 		if msg.Err != nil {
 			a.statusMessage = fmt.Sprintf("%s failed: %v", msg.Action, msg.Err)
 		} else {
 			a.statusMessage = fmt.Sprintf("change %s", pastTenseChangeAction(msg.Action))
 		}
 		a.statusMessageTime = time.Now()
-		var refreshCmd tea.Cmd
-		if a.pendingChangesModal != nil && a.currentSession != nil {
-			refreshCmd = a.pendingChangesModal.Refresh()
-		}
 		clearCmd := tea.Tick(3*time.Second, func(_ time.Time) tea.Msg {
 			return StatusMessageClearMsg{}
 		})
-		return a, tea.Batch(refreshCmd, clearCmd)
-
-	case modals.PendingChangesCountMsg:
-		a.pendingChangesCount = msg.Count
-		return a, nil
+		return a, tea.Batch(a.refreshPendingChanges(), clearCmd)
 
 	case models.ReviewVerdictMsg:
 		// Surface the verdict outcome; the modal itself refreshes its table
@@ -2829,7 +2808,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, nil
 
 	case pendingChangesTickMsg:
-		return a, tea.Batch(a.refreshPendingChangesCount(), a.pendingChangesTick())
+		return a, tea.Batch(a.refreshPendingChanges(), a.pendingChangesTick())
 
 	case components.NotificationExpiredMsg:
 		if a.notifications != nil {
@@ -3290,17 +3269,6 @@ func (a *App) handleModalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return a, cmd
 
-	case ModalPendingChanges:
-		if a.pendingChangesModal != nil {
-			cmd := a.pendingChangesModal.HandleKey(keyStr)
-			if !a.pendingChangesModal.IsVisible() {
-				a.activeModal = ModalNone
-			}
-			return a, cmd
-		}
-		a.activeModal = ModalNone
-		return a, nil
-
 	case ModalACPPermission:
 		if a.acpPermissionModal == nil {
 			a.activeModal = ModalNone
@@ -3637,11 +3605,6 @@ func (a *App) renderModalOverlay() string {
 		return a.branchPicker.View(a.width, a.height)
 	case ModalProjectPicker:
 		return a.projectPicker.View(a.width, a.height)
-	case ModalPendingChanges:
-		if a.pendingChangesModal == nil {
-			return ""
-		}
-		return a.pendingChangesModal.View(a.width, a.height)
 	case ModalUsers:
 		if a.usersModal == nil {
 			return ""

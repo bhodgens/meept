@@ -26,7 +26,8 @@ const (
 	ModalFuzzyFinder
 	ModalBranchPicker
 	ModalProjectPicker
-	ModalPendingChanges
+	// ModalPendingChanges was removed by leaf 05-03: pending changes are
+	// reviewed in the context panel's changes tab (ctrl+d), not a modal.
 	ModalUsers
 	ModalMemoryReview
 	// ModalACPPermission is the human-permission relay modal

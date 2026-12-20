@@ -10,7 +10,6 @@ import (
 
 	"github.com/caimlas/meept/internal/bus"
 	"github.com/caimlas/meept/internal/tui/modals"
-	"github.com/caimlas/meept/internal/tui/types"
 )
 
 // Phase 3 modal key-flow tests (leaf 03): open → interact → confirm/cancel
@@ -74,60 +73,12 @@ func openRenameForFlow(t *testing.T) *App {
 	return app
 }
 
-func TestModalKeyFlowPendingChanges(t *testing.T) {
-	hp := newHeadlessApp(t, goldenWidth, goldenHeight)
-	settleAsync()
-
-	// Seed a session then open the modal the way ctrl+d does.
-	app := hp.finish(goldenWidth, goldenHeight)
-	app.currentSession = &types.Session{ID: "sess-pc", Name: "pc"}
-
-	// Direct modal key flow with a seeded change list (the API-backed
-	// fetch path is covered by pending_changes_test.go; here the FOCUS
-	// and key flow matter).
-	pcm := modals.NewPendingChangesModal(nil)
-	pcm.Show("sess-pc")
-	pcm.SetChanges([]modals.PendingChange{
-		{ID: "chg-1", FilePath: "hello.txt"},
-		{ID: "chg-2", FilePath: "other.txt"},
-	})
-
-	// Focus: first row selected.
-	if got := pcm.SelectedIndex(); got != 0 {
-		t.Fatalf("pending changes initial selection = %d, want 0", got)
-	}
-	// Navigation.
-	pcm.HandleKey("j")
-	if got := pcm.SelectedIndex(); got != 1 {
-		t.Fatalf("j moved selection to %d, want 1", got)
-	}
-	pcm.HandleKey("k")
-	if got := pcm.SelectedIndex(); got != 0 {
-		t.Fatalf("k moved selection to %d, want 0", got)
-	}
-	// Diff toggle.
-	pcm.HandleKey("v")
-	if !pcm.InDiffMode() {
-		t.Fatal("v did not enter diff mode")
-	}
-	pcm.HandleKey("esc")
-	if pcm.InDiffMode() {
-		t.Fatal("esc in diff mode returned to list, still in diff")
-	}
-	// Close.
-	pcm.HandleKey("esc")
-	if pcm.IsVisible() {
-		t.Fatal("second esc did not close the modal")
-	}
-	// Accept action with a nil api surfaces the error result (never a
-	// silent no-op).
-	pcm.Show("sess-pc")
-	pcm.SetChanges([]modals.PendingChange{{ID: "chg-1", FilePath: "hello.txt"}})
-	cmd := pcm.HandleKey("a")
-	if cmd == nil {
-		t.Fatal("accept produced no command")
-	}
-}
+// TestModalKeyFlowPendingChanges — MOVED by leaf 05-03. The pending-changes
+// modal is gone; the same focus-order contract now lives on the changes
+// panel, driven through ctrl+d in TestChangeCardPanelShortcut /
+// TestChangeCardPanelResolve / TestChangeCardPanelPerFile
+// (change_card_test.go). The diff-mode and list-navigation assertions died
+// with the modal: the panel shows cards, not a diff viewer.
 
 func TestModalKeyFlowProjectPrompt(t *testing.T) {
 	// The project prompt is a standalone bubbletea model; drive it
