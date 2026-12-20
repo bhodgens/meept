@@ -83,7 +83,7 @@ func TestPlansViewRendersCreatedPlan(t *testing.T) {
 
 	hp.sendKey("ctrl+x")
 	hp.settle()
-	hp.sendKey("p") // palette action: plans view
+	hp.sendKey("l") // palette action: plans view (ViewPlans default "l"; "p" vacated for projects, TUI-C2)
 	settleAsync()   // plans.Init -> fetchPlans RPC round-trip
 
 	app := hp.finish()
