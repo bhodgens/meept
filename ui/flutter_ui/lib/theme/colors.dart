@@ -1,13 +1,16 @@
 import 'package:flutter/material.dart';
 
 import 'app_palette.dart';
+import 'theme_default.dart';
 
 /// ORANGE VOID color palette — forwarding shim over the active [AppPalette].
 ///
 /// Member names are frozen: ~1,076 call-sites across lib/ reference these
 /// getters directly and must keep compiling without edits. Values follow the
-/// runtime palette set via [setActive]; the default is cyberpunk so a cold
-/// start without initialization renders identically to the pre-palette code.
+/// runtime palette set via [setActive]; a cold start without initialization
+/// resolves [kDefaultPaletteName] — the SAME variant the post-init default
+/// (initialThemeName, AppPalette.forName) resolves to — so an uninitialized
+/// read and a stored-nothing start can never disagree (issue #278).
 ///
 /// Legacy member → role mapping:
 ///   black→background, darkGray→surface, midGray→surfaceAlt,
@@ -18,8 +21,9 @@ import 'app_palette.dart';
 ///   yellowWarning→warning, terminalGreen→terminalGreen,
 ///   terminalAmber→terminalAmber.
 abstract class CyberpunkColors {
-  /// The palette every getter forwards to. Never null; defaults to cyberpunk.
-  static AppPalette _active = AppPalette.forName('cyberpunk');
+  /// The palette every getter forwards to. Never null; defaults to the shared
+  /// house variant [kDefaultPaletteName] (issue #278).
+  static AppPalette _active = AppPalette.forName(kDefaultPaletteName);
 
   /// Swap the palette all [CyberpunkColors] getters read from.
   ///

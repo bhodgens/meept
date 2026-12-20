@@ -79,11 +79,9 @@ void main() {
   /// The session list arrives over HTTP from the StubDaemon, triggered by
   /// the sessions view's post-frame load. Only `runAsync` gives dio a real
   /// event loop, so the pump and the wait happen inside it (the discipline
-  /// gui_flows_test.dart uses). The per-row `N msgs` counts are seeded the
-  /// same way — created and awaited here, with a listener holding each
-  /// autoDispose entry alive — so the frame that mounts the rows reads
-  /// already-resolved providers instead of queueing a dio request on the
-  /// fake clock, whose timeout Timer would fail teardown.
+  /// gui_flows_test.dart uses). Each row's `N msgs` count rides the SAME list
+  /// payload (`message_count`, issue #283), so there is no per-row work to
+  /// seed here: a row that mounted a message-count request would be the bug.
   Future<void> pumpSessions(WidgetTester tester, StubDaemon daemon) async {
     tester.view.physicalSize = const Size(1440, 900);
     tester.view.devicePixelRatio = 1.0;
@@ -101,23 +99,6 @@ void main() {
         if (container.read(sessionProvider).sessions.isNotEmpty) break;
         await Future<void>.delayed(const Duration(milliseconds: 10));
       }
-
-      final ids = container
-          .read(sessionProvider)
-          .sessions
-          .map((s) => s.id)
-          .toList();
-      for (final id in ids) {
-        final sub = container.listen(
-          sessionMessageCountProvider(id),
-          (_, __) {},
-        );
-        addTearDown(sub.close);
-      }
-      await Future.wait([
-        for (final id in ids)
-          container.read(sessionMessageCountProvider(id).future),
-      ]);
     });
     await tester.pump();
   }
@@ -241,6 +222,136 @@ void main() {
         reason: 'the session column carries the needs-review filter',
       );
       expect(find.text('needs review'), findsOneWidget);
+    });
+  });
+
+  /// Three sessions with distinct `message_count`s, one of them ZERO — the
+  /// value that must render as `0 msgs` rather than being hidden.
+  List<Map<String, dynamic>> countedSessions() => [
+    {
+      'id': 'sess-count-high',
+      'name': 'theme variant work',
+      'created_at': '2026-12-19T10:00:00Z',
+      'last_activity': '2026-12-19T10:20:00Z',
+      'project_path': '/repo/alpha',
+      'message_count': 7,
+    },
+    {
+      'id': 'sess-count-zero',
+      'name': 'fresh session',
+      'created_at': '2026-12-19T10:01:00Z',
+      'last_activity': '2026-12-19T10:21:00Z',
+      'project_path': '/repo/alpha',
+      'message_count': 0,
+    },
+    {
+      'id': 'sess-count-mid',
+      'name': 'rail shell work',
+      'created_at': '2026-12-19T10:02:00Z',
+      'last_activity': '2026-12-19T10:22:00Z',
+      'project_path': '/repo/beta',
+      'message_count': 12,
+    },
+  ];
+
+  group('message count from the session list payload (issue #283)', () {
+    late StubDaemon daemon;
+
+    setUp(() async {
+      daemon = await StubDaemon.start();
+      addTearDown(() async => daemon.dispose());
+    });
+
+    testWidgets('TestSessionColumnCountsFromListPayload: N sessions render N '
+        'counts with ZERO per-session message requests', (tester) async {
+      daemon.enqueueSessionList(countedSessions());
+      await pumpSessions(tester, daemon);
+
+      Text rowText(String id) => tester.widget<Text>(
+        find
+            .descendant(
+              of: find.byKey(k('session-row-$id')),
+              matching: find.byType(Text),
+            )
+            .last,
+      );
+
+      expect(
+        rowText('sess-count-high').data,
+        contains('7 msgs'),
+        reason: 'the count comes from message_count on the list row',
+      );
+      expect(
+        rowText('sess-count-mid').data,
+        contains('12 msgs'),
+        reason: 'every row renders its own count',
+      );
+      expect(
+        rowText('sess-count-zero').data,
+        contains('0 msgs'),
+        reason:
+            'issue #283: zero is a real count and renders `0 msgs`, never a '
+            'hidden sub-line',
+      );
+      expect(
+        find.textContaining('— msgs'),
+        findsNothing,
+        reason: 'the placeholder died with the per-row fetch',
+      );
+      expect(
+        daemon.sessionMessagesRequestCount,
+        0,
+        reason:
+            'N+1 proof: three rendered rows, zero GET /sessions/{id}/messages '
+            'calls — the list payload already carried every count',
+      );
+    });
+
+    testWidgets('TestSessionColumnLegacyPayloadHidesCount: a list without '
+        'message_count hides the count instead of fetching', (tester) async {
+      // Old-daemon shape: the key is absent entirely.
+      daemon.enqueueSessionList([
+        for (final session in countedSessions())
+          {...session}..remove('message_count'),
+      ]);
+      await pumpSessions(tester, daemon);
+
+      expect(
+        find.textContaining('msgs'),
+        findsNothing,
+        reason:
+            'issue #283 fallback: an absent count hides the sub-line rather '
+            'than firing N requests',
+      );
+      expect(
+        find.byKey(k('session-row-sess-count-high')),
+        findsOneWidget,
+        reason: 'the row itself still renders — only the count is unknown',
+      );
+      expect(
+        daemon.sessionMessagesRequestCount,
+        0,
+        reason: 'the fallback must NEVER be a per-session fetch',
+      );
+    });
+
+    test('TestSessionMetaLine: the sub-line omits an unknown count and keeps '
+        'a zero', () {
+      expect(
+        sessionMetaLine(messageCount: null, when: '2m ago'),
+        '2m ago',
+        reason: 'unknown count (old daemon) = timestamp only',
+      );
+      expect(
+        sessionMetaLine(messageCount: 0, when: '2m ago'),
+        '0 msgs · 2m ago',
+        reason: 'zero is a count, not an absence',
+      );
+      expect(
+        sessionMetaLine(messageCount: 31, when: '2m ago'),
+        '31 msgs · 2m ago',
+        reason: 'the normal shape',
+      );
     });
   });
 }

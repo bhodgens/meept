@@ -805,6 +805,11 @@ mixin _$Session {
   @JsonKey(name: 'leaf_message_id')
   int? get leafMessageId => throw _privateConstructorUsedError;
 
+  /// Backend field: total persisted message count (issue #283). Served on the
+  /// LIST payload only; null when an older daemon omits the key.
+  @JsonKey(name: 'message_count')
+  int? get messageCount => throw _privateConstructorUsedError;
+
   Map<String, dynamic> toJson() => throw _privateConstructorUsedError;
   @JsonKey(ignore: true)
   $SessionCopyWith<Session> get copyWith => throw _privateConstructorUsedError;
@@ -839,6 +844,7 @@ abstract class $SessionCopyWith<$Res> {
     @JsonKey(name: 'worktree_path') String? worktreePath,
     @JsonKey(name: 'detection_context') DetectionContext? detectionContext,
     @JsonKey(name: 'leaf_message_id') int? leafMessageId,
+    @JsonKey(name: 'message_count') int? messageCount,
   });
 
   $DetectionContextCopyWith<$Res>? get detectionContext;
@@ -875,6 +881,7 @@ class _$SessionCopyWithImpl<$Res, $Val extends Session>
     Object? worktreePath = freezed,
     Object? detectionContext = freezed,
     Object? leafMessageId = freezed,
+    Object? messageCount = freezed,
   }) {
     return _then(
       _value.copyWith(
@@ -950,6 +957,10 @@ class _$SessionCopyWithImpl<$Res, $Val extends Session>
                 ? _value.leafMessageId
                 : leafMessageId // ignore: cast_nullable_to_non_nullable
                       as int?,
+            messageCount: freezed == messageCount
+                ? _value.messageCount
+                : messageCount // ignore: cast_nullable_to_non_nullable
+                      as int?,
           )
           as $Val,
     );
@@ -1000,6 +1011,7 @@ abstract class _$$SessionImplCopyWith<$Res> implements $SessionCopyWith<$Res> {
     @JsonKey(name: 'worktree_path') String? worktreePath,
     @JsonKey(name: 'detection_context') DetectionContext? detectionContext,
     @JsonKey(name: 'leaf_message_id') int? leafMessageId,
+    @JsonKey(name: 'message_count') int? messageCount,
   });
 
   @override
@@ -1036,6 +1048,7 @@ class __$$SessionImplCopyWithImpl<$Res>
     Object? worktreePath = freezed,
     Object? detectionContext = freezed,
     Object? leafMessageId = freezed,
+    Object? messageCount = freezed,
   }) {
     return _then(
       _$SessionImpl(
@@ -1111,6 +1124,10 @@ class __$$SessionImplCopyWithImpl<$Res>
             ? _value.leafMessageId
             : leafMessageId // ignore: cast_nullable_to_non_nullable
                   as int?,
+        messageCount: freezed == messageCount
+            ? _value.messageCount
+            : messageCount // ignore: cast_nullable_to_non_nullable
+                  as int?,
       ),
     );
   }
@@ -1143,6 +1160,7 @@ class _$SessionImpl extends _Session {
     @JsonKey(name: 'worktree_path') this.worktreePath,
     @JsonKey(name: 'detection_context') this.detectionContext,
     @JsonKey(name: 'leaf_message_id') this.leafMessageId,
+    @JsonKey(name: 'message_count') this.messageCount,
   }) : _attachedClients = attachedClients,
        _agents = agents,
        super._();
@@ -1242,9 +1260,15 @@ class _$SessionImpl extends _Session {
   @JsonKey(name: 'leaf_message_id')
   final int? leafMessageId;
 
+  /// Backend field: total persisted message count (issue #283). Served on the
+  /// LIST payload only; null when an older daemon omits the key.
+  @override
+  @JsonKey(name: 'message_count')
+  final int? messageCount;
+
   @override
   String toString() {
-    return 'Session(id: $id, title: $title, description: $description, conversationId: $conversationId, createdAt: $createdAt, lastActivity: $lastActivity, attachedClients: $attachedClients, designation: $designation, archived: $archived, projectId: $projectId, projectPath: $projectPath, origin: $origin, employeeId: $employeeId, agents: $agents, worktreeId: $worktreeId, worktreePath: $worktreePath, detectionContext: $detectionContext, leafMessageId: $leafMessageId)';
+    return 'Session(id: $id, title: $title, description: $description, conversationId: $conversationId, createdAt: $createdAt, lastActivity: $lastActivity, attachedClients: $attachedClients, designation: $designation, archived: $archived, projectId: $projectId, projectPath: $projectPath, origin: $origin, employeeId: $employeeId, agents: $agents, worktreeId: $worktreeId, worktreePath: $worktreePath, detectionContext: $detectionContext, leafMessageId: $leafMessageId, messageCount: $messageCount)';
   }
 
   @override
@@ -1285,7 +1309,9 @@ class _$SessionImpl extends _Session {
             (identical(other.detectionContext, detectionContext) ||
                 other.detectionContext == detectionContext) &&
             (identical(other.leafMessageId, leafMessageId) ||
-                other.leafMessageId == leafMessageId));
+                other.leafMessageId == leafMessageId) &&
+            (identical(other.messageCount, messageCount) ||
+                other.messageCount == messageCount));
   }
 
   @JsonKey(ignore: true)
@@ -1310,6 +1336,7 @@ class _$SessionImpl extends _Session {
     worktreePath,
     detectionContext,
     leafMessageId,
+    messageCount,
   );
 
   @JsonKey(ignore: true)
@@ -1350,6 +1377,7 @@ abstract class _Session extends Session {
     @JsonKey(name: 'detection_context')
     final DetectionContext? detectionContext,
     @JsonKey(name: 'leaf_message_id') final int? leafMessageId,
+    @JsonKey(name: 'message_count') final int? messageCount,
   }) = _$SessionImpl;
   const _Session._() : super._();
 
@@ -1423,6 +1451,10 @@ abstract class _Session extends Session {
   /// Null means the session has no messages — i.e. it's empty.
   @JsonKey(name: 'leaf_message_id')
   int? get leafMessageId;
+  @override
+  /// Backend field: total persisted message count (issue #283).
+  @JsonKey(name: 'message_count')
+  int? get messageCount;
   @override
   @JsonKey(ignore: true)
   _$$SessionImplCopyWith<_$SessionImpl> get copyWith =>

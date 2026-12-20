@@ -4,17 +4,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'app_palette.dart';
 import 'colors.dart';
 import 'cyberpunk_theme.dart';
+import 'theme_default.dart';
 
 /// Name of the active ui theme variant — any name in the palette registry
 /// (built-ins from the tokens mirror plus user-file variants).
 ///
 /// Initial state comes from [initialThemeName], populated at startup from
-/// storage before runApp; defaults to the house variant `meept` when nothing
-/// was stored.
+/// storage before runApp; defaults to the shared house variant
+/// [kDefaultPaletteName] when nothing was stored.
 final themeNameProvider = StateProvider<String>((ref) => initialThemeName);
 
 /// Palette resolved from [themeNameProvider]; unknown names fall back to
-/// `meept` via [AppPalette.forName].
+/// [kDefaultPaletteName] via [AppPalette.forName].
 final paletteProvider = Provider<AppPalette>(
   (ref) => AppPalette.forName(ref.watch(themeNameProvider)),
 );
@@ -25,9 +26,11 @@ final appThemeProvider = Provider<ThemeData>(
   (ref) => CyberpunkTheme.build(ref.watch(paletteProvider)),
 );
 
-/// Default variant when nothing was stored: the `meept` scheme. Kept in sync
-/// with the Go default (tokens.json5) and `CyberpunkColors`.
-String initialThemeName = 'meept';
+/// Default variant when nothing was stored: [kDefaultPaletteName], the same
+/// value `CyberpunkColors` seeds its static layer with and the same value
+/// `AppPalette.forName` falls back to, so a pre-init read and the post-init
+/// default can never diverge (issue #278).
+String initialThemeName = kDefaultPaletteName;
 
 /// Apply [name] everywhere: static forwarding layer + provider state.
 ///

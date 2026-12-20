@@ -182,6 +182,11 @@ class StubDaemon {
   final Map<String, ({List<Map<String, dynamic>> messages, int total})>
   _sessionMessages = {};
   int _submitCount = 0;
+
+  /// Number of GET /api/v1/sessions/{id}/messages requests served. The
+  /// session column must never hit this route to learn a row's count (issue
+  /// #283): the list payload carries `message_count` for every row.
+  int _sessionMessagesRequestCount = 0;
   final Set<WebSocket> _wsSockets = {};
   final Set<String> _wsChatSubscriptions = {};
 
@@ -220,6 +225,13 @@ class StubDaemon {
 
   /// Number of POST /api/v1/chat/submit calls received.
   int get submitCount => _submitCount;
+
+  /// Number of GET /api/v1/sessions/{id}/messages calls received.
+  ///
+  /// Issue #283's N+1 proof: a rendered session list must leave this at ZERO —
+  /// every row's count comes from `message_count` on the list payload, not a
+  /// per-session request.
+  int get sessionMessagesRequestCount => _sessionMessagesRequestCount;
 
   /// Bodies received on the submit endpoint (parsed JSON).
   List<Map<String, dynamic>> get submittedBodies =>
@@ -428,6 +440,7 @@ class StubDaemon {
       if (req.method == 'GET' && messagesMatch != null) {
         // handleSessionMessages shape: messages guaranteed non-null array,
         // total = the session's FULL count (not the page length).
+        _sessionMessagesRequestCount++;
         final scripted = _sessionMessages[messagesMatch.group(1)];
         return _writeJson(req, 200, {
           'messages': scripted?.messages ?? <Map<String, dynamic>>[],

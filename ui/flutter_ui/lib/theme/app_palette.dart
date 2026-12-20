@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'theme_default.dart';
 import 'tokens_data.dart';
 import 'user_tokens.dart';
 
@@ -95,12 +96,12 @@ class AppPalette {
   };
 
   /// Resolve a stored theme name; unknown names fall back to the house
-  /// variant `meept`, so a stale preference can never produce an invalid
-  /// palette. User variants (once `loadUserTokens` has merged them, C6)
-  /// resolve here too.
+  /// variant [kDefaultPaletteName], so a stale preference can never produce
+  /// an invalid palette. User variants (once `loadUserTokens` has merged
+  /// them, C6) resolve here too.
   static AppPalette forName(String name) {
     if (mergedTokensData.containsKey(name)) return AppPalette.fromTokens(name);
-    return AppPalette.fromTokens('meept');
+    return AppPalette.fromTokens(kDefaultPaletteName);
   }
 }
 
