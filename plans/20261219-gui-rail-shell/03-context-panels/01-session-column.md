@@ -62,6 +62,16 @@ class SessionColumn extends ConsumerWidget {
 Reads `sessionProvider`, `activeSessionProvider`, `sessionPendingChangesProvider`,
 `memoryReviewPendingProvider`. Writes `activeSessionProvider` only.
 
+The gate pins one more seam — a pure predicate, so the filter is testable without
+scripting two stub endpoints:
+
+```dart
+bool sessionNeedsReview({required int pendingChanges, required int pendingClaims});
+```
+
+Test keys required: `session-column` on the root, `session-group-<project>` on each
+group header, `session-row-<id>` on each row.
+
 ## Self-Verification Checklist
 
 - [ ] `TestSessionColumnProjectGroups`, `TestSessionColumnFilters`,

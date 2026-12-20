@@ -202,7 +202,18 @@ class ChangeCardModel {
 
 `sessionPendingChangesProvider` returns a count today. This tree adds a
 projection that reads the pending set and builds `ChangeCardModel`s. No RPC
-change. `option A` resolves through the existing approve path. `option B` opens
+change.
+
+Seam pinned by the gate (must exist with this exact signature, so the projection
+is testable without a provider graph):
+
+```dart
+List<ChangeCardModel> projectPendingChanges({
+  required String sessionId,
+  required List<String> paths,
+});
+class ChangeCardsPane extends StatelessWidget { /* composes cards + empty state */ }
+``` `option A` resolves through the existing approve path. `option B` opens
 the existing changes tool panel. If the count is 0 the drawer renders the empty
 state, never a card.
 
@@ -221,9 +232,15 @@ info:      #FFAA33   (was #3399FF blueInfo; #FFAA33 is cyberpunk's orangeGlow)
 textMuted: #8A93A3   (was #6B7280; 4.34:1 on black and 3.60:1 on surface)
 ```
 
-Rules: 18 frozen roles, name matches `^[a-z0-9][a-z0-9-]{0,31}$`, `cyberpunk`
-unchanged, `TestVariantSet` count bumped 9 -> 10, and the default flipped in Go
-config, shipped `config/meept.json5`, and the Flutter startup fallback.
+Rules: the frozen role set as it actually is (18 base roles plus `backgroundTint`,
+added by the theme-variants tree — measured, not 18 as first written), name matches
+`^[a-z0-9][a-z0-9-]{0,31}$`, `cyberpunk` unchanged, `TestVariantSet` count bumped
+9 -> 10, and the default flipped in Go config, shipped config, and the Flutter
+startup fallback.
+
+Correction recorded 2026-12-19: an earlier draft of this contract said "18 roles".
+The gate caught it; asserting a literal 18 would either block a correct
+implementation or silently drop `backgroundTint`.
 
 ## Child Index
 

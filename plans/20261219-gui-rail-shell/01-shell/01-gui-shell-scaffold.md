@@ -36,6 +36,10 @@ Add a `sectionFromPath(String path)` helper that resolves a route path back to a
 `GuiSection` and returns `GuiSection.chat` for an unknown path. Do not import
 `home_screen.dart`.
 
+`gui_shell.dart` MUST re-export all four symbols (`export '../../core/gui_section.dart';`)
+so both `core/gui_section.dart` and `features/home/gui_shell.dart` are valid import
+paths. The gate imports from `gui_shell.dart`.
+
 ### 2. Shell
 
 New file `ui/flutter_ui/lib/features/home/gui_shell.dart`:
@@ -114,6 +118,10 @@ every one of those names; do not rename them.
       that need leaf 02's routing.
 - [ ] `dart format` clean.
 - [ ] Rail renders 7 labelled entries; settings sits directly under tools.
+- [ ] Test keys present: `rail-<section>` per entry, `gui-centre-pane`,
+      `topbar-brand`, `topbar-breadcrumb` (the gate's handles).
+- [ ] `gui_shell.dart` re-exports `GuiSection`, `kSectionRoutes`,
+      `kSectionLabels`, `sectionFromPath`.
 - [ ] Brand text is `meept`.
 - [ ] No `CyberpunkColors.info`, no `0x` literal.
 
