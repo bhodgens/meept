@@ -38,13 +38,18 @@ Add `ViewOverwatch` to `ViewType` after `ViewAgents`
 Do NOT invent keys. Reuse the configured set and add one:
 
 ```
-c chat  s sessions  p plans  t tasks  e agents  w overwatch (new)  q queue
+c chat  s sessions  l plans  t tasks  e agents  o overwatch (new)  q queue
 ```
 
-- Read the six existing bindings from `clientConfig.Keybindings.CommandPalette`
+(`projects` takes `p`; `view_plans` moves to `l`.)
+
+- Read the existing bindings from `clientConfig.Keybindings.CommandPalette`
   (`internal/tui/config.go:194-210`).
-- Add `ViewOverwatch` with default `w` and document that `v`, `o`, `y`, `a`, `b`,
-  `m`, `n`, `r` are already bound.
+- Remap `projects` from `o` to `p`, and `view_plans` from `p` to `l` (owner
+  answer 1). Update the config defaults AND the docs comment beside them.
+- Add `ViewOverwatch` with default `o`.
+- Document the swap in the help modal so a user who had `p` for plans sees why it
+  changed.
 - The rail renders `LayoutKey + glyph`, so a custom binding changes the rail
   automatically.
 - memory, search, activity and kanban keep their letters and get no rail slot.

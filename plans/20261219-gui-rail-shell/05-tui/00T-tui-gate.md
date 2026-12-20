@@ -47,8 +47,13 @@ File: `internal/tui/view_keys_test.go`
 
 - `TestTUIViewKeys`: the keys read from `clientConfig.Keybindings.CommandPalette`
   select exactly `[chat, sessions, plans, tasks, agents, overwatch, queue]`.
-  With DEFAULT config that is `c s p t e w q`. A test with a CUSTOM keybinding
-  set must still pass, which is what proves the rail derives labels from config.
+  With DEFAULT config that is `c s l t e o q`.
+- `TestTUIKeyRemap`: `projects` is bound to `p` and `view_plans` to `l`, asserted
+  literally, so a later edit cannot silently undo the swap.
+- `TestTUIKeyCollisions`: the seven rail actions hold seven distinct letters and
+  none collides with `m`, `a`, `b`, `y`, `n`, `r`, `v`.
+- A CUSTOM keybinding set must still render correctly, which proves the rail is
+  config-driven rather than hard-coded.
 - `TestTUIUnboundViews`: memory, search, activity and kanban are reachable from
   the palette and have no rail slot.
 - `TestTUIHelpListsAllKeys`: the help modal lists all seven section keys, read

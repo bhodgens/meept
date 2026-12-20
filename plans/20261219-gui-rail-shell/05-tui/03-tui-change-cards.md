@@ -53,10 +53,13 @@ fields the GUI builds: question, why line, options A/B, recommendation key.
 
 ### 3. Key
 
-`ctrl+d` opens the panel on the `changes` tab (and opens the panel if hidden).
-Existing behaviour of `ctrl+d` in the current app is preserved: if it already
-opens the pending-changes modal, that modal becomes this panel view and the old
-modal is removed with the reason recorded in the report.
+`ctrl+d` opens the panel on the `changes` tab, and opens the panel if hidden.
+
+Owner answer Q7: the existing pending-changes MODAL is REPLACED by this panel
+view. Delete `internal/tui/modals/pending_changes.go` and its wiring in
+`internal/tui/app.go`, and move the accept confirmation into the card's option
+row so a destructive accept still requires a deliberate second action. Record in
+the report which modal tests moved and which were deleted.
 
 ### 4. Resolve
 
@@ -90,7 +93,7 @@ Field names mirror the GUI model so the same JSON can feed both.
 
 - [ ] Card order matches GUI-C4 exactly.
 - [ ] Recommendation shown only when the data supports it.
-- [ ] Old modal removed or kept with a recorded reason, never both.
+- [ ] Old modal is gone; no duplicate change surface remains.
 - [ ] Chip count follows the resolve.
 
 ## Do NOT commit
