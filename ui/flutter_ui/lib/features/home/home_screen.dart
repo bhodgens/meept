@@ -1,14 +1,19 @@
+// DEPRECATED: deleted by leaf 04
+//
+// This file is the legacy top-tab shell. Leaf 01-03 of the
+// 20261219-gui-rail-shell tree lifted its dialogs into
+// `widgets/{connection_status,help_dialog,palette_dialog}.dart`; what remains
+// here is only the `_HomeScreenState` body that branch leaf 02 replaces and
+// leaf 04 deletes.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/router.dart';
 import '../../core/shortcuts.dart';
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
-import '../../widgets/command_palette.dart';
 import '../../widgets/status_bar.dart';
 import '../../widgets/tab_bar.dart';
 import '../../providers/providers.dart';
@@ -19,174 +24,12 @@ import '../../providers/tool_exit_guard.dart';
 import 'tab_content.dart';
 import 'tools_dropdown.dart'
     show HamburgerMenu, ToolMenuOutcome, openToolFromMenu;
-
-/// Dialog showing connection details (host, port, cert, uptime, version).
-class _ConnectionDetailsDialog extends ConsumerWidget {
-  final ConnectionDetails? details;
-
-  const _ConnectionDetailsDialog({required this.details});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final rows = details?.dialogRows ?? [];
-
-    return AlertDialog(
-      backgroundColor: CyberpunkColors.darkGray,
-      title: Text(
-        'connection details',
-        style: CyberpunkTypography.bodyMedium.copyWith(
-          color: CyberpunkColors.orangePrimary,
-        ),
-      ),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: rows.map((row) {
-            final value = details != null
-                ? details!.rowValue(row.label)
-                : row.value;
-            return Padding(
-              padding: const EdgeInsets.symmetric(vertical: 2),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SizedBox(
-                    width: 90,
-                    child: Text(
-                      '${row.label}:',
-                      style: CyberpunkTypography.bodySmall.copyWith(
-                        color: CyberpunkColors.midGray,
-                        fontFamily: 'SourceCodePro',
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    child: GestureDetector(
-                      onLongPress: () {
-                        Clipboard.setData(ClipboardData(text: value));
-                      },
-                      child: Text(
-                        value,
-                        style: CyberpunkTypography.bodySmall.copyWith(
-                          color: CyberpunkColors.lightGray,
-                          fontFamily: 'SourceCodePro',
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            );
-          }).toList(),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(
-            'close',
-            style: CyberpunkTypography.bodySmall.copyWith(
-              color: CyberpunkColors.orangePrimary,
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
+import 'widgets/connection_status.dart';
+import 'widgets/help_dialog.dart';
+import 'widgets/palette_dialog.dart';
 
 /// Home tab enum - 7 tabs
 enum HomeTab { chat, sessions, plans, tasks, agents, overwatch, queue }
-
-/// Connection status dot - small indicator in toolbar.
-/// Tapping opens a popup menu with details, disconnect/reconnect actions.
-class _ConnectionDot extends ConsumerWidget {
-  const _ConnectionDot();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final connected = ref.watch(connectionStateProvider);
-    final isConnecting = ref.watch(isConnectingProvider);
-    final statusText = ref.watch(connectionStatusProvider);
-    final statusColor = ref.watch(connectionColorProvider);
-    final details = ref.watch(connectionDetailsProvider);
-    final summary = details?.summary;
-
-    final items = <PopupMenuEntry<String>>[
-      if (summary != null)
-        PopupMenuItem<String>(
-          enabled: false,
-          child: Text(
-            summary,
-            style: CyberpunkTypography.bodySmall.copyWith(
-              color: CyberpunkColors.midGray,
-            ),
-          ),
-        ),
-      if (summary != null) const PopupMenuDivider(),
-      if (connected)
-        const PopupMenuItem<String>(value: 'details', child: Text('details')),
-      if (connected)
-        const PopupMenuItem<String>(
-          value: 'disconnect',
-          child: Text('disconnect'),
-        ),
-      if (!connected)
-        const PopupMenuItem<String>(
-          value: 'reconnect',
-          child: Text('reconnect'),
-        ),
-    ];
-
-    return PopupMenuButton<String>(
-      onSelected: (value) {
-        if (value == 'details') {
-          final details = ref.read(connectionDetailsProvider);
-          showDialog(
-            context: context,
-            builder: (_) => _ConnectionDetailsDialog(details: details),
-          );
-        } else if (value == 'disconnect') {
-          ref.read(websocketProvider).pause();
-        } else if (value == 'reconnect') {
-          ref.read(websocketProvider).connect();
-        }
-      },
-      itemBuilder: (context) => items,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 8,
-            height: 8,
-            decoration: BoxDecoration(
-              color: isConnecting
-                  ? CyberpunkColors.orangePrimary
-                  : connected
-                  ? CyberpunkColors.greenSuccess
-                  : CyberpunkColors.redAlert,
-              shape: BoxShape.circle,
-            ),
-          ),
-          const SizedBox(width: 6),
-          Text(
-            statusText,
-            style: CyberpunkTypography.bodySmall.copyWith(
-              color: statusColor == 'green'
-                  ? CyberpunkColors.greenSuccess
-                  : statusColor == 'orange'
-                  ? CyberpunkColors.orangePrimary
-                  : CyberpunkColors.redAlert,
-              fontFamily: 'SourceCodePro',
-              fontSize: 10,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
 
 /// Home screen - main app screen with top tab navigation and toolbar
 class HomeScreen extends ConsumerStatefulWidget {
@@ -229,7 +72,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     _leaderController = LeaderKeyController();
     _leaderController.onTabSelected = _onLeaderTabSelected;
     _leaderController.onNavigate = _onLeaderNavigate;
-    _leaderController.onShowHelp = _showHelpDialog;
+    _leaderController.onShowHelp = () => showShortcutHelp(context);
     _leaderController.onFocusInput = () {
       if (_selectedTab != HomeTab.chat) {
         setState(() => _selectedTab = HomeTab.chat);
@@ -256,7 +99,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     _leaderController.onBranches = () {
       unawaited(_navigateGuarded(context.goToolBranches));
     };
-    _leaderController.onShowCommandPalette = _showCommandPalette;
+    _leaderController.onShowCommandPalette = () =>
+        showCommandPalette(context, onPick: _handlePaletteSelection);
     _leaderController.onCycleVerbosity = _cycleVerbosity;
     _leaderController.onToggleSteer = _toggleSteerMode;
     _leaderController.onToggleTts = () async {
@@ -514,40 +358,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     }
   }
 
-  /// Open the command palette modal. Replaces the former leader-key
-  /// two-stage input. Items mirror the TUI modal.go command list.
-  void _showCommandPalette() {
-    showDialog(
-      context: context,
-      builder: (_) => AlertDialog(
-        backgroundColor: CyberpunkColors.darkGray,
-        title: Text(
-          'command palette',
-          style: CyberpunkTypography.bodyMedium.copyWith(
-            color: CyberpunkColors.orangePrimary,
-          ),
-        ),
-        contentPadding: const EdgeInsets.symmetric(vertical: 8),
-        content: SizedBox(
-          width: 480,
-          child: CommandPalette(
-            items: CommandPalette.defaultItems,
-            onSelected: (item) {
-              Navigator.of(context).pop();
-              _handlePaletteSelection(item);
-            },
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// Dispatch a palette selection to the appropriate action. Tab
-  /// switches route through [_onLeaderTabSelected] for DRY (it handles
-  /// both setState and router sync). The find/projects items reuse the
-  /// existing shortcut callbacks.
-  void _handlePaletteSelection(CommandPaletteItem item) {
-    switch (item.label) {
+  /// Dispatch a palette pick to the appropriate action. The dialog shell
+  /// (`widgets/palette_dialog.dart`) hands over the picked label; items that
+  /// carry their own route or page target navigate there without reaching
+  /// this switch. Tab switches route through [_onLeaderTabSelected] for DRY
+  /// (it handles both setState and router sync). The find/projects items
+  /// reuse the existing shortcut callbacks.
+  void _handlePaletteSelection(String label) {
+    switch (label) {
       case 'chat':
         _onLeaderTabSelected(HomeTab.chat.index);
         break;
@@ -578,24 +396,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       case 'projects':
         _leaderController.onBranches?.call();
         break;
-      case 'activity view':
-        // Same push the intake item gets from the default branch
-        // (core/router.dart /activity). Named so a missing route cannot
-        // fall through as a silent no-op (issue #114).
-        context.push('/activity');
-        break;
-      default:
-        // Items carrying a route/page target navigate directly (memory,
-        // memory review, users, intake). Unhandled items without a target
-        // are ignored.
-        if (item.route != null) {
-          context.push(item.route!);
-        } else if (item.page != null) {
-          Navigator.of(
-            context,
-          ).push(MaterialPageRoute<void>(builder: item.page!));
-        }
-        break;
     }
   }
 
@@ -606,82 +406,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     ref.read(verbosityProvider.notifier).cycle();
     final level = ref.read(verbosityProvider);
     showStatusMessage(ref, 'verbosity: ${VerbosityLevel.name(level)}');
-  }
-
-  void _showHelpDialog() {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: CyberpunkColors.darkGray,
-        title: Text(
-          'keyboard shortcuts',
-          style: CyberpunkTypography.bodyMedium.copyWith(
-            color: CyberpunkColors.orangePrimary,
-          ),
-        ),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _buildHelpRow('cmd+x / ctrl+x', 'command palette'),
-              _buildHelpRow('ctrl+v', 'cycle verbosity'),
-              _buildHelpRow('cmd+k / ctrl+k', 'focus input (/)'),
-              _buildHelpRow('cmd+f / ctrl+f', 'find in session'),
-              _buildHelpRow('f', 'global search (sessions tab)'),
-              _buildHelpRow('esc', 'close / dismiss / blur'),
-              const SizedBox(height: 8),
-              Text(
-                'ctrl = cmd on mac; ctrl+v matches TUI on all platforms',
-                style: CyberpunkTypography.bodySmall.copyWith(
-                  color: CyberpunkColors.midGray,
-                  fontSize: 10,
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(
-              'close',
-              style: CyberpunkTypography.bodySmall.copyWith(
-                color: CyberpunkColors.orangePrimary,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildHelpRow(String key, String description) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 100,
-            child: Text(
-              key,
-              style: CyberpunkTypography.bodySmall.copyWith(
-                color: CyberpunkColors.orangePrimary,
-                fontFamily: 'SourceCodePro',
-              ),
-            ),
-          ),
-          Expanded(
-            child: Text(
-              description,
-              style: CyberpunkTypography.bodySmall.copyWith(
-                color: CyberpunkColors.lightGray,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
   }
 
   @override
@@ -744,7 +468,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       },
                     ),
                     const SizedBox(width: 12),
-                    const _ConnectionDot(),
+                    const ConnectionStatusButton(),
                     const Spacer(),
                   ],
                 ),
