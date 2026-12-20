@@ -990,3 +990,55 @@ func TestShellPanelToggleNarrow(t *testing.T) {
 		t.Errorf("narrow-width toggle message = %q, want %q", app.statusMessage, "context panel needs 120 columns")
 	}
 }
+
+// TestEventPumpFlashesTabWithoutNewApp is the issue #280 regression: the event
+// pump assigned into a.tabFlash[ViewPlans] directly, so every App NOT built by
+// NewApp — the headless harness's createTestApp and any struct-literal App —
+// wrote into a nil map and panicked. bubbletea's default catch-panics swallowed
+// it (the run "worked" with no tab flash), which is why a green suite never
+// caught it. Update is called directly from the test goroutine here: a panic
+// is unrecovered and fails loudly.
+func TestEventPumpFlashesTabWithoutNewApp(t *testing.T) {
+	rpc := NewRPCClient("/tmp/meept-test-nonexistent.sock")
+	styles := DefaultStyles()
+	// Deliberately NOT NewApp and NOT createTestApp: only the fields the event
+	// pump dereferences, so tabFlash (and everything else unset) stays nil.
+	app := &App{
+		styles:      styles,
+		rpc:         rpc,
+		currentView: ViewChat,
+		chat:        models.NewChatModelWithConfig(rpc, styles.UserMessage, styles.AssistantMessage, styles.SystemMessage, "once", models.InputBehaviorConfig{EnterBehavior: "shift_sends"}, models.ChatConfig{LivenessTimeout: 120 * time.Second}),
+		plans:       models.NewPlansModel(rpc),
+	}
+	if app.tabFlash != nil {
+		t.Fatal("test precondition: tabFlash must be nil (no NewApp)")
+	}
+
+	cases := []struct {
+		name  string
+		topic string
+		view  ViewType
+	}{
+		{name: "plan lifecycle flashes plans", topic: "plan.submitting", view: ViewPlans},
+		{name: "task gate flashes plans", topic: "task.pending_approval", view: ViewPlans},
+		{name: "task completion flashes tasks", topic: "task.completed", view: ViewTasks},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			app.tabFlash = nil // every iteration starts from the uninitialised map
+			app.Update(EventStreamDataMsg{Events: []BusEvent{{
+				Topic: tc.topic,
+				// No session_id: the pump's session scoping is a separate
+				// contract (a MISSING key is treated as a legacy broadcast),
+				// and this test is about the nil-map write behind it.
+				Payload: map[string]any{"task_id": "task-1"},
+			}}})
+			if !app.tabFlash[tc.view] {
+				t.Fatalf("%s did not flash %v (tabFlash=%v)", tc.topic, tc.view, app.tabFlash)
+			}
+			if app.tabFlashTime.IsZero() {
+				t.Errorf("%s left tabFlashTime zero — the flash would never expire", tc.topic)
+			}
+		})
+	}
+}

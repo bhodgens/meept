@@ -140,3 +140,29 @@ func TestSidebar_SetPlanPhases_NilGuard(t *testing.T) {
 	// Must not panic.
 	s.SetPlanPhases([]components.PhaseRow{{Name: "x"}})
 }
+
+// TestSidebar_MetricsPanel_LabelsOnce is the issue #284 regression: the
+// metrics panel printed each series label twice ("queue:   queue:") because
+// the sparkline carried a label of its own on top of the panel's label
+// column. Every labelled metric row must print its label exactly once.
+func TestSidebar_MetricsPanel_LabelsOnce(t *testing.T) {
+	s := NewSidebarModel(NewRPCClient("/tmp/meept-test-nonexistent.sock"), nil, DefaultStyles(), false)
+	s.SetSize(24, 30)
+	s.queueSparkline.SetData([]int{1, 2, 3})
+	s.workersSparkline.SetData([]int{0, 1, 1})
+	s.agentsSparkline.SetData([]int{2, 2, 2})
+	out := s.renderMetricsPanel()
+	for _, label := range []string{"queue:", "workers:", "agents:"} {
+		if got := strings.Count(out, label); got != 1 {
+			t.Errorf("metrics panel shows %q %d times, want exactly 1:\n%s", label, got, out)
+		}
+	}
+	if !strings.Contains(out, "▁") && !strings.Contains(out, "█") {
+		t.Errorf("metrics panel rendered no sparkline bars:\n%s", out)
+	}
+	// One row per series: a wrapped row means the bar area is wider than the
+	// label column leaves, which splits the label from its bars (issue #284).
+	if got, want := strings.Count(out, "\n"), 4; got != want { // header + 3 series
+		t.Errorf("metrics panel rendered %d lines, want %d (header + one row per series):\n%s", got, want, out)
+	}
+}
