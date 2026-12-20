@@ -351,7 +351,7 @@ commit, fix the staged set; never `--no-verify` for `.dart` files.
 
 | leaf | status | commit | notes |
 |---|---|---|---|
-| 00T gate | PENDING | — | — |
+| 00T gate | IN_PROGRESS | — | dispatched 2026-12-19; 8 test files + no-hex edit written, child verifying |
 | 01-01 shell scaffold | PENDING | — | — |
 | 01-02 navigation model | PENDING | — | — |
 | 01-03 dialog extraction | PENDING | — | — |
@@ -362,7 +362,7 @@ commit, fix the staged set; never `--no-verify` for `.dart` files.
 | 03-01 session column | PENDING | — | — |
 | 03-02 attention cards | PENDING | — | — |
 | 03-03 context drawer | PENDING | — | — |
-| 04-01 go default variant | PENDING | — | — |
+| 04-01 go default variant | IN_PROGRESS | — | dispatched 2026-12-19; Go-only, runs ahead of the Dart gate because it does not depend on it |
 | 04-02 dart default variant | PENDING | — | — |
 | 05-00T tui gate | PENDING | — | — |
 | 05-01 tui shell layout | PENDING | — | — |
@@ -530,3 +530,24 @@ Do not edit inside this tree:
   compiling until 01-04.
 - The overlay-style tool panels (`ToolPanelShell`) stay as they are. The drawer
   hosts the plan/tools/changes views; it does not replace tool panels.
+
+## Campaign State (live)
+
+Updated by the orchestrator between waves. Resume from this block, not from memory.
+
+- Worktree: `.hermes/worktrees/gui-rail-shell`, branch `plan/gui-rail-shell`.
+- Base commit at dispatch: `2dcf56482`.
+- Fleet at last update: 2 children (00T Dart gate, 04-01 Go variant).
+- Concurrency cap: 10 (`delegation.max_concurrent_children`).
+- Review rule in force: orchestrator reviews in-session and commits; children never
+  commit. Max 3 fix iterations per leaf, status resets to IN_PROGRESS on re-dispatch.
+- Wave order: 00T -> (01-01, 02-01, 02-02, 02-03, 03-01) -> (01-02, 03-03) ->
+  (01-03, 03-02) -> 01-04 -> 04-01 (running) -> 04-02 -> 05-00T -> 05-01 ->
+  05-02 -> 05-03.
+- Deviation recorded: 04-01 runs before the Dart gate is validated. Justification:
+  it is Go-only, its pins are existing Go tests, and it shares no file with the
+  gate. No Dart implementation leaf starts before the gate is VALIDATED.
+- Known collision to avoid: `05-00T` must NOT run while any Go verify command
+  includes `./internal/tui/...`, because its intentionally-RED Go tests break that
+  package's test build. Either give its RED tests a `_pending` build tag, or run it
+  only when no other child needs that package.
