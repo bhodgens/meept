@@ -123,8 +123,10 @@ is removed rather than raised.
   marks use `secondary` instead.
 - Zero new hex literals in `lib/`. The existing zero-hex e2e guard
   (`test/e2e/overwatch_no_hex_test.dart`) is extended to the new files.
-- Default variant stays `cyberpunk` (already `#FF6600` orange and `#00FFAA`
-  green on `#000000`). No palette or token edits in this tree.
+- The default variant becomes `meept` (branch 04). It keeps `cyberpunk`'s orange
+  `#FF6600` and green `#00FFAA` on `#000000` and changes only `info` and
+  `textMuted`, so no surface can render blue at all. `cyberpunk` stays
+  selectable and unchanged.
 - Brand text is `meept`, lowercase, spelled out (R6). No `mp` monogram.
 
 ### GUI-C4: Change card anatomy (R4)
@@ -168,6 +170,25 @@ change. `option A` resolves through the existing approve path. `option B` opens
 the existing changes tool panel. If the count is 0 the drawer renders the empty
 state, never a card.
 
+### GUI-C6: House variant becomes the default (owner answer Q4)
+
+A new palette variant named `meept` carries the pre-theme motif and becomes the
+shipped default for both clients.
+
+Measured fact that shapes this contract: the pre-theme `CyberpunkColors`
+constants (`2d6124d12^:ui/flutter_ui/lib/theme/colors.dart`) are byte-identical to
+today's `cyberpunk` variant. So the new variant is NOT a re-creation; it differs
+from `cyberpunk` in exactly two roles:
+
+```
+info:      #FFAA33   (was #3399FF blueInfo; #FFAA33 is cyberpunk's orangeGlow)
+textMuted: #8A93A3   (was #6B7280; 4.34:1 on black and 3.60:1 on surface)
+```
+
+Rules: 18 frozen roles, name matches `^[a-z0-9][a-z0-9-]{0,31}$`, `cyberpunk`
+unchanged, `TestVariantSet` count bumped 9 -> 10, and the default flipped in Go
+config, shipped `config/meept.json5`, and the Flutter startup fallback.
+
 ## Child Index
 
 | # | document | kind | depends on | est. context |
@@ -186,6 +207,9 @@ state, never a card.
 | 03-01 | `03-context-panels/01-session-column.md` | leaf | 00T | 60K |
 | 03-02 | `03-context-panels/02-attention-cards.md` | leaf | 03-03 | 55K |
 | 03-03 | `03-context-panels/03-context-drawer.md` | leaf | 01-01 | 50K |
+| 04 | `04-theme-variant/orchestrator.md` | branch | 00T | — |
+| 04-01 | `04-theme-variant/01-go-default-variant.md` | leaf (Go) | 00T | 40K |
+| 04-02 | `04-theme-variant/02-dart-default-variant.md` | leaf (Dart) | 04-01 | 35K |
 
 ## Dispatch Protocol
 
@@ -208,6 +232,14 @@ worktree absolute path and `Do NOT commit. Do NOT run git add.`
 **Wave 3.** `01-03` and `03-02` in one call.
 
 **Wave 4.** `01-04` alone (it deletes files the others touched).
+
+**Wave 5.** `04-01` alone. Branch 04 is language-split on purpose (one language
+per leaf): Go tokens and default first.
+
+**Wave 6.** `04-02` (Dart mirror and Flutter fallback), after 04-01 lands so the
+const copy matches a real registry entry. This wave can run in parallel with
+wave 4 if `01-04` has already been reviewed, because their file sets are
+disjoint: 01-04 deletes GUI shells, 04-02 edits `lib/theme/`.
 
 **Per leaf, after the implementer returns:**
 1. Review in-session (main model, never a delegated reviewer). Read the changed
@@ -262,6 +294,9 @@ commit, fix the staged set; never `--no-verify` for `.dart` files.
 | R6 | "meept" spelled out fully upper left | 01-01 |
 | R7 | variant A becomes the new default look | all |
 | R8 | overwatch tab survives the shell change (merged in bc6a34d34) | 01-02, 00T |
+| R9 | new default theme using the pre-theme orange and green motif, no blue | 04-01, 04-02, 01-01 |
+| R10 | compact rail mode for short windows | 01-01, 00T |
+| R11 | GitHub issue recording how to review the deleted layouts' absence | 01-04 |
 
 ## Completion Tracking Table
 
@@ -278,6 +313,8 @@ commit, fix the staged set; never `--no-verify` for `.dart` files.
 | 03-01 session column | PENDING | — | — |
 | 03-02 attention cards | PENDING | — | — |
 | 03-03 context drawer | PENDING | — | — |
+| 04-01 go default variant | PENDING | — | — |
+| 04-02 dart default variant | PENDING | — | — |
 
 ## Execution Budgets
 
@@ -294,6 +331,8 @@ commit, fix the staged set; never `--no-verify` for `.dart` files.
 | 03-01 | 30 min | 110 | full | `flutter test test/e2e` ~4 min |
 | 03-02 | 25 min | 90 | full | — |
 | 03-03 | 25 min | 80 | full | — |
+| 04-01 | 25 min | 80 | full | `go test ./theme/... ./internal/tui/...` ~40 s |
+| 04-02 | 20 min | 60 | low | `flutter test test/theme` ~20 s |
 
 Dispatch policy: children run under the no-progress stall watchdog, not a
 wall-clock cap. Steer at 1.5x p50, re-dispatch a subset past 2x. Long sweeps are
@@ -315,6 +354,12 @@ After wave 4, in the worktree, all must pass on the merged tree:
    - changes tab shows cards, approve removes one, empty state after last
 5. `grep -rn "0x[0-9A-Fa-f]\{8\}"` over the new files returns zero.
 6. `grep -rn "'toptabs'\|'sidebar'"` over `lib/` returns zero after 01-04.
+7. Theme: `go test ./theme/... ./internal/tui/... -count=1` green with the
+   variant count pin at 10; `cd ui/flutter_ui && flutter test test/theme` green.
+8. Default resolution: fresh `MEEPT_HOME` daemon reports `rendering.ui_theme:
+   meept`, and the Flutter client with no stored theme renders `meept`.
+9. No blue on any shell surface: visual check of rail, top bar, drawer, footer,
+   and a grep for `#3399FF` outside the `cyberpunk` token block.
 
 Then merge to main in the primary checkout, re-run steps 1-3 scoped to the
 merged diff, remove the worktree, delete the branch.
@@ -322,29 +367,78 @@ merged diff, remove the worktree, delete the branch.
 ## Test Gate
 
 One gate leaf serves the whole tree: `00T-gui-test-gate.md`. Deviation from the
-default one-gate-per-leaf is deliberate — the tree is single-language and the
-suites share `test/e2e/pump_app.dart` fixtures, so three gates would contend on
-one fixture file. Coverage matrix lives in that leaf.
+default one-gate-per-leaf is deliberate: the GUI suites share the
+`test/e2e/pump_app.dart` fixtures, so several gates would contend on one fixture
+file. Branch 04 is the exception with a language split: its Dart half is pinned
+by the existing `test/theme/` parity tier plus two rows added to
+`gui_accent_law_test.dart`, and its Go half by the existing `theme` pins.
 
 | branch | features to pin | gate status |
 |---|---|---|
-| 01-shell | section model, rail entries, routing, legacy removal | PENDING |
+| 01-shell | section model, rail entries, routing, compact rail, legacy removal | PENDING |
 | 02-conversation | header, composer width, measure | PENDING |
 | 03-context-panels | session column, change cards, drawer | PENDING |
+| 04-theme-variant | 10th variant registered, no blue role, default resolves to it | PENDING |
 
 ## Open Questions
 
-The owner was asked five directional questions; they timed out unanswered, so
-this tree proceeds on the recommended default for each. Each is reversible with a
-plan amendment; the owning leaf is named.
+All five directional questions were answered by the owner on 2026-12-19. The
+answers are binding; the branch or leaf that implements each is named.
 
-| # | question | assumed answer | owner leaf |
+| # | question | decision | owner |
 |---|---|---|---|
-| Q1 | replace the top-tabs shell, or keep it selectable? | replace; `guiLayoutProvider` retired | 01-04 |
-| Q2 | pending changes: restyle only, or a new Go source? | frontend only (GUI-C5); backend source filed as a follow-up issue | 03-02 |
-| Q3 | overwatch in the rail? | own entry, between agents and queue | 01-02 |
-| Q4 | default theme? | keep `cyberpunk`; use only its roles; ban `info` | 01-01 |
-| Q5 | what happens to `layout_1..5`, `main_layout_preview`, `sidebar_home_screen`? | delete all in this tree | 01-04 |
+| Q1 | replace the shell, or keep both? | **replace**. The old shells are deleted. The session list is preserved as the new session column. | 01-04, 03-02 |
+| Q2 | pending changes: frontend, or a real backend source? | **owner asked for the architecture trade-off; decision recorded below.** This tree stays presentation-only (GUI-C4/GUI-C5). The backend option is specified in `## Addendum A1` and filed as its own tree. | 03-02 |
+| Q3 | overwatch in the rail? | **own entry**, between agents and queue. | 01-02 |
+| Q3b | compact rail for short windows? | **yes.** Add a compact mode: 44px rail, icon only, label in a tooltip. Expands on hover or focus. | 01-01 |
+| Q4 | default theme? | **add a new variant** carrying the pre-theme orange and green motif with no blue role, and make it the default. `cyberpunk` stays available and unchanged. | branch 04 |
+| Q5 | old layout code? | **delete all** in leaf 01-04, and file a GitHub issue recording how to review the absence and recover the code from history. | 01-04 |
+
+Open sub-questions carried into execution (cheap to reverse, owner may overrule
+at review):
+
+| # | sub-question | current choice | cost to change |
+|---|---|---|---|
+| Q4a | variant name | `meept` | two lines, two files |
+| Q4b | `info` value in the house variant | `#FFAA33` (original orangeGlow) | one line per client |
+| Q2a | backend `changes` source timing | after this tree merges | separate tree |
+
+## Addendum A1 — Architecturally superior option for pending changes (Q2)
+
+The owner asked which option is architecturally superior. Option b (a real
+backend source) is superior on every structural axis, and it is also the more
+expensive one. The facts that decide it:
+
+1. Data already exists server-side. The daemon owns pending changes:
+   RPC `changes.list {session_id}` (`internal/tui/changes.go:26`), HTTP
+   `GET /api/v1/sessions/{id}/pending-changes`, resolve
+   `POST /api/v1/pending-changes/{id}/accept`
+   (`internal/comm/http/changes_handlers.go:32-96`). So option b needs no new
+   store.
+2. Scope does not line up yet. `attention.list` is GOAL/PROJECT-scoped: it joins
+   `plans.project_id -> plans.goal_id` and iterates goals
+   (`internal/rpc/attention.go:198-230`). Pending changes are SESSION-scoped.
+   Bridging them needs a session->project join and an aggregate read, because
+   today the only read is one session at a time.
+3. The resolve verb set widens. OW-C2 pins four verbs
+   (`task.approve|task.reject|agents.goals.approve_gate|goal.reopen`). Accepting a
+   change adds `changes.accept`, and the "no-backend options stay disabled" rule
+   in the overwatch close-out addendum has to be revisited.
+3b. Portal impact: none structural. The portal is the public surface in front of
+   one daemon per tenant (`docs/workflows/hosted-portal.md`), so nothing leaks
+   between customers by construction ("the portal never multiplexes two users
+   onto one daemon"). No portal code is needed, because the HTTP mirror for the
+   feed (`GET /api/v1/attention`) is already proxied like every other
+   `/api/v1/*` route. The portal only needs work if it renders the queue itself.
+
+Recommendation recorded: option b is the right end state, but it belongs in its
+own tree after this one, because it changes a contract that was frozen two days
+ago (RPC seam, bridge list, and priority ordering) and it touches Go, HTTP and a
+pinned Dart resolve path. This tree ships the presentation seam so the later
+swap touches one provider, not a widget.
+
+Full design of that future tree is in the Q2 note of leaf 03-02, so it is not
+lost.
 
 ## Frozen Documents
 

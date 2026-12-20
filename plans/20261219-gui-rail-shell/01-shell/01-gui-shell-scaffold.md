@@ -56,8 +56,17 @@ New file `ui/flutter_ui/lib/features/home/widgets/gui_rail.dart`:
 
 - 7 section buttons from `GuiSection.values`, then a `Spacer()`, then tools, then
   settings directly beneath tools (R5).
-- Each button: 60x52, `Column` of icon (15px) and lowercase label (9.5px), 2px
-  gap, 4px radius. Never icon-only (that was the defect fixed in the mockup).
+- Two densities, both required (R10, owner answered Q3b):
+  - **expanded** (default): row width 68, item 60x52, icon 15px, label 9.5px,
+    2px gap, 4px radius.
+  - **compact**: row width 44, item 44x44, icon 15px only, label moved into a
+    tooltip that also appears on keyboard focus.
+  - The shell picks compact automatically when the window height is under 720
+    logical pixels, and `GuiRail` exposes `compact` so a user preference can
+    override it later. Compact never removes the tooltip, because an icon with
+    no discoverable name is the defect this tree exists to fix.
+- Each button: `Column` of icon and lowercase label, 4px radius. Expands to show
+  its label on hover when compact.
 - Active entry: `primary` icon and label, 12% `primary` background, plus a 3px
   left rule. Inactive: `textMuted`.
 - `Semantics(button: true, selected: isActive, label: '<label>')` on each entry.

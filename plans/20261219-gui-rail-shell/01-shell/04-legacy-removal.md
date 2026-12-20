@@ -68,6 +68,24 @@ Leaf 03-02 re-exported `sessionPendingChangesProvider` from
 (288), drawer (340), the seven sections in order, the accent law from GUI-C3, and
 the fact that there is exactly one shell.
 
+### 6. File the absence-review issue (R11, owner answer Q5)
+
+After the deletions are committed, file a GitHub issue titled
+`docs(gui): how to review the deleted layouts` with:
+
+- the four deleted paths and the commit that deleted them,
+- the exact recovery command per path,
+  `git show <deletion-commit>^:<path> > /tmp/<basename>`,
+- where the old look is still visible: `sketches/gui-layouts/01-current.html`
+  (interactive reconstruction) and `sketches/mission-control/`,
+- what replaced each: rail shell for `home_screen.dart`, session column for
+  `sidebar_home_screen.dart`, nothing for `layout_1..5` (they were never
+  reachable from the app),
+- the acceptance criterion for closing it: the shell has run on a real desktop
+  for a release without a rollback request.
+
+Report the issue URL in the leaf report. Do not close the issue.
+
 ## Interface Contract
 
 Exposes nothing. Removes `HomeTab`, `guiLayoutProvider`, `HomeScreen`,
