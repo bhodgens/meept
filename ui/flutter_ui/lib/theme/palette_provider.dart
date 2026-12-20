@@ -9,11 +9,12 @@ import 'cyberpunk_theme.dart';
 /// (built-ins from the tokens mirror plus user-file variants).
 ///
 /// Initial state comes from [initialThemeName], populated at startup from
-/// storage before runApp; defaults to cyberpunk when nothing was stored.
+/// storage before runApp; defaults to the house variant `meept` when nothing
+/// was stored.
 final themeNameProvider = StateProvider<String>((ref) => initialThemeName);
 
 /// Palette resolved from [themeNameProvider]; unknown names fall back to
-/// cyberpunk via [AppPalette.forName].
+/// `meept` via [AppPalette.forName].
 final paletteProvider = Provider<AppPalette>(
   (ref) => AppPalette.forName(ref.watch(themeNameProvider)),
 );
@@ -24,9 +25,9 @@ final appThemeProvider = Provider<ThemeData>(
   (ref) => CyberpunkTheme.build(ref.watch(paletteProvider)),
 );
 
-/// Theme name resolved before runApp by [initStoredTheme] (main.dart).
-/// Defaults to cyberpunk so tests and cold starts are deterministic.
-String initialThemeName = 'cyberpunk';
+/// Default variant when nothing was stored: the `meept` scheme. Kept in sync
+/// with the Go default (tokens.json5) and `CyberpunkColors`.
+String initialThemeName = 'meept';
 
 /// Apply [name] everywhere: static forwarding layer + provider state.
 ///

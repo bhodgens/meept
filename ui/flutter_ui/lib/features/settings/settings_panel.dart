@@ -462,7 +462,7 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
             storage.getUiTheme() ??
             (AppPalette.palettes.containsKey(storage.getTheme() ?? '')
                 ? storage.getTheme()!
-                : 'cyberpunk'),
+                : 'meept'),
         SettingsFields.apiKey: '',
         SettingsFields.sttEnabled: false,
         SettingsFields.sttEngine: 'native',
