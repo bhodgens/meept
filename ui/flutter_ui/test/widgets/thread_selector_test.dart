@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,13 +10,17 @@ class _FakeThreadService implements ThreadService {
   _FakeThreadService(this.threadsToReturn);
 
   @override
-  Future<List<Thread>> listThreads(String sessionId) async => threadsToReturn;
+  Future<List<Thread>> listThreads(
+    String sessionId, {
+    CancelToken? cancelToken,
+  }) async => threadsToReturn;
 
   @override
   Future<Thread?> createThread(
     String sessionId, {
     String topicLabel = 'general',
     String? conversationId,
+    CancelToken? cancelToken,
   }) async {
     final t = Thread(
       id: 'new-${topicLabel.hashCode}',
@@ -31,7 +36,11 @@ class _FakeThreadService implements ThreadService {
   }
 
   @override
-  Future<Thread?> setActiveThread(String sessionId, String threadId) async {
+  Future<Thread?> setActiveThread(
+    String sessionId,
+    String threadId, {
+    CancelToken? cancelToken,
+  }) async {
     for (final t in threadsToReturn) {
       if (t.id == threadId) {
         threadsToReturn = threadsToReturn
@@ -54,11 +63,17 @@ class _FakeThreadService implements ThreadService {
   }
 
   @override
-  Future<Thread?> getActiveThread(String sessionId) async =>
-      threadsToReturn.where((t) => t.isActive).firstOrNull;
+  Future<Thread?> getActiveThread(
+    String sessionId, {
+    CancelToken? cancelToken,
+  }) async => threadsToReturn.where((t) => t.isActive).firstOrNull;
 
   @override
-  Future<bool> deleteThread(String sessionId, String threadId) async {
+  Future<bool> deleteThread(
+    String sessionId,
+    String threadId, {
+    CancelToken? cancelToken,
+  }) async {
     threadsToReturn = threadsToReturn.where((t) => t.id != threadId).toList();
     return true;
   }

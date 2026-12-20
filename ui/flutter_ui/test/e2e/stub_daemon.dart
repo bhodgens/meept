@@ -12,6 +12,15 @@
 //   GET  /api/v1/sessions/{id}/messages -> {"messages": [], "total": N}
 //                                 (handleSessionMessages; total = session
 //                                 full count, not page length)
+//   GET  /api/v1/projects      -> {"projects": [...], "count": N}
+//                                 (handleProjectList; entries carry the
+//                                 project.Project JSON keys: id, name,
+//                                 mode, branch, local_path, status)
+//   GET  /api/v1/projects/{id}/status -> project.ProjectStatus
+//                                 (handleProjectStatus: branch, dirty,
+//                                 ahead, behind, modified_files; 404 when
+//                                 the test declared no status for that id,
+//                                 which the client treats as a failed call)
 //   GET  /api/v1/config/client -> {"content": "..."} (handleGetClientConfig)
 //   GET  /api/v1/status        -> {"status": "ok"}
 //   GET  /api/v1/chat/stream   -> SSE, framing from internal/comm/http/sse.go:
@@ -159,6 +168,14 @@ class StubDaemon {
   final List<Map<String, dynamic>> _submittedBodies = [];
   List<Map<String, dynamic>> _sessions = const [];
 
+  /// Served by GET /api/v1/projects (production handleProjectList shape).
+  List<Map<String, dynamic>> _projects = const [];
+
+  /// Status returned by GET /api/v1/projects/{id}/status, keyed by project
+  /// id. A project absent here answers 404 — the "status unavailable"
+  /// branch providers must degrade over.
+  final Map<String, Map<String, dynamic>> _projectStatus = {};
+
   /// Per-session scripted bodies for GET /api/v1/sessions/{id}/messages.
   /// Unscripted sessions fall back to the empty-history shape
   /// ({messages: [], total: 0}) pinned in stub_daemon_test.dart.
@@ -294,6 +311,20 @@ class StubDaemon {
     );
   }
 
+  /// Script the GET /api/v1/projects list body (array of raw
+  /// project.Project maps — field names must already match the Go
+  /// struct's JSON keys: id, name, mode, branch, local_path, status).
+  void enqueueProjectList(List<Map<String, dynamic>> projects) {
+    _projects = List.of(projects);
+  }
+
+  /// Script GET /api/v1/projects/{id}/status for [projectId]. Without an
+  /// entry the endpoint answers 404, which clients treat as a failed
+  /// status read (branch/dirty degrade to empty).
+  void enqueueProjectStatus(String projectId, Map<String, dynamic> status) {
+    _projectStatus[projectId] = Map<String, dynamic>.from(status);
+  }
+
   /// Push [event] to every connected WebSocket client the daemon's
   /// per-connection session filter selects for it
   /// (transformBusEventToWS envelope: {"type": <type>, "data": <payload>}).
@@ -402,6 +433,25 @@ class StubDaemon {
           'messages': scripted?.messages ?? <Map<String, dynamic>>[],
           'total': scripted?.total ?? 0,
         });
+      }
+      if (req.method == 'GET' && path == '/api/v1/projects') {
+        // handleProjectList: {"projects": [...], "count": N}
+        return _writeJson(req, 200, {
+          'projects': _projects,
+          'count': _projects.length,
+        });
+      }
+      final projectStatusMatch = RegExp(
+        r'^/api/v1/projects/([^/]+)/status$',
+      ).firstMatch(path);
+      if (req.method == 'GET' && projectStatusMatch != null) {
+        final id = projectStatusMatch.group(1)!;
+        final status = _projectStatus[id];
+        if (status == null) {
+          return _writeJson(req, 404, {'error': 'project not found: $id'});
+        }
+        // handleProjectStatus writes project.ProjectStatus verbatim.
+        return _writeJson(req, 200, status);
       }
       if (req.method == 'GET' && path == '/api/v1/config/client') {
         // handleGetClientConfig: {"content": <json5 text>}

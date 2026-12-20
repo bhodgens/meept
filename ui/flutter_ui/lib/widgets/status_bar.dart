@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../theme/colors.dart';
@@ -13,20 +14,35 @@ import '../widgets/thread_selector.dart' show threadServiceProvider;
 /// review modal uses, reached through the daemon's REST bridge
 /// GET /api/v1/memory/review-queue). Gated on an active session so the
 /// widget tests stay hermetic (no network without a session).
+///
+/// Cancels its request in `ref.onDispose`: the bar unmounts with its screen,
+/// and an un-cancelled dio call leaves its timeout timer armed after the
+/// widget tree is gone (issue #285 — the widget-test "a timer is still
+/// pending" failure). The cancelled path falls through the same `catch` and
+/// resolves 0, so the return type and every caller stay unchanged.
 final memoryReviewPendingProvider = FutureProvider.autoDispose<int>((
   ref,
 ) async {
   final session = ref.watch(activeSessionProvider);
   if (session == null) return 0;
   final client = ref.watch(sdkClientProvider);
+  final cancel = CancelToken();
+  ref.onDispose(cancel.cancel);
   try {
-    final res = await client.dio.get('/api/v1/memory/review-queue');
+    final res = await client.dio.get(
+      '/api/v1/memory/review-queue',
+      cancelToken: cancel,
+    );
     final data = res.data;
     if (data is Map) {
       return (data['total'] as num?)?.toInt() ?? 0;
     }
     return 0;
   } catch (e) {
+    if (e is DioException && CancelToken.isCancel(e)) {
+      debugPrint('[status-bar] review-queue fetch cancelled on dispose');
+      return 0;
+    }
     debugPrint('[status-bar] review-queue fetch failed: $e');
     return 0;
   }
@@ -36,12 +52,20 @@ final memoryReviewPendingProvider = FutureProvider.autoDispose<int>((
 /// "branch: <name>" when the session has a leaf message and branches are
 /// enabled; the GUI equivalent is the active thread's topic label, fetched
 /// only when the session actually has messages).
+///
+/// Same disposal contract as [memoryReviewPendingProvider]: the in-flight
+/// thread lookup is cancelled when the provider goes away.
 final sessionBranchProvider = FutureProvider.autoDispose
     .family<String?, String>((ref, sessionId) async {
       final session = ref.watch(activeSessionProvider);
       if (session == null || session.leafMessageId == null) return null;
       final service = ref.watch(threadServiceProvider);
-      final thread = await service.getActiveThread(sessionId);
+      final cancel = CancelToken();
+      ref.onDispose(cancel.cancel);
+      final thread = await service.getActiveThread(
+        sessionId,
+        cancelToken: cancel,
+      );
       return thread?.topicLabel;
     });
 
