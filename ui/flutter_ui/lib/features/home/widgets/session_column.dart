@@ -40,11 +40,10 @@ import '../../../services/websocket_service.dart';
 import '../../../theme/app_palette.dart';
 import '../../../theme/palette_provider.dart';
 import '../../../widgets/error_banner.dart' show ErrorText;
-// Reuse the status bar's pending counters rather than minting a second
-// fetch path: the status bar already owns these two providers (TUI parity
-// spans) and they hit the same daemon endpoints the panels use.
-import '../../../widgets/status_bar.dart'
-    show memoryReviewPendingProvider, sessionPendingChangesProvider;
+// The review-count provider comes from the settings bar it shares with the
+// status spans; the pending-changes count comes from
+// `providers/session_pending_changes.dart` (re-exported by providers.dart).
+import '../../../widgets/status_bar.dart' show memoryReviewPendingProvider;
 
 /// Width of the column (GUI-C2: 288 default, min 240, max 380). The rail
 /// shell owns the resize affordance; the column only reports its intrinsic

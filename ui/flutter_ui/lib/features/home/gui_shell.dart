@@ -12,6 +12,8 @@ import '../../providers/status_message_provider.dart';
 import '../../providers/tool_exit_guard.dart';
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
+import '../../widgets/command_palette.dart' show CommandPalette;
+
 import 'section_content.dart';
 import 'tools_dropdown.dart' show HamburgerMenu, openToolFromMenu;
 import 'widgets/connection_status.dart' show showConnectionStatus;
@@ -22,7 +24,7 @@ import 'widgets/gui_rail.dart'
     show GuiRail, kRailContainerKey, kRailWidthExpanded;
 import 'widgets/gui_topbar.dart';
 import 'widgets/help_dialog.dart' show showShortcutHelp;
-import 'widgets/palette_dialog.dart' show showCommandPalette;
+import 'widgets/palette_dialog.dart' show showCommandPalette, applyPaletteItem;
 import 'widgets/session_column.dart';
 import 'widgets/session_description_dialog.dart'
     show showEditSessionDescription;
@@ -107,9 +109,9 @@ class _GuiShellState extends ConsumerState<GuiShell> {
   /// focus (a composer-focused or dialog-focused Escape is not ours).
   final FocusNode _drawerFocusNode = FocusNode(debugLabel: 'context-drawer');
 
-  /// One controller for the whole shell: the leader key, the palette and the
-  /// direct chords all land here, and every section callback is retargeted to
-  /// [GuiSection] rather than the retired `HomeTab`.
+  /// One controller for the whole shell: the rail keys, the palette and the
+  /// window shortcuts all dispatch through it, and every section callback is
+  /// typed to [GuiSection] rather than any per-shell tab enum.
   late final LeaderKeyController _leaderController;
 
   /// Guard so the one-shot auto-resume runs once per shell instance, exactly
@@ -138,6 +140,9 @@ class _GuiShellState extends ConsumerState<GuiShell> {
     _leaderController.onStopCurrentTurn = _stopCurrentTurn;
     _leaderController.onToggleDrawer = _toggleDrawer;
     _leaderController.onEscape = _closeDrawerOnEscape;
+    // Bare letters: the rail prints c s l t e o q and the palette prints one
+    // key per row, so this is the path that makes those hints true.
+    _leaderController.onSingleKey = _dispatchSingleKey;
 
     // Nothing is fetched at mount: the daemon is not necessarily reachable
     // yet, and the connection listener in build() is the single refresh
@@ -302,6 +307,41 @@ class _GuiShellState extends ConsumerState<GuiShell> {
 
   void _openCommandPalette() {
     showCommandPalette(context, onPick: _handlePalettePick);
+  }
+
+  /// One bare keystroke → a section (rail keys) or a palette row.
+  ///
+  /// Text inputs win: while the composer or any other [EditableText] holds
+  /// focus the character belongs to typing, so nothing here fires. Both tables
+  /// are the ones the UI prints ([kSectionKeys] on the rail,
+  /// [CommandPalette.keyIndex] in the palette), so a hint a user can read is a
+  /// key that actually dispatches.
+  bool _dispatchSingleKey(String char) {
+    if (_isTextInputFocused()) return false;
+    final key = char.toLowerCase();
+    for (final entry in kSectionKeys.entries) {
+      if (entry.value == key) {
+        unawaited(_requestSection(entry.key));
+        return true;
+      }
+    }
+    // 'f' keeps its shipped semantics: global search from the sessions
+    // section only (Help row and TUI both say so), not a jump from anywhere.
+    if (key == 'f') {
+      _globalSearchFromSessions();
+      return true;
+    }
+    final item = CommandPalette.keyIndex[key];
+    if (item == null) return false;
+    // Same dispatch the palette dialog runs, so a pressed letter and a
+    // clicked row behave identically.
+    applyPaletteItem(
+      item,
+      router: GoRouter.of(context),
+      navigator: Navigator.of(context),
+      onDispatch: _handlePalettePick,
+    );
+    return true;
   }
 
   /// Plain-`f` global search only fires from the sessions section, matching

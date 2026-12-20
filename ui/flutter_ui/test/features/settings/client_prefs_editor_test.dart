@@ -89,7 +89,9 @@ void main() {
     expect(find.widgetWithText(TextField, '3'), findsOneWidget);
     // 5 bool toggles + the M9 time-display toggle.
     expect(find.byType(Switch), findsNWidgets(7));
-    expect(find.byType(DropdownButton<String>), findsNWidgets(2));
+    // One dropdown is left after leaf 01-04 retired the gui.layout choice
+    // (the one-shell world has no layout to pick): chat verbosity only.
+    expect(find.byType(DropdownButton<String>), findsNWidgets(1));
   });
 
   testWidgets('toggling a switch PATCHes the dotted key', (tester) async {

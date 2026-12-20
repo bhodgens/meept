@@ -2,18 +2,12 @@
 // 03-restore-queue-visibility T1; F-ORCH-7, notes-plan-hitl F2/F3).
 //
 // Pins the GUI half of the aligned restore policy: on (re)connect the
-// top-tabs HomeScreen must honor session.auto_resume exactly like the
-// sidebar layout and the TUI:
+// rail shell (GuiShell) must honor session.auto_resume exactly like the TUI:
 //   - auto_resume=true: restore the LAST session (most recent activity),
 //     not "reuse any empty session or create a new one".
 //   - auto_resume=false: explicit empty start - no session auto-selected.
 //
-// RED today: home_screen.dart _onConnectionChanged never reads
-// renderingPrefsProvider.autoResume (sidebar does) and picks
-// findReusableEmptySession() ?? createSession - the most-recent session
-// with real history is never restored (policy divergence, F-ORCH-7).
-//
-// Harness: the real HomeScreen on a router with stubbed SDK/WS (same
+// Harness: the real GuiShell on a router with stubbed SDK/WS (same
 // pattern as tool_exit_guard_test.dart); connection flips through
 // connectionStateProvider after mount so the one-time initial selection
 // runs against the seeded session list.
@@ -22,7 +16,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:meept_ui/features/home/home_screen.dart';
+import 'package:meept_ui/core/gui_section.dart' show GuiSection;
+import 'package:meept_ui/features/home/gui_shell.dart' show GuiShell;
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/providers/rendering_prefs_provider.dart';
 import 'package:meept_ui/services/sdk_client.dart';
@@ -95,7 +90,15 @@ class _ConnectedWs extends MockWebSocketService {
 GoRouter _homeRouter() => GoRouter(
   initialLocation: '/',
   routes: [
-    GoRoute(path: '/', builder: (_, __) => const HomeScreen()),
+    GoRoute(
+      path: '/',
+      builder: (_, __) => const GuiShell(
+        section: GuiSection.chat,
+        body: SizedBox.shrink(),
+        column: SizedBox.shrink(),
+        drawer: SizedBox.shrink(),
+      ),
+    ),
     GoRoute(
       path: '/sessions',
       builder: (_, __) => const Scaffold(body: Text('sessions marker')),
@@ -119,7 +122,7 @@ GoRouter _homeRouter() => GoRouter(
   ],
 );
 
-/// Pumps the real HomeScreen DISCONNECTED, then flips the connection so
+/// Pumps the real GuiShell DISCONNECTED, then flips the connection so
 /// the one-time initial-selection path runs against the seeded list.
 Future<ProviderContainer> _pumpAndConnect(
   WidgetTester tester, {

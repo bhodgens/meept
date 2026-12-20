@@ -180,7 +180,7 @@ class _ModifierKeyInitializerState
     // Load the modifier key preference from storage
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(modifierKeyProvider.notifier).load();
-      ref.read(guiLayoutProvider.notifier).load();
+      // (the retired gui.layout preference is no longer loaded: one shell)
       // Load rendering prefs from the daemon config (best-effort; the
       // daemon may not be reachable yet — defaults hold until it is).
       ref

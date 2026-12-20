@@ -16,8 +16,6 @@ import '../../theme/colors.dart';
 import '../../theme/typography.dart';
 import '../../providers/providers.dart';
 import '../../providers/status_message_provider.dart';
-import '../../providers/tab_activation_provider.dart';
-import '../home/home_screen.dart' show HomeTab;
 import 'slash_autocomplete.dart';
 
 /// Image file extensions that should be uploaded as multimodal image parts
@@ -1421,15 +1419,18 @@ class _ChatInputState extends ConsumerState<ChatInput>
   /// The agents tab renders EvalRunsPanel only when an agent is active, so
   /// activating the tab alone is not always enough — a follow-up owns that
   /// layout. Navigate to /agents and report via status message.
+  ///
+  /// Leaf 01-04: the old `tabActivationProvider` write is gone (the enum it
+  /// carried died with the legacy shells); the route IS the switch.
   void _showEvalRuns() {
-    ref.read(tabActivationProvider.notifier).state = HomeTab.agents;
+    router.go('/agents');
     showStatusMessage(ref, 'eval runs: see agents tab panel');
     _resetInputState();
   }
 
   /// /facts — surface the facts panel (same agents-tab pane as eval runs).
   void _showFacts() {
-    ref.read(tabActivationProvider.notifier).state = HomeTab.agents;
+    router.go('/agents');
     showStatusMessage(ref, 'facts: see agents tab panel');
     _resetInputState();
   }

@@ -1,6 +1,6 @@
 /// Single navigation model for the rail shell (GUI-C1).
 ///
-/// Replaces `HomeTab` for shell purposes. The declaration order IS the rail
+/// Replaces the retired per-shell tab enum. The declaration order IS the rail
 /// order and the `cmd`/`ctrl`+1..7 order, so a reordering here reorders both
 /// surfaces at once — add a section at the end or not at all.
 library;

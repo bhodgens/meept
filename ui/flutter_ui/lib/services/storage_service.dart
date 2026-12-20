@@ -248,9 +248,13 @@ class StorageService {
     await _prefs?.setString(_modifierKeyPref, value);
   }
 
-  /// GUI layout preference: "toptabs" (default) or "sidebar".
-  /// Reads from SharedPreferences first, then falls back to client.json5 file,
-  /// then to the MEEPT_GUI_LAYOUT dart-define (injected by Makefile for web).
+  /// Retired GUI layout preference (`gui.layout`: `toptabs` / `sidebar`).
+  ///
+  /// Read-only for one release: the one-shell world (GUI-C1, leaf 01-04 of the
+  /// 20261219-gui-rail-shell tree) has no second shell, so nothing consumes the
+  /// value any more. The Go side still writes the field; the client reads and
+  /// ignores it so an existing client.json5 never fails to load. Delete this
+  /// method with the config field, one release after the shell ships.
   String? getGuiLayout() {
     // SharedPreferences takes priority (set via UI)
     final prefsValue = _prefs?.getString(_guiLayoutPref);

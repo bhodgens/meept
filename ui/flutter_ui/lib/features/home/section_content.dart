@@ -16,12 +16,11 @@ import '../tasks/tasks_tab.dart';
 
 /// Section body router — the single place a [GuiSection] turns into a body.
 ///
-/// Renamed from `TabContent`/`HomeTab` by leaf 01-02 of the
-/// 20261219-gui-rail-shell tree: the shell owns the chrome and the route, and
-/// this widget only answers "what fills the centre pane for this section".
-/// The switch is exhaustive and ordered like [GuiSection.values] — adding a
-/// section must fail to compile here rather than fall through to a `default:`
-/// body.
+/// Leaf 01-02 of the 20261219-gui-rail-shell tree: the shell owns the chrome
+/// and the route, and this widget only answers "what fills the centre pane for
+/// this section". The switch is exhaustive and ordered like
+/// [GuiSection.values] — adding a section must fail to compile here rather
+/// than fall through to a `default:` body.
 class SectionContent extends ConsumerWidget {
   final GuiSection section;
   final Session? activeSession;

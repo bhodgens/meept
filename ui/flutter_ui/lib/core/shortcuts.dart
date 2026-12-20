@@ -69,8 +69,8 @@ class LeaderKeyController extends ChangeNotifier {
   /// Defaults to false (branches disabled, use threads instead).
   bool branchesEnabled = false;
 
-  /// Set this callback to route tab switches from the shortcut layer
-  /// up to the containing widget. Index maps to [HomeTab.values].
+  /// Set this callback to route section switches from the shortcut layer
+  /// up to the containing widget. Index maps to [GuiSection.values].
   void Function(int index)? onTabSelected;
 
   /// Set this callback to focus the chat input, optionally with '/' prefix.
@@ -113,6 +113,13 @@ class LeaderKeyController extends ChangeNotifier {
 
   /// Open the command palette dialog (replaces the former leader mode).
   VoidCallback? onShowCommandPalette;
+
+  /// One bare (unmodified) keystroke, for the rail/palette letters.
+  ///
+  /// The rail prints `c s l t e o q` next to every section and the palette
+  /// prints a letter per row. Those letters do nothing unless a real dispatch
+  /// path exists; this hook is it. Returning true consumes the press.
+  bool Function(String char)? onSingleKey;
 
   /// Cycle the verbosity level (Ctrl+V on all platforms, TUI parity).
   VoidCallback? onCycleVerbosity;
@@ -207,6 +214,17 @@ class LeaderKeyController extends ChangeNotifier {
       return KeyEventResult.handled;
     }
 
+    // --- bare letter → rail section / palette entry (one keystroke) ---
+    // Every rail key hint and palette row is a real binding through here; the
+    // shell declines while a text field holds focus, so typing is unaffected.
+    final character = _singleCharacter(event);
+    if (character != null) {
+      final singleKey = onSingleKey;
+      if (singleKey != null && singleKey(character)) {
+        return KeyEventResult.handled;
+      }
+    }
+
     // Escape stays with the Focus system (dialogs/popups dismiss via
     // EscapeIntent) unless a receiver claims the press. The shell claims it
     // only while the drawer holds focus and no dialog is on top.
@@ -284,6 +302,22 @@ class LeaderKeyController extends ChangeNotifier {
     if (event is! KeyDownEvent) return false;
     if (event.logicalKey != LogicalKeyboardKey.keyF) return false;
     return HardwareKeyboard.instance.isControlPressed;
+  }
+
+  /// The printable character of an unmodified key-down, or null.
+  ///
+  /// Modifier chords are handled above this point; a character carrying
+  /// ctrl/meta/alt is not a bare key and is left alone. Shift is allowed and
+  /// folded to lower case by the caller, so `L` and `l` are one binding.
+  static String? _singleCharacter(KeyEvent event) {
+    final character = event.character;
+    if (character == null || character.isEmpty) return null;
+    if (character.codeUnits.length != 1) return null;
+    final hw = HardwareKeyboard.instance;
+    if (hw.isControlPressed || hw.isMetaPressed || hw.isAltPressed) {
+      return null;
+    }
+    return character;
   }
 
   /// Detect the context-drawer chord: `cmd+\` on macOS, `ctrl+\` everywhere.

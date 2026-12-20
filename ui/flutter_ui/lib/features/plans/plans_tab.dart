@@ -9,8 +9,6 @@ import '../../widgets/background_image.dart';
 import '../../models/api_models.dart';
 import '../../models/ws_events.dart' show WsEventTypes;
 import '../../providers/providers.dart';
-import '../../providers/tab_activation_provider.dart'
-    show keyboardFocusProvider;
 
 class PlansTab extends ConsumerStatefulWidget {
   const PlansTab({super.key});
@@ -171,11 +169,6 @@ class _PlansTabState extends ConsumerState<PlansTab> {
         else
           Expanded(
             child: Focus(
-              onFocusChange: (hasFocus) {
-                if (hasFocus) {
-                  ref.read(keyboardFocusProvider.notifier).setFocusedPane(0);
-                }
-              },
               onKeyEvent: _handleKey,
               child: ListView.builder(
                 itemCount: planState.plans.length,
