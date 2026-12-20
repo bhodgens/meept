@@ -418,7 +418,8 @@ func TestPlansViewTaskGate(t *testing.T) {
 	hp.send(EventStreamDataMsg{Events: []BusEvent{gatePendingApprovalEvent(taskID, sessID, 6)}})
 	hp.settle(100, 30)
 
-	switchView(t, hp, "p")
+	// TUI-C2: plans moved from p to l (projects took p).
+	switchView(t, hp, "l")
 	settleAsync()
 	app := hp.finish(100, 30)
 	if app.ActiveView() != ViewPlans {

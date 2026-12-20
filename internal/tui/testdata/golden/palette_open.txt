@@ -9,14 +9,16 @@
                │    [t]  tasks - switch to tasks view           │
                │    [q]  queue - switch to queue view           │
                │    [m]  memory - switch to memory view         │
-               │    [p]  plans - switch to plans view           │
+               │    [/]  search - search sessions and tasks     │
+               │    [l]  plans - switch to plans view           │
                │    [e]  agents - switch to employees view      │
+               │    [o]  overwatch - project mission board      │
                │    [a]  activity view - agent activity,        │
                │  findings + drift                              │
                │    [b]  kanban board - work-item board:        │
                │  move/takeover/assign cards                    │
                │    [y]  toggle sidebar - show/hide sidebar     │
-               │    [o]  projects - manage projects             │
+               │    [p]  projects - manage projects             │
                │    [v]  memory review - review pending auto-   │
                │  claims (promote/reject)                       │
                │    [u]  users - multi-user awareness (manage   │

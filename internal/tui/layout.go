@@ -86,4 +86,3 @@ func shellColumns(width int) ShellColumns {
 	}
 	return cols
 }
-
