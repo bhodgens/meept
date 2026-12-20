@@ -1,62 +1,70 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../theme/colors.dart';
-import '../../theme/typography.dart';
+import '../../core/gui_section.dart';
+import '../../models/api_models.dart';
 import '../../providers/providers.dart';
 import '../../providers/status_message_provider.dart';
-import 'home_screen.dart';
-import '../chat/chat_tab.dart';
-import '../sessions/sessions_overview_tab.dart';
-import '../plans/plans_tab.dart';
-import '../tasks/tasks_tab.dart';
+import '../../theme/colors.dart';
+import '../../theme/typography.dart';
 import '../agents/agents_tab.dart';
+import '../chat/chat_tab.dart';
 import '../overwatch/overwatch_tab.dart';
+import '../plans/plans_tab.dart';
 import '../queue/queue_tab.dart' as queue;
-import '../../models/api_models.dart';
+import '../sessions/sessions_overview_tab.dart';
+import '../tasks/tasks_tab.dart';
 
-/// Tab content router - displays the selected tab's content
-class TabContent extends ConsumerWidget {
-  final HomeTab selectedTab;
+/// Section body router — the single place a [GuiSection] turns into a body.
+///
+/// Renamed from `TabContent`/`HomeTab` by leaf 01-02 of the
+/// 20261219-gui-rail-shell tree: the shell owns the chrome and the route, and
+/// this widget only answers "what fills the centre pane for this section".
+/// The switch is exhaustive and ordered like [GuiSection.values] — adding a
+/// section must fail to compile here rather than fall through to a `default:`
+/// body.
+class SectionContent extends ConsumerWidget {
+  final GuiSection section;
   final Session? activeSession;
 
-  const TabContent({super.key, required this.selectedTab, this.activeSession});
+  const SectionContent({super.key, required this.section, this.activeSession});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    switch (selectedTab) {
-      case HomeTab.chat:
-        // When no session is active yet (e.g. before auto-create completes
-        // or if it failed), render a placeholder instead of fabricating a
-        // 'default' session ID that would 404 on every API call.
+    switch (section) {
+      case GuiSection.chat:
+        // When no session is active yet (e.g. before auto-create completes or
+        // if it failed), render a placeholder instead of fabricating a
+        // 'default' session ID that would 404 on every API call. [ChatTab]
+        // only ever receives a real server-side id.
         final session = activeSession;
         if (session == null) {
           return const _NoSessionPlaceholder();
         }
         return ChatTab(sessionId: session.id);
-      case HomeTab.sessions:
+      case GuiSection.sessions:
         return const SessionsOverviewTab();
-      case HomeTab.plans:
+      case GuiSection.plans:
         return const PlansTab();
-      case HomeTab.tasks:
+      case GuiSection.tasks:
         return const TasksTab();
-      case HomeTab.agents:
+      case GuiSection.agents:
         return const AgentsTab();
-      case HomeTab.overwatch:
+      case GuiSection.overwatch:
         return const OverwatchTab();
-      case HomeTab.queue:
+      case GuiSection.queue:
         return const queue.QueueTab();
     }
   }
 }
 
-/// Rendered in the chat tab when no session is active.  Avoids fabricating
+/// Rendered in the chat section when no session is active.  Avoids fabricating
 /// a `'default'` session ID just to give [ChatTab] a non-null string, which
 /// would otherwise cause noise from `GET /sessions/default/messages` 404s.
 ///
 /// The placeholder is itself the entry point for session creation from the
-/// chat tab: tapping the action text calls [SessionNotifier.createSession]
+/// chat section: tapping the action text calls [SessionNotifier.createSession]
 /// directly (mirroring `SessionsList._createQuickSession`) so the user never
-/// has to leave the chat tab to recover from "no session".
+/// has to leave the chat section to recover from "no session".
 class _NoSessionPlaceholder extends ConsumerStatefulWidget {
   const _NoSessionPlaceholder();
 
@@ -86,7 +94,7 @@ class _NoSessionPlaceholderState extends ConsumerState<_NoSessionPlaceholder> {
     }
     ref.read(activeSessionProvider.notifier).state = session;
     // No setState needed: setting activeSessionProvider re-renders
-    // TabContent, which swaps this placeholder out for ChatTab.
+    // SectionContent, which swaps this placeholder out for ChatTab.
   }
 
   @override

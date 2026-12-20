@@ -145,6 +145,13 @@ class LeaderKeyController extends ChangeNotifier {
       return KeyEventResult.handled;
     }
 
+    // --- Ctrl+1..7 → section, in GuiSection.values order (GUI-C1) ---
+    final sectionIndex = _sectionIndexFor(event);
+    if (sectionIndex != null) {
+      onTabSelected?.call(sectionIndex);
+      return KeyEventResult.handled;
+    }
+
     // --- Ctrl+V verbosity (all platforms, TUI parity) ---
     if (_isVerbosityTrigger(event)) {
       onCycleVerbosity?.call();
@@ -189,6 +196,31 @@ class LeaderKeyController extends ChangeNotifier {
     // Escape is intentionally ignored here — the Focus system handles
     // dismissal of dialogs/popups via EscapeIntent.
     return KeyEventResult.ignored;
+  }
+
+  /// The seven number-row keys, in [GuiSection.values] order.
+  ///
+  /// The rail's letters (`c/s/l/t/e/o/q`) are the TUI bindings; the digits are
+  /// the shell's own order-stable chords, so adding a section at the end of
+  /// the enum extends the range without renumbering anything.
+  static const List<LogicalKeyboardKey> sectionDigitKeys = [
+    LogicalKeyboardKey.digit1,
+    LogicalKeyboardKey.digit2,
+    LogicalKeyboardKey.digit3,
+    LogicalKeyboardKey.digit4,
+    LogicalKeyboardKey.digit5,
+    LogicalKeyboardKey.digit6,
+    LogicalKeyboardKey.digit7,
+  ];
+
+  /// 0-based section index for a Ctrl+digit press, or null.
+  static int? _sectionIndexFor(KeyEvent event) {
+    final hw = HardwareKeyboard.instance;
+    if (!hw.isControlPressed || hw.isMetaPressed || hw.isAltPressed) {
+      return null;
+    }
+    final index = sectionDigitKeys.indexOf(event.logicalKey);
+    return index < 0 ? null : index;
   }
 
   /// Plain-Ctrl (no meta/shift/alt) trigger check, used for the TUI-parity
@@ -283,6 +315,14 @@ class _AppShortcutsState extends ConsumerState<AppShortcuts> {
         // Ctrl+C → stop current turn (TUI parity; no quit semantics in GUI)
         const SingleActivator(LogicalKeyboardKey.keyC, control: true): () =>
             widget.controller.onStopCurrentTurn?.call(),
+        // `?` → keyboard shortcut reference. Two activators because layouts
+        // disagree: US reports the question-mark key itself, most others
+        // report shift+slash. The shell's handler ignores the press while a
+        // text field has focus, so typing `?` into the composer is unaffected.
+        const SingleActivator(LogicalKeyboardKey.question): () =>
+            widget.controller.onShowHelp?.call(),
+        const SingleActivator(LogicalKeyboardKey.slash, shift: true): () =>
+            widget.controller.onShowHelp?.call(),
       },
       child: Focus(
         autofocus: true,

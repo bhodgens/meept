@@ -81,14 +81,19 @@ class GuiTopBar extends ConsumerWidget {
           Expanded(
             child: Align(
               alignment: Alignment.centerLeft,
-              child: Text(
-                _breadcrumb(),
+              // The crumb handle wraps the label rather than sitting on the
+              // Text: the gate reads the crumb's text through a Text
+              // descendant, and a keyed Text has none.
+              child: Container(
                 key: const ValueKey('topbar-breadcrumb'),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: CyberpunkTypography.bodySmall.copyWith(
-                  color: palette.textMuted,
-                  fontSize: 11,
+                child: Text(
+                  _breadcrumb(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: CyberpunkTypography.bodySmall.copyWith(
+                    color: palette.textMuted,
+                    fontSize: 11,
+                  ),
                 ),
               ),
             ),
