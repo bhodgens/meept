@@ -100,23 +100,16 @@ bool sessionNeedsReview({
   required int pendingClaims,
 }) => pendingChanges > 0 || pendingClaims > 0;
 
-/// `N msgs` source: the session's TOTAL persisted message count.
+/// The row's meta line — `N msgs · when`, with the count OMITTED when the
+/// daemon did not report one.
 ///
-/// `/api/v1/sessions/{id}/messages` reports the full count alongside one
-/// page, so a `limit: 1` page is enough — the column never downloads a
-/// transcript to count it. Failure yields 0 (the row still renders).
-final sessionMessageCountProvider = FutureProvider.autoDispose
-    .family<int, String>((ref, sessionId) async {
-      if (sessionId.isEmpty) return 0;
-      final client = ref.watch(sdkClientProvider);
-      try {
-        final page = await client.getMessagesPage(sessionId, limit: 1);
-        return page.total;
-      } catch (e) {
-        debugPrint('[session-column] message count $sessionId: $e');
-        return 0;
-      }
-    });
+/// The count is `session.message_count` off the LIST payload (issue #283):
+/// one store-side count for the whole list, zero per-row requests. A null
+/// count means an older daemon omitted the key, so the line degrades to the
+/// timestamp alone — it must NOT fall back to fetching (that per-row fetch WAS
+/// the N+1). 0 is a real count and renders `0 msgs`, never a hidden line.
+String sessionMetaLine({required int? messageCount, required String when}) =>
+    messageCount == null ? when : '$messageCount msgs · $when';
 
 // -----------------------------------------------------------------------------
 // Run state (the row's status dot)
@@ -694,10 +687,11 @@ class _SessionRow extends ConsumerWidget {
     final palette = ref.watch(paletteProvider);
     final runStatus =
         ref.watch(sessionRunStatusProvider)[session.id] ?? SessionRunStatus.ok;
-    final count = ref
-        .watch(sessionMessageCountProvider(session.id))
-        .maybeWhen(data: (v) => '$v msgs', orElse: () => '— msgs');
     final when = relativeSessionTime(session.lastActivity ?? session.createdAt);
+    final meta = sessionMetaLine(
+      messageCount: session.messageCount,
+      when: when,
+    );
     final title = session.title.isEmpty ? 'unnamed' : session.title;
 
     return Semantics(
@@ -740,7 +734,7 @@ class _SessionRow extends ConsumerWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      '$count · $when',
+                      meta,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: 10, color: palette.textMuted),

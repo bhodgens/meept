@@ -733,6 +733,16 @@ class Session with _$Session {
     /// Backend field: leaf_message_id (*int64, omitted when null).
     /// Null means the session has no messages — i.e. it's empty.
     @JsonKey(name: 'leaf_message_id') int? leafMessageId,
+
+    /// Backend field: total persisted message count (issue #283). The list
+    /// endpoint carries it on EVERY row from one store call, so the session
+    /// column renders `N msgs` without a per-row count request (the N+1 this
+    /// replaced).
+    ///
+    /// NULLABLE ON PURPOSE: an older daemon omits the key entirely. Null then
+    /// means "unknown", and the row HIDES the count instead of falling back
+    /// to a per-session fetch. 0 is a real value and renders as `0 msgs`.
+    @JsonKey(name: 'message_count') int? messageCount,
   }) = _Session;
 
   factory Session.fromJson(Map<String, dynamic> json) =>

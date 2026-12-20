@@ -216,12 +216,15 @@ AttentionPane decision queue right, per the mockup), the back affordance
 clears both providers. Data sources are the OW contracts: OW-C1
 `GET /api/v1/projects/{id}/missions` (missions carry goal/plans/tasks/rollup/
 asks + the leaf-07 `verdicts[]` fold-in) and OW-C2 `GET /api/v1/attention`
-(gate_approval/task_approval/budget/reopen/blocked). Drift rule: asks badges
+(gate_approval/task_approval/budget/reopen/blocked, plus `changes` from issue
+#287 — staged file changes, session-scoped at the source and attributed to a
+project through the session binding, resolved through `changes.accept`). Drift rule: asks badges
 and the pane watch the SAME `attentionProvider` — one count path. Resolve
 dispatches the feed's own envelope through `/api/v1/bus/call`: the item-level
 rpc names the live option, and leaf-07 option-level `options[].resolve`
 carries task_approval's paired reject -> `task.reject` (options with no
-backend rpc stay disabled with a tooltip). Poll cadence is 15s, armed only
+backend rpc stay disabled with a tooltip; the `changes` kind is the exception
+that lifts it — both of its options dispatch a registered method). Poll cadence is 15s, armed only
 while the tab is visible (activation-gated like the agents tab); failed polls
 keep the last data behind the stale banner. Theme follows AppPalette via
 `OverwatchColors` getters only (no literal hex — gate test). Pinned by

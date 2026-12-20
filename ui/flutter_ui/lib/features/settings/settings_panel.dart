@@ -6,6 +6,7 @@ import '../../services/storage_service.dart';
 import '../../theme/app_palette.dart';
 import '../../theme/colors.dart';
 import '../../theme/palette_provider.dart';
+import '../../theme/theme_default.dart';
 import '../../theme/typography.dart';
 import '../../core/constants.dart';
 import '../../providers/providers.dart';
@@ -462,7 +463,7 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
             storage.getUiTheme() ??
             (AppPalette.palettes.containsKey(storage.getTheme() ?? '')
                 ? storage.getTheme()!
-                : 'meept'),
+                : kDefaultPaletteName),
         SettingsFields.apiKey: '',
         SettingsFields.sttEnabled: false,
         SettingsFields.sttEngine: 'native',
