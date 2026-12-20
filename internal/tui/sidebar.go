@@ -167,10 +167,12 @@ func NewSidebarModel(rpc, eventRPC *RPCClient, styles *Styles, animationEnabled 
 		s.viz = viz.NewDispatchViz(30) // Default width
 	}
 
-	// Initialize sparklines
-	s.queueSparkline = components.NewSparkline("queue", 20)
-	s.workersSparkline = components.NewSparkline("workers", 20)
-	s.agentsSparkline = components.NewSparkline("agents", 20)
+	// Initialize sparklines. They render BARS ONLY: the metrics panel already
+	// writes an aligned label column, and passing a label here too printed
+	// "queue: queue:" on every metrics row (issue #284).
+	s.queueSparkline = components.NewSparkline("", 20)
+	s.workersSparkline = components.NewSparkline("", 20)
+	s.agentsSparkline = components.NewSparkline("", 20)
 
 	// Initialize plan view widget (rendered in the Plan sidebar panel;
 	// populated by refreshData from plan.list and updated on task.planned
@@ -202,8 +204,12 @@ func (s *SidebarModel) SetSize(width, height int) {
 	if s.viz != nil && width > 8 {
 		s.viz.SetSize(width - 6)
 	}
-	// Update sparkline widths
-	sparklineWidth := max(width-14, 5) // Account for label + padding
+	// Update sparkline widths. The sparklines render BARS ONLY — the metrics
+	// panel writes its own 10-cell label column — so the bar area is exactly
+	// what the panel content leaves after the border (2), the padding (2), the
+	// 2-space row indent, and that label column (10). Anything wider wraps the
+	// whole row onto a second line and splits "queue:" from its bars.
+	sparklineWidth := max(width-4-2-10, 5)
 	if s.queueSparkline != nil {
 		s.queueSparkline.SetWidth(sparklineWidth)
 	}

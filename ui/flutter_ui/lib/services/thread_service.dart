@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
 import 'sdk_client.dart';
@@ -46,15 +47,27 @@ class Thread {
 ///
 /// Wraps [SdkApiClient] calls to the thread endpoints under
 /// `/api/v1/sessions/{id}/threads`.
+///
+/// Every method takes an optional [CancelToken] so a caller that can be
+/// disposed while a request is in flight (the thread selector providers, the
+/// status-bar branch label) aborts the request instead of leaving dio's
+/// timeout timers armed. A cancelled request surfaces as the method's normal
+/// failure return (`[]` / `null` / `false`) — callers never see a new type.
 class ThreadService {
   final SdkApiClient _client;
 
   ThreadService(this._client);
 
   /// List all threads for a session.
-  Future<List<Thread>> listThreads(String sessionId) async {
+  Future<List<Thread>> listThreads(
+    String sessionId, {
+    CancelToken? cancelToken,
+  }) async {
     try {
-      final raw = await _client.dio.get('/api/v1/sessions/$sessionId/threads');
+      final raw = await _client.dio.get(
+        '/api/v1/sessions/$sessionId/threads',
+        cancelToken: cancelToken,
+      );
       final data = raw.data as Map<String, dynamic>?;
       final threadsRaw = data?['threads'] as List?;
       if (threadsRaw == null) return [];
@@ -73,6 +86,7 @@ class ThreadService {
     String sessionId, {
     String topicLabel = 'general',
     String? conversationId,
+    CancelToken? cancelToken,
   }) async {
     try {
       final body = <String, dynamic>{
@@ -82,6 +96,7 @@ class ThreadService {
       final raw = await _client.dio.post(
         '/api/v1/sessions/$sessionId/threads',
         data: body,
+        cancelToken: cancelToken,
       );
       final data = raw.data as Map<String, dynamic>?;
       if (data == null) return null;
@@ -93,10 +108,14 @@ class ThreadService {
   }
 
   /// Get the active thread for a session.
-  Future<Thread?> getActiveThread(String sessionId) async {
+  Future<Thread?> getActiveThread(
+    String sessionId, {
+    CancelToken? cancelToken,
+  }) async {
     try {
       final raw = await _client.dio.get(
         '/api/v1/sessions/$sessionId/threads/active',
+        cancelToken: cancelToken,
       );
       final data = raw.data as Map<String, dynamic>?;
       if (data == null) return null;
@@ -108,11 +127,16 @@ class ThreadService {
   }
 
   /// Set the active thread for a session.
-  Future<Thread?> setActiveThread(String sessionId, String threadId) async {
+  Future<Thread?> setActiveThread(
+    String sessionId,
+    String threadId, {
+    CancelToken? cancelToken,
+  }) async {
     try {
       final raw = await _client.dio.put(
         '/api/v1/sessions/$sessionId/threads/active',
         data: {'thread_id': threadId},
+        cancelToken: cancelToken,
       );
       final data = raw.data as Map<String, dynamic>?;
       if (data == null) return null;
@@ -124,9 +148,16 @@ class ThreadService {
   }
 
   /// Delete a thread by its ID.
-  Future<bool> deleteThread(String sessionId, String threadId) async {
+  Future<bool> deleteThread(
+    String sessionId,
+    String threadId, {
+    CancelToken? cancelToken,
+  }) async {
     try {
-      await _client.dio.delete('/api/v1/sessions/$sessionId/threads/$threadId');
+      await _client.dio.delete(
+        '/api/v1/sessions/$sessionId/threads/$threadId',
+        cancelToken: cancelToken,
+      );
       return true;
     } catch (e) {
       debugPrint('[thread-service] deleteThread failed: $e');

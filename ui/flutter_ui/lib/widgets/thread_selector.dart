@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -37,17 +38,38 @@ class ThreadSelectorState {
 }
 
 /// Notifier that loads and manages threads for a session.
+///
+/// Every request it starts passes [cancelToken] into [ThreadService], and
+/// [dispose] cancels it: a selector that goes away mid-load aborts the
+/// request instead of leaving dio's timeout timer armed after the widget
+/// tree is gone (issue #285). Post-await state writes are guarded on
+/// [mounted] so a late reply can never touch a disposed notifier.
 class ThreadSelectorNotifier extends StateNotifier<ThreadSelectorState> {
-  ThreadSelectorNotifier(this._service, this._sessionId)
-    : super(const ThreadSelectorState());
+  ThreadSelectorNotifier(
+    this._service,
+    this._sessionId, {
+    CancelToken? cancelToken,
+  }) : _cancel = cancelToken ?? CancelToken(),
+       super(const ThreadSelectorState());
 
   final ThreadService _service;
   final String _sessionId;
+  final CancelToken _cancel;
+
+  @override
+  void dispose() {
+    _cancel.cancel();
+    super.dispose();
+  }
 
   /// Load threads from the server.
   Future<void> load() async {
     state = state.copyWith(isLoading: true);
-    final threads = await _service.listThreads(_sessionId);
+    final threads = await _service.listThreads(
+      _sessionId,
+      cancelToken: _cancel,
+    );
+    if (!mounted) return;
     final active = threads.where((t) => t.isActive).firstOrNull;
     state = ThreadSelectorState(
       threads: threads,
@@ -58,7 +80,12 @@ class ThreadSelectorNotifier extends StateNotifier<ThreadSelectorState> {
 
   /// Switch to a different thread.
   Future<void> switchThread(String threadId) async {
-    final result = await _service.setActiveThread(_sessionId, threadId);
+    final result = await _service.setActiveThread(
+      _sessionId,
+      threadId,
+      cancelToken: _cancel,
+    );
+    if (!mounted) return;
     if (result != null) {
       state = state.copyWith(activeThreadId: threadId);
     }
@@ -69,7 +96,9 @@ class ThreadSelectorNotifier extends StateNotifier<ThreadSelectorState> {
     final result = await _service.createThread(
       _sessionId,
       topicLabel: topicLabel,
+      cancelToken: _cancel,
     );
+    if (!mounted) return;
     if (result != null) {
       await load();
     }
@@ -77,7 +106,12 @@ class ThreadSelectorNotifier extends StateNotifier<ThreadSelectorState> {
 
   /// Delete a thread by ID.
   Future<void> deleteThread(String threadId) async {
-    final success = await _service.deleteThread(_sessionId, threadId);
+    final success = await _service.deleteThread(
+      _sessionId,
+      threadId,
+      cancelToken: _cancel,
+    );
+    if (!mounted) return;
     if (success) {
       await load();
     }

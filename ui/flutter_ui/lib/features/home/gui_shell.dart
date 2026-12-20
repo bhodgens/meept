@@ -422,9 +422,10 @@ class _GuiShellState extends ConsumerState<GuiShell> {
       showStatusMessage(ref, 'nothing to stop');
       return;
     }
-    ref
-        .read(chatProvider(sid).notifier)
-        .sendSteer(sessionId: sid, text: '/stop');
+    // One stop mechanism: [ChatNotifier.stopTurn] delivers the same '/stop'
+    // steer this call site used to send inline, and records the transcript
+    // notice (issue #282). The composer's esc binding calls it too.
+    unawaited(ref.read(chatProvider(sid).notifier).stopTurn());
     showStatusMessage(ref, 'stop requested');
   }
 

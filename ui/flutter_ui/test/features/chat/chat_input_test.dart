@@ -4,6 +4,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:meept_ui/features/chat/chat_input.dart';
+import 'package:meept_ui/features/chat/chat_message_list.dart';
+import 'package:meept_ui/features/chat/find_state.dart';
 import 'package:meept_ui/features/chat/slash_autocomplete.dart';
 import 'package:meept_ui/models/api_models.dart';
 import 'package:meept_ui/providers/providers.dart';
@@ -81,6 +83,51 @@ class _RecordingChatNotifier extends _TestChatNotifier {
     String? agentId,
   }) async {
     sent.add(text);
+  }
+}
+
+/// SDK stub for the esc-stop tests (issue #282): records every steer payload
+/// the stop path delivers, so "the stop path ran exactly once" is an
+/// observable fact rather than a status string. Every init-path fetch is
+/// answered locally so no test future waits on the network.
+class _StopRecordingSdkClient extends _StubSdkClient {
+  final List<String> steers = <String>[];
+
+  @override
+  Future<String> getClientConfig() async => '';
+
+  @override
+  Future<List<Map<String, dynamic>>> listCustomCommands() async => [];
+
+  @override
+  Future<List<Map<String, dynamic>>> getSkillsRaw({String? category}) async =>
+      [];
+
+  @override
+  Future<List<Map<String, dynamic>>> listProjects() async => [];
+
+  @override
+  Future<List<Map<String, dynamic>>> listSessions({
+    int? limit,
+    List<String>? origin,
+  }) async => [];
+
+  @override
+  Future<({List<Map<String, dynamic>> messages, int total})> getMessagesPage(
+    String id, {
+    int offset = 0,
+    int limit = 200,
+    bool includeToolCalls = false,
+  }) async => (messages: <Map<String, dynamic>>[], total: 0);
+
+  @override
+  Future<Map<String, dynamic>> sendSteerMessage({
+    required String message,
+    required String conversationId,
+    String? source,
+  }) async {
+    steers.add(message);
+    return <String, dynamic>{'status': 'accepted'};
   }
 }
 
@@ -815,6 +862,243 @@ void main() {
       final row = sessions.firstWhere((s) => s.id == 'race-session');
       expect(row.description, 'research: weather question');
       expect(row.title, 'research: weather question');
+    });
+  });
+
+  // ===== esc stop turn (issue #282) =====
+  //
+  // The composer's hint line advertises 'esc stop turn'. These tests pin that
+  // the binding actually stops through the SHARED stop path, that the cancel
+  // lands in the transcript as a persistent notice, and that Escape keeps its
+  // dismiss/blur meaning whenever the composer does not own the press.
+  group('ChatInput - esc stop turn (#282)', () {
+    const sessionId = 'esc-session';
+
+    ChatMessage seed(String content) => ChatMessage(
+      id: 'seed-$content',
+      role: 'user',
+      content: content,
+      timestamp: DateTime(2026, 1, 1),
+    );
+
+    /// Pumps the composer AND the transcript in one tree so a single test can
+    /// assert the stop call and the notice row. The notifier is REAL (its
+    /// stopTurn -> sendSteer path is what is under test); only the SDK and the
+    /// socket are stubs.
+    Future<
+      (ProviderContainer, _StopRecordingSdkClient, GlobalKey<NavigatorState>)
+    >
+    pumpComposer(WidgetTester tester, {required ChatState state}) async {
+      final sdk = _StopRecordingSdkClient();
+      final ws = _ConnectedRaceWebSocket();
+      final container = ProviderContainer(
+        overrides: [
+          sdkClientProvider.overrideWithValue(sdk),
+          websocketProvider.overrideWithValue(ws),
+          chatProvider(sessionId).overrideWith(
+            (ref) => _TestChatNotifier(
+              sdkClient: sdk,
+              websocket: ws,
+              ttsNotifier: _StubTtsNotifier(),
+              sessionId: sessionId,
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.read(chatProvider(sessionId).notifier).state = state;
+
+      // Wide surface: the hint line drops its trailing hints when the pane is
+      // narrow, and the esc hint is the last one — the width assertion would
+      // otherwise test the drop rule instead of the binding.
+      tester.view.physicalSize = const Size(1400, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final navKey = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: ThemeData.dark(),
+            navigatorKey: navKey,
+            home: const Scaffold(
+              body: Column(
+                children: [
+                  Expanded(child: ChatMessageList(sessionId: sessionId)),
+                  ChatInput(sessionId: sessionId),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await pumpBounded(tester);
+      return (container, sdk, navKey);
+    }
+
+    /// The composer's own focus node (the TextField's).
+    FocusNode composerFocus(WidgetTester tester) => tester
+        .widget<TextField>(find.byType(TextField, skipOffstage: false))
+        .focusNode!;
+
+    List<ChatMessage> noticesIn(ProviderContainer container) => container
+        .read(chatProvider(sessionId))
+        .messages
+        .where((m) => m.role == ChatMessage.noticeRole)
+        .toList();
+
+    testWidgets(
+      'escape stops the turn through the shared stop path and leaves a '
+      'persistent cancel notice',
+      (tester) async {
+        final (container, sdk, _) = await pumpComposer(
+          tester,
+          state: ChatState(
+            messages: [seed('do the thing')],
+            isAgentProcessing: true,
+          ),
+        );
+
+        // The hint advertises the binding that is actually armed.
+        expect(find.textContaining('esc stop turn'), findsOneWidget);
+        expect(composerFocus(tester).hasFocus, isTrue);
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await pumpBounded(tester);
+
+        // (a) the stop path ran exactly once, with the '/stop' steer payload
+        // (the same one the explicit stop delivers).
+        expect(sdk.steers, ['/stop']);
+
+        // (b) the cancel is a transcript entry, not a transient status line.
+        expect(noticesIn(container).map((m) => m.content), ['turn cancelled']);
+        expect(find.text('turn cancelled'), findsOneWidget);
+        expect(find.text('stop requested'), findsNothing);
+        // The raw protocol string never becomes a user bubble.
+        expect(find.text('/stop'), findsNothing);
+
+        // It is chat state, so a rebuild keeps rendering it.
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(find.text('turn cancelled'), findsOneWidget);
+      },
+    );
+
+    testWidgets('with a dialog open escape does not stop the turn', (
+      tester,
+    ) async {
+      final (container, sdk, navKey) = await pumpComposer(
+        tester,
+        state: ChatState(
+          messages: [seed('do the thing')],
+          isAgentProcessing: true,
+        ),
+      );
+
+      // The palette and every dialog are modal ROUTES over the chat route.
+      unawaited(
+        navKey.currentState!.push(
+          MaterialPageRoute<void>(
+            builder: (_) => const AlertDialog(title: Text('stop work')),
+          ),
+        ),
+      );
+      await pumpBounded(tester);
+
+      // Hand focus back to the composer so the press really reaches its key
+      // handler: the ROUTE guard is what has to refuse the stop, not the
+      // dialog merely owning focus.
+      composerFocus(tester).requestFocus();
+      await tester.pump();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await pumpBounded(tester);
+
+      expect(sdk.steers, isEmpty);
+      expect(noticesIn(container), isEmpty);
+      expect(find.text('turn cancelled'), findsNothing);
+      // The press DID reach the composer's handler (it blurred the composer,
+      // Escape's ordinary meaning), so the refusal is the route guard rather
+      // than a key that never arrived.
+      expect(composerFocus(tester).hasFocus, isFalse);
+    });
+
+    testWidgets('idle composer: the hint says dismiss and escape blurs', (
+      tester,
+    ) async {
+      final (container, sdk, _) = await pumpComposer(
+        tester,
+        state: ChatState(messages: [seed('do the thing')]),
+      );
+
+      // Hint and behaviour agree: no turn, no stop advertised.
+      expect(find.textContaining('esc stop turn'), findsNothing);
+      expect(find.textContaining('esc dismiss'), findsOneWidget);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await pumpBounded(tester);
+
+      expect(sdk.steers, isEmpty);
+      expect(noticesIn(container), isEmpty);
+      // Escape kept its old meaning: the composer is no longer focused.
+      expect(composerFocus(tester).hasFocus, isFalse);
+    });
+
+    testWidgets('escape closes the find bar instead of stopping the turn', (
+      tester,
+    ) async {
+      final (container, sdk, _) = await pumpComposer(
+        tester,
+        state: ChatState(
+          messages: [seed('do the thing')],
+          isAgentProcessing: true,
+        ),
+      );
+
+      container.read(findBarVisibleProvider(sessionId).notifier).state = true;
+      await pumpBounded(tester);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await pumpBounded(tester);
+
+      expect(sdk.steers, isEmpty, reason: 'find owns escape while it is open');
+      expect(noticesIn(container), isEmpty);
+      expect(container.read(findBarVisibleProvider(sessionId)), isFalse);
+    });
+
+    test('escapeStopsTurn needs focus, a current route and a live turn', () {
+      expect(
+        escapeStopsTurn(
+          composerFocused: true,
+          routeIsCurrent: true,
+          turnActive: true,
+        ),
+        isTrue,
+      );
+      expect(
+        escapeStopsTurn(
+          composerFocused: false,
+          routeIsCurrent: true,
+          turnActive: true,
+        ),
+        isFalse,
+      );
+      expect(
+        escapeStopsTurn(
+          composerFocused: true,
+          routeIsCurrent: false,
+          turnActive: true,
+        ),
+        isFalse,
+      );
+      expect(
+        escapeStopsTurn(
+          composerFocused: true,
+          routeIsCurrent: true,
+          turnActive: false,
+        ),
+        isFalse,
+      );
     });
   });
 }

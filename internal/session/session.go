@@ -207,6 +207,21 @@ type Session struct {
 	// gate SO-05).
 	Agents []string `json:"agents"`
 
+	// MessageCount is the persisted message count for this session — the
+	// COUNT(*) over session_messages, i.e. the SAME total GET
+	// /api/v1/sessions/{id}/messages reports. It is projected by
+	// List/ListFiltered from ONE grouped aggregate query covering the
+	// whole page (issue #283: the GUI session list used to paint one
+	// count request per row), never a per-row query. Read projection
+	// only; nothing writes it through the Session struct.
+	//
+	// Pointer with omitempty on purpose: every list row carries the key
+	// (an empty session reports 0), while payloads that never joined the
+	// aggregate (Get, Create, GetMostRecent) omit it instead of claiming
+	// a false 0. Use Store.GetMessageCount for an exact single-session
+	// count.
+	MessageCount *int `json:"message_count,omitempty"`
+
 	// PlanMode is the per-session plan-mode collaboration flag (dsh
 	// DSH-9c): durable so a daemon restart does not drop an active
 	// plan-mode session back to execution mode. Written via
@@ -560,6 +575,12 @@ func (s *MemoryStore) ListFiltered(originAny []string) ([]*Session, error) {
 		}
 		sort.Strings(agents)
 		sess.Agents = agents
+		// message_count projection (issue #283): the in-memory store
+		// already holds the message slice, so the count is a map lookup
+		// on the same single pass — no per-row query exists here to
+		// begin with, and the value matches GetMessageCount exactly.
+		n := len(s.messages[sess.ID])
+		sess.MessageCount = &n
 	}
 
 	// Sort by last activity descending
