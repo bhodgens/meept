@@ -36,7 +36,7 @@ void showShortcutHelp(BuildContext context) {
             _buildHelpRow('cmd+k / ctrl+k', 'focus input (/)'),
             _buildHelpRow('cmd+f / ctrl+f', 'find in session'),
             _buildHelpRow('f', 'global search (sessions tab)'),
-            _buildHelpRow('esc', 'close / dismiss / blur'),
+            _buildHelpRow('esc', 'stop turn (composer) / close / dismiss'),
             const SizedBox(height: 8),
             Text(
               'ctrl = cmd on mac; ctrl+v matches TUI on all platforms',

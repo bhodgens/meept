@@ -301,12 +301,22 @@ class SdkApiClient {
   /// GET helper for endpoints that return a bare JSON array rather than a
   /// wrapped object (e.g. pending-changes listing, changes journal).
   /// Mirrors [_get] but coerces the response to a list of maps.
+  ///
+  /// [cancelToken] lets a caller (typically a Riverpod provider wiring
+  /// `ref.onDispose`) abort the request: dio completes the future with a
+  /// `DioExceptionType.cancel` error and tears down its timeout timers, so
+  /// nothing stays armed after the caller is gone.
   Future<List<Map<String, dynamic>>> _getList(
     String path, {
     Map<String, dynamic>? query,
+    CancelToken? cancelToken,
   }) async {
     try {
-      final response = await _dio.get(path, queryParameters: query);
+      final response = await _dio.get(
+        path,
+        queryParameters: query,
+        cancelToken: cancelToken,
+      );
       final data = response.data;
       if (data is! List) return <Map<String, dynamic>>[];
       return data
@@ -314,6 +324,10 @@ class SdkApiClient {
           .map((e) => Map<String, dynamic>.from(e))
           .toList();
     } on DioException catch (e) {
+      // A caller-initiated cancel (ref.onDispose) is not an API failure: let
+      // the caller see dio's own cancellation so it can tell "cancelled"
+      // from "the daemon rejected this".
+      if (CancelToken.isCancel(e)) rethrow;
       throw _handleError(e);
     }
   }
@@ -1406,10 +1420,18 @@ class SdkApiClient {
   /// Returns the raw pending-changes array for a session (bare JSON array).
   ///
   /// Each entry should be passed to `PendingChange.fromJson`.
+  ///
+  /// Pass [cancelToken] when the caller can go away before the reply lands
+  /// (the status-bar count provider does): cancelling aborts the request
+  /// instead of leaving it — and dio's receive-timeout timer — running.
   Future<List<Map<String, dynamic>>> listPendingChanges(
-    String sessionId,
-  ) async {
-    return _getList('/api/v1/sessions/$sessionId/pending-changes');
+    String sessionId, {
+    CancelToken? cancelToken,
+  }) async {
+    return _getList(
+      '/api/v1/sessions/$sessionId/pending-changes',
+      cancelToken: cancelToken,
+    );
   }
 
   /// Accepts a pending change, applying its diff to the working tree.

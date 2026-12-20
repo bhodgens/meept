@@ -38,6 +38,24 @@ class _ChatViewState extends ConsumerState<ChatView> {
     );
   }
 
+  /// Git branch of the project bound to the active session, or null.
+  ///
+  /// Path: session.projectId -> [projectStatusProvider] (the daemon's
+  /// project list + `/api/v1/projects/{id}/status`, which probes git for
+  /// the live branch). Returns null for an unbound session, a project that
+  /// is missing/local-mode, or a git project whose branch is empty, so the
+  /// header renders no chip rather than an empty one.
+  String? _sessionBranch(WidgetRef ref) {
+    final projectId = ref.watch(activeSessionProvider)?.projectId ?? '';
+    if (projectId.isEmpty) return null;
+    final status = ref.watch(projectStatusProvider(projectId)).valueOrNull;
+    if (status == null || !status.isActive || status.mode != 'git') {
+      return null;
+    }
+    final branch = status.branch.trim();
+    return branch.isEmpty ? null : branch;
+  }
+
   @override
   Widget build(BuildContext context) {
     debugPrint('[session-debug] ChatView.build sessionId=${widget.sessionId}');
@@ -69,13 +87,14 @@ class _ChatViewState extends ConsumerState<ChatView> {
 
     final session = ref.watch(activeSessionProvider);
 
-    // Branch chip source: the bound project's branch. Session carries no
-    // branch field of its own, so the active project is the only role that
-    // can name one.
-    final project = ref.watch(activeProjectProvider);
-    final branch = (project != null && project.branch.isNotEmpty)
-        ? project.branch
-        : null;
+    // Branch chip source: the git branch of the project bound to THIS
+    // session. A Session record carries no branch of its own (the daemon's
+    // session holds `project_id` only), so the branch comes from the bound
+    // project through [projectStatusProvider] — the same feed the status
+    // bar's project part reads (session.projectId -> GET project status).
+    // No session, no bound project, or no git branch means the header
+    // renders no chip at all — no placeholder, no empty chip.
+    final branch = _sessionBranch(ref);
 
     // Build header text matching TUI logic:
     // - Both name and description: SessionName │ Description...
@@ -142,7 +161,7 @@ class _ChatViewState extends ConsumerState<ChatView> {
                 if (branch != null) ...[
                   const SizedBox(width: 8),
                   Tooltip(
-                    message: 'git branch $branch',
+                    message: 'branch ${branch.toLowerCase()}',
                     child: Container(
                       key: const ValueKey('chat-header-branch'),
                       padding: const EdgeInsets.symmetric(

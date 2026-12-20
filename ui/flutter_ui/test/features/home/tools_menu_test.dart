@@ -3,6 +3,7 @@
 // entry's panel renders that shared back control, and the terminal tool
 // is no longer part of the GUI surface.
 
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -47,8 +48,9 @@ class _StubSdkClient extends SdkApiClient {
 
   @override
   Future<List<Map<String, dynamic>>> listPendingChanges(
-    String sessionId,
-  ) async => [];
+    String sessionId, {
+    CancelToken? cancelToken,
+  }) async => [];
 
   @override
   Future<List<Map<String, dynamic>>> listChangesJournal({

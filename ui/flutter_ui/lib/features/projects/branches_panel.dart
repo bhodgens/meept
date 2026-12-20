@@ -98,6 +98,11 @@ class _BranchesPanelState extends ConsumerState<BranchesPanel> {
         await _sdkClient.checkoutBranch(project.id, branchName);
         // Refresh branch list so is_current flags are accurate
         await _loadBranches();
+        // The branch moved: refresh the project-status surfaces (status bar
+        // project segment, chat header branch chip) so they show the new
+        // branch instead of a cached one.
+        ref.invalidate(projectStatusProvider(project.id));
+        await ref.read(currentProjectProvider.notifier).refresh();
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(

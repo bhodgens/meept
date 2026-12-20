@@ -298,5 +298,30 @@ void main() {
 
       expect(find.text(longMessage), findsOneWidget);
     });
+
+    // issue #282: a cancelled turn is a notice entry, not an error. It keeps
+    // the non-message row shape of the system entries but renders muted, so a
+    // deliberate stop never looks like a failure.
+    testWidgets('notice role renders muted, not as a system error', (
+      tester,
+    ) async {
+      final notice = ChatMessage(
+        id: 'notice-1',
+        role: ChatMessage.noticeRole,
+        content: 'turn cancelled',
+        timestamp: DateTime(2024, 1, 1, 12, 32),
+      );
+      await tester.pumpWidget(_buildApp(ChatMessageBubble(message: notice)));
+      await tester.pump();
+
+      expect(find.text('turn cancelled'), findsOneWidget);
+      expect(
+        tester.widget<Text>(find.text('turn cancelled')).style?.color,
+        CyberpunkColors.active.textMuted,
+      );
+      // Not the alarm styling the 'system' role uses.
+      expect(find.byIcon(Icons.error_outline), findsNothing);
+      expect(find.text('system'), findsNothing);
+    });
   });
 }

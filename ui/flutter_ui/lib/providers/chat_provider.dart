@@ -1324,6 +1324,54 @@ class ChatNotifier extends StateNotifier<ChatState> {
     );
   }
 
+  /// The steer payload the daemon reads as "stop the active turn".
+  ///
+  /// One definition for every stop affordance (the composer's esc binding,
+  /// the shell's ctrl+c): there is one stop mechanism, not one per surface.
+  static const String stopSteerText = '/stop';
+
+  /// Stop the active turn through the SAME steer path an explicit stop uses,
+  /// then record a lowercase notice in the transcript so the cancel is
+  /// visible and survives a rebuild (issue #282).
+  ///
+  /// Returns whether the stop was delivered; the notice is written only when
+  /// the steer actually reached the daemon, so a disconnected or in-flight
+  /// send never claims a cancel that did not happen.
+  Future<bool> stopTurn({String notice = 'turn cancelled'}) async {
+    // Mirrors [_doSend]'s own guards: a steer that is not connected (or is
+    // refused because another send is still in flight) stops nothing.
+    if (_isSending || !websocket.isConnected) {
+      state = state.copyWith(
+        messages: state.messages,
+        error: websocket.isConnected
+            ? state.error
+            : 'not connected to daemon — check that meept-daemon is running',
+      );
+      return false;
+    }
+    await sendSteer(sessionId: sessionId, text: stopSteerText);
+    if (_disposed) return false;
+    _appendNotice(notice);
+    return true;
+  }
+
+  /// Append a lowercase notice entry to the transcript.
+  ///
+  /// A notice is CHAT STATE, not transient UI: it rides `messages`, so a
+  /// rebuild keeps rendering it (a snackbar or status line would not). The
+  /// bubble renders [ChatMessage.noticeRole] in the muted notice style, and
+  /// the entry is client-side only — it is never sent to the model.
+  void _appendNotice(String text) {
+    final notice = ChatMessage(
+      id: 'notice_${DateTime.now().microsecondsSinceEpoch}',
+      role: ChatMessage.noticeRole,
+      content: text,
+      timestamp: DateTime.now(),
+      sessionId: sessionId,
+    );
+    state = state.copyWith(messages: [...state.messages, notice]);
+  }
+
   // ---- Steer mode (Ctrl+S, TUI parity) ----
   // Mirrors TUI chat.go steerMode: when armed and the agent is active, the
   // next sent message routes to the steer queue instead of normal chat.
@@ -1391,18 +1439,25 @@ class ChatNotifier extends StateNotifier<ChatState> {
       _sendingTimeoutTimer = null;
     });
 
-    // Append user message immediately
-    final userMessage = ChatMessage(
-      id: DateTime.now().millisecondsSinceEpoch.toString(),
-      role: 'user',
-      content: text,
-      timestamp: DateTime.now(),
-      sessionId: sessionId,
-    );
-
-    var newMessages = [...state.messages, userMessage];
-    if (newMessages.length > _maxMessages) {
-      newMessages = newMessages.sublist(newMessages.length - _maxMessages);
+    // Append user message immediately. A stop steer is a control signal, not
+    // a user line: echoing the raw '/stop' protocol string into the
+    // conversation is clutter, and the dedicated cancel notice
+    // ([stopTurn] -> [_appendNotice]) is the transcript entry for it.
+    final isStopSteer =
+        endpoint == _SendEndpoint.steer && text == stopSteerText;
+    var newMessages = state.messages;
+    if (!isStopSteer) {
+      final userMessage = ChatMessage(
+        id: DateTime.now().millisecondsSinceEpoch.toString(),
+        role: 'user',
+        content: text,
+        timestamp: DateTime.now(),
+        sessionId: sessionId,
+      );
+      newMessages = [...state.messages, userMessage];
+      if (newMessages.length > _maxMessages) {
+        newMessages = newMessages.sublist(newMessages.length - _maxMessages);
+      }
     }
     // F20: state reconstructions on the send path must preserve
     // state.pendingTurns — copyWith keeps them, but a fresh ChatState(...)
