@@ -44,8 +44,18 @@ New `providers/session_changes.dart`:
 - Move `sessionPendingChangesProvider` here from
   `widgets/status_bar.dart:17`. Keep a re-export in `status_bar.dart` so it keeps
   compiling until leaf 01-04.
-- Add `changeCardsProvider.family<List<ChangeCardModel>, String sessionId>`
-  derived from the pending set:
+- Add the gate-pinned pure projection, plus a provider that wraps it:
+
+```dart
+List<ChangeCardModel> projectPendingChanges({
+  required String sessionId,
+  required List<String> paths,
+});
+final changeCardsProvider = Provider.family<List<ChangeCardModel>, String>(...);
+```
+
+  The pure function is the tested seam; the provider supplies the paths from
+  `sessionPendingChangesProvider`. Derivation rules:
   - `question`: `approve <N> changes in <dir>/` where `<dir>` is the deepest
     common directory of the pending paths.
   - `why`: `<N> files · +<added>/-<removed> · oldest <age>`; omit line counts
