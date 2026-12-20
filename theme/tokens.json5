@@ -1,8 +1,9 @@
 {
   // Unified meept color tokens — single source of truth for TUI + GUI.
   // Roles are frozen: both consumers must define exactly these 19 keys.
-  // Variants: 9 (3 required baselines + 6 registry variants, plan
-  // 20261219-theme-variants). Any extra variant key matching
+  // Variants: 10 (3 required baselines + 7 registry variants, plan
+  // 20261219-theme-variants; plan 20261219-gui-rail-shell added the `meept`
+  // house palette). Any extra variant key matching
   // ^[a-z0-9][a-z0-9-]{0,31}$ with the full role set is legal — theme.Parse
   // is data-driven; adding a theme = editing this file + regenerating the
   // Dart mirror, no Go changes.
@@ -25,6 +26,33 @@
     "border": "#333333",
     "textPrimary": "#E0E0E0",
     "textMuted": "#6B7280",
+    "terminalGreen": "#33FF33",
+    "terminalAmber": "#FFB000",
+    "backgroundTint": "#33200A"
+  },
+  // meept — the shipped house palette: the original GUI orange and green,
+  // no blue. Identical to cyberpunk except "info" (amber, reusing cyberpunk's
+  // primaryGlow) and "textMuted" (raised for 4.5:1 on the dark surfaces).
+  "meept": {
+    "primary": "#FF6600",
+    "primaryBright": "#FF8800",
+    "primaryDark": "#CC5500",
+    "primaryGlow": "#FFAA33",
+    "accent": "#FF9933",
+    "secondary": "#00FFAA",
+    "success": "#00FFAA",
+    "warning": "#FFCC00",
+    "error": "#FF3366",
+    // was #3399FF (blue) in cyberpunk — no blue role in the house palette.
+    "info": "#FFAA33",
+    "background": "#000000",
+    "surface": "#1A1A1A",
+    "surfaceAlt": "#2A2A2A",
+    "border": "#333333",
+    "textPrimary": "#E0E0E0",
+    // was #6B7280 in cyberpunk (4.34:1 on black, 3.60:1 on surface); #8A93A3
+    // clears 4.5:1 on both.
+    "textMuted": "#8A93A3",
     "terminalGreen": "#33FF33",
     "terminalAmber": "#FFB000",
     "backgroundTint": "#33200A"

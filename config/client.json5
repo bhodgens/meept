@@ -26,20 +26,25 @@
     "escape_behavior": "once",
     // Keys within command palette (TUI; defaults match internal/tui/config.go
     // DefaultClientConfig — set a key to "" to disable that binding)
+    // TUI-C2: seven rail sections in shared order, seven distinct letters.
+    // Owner remap — view_plans moved p -> l so projects could take p, and
+    // view_overwatch takes the o projects vacated.
     "command_palette": {
       "view_chat": "c",
       "view_sessions": "s",
       "view_tasks": "t",
       "view_queue": "q",
-      "view_memory": "m",
-      "view_plans": "p",
-      "view_agents": "e",    // AI employees panel (ctrl+x e)
-      "sidebar": "y",        // Toggle sidebar
-      "sessions": "S",       // Open session picker (default: "S", i.e. shift+s)
-      "new_session": "n",    // Create new session
-      "rename_session": "r", // Rename current session
-      "projects": "o",       // Open projects dialog
-      "memory_review": "v",  // Open claim review modal ("" disables)
+      "view_memory": "m",      // palette only (no rail slot)
+      "view_plans": "l",       // was "p"; "l" reads as plan (TUI-C2)
+      "view_agents": "e",      // AI employees panel (ctrl+x e)
+      "view_overwatch": "o",   // overwatch mission board (TUI-C2; took "o")
+      "view_search": "/",      // palette only (no rail slot)
+      "sidebar": "y",          // Toggle sidebar
+      "sessions": "S",         // Open session picker (default: "S", i.e. shift+s)
+      "new_session": "n",      // Create new session
+      "rename_session": "r",   // Rename current session
+      "projects": "p",         // Open projects dialog (was "o", TUI-C2)
+      "memory_review": "v",    // Open claim review modal ("" disables)
       // NOTE: GUI (Flutter) palette keys are hardcoded in
       // ui/flutter_ui/lib/widgets/command_palette.dart and are NOT
       // client-configurable — this block only affects the TUI.
@@ -78,6 +83,9 @@
     "syntax_highlighting": true,
     // Syntax highlighting theme (e.g., "monokai", "dracula")
     "theme": "monokai",
+    // UI palette variant (theme/tokens.json5 registry names). The shipped
+    // default is the house palette "meept"; "cyberpunk" remains available.
+    "ui_theme": "meept",
     // Enable word wrap for long lines
     "word_wrap": true,
     // Show header bar with session info

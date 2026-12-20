@@ -3,11 +3,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:meept_ui/features/home/home_screen.dart' show HomeTab;
 import 'package:meept_ui/dialogs/project_prompt_dialog.dart';
 import 'package:meept_ui/features/sessions/sessions_list.dart';
 import 'package:meept_ui/providers/providers.dart';
-import 'package:meept_ui/providers/tab_activation_provider.dart';
 import 'package:meept_ui/providers/status_message_provider.dart';
 import 'package:meept_ui/services/session_notifier.dart';
 import 'package:meept_ui/models/api_models.dart';
@@ -154,72 +152,68 @@ void main() {
         }
         await tester.pumpAndSettle();
 
-        // Activation sets the session and switches to the chat tab.
+        // Activation sets the session and navigates to the chat route; the
+        // retired tabActivationProvider is gone with the legacy shells.
         expect(container.read(activeSessionProvider)?.id, '1');
-        expect(container.read(tabActivationProvider), HomeTab.chat);
       },
     );
 
-    testWidgets(
-      'double-tap sets tabActivationProvider to chat and active session',
-      (tester) async {
-        final session = Session(
-          id: 'dbl1',
-          title: 'double tap me',
-          createdAt: DateTime.now(),
-          // Bound project => _activateSession takes the no-dialog fast path.
-          projectPath: '/tmp/project',
-        );
+    testWidgets('double-tap activates the session', (tester) async {
+      final session = Session(
+        id: 'dbl1',
+        title: 'double tap me',
+        createdAt: DateTime.now(),
+        // Bound project => _activateSession takes the no-dialog fast path.
+        projectPath: '/tmp/project',
+      );
 
-        // Use a ProviderContainer so we can read providers directly after the
-        // widget tree is torn down.
-        final container = ProviderContainer(
-          overrides: [
-            sessionProvider.overrideWith(
-              (ref) => SessionNotifier(
-                sdkClient: _TestSdkClient([session]),
-                websocket: MockWebSocketService(),
-              ),
+      // Use a ProviderContainer so we can read providers directly after the
+      // widget tree is torn down.
+      final container = ProviderContainer(
+        overrides: [
+          sessionProvider.overrideWith(
+            (ref) => SessionNotifier(
+              sdkClient: _TestSdkClient([session]),
+              websocket: MockWebSocketService(),
             ),
-          ],
-        );
-        addTearDown(container.dispose);
-
-        // GoRouter so `context.go('/')` in onDoubleTap doesn't throw.
-        final router = GoRouter(
-          initialLocation: '/sessions',
-          routes: [
-            GoRoute(
-              path: '/sessions',
-              builder: (_, __) => const Scaffold(
-                body: SizedBox(width: 400, child: SessionsList()),
-              ),
-            ),
-            GoRoute(
-              path: '/',
-              builder: (_, __) => const Scaffold(body: SizedBox.shrink()),
-            ),
-          ],
-        );
-
-        await tester.pumpWidget(
-          UncontrolledProviderScope(
-            container: container,
-            child: MaterialApp.router(routerConfig: router),
           ),
-        );
-        await tester.pumpAndSettle();
+        ],
+      );
+      addTearDown(container.dispose);
 
-        // Double-tap the session title
-        await tester.tap(find.text('double tap me'));
-        await tester.pump(const Duration(milliseconds: 50));
-        await tester.tap(find.text('double tap me'));
-        await tester.pumpAndSettle();
+      // GoRouter so `context.go('/')` in onDoubleTap doesn't throw.
+      final router = GoRouter(
+        initialLocation: '/sessions',
+        routes: [
+          GoRoute(
+            path: '/sessions',
+            builder: (_, __) => const Scaffold(
+              body: SizedBox(width: 400, child: SessionsList()),
+            ),
+          ),
+          GoRoute(
+            path: '/',
+            builder: (_, __) => const Scaffold(body: SizedBox.shrink()),
+          ),
+        ],
+      );
 
-        expect(container.read(tabActivationProvider), HomeTab.chat);
-        expect(container.read(activeSessionProvider)?.id, 'dbl1');
-      },
-    );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Double-tap the session title
+      await tester.tap(find.text('double tap me'));
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tap(find.text('double tap me'));
+      await tester.pumpAndSettle();
+
+      expect(container.read(activeSessionProvider)?.id, 'dbl1');
+    });
 
     testWidgets('+ button quick-creates a session (no title dialog)', (
       tester,
@@ -267,7 +261,6 @@ void main() {
       expect(find.byType(AlertDialog), findsNothing);
       final active = container.read(activeSessionProvider);
       expect(active?.title, 'new session');
-      expect(container.read(tabActivationProvider), HomeTab.chat);
     });
 
     testWidgets('quick-creates a session when + button is pressed '
@@ -320,7 +313,6 @@ void main() {
       expect(find.byType(AlertDialog), findsNothing);
       final active = container.read(activeSessionProvider);
       expect(active?.title, 'new session');
-      expect(container.read(tabActivationProvider), HomeTab.chat);
     });
 
     testWidgets('archive confirmation shows when archive icon pressed', (
@@ -545,7 +537,6 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(container.read(activeSessionProvider), isNull);
-      expect(container.read(tabActivationProvider), isNot(HomeTab.chat));
       // Children of the collapsed bucket are gone from the render.
       expect(find.text('alpha one'), findsNothing);
       expect(find.text('alpha two'), findsNothing);
@@ -569,7 +560,6 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(container.read(activeSessionProvider)?.id, 's-b1');
-      expect(container.read(tabActivationProvider), HomeTab.chat);
     });
 
     testWidgets('expanded buckets navigate header then children in order', (

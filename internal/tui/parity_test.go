@@ -203,6 +203,10 @@ func joinKeys(b key.Binding) string {
 func TestParityStatusBarElements(t *testing.T) {
 	inv := loadGUIInventory(t)
 	app := createTestApp()
+	// TUI-C1: the middle hint zone truncates first, so compare at a width
+	// where every zone is intact (narrow widths are pinned by
+	// TestTUIStatusZones).
+	app.width = 200
 	bar := stripANSIForInventory(app.renderStatusBar())
 
 	for _, el := range inv.StatusElements {

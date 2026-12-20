@@ -1,17 +1,17 @@
 
 ╭─────────────────────────────────────────╮
 │  theme picker                           │
-│  current: cyberpunk                     │
+│  current: meept                         │
 │                                         │
 │      acid                               │
-│  > * cyberpunk                          │
+│      cyberpunk                          │
 │      dracula                            │
 │      ember                              │
 │      gruvbox                            │
+│  > * meept                              │
 │      midnight                           │
 │      nord                               │
 │      sociopath                          │
-│      solarized                          │
 │                                         │
 │  [enter select | esc cancel]            │
 ╰─────────────────────────────────────────╯

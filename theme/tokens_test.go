@@ -108,7 +108,7 @@ func TestNamesFileOrder(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Names(TokensJSON5): %v", err)
 	}
-	want := []string{"cyberpunk", "midnight", "solarized", "nord", "gruvbox",
+	want := []string{"cyberpunk", "meept", "midnight", "solarized", "nord", "gruvbox",
 		"dracula", "acid", "ember", "sociopath"}
 	if len(names) != len(want) {
 		t.Fatalf("Names() = %d entries %v, want %d", len(names), names, len(want))

@@ -69,8 +69,8 @@ class LeaderKeyController extends ChangeNotifier {
   /// Defaults to false (branches disabled, use threads instead).
   bool branchesEnabled = false;
 
-  /// Set this callback to route tab switches from the shortcut layer
-  /// up to the containing widget. Index maps to [HomeTab.values].
+  /// Set this callback to route section switches from the shortcut layer
+  /// up to the containing widget. Index maps to [GuiSection.values].
   void Function(int index)? onTabSelected;
 
   /// Set this callback to focus the chat input, optionally with '/' prefix.
@@ -114,8 +114,23 @@ class LeaderKeyController extends ChangeNotifier {
   /// Open the command palette dialog (replaces the former leader mode).
   VoidCallback? onShowCommandPalette;
 
+  /// One bare (unmodified) keystroke, for the rail/palette letters.
+  ///
+  /// The rail prints `c s l t e o q` next to every section and the palette
+  /// prints a letter per row. Those letters do nothing unless a real dispatch
+  /// path exists; this hook is it. Returning true consumes the press.
+  bool Function(String char)? onSingleKey;
+
   /// Cycle the verbosity level (Ctrl+V on all platforms, TUI parity).
   VoidCallback? onCycleVerbosity;
+
+  /// Toggle the context drawer (cmd+\ / ctrl+\). The shell owns the boolean.
+  VoidCallback? onToggleDrawer;
+
+  /// Escape hook. Returns true when the receiver consumed the press, so an
+  /// unclaimed Escape still reaches the Focus system (dialog dismissal via
+  /// EscapeIntent) untouched.
+  bool Function()? onEscape;
 
   /// Optional callback for go_router navigation.
   void Function(String path)? onNavigate;
@@ -142,6 +157,13 @@ class LeaderKeyController extends ChangeNotifier {
     // --- Leader trigger → open command palette ---
     if (_isLeaderTrigger(event)) {
       onShowCommandPalette?.call();
+      return KeyEventResult.handled;
+    }
+
+    // --- Ctrl+1..7 → section, in GuiSection.values order (GUI-C1) ---
+    final sectionIndex = _sectionIndexFor(event);
+    if (sectionIndex != null) {
+      onTabSelected?.call(sectionIndex);
       return KeyEventResult.handled;
     }
 
@@ -186,9 +208,61 @@ class LeaderKeyController extends ChangeNotifier {
       return KeyEventResult.handled;
     }
 
-    // Escape is intentionally ignored here — the Focus system handles
+    // --- cmd+\ / ctrl+\ → context drawer ---
+    if (_isDrawerToggleTrigger(event)) {
+      onToggleDrawer?.call();
+      return KeyEventResult.handled;
+    }
+
+    // --- bare letter → rail section / palette entry (one keystroke) ---
+    // Every rail key hint and palette row is a real binding through here; the
+    // shell declines while a text field holds focus, so typing is unaffected.
+    final character = _singleCharacter(event);
+    if (character != null) {
+      final singleKey = onSingleKey;
+      if (singleKey != null && singleKey(character)) {
+        return KeyEventResult.handled;
+      }
+    }
+
+    // Escape stays with the Focus system (dialogs/popups dismiss via
+    // EscapeIntent) unless a receiver claims the press. The shell claims it
+    // only while the drawer holds focus and no dialog is on top.
+    if (event.logicalKey == LogicalKeyboardKey.escape) {
+      final handler = onEscape;
+      if (handler != null && handler()) {
+        return KeyEventResult.handled;
+      }
+    }
+
+    // Escape is intentionally ignored otherwise — the Focus system handles
     // dismissal of dialogs/popups via EscapeIntent.
     return KeyEventResult.ignored;
+  }
+
+  /// The seven number-row keys, in [GuiSection.values] order.
+  ///
+  /// The rail's letters (`c/s/l/t/e/o/q`) are the TUI bindings; the digits are
+  /// the shell's own order-stable chords, so adding a section at the end of
+  /// the enum extends the range without renumbering anything.
+  static const List<LogicalKeyboardKey> sectionDigitKeys = [
+    LogicalKeyboardKey.digit1,
+    LogicalKeyboardKey.digit2,
+    LogicalKeyboardKey.digit3,
+    LogicalKeyboardKey.digit4,
+    LogicalKeyboardKey.digit5,
+    LogicalKeyboardKey.digit6,
+    LogicalKeyboardKey.digit7,
+  ];
+
+  /// 0-based section index for a Ctrl+digit press, or null.
+  static int? _sectionIndexFor(KeyEvent event) {
+    final hw = HardwareKeyboard.instance;
+    if (!hw.isControlPressed || hw.isMetaPressed || hw.isAltPressed) {
+      return null;
+    }
+    final index = sectionDigitKeys.indexOf(event.logicalKey);
+    return index < 0 ? null : index;
   }
 
   /// Plain-Ctrl (no meta/shift/alt) trigger check, used for the TUI-parity
@@ -228,6 +302,35 @@ class LeaderKeyController extends ChangeNotifier {
     if (event is! KeyDownEvent) return false;
     if (event.logicalKey != LogicalKeyboardKey.keyF) return false;
     return HardwareKeyboard.instance.isControlPressed;
+  }
+
+  /// The printable character of an unmodified key-down, or null.
+  ///
+  /// Modifier chords are handled above this point; a character carrying
+  /// ctrl/meta/alt is not a bare key and is left alone. Shift is allowed and
+  /// folded to lower case by the caller, so `L` and `l` are one binding.
+  static String? _singleCharacter(KeyEvent event) {
+    final character = event.character;
+    if (character == null || character.isEmpty) return null;
+    if (character.codeUnits.length != 1) return null;
+    final hw = HardwareKeyboard.instance;
+    if (hw.isControlPressed || hw.isMetaPressed || hw.isAltPressed) {
+      return null;
+    }
+    return character;
+  }
+
+  /// Detect the context-drawer chord: `cmd+\` on macOS, `ctrl+\` everywhere.
+  ///
+  /// This is the one place the GUI honours a platform split, because the
+  /// contract names both chords; shift/alt must be clear so `cmd+|` (a typed
+  /// pipe on some layouts) is not swallowed.
+  static bool _isDrawerToggleTrigger(KeyEvent event) {
+    if (event is! KeyDownEvent) return false;
+    if (event.logicalKey != LogicalKeyboardKey.backslash) return false;
+    final hw = HardwareKeyboard.instance;
+    if (hw.isAltPressed || hw.isShiftPressed) return false;
+    return hw.isMetaPressed || hw.isControlPressed;
   }
 }
 
@@ -283,6 +386,14 @@ class _AppShortcutsState extends ConsumerState<AppShortcuts> {
         // Ctrl+C → stop current turn (TUI parity; no quit semantics in GUI)
         const SingleActivator(LogicalKeyboardKey.keyC, control: true): () =>
             widget.controller.onStopCurrentTurn?.call(),
+        // `?` → keyboard shortcut reference. Two activators because layouts
+        // disagree: US reports the question-mark key itself, most others
+        // report shift+slash. The shell's handler ignores the press while a
+        // text field has focus, so typing `?` into the composer is unaffected.
+        const SingleActivator(LogicalKeyboardKey.question): () =>
+            widget.controller.onShowHelp?.call(),
+        const SingleActivator(LogicalKeyboardKey.slash, shift: true): () =>
+            widget.controller.onShowHelp?.call(),
       },
       child: Focus(
         autofocus: true,

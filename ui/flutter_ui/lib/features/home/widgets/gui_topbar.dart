@@ -1,0 +1,338 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/gui_section.dart';
+import '../../../models/api_models.dart' show Session;
+import '../../../providers/providers.dart';
+import '../../../theme/colors.dart';
+import '../../../theme/typography.dart';
+
+/// GUI-C2: frozen top bar height.
+const double kTopBarHeight = 48;
+
+/// GUI-C2: the session part of the breadcrumb ellipsises at this many
+/// characters so a long session title can never push the right-hand controls
+/// off the bar.
+const int kBreadcrumbSessionMaxChars = 38;
+
+/// Centre-pane top bar: brand, breadcrumb, search, find, drawer toggle and the
+/// connection chip.
+///
+/// R3: this is the replacement for the old orange band — the bar reads
+/// `surface` with a 1px `border` underline and paints no accent fill. Accents
+/// appear only in the brand mark and in the connection LED.
+class GuiTopBar extends ConsumerWidget {
+  const GuiTopBar({
+    super.key,
+    required this.section,
+    this.session,
+    this.drawerOpen = true,
+    this.onToggleDrawer,
+    this.onSearch,
+    this.onFind,
+    this.onConnectionTap,
+  });
+
+  /// Section the breadcrumb starts from.
+  final GuiSection section;
+
+  /// Active session, or null for a bare section breadcrumb.
+  final Session? session;
+
+  /// Drawer toggle state, drawn with `selected:`.
+  final bool drawerOpen;
+
+  final VoidCallback? onToggleDrawer;
+  final VoidCallback? onSearch;
+  final VoidCallback? onFind;
+
+  /// Connection chip pick. The shell wires this to the connection-details
+  /// dialog; until that dialog is extracted the shell passes its own opener.
+  final VoidCallback? onConnectionTap;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final palette = CyberpunkColors.active;
+    final connected = ref.watch(connectionStateProvider);
+    final connecting = ref.watch(isConnectingProvider);
+
+    return Container(
+      key: const ValueKey('gui-topbar'),
+      height: kTopBarHeight,
+      decoration: BoxDecoration(
+        color: palette.surface,
+        border: Border(bottom: BorderSide(color: palette.border)),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      child: Row(
+        children: [
+          // R6: brand spelled out, lowercase. Never the `mp` monogram.
+          Text(
+            'meept',
+            key: const ValueKey('topbar-brand'),
+            style: CyberpunkTypography.bodyMedium.copyWith(
+              color: palette.primary,
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0.5,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              // The crumb handle wraps the label rather than sitting on the
+              // Text: the gate reads the crumb's text through a Text
+              // descendant, and a keyed Text has none.
+              child: Container(
+                key: const ValueKey('topbar-breadcrumb'),
+                child: Text(
+                  _breadcrumb(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: CyberpunkTypography.bodySmall.copyWith(
+                    color: palette.textMuted,
+                    fontSize: 11,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          _SearchAffordance(onTap: onSearch),
+          const SizedBox(width: 6),
+          _BarIcon(
+            icon: Icons.find_in_page_outlined,
+            tooltip: 'find',
+            onTap: onFind,
+          ),
+          const SizedBox(width: 2),
+          _BarIcon(
+            icon: Icons.vertical_split_outlined,
+            selectedIcon: Icons.vertical_split,
+            tooltip: 'context drawer',
+            selected: drawerOpen,
+            onTap: onToggleDrawer,
+          ),
+          const SizedBox(width: 6),
+          _ConnectionChip(
+            connected: connected,
+            connecting: connecting,
+            onTap: onConnectionTap,
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// `section / session-name`. The session half is trimmed to
+  /// [kBreadcrumbSessionMaxChars] with a real ellipsis so the truncation is
+  /// visible and the bar layout never depends on the title length.
+  String _breadcrumb() {
+    final label = kSectionLabels[section]!;
+    final title = session?.title.trim() ?? '';
+    if (title.isEmpty) return label;
+    final lowered = title.toLowerCase();
+    if (lowered.length <= kBreadcrumbSessionMaxChars) {
+      return '$label / $lowered';
+    }
+    return '$label / ${lowered.substring(0, kBreadcrumbSessionMaxChars - 1)}…';
+  }
+}
+
+/// The search field drawn as a button: hint text plus the `cmd k` chord.
+///
+/// It is a button, not a TextField — typing happens in the command palette it
+/// opens, so there is no second input to keep in sync with the composer.
+class _SearchAffordance extends StatelessWidget {
+  const _SearchAffordance({this.onTap});
+
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = CyberpunkColors.active;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 300),
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(4),
+          child: Container(
+            height: 28,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            decoration: BoxDecoration(
+              border: Border.all(color: palette.border),
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.search, size: 13, color: palette.textMuted),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    'search sessions, plans, tasks…',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: CyberpunkTypography.bodySmall.copyWith(
+                      color: palette.textMuted,
+                      fontSize: 11,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                const _KbdChip(text: 'cmd k'),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Small key-cap chip used by the search affordance.
+class _KbdChip extends StatelessWidget {
+  const _KbdChip({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = CyberpunkColors.active;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+      decoration: BoxDecoration(
+        color: palette.surfaceAlt,
+        border: Border.all(color: palette.border),
+        borderRadius: BorderRadius.circular(3),
+      ),
+      child: Text(
+        text,
+        style: CyberpunkTypography.bodySmall.copyWith(
+          color: palette.textMuted,
+          fontSize: 9,
+          height: 1.1,
+        ),
+      ),
+    );
+  }
+}
+
+/// Square icon control in the top bar. `selected` is the drawer toggle state.
+class _BarIcon extends StatelessWidget {
+  const _BarIcon({
+    required this.icon,
+    required this.tooltip,
+    this.selectedIcon,
+    this.selected = false,
+    this.onTap,
+  });
+
+  final IconData icon;
+  final IconData? selectedIcon;
+  final String tooltip;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = CyberpunkColors.active;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: tooltip,
+      child: Tooltip(
+        message: tooltip,
+        excludeFromSemantics: true,
+        waitDuration: const Duration(milliseconds: 500),
+        child: IconButton(
+          onPressed: onTap,
+          isSelected: selected,
+          icon: Icon(icon, size: 17, color: palette.textMuted),
+          selectedIcon: Icon(
+            selectedIcon ?? icon,
+            size: 17,
+            color: palette.textPrimary,
+          ),
+          visualDensity: VisualDensity.compact,
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+        ),
+      ),
+    );
+  }
+}
+
+/// Connection state chip: a 4px-radius pill with an 8px LED and the words
+/// `connected` / `disconnected` (GUI-C3: `secondary` is the positive role;
+/// the banned `info` role is never used).
+class _ConnectionChip extends StatelessWidget {
+  const _ConnectionChip({
+    required this.connected,
+    required this.connecting,
+    this.onTap,
+  });
+
+  final bool connected;
+  final bool connecting;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = CyberpunkColors.active;
+    final label = connected ? 'connected' : 'disconnected';
+    // Positive state is `secondary`; in-flight is `warning`; a broken link is
+    // `error`. No `info` role anywhere in the new shell (GUI-C3).
+    final ledColor = connecting
+        ? palette.warning
+        : (connected ? palette.secondary : palette.error);
+
+    return Semantics(
+      button: true,
+      label: label,
+      child: Tooltip(
+        message: 'connection details',
+        excludeFromSemantics: true,
+        waitDuration: const Duration(milliseconds: 500),
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(4),
+            child: Container(
+              height: 24,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              decoration: BoxDecoration(
+                border: Border.all(color: palette.border),
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: ledColor,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    label,
+                    style: CyberpunkTypography.bodySmall.copyWith(
+                      color: palette.textPrimary,
+                      fontSize: 10,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

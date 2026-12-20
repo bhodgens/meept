@@ -49,10 +49,10 @@ void main() {
     await pumpPanel(tester);
 
     // The connection section's theme dropdown is identified by its current
-    // value label.
-    expect(find.text('cyberpunk'), findsOneWidget);
+    // value label (the house default when nothing is stored).
+    expect(find.text('meept'), findsOneWidget);
 
-    await tester.tap(find.text('cyberpunk'));
+    await tester.tap(find.text('meept'));
     await tester.pumpAndSettle();
 
     for (final variant in ['cyberpunk', 'midnight', 'solarized']) {
@@ -90,10 +90,10 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(container.read(themeNameProvider), 'cyberpunk');
+    expect(container.read(themeNameProvider), 'meept');
     final before = CyberpunkColors.orangePrimary;
 
-    await tester.tap(find.text('cyberpunk'));
+    await tester.tap(find.text('meept'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('midnight').last);
     await tester.pumpAndSettle();

@@ -31,6 +31,12 @@ Master GUI-C1 and GUI-C4 apply. TUI-specific:
 | rail | 4 cells (configured key + glyph), hidden under 90 cols | none |
 | session column | 25 (standard), `min(30%,35)` floor 25 (wide) | same formula, but on the RIGHT |
 | context panel | 34 cells, hidden under 120 cols | none |
+
+Column width, corrected 2026-12-19 by leaf 05-01's measurement: the column is
+`25` for every width in `[90, 120)`, and only above 120 does the proportional
+rule `max(min(width*30/100, 35), 25)` apply. The pre-correction text implied the
+proportional rule held everywhere, which would give 28 cells at width 96 — the
+gate asserts the literal 25, and implementation follows the gate.
 | header | 1 line (existing optional header) | same |
 | composer | fills the remaining middle width | same |
 | status | 1 line, 3 zones | 1 line, flat run |

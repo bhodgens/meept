@@ -26,7 +26,8 @@ const (
 	ModalFuzzyFinder
 	ModalBranchPicker
 	ModalProjectPicker
-	ModalPendingChanges
+	// ModalPendingChanges was removed by leaf 05-03: pending changes are
+	// reviewed in the context panel's changes tab (ctrl+d), not a modal.
 	ModalUsers
 	ModalMemoryReview
 	// ModalACPPermission is the human-permission relay modal
@@ -209,8 +210,10 @@ func CommandPaletteModal(styles *Styles, config *ClientConfig) *Modal {
 		{Key: keys.ViewTasks, Label: CmdTasks, Description: "switch to tasks view"},
 		{Key: keys.ViewQueue, Label: "queue", Description: "switch to queue view"},
 		{Key: keys.ViewMemory, Label: "memory", Description: "switch to memory view"},
+		{Key: keys.ViewSearch, Label: "search", Description: "search sessions and tasks"},
 		{Key: keys.ViewPlans, Label: "plans", Description: "switch to plans view"},
 		{Key: keys.ViewAgents, Label: "agents", Description: "switch to employees view"},
+		{Key: keys.ViewOverwatch, Label: "overwatch", Description: "project mission board"},
 		{Key: keys.ViewActivity, Label: "activity view", Description: "agent activity, findings + drift"},
 		{Key: keys.ViewKanban, Label: "kanban board", Description: "work-item board: move/takeover/assign cards"},
 		{Key: keys.Sidebar, Label: "toggle sidebar", Description: "show/hide sidebar"},

@@ -94,12 +94,13 @@ class AppPalette {
     for (final name in mergedTokensData.keys) name: AppPalette.fromTokens(name),
   };
 
-  /// Resolve a stored theme name; unknown names fall back to cyberpunk
-  /// so a stale preference can never produce an invalid palette. User
-  /// variants (once `loadUserTokens` has merged them, C6) resolve here too.
+  /// Resolve a stored theme name; unknown names fall back to the house
+  /// variant `meept`, so a stale preference can never produce an invalid
+  /// palette. User variants (once `loadUserTokens` has merged them, C6)
+  /// resolve here too.
   static AppPalette forName(String name) {
     if (mergedTokensData.containsKey(name)) return AppPalette.fromTokens(name);
-    return AppPalette.fromTokens('cyberpunk');
+    return AppPalette.fromTokens('meept');
   }
 }
 

@@ -13,6 +13,7 @@ export 'verbosity_provider.dart';
 export 'rendering_prefs_provider.dart';
 export 'project_provider.dart';
 export 'execution_runs_provider.dart';
+export 'session_pending_changes.dart';
 
 import 'dart:async';
 

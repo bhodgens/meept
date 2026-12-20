@@ -1,10 +1,10 @@
 // Verifies the shared unsaved-edits guard that every path out of a tool panel
 // consults, other than the shared chrome's own back control and esc (those are
 // covered by test/widgets/tool_panel_shell_test.dart):
-//   - the hamburger menu's tool switch (openToolFromMenu, used by both home
-//     layouts),
-//   - a home tab switch (HomeScreen: tab bar, shortcut/palette and the
-//     tabActivation requests children make),
+//   - the hamburger menu's tool switch (openToolFromMenu, used by the rail
+//     shell's tools entry),
+//   - a section switch (GuiShell: the rail, the shortcut/palette path and the
+//     guard that runs before the route changes),
 //   - the registration lifetime that makes it work: a panel registers while
 //     mounted, a gone panel cannot veto anything, and a newer panel's guard is
 //     never cleared by an older one.
@@ -21,16 +21,18 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:meept_ui/features/home/home_screen.dart';
+import 'package:meept_ui/core/gui_section.dart' show GuiSection;
+import 'package:meept_ui/features/home/gui_shell.dart' show GuiShell;
 import 'package:meept_ui/features/home/tools_dropdown.dart';
+import 'package:meept_ui/features/home/widgets/gui_rail.dart'
+    show kRailContainerKey;
 import 'package:meept_ui/features/settings/discard_edits_dialog.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/providers/tool_exit_guard.dart';
 import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/websocket_service.dart';
-import 'package:meept_ui/widgets/tab_bar.dart';
 
-/// Offline stub: HomeScreen reaches no daemon while it renders.
+/// Offline stub: GuiShell reaches no daemon while it renders.
 class _StubSdkClient extends SdkApiClient {
   _StubSdkClient() : super(host: 'localhost', port: 8081);
 
@@ -79,7 +81,7 @@ class _MenuHostState extends ConsumerState<_MenuHost> {
         children: [
           const Text('chat panel marker'),
           HamburgerMenu(
-            // Mirrors HomeScreen's menu wiring: the helper asks the open
+            // Mirrors the shell's menu wiring: the helper asks the open
             // panel's exit guard first, and only a route-less tool falls back
             // to the embedded chat-tab slot.
             onToolSelected: (tool) async {
@@ -138,12 +140,20 @@ GoRouter _menuRouter() => GoRouter(
   ],
 );
 
-/// Router for the HomeScreen harness. `/sessions` is a marker route so the
-/// test can see the switch happen.
+/// Router for the shell harness. `/sessions` is a marker route so the test
+/// can see the switch happen.
 GoRouter _homeRouter() => GoRouter(
   initialLocation: '/',
   routes: [
-    GoRoute(path: '/', builder: (_, __) => const HomeScreen()),
+    GoRoute(
+      path: '/',
+      builder: (_, __) => const GuiShell(
+        section: GuiSection.chat,
+        body: SizedBox.shrink(),
+        column: SizedBox.shrink(),
+        drawer: SizedBox.shrink(),
+      ),
+    ),
     GoRoute(
       path: '/sessions',
       builder: (_, __) => const Scaffold(body: Text('sessions route marker')),
@@ -159,11 +169,11 @@ Future<void> _pickTool(WidgetTester tester, String tool) async {
   await tester.pumpAndSettle();
 }
 
-/// Taps the [label] tab on the home tab bar.
-Future<void> _tapTab(WidgetTester tester, String label) async {
+/// Taps the [label] section entry on the shell's navigation rail.
+Future<void> _tapSection(WidgetTester tester, String label) async {
   await tester.tap(
     find.descendant(
-      of: find.byType(OrangeVoidTabBar),
+      of: find.byKey(kRailContainerKey),
       matching: find.text(label),
     ),
   );
@@ -183,12 +193,19 @@ Future<void> _pumpMenuApp(
   await tester.pumpAndSettle();
 }
 
-/// Pumps the real HomeScreen on a router and returns its container.
+/// Pumps the real GuiShell on a router and returns its container.
 ///
 /// The caller disposes the container with [_disposeHomeApp] inside the test
 /// body: the home screen watches a provider that holds a periodic timer, and
 /// flutter_test's pending-timer check runs before tear-downs.
 Future<ProviderContainer> _pumpHomeApp(WidgetTester tester) async {
+  // The shell's chrome (rail + column + centre + drawer) needs a desktop
+  // window: at flutter_test's 800x600 default the top bar and footer rows
+  // overflow before any assertion runs.
+  tester.view.physicalSize = const Size(1600, 1000);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
+
   final container = ProviderContainer(overrides: _stubs);
   await tester.pumpWidget(
     UncontrolledProviderScope(
@@ -238,7 +255,18 @@ Future<void> _pickPalette(WidgetTester tester, String label) async {
   await tester.sendKeyEvent(LogicalKeyboardKey.keyX);
   await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
   await tester.pumpAndSettle();
-  await tester.tap(find.text(label));
+  // The palette is a scrolling list (18 rows after leaf 01-04 added the
+  // overwatch and search rows), so a late row may start below the fold.
+  final target = find.text(label);
+  if (target.evaluate().isEmpty) {
+    await tester.dragUntilVisible(
+      target,
+      find.byType(ListView),
+      const Offset(0, -80),
+    );
+    await tester.pumpAndSettle();
+  }
+  await tester.tap(target);
   await tester.pumpAndSettle();
 }
 
@@ -628,16 +656,15 @@ void main() {
     );
   });
 
-  group('home tab switch', () {
-    testWidgets('a switch with unsaved edits warns, and cancel keeps the tab', (
-      tester,
-    ) async {
+  group('rail section switch', () {
+    testWidgets('a switch with unsaved edits warns, and cancel keeps the '
+        'section', (tester) async {
       var asked = 0;
       final container = await _pumpHomeApp(tester);
       container.read(toolExitGuardProvider).register(() async {
         asked++;
         return showDiscardEditsDialog(
-          tester.element(find.byType(HomeScreen)),
+          tester.element(find.byType(GuiShell)),
           message:
               'you have unsaved changes in probe.json5. '
               'leaving the panel discards them.',
@@ -645,29 +672,29 @@ void main() {
         );
       });
 
-      await _tapTab(tester, 'sessions');
+      await _tapSection(tester, 'sessions');
 
       expect(asked, 1);
       expect(find.byType(AlertDialog), findsOneWidget);
       expect(find.text('sessions route marker'), findsNothing);
-      expect(find.byType(HomeScreen), findsOneWidget);
+      expect(find.byType(GuiShell), findsOneWidget);
 
-      // Cancel: the tab, the route and the open panel all stay.
+      // Cancel: the section, the route and the open panel all stay.
       await tester.tap(find.text('cancel'));
       await tester.pumpAndSettle();
 
       expect(find.byType(AlertDialog), findsNothing);
       expect(find.text('sessions route marker'), findsNothing);
-      expect(find.byType(HomeScreen), findsOneWidget);
+      expect(find.byType(GuiShell), findsOneWidget);
 
       // Confirm: the same switch goes through.
-      await _tapTab(tester, 'sessions');
+      await _tapSection(tester, 'sessions');
       expect(asked, 2);
       await tester.tap(find.text('discard and exit'));
       await tester.pumpAndSettle();
 
       expect(find.text('sessions route marker'), findsOneWidget);
-      expect(find.byType(HomeScreen), findsNothing);
+      expect(find.byType(GuiShell), findsNothing);
 
       await _disposeHomeApp(tester, container);
     });
@@ -675,7 +702,7 @@ void main() {
     testWidgets('a switch with nothing unsaved does not warn', (tester) async {
       final container = await _pumpHomeApp(tester);
 
-      await _tapTab(tester, 'sessions');
+      await _tapSection(tester, 'sessions');
 
       expect(find.byType(AlertDialog), findsNothing);
       expect(find.text('sessions route marker'), findsOneWidget);
@@ -944,7 +971,7 @@ void main() {
       final container = await _pumpHomeApp(tester);
       // Captured up front: the guard runs from a palette tap, and the element
       // lookup must not happen while a test API is in flight.
-      final homeContext = tester.element(find.byType(HomeScreen));
+      final homeContext = tester.element(find.byType(GuiShell));
       container.read(toolExitGuardProvider).register(() async {
         asked++;
         return showDiscardEditsDialog(
@@ -966,16 +993,16 @@ void main() {
         find.textContaining('unsaved changes in probe.json5'),
         findsOneWidget,
       );
-      // The refusal left the request unarmed and the tab where it was.
+      // The refusal left the request unarmed and the section where it was.
       expect(container.read(createSessionRequestProvider), isFalse);
-      expect(find.byType(HomeScreen), findsOneWidget);
+      expect(find.byType(GuiShell), findsOneWidget);
       expect(find.text('sessions route marker'), findsNothing);
 
       await tester.tap(find.text('cancel'));
       await tester.pumpAndSettle();
 
       expect(container.read(createSessionRequestProvider), isFalse);
-      expect(find.byType(HomeScreen), findsOneWidget);
+      expect(find.byType(GuiShell), findsOneWidget);
 
       // The same pick, now confirmed, switches and arms the request.
       await _pickPalette(tester, 'new session');

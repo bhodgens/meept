@@ -180,7 +180,7 @@ class _ModifierKeyInitializerState
     // Load the modifier key preference from storage
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(modifierKeyProvider.notifier).load();
-      ref.read(guiLayoutProvider.notifier).load();
+      // (the retired gui.layout preference is no longer loaded: one shell)
       // Load rendering prefs from the daemon config (best-effort; the
       // daemon may not be reachable yet — defaults hold until it is).
       ref
@@ -308,14 +308,17 @@ class WindowCloseHandler extends WindowListener {
 /// Resolves the stored ui theme into startup state, before runApp.
 ///
 /// Reads the 'ui_theme' preference first; if unset, falls back to the legacy
-/// 'theme' key but only when its value names a known variant. Stores the
-/// result in [initialThemeName] (used as themeNameProvider's initial state)
-/// and activates the palette on the static CyberpunkColors forwarding layer
-/// so all direct color references follow it from frame one.
+/// 'theme' key but only when its value names a known variant. With neither
+/// stored, the startup default — the house variant `meept` — wins, so a cold
+/// start renders the shipped palette rather than whatever the previous
+/// default was. Stores the result in [initialThemeName] (used as
+/// themeNameProvider's initial state) and activates the palette on the static
+/// CyberpunkColors forwarding layer so all direct color references follow it
+/// from frame one.
 void initStoredTheme() {
   final storage = StorageService.instance;
-  final stored = storage.getUiTheme() ?? _knownLegacyTheme();
-  if (stored == null) return;
+  final stored =
+      storage.getUiTheme() ?? _knownLegacyTheme() ?? initialThemeName;
 
   final palette = AppPalette.forName(stored);
   initialThemeName = palette.name;

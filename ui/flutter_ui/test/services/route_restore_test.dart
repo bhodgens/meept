@@ -102,10 +102,7 @@ class _ConfigAdapter implements HttpClientAdapter {
 
 /// JSON5-style tolerant decode is the impl's business; every config
 /// body in this suite is strict JSON so plain jsonDecode works.
-String _configContent({
-  bool? restoreFlutter,
-  Object? lastView,
-}) {
+String _configContent({bool? restoreFlutter, Object? lastView}) {
   final ui = <String, dynamic>{
     if (restoreFlutter != null) 'restore': {'flutter': restoreFlutter},
     if (lastView != null) 'last_view': {'flutter': lastView},
@@ -115,11 +112,7 @@ String _configContent({
 
 (SdkApiClient, _ConfigAdapter) _wiredClient(String? Function() contentOf) {
   final adapter = _ConfigAdapter(contentOf);
-  final client = SdkApiClient(
-    host: 'localhost',
-    port: 8081,
-    scheme: 'http',
-  );
+  final client = SdkApiClient(host: 'localhost', port: 8081, scheme: 'http');
   client.dio.httpClientAdapter = adapter;
   return (client, adapter);
 }
@@ -127,8 +120,7 @@ String _configContent({
 /// Every PATCH body that hit the config/client endpoint, decoded.
 List<Map<String, dynamic>> _patchBodies(_ConfigAdapter adapter) => [
   for (final req in adapter.requests)
-    if (req.method == 'PATCH' &&
-        req.uri.path.endsWith('/api/v1/config/client'))
+    if (req.method == 'PATCH' && req.uri.path.endsWith('/api/v1/config/client'))
       req.data is String
           ? jsonDecode(req.data as String) as Map<String, dynamic>
           : req.data as Map<String, dynamic>,
@@ -185,9 +177,7 @@ void main() {
     });
 
     test('returns null when the value is not a string', () async {
-      final (client, _) = _wiredClient(
-        () => _configContent(lastView: 42),
-      );
+      final (client, _) = _wiredClient(() => _configContent(lastView: 42));
       final route = await loadRestoredRoute(client: client);
       expect(route, isNull);
     });
@@ -198,8 +188,7 @@ void main() {
       expect(route, isNull);
     });
 
-    test('returns null on malformed config content (parse failure)',
-        () async {
+    test('returns null on malformed config content (parse failure)', () async {
       final (client, _) = _wiredClient(() => 'not json {{{');
       final route = await loadRestoredRoute(client: client);
       expect(route, isNull);
@@ -213,8 +202,7 @@ void main() {
       expect(
         adapter.requests.any(
           (r) =>
-              r.method == 'GET' &&
-              r.uri.path.endsWith('/api/v1/config/client'),
+              r.method == 'GET' && r.uri.path.endsWith('/api/v1/config/client'),
         ),
         isTrue,
         reason: 'restore must read the client config API',
@@ -223,8 +211,7 @@ void main() {
   });
 
   group('buildRouter / gRestoredRoute (restore-on-launch, F3)', () {
-    test('no restore state: initial location is "/" (today behavior)',
-        () {
+    test('no restore state: initial location is "/" (today behavior)', () {
       final r = buildRouter();
       addTearDown(r.dispose);
       expect(r.routeInformationProvider.value.location, '/');
@@ -299,8 +286,7 @@ void main() {
       expect(
         bodies,
         isNotEmpty,
-        reason:
-            'navigating to /tools/metrics must PATCH the persisted route',
+        reason: 'navigating to /tools/metrics must PATCH the persisted route',
       );
       expect(bodies.last, {
         'ui': {
@@ -309,8 +295,9 @@ void main() {
       });
     });
 
-    testWidgets('PATCH payload is exactly the C1 merge-patch shape',
-        (tester) async {
+    testWidgets('PATCH payload is exactly the C1 merge-patch shape', (
+      tester,
+    ) async {
       final (client, adapter) = _wiredClient(
         () => _configContent(lastView: '/'),
       );
@@ -328,11 +315,9 @@ void main() {
       expect(bodies, isNotEmpty);
       for (final body in bodies) {
         expect(body.keys, ['ui'], reason: 'merge-patch touches only ui');
-        expect(
-          body['ui'].keys,
-          ['last_view'],
-          reason: 'merge-patch touches only ui.last_view',
-        );
+        expect(body['ui'].keys, [
+          'last_view',
+        ], reason: 'merge-patch touches only ui.last_view');
         expect(
           body['ui']['last_view'].keys,
           ['flutter'],
@@ -346,8 +331,9 @@ void main() {
       }
     });
 
-    testWidgets('deep-link navigation wins over the restored route',
-        (tester) async {
+    testWidgets('deep-link navigation wins over the restored route', (
+      tester,
+    ) async {
       final (client, adapter) = _wiredClient(
         () => _configContent(lastView: '/sessions'),
       );

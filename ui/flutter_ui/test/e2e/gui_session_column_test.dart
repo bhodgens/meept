@@ -1,0 +1,246 @@
+// GUI test gate — plans/20261219-gui-rail-shell/00T-gui-test-gate.md
+// (section 6).
+//
+// Pins GUI-C1/C5 session-column behaviour: project grouping (the old
+// sidebar's grouping, kept per Q1 "the session list is preserved as the new
+// session column"), the `needs review` filter, and selection driving the top
+// bar breadcrumb.
+//
+// RED state today: features/home/widgets/session_column.dart does not exist,
+// so this file fails at COMPILE on the import below. Leaf 03-01 (session
+// column) turns it GREEN.
+//
+// Gate-pinned seams (recorded as assumptions in the leaf report):
+//   * keys: the column is `session-column`, a group header is
+//     `session-group-<project basename>`, a row is `session-row-<id>`, the
+//     filter chip is `session-filter-needs-review`, and the top bar crumb is
+//     `topbar-breadcrumb`.
+//   * `sessionNeedsReview` is the filter predicate as a pure function: the
+//     drawer/column combine the per-session pending-change count with the
+//     pending-claim count, and only that combination is the filter. Pinning
+//     it as a function keeps the three states (none / changes / claims)
+//     testable without scripting two stub endpoints.
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+
+import 'package:meept_ui/core/router.dart';
+import 'package:meept_ui/features/home/widgets/session_column.dart';
+import 'package:meept_ui/providers/providers.dart' show sessionProvider;
+
+import 'pump_app.dart';
+import 'stub_daemon.dart';
+
+Key k(String name) => ValueKey(name);
+
+/// Two sessions in two distinct projects; ids/titles are lowercase like every
+/// other fixture in this repo.
+List<Map<String, dynamic>> twoProjects() => [
+  {
+    'id': 'sess-alpha',
+    'name': 'theme variant work',
+    'created_at': '2026-12-19T10:00:00Z',
+    'last_activity': '2026-12-19T10:20:00Z',
+    'project_path': '/repo/alpha',
+  },
+  {
+    'id': 'sess-beta',
+    'name': 'rail shell work',
+    'created_at': '2026-12-19T10:01:00Z',
+    'last_activity': '2026-12-19T10:21:00Z',
+    'project_path': '/repo/beta',
+  },
+  {
+    'id': 'sess-beta-2',
+    'name': 'drawer work',
+    'created_at': '2026-12-19T10:02:00Z',
+    'last_activity': '2026-12-19T10:22:00Z',
+    'project_path': '/repo/beta',
+  },
+];
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  useRealHttp();
+
+  /// The pumped shell, rebuilt by [app] when a test needs another frame on
+  /// the real event loop (see [pumpSessions]).
+  late ProviderContainer container;
+  late GoRouter router;
+
+  Widget app() => UncontrolledProviderScope(
+    container: container,
+    child: MaterialApp.router(routerConfig: router),
+  );
+
+  /// Pump the shell on the sessions route and settle its real daemon calls.
+  ///
+  /// The session list arrives over HTTP from the StubDaemon, triggered by
+  /// the sessions view's post-frame load. Only `runAsync` gives dio a real
+  /// event loop, so the pump and the wait happen inside it (the discipline
+  /// gui_flows_test.dart uses). The per-row `N msgs` counts are seeded the
+  /// same way — created and awaited here, with a listener holding each
+  /// autoDispose entry alive — so the frame that mounts the rows reads
+  /// already-resolved providers instead of queueing a dio request on the
+  /// fake clock, whose timeout Timer would fail teardown.
+  Future<void> pumpSessions(WidgetTester tester, StubDaemon daemon) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    container = ProviderContainer(overrides: stubOverrides(daemon));
+    addTearDown(container.dispose);
+    router = buildRouter(initialLocation: '/sessions');
+    addTearDown(router.dispose);
+
+    await tester.runAsync(() async {
+      await tester.pumpWidget(app());
+      final deadline = DateTime.now().add(const Duration(seconds: 10));
+      while (DateTime.now().isBefore(deadline)) {
+        if (container.read(sessionProvider).sessions.isNotEmpty) break;
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+
+      final ids = container
+          .read(sessionProvider)
+          .sessions
+          .map((s) => s.id)
+          .toList();
+      for (final id in ids) {
+        final sub = container.listen(
+          sessionMessageCountProvider(id),
+          (_, __) {},
+        );
+        addTearDown(sub.close);
+      }
+      await Future.wait([
+        for (final id in ids)
+          container.read(sessionMessageCountProvider(id).future),
+      ]);
+    });
+    await tester.pump();
+  }
+
+  group('session column (Q1 preserved session list)', () {
+    late StubDaemon daemon;
+
+    setUp(() async {
+      daemon = await StubDaemon.start();
+      addTearDown(() async => daemon.dispose());
+      daemon.enqueueSessionList(twoProjects());
+    });
+
+    testWidgets('TestSessionColumnProjectGroups: two projects render two '
+        'group headers', (tester) async {
+      await pumpSessions(tester, daemon);
+
+      expect(find.byKey(k('session-column')), findsOneWidget);
+      expect(
+        find.byKey(k('session-group-alpha')),
+        findsOneWidget,
+        reason: 'Q1: grouping by project survives the shell change',
+      );
+      expect(
+        find.byKey(k('session-group-beta')),
+        findsOneWidget,
+        reason: 'two distinct projects mean two group headers, not one',
+      );
+      expect(find.byKey(k('session-row-sess-alpha')), findsOneWidget);
+      expect(find.byKey(k('session-row-sess-beta')), findsOneWidget);
+      expect(find.byKey(k('session-row-sess-beta-2')), findsOneWidget);
+    });
+
+    testWidgets('TestSessionColumnSelectionUpdatesHeader: selecting a session '
+        'rewrites the top bar breadcrumb', (tester) async {
+      await pumpSessions(tester, daemon);
+
+      final crumb = find.byKey(k('topbar-breadcrumb'));
+      expect(crumb, findsOneWidget);
+      final before = tester
+          .widgetList<Text>(
+            find.descendant(of: crumb, matching: find.byType(Text)),
+          )
+          .map((t) => t.data ?? '')
+          .join();
+      expect(
+        before.contains('rail shell work'),
+        isFalse,
+        reason: 'nothing is selected before the tap',
+      );
+
+      // Select on the real event loop: the tap mounts the overview detail
+      // pane, whose initState fetches tasks/plans/trace. Starting those on
+      // the fake clock would leave dio's timers pending forever, so tap,
+      // render the selected frame and let the replies land inside runAsync
+      // (the same discipline pumpSessions uses).
+      await tester.runAsync(() async {
+        await tester.tap(find.byKey(k('session-row-sess-beta')));
+        await tester.pumpWidget(app());
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+      });
+      await tester.pump();
+
+      final after = tester
+          .widgetList<Text>(
+            find.descendant(of: crumb, matching: find.byType(Text)),
+          )
+          .map((t) => t.data ?? '')
+          .join();
+      expect(
+        after,
+        contains('rail shell work'),
+        reason: 'the breadcrumb names the selected session',
+      );
+      expect(
+        after,
+        after.toLowerCase(),
+        reason: 'repo rule: all UI text is lowercase',
+      );
+    });
+  });
+
+  group('needs review filter', () {
+    // The stub must start OUTSIDE the widget-test fake clock: its HttpServer
+    // arms a 2-minute idleTimeout Timer, and one created inside the test
+    // body's fake zone is still pending at teardown (setUp runs on the real
+    // event loop, which is why the other groups start it there too).
+    late StubDaemon daemon;
+
+    setUp(() async {
+      daemon = await StubDaemon.start();
+      addTearDown(() async => daemon.dispose());
+      daemon.enqueueSessionList(twoProjects());
+    });
+
+    test('TestSessionColumnFilters: only pending changes or claims pass', () {
+      expect(
+        sessionNeedsReview(pendingChanges: 0, pendingClaims: 0),
+        isFalse,
+        reason: 'a session with nothing pending is not in the filter',
+      );
+      expect(
+        sessionNeedsReview(pendingChanges: 2, pendingClaims: 0),
+        isTrue,
+        reason: 'pending file changes qualify',
+      );
+      expect(
+        sessionNeedsReview(pendingChanges: 0, pendingClaims: 1),
+        isTrue,
+        reason: 'pending claims qualify',
+      );
+    });
+
+    testWidgets('TestSessionColumnHasNeedsReviewChip: the filter is reachable '
+        'from the column', (tester) async {
+      await pumpSessions(tester, daemon);
+
+      expect(
+        find.byKey(k('session-filter-needs-review')),
+        findsOneWidget,
+        reason: 'the session column carries the needs-review filter',
+      );
+      expect(find.text('needs review'), findsOneWidget);
+    });
+  });
+}

@@ -202,136 +202,177 @@ class _ChatMessageBubbleState extends ConsumerState<ChatMessageBubble> {
       );
     }
 
-    return Align(
-      alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
-      child: Container(
-        constraints: BoxConstraints(
-          maxWidth: MediaQuery.of(context).size.width * 0.7,
-        ),
-        margin: const EdgeInsets.only(bottom: 12),
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: isUser
-              ? CyberpunkColors.orangePrimary.withValues(alpha: 0.6)
-              : CyberpunkColors.midGray.withValues(alpha: 0.6),
-          border: Border.all(
-            color: isUser
-                ? CyberpunkColors.orangePrimary
-                : CyberpunkColors.lightGray,
-            width: 1,
-          ),
-          borderRadius: BorderRadius.only(
-            topLeft: const Radius.circular(8),
-            topRight: const Radius.circular(8),
-            bottomLeft: Radius.circular(isUser ? 8 : 2),
-            bottomRight: Radius.circular(isUser ? 2 : 8),
-          ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Highlight overlay: when a find query is active we render a
-            // RichText-on-plaintext below the markdown rendering so matches
-            // stay visible. MarkdownBody keeps selectable text intact, but
-            // highlighting inside MarkdownBody requires a custom builder
-            // delegate which is out of scope for the MVP.
-            //
-            // 05-navigation T1/T3 (mode-chip TODO closed): a correlated
-            // reply surfaces its C1 dispatch evidence as chips -- task id
-            // (tap -> task detail), the mapped mode from handler_case,
-            // plus the trace-expand (C4) and why-this-route (C5)
-            // affordances -- instead of relying on the markdown
-            // `**mode:**` line.
-            if (!isUser &&
-                (message.taskId.isNotEmpty ||
-                    message.handlerCase.isNotEmpty ||
-                    message.suggestedMode.isNotEmpty)) ...[
-              const SizedBox(height: 6),
-              _correlationChips(context),
-            ],
-            if (prefs.markdown)
-              MarkdownBody(
-                data: message.content,
-                styleSheet: buildCyberpunkMarkdownStyle(context).copyWith(
-                  p: isUser
-                      ? CyberpunkTypography.bodyMedium.copyWith(
-                          color: CyberpunkColors.orangeGlow,
-                        )
-                      : null,
-                ),
-                syntaxHighlighter: CyberpunkSyntaxHighlighter(),
-                // word_wrap=false keeps long tokens on one line with a
-                // horizontal scroll; true (default) wraps naturally.
-                softLineBreak: prefs.wordWrap,
-              )
-            else
-              SelectableText(
-                message.content,
-                style: isUser
-                    ? CyberpunkTypography.bodyMedium.copyWith(
-                        color: CyberpunkColors.orangeGlow,
-                      )
-                    : CyberpunkTypography.bodyMedium,
+    // GUI-C2 / R2 reading measure: the bubble cap is derived from the
+    // reading column the bubble is laid out in, never from the window.
+    // A bubble is a row inside [ChatMessageList]'s column, so
+    // [constraints.maxWidth] is the column's content width (the list
+    // gutter is already removed by the list's padding). The user bubble
+    // takes 92% of that measure and stays right-aligned; the assistant
+    // bubble may use the whole measure because it carries the content.
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final columnWidth = constraints.maxWidth;
+        final measure = isUser ? columnWidth * 0.92 : columnWidth;
+        return Align(
+          alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
+          child: Container(
+            constraints: BoxConstraints(maxWidth: measure),
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: isUser
+                  ? CyberpunkColors.orangePrimary.withValues(alpha: 0.6)
+                  : CyberpunkColors.midGray.withValues(alpha: 0.6),
+              border: Border.all(
+                color: isUser
+                    ? CyberpunkColors.orangePrimary
+                    : CyberpunkColors.lightGray,
+                width: 1,
               ),
-            if (highlightQuery != null && highlightRanges.isNotEmpty) ...[
-              const SizedBox(height: 4),
-              _highlightedText(
-                content: message.content,
-                baseStyle: CyberpunkTypography.bodySmall.copyWith(
-                  color: isUser ? CyberpunkColors.orangeGlow : null,
-                ),
-                maxLines: 3,
-              ),
-            ],
-            // Multimodal image attachment chips.  The backend sends the
-            // user's message content as plain text plus structured `parts`
-            // for images; render the image parts here as removable chips.
-            if (imageParts.isNotEmpty) ...[
-              const SizedBox(height: 4),
-              Wrap(
-                spacing: 4,
-                runSpacing: 2,
-                children: [
-                  for (final part in imageParts)
-                    Text(
-                      '[${_labelForImagePart(part)}]',
-                      style: CyberpunkTypography.bodySmall.copyWith(
-                        color: isUser
-                            ? CyberpunkColors.orangeGlow
-                            : CyberpunkColors.greenSuccess,
-                        fontSize: 11,
-                      ),
-                    ),
-                ],
-              ),
-            ],
-            const SizedBox(height: 4),
-            Text(
-              _formatTime(message.timestamp),
-              style: CyberpunkTypography.bodySmall.copyWith(
-                color: CyberpunkColors.lightGray,
-                fontSize: 10,
+              borderRadius: BorderRadius.only(
+                topLeft: const Radius.circular(8),
+                topRight: const Radius.circular(8),
+                bottomLeft: Radius.circular(isUser ? 8 : 2),
+                bottomRight: Radius.circular(isUser ? 2 : 8),
               ),
             ),
-            // C1 correlation chips + C4/C5 expand affordances (rendered
-            // below the timestamp so long transcripts keep scanning).
-            if (!isUser && _hasCorrelationSurface) _correlationChips(context),
-            // Degraded-classifier footer (leaf 05, degraded-signals): a
-            // reply routed by a fallback classification lane discloses the
-            // method in the bubble footer instead of silently downgrading.
-            if (!isUser && _degradedMethodLabel != null)
-              Text(
-                'routed by $_degradedMethodLabel',
-                style: CyberpunkTypography.bodySmall.copyWith(
-                  color: CyberpunkColors.orangeGlow,
-                  fontSize: 10,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Highlight overlay: when a find query is active we render a
+                // RichText-on-plaintext below the markdown rendering so matches
+                // stay visible. MarkdownBody keeps selectable text intact, but
+                // highlighting inside MarkdownBody requires a custom builder
+                // delegate which is out of scope for the MVP.
+                //
+                // 05-navigation T1/T3 (mode-chip TODO closed): a correlated
+                // reply surfaces its C1 dispatch evidence as chips -- task id
+                // (tap -> task detail), the mapped mode from handler_case,
+                // plus the trace-expand (C4) and why-this-route (C5)
+                // affordances -- instead of relying on the markdown
+                // `**mode:**` line.
+                if (!isUser &&
+                    (message.taskId.isNotEmpty ||
+                        message.handlerCase.isNotEmpty ||
+                        message.suggestedMode.isNotEmpty)) ...[
+                  const SizedBox(height: 6),
+                  _correlationChips(context),
+                ],
+                if (prefs.markdown)
+                  // GUI-C2 task 3: an unbroken 300-character URL must wrap or
+                  // scroll inside the column, never paint past it. word_wrap on
+                  // (the default) soft-wraps; word_wrap off keeps long tokens on
+                  // one line, so it gets the horizontal scroll that mode has
+                  // always promised instead of overflowing.
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final body = _markdownBody(
+                        isUser: isUser,
+                        softLineBreak: prefs.wordWrap,
+                      );
+                      if (prefs.wordWrap) return body;
+                      return SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            minWidth: constraints.maxWidth,
+                          ),
+                          child: body,
+                        ),
+                      );
+                    },
+                  )
+                else
+                  SelectableText(
+                    message.content,
+                    style: isUser
+                        ? CyberpunkTypography.bodyMedium.copyWith(
+                            color: CyberpunkColors.orangeGlow,
+                          )
+                        : CyberpunkTypography.bodyMedium,
+                  ),
+                if (highlightQuery != null && highlightRanges.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  _highlightedText(
+                    content: message.content,
+                    baseStyle: CyberpunkTypography.bodySmall.copyWith(
+                      color: isUser ? CyberpunkColors.orangeGlow : null,
+                    ),
+                    maxLines: 3,
+                  ),
+                ],
+                // Multimodal image attachment chips.  The backend sends the
+                // user's message content as plain text plus structured `parts`
+                // for images; render the image parts here as removable chips.
+                if (imageParts.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Wrap(
+                    spacing: 4,
+                    runSpacing: 2,
+                    children: [
+                      for (final part in imageParts)
+                        Text(
+                          '[${_labelForImagePart(part)}]',
+                          style: CyberpunkTypography.bodySmall.copyWith(
+                            color: isUser
+                                ? CyberpunkColors.orangeGlow
+                                : CyberpunkColors.greenSuccess,
+                            fontSize: 11,
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+                const SizedBox(height: 4),
+                Text(
+                  _formatTime(message.timestamp),
+                  style: CyberpunkTypography.bodySmall.copyWith(
+                    color: CyberpunkColors.lightGray,
+                    fontSize: 10,
+                  ),
                 ),
-              ),
-            if (_traceExpanded) _tracePanel(),
-            if (_routeExpanded) _routePanel(),
-          ],
-        ),
+                // C1 correlation chips + C4/C5 expand affordances (rendered
+                // below the timestamp so long transcripts keep scanning).
+                if (!isUser && _hasCorrelationSurface)
+                  _correlationChips(context),
+                // Degraded-classifier footer (leaf 05, degraded-signals): a
+                // reply routed by a fallback classification lane discloses the
+                // method in the bubble footer instead of silently downgrading.
+                if (!isUser && _degradedMethodLabel != null)
+                  Text(
+                    'routed by $_degradedMethodLabel',
+                    style: CyberpunkTypography.bodySmall.copyWith(
+                      color: CyberpunkColors.orangeGlow,
+                      fontSize: 10,
+                    ),
+                  ),
+                if (_traceExpanded) _tracePanel(),
+                if (_routeExpanded) _routePanel(),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  /// The markdown render of this message's content.
+  ///
+  /// [softLineBreak] is the word-wrap preference: true soft-wraps prose,
+  /// false keeps a long token (a URL) on one line so the caller can supply
+  /// a horizontal scroll rather than let it overflow the column.
+  Widget _markdownBody({required bool isUser, required bool softLineBreak}) {
+    return MarkdownBody(
+      data: message.content,
+      styleSheet: buildCyberpunkMarkdownStyle(context).copyWith(
+        p: isUser
+            ? CyberpunkTypography.bodyMedium.copyWith(
+                color: CyberpunkColors.orangeGlow,
+              )
+            : null,
       ),
+      syntaxHighlighter: CyberpunkSyntaxHighlighter(),
+      softLineBreak: softLineBreak,
     );
   }
 
@@ -422,7 +463,7 @@ class _ChatMessageBubbleState extends ConsumerState<ChatMessageBubble> {
           if (message.suggestedMode.isNotEmpty)
             _chip(
               label: _modeLabel(message.suggestedMode),
-              color: CyberpunkColors.blueInfo,
+              color: CyberpunkColors.active.secondary,
               tooltip: 'dispatch mode',
             ),
           if (message.handlerCase.isNotEmpty)

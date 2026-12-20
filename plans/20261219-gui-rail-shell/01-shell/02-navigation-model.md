@@ -69,6 +69,28 @@ controller construction into `GuiShell` (or a new
   `HomeTab`, keep `HomeTab` as a deprecated typedef-free alias file
   `core/home_tab_compat.dart` and delete it in leaf 04.
 
+### Integration obligations added 2026-12-19 (measured from the landed leaves)
+
+The six GUI leaves that ran before this one all pass their widget behaviour but
+cannot pass their gate suites, because nothing mounts `GuiShell`. This leaf is the
+mount point and therefore owns these five wirings. Each is one edit; skipping any
+leaves a dead surface:
+
+1. `core/router.dart` `_LayoutShell` returns `GuiShell(section: ...)` for all seven
+   routes. Paths and names unchanged.
+2. `GuiShell` body slot gets `SectionContent(section: section, activeSession: session)`
+   (the renamed `tab_content.dart`). Without this the body is the stand-in.
+3. The column slot gets `const SessionColumn()` (leaf 03-01). Without this the
+   session list never renders and `gui_session_column_test` stays 1/4.
+4. `GuiTopBar.onConnectionTap` → `showConnectionStatus(context)` from
+   `widgets/connection_status.dart`. It currently has NO caller; the deadcode gate
+   will flag it.
+5. `onSearch` → `showCommandPalette(context, onPick: ...)` and the `?` key →
+   `showShortcutHelp(context)`, both from leaf 01-03.
+
+Also: `ChatView` must be reachable as the chat section body (via `SectionContent`),
+or `gui_conversation_test` stays 0/5 and three leaves look broken when they are not.
+
 ## Interface Contract
 
 Exposes `SectionContent({required GuiSection section, Session? activeSession})`.
@@ -90,6 +112,8 @@ Consumes `GuiShell` from leaf 01-01. The seven route paths are frozen (GUI-C1).
 - [ ] `guiLayoutProvider` no longer consulted by the router.
 - [ ] Leader keys cover all 7 sections.
 - [ ] Overwatch still sits between agents and queue.
+- [ ] All five integration obligations above are done, each verified by its gate
+      suite going green: gui_rail (8), gui_conversation (5), gui_session_column (4).
 
 ## Do NOT commit
 

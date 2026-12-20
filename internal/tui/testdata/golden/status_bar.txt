@@ -1,3 +1,1 @@
- ● │ ^X menu │ ^S sessions │ ^P find │ ^C quit │ esc
- normal │ enter send │ /test/project │ verbosity:
- quiet
+ ● idle · turn 0 │ ^X menu  ^S sessions… │ /test/project │ verbosity: quiet

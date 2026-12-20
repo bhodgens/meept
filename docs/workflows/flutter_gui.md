@@ -192,7 +192,7 @@ route, mirroring the TUI's `runModal` layering; it is web-safe (no
 
 ### Overwatch tab (overwatch-tab tree, 2026-12)
 
-The GUI's mission-control surface, routed from `HomeTab.overwatch` next to
+The GUI's mission-control surface, routed from `GuiSection.overwatch` next to
 Agents (`lib/features/overwatch/`). Board mode: a project rail (ALL bucket +
 per-project cards with mission/ask/cost rollups) over a mission-card grid;
 `selectedProjectProvider`/`selectedMissionProvider` drive the board -> drill
@@ -213,55 +213,95 @@ keep the last data behind the stale banner. Theme follows AppPalette via
 `test/e2e/overwatch_*_test.dart` (integration path:
 `overwatch_integration_test.dart`).
 
-### Layout modes
+### Shell (rail, context column, drawer, footer)
 
-The Flutter GUI supports two layout modes controlled by the `gui.layout` config option in `~/.meept/client.json5`.
+There is exactly ONE shell: `GuiShell` in
+`ui/flutter_ui/lib/features/home/gui_shell.dart`. The router renders it for every
+section route (`core/router.dart`, `_LayoutShell`), and the section comes from
+the route, so the rail, top bar, body, column and footer always agree. The
+former `gui.layout` fork (`toptabs` / `sidebar`) and its five preview layouts are
+gone; a persisted `gui.layout` value is still read by
+`StorageService.getGuiLayout()` for one release and ignored.
 
-**Top-tabs (default):** Traditional horizontal tab bar with tabs for chat, sessions, plans, tasks, and agents. This is the original navigation pattern.
+Geometry (GUI-C2, frozen):
 
-**Sidebar:** Alternative left-sidebar layout featuring:
+| element | value |
+|---|---|
+| rail | 68 wide (44 icon-only when the window is under 720 tall); item 60 x 52, icon 15px, label 9.5px |
+| top bar | 48 tall |
+| context column | 288 default, 240-380 resizable |
+| drawer | 340, collapsing to exactly 0 (no gap) |
+| footer | 32 tall |
+| composer | 100% of the centre pane; conversation column 84%, no fixed cap |
+
+Seven sections, in `GuiSection` declaration order — that order IS the rail order
+and the `ctrl`+1..7 order (`core/gui_section.dart`):
 
 ```
-+--------------+------------------------------------------+
-|  SESSIONS    |  Header: Session Title                   |
-|  ──────────  +──────────────────────────────────────────+
-|  [+] sess1   |                                          |
-|  ├─ task1    │           Chat Message Area              |
-|  │ └─ plan1  │                                          |
-|  ▼ sess2     │                                          |
-|  ├─ plan1    │                                          |
-|  │ └─ task1  ├──────────────────────────────────────────+
-|  │ └─ task2  │  [ Chat Input Area ]                     |
-+──────────────+──────────────────────────────────────────+
-|  [Status Bar]                                           |
-+----------------------------------------------------------+
+c chat   s sessions   l plans   t tasks   e agents   o overwatch   q queue
 ```
 
-The sidebar layout includes:
-- **Left sidebar** (220px wide): Expandable/collapsible session tree showing sessions, tasks, and plans with lazy-loaded child nodes
-- **Header bar**: Session title with description, connection status indicator, and hamburger menu for tool access
-- **Chat area**: Same `ChatTab` component used in top-tabs layout
-- **Session info overlay**: Click the [i] icon next to any session to view scoped plans, tasks, and agents in a tabbed dialog
+`projects` takes `p` and `overwatch` takes `o` (the TUI's bindings), which is
+why `plans` is `l`. The rail prints these letters; it does not hard-code digits.
 
-**Switching layouts:**
+Accent law (GUI-C3):
 
-Change `gui.layout` in `~/.meept/client.json5`:
+- Accents come from `AppPalette` roles only: `primary` for active nav and the
+  primary action, `secondary` for positive/in-progress state and tool traces,
+  `surface`/`surfaceAlt` for panels, `border` for rules. Zero literal hex in
+  `lib/`.
+- The `info` role is banned in this shell (blue). Informational marks use
+  `secondary`.
+- Brand text is `meept`, lowercase, spelled out.
 
-```json5
-{
-  "gui": {
-    "layout": "sidebar"  // or "toptabs" for the default
-  }
-}
-```
+#### Key map
 
-The layout switch takes effect immediately without restarting the app (the router listens for changes to `guiLayoutProvider` and rebuilds the shell). After a full app restart the persisted preference is loaded from storage.
+Bare letters dispatch (no modifier), through one path:
+`LeaderKeyController.onSingleKey` (`core/shortcuts.dart`) →
+`GuiShell._dispatchSingleKey` → `kSectionKeys` for a section or
+`CommandPalette.keyIndex` for everything else → `applyPaletteItem`
+(`features/home/widgets/palette_dialog.dart`), the same function the palette
+dialog uses, so a pressed letter and a clicked row cannot diverge. A focused
+text field wins: the shell declines every bare key while an `EditableText` has
+focus, so typing `l` into the composer or the palette filter never navigates.
+Pinned by `test/e2e/gui_key_dispatch_test.dart`.
 
-**Component locations:**
-- `ui/flutter_ui/lib/features/home/sidebar_home_screen.dart` — Sidebar home screen
-- `ui/flutter_ui/lib/features/home/session_info_overlay.dart` — Session info overlay dialog
-- `ui/flutter_ui/lib/core/router.dart` — `_LayoutShell` selects layout based on config
-- `ui/flutter_ui/lib/providers/preferences_provider.dart` — `GuiLayoutNotifier` for config management
+| key | action | destination |
+|---|---|---|
+| `c` | chat | `/` |
+| `s` | sessions | `/sessions` |
+| `l` | plans | `/plans` |
+| `t` | tasks | `/tasks` |
+| `e` | agents | `/agents` |
+| `o` | overwatch | `/overwatch` |
+| `q` | queue | `/queue` |
+| `p` | projects | `/tools/branches` |
+| `w` | voice | `/tools/voice` |
+| `/` | search | `/tools/search` |
+| `f` | find (sessions section only) | `/tools/search` |
+| `a` | activity view | `/activity` |
+| `b` | kanban board | `/kanban` |
+| `i` | intake status | `/intake` |
+| `m` | memory | `/tools/memory` |
+| `v` | memory review | memory review panel |
+| `u` | users | users panel |
+| `r` | edit description | session description dialog |
+| `n` | new session | sessions section, then create |
+| `?` | shortcut reference | help dialog |
+| `ctrl+x` | command palette | modal |
+| `ctrl+k` | focus composer | chat section |
+| `ctrl+f` | find in session | chat section |
+| `ctrl+v` | cycle verbosity | status |
+| `ctrl+p` | fuzzy finder | `/tools/search` |
+| `ctrl+s` | steer / sessions | chat or `/sessions` |
+| `ctrl+t` | toggle tts | status |
+| `ctrl+c` | stop the active turn | chat |
+| `cmd+\` / `ctrl+\` | toggle the drawer | shell |
+| `esc` | close drawer / dismiss dialog | shell |
+
+`queue` is the one section with no palette row (documented as `palette:queue` in
+the TUI parity manifest); its `q` still switches sections because section keys
+are read from `kSectionKeys`, not from the palette list.
 
 ## Formatting
 
