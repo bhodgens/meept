@@ -8,18 +8,15 @@ import '../providers/acp_status_provider.dart';
 import '../providers/acp_permission_provider.dart';
 import '../widgets/thread_selector.dart' show threadServiceProvider;
 
-/// Pending-changes count for a session (status-bar span, TUI parity with
-/// internal/tui/app.go renderStatusBar "N pending changes"). Reuses the
-/// same client method the changes panel fetches with
-/// (`SdkApiClient.listPendingChanges`); nothing else cached this count, so
-/// this provider owns the fetch. Cached per session — the count refreshes
-/// when the session changes or the provider is invalidated.
-final sessionPendingChangesProvider = FutureProvider.autoDispose
-    .family<int, String>((ref, sessionId) async {
-      final client = ref.watch(sdkClientProvider);
-      final raw = await client.listPendingChanges(sessionId);
-      return raw.length;
-    });
+/// Pending-changes count for a session.
+///
+/// The provider itself moved to `providers/session_pending_changes.dart` (leaf
+/// 03-02) so the change-card projection and this bar read one fetch. It is
+/// re-exported here so the call-sites that import it from this library
+/// (`gui_footer.dart`, `session_column.dart`) keep compiling; leaf 01-04
+/// deletes the shim and points them at the provider file.
+export '../providers/session_pending_changes.dart'
+    show sessionPendingChangesProvider;
 
 /// Daemon-global pending auto-claims count for the status bar (TUI parity:
 /// "N claims to review", fed by the same memory.reviewQueue RPC the TUI

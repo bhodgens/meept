@@ -1,11 +1,16 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../models/api_models.dart'
     show ChatMessage, Plan, PlanPhase, Task, ToolCallRecord;
 import '../../../providers/providers.dart';
 import '../../../theme/colors.dart';
 import '../../../theme/typography.dart';
+import '../tools_dropdown.dart' show openToolFromMenu;
+import 'change_card.dart';
 
 /// GUI-C2: drawer width when open. The shell owns the 0-when-closed half of
 /// the contract (`gui_shell.dart`), so this widget always fills its slot.
@@ -594,27 +599,123 @@ class _ToolCallRow extends StatelessWidget {
 // changes tab
 // ---------------------------------------------------------------------------
 
-/// Placeholder body: leaf 03-02 swaps the column's child for the change-card
-/// list. The container stays one stretch column so the swap is a single
-/// widget and no layout moves.
-class _ChangesBody extends StatelessWidget {
+/// Changes tab: one decision card per pending set, then the bulk picks.
+///
+/// Reads the same client call the changes tool panel uses; the card list is
+/// the frontend projection (GUI-C5), so nothing here issues a new RPC.
+///
+/// Resolve (GUI-C5):
+///  * `A` approves through `acceptPendingChange` — the exact path the changes
+///    tool panel's accept button takes. The projection yields one card for the
+///    session's whole pending set, so "approve all" and the card's `A` are the
+///    same operation.
+///  * `B` opens that panel through `openToolFromMenu`; review is never
+///    reimplemented in the drawer (no second diff surface, no alert).
+///
+/// Approving the last change empties the set, so the pane falls back to its
+/// empty state instead of leaving a `0` card.
+class _ChangesBody extends ConsumerWidget {
   const _ChangesBody();
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final palette = CyberpunkColors.active;
-    return Column(
-      key: const ValueKey('drawer-changes-column'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(
-          'change cards land in leaf 03-02',
+    final note = CyberpunkTypography.bodySmall.copyWith(
+      color: palette.textMuted,
+      fontSize: 11,
+    );
+
+    final sessionId = ref.watch(activeSessionProvider)?.id;
+    if (sessionId == null || sessionId.isEmpty) {
+      // No session means no pending set: the empty state, never a card.
+      return const ChangeCardsPane(cards: [], onResolve: _ignoreResolve);
+    }
+
+    final entries = ref.watch(sessionPendingChangeEntriesProvider(sessionId));
+    if (entries.isLoading) {
+      return Text('loading changes', style: note);
+    }
+    if (entries.hasError) {
+      return Text(
+        'changes unavailable',
+        style: note.copyWith(color: palette.error),
+      );
+    }
+
+    final cards = ref.watch(changeCardsProvider(sessionId));
+    return ChangeCardsPane(
+      cards: cards,
+      onResolve: (resolve) =>
+          _resolve(context, ref, sessionId, resolve.optionKey),
+      onBulkResolve: (optionKey) =>
+          _resolve(context, ref, sessionId, optionKey),
+    );
+  }
+
+  void _resolve(
+    BuildContext context,
+    WidgetRef ref,
+    String sessionId,
+    String optionKey,
+  ) {
+    if (optionKey == 'A') {
+      unawaited(_approvePending(context, ref, sessionId));
+      return;
+    }
+    // Option B: the existing changes tool panel. Without a router (a pane
+    // pumped bare) there is nowhere to go, so the pick is a no-op rather than
+    // a crash — the panel itself is the review surface.
+    if (GoRouter.maybeOf(context) == null) return;
+    unawaited(openToolFromMenu(context, ref, 'changes'));
+  }
+
+  /// Accepts every pending change in the session's set, one client call per
+  /// entry, then invalidates the source provider so the count chip and the
+  /// card list both re-derive. A failed accept is reported, not swallowed, and
+  /// never retried here.
+  Future<void> _approvePending(
+    BuildContext context,
+    WidgetRef ref,
+    String sessionId,
+  ) async {
+    final entries = ref
+        .read(sessionPendingChangeEntriesProvider(sessionId))
+        .valueOrNull;
+    if (entries == null || entries.isEmpty) return;
+
+    final client = ref.read(sdkClientProvider);
+    var applied = 0;
+    String? failure;
+    for (final entry in entries) {
+      try {
+        await client.acceptPendingChange(entry.id);
+        applied++;
+      } catch (e) {
+        failure ??= '$e'.replaceFirst('SdkApiException: ', '');
+      }
+    }
+
+    ref.invalidate(sessionPendingChangeEntriesProvider(sessionId));
+
+    if (!context.mounted) return;
+    final palette = CyberpunkColors.active;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    messenger?.showSnackBar(
+      SnackBar(
+        content: Text(
+          (failure == null
+                  ? 'applied $applied of ${entries.length} changes'
+                  : 'apply failed: $failure')
+              .toLowerCase(),
           style: CyberpunkTypography.bodySmall.copyWith(
-            color: palette.textMuted,
-            fontSize: 11,
+            color: failure == null ? palette.textPrimary : palette.error,
           ),
         ),
-      ],
+        backgroundColor: palette.surface,
+        duration: const Duration(seconds: 3),
+      ),
     );
   }
 }
+
+void _ignoreResolve(ChangeResolve _) {}
