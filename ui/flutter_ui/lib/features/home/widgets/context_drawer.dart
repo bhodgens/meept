@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../../../models/api_models.dart'
     show ChatMessage, Plan, PlanPhase, Task, ToolCallRecord;
 import '../../../providers/providers.dart';
+import '../../overwatch/overwatch_provider.dart';
 import '../../../theme/colors.dart';
 import '../../../theme/typography.dart';
 import '../tools_dropdown.dart' show openToolFromMenu;
@@ -599,112 +600,230 @@ class _ToolCallRow extends StatelessWidget {
 // changes tab
 // ---------------------------------------------------------------------------
 
-/// Changes tab: one decision card per pending set, then the bulk picks.
+/// Changes tab: the attention feed's `changes` kind as decision cards, then
+/// the bulk picks.
 ///
-/// Reads the same client call the changes tool panel uses; the card list is
-/// the frontend projection (GUI-C5), so nothing here issues a new RPC.
+/// Data source (issue #286): [changeCardsProvider] reads the OW-C2 attention
+/// feed (`attention.list`, kind `changes`) — the pending-changes registry no
+/// longer feeds a card anywhere. The feed's 15s poll is armed by the overwatch
+/// tab's visibility gate, so the drawer asks for one read when the tab opens;
+/// otherwise the cards would sit empty until that tab was visited.
 ///
-/// Resolve (GUI-C5):
-///  * `A` approves through `acceptPendingChange` — the exact path the changes
-///    tool panel's accept button takes. The projection yields one card for the
-///    session's whole pending set, so "approve all" and the card's `A` are the
-///    same operation.
-///  * `B` opens that panel through `openToolFromMenu`; review is never
-///    reimplemented in the drawer (no second diff surface, no alert).
-///
-/// Approving the last change empties the set, so the pane falls back to its
-/// empty state instead of leaving a `0` card.
-class _ChangesBody extends ConsumerWidget {
+/// Resolve, per option-level wiring (the leaf-07 rule):
+///  * `A` (`changes.accept`, the item-level envelope) takes the existing
+///    accept call the changes tool panel's button takes (`acceptPendingChange`,
+///    the same server path the RPC binds), which is why it is dispatched by
+///    verb rather than through the generic bridge.
+///  * `B` (`changes.reject`, the option's OWN envelope) is dispatched through
+///    that rpc via the bus/call bridge. Before this, B could only re-open the
+///    tool panel, so reject was unreachable from the card.
+///  * an option the feed gives no resolve is rendered disabled by the card and
+///    never reaches this code.
+/// Either pick re-polls the feed (the card disappears) and invalidates the
+/// pending-changes counts, so the footer chip and the status bar follow.
+class _ChangesBody extends ConsumerStatefulWidget {
   const _ChangesBody();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_ChangesBody> createState() => _ChangesBodyState();
+}
+
+class _ChangesBodyState extends ConsumerState<_ChangesBody> {
+  /// `changes.accept`: the verb with a dedicated client call (the accept path
+  /// the changes tool panel uses).
+  static const String _acceptRpc = 'changes.accept';
+
+  @override
+  void initState() {
+    super.initState();
+    // One feed read when the tab opens. Post-frame so the provider read never
+    // happens during build; a failure leaves the stale/error treatment to the
+    // provider's own state.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(ref.read(overwatchProvider.notifier).refresh());
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final palette = CyberpunkColors.active;
     final note = CyberpunkTypography.bodySmall.copyWith(
       color: palette.textMuted,
       fontSize: 11,
     );
 
-    final sessionId = ref.watch(activeSessionProvider)?.id;
-    if (sessionId == null || sessionId.isEmpty) {
-      // No session means no pending set: the empty state, never a card.
-      return const ChangeCardsPane(cards: [], onResolve: _ignoreResolve);
-    }
-
-    final entries = ref.watch(sessionPendingChangeEntriesProvider(sessionId));
-    if (entries.isLoading) {
+    final cards = ref.watch(changeCardsProvider);
+    final feed = ref.watch(overwatchProvider);
+    if (cards.isEmpty && feed.isLoading) {
       return Text('loading changes', style: note);
     }
-    if (entries.hasError) {
+    if (cards.isEmpty && feed.error != null) {
       return Text(
         'changes unavailable',
         style: note.copyWith(color: palette.error),
       );
     }
 
-    final cards = ref.watch(changeCardsProvider(sessionId));
-    return ChangeCardsPane(
-      cards: cards,
-      onResolve: (resolve) =>
-          _resolve(context, ref, sessionId, resolve.optionKey),
-      onBulkResolve: (optionKey) =>
-          _resolve(context, ref, sessionId, optionKey),
+    return Column(
+      key: const ValueKey('drawer-changes-body'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Count chip: the same card list, so the number can never disagree
+        // with the cards under it.
+        Align(alignment: Alignment.centerLeft, child: _countChip(cards.length)),
+        const SizedBox(height: 8),
+        ChangeCardsPane(
+          cards: cards,
+          onResolve: (picked) => unawaited(_resolveCard(picked)),
+          onBulkResolve: (optionKey) => unawaited(_bulkPick(optionKey, cards)),
+        ),
+      ],
     );
   }
 
-  void _resolve(
-    BuildContext context,
-    WidgetRef ref,
-    String sessionId,
-    String optionKey,
-  ) {
-    if (optionKey == 'A') {
-      unawaited(_approvePending(context, ref, sessionId));
-      return;
-    }
-    // Option B: the existing changes tool panel. Without a router (a pane
-    // pumped bare) there is nowhere to go, so the pick is a no-op rather than
-    // a crash — the panel itself is the review surface.
-    if (GoRouter.maybeOf(context) == null) return;
-    unawaited(openToolFromMenu(context, ref, 'changes'));
+  Widget _countChip(int count) {
+    final palette = CyberpunkColors.active;
+    return Container(
+      key: const ValueKey('drawer-changes-count'),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+      decoration: BoxDecoration(
+        color: palette.surfaceAlt,
+        border: Border.all(color: palette.border),
+        borderRadius: BorderRadius.circular(3),
+      ),
+      child: Text(
+        '$count changes',
+        style: CyberpunkTypography.bodySmall.copyWith(
+          color: count > 0 ? palette.warning : palette.secondary,
+          fontSize: 10.5,
+        ),
+      ),
+    );
   }
 
-  /// Accepts every pending change in the session's set, one client call per
-  /// entry, then invalidates the source provider so the count chip and the
-  /// card list both re-derive. A failed accept is reported, not swallowed, and
-  /// never retried here.
-  Future<void> _approvePending(
-    BuildContext context,
-    WidgetRef ref,
-    String sessionId,
-  ) async {
-    final entries = ref
-        .read(sessionPendingChangeEntriesProvider(sessionId))
-        .valueOrNull;
-    if (entries == null || entries.isEmpty) return;
+  /// The card's option with [key], or null when the card has no such row.
+  static ChangeOption? _optionOf(ChangeCardModel card, String key) {
+    for (final option in card.options) {
+      if (option.key == key) return option;
+    }
+    return null;
+  }
+
+  /// Dispatch one card's option through the rpc the feed named.
+  ///
+  /// Returns null on success (and on the no-op case a disabled row cannot
+  /// reach), or a failure message.
+  Future<String?> _dispatch(ChangeCardModel card, String optionKey) async {
+    final option = _optionOf(card, optionKey);
+    final resolve = option?.resolve;
+    if (option == null || !option.enabled || resolve == null) return null;
+    if (resolve.rpc.isEmpty) return null;
 
     final client = ref.read(sdkClientProvider);
-    var applied = 0;
+    final notifier = ref.read(overwatchProvider.notifier);
+    final changeId = resolve.params['id'];
     String? failure;
-    for (final entry in entries) {
-      try {
-        await client.acceptPendingChange(entry.id);
+    try {
+      if (resolve.rpc == _acceptRpc &&
+          changeId is String &&
+          changeId.isNotEmpty) {
+        await client.acceptPendingChange(changeId);
+      } else if (!await notifier.dispatchResolve(resolve)) {
+        // dispatchResolve already re-polled the feed, so this is report-only.
+        failure = 'resolve failed: ${resolve.rpc}';
+        return failure;
+      }
+    } catch (e) {
+      failure = '$e'.replaceFirst('SdkApiException: ', '');
+    }
+    // A reply that looked like a failure may still have landed server-side;
+    // re-polling either way keeps the card honest (one refresh path).
+    unawaited(notifier.refresh());
+    return failure;
+  }
+
+  Future<void> _resolveCard(ChangeResolve picked) async {
+    final resolve = _optionOf(picked.card, picked.optionKey)?.resolve;
+    if (resolve == null || resolve.rpc.isEmpty) return;
+    final failure = await _dispatch(picked.card, picked.optionKey);
+    if (!mounted) return;
+    // The counts derive from the registry, not the feed: drop the cached
+    // entries so the footer chip and status bar re-read them.
+    ref.invalidate(sessionPendingChangeEntriesProvider);
+    _report(failure: failure, rpc: resolve.rpc);
+  }
+
+  Future<void> _bulkPick(String optionKey, List<ChangeCardModel> cards) async {
+    if (optionKey != 'A') {
+      // Review one by one: the existing changes tool panel is the review
+      // surface — never a second diff renderer in the drawer.
+      if (GoRouter.maybeOf(context) == null) return;
+      unawaited(openToolFromMenu(context, ref, 'changes'));
+      return;
+    }
+    var applied = 0;
+    var eligible = 0;
+    String? failure;
+    for (final card in cards) {
+      if (_optionOf(card, 'A')?.resolve == null) continue;
+      eligible++;
+      final result = await _dispatch(card, 'A');
+      if (result == null) {
         applied++;
-      } catch (e) {
-        failure ??= '$e'.replaceFirst('SdkApiException: ', '');
+      } else {
+        failure ??= result;
       }
     }
+    if (!mounted) return;
+    ref.invalidate(sessionPendingChangeEntriesProvider);
+    _reportBulk(applied: applied, total: eligible, failure: failure);
+  }
 
-    ref.invalidate(sessionPendingChangeEntriesProvider(sessionId));
+  /// Outcome word for a single resolve, lowercase (`accepted the change`).
+  static String _doneWord(String rpc) {
+    switch (rpc.split('.').last) {
+      case 'accept':
+        return 'accepted the change';
+      case 'reject':
+        return 'rejected the change';
+      default:
+        return 'resolved via $rpc';
+    }
+  }
 
-    if (!context.mounted) return;
-    final palette = CyberpunkColors.active;
+  void _report({required String? failure, required String rpc}) {
     final messenger = ScaffoldMessenger.maybeOf(context);
-    messenger?.showSnackBar(
+    if (messenger == null) return;
+    final palette = CyberpunkColors.active;
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          (failure == null ? _doneWord(rpc) : 'resolve failed: $failure')
+              .toLowerCase(),
+          style: CyberpunkTypography.bodySmall.copyWith(
+            color: failure == null ? palette.textPrimary : palette.error,
+          ),
+        ),
+        backgroundColor: palette.surface,
+        duration: const Duration(seconds: 3),
+      ),
+    );
+  }
+
+  void _reportBulk({
+    required int applied,
+    required int total,
+    required String? failure,
+  }) {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (messenger == null) return;
+    final palette = CyberpunkColors.active;
+    messenger.showSnackBar(
       SnackBar(
         content: Text(
           (failure == null
-                  ? 'applied $applied of ${entries.length} changes'
+                  ? 'applied $applied of $total changes'
                   : 'apply failed: $failure')
               .toLowerCase(),
           style: CyberpunkTypography.bodySmall.copyWith(
@@ -717,5 +836,3 @@ class _ChangesBody extends ConsumerWidget {
     );
   }
 }
-
-void _ignoreResolve(ChangeResolve _) {}

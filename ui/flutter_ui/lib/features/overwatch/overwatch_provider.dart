@@ -190,13 +190,20 @@ class OverwatchNotifier extends StateNotifier<OverwatchState> {
     AttentionItem item, {
     AttentionResolve? via,
   }) async {
-    final resolve = via ?? item.resolve;
+    return dispatchResolve(via ?? item.resolve);
+  }
+
+  /// Dispatch one resolve envelope, whatever surface read it (the attention
+  /// pane's cards and the drawer's change cards both land here), then re-poll
+  /// the feed. Returns true on RPC success.
+  ///
+  /// The journaled strip + card removal ride the re-poll; an option-level
+  /// resolve for a NON-item resolve (e.g. task.reject while item resolve is
+  /// task.approve) still re-polls the same feed — one refresh covers both the
+  /// attention list and the affected mission's asks/step states (leaf 07 T1:
+  /// no lingering journaled cards without waiting a poll).
+  Future<bool> dispatchResolve(AttentionResolve resolve) async {
     if (resolve.rpc.isEmpty) return false;
-    // The journaled strip + card removal ride the re-poll; an option-level
-    // resolve for a NON-item resolve (e.g. task.reject while item resolve
-    // is task.approve) still re-polls the same feed — one refresh covers
-    // both the attention list and the affected mission's asks/step states
-    // (leaf 07 T1: no lingering journaled cards without waiting a poll).
     try {
       await _client.dio.post<Map<String, dynamic>>(
         '/api/v1/bus/call',

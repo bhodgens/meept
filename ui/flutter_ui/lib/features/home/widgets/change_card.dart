@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../overwatch/overwatch_models.dart';
 import '../../../theme/colors.dart';
 import '../../../theme/typography.dart';
 
@@ -7,29 +8,50 @@ import '../../../theme/typography.dart';
 ///
 /// `key` is the operator's pick (`A` / `B`) and is what
 /// [ChangeCard.onResolve] reports; `label` is the verb phrase rendered on the
-/// row (`approve all` / `review one by one`). Field names are frozen so a
-/// future backend `changes` source (Q2 addendum A1) feeds the widget unchanged.
+/// row (`accept change` / `reject change`).
+///
+/// [resolve] is the envelope the option dispatches, taken verbatim from the
+/// attention feed (`options[].resolve` when the option names its own rpc, else
+/// the item-level `resolve`). [enabled] mirrors the admission rule: a card
+/// built from the feed only marks an option live when a resolve envelope
+/// exists for it.
 class ChangeOption {
-  const ChangeOption({required this.key, required this.label});
+  const ChangeOption({
+    required this.key,
+    required this.label,
+    this.resolve,
+    this.enabled = true,
+  });
 
   /// Pick letter (`A`, `B`).
   final String key;
 
   /// Operator-facing label, lowercase.
   final String label;
+
+  /// The RPC call this option dispatches, or null when the option names no
+  /// server action (renders disabled with a tooltip).
+  final AttentionResolve? resolve;
+
+  /// Whether the row can be picked. Defaults to true so a card built by hand
+  /// (tests, previews) renders its options live; the feed projection sets it
+  /// from [resolve] instead of guessing.
+  final bool enabled;
 }
 
 /// GUI-C4: the frozen change-card field set.
 ///
-/// A card describes ONE pending set (a session's change batch), not one file:
-/// the question counts the files and the why line carries the facts, which is
-/// what makes a batch of three edits a single decision.
+/// A card describes ONE decision from the attention feed: for the `changes`
+/// kind that is one staged file change (the feed emits one item per staged
+/// write), which is what makes the question, the why line and the two options
+/// a single decision.
 class ChangeCardModel {
   const ChangeCardModel({
     required this.id,
     required this.question,
     required this.why,
     required this.options,
+    this.kind = 'file change',
     this.recommendationKey,
     this.recommendationRationale,
     this.ageSecs = 0,
@@ -46,6 +68,10 @@ class ChangeCardModel {
 
   /// Option rows, in render order.
   final List<ChangeOption> options;
+
+  /// Operator-facing kind label, rendered in the card's chip ("change" for a
+  /// feed-derived card).
+  final String kind;
 
   /// Option key to mark as the recommended pick; null when the data does not
   /// support a recommendation (never guessed).
@@ -82,7 +108,73 @@ String formatChangeAge(int secs) {
   return '${secs ~/ 86400}d';
 }
 
+/// Attention feed -> change cards (issue #286): the ONE source the changes
+/// tab reads.
+///
+/// Only `kind == "changes"` items become cards; every other kind belongs to
+/// the attention pane, not here. Each item maps field for field:
+///
+/// | card field | feed field |
+/// | --- | --- |
+/// | `id` | `id` (`att:changes:<session>:<change>`) |
+/// | `kind` | `kind` (`"changes"`) |
+/// | `question` | `question` (lower-cased: server text is sentence-cased) |
+/// | `options[].key` / `.label` | `options[].key` / `.label` |
+/// | `options[].resolve` | `options[].resolve` (option rpc wins) else the item-level `resolve` for the option the item names |
+/// | `options[].enabled` | true iff a resolve envelope exists (leaf-07 rule) |
+/// | `recommendationKey` / `Rationale` | `recommendation.key` / `.rationale`, null when absent (never invented) |
+/// | `ageSecs` | `age_secs` |
+///
+/// Pure (no provider, no clock, no I/O) and order-preserving: the feed already
+/// sorts oldest-first, and re-sorting here would be a second ordering rule.
+List<ChangeCardModel> changeCardsFromAttention(List<AttentionItem> items) {
+  final cards = <ChangeCardModel>[];
+  for (final item in items) {
+    if (item.kind != attentionKindChanges) continue;
+    final options = <ChangeOption>[];
+    for (final opt in item.options) {
+      final resolve = resolveForOption(item, opt);
+      options.add(
+        ChangeOption(
+          key: opt.key,
+          label: opt.label.toLowerCase(),
+          resolve: resolve,
+          // The disabled-option rule: a row is live only when the feed named
+          // an rpc for it. No rpc, no button — never a silent no-op tap.
+          enabled: resolve != null,
+        ),
+      );
+    }
+    final rec = item.recommendation;
+    final recKey = rec == null || rec.key.isEmpty ? null : rec.key;
+    final recRationale = rec == null || rec.rationale.isEmpty
+        ? null
+        : rec.rationale;
+    cards.add(
+      ChangeCardModel(
+        id: item.id,
+        kind: item.kind,
+        // Server-side question text is sentence-cased ("Accept the staged
+        // change to ...?"); every UI string is lowercase here.
+        question: item.question.toLowerCase(),
+        why: item.why.toLowerCase(),
+        options: options,
+        recommendationKey: recKey,
+        recommendationRationale: recRationale?.toLowerCase(),
+        ageSecs: item.ageSecs,
+      ),
+    );
+  }
+  return cards;
+}
+
 /// GUI-C5 projection: pending file paths in, `ChangeCardModel`s out.
+///
+/// LEGACY: no longer a data source — the drawer's changes tab reads the
+/// attention feed through [changeCardsFromAttention] (issue #286), and the
+/// footer/status counts still read the pending-changes registry. Kept because
+/// the pinned GUI-C5 gate tests exercise it as the pure projection seam; do
+/// not wire it back into a provider.
 ///
 /// Pure (no provider, no clock, no I/O), which is what makes it the tested
 /// seam. Zero paths project to zero cards — a `0` card would be a fake
@@ -218,7 +310,7 @@ class ChangeCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                const _KindTag(text: 'file change'),
+                _KindTag(text: card.kind.toLowerCase()),
                 const Spacer(),
                 Text(
                   formatChangeAge(card.ageSecs),
@@ -377,17 +469,24 @@ class _OptionRowState extends State<_OptionRow> {
   @override
   Widget build(BuildContext context) {
     final palette = CyberpunkColors.active;
-    return Padding(
+    // Leaf-07 disabled-option rule, applied at the card: an option with no
+    // registered resolve rpc is inert and says so in a tooltip, instead of a
+    // tap that silently does nothing.
+    final live = widget.option.enabled;
+    final row = Padding(
       padding: const EdgeInsets.only(bottom: 4),
       child: Semantics(
         button: true,
+        enabled: live,
         label: widget.option.label,
         child: Material(
           type: MaterialType.transparency,
           child: InkWell(
             key: ValueKey('card-option-${widget.option.key}'),
-            onTap: widget.onPick,
-            onFocusChange: (value) => setState(() => _focused = value),
+            onTap: live ? widget.onPick : null,
+            onFocusChange: live
+                ? (value) => setState(() => _focused = value)
+                : null,
             focusColor: palette.primary.withValues(alpha: 0.12),
             hoverColor: palette.surfaceAlt.withValues(alpha: 0.6),
             borderRadius: BorderRadius.circular(4),
@@ -395,11 +494,11 @@ class _OptionRowState extends State<_OptionRow> {
               constraints: const BoxConstraints(minHeight: 30),
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
               decoration: BoxDecoration(
-                color: palette.surfaceAlt,
+                color: live ? palette.surfaceAlt : palette.surface,
                 border: Border.all(
                   // Focus ring: the row's own border lights up, which reads on
                   // keyboard navigation without a second widget layer.
-                  color: _focused ? palette.primary : palette.border,
+                  color: _focused && live ? palette.primary : palette.border,
                 ),
                 borderRadius: BorderRadius.circular(4),
               ),
@@ -418,7 +517,7 @@ class _OptionRowState extends State<_OptionRow> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: CyberpunkTypography.bodySmall.copyWith(
-                        color: palette.textPrimary,
+                        color: live ? palette.textPrimary : palette.textMuted,
                         fontSize: 11.5,
                       ),
                     ),
@@ -440,6 +539,12 @@ class _OptionRowState extends State<_OptionRow> {
           ),
         ),
       ),
+    );
+    if (live) return row;
+    return Tooltip(
+      key: ValueKey('card-option-disabled-${widget.option.key}'),
+      message: 'this option has no registered rpc — the feed named none',
+      child: row,
     );
   }
 }

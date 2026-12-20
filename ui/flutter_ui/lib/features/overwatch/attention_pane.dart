@@ -400,42 +400,15 @@ class _AttentionPaneState extends ConsumerState<AttentionPane> {
 
   // ---------- option rows / resolve seam ----------
 
-  /// Resolve seam for an option (leaf-07 option-level wiring). An option
-  /// carrying its OWN resolve envelope (feed: task_approval B ->
-  /// task.reject) is live and dispatches THAT rpc. Otherwise the frozen
-  /// leaf-06 rule holds: the item-level `resolve.rpc` verb matched against
-  /// the option label selects the live button; unknown rpc verbs fall back
-  /// to the recommendation key, then option 'A' — never a call the item
-  /// itself did not name.
+  /// Resolve seam for an option — the shared [resolveForOption] rule (leaf-07
+  /// option-level wiring: an option carrying its OWN resolve envelope, e.g.
+  /// task_approval B -> task.reject, is live and dispatches THAT rpc). A null
+  /// answer means the option names no server action and renders disabled with
+  /// the tooltip below.
   static AttentionResolve? _optionResolve(
     AttentionItem item,
     AttentionOption opt,
-  ) {
-    final own = opt.resolve;
-    if (own != null && own.rpc.isNotEmpty) return own;
-    if (!_isLiveOption(item, opt)) return null;
-    return item.resolve.rpc.isEmpty ? null : item.resolve;
-  }
-
-  /// The frozen leaf-06 live-option rule: item-level `resolve.rpc` verb
-  /// matched against the option label selects the live button; unknown rpc
-  /// verbs fall back to the recommendation key, then option 'A' — never a
-  /// call the item itself did not name.
-  static bool _isLiveOption(AttentionItem item, AttentionOption opt) {
-    final rpc = item.resolve.rpc.toLowerCase();
-    if (rpc.isEmpty) return false;
-    final verb = rpc.split('.').last;
-    final label = opt.label.toLowerCase();
-    if (verb.contains('cancel') || verb.contains('stop')) {
-      return label.contains('cancel') || label.contains('stop');
-    }
-    if (verb.contains('reject')) return label.contains('reject');
-    if (verb.contains('approve')) return label.contains('approve');
-    if (verb.contains('reopen')) return label.contains('reopen');
-    final rec = item.recommendation?.key ?? '';
-    if (rec.isNotEmpty) return opt.key == rec;
-    return opt.key == 'A';
-  }
+  ) => resolveForOption(item, opt);
 
   Widget _optionRow(AttentionItem item, AttentionOption opt) {
     // Leaf-07 option-level wiring: an option with its own resolve envelope

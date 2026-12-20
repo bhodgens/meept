@@ -222,9 +222,10 @@ project through the session binding, resolved through `changes.accept`). Drift r
 and the pane watch the SAME `attentionProvider` — one count path. Resolve
 dispatches the feed's own envelope through `/api/v1/bus/call`: the item-level
 rpc names the live option, and leaf-07 option-level `options[].resolve`
-carries task_approval's paired reject -> `task.reject` (options with no
-backend rpc stay disabled with a tooltip; the `changes` kind is the exception
-that lifts it — both of its options dispatch a registered method). Poll cadence is 15s, armed only
+carries task_approval's paired reject -> `task.reject` and the `changes` kind's
+paired `changes.reject` (options with no backend rpc stay disabled with a
+tooltip — gate_approval's decline, budget's continue, reopen's leave closed,
+and both of blocked's options). Poll cadence is 15s, armed only
 while the tab is visible (activation-gated like the agents tab); failed polls
 keep the last data behind the stale banner. Theme follows AppPalette via
 `OverwatchColors` getters only (no literal hex — gate test). Pinned by
@@ -291,6 +292,24 @@ Accent law (GUI-C3):
 - The `info` role is banned in this shell (blue). Informational marks use
   `secondary`.
 - Brand text is `meept`, lowercase, spelled out.
+
+#### Drawer tabs
+
+The drawer (`features/home/widgets/context_drawer.dart`, `ContextDrawer`) hosts
+three tabs: `plan`, `tools`, `changes`. The `changes` tab renders the OW-C2
+attention feed's `changes` kind as GUI-C4 decision cards
+(`features/home/widgets/change_card.dart`, `changeCardsFromAttention`): the
+feed is the only source, `changeCardsProvider`
+(`providers/session_pending_changes.dart`) filters `kind == "changes"`, and the
+tab asks for one feed read when it opens because the feed's 15s poll is armed by
+the Overwatch tab's visibility gate. The pending-changes registry still feeds the
+counts (footer chip, status bar, session-column review pill) but no longer feeds
+a card anywhere. Resolve is option-level: `A` (`changes.accept`) takes the same
+`acceptPendingChange` call the changes tool panel takes, `B` dispatches its own
+`changes.reject` envelope through `/api/v1/bus/call`, and an option the feed
+gives no resolve renders disabled with a tooltip. Either pick re-polls the feed
+and invalidates the pending-change counts, so the card goes and the chips follow.
+Pinned by `test/e2e/gui_change_cards_feed_test.dart`.
 
 #### Key map
 

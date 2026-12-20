@@ -2,23 +2,32 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../features/changes/changes_models.dart';
-import '../features/home/widgets/change_card.dart';
+import '../features/overwatch/overwatch_provider.dart';
 import 'providers.dart';
 
-/// The pure projection seam lives beside the model it builds
+// The change-card symbols come through providers.dart (which re-exports this
+// file) — a direct import here is redundant and the analyzer says so.
+
+/// The pure projections live beside the model they build
 /// (`features/home/widgets/change_card.dart`, where the gate imports it from);
 /// re-exported here so provider-side consumers need one import.
 export '../features/home/widgets/change_card.dart'
     show
         ChangeCardModel,
         ChangeOption,
+        changeCardsFromAttention,
         deepestCommonDir,
         formatChangeAge,
         pathSetHash,
         projectPendingChanges;
 
-/// Raw pending-change entries for a session — the data every pending-changes
-/// surface derives from.
+/// Raw pending-change entries for a session — the registry read behind every
+/// pending-changes COUNT surface (footer chip, status bar, session column's
+/// review pill).
+///
+/// This is a count/registry read, not the decision surface: the drawer's
+/// change CARDS read the attention feed's `changes` kind (issue #286), which
+/// is the same staged rows after the daemon's session->project bridge.
 ///
 /// Reuses the client method the changes panel fetches with
 /// (`SdkApiClient.listPendingChanges`); no new RPC, no new endpoint. Empty
@@ -56,8 +65,9 @@ final sessionPendingChangeEntriesProvider = FutureProvider.autoDispose
 /// chip's feed.
 ///
 /// Moved here from `widgets/status_bar.dart` so the count and the card
-/// projection read one fetch; `status_bar.dart` re-exports the name until
-/// leaf 01-04 drops that shim.
+/// projection lived on one fetch; the card list has since moved to the
+/// attention feed, so this count is now the registry's own number.
+/// `status_bar.dart` re-exports the name.
 final sessionPendingChangesProvider = FutureProvider.autoDispose
     .family<int, String>((ref, sessionId) async {
       final entries = await ref.watch(
@@ -66,55 +76,15 @@ final sessionPendingChangesProvider = FutureProvider.autoDispose
       return entries.length;
     });
 
-/// GUI-C5: the drawer's change cards, one per pending set.
+/// The drawer's change cards: the attention feed is the ONLY data source
+/// (issue #286).
 ///
-/// Frontend-only projection: paths, oldest age and diff line counts all come
-/// from [sessionPendingChangeEntriesProvider], so a later backend `changes`
-/// source replaces this body and leaves [ChangeCard] untouched. Zero pending
-/// entries yield an empty list (never a card).
-final changeCardsProvider = Provider.autoDispose
-    .family<List<ChangeCardModel>, String>((ref, sessionId) {
-      final entries = ref
-          .watch(sessionPendingChangeEntriesProvider(sessionId))
-          .valueOrNull;
-      if (entries == null || entries.isEmpty) {
-        return const <ChangeCardModel>[];
-      }
-      return projectPendingChanges(
-        sessionId: sessionId,
-        paths: [for (final entry in entries) entry.filePath],
-        ageSecs: _oldestAgeSecs(entries),
-        addedLines: _diffLineCount(entries, added: true),
-        removedLines: _diffLineCount(entries, added: false),
-      );
-    });
-
-/// Age of the oldest entry that carries a usable stamp; null when none does,
-/// so the projection omits the segment instead of printing `oldest 0s`.
-int? _oldestAgeSecs(List<PendingChange> entries) {
-  final now = DateTime.now();
-  int? oldest;
-  for (final entry in entries) {
-    final createdAt = entry.createdAt;
-    if (createdAt == null) continue;
-    final secs = now.difference(createdAt).inSeconds;
-    if (secs < 0) continue;
-    if (oldest == null || secs > oldest) oldest = secs;
-  }
-  return oldest;
-}
-
-/// Added/removed line counts read straight from the pending diffs — the only
-/// count evidence the wire carries. `+++`/`---` headers are not content lines.
-int _diffLineCount(List<PendingChange> entries, {required bool added}) {
-  final marker = added ? '+' : '-';
-  var total = 0;
-  for (final entry in entries) {
-    for (final line in entry.diff.split('\n')) {
-      if (!line.startsWith(marker)) continue;
-      if (line.startsWith('$marker$marker$marker')) continue;
-      total++;
-    }
-  }
-  return total;
-}
+/// `attention.list` returns a sixth kind, `changes`, one item per staged
+/// file change, carrying the question, the why line, both options, their
+/// option-level resolve envelopes and the age. [changeCardsFromAttention]
+/// projects those items onto the frozen GUI-C4 card model, so the card list,
+/// the count chip and the resolve buttons all read one feed — the pending
+/// changes registry no longer feeds a card anywhere.
+final changeCardsProvider = Provider<List<ChangeCardModel>>((ref) {
+  return changeCardsFromAttention(ref.watch(overwatchProvider).attention);
+});
