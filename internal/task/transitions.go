@@ -36,7 +36,7 @@ func AllowedTransitionsText() string {
 		"planning -> awaiting_approval/executing/testing/blocked/cancelled/failed; " +
 		"awaiting_approval -> executing/testing/cancelled/failed/rejected; " +
 		"executing -> testing/completed/failed/rejected/cancelled/awaiting_approval; " +
-		"testing -> completed/failed/rejected/cancelled/executing; " +
+		"testing -> completed/failed/rejected/cancelled/executing/awaiting_approval; " +
 		"blocked -> executing/cancelled/failed; " +
 		"completed -> executing (evaluator reopen only)"
 }
@@ -65,8 +65,15 @@ var taskTransitions = map[TaskState][]TaskState{
 	// step was never reviewed and carries no evidence (D1) or a review
 	// returned needs_info (D2), instead of completing it silently.
 	StateExecuting: {StateTesting, StateCompleted, StateFailed, StateRejected, StateCancelled, StateAwaitingApproval},
-	// testing -> completed, failed, rejected, cancelled, executing
-	StateTesting: {StateCompleted, StateFailed, StateRejected, StateCancelled, StateExecuting},
+	// testing -> completed, failed, rejected, cancelled, executing;
+	// awaiting_approval (issue #293(b)): the strict-completion park must be
+	// reachable from EVERY flow state a task can be in when its last step
+	// terminalizes — a park refused by an illegal edge left the task
+	// non-terminal in state testing, which the Ralph loop then read as
+	// "evidence insufficient" until it failed the turn after three
+	// attempts. Executing->awaiting_approval (HI-1) is the primary edge;
+	// this is its missing sibling.
+	StateTesting: {StateCompleted, StateFailed, StateRejected, StateCancelled, StateExecuting, StateAwaitingApproval},
 	// blocked -> executing, cancelled, failed (HI-4, leaf 12). The out-edge
 	// set is frozen by the G-RTS F10 gate: unblock goes straight to
 	// executing (the scheduler promote path), plus the two terminal exits.

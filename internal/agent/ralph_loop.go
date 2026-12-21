@@ -206,6 +206,25 @@ func (rl *RalphLoop) CheckCompletion(ctx context.Context, taskID string, result 
 	}
 	_ = ctx // context not needed for store lookup
 
+	// Issue #293(b) (owner ruling): a task parked at awaiting_approval is
+	// waiting on a HUMAN, not on the model — the strict-completion park is
+	// its honest terminal outcome. Evaluating evidence here re-read
+	// "evidence insufficient", spent the replan budget and failed the task
+	// with "could not verify the work after 3 attempts", pushing a failure
+	// answer for work whose real state is "approve or reject this". Stand
+	// down for parked tasks only: return (not complete, no evidence, no
+	// replan) so the orchestrator neither resets nor replans; the C7 turn
+	// exemption (turn_watchdog exemptFromReap) already keeps the turn alive
+	// and the attention feed's task_approval source surfaces the park.
+	if t.State == task.StateAwaitingApproval {
+		rl.logger.Info("Ralph loop standing down: task is parked at the approval gate",
+			"task_id", taskID,
+			"state", t.State.String(),
+			"reason", "awaiting_approval park owns the outcome (no replan, no evidence re-run)",
+		)
+		return false, nil, false
+	}
+
 	// Track iteration count
 	rl.mu.Lock()
 	iteration := rl.iterations[taskID]
@@ -482,6 +501,15 @@ func (rl *RalphLoop) TriggerReplan(ctx context.Context, taskID string, previousE
 		rl.failedLatched[taskID] = true
 		rl.mu.Unlock()
 		rl.logger.Info("Replan refused: task already failed-terminal", "task_id", taskID)
+		return nil
+	} else if terr == nil && t != nil && t.State == task.StateAwaitingApproval {
+		// Issue #293(b): the same stand-down CheckCompletion applies, held
+		// here too so a park that lands between the completion check and
+		// this call can never burn a replan attempt or fail the task.
+		rl.logger.Info("Replan refused: task is parked at the approval gate",
+			"task_id", taskID,
+			"state", t.State.String(),
+		)
 		return nil
 	}
 

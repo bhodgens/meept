@@ -717,6 +717,14 @@ func (r *Registry) IncrementJobCount(ctx context.Context, taskID string) error {
 // workloads) keep today's count rule, with an slog.Info marker as the audit
 // trail, so non-step callers do not deadlock. Strict=false restores the
 // pre-HI-1 behavior byte-identically (agent.completion_strict rollback).
+//
+// Issue #293(b): when the strict condition blocks the auto-complete the task
+// is PARKED at StateAwaitingApproval (via a legal edge) instead of being left
+// in its current state — the park is the honest terminal outcome the step
+// contract promises, and the state the attention feed's task_approval source
+// reads. A source state with no legal edge to awaiting_approval keeps the M-3
+// precedent (bookkeeping lands, the transition is blocked, the Warn records
+// why).
 func (r *Registry) CompleteJob(ctx context.Context, taskID string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -758,14 +766,37 @@ func (r *Registry) CompleteJob(ctx context.Context, taskID string) error {
 			}
 		}
 		if blockReason != "" {
-			// Mirror the M-3 illegal-edge precedent: keep the bookkeeping,
-			// block the TRANSITION. The task stays in its current state for
-			// the operator/leaf-02 escalation lane to resolve.
-			r.logger.Warn("skipping strict-blocked auto-complete",
-				KeyTaskID, task.ID,
-				"state", task.State.String(),
-				"reason", blockReason,
-			)
+			// Issue #293(b) (owner ruling, recommended default): a
+			// strict-blocked completion is a PARK, not a stalled task.
+			// Leaving the task in its CURRENT state made the Ralph loop
+			// re-read "evidence insufficient" and fail the turn after
+			// three attempts ("could not verify the work after 3
+			// attempts"), so the park the strict gate promises never
+			// became an operator-visible approval. The park target is
+			// StateAwaitingApproval — the state the step contract already
+			// names (internal/task/step.go: StepNeedsInfo "the parent task
+			// parks at awaiting_approval"), the edge HI-1 added to
+			// taskTransitions (executing->awaiting_approval), and the only
+			// state the attention feed's task_approval source reads
+			// (internal/rpc/attention.go). An ILLEGAL source edge keeps the
+			// M-3 precedent — keep the bookkeeping, block the TRANSITION —
+			// and stays visible in the Warn.
+			fromState := task.State.String()
+			if perr := task.SetStateChecked(StateAwaitingApproval); perr != nil {
+				r.logger.Warn("skipping strict-blocked auto-complete",
+					KeyTaskID, task.ID,
+					"state", fromState,
+					"reason", blockReason,
+					"error", perr,
+				)
+			} else {
+				r.logger.Warn("strict completion blocked auto-complete; task parked at awaiting_approval",
+					KeyTaskID, task.ID,
+					"from_state", fromState,
+					"state", task.State.String(),
+					"reason", blockReason,
+				)
+			}
 		} else if err := task.SetStateChecked(StateCompleted); err != nil {
 			r.logger.Warn("skipping illegal auto-complete transition",
 				KeyTaskID, task.ID,

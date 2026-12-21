@@ -179,6 +179,24 @@ rejections consume `FilterRetryCount` (cap `max_filter_retries`) and never
 validation retries, and vice versa. Every filter action logs
 `stage=output_filter` with `action=pass|rewrite|fail|rejected_exhausted`.
 
+## A strict-completion park stops the Ralph loop
+
+Issue #293(b). HI-1 (`completion_strict=true`, the shipped default) may not
+complete a task whose terminal steps carry no reviewed evidence: tactical's
+D1 gate (and `Registry.CompleteJob`'s D3 predicate) parks the task at
+`awaiting_approval` instead. A park is a HUMAN WAIT, not a stalled attempt —
+`RalphLoop.CheckCompletion` returns `(false, nil, false)` for
+`StateAwaitingApproval` (one Info line, no replan, no evidence re-run) and
+`TriggerReplan` refuses the same state, so the 3-attempt cap can never turn a
+park into "could not verify the work after N attempts". `TurnWatchdog`'s C7
+exemption keeps the turn un-reaped, and the park surfaces through the existing
+approval surfaces only — the `task.pending_approval` publication and the
+`attention.list` `task_approval` item (state-derived, never a new topic).
+Review-disabled deployments park every turn by design; the evidence logic for
+every NON-parked task is unchanged. Pinned by `e2e/suites/harden-completion/`
+(`TestStrictPark_ReviewDisabledTurnParksAtApproval`) with `agent.review.enabled=false`
+and an explicit `agent.completion_strict=true` overlay.
+
 ## Reasoning never persists in conversation history
 
 Every assistant message entering a `Conversation` passes through
