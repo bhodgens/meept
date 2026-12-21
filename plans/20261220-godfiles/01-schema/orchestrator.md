@@ -25,7 +25,7 @@ location changes.
 | Leaf | Scope | Status |
 |---|---|---|
 | 00T | ratchet gate: schema.go <= 200 lines, schema_*.go <= 1500, DefaultConfig().ValidateAll() nil, 74 unique json fields | TESTS_VALIDATED |
-| 01 | validate/tts/messaging -> schema_validate, schema_tts_hooks, schema_messaging | PENDING |
+| 01 | validate/tts/messaging -> schema_validate, schema_tts_hooks, schema_messaging | COMMITTED |
 | 02 | voice -> schema_voice | PENDING |
 | 03 | runtime accessors -> schema_runtime | PENDING |
 | 04 | DefaultConfig verbatim -> schema_defaults | PENDING |
