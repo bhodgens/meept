@@ -141,6 +141,10 @@ Client config lives in `~/.meept/client.json5`. See `config/client.json5` in the
 | `vim.enabled` | bool | `false` | Vim keybindings in TUI |
 | `chat.verbosity` | string | `"normal"` | Agent progress verbosity: `"quiet"`, `"normal"`, `"verbose"` |
 | `session.auto_resume` | bool | `true` | Resume most recent session on startup |
+| `ui.restore.tui` | bool | `true` | TUI re-opens on the view it closed on (set `false` to always start on chat) |
+| `ui.restore.flutter` | bool | `true` | Flutter GUI re-opens on the route it closed on (set `false` to always start at `/`) |
+| `ui.last_view.tui` | string | — | Saved TUI view, written automatically on every view switch (`chat`, `sessions`, `tasks`, `queue`, `memory`, `plans`, `search`, `agents`, `overwatch`, `activity`, `kanban`). Hand-edit only to force a startup view |
+| `ui.last_view.flutter` | string | — | Saved Flutter route, written automatically on every navigation (`/`, `/agents`, `/tools/metrics`, ...). Hand-edit only to force a startup route |
 
 ### Integration Configuration
 
