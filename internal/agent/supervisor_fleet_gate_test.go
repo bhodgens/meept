@@ -213,18 +213,20 @@ func TestSupervisorResultCheck(t *testing.T) {
 
 	t.Run("ordering-by-symbol", func(t *testing.T) {
 		// A5 ordering pin, anchored by symbol not line number:
-		//   - loop.go's pipeline call site for the result-check sits
-		//     AFTER the runSupervisorHook seam (end-of-turn, after the
-		//     frozen chain's reply path);
+		//   - the turn pipeline's call sites for the supervisor hook and
+		//     the result-check sit in ONE file (loop_turn.go since the
+		//     #251 split moved RunOnceWithParts there), and the
+		//     result-check call sits AFTER the runSupervisorHook seam
+		//     (end-of-turn, after the frozen chain's reply path);
 		//   - supervisor_resultcheck.go NAMES the adversarial
 		//     verification completion site (emitAdversarialVerdict) in
 		//     its ordering contract and references NO retry mutator.
-		loopSrc, err := fleetReadRepoFile("internal/agent/loop.go")
+		turnSrc, err := fleetReadRepoFile("internal/agent/loop_turn.go")
 		require.NoError(t, err)
-		hookIdx := strings.Index(loopSrc, "l.runSupervisorHook(")
-		rcIdx := strings.Index(loopSrc, "l.runSupervisorResultCheck(")
-		require.NotEqual(t, -1, hookIdx, "loop.go must call runSupervisorHook")
-		require.NotEqual(t, -1, rcIdx, "loop.go must call runSupervisorResultCheck")
+		hookIdx := strings.Index(turnSrc, "l.runSupervisorHook(")
+		rcIdx := strings.Index(turnSrc, "l.runSupervisorResultCheck(")
+		require.NotEqual(t, -1, hookIdx, "loop_turn.go must call runSupervisorHook")
+		require.NotEqual(t, -1, rcIdx, "loop_turn.go must call runSupervisorResultCheck")
 		assert.Greater(t, rcIdx, hookIdx,
 			"result-check call site must sit AFTER the supervisor hook seam in the pipeline")
 
