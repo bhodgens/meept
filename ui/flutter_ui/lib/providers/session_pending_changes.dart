@@ -15,6 +15,8 @@ export '../features/home/widgets/change_card.dart'
     show
         ChangeCardModel,
         ChangeOption,
+        cardsForSession,
+        changeCardSessionId,
         changeCardsFromAttention,
         deepestCommonDir,
         formatChangeAge,
@@ -85,6 +87,14 @@ final sessionPendingChangesProvider = FutureProvider.autoDispose
 /// projects those items onto the frozen GUI-C4 card model, so the card list,
 /// the count chip and the resolve buttons all read one feed — the pending
 /// changes registry no longer feeds a card anywhere.
+/// Scoped to the ACTIVE SESSION (owner decision, 2026-12-20): the drawer shows
+/// this session's staged writes, not every session's. The feed stays unscoped so
+/// the overwatch pane can show the whole queue; the narrowing happens here, at
+/// the read, so there is still exactly one data source.
 final changeCardsProvider = Provider<List<ChangeCardModel>>((ref) {
-  return changeCardsFromAttention(ref.watch(overwatchProvider).attention);
+  final sessionId = ref.watch(activeSessionProvider)?.id;
+  final cards = changeCardsFromAttention(
+    ref.watch(overwatchProvider).attention,
+  );
+  return cardsForSession(cards, sessionId);
 });

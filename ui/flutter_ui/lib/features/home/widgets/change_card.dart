@@ -127,6 +127,34 @@ String formatChangeAge(int secs) {
 ///
 /// Pure (no provider, no clock, no I/O) and order-preserving: the feed already
 /// sorts oldest-first, and re-sorting here would be a second ordering rule.
+/// Session that staged the change, read from the deterministic item id
+/// `att:changes:<session_id>:<change_id>` (OW-C2 id shape, pinned go-side).
+///
+/// Returns null for any id that does not carry a session segment, so a caller
+/// can decide what to do rather than being handed a wrong session.
+String? changeCardSessionId(String id) {
+  final parts = id.split(':');
+  if (parts.length < 4 || parts[0] != 'att' || parts[1] != 'changes')
+    return null;
+  final session = parts[2];
+  return session.isEmpty ? null : session;
+}
+
+/// Cards for ONE session (owner decision 2026-12-20: the drawer's queue is
+/// session-scoped for now).
+///
+/// A card whose id carries no session is dropped rather than shown in every
+/// session's queue: an unattributable change is not "this session's work".
+List<ChangeCardModel> cardsForSession(
+  List<ChangeCardModel> cards,
+  String? sessionId,
+) {
+  if (sessionId == null || sessionId.isEmpty) return const [];
+  return cards
+      .where((c) => changeCardSessionId(c.id) == sessionId)
+      .toList(growable: false);
+}
+
 List<ChangeCardModel> changeCardsFromAttention(List<AttentionItem> items) {
   final cards = <ChangeCardModel>[];
   for (final item in items) {
