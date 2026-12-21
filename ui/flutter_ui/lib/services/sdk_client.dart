@@ -1992,6 +1992,20 @@ class SdkApiClient {
     await _patch('/api/v1/config/client', body: patch);
   }
 
+  /// GET /api/v1/config/ui-state -- the machine-owned view-state store
+  /// (issue #299 fix A). Returns the raw JSON5 text ("{}" when empty).
+  Future<String> getUIState() async {
+    final raw = await _get('/api/v1/config/ui-state');
+    return raw['content'] as String? ?? '';
+  }
+
+  /// PUT /api/v1/config/ui-state -- replaces the whole view-state file.
+  /// Machine-owned volatile state: blind PUT is the contract (see
+  /// route_restore.dart for the read-modify-write caller).
+  Future<void> setUIState(String content) async {
+    await _put('/api/v1/config/ui-state', body: {'content': content});
+  }
+
   /// GET /api/v1/config/main -- the daemon's main config file (meept.json5).
   ///
   /// Returns the absolute [MainConfigFile.path], the raw JSON5

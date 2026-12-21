@@ -1703,6 +1703,8 @@ func (s *Server) setupRESTRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/config/client", s.handleGetClientConfig)
 	mux.HandleFunc("POST /api/v1/config/client", s.handleSaveClientConfig)
 	mux.HandleFunc("PATCH /api/v1/config/client", s.handleClientConfigPatch)
+	mux.HandleFunc("GET /api/v1/config/ui-state", s.handleGetUIState)
+	mux.HandleFunc("PUT /api/v1/config/ui-state", s.handleSaveUIState)
 	mux.HandleFunc("GET /api/v1/config/models", s.handleGetModelsConfig)
 	mux.HandleFunc("POST /api/v1/config/models", s.handleSaveModelsConfig)
 	mux.HandleFunc("GET /api/v1/config/menubar", s.handleGetMenubarConfig)
@@ -2468,6 +2470,54 @@ func (s *Server) handleClientConfigPatch(w http.ResponseWriter, r *http.Request)
 	}
 
 	s.writeJSON(w, http.StatusOK, merged)
+}
+
+// handleGetUIState handles GET /api/v1/config/ui-state.
+//
+// Returns the machine-owned ui-state.json5 content (issue #299 fix A):
+// {"last_view": {"tui": "...", "flutter": "..."}}. "{}" when the store is
+// empty. This endpoint is the Flutter side's read path; the TUI writes the
+// same file directly (same directory, MEEPT_HOME-shared).
+func (s *Server) handleGetUIState(w http.ResponseWriter, _ *http.Request) {
+	if s.configService == nil {
+		s.writeError(w, http.StatusServiceUnavailable, "config service not available")
+		return
+	}
+
+	content, err := s.configService.LoadUIState()
+	if err != nil {
+		s.writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	s.writeJSON(w, http.StatusOK, map[string]string{"content": content})
+}
+
+// handleSaveUIState handles PUT /api/v1/config/ui-state.
+//
+// Body: {"content": "<json5 text>"} — the whole state file, replaced
+// atomically (last-writer-wins; the file is machine-owned volatile state,
+// so blind PUT is the contract). Invalid JSON5 or a non-object root is
+// rejected before any write.
+func (s *Server) handleSaveUIState(w http.ResponseWriter, r *http.Request) {
+	if s.configService == nil {
+		s.writeError(w, http.StatusServiceUnavailable, "config service not available")
+		return
+	}
+
+	var body struct {
+		Content string `json:"content"`
+	}
+	if !s.readJSON(w, r, &body) {
+		return
+	}
+
+	if err := s.configService.SaveUIState(body.Content); err != nil {
+		s.writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	s.writeJSON(w, http.StatusOK, map[string]string{KeyStatus: KeySaved})
 }
 
 // handleGetModelsConfig handles GET /api/v1/config/models.
