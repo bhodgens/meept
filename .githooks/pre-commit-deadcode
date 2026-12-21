@@ -30,7 +30,17 @@
 # growth: do not use it to absorb new unwired functions into the allow-list.
 #
 # Line numbers are stripped from the comparison key (path + func name only)
-# so pure code motion never produces false new/removed churn.
+# so pure code motion inside a file never produces false new/removed churn.
+#
+# The key is PACKAGE-AWARE, not path-keyed (issue #297): an entry matches the
+# baseline either verbatim or when the same symbol name appears under a
+# different FILE in the same package directory (dirname of the path). A pure
+# same-package file move (schema.go -> schema_validate.go) is therefore not
+# growth and needs no rebaseline; a genuinely new symbol, or the same name
+# under a different package, still blocks. Baseline lines are never
+# rewritten — the on-disk format stays '<path> unreachable func: <Name>'.
+# The rule lives in scripts/deadcode-baseline-growth-check.sh --unmatched so
+# the gate, --rebaseline and the committed-baseline growth check agree.
 #
 # Usage:
 #   .githooks/pre-commit-deadcode               # gate (called from pre-commit)
@@ -79,9 +89,11 @@
 # functions) is ever written; a gate failure deletes the entry, so a
 # failure can never replay as a success and a stale entry can never be
 # consulted twice. --rebaseline always does the full analysis. It writes
-# only when neither intersection grows (comm -13 against the existing file
-# is empty); net growth exits 1 without writing either file. A successful
-# shrink refreshes the cache against the new baselines.
+# only when neither intersection grows (a package-aware comparison against
+# the existing file yields nothing — see gate_unmatched); net growth exits 1
+# BEFORE either file is written, so a refused rebaseline leaves both
+# baselines byte-identical. A successful shrink refreshes the cache against
+# the new baselines.
 #
 # Requires GOTOOLCHAIN pinned by the caller (pre-commit does this; standalone
 # runs pin from go.mod below).
@@ -377,20 +389,23 @@ cache_purge() {
     return 0
 }
 
+# gate_unmatched <reference-set> <candidate-set>
+# Prints the candidate entries with NO baseline match under the
+# package-aware identity rule (verbatim, or same symbol in the same package
+# directory). A missing reference file is an empty set, so every candidate
+# is unmatched. The rule itself lives in the growth script's --unmatched
+# mode: one implementation shared by this gate, --rebaseline, and the
+# committed-baseline growth check (relative path for the same
+# snapshot-gating reason as the call at the top of this hook).
+gate_unmatched() {
+    bash scripts/deadcode-baseline-growth-check.sh --unmatched "$1" "$2"
+}
+
 # rebaseline_growth_lines <existing> <new>
-# Lines in <new> absent from <existing> (comm -13, LC_ALL=C). A missing
-# existing file is an empty set, so every new line is growth. Inputs are
-# sorted here; comm's contract requires LC_ALL=C order.
+# Lines in <new> with no package-aware match in <existing>. A missing
+# existing file is an empty set, so every new line is growth.
 rebaseline_growth_lines() {
-    _rg_existing="$1"
-    _rg_new="$2"
-    if [ -f "$_rg_existing" ]; then
-        LC_ALL=C sort -u "$_rg_existing" > "$TMPDIR_CURRENT/growth.old"
-    else
-        : > "$TMPDIR_CURRENT/growth.old"
-    fi
-    LC_ALL=C sort -u "$_rg_new" > "$TMPDIR_CURRENT/growth.new"
-    LC_ALL=C comm -13 "$TMPDIR_CURRENT/growth.old" "$TMPDIR_CURRENT/growth.new"
+    gate_unmatched "$1" "$2"
 }
 
 # Append a capped listing of growth lines. Sets _rg_any=1 when non-empty.
@@ -456,12 +471,16 @@ report_new() {
     LABEL="$1"
     BASE="$2"
     CUR="$3"
-    # New = in the current set but not in the baseline (comm -13). No
-    # `|| true`: comm fails (exit 1) on unsorted input, and swallowing
-    # that would truncate the output into a false clean pass. Both
-    # baselines are written LC_ALL=C-sorted; a mis-sorted baseline now
-    # fails the gate via set -e instead of silently passing.
-    NEW_FUNCS=$(comm -13 "$BASE" "$CUR")
+    # New = entries in the current set with no baseline match under the
+    # package-aware identity rule (verbatim, or same symbol in the same
+    # package directory — issue #297). The comparison lives in the shared
+    # matcher; a non-zero status there must fail the gate, not read as a
+    # clean pass, so it is checked explicitly instead of being swallowed by
+    # command substitution.
+    if ! NEW_FUNCS=$(gate_unmatched "$BASE" "$CUR"); then
+        echo -e "${RED}✗ deadcode gate ($LABEL): baseline comparison failed${NC}" >&2
+        exit 1
+    fi
     if [ -n "$NEW_FUNCS" ]; then
         NEW_COUNT=$(printf '%s\n' "$NEW_FUNCS" | grep -c . || true)
         echo -e "${RED}✗ deadcode gate ($LABEL): $NEW_COUNT newly unwired function(s) — commit blocked${NC}"
@@ -487,6 +506,8 @@ if [ "$GATE_FAILED" -eq 1 ]; then
     # digest (it cannot be — same inputs, same verdict — belt-and-braces).
     cache_purge
     echo "  Fix: wire the function into a production call path, or delete it."
+    echo "  A function that only moved to another file in the same package is"
+    echo "  not flagged: it matches by symbol name within the package dir."
     echo "  A function whose only caller is its own test is not wired."
     echo "  Do not rebaseline. Do not edit the baseline files."
     echo "  Do not use git commit --no-verify."
