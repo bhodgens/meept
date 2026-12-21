@@ -1,6 +1,6 @@
 DISPATCH INSTRUCTION: orchestrator document. The executing agent (main
 model, in-session) dispatches the leaves below, reviews each in-session, and
-commits. All leaves run in the isolation worktree /Users/caimlas/git/meept/.hermes/worktrees/godfiles.
+commits. All leaves run in the isolation worktree /Users/caimlas/git/meept/.hermes/worktrees/godefwork.
 
 # 01-schema — orchestrator
 

@@ -1,5 +1,5 @@
 DISPATCH INSTRUCTION: write TESTS ONLY, no implementation. Implement in
-/Users/caimlas/git/meept/.hermes/worktrees/godfiles. Do NOT commit. Do NOT modify non-test files.
+/Users/caimlas/git/meept/.hermes/worktrees/godefwork. Do NOT commit. Do NOT modify non-test files.
 
 # 00T — loop split ratchet (RED by design)
 
