@@ -4,6 +4,8 @@ commits. All leaves run in the isolation worktree /Users/caimlas/git/meept/.herm
 
 # 01-schema — orchestrator
 
+STATUS: COMPLETE (all leaves landed; ratchets green)
+
 Parent: plans/20261220-godfiles/master.md.
 Target: internal/config/schema.go (8,076 lines), package internal/config.
 
@@ -24,15 +26,15 @@ location changes.
 
 | Leaf | Scope | Status |
 |---|---|---|
-| 00T | ratchet gate: schema.go <= 200 lines, schema_*.go <= 1500, DefaultConfig().ValidateAll() nil, 74 unique json fields (RED now) | PENDING |
-| 01 | validate/tts/messaging -> schema_validate, schema_tts_hooks, schema_messaging | PENDING |
-| 02 | voice -> schema_voice | PENDING |
-| 03 | runtime accessors -> schema_runtime | PENDING |
-| 04 | DefaultConfig verbatim -> schema_defaults | PENDING |
-| 05 | skills/protocols -> schema_skills, schema_protocols | PENDING |
-| 06 | security/agent -> schema_security, schema_agent | PENDING |
-| 07 | memory/llm -> schema_memory, schema_llm | PENDING |
-| 08 | daemon/workflow/integrations -> schema_daemon, schema_workflow, schema_integrations | PENDING |
+| 00T | ratchet gate: schema.go <= 200 lines, schema_*.go <= 1500, DefaultConfig().ValidateAll() nil, 74 unique json fields | TESTS_VALIDATED |
+| 01 | validate/tts/messaging -> schema_validate, schema_tts_hooks, schema_messaging | COMMITTED |
+| 02 | voice -> schema_voice | COMMITTED |
+| 03 | runtime accessors -> schema_runtime | COMMITTED |
+| 04 | DefaultConfig verbatim -> schema_defaults | COMMITTED |
+| 05 | skills/protocols -> schema_skills, schema_protocols | DONE |
+| 06 | security/agent -> schema_security, schema_agent | DONE |
+| 07 | memory/llm -> schema_memory, schema_llm | DONE |
+| 08 | daemon/workflow/integrations -> schema_daemon, schema_workflow, schema_integrations | DONE |
 
 ## Child Index
 
@@ -84,16 +86,16 @@ gofmt + goimports on every touched file. Repo linters unchanged for moved code.
 
 | Leaf | Status | Commit |
 |---|---|---|
-| 00T | PENDING | |
-| 00T | ratchet gate: schema.go <= 200 lines, schema_*.go <= 1500, DefaultConfig().ValidateAll() nil, 74 unique json fields (RED now) | PENDING | |
-| 01 | validate/tts/messaging -> schema_validate, schema_tts_hooks, schema_messaging | PENDING | |
-| 02 | voice -> schema_voice | PENDING | |
-| 03 | runtime accessors -> schema_runtime | PENDING | |
-| 04 | DefaultConfig verbatim -> schema_defaults | PENDING | |
-| 05 | skills/protocols -> schema_skills, schema_protocols | PENDING | |
-| 06 | security/agent -> schema_security, schema_agent | PENDING | |
-| 07 | memory/llm -> schema_memory, schema_llm | PENDING | |
-| 08 | daemon/workflow/integrations -> schema_daemon, schema_workflow, schema_integrations | PENDING | |
+| 00T | TESTS_VALIDATED | see ratchet commit |
+| 00T | ratchet gate: schema.go <= 200 lines, schema_*.go <= 1500, DefaultConfig().ValidateAll() nil, 74 unique json fields | TESTS_VALIDATED | |
+| 01 | validate/tts/messaging -> schema_validate, schema_tts_hooks, schema_messaging | DONE | |
+| 02 | voice -> schema_voice | DONE | |
+| 03 | runtime accessors -> schema_runtime | DONE | |
+| 04 | DefaultConfig verbatim -> schema_defaults | DONE | |
+| 05 | skills/protocols -> schema_skills, schema_protocols | DONE | |
+| 06 | security/agent -> schema_security, schema_agent | DONE | |
+| 07 | memory/llm -> schema_memory, schema_llm | DONE | |
+| 08 | daemon/workflow/integrations -> schema_daemon, schema_workflow, schema_integrations | DONE | |
 
 ## Integration Test Plan
 
