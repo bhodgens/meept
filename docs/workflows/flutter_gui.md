@@ -371,6 +371,22 @@ composer's hint line states which of the two Escape means is armed
 the TUI parity manifest); its `q` still switches sections because section keys
 are read from `kSectionKeys`, not from the palette list.
 
+### Route restore (ui-view-restore leaf 02)
+
+`services/route_restore.dart`: at startup `main()` calls `loadRestoredRoute()`
+(GET `/api/v1/config/client`, reads `ui.last_view.flutter`) and seeds the
+module-level `gRestoredRoute` before the router builds, so the first frame
+opens on the last route (`core/router.dart` `buildRouter` reads it as the
+`initialLocation`; explicit argument wins, `/` is the fallback). Every route
+change fires a debounced (500ms) merge-PATCH of
+`{"ui":{"last_view":{"flutter":<path>}}}` through the existing
+`SdkApiClient.setClientConfig` — so both clients share one daemon-side store
+without clobbering each other's per-client keys. Restore is skipped when
+`ui.restore.flutter` is explicitly `false`, the saved value is not a
+`/`-prefixed path, or the fetch fails (any failure degrades to `/`; nothing
+throws). `meept://` deep links keep priority: they navigate after launch and
+overwrite whatever the restore seeded.
+
 ## Formatting
 
 Dart code under `ui/flutter_ui/` is formatted with `dart format` and kept that
