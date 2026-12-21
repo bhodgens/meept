@@ -33,10 +33,21 @@
 #   [6] snapshot primitive: checkout-index of an index COPY yields the
 #       STAGED bytes and excludes the sibling's unstaged edit (the
 #       langcode failure class this gates against).
+#   [7] issue #297: the deadcode gate's baseline comparison is
+#       package-aware, not path-keyed — a same-package file move of a
+#       baselined symbol passes, a genuinely new symbol still blocks;
+#       --rebaseline accepts the re-key (atomic: refused growth writes
+#       nothing); the committed-baseline growth check treats a re-keyed
+#       same-package move as neither growth nor shrink, and still blocks a
+#       new symbol.
+#   [8] issue #300: pre-commit-errors skips ADDED lines whose text is
+#       deleted elsewhere in the same staged diff (moved code, incl. a
+#       multi-line seam call re-indented by the move), and still blocks a
+#       freshly typed ignored error.
 #   Empty-index no-ops for gates 19 (real mode) and 20.
 #   bash -n on every file the speedup touched.
 #
-# Non-vacuity floors: >= 14 executed cases required; any FAIL exits 1.
+# Non-vacuity floors: >= 37 executed cases required; any FAIL exits 1.
 
 set -u
 
@@ -44,12 +55,14 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 HOOK_E2E="$REPO_ROOT/.githooks/pre-commit-e2e"
 HOOK_DEADCODE="$REPO_ROOT/.githooks/pre-commit-deadcode"
+HOOK_ERRORS="$REPO_ROOT/.githooks/pre-commit-errors"
 HOOK_DISPATCH_LIB="$REPO_ROOT/.githooks/pre-commit-dispatch-lib"
 PRE_COMMIT="$REPO_ROOT/.githooks/pre-commit"
 AFFECTED="$REPO_ROOT/scripts/e2e-affected.sh"
-MIN_CASES=14
+GROWTH_CHECK="$REPO_ROOT/scripts/deadcode-baseline-growth-check.sh"
+MIN_CASES=37
 
-for f in "$HOOK_E2E" "$HOOK_DEADCODE" "$HOOK_DISPATCH_LIB" "$PRE_COMMIT" "$AFFECTED"; do
+for f in "$HOOK_E2E" "$HOOK_DEADCODE" "$HOOK_ERRORS" "$HOOK_DISPATCH_LIB" "$PRE_COMMIT" "$AFFECTED" "$GROWTH_CHECK"; do
     if [ ! -f "$f" ]; then
         echo "gates-speedup-selftest: cannot find $f — aborting." >&2
         exit 1
@@ -590,12 +603,204 @@ ok=1
 check deadcode_baseline_only_growth_exits_nonzero "$ok" "rc=$rc out=$(printf '%s' "$out" | head -c 200)"
 
 # ==========================================================================
+# [7] Deadcode gate is PACKAGE-AWARE, not path-keyed (issue #297).
+# ==========================================================================
+# The analyzer emits '<path> unreachable func: <Name>' and the baseline
+# stores that line verbatim. A pure same-package file move re-keys <path>
+# without adding dead code, which used to read as growth. The comparison
+# now matches on (package dir, symbol) as well as verbatim. Baselines are
+# never rewritten: the fixtures write theirs under $WORK, not into the repo.
+DCM="$WORK/repo-dc-move"
+scratch_repo "$DCM"
+mkdir -p "$DCM/cmd/a"
+plant_growth_gate "$DCM"
+printf 'module example.com/dcmove\n\ngo 1.24\n\ntoolchain go1.24.0\n' > "$DCM/go.mod"
+printf 'package a\n\nfunc Bar() {}\n' > "$DCM/cmd/a/a.go"
+( cd "$DCM" && git add -A && git commit -q -m base ) >/dev/null 2>&1
+
+cat > "$WORK/deadcode-move-stub" <<'STUB'
+#!/usr/bin/env bash
+# Analyzer stand-in: replay the prepared intersection for this mode so the
+# fixture controls exactly which path/symbol pairs the gate compares.
+if [ "$1" = "-test" ]; then cat "$DEADCODE_STUB_SET"; else cat "$DEADCODE_SET_NOTEST"; fi
+exit 0
+STUB
+chmod +x "$WORK/deadcode-move-stub"
+
+# Baseline: ParseLogLevel lives in internal/config/schema.go.
+# Analysis: the identical symbol now lives in internal/config/schema_validate.go
+# — the issue's exact case (same package dir, different file).
+dm_base="$WORK/move-baseline.txt"
+dm_base_notest="$WORK/move-baseline-notest.txt"
+printf 'internal/config/schema.go unreachable func: ParseLogLevel\n' > "$dm_base"
+printf 'internal/config/schema.go unreachable func: ParseLogLevel\n' > "$dm_base_notest"
+dm_moved="$WORK/move-set-moved.txt"
+printf 'internal/config/schema_validate.go:12:2: unreachable func: ParseLogLevel\n' > "$dm_moved"
+dm_new="$WORK/move-set-new.txt"
+printf 'internal/config/schema_validate.go:12:1: unreachable func: ParseLogLevel\ninternal/config/newfile.go:5:1: unreachable func: BrandNewFunc\n' > "$dm_new"
+
+dm_run() { # dm_run TEST_SET NOTEST_SET [hook args...]
+    dm_ts="$1"; dm_ns="$2"; shift 2
+    ( cd "$DCM" && env \
+        GOTOOLCHAIN=local \
+        MEEPT_DEADCODE_BIN="$WORK/deadcode-move-stub" \
+        MEEPT_DEADCODE_MAINS="./cmd/a" \
+        MEEPT_DEADCODE_BASELINE="$dm_base" \
+        MEEPT_DEADCODE_BASELINE_NOTEST="$dm_base_notest" \
+        MEEPT_DEADCODE_FULL_TREE=1 \
+        MEEPT_DEADCODE_CACHE=0 \
+        DEADCODE_STUB_SET="$dm_ts" \
+        DEADCODE_SET_NOTEST="$dm_ns" \
+        bash "$HOOK_DEADCODE" "$@" ) 2>&1
+}
+
+# [7a] Same-package file move -> PASS (no rebaseline, baseline untouched).
+out="$(dm_run "$dm_moved" "$dm_moved")"; rc=$?
+ok=1
+[ "$rc" = "0" ] || ok=0
+printf '%s\n' "$out" | grep -qF "no newly unwired code" || ok=0
+printf '%s\n' "$out" | grep -qF "ParseLogLevel" && ok=0
+check deadcode_same_pkg_move_passes "$ok" "rc=$rc out=$(printf '%s' "$out" | head -c 300)"
+
+# [7b] A genuinely new symbol in the SAME package still blocks (the
+# package-aware rule must not absorb new dead code).
+out="$(dm_run "$dm_new" "$dm_moved")"; rc=$?
+ok=1
+[ "$rc" = "1" ] || ok=0
+printf '%s\n' "$out" | grep -qF "newly unwired" || ok=0
+printf '%s\n' "$out" | grep -qF "BrandNewFunc" || ok=0
+printf '%s\n' "$out" | grep -qF "ParseLogLevel" && ok=0
+check deadcode_new_symbol_still_blocks "$ok" "rc=$rc out=$(printf '%s' "$out" | head -c 400)"
+
+# [7c] --rebaseline on a move-only tree: the re-key is accepted (not
+# 'net growth'), the file is written, and it holds the NEW path.
+out="$(dm_run "$dm_moved" "$dm_moved" --rebaseline)"; rc=$?
+ok=1
+[ "$rc" = "0" ] || ok=0
+printf '%s\n' "$out" | grep -qF "refused" && ok=0
+grep -qF "internal/config/schema_validate.go unreachable func: ParseLogLevel" "$dm_base" 2>/dev/null || ok=0
+check deadcode_rebaseline_move_accepted "$ok" "rc=$rc baseline=$(cat "$dm_base" 2>/dev/null | tr '\n' ',') out=$(printf '%s' "$out" | head -c 300)"
+
+# [7d] Committed-baseline growth check: re-keying an entry to another file
+# in the SAME package is neither growth (1 -> 0) nor shrink...
+DGR="$WORK/repo-growth-rekey"
+scratch_repo "$DGR"
+mkdir -p "$DGR/.githooks" "$DGR/scripts"
+cp "$GROWTH_CHECK" "$DGR/scripts/deadcode-baseline-growth-check.sh"
+chmod +x "$DGR/scripts/deadcode-baseline-growth-check.sh"
+printf 'internal/config/schema.go unreachable func: ParseLogLevel\n' > "$DGR/.githooks/deadcode-baseline.txt"
+printf 'internal/config/schema.go unreachable func: ParseLogLevel\n' > "$DGR/.githooks/deadcode-baseline-notest.txt"
+( cd "$DGR" && git add -A && git commit -q -m base ) >/dev/null 2>&1
+printf 'internal/config/schema_validate.go unreachable func: ParseLogLevel\n' > "$DGR/.githooks/deadcode-baseline.txt"
+( cd "$DGR" && git add .githooks/deadcode-baseline.txt ) >/dev/null 2>&1
+out="$(cd "$DGR" && bash scripts/deadcode-baseline-growth-check.sh HEAD 2>&1)"; rc=$?
+ok=1
+[ "$rc" = "0" ] || ok=0
+printf '%s\n' "$out" | grep -qF "shrink 0" || ok=0
+printf '%s\n' "$out" | grep -qF "growth" && ok=0
+check growth_check_same_pkg_rekey_not_growth "$ok" "rc=$rc out=$(printf '%s' "$out" | head -c 300)"
+
+# [7e] ...while a genuinely new symbol in the re-keyed baseline IS growth.
+printf 'internal/config/schema_validate.go unreachable func: ParseLogLevel\ninternal/config/schema_validate.go unreachable func: SneakyNewFunc\n' > "$DGR/.githooks/deadcode-baseline.txt"
+( cd "$DGR" && git add .githooks/deadcode-baseline.txt ) >/dev/null 2>&1
+out="$(cd "$DGR" && bash scripts/deadcode-baseline-growth-check.sh HEAD 2>&1)"; rc=$?
+ok=1
+[ "$rc" = "1" ] || ok=0
+printf '%s\n' "$out" | grep -qF "SneakyNewFunc" || ok=0
+printf '%s\n' "$out" | grep -qF "growth is refused" || ok=0
+check growth_check_new_symbol_still_growth "$ok" "rc=$rc out=$(printf '%s' "$out" | head -c 300)"
+
+# ==========================================================================
+# [8] Error-pattern gate is MOVE-AWARE (issue #300).
+# ==========================================================================
+# A move-only refactor deletes a line in one file and re-adds it in another
+# (usually a new file), so every moved line read as "newly added". The hook
+# now skips ADDED lines whose whitespace-normalized text is deleted
+# elsewhere in the same staged diff.
+EMV="$WORK/repo-err-move"
+scratch_repo "$EMV"
+mkdir -p "$EMV/.githooks" "$EMV/internal/a" "$EMV/internal/b"
+cp "$HOOK_ERRORS" "$EMV/.githooks/pre-commit-errors"
+chmod +x "$EMV/.githooks/pre-commit-errors"
+printf 'package a\n\nfunc Run() {\n\tconn := openConn()\n\t_ = closeConn(conn)\n}\n' > "$EMV/internal/a/a.go"
+printf 'package b\n\nvar Keep = 1\n' > "$EMV/internal/b/b.go"
+( cd "$EMV" && git add -A && git commit -q -m base ) >/dev/null 2>&1
+# Move the pre-existing ignored-error line out of a.go into b.go, WITH a
+# different indentation (normalization must key on code, not columns).
+printf 'package a\n\nfunc Run() {\n\tconn := openConn()\n\tif conn != nil {\n\t\treturn\n\t}\n}\n' > "$EMV/internal/a/a.go"
+printf 'package b\n\nvar Keep = 1\n\nfunc Close(conn io.Closer) {\n\t\t_ = closeConn(conn)\n}\n' > "$EMV/internal/b/b.go"
+( cd "$EMV" && git add internal/a/a.go internal/b/b.go ) >/dev/null 2>&1
+out="$(cd "$EMV" && .githooks/pre-commit-errors 2>&1)"; rc=$?
+ok=1
+[ "$rc" = "0" ] || ok=0
+printf '%s\n' "$out" | grep -qF "Ignored error" && ok=0
+printf '%s\n' "$out" | grep -qF "patterns look good" || ok=0
+check errors_moved_line_passes "$ok" "rc=$rc out=$(printf '%s' "$out" | head -c 400)"
+
+# [8a] A brand-new '_ = f()' line (nothing removed) still blocks.
+ENW="$WORK/repo-err-new"
+scratch_repo "$ENW"
+mkdir -p "$ENW/.githooks" "$ENW/internal/a"
+cp "$HOOK_ERRORS" "$ENW/.githooks/pre-commit-errors"
+chmod +x "$ENW/.githooks/pre-commit-errors"
+printf 'package a\n\nfunc Run() {}\n' > "$ENW/internal/a/a.go"
+( cd "$ENW" && git add -A && git commit -q -m base ) >/dev/null 2>&1
+printf 'package a\n\nfunc Run() {}\n\nfunc Audit() {\n\t_ = writeAudit()\n}\n' > "$ENW/internal/a/a.go"
+( cd "$ENW" && git add internal/a/a.go ) >/dev/null 2>&1
+out="$(cd "$ENW" && .githooks/pre-commit-errors 2>&1)"; rc=$?
+ok=1
+[ "$rc" = "1" ] || ok=0
+printf '%s\n' "$out" | grep -qF "Ignored error" || ok=0
+printf '%s\n' "$out" | grep -qF "writeAudit" || ok=0
+check errors_new_ignored_error_still_blocks "$ok" "rc=$rc out=$(printf '%s' "$out" | head -c 400)"
+
+# [8b] A moved MULTI-LINE seam call (SetHandler(\n nil,\n)) also passes: the
+# removed side goes through the same logical-line join. Moved across a
+# package boundary, which is where this shape really appears.
+EMS="$WORK/repo-err-seam"
+scratch_repo "$EMS"
+mkdir -p "$EMS/.githooks" "$EMS/internal/a"
+cp "$HOOK_ERRORS" "$EMS/.githooks/pre-commit-errors"
+chmod +x "$EMS/.githooks/pre-commit-errors"
+printf 'package a\n\nfunc Wire(mgr *Mgr) {\n\tmgr.SetHandler(\n\t\tnil,\n\t)\n}\n\nfunc Keep() {}\n' > "$EMS/internal/a/a.go"
+( cd "$EMS" && git add -A && git commit -q -m base ) >/dev/null 2>&1
+printf 'package a\n\nfunc Keep() {}\n' > "$EMS/internal/a/a.go"
+printf 'package a\n\nfunc Wire(mgr *Mgr) {\n\tmgr.SetHandler(\n\t\tnil,\n\t)\n}\n' > "$EMS/internal/a/wire.go"
+( cd "$EMS" && git add internal/a/a.go internal/a/wire.go ) >/dev/null 2>&1
+out="$(cd "$EMS" && .githooks/pre-commit-errors 2>&1)"; rc=$?
+ok=1
+[ "$rc" = "0" ] || ok=0
+printf '%s\n' "$out" | grep -qF "placeholder seam" && ok=0
+check errors_moved_multiline_seam_passes "$ok" "rc=$rc out=$(printf '%s' "$out" | head -c 400)"
+
+# [8c] Scope guard: a line moved OUT of a _test.go file into production code
+# is NEW production code, not a move the gate may skip (removals coming from
+# test files are not part of the removed set).
+ETS="$WORK/repo-err-fromtest"
+scratch_repo "$ETS"
+mkdir -p "$ETS/.githooks" "$ETS/internal/a"
+cp "$HOOK_ERRORS" "$ETS/.githooks/pre-commit-errors"
+chmod +x "$ETS/.githooks/pre-commit-errors"
+printf 'package a\n\nfunc Run() {}\n' > "$ETS/internal/a/a.go"
+printf 'package a\n\nfunc TestRun(t *testing.T) {\n\t_ = pingDB()\n}\n' > "$ETS/internal/a/a_test.go"
+( cd "$ETS" && git add -A && git commit -q -m base ) >/dev/null 2>&1
+printf 'package a\n\nfunc Run() {\n\t_ = pingDB()\n}\n' > "$ETS/internal/a/a.go"
+printf 'package a\n\nfunc TestRun(t *testing.T) {}\n' > "$ETS/internal/a/a_test.go"
+( cd "$ETS" && git add internal/a/a.go internal/a/a_test.go ) >/dev/null 2>&1
+out="$(cd "$ETS" && .githooks/pre-commit-errors 2>&1)"; rc=$?
+ok=1
+[ "$rc" = "1" ] || ok=0
+printf '%s\n' "$out" | grep -qF "Ignored error" || ok=0
+printf '%s\n' "$out" | grep -qF "pingDB" || ok=0
+check errors_test_to_prod_move_still_blocks "$ok" "rc=$rc out=$(printf '%s' "$out" | head -c 400)"
+
+# ==========================================================================
 # bash -n on every touched shell file.
 # ==========================================================================
 syntax_fail=0
-for f in "$PRE_COMMIT" "$HOOK_DISPATCH_LIB" "$HOOK_E2E" "$HOOK_DEADCODE" \
+for f in "$PRE_COMMIT" "$HOOK_DISPATCH_LIB" "$HOOK_E2E" "$HOOK_DEADCODE" "$HOOK_ERRORS" \
          "$REPO_ROOT/.githooks/pre-push-e2e" "$AFFECTED" \
-         "$REPO_ROOT/scripts/deadcode-baseline-growth-check.sh" \
+         "$GROWTH_CHECK" \
          "$SCRIPT_DIR/gates-speedup-selftest.sh"; do
     if ! bash -n "$f" 2>/dev/null; then
         echo "  bash -n FAILED: $f"

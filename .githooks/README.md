@@ -322,6 +322,15 @@ Checks for common error handling anti-patterns.
   reason (or `// nilseam: allow`), only for documented fail-closed opt-in
   seams. New-additions-only ratchet; existing legitimate sites unaffected.
 
+**Move-aware (issue #300):** a move-only refactor deletes a line in one file
+and re-adds the identical line in another (usually a new file), which made
+every moved line read as newly added. The hook collects the staged diff's
+DELETIONS (`git diff --cached -U0`, all files, whitespace-normalized) and
+skips an added line whose normalized text appears there; multi-line seam
+calls are compared after the same logical-line join on both sides. Only
+deletions from the same staged diff count — a freshly written `_ = f()`
+(nothing removed) still blocks.
+
 **Example:**
 ```go
 // WRONG: ignored error
@@ -591,6 +600,16 @@ using `golang.org/x/tools/cmd/deadcode`.
   (each normalized to `path: func Name`; line numbers stripped, so pure code
   motion never produces churn). A function counts as unwired only if it is
   unreachable from EVERY main — wired-in-one-binary code is never flagged.
+- The baseline comparison is PACKAGE-AWARE, not path-keyed (issue #297:
+  a same-package file move must not read as new dead code). An analyzed
+  entry matches a baseline entry either verbatim or when the same symbol
+  name sits in the same package DIRECTORY (`dirname` of the path) at a
+  different file, so `internal/config/schema.go -> schema_validate.go` keeps
+  `ParseLogLevel` at baseline with no rebaseline. A new symbol name, or the
+  same name under a different directory, still blocks. The on-disk format is
+  unchanged (`<path> unreachable func: <Name>`), and
+  `scripts/deadcode-baseline-growth-check.sh` applies the same rule to a
+  re-keyed committed baseline (not growth, not shrink).
 - Pass 1 uses `-test` (tests count as roots) against
   `.githooks/deadcode-baseline.txt`; pass 2 runs WITHOUT `-test` against
   `.githooks/deadcode-baseline-notest.txt`, closing the blind spot where a

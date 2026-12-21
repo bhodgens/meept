@@ -6,6 +6,18 @@
 # To fix the whole tree, run the hook manually on a no-op staged change
 # or sweep with: grep -rn "_ = " internal/ cmd/ | grep -v _test.go
 #
+# MOVE-AWARE (issue #300): a move-only refactor deletes a line in one file
+# and re-adds the identical line in another (usually a new file), which
+# makes every moved line read as "added". Before flagging an added line the
+# hook collects the DELETIONS of the whole staged diff (`git diff --cached
+# -U0`, whitespace-normalized; removals coming from _test.go are ignored
+# because this gate never scans tests) and skips an added line whose
+# normalized text appears there: the line already existed, it just moved.
+# Only deletions from this same staged diff count, so a newly written
+# ignored error (nothing removed in the commit) still fails. Multi-line seam
+# calls are compared after the same logical-line join, applied to both
+# sides.
+#
 # This hook detects (newly added):
 # - Ignored errors (_ = someFunc())
 # - panic(err) in non-test code
@@ -43,6 +55,102 @@ if [ -z "$STAGED_GO_FILES" ]; then
 fi
 
 cd "$(git rev-parse --show-toplevel)"
+
+# --- Move-aware removed-line sets (issue #300) ----------------------------
+# Collected ONCE for the whole staged diff, not per file: the point of a
+# move is that the deletion and the addition live in DIFFERENT files (often
+# the deletion in a tracked file, the addition in a brand-new one).
+#   REMOVED_LINESET — deleted lines, whitespace-normalized + deduped
+#   REMOVED_LOGICAL — the same lines after the multi-line call join
+# Whitespace is normalized because a move routinely re-indents the line;
+# the gate must key on code, not on column position.
+MOVE_TMP="$(mktemp -d "${TMPDIR:-/tmp}/meept-precommit-errors.XXXXXX")"
+trap 'rm -rf "$MOVE_TMP"' EXIT
+MOVE_DIFF="$MOVE_TMP/staged.diff"
+REMOVED_LINES="$MOVE_TMP/removed.lines"
+REMOVED_LINESET="$MOVE_TMP/removed.set"
+REMOVED_LOGICAL="$MOVE_TMP/removed.logical"
+
+normalize_ws() {
+  sed -e 's/[[:space:]][[:space:]]*/ /g' -e 's/^ //' -e 's/ $//'
+}
+
+if ! git diff --cached -U0 > "$MOVE_DIFF" 2>/dev/null; then
+  echo -e "${RED}❌ git diff --cached -U0 failed — cannot tell moved code from new code${NC}"
+  exit 1
+fi
+# Deletions only. The `+++` header sets the file for the following hunks
+# (-U0 emits no context, so every `-` line belongs to the last header);
+# removals from `_test.go` are dropped because the gate never scans tests —
+# a line moved OUT of a test into production code is new production code and
+# must still be flagged. '--- a/path' headers are not source text.
+awk '
+  /^\+\+\+ / {
+    skip = ($2 ~ /_test\.go$/) ? 1 : 0
+    next
+  }
+  /^--- / { next }
+  skip { next }
+  /^-/ { print substr($0, 2) }
+' "$MOVE_DIFF" > "$REMOVED_LINES"
+normalize_ws < "$REMOVED_LINES" | LC_ALL=C sort -u | awk 'NF' > "$REMOVED_LINESET"
+
+# was_removed_line TEXT — TEXT already existed in this commit's pre-image
+# (the identical normalized line was deleted elsewhere in the same staged
+# diff), so it is moved code, not a newly typed violation.
+was_removed_line() {
+  [ -s "$REMOVED_LINESET" ] || return 1
+  printf '%s' "$1" | normalize_ws | grep -qxF -f - "$REMOVED_LINESET"
+}
+
+# was_removed_logical TEXT — the logical-line (multi-line call joined) twin.
+was_removed_logical() {
+  [ -s "$REMOVED_LOGICAL" ] || return 1
+  printf '%s' "$1" | normalize_ws | grep -qxF -f - "$REMOVED_LOGICAL"
+}
+
+# Logical-line join, shared by the nil-seam check and the removed-line set so
+# both sides of the comparison are flattened identically: a line is appended
+# to the previous one while paren depth is positive (counted naively over (
+# and ); string/comment contents are NOT excluded — kept simple on purpose,
+# matching this file's grep-grade heuristics).
+#   supout=1 -> "<suppressflag><TAB><logical line>", where the flag is 1
+#               when the call line or the line immediately before it carries
+#               //nolint:nilseam / 'nilseam: allow';
+#   supout=0 -> the bare joined line (removed-set side; no marker semantics).
+JOIN_LOGICAL_AWK='
+function emit(sup, text) {
+  if (supout == 1) printf "%d\t%s\n", sup, text
+  else printf "%s\n", text
+}
+{
+  line = $0
+  suppressed = (line ~ /nolint:nilseam|nilseam: allow/) ? 1 : 0
+  if (pending != "" && depth > 0) {
+    pending = pending " " line
+    if (suppressed) pend_sup = 1
+  } else {
+    if (pending != "") emit(pend_sup, pending)
+    pending = line
+    # A call is suppressed when its own line(s) OR the ADDED line
+    # immediately before it carries the marker (preceding-line nolint).
+    pend_sup = (suppressed || last_sup) ? 1 : 0
+  }
+  last_sup = suppressed
+  n = gsub(/\(/, "(", line); m = gsub(/\)/, ")", line)
+  depth += n - m
+  if (depth < 0) depth = 0
+  if (depth <= 0) {
+    # Logical line complete: flush immediately so the next line can act as
+    # a fresh preceding-line nolint candidate.
+    if (pending != "") { emit(pend_sup, pending); pending = ""; pend_sup = 0 }
+  }
+}
+END { if (pending != "") emit(pend_sup, pending) }
+'
+
+awk -v supout=0 "$JOIN_LOGICAL_AWK" < "$REMOVED_LINES" \
+  | normalize_ws | LC_ALL=C sort -u | awk 'NF' > "$REMOVED_LOGICAL"
 
 ISSUE_COUNT=0
 BLOCK_COUNT=0
@@ -98,6 +206,9 @@ for file in $STAGED_GO_FILES; do
     fi
     # Skip comma-ok type assertions: ", _ :=" / ", _ =" paired with ".("
     echo "$pattern" | grep -qE ',\s*_\s*(:=|=)[^=]*\.\(' && continue
+    # Moved code, not newly typed (issue #300): the identical line is
+    # deleted elsewhere in this same staged diff.
+    if was_removed_line "$pattern"; then continue; fi
     # Locate in file for line number
     LINE_NUMS=$(grep -nF "$pattern" "$file" 2>/dev/null | cut -d: -f1)
     for ln in $LINE_NUMS; do
@@ -109,6 +220,8 @@ for file in $STAGED_GO_FILES; do
   # Check 2: panic(err) usage
   while IFS= read -r pattern; do
     [ -z "$pattern" ] && continue
+    # Moved code (issue #300): identical line deleted elsewhere in this diff.
+    if was_removed_line "$pattern"; then continue; fi
     LINE_NUMS=$(grep -nF "$pattern" "$file" 2>/dev/null | cut -d: -f1)
     for ln in $LINE_NUMS; do
       FILE_ISSUES="${FILE_ISSUES}  ⚠️  panic(err) found:\n    $file:$ln: $pattern\n"
@@ -124,6 +237,8 @@ for file in $STAGED_GO_FILES; do
     [ -z "$pattern" ] && continue
     # Skip if it already uses %w
     echo "$pattern" | grep -q '%w' && continue
+    # Moved code (issue #300): identical line deleted elsewhere in this diff.
+    if was_removed_line "$pattern"; then continue; fi
     # Skip pure-literal errors (no err variable being passed)
     # Heuristic: if the format call has 2+ args beyond the format string,
     # one of them might be an err. This is loose but reduces noise.
@@ -151,37 +266,10 @@ for file in $STAGED_GO_FILES; do
   # file's grep-grade heuristics). Without the join, the common diff
   # shape `mgr.SetHandler(\n\t nil,\n)` has no single line holding both
   # the setter and nil, and the gate exits 0 on exactly what it blocks.
-  # awk emits "<SUPPRESS><TAB><logical>" per logical line, where SUPPRESS
-  # is 1 when the call line or the line immediately BEFORE it (the same
-  # logical line or the previous emitted one) carries
-  # //nolint:nilseam / 'nilseam: allow'. Simplified single-file shape:
-  # one awk pass, no per-pattern re-scanning of ADDED_LINES.
-  LOGICAL_LINES=$(awk '
-    {
-      line = $0
-      suppressed = (line ~ /nolint:nilseam|nilseam: allow/) ? 1 : 0
-      if (pending != "" && depth > 0) {
-        pending = pending " " line
-        if (suppressed) pend_sup = 1
-      } else {
-        if (pending != "") printf "%d\t%s\n", pend_sup, pending
-        pending = line
-        # A call is suppressed when its own line(s) OR the ADDED line
-        # immediately before it carries the marker (preceding-line nolint).
-        pend_sup = (suppressed || last_sup) ? 1 : 0
-      }
-      last_sup = suppressed
-      n = gsub(/\(/, "(", line); m = gsub(/\)/, ")", line)
-      depth += n - m
-      if (depth < 0) depth = 0
-      if (depth <= 0) {
-        # Logical line complete: flush immediately so the next line can
-        # act as a fresh preceding-line nolint candidate.
-        if (pending != "") { printf "%d\t%s\n", pend_sup, pending; pending = ""; pend_sup = 0 }
-      }
-    }
-    END { if (pending != "") printf "%d\t%s\n", pend_sup, pending }
-  ' <<< "$ADDED_LINES")
+  # The join program lives in JOIN_LOGICAL_AWK (top of file) so the
+  # removed-line set is flattened exactly the same way; supout=1 emits
+  # "<SUPPRESS><TAB><logical>".
+  LOGICAL_LINES=$(awk -v supout=1 "$JOIN_LOGICAL_AWK" <<< "$ADDED_LINES")
   while IFS= read -r row; do
     [ -z "$row" ] && continue
     suppressed="${row%%$'\t'*}"
@@ -189,6 +277,9 @@ for file in $STAGED_GO_FILES; do
     [ "$suppressed" = "1" ] && continue
     # Skip comment-only logical lines
     echo "$pattern" | grep -qE '^\s*//' && continue
+    # Moved code (issue #300): the same multi-line call was removed
+    # elsewhere in this diff (flattened by the same logical join).
+    if was_removed_logical "$pattern"; then continue; fi
     # Strip string literals so "nil" inside text doesn't count
     code=$(echo "$pattern" | sed 's/"[^"]*"//g')
     # Extract the argument list of the seam-setter call (flat, no nested
