@@ -43,9 +43,14 @@ var BuiltinRules = map[string]ActionRule{
 	"install_package": {Action: "install_package", RiskLevel: RiskHigh, RequiresConfirmation: true},
 	"system_modify":   {Action: "system_modify", RiskLevel: RiskCritical, RequiresConfirmation: true},
 
-	// Network operations
+	// Network operations.
+	// send_message is MEDIUM + RequiresConfirmation: outbound messaging is an
+	// external side effect. The DB engine (internal/security/seed_rules.go)
+	// carries the same seed; internal/security/parity_seed_test.go pins the two
+	// tables equal on every shared action, so a future bump on either side
+	// fails a test instead of drifting silently (#256, #260).
 	"network_request": {Action: "network_request", RiskLevel: RiskLow, RequiresConfirmation: false},
-	"send_message":    {Action: "send_message", RiskLevel: RiskMedium, RequiresConfirmation: false},
+	"send_message":    {Action: "send_message", RiskLevel: RiskMedium, RequiresConfirmation: true},
 
 	// Memory operations
 	"memory_read":  {Action: "memory_read", RiskLevel: RiskSafe, RequiresConfirmation: false},
