@@ -208,6 +208,52 @@ func TestCompleteJobStrictEvidenceSatisfiedCompletes(t *testing.T) {
 	}
 }
 
+// TestCompleteJobStrictParksAtAwaitingApproval pins issue #293(b): a
+// strict-blocked auto-complete PARKS the task at awaiting_approval through
+// the legal executing->awaiting_approval edge instead of leaving it in its
+// current state. Leaving it untouched is what let the Ralph loop re-read
+// "evidence insufficient" and fail the turn after three attempts; the park
+// is the honest outcome and the state the attention feed's task_approval
+// source reads.
+func TestCompleteJobStrictParksAtAwaitingApproval(t *testing.T) {
+	reg := newTestRegistry(t)
+	ctx := context.Background()
+
+	created, err := reg.Create(ctx, "hi1 d3 park pin", "strict block parks the task")
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if err := reg.UpdateState(ctx, created.ID, StateExecuting); err != nil {
+		t.Fatalf("UpdateState(executing): %v", err)
+	}
+	// Terminal step with ZERO evidence rows: the D3 predicate blocks.
+	step := NewTaskStep(created.ID, "self-reported complete", 0)
+	step.State = StepCompleted
+	if err := reg.StepStore().Create(step); err != nil {
+		t.Fatalf("seed step: %v", err)
+	}
+	if err := reg.IncrementJobCount(ctx, created.ID); err != nil {
+		t.Fatalf("IncrementJobCount: %v", err)
+	}
+	if err := reg.CompleteJob(ctx, created.ID); err != nil {
+		t.Fatalf("CompleteJob: %v", err)
+	}
+
+	got, err := reg.Get(ctx, created.ID)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if got.State == StateCompleted {
+		t.Fatalf("state = completed, want awaiting_approval — a strict-blocked auto-complete must never complete")
+	}
+	if got.State != StateAwaitingApproval {
+		t.Fatalf("state = %s, want awaiting_approval — issue #293(b): the strict gate PARKS the task (executing->awaiting_approval edge) instead of leaving it in its current state", got.State)
+	}
+	if got.CompletedJobs != 1 || got.TotalJobs != 1 {
+		t.Fatalf("job counters = %d/%d, want 1/1 — bookkeeping still lands with the park", got.CompletedJobs, got.TotalJobs)
+	}
+}
+
 // TestValidTaskState pins the enum validator used by the tool boundary.
 func TestValidTaskState(t *testing.T) {
 	for _, s := range []TaskState{StatePending, StatePlanning, StateAwaitingApproval, StateExecuting, StateTesting, StateCompleted, StateFailed, StateRejected, StateCancelled} {

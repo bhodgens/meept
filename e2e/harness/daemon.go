@@ -396,6 +396,16 @@ func (s *Stack) writeConfigs(sc *startConfig) {
 	// Suites that GRADE strict semantics set the key explicitly through
 	// WithConfigOverlay (harden-completion checks the shipped default
 	// in-process, so this pin never touches it).
+	//
+	// Issue #293(b) shipped the PRODUCT fix this pin was standing in for:
+	// a strict-blocked completion now PARKS the task at awaiting_approval
+	// and the Ralph loop stands down for parked tasks (no 3-attempt
+	// failure), so a review-disabled operator gets an approval queue
+	// instead of a failed answer. The pin STAYS: it keeps every scripted
+	// suite on pre-HI-1 completion semantics so their transcripts do not
+	// change under this test-bed. harden-completion's
+	// TestStrictPark_ReviewDisabledTurnParksAtApproval grades the fixed
+	// product posture (review off + strict ON).
 	applyLocked(parsed, "agent.completion_strict", false)
 	if sc.configOverlay != nil {
 		if err := sc.configOverlay(parsed); err != nil {

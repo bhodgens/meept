@@ -89,6 +89,9 @@ func TestTask_StateTransitions(t *testing.T) {
 		{StateTesting, StateRejected, true},
 		{StateTesting, StateCancelled, true},
 		{StateTesting, StateExecuting, true},
+		// Issue #293(b): the strict-completion park is legal from testing
+		// too — a parked task must not fall through to the Ralph cap.
+		{StateTesting, StateAwaitingApproval, true},
 		{StateTesting, StatePlanning, false},
 
 		// Blocked (HI-4, leaf 12): non-terminal parked state with an exact
