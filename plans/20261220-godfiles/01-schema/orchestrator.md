@@ -28,7 +28,7 @@ location changes.
 | 01 | validate/tts/messaging -> schema_validate, schema_tts_hooks, schema_messaging | COMMITTED |
 | 02 | voice -> schema_voice | COMMITTED |
 | 03 | runtime accessors -> schema_runtime | COMMITTED |
-| 04 | DefaultConfig verbatim -> schema_defaults | PENDING |
+| 04 | DefaultConfig verbatim -> schema_defaults | COMMITTED |
 | 05 | skills/protocols -> schema_skills, schema_protocols | PENDING |
 | 06 | security/agent -> schema_security, schema_agent | PENDING |
 | 07 | memory/llm -> schema_memory, schema_llm | PENDING |
