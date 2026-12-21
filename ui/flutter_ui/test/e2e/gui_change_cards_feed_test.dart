@@ -23,6 +23,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/features/home/widgets/change_card.dart';
 import 'package:meept_ui/features/home/widgets/context_drawer.dart';
 import 'package:meept_ui/features/overwatch/overwatch_provider.dart';
+import 'package:meept_ui/models/api_models.dart' show Session;
+import 'package:meept_ui/providers/providers.dart' show activeSessionProvider;
 
 import 'pump_app.dart';
 import 'stub_daemon.dart';
@@ -31,6 +33,13 @@ import 'stub_daemon.dart';
 /// (internal/rpc/attention.go changesAttentionItems): item-level
 /// `resolve` = changes.accept, option B carries `changes.reject` at OPTION
 /// level.
+Session _session(String id) => Session(
+  id: id,
+  title: 'changes feed',
+  createdAt: DateTime.utc(2026, 12, 20, 8),
+  lastActivity: DateTime.utc(2026, 12, 20, 8, 30),
+);
+
 Map<String, dynamic> changesItem({
   String id = 'chg-1',
   String sessionId = 'sess-1',
@@ -123,6 +132,9 @@ Future<ProviderContainer> pumpChangesTab(
   await tester.runAsync(() async {
     container = ProviderContainer(overrides: stubOverrides(daemon));
     addTearDown(container.dispose);
+    // Owner decision 2026-12-20: the drawer's queue is SESSION-scoped, so the
+    // harness must bind a session or every card is correctly filtered out.
+    container.read(activeSessionProvider.notifier).state = _session('sess-1');
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
@@ -373,4 +385,33 @@ void main() {
       );
     });
   });
+
+  testWidgets(
+    'TestChangeCardsScopedToActiveSession: another session\'s staged write is '
+    'not in this session queue (owner decision 2026-12-20)',
+    (tester) async {
+      daemon.enqueueAttentionItems([
+        changesItem(),
+        changesItem(id: 'chg-other', sessionId: 'sess-2'),
+      ]);
+
+      await pumpChangesTab(tester, daemon);
+
+      expect(
+        find.byKey(const ValueKey('change-card-att:changes:sess-1:chg-1')),
+        findsOneWidget,
+        reason: 'the active session card renders',
+      );
+      expect(
+        find.byKey(const ValueKey('change-card-att:changes:sess-2:chg-other')),
+        findsNothing,
+        reason: 'a change staged by another session stays out of this queue',
+      );
+      expect(
+        find.textContaining('2 changes'),
+        findsNothing,
+        reason: 'the chip counts this session only, not the whole feed',
+      );
+    },
+  );
 }
