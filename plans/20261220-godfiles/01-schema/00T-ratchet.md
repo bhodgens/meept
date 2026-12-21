@@ -1,5 +1,5 @@
 DISPATCH INSTRUCTION: write TESTS ONLY, no implementation. Implement in
-~/git/meept/.hermes/worktrees/godfiles. Do NOT commit. Do NOT modify non-test files.
+~/git/meept/.hermes/worktrees/godefwork. Do NOT commit. Do NOT modify non-test files.
 
 # 00T — schema split ratchet (RED by design)
 

@@ -96,7 +96,7 @@ embedded long suite above is a declared gate exception.
 
 ## Dispatch Protocol
 
-1. Orchestrator creates/uses worktree `plan/20261220-godfiles`.
+1. Orchestrator creates/uses worktree `plan/20261220-godefwork`.
 2. Dispatch 00T gate leaves first (tests only, RED by design, do not commit).
 3. Orchestrator validates gate tests in-session, commits them, marks branch
    TESTS_VALIDATED.
@@ -117,7 +117,7 @@ embedded long suite above is a declared gate exception.
 ## Integration Test Plan
 
 - Per branch: full package suite uncached + analyzers.
-- Merge to main only at branch completion: `git merge plan/20261220-godfiles`
+- Merge to main only at branch completion: `git merge plan/20261220-godefwork`
   from the primary checkout is NOT used; the branch lands as one merge after
   all three branches complete OR per-branch completion if the owner prefers
   (default: one merge at the end).
