@@ -255,6 +255,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(b \*Budget\) RemoveTaskCost\(\_ context.Context, taskID string\)](<#Budget.RemoveTaskCost>)
   - [func \(b \*Budget\) SetAdvisoryPublisher\(p AdvisoryPublisher\)](<#Budget.SetAdvisoryPublisher>)
   - [func \(b \*Budget\) StartPeriodicCleanup\(ttl time.Duration, freq time.Duration\) chan struct\{\}](<#Budget.StartPeriodicCleanup>)
+  - [func \(b \*Budget\) TaskCostSnapshot\(\_ context.Context\) \(costs map\[string\]float64, perTaskCostCap float64\)](<#Budget.TaskCostSnapshot>)
   - [func \(b \*Budget\) WaitForRateLimit\(ctx context.Context\) error](<#Budget.WaitForRateLimit>)
 - [type BudgetAdvisorySignal](<#BudgetAdvisorySignal>)
 - [type BudgetCheckResult](<#BudgetCheckResult>)
@@ -3269,6 +3270,15 @@ SetAdvisoryPublisher installs the advisory emission seam. Nil\-guarded at the ca
 	func (b *Budget) StartPeriodicCleanup(ttl time.Duration, freq time.Duration) chan struct{}
 
 StartPeriodicCleanup starts a background goroutine that periodically removes task and session entries older than the given TTL. It returns a stop channel that should be closed to stop the cleanup.
+
+<a name="Budget.TaskCostSnapshot"></a>
+### func \(\*Budget\) TaskCostSnapshot
+
+	func (b *Budget) TaskCostSnapshot(_ context.Context) (costs map[string]float64, perTaskCostCap float64)
+
+TaskCostSnapshot is the read\-only overwatch feed \(OW\-C2 budget source, overwatch\-tab leaf 02\): the live per\-task recorded USD costs plus the configured per\-task cost cap. costs is a COPY \(the caller never holds the live map\); perTaskCostCap is the configured raw limit — 0 means no cap \(unlimited\), the same value CheckBudgetWithScope compares against. The signature carries a context for the ctx\-first rule for new exported funcs; Budget is not ctx\-aware, so it is deliberately unused \(RemoveTask precedent\).
+
+STALENESS \(documented, per the leaf\): taskCosts is in\-memory only — it resets on daemon restart and CleanupStaleEntries evicts quiet entries. Consumers treat the snapshot as advisory pressure, never a ledger.
 
 <a name="Budget.WaitForRateLimit"></a>
 ### func \(\*Budget\) WaitForRateLimit
