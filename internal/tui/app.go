@@ -402,7 +402,7 @@ func NewApp(socketPath string, cwd string) *App {
 		// Leaf 01-tui-view-restore: open on the saved view when
 		// ui.restore.tui is enabled (absent key = enabled). This changes
 		// only the VIEW; SetTargetSession still wins for the session.
-		currentView:     restoredStartupView(clientConfig),
+		currentView:     restoredStartupViewWithState(clientConfig, clientConfigPath),
 		branchesEnabled: branchesEnabled,
 		openingStatus:   openingStatus,
 		chat: models.NewChatModelWithConfig(rpc, styles.UserMessage, styles.AssistantMessage, styles.SystemMessage, clientConfig.Keybindings.EscapeBehavior, inputConfig, models.ChatConfig{

@@ -84,6 +84,16 @@ func (s *ConfigService) getClientConfigPath() string {
 	return filepath.Join(s.meeptDir, "client.json5")
 }
 
+// getUIStatePath returns the path to ui-state.json5 — the machine-owned
+// store for volatile per-client view state (issue #299 fix A). It sits
+// beside client.json5 so a MEEPT_HOME override moves both together, but it
+// is NEVER hand-edited: no comments, no user keys. Whole-file rewrite is
+// therefore lossless, which is what keeps the TUI's direct writes and the
+// daemon's PATCH path from fighting over client.json5.
+func (s *ConfigService) getUIStatePath() string {
+	return filepath.Join(s.meeptDir, "ui-state.json5")
+}
+
 // getModelsConfigPath returns the path to models.json5.
 func (s *ConfigService) getModelsConfigPath() string {
 	return filepath.Join(s.meeptDir, "models.json5")
@@ -197,6 +207,72 @@ func (s *ConfigService) SaveClientConfig(content string) error {
 	//nolint:gosec // user config directory/file permissions
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		return fmt.Errorf("failed to write client config: %w", err)
+	}
+
+	return nil
+}
+
+// LoadUIState loads the machine-owned ui-state.json5 (issue #299 fix A).
+// Returns "{}" when the file does not exist — an empty store is the normal
+// first-run shape, never seeded with defaults (there is nothing to default
+// to; clients fall back to their own default views).
+func (s *ConfigService) LoadUIState() (string, error) {
+	path := s.getUIStatePath()
+
+	data, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return "{}", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("failed to read ui-state: %w", err)
+	}
+
+	return string(data), nil
+}
+
+// SaveUIState writes ui-state.json5. The file is machine-owned by contract:
+// content must be a JSON object (validated) and is normalized through
+// Standardize+MarshalIndent so an old client's quirky JSON5 still lands as
+// clean JSON. Sibling keys from other clients survive only if the caller
+// read-modify-writes; clients that PUT blind replace the file, which the
+// contract accepts for last-writer-wins volatile state.
+func (s *ConfigService) SaveUIState(content string) error {
+	stdJSON, err := hujson.Standardize([]byte(content))
+	if err != nil {
+		return fmt.Errorf("invalid ui-state JSON5: %w", err)
+	}
+
+	var root map[string]any
+	if err := json.Unmarshal(stdJSON, &root); err != nil {
+		return fmt.Errorf("ui-state must be a JSON object: %w", err)
+	}
+	// json.Unmarshal("null") succeeds with a nil map — an explicit null root
+	// is a non-object and must be rejected, not normalized into an empty
+	// store (the state file is never empty-by-replace; clients DELETE by
+	// writing "{}" explicitly).
+	if root == nil {
+		return fmt.Errorf("ui-state must be a JSON object, got null")
+	}
+
+	out, err := json.MarshalIndent(root, "", "  ")
+	if err != nil {
+		return fmt.Errorf("failed to marshal ui-state: %w", err)
+	}
+	out = append(out, '\n')
+
+	path := s.getUIStatePath()
+
+	// Atomic write: temp file + rename (same pattern as PatchClientConfig).
+	tmpPath := path + ".tmp"
+	//nolint:gosec // user config directory/file permissions
+	if err := os.WriteFile(tmpPath, out, 0o600); err != nil {
+		return fmt.Errorf("failed to write ui-state temp file: %w", err)
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		if removeErr := os.Remove(tmpPath); removeErr != nil && !os.IsNotExist(removeErr) {
+			return fmt.Errorf("failed to rename ui-state into place (cleanup also failed: %w): %w", removeErr, err)
+		}
+		return fmt.Errorf("failed to rename ui-state into place: %w", err)
 	}
 
 	return nil
