@@ -25,7 +25,7 @@ location changes.
 | Leaf | Scope | Status |
 |---|---|---|
 | 00T | ratchet gate: loop.go <= 1200 lines, each loop_*.go <= 2100, AgentLoop/NewAgentLoop still declared | TESTS_VALIDATED |
-| 01 | response guard, run channel, AGENTS.md ctx, wiring -> loop_response_guard, loop_run_chan, loop_agents_md, loop_wiring | PENDING |
+| 01 | response guard, run channel, AGENTS.md ctx, wiring -> loop_response_guard, loop_run_chan, loop_agents_md, loop_wiring | COMMITTED |
 | 02 | snapshot/conversation/events -> loop_config_snapshot, loop_conversation, loop_events | PENDING |
 | 03 | prompt(2 ranges)/tools/task ctx -> loop_prompt, loop_tools, loop_task_context | PENDING |
 | 04 | prompt ctx/memory/task run -> loop_prompt_context, loop_memory_context, loop_task_run | PENDING |
