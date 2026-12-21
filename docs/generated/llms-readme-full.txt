@@ -25558,9 +25558,10 @@ project through the session binding, resolved through `changes.accept`). Drift r
 and the pane watch the SAME `attentionProvider` — one count path. Resolve
 dispatches the feed's own envelope through `/api/v1/bus/call`: the item-level
 rpc names the live option, and leaf-07 option-level `options[].resolve`
-carries task_approval's paired reject -> `task.reject` (options with no
-backend rpc stay disabled with a tooltip; the `changes` kind is the exception
-that lifts it — both of its options dispatch a registered method). Poll cadence is 15s, armed only
+carries task_approval's paired reject -> `task.reject` and the `changes` kind's
+paired `changes.reject` (options with no backend rpc stay disabled with a
+tooltip — gate_approval's decline, budget's continue, reopen's leave closed,
+and both of blocked's options). Poll cadence is 15s, armed only
 while the tab is visible (activation-gated like the agents tab); failed polls
 keep the last data behind the stale banner. Theme follows AppPalette via
 `OverwatchColors` getters only (no literal hex — gate test). Pinned by
@@ -25627,6 +25628,24 @@ Accent law (GUI-C3):
 - The `info` role is banned in this shell (blue). Informational marks use
   `secondary`.
 - Brand text is `meept`, lowercase, spelled out.
+
+#### Drawer tabs
+
+The drawer (`features/home/widgets/context_drawer.dart`, `ContextDrawer`) hosts
+three tabs: `plan`, `tools`, `changes`. The `changes` tab renders the OW-C2
+attention feed's `changes` kind as GUI-C4 decision cards
+(`features/home/widgets/change_card.dart`, `changeCardsFromAttention`): the
+feed is the only source, `changeCardsProvider`
+(`providers/session_pending_changes.dart`) filters `kind == "changes"`, and the
+tab asks for one feed read when it opens because the feed's 15s poll is armed by
+the Overwatch tab's visibility gate. The pending-changes registry still feeds the
+counts (footer chip, status bar, session-column review pill) but no longer feeds
+a card anywhere. Resolve is option-level: `A` (`changes.accept`) takes the same
+`acceptPendingChange` call the changes tool panel takes, `B` dispatches its own
+`changes.reject` envelope through `/api/v1/bus/call`, and an option the feed
+gives no resolve renders disabled with a tooltip. Either pick re-polls the feed
+and invalidates the pending-change counts, so the card goes and the chips follow.
+Pinned by `test/e2e/gui_change_cards_feed_test.dart`.
 
 #### Key map
 
@@ -69571,6 +69590,27 @@ Package config provides configuration loading and validation for meept.
 	    AgentRoleBot            = "bot"
 	)
 
+<a name="DefaultAgentToolsPredictedBudget"></a>DefaultAgentToolsPredictedBudget is the predicted\-subset cap N for tool\_exposure "predicted" mode \(branch 03 leaf 01, design §7\): 00A Table 4 — D\(N=25\) saves 1,110 est\-tok/turn while N=31 costs more than the indexed baseline, so 25 stays on the favorable side of break\-even. Values above MaxAgentToolsPredictedBudget clamp to the bound with one warn; non\-positive values take the default.
+
+	const (
+	    DefaultAgentToolsPredictedBudget = 25
+	    MaxAgentToolsPredictedBudget     = 30
+	)
+
+<a name="DefaultCfgNoProgressWarnAt"></a>Defaults for \[agent.guards\] — keep in sync with agent.DefaultGuardConfig\(\).
+
+	const (
+	    DefaultCfgNoProgressWarnAt     = 3
+	    DefaultCfgNoProgressVetoAt     = 5
+	    DefaultCfgGracefulAfterVetoes  = 3
+	    DefaultCfgRollbackWindow       = 10
+	    DefaultCfgReasoningTokenCap    = 16384
+	    DefaultCfgReasoningStreakTurns = 3
+	    // DefaultCfgRepeatErrorLimit mirrors agent.maxIdenticalToolErrors
+	    // (internal/config cannot import internal/agent).
+	    DefaultCfgRepeatErrorLimit = 3
+	)
+
 <a name="DefaultSemanticCacheThreshold"></a>Defaults for llm.cache.semantic \(Contract C4 \+ R0 addendum\).
 
 	const (
@@ -69619,27 +69659,6 @@ Package config provides configuration loading and validation for meept.
 	const (
 	    DefaultOTLPEndpoint       = "http://localhost:4317"
 	    DefaultOTLPExportInterval = 30 * time.Second
-	)
-
-<a name="DefaultAgentToolsPredictedBudget"></a>DefaultAgentToolsPredictedBudget is the predicted\-subset cap N for tool\_exposure "predicted" mode \(branch 03 leaf 01, design §7\): 00A Table 4 — D\(N=25\) saves 1,110 est\-tok/turn while N=31 costs more than the indexed baseline, so 25 stays on the favorable side of break\-even. Values above MaxAgentToolsPredictedBudget clamp to the bound with one warn; non\-positive values take the default.
-
-	const (
-	    DefaultAgentToolsPredictedBudget = 25
-	    MaxAgentToolsPredictedBudget     = 30
-	)
-
-<a name="DefaultCfgNoProgressWarnAt"></a>Defaults for \[agent.guards\] — keep in sync with agent.DefaultGuardConfig\(\).
-
-	const (
-	    DefaultCfgNoProgressWarnAt     = 3
-	    DefaultCfgNoProgressVetoAt     = 5
-	    DefaultCfgGracefulAfterVetoes  = 3
-	    DefaultCfgRollbackWindow       = 10
-	    DefaultCfgReasoningTokenCap    = 16384
-	    DefaultCfgReasoningStreakTurns = 3
-	    // DefaultCfgRepeatErrorLimit mirrors agent.maxIdenticalToolErrors
-	    // (internal/config cannot import internal/agent).
-	    DefaultCfgRepeatErrorLimit = 3
 	)
 
 <a name="RumbleGPUMemoryUtilizationDefault"></a>Rumble GPU\-fraction safety bounds \(the documented coexistence range in the VoiceRumbleRuntimeConfig comment\): the sidecar shares one RTX 3060 with qwen3\-tts, so vLLM's 0.92 default is unsafe. Shared by the config load\-boundary normalizer and the daemon spawn renderer so the clamp has ONE source of truth \(bughunt 2026\-11\-19 M18/H1\).
@@ -77292,6 +77311,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(b \*Budget\) RemoveTaskCost\(\_ context.Context, taskID string\)](<#Budget.RemoveTaskCost>)
   - [func \(b \*Budget\) SetAdvisoryPublisher\(p AdvisoryPublisher\)](<#Budget.SetAdvisoryPublisher>)
   - [func \(b \*Budget\) StartPeriodicCleanup\(ttl time.Duration, freq time.Duration\) chan struct\{\}](<#Budget.StartPeriodicCleanup>)
+  - [func \(b \*Budget\) TaskCostSnapshot\(\_ context.Context\) \(costs map\[string\]float64, perTaskCostCap float64\)](<#Budget.TaskCostSnapshot>)
   - [func \(b \*Budget\) WaitForRateLimit\(ctx context.Context\) error](<#Budget.WaitForRateLimit>)
 - [type BudgetAdvisorySignal](<#BudgetAdvisorySignal>)
 - [type BudgetCheckResult](<#BudgetCheckResult>)
@@ -80306,6 +80326,15 @@ SetAdvisoryPublisher installs the advisory emission seam. Nil\-guarded at the ca
 	func (b *Budget) StartPeriodicCleanup(ttl time.Duration, freq time.Duration) chan struct{}
 
 StartPeriodicCleanup starts a background goroutine that periodically removes task and session entries older than the given TTL. It returns a stop channel that should be closed to stop the cleanup.
+
+<a name="Budget.TaskCostSnapshot"></a>
+### func \(\*Budget\) TaskCostSnapshot
+
+	func (b *Budget) TaskCostSnapshot(_ context.Context) (costs map[string]float64, perTaskCostCap float64)
+
+TaskCostSnapshot is the read\-only overwatch feed \(OW\-C2 budget source, overwatch\-tab leaf 02\): the live per\-task recorded USD costs plus the configured per\-task cost cap. costs is a COPY \(the caller never holds the live map\); perTaskCostCap is the configured raw limit — 0 means no cap \(unlimited\), the same value CheckBudgetWithScope compares against. The signature carries a context for the ctx\-first rule for new exported funcs; Budget is not ctx\-aware, so it is deliberately unused \(RemoveTask precedent\).
+
+STALENESS \(documented, per the leaf\): taskCosts is in\-memory only — it resets on daemon restart and CleanupStaleEntries evicts quiet entries. Consumers treat the snapshot as advisory pressure, never a ledger.
 
 <a name="Budget.WaitForRateLimit"></a>
 ### func \(\*Budget\) WaitForRateLimit

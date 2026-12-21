@@ -504,6 +504,27 @@ Package config provides configuration loading and validation for meept.
 	    AgentRoleBot            = "bot"
 	)
 
+<a name="DefaultAgentToolsPredictedBudget"></a>DefaultAgentToolsPredictedBudget is the predicted\-subset cap N for tool\_exposure "predicted" mode \(branch 03 leaf 01, design §7\): 00A Table 4 — D\(N=25\) saves 1,110 est\-tok/turn while N=31 costs more than the indexed baseline, so 25 stays on the favorable side of break\-even. Values above MaxAgentToolsPredictedBudget clamp to the bound with one warn; non\-positive values take the default.
+
+	const (
+	    DefaultAgentToolsPredictedBudget = 25
+	    MaxAgentToolsPredictedBudget     = 30
+	)
+
+<a name="DefaultCfgNoProgressWarnAt"></a>Defaults for \[agent.guards\] — keep in sync with agent.DefaultGuardConfig\(\).
+
+	const (
+	    DefaultCfgNoProgressWarnAt     = 3
+	    DefaultCfgNoProgressVetoAt     = 5
+	    DefaultCfgGracefulAfterVetoes  = 3
+	    DefaultCfgRollbackWindow       = 10
+	    DefaultCfgReasoningTokenCap    = 16384
+	    DefaultCfgReasoningStreakTurns = 3
+	    // DefaultCfgRepeatErrorLimit mirrors agent.maxIdenticalToolErrors
+	    // (internal/config cannot import internal/agent).
+	    DefaultCfgRepeatErrorLimit = 3
+	)
+
 <a name="DefaultSemanticCacheThreshold"></a>Defaults for llm.cache.semantic \(Contract C4 \+ R0 addendum\).
 
 	const (
@@ -552,27 +573,6 @@ Package config provides configuration loading and validation for meept.
 	const (
 	    DefaultOTLPEndpoint       = "http://localhost:4317"
 	    DefaultOTLPExportInterval = 30 * time.Second
-	)
-
-<a name="DefaultAgentToolsPredictedBudget"></a>DefaultAgentToolsPredictedBudget is the predicted\-subset cap N for tool\_exposure "predicted" mode \(branch 03 leaf 01, design §7\): 00A Table 4 — D\(N=25\) saves 1,110 est\-tok/turn while N=31 costs more than the indexed baseline, so 25 stays on the favorable side of break\-even. Values above MaxAgentToolsPredictedBudget clamp to the bound with one warn; non\-positive values take the default.
-
-	const (
-	    DefaultAgentToolsPredictedBudget = 25
-	    MaxAgentToolsPredictedBudget     = 30
-	)
-
-<a name="DefaultCfgNoProgressWarnAt"></a>Defaults for \[agent.guards\] — keep in sync with agent.DefaultGuardConfig\(\).
-
-	const (
-	    DefaultCfgNoProgressWarnAt     = 3
-	    DefaultCfgNoProgressVetoAt     = 5
-	    DefaultCfgGracefulAfterVetoes  = 3
-	    DefaultCfgRollbackWindow       = 10
-	    DefaultCfgReasoningTokenCap    = 16384
-	    DefaultCfgReasoningStreakTurns = 3
-	    // DefaultCfgRepeatErrorLimit mirrors agent.maxIdenticalToolErrors
-	    // (internal/config cannot import internal/agent).
-	    DefaultCfgRepeatErrorLimit = 3
 	)
 
 <a name="RumbleGPUMemoryUtilizationDefault"></a>Rumble GPU\-fraction safety bounds \(the documented coexistence range in the VoiceRumbleRuntimeConfig comment\): the sidecar shares one RTX 3060 with qwen3\-tts, so vLLM's 0.92 default is unsafe. Shared by the config load\-boundary normalizer and the daemon spawn renderer so the clamp has ONE source of truth \(bughunt 2026\-11\-19 M18/H1\).
