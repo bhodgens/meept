@@ -455,13 +455,40 @@ class _AttentionPaneState extends ConsumerState<AttentionPane> {
             ),
             const SizedBox(width: 10),
             Expanded(
-              child: Text(
-                opt.label,
-                style: CyberpunkTypography.bodySmall.copyWith(
-                  color: live
-                      ? OverwatchColors.textPrimary
-                      : OverwatchColors.textMuted,
-                ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    opt.label,
+                    style: CyberpunkTypography.bodySmall.copyWith(
+                      color: live
+                          ? OverwatchColors.textPrimary
+                          : OverwatchColors.textMuted,
+                    ),
+                  ),
+                  // #288 pro/con line: the option's server rationale, muted
+                  // second row. Rendered only when present (older daemons /
+                  // unannotated options keep the label-only row).
+                  if (opt.rationale.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      opt.rationale,
+                      key: ValueKey(
+                        'overwatch-option-rationale-${item.id}-${opt.key}',
+                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: CyberpunkTypography.bodySmall.copyWith(
+                        fontSize: 10,
+                        height: 1.35,
+                        color: OverwatchColors.textMuted.withValues(
+                          alpha: live ? 0.9 : 0.65,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
             if (isRec)
