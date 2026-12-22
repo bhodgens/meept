@@ -7876,6 +7876,17 @@
         "e2e/suites/goal-completion/helpers_test.go",
         "e2e/suites/escalation-resume/escalation_resume_test.go"
       ]
+    },
+    {
+      "id": "tui-slash-enter-01",
+      "suite": "tui-flows",
+      "diff": "S",
+      "title": "a fully typed slash command executes on the first Enter (no autocomplete-acceptance swallow, #296)",
+      "paths": [
+        "internal/tui/slash_autocomplete.go",
+        "internal/tui/app.go",
+        "e2e/suites/tui-flows"
+      ]
     }
   ]
 }
