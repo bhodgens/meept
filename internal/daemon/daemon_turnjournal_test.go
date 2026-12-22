@@ -195,7 +195,11 @@ func TestBootRehydrateOrderingBelowClaimReset(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	claimReset := strings.Index(src, "ResetStaleClaimsAtStartup(ctx, cutoff)")
+	// Issue #259a: the boot cutoff is d.startTime directly (the store
+	// compares sub-second), so the anchor matches the live call. The
+	// invariant pinned below is unchanged: the claim reset block still
+	// precedes the rehydrate block, which still precedes status=running.
+	claimReset := strings.Index(src, "pq.ResetStaleClaimsAtStartup(ctx, d.startTime)")
 	rehydrate := strings.Index(src, "rehydrateTurnJournal(ctx)")
 	running := strings.Index(src, "models.StatusRunning")
 	if claimReset < 0 || rehydrate < 0 || running < 0 {
