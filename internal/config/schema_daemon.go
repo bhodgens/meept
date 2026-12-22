@@ -35,14 +35,25 @@ type DaemonConfig struct {
 	// writing relative paths somewhere unintended.
 	DefaultWorkingDir string `json:"default_working_dir"   toml:"default_working_dir"`
 	// TurnJournalEnabled opts in to the turn-level durable journal
+	// over <data_dir>/turnjournal.db: an append-only step ledger so a
+	// daemon killed mid-turn resumes at the NEXT step instead of
+	// re-running the job from step 1. Default TRUE since 2026-12-21
+	// (owner ruling, issue #259 seed 3b): the checkpoint spike
+	// (plans/20261218-review-hardening/14-checkpoint-spike-results.md,
+	// verdict ADOPT-EXISTING) rejected the flag-off posture - with the
+	// journal off, boot does a legacy full re-run from step 0
+	// (TestFlagOffLegacyRerun), the exact experience the journal exists
+	// to prevent. Known residual: multi-round turns carry a checkpoint
+	// gap after their first close row (issue #257, open). An explicit
+	// turn_journal_enabled=false in user config still disables it
+	// (JSON5 unmarshal overwrites the seeded default; the
+	// load-completes-over-defaults precedent).
 	// (internal/agent/turnjournal, docs/plans/20261031-turn-journal):
 	// an append-only step ledger over <DataDir>/turnjournal.db so a
 	// daemon killed mid-turn resumes at the NEXT STEP instead of
-	// re-running the job from step 1. Default FALSE (zero value):
-	// opt-in per docs/agents/opt-in-defaults.md - flipping the default
-	// is a product decision. When false the store is never opened and
-	// legacy behaviour is byte-identical. Wiring lands in leaves
-	// 02/03 of that tree; this field is respected nowhere else yet.
+	// re-running the job from step 1. Wiring landed in leaves 02/03 of
+	// that tree. When the store fails to open the daemon boots
+	// best-effort (Warn, legacy step pipeline).
 	TurnJournalEnabled bool `json:"turn_journal_enabled"   toml:"turn_journal_enabled"`
 	// AllowInMemory is the operator opt-in for the in-memory session
 	// store fallback (HI-2, review-hardening finding B). When the

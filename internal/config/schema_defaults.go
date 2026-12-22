@@ -14,6 +14,11 @@ func DefaultConfig() *Config {
 			PIDFile:    "~/.meept/meept.pid",
 			LogLevel:   "INFO",
 			DataDir:    "~/.meept",
+			// TurnJournalEnabled ships ON since 2026-12-21 (owner
+			// ruling, issue #259 seed 3b; the checkpoint spike verdict
+			// ADOPT-EXISTING rejected the flag-off posture). Explicit
+			// false in user config still disables it.
+			TurnJournalEnabled: true,
 			Uploads: UploadsConfig{
 				Enabled:         true,
 				MaxSizeMB:       20,

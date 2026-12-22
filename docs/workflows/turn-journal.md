@@ -127,4 +127,6 @@ failed.
   completion table (issue #80 tree)
 - `docs/research/turn-journal-findings.md` — durable-execution findings F1-F6
 - `docs/workflows/job-scheduling.md` — the PersistentQueue the journal reuses
-- `docs/agents/opt-in-defaults.md` — why the flag defaults false
+- `docs/agents/opt-in-defaults.md` — the flag ships ON since 2026-12-21
+  (owner ruling, issue #259 seed 3b); the journal is THE checkpoint
+  mechanism, and an explicit `false` restores legacy full-rerun boots

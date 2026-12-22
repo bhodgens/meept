@@ -14,12 +14,12 @@
     // default) and such a turn fails actionably, telling the model to pass an
     // explicit path, instead of writing relative paths somewhere unintended.
     "default_working_dir": "",
-    // Turn-level durable journal (opt-in, default false): an append-only
-    // step ledger over <data_dir>/turnjournal.db so a daemon killed
-    // mid-turn resumes at the NEXT step instead of re-running the whole
-    // job. Leave false unless debugging the resume path; flipping the
-    // default is a product decision.
-    "turn_journal_enabled": false,
+    // Turn-level durable journal (ships ON since 2026-12-21, owner
+    // ruling on issue #259): an append-only step ledger over
+    // <data_dir>/turnjournal.db so a daemon killed mid-turn resumes at
+    // the NEXT step instead of re-running the whole job. Set false to
+    // disable (legacy boot re-runs the job from step 0).
+    "turn_journal_enabled": true,
     // Durability fallback (HI-2): when the SQLite session store fails to
     // open at boot, the daemon REFUSES to start (default false) instead of
     // silently serving on an in-memory store that forgets every session at
