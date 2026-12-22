@@ -92,7 +92,7 @@ exists at the cited file before reverting.
 - **Commit:** 1e40d2e6c (same commit as lever 3's agent half — the
   daemon-side fix is in its `internal/daemon/components.go` hunk)
 - **What changed:** `escalationGateForTier` in
-  `internal/daemon/components.go` (~:7936) now prefers the LIVE
+  `internal/daemon/components_lifecycle.go` now prefers the LIVE
   constitution `decideTier3` passes on every decision (the pointer
   `GoalLoop.SetConstitution` replaces on amend / rehire-over-live-loop);
   the hire-time snapshot is only a fallback when live is nil. Before,
@@ -108,7 +108,7 @@ exists at the cited file before reverting.
   currently in force, not the hire-time one.
 - **Revert lever:** the `if live != nil { constitution = live }`
   preference inside `escalationGateForTier`'s returned closure in
-  `internal/daemon/components.go` — delete it (leave
+  `internal/daemon/components_lifecycle.go` — delete it (leave
   `constitution := hireSnapshot`) to restore the snapshot-bound gate.
 - **Related pins:** `TestEscalationGateUsesLiveConstitutionAfterRehire`
   + neighbors (`internal/daemon/escalation_gate_live_constitution_pins_test.go`;

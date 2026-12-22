@@ -104,7 +104,9 @@ discoverer would be undiscoverable, so the meta pair is exempt from
 > search mode requires a frontier-class model. Do NOT enable it for
 > small/local models - they fail to use the search/view round-trip
 > reliably (live-smoke evidence: always-full promotions
-> 2026-09-07/09-12, `internal/config/schema.go:1959-1971`). The daemon
+> 2026-09-07/09-12; the gate is `agent.IsFrontierClass` in
+> `internal/agent/tool_exposure.go` with the downgrade in
+> `loop_turn_model.go`). The daemon
 > downgrades search to predicted automatically for non-frontier models.
 
 ## When to use each mode

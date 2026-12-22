@@ -239,8 +239,9 @@ RED gate of the tree (leaf 04/00T).
 ## Daemon wiring (gh #231, CLOSED)
 
 The daemon feeds `cfg.RefusalSupervisor` onto the agent template,
-registry, and every session clone (components.go:2856, registry feed
-:4449), and publishes the escalation event through the daemon bus
+registry, and every session clone (`SetRefusalSupervisorConfig` in
+`internal/daemon/components_boot_agent.go`, registry feed
+`RegistryConfig.RefusalSupervisor` in `components_boot_multagent.go`), and publishes the escalation event through the daemon bus
 (loop.go publisher closure). Flag-off daemons behave byte-identically
 (S6 golden); the flag-on live-daemon path is proven by e2e scenario
 S9 (e2e/suites/refusal-supervisor/s9_wiring_test.go).
