@@ -512,15 +512,23 @@ func TestRosterRPCSingleEmployeeSnapshot(t *testing.T) {
 
 // TestRosterRPCAdditiveM11Keys pins the M11 population (bughunt
 // 2026-11-19, owner-approved) through the REAL registerRosterRPC wiring:
-// executor_agent + last_invocation on bot AND employee rows, findings_count
-// on employee rows from the audit store's detail-view window, and all four
-// keys wire-omitted (byte-identical nine-key row) when no data exists.
+// executor_agent + last_invocation on bot AND employee rows, and all keys
+// wire-omitted (byte-identical nine-key row) when no data exists.
 // Drift stays zero here because no periodic audit has run for these rows;
 // the writer itself is pinned in internal/employee/periodic_auditor_test.go
 // TestPeriodicAuditJobWritesDriftScore (the accessor in manager_test.go
-// TestManagerDriftScoreAccessor). The findings_count assertions also pin
-// the wave-4 exact COUNT: beyond the audit store's 100-row List cap the
-// roster count stays exact.
+// TestManagerDriftScoreAccessor).
+//
+// Contract delta (issue #243, 2026-12-22, owner ruling option 1):
+// findings_count is NO LONGER populated on roster rows — the per-employee
+// audit COUNT loop ran N COUNTs per 5s menubar poll at fleet scale. The
+// exact windowed count moved to the lazy agents.findings.count RPC
+// (pinned in roster_findings_count_test.go, which also proves the roster
+// snapshot issues zero audit-store queries). This test previously
+// asserted employee findings_count = 2 + 105 seeded in-window findings;
+// the seeded findings remain as fixture load, and the "employee row does
+// not leak findings_count" check now lives in
+// TestRosterRPCRows_FindingsCountZeroOmitted.
 func TestRosterRPCAdditiveM11Keys(t *testing.T) {
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "bots.db")
@@ -583,6 +591,9 @@ func TestRosterRPCAdditiveM11Keys(t *testing.T) {
 	}
 
 	// Findings: two inside the 168h detail-view window, one outside.
+	// Since issue #243 the roster itself ignores these (no per-employee
+	// COUNT in the snapshot); they stay as fixture load proving the
+	// zero-findings_count assertion below isn't just an empty audit store.
 	now := time.Now().UTC()
 	for i, f := range []employee.AuditFinding{
 		{EmployeeID: "hired-emp", Severity: employee.SeverityWarning, Checkpoint: employee.CheckpointPostTurn, DetectedAt: now.Add(-time.Hour)},
@@ -594,9 +605,10 @@ func TestRosterRPCAdditiveM11Keys(t *testing.T) {
 		}
 	}
 	// Wave-4 exact-count pin: 105 more in-window findings push the total
-	// (107) past the audit store's default 100-row List cap. The old
-	// bucketed-List snapshot reported 100 here; the COUNT path must
-	// report the exact 107.
+	// (107) past the audit store's default 100-row List cap. Since issue
+	// #243 the roster carries no count (agents.findings.count owns the
+	// exact-count pin now, roster_findings_count_test.go); the seeding
+	// stays as realistic fixture load.
 	const extraFindings = 105
 	for i := 0; i < extraFindings; i++ {
 		if err := as.Create(ctx, employee.AuditFinding{
@@ -661,8 +673,8 @@ func TestRosterRPCAdditiveM11Keys(t *testing.T) {
 	if empRow.ExecutorAgent != "hermes" {
 		t.Errorf("employee executor_agent = %q, want hermes", empRow.ExecutorAgent)
 	}
-	if empRow.FindingsCount != 2+extraFindings {
-		t.Errorf("employee findings_count = %d, want %d (exact COUNT beyond the 100-row List cap; 168h window excludes the 200h-old finding)", empRow.FindingsCount, 2+extraFindings)
+	if empRow.FindingsCount != 0 {
+		t.Errorf("employee findings_count = %d, want 0 (issue #243 contract delta: the roster no longer populates findings_count; the lazy agents.findings.count RPC serves the exact windowed count)", empRow.FindingsCount)
 	}
 	if empRow.DriftScore != 0 {
 		t.Errorf("employee drift_score = %v, want 0 (no periodic audit has run for this row)", empRow.DriftScore)

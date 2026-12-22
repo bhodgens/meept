@@ -38,8 +38,17 @@ package daemon
 //   - executor_agent   = bot definition ExecutorAgent (bots + employees)
 //   - last_invocation  = bot state LastRunAt (bots + employees)
 //   - drift_score      = EmployeeManager.DriftScore (employees only)
-//   - findings_count   = audit findings in the detail view's 168h window
+//   - findings_count   = audit findings in the detail view's window
 //                        (employees only; see rosterEmployeeEntry)
+//
+// Issue #243 (2026-12-22, owner ruling: option 1): findings_count is NO
+// LONGER populated by the roster snapshot. The per-employee COUNT loop ran
+// one exact audit COUNT per hired employee per agents.roster call, and the
+// macOS menubar polls the roster every 5s, so fleet scale meant N COUNTs
+// every 5s. The count moved to the lazy agents.findings.count RPC (same
+// 168h default window; see rosterFindingsWindow); roster rows leave
+// findings_count zero (wire-omitted) until a consumer fetches it per
+// employee.
 //
 // Registry agents have no source for any M11 field and leave them zero.
 // Never invent cost data: a missing bot state leaves cost at zero. Every
@@ -49,6 +58,8 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -63,17 +74,13 @@ import (
 // can never put a row in both lists or drop it from both (bughunt L12).
 // Constructed once per agents.roster call; read-only afterwards.
 //
-// findings counts the audit findings per employee id in the detail view's
-// window (M11): ONE exact COUNT query per employee per invocation
-// (CountAuditFindings -> AuditStore.Count, bughunt 2026-11-19 wave 4).
-// The previous single windowed List read was capped at the store's
-// default 100 rows, so large fleets undercounted; COUNT has no row cap.
-// A failed/unwired audit read leaves the map empty (keys stay zero and
-// wire-omitted).
+// Issue #243 (2026-12-22): the snapshot carries NO audit counts. The
+// former per-employee findings map (one exact COUNT per employee per
+// invocation) is gone; consumers fetch the count lazily through the
+// agents.findings.count RPC registered alongside this handler.
 type rosterEmployeeSnapshot struct {
 	employees []employee.Employee
 	ids       map[string]struct{}
-	findings  map[string]int
 	// voiceLegs (plan tree voice-agent-visibility C1, leaf 01): employee
 	// id -> that employee's [voice].employee_leg rows in config order.
 	// Built ONCE here from c.Config.Voice.EmployeeLeg (no per-row config
@@ -89,7 +96,6 @@ type rosterEmployeeSnapshot struct {
 func takeRosterEmployeeSnapshot(c *Components, ctx context.Context, logger *slog.Logger) rosterEmployeeSnapshot {
 	snap := rosterEmployeeSnapshot{
 		ids:       make(map[string]struct{}),
-		findings:  make(map[string]int),
 		voiceLegs: make(map[string][]rpc.RosterVoiceLeg),
 	}
 	if c == nil || c.EmployeeManager == nil {
@@ -120,27 +126,6 @@ func takeRosterEmployeeSnapshot(c *Components, ctx context.Context, logger *slog
 	}
 	if len(emps) == 0 {
 		return snap
-	}
-	// M11 findings_count: exact per-employee COUNT in the detail view's
-	// 168h window (bughunt 2026-11-19 wave 4). The old single windowed
-	// List read truncated at the audit store's default 100-row cap, so
-	// large fleets undercounted; Count runs the same WHERE construction
-	// with no cap. Cost: one indexed SQLite COUNT per employee row per
-	// agents.roster call (idx_audit_employee covers employee_id +
-	// detected_at). ErrNotImplemented (no audit store wired) and other
-	// failures are the expected degraded shape: log at Debug like the
-	// other roster fail-softs and leave the count zero (wire-omitted).
-	for _, emp := range emps {
-		n, err := c.EmployeeManager.CountAuditFindings(ctx, employee.AuditQuery{
-			EmployeeID: emp.ID,
-			Since:      rosterFindingsWindow,
-		})
-		if err != nil {
-			logger.Debug("agents.roster: count audit findings failed",
-				"employee_id", emp.ID, "error", err)
-			continue
-		}
-		snap.findings[emp.ID] = n
 	}
 	return snap
 }
@@ -243,6 +228,7 @@ func registerRosterRPC(c *Components, server *rpc.Server, logger *slog.Logger) {
 		})
 		return capture.CallMethod(ctx, "agents.roster", params)
 	})
+	registerFindingsCountRPC(c, server, logger)
 	logger.Info("agents.roster RPC handler registered")
 }
 
@@ -277,22 +263,84 @@ func rosterBotEntry(c *Components, ctx context.Context, def bot.BotDefinition) r
 
 // rosterFindingsWindow mirrors the TUI detail view's audit query
 // (agents.audit.list since=168h, internal/tui/agents_panel.go fetchDetail):
-// the roster's findings_count column and the drill-in count read the same
-// 7-day window of the same audit store.
+// agents.findings.count uses it as the default window, so the lazy detail
+// count reads the same 7-day window of the same audit store the drill-in
+// listing does. Since issue #243 the roster snapshot itself runs no audit
+// COUNT; consumers that want the column value call agents.findings.count.
 const rosterFindingsWindow = 168 * time.Hour
+
+// rosterFindingsCountParams are the agents.findings.count parameters:
+// employee_id is required; since (Go duration string, e.g. "168h") is
+// optional and defaults to the detail view's 7-day window.
+type rosterFindingsCountParams struct {
+	EmployeeID string `json:"employee_id"`
+	Since      string `json:"since,omitempty"`
+}
+
+// registerFindingsCountRPC registers agents.findings.count on the same
+// server as the roster handler: the lazy per-employee audit count that
+// replaced the roster snapshot's per-poll COUNT loop (issue #243, owner
+// ruling option 1). ONE exact COUNT query (CountAuditFindings ->
+// AuditStore.Count, no row cap) per call — the cost moves from "N COUNTs
+// every 5s menubar poll" to "one COUNT when a detail view actually asks".
+// Response shape: {"employee_id": ..., "window": "168h", "count": N}.
+// Fail-soft like the rest of this file: an unwired audit store answers
+// count 0 (ErrNotImplemented is the expected degraded shape), a missing
+// employee_id is the only hard error.
+func registerFindingsCountRPC(c *Components, server *rpc.Server, logger *slog.Logger) {
+	if server == nil {
+		return
+	}
+	server.RegisterHandler("agents.findings.count", func(ctx context.Context, params json.RawMessage) (any, error) {
+		var req rosterFindingsCountParams
+		if len(params) > 0 {
+			if err := json.Unmarshal(params, &req); err != nil {
+				return nil, fmt.Errorf("agents.findings.count: invalid parameters: %w", err)
+			}
+		}
+		if req.EmployeeID == "" {
+			return nil, errors.New("agents.findings.count: employee_id is required")
+		}
+		window := rosterFindingsWindow
+		if req.Since != "" {
+			d, err := time.ParseDuration(req.Since)
+			if err != nil {
+				return nil, fmt.Errorf("agents.findings.count: invalid since duration %q: %w", req.Since, err)
+			}
+			window = d
+		}
+		count := 0
+		if c != nil && c.EmployeeManager != nil {
+			n, err := c.EmployeeManager.CountAuditFindings(ctx, employee.AuditQuery{
+				EmployeeID: req.EmployeeID,
+				Since:      window,
+			})
+			if err != nil && !errors.Is(err, employee.ErrNotImplemented) {
+				logger.Debug("agents.findings.count: audit count failed",
+					"employee_id", req.EmployeeID, "error", err)
+			}
+			count = n
+		}
+		return map[string]any{
+			"employee_id": req.EmployeeID,
+			"window":      window.String(),
+			"count":       count,
+		}, nil
+	})
+}
 
 // rosterEmployeeEntry overlays the employee-only M11 keys onto the shared
 // bot row: drift score from the manager's in-memory driftScores map (a
-// pure map read under RLock, no I/O; written by the periodic audit job)
-// and the exact findings count from the snapshot's per-employee windowed
-// COUNT reads. Both are fail-soft - an unwired manager or a failed audit
-// read leaves the key zero (omitted on the wire), never invented.
+// pure map read under RLock, no I/O; written by the periodic audit job).
+// Fail-soft: an unwired manager leaves the key zero (omitted on the wire),
+// never invented. findings_count stays zero since issue #243 — the roster
+// runs no audit COUNT per poll; the lazy agents.findings.count RPC serves
+// the value on demand.
 func rosterEmployeeEntry(c *Components, ctx context.Context, def bot.BotDefinition, snap rosterEmployeeSnapshot) rpc.RosterEntry {
 	row := rosterBotEntry(c, ctx, def)
 	if c != nil && c.EmployeeManager != nil {
 		row.DriftScore = c.EmployeeManager.DriftScore(def.ID)
 	}
-	row.FindingsCount = snap.findings[def.ID]
 	// C1 voice_legs (leaf 01): the snapshot already applied the ghost rule
 	// (unhired ids dropped) and preserved config order; a nil map lookup
 	// yields nil = wire-absent, so voice-less employees stay byte-identical.
