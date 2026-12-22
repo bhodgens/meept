@@ -125,6 +125,11 @@ type Task struct {
 //     the unverified self-report HI-1 closes. Structural check mirrors the
 //     agent layer's hasMeaningfulEvidence zero-value-artifact rule: an
 //     all-zero entry is NOT evidence.
+//   - EXEMPTION (issue #293, HI-1 fix): a terminal step stamped Unreviewed
+//     AND ReviewWaived satisfies this predicate by construction — the
+//     waiver marks the review-DISABLED terminalization branch, where
+//     evidence rows could never have been produced. A bare Unreviewed step
+//     (a no-review path inside a review-ENABLED deployment) keeps blocking.
 //   - a step-store read error fails CLOSED (false): the strict flag means
 //     "do not complete without proof," and proof we could not read is not
 //     proof.
@@ -143,7 +148,7 @@ func (t *Task) AllStepsHaveTerminalEvidence() bool {
 		if s == nil || !s.State.IsTerminal() {
 			return false
 		}
-		if !stepEvidenceRowsPresent(s) {
+		if !stepEvidenceRowsPresent(s) && !(s.Unreviewed && s.ReviewWaived) {
 			return false
 		}
 	}
