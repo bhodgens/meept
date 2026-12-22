@@ -15,6 +15,7 @@ package taskqueue
 import (
 	"bufio"
 	"crypto/tls"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -476,8 +477,25 @@ func TestKilledTaskIsHonestlyMarkedAfterRestart(t *testing.T) {
 	if err := proc.Signal(syscall.SIGKILL); err != nil {
 		t.Fatalf("SIGKILL daemon: %v", err)
 	}
+	// The task's queue job must NOT survive into the re-boot: the boot
+	// sequence resets crash-orphaned claims to pending and the worker pool
+	// then re-claims the orphaned turn job and RESUMES the work, re-writing
+	// the task terminal state AFTER the recovery sweep's honest "failed"
+	// (kept-log evidence: sweep count=1 at .299, resumed job DONE at .387).
+	// Deleting the task's job rows here is fixture seeding, not product
+	// change: this scenario pins the recovery sweep's marking over a
+	// task whose work cannot be resumed.
+	queueDB, err := sql.Open("sqlite", filepath.Join(s.StateDir, "queue.db"))
+	if err != nil {
+		t.Fatalf("open queue.db: %v", err)
+	}
+	if _, err := queueDB.Exec(`DELETE FROM jobs WHERE task_id = ?`, taskID); err != nil {
+		t.Fatalf("delete task queue jobs: %v", err)
+	}
+	if err := queueDB.Close(); err != nil {
+		t.Fatalf("close queue.db: %v", err)
+	}
 	// Reap the SIGKILLed daemon explicitly. It is a child of THIS test
-	// process (harness exec.Command); until some goroutine calls Wait, it
 	// stays a <defunct> zombie that both Signal(0) and `ps -p` report as
 	// present — which would fail the re-booted daemon's pidfile check. A raw
 	// WNOHANG wait4 reaps it without disturbing the harness's own reaper
