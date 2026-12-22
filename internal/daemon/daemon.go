@@ -2863,11 +2863,17 @@ func (d *Daemon) Run(ctx context.Context) error {
 	// the cluster ReclaimIfStale path).
 	if d.components != nil && d.components.Queue != nil {
 		if pq, ok := d.components.Queue.(*queue.PersistentQueue); ok && pq != nil {
-			// RFC3339 truncates to seconds; back off one second so a job
-			// claimed in the same wall-clock second as d.startTime (this
-			// run's own fresh claims) can never match `updated_at < ?`.
-			cutoff := d.startTime.Add(-time.Second)
-			count, err := pq.ResetStaleClaimsAtStartup(ctx, cutoff)
+			// Issue #259a: the comparison is now sub-second precise
+			// (parse-then-compare in the store), so cutoff is d.startTime
+			// DIRECTLY. The previous -time.Second back-off existed only
+			// because RFC3339 stamps truncated to whole seconds — and it
+			// was exactly the bug: a job claimed in the wall-clock second
+			// BEFORE boot compared equal-or-newer to the second-granularity
+			// cutoff and stayed processing forever. This run's own claims
+			// (written at/after d.startTime) still can never match, and
+			// the internal StrandedClaims reset at :3009 passes its own
+			// current-time cutoff for the same reason.
+			count, err := pq.ResetStaleClaimsAtStartup(ctx, d.startTime)
 			if err != nil {
 				d.logger.Error("daemon: failed to reclaim crash-orphaned queue jobs", "error", err)
 			} else if count > 0 {
@@ -3006,7 +3012,17 @@ func (d *Daemon) rehydrateTurnJournal(ctx context.Context) (resumed int) {
 			// once and does not double-count").
 			return nil
 		case queue.StateClaimed, queue.StateProcessing:
-			if _, err := pq.ResetStaleClaimsAtStartup(ctx, time.Now().Add(-time.Second)); err != nil {
+			// Issue #259a: the store's cutoff comparison is sub-second
+			// precise now, so this internal reset passes its cutoff
+			// WITHOUT the legacy -time.Second fudge — that fudge would
+			// spare a claim written inside the second before "now",
+			// recreating the stranded-claim shape this call exists to
+			// clear. Every claim/processing row left over from the boot
+			// reclaim above is pre-restart (the worker pool cannot have
+			// re-claimed between the two blocks' SQL statements without
+			// the row moving to pending first, which lands in the
+			// StatePending case).
+			if _, err := pq.ResetStaleClaimsAtStartup(ctx, time.Now()); err != nil {
 				return fmt.Errorf("reset job to pending: %w", err)
 			}
 			return nil
