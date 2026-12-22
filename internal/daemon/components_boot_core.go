@@ -36,6 +36,46 @@ type stageS03ToolRegistryResult struct {
 	loopbackLifecycle  map[string]bool
 }
 
+// armToolRegistryTimeouts is the SINGLE arming site for the HI-3 registry
+// tool-execution timeouts: it applies the root [tools] section of cfg onto
+// reg — tools.default_timeout_secs as the registry-wide budget,
+// tools.timeouts as per-name overrides. Both the boot path
+// (stageS03ToolRegistry) and the reload paths (reloadConfig SIGHUP, the
+// config-sync meept.json5 hook) route through this one function so boot and
+// reload can never diverge in how a budget is derived.
+//
+// Atomicity: SetDefaultToolTimeout/SetToolTimeout each take the registry's
+// mu, and Registry.Execute resolves the budget (timeoutFor) under the same
+// mutex per call, so a re-arm racing a live execution either applies before
+// the resolution read (new budget applies to that call) or after (the call
+// completes under the old budget) — never a torn read, and never a
+// cancellation of an in-flight call (re-arming only swaps the durations;
+// existing derived contexts keep their old deadlines).
+func armToolRegistryTimeouts(reg *tools.Registry, cfg *config.Config) {
+	if reg == nil || cfg == nil {
+		return
+	}
+	if d := cfg.Tools.DefaultToolTimeout(); d > 0 {
+		reg.SetDefaultToolTimeout(d)
+	} else {
+		// d <= 0 (default_timeout_secs = 0 or an unset block resolving to
+		// zero) disables the wrapper: the boot path skips arming when the
+		// budget is absent, so the reload path must be able to DIS-arm to
+		// stay symmetric.
+		reg.SetDefaultToolTimeout(0)
+	}
+	// Whole-map swap (not per-name Set): an override that disappeared
+	// from the reloaded [tools] block must stop applying — per-name sets
+	// would leave the stale budget live forever (issue #263).
+	overrides := make(map[string]time.Duration, len(cfg.Tools.Timeouts))
+	for name := range cfg.Tools.Timeouts {
+		if d, ok := cfg.Tools.ToolTimeout(name); ok {
+			overrides[name] = d
+		}
+	}
+	reg.ReplaceToolTimeouts(overrides)
+}
+
 // stageS03ToolRegistry builds the tool registry (with the HI-3 execution
 // timeouts), initializes the skills and templates systems, constructs the
 // shadow training manager, and loads the llm-side providers config shared by
@@ -44,18 +84,10 @@ func stageS03ToolRegistry(c *Components, cfg *config.Config, logger *slog.Logger
 	// Create tool registry (builtin tools registered after all dependencies are available)
 	c.ToolRegistry = tools.NewRegistry(logger)
 	// HI-3 (leaf 03): arm the registry tool-execution timeout from the
-	// root [tools] section — tools.default_timeout_secs (default 120) as
-	// the registry-wide budget, tools.timeouts as per-name overrides.
-	// Unset block resolves to the same defaults, so the wrapper is on by
-	// default; default_timeout_secs = 0 disables it (legacy delegate).
-	if d := cfg.Tools.DefaultToolTimeout(); d > 0 {
-		c.ToolRegistry.SetDefaultToolTimeout(d)
-	}
-	for name := range cfg.Tools.Timeouts {
-		if d, ok := cfg.Tools.ToolTimeout(name); ok {
-			c.ToolRegistry.SetToolTimeout(name, d)
-		}
-	}
+	// root [tools] section. Shared with the reload paths through
+	// armToolRegistryTimeouts so a config reload re-arms the SAME budget
+	// derivation boot used (issue #263).
+	armToolRegistryTimeouts(c.ToolRegistry, cfg)
 
 	// Initialize skills system. The hot-reload watcher rides the
 	// NewComponents msgBus parameter directly (leaf 03's skills/change
