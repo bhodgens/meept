@@ -106,19 +106,32 @@ func (s *Store) ClaimNextClustered(workerID, nodeID string, caps []string, agent
 	// Fresh attempt token per claim (audit H4) - same contract as the
 	// non-clustered claim path.
 	claimToken := newClaimToken()
-	// D-06: the fixed 30-char IsoTime shape, same vocabulary as the
-	// RFC3339 siblings in this UPDATE (now / last_heartbeat_at /
-	// updated_at). Every current consumer parses via parseLeaseStamp
+	// D-06: the fixed 30-char IsoTime shape for timeout_at — the same
+	// vocabulary as last_heartbeat_at's RFC3339 writer below. Every
+	// current consumer parses via parseLeaseStamp
 	// (vocabulary-independent), so this is unification, not a behavior
 	// change — it removes the second timestamp vocabulary from the row so
 	// any FUTURE SQL-side ORDER BY/WHERE on timeout_at cannot reintroduce
 	// the A3-12 lexical inversion.
 	timeoutAt := migrate.IsoTime(time.Now().Add(claimTimeout))
+	// Issue #259a (cluster twin of ClaimNextForAgent): the claim stamps
+	// updated_at SUB-SECOND (fixed-width IsoTime). The previous RFC3339
+	// stamp truncated down to the wall-second, so a clustered claim
+	// written by THIS run inside the boot's wall-second parsed strictly
+	// BEFORE the startup sweep's startTime cutoff and
+	// ResetStaleClaimsAtStartup reset this run's own in-flight claim.
+	// last_heartbeat_at keeps the second-precision `now` shape its
+	// heartbeat writer (HeartbeatClaim) uses — the non-clustered claim
+	// path does not touch that column — and the SELECT comparisons above
+	// keep second-precision `now` on purpose (due_at/next_retry_at are
+	// second-precision; mixing fraction syntax into that string compare is
+	// the A3-12 lexical-mix bug).
+	claimStamp := migrate.IsoTime(time.Now())
 	claimResult, err := tx.Exec(`
 		UPDATE jobs SET state = 'claimed', claimed_by = ?, claim_token = ?,
 		       claimed_by_node = ?, timeout_at = ?, last_heartbeat_at = ?, updated_at = ?
 		WHERE id = ? AND state = 'pending'`,
-		workerID, claimToken, nodeID, timeoutAt, now, now, claimableJob.ID)
+		workerID, claimToken, nodeID, timeoutAt, now, claimStamp, claimableJob.ID)
 	if err != nil {
 		return nil, fmt.Errorf("cluster claim: update: %w", err)
 	}
