@@ -408,14 +408,12 @@ func (s *SQLiteParkStore) Delete(ctx context.Context, kind ParkKind, persistence
 // with their park keys (so the caller can delete them by identity on
 // resume). A transaction is required so a concurrent Load (second parker
 // sharing the file) can never see a row both prune and re-arm.
-//
-// Owner filtering (C-K1): a sticky SetOwnerFilter (test/observability
-// seam) narrows the visible rows; parkers wanting their OWN rows should
-// use LoadOwned (the OwnerScopedPersistence capability), which never
-// touches the sticky filter. An unfiltered Load keeps the pre-owner
-// kind-only contract byte-identical for unwired callers.
+// #261: like LoadOwned, a mutating load refuses a zero now.
 func (s *SQLiteParkStore) Load(ctx context.Context, kind ParkKind, now time.Time) ([]ParkedTurnRecord, []string, error) {
-	return s.load(ctx, kind, s.currentOwnerFilter(), now)
+	if now.IsZero() {
+		return nil, nil, fmt.Errorf("park store: Load refuses a zero now (prune-on-load would delete every live row); pass a real clock")
+	}
+	return s.load(ctx, kind, s.currentOwnerFilter(), now, true)
 }
 
 // LoadOwned is the C-K1 owner-scoped Load: same semantics as Load but
@@ -423,15 +421,37 @@ func (s *SQLiteParkStore) Load(ctx context.Context, kind ParkKind, now time.Time
 // different parker are invisible — the partition that closes the C1
 // double-execution window (quota watcher and throttle parker sharing
 // ParkKindChat can no longer re-arm each other's rows).
+//
+// #261: a load that mutates must never receive a zero now — a zero now
+// classifies every live row "expired" and silently destroys park state
+// during what looks like a read. Pure reads use ReadOwned.
 func (s *SQLiteParkStore) LoadOwned(ctx context.Context, kind ParkKind, owner string, now time.Time) ([]ParkedTurnRecord, []string, error) {
-	return s.load(ctx, kind, owner, now)
+	if now.IsZero() {
+		return nil, nil, fmt.Errorf("park store: LoadOwned refuses a zero now (prune-on-load would delete every live row); pass a real clock or use ReadOwned")
+	}
+	return s.load(ctx, kind, owner, now, true)
 }
 
-// load is the shared transactional reader behind Load/LoadOwned. A
+// ReadOwned is the PURE read behind LoadOwned (#261): identical owner
+// scoping and ordering, but expired and unknown-class rows are FILTERED
+// from the result, never deleted — safe for any now, including zero
+// (a zero now filters everything, it destroys nothing). Reads that also
+// reap (the parkers' re-arm sweeps) keep using LoadOwned so their
+// at-most-once expired-row deletion stays on the real clock.
+func (s *SQLiteParkStore) ReadOwned(ctx context.Context, kind ParkKind, owner string) ([]ParkedTurnRecord, []string, error) {
+	return s.load(ctx, kind, owner, time.Time{}, false)
+}
+
+// load is the shared transactional reader behind Load/LoadOwned/ReadOwned. A
 // non-empty ownerFilter adds the owner predicate to every query (SELECT
 // and the prune DELETEs, so one parker's Load can never delete another
 // owner's expired row).
-func (s *SQLiteParkStore) load(ctx context.Context, kind ParkKind, ownerFilter string, now time.Time) ([]ParkedTurnRecord, []string, error) {
+//
+// prune controls the mutation: true (Load/LoadOwned, the re-arm sweep
+// contract) DELETES expired and unknown-class rows inside the
+// transaction; false (ReadOwned, the pure read) only FILTERS them from
+// the result — a read never deletes (#261).
+func (s *SQLiteParkStore) load(ctx context.Context, kind ParkKind, ownerFilter string, now time.Time, prune bool) ([]ParkedTurnRecord, []string, error) {
 	if s == nil || s.db == nil {
 		return nil, nil, fmt.Errorf("park store: not initialized")
 	}
@@ -520,27 +540,29 @@ func (s *SQLiteParkStore) load(ctx context.Context, kind ParkKind, ownerFilter s
 	}
 	rows.Close()
 
-	deleteStmt := `DELETE FROM parked_turns WHERE kind = ? AND park_key = ?`
-	deleteArgs := func(key string) []any { return []any{string(kind), key} }
-	if ownerFilter != "" {
-		deleteStmt += ` AND owner = ?`
-	}
-	for _, key := range expired {
-		argsList := deleteArgs(key)
+	if prune {
+		deleteStmt := `DELETE FROM parked_turns WHERE kind = ? AND park_key = ?`
+		deleteArgs := func(key string) []any { return []any{string(kind), key} }
 		if ownerFilter != "" {
-			argsList = append(argsList, ownerFilter)
+			deleteStmt += ` AND owner = ?`
 		}
-		if _, err := tx.ExecContext(ctx, deleteStmt, argsList...); err != nil {
-			return nil, nil, fmt.Errorf("park store: prune expired: %w", err)
+		for _, key := range expired {
+			argsList := deleteArgs(key)
+			if ownerFilter != "" {
+				argsList = append(argsList, ownerFilter)
+			}
+			if _, err := tx.ExecContext(ctx, deleteStmt, argsList...); err != nil {
+				return nil, nil, fmt.Errorf("park store: prune expired: %w", err)
+			}
 		}
-	}
-	for _, key := range unknown {
-		argsList := deleteArgs(key)
-		if ownerFilter != "" {
-			argsList = append(argsList, ownerFilter)
-		}
-		if _, err := tx.ExecContext(ctx, deleteStmt, argsList...); err != nil {
-			return nil, nil, fmt.Errorf("park store: drop unknown-class row: %w", err)
+		for _, key := range unknown {
+			argsList := deleteArgs(key)
+			if ownerFilter != "" {
+				argsList = append(argsList, ownerFilter)
+			}
+			if _, err := tx.ExecContext(ctx, deleteStmt, argsList...); err != nil {
+				return nil, nil, fmt.Errorf("park store: drop unknown-class row: %w", err)
+			}
 		}
 	}
 	if err := tx.Commit(); err != nil {

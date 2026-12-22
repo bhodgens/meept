@@ -238,6 +238,92 @@ func TestTurnParkerPersistence_ExpiredPrunedAtLoad(t *testing.T) {
 	}
 }
 
+// --- (b2) #261: zero-now reads must never delete, real-clock reads must ------
+
+// TestTurnParkerPersistence_ZeroNowReadDeletesNothing is the #261 pin: a
+// mutating load (Load/LoadOwned) must REFUSE a zero now (never classify every
+// live row "expired" and delete it), and a pure read (ReadOwned) must return
+// rows while deleting nothing. Also pins the non-zero contract: a real-clock
+// LoadOwned still prunes the expired row on disk.
+func TestTurnParkerPersistence_ZeroNowReadDeletesNothing(t *testing.T) {
+	store := newTestParkStore(t)
+	defer func() { _ = store.Close() }()
+	ctx := context.Background()
+
+	// Seed three rows under the gate owner: expired, live, and an
+	// unknown-class row that a pruning load would also drop.
+	expired := ParkedTurnRecord{
+		SessionID:   "s-261-expired",
+		Owner:       ParkOwnerGate,
+		Class:       llm.FailureQuota,
+		ResumeAt:    time.Now().Add(-time.Hour),
+		TurnPayload: []byte(`{"message":"old"}`),
+	}
+	live := ParkedTurnRecord{
+		SessionID:   "s-261-live",
+		Owner:       ParkOwnerGate,
+		Class:       llm.FailureThrottle,
+		ResumeAt:    time.Now().Add(time.Hour),
+		MaxAttempts: 1,
+		TurnPayload: []byte(`{"message":"live"}`),
+	}
+	unknown := ParkedTurnRecord{
+		SessionID:   "s-261-unknown",
+		Owner:       ParkOwnerGate,
+		Class:       llm.FailureClass(999),
+		ResumeAt:    time.Now().Add(time.Hour),
+		TurnPayload: []byte(`{"message":"unknown"}`),
+	}
+	for key, rec := range map[string]ParkedTurnRecord{"expired": expired, "live": live, "unknown": unknown} {
+		if err := store.Save(ctx, ParkKindGate, key, rec); err != nil {
+			t.Fatalf("seed %s: %v", key, err)
+		}
+	}
+
+	// 1) Mutating LoadOwned with a zero now must be REFUSED, not executed.
+	if recs, _, err := store.LoadOwned(ctx, ParkKindGate, ParkOwnerGate, time.Time{}); err == nil {
+		t.Fatalf("LoadOwned with zero now must error; got records=%v", recs)
+	}
+
+	// 2) Mutating Load with a zero now must be REFUSED, not executed.
+	if _, _, err := store.Load(ctx, ParkKindGate, time.Time{}); err == nil {
+		t.Fatalf("Load with zero now must error")
+	}
+
+	// Nothing was deleted by either refused call.
+	if n := store.persistedRowCount(t, ParkKindGate); n != 3 {
+		t.Fatalf("zero-now calls deleted rows: %d of 3 remain", n)
+	}
+
+	// 3) ReadOwned (the pure read) returns every DECODABLE row — an
+	// expired row stays in the result (it is filtered upstream, never
+	// deleted) and the unknown-class row is dropped from the result only —
+	// and leaves all three rows on disk.
+	recs, keys, err := store.ReadOwned(ctx, ParkKindGate, ParkOwnerGate)
+	if err != nil {
+		t.Fatalf("ReadOwned: %v", err)
+	}
+	if len(recs) != 2 || len(keys) != 2 {
+		t.Fatalf("ReadOwned: expected both decodable rows (expired + live), got %d records / %d keys", len(recs), len(keys))
+	}
+	if n := store.persistedRowCount(t, ParkKindGate); n != 3 {
+		t.Fatalf("ReadOwned deleted rows: %d of 3 remain", n)
+	}
+
+	// 4) A real-clock LoadOwned keeps the pruning contract: only the live
+	// row survives, and the expired + unknown-class rows are gone from disk.
+	recs, keys, err = store.LoadOwned(ctx, ParkKindGate, ParkOwnerGate, time.Now())
+	if err != nil {
+		t.Fatalf("LoadOwned real clock: %v", err)
+	}
+	if len(recs) != 1 || len(keys) != 1 || recs[0].SessionID != "s-261-live" {
+		t.Fatalf("LoadOwned real clock: expected only the live row, got %d records", len(recs))
+	}
+	if n := store.persistedRowCount(t, ParkKindGate); n != 1 {
+		t.Fatalf("real-clock LoadOwned did not prune: %d rows remain, want 1", n)
+	}
+}
+
 // --- (c) Resume deletes the row (no resurrection) ---------------------------
 
 func TestTurnParkerPersistence_ResumeDeletesRow(t *testing.T) {
