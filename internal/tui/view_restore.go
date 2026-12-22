@@ -205,27 +205,13 @@ func migrateUILastView(clientPath, statePath, clientKey string) (string, bool) {
 	return legacy, true
 }
 
-// restoredStartupView computes the view the TUI opens on. The saved view
-// lives in the machine-owned ui-state.json5 (loaded via the resolved
-// client.json5 path); the ui.restore.tui gate stays in client.json5.
-// Missing state, unknown names, and disabled restore all fall back to
-// ViewChat. Restore changes only the VIEW, never the session — an explicit
-// SetTargetSession target still wins independently.
-func restoredStartupView(clientConfig *ClientConfig) ViewType {
-	if clientConfig != nil {
-		// Absent ui.restore key = enabled (contract C1); only an explicit
-		// false disables restore.
-		if v, ok := clientConfig.UI.Restore["tui"]; ok && !v {
-			return ViewChat
-		}
-	}
-	return ViewChat
-}
-
 // restoredStartupViewWithState is the full startup restore: gate (from the
-// client config) + saved view (from the ui-state store). Split from
-// restoredStartupView so callers holding the resolved client.json5 path can
-// reach the state file without threading it through ClientConfig.
+// client config) + saved view (from the ui-state store). The gate half
+// reads ui.restore.tui from the resolved client.json5; the saved view
+// lives in the machine-owned ui-state.json5 (loaded via the same resolved
+// path). Missing state, unknown names, and disabled restore all fall back
+// to ViewChat. Restore changes only the VIEW, never the session — an
+// explicit SetTargetSession target still wins independently.
 func restoredStartupViewWithState(clientConfig *ClientConfig, clientPath string) ViewType {
 	if clientConfig != nil {
 		if v, ok := clientConfig.UI.Restore["tui"]; ok && !v {
