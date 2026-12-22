@@ -50,15 +50,16 @@ skip/restore seam is `PlanResume` (`replay.go`), consulted by the executor via
 ## Config
 
 `daemon { turn_journal_enabled: false }` — `TurnJournalEnabled` in
-`internal/config/schema.go:857`. Opt-in, default **false**
-(docs/agents/opt-in-defaults.md: flipping a default is a product decision).
+`internal/config/schema_daemon.go`. Ships ON (default **true**) since
+2026-12-21 (owner ruling, docs/agents/opt-in-defaults.md: flipping a
+default is a product decision); an explicit `false` is the escape hatch.
 When false the store is never opened, no writer exists, no rows are written,
 boot logs one Info line, and the rehydrate pass is skipped — legacy behaviour
 is byte-identical.
 
 ```json5
 "daemon": {
-  "turn_journal_enabled": false, // durable step ledger over <DataDir>/turnjournal.db
+  "turn_journal_enabled": true, // durable step ledger over <DataDir>/turnjournal.db; set false for legacy full-rerun boots
 }
 ```
 

@@ -206,7 +206,7 @@ conv.AddUserMessage(sanitizedMessage)
 ```
 
 3. **Security Orchestrator Wiring:**
-The `securityOrch` is passed to AgentLoop via daemon wiring in `internal/daemon/components.go:729`.
+The `securityOrch` is passed to AgentLoop via daemon wiring in `internal/daemon/components_boot_agent.go` (`WithSecurityOrchestrator`, plus the `SecurityBeforeToolCall` / `SecurityTransformContext` hooks).
 
 ## Protected Input Sources
 

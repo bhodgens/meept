@@ -135,7 +135,11 @@ Rules (identical on both sides):
 ## Adding a built-in variant
 
 1. Add the variant with all 19 roles to `theme/tokens.json5` (file order =
-   picker/dropdown order).
+   the Flutter dropdown order — `paletteVariantNames` reads the merged
+   map's insertion order, so `tokens.json5` position + mirror position
+   is what the GUI shows). The TUI picker is the exception: it renders
+   `theme.Tokens.Names()`, which is SORTED alphabetically, regardless of
+   file order.
 2. Mirror it byte-exact in `ui/flutter_ui/lib/theme/tokens_data.dart`.
 3. Run: `go test ./theme/ ./internal/tui/ -run 'TestVariantSet|TestRoleSetComplete|TestContrastWCAG|TestNoHardcodedVariantLists' -count=1`
    and `cd ui/flutter_ui && flutter test test/theme/`.

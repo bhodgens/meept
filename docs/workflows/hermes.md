@@ -17,8 +17,8 @@ meept is the CLIENT, Hermes is the remote agent. The client lives in
 `errors.Is`, mirroring `internal/llm`'s error style). The user-facing
 surface is the `hermes` builtin tool
 (`internal/tools/builtin/hermes_agent.go`), registered by
-`RegisterHermesTools` (`internal/daemon/hermes_register.go`, wired at
-`internal/daemon/components.go:2850`) — registered ONLY when
+`RegisterHermesTools` (`internal/daemon/hermes_register.go`, wired in
+`internal/daemon/components_boot_multagent.go`) — registered ONLY when
 `[hermes].enabled` is true AND the API key resolves from the env var named
 by `api_key_env` (nil-safe no-op for a nil registry, disabled config, or
 absent key; a missing key is a valid configuration state, logged at Debug).

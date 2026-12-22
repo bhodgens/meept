@@ -297,8 +297,9 @@ by default. When off, tool definitions are byte-identical legacy
   and the AGENT.md frontmatter doc):** search mode requires a
   frontier-class model. Do NOT enable it for small/local models - they fail
   to use the search/view round-trip reliably (live-smoke evidence:
-  always-full promotions 2026-09-07/09-12,
-  `internal/config/schema.go:1959-1971`). The daemon downgrades search to
+  always-full promotions 2026-09-07/09-12; the gate is
+  `agent.IsFrontierClass` in `internal/agent/tool_exposure.go` with the
+  downgrade in `loop_turn_model.go`). The daemon downgrades search to
   predicted automatically for non-frontier models.
 - **Rollback:** set `dynamic_tool_exposure = false` - one config key,
   no data migration, behavior returns to byte-identical legacy.
