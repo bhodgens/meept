@@ -46,87 +46,97 @@ func checkName(t *testing.T, name string) {
 	}
 }
 
+// namedConstructorTools lists every tool name the direct-constructor
+// enumeration covers (constructions mirror internal/daemon/components.go
+// registration sites). Shared by TestEveryRegisteredToolResolves (which
+// asserts each resolves) and TestNamedConstructorsMatchPinnedList (which
+// asserts the set itself is non-trivial) so the harness-size gate is
+// self-contained and order-independent under `go test -run` filtering
+// (issue #301: it previously counted a package-global accumulator that
+// other tests happened to populate).
+func namedConstructorTools() []string {
+	return []string{
+		"file_read",
+		"file_write",
+		"file_delete",
+		"list_directory",
+		"file_grep",
+		"file_find",
+		"file_edit",
+		"pdf_read",
+		"shell",
+		"json_extract",
+		"web_fetch",
+		"web_search",
+		"spreadsheet_write",
+		"git_validate",
+		"git_split",
+		"template_invoke",
+		"template_clear",
+		"skills_create",
+		"remember",
+		"ask",
+		"task_create",
+		"task_get",
+		"task_list",
+		"task_update",
+		"delegate_task",
+		"request_review",
+		"project_info",
+		"workspace_yield",
+		"memory_store",
+		"memory_search",
+		"memory_get_context",
+		"memory_retain",
+		"memory_recall",
+		"memory_reflect",
+		"retain_claim",
+		"list_expired_claims",
+		"retain_decision",
+		"retain_prediction",
+		"mark_superseded",
+		"mark_resolved",
+		"record_review",
+		"reject_claim",
+		"purge_auto_claims",
+		"send_agent_message",
+		"inbox",
+		"platform_team_create",
+		"team_assign",
+		"team_status",
+		"team_message",
+		"team_result",
+		"team_preset_create",
+		"entity_create",
+		"entity_link",
+		"entity_query",
+		"graph_stats",
+		"compute_pagerank",
+		"detect_communities",
+		"community_siblings",
+		// knowledge-asset family (tree 04): gated on memory.knowledge.enabled,
+		// but the action mapping must exist regardless (H7 class).
+		"knowledge_search",
+		"knowledge_read",
+		"knowledge_ingest",
+		"knowledge_impact",
+		"mcp_servers",
+		"resolve",
+		// job-tools: constructed in the scheduler provider with a live
+		// scheduler (see the pinned-granted list / schedule_create precedent),
+		// but pinned here too so both completeness lists stay in sync.
+		"job_start",
+		"job_status",
+		"job_stop",
+	}
+}
+
 // TestEveryRegisteredToolResolves enumerates the builtin tools this package
 // can construct without external dependencies and asserts each resolves.
-// Constructions mirror internal/daemon/components.go registration sites.
 func TestEveryRegisteredToolResolves(t *testing.T) {
-	check := func(name string) {
-		t.Helper()
+	for _, name := range namedConstructorTools() {
 		checkName(t, name)
 	}
-
-	check("file_read")
-	check("file_write")
-	check("file_delete")
-	check("list_directory")
-	check("file_grep")
-	check("file_find")
-	check("file_edit")
-	check("pdf_read")
-	check("shell")
-	check("json_extract")
-	check("web_fetch")
-	check("web_search")
-	check("spreadsheet_write")
-	check("git_validate")
-	check("git_split")
-	check("template_invoke")
-	check("template_clear")
-	check("skills_create")
-	check("remember")
-	check("ask")
-	check("task_create")
-	check("task_get")
-	check("task_list")
-	check("task_update")
-	check("delegate_task")
-	check("request_review")
-	check("project_info")
-	check("workspace_yield")
-	check("memory_store")
-	check("memory_search")
-	check("memory_get_context")
-	check("memory_retain")
-	check("memory_recall")
-	check("memory_reflect")
-	check("retain_claim")
-	check("list_expired_claims")
-	check("retain_decision")
-	check("retain_prediction")
-	check("mark_superseded")
-	check("mark_resolved")
-	check("record_review")
-	check("reject_claim")
-	check("purge_auto_claims")
-	check("send_agent_message")
-	check("inbox")
-	check("platform_team_create")
-	check("team_assign")
-	check("team_status")
-	check("team_message")
-	check("team_result")
-	check("team_preset_create")
-	check("entity_create")
-	check("entity_link")
-	check("entity_query")
-	check("graph_stats")
-	check("compute_pagerank")
-	check("detect_communities")
-	check("community_siblings")
-	// knowledge-asset family (tree 04): gated on memory.knowledge.enabled,
-	// but the action mapping must exist regardless (H7 class).
-	check("knowledge_search")
-	check("knowledge_read")
-	check("knowledge_ingest")
-	check("knowledge_impact")
-	check("mcp_servers")
-	check("resolve")
-	// job-tools: constructed in the scheduler provider with a live
-	// scheduler (see the pinned-granted list / schedule_create precedent),
-	// but pinned here too so both completeness lists stay in sync.
-	check("job_start")
-	check("job_status")
-	check("job_stop")
 }
 
 // TestPinnedGrantedToolsResolve covers the tools granted in
@@ -210,12 +220,15 @@ func TestToolActionMapEntriesAreKnownActions(t *testing.T) {
 // would silently leave the pinned list stale). This guards the harness
 // itself, not the permission map.
 func TestNamedConstructorsMatchPinnedList(t *testing.T) {
-	// Every name checkName collected across this package's tests must have
-	// resolved (asserted at collection time); here we only assert the harness
-	// actually ran over a non-trivial set, so a refactor that empties the
-	// enumeration fails loudly instead of passing vacuously.
-	if len(collectedToolNames) < 40 {
-		t.Fatalf("completeness harness collected only %d tool names; enumeration is broken", len(collectedToolNames))
+	// The enumeration itself is the source of truth here, so the gate is
+	// self-contained and order-independent under -run filtering (#301: it
+	// previously counted the package-global collectedToolNames slice, which
+	// is empty unless the other tests in this file ran first). Assert a
+	// non-trivial set so a refactor that empties the enumeration fails
+	// loudly instead of passing vacuously.
+	names := namedConstructorTools()
+	if len(names) < 40 {
+		t.Fatalf("completeness enumeration has only %d tool names; enumeration is broken", len(names))
 	}
 }
 
