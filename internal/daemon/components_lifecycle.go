@@ -1819,6 +1819,19 @@ func (c *Components) stopComponents(ctx context.Context) error {
 		c.EffectsReconciler = nil
 	}
 
+	// Close the tool idempotency store AFTER the agent loop/executor have
+	// stopped (mirrors the effects-ledger ordering). Flag-off never
+	// opened it. Rows stay on disk: completed outcomes keep replaying
+	// across restarts -- keep, never drop.
+	if c.ToolIdempotency != nil {
+		if err := c.ToolIdempotency.CloseStore(); err != nil {
+			c.Logger.Error("Failed to close tool idempotency store", "error", err)
+		} else {
+			c.Logger.Info("Tool idempotency store closed")
+		}
+		c.ToolIdempotency = nil
+	}
+
 	// Close the shared tool-audit chain store (bughunt D3) AFTER the tool
 	// gate and the groups RPC surface have stopped. ONE handle for both
 	// lanes over tool_audit_chain.db — close it exactly once (a second

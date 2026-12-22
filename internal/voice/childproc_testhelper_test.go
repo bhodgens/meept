@@ -34,15 +34,16 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/caimlas/meept/internal/sysutil"
 )
 
-// processAlive reports whether pid is a live process (signal 0). Distinct
+// processAlive reports whether pid is a live (non-zombie) process. Distinct
 // name from llm.processAlive to keep the packages decoupled.
+// Zombie-aware (issue #267): kill(0) alone also succeeds on an unreaped
+// zombie child of this test process. Delegates to the shared probe.
 func processAlive(pid int) bool {
-	if pid <= 0 {
-		return false
-	}
-	return syscall.Kill(pid, 0) == nil
+	return sysutil.PIDAlive(pid)
 }
 
 // signalNotifyReal is wired by the TestMain file's init (os/signal lives

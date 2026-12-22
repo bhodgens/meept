@@ -8,12 +8,12 @@ import (
 	"os"
 	"sort"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/caimlas/meept/internal/agents"
 	"github.com/caimlas/meept/internal/llm"
 	"github.com/caimlas/meept/internal/pathutil"
+	"github.com/caimlas/meept/internal/sysutil"
 	"github.com/spf13/cobra"
 )
 
@@ -156,13 +156,11 @@ func pidFileFromConfig(lc *llm.RuntimeLifecycleConfig) string {
 	return pathutil.ExpandMeeptPath(lc.PIDFile)
 }
 
-// checkProcessAlive checks if a PID is alive via signal 0.
+// checkProcessAlive checks if a PID is a live (non-zombie) process.
+// Zombie-aware (issue #267): Signal(0) alone also succeeds on an unreaped
+// zombie, which misreads a dead runtime as running.
 func checkProcessAlive(pid int) bool {
-	proc, err := os.FindProcess(pid)
-	if err != nil {
-		return false
-	}
-	return proc.Signal(syscall.Signal(0)) == nil
+	return sysutil.PIDAlive(pid)
 }
 
 // readPID reads a PID from the given file path. Accepts both the current

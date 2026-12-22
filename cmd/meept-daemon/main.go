@@ -13,6 +13,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/caimlas/meept/internal/sysutil"
 	"github.com/spf13/cobra"
 
 	"github.com/caimlas/meept/internal/version"
@@ -268,7 +269,9 @@ func checkStatus(cmd *cobra.Command, args []string) error {
 		fmt.Printf("Daemon PID %d not found\n", pid)
 		return nil //nolint:nilerr // unreachable-PID is reported as "not running" — the documented outcome of `status`, not a command failure
 	}
-	if serr := proc.Signal(syscall.Signal(0)); serr != nil {
+	// Zombie-aware (issue #267): Signal(0) succeeds on an unreaped zombie,
+	// which would report a dead daemon pid as running.
+	if serr := proc.Signal(syscall.Signal(0)); serr != nil || !sysutil.PIDAlive(pid) {
 		fmt.Printf("Daemon is not running (stale PID file: PID %d not alive)\n", pid)
 		return nil //nolint:nilerr // stale-PID is reported as "not running" — the documented outcome of `status`, not a command failure
 	}

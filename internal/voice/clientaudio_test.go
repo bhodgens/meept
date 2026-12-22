@@ -14,6 +14,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/caimlas/meept/internal/sysutil"
 )
 
 // fakePlayer records Play calls and honors Clear.
@@ -284,7 +286,10 @@ func TestRawMicCaptureCtxCancelKillsFFmpeg(t *testing.T) {
 		if cmd == nil || cmd.Process == nil {
 			break
 		}
-		if err := cmd.Process.Signal(syscall.Signal(0)); err != nil {
+		// Zombie-aware (issue #267): Signal(0) succeeds on the killed
+		// ffmpeg's unreaped zombie (its reaper lives behind cap.Close's
+		// cmd.Wait), so a bare probe reads a dead child as an orphan.
+		if err := cmd.Process.Signal(syscall.Signal(0)); err != nil || !sysutil.ProcessAlive(cmd.Process) {
 			break
 		}
 		time.Sleep(20 * time.Millisecond)
@@ -293,7 +298,7 @@ func TestRawMicCaptureCtxCancelKillsFFmpeg(t *testing.T) {
 	cmd := cap.cmd
 	cap.mu.Unlock()
 	if cmd != nil && cmd.Process != nil {
-		if err := cmd.Process.Signal(syscall.Signal(0)); err == nil {
+		if err := cmd.Process.Signal(syscall.Signal(0)); err == nil && sysutil.ProcessAlive(cmd.Process) {
 			t.Fatalf("ffmpeg survived ctx cancel (orphan)")
 		}
 	}

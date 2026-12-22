@@ -13,6 +13,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/caimlas/meept/internal/sysutil"
 )
 
 // writeFakeBin installs a POSIX-shell stub binary named name in a fresh
@@ -177,7 +179,10 @@ func TestPiperCtxCancelKillsChild(t *testing.T) {
 	if ferr != nil {
 		t.Fatalf("FindProcess(%d): %v", pid, ferr)
 	}
-	if serr := proc.Signal(syscall.Signal(0)); serr == nil {
+	// Zombie-aware (issue #267): Signal(0) succeeds on the cancelled
+	// piper's unreaped zombie, which would falsely read as a surviving
+	// orphan.
+	if serr := proc.Signal(syscall.Signal(0)); serr == nil && sysutil.PIDAlive(pid) {
 		t.Fatalf("pid %d survived context cancel (orphan)", pid)
 	}
 }

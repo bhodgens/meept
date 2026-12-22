@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/caimlas/meept/internal/config"
+	"github.com/caimlas/meept/internal/sysutil"
 )
 
 // kanbanFakeSidecar is the scripted fake: one pid line per spawn into
@@ -127,8 +128,11 @@ func waitForMarkerLines(t *testing.T, marker string, want int, timeout time.Dura
 	return nil
 }
 
+// pidAlive reports whether the pid runs as a live (non-zombie) process
+// (issue #267): Signal(0)/kill(0) also succeed on an unreaped zombie child
+// of this test process. Delegates to the shared zombie-aware probe.
 func pidAlive(pid int) bool {
-	return syscall.Kill(pid, 0) == nil
+	return sysutil.PIDAlive(pid)
 }
 
 // waitPidGone blocks until pid stops answering signal 0.

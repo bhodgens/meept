@@ -44,6 +44,7 @@ import (
 	"github.com/caimlas/meept/internal/services"
 	"github.com/caimlas/meept/internal/session"
 	"github.com/caimlas/meept/internal/skills"
+	"github.com/caimlas/meept/internal/sysutil"
 	"github.com/caimlas/meept/internal/task"
 	"github.com/caimlas/meept/internal/templates"
 	"github.com/caimlas/meept/internal/tools/builtin"
@@ -1005,8 +1006,21 @@ func New(cfg *Config) (daemon *Daemon, err error) {
 	if fullCfg.Agent.StateTracking.Persist && components.AgentLoop != nil && metricsStore != nil {
 		persister, perr := agent.NewSQLiteStatePersister(metricsStore.DB().DB)
 		if perr != nil {
-			logger.Warn("Failed to create agent state persister, persistence disabled",
-				"error", perr)
+			// HI-2 matrix, #268: best-effort by design (agent-state
+			// persistence rides the ALREADY-OPEN metrics.db handle, so the
+			// failure mode is a schema/handle error, not a missing store)
+			// — degrade, but LOUDLY: ERROR naming the table, and
+			// DegradedPersistence so the status payload reports
+			// "persistence":"degraded" instead of the old silent Warn.
+			logger.Error("Failed to create agent state persister; booting DEGRADED with agent-state persistence disabled",
+				"db", "metrics.db/agent_states",
+				"error", perr,
+				"hint", "fix the metrics.db handle/schema to restore agent-state persistence; disabled while degraded",
+			)
+			components.DegradedPersistence = true
+			if components.StatusHandler != nil {
+				components.StatusHandler.degradedPersistence = true
+			}
 		} else {
 			components.AgentLoop.SetStatePersister(persister)
 			logger.Info("Agent state persister wired",
@@ -3400,16 +3414,17 @@ func (d *Daemon) checkExisting() error {
 	}
 
 	// Check if process is running
-	proc, err := os.FindProcess(pid)
-	if err != nil {
+	if _, err := os.FindProcess(pid); err != nil {
 		os.Remove(d.pidFile)
 		return nil //nolint:nilerr // intentional: stale PID cleanup returns nil to allow startup
 	}
 
-	// Send signal 0 to check if process exists
-	if err := proc.Signal(syscall.Signal(0)); err != nil {
+	// Send signal 0 to check if process exists (zombie-aware, issue #267:
+	// Signal(0) succeeds on this process's own unreaped zombie — e.g. a
+	// daemon SIGKILLed moments ago — which would falsely block re-boot).
+	if !sysutil.PIDAlive(pid) {
 		os.Remove(d.pidFile)
-		return nil //nolint:nilerr // intentional: stale PID cleanup returns nil to allow startup
+		return nil //nolint:nilerr // stale PID cleanup returns nil to allow startup
 	}
 
 	return fmt.Errorf("daemon already running (PID %d)", pid)

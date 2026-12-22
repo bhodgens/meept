@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"syscall"
 	"time"
+
+	"github.com/caimlas/meept/internal/sysutil"
 )
 
 // ServiceConfig holds configuration for the daemon service manager.
@@ -121,7 +123,12 @@ func (ds *DaemonService) IsRunning() bool {
 	if err != nil {
 		return false
 	}
-	return proc.Signal(syscall.Signal(0)) == nil
+	// Zombie-aware (issue #267): Signal(0) succeeds on an unreaped zombie,
+	// which would report a dead daemon as running.
+	if err := proc.Signal(syscall.Signal(0)); err != nil {
+		return false
+	}
+	return sysutil.PIDAlive(pid)
 }
 
 // PID returns the daemon PID from the PID file, or 0 if not running.

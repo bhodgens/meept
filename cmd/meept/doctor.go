@@ -20,6 +20,7 @@ import (
 
 	"github.com/caimlas/meept/internal/config"
 	"github.com/caimlas/meept/internal/llm"
+	"github.com/caimlas/meept/internal/sysutil"
 	"github.com/caimlas/meept/internal/tools/mcp"
 	"github.com/spf13/cobra"
 )
@@ -322,7 +323,9 @@ func checkPIDFileClient(pidFile string) (alive, exists bool) {
 	if err != nil {
 		return false, true
 	}
-	if err := p.Signal(syscall.Signal(0)); err != nil {
+	// Zombie-aware (issue #267): Signal(0) succeeds on an unreaped zombie,
+	// which would report a dead daemon pid as alive.
+	if serr := p.Signal(syscall.Signal(0)); serr != nil || !sysutil.PIDAlive(pid) {
 		return false, true
 	}
 	return true, true

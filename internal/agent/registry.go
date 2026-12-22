@@ -162,6 +162,10 @@ type AgentRegistry struct {
 	// registry-built loop (bughunt F5).
 	globalRefusalModel string
 
+	// toolIdempotency mirrors RegistryConfig.ToolIdempotency (issue #298
+	// first slice): stamped onto every registry-built loop.
+	toolIdempotency *ToolIdempotency
+
 	// globalSupervisorModel mirrors RegistryConfig.GlobalSupervisorModel:
 	// the global models.json5 supervisor_model slot (branch 03 leaf 01)
 	// stamped onto every registry-built loop so their supervisor judge
@@ -339,6 +343,13 @@ type RegistryConfig struct {
 	// per-agent spec sets its own RefusalModel.
 	GlobalRefusalModel string
 
+	// ToolIdempotency is the tool-call dedupe layer (issue #298 first
+	// slice, tools.idempotency.enabled). When set, every registry-built
+	// agent loop (GetForTask/createLoop — the dispatched step turns)
+	// carries it, so a retried identical step-tool call replays instead
+	// of re-executing. Nil = flag off = legacy un-deduped path.
+	ToolIdempotency *ToolIdempotency
+
 	// NOTE (refusal-supervisor plan leaf 01/01, T4): the supervisor
 	// wiring seam lands HERE in branch 03 (fleet surfaces) — a
 	// GlobalSupervisorModel slot beside this field fed from the
@@ -493,6 +504,7 @@ func NewAgentRegistry(cfg RegistryConfig) *AgentRegistry {
 		sharedConvStore:        NewConversationStore(cfg.ConversationStoreSize),
 		globalRefusalModel:     cfg.GlobalRefusalModel,
 		globalSupervisorModel:  cfg.GlobalSupervisorModel,
+		toolIdempotency:        cfg.ToolIdempotency,
 		refusalSupervisor:      cfg.RefusalSupervisor,
 		plannerChatter:         cfg.PlannerChatter,
 		hookRegistry:           cfg.HookRegistry,
@@ -1142,6 +1154,13 @@ func (r *AgentRegistry) createLoop(spec *AgentSpec) *AgentLoop {
 
 	// Wire the registry so the loop can register/unregister its queue
 	opts = append(opts, WithAgentRegistry(r))
+
+	// Tool-call idempotency (issue #298 first slice): task-scoped loops
+	// carry the layer so dispatched step turns dedupe identically to the
+	// template loop. Nil = flag off (legacy).
+	if r.toolIdempotency != nil {
+		opts = append(opts, WithToolIdempotency(r.toolIdempotency))
+	}
 
 	// External acp turn producer (dim 3A): executor: acp loops route
 	// through it; nil leaves the branch failing loudly. The loop reads

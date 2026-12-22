@@ -14,7 +14,16 @@ import (
 	"time"
 
 	"github.com/caimlas/meept/internal/llm"
+	"github.com/caimlas/meept/internal/sysutil"
 )
+
+// testPidAlive reports whether the pid is a live (non-zombie) process
+// (issue #267): Signal(0)/kill(0) also succeed on an unreaped zombie child
+// of this test process, which would mask a StopAll that actually worked.
+// Delegates to the shared zombie-aware probe.
+func testPidAlive(pid int) bool {
+	return sysutil.PIDAlive(pid)
+}
 
 func TestRuntimeManager_New(t *testing.T) {
 	mgr := llm.NewRuntimeManager(slog.Default())
@@ -299,7 +308,8 @@ func TestRuntimeManager_StopAll_RespectsAutoStop(t *testing.T) {
 	}
 
 	// autostop endpoint: its runtime must be dead and its PID file removed
-	if pid1 > 0 && syscall.Kill(pid1, 0) == nil {
+	// (zombie-aware, issue #267).
+	if pid1 > 0 && testPidAlive(pid1) {
 		t.Errorf("stop-me runtime pid %d still alive after StopAll despite auto_stop_on_exit=true", pid1)
 	}
 	if _, err := os.Stat(pidFile1); !os.IsNotExist(err) {
@@ -310,7 +320,7 @@ func TestRuntimeManager_StopAll_RespectsAutoStop(t *testing.T) {
 	// auto_stop_on_exit=false is honored — not just the file left behind by
 	// accident, the process must not have been touched) and its PID file
 	// must still exist.
-	if pid2 > 0 && syscall.Kill(pid2, 0) != nil {
+	if pid2 > 0 && !testPidAlive(pid2) {
 		t.Errorf("keep-me runtime pid %d was stopped by StopAll despite auto_stop_on_exit=false", pid2)
 	}
 	if _, err := os.Stat(pidFile2); os.IsNotExist(err) {
@@ -325,7 +335,8 @@ func killIfAlive(pid int) {
 	if pid <= 0 {
 		return
 	}
-	if syscall.Kill(pid, 0) != nil {
+	// Zombie-aware (issue #267).
+	if !testPidAlive(pid) {
 		return
 	}
 	if pgid, err := syscall.Getpgid(pid); err == nil && pgid == pid {
@@ -851,7 +862,7 @@ func TestRuntimeManager_StopAll_OneSIGTERMPerEndpoint(t *testing.T) {
 	proc, err := os.FindProcess(sharedPID)
 	if err != nil {
 		t.Logf("FindProcess(%d) err=%v (acceptable after stop)", sharedPID, err)
-	} else if err := proc.Signal(syscall.Signal(0)); err == nil {
+	} else if err := proc.Signal(syscall.Signal(0)); err == nil && testPidAlive(sharedPID) {
 		t.Errorf("shared subprocess PID %d still alive after StopAll", sharedPID)
 	}
 }

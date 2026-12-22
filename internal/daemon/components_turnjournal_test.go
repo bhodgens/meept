@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -45,20 +46,32 @@ func (h *tjCaptureHandler) countLevel(level slog.Level) int {
 	return n
 }
 
-// constructTurnJournal mirrors the NewComponents construction block so
-// the tests exercise the same decision tree as production.
-func constructTurnJournal(c *Components, cfg *config.Config, logger *slog.Logger) {
+// constructTurnJournal mirrors the stageS13ParksJournal construction block
+// (components_boot_session.go) so the tests exercise the same decision tree
+// as production. #268: a failed open with daemon.allow_in_memory=false (the
+// shipped default) now REFUSES (non-nil error); the opt-in keeps the
+// best-effort disable but LOUD (ERROR + DegradedPersistence).
+func constructTurnJournal(c *Components, cfg *config.Config, logger *slog.Logger) error {
 	if cfg.Daemon.TurnJournalEnabled {
 		turnJournalDB := filepath.Join(cfg.Daemon.DataDir, "turnjournal.db")
 		turnJournal, tjErr := turnjournal.NewSQLiteJournal(turnJournalDB, logger)
 		if tjErr != nil {
-			logger.Warn("Failed to create turn journal -- turns will NOT be journaled", "error", tjErr)
+			if !cfg.Daemon.AllowInMemory {
+				logger.Error("Failed to create turn journal; refusing to boot on a silent journal disable", "error", tjErr)
+				return fmt.Errorf("turn journal (SQLite) at %s failed to open: %w — refusing to boot; fix the path or set daemon.allow_in_memory=true", turnJournalDB, tjErr)
+			}
+			logger.Error("Failed to create turn journal; booting DEGRADED with journaling disabled", "error", tjErr)
+			c.DegradedPersistence = true
+			if c.StatusHandler != nil {
+				c.StatusHandler.degradedPersistence = true
+			}
 		} else {
 			c.TurnJournal = turnJournal
 		}
 	} else {
 		logger.Info("turn journal disabled (daemon.turn_journal_enabled=false)")
 	}
+	return nil
 }
 
 // T5: flag off -> no store, no db file, one Info log.
@@ -117,7 +130,9 @@ func TestTurnJournalWiringFlagOn(t *testing.T) {
 	}
 }
 
-// T5: a failed open (data dir is a FILE) -> nil store + Warn, no panic.
+// T5 + #268: a failed open (data dir is a FILE) with the shipped default
+// (daemon.allow_in_memory=false) REFUSES: nil store, ERROR log, non-nil
+// error naming the path and the escape hatch.
 func TestTurnJournalWiringStoreFails(t *testing.T) {
 	// A path under a FILE cannot host a database.
 	fileBlocker := filepath.Join(t.TempDir(), "blocker")
@@ -128,12 +143,56 @@ func TestTurnJournalWiringStoreFails(t *testing.T) {
 	cfg := &config.Config{Daemon: config.DaemonConfig{DataDir: fileBlocker, TurnJournalEnabled: true}}
 
 	c := &Components{}
-	constructTurnJournal(c, cfg, slog.New(h))
-
-	if c.TurnJournal != nil {
-		t.Fatal("failed open: TurnJournal = non-nil, want nil (best-effort disable)")
+	err := constructTurnJournal(c, cfg, slog.New(h))
+	if err == nil {
+		t.Fatal("failed open with allow_in_memory=false: err = nil, want boot refusal (HI-2 matrix, #268)")
 	}
-	if n := h.countLevel(slog.LevelWarn); n == 0 {
-		t.Errorf("no Warn line on failed open (lines: %v)", h.lines)
+	if !strings.Contains(err.Error(), "turnjournal.db") || !strings.Contains(err.Error(), "allow_in_memory") {
+		t.Errorf("refusal error must name the failed path and the escape hatch, got: %v", err)
+	}
+	if c.TurnJournal != nil {
+		t.Fatal("failed open: TurnJournal = non-nil, want nil")
+	}
+	if c.DegradedPersistence {
+		t.Error("refusal path must NOT set DegradedPersistence (boot is refused, not degraded)")
+	}
+	if n := h.countLevel(slog.LevelError); n == 0 {
+		t.Errorf("no ERROR line on failed open (lines: %v)", h.lines)
+	}
+}
+
+// #268 HI-2 matrix: with daemon.allow_in_memory=true the same failed open
+// degrades instead of refusing -- nil store, ERROR (never Warn), and
+// DegradedPersistence set so every status surface reports "degraded".
+func TestTurnJournalWiringStoreFailsDegradedLoud(t *testing.T) {
+	fileBlocker := filepath.Join(t.TempDir(), "blocker")
+	if err := os.WriteFile(fileBlocker, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h := &tjCaptureHandler{}
+	cfg := &config.Config{Daemon: config.DaemonConfig{
+		DataDir:            fileBlocker,
+		TurnJournalEnabled: true,
+		AllowInMemory:      true,
+	}}
+
+	c := &Components{}
+	if err := constructTurnJournal(c, cfg, slog.New(h)); err != nil {
+		t.Fatalf("allow_in_memory=true: err = %v, want degraded boot continuation", err)
+	}
+	if c.TurnJournal != nil {
+		t.Fatal("degraded path: TurnJournal = non-nil, want nil (journal disabled)")
+	}
+	if !c.DegradedPersistence {
+		t.Fatal("degraded path must set DegradedPersistence (#268: loud, never silent)")
+	}
+	if c.StatusHandler != nil && !c.StatusHandler.degradedPersistence {
+		t.Error("StatusHandler.degradedPersistence must mirror Components.DegradedPersistence")
+	}
+	if n := h.countLevel(slog.LevelError); n == 0 {
+		t.Errorf("degraded path must log ERROR (never a silent Warn), lines: %v", h.lines)
+	}
+	if n := h.countLevel(slog.LevelWarn); n != 0 {
+		t.Errorf("degraded path must not use Warn for the fallback, lines: %v", h.lines)
 	}
 }

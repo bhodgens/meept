@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/caimlas/meept/internal/sysutil"
 	"github.com/spf13/cobra"
 )
 
@@ -246,8 +247,8 @@ func stopDaemon() error {
 			os.Remove(pidFile)
 			return nil
 		default:
-			// Check if still running
-			if err := proc.Signal(syscall.Signal(0)); err != nil {
+			// Check if still running (zombie-aware, issue #267).
+			if !sysutil.ProcessAlive(proc) {
 				// Process exited
 				fmt.Println("Daemon stopped")
 				return nil
@@ -275,8 +276,10 @@ func isDaemonRunning(pidFile string) (int, bool) {
 		return 0, false
 	}
 
-	// Check if process is actually running
-	if err := proc.Signal(syscall.Signal(0)); err != nil {
+	// Check if process is actually running (zombie-aware, issue #267: a
+	// crashed daemon can linger as this process's unreaped zombie, on which
+	// Signal(0) still succeeds).
+	if !sysutil.ProcessAlive(proc) {
 		os.Remove(pidFile) // Stale PID — process is dead
 		return 0, false
 	}

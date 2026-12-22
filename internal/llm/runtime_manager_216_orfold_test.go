@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/caimlas/meept/internal/llm"
+	"github.com/caimlas/meept/internal/sysutil"
 )
 
 // TestRuntimeManager_StopAll_OrFoldAutoStop pins the OR-fold semantics:
@@ -99,10 +100,18 @@ func TestRuntimeManager_StopAll_OrFoldAutoStop(t *testing.T) {
 				t.Fatalf("StopAll: %v", err)
 			}
 
-			// Stopped iff the shared PID is no longer alive.
+			// Stopped iff the shared PID is no longer alive (zombie-aware, issue
+			// #267: Signal(0) also succeeds on the StopAll'd child's unreaped
+			// zombie, which would mask a successful stop).
 			stopped := true
 			if proc, err := os.FindProcess(sharedPID); err == nil {
-				stopped = proc.Signal(syscall.Signal(0)) != nil
+				if sigErr := proc.Signal(syscall.Signal(0)); sigErr != nil {
+					stopped = true
+				} else if sysutil.PIDAlive(sharedPID) {
+					stopped = false
+				} else {
+					stopped = true
+				}
 			}
 			if stopped != tt.wantStopped {
 				t.Errorf("OR-fold stop decision = %v, want %v", stopped, tt.wantStopped)

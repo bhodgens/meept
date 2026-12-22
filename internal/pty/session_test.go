@@ -288,7 +288,8 @@ func TestKillProcessTree(t *testing.T) {
 	// cmd.Wait will reap the process
 	_ = cmd.Wait() // error is intentionally ignored; the Signal(0) check below verifies termination
 
-	// Process should be dead
+	// Process should be dead (the explicit Wait above reaped it, so this
+	// probe cannot hit the zombie false-positive of issue #267).
 	err := cmd.Process.Signal(syscall.Signal(0))
 	if err == nil {
 		t.Fatal("process should be dead after kill")

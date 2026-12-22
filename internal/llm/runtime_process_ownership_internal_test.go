@@ -24,6 +24,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/caimlas/meept/internal/sysutil"
 )
 
 // startTestSleep spawns a real sleep subprocess in its own process group
@@ -43,9 +45,12 @@ func startTestSleep(t *testing.T, secs string) *exec.Cmd {
 	return cmd
 }
 
-// testPidAlive reports whether a pid is alive by signal-0.
+// testPidAlive reports whether the pid is a live (non-zombie) process.
+// Zombie-aware (issue #267): kill(0)/signal(0) also succeed on an unreaped
+// zombie child of this test process, which would mask a runtime the code
+// under test already stopped. Delegates to the shared probe.
 func testPidAlive(pid int) bool {
-	return syscall.Kill(pid, syscall.Signal(0)) == nil
+	return sysutil.PIDAlive(pid)
 }
 
 // writeTestPidFile writes a pidfileEntry as the current JSON format.

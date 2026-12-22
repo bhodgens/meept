@@ -127,16 +127,30 @@ log()  { printf '%s\n' "$*"; }
 warn() { printf '%s\n' "WARN: $*" >&2; }
 die()  { printf '%s\n' "FATAL: $*" >&2; exit 1; }
 
+# pid_alive: zombie-aware liveness (issue #267). kill -0 also SUCCEEDS on
+# this shell's unreaped zombie children — a dead-but-unwaited daemon or
+# helper polls "alive" forever, so kill_daemon burns its full escalation
+# window and run_with_timeout reports a finished command as a timeout.
+# ps state Z = dead, awaiting the parent's wait.
+pid_alive() { # $1=pid
+  [ -n "$1" ] || return 1
+  local st
+  st=$(ps -o stat= -p "$1" 2>/dev/null | tr -d ' ')
+  [ -n "$st" ] || return 1
+  case "$st" in Z*) return 1 ;; esac
+  return 0
+}
+
 kill_daemon() {
   [ -n "$DPID" ] || return 0
-  if kill -0 "$DPID" 2>/dev/null; then
+  if pid_alive "$DPID"; then
     kill "$DPID" 2>/dev/null || true
     local i=0
-    while kill -0 "$DPID" 2>/dev/null && [ "$i" -lt 10 ]; do
+    while pid_alive "$DPID" && [ "$i" -lt 10 ]; do
       sleep 1
       i=$((i + 1))
     done
-    if kill -0 "$DPID" 2>/dev/null; then
+    if pid_alive "$DPID"; then
       kill -9 "$DPID" 2>/dev/null || true
     fi
   fi
@@ -293,7 +307,8 @@ proc_start_time() { # $1=pid -> normalized `ps -o lstart=` text ("" if gone)
 
 lock_holder_alive() { # $1=pid, $2=recorded start time ("" for a legacy lock)
   [ -n "$1" ] || return 1
-  kill -0 "$1" 2>/dev/null || return 1
+  # Zombie-aware (issue #267): kill -0 also succeeds on an unreaped zombie.
+  pid_alive "$1" || return 1
   [ -z "$2" ] && return 0
   [ "$(proc_start_time "$1")" = "$2" ]
 }
@@ -383,7 +398,9 @@ run_with_timeout() { # $1=seconds, rest=command; returns 124 on timeout
   "$@" </dev/null &
   local pid=$!
   local waited=0
-  while kill -0 "$pid" 2>/dev/null; do
+  # Zombie-aware (issue #267): a finished child is an unreaped zombie until
+  # the wait below; bare kill -0 would keep polling it to the timeout.
+  while pid_alive "$pid"; do
     if [ "$waited" -ge "$limit" ]; then
       kill -9 "$pid" 2>/dev/null || true
       wait "$pid" 2>/dev/null || true
@@ -1889,7 +1906,9 @@ PY
 log ""
 log "[6/7] stopping scratch daemon..."
 kill_daemon
-if kill -0 "$DPID" 2>/dev/null; then
+# Zombie-aware (issue #267): kill -0 alone succeeds on the unreaped zombie
+# the wait inside kill_daemon has now reaped, but read the state anyway.
+if pid_alive "$DPID"; then
   note_result FAIL "A6" "daemon pid $DPID still alive after SIGTERM+SIGKILL"
 else
   note_result PASS "A6" "daemon terminated cleanly"

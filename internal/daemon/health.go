@@ -16,6 +16,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/caimlas/meept/internal/sysutil"
+
 	_ "modernc.org/sqlite"
 )
 
@@ -123,7 +125,9 @@ func checkPIDFileFresh(pidFile string) HealthCheck {
 	}
 	proc, err := os.FindProcess(pid)
 	if err == nil {
-		if serr := proc.Signal(syscall.Signal(0)); serr == nil {
+		// Zombie-aware (issue #267): Signal(0) succeeds on an unreaped
+		// zombie, which would report a dead daemon pid as healthy.
+		if serr := proc.Signal(syscall.Signal(0)); serr == nil && sysutil.PIDAlive(pid) {
 			return HealthCheck{name, StatusPass, fmt.Sprintf("pid %d alive", pid)}
 		}
 	}

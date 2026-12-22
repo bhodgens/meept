@@ -11,6 +11,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/caimlas/meept/internal/sysutil"
 )
 
 // Startup orphan sweep.
@@ -801,13 +803,12 @@ func waitForPIDGone(pid int, list RuntimeProcLister, timeout time.Duration) bool
 	}
 }
 
-// processAlive reports whether a pid exists (signal 0 succeeds). Used for
-// processes this instance does not own, so it must never signal beyond 0.
+// processAlive reports whether a pid is a LIVE (non-zombie) process. Used
+// for processes this instance does not own, so it must never signal beyond
+// 0. Zombie-aware (issue #267): Signal(0) alone also succeeds on an
+// unreaped zombie, which would misread a dead runtime as sweepable.
 func processAlive(pid int) bool {
-	if pid <= 0 {
-		return false
-	}
-	return syscall.Kill(pid, 0) == nil
+	return sysutil.PIDAlive(pid)
 }
 
 // OrphanRuntimes reports leftover runtime processes for this manager's

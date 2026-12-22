@@ -472,7 +472,9 @@ func TestRuntimeProcess_StopAsOperatorStopsRecordedPID(t *testing.T) {
 	if err := p.StopAsOperator(ctx); err != nil {
 		t.Fatalf("StopAsOperator: %v", err)
 	}
-	if aliveErr := syscall.Kill(pid, 0); aliveErr == nil {
+	// Zombie-aware (issue #267): bare kill(0) reads the StopAsOperator'd
+	// runtime's unreaped zombie as alive.
+	if testPidAlive(pid) {
 		t.Errorf("pid %d must be gone after StopAsOperator", pid)
 	}
 	if _, statErr := os.Stat(pidFile); !os.IsNotExist(statErr) {
@@ -515,8 +517,9 @@ func TestRuntimeProcess_StopAsOperator_FailsClosedWithoutIdentity(t *testing.T) 
 	if !strings.Contains(err.Error(), "cannot verify") {
 		t.Errorf("unexpected error text: %v", err)
 	}
-	if aliveErr := syscall.Kill(victim.Process.Pid, 0); aliveErr != nil {
-		t.Errorf("the unverifiable pid must be untouched, kill(0) err = %v", aliveErr)
+	// Zombie-aware (issue #267).
+	if !testPidAlive(victim.Process.Pid) {
+		t.Errorf("the unverifiable pid must be untouched")
 	}
 }
 
@@ -689,7 +692,8 @@ func TestRuntimeProcess_StopAsOperator_RefusesReusedPID(t *testing.T) {
 	if !strings.Contains(stopErr.Error(), "refusing to signal it") {
 		t.Errorf("unexpected error text: %v", stopErr)
 	}
-	if aliveErr := syscall.Kill(pid, 0); aliveErr != nil {
-		t.Errorf("the unrelated process %d must be untouched, kill(0) err = %v", pid, aliveErr)
+	// Zombie-aware (issue #267).
+	if !testPidAlive(pid) {
+		t.Errorf("the unrelated process %d must be untouched", pid)
 	}
 }

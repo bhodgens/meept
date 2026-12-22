@@ -173,6 +173,13 @@ func (l *AgentLoop) ConfigSnapshot() []LoopOption {
 		WithResultCache(l.cache),
 		WithProgressEnabled(l.progressEnabled),
 
+		// --- Tool-call idempotency (issue #298 first slice): shared
+		// singleton like the cache — the layer reads the OWNING loop's
+		// scope through the provider bound at its construction loop;
+		// clones share the store, which is the point (a retried turn on
+		// ANY clone hits the same key).
+		WithToolIdempotency(l.idempotency),
+
 		// --- Quota episode tracking (shared singleton) ---
 		WithQuotaTracker(l.quotaTracker),
 

@@ -17,6 +17,7 @@ import (
 
 	"github.com/caimlas/meept/internal/config"
 	"github.com/caimlas/meept/internal/errcls"
+	"github.com/caimlas/meept/internal/sysutil"
 	"github.com/kardianos/service"
 )
 
@@ -103,7 +104,7 @@ func (c *legacyController) GetPID() int {
 	if err != nil {
 		return 0
 	}
-	if proc, err := os.FindProcess(pid); err == nil && proc.Signal(syscall.Signal(0)) == nil {
+	if proc, err := os.FindProcess(pid); err == nil && proc.Signal(syscall.Signal(0)) == nil && sysutil.PIDAlive(pid) {
 		return pid
 	}
 	return 0
@@ -144,8 +145,11 @@ func (c *legacyController) Stop() error {
 		// Best-effort wait for graceful shutdown.
 		for range 40 {
 			time.Sleep(250 * time.Millisecond)
+			// Zombie-aware (issue #267): Signal(0) succeeds on an unreaped
+			// zombie, so a bare probe would spin the full wait on a dead
+			// runtime.
 			sigErr := proc.Signal(syscall.Signal(0))
-			if sigErr != nil {
+			if sigErr != nil || !sysutil.PIDAlive(pid) {
 				// Process exited — the graceful stop succeeded.
 				return nil //nolint:nilerr // Signal(0) error means the process is gone, i.e. the stop succeeded
 			}

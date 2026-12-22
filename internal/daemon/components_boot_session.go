@@ -197,27 +197,47 @@ func stageS12SessionStore(c *Components, cfg *config.Config, logger *slog.Logger
 
 // stageS13ParksJournal opens the durable side-channel stores that keep parked
 // chat turns, journaled steps, and claimed external effects across restarts
-// (parks.db, turnjournal.db, effects.db) -- each best-effort by contract, so a
-// failed open degrades to the pre-persistence behaviour instead of failing
-// boot -- then wires the effects ledger into push + backup-push idempotency and
-// arms the centralized execution gate (G1 security scan, G2 audit chain, G3
-// effects reservation, G4 fail-closed) on the tool registry. It returns the
-// rule-engine handle (nil when the engine failed to build, the legacy ungated
-// posture) because registerBuiltinTools consumes it many stages later.
-func stageS13ParksJournal(c *Components, cfg *config.Config, logger *slog.Logger) *intsecurity.Engine {
+// (parks.db, turnjournal.db, effects.db). Posture per store (HI-2 matrix,
+// issue #268): parks.db and turnjournal.db are durable-REQUIRED -- a silent
+// in-memory fallback there breaks the checkpoint story (#257-259) and the
+// rehydrate pipeline under a flag that ships ON by default -- so a failed
+// open REFUSES boot naming the path and the daemon.allow_in_memory escape
+// hatch (same contract as the session-store stage). With the opt-in set,
+// boot continues degraded: ERROR log + DegradedPersistence surfaced on every
+// status payload. effects.db stays best-effort (nil ledger keeps the legacy
+// unclaimed path; not in scope for #268) -- the stage then wires the effects
+// ledger into push + backup-push idempotency and arms the centralized
+// execution gate (G1 security scan, G2 audit chain, G3 effects reservation,
+// G4 fail-closed) on the tool registry. It returns the rule-engine handle
+// (nil when the engine failed to build, the legacy ungated posture) because
+// registerBuiltinTools consumes it many stages later.
+func stageS13ParksJournal(c *Components, cfg *config.Config, logger *slog.Logger) (*intsecurity.Engine, error) {
 	// Parked-turn persistence (durability for D9 universal parking):
 	// quota/throttle-parked chat turns and goal-loop episodes survive
 	// daemon restarts via a dedicated parks.db. Deliberately NOT the
 	// session store's handle: the parker writes from resume goroutines,
 	// and a separate WAL database keeps lock contention off the chat
-	// hot path. Best-effort like every parker side channel -- a failed
-	// open logs a warning and every parker runs memory-only (the exact
-	// pre-persistence behaviour).
+	// hot path. Durable-REQUIRED (HI-2 matrix, #268): a memory-only
+	// parker silently drops every parked turn and gate checkpoint at
+	// shutdown, so a failed open refuses boot by default;
+	// daemon.allow_in_memory=true is the explicit degraded opt-in.
 	parksDB := filepath.Join(cfg.Daemon.DataDir, "parks.db")
 	parkStore, parkStoreErr := agent.NewSQLiteParkStore(parksDB, logger.With("component", "park-store"))
 	if parkStoreErr != nil {
-		logger.Warn("Failed to create park store -- parked turns will NOT survive restarts",
-			"error", parkStoreErr)
+		if !cfg.Daemon.AllowInMemory {
+			logger.Error("Failed to create park store; refusing to boot on a silent memory-only fallback",
+				"parks_db", parksDB,
+				"error", parkStoreErr,
+				"hint", "fix the store path/permissions, or set daemon.allow_in_memory=true to boot degraded with memory-only parkers (parked turns and gate checkpoints will NOT survive restart)",
+			)
+			return nil, fmt.Errorf("park store (SQLite) at %s failed to open: %w — refusing to boot with parked turns memory-only; fix the path or set daemon.allow_in_memory=true", parksDB, parkStoreErr)
+		}
+		logger.Error("Failed to create park store; booting DEGRADED memory-only (daemon.allow_in_memory=true; parked turns and gate checkpoints will NOT survive restarts)",
+			"parks_db", parksDB, "error", parkStoreErr)
+		c.DegradedPersistence = true
+		if c.StatusHandler != nil {
+			c.StatusHandler.degradedPersistence = true
+		}
 	} else {
 		c.ParkStore = parkStore
 		// Gate checkpoint parker (hitl-notifications leaf 02): built
@@ -229,16 +249,31 @@ func stageS13ParksJournal(c *Components, cfg *config.Config, logger *slog.Logger
 
 	// Turn journal store (turn-journal tree leaf 02, master C6): the
 	// durable step ledger over a dedicated turnjournal.db, constructed
-	// beside parks.db with the same best-effort posture. Flag OFF
-	// (the default, docs/agents/opt-in-defaults.md) never opens the
-	// file and logs exactly one Info line; a failed open logs Warn and
-	// disables (the step pipeline's nil hooks keep legacy behaviour).
+	// beside parks.db. Durable-REQUIRED (HI-2 matrix, #268): the flag
+	// ships ON by default (ruling #259 seed 3b), so a silent disable
+	// turns an explicit durability promise into finding-L-class silent
+	// data loss. Flag OFF never opens the file and logs exactly one
+	// Info line; a failed open refuses boot by default, with
+	// daemon.allow_memory=true (shared escape hatch) keeping the old
+	// best-effort disable but LOUD: ERROR log + DegradedPersistence.
 	if cfg.Daemon.TurnJournalEnabled {
 		turnJournalDB := filepath.Join(cfg.Daemon.DataDir, "turnjournal.db")
 		turnJournal, tjErr := turnjournal.NewSQLiteJournal(turnJournalDB, logger.With("component", "turn-journal"))
 		if tjErr != nil {
-			logger.Warn("Failed to create turn journal -- turns will NOT be journaled",
-				"error", tjErr)
+			if !cfg.Daemon.AllowInMemory {
+				logger.Error("Failed to create turn journal; refusing to boot on a silent journal disable",
+					"turnjournal_db", turnJournalDB,
+					"error", tjErr,
+					"hint", "fix the store path/permissions, set daemon.turn_journal_enabled=false to opt out deliberately, or set daemon.allow_in_memory=true to boot degraded with the journal disabled (turns will NOT be journaled and resume falls back to full-step re-runs)",
+				)
+				return nil, fmt.Errorf("turn journal (SQLite) at %s failed to open: %w — refusing to boot with daemon.turn_journal_enabled silently ineffective; fix the path, opt out via daemon.turn_journal_enabled=false, or set daemon.allow_in_memory=true", turnJournalDB, tjErr)
+			}
+			logger.Error("Failed to create turn journal; booting DEGRADED with journaling disabled (daemon.allow_in_memory=true; turns will NOT be journaled)",
+				"turnjournal_db", turnJournalDB, "error", tjErr)
+			c.DegradedPersistence = true
+			if c.StatusHandler != nil {
+				c.StatusHandler.degradedPersistence = true
+			}
 		} else {
 			c.TurnJournal = turnJournal
 		}
@@ -260,6 +295,29 @@ func stageS13ParksJournal(c *Components, cfg *config.Config, logger *slog.Logger
 	} else {
 		c.EffectsLedger = effectsLedger
 		c.EffectsReconciler = NewEffectsReconciler(effectsLedger, logger.With("component", "effects-reconciler"))
+	}
+
+	// Tool-call idempotency store (issue #298 first slice, #298 slice 1):
+	// durable dedupe of side-effecting tool calls over a dedicated
+	// tool_idempotency.db. Flag OFF (the default,
+	// docs/agents/opt-in-defaults.md) never opens the file and logs
+	// exactly one Info line; a failed open logs Warn and disables (the
+	// executor's nil layer keeps legacy behavior). The handle rides the
+	// components so stageS07AgentLoop wires it onto the loop's executor
+	// and stopComponents closes it after the pipeline stops.
+	if cfg.Tools.Idempotency.Enabled {
+		idemDB := filepath.Join(cfg.Daemon.DataDir, "tool_idempotency.db")
+		idemStore, idemErr := agent.NewSQLiteIdempotencyStore(idemDB, logger.With("component", "tool-idempotency"))
+		if idemErr != nil {
+			logger.Warn("Failed to create tool idempotency store -- retried tool calls will NOT be deduped",
+				"error", idemErr)
+		} else {
+			c.ToolIdempotency = agent.NewToolIdempotency(idemStore, agent.ToolIdempotencyConfig{
+				LeaseSeconds: cfg.Tools.Idempotency.LeaseSeconds,
+			}, logger.With("component", "tool-idempotency"))
+		}
+	} else {
+		logger.Info("tool idempotency disabled (tools.idempotency.enabled=false)")
 	}
 
 	// Effects ledger wiring (effects tree leaf 02): when the ledger opened
@@ -351,7 +409,7 @@ func stageS13ParksJournal(c *Components, cfg *config.Config, logger *slog.Logger
 			"effects_ledger", c.EffectsLedger != nil,
 			"engine_db", engineDB)
 	}
-	return securityEngine
+	return securityEngine, nil
 }
 
 // stageS14SessionHandler builds the session handler (summarizer, branch

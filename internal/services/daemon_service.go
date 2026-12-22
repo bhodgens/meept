@@ -11,6 +11,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/caimlas/meept/internal/sysutil"
 )
 
 // DaemonController provides daemon lifecycle control.
@@ -78,8 +80,10 @@ func (s *DaemonService) Status(ctx context.Context) (*DaemonStatus, error) {
 				pid, err := strconv.Atoi(strings.TrimSpace(string(pidData)))
 				if err == nil {
 					// Check if process is running
+					// Zombie-aware (issue #267): Signal(0) also succeeds on
+					// an unreaped zombie.
 					proc, err := os.FindProcess(pid)
-					if err == nil && proc.Signal(syscall.Signal(0)) == nil {
+					if err == nil && proc.Signal(syscall.Signal(0)) == nil && sysutil.PIDAlive(pid) {
 						status.Status = "running"
 						status.PID = pid
 						// Can't get uptime without controller, but we know it's running
@@ -104,7 +108,10 @@ func (s *DaemonService) Start(ctx context.Context) error {
 	if s.pidFile != "" {
 		if pidData, err := os.ReadFile(s.pidFile); err == nil {
 			if pid, err := strconv.Atoi(strings.TrimSpace(string(pidData))); err == nil {
-				if proc, err := os.FindProcess(pid); err == nil && proc.Signal(syscall.Signal(0)) == nil {
+				// Zombie-aware (issue #267): Signal(0) also succeeds on an
+				// unreaped zombie of a previously-killed daemon.
+				proc, err := os.FindProcess(pid)
+				if err == nil && proc.Signal(syscall.Signal(0)) == nil && sysutil.PIDAlive(pid) {
 					return fmt.Errorf("daemon already running (PID %d)", pid)
 				}
 			}
@@ -167,9 +174,11 @@ func (s *DaemonService) Start(ctx context.Context) error {
 	case <-time.After(200 * time.Millisecond):
 	}
 
-	// Check if process is still running
-	if err := cmd.Process.Signal(syscall.Signal(0)); err != nil {
-		return fmt.Errorf("daemon failed to start: %w", err)
+	// Check if process is still running (zombie-aware, issue #267: the
+	// spawned daemon is a child of this process — Signal(0) succeeds on its
+	// unreaped zombie after a refuse-boot death).
+	if !sysutil.ProcessAlive(cmd.Process) {
+		return fmt.Errorf("daemon failed to start: process exited within 200ms")
 	}
 
 	return nil
@@ -241,7 +250,10 @@ func (s *DaemonService) Stop(ctx context.Context) error {
 			_ = proc.Signal(syscall.SIGKILL)
 			return nil
 		case <-ticker.C:
-			if err := proc.Signal(syscall.Signal(0)); err != nil {
+			// Zombie-aware (issue #267): Signal(0) succeeds on an unreaped
+			// zombie child, so a bare probe would wait the full deadline on
+			// a dead daemon.
+			if !sysutil.ProcessAlive(proc) {
 				// Process exited
 				return nil
 			}
