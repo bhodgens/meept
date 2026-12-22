@@ -172,6 +172,20 @@ func (h *GoalReopenHandler) handleReopen(ctx context.Context, raw json.RawMessag
 // every rejection happens before the first write, and the in-memory Reopen
 // flip is only made durable by the Update at the end — an early return
 // after a failed step Create still writes no state change.
+//
+// RETRY SAFETY (#307): the step Create and the Registry.Update land on two
+// unsynchronized writes — StepStore.Create executes its INSERT directly and
+// Registry.Update rewrites the task row through its own paths (no *sql.Tx
+// seam spans both; the task DB and the step table share one file but no
+// shared transaction object). A crash between the two persists an orphaned
+// pending revision step on a task still marked completed, and a naive retry
+// would stack a SECOND revision on top. So before creating a new revision,
+// reopen looks for a pending revision step ALREADY chained onto the target
+// (a pending step of the same task whose DependsOn names the target — the
+// exact shape CreateRevision builds) and REUSES it, so the durable outcome
+// of a partially-applied retry is identical to a clean first call. Client
+// retries stay safe across process restarts, which no local transaction
+// could guarantee anyway.
 func (h *GoalReopenHandler) reopen(ctx context.Context, goalID, taskID, reason string) error {
 	reg := h.deps.Tasks
 	t, err := reg.Get(ctx, taskID)
@@ -216,9 +230,17 @@ func (h *GoalReopenHandler) reopen(ctx context.Context, goalID, taskID, reason s
 	// the leaf sketch — CreateRevision chains the revision onto the
 	// original step (and the F7 gate pins DependsOn naming the original),
 	// which is what keeps the promotion path sane.
-	revision := task.CreateRevisionWithContext(target, reason, "")
-	if err := reg.StepStore().Create(revision); err != nil {
-		return fmt.Errorf("create revision step for %s: %w", taskID, err)
+	//
+	// #307 retry safety: if the crash-recovery shape is already present —
+	// a pending revision of THIS target chained via DependsOn — reuse it
+	// instead of creating a second one. The in-memory flip below is still
+	// applied on this Task copy and persisted by the trailing Update.
+	revision := findPendingRevisionStep(steps, target.ID)
+	if revision == nil {
+		revision = task.CreateRevisionWithContext(target, reason, "")
+		if err := reg.StepStore().Create(revision); err != nil {
+			return fmt.Errorf("create revision step for %s: %w", taskID, err)
+		}
 	}
 
 	// Durable flip + the task-level completed -> executing audit row
@@ -253,6 +275,30 @@ func lastTerminalStep(steps []*task.TaskStep) *task.TaskStep {
 		}
 	}
 	return best
+}
+
+// findPendingRevisionStep reports the FIRST pending step of the task that
+// is already chained onto wantTargetID via DependsOn — the exact shape
+// CreateRevision builds for a revision of that target (#307 crash
+// recovery): a pending step whose DependsOn names the target is the
+// orphaned revision a previous, partially-applied reopen left behind, and
+// it must be reused rather than stacked on top of. Detection is keyed on
+// the durable DependsOn link, NOT the volatile "[REVISION]" description
+// prefix: users legitimately edit step descriptions, and a stale prefix
+// would veto a legal revision of an edited step — but the DependsOn chain
+// the promotion path relies on is structural.
+func findPendingRevisionStep(steps []*task.TaskStep, wantTargetID string) *task.TaskStep {
+	for _, s := range steps {
+		if s == nil || s.State != task.StepPending {
+			continue
+		}
+		for _, dep := range s.DependsOn {
+			if dep == wantTargetID {
+				return s
+			}
+		}
+	}
+	return nil
 }
 
 // emitAudit runs the audit lane when configured.
