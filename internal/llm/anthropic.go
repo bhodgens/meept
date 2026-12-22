@@ -88,6 +88,20 @@ type AnthropicClient struct {
 	// goroutine; nil = off (SetLLMCallObserver nil-guard). Atomic for the
 	// same reason as Client's (bughunt 2026-11-07 infra-fixes F-3).
 	llmCallObserver atomic.Pointer[func(appmetrics.LLMCallRecord)]
+
+	// goalResolverSeam is the mission-control-foundation leaf 02 seam
+	// (shared with Client, issue #254): when set, recordUsageStore
+	// derives the GoalID for a task-attributed call via the injected
+	// taskID -> goalID closure. See goal_resolver.go.
+	goalResolverSeam
+}
+
+// SetGoalResolver attaches the taskID -> goalID resolver used to stamp
+// GoalID on llm_calls records (mission-control-foundation leaf 02) --
+// same contract as Client.SetGoalResolver: nil-guarded, called from the
+// record goroutine OFF the request path, results cached per client.
+func (c *AnthropicClient) SetGoalResolver(fn func(taskID string) string) {
+	c.setGoalResolver(fn)
 }
 
 // llmCallObserverFn loads the attached observer (nil when unset).
@@ -334,6 +348,15 @@ func (c *AnthropicClient) anthropicRequestURL(cfg *ModelConfig, streaming bool) 
 // Leaf 01 (llm-hop-tracing): chatOpts.traceID (WithTraceID) rides into the
 // record verbatim and a missing span ID mints per call (trace identity is
 // per-turn, span identity per-call) -- see Client.recordUsageStore.
+//
+// Leaf 02 (mission-control-foundation, issue #254): the record also carries
+// cost_usd / task_id / goal_id, mirroring Client.recordUsageStore. CostUSD
+// is resp.CostUSD (every success site prices it from the effective config's
+// per-million prices right before this call; nil resp / error path = 0).
+// TaskID is chatOpts.taskID verbatim ("" when nil chatOpts); GoalID derives
+// via the SetGoalResolver seam (cached, bounded); nil resolver -> "". The
+// goal resolution runs in the async record goroutine, never on the request
+// path.
 func (c *AnthropicClient) recordUsageStore(cfg *ModelConfig, usage TokenUsage, isErr bool, errMsg string, latencyMs int64, chatOpts *chatOptions, resp *Response) {
 	traceID, spanID := traceScopeOf(chatOpts)
 	// TTFT (llm-serving-tiers leaf 04): captured from the request-scoped
@@ -349,6 +372,18 @@ func (c *AnthropicClient) recordUsageStore(cfg *ModelConfig, usage TokenUsage, i
 		return
 	}
 	done := c.trackUsageRecord()
+	// Task attribution is a chatOptions read (request-scoped, safe here).
+	recordedTaskID := ""
+	if chatOpts != nil {
+		recordedTaskID = chatOpts.taskID
+	}
+	// The response's stamped CostUSD (every success site prices it from
+	// the effective config just before this call); nil resp / error path
+	// = 0.
+	recordedCostUSD := 0.0
+	if resp != nil && resp.CostUSD > 0 {
+		recordedCostUSD = resp.CostUSD
+	}
 	//nolint:gosec // goroutine outlives request context
 	go func() {
 		defer done()
@@ -382,6 +417,12 @@ func (c *AnthropicClient) recordUsageStore(cfg *ModelConfig, usage TokenUsage, i
 			LLMTierDepth:        tierDepth,
 			TraceID:             traceID,
 			SpanID:              spanID,
+			CostUSD:             recordedCostUSD,
+			TaskID:              recordedTaskID,
+			// Goal attribution derives from the task via the injected
+			// resolver (cached); runs HERE in the record goroutine so a
+			// tasks.db hit never touches the request path.
+			GoalID: c.resolveGoalID(recordedTaskID),
 		}
 		if c.usageStore != nil {
 			c.usageStore.RecordLLMCall(record)

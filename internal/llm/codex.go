@@ -190,6 +190,20 @@ type CodexClient struct {
 	// configuration. Empty/nil on a tool-less request: validation skips
 	// byte-identically (the offered-empty rule).
 	toolcheckNames []string
+
+	// goalResolverSeam is the mission-control-foundation leaf 02 seam
+	// (shared with Client, issue #254): when set, recordUsageStore
+	// derives the GoalID for a task-attributed call via the injected
+	// taskID -> goalID closure. See goal_resolver.go.
+	goalResolverSeam
+}
+
+// SetGoalResolver attaches the taskID -> goalID resolver used to stamp
+// GoalID on llm_calls records (mission-control-foundation leaf 02) --
+// same contract as Client.SetGoalResolver: nil-guarded, called from the
+// record goroutine OFF the request path, results cached per client.
+func (c *CodexClient) SetGoalResolver(fn func(taskID string) string) {
+	c.setGoalResolver(fn)
 }
 
 // llmCallObserverFn loads the attached observer (nil when unset).
@@ -369,6 +383,15 @@ type codexResponsesResponse struct {
 // or observer. Leaf 01 (llm-hop-tracing): the chatOptions trace scope
 // (WithTraceID) rides into the record and a missing span ID mints per call
 // -- see Client.recordUsageStore.
+//
+// Leaf 02 (mission-control-foundation, issue #254): the record also carries
+// cost_usd / task_id / goal_id, mirroring Client.recordUsageStore. CostUSD
+// is resp.CostUSD (the Chat success path prices it from the effective
+// config's per-million prices right before this call; nil resp / error
+// path = 0). TaskID is chatOpts.taskID verbatim ("" when nil chatOpts);
+// GoalID derives via the SetGoalResolver seam (cached, bounded); nil
+// resolver -> "". The goal resolution runs in the async record goroutine,
+// never on the request path.
 func (c *CodexClient) recordUsageStore(cfg *ModelConfig, chatOpts *chatOptions, usage TokenUsage, isErr bool, errMsg string, latencyMs int64, resp *Response) {
 	traceID, spanID := traceScopeOf(chatOpts)
 	// Serving-tier attribution (llm-serving-tiers TIER-1), same
@@ -378,6 +401,18 @@ func (c *CodexClient) recordUsageStore(cfg *ModelConfig, chatOpts *chatOptions, 
 	observer := c.llmCallObserverFn()
 	if c.usageStore == nil && observer == nil {
 		return
+	}
+	// Task attribution is a chatOptions read (request-scoped, safe here).
+	recordedTaskID := ""
+	if chatOpts != nil {
+		recordedTaskID = chatOpts.taskID
+	}
+	// The response's stamped CostUSD (the Chat success path prices it
+	// from the effective config just before this call); nil resp / error
+	// path = 0.
+	recordedCostUSD := 0.0
+	if resp != nil && resp.CostUSD > 0 {
+		recordedCostUSD = resp.CostUSD
 	}
 	agentID := ""
 	sessionID := ""
@@ -413,6 +448,12 @@ func (c *CodexClient) recordUsageStore(cfg *ModelConfig, chatOpts *chatOptions, 
 			LLMTierDepth:    tierDepth,
 			TraceID:         traceID,
 			SpanID:          spanID,
+			CostUSD:         recordedCostUSD,
+			TaskID:          recordedTaskID,
+			// Goal attribution derives from the task via the injected
+			// resolver (cached); runs HERE in the record goroutine so a
+			// tasks.db hit never touches the request path.
+			GoalID: c.resolveGoalID(recordedTaskID),
 		}
 		if c.usageStore != nil {
 			c.usageStore.RecordLLMCall(record)
