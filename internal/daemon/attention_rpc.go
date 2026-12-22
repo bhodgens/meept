@@ -10,13 +10,19 @@ package daemon
 //
 // The two LIVE sources ride injected closures:
 //   - gate_approval enumerates parked approval gates from the gate
-//     checkpoint parker's persistence (parks.db, ParkKindGate rows,
-//     owner gate per C-K1) via SQLiteParkStore.LoadOwned +
-//     agent.DecodeGatePark. LIMITATION (documented, not stubbed): with
-//     parking.queue_backend=true the parker writes queue rows instead
-//     of the sqlite store, so the enumeration sees an empty store and
-//     the kind degrades to absent (queue-backend parity is a follow-up;
-//     the sqlite posture is the daemon default).
+//     checkpoint parker's persistence (ParkKindGate rows, owner gate per
+//     C-K1) and is BACKEND-PARITY safe (#262): the enumeration reads the
+//     sqlite park store (SQLiteParkStore.LoadOwned + agent.DecodeGatePark)
+//     AND, when [parking] queue_backend is on, the C-A2 QueueParkBackend
+//     (parked_turn jobs rows) — the backend REPLACES the store path
+//     (internal/agent/park_backend.go), so a queue-mode daemon holds its
+//     gate rows in jobs, not parks.db, and a store-only read answered an
+//     empty feed (the #262 bug). Both shapes are enumerated and merged,
+//     deduped on the C5 gate identity (gate_kind|gate_id) with the
+//     queue-backend row winning (it is the live path while the flag is
+//     on; a store row under the same identity is a stale pre-flip row).
+//     Flag off => the backend handle is nil and the store path is the
+//     only read, byte-identically.
 //   - budget reads the live llm.Budget per-task cost snapshot
 //     (NON-DURABLE in-memory map — staleness stated in each item's why
 //     text). cap 0 (budget disabled / no per-task cost limit) => kind
@@ -56,6 +62,22 @@ type sessionScopeLister interface {
 	ListProjectScopes(projectID string) ([]session.ProjectScope, error)
 }
 
+// dropGateByID removes the gate with the given (gateKind, gateID) identity
+// from the accumulated list (#262 merge step: when a queue-backend row
+// carries the same C5 identity as a stale store row, the store copy is
+// spliced out before the live row is appended, so the feed never shows one
+// gate twice). O(n) over an already-small list; order-preserving.
+func dropGateByID(gates []rpc.ParkedGate, gateKind, gateID string) []rpc.ParkedGate {
+	out := gates[:0]
+	for _, g := range gates {
+		if g.GateKind == gateKind && g.GateID == gateID {
+			continue
+		}
+		out = append(out, g)
+	}
+	return out
+}
+
 // registerAttentionRPC registers attention.list on the RPC server over
 // the live plan/task/park-store/budget handles. Nil server -> no-op.
 func registerAttentionRPC(c *Components, server *rpc.Server, planStore *plan.SQLiteStore, logger *slog.Logger) {
@@ -86,34 +108,86 @@ func registerAttentionRPC(c *Components, server *rpc.Server, planStore *plan.SQL
 				return goalGraphNodeFromEmployeeGoal(ctx, mgr, g), nil
 			}
 		}
-		if c.ParkStore != nil {
+		// #262 backend parity: when parking.queue_backend is on, the
+		// gate parker's persistence rides the C-A2 QueueParkBackend
+		// (parked_turn jobs rows) and the sqlite store stays empty —
+		// a store-only enumeration made gate_approval invisible. The
+		// queue backend (when the flag + a persistent queue are live)
+		// is captured at registration and enumerated BESIDE the store;
+		// the C-A1 seam is replace-not-mirror, so under the flag only
+		// the jobs rows are live and the merge dedup keeps identity
+		// (gate_kind|gate_id) unique across both shapes.
+		queueBackend := c.parkQueueBackend(agent.ParkKindGate, agent.ParkOwnerGate)
+		if c.ParkStore != nil || queueBackend != nil {
 			parkStore := c.ParkStore
 			deps.ListParkedGates = func(ctx context.Context) ([]rpc.ParkedGate, error) {
-				// LoadOwned (C-K1 owner scope) is the only exported
-				// gate-row reader; gate parks schedule at the far-future
-				// gateParkHorizon so none are ever time-expired here.
-				// now must be a REAL clock: passing the zero time made
-				// every gate row "expired" and silently pruned it from
-				// the store (side effect of Load), disabling the kind
-				// forever.
-				recs, _, err := parkStore.LoadOwned(ctx, agent.ParkKindGate, agent.ParkOwnerGate, time.Now().UTC())
-				if err != nil {
-					return nil, err
-				}
-				gates := make([]rpc.ParkedGate, 0, len(recs))
-				for _, rec := range recs {
-					data, _, err := agent.DecodeGatePark(rec)
+				gates := make([]rpc.ParkedGate, 0, 8)
+				seen := make(map[string]struct{})
+				if parkStore != nil {
+					// ReadOwned (the #261 pure read behind LoadOwned)
+					// is the exported gate-row reader; gate parks
+					// schedule at the far-future gateParkHorizon so
+					// none are ever time-expired here. An attention
+					// feed is a READ: it must never mutate the park
+					// store (the old LoadOwned-with-real-clock
+					// posture still deleted rows whose resume time
+					// had legitimately passed — pruning belongs to
+					// the gate parker's own re-arm sweep, never a
+					// feed).
+					recs, _, err := parkStore.ReadOwned(ctx, agent.ParkKindGate, agent.ParkOwnerGate)
 					if err != nil {
-						// Undecodable rows are the parker's problem
-						// (it drops them at re-arm); skip, never sink.
-						logger.Debug("attention feed: undecodable gate park row skipped", "error", err)
-						continue
+						return nil, err
 					}
-					gates = append(gates, rpc.ParkedGate{
-						GateKind:    data.GateKind,
-						GateID:      data.GateID,
-						RequestedAt: data.RequestedAt,
-					})
+					for _, rec := range recs {
+						data, _, err := agent.DecodeGatePark(rec)
+						if err != nil {
+							// Undecodable rows are the parker's
+							// problem (it drops them at re-arm);
+							// skip, never sink.
+							logger.Debug("attention feed: undecodable gate park row skipped", "error", err)
+							continue
+						}
+						key := data.GateKind + "|" + data.GateID
+						if _, dup := seen[key]; dup {
+							continue
+						}
+						seen[key] = struct{}{}
+						gates = append(gates, rpc.ParkedGate{
+							GateKind:    data.GateKind,
+							GateID:      data.GateID,
+							RequestedAt: data.RequestedAt,
+						})
+					}
+				}
+				if queueBackend != nil {
+					// Queue-mode gate rows (C-A2): parked_turn jobs
+					// rows under the park:gate owner. LoadOwnedKeyed
+					// is the same read the parker's re-arm uses —
+					// pure here (a non-expired gate row is returned,
+					// never deleted; gate rows schedule at the
+					// far-future horizon so the expired branch never
+					// fires on live rows). The backend is the LIVE
+					// path under the flag, so its row wins the dedup
+					// against a stale same-identity store row.
+					recs, _, err := queueBackend.LoadOwnedKeyed(ctx, agent.ParkKindGate, agent.ParkOwnerGate, time.Now().UTC())
+					if err != nil {
+						return nil, err
+					}
+					for _, rec := range recs {
+						data, _, err := agent.DecodeGatePark(rec)
+						if err != nil {
+							logger.Debug("attention feed: undecodable queue gate park row skipped", "error", err)
+							continue
+						}
+						key := data.GateKind + "|" + data.GateID
+						delete(seen, key) // queue row overrides a stale store row
+						gates = dropGateByID(gates, data.GateKind, data.GateID)
+						gates = append(gates, rpc.ParkedGate{
+							GateKind:    data.GateKind,
+							GateID:      data.GateID,
+							RequestedAt: data.RequestedAt,
+						})
+					}
 				}
 				return gates, nil
 			}
