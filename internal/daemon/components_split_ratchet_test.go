@@ -4,8 +4,8 @@ package daemon
 // issue #251). Phase A landed every top-level declaration outside
 // NewComponents into components_*.go; components.go keeps the spine plus the
 // 5,485-line NewComponents function, which Phase B carves into stageNN
-// functions. These limits only ever go DOWN: Phase B tightens components.go
-// to 200 lines and the shard ceiling to 2600.
+// functions. Phase B carved every stage out, so the floor is the spine plus
+// the shell; the limit is pinned there and only ever goes DOWN.
 
 import (
 	"bytes"
@@ -31,7 +31,7 @@ func pkgDir(t *testing.T) string {
 }
 
 const (
-	componentsGoLineLimit = 6614 // measured Phase A floor (spine + NewComponents)
+	componentsGoLineLimit = 1325 // measured Phase B floor (spine + the NewComponents shell)
 	componentsShardLimit  = 2600
 )
 
