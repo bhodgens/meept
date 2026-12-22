@@ -329,19 +329,29 @@ func MessageContains(substr string) RequestPredicate {
 // LastUserMessageContains matches the final user message's text.
 func LastUserMessageContains(substr string) RequestPredicate {
 	return func(body map[string]any) bool {
-		msgs, _ := body["messages"].([]any)
-		var last string
-		for _, m := range msgs {
-			msg, ok := m.(map[string]any)
-			if !ok {
-				continue
-			}
-			if role, _ := msg["role"].(string); role == "user" {
-				last, _ = msg["content"].(string)
-			}
-		}
+		last, _ := lastUserMessage(body)
 		return strings.Contains(last, substr)
 	}
+}
+
+// lastUserMessage returns the FINAL user message's text (and the number of
+// user messages seen, for tests that must distinguish "the user prompt is
+// this" from "an old user prompt echoed in history").
+func lastUserMessage(body map[string]any) (string, int) {
+	msgs, _ := body["messages"].([]any)
+	var last string
+	n := 0
+	for _, m := range msgs {
+		msg, ok := m.(map[string]any)
+		if !ok {
+			continue
+		}
+		if role, _ := msg["role"].(string); role == "user" {
+			last, _ = msg["content"].(string)
+			n++
+		}
+	}
+	return last, n
 }
 
 // SystemPromptContains matches the system prompt text.
