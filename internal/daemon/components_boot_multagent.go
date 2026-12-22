@@ -1059,6 +1059,14 @@ func stageS19MultiAgent(c *Components, cfg *config.Config, logger *slog.Logger, 
 			// Interactive stamp origin lookup (tree 04 leaf 02, D11).
 			tacticalScheduler.SetSessionStore(c.SessionStore)
 
+			// Issue #257: the turn journal's run closes at TASK
+			// terminalization, not per step-job round. The closer is the
+			// same journal store the step pipeline journals through
+			// (stageS13ParksJournal opens it before this stage); nil when
+			// the flag is off or the store failed to open, leaving the
+			// scheduler byte-identical to the pre-#257 shape.
+			tacticalScheduler.SetTurnRunCloser(c.TurnJournal)
+
 			// Bounded retry ticker for semaphore-blocked steps
 			// (usability 02-routing/04 T2, W12/F-ORCH-28): every
 			// reschedule caller is event-driven, so a wave that blocks

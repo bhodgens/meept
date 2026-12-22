@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -206,6 +207,17 @@ type TacticalScheduler struct {
 	// capture; every no-metrics invariant is preserved.
 	metricsStore *metrics.Store
 
+	// turnRunCloser, when wired, closes the turn journal's run at TASK
+	// terminalization (issue #257): the journal's run maps 1:1 to a turn
+	// (task), never to a step-job round, so the run_closed row lands only
+	// when the task reaches a terminal state. Park paths
+	// (awaiting_approval / needs_info / quota) never call it — the run
+	// stays open and rehydrate can resume the turn at its un-journaled
+	// step. Satisfied structurally by *turnjournal.SQLiteJournal (the
+	// daemon wires Components.TurnJournal); a one-method interface keeps
+	// tests free of the store's full surface. Nil = no journaling change.
+	turnRunCloser turnRunCloser
+
 	// burstDetector, when non-nil and enabled, observes each hard step
 	// failure as a 'failed_replan' outcome (F29, 2026-09-17 bughunt):
 	// hard failures previously only flipped the dispatch_log row and
@@ -291,6 +303,51 @@ type sessionStoreReader interface {
 func (ts *TacticalScheduler) SetSessionStore(store sessionStoreReader) {
 	if store != nil {
 		ts.sessions = store
+	}
+}
+
+// turnRunCloser is the narrow seam that closes the turn journal's run at
+// TASK terminalization (issue #257). turnjournal.JournalStore satisfies it
+// structurally — a CloseRun(ctx, turnID) error method — so the daemon wires
+// Components.TurnJournal straight in without this package importing
+// turnjournal. A one-method interface keeps tests free of the store's
+// full surface.
+type turnRunCloser interface {
+	CloseRun(ctx context.Context, turnID string) error
+}
+
+// SetTurnRunCloser wires the turn-journal run closer (issue #257). The
+// daemon passes the CONCRETE *turnjournal.SQLiteJournal, which boxes into
+// this interface parameter — the typed-nil trap (internal/daemon/
+// AGENTS.md): a nil concrete pointer boxes as non-nil and the first close
+// derefs it. The assignment is therefore accepted only after a reflection
+// nil check on the CONCRETE value; a nil is ignored and the scheduler
+// keeps the pre-#257 shape.
+func (ts *TacticalScheduler) SetTurnRunCloser(closer turnRunCloser) {
+	if closer == nil {
+		return
+	}
+	if v := reflect.ValueOf(closer); v.Kind() == reflect.Ptr && v.IsNil() {
+		return
+	}
+	ts.turnRunCloser = closer
+}
+
+// closeTurnRun closes the turn journal's run for taskID at task
+// terminalization (issue #257): the run maps 1:1 to the TURN, so the
+// single close row lands exactly once, when the task reaches a terminal
+// state — never per step-job round. Best-effort like every journal write:
+// a failure logs and the task's outcome is unaffected (the boot rehydrate
+// re-attempts closes for settled turns). Park paths never reach this
+// helper: awaiting_approval / needs_info / quota parks keep the run open
+// so the turn stays resumable (leaf T4, generalized).
+func (ts *TacticalScheduler) closeTurnRun(ctx context.Context, taskID string) {
+	if ts.turnRunCloser == nil || taskID == "" {
+		return
+	}
+	if err := ts.turnRunCloser.CloseRun(ctx, taskID); err != nil {
+		ts.logger.Warn("turn journal: task-terminal close run failed (boot rehydrate retries)",
+			"task_id", taskID, "error", err)
 	}
 }
 
@@ -2666,6 +2723,13 @@ func (ts *TacticalScheduler) OnJobCompleted(ctx context.Context, jobID string, r
 		if err := ts.taskStore.Update(t); err != nil {
 			ts.logger.Error("Failed to set task completed", "error", err)
 		}
+		// Issue #257: the task just reached a terminal state — completed or
+		// failed-terminal. Close the turn journal's run HERE (turn-terminal),
+		// never per step-job round: the round-keyed close (the old writer
+		// contract) left the journal with a run_closed after the FIRST job,
+		// and a crash mid-job-2 made the turn invisible to OpenRuns — the
+		// checkpoint gap (plans/20261218-review-hardening/14, seed 1, K2).
+		ts.closeTurnRun(ctx, step.TaskID)
 
 		// Clear escalation tracking for completed task
 		if ts.escalationManager != nil {
@@ -2907,6 +2971,11 @@ func (ts *TacticalScheduler) OnJobFailed(ctx context.Context, jobID, jobErr stri
 				if uerr := ts.taskStore.Update(parent); uerr != nil {
 					ts.logger.Error("Failed to set pair parent task failed", KeyTaskID, step.TaskID, "error", uerr)
 				}
+				// Issue #257: a pair-managed hard failure terminalizes the
+				// parent task — close the turn's journal run here
+				// (turn-terminal), the same contract as the allDone and
+				// no-live-steps finalizations.
+				ts.closeTurnRun(ctx, step.TaskID)
 				ts.publishEvent("task.failed", map[string]any{
 					KeyTaskID:                step.TaskID,
 					"name":                   parent.Name,
@@ -3175,6 +3244,10 @@ func (ts *TacticalScheduler) OnJobFailed(ctx context.Context, jobID, jobErr stri
 		if err := ts.taskStore.Update(t); err != nil {
 			ts.logger.Error("Failed to set task failed", "error", err)
 		}
+		// Issue #257: failed-terminal is a terminal state — the journal run
+		// closes here, not per step-job round. A hard step failure that
+		// terminalizes the whole task ends the turn; nothing is resumable.
+		ts.closeTurnRun(ctx, step.TaskID)
 
 		// Clean up validation gate counter for failed task
 		ts.cleanupValidationGateCounter(step.TaskID)
