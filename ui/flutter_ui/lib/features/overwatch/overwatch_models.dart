@@ -497,21 +497,40 @@ class MissionRollup {
   final int calls;
   final int errors;
 
+  /// Issue #291 breakdown maps (additive keys, optional): per-task and
+  /// per-plan USD costs over the goal's llm_calls. Empty on older
+  /// daemons / goals without attributed rows — the bar list then renders
+  /// mission-level only, never invented rows.
+  final Map<String, double> perTask;
+  final Map<String, double> perPlan;
+
   const MissionRollup({
     required this.costUsd,
     required this.tokensSent,
     required this.tokensRecv,
     required this.calls,
     required this.errors,
+    this.perTask = const {},
+    this.perPlan = const {},
   });
 
   factory MissionRollup.fromJson(Map<String, dynamic> json) {
+    Map<String, double> costMapOf(Object? raw) {
+      if (raw is! Map) return const {};
+      return {
+        for (final e in raw.entries)
+          if (e.value is num) e.key.toString(): (e.value as num).toDouble(),
+      };
+    }
+
     return MissionRollup(
       costUsd: (json['cost_usd'] as num?)?.toDouble() ?? 0,
       tokensSent: (json['tokens_sent'] as num?)?.toInt() ?? 0,
       tokensRecv: (json['tokens_recv'] as num?)?.toInt() ?? 0,
       calls: (json['calls'] as num?)?.toInt() ?? 0,
       errors: (json['errors'] as num?)?.toInt() ?? 0,
+      perTask: costMapOf(json['per_task']),
+      perPlan: costMapOf(json['per_plan']),
     );
   }
 
@@ -521,6 +540,8 @@ class MissionRollup {
     'tokens_recv': tokensRecv,
     'calls': calls,
     'errors': errors,
+    if (perTask.isNotEmpty) 'per_task': perTask,
+    if (perPlan.isNotEmpty) 'per_plan': perPlan,
   };
 }
 
