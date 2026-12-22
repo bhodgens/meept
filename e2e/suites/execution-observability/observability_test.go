@@ -328,7 +328,7 @@ func bootDaemon(t *testing.T, s *harness.Stack) {
 			_ = cmd.Process.Kill()
 			t.Fatalf("re-booted daemon not healthy within 60s; log tail:\n%s", s.Daemon.LogTail())
 		}
-		if err := cmd.Process.Signal(syscall.Signal(0)); err != nil {
+		if !harness.ProcessAlive(cmd.Process) { // zombie-aware (#267)
 			t.Fatalf("re-booted daemon died during boot; log tail:\n%s", s.Daemon.LogTail())
 		}
 		time.Sleep(250 * time.Millisecond)
@@ -358,8 +358,8 @@ func restartDaemon(t *testing.T, s *harness.Stack) func() {
 		deadline := time.Now().Add(30 * time.Second)
 		killed := false
 		for time.Now().Before(deadline) {
-			if proc.Signal(syscall.Signal(0)) != nil {
-				break // process is gone
+			if !harness.PIDAlive(oldPID) { // zombie-aware (#267): a killed-but-unreaped child is gone
+				break
 			}
 			if !killed && time.Now().After(deadline.Add(-15*time.Second)) {
 				_ = proc.Kill()

@@ -314,7 +314,7 @@ func (s *ttlSandbox) boot() {
 		if time.Now().After(deadline) {
 			t.Fatalf("daemon not healthy within 120s; log tail:\n%s", s.logTail())
 		}
-		if err := cmd.Process.Signal(syscall.Signal(0)); err != nil {
+		if !harness.ProcessAlive(cmd.Process) { // zombie-aware (#267)
 			t.Fatalf("daemon died during boot; log tail:\n%s", s.logTail())
 		}
 		time.Sleep(250 * time.Millisecond)

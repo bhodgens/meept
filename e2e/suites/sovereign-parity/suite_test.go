@@ -674,7 +674,7 @@ func (s *paritySandbox) boot(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatalf("daemon not healthy within 90s; log tail:\n%s", s.daemonLog(t))
 		}
-		if sigErr := cmd.Process.Signal(syscall.Signal(0)); sigErr != nil {
+		if !harness.ProcessAlive(cmd.Process) { // zombie-aware (#267)
 			t.Fatalf("daemon died during boot; log tail:\n%s", s.daemonLog(t))
 		}
 		time.Sleep(250 * time.Millisecond)

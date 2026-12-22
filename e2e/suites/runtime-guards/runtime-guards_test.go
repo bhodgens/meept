@@ -20,6 +20,8 @@ import (
 	"time"
 
 	"github.com/caimlas/meept/internal/llm"
+
+	"github.com/caimlas/meept/e2e/harness"
 )
 
 // longSleeperBin builds a tiny long-lived process (the fake "runtime")
@@ -158,7 +160,7 @@ func TestRuntimeGuards_ForeignPidfileAdoption(t *testing.T) {
 	if err := p.Stop(context.Background()); err == nil {
 		t.Fatal("Stop of an observed-not-owned runtime must refuse")
 	}
-	if err := foreign.Process.Signal(syscall.Signal(0)); err != nil {
+	if !harness.ProcessAlive(foreign.Process) { // zombie-aware (#267)
 		t.Fatal("foreign runtime was killed through the automatic Stop path — ownership guard broken")
 	}
 
@@ -251,7 +253,7 @@ func TestRuntimeGuards_ClassifyRecoveredPIDRefusesUnverifiable(t *testing.T) {
 		t.Fatal("Stop of a recovered foreign pid must be refused")
 	}
 	// The victim lives: nothing signalled it.
-	if err := victim.Process.Signal(syscall.Signal(0)); err != nil {
+	if !harness.ProcessAlive(victim.Process) { // zombie-aware (#267)
 		t.Fatal("the foreign process was signalled despite the fail-closed guard")
 	}
 
