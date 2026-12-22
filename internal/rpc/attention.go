@@ -106,7 +106,7 @@ const (
 // can dispatch THAT option instead of leaving it disabled. The item-level
 // resolve stays verbatim for backward shape tolerance. Rationale is the
 // issue-#288 pro/con fold-in (additive, omitempty): a one-line why for the
-// option; '' on options with nothing to weigh (older clients that pin the
+// option; ” on options with nothing to weigh (older clients that pin the
 // option key set ignore it; the frozen OW-C2 gate files pin key/label only).
 type AttentionOption struct {
 	Key       string            `json:"key"`
