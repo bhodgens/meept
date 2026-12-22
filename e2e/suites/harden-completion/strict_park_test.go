@@ -1,29 +1,32 @@
 //go:build e2e
 
-// Issue #293(b) e2e: HI-1 strict completion in a REVIEW-DISABLED deployment
-// must park, not fail. With agent.review.enabled=false every step
-// terminalizes Unreviewed and carries no evidence rows, so the strict
-// completion gate parks the task at awaiting_approval. Before this fix the
-// park was invisible to the Ralph loop: it re-read "evidence insufficient",
-// burned its 3-attempt budget and failed the task ("could not verify the
-// work after 3 attempts"), handing the operator a failed answer for work
-// whose real state is "approve or reject this".
+// Issue #293 e2e: HI-1 strict completion in a REVIEW-DISABLED deployment
+// must not strand the turn. With agent.review.enabled=false every step
+// terminalizes Unreviewed and carries no evidence rows — rows the review
+// pipeline could never have produced — so the strict completion gate used to
+// park the task at awaiting_approval forever (issue #293(b): the original
+// defect, a failed turn handing the operator "could not verify the work").
+// The #293 HI-1 fix stamps such steps review_waived at the review-disabled
+// terminalization, and both strict gates (agent D1, registry D3) exempt
+// Unreviewed+ReviewWaived steps, so the task now COMPLETES: strictness is
+// preserved where evidence could exist (review-enabled no-review paths stay
+// bare-Unreviewed and keep blocking — pinned at the unit seams in
+// internal/agent/tactical_reviewwaived_pin_test.go and
+// internal/task/registry_reviewwaived_pin_test.go), and review-disabled
+// deployments stop parking every turn by construction.
 //
 // The suite boots a real daemon through the shared hermetic harness with an
 // EXPLICIT agent.completion_strict=true overlay (the harness pins strict
-// false), runs one chat turn, and grades the four contracts of the owner's
-// option (b):
+// false), runs one chat turn, and grades the contracts of the fixed flow:
 //
-//	(i)   the task reaches awaiting_approval (not completed, not failed);
+//	(i)   the task reaches completed (not parked, not failed);
 //	(ii)  no failure reply is pushed — no "could not verify" turn.terminal
 //	      and no task.failed event for the task;
-//	(iii) the park surfaces in the EXISTING approval surface: the
-//	      task.pending_approval publication the plan/gate approval path
-//	      already uses, plus the attention.list task_approval item the same
-//	      park produces (the feed's only task_approval source is
-//	      state='awaiting_approval');
-//	(iv)  the turn does not retry: one stand-down, zero replans, and the
-//	      task keeps its single planned step (a replan mints more).
+//	(iii) no park surfaces: no task.pending_approval event and no
+//	      attention.list task_approval item for the task — the waiver means
+//	      no human approval is required;
+//	(iv)  the turn does not retry: zero replans, and the task keeps its
+//	      single planned step (a replan mints more).
 package harden_completion
 
 import (
@@ -204,10 +207,14 @@ func firstTaskNamed(t *testing.T, s *harness.Stack, marker string) string {
 	return ""
 }
 
-// TestStrictPark_ReviewDisabledTurnParksAtApproval is the load-bearing
-// #293(b) pin: one chat turn in a review-disabled, strict-completion
-// daemon must end as a VISIBLE APPROVAL, never as a failed answer.
-func TestStrictPark_ReviewDisabledTurnParksAtApproval(t *testing.T) {
+// TestStrictPark_ReviewDisabledTurnCompletes is the load-bearing #293 pin
+// (post-fix): one chat turn in a review-disabled, strict-completion daemon
+// must COMPLETE — the review_waived stamp exempts the step from strict D1 —
+// never park and never fail. The pre-fix premise (park at awaiting_approval)
+// changed with the waiver mechanism; the strictness-preserving twin lives at
+// the unit seams (internal/agent/tactical_reviewwaived_pin_test.go,
+// internal/task/registry_reviewwaived_pin_test.go).
+func TestStrictPark_ReviewDisabledTurnCompletes(t *testing.T) {
 	s := parkStack(t)
 	s.RegisterProject(t, "strict-park-project")
 	const marker = "STRICTPARK"
@@ -260,20 +267,20 @@ func TestStrictPark_ReviewDisabledTurnParksAtApproval(t *testing.T) {
 		t.Fatalf("no task carried the %q marker within 120s; tasks: %+v\ndaemon log tail:\n%s",
 			marker, harness.Tasks(t, s.TasksDBPath()), s.Daemon.LogTail())
 	}
-	waitTaskState(t, s, taskID, "awaiting_approval", 180*time.Second)
+	waitTaskState(t, s, taskID, "completed", 180*time.Second)
 
 	row := taskRowState(t, s, taskID)
 	if row == nil {
-		t.Fatalf("task %s vanished after parking", taskID)
+		t.Fatalf("task %s vanished before completion", taskID)
 	}
-	if row.State != "awaiting_approval" {
-		t.Fatalf("state = %q, want awaiting_approval — issue #293(b): a strict-blocked completion parks the task", row.State)
+	if row.State != "completed" {
+		t.Fatalf("state = %q, want completed — issue #293: a review-disabled deployment must satisfy strict completion via the review_waived stamp", row.State)
 	}
 
 	// (iv) No retries: a replan mints steps, so the planned single step
 	// surviving unchanged is the structural no-retry proof.
 	if steps := harness.Steps(t, s.TasksDBPath(), taskID); len(steps) != 1 {
-		t.Fatalf("task %s has %d steps, want 1 — a replan ran (issue #293(b) must stand the Ralph loop down)\n%s",
+		t.Fatalf("task %s has %d steps, want 1 — a replan ran (issue #293 must not churn the turn)\n%s",
 			taskID, len(steps), harness.FormatSteps(steps))
 	}
 
@@ -306,70 +313,61 @@ func TestStrictPark_ReviewDisabledTurnParksAtApproval(t *testing.T) {
 	// (ii) No failure reply, and specifically no "could not verify the work
 	// after N attempts" text.
 	if verifyFailure != 0 {
-		t.Fatalf("issue #293(b): the turn surfaced %d 'could not verify the work after N attempts' terminal(s) for a PARKED task\n%v",
+		t.Fatalf("issue #293: the turn surfaced %d 'could not verify the work after N attempts' terminal(s) for a review-disabled strict run\n%v",
 			verifyFailure, terminals)
 	}
 	if failed != 0 {
-		t.Fatalf("issue #293(b): a parked task must not publish task.failed (%d event(s))\n%v", failed, terminals)
+		t.Fatalf("issue #293: a waived strict completion must not publish task.failed (%d event(s))\n%v", failed, terminals)
 	}
 
-	// (iii) The park surfaces through the EXISTING approval publication —
-	// the task.pending_approval topic the plan/gate approval path
-	// (strategic.go) already emits and the TUI renders as an approval card.
-	if approval != 1 {
-		t.Fatalf("issue #293(b): %d task.pending_approval event(s) for task %s, want exactly 1 — the park must surface through the existing approval publication\n%v",
+	// (iii) No park may surface: the review_waived stamp exempts the step,
+	// so no task.pending_approval event is expected for this task.
+	if approval != 0 {
+		t.Fatalf("issue #293: %d task.pending_approval event(s) for task %s, want 0 — a review_waived step must complete, not park\n%v",
 			approval, taskID, terminals)
 	}
 
-	// (iii, second half) attention.list — the operator feed the allowances
-	// asks read — must show the task_approval item the park creates.
+	// (iii, second half) attention.list — the operator feed — must have NO
+	// task_approval item for this task: the waiver means no human approval
+	// is required.
 	attention := parkRPC(t, client, "attention.list", map[string]any{"project_id": ""})
 	items, _ := attention["items"].([]any)
 	wantID := "att:task_approval:" + taskID
-	found := false
 	for _, raw := range items {
 		item, ok := raw.(map[string]any)
 		if !ok {
 			continue
 		}
 		if id, _ := item["id"].(string); id == wantID {
-			found = true
-			if kind, _ := item["kind"].(string); kind != "task_approval" {
-				t.Fatalf("attention item %s kind = %q, want task_approval", wantID, kind)
-			}
-			break
+			t.Fatalf("issue #293: attention.list shows %s — a review_waived completion must not park the task in the approval feed; items: %v",
+				wantID, items)
 		}
 	}
-	if !found {
-		// Diagnostic: show what the feed DID return so a linkage change is
-		// readable, not a bare bool.
-		t.Fatalf("issue #293(b): attention.list has no %s item — the parked task must surface in the approval feed; items: %v",
-			wantID, items)
-	}
 
-	// (iv) The Ralph loop stood down exactly once: no replan was triggered
-	// and no cap failure was logged.
+	// (iv) No retry churn: no replan and no cap failure was logged. The
+	// pre-fix behavior stood the Ralph loop down at the park; post-fix the
+	// turn completes, so ZERO stand-downs is the honest expectation — a
+	// stand-down here means the strict gate blocked a waived step.
 	logBytes, err := os.ReadFile(s.Daemon.LogPath())
 	if err != nil {
 		t.Fatalf("read daemon log: %v", err)
 	}
 	logText := string(logBytes)
 	taskField := "task_id=" + taskID
-	standDown := countLines(logText, "Ralph loop standing down", taskID)
-	if standDown < 1 {
-		t.Fatalf("no \"RalphLoop standing down\" log line for task %s — the retry loop ran instead of parking\n%s",
-			taskID, tailLines(logText, 40))
+	if n := countLines(logText, "Ralph loop standing down", taskID); n != 0 {
+		t.Fatalf("%d \"RalphLoop standing down\" log line(s) for task %s — the strict gate blocked a review_waived step (issue #293)\n%s",
+			n, taskID, tailLines(logText, 40))
 	}
 	if n := countLines(logText, "Triggered replan", taskField); n != 0 {
-		t.Fatalf("%d replan(s) triggered for parked task %s, want 0 (issue #293(b))\n%s",
+		t.Fatalf("%d replan(s) triggered for task %s, want 0 (issue #293)\n%s",
 			n, taskID, tailLines(logText, 40))
 	}
 	if n := countLines(logText, "Max Ralph loop iterations reached", taskField); n != 0 {
-		t.Fatalf("%d Ralph cap failures for parked task %s, want 0 (issue #293(b))\n%s",
+		t.Fatalf("%d Ralph cap failures for task %s, want 0 (issue #293)\n%s",
 			n, taskID, tailLines(logText, 40))
 	}
 	if n := countLines(logText, "Replan cap reached", taskField); n != 0 {
-		t.Fatalf("%d replan-cap failures for parked task %s, want 0 (issue #293(b))\n%s",
+		t.Fatalf("%d replan-cap failures for task %s, want 0 (issue #293)\n%s",
 			n, taskID, tailLines(logText, 40))
 	}
 	if n := countLines(logText, "could not verify", ""); n != 0 {
