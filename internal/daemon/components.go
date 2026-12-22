@@ -926,7 +926,6 @@ func (h teardownStoreHook) dispatch(ctx context.Context, sessionID, alternateID 
 var _ session.SessionLifecycleHook = teardownStoreHook{}
 var _ session.SessionLifecycleHookWithAlternate = teardownStoreHook{}
 
-
 // NewComponents creates all daemon components from configuration: the empty
 // DataDir guard, the Components literal, then the ordered boot stages.
 // Each stage lives in a components_boot_*.go sibling file; the order here is
