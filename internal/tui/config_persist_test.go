@@ -211,3 +211,28 @@ func TestLoadClientConfig_TimeDisplay(t *testing.T) {
 		t.Errorf("after SetQuotaTimeDisplay(daemon): QuotaTimeDisplay = %q", QuotaTimeDisplay)
 	}
 }
+
+// TestPersistVerbosity_CreatesMissingParentDir pins the #275 fix: a
+// first-write-from-fresh-HOME targets ~/.meept/client.json5 where the
+// parent dir may not exist yet. persistVerbosity must create it (the
+// persistUITheme pattern) instead of failing the atomic write.
+func TestPersistVerbosity_CreatesMissingParentDir(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "does", "not", "exist", "client.json5")
+
+	if err := persistVerbosity(path, "verbose"); err != nil {
+		t.Fatalf("persistVerbosity into missing dir: %v", err)
+	}
+
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("reread: %v", err)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatalf("on-disk file not valid JSON: %v\n%s", err, raw)
+	}
+	chat, _ := got["chat"].(map[string]any)
+	if chat["verbosity"] != "verbose" {
+		t.Errorf("verbosity = %v, want verbose", chat["verbosity"])
+	}
+}

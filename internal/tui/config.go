@@ -458,6 +458,13 @@ func persistVerbosity(path, level string) error {
 	}
 	out = append(out, '\n')
 
+	// A fresh HOME may have no ~/.meept yet — create the parent dir so a
+	// first Ctrl+V verbosity persist succeeds (mirrors persistUITheme's
+	// guard; without it the atomic write fails on a nonexistent dir).
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return fmt.Errorf("mkdir config dir: %w", err)
+	}
+
 	tmpPath := path + ".tmp"
 	//nolint:gosec // user config file; restrictive perms intended
 	if err := os.WriteFile(tmpPath, out, 0o600); err != nil {
