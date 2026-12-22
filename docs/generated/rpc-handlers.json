@@ -81,7 +81,7 @@
     "topic": "attention.list",
     "handler": "h.handleAttentionList",
     "file": "internal/rpc/attention.go",
-    "line": 184
+    "line": 252
   },
   {
     "topic": "backup.list",
@@ -105,13 +105,13 @@
     "topic": "bus.publish",
     "handler": "func(ctx context.Context, params json.RawMessage",
     "file": "internal/rpc/server.go",
-    "line": 722
+    "line": 834
   },
   {
     "topic": "bus.stats",
     "handler": "func(ctx context.Context, params json.RawMessage",
     "file": "internal/rpc/server.go",
-    "line": 743
+    "line": 855
   },
   {
     "topic": "bus.subscribe",
@@ -213,7 +213,7 @@
     "topic": "chat.submit",
     "handler": "chatSubmitHandler.Submit",
     "file": "internal/daemon/daemon.go",
-    "line": 396
+    "line": 403
   },
   {
     "topic": "chat.submit",
@@ -327,7 +327,7 @@
     "topic": "daemon.status",
     "handler": "statusHandler",
     "file": "internal/rpc/server.go",
-    "line": 711
+    "line": 823
   },
   {
     "topic": "daemon.stop",
@@ -411,7 +411,7 @@
     "topic": "firewall.stats",
     "handler": "func(ctx context.Context, params json.RawMessage",
     "file": "internal/rpc/server.go",
-    "line": 714
+    "line": 826
   },
   {
     "topic": "goal.cancel",
@@ -501,7 +501,7 @@
     "topic": "intake.status",
     "handler": "h.handleIntakeStatus",
     "file": "internal/rpc/intake_status.go",
-    "line": 67
+    "line": 75
   },
   {
     "topic": "kanban.board.create",
@@ -819,7 +819,7 @@
     "topic": "ping",
     "handler": "func(ctx context.Context, params json.RawMessage",
     "file": "internal/rpc/server.go",
-    "line": 591
+    "line": 693
   },
   {
     "topic": "plan.approve",
@@ -1551,7 +1551,7 @@
     "topic": "status",
     "handler": "statusHandler",
     "file": "internal/rpc/server.go",
-    "line": 710
+    "line": 822
   },
   {
     "topic": "sync.pull",
@@ -1569,7 +1569,7 @@
     "topic": "task.amend.submit",
     "handler": "func(ctx context.Context, params json.RawMessage",
     "file": "internal/rpc/server.go",
-    "line": 748
+    "line": 860
   },
   {
     "topic": "task.approve",
