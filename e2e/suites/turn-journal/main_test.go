@@ -525,14 +525,21 @@ func TestKill9ResumeMidTurn(t *testing.T) {
 	t.Logf("executor requests before=%d after=%d (delta=%d)", before, after, after-before)
 
 	final := waitTurnTerminalSettle(t, s.TasksDBPath(), taskID, 120*time.Second, 8*time.Second)
-	// KNOWN CONTRACT GAP (observed, not owned by this tree - reported to
-	// the orchestrator): boot-time RecoverStaleTasks force-fails the
-	// in-flight step BEFORE the queue reclaim re-runs it, and tactical
-	// refuses to terminalize an already-failed step, so the resumed turn's
-	// WORK completes (journal run_closed + live executor execution) while
-	// the task row reads failed. The tree-owned resume contracts are
-	// asserted below; the task-row state is logged, not fatal.
-	t.Logf("resumed turn task row state = %q (see RecoverStaleTasks gap note)", final.State)
+	// Issue #258 (FATAL, the former log-only KNOWN CONTRACT GAP): boot-time
+	// RecoverStaleTasks used to force-fail the in-flight step BEFORE the
+	// queue reclaim re-ran it, and tactical's any-failed-step predicates
+	// then finalized the resumed turn's task row as failed while its WORK
+	// completed (the journal assertions above prove run_closed + new
+	// step_completed + executor progress). The fix: the sweep's
+	// daemon_shutdown-stamped step is excluded from the failure predicates
+	// (internal/agent/tactical.go isBootAbandonedShutdownRow), so the
+	// resumed execution's outcome owns the row. A resumed turn whose steps
+	// all completed MUST read completed — failed here means the stale
+	// sweep artifact leaked back into finalization.
+	if final.State != "completed" {
+		t.Fatalf("resumed turn task row state = %q, want completed (issue #258: a resumed turn with a closed journal run must not land under failed; the daemon_shutdown boot artifact must not own the outcome)",
+			final.State)
+	}
 
 	// Journal end state: every pre-kill journaled step keeps its ORIGINAL
 	// payload (skip-seam restored; never re-executed), the resumed round
