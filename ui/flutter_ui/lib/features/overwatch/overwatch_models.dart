@@ -23,12 +23,22 @@ const String attentionKindChanges = 'changes';
 /// pane dispatches it; null means the option has no server action (stays
 /// disabled with the documented tooltip). Older payloads without the key
 /// parse as null (backward shape tolerance — the item-level resolve stays).
+/// `rationale` is the #288 pro/con fold-in (additive key, optional): the
+/// server's one-line why for this option; '' on older payloads (backward
+/// shape tolerance — the row then renders label-only, never an invented
+/// line).
 class AttentionOption {
   final String key;
   final String label;
   final AttentionResolve? resolve;
+  final String rationale;
 
-  const AttentionOption({required this.key, required this.label, this.resolve});
+  const AttentionOption({
+    required this.key,
+    required this.label,
+    this.resolve,
+    this.rationale = '',
+  });
 
   factory AttentionOption.fromJson(Map<String, dynamic> json) {
     final resolveRaw = json['resolve'];
@@ -38,12 +48,14 @@ class AttentionOption {
       resolve: resolveRaw is Map<String, dynamic>
           ? AttentionResolve.fromJson(resolveRaw)
           : null,
+      rationale: json['rationale'] as String? ?? '',
     );
   }
 
   Map<String, dynamic> toJson() => {
     'key': key,
     'label': label,
+    if (rationale.isNotEmpty) 'rationale': rationale,
     if (resolve != null) 'resolve': resolve!.toJson(),
   };
 }
