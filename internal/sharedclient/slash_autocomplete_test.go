@@ -252,3 +252,45 @@ func TestSlashAutocompleteCommands(t *testing.T) {
 		t.Errorf("SlashAutocomplete.Commands() count changed: %d -> %d", originalCount, len(newCmds))
 	}
 }
+
+// TestSlashAutocompleteIsCompleteCommand pins the #296 discriminator:
+// a filter that already names a full command is "complete" (Enter must
+// execute, not accept); a strict prefix or empty filter is not.
+func TestSlashAutocompleteIsCompleteCommand(t *testing.T) {
+	ac := NewSlashAutocomplete()
+
+	// Empty filter (just "/" typed): not complete.
+	ac.Show("")
+	if ac.IsCompleteCommand() {
+		t.Error("empty filter reported complete; want false")
+	}
+
+	// Strict prefix of a known command: not complete — Enter must still
+	// accept the highlighted completion.
+	ac.Show("hel")
+	if ac.IsCompleteCommand() {
+		t.Errorf("prefix %q reported complete; want false", ac.filter)
+	}
+	filtered := ac.GetFilteredCommands()
+	found := false
+	for _, c := range filtered {
+		if c == "help" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("prefix filter lost the target command; filtered=%v", filtered)
+	}
+
+	// Full command name typed: complete — Enter must execute immediately.
+	ac.Show("help")
+	if !ac.IsCompleteCommand() {
+		t.Error("full command 'help' reported incomplete; want true")
+	}
+
+	// A command that does not exist: not complete.
+	ac.Show("nosuchcmd")
+	if ac.IsCompleteCommand() {
+		t.Error("nonexistent command reported complete; want false")
+	}
+}

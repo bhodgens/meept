@@ -158,6 +158,22 @@ func (s *SlashAutocomplete) GetFilteredCommands() []string {
 	return s.filtered
 }
 
+// IsCompleteCommand reports whether the current filter is already a full
+// command name present in the command list — i.e. the typed input needs
+// no completion. The TUI's Enter handler uses this to execute the
+// command directly instead of consuming the key for acceptance (#296).
+func (s *SlashAutocomplete) IsCompleteCommand() bool {
+	if s.filter == "" {
+		return false
+	}
+	for _, cmd := range s.filtered {
+		if cmd == s.filter {
+			return true
+		}
+	}
+	return false
+}
+
 // GetSelectedIndex returns the currently selected index.
 func (s *SlashAutocomplete) GetSelectedIndex() int {
 	return s.selected

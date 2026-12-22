@@ -640,6 +640,15 @@ func (a *App) ChatTranscriptExcerpt() []string {
 	return out
 }
 
+// ChatInputValue reports the current chat input buffer (read accessor
+// for behavioral tests and headless e2e assertions).
+func (a *App) ChatInputValue() string {
+	if a.chat == nil {
+		return ""
+	}
+	return a.chat.GetInputValue()
+}
+
 // loadMainConfigForTTS loads the main meept.json5 config and returns TTS settings.
 // Used for config merging: meept.json5 provides Playback and Behavior defaults,
 // while client.json5 can override Enabled, Engine, and Voice.
