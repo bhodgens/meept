@@ -398,6 +398,26 @@ cache_purge() {
 # committed-baseline growth check (relative path for the same
 # snapshot-gating reason as the call at the top of this hook).
 gate_unmatched() {
+    # Issue #303: under the [SNAPSHOT] dispatcher this hook runs from the
+    # prepared-commit tree, but it calls the helper by RELATIVE path
+    # (scripts/...), which resolves through the SAME snapshot tree — the
+    # hook/helper pair is atomic in the index. A skew is still possible
+    # (helper staged stale from an interrupted sequence, worktree-side
+    # invocation where the helper is only modified, not staged): the OLD
+    # helper answers the --unmatched arity with a bare usage line and the
+    # gate used to die as an opaque "baseline comparison failed". Probe
+    # the helper's interface FIRST and name the skew when the probe
+    # fails to name --unmatched.
+    local _probe
+    _probe=$(bash scripts/deadcode-baseline-growth-check.sh --unmatched 2>&1 || true)
+    case "$_probe" in
+        *--unmatched*)
+            ;;
+        *)
+            echo -e "${RED}✗ helper interface mismatch: scripts/deadcode-baseline-growth-check.sh does not answer the --unmatched interface this hook calls. Restage both .githooks/pre-commit-deadcode and scripts/deadcode-baseline-growth-check.sh together (hook/helper version skew, issue #303). Helper said: ${_probe:-<no output>}${NC}" >&2
+            exit 1
+            ;;
+    esac
     bash scripts/deadcode-baseline-growth-check.sh --unmatched "$1" "$2"
 }
 
