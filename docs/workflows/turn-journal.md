@@ -32,13 +32,17 @@ Table `turn_journal` rows are one of four kinds per turn+step:
 | `run_started` | the turn's first step starts (carries the class payload) |
 | `step_started` | each step boundary begins |
 | `step_completed` | each step finishes (with the opaque JSON result blob) |
-| `run_closed` | the job completes (terminal write) |
+| `run_closed` | the TASK terminalizes — completed or failed-terminal (terminal write) |
 
 The writer (`writer.go`) is wired at agent-loop step boundaries through the
 `agent.NewTurnJournalHooks` seam (`internal/agent/turn_journal_hooks.go`);
 every method is best-effort — logged at Warn, op-timeout bounded, it never
-blocks or fails a turn. A completed job closes its rows; an interrupted job
-leaves a dangling open run.
+blocks or fails a turn. The RUN maps 1:1 to a TURN (task), never to a
+step-job round: `run_started` is once-per-writer-instance, and the single
+`run_closed` lands at task terminalization via `TacticalScheduler`
+`closeTurnRun` (issue #257). A parked turn (awaiting_approval /
+needs_info / quota) never closes — an interrupted task leaves a dangling
+open run, which is exactly what rehydrate resumes.
 
 **Quarantine of side effects (finding F4):** the journal records step
 boundaries; it does not replay LLM outputs into new executions. A step whose
@@ -110,17 +114,24 @@ Package unit tests live in `internal/agent/turnjournal/`.
 
 Recorded in the e2e manifest suite note. `RecoverStaleTasks` no longer
 force-fails a turn the journal will resume: an open run (`OpenRuns`) whose
-first `project_task` job is still pending, claimed, processing, or failed
-is left non-terminal so boot reclaim can finish it. A nil journal (flag
-off, or the store failed to open) and a nil queue still sweep every
-non-terminal row. A closed run, a missing job, or a job already
-completed/dead stays in the sweep (`daemon_shutdown`).
+first non-terminal `project_task` job is still pending, claimed,
+processing, or failed is left non-terminal so boot reclaim can finish it.
+A nil journal (flag off, or the store failed to open) and a nil queue still
+sweep every non-terminal row. A task with every job terminal, a missing
+job, or a job already completed/dead stays in the sweep (`daemon_shutdown`).
 
-Related shape still open: the writer keys `run_started`/`run_closed` per
-step-job round, so a multi-round turn carries multiple close rows and
-`OpenRuns()` can miss the parked round. That turn is not journal-reclaimable;
-the queue reclaim re-runs the job, and the sweep may still mark the task
-failed.
+Issue #257 closed the last shape still open here: the run close used to be
+per STEP-JOB round, so a multi-round turn carried a `run_closed` after its
+first completed job and `OpenRuns()` went blind for the rest of the turn —
+a crash between rounds was invisible to rehydrate, the queue reclaim
+re-ran the whole job, and the boot sweep could force-fail the task (the
+checkpoint-spike K2 kill point, seed 1). The close now lands once, at task
+terminalization (`TacticalScheduler.closeTurnRun`, wired from
+`Components.TurnJournal`), and both the boot requeue and the sweep select
+the first NON-TERMINAL `project_task` job of the turn. A pre-#257 journal
+(that carries extra close rows) stays readable: `OpenRuns` keeps excluding
+any turn with a close row, and duplicate `run_started` rows still group by
+newest payload.
 
 ## See also
 

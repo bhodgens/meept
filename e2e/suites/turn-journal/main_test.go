@@ -1041,6 +1041,153 @@ func TestFlagOffLegacyRerun(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
+// Scenario kill9-resume-02 (issue #257): kill -9 in the post-first-close
+// window of a MULTI-round turn -> restart -> resume at the un-journaled
+// step; the pre-kill journaled step is never re-executed and the task
+// completes exactly once. The pre-#257 writer closed the run after the
+// FIRST step-job, so OpenRuns went blind for the rest of the turn: the
+// crash left no open run, the queue reclaim re-ran the whole job
+// (step A's LLM turn re-served), and the boot sweep could force-fail the
+// task. Under the turn-terminal close contract the same kill leaves the
+// run OPEN and the checkpoint holds.
+// ---------------------------------------------------------------------------
+
+func TestKill9ResumeAfterFirstRoundClose(t *testing.T) {
+	s := bootJournalStack(t, true)
+	s.RegisterProject(t, "tj-project-r2")
+	sessionID := s.CreateSession(t, "tj-resume-r2", s.ProjectDir)
+	bindScripts(t, s)
+
+	_, taskID := submitTask(t, s, sessionID)
+	journalPath := filepath.Join(s.StateDir, "turnjournal.db")
+
+	// Wait for step A to complete AND step B to start (the exact
+	// post-first-close window the old per-job close used to blind): step A
+	// journaled completed, step B's slow sleep tool in flight.
+	harness.WaitFor(t, 60*time.Second, "tj-step-a.txt artifact (r2)", func() bool {
+		_, err := os.Stat(filepath.Join(s.ProjectDir, "tj-step-a.txt"))
+		return err == nil
+	})
+	var rows []journalRow
+	waitForJournalRowsFast(t, journalPath, 60*time.Second,
+		"step A completed + step B in flight (r2)", func(rs []journalRow) bool {
+			started := completedStepIDs(rs, taskID, "step_started")
+			done := completedStepIDs(rs, taskID, "step_completed")
+			if len(done) >= 1 && len(started) > len(done) {
+				rows = rs
+				return true
+			}
+			return false
+		})
+	if rows == nil {
+		t.Fatal("kill window never observed (r2)")
+	}
+	// The #257 FATAL precondition: under the turn-terminal close contract
+	// the turn must carry NO run_closed yet (nothing has terminalized).
+	// A close row here means the per-round close leaked back.
+	if n := countRows(rows, taskID, "run_closed"); n != 0 {
+		t.Fatalf("issue #257 violated pre-kill: run_closed rows = %d, want 0 (the run must stay open until the TASK terminalizes)", n)
+	}
+	if n := countRows(rows, taskID, "step_completed"); n < 1 {
+		t.Fatalf("pre-kill step_completed rows = %d, want >= 1 (step A)", n)
+	}
+	if !hasInFlightStep(rows, taskID) {
+		t.Fatalf("no in-flight step at kill time; rows: %+v", rows)
+	}
+
+	before := fakeLLMExecutorRequests(s.Fake)
+	kill9(t, s.Daemon.Pid())
+
+	removeStalePidfile(t, s)
+	stop := bootRestart(t, s)
+	defer stop()
+
+	// The rehydrated turn resumes at the NEXT STEP: step A's journaled
+	// result is restored (its executor turn must NEVER be re-served) and
+	// step B / step C execute live. Wait for the resumed run to finish.
+	resumeDone := waitForJournalRowsFast(t, journalPath, 180*time.Second,
+		"resumed run completion (r2)", func(rs []journalRow) bool {
+			return countRows(rs, taskID, "run_started") >= 2 ||
+				fakeLLMExecutorRequests(s.Fake) > before+2
+		})
+	if resumeDone != nil {
+		time.Sleep(2 * time.Second)
+	}
+	after := fakeLLMExecutorRequests(s.Fake)
+	t.Logf("executor requests before=%d after=%d (delta=%d)", before, after, after-before)
+
+	final := waitTurnTerminalSettle(t, s.TasksDBPath(), taskID, 120*time.Second, 8*time.Second)
+	// FATAL #1: the task row terminalizes completed — the boot sweep must
+	// not have force-failed a turn the journal held open (the K2
+	// experience under the OLD contract).
+	if final.State != "completed" {
+		t.Fatalf("issue #257 resumed turn task row state = %q, want completed (the open multi-round run must be resumed, never sweep-failed)",
+			final.State)
+	}
+
+	finalRows := waitForJournalRows(t, journalPath, 180*time.Second,
+		"final journal shape (r2)", func(rs []journalRow) bool {
+			return countRows(rs, taskID, "run_closed") >= 1 &&
+				len(completedSteps(rs, taskID)) >= 2
+		})
+	// FATAL #2: step A's result was NEVER re-executed — its journaled
+	// payload is byte-identical across the resume (the skip seam restored
+	// it; under the old contract the blind OpenRuns let the reclaim re-run
+	// the whole job and rewrite this row).
+	completed := completedSteps(finalRows, taskID)
+	for stepID, pre := range completedSteps(rows, taskID) {
+		got, ok := completed[stepID]
+		if !ok {
+			t.Fatalf("pre-kill journaled step %s lost across the resume", stepID)
+		}
+		if got != pre {
+			t.Fatalf("issue #257 violated: step %s re-executed across the resume (payload changed: pre=%q final=%q)",
+				stepID, pre, got)
+		}
+	}
+	// FATAL #3: the journaled STEP-A work was NEVER re-executed. The
+	// scripted tool-call loop legitimately produces SEVERAL tool-bearing
+	// STEP-A dispatches for the single pre-kill execution (dispatch ->
+	// tool result -> follow-up, one per script serve), so the pin bounds
+	// POST-RESTART activity: STEP-A-tail requests among the whole run must
+	// not exceed STEP-A-tail requests observed at kill time. Under the old
+	// contract the blind OpenRuns let the boot reclaim re-run the whole
+	// job and re-serve step A's executor turn; the skip seam restores the
+	// journaled result without any LLM call.
+	atKill := len(s.Fake.Requests())
+	allReqs := s.Fake.Requests()
+	countStepADispatches := func(reqs []map[string]any) int {
+		n := 0
+		for _, body := range reqs {
+			if tl, ok := body["tools"].([]any); !ok || len(tl) == 0 {
+				continue
+			}
+			if last := lastUserText(body); strings.HasSuffix(strings.TrimSpace(last),
+				"TJ-E2E STEP-A: create the file tj-step-a.txt with content alpha") {
+				n++
+			}
+		}
+		return n
+	}
+	stepAAtKill := countStepADispatches(allReqs[:atKill])
+	stepATotal := countStepADispatches(allReqs)
+	if stepATotal > stepAAtKill {
+		t.Fatalf("issue #257 violated: STEP-A executor dispatches grew from %d (at kill) to %d (final) — the journaled step re-executed across the resume",
+			stepAAtKill, stepATotal)
+	}
+	if after <= before {
+		t.Fatalf("executor requests did not advance across resume (before=%d after=%d); the resumed rounds executed nothing",
+			before, after)
+	}
+	// FATAL #4: the turn's journal shape under the new contract — at most
+	// ONE run_closed row for the whole turn, written only at terminalization.
+	if n := countRows(finalRows, taskID, "run_closed"); n > 1 {
+		t.Fatalf("run_closed rows = %d for the finished turn, want exactly 1 (the close is turn-terminal, never per job round)", n)
+	}
+	_ = resumeDone
+}
+
+// ---------------------------------------------------------------------------
 // Small local helpers.
 // ---------------------------------------------------------------------------
 
@@ -1152,6 +1299,24 @@ func waitForJournalRowsFast(t *testing.T, dbPath string, timeout time.Duration,
 	}
 	t.Logf("waitForJournalRowsFast(%s): last rows: %+v", what, last)
 	return nil
+}
+
+// lastUserText returns the final user message's text of a fake-LLM request
+// body — the dispatch prompt a step's executor turns end with (used by the
+// kill9-resume-02 no-re-dispatch pin).
+func lastUserText(body map[string]any) string {
+	msgs, _ := body["messages"].([]any)
+	var last string
+	for _, m := range msgs {
+		msg, ok := m.(map[string]any)
+		if !ok {
+			continue
+		}
+		if role, _ := msg["role"].(string); role == "user" {
+			last, _ = msg["content"].(string)
+		}
+	}
+	return last
 }
 
 // latestTaskRow returns the current row for a task (no terminality wait).

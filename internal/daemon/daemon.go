@@ -3006,12 +3006,30 @@ func (d *Daemon) rehydrateTurnJournal(ctx context.Context) (resumed int) {
 		if err != nil {
 			return fmt.Errorf("lookup original job: %w", err)
 		}
+		// Issue #257: a turn's journal run now stays open across ALL of its
+		// step-job rounds (the close moved to task terminalization), so an
+		// open run at boot can coexist with an already-completed FIRST job
+		// while a LATER round is the crashed one. Consulting only the first
+		// project_task job (the pre-#257 shape) took the terminal branch
+		// below for exactly that shape, wrongly CLOSED the run and skipped
+		// the resume — the same checkpoint gap this issue fixes. Pick the
+		// first NON-terminal project_task job; a fully-settled task keeps
+		// the first job for the retention close below.
 		var job *queue.Job
 		for _, j := range jobs {
-			if j != nil && j.Type == queue.JobTypeProjectTask {
-				job = j
-				break
+			if j == nil || j.Type != queue.JobTypeProjectTask {
+				continue
 			}
+			if job == nil {
+				job = j
+			}
+			switch j.State {
+			case queue.StatePending, queue.StateClaimed, queue.StateProcessing, queue.StateFailed:
+				job = j
+			default:
+				continue
+			}
+			break
 		}
 		if job == nil {
 			d.logger.Warn("turn journal: no queue job for open run (skipping; not fabricating a new ID)",

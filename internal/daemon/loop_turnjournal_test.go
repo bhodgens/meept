@@ -153,8 +153,14 @@ func stepJob(t *testing.T, id, taskID string) *queue.Job {
 	}
 }
 
-// T2: a successful step-job turn journals the exact row sequence:
-// run_started, step_started, step_completed, run_closed.
+// T2: a successful step-job turn journals the per-step rows:
+// run_started, step_started, step_completed. NO run_closed here anymore:
+// issue #257 moved the close from the per-job success path to the
+// turn-terminal finalization (TacticalScheduler.closeTurnRun) -- the
+// journal's run maps 1:1 to a TURN, so a per-job close row after the
+// first job of a multi-round turn made the turn invisible to OpenRuns
+// and killed the mid-turn checkpoint. The old shape this test previously
+// pinned (run_closed appended per job) was the defect.
 func TestLoopJournalSeamHappyPath(t *testing.T) {
 	loop := newTurnJournalTestLoop(t, &okChatter{content: "did the work"})
 	p, store := newJournalingProcessor(t, loop)
@@ -168,7 +174,6 @@ func TestLoopJournalSeamHappyPath(t *testing.T) {
 		turnjournal.KindRunStarted,
 		turnjournal.KindStepStarted,
 		turnjournal.KindStepCompleted,
-		turnjournal.KindRunClosed,
 	}
 	if len(got) != len(want) {
 		t.Fatalf("rows = %v, want %v", got, want)
