@@ -1614,6 +1614,82 @@ func (ts *TacticalScheduler) OnJobCompleted(ctx context.Context, jobID string, r
 		return nil // Not a step-backed job, ignore
 	}
 
+	// Issue #258: the boot-time RecoverStaleTasks sweep force-failed this
+	// step (result daemon_shutdown) before the queue reclaim re-ran it. The
+	// completion now arriving IS the resumed execution — the step's honest
+	// state is whatever THIS execution produced, so clear the stale boot
+	// artifact and let the normal completion flow (filters → validation →
+	// review → terminalization → task finalization) decide the outcome.
+	// Without this, "Step already terminal; skipping review
+	// terminalization" kept the stale failed state and the task row read
+	// failed while the work completed (the kill9-resume-01 e2e shape).
+	// A stale-completion guard rejection below leaves the row untouched.
+	if step.State == task.StepFailed && isBootAbandonedShutdownRow(step) {
+		ts.logger.Info("clearing boot-sweep artifact on resumed step completion",
+			"step_id", step.ID,
+			"task_id", step.TaskID,
+			"job_id", jobID,
+		)
+		step.State = task.StepRunning
+		if err := ts.stepStore.SetState(step.ID, task.StepRunning); err != nil {
+			ts.logger.Warn("failed to clear boot-sweep step state", "step_id", step.ID, "error", err)
+		}
+		if t, terr := ts.taskStore.GetByID(step.TaskID); terr == nil && t != nil && t.State == task.StateFailed {
+			// The task row carries the same boot-sweep verdict (the sweep
+			// force-fails the row too). The FROZEN transition table gives
+			// failed NO out-edges (G-RTS F10), so this uses the M-3
+			// registry precedent: a boot artifact, by definition written
+			// while no execution owned the task, must not own the outcome
+			// of the resumed run — set the state directly (SetState,
+			// unchecked) and record why. A task failed by any OTHER path
+			// keeps its state because only the sweep's daemon_shutdown
+			// stamp (checked above) evidences the boot artifact; the
+			// resumed completion that follows re-finalizes the row through
+			// the ordinary finalization block (allDone -> completed/failed,
+			// honest). Resurrecting a failed task whose reclaim resumed it
+			// is exactly the resumed-mission shape issue #258 names.
+			ts.logger.Info("resurrecting boot-sweep-failed task for resumed completion",
+				"task_id", step.TaskID)
+			t.SetState(task.StateExecuting)
+			if uerr := ts.taskStore.Update(t); uerr != nil {
+				ts.logger.Warn("boot-sweep task resurrect persist failed", "task_id", step.TaskID, "error", uerr)
+			}
+		}
+		// The boot sweep also force-failed every OTHER non-terminal step of
+		// this task (including steps that never started — the sweep's SQL is
+		// per-task, not per-step-job). The reclaim re-runs only the resumed
+		// turn's own job, so those sibling rows would stay StepFailed with
+		// the sentinel forever and block AreAllCompleted's success-only
+		// rule (the task would hang executing). A FAILED step whose result
+		// is still the sentinel AND that never ran in this resumed turn is
+		// the sweep's own blanket: reset it to pending so the scheduler's
+		// ordinary promote path owns it. A step the resumed turn already
+		// completed, or a real failure (any other result), is untouched.
+		if steps, serr := ts.stepStore.ListByTaskID(step.TaskID); serr == nil {
+			for _, sib := range steps {
+				if sib == nil || sib.ID == step.ID {
+					continue
+				}
+				if sib.State == task.StepFailed && isBootAbandonedShutdownRow(sib) {
+					if rerr := ts.stepStore.SetState(sib.ID, task.StepPending); rerr != nil {
+						ts.logger.Warn("boot-sweep sibling reset failed", "step_id", sib.ID, "error", rerr)
+					} else {
+						// The sweep's recount wrote the sibling into
+						// failed_jobs; restore the total to include the
+						// resurrected step so the completion gate's count
+						// parity (CompletedJobs == TotalJobs) is honest.
+						if ierr := ts.taskStore.IncrementTotalJobs(step.TaskID); ierr != nil {
+							ts.logger.Warn("boot-sweep sibling total_jobs increment failed",
+								"task_id", step.TaskID, "error", ierr)
+						}
+						ts.logger.Info("reset boot-sweep-failed sibling step to pending",
+							"step_id", sib.ID, "task_id", step.TaskID)
+					}
+				}
+			}
+		}
+	}
+
 	// B2 stale-completion guard: jobs keep the same ID across Retry/Requeue,
 	// so a completion event for a job that is no longer claimed/processing
 	// (it was requeued for attempt 2, or already completed) is stale. The
@@ -3599,7 +3675,7 @@ func (ts *TacticalScheduler) allStepsTerminalWithFailures(taskID string) (bool, 
 		if !s.State.IsTerminal() {
 			return false, nil
 		}
-		if s.State == task.StepFailed {
+		if s.State == task.StepFailed && !isBootAbandonedShutdownRow(s) {
 			hasFailed = true
 		}
 		// A successful revision resolves the rejected step it depends on.
@@ -3692,11 +3768,38 @@ func (ts *TacticalScheduler) failedStepsForTask(taskID string) ([]*task.TaskStep
 	}
 	var failed []*task.TaskStep
 	for _, s := range steps {
-		if s.State == task.StepFailed {
+		if s.State == task.StepFailed && !isBootAbandonedShutdownRow(s) {
 			failed = append(failed, s)
 		}
 	}
 	return failed, nil
+}
+
+// isBootAbandonedShutdownRow reports whether a FAILED step row is the
+// artifact of the boot-time RecoverStaleTasks sweep (result =
+// "daemon_shutdown", issue #258) rather than a real execution failure.
+//
+// The sweep force-fails the in-flight step at boot, then the queue reclaim
+// re-runs that same step. When the resumed execution completes,
+// OnJobCompleted flows through review and task finalization, whose
+// any-failed-step predicates read this row and fail the task — so the
+// resumed turn's WORK lands (journal run_closed, live executor output)
+// while the task ROW reads failed. A daemon_shutdown stamp is, by
+// construction, a row written while nobody was executing it: the reclaim
+// resumed exactly this step, so the honest state is "the execution that
+// just completed decides the outcome". Excluded from every failure
+// predicate this package owns; the row still reads failed if the resumed
+// execution itself fails (OnJobFailed / review rejection overwrite the
+// result).
+//
+// Scope note: this predicate is deliberately NARROW — it matches only the
+// daemon_shutdown sentinel the boot sweep writes (internal/task/store.go),
+// never ordinary failure results. The sweep's own SQL continues to
+// force-fail rows it cannot classify (nil journal/queue, closed run,
+// terminal job); those rows never receive a resumed completion, so
+// excluding the sentinel cannot mask a real failure.
+func isBootAbandonedShutdownRow(s *task.TaskStep) bool {
+	return s != nil && s.Result == "daemon_shutdown"
 }
 
 // buildStepSummaries creates an array of step summaries for task completion events.
