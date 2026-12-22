@@ -104,11 +104,15 @@ const (
 // option has no backend rpc): where an option names an action a registered
 // RPC serves — today only task_approval's reject -> task.reject — the pane
 // can dispatch THAT option instead of leaving it disabled. The item-level
-// resolve stays verbatim for backward shape tolerance.
+// resolve stays verbatim for backward shape tolerance. Rationale is the
+// issue-#288 pro/con fold-in (additive, omitempty): a one-line why for the
+// option; '' on options with nothing to weigh (older clients that pin the
+// option key set ignore it; the frozen OW-C2 gate files pin key/label only).
 type AttentionOption struct {
-	Key     string            `json:"key"`
-	Label   string            `json:"label"`
-	Resolve *AttentionResolve `json:"resolve,omitempty"`
+	Key       string            `json:"key"`
+	Label     string            `json:"label"`
+	Rationale string            `json:"rationale,omitempty"`
+	Resolve   *AttentionResolve `json:"resolve,omitempty"`
 }
 
 // AttentionRecommendation is the derived best option (nullable).
@@ -331,12 +335,23 @@ func (h *AttentionHandler) handleAttentionList(ctx context.Context, raw json.Raw
 				Question:  fmt.Sprintf("Approve the parked approval gate for goal %s?", g.GateID),
 				Why:       "The goal loop parked its turn on a human-approval gate (internal/gate approval type: the gate never shells out; only an operator releases it).",
 				Options: []AttentionOption{
-					{Key: "A", Label: "approve the gate"},
+					// #288 pro/con fold-in (additive omitempty): approve
+					// releases the parked goal; decline is the documented
+					// no-op-with-reason posture (unchanged label).
+					{
+						Key:       "A",
+						Label:     "approve the gate",
+						Rationale: "releases the parked goal now; the gate never shells out, so the decision is purely yours",
+					},
 					// No paired reject RPC exists for parked gates
 					// (agents.goals.approve_gate is the only drain
 					// route), so B is a documented no-op-with-
 					// reason: the goal stays parked.
-					{Key: "B", Label: "decline (no server-side gate reject; the goal stays parked)"},
+					{
+						Key:       "B",
+						Label:     "decline (no server-side gate reject; the goal stays parked)",
+						Rationale: "leaves the gate parked; the goal makes no progress until it is approved",
+					},
 				},
 				Evidence:  []AttentionEvidence{{Kind: "gate", Ref: g.GateID}},
 				CreatedAt: formatAttentionTime(g.RequestedAt),
@@ -373,8 +388,21 @@ func (h *AttentionHandler) handleAttentionList(ctx context.Context, raw json.Raw
 						Question:  fmt.Sprintf("Task %s is over its cost cap — keep it running?", taskID),
 						Why:       fmt.Sprintf("Live in-memory budget snapshot: $%.4f spent vs the $%.4f per-task cap. The snapshot is advisory — it resets on daemon restart and evicts idle tasks — so treat it as pressure, not a ledger. Continuing only clears the ask by raising the cap (out of scope here).", cost, perTaskCap),
 						Options: []AttentionOption{
-							{Key: "A", Label: "continue"},
-							{Key: "B", Label: "stop task"},
+							// #288 pro/con fold-in: one-line rationale per
+							// option, derived from the live snapshot the why
+							// text already names (continue keeps spending up
+							// to the cap; stop freezes it). Additive omitempty
+							// keys — older clients never see them change.
+							{
+								Key:       "A",
+								Label:     "continue",
+								Rationale: "keeps the task running; future calls stay allowed until the (unchanged) cap stops it again",
+							},
+							{
+								Key:       "B",
+								Label:     "stop task",
+								Rationale: "cancels the task now; spend freezes at the amount already recorded",
+							},
 						},
 						Recommendation: &AttentionRecommendation{Key: "B", Rationale: "the task already crossed its configured cost cap"},
 						// Evidence: the ask has no persisted record id
