@@ -61,6 +61,10 @@ class _AttentionPaneState extends ConsumerState<AttentionPane> {
   /// itemId -> inline resolve failure message (T3: card stays, error shows).
   final Map<String, String> _resolveErrors = {};
 
+  /// Last evidence-jump status line (#289): null hides the line; an
+  /// unknown id sets "not on this board" (inert-with-message rule).
+  String? _jumpStatus;
+
   /// Wall clock of the last fully-successful poll (via ref.listen — same
   /// board_view.dart idiom; stamps the ALL CLEAR sub-line without touching
   /// the frozen provider state shape).
@@ -616,27 +620,139 @@ class _AttentionPaneState extends ConsumerState<AttentionPane> {
 
   // ---------- evidence row ----------
 
+  /// Evidence-jump resolver (issue #289): maps one evidence ref onto a
+  /// drill-pane selection. Goal refs select the goal's mission; task/step
+  /// refs select the owning task AND drill into its goal so the task is
+  /// visible in the detail pane. Returns null when the ref matches no
+  /// loaded mission/task (unknown ids stay inert with a status message —
+  /// the acceptance rule).
+  _EvidenceJump? _jumpFor(AttentionItem item, AttentionEvidence ev) {
+    final results = ref.read(overwatchProvider).resultsByProject.values;
+    switch (ev.kind) {
+      case 'gate':
+      case 'goal':
+        final goalId = ev.ref;
+        for (final r in results) {
+          for (final m in r.missions) {
+            if (m.goal.id == goalId) {
+              return _EvidenceJump(projectId: r.project.id, mission: m);
+            }
+          }
+        }
+        return null;
+      case 'verdict':
+      case 'journal':
+      case 'change':
+      case 'bench':
+        // A verdict/journal ref names a task or step id. Tasks first.
+        for (final r in results) {
+          for (final m in r.missions) {
+            for (final t in m.tasks) {
+              if (t.id == ev.ref) {
+                return _EvidenceJump(
+                  projectId: r.project.id,
+                  mission: m,
+                  task: t,
+                );
+              }
+              for (final s in t.steps) {
+                if (s.id == ev.ref) {
+                  return _EvidenceJump(
+                    projectId: r.project.id,
+                    mission: m,
+                    task: t,
+                  );
+                }
+              }
+            }
+          }
+        }
+        return null;
+      default:
+        return null;
+    }
+  }
+
+  void _jumpToEvidence(AttentionItem item, AttentionEvidence ev) {
+    final jump = _jumpFor(item, ev);
+    final read = ref.read(selectedProjectProvider.notifier);
+    final readMission = ref.read(selectedMissionProvider.notifier);
+    if (jump == null) {
+      // Unknown id: inert with a status message (never a wrong jump).
+      setState(
+        () => _jumpStatus = 'evidence ${ev.kind} ${ev.ref}: not on this board',
+      );
+      return;
+    }
+    read.state = jump.projectId;
+    readMission.state = jump.mission;
+    setState(() {
+      _jumpStatus = jump.task == null
+          ? 'jumped to goal ${jump.mission.goal.id}'
+          : 'jumped to task ${jump.task!.id}';
+    });
+  }
+
   Widget _evidenceRow(AttentionItem item) {
-    // Mockup makes refs tappable when a jump anchor exists in the left
-    // pane; no frozen cross-pane jump seam exists yet (leaf 07 composes
-    // panes), so evidence renders as dim mono text — inert by contract.
-    return Text.rich(
-      TextSpan(
-        style: CyberpunkTypography.code.copyWith(
-          color: OverwatchColors.textMuted,
-        ),
-        children: [
-          const TextSpan(text: 'evidence: '),
-          for (var i = 0; i < item.evidence.length; i++) ...[
-            if (i > 0) const TextSpan(text: ' · '),
-            TextSpan(
-              text: '${item.evidence[i].kind} ${item.evidence[i].ref}',
-              style: TextStyle(color: OverwatchColors.info),
+    // Issue #289: refs resolve through the loaded board payload; a
+    // tappable ref selects the referenced goal/task in the drill pane
+    // (selectedProject/selectedMission providers). Unknown ids render
+    // inert and surface a status line (the acceptance rule).
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text.rich(
+          TextSpan(
+            style: CyberpunkTypography.code.copyWith(
+              color: OverwatchColors.textMuted,
             ),
-          ],
-        ],
-      ),
-      key: ValueKey('overwatch-attention-evidence-${item.id}'),
+            children: [
+              const TextSpan(text: 'evidence: '),
+              for (var i = 0; i < item.evidence.length; i++) ...[
+                if (i > 0) const TextSpan(text: ' · '),
+                WidgetSpan(
+                  alignment: PlaceholderAlignment.middle,
+                  child: GestureDetector(
+                    key: ValueKey('overwatch-evidence-${item.id}-$i'),
+                    onTap: () => _jumpToEvidence(item, item.evidence[i]),
+                    child: Text(
+                      '${item.evidence[i].kind} ${item.evidence[i].ref}',
+                      style: TextStyle(color: OverwatchColors.info),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          key: ValueKey('overwatch-attention-evidence-${item.id}'),
+        ),
+        if (_jumpStatus != null)
+          Text(
+            _jumpStatus!,
+            key: const ValueKey('overwatch-evidence-jump-status'),
+            style: CyberpunkTypography.bodySmall.copyWith(
+              fontSize: 10,
+              color: OverwatchColors.textMuted,
+            ),
+          ),
+      ],
     );
   }
+}
+
+/// The resolved jump target for one evidence ref (#289).
+class _EvidenceJump {
+  final String projectId;
+  final ProjectMission mission;
+
+  /// Set when the ref names a task/step — the drill should focus this
+  /// task inside the mission detail (task detail opening).
+  final MissionTask? task;
+
+  const _EvidenceJump({
+    required this.projectId,
+    required this.mission,
+    this.task,
+  });
 }
