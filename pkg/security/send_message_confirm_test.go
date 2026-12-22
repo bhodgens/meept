@@ -46,3 +46,79 @@ func TestSendMessageCheckPermissionResolvesClass(t *testing.T) {
 		t.Errorf("CheckPermission(send_message).EffectiveRisk = %v, want %v", res.EffectiveRisk, RiskMedium)
 	}
 }
+
+// TestSendMessageBasePathDemandsConfirmationWhenArmed is the #304 runtime
+// pin: the base gate must honor rule.RequiresConfirmation once the gate is
+// armed (RequireConfirmSendActions). The call shape mirrors the executor's
+// (action "send_message" + details["tool_name"], executor.go
+// checkPermission): send_agent_message / team_message / request_handoff
+// are outbound messaging with no auto-pass, so they come back NeedsConfirm
+// on the send_message action itself.
+//
+// RED proof: without the gate in CheckPermissionForAgent, all three return
+// Allowed=true / NeedsConfirm=false and the first assertion fails.
+func TestSendMessageBasePathDemandsConfirmationWhenArmed(t *testing.T) {
+	pc := NewPermissionChecker(Config{RequireConfirmationHigh: true, RequireConfirmSendActions: true})
+	for _, tool := range []string{"send_agent_message", "team_message", "request_handoff"} {
+		res := pc.CheckPermissionForAgent("send_message", map[string]string{"tool_name": tool, "to": "user", "body": "hello"}, "")
+		if !res.NeedsConfirm {
+			t.Errorf("tool %s: NeedsConfirm = false, want true (rule.RequiresConfirmation must gate the base path once armed; RuleSource=%s Allowed=%v)", tool, res.RuleSource, res.Allowed)
+		}
+		if res.RuleSource != "confirmation_gate" {
+			t.Errorf("tool %s: RuleSource = %q, want confirmation_gate", tool, res.RuleSource)
+		}
+	}
+}
+
+// TestSendMessageTellTheUserAutoPassWhenArmed pins the other half of the
+// #304 policy ruling: with the gate armed, the tell-the-user surface still
+// completes (defaultSendConfirmAutoPass), so arming the gate can never
+// turn reply_to_user/ask/exit_plan_mode into hard denies — the executor's
+// NeedsConfirm branch is an error return, and e2e/suites/goals-plans pins
+// exit_plan_mode completing.
+func TestSendMessageTellTheUserAutoPassWhenArmed(t *testing.T) {
+	pc := NewPermissionChecker(Config{RequireConfirmationHigh: true, RequireConfirmSendActions: true})
+	for _, tool := range []string{"reply_to_user", "ask", "exit_plan_mode"} {
+		res := pc.CheckPermissionForAgent("send_message", map[string]string{"tool_name": tool, "to": "user", "body": "hello"}, "")
+		if res.NeedsConfirm {
+			t.Errorf("tool %s: NeedsConfirm = true, want false (tell-the-user defaults auto-pass)", tool)
+		}
+		if !res.Allowed {
+			t.Errorf("tool %s: Allowed = false (reason %q) — arming the gate must not hard-deny replies", tool, res.Reason)
+		}
+	}
+}
+
+// TestSendMessageGateInertByDefault pins the rollout safety property: a
+// checker built WITHOUT RequireConfirmSendActions (every current
+// production constructor site) behaves exactly as before — send_message
+// is allowed on the base path even though its rule carries
+// RequiresConfirmation=true. The executor has no confirm sink; a default
+// flip would hard-deny every tell-the-user call.
+func TestSendMessageGateInertByDefault(t *testing.T) {
+	pc := NewPermissionChecker(Config{RequireConfirmationHigh: true})
+	res := pc.CheckPermissionForAgent("send_message", map[string]string{"tool_name": "reply_to_user", "to": "user", "body": "hello"}, "")
+	if !res.Allowed || res.NeedsConfirm {
+		t.Errorf("send_message with the gate unarmed: Allowed=%v NeedsConfirm=%v, want allowed with no confirm (gate must be opt-in)", res.Allowed, res.NeedsConfirm)
+	}
+}
+
+// TestSendMessageOperatorAutoPassOverridesDefaults pins the Config
+// contract: a non-empty SendConfirmAutoPass IS the policy — it replaces
+// the defaults wholesale rather than merging with them.
+func TestSendMessageOperatorAutoPassOverridesDefaults(t *testing.T) {
+	pc := NewPermissionChecker(Config{
+		RequireConfirmationHigh:   true,
+		RequireConfirmSendActions: true,
+		SendConfirmAutoPass:       []string{"send_agent_message"},
+	})
+	if res := pc.CheckPermissionForAgent("send_message", map[string]string{"tool_name": "team_message", "to": "user", "body": "hello"}, ""); !res.NeedsConfirm {
+		t.Error("team_message: NeedsConfirm = false, want true (operator list replaces the defaults; team_message is not on it)")
+	}
+	if res := pc.CheckPermissionForAgent("send_message", map[string]string{"tool_name": "send_agent_message", "to": "user", "body": "hello"}, ""); res.NeedsConfirm {
+		t.Error("send_agent_message: NeedsConfirm = true, want false (explicitly on the operator list)")
+	}
+	if res := pc.CheckPermissionForAgent("send_message", map[string]string{"tool_name": "reply_to_user", "to": "user", "body": "hello"}, ""); !res.NeedsConfirm {
+		t.Error("reply_to_user: NeedsConfirm = false, want true (default auto-pass no longer applies once an operator list is set)")
+	}
+}
