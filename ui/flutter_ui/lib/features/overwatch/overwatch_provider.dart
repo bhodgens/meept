@@ -193,6 +193,31 @@ class OverwatchNotifier extends StateNotifier<OverwatchState> {
     return dispatchResolve(via ?? item.resolve);
   }
 
+  /// Issue #292 budget-continue: raise task [taskId]'s cost cap to
+  /// [newCapUsd] and resume the budget-stopped goal [goalId] through the
+  /// registered goal.budget_continue RPC, then re-poll the feed (the
+  /// attention ask clears from the same source that rendered it — the
+  /// master Notes single-count-path rule). Returns true on RPC success;
+  /// a failure surfaces the server's user-language refusal in `error`.
+  Future<bool> budgetContinue(
+    String goalId,
+    String taskId,
+    double newCapUsd, {
+    String reason = 'operator continue from the overwatch drill pane',
+  }) {
+    return dispatchResolve(
+      AttentionResolve(
+        rpc: 'goal.budget_continue',
+        params: {
+          'goal_id': goalId,
+          'task_id': taskId,
+          'new_cap_usd': newCapUsd,
+          'reason': reason,
+        },
+      ),
+    );
+  }
+
   /// Dispatch one resolve envelope, whatever surface read it (the attention
   /// pane's cards and the drawer's change cards both land here), then re-poll
   /// the feed. Returns true on RPC success.
