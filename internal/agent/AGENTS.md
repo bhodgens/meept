@@ -192,8 +192,12 @@ park into "could not verify the work after N attempts". `TurnWatchdog`'s C7
 exemption keeps the turn un-reaped, and the park surfaces through the existing
 approval surfaces only — the `task.pending_approval` publication and the
 `attention.list` `task_approval` item (state-derived, never a new topic).
-Review-disabled deployments park every turn by design; the evidence logic for
-every NON-parked task is unchanged. Pinned by `e2e/suites/harden-completion/`
+This includes review-disabled deployments (the reconciled #293 semantics,
+owner ruling 2026-12-21): their steps carry the persisted `review_waived`
+audit stamp (migration 33), but the stamp is an audit record ONLY — it never
+bypasses D1 or D3, so review-disabled turns park at the approval gate by
+design; the evidence logic for every NON-parked task is unchanged. Pinned by
+`e2e/suites/harden-completion/`
 (`TestStrictPark_ReviewDisabledTurnParksAtApproval`) with `agent.review.enabled=false`
 and an explicit `agent.completion_strict=true` overlay.
 

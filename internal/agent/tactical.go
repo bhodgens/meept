@@ -2406,12 +2406,13 @@ func (ts *TacticalScheduler) OnJobCompleted(ctx context.Context, jobID string, r
 		// below no longer treats a missing Validated flag as failure.
 		// HI-1 D1: this is the review-disabled path the leaf names — stamp
 		// Unreviewed so the strict completion gate below sees the gap.
-		// Issue #293 (HI-1 fix): this is ALSO the review-DISABLED branch,
-		// so the deployment could never produce evidence rows for this
-		// step; stamp ReviewWaived so both strict gates (agent D1,
-		// registry D3) exempt it. A bare Unreviewed stamp (the
-		// reviewer-error path above, or a pair-managed handoff) carries NO
-		// waiver and keeps blocking under completion_strict.
+		// Issue #293 reconciliation (owner ruling, 2026-12-21): the
+		// ReviewWaived stamp marks that the review-DISABLED branch (or no
+		// review manager) terminalized this step — an AUDIT record only
+		// (migration 33). It does NOT exempt the step from either strict
+		// gate (agent D1, registry D3): the owner chose option (b) "keep
+		// the approval gate, surface as awaiting-approval", so a waived,
+		// evidence-less step parks the task like any bare Unreviewed one.
 		step.ReviewWaived = true
 		ts.terminalizeStepCompleted(step, "review disabled or no review manager", true)
 	}
@@ -3571,13 +3572,14 @@ func (ts *TacticalScheduler) parkApprovalEvent(taskID, reason string, t *task.Ta
 //   - D2: any step terminalized as task.StepNeedsInfo — the review verdict
 //     was never resolved.
 //
-// Issue #293 (HI-1 fix): a step stamped Unreviewed AND ReviewWaived is
-// EXEMPT from D1 — the waiver marks the review-DISABLED terminalization
-// branch, where the review pipeline could never have produced evidence
-// rows, so demanding them would park every review-disabled deployment
-// forever. A bare Unreviewed step (reviewer error, pair-managed handoff —
-// no-review paths inside a review-ENABLED deployment) carries no waiver and
-// keeps blocking.
+// Issue #293 reconciliation (owner ruling, 2026-12-21): the earlier waiver
+// exemption (Unreviewed+ReviewWaived satisfying D1) is REVERTED — the owner
+// explicitly chose option (b) "keep the approval gate, surface as
+// awaiting-approval" for review-disabled deployments, so a waived,
+// evidence-less step is treated as UNREVIEWED and the task PARKS. The
+// persisted ReviewWaived stamp is now an AUDIT marker only (it records that
+// the review-disabled branch terminalized the step; migration 33 and the
+// round-trip pin stay), never a strict-gate bypass.
 //
 // The evidence read mirrors ralph_loop's hasIndependentCapEvidence shape —
 // the step.Evidence persisted JSON via the structural zero-value rule
@@ -3598,7 +3600,7 @@ func (ts *TacticalScheduler) strictCompletionBlock(taskID string) string {
 		if s.State == task.StepNeedsInfo {
 			return fmt.Sprintf("step %s awaits human input (needs_info)", s.ID)
 		}
-		if s.Unreviewed && !s.ReviewWaived && s.State.IsSuccessfullyTerminal() && !hasMeaningfulEvidence(s.Evidence) {
+		if s.Unreviewed && s.State.IsSuccessfullyTerminal() && !hasMeaningfulEvidence(s.Evidence) {
 			return fmt.Sprintf("step %s terminalized without review and carries no evidence rows", s.ID)
 		}
 	}
