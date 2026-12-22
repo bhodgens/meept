@@ -86,7 +86,7 @@ func seed291Task(t *testing.T, f *missionsFixture, taskID, goalID string) {
 	t.Helper()
 	now := "2026-12-18T00:00:00Z"
 	_, err := f.tasks.DB().Exec(
-		`INSERT INTO tasks (id, name, state, created_at, updated_at, goal_id) VALUES (?, 'seed', 'executing', ?, ?, ?)`,
+		`INSERT INTO tasks (id, name, state, created_at, updated_at, goal_id, assigned_agent) VALUES (?, 'seed', 'executing', ?, ?, ?, '')`,
 		taskID, now, now, goalID,
 	)
 	if err != nil {
@@ -113,7 +113,7 @@ func seed291Call(t *testing.T, f *missionsFixture, taskID, goalID string, cost f
 	span := fmt.Sprintf("ovw-291-%s-%d", taskID, time.Now().UnixNano())
 	_, err := f.metrics.DB().Exec(
 		`INSERT INTO llm_calls (provider, model_id, tokens_sent, tokens_received, error, span_id, cost_usd, task_id, goal_id, timestamp)
-		 VALUES ('t291', 'm-291', 100, 50, 0, ?, ?, ?, ?)`,
+		 VALUES ('t291', 'm-291', 100, 50, 0, ?, ?, ?, ?, ?)`,
 		span, cost, taskID, goalID, time.Now().UTC().Format(time.RFC3339),
 	)
 	if err != nil {
@@ -253,6 +253,15 @@ func TestMissionsRollup_BreakdownOmitEmpty(t *testing.T) {
 	f := newMissionsFixture(t)
 	defer f.closeAll()
 
+	// The goal is discoverable only through the plans join, so the plan
+	// row is required; its task link stays NULL (plans.task_id is
+	// nullable) and the task carries no llm_calls.
+	if _, err := f.plans.DB().Exec(
+		`INSERT INTO plans (id, title, file_path, state, task_id, goal_id, created_at, updated_at)
+		 VALUES ('p-quiet', 'quiet plan', 'q.md', 'planning', NULL, 'g-quiet', '2026-12-18T00:00:00Z', '2026-12-18T00:00:00Z')`,
+	); err != nil {
+		t.Fatalf("seed quiet plan: %v", err)
+	}
 	seed291Task(t, f, "t-quiet", "g-quiet")
 	m := rollup291(t, f)
 	for _, key := range []string{"per_task", "per_plan"} {

@@ -869,6 +869,26 @@ class _CostTab extends StatelessWidget {
               const SizedBox(height: 20),
               for (final bar in bars)
                 _CostBar(label: bar.$1, value: bar.$2, fraction: bar.$3),
+              // Issue #291 breakdown: per-task / per-plan USD bars under
+              // the mission summary, sized against the rollup total.
+              // Rendered only when the payload carries attributed rows
+              // (older daemons keep the mission-level-only pane).
+              if (rollup.perTask.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                _BreakdownSection(
+                  title: 'per task',
+                  costs: rollup.perTask,
+                  total: rollup.costUsd,
+                ),
+              ],
+              if (rollup.perPlan.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                _BreakdownSection(
+                  title: 'per plan',
+                  costs: rollup.perPlan,
+                  total: rollup.costUsd,
+                ),
+              ],
               const SizedBox(height: 18),
               Container(
                 padding: const EdgeInsets.only(left: 12),
@@ -979,6 +999,48 @@ class _CostBar extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Issue #291 breakdown block: a titled list of USD bars, one per key
+/// (task id / plan id), each sized against the mission's total rollup
+/// cost. Palette getters only (no-hex gate).
+class _BreakdownSection extends StatelessWidget {
+  final String title;
+  final Map<String, double> costs;
+  final double total;
+
+  const _BreakdownSection({
+    required this.title,
+    required this.costs,
+    required this.total,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final entries = costs.entries.toList(growable: false)
+      ..sort((a, b) => b.value.compareTo(a.value));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          key: ValueKey('overwatch-cost-breakdown-$title'),
+          style: CyberpunkTypography.label.copyWith(
+            fontSize: 10,
+            letterSpacing: 1.6,
+            color: OverwatchColors.textMuted,
+          ),
+        ),
+        const SizedBox(height: 8),
+        for (final e in entries)
+          _CostBar(
+            label: e.key,
+            value: '\$${e.value.toStringAsFixed(2)}',
+            fraction: total <= 0 ? 0 : (e.value / total).clamp(0.0, 1.0),
+          ),
+      ],
     );
   }
 }
