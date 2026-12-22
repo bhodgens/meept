@@ -62,6 +62,13 @@ type GoalAuditor interface {
 // goal and returns the existing agents.goals.get JSON object shape, so the
 // C3 "goal" field byte-matches the frozen Goal representation without
 // internal/rpc importing internal/employee.
+//
+// BudgetContinue fields are the issue-#292 seams (both optional; either
+// nil degrades that half to a clean refusal — never a silent no-op):
+//
+//	CostSnapshot reads the live budget: (perTaskCap, spentForTask).
+//	SetCostCap writes the new cap, returning the previous one.
+//	Resume resumes the goal (raise cap -> run the goal's resume edge).
 type GoalControlDeps struct {
 	// Pause active -> paused (legal edge; paused -> paused is a same-state
 	// field update and passes the fence). Writes reason durably.
@@ -80,6 +87,21 @@ type GoalControlDeps struct {
 	// record's employee_id field (auditlog.Record requires it contextually;
 	// best-effort — empty is acceptable, the goal_id rides in payload).
 	AuditEmployeeID func(ctx context.Context, goalID string) string
+
+	// --- issue #292 budget-continue seams (additive, optional) ---
+
+	// CostSnapshot returns (perTaskCostCap, taskCost) for the task id.
+	// nil => goal.budget_continue answers a "budget seam not configured"
+	// refusal.
+	CostSnapshot func(ctx context.Context, taskID string) (cap, cost float64)
+	// SetCostCap writes the new per-task cost cap, returning the
+	// previous one (for the audit row + the raised report).
+	SetCostCap func(ctx context.Context, newCap float64) (previous float64)
+	// ResumeBudgetStopped resumes a budget-stopped goal through its
+	// legal resume edge. It returns a user-language error when the goal
+	// cannot resume (unknown goal, non-resumable state) — the handler
+	// surfaces it verbatim, never a silent no-op.
+	ResumeBudgetStopped func(ctx context.Context, goalID string) error
 }
 
 // GoalControlHandler serves goal.pause / goal.resume / goal.cancel.
@@ -144,7 +166,9 @@ func describeGoalCaller(ctx context.Context) string {
 }
 
 // RegisterGoalControlMethods registers the three C3 control methods on
-// server. Nil server -> no-op (every registration site's convention).
+// server. Nil-safe -> no-op (every registration site's convention).
+// goal.budget_continue (issue #292) rides the same handler; an unwired
+// budget seam answers a clean refusal, never method-not-found.
 func (h *GoalControlHandler) RegisterGoalControlMethods(server *Server) {
 	if server == nil || h == nil {
 		return
@@ -152,6 +176,7 @@ func (h *GoalControlHandler) RegisterGoalControlMethods(server *Server) {
 	server.RegisterHandler("goal.pause", h.handlePause)
 	server.RegisterHandler("goal.resume", h.handleResume)
 	server.RegisterHandler("goal.cancel", h.handleCancel)
+	server.RegisterHandler("goal.budget_continue", h.handleBudgetContinue)
 }
 
 // goalControlRequest is the frozen C3 params object.
@@ -267,4 +292,129 @@ func (h *GoalControlHandler) handleCancel(ctx context.Context, raw json.RawMessa
 		return nil, err
 	}
 	return h.handle(ctx, "goal.cancel", "cancel", h.deps.Cancel, req, true)
+}
+
+// ---------------------------------------------------------------------------
+// goal.budget_continue (issue #292)
+// ---------------------------------------------------------------------------
+
+// budgetContinueRequest is the #292 params object: the tripped task, the
+// goal that stopped over it, and the new cap. new_cap_usd <= current is
+// refused (a continue that does not raise is a silent no-op by another
+// name); reason is optional prose recorded in the audit row.
+type budgetContinueRequest struct {
+	GoalID    string  `json:"goal_id"`
+	TaskID    string  `json:"task_id"`
+	NewCapUSD float64 `json:"new_cap_usd"`
+	Reason    string  `json:"reason"`
+}
+
+// auditBudgetContinue emits the #292 audit row on the shared lane: action
+// "budget_continue" with the cap change named (previous -> new), best-effort
+// like every other audit append.
+func (h *GoalControlHandler) auditBudgetContinue(ctx context.Context, goalID string, req budgetContinueRequest, previous float64, applied bool) {
+	if h.auditEmit == nil {
+		return
+	}
+	var empID string
+	if h.deps.AuditEmployeeID != nil {
+		empID = h.deps.AuditEmployeeID(ctx, goalID)
+	}
+	rec := auditlog.Record{
+		Type:       "goal_control_action",
+		EmployeeID: empID,
+		At:         time.Now().UTC(),
+		Payload: map[string]any{
+			"action":       "budget_continue",
+			"goal_id":      goalID,
+			"task_id":      req.TaskID,
+			"new_cap_usd":  req.NewCapUSD,
+			"previous_cap": previous,
+			"reason":       req.Reason,
+			"applied":      applied,
+			"caller":       describeGoalCaller(ctx),
+		},
+	}
+	if err := h.deps.Audit.Emit(rec); err != nil {
+		h.logger.Warn("goal control: audit append failed",
+			"error", err, "action", "budget_continue", "goal_id", goalID)
+	}
+}
+
+// handleBudgetContinue answers goal.budget_continue: raise the per-task
+// cost cap, then resume the budget-stopped goal. Order matters — the cap
+// write happens FIRST so a resumed goal's next budget check passes; a
+// resume failure after a successful cap write leaves the cap raised (the
+// durable, useful half of the action) and the refusal names it.
+//
+// Every failure path returns a user-language error (the server wraps it
+// into the JSON-RPC error envelope); there is no silent no-op: an
+// unknown goal, a missing budget seam, a non-raising cap, or an
+// unresumable goal all answer with the reason spelled out.
+func (h *GoalControlHandler) handleBudgetContinue(ctx context.Context, raw json.RawMessage) (any, error) {
+	var req budgetContinueRequest
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &req); err != nil {
+			return nil, fmt.Errorf("goal.budget_continue: bad params: %w", err)
+		}
+	}
+	if req.GoalID == "" {
+		return nil, fmt.Errorf("goal.budget_continue: goal_id is required")
+	}
+	if req.TaskID == "" {
+		return nil, fmt.Errorf("goal.budget_continue: task_id is required")
+	}
+	if h.deps.CostSnapshot == nil || h.deps.SetCostCap == nil {
+		return nil, fmt.Errorf("goal.budget_continue: the live budget seam is not configured on this daemon")
+	}
+
+	currentCap, taskCost := h.deps.CostSnapshot(ctx, req.TaskID)
+	if req.NewCapUSD <= 0 {
+		return nil, fmt.Errorf(
+			"goal.budget_continue: the new cap must be positive — task %s has spent $%.2f against a $%.2f cap",
+			req.TaskID, taskCost, currentCap)
+	}
+	if req.NewCapUSD <= currentCap {
+		return nil, fmt.Errorf(
+			"goal.budget_continue: $%.2f does not raise the cap above the current $%.2f (task %s has spent $%.2f) — a continue must raise the cap",
+			req.NewCapUSD, currentCap, req.TaskID, taskCost)
+	}
+	if req.NewCapUSD <= taskCost {
+		return nil, fmt.Errorf(
+			"goal.budget_continue: the new cap $%.2f is still below what task %s has already spent ($%.2f) — raise it past the spent amount",
+			req.NewCapUSD, req.TaskID, taskCost)
+	}
+
+	previous := h.deps.SetCostCap(ctx, req.NewCapUSD)
+	h.auditBudgetContinue(ctx, req.GoalID, req, previous, true)
+	h.logger.InfoContext(ctx, "goal budget cap raised",
+		"goal_id", req.GoalID, "task_id", req.TaskID,
+		"previous_cap", previous, "new_cap", req.NewCapUSD)
+
+	if h.deps.ResumeBudgetStopped == nil {
+		return nil, fmt.Errorf(
+			"goal.budget_continue: the cap was raised ($%.2f -> $%.2f) but the goal resume seam is not configured — resume the goal through goal.resume",
+			previous, req.NewCapUSD)
+	}
+	if err := h.deps.ResumeBudgetStopped(ctx, req.GoalID); err != nil {
+		// The cap change is durable and audited; the refusal names both
+		// halves so the operator knows the state is half-applied.
+		return nil, fmt.Errorf(
+			"goal.budget_continue: the cap was raised ($%.2f -> $%.2f) but goal %s could not resume: %v",
+			previous, req.NewCapUSD, req.GoalID, err)
+	}
+	h.emitAudit(ctx, "budget_continue_resume", req.GoalID, req.Reason, nil)
+	h.logger.InfoContext(ctx, "budget-stopped goal resumed",
+		"goal_id", req.GoalID, "task_id", req.TaskID)
+
+	goalObj, err := h.renderGoal(ctx, req.GoalID)
+	if err != nil {
+		return nil, fmt.Errorf("goal.budget_continue: applied but goal re-read failed: %w", err)
+	}
+	return map[string]any{
+		"ok":           true,
+		"goal":         goalObj,
+		"previous_cap": previous,
+		"new_cap":      req.NewCapUSD,
+	}, nil
 }
