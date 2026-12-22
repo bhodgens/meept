@@ -362,6 +362,13 @@ class _GoalHeader extends StatelessWidget {
               ),
             ],
           ),
+          // Issue #292 budget-continue: a blocked goal offers the cap-raise
+          // + resume action inline in the drill header. The continue
+          // raises the tripped task's cap past both the current cap and
+          // the spent amount (the server refuses anything less with a
+          // user-language error, which the inline error line renders).
+          if (goal.state == 'blocked' && mission.tasks.isNotEmpty)
+            _BudgetContinueRow(mission: mission),
           if (phases.isNotEmpty) ...[
             const SizedBox(height: 12),
             SingleChildScrollView(
@@ -439,6 +446,106 @@ class _StatePill extends StatelessWidget {
           letterSpacing: 1.6,
           color: color,
         ),
+      ),
+    );
+  }
+}
+
+/// Issue #292 continue action row: rendered on a blocked goal's drill
+/// header. Tapping continue raises the first task's per-task cost cap to
+/// 2x the goal's rollup cost (always past both the configured cap and
+/// the recorded spend in practice) and resumes the goal through
+/// goal.budget_continue. Failures render inline with the server's
+/// user-language refusal verbatim — never a silent no-op.
+class _BudgetContinueRow extends ConsumerStatefulWidget {
+  final ProjectMission mission;
+
+  const _BudgetContinueRow({required this.mission});
+
+  @override
+  ConsumerState<_BudgetContinueRow> createState() => _BudgetContinueRowState();
+}
+
+class _BudgetContinueRowState extends ConsumerState<_BudgetContinueRow> {
+  bool _inFlight = false;
+  String? _error;
+
+  Future<void> _continue() async {
+    if (_inFlight) return;
+    setState(() {
+      _inFlight = true;
+      _error = null;
+    });
+    final mission = widget.mission;
+    final newCap = (mission.rollup.costUsd * 2).clamp(0.01, double.infinity);
+    final ok = await ref
+        .read(overwatchProvider.notifier)
+        .budgetContinue(mission.goal.id, mission.tasks.first.id, newCap);
+    if (!mounted) return;
+    setState(() {
+      _inFlight = false;
+      if (ok) {
+        _error = null;
+      } else {
+        final err = ref.read(overwatchProvider).error;
+        _error = 'continue refused: ${err ?? 'rpc error'}'.toLowerCase();
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      key: const ValueKey('overwatch-budget-continue-row'),
+      padding: const EdgeInsets.only(top: 8),
+      child: Row(
+        children: [
+          OutlinedButton(
+            key: const ValueKey('overwatch-budget-continue'),
+            onPressed: _inFlight ? null : _continue,
+            style: OutlinedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              side: BorderSide(color: OverwatchColors.attention),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            child: _inFlight
+                ? SizedBox(
+                    width: 12,
+                    height: 12,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: OverwatchColors.accent,
+                    ),
+                  )
+                : Text(
+                    'continue (raise cap + resume)',
+                    style: CyberpunkTypography.bodySmall.copyWith(
+                      fontSize: 11,
+                      color: OverwatchColors.attention,
+                    ),
+                  ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              _error == null
+                  ? 'raise the cost cap past the spent amount and resume this goal'
+                  : _error!,
+              key: _error == null
+                  ? null
+                  : const ValueKey('overwatch-budget-continue-error'),
+              overflow: TextOverflow.ellipsis,
+              style: CyberpunkTypography.bodySmall.copyWith(
+                fontSize: 10,
+                color: _error == null
+                    ? OverwatchColors.textMuted
+                    : OverwatchColors.error,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

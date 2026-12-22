@@ -393,10 +393,25 @@ func (h *AttentionHandler) handleAttentionList(ctx context.Context, raw json.Raw
 							// text already names (continue keeps spending up
 							// to the cap; stop freezes it). Additive omitempty
 							// keys — older clients never see them change.
+							//
+							// Issue #292: option A carries its own resolve —
+							// goal.budget_continue IS a registered RPC, so
+							// the continue button dispatches the cap-raise
+							// (2x the current cap, past the spent amount)
+							// and resumes the budget-stopped goal.
 							{
 								Key:       "A",
 								Label:     "continue",
 								Rationale: "keeps the task running; future calls stay allowed until the (unchanged) cap stops it again",
+								Resolve: &AttentionResolve{
+									RPC: "goal.budget_continue",
+									Params: map[string]any{
+										"goal_id":     goalID,
+										"task_id":     taskID,
+										"new_cap_usd": perTaskCap * 2,
+										"reason":      "operator continue from the overwatch attention feed",
+									},
+								},
 							},
 							{
 								Key:       "B",

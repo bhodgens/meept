@@ -219,13 +219,14 @@ func resumeBudgetStoppedGoal(ctx context.Context, store *employee.GoalStore, goa
 			// reason (none should exist on a round-limit block), run the
 			// human-gated unblock edge, and re-arm continuation. The
 			// BlockedReason field is lock-guarded (the store's writer
-			// reads it through autonomySnapshot), so mutate under the
-			// exported Lock/Unlock pair.
+			// reads it through autonomySnapshot) — mutate under the
+			// exported Lock/Unlock pair; Activate() takes mu itself, so
+			// it must NOT be called while the explicit lock is held.
 			g.Lock()
 			g.BlockedReason = nil
 			g.State = employee.GoalActive
-			g.Activate()
 			g.Unlock()
+			g.Activate()
 			if err := store.UpdateWithTransition(ctx, g, true); err != nil {
 				if errors.Is(err, employee.ErrGoalRevisionConflict) {
 					lastErr = err
