@@ -275,6 +275,16 @@ type TaskStep struct {
 	// agent.completion_strict an Unreviewed step carrying zero Evidence rows
 	// blocks silent task completion.
 	Unreviewed bool `json:"unreviewed,omitempty"`
+	// ReviewWaived records (issue #293, HI-1 fix) that the no-review
+	// terminalization happened because the review pipeline never had the
+	// chance to run: review was DISABLED in this deployment (or no review
+	// manager exists). Strict completion (HI-1) must not demand evidence
+	// rows the review pipeline could never produce — a step stamped
+	// Unreviewed AND ReviewWaived satisfies both strict gates by
+	// construction (agent D1, task D3), while a bare Unreviewed step (a
+	// no-review path inside a review-ENABLED deployment) keeps blocking.
+	// Set only by the review-disabled terminalization branch; never cleared.
+	ReviewWaived bool `json:"review_waived,omitempty"`
 	// SessionID records the originating session for provenance (tree 04
 	// leaf 02, audit R4): the tactical scheduler copies it into
 	// StepJobPayload and uses it to evaluate the interactive stamp at
@@ -541,6 +551,12 @@ func (s *StepStore) migrate() error {
 		-- the step terminalized through a no-review path. Registry
 		-- migration 32 adds it to pre-registry databases.
 		unreviewed BOOLEAN DEFAULT FALSE,
+		-- Review waiver stamp (issue #293, HI-1 fix): the no-review
+		-- terminalization happened because review was DISABLED in this
+		-- deployment (or no review manager exists) — evidence rows the
+		-- strict gate demands could never have been produced. Registry
+		-- migration 33 adds it to pre-registry databases.
+		review_waived BOOLEAN DEFAULT FALSE,
 		created_at     TEXT NOT NULL,
 		updated_at     TEXT NOT NULL,
 		FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE
@@ -594,8 +610,9 @@ func (s *StepStore) Create(step *TaskStep) error {
 		                        filter_retry_count, filter_error,
 		                        token_usage, memory_refs, accumulated_context, model_override,
 		                        checklist, phase, checkpoint_gate, is_handoff, conversation_id,
-		                        session_id, suggested_next_hint, unreviewed, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		                        session_id, suggested_next_hint, unreviewed, review_waived,
+		                        created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		step.ID,
 		step.TaskID,
 		step.Description,
@@ -626,6 +643,7 @@ func (s *StepStore) Create(step *TaskStep) error {
 		nullableString(step.SessionID),
 		nullableString(step.SuggestedNextHint),
 		step.Unreviewed,
+		step.ReviewWaived,
 		step.CreatedAt.Format(time.RFC3339),
 		step.UpdatedAt.Format(time.RFC3339),
 	)
@@ -656,7 +674,7 @@ const (
 		    validation_error = ?, filter_retry_count = ?, filter_error = ?,
 		    token_usage = ?, memory_refs = ?, accumulated_context = ?,
 		    model_override = ?, checklist = ?, phase = ?, checkpoint_gate = ?, is_handoff = ?,
-		    conversation_id = ?, session_id = ?, suggested_next_hint = ?, unreviewed = ?, updated_at = ?
+		    conversation_id = ?, session_id = ?, suggested_next_hint = ?, unreviewed = ?, review_waived = ?, updated_at = ?
 		WHERE id = ?`
 
 	stepPhaseUpdateQuery = `
@@ -667,7 +685,7 @@ const (
 			    validation_error = ?, filter_retry_count = ?, filter_error = ?,
 			    token_usage = ?, memory_refs = ?, accumulated_context = ?,
 			    model_override = ?, checklist = ?, phase = ?, checkpoint_gate = ?, is_handoff = ?,
-			    conversation_id = ?, session_id = ?, suggested_next_hint = ?, unreviewed = ?, updated_at = ?
+			    conversation_id = ?, session_id = ?, suggested_next_hint = ?, unreviewed = ?, review_waived = ?, updated_at = ?
 			WHERE id = ?`
 )
 
@@ -733,6 +751,7 @@ func (s *StepStore) Update(step *TaskStep) error {
 		nullableString(step.SessionID),
 		nullableString(step.SuggestedNextHint),
 		step.Unreviewed,
+		step.ReviewWaived,
 		now,
 		step.ID,
 	)
@@ -826,6 +845,7 @@ func (s *StepStore) UpdatePhaseSteps(steps []*TaskStep) error {
 			nullableString(step.SessionID),
 			nullableString(step.SuggestedNextHint),
 			step.Unreviewed,
+			step.ReviewWaived,
 			now,
 			step.ID,
 		); err != nil {
@@ -848,7 +868,7 @@ func (s *StepStore) GetByID(id string) (*TaskStep, error) {
 		       filter_retry_count, filter_error,
 		       token_usage, memory_refs, accumulated_context, model_override,
 		       checklist, phase, checkpoint_gate, is_handoff, conversation_id,
-		       session_id, suggested_next_hint, unreviewed, created_at, updated_at
+		       session_id, suggested_next_hint, unreviewed, review_waived, created_at, updated_at
 		       FROM task_steps WHERE id = ?`, id)
 
 	return s.scanStep(row)
@@ -863,7 +883,7 @@ func (s *StepStore) GetByJobID(jobID string) (*TaskStep, error) {
 		       filter_retry_count, filter_error,
 		       token_usage, memory_refs, accumulated_context, model_override,
 		       checklist, phase, checkpoint_gate, is_handoff, conversation_id,
-		       session_id, suggested_next_hint, unreviewed, created_at, updated_at
+		       session_id, suggested_next_hint, unreviewed, review_waived, created_at, updated_at
 		       FROM task_steps WHERE job_id = ?`, jobID)
 
 	return s.scanStep(row)
@@ -878,7 +898,7 @@ func (s *StepStore) ListByTaskID(taskID string) ([]*TaskStep, error) {
 		       filter_retry_count, filter_error,
 		       token_usage, memory_refs, accumulated_context, model_override,
 		       checklist, phase, checkpoint_gate, is_handoff, conversation_id,
-		       session_id, suggested_next_hint, unreviewed, created_at, updated_at
+		       session_id, suggested_next_hint, unreviewed, review_waived, created_at, updated_at
 		       FROM task_steps
 		       WHERE task_id = ?
 		ORDER BY sequence ASC`, taskID)
@@ -1378,8 +1398,9 @@ func (s *StepStore) ReplaceWithSubSteps(stepID string, subSteps []*TaskStep) err
 			                        filter_retry_count, filter_error,
 			                        token_usage, memory_refs, accumulated_context, model_override,
 			                        checklist, phase, checkpoint_gate, is_handoff, conversation_id,
-			                        session_id, suggested_next_hint, unreviewed, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			                        session_id, suggested_next_hint, unreviewed, review_waived,
+			                        created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			ss.ID,
 			ss.TaskID,
 			ss.Description,
@@ -1410,6 +1431,7 @@ func (s *StepStore) ReplaceWithSubSteps(stepID string, subSteps []*TaskStep) err
 			nullableString(ss.SessionID),
 			nullableString(ss.SuggestedNextHint),
 			ss.Unreviewed,
+			ss.ReviewWaived,
 			ss.CreatedAt.Format(time.RFC3339),
 			ss.UpdatedAt.Format(time.RFC3339),
 		)
@@ -1445,6 +1467,7 @@ func (s *StepStore) scanStep(row *sql.Row) (*TaskStep, error) {
 		conversationID, sessionID           sql.NullString
 		suggestedNextHint                   sql.NullString
 		unreviewed                          bool
+		reviewWaived                        bool
 		createdAt, updatedAt                string
 	)
 
@@ -1454,7 +1477,7 @@ func (s *StepStore) scanStep(row *sql.Row) (*TaskStep, error) {
 		&filterRetryCount, &filterError,
 		&tokenUsage, &memoryRefs, &accumulatedContext, &modelOverride,
 		&checklist, &phase, &checkpointGate, &isHandoff, &conversationID,
-		&sessionID, &suggestedNextHint, &unreviewed, &createdAt, &updatedAt)
+		&sessionID, &suggestedNextHint, &unreviewed, &reviewWaived, &createdAt, &updatedAt)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			return nil, ErrStepNotFound
@@ -1467,7 +1490,7 @@ func (s *StepStore) scanStep(row *sql.Row) (*TaskStep, error) {
 		recommendations, evidence, claims, validated, validationError,
 		filterRetryCount, filterError,
 		memoryRefs, accumulatedContext, modelOverride, checklist, phase,
-		checkpointGate, isHandoff, conversationID, sessionID, suggestedNextHint, unreviewed, createdAt, updatedAt), nil
+		checkpointGate, isHandoff, conversationID, sessionID, suggestedNextHint, unreviewed, reviewWaived, createdAt, updatedAt), nil
 }
 
 func (s *StepStore) scanStepRows(rows *sql.Rows) (*TaskStep, error) {
@@ -1488,6 +1511,7 @@ func (s *StepStore) scanStepRows(rows *sql.Rows) (*TaskStep, error) {
 		conversationID, sessionID           sql.NullString
 		suggestedNextHint                   sql.NullString
 		unreviewed                          bool
+		reviewWaived                        bool
 		createdAt, updatedAt                string
 	)
 
@@ -1497,7 +1521,7 @@ func (s *StepStore) scanStepRows(rows *sql.Rows) (*TaskStep, error) {
 		&filterRetryCount, &filterError,
 		&tokenUsage, &memoryRefs, &accumulatedContext, &modelOverride,
 		&checklist, &phase, &checkpointGate, &isHandoff, &conversationID,
-		&sessionID, &suggestedNextHint, &unreviewed, &createdAt, &updatedAt)
+		&sessionID, &suggestedNextHint, &unreviewed, &reviewWaived, &createdAt, &updatedAt)
 	if err != nil {
 		return nil, err
 	}
@@ -1507,7 +1531,7 @@ func (s *StepStore) scanStepRows(rows *sql.Rows) (*TaskStep, error) {
 		recommendations, evidence, claims, validated, validationError,
 		filterRetryCount, filterError,
 		memoryRefs, accumulatedContext, modelOverride, checklist, phase,
-		checkpointGate, isHandoff, conversationID, sessionID, suggestedNextHint, unreviewed, createdAt, updatedAt), nil
+		checkpointGate, isHandoff, conversationID, sessionID, suggestedNextHint, unreviewed, reviewWaived, createdAt, updatedAt), nil
 }
 
 func buildStep(id, taskID, description, state string,
@@ -1521,6 +1545,7 @@ func buildStep(id, taskID, description, state string,
 	isHandoff bool,
 	conversationID, sessionID, suggestedNextHint sql.NullString,
 	unreviewed bool,
+	reviewWaived bool,
 	createdAt, updatedAt string) *TaskStep {
 
 	step := &TaskStep{
@@ -1537,6 +1562,7 @@ func buildStep(id, taskID, description, state string,
 		AccumulatedContext: accumulatedContext.String,
 		IsHandoff:          isHandoff,
 		Unreviewed:         unreviewed,
+		ReviewWaived:       reviewWaived,
 	}
 
 	if filterError.Valid {

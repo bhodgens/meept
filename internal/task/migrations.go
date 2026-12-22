@@ -91,6 +91,23 @@ func migrations() []migrate.Migration {
 			SQL:     "ALTER TABLE task_steps ADD COLUMN unreviewed BOOLEAN DEFAULT FALSE",
 			Guard:   taskStepsColumnMissingGuard("unreviewed"),
 		},
+		{
+			// Review waiver stamp (issue #293, HI-1 fix): the step
+			// terminalized through the review-DISABLED branch (review
+			// disabled / no review manager) — a deployment where the
+			// review pipeline could never produce evidence rows. Strict
+			// completion (agent D1, task D3) exempts Unreviewed steps
+			// carrying this stamp; a bare Unreviewed step (a no-review
+			// path inside a review-ENABLED deployment) keeps blocking.
+			// Fresh databases get it from the task_steps CREATE script;
+			// this guarded step covers pre-registry databases.
+			// Version 33: appended after task_steps.unreviewed (32) — the
+			// registry history stays contiguous.
+			Version: 33,
+			Name:    "task_steps.review_waived no-review disabled stamp",
+			SQL:     "ALTER TABLE task_steps ADD COLUMN review_waived BOOLEAN DEFAULT FALSE",
+			Guard:   taskStepsColumnMissingGuard("review_waived"),
+		},
 	}
 }
 
