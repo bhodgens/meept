@@ -207,9 +207,14 @@ class _TasksListState extends ConsumerState<TasksList> {
                   ),
                 ),
                 const Spacer(),
-                Text(
-                  timeago.format(task.createdAt),
-                  style: CyberpunkTypography.bodySmall,
+                Flexible(
+                  child: Text(
+                    timeago.format(task.createdAt),
+                    style: CyberpunkTypography.bodySmall,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.right,
+                  ),
                 ),
               ],
             ),
