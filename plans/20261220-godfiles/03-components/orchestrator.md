@@ -1,59 +1,102 @@
-DISPATCH INSTRUCTION: BLOCKED branch — do not dispatch leaves until the owner
-answers the Phase B question and sibling worktrees touching components.go merge.
+DISPATCH INSTRUCTION: orchestrator document. The executing agent (main model,
+in-session) dispatches the leaves below, reviews each in-session, and commits.
+Worktree: /Users/caimlas/git/meept/.hermes/worktrees/godefcomp (branch plan/20261221-godefcomp).
 
-# 03-components — orchestrator (BLOCKED)
+# 03-components — orchestrator (ACTIVE, owner chose Phase A then Phase B)
 
-Target: internal/daemon/components.go (13,187 lines).
+Target: internal/daemon/components.go (13,187 lines). Same-package split only.
 
 ## Architecture Overview
 
-Move-only split into 9 same-package files; optionally carve NewComponents() into
-staged functions. See phases below.
+Two phases, deliberately separated:
+
+- **Phase A (move-only, 4 leaves):** move every TOP-LEVEL declaration out of
+  components.go into same-package files. What stays: lines 1-1132 (package,
+  imports, Components struct, runtimeWire helpers) and NewComponents itself
+  (~5,499 lines, one function — a function cannot be spread across files).
+  After Phase A, components.go is ~6,600 lines and every other decl lives in
+  its own file.
+- **Phase B (stage carve, ~6 leaves):** carve NewComponents into 26 `stageNN`
+  functions over one `bootState` struct (13 fields = the locals that cross
+  stage boundaries), then move the stage groups into the components_boot_*.go
+  files Phase A created. This is the part that removes the 5,499-line function.
 
 ## Interface Contracts
 
-`go doc -all ./internal/daemon` identical; symbol pin via `go tool nm` shows no
-removed symbols; full daemon suite green (baseline ok 108.6s today).
+- `go doc -all ./internal/daemon` sorted output identical after every commit.
+- `go tool nm` symbol pin: no removed symbols at branch close.
+- No `_test.go` edits; imports trimmed per file; anchors not line numbers;
+  cuts bottom-up.
+- `registerBuiltinTools` ordering preserved: it reads a package global set by
+  an earlier stage (a reorder degrades the sandbox silently).
+- Stages S08/S12/S25 keep their inline failure cleanup; the caller returns
+  immediately on stage error (today's partial-construction semantics).
 
 ## Child leaves
 
+### Phase A (move-only)
 | Leaf | Scope | Status |
 |---|---|---|
-| A0 | Phase A: 9-file move-only split | BLOCKED |
-| B0 | Phase B: stage carve of NewComponents (26 stages, bootState) | BLOCKED |
+| A1 | surfaces: 11502-11943 + 11945-13187 (incl. AgentJobProcessor family, adapters) -> components_surfaces.go | PENDING |
+| A2 | learning: 10281-11500 (provider configs, LoRA, codeintel, OAuth, calendar, skills, templates) -> components_learning.go | PENDING |
+| A3 | factories: 8882-10279 (models load, security orchestrator, tool registration helpers) -> components_factories.go | PENDING |
+| A4 | lifecycle: 6625-8880 (registerConfigSyncReloadHooks, Start, Stop, stopComponents) -> components_lifecycle.go | PENDING |
 
-## Child Index
+### Phase B (stage carve, dispatched only after A lands)
 
-The leaves table above is the child index; every leaf document lives beside this
-orchestrator (03-components/NN-*.md) and is dispatched by filename in numeric order.
+Owner ruling (2026-12-21): TWELVE group commits — between the 6 coarse groups
+and one-commit-per-stage (26). 2-3 stages per leaf, sizes 186-797 lines.
+
+| Leaf | Stages | Lines | Status |
+|---|---|---|---|
+| B01 | S00 prologue + S01 models/security | 186 | BLOCKED (after A) |
+| B02 | S02 LLM stack (single 719-line stage) | 719 | BLOCKED |
+| B03 | S03 tools + S04 providers + S05 runtime + S06 learning | 543 | BLOCKED |
+| B04 | S07 agent loop + S08 hooks/gates (S08 keeps inline cleanup) | 452 | BLOCKED |
+| B05 | S09 shadow/notify + S10 status/memory + S11 cluster | 479 | BLOCKED |
+| B06 | S12 session store (inline cleanup) + S13 parks/journal + S14 session handler | 436 | BLOCKED |
+| B07 | S15 queue + S16 task registry/MCP + S17 changes/PTY | 451 | BLOCKED |
+| B08 | S18 tools block + S19 multagent mega-block | 797 | BLOCKED |
+| B09 | S20 orchestrator-in-if + S21 reflection/fences | 567 | BLOCKED |
+| B10 | S22 job processor + S23 web/telegram | 364 | BLOCKED |
+| B11 | S24 employees + S25 voice/sync (S25 keeps inline cleanup) | 466 | BLOCKED |
+| B12 | shell: bootState (13 fields) + ordered stage calls; move stage groups into components_boot_*.go | — | BLOCKED |
+
+Each B-leaf: carve its stages into `stageNN` funcs taking `*bootState`,
+prove body equivalence (whitespace-normalized diff vs the original slice),
+then go build/vet + the full daemon suite (109s) + go doc pin. B12 runs last
+and is the only leaf that rewrites NewComponents itself.
 
 ## Test Gate
 
-The branch's 00T ratchet leaf is authored and committed BEFORE any
-implementation leaf. It must fail today only on the line-count / size
-assertions, never on undefined symbols. Implementation leaves may not dispatch
-until the gate is committed and TESTS_VALIDATED.
+Ratchets authored RED-first per phase: Phase A pins `components.go <= 6400`
+lines and each `components_*.go <= 2500`; Phase B tightens to
+`components.go <= 200` and each shard `<= 2600`. Plus the go doc pin and the
+`go tool nm` no-removed-symbols pin at every branch close.
+
+## Dispatch Protocol
+
+1. Phase A leaves strictly serial (same original file), bottom-up (A1 -> A4).
+2. Review each in-session: anchors matched, deletion sums, `git diff -w` no
+   churn, build/vet/short-subset green, go doc pin empty.
+3. Commit per leaf with the leaf id.
+4. Phase B: one stage group per leaf, serial; after each stage the full daemon
+   suite (green baseline ~109s) plus the per-stage body-equivalence diff.
+   Stop rule: two consecutive re-dispatches halt the branch for reassessment.
 
 ## Execution Budgets
 
 | Leaf | Wall | Tool calls | Thinking tier | Gate exceptions |
 |---|---|---|---|---|
-| 00T | 15 min | 30-60 | low | none |
-| impl leaves | 25 min | 60-120 | full | package test suite 60-110s per leaf |
-
-Children run under the no-progress stall watchdog, not a wall-clock cap.
-
-## Dispatch Protocol
-
-Blocked: no dispatch until (1) owner accepts Phase B, (2) gui-fixes-2 and
-gui-layout-explore worktrees are landed (they hold divergent copies of this
-file), (3) the 442 stale line references are dispositioned (sweep or note).
+| Phase A leaves | 30 min | 80-140 | full | daemon subset test |
+| Phase B stage leaves | 40 min | 100-180 | full | full daemon suite (109s) |
 
 ## Review Checklist
 
-- [ ] go doc pin + symbol pin; no removed symbols
-- [ ] registerBuiltinTools ordering preserved (reads a package global set earlier)
-- [ ] S08/S12/S25 inline failure cleanup stays inside its stage
+- [ ] moves verbatim; no reformatting churn
+- [ ] registerBuiltinTools ordering intact (Phase B)
+- [ ] stage error returns preserve partial-construction semantics (Phase B)
+- [ ] go doc + nm pins clean
 
 ## Coding Conventions
 
@@ -61,17 +104,18 @@ gofmt/goimports; moved code keeps its //nolint directives.
 
 ## Completion Tracking Table
 
-| Phase | Status | Commit |
-|---|---|---|
-| A | BLOCKED | |
-| B | BLOCKED | |
+| Phase | Status |
+|---|---|
+| A | PENDING (leaves A1-A4) |
+| B | BLOCKED (needs A + owner go) |
 
 ## Open Questions
 
-1. Does the owner accept Phase B (stage carve of NewComponents, ~5.5k-line diff)? Default: A only.
-2. Land after gui-fixes-2 / gui-layout-explore worktrees merge? Default: yes.
+1. Phase B acceptance: is a ~5.5k-line indentation-heavy diff acceptable in
+   ~6 stage-group commits (each proven equivalent)? Owner already chose (b) =
+   yes, done carefully; this records it.
 
 ## Integration Test Plan
 
-Full daemon suite uncached + analyzers + symbol pin; merge only when siblings'
-components.go work is merged.
+Branch close: full daemon suite (`go test ./internal/daemon -count=1`, ~109s),
+go doc pin, `go tool nm` symbol pin, `make analyzers` for the package.
