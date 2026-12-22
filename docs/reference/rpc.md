@@ -762,6 +762,27 @@ See [Effects](../workflows/effects.md) for the ledger state machine.
 
 ### Routing Methods
 
+#### `tool_calls.confirm` - Resolve a Parked Tool Call (#304)
+
+Operator answer surface for the mid-turn HITL confirm sink: when the
+security gate marks a tool call confirm-class (NeedsConfirm), the daemon
+parks it as a pending call, surfaces it on the attention feed
+(`tool_confirm` kind), and the agent's turn ends with an actionable
+"awaiting operator confirmation" message. This method approves or
+rejects the parked call. Params: `{"id": "<confirmation id>", "approve":
+true|false}`. Approve removes the parked row and executes the staged
+call through the executor's normal dispatch (the tool's usual downstream
+gates stay armed; the security verdict itself is resolved BY the
+approval), returning `{"id", "tool", "status": "executed", "result":
+<the execution envelope>}`. Reject removes the row with `{"status":
+"rejected", "message": "rejected by operator"}` — nothing executes.
+Errors: `id is required`, `unknown confirmation id` (already resolved or
+never parked), `executor not available`. The surface is absent (method
+not found) on executors without a confirm sink.
+
+See [Change review](../workflows/change-review.md) for the staged-file
+twin of this surface and the attention feed's verb set.
+
 #### `routing.recent` - Recent Routing Decisions
 
 Last N model-routing decisions from the routing log. Params: `{"limit": 20}` (default 20). Result: `{"decisions": [...], "count": N}`. A daemon running without a routing log registers nothing — the method is absent, not empty.

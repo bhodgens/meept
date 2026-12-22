@@ -961,22 +961,21 @@ func (pc *PermissionChecker) CheckPermissionForAgent(action string, details map[
 	// seed's confirm flag for base rules (engine.go Stage 5:
 	// e.needsConfirmation(risk) || baseConfirm); this package ignored it,
 	// so the send_message seed row (Medium + RequiresConfirmation=true,
-	// f00869c76) was advisory here. The executor's NeedsConfirm branch is
-	// an error return — no confirm sink — so arming is opt-in via
-	// RequireConfirmSendActions; every tell-the-user action that maps to
-	// send_message must be auto-passed explicitly (defaults in
-	// defaultSendConfirmAutoPass) or it hard-denies. The executor injects
-	// details["tool_name"] (executor.go checkPermission), so the
-	// auto-pass is per tool mapped to the action, not per action.
-	if !needsConfirm && pc.config.RequireConfirmSendActions && rule.RequiresConfirmation &&
+	// f00869c76) was advisory here. Arming is opt-in via
+	// RequireConfirmSendActions (daemon boot wires it from
+	// security.require_confirm_send_actions); every tool the gate may
+	// stop must be either auto-passed (the executor's autoPassTools,
+	// mirrored here in defaultSendConfirmAutoPass) or parkable in a
+	// confirm sink. The executor injects details["tool_name"]
+	// (executor.go checkPermission), so the auto-pass is per tool mapped
+	// to the action, not per action. When the gate is armed and the rule
+	// carries the confirm flag, the flag fires needsConfirm ITSELF —
+	// Medium/confirm-class actions get NeedsConfirm=true without
+	// RequireConfirmationHigh (fix #304 acceptance: the engine-level
+	// rule is honored rather than advisory).
+	if pc.config.RequireConfirmSendActions && rule.RequiresConfirmation &&
 		!sendConfirmAutoPass(pc.config.SendConfirmAutoPass, sendConfirmSubject(details, action)) {
-		return CheckResult{
-			Allowed:       false,
-			Reason:        "Action requires user confirmation (rule RequiresConfirmation)",
-			RuleSource:    "confirmation_gate",
-			EffectiveRisk: effectiveRisk,
-			NeedsConfirm:  true,
-		}
+		needsConfirm = true
 	}
 
 	if needsConfirm {

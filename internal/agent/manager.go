@@ -51,6 +51,40 @@ func NewManager(cfg ManagerConfig) *Manager {
 	}
 }
 
+// GetSessionLoop returns the cached loop for a session id (ok=false when
+// none is cached). The #304 confirm lane reads loops through this — the
+// parked row's executor lives on the loop the session's turn ran on,
+// never on a freshly created one.
+func (m *Manager) GetSessionLoop(sessionID string) (*AgentLoop, bool) {
+	if m == nil {
+		return nil, false
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	loop, ok := m.loops[sessionID]
+	return loop, ok
+}
+
+// SetConfirmSink arms the #304 confirm sink on the template loop AND on
+// every cached loop, and — critically — on every loop this manager
+// BUILDS from now on (GetOrCreateWired mirrors it from the template at
+// creation, but clones built before this call would otherwise keep the
+// legacy hard-deny). Nil-safe per setter convention.
+func (m *Manager) SetConfirmSink(reg *ConfirmPendingRegistry) {
+	if m == nil || reg == nil {
+		return
+	}
+	m.mu.RLock()
+	loops := make([]*AgentLoop, 0, len(m.loops))
+	for _, l := range m.loops {
+		loops = append(loops, l)
+	}
+	m.mu.RUnlock()
+	for _, l := range loops {
+		l.SetConfirmSink(reg)
+	}
+}
+
 // GetOrCreate returns existing loop or creates new one for session.
 // workingDir is the project path for agent execution context.
 func (m *Manager) GetOrCreate(sessionID string, workingDir string, opts ...LoopOption) (*AgentLoop, error) {
@@ -223,6 +257,15 @@ func (m *Manager) GetOrCreateWired(sessionID, workingDir string, template *Agent
 		}
 		if fence := composeLoopFence(base, m.fenceFactory, workingDir, noFence, sessionID, loop.GroupResolution()); fence != nil {
 			loop.SetSecurityChecker(fence)
+		}
+	}
+	// #304: mirror the confirm sink from the template's executor. The
+	// daemon arms the sink ON THE TEMPLATE at boot (Manager.SetConfirmSink
+	// covers cached loops; this covers every loop built after); a template
+	// without a sink leaves the clone on the legacy hard-deny posture.
+	if template != nil {
+		if reg := template.ConfirmPending(); reg != nil {
+			loop.SetConfirmSink(reg)
 		}
 	}
 	m.loops[key] = loop

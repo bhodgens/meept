@@ -97,6 +97,11 @@ const (
 	// file changes, session-scoped at the source and project-attributed
 	// through the session's own binding.
 	AttentionKindChanges = "changes"
+	// AttentionKindToolConfirm is the seventh kind (issue #304): parked
+	// NeedsConfirm tool calls (the mid-turn HITL confirm sink),
+	// session-scoped at the source like `changes`, resolved through
+	// tool_calls.confirm (approve/reject).
+	AttentionKindToolConfirm = "tool_confirm"
 )
 
 // AttentionOption is one answer choice (frozen key/label pair shape).
@@ -229,6 +234,26 @@ type AttentionDeps struct {
 	// attention.list call, never once per session (an N-query feed is what
 	// issue #287 exists to avoid). Empty/nil ids = every pending change.
 	ListPendingChanges func(ctx context.Context, sessionIDs []string) ([]AttentionPendingChange, error)
+	// ListPendingToolCalls is the #304 aggregate read over the confirm
+	// sink: every parked NeedsConfirm tool call for a SET of session ids
+	// in ONE pass (same shape rule as ListPendingChanges). Empty/nil ids
+	// = every parked call. nil => the tool_confirm kind is absent.
+	ListPendingToolCalls func(ctx context.Context, sessionIDs []string) ([]AttentionPendingToolCall, error)
+}
+
+// AttentionPendingToolCall is one parked NeedsConfirm tool call as the
+// attention feed consumes it (the `tool_confirm` source, issue #304).
+// Plain seam struct, same layering rule as AttentionPendingChange:
+// internal/rpc cannot import internal/agent.
+type AttentionPendingToolCall struct {
+	ID        string
+	SessionID string
+	AgentID   string
+	ToolName  string
+	Action    string
+	Risk      string
+	ArgsJSON  string
+	CreatedAt time.Time
 }
 
 // AttentionHandler serves attention.list over the same OW-C1 join used
@@ -442,7 +467,125 @@ func (h *AttentionHandler) handleAttentionList(ctx context.Context, raw json.Raw
 	}
 	items = append(items, changeItems...)
 
+	// Source 7 — tool_confirm (#304): parked NeedsConfirm tool calls
+	// (the mid-turn HITL confirm sink). Session-scoped at the source
+	// exactly like `changes`; runs after it so the kind order stays
+	// append-stable for older clients.
+	confirmItems, err := h.toolConfirmAttentionItems(ctx, params.ProjectID, planByGoal)
+	if err != nil {
+		return nil, err
+	}
+	items = append(items, confirmItems...)
+
 	return map[string]any{"items": items}, nil
+}
+
+// toolConfirmAttentionItems is source 7 (issue #304): the `tool_confirm`
+// kind. Same two-aggregate-read shape as the changes source:
+// ListSessionScopes for the session->project/goal bridge, then
+// ListPendingToolCalls as ONE pass over the confirm sink. Each item
+// resolves through tool_calls.confirm (item-level = approve; option B =
+// reject at option level) — both are registered RPCs
+// (internal/daemon/confirm_rpc.go).
+func (h *AttentionHandler) toolConfirmAttentionItems(ctx context.Context, projectID string, planByGoal map[string]string) ([]AttentionItem, error) {
+	if h.deps.ListSessionScopes == nil || h.deps.ListPendingToolCalls == nil {
+		return nil, nil
+	}
+
+	scopes, err := h.deps.ListSessionScopes(ctx, projectID)
+	if err != nil {
+		return nil, fmt.Errorf("attention.list: session scopes: %w", err)
+	}
+	scopeBySession := make(map[string]AttentionSessionScope, len(scopes))
+	sessionIDs := make([]string, 0, len(scopes))
+	for _, sc := range scopes {
+		scopeBySession[sc.SessionID] = sc
+		sessionIDs = append(sessionIDs, sc.SessionID)
+	}
+	if len(sessionIDs) == 0 {
+		return nil, nil
+	}
+
+	parked, err := h.deps.ListPendingToolCalls(ctx, sessionIDs)
+	if err != nil {
+		return nil, fmt.Errorf("attention.list: pending tool calls: %w", err)
+	}
+	if len(parked) == 0 {
+		return nil, nil
+	}
+
+	items := []AttentionItem{}
+	for _, p := range parked {
+		sc, inScope := scopeBySession[p.SessionID]
+		if !inScope {
+			continue
+		}
+		if projectID != "" && sc.ProjectID != projectID {
+			continue
+		}
+		if p.ID == "" {
+			continue
+		}
+		goalID := sc.GoalID
+		planID := ""
+		if goalID != "" {
+			planID = planByGoal[goalID]
+		}
+		subject := p.ToolName
+		if subject == "" {
+			subject = p.ID
+		}
+		createdAt := p.CreatedAt
+		items = append(items, AttentionItem{
+			ID:        attentionToolConfirmID(p.SessionID, p.ID),
+			Kind:      AttentionKindToolConfirm,
+			ProjectID: sc.ProjectID,
+			GoalID:    goalID,
+			PlanID:    planID,
+			TaskID:    "",
+			StepID:    "",
+			Question:  fmt.Sprintf("Approve the parked %s call from session %s?", subject, p.SessionID),
+			Why: fmt.Sprintf("Session %s (agent %s) called %s (action %s, risk %s, args %s); the call needs operator confirmation before it runs. Approving executes it through the normal dispatch path; rejecting drops it — the agent's turn already ended with the confirmation id %s.",
+				p.SessionID, p.AgentID, p.ToolName, p.Action, p.Risk, p.ArgsJSON, p.ID),
+			Options: []AttentionOption{
+				{Key: "A", Label: "approve call"},
+				{
+					Key:   "B",
+					Label: "reject call",
+					Resolve: &AttentionResolve{
+						RPC:    "tool_calls.confirm",
+						Params: map[string]any{"id": p.ID, "approve": false},
+					},
+				},
+			},
+			Recommendation: &AttentionRecommendation{
+				Key:       "A",
+				Rationale: "the parked call is the agent's staged messaging action; approving executes it once, rejecting leaves nothing sent",
+			},
+			Evidence:  []AttentionEvidence{{Kind: "change", Ref: p.ID}},
+			CreatedAt: formatAttentionTime(createdAt),
+			AgeSecs:   attentionAgeSecs(createdAt),
+			// Item-level resolve: tool_calls.confirm approve — the
+			// SIXTH item-level resolve verb (the sanctioned widening
+			// of OW-C2's pinned verb set for this kind, mirroring the
+			// changes.accept widening for `changes`).
+			Resolve: &AttentionResolve{
+				RPC:    "tool_calls.confirm",
+				Params: map[string]any{"id": p.ID, "approve": true},
+			},
+		})
+	}
+	if len(items) == 0 {
+		return nil, nil
+	}
+	return items, nil
+}
+
+// attentionToolConfirmID is the deterministic id for a tool_confirm item:
+// the OW-C2 att:<kind>:<subject> form with the session-qualified subject
+// (a confirmation id alone is not unique across the all-scope feed).
+func attentionToolConfirmID(sessionID, confID string) string {
+	return attentionID(AttentionKindToolConfirm, sessionID+":"+confID)
 }
 
 // changesAttentionItems is source 6: the `changes` kind. Two reads, both

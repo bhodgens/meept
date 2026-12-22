@@ -83,6 +83,15 @@ type SecurityConfig struct {
 	// Prefix-keyed allow/ask/deny policy evaluated before tirith scanning.
 	ShellPermissions ShellPermissionsConfig `json:"shell_permissions" toml:"shell_permissions"`
 
+	// RequireConfirmSendActions arms the #304 base-rule confirmation
+	// gate ([security] require_confirm_send_actions): a BuiltinRules row
+	// with RequiresConfirmation=true (send_message and friends) returns
+	// NeedsConfirm=true on the base path even at Medium risk. The
+	// daemon arms it with the HITL confirm sink (tool_calls.confirm +
+	// the attention feed), so a parked call is operator-resolvable —
+	// never a silent hard-deny.
+	RequireConfirmSendActions bool `json:"require_confirm_send_actions" toml:"require_confirm_send_actions"`
+
 	// Groups holds agent-group permission settings ([security.groups]).
 	// Leaf 02 of agent-groups branch-01 adds ONLY the decision-log knob;
 	// the full groups model (members, fs_roots, tools_allowed) is leaf

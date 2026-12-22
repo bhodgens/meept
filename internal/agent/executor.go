@@ -255,6 +255,28 @@ func (l *AdaptiveParallelismLimiter) growLimit(profile ToolConcurrencyProfile) {
 	l.slots[profile] = make(chan struct{}, newLimit)
 }
 
+// autoPassTools is the #304 confirm-gate auto-pass set, keyed by TOOL
+// NAME (never action): several distinct tools share the send_message
+// action, and an operator may re-map a tool onto send_message later, so
+// the policy — "the tell-the-user surface completes without a
+// confirmation prompt; outbound agent/team messaging parks" — must
+// travel with the tool identity, not the action row. Edit this ONE map
+// to move a tool between auto-pass and confirm; pkg/security's
+// defaultSendConfirmAutoPass mirrors the defaults (the two lists must
+// stay aligned — pkg/security decides NeedsConfirm, this map decides
+// the park-vs-hard-deny at execution time).
+//
+// Why reply_to_user is here: parking the reply surface would hang the
+// conversation (the operator's answer would arrive at a turn that
+// already ended). ask and exit_plan_mode stay hard-deny-safe by the
+// same #304-era reasoning as before: they END with operator input by
+// construction. Everything else mapped to send_message
+// (send_agent_message, team_message, request_handoff) is outbound
+// traffic and parks when the gate demands confirmation.
+var autoPassTools = map[string]bool{
+	"reply_to_user": true,
+}
+
 // ToolActionMap maps tool names to permission action categories.
 var ToolActionMap = map[string]string{
 	// File operations
@@ -1147,6 +1169,19 @@ type Executor struct {
 	// idempotency holds the tool-call dedupe layer (issue #298 first
 	// slice). Nil store = flag off = byte-identical legacy path.
 	idempotency *ToolIdempotency
+	// confirmRegistry is the #304 mid-turn HITL confirm sink: NeedsConfirm
+	// tool calls park here (as operator-confirmable pending calls) when
+	// wired, and the parked rows surface on the attention feed resolved
+	// through tool_calls.confirm. Nil registry = standalone executor =
+	// the legacy fail-closed hard-deny on NeedsConfirm (never a silent
+	// allow). Set via SetConfirmSink (loop-level twin).
+	confirmRegistry *ConfirmPendingRegistry
+	// workingDirResolver re-binds an approved parked call's context to
+	// the original turn's session working dir (tool_calls.confirm
+	// approve path). Nil resolver = the call runs sessionless (the
+	// tools' own ErrNoWorkingDir posture). Guarded by mu; set via
+	// SetWorkingDirResolver.
+	workingDirResolver func(sessionID string) string
 	// (dynamic-tools leaf 06 / bughunt agent-core F-3: the per-episode
 	// ExposurePlan no longer lives on the executor. One executor field
 	// cannot adjudicate interleaved conversations on a session-long loop
@@ -1192,15 +1227,88 @@ func WithExecutorCache(cache *ResultCache) ExecutorOption {
 }
 
 // WithExecutorIdempotency wires the tool-call dedupe layer (issue #298
-// first slice, tools.idempotency.enabled). Nil layer = flag off =
-// byte-identical legacy path. The executor consults it inside Execute
-// AFTER every authorization gate and BEFORE the result-cache lookup.
+// first slice). Nil-safe per setter convention.
 func WithExecutorIdempotency(idem *ToolIdempotency) ExecutorOption {
 	return func(e *Executor) {
 		if idem != nil {
 			e.idempotency = idem
 		}
 	}
+}
+
+// handleConfirmPark is the #304 mid-turn HITL confirm sink: called when
+// checkPermission returned NeedsConfirm (which implies Allowed=false, so
+// this MUST run before the deny path). Shapes:
+//   - sink wired + tool on autoPassTools: log the auto-pass and RETURN —
+//     the caller falls through (the deny arm is skipped via the returned
+//     allow override) and the tool executes normally.
+//   - sink wired + tool not auto-passed: PARK the call (attention feed
+//     -> tool_calls.confirm) and return the actionable awaiting-
+//     confirmation error; the turn ends here (async-turn tolerant).
+//   - no sink (standalone executor): the legacy fail-closed hard-deny,
+//     byte-identical.
+//
+// The park/auto-pass decision is by TOOL NAME (autoPassTools), never by
+// action: several tools share send_message and an operator may re-map a
+// tool onto it later.
+func (e *Executor) handleConfirmPark(ctx context.Context, toolCall llm.ToolCall, toolName string, args map[string]any, result security.CheckResult) *ExecutionResult {
+	if e.confirmRegistry == nil {
+		// Fail-closed, unchanged text (the standalone posture).
+		return &ExecutionResult{
+			ToolCallID: toolCall.ID,
+			Success:    false,
+			Error:      "action requires user confirmation",
+		}
+	}
+	if autoPassTools[toolName] {
+		e.logger.Info("reply_to_user auto-passed confirm gate",
+			"agent", e.agentID,
+			"tool", toolName,
+			"risk", result.EffectiveRisk.String(),
+		)
+		return nil // not a result: the caller falls through to execution
+	}
+	confID := e.ParkToolCall(ctx, toolCall, toolName, args,
+		actionNameForTool(toolName), result.EffectiveRisk.String())
+	if confID == "" {
+		// Park failed (registry refused): fail closed.
+		return &ExecutionResult{
+			ToolCallID: toolCall.ID,
+			Success:    false,
+			Error:      "action requires user confirmation",
+		}
+	}
+	e.logger.Info("Tool call parked for operator confirmation",
+		"agent", e.agentID,
+		"tool", toolName,
+		"confirmation_id", confID,
+		"risk", result.EffectiveRisk.String(),
+	)
+	// Actionable, not a bare deny: the id lets the model reference the
+	// parked call, and the wording tells it the turn ends here — the
+	// async-turn architecture tolerates ending the turn with the call
+	// unresolved (the operator completes it from the feed).
+	return &ExecutionResult{
+		ToolCallID: toolCall.ID,
+		Success:    false,
+		Error: fmt.Sprintf(
+			"action requires operator confirmation (confirmation_id: %s). "+
+				"The turn ends here; the operator will approve or reject the call via the attention feed. "+
+				"Do not retry this call.", confID),
+	}
+}
+
+// SetConfirmSink arms (or, with nil, disarms) the confirm sink after
+// construction — the daemon wiring seam, mirroring SetSecurityChecker.
+// Nil-safe: nil keeps the current sink (never disarms a live one
+// accidentally from a partial wiring site).
+func (e *Executor) SetConfirmSink(reg *ConfirmPendingRegistry) {
+	if e == nil || reg == nil {
+		return
+	}
+	e.mu.Lock()
+	e.confirmRegistry = reg
+	e.mu.Unlock()
 }
 
 // WithExecutorBus sets the message bus for streaming progress events.
@@ -1568,6 +1676,46 @@ func (e *Executor) Execute(ctx context.Context, toolCall llm.ToolCall) *Executio
 		}
 	} else {
 		result := e.checkPermission(ctx, toolName, args, securityChecker)
+		// #304: operator-approved dispatch (tool_calls.confirm approve
+		// path). The stamp is produced ONLY by ExecuteApproved — the
+		// approval already happened, so the confirm/deny verdict does
+		// not re-run. The stamp never reaches a live model turn (the
+		// only producer is this package's approve path), so a model
+		// call can never smuggle itself past the gate.
+		if confirmBypassFromContext(ctx) {
+			e.logger.Info("Tool call dispatched on operator approval",
+				"agent", e.agentID,
+				"tool", toolName,
+			)
+			// The approval already happened: override the checker's
+			// confirm-class verdict entirely (Allowed was false).
+			result.Allowed = true
+			result.NeedsConfirm = false
+		} else {
+			// NeedsConfirm is NOT a deny. The confirmation_gate
+			// verdict marks the call as confirm-class; with a sink
+			// wired (and the tool not auto-passed) the call PARKS as
+			// an operator-confirmable pending call instead of taking
+			// the deny path below. This branch MUST precede
+			// !result.Allowed: NeedsConfirm implies Allowed=false, so
+			// the deny arm would shadow it (the exact
+			// unreachability #304 documented).
+			// handleConfirmPark returns nil ONLY for the auto-pass
+			// shape — the call proceeds to normal execution below
+			// (the deny arm is explicitly bypassed for that one
+			// verdict).
+			if result.NeedsConfirm {
+				if parked := e.handleConfirmPark(ctx, toolCall, toolName, args, result); parked != nil {
+					return parked
+				}
+				// Auto-pass: force the allow so the deny arm below
+				// cannot re-deny a verdict the operator policy just
+				// exempted. The check result keeps its NeedsConfirm
+				// stamp for the audit log; only the gate outcome is
+				// overridden.
+				result.Allowed = true
+			}
+		}
 		if !result.Allowed {
 			// Include the path (and args) in the deny log: an opaque deny
 			// reason cost a full e2e debugging run (2026-09-10) because the
@@ -1590,15 +1738,9 @@ func (e *Executor) Execute(ctx context.Context, toolCall llm.ToolCall) *Executio
 			}
 		}
 
-		if result.NeedsConfirm {
-			// For now, we don't support async confirmation in the Go implementation.
-			// This will be handled at a higher level.
-			return &ExecutionResult{
-				ToolCallID: toolCall.ID,
-				Success:    false,
-				Error:      "action requires user confirmation",
-			}
-		}
+		// Unreachable: handleConfirmPark already returned for every
+		// NeedsConfirm shape (park result, auto-pass fall-through,
+		// hard-deny). Kept as a defensive fallback only.
 	}
 
 	// Tool-call idempotency (issue #298 first slice, tools.idempotency.enabled).

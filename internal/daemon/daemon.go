@@ -1699,6 +1699,14 @@ func New(cfg *Config) (daemon *Daemon, err error) {
 	// registration pattern.
 	registerAttentionRPC(components, rpcServer, planStoreInst, logger)
 
+	// tool_calls.confirm RPC (#304 mid-turn HITL confirm): the operator
+	// answer surface for parked NeedsConfirm tool calls. Arms the
+	// confirm sink on the template loop + loop manager (registered
+	// beside registerAttentionRPC — the daemon's RPC wiring seam) and
+	// is nil-safe: no template loop degrades to no sink + no RPC, never
+	// a boot failure.
+	wireConfirmSink(components, rpcServer, logger)
+
 	// goal.pause / goal.resume / goal.cancel RPC (mission-control-
 	// foundation leaf 04, contract C3 control half): the fenced control
 	// handlers over the employee goal store. registerIntakeStatusRPC
