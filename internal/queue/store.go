@@ -14,6 +14,7 @@ import (
 
 	"crypto/ed25519"
 
+	"github.com/caimlas/meept/internal/migrate"
 	"github.com/caimlas/meept/pkg/id"
 
 	_ "modernc.org/sqlite" //nolint:revive // blank import for side effects
@@ -289,6 +290,29 @@ func (s *Store) migrate() error {
 	if _, err := s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_jobs_claim
 		ON jobs(state, interactive DESC, priority DESC, created_at)`); err != nil {
 		return fmt.Errorf("failed to create idx_jobs_claim: %w", err)
+	}
+
+	// Issue #259a backfill: pad legacy second-precision timestamps to the
+	// fixed-width sub-second shape on the ACTIVE (non-terminal) jobs whose
+	// updated_at the startup reclaim compares. Old 'claimed'/'processing'
+	// rows carried RFC3339 stamps with no fraction; padded, they parse fine
+	// either way, but the fixed-width vocabulary keeps every future write
+	// and every legacy row on one sortable shape. Terminal rows
+	// (completed/failed/dead) are never compared against a time cutoff by
+	// this store's recovery paths and are left for the ordinary
+	// timestamp-padding migrations; created_at/next_retry_at keep the
+	// second-precision writers they currently have (Retry), so padding them
+	// here would go stale on the very next write.
+	//
+	// Best-effort and idempotent (the WHERE shape only matches legacy
+	// rows): a failure logs and boot proceeds — a missed backfill cannot
+	// strand anything now that the reclaim parses both vocabularies.
+	if n, err := migrate.BackfillFixedWidthTimestamps(context.Background(), s.db,
+		"jobs", "updated_at"); err != nil {
+		s.logger.Warn("legacy timestamp backfill (jobs.updated_at) failed; continuing",
+			"error", err)
+	} else if n > 0 {
+		s.logger.Info("padded legacy jobs.updated_at stamps to fixed width", "rows", n)
 	}
 
 	return nil
@@ -788,11 +812,22 @@ func (s *Store) ClaimNextForAgent(workerID string, caps []string, agentID string
 	// execution attempt's identity (audit H4). A completion that presents an
 	// older token belongs to a superseded attempt and is refused, while the
 	// same token completing twice is idempotent.
+	//
+	// Issue #259a: the claim stamps updated_at SUB-SECOND (fixed-width
+	// IsoTime, the D-06/A3-12 vocabulary). The previous RFC3339 stamp made
+	// the startup reclaim's cutoff unable to see inside the boot second: a
+	// job claimed in the wall-clock second BEFORE the boot's start time
+	// compared equal-or-newer to the second-granularity cutoff and survived
+	// ResetStaleClaimsAtStartup forever. The SELECT comparisons above keep
+	// the second-precision `now` on purpose: due_at/next_retry_at are still
+	// written second-precision (Retry), and mixing fraction syntax into a
+	// string compare against them is the exact lexical-mix bug A3-12 pinned.
+	claimStamp := migrate.IsoTime(time.Now())
 	claimToken := newClaimToken()
 	claimResult, err := tx.Exec(`
 		UPDATE jobs SET state = 'claimed', claimed_by = ?, claim_token = ?, updated_at = ?
 		WHERE id = ? AND state = 'pending'`,
-		workerID, claimToken, now, claimableJob.ID)
+		workerID, claimToken, claimStamp, claimableJob.ID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to claim job: %w", err)
 	}
@@ -859,7 +894,11 @@ func (s *Store) HardClaimPinnedWaiting(olderThan time.Duration) (int, bool) {
 // caller-facing error is ErrJobStateLocked, symmetric with UpdateState's L8
 // terminal guard.
 func (s *Store) MarkProcessing(jobID, claimToken string) error {
-	now := time.Now().UTC().Format(time.RFC3339)
+	// Issue #259a: sub-second stamp — see the ClaimNextForAgent claim-site
+	// comment. MarkProcessing is the second half of the claim window; a
+	// second-precision stamp here would recreate the same inside-a-second
+	// blind spot for jobs sitting in 'processing' at boot.
+	now := migrate.IsoTime(time.Now())
 	args := []any{now, jobID, claimToken}
 	args = append(args, predicateArgs(StateProcessing)...)
 	// #nosec G202 -- the concatenated fragment is sourcePredicate/predicateFor
@@ -1575,8 +1614,17 @@ func (s *Store) ResetToPending(ctx context.Context, jobID string) error {
 // claimsBefore filters the sweep to jobs whose last update happened strictly
 // before that timestamp. Daemon startup passes its process start time because
 // the worker pool starts (inside Components.Start) before the recovery block
-// runs — claims written by THIS process must never be reset. RFC3339 truncates
-// to seconds, so callers pass claimsBefore.Add(-time.Second) to stay safe.
+// runs — claims written by THIS process must never be reset. The comparison
+// is sub-second-precise (parse-then-compare, the A3-12 posture): a job claimed
+// in the same wall-clock second as the boot is correctly distinguished from
+// one claimed the second BEFORE boot, so callers pass d.startTime directly
+// (no second-granularity back-off is needed — or safe: it would strand a
+// claim from the prior second forever, issue #259a).
+//
+// Timestamps are compared as PARSED times, never as strings: legacy rows are
+// written RFC3339 (second precision, no fraction) while current writers stamp
+// sub-second — string ordering across the two vocabularies is wrong, exactly
+// the A3-12 lexical-mix hazard pinned in cluster_lease_clock_test.go.
 //
 // The reset mirrors ResetToPending exactly: claimed_by/result/error, the
 // cluster claim columns AND claim_token are cleared (a retired attempt must
@@ -1586,26 +1634,43 @@ func (s *Store) ResetToPending(ctx context.Context, jobID string) error {
 // transaction so a crash mid-sweep cannot leave a half-reset mix of states.
 // Returns the number of jobs that were reset.
 func (s *Store) ResetStaleClaimsAtStartup(ctx context.Context, claimsBefore time.Time) (int, error) {
+	// Issue #259a: the cutoff comparison is parse-then-compare, not a SQL
+	// string compare. Legacy rows carry RFC3339 second-precision stamps while
+	// this store now writes sub-second IsoTime values; the two vocabularies
+	// do not sort lexically against each other ('Z' > '.'), and a
+	// second-granularity cutoff also could not tell a claim from the boot's
+	// own second apart from one from the PRIOR second — that older claim
+	// stayed processing forever (the live #259a repro: updated_at ...:55:37Z
+	// survived two boots). Both sides parse to time.Time and compare exactly.
 	// Snapshot: how many jobs qualify right now, for the return value.
 	// The UPDATE below re-checks the same predicates under the transaction,
 	// so a concurrent claim cannot be reset by this sweep.
 	var staleIDs []string
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT id FROM jobs
-		WHERE state IN ('claimed', 'processing')
-		  AND updated_at < ?`,
-		claimsBefore.UTC().Format(time.RFC3339))
+	cutoff := claimsBefore.UTC()
+	rows, err := s.db.QueryContext(ctx, `SELECT id, updated_at FROM jobs
+		WHERE state IN ('claimed', 'processing')`)
 	if err != nil {
 		return 0, fmt.Errorf("failed to query stale job claims: %w", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
+		var id, updatedAt string
+		if err := rows.Scan(&id, &updatedAt); err != nil {
 			s.logger.Error("Failed to scan stale claim job ID", "error", err)
 			continue
 		}
-		staleIDs = append(staleIDs, id)
+		stamp, ok := parseLeaseStamp(updatedAt)
+		if !ok {
+			// An unparseable stamp is never treated as stale (the
+			// parseLeaseStamp contract): the row keeps its claim rather
+			// than being reset on unreadable metadata.
+			s.logger.Warn("startup reclaim: job has an unparseable updated_at; skipping",
+				"job_id", id, "updated_at", updatedAt)
+			continue
+		}
+		if stamp.Before(cutoff) {
+			staleIDs = append(staleIDs, id)
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return 0, fmt.Errorf("failed to iterate stale job claims: %w", err)
@@ -1615,7 +1680,13 @@ func (s *Store) ResetStaleClaimsAtStartup(ctx context.Context, claimsBefore time
 		return 0, nil
 	}
 
-	now := time.Now().UTC().Format(time.RFC3339)
+	now := migrate.IsoTime(time.Now())
+	placeholders := make([]string, len(staleIDs))
+	idArgs := make([]any, len(staleIDs))
+	for i, id := range staleIDs {
+		placeholders[i] = "?"
+		idArgs[i] = id
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, fmt.Errorf("failed to begin startup reclaim transaction: %w", err)
@@ -1625,7 +1696,10 @@ func (s *Store) ResetStaleClaimsAtStartup(ctx context.Context, claimsBefore time
 		_ = tx.Rollback()
 	}()
 
-	result, err := tx.ExecContext(ctx, `
+	// #nosec G202 -- the concatenated fragment is `placeholders`'s own
+	// "?,?,?" id list (internal-built from job IDs that ride the args
+	// slice, never inlined values; zero user input).
+	updateSQL := `
 		UPDATE jobs
 		SET state = 'pending',
 		    claimed_by = NULL,
@@ -1637,8 +1711,9 @@ func (s *Store) ResetStaleClaimsAtStartup(ctx context.Context, claimsBefore time
 		    claim_token = NULL,
 		    updated_at = ?
 		WHERE state IN ('claimed', 'processing')
-		  AND updated_at < ?`,
-		now, claimsBefore.UTC().Format(time.RFC3339))
+		  AND id IN (` + strings.Join(placeholders, ",") + `)`
+	result, err := tx.ExecContext(ctx, updateSQL,
+		append([]any{now}, idArgs...)...)
 	if err != nil {
 		return 0, fmt.Errorf("failed to reset stale job claims: %w", err)
 	}
@@ -2513,15 +2588,21 @@ func (s *Store) ClaimNextByID(jobID, workerID string) (*Job, error) {
 	// ClaimNextForAgent: the token is the attempt identity a completion
 	// must present.
 	claimToken := newClaimToken()
+	// Issue #259a: sub-second claim stamp (fixed-width IsoTime) — see the
+	// ClaimNextForAgent claim-site comment.
+	claimStamp := migrate.IsoTime(time.Now())
 
-	// Try to claim the specific job — only while it is still pending AND
-	// due (no future due_at, no live retry backoff). See A5-7 above.
+	// Claim the specific job — only while it is still pending AND due (no
+	// future due_at, no live retry backoff). See A5-7 above. Issue #259a:
+	// updated_at carries the sub-second claimStamp (fixed-width IsoTime),
+	// NOT the second-precision `now` used for the due_at/next_retry_at
+	// comparisons — see the ClaimNextForAgent claim-site comment.
 	result, err := tx.Exec(`
 		UPDATE jobs SET state = 'claimed', claimed_by = ?, claim_token = ?, updated_at = ?
 		WHERE id = ? AND state = 'pending'
 		  AND (due_at IS NULL OR due_at <= ?)
 		  AND (next_retry_at IS NULL OR next_retry_at <= ?)`,
-		workerID, claimToken, now, jobID, now, now)
+		workerID, claimToken, claimStamp, jobID, now, now)
 	if err != nil {
 		return nil, fmt.Errorf("failed to claim job: %w", err)
 	}

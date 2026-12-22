@@ -1628,6 +1628,15 @@ func (rm *ReviewManager) GetPolicy() *ReviewPolicy {
 // the prose scan only for the structured "error" field. Non-JSON results
 // (legacy free-text steps) still get the prose scan.
 func (rm *ReviewManager) stepHasError(step *task.TaskStep) bool {
+	// Issue #258: a FAILED row stamped daemon_shutdown is the boot sweep's
+	// artifact, not this execution's outcome — the queue reclaim re-ran
+	// exactly that step and its completion is being judged here. Treating
+	// the stale stamp as an execution error would reject a step whose work
+	// just succeeded. A live failure overwrites the result, so the sentinel
+	// is only ever observable while the stale verdict is the row's truth.
+	if step != nil && step.Result == "daemon_shutdown" {
+		return false
+	}
 	result := strings.TrimSpace(step.Result)
 	if result == "" {
 		return false // Empty result: will be caught by later heuristic, not "error"
