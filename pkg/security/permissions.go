@@ -207,6 +207,49 @@ var financialPatternsRE = regexp.MustCompile(
 		`|cryptocurrency|bitcoin|ethereum|wallet\s*address)\b`,
 )
 
+// defaultSendConfirmAutoPass is the #304 default auto-pass list for the
+// RequireConfirmSendActions gate: the tell-the-user surface mapped to
+// send_message by agent.ToolActionMap must complete without a
+// confirmation prompt (the executor has no confirm sink; a parked
+// reply_to_user is a hung conversation). Outbound agent/team messaging
+// (send_agent_message, team_message, request_handoff) stays
+// confirm-class — the obvious confirm side of the #304 policy ruling.
+// Operators replace this list wholesale via Config.SendConfirmAutoPass;
+// it is never merged.
+var defaultSendConfirmAutoPass = []string{
+	"ask",
+	"exit_plan_mode",
+	"reply_to_user",
+}
+
+// sendConfirmAutoPass reports whether action is exempt from the
+// RequireConfirmSendActions confirmation gate: the operator list wins
+// when non-empty, otherwise the default tell-the-user list applies.
+func sendConfirmAutoPass(list []string, subject string) bool {
+	if len(list) == 0 {
+		list = defaultSendConfirmAutoPass
+	}
+	for _, a := range list {
+		if a == subject {
+			return true
+		}
+	}
+	return false
+}
+
+// sendConfirmSubject resolves the #304 auto-pass identity for an action:
+// the caller's tool name when the executor injected one
+// (details["tool_name"] — reply_to_user, ask, exit_plan_mode and friends
+// all share the send_message ACTION, so only the tool key distinguishes
+// them), falling back to the action name for direct CheckPermission
+// callers.
+func sendConfirmSubject(details map[string]string, action string) string {
+	if tn := details["tool_name"]; tn != "" {
+		return tn
+	}
+	return action
+}
+
 // Config holds permission checker configuration.
 type Config struct {
 	AllowedPaths                []string
@@ -214,6 +257,28 @@ type Config struct {
 	BlockFinancial              bool
 	RequireConfirmationHigh     bool
 	RequireConfirmationCritical bool
+
+	// RequireConfirmSendActions arms the #304 base-rule confirmation gate:
+	// a BuiltinRules row with RequiresConfirmation=true (send_message and
+	// friends — Medium actions whose confirm flag is otherwise advisory,
+	// because the risk gate below only looks at RiskHigh+) returns
+	// NeedsConfirm=true when this flag is set. Default false so the fix
+	// cannot silently hard-deny reply_to_user/ask/exit_plan_mode: the
+	// executor has no confirm sink (its NeedsConfirm branch is an
+	// error return), and the flag only flips when an operator (or the
+	// harness, once the HITL confirm sink lands) opts in. Auto-pass
+	// defaults for the tell-the-user tools live in
+	// defaultSendConfirmAutoPass.
+	RequireConfirmSendActions bool
+
+	// SendConfirmAutoPass lists actions exempt from the
+	// RequireConfirmSendActions gate (issue #304 policy ruling surface:
+	// reply_to_user is the obvious auto-pass; outbound team/agent
+	// messaging is the obvious confirm). Empty means "use
+	// defaultSendConfirmAutoPass"; operators replace it wholesale via
+	// Config — a non-empty list IS the policy, defaults are not merged
+	// in. Consulted only when RequireConfirmSendActions is true.
+	SendConfirmAutoPass []string
 
 	// GroupsBackstop is the C5 file-level backstop (agent-groups
 	// 03-mutation-gate): when armed (security.groups.default_managed=true),
@@ -890,6 +955,28 @@ func (pc *PermissionChecker) CheckPermissionForAgent(action string, details map[
 
 	if effectiveRisk >= RiskCritical && pc.config.RequireConfirmationCritical {
 		needsConfirm = true
+	}
+
+	// #304: base-rule RequiresConfirmation. internal/security honors the
+	// seed's confirm flag for base rules (engine.go Stage 5:
+	// e.needsConfirmation(risk) || baseConfirm); this package ignored it,
+	// so the send_message seed row (Medium + RequiresConfirmation=true,
+	// f00869c76) was advisory here. The executor's NeedsConfirm branch is
+	// an error return — no confirm sink — so arming is opt-in via
+	// RequireConfirmSendActions; every tell-the-user action that maps to
+	// send_message must be auto-passed explicitly (defaults in
+	// defaultSendConfirmAutoPass) or it hard-denies. The executor injects
+	// details["tool_name"] (executor.go checkPermission), so the
+	// auto-pass is per tool mapped to the action, not per action.
+	if !needsConfirm && pc.config.RequireConfirmSendActions && rule.RequiresConfirmation &&
+		!sendConfirmAutoPass(pc.config.SendConfirmAutoPass, sendConfirmSubject(details, action)) {
+		return CheckResult{
+			Allowed:       false,
+			Reason:        "Action requires user confirmation (rule RequiresConfirmation)",
+			RuleSource:    "confirmation_gate",
+			EffectiveRisk: effectiveRisk,
+			NeedsConfirm:  true,
+		}
 	}
 
 	if needsConfirm {
