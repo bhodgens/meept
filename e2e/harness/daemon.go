@@ -24,6 +24,40 @@ import (
 	"time"
 )
 
+// PIDAlive reports whether pid runs as a LIVE (non-zombie) process, and
+// ProcessAlive is its *os.Process twin. Both pair the classic
+// Signal(syscall.Signal(0)) probe with a process-table zombie check:
+// Signal(0) also SUCCEEDS on a zombie — a child this test process spawned
+// but nobody has Wait()ed yet — so a bare Signal(0) loop reads a
+// dead-but-unreaped daemon (refuse-boot death, SIGKILL, SIGTERM-during-
+// teardown) as alive for the whole poll deadline (issue #267). A zombie
+// is dead: the parent reaps it asynchronously. The ps state probe is the
+// portable zombie signal (procfs-free, works on macOS and Linux).
+func PIDAlive(pid int) bool {
+	if pid <= 0 {
+		return false
+	}
+	out, err := exec.Command("ps", "-o", "stat=", "-p", strconv.Itoa(pid)).Output()
+	if err != nil {
+		return false // ps found nothing: the pid is gone
+	}
+	stat := strings.TrimSpace(string(out))
+	if stat == "" {
+		return false
+	}
+	// Z (zombie) prefix = dead, awaiting reaping by its parent.
+	// A leading +/+/- (foreground/session) still prefixes live states.
+	return !strings.HasPrefix(stat, "Z")
+}
+
+// ProcessAlive is PIDAlive for a cmd.Process handle (see PIDAlive).
+func ProcessAlive(p *os.Process) bool {
+	if p == nil {
+		return false
+	}
+	return PIDAlive(p.Pid)
+}
+
 // maxConcurrentDaemons bounds concurrently-live scratch daemons. macOS
 // exhausts its ephemeral port range when many localhost listeners/RPC
 // sockets come up at once (AGENTS.md -p 2 rule); the harness enforces the
@@ -951,8 +985,11 @@ func (d *Daemon) bootOnce(sc *startConfig, attempt int) error {
 		if time.Now().After(deadline) {
 			return fmt.Errorf("daemon not healthy within %s (%s); log tail:\n%s", e2eBootTimeout(), healthURL, d.logTail())
 		}
-		// A dead daemon never becomes healthy.
-		if err := cmd.Process.Signal(syscall.Signal(0)); err != nil {
+		// A dead daemon never becomes healthy. ProcessAlive is
+		// zombie-aware: a refused boot leaves an unreaped zombie child of
+		// this test process until something Waits on it, and Signal(0)
+		// succeeds on zombies (issue #267).
+		if !ProcessAlive(cmd.Process) {
 			return fmt.Errorf("daemon process died during boot; log tail:\n%s", d.logTail())
 		}
 		time.Sleep(250 * time.Millisecond)
@@ -1015,8 +1052,9 @@ func (d *Daemon) Stopped() bool {
 	if d.cmd.ProcessState != nil && d.cmd.ProcessState.Exited() {
 		return true
 	}
-	// os: Process.Signal(syscall.Signal(0)) errors when the process is gone.
-	return d.cmd.Process.Signal(syscall.Signal(0)) != nil
+	// Zombie-aware (issue #267): Signal(0) succeeds on an unreaped
+	// zombie child of this process, which is dead, not stopped.
+	return !ProcessAlive(d.cmd.Process)
 }
 
 func (d *Daemon) logTail() string {

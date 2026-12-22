@@ -101,7 +101,7 @@ func ceBootDaemon(t testing.TB, s *harness.Stack) {
 			_ = cmd.Process.Kill()
 			t.Fatalf("re-booted daemon not healthy within 60s; log tail:\n%s", s.Daemon.LogTail())
 		}
-		if sigErr := cmd.Process.Signal(syscall.Signal(0)); sigErr != nil {
+		if !harness.ProcessAlive(cmd.Process) { // zombie-aware (#267)
 			t.Fatalf("re-booted daemon died during boot; log tail:\n%s", s.Daemon.LogTail())
 		}
 		time.Sleep(250 * time.Millisecond)

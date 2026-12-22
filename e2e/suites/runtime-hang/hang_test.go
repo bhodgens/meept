@@ -455,7 +455,7 @@ func (s *sandbox) waitHealthy() {
 }
 
 func (s *sandbox) alive() bool {
-	return s.cmd != nil && s.cmd.Process != nil && s.cmd.Process.Signal(syscall.Signal(0)) == nil
+	return s.cmd != nil && s.cmd.Process != nil && harness.ProcessAlive(s.cmd.Process) // zombie-aware (#267)
 }
 
 func (s *sandbox) logTail() string {

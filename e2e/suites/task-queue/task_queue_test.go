@@ -23,6 +23,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -71,17 +72,12 @@ func stopDaemon(t *testing.T, pid int) {
 	// primitive; the boot loop below removes the socket before re-binding.)
 }
 
-// pidAlive reports whether the pid exists (Signal(0) probe). A zombie
-// still answers true; callers pair it with the reap guarantees above.
+// pidAlive reports whether the pid runs as a live (non-zombie)
+// process (issue #267): harness.PIDAlive pairs the Signal(0) probe with a
+// process-table zombie check — this process's own dead children stay
+// unreaped zombies until Wait, and Signal(0) succeeds on them.
 func pidAlive(pid int) bool {
-	if pid <= 0 {
-		return false
-	}
-	proc, err := os.FindProcess(pid)
-	if err != nil {
-		return false
-	}
-	return proc.Signal(syscall.Signal(0)) == nil
+	return harness.PIDAlive(pid)
 }
 
 // bootDaemon spawns a fresh scratch daemon against the stack's sandbox and
@@ -131,7 +127,7 @@ func bootDaemon(t *testing.T, s *harness.Stack) {
 			_ = cmd.Process.Kill()
 			t.Fatalf("re-booted daemon not healthy within 60s; log tail:\n%s", s.Daemon.LogTail())
 		}
-		if err := cmd.Process.Signal(syscall.Signal(0)); err != nil {
+		if !harness.ProcessAlive(cmd.Process) { // zombie-aware (#267)
 			t.Fatalf("re-booted daemon died during boot; log tail:\n%s", s.Daemon.LogTail())
 		}
 		time.Sleep(250 * time.Millisecond)
@@ -438,7 +434,11 @@ func TestKilledTaskIsHonestlyMarkedAfterRestart(t *testing.T) {
 	}
 
 	// Hard kill: no graceful shutdown, no daemon_shutdown marking on the way
-	// out. The pidfile carries the harness daemon's pid.
+	// out. FREEZE the daemon with SIGSTOP before reading the kill-window
+	// state: after STOP nothing in the daemon can write, so the state we
+	// read is exactly the state the SIGKILL preserves — this removes the
+	// read→kill completion race (M8) where the executor persisted a
+	// terminal state between our check and the kill landing under load.
 	pidData, err := os.ReadFile(filepath.Join(s.StateDir, "meept.pid"))
 	if err != nil {
 		t.Fatalf("read pidfile: %v", err)
@@ -450,6 +450,29 @@ func TestKilledTaskIsHonestlyMarkedAfterRestart(t *testing.T) {
 	proc, err := os.FindProcess(pid)
 	if err != nil {
 		t.Fatalf("find daemon pid %d: %v", pid, err)
+	}
+	if err := proc.Signal(syscall.SIGSTOP); err != nil {
+		t.Fatalf("SIGSTOP daemon: %v", err)
+	}
+	// Wait until the kernel reports the daemon actually stopped (stat T):
+	// only then is the DB write path provably frozen.
+	stopDeadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(stopDeadline) {
+		out, psErr := exec.Command("ps", "-o", "stat=", "-p", strconv.Itoa(pid)).Output()
+		if psErr == nil && strings.HasPrefix(strings.TrimSpace(string(out)), "T") {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	// Now that writes are frozen, re-check honestly: a task that reached a
+	// terminal state before the freeze is a legitimate exit (M8) — resume
+	// it and skip; anything non-terminal is the intended kill window.
+	if killRow, killOk := taskByID(t, s, taskID); killOk {
+		switch killRow.State {
+		case "completed", "failed":
+			_ = proc.Signal(syscall.SIGCONT)
+			t.Skipf("task %s was already %q when the daemon froze — honest terminal, kill-recovery path not exercised (M8)", taskID, killRow.State)
+		}
 	}
 	if err := proc.Signal(syscall.SIGKILL); err != nil {
 		t.Fatalf("SIGKILL daemon: %v", err)
@@ -491,9 +514,20 @@ func TestKilledTaskIsHonestlyMarkedAfterRestart(t *testing.T) {
 
 	// The stale-task recovery sweep runs at boot: the orphaned task is
 	// marked failed (honest terminal state), not left pending/planning.
-	row, ok := taskByID(t, s, taskID)
-	if !ok {
+	// The sweep is ASYNC — under parallel suite load it can land after
+	// /health answers, so poll bounded for the honest state instead of
+	// sampling once (contract unchanged: only "failed" satisfies it).
+	var row harness.TaskRow
+	var ok bool
+	if row, ok = taskByID(t, s, taskID); !ok {
 		t.Fatalf("task %s lost across SIGKILL restart", taskID)
+	}
+	sweepDeadline := time.Now().Add(15 * time.Second)
+	for row.State != "failed" && time.Now().Before(sweepDeadline) {
+		time.Sleep(200 * time.Millisecond)
+		if row, ok = taskByID(t, s, taskID); !ok {
+			t.Fatalf("task %s lost across SIGKILL restart", taskID)
+		}
 	}
 	if row.State != "failed" {
 		t.Fatalf("killed task state after restart = %q, want failed (honest marking)", row.State)

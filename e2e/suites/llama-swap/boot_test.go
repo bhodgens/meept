@@ -518,7 +518,7 @@ func (s *bootSandbox) bootDaemon(t *testing.T) {
 			_ = conn.Close()
 			return
 		}
-		if cmd.Process.Signal(syscall.Signal(0)) != nil {
+		if !harness.ProcessAlive(cmd.Process) { // zombie-aware (#267)
 			t.Fatalf("daemon died during boot; log tail:\n%s", tailFile(logPath, 4096))
 		}
 		time.Sleep(200 * time.Millisecond)
