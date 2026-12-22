@@ -316,9 +316,7 @@ func stageS16TaskRegistryMCP(c *Components, ctx context.Context, cfg *config.Con
 				c.CriticModelClient, c.HostileCriticModelClient)
 			if pm, ok := c.LLMProvider.(*llm.ProviderManager); ok {
 				if entry := pm.GetPrimaryProvider(); entry != nil {
-					if cli, ok := entry.Chatter.(*llm.Client); ok {
-						c.attachLLMGoalResolver(cli)
-					}
+					c.attachChatterGoalResolver(entry.Chatter)
 				}
 			}
 		}

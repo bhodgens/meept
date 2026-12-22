@@ -193,7 +193,10 @@ func createAuxiliaryLLMClientWithResolver(
 // attachLLMGoalResolver applies the taskID->goalID resolver (mission-control
 // foundation leaf 02) to the given clients. Nil-safe on both sides: an
 // unwired resolver (no task store) leaves every client byte-identical to the
-// pre-leaf posture (goal_id "" rows).
+// pre-leaf posture (goal_id "" rows). The ProviderManager primary chatter
+// may be an AnthropicClient/CodexClient (createChatterFor selects by
+// provider), not just *llm.Client — those reach the same embedded seam via
+// llm.AttachGoalResolver.
 func (c *Components) attachLLMGoalResolver(clis ...*llm.Client) {
 	if c == nil || c.llmGoalResolver == nil {
 		return
@@ -203,6 +206,17 @@ func (c *Components) attachLLMGoalResolver(clis ...*llm.Client) {
 			cli.SetGoalResolver(c.llmGoalResolver)
 		}
 	}
+}
+
+// attachChatterGoalResolver is the Chatter-typed twin of
+// attachLLMGoalResolver for the ProviderManager primary slot, whose
+// Chatter is a concrete client of ANY class (OpenAI-compatible,
+// Anthropic, Codex — createChatterFor). Nil-safe.
+func (c *Components) attachChatterGoalResolver(ch llm.Chatter) {
+	if c == nil || c.llmGoalResolver == nil {
+		return
+	}
+	llm.AttachGoalResolver(ch, c.llmGoalResolver)
 }
 
 // resolveModelRef resolves a "provider/model-id" reference into an LLM config.
