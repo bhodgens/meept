@@ -110,13 +110,27 @@ type GoalGraphStep struct {
 
 // GoalGraphRollup is the C3 rollup block (folded C2 CostByGoal entries;
 // NOTE the C3 key is tokens_recv, C2's is tokens_received — the fold
-// renames at this boundary).
+// renames at this boundary). PerTask/PerPlan are the issue-#291
+// breakdown fold (additive, omitempty): per-task USD sums over the
+// goal's llm_calls, and the same calls regrouped by the task's owning
+// plan (plans.task_id). Absent on daemons without attributed rows —
+// the summary fields stay byte-compatible for consumers that ignore
+// the new keys.
 type GoalGraphRollup struct {
 	CostUSD    float64 `json:"cost_usd"`
 	TokensSent int64   `json:"tokens_sent"`
 	TokensRecv int64   `json:"tokens_recv"`
 	Calls      int64   `json:"calls"`
 	Errors     int64   `json:"errors"`
+	// PerTask maps task id -> USD cost of that task's calls within the
+	// goal (the same rows the summary folds). Only tasks with >=1 call
+	// appear.
+	PerTask map[string]float64 `json:"per_task,omitempty"`
+	// PerPlan maps plan id -> USD cost of the calls attributed to tasks
+	// that plan owns (plans.task_id -> llm_calls.task_id). A call whose
+	// task no plan references stays out of per_plan (it is still counted
+	// in the summary and in per_task).
+	PerPlan map[string]float64 `json:"per_plan,omitempty"`
 }
 
 // GoalGraphVerdict is one model_review_verdicts row keyed by subject id.

@@ -284,7 +284,12 @@ func (h *ProjectMissionsHandler) handleProjectMissions(ctx context.Context, raw 
 			}
 		}
 		// C2 rollup fold, same rename posture as goal.graph
-		// (tokens_received -> tokens_recv).
+		// (tokens_received -> tokens_recv). Issue #291: the CostByGoal
+		// entries are ALREADY per-task, so the breakdown maps build
+		// without a second query — per_task is the entry set verbatim
+		// (the task-less entry keyed "" is the goal's own rows and
+		// stays out), per_plan regroups each task's cost through
+		// plans.task_id (the OW-C1 join's own association).
 		if h.deps.Metrics != nil {
 			entries, err := h.deps.Metrics.CostByGoal(goalID, time.Time{})
 			if err != nil {
@@ -296,6 +301,30 @@ func (h *ProjectMissionsHandler) handleProjectMissions(ctx context.Context, raw 
 				entry.Rollup.TokensRecv += e.TokensRecv
 				entry.Rollup.Calls += e.Calls
 				entry.Rollup.Errors += e.Errors
+				if e.TaskID == "" {
+					continue
+				}
+				if entry.Rollup.PerTask == nil {
+					entry.Rollup.PerTask = map[string]float64{}
+				}
+				entry.Rollup.PerTask[e.TaskID] += e.CostUSD
+			}
+			// per_plan: plan attribution rides the task rows read above
+			// (entry.Tasks[].goal_id == goalID). The join is plans.task_id
+			// -> task id; a task under no plan stays out of per_plan.
+			if len(entry.Rollup.PerTask) > 0 && plansDB != nil {
+				planByTask, err := readPlanByTask(ctx, plansDB, goalID)
+				if err != nil {
+					return nil, err
+				}
+				for taskID, cost := range entry.Rollup.PerTask {
+					if planID, ok := planByTask[taskID]; ok {
+						if entry.Rollup.PerPlan == nil {
+							entry.Rollup.PerPlan = map[string]float64{}
+						}
+						entry.Rollup.PerPlan[planID] += cost
+					}
+				}
 			}
 		}
 		resp.Missions = append(resp.Missions, entry)
@@ -405,6 +434,35 @@ func (h *ProjectMissionsHandler) dbOrNil(get func() *sql.DB) *sql.DB {
 		return nil
 	}
 	return get()
+}
+
+// readPlanByTask returns the plan ids a goal's tasks belong to: the
+// issue-#291 per-plan cost association (plans.task_id -> task id). Task
+// ids with no owning plan are absent; the map is bounded by the goal's
+// plan count. Multiple plans over one task keep the FIRST by the same
+// created_at order the OW-C1 join uses (deterministic).
+func readPlanByTask(ctx context.Context, plansDB *sql.DB, goalID string) (map[string]string, error) {
+	rows, err := plansDB.QueryContext(ctx,
+		`SELECT task_id, id FROM plans WHERE goal_id = ? AND task_id IS NOT NULL AND task_id <> ''
+		 ORDER BY created_at ASC, id ASC`, goalID)
+	if err != nil {
+		return nil, fmt.Errorf("project.missions: plan-task map: %w", err)
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var taskID, planID string
+		if err := rows.Scan(&taskID, &planID); err != nil {
+			return nil, fmt.Errorf("project.missions: scan plan-task map: %w", err)
+		}
+		if _, seen := out[taskID]; !seen {
+			out[taskID] = planID
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("project.missions: plan-task map rows: %w", err)
+	}
+	return out, nil
 }
 
 func projectNameOf(p *project.Project) string {

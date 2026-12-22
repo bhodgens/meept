@@ -375,7 +375,16 @@ func TestCompletedTaskSurvivesRestart(t *testing.T) {
 // non-terminal steps failed (result "daemon_shutdown") instead of leaving
 // them pending forever.
 func TestKilledTaskIsHonestlyMarkedAfterRestart(t *testing.T) {
-	s := harness.Start(t)
+	// turn_journal_enabled=false: with the shipped-ON journal default the
+	// boot rehydrate RESUMES this test's orphaned turn through the queue
+	// (kept-log evidence: "left journaled in-flight tasks for turn-journal
+	// reclaim spared=1" then the resumed turn completes the task), racing
+	// the recovery sweep this test pins. Resume semantics are turn-journal
+	// suite territory; this scenario pins the NO-journal honest-failure
+	// sweep, which is also the journal-off contract.
+	s := harness.Start(t, harness.WithConfigOverlay(map[string]any{
+		"daemon.turn_journal_enabled": false,
+	}))
 	sessionID := s.CreateSession(t, "taskq-02", s.ProjectDir)
 
 	// Script a multi-round executor turn so the task stays mid-flight long
@@ -434,11 +443,11 @@ func TestKilledTaskIsHonestlyMarkedAfterRestart(t *testing.T) {
 	}
 
 	// Hard kill: no graceful shutdown, no daemon_shutdown marking on the way
-	// out. FREEZE the daemon with SIGSTOP before reading the kill-window
-	// state: after STOP nothing in the daemon can write, so the state we
-	// read is exactly the state the SIGKILL preserves — this removes the
-	// read→kill completion race (M8) where the executor persisted a
-	// terminal state between our check and the kill landing under load.
+	// out. The pidfile carries the harness daemon's pid. This stack boots
+	// with daemon.turn_journal_enabled=false (see below): with the shipped-ON
+	// journal default, boot rehydrate would RESUME the orphaned turn through
+	// the queue and complete it, racing the recovery sweep this test pins —
+	// the resume contract is turn-journal's suite, not this one.
 	pidData, err := os.ReadFile(filepath.Join(s.StateDir, "meept.pid"))
 	if err != nil {
 		t.Fatalf("read pidfile: %v", err)
@@ -463,16 +472,6 @@ func TestKilledTaskIsHonestlyMarkedAfterRestart(t *testing.T) {
 			break
 		}
 		time.Sleep(50 * time.Millisecond)
-	}
-	// Now that writes are frozen, re-check honestly: a task that reached a
-	// terminal state before the freeze is a legitimate exit (M8) — resume
-	// it and skip; anything non-terminal is the intended kill window.
-	if killRow, killOk := taskByID(t, s, taskID); killOk {
-		switch killRow.State {
-		case "completed", "failed":
-			_ = proc.Signal(syscall.SIGCONT)
-			t.Skipf("task %s was already %q when the daemon froze — honest terminal, kill-recovery path not exercised (M8)", taskID, killRow.State)
-		}
 	}
 	if err := proc.Signal(syscall.SIGKILL); err != nil {
 		t.Fatalf("SIGKILL daemon: %v", err)
@@ -514,20 +513,20 @@ func TestKilledTaskIsHonestlyMarkedAfterRestart(t *testing.T) {
 
 	// The stale-task recovery sweep runs at boot: the orphaned task is
 	// marked failed (honest terminal state), not left pending/planning.
-	// The sweep is ASYNC — under parallel suite load it can land after
-	// /health answers, so poll bounded for the honest state instead of
-	// sampling once (contract unchanged: only "failed" satisfies it).
+	// The sweep is ASYNC under load, so poll bounded for the honest state
+	// (contract unchanged: only "failed" satisfies it).
 	var row harness.TaskRow
 	var ok bool
-	if row, ok = taskByID(t, s, taskID); !ok {
-		t.Fatalf("task %s lost across SIGKILL restart", taskID)
-	}
 	sweepDeadline := time.Now().Add(15 * time.Second)
-	for row.State != "failed" && time.Now().Before(sweepDeadline) {
-		time.Sleep(200 * time.Millisecond)
-		if row, ok = taskByID(t, s, taskID); !ok {
+	for {
+		row, ok = taskByID(t, s, taskID)
+		if !ok {
 			t.Fatalf("task %s lost across SIGKILL restart", taskID)
 		}
+		if row.State == "failed" || !time.Now().Before(sweepDeadline) {
+			break
+		}
+		time.Sleep(200 * time.Millisecond)
 	}
 	if row.State != "failed" {
 		t.Fatalf("killed task state after restart = %q, want failed (honest marking)", row.State)
