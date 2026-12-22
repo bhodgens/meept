@@ -207,11 +207,9 @@ type Components struct {
 	// TurnJournal is the turn-level durable journal store
 	// (turnjournal.SQLiteJournal over <data_dir>/turnjournal.db). Nil
 	// when daemon.turn_journal_enabled is false (ships TRUE since
-	// 2026-12-21, owner ruling issue #259 seed 3b -- so nil now means
-	// the operator opted out or the store failed to open) or the store
-	// failed to open (best-effort: Warn, the
-	// step pipeline keeps its legacy path). Owned here so stopComponents
-	// closes the handle after the pipeline has stopped.
+	// 2026-12-21, ruling #259 seed 3b) or the store failed to open:
+	// nil = opted out or open failure (Warn; legacy pipeline path).
+	// Owned here so stopComponents closes the handle after the pipeline stops.
 	TurnJournal turnjournal.JournalStore
 
 	// EffectsLedger is the external-effect idempotency ledger
