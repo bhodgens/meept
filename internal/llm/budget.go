@@ -1104,5 +1104,23 @@ func (b *Budget) TaskCostSnapshot(_ context.Context) (costs map[string]float64, 
 	return costs, b.perTaskCostLimit
 }
 
+// SetTaskCostCap raises (or lowers) the per-task USD cost cap at runtime
+// (issue #292 budget-continue seam). Returns the previous cap so the
+// caller can report "cap raised 10.00 -> 50.00" in the audit record and
+// the RPC answer. Zero clears the cap (the config's own 0 = no-cap
+// semantics); a negative value is a no-op returning the current cap —
+// callers clamp before calling, and the budget gate never sees a
+// nonsense bound mid-call (b.mu is held for the whole swap).
+func (b *Budget) SetTaskCostCap(_ context.Context, cap float64) (previous float64) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	previous = b.perTaskCostLimit
+	if cap < 0 {
+		return previous
+	}
+	b.perTaskCostLimit = cap
+	return previous
+}
+
 // Ensure BudgetExceededError implements NonRetryableError
 var _ NonRetryableError = (*BudgetExceededError)(nil)

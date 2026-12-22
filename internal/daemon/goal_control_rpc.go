@@ -82,6 +82,30 @@ func registerGoalControlRPC(c *Components, server *rpc.Server, logger *slog.Logg
 		}
 	}
 
+	// Issue #292 budget-continue seams: the live budget snapshot + cap
+	// setter ride the LLM client's Budget handle; the resume edge is the
+	// C-P3 human-gated unblock (blocked -> active via UpdateWithTransition
+	// allowHumanBypass=true — the same authority Manager.UpdateGoal holds,
+	// which is exactly the operator path this RPC renders). Every seam is
+	// nil-guarded at the handler; a nil budget here degrades
+	// goal.budget_continue to a clean refusal, never a boot failure.
+	if c != nil && c.LLMClient != nil {
+		if budget := c.LLMClient.Budget(); budget != nil {
+			deps.CostSnapshot = func(ctx context.Context, taskID string) (float64, float64) {
+				costs, perTaskCap := budget.TaskCostSnapshot(ctx)
+				return perTaskCap, costs[taskID]
+			}
+			deps.SetCostCap = func(ctx context.Context, newCap float64) float64 {
+				return budget.SetTaskCostCap(ctx, newCap)
+			}
+		}
+	}
+	if store != nil && c != nil {
+		deps.ResumeBudgetStopped = func(ctx context.Context, goalID string) error {
+			return resumeBudgetStoppedGoal(ctx, store, goalID)
+		}
+	}
+
 	handler := rpc.NewGoalControlHandler(deps)
 	handler.RegisterGoalControlMethods(server)
 	logger.Info("goal control RPC handlers registered", "goal_store", store != nil)
@@ -154,4 +178,68 @@ func goalWireJSON(ctx context.Context, store *employee.GoalStore, goalID string)
 		return nil, fmt.Errorf("goal control: decode goal: %w", err)
 	}
 	return obj, nil
+}
+
+// resumeBudgetStoppedGoal resumes a budget-stopped goal (issue #292
+// resume path): the C-P3 human-gated unblock edge (blocked -> active via
+// UpdateWithTransition allowHumanBypass=true, the same authority
+// Manager.UpdateGoal holds — the operator path this RPC renders). It
+// re-arms the goal so the round driver continues it, clears an
+// operator_pause stamp, and returns a user-language refusal for every
+// non-resumable shape — a retired goal is terminal (the fence rejects),
+// an unknown goal is not found, an active goal needs no resume (the
+// refusal says so; a cap raise alone already unblocked its next check).
+// CAS revision conflicts reload-and-retry like applyGoalControl.
+func resumeBudgetStoppedGoal(ctx context.Context, store *employee.GoalStore, goalID string) error {
+	var lastErr error
+	for attempt := 0; attempt < goalControlCASRetries; attempt++ {
+		g, err := store.Get(ctx, goalID)
+		if err != nil {
+			if errors.Is(err, employee.ErrGoalNotFound) {
+				return fmt.Errorf("goal %s does not exist", goalID)
+			}
+			return fmt.Errorf("load goal: %w", err)
+		}
+		switch g.State {
+		case employee.GoalActive:
+			// Not stopped (or already resumed): the cap raise is the
+			// operator's action; resuming a running goal is a no-op
+			// dressed as success — refuse so the answer stays honest.
+			return fmt.Errorf("goal %s is already active — no resume needed; the raised cap takes effect on its next budget check", goalID)
+		case employee.GoalRetired:
+			return fmt.Errorf("goal %s is retired and cannot resume — create a new goal instead", goalID)
+		case employee.GoalPaused:
+			// Operator-paused goals stay paused: the pause was a human
+			// decision separate from the budget trip; resuming it here
+			// would silently override that. The refusal says which
+			// surface owns the resume.
+			return fmt.Errorf("goal %s is paused by an operator — resume it through goal.resume, not the budget continue", goalID)
+		case employee.GoalBlocked:
+			// The budget-stopped shape: clear any stale operator-stamped
+			// reason (none should exist on a round-limit block), run the
+			// human-gated unblock edge, and re-arm continuation. The
+			// BlockedReason field is lock-guarded (the store's writer
+			// reads it through autonomySnapshot), so mutate under the
+			// exported Lock/Unlock pair.
+			g.Lock()
+			g.BlockedReason = nil
+			g.State = employee.GoalActive
+			g.Activate()
+			g.Unlock()
+			if err := store.UpdateWithTransition(ctx, g, true); err != nil {
+				if errors.Is(err, employee.ErrGoalRevisionConflict) {
+					lastErr = err
+					continue
+				}
+				if errors.Is(err, employee.ErrGoalTransition) {
+					return fmt.Errorf("goal %s cannot resume from state %s", goalID, g.State.String())
+				}
+				return fmt.Errorf("resume goal: %w", err)
+			}
+			return nil
+		default:
+			return fmt.Errorf("goal %s is in state %s and cannot resume", goalID, g.State.String())
+		}
+	}
+	return fmt.Errorf("goal %s: concurrent updates persisted after %d CAS retries: %w", goalID, goalControlCASRetries, lastErr)
 }
