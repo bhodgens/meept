@@ -60,6 +60,14 @@ func (s *SlashAutocomplete) GetSelectedCommandWithSlash() string {
 	return s.data.GetSelectedCommandWithSlash()
 }
 
+// IsCompleteCommand reports whether the current input buffer is already a
+// full command (with leading slash) that exists in the command list —
+// i.e. nothing left to accept from the popup. Enter on such input must
+// execute immediately instead of being consumed by acceptance (#296).
+func (s *SlashAutocomplete) IsCompleteCommand() bool {
+	return s.data.IsCompleteCommand()
+}
+
 // HandleKeyResult indicates how a key was handled by the autocomplete.
 type HandleKeyResult int
 
@@ -86,6 +94,12 @@ func (s *SlashAutocomplete) HandleKey(key string) (HandleKeyResult, tea.Cmd) {
 		s.data.Down()
 		return HandleKeyNavigated, nil
 	case KeyEnter:
+		// If the typed input is already a complete command, let Enter
+		// pass through: the caller executes it directly (#296). Swallowing
+		// it for acceptance forced a second Enter to actually send.
+		if s.IsCompleteCommand() {
+			return HandleKeyPassThrough, nil
+		}
 		// Insert selected command and return it for execution
 		if cmd, ok := s.data.Select(); ok {
 			return HandleKeyInsert, func() tea.Msg {
