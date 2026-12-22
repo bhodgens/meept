@@ -983,10 +983,15 @@ func (s *Store) journalReclaimableTasks(ctx context.Context, journal turnjournal
 }
 
 // projectTaskResumable reports whether the rehydrate requeue closure will
-// put this turn's job back to pending. It uses the FIRST project_task job,
-// matching rehydrateTurnJournal: a later job is not consulted. pending,
-// claimed, and processing are reset by the claim sweep; failed is retried
-// by the queue's own Retry. completed/dead and a missing job are not a
+// put this turn's job back to pending. Issue #257: it scans ALL
+// project_task jobs and answers on the FIRST NON-TERMINAL one, matching
+// rehydrateTurnJournal's post-#257 selection — an open turn can carry a
+// completed first job (its round finished before the crash) while a later
+// round is the resumable one, so "first job completed" is not a settle
+// verdict anymore. Only when EVERY project_task job is terminal (or none
+// exists) is the turn not a resume; the caller then closes the run for
+// retention. pending/claimed/processing are reset by the claim sweep;
+// failed is retried by the queue's own Retry. completed/dead are not a
 // resume.
 func projectTaskResumable(jobs []*queue.Job) bool {
 	for _, j := range jobs {
@@ -996,8 +1001,6 @@ func projectTaskResumable(jobs []*queue.Job) bool {
 		switch j.State {
 		case queue.StatePending, queue.StateClaimed, queue.StateProcessing, queue.StateFailed:
 			return true
-		default:
-			return false
 		}
 	}
 	return false

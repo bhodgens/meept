@@ -1069,16 +1069,20 @@ func (p *AgentJobProcessor) Process(ctx context.Context, job *queue.Job) (any, e
 		result["step_id"] = stepPayload.StepID
 		result["task_id"] = stepPayload.TaskID
 		// Journal the step's completed boundary with the serialized
-		// envelope (research F3: the memoized replay value), then close
-		// the run ONLY on the terminal success path -- the quota-park
-		// and error returns above leave the run open so leaf 03's
-		// rehydrate sees an interrupted turn and resumes at this step
-		// (leaf T4 invariant: QuotaResetError parks, never short-retries
-		// and never closes).
+		// envelope (research F3: the memoized replay value). Per-step
+		// replay rows stay HERE and stay load-bearing for PlanResume --
+		// but the run CLOSE does NOT live on the per-job success path
+		// anymore (issue #257): the journal's run maps 1:1 to a TURN,
+		// not a step-job round, so TacticalScheduler.closeTurnRun owns
+		// the single close row at task terminalization. The old
+		// round-keyed close left a run_closed after the FIRST job, and a
+		// crash mid-job-2 made the turn invisible to OpenRuns (the K2
+		// checkpoint gap). The quota-park and error returns above leave
+		// the run open (leaf T4); park paths never reach the
+		// turn-terminal closer either.
 		if p.turnJournal != nil {
 			p.turnJournal.OnStepComplete(ctx, stepPayload.TaskID, conversationID,
 				stepPayload.StepID, 0, agent.MarshalTurnResult(result))
-			p.turnJournal.OnRunClose(ctx, stepPayload.TaskID)
 		}
 		// Successor hint projection (agent-routing tree leaf 03): the
 		// finished turn's report-level ADVISORY suggested_next_hint rides
