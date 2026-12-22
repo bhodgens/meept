@@ -80,6 +80,16 @@ BEGIN {
 
 if [ "${1:-}" = "--unmatched" ]; then
   if [ "$#" -ne 3 ] || [ -z "${2:-}" ] || [ -z "${3:-}" ]; then
+    # A caller that reaches this branch with the wrong arity is almost
+    # never a human typo: the [SNAPSHOT] dispatcher runs the NEW hook
+    # against the staged tree, so a hook committed without its helper
+    # invokes the OLD helper's interface here and the gate dies with a
+    # bare usage line (issue #303). Name the skew; "stage both" is the
+    # fix. Only an empty first arg is a genuine caller bug.
+    if [ -n "${1:-}" ] && [ "${1:-}" = "--unmatched" ] && [ "$#" -ne 3 ]; then
+      echo "helper interface mismatch: the caller expects --unmatched <ref> <candidate> but this helper only knows the <base-sha> interface. Restage both .githooks/pre-commit-deadcode and scripts/deadcode-baseline-growth-check.sh together (hook/helper version skew, issue #303)." >&2
+      exit 2
+    fi
     echo "usage: scripts/deadcode-baseline-growth-check.sh --unmatched <ref> <candidate>" >&2
     exit 2
   fi
@@ -96,6 +106,14 @@ if [ "${1:-}" = "--unmatched" ]; then
 fi
 
 if [ "$#" -ne 1 ] || [ -z "${1:-}" ]; then
+  # More than one arg reaching the <base-sha> interface is the mirror
+  # skew: a caller (hook) invoking a mode this helper predates. Issue
+  # #303; same restage-together fix. A single empty/missing arg stays a
+  # plain usage error.
+  if [ "$#" -gt 1 ]; then
+    echo "helper interface mismatch: the caller passed $# arguments but this helper only knows the <base-sha> interface. Restage both the calling hook and scripts/deadcode-baseline-growth-check.sh together (hook/helper version skew, issue #303)." >&2
+    exit 2
+  fi
   echo "usage: scripts/deadcode-baseline-growth-check.sh <base-sha>" >&2
   exit 2
 fi
