@@ -117,9 +117,18 @@ auto-complete additionally requires every step row terminal AND evidence-
 bearing. `false` restores the pre-HI-1 self-report behavior byte-identically
 (rollback flag; see [Features](../features.md#strict-completion-agentcompletion_strict-default-true)).
 
+**Review-disabled waiver (issue #293):** the strict gate EXEMPTS steps stamped
+`unreviewed` AND `review_waived`. The waiver is set only by the
+review-disabled terminalization branch (`agent.review.enabled=false` or no
+review manager) — a deployment where the review pipeline could never have
+produced evidence rows — so review-disabled deployments satisfy strict
+completion by construction instead of parking every task forever. A bare
+`unreviewed` step (a no-review path inside a review-ENABLED deployment, such
+as a reviewer error) carries no waiver and keeps blocking.
+
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `agent.completion_strict` | bool | true | Block silent task completion on unreviewed, evidence-less steps (D1/D2/D3); false = legacy behavior |
+| `agent.completion_strict` | bool | true | Block silent task completion on unreviewed, evidence-less steps (D1/D2/D3); `unreviewed`+`review_waived` steps are exempt (review-disabled deployments); false = legacy behavior |
 
 ### Notifications
 
