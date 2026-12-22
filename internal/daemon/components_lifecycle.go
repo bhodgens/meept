@@ -57,10 +57,26 @@ func registerConfigSyncReloadHooks(c *Components, syncer *config.ConfigSyncer, d
 	})
 
 	// meept.json5 (main daemon config): full hot-reload is out of scope.
-	// Surface a prominent warning so the operator knows a restart is needed.
+	// The ONE exception is the root [tools] timeout knobs (issue #263):
+	// the registry's Set/SetDefaultToolTimeout setters are safe to call
+	// live, so a changed main config re-arms the HI-3 budget in place —
+	// no restart — while every other section still needs the restart.
 	syncer.RegisterReloadHook("meept.json5", func(commitHash string) error {
-		logger.Warn("config sync: meept.json5 changed on disk; daemon restart required for full effect",
+		logger.Info("config sync: meept.json5 changed on disk; daemon restart required for full effect",
 			"commit", commitHash)
+		if c.ToolRegistry == nil {
+			logger.Debug("config sync: meept.json5 changed but ToolRegistry is nil; skipping timeout re-arm")
+			return nil
+		}
+		cfg, err := config.LoadDefault()
+		if err != nil {
+			return fmt.Errorf("reload meept.json5 [tools] timeouts: %w", err)
+		}
+		armToolRegistryTimeouts(c.ToolRegistry, cfg)
+		logger.Info("config sync: re-armed tool registry timeouts from meept.json5 [tools]",
+			"commit", commitHash,
+			"default_timeout_secs", cfg.Tools.DefaultTimeoutSecs,
+			"timeouts", len(cfg.Tools.Timeouts))
 		return nil
 	})
 

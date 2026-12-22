@@ -3012,17 +3012,25 @@ func (d *Daemon) rehydrateTurnJournal(ctx context.Context) (resumed int) {
 			// once and does not double-count").
 			return nil
 		case queue.StateClaimed, queue.StateProcessing:
-			// Issue #259a: the store's cutoff comparison is sub-second
-			// precise now, so this internal reset passes its cutoff
-			// WITHOUT the legacy -time.Second fudge — that fudge would
-			// spare a claim written inside the second before "now",
-			// recreating the stranded-claim shape this call exists to
-			// clear. Every claim/processing row left over from the boot
-			// reclaim above is pre-restart (the worker pool cannot have
-			// re-claimed between the two blocks' SQL statements without
-			// the row moving to pending first, which lands in the
-			// StatePending case).
-			if _, err := pq.ResetStaleClaimsAtStartup(ctx, time.Now()); err != nil {
+			// Issue #305: this reset used to be a full store sweep via
+			// ResetStaleClaimsAtStartup(ctx, time.Now()). Its cutoff
+			// matched EVERY claimed/processing row stamped before "now"
+			// — which on a cluster-shared store includes rows claimed by
+			// OTHER, LIVE nodes whose leases are still in the future
+			// (e2e cluster-reclaim scenario 03: a 60s lease stolen with
+			// 59s left, then run to completion by another node). The
+			// "every leftover claim is pre-restart" premise only holds on
+			// a single-node store at BOOT; this call runs in a RUNNING
+			// daemon whose DB may be shared. The requeue this closure
+			// exists for is ONE job: reset exactly that job to pending
+			// through the same store surface the cluster reclaim path
+			// uses (ResetToPending clears the claim columns and retires
+			// the attempt's claim_token, audit H5), leaving every other
+			// claim — local or remote, expired or live — to its own
+			// owner (ReclaimIfStale / ReclaimRemoteStale honor
+			// timeout_at; the boot sweep at :2876 owns pre-restart
+			// recovery).
+			if err := pq.Store().ResetToPending(ctx, job.ID); err != nil {
 				return fmt.Errorf("reset job to pending: %w", err)
 			}
 			return nil
@@ -3557,6 +3565,17 @@ func (d *Daemon) reloadConfig(ctx context.Context) error {
 		newCfg = d.fullConfig
 	} else {
 		d.fullConfig = newCfg
+	}
+
+	// HI-3 (issue #263): re-arm the tool registry's execution timeouts
+	// from the freshly loaded [tools] section. Without this the boot-time
+	// budget stays live after every reload and operator timeout tweaks
+	// need a restart. Atomicity: the arming setters and the per-call
+	// budget resolution share the registry's mutex, so a live execution
+	// either sees the old or the new budget whole — see
+	// armToolRegistryTimeouts.
+	if d.components != nil {
+		armToolRegistryTimeouts(d.components.ToolRegistry, newCfg)
 	}
 
 	// Reload MCP configuration if MCP is enabled

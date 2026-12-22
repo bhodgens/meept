@@ -72,6 +72,40 @@ func (r *Registry) SetToolTimeout(name string, d time.Duration) {
 	r.toolTimeouts[name] = d
 }
 
+// TimeoutBudgetFor exposes the resolved registry budget for one call
+// (the same precedence Execute applies: self-timeout declaration or MCP
+// dotted-name exempt → per-name override → default; 0 = do not wrap).
+// It is the observability seam for the reload paths (issue #263): a
+// config reload re-arms the budgets in place, and callers/tests can
+// verify the live budget without executing a tool against the clock.
+func (r *Registry) TimeoutBudgetFor(name string, tool Tool) time.Duration {
+	return r.timeoutFor(name, tool)
+}
+
+// ReplaceToolTimeouts atomically swaps the whole per-tool override map:
+// overrides that were configured before but are ABSENT from the new map
+// are removed (falling back to the default), absent-name additions are
+// set, and the swap happens under one lock so a concurrent Execute
+// resolves either the old map or the new map whole — never a mixture.
+// This is the config-reload seam (issue #263): a reload that drops a
+// tools.timeouts entry must not leave the stale override live. The boot
+// path may still use SetToolTimeout (a fresh registry has no stale
+// entries).
+func (r *Registry) ReplaceToolTimeouts(m map[string]time.Duration) {
+	if r == nil {
+		return
+	}
+	next := make(map[string]time.Duration, len(m))
+	for name, d := range m {
+		if d > 0 {
+			next[name] = d
+		}
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.toolTimeouts = next
+}
+
 // timeoutFor resolves the registry budget for one call, applying the
 // precedence: self-timeout declaration or MCP shape exempt (0), then the
 // per-name override, then the default. 0 means "do not wrap".
