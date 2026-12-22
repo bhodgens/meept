@@ -597,16 +597,19 @@ auto-complete. Under the strict default:
   no more silent force-completion.
 - The job-count auto-complete additionally requires every step row to be
   terminal AND evidence-bearing (`Task.AllStepsHaveTerminalEvidence`);
-  legacy jobs-only tasks keep the count rule with an Info audit marker.
+- legacy jobs-only tasks keep the count rule with an Info audit marker.
 
-**Review-disabled waiver (issue #293, HI-1 fix):** the strict gates exempt
-steps stamped `unreviewed` AND `review_waived`. The waiver is set only by the
-review-disabled terminalization branch — a deployment where the review
-pipeline could never produce evidence rows — so review-disabled deployments
-complete tasks by construction instead of parking every turn. A bare
-`unreviewed` step (a no-review path inside a review-ENABLED deployment, e.g.
-a reviewer error) carries no waiver and keeps blocking. The stamp is a
-persisted `task_steps.review_waived` column (registry migration 33).
+**Review-disabled audit stamp (issue #293, reconciled per owner ruling
+2026-12-21):** the review-disabled terminalization branch
+(`agent.review.enabled=false` or no review manager) additionally persists a
+`review_waived` stamp (`task_steps.review_waived` column, registry migration
+33) recording that no review pipeline could have run for that step. The
+stamp is an AUDIT record only — it does NOT exempt the step from either
+strict gate (agent D1, registry D3): the owner explicitly chose option (b)
+"keep the approval gate, surface as awaiting-approval" for review-disabled
+deployments, so a waived, evidence-less step parks its task exactly like a
+bare `unreviewed` step (e.g. a reviewer error inside a review-enabled
+deployment).
 
 Rollback: set `agent.completion_strict = false` — the pre-HI-1 self-report
 behavior ships byte-identically, no rebuild.

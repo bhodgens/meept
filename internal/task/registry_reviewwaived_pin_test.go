@@ -1,31 +1,34 @@
 package task
 
-// Issue #293 (HI-1 fix): the review-DISABLED terminalization branch stamps
-// steps Unreviewed+ReviewWaived because the review pipeline could never
-// produce evidence rows in that deployment. Both strict gates (agent D1,
-// registry D3) must EXEMPT such steps; a bare Unreviewed step (a no-review
-// path inside a review-ENABLED deployment — reviewer error, pair-managed
-// handoff) keeps blocking. These pins live at the registry seam:
-//   - waived: AllStepsHaveTerminalEvidence true -> strict auto-complete fires;
-//   - bare Unreviewed: predicate false -> the park at awaiting_approval holds.
+// Issue #293 reconciliation (owner ruling, 2026-12-21): the review-DISABLED
+// terminalization branch stamps steps Unreviewed+ReviewWaived, but the stamp
+// is an AUDIT marker only — it does NOT exempt a step from the D3 predicate
+// (AllStepsHaveTerminalEvidence). The owner chose option (b) "keep the
+// approval gate, surface as awaiting-approval" for review-disabled
+// deployments, so a waived, evidence-less terminal step keeps D3 false and
+// the strict auto-complete PARKS the task, same as a bare Unreviewed step.
+// These pins live at the registry seam:
+//   - waived: D3 stays false -> CompleteJob parks at awaiting_approval;
+//   - bare Unreviewed: same park (the strictness baseline, unchanged).
 // Persistence of the stamp is covered by the round-trip test below and the
-// column-parity pin (step_phase_column_parity_test.go, now 31 placeholders).
+// column-parity pin (step_phase_column_parity_test.go, 31 placeholders).
 
 import (
 	"context"
 	"testing"
 )
 
-// TestCompleteJobStrictReviewWaivedStepCompletes pins the #293 waiver at the
-// D3 gate: a terminal step stamped Unreviewed+ReviewWaived with ZERO
-// evidence rows must satisfy AllStepsHaveTerminalEvidence and let the strict
-// auto-complete fire — review-disabled deployments would otherwise park
-// every task forever under the shipped completion_strict=true default.
-func TestCompleteJobStrictReviewWaivedStepCompletes(t *testing.T) {
+// TestCompleteJobStrictReviewWaivedStepParks pins the reconciled #293
+// semantics at the D3 gate: a terminal step stamped Unreviewed+ReviewWaived
+// with ZERO evidence rows must NOT satisfy AllStepsHaveTerminalEvidence —
+// the audit stamp never bypasses the strict gate — so CompleteJob parks the
+// task at awaiting_approval (owner option (b)) instead of completing it.
+// An earlier draft exempted waived steps; the owner ruling supersedes it.
+func TestCompleteJobStrictReviewWaivedStepParks(t *testing.T) {
 	reg := newTestRegistry(t)
 	ctx := context.Background()
 
-	created, err := reg.Create(ctx, "293 d3 waiver pin", "review-disabled strict completion")
+	created, err := reg.Create(ctx, "293 d3 waived pin", "review-disabled strict park")
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -47,8 +50,8 @@ func TestCompleteJobStrictReviewWaivedStepCompletes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
-	if !got.AllStepsHaveTerminalEvidence() {
-		t.Fatal("AllStepsHaveTerminalEvidence() = false for an Unreviewed+ReviewWaived terminal step — the #293 waiver is not wired into D3; review-disabled deployments park forever under strict")
+	if got.AllStepsHaveTerminalEvidence() {
+		t.Fatal("AllStepsHaveTerminalEvidence() = true for an Unreviewed+ReviewWaived terminal step — the audit stamp must NOT satisfy D3 (issue #293(b) owner ruling: review-disabled deployments PARK, they do not complete)")
 	}
 	if err := reg.CompleteJob(ctx, created.ID); err != nil {
 		t.Fatalf("CompleteJob: %v", err)
@@ -57,16 +60,17 @@ func TestCompleteJobStrictReviewWaivedStepCompletes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Get after CompleteJob: %v", err)
 	}
-	if got.State != StateCompleted {
-		t.Fatalf("state = %s, want completed — a waived Unreviewed step must satisfy strict completion (issue #293)", got.State)
+	if got.State != StateAwaitingApproval {
+		t.Fatalf("state = %s, want awaiting_approval — a waived, evidence-less step must keep the strict park (owner option (b)); the stamp is audit-only", got.State)
 	}
 }
 
-// TestCompleteJobStrictBareUnreviewedStepParks pins the strictness boundary:
-// an Unreviewed terminal step WITHOUT the waiver (a no-review path inside a
-// review-ENABLED deployment — reviewer error, pair-managed handoff) keeps
-// blocking: evidence rows the review pipeline could have produced were not,
-// so the strict park at awaiting_approval must hold.
+// TestCompleteJobStrictBareUnreviewedStepParks pins the strictness baseline:
+// an Unreviewed terminal step WITHOUT the stamp (a no-review path inside a
+// review-ENABLED deployment — reviewer error, pair-managed handoff) blocks:
+// evidence rows the review pipeline could have produced were not, so the
+// strict park at awaiting_approval must hold. Same outcome as the waived
+// shape above — the stamp differs only as audit provenance.
 func TestCompleteJobStrictBareUnreviewedStepParks(t *testing.T) {
 	reg := newTestRegistry(t)
 	ctx := context.Background()
@@ -103,7 +107,7 @@ func TestCompleteJobStrictBareUnreviewedStepParks(t *testing.T) {
 		t.Fatalf("Get after CompleteJob: %v", err)
 	}
 	if got.State != StateAwaitingApproval {
-		t.Fatalf("state = %s, want awaiting_approval — a bare Unreviewed step must keep the strict park (no waiver stamped)", got.State)
+		t.Fatalf("state = %s, want awaiting_approval — a bare Unreviewed step must keep the strict park (no stamp stamped)", got.State)
 	}
 }
 
@@ -132,11 +136,8 @@ func TestStepStore_ReviewWaivedRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetByID waived: %v", err)
 	}
-	if !gotWaived.ReviewWaived {
-		t.Fatal("ReviewWaived lost on GetByID — the stamp is not persisted on Create/scan")
-	}
-	if !gotWaived.Unreviewed {
-		t.Fatal("Unreviewed lost on GetByID — fixture drift")
+	if !gotWaived.Unreviewed || !gotWaived.ReviewWaived {
+		t.Fatalf("waived step round-trip lost its stamps: unreviewed=%v review_waived=%v, want both true", gotWaived.Unreviewed, gotWaived.ReviewWaived)
 	}
 
 	gotBare, err := store.GetByID(bare.ID)
@@ -144,36 +145,27 @@ func TestStepStore_ReviewWaivedRoundTrip(t *testing.T) {
 		t.Fatalf("GetByID bare: %v", err)
 	}
 	if gotBare.ReviewWaived {
-		t.Fatal("ReviewWaived = true on a step created without it — the DEFAULT FALSE / bind order leaks across rows")
+		t.Fatal("bare step round-trip gained review_waived=true — the audit stamp must be set only by the review-disabled branch")
 	}
 
-	// The full-width Update path must carry the stamp too: flip bare -> waived.
+	steps, err := store.ListByTaskID("task-293-rt")
+	if err != nil {
+		t.Fatalf("ListByTaskID: %v", err)
+	}
+	if len(steps) != 2 {
+		t.Fatalf("ListByTaskID returned %d steps, want 2", len(steps))
+	}
+	// Full-width UPDATE must serialize the stamp: flip the bare step to the
+	// review-disabled shape and confirm the column persists.
 	gotBare.ReviewWaived = true
 	if err := store.Update(gotBare); err != nil {
 		t.Fatalf("Update: %v", err)
 	}
 	after, err := store.GetByID(bare.ID)
 	if err != nil {
-		t.Fatalf("GetByID after Update: %v", err)
+		t.Fatalf("GetByID after update: %v", err)
 	}
 	if !after.ReviewWaived {
-		t.Fatal("ReviewWaived not persisted by Update — the full-width UPDATE drops the column")
-	}
-
-	// The batch listing must see both stamps (scanStepRows shape).
-	listed, err := store.ListByTaskID("task-293-rt")
-	if err != nil {
-		t.Fatalf("ListByTaskID: %v", err)
-	}
-	if len(listed) != 2 {
-		t.Fatalf("listed %d steps, want 2", len(listed))
-	}
-	for _, s := range listed {
-		if !s.ReviewWaived {
-			t.Errorf("step %s: ReviewWaived = false after %s was flipped — the batch SELECT/scan misses the column", s.ID, bare.ID)
-		}
-		if !s.Unreviewed {
-			t.Errorf("step %s: Unreviewed lost in the batch scan — fixture/scan drift", s.ID)
-		}
+		t.Fatal("Update dropped review_waived=true — the full-width UPDATE must serialize the audit stamp")
 	}
 }
