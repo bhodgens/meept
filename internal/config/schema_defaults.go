@@ -567,9 +567,15 @@ func DefaultConfig() *Config {
 			LLMFilterExternal:           false,
 			RequireConfirmationHigh:     true,
 			RequireConfirmationCritical: true,
-			BlockFinancial:              true,
-			AllowedPaths:                []string{"~/*"},
-			BlockedPaths:                []string{"~/.ssh/*", "~/.gnupg/*", "~/.meept/meept.toml"},
+			// #304: the base-rule confirmation gate ships ON — the
+			// mid-turn HITL confirm sink (tool_calls.confirm) is always
+			// wired by the daemon, so a NeedsConfirm verdict parks as an
+			// operator-resolvable pending call (attention feed), and
+			// the auto-pass set keeps the tell-the-user surface flowing.
+			RequireConfirmSendActions: true,
+			BlockFinancial:            true,
+			AllowedPaths:              []string{"~/*"},
+			BlockedPaths:              []string{"~/.ssh/*", "~/.gnupg/*", "~/.meept/meept.toml"},
 			// Issue #137: the #138 per-session path jail (re-homed in
 			// 9f17e855/#157) armed only when this switch is on, and it was
 			// off everywhere — DefaultConfig, the shipped config, the bench

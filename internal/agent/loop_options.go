@@ -776,6 +776,52 @@ func (l *AgentLoop) recordTurnTotal(_ int) {
 	// report point without reintroducing the overwrite bug.
 }
 
+// SetConfirmSink arms the confirm sink on the loop's executor (the
+// #304 daemon wiring seam — the loop-level twin of SetSecurityChecker,
+// which re-points its executor the same way). Nil-safe: a nil loop or a
+// nil registry is a no-op; a loop without an executor yet is a no-op.
+func (l *AgentLoop) SetConfirmSink(reg *ConfirmPendingRegistry) {
+	if l == nil || reg == nil {
+		return
+	}
+	l.mu.Lock()
+	if l.executor != nil {
+		l.executor.SetConfirmSink(reg)
+	}
+	l.mu.Unlock()
+}
+
+// ConfirmPending returns the loop executor's confirm-pending registry
+// (nil when the executor has no sink wired — the tool_calls.confirm RPC
+// degrades to "not configured" rather than answering against nothing).
+func (l *AgentLoop) ConfirmPending() *ConfirmPendingRegistry {
+	if l == nil {
+		return nil
+	}
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	if l.executor == nil {
+		return nil
+	}
+	return l.executor.ConfirmPending()
+}
+
+// ExecuteApproved dispatches an operator-approved parked call through
+// the loop executor's normal path (the tool_calls.confirm approve half;
+// #304). Nil loop/executor answers a failure envelope, never a panic.
+func (l *AgentLoop) ExecuteApproved(ctx context.Context, row PendingToolCall) *ExecutionResult {
+	if l == nil {
+		return &ExecutionResult{ToolCallID: row.Call.ID, Success: false, Error: "agent loop not configured"}
+	}
+	l.mu.RLock()
+	exec := l.executor
+	l.mu.RUnlock()
+	if exec == nil {
+		return &ExecutionResult{ToolCallID: row.Call.ID, Success: false, Error: "agent loop has no executor"}
+	}
+	return exec.ExecuteApproved(ctx, row)
+}
+
 // SessionID returns the loop's session identifier (the identity the loop was
 // constructed with). Read-only, used for tool-context session attribution
 // (DSH-6); may be empty on degenerate loops.

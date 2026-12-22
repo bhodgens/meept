@@ -649,6 +649,12 @@ type Components struct {
 	// Reflection engine for auto-lint/test fixing
 	ReflectionEngine *agent.ReflectionEngine
 
+	// ConfirmPending is the #304 confirm-pending registry (parked
+	// NeedsConfirm tool calls awaiting operator confirmation through
+	// tool_calls.confirm). Nil only when the template loop is unwired
+	// (no sink armed; executors keep the legacy hard-deny posture).
+	ConfirmPending *agent.ConfirmPendingRegistry
+
 	// Web API server
 	WebServer *web.Server
 

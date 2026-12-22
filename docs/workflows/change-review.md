@@ -181,6 +181,34 @@ Rules that make it cheap and correct:
 counted by `attention.list` and not by `asks`, the same way `gate_approval` and
 `budget` are.
 
+## The `tool_confirm` kind (issue #304)
+
+Staged file changes have a twin: parked **tool calls**. When the security
+gate marks a call confirm-class (`NeedsConfirm` — the send_message rule
+family carries `RequiresConfirmation=true`, armed by
+`security.require_confirm_send_actions`), the executor parks it in the
+confirm-pending registry and returns the model an actionable error
+(`action requires operator confirmation (confirmation_id: conf-…). The
+turn ends here; … Do not retry this call.`). The turn ends; the call does
+not run until an operator answers.
+
+- **Auto-pass.** `reply_to_user` never parks (`autoPassTools` beside
+  `ToolActionMap` in `internal/agent/executor.go`): parking the
+  tell-the-user surface would hang the conversation. Outbound
+  agent/team messaging (`send_agent_message`, `team_message`,
+  `request_handoff`) parks when the rule demands confirmation.
+- **Feed shape.** The seventh attention kind `tool_confirm` mirrors
+  `changes`: session-scoped at the source, project-attributed through
+  the session binding, one aggregate read
+  (`ConfirmPendingRegistry.GetBySessions`) per `attention.list`. Item
+  ids are `att:tool_confirm:<session_id>:<confirmation_id>`.
+- **Resolve verbs.** Item-level resolve approves
+  (`tool_calls.confirm {id, approve: true}`); option B rejects
+  (`approve: false`) at option level. Both dispatch the registered RPC
+  (`internal/daemon/confirm_rpc.go`) — approve executes the staged call
+  through the executor's normal path, reject drops it with "rejected by
+  operator".
+
 ## CLI
 
 The CLI covers the journal side (see `meept changes --help`):

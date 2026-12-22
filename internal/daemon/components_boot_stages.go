@@ -184,6 +184,15 @@ func stageS01ModelsSecurity(c *Components, cfg *config.Config, logger *slog.Logg
 		RequireConfirmationHigh:     cfg.Security.RequireConfirmationHigh,
 		RequireConfirmationCritical: cfg.Security.RequireConfirmationCritical,
 	}
+	// #304: arm the base-rule confirmation gate. The daemon ALWAYS wires
+	// the HITL confirm sink (wireConfirmSink -> tool_calls.confirm +
+	// attention feed), so a NeedsConfirm verdict parks as an
+	// operator-resolvable pending call instead of hard-denying — the
+	// precondition that made this flag dangerous (defaultSendConfirmAutoPass
+	// keeps reply_to_user/ask/exit_plan_mode flowing; ask/exit_plan_mode
+	// park harmlessly and the model's turn ends with an actionable
+	// message) no longer holds.
+	secCfg.RequireConfirmSendActions = cfg.Security.RequireConfirmSendActions
 	// C5 file backstop (agent-groups 03-mutation-gate): arm the
 	// groups-backstop stage when default_managed=true so non-admin agents
 	// are denied file/shell access to the users store, agent definitions,

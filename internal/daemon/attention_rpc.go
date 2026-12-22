@@ -225,6 +225,28 @@ func registerAttentionRPC(c *Components, server *rpc.Server, planStore *plan.SQL
 				return changes, nil
 			}
 		}
+		// tool_confirm source (#304): aggregate parked-call read over
+		// the confirm sink the daemon wired (components.ConfirmPending).
+		if c.ConfirmPending != nil {
+			confReg := c.ConfirmPending
+			deps.ListPendingToolCalls = func(_ context.Context, sessionIDs []string) ([]rpc.AttentionPendingToolCall, error) {
+				rows := confReg.GetBySessions(sessionIDs)
+				parked := make([]rpc.AttentionPendingToolCall, 0, len(rows))
+				for _, row := range rows {
+					parked = append(parked, rpc.AttentionPendingToolCall{
+						ID:        row.ID,
+						SessionID: row.SessionID,
+						AgentID:   row.AgentID,
+						ToolName:  row.ToolName,
+						Action:    row.Action,
+						Risk:      row.Risk,
+						ArgsJSON:  agent.ParkedArgsJSON(row.Args),
+						CreatedAt: row.CreatedAt,
+					})
+				}
+				return parked, nil
+			}
+		}
 		// changes source: session->project/goal attribution, one bulk read.
 		if c.SessionStore != nil {
 			if scopes, ok := c.SessionStore.(sessionScopeLister); ok {
