@@ -2294,6 +2294,27 @@ func isClientError(err error) bool {
 	return false
 }
 
+// GoalResolverSetter is implemented by LLM clients that accept the
+// taskID -> goalID resolver seam (mission-control foundation leaf 02).
+// Every client class records goal attribution through the same embedded
+// goalResolverSeam (*Client, *AnthropicClient, *CodexClient).
+type GoalResolverSetter interface {
+	SetGoalResolver(fn func(taskID string) string)
+}
+
+// AttachGoalResolver attaches the taskID -> goalID resolver to a Chatter
+// when the underlying client implements GoalResolverSetter. No-op
+// otherwise (unknown Chatter implementations keep their current
+// behavior). Nil-safe, mirroring AttachUsageStore.
+func AttachGoalResolver(chatter Chatter, fn func(taskID string) string) {
+	if chatter == nil || fn == nil {
+		return
+	}
+	if gr, ok := chatter.(GoalResolverSetter); ok {
+		gr.SetGoalResolver(fn)
+	}
+}
+
 // UsageStoreAttacher is implemented by LLM clients that can record
 // per-provider/per-agent token accounting into the app-level metrics
 // store (metrics.db llm_calls).
