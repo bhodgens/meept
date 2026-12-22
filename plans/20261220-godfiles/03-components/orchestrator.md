@@ -44,23 +44,25 @@ Two phases, deliberately separated:
 
 ### Phase B (stage carve, dispatched only after A lands)
 
-Owner ruling (2026-12-21): TWELVE group commits — between the 6 coarse groups
-and one-commit-per-stage (26). 2-3 stages per leaf, sizes 186-797 lines.
+Owner ruling (2026-12-21): twelve group commits. Shipped grouping:
 
-| Leaf | Stages | Lines | Status |
+| Leaf | Stages carved | File | Status |
 |---|---|---|---|
-| B01 | S00 prologue + S01 models/security | 186 | BLOCKED (after A) |
-| B02 | S02 LLM stack (single 719-line stage) | 719 | BLOCKED |
-| B03 | S03 tools + S04 providers + S05 runtime + S06 learning | 543 | BLOCKED |
-| B04 | S07 agent loop + S08 hooks/gates (S08 keeps inline cleanup) | 452 | BLOCKED |
-| B05 | S09 shadow/notify + S10 status/memory + S11 cluster | 479 | BLOCKED |
-| B06 | S12 session store (inline cleanup) + S13 parks/journal + S14 session handler | 436 | BLOCKED |
-| B07 | S15 queue + S16 task registry/MCP + S17 changes/PTY | 451 | BLOCKED |
-| B08 | S18 tools block + S19 multagent mega-block | 797 | BLOCKED |
-| B09 | S20 orchestrator-in-if + S21 reflection/fences | 567 | BLOCKED |
-| B10 | S22 job processor + S23 web/telegram | 364 | BLOCKED |
-| B11 | S24 employees + S25 voice/sync (S25 keeps inline cleanup) | 466 | BLOCKED |
-| B12 | shell: bootState (13 fields) + ordered stage calls; move stage groups into components_boot_*.go | — | BLOCKED |
+| B01 | S00 prologue + S01 models/security | components_boot_stages.go | DONE |
+| B02 | S02 LLM stack | components_boot_stages.go | DONE |
+| B03 | S03 tools + S04 providers + S05 runtime + S06 learning | components_boot_core.go | DONE |
+| B04 | S07 agent loop + S08 hooks/gates | components_boot_agent.go | DONE |
+| B05 | S09 shadow/notify + S10 status/memory + S11 cluster | components_boot_services.go | DONE |
+| B06 | S12 session store + S13 parks/journal + S14 session handler | components_boot_session.go | DONE |
+| B07 | S15 queue + S16 task registry/MCP + S17 changes/runtime/PTY | components_boot_wiring.go | DONE |
+| B08 | S18 tool registration + S19+S20 multi-agent block (one conditional, cannot split) | components_boot_multagent.go | DONE |
+| B09 | S21 reflection/fences + S22 job processor | components_boot_runtime2.go | DONE |
+| B10 | S23 web/Telegram/bots + S24 employees | components_boot_surfaces2.go | DONE |
+| B11 | S25 voice/sync tail | components_boot_tail.go | DONE |
+| B12 | shell: NewComponents doc block naming the stage order + invariants; ratchet tightened to the measured floor (1,325) | components.go | DONE |
+
+Result: components.go 13,187 -> 1,325 lines (spine + shell), every stage in a
+components_boot_*.go sibling, ratchet pinned at 1,325 / shards <= 2,600.
 
 Each B-leaf: carve its stages into `stageNN` funcs taking `*bootState`,
 prove body equivalence (whitespace-normalized diff vs the original slice),
@@ -106,8 +108,8 @@ gofmt/goimports; moved code keeps its //nolint directives.
 
 | Phase | Status |
 |---|---|
-| A | PENDING (leaves A1-A4) |
-| B | BLOCKED (needs A + owner go) |
+| A | COMPLETE (A1-A4) |
+| B | COMPLETE (B01-B12) |
 
 ## Open Questions
 

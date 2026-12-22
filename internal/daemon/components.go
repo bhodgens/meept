@@ -1102,11 +1102,21 @@ func aliasCurrentModel(resolver *llm.Resolver, alias string) (*llm.ModelConfig, 
 	return mc, true
 }
 
-// NewComponents creates all daemon components from configuration.
-// NewComponents creates agent components. If modelsCfg is non-nil, it uses the
-// injected config instead of loading from disk.
-// The provided ctx controls the lifecycle of background goroutines spawned by
-// Components; when ctx is cancelled they will exit.
+// NewComponents creates all daemon components from configuration: the empty
+// DataDir guard, the Components literal, then the ordered boot stages.
+// Each stage lives in a components_boot_*.go sibling file; the order here is
+// load-bearing, not cosmetic:
+//   - S17 writes the package global runtimeWireSandboxLater BEFORE
+//     registerBuiltinTools (S18) reads it, or the sandbox silently degrades;
+//   - S11 refuses a broken users store when multiuser is enabled (#242) and
+//     S12 refuses a non-durable in-memory session store (HI-2), so those
+//     stages return errors the caller propagates at their original positions;
+//   - S08, S23 and S25 keep their inline failure cleanup (soul, web key,
+//     SMSStore) inside the stage, and the caller returns immediately.
+//
+// If modelsCfg is non-nil, it is used instead of loading models.json5 from
+// disk. The provided ctx controls the lifecycle of background goroutines
+// spawned by Components; when ctx is cancelled they will exit.
 func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageBus, logger *slog.Logger, modelsCfg ...*config.ModelsConfig) (*Components, error) {
 	// Fail fast on an empty DataDir BEFORE any component derives sqlite
 	// paths from it: filepath.Join("", "x.db") yields a CWD-relative path,
