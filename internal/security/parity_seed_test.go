@@ -121,3 +121,92 @@ func TestSeedRuleParitySendMessage(t *testing.T) {
 		t.Error("pkg/security send_message RequiresConfirmation = false, want true")
 	}
 }
+
+// TestPkgSecurityActionsSeededInternally is the #260 reverse pin: every
+// pkg/security BuiltinRules action must appear in the internal seed with
+// its exact risk class, OR be a documented member of a known divergence
+// family. The DB engine is the enforcement reference for the tool gate
+// (internal/daemon/toolgate.go); an action pkg knows about but internal
+// does not seed falls to the DB engine's fail-closed default (CRITICAL +
+// confirm, engine.go lookupBaseRule), so the two paths disagree on live
+// traffic. Live instance at write time: skills_create/skills_patch are
+// HIGH + requires_confirmation in the internal seed (self-modification)
+// while pkg/security has no row for them — the loop maps those tools to
+// skill_execute MEDIUM instead (internal/agent/executor.go ToolActionMap
+// note). Add to a family below only with the mapping decision in
+// writing.
+func TestPkgSecurityActionsSeededInternally(t *testing.T) {
+	internal := internalSeedsByAction()
+
+	// Documented divergence families: actions with no internal seed by
+	// deliberate decision, with the reason on the family. The value is
+	// documentation only — membership is the exclusion.
+	divergences := map[string]string{
+		// Executor mapping divergence: the loop never consults a skills_*
+		// action (internal/agent/executor.go ToolActionMap).
+		"skills_create": "executor maps skills_create -> skill_execute (internal/agent/executor.go ToolActionMap)",
+		"skills_patch":  "executor maps skills_patch -> skill_execute (internal/agent/executor.go ToolActionMap)",
+	}
+
+	// Loop-only surfaces: the tool gate (internal/daemon/toolgate.go)
+	// classifies registry tools by CATEGORY (gateActionForCategory ->
+	// file_write / network_request / shell_execute / file_read), never by
+	// these fine-grained pkg actions, so the DB engine cannot meet them;
+	// pkg/security is their only enforcer (agent loop, RPC security
+	// surface). Seeding them in the DB would rate registry traffic under
+	// classes the gate never sends. Same exclusion semantics as the map
+	// above; add an action here only with the gating decision in writing.
+	loopOnlyActions := map[string]struct{}{
+		"agent_delegate":   {},
+		"codemode":         {},
+		"contact":          {},
+		"generate_image":   {},
+		"generate_video":   {},
+		"goal_read":        {},
+		"goal_write":       {},
+		"job_start":        {},
+		"job_status":       {},
+		"job_stop":         {},
+		"kanban_read":      {},
+		"kanban_write":     {},
+		"ledger_read":      {},
+		"ledger_write":     {},
+		"memory_read":      {},
+		"memory_write":     {},
+		"platform_read":    {},
+		"skill_execute":    {},
+		"subagent_control": {},
+		"task_read":        {},
+		"task_write":       {},
+		"voice_call":       {},
+	}
+
+	var missing []string
+	for action, pkgRule := range pkgsecurity.BuiltinRules {
+		if _, documented := divergences[action]; documented {
+			continue
+		}
+		if _, loopOnly := loopOnlyActions[action]; loopOnly {
+			continue
+		}
+		seeds, ok := internal[action]
+		if !ok {
+			missing = append(missing, action)
+			continue
+		}
+		exactClassSeen := false
+		for _, seed := range seeds {
+			// Independent iota enums with the same SAFE..CRITICAL order.
+			if int(seed.RiskLevel) == int(pkgRule.RiskLevel) {
+				exactClassSeen = true
+			}
+		}
+		if !exactClassSeen {
+			t.Errorf("action %q: no internal/security seed row carries the pkg/security class %s (risk drift between engines)", action, pkgRule.RiskLevel)
+		}
+	}
+	if len(missing) > 0 {
+		sort.Strings(missing)
+		t.Errorf("pkg/security actions with NO internal/security seed row (the DB tool gate defaults them fail-closed, the agent loop trusts BuiltinRules — enforcement diverges): %v; seed them, or document the divergence family in this test", missing)
+	}
+}
