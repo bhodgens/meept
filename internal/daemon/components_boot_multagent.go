@@ -392,6 +392,11 @@ func stageS19MultiAgent(c *Components, cfg *config.Config, logger *slog.Logger, 
 			// Decision-log level (agent-groups leaf 04): the C2 decision
 			// lines on dispatched/specialist turns honor the knob too.
 			DecisionLogLevel: cfg.Security.Groups.DecisionLogLevel,
+			// Tool-call idempotency (issue #298 first slice): task-scoped
+			// loops (GetForTask/createLoop) must carry the layer — the
+			// template-loop-only wiring would leave every dispatched step
+			// turn un-deduped. Nil when the flag is off (legacy path).
+			ToolIdempotency: c.ToolIdempotency,
 			// Codemode grant (token-efficiency branch 02 leaf 02): pass
 			// [agent.tools].codemode_enabled into the registry so filterTools
 			// unions the codemode tool into each scoped agent's filtered

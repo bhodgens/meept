@@ -587,6 +587,20 @@ func WithResultCache(cache *ResultCache) LoopOption {
 	}
 }
 
+// WithToolIdempotency wires the tool-call idempotency layer (issue #298
+// first slice, tools.idempotency.enabled). Nil layer is a no-op: the
+// loop constructs its executor WITHOUT the dedupe seam — byte-identical
+// legacy. The layer's scope provider is bound to the loop after
+// executor construction (loop_constructor.go), so per-task scopes are
+// read live at dispatch time.
+func WithToolIdempotency(idem *ToolIdempotency) LoopOption {
+	return func(l *AgentLoop) {
+		if idem != nil {
+			l.idempotency = idem
+		}
+	}
+}
+
 // WithProgressEnabled enables or disables progress event publishing.
 func WithProgressEnabled(enabled bool) LoopOption {
 	return func(l *AgentLoop) {

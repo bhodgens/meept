@@ -57,15 +57,22 @@ data_dir = "~/.meept"
 ### allow_in_memory
 - **Type**: bool
 - **Default**: `false`
-- **Description**: Durability fallback gate (HI-2). The session store is
-  SQLite (`<data_dir>/sessions.db`). If it fails to open at boot, the
-  daemon **refuses to start** by default and the error names the failed
-  path — serving chat on an in-memory store that forgets every session at
-  exit is worse than not starting. Set `true` only deliberately: the
-  daemon then boots DEGRADED, logs ERROR, and every status surface (RPC
-  `status`/`daemon.status`, `GET /api/v1/status`) reports
-  `"persistence": "degraded"` so clients can see that sessions will not
-  survive a restart.
+- **Description**: Durability fallback gate (HI-2, extended to all four
+  fallback sites by #268). The durable stores refuse to boot silently
+  degraded: the SQLite session store (`<data_dir>/sessions.db`), the park
+  store (`<data_dir>/parks.db` — parked turns and gate checkpoints), and the
+  turn journal (`<data_dir>/turnjournal.db`, `daemon.turn_journal_enabled`
+  ships ON) each **refuse to start** the daemon by default when their open
+  fails, and the error names the failed path — serving chat on stores that
+  silently forget data is worse than not starting. Set `true` only
+  deliberately: the daemon then boots DEGRADED, logs ERROR naming the path,
+  and every status surface (RPC `status`/`daemon.status`,
+  `GET /api/v1/status`) reports `"persistence": "degraded"` so clients can
+  see which durability was lost. Two best-effort sites degrade loudly
+  without this flag: the cluster dual store
+  (`<data_dir>/gossip/` local.db + gossip.db) and the agent-state persister
+  (`metrics.db/agent_states`) each log ERROR and set the same
+  `"persistence": "degraded"` status instead of the old silent Warn.
 
 ## Log Levels
 

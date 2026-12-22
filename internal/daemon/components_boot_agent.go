@@ -47,6 +47,12 @@ func stageS07AgentLoop(c *Components, cfg *config.Config, logger *slog.Logger, m
 	agentOpts := []agent.LoopOption{
 		agent.WithMessageBus(msgBus),
 		agent.WithLoopLogger(logger),
+		// Tool-call idempotency (issue #298 first slice): nil when
+		// tools.idempotency.enabled is false or the store failed to
+		// open — the loop then constructs its executor without the
+		// dedupe seam (byte-identical legacy). Shared with per-session
+		// clones via ConfigSnapshot's executor clone.
+		agent.WithToolIdempotency(c.ToolIdempotency),
 		// D11 slot priority (tree 04 leaf 03): the daemon loop is the
 		// user-facing chat loop -- its llm.Chat turns acquire model
 		// slots on the interactive lane when concurrency is capped.

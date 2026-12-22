@@ -1144,6 +1144,9 @@ type Executor struct {
 	// injected (guard inert, pre-seam behavior). Guarded by mu; set via
 	// SetTurnTokensProvider.
 	turnTokensProvider func() int
+	// idempotency holds the tool-call dedupe layer (issue #298 first
+	// slice). Nil store = flag off = byte-identical legacy path.
+	idempotency *ToolIdempotency
 	// (dynamic-tools leaf 06 / bughunt agent-core F-3: the per-episode
 	// ExposurePlan no longer lives on the executor. One executor field
 	// cannot adjudicate interleaved conversations on a session-long loop
@@ -1184,6 +1187,18 @@ func WithExecutorCache(cache *ResultCache) ExecutorOption {
 	return func(e *Executor) {
 		if cache != nil {
 			e.cache = cache
+		}
+	}
+}
+
+// WithExecutorIdempotency wires the tool-call dedupe layer (issue #298
+// first slice, tools.idempotency.enabled). Nil layer = flag off =
+// byte-identical legacy path. The executor consults it inside Execute
+// AFTER every authorization gate and BEFORE the result-cache lookup.
+func WithExecutorIdempotency(idem *ToolIdempotency) ExecutorOption {
+	return func(e *Executor) {
+		if idem != nil {
+			e.idempotency = idem
 		}
 	}
 }
@@ -1586,6 +1601,33 @@ func (e *Executor) Execute(ctx context.Context, toolCall llm.ToolCall) *Executio
 		}
 	}
 
+	// Tool-call idempotency (issue #298 first slice, tools.idempotency.enabled).
+	// Consulted AFTER every authorization gate (same placement rule as the
+	// result cache below: a replay must never bypass authorization) and
+	// BEFORE the cache lookup. Nil layer = flag off = byte-identical
+	// legacy. Only the protected first-slice tools (file_write,
+	// reply_to_user) reach the store; a completed prior returns the
+	// RECORDED outcome marked idempotent_replay without re-executing, and
+	// an in-flight row inside the lease window refuses re-execution.
+	var idemKey string
+	if e.idempotency != nil && IdempotentToolNames[toolName] {
+		idemScope := ""
+		if e.idempotency.scopeNow != nil {
+			idemScope = e.idempotency.scopeNow()
+		}
+		out := e.idempotency.beginKey(ctx, toolName, idemScope, IdempotencyKey(toolName, idemScope, args))
+		if out.replay != nil {
+			out.replay.ToolCallID = toolCall.ID
+			e.logger.Info("Idempotent replay of prior tool result",
+				"agent", e.agentID,
+				"tool", toolName,
+			)
+			e.publishToolComplete(toolCall.ID, toolName, out.replay)
+			return out.replay
+		}
+		idemKey = out.key
+	}
+
 	// Result-cache lookup (agent.cache.enabled, opt-in, default off).
 	// bughunt A2-5: this block USED to sit at the very top of Execute,
 	// before the exposure-plan hard gate, the group gate, and
@@ -1651,6 +1693,12 @@ func (e *Executor) Execute(ctx context.Context, toolCall llm.ToolCall) *Executio
 		}
 		if isToolTimeoutErr(toolErr) {
 			res.ErrCode = toolTimeoutErrCode
+		}
+		// Idempotency: a FAILED execution records nothing — the claim row
+		// stays result-less, and the next identical call re-executes after
+		// the lease window (retry semantics preserved, issue #298).
+		if idemKey != "" {
+			e.idempotency.abandon(ctx, idemKey, toolName)
 		}
 		return res
 	}
@@ -1747,6 +1795,15 @@ func (e *Executor) Execute(ctx context.Context, toolCall llm.ToolCall) *Executio
 		// tool's machine-readable class through to the envelope too.
 		result.IsBreakableRepeat = true
 		result.ErrCode = resultErrCode
+		// Idempotency: a failed verdict records NOTHING (abandon the
+		// claim) — the next identical call re-executes after the lease.
+		if idemKey != "" {
+			e.idempotency.abandon(ctx, idemKey, toolName)
+		}
+	} else if idemKey != "" {
+		// Idempotency: record the successful outcome so any retried
+		// identical call replays it without re-executing (issue #298).
+		e.idempotency.complete(ctx, idemKey, toolName, result)
 	}
 
 	// Publish tool.execution.complete event after successful execution

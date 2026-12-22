@@ -52,20 +52,29 @@ type DaemonConfig struct {
 	// an append-only step ledger over <DataDir>/turnjournal.db so a
 	// daemon killed mid-turn resumes at the NEXT STEP instead of
 	// re-running the job from step 1. Wiring landed in leaves 02/03 of
-	// that tree. When the store fails to open the daemon boots
-	// best-effort (Warn, legacy step pipeline).
+	// that tree. When the store fails to open the daemon refuses boot
+	// unless daemon.allow_in_memory opts in (#268); the opt-in keeps the
+	// legacy step pipeline but LOUD (ERROR + DegradedPersistence).
 	TurnJournalEnabled bool `json:"turn_journal_enabled"   toml:"turn_journal_enabled"`
-	// AllowInMemory is the operator opt-in for the in-memory session
-	// store fallback (HI-2, review-hardening finding B). When the
-	// SQLite session store fails to open at boot, the daemon REFUSES
-	// to start by default (false): serving chat on a store that forgets
-	// every session at exit is worse than not starting, and the old
-	// Warn-and-continue path made the data loss invisible. With
-	// allow_in_memory=true the daemon boots degraded instead — it logs
-	// ERROR, sets Components.DegradedPersistence, and every status
-	// surface (RPC "status"/"daemon.status", GET /api/v1/status)
-	// carries "persistence":"degraded" so clients can see the loss of
-	// durability. Shipped default FALSE is deliberate (opt-in rule,
+	// AllowInMemory is the operator opt-in for the in-memory/durable-store
+	// fallbacks (HI-2, review-hardening finding B; extended to all four
+	// silent-fallback sites by #268). When the SQLite session store
+	// (sessions.db), the park store (parks.db), or the turn journal
+	// (turnjournal.db, ships enabled via daemon.turn_journal_enabled)
+	// fails to open at boot, the daemon REFUSES to start by default
+	// (false): serving chat on stores that silently forget parked turns,
+	// gate checkpoints, or journaled steps is worse than not starting,
+	// and the old Warn-and-continue paths made the data loss invisible.
+	// With allow_in_memory=true the daemon boots degraded instead — it
+	// logs ERROR naming the failed path, sets
+	// Components.DegradedPersistence, and every status surface (RPC
+	// "status"/"daemon.status", GET /api/v1/status) carries
+	// "persistence":"degraded" so clients can see the loss of
+	// durability. Two best-effort sites degrade loudly WITHOUT this
+	// flag: the cluster dual store (gossip/ local.db+gossip.db) and the
+	// agent-state persister (metrics.db/agent_states) log ERROR and set
+	// the same DegradedPersistence status instead of a silent Warn.
+	// Shipped default FALSE is deliberate (opt-in rule,
 	// docs/agents/opt-in-defaults.md): the fallback is a footgun, not a
 	// feature.
 	AllowInMemory    bool                 `json:"allow_in_memory"        toml:"allow_in_memory"`

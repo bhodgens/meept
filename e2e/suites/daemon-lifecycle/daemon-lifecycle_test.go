@@ -291,8 +291,8 @@ func TestDaemonLifecycle_BootHealthAndGracefulShutdown(t *testing.T) {
 	if pid == 0 {
 		t.Fatal("boot recorded no pid")
 	}
-	if err := syscall.Kill(pid, 0); err != nil {
-		t.Fatalf("daemon pid %d not alive after boot: %v", pid, err)
+	if !harness.PIDAlive(pid) {
+		t.Fatalf("daemon pid %d not alive after boot", pid)
 	}
 
 	health := s.HTTPJSON(t)
@@ -313,7 +313,7 @@ func TestDaemonLifecycle_BootHealthAndGracefulShutdown(t *testing.T) {
 
 	// Graceful shutdown: SIGTERM, bounded wait, process gone.
 	s.signalAndWait(syscall.SIGTERM)
-	if err := syscall.Kill(pid, 0); err == nil {
+	if harness.PIDAlive(pid) {
 		t.Fatalf("daemon %d still alive after SIGTERM", pid)
 	}
 }
@@ -414,7 +414,7 @@ func TestDaemonLifecycle_RestartReplacesGeneration(t *testing.T) {
 		} else {
 			s.signalAndWait(syscall.SIGTERM)
 		}
-		if err := syscall.Kill(pid, 0); err == nil {
+		if harness.PIDAlive(pid) {
 			t.Fatalf("generation %d pid %d survived its kill", generation, pid)
 		}
 	}

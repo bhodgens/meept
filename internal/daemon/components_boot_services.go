@@ -464,7 +464,21 @@ func stageS11Cluster(c *Components, cfg *config.Config, logger *slog.Logger, msg
 		}
 		ds, err := memory.NewDualStore(gossipDataDir, nodeID, logger.With("component", "dualstore"))
 		if err != nil {
-			logger.Warn("Failed to create dual store (cluster features may be limited)", "error", err)
+			// HI-2 matrix, #268: the dual store is best-effort by design
+			// (cluster memory routing is opt-in), so this degrades rather
+			// than refuses — but LOUDLY: ERROR naming the data dir, and
+			// DegradedPersistence so every status surface reports
+			// "persistence":"degraded" instead of the old silent Warn.
+			logger.Error("Failed to create dual store; booting DEGRADED with cluster memory routing disabled",
+				"gossip_data_dir", gossipDataDir,
+				"node_id", nodeID,
+				"error", err,
+				"hint", "fix the path/permissions to restore local.db/gossip.db routing; cluster features will be limited while degraded",
+			)
+			c.DegradedPersistence = true
+			if c.StatusHandler != nil {
+				c.StatusHandler.degradedPersistence = true
+			}
 		} else {
 			c.DualStore = ds
 			if c.MemoryManager != nil {

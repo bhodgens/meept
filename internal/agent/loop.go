@@ -238,6 +238,14 @@ type AgentLoop struct {
 	// Result cache for tool outputs
 	cache *ResultCache
 
+	// Tool-call idempotency layer (issue #298 first slice,
+	// tools.idempotency.enabled). Nil = flag off / store unavailable:
+	// the executor is constructed without the dedupe seam (byte-identical
+	// legacy). Wired by the daemon into NewAgentLoop via
+	// WithToolIdempotency; per-session clones inherit it through
+	// ConfigSnapshot's executor clone (the executor already carries it).
+	idempotency *ToolIdempotency
+
 	// Progress tracking
 	progressEnabled bool // Enable/disable progress events
 

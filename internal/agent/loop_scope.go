@@ -107,3 +107,21 @@ func (re *ReflectionEngine) SetPiiMaskHook(hook *PiiRestoreHook) {
 	}
 	re.piiMask = hook
 }
+
+// IdempotencyScopeID returns the scope identity tool-call idempotency
+// keys are minted over (issue #298 first slice): the current task id,
+// falling back to the per-turn accounting session id (the same pair
+// scopeOptions reads). A retried turn (park-resume, requeue, client
+// re-submit) re-mints the SAME scope, so the retried identical call
+// hits the recorded key and replays instead of re-executing. Empty
+// when both are unknown (interactive ad-hoc loop before any task) —
+// the key then forms over tool+args alone, which still dedupes exact
+// re-submissions within the store's lifetime.
+func (l *AgentLoop) IdempotencyScopeID() string {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	if l.currentTaskID != "" {
+		return l.currentTaskID
+	}
+	return l.turnAccountingSessionID
+}

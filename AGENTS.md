@@ -70,6 +70,7 @@ Full component map and request flow: `docs/concepts/architecture.md`,
 | Scheduling | `internal/scheduler`, `internal/queue`, `internal/worker` | — |
 | Skills | `internal/skills`, `internal/selfimprove` | — |
 | Infra | `internal/config`, `internal/metrics`, `internal/transport`, `internal/pty`, `internal/process`, `internal/eval`, `internal/gate`, `internal/langcode` | `docs/workflows/langcode.md` |
+| Sysutil | `internal/sysutil` | — (process-liveness helpers; used by daemon boot + e2e harness) |
 | Model rating | `internal/modelrating`, `internal/metrics/review_verdicts.go` | `docs/workflows/model-rating.md` |
 
 New package? Add a row in the same commit. `make agents-check` enforces this.

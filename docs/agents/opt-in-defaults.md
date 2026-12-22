@@ -359,3 +359,18 @@ paths are byte-identical legacy behavior.
 
 Flipping any of these defaults is a product decision, not a code cleanup.
 
+
+## Tool-call idempotency is opt-in (issue #298 first slice)
+
+`[tools.idempotency].enabled` ships FALSE: the tool-call dedupe layer
+(deterministic key over tool + task/turn scope + canonical args hash,
+recorded in `<data_dir>/tool_idempotency.db`) arms ONLY when a deployment
+explicitly enables it. Flag-off never opens the store file and the
+executor's tool dispatch path is byte-identical legacy — a retried
+identical call re-executes (the exact pre-#298 behavior). The protected
+first-slice set is exactly `file_write` + `reply_to_user`; widening it is
+a product decision. `lease_seconds` (default 300) bounds how long a
+claimed-but-uncompleted key blocks re-execution after a mid-execution
+crash. Pinned by `TestToolsIdempotencyDefaults` (internal/config),
+`TestExecuteIdempotencyFlagOffKeepsLegacy` (internal/agent), and the
+flagoff-02 scenario of `e2e/suites/tool-idempotency/`.

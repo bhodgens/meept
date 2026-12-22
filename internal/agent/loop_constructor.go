@@ -137,6 +137,13 @@ func NewAgentLoop(sessionID string, workingDir string, opts ...LoopOption) *Agen
 			executorOpts = append(executorOpts, WithExecutorCache(loop.cache))
 			loop.logger.Debug("Wired result cache to executor")
 		}
+		// Tool-call idempotency (issue #298 first slice,
+		// tools.idempotency.enabled): nil when the flag is off or the
+		// store failed to open — the executor keeps the legacy path.
+		if loop.idempotency != nil {
+			executorOpts = append(executorOpts, WithExecutorIdempotency(loop.idempotency))
+			loop.logger.Debug("Wired tool idempotency layer to executor")
+		}
 		// Claim-vs-evidence validation (e2e run 7 rkl3Th): the executor's
 		// tool.execution.complete events are the channel that carries
 		// TOOL-issued Evidence (paths, hashes, exit codes) to the daemon's
@@ -152,6 +159,14 @@ func NewAgentLoop(sessionID string, workingDir string, opts ...LoopOption) *Agen
 			loop.security,
 			executorOpts...,
 		)
+		// Tool-call idempotency scope (issue #298 first slice): the layer
+		// keys over (tool, scope, args) where scope is the current
+		// task/turn identity, read at dispatch time so a retried TURN
+		// re-mints the SAME key and replays instead of re-executing.
+		// Nil layer (flag off) = no wiring, byte-identical legacy.
+		if loop.executor.idempotency != nil {
+			loop.executor.idempotency.SetScopeProvider(loop.IdempotencyScopeID)
+		}
 		// MaxTokensPerTurn constitution gate (enforcement.go reads
 		// details["turn_tokens"]): the executor asks the loop for the
 		// accumulated turn total so every tool call in this turn is

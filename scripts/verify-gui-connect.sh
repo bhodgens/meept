@@ -209,6 +209,19 @@ echo
 # 4. Start the daemon with the installed home and inspect its log.
 # ---------------------------------------------------------------------------
 echo "-- step 4: start the daemon with the installed config --"
+# pid_alive: zombie-aware liveness (issue #267). kill -0 also SUCCEEDS on
+# this shell's unreaped zombie children — a dead-but-unwaited daemon polls
+# "alive" and burns the whole ready window. ps state Z = dead, awaiting the
+# parent's wait.
+pid_alive() { # $1=pid
+  [ -n "$1" ] || return 1
+  local st
+  st=$(ps -o stat= -p "$1" 2>/dev/null | tr -d ' ')
+  [ -n "$st" ] || return 1
+  case "$st" in Z*) return 1 ;; esac
+  return 0
+}
+
 DAEMON_BIN="$WORKDIR/meept-daemon"
 if (cd "$REPO_ROOT" && go build -o "$DAEMON_BIN" ./cmd/meept-daemon) >"$WORKDIR/build.log" 2>&1; then
   pass "build meept-daemon" "go build ./cmd/meept-daemon"
@@ -229,7 +242,10 @@ else
       READY=1
       break
     fi
-    if ! kill -0 "$DAEMON_PID" 2>/dev/null; then
+    # Zombie-aware (issue #267): a daemon that dies during boot stays an
+    # unreaped zombie of this script until exit; bare kill -0 reads it as
+    # alive and burns the whole ready window.
+    if ! pid_alive "$DAEMON_PID"; then
       READY=1
       break
     fi
