@@ -477,9 +477,14 @@ func (b *Backoff) Reset() {
 	b.attempt = 0
 }
 
+// Backoff holds a minimum wait so a zero-delay configuration cannot turn a
+// retry loop into a busy spin (no yield, no scheduling point) that burns a
+// core while it waits for a deadline it will never reach.
+const minBackoffSleep = time.Millisecond
+
 // Sleep waits for the backoff delay or until context is cancelled.
-// Returns true if the wait completed and another retry should proceed,
-// false if context was cancelled or max attempts reached.
+// Returns true if the retry loop may continue, false if context was
+// cancelled, the deadline expired, or max attempts were reached.
 func (b *Backoff) Sleep(ctx context.Context) bool {
 	delay, ok := b.NextDelay()
 	if !ok {
@@ -489,6 +494,14 @@ func (b *Backoff) Sleep(ctx context.Context) bool {
 		)
 		return false
 	}
+
+	// A zero/negative delay (zero-value config, or a jitter draw that
+	// cancels the whole delay) still needs a real wait: time.After(0)
+	// fires immediately, so the caller's loop would spin without ever
+	// reaching a scheduling point until its context is done. Production
+	// presets all carry a non-zero BaseDelay, so this floor is invisible
+	// to them.
+	delay = max(delay, minBackoffSleep)
 
 	b.logger.Debug("backoff waiting",
 		"attempt", b.attempt,

@@ -1940,7 +1940,25 @@ func (e *Executor) executeToolWithRetry(ctx context.Context, tool tools.Tool, co
 		lastErr = toolErr
 
 		// Only retry if the error is classified as retryable.
+		// Declared-budget expiry is TERMINAL (contract B1): the derived
+		// deadline on execCtx bounds the WHOLE retry loop, so a retry after
+		// it fires re-dispatches against an already-expired context and is
+		// guaranteed to fail while still paying the full backoff schedule
+		// (issue #271: the default preset burned 10 attempts / ~3 minutes
+		// per timed-out call, and a zero-value config hot-spun). The
+		// structured TOOL_TIMEOUT envelope is already a one-shot outcome —
+		// IsBreakableRepeat is false for it — and errcls.IsRetryable only
+		// says the timeout CLASS is retryable on the LLM/network lanes,
+		// where each attempt derives a FRESH deadline. Never here.
 		if !IsRetryable(toolErr) {
+			return nil, toolErr
+		}
+		if isToolTimeoutErr(toolErr) || (timeoutBudget > 0 && execCtx.Err() != nil) {
+			e.logger.Debug("Tool timed out; not retrying (declared budget already expired)",
+				"agent", e.agentID,
+				"tool", toolName,
+				"budget", timeoutBudget,
+			)
 			return nil, toolErr
 		}
 
@@ -1951,12 +1969,15 @@ func (e *Executor) executeToolWithRetry(ctx context.Context, tool tools.Tool, co
 		)
 
 		// Honor Retry-After hint if present, otherwise use backoff.
+		// Both waits ride execCtx, not the upstream ctx: the declared
+		// budget (when armed) also bounds the WAIT, so a retry can never
+		// sleep past the deadline that would let it dispatch (B1).
 		if retryAfter := GetRetryAfter(toolErr); retryAfter > 0 {
 			if e.retryMetrics != nil {
 				e.retryMetrics.RecordRetry("tool", toolErr, retryAfter)
 			}
 			select {
-			case <-ctx.Done():
+			case <-execCtx.Done():
 				return nil, lastErr
 			case <-time.After(retryAfter):
 			}
@@ -1964,7 +1985,7 @@ func (e *Executor) executeToolWithRetry(ctx context.Context, tool tools.Tool, co
 			if e.retryMetrics != nil {
 				e.retryMetrics.RecordRetry("tool", toolErr, 0)
 			}
-			if !backoff.Sleep(ctx) {
+			if !backoff.Sleep(execCtx) {
 				// Context cancelled or max attempts exhausted.
 				return nil, lastErr
 			}

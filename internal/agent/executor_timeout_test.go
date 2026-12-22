@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -127,6 +128,61 @@ func TestExecutor_ToolTimeout_StructuredResult(t *testing.T) {
 		"message %q must name the declared budget", msg)
 	assert.False(t, strings.Contains(msg, context.DeadlineExceeded.Error()),
 		"raw context.DeadlineExceeded string leaked: %q", msg)
+}
+
+// countingSleepTool counts its dispatches, then honors its own budget.
+type countingSleepTool struct {
+	tools.ToolDefaults
+	timeout time.Duration
+	sleep   time.Duration
+	calls   atomic.Int32
+}
+
+func (t *countingSleepTool) Name() string                       { return "counting_probe" }
+func (t *countingSleepTool) Description() string                { return "probe" }
+func (t *countingSleepTool) Parameters() llm.FunctionParameters { return llm.FunctionParameters{} }
+func (t *countingSleepTool) IsReadOnly(map[string]any) bool     { return true }
+func (t *countingSleepTool) IsConcurrencySafe(map[string]any) bool {
+	return true
+}
+func (t *countingSleepTool) TimeoutMs() time.Duration { return t.timeout }
+func (t *countingSleepTool) Execute(ctx context.Context, args map[string]any) (any, error) {
+	t.calls.Add(1)
+	select {
+	case <-time.After(t.sleep):
+		return "finished", nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// Issue #271: a declared-budget expiry is a ONE-SHOT outcome. The derived
+// deadline bounds the whole retry loop, so a second dispatch runs against
+// an already-expired context: guaranteed to fail, yet it still paid the
+// backoff schedule (the default preset burned ~169s across 10 attempts; a
+// zero-value BackoffConfig hot-spun the same loop forever with no delay).
+// Both config shapes must return on the first dispatch, near the budget.
+func TestExecutor_ToolTimeout_DispatchesOnce(t *testing.T) {
+	configs := map[string]BackoffConfig{
+		"zero-value-config":      {},
+		"default-backoff-config": DefaultBackoffConfig(),
+	}
+	for name, cfg := range configs {
+		t.Run(name, func(t *testing.T) {
+			tool := &countingSleepTool{timeout: 100 * time.Millisecond, sleep: 2 * time.Second}
+			e := NewExecutor(nil, nil)
+			start := time.Now()
+			res, err := e.executeToolWithRetry(context.Background(), tool, cfg, "call-271", "counting_probe", map[string]any{}, nil)
+
+			require.Error(t, err)
+			assert.Nil(t, res)
+			require.ErrorIs(t, err, tools.ErrToolTimeout)
+			assert.Equal(t, int32(1), tool.calls.Load(),
+				"a timed-out tool must be dispatched exactly once, not retried against its expired budget")
+			assert.Less(t, time.Since(start), time.Second,
+				"returning took %s: the expired budget must not be followed by backoff waits", time.Since(start))
+		})
+	}
 }
 
 func TestExecutor_TurnCancellation_NotSwallowed(t *testing.T) {
