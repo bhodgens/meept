@@ -4,6 +4,18 @@ Moved from the root `AGENTS.md` to keep the root under the size cap. The root
 keeps the build/test/channel pointers; this file is the exact command list.
 Update both in the same commit when a command changes.
 
+## Go build cache on /Volumes/tmp (disk-full hazard)
+
+GOCACHE lives on /Volumes/tmp, a small volume that other tools also fill.
+A full cache volume fails every build with "no space left on device" and
+makes any concurrently running e2e suite report phantom failures. A weekly
+cron (`scripts/go-cache-prune.sh`, Sundays 03:17, log in
+~/Library/Logs/go-cache-prune.log) runs `go clean -cache` when free space
+drops under 40G. If builds suddenly fail with disk errors, run the script
+by hand or `go clean -cache` directly - do not chase the "unused code"
+verdicts a truncated build produces; they are false signals from the
+failed compile.
+
 ## Build & Development Commands
 
 ```bash
