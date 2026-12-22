@@ -32,6 +32,22 @@ product decision. Not flipped (still opt-in, deliberate):
 SKIP-Warn (one Warn per distill-worker cycle, jobs stay queued, L0 lines
 preserved) — documented in docs/workflows/memory.md.
 
+## Turn journal is default-on (owner ruling, issue #259 seed 3b)
+
+`daemon.turn_journal_enabled` flipped from opt-in FALSE to default TRUE by
+the owner ruling on 2026-12-21, closing seed 3(b) of the checkpoint spike
+(`plans/20261218-review-hardening/14-checkpoint-spike-results.md`, verdict
+ADOPT-EXISTING). The spike rejected the flag-off posture as an answer: with
+the journal off, boot does a legacy full re-run from step 0
+(`TestFlagOffLegacyRerun`, e2e/suites/turn-journal/main_test.go), the exact
+finding-L experience the journal exists to prevent. With it on, a daemon
+killed mid-turn resumes at the NEXT step (step-granular checkpoint over
+`<data_dir>/turnjournal.db`, gated by a true kill-9 e2e suite). Known
+residual: multi-round turns carry a checkpoint gap after their first close
+row (issue #257, open) - flag-off is still strictly worse. An explicit
+`turn_journal_enabled=false` in user config restores the legacy behavior
+(load-completes-over-defaults precedent).
+
 ## Kanban board and sidecar are default-on (opt-out knobs)
 
 `[kanban].enabled` and `[kanban].sidecar_enabled` both default TRUE per the
