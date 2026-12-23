@@ -1,57 +1,41 @@
 #!/usr/bin/env bash
-# pre-commit-worktree-closeout
+# pre-commit-worktree-closeout [C4 hook clause]
 #
-# INFORMATIONAL / NON-BLOCKING. Warns about linked (non-primary) git worktrees
-# whose HEAD is already merged into `main` but whose directory still exists on
-# disk. This is a closeout reminder only: it never deletes a worktree, never
-# modifies anything, and ALWAYS exits 0 so it can never block a commit.
+# Closeout reminder that delegates ALL worktree classification to the
+# `meept worktree audit` CLI. The hook itself contains zero config parsing
+# and zero git logic: it is one binary-resolution guard plus one command.
 #
-# Kept fast (<1s typical for a handful of worktrees): one `git worktree list`
-# plus one `git merge-base --is-ancestor` per linked worktree, all in bash with
-# no per-line subprocesses.
+# Posture: the hook invokes the audit WITHOUT --mode. The CLI's default
+# posture is warn (print violations, exit 0) which matches this hook's
+# historical observe-only behavior, and when the audit CLI grows a
+# config-driven default (hygiene.closeout_gate) or an operator passes
+# --mode upstream, this hook picks the new posture up with no bash
+# changes. A push posture exit 1 propagates and blocks the commit; `pre-
+# commit` currently wraps this hook in `|| true`, so blocking is opt-in
+# via the CLI/config side, never via this file.
+#
+# Binary resolution order (meept CLI, not the daemon):
+#   1. `meept` in PATH
+#   2. ./bin/meept (a `make build` artifact in the repo root, which is
+#      the cwd git uses when it runs hooks)
+#
+# Degradation rule [C4]: if NEITHER resolves, print nothing and exit 0.
+# Hooks run on every commit for every collaborator; a machine without
+# meept installed must never have its commits bricked by this hook.
 
 set +e
 set +u
 
-# `git worktree list --porcelain` lists the MAIN (primary) worktree first,
-# followed by each linked worktree. Skip the primary (block 1); inspect the
-# rest. Blocks are separated by blank lines; each begins with "worktree PATH"
-# and contains a "HEAD <sha>" line.
-worktrees="$(git worktree list --porcelain 2>/dev/null)"
-[ -n "$worktrees" ] || exit 0
+MEPT_BIN=""
+if command -v meept >/dev/null 2>&1; then
+    MEPT_BIN=meept
+elif [ -x ./bin/meept ]; then
+    MEPT_BIN=./bin/meept
+fi
+[ -n "$MEPT_BIN" ] || exit 0
 
-path=""
-head=""
-n=0
-check_current=0
-
-# Emit a WARN line for the current block only if it is a linked worktree whose
-# HEAD is an ancestor of `main`. A missing/invalid `main` or a bad sha simply
-# yields "not merged" (no warning) — never an error.
-check_block() {
-    [ "$check_current" = "1" ] && [ -n "$path" ] && [ -n "$head" ] || return 0
-    if git merge-base --is-ancestor "$head" main 2>/dev/null; then
-        printf 'WARN: merged worktree still present: %s (HEAD %s)\n' "$path" "$head"
-    fi
-}
-
-while IFS= read -r line; do
-    case "$line" in
-        "worktree "*)
-            check_block                 # flush the previous block
-            n=$((n + 1))
-            path="${line#worktree }"
-            head=""
-            if [ "$n" -eq 1 ]; then check_current=0; else check_current=1; fi
-            ;;
-        "HEAD "*)
-            head="${line#HEAD }"
-            ;;
-    esac
-done <<EOF
-$worktrees
-EOF
-check_block                             # flush the final block
-
-# Informational only: success regardless of warnings (or of git errors above).
-exit 0
+# One command, no parsing. Violations print to stdout (warn posture);
+# the CLI's exit code is ours: 0 under off/warn, 1 under push when
+# merged-present/stale worktrees exist.
+"$MEPT_BIN" worktree audit
+exit $?

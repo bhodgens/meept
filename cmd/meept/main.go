@@ -107,7 +107,10 @@ Analytics:
   meept analytics export                 # Export analytics as JSON`,
 		SilenceErrors: true,
 		SilenceUsage:  true,
-		Args:          cobra.MaximumNArgs(1),
+		// MaximumNArgs(1) applies to the bare `meept [message]` form only;
+		// subcommand invocations (`meept worktree audit ...`) are consumed by
+		// the matching child command and never reach this validator.
+		Args: cobra.MaximumNArgs(1),
 		// root.RunE delegates to runChat to preserve `meept --project X` style
 		// flags without requiring `meept chat`. The `chat` subcommand exists for
 		// explicit invocation and shares the same handler.
