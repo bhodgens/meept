@@ -229,6 +229,20 @@ extension Employee {
 
 // MARK: - Goal types
 
+/// Audit findings count for one employee (`GET /api/v1/agents/{id}/audit/
+/// findings-count` → RPC `agents.findings.count`). All keys optional so an
+/// older daemon's error shape never breaks the decode — count falls back 0.
+struct FindingsCountResponse: Codable {
+    let employeeID: String?  // employee_id
+    let window: String?
+    let count: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case employeeID = "employee_id"
+        case window, count
+    }
+}
+
 /// Wrapper for the `GET /api/v1/agents/{id}/goals` response: `{"goals": [...]}`.
 struct GoalListResponse: Codable {
     let goals: [GoalWire]

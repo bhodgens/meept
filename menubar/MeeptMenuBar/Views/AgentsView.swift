@@ -164,10 +164,6 @@ struct AgentCard: View {
                         .font(.system(size: 10))
                         .foregroundColor(.secondary)
 
-                    Label("\(agent.findingsCount)", systemImage: "checkmark.shield")
-                        .font(.system(size: 10))
-                        .foregroundColor(agent.findingsCount > 0 ? .orange : .secondary)
-
                     Spacer()
 
                     // Pause/resume are employee-endpoint verbs; roster rows
@@ -211,6 +207,13 @@ struct AgentDetailSheet: View {
     /// list row carries no constitution — leaf 04/C4). Only fetched for
     /// employee-kind rows; agents/bots have no per-id employee document.
     @State private var detail: Employee?
+    /// Audit findings count, fetched lazily on sheet-open via
+    /// `agents.findings.count` (issue #310): the roster row's findings_count
+    /// is wire-omitted since #243 and always decodes 0, so the list no longer
+    /// shows a badge and the detail sheet fetches the real count instead.
+    /// Non-employee rows (registry agents/bots) have no audit store — no fetch.
+    @State private var findingsCount: Int?
+    @State private var findingsError: Bool = false
 
     /// Rendered row: the roster row enriched with constitution fields from
     /// the per-id detail fetch (tier/purpose/charter/escalates). Roster stats
@@ -247,6 +250,35 @@ struct AgentDetailSheet: View {
             }
 
             Divider()
+
+            // Findings badge (issue #310): fetched lazily on sheet-open via
+            // agents.findings.count — the roster list row carries no badge
+            // anymore since findings_count is wire-omitted there (#243).
+            if agent.isEmployeeLike {
+                HStack(spacing: 6) {
+                    if findingsError {
+                        Image(systemName: "checkmark.shield")
+                            .font(.system(size: 11))
+                            .foregroundColor(.secondary)
+                        Text("findings unavailable")
+                            .font(.system(size: 11))
+                            .foregroundColor(.secondary)
+                    } else if let count = findingsCount {
+                        Label("\(count)", systemImage: "checkmark.shield")
+                            .font(.system(size: 11))
+                            .foregroundColor(count > 0 ? .orange : .secondary)
+                        Text("findings (7d)")
+                            .font(.system(size: 11))
+                            .foregroundColor(.secondary)
+                    } else {
+                        ProgressView()
+                            .controlSize(.small)
+                        Text("findings…")
+                            .font(.system(size: 11))
+                            .foregroundColor(.secondary)
+                    }
+                }
+            }
 
             // Voice bindings (C1 keys via the roster row; C2 token format).
             if !agent.voiceLegs.isEmpty {
@@ -378,7 +410,21 @@ struct AgentDetailSheet: View {
             if agent.isEmployeeLike {
                 do { detail = try await api.getAgent(id: agent.id) } catch { detail = nil }
                 await loadGoals()
+                await loadFindingsCount()
             }
+        }
+    }
+
+    /// Issue #310: fetches the per-employee audit findings count via
+    /// agents.findings.count (default 168h window). Fail-soft: on error the
+    /// badge degrades to "findings unavailable" instead of showing a fake 0.
+    private func loadFindingsCount() async {
+        do {
+            findingsCount = try await api.findingsCount(id: agent.id)
+            findingsError = false
+        } catch {
+            findingsError = true
+            findingsCount = nil
         }
     }
 
