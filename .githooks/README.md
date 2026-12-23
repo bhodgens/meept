@@ -101,29 +101,42 @@ join, snapshot env pinning, ordered replay) — not a standalone gate.
 Offline regressions for all of this live in `scripts/gates-speedup-selftest.sh`
 (and `scripts/e2e-census-selftest.sh` for the census contract).
 
-### pre-commit-worktree-closeout (informational — never blocks)
+### pre-commit-worktree-closeout (config-driven via `meept worktree audit`)
 
-Unnumbered, non-blocking closeout reminder invoked by `pre-commit` once near
-the end of the chain (after the feature-docs gate). It runs
-`git worktree list --porcelain`, skips the primary worktree, and for each
-linked worktree runs `git merge-base --is-ancestor <HEAD> main`. When the
-worktree's HEAD is already merged into `main` but its directory still exists,
-it prints a line like:
+Unnumbered, non-blocking-today closeout gate invoked by `pre-commit` once near
+the end of the chain (after the feature-docs gate). It is a dumb two-liner:
+resolve the meept CLI (`meept` in PATH, else the repo's `./bin/meept` build
+artifact), then run exactly one command:
 
 ```
-WARN: merged worktree still present: /path/to/worktree (HEAD <sha>)
+meept worktree audit
 ```
 
-**Informational, never blocks:** it never deletes anything, modifies no state,
-and always exits 0. Its exit status is explicitly ignored by `pre-commit`, so
-a warning can never fail a commit. It is deliberately kept out of the numbered
-`[n/23]` dispatch batch so the 1-23 verdict replay and numbering stay intact.
-It is fast (one `git worktree list` plus one `merge-base` per linked worktree,
-no per-line subprocesses) and safe to run directly:
+ALL classification lives in the CLI (`merged-present`, `stale`,
+`dirty-merged`, `live-merged`); the hook contains zero config parsing and
+zero git logic. The audit's default posture is warn: violations print as
+lines like `merged-present: /path/to/worktree` and the exit is 0 (the
+current observe-only behavior). `meept worktree audit --mode push` exits 1
+on merged-present/stale worktrees — posture comes from the CLI side
+(future: `hygiene.closeout_gate` in the user's config), never from bash;
+when a push posture is active upstream, this hook's propagated exit blocks
+the commit.
+
+**Binary-absent degradation:** if neither `meept` nor `./bin/meept` exists,
+the hook prints nothing and exits 0 — hooks run on every commit for every
+collaborator, and a machine without meept installed must never be bricked.
+
+It is deliberately kept out of the numbered `[n/23]` dispatch batch so the
+1-23 verdict replay and numbering stay intact, and it is safe to run
+directly:
 
 ```bash
 .githooks/pre-commit-worktree-closeout
 ```
+
+Offline regressions for the hook live in `scripts/closeout-hook-selftest.sh`
+(temp-repo fixture: warn passes with a violation line, push blocks with exit
+1, off is silent, binary-absent degrades to exit 0).
 
 
 ---
