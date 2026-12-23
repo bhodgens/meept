@@ -107,8 +107,16 @@ func TestListActive_ReturnsActiveAndPropagatesError(t *testing.T) {
 
 // TestRecoverStaleTasks_SparesJournalReclaimableTurn pins issue 110: a
 // journaled in-flight step the turn journal can reclaim is not force-failed.
-// Abandoned rows (no open run, closed run, terminal job, nil journal, nil
-// queue) still sweep to failed / daemon_shutdown.
+// Abandoned rows (no open run, terminal job, nil queue) still sweep to
+// failed / daemon_shutdown.
+//
+// Contract delta (issue #309, 2026-12-22): a task whose project_task job
+// is still non-terminal is now spared by the QUEUE-STATE half of the
+// spare predicate regardless of journal state — the claim reset re-pends
+// that job and the worker pool re-runs it on every boot, so a boot
+// force-fail here would be resurrected by the job's own completion. The
+// closed-run task below (claimed job, closed journal run) moved from
+// swept to spared under that rule.
 func TestRecoverStaleTasks_SparesJournalReclaimableTurn(t *testing.T) {
 	dir := t.TempDir()
 	store, err := NewStore(filepath.Join(dir, "tasks.db"), nil)
@@ -162,8 +170,10 @@ func TestRecoverStaleTasks_SparesJournalReclaimableTurn(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RecoverStaleTasks: %v", err)
 	}
-	if n != 3 {
-		t.Errorf("recovered = %d, want 3 (abandoned + closed run + terminal job)", n)
+	// #309 delta: closedRun's claimed job is non-terminal, so it is
+	// spared now (3 -> 2 recovered).
+	if n != 2 {
+		t.Errorf("recovered = %d, want 2 (abandoned + terminal job; closed run spared by its claimed job)", n)
 	}
 
 	if got := taskState(t, store, reclaimable); got != StateExecuting {
@@ -173,13 +183,23 @@ func TestRecoverStaleTasks_SparesJournalReclaimableTurn(t *testing.T) {
 		t.Errorf("reclaimable step state = %q, want running", got)
 	}
 	assertSwept(t, store, abandoned)
-	assertSwept(t, store, closedRun)
 	assertSwept(t, store, terminalJob)
+	// #309: a claimed job means the boot can still re-run the turn —
+	// the closed journal run no longer makes the row sweepable.
+	if got := taskState(t, store, closedRun); got != StateExecuting {
+		t.Errorf("closed-run task with a claimed job state = %q, want executing (spared, issue #309)", got)
+	}
 }
 
-// TestRecoverStaleTasks_NilJournalSweepsJournaledTurn pins the flag-off
-// path: a nil journal (rehydrate will not run) still force-fails an open run.
-func TestRecoverStaleTasks_NilJournalSweepsJournaledTurn(t *testing.T) {
+// TestRecoverStaleTasks_NilQueueJobSweepPost309 pins the #309 queue-state
+// spare half with the journal OFF: the claim reset re-pends crash-orphaned
+// claims and the worker pool re-runs those jobs on every boot whether or
+// not the turn journal is enabled, so a task whose project_task job is
+// still non-terminal must NOT be force-failed — its own completion would
+// resurrect the boot's failed verdict (the kept-log evidence in #309).
+// A task with a TERMINAL job and journal off still sweeps: the queue's
+// own state machine settled the turn and no completion can arrive.
+func TestRecoverStaleTasks_NilQueueJobSweepPost309(t *testing.T) {
 	dir := t.TempDir()
 	store, err := NewStore(filepath.Join(dir, "tasks.db"), nil)
 	if err != nil {
@@ -193,18 +213,26 @@ func TestRecoverStaleTasks_NilJournalSweepsJournaledTurn(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = jobs.Close() })
 
-	const id = "task-flag-off"
-	seedExecuting(t, store, id)
-	enqueueJob(t, jobs, id, queue.StateProcessing)
+	const (
+		resumable = "task-flag-off-resumable"
+		settled   = "task-flag-off-settled"
+	)
+	seedExecuting(t, store, resumable)
+	seedExecuting(t, store, settled)
+	enqueueJob(t, jobs, resumable, queue.StateProcessing)
+	enqueueJob(t, jobs, settled, queue.StateCompleted)
 
 	n, err := store.RecoverStaleTasks(nil, jobs)
 	if err != nil {
 		t.Fatalf("RecoverStaleTasks: %v", err)
 	}
 	if n != 1 {
-		t.Errorf("recovered = %d, want 1", n)
+		t.Errorf("recovered = %d, want 1 (only the settled-job task; resumable spared per #309)", n)
 	}
-	assertSwept(t, store, id)
+	if got := taskState(t, store, resumable); got != StateExecuting {
+		t.Errorf("resumable task state = %q, want executing (spared: its job can still complete, issue #309)", got)
+	}
+	assertSwept(t, store, settled)
 }
 
 // TestRecoverStaleTasks_NilQueueSweepsOpenRun pins a journal with no queue:

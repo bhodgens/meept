@@ -2863,26 +2863,24 @@ func (d *Daemon) Run(ctx context.Context) error {
 		}
 	}
 
-	// Recover stale tasks left in non-terminal states from a previous daemon run.
-	// Marks them and their pending steps as failed so they don't accumulate forever.
-	if d.components != nil && d.components.TaskRegistry != nil {
-		if store := d.components.TaskRegistry.Store(); store != nil {
-			count, err := store.RecoverStaleTasks(d.components.TurnJournal, d.components.Queue)
-			if err != nil {
-				d.logger.Error("daemon: failed to recover stale tasks", "error", err)
-			} else if count > 0 {
-				d.logger.Info("daemon: recovered stale tasks from previous run", "count", count)
-			}
-		}
-	}
-
-	// Reclaim crash-orphaned queue jobs: reset jobs stuck in claimed/processing
-	// from a previous run back to pending so they re-execute. Only claims
-	// updated strictly before this process started are reset — the worker
-	// pool began claiming inside Components.Start above, so this run's own
-	// claims must never be swept. The owning process of any older claim is
-	// provably gone (single-node startup recovery, the crash-safe sibling of
-	// the cluster ReclaimIfStale path).
+	// Reclaim crash-orphaned queue jobs BEFORE the stale-task sweep
+	// (issue #309): the reset re-pends claims the crashed process left,
+	// so the sweep that follows sees the job's POST-RESET state. The
+	// previous order (sweep first) force-failed every orphaned task row
+	// while its project_task job was still claimed; the reset then
+	// re-pended that same job, the worker pool re-ran it, and the
+	// completion path rewrote the honestly-failed task row to completed
+	// — a boot force-fail resurrected by its own stale claim. Running
+	// the reclaim first closes the window: the sweep's spare predicate
+	// (projectTaskResumable) now observes the re-pended job, and a
+	// force-fail that does land can never be overwritten, because the
+	// stale claim that would have produced the resurrecting completion
+	// was already consumed by this reset. Only claims updated strictly
+	// before this process started are reset — the worker pool began
+	// claiming inside Components.Start above, so this run's own claims
+	// must never be swept. The owning process of any older claim is
+	// provably gone (single-node startup recovery, the crash-safe
+	// sibling of the cluster ReclaimIfStale path).
 	if d.components != nil && d.components.Queue != nil {
 		if pq, ok := d.components.Queue.(*queue.PersistentQueue); ok && pq != nil {
 			// Issue #259a: the comparison is now sub-second precise
@@ -2907,6 +2905,27 @@ func (d *Daemon) Run(ctx context.Context) error {
 			// (moveToDead failure path). Runs on the daemon ctx; package
 			// defaults (15m interval / 1h cutoff) apply.
 			pq.Store().StartSweeper(ctx, 0, 0)
+		}
+	}
+
+	// Recover stale tasks left in non-terminal states from a previous daemon run.
+	// Marks them and their pending steps as failed so they don't accumulate forever.
+	//
+	// MUST run AFTER the claim reset above (issue #309): with the reset
+	// already applied, this sweep classifies every orphaned row against
+	// the job states the new boot will actually act on — a job that came
+	// out of the reset pending is spare-listed by projectTaskResumable
+	// (the rehydrate/requeue path owns it), and a job the reset did NOT
+	// touch is honestly abandoned, so the force-fail here is final: no
+	// later completion can exist for it (its claim was never reset).
+	if d.components != nil && d.components.TaskRegistry != nil {
+		if store := d.components.TaskRegistry.Store(); store != nil {
+			count, err := store.RecoverStaleTasks(d.components.TurnJournal, d.components.Queue)
+			if err != nil {
+				d.logger.Error("daemon: failed to recover stale tasks", "error", err)
+			} else if count > 0 {
+				d.logger.Info("daemon: recovered stale tasks from previous run", "count", count)
+			}
 		}
 	}
 
