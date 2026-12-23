@@ -367,4 +367,3 @@ func hasReopenAuditEvidence(t *testing.T, dbPath, taskID, origStepID string) boo
 	}
 	return false
 }
-
