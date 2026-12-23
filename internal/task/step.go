@@ -564,7 +564,8 @@ func (s *StepStore) migrate() error {
 
 	CREATE TABLE IF NOT EXISTS task_state_transitions (
 		id          INTEGER PRIMARY KEY AUTOINCREMENT,
-		step_id     TEXT NOT NULL,
+		step_id     TEXT,
+		task_id     TEXT,
 		from_state  TEXT NOT NULL,
 		to_state    TEXT NOT NULL,
 		reason      TEXT,
@@ -577,6 +578,7 @@ func (s *StepStore) migrate() error {
 	CREATE INDEX IF NOT EXISTS idx_task_steps_state ON task_steps(state);
 	CREATE INDEX IF NOT EXISTS idx_task_steps_job_id ON task_steps(job_id);
 	CREATE INDEX IF NOT EXISTS idx_task_state_transitions_step_id ON task_state_transitions(step_id);
+	CREATE INDEX IF NOT EXISTS idx_task_state_transitions_task_id ON task_state_transitions(task_id);
 	CREATE INDEX IF NOT EXISTS idx_task_state_transitions_timestamp ON task_state_transitions(timestamp DESC);
 	`
 
