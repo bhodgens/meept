@@ -66,18 +66,24 @@ func TestDaemonServiceStartPassesCallerEnv(t *testing.T) {
 		t.Fatalf("DaemonService.Start: %v", err)
 	}
 
-	// The fake daemon writes its report as soon as it runs; allow a moment on a
-	// loaded machine.
+	// Poll until the fake daemon writes its report. The fake writes it as
+	// soon as it execs; under -p 2 full-sweep load that exec can land far
+	// past the old 40x50ms (~2s) wall, so the poll is bounded by a
+	// generous deadline instead of an iteration count (#311).
+	deadline := time.Now().Add(30 * time.Second)
 	var data []byte
 	var err error
-	for range 40 {
+	for {
 		if data, err = os.ReadFile(report); err == nil && len(data) > 0 {
 			break
 		}
-		time.Sleep(50 * time.Millisecond)
+		if !time.Now().Before(deadline) {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
 	}
 	if err != nil || len(data) == 0 {
-		t.Fatalf("fake daemon wrote no environment report: %v", err)
+		t.Fatalf("fake daemon wrote no environment report after 30s poll: %v", err)
 	}
 
 	names := map[string]bool{}

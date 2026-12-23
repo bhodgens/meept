@@ -1616,6 +1616,9 @@ func (ts *TacticalScheduler) terminalizeStepFailedAfterFilter(step *task.TaskSte
 		if err := ts.taskStore.Update(t); err != nil {
 			ts.logger.Error("Failed to set task failed after filter exhaustion", "error", err)
 		}
+		// Issue #272 dep-cascade producer: this task just terminalized
+		// FAILED — park its still-pending dependent tasks at blocked.
+		ts.blockPendingDependents(step.TaskID, "blocker task failed (output-filter exhaustion)")
 	}
 	ts.cleanupValidationGateCounter(step.TaskID)
 	ts.publishEvent("task.failed", map[string]any{
@@ -2971,6 +2974,9 @@ func (ts *TacticalScheduler) OnJobFailed(ctx context.Context, jobID, jobErr stri
 				if uerr := ts.taskStore.Update(parent); uerr != nil {
 					ts.logger.Error("Failed to set pair parent task failed", KeyTaskID, step.TaskID, "error", uerr)
 				}
+				// Issue #272 dep-cascade producer: park still-pending
+				// dependent tasks of this now-failed blocker at blocked.
+				ts.blockPendingDependents(step.TaskID, "blocker task failed (pair-managed hard failure)")
 				// Issue #257: a pair-managed hard failure terminalizes the
 				// parent task — close the turn's journal run here
 				// (turn-terminal), the same contract as the allDone and
@@ -3244,6 +3250,11 @@ func (ts *TacticalScheduler) OnJobFailed(ctx context.Context, jobID, jobErr stri
 		if err := ts.taskStore.Update(t); err != nil {
 			ts.logger.Error("Failed to set task failed", "error", err)
 		}
+		// Issue #272 dep-cascade producer: this blocker task just
+		// terminalized FAILED with no remaining live steps — park its
+		// still-pending dependent tasks at blocked instead of leaving
+		// them stuck pending forever.
+		ts.blockPendingDependents(step.TaskID, "blocker task failed (no remaining live steps)")
 		// Issue #257: failed-terminal is a terminal state — the journal run
 		// closes here, not per step-job round. A hard step failure that
 		// terminalizes the whole task ends the turn; nothing is resumable.
@@ -3845,6 +3856,93 @@ func (ts *TacticalScheduler) failBlockedDependents(taskID, failedStepID string) 
 		}
 		if !changed {
 			return nil
+		}
+	}
+}
+
+// blockedByMetadataKey is the task.Metadata key the dependency-cascade
+// producer stamps on a parked dependent: the ID of the blocker task whose
+// failure/rejection made this dependent unrunnable (issue #272). The
+// sibling blocked_reason key carries the human-readable cause.
+const blockedByMetadataKey = "blocked_by"
+
+const blockedReasonMetadataKey = "blocked_reason"
+
+// blockPendingDependents is the FIRST production StateBlocked producer
+// (issue #272, HI-4 follow-up): when a blocker task terminalizes FAILED
+// (or REJECTED via the failure finalization below), every still-PENDING
+// dependent task (Task.InheritedFrom == blockerTaskID) is parked at
+// StateBlocked through the LEGAL pending -> blocked edge, stamped with
+// blocked_by: <blocker task id> metadata, and published through the
+// task.ev.update notification (TopicTaskUpdate) — the same wire shape the
+// registry emits on every state change — so state-driven consumers (kanban
+// EventKindTask classifier, TUI, surfaces) see the park without a new
+// event vocabulary.
+//
+// This is deliberately a TASK-level producer distinct from
+// failBlockedDependents (the STEP cascade): the step cascade must keep
+// terminalizing dependent STEPS as StepFailed or task finalization hangs
+// (F10, and the recorded decision on #272). What it changes is the
+// outcome of OTHER tasks that were waiting on this one: today they sit
+// pending forever with no runnable path ("leaves them stuck"); with the
+// producer they park honestly at blocked, survive restarts
+// (RecoverStaleTasks' IN-list excludes blocked), and can be resolved by
+// the same operator paths as any blocked task.
+//
+// Best-effort, mirrors the parkTaskForNeedsInfo posture: errors are
+// logged, never returned — the blocker's failure terminalization already
+// landed and must not fail on the dependents' escalation.
+func (ts *TacticalScheduler) blockPendingDependents(blockerTaskID, reason string) {
+	if ts.taskStore == nil {
+		return
+	}
+	deps, err := ts.taskStore.ListPendingDependents(blockerTaskID)
+	if err != nil {
+		ts.logger.Warn("dep-cascade blocked producer: dependent listing failed",
+			"blocker_task_id", blockerTaskID, "error", err)
+		return
+	}
+	for _, dep := range deps {
+		if dep == nil || dep.State != task.StatePending {
+			// Defense in depth: the query already filters to pending;
+			// anything else here is never transitioned. In particular
+			// executing/completed dependents are untouched.
+			continue
+		}
+		if err := dep.SetStateChecked(task.StateBlocked); err != nil {
+			// Illegal edge: keep the row untouched and log — the M-3
+			// registry precedent. pending -> blocked is legal per
+			// taskTransitions, so this is a race-lost diagnostic only.
+			ts.logger.Warn("dep-cascade blocked producer: illegal edge; leaving dependent untouched",
+				"task_id", dep.ID, "state", string(dep.State), "error", err)
+			continue
+		}
+		dep.Metadata = mergeMetadata(dep.Metadata, map[string]json.RawMessage{
+			blockedByMetadataKey:     json.RawMessage(fmt.Sprintf("%q", blockerTaskID)),
+			blockedReasonMetadataKey: json.RawMessage(fmt.Sprintf("%q", reason)),
+		})
+		// UpdateWithoutCounters, not Update: the snapshot's job counters
+		// must never overwrite concurrent atomic increments (H12).
+		if err := ts.taskStore.UpdateWithoutCounters(dep); err != nil {
+			ts.logger.Error("dep-cascade blocked producer: persist failed",
+				"task_id", dep.ID, "blocker_task_id", blockerTaskID, "error", err)
+			continue
+		}
+		ts.logger.Info("Dependent task parked at blocked (blocker failed)",
+			"task_id", dep.ID,
+			"blocker_task_id", blockerTaskID,
+			"reason", reason,
+		)
+		// task.ev.update notification — the SAME task-state-change path
+		// internal/task's registry publishes on every state change
+		// (TaskUpdateEvent{task_id, state}, frozen wire shape). The kanban
+		// leaf's EventKindTask blocked classification and every other
+		// state-driven consumer key off state transitions carried here.
+		if ts.bus != nil {
+			bus.PublishT(ts.bus, task.TopicTaskUpdate, "tactical-scheduler", task.TaskUpdateEvent{
+				TaskID: dep.ID,
+				State:  task.StateBlocked.String(),
+			})
 		}
 	}
 }
