@@ -500,6 +500,10 @@ func kanbanDefaultRuleSeeds() []kanban.ProjectionRule {
 		{kanban.EventKindTask, "testing", kanbanColDone},
 		{kanban.EventKindTask, "cancelled", kanbanColDone},
 		{kanban.EventKindTask, "rejected", kanbanColDone},
+		// blocked (HI-4): non-terminal parked state — cannot proceed until
+		// an external condition clears, so it queues as todo, mirroring the
+		// goal lane's blocked -> todo convention.
+		{kanban.EventKindTask, "blocked", kanbanColTodo},
 		// plan (internal/plan): draft -> pending_approval -> approved ->
 		// synthesizing -> executing -> completed -> confirmed.
 		{kanban.EventKindPlan, "draft", kanbanColTodo},
@@ -1014,6 +1018,8 @@ func kanbanFromState(kind, state string) (string, bool) {
 			return "executing", true // CancelTask from the live execution edge
 		case "rejected":
 			return "awaiting_approval", true
+		case "blocked":
+			return "blocked", true // HI-4 parked state, seeded -> todo (mirrors goal blocked)
 		}
 	case kanban.EventKindPlan:
 		switch state {

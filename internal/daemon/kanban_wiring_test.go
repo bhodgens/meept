@@ -241,6 +241,7 @@ func TestKanbanFromState_ReportsLastMappedFromState(t *testing.T) {
 		{kanban.EventKindJob, "dead", "", false},
 		{kanban.EventKindTask, "completed", "testing", true},
 		{kanban.EventKindTask, "pending", "pending", true},
+		{kanban.EventKindTask, "blocked", "blocked", true}, // HI-4: classifies, seeded -> todo
 		{kanban.EventKindPlan, "confirmed", "", false}, // parked posture
 		{kanban.EventKindPlan, "executing", "synthesizing", true},
 		{kanban.EventKindStep, "completed", "approved", true},
@@ -264,7 +265,7 @@ func TestKanbanFromState_ReportsLastMappedFromState(t *testing.T) {
 	}
 	for kind, states := range map[string][]string{
 		kanban.EventKindJob:  {"pending", "claimed", "processing", "completed", "failed"},
-		kanban.EventKindTask: {"pending", "planning", "awaiting_approval", "executing", "testing", "completed", "failed", "cancelled", "rejected"},
+		kanban.EventKindTask: {"pending", "planning", "awaiting_approval", "executing", "testing", "completed", "failed", "cancelled", "rejected", "blocked"},
 		kanban.EventKindPlan: {"planning", "draft", "pending_approval", "approved", "synthesizing", "executing", "completed", "cancelled", "failed"},
 		kanban.EventKindGoal: {"active", "paused", "blocked"},
 	} {
