@@ -161,6 +161,9 @@ func (h *RPCHandler) Handlers() map[string]func(context.Context, json.RawMessage
 		"agents.goals.create":   h.handleGoalsCreate,
 		"agents.goals.get":      h.handleGoalsGet,
 		"agents.goals.set_gate": h.handleGoalsSetGate,
+		// Per-goal USD budget cap (issue #290): the mission-level cap the
+		// Overwatch COST pane draws; the rollup RPCs carry it back.
+		"agents.goals.set_budget_cap": h.handleGoalsSetBudgetCap,
 		// Session goal binding (goal-completion leaf 03, contract C6
 		// branch 1): the seam TUI/GUI exposure defers to.
 		"agents.goals.bind_session": h.handleGoalsBindSession,
@@ -626,6 +629,33 @@ func (h *RPCHandler) handleGoalsSetGate(ctx context.Context, raw json.RawMessage
 	g, err := h.manager.SetGoalGate(ctx, req.ID, req.Gate)
 	if err != nil {
 		return nil, fmt.Errorf("set gate: %w", err)
+	}
+	return g, nil
+}
+
+// handleGoalsSetBudgetCap answers agents.goals.set_budget_cap (issue #290):
+// params {"id": "...", "budget_cap_usd": 25.0}; cap <= 0 clears the cap
+// (0 = no cap, the Goal field's own semantics). Response is the updated
+// Goal (the budget_cap_usd key appears once the cap is non-zero — omitempty).
+func (h *RPCHandler) handleGoalsSetBudgetCap(ctx context.Context, raw json.RawMessage) (any, error) {
+	if h.manager == nil {
+		return nil, errNotConfigured
+	}
+	var req struct {
+		ID           string  `json:"id"`
+		BudgetCapUSD float64 `json:"budget_cap_usd"`
+	}
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &req); err != nil {
+			return nil, fmt.Errorf("invalid request: %w", err)
+		}
+	}
+	if req.ID == "" {
+		return nil, fmt.Errorf("id is required")
+	}
+	g, err := h.manager.SetGoalBudgetCap(ctx, req.ID, req.BudgetCapUSD)
+	if err != nil {
+		return nil, fmt.Errorf("set budget cap: %w", err)
 	}
 	return g, nil
 }

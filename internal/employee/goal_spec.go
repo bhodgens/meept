@@ -27,6 +27,10 @@ type GoalSpec struct {
 	// dsh goal tools / round driver can refund a per-goal round budget
 	// ("max_rounds" wire field).
 	MaxRounds int `json:"max_rounds,omitempty"`
+	// BudgetCapUSD is the optional per-goal USD cost cap (issue #290;
+	// 0 = no cap). Carried through to the created Goal so the Overwatch
+	// COST pane can draw the spent/cap line ("budget_cap_usd" wire field).
+	BudgetCapUSD float64 `json:"budget_cap_usd,omitempty"`
 }
 
 // GoalGateSpec is the per-goal quality-gate configuration in a GoalSpec.
@@ -69,15 +73,16 @@ func (s GoalSpec) toGoal(now time.Time) *Goal {
 		source = SourceUser
 	}
 	g := &Goal{
-		EmployeeID: s.EmployeeID,
-		Title:      s.Title,
-		Mandate:    s.Mandate,
-		State:      GoalActive,
-		Source:     source,
-		TriggerRef: s.TriggerRef,
-		Health:     GoalUnknown,
-		CreatedAt:  now,
-		MaxRounds:  s.MaxRounds,
+		EmployeeID:   s.EmployeeID,
+		Title:        s.Title,
+		Mandate:      s.Mandate,
+		State:        GoalActive,
+		Source:       source,
+		TriggerRef:   s.TriggerRef,
+		Health:       GoalUnknown,
+		CreatedAt:    now,
+		MaxRounds:    s.MaxRounds,
+		BudgetCapUSD: s.BudgetCapUSD,
 	}
 	if s.Gate != nil && s.Gate.Command != "" {
 		g.Gate = &GateConfig{

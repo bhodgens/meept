@@ -3094,6 +3094,28 @@ func (m *Manager) SetGoalGate(ctx context.Context, goalID string, gate *GateConf
 	return g, nil
 }
 
+// SetGoalBudgetCap persists the per-goal USD cost cap (issue #290).
+// Cap <= 0 clears the cap (the Goal field's own 0 = no-cap semantics). The
+// goal's other fields are untouched (load-modify-write through the store's
+// plain Update, same posture as SetGoalGate).
+func (m *Manager) SetGoalBudgetCap(ctx context.Context, goalID string, capUSD float64) (*Goal, error) {
+	if m.goalStore == nil {
+		return nil, ErrNotImplemented
+	}
+	if capUSD < 0 {
+		return nil, fmt.Errorf("set goal budget cap: cap must be >= 0, got %g", capUSD)
+	}
+	g, err := m.goalStore.Get(ctx, goalID)
+	if err != nil {
+		return nil, err
+	}
+	g.BudgetCapUSD = capUSD
+	if err := m.goalStore.Update(ctx, g); err != nil {
+		return nil, fmt.Errorf("set goal budget cap: %w", err)
+	}
+	return g, nil
+}
+
 // ---------------------------------------------------------------------------
 // Human-approval goal gates (audit HITL-1)
 // ---------------------------------------------------------------------------
