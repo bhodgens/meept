@@ -213,6 +213,26 @@ class APIClient {
         return resp.goals.map { Goal(from: $0) }
     }
 
+    /// Fetches the audit findings count for one employee over the daemon's
+    /// window. Backed by `GET /api/v1/agents/{id}/audit/findings-count`
+    /// (RPC: `agents.findings.count`; issue #310). The roster list no longer
+    /// carries `findings_count` (#243 wire-omitted, always zero), so this is
+    /// fetched lazily when the detail sheet opens — never per poll.
+    /// Optional `since` is left unset to use the server's 168h default.
+    func findingsCount(id: String, since: String? = nil) async throws -> Int {
+        var path = "/api/v1/agents/\(id)/audit/findings-count"
+        if let since, !since.isEmpty {
+            var comps = URLComponents(string: path)!
+            comps.queryItems = [URLQueryItem(name: "since", value: since)]
+            path = comps.string ?? path
+        }
+        let request = try makeRequest(path: path, method: "GET")
+        let data = try await performData(request: request)
+        let decoder = JSONDecoder()
+        let resp = try decoder.decode(FindingsCountResponse.self, from: data)
+        return resp.count ?? 0
+    }
+
     /// Approves a pending plan. Backed by
     /// `POST /api/v1/plans/{pid}/approve` with body {approver_id, employee_id}.
     /// S6: migrated from the deprecated agent-scoped endpoint.

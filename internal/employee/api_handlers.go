@@ -92,6 +92,7 @@ func (h *AgentAPIHandler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/v1/agents/{id}/goals/{gid}/gate", h.handleGoalsSetGate)
 
 	mux.HandleFunc("GET /api/v1/agents/{id}/audit", h.handleAuditList)
+	mux.HandleFunc("GET /api/v1/agents/{id}/audit/findings-count", h.handleAuditFindingsCount)
 	mux.HandleFunc("POST /api/v1/agents/{id}/audit/{fid}/resolve", h.handleAuditResolve)
 }
 
@@ -461,6 +462,25 @@ func (h *AgentAPIHandler) handleAuditList(w http.ResponseWriter, r *http.Request
 		params["severity"] = s
 	}
 	h.dispatch(w, r, "agents.audit.list", params)
+}
+
+// handleAuditFindingsCount handles GET /api/v1/agents/{id}/audit/findings-count.
+// Query params: ?since=168h (Go duration string; omitted = the daemon's
+// 168h rosterFindingsWindow default). Dispatches agents.findings.count —
+// the lazy per-employee audit COUNT issue #243 moved off the roster
+// snapshot — so the menubar badge can read the exact count without paying
+// the 100-row List cap of the audit listing endpoint.
+func (h *AgentAPIHandler) handleAuditFindingsCount(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if id == "" {
+		h.writeError(w, http.StatusBadRequest, "agent id is required")
+		return
+	}
+	params := map[string]string{"employee_id": id}
+	if s := r.URL.Query().Get("since"); s != "" {
+		params["since"] = s
+	}
+	h.dispatch(w, r, "agents.findings.count", params)
 }
 
 // handleAuditResolve handles POST /api/v1/agents/{id}/audit/{fid}/resolve.
