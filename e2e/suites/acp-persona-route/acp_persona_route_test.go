@@ -93,6 +93,20 @@ func personaStack(t *testing.T, bin string) *harness.Stack {
 			// off-gate for this scratch stack (the subject here is the
 			// named-route-to-ACP chain, not the confirmation layer).
 			"security.require_confirmation_high": false,
+			// #304 (93820d639 + 38ac86552) added a SECOND, independent
+			// confirm lane: security.require_confirm_send_actions arms
+			// the send_message seed row's requires_confirmation flag on
+			// the pkg/security gate. request_handoff maps to the
+			// send_message action (agent.ToolActionMap) and is outbound
+			// traffic, so with the shipped default it parks/denies at
+			// the confirmation_gate BEFORE the handoff validator can
+			// run — turn 2 then died with "permission denied: Action
+			// requires user confirmation" instead of the roster error
+			// this suite exists to assert. Same scoping ruling as the
+			// require_confirmation_high line above: the confirmation
+			// layer is not the subject here (the #304 HITL park path is
+			// owned by the harden-security/confirm suites).
+			"security.require_confirm_send_actions": false,
 			"acp": map[string]any{
 				"enabled":         true,
 				"permission_mode": "permissive",
