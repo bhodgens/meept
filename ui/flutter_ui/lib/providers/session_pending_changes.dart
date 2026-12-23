@@ -18,10 +18,7 @@ export '../features/home/widgets/change_card.dart'
         cardsForSession,
         changeCardSessionId,
         changeCardsFromAttention,
-        deepestCommonDir,
-        formatChangeAge,
-        pathSetHash,
-        projectPendingChanges;
+        formatChangeAge;
 
 /// Raw pending-change entries for a session — the registry read behind every
 /// pending-changes COUNT surface (footer chip, status bar, session column's
