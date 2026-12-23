@@ -203,6 +203,7 @@ Analytics:
 	rootCmd.AddCommand(newKnowledgeCmd())
 	rootCmd.AddCommand(newVoiceCmd())
 	rootCmd.AddCommand(newKanbanCmd())
+	rootCmd.AddCommand(newWorktreeCmd())
 
 	if err := rootCmd.Execute(); err != nil {
 		fmt.Fprintf(os.Stderr, "\nError: %v\n\n", err)

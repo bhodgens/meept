@@ -1,5 +1,3 @@
-//go:build gate_pending
-
 package main
 
 // 20261221-worktree-hygiene TEST-GATE 00T (C4 closeout audit CLI). RED by
@@ -78,14 +76,6 @@ func gateGit(t *testing.T, dir string, args ...string) string {
 	return out.String()
 }
 
-// gateGitOK reports whether a git probe command exits zero (e.g.
-// rev-parse --verify on a branch) without failing the test.
-func gateGitOK(t *testing.T, dir string, args ...string) bool {
-	t.Helper()
-	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
-	return cmd.Run() == nil
-}
-
 // gateInitRepo creates a throwaway git repo with one empty commit on main,
 // entirely under t.TempDir().
 func gateInitRepo(t *testing.T) string {
@@ -99,11 +89,14 @@ func gateInitRepo(t *testing.T) string {
 }
 
 // gateAddWorktree registers a linked worktree on a fresh feature branch.
+// git add runs BEFORE gateRealPath: EvalSymlinks fails when the final path
+// component does not exist yet (t.TempDir() only creates the parent), and
+// git resolves /var -> /private/var on the way in.
 func gateAddWorktree(t *testing.T, repo, name string) string {
 	t.Helper()
-	wt := gateRealPath(t, filepath.Join(t.TempDir(), name))
+	wt := filepath.Join(t.TempDir(), name)
 	gateGit(t, repo, "worktree", "add", "-b", "feature/"+name, wt)
-	return wt
+	return gateRealPath(t, wt)
 }
 
 // gateMakeMerged commits in the worktree and fast-forwards main onto it so
@@ -121,18 +114,6 @@ func gateDirty(t *testing.T, wt string) {
 	if err := os.WriteFile(filepath.Join(wt, "dirty.txt"), []byte("uncommitted\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-}
-
-// gateBranchExists probes refs/heads/<branch>.
-func gateBranchExists(t *testing.T, repo, branch string) bool {
-	t.Helper()
-	return gateGitOK(t, repo, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch)
-}
-
-// gateWtListed reports whether git still registers path as a worktree.
-func gateWtListed(t *testing.T, repo, path string) bool {
-	t.Helper()
-	return strings.Contains(gateGit(t, repo, "worktree", "list", "--porcelain"), path)
 }
 
 // gateDecodeJSONLines parses --json output: exactly one JSON object per
