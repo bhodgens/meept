@@ -596,6 +596,33 @@ func (r *Registry) SetGoalID(ctx context.Context, taskID, goalID string) error {
 	return nil
 }
 
+// SetInheritedFrom stamps the task→task dependency edge (issue #272 producer
+// wiring): childTaskID's InheritedFrom is persisted pointing at parentTaskID,
+// so the dep-cascade blocked producer (agent blockPendingDependents) finds
+// the child among the parent's still-pending dependents when the parent
+// fails or is rejected. A task that does not exist returns an error.
+func (r *Registry) SetInheritedFrom(ctx context.Context, childTaskID, parentTaskID string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if r.closed {
+		return fmt.Errorf("registry is closed")
+	}
+
+	t, err := r.store.GetByID(childTaskID)
+	if err != nil {
+		return err
+	}
+	if t == nil {
+		return fmt.Errorf("task not found: %s", childTaskID)
+	}
+	t.InheritedFrom = parentTaskID
+	if err := r.store.Update(t); err != nil {
+		return err
+	}
+	return nil
+}
+
 // LinkSession links a session to a task.
 func (r *Registry) LinkSession(ctx context.Context, taskID, sessionID string) error {
 	r.mu.Lock()

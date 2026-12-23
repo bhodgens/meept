@@ -43,6 +43,18 @@ type TaskGoalSetter interface {
 	SetGoalID(ctx context.Context, taskID, goalID string) error
 }
 
+// TaskInheritanceSetter is the optional seam a TaskCreator implements when
+// the backing task store can persist the task→task dependency edge
+// (Task.InheritedFrom, issue #272). Synthesize stamps EVERY phase child task
+// it creates with the parent task's ID, so the dep-cascade blocked producer
+// (agent blockPendingDependents) can find and park still-pending dependents
+// when the parent fails or is rejected. A creator without the seam keeps
+// working: the child is created without the edge and stays invisible to the
+// cascade (legacy-legal).
+type TaskInheritanceSetter interface {
+	SetInheritedFrom(ctx context.Context, taskID, parentTaskID string) error
+}
+
 // TaskCanceller is the optional seam a TaskCreator implements when the
 // backing task store can cancel a task (leaf 06 T2, audit F8). CancelPlan's
 // cascade reaches the plan's parent task and every live child task through
@@ -256,6 +268,25 @@ func (m *PlanManager) ListApprovedPlans(ctx context.Context) ([]*Plan, error) {
 		return nil, fmt.Errorf("list approved plans: %w", err)
 	}
 	return plans, nil
+}
+
+// stampTaskInheritance carries the task→task dependency edge onto a
+// synthesized phase child through the optional TaskInheritanceSetter seam
+// (issue #272 producer wiring). Best-effort: a creator without the seam or a
+// failed stamp logs a Warn and leaves the child un-edge'd (legacy-legal —
+// the child just never participates in the dep-cascade).
+func (m *PlanManager) stampTaskInheritance(ctx context.Context, taskID, parentTaskID string) {
+	if parentTaskID == "" {
+		return
+	}
+	setter, ok := m.taskCreator.(TaskInheritanceSetter)
+	if !ok {
+		return
+	}
+	if err := setter.SetInheritedFrom(ctx, taskID, parentTaskID); err != nil {
+		m.logger.Warn("failed to stamp parent task edge onto phase child",
+			"task_id", taskID, "parent_task_id", parentTaskID, "error", err)
+	}
 }
 
 // stampTaskGoal carries a plan's goal onto a synthesized task through the
@@ -2027,6 +2058,12 @@ func (m *PlanManager) Synthesize(ctx context.Context, planID string) (retErr err
 
 		// Carry the plan's goal onto the phase child task (same C3 seam).
 		m.stampTaskGoal(ctx, childTask.ID, plan.GoalID)
+
+		// Stamp the task→task dependency edge (issue #272 producer wiring):
+		// the phase child blocks on the parent task's outcome, so when the
+		// parent fails or is rejected the dep-cascade can park this child
+		// at blocked instead of leaving it pending forever.
+		m.stampTaskInheritance(ctx, childTask.ID, parentTask.ID)
 
 		// Persist the child task ID on the phase for recovery after restart.
 		phase.TaskID = childTask.ID

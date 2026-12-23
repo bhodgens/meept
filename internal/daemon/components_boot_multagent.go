@@ -1226,6 +1226,13 @@ func stageS19MultiAgent(c *Components, cfg *config.Config, logger *slog.Logger, 
 				StepStore:           stepStore,
 			})
 
+			// Dependency-cascade reject seam (issue #272): arm the strategic
+			// planner with the tactical scheduler's blockPendingDependents so
+			// RejectPlan parks a rejected blocker's still-PENDING dependent
+			// tasks at StateBlocked. Late-armed (the planner is constructed
+			// before the scheduler) via the setter seam.
+			strategicPlanner.SetDepCascadeFunc(tacticalScheduler.BlockPendingDependentsFunc())
+
 			// Wire the structured handoff path: when the orchestrator has its
 			// handoff dependencies (templateReg + registry), install the callback
 			// that replaces the tactical scheduler's legacy 500-char truncation.
