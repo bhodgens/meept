@@ -57,18 +57,29 @@ func (s *Store) initSchema(ctx context.Context) error {
 	return s.pool.WithConn(ctx, func(db *sql.DB) error {
 		if _, err := db.ExecContext(ctx, `
 			CREATE TABLE IF NOT EXISTS projects (
-				id          TEXT PRIMARY KEY,
-				name        TEXT NOT NULL,
-				mode        TEXT NOT NULL,
-				git_url     TEXT DEFAULT '',
-				branch      TEXT DEFAULT '',
-				local_path  TEXT NOT NULL,
-				status      TEXT NOT NULL DEFAULT 'active',
-				last_sync   TEXT DEFAULT '',
-				created_at  TEXT NOT NULL,
-				updated_at  TEXT NOT NULL
+				id           TEXT PRIMARY KEY,
+				name         TEXT NOT NULL,
+				mode         TEXT NOT NULL,
+				git_url      TEXT DEFAULT '',
+				branch       TEXT DEFAULT '',
+				local_path   TEXT NOT NULL,
+				status       TEXT NOT NULL DEFAULT 'active',
+				last_sync    TEXT DEFAULT '',
+				scratch_path TEXT DEFAULT '',
+				created_at   TEXT NOT NULL,
+				updated_at   TEXT NOT NULL
 			)`); err != nil {
 			return fmt.Errorf("create projects table: %w", err)
+		}
+		// C6 project scratch override (20261221-worktree-hygiene
+		// 02-scratch-policy/03): additive ALTER for databases created by
+		// older binaries whose projects table predates the scratch_path
+		// column. Column-side only — the override is per-install state
+		// (ruling 3a) and never joins a sync payload. Fresh CREATE TABLE
+		// already carries the column, so a duplicate ADD COLUMN here is
+		// the failure signal, mirroring metrics/store.go's posture.
+		if _, err := db.ExecContext(ctx, `ALTER TABLE projects ADD COLUMN scratch_path TEXT DEFAULT ''`); err != nil {
+			s.logger.Debug("project: scratch_path column already present", "error", err)
 		}
 		if _, err := db.ExecContext(ctx, `
 			CREATE TABLE IF NOT EXISTS project_worktrees (

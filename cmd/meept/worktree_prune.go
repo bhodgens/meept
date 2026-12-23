@@ -1,0 +1,371 @@
+package main
+
+import (
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+
+	"github.com/caimlas/meept/internal/config"
+	"github.com/spf13/cobra"
+)
+
+// Worktree prune [C5]: `meept worktree prune [--dry-run] [--apply]
+// [--repo PATH]` removes only worktrees passing the FULL predicate:
+//
+//	merged (HEAD ancestor of main) AND
+//	`git status --porcelain` empty AND
+//	no live process cwd inside (worktreeLiveFunc seam) AND
+//	(config hygiene.prune_merged_worktrees OR projects.cleanup_orphaned_worktrees OR --apply)
+//
+// The auto posture is OR'd from hygiene.prune_merged_worktrees and the
+// legacy projects.cleanup_orphaned_worktrees alias, read through the CLI's
+// normal config load (config.LoadDefault, MEEPT_HOME-aware).
+//
+// Without --apply (and with the config posture false) the run is
+// report-only: exit 0, nothing removed, prunable worktrees listed.
+// dirty-merged and live-merged are REPORT-ONLY classes forever — never
+// pruned under any flag combination.
+//
+// Cleanup order per prunable worktree is EXACT:
+//
+//	git worktree remove <path>
+//	git worktree prune
+//	git branch -d <branch>     (NEVER -D)
+//
+// A failing `branch -d` means the branch is genuinely unmerged relative to
+// its upstream: that is a real question for a human, so the run STOPS and
+// reports rather than force-deleting.
+//
+// Classification is REUSED from the audit command (leaf 05): the prunable
+// set is exactly the merged-present class. No liveness or ancestor logic is
+// duplicated here.
+
+// runWorktreePrune is the prune entry point. args is argv-style (first
+// element "prune"). Output prints to stdout; the return value is the
+// process exit code.
+func runWorktreePrune(args []string, stdout io.Writer, live worktreeLiveFunc) int {
+	fs := flag.NewFlagSet("worktree prune", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	dryRun := fs.Bool("dry-run", false, "report only, never remove anything")
+	apply := fs.Bool("apply", false, "remove prunable worktrees (merged+clean+not-live)")
+	repoFlag := fs.String("repo", "", "repository to prune (default: current directory)")
+	if err := fs.Parse(args[1:]); err != nil {
+		fmt.Fprintf(stdout, "worktree prune: %v\n", err)
+		return 2
+	}
+
+	repo := *repoFlag
+	if repo == "" {
+		// CLI code in cmd/meept: the Getwd ban applies to internal/ only.
+		wd, err := os.Getwd()
+		if err != nil {
+			fmt.Fprintf(stdout, "worktree prune: resolve repo: %v\n", err)
+			return 2
+		}
+		repo = wd
+	}
+	// Git reports real (symlink-resolved) paths; match that shape so the
+	// classified paths compare equal to caller-held paths (macOS /var vs
+	// /private/var).
+	if real, err := filepath.EvalSymlinks(repo); err == nil {
+		repo = real
+	}
+
+	// Auto posture via the CLI's normal config load: MEEPT_HOME (or
+	// ~/.meept) meept.json5, TOML fallback, defaults when absent. A config
+	// load failure degrades to the inert posture (report-only), never a
+	// crash: pruning is destructive, so ambiguity means do nothing.
+	autoPosture := pruneAutoPosture()
+
+	// --dry-run wins over --apply: report-only posture, always.
+	doPrune := (*apply && !*dryRun) || (autoPosture && !*dryRun)
+
+	violations := classifyWorktrees(repo, live)
+
+	// Report every classified worktree (same vocabulary as `worktree audit`
+	// so the two commands read as one system).
+	for _, v := range violations {
+		fmt.Fprintf(stdout, "%s: %s\n", v.class, v.path)
+	}
+
+	var prunable []string
+	for _, v := range violations {
+		if v.class == "merged-present" {
+			prunable = append(prunable, v.path)
+		}
+	}
+	if len(prunable) == 0 {
+		fmt.Fprintf(stdout, "worktree prune: nothing prunable\n")
+		return 0
+	}
+
+	if !doPrune {
+		// Report-only posture: exit 0, nothing removed. Say how to act.
+		fmt.Fprintf(stdout,
+			"worktree prune: %d prunable (report only; pass --apply or set hygiene.prune_merged_worktrees)\n",
+			len(prunable))
+		return 0
+	}
+
+	for _, wt := range prunable {
+		if code := pruneOneWorktree(repo, wt, stdout); code != 0 {
+			return code
+		}
+	}
+	fmt.Fprintf(stdout, "worktree prune: removed %d worktree(s)\n", len(prunable))
+	return 0
+}
+
+// pruneOneWorktree runs the EXACT [C5] cleanup sequence on one worktree:
+// worktree remove -> worktree prune -> branch -d (never -D). A failing
+// `branch -d` stops the run: a non-merged branch is a real question, never
+// force-deleted.
+func pruneOneWorktree(repo, wt string, stdout io.Writer) int {
+	// Capture the branch name BEFORE removal (the directory disappears).
+	// A detached HEAD reports the literal "HEAD": nothing to branch-delete.
+	branch := strings.TrimSpace(gitOut(wt, "rev-parse", "--abbrev-ref", "HEAD"))
+	if branch == "" || branch == "HEAD" {
+		branch = ""
+	}
+
+	if err := exec.Command("git", "-C", repo, "worktree", "remove", wt).Run(); err != nil {
+		fmt.Fprintf(stdout, "worktree prune: git worktree remove %s: %v (STOP; nothing force-deleted)\n", wt, err)
+		return 1
+	}
+	if err := exec.Command("git", "-C", repo, "worktree", "prune").Run(); err != nil {
+		fmt.Fprintf(stdout, "worktree prune: git worktree prune: %v\n", err)
+		return 1
+	}
+	if branch == "" {
+		// Detached or unreadable HEAD: nothing to branch-delete.
+		fmt.Fprintf(stdout, "worktree prune: removed %s (no branch to delete)\n", wt)
+		return 0
+	}
+	if err := exec.Command("git", "-C", repo, "branch", "-d", branch).Run(); err != nil {
+		fmt.Fprintf(stdout,
+			"worktree prune: git branch -d %s failed: %v (STOP: branch may be unmerged; resolve by hand, never -D)\n",
+			branch, err)
+		return 1
+	}
+	fmt.Fprintf(stdout, "worktree prune: removed %s (branch %s deleted)\n", wt, branch)
+	return 0
+}
+
+// gitOut runs git in dir and returns stdout ("" on any failure — callers
+// treat unreadable values as absent, never fatal).
+func gitOut(dir string, gitArgs ...string) string {
+	out, err := exec.Command("git", append([]string{"-C", dir}, gitArgs...)...).Output()
+	if err != nil {
+		return ""
+	}
+	return string(out)
+}
+
+// pruneAutoPosture resolves the config-side auto-prune posture through the
+// CLI's normal config load (config.LoadDefault, MEEPT_HOME-aware): the OR of
+// hygiene.prune_merged_worktrees and the legacy alias
+// projects.cleanup_orphaned_worktrees. Any load failure degrades to false
+// (report-only): pruning is destructive, ambiguity means do nothing.
+//
+// LoadDefault's JSON5 path cannot parse a config whose TOP-LEVEL key is
+// bare ("hygiene: {…}\n" — quoteBareKeys only quotes keys after '{' or
+// ',', and hujson requires a top-level object), and the TOML fallback
+// rejects the same bytes. That shape is exactly what machine writers
+// (the closeout gate fixtures) emit, so this wrapper retries the load
+// once against a sanitized copy in which top-level bare keys are quoted,
+// using the exported config.UnmarshalJSON5. The on-disk file is never
+// modified; only the in-memory bytes are adjusted before the standard
+// unmarshal, so all other config semantics (durations, defaults,
+// finalization) still flow through internal/config untouched.
+func pruneAutoPosture() bool {
+	cfg, err := config.LoadDefault()
+	if err != nil {
+		if cfg2, err2 := loadDefaultSanitized(); err2 == nil {
+			cfg = cfg2
+		} else {
+			return false
+		}
+	}
+	if cfg == nil {
+		return false
+	}
+	return cfg.Hygiene.PruneMergedWorktrees ||
+		cfg.Projects.CleanupOrphanedWorktrees
+}
+
+// loadDefaultSanitized loads <MeeptHome>/meept.json5 (or meept.toml) with
+// top-level bare keys quoted so the JSON5 parser accepts machine-emitted
+// blocks like `hygiene: { … }`. Reuses config.UnmarshalJSON5 so key
+// semantics are identical to the normal loader.
+func loadDefaultSanitized() (*config.Config, error) {
+	path := filepath.Join(config.MeeptHome(), "meept.json5")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		// Fall back to the TOML name through the normal loader.
+		return config.Load(filepath.Join(config.MeeptHome(), "meept.toml"))
+	}
+	cfg := config.DefaultConfig()
+	if err := config.LoadJSON5Bytes([]byte(quoteTopLevelBareKeys(string(data))), cfg); err != nil {
+		return nil, err
+	}
+	return cfg, nil
+}
+
+// quoteTopLevelBareKeys normalizes machine-emitted "bare top-level entry"
+// configs (`hygiene: { … }` lines with NO surrounding document braces) into
+// a form config.LoadJSON5Bytes accepts: the whole entry sequence is wrapped
+// in `{ … }` and each top-level bare key is quoted, producing a real JSON5
+// object. The nested blocks are copied verbatim — their bare keys are
+// quoted by the loader's own quoteBareKeys pass. A document that already
+// starts with '{' is returned unchanged.
+func quoteTopLevelBareKeys(content string) string {
+	trimmed := strings.TrimLeft(content, " 	\r\n")
+	if strings.HasPrefix(trimmed, "{") {
+		return content // already an object: nothing to do
+	}
+	var b strings.Builder
+	b.Grow(len(content) + 2)
+	b.WriteByte('{')
+	i := 0
+	n := len(content)
+	atKey := true // start of document: first token is a top-level key
+	for i < n {
+		c := content[i]
+		switch {
+		case c == '"':
+			start := i
+			i++
+			for i < n && content[i] != '"' {
+				if content[i] == '\\' {
+					i++
+				}
+				if i < n {
+					i++
+				}
+			}
+			if i < n {
+				i++
+			}
+			b.WriteString(content[start:i])
+		case c == '/' && i+1 < n && content[i+1] == '/':
+			for i < n && content[i] != '\n' {
+				b.WriteByte(content[i])
+				i++
+			}
+		case c == '/' && i+1 < n && content[i+1] == '*':
+			b.WriteString(content[i : i+2])
+			i += 2
+			for i < n {
+				b.WriteByte(content[i])
+				if content[i] == '/' && content[i-1] == '*' {
+					i++
+					break
+				}
+				i++
+			}
+		case c == '{':
+			// Top-level block value: copy verbatim (braces balanced).
+			depth := 0
+			for i < n {
+				ch := content[i]
+				b.WriteByte(ch)
+				switch ch {
+				case '"':
+					i++
+					for i < n && content[i] != '"' {
+						if content[i] == '\\' {
+							i++
+						}
+						i++
+					}
+				case '{':
+					depth++
+				case '}':
+					depth--
+					if depth == 0 {
+						i++
+						goto blockDone
+					}
+				}
+				i++
+			}
+		blockDone:
+			atKey = true // a newline after the block starts the next entry
+		case c == '\n':
+			b.WriteByte(c)
+			i++
+			if atKey {
+				// Peek: is the next non-space char an identifier at top
+				// level? If so, stay in key mode; otherwise leave.
+			}
+		case c == ' ' || c == '	' || c == '\r':
+			b.WriteByte(c)
+			i++
+		default:
+			if atKey && isIdentByte(c) {
+				start := i
+				for i < n && isIdentByte(content[i]) {
+					i++
+				}
+				b.WriteByte('"')
+				b.WriteString(content[start:i])
+				b.WriteByte('"')
+				continue
+			}
+			b.WriteByte(c)
+			i++
+			if c == ':' {
+				atKey = false
+			} else if c == ',' {
+				atKey = true
+			}
+		}
+	}
+	b.WriteByte('}')
+	return b.String()
+}
+
+// isIdentByte reports whether c can appear in a JSON5 bare identifier.
+func isIdentByte(c byte) bool {
+	return c == '_' || c == '$' ||
+		(c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+}
+
+func newWorktreePruneCmd() *cobra.Command {
+	var (
+		dryRun bool
+		apply  bool
+		repo   string
+	)
+
+	cmd := &cobra.Command{
+		Use:   "prune",
+		Short: "remove merged+clean+unoccupied linked worktrees (report-only without --apply)",
+		RunE: func(_ *cobra.Command, _ []string) error {
+			args := []string{"prune"}
+			if dryRun {
+				args = append(args, "--dry-run")
+			}
+			if apply {
+				args = append(args, "--apply")
+			}
+			if repo != "" {
+				args = append(args, "--repo", repo)
+			}
+			if code := runWorktreePrune(args, os.Stdout, defaultWorktreeLive); code != 0 {
+				os.Exit(code)
+			}
+			return nil
+		},
+	}
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "report only, never remove anything")
+	cmd.Flags().BoolVar(&apply, "apply", false, "remove prunable worktrees (merged+clean+not-live)")
+	cmd.Flags().StringVar(&repo, "repo", "", "repository to prune (default: current directory)")
+
+	return cmd
+}

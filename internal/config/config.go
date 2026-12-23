@@ -161,6 +161,16 @@ func finalizeLoadedConfig(cfg *Config) (*Config, error) {
 	// values, globally and per employee_leg row.
 	NormalizeVoiceAcousticDefaults(&cfg.Voice)
 
+	// Validate the [hygiene] block (plan 20261221-worktree-hygiene,
+	// contract C1): an unknown closeout_gate enum or a negative
+	// scratch_max_age_days is a named load error, never a silently
+	// ignored knob. The default block ("warn", 14) always passes, so
+	// configs without the block stay byte-identical. Tilde expansion of
+	// the roots happens below in expandConfigPaths (fs_roots posture).
+	if err := cfg.Hygiene.Validate(); err != nil {
+		return nil, err
+	}
+
 	// Clamp omni timeout values + validate the omni enums (plan
 	// 20261128-voice-omni-leg, C-O2/C-O7). Load-boundary so every
 	// consumer sees final values; an unknown enum errors the load.
@@ -344,6 +354,14 @@ func LoadJSON5Config(path string) (*Config, error) {
 	// Same load-boundary rationale as finalizeLoadedConfig above.
 	NormalizeVoiceAcousticDefaults(&cfg.Voice)
 
+	// Validate the [hygiene] block (plan 20261221-worktree-hygiene,
+	// contract C1). Same load-boundary rationale as finalizeLoadedConfig
+	// above: an unknown closeout_gate enum or negative scratch_max_age_
+	// days errors the load; the default block always passes.
+	if err := cfg.Hygiene.Validate(); err != nil {
+		return nil, err
+	}
+
 	// Clamp omni timeout values + validate the omni enums (plan
 	// 20261128-voice-omni-leg, C-O2/C-O7). Same load-boundary
 	// rationale as finalizeLoadedConfig above.
@@ -377,6 +395,21 @@ func warnDeprecatedConfig(cfg *Config) {
 	if cfg.Orchestrator.MaxPlanSteps != 0 && cfg.Orchestrator.MaxPlanSteps != 10 {
 		slog.Warn("orchestrator.max_plan_steps is deprecated; use max_steps_per_phase + max_phases. Ignoring value.",
 			"value", cfg.Orchestrator.MaxPlanSteps)
+	}
+
+	// projects.worktree_per_plan + projects.worktree_isolation_threshold:
+	// DEPRECATED (worktree-hygiene plan, contract C7). The keys stay
+	// parseable but have no effect; the [hygiene] block is the successor
+	// posture for worktree placement. warnDeprecatedConfig runs ONCE per
+	// Load/LoadJSON5Config call (not per subconfig), so each set key emits
+	// exactly one Warn naming the successor.
+	if cfg.Projects.WorktreePerPlan != "" {
+		slog.Warn("projects.worktree_per_plan is deprecated and has no effect; the hygiene block is its successor",
+			"value", cfg.Projects.WorktreePerPlan)
+	}
+	if cfg.Projects.WorktreeIsolationThreshold != 0 {
+		slog.Warn("projects.worktree_isolation_threshold is deprecated and has no effect; the hygiene block is its successor",
+			"value", cfg.Projects.WorktreeIsolationThreshold)
 	}
 }
 
@@ -598,6 +631,17 @@ func expandConfigPaths(cfg *Config) {
 	cfg.Learning.DataDir = expandPath(cfg.Learning.DataDir)
 	cfg.Learning.AdaptersDir = expandPath(cfg.Learning.AdaptersDir)
 	cfg.Media.OutputDir = expandPath(cfg.Media.OutputDir)
+
+	// Expand hygiene paths (plan 20261221-worktree-hygiene, contract C1):
+	// worktree root, big-scratch root, and every scratch_roots entry are
+	// ~-expanded at load (the fs_roots tilde posture) so every consumer
+	// sees an absolute path — an unexpanded "~/.meept/scratch2" entry
+	// would defeat the path-jail prefix match.
+	cfg.Hygiene.WorktreeRoot = expandPath(cfg.Hygiene.WorktreeRoot)
+	cfg.Hygiene.BigScratchRoot = expandPath(cfg.Hygiene.BigScratchRoot)
+	for i, p := range cfg.Hygiene.ScratchRoots {
+		cfg.Hygiene.ScratchRoots[i] = expandPath(p)
+	}
 }
 
 // ModelsConfig represents the models.json5 configuration structure.

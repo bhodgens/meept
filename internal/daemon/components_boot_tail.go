@@ -94,8 +94,11 @@ func stageS25VoiceAndSync(c *Components, cfg *config.Config, msgBus *bus.Message
 					return nil
 				}
 				voiceAllowRead := cfg.Security.FenceAllowRead
+				voiceScratchResolver := agent.NewScratchRootResolver(hygieneCfgForFence(cfg), c.ProjectManager)
 				return func(rootPath string, noFence bool, sessionID string) security.FenceStage {
-					return agent.NewSessionFenceStage(rootPath, voiceAllowRead, noFence, sessionID, logger)
+					// 20261221-worktree-hygiene T3: full [C2] root chain
+					// (same rationale as the ChatHandler S21 site).
+					return agent.NewSessionFenceExtraStage(rootPath, voiceAllowRead, noFence, sessionID, voiceScratchResolver.ExtraRoots(sessionID, rootPath), logger)
 				}
 			}(),
 		}

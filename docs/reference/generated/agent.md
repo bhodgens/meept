@@ -31,6 +31,8 @@ Package agent provides the agent loop and related components.
 
 Package agent provides HTTP hook support for external integrations.
 
+Package\-level file: tool\-call idempotency store \(issue \#298, first slice\).
+
 Package agent — loop\_messages.go implements turn\-start injection of inter\-agent messages \(loop\-economics leaf 10\). The daemon wires a MessageDrainer \(backed by the employee message store\); before each turn's system prompt is built, unread queued messages are drained \(queued→delivered, exactly once\) and prepended as an anchored block "\[message from X\]" with message IDs so replies can target them.
 
 The drain is deliberately destructive: because DrainInbox transitions drained rows out of the queued set, a second build of the prompt will not re\-inject them. Delivery is at\-most\-once per recipient turn.
@@ -129,6 +131,8 @@ Package agent provides the agent loop and related components.
 - [func ChatTurnIDFromContext\(ctx context.Context\) string](<#ChatTurnIDFromContext>)
 - [func ClearPerOperationBackoffOverrideForTest\(key string\)](<#ClearPerOperationBackoffOverrideForTest>)
 - [func ComposeSessionFence\(base \*security.PermissionChecker, factory func\(rootPath string, noFence bool, sessionID string\) security.FenceStage, rootPath string, noFence bool, sessionID string, res \*groups.Resolved\) \*security.PermissionChecker](<#ComposeSessionFence>)
+- [func ComposeUnboundFence\(base \*security.PermissionChecker, factory func\(\) intsecurity.JailedFenceChecker, sessionID string, extraRoots \[\]string\) \*security.PermissionChecker](<#ComposeUnboundFence>)
+- [func ContextWithConfirmBypass\(ctx context.Context\) context.Context](<#ContextWithConfirmBypass>)
 - [func ContextWithDelegateBudget\(ctx context.Context, b \*DelegateBudget\) context.Context](<#ContextWithDelegateBudget>)
 - [func ContextWithToolRegistry\(ctx context.Context, reg ToolRegistry\) context.Context](<#ContextWithToolRegistry>)
 - [func ContinuationDescription\(desc string, k, n int\) string](<#ContinuationDescription>)
@@ -152,6 +156,8 @@ Package agent provides the agent loop and related components.
 - [func GetRetryAfter\(err error\) time.Duration](<#GetRetryAfter>)
 - [func GetThresholdForIntent\(intentType string\) float64](<#GetThresholdForIntent>)
 - [func HashToolCall\(tool string, argsJSON string\) string](<#HashToolCall>)
+- [func IdempotencyKey\(tool, scope string, args map\[string\]any\) string](<#IdempotencyKey>)
+- [func IdempotencyKeyFromHash\(tool, scope, argsHash string\) string](<#IdempotencyKeyFromHash>)
 - [func InjectGroupFence\(base \*security.PermissionChecker, res \*groups.Resolved\) \*security.PermissionChecker](<#InjectGroupFence>)
 - [func InterviewWaitingSince\(t \*task.Task\) time.Time](<#InterviewWaitingSince>)
 - [func IsAlwaysProposeOnly\(target string\) bool](<#IsAlwaysProposeOnly>)
@@ -166,9 +172,10 @@ Package agent provides the agent loop and related components.
 - [func LoadSoul\(path string\) \(string, error\)](<#LoadSoul>)
 - [func MarshalChildDescriptor\(d ChildDescriptor\) \(\[\]byte, error\)](<#MarshalChildDescriptor>)
 - [func MarshalTurnResult\(envelope any\) \[\]byte](<#MarshalTurnResult>)
-- [func NewSessionFenceStage\(rootPath string, allowRead \[\]string, noFence bool, sessionID string, logger \*slog.Logger\) security.FenceStage](<#NewSessionFenceStage>)
+- [func NewSessionFenceExtraStage\(rootPath string, allowRead \[\]string, noFence bool, sessionID string, extraRoots \[\]string, logger \*slog.Logger\) security.FenceStage](<#NewSessionFenceExtraStage>)
 - [func NewSkillRankingEmbedder\(baseURL, model string, timeout time.Duration\) skills.Embedder](<#NewSkillRankingEmbedder>)
 - [func PairTopic\(sessionID string\) string](<#PairTopic>)
+- [func ParkedArgsJSON\(args map\[string\]any\) string](<#ParkedArgsJSON>)
 - [func ParseVerdict\(output string\) \(Verdict, \[\]CheckResult\)](<#ParseVerdict>)
 - [func PhaseSpecsToPlan\(in \[\]PlanPhaseSpec\) \*plan.CompiledPlan](<#PhaseSpecsToPlan>)
 - [func PlanCriticSpawnVerifierCalls\(\) int](<#PlanCriticSpawnVerifierCalls>)
@@ -286,10 +293,13 @@ Package agent provides the agent loop and related components.
   - [func \(l \*AgentLoop\) Close\(\)](<#AgentLoop.Close>)
   - [func \(l \*AgentLoop\) CompressionPipeline\(\) \*compress.Pipeline](<#AgentLoop.CompressionPipeline>)
   - [func \(l \*AgentLoop\) ConfigSnapshot\(\) \[\]LoopOption](<#AgentLoop.ConfigSnapshot>)
+  - [func \(l \*AgentLoop\) ConfirmPending\(\) \*ConfirmPendingRegistry](<#AgentLoop.ConfirmPending>)
   - [func \(l \*AgentLoop\) ContextAssemblerWindow\(\) int](<#AgentLoop.ContextAssemblerWindow>)
   - [func \(l \*AgentLoop\) ContextInjector\(\) \*ContextInjector](<#AgentLoop.ContextInjector>)
   - [func \(l \*AgentLoop\) CurrentReasoningEffort\(\) string](<#AgentLoop.CurrentReasoningEffort>)
+  - [func \(l \*AgentLoop\) ExecuteApproved\(ctx context.Context, row PendingToolCall\) \*ExecutionResult](<#AgentLoop.ExecuteApproved>)
   - [func \(l \*AgentLoop\) ExecuteSkillToolCalls\(ctx context.Context, toolCalls \[\]llm.ToolCall\) \[\]\*ExecutionResult](<#AgentLoop.ExecuteSkillToolCalls>)
+  - [func \(l \*AgentLoop\) ExecutorSetWorkingDirResolver\(fn func\(sessionID string\) string\)](<#AgentLoop.ExecutorSetWorkingDirResolver>)
   - [func \(l \*AgentLoop\) FireHTTPHooks\(ctx context.Context, event string, data map\[string\]any\)](<#AgentLoop.FireHTTPHooks>)
   - [func \(l \*AgentLoop\) FirewallStats\(\) map\[string\]any](<#AgentLoop.FirewallStats>)
   - [func \(l \*AgentLoop\) GetAgentID\(\) string](<#AgentLoop.GetAgentID>)
@@ -309,6 +319,7 @@ Package agent provides the agent loop and related components.
   - [func \(l \*AgentLoop\) GroupResolution\(\) \*groups.Resolved](<#AgentLoop.GroupResolution>)
   - [func \(l \*AgentLoop\) HandleMessage\(ctx context.Context, message string\) \(string, error\)](<#AgentLoop.HandleMessage>)
   - [func \(l \*AgentLoop\) HookRegistry\(\) \*HookRegistry](<#AgentLoop.HookRegistry>)
+  - [func \(l \*AgentLoop\) IdempotencyScopeID\(\) string](<#AgentLoop.IdempotencyScopeID>)
   - [func \(l \*AgentLoop\) IsActive\(\) bool](<#AgentLoop.IsActive>)
   - [func \(l \*AgentLoop\) IsAgentActive\(\) bool](<#AgentLoop.IsAgentActive>)
   - [func \(l \*AgentLoop\) IsModelOverridePersistent\(\) bool](<#AgentLoop.IsModelOverridePersistent>)
@@ -347,6 +358,7 @@ Package agent provides the agent loop and related components.
   - [func \(l \*AgentLoop\) SetCompactionConfig\(cfg config.CompactionConfig\)](<#AgentLoop.SetCompactionConfig>)
   - [func \(l \*AgentLoop\) SetCompressionPipeline\(pipeline \*compress.Pipeline\)](<#AgentLoop.SetCompressionPipeline>)
   - [func \(l \*AgentLoop\) SetConfig\(config AgentConfig\)](<#AgentLoop.SetConfig>)
+  - [func \(l \*AgentLoop\) SetConfirmSink\(reg \*ConfirmPendingRegistry\)](<#AgentLoop.SetConfirmSink>)
   - [func \(l \*AgentLoop\) SetContextAssemblerConfig\(cfg config.ContextAssemblerConfig\)](<#AgentLoop.SetContextAssemblerConfig>)
   - [func \(l \*AgentLoop\) SetContextFirewallConfig\(fw config.LLMContextFirewallConfig\)](<#AgentLoop.SetContextFirewallConfig>)
   - [func \(l \*AgentLoop\) SetContextInjector\(injector \*ContextInjector\)](<#AgentLoop.SetContextInjector>)
@@ -669,6 +681,7 @@ Package agent provides the agent loop and related components.
   - [func \(h \*ChatHandler\) SetTaskStore\(store \*task.Store\)](<#ChatHandler.SetTaskStore>)
   - [func \(h \*ChatHandler\) SetThrottleParker\(parker \*TurnParker\)](<#ChatHandler.SetThrottleParker>)
   - [func \(h \*ChatHandler\) SetTurnRegistry\(registry \*TurnRegistry\)](<#ChatHandler.SetTurnRegistry>)
+  - [func \(h \*ChatHandler\) SetUnboundFenceArm\(arm func\(sessionID string\) \*security.PermissionChecker\)](<#ChatHandler.SetUnboundFenceArm>)
   - [func \(h \*ChatHandler\) Start\(ctx context.Context\) error](<#ChatHandler.Start>)
   - [func \(h \*ChatHandler\) Stop\(ctx context.Context\) error](<#ChatHandler.Stop>)
 - [type ChatMessageReceivedData](<#ChatMessageReceivedData>)
@@ -727,6 +740,12 @@ Package agent provides the agent loop and related components.
   - [func EvaluatePlanComplexity\(req PlanRequest\) ComplexityTier](<#EvaluatePlanComplexity>)
 - [type CompressSavedEvent](<#CompressSavedEvent>)
 - [type CompressionReport](<#CompressionReport>)
+- [type ConfirmPendingRegistry](<#ConfirmPendingRegistry>)
+  - [func NewConfirmPendingRegistry\(\) \*ConfirmPendingRegistry](<#NewConfirmPendingRegistry>)
+  - [func \(r \*ConfirmPendingRegistry\) Get\(id string\) \(\*PendingToolCall, bool\)](<#ConfirmPendingRegistry.Get>)
+  - [func \(r \*ConfirmPendingRegistry\) GetBySessions\(sessionIDs \[\]string\) \[\]\*PendingToolCall](<#ConfirmPendingRegistry.GetBySessions>)
+  - [func \(r \*ConfirmPendingRegistry\) Park\(sessionID, agentID, toolName string, args map\[string\]any, toolCall llm.ToolCall, action, risk string\) \*PendingToolCall](<#ConfirmPendingRegistry.Park>)
+  - [func \(r \*ConfirmPendingRegistry\) Remove\(id string\)](<#ConfirmPendingRegistry.Remove>)
 - [type ContextInjector](<#ContextInjector>)
   - [func NewContextInjector\(learning \*selfimprove.LearningPipeline, instructions \*preferences.Store\) \*ContextInjector](<#NewContextInjector>)
   - [func \(c \*ContextInjector\) BuildSystemPrompt\(ctx context.Context, base string\) string](<#ContextInjector.BuildSystemPrompt>)
@@ -976,11 +995,15 @@ Package agent provides the agent loop and related components.
   - [func \(ExecutionResultEvent\) WSClass\(\) wsclass.WSClass](<#ExecutionResultEvent.WSClass>)
 - [type Executor](<#Executor>)
   - [func NewExecutor\(registry ToolRegistry, permChecker \*security.PermissionChecker, opts ...ExecutorOption\) \*Executor](<#NewExecutor>)
+  - [func \(e \*Executor\) ConfirmPending\(\) \*ConfirmPendingRegistry](<#Executor.ConfirmPending>)
   - [func \(e \*Executor\) Execute\(ctx context.Context, toolCall llm.ToolCall\) \*ExecutionResult](<#Executor.Execute>)
   - [func \(e \*Executor\) ExecuteAll\(ctx context.Context, toolCalls \[\]llm.ToolCall\) \[\]\*ExecutionResult](<#Executor.ExecuteAll>)
+  - [func \(e \*Executor\) ExecuteApproved\(ctx context.Context, row PendingToolCall\) \*ExecutionResult](<#Executor.ExecuteApproved>)
   - [func \(e \*Executor\) ExecuteSequential\(ctx context.Context, toolCalls \[\]llm.ToolCall\) \[\]\*ExecutionResult](<#Executor.ExecuteSequential>)
   - [func \(e \*Executor\) GroupResolution\(\) \*groups.Resolved](<#Executor.GroupResolution>)
+  - [func \(e \*Executor\) ParkToolCall\(ctx context.Context, toolCall llm.ToolCall, toolName string, args map\[string\]any, action, risk string\) string](<#Executor.ParkToolCall>)
   - [func \(e \*Executor\) SetAgentID\(id string\)](<#Executor.SetAgentID>)
+  - [func \(e \*Executor\) SetConfirmSink\(reg \*ConfirmPendingRegistry\)](<#Executor.SetConfirmSink>)
   - [func \(e \*Executor\) SetConversationID\(id string\)](<#Executor.SetConversationID>)
   - [func \(e \*Executor\) SetDecisionLogLevel\(level string\)](<#Executor.SetDecisionLogLevel>)
   - [func \(e \*Executor\) SetGroupResolution\(res \*groups.Resolved\)](<#Executor.SetGroupResolution>)
@@ -989,10 +1012,12 @@ Package agent provides the agent loop and related components.
   - [func \(e \*Executor\) SetRetryMetrics\(m \*RetryMetrics\)](<#Executor.SetRetryMetrics>)
   - [func \(e \*Executor\) SetSecurityChecker\(checker \*security.PermissionChecker\)](<#Executor.SetSecurityChecker>)
   - [func \(e \*Executor\) SetTurnTokensProvider\(fn func\(\) int\)](<#Executor.SetTurnTokensProvider>)
+  - [func \(e \*Executor\) SetWorkingDirResolver\(fn func\(sessionID string\) string\)](<#Executor.SetWorkingDirResolver>)
 - [type ExecutorOption](<#ExecutorOption>)
   - [func WithExecutorAgentID\(id string\) ExecutorOption](<#WithExecutorAgentID>)
   - [func WithExecutorBus\(msgBus \*bus.MessageBus\) ExecutorOption](<#WithExecutorBus>)
   - [func WithExecutorCache\(cache \*ResultCache\) ExecutorOption](<#WithExecutorCache>)
+  - [func WithExecutorIdempotency\(idem \*ToolIdempotency\) ExecutorOption](<#WithExecutorIdempotency>)
   - [func WithExecutorInferrer\(inferrer \*DependencyInferrer\) ExecutorOption](<#WithExecutorInferrer>)
   - [func WithExecutorLogger\(logger \*slog.Logger\) ExecutorOption](<#WithExecutorLogger>)
   - [func WithExecutorParallelismLimiter\(limiter \*AdaptiveParallelismLimiter\) ExecutorOption](<#WithExecutorParallelismLimiter>)
@@ -1258,6 +1283,7 @@ Package agent provides the agent loop and related components.
   - [func WithTaskCollector\(tc \*metrics.TaskCollector\) LoopOption](<#WithTaskCollector>)
   - [func WithTaskStore\(store \*task.Store\) LoopOption](<#WithTaskStore>)
   - [func WithToolDigestConfig\(cfg config.ToolDigestConfig\) LoopOption](<#WithToolDigestConfig>)
+  - [func WithToolIdempotency\(idem \*ToolIdempotency\) LoopOption](<#WithToolIdempotency>)
   - [func WithToolRegistry\(registry ToolRegistry\) LoopOption](<#WithToolRegistry>)
   - [func WithTraceWriter\(tw TraceWriter\) LoopOption](<#WithTraceWriter>)
   - [func WithUploadStore\(store llm.UploadStore\) LoopOption](<#WithUploadStore>)
@@ -1271,10 +1297,12 @@ Package agent provides the agent loop and related components.
   - [func \(m \*Manager\) Get\(sessionID string\) \(\*AgentLoop, bool\)](<#Manager.Get>)
   - [func \(m \*Manager\) GetOrCreate\(sessionID string, workingDir string, opts ...LoopOption\) \(\*AgentLoop, error\)](<#Manager.GetOrCreate>)
   - [func \(m \*Manager\) GetOrCreateWired\(sessionID, workingDir string, template \*AgentLoop\) \(\*AgentLoop, error\)](<#Manager.GetOrCreateWired>)
+  - [func \(m \*Manager\) GetSessionLoop\(sessionID string\) \(\*AgentLoop, bool\)](<#Manager.GetSessionLoop>)
   - [func \(m \*Manager\) List\(\) map\[string\]\*AgentLoop](<#Manager.List>)
   - [func \(m \*Manager\) LoopsForTask\(taskID string\) \[\]\*AgentLoop](<#Manager.LoopsForTask>)
   - [func \(m \*Manager\) Remove\(sessionID string\)](<#Manager.Remove>)
   - [func \(m \*Manager\) ResolveProjectPath\(ctx context.Context, projectID string\) string](<#Manager.ResolveProjectPath>)
+  - [func \(m \*Manager\) SetConfirmSink\(reg \*ConfirmPendingRegistry\)](<#Manager.SetConfirmSink>)
   - [func \(m \*Manager\) SetSessionFenceFactory\(factory sessionFenceFactory\)](<#Manager.SetSessionFenceFactory>)
 - [type ManagerConfig](<#ManagerConfig>)
 - [type MatchResult](<#MatchResult>)
@@ -1424,6 +1452,7 @@ Package agent provides the agent loop and related components.
 - [type ParkedTurn](<#ParkedTurn>)
 - [type ParkedTurnRecord](<#ParkedTurnRecord>)
 - [type ParseResult](<#ParseResult>)
+- [type PendingToolCall](<#PendingToolCall>)
 - [type PerDepthSemaphore](<#PerDepthSemaphore>)
   - [func NewPerDepthSemaphore\(limits map\[int\]int\) \*PerDepthSemaphore](<#NewPerDepthSemaphore>)
   - [func \(p \*PerDepthSemaphore\) Acquire\(depth int\) error](<#PerDepthSemaphore.Acquire>)
@@ -1684,12 +1713,21 @@ Package agent provides the agent loop and related components.
   - [func \(rt \*RoutingTelemetry\) RecordHintMiss\(stepID, toolHint string\)](<#RoutingTelemetry.RecordHintMiss>)
   - [func \(rt \*RoutingTelemetry\) RecordHintRoute\(stepID, agentID, source string\)](<#RoutingTelemetry.RecordHintRoute>)
 - [type RoutingValidation](<#RoutingValidation>)
+- [type SQLiteIdempotencyStore](<#SQLiteIdempotencyStore>)
+  - [func NewSQLiteIdempotencyStore\(dbPath string, logger \*slog.Logger\) \(\*SQLiteIdempotencyStore, error\)](<#NewSQLiteIdempotencyStore>)
+  - [func \(s \*SQLiteIdempotencyStore\) Claim\(ctx context.Context, key, tool, scope string, nowNanos int64\) \(bool, error\)](<#SQLiteIdempotencyStore.Claim>)
+  - [func \(s \*SQLiteIdempotencyStore\) Close\(\) error](<#SQLiteIdempotencyStore.Close>)
+  - [func \(s \*SQLiteIdempotencyStore\) CompleteResult\(ctx context.Context, key string, digest string, result \[\]byte\) error](<#SQLiteIdempotencyStore.CompleteResult>)
+  - [func \(s \*SQLiteIdempotencyStore\) CreatedAtNanos\(ctx context.Context, key string\) \(int64, bool, error\)](<#SQLiteIdempotencyStore.CreatedAtNanos>)
+  - [func \(s \*SQLiteIdempotencyStore\) DeleteUncompleted\(ctx context.Context, key string\) \(int64, error\)](<#SQLiteIdempotencyStore.DeleteUncompleted>)
+  - [func \(s \*SQLiteIdempotencyStore\) LookupResult\(ctx context.Context, key string\) \(result \[\]byte, found bool, err error\)](<#SQLiteIdempotencyStore.LookupResult>)
 - [type SQLiteParkStore](<#SQLiteParkStore>)
   - [func NewSQLiteParkStore\(dbPath string, logger \*slog.Logger\) \(\*SQLiteParkStore, error\)](<#NewSQLiteParkStore>)
   - [func \(s \*SQLiteParkStore\) Close\(\) error](<#SQLiteParkStore.Close>)
   - [func \(s \*SQLiteParkStore\) Delete\(ctx context.Context, kind ParkKind, persistenceKey string\) error](<#SQLiteParkStore.Delete>)
   - [func \(s \*SQLiteParkStore\) Load\(ctx context.Context, kind ParkKind, now time.Time\) \(\[\]ParkedTurnRecord, \[\]string, error\)](<#SQLiteParkStore.Load>)
   - [func \(s \*SQLiteParkStore\) LoadOwned\(ctx context.Context, kind ParkKind, owner string, now time.Time\) \(\[\]ParkedTurnRecord, \[\]string, error\)](<#SQLiteParkStore.LoadOwned>)
+  - [func \(s \*SQLiteParkStore\) ReadOwned\(ctx context.Context, kind ParkKind, owner string\) \(\[\]ParkedTurnRecord, \[\]string, error\)](<#SQLiteParkStore.ReadOwned>)
   - [func \(s \*SQLiteParkStore\) Save\(ctx context.Context, kind ParkKind, persistenceKey string, rec ParkedTurnRecord\) error](<#SQLiteParkStore.Save>)
   - [func \(s \*SQLiteParkStore\) SetOwnerFilter\(owner string\)](<#SQLiteParkStore.SetOwnerFilter>)
 - [type SQLiteStatePersister](<#SQLiteStatePersister>)
@@ -1698,6 +1736,9 @@ Package agent provides the agent loop and related components.
   - [func \(p \*SQLiteStatePersister\) Load\(ctx context.Context, agentID string\) \(\*AgentStateSnapshot, error\)](<#SQLiteStatePersister.Load>)
   - [func \(p \*SQLiteStatePersister\) Save\(ctx context.Context, agentID string, snapshot AgentStateSnapshot\) error](<#SQLiteStatePersister.Save>)
 - [type SavePointData](<#SavePointData>)
+- [type ScratchRootResolver](<#ScratchRootResolver>)
+  - [func NewScratchRootResolver\(hygiene \*config.HygieneConfig, pm \*project.ProjectManager\) \*ScratchRootResolver](<#NewScratchRootResolver>)
+  - [func \(r \*ScratchRootResolver\) ExtraRoots\(sessionID, projectPath string\) \[\]string](<#ScratchRootResolver.ExtraRoots>)
 - [type SearchRollback](<#SearchRollback>)
   - [func NewSearchRollback\(window int\) \*SearchRollback](<#NewSearchRollback>)
   - [func \(r \*SearchRollback\) Observe\(hash string\)](<#SearchRollback.Observe>)
@@ -1897,6 +1938,7 @@ Package agent provides the agent loop and related components.
   - [func \(ts \*TacticalScheduler\) SetMetricsStore\(store \*metrics.Store\)](<#TacticalScheduler.SetMetricsStore>)
   - [func \(ts \*TacticalScheduler\) SetSessionStore\(store sessionStoreReader\)](<#TacticalScheduler.SetSessionStore>)
   - [func \(ts \*TacticalScheduler\) SetStepRetryInterval\(interval time.Duration\)](<#TacticalScheduler.SetStepRetryInterval>)
+  - [func \(ts \*TacticalScheduler\) SetTurnRunCloser\(closer turnRunCloser\)](<#TacticalScheduler.SetTurnRunCloser>)
   - [func \(ts \*TacticalScheduler\) StopStepRetryTicker\(\)](<#TacticalScheduler.StopStepRetryTicker>)
 - [type TacticalSchedulerConfig](<#TacticalSchedulerConfig>)
 - [type TaintBeforeToolCall](<#TaintBeforeToolCall>)
@@ -1976,6 +2018,11 @@ Package agent provides the agent loop and related components.
 - [type ToolExposureMode](<#ToolExposureMode>)
   - [func EffectiveExposureMode\(mc \*llm.ModelConfig, agentMode, globalMode string, flagOn bool\) ToolExposureMode](<#EffectiveExposureMode>)
 - [type ToolHighlight](<#ToolHighlight>)
+- [type ToolIdempotency](<#ToolIdempotency>)
+  - [func NewToolIdempotency\(store \*SQLiteIdempotencyStore, cfg ToolIdempotencyConfig, logger \*slog.Logger\) \*ToolIdempotency](<#NewToolIdempotency>)
+  - [func \(t \*ToolIdempotency\) CloseStore\(\) error](<#ToolIdempotency.CloseStore>)
+  - [func \(t \*ToolIdempotency\) SetScopeProvider\(fn func\(\) string\)](<#ToolIdempotency.SetScopeProvider>)
+- [type ToolIdempotencyConfig](<#ToolIdempotencyConfig>)
 - [type ToolParameter](<#ToolParameter>)
 - [type ToolParameterInfo](<#ToolParameterInfo>)
 - [type ToolRegistry](<#ToolRegistry>)
@@ -2815,6 +2862,13 @@ DELIVERY CONTRACT: the bus \(internal/bus\) has no latched or buffered topics �
 
 	var ErrTemplateNotFound = errors.New("planner template not found and no fallback registered")
 
+<a name="IdempotentToolNames"></a>IdempotentToolNames is the first\-slice protected set \(issue \#298\): the two side\-effecting tools the layer dedupes. file\_write mutates the filesystem; reply\_to\_user is the messaging\-shaped tool the executor actually dispatches \(team\_message only registers in team mode\).
+
+	var IdempotentToolNames = map[string]bool{
+	    "file_write":    true,
+	    "reply_to_user": true,
+	}
+
 <a name="QuickPlanCuePattern"></a>QuickPlanCuePattern detects orchestration evidence in a user message.
 
 WHY: quickplan\-vs\-code/git is not decidable from message text alone \(adjudicated campaign finding, iter\-20; adjudication record 2026\-09\-09\) \- "do it all" phrasing is shared by both classes. The cue requires explicit orchestration evidence \(subagents, task lists, waves, "as you go", etc.\) before a quickplan direct route fires from the embedding prefilter. Deriving quickplan from session state happens at the orchestrator \(leaf 02\), not here.
@@ -3186,6 +3240,20 @@ ClearPerOperationBackoffOverrideForTest removes the per\-operation backoff overr
 
 ComposeSessionFence is the exported daemon\-side arm point of composeLoopFence \(issue \#137\): the step\-job lane \(AgentJobProcessor\) arms the per\-task worktree jail on its task\-scoped loops here, because the session\-loop seam \(dispatcher/handler\) never runs for queued step jobs. Same semantics as composeLoopFence: the session jail is the resolved step working dir, the group fs\_roots stay additive, a nil factory or empty root leaves the base checker untouched \(byte\- identical legacy posture\). sessionID \(\#137 follow\-on\) arms the per\-session scratch root inside the jail \(empty/invalid = none\).
 
+<a name="ComposeUnboundFence"></a>
+## func ComposeUnboundFence
+
+	func ComposeUnboundFence(base *security.PermissionChecker, factory func() intsecurity.JailedFenceChecker, sessionID string, extraRoots []string) *security.PermissionChecker
+
+ComposeUnboundFence is the exported daemon arm point for the \[C3\] unbound writes\-only jail \(20261221\-worktree\-hygiene ruling 4\): for a session with NO working directory \(WorktreePath, ProjectPath, and DetectionContext.CWD all empty\), the checker carries a stage that jails WRITES against the resolved scratch roots while reads and exec stay on the ordinary fence path. The factory supplies the underlying checker minted at the same root the lane would have used — the unbound stage narrows only the write surface. A nil factory, a nil checker, \-\-nofence, or an empty root set returns base unchanged \(byte\-identical legacy posture\).
+
+<a name="ContextWithConfirmBypass"></a>
+## func ContextWithConfirmBypass
+
+	func ContextWithConfirmBypass(ctx context.Context) context.Context
+
+ContextWithConfirmBypass stamps ctx as an operator\-approved dispatch.
+
 <a name="ContextWithDelegateBudget"></a>
 ## func ContextWithDelegateBudget
 
@@ -3368,6 +3436,20 @@ GetRetryAfter extracts a retry\-after hint from an error if available. Returns 0
 
 HashToolCall returns a normalized hash of tool name \+ arguments JSON. JSON args are canonicalized \(keys sorted, whitespace collapsed\) so that reordered or differently\-spaced but semantically identical calls hash equal. Non\-JSON args fall back to whitespace\-collapsed raw comparison.
 
+<a name="IdempotencyKey"></a>
+## func IdempotencyKey
+
+	func IdempotencyKey(tool, scope string, args map[string]any) string
+
+IdempotencyKey mintes the deterministic dedupe key \(issue \#298\): sha256 hex over tool \\x1f scope \\x1f canonical\-args\-hash. The \\x1f \(unit separator\) join makes \("ab","c"\) \!= \("a","bc"\) — same convention as effects.EffectKey. Order matters: \(tool, scope, argsHash\). The function is pure: no randomness, no clock, so the same inputs produce the same key across processes and restarts.
+
+<a name="IdempotencyKeyFromHash"></a>
+## func IdempotencyKeyFromHash
+
+	func IdempotencyKeyFromHash(tool, scope, argsHash string) string
+
+IdempotencyKeyFromHash assembles the key from a precomputed canonical args hash \(the executor already hashes args for the breaker\).
+
 <a name="InjectGroupFence"></a>
 ## func InjectGroupFence
 
@@ -3466,16 +3548,18 @@ MarshalChildDescriptor serializes a descriptor to its durable JSON form. It is s
 
 MarshalTurnResult serializes the step result envelope the journal stores. Falls back to an empty JSON object when the envelope is not marshalable \(journaling is best\-effort and never fails the turn\).
 
-<a name="NewSessionFenceStage"></a>
-## func NewSessionFenceStage
+<a name="NewSessionFenceExtraStage"></a>
+## func NewSessionFenceExtraStage
 
-	func NewSessionFenceStage(rootPath string, allowRead []string, noFence bool, sessionID string, logger *slog.Logger) security.FenceStage
+	func NewSessionFenceExtraStage(rootPath string, allowRead []string, noFence bool, sessionID string, extraRoots []string, logger *slog.Logger) security.FenceStage
 
 NewSessionFenceStage mints the production per\-session fence stage: a FRESH FenceChecker rooted at the session's working directory, wrapped so the stage itself enforces the \#138 jail narrowing \(issue \#157\). Every session lane \(daemon components.go factory closures, this package's sessionFenceFactory\) must mint through this one function so the jail posture cannot drift between call sites.
 
 sessionID \(\#137 follow\-on\) arms the per\-session scratch allowance: when the stage is minted AND the id sanitizes \(see sessionScratchRoot\), the session's scratch dir under the MEEPT\_HOME data root joins the jail as a second WRITABLE root. An empty or invalid session id arms nothing — the jail stays worktree\-only, byte\-identical to the pre\-follow\-on posture. The scratch dir itself is NOT created here: minting stays pure path arithmetic, and creation is lazy — the file tools MkdirAll parents at 0o755 when a write actually lands \(internal/tools/builtin/ filesystem.go executeWrite\), and the spill precedent creates its dir at 0o700 on first spill.
 
-A nil stage \(no fence\) is returned for an empty rootPath or a \-\-nofence session, matching the legacy posture byte\-for\-byte: unbound sessions and explicit no\-fence overrides outrank the jail, exactly as FenceConfig.NoFence outranks it inside CheckPathJailed.
+A nil stage \(no fence\) is returned for an empty rootPath or a \-\-nofence session, matching the legacy posture byte\-for\-byte: unbound sessions and explicit no\-fence overrides outrank the jail, exactly as FenceConfig.NoFence outranks it inside CheckPathJailed. NewSessionFenceExtraStage is NewSessionFenceStage with the \[C2\] extra root chain resolved: extraRoots \(from sessionExtraRoots\) ride the stage alongside the single session scratch root, so the jail admits the full ruled root set. The posture \(which op gets jailed\) is decided by the stage itself \(jailedFenceStage.CheckPath/CheckCommand — C3\). Every daemon lane that carries hygiene config must mint through THIS shape; NewSessionFenceStage stays as the thin zero\-extras form the existing call sites and tests use.
+
+The stage is returned as a \*jailedFenceStage POINTER wrapped in the adapter: a struct value would make two minted stages compare EQUAL under interface == when their fields match \(fence\_stage\_test.go compares two factory mints for distinctness\), and a slice field makes the value form uncomparable — a runtime panic. Pointers are always distinct.
 
 <a name="NewSkillRankingEmbedder"></a>
 ## func NewSkillRankingEmbedder
@@ -3490,6 +3574,13 @@ NewSkillRankingEmbedder returns a skills.Embedder backed by an OpenAI\-compatibl
 	func PairTopic(sessionID string) string
 
 PairTopic returns the turn topic for a specific pair session.
+
+<a name="ParkedArgsJSON"></a>
+## func ParkedArgsJSON
+
+	func ParkedArgsJSON(args map[string]any) string
+
+ParkedArgsJSON renders the staged args for the park result / feed why text. Unmarshalable args degrade to "\{\}" — the summary is advisory, never a failure path.
 
 <a name="ParseVerdict"></a>
 ## func ParseVerdict
@@ -4649,6 +4740,13 @@ ConfigSnapshot returns a slice of LoopOptions that capture this loop's current c
 
 Used by Manager.GetOrCreateWired to spin up per\-session loops that inherit the singleton daemon loop's configuration.
 
+<a name="AgentLoop.ConfirmPending"></a>
+### func \(\*AgentLoop\) ConfirmPending
+
+	func (l *AgentLoop) ConfirmPending() *ConfirmPendingRegistry
+
+ConfirmPending returns the loop executor's confirm\-pending registry \(nil when the executor has no sink wired — the tool\_calls.confirm RPC degrades to "not configured" rather than answering against nothing\).
+
 <a name="AgentLoop.ContextAssemblerWindow"></a>
 ### func \(\*AgentLoop\) ContextAssemblerWindow
 
@@ -4672,12 +4770,26 @@ ContextInjector returns the wired context injector, or nil if not set.
 
 CurrentReasoningEffort returns the effective reasoning effort tier for the next turn, walking the precedence chain: per\-turn override → dispatcher\-suggested next\-turn effort → agent\-configured default. Returns ReasoningMedium when no agent config is set.
 
+<a name="AgentLoop.ExecuteApproved"></a>
+### func \(\*AgentLoop\) ExecuteApproved
+
+	func (l *AgentLoop) ExecuteApproved(ctx context.Context, row PendingToolCall) *ExecutionResult
+
+ExecuteApproved dispatches an operator\-approved parked call through the loop executor's normal path \(the tool\_calls.confirm approve half; \#304\). Nil loop/executor answers a failure envelope, never a panic.
+
 <a name="AgentLoop.ExecuteSkillToolCalls"></a>
 ### func \(\*AgentLoop\) ExecuteSkillToolCalls
 
 	func (l *AgentLoop) ExecuteSkillToolCalls(ctx context.Context, toolCalls []llm.ToolCall) []*ExecutionResult
 
 ExecuteSkillToolCalls is the exported tool\-execution seam for the skill state runtime: leaf 05 wires it via SkillStateRuntime.WithToolRunner so state\-mode tool calls share the loop's executor pipeline \(memory gating, conversation\-ID propagation, working\-directory injection\) instead of building a second Executor. Pure pass\-through to the unexported executeToolCalls.
+
+<a name="AgentLoop.ExecutorSetWorkingDirResolver"></a>
+### func \(\*AgentLoop\) ExecutorSetWorkingDirResolver
+
+	func (l *AgentLoop) ExecutorSetWorkingDirResolver(fn func(sessionID string) string)
+
+ExecutorSetWorkingDirResolver arms the session\-\>working\-dir resolver on the loop's executor \(loop\-level seam for the daemon wiring; the approved\-call path reads it through workingDirHint\). Nil\-safe.
 
 <a name="AgentLoop.FireHTTPHooks"></a>
 ### func \(\*AgentLoop\) FireHTTPHooks
@@ -4811,6 +4923,13 @@ HandleMessage processes a single message without conversation context.
 	func (l *AgentLoop) HookRegistry() *HookRegistry
 
 HookRegistry returns the agent loop's hook registry. Returns nil if the hook registry was not wired via WithHookRegistry.
+
+<a name="AgentLoop.IdempotencyScopeID"></a>
+### func \(\*AgentLoop\) IdempotencyScopeID
+
+	func (l *AgentLoop) IdempotencyScopeID() string
+
+IdempotencyScopeID returns the scope identity tool\-call idempotency keys are minted over \(issue \#298 first slice\): the current task id, falling back to the per\-turn accounting session id \(the same pair scopeOptions reads\). A retried turn \(park\-resume, requeue, client re\-submit\) re\-mints the SAME scope, so the retried identical call hits the recorded key and replays instead of re\-executing. Empty when both are unknown \(interactive ad\-hoc loop before any task\) — the key then forms over tool\+args alone, which still dedupes exact re\-submissions within the store's lifetime.
 
 <a name="AgentLoop.IsActive"></a>
 ### func \(\*AgentLoop\) IsActive
@@ -5087,6 +5206,13 @@ SetCompressionPipeline sets the compression pipeline after agent loop creation. 
 	func (l *AgentLoop) SetConfig(config AgentConfig)
 
 SetConfig updates the agent configuration.
+
+<a name="AgentLoop.SetConfirmSink"></a>
+### func \(\*AgentLoop\) SetConfirmSink
+
+	func (l *AgentLoop) SetConfirmSink(reg *ConfirmPendingRegistry)
+
+SetConfirmSink arms the confirm sink on the loop's executor \(the \#304 daemon wiring seam — the loop\-level twin of SetSecurityChecker, which re\-points its executor the same way\). Nil\-safe: a nil loop or a nil registry is a no\-op; a loop without an executor yet is a no\-op.
 
 <a name="AgentLoop.SetContextAssemblerConfig"></a>
 ### func \(\*AgentLoop\) SetContextAssemblerConfig
@@ -6843,7 +6969,7 @@ Reset resets the backoff to initial state \(zero attempts\).
 
 	func (b *Backoff) Sleep(ctx context.Context) bool
 
-Sleep waits for the backoff delay or until context is cancelled. Returns true if the wait completed and another retry should proceed, false if context was cancelled or max attempts reached.
+Sleep waits for the backoff delay or until context is cancelled. Returns true if the retry loop may continue, false if context was cancelled, the deadline expired, or max attempts were reached.
 
 <a name="Backoff.WithLogger"></a>
 ### func \(\*Backoff\) WithLogger
@@ -7893,6 +8019,13 @@ Honest\-terminal lane \(01\-safety/05 posture\): the parker's attempt\-cap give\
 
 SetTurnRegistry wires the async\-turn registry \(async\-turn\-migration leaf 03\). Nil\-guarded INCLUDING typed\-nil per the project invariant \(\`if tr \!= nil\` does NOT survive a typed\-nil \*TurnRegistry in an any\-typed check — the explicit nil test here handles both because the parameter type is the concrete pointer\). A nil registry disables turn tracking: the legacy \`chat\` path \(empty ChatRequest.TurnID\) is untracked regardless.
 
+<a name="ChatHandler.SetUnboundFenceArm"></a>
+### func \(\*ChatHandler\) SetUnboundFenceArm
+
+	func (h *ChatHandler) SetUnboundFenceArm(arm func(sessionID string) *security.PermissionChecker)
+
+SetUnboundFenceArm wires the \[C3\] unbound writes\-only fence arm \(20261221\-worktree\-hygiene ruling 4\). The daemon supplies a closure that, given the session id, returns a checker clone carrying the unbound stage \(writes jailed to the scratch roots; reads/exec on the ordinary fence path\) — or nil when nothing is armed \(no hygiene roots, fencing disabled\). The chat lane arms it exactly where a turn resolves NO working directory: that turn previously returned the singleton loop completely unfenced; now its writes land only in the sanctioned scratch roots. nil seam = the legacy posture \(unbound turns are unfenced\) — the seam is opt\-in at the daemon so tests and non\-daemon callers stay byte\-identical.
+
 <a name="ChatHandler.Start"></a>
 ### func \(\*ChatHandler\) Start
 
@@ -8579,6 +8712,50 @@ CompressionReport contains statistics about a compression operation.
 	    MessagesBefore int
 	    MessagesAfter  int
 	}
+
+<a name="ConfirmPendingRegistry"></a>
+## type ConfirmPendingRegistry
+
+ConfirmPendingRegistry holds parked tool calls awaiting operator confirmation. In\-memory, session\-scoped, bounded by operator action \(approve/reject\) — deliberately NOT durable: a daemon restart drops parked calls, and the parked turn dies with the process that would have executed them \(same posture as PendingChangesRegistry\).
+
+	type ConfirmPendingRegistry struct {
+	    // contains filtered or unexported fields
+	}
+
+<a name="NewConfirmPendingRegistry"></a>
+### func NewConfirmPendingRegistry
+
+	func NewConfirmPendingRegistry() *ConfirmPendingRegistry
+
+NewConfirmPendingRegistry creates an empty registry.
+
+<a name="ConfirmPendingRegistry.Get"></a>
+### func \(\*ConfirmPendingRegistry\) Get
+
+	func (r *ConfirmPendingRegistry) Get(id string) (*PendingToolCall, bool)
+
+Get returns the parked row for id \(ok=false when unknown or already resolved\).
+
+<a name="ConfirmPendingRegistry.GetBySessions"></a>
+### func \(\*ConfirmPendingRegistry\) GetBySessions
+
+	func (r *ConfirmPendingRegistry) GetBySessions(sessionIDs []string) []*PendingToolCall
+
+GetBySessions is the aggregate read the attention feed uses: every parked row whose SessionID is in the set. Empty/nil ids = every parked row \(the all\-scope feed\). Oldest first — the feed keeps a stable order.
+
+<a name="ConfirmPendingRegistry.Park"></a>
+### func \(\*ConfirmPendingRegistry\) Park
+
+	func (r *ConfirmPendingRegistry) Park(sessionID, agentID, toolName string, args map[string]any, toolCall llm.ToolCall, action, risk string) *PendingToolCall
+
+Park stages a tool call for operator confirmation and returns the row carrying its confirmation id. The toolCall may carry a zero Function; the registry serializes what it needs into Args either way.
+
+<a name="ConfirmPendingRegistry.Remove"></a>
+### func \(\*ConfirmPendingRegistry\) Remove
+
+	func (r *ConfirmPendingRegistry) Remove(id string)
+
+Remove drops a parked row \(resolve path: approve dispatches the call with the row removed first so a concurrent confirm cannot double\-run; reject just drops\).
 
 <a name="ContextInjector"></a>
 ## type ContextInjector
@@ -10852,6 +11029,13 @@ Executor handles tool execution with security checks.
 
 NewExecutor creates a new tool executor.
 
+<a name="Executor.ConfirmPending"></a>
+### func \(\*Executor\) ConfirmPending
+
+	func (e *Executor) ConfirmPending() *ConfirmPendingRegistry
+
+ConfirmPending exposes the wired registry \(nil when standalone\).
+
 <a name="Executor.Execute"></a>
 ### func \(\*Executor\) Execute
 
@@ -10868,6 +11052,13 @@ ExecuteAll runs multiple tool calls with dependency\-aware scheduling.
 
 Independent tool calls are executed in parallel within each wave \(group\); dependent calls are ordered across waves. The result slice preserves the original input order regardless of execution grouping, so callers that correlate results by index \(e.g., executeToolCalls\) continue to work correctly.
 
+<a name="Executor.ExecuteApproved"></a>
+### func \(\*Executor\) ExecuteApproved
+
+	func (e *Executor) ExecuteApproved(ctx context.Context, row PendingToolCall) *ExecutionResult
+
+ExecuteApproved dispatches an operator\-approved parked call through the executor's NORMAL tool path: registry lookup \+ the same retry/ gate/streaming dispatch a live call takes. This is the tool\_calls.confirm approve path \(\#304\): the security NeedsConfirm verdict is NOT re\-run — the operator's approval is that gate's resolution — but every other downstream gate \(registry ExecGate, exposure plan, timeout, group network class\) stays armed because the call re\-enters Execute with a bypass\-confirm context stamp. The context carries the parked row's session binding so session\-scoped tool seams \(working dir, session id\) resolve as they would have in the original turn.
+
 <a name="Executor.ExecuteSequential"></a>
 ### func \(\*Executor\) ExecuteSequential
 
@@ -10882,12 +11073,26 @@ ExecuteSequential runs tool calls sequentially \(no parallelism\).
 
 GroupResolution returns the executor's group policy record snapshot \(nil = unmanaged\). Test/diagnosis seam.
 
+<a name="Executor.ParkToolCall"></a>
+### func \(\*Executor\) ParkToolCall
+
+	func (e *Executor) ParkToolCall(ctx context.Context, toolCall llm.ToolCall, toolName string, args map[string]any, action, risk string) string
+
+ParkToolCall is the executor\-side park helper: it stages the call when a sink is wired and returns the confirmation id. Nil registry returns "" — the caller must treat "" as "no sink, fail closed".
+
 <a name="Executor.SetAgentID"></a>
 ### func \(\*Executor\) SetAgentID
 
 	func (e *Executor) SetAgentID(id string)
 
 SetAgentID updates the agent/employee identifier used by this executor. The agentID is injected into the permission check details map so the PermissionChecker can route to the registered PreExecChecker \(employee constitution gate\). This is safe to call per\-invocation from the agent loop; the value is snapshotted under a read lock in checkPermission.
+
+<a name="Executor.SetConfirmSink"></a>
+### func \(\*Executor\) SetConfirmSink
+
+	func (e *Executor) SetConfirmSink(reg *ConfirmPendingRegistry)
+
+SetConfirmSink arms \(or, with nil, disarms\) the confirm sink after construction — the daemon wiring seam, mirroring SetSecurityChecker. Nil\-safe: nil keeps the current sink \(never disarms a live one accidentally from a partial wiring site\).
 
 <a name="Executor.SetConversationID"></a>
 ### func \(\*Executor\) SetConversationID
@@ -10945,6 +11150,13 @@ SetSecurityChecker swaps the permission checker used by checkPermission \(agent\
 
 SetTurnTokensProvider arms the details\["turn\_tokens"\] injection used by the employee constitution's MaxTokensPerTurn cap guard: the provider reports the current turn's token count at each checkPermission call. A provider returning 0 \(or no provider at all\) leaves the key absent, so the enforcement guard stays inert exactly as before \(zero = no cap check\). Nil\-safe per setter convention \(nil is a no\-op, mirroring SetSecurityChecker\).
 
+<a name="Executor.SetWorkingDirResolver"></a>
+### func \(\*Executor\) SetWorkingDirResolver
+
+	func (e *Executor) SetWorkingDirResolver(fn func(sessionID string) string)
+
+SetWorkingDirResolver arms the session\-\>working\-dir seam the confirm approve path uses to re\-bind the original turn's directory on the approved call's context. Nil\-safe per setter convention.
+
 <a name="ExecutorOption"></a>
 ## type ExecutorOption
 
@@ -10972,6 +11184,13 @@ WithExecutorBus sets the message bus for streaming progress events.
 	func WithExecutorCache(cache *ResultCache) ExecutorOption
 
 WithExecutorCache sets the result cache for the executor.
+
+<a name="WithExecutorIdempotency"></a>
+### func WithExecutorIdempotency
+
+	func WithExecutorIdempotency(idem *ToolIdempotency) ExecutorOption
+
+WithExecutorIdempotency wires the tool\-call dedupe layer \(issue \#298 first slice\). Nil\-safe per setter convention.
 
 <a name="WithExecutorInferrer"></a>
 ### func WithExecutorInferrer
@@ -13384,6 +13603,13 @@ WithTaskStore sets the task store for inherited memory fetching.
 
 WithToolDigestConfig wires the \[agent.tool\_digest\] config block into the loop's AgentConfig \(leaf 03\-03\), mirroring WithAppendOnlyPromptConfig.
 
+<a name="WithToolIdempotency"></a>
+### func WithToolIdempotency
+
+	func WithToolIdempotency(idem *ToolIdempotency) LoopOption
+
+WithToolIdempotency wires the tool\-call idempotency layer \(issue \#298 first slice, tools.idempotency.enabled\). Nil layer is a no\-op: the loop constructs its executor WITHOUT the dedupe seam — byte\-identical legacy. The layer's scope provider is bound to the loop after executor construction \(loop\_constructor.go\), so per\-task scopes are read live at dispatch time.
+
 <a name="WithToolRegistry"></a>
 ### func WithToolRegistry
 
@@ -13485,6 +13711,13 @@ workingDir is the project directory for the new loop; it overrides any value on 
 
 Bughunt H4/S\-3: a newly created loop arms the per\-session fence through composeLoopFence when a factory is wired \(SetSessionFenceFactory\) — the same compose the chat/dispatch lanes run, so the session jail AND the additive group fs\_roots fence engage on voice/employee lanes too. The per\-session \-\-nofence override is honored from the session row when the session store is wired; an unwired store or an unknown session id falls back to the fence\-on posture \(fail closed, never open\). Cached loops are returned untouched: they were armed at creation under the same rule.
 
+<a name="Manager.GetSessionLoop"></a>
+### func \(\*Manager\) GetSessionLoop
+
+	func (m *Manager) GetSessionLoop(sessionID string) (*AgentLoop, bool)
+
+GetSessionLoop returns the cached loop for a session id \(ok=false when none is cached\). The \#304 confirm lane reads loops through this — the parked row's executor lives on the loop the session's turn ran on, never on a freshly created one.
+
 <a name="Manager.List"></a>
 ### func \(\*Manager\) List
 
@@ -13512,6 +13745,13 @@ Remove deletes a loop from the manager.
 	func (m *Manager) ResolveProjectPath(ctx context.Context, projectID string) string
 
 ResolveProjectPath looks up a project's LocalPath by its ID using the project manager wired into the Manager. Returns empty string if the project manager is nil, the project ID is empty, or the lookup fails. This is used to recover the working directory for legacy sessions that have a ProjectID but no ProjectPath \(pre\-fix sessions\).
+
+<a name="Manager.SetConfirmSink"></a>
+### func \(\*Manager\) SetConfirmSink
+
+	func (m *Manager) SetConfirmSink(reg *ConfirmPendingRegistry)
+
+SetConfirmSink arms the \#304 confirm sink on the template loop AND on every cached loop, and — critically — on every loop this manager BUILDS from now on \(GetOrCreateWired mirrors it from the template at creation, but clones built before this call would otherwise keep the legacy hard\-deny\). Nil\-safe per setter convention.
 
 <a name="Manager.SetSessionFenceFactory"></a>
 ### func \(\*Manager\) SetSessionFenceFactory
@@ -15015,6 +15255,35 @@ ParseResult is the result of parsing a model reassignment instruction.
 	
 	    // Ambiguities - list of ambiguities detected
 	    Ambiguities []string
+	}
+
+<a name="PendingToolCall"></a>
+## type PendingToolCall
+
+PendingToolCall is one parked tool call awaiting operator confirmation. Every field is exported so the daemon's RPC/feed layer can project it without reaching into this package's internals.
+
+	type PendingToolCall struct {
+	    // ID is the confirmation id ("conf-..." hex). It is the key every
+	    // surface shares: the park result names it, the attention feed item
+	    // references it, and tool_calls.confirm params carry it.
+	    ID  string `json:"id"`
+	    // SessionID attributes the parked call to the session whose turn
+	    // produced it (empty when the executor had no session binding).
+	    SessionID string `json:"session_id"`
+	    // AgentID is the executor's agent id (attribution in feed items).
+	    AgentID string `json:"agent_id"`
+	    // ToolName + Args are the staged call. Args is the PARSED argument
+	    // map (what Execute would receive), never raw JSON.
+	    ToolName string         `json:"tool_name"`
+	    Args     map[string]any `json:"args,omitempty"`
+	    Call     llm.ToolCall   `json:"-"`
+	    // Action is the permission action the call mapped to (send_message
+	    // and friends) — surfaced for the operator's why text.
+	    Action string `json:"action,omitempty"`
+	    // Risk is the effective risk level string from the CheckResult.
+	    Risk string `json:"risk,omitempty"`
+	    // CreatedAt is the park time; the feed renders age from it.
+	    CreatedAt time.Time `json:"created_at"`
 	}
 
 <a name="PerDepthSemaphore"></a>
@@ -16731,6 +17000,13 @@ RegistryConfig holds configuration for creating an AgentRegistry.
 	    // per-agent spec sets its own RefusalModel.
 	    GlobalRefusalModel string
 	
+	    // ToolIdempotency is the tool-call dedupe layer (issue #298 first
+	    // slice, tools.idempotency.enabled). When set, every registry-built
+	    // agent loop (GetForTask/createLoop — the dispatched step turns)
+	    // carries it, so a retried identical step-tool call replays instead
+	    // of re-executing. Nil = flag off = legacy un-deduped path.
+	    ToolIdempotency *ToolIdempotency
+	
 	    // GlobalSupervisorModel is the global models.json5 supervisor_model
 	    // slot (refusal-supervisor plan branch 03 leaf 01, A1/D2). When set,
 	    // every registry-built agent loop inherits it as the judge-model
@@ -17680,6 +17956,64 @@ RoutingValidation checks if a task was routed correctly.
 	    Feedback       string `json:"feedback,omitempty"`
 	}
 
+<a name="SQLiteIdempotencyStore"></a>
+## type SQLiteIdempotencyStore
+
+SQLiteIdempotencyStore is the durable tool\-call idempotency store over \<data\_dir\>/tool\_idempotency.db. Safe for concurrent use via database/sql.
+
+	type SQLiteIdempotencyStore struct {
+	    // contains filtered or unexported fields
+	}
+
+<a name="NewSQLiteIdempotencyStore"></a>
+### func NewSQLiteIdempotencyStore
+
+	func NewSQLiteIdempotencyStore(dbPath string, logger *slog.Logger) (*SQLiteIdempotencyStore, error)
+
+NewSQLiteIdempotencyStore opens \(and migrates\) the idempotency\_keys table on the database at dbPath. DSN matches the park/turnjournal/effect stores \(modernc.org/sqlite honors only \`\_pragma=\`\-style parameters\) and the pool is capped at one connection so concurrent claims of one key serialize instead of failing with SQLITE\_BUSY \(same posture as effects.NewSQLiteLedger\).
+
+<a name="SQLiteIdempotencyStore.Claim"></a>
+### func \(\*SQLiteIdempotencyStore\) Claim
+
+	func (s *SQLiteIdempotencyStore) Claim(ctx context.Context, key, tool, scope string, nowNanos int64) (bool, error)
+
+Claim atomically records intent to execute key. granted=true means this caller owns the execution and must run it \(the row did not exist\). granted=false means the key already exists \(completed or in\-flight\) — never re\-execute on a bare claim; consult LookupResult \+ the lease. Atomicity comes from the PRIMARY KEY: a plain INSERT, never a check\-then\-insert \(same posture as effects.SQLiteLedger.Claim\). nowNanos is the claim timestamp \(Unix nanos\) supplied by the caller so the lease clock and the row clock agree \(injectable in tests\).
+
+<a name="SQLiteIdempotencyStore.Close"></a>
+### func \(\*SQLiteIdempotencyStore\) Close
+
+	func (s *SQLiteIdempotencyStore) Close() error
+
+Close releases the database handle.
+
+<a name="SQLiteIdempotencyStore.CompleteResult"></a>
+### func \(\*SQLiteIdempotencyStore\) CompleteResult
+
+	func (s *SQLiteIdempotencyStore) CompleteResult(ctx context.Context, key string, digest string, result []byte) error
+
+CompleteResult records the outcome JSON for a previously claimed key. Idempotent: re\-completing is a no\-op UPDATE over the same values.
+
+<a name="SQLiteIdempotencyStore.CreatedAtNanos"></a>
+### func \(\*SQLiteIdempotencyStore\) CreatedAtNanos
+
+	func (s *SQLiteIdempotencyStore) CreatedAtNanos(ctx context.Context, key string) (int64, bool, error)
+
+CreatedAtNanos returns the claim timestamp of an existing row \(Unix nanos\). found=false when no row exists.
+
+<a name="SQLiteIdempotencyStore.DeleteUncompleted"></a>
+### func \(\*SQLiteIdempotencyStore\) DeleteUncompleted
+
+	func (s *SQLiteIdempotencyStore) DeleteUncompleted(ctx context.Context, key string) (int64, error)
+
+DeleteUncompleted removes the claim row for key ONLY when it carries no completed result \(a failed execution's abandon\). Returns the number of rows deleted \(0 when the key was already completed or is absent\).
+
+<a name="SQLiteIdempotencyStore.LookupResult"></a>
+### func \(\*SQLiteIdempotencyStore\) LookupResult
+
+	func (s *SQLiteIdempotencyStore) LookupResult(ctx context.Context, key string) (result []byte, found bool, err error)
+
+LookupResult returns the recorded result JSON for a completed key. found=false when no row exists. found=true with nil result means the row exists but carries no completed result yet \(in\-flight/crashed\) — the caller applies the lease window.
+
 <a name="SQLiteParkStore"></a>
 ## type SQLiteParkStore
 
@@ -17717,9 +18051,7 @@ Delete implements ParkStore. Idempotent: deleting an absent row affects 0 rows a
 
 	func (s *SQLiteParkStore) Load(ctx context.Context, kind ParkKind, now time.Time) ([]ParkedTurnRecord, []string, error)
 
-Load implements ParkStore: one transaction reads the kind's rows, deletes expired ones, and returns the survivors oldest\-resume\-first with their park keys \(so the caller can delete them by identity on resume\). A transaction is required so a concurrent Load \(second parker sharing the file\) can never see a row both prune and re\-arm.
-
-Owner filtering \(C\-K1\): a sticky SetOwnerFilter \(test/observability seam\) narrows the visible rows; parkers wanting their OWN rows should use LoadOwned \(the OwnerScopedPersistence capability\), which never touches the sticky filter. An unfiltered Load keeps the pre\-owner kind\-only contract byte\-identical for unwired callers.
+Load implements ParkStore: one transaction reads the kind's rows, deletes expired ones, and returns the survivors oldest\-resume\-first with their park keys \(so the caller can delete them by identity on resume\). A transaction is required so a concurrent Load \(second parker sharing the file\) can never see a row both prune and re\-arm. \#261: like LoadOwned, a mutating load refuses a zero now.
 
 <a name="SQLiteParkStore.LoadOwned"></a>
 ### func \(\*SQLiteParkStore\) LoadOwned
@@ -17727,6 +18059,15 @@ Owner filtering \(C\-K1\): a sticky SetOwnerFilter \(test/observability seam\) n
 	func (s *SQLiteParkStore) LoadOwned(ctx context.Context, kind ParkKind, owner string, now time.Time) ([]ParkedTurnRecord, []string, error)
 
 LoadOwned is the C\-K1 owner\-scoped Load: same semantics as Load but restricted to rows whose owner column equals owner. Rows stamped by a different parker are invisible — the partition that closes the C1 double\-execution window \(quota watcher and throttle parker sharing ParkKindChat can no longer re\-arm each other's rows\).
+
+\#261: a load that mutates must never receive a zero now — a zero now classifies every live row "expired" and silently destroys park state during what looks like a read. Pure reads use ReadOwned.
+
+<a name="SQLiteParkStore.ReadOwned"></a>
+### func \(\*SQLiteParkStore\) ReadOwned
+
+	func (s *SQLiteParkStore) ReadOwned(ctx context.Context, kind ParkKind, owner string) ([]ParkedTurnRecord, []string, error)
+
+ReadOwned is the PURE read behind LoadOwned \(\#261\): identical owner scoping and ordering, but expired and unknown\-class rows are FILTERED from the result, never deleted — safe for any now, including zero \(a zero now filters everything, it destroys nothing\). Reads that also reap \(the parkers' re\-arm sweeps\) keep using LoadOwned so their at\-most\-once expired\-row deletion stays on the real clock.
 
 <a name="SQLiteParkStore.Save"></a>
 ### func \(\*SQLiteParkStore\) Save
@@ -17788,6 +18129,30 @@ SavePointData is emitted when a save point is created.
 	    Reason string         `json:"reason"`
 	    State  map[string]any `json:"state"`
 	}
+
+<a name="ScratchRootResolver"></a>
+## type ScratchRootResolver
+
+ScratchRootResolver is the daemon\-side seam the fence factories use to resolve the full \[C2\] extra\-root chain for a session. hygiene may be nil \(session scratch only\); overrideLookup may be nil \(no override lane — the derived repo scratch still lands via projectPath\).
+
+	type ScratchRootResolver struct {
+	    Hygiene        *config.HygieneConfig
+	    OverrideLookup func(projectPath string) string
+	}
+
+<a name="NewScratchRootResolver"></a>
+### func NewScratchRootResolver
+
+	func NewScratchRootResolver(hygiene *config.HygieneConfig, pm *project.ProjectManager) *ScratchRootResolver
+
+NewScratchRootResolver builds the resolver from the boot config and the project manager. A nil manager yields a resolver WITHOUT the override lane \(the derived repo\-scratch path still lands via projectPath\). hygiene may be nil \(the zero HygieneConfig equivalent: no config roots\).
+
+<a name="ScratchRootResolver.ExtraRoots"></a>
+### func \(\*ScratchRootResolver\) ExtraRoots
+
+	func (r *ScratchRootResolver) ExtraRoots(sessionID, projectPath string) []string
+
+ExtraRoots resolves the chain for a session working directory.
 
 <a name="SearchRollback"></a>
 ## type SearchRollback
@@ -19658,6 +20023,13 @@ SetSessionStore installs the session lookup used for the interactive stamp. nil 
 
 SetStepRetryInterval arms \(or re\-arms\) the bounded retry ticker for semaphore\-blocked steps \(usability 02\-routing/04 T2, W12/F\-ORCH\-28\). interval \> 0 starts a sweep every interval; interval \<= 0 stops the ticker and disables retry. Idempotent: re\-arming with a running ticker is a no\-op. Default production interval comes from orchestrator.step\_retry\_interval \(15s\); the constructor does NOT auto\-start, so schedulers that never opt in behave byte\-identically to the pre\-ticker event\-driven\-only reschedule shape.
 
+<a name="TacticalScheduler.SetTurnRunCloser"></a>
+### func \(\*TacticalScheduler\) SetTurnRunCloser
+
+	func (ts *TacticalScheduler) SetTurnRunCloser(closer turnRunCloser)
+
+SetTurnRunCloser wires the turn\-journal run closer \(issue \#257\). The daemon passes the CONCRETE \*turnjournal.SQLiteJournal, which boxes into this interface parameter — the typed\-nil trap \(internal/daemon/ AGENTS.md\): a nil concrete pointer boxes as non\-nil and the first close derefs it. The assignment is therefore accepted only after a reflection nil check on the CONCRETE value; a nil is ignored and the scheduler keeps the pre\-\#257 shape.
+
 <a name="TacticalScheduler.StopStepRetryTicker"></a>
 ### func \(\*TacticalScheduler\) StopStepRetryTicker
 
@@ -20534,6 +20906,45 @@ ToolHighlight summarizes a notable tool invocation from the step.
 	type ToolHighlight struct {
 	    Tool    string `json:"tool"`
 	    Summary string `json:"summary"`
+	}
+
+<a name="ToolIdempotency"></a>
+## type ToolIdempotency
+
+ToolIdempotency couples the durable store with the resolved config.
+
+	type ToolIdempotency struct {
+	    // contains filtered or unexported fields
+	}
+
+<a name="NewToolIdempotency"></a>
+### func NewToolIdempotency
+
+	func NewToolIdempotency(store *SQLiteIdempotencyStore, cfg ToolIdempotencyConfig, logger *slog.Logger) *ToolIdempotency
+
+NewToolIdempotency builds the executor\-side layer over a live store. scopeNow returns the current task/turn scope id \("" when none is known — the key still forms over tool\+args\). A nil logger defaults to slog.Default\(\); a nil clockNow reads the real clock.
+
+<a name="ToolIdempotency.CloseStore"></a>
+### func \(\*ToolIdempotency\) CloseStore
+
+	func (t *ToolIdempotency) CloseStore() error
+
+CloseStore releases the underlying sqlite handle. Nil\-safe.
+
+<a name="ToolIdempotency.SetScopeProvider"></a>
+### func \(\*ToolIdempotency\) SetScopeProvider
+
+	func (t *ToolIdempotency) SetScopeProvider(fn func() string)
+
+SetScopeProvider wires the scope idempotency keys scope over \(the task/turn identity\). Called at executor construction from the loop.
+
+<a name="ToolIdempotencyConfig"></a>
+## type ToolIdempotencyConfig
+
+ToolIdempotencyConfig is the resolved \[tools.idempotency\] block.
+
+	type ToolIdempotencyConfig struct {
+	    LeaseSeconds int
 	}
 
 <a name="ToolParameter"></a>

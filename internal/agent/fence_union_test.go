@@ -36,7 +36,7 @@ func TestComposeLoopFence_GroupRootsArmAlongsideSessionFence(t *testing.T) {
 	groupRoot := t.TempDir()
 	outside := t.TempDir()
 
-	factory := newSessionFenceFactory(testLoggerForFence())
+	factory := testSessionFenceFactory(testLoggerForFence())
 	base := security.NewPermissionChecker(security.Config{})
 
 	composed := composeLoopFence(base, factory, sessionRoot, false, "", managedRes(groupRoot))
@@ -108,7 +108,7 @@ func TestComposeLoopFence_GroupFenceArmsWithoutSessionFence(t *testing.T) {
 func TestComposeLoopFence_SessionFenceOnlyByteIdentical(t *testing.T) {
 	sessionRoot := t.TempDir()
 	other := t.TempDir()
-	factory := newSessionFenceFactory(testLoggerForFence())
+	factory := testSessionFenceFactory(testLoggerForFence())
 	base := security.NewPermissionChecker(security.Config{})
 
 	viaCompose := composeLoopFence(base, factory, sessionRoot, false, "", &groups.Resolved{Managed: true})
@@ -130,7 +130,7 @@ func TestComposeLoopFence_NoFenceSessionKeepsGroupFence(t *testing.T) {
 	sessionRoot := t.TempDir()
 	groupRoot := t.TempDir()
 	outside := t.TempDir()
-	factory := newSessionFenceFactory(testLoggerForFence())
+	factory := testSessionFenceFactory(testLoggerForFence())
 	base := security.NewPermissionChecker(security.Config{})
 
 	composed := composeLoopFence(base, factory, sessionRoot, true, "", managedRes(groupRoot))
@@ -238,7 +238,7 @@ func TestUnionFence_CheckCommandSessionDecisive(t *testing.T) {
 	groupRoot := t.TempDir()
 	outside := t.TempDir()
 
-	factory := newSessionFenceFactory(testLoggerForFence())
+	factory := testSessionFenceFactory(testLoggerForFence())
 	sessionStage := factory(sessionRoot, false, "")
 	groupStage := groupFenceStageFor(managedRes(groupRoot), "")
 	union, ok := UnionFence(sessionStage, groupStage).(unionFence)

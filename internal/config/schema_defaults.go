@@ -768,6 +768,11 @@ func DefaultConfig() *Config {
 			StatusBar: true,
 			Isolation: true,
 		},
+		// Hygiene (plan 20261221-worktree-hygiene, contract C1): seeded
+		// through DefaultHygieneConfig so the block's defaults have a
+		// single home; an older installed home without the block loads
+		// identical values (empty roots, "warn" gate, 14-day scratch).
+		Hygiene: DefaultHygieneConfig(),
 		Orchestrator: OrchestratorConfig{
 			MaxPlanSteps: 10,
 			// TaskApprovalStepThreshold (06-planning/03, master Q1):

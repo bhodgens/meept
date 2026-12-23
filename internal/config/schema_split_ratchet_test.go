@@ -20,7 +20,7 @@ import (
 const (
 	ratchetSchemaFileMaxLines = 200
 	ratchetSchemaPartMaxLines = 1500
-	ratchetConfigFieldCount   = 74
+	ratchetConfigFieldCount   = 75
 )
 
 // configPackageDir resolves internal/config from this test file's own path so

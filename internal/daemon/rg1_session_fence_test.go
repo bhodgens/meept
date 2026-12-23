@@ -37,7 +37,7 @@ import (
 func r1aFenceMint(sessionID *string) func(string, bool, string) security.FenceStage {
 	return func(rootPath string, noFence bool, sessionIDArg string) security.FenceStage {
 		*sessionID = sessionIDArg
-		return agent.NewSessionFenceStage(rootPath, []string{"/usr", "/bin", "/sbin", "/etc"}, noFence, sessionIDArg, slog.Default())
+		return agent.NewSessionFenceExtraStage(rootPath, []string{"/usr", "/bin", "/sbin", "/etc"}, noFence, sessionIDArg, nil, slog.Default())
 	}
 }
 

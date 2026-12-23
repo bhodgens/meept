@@ -81,6 +81,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
 - Variables
 - [func AliasFixHint\(reason string\) string](<#AliasFixHint>)
 - [func AmbientCandidateGrammar\(\) string](<#AmbientCandidateGrammar>)
+- [func AttachGoalResolver\(chatter Chatter, fn func\(taskID string\) string\)](<#AttachGoalResolver>)
 - [func AttachGrammar\(reqPayload map\[string\]any, mode string, g string\)](<#AttachGrammar>)
 - [func AttachUsageStore\(chatter Chatter, store \*appmetrics.Store\)](<#AttachUsageStore>)
 - [func AttachUsageToRefusal\(refusal \*RefusalError, usage TokenUsage\)](<#AttachUsageToRefusal>)
@@ -214,6 +215,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(c \*AnthropicClient\) Config\(\) \*ModelConfig](<#AnthropicClient.Config>)
   - [func \(c \*AnthropicClient\) DrainUsageStores\(ctx context.Context\)](<#AnthropicClient.DrainUsageStores>)
   - [func \(c \*AnthropicClient\) SetFailurePolicyConfig\(cfg \*FailurePolicyConfig\)](<#AnthropicClient.SetFailurePolicyConfig>)
+  - [func \(c \*AnthropicClient\) SetGoalResolver\(fn func\(taskID string\) string\)](<#AnthropicClient.SetGoalResolver>)
   - [func \(c \*AnthropicClient\) SetLLMCallObserver\(fn func\(appmetrics.LLMCallRecord\)\)](<#AnthropicClient.SetLLMCallObserver>)
   - [func \(c \*AnthropicClient\) SetQuotaMaxWait\(d time.Duration\)](<#AnthropicClient.SetQuotaMaxWait>)
   - [func \(c \*AnthropicClient\) SetSessionAffinityConfig\(cfg \*AffinityConfig\)](<#AnthropicClient.SetSessionAffinityConfig>)
@@ -254,6 +256,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(b \*Budget\) RemoveTask\(\_ context.Context, taskID string\)](<#Budget.RemoveTask>)
   - [func \(b \*Budget\) RemoveTaskCost\(\_ context.Context, taskID string\)](<#Budget.RemoveTaskCost>)
   - [func \(b \*Budget\) SetAdvisoryPublisher\(p AdvisoryPublisher\)](<#Budget.SetAdvisoryPublisher>)
+  - [func \(b \*Budget\) SetTaskCostCap\(\_ context.Context, cap float64\) \(previous float64\)](<#Budget.SetTaskCostCap>)
   - [func \(b \*Budget\) StartPeriodicCleanup\(ttl time.Duration, freq time.Duration\) chan struct\{\}](<#Budget.StartPeriodicCleanup>)
   - [func \(b \*Budget\) TaskCostSnapshot\(\_ context.Context\) \(costs map\[string\]float64, perTaskCostCap float64\)](<#Budget.TaskCostSnapshot>)
   - [func \(b \*Budget\) WaitForRateLimit\(ctx context.Context\) error](<#Budget.WaitForRateLimit>)
@@ -377,6 +380,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(c \*CodexClient\) ChatWithProgress\(ctx context.Context, messages \[\]ChatMessage, progress ProgressCallback, opts ...ChatOption\) \(\*Response, error\)](<#CodexClient.ChatWithProgress>)
   - [func \(c \*CodexClient\) Config\(\) \*ModelConfig](<#CodexClient.Config>)
   - [func \(c \*CodexClient\) DrainUsageStores\(ctx context.Context\)](<#CodexClient.DrainUsageStores>)
+  - [func \(c \*CodexClient\) SetGoalResolver\(fn func\(taskID string\) string\)](<#CodexClient.SetGoalResolver>)
   - [func \(c \*CodexClient\) SetLLMCallObserver\(fn func\(appmetrics.LLMCallRecord\)\)](<#CodexClient.SetLLMCallObserver>)
   - [func \(c \*CodexClient\) SetUsageStore\(store \*appmetrics.Store\)](<#CodexClient.SetUsageStore>)
   - [func \(c \*CodexClient\) Warm\(\_ context.Context, \_ \[\]ChatMessage, \_ ...ChatOption\) error](<#CodexClient.Warm>)
@@ -500,6 +504,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
 - [type FirewallStats](<#FirewallStats>)
 - [type FunctionDef](<#FunctionDef>)
 - [type FunctionParameters](<#FunctionParameters>)
+- [type GoalResolverSetter](<#GoalResolverSetter>)
 - [type HealthChangeCallback](<#HealthChangeCallback>)
 - [type HealthCheckConfig](<#HealthCheckConfig>)
 - [type HealthChecker](<#HealthChecker>)
@@ -541,10 +546,13 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func NewL2Cache\(config L2CacheConfig\) \(\*L2Cache, error\)](<#NewL2Cache>)
   - [func \(c \*L2Cache\) Clear\(\)](<#L2Cache.Clear>)
   - [func \(c \*L2Cache\) ClearByModelPrefix\(prefix string\) int](<#L2Cache.ClearByModelPrefix>)
+  - [func \(c \*L2Cache\) ClearWithContext\(ctx context.Context\)](<#L2Cache.ClearWithContext>)
   - [func \(c \*L2Cache\) Close\(\) error](<#L2Cache.Close>)
   - [func \(c \*L2Cache\) Count\(\) int](<#L2Cache.Count>)
+  - [func \(c \*L2Cache\) CountContext\(ctx context.Context\) int](<#L2Cache.CountContext>)
   - [func \(c \*L2Cache\) Get\(ctx context.Context, key CacheKey\) \(\*CacheEntry, bool\)](<#L2Cache.Get>)
   - [func \(c \*L2Cache\) Inspect\(promptHash string\) \[\]L2InspectEntry](<#L2Cache.Inspect>)
+  - [func \(c \*L2Cache\) InspectContext\(ctx context.Context, promptHash string\) \[\]L2InspectEntry](<#L2Cache.InspectContext>)
   - [func \(c \*L2Cache\) Invalidate\(ctx context.Context, key CacheKey\)](<#L2Cache.Invalidate>)
   - [func \(c \*L2Cache\) InvalidateByFile\(ctx context.Context, filePath string\)](<#L2Cache.InvalidateByFile>)
   - [func \(c \*L2Cache\) Put\(ctx context.Context, key CacheKey, entry \*CacheEntry\)](<#L2Cache.Put>)
@@ -964,14 +972,17 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func NewTokenCacheCoordinatorWithMetrics\(config CacheConfig, metricsStore \*metrics.Store\) \(\*TokenCacheCoordinator, error\)](<#NewTokenCacheCoordinatorWithMetrics>)
   - [func \(c \*TokenCacheCoordinator\) Clear\(\)](<#TokenCacheCoordinator.Clear>)
   - [func \(c \*TokenCacheCoordinator\) ClearByModelPrefix\(prefix string\) int](<#TokenCacheCoordinator.ClearByModelPrefix>)
+  - [func \(c \*TokenCacheCoordinator\) ClearWithContext\(ctx context.Context\)](<#TokenCacheCoordinator.ClearWithContext>)
   - [func \(c \*TokenCacheCoordinator\) Close\(\) error](<#TokenCacheCoordinator.Close>)
   - [func \(c \*TokenCacheCoordinator\) Get\(ctx context.Context, key CacheKey\) \(\*CacheEntry, bool\)](<#TokenCacheCoordinator.Get>)
   - [func \(c \*TokenCacheCoordinator\) Inspect\(promptHash string\) \[\]InspectResult](<#TokenCacheCoordinator.Inspect>)
+  - [func \(c \*TokenCacheCoordinator\) InspectContext\(ctx context.Context, promptHash string\) \[\]InspectResult](<#TokenCacheCoordinator.InspectContext>)
   - [func \(c \*TokenCacheCoordinator\) Invalidate\(ctx context.Context, key CacheKey\)](<#TokenCacheCoordinator.Invalidate>)
   - [func \(c \*TokenCacheCoordinator\) InvalidateByFile\(ctx context.Context, filePath string\)](<#TokenCacheCoordinator.InvalidateByFile>)
   - [func \(c \*TokenCacheCoordinator\) Put\(ctx context.Context, key CacheKey, response \*Response\)](<#TokenCacheCoordinator.Put>)
   - [func \(c \*TokenCacheCoordinator\) SetMetricsStore\(store \*metrics.Store\)](<#TokenCacheCoordinator.SetMetricsStore>)
   - [func \(c \*TokenCacheCoordinator\) Stats\(\) CacheStats](<#TokenCacheCoordinator.Stats>)
+  - [func \(c \*TokenCacheCoordinator\) StatsContext\(ctx context.Context\) CacheStats](<#TokenCacheCoordinator.StatsContext>)
 - [type TokenResolver](<#TokenResolver>)
 - [type TokenUsage](<#TokenUsage>)
 - [type Tokenizer](<#Tokenizer>)
@@ -1745,6 +1756,13 @@ AmbientCandidateGrammar returns the GBNF grammar forcing a bare JSON array of am
 	
 
 Pair with WithRawGrammar to attach it as payload\["grammar"\] \(llama.cpp wire format\). Never returns an empty string.
+
+<a name="AttachGoalResolver"></a>
+## func AttachGoalResolver
+
+	func AttachGoalResolver(chatter Chatter, fn func(taskID string) string)
+
+AttachGoalResolver attaches the taskID \-\> goalID resolver to a Chatter when the underlying client implements GoalResolverSetter. No\-op otherwise \(unknown Chatter implementations keep their current behavior\). Nil\-safe, mirroring AttachUsageStore.
 
 <a name="AttachGrammar"></a>
 ## func AttachGrammar
@@ -2952,6 +2970,13 @@ DrainUsageStores waits for in\-flight recordUsageStore goroutines to finish thei
 
 SetFailurePolicyConfig injects the tree\-02 failure\-policy config \(leaf 03 Task 5\). Mirrors Client.SetFailurePolicyConfig: nil\-safe, and a non\- positive ShortRetries falls back to the default 3.
 
+<a name="AnthropicClient.SetGoalResolver"></a>
+### func \(\*AnthropicClient\) SetGoalResolver
+
+	func (c *AnthropicClient) SetGoalResolver(fn func(taskID string) string)
+
+SetGoalResolver attaches the taskID \-\> goalID resolver used to stamp GoalID on llm\_calls records \(mission\-control\-foundation leaf 02\) \-\- same contract as Client.SetGoalResolver: nil\-guarded, called from the record goroutine OFF the request path, results cached per client.
+
 <a name="AnthropicClient.SetLLMCallObserver"></a>
 ### func \(\*AnthropicClient\) SetLLMCallObserver
 
@@ -3263,6 +3288,13 @@ RemoveTaskCost removes a completed task's cost tracking entry.
 	func (b *Budget) SetAdvisoryPublisher(p AdvisoryPublisher)
 
 SetAdvisoryPublisher installs the advisory emission seam. Nil\-guarded at the call site per repo setter convention: a nil publisher is refused.
+
+<a name="Budget.SetTaskCostCap"></a>
+### func \(\*Budget\) SetTaskCostCap
+
+	func (b *Budget) SetTaskCostCap(_ context.Context, cap float64) (previous float64)
+
+SetTaskCostCap raises \(or lowers\) the per\-task USD cost cap at runtime \(issue \#292 budget\-continue seam\). Returns the previous cap so the caller can report "cap raised 10.00 \-\> 50.00" in the audit record and the RPC answer. Zero clears the cap \(the config's own 0 = no\-cap semantics\); a negative value is a no\-op returning the current cap — callers clamp before calling, and the budget gate never sees a nonsense bound mid\-call \(b.mu is held for the whole swap\).
 
 <a name="Budget.StartPeriodicCleanup"></a>
 ### func \(\*Budget\) StartPeriodicCleanup
@@ -4389,6 +4421,13 @@ Config returns the current model configuration.
 	func (c *CodexClient) DrainUsageStores(ctx context.Context)
 
 DrainUsageStores waits for in\-flight recordUsageStore goroutines to finish their llm\_calls ledger writes, bounded by ctx \(issue \#226\). Nil\-safe and cheap when nothing is in flight. recordUsageStore arms the client's usageGate through trackUsageRecord \(usage\_gate.go\); the drain only waits it down. The gate has no Add/Wait ordering constraint — a record created DURING the wait increments the same counter, so the wait extends and the record is captured — never orphaned. The second wait below is a belt\-and\-braces re\-check after a ctx\-canceled first pass, not a two\-phase barrier.
+
+<a name="CodexClient.SetGoalResolver"></a>
+### func \(\*CodexClient\) SetGoalResolver
+
+	func (c *CodexClient) SetGoalResolver(fn func(taskID string) string)
+
+SetGoalResolver attaches the taskID \-\> goalID resolver used to stamp GoalID on llm\_calls records \(mission\-control\-foundation leaf 02\) \-\- same contract as Client.SetGoalResolver: nil\-guarded, called from the record goroutine OFF the request path, results cached per client.
 
 <a name="CodexClient.SetLLMCallObserver"></a>
 ### func \(\*CodexClient\) SetLLMCallObserver
@@ -5584,6 +5623,15 @@ FunctionParameters defines the parameters for a function.
 	    Required   []string                     `json:"required,omitempty"`
 	}
 
+<a name="GoalResolverSetter"></a>
+## type GoalResolverSetter
+
+GoalResolverSetter is implemented by LLM clients that accept the taskID \-\> goalID resolver seam \(mission\-control foundation leaf 02\). Every client class records goal attribution through the same embedded goalResolverSeam \(\*Client, \*AnthropicClient, \*CodexClient\).
+
+	type GoalResolverSetter interface {
+	    SetGoalResolver(fn func(taskID string) string)
+	}
+
 <a name="HealthChangeCallback"></a>
 ## type HealthChangeCallback
 
@@ -5929,6 +5977,13 @@ Clear removes all entries from the cache.
 
 ClearByModelPrefix removes all cache entries whose model\_id starts with the given prefix. Returns the number of entries removed.
 
+<a name="L2Cache.ClearWithContext"></a>
+### func \(\*L2Cache\) ClearWithContext
+
+	func (c *L2Cache) ClearWithContext(ctx context.Context)
+
+ClearWithContext removes all entries from the cache under the caller's ctx \(\#270\). Contract: this is the ctx\-threaded form used by RPC\-facing callers; the ctx\-less Clear keeps its internal Background\+5s ceiling for callers with no live ctx.
+
 <a name="L2Cache.Close"></a>
 ### func \(\*L2Cache\) Close
 
@@ -5943,6 +5998,13 @@ Close stops the background cleanup and releases the connection pool.
 
 Count returns the number of entries in the cache.
 
+<a name="L2Cache.CountContext"></a>
+### func \(\*L2Cache\) CountContext
+
+	func (c *L2Cache) CountContext(ctx context.Context) int
+
+CountContext returns the number of entries in the cache under the caller's ctx \(\#270\); zero on error \(mirrors Count\).
+
 <a name="L2Cache.Get"></a>
 ### func \(\*L2Cache\) Get
 
@@ -5956,6 +6018,13 @@ Get looks up a cache entry by prompt\_hash \+ model\_id. It checks file hashes f
 	func (c *L2Cache) Inspect(promptHash string) []L2InspectEntry
 
 Inspect searches for entries matching the given prompt hash in the L2 cache.
+
+<a name="L2Cache.InspectContext"></a>
+### func \(\*L2Cache\) InspectContext
+
+	func (c *L2Cache) InspectContext(ctx context.Context, promptHash string) []L2InspectEntry
+
+InspectContext searches for entries matching the given prompt hash in the L2 cache under the caller's ctx \(\#270\). Contract: this is the ctx\-threaded form used by RPC\-facing callers; the ctx\-less Inspect keeps its internal Background\+5s ceiling for callers with no live ctx.
 
 <a name="L2Cache.Invalidate"></a>
 ### func \(\*L2Cache\) Invalidate
@@ -10264,6 +10333,13 @@ Clear removes all entries from both caches.
 
 ClearByModelPrefix removes all cache entries whose model ID starts with the given prefix. For example, prefix "gpt\-4" removes entries for "gpt\-4", "gpt\-4\-turbo", etc. Returns the number of entries removed.
 
+<a name="TokenCacheCoordinator.ClearWithContext"></a>
+### func \(\*TokenCacheCoordinator\) ClearWithContext
+
+	func (c *TokenCacheCoordinator) ClearWithContext(ctx context.Context)
+
+ClearWithContext removes all entries from both caches under the caller's ctx \(\#270\): the L2 DELETE honors cancellation/deadlines instead of its internal Background\+5s ceiling \(the caller can pass a longer or shorter budget explicitly\).
+
 <a name="TokenCacheCoordinator.Close"></a>
 ### func \(\*TokenCacheCoordinator\) Close
 
@@ -10284,6 +10360,13 @@ Get retrieves a cached response, checking L1 first, then L2.
 	func (c *TokenCacheCoordinator) Inspect(promptHash string) []InspectResult
 
 Inspect searches both L1 and L2 caches for entries matching the given prompt hash. It returns all matching entries across models and file hash combinations.
+
+<a name="TokenCacheCoordinator.InspectContext"></a>
+### func \(\*TokenCacheCoordinator\) InspectContext
+
+	func (c *TokenCacheCoordinator) InspectContext(ctx context.Context, promptHash string) []InspectResult
+
+InspectContext searches both L1 and L2 caches for entries matching the given prompt hash under the caller's ctx \(\#270\). Deprecated: Inspect \(no ctx\) keeps its internal ceiling for callers with no live ctx.
 
 <a name="TokenCacheCoordinator.Invalidate"></a>
 ### func \(\*TokenCacheCoordinator\) Invalidate
@@ -10319,6 +10402,13 @@ SetMetricsStore sets the metrics store for recording cache metrics. This allows 
 	func (c *TokenCacheCoordinator) Stats() CacheStats
 
 Stats returns current cache statistics.
+
+<a name="TokenCacheCoordinator.StatsContext"></a>
+### func \(\*TokenCacheCoordinator\) StatsContext
+
+	func (c *TokenCacheCoordinator) StatsContext(ctx context.Context) CacheStats
+
+StatsContext returns current cache statistics under the caller's ctx \(\#270\): the L2 COUNT query honors cancellation instead of its internal Background\+3s ceiling. Deprecated: Stats \(no ctx\) keeps its internal ceiling for callers with no live ctx.
 
 <a name="TokenResolver"></a>
 ## type TokenResolver
