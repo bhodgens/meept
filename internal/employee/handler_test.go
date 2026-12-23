@@ -83,6 +83,8 @@ func TestRPCHandler_Handlers_Registration(t *testing.T) {
 		"agents.goals.approve_gate",
 		// goal creation (leaf 01, contract C4)
 		"agents.goals.create",
+		// per-goal budget cap + trip reset (issue #290)
+		"agents.goals.set_budget_cap",
 		// steer-of-episode (leaf 04, contract C5)
 		"agents.steer",
 		// audit (spec line 539)
