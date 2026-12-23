@@ -90,6 +90,7 @@ func goalGraphNodeFromEmployeeGoal(ctx context.Context, mgr *employee.Manager, g
 		Health:        g.Health.String(),
 		MaxRounds:     g.MaxRounds,
 		RoundsStarted: g.RoundsStarted,
+		BudgetCapUSD:  g.BudgetCapUSD,
 	}
 	// Autonomy tier lives on the owning employee's constitution. Read
 	// fresh per call (employee rows can be amended); a missing/unreadable

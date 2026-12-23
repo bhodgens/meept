@@ -55,6 +55,10 @@ type GoalGraphNode struct {
 	Health        string `json:"health"`
 	MaxRounds     int    `json:"max_rounds"`
 	RoundsStarted int    `json:"rounds_started"`
+	// BudgetCapUSD is the goal's optional USD cost cap (issue #290;
+	// 0 = no cap, key omitted via omitempty so legacy consumers parsing
+	// the frozen key set keep parsing).
+	BudgetCapUSD float64 `json:"budget_cap_usd,omitempty"`
 }
 
 // GoalGraphPlan is one plan row with its compiled phases (C3:
@@ -131,6 +135,11 @@ type GoalGraphRollup struct {
 	// task no plan references stays out of per_plan (it is still counted
 	// in the summary and in per_task).
 	PerPlan map[string]float64 `json:"per_plan,omitempty"`
+	// BudgetCapUSD is the goal's per-goal USD cost cap (issue #290, the
+	// COST pane's cap line). Carried on the rollup so spent/cap render
+	// from ONE response: cost_usd is spent, budget_cap_usd is the cap.
+	// 0 = no cap (key omitted via omitempty — byte-compatible).
+	BudgetCapUSD float64 `json:"budget_cap_usd,omitempty"`
 }
 
 // GoalGraphVerdict is one model_review_verdicts row keyed by subject id.
@@ -226,6 +235,9 @@ func (h *GoalGraphHandler) buildGraph(ctx context.Context, goalID string) (any, 
 		Tasks:    []GoalGraphTask{},
 		Verdicts: []GoalGraphVerdict{},
 	}
+	// #290: the goal's cap rides the rollup so the COST pane renders
+	// spent/cap from one response.
+	resp.Rollup.BudgetCapUSD = goal.BudgetCapUSD
 
 	plansDB := h.dbOrNil(h.deps.PlansDB)
 	if plansDB != nil {
