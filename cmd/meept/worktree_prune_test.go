@@ -1,5 +1,3 @@
-//go:build gate_pending
-
 package main
 
 // 20261221-worktree-hygiene TEST-GATE 00T (C5 prune predicate). RED by
@@ -32,6 +30,7 @@ package main
 import (
 	"bytes"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -88,7 +87,6 @@ func gateWtListed(t *testing.T, repo, path string) bool {
 func TestWorktreePrunePredicate(t *testing.T) {
 	// One temp home per subtest: config writes stay isolated and the
 	// gates below can flip hygiene.prune_merged_worktrees independently.
-	type applyFunc func(t *testing.T, repo, wt string)
 
 	// assertPruned checks the full [C5] cleanup sequence ran.
 	assertPruned := func(t *testing.T, repo, wt string) {

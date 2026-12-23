@@ -906,6 +906,13 @@ test-doherty:
 test-voice-eval:
 	@go test -p 2 ./internal/voice/eval/ -run 'TestLaneEndToEnd' -v
 
+# worktree-prune runs the report posture of `meept worktree prune` (plan
+# 20261221-worktree-hygiene, contract C5): classifies linked worktrees and
+# lists prunable ones, but REMOVES NOTHING (no --apply). Same posture as the
+# closeout hook's audit step; pass --apply by hand after reviewing the report.
+worktree-prune:
+	@go run ./cmd/meept worktree prune
+
 
 # fmt formats the Go tree in place with gofmt (apply-mode companion to the
 # fmt-check gate). Walks the same scope as scripts/fmt-check.sh --write, so
