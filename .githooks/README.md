@@ -581,14 +581,48 @@ before re-running anything:
    (bounded, > poll+grace) lets the watchdogs finish first.
 2. **Fresh isolated TMPDIR** — unless
    `MEEPT_E2E_RETRY_ISOLATED_TMPDIR=0`, the retry wave runs under a newly
-   minted empty `/tmp/meept-e2e-retry.*` dir exported as `TMPDIR`, so
-   retry scratch (harness sandbox + Unix socket live under TMPDIR) never
-   lands on the hot shared scratch the full sweep accumulates (55+
-   `meept-e2e-*` dirs / ~20G observed). The dir is reaped by the runner's
-   EXIT trap.
+   minted empty short `/tmp` dir exported as `TMPDIR`, so retry scratch
+   (harness sandbox + Unix socket live under TMPDIR) never lands on the hot
+   shared scratch the full sweep accumulates (55+ `meept-e2e-*` dirs /
+   ~20G observed). The dir is reaped by the runner's EXIT trap.
 
-Pinned by `scripts/gates-speedup-selftest.sh` cases `flake_retry_recovers`,
-`retry_isolation_fresh_tmpdir`, and `retry_isolation_optout_ambient_tmpdir`.
+**PASS-1 per-suite isolation (issue #235 phase 2):** the same fresh-TMPDIR
+mechanism covers the FIRST pass too — unless
+`MEEPT_E2E_PASS1_ISOLATED_TMPDIR=0`, every PASS-1 suite mints its own empty
+short `/tmp` dir (template kept under ~25 chars resolved: macOS rejects unix
+socket binds past ~104 bytes and the voice leg's deepest socket path rides on
+TMPDIR), so no suite ever boots against the accumulated scratch of its
+siblings. Each dir is announced as a greppable `PASS1(isolation):` line and
+reaped by the runner's EXIT trap.
+
+**Per-suite telemetry + victim attribution (issue #235 phase 3):** off by
+default (`MEEPT_E2E_TELEMETRY=1` opts in) — the common gate path is
+byte-identical. When on, the runner:
+
+1. prints `E2ETELEMETRY(path): <file>` — a per-run JSONL summary, one row per
+   suite outcome (`{"ts_epoch",...,"suite","tier":"pass1|retry","verdict":
+   "green|red|recovered|dead|buildfail","wall_secs","rc"}`), plus a
+   `run_start` row; the file path is overridable via
+   `MEEPT_E2E_TELEMETRY_FILE`;
+2. prints one greppable `E2ETELEMETRY(...)` line per suite outcome, and —
+   when any suite needed the retry wave — one `E2EVICTIM:` line listing the
+   retried/recovered/dead sets. Diffing `E2EVICTIM` across runs is the
+   victim-rotation detector: a set that ROTATES run-to-run is the host-load
+   signature of issue #235; a STABLE set is a real regression;
+3. when a suite fails TWICE, prints a one-line
+   `E2EATTRIBUTION: suite=<d> failed twice ... recent commits on
+   suite+mechanism: <git log>` verdict naming the last commits touching the
+   suite dir and `scripts/e2e-affected.sh` (14-day window, HEAD fallback) —
+   the data a fixer needs instead of a bare "gate blocks".
+
+Telemetry only appends records around the existing runs; it never changes
+scheduling, retries, or verdicts. Pinned by `scripts/gates-speedup-selftest.sh`
+cases `telemetry_off_no_output_no_file`, `telemetry_on_jsonl_pass1_rows`,
+`telemetry_victim_rotation_recovered`, and
+`telemetry_attribution_on_double_failure` (alongside the isolation cases
+`flake_retry_recovers`, `retry_isolation_fresh_tmpdir`,
+`retry_isolation_optout_ambient_tmpdir`, `pass1_per_suite_fresh_tmpdir`, and
+`pass1_tmpdir_optout_ambient`).
 
 **Skip (emergencies only — prints a loud warning):**
 ```bash
