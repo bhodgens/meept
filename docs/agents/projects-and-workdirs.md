@@ -30,6 +30,39 @@ the meept repo itself). It is NEVER the user's project directory.
   (no global active-project fallback) and never `EnsureDefault()` — it
   creates a synthetic empty git repo.
 
+## Scratch roots: the writable-root chain the per-session jail admits
+
+Every session-scoped loop carries a fence stage whose jail admits a
+DEDUCED, ORDERED, DEDUPED set of writable roots
+(`agent.sessionExtraRoots`, internal/agent/fence_stage.go; plan
+20261221-worktree-hygiene 02-scratch-policy/04):
+
+1. `<MEEPT_HOME>/scratch/<sanitized sessionID>` — the per-session
+   throwaway dir; an invalid or empty session id arms NO entry.
+2. `[hygiene].scratch_roots` entries, in config order.
+3. `[hygiene].big_scratch_root` when non-empty.
+4. Repo scratch: the project's per-install scratch override
+   (`projects.scratch_path`, resolved through the project manager by the
+   daemon's fence factories) when set, else `<session working dir>/.scratch`;
+   an empty working dir AND no override arms NO entry.
+
+Wiring rules:
+
+- Every daemon fence factory (ChatHandler, Dispatcher, AgentLoopManager,
+  the step-job processor, the scheduler job fence, the employee executor,
+  the voice lane) mints through `agent.NewSessionFenceExtraStage` with the
+  full chain — never re-derive roots at a call site.
+- The override lookup is soft: an unknown project or store error resolves
+  to no override, and the derived `<workdir>/.scratch` entry still lands.
+  A scratch-boundary miss never fails a turn.
+- UNBOUND sessions (no working directory) get a WRITES-ONLY jail: when
+  scratch roots exist, writes outside every root are refused (the jail
+  error names the roots), while reads and exec pass through the ordinary
+  fence path un-narrowed. Bound sessions keep the shipped both-directions
+  jail (read outside the roots is refused too).
+- Scratch dirs are NOT created at mint time — the file tools MkdirAll
+  parents at 0o755 when a write lands.
+
 ## Multi-user is opt-in; RPC stays owner-trusted
 
 `multiuser.enabled` (default **false**) gates per-user key auth. When off:

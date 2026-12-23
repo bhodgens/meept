@@ -2,6 +2,7 @@ package project
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,9 +11,17 @@ import (
 	"github.com/google/uuid"
 )
 
+// ErrWorktreeLimitReached is returned by CreateWorktree when the project
+// already has projects.max_worktrees_per_project active worktrees. The
+// error names the config key so users can find the knob. A limit of 0
+// means unlimited (documented C7 semantics).
+var ErrWorktreeLimitReached = errors.New("max_worktrees_per_project reached: refusing to create another worktree")
+
 // CreateWorktree creates a new git worktree for a project, scoped to a session
 // or plan. It creates a new branch, adds the worktree, and records it in the
-// store.
+// store. When projects.max_worktrees_per_project is > 0 and the project
+// already has that many recorded worktrees, creation is refused with
+// ErrWorktreeLimitReached; 0 (the zero value) means unlimited.
 func (pm *ProjectManager) CreateWorktree(ctx context.Context, projectID, sessionID, planID string) (*Worktree, error) {
 	p, err := pm.store.GetProject(ctx, projectID)
 	if err != nil {
@@ -20,6 +29,21 @@ func (pm *ProjectManager) CreateWorktree(ctx context.Context, projectID, session
 	}
 	if p.Mode != ModeGit {
 		return nil, fmt.Errorf("worktrees require git project, got mode %q", p.Mode)
+	}
+
+	// Enforce projects.max_worktrees_per_project (contract C7). Counted
+	// from the store, not the filesystem, so the cap reflects tracked
+	// worktrees (cleaned ones have left the cap by ReleaseWorktree's
+	// store update... they keep their rows, so the cap counts every
+	// recorded row — the same population the legacy daemon sweep sees).
+	if limit := pm.cfg.MaxWorktreesPerProject; limit > 0 {
+		existing, err := pm.store.ListWorktreesByProject(ctx, projectID)
+		if err != nil {
+			return nil, fmt.Errorf("list worktrees: %w", err)
+		}
+		if len(existing) >= limit {
+			return nil, fmt.Errorf("%w (limit %d, project %q)", ErrWorktreeLimitReached, limit, projectID)
+		}
 	}
 
 	wtID := uuid.New().String()

@@ -24,7 +24,7 @@ import (
 // h4FenceMint mirrors the daemon's production mint (components.go): the
 // jail-carrying stage from agent.NewSessionFenceStage, rooted per session.
 func h4FenceMint(rootPath string, noFence bool, sessionID string) security.FenceStage {
-	return agent.NewSessionFenceStage(rootPath, []string{"/usr", "/bin", "/sbin", "/etc"}, noFence, sessionID, slog.Default())
+	return agent.NewSessionFenceExtraStage(rootPath, []string{"/usr", "/bin", "/sbin", "/etc"}, noFence, sessionID, nil, slog.Default())
 }
 
 // h4FencedTemplate builds a template loop the way the daemon does: base

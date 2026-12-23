@@ -320,14 +320,30 @@ type PlansConfirmationConfig struct {
 
 // ProjectsConfig holds configuration for the project system.
 type ProjectsConfig struct {
-	Enabled                    bool   `json:"enabled"                        toml:"enabled"`
-	BaseDir                    string `json:"base_dir"                       toml:"base_dir"`
-	DefaultBranch              string `json:"default_branch"                 toml:"default_branch"`
-	WorktreePerPlan            string `json:"worktree_per_plan"              toml:"worktree_per_plan"`
-	WorktreeIsolationThreshold int    `json:"worktree_isolation_threshold"   toml:"worktree_isolation_threshold"`
-	AutoDetect                 bool   `json:"auto_detect"                    toml:"auto_detect"`
-	MaxWorktreesPerProject     int    `json:"max_worktrees_per_project"      toml:"max_worktrees_per_project"`
-	CleanupOrphanedWorktrees   bool   `json:"cleanup_orphaned_worktrees"     toml:"cleanup_orphaned_worktrees"`
+	Enabled       bool   `json:"enabled"                        toml:"enabled"`
+	BaseDir       string `json:"base_dir"                       toml:"base_dir"`
+	DefaultBranch string `json:"default_branch"                 toml:"default_branch"`
+	// WorktreePerPlan is DEPRECATED (worktree-hygiene plan, contract C7):
+	// it stays parseable but has no effect; config load emits one Warn
+	// naming the [hygiene] block as the successor posture (see
+	// warnDeprecatedConfig in config.go).
+	WorktreePerPlan string `json:"worktree_per_plan"            toml:"worktree_per_plan"`
+	// WorktreeIsolationThreshold is DEPRECATED (worktree-hygiene plan,
+	// contract C7): it stays parseable but has no effect; config load
+	// emits one Warn naming the [hygiene] block as the successor posture.
+	WorktreeIsolationThreshold int  `json:"worktree_isolation_threshold"   toml:"worktree_isolation_threshold"`
+	AutoDetect                 bool `json:"auto_detect"                    toml:"auto_detect"`
+	// MaxWorktreesPerProject is WIRED (worktree-hygiene plan, contract
+	// C7): CreateWorktree (internal/project/worktree.go) refuses creation
+	// past the limit with a named error. 0 = unlimited (documented new
+	// semantics; the shipped template default is 10).
+	MaxWorktreesPerProject int `json:"max_worktrees_per_project"      toml:"max_worktrees_per_project"`
+	// CleanupOrphanedWorktrees is WIRED as consumed-by-prune
+	// (worktree-hygiene plan, contract C7): `meept worktree prune`
+	// (sibling leaf 06) reads it as the auto-posture alias OR'd with
+	// hygiene.PruneMergedWorktrees; the legacy startup orphan sweep in
+	// internal/daemon (components_boot_session.go) also consumes it.
+	CleanupOrphanedWorktrees bool `json:"cleanup_orphaned_worktrees"     toml:"cleanup_orphaned_worktrees"`
 	// FenceEnabled was removed (issue #195): it had zero readers — the
 	// live switch is security.fence_enabled (default-on since #137).
 	// A stale [projects] fence_enabled key in an installed config is

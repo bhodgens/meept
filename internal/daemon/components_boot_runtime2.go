@@ -234,6 +234,7 @@ func stageS21ReflectionFences(c *Components, cfg *config.Config, logger *slog.Lo
 	// mutation raced concurrent sessions).
 	if c.ChatHandler != nil && cfg.Security.FenceEnabled {
 		fenceAllowRead := cfg.Security.FenceAllowRead
+		scratchResolver := agent.NewScratchRootResolver(hygieneCfgForFence(cfg), c.ProjectManager)
 		c.ChatHandler.SetSessionFenceFactory(func(rootPath string, noFence bool, sessionID string) security.FenceStage {
 			// Issue #157: mint through agent.NewSessionFenceStage so the
 			// per-session FenceStage carries the #138 jail narrowing
@@ -241,7 +242,37 @@ func stageS21ReflectionFences(c *Components, cfg *config.Config, logger *slog.Lo
 			// refused even if AllowRead admits it). This replaces the
 			// retired per-tool fenceChecker wiring that left the jail
 			// dead in production.
-			return agent.NewSessionFenceStage(rootPath, fenceAllowRead, noFence, sessionID, logger)
+			//
+			// 20261221-worktree-hygiene T3: the mint resolves the FULL
+			// [C2] extra-root chain — hygiene scratch roots, the big
+			// scratch root, and the repo scratch (override when the
+			// project store knows one, else <rootPath>/.scratch) — on top
+			// of the session scratch dir, so the jail admits the whole
+			// ruled root set.
+			return agent.NewSessionFenceExtraStage(rootPath, fenceAllowRead, noFence, sessionID, scratchResolver.ExtraRoots(sessionID, rootPath), logger)
+		})
+		// [C3] unbound writes-only jail (20261221-worktree-hygiene ruling
+		// 4): a chat turn resolving NO working directory gets its writes
+		// jailed against the scratch roots (session scratch + hygiene
+		// roots; no repo scratch — there is no project path). The
+		// underlying checker is minted at the daemon default working dir
+		// so the ordinary read surface still applies; the unbound stage
+		// narrows only the write surface. Nothing to jail against (no
+		// roots armed) = nil = legacy unfenced posture.
+		c.ChatHandler.SetUnboundFenceArm(func(sessionID string) *security.PermissionChecker {
+			extraRoots := scratchResolver.ExtraRoots(sessionID, "")
+			if len(extraRoots) == 0 {
+				return nil
+			}
+			base := intsecurity.NewFenceChecker(intsecurity.FenceConfig{
+				Enabled:   true,
+				RootPath:  cfg.Daemon.DefaultWorkingDir,
+				AllowRead: fenceAllowRead,
+			}, logger)
+			if base == nil {
+				return nil
+			}
+			return agent.ComposeUnboundFence(c.AgentLoop.Security(), func() intsecurity.JailedFenceChecker { return base }, sessionID, extraRoots)
 		})
 		logger.Info("Per-session fence factory wired (root set per session loop)")
 	}
@@ -259,10 +290,13 @@ func stageS21ReflectionFences(c *Components, cfg *config.Config, logger *slog.Lo
 	// per session.
 	if c.Dispatcher != nil && cfg.Security.FenceEnabled {
 		fenceAllowRead := cfg.Security.FenceAllowRead
+		dispatchScratchResolver := agent.NewScratchRootResolver(hygieneCfgForFence(cfg), c.ProjectManager)
 		c.Dispatcher.SetSessionFenceFactory(func(rootPath string, noFence bool, sessionID string) security.FenceStage {
 			// Issue #157: same re-homed mint as the ChatHandler site —
 			// the session FenceStage carries the #138 jail narrowing.
-			return agent.NewSessionFenceStage(rootPath, fenceAllowRead, noFence, sessionID, logger)
+			// 20261221-worktree-hygiene T3: full [C2] root chain (see the
+			// ChatHandler site for the rationale).
+			return agent.NewSessionFenceExtraStage(rootPath, fenceAllowRead, noFence, sessionID, dispatchScratchResolver.ExtraRoots(sessionID, rootPath), logger)
 		})
 	}
 
@@ -274,10 +308,24 @@ func stageS21ReflectionFences(c *Components, cfg *config.Config, logger *slog.Lo
 	// mint, same gate as the ChatHandler/Dispatcher/step-job sites.
 	if c.AgentLoopManager != nil && cfg.Security.FenceEnabled {
 		fenceAllowRead := cfg.Security.FenceAllowRead
+		mgrScratchResolver := agent.NewScratchRootResolver(hygieneCfgForFence(cfg), c.ProjectManager)
 		c.AgentLoopManager.SetSessionFenceFactory(func(rootPath string, noFence bool, sessionID string) security.FenceStage {
-			return agent.NewSessionFenceStage(rootPath, fenceAllowRead, noFence, sessionID, logger)
+			// 20261221-worktree-hygiene T3: full [C2] root chain.
+			return agent.NewSessionFenceExtraStage(rootPath, fenceAllowRead, noFence, sessionID, mgrScratchResolver.ExtraRoots(sessionID, rootPath), logger)
 		})
 	}
+}
+
+// hygieneCfgForFence snapshots the [hygiene] config block for the fence
+// factories (20261221-worktree-hygiene T3). A nil Config or a zero block
+// yields nil — sessionExtraRoots then returns the session scratch plus the
+// derived repo scratch only, the pre-T3 posture.
+func hygieneCfgForFence(cfg *config.Config) *config.HygieneConfig {
+	if cfg == nil {
+		return nil
+	}
+	h := cfg.Hygiene
+	return &h
 }
 
 // stageS22JobProcessor builds the job processor that drives the agent loop for
@@ -313,8 +361,11 @@ func stageS22JobProcessor(c *Components, cfg *config.Config, logger *slog.Logger
 	// the bench regression tasks run on). Same mint, same gate.
 	if cfg.Security.FenceEnabled {
 		jobFenceAllowRead := cfg.Security.FenceAllowRead
+		jobScratchResolver := agent.NewScratchRootResolver(hygieneCfgForFence(cfg), c.ProjectManager)
 		jobProc.WithSessionFenceFactory(func(rootPath string, noFence bool, sessionID string) security.FenceStage {
-			return agent.NewSessionFenceStage(rootPath, jobFenceAllowRead, noFence, sessionID, logger)
+			// 20261221-worktree-hygiene T3: full [C2] root chain (same
+			// rationale as the ChatHandler S21 site).
+			return agent.NewSessionFenceExtraStage(rootPath, jobFenceAllowRead, noFence, sessionID, jobScratchResolver.ExtraRoots(sessionID, rootPath), logger)
 		})
 	}
 	// Wire the job processor to the bus. Use the msgBus PARAMETER, not
@@ -431,11 +482,16 @@ func stageS22JobProcessor(c *Components, cfg *config.Config, logger *slog.Logger
 		// session scratch root.
 		if cfg.Security.FenceEnabled {
 			fenceAllowRead := cfg.Security.FenceAllowRead
+			schedScratchResolver := agent.NewScratchRootResolver(hygieneCfgForFence(cfg), c.ProjectManager)
 			jobDeps.FenceFactory = func(sessionRoot string) scheduler.JobFence {
 				if strings.TrimSpace(sessionRoot) == "" {
 					return nil // unresolvable root → legacy posture (the seam also refuses empty)
 				}
-				return agent.NewSessionFenceStage(sessionRoot, fenceAllowRead, false, "", logger)
+				// 20261221-worktree-hygiene T3: full [C2] root chain. The
+				// scheduler lane passes an empty session id (no session
+				// scratch root), so the chain here is the config roots
+				// plus the derived repo scratch.
+				return agent.NewSessionFenceExtraStage(sessionRoot, fenceAllowRead, false, "", schedScratchResolver.ExtraRoots("", sessionRoot), logger)
 			}
 		}
 		// jobDeps.ResultSink stays nil: leaf A's createJob wires the sink

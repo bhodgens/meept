@@ -23,6 +23,80 @@ func newProjectsCmd() *cobra.Command {
 	cmd.AddCommand(newProjectsRemoveCmd())
 	cmd.AddCommand(newProjectsSyncCmd())
 	cmd.AddCommand(newProjectsStatusCmd())
+	cmd.AddCommand(newProjectsScratchCmd())
+
+	return cmd
+}
+
+// newProjectsScratchCmd builds `meept projects scratch <project-id> [path]`.
+// A path sets the per-install scratch override for the project; an omitted
+// path clears it. Prints the resolved override (empty = cleared). The
+// override is per-install state (ruling 3a): it is stored daemon-side and
+// is never synced between installs.
+func newProjectsScratchCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "scratch <project-id> [path]",
+		Short: "Set or clear a project's scratch override",
+		Long: `Set or clear a project's per-install scratch directory override.
+
+With a path argument, sets the override to that path. With no path
+argument, clears the override. Prints the resolved override afterward
+(empty output line means no override).
+
+Examples:
+  meept projects scratch myproj /tmp/myproj-scratch
+  meept projects scratch myproj`,
+		Args: cobra.RangeArgs(1, 2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			id := args[0]
+			path := ""
+			if len(args) == 2 {
+				path = args[1]
+			}
+
+			client, err := connectDaemon()
+			if err != nil {
+				return fmt.Errorf("failed to connect to daemon: %w", err)
+			}
+			defer client.Close()
+
+			params := map[string]any{
+				"project_id":   id,
+				"scratch_path": path,
+			}
+			rawResult, err := client.Call("project.scratch.set", params)
+			if err != nil {
+				return fmt.Errorf("failed to set scratch override: %w", err)
+			}
+
+			var resultMap map[string]any
+			if err := json.Unmarshal(rawResult, &resultMap); err != nil {
+				return fmt.Errorf("failed to parse response: %w", err)
+			}
+
+			if errMsg, ok := resultMap["error"].(string); ok && errMsg != "" {
+				return fmt.Errorf("%s", errMsg)
+			}
+
+			// Print the resolved override: re-read through the wire
+			// surface so what is printed is what the daemon stored.
+			rawGet, err := client.Call("project.get", map[string]any{"id": id})
+			if err != nil {
+				return fmt.Errorf("failed to read back scratch override: %w", err)
+			}
+			var getResult map[string]any
+			if err := json.Unmarshal(rawGet, &getResult); err != nil {
+				return fmt.Errorf("failed to parse response: %w", err)
+			}
+			resolved := getStringOr(getResult, "scratch_path", "")
+			if resolved == "" {
+				fmt.Println("scratch override cleared")
+			} else {
+				fmt.Printf("scratch override: %s\n", resolved)
+			}
+			return nil
+		},
+	}
 
 	return cmd
 }
