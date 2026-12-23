@@ -107,6 +107,17 @@ All config uses **JSON5** format. Templates in `config/`, copied on
   | `hygiene.closeout_gate` | string | `"warn"` | merge-closeout gate posture: `off` \| `warn` \| `push`; unknown values fail config load with a named error |
   | `hygiene.prune_merged_worktrees` | bool | `false` | opt-in sweep that prunes worktrees whose branch is fully merged |
   | `hygiene.scratch_max_age_days` | int | `14` | scratch-entry age before hygiene sweeps consider it stale; negative values fail config load |
+- **Legacy `[projects]` worktree knobs**: the four dormant worktree keys in
+  the `[projects]` block of `~/.meept/meept.json5` are dispositioned by plan
+  20261221-worktree-hygiene (contract C7). All stay parseable — older
+  configs load unchanged.
+
+  | key | disposition | effect |
+  |-----|-------------|--------|
+  | `projects.worktree_per_plan` | DEPRECATED | no effect; config load emits one Warn naming `hygiene.*` as the successor |
+  | `projects.worktree_isolation_threshold` | DEPRECATED | no effect; config load emits one Warn naming `hygiene.*` as the successor |
+  | `projects.max_worktrees_per_project` | WIRED | `CreateWorktree` refuses creation past the limit with a named error; `0` = unlimited (template default `10`) |
+  | `projects.cleanup_orphaned_worktrees` | WIRED (consumed-by-prune) | read by `meept worktree prune` (leaf 06) as the auto-posture alias OR'd with `hygiene.prune_merged_worktrees`; the startup orphan sweep also honors it |
 - **Log size cap**: `daemon.log_max_bytes` bounds `~/.meept/meept.log` (default
   256 MiB, 3 retained generations, worst case 3x). Enforced in-process by
   `internal/logrotate` — a spawner holds the log fd open for the daemon's whole
