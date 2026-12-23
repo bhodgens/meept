@@ -937,15 +937,13 @@ func TestReplayQuotaParks(t *testing.T) {
 			}
 			return false
 		})
-	// KNOWN CONTRACT GAP (observed, not owned by this tree - reported to
-	// the orchestrator): the journal is TURN-scoped but the writer keys
-	// run_closed per STEP-JOB round, so a parked STEP-B round leaves a
-	// run_closed from the earlier STEP-A round - OpenRuns() sees no open
-	// run and a later boot cannot resume from the journal alone (the queue
-	// reclaim is the working resume path in that shape, proven by the
-	// resume scenario). The assertion below pins the OBSERVABLE park
-	// contract: the quota-failed step boundary stays un-completed.
-	_ = finalRows
+	// Post-#257 contract: the journal's run closes at TASK terminalization,
+	// never per step-job round. A quota-parked turn has NOT terminalized,
+	// so its run carries NO run_closed row - OpenRuns() sees an open run
+	// and a later boot CAN resume from the journal alone (leaf T4, now
+	// true across rounds, not just the first one). The assertion below
+	// pins the OBSERVABLE park contract: the quota-failed step boundary
+	// stays un-completed.
 	started := completedStepIDs(finalRows, taskID, "step_started")
 	done := completedStepIDs(finalRows, taskID, "step_completed")
 	inFlight := 0
@@ -959,6 +957,12 @@ func TestReplayQuotaParks(t *testing.T) {
 	}
 	if n := countRows(finalRows, taskID, "step_completed"); n < 1 {
 		t.Fatalf("journaled completed steps lost across the park: %+v", finalRows)
+	}
+	// Post-#257 the park leaves the RUN OPEN (no run_closed row): a later
+	// boot resumes the parked turn from the journal alone, not just via
+	// the queue reclaim.
+	if n := countRows(finalRows, taskID, "run_closed"); n != 0 {
+		t.Fatalf("issue #257: run_closed rows = %d, want 0 - a parked turn has not terminalized and must stay journal-resumable", n)
 	}
 }
 
