@@ -71,6 +71,9 @@ func baseOverlay() map[string]any {
 	return map[string]any{
 		"transport.http.websocket":           true,
 		"security.require_confirmation_high": false,
+		// #304: the base-rule confirm gate parks send_agent_message; this
+		// observability fixture needs the send to execute (inbox round trip).
+		"security.require_confirm_send_actions": false,
 	}
 }
 
