@@ -518,28 +518,3 @@ type ShadowDPOConfig struct {
 	Beta     float64 `json:"beta"      toml:"beta"`
 	LossType string  `json:"loss_type" toml:"loss_type"`
 }
-
-// GetLimitsForProject returns the character limits for a specific project path.
-// If project-specific overrides exist, they are returned; otherwise defaults are used.
-func (c *MemoryConfig) GetLimitsForProject(projectPath string) MemoryLimitsConfig {
-	if c.ProjectOverrides != nil {
-		if overrides, exists := c.ProjectOverrides[projectPath]; exists {
-			return overrides
-		}
-	}
-	return c.Limits
-}
-
-// NormalizeDecisionLogDefaults clamps security.groups.decision_log_level
-// to a valid level (agent-groups branch-01 leaf 02): empty and invalid
-// values fall back to "deny-warn"; "deny-warn" | "all" | "off" pass
-// through. Applied at the config Load boundary so the executor seam
-// never sees an undefined level.
-func NormalizeDecisionLogDefaults(g *SecurityGroupsConfig) {
-	switch g.DecisionLogLevel {
-	case "deny-warn", "all", "off":
-		// valid — keep
-	default:
-		g.DecisionLogLevel = "deny-warn"
-	}
-}
