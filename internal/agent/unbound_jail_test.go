@@ -1,5 +1,3 @@
-//go:build gate_pending
-
 package agent
 
 // 20261221-worktree-hygiene TEST-GATE 00T (C3 unbound writes-only jail).
@@ -158,7 +156,7 @@ func TestBoundJailKeepsBothDirections(t *testing.T) {
 
 	// Mint through the production factory with a bound root so the pinned
 	// bound posture is exercised through the real wiring.
-	stage := NewSessionFenceStage(jailRoot, []string{"/usr", "/bin", "/sbin", "/etc"}, false, "gate-sess", nil)
+	stage := NewSessionFenceExtraStage(jailRoot, []string{"/usr", "/bin", "/sbin", "/etc"}, false, "gate-sess", nil, nil)
 	if stage == nil {
 		t.Fatalf("NewSessionFenceStage returned nil for a bound session")
 	}

@@ -156,6 +156,10 @@ type ChatHandler struct {
 	// zero production callers (grep-verified), the daemon wires
 	// SetSessionFenceFactory exclusively.
 	fenceFactory sessionFenceFactory
+	// unboundFenceArm (20261221-worktree-hygiene C3 wiring): the daemon
+	// closure arming the writes-only unbound jail on a turn that resolves
+	// no working directory. nil = legacy unfenced unbound posture.
+	unboundFenceArm func(sessionID string) *security.PermissionChecker
 
 	// messageSaver persists chat messages to the session store after each
 	// exchange. Wired by the daemon via SetMessageSaver.
@@ -238,6 +242,24 @@ func (h *ChatHandler) SetSessionFenceFactory(factory sessionFenceFactory) {
 		return
 	}
 	h.fenceFactory = factory
+}
+
+// SetUnboundFenceArm wires the [C3] unbound writes-only fence arm
+// (20261221-worktree-hygiene ruling 4). The daemon supplies a closure
+// that, given the session id, returns a checker clone carrying the
+// unbound stage (writes jailed to the scratch roots; reads/exec on the
+// ordinary fence path) — or nil when nothing is armed (no hygiene
+// roots, fencing disabled). The chat lane arms it exactly where a turn
+// resolves NO working directory: that turn previously returned the
+// singleton loop completely unfenced; now its writes land only in the
+// sanctioned scratch roots. nil seam = the legacy posture (unbound
+// turns are unfenced) — the seam is opt-in at the daemon so tests and
+// non-daemon callers stay byte-identical.
+func (h *ChatHandler) SetUnboundFenceArm(arm func(sessionID string) *security.PermissionChecker) {
+	if h == nil {
+		return
+	}
+	h.unboundFenceArm = arm
 }
 
 // EffectsResumeHook is the parked-turn-resume reconcile callback (effects
@@ -4402,9 +4424,23 @@ func (h *ChatHandler) sessionLoop(conversationID string) *AgentLoop {
 		// actionable tools.ErrNoWorkingDir. Log the cause loudly — this was
 		// silent before, and a silent unbound turn is a 20-tool failure
 		// cascade that looks like a model problem.
+		//
+		// [C3] unbound writes-only jail (20261221-worktree-hygiene ruling
+		// 4): when the daemon armed the unbound fence, the singleton loop's
+		// checker carries a stage jailing WRITES against the scratch roots
+		// for this turn (reads/exec stay on the ordinary fence path). The
+		// turn still runs — the sanctioned scratch lane keeps working —
+		// but it can no longer write outside the ruled root set. nil seam
+		// = legacy posture (unfenced unbound turn).
+		if h.unboundFenceArm != nil && h.loop.security != nil {
+			if armed := h.unboundFenceArm(sessionIDForFence(sess)); armed != nil {
+				h.loop.SetSecurityChecker(armed)
+			}
+		}
 		h.logger.Warn("chat turn has no working directory bound; filesystem tools will require an explicit path",
 			"conversation_id", conversationID,
 			"has_session", sess != nil,
+			"unbound_fence_armed", h.unboundFenceArm != nil,
 			"hint", "bind a project to this session (project.set) or start the client from the project directory (--cwd)")
 		return h.loop
 	}

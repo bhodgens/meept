@@ -1,5 +1,3 @@
-//go:build gate_pending
-
 package project_test
 
 // 20261221-worktree-hygiene TEST-GATE 00T (C6 project scratch override,
@@ -50,7 +48,6 @@ type gateScratchStore interface {
 // must carry the scratch override methods.
 var (
 	_ gateScratchStore = (*project.Store)(nil)
-	_ gateScratchStore = project.NewMemoryStore()
 )
 
 // gateScratchStores returns every store variant that must carry the
@@ -63,7 +60,12 @@ func gateScratchStores(t *testing.T) []gateScratchStore {
 		t.Fatalf("NewStore: %v", err)
 	}
 	t.Cleanup(func() { store.Close() })
-	return []gateScratchStore{store, project.NewMemoryStore()}
+	memStore, err := project.NewMemoryStore(nil)
+	if err != nil {
+		t.Fatalf("NewMemoryStore: %v", err)
+	}
+	t.Cleanup(func() { memStore.Close() })
+	return []gateScratchStore{store, memStore}
 }
 
 // TestProjectScratchOverrideRoundTrip pins the store seam: set -> get

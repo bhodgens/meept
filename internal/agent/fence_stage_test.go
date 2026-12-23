@@ -23,6 +23,19 @@ import (
 	"github.com/caimlas/meept/pkg/security"
 )
 
+// testSessionFenceFactory is the test-only form of the retired production
+// newSessionFenceFactory (deleted from fence_stage.go when its last
+// production caller went away — the daemon lanes mint through
+// NewSessionFenceExtraStage closures now). It keeps the legacy template
+// posture (the /usr,/bin,/sbin,/etc AllowRead list) for every test that
+// exercises composeLoopFence/SetSessionFenceFactory without caring about
+// hygiene roots. Test-only: invisible to the no-test deadcode build.
+func testSessionFenceFactory(logger *slog.Logger) sessionFenceFactory {
+	return func(rootPath string, noFence bool, sessionID string) security.FenceStage {
+		return NewSessionFenceExtraStage(rootPath, []string{"/usr", "/bin", "/sbin", "/etc"}, noFence, sessionID, nil, logger)
+	}
+}
+
 // fakeSessionFence denies paths outside root and embeds its identity in
 // the denial text so a crossed fence is detectable. Mutex-guarded call
 // log (the FenceStage contract requires concurrency-safe Check calls).
@@ -168,7 +181,7 @@ func TestSessionFence_NilFactoryAndNoFencePassthrough(t *testing.T) {
 // factory shape (newSessionFenceFactory) must produce independent fence
 // instances — the structural opposite of the retired shared checker.
 func TestSessionFence_FactoryMintsDistinctInstances(t *testing.T) {
-	factory := newSessionFenceFactory(testLoggerForFence())
+	factory := testSessionFenceFactory(testLoggerForFence())
 	rootA := t.TempDir()
 	rootB := t.TempDir()
 

@@ -49,7 +49,7 @@ func TestDispatcher_ResolveAgent_ArmsGroupFenceWithSessionFence(t *testing.T) {
 		sessionStore: store,
 		// Daemon-hardened posture: session fence factory WIRED. Pre-fix,
 		// this is exactly what killed the group branch.
-		fenceFactory: newSessionFenceFactory(testLoggerForFence()),
+		fenceFactory: testSessionFenceFactory(testLoggerForFence()),
 		logger:       slog.Default(),
 	}
 

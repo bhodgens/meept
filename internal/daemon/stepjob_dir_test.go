@@ -243,7 +243,7 @@ func TestStepJobFence_JailsTaskLoopToWorktree(t *testing.T) {
 	seedTestTask(t, ts, "task-dir-gate", []string{sess.ConversationID})
 
 	p.WithSessionFenceFactory(func(rootPath string, noFence bool, sessionID string) security.FenceStage {
-		return agent.NewSessionFenceStage(rootPath, nil, noFence, sessionID, slog.New(slog.DiscardHandler))
+		return agent.NewSessionFenceExtraStage(rootPath, nil, noFence, sessionID, nil, slog.New(slog.DiscardHandler))
 	})
 
 	job := &queue.Job{

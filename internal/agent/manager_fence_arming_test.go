@@ -30,7 +30,7 @@ func TestManager_GetOrCreateWired_ArmsSessionFence(t *testing.T) {
 		WithSecurityChecker(security.NewPermissionChecker(security.Config{})),
 	)
 	mgr := NewManager(ManagerConfig{})
-	mgr.SetSessionFenceFactory(newSessionFenceFactory(testLoggerForFence()))
+	mgr.SetSessionFenceFactory(testSessionFenceFactory(testLoggerForFence()))
 
 	loop, err := mgr.GetOrCreateWired("sess-h4", root, template)
 	if err != nil {
@@ -84,7 +84,7 @@ func TestManager_GetOrCreateWired_NoFenceOverride(t *testing.T) {
 		t.Fatalf("SetNoFence: %v", err)
 	}
 	mgr := NewManager(ManagerConfig{SessionStore: store})
-	mgr.SetSessionFenceFactory(newSessionFenceFactory(testLoggerForFence()))
+	mgr.SetSessionFenceFactory(testSessionFenceFactory(testLoggerForFence()))
 
 	loop, err := mgr.GetOrCreateWired(sid, root, template)
 	if err != nil {
@@ -102,7 +102,7 @@ func TestManager_GetOrCreateWired_CachedLoopUnchanged(t *testing.T) {
 	root := t.TempDir()
 	template := NewAgentLoop("tpl-h4-cache", root, WithAgentID("worker"))
 	mgr := NewManager(ManagerConfig{})
-	mgr.SetSessionFenceFactory(newSessionFenceFactory(testLoggerForFence()))
+	mgr.SetSessionFenceFactory(testSessionFenceFactory(testLoggerForFence()))
 
 	first, err := mgr.GetOrCreateWired("sess-h4-cache", root, template)
 	if err != nil {

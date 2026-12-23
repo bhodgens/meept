@@ -1,5 +1,3 @@
-//go:build gate_pending
-
 package agent
 
 // 20261221-worktree-hygiene TEST-GATE 00T (C2 scratch resolution chain).

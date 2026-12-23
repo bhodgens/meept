@@ -85,6 +85,7 @@ func (h *ProjectHandler) RegisterProjectMethods(server *Server) {
 	server.RegisterHandler("project.rename", h.handleRename)
 	server.RegisterHandler("project.worktree.create", h.handleWorktreeCreate)
 	server.RegisterHandler("project.worktree.remove", h.handleWorktreeRemove)
+	server.RegisterHandler("project.scratch.set", h.handleScratchSet)
 }
 
 // handleList handles project.list RPC calls.
@@ -99,9 +100,21 @@ func (h *ProjectHandler) handleList(ctx context.Context, params json.RawMessage)
 		return nil, fmt.Errorf("list projects: %w", err)
 	}
 
+	// The per-install scratch override rides each row out-of-band (C6,
+	// ruling 3a): project.Project carries no serialized scratch field,
+	// so nothing here can leak it into a sync path.
+	encoded := make([]map[string]any, 0, len(projects))
+	for _, p := range projects {
+		m, err := h.withScratch(ctx, p)
+		if err != nil {
+			return nil, err
+		}
+		encoded = append(encoded, m)
+	}
+
 	return map[string]any{
-		"projects":  projects,
-		RPCKeyCount: len(projects),
+		"projects":  encoded,
+		RPCKeyCount: len(encoded),
 	}, nil
 }
 
@@ -126,7 +139,10 @@ func (h *ProjectHandler) handleGet(ctx context.Context, params json.RawMessage) 
 	if err != nil {
 		return nil, fmt.Errorf("get project: %w", err)
 	}
-	return p, nil
+	// The per-install scratch override rides the payload out-of-band
+	// (C6, ruling 3a): project.Project carries no serialized scratch
+	// field, so nothing here can leak it into a sync path.
+	return h.withScratch(ctx, p)
 }
 
 // handleRegister handles project.register RPC calls.

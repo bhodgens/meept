@@ -194,6 +194,17 @@ before the child starts. Empty and `unrestricted` are unchanged.
   arithmetic; see `docs/workflows/session.md`). Mechanism: one
   FenceChecker, jail roots unioned per call via
   `CheckPathJailed(path, op, jailRoot, extraRoots...)`.
+  20261221-worktree-hygiene (02-scratch-policy/04): the mint now arms the
+  FULL ruled root chain via `agent.NewSessionFenceExtraStage` — the
+  session scratch dir plus `[hygiene].scratch_roots`, the
+  `[hygiene].big_scratch_root`, and the repo scratch (the project's
+  per-install override when the project store knows one, else
+  `<session working dir>/.scratch`); deduped, config order first. See
+  `docs/agents/projects-and-workdirs.md` ("Scratch roots") for the
+  authoritative chain and the UNBOUND writes-only posture (jailRoot==""
+  with extra roots jails ONLY writes; reads/exec take the ordinary fence
+  path), while bound sessions keep the shipped both-directions jail
+  byte-identically.
 - **Groups file backstop** (`groups_backstop`): when
   `default_managed=true`, non-admin agents are denied file/shell access to
   the membership surfaces: the users store, `<home>/agents/**`, and the

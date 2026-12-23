@@ -1,5 +1,3 @@
-//go:build gate_pending
-
 package rpc
 
 // 20261221-worktree-hygiene TEST-GATE 00T (C6 project scratch override, RPC
