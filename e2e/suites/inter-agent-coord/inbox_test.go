@@ -49,6 +49,11 @@ func inboxStack(t *testing.T) *harness.Stack {
 	s := harness.Start(t,
 		harness.WithConfigOverlay(map[string]any{
 			"security.require_confirmation_high": false,
+			// #304: the base-rule confirm gate (send_message rows carry
+			// RequiresConfirmation=true) parks send_agent_message before it can
+			// execute. This fixture turns the messaging confirm lane OFF so the
+			// structured-inbox round trip runs unconfirmed.
+			"security.require_confirm_send_actions": false,
 		}),
 		harness.WithPreBootHook(func(st *harness.Stack) error {
 			chatSpec := filepath.Join(st.MeeptHome, "agents", "chat", "AGENT.md")
