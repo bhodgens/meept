@@ -207,6 +207,10 @@ func (h *ProjectMissionsHandler) handleProjectMissions(ctx context.Context, raw 
 			// half-empty mission entry.
 			continue
 		}
+		// #290: the goal's cap rides the mission's rollup (the COST
+		// pane's cap line), same single-response spent/cap posture as
+		// goal.graph.
+		rollupBudgetCap := goal.BudgetCapUSD
 		projID := goalProject[goalID]
 		projName, ok := nameCache[projID]
 		if !ok {
@@ -231,6 +235,10 @@ func (h *ProjectMissionsHandler) handleProjectMissions(ctx context.Context, raw 
 			ProjectID:   projID,
 			ProjectName: projName,
 		}
+		// #290: the goal's cap rides the mission's rollup (the COST
+		// pane's cap line), same single-response spent/cap posture as
+		// goal.graph.
+		entry.Rollup.BudgetCapUSD = rollupBudgetCap
 		plans, err := h.graph.readPlans(ctx, plansDB, goalID)
 		if err != nil {
 			return nil, err

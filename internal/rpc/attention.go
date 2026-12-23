@@ -81,6 +81,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/caimlas/meept/internal/task"
@@ -91,8 +92,12 @@ const (
 	AttentionKindGateApproval = "gate_approval"
 	AttentionKindTaskApproval = "task_approval"
 	AttentionKindBudget       = "budget"
-	AttentionKindReopen       = "reopen"
-	AttentionKindBlocked      = "blocked"
+	// AttentionKindBudgetCap is the eighth kind (issue #290): a goal
+	// whose spent total crossed its persisted per-goal USD cap
+	// (employee_goals.budget_cap_usd).
+	AttentionKindBudgetCap = "budget_cap"
+	AttentionKindReopen    = "reopen"
+	AttentionKindBlocked   = "blocked"
 	// AttentionKindChanges is the sixth kind (issue #287): staged pending
 	// file changes, session-scoped at the source and project-attributed
 	// through the session's own binding.
@@ -239,6 +244,18 @@ type AttentionDeps struct {
 	// in ONE pass (same shape rule as ListPendingChanges). Empty/nil ids
 	// = every parked call. nil => the tool_confirm kind is absent.
 	ListPendingToolCalls func(ctx context.Context, sessionIDs []string) ([]AttentionPendingToolCall, error)
+
+	// GoalBudgetCaps returns the goal ids with a set per-goal USD cap and
+	// the cap for each, in ONE bulk read (issue #290; the seam
+	// internal/rpc cannot express against internal/employee directly —
+	// the layering rule). Empty/nil map = no capped goals. nil => the
+	// budget_cap kind is absent.
+	GoalBudgetCaps func(ctx context.Context) (map[string]float64, error)
+
+	// GoalSpend is the #290 aggregate spend read: each goal id's spent
+	// USD total (the goal's llm_calls fold — the same C2 rows the rollup
+	// folds), ONE pass, never one query per goal. nil => kind absent.
+	GoalSpend func(ctx context.Context) ([]GoalSpendEntry, error)
 }
 
 // AttentionPendingToolCall is one parked NeedsConfirm tool call as the
@@ -262,6 +279,13 @@ type AttentionPendingToolCall struct {
 type AttentionHandler struct {
 	deps     AttentionDeps
 	joinDeps ProjectMissionsDeps
+	// budgetTripped is the #290 per-goal cap trip state: goal ids whose
+	// crossing episode has been published. Guarded by budgetTrippedMu
+	// (attention.list can be called concurrently). A goal leaves the set
+	// when spend falls back under its cap (re-arm) — see
+	// budgetCapAttentionItems.
+	budgetTrippedMu sync.Mutex
+	budgetTripped   map[string]struct{}
 }
 
 // NewAttentionHandler builds the handler from the injected seams.
@@ -270,7 +294,11 @@ func NewAttentionHandler(deps AttentionDeps) *AttentionHandler {
 		PlansDB: deps.PlansDB,
 		TasksDB: deps.TasksDB,
 	}
-	return &AttentionHandler{deps: deps, joinDeps: joinDeps}
+	return &AttentionHandler{
+		deps:          deps,
+		joinDeps:      joinDeps,
+		budgetTripped: map[string]struct{}{},
+	}
 }
 
 // RegisterAttentionMethods registers attention.list on server. Nil-safe.
@@ -391,6 +419,41 @@ func (h *AttentionHandler) handleAttentionList(ctx context.Context, raw json.Raw
 			}
 			items = append(items, item)
 		}
+	}
+
+	// Source 8 — budget_cap (#290): a goal whose spent total crossed its
+	// persisted per-goal USD cap. Runs BEFORE the per-task budget source
+	// so kinds 1-7 keep their append positions; it renders an item whose
+	// resolve raises the cap (re-arm) or continues the goal. The trip is
+	// idempotent through the handler's per-goal armed set: one publish
+	// per crossing episode, re-armed when spend drops back under the cap
+	// (a raise through agents.goals.set_budget_cap or goal.budget_continue).
+	if h.deps.GoalBudgetCaps != nil && h.deps.GoalSpend != nil {
+		caps, err := h.deps.GoalBudgetCaps(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("attention.list: goal budget caps: %w", err)
+		}
+		spend, err := h.deps.GoalSpend(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("attention.list: goal spend: %w", err)
+		}
+		// Scoped call: only this project's capped goals (the same
+		// attribution the other kinds use — the OW-C1 join's
+		// goal->project map; an unknown goal stays in the "" bucket for
+		// the all-scope call and is excluded from a scoped one).
+		if params.ProjectID != "" {
+			scoped := make(map[string]float64, len(caps))
+			for gid := range caps {
+				if goalProject[gid] == params.ProjectID {
+					scoped[gid] = caps[gid]
+				}
+			}
+			caps = scoped
+		}
+		h.budgetTrippedMu.Lock()
+		capItems := budgetCapAttentionItems(caps, spend, planByGoal, goalProject, h.budgetTripped)
+		h.budgetTrippedMu.Unlock()
+		items = append(items, capItems...)
 	}
 
 	// Source 5 — budget (live in-memory state, NON-DURABLE: resets on

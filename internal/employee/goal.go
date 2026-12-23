@@ -279,6 +279,13 @@ type Goal struct {
 	// BlockedReason is the durable reason the goal entered GoalBlocked, if
 	// any. Nil when the goal is not blocked.
 	BlockedReason *BlockedReason `json:"blocked_reason,omitempty"`
+	// BudgetCapUSD is the optional per-goal USD cost cap (issue #290).
+	// Zero means no cap (the common case; the field stays absent on the
+	// wire via omitempty). Distinct from llm.Budget's per-TASK cost cap:
+	// this is the mission-level line the Overwatch COST pane draws, and
+	// the rollup readers (project.missions / goal.graph) return it with
+	// the goal's spent total so the pane can render spent/cap.
+	BudgetCapUSD float64 `json:"budget_cap_usd,omitempty"`
 	// Revision is a compare-and-set counter, +1 on each Create/Update. Lets
 	// goal_update CAS on optimistic concurrency.
 	Revision int64 `json:"revision"`
@@ -701,6 +708,17 @@ type GoalStore struct {
 	kanbanMu     sync.RWMutex
 }
 
+// DB exposes the underlying database handle for wiring seams that read
+// the employee_goals table directly (issue #290: the attention feed's
+// per-goal budget-cap reader). Nil-safe on the store itself; callers
+// still nil-check the returned handle.
+func (s *GoalStore) DB() *sql.DB {
+	if s == nil {
+		return nil
+	}
+	return s.db
+}
+
 // SetKanbanEventBus installs the optional bus the goal machine publishes
 // StateEvents on (plan leaf 02/04). A nil bus makes every publisher a
 // silent no-op, matching the nil-bus tolerance of the kanban helpers.
@@ -877,6 +895,8 @@ func (s *GoalStore) migrate() error {
 		{"rounds_started", `ALTER TABLE employee_goals ADD COLUMN rounds_started INTEGER DEFAULT 0`},
 		{"blocked_reason_json", `ALTER TABLE employee_goals ADD COLUMN blocked_reason_json TEXT`},
 		{"revision", `ALTER TABLE employee_goals ADD COLUMN revision INTEGER DEFAULT 0`},
+		// #290: the optional per-goal USD cost cap (REAL; NULL/0 = no cap).
+		{"budget_cap_usd", `ALTER TABLE employee_goals ADD COLUMN budget_cap_usd REAL DEFAULT 0`},
 	} {
 		if _, err := s.db.Exec(add.ddl); err != nil {
 			if !strings.Contains(err.Error(), "duplicate column name") {
@@ -907,6 +927,7 @@ CREATE TABLE IF NOT EXISTS employee_goals (
     rounds_started INTEGER DEFAULT 0,
     blocked_reason_json TEXT,
     revision INTEGER DEFAULT 0,
+    budget_cap_usd REAL DEFAULT 0,
     FOREIGN KEY (employee_id) REFERENCES bot_definitions(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_goals_employee ON employee_goals(employee_id);
@@ -975,14 +996,16 @@ INSERT INTO employee_goals
     (id, employee_id, title, mandate, state, source, trigger_ref,
      health, last_assessed, active_plan_id, plan_history,
      created_at, retired_at, recent_findings, active_plan_ids, max_plan_history,
-     gate, max_rounds, rounds_started, blocked_reason_json, revision)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     gate, max_rounds, rounds_started, blocked_reason_json, revision,
+     budget_cap_usd)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		g.ID, g.EmployeeID, g.Title, g.Mandate,
 		g.State.String(), string(g.Source), triggerRef,
 		g.Health.String(), lastAssessed, activePlan, history,
 		goalTime(g.CreatedAt), retiredAt, recentFindings,
 		activePlanIDsJSON, maxPlanHistory, marshalGate(g.Gate),
 		g.MaxRounds, g.RoundsStarted, blockedReasonJSON, g.Revision,
+		g.BudgetCapUSD,
 	)
 	if err != nil {
 		return fmt.Errorf("insert: %w", err)
@@ -1150,6 +1173,7 @@ UPDATE employee_goals SET
     max_rounds = ?,
     rounds_started = ?,
     blocked_reason_json = ?,
+    budget_cap_usd = ?,
     revision = ?
 WHERE id = ? AND revision = ?`,
 		g.Title, g.Mandate, g.State.String(), string(g.Source),
@@ -1157,7 +1181,8 @@ WHERE id = ? AND revision = ?`,
 		goalNullableTime(lastAssessed), goalNullableString(activePlanID),
 		historyJSON, goalNullableTime(retiredAt), findingsJSON,
 		activePlanIDsJSON, g.MaxPlanHistory, marshalGate(g.Gate),
-		maxRounds, roundsStarted, marshalBlockedReason(blockedReason), revision, g.ID, callerRevision,
+		maxRounds, roundsStarted, marshalBlockedReason(blockedReason),
+		g.BudgetCapUSD, revision, g.ID, callerRevision,
 	)
 	if err != nil {
 		return fmt.Errorf("update: %w", err)
@@ -1277,28 +1302,28 @@ const (
 SELECT id, employee_id, title, mandate, state, source, trigger_ref,
        health, last_assessed, active_plan_id, plan_history,
        created_at, retired_at, recent_findings, active_plan_ids, max_plan_history, gate,
-       max_rounds, rounds_started, blocked_reason_json, revision
+       max_rounds, rounds_started, blocked_reason_json, revision, budget_cap_usd
 FROM employee_goals WHERE id = ?`
 
 	selectByEmployee = `
 SELECT id, employee_id, title, mandate, state, source, trigger_ref,
        health, last_assessed, active_plan_id, plan_history,
        created_at, retired_at, recent_findings, active_plan_ids, max_plan_history, gate,
-       max_rounds, rounds_started, blocked_reason_json, revision
+       max_rounds, rounds_started, blocked_reason_json, revision, budget_cap_usd
 FROM employee_goals WHERE employee_id = ? ORDER BY created_at`
 
 	selectActiveAll = `
 SELECT id, employee_id, title, mandate, state, source, trigger_ref,
        health, last_assessed, active_plan_id, plan_history,
        created_at, retired_at, recent_findings, active_plan_ids, max_plan_history, gate,
-       max_rounds, rounds_started, blocked_reason_json, revision
+       max_rounds, rounds_started, blocked_reason_json, revision, budget_cap_usd
 FROM employee_goals WHERE state != 'retired' ORDER BY created_at`
 
 	selectActiveByEmployee = `
 SELECT id, employee_id, title, mandate, state, source, trigger_ref,
        health, last_assessed, active_plan_id, plan_history,
        created_at, retired_at, recent_findings, active_plan_ids, max_plan_history, gate,
-       max_rounds, rounds_started, blocked_reason_json, revision
+       max_rounds, rounds_started, blocked_reason_json, revision, budget_cap_usd
 FROM employee_goals WHERE employee_id = ? AND state != 'retired'
 ORDER BY created_at`
 
@@ -1322,6 +1347,7 @@ func scanGoal(sc rowScanner) (*Goal, error) {
 		roundsStarted            sql.NullInt64
 		blockedReasonJSON        sql.NullString
 		revision                 sql.NullInt64
+		budgetCapUSD             sql.NullFloat64
 		createdAt                string
 	)
 	if err := sc.Scan(
@@ -1331,6 +1357,7 @@ func scanGoal(sc rowScanner) (*Goal, error) {
 		&createdAt, &retiredAt, &recentFindingsJSON,
 		&activePlanIDsJSON, &maxPlanHistory, &gateJSON,
 		&maxRounds, &roundsStarted, &blockedReasonJSON, &revision,
+		&budgetCapUSD,
 	); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrGoalNotFound
@@ -1406,6 +1433,9 @@ func scanGoal(sc rowScanner) (*Goal, error) {
 	}
 	if revision.Valid {
 		g.Revision = revision.Int64
+	}
+	if budgetCapUSD.Valid {
+		g.BudgetCapUSD = budgetCapUSD.Float64
 	}
 
 	t, err := parseGoalTime(createdAt)

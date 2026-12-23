@@ -206,6 +206,26 @@ func registerAttentionRPC(c *Components, server *rpc.Server, planStore *plan.SQL
 				}
 			}
 		}
+		// #290 per-goal budget-cap trip: the cap read rides the goal
+		// store's DB (the employee_goals.budget_cap_usd column), the
+		// spend read rides ONE aggregate GROUP BY over the metrics
+		// ledger (budget_trip_rpc.go). Either store nil => that seam
+		// stays nil => the budget_cap kind is absent (never a boot
+		// failure). The metrics handle resolves through the components
+		// field (the same handle registerGoalGraphRPC falls back to;
+		// registerAttentionRPC takes no metrics param).
+		var goalDB *sql.DB
+		if c.EmployeeGoalStore != nil {
+			goalDB = c.EmployeeGoalStore.DB()
+		}
+		if seam := goalBudgetCapsReader(goalDB); seam != nil {
+			deps.GoalBudgetCaps = seam
+		}
+		if c.MetricsStore != nil {
+			if seam := goalSpendReader(c.MetricsStore.DB()); seam != nil {
+				deps.GoalSpend = seam
+			}
+		}
 		// changes source: aggregate pending-change read over the registry
 		// the file-write/file-edit tools stage into.
 		if c.PendingChanges != nil {
