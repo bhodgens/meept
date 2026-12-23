@@ -332,6 +332,108 @@ func TestProjector_ReceiptReuse_Idempotent(t *testing.T) {
 	}
 }
 
+// TestProjector_WebhookTicketProjects (issue #266): a webhook-shaped
+// event — Ticket.ID = event_id (opaque string/uuid, NOT an issue number),
+// Ticket.Repo = source_id — was previously dropped by the numeric-issue
+// gate at EnsureProjectionWithSteps. It must project as a standalone
+// phase/step tree: phase issues created at top level (no sub_issues
+// parenting step for the phase), steps parented under their phase, board
+// adds unchanged, and the phase body carries the
+// `meept-source:<source_id> ticket:<event_id>` anchor so the board row
+// reverse-looks up to the intake TriggerRef.
+func TestProjector_WebhookTicketProjects(t *testing.T) {
+	fake := newProjFake()
+	p := NewProjector(newProjPool(t, fake), effects.NewMemoryLedger(),
+		7, githubsvc.OwnerRepo{Owner: "o", Repo: "r"}, slog.DiscardHandler)
+
+	// Webhook-shaped ticket: Ingest maps Ticket.ID = event_id (opaque),
+	// Repo = source_id. Nothing about it is an issue number.
+	webhookTicket := Ticket{ID: "evt-9f2c1a4b-77", Repo: "factory-events",
+		Title: "webhook mandate", Body: "from the intake webhook"}
+
+	planID := "plan-webhook"
+	phases := twoByTwoPlan(planID)
+	if err := p.EnsureProjectionWithSteps(context.Background(), webhookTicket,
+		planID, phases, nil); err != nil {
+		t.Fatalf("EnsureProjectionWithSteps (webhook ticket): %v", err)
+	}
+
+	// 2 phase issues (top level) + 4 step issues (sub-issues of their
+	// phase). The numeric gate would have produced ZERO.
+	issueCreates, subIssues, _ := fake.counts()
+	if issueCreates != 6 {
+		t.Errorf("issue creations = %d, want 6 (2 phases + 2x2 steps)", issueCreates)
+	}
+	if subIssues != 4 {
+		t.Errorf("sub-issue links = %d, want 4 (steps only; phases root standalone)", subIssues)
+	}
+
+	// Every created issue carries the plan anchor (the reverse-lookup
+	// anchor both shapes share); the phase bodies additionally carry the
+	// source-namespaced anchor mapping back onto the TriggerRef.
+	if got := fake.bodiesContaining("meept-plan:" + planID); got != 6 {
+		t.Errorf("bodies carrying the plan anchor = %d, want 6", got)
+	}
+	if got := fake.bodiesContaining("meept-source:factory-events ticket:evt-9f2c1a4b-77"); got != 2 {
+		t.Errorf("phase bodies carrying the source anchor = %d, want 2 (one per phase)", got)
+	}
+
+	// Structure: step issues parented under their phase; phase issues
+	// themselves are top level (never appear as a child in parentOf).
+	fake.mu.Lock()
+	parentOf := make(map[int]int, len(fake.parentOf))
+	for child, parent := range fake.parentOf {
+		parentOf[child] = parent
+	}
+	fake.mu.Unlock()
+	for child, parent := range parentOf {
+		if _, isChild := parentOf[parent]; isChild {
+			t.Errorf("child %d parented under %d, which is itself a sub-issue (depth > 2 leaked)", child, parent)
+		}
+	}
+
+	// Idempotence on the SAME webhook ticket: receipt reuse, zero new
+	// creations (the effect key is plan+phase, unchanged by ticket shape).
+	before, _, _ := fake.counts()
+	if err := p.EnsureProjectionWithSteps(context.Background(), webhookTicket,
+		planID, phases, nil); err != nil {
+		t.Fatalf("second EnsureProjectionWithSteps (webhook ticket): %v", err)
+	}
+	after, _, _ := fake.counts()
+	if after != before {
+		t.Errorf("issue creations grew %d -> %d on webhook receipt reuse; want flat", before, after)
+	}
+}
+
+// TestProjector_NumericTicketUnchanged (issue #266 regression pin): the
+// numeric-issue path keeps its exact shape — phase issues parent under
+// the ticket issue number, steps under phases.
+func TestProjector_NumericTicketUnchanged(t *testing.T) {
+	fake := newProjFake()
+	p := NewProjector(newProjPool(t, fake), effects.NewMemoryLedger(),
+		7, githubsvc.OwnerRepo{Owner: "o", Repo: "r"}, slog.DiscardHandler)
+
+	planID := "plan-numeric"
+	if err := p.EnsureProjection(context.Background(), projTicket(),
+		planID, twoByTwoPlan(planID)); err != nil {
+		t.Fatalf("EnsureProjection (numeric ticket): %v", err)
+	}
+
+	issueCreates, subIssues, _ := fake.counts()
+	if issueCreates != 6 {
+		t.Errorf("issue creations = %d, want 6", issueCreates)
+	}
+	if subIssues != 6 {
+		t.Errorf("sub-issue links = %d, want 6 (phases AND steps parent under the ticket tree)", subIssues)
+	}
+	fake.mu.Lock()
+	badLinks := len(fake.badLinks)
+	fake.mu.Unlock()
+	if badLinks != 0 {
+		t.Errorf("bad sub-issue links = %d, want 0", badLinks)
+	}
+}
+
 // ---------------------------------------------------------------------------
 // F9: state mirroring, fail-soft (leaf 06 Task 3)
 // ---------------------------------------------------------------------------

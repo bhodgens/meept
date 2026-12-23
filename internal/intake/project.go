@@ -158,10 +158,17 @@ func (p *Projector) EnsureProjectionWithSteps(ctx context.Context, t Ticket,
 	if p.repo.Owner == "" || p.repo.Repo == "" {
 		return fmt.Errorf("intake: Projector.EnsureProjection: empty owner/repo on the projector")
 	}
-	ticketNumber, err := strconv.Atoi(strings.TrimSpace(t.ID))
-	if err != nil {
-		return fmt.Errorf("intake: Projector.EnsureProjection: ticket id %q is not an issue number: %w", t.ID, err)
+	if strings.TrimSpace(t.ID) == "" {
+		return fmt.Errorf("intake: Projector.EnsureProjection: empty ticket id")
 	}
+	// Ticket identity gate (issue #266): a numeric id is a GitHub issue
+	// number — the phase tree parents under it as sub-issues. A
+	// non-numeric id is a webhook/source-namespaced ticket (its ID is the
+	// event_id; the Repo slot carries the source_id — there is no backing
+	// issue). Those STILL project: as a standalone phase/step tree with
+	// the intake TriggerRef anchor in the phase bodies, instead of being
+	// dropped. ticketNumber <= 0 selects the standalone shape.
+	ticketNumber := ticketIssueNumber(t.ID)
 
 	for _, phase := range phases {
 		key := effects.EffectKey(projectionToolName, planID, phase.ID)
@@ -195,6 +202,31 @@ func (p *Projector) EnsureProjectionWithSteps(ctx context.Context, t Ticket,
 func (p *Projector) runPhaseEffect(ctx context.Context, key string, meta effects.EffectMeta, who effects.Claimant,
 	t Ticket, ticketNumber int, planID string, phase plan.PlanPhase,
 	steps []task.TaskStep) (*projectionReceipt, error) {
+	if ticketNumber <= 0 {
+		// Standalone shape (issue #266): the ticket is not a GitHub issue
+		// (webhook event id), so there is no parent issue to link under.
+		// The phase effect still claims/completes exactly once on the same
+		// key; createPhaseTree roots the phase at top level and the phase
+		// bodies carry the TriggerRef source anchor for reverse lookup.
+		p.log.DebugContext(ctx, "intake: projecting standalone (webhook/source ticket; no parent issue)",
+			"plan_id", planID, "phase_id", phase.ID, "ticket_id", t.ID, "ticket_repo", t.Repo)
+		granted, prior, err := p.ledger.Claim(ctx, key, meta, who)
+		if err != nil {
+			return nil, fmt.Errorf("claim: %w", err)
+		}
+		if !granted {
+			rec, rErr := p.reuseOrSkip(ctx, prior, planID, phase)
+			return rec, rErr
+		}
+		out, err := p.createStandalonePhaseTree(ctx, t, planID, phase, steps)
+		if err != nil {
+			return nil, err
+		}
+		if err := p.recordPhaseReceipt(ctx, key, who, out); err != nil {
+			return nil, err
+		}
+		return out, nil
+	}
 	granted, prior, err := p.ledger.Claim(ctx, key, meta, who)
 	if err != nil {
 		return nil, fmt.Errorf("claim: %w", err)
@@ -230,6 +262,127 @@ func (p *Projector) runPhaseEffect(ctx context.Context, key string, meta effects
 		return nil, fmt.Errorf("record receipt: %w", err)
 	}
 	return out, nil
+}
+
+// createStandalonePhaseTree is the webhook/source-ticket shape (issue
+// #266): the ticket is not a GitHub issue, so the phase issue is created
+// at TOP LEVEL (no sub-issue parenting) and each step still parents under
+// its phase. The phase body anchors the source ticket (meept-source:<repo>
+// ticket:<id>) next to the standard plan anchor, so the board row reverse-
+// looks up to its intake TriggerRef (intake:<repo>#<event_id>) with no
+// issue number involved. Board adds stay best-effort via addToProject.
+func (p *Projector) createStandalonePhaseTree(ctx context.Context, t Ticket,
+	planID string, phase plan.PlanPhase, steps []task.TaskStep) (*projectionReceipt, error) {
+	anchor := standaloneBody(t, planID, phase.ID)
+	number, nodeID, err := p.createTopLevelIssue(ctx, phaseTitle(phase),
+		fmt.Sprintf("%s\n%s", anchor, phaseSummary(phase)))
+	if err != nil {
+		return nil, fmt.Errorf("create standalone phase issue: %w", err)
+	}
+	out := &projectionReceipt{PhaseIssue: number, PhaseNodeID: nodeID}
+	out.PhaseItemID = p.addToProject(ctx, nodeID, phaseTitle(phase))
+
+	stepTitles := map[string]string{}
+	for _, step := range steps {
+		stepID := step.ID
+		if stepID == "" {
+			stepID = synthesizedStepID(phase.ID, step.Sequence)
+		}
+		title := stepTitle(step.Sequence, step.Description, stepID)
+		stepTitles[stepID] = title
+		n, nID, cErr := p.createSubIssue(ctx, number, title,
+			stepBody(planID, phase.ID, stepID, step, stepTitles))
+		if cErr != nil {
+			return nil, fmt.Errorf("create step issue %s: %w", stepID, cErr)
+		}
+		out.Steps = append(out.Steps, projectionStepReceipt{
+			ID: stepID, Issue: n, NodeID: nID,
+			ItemID: p.addToProject(ctx, nID, title),
+		})
+	}
+
+	// Synthesized fallback (same contract as the issue-backed shape):
+	// TotalSteps still yields one sub-issue per declared step.
+	if len(steps) == 0 {
+		for seq := 1; seq <= phase.TotalSteps; seq++ {
+			stepID := synthesizedStepID(phase.ID, seq)
+			title := stepTitle(seq, fmt.Sprintf("step %d", seq), stepID)
+			n, nID, cErr := p.createSubIssue(ctx, number, title,
+				stepBody(planID, phase.ID, stepID, task.TaskStep{ID: stepID, Sequence: seq}, stepTitles))
+			if cErr != nil {
+				return nil, fmt.Errorf("create step issue %s: %w", stepID, cErr)
+			}
+			out.Steps = append(out.Steps, projectionStepReceipt{
+				ID: stepID, Issue: n, NodeID: nID,
+				ItemID: p.addToProject(ctx, nID, title),
+			})
+		}
+	}
+	return out, nil
+}
+
+// standaloneBody is the reverse-lookup anchor line block for a
+// standalone (webhook/source ticket) phase issue: the plan/phase anchor
+// (shared with the issue-backed shape) plus the source ticket identity
+// that maps back onto the intake TriggerRef.
+func standaloneBody(t Ticket, planID, phaseID string) string {
+	return fmt.Sprintf("meept-source:%s ticket:%s\nmeept-plan:%s phase:%s",
+		t.Repo, t.ID, planID, phaseID)
+}
+
+// createTopLevelIssue creates a plain issue (no parent): step 1 of the
+// two-step shape without the parenting step. Returns number + node id.
+func (p *Projector) createTopLevelIssue(ctx context.Context, title, body string) (int, string, error) {
+	client, err := p.pool.For(ctx, p.repo.Owner, p.repo.Repo)
+	if err != nil {
+		return 0, "", fmt.Errorf("pool client: %w", err)
+	}
+	createPath := fmt.Sprintf("repos/%s/%s/issues", p.repo.Owner, p.repo.Repo)
+	req, err := client.NewRequest(ctx, http.MethodPost, createPath, subIssueCreate{Title: title, Body: body})
+	if err != nil {
+		return 0, "", fmt.Errorf("build issue-create request: %w", err)
+	}
+	var issue github.Issue
+	if _, err := client.Do(req, &issue); err != nil {
+		return 0, "", fmt.Errorf("POST %s: %w", createPath, err)
+	}
+	if issue.GetNumber() == 0 {
+		return 0, "", fmt.Errorf("POST %s returned issue number 0", createPath)
+	}
+	return issue.GetNumber(), issue.GetNodeID(), nil
+}
+
+// reuseOrSkip resolves the not-granted branch shared by both ticket
+// shapes: a completed prior replays its receipt (zero calls), an
+// in-flight prior owned by another caller is logged and skipped.
+func (p *Projector) reuseOrSkip(ctx context.Context, prior *effects.EffectRecord,
+	planID string, phase plan.PlanPhase) (*projectionReceipt, error) {
+	if prior == nil {
+		return nil, fmt.Errorf("claim denied without prior record")
+	}
+	if prior.State == effects.StateCompleted {
+		p.log.DebugContext(ctx, "intake: projection reused from receipt",
+			"plan_id", planID, "phase_id", phase.ID)
+		return unmarshalReceipt(prior.Receipt)
+	}
+	// Someone else owns the in-flight effect: never execute twice.
+	p.log.WarnContext(ctx, "intake: projection effect already in flight; skipping this pass",
+		"plan_id", planID, "phase_id", phase.ID, "state", string(prior.State))
+	return nil, nil //nolint:nilnil // deliberate skip: a concurrent projection owns the effect; no error to surface
+}
+
+// recordPhaseReceipt marshals and stores the phase receipt after a fresh
+// create (shared tail of both ticket shapes).
+func (p *Projector) recordPhaseReceipt(ctx context.Context, key string,
+	who effects.Claimant, out *projectionReceipt) error {
+	receiptBytes, err := json.Marshal(out)
+	if err != nil {
+		return fmt.Errorf("marshal receipt: %w", err)
+	}
+	if err := p.ledger.RecordReceipt(ctx, key, who, receiptBytes); err != nil {
+		return fmt.Errorf("record receipt: %w", err)
+	}
+	return nil
 }
 
 // createPhaseTree creates the phase sub-issue under the ticket, adds it to
@@ -624,6 +777,21 @@ func phaseTitle(phase plan.PlanPhase) string {
 	return fmt.Sprintf("phase:%d %s", phase.Sequence, phase.Name)
 }
 
+// ticketIssueNumber resolves a ticket id to a GitHub issue number, or 0
+// when the id is not an issue number (webhook event ids are opaque:
+// strings/uuids, never "42"). Numeric-only ids keep their exact parse so
+// existing numeric-issue rows are unchanged.
+func ticketIssueNumber(id string) int {
+	n, err := strconv.Atoi(strings.TrimSpace(id))
+	if err != nil || n <= 0 {
+		return 0
+	}
+	return n
+}
+
+// phaseBody renders a phase issue body. The anchor line is identical for
+// both ticket shapes (meept-plan:<planID> phase:<phaseID>), so reverse
+// lookup does not care where the tree rooted.
 func phaseBody(planID string, phase plan.PlanPhase) string {
 	return fmt.Sprintf("meept-plan:%s phase:%s\n%s", planID, phase.ID,
 		phaseSummary(phase))
