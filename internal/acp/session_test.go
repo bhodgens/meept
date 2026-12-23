@@ -141,10 +141,14 @@ func TestSession_DieMidFlight(t *testing.T) {
 func TestSession_PermissionPermissive(t *testing.T) {
 	bin := fakeAgentBin(t)
 	s, err := Start(context.Background(), SessionConfig{
-		AgentID:        "perm",
-		Command:        []string{bin, "-mode", "permission"},
-		Cwd:            t.TempDir(),
-		DialTimeout:    5 * time.Second,
+		AgentID: "perm",
+		Command: []string{bin, "-mode", "permission"},
+		Cwd:     t.TempDir(),
+		// Generous dial ceiling (#311): under -p 2 full-sweep load the
+		// subprocess spawn + handshake can outlast a 5s wall on a
+		// go-build-saturated box. These tests exercise the permission
+		// lanes, not dial timing; 30s still fails fast on a deadlock.
+		DialTimeout:    30 * time.Second,
 		CallTimeout:    8 * time.Second,
 		PermissionMode: "permissive",
 	})
@@ -170,10 +174,11 @@ func TestSession_PermissionPermissive(t *testing.T) {
 func TestSession_PermissionDeny(t *testing.T) {
 	bin := fakeAgentBin(t)
 	s, err := Start(context.Background(), SessionConfig{
-		AgentID:        "perm",
-		Command:        []string{bin, "-mode", "permission"},
-		Cwd:            t.TempDir(),
-		DialTimeout:    5 * time.Second,
+		AgentID: "perm",
+		Command: []string{bin, "-mode", "permission"},
+		Cwd:     t.TempDir(),
+		// Generous dial ceiling (#311): see TestSession_PermissionPermissive.
+		DialTimeout:    30 * time.Second,
 		CallTimeout:    8 * time.Second,
 		PermissionMode: "deny",
 	})

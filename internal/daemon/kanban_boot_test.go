@@ -184,14 +184,18 @@ func TestKanbanSidecarSpawnsAndRestartsAfterKill(t *testing.T) {
 		RestartMax:    5,
 	})
 
-	pids := waitForMarkerLines(t, marker, 1, 5*time.Second)
+	// 30s ceilings (#311): the marker is written by a freshly spawned
+	// /bin/sh child; under -p 2 full-sweep load the spawn+exec can sit
+	// behind go build work for well over 5s. The waits are already
+	// polling loops, so a generous cap is purely load headroom.
+	pids := waitForMarkerLines(t, marker, 1, 30*time.Second)
 	firstPID := atoiPID(t, pids[0])
 
 	// Crash it (SIGKILL: the unexpected-exit the supervisor must notice).
 	if err := syscall.Kill(firstPID, syscall.SIGKILL); err != nil {
 		t.Fatalf("kill child: %v", err)
 	}
-	pids = waitForMarkerLines(t, marker, 2, 10*time.Second)
+	pids = waitForMarkerLines(t, marker, 2, 30*time.Second)
 	secondPID := atoiPID(t, pids[1])
 	if secondPID == firstPID {
 		t.Fatal("respawn reused the same pid — marker is stale")
@@ -221,7 +225,7 @@ func TestKanbanSidecarStopIsGracefulSIGTERM(t *testing.T) {
 		PollInterval: 50 * time.Millisecond,
 		StopGrace:    5 * time.Second,
 	})
-	pids := waitForMarkerLines(t, marker, 1, 5*time.Second)
+	pids := waitForMarkerLines(t, marker, 1, 30*time.Second)
 	pid := atoiPID(t, pids[0])
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -256,7 +260,7 @@ func TestKanbanSidecarRestartBudgetGivesUp(t *testing.T) {
 	for range 6 {
 		pids := readMarker(t, marker)
 		if len(pids) == 0 {
-			pids = waitForMarkerLines(t, marker, 1, 5*time.Second)
+			pids = waitForMarkerLines(t, marker, 1, 30*time.Second)
 		}
 		last = atoiPID(t, pids[len(pids)-1])
 		if !pidAlive(last) {
@@ -272,7 +276,7 @@ func TestKanbanSidecarRestartBudgetGivesUp(t *testing.T) {
 	// the marker has genuinely stopped growing before snapshotting the
 	// count we assert stays frozen, otherwise a late 4th spawn reads as a
 	// spurious "respawn past the budget" (3 -> 4).
-	frozen := waitForKanbanMarkerFrozen(t, marker, 200*time.Millisecond, 5*time.Second)
+	frozen := waitForKanbanMarkerFrozen(t, marker, 200*time.Millisecond, 30*time.Second)
 	count := len(frozen)
 	if count > 4 {
 		t.Fatalf("restart budget not enforced: %d spawns (want <= 4 = initial + 3)", count)
