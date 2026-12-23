@@ -61,10 +61,12 @@ Tools are the primary mechanism by which the LLM agent interacts with the system
   - [func \(r \*Registry\) List\(\) \[\]Tool](<#Registry.List>)
   - [func \(r \*Registry\) Names\(\) \[\]string](<#Registry.Names>)
   - [func \(r \*Registry\) Register\(tool Tool\)](<#Registry.Register>)
+  - [func \(r \*Registry\) ReplaceToolTimeouts\(m map\[string\]time.Duration\)](<#Registry.ReplaceToolTimeouts>)
   - [func \(r \*Registry\) SetDefaultToolTimeout\(d time.Duration\)](<#Registry.SetDefaultToolTimeout>)
   - [func \(r \*Registry\) SetGate\(g ExecGate\)](<#Registry.SetGate>)
   - [func \(r \*Registry\) SetSchemaMode\(mode SchemaMode, alwaysFull \[\]string\)](<#Registry.SetSchemaMode>)
   - [func \(r \*Registry\) SetToolTimeout\(name string, d time.Duration\)](<#Registry.SetToolTimeout>)
+  - [func \(r \*Registry\) TimeoutBudgetFor\(name string, tool Tool\) time.Duration](<#Registry.TimeoutBudgetFor>)
   - [func \(r \*Registry\) ToLLMDefinitions\(\) \[\]llm.ToolDefinition](<#Registry.ToLLMDefinitions>)
   - [func \(r \*Registry\) ToolsByCategory\(\) map\[string\]\[\]string](<#Registry.ToolsByCategory>)
   - [func \(r \*Registry\) Unregister\(name string\) error](<#Registry.Unregister>)
@@ -616,6 +618,13 @@ Names returns a sorted list of all registered tool names.
 
 Register adds a tool to the registry. If a tool with the same name already exists, it will be replaced.
 
+<a name="Registry.ReplaceToolTimeouts"></a>
+### func \(\*Registry\) ReplaceToolTimeouts
+
+	func (r *Registry) ReplaceToolTimeouts(m map[string]time.Duration)
+
+ReplaceToolTimeouts atomically swaps the whole per\-tool override map: overrides that were configured before but are ABSENT from the new map are removed \(falling back to the default\), absent\-name additions are set, and the swap happens under one lock so a concurrent Execute resolves either the old map or the new map whole — never a mixture. This is the config\-reload seam \(issue \#263\): a reload that drops a tools.timeouts entry must not leave the stale override live. The boot path may still use SetToolTimeout \(a fresh registry has no stale entries\).
+
 <a name="Registry.SetDefaultToolTimeout"></a>
 ### func \(\*Registry\) SetDefaultToolTimeout
 
@@ -649,6 +658,13 @@ It is safe to call at runtime while other goroutines read definitions; mode swit
 	func (r *Registry) SetToolTimeout(name string, d time.Duration)
 
 SetToolTimeout sets the per\-tool override budget for one exact tool name \(the registry seam for the tools.timeouts map\). The daemon wires it from config at registry construction. d \<= 0 removes an override and falls back to the default.
+
+<a name="Registry.TimeoutBudgetFor"></a>
+### func \(\*Registry\) TimeoutBudgetFor
+
+	func (r *Registry) TimeoutBudgetFor(name string, tool Tool) time.Duration
+
+TimeoutBudgetFor exposes the resolved registry budget for one call \(the same precedence Execute applies: self\-timeout declaration or MCP dotted\-name exempt → per\-name override → default; 0 = do not wrap\). It is the observability seam for the reload paths \(issue \#263\): a config reload re\-arms the budgets in place, and callers/tests can verify the live budget without executing a tool against the clock.
 
 <a name="Registry.ToLLMDefinitions"></a>
 ### func \(\*Registry\) ToLLMDefinitions

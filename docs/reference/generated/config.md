@@ -219,6 +219,9 @@ Package config provides configuration loading and validation for meept.
   - [func \(c HaruCardConfig\) MarshalJSON\(\) \(\[\]byte, error\)](<#HaruCardConfig.MarshalJSON>)
 - [type HermesConfig](<#HermesConfig>)
 - [type HooksConfig](<#HooksConfig>)
+- [type HygieneConfig](<#HygieneConfig>)
+  - [func DefaultHygieneConfig\(\) HygieneConfig](<#DefaultHygieneConfig>)
+  - [func \(c HygieneConfig\) Validate\(\) error](<#HygieneConfig.Validate>)
 - [type InstructionConfig](<#InstructionConfig>)
 - [type IntakeConfig](<#IntakeConfig>)
   - [func \(c IntakeConfig\) ValidateEnabled\(\) error](<#IntakeConfig.ValidateEnabled>)
@@ -408,12 +411,14 @@ Package config provides configuration loading and validation for meept.
 - [type TestHarnessConfig](<#TestHarnessConfig>)
 - [type TierPolicyConfig](<#TierPolicyConfig>)
 - [type ToolDigestConfig](<#ToolDigestConfig>)
+- [type ToolIdempotencyConfig](<#ToolIdempotencyConfig>)
 - [type ToolProviderEntry](<#ToolProviderEntry>)
 - [type ToolProvidersConfig](<#ToolProvidersConfig>)
   - [func \(c ToolProvidersConfig\) EnabledNames\(all \[\]string\) \[\]string](<#ToolProvidersConfig.EnabledNames>)
 - [type ToolingConfig](<#ToolingConfig>)
 - [type ToolsConfig](<#ToolsConfig>)
   - [func \(c ToolsConfig\) DefaultToolTimeout\(\) time.Duration](<#ToolsConfig.DefaultToolTimeout>)
+  - [func \(c ToolsConfig\) IdempotencyLease\(\) time.Duration](<#ToolsConfig.IdempotencyLease>)
   - [func \(c ToolsConfig\) ToolTimeout\(name string\) \(time.Duration, bool\)](<#ToolsConfig.ToolTimeout>)
   - [func \(c ToolsConfig\) Validate\(\) error](<#ToolsConfig.Validate>)
 - [type TraceAnalysisConfig](<#TraceAnalysisConfig>)
@@ -2298,6 +2303,7 @@ Config is the root configuration structure loaded from meept.toml.
 	    Metrics             MetricsConfig             `json:"metrics"              toml:"metrics"`
 	    GitHub              GitHubConfig              `json:"github"               toml:"github"`
 	    Intake              IntakeConfig              `json:"intake"               toml:"intake"`
+	    Hygiene             HygieneConfig             `json:"hygiene"              toml:"hygiene"`
 	    // Tools is the ROOT [tools] section (registry tool-execution
 	    // defaults, HI-3) — NOT the nested [agent.tools] (AgentToolsConfig)
 	    // above. The daemon arms tools.Registry from it at construction.
@@ -2644,20 +2650,29 @@ DaemonConfig holds daemon\-specific settings.
 	    // an append-only step ledger over <DataDir>/turnjournal.db so a
 	    // daemon killed mid-turn resumes at the NEXT STEP instead of
 	    // re-running the job from step 1. Wiring landed in leaves 02/03 of
-	    // that tree. When the store fails to open the daemon boots
-	    // best-effort (Warn, legacy step pipeline).
+	    // that tree. When the store fails to open the daemon refuses boot
+	    // unless daemon.allow_in_memory opts in (#268); the opt-in keeps the
+	    // legacy step pipeline but LOUD (ERROR + DegradedPersistence).
 	    TurnJournalEnabled bool `json:"turn_journal_enabled"   toml:"turn_journal_enabled"`
-	    // AllowInMemory is the operator opt-in for the in-memory session
-	    // store fallback (HI-2, review-hardening finding B). When the
-	    // SQLite session store fails to open at boot, the daemon REFUSES
-	    // to start by default (false): serving chat on a store that forgets
-	    // every session at exit is worse than not starting, and the old
-	    // Warn-and-continue path made the data loss invisible. With
-	    // allow_in_memory=true the daemon boots degraded instead — it logs
-	    // ERROR, sets Components.DegradedPersistence, and every status
-	    // surface (RPC "status"/"daemon.status", GET /api/v1/status)
-	    // carries "persistence":"degraded" so clients can see the loss of
-	    // durability. Shipped default FALSE is deliberate (opt-in rule,
+	    // AllowInMemory is the operator opt-in for the in-memory/durable-store
+	    // fallbacks (HI-2, review-hardening finding B; extended to all four
+	    // silent-fallback sites by #268). When the SQLite session store
+	    // (sessions.db), the park store (parks.db), or the turn journal
+	    // (turnjournal.db, ships enabled via daemon.turn_journal_enabled)
+	    // fails to open at boot, the daemon REFUSES to start by default
+	    // (false): serving chat on stores that silently forget parked turns,
+	    // gate checkpoints, or journaled steps is worse than not starting,
+	    // and the old Warn-and-continue paths made the data loss invisible.
+	    // With allow_in_memory=true the daemon boots degraded instead — it
+	    // logs ERROR naming the failed path, sets
+	    // Components.DegradedPersistence, and every status surface (RPC
+	    // "status"/"daemon.status", GET /api/v1/status) carries
+	    // "persistence":"degraded" so clients can see the loss of
+	    // durability. Two best-effort sites degrade loudly WITHOUT this
+	    // flag: the cluster dual store (gossip/ local.db+gossip.db) and the
+	    // agent-state persister (metrics.db/agent_states) log ERROR and set
+	    // the same DegradedPersistence status instead of a silent Warn.
+	    // Shipped default FALSE is deliberate (opt-in rule,
 	    // docs/agents/opt-in-defaults.md): the fallback is a footgun, not a
 	    // feature.
 	    AllowInMemory    bool                 `json:"allow_in_memory"        toml:"allow_in_memory"`
@@ -3565,6 +3580,43 @@ HooksConfig holds configuration for all agent hooks.
 	    // wired as a session-start/session-end hook at daemon startup.
 	    HTTP []HTTPHookConfig `json:"http,omitempty" toml:"http,omitempty"`
 	}
+
+<a name="HygieneConfig"></a>
+## type HygieneConfig
+
+HygieneConfig is the \[hygiene\] block \(plan 20261221\-worktree\-hygiene, contract C1\): the daemon\-level worktree/scratch\-root posture that the closeout gate and the scratch resolution chain \(internal/agent sessionExtraRoots\) consume. Lives in its own file rather than schema.go so it cannot collide with concurrent sibling WIP hunks in that shared file \(otlp\_traces.go precedent\); same package, same tag conventions.
+
+Defaults \(DefaultHygieneConfig, seeded in DefaultConfig\):
+
+- WorktreeRoot "" = per\-project \<project\>/.git\-worktrees \(the existing CreateWorktree behavior — kept\)
+- ScratchRoots empty = the session scratch root only. The session scratch dir is always admitted and is NOT listed here; this list is the EXTRA daemon\-level roots. Tilde\-prefixed entries are \~\-expanded at load \(expandConfigPaths, the fs\_roots tilde posture\).
+- BigScratchRoot "" = no big\-scratch root admitted
+- CloseoutGate "warn" = the gate observes, never blocks
+- PruneMergedWorktrees false
+- ScratchMaxAgeDays 14
+
+	type HygieneConfig struct {
+	    WorktreeRoot         string   `json:"worktree_root"          json5:"worktree_root"`
+	    ScratchRoots         []string `json:"scratch_roots"          json5:"scratch_roots"`
+	    BigScratchRoot       string   `json:"big_scratch_root"       json5:"big_scratch_root"`
+	    CloseoutGate         string   `json:"closeout_gate"          json5:"closeout_gate"`
+	    PruneMergedWorktrees bool     `json:"prune_merged_worktrees" json5:"prune_merged_worktrees"`
+	    ScratchMaxAgeDays    int      `json:"scratch_max_age_days"   json5:"scratch_max_age_days"`
+	}
+
+<a name="DefaultHygieneConfig"></a>
+### func DefaultHygieneConfig
+
+	func DefaultHygieneConfig() HygieneConfig
+
+DefaultHygieneConfig returns the shipped \[hygiene\] defaults \(contract C1\): the default block is inert — "warn" closeout gate observes without blocking, no extra scratch roots, 14\-day scratch age — so an older installed home without the block behaves identically.
+
+<a name="HygieneConfig.Validate"></a>
+### func \(HygieneConfig\) Validate
+
+	func (c HygieneConfig) Validate() error
+
+Validate rejects impossible \[hygiene\] values with NAMED errors \(contract C1\): closeout\_gate must be one of off|warn|push — anything else fails config load naming the key and the offending value — and scratch\_max\_age\_days must be \>= 0. Called at the load boundary \(finalizeLoadedConfig \+ LoadJSON5Config\) and from ValidateAll at daemon boot, so a typo is a load/boot error, never a silently\-ignored knob. The default block \("warn", 14\) always passes, keeping valid configs byte\-identical. Tilde\-prefixed roots are \~\-expanded by expandConfigPaths before consumers see them; per the fs\_roots tilde posture this Validate does not reject non\-tilde relative spellings \(the resolution chain owns the fallback semantics\).
 
 <a name="InstructionConfig"></a>
 ## type InstructionConfig
@@ -5487,14 +5539,30 @@ ProjectRecentConfig controls the retention policy for recent project paths. Rece
 ProjectsConfig holds configuration for the project system.
 
 	type ProjectsConfig struct {
-	    Enabled                    bool   `json:"enabled"                        toml:"enabled"`
-	    BaseDir                    string `json:"base_dir"                       toml:"base_dir"`
-	    DefaultBranch              string `json:"default_branch"                 toml:"default_branch"`
-	    WorktreePerPlan            string `json:"worktree_per_plan"              toml:"worktree_per_plan"`
-	    WorktreeIsolationThreshold int    `json:"worktree_isolation_threshold"   toml:"worktree_isolation_threshold"`
-	    AutoDetect                 bool   `json:"auto_detect"                    toml:"auto_detect"`
-	    MaxWorktreesPerProject     int    `json:"max_worktrees_per_project"      toml:"max_worktrees_per_project"`
-	    CleanupOrphanedWorktrees   bool   `json:"cleanup_orphaned_worktrees"     toml:"cleanup_orphaned_worktrees"`
+	    Enabled       bool   `json:"enabled"                        toml:"enabled"`
+	    BaseDir       string `json:"base_dir"                       toml:"base_dir"`
+	    DefaultBranch string `json:"default_branch"                 toml:"default_branch"`
+	    // WorktreePerPlan is DEPRECATED (worktree-hygiene plan, contract C7):
+	    // it stays parseable but has no effect; config load emits one Warn
+	    // naming the [hygiene] block as the successor posture (see
+	    // warnDeprecatedConfig in config.go).
+	    WorktreePerPlan string `json:"worktree_per_plan"            toml:"worktree_per_plan"`
+	    // WorktreeIsolationThreshold is DEPRECATED (worktree-hygiene plan,
+	    // contract C7): it stays parseable but has no effect; config load
+	    // emits one Warn naming the [hygiene] block as the successor posture.
+	    WorktreeIsolationThreshold int  `json:"worktree_isolation_threshold"   toml:"worktree_isolation_threshold"`
+	    AutoDetect                 bool `json:"auto_detect"                    toml:"auto_detect"`
+	    // MaxWorktreesPerProject is WIRED (worktree-hygiene plan, contract
+	    // C7): CreateWorktree (internal/project/worktree.go) refuses creation
+	    // past the limit with a named error. 0 = unlimited (documented new
+	    // semantics; the shipped template default is 10).
+	    MaxWorktreesPerProject int `json:"max_worktrees_per_project"      toml:"max_worktrees_per_project"`
+	    // CleanupOrphanedWorktrees is WIRED as consumed-by-prune
+	    // (worktree-hygiene plan, contract C7): `meept worktree prune`
+	    // (sibling leaf 06) reads it as the auto-posture alias OR'd with
+	    // hygiene.PruneMergedWorktrees; the legacy startup orphan sweep in
+	    // internal/daemon (components_boot_session.go) also consumes it.
+	    CleanupOrphanedWorktrees bool `json:"cleanup_orphaned_worktrees"     toml:"cleanup_orphaned_worktrees"`
 	    // FenceEnabled was removed (issue #195): it had zero readers — the
 	    // live switch is security.fence_enabled (default-on since #137).
 	    // A stale [projects] fence_enabled key in an installed config is
@@ -6143,6 +6211,15 @@ SecurityConfig holds security settings.
 	    // Declarative shell command permission table ([security.shell_permissions]).
 	    // Prefix-keyed allow/ask/deny policy evaluated before tirith scanning.
 	    ShellPermissions ShellPermissionsConfig `json:"shell_permissions" toml:"shell_permissions"`
+	
+	    // RequireConfirmSendActions arms the #304 base-rule confirmation
+	    // gate ([security] require_confirm_send_actions): a BuiltinRules row
+	    // with RequiresConfirmation=true (send_message and friends) returns
+	    // NeedsConfirm=true on the base path even at Medium risk. The
+	    // daemon arms it with the HITL confirm sink (tool_calls.confirm +
+	    // the attention feed), so a parked call is operator-resolvable —
+	    // never a silent hard-deny.
+	    RequireConfirmSendActions bool `json:"require_confirm_send_actions" toml:"require_confirm_send_actions"`
 	
 	    // Groups holds agent-group permission settings ([security.groups]).
 	    // Leaf 02 of agent-groups branch-01 adds ONLY the decision-log knob;
@@ -6971,6 +7048,23 @@ ToolDigestConfig configures deterministic digest of oversized tool outputs at re
 	    VerbatimMaxChars int `json:"verbatim_max_chars" toml:"verbatim_max_chars"`
 	}
 
+<a name="ToolIdempotencyConfig"></a>
+## type ToolIdempotencyConfig
+
+ToolIdempotencyConfig configures the tool\-call idempotency layer \(\[tools.idempotency\], issue \#298 first slice\).
+
+	type ToolIdempotencyConfig struct {
+	    // Enabled arms the layer. Default false: zero behavior change
+	    // until enabled (opt-in-defaults rule).
+	    Enabled bool `json:"enabled" toml:"enabled"`
+	    // LeaseSeconds is the in-flight lease window: a claimed-but-
+	    // uncompleted key is re-executable only after this many seconds
+	    // (a crashed mid-execution call must not block retries forever).
+	    // Default 300 when enabled and unset; <= 0 on an explicit config
+	    // is a config error only when negative — 0 resolves to the default.
+	    LeaseSeconds int `json:"lease_seconds" toml:"lease_seconds"`
+	}
+
 <a name="ToolProviderEntry"></a>
 ## type ToolProviderEntry
 
@@ -7044,6 +7138,14 @@ ToolsConfig configures the registry\-level tool\-execution defaults \(20261218\-
 	    // that name and still yields to the tool's own declared
 	    // TimeoutMs (declare-and-respect). <= 0 values are config errors.
 	    Timeouts map[string]int `json:"timeouts" toml:"timeouts"`
+	    // Idempotency gates the tool-call idempotency layer (issue #298
+	    // first slice): a deterministic key over (tool, scope, normalized
+	    // args) recorded in <data_dir>/tool_idempotency.db; a retried
+	    // identical call to a protected tool (file_write, reply_to_user)
+	    // returns the RECORDED outcome instead of re-executing. Opt-in,
+	    // default false (docs/agents/opt-in-defaults.md) — flag-off never
+	    // opens the store and the executor path is byte-identical legacy.
+	    Idempotency ToolIdempotencyConfig `json:"idempotency" toml:"idempotency"`
 	}
 
 <a name="ToolsConfig.DefaultToolTimeout"></a>
@@ -7052,6 +7154,13 @@ ToolsConfig configures the registry\-level tool\-execution defaults \(20261218\-
 	func (c ToolsConfig) DefaultToolTimeout() time.Duration
 
 DefaultToolTimeout returns the resolved registry budget as a duration. \<= 0 means "no registry wrapper" \(the daemon skips arming\).
+
+<a name="ToolsConfig.IdempotencyLease"></a>
+### func \(ToolsConfig\) IdempotencyLease
+
+	func (c ToolsConfig) IdempotencyLease() time.Duration
+
+IdempotencyLease returns the resolved lease window as a duration. Zero/negative resolves to the 300s default \(only honored when the layer is enabled\).
 
 <a name="ToolsConfig.ToolTimeout"></a>
 ### func \(ToolsConfig\) ToolTimeout
