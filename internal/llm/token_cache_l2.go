@@ -447,6 +447,18 @@ func (c *L2Cache) Clear() {
 	c.logger.Debug("L2 cache cleared")
 }
 
+// ClearWithContext removes all entries from the cache under the caller's
+// ctx (#270). Contract: this is the ctx-threaded form used by RPC-facing
+// callers; the ctx-less Clear keeps its internal Background+5s ceiling for
+// callers with no live ctx.
+func (c *L2Cache) ClearWithContext(ctx context.Context) {
+	if _, err := c.pool.Exec(ctx, `DELETE FROM token_cache`); err != nil {
+		c.logger.Error("L2 clear failed", "error", err)
+		return
+	}
+	c.logger.Debug("L2 cache cleared")
+}
+
 // ClearByModelPrefix removes all cache entries whose model_id starts with the
 // given prefix. Returns the number of entries removed.
 func (c *L2Cache) ClearByModelPrefix(prefix string) int {
@@ -478,7 +490,12 @@ func (c *L2Cache) ClearByModelPrefix(prefix string) int {
 func (c *L2Cache) Count() int {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
+	return c.CountContext(ctx)
+}
 
+// CountContext returns the number of entries in the cache under the caller's
+// ctx (#270); zero on error (mirrors Count).
+func (c *L2Cache) CountContext(ctx context.Context) int {
 	var count int
 	err := c.pool.WithConn(ctx, func(db *sql.DB) error {
 		return db.QueryRowContext(ctx, `SELECT COUNT(*) FROM token_cache`).Scan(&count)
@@ -504,7 +521,14 @@ type L2InspectEntry struct {
 func (c *L2Cache) Inspect(promptHash string) []L2InspectEntry {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	return c.InspectContext(ctx, promptHash)
+}
 
+// InspectContext searches for entries matching the given prompt hash in the
+// L2 cache under the caller's ctx (#270). Contract: this is the
+// ctx-threaded form used by RPC-facing callers; the ctx-less Inspect keeps
+// its internal Background+5s ceiling for callers with no live ctx.
+func (c *L2Cache) InspectContext(ctx context.Context, promptHash string) []L2InspectEntry {
 	rows, err := c.pool.Query(ctx, `
 		SELECT model_id, response_json, created_at, expires_at, hit_count, file_hashes_json
 		FROM token_cache

@@ -135,7 +135,18 @@ func (s *GitBackupScheduler) Stop() {
 }
 
 // RunNow triggers an immediate backup and push.
+//
+// Deprecated: use RunNowContext when a caller ctx exists. The ctx-less form
+// is kept for external callers and detaches onto context.Background() —
+// that detachment is the cited contract for contextcheck, not an oversight.
 func (s *GitBackupScheduler) RunNow() error {
+	return s.RunNowContext(context.Background())
+}
+
+// RunNowContext triggers an immediate backup and push under the caller's ctx
+// (#270): the whole runBackup cycle (and its git child processes) is
+// cancellable. The repo-init fallback still runs detached, mirroring Start.
+func (s *GitBackupScheduler) RunNowContext(ctx context.Context) error {
 	s.mu.Lock()
 	repo := s.repo
 	running := s.running
@@ -147,7 +158,7 @@ func (s *GitBackupScheduler) RunNow() error {
 		}
 	}
 
-	return s.runBackup(context.TODO())
+	return s.runBackup(ctx)
 }
 
 // BackupEntry is a single backup's manifest data, returned by ListBackups.

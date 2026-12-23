@@ -38,10 +38,10 @@ func (h *CacheHandler) handleStats(ctx context.Context, params json.RawMessage) 
 		return nil, fmt.Errorf("cache not enabled")
 	}
 
-	//nolint:contextcheck // TokenCacheCoordinator.Stats (internal/llm) has no
-	// ctx parameter; L2 Count queries create their own Background+timeout ctx.
-	// Follow-up: thread ctx through Stats/Clear/Inspect -> L2Cache.
-	stats := h.cache.Stats()
+	// TokenCacheCoordinator.StatsContext threads the RPC request ctx into
+	// the L2 Count query (#270) — a slow SQLite count is now cancellable by
+	// the caller instead of pinned to an internal 3s ceiling.
+	stats := h.cache.StatsContext(ctx)
 
 	return map[string]any{
 		"l1_entries": stats.L1Entries,
@@ -62,9 +62,8 @@ func (h *CacheHandler) handleClear(ctx context.Context, params json.RawMessage) 
 		return nil, fmt.Errorf("cache not enabled")
 	}
 
-	//nolint:contextcheck // see handleStats above: L2Cache.Clear takes no ctx
-	// (own Background+timeout internally); follow-up tracked with Stats lane.
-	h.cache.Clear()
+	// ClearWithContext threads the RPC request ctx into the L2 DELETE (#270).
+	h.cache.ClearWithContext(ctx)
 	h.logger.Info("cache cleared")
 
 	return map[string]any{
@@ -115,9 +114,9 @@ func (h *CacheHandler) handleInspect(ctx context.Context, params json.RawMessage
 		return nil, fmt.Errorf("prompt_hash is required")
 	}
 
-	//nolint:contextcheck // see handleStats above: L2Cache.Inspect takes no ctx
-	// (own Background+timeout internally); follow-up tracked with Stats lane.
-	results := h.cache.Inspect(req.PromptHash)
+	// InspectContext threads the RPC request ctx into the L2 inspect query
+	// (#270); see handleStats.
+	results := h.cache.InspectContext(ctx, req.PromptHash)
 	if len(results) == 0 {
 		return map[string]any{
 			"found":     false,

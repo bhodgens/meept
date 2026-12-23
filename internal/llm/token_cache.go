@@ -258,6 +258,21 @@ func (c *TokenCacheCoordinator) Clear() {
 	c.stats = CacheStats{}
 }
 
+// ClearWithContext removes all entries from both caches under the caller's
+// ctx (#270): the L2 DELETE honors cancellation/deadlines instead of its
+// internal Background+5s ceiling (the caller can pass a longer or shorter
+// budget explicitly).
+func (c *TokenCacheCoordinator) ClearWithContext(ctx context.Context) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	c.l1Cache.Clear()
+	if c.l2Cache != nil {
+		c.l2Cache.ClearWithContext(ctx)
+	}
+	c.stats = CacheStats{}
+}
+
 // ClearByModelPrefix removes all cache entries whose model ID starts with the
 // given prefix. For example, prefix "gpt-4" removes entries for "gpt-4",
 // "gpt-4-turbo", etc. Returns the number of entries removed.
@@ -274,13 +289,23 @@ func (c *TokenCacheCoordinator) ClearByModelPrefix(prefix string) int {
 
 // Stats returns current cache statistics.
 func (c *TokenCacheCoordinator) Stats() CacheStats {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	return c.StatsContext(ctx)
+}
+
+// StatsContext returns current cache statistics under the caller's ctx (#270):
+// the L2 COUNT query honors cancellation instead of its internal
+// Background+3s ceiling. Deprecated: Stats (no ctx) keeps its internal
+// ceiling for callers with no live ctx.
+func (c *TokenCacheCoordinator) StatsContext(ctx context.Context) CacheStats {
 	c.mu.RLock()
 	// Copy stats to avoid holding lock during calculations
 	stats := c.stats
 	l1Count := c.l1Cache.Count()
 	l2Count := 0
 	if c.l2Cache != nil {
-		l2Count = c.l2Cache.Count()
+		l2Count = c.l2Cache.CountContext(ctx)
 	}
 	c.mu.RUnlock()
 
@@ -344,6 +369,15 @@ type InspectResult struct {
 // Inspect searches both L1 and L2 caches for entries matching the given prompt hash.
 // It returns all matching entries across models and file hash combinations.
 func (c *TokenCacheCoordinator) Inspect(promptHash string) []InspectResult {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return c.InspectContext(ctx, promptHash)
+}
+
+// InspectContext searches both L1 and L2 caches for entries matching the
+// given prompt hash under the caller's ctx (#270). Deprecated: Inspect (no
+// ctx) keeps its internal ceiling for callers with no live ctx.
+func (c *TokenCacheCoordinator) InspectContext(ctx context.Context, promptHash string) []InspectResult {
 	// S3-6 FIX: snapshot the cache handles under RLock, then release the lock
 	// before performing any SQLite I/O so concurrent writers aren't blocked.
 	c.mu.RLock()
@@ -356,7 +390,7 @@ func (c *TokenCacheCoordinator) Inspect(promptHash string) []InspectResult {
 
 	// Search L2 first (authoritative, has all entries)
 	if l2 != nil {
-		for _, entry := range l2.Inspect(promptHash) {
+		for _, entry := range l2.InspectContext(ctx, promptHash) {
 			key := entry.ModelID + ":" + fileHashKey(entry.FileHashes)
 			if !seen[key] {
 				seen[key] = true

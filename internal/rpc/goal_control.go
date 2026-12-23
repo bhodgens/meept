@@ -55,6 +55,24 @@ var ErrGoalControlNotConfigured = errors.New("goal control: employee goal store 
 // transition itself is already durable in employee_goals.
 type GoalAuditor interface {
 	Emit(rec auditlog.Record) error
+	// EmitContext threads the caller ctx into the hash-chain Append (#270).
+	// *auditlog.Store implements both; the closure emitters in tests may
+	// keep implementing only Emit.
+	EmitContext(ctx context.Context, rec auditlog.Record) error
+}
+
+// emitGoalAudit is the shared best-effort emission helper for the goal
+// handlers: it prefers the ctx-threaded EmitContext when the sink provides
+// it and falls back to the fire-and-forget Emit contract otherwise. A
+// failed/cancelled append never mutates the RPC answer — the durable goal
+// transition already happened.
+func emitGoalAudit(ctx context.Context, sink GoalAuditor, rec auditlog.Record) error {
+	if ec, ok := sink.(interface {
+		EmitContext(ctx context.Context, rec auditlog.Record) error
+	}); ok {
+		return ec.EmitContext(ctx, rec)
+	}
+	return sink.Emit(rec)
 }
 
 // GoalControlDeps holds the injected employee-goal seams. goalJSON is the
@@ -138,7 +156,7 @@ func NewGoalControlHandler(deps GoalControlDeps) *GoalControlHandler {
 					"caller":  describeGoalCaller(ctx),
 				},
 			}
-			if e := sink.Emit(rec); e != nil {
+			if e := emitGoalAudit(ctx, sink, rec); e != nil {
 				// Best-effort: the durable transition (or its rejection)
 				// already happened; a failed audit append is logged, and
 				// never mutates the RPC answer.
@@ -335,7 +353,7 @@ func (h *GoalControlHandler) auditBudgetContinue(ctx context.Context, goalID str
 			"caller":       describeGoalCaller(ctx),
 		},
 	}
-	if err := h.deps.Audit.Emit(rec); err != nil {
+	if err := emitGoalAudit(ctx, h.deps.Audit, rec); err != nil {
 		h.logger.Warn("goal control: audit append failed",
 			"error", err, "action", "budget_continue", "goal_id", goalID)
 	}
