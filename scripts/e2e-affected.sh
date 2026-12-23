@@ -49,6 +49,15 @@
 #              sandbox/Unix-socket/scratch-bin churn lands in an empty dir
 #              instead of the hot shared scratch (26G / 49 dirs observed on a
 #              95%-full disk); 0 keeps the ambient TMPDIR for all suites.
+#   MEEPT_E2E_TELEMETRY  1 appends one JSON line per suite outcome (tier,
+#              verdict, wall seconds) to a per-run JSONL summary file whose
+#              path is printed as a greppable E2ETELEMETRY(path): line, so an
+#              orchestrator can DIFF the victim set across runs — a victim
+#              set that rotates run-to-run is the host-load signature of
+#              issue #235 (default 0: telemetry off, zero gate overhead).
+#              Every telemetry line on stderr carries the E2ETELEMETRY/
+#              E2EVICTIM/E2EATTRIBUTION prefix for grep. Telemetry NEVER
+#              changes scheduling, verdicts, or exit codes.
 #
 # bash-3.2 compatible (macOS /bin/bash); python3 does the JSON parsing
 # (repo convention in scripts/).
@@ -91,6 +100,47 @@ case "${MEEPT_E2E_PASS1_ISOLATED_TMPDIR:-1}" in
     *) PASS1_ISOLATED_TMPDIR=1 ;;
 esac
 PASS1_TMPDIRS=""
+
+# ---------------------------------------------------------------------------
+# Issue #235 telemetry (deliverable b+c): per-suite wall/verdict JSONL +
+# victim-rotation summary + a double-failure attribution verdict naming the
+# recent commits of the mechanism files. OFF by default (MEEPT_E2E_TELEMETRY
+# unset/0): not even a clock read on the common path. When ON, it is append-
+# only bookkeeping AROUND the existing runs — it never serializes, retries,
+# or re-verdicts anything.
+# ---------------------------------------------------------------------------
+case "${MEEPT_E2E_TELEMETRY:-0}" in
+    1) TELEMETRY=1 ;;
+    *) TELEMETRY=0 ;;
+esac
+TELEMETRY_FILE=""
+# epoch secs + iso stamp for the run (single `date` pair when enabled).
+telemetry_now() { # telemetry_now  -> echoes "<epoch> <iso8601>"
+    date "+%s %Y-%m-%dT%H:%M:%S%z"
+}
+if [ "$TELEMETRY" = "1" ]; then
+    RUN_START="$(telemetry_now)"  # run_start_epoch (reserved: per-RUN header row)
+    RUN_START_EPOCH="${RUN_START%% *}"
+    TELEMETRY_FILE="${MEEPT_E2E_TELEMETRY_FILE:-${TMPDIR:-/tmp}/e2e-affected-telemetry.$(date +%Y%m%dT%H%M%S).jsonl}"
+    : > "$TELEMETRY_FILE" || TELEMETRY_FILE=""
+    if [ -n "$TELEMETRY_FILE" ]; then
+        echo "E2ETELEMETRY(path): $TELEMETRY_FILE" >&2
+        printf '{"ts_epoch":%s,"event":"run_start"}\n' "$RUN_START_EPOCH" >> "$TELEMETRY_FILE" 2>/dev/null || true
+    fi
+fi
+# telemetry_record SUITE TIER VERDICT WALL_SECS RC
+#   Appends one JSON object to $TELEMETRY_FILE. suite= is the manifest dir;
+#   the bare suite NAME (the orchestrator's cross-run join key) is derived
+#   from the last two path segments, mirroring how suites live on disk.
+telemetry_record() {
+    [ -n "$TELEMETRY_FILE" ] || return 0
+    _ts_name="${1##*/}"
+    _ts_slash="${_ts_name#*/*/}"
+    [ "$_ts_slash" != "$_ts_name" ] && _ts_name="$_ts_slash"
+    _ts_iso="$(date "+%Y-%m-%dT%H:%M:%S%z")"
+    printf '{"ts_epoch":%s,"ts":"%s","suite":"%s","tier":"%s","verdict":"%s","wall_secs":%s,"rc":%s}\n' \
+        "$(date +%s)" "$_ts_iso" "$_ts_name" "$2" "$3" "$4" "$5" >> "$TELEMETRY_FILE" 2>/dev/null || true
+}
 
 usage() {
     echo "usage: scripts/e2e-affected.sh [--list] [--from-diff] [path ...]" >&2
@@ -304,6 +354,7 @@ if [ -n "$run_dirs" ]; then
     for d in $run_dirs; do
         tag="$(printf '%s' "$d" | tr '/.' '__')"
         log="$WORK/first.$tag"
+        pass1_t0="$(date +%s)"
         # Issue #235 phase 2: mint a FRESH empty TMPDIR per suite so PASS 1's
         # sandbox/Unix-socket/scratch-bin churn lands in an empty dir instead
         # of the hot shared scratch — the same mechanism the retry wave uses
@@ -341,11 +392,32 @@ if [ -n "$run_dirs" ]; then
                 unset TMPDIR
             fi
         fi
+        # Issue #235 telemetry: PASS-1 per-suite wall time + verdict, so the
+        # orchestrator can diff wall deltas across runs (a suite whose wall
+        # time balloons while its neighbors hold steady is the other half of
+        # the load signature). Gated on $TELEMETRY: zero cost when off.
+        pass1_wall=0
+        if [ "$TELEMETRY" = "1" ]; then
+            pass1_end="$(date +%s)"
+            pass1_wall=$((pass1_end - pass1_t0))
+            if [ "$rc" = "0" ]; then
+                telemetry_record "$d" pass1 green "$pass1_wall" 0
+                echo "E2ETELEMETRY(pass1): suite=$d verdict=green wall=${pass1_wall}s rc=0" >&2
+            else
+                telemetry_record "$d" pass1 red "$pass1_wall" "$rc"
+                echo "E2ETELEMETRY(pass1): suite=$d verdict=red wall=${pass1_wall}s rc=$rc" >&2
+            fi
+        fi
         if [ "$rc" != "0" ]; then
             if grep -qEi 'build failed|setup failed|cannot find package' "$log"; then
                 # Build failure — retrying re-compiles the same error.
                 go_rc="$rc"
                 echo "SKIPRETRY(build): $d failed to BUILD (rc=$rc) — flake retry skipped (a compile error does not flake)" >&2
+                # Issue #235 telemetry: a build failure is NOT a load victim
+                # (it cannot flake) — record it so the victim set stays honest.
+                if [ "$TELEMETRY" = "1" ]; then
+                    telemetry_record "$d" pass1 buildfail "$pass1_wall" "$rc"
+                fi
             else
                 retry_dirs="$retry_dirs $d"
             fi
@@ -390,6 +462,8 @@ if [ -n "$run_dirs" ]; then
             ) &
         done
         wait
+        retry_victims_recovered=""
+        retry_victims_dead=""
         for d in $retry_dirs; do
             tag="$(printf '%s' "$d" | tr '/.' '__')"
             if [ ! -f "$WORK/retry.$tag.rc" ]; then
@@ -401,12 +475,48 @@ if [ -n "$run_dirs" ]; then
             rc2="$(cat "$WORK/retry.$tag.rc")"
             if [ "$rc2" = "0" ]; then
                 echo "RETRY(flake-check): $d passed on re-run (boot flake — isolation fixed it)" >&2
+                # Issue #235 telemetry: a PASS1-red/RETRY-green suite is a
+                # CONFIRMED LOAD VICTIM — the exact event the orchestrator
+                # diffs across runs.
+                if [ "$TELEMETRY" = "1" ]; then
+                    telemetry_record "$d" retry recovered 0 0
+                    echo "E2ETELEMETRY(retry): suite=$d verdict=recovered (red in pass1, green isolated re-run)" >&2
+                fi
+                retry_victims_recovered="$retry_victims_recovered $d"
             else
                 echo "RETRY(flake-check): $d failed TWICE (rc=$rc2) — a real regression, gate blocks" >&2
                 cat "$WORK/retry.$tag" >&2
                 go_rc="$rc2"
+                if [ "$TELEMETRY" = "1" ]; then
+                    telemetry_record "$d" retry dead 0 "$rc2"
+                    echo "E2ETELEMETRY(retry): suite=$d verdict=dead rc=$rc2" >&2
+                fi
+                retry_victims_dead="$retry_victims_dead $d"
             fi
         done
+        # Issue #235 attribution (deliverable c): on a suite failing twice,
+        # emit ONE greppable verdict naming the mechanism files' recent
+        # commits — the data a fixer needs before "gate blocks" is read as a
+        # regression. Gated on $TELEMETRY: the common path never shells out
+        # to git here. The window is 14 days so an idle suite still surfaces
+        # its landing commit; if even that is empty, HEAD is named so the
+        # verdict is never bare "gate blocks".
+        if [ "$TELEMETRY" = "1" ] && [ -n "$retry_victims_dead" ]; then
+            for d in $retry_victims_dead; do
+                attr_commits="$(git log --oneline --since='14 days ago' -3 -- "$d" scripts/e2e-affected.sh 2>/dev/null | tr '\n' ';')"
+                if [ -z "$attr_commits" ]; then
+                    attr_commits="(suite+runner untouched in 14d; gate runner is at $(git rev-parse --short HEAD 2>/dev/null || echo '?'))"
+                fi
+                echo "E2EATTRIBUTION: suite=$d failed twice (rc class: real red, NOT load-victim) — recent commits on suite+mechanism: $attr_commits" >&2
+            done
+        fi
+        # Issue #235 victim-rotation summary (deliverable b): the retry set
+        # IS the victim set; a set that CHANGES between consecutive runs is
+        # the rolling-host-load signature — print it in one greppable line.
+        if [ "$TELEMETRY" = "1" ]; then
+            victim_set="$(printf '%s' "$retry_dirs" | tr ' ' '\n' | sed '/^$/d' | sort | tr '\n' ' ')"
+            echo "E2EVICTIM: retried=[${victim_set% }] recovered=[${retry_victims_recovered# }] dead=[${retry_victims_dead# }] — diff this set against the previous run's E2EVICTIM line; a ROTATING set = host load, a STABLE set = real regression" >&2
+        fi
     fi
 else
     go_rc=0
@@ -458,3 +568,4 @@ if [ "$go_rc" != "0" ]; then
     exit "$go_rc"
 fi
 exit "$dart_rc"
+

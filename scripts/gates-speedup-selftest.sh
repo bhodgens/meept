@@ -18,7 +18,10 @@
 #   [3] flake-retry: a BUILD failure is not retried (SKIPRETRY, blocks);
 #       a real flake is retried in parallel and recovers, with the
 #       issue-#235 isolation (settle delay + fresh isolated TMPDIR);
-#       a double failure still blocks.
+#       a double failure still blocks. Issue #235 telemetry: OFF prints
+#       nothing and mints no file; ON appends per-suite JSONL rows, emits
+#       the E2EVICTIM rotation line, and on a double failure the
+#       E2EATTRIBUTION verdict naming mechanism commits.
 #   [5] deadcode cache: MISS -> PASS -> HIT with identical verdict output;
 #       a .go content change invalidates; a FAILING run exits non-zero
 #       twice (never stored, never replayed as success).
@@ -222,6 +225,7 @@ fi
 exit 0
 STUB
 chmod +x "$WORK/stub-flake"
+rm -f "$WORK"/stub-flake-state.*   # the stub keys on the cksum of its pkg arg: clear state between cases
 cat > "$WORK/stub-flake-tmp" <<STUB
 #!/usr/bin/env bash
 # Same fail-once-per-package behavior as stub-flake, PLUS it prints the
@@ -354,6 +358,81 @@ invoked_all="$(sed -n 's/^invoked pkg=.* TMPDIR=//p' "$WORK/stub-pass1.observed"
 [ "$invoked_all" = "$ambient_tmp" ] || ok=0                     # every suite saw ambient
 [ "$(grep -c 'invoked pkg=' "$WORK/stub-pass1.observed")" = "2" ] || ok=0  # BOTH suites ran
 check pass1_tmpdir_optout_ambient "$ok" "rc=$rc invoked='$invoked_all' ambient='$ambient_tmp'"
+
+# ==========================================================================
+# [3f] Issue #235 telemetry (phase 3): per-suite JSONL, victim-rotation
+#      summary, and the double-failure attribution verdict. Offline: same
+#      stub seams as [3a]-[3e]; the telemetry file is redirected via
+#      MEEPT_E2E_TELEMETRY_FILE into $WORK.
+# ==========================================================================
+
+# [3f-1] OFF by default: the common path prints NO telemetry line, mints NO
+# telemetry file (MEEPT_E2E_TELEMETRY_FILE is ignored unless telemetry is on).
+rm -f "$WORK/tel-off.jsonl"
+out="$(printf 'e2e/suites/smoke/suite_test.go\n' | MEEPT_E2E_GO_TEST_CMD="$WORK/stub-printtmp" \
+  MEEPT_E2E_TELEMETRY_FILE="$WORK/tel-off.jsonl" bash "$AFFECTED" 2>&1)"; rc=$?
+ok=1
+[ "$rc" = "0" ] || ok=0
+! printf '%s\n' "$out" | grep -q "E2ETELEMETRY\|E2EVICTIM\|E2EATTRIBUTION" || ok=0
+[ ! -e "$WORK/tel-off.jsonl" ] || ok=0        # file NOT created when off
+check telemetry_off_no_output_no_file "$ok" "rc=$rc out=$(printf '%s' "$out" | head -c 200)"
+
+# [3f-2] ON: every PASS-1 suite appends one JSON row (epoch, suite name,
+# tier=pass1, verdict, wall), the file starts with the run_start row, and
+# stderr carries the greppable E2ETELEMETRY path + per-suite lines.
+TEL="$WORK/tel-on.jsonl"
+out="$(printf 'e2e/suites/smoke/suite_test.go\ne2e/suites/manifest/manifest_test.go\n' | \
+  MEEPT_E2E_TELEMETRY=1 MEEPT_E2E_TELEMETRY_FILE="$TEL" \
+  MEEPT_E2E_GO_TEST_CMD="$WORK/stub-printtmp" bash "$AFFECTED" 2>&1)"; rc=$?
+ok=1
+[ "$rc" = "0" ] || ok=0
+printf '%s\n' "$out" | grep -qF "E2ETELEMETRY(path): $TEL" || ok=0
+[ "$(printf '%s\n' "$out" | grep -c 'E2ETELEMETRY(pass1)')" = "2" ] || ok=0
+[ "$(grep -c '"event":"run_start"' "$TEL")" = "1" ] || ok=0
+[ "$(grep -c '"tier":"pass1"' "$TEL")" = "2" ] || ok=0
+grep -q '"suite":"manifest"' "$TEL" || ok=0   # name derived from the dir tail
+grep -q '"verdict":"green"' "$TEL" || ok=0
+grep -qE '"wall_secs":[0-9]+' "$TEL" || ok=0
+# rows are valid JSON lines (python3 is already a hard dep of this script)
+python3 -c "
+import json,sys
+rows=[json.loads(l) for l in open(sys.argv[1]) if l.strip()]
+assert any(r.get('suite')=='smoke' and r.get('tier')=='pass1' and r.get('verdict')=='green' for r in rows)
+assert all('ts_epoch' in r for r in rows)
+" "$TEL" || ok=0
+check telemetry_on_jsonl_pass1_rows "$ok" "rc=$rc rows=$(grep -c . "$TEL" 2>/dev/null)"
+
+# [3f-3] Victim-rotation + attribution: a flake (red then green on the
+# isolated retry) emits E2EVICTIM with the retried+recovered sets; a
+# double failure emits E2EVICTIM with dead= AND the one-line E2EATTRIBUTION
+# verdict naming recent commits of the suite + mechanism file.
+rm -f "$WORK"/stub-flake-state.*   # fresh flake state: this case needs a fail-once
+out="$(printf 'e2e/suites/smoke/suite_test.go\n' | MEEPT_E2E_GO_TEST_CMD="$WORK/stub-flake" \
+  MEEPT_E2E_RETRY_SETTLE_SECS=1 MEEPT_E2E_TELEMETRY=1 MEEPT_E2E_TELEMETRY_FILE="$WORK/tel-recover.jsonl" bash "$AFFECTED" 2>&1)"; rc=$?
+ok=1
+[ "$rc" = "0" ] || ok=0
+printf '%s\n' "$out" | grep -qE '^E2EVICTIM: retried=\[e2e/suites/smoke\] recovered=\[ ?e2e/suites/smoke ?\] dead=\[\]' || ok=0
+printf '%s\n' "$out" | grep -qF "E2ETELEMETRY(retry): suite=e2e/suites/smoke verdict=recovered" || ok=0
+! printf '%s\n' "$out" | grep -q "E2EATTRIBUTION" || ok=0    # no dead -> no attribution
+grep -q '"tier":"retry"' "$WORK/tel-recover.jsonl" || ok=0
+grep -q '"verdict":"recovered"' "$WORK/tel-recover.jsonl" || ok=0
+check telemetry_victim_rotation_recovered "$ok" "rc=$rc ev=$(printf '%s' "$out" | grep -o 'E2EVICTIM.*' | head -c 200)"
+cat > "$WORK/stub-alwaysfail-attr" <<'STUB'
+#!/usr/bin/env bash
+echo "FAIL	pkg	--- regression"
+exit 1
+STUB
+chmod +x "$WORK/stub-alwaysfail-attr"
+out="$(printf 'e2e/suites/smoke/suite_test.go\n' | MEEPT_E2E_GO_TEST_CMD="$WORK/stub-alwaysfail-attr" \
+  MEEPT_E2E_RETRY_SETTLE_SECS=1 MEEPT_E2E_TELEMETRY=1 MEEPT_E2E_TELEMETRY_FILE="$WORK/tel-dead.jsonl" bash "$AFFECTED" 2>&1)"; rc=$?
+ok=1
+[ "$rc" != "0" ] || ok=0
+printf '%s\n' "$out" | grep -qE '^E2EVICTIM: retried=\[e2e/suites/smoke\] recovered=\[\] dead=\[ ?e2e/suites/smoke ?\]' || ok=0
+printf '%s\n' "$out" | grep -qE '^E2EATTRIBUTION: suite=e2e/suites/smoke failed twice' || ok=0
+printf '%s\n' "$out" | grep -qE 'recent commits on suite\+mechanism: .*[0-9a-f]{7,}' || ok=0   # verdict NAMES mechanism commits
+grep -q '"verdict":"dead"' "$WORK/tel-dead.jsonl" || ok=0
+check telemetry_attribution_on_double_failure "$ok" "rc=$rc attr=$(printf '%s' "$out" | grep -o 'E2EATTRIBUTION.*' | head -c 250)"
+
 
 # ==========================================================================
 # [5] Deadcode cache (speedup item 5) — scratch repo + stub deadcode.
