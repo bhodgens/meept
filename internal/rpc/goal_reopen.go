@@ -87,7 +87,7 @@ func NewGoalReopenHandler(deps GoalReopenDeps) *GoalReopenHandler {
 					"caller":  describeGoalCaller(ctx),
 				},
 			}
-			if e := sink.Emit(rec); e != nil {
+			if e := emitGoalAudit(ctx, sink, rec); e != nil {
 				// Best-effort, mirroring the control handler: the durable
 				// outcome already happened; a failed audit append is
 				// logged and never mutates the RPC answer.

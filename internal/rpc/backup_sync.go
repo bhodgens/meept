@@ -121,10 +121,10 @@ func (h *BackupSyncHandler) handleBackupPush(ctx context.Context, params json.Ra
 		_ = json.Unmarshal(params, &req)
 	}
 
-	//nolint:contextcheck // GitBackupScheduler.RunNow has no ctx parameter
-	// (internal/backup owns the API); follow-up: thread ctx through RunNow ->
-	// runBackup (currently context.TODO internally).
-	if err := h.backupScheduler.RunNow(); err != nil {
+	// GitBackupScheduler.RunNowContext threads the RPC request ctx into the
+	// full backup cycle (#270) — the git push child processes honor
+	// cancellation instead of the old internal context.TODO.
+	if err := h.backupScheduler.RunNowContext(ctx); err != nil {
 		// RPC contract: operation failures are reported in the response body
 		// (status "error"), not as transport-level RPC errors.
 		return map[string]any{ //nolint:nilerr // error is surfaced in the response body per RPC contract
@@ -233,10 +233,9 @@ func (h *BackupSyncHandler) handleSyncPull(ctx context.Context, params json.RawM
 			slog.Warn("users sync: exchange before pull failed", "error", err)
 		}
 	}
-	//nolint:contextcheck // SyncPuller.PullNow has no ctx parameter
-	// (internal/backup owns the API; pullOnce uses context.Background
-	// internally). Follow-up: thread ctx through PullNow -> pullOnce.
-	if err := h.syncPuller.PullNow(); err != nil {
+	// SyncPuller.PullNowContext threads the RPC request ctx into the pull
+	// cycle (#270); each peer merge honors cancellation.
+	if err := h.syncPuller.PullNowContext(ctx); err != nil {
 		// RPC contract: operation failures are reported in the response body
 		// (status "error"), not as transport-level RPC errors.
 		return map[string]any{ //nolint:nilerr // error is surfaced in the response body per RPC contract

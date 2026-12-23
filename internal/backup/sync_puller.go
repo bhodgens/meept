@@ -117,8 +117,19 @@ func (p *SyncPuller) Stop() {
 }
 
 // PullNow triggers an immediate sync.
+//
+// Deprecated: use PullNowContext when a caller ctx exists. The ctx-less
+// form is kept for external callers (cmd/meept sync) and detaches onto
+// context.Background() — that detachment is the cited contract for
+// contextcheck, not an oversight.
 func (p *SyncPuller) PullNow() error {
-	return p.pullOnce(context.Background())
+	return p.PullNowContext(context.Background())
+}
+
+// PullNowContext triggers an immediate sync under the caller's ctx (#270):
+// the pull cycle and every per-peer merge honor cancellation.
+func (p *SyncPuller) PullNowContext(ctx context.Context) error {
+	return p.pullOnce(ctx)
 }
 
 // pullOnce performs a single sync cycle: git pull + merge each peer.
