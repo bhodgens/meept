@@ -3947,6 +3947,16 @@ func (ts *TacticalScheduler) blockPendingDependents(blockerTaskID, reason string
 	}
 }
 
+// BlockPendingDependentsFunc exposes the dependency-cascade producer to
+// cross-component wiring (issue #272 reject path): the daemon arms the
+// strategic planner's dep-cascade seam with this func so RejectPlan parks a
+// rejected blocker's still-PENDING dependents through the SAME producer the
+// tactical failure finalization sites use. Always non-nil (the method itself
+// nil-guards the task store).
+func (ts *TacticalScheduler) BlockPendingDependentsFunc() func(blockerTaskID, reason string) {
+	return ts.blockPendingDependents
+}
+
 // failedStepsForTask returns the failed steps for a task, ordered by sequence.
 // An empty result means the task carried no failures.
 func (ts *TacticalScheduler) failedStepsForTask(taskID string) ([]*task.TaskStep, error) {

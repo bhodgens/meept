@@ -4012,6 +4012,12 @@ type taskCreatorAdapter struct {
 // SweepStalledExecuting silently failed for every real plan manager.
 var _ plan.TaskLookup = (*taskCreatorAdapter)(nil)
 
+// Compile-time pin (issue #272 producer wiring): the PRODUCTION adapter must
+// satisfy the TaskInheritanceSetter seam so Synthesize can stamp every phase
+// child task with the parent task edge the dep-cascade blocked producer
+// reads (ListPendingDependents).
+var _ plan.TaskInheritanceSetter = (*taskCreatorAdapter)(nil)
+
 func newTaskCreatorAdapter(registry *task.Registry) *taskCreatorAdapter {
 	return &taskCreatorAdapter{registry: registry}
 }
@@ -4049,6 +4055,15 @@ func (a *taskCreatorAdapter) GetTask(ctx context.Context, taskID string) (*task.
 // (goal-completion C3): synthesized tasks inherit the plan's goal.
 func (a *taskCreatorAdapter) SetGoalID(ctx context.Context, taskID, goalID string) error {
 	return a.registry.SetGoalID(ctx, taskID, goalID)
+}
+
+// SetInheritedFrom forwards the plan system's TaskInheritanceSetter seam onto
+// the registry (issue #272 producer wiring): synthesized phase child tasks
+// get the task→task dependency edge pointing at their parent task, so the
+// dep-cascade blocked producer can park them when the parent fails or is
+// rejected.
+func (a *taskCreatorAdapter) SetInheritedFrom(ctx context.Context, childTaskID, parentTaskID string) error {
+	return a.registry.SetInheritedFrom(ctx, childTaskID, parentTaskID)
 }
 
 func (a *taskCreatorAdapter) CreateTaskStep(ctx context.Context, taskID, description string, sequence int) (*task.TaskStep, error) {

@@ -240,6 +240,12 @@ type StrategicPlanner struct {
 	// SetSelfSealEnabled / SetCritiqueMaxRounds.
 	selfSealEnabled   bool
 	maxCritiqueRounds int
+	// Dependency-cascade producer seam (issue #272): when RejectPlan
+	// rejects a blocker, this func parks its still-PENDING dependent tasks
+	// at StateBlocked. Wired by the daemon to the tactical scheduler's
+	// blockPendingDependents AFTER both components exist; nil = no
+	// dependents listing (legacy behavior — rejection still succeeds).
+	depCascadeFunc func(blockerTaskID, reason string)
 	// critiqueToolRegistry, when non-nil, feeds the tool-coverage
 	// pre-check (leaf 03 ValidateToolHints). Same *tools.Registry the
 	// daemon wires SetValidToolNames with; nil disables the check.
@@ -409,6 +415,21 @@ func NewStrategicPlanner(cfg StrategicPlannerConfig) *StrategicPlanner {
 		sp.templateLoader.fallbacks["planner/decompose_spec.md"] = defaultDecomposeSpecFallback()
 	}
 	return sp
+}
+
+// SetDepCascadeFunc arms the dependency-cascade producer seam (issue #272):
+// the daemon wires the tactical scheduler's blockPendingDependents here once
+// both components exist, so RejectPlan parks a rejected blocker's still-
+// PENDING dependent tasks at StateBlocked. Nil (never armed) = legacy
+// behavior — rejection proceeds without a dependents listing. Nil-guarded
+// per the repo's setter convention.
+func (sp *StrategicPlanner) SetDepCascadeFunc(fn func(blockerTaskID, reason string)) {
+	if sp == nil {
+		return
+	}
+	sp.mu.Lock()
+	defer sp.mu.Unlock()
+	sp.depCascadeFunc = fn
 }
 
 // SetValidToolNames installs the set of tool names the planner is allowed to
@@ -2538,6 +2559,16 @@ func (sp *StrategicPlanner) RejectPlan(ctx context.Context, taskID string, reaso
 	if err := sp.taskStore.Update(t); err != nil {
 		sp.logger.Error("Failed to update task after rejection", "error", err)
 		return fmt.Errorf("failed to update task: %w", err)
+	}
+
+	// Dependency-cascade producer (issue #272): the rejected plan task is a
+	// BLOCKER — every still-PENDING dependent task (Task.InheritedFrom ==
+	// this task) can never start. Park them at StateBlocked through the
+	// same LEGAL pending -> blocked producer the tactical failure
+	// finalization sites use. Best-effort, after the rejection has landed;
+	// unwired (nil seam, legacy callers/tests) = no dependents listing.
+	if sp.depCascadeFunc != nil {
+		sp.depCascadeFunc(taskID, "blocker plan rejected")
 	}
 
 	sp.publishEvent("task.rejected", map[string]any{
