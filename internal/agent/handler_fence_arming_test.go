@@ -50,7 +50,7 @@ func TestChatHandler_SessionLoop_ArmsGroupFenceWithSessionFence(t *testing.T) {
 	h.SetAgentLoopManager(NewManager(ManagerConfig{}))
 	// Daemon-hardened posture: session fence factory WIRED — pre-fix this
 	// is exactly what made the group branch dead on the chat lane.
-	h.SetSessionFenceFactory(newSessionFenceFactory(testLoggerForFence()))
+	h.SetSessionFenceFactory(testSessionFenceFactory(testLoggerForFence()))
 
 	got := h.sessionLoop(sessionID)
 	if got == nil {
@@ -105,7 +105,7 @@ func TestChatHandler_SingletonFallback_ArmsGroupFenceWithSessionFence(t *testing
 	// the empty-conversation call walks GetOrCreateWired's sessionID error
 	// → scopedChatLoop("") nil → singleton fenceSet fallback.
 	h.SetDefaultWorkingDir(sessionRoot)
-	h.SetSessionFenceFactory(newSessionFenceFactory(testLoggerForFence()))
+	h.SetSessionFenceFactory(testSessionFenceFactory(testLoggerForFence()))
 
 	got := h.sessionLoop("")
 	if got == nil {

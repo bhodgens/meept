@@ -523,6 +523,19 @@ func stageS14SessionHandler(c *Components, cfg *config.Config, logger *slog.Logg
 		projStore, projErr := project.NewStore(projDBPath, logger.With("component", "project-store"))
 		if projErr != nil {
 			logger.Warn("Failed to create project store", "error", projErr)
+			// Degraded persistence (mirrors the session-store posture
+			// above): boot on the in-memory project store rather than
+			// dropping the project binding + scratch-override lanes
+			// entirely. Projects and their scratch overrides do NOT
+			// survive the restart (per-install state, ruling 3a — a
+			// restart re-reads the same local DB once it is healthy).
+			memStore, memErr := project.NewMemoryStore(logger)
+			if memErr != nil {
+				logger.Error("In-memory project store fallback failed; project binding + scratch overrides disabled this boot", "error", memErr)
+				projStore = nil
+			} else {
+				projStore = memStore
+			}
 		} else {
 			// Create a direct connection for recents queries
 			var recents *project.RecentsStore

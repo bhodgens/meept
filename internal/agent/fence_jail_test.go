@@ -38,7 +38,7 @@ import (
 // and a benign symlink whose target stays inside the jail.
 func TestSessionFenceStage_JailShortCircuitsEmptyAllowlist(t *testing.T) {
 	jail := t.TempDir()
-	factory := newSessionFenceFactory(testLoggerForFence())
+	factory := testSessionFenceFactory(testLoggerForFence())
 	stage := factory(jail, false, "")
 	if stage == nil {
 		t.Fatal("factory must mint a stage for a non-empty root")
@@ -96,7 +96,7 @@ func TestSessionFenceStage_JailDeniesWhereCentralRulesWouldAllow(t *testing.T) {
 	// pre-re-home control — plain fc.CheckPath on the same config —
 	// admits this read; that swap is what turns this pin red during the
 	// non-vacuity check, see the file header.)
-	stage := NewSessionFenceStage(jail, []string{foreignResolved}, false, "", testLoggerForFence())
+	stage := NewSessionFenceExtraStage(jail, []string{foreignResolved}, false, "", nil, testLoggerForFence())
 	if stage == nil {
 		t.Fatal("NewSessionFenceStage returned nil for a valid root")
 	}
@@ -120,7 +120,7 @@ func TestSessionFenceStage_JailDeniesWhereCentralRulesWouldAllow(t *testing.T) {
 	// verdict must be a fence denial (RuleSource "fence") even though the
 	// glob stage passes.
 	base := security.NewPermissionChecker(security.Config{AllowedPaths: []string{"/"}})
-	loop := composeLoopFence(base, newSessionFenceFactory(testLoggerForFence()), jail, false, "", nil)
+	loop := composeLoopFence(base, testSessionFenceFactory(testLoggerForFence()), jail, false, "", nil)
 	if loop == nil || loop == base {
 		t.Fatal("composeLoopFence must install a per-session fenced clone")
 	}
@@ -145,14 +145,14 @@ func TestSessionFenceStage_JailDeniesWhereCentralRulesWouldAllow(t *testing.T) {
 // exactly the pre-#138 posture.
 func TestSessionFenceStage_NilPosturesUnchanged(t *testing.T) {
 	jail := t.TempDir()
-	factory := newSessionFenceFactory(testLoggerForFence())
+	factory := testSessionFenceFactory(testLoggerForFence())
 	if got := factory(jail, true, ""); got != nil {
 		t.Fatalf("--nofence must yield no stage (jail outranks nothing): %T", got)
 	}
 	if got := factory("", false, ""); got != nil {
 		t.Fatalf("empty root must yield no stage: %T", got)
 	}
-	if got := NewSessionFenceStage("  ", nil, false, "", testLoggerForFence()); got != nil {
+	if got := NewSessionFenceExtraStage("  ", nil, false, "", nil, testLoggerForFence()); got != nil {
 		t.Fatalf("blank root must yield no stage: %T", got)
 	}
 }
@@ -172,7 +172,7 @@ func TestSessionFenceStage_SymlinkEscapeRefused(t *testing.T) {
 	if err := os.Symlink(foreign, link); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
-	stage := NewSessionFenceStage(jail, nil, false, "", testLoggerForFence())
+	stage := NewSessionFenceExtraStage(jail, nil, false, "", nil, testLoggerForFence())
 	if err := stage.CheckPath(filepath.Join(link, "secret.txt"), "read"); err == nil {
 		t.Fatal("symlink escape admitted — jail comparison is not symlink-resolved")
 	}
@@ -218,7 +218,7 @@ func TestSessionFenceStage_ScratchRootPins(t *testing.T) {
 	scratchB := filepath.Join(home, "scratch", sidB)
 	outside := t.TempDir()
 
-	stage := NewSessionFenceStage(jail, nil, false, sidA, testLoggerForFence())
+	stage := NewSessionFenceExtraStage(jail, nil, false, sidA, nil, testLoggerForFence())
 	if stage == nil {
 		t.Fatal("mint must succeed for a valid root")
 	}
@@ -244,7 +244,7 @@ func TestSessionFenceStage_ScratchRootPins(t *testing.T) {
 
 	// (b) THE security-critical pin: a DIFFERENT session's scratch dir is
 	// denied. session B's stage must not admit A's lane and vice versa.
-	stageB := NewSessionFenceStage(jail, nil, false, sidB, testLoggerForFence())
+	stageB := NewSessionFenceExtraStage(jail, nil, false, sidB, nil, testLoggerForFence())
 	if err := stageB.CheckPath(filepath.Join(scratchA, "other.bin"), "write"); err == nil {
 		t.Fatal("session B's jail admitted session A's scratch dir — the per-session boundary does not bite")
 	} else if !errors.Is(err, intsecurity.ErrOutsideSessionRoot) {
@@ -262,7 +262,7 @@ func TestSessionFenceStage_ScratchRootPins(t *testing.T) {
 	// worktree-only, so the scratch lane (even the real directory below)
 	// is DENIED while in-jail writes keep working.
 	for _, bad := range []string{"", "   ", "sess/../../escape", "sess/../x", "weird id!", "sess.dot", "x/../../scratch/session-a1b2c3d4"} {
-		s := NewSessionFenceStage(jail, nil, false, bad, testLoggerForFence())
+		s := NewSessionFenceExtraStage(jail, nil, false, bad, nil, testLoggerForFence())
 		if s == nil {
 			t.Fatalf("stage must still mint for a valid rootPath with session id %q", bad)
 		}
@@ -283,15 +283,15 @@ func TestSessionFenceStage_NofenceUnchangedByScratch(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("MEEPT_HOME", home)
 	jail := t.TempDir()
-	factory := newSessionFenceFactory(testLoggerForFence())
+	factory := testSessionFenceFactory(testLoggerForFence())
 	if got := factory(jail, true, "session-a1b2c3d4"); got != nil {
 		t.Fatalf("--nofence with a valid session id must still yield no stage: %T", got)
 	}
-	if got := NewSessionFenceStage(jail, nil, true, "session-a1b2c3d4", testLoggerForFence()); got != nil {
+	if got := NewSessionFenceExtraStage(jail, nil, true, "session-a1b2c3d4", nil, testLoggerForFence()); got != nil {
 		t.Fatalf("--nofence mint must yield no stage regardless of scratch arming: %T", got)
 	}
 	// Empty-rootPath stays nil too (requirement 3, other half).
-	if got := NewSessionFenceStage("", nil, false, "session-a1b2c3d4", testLoggerForFence()); got != nil {
+	if got := NewSessionFenceExtraStage("", nil, false, "session-a1b2c3d4", nil, testLoggerForFence()); got != nil {
 		t.Fatalf("empty rootPath must yield no stage even with a valid id: %T", got)
 	}
 }

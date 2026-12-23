@@ -1106,9 +1106,13 @@ func (c *Components) Start(ctx context.Context) error {
 				}
 				if c.Config != nil && c.Config.Security.FenceEnabled {
 					executorFenceAllowRead := c.Config.Security.FenceAllowRead
+					executorScratchResolver := agent.NewScratchRootResolver(hygieneCfgForFence(c.Config), c.ProjectManager)
 					executor.(*agentLoopBotExecutorAdapter).WithEmployeeFenceFactory(
 						func(rootPath string, noFence bool, sessionID string) security.FenceStage {
-							return agent.NewSessionFenceStage(rootPath, executorFenceAllowRead, noFence, sessionID, c.Logger)
+							// 20261221-worktree-hygiene T3: full [C2] root
+							// chain (same rationale as the ChatHandler
+							// S21 site).
+							return agent.NewSessionFenceExtraStage(rootPath, executorFenceAllowRead, noFence, sessionID, executorScratchResolver.ExtraRoots(sessionID, rootPath), c.Logger)
 						})
 				}
 			}
