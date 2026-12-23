@@ -396,6 +396,21 @@ func warnDeprecatedConfig(cfg *Config) {
 		slog.Warn("orchestrator.max_plan_steps is deprecated; use max_steps_per_phase + max_phases. Ignoring value.",
 			"value", cfg.Orchestrator.MaxPlanSteps)
 	}
+
+	// projects.worktree_per_plan + projects.worktree_isolation_threshold:
+	// DEPRECATED (worktree-hygiene plan, contract C7). The keys stay
+	// parseable but have no effect; the [hygiene] block is the successor
+	// posture for worktree placement. warnDeprecatedConfig runs ONCE per
+	// Load/LoadJSON5Config call (not per subconfig), so each set key emits
+	// exactly one Warn naming the successor.
+	if cfg.Projects.WorktreePerPlan != "" {
+		slog.Warn("projects.worktree_per_plan is deprecated and has no effect; the hygiene block is its successor",
+			"value", cfg.Projects.WorktreePerPlan)
+	}
+	if cfg.Projects.WorktreeIsolationThreshold != 0 {
+		slog.Warn("projects.worktree_isolation_threshold is deprecated and has no effect; the hygiene block is its successor",
+			"value", cfg.Projects.WorktreeIsolationThreshold)
+	}
 }
 
 // EnvVarCycleError is returned when environment variable expansion detects a cycle.
