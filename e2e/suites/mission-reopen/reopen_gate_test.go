@@ -248,15 +248,14 @@ func reopenEdgeAdvertised(text string) bool {
 }
 
 // assertTaskTransitionRow queries task_state_transitions for the reopen edge
-// carrying the reason. The step_id column is deliberately NOT pinned to a
-// specific value: internal/task currently has NO task-level writer for this
-// table (rows are keyed by step id today; leaf 06 owns introducing the
-// task-reopen row — see Discovered issues), so the gate pins the edge +
-// reason, the contract C4 actually freezes.
+// carrying the reason. Post-#252 the table has a task-keyed slot: TASK-level
+// rows (reopen) carry task_id set and step_id NULL, so the scan reads
+// step_id as a nullable string and matches on the task_id column. The gate
+// pins the edge + reason, the contract C4 actually freezes.
 func assertTaskTransitionRow(t *testing.T, dbPath, taskID, from, to, reason string) {
 	t.Helper()
 	db := openRW(t, dbPath)
-	rows, err := db.Query(`SELECT step_id, COALESCE(reason,'') FROM task_state_transitions
+	rows, err := db.Query(`SELECT COALESCE(step_id,''), COALESCE(task_id,''), COALESCE(reason,'') FROM task_state_transitions
 		WHERE from_state = ? AND to_state = ?`, from, to)
 	if err != nil {
 		t.Fatalf("mission-reopen: query transitions: %v", err)
@@ -264,17 +263,23 @@ func assertTaskTransitionRow(t *testing.T, dbPath, taskID, from, to, reason stri
 	defer rows.Close()
 	var seen []string
 	for rows.Next() {
-		var sid, r string
-		if err := rows.Scan(&sid, &r); err != nil {
+		var sid, tid, r string
+		if err := rows.Scan(&sid, &tid, &r); err != nil {
 			t.Fatalf("mission-reopen: scan transition: %v", err)
 		}
-		seen = append(seen, sid+"|"+r)
-		if strings.Contains(r, reason) {
+		seen = append(seen, sid+"|"+tid+"|"+r)
+		if tid == taskID && strings.Contains(r, reason) {
 			return
 		}
 	}
-	// Also accept a row keyed to the task id with a step-level shape
-	// (reason may ride the Update-reason slot).
+	// Legacy shape tolerance: a STEP-level row carrying the reason (the
+	// pre-#252 writer put the task id in the step_id slot).
+	for _, rec := range seen {
+		parts := strings.SplitN(rec, "|", 3)
+		if len(parts) == 3 && parts[0] == taskID && strings.Contains(parts[2], reason) {
+			return
+		}
+	}
 	if len(seen) == 0 {
 		t.Fatalf("reopen wrote no task_state_transitions audit row for %s (%s -> %s)", taskID, from, to)
 	}

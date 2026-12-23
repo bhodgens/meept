@@ -336,24 +336,24 @@ func stepsOf(t *testing.T, dbPath, taskID string) []stepInfo {
 	return out
 }
 
-// hasReopenAuditEvidence accepts either a task-level transition row (step_id
-// = task id — the Task-level reopen audit the daemon store has no writer for
-// today, hence leaf 07's job) or a step-level row on any of the task's steps
-// recording a completed -> executing edge.
+// hasReopenAuditEvidence accepts either a task-level transition row
+// (post-#252: task_id set, step_id NULL) or the legacy step-slot shape
+// (pre-#252 rows rode step_id). The task-level shape is the preferred
+// evidence; the legacy shape is accepted for old databases.
 func hasReopenAuditEvidence(t *testing.T, dbPath, taskID, origStepID string) bool {
 	t.Helper()
 	db := openRW(t, dbPath)
-	rows, err := db.Query(`SELECT step_id, from_state, to_state, COALESCE(reason,'')
+	rows, err := db.Query(`SELECT COALESCE(step_id,''), COALESCE(task_id,''), from_state, to_state, COALESCE(reason,'')
 		FROM task_state_transitions
-		WHERE step_id IN (?, ?)`, taskID, origStepID)
+		WHERE step_id IN (?, ?) OR task_id = ?`, taskID, origStepID, taskID)
 	if err != nil {
 		t.Logf("mission-reopen: transition query: %v", err)
 		return false
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var stepID, from, to, reason string
-		if err := rows.Scan(&stepID, &from, &to, &reason); err != nil {
+		var stepID, taskIDCol, from, to, reason string
+		if err := rows.Scan(&stepID, &taskIDCol, &from, &to, &reason); err != nil {
 			continue
 		}
 		if from == "completed" && to == "executing" {
@@ -361,9 +361,10 @@ func hasReopenAuditEvidence(t *testing.T, dbPath, taskID, origStepID string) boo
 		}
 		// Revision-step creation audit rows ("update"-reasoned or rejected
 		// transitions) also count as an audit trail for the reopen event.
-		if stepID != taskID && strings.Contains(reason, "MRREOPEN") {
+		if taskIDCol == "" && stepID != taskID && strings.Contains(reason, "MRREOPEN") {
 			return true
 		}
 	}
 	return false
 }
+
