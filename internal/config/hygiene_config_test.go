@@ -1,5 +1,3 @@
-//go:build gate_pending
-
 package config
 
 // 20261221-worktree-hygiene TEST-GATE 00T (C1 hygiene config block). RED by

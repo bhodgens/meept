@@ -91,6 +91,22 @@ All config uses **JSON5** format. Templates in `config/`, copied on
   positive; inside a pass, a zero field takes the store default (500 clips,
   60 minutes).
 - **Log level**: `log_level` field in `~/.meept/meept.json5` (NOT env vars)
+- **Hygiene** (worktree/scratch hygiene enforcement, plan
+  20261221-worktree-hygiene): the `hygiene` block in `~/.meept/meept.json5`
+  is the daemon-level posture for worktree placement, extra scratch roots,
+  and the merge closeout gate. Absent block = the shipped defaults (an
+  older installed home behaves identically). Tilde-prefixed roots are
+  ~-expanded at load; the session scratch dir is always admitted and is
+  NOT listed in `scratch_roots` (that list is the EXTRA daemon-level roots).
+
+  | key | type | default | effect |
+  |-----|------|---------|--------|
+  | `hygiene.worktree_root` | string | `""` | daemon-level worktree root override; empty = per-project `<project>/.git-worktrees` (existing behavior) |
+  | `hygiene.scratch_roots` | []string | `[]` | extra writable scratch roots admitted to the session path jail (tilde-expanded at load) |
+  | `hygiene.big_scratch_root` | string | `""` | one additional large-scratch root; empty = none admitted |
+  | `hygiene.closeout_gate` | string | `"warn"` | merge-closeout gate posture: `off` \| `warn` \| `push`; unknown values fail config load with a named error |
+  | `hygiene.prune_merged_worktrees` | bool | `false` | opt-in sweep that prunes worktrees whose branch is fully merged |
+  | `hygiene.scratch_max_age_days` | int | `14` | scratch-entry age before hygiene sweeps consider it stale; negative values fail config load |
 - **Log size cap**: `daemon.log_max_bytes` bounds `~/.meept/meept.log` (default
   256 MiB, 3 retained generations, worst case 3x). Enforced in-process by
   `internal/logrotate` — a spawner holds the log fd open for the daemon's whole

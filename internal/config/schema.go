@@ -112,6 +112,7 @@ type Config struct {
 	Metrics             MetricsConfig             `json:"metrics"              toml:"metrics"`
 	GitHub              GitHubConfig              `json:"github"               toml:"github"`
 	Intake              IntakeConfig              `json:"intake"               toml:"intake"`
+	Hygiene             HygieneConfig             `json:"hygiene"              toml:"hygiene"`
 	// Tools is the ROOT [tools] section (registry tool-execution
 	// defaults, HI-3) — NOT the nested [agent.tools] (AgentToolsConfig)
 	// above. The daemon arms tools.Registry from it at construction.
