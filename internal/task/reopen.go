@@ -11,10 +11,10 @@ import (
 // the same durable transaction of intent: an abandoned Reopen that is never
 // persisted writes no audit row, and a persisted reopen always carries one.
 //
-// The task-level table has no dedicated task column — rows are keyed by
-// step_id (task-level reopen rows key step_id to the TASK id; the FK on
-// task_steps(id) is not enforced by the tasks-DB DSN, which never enables
-// foreign_keys). See Discovered issues in the leaf report.
+// Task-level rows carry task_id set and step_id NULL (issue #252 added the
+// task_id slot; before it, task-level rows rode step_id with the
+// task_steps(id) FK unenforced because the tasks-DB DSN never enables
+// foreign_keys).
 type taskAuditNote struct {
 	From   TaskState
 	To     TaskState
@@ -53,17 +53,16 @@ func (t *Task) takePendingReopenAudit() *taskAuditNote {
 	return note
 }
 
-// RecordTaskTransition writes a TASK-LEVEL row into task_state_transitions.
-// Step-level writers key step_id to the step; task-level reopen rows key
-// step_id to the task id (the table has no separate task column and the
-// tasks-DB connection does not enforce the task_steps FK). Failures are the
-// caller's to log — mirroring the StepStore transition writers, which Warn
-// and continue rather than failing the state write.
+// RecordTaskTransition writes a TASK-LEVEL row into task_state_transitions:
+// task_id carries the task id and step_id stays NULL (issue #252). The
+// step-level writers (StepStore transition inserts) key step_id as before.
+// Failures are the caller's to log — mirroring the StepStore transition
+// writers, which Warn and continue rather than failing the state write.
 func (s *Store) RecordTaskTransition(taskID string, from, to TaskState, reason string) error {
 	_, err := s.db.Exec(`
-		INSERT INTO task_state_transitions (step_id, from_state, to_state, reason, agent_id, timestamp)
-		VALUES (?, ?, ?, ?, ?, ?)`,
-		taskID, string(from), string(to),
+		INSERT INTO task_state_transitions (step_id, task_id, from_state, to_state, reason, agent_id, timestamp)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		nil, taskID, string(from), string(to),
 		nullableString(reason), nullableString(""),
 		time.Now().UTC().Format(time.RFC3339),
 	)

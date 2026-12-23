@@ -108,6 +108,42 @@ func migrations() []migrate.Migration {
 			SQL:     "ALTER TABLE task_steps ADD COLUMN review_waived BOOLEAN DEFAULT FALSE",
 			Guard:   taskStepsColumnMissingGuard("review_waived"),
 		},
+		{
+			// Task-keyed schema slot for task_state_transitions (issue
+			// #252): TASK-LEVEL audit rows (reopen, and the #253
+			// transition write) used to ride the step_id column with the
+			// task_steps(id) FK unenforced — the schema lied and
+			// step_id-keyed joins were polluted by task ids. Task-level
+			// rows now carry task_id set and step_id NULL; step-level
+			// rows keep step_id as-is with task_id NULL. Fresh databases
+			// get it from the StepStore CREATE script; this guarded step
+			// covers pre-registry databases. Version 34: appended after
+			// task_steps.review_waived (33) — the registry history stays
+			// contiguous.
+			Version: 34,
+			Name:    "task_state_transitions.task_id task-keyed audit slot",
+			SQL: "ALTER TABLE task_state_transitions ADD COLUMN task_id TEXT;\n" +
+				"ALTER TABLE task_state_transitions RENAME TO task_state_transitions_old;\n" +
+				"CREATE TABLE task_state_transitions (\n" +
+				"	id          INTEGER PRIMARY KEY AUTOINCREMENT,\n" +
+				"	step_id     TEXT,\n" +
+				"	task_id     TEXT,\n" +
+				"	from_state  TEXT NOT NULL,\n" +
+				"	to_state    TEXT NOT NULL,\n" +
+				"	reason      TEXT,\n" +
+				"	agent_id    TEXT,\n" +
+				"	timestamp   DATETIME DEFAULT CURRENT_TIMESTAMP,\n" +
+				"	FOREIGN KEY (step_id) REFERENCES task_steps(id) ON DELETE CASCADE\n" +
+				");\n" +
+				"INSERT INTO task_state_transitions (id, step_id, task_id, from_state, to_state, reason, agent_id, timestamp)\n" +
+				"	SELECT id, step_id, task_id, from_state, to_state, reason, agent_id, timestamp FROM task_state_transitions_old;\n" +
+				"DROP TABLE task_state_transitions_old;\n" +
+				"DROP INDEX IF EXISTS idx_task_state_transitions_step_id;\n" +
+				"CREATE INDEX IF NOT EXISTS idx_task_state_transitions_step_id ON task_state_transitions(step_id);\n" +
+				"CREATE INDEX IF NOT EXISTS idx_task_state_transitions_task_id ON task_state_transitions(task_id);\n" +
+				"CREATE INDEX IF NOT EXISTS idx_task_state_transitions_timestamp ON task_state_transitions(timestamp DESC)",
+			Guard: taskStateTransitionsColumnMissingGuard("task_id"),
+		},
 	}
 }
 
@@ -189,6 +225,24 @@ func taskStepsColumnMissingGuard(column string) func(*sql.DB) (bool, error) {
 			return false, nil
 		}
 		has, err := migrate.ColumnExists(db, "task_steps", column)
+		return !has, err
+	}
+}
+
+// taskStateTransitionsColumnMissingGuard is the task_state_transitions twin
+// of taskStepsColumnMissingGuard: same table-presence short-circuit, since
+// StepStore.migrate creates the table after Store.migrate runs the registry
+// history on a fresh database.
+func taskStateTransitionsColumnMissingGuard(column string) func(*sql.DB) (bool, error) {
+	return func(db *sql.DB) (bool, error) {
+		exists, err := migrate.TableExists(db, "task_state_transitions")
+		if err != nil {
+			return false, err
+		}
+		if !exists {
+			return false, nil
+		}
+		has, err := migrate.ColumnExists(db, "task_state_transitions", column)
 		return !has, err
 	}
 }
