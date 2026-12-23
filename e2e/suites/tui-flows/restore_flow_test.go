@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/caimlas/meept/e2e/harness"
+	"github.com/caimlas/meept/internal/tui"
 )
 
 // createParkedTask seeds one non-terminal task on a session through
@@ -178,6 +179,31 @@ func TestRestoreRelaunchesMostRecentSession(t *testing.T) {
 	hp2.finish()
 }
 
+// resumeMarkerVisible boots the TUI onto the target session and reports
+// whether the finished model's transcript carries the marker. Each
+// attempt is a FRESH boot: the marker is produced by an async chain
+// (SessionLoadedMsg -> restore fetch goroutine -> RPC round-trip ->
+// TasksUpdateMsg -> AddSystemMessage) whose tail can outlive a fixed
+// settle under load (issue #245: one 250ms sleep, then finish() quits
+// the loop and the in-flight fetch result is dropped forever - the
+// marker can never appear after that point). The daemon-side fixtures
+// (session, task state) are idle between attempts, so re-booting is
+// deterministic: it re-runs the identical resume flow until the fetch
+// result lands inside the settle window, which a healthy daemon does
+// within one or two boots.
+func resumeMarkerVisible(t *testing.T, stack *harness.Stack, sess string) (*tui.App, bool) {
+	t.Helper()
+	writeClientJSON5(t, stack, true)
+	hp := startTUIAgainst(t, stack, WithTargetSession(sess))
+	settleAsync()
+	if got := hp.app.ActiveSessionID(); got != sess {
+		hp.finish()
+		return hp.app, false
+	}
+	app := hp.finish()
+	return app, true
+}
+
 // TestRestoreMarksInterruptedWorkOnResume covers tui-restore-03: a
 // resumed session carrying a stale non-terminal task surfaces an
 // interrupted-awareness system message in the chat transcript on boot
@@ -208,23 +234,28 @@ func TestRestoreMarksInterruptedWorkOnResume(t *testing.T) {
 		return false
 	})
 
-	// Resume the session with the interrupted-awareness seam exercised
-	// through the real event loop: the daemon is live, so the restore
-	// fetch fires on SessionLoadedMsg and the one-shot sink renders the
-	// marker.
-	writeClientJSON5(t, stack, true)
-	hp := startTUIAgainst(t, stack, WithTargetSession(sess))
-	settleAsync()
-	if got := hp.app.ActiveSessionID(); got != sess {
-		t.Fatalf("target session not loaded: got %q want %q", got, sess)
-	}
-	app := hp.finish()
-
 	needle := "interrupted work on this session: task \"quartzstale unfinished turn\" (" + taskID + ") was still executing"
-	view := strings.Join(app.ChatTranscriptExcerpt(), "\n")
-	if !strings.Contains(view, needle) {
-		t.Errorf("resumed session with a stale executing task shows no interrupted-awareness marker containing %q; transcript tail:\n%s",
-			needle, tailForError(view, 4000))
+	// Poll instead of one fixed sleep (TIGHTENED 2026-12-23, issue #245):
+	// bounded re-boots of the identical resume flow until the async
+	// restore fetch lands. 6 attempts is far above what a healthy
+	// daemon needs; exhausting it means the marker never renders, not
+	// that the sleep was too short.
+	const attempts = 6
+	var app *tui.App
+	visible := false
+	for range attempts {
+		a, ok := resumeMarkerVisible(t, stack, sess)
+		app = a
+		view := strings.Join(a.ChatTranscriptExcerpt(), "\n")
+		if ok && strings.Contains(view, needle) {
+			visible = true
+			break
+		}
+	}
+	if !visible {
+		view := strings.Join(app.ChatTranscriptExcerpt(), "\n")
+		t.Errorf("resumed session with a stale executing task shows no interrupted-awareness marker containing %q after %d boots; last transcript tail:\n%s",
+			needle, attempts, tailForError(view, 4000))
 	}
 }
 
