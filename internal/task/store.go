@@ -950,20 +950,47 @@ func (s *Store) RecoverStaleTasks(journal turnjournal.JournalStore, jobs queue.Q
 }
 
 // journalReclaimableTasks is the set of task IDs the boot rehydrate will
-// resume. A nil journal or a nil queue means rehydrate will not run, so
-// the set is empty and the sweep keeps every abandoned row. An OpenRuns
-// failure is returned: the caller must not force-fail a step it cannot
-// classify. A per-turn job lookup failure spares that turn (the safe
-// direction) and the sweep continues.
+// resume, UNION the set of tasks whose queue job is still non-terminal
+// (issue #309). The queue-state half runs whenever a queue is wired,
+// regardless of the journal flag: ResetStaleClaimsAtStartup re-pends
+// crash-orphaned claims and the worker pool re-runs those jobs on EVERY
+// boot, so a task row force-failed here while its job is claimable would
+// be resurrected by that job's own completion — the race issue #309
+// names. The spare decision therefore keys on the job state the boot
+// will actually act on, not on whether the journal happens to be on.
+// An OpenRuns failure is returned: the caller must not force-fail a step
+// it cannot classify. A per-turn job lookup failure spares that turn
+// (the safe direction) and the sweep continues. A nil queue skips the
+// sweep's job-state half (nothing can be re-run, so every row is
+// honestly abandoned).
 func (s *Store) journalReclaimableTasks(ctx context.Context, journal turnjournal.JournalStore, jobs queue.Queue) (map[string]struct{}, error) {
-	if journal == nil || jobs == nil {
-		return nil, nil //nolint:nilnil // documented no-rehydrate posture: nil set = the sweep keeps every abandoned row
+	if jobs == nil {
+		return nil, nil //nolint:nilnil // documented no-requeue posture: nil set = the sweep keeps every abandoned row
+	}
+
+	spare := make(map[string]struct{})
+
+	// Issue #309: every task with a non-terminal project_task job is
+	// spared, journal or not — the claim reset can re-pend that job and
+	// the worker pool can complete it, and a completion must never
+	// overwrite this sweep's verdict on the task. With the journal off
+	// this is the entire spare list; with the journal on the runs loop
+	// below adds the same turns (idempotent set semantics).
+	pendingRows, err := s.rowsWithResumableProjectTask(ctx, jobs)
+	if err != nil {
+		return nil, err
+	}
+	for id := range pendingRows {
+		spare[id] = struct{}{}
+	}
+
+	if journal == nil {
+		return spare, nil
 	}
 	runs, err := journal.OpenRuns(ctx)
 	if err != nil {
 		return nil, err
 	}
-	spare := make(map[string]struct{})
 	for _, run := range runs {
 		if run.TurnID == "" {
 			continue
@@ -981,6 +1008,41 @@ func (s *Store) journalReclaimableTasks(ctx context.Context, journal turnjournal
 	}
 	return spare, nil
 }
+
+// rowsWithResumableProjectTask lists the task IDs that currently own at
+// least one non-terminal project_task job (pending/claimed/processing/
+// failed — the same states projectTaskResumable answers on). Issue #309:
+// these tasks are spared from the boot force-fail sweep because their job
+// can still be claimed and completed by this boot, which would overwrite
+// the sweep's verdict. The query is bounded by the queue's own index; a
+// lookup failure is returned (the caller must not force-fail rows it
+// cannot classify).
+func (s *Store) rowsWithResumableProjectTask(ctx context.Context, jobs queue.Queue) (map[string]struct{}, error) {
+	// The queue owns the job table; this store reads through the Queue
+	// surface (ListByState) so no second DB handle to the jobs database
+	// is opened. pending + claimed + processing + failed are the exact
+	// states projectTaskResumable treats as resumable.
+	resumable := make(map[string]struct{})
+	for _, state := range []queue.JobState{queue.StatePending, queue.StateClaimed, queue.StateProcessing, queue.StateFailed} {
+		listed, err := jobs.ListByState(ctx, state, jobSweepScanLimit)
+		if err != nil {
+			return nil, fmt.Errorf("failed to list %s jobs for the boot spare sweep: %w", state, err)
+		}
+		for _, j := range listed {
+			if j == nil || j.Type != queue.JobTypeProjectTask || j.TaskID == "" {
+				continue
+			}
+			resumable[j.TaskID] = struct{}{}
+		}
+	}
+	return resumable, nil
+}
+
+// jobSweepScanLimit bounds the per-state scan in rowsWithResumableProjectTask.
+// A queue with more pending project_task jobs than this is a pathological
+// backlog; the boot sweep's own SELECT already caps nothing (it walks the
+// whole tasks table), so this bound is generous by design.
+const jobSweepScanLimit = 10000
 
 // projectTaskResumable reports whether the rehydrate requeue closure will
 // put this turn's job back to pending. Issue #257: it scans ALL
