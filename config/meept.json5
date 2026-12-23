@@ -883,6 +883,23 @@
     "default_branch": "main",                 // Default branch for new checkouts
   },
 
+  // Worktree/scratch hygiene (plan 20261221-worktree-hygiene): daemon-level
+  // posture for worktree placement, extra scratch roots, and the merge
+  // closeout gate. Drift: commented template block; absent from installed
+  // homes by design — absent = package defaults (per-project
+  // .git-worktrees, no extra scratch roots, closeout gate "warn", 14-day
+  // scratch age). The session scratch dir is always admitted and is NOT
+  // listed in scratch_roots; that list is the EXTRA daemon-level roots.
+  // Tilde-prefixed roots are ~-expanded at load.
+  "hygiene": {
+    // "worktree_root": "",                     // empty = per-project <project>/.git-worktrees
+    // "scratch_roots": ["~/.meept/scratch2"],  // extra writable scratch roots
+    // "big_scratch_root": "",                  // one large-scratch root; empty = none
+    // "closeout_gate": "warn",                 // off | warn | push (unknown value fails load)
+    // "prune_merged_worktrees": false,         // opt-in merged-worktree prune sweep
+    // "scratch_max_age_days": 14,              // scratch staleness horizon
+  },
+
   // Recents tracking for /project typeahead (project paths recently used).
   "projects_recent": {
     "max_entries": 50,                          // Max recent paths to retain

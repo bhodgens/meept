@@ -75,6 +75,16 @@ func (c *Config) ValidateAll() error {
 		return fmt.Errorf("daemon config: %w", err)
 	}
 
+	// Validate the [hygiene] block (plan 20261221-worktree-hygiene,
+	// contract C1) at the daemon's pre-start boundary: closeout_gate
+	// enum + scratch_max_age_days. Unconditional — the default block
+	// ("warn", 14) always passes, and load-boundary validation already
+	// covers file loads, so this is idempotent re-validation for paths
+	// that build a Config programmatically.
+	if err := c.Hygiene.Validate(); err != nil {
+		return fmt.Errorf("hygiene config: %w", err)
+	}
+
 	// Normalize memory.tiers at the daemon's pre-start boundary (leaf
 	// 03-tierpolicy-daemon T1): NormalizeMemoryTiersDefaults is
 	// idempotent, so repeat validation is silent and the tiers adapter
