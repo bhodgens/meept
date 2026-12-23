@@ -56,6 +56,26 @@ func gatePruneRun(args ...string) (int, string) {
 	return code, stdout.String()
 }
 
+// gateGitOK reports whether a git probe command exits zero (e.g.
+// rev-parse --verify on a branch) without failing the test.
+func gateGitOK(t *testing.T, dir string, args ...string) bool {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	return cmd.Run() == nil
+}
+
+// gateBranchExists probes refs/heads/<branch>.
+func gateBranchExists(t *testing.T, repo, branch string) bool {
+	t.Helper()
+	return gateGitOK(t, repo, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch)
+}
+
+// gateWtListed reports whether git still registers path as a worktree.
+func gateWtListed(t *testing.T, repo, path string) bool {
+	t.Helper()
+	return strings.Contains(gateGit(t, repo, "worktree", "list", "--porcelain"), path)
+}
+
 // TestWorktreePrunePredicate pins the positive arm of the [C5] predicate and
 // its enforcement gates:
 //
