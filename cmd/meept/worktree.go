@@ -149,6 +149,32 @@ func classifyWorktrees(repo string, live worktreeLiveFunc) []worktreeViolation {
 	return violations
 }
 
+// hasOwnCommits reports whether the worktree's branch carries at least one
+// commit of its own — i.e. its HEAD is not the repository root commit. A
+// branch that never advanced past the root never contributed work, so there
+// is nothing integrated and nothing to prune: it is NOT merged, even though
+// the loose ancestor check trivially passes (HEAD == main's tip in a fresh
+// repo). Any git failure counts as "no own work" to keep the posture
+// conservative.
+func hasOwnCommits(worktreePath string) bool {
+	head, err := exec.Command("git", "-C", worktreePath, "rev-parse", "HEAD").Output()
+	if err != nil {
+		return false
+	}
+	roots, err := exec.Command("git", "-C", worktreePath,
+		"rev-list", "--max-parents=0", "HEAD").Output()
+	if err != nil {
+		return false
+	}
+	headHash := strings.TrimSpace(string(head))
+	for _, line := range strings.Split(strings.TrimSpace(string(roots)), "\n") {
+		if strings.TrimSpace(line) == headHash {
+			return false // HEAD is the root commit: branch made no commits
+		}
+	}
+	return true
+}
+
 // classifyOne assigns one linked worktree its single class; only merged
 // worktrees are violations per [C4].
 func classifyOne(repo, path string, live worktreeLiveFunc) []worktreeViolation {
@@ -156,9 +182,15 @@ func classifyOne(repo, path string, live worktreeLiveFunc) []worktreeViolation {
 		return []worktreeViolation{{class: "stale", path: path}}
 	}
 
-	// Merged = worktree HEAD is an ancestor of main. A missing/invalid main
-	// or detached HEAD simply means "not merged": no violation.
-	merged := exec.Command("git", "-C", repo, "merge-base", "--is-ancestor", "HEAD", "main").Run() == nil
+	// Merged = the WORKTREE's HEAD is a STRICT ancestor of main: HEAD is
+	// reachable from main AND main has advanced past it (the branch was
+	// actually integrated — main contains commits the branch lacks, at
+	// minimum the merge itself). The check runs with -C path so HEAD is the
+	// worktree's own HEAD, not the main repo's. A worktree sitting exactly
+	// at main's tip never went through a merge and never contributed work,
+	// so it is NOT merged (gate fixture: "no commits beyond main").
+	merged := exec.Command("git", "-C", path, "merge-base", "--is-ancestor", "HEAD", "main").Run() == nil &&
+		hasOwnCommits(path)
 	if !merged {
 		return nil
 	}
@@ -215,6 +247,7 @@ Examples:
 	}
 
 	cmd.AddCommand(newWorktreeAuditCmd())
+	cmd.AddCommand(newWorktreePruneCmd())
 
 	return cmd
 }
