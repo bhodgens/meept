@@ -144,6 +144,16 @@ type PlanRequest struct {
 	// signals; 0 here means unclassified) = R7 inert on the async lane.
 	Difficulty int `json:"difficulty,omitempty"`
 
+	// Unattended carries the C6 unattended posture of a scheduler-stamped
+	// dispatch (leaf 03-unattended-perms multi-lane follow-up): the same
+	// lane as RequestModel/Difficulty. StrategicPlanner.Plan merges it
+	// into the task's unattended_posture metadata — the channel the
+	// step-job processor reads to arm the task-scoped loop one-shot, the
+	// async twin of RouteToAgent's sync arm. nil = an interactive plan
+	// request: no metadata block is written, the step loop stays
+	// privileged exactly as before (D2).
+	Unattended *tools.UnattendedPosture `json:"unattended_posture,omitempty"`
+
 	// M6/D3 (2026-11-27): the AutoSeal field and its requiresApproval
 	// bypass are DELETED. The lexical verdict died with f182dea6; the
 	// handler producer died with the M6 follow-up. Approval posture is
@@ -900,6 +910,39 @@ func (sp *StrategicPlanner) Plan(ctx context.Context, req PlanRequest) error {
 			t.Metadata = json.RawMessage(metaJSON)
 			if err := sp.taskStore.Update(t); err != nil {
 				sp.logger.Warn("Failed to persist turn difficulty on task",
+					"task_id", req.TaskID, "error", err)
+			}
+		}
+	}
+
+	// C6 multi-lane posture (leaf 03-unattended-perms follow-up): merge
+	// the scheduler dispatch's posture into the task's unattended_posture
+	// metadata — the SAME channel RequestModel/turn_difficulty use. The
+	// step-job processor reads it and arms the task-scoped loop one-shot
+	// before the step's tools run, so C6 enforcement reaches the async
+	// lane (pre-fix: a scheduler job classified into task dispatch ran
+	// every step fully privileged). A nil posture (every interactive
+	// plan) writes NO block: the metadata stays byte-identical (D2).
+	// Independent of the two keys above — written even when they exist.
+	if req.Unattended != nil && req.Unattended.Source != "" {
+		meta := map[string]any{}
+		if len(t.Metadata) > 0 {
+			if err := json.Unmarshal(t.Metadata, &meta); err != nil {
+				sp.logger.Warn("Failed to parse task metadata for posture merge",
+					"task_id", req.TaskID, "error", err)
+				meta = map[string]any{}
+			}
+		}
+		meta["unattended_posture"] = map[string]any{
+			"source":       req.Unattended.Source,
+			"job_id":       req.Unattended.JobID,
+			"permission":   req.Unattended.Permission,
+			"session_root": req.Unattended.SessionRoot,
+		}
+		if metaJSON, mErr := json.Marshal(meta); mErr == nil {
+			t.Metadata = json.RawMessage(metaJSON)
+			if err := sp.taskStore.Update(t); err != nil {
+				sp.logger.Warn("Failed to persist unattended posture on task",
 					"task_id", req.TaskID, "error", err)
 			}
 		}

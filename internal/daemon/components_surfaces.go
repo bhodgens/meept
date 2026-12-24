@@ -917,6 +917,23 @@ func (p *AgentJobProcessor) Process(ctx context.Context, job *queue.Job) (any, e
 						agentLoop.ArmTurnDifficulty(dVal)
 					}
 				}
+				// C6 multi-lane posture (leaf 03-unattended-perms
+				// follow-up): the scheduler dispatch's posture rides the
+				// task's unattended_posture metadata (written by
+				// StrategicPlanner.Plan from the plan request — the same
+				// channel as turn_difficulty above). Arm the EXECUTING
+				// loop before the step's tools run (executeToolCallsUngated
+				// threads l.GetUnattendedPosture() onto the tool context,
+				// where the executor posture gate reads it) and clear it
+				// when the job returns — a task-scoped loop can outlive
+				// this step, and a latched posture would silently enforce
+				// on turns that never declared one. No block / a malformed
+				// block (fail-closed reader) arms nothing: every
+				// interactive task step runs byte-identically (D2).
+				if p, ok := agent.UnattendedPostureFromTaskMetadata(tk.Metadata); ok {
+					agentLoop.SetUnattendedPosture(p)
+					defer agentLoop.SetUnattendedPosture(tools.UnattendedPosture{})
+				}
 			} else {
 				p.logger.Warn("Failed to parse task metadata for turn difficulty",
 					"task_id", job.TaskID, "error", mErr)

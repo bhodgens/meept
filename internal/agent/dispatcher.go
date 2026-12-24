@@ -27,6 +27,7 @@ import (
 	"github.com/caimlas/meept/internal/skills"
 	"github.com/caimlas/meept/internal/task"
 	"github.com/caimlas/meept/internal/templates"
+	"github.com/caimlas/meept/internal/tools"
 )
 
 // anaphoraForRegex matches "do the same for X" patterns for anaphora resolution.
@@ -310,6 +311,18 @@ type DispatchResult struct {
 	// model; the agent's alias/default chain runs unchanged. Tagged json:"-"
 	// (operational metadata, not user-facing serialization).
 	RequestModel string `json:"-"`
+
+	// Unattended carries the C6 unattended posture of a scheduler-stamped
+	// delivery (leaf 03-unattended-perms multi-lane follow-up), resolved
+	// handler-side (unattendedPostureFor) and threaded through the dispatch
+	// ctx onto every lane's result. RouteToAgent arms it on the executing
+	// loop through the SAME one-shot idiom as the handler's direct path
+	// (set + deferred zero-clear); publishPlanRequest rides it to the
+	// async step lane via task metadata. nil = an interactive turn — the
+	// entire multi-agent surface keeps today's behavior exactly (D2).
+	// Tagged json:"-" like RequestModel (operational metadata, in-process
+	// transport only; the async wire form is the PlanRequest flat fields).
+	Unattended *tools.UnattendedPosture `json:"-"`
 
 	// ReasoningOverride carries the parsed user reasoning directive (if any)
 	// so downstream code can forward it to the agent loop. When non-nil, it
@@ -1042,6 +1055,18 @@ func (d *Dispatcher) ClassifyAndRoute(ctx context.Context, input, sessionID stri
 		}
 		if turnResult != nil && d.threadRouter != nil && turnResult.CrossThreadContext == "" {
 			turnResult.CrossThreadContext = d.threadRouter.CrossThreadContext(sessionID, "")
+		}
+		// C6 multi-lane posture (leaf 03-unattended-perms follow-up): the
+		// handler-resolved posture rides the dispatch ctx (threaded at the
+		// ClassifyAndRoute call site) and lands on EVERY result lane here —
+		// the same deferred-stamp coverage the thread id above uses, so the
+		// named-agent/prefilter/clarification early returns cannot forget
+		// it. An unstamped (interactive) ctx stamps nothing: the field
+		// stays nil and every lane behaves byte-identically (D2).
+		if turnResult != nil && turnResult.Unattended == nil {
+			if p, ok := UnattendedPostureFromDispatchContext(ctx); ok {
+				turnResult.Unattended = &p
+			}
 		}
 	}()
 
@@ -3758,6 +3783,22 @@ func (d *Dispatcher) RouteToAgent(ctx context.Context, result *DispatchResult, c
 	// runs the alias/default chain).
 	agent.ApplyRequestModel(result.RequestModel)
 
+	// C6 multi-lane posture (leaf 03-unattended-perms follow-up): a
+	// scheduler-stamped dispatch classified into this lane arms the
+	// EXECUTING loop's posture through the same ONE-SHOT idiom as the
+	// handler's direct path — set before the run (executeToolCallsUngated
+	// threads l.GetUnattendedPosture() onto the tool context, where leaf
+	// 02's executor gate reads it) and deferred-clear after, so a shared
+	// session/registry loop never latches the posture into later
+	// interactive turns (D2: result.Unattended nil = no arm = today,
+	// byte-identical). Pre-fix this lane carried no posture at all: with
+	// multiagent.enabled every scheduler chat.request that classified
+	// into RouteToAgent bypassed C6 enforcement entirely.
+	if result.Unattended != nil && result.Unattended.Source != "" {
+		agent.SetUnattendedPosture(*result.Unattended)
+		defer agent.SetUnattendedPosture(tools.UnattendedPosture{})
+	}
+
 	// Per-turn routing difficulty (sovereign-router-parity leaf 07, R7):
 	// project the classified Intent onto the frozen C11 table and arm the
 	// loop's one-shot seam. reasoningCycle's FIRST alias resolve consumes
@@ -3849,6 +3890,10 @@ func (d *Dispatcher) RouteToAgent(ctx context.Context, result *DispatchResult, c
 			// Preserve multimodal parts for the next hop so attachments are
 			// not silently dropped during report-router handoffs.
 			Parts: result.Parts,
+			// C6 posture survives the handoff hop: an unattended turn that
+			// routes to the next agent stays unattended (the recursion
+			// arms each hop's loop with the same one-shot idiom).
+			Unattended: result.Unattended,
 			// Carry the hop count forward so the router's maxDepth guard
 			// terminates a mutual-routing pair instead of recursing forever.
 			HandoffDepth: result.HandoffDepth + 1,

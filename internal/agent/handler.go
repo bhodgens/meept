@@ -1358,7 +1358,17 @@ func (h *ChatHandler) handleRequest(ctx context.Context, msg *models.BusMessage)
 		// the ORIGINAL turn id onto the plan row — the terminal relay then
 		// re-broadcasts under the acked id. No-op for legacy untracked
 		// turns (req.TurnID == "" keeps ctx unchanged).
-		result, dispatchErr = h.dispatcher.ClassifyAndRoute(WithChatTurnID(ctx, req.TurnID), req.Message, conversationID, req.Parts, req.AgentID, req.Model)
+		//
+		// C6 multi-lane posture (leaf 03-unattended-perms follow-up): the
+		// scheduler-resolved posture rides the dispatch ctx so every lane
+		// the classifier can answer with (RouteToAgent sync, async task
+		// dispatch, and all early-return results) inherits it — the ctx
+		// route, verified end-to-end: ClassifyAndRoute never re-derives the
+		// ctx on any path to a result build. Interactive reqs resolve
+		// ok=false: ctx unchanged, every result's Unattended stays nil (D2).
+		dispatchPosture, _ := h.unattendedPostureFor(req)
+		dispatchCtx := ContextWithUnattendedPostureForDispatch(WithChatTurnID(ctx, req.TurnID), dispatchPosture)
+		result, dispatchErr = h.dispatcher.ClassifyAndRoute(dispatchCtx, req.Message, conversationID, req.Parts, req.AgentID, req.Model)
 
 		inputSummary := extractSummary(req.Message)
 		hasParts := len(req.Parts) > 0
@@ -2256,6 +2266,16 @@ func (h *ChatHandler) publishPlanRequest(result *DispatchResult, sessionID strin
 		// step-job processor arms the executing loop one-shot — the
 		// async twin of RouteToAgent's interactive arm.
 		Difficulty: llm.DeriveDifficulty(result.Intent.SuggestedMode, result.Intent.RequiresPlanning, len(result.OriginalInput)),
+		// C6 multi-lane posture (leaf 03-unattended-perms follow-up): a
+		// scheduler-stamped dispatch's posture rides the plan request the
+		// SAME lane as RequestModel/Difficulty and lands on the task's
+		// unattended_posture metadata (StrategicPlanner.Plan) so the
+		// step-job processor arms the task-scoped loop — the async twin of
+		// RouteToAgent's sync arm. Pre-fix the async task lane carried no
+		// posture at all: a scheduler job classified into task dispatch
+		// ran its steps fully privileged (the C6 bypass). nil = nothing
+		// stamped (interactive dispatch, D2).
+		Unattended: result.Unattended,
 	}
 
 	// Session execution context (quickplan-mode leaf 02 / master Contract
