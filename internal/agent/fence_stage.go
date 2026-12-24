@@ -162,74 +162,38 @@ func (s jailedFenceStage) CheckCommand(command, workDir string) error {
 // command against the extra roots (C3 unbound posture). The ordinary
 // CheckCommand pass above already handled substitution refusals and read
 // tokens; this pass applies the writes-only jail to the redirect targets
-// and assignment-shaped paths a write lands on. It mirrors the checker's
-// own token scan minimally: the jail question is asked only for op=="write"
-// tokens, via CheckPathJailed with the extra roots (jailRoot stays empty,
-// so the shape stays the unbound one and the refusal carries the jail
-// error naming the roots).
+// and write-utility operands a write lands on.
+//
+// Issue #317: the scan is no longer duplicated here. The stage asks the
+// checker's authoritative WRITE-token surface —
+// FenceChecker.WriteTargetsOutside (internal/security/fence_write_targets.go)
+// — which runs the SHIPPED tokenizer (quote-aware) + redirect parse with
+// per-target op=="write" semantics: glued 1>>/>| forms, the
+// redirect-target-scoped devNull exemption, write-utility argument runs
+// scoped per utility (sed -i / truncate / shred / patch included) and
+// reset at &&/;/|, and relative targets anchored at workDir. The stage
+// refuses exactly the returned targets via its own CheckPath write branch
+// (CheckPathJailed with the extra roots, jailRoot empty — the unbound
+// shape, refusal carries the jail error naming the roots).
 func (s jailedFenceStage) jailUnboundCommandWrites(command, workDir string) error {
-	// Reuse the concrete checker's jailed scan for the WRITE direction by
-	// giving it the extras as its FULL jail root set with a sentinel jail
-	// root no path can match: CheckPathJailed refuses every op against the
-	// union, so we instead ask the per-token question ourselves through
-	// CheckPathJailed with the same extras the stage carries — the stage's
-	// own CheckPath write branch is that question. The checker does not
-	// expose its tokenizer, so the stage scans with a minimal split on
-	// whitespace + the redirect operators the shipped scan handles
-	// (">", ">>", "2>", "&>", "1>", inline forms), judging targets with
-	// op=="write".
-	for _, target := range unboundWriteTargets(command) {
+	// The concrete *FenceChecker carries the authoritative scan; a
+	// checker without it (a test double pre-dating #317) cannot answer,
+	// and the stage falls back to refusing nothing rather than guessing
+	// the token shapes again — the duplicated scan is exactly what #317
+	// removes.
+	type writeTargetProbe interface {
+		WriteTargetsOutside(cmd string, workDir string, roots []string) []string
+	}
+	probe, ok := s.fc.(writeTargetProbe)
+	if !ok {
+		return nil
+	}
+	for _, target := range probe.WriteTargetsOutside(command, workDir, s.jailExtraRoots()) {
 		if err := s.CheckPath(target, "write"); err != nil {
 			return fmt.Errorf("fence: redirect target outside project root: %q", target)
 		}
 	}
 	return nil
-}
-
-// unboundWriteTargets extracts the WRITE-shaped tokens of a command: the
-// redirect targets (the same operator set internal/security's scan
-// handles) plus the output arguments of write-class utilities (tee, dd,
-// cp/mv INTO — the H1 posture carried to the unbound stage: "tee <path>"
-// writes <path> even though the token is not a redirect). Best-effort:
-// anything the checker's ordinary pass already refused never reaches
-// here.
-func unboundWriteTargets(command string) []string {
-	tokens := strings.Fields(command)
-	var targets []string
-	writeUtility := false
-	for i, tok := range tokens {
-		// Write-class utilities: their trailing non-flag path arguments
-		// are write targets (the last one for tee/dd; for cp/mv the
-		// DESTINATION is the final argument).
-		switch tok {
-		case "tee", "dd", "cp", "mv", "install", "rsync":
-			writeUtility = true
-			continue
-		}
-		if strings.HasPrefix(tok, "-") {
-			continue
-		}
-		if tok == ">" || tok == ">>" || tok == "2>" || tok == "&>" || tok == "1>" {
-			if i+1 < len(tokens) {
-				targets = append(targets, strings.TrimLeft(tokens[i+1], "&12"))
-			}
-			continue
-		}
-		if strings.HasPrefix(tok, ">") || strings.HasPrefix(tok, "2>") || strings.HasPrefix(tok, "&>") {
-			if remainder := strings.TrimLeft(tok, ">&12"); remainder != "" && remainder != tok {
-				targets = append(targets, remainder)
-			}
-			continue
-		}
-		if writeUtility {
-			// The LAST positional path argument of a write-class utility
-			// is its destination; simpler posture for the unbound jail:
-			// jail EVERY positional argument (tee's stdin file list and
-			// dd's of= aside, all of them land on disk).
-			targets = append(targets, tok)
-		}
-	}
-	return targets
 }
 
 // sessionScratchAllowSet is the rune set allowed in the session-id path
