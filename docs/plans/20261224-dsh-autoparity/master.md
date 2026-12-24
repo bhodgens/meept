@@ -332,11 +332,11 @@ name where the work goes. Silent omission is a defect.
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 01-delivery-targets | IN_PROGRESS | 0 | 01/01 REVIEWED->c1dba4fb4 (2 extra pins accepted); 01/02 dispatched; 01/03 next |
-| 02-manage-surface | PENDING | 0 | waits 05/02 (UpdatedAt) + 01/01 (done) |
+| 01-delivery-targets | IN_PROGRESS | 0 | 01/01 ->c1dba4fb4, 01/02 ->6df4591dc (pinnedSessionID/effectivePin lane accepted; recovery asymmetry filed gh#322); 01/03 dispatched (floor + e2e suite, 'delivery floor active' substring frozen for HTTP 409) |
+| 02-manage-surface | PENDING | 0 | waits 05/02 (UpdatedAt, now dispatched) |
 | 03-unattended-perms | PENDING | 0 | waits 01 chain |
-| 04-automation-gui | IN_PROGRESS | 0 | 04/01 dispatched (amendment: forward-compat whole-JobConfig serialization, no TODOs) |
-| 05-timing-storage | IN_PROGRESS | 0 | 05/01 REVIEWED->9fa824816 (IsOneShotKind exported per steer; scheduler.go fold sites sanctioned); 05/02 next after 01/02 commits jobs.go |
+| 04-automation-gui | IN_PROGRESS | 0 | 04/01 REVIEWED ->7c4ab1977 (config pass-through forward-compat rule landed; 409 substring pre-wired); 04/02 next |
+| 05-timing-storage | IN_PROGRESS | 0 | 05/01 ->9fa824816; 05/02 dispatched (Update-only bump, UpdateLastRun/SetEnabled never bump per R1/R11); 05/03 after |
 
 Status values: PENDING | TESTS_IN_PROGRESS | TESTS_VALIDATED | IN_PROGRESS |
 IMPLEMENTED | REVIEWED | COMPLETE | BLOCKED
