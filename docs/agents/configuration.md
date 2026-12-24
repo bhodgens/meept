@@ -101,12 +101,12 @@ All config uses **JSON5** format. Templates in `config/`, copied on
 
   | key | type | default | effect |
   |-----|------|---------|--------|
-  | `hygiene.worktree_root` | string | `""` | daemon-level worktree root override; empty = per-project `<project>/.git-worktrees` (existing behavior) |
+  | `hygiene.worktree_root` | string | `""` | daemon-level worktree root override; when set, worktrees are created under `<root>/<projectID>/<id>` (WIRED, issue #318: consumed by `CreateWorktree` via `projects.worktree_root`); empty = per-project `<project>/.git-worktrees` |
   | `hygiene.scratch_roots` | []string | `[]` | extra writable scratch roots admitted to the session path jail (tilde-expanded at load) |
   | `hygiene.big_scratch_root` | string | `""` | one additional large-scratch root; empty = none admitted |
-  | `hygiene.closeout_gate` | string | `"warn"` | merge-closeout gate posture: `off` \| `warn` \| `push`; unknown values fail config load with a named error |
+  | `hygiene.closeout_gate` | string | `"warn"` | merge-closeout gate posture: `off` \| `warn` \| `push`; unknown values fail config load with a named error; WIRED (issue #318): the default posture of `meept worktree audit` when `--mode` is absent, so the bare `meept worktree audit` hook is config-driven (`--mode` overrides) |
   | `hygiene.prune_merged_worktrees` | bool | `false` | opt-in sweep that prunes worktrees whose branch is fully merged |
-  | `hygiene.scratch_max_age_days` | int | `14` | scratch-entry age before hygiene sweeps consider it stale; negative values fail config load |
+  | `hygiene.scratch_max_age_days` | int | `14` | scratch-entry age before hygiene sweeps consider it stale; negative values fail config load; ADVISORY (issue #318): consumed by the upcoming hygiene worker (plans/20261221-worktree-hygiene-worker-design.md), no runtime effect until it lands |
 - **Legacy `[projects]` worktree knobs**: the four dormant worktree keys in
   the `[projects]` block of `~/.meept/meept.json5` are dispositioned by plan
   20261221-worktree-hygiene (contract C7). All stay parseable — older
