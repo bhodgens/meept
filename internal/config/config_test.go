@@ -189,6 +189,11 @@ func TestExpandPath(t *testing.T) {
 }
 
 func TestExpandConfigPathsLearning(t *testing.T) {
+	// expandPath redirects ~/<DefaultHomeRel> paths to $MEEPT_HOME when
+	// set; this test asserts the os.UserHomeDir() expansion, so unset the
+	// override (empty string = unset for expandPath) to pin the
+	// environment the assertion depends on.
+	t.Setenv("MEEPT_HOME", "")
 	homeDir, _ := os.UserHomeDir()
 	cfg := DefaultConfig()
 	cfg.Learning.DataDir = "~/.meept/learning"
