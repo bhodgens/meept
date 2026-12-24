@@ -23,11 +23,14 @@ func openRawTransitionDB(t *testing.T, dbPath string) *sql.DB {
 	return db
 }
 
-// countTransitionsWithTaskID counts rows carrying the task_id slot.
+// countTransitionsWithTaskID counts rows carrying the task_id slot. The
+// column is declared DEFAULT ” (migration 34), so step-level rows written
+// without an explicit task_id carry ” — only a NON-EMPTY task_id counts as
+// task-keyed.
 func countTransitionsWithTaskID(t *testing.T, db *sql.DB) int {
 	t.Helper()
 	var n int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM task_state_transitions WHERE task_id IS NOT NULL`).Scan(&n); err != nil {
+	if err := db.QueryRow(`SELECT COUNT(*) FROM task_state_transitions WHERE task_id IS NOT NULL AND task_id <> ''`).Scan(&n); err != nil {
 		t.Fatalf("count task_id rows: %v", err)
 	}
 	return n
@@ -149,7 +152,9 @@ func TestStepTransitionRowUnchanged(t *testing.T) {
 // TestMigration34AddsTaskIDToPre34Database copies the migration-33 pin: a
 // database whose task_state_transitions predates task_id (user_version
 // frozen at 33) must gain the column via guarded registry migration 34 on
-// the next open.
+// the next open — AND the backfill must rescue the mis-keyed rows (task id
+// riding step_id, joinable to nothing) while leaving genuine step rows
+// untouched.
 func TestMigration34AddsTaskIDToPre34Database(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "tasks.db")
 
@@ -179,10 +184,32 @@ func TestMigration34AddsTaskIDToPre34Database(t *testing.T) {
 	if colCount != 0 {
 		t.Fatal("pre-condition failed: task_id still present after DROP")
 	}
+
+	// Seed the two legacy row shapes the backfill must distinguish:
+	// (1) a mis-keyed task row — step_id carries a TASK id that joins to
+	// no real step; (2) a genuine step row — step_id joins task_steps.id.
+	const taskID = "task-legacy-252"
+	if _, err := db.Exec(`INSERT INTO task_state_transitions
+		(step_id, from_state, to_state, reason, timestamp)
+		VALUES (?, 'completed', 'executing', 'legacy reopen ride', '2026-12-22T00:00:00Z')`, taskID); err != nil {
+		t.Fatalf("seed mis-keyed task row: %v", err)
+	}
+	step := NewTaskStep("task-legacy-252", "legacy genuine step", 0)
+	if _, err := db.Exec(`INSERT INTO task_steps
+		(id, task_id, description, sequence, state, created_at, updated_at)
+		VALUES (?, ?, ?, 0, 'completed', '2026-12-22T00:00:00Z', '2026-12-22T00:00:00Z')`,
+		step.ID, "task-legacy-252", "legacy genuine step"); err != nil {
+		t.Fatalf("seed legacy step: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO task_state_transitions
+		(step_id, from_state, to_state, reason, timestamp)
+		VALUES (?, 'pending', 'completed', 'legacy step transition', '2026-12-22T00:00:01Z')`, step.ID); err != nil {
+		t.Fatalf("seed genuine step row: %v", err)
+	}
 	db.Close()
 
 	// Re-open through the real store path: the guarded migration 34 must
-	// fire and add the column.
+	// fire, add the column, and run the NOT EXISTS backfill.
 	reopened, err := NewStore(dbPath, nil)
 	if err != nil {
 		t.Fatalf("re-open store on pre-34 database: %v", err)
@@ -196,6 +223,32 @@ func TestMigration34AddsTaskIDToPre34Database(t *testing.T) {
 	}
 	if colCount != 1 {
 		t.Fatal("migration 34 did not add task_id to a pre-34 database")
+	}
+
+	// Backfill: the mis-keyed task row was rescued — task_id now carries
+	// the task id copied off step_id.
+	var rescuedTaskID string
+	if err := rd.QueryRow(`SELECT task_id FROM task_state_transitions
+		WHERE reason = 'legacy reopen ride'`).Scan(&rescuedTaskID); err != nil {
+		t.Fatalf("scan rescued row: %v", err)
+	}
+	if rescuedTaskID != taskID {
+		t.Fatalf("backfill rescued task_id = %q, want %q", rescuedTaskID, taskID)
+	}
+
+	// Backfill: the genuine step row was NOT rescued — task_id stays ''
+	// and step_id still keys the real step.
+	var stepTaskID string
+	var stepID string
+	if err := rd.QueryRow(`SELECT task_id, step_id FROM task_state_transitions
+		WHERE reason = 'legacy step transition'`).Scan(&stepTaskID, &stepID); err != nil {
+		t.Fatalf("scan untouched step row: %v", err)
+	}
+	if stepTaskID != "" {
+		t.Fatalf("genuine step row task_id = %q, want '' (backfill must skip joinable rows)", stepTaskID)
+	}
+	if stepID != step.ID {
+		t.Fatalf("genuine step row step_id = %q, want %q (backfill must not touch step_id)", stepID, step.ID)
 	}
 
 	// The registry history stayed contiguous through 34.
