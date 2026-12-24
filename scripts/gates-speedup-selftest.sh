@@ -47,6 +47,12 @@
 #       deleted elsewhere in the same staged diff (moved code, incl. a
 #       multi-line seam call re-indented by the move), and still blocks a
 #       freshly typed ignored error.
+#   [9] issue #294: scripts/post-merge-verify.sh --dry-run selects EXACTLY
+#       the suites the pre-push gate's selector picks for the same range
+#       (fixture repo + fixture manifest; same diff|--list pipeline as
+#       .githooks/pre-push-e2e), ambient MEEPT_E2E_SCOPE=direct can never
+#       thin it, an unmapped Go change prints the SMOKE-fallback notice
+#       instead of an empty set, and an empty range is a rc-0 no-op.
 #   Empty-index no-ops for gates 19 (real mode) and 20.
 #   bash -n on every file the speedup touched.
 #
@@ -62,10 +68,11 @@ HOOK_ERRORS="$REPO_ROOT/.githooks/pre-commit-errors"
 HOOK_DISPATCH_LIB="$REPO_ROOT/.githooks/pre-commit-dispatch-lib"
 PRE_COMMIT="$REPO_ROOT/.githooks/pre-commit"
 AFFECTED="$REPO_ROOT/scripts/e2e-affected.sh"
+POSTMERGE="$REPO_ROOT/scripts/post-merge-verify.sh"
 GROWTH_CHECK="$REPO_ROOT/scripts/deadcode-baseline-growth-check.sh"
-MIN_CASES=37
+MIN_CASES=41
 
-for f in "$HOOK_E2E" "$HOOK_DEADCODE" "$HOOK_ERRORS" "$HOOK_DISPATCH_LIB" "$PRE_COMMIT" "$AFFECTED" "$GROWTH_CHECK"; do
+for f in "$HOOK_E2E" "$HOOK_DEADCODE" "$HOOK_ERRORS" "$HOOK_DISPATCH_LIB" "$PRE_COMMIT" "$AFFECTED" "$POSTMERGE" "$GROWTH_CHECK"; do
     if [ ! -f "$f" ]; then
         echo "gates-speedup-selftest: cannot find $f — aborting." >&2
         exit 1
@@ -936,11 +943,88 @@ printf '%s\n' "$out" | grep -qF "victims: none" || ok=0
 check report_clean_verdict "$ok" "rc=$rc out=$(printf '%s' "$out" | head -c 300)"
 
 # ==========================================================================
+# [9] Issue #294 — post-merge verify = the gate's affected-suite selector.
+# Issue #294: scripts/post-merge-verify.sh must select EXACTLY the suites
+# the pre-push gate's selector picks for the same diff — no hand-picked
+# subset. Cases run in a scratch repo with a fixture manifest so the
+# expected selection is known, and drive the REAL .githooks/pre-push-e2e
+# ground truth via the same diff|--list pipeline the hook feeds the runner.
+# ==========================================================================
+PM="$WORK/repo-postmerge"
+scratch_repo "$PM"
+mkdir -p "$PM/.githooks" "$PM/scripts" "$PM/e2e/suites/smoke" "$PM/internal/agent" "$PM/internal/queue"
+cp "$AFFECTED" "$PM/scripts/e2e-affected.sh"
+cp "$POSTMERGE" "$PM/scripts/post-merge-verify.sh"
+cp "$REPO_ROOT/.githooks/pre-push-e2e" "$PM/.githooks/pre-push-e2e"
+chmod +x "$PM/scripts/e2e-affected.sh" "$PM/scripts/post-merge-verify.sh" "$PM/.githooks/pre-push-e2e"
+printf 'module example.invalid/pm\n\ngo 1.24\n' > "$PM/go.mod"
+# Fixture manifest: fan-out key internal/ (agent+queue suites) + direct keys.
+cat > "$PM/e2e/manifest.json" <<'JSON'
+{"suites": [
+   {"name":"smoke","dir":"e2e/suites/smoke"},
+   {"name":"agent-suite","dir":"e2e/suites/agent-suite"},
+   {"name":"queue-suite","dir":"e2e/suites/queue-suite"}
+ ],
+ "path_map": {
+   "internal/": ["smoke"],
+   "internal/agent/": ["agent-suite"],
+   "internal/queue/": ["queue-suite"]
+ }}
+JSON
+printf 'package smoke\n' > "$PM/e2e/suites/smoke/x.go"
+( cd "$PM" && git add -A && git commit -q -m base ) >/dev/null 2>&1
+# Merge-shaped fixture: two feature commits on top of base (the range a
+# campaign post-merge verify sweeps).
+printf 'package agent\n' > "$PM/internal/agent/a.go"
+( cd "$PM" && git add -A && git commit -q -m feat-agent ) >/dev/null 2>&1
+printf 'package queue\n' > "$PM/internal/queue/q.go"
+( cd "$PM" && git add -A && git commit -q -m feat-queue ) >/dev/null 2>&1
+
+# (9a) Gate ground truth vs post-merge dry-run on the SAME range. The gate
+# (pre-push-e2e) computes `git diff --name-only base..head` and runs it
+# through scripts/e2e-affected.sh with scope FORCED full; we reproduce that
+# exact selection line for line, and require the dry-run to match.
+gate_sel="$(cd "$PM" && git diff --name-only HEAD~2..HEAD | MEEPT_E2E_SCOPE=full bash scripts/e2e-affected.sh --list | sort)"
+pm_sel="$(cd "$PM" && bash scripts/post-merge-verify.sh --dry-run HEAD~2 HEAD 2>/dev/null | sort)"
+ok=1
+[ "$gate_sel" = "agent-suite
+queue-suite
+smoke" ] || ok=0    # fixture sanity: fan-out selects both keys + ancestor internal/
+[ "$pm_sel" = "$gate_sel" ] || ok=0
+check postmerge_dryrun_equals_gate_selection "$ok" "gate='$(printf '%s' "$gate_sel" | tr '\n' ',')' pm='$(printf '%s' "$pm_sel" | tr '\n' ',')'"
+
+# (9b) An ambient MEEPT_E2E_SCOPE=direct can NEVER thin the post-merge path
+# (same rule as the push gate): with direct ambient, the fan-out suite
+# ancestor selection must still appear in the dry-run.
+pm_direct="$(cd "$PM" && MEEPT_E2E_SCOPE=direct bash scripts/post-merge-verify.sh --dry-run HEAD~2 HEAD 2>/dev/null | sort)"
+ok=1
+[ "$pm_direct" = "$gate_sel" ] || ok=0
+check postmerge_scope_direct_cannot_thin "$ok" "ambient-direct='$(printf '%s' "$pm_direct" | tr '\n' ',')' gate='$(printf '%s' "$gate_sel" | tr '\n' ',')'"
+
+# (9c) Unmapped Go change (no path_map key covers it): the gate runs the
+# SMOKE fallback (non-decorative); the dry-run must say so rather than
+# printing an empty selection.
+mkdir -p "$PM/pkg/deadweight"
+printf 'package deadweight\n' > "$PM/pkg/deadweight/x.go"
+( cd "$PM" && git add -A && git commit -q -m orphan ) >/dev/null 2>&1
+out="$(cd "$PM" && bash scripts/post-merge-verify.sh --dry-run HEAD~1 HEAD 2>&1)"; rc=$?
+ok=1
+[ "$rc" = "0" ] || ok=0
+printf '%s\n' "$out" | grep -qF "SMOKE fallback" || ok=0
+check postmerge_unmapped_go_smoke_notice "$ok" "rc=$rc out=$(printf '%s' "$out" | head -c 300)"
+
+# (9d) No-file range is a no-op with rc 0 (matches the gate's skip path).
+out="$(cd "$PM" && bash scripts/post-merge-verify.sh --dry-run HEAD HEAD 2>&1)"; rc=$?
+ok=1
+[ "$rc" = "0" ] && printf '%s\n' "$out" | grep -qF "no changed files" || ok=0
+check postmerge_empty_range_noop "$ok" "rc=$rc out=$(printf '%s' "$out" | head -c 200)"
+
+# ==========================================================================
 # bash -n on every touched shell file.
 # ==========================================================================
 syntax_fail=0
 for f in "$PRE_COMMIT" "$HOOK_DISPATCH_LIB" "$HOOK_E2E" "$HOOK_DEADCODE" "$HOOK_ERRORS" \
-         "$REPO_ROOT/.githooks/pre-push-e2e" "$AFFECTED" \
+         "$REPO_ROOT/.githooks/pre-push-e2e" "$AFFECTED" "$POSTMERGE" \
          "$GROWTH_CHECK" "$REPORT" \
          "$SCRIPT_DIR/gates-speedup-selftest.sh"; do
     if ! bash -n "$f" 2>/dev/null; then
