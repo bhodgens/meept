@@ -52,7 +52,11 @@ def main():
     for r in rows:
         (a_n, a_ok), (b_n, b_ok), c_n = r["stageA"], r["stageB"], r["stageC"]
         total = a_n + b_n + c_n  # 250 in-domain
-        e_old = (a_ok + b_ok + H.CHAIN_BASELINE * c_n) / total
+        # Pinned provenance constant, NOT the mutable module default:
+        # the "old" column must keep meaning the 2026-09-06 measurement
+        # even if CHAIN_BASELINE is ever repointed (#36 review).
+        e_old = (a_ok + b_ok
+                 + H.CHAIN_BASELINE_VERSIONS["2026-09-06/136-case"] * c_n) / total
         line = (f"{r['q']:>5} {a_ok:>4} {b_ok:>4} {c_n:>4} "
                 f"{e_old:>13.2%} ")
         if new_chain is not None:
