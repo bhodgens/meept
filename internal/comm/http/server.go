@@ -24,7 +24,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -36,6 +35,7 @@ import (
 	"github.com/caimlas/meept/internal/llm"
 	"github.com/caimlas/meept/internal/mcp"
 	"github.com/caimlas/meept/internal/metrics"
+	"github.com/caimlas/meept/internal/sanitize"
 	"github.com/caimlas/meept/internal/services"
 	sessionpkg "github.com/caimlas/meept/internal/session"
 	"github.com/caimlas/meept/internal/task"
@@ -2338,29 +2338,12 @@ func (s *Server) writeError(w http.ResponseWriter, status int, message string) {
 }
 
 // sanitizeErrMessage strips filesystem paths and Go package/import paths from
-// error messages before sending them to HTTP clients.
+// error messages before sending them to HTTP clients. The regexes and the
+// length cap live in internal/sanitize (issue #20), shared with
+// internal/employee to end the copy-for-cycle duplication.
 func sanitizeErrMessage(msg string) string {
-	// Strip absolute paths: /Users/x, /home/x, /tmp/x, C:\Users\x, etc.
-	msg = absPathRe.ReplaceAllString(msg, "<path>")
-	// Strip Go package paths: github.com/x/y/z, example.com/pkg/sub
-	msg = goImportPathRe.ReplaceAllString(msg, "<pkg>")
-	// Collapse "file.go:NN:" debug prefixes that survive the above.
-	msg = fileLineRe.ReplaceAllString(msg, "")
-	if len(msg) > 1024 {
-		msg = msg[:1024] + "...(truncated)"
-	}
-	return msg
+	return sanitize.ErrMessage(msg)
 }
-
-var (
-	// absPathRe matches Unix absolute paths and Windows drive-letter paths.
-	absPathRe = regexp.MustCompile(`(?:/[A-Za-z0-9._-]+)+(?:\.[A-Za-z0-9]+)?|[A-Za-z]:\\[A-Za-z0-9._\\-]+`)
-	// goImportPathRe matches domain/pkg import paths like
-	// "github.com/caimlas/meept/...".
-	goImportPathRe = regexp.MustCompile(`[a-z0-9.-]+\.[a-z]{2,}/[A-Za-z0-9._/-]+`)
-	// fileLineRe matches "file.go:42:" or "file.go:42:43:" prefixes.
-	fileLineRe = regexp.MustCompile(`[A-Za-z0-9_-]+\.go:\d+(?::\d+)?:\s*`)
-)
 
 // isLocalOrigin checks whether an Origin header value is a trusted local host.
 // Empty and "null" origins are not considered local — they are spoofable by

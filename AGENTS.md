@@ -55,7 +55,7 @@ Full component map and request flow: `docs/concepts/architecture.md`,
 | Memory | `internal/memory` | — |
 | Tools | `internal/tools`, `internal/acp`, `internal/hermes` | `docs/workflows/github.md` |
 | Codemode | `internal/codemode` | `docs/workflows/codemode.md` |
-| Security | `internal/security`, `internal/auth`, `pkg/security` | — |
+| Security | `internal/security`, `internal/auth`, `pkg/security`, `internal/sanitize` | — |
 | Employee | `internal/employee` | — |
 | Audit chain | `internal/auditlog` | — |
 | Session | `internal/session` | `internal/session/AGENTS.md` |
