@@ -14,6 +14,7 @@
 //	tools-filesystem-05  unbound-session ErrNoWorkingDir sentinel — TestUnboundSessionNoWorkingDirSentinel
 //	tools-filesystem-06  shell runs in the session workdir        — TestShellRunsRealCommandInWorkdir
 //	tools-filesystem-07  shell refuses destructive command        — TestShellRefusesDestructiveCommand
+//	tools-filesystem-08  unbound-session scratch jail (C3)        — TestUnboundSessionScratchJailWritesOnly
 package toolsfilesystem
 
 import (
