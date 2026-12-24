@@ -477,9 +477,14 @@ func (p *EmbeddingPrefilter) centroidVote(vec []float64, input string) (kNNVote,
 	// sorted labs.
 	best, second := -2.0, -2.0
 	bestIdx := -1
+	skippedRagged := false
 	for i, c := range p.centroidVecs {
 		if len(c) != len(q) {
-			// ragged store: a short centroid can't score; treat as -1 floor
+			// Ragged store: a short centroid can't score. Abstain (see
+			// the flag check below) rather than fabricate a vacuous
+			// single-intent margin for a rival that exists but was
+			// unscoreable (#34 regression review).
+			skippedRagged = true
 			continue
 		}
 		var dot float64
@@ -494,7 +499,9 @@ func (p *EmbeddingPrefilter) centroidVote(vec []float64, input string) (kNNVote,
 			second = dot
 		}
 	}
-	if bestIdx < 0 {
+	if bestIdx < 0 || skippedRagged {
+		// No scoreable centroid, or a rival centroid existed but was
+		// unscoreable (ragged store): fail safe by abstaining.
 		return kNNVote{}, false
 	}
 	margin := best

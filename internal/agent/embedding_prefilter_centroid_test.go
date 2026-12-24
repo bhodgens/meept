@@ -296,6 +296,28 @@ func TestPrefilter_CentroidSingleIntentVacuousMargin(t *testing.T) {
 	}
 }
 
+// TestPrefilter_CentroidRaggedStoreAbstains (regression review #34): a
+// store whose rival-intent centroid is a different length than the query
+// rows is corrupt. The old code `continue`d over the unscoreable centroid,
+// left `second` at the sentinel, and took the single-intent vacuous-margin
+// branch (margin=1.0) — a corrupt store LOOSENED the gate instead of
+// abstaining. Correct posture: any skipped centroid means a rival exists
+// but cannot be scored, so abstain.
+func TestPrefilter_CentroidRaggedStoreAbstains(t *testing.T) {
+	store := []map[string]any{
+		{"intent": "chat", "agent": "chat", "text": "a", "vector": []float64{0, 1, 0, 0}},
+		{"intent": "chat", "agent": "chat", "text": "b", "vector": []float64{0, 1, 0, 0}},
+		// code's only row is length 3: its centroid can never score a
+		// length-4 query, but the rival intent DOES exist.
+		{"intent": "code", "agent": "coder", "text": "x", "vector": []float64{1, 0, 0}},
+	}
+	emb := embedFunc(func(_ context.Context, _ string) ([]float64, error) { return []float64{0, 0.999, 0, 0}, nil })
+	p := knnPrefilter(t, emb, store, centroidHead())
+	if intent := p.Match(context.Background(), "hi"); intent != nil {
+		t.Fatalf("ragged store routed %s (vacuous margin); want abstain", intent.Type)
+	}
+}
+
 // TestPrefilter_CentroidReloadRebuilds proves Reload() re-runs the
 // centroid rebuild (eval sweeps rewrite the store in place).
 func TestPrefilter_CentroidReloadRebuilds(t *testing.T) {
