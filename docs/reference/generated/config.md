@@ -2026,8 +2026,25 @@ ClassifierPrefilterConfig configures the Stage\-0 embedding prefilter in Classif
 	    Dimension int `json:"dimension" toml:"dimension"`
 	    // Threshold is the minimum cosine similarity for a direct route.
 	    // 0 uses the built-in default (0.70). In kNN mode this gates which
-	    // neighbors may vote; the vote itself requires full unanimity.
+	    // neighbors may vote; the vote itself requires full unanimity. The
+	    // centroid head ignores it (see centroid_floor/centroid_margin).
 	    Threshold float64 `json:"threshold" toml:"threshold"`
+	    // Head selects the Stage-0 decision algorithm (issue #34, campaign
+	    // iter-16 champion): "" or "knn" keeps the shipped k=5 unanimity
+	    // kNN gate (byte-identical legacy behavior); "centroid" runs the
+	    // centroid cosine-similarity gate — per-intent centroids built from
+	    // the loaded example vectors (normalized, mean, re-normalized with
+	    // the 1e-12 guard, exactly iter16_cascade3.py:103-106), accept iff
+	    // top centroid score >= CentroidFloor AND top1-top2 margin >=
+	    // CentroidMargin. Unknown values normalize to "knn" (fail safe).
+	    Head string `json:"head" toml:"head"`
+	    // CentroidFloor is the minimum centroid cosine score to route in
+	    // centroid mode. 0 uses the campaign champion default (0.60).
+	    CentroidFloor float64 `json:"centroid_floor" toml:"centroid_floor"`
+	    // CentroidMargin is the minimum top1-top2 centroid-score gap to
+	    // route in centroid mode. 0 uses the campaign champion default
+	    // (0.030).
+	    CentroidMargin float64 `json:"centroid_margin" toml:"centroid_margin"`
 	    // AssertOnly turns the prefilter into a silent observer: Match still
 	    // runs and logs its verdict (method/classification agreement data in
 	    // the daemon log), but the dispatcher ALWAYS falls through to the LLM
@@ -2916,6 +2933,11 @@ EmployeeLegConfig is one per\-agent voice routing default \(voice tree CL4, OQ4 
 	    // BackchannelSoften: per-row override of voice.backchannel_soften
 	    // (#130 leaf 02 consumes the resolved value via voice.BackchannelSoftenFor).
 	    BackchannelSoften *bool `json:"backchannel_soften" toml:"backchannel_soften"`
+	    // HardSerialize: per-row override of voice.hard_serialize (#129: the
+	    // voice link hard-serializes turn-taking for this side — backchannel-
+	    // class finals drop at the guard while the peer holds the floor, and a
+	    // parked prompt flushes only on the holder's drained release).
+	    HardSerialize *bool `json:"hard_serialize" toml:"hard_serialize"`
 	    // ---- Per-employee omni controls (plan 20261128-voice-omni-leg,
 	    // C-O2/A3; tri-state pointers, the TurnConfirmMs *int precedent) ----
 	    // OmniInjectMode: this employee's C-O1 inject mode (row non-empty
@@ -3596,12 +3618,12 @@ Defaults \(DefaultHygieneConfig, seeded in DefaultConfig\):
 - ScratchMaxAgeDays 14
 
 	type HygieneConfig struct {
-	    WorktreeRoot         string   `json:"worktree_root"          json5:"worktree_root"`
-	    ScratchRoots         []string `json:"scratch_roots"          json5:"scratch_roots"`
-	    BigScratchRoot       string   `json:"big_scratch_root"       json5:"big_scratch_root"`
-	    CloseoutGate         string   `json:"closeout_gate"          json5:"closeout_gate"`
-	    PruneMergedWorktrees bool     `json:"prune_merged_worktrees" json5:"prune_merged_worktrees"`
-	    ScratchMaxAgeDays    int      `json:"scratch_max_age_days"   json5:"scratch_max_age_days"`
+	    WorktreeRoot         string   `json:"worktree_root"          json5:"worktree_root"          toml:"worktree_root"`
+	    ScratchRoots         []string `json:"scratch_roots"          json5:"scratch_roots"          toml:"scratch_roots"`
+	    BigScratchRoot       string   `json:"big_scratch_root"       json5:"big_scratch_root"       toml:"big_scratch_root"`
+	    CloseoutGate         string   `json:"closeout_gate"          json5:"closeout_gate"          toml:"closeout_gate"`
+	    PruneMergedWorktrees bool     `json:"prune_merged_worktrees" json5:"prune_merged_worktrees" toml:"prune_merged_worktrees"`
+	    ScratchMaxAgeDays    int      `json:"scratch_max_age_days"   json5:"scratch_max_age_days"   toml:"scratch_max_age_days"`
 	}
 
 <a name="DefaultHygieneConfig"></a>
@@ -7517,7 +7539,18 @@ RefText \(json ref\_text\) is the transcript spoken in the reference wav. The qw
 	    // replies ("mm-hm" reactions) against the peer's audio tail. The
 	    // link coordinator consumes the per-call resolved value.
 	    // Per-employee override: employee_leg[].backchannel_soften.
-	    BackchannelSoften   *bool  `json:"backchannel_soften" toml:"backchannel_soften"`
+	    BackchannelSoften *bool `json:"backchannel_soften" toml:"backchannel_soften"`
+	    // HardSerialize is the #129 hard turn-serialization toggle (default
+	    // FALSE = today's coordinator, byte-identical): when true the voice
+	    // link (a) DROPS backchannel-class final prompts (<= 2 real words)
+	    // at the child guard while the PEER holds the floor — the reacting
+	    // model never hears them — and (b) flushes a parked peer prompt ONLY
+	    // on a played-drain release of an idle holder with a fully drained
+	    // audio tail (margin/watchdog releases keep the park). Deterministic
+	    // on the overlap metric; costs conversational naturalism (interjections
+	    // lost, inter-turn gaps) — decision owner: operator ear-check.
+	    // Per-employee override: employee_leg[].hard_serialize.
+	    HardSerialize       *bool  `json:"hard_serialize" toml:"hard_serialize"`
 	    SupervisorEmployee  string `json:"supervisor_employee"    toml:"supervisor_employee"`
 	    SupervisorEnabled   bool   `json:"supervisor_enabled"     toml:"supervisor_enabled"`
 	    SupervisorModel     string `json:"supervisor_model"       toml:"supervisor_model"`
