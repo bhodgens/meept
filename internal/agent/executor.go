@@ -605,6 +605,7 @@ var ToolActionMap = map[string]string{
 	// run_now triggers an execution — all job writes, so task_write,
 	// following the schedule_create precedent exactly.
 	"cron_create":      "task_write",
+	"schedule_update":  "task_write",
 	"schedule_pause":   "task_write",
 	"schedule_resume":  "task_write",
 	"schedule_run_now": "task_write",

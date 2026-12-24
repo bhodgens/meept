@@ -88,6 +88,23 @@ func (t *ScheduleCreateTool) Parameters() llm.FunctionParameters {
 				Type:        schemaTypeBoolean,
 				Description: "Whether the job is enabled immediately (default true).",
 			},
+			// C1 delivery-target params (master A1 R6, leaf 02-manage-surface/01):
+			// empty target_kind keeps the legacy fire-and-forget path
+			// byte-identical (D2). Rules are enforced through
+			// ValidateJobConfig below (agent-only + session-id).
+			"target_kind": {
+				Type:        schemaTypeString,
+				Description: "For agent jobs: where the run's output goes — 'session' (deliver to target_session_id's inbox), 'new_once' (mint one session at creation and reuse it every run), or 'new' (a fresh session per run). Omit for the legacy broadcast path.",
+				Enum:        []string{"session", "new_once", "new"},
+			},
+			"target_session_id": {
+				Type:        schemaTypeString,
+				Description: "For target_kind session: the existing session id to deliver to.",
+			},
+			"workspace_cwd": {
+				Type:        schemaTypeString,
+				Description: "For target_kind new_once/new: working directory hint for the minted session.",
+			},
 		},
 		Required: []string{"name", "job_type"},
 	}
@@ -155,6 +172,21 @@ func (t *ScheduleCreateTool) Execute(ctx context.Context, args map[string]any) (
 	// Set enabled flag if provided
 	if enabled, ok := args["enabled"].(bool); ok {
 		cfg.Enabled = enabled
+	}
+
+	// C1 target assembly (master A1 R6): built whenever target_kind is
+	// present; ValidateJobConfig below enforces the agent-only rule, so a
+	// shell/reminder job with a target fails visibly rather than silently
+	// dropping the intent. Empty target_kind keeps cfg.Target nil (D2).
+	if kind, _ := args["target_kind"].(string); kind != "" {
+		target := &scheduler.ScheduleTarget{Kind: kind}
+		if sid, _ := args["target_session_id"].(string); sid != "" {
+			target.SessionID = sid
+		}
+		if cwd, _ := args["workspace_cwd"].(string); cwd != "" {
+			target.WorkspaceCwd = cwd
+		}
+		cfg.Target = target
 	}
 
 	// Parse the semantic timing spec when given (mutually exclusive with a

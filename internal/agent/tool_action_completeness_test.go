@@ -159,6 +159,10 @@ func TestPinnedGrantedToolsResolve(t *testing.T) {
 		"generate_image", "generate_video",
 		"skills_create", "skills_patch",
 		"schedule_create", "schedule_list", "schedule_get", "schedule_delete",
+		// schedule_update (C3 edit surface, leaf 02-manage-surface/01):
+		// daemon-registered through the scheduler provider, same H7
+		// coverage class as the schedule_* family above.
+		"schedule_update",
 		// job-tools (job_start/status/stop): constructed in the scheduler
 		// provider with a live *scheduler.Scheduler, which this package
 		// cannot supply — this pinned list is their completeness coverage,
