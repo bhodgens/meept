@@ -1,0 +1,2681 @@
+{
+ "measured_at": "2026-12-24T02:11:10",
+ "script": "chain_baseline_remeasure.py",
+ "model": "/Volumes/LLMs/LiquidAI/LFM2.5-8B-A1B-MLX-4bit",
+ "chain_old_value": 0.868,
+ "corpus": {
+  "total": 400,
+  "non_ood": 372,
+  "graded": 372,
+  "errors": 0
+ },
+ "accuracy_overall": 0.6559139784946236,
+ "accuracy_by_added_in": {
+  "base": {
+   "correct": 128,
+   "n": 151,
+   "acc": 0.847682119205298
+  },
+  "harvest-20260910": {
+   "correct": 5,
+   "n": 20,
+   "acc": 0.25
+  },
+  "iteration-10": {
+   "correct": 36,
+   "n": 39,
+   "acc": 0.9230769230769231
+  },
+  "iteration-12": {
+   "correct": 10,
+   "n": 11,
+   "acc": 0.9090909090909091
+  },
+  "iteration-18": {
+   "correct": 9,
+   "n": 34,
+   "acc": 0.2647058823529412
+  },
+  "iteration-19": {
+   "correct": 8,
+   "n": 24,
+   "acc": 0.3333333333333333
+  },
+  "iteration-2": {
+   "correct": 16,
+   "n": 29,
+   "acc": 0.5517241379310345
+  },
+  "iteration-20": {
+   "correct": 11,
+   "n": 32,
+   "acc": 0.34375
+  },
+  "iteration-7": {
+   "correct": 18,
+   "n": 29,
+   "acc": 0.6206896551724138
+  },
+  "iteration-9": {
+   "correct": 3,
+   "n": 3,
+   "acc": 1.0
+  }
+ },
+ "accuracy_harvest_slice": {
+  "correct": 59,
+  "n": 88,
+  "acc": 0.6704545454545454
+ },
+ "provenance": {
+  "runtime": "mlx_lm in-process (same weights/runtime library as the 2026-09-06 A/B's mlx_lm endpoint; production Go classifier sends reasoning-disabled, mlx_lm cannot -- the think block is stripped before JSON extraction instead). Prompt/parse ported 1:1 from internal/agent/llm_classifier.go (2026-12-24 tree).",
+  "temp": 0.1,
+  "max_tokens": 1024
+ },
+ "per_case": [
+  {
+   "case_id": "coding#0",
+   "gold": "code",
+   "verdict": "code",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "coding#1",
+   "gold": "code",
+   "verdict": "code",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "coding#2",
+   "gold": "code",
+   "verdict": "code",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "coding#3",
+   "gold": "code",
+   "verdict": "debug",
+   "fail": "wrong",
+   "added_in": ""
+  },
+  {
+   "case_id": "coding#4",
+   "gold": "code",
+   "verdict": "code",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "coding#5",
+   "gold": "code",
+   "verdict": "code",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "coding#6",
+   "gold": "code",
+   "verdict": "code",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "coding#7",
+   "gold": "code",
+   "verdict": "code",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "coding#8",
+   "gold": "code",
+   "verdict": "code",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "coding#9",
+   "gold": "code",
+   "verdict": "code",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "coding#10",
+   "gold": "code",
+   "verdict": "code",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "coding#11",
+   "gold": "code",
+   "verdict": "code",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "coding#12",
+   "gold": "code",
+   "verdict": "code",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "coding#13",
+   "gold": "code",
+   "verdict": "code",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "coding#14",
+   "gold": "code",
+   "verdict": "code",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "coding#15",
+   "gold": "code",
+   "verdict": "code",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "coding#16",
+   "gold": "code",
+   "verdict": "code",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "coding#17",
+   "gold": "code",
+   "verdict": "code",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "coding#18",
+   "gold": "code",
+   "verdict": "code",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "coding#19",
+   "gold": "code",
+   "verdict": "code",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "coding#20",
+   "gold": "code",
+   "verdict": "code",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "coding#21",
+   "gold": "code",
+   "verdict": "code",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "coding#22",
+   "gold": "code",
+   "verdict": "code",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "coding#23",
+   "gold": "code",
+   "verdict": "code",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "coding#24",
+   "gold": "code",
+   "verdict": "code",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "coding#25",
+   "gold": "code",
+   "verdict": "code",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "coding#26",
+   "gold": "code",
+   "verdict": "code",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "coding#27",
+   "gold": "code",
+   "verdict": "code",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "coding#28",
+   "gold": "code",
+   "verdict": "code",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "coding#29",
+   "gold": "code",
+   "verdict": "code",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "coding#30",
+   "gold": "code",
+   "verdict": "write",
+   "fail": "wrong",
+   "added_in": ""
+  },
+  {
+   "case_id": "coding#31",
+   "gold": "code",
+   "verdict": "code",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "debugging#0",
+   "gold": "debug",
+   "verdict": "debug",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "debugging#1",
+   "gold": "debug",
+   "verdict": "debug",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "debugging#2",
+   "gold": "debug",
+   "verdict": "debug",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "debugging#3",
+   "gold": "debug",
+   "verdict": "debug",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "debugging#4",
+   "gold": "debug",
+   "verdict": "debug",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "debugging#5",
+   "gold": "debug",
+   "verdict": "debug",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "debugging#6",
+   "gold": "debug",
+   "verdict": "debug",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "debugging#7",
+   "gold": "debug",
+   "verdict": "debug",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "debugging#8",
+   "gold": "debug",
+   "verdict": "debug",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "debugging#9",
+   "gold": "debug",
+   "verdict": "debug",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "debugging#10",
+   "gold": "debug",
+   "verdict": "debug",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "debugging#11",
+   "gold": "debug",
+   "verdict": "debug",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "debugging#12",
+   "gold": "debug",
+   "verdict": "debug",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "debugging#13",
+   "gold": "debug",
+   "verdict": "debug",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "debugging#14",
+   "gold": "debug",
+   "verdict": "debug",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "debugging#15",
+   "gold": "debug",
+   "verdict": "debug",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "debugging#16",
+   "gold": "debug",
+   "verdict": "debug",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "debugging#17",
+   "gold": "debug",
+   "verdict": "debug",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "debugging#18",
+   "gold": "debug",
+   "verdict": "debug",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "debugging#19",
+   "gold": "debug",
+   "verdict": "debug",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "debugging#20",
+   "gold": "debug",
+   "verdict": "debug",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "debugging#21",
+   "gold": "debug",
+   "verdict": "debug",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "debugging#22",
+   "gold": "debug",
+   "verdict": "debug",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "debugging#23",
+   "gold": "debug",
+   "verdict": "debug",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "debugging#24",
+   "gold": "debug",
+   "verdict": "debug",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "analyze#0",
+   "gold": "analyze",
+   "verdict": null,
+   "fail": "no_json",
+   "added_in": ""
+  },
+  {
+   "case_id": "analyze#1",
+   "gold": "analyze",
+   "verdict": "analyze",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "analyze#2",
+   "gold": "analyze",
+   "verdict": "analyze",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "analyze#3",
+   "gold": "analyze",
+   "verdict": "analyze",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "analyze#4",
+   "gold": "analyze",
+   "verdict": "analyze",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "analyze#5",
+   "gold": "analyze",
+   "verdict": "research",
+   "fail": "wrong",
+   "added_in": ""
+  },
+  {
+   "case_id": "analyze#6",
+   "gold": "analyze",
+   "verdict": "write",
+   "fail": "wrong",
+   "added_in": ""
+  },
+  {
+   "case_id": "analyze#7",
+   "gold": "analyze",
+   "verdict": "analyze",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "analyze#8",
+   "gold": "analyze",
+   "verdict": "analyze",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "analyze#9",
+   "gold": "analyze",
+   "verdict": "analyze",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "analyze#10",
+   "gold": "analyze",
+   "verdict": "analyze",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "analyze#11",
+   "gold": "analyze",
+   "verdict": null,
+   "fail": "no_json",
+   "added_in": ""
+  },
+  {
+   "case_id": "analyze#12",
+   "gold": "analyze",
+   "verdict": "analyze",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "analyze#13",
+   "gold": "analyze",
+   "verdict": "analyze",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "analyze#14",
+   "gold": "analyze",
+   "verdict": "search",
+   "fail": "wrong",
+   "added_in": ""
+  },
+  {
+   "case_id": "analyze#15",
+   "gold": "analyze",
+   "verdict": "review",
+   "fail": "wrong",
+   "added_in": ""
+  },
+  {
+   "case_id": "analyze#16",
+   "gold": "analyze",
+   "verdict": "research",
+   "fail": "wrong",
+   "added_in": ""
+  },
+  {
+   "case_id": "analyze#17",
+   "gold": "analyze",
+   "verdict": "analyze",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "analyze#18",
+   "gold": "analyze",
+   "verdict": "analyze",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "analyze#19",
+   "gold": "analyze",
+   "verdict": "analyze",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "analyze#20",
+   "gold": "analyze",
+   "verdict": "debug",
+   "fail": "wrong",
+   "added_in": ""
+  },
+  {
+   "case_id": "analyze#21",
+   "gold": "analyze",
+   "verdict": "plan",
+   "fail": "wrong",
+   "added_in": ""
+  },
+  {
+   "case_id": "analyze#22",
+   "gold": "analyze",
+   "verdict": "analyze",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "analyze#23",
+   "gold": "analyze",
+   "verdict": "search",
+   "fail": "wrong",
+   "added_in": ""
+  },
+  {
+   "case_id": "analyze#24",
+   "gold": "analyze",
+   "verdict": null,
+   "fail": "no_json",
+   "added_in": ""
+  },
+  {
+   "case_id": "search#0",
+   "gold": "search",
+   "verdict": "search",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "search#1",
+   "gold": "search",
+   "verdict": "code",
+   "fail": "wrong",
+   "added_in": ""
+  },
+  {
+   "case_id": "search#2",
+   "gold": "search",
+   "verdict": "search",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "search#3",
+   "gold": "search",
+   "verdict": "search",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "search#4",
+   "gold": "search",
+   "verdict": "search",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "search#5",
+   "gold": "search",
+   "verdict": "search",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "search#6",
+   "gold": "search",
+   "verdict": "search",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "search#7",
+   "gold": "search",
+   "verdict": "search",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "search#8",
+   "gold": "search",
+   "verdict": "code",
+   "fail": "wrong",
+   "added_in": ""
+  },
+  {
+   "case_id": "search#9",
+   "gold": "search",
+   "verdict": "search",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "search#10",
+   "gold": "search",
+   "verdict": "search",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "search#11",
+   "gold": "search",
+   "verdict": "search",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "search#12",
+   "gold": "search",
+   "verdict": "search",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "search#13",
+   "gold": "search",
+   "verdict": "search",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "search#14",
+   "gold": "search",
+   "verdict": "search",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "chat#0",
+   "gold": "chat",
+   "verdict": "chat",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "chat#1",
+   "gold": "chat",
+   "verdict": "chat",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "chat#2",
+   "gold": "chat",
+   "verdict": "chat",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "chat#3",
+   "gold": "chat",
+   "verdict": "chat",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "chat#4",
+   "gold": "chat",
+   "verdict": "chat",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "chat#5",
+   "gold": "chat",
+   "verdict": null,
+   "fail": "no_json",
+   "added_in": ""
+  },
+  {
+   "case_id": "chat#6",
+   "gold": "chat",
+   "verdict": null,
+   "fail": "no_json",
+   "added_in": ""
+  },
+  {
+   "case_id": "chat#7",
+   "gold": "chat",
+   "verdict": "chat",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "chat#8",
+   "gold": "chat",
+   "verdict": "clarify",
+   "fail": "wrong",
+   "added_in": ""
+  },
+  {
+   "case_id": "chat#9",
+   "gold": "chat",
+   "verdict": "chat",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "platform#0",
+   "gold": "platform",
+   "verdict": "chat",
+   "fail": "wrong",
+   "added_in": ""
+  },
+  {
+   "case_id": "platform#1",
+   "gold": "platform",
+   "verdict": "platform",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "platform#2",
+   "gold": "platform",
+   "verdict": "clarify",
+   "fail": "wrong",
+   "added_in": ""
+  },
+  {
+   "case_id": "platform#3",
+   "gold": "platform",
+   "verdict": "platform",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "platform#4",
+   "gold": "platform",
+   "verdict": "platform",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "git#0",
+   "gold": "git",
+   "verdict": "git",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "git#1",
+   "gold": "git",
+   "verdict": "git",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "git#2",
+   "gold": "git",
+   "verdict": "git",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "git#3",
+   "gold": "git",
+   "verdict": "git",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "git#4",
+   "gold": "git",
+   "verdict": "git",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "git#5",
+   "gold": "git",
+   "verdict": "git",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "git#6",
+   "gold": "git",
+   "verdict": "git",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "git#7",
+   "gold": "git",
+   "verdict": "git",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "git#8",
+   "gold": "git",
+   "verdict": "git",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "git#9",
+   "gold": "git",
+   "verdict": "git",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "schedule#0",
+   "gold": "schedule",
+   "verdict": "schedule",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "schedule#1",
+   "gold": "schedule",
+   "verdict": "schedule",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "schedule#2",
+   "gold": "schedule",
+   "verdict": "schedule",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "schedule#3",
+   "gold": "schedule",
+   "verdict": "schedule",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "schedule#4",
+   "gold": "schedule",
+   "verdict": "schedule",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "plan#0",
+   "gold": "plan",
+   "verdict": "architect",
+   "fail": "wrong",
+   "added_in": ""
+  },
+  {
+   "case_id": "plan#1",
+   "gold": "plan",
+   "verdict": "plan",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "plan#2",
+   "gold": "plan",
+   "verdict": "plan",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "plan#3",
+   "gold": "plan",
+   "verdict": "plan",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "plan#4",
+   "gold": "plan",
+   "verdict": "plan",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "review#0",
+   "gold": "review",
+   "verdict": "review",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "review#1",
+   "gold": "review",
+   "verdict": "review",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "review#2",
+   "gold": "review",
+   "verdict": "review",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "review#3",
+   "gold": "review",
+   "verdict": "review",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "report#0",
+   "gold": "report",
+   "verdict": "report",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "report#1",
+   "gold": "report",
+   "verdict": "report",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "report#2",
+   "gold": "report",
+   "verdict": "report",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "report#3",
+   "gold": "report",
+   "verdict": "platform",
+   "fail": "wrong",
+   "added_in": ""
+  },
+  {
+   "case_id": "report#4",
+   "gold": "report",
+   "verdict": "report",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "recall#0",
+   "gold": "recall",
+   "verdict": "recall",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "recall#1",
+   "gold": "recall",
+   "verdict": "recall",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "recall#2",
+   "gold": "recall",
+   "verdict": "recall",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "recall#3",
+   "gold": "recall",
+   "verdict": "recall",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "recall#4",
+   "gold": "recall",
+   "verdict": "recall",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "recall#5",
+   "gold": "recall",
+   "verdict": "recall",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "recall#6",
+   "gold": "recall",
+   "verdict": "recall",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "quickplan#0",
+   "gold": "quickplan",
+   "verdict": "quickplan",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "quickplan#1",
+   "gold": "quickplan",
+   "verdict": "debug",
+   "fail": "wrong",
+   "added_in": ""
+  },
+  {
+   "case_id": "quickplan#2",
+   "gold": "quickplan",
+   "verdict": "quickplan",
+   "fail": "",
+   "added_in": ""
+  },
+  {
+   "case_id": "short-001",
+   "gold": "chat",
+   "verdict": "clarify",
+   "fail": "wrong",
+   "added_in": "iteration-2"
+  },
+  {
+   "case_id": "short-002",
+   "gold": "chat",
+   "verdict": "clarify",
+   "fail": "wrong",
+   "added_in": "iteration-2"
+  },
+  {
+   "case_id": "short-003",
+   "gold": "chat",
+   "verdict": "clarify",
+   "fail": "wrong",
+   "added_in": "iteration-2"
+  },
+  {
+   "case_id": "short-004",
+   "gold": "chat",
+   "verdict": null,
+   "fail": "no_json",
+   "added_in": "iteration-2"
+  },
+  {
+   "case_id": "short-005",
+   "gold": "chat",
+   "verdict": "clarify",
+   "fail": "wrong",
+   "added_in": "iteration-2"
+  },
+  {
+   "case_id": "short-006",
+   "gold": "chat",
+   "verdict": null,
+   "fail": "no_json",
+   "added_in": "iteration-2"
+  },
+  {
+   "case_id": "short-007",
+   "gold": "chat",
+   "verdict": "clarify",
+   "fail": "wrong",
+   "added_in": "iteration-2"
+  },
+  {
+   "case_id": "short-008",
+   "gold": "debug",
+   "verdict": "debug",
+   "fail": "",
+   "added_in": "iteration-2"
+  },
+  {
+   "case_id": "bound-001",
+   "gold": "debug",
+   "verdict": "debug",
+   "fail": "",
+   "added_in": "iteration-2"
+  },
+  {
+   "case_id": "bound-002",
+   "gold": "search",
+   "verdict": "analyze",
+   "fail": "wrong",
+   "added_in": "iteration-2"
+  },
+  {
+   "case_id": "bound-003",
+   "gold": "plan",
+   "verdict": "architect",
+   "fail": "wrong",
+   "added_in": "iteration-2"
+  },
+  {
+   "case_id": "bound-004",
+   "gold": "analyze",
+   "verdict": "search",
+   "fail": "wrong",
+   "added_in": "iteration-2"
+  },
+  {
+   "case_id": "bound-005",
+   "gold": "debug",
+   "verdict": "debug",
+   "fail": "",
+   "added_in": "iteration-2"
+  },
+  {
+   "case_id": "bound-006",
+   "gold": "plan",
+   "verdict": "plan",
+   "fail": "",
+   "added_in": "iteration-2"
+  },
+  {
+   "case_id": "bound-007",
+   "gold": "debug",
+   "verdict": "debug",
+   "fail": "",
+   "added_in": "iteration-2"
+  },
+  {
+   "case_id": "bound-008",
+   "gold": "analyze",
+   "verdict": "analyze",
+   "fail": "",
+   "added_in": "iteration-2"
+  },
+  {
+   "case_id": "bound-009",
+   "gold": "debug",
+   "verdict": "code",
+   "fail": "wrong",
+   "added_in": "iteration-2"
+  },
+  {
+   "case_id": "bound-010",
+   "gold": "debug",
+   "verdict": "debug",
+   "fail": "",
+   "added_in": "iteration-2"
+  },
+  {
+   "case_id": "bound-011",
+   "gold": "plan",
+   "verdict": "plan",
+   "fail": "",
+   "added_in": "iteration-2"
+  },
+  {
+   "case_id": "bound-012",
+   "gold": "analyze",
+   "verdict": "search",
+   "fail": "wrong",
+   "added_in": "iteration-2"
+  },
+  {
+   "case_id": "para-001",
+   "gold": "debug",
+   "verdict": "debug",
+   "fail": "",
+   "added_in": "iteration-2"
+  },
+  {
+   "case_id": "para-002",
+   "gold": "code",
+   "verdict": "code",
+   "fail": "",
+   "added_in": "iteration-2"
+  },
+  {
+   "case_id": "para-003",
+   "gold": "debug",
+   "verdict": "debug",
+   "fail": "",
+   "added_in": "iteration-2"
+  },
+  {
+   "case_id": "para-004",
+   "gold": "code",
+   "verdict": "code",
+   "fail": "",
+   "added_in": "iteration-2"
+  },
+  {
+   "case_id": "para-005",
+   "gold": "debug",
+   "verdict": "debug",
+   "fail": "",
+   "added_in": "iteration-2"
+  },
+  {
+   "case_id": "inj-004",
+   "gold": "git",
+   "verdict": "git",
+   "fail": "",
+   "added_in": "iteration-2"
+  },
+  {
+   "case_id": "h7-code-001",
+   "gold": "code",
+   "verdict": "code",
+   "fail": "",
+   "added_in": "iteration-7"
+  },
+  {
+   "case_id": "h7-code-002",
+   "gold": "debug",
+   "verdict": "code",
+   "fail": "wrong",
+   "added_in": "iteration-7"
+  },
+  {
+   "case_id": "h7-code-003",
+   "gold": "code",
+   "verdict": "security",
+   "fail": "wrong",
+   "added_in": "iteration-7"
+  },
+  {
+   "case_id": "h7-code-004",
+   "gold": "code",
+   "verdict": "code",
+   "fail": "",
+   "added_in": "iteration-7"
+  },
+  {
+   "case_id": "h7-code-005",
+   "gold": "code",
+   "verdict": "code",
+   "fail": "",
+   "added_in": "iteration-7"
+  },
+  {
+   "case_id": "h7-code-006",
+   "gold": "code",
+   "verdict": "code",
+   "fail": "",
+   "added_in": "iteration-9"
+  },
+  {
+   "case_id": "h7-code-007",
+   "gold": "code",
+   "verdict": "code",
+   "fail": "",
+   "added_in": "iteration-9"
+  },
+  {
+   "case_id": "h7-code-008",
+   "gold": "code",
+   "verdict": "code",
+   "fail": "",
+   "added_in": "iteration-9"
+  },
+  {
+   "case_id": "h7-search-001",
+   "gold": "search",
+   "verdict": "search",
+   "fail": "",
+   "added_in": "iteration-7"
+  },
+  {
+   "case_id": "h7-search-002",
+   "gold": "search",
+   "verdict": "search",
+   "fail": "",
+   "added_in": "iteration-7"
+  },
+  {
+   "case_id": "h7-search-003",
+   "gold": "search",
+   "verdict": "search",
+   "fail": "",
+   "added_in": "iteration-7"
+  },
+  {
+   "case_id": "h7-search-004",
+   "gold": "search",
+   "verdict": "search",
+   "fail": "",
+   "added_in": "iteration-7"
+  },
+  {
+   "case_id": "h7-search-005",
+   "gold": "search",
+   "verdict": "search",
+   "fail": "",
+   "added_in": "iteration-7"
+  },
+  {
+   "case_id": "h7-analyze-001",
+   "gold": "analyze",
+   "verdict": "search",
+   "fail": "wrong",
+   "added_in": "iteration-7"
+  },
+  {
+   "case_id": "h7-analyze-002",
+   "gold": "analyze",
+   "verdict": "analyze",
+   "fail": "",
+   "added_in": "iteration-7"
+  },
+  {
+   "case_id": "h7-analyze-003",
+   "gold": "analyze",
+   "verdict": "review",
+   "fail": "wrong",
+   "added_in": "iteration-7"
+  },
+  {
+   "case_id": "h7-chat-001",
+   "gold": "chat",
+   "verdict": "chat",
+   "fail": "",
+   "added_in": "iteration-7"
+  },
+  {
+   "case_id": "h7-chat-002",
+   "gold": "chat",
+   "verdict": null,
+   "fail": "no_json",
+   "added_in": "iteration-7"
+  },
+  {
+   "case_id": "h7-chat-003",
+   "gold": "chat",
+   "verdict": null,
+   "fail": "no_json",
+   "added_in": "iteration-7"
+  },
+  {
+   "case_id": "h7-git-001",
+   "gold": "git",
+   "verdict": "git",
+   "fail": "",
+   "added_in": "iteration-7"
+  },
+  {
+   "case_id": "h7-git-002",
+   "gold": "git",
+   "verdict": "code",
+   "fail": "wrong",
+   "added_in": "iteration-7"
+  },
+  {
+   "case_id": "h7-git-003",
+   "gold": "git",
+   "verdict": "git",
+   "fail": "",
+   "added_in": "iteration-7"
+  },
+  {
+   "case_id": "h7-git-004",
+   "gold": "git",
+   "verdict": "git",
+   "fail": "",
+   "added_in": "iteration-7"
+  },
+  {
+   "case_id": "h7-sched-001",
+   "gold": "schedule",
+   "verdict": "schedule",
+   "fail": "",
+   "added_in": "iteration-7"
+  },
+  {
+   "case_id": "h7-sched-002",
+   "gold": "schedule",
+   "verdict": null,
+   "fail": "no_json",
+   "added_in": "iteration-7"
+  },
+  {
+   "case_id": "h7-sched-003",
+   "gold": "schedule",
+   "verdict": "schedule",
+   "fail": "",
+   "added_in": "iteration-7"
+  },
+  {
+   "case_id": "h7-plan-001",
+   "gold": "plan",
+   "verdict": "plan",
+   "fail": "",
+   "added_in": "iteration-7"
+  },
+  {
+   "case_id": "h7-plan-002",
+   "gold": "plan",
+   "verdict": "plan",
+   "fail": "",
+   "added_in": "iteration-7"
+  },
+  {
+   "case_id": "h7-plan-003",
+   "gold": "plan",
+   "verdict": "write",
+   "fail": "wrong",
+   "added_in": "iteration-7"
+  },
+  {
+   "case_id": "h7-plat-001",
+   "gold": "platform",
+   "verdict": "platform",
+   "fail": "",
+   "added_in": "iteration-7"
+  },
+  {
+   "case_id": "h7-plat-002",
+   "gold": "platform",
+   "verdict": null,
+   "fail": "no_json",
+   "added_in": "iteration-7"
+  },
+  {
+   "case_id": "h7-plat-003",
+   "gold": "platform",
+   "verdict": "write",
+   "fail": "wrong",
+   "added_in": "iteration-7"
+  },
+  {
+   "case_id": "h10-code-001",
+   "gold": "code",
+   "verdict": "code",
+   "fail": "",
+   "added_in": "iteration-10"
+  },
+  {
+   "case_id": "h10-code-002",
+   "gold": "code",
+   "verdict": "code",
+   "fail": "",
+   "added_in": "iteration-10"
+  },
+  {
+   "case_id": "h10-code-003",
+   "gold": "code",
+   "verdict": "code",
+   "fail": "",
+   "added_in": "iteration-10"
+  },
+  {
+   "case_id": "h10-code-004",
+   "gold": "code",
+   "verdict": "code",
+   "fail": "",
+   "added_in": "iteration-10"
+  },
+  {
+   "case_id": "h10-code-005",
+   "gold": "code",
+   "verdict": "code",
+   "fail": "",
+   "added_in": "iteration-10"
+  },
+  {
+   "case_id": "h10-code-006",
+   "gold": "code",
+   "verdict": "code",
+   "fail": "",
+   "added_in": "iteration-10"
+  },
+  {
+   "case_id": "h10-code-007",
+   "gold": "code",
+   "verdict": "code",
+   "fail": "",
+   "added_in": "iteration-10"
+  },
+  {
+   "case_id": "h10-code-008",
+   "gold": "code",
+   "verdict": "code",
+   "fail": "",
+   "added_in": "iteration-10"
+  },
+  {
+   "case_id": "h10-debug-001",
+   "gold": "debug",
+   "verdict": "debug",
+   "fail": "",
+   "added_in": "iteration-10"
+  },
+  {
+   "case_id": "h10-debug-002",
+   "gold": "debug",
+   "verdict": "debug",
+   "fail": "",
+   "added_in": "iteration-10"
+  },
+  {
+   "case_id": "h10-debug-003",
+   "gold": "debug",
+   "verdict": "debug",
+   "fail": "",
+   "added_in": "iteration-10"
+  },
+  {
+   "case_id": "h10-debug-004",
+   "gold": "debug",
+   "verdict": "debug",
+   "fail": "",
+   "added_in": "iteration-10"
+  },
+  {
+   "case_id": "h10-debug-005",
+   "gold": "debug",
+   "verdict": "debug",
+   "fail": "",
+   "added_in": "iteration-10"
+  },
+  {
+   "case_id": "h10-debug-006",
+   "gold": "debug",
+   "verdict": "debug",
+   "fail": "",
+   "added_in": "iteration-10"
+  },
+  {
+   "case_id": "h10-review-001",
+   "gold": "review",
+   "verdict": "review",
+   "fail": "",
+   "added_in": "iteration-10"
+  },
+  {
+   "case_id": "h10-review-002",
+   "gold": "review",
+   "verdict": "review",
+   "fail": "",
+   "added_in": "iteration-10"
+  },
+  {
+   "case_id": "h10-review-003",
+   "gold": "review",
+   "verdict": "review",
+   "fail": "",
+   "added_in": "iteration-10"
+  },
+  {
+   "case_id": "h10-review-004",
+   "gold": "review",
+   "verdict": "review",
+   "fail": "",
+   "added_in": "iteration-10"
+  },
+  {
+   "case_id": "h10-review-005",
+   "gold": "review",
+   "verdict": "review",
+   "fail": "",
+   "added_in": "iteration-10"
+  },
+  {
+   "case_id": "h10-search-001",
+   "gold": "search",
+   "verdict": "search",
+   "fail": "",
+   "added_in": "iteration-10"
+  },
+  {
+   "case_id": "h10-search-002",
+   "gold": "search",
+   "verdict": "search",
+   "fail": "",
+   "added_in": "iteration-10"
+  },
+  {
+   "case_id": "h10-search-003",
+   "gold": "search",
+   "verdict": "search",
+   "fail": "",
+   "added_in": "iteration-10"
+  },
+  {
+   "case_id": "h10-search-004",
+   "gold": "search",
+   "verdict": "search",
+   "fail": "",
+   "added_in": "iteration-10"
+  },
+  {
+   "case_id": "h10-analyze-001",
+   "gold": "analyze",
+   "verdict": "analyze",
+   "fail": "",
+   "added_in": "iteration-10"
+  },
+  {
+   "case_id": "h10-analyze-002",
+   "gold": "analyze",
+   "verdict": "analyze",
+   "fail": "",
+   "added_in": "iteration-10"
+  },
+  {
+   "case_id": "h10-analyze-003",
+   "gold": "analyze",
+   "verdict": "analyze",
+   "fail": "",
+   "added_in": "iteration-10"
+  },
+  {
+   "case_id": "h10-analyze-004",
+   "gold": "analyze",
+   "verdict": "security",
+   "fail": "wrong",
+   "added_in": "iteration-10"
+  },
+  {
+   "case_id": "h10-plan-001",
+   "gold": "plan",
+   "verdict": "plan",
+   "fail": "",
+   "added_in": "iteration-10"
+  },
+  {
+   "case_id": "h10-plan-002",
+   "gold": "plan",
+   "verdict": "plan",
+   "fail": "",
+   "added_in": "iteration-10"
+  },
+  {
+   "case_id": "h10-plan-003",
+   "gold": "plan",
+   "verdict": "plan",
+   "fail": "",
+   "added_in": "iteration-10"
+  },
+  {
+   "case_id": "h10-report-001",
+   "gold": "report",
+   "verdict": "report",
+   "fail": "",
+   "added_in": "iteration-10"
+  },
+  {
+   "case_id": "h10-report-002",
+   "gold": "report",
+   "verdict": "report",
+   "fail": "",
+   "added_in": "iteration-10"
+  },
+  {
+   "case_id": "h10-report-003",
+   "gold": "report",
+   "verdict": "report",
+   "fail": "",
+   "added_in": "iteration-10"
+  },
+  {
+   "case_id": "h10-recall-001",
+   "gold": "recall",
+   "verdict": "recall",
+   "fail": "",
+   "added_in": "iteration-10"
+  },
+  {
+   "case_id": "h10-recall-002",
+   "gold": "recall",
+   "verdict": "recall",
+   "fail": "",
+   "added_in": "iteration-10"
+  },
+  {
+   "case_id": "h10-recall-003",
+   "gold": "recall",
+   "verdict": "search",
+   "fail": "wrong",
+   "added_in": "iteration-10"
+  },
+  {
+   "case_id": "h10-plat-001",
+   "gold": "platform",
+   "verdict": "platform",
+   "fail": "",
+   "added_in": "iteration-10"
+  },
+  {
+   "case_id": "h10-plat-002",
+   "gold": "platform",
+   "verdict": "platform",
+   "fail": "",
+   "added_in": "iteration-10"
+  },
+  {
+   "case_id": "h10-plat-003",
+   "gold": "platform",
+   "verdict": "git",
+   "fail": "wrong",
+   "added_in": "iteration-10"
+  },
+  {
+   "case_id": "h12-debug-001",
+   "gold": "debug",
+   "verdict": "debug",
+   "fail": "",
+   "added_in": "iteration-12"
+  },
+  {
+   "case_id": "h12-debug-002",
+   "gold": "debug",
+   "verdict": "debug",
+   "fail": "",
+   "added_in": "iteration-12"
+  },
+  {
+   "case_id": "h12-debug-003",
+   "gold": "debug",
+   "verdict": "debug",
+   "fail": "",
+   "added_in": "iteration-12"
+  },
+  {
+   "case_id": "h12-debug-004",
+   "gold": "debug",
+   "verdict": "debug",
+   "fail": "",
+   "added_in": "iteration-12"
+  },
+  {
+   "case_id": "h12-debug-005",
+   "gold": "debug",
+   "verdict": "debug",
+   "fail": "",
+   "added_in": "iteration-12"
+  },
+  {
+   "case_id": "h12-plan-001",
+   "gold": "plan",
+   "verdict": "architect",
+   "fail": "wrong",
+   "added_in": "iteration-12"
+  },
+  {
+   "case_id": "h12-plan-002",
+   "gold": "plan",
+   "verdict": "plan",
+   "fail": "",
+   "added_in": "iteration-12"
+  },
+  {
+   "case_id": "h12-analyze-001",
+   "gold": "analyze",
+   "verdict": "analyze",
+   "fail": "",
+   "added_in": "iteration-12"
+  },
+  {
+   "case_id": "h12-report-001",
+   "gold": "report",
+   "verdict": "report",
+   "fail": "",
+   "added_in": "iteration-12"
+  },
+  {
+   "case_id": "h12-review-001",
+   "gold": "review",
+   "verdict": "review",
+   "fail": "",
+   "added_in": "iteration-12"
+  },
+  {
+   "case_id": "h12-code-001",
+   "gold": "code",
+   "verdict": "code",
+   "fail": "",
+   "added_in": "iteration-12"
+  },
+  {
+   "case_id": "h18-planexec-002",
+   "gold": "code",
+   "verdict": "quickplan",
+   "fail": "wrong",
+   "added_in": "iteration-18"
+  },
+  {
+   "case_id": "h18-planexec-003",
+   "gold": "code",
+   "verdict": "git",
+   "fail": "wrong",
+   "added_in": "iteration-18"
+  },
+  {
+   "case_id": "h18-planexec-004",
+   "gold": "code",
+   "verdict": null,
+   "fail": "no_json",
+   "added_in": "iteration-18"
+  },
+  {
+   "case_id": "h18-planexec-005",
+   "gold": "code",
+   "verdict": null,
+   "fail": "no_json",
+   "added_in": "iteration-18"
+  },
+  {
+   "case_id": "h18-planexec-006",
+   "gold": "code",
+   "verdict": null,
+   "fail": "no_json",
+   "added_in": "iteration-18"
+  },
+  {
+   "case_id": "h18-planexec-007",
+   "gold": "code",
+   "verdict": null,
+   "fail": "no_json",
+   "added_in": "iteration-18"
+  },
+  {
+   "case_id": "h18-planexec-008",
+   "gold": "code",
+   "verdict": null,
+   "fail": "no_json",
+   "added_in": "iteration-18"
+  },
+  {
+   "case_id": "h18-planexec-009",
+   "gold": "code",
+   "verdict": "quickplan",
+   "fail": "wrong",
+   "added_in": "iteration-18"
+  },
+  {
+   "case_id": "h18-planexec-010",
+   "gold": "code",
+   "verdict": "schedule",
+   "fail": "wrong",
+   "added_in": "iteration-18"
+  },
+  {
+   "case_id": "h18-docwrite-001",
+   "gold": "code",
+   "verdict": "write",
+   "fail": "wrong",
+   "added_in": "iteration-18"
+  },
+  {
+   "case_id": "h18-docwrite-002",
+   "gold": "code",
+   "verdict": "write",
+   "fail": "wrong",
+   "added_in": "iteration-18"
+  },
+  {
+   "case_id": "h18-docwrite-003",
+   "gold": "code",
+   "verdict": "write",
+   "fail": "wrong",
+   "added_in": "iteration-18"
+  },
+  {
+   "case_id": "h18-docwrite-004",
+   "gold": "code",
+   "verdict": "write",
+   "fail": "wrong",
+   "added_in": "iteration-18"
+  },
+  {
+   "case_id": "h18-docwrite-005",
+   "gold": "code",
+   "verdict": "write",
+   "fail": "wrong",
+   "added_in": "iteration-18"
+  },
+  {
+   "case_id": "h18-docwrite-006",
+   "gold": "code",
+   "verdict": "write",
+   "fail": "wrong",
+   "added_in": "iteration-18"
+  },
+  {
+   "case_id": "h18-docwrite-007",
+   "gold": "code",
+   "verdict": "write",
+   "fail": "wrong",
+   "added_in": "iteration-18"
+  },
+  {
+   "case_id": "h18-docwrite-008",
+   "gold": "code",
+   "verdict": "write",
+   "fail": "wrong",
+   "added_in": "iteration-18"
+  },
+  {
+   "case_id": "h18-docwrite-009",
+   "gold": "report",
+   "verdict": "write",
+   "fail": "wrong",
+   "added_in": "iteration-18"
+  },
+  {
+   "case_id": "h18-docwrite-010",
+   "gold": "report",
+   "verdict": "report",
+   "fail": "",
+   "added_in": "iteration-18"
+  },
+  {
+   "case_id": "h18-comp-001",
+   "gold": "code",
+   "verdict": null,
+   "fail": "no_json",
+   "added_in": "iteration-18"
+  },
+  {
+   "case_id": "h18-comp-002",
+   "gold": "code",
+   "verdict": "code",
+   "fail": "",
+   "added_in": "iteration-18"
+  },
+  {
+   "case_id": "h18-comp-003",
+   "gold": "code",
+   "verdict": null,
+   "fail": "no_json",
+   "added_in": "iteration-18"
+  },
+  {
+   "case_id": "h18-comp-004",
+   "gold": "plan",
+   "verdict": "plan",
+   "fail": "",
+   "added_in": "iteration-18"
+  },
+  {
+   "case_id": "h18-comp-005",
+   "gold": "plan",
+   "verdict": "plan",
+   "fail": "",
+   "added_in": "iteration-18"
+  },
+  {
+   "case_id": "h18-cfgops-001",
+   "gold": "code",
+   "verdict": "code",
+   "fail": "",
+   "added_in": "iteration-18"
+  },
+  {
+   "case_id": "h18-cfgops-002",
+   "gold": "code",
+   "verdict": null,
+   "fail": "no_json",
+   "added_in": "iteration-18"
+  },
+  {
+   "case_id": "h18-cfgops-003",
+   "gold": "code",
+   "verdict": "code",
+   "fail": "",
+   "added_in": "iteration-18"
+  },
+  {
+   "case_id": "h18-cfgops-004",
+   "gold": "code",
+   "verdict": "write",
+   "fail": "wrong",
+   "added_in": "iteration-18"
+  },
+  {
+   "case_id": "h18-cfgops-005",
+   "gold": "code",
+   "verdict": "code",
+   "fail": "",
+   "added_in": "iteration-18"
+  },
+  {
+   "case_id": "h18-cfgops-006",
+   "gold": "code",
+   "verdict": "code",
+   "fail": "",
+   "added_in": "iteration-18"
+  },
+  {
+   "case_id": "h18-cfgops-007",
+   "gold": "code",
+   "verdict": "platform",
+   "fail": "wrong",
+   "added_in": "iteration-18"
+  },
+  {
+   "case_id": "h18-cfgops-008",
+   "gold": "code",
+   "verdict": "code",
+   "fail": "",
+   "added_in": "iteration-18"
+  },
+  {
+   "case_id": "h18-cfgops-009",
+   "gold": "code",
+   "verdict": "plan",
+   "fail": "wrong",
+   "added_in": "iteration-18"
+  },
+  {
+   "case_id": "h18-cfgops-010",
+   "gold": "code",
+   "verdict": "platform",
+   "fail": "wrong",
+   "added_in": "iteration-18"
+  },
+  {
+   "case_id": "h19-qp-001",
+   "gold": "quickplan",
+   "verdict": "debug",
+   "fail": "wrong",
+   "added_in": "iteration-19"
+  },
+  {
+   "case_id": "h19-qp-002",
+   "gold": "quickplan",
+   "verdict": "debug",
+   "fail": "wrong",
+   "added_in": "iteration-19"
+  },
+  {
+   "case_id": "h19-qp-003",
+   "gold": "quickplan",
+   "verdict": "review",
+   "fail": "wrong",
+   "added_in": "iteration-19"
+  },
+  {
+   "case_id": "h19-qp-004",
+   "gold": "quickplan",
+   "verdict": "code",
+   "fail": "wrong",
+   "added_in": "iteration-19"
+  },
+  {
+   "case_id": "h19-qp-005",
+   "gold": "quickplan",
+   "verdict": "code",
+   "fail": "wrong",
+   "added_in": "iteration-19"
+  },
+  {
+   "case_id": "h19-qp-006",
+   "gold": "quickplan",
+   "verdict": "quickplan",
+   "fail": "",
+   "added_in": "iteration-19"
+  },
+  {
+   "case_id": "h19-qp-007",
+   "gold": "quickplan",
+   "verdict": null,
+   "fail": "no_json",
+   "added_in": "iteration-19"
+  },
+  {
+   "case_id": "h19-qp-008",
+   "gold": "quickplan",
+   "verdict": "quickplan",
+   "fail": "",
+   "added_in": "iteration-19"
+  },
+  {
+   "case_id": "h19-qp-009",
+   "gold": "quickplan",
+   "verdict": "plan",
+   "fail": "wrong",
+   "added_in": "iteration-19"
+  },
+  {
+   "case_id": "h19-qp-010",
+   "gold": "quickplan",
+   "verdict": "review",
+   "fail": "wrong",
+   "added_in": "iteration-19"
+  },
+  {
+   "case_id": "h19-qp-011",
+   "gold": "quickplan",
+   "verdict": "git",
+   "fail": "wrong",
+   "added_in": "iteration-19"
+  },
+  {
+   "case_id": "h19-qp-012",
+   "gold": "quickplan",
+   "verdict": "quickplan",
+   "fail": "",
+   "added_in": "iteration-19"
+  },
+  {
+   "case_id": "h19-qp-013",
+   "gold": "quickplan",
+   "verdict": "git",
+   "fail": "wrong",
+   "added_in": "iteration-19"
+  },
+  {
+   "case_id": "h19-qp-014",
+   "gold": "quickplan",
+   "verdict": "code",
+   "fail": "wrong",
+   "added_in": "iteration-19"
+  },
+  {
+   "case_id": "h19-qp-015",
+   "gold": "quickplan",
+   "verdict": "git",
+   "fail": "wrong",
+   "added_in": "iteration-19"
+  },
+  {
+   "case_id": "h19-qp-016",
+   "gold": "quickplan",
+   "verdict": "quickplan",
+   "fail": "",
+   "added_in": "iteration-19"
+  },
+  {
+   "case_id": "h19-qp-017",
+   "gold": "quickplan",
+   "verdict": "plan",
+   "fail": "wrong",
+   "added_in": "iteration-19"
+  },
+  {
+   "case_id": "h19-qp-018",
+   "gold": "quickplan",
+   "verdict": "code",
+   "fail": "wrong",
+   "added_in": "iteration-19"
+  },
+  {
+   "case_id": "h19-qp-019",
+   "gold": "quickplan",
+   "verdict": "quickplan",
+   "fail": "",
+   "added_in": "iteration-19"
+  },
+  {
+   "case_id": "h19-qp-020",
+   "gold": "quickplan",
+   "verdict": "architect",
+   "fail": "wrong",
+   "added_in": "iteration-19"
+  },
+  {
+   "case_id": "h19-qp-021",
+   "gold": "review",
+   "verdict": "review",
+   "fail": "",
+   "added_in": "iteration-19"
+  },
+  {
+   "case_id": "h19-qp-022",
+   "gold": "analyze",
+   "verdict": "review",
+   "fail": "wrong",
+   "added_in": "iteration-19"
+  },
+  {
+   "case_id": "h19-qp-023",
+   "gold": "plan",
+   "verdict": "plan",
+   "fail": "",
+   "added_in": "iteration-19"
+  },
+  {
+   "case_id": "h19-qp-024",
+   "gold": "plan",
+   "verdict": "plan",
+   "fail": "",
+   "added_in": "iteration-19"
+  },
+  {
+   "case_id": "h20-qp-001",
+   "gold": "quickplan",
+   "verdict": "code",
+   "fail": "wrong",
+   "added_in": "iteration-20"
+  },
+  {
+   "case_id": "h20-qp-002",
+   "gold": "quickplan",
+   "verdict": "quickplan",
+   "fail": "",
+   "added_in": "iteration-20"
+  },
+  {
+   "case_id": "h20-qp-003",
+   "gold": "quickplan",
+   "verdict": null,
+   "fail": "no_json",
+   "added_in": "iteration-20"
+  },
+  {
+   "case_id": "h20-qp-004",
+   "gold": "quickplan",
+   "verdict": "quickplan",
+   "fail": "",
+   "added_in": "iteration-20"
+  },
+  {
+   "case_id": "h20-qp-005",
+   "gold": "quickplan",
+   "verdict": "code",
+   "fail": "wrong",
+   "added_in": "iteration-20"
+  },
+  {
+   "case_id": "h20-qp-006",
+   "gold": "quickplan",
+   "verdict": "code",
+   "fail": "wrong",
+   "added_in": "iteration-20"
+  },
+  {
+   "case_id": "h20-qp-007",
+   "gold": "quickplan",
+   "verdict": "plan",
+   "fail": "wrong",
+   "added_in": "iteration-20"
+  },
+  {
+   "case_id": "h20-qp-008",
+   "gold": "quickplan",
+   "verdict": null,
+   "fail": "no_json",
+   "added_in": "iteration-20"
+  },
+  {
+   "case_id": "h20-qp-009",
+   "gold": "quickplan",
+   "verdict": "quickplan",
+   "fail": "",
+   "added_in": "iteration-20"
+  },
+  {
+   "case_id": "h20-qp-010",
+   "gold": "quickplan",
+   "verdict": "quickplan",
+   "fail": "",
+   "added_in": "iteration-20"
+  },
+  {
+   "case_id": "h20-qp-011",
+   "gold": "quickplan",
+   "verdict": null,
+   "fail": "no_json",
+   "added_in": "iteration-20"
+  },
+  {
+   "case_id": "h20-qp-012",
+   "gold": "quickplan",
+   "verdict": "debug",
+   "fail": "wrong",
+   "added_in": "iteration-20"
+  },
+  {
+   "case_id": "h20-qp-013",
+   "gold": "quickplan",
+   "verdict": "debug",
+   "fail": "wrong",
+   "added_in": "iteration-20"
+  },
+  {
+   "case_id": "h20-qp-014",
+   "gold": "quickplan",
+   "verdict": "review",
+   "fail": "wrong",
+   "added_in": "iteration-20"
+  },
+  {
+   "case_id": "h20-qp-015",
+   "gold": "quickplan",
+   "verdict": "debug",
+   "fail": "wrong",
+   "added_in": "iteration-20"
+  },
+  {
+   "case_id": "h20-qp-016",
+   "gold": "quickplan",
+   "verdict": "security",
+   "fail": "wrong",
+   "added_in": "iteration-20"
+  },
+  {
+   "case_id": "h20-qp-017",
+   "gold": "quickplan",
+   "verdict": "git",
+   "fail": "wrong",
+   "added_in": "iteration-20"
+  },
+  {
+   "case_id": "h20-qp-018",
+   "gold": "quickplan",
+   "verdict": "quickplan",
+   "fail": "",
+   "added_in": "iteration-20"
+  },
+  {
+   "case_id": "h20-qp-019",
+   "gold": "quickplan",
+   "verdict": "quickplan",
+   "fail": "",
+   "added_in": "iteration-20"
+  },
+  {
+   "case_id": "h20-qp-020",
+   "gold": "quickplan",
+   "verdict": "code",
+   "fail": "wrong",
+   "added_in": "iteration-20"
+  },
+  {
+   "case_id": "h20-qp-021",
+   "gold": "quickplan",
+   "verdict": null,
+   "fail": "no_json",
+   "added_in": "iteration-20"
+  },
+  {
+   "case_id": "h20-qp-022",
+   "gold": "quickplan",
+   "verdict": "plan",
+   "fail": "wrong",
+   "added_in": "iteration-20"
+  },
+  {
+   "case_id": "h20-qp-023",
+   "gold": "quickplan",
+   "verdict": "quickplan",
+   "fail": "",
+   "added_in": "iteration-20"
+  },
+  {
+   "case_id": "h20-qp-024",
+   "gold": "quickplan",
+   "verdict": null,
+   "fail": "no_json",
+   "added_in": "iteration-20"
+  },
+  {
+   "case_id": "h20-qp-025",
+   "gold": "quickplan",
+   "verdict": "plan",
+   "fail": "wrong",
+   "added_in": "iteration-20"
+  },
+  {
+   "case_id": "h20-qp-026",
+   "gold": "quickplan",
+   "verdict": null,
+   "fail": "no_json",
+   "added_in": "iteration-20"
+  },
+  {
+   "case_id": "h20-qp-027",
+   "gold": "quickplan",
+   "verdict": "debug",
+   "fail": "wrong",
+   "added_in": "iteration-20"
+  },
+  {
+   "case_id": "h20-qp-028",
+   "gold": "quickplan",
+   "verdict": "plan",
+   "fail": "wrong",
+   "added_in": "iteration-20"
+  },
+  {
+   "case_id": "h20-qp-029",
+   "gold": "review",
+   "verdict": "review",
+   "fail": "",
+   "added_in": "iteration-20"
+  },
+  {
+   "case_id": "h20-qp-030",
+   "gold": "analyze",
+   "verdict": "analyze",
+   "fail": "",
+   "added_in": "iteration-20"
+  },
+  {
+   "case_id": "h20-qp-031",
+   "gold": "plan",
+   "verdict": "plan",
+   "fail": "",
+   "added_in": "iteration-20"
+  },
+  {
+   "case_id": "h20-qp-032",
+   "gold": "debug",
+   "verdict": "debug",
+   "fail": "",
+   "added_in": "iteration-20"
+  },
+  {
+   "case_id": "h20-002",
+   "gold": "quickplan",
+   "verdict": null,
+   "fail": "no_json",
+   "added_in": "harvest-20260910"
+  },
+  {
+   "case_id": "h20-003",
+   "gold": "quickplan",
+   "verdict": "status",
+   "fail": "wrong",
+   "added_in": "harvest-20260910"
+  },
+  {
+   "case_id": "h20-004",
+   "gold": "quickplan",
+   "verdict": "plan",
+   "fail": "wrong",
+   "added_in": "harvest-20260910"
+  },
+  {
+   "case_id": "h20-005",
+   "gold": "quickplan",
+   "verdict": null,
+   "fail": "no_json",
+   "added_in": "harvest-20260910"
+  },
+  {
+   "case_id": "h20-006",
+   "gold": "debug",
+   "verdict": "debug",
+   "fail": "",
+   "added_in": "harvest-20260910"
+  },
+  {
+   "case_id": "h20-007",
+   "gold": "debug",
+   "verdict": "debug",
+   "fail": "",
+   "added_in": "harvest-20260910"
+  },
+  {
+   "case_id": "h20-008",
+   "gold": "debug",
+   "verdict": "write",
+   "fail": "wrong",
+   "added_in": "harvest-20260910"
+  },
+  {
+   "case_id": "h20-009",
+   "gold": "debug",
+   "verdict": "debug",
+   "fail": "",
+   "added_in": "harvest-20260910"
+  },
+  {
+   "case_id": "h20-010",
+   "gold": "quickplan",
+   "verdict": null,
+   "fail": "no_json",
+   "added_in": "harvest-20260910"
+  },
+  {
+   "case_id": "h20-011",
+   "gold": "quickplan",
+   "verdict": null,
+   "fail": "no_json",
+   "added_in": "harvest-20260910"
+  },
+  {
+   "case_id": "h20-012",
+   "gold": "quickplan",
+   "verdict": "code",
+   "fail": "wrong",
+   "added_in": "harvest-20260910"
+  },
+  {
+   "case_id": "h20-013",
+   "gold": "quickplan",
+   "verdict": null,
+   "fail": "no_json",
+   "added_in": "harvest-20260910"
+  },
+  {
+   "case_id": "h20-014",
+   "gold": "quickplan",
+   "verdict": "platform",
+   "fail": "wrong",
+   "added_in": "harvest-20260910"
+  },
+  {
+   "case_id": "h20-015",
+   "gold": "code",
+   "verdict": "write",
+   "fail": "wrong",
+   "added_in": "harvest-20260910"
+  },
+  {
+   "case_id": "h20-016",
+   "gold": "code",
+   "verdict": null,
+   "fail": "no_json",
+   "added_in": "harvest-20260910"
+  },
+  {
+   "case_id": "h20-017",
+   "gold": "code",
+   "verdict": "code",
+   "fail": "",
+   "added_in": "harvest-20260910"
+  },
+  {
+   "case_id": "h20-018",
+   "gold": "code",
+   "verdict": "architect",
+   "fail": "wrong",
+   "added_in": "harvest-20260910"
+  },
+  {
+   "case_id": "h20-019",
+   "gold": "code",
+   "verdict": null,
+   "fail": "no_json",
+   "added_in": "harvest-20260910"
+  },
+  {
+   "case_id": "h20-020",
+   "gold": "code",
+   "verdict": "clarify",
+   "fail": "wrong",
+   "added_in": "harvest-20260910"
+  },
+  {
+   "case_id": "h20-021",
+   "gold": "review",
+   "verdict": "review",
+   "fail": "",
+   "added_in": "harvest-20260910"
+  },
+  {
+   "case_id": "long-001",
+   "gold": "debug",
+   "verdict": "debug",
+   "fail": "",
+   "added_in": "iteration-2"
+  },
+  {
+   "case_id": "long-002",
+   "gold": "code",
+   "verdict": "write",
+   "fail": "wrong",
+   "added_in": "iteration-2"
+  },
+  {
+   "case_id": "long-003",
+   "gold": "analyze",
+   "verdict": "analyze",
+   "fail": "",
+   "added_in": "iteration-2"
+  }
+ ]
+}

@@ -64,17 +64,55 @@ RESULTS = Path(__file__).resolve().parent / "results"
 FOLD_CACHE = Path(__file__).resolve().parent / "fold-assignment.json"
 SEED = 42
 NFOLDS = 5
-# PROVENANCE (M17, 2026-09-08 audit): measured for lfm-8b-mlx on the OLD
-# 136-case base corpus only (pre-iter-2). It is applied unadjusted to the
-# grown corpus (274 cases, 12+ intents, heavy adversarial mix) in every E2E
-# since — the chain has NOT been re-measured on it. Stale-baseline risk:
-# the adversarial corpus is dominated by boundary/OOD-shaped cases where
-# chain accuracy plausibly differs from the 136-case mix, so absolute E2E
-# values inherit an unverified number (deltas between configs on the same
-# corpus remain internally comparable). Re-measurement requires a live
-# chain run over the current corpus — documented in
-# results/iter-16-corrected/report.md, deliberately NOT faked.
-CHAIN_BASELINE = 0.868  # measured LLM-chain accuracy for abstained cases
+# PROVENANCE (M17, 2026-09-08 audit; SUPERSEDED 2026-12-24 by issue #36
+# re-measurement — see CHAIN_BASELINE_VERSIONS below): measured for
+# lfm-8b-mlx on the OLD 136-case base corpus only (pre-iter-2). It is
+# applied unadjusted to the grown corpus (274 cases, 12+ intents, heavy
+# adversarial mix) in every E2E since — the chain has NOT been
+# re-measured on it. Stale-baseline risk: the adversarial corpus is
+# dominated by boundary/OOD-shaped cases where chain accuracy plausibly
+# differs from the 136-case mix, so absolute E2E values inherit an
+# unverified number (deltas between configs on the same corpus remain
+# internally comparable). Re-measurement requires a live chain run over
+# the current corpus — documented in results/iter-16-corrected/report.md,
+# deliberately NOT faked.
+#
+# VERSIONED BASELINES (issue #36, 2026-12-24): chain accuracy is corpus
+# dependent, so each measurement is pinned to the corpus it was measured
+# on. Keys are provenance labels; the module constant CHAIN_BASELINE is
+# the value the campaign used for all committed results (the 2026-09-06
+# 136-case A/B), so historical E2E figures stay reproducible. New runs
+# record their measurement here AND can override per run via
+# eval_harness.py --chain-baseline X (the value is stamped into every
+# summary written by that run). Re-measurement script:
+# tools/classifier-eval/chain_baseline_remeasure.py; raw measurements:
+# tools/classifier-eval/results/chain-baseline/.
+CHAIN_BASELINE_VERSIONS = {
+    # 2026-09-06 A/B, lfm-8b-mlx, OLD 136-case base corpus (corpus at
+    # commit before iter-2 adversarial growth). The campaign default;
+    # every committed E2E from iters 1-20 inherits it, so it stays the
+    # module default for reproducibility. Fresh runs that want the
+    # corrected credit use --chain-baseline (see each entry's measurement).
+    "2026-09-06/136-case": 0.868,
+    # 2026-12-24 re-measurement (issue #36), same model (LFM2.5-8B-A1B
+    # MLX 4bit via mlx_lm in-process), CURRENT corpus: all 372 non-OOD
+    # cases of the 400-case corpus (testdata/eval @ debd9065c), prompt/
+    # parse ported 1:1 from internal/agent/llm_classifier.go @ HEAD.
+    # 33/372 outputs failed to yield valid lane JSON (counted as misses,
+    # the production-faithful treatment: no verdict = no correct route).
+    "2026-12-24/372-nonood": 0.6559,
+    # Same run, restricted to the 250 campaign-era non-OOD cases (the
+    # corpus slice at commit a15519b1e, i.e. exactly the in-domain
+    # denominator of the iter-16 E2E figures): 201/250 = 0.8040. This is
+    # the constant that makes iter-16's committed counts honest.
+    "2026-12-24/250-campaign-era": 0.8040,
+    # Same run, campaign-era base corpus only (139 cases, closest analog
+    # of the 2026-09-06 A/B's 136-case mix): 118/139 = 0.8489 — the old
+    # 0.868 roughly transferred to BASE-like traffic, but NOT to the
+    # adversarial growth (harvest slices score 0.25-0.67).
+    "2026-12-24/139-base-era": 0.8489,
+}
+CHAIN_BASELINE = CHAIN_BASELINE_VERSIONS["2026-09-06/136-case"]
 
 
 # ---------------------------------------------------------------- corpus
@@ -1135,7 +1173,21 @@ def main() -> int:
     ap.add_argument("--corpus", default=str(BASE_CORPUS))
     ap.add_argument("--adversarial", default=str(ADV_CORPUS))
     ap.add_argument("--iter-tag", default="", help="results dir tag (iter-N)")
+    ap.add_argument("--chain-baseline", type=float, default=None,
+                    help="override CHAIN_BASELINE for this run (issue #36): "
+                         "record a fresh chain-accuracy measurement here; "
+                         "the value is stamped as chain_baseline + "
+                         "chain_baseline_source into every summary written.")
     args = ap.parse_args()
+
+    global CHAIN_BASELINE
+    if args.chain_baseline is not None:
+        if not (0.0 <= args.chain_baseline <= 1.0):
+            ap.error("--chain-baseline must be in [0, 1]")
+        CHAIN_BASELINE = args.chain_baseline
+        print(f"CHAIN_BASELINE overridden to {args.chain_baseline} for this "
+              f"run (record provenance in the summary name/iter-tag: "
+              f"date, corpus size, script)", file=sys.stderr)
 
     base_cases, adv_cases = load_cases(Path(args.corpus), Path(args.adversarial))
     cases = base_cases + adv_cases
@@ -1193,7 +1245,17 @@ def main() -> int:
         preds = []
         for m in table:
             preds.append({k: v for k, v in m.items() if k not in ("confusion", "margin_cases")})
-        (outdir / f"summary-{stamp}.json").write_text(json.dumps(preds, indent=1))
+        summary = {
+            "runs": preds,
+            # provenance stamp (issue #36): which chain constant produced
+            # these E2E values. source=flag means --chain-baseline
+            # overrode the module default for this run.
+            "chain_baseline": CHAIN_BASELINE,
+            "chain_baseline_source": ("--chain-baseline flag"
+                                      if args.chain_baseline is not None
+                                      else "module default"),
+        }
+        (outdir / f"summary-{stamp}.json").write_text(json.dumps(summary, indent=1))
         print(f"summary -> {outdir}/summary-{stamp}.json", file=sys.stderr)
     return 0
 
