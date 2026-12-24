@@ -17,9 +17,11 @@
 //     pass it) and the file stays absent.
 //
 // multiagent.enabled=false pins the turn on the DIRECT mode: the handler
-// stamps the loop posture there (dispatcher-routed turns carry no C6
-// stamp — an open gap this leaf reports, not fixes), which is the path
-// the executor posture gate observes. Harness bootstrap pattern copied
+// stamps the loop posture there. (The dispatcher-routed lanes were an
+// open gap at this leaf's time; the multi-lane follow-up closed them —
+// see posture_multilane_test.go for the enabled-multiagent rows.) The
+// direct path is what the executor posture gate observes on these rows.
+// Harness bootstrap pattern copied
 // from unattended_perm_test.go (same suite dir; append-only — no existing
 // scenario file is touched).
 

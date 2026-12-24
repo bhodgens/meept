@@ -255,7 +255,16 @@ Every job type persists an optional `permission` posture (`schedule_create`
 / `schedule_update` params, `""|full|workspace-write|read-only`; `""`/
 `full` = today's unrestricted behavior). The posture rides the fired
 scheduler delivery onto the turn context and is enforced at the single
-executor tool-dispatch gate:
+executor tool-dispatch gate. The stamp covers ALL THREE execution lanes
+(the RequestModel dual-lane pattern, multi-lane follow-up): the handler's
+direct loop arm (multiagent off / direct mode), the dispatcher's SYNC
+`RouteToAgent` lane (posture rides the dispatch ctx onto the
+DispatchResult, armed on the executing loop one-shot, surviving
+report-router handoff hops), and the ASYNC task lane (posture rides the
+plan request onto the task's `unattended_posture` metadata beside
+`model_override`/`turn_difficulty`, and the step-job processor arms each
+task-scoped loop one-shot before the step's tools run). An interactive
+turn never stamps: every lane behaves exactly as before.
 
 - **read-only**: mutating tools — `shell`, `file_write`, `file_edit`,
   `file_delete`, `remember`, `schedule_create`, `cron_create`, `job_start`,
