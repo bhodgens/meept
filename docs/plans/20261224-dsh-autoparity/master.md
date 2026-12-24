@@ -332,11 +332,11 @@ name where the work goes. Silent omission is a defect.
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 01-delivery-targets | PENDING | 0 | |
-| 02-manage-surface | PENDING | 0 | |
-| 03-unattended-perms | PENDING | 0 | |
-| 04-automation-gui | PENDING | 0 | |
-| 05-timing-storage | PENDING | 0 | |
+| 01-delivery-targets | IN_PROGRESS | 0 | 01/01 REVIEWED->c1dba4fb4 (2 extra pins accepted); 01/02 dispatched; 01/03 next |
+| 02-manage-surface | PENDING | 0 | waits 05/02 (UpdatedAt) + 01/01 (done) |
+| 03-unattended-perms | PENDING | 0 | waits 01 chain |
+| 04-automation-gui | IN_PROGRESS | 0 | 04/01 dispatched (amendment: forward-compat whole-JobConfig serialization, no TODOs) |
+| 05-timing-storage | IN_PROGRESS | 0 | 05/01 REVIEWED->9fa824816 (IsOneShotKind exported per steer; scheduler.go fold sites sanctioned); 05/02 next after 01/02 commits jobs.go |
 
 Status values: PENDING | TESTS_IN_PROGRESS | TESTS_VALIDATED | IN_PROGRESS |
 IMPLEMENTED | REVIEWED | COMPLETE | BLOCKED

@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/caimlas/meept/internal/scheduler"
@@ -18,6 +19,13 @@ func NewSchedulerService(s *scheduler.Scheduler) *SchedulerService {
 }
 
 // ListJobsResponse contains job information for API responses.
+//
+// The C1/C4 fields (target, last_run_session_id, floor_ends_at,
+// floor_seconds), the timing spec, and the whole stored JobConfig ride
+// through as additive keys (C5 amendment 2026-12-24): the Config
+// pass-through means fields JobConfig gains later (updated_at,
+// permission) serialize without touching the HTTP surface at all —
+// JobConfig.MarshalJSON flattens every declared field.
 type ListJobsResponse struct {
 	ID        string     `json:"id"`
 	Name      string     `json:"name"`
@@ -28,28 +36,42 @@ type ListJobsResponse struct {
 	LastError string     `json:"last_error,omitempty"`
 	RunCount  int64      `json:"run_count"`
 	IsRunning bool       `json:"is_running"`
+
+	// Additive C5 fields (omitempty: legacy consumers see byte-identical
+	// JSON whenever the new JobConfig fields are unset, D2).
+	Type             string                    `json:"type,omitempty"` // restored (the old mapping dropped it)
+	Timing           *scheduler.TimingSpec     `json:"timing,omitempty"`
+	OneShotFailed    bool                      `json:"one_shot_failed,omitempty"`
+	Target           *scheduler.ScheduleTarget `json:"target,omitempty"`
+	LastRunSessionID string                    `json:"last_run_session_id,omitempty"`
+	FloorEndsAt      *time.Time                `json:"floor_ends_at,omitempty"`
+	FloorSeconds     int                       `json:"floor_seconds,omitempty"`
+	Config           *scheduler.JobConfig      `json:"config,omitempty"`
 }
 
-// ListJobs returns all scheduled jobs.
+// ListJobs returns all scheduled jobs. Runtime state (next_run,
+// is_running) comes from the engine; the C1/C4/C5 config fields ride in
+// from the merged store row (C5: list JSON gains type/timing/target/
+// last_run_session_id/floor fields + full config pass-through, additive
+// only — the original nine keys are still mapped from the same
+// scheduler.JobInfo fields as before).
 func (s *SchedulerService) ListJobs(ctx context.Context) ([]ListJobsResponse, error) {
 	if s.scheduler == nil {
 		return nil, wrapError("scheduler", "ListJobs", ErrUnavailable)
 	}
 
 	jobs := s.scheduler.ListJobs()
+	store := s.scheduler.Store()
 	result := make([]ListJobsResponse, len(jobs))
 	for i, job := range jobs {
-		result[i] = ListJobsResponse{
-			ID:        job.ID,
-			Name:      job.Name,
-			Schedule:  job.Schedule,
-			Enabled:   job.Enabled,
-			LastRun:   job.LastRun,
-			NextRun:   job.NextRun,
-			LastError: job.LastError,
-			RunCount:  job.RunCount,
-			IsRunning: job.IsRunning,
+		var cfg *scheduler.JobConfig
+		if store != nil {
+			if c, ok := store.Get(job.ID); ok {
+				cfgCopy := c
+				cfg = &cfgCopy
+			}
 		}
+		result[i] = jobResponse(job, cfg)
 	}
 	return result, nil
 }
@@ -245,4 +267,200 @@ func (s *SchedulerService) ResumeJob(ctx context.Context, req ResumeJobRequest) 
 	}
 
 	return s.scheduler.ResumeJob(req.ID)
+}
+
+// RunJobRequest contains run-now parameters.
+type RunJobRequest struct {
+	ID string `json:"id"`
+}
+
+// RunJob triggers immediate execution of a scheduled job (C5
+// POST /api/v1/scheduler/jobs/{id}/run). It delegates verbatim to
+// Scheduler.RunNow: the overlap guard and the C4 delivery-floor refusal
+// live there — the HTTP surface only forwards and maps the error text.
+func (s *SchedulerService) RunJob(ctx context.Context, req RunJobRequest) error {
+	if req.ID == "" {
+		return wrapError("scheduler", "RunJob", ErrInvalidInput)
+	}
+	if s.scheduler == nil {
+		return wrapError("scheduler", "RunJob", ErrUnavailable)
+	}
+
+	if err := s.scheduler.RunNow(req.ID); err != nil {
+		return wrapError("scheduler", "RunJob", err)
+	}
+	return nil
+}
+
+// JobDetailResponse is the GET /api/v1/scheduler/jobs/{id} envelope:
+// runtime info plus the full stored config (C5 — same {job, config}
+// envelope as RPC scheduler.get_job, rpc.go GetJob).
+type JobDetailResponse struct {
+	Job    ListJobsResponse     `json:"job"`
+	Config *scheduler.JobConfig `json:"config,omitempty"`
+}
+
+// GetJobDetail returns one job's runtime info merged with its stored
+// config. Unknown id -> ErrNotFound so handleServiceError maps it to 404.
+func (s *SchedulerService) GetJobDetail(ctx context.Context, id string) (*JobDetailResponse, error) {
+	if id == "" {
+		return nil, wrapError("scheduler", "GetJobDetail", ErrInvalidInput)
+	}
+	if s.scheduler == nil {
+		return nil, wrapError("scheduler", "GetJobDetail", ErrUnavailable)
+	}
+
+	info, ok := s.scheduler.GetJob(id)
+	if !ok {
+		return nil, wrapError("scheduler", "GetJobDetail",
+			fmt.Errorf("%w: job not found: %s", ErrNotFound, id))
+	}
+
+	detail := &JobDetailResponse{Job: jobResponse(info, nil)}
+	if cfg, ok := s.scheduler.Store().Get(id); ok {
+		cfgCopy := cfg
+		detail.Job = jobResponse(info, &cfgCopy)
+		detail.Config = &cfgCopy
+	}
+	return detail, nil
+}
+
+// JobHistoryResponse is the GET .../jobs/{id}/history payload. Deliveries
+// are ScheduleDeliveryReceipt values verbatim (no key renaming — the Dart
+// leaves parse these literally), newest-first, paged via the Before cursor.
+type JobHistoryResponse struct {
+	JobID      string                              `json:"job_id"`
+	Deliveries []scheduler.ScheduleDeliveryReceipt `json:"deliveries"`
+	// NextBefore is the cursor for the next (older) page: the message_id
+	// of the oldest delivery in this page. Empty when no older records
+	// remain on this side of the cursor.
+	NextBefore string `json:"next_before"`
+	// EarlierRecordsUnavailable reports that older receipts may have been
+	// dropped by the store's retention bound (DeliveryHistory
+	// EarlierRecordsPruned) while more history could exist before the
+	// current page.
+	EarlierRecordsUnavailable bool `json:"earlier_records_unavailable"`
+}
+
+// DefaultJobHistoryLimit / MaxJobHistoryLimit bound the history page size
+// (C5 amendment 2026-12-24: default 20, max 100 — below
+// scheduler.MaxDeliveryHistoryRecords, the store-side bound).
+const (
+	DefaultJobHistoryLimit = 20
+	MaxJobHistoryLimit     = 100
+)
+
+// JobHistory returns one job's delivery receipts, newest-first, paged.
+// before is an exclusive cursor: the page starts at the record older than
+// the one whose message_id == before. Unknown job id -> ErrNotFound;
+// unknown cursor -> ErrInvalidInput.
+func (s *SchedulerService) JobHistory(ctx context.Context, id string, limit int, before string) (*JobHistoryResponse, error) {
+	if id == "" {
+		return nil, wrapError("scheduler", "JobHistory", ErrInvalidInput)
+	}
+	if s.scheduler == nil {
+		return nil, wrapError("scheduler", "JobHistory", ErrUnavailable)
+	}
+	if limit <= 0 {
+		limit = DefaultJobHistoryLimit
+	}
+	if limit > MaxJobHistoryLimit {
+		limit = MaxJobHistoryLimit
+	}
+
+	if _, ok := s.scheduler.GetJob(id); !ok {
+		if _, has := s.scheduler.Store().Get(id); !has {
+			return nil, wrapError("scheduler", "JobHistory",
+				fmt.Errorf("%w: job not found: %s", ErrNotFound, id))
+		}
+	}
+
+	cfg, ok := s.scheduler.Store().Get(id)
+	if !ok || cfg.DeliveryHistory == nil {
+		return &JobHistoryResponse{JobID: id, Deliveries: []scheduler.ScheduleDeliveryReceipt{}}, nil
+	}
+
+	hist := cfg.DeliveryHistory
+	// Records are stored chronologically ascending; the API pages
+	// newest-first, so walk the slice from the tail.
+	desc := make([]scheduler.ScheduleDeliveryReceipt, 0, len(hist.Records))
+	for i := len(hist.Records) - 1; i >= 0; i-- {
+		desc = append(desc, hist.Records[i])
+	}
+
+	start := 0
+	if before != "" {
+		cursor := -1
+		for i, rec := range desc {
+			if rec.MessageID == before {
+				cursor = i
+				break
+			}
+		}
+		if cursor < 0 {
+			return nil, wrapError("scheduler", "JobHistory",
+				fmt.Errorf("%w: unknown before cursor: %s", ErrInvalidInput, before))
+		}
+		start = cursor + 1
+	}
+
+	end := start + limit
+	if end > len(desc) {
+		end = len(desc)
+	}
+	page := desc[start:end]
+	if page == nil {
+		page = []scheduler.ScheduleDeliveryReceipt{}
+	}
+
+	out := &JobHistoryResponse{
+		JobID:      id,
+		Deliveries: page,
+		NextBefore: "",
+	}
+	if end < len(desc) && len(page) > 0 {
+		out.NextBefore = page[len(page)-1].MessageID
+	}
+	// Forward the store's retention flag verbatim: pruned rows are gone
+	// from this history no matter where the current page sits.
+	out.EarlierRecordsUnavailable = hist.EarlierRecordsPruned
+	return out, nil
+}
+
+// jobResponse maps runtime JobInfo (next_run/is_running come from the
+// engine) merged with the stored JobConfig (everything persistent, incl.
+// the C1/C4 fields and the full config pass-through). cfg may be nil for
+// an engine-only row (transient registration without a persisted config).
+func jobResponse(info scheduler.JobInfo, cfg *scheduler.JobConfig) ListJobsResponse {
+	resp := ListJobsResponse{
+		ID:        info.ID,
+		Name:      info.Name,
+		Schedule:  info.Schedule,
+		Enabled:   info.Enabled,
+		LastRun:   info.LastRun,
+		NextRun:   info.NextRun,
+		LastError: info.LastError,
+		RunCount:  info.RunCount,
+		IsRunning: info.IsRunning,
+		Type:      string(info.Type),
+	}
+	if cfg == nil {
+		return resp
+	}
+	resp.Type = string(cfg.Type)
+	resp.Name = cfg.Name
+	resp.Schedule = cfg.Schedule
+	resp.Enabled = cfg.Enabled
+	resp.LastRun = cfg.LastRunAt
+	resp.LastError = cfg.LastError
+	resp.RunCount = cfg.RunCount
+	resp.Timing = cfg.Timing
+	resp.OneShotFailed = cfg.OneShotFailed
+	resp.Target = cfg.Target
+	resp.LastRunSessionID = cfg.LastRunSessionID
+	resp.FloorEndsAt = cfg.FloorEndsAt
+	resp.FloorSeconds = cfg.FloorSeconds
+	cfgCopy := *cfg
+	resp.Config = &cfgCopy
+	return resp
 }
