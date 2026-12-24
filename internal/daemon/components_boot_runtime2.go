@@ -227,6 +227,10 @@ func stageS21ReflectionFences(c *Components, cfg *config.Config, logger *slog.Lo
 		// daemon.default_working_dir: the last resort after the session's own
 		// binding, so the setter is not inert.
 		c.ChatHandler.SetDefaultWorkingDir(cfg.Daemon.DefaultWorkingDir)
+		// C6 (leaf 03/01): [scheduler] default_permission rides the handler
+		// (delivery-time resolution only — never retro-applied to stored
+		// rows, master A1 R13).
+		c.ChatHandler.SetSchedulerDefaultPermission(cfg.Scheduler.EffectiveDefaultPermission())
 	}
 	// Wire the per-session fence factory onto the ChatHandler so each
 	// session-scoped loop gets its OWN fence instance rooted at the

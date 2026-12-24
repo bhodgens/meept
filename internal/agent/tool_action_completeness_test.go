@@ -163,6 +163,9 @@ func TestPinnedGrantedToolsResolve(t *testing.T) {
 		// daemon-registered through the scheduler provider, same H7
 		// coverage class as the schedule_* family above.
 		"schedule_update",
+		// schedule_history (leaf 02-manage-surface/02): read-side delivery
+		// paging, same H7 coverage class (daemon-registered via provider).
+		"schedule_history",
 		// job-tools (job_start/status/stop): constructed in the scheduler
 		// provider with a live *scheduler.Scheduler, which this package
 		// cannot supply — this pinned list is their completeness coverage,

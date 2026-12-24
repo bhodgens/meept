@@ -207,6 +207,13 @@ func (l *AgentLoop) executeToolCallsUngated(ctx context.Context, toolCalls []llm
 	ctx = tools.ContextWithSessionID(ctx, l.SessionID())
 	ctx = tools.ContextWithAgentID(ctx, l.agentID)
 
+	// C6 unattended posture (leaf 03-unattended-perms/01): a scheduler-
+	// delivered turn's declared permission posture rides the tool context
+	// so leaf 02's executor gate can read it at dispatch. An interactive
+	// turn carries the zero posture, ContextWithUnattendedPosture stores
+	// nothing, and every tool behaves exactly as before (D2).
+	ctx = tools.ContextWithUnattendedPosture(ctx, l.GetUnattendedPosture())
+
 	// A6-6 (bughunt 2026-11-25): the per-turn plan-mode responder armed by
 	// wireResponseSetters rides the tool context so the shared
 	// exit_plan_mode instance answers through THIS loop's router even when

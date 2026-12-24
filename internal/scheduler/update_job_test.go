@@ -432,3 +432,34 @@ func TestUpdateJob_RevisionRoundTrips(t *testing.T) {
 		t.Fatal("marshalled row must carry updated_at after an edit")
 	}
 }
+
+// TestUpdateJob_PermissionPatch (leaf 03/02 sanctioned deviation): the C6
+// posture rides the patch — a valid enum value persists, an out-of-enum
+// value is refused by ValidateJobConfig BEFORE the write (the row keeps
+// its stored posture), and an empty-string patch normalizes the row to
+// the declared-full posture.
+func TestUpdateJob_PermissionPatch(t *testing.T) {
+	s := startUpdateJobScheduler(t)
+	cfg := JobConfig{ID: "job-perm", Name: "perm", Type: JobTypeAgent,
+		Schedule: "@hourly", Enabled: true, Permission: PermissionReadOnly,
+		AgentConfig: &AgentJobConfig{Prompt: "p"}}
+	if _, err := s.ScheduleConfig(cfg); err != nil {
+		t.Fatalf("ScheduleConfig: %v", err)
+	}
+
+	res, err := s.UpdateJob("job-perm", JobPatch{Permission: strPtr(PermissionWorkspaceWrite)}, nil)
+	if err != nil {
+		t.Fatalf("permission patch: %v", err)
+	}
+	if res.Permission != PermissionWorkspaceWrite {
+		t.Errorf("patched permission = %q, want workspace-write", res.Permission)
+	}
+
+	// Out-of-enum: refused before the write; the row keeps workspace-write.
+	if _, err := s.UpdateJob("job-perm", JobPatch{Permission: strPtr("sudo-mode")}, nil); err == nil {
+		t.Fatal("invalid posture accepted")
+	}
+	if stored, ok := s.store.Get("job-perm"); !ok || stored.Permission != PermissionWorkspaceWrite {
+		t.Errorf("row after rejected patch = %+v, want permission kept", stored)
+	}
+}

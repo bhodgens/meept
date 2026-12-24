@@ -62,6 +62,14 @@ type JobConfig struct {
 	Tags      []string          `json:"tags,omitempty"`
 	Metadata  map[string]string `json:"metadata,omitempty"`
 
+	// Permission is the C6 unattended posture (leaf 03-unattended-perms/01):
+	// "" (never declared — today's behavior, D2) | "full" | "workspace-write"
+	// | "read-only". Validated by ValidateJobConfig on Create; persisted for
+	// every job type (master A1 R14), enforced agent-only in this tree
+	// (leaf 02). deliver() stamps it onto the chat.request payload only when
+	// non-default.
+	Permission string `json:"permission,omitempty"`
+
 	// Type-specific configuration
 	AgentConfig        *AgentJobConfig        `json:"agent_config,omitempty"`
 	ShellConfig        *ShellJobConfig        `json:"shell_config,omitempty"`
@@ -148,6 +156,16 @@ type AgentJobConfig struct {
 	// from the delivery MessageID) and the scheduler tracks a durable
 	// delivery receipt. Empty preserves the legacy fire-and-forget behavior.
 	TargetSessionID string `json:"target_session_id,omitempty"`
+
+	// SessionRoot is the creating session's resolved working directory for
+	// an AGENT job (owner ruling 3b precedent: the shell case stamps the
+	// same value on ShellJobConfig.SessionRoot at tool_schedule_create.go;
+	// leaf 03/01 mirrors it). Leaf 03/02 consumes it to jail a
+	// workspace-write unattended turn to the creator's root; deliver()
+	// stamps it into the payload alongside "permission" only when the
+	// posture is workspace-write and the root is non-empty. Empty keeps
+	// legacy rows byte-identical (D2).
+	SessionRoot string `json:"session_root,omitempty"`
 }
 
 // ShellJobConfig holds configuration for shell jobs.
@@ -331,6 +349,13 @@ func (b *baseJob) Schedule() string  { return b.schedule }
 func (b *baseJob) Type() JobType     { return b.jobType }
 func (b *baseJob) Config() JobConfig { return b.config }
 
+// ResolvedPermission is the job's declared C6 posture (leaf 03/01). It is
+// the cfg value VERBATIM: no config-knob resolution happens here — the
+// [scheduler] default_permission knob materializes in the handler, so an
+// unset posture keeps deliver()'s payload byte-identical to today (D2,
+// master A1 R13 no retro-apply).
+func (c JobConfig) ResolvedPermission() string { return c.Permission }
+
 // AgentJob triggers a chat request with a prompt.
 type AgentJob struct {
 	baseJob
@@ -499,6 +524,20 @@ func (j *AgentJob) deliver(ctx context.Context, turnID string) error {
 	}
 	if target := j.effectivePin(); target != "" {
 		payload["session_id"] = target
+	}
+
+	// C6 posture stamp (leaf 03/01): the payload gains "permission" ONLY
+	// when the resolved posture is non-default (set and != "full").
+	// ResolvedPermission is the cfg value verbatim — the scheduler-config
+	// default_resolution stays in the handler so this unset path remains
+	// byte-identical to today (D2). workspace-write additionally carries
+	// the creator's jailed root so leaf 02's enforcement can arm it.
+	if p := j.config.ResolvedPermission(); p != "" && p != PermissionFull {
+		payload[SchedulerKeyPermission] = p
+		if p == PermissionWorkspaceWrite && j.config.AgentConfig != nil &&
+			j.config.AgentConfig.SessionRoot != "" {
+			payload["session_root"] = j.config.AgentConfig.SessionRoot
+		}
 	}
 
 	msg, err := models.NewBusMessage(models.MessageTypeRequest, "scheduler."+j.id, payload)
@@ -1467,6 +1506,14 @@ func ValidateJobConfig(cfg JobConfig) error {
 		}
 	default:
 		return fmt.Errorf("unknown job type: %s", cfg.Type)
+	}
+
+	// C6 permission posture (leaf 03-unattended-perms/01): the enum is
+	// exact; anything else fails at Create (scheduler.go's Create path and
+	// rpc.go both call ValidateJobConfig). Persisted for every job type
+	// (master A1 R14); enforcement is agent-only in this tree (leaf 02).
+	if !ValidPermission(cfg.Permission) {
+		return fmt.Errorf("invalid permission posture %q", cfg.Permission)
 	}
 
 	// C1 target validation (leaf 01-delivery-targets/01-target-kind).

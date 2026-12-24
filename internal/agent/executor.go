@@ -277,6 +277,158 @@ var autoPassTools = map[string]bool{
 	"reply_to_user": true,
 }
 
+// unattendedReadOnlyDeniedTools is the C6 read-only deny set (leaf
+// 03-unattended-perms/02, orchestrator-pinned NAME set — never an
+// IsReadOnly() predicate: the shell tool's IsReadOnly is input-dependent
+// and a read-only unattended turn must hard-deny the TOOL, and never a
+// category sweep: the read-side schedule_* tools stay callable). A
+// read-only automation also cannot spawn more automation
+// (schedule_create/cron_create) or escape the posture through an
+// unattended shell child (job_start).
+var unattendedReadOnlyDeniedTools = map[string]bool{
+	"shell": true, "file_write": true, "file_edit": true,
+	"file_delete": true, "remember": true, "schedule_create": true,
+	"cron_create": true, "job_start": true, "job_stop": true,
+}
+
+// unattendedWorkspaceWriteJailedTools is the filesystem/shell mutation set
+// judged against the posture's SessionRoot under workspace-write (the
+// write lane only — read-class tools never reach this set, and scheduling
+// tools are not filesystem mutations, so they are unaffected, matching the
+// orchestrator's per-posture table).
+var unattendedWorkspaceWriteJailedTools = map[string]bool{
+	"shell": true, "file_write": true, "file_edit": true,
+	"file_delete": true, "remember": true,
+}
+
+// checkUnattendedPosture enforces the C6 posture stamped by leaf 03/01 at
+// the ONE existing dispatch gate (D7). Returns nil to fall through
+// (posture absent, Source != "scheduler", or permission ""/full — every
+// interactive turn keeps today's behavior byte-identically), or a deny
+// ExecutionResult (no ToolCallID yet; the caller stamps it).
+//
+// Refusal vocabulary (FROZEN wire strings):
+//   - "tool_not_permitted_unattended_read_only" (read-only deny set)
+//   - "permission denied: <fence reason>"      (workspace-write jail)
+//   - "permission denied: no session root recorded for this job"
+//     (workspace-write with an empty persisted root — fail-closed)
+func (e *Executor) checkUnattendedPosture(ctx context.Context, p tools.UnattendedPosture, toolName string, args map[string]any) *ExecutionResult {
+	if p.Source != "scheduler" {
+		return nil
+	}
+	switch p.Permission {
+	case "", "full":
+		return nil
+	case "read-only":
+		if unattendedReadOnlyDeniedTools[toolName] {
+			return &ExecutionResult{Success: false, Error: "tool_not_permitted_unattended_read_only"}
+		}
+		return nil
+	case "workspace-write":
+		if !unattendedWorkspaceWriteJailedTools[toolName] {
+			return nil
+		}
+		root := strings.TrimSpace(p.SessionRoot)
+		if root == "" {
+			// Legacy row with no persisted creator root: fail CLOSED for
+			// the mutation lane (never an accidental allow-everything jail).
+			return &ExecutionResult{Success: false,
+				Error: "permission denied: no session root recorded for this job"}
+		}
+		// Same production mint the scheduler shell-job fire lane uses
+		// (components_boot_runtime2 FenceFactory): NewSessionFenceExtra-
+		// Stage on the job root, jail semantics included. Pre-judging the
+		// call through the stage (doc T4's cheaper option) keeps the
+		// shared daemon checker untouched — no SetFence anywhere here.
+		stage := NewSessionFenceExtraStage(root, nil, false, "", nil, e.logger)
+		if stage == nil {
+			return &ExecutionResult{Success: false,
+				Error: "permission denied: no session root recorded for this job"}
+		}
+		wd := tools.WorkingDirFromContext(ctx)
+		if toolName == "shell" {
+			command, _ := args["command"].(string)
+			workDir := resolveUnattendedWorkDir(args, wd)
+			if workDir == "" {
+				// No resolvable run dir: the tool itself fails on
+				// ErrNoWorkingDir; the jail question has no subject.
+				return nil
+			}
+			if err := stage.CheckCommand(command, workDir); err != nil {
+				return &ExecutionResult{Success: false,
+					Error: fmt.Sprintf("permission denied: %s", err)}
+			}
+			return nil
+		}
+		// File-mutation tools: judge the resolved target path (the same
+		// Abs/join posture checkPermission applies before the base
+		// checker, mirrored here so relative args jail against the tool's
+		// real resolution). A call with no path arg is judged against the
+		// turn dir (remember's queue file lands there).
+		target := firstNonEmptyArg(args, "path", "file_path")
+		if target == "" {
+			target = wd
+		}
+		if target == "" {
+			return nil
+		}
+		if !filepath.IsAbs(target) {
+			if wd != "" {
+				target = filepath.Join(wd, target)
+			} else if abs, err := filepath.Abs(target); err == nil {
+				target = abs
+			}
+		}
+		if err := stage.CheckPath(target, "write"); err != nil {
+			return &ExecutionResult{Success: false,
+				Error: fmt.Sprintf("permission denied: %s", err)}
+		}
+		return nil
+	}
+	// Permission outside the enum (only reachable from a hand-built
+	// posture — the handler clamps wire values): enforce nothing beyond
+	// the read-only deny set, fail-closed to the strictest known shape.
+	if unattendedReadOnlyDeniedTools[toolName] {
+		return &ExecutionResult{Success: false, Error: "tool_not_permitted_unattended_read_only"}
+	}
+	return nil
+}
+
+// resolveUnattendedWorkDir mirrors the shell tool's working_dir precedence
+// (checkPermission's H2 arm): args working_dir, the legacy workdir alias,
+// then the turn's session dir, with "~" expansion.
+func resolveUnattendedWorkDir(args map[string]any, wd string) string {
+	raw := firstNonEmptyArg(args, "working_dir", "workdir")
+	if raw != "" {
+		if strings.HasPrefix(raw, "~") {
+			if home, err := os.UserHomeDir(); err == nil {
+				raw = filepath.Join(home, raw[1:])
+			}
+		}
+		if !filepath.IsAbs(raw) && wd != "" {
+			raw = filepath.Join(wd, raw)
+		}
+		return raw
+	}
+	return wd
+}
+
+// schedulingRefusedForDelegated is the C7 delegated-agent predicate
+// (leaf 02-manage-surface/03): a tool in the "scheduling" category called
+// inside a delegated CHILD turn's tool dispatch (delegateDepthFromContext
+// > 0 — the stamp Spawn threads onto the child's own context,
+// delegate.go) is refused. File-local and tiny so a later session-id-
+// based marker can replace the depth heuristic without touching the gate
+// site. A nil tool (unknown name) never matches: the unknown-tool path
+// owns it. tools.GetCategory's "general" fallback for non-Categorizer
+// tools cannot trip the exact "scheduling" match.
+func schedulingRefusedForDelegated(ctx context.Context, tool tools.Tool) bool {
+	if tool == nil || delegateDepthFromContext(ctx) <= 0 {
+		return false
+	}
+	return tools.GetCategory(tool) == "scheduling"
+}
+
 // ToolActionMap maps tool names to permission action categories.
 var ToolActionMap = map[string]string{
 	// File operations
@@ -398,6 +550,9 @@ var ToolActionMap = map[string]string{
 	"schedule_list":   "task_read",
 	"schedule_get":    "task_read",
 	"schedule_delete": "task_write",
+	// schedule_history (leaf 02-manage-surface/02): a pure Store read —
+	// task_read, mirroring schedule_get exactly.
+	"schedule_history": "task_read",
 
 	// Agent delegation
 	"delegate_task":   "agent_delegate",
@@ -1269,6 +1424,27 @@ func (e *Executor) handleConfirmPark(ctx context.Context, toolCall llm.ToolCall,
 		)
 		return nil // not a result: the caller falls through to execution
 	}
+	// C6 no-interactive-approvals guard (leaf 03-unattended-perms/02 T5):
+	// a scheduler turn must never park waiting for an operator who will
+	// never come — the daemon arms the confirm sink MANAGER-wide
+	// (manager.go SetConfirmSink), so the confirmRegistry==nil fail-closed
+	// above does not cover the production posture. Deny in-result BEFORE
+	// ParkToolCall (the doc's "top" placement, adjusted to sit after the
+	// auto-pass branch so reply_to_user keeps auto-passing on unattended
+	// turns — deviation reported). The token is frozen wire vocabulary.
+	if p, ok := tools.UnattendedPostureFromContext(ctx); ok && p.Source == "scheduler" {
+		e.logger.Warn("Unattended turn refused a confirm park",
+			"agent", e.agentID,
+			"tool", toolName,
+			"job", p.JobID,
+			"risk", result.EffectiveRisk.String(),
+		)
+		return &ExecutionResult{
+			ToolCallID: toolCall.ID,
+			Success:    false,
+			Error:      "action denied: unattended turn cannot await confirmation",
+		}
+	}
 	confID := e.ParkToolCall(ctx, toolCall, toolName, args,
 		actionNameForTool(toolName), result.EffectiveRisk.String())
 	if confID == "" {
@@ -1614,6 +1790,34 @@ func (e *Executor) Execute(ctx context.Context, toolCall llm.ToolCall) *Executio
 	}
 
 	tool := registry.Get(toolName)
+
+	// dsh parity (tree 20261224-dsh-autoparity 02/03): a delegated
+	// subagent cannot use scheduled tasks. CATEGORY-keyed, so
+	// schedule_update/schedule_history and any future scheduling tool are
+	// covered without touching the provider (the doc's census includes
+	// job_start/job_status/job_stop — all 13 share the category, verified
+	// against the builtin Category() sites). Refusal happens BEFORE the
+	// permission check and any execution side effect; the token is frozen
+	// wire vocabulary (master F6). Parent/top-level turns carry no depth
+	// stamp: the block is unreachable for them, byte-identical behavior.
+	// Composes with the C6 posture gate below: identity refusal beats
+	// posture refusal (leaf 03/02's Notes adjudication).
+	if schedulingRefusedForDelegated(ctx, tool) {
+		e.logger.Warn("Scheduling tool refused for delegated agent",
+			"agent", e.agentID, "tool", toolName)
+		e.logPermissionDecision(ctx, security.CheckResult{
+			Allowed:    false,
+			RuleSource: "delegation_guard",
+			Reason:     "scheduled tasks are a parent-session capability",
+		}, actionNameForTool(toolName), toolName, e.agentID, args)
+		return &ExecutionResult{
+			ToolCallID: toolCall.ID,
+			Success:    false,
+			Error: fmt.Sprintf("tool %q is not_available_for_delegated_agents: "+
+				"scheduled tasks are a parent-session capability", toolName),
+		}
+	}
+
 	if tool == nil {
 		// dynamic-tools leaf 06 (design §6 row 4): the known-but-inactive
 		// case is refused BEFORE this lookup by the hard execution gate in
@@ -1717,6 +1921,30 @@ func (e *Executor) Execute(ctx context.Context, toolCall llm.ToolCall) *Executio
 				result.Allowed = true
 			}
 		}
+		// C6 unattended posture gate (leaf 03-unattended-perms/02): the ONE
+		// dispatch gate, extended (D7) — placed after checkPermission's
+		// NeedsConfirm handling and immediately BEFORE the !Allowed deny
+		// return (the leaf doc's pinned placement: a posture refusal wins
+		// the vocabulary over a coincident base-rule deny), before any
+		// execution side effect. posture absent / Source != "scheduler" /
+		// permission ""|full => nil: every interactive turn is byte-
+		// identical.
+		if p, ok := tools.UnattendedPostureFromContext(ctx); ok {
+			if denied := e.checkUnattendedPosture(ctx, p, toolName, args); denied != nil {
+				denied.ToolCallID = toolCall.ID
+				// Auditability parity with the "Tool blocked by security"
+				// deny: name the tool and the frozen reason.
+				e.logger.Warn("Tool blocked by unattended posture",
+					"agent", e.agentID,
+					"tool", toolName,
+					"reason", denied.Error,
+					"permission", p.Permission,
+					"job", p.JobID,
+				)
+				return denied
+			}
+		}
+
 		if !result.Allowed {
 			// Include the path (and args) in the deny log: an opaque deny
 			// reason cost a full e2e debugging run (2026-09-10) because the
