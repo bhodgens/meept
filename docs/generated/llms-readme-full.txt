@@ -160,6 +160,7 @@ Source: https://github.com/caimlas/meept
   - Routing CLI
   - Routing Decision Logging
   - Runtime Hang Watchdog (canary + self-watchdog)
+  - sanitize -- shared error-message sanitizer
   - Search
   - Seatbelt confinement (macOS local backend)
   - Secrets Broker
@@ -175,6 +176,7 @@ Source: https://github.com/caimlas/meept
   - SMS Leg (Telnyx Texting)
   - Feature Specification Template
   - Speech-to-Text
+  - sysutil
   - Taint Tracking
   - testhttp — loopback test HTTP plumbing
   - Dynamic Tool Routing
@@ -827,7 +829,19 @@ auto-complete. Under the strict default:
   no more silent force-completion.
 - The job-count auto-complete additionally requires every step row to be
   terminal AND evidence-bearing (`Task.AllStepsHaveTerminalEvidence`);
-  legacy jobs-only tasks keep the count rule with an Info audit marker.
+- legacy jobs-only tasks keep the count rule with an Info audit marker.
+
+**Review-disabled audit stamp (issue #293, reconciled per owner ruling
+2026-12-21):** the review-disabled terminalization branch
+(`agent.review.enabled=false` or no review manager) additionally persists a
+`review_waived` stamp (`task_steps.review_waived` column, registry migration
+33) recording that no review pipeline could have run for that step. The
+stamp is an AUDIT record only — it does NOT exempt the step from either
+strict gate (agent D1, registry D3): the owner explicitly chose option (b)
+"keep the approval gate, surface as awaiting-approval" for review-disabled
+deployments, so a waived, evidence-less step parks its task exactly like a
+bare `unreviewed` step (e.g. a reviewer error inside a review-enabled
+deployment).
 
 Rollback: set `agent.completion_strict = false` — the pre-HI-1 self-report
 behavior ships byte-identically, no rebuild.
@@ -9045,8 +9059,9 @@ temperature: 0.3
   (one warn) otherwise. The 5.3 warning (verbatim): search mode requires a
   frontier-class model. Do NOT enable it for small/local models - they fail
   to use the search/view round-trip reliably (live-smoke evidence:
-  always-full promotions 2026-09-07/09-12,
-  `internal/config/schema.go:1959-1971`). The daemon downgrades search to
+  always-full promotions 2026-09-07/09-12; the gate is
+  `agent.IsFrontierClass` in `internal/agent/tool_exposure.go` with the
+  downgrade in `loop_turn_model.go`). The daemon downgrades search to
   predicted automatically for non-frontier models. See
   [dynamic tool exposure](workflows/dynamic-tools.md).
 - **capabilities**: Required model capabilities (`code`, `reasoning`, `tool_use`, etc.)
@@ -12682,9 +12697,21 @@ auto-complete additionally requires every step row terminal AND evidence-
 bearing. `false` restores the pre-HI-1 self-report behavior byte-identically
 (rollback flag; see [Features](../features.md#strict-completion-agentcompletion_strict-default-true)).
 
+**Review-disabled audit stamp (issue #293, reconciled per owner ruling
+2026-12-21):** the review-disabled terminalization branch
+(`agent.review.enabled=false` or no review manager) additionally persists a
+`review_waived` stamp (`task_steps.review_waived` column, registry migration
+33) recording that no review pipeline could have run for that step. The
+stamp is an AUDIT record only — it does NOT exempt the step from either
+strict gate (agent D1, registry D3): the owner explicitly chose option (b)
+"keep the approval gate, surface as awaiting-approval" for review-disabled
+deployments, so a waived, evidence-less step parks its task exactly like a
+bare `unreviewed` step (e.g. a reviewer error inside a review-enabled
+deployment).
+
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `agent.completion_strict` | bool | true | Block silent task completion on unreviewed, evidence-less steps (D1/D2/D3); false = legacy behavior |
+| `agent.completion_strict` | bool | true | Block silent task completion on unreviewed, evidence-less steps (D1/D2/D3); `review_waived` is an audit stamp only and never exempts a step — review-disabled deployments park at awaiting_approval (issue #293(b) owner ruling); false = legacy behavior |
 
 ### Notifications
 
@@ -12706,6 +12733,14 @@ Client config lives in `~/.meept/client.json5`. See `config/client.json5` in the
 | `vim.enabled` | bool | `false` | Vim keybindings in TUI |
 | `chat.verbosity` | string | `"normal"` | Agent progress verbosity: `"quiet"`, `"normal"`, `"verbose"` |
 | `session.auto_resume` | bool | `true` | Resume most recent session on startup |
+| `ui.restore.tui` | bool | `true` | TUI re-opens on the view it closed on (set `false` to always start on chat) |
+| `ui.restore.flutter` | bool | `true` | Flutter GUI re-opens on the route it closed on (set `false` to always start at `/`) |
+
+The saved views themselves are NOT stored here: they live in `ui-state.json5`
+(same directory), a machine-owned file written automatically by the clients
+(issue #299 fix A — keeps view switching from rewriting the hand-edited
+client.json5). Hand-edit `ui.last_view.tui` / `ui.last_view.flutter` there
+only to force a startup view/route.
 
 ### Integration Configuration
 
@@ -14313,15 +14348,22 @@ data_dir = "~/.meept"
 ### allow_in_memory
 - **Type**: bool
 - **Default**: `false`
-- **Description**: Durability fallback gate (HI-2). The session store is
-  SQLite (`<data_dir>/sessions.db`). If it fails to open at boot, the
-  daemon **refuses to start** by default and the error names the failed
-  path — serving chat on an in-memory store that forgets every session at
-  exit is worse than not starting. Set `true` only deliberately: the
-  daemon then boots DEGRADED, logs ERROR, and every status surface (RPC
-  `status`/`daemon.status`, `GET /api/v1/status`) reports
-  `"persistence": "degraded"` so clients can see that sessions will not
-  survive a restart.
+- **Description**: Durability fallback gate (HI-2, extended to all four
+  fallback sites by #268). The durable stores refuse to boot silently
+  degraded: the SQLite session store (`<data_dir>/sessions.db`), the park
+  store (`<data_dir>/parks.db` — parked turns and gate checkpoints), and the
+  turn journal (`<data_dir>/turnjournal.db`, `daemon.turn_journal_enabled`
+  ships ON) each **refuse to start** the daemon by default when their open
+  fails, and the error names the failed path — serving chat on stores that
+  silently forget data is worse than not starting. Set `true` only
+  deliberately: the daemon then boots DEGRADED, logs ERROR naming the path,
+  and every status surface (RPC `status`/`daemon.status`,
+  `GET /api/v1/status`) reports `"persistence": "degraded"` so clients can
+  see which durability was lost. Two best-effort sites degrade loudly
+  without this flag: the cluster dual store
+  (`<data_dir>/gossip/` local.db + gossip.db) and the agent-state persister
+  (`metrics.db/agent_states`) each log ERROR and set the same
+  `"persistence": "degraded"` status instead of the old silent Warn.
 
 ## Log Levels
 
@@ -15884,7 +15926,11 @@ Rules (identical on both sides):
 ## Adding a built-in variant
 
 1. Add the variant with all 19 roles to `theme/tokens.json5` (file order =
-   picker/dropdown order).
+   the Flutter dropdown order — `paletteVariantNames` reads the merged
+   map's insertion order, so `tokens.json5` position + mirror position
+   is what the GUI shows). The TUI picker is the exception: it renders
+   `theme.Tokens.Names()`, which is SORTED alphabetically, regardless of
+   file order.
 2. Mirror it byte-exact in `ui/flutter_ui/lib/theme/tokens_data.dart`.
 3. Run: `go test ./theme/ ./internal/tui/ -run 'TestVariantSet|TestRoleSetComplete|TestContrastWCAG|TestNoHardcodedVariantLists' -count=1`
    and `cd ui/flutter_ui && flutter test test/theme/`.
@@ -17696,7 +17742,7 @@ conv.AddUserMessage(sanitizedMessage)
 ```
 
 3. **Security Orchestrator Wiring:**
-The `securityOrch` is passed to AgentLoop via daemon wiring in `internal/daemon/components.go:729`.
+The `securityOrch` is passed to AgentLoop via daemon wiring in `internal/daemon/components_boot_agent.go` (`WithSecurityOrchestrator`, plus the `SecurityBeforeToolCall` / `SecurityTransformContext` hooks).
 
 ## Protected Input Sources
 
@@ -18138,6 +18184,17 @@ before the child starts. Empty and `unrestricted` are unchanged.
   arithmetic; see `docs/workflows/session.md`). Mechanism: one
   FenceChecker, jail roots unioned per call via
   `CheckPathJailed(path, op, jailRoot, extraRoots...)`.
+  20261221-worktree-hygiene (02-scratch-policy/04): the mint now arms the
+  FULL ruled root chain via `agent.NewSessionFenceExtraStage` — the
+  session scratch dir plus `[hygiene].scratch_roots`, the
+  `[hygiene].big_scratch_root`, and the repo scratch (the project's
+  per-install override when the project store knows one, else
+  `<session working dir>/.scratch`); deduped, config order first. See
+  `docs/agents/projects-and-workdirs.md` ("Scratch roots") for the
+  authoritative chain and the UNBOUND writes-only posture (jailRoot==""
+  with extra roots jails ONLY writes; reads/exec take the ordinary fence
+  path), while bound sessions keep the shipped both-directions jail
+  byte-identically.
 - **Groups file backstop** (`groups_backstop`): when
   `default_managed=true`, non-admin agents are denied file/shell access to
   the membership surfaces: the users store, `<home>/agents/**`, and the
@@ -20121,6 +20178,34 @@ Rules that make it cheap and correct:
 `project.missions` `asks` counts stay task-store only: a `changes` item is
 counted by `attention.list` and not by `asks`, the same way `gate_approval` and
 `budget` are.
+
+## The `tool_confirm` kind (issue #304)
+
+Staged file changes have a twin: parked **tool calls**. When the security
+gate marks a call confirm-class (`NeedsConfirm` — the send_message rule
+family carries `RequiresConfirmation=true`, armed by
+`security.require_confirm_send_actions`), the executor parks it in the
+confirm-pending registry and returns the model an actionable error
+(`action requires operator confirmation (confirmation_id: conf-…). The
+turn ends here; … Do not retry this call.`). The turn ends; the call does
+not run until an operator answers.
+
+- **Auto-pass.** `reply_to_user` never parks (`autoPassTools` beside
+  `ToolActionMap` in `internal/agent/executor.go`): parking the
+  tell-the-user surface would hang the conversation. Outbound
+  agent/team messaging (`send_agent_message`, `team_message`,
+  `request_handoff`) parks when the rule demands confirmation.
+- **Feed shape.** The seventh attention kind `tool_confirm` mirrors
+  `changes`: session-scoped at the source, project-attributed through
+  the session binding, one aggregate read
+  (`ConfirmPendingRegistry.GetBySessions`) per `attention.list`. Item
+  ids are `att:tool_confirm:<session_id>:<confirmation_id>`.
+- **Resolve verbs.** Item-level resolve approves
+  (`tool_calls.confirm {id, approve: true}`); option B rejects
+  (`approve: false`) at option level. Both dispatch the registered RPC
+  (`internal/daemon/confirm_rpc.go`) — approve executes the staged call
+  through the executor's normal path, reject drops it with "rejected by
+  operator".
 
 ## CLI
 
@@ -23149,7 +23234,9 @@ discoverer would be undiscoverable, so the meta pair is exempt from
 > search mode requires a frontier-class model. Do NOT enable it for
 > small/local models - they fail to use the search/view round-trip
 > reliably (live-smoke evidence: always-full promotions
-> 2026-09-07/09-12, `internal/config/schema.go:1959-1971`). The daemon
+> 2026-09-07/09-12; the gate is `agent.IsFrontierClass` in
+> `internal/agent/tool_exposure.go` with the downgrade in
+> `loop_turn_model.go`). The daemon
 > downgrades search to predicted automatically for non-frontier models.
 
 ## When to use each mode
@@ -23423,6 +23510,29 @@ but since the gates-speedup change the retry is parallel across suites
 (`MEEPT_E2E_RETRY_PARALLEL`, default 2) instead of a serial 2x-timeout
 per failure, and a suite whose output shows a BUILD/setup failure is NOT
 retried at all (`SKIPRETRY(build)`) — a compile error never flakes.
+
+## Post-merge verification (`scripts/post-merge-verify.sh`)
+
+Issue #294: the 20261218 campaign's post-merge verify claimed green off a
+HAND-PICKED suite subset (the suites the campaign touched), while the
+pre-push gate on the same head ran the FULL affected-suite set and found 8
+red suites. Verification is only as strong as the suite SELECTION — so
+after merging a tree to main, run the gate's own selector, never a subset:
+
+```bash
+scripts/post-merge-verify.sh --dry-run BASE HEAD   # print the gate-selected suite set; run nothing
+scripts/post-merge-verify.sh BASE HEAD             # sweep exactly that set
+scripts/post-merge-verify.sh                       # BASE auto: HEAD^1 on a merge commit, else @{upstream}
+```
+
+It is deliberately thin: it computes the merged range's changed paths
+exactly as `pre-push-e2e` does (`git diff --name-only base..head`) and pipes
+them into the same `MEEPT_E2E_SCOPE=full scripts/e2e-affected.sh` call the
+gate makes — same mapping, same runner, same forced scope (an ambient
+`direct` cannot thin it), same smoke fallback. The `--dry-run` set is the
+`--list` output of the selector itself, and
+`scripts/gates-speedup-selftest.sh` case [9] pins that the two agree
+line-for-line on a fixture diff (the revert-probe pin for this rule).
 
 ## The push-boundary sweep gate (`pre-push-e2e`)
 
@@ -25707,6 +25817,26 @@ composer's hint line states which of the two Escape means is armed
 the TUI parity manifest); its `q` still switches sections because section keys
 are read from `kSectionKeys`, not from the palette list.
 
+### Route restore (ui-view-restore leaf 02; issue #299 fix A)
+
+`services/route_restore.dart`: at startup `main()` calls `loadRestoredRoute()`
+and seeds the module-level `gRestoredRoute` before the router builds, so the
+first frame opens on the last route (`core/router.dart` `buildRouter` reads it
+as the `initialLocation`; explicit argument wins, `/` is the fallback). The
+restore GATE (`ui.restore.flutter`) is read from the hand-edited
+`client.json5`; the saved ROUTE is read from the machine-owned
+`ui-state.json5` store, served at `GET /api/v1/config/ui-state`.
+
+Every route change fires a debounced (500ms) read-modify-write of the state
+store: GET the current file, set `last_view.flutter`, PUT the whole thing
+back via `SdkApiClient.setUIState` — so the TUI's `last_view.tui` sibling key
+survives, and client.json5 (the hand-edited file) is never written by a
+navigation. Restore is skipped when `ui.restore.flutter` is explicitly
+`false`, the saved value is not a `/`-prefixed path, or the fetch fails (any
+failure degrades to `/`; nothing throws). `meept://` deep links keep
+priority: they navigate after launch and overwrite whatever the restore
+seeded.
+
 ## Formatting
 
 Dart code under `ui/flutter_ui/` is formatted with `dart format` and kept that
@@ -26028,7 +26158,7 @@ exists at the cited file before reverting.
 - **Commit:** 1e40d2e6c (same commit as lever 3's agent half — the
   daemon-side fix is in its `internal/daemon/components.go` hunk)
 - **What changed:** `escalationGateForTier` in
-  `internal/daemon/components.go` (~:7936) now prefers the LIVE
+  `internal/daemon/components_lifecycle.go` now prefers the LIVE
   constitution `decideTier3` passes on every decision (the pointer
   `GoalLoop.SetConstitution` replaces on amend / rehire-over-live-loop);
   the hire-time snapshot is only a fallback when live is nil. Before,
@@ -26044,7 +26174,7 @@ exists at the cited file before reverting.
   currently in force, not the hire-time one.
 - **Revert lever:** the `if live != nil { constitution = live }`
   preference inside `escalationGateForTier`'s returned closure in
-  `internal/daemon/components.go` — delete it (leave
+  `internal/daemon/components_lifecycle.go` — delete it (leave
   `constitution := hireSnapshot`) to restore the snapshot-bound gate.
 - **Related pins:** `TestEscalationGateUsesLiveConstitutionAfterRehire`
   + neighbors (`internal/daemon/escalation_gate_live_constitution_pins_test.go`;
@@ -26378,8 +26508,8 @@ meept is the CLIENT, Hermes is the remote agent. The client lives in
 `errors.Is`, mirroring `internal/llm`'s error style). The user-facing
 surface is the `hermes` builtin tool
 (`internal/tools/builtin/hermes_agent.go`), registered by
-`RegisterHermesTools` (`internal/daemon/hermes_register.go`, wired at
-`internal/daemon/components.go:2850`) — registered ONLY when
+`RegisterHermesTools` (`internal/daemon/hermes_register.go`, wired in
+`internal/daemon/components_boot_multagent.go`) — registered ONLY when
 `[hermes].enabled` is true AND the API key resolves from the env var named
 by `api_key_env` (nil-safe no-op for a nil registry, disabled config, or
 absent key; a missing key is a valid configuration state, logged at Debug).
@@ -36722,8 +36852,9 @@ RED gate of the tree (leaf 04/00T).
 ## Daemon wiring (gh #231, CLOSED)
 
 The daemon feeds `cfg.RefusalSupervisor` onto the agent template,
-registry, and every session clone (components.go:2856, registry feed
-:4449), and publishes the escalation event through the daemon bus
+registry, and every session clone (`SetRefusalSupervisorConfig` in
+`internal/daemon/components_boot_agent.go`, registry feed
+`RegistryConfig.RefusalSupervisor` in `components_boot_multagent.go`), and publishes the escalation event through the daemon bus
 (loop.go publisher closure). Flag-off daemons behave byte-identically
 (S6 golden); the flag-on live-daemon path is proven by e2e scenario
 S9 (e2e/suites/refusal-supervisor/s9_wiring_test.go).
@@ -37246,6 +37377,54 @@ Counters/visibility:
   will re-enter HUNG after the 1s flap-guard window and consume
   `restart_policy.max_attempts` before giving up (loud ERROR:
   `Auto-restart max attempts reached`).
+
+---
+
+## sanitize -- shared error-message sanitizer
+
+> Source: `workflows/sanitize.md`
+
+Package: `internal/sanitize`. Extracted under issue #20 from
+`internal/comm/http/server.go` and `internal/employee/api_sanitize.go`.
+
+## Problem
+
+`internal/employee` cannot import `internal/comm/http` (http imports employee
+when wiring handlers), so employee carried byte-identical copies of the http
+sanitizer's regexes to scrub error messages before they reach HTTP clients.
+Duplicated patterns risk drift: a fix applied to one copy silently misses the
+other.
+
+## Behavior
+
+`sanitize.ErrMessage(msg)` is the single source of truth:
+
+1. `AbsPathRe` replaces Unix absolute paths and Windows drive-letter paths
+   with `<path>`.
+2. `GoImportPathRe` replaces domain-style Go import paths with `<pkg>`.
+3. `FileLineRe` collapses `file.go:NN:` / `file.go:NN:NN:` debug prefixes.
+4. Messages longer than `MaxMessageLen` (1024) are truncated with the
+   `...(truncated)` marker.
+
+Sanitization is conservative: sentinel messages (e.g. "job not found: foo")
+pass through unchanged, and it is idempotent.
+
+Consumers: `internal/comm/http` (its `sanitizeErrMessage` now delegates to
+`sanitize.ErrMessage`) and `internal/employee` (`api_sanitize.go` aliases the
+shared compiled regexes; `sanitizeAgentErr` keeps its 1024-byte cap
+byte-for-byte). `internal/comm/web` still holds its own older copies
+(`webAbsPathRe` etc.); migrating it is out of issue #20's stated scope and is
+the natural follow-up.
+
+The regression pin `TestConsumersUseSharedPackage` fails if either consumer
+re-inlines a pattern copy or drops the import, so the duplication cannot
+silently come back.
+
+## Edge Cases
+
+- The package depends on nothing outside the standard library, which is what
+  breaks the http <-> employee import cycle.
+- Truncation is byte-based, matching the pre-#20 behavior exactly.
 
 ---
 
@@ -39797,6 +39976,36 @@ Uses OS-provided speech recognition without external dependencies.
 
 ---
 
+## sysutil
+
+> Source: `workflows/sysutil.md`
+
+<!-- What problem does it solve? -->
+
+Process-liveness helpers shared by the daemon, the CLI and the e2e
+harness. A bare `Signal(syscall.Signal(0))` probe also succeeds on a
+zombie (a spawned-but-unreaped child), so wait loops read a dead process
+as alive for the whole poll deadline (issue #267).
+
+## Behavior
+
+`PIDAlive(pid)` and `ProcessAlive(p *os.Process)` pair the signal-0
+probe with a process-table state check (`ps -o stat=`): a `Z` state or a
+missing pid reports dead. Procfs-free; works on macOS and Linux.
+
+## Configuration
+
+None. Pure helpers, no config surface.
+
+## Edge Cases
+
+- `pid <= 0` reports dead.
+- A foreign pid (not our child) reports by the same probe; the ps check
+  is still the zombie signal.
+- e2e suites should prefer `harness.PIDAlive`, which wraps this check.
+
+---
+
 ## Taint Tracking
 
 > Source: `workflows/taint-tracking.md`
@@ -41124,6 +41333,7 @@ The platform exposes RPC + HTTP; the TUI is the primary interactive client for t
   - **Claim-first-wins contrast**: the handler's own async-ack `parked` terminal (`publishTurnTerminal` direct, not the relay funnel) never claims the relay slot, so the real result relay still flows after the ack - suppressing it would reintroduce the #172 hang.
 - **Theme swap (`/theme`, plan 20261219-theme-variants leaf 03)** (`internal/tui/command_handler_theme.go`, `internal/tui/modals/theme_picker.go`): `/theme` opens a picker modal listing every registry variant (built-ins from `theme/tokens.json5` + user variants from `~/.meept/theme.json5`, via `theme.Registry()`), current one highlighted, `j`/`k`/up/down move, enter selects, esc dismisses without touching anything. The body is a fixed 9-row window over the registry: when the registry holds more variants than that it scrolls, and rows outside the window are announced as `(N more below)` / `(N more above)` rather than silently dropped (issue #279), so every `theme.Registry()` name stays reachable and selectable. `/theme <name>` applies the palette LIVE for the running session (`ApplyTheme` + repaint — no restart) and then persists `rendering.ui_theme` to `~/.meept/client.json5`; semantics are apply-then-persist, so if the config save fails the theme stays applied for the session and the status line says so. An unknown name errors with the valid variant list and leaves config and palettes untouched. Full behavior: `docs/configuration/theming.md`.
 - **RPC client** (`internal/tui/rpc.go`): calls `search.semantic` and other RPC methods on the platform.
+- **View restore (ui-view-restore leaf 01; issue #299 fix A)** (`internal/tui/view_restore.go`): every view switch (rail click, number key, palette, search/sessions/tasks deep jumps) routes through `setView`, which persists `last_view.tui` into the machine-owned `ui-state.json5` (sibling of client.json5) asynchronously (coalesced write: rapid switches land only the latest, failures log and never block the key handler). At startup `NewApp` restores the saved view when `ui.restore.tui` (from client.json5) is not explicitly `false`; an unknown saved name falls back to chat, and a legacy client.json5 `ui.last_view` section is migrated into the state file once. Explicit session targets (`meept chat --session <id>`) change the session, never the view, so restore and targeting compose. client.json5 is never written by a view switch — hand-written comments there survive.
 
 ## Configuration
 
@@ -41179,13 +41389,17 @@ Table `turn_journal` rows are one of four kinds per turn+step:
 | `run_started` | the turn's first step starts (carries the class payload) |
 | `step_started` | each step boundary begins |
 | `step_completed` | each step finishes (with the opaque JSON result blob) |
-| `run_closed` | the job completes (terminal write) |
+| `run_closed` | the TASK terminalizes — completed or failed-terminal (terminal write) |
 
 The writer (`writer.go`) is wired at agent-loop step boundaries through the
 `agent.NewTurnJournalHooks` seam (`internal/agent/turn_journal_hooks.go`);
 every method is best-effort — logged at Warn, op-timeout bounded, it never
-blocks or fails a turn. A completed job closes its rows; an interrupted job
-leaves a dangling open run.
+blocks or fails a turn. The RUN maps 1:1 to a TURN (task), never to a
+step-job round: `run_started` is once-per-writer-instance, and the single
+`run_closed` lands at task terminalization via `TacticalScheduler`
+`closeTurnRun` (issue #257). A parked turn (awaiting_approval /
+needs_info / quota) never closes — an interrupted task leaves a dangling
+open run, which is exactly what rehydrate resumes.
 
 **Quarantine of side effects (finding F4):** the journal records step
 boundaries; it does not replay LLM outputs into new executions. A step whose
@@ -41197,15 +41411,16 @@ skip/restore seam is `PlanResume` (`replay.go`), consulted by the executor via
 ## Config
 
 `daemon { turn_journal_enabled: false }` — `TurnJournalEnabled` in
-`internal/config/schema.go:857`. Opt-in, default **false**
-(docs/agents/opt-in-defaults.md: flipping a default is a product decision).
+`internal/config/schema_daemon.go`. Ships ON (default **true**) since
+2026-12-21 (owner ruling, docs/agents/opt-in-defaults.md: flipping a
+default is a product decision); an explicit `false` is the escape hatch.
 When false the store is never opened, no writer exists, no rows are written,
 boot logs one Info line, and the rehydrate pass is skipped — legacy behaviour
 is byte-identical.
 
 ```json5
 "daemon": {
-  "turn_journal_enabled": false, // durable step ledger over <DataDir>/turnjournal.db
+  "turn_journal_enabled": true, // durable step ledger over <DataDir>/turnjournal.db; set false for legacy full-rerun boots
 }
 ```
 
@@ -41256,17 +41471,39 @@ Package unit tests live in `internal/agent/turnjournal/`.
 
 Recorded in the e2e manifest suite note. `RecoverStaleTasks` no longer
 force-fails a turn the journal will resume: an open run (`OpenRuns`) whose
-first `project_task` job is still pending, claimed, processing, or failed
-is left non-terminal so boot reclaim can finish it. A nil journal (flag
-off, or the store failed to open) and a nil queue still sweep every
-non-terminal row. A closed run, a missing job, or a job already
-completed/dead stays in the sweep (`daemon_shutdown`).
+first non-terminal `project_task` job is still pending, claimed,
+processing, or failed is left non-terminal so boot reclaim can finish it.
+A nil journal (flag off, or the store failed to open) and a nil queue still
+sweep every non-terminal row. A task with every job terminal, a missing
+job, or a job already completed/dead stays in the sweep (`daemon_shutdown`).
 
-Related shape still open: the writer keys `run_started`/`run_closed` per
-step-job round, so a multi-round turn carries multiple close rows and
-`OpenRuns()` can miss the parked round. That turn is not journal-reclaimable;
-the queue reclaim re-runs the job, and the sweep may still mark the task
-failed.
+Issue #257 closed the last shape still open here: the run close used to be
+per STEP-JOB round, so a multi-round turn carried a `run_closed` after its
+first completed job and `OpenRuns()` went blind for the rest of the turn —
+a crash between rounds was invisible to rehydrate, the queue reclaim
+re-ran the whole job, and the boot sweep could force-fail the task (the
+checkpoint-spike K2 kill point, seed 1). The close now lands once, at task
+terminalization (`TacticalScheduler.closeTurnRun`, wired from
+`Components.TurnJournal`), and both the boot requeue and the sweep select
+the first NON-TERMINAL `project_task` job of the turn. A pre-#257 journal
+(that carries extra close rows) stays readable: `OpenRuns` keeps excluding
+any turn with a close row, and duplicate `run_started` rows still group by
+newest payload.
+
+Issue #312 closed the durability half of that residual: journals written by
+a PRE-#257 daemon are migrated ONCE at journal open (`migrations.go`,
+gated on `PRAGMA user_version`). The migration deletes `run_closed` rows
+that are provably per-round closes — a step row follows them within the
+same turn and the turn carries >= 2 distinct step_ids — so a crashed
+multi-round turn becomes `OpenRuns`-visible and the boot rehydrate
+checkpoint applies again. Terminalized turns' close rows survive (a
+turn-terminal close is the turn's last row, so no later activity ever
+follows it), the migration is idempotent (second open = zero changes),
+and post-#257 databases are untouched (the DELETE matches nothing on the
+turn-terminal shape; already-versioned databases run no write statement
+at all). The boot-time retention prune (`PruneClosedRuns`) then re-runs
+over the migrated rows on the same boot, per the issue's fix shape.
+Pinned by `migration_312_test.go`.
 
 ## See also
 
@@ -41274,7 +41511,9 @@ failed.
   completion table (issue #80 tree)
 - `docs/research/turn-journal-findings.md` — durable-execution findings F1-F6
 - `docs/workflows/job-scheduling.md` — the PersistentQueue the journal reuses
-- `docs/agents/opt-in-defaults.md` — why the flag defaults false
+- `docs/agents/opt-in-defaults.md` — the flag ships ON since 2026-12-21
+  (owner ruling, issue #259 seed 3b); the journal is THE checkpoint
+  mechanism, and an explicit `false` restores legacy full-rerun boots
 
 ---
 
@@ -43619,6 +43858,7 @@ directly at construction (`internal/daemon/voice_wiring.go`).
 | `fresh_session` | bool | `voice.fresh_session_per_call` = false | yes | new session per call; raise isolation, loses cross-call memory |
 | `guided_intake` | bool | off (no global) | yes | one-question-at-a-time intake procedure |
 | `backchannel_soften` | bool | false (#130 A/B) | yes | soften short-backchannel flush vs the peer tail. Measured cost 2026-11-12: ON cuts talk-over 4.96 s -> 2.54 s per 90 s link, but turn pace drops (extra tail pad + drained-edge waits) - the operator chose responsiveness and kept false; enable only if double-talk texture bothers you more than slower turn-taking |
+| `hard_serialize` | bool | false (#129) | yes | hard turn serialization on the voice link: backchannel-class finals (<=2 real words) DROP at the child guard while the peer holds the floor (`kind=backchannel_dropped`), and a parked peer prompt flushes ONLY on the holder's idle+audio-drained edge (`kind=park_flush_deferred` at any other release). Residual talk-over (9.22 s/90 s baseline) closes by construction; COST: interjections lost, handoffs may gain >=1 s gaps - decision owner: operator ear-check (listen + `scripts/voice-gap-analyze.py` before enabling) |
 | `turn_confirm_ms` | int | 900 | yes | child-side breath-pause aggregation window; lower = faster turns but more fragments; 0 = legacy per-final dispatch |
 | `caller_hot_hold_ms` | int | 300 | yes | caller-hot evidence-hold window (plan 20261128-voice-turn-streaming): a barge-in-final arriving while above-floor mic energy was seen within this window is held and merged into the pending buffer instead of answered as a fragment; 0 = gate off = today's immediate dispatch byte-identically; carried to the child as additive `caller_hot_ms` (0/absent = legacy) |
 | `min_turn_words` | int | 0 (gate off) | yes | short-final gate: drop finals with < N stripped words; set 2-3 in loud rooms; explicit 0 turns the gate off for this row even when the global gate runs |
@@ -46185,6 +46425,8 @@ Package agent provides the agent loop and related components.
 
 Package agent provides HTTP hook support for external integrations.
 
+Package\-level file: tool\-call idempotency store \(issue \#298, first slice\).
+
 Package agent — loop\_messages.go implements turn\-start injection of inter\-agent messages \(loop\-economics leaf 10\). The daemon wires a MessageDrainer \(backed by the employee message store\); before each turn's system prompt is built, unread queued messages are drained \(queued→delivered, exactly once\) and prepended as an anchored block "\[message from X\]" with message IDs so replies can target them.
 
 The drain is deliberately destructive: because DrainInbox transitions drained rows out of the queued set, a second build of the prompt will not re\-inject them. Delivery is at\-most\-once per recipient turn.
@@ -46283,6 +46525,8 @@ Package agent provides the agent loop and related components.
 - [func ChatTurnIDFromContext\(ctx context.Context\) string](<#ChatTurnIDFromContext>)
 - [func ClearPerOperationBackoffOverrideForTest\(key string\)](<#ClearPerOperationBackoffOverrideForTest>)
 - [func ComposeSessionFence\(base \*security.PermissionChecker, factory func\(rootPath string, noFence bool, sessionID string\) security.FenceStage, rootPath string, noFence bool, sessionID string, res \*groups.Resolved\) \*security.PermissionChecker](<#ComposeSessionFence>)
+- [func ComposeUnboundFence\(base \*security.PermissionChecker, factory func\(\) intsecurity.JailedFenceChecker, sessionID string, extraRoots \[\]string\) \*security.PermissionChecker](<#ComposeUnboundFence>)
+- [func ContextWithConfirmBypass\(ctx context.Context\) context.Context](<#ContextWithConfirmBypass>)
 - [func ContextWithDelegateBudget\(ctx context.Context, b \*DelegateBudget\) context.Context](<#ContextWithDelegateBudget>)
 - [func ContextWithToolRegistry\(ctx context.Context, reg ToolRegistry\) context.Context](<#ContextWithToolRegistry>)
 - [func ContinuationDescription\(desc string, k, n int\) string](<#ContinuationDescription>)
@@ -46306,6 +46550,8 @@ Package agent provides the agent loop and related components.
 - [func GetRetryAfter\(err error\) time.Duration](<#GetRetryAfter>)
 - [func GetThresholdForIntent\(intentType string\) float64](<#GetThresholdForIntent>)
 - [func HashToolCall\(tool string, argsJSON string\) string](<#HashToolCall>)
+- [func IdempotencyKey\(tool, scope string, args map\[string\]any\) string](<#IdempotencyKey>)
+- [func IdempotencyKeyFromHash\(tool, scope, argsHash string\) string](<#IdempotencyKeyFromHash>)
 - [func InjectGroupFence\(base \*security.PermissionChecker, res \*groups.Resolved\) \*security.PermissionChecker](<#InjectGroupFence>)
 - [func InterviewWaitingSince\(t \*task.Task\) time.Time](<#InterviewWaitingSince>)
 - [func IsAlwaysProposeOnly\(target string\) bool](<#IsAlwaysProposeOnly>)
@@ -46320,9 +46566,10 @@ Package agent provides the agent loop and related components.
 - [func LoadSoul\(path string\) \(string, error\)](<#LoadSoul>)
 - [func MarshalChildDescriptor\(d ChildDescriptor\) \(\[\]byte, error\)](<#MarshalChildDescriptor>)
 - [func MarshalTurnResult\(envelope any\) \[\]byte](<#MarshalTurnResult>)
-- [func NewSessionFenceStage\(rootPath string, allowRead \[\]string, noFence bool, sessionID string, logger \*slog.Logger\) security.FenceStage](<#NewSessionFenceStage>)
+- [func NewSessionFenceExtraStage\(rootPath string, allowRead \[\]string, noFence bool, sessionID string, extraRoots \[\]string, logger \*slog.Logger\) security.FenceStage](<#NewSessionFenceExtraStage>)
 - [func NewSkillRankingEmbedder\(baseURL, model string, timeout time.Duration\) skills.Embedder](<#NewSkillRankingEmbedder>)
 - [func PairTopic\(sessionID string\) string](<#PairTopic>)
+- [func ParkedArgsJSON\(args map\[string\]any\) string](<#ParkedArgsJSON>)
 - [func ParseVerdict\(output string\) \(Verdict, \[\]CheckResult\)](<#ParseVerdict>)
 - [func PhaseSpecsToPlan\(in \[\]PlanPhaseSpec\) \*plan.CompiledPlan](<#PhaseSpecsToPlan>)
 - [func PlanCriticSpawnVerifierCalls\(\) int](<#PlanCriticSpawnVerifierCalls>)
@@ -46440,10 +46687,13 @@ Package agent provides the agent loop and related components.
   - [func \(l \*AgentLoop\) Close\(\)](<#AgentLoop.Close>)
   - [func \(l \*AgentLoop\) CompressionPipeline\(\) \*compress.Pipeline](<#AgentLoop.CompressionPipeline>)
   - [func \(l \*AgentLoop\) ConfigSnapshot\(\) \[\]LoopOption](<#AgentLoop.ConfigSnapshot>)
+  - [func \(l \*AgentLoop\) ConfirmPending\(\) \*ConfirmPendingRegistry](<#AgentLoop.ConfirmPending>)
   - [func \(l \*AgentLoop\) ContextAssemblerWindow\(\) int](<#AgentLoop.ContextAssemblerWindow>)
   - [func \(l \*AgentLoop\) ContextInjector\(\) \*ContextInjector](<#AgentLoop.ContextInjector>)
   - [func \(l \*AgentLoop\) CurrentReasoningEffort\(\) string](<#AgentLoop.CurrentReasoningEffort>)
+  - [func \(l \*AgentLoop\) ExecuteApproved\(ctx context.Context, row PendingToolCall\) \*ExecutionResult](<#AgentLoop.ExecuteApproved>)
   - [func \(l \*AgentLoop\) ExecuteSkillToolCalls\(ctx context.Context, toolCalls \[\]llm.ToolCall\) \[\]\*ExecutionResult](<#AgentLoop.ExecuteSkillToolCalls>)
+  - [func \(l \*AgentLoop\) ExecutorSetWorkingDirResolver\(fn func\(sessionID string\) string\)](<#AgentLoop.ExecutorSetWorkingDirResolver>)
   - [func \(l \*AgentLoop\) FireHTTPHooks\(ctx context.Context, event string, data map\[string\]any\)](<#AgentLoop.FireHTTPHooks>)
   - [func \(l \*AgentLoop\) FirewallStats\(\) map\[string\]any](<#AgentLoop.FirewallStats>)
   - [func \(l \*AgentLoop\) GetAgentID\(\) string](<#AgentLoop.GetAgentID>)
@@ -46463,6 +46713,7 @@ Package agent provides the agent loop and related components.
   - [func \(l \*AgentLoop\) GroupResolution\(\) \*groups.Resolved](<#AgentLoop.GroupResolution>)
   - [func \(l \*AgentLoop\) HandleMessage\(ctx context.Context, message string\) \(string, error\)](<#AgentLoop.HandleMessage>)
   - [func \(l \*AgentLoop\) HookRegistry\(\) \*HookRegistry](<#AgentLoop.HookRegistry>)
+  - [func \(l \*AgentLoop\) IdempotencyScopeID\(\) string](<#AgentLoop.IdempotencyScopeID>)
   - [func \(l \*AgentLoop\) IsActive\(\) bool](<#AgentLoop.IsActive>)
   - [func \(l \*AgentLoop\) IsAgentActive\(\) bool](<#AgentLoop.IsAgentActive>)
   - [func \(l \*AgentLoop\) IsModelOverridePersistent\(\) bool](<#AgentLoop.IsModelOverridePersistent>)
@@ -46501,6 +46752,7 @@ Package agent provides the agent loop and related components.
   - [func \(l \*AgentLoop\) SetCompactionConfig\(cfg config.CompactionConfig\)](<#AgentLoop.SetCompactionConfig>)
   - [func \(l \*AgentLoop\) SetCompressionPipeline\(pipeline \*compress.Pipeline\)](<#AgentLoop.SetCompressionPipeline>)
   - [func \(l \*AgentLoop\) SetConfig\(config AgentConfig\)](<#AgentLoop.SetConfig>)
+  - [func \(l \*AgentLoop\) SetConfirmSink\(reg \*ConfirmPendingRegistry\)](<#AgentLoop.SetConfirmSink>)
   - [func \(l \*AgentLoop\) SetContextAssemblerConfig\(cfg config.ContextAssemblerConfig\)](<#AgentLoop.SetContextAssemblerConfig>)
   - [func \(l \*AgentLoop\) SetContextFirewallConfig\(fw config.LLMContextFirewallConfig\)](<#AgentLoop.SetContextFirewallConfig>)
   - [func \(l \*AgentLoop\) SetContextInjector\(injector \*ContextInjector\)](<#AgentLoop.SetContextInjector>)
@@ -46823,6 +47075,7 @@ Package agent provides the agent loop and related components.
   - [func \(h \*ChatHandler\) SetTaskStore\(store \*task.Store\)](<#ChatHandler.SetTaskStore>)
   - [func \(h \*ChatHandler\) SetThrottleParker\(parker \*TurnParker\)](<#ChatHandler.SetThrottleParker>)
   - [func \(h \*ChatHandler\) SetTurnRegistry\(registry \*TurnRegistry\)](<#ChatHandler.SetTurnRegistry>)
+  - [func \(h \*ChatHandler\) SetUnboundFenceArm\(arm func\(sessionID string\) \*security.PermissionChecker\)](<#ChatHandler.SetUnboundFenceArm>)
   - [func \(h \*ChatHandler\) Start\(ctx context.Context\) error](<#ChatHandler.Start>)
   - [func \(h \*ChatHandler\) Stop\(ctx context.Context\) error](<#ChatHandler.Stop>)
 - [type ChatMessageReceivedData](<#ChatMessageReceivedData>)
@@ -46881,6 +47134,12 @@ Package agent provides the agent loop and related components.
   - [func EvaluatePlanComplexity\(req PlanRequest\) ComplexityTier](<#EvaluatePlanComplexity>)
 - [type CompressSavedEvent](<#CompressSavedEvent>)
 - [type CompressionReport](<#CompressionReport>)
+- [type ConfirmPendingRegistry](<#ConfirmPendingRegistry>)
+  - [func NewConfirmPendingRegistry\(\) \*ConfirmPendingRegistry](<#NewConfirmPendingRegistry>)
+  - [func \(r \*ConfirmPendingRegistry\) Get\(id string\) \(\*PendingToolCall, bool\)](<#ConfirmPendingRegistry.Get>)
+  - [func \(r \*ConfirmPendingRegistry\) GetBySessions\(sessionIDs \[\]string\) \[\]\*PendingToolCall](<#ConfirmPendingRegistry.GetBySessions>)
+  - [func \(r \*ConfirmPendingRegistry\) Park\(sessionID, agentID, toolName string, args map\[string\]any, toolCall llm.ToolCall, action, risk string\) \*PendingToolCall](<#ConfirmPendingRegistry.Park>)
+  - [func \(r \*ConfirmPendingRegistry\) Remove\(id string\)](<#ConfirmPendingRegistry.Remove>)
 - [type ContextInjector](<#ContextInjector>)
   - [func NewContextInjector\(learning \*selfimprove.LearningPipeline, instructions \*preferences.Store\) \*ContextInjector](<#NewContextInjector>)
   - [func \(c \*ContextInjector\) BuildSystemPrompt\(ctx context.Context, base string\) string](<#ContextInjector.BuildSystemPrompt>)
@@ -47130,11 +47389,15 @@ Package agent provides the agent loop and related components.
   - [func \(ExecutionResultEvent\) WSClass\(\) wsclass.WSClass](<#ExecutionResultEvent.WSClass>)
 - [type Executor](<#Executor>)
   - [func NewExecutor\(registry ToolRegistry, permChecker \*security.PermissionChecker, opts ...ExecutorOption\) \*Executor](<#NewExecutor>)
+  - [func \(e \*Executor\) ConfirmPending\(\) \*ConfirmPendingRegistry](<#Executor.ConfirmPending>)
   - [func \(e \*Executor\) Execute\(ctx context.Context, toolCall llm.ToolCall\) \*ExecutionResult](<#Executor.Execute>)
   - [func \(e \*Executor\) ExecuteAll\(ctx context.Context, toolCalls \[\]llm.ToolCall\) \[\]\*ExecutionResult](<#Executor.ExecuteAll>)
+  - [func \(e \*Executor\) ExecuteApproved\(ctx context.Context, row PendingToolCall\) \*ExecutionResult](<#Executor.ExecuteApproved>)
   - [func \(e \*Executor\) ExecuteSequential\(ctx context.Context, toolCalls \[\]llm.ToolCall\) \[\]\*ExecutionResult](<#Executor.ExecuteSequential>)
   - [func \(e \*Executor\) GroupResolution\(\) \*groups.Resolved](<#Executor.GroupResolution>)
+  - [func \(e \*Executor\) ParkToolCall\(ctx context.Context, toolCall llm.ToolCall, toolName string, args map\[string\]any, action, risk string\) string](<#Executor.ParkToolCall>)
   - [func \(e \*Executor\) SetAgentID\(id string\)](<#Executor.SetAgentID>)
+  - [func \(e \*Executor\) SetConfirmSink\(reg \*ConfirmPendingRegistry\)](<#Executor.SetConfirmSink>)
   - [func \(e \*Executor\) SetConversationID\(id string\)](<#Executor.SetConversationID>)
   - [func \(e \*Executor\) SetDecisionLogLevel\(level string\)](<#Executor.SetDecisionLogLevel>)
   - [func \(e \*Executor\) SetGroupResolution\(res \*groups.Resolved\)](<#Executor.SetGroupResolution>)
@@ -47143,10 +47406,12 @@ Package agent provides the agent loop and related components.
   - [func \(e \*Executor\) SetRetryMetrics\(m \*RetryMetrics\)](<#Executor.SetRetryMetrics>)
   - [func \(e \*Executor\) SetSecurityChecker\(checker \*security.PermissionChecker\)](<#Executor.SetSecurityChecker>)
   - [func \(e \*Executor\) SetTurnTokensProvider\(fn func\(\) int\)](<#Executor.SetTurnTokensProvider>)
+  - [func \(e \*Executor\) SetWorkingDirResolver\(fn func\(sessionID string\) string\)](<#Executor.SetWorkingDirResolver>)
 - [type ExecutorOption](<#ExecutorOption>)
   - [func WithExecutorAgentID\(id string\) ExecutorOption](<#WithExecutorAgentID>)
   - [func WithExecutorBus\(msgBus \*bus.MessageBus\) ExecutorOption](<#WithExecutorBus>)
   - [func WithExecutorCache\(cache \*ResultCache\) ExecutorOption](<#WithExecutorCache>)
+  - [func WithExecutorIdempotency\(idem \*ToolIdempotency\) ExecutorOption](<#WithExecutorIdempotency>)
   - [func WithExecutorInferrer\(inferrer \*DependencyInferrer\) ExecutorOption](<#WithExecutorInferrer>)
   - [func WithExecutorLogger\(logger \*slog.Logger\) ExecutorOption](<#WithExecutorLogger>)
   - [func WithExecutorParallelismLimiter\(limiter \*AdaptiveParallelismLimiter\) ExecutorOption](<#WithExecutorParallelismLimiter>)
@@ -47412,6 +47677,7 @@ Package agent provides the agent loop and related components.
   - [func WithTaskCollector\(tc \*metrics.TaskCollector\) LoopOption](<#WithTaskCollector>)
   - [func WithTaskStore\(store \*task.Store\) LoopOption](<#WithTaskStore>)
   - [func WithToolDigestConfig\(cfg config.ToolDigestConfig\) LoopOption](<#WithToolDigestConfig>)
+  - [func WithToolIdempotency\(idem \*ToolIdempotency\) LoopOption](<#WithToolIdempotency>)
   - [func WithToolRegistry\(registry ToolRegistry\) LoopOption](<#WithToolRegistry>)
   - [func WithTraceWriter\(tw TraceWriter\) LoopOption](<#WithTraceWriter>)
   - [func WithUploadStore\(store llm.UploadStore\) LoopOption](<#WithUploadStore>)
@@ -47425,10 +47691,12 @@ Package agent provides the agent loop and related components.
   - [func \(m \*Manager\) Get\(sessionID string\) \(\*AgentLoop, bool\)](<#Manager.Get>)
   - [func \(m \*Manager\) GetOrCreate\(sessionID string, workingDir string, opts ...LoopOption\) \(\*AgentLoop, error\)](<#Manager.GetOrCreate>)
   - [func \(m \*Manager\) GetOrCreateWired\(sessionID, workingDir string, template \*AgentLoop\) \(\*AgentLoop, error\)](<#Manager.GetOrCreateWired>)
+  - [func \(m \*Manager\) GetSessionLoop\(sessionID string\) \(\*AgentLoop, bool\)](<#Manager.GetSessionLoop>)
   - [func \(m \*Manager\) List\(\) map\[string\]\*AgentLoop](<#Manager.List>)
   - [func \(m \*Manager\) LoopsForTask\(taskID string\) \[\]\*AgentLoop](<#Manager.LoopsForTask>)
   - [func \(m \*Manager\) Remove\(sessionID string\)](<#Manager.Remove>)
   - [func \(m \*Manager\) ResolveProjectPath\(ctx context.Context, projectID string\) string](<#Manager.ResolveProjectPath>)
+  - [func \(m \*Manager\) SetConfirmSink\(reg \*ConfirmPendingRegistry\)](<#Manager.SetConfirmSink>)
   - [func \(m \*Manager\) SetSessionFenceFactory\(factory sessionFenceFactory\)](<#Manager.SetSessionFenceFactory>)
 - [type ManagerConfig](<#ManagerConfig>)
 - [type MatchResult](<#MatchResult>)
@@ -47578,6 +47846,7 @@ Package agent provides the agent loop and related components.
 - [type ParkedTurn](<#ParkedTurn>)
 - [type ParkedTurnRecord](<#ParkedTurnRecord>)
 - [type ParseResult](<#ParseResult>)
+- [type PendingToolCall](<#PendingToolCall>)
 - [type PerDepthSemaphore](<#PerDepthSemaphore>)
   - [func NewPerDepthSemaphore\(limits map\[int\]int\) \*PerDepthSemaphore](<#NewPerDepthSemaphore>)
   - [func \(p \*PerDepthSemaphore\) Acquire\(depth int\) error](<#PerDepthSemaphore.Acquire>)
@@ -47838,12 +48107,21 @@ Package agent provides the agent loop and related components.
   - [func \(rt \*RoutingTelemetry\) RecordHintMiss\(stepID, toolHint string\)](<#RoutingTelemetry.RecordHintMiss>)
   - [func \(rt \*RoutingTelemetry\) RecordHintRoute\(stepID, agentID, source string\)](<#RoutingTelemetry.RecordHintRoute>)
 - [type RoutingValidation](<#RoutingValidation>)
+- [type SQLiteIdempotencyStore](<#SQLiteIdempotencyStore>)
+  - [func NewSQLiteIdempotencyStore\(dbPath string, logger \*slog.Logger\) \(\*SQLiteIdempotencyStore, error\)](<#NewSQLiteIdempotencyStore>)
+  - [func \(s \*SQLiteIdempotencyStore\) Claim\(ctx context.Context, key, tool, scope string, nowNanos int64\) \(bool, error\)](<#SQLiteIdempotencyStore.Claim>)
+  - [func \(s \*SQLiteIdempotencyStore\) Close\(\) error](<#SQLiteIdempotencyStore.Close>)
+  - [func \(s \*SQLiteIdempotencyStore\) CompleteResult\(ctx context.Context, key string, digest string, result \[\]byte\) error](<#SQLiteIdempotencyStore.CompleteResult>)
+  - [func \(s \*SQLiteIdempotencyStore\) CreatedAtNanos\(ctx context.Context, key string\) \(int64, bool, error\)](<#SQLiteIdempotencyStore.CreatedAtNanos>)
+  - [func \(s \*SQLiteIdempotencyStore\) DeleteUncompleted\(ctx context.Context, key string\) \(int64, error\)](<#SQLiteIdempotencyStore.DeleteUncompleted>)
+  - [func \(s \*SQLiteIdempotencyStore\) LookupResult\(ctx context.Context, key string\) \(result \[\]byte, found bool, err error\)](<#SQLiteIdempotencyStore.LookupResult>)
 - [type SQLiteParkStore](<#SQLiteParkStore>)
   - [func NewSQLiteParkStore\(dbPath string, logger \*slog.Logger\) \(\*SQLiteParkStore, error\)](<#NewSQLiteParkStore>)
   - [func \(s \*SQLiteParkStore\) Close\(\) error](<#SQLiteParkStore.Close>)
   - [func \(s \*SQLiteParkStore\) Delete\(ctx context.Context, kind ParkKind, persistenceKey string\) error](<#SQLiteParkStore.Delete>)
   - [func \(s \*SQLiteParkStore\) Load\(ctx context.Context, kind ParkKind, now time.Time\) \(\[\]ParkedTurnRecord, \[\]string, error\)](<#SQLiteParkStore.Load>)
   - [func \(s \*SQLiteParkStore\) LoadOwned\(ctx context.Context, kind ParkKind, owner string, now time.Time\) \(\[\]ParkedTurnRecord, \[\]string, error\)](<#SQLiteParkStore.LoadOwned>)
+  - [func \(s \*SQLiteParkStore\) ReadOwned\(ctx context.Context, kind ParkKind, owner string\) \(\[\]ParkedTurnRecord, \[\]string, error\)](<#SQLiteParkStore.ReadOwned>)
   - [func \(s \*SQLiteParkStore\) Save\(ctx context.Context, kind ParkKind, persistenceKey string, rec ParkedTurnRecord\) error](<#SQLiteParkStore.Save>)
   - [func \(s \*SQLiteParkStore\) SetOwnerFilter\(owner string\)](<#SQLiteParkStore.SetOwnerFilter>)
 - [type SQLiteStatePersister](<#SQLiteStatePersister>)
@@ -47852,6 +48130,9 @@ Package agent provides the agent loop and related components.
   - [func \(p \*SQLiteStatePersister\) Load\(ctx context.Context, agentID string\) \(\*AgentStateSnapshot, error\)](<#SQLiteStatePersister.Load>)
   - [func \(p \*SQLiteStatePersister\) Save\(ctx context.Context, agentID string, snapshot AgentStateSnapshot\) error](<#SQLiteStatePersister.Save>)
 - [type SavePointData](<#SavePointData>)
+- [type ScratchRootResolver](<#ScratchRootResolver>)
+  - [func NewScratchRootResolver\(hygiene \*config.HygieneConfig, pm \*project.ProjectManager\) \*ScratchRootResolver](<#NewScratchRootResolver>)
+  - [func \(r \*ScratchRootResolver\) ExtraRoots\(sessionID, projectPath string\) \[\]string](<#ScratchRootResolver.ExtraRoots>)
 - [type SearchRollback](<#SearchRollback>)
   - [func NewSearchRollback\(window int\) \*SearchRollback](<#NewSearchRollback>)
   - [func \(r \*SearchRollback\) Observe\(hash string\)](<#SearchRollback.Observe>)
@@ -47993,6 +48274,7 @@ Package agent provides the agent loop and related components.
   - [func \(sp \*StrategicPlanner\) SetCritiqueChatter\(ch llm.Chatter\)](<#StrategicPlanner.SetCritiqueChatter>)
   - [func \(sp \*StrategicPlanner\) SetCritiqueMaxRounds\(n int\)](<#StrategicPlanner.SetCritiqueMaxRounds>)
   - [func \(sp \*StrategicPlanner\) SetCritiqueToolRegistry\(reg \*tools.Registry\)](<#StrategicPlanner.SetCritiqueToolRegistry>)
+  - [func \(sp \*StrategicPlanner\) SetDepCascadeFunc\(fn func\(blockerTaskID, reason string\)\)](<#StrategicPlanner.SetDepCascadeFunc>)
   - [func \(sp \*StrategicPlanner\) SetFreshCriticEnabled\(enabled bool\)](<#StrategicPlanner.SetFreshCriticEnabled>)
   - [func \(sp \*StrategicPlanner\) SetHostileCriticChatter\(ch llm.Chatter\)](<#StrategicPlanner.SetHostileCriticChatter>)
   - [func \(sp \*StrategicPlanner\) SetHostileCriticEnabled\(enabled bool\)](<#StrategicPlanner.SetHostileCriticEnabled>)
@@ -48035,6 +48317,7 @@ Package agent provides the agent loop and related components.
 - [type TTSRRule](<#TTSRRule>)
 - [type TacticalScheduler](<#TacticalScheduler>)
   - [func NewTacticalScheduler\(cfg TacticalSchedulerConfig\) \*TacticalScheduler](<#NewTacticalScheduler>)
+  - [func \(ts \*TacticalScheduler\) BlockPendingDependentsFunc\(\) func\(blockerTaskID, reason string\)](<#TacticalScheduler.BlockPendingDependentsFunc>)
   - [func \(ts \*TacticalScheduler\) GetJobByID\(ctx context.Context, jobID string\) \(\*queue.Job, error\)](<#TacticalScheduler.GetJobByID>)
   - [func \(ts \*TacticalScheduler\) HandleHandoff\(ctx context.Context, msg \*models.BusMessage\) error](<#TacticalScheduler.HandleHandoff>)
   - [func \(ts \*TacticalScheduler\) LeaseLedgerSnapshot\(\) LeaseLedger](<#TacticalScheduler.LeaseLedgerSnapshot>)
@@ -48051,6 +48334,7 @@ Package agent provides the agent loop and related components.
   - [func \(ts \*TacticalScheduler\) SetMetricsStore\(store \*metrics.Store\)](<#TacticalScheduler.SetMetricsStore>)
   - [func \(ts \*TacticalScheduler\) SetSessionStore\(store sessionStoreReader\)](<#TacticalScheduler.SetSessionStore>)
   - [func \(ts \*TacticalScheduler\) SetStepRetryInterval\(interval time.Duration\)](<#TacticalScheduler.SetStepRetryInterval>)
+  - [func \(ts \*TacticalScheduler\) SetTurnRunCloser\(closer turnRunCloser\)](<#TacticalScheduler.SetTurnRunCloser>)
   - [func \(ts \*TacticalScheduler\) StopStepRetryTicker\(\)](<#TacticalScheduler.StopStepRetryTicker>)
 - [type TacticalSchedulerConfig](<#TacticalSchedulerConfig>)
 - [type TaintBeforeToolCall](<#TaintBeforeToolCall>)
@@ -48130,6 +48414,11 @@ Package agent provides the agent loop and related components.
 - [type ToolExposureMode](<#ToolExposureMode>)
   - [func EffectiveExposureMode\(mc \*llm.ModelConfig, agentMode, globalMode string, flagOn bool\) ToolExposureMode](<#EffectiveExposureMode>)
 - [type ToolHighlight](<#ToolHighlight>)
+- [type ToolIdempotency](<#ToolIdempotency>)
+  - [func NewToolIdempotency\(store \*SQLiteIdempotencyStore, cfg ToolIdempotencyConfig, logger \*slog.Logger\) \*ToolIdempotency](<#NewToolIdempotency>)
+  - [func \(t \*ToolIdempotency\) CloseStore\(\) error](<#ToolIdempotency.CloseStore>)
+  - [func \(t \*ToolIdempotency\) SetScopeProvider\(fn func\(\) string\)](<#ToolIdempotency.SetScopeProvider>)
+- [type ToolIdempotencyConfig](<#ToolIdempotencyConfig>)
 - [type ToolParameter](<#ToolParameter>)
 - [type ToolParameterInfo](<#ToolParameterInfo>)
 - [type ToolRegistry](<#ToolRegistry>)
@@ -48437,6 +48726,22 @@ Package agent provides the agent loop and related components.
 	    DefaultConversationStoreSize = 1000
 	)
 
+<a name="DefaultPrefilterThreshold"></a>Default prefilter tuning. Threshold is overridable via config; k and margin are package constants to keep the config surface at the one knob the A/B sweep tunes.
+
+	const (
+	    // DefaultPrefilterThreshold is the minimum cosine for a neighbor to
+	    // count toward the vote. Cosine-neighborhood floors are sharper than
+	    // centroid scores (HANDOFF-STAGE0.md §9: flat margin distribution),
+	    // so this gates membership, not the final decision.
+	    DefaultPrefilterThreshold = 0.70
+	
+	    // DefaultCentroidFloor / DefaultCentroidMargin are the champion
+	    // gate numbers (iter16_cascade3.py:115):
+	    //   sims[order[0]] >= 0.60 and margin >= 0.030
+	    DefaultCentroidFloor  = 0.60
+	    DefaultCentroidMargin = 0.030
+	)
+
 <a name="ErrSentenceContextTooSmall"></a>Sentences for the user\-language error funnel \(master C\-4, 20261121\-interactive\-usability leaf 06\). Exported so leaves 03/05 can reuse the exact wording on card texts; the funnel is the only caller on the live path.
 
 	const (
@@ -48653,16 +48958,6 @@ DELIVERY CONTRACT: the bus \(internal/bus\) has no latched or buffered topics �
 	const (
 	    // DefaultPairMaxRounds is the default maximum number of actor->reviewer rounds.
 	    DefaultPairMaxRounds = 3
-	)
-
-<a name="DefaultPrefilterThreshold"></a>Default prefilter tuning. Threshold is overridable via config; k and margin are package constants to keep the config surface at the one knob the A/B sweep tunes.
-
-	const (
-	    // DefaultPrefilterThreshold is the minimum cosine for a neighbor to
-	    // count toward the vote. Cosine-neighborhood floors are sharper than
-	    // centroid scores (HANDOFF-STAGE0.md §9: flat margin distribution),
-	    // so this gates membership, not the final decision.
-	    DefaultPrefilterThreshold = 0.70
 	)
 
 <a name="DefaultQuotaMaxAttempts"></a>DefaultQuotaMaxAttempts bounds the quota re\-park generations \(M\-4\-park\). The encode side stamps it onto every quota record; the drain\-side give\-up lands with tree 04 leaf 04.
@@ -48968,6 +49263,13 @@ DELIVERY CONTRACT: the bus \(internal/bus\) has no latched or buffered topics �
 <a name="ErrTemplateNotFound"></a>render loads the named template \(e.g., "planner/decompose.md"\) from the first tier that contains it, strips YAML frontmatter, and executes it as a text/template against data. If no tier has the file and a fallback is registered, the fallback is used. Returns an error if neither. ErrTemplateNotFound is returned by render when no tier contains the named template file AND no fallback is registered. Callers can use errors.Is to distinguish "missing" from "malformed template" \(parse/execute errors\).
 
 	var ErrTemplateNotFound = errors.New("planner template not found and no fallback registered")
+
+<a name="IdempotentToolNames"></a>IdempotentToolNames is the first\-slice protected set \(issue \#298\): the two side\-effecting tools the layer dedupes. file\_write mutates the filesystem; reply\_to\_user is the messaging\-shaped tool the executor actually dispatches \(team\_message only registers in team mode\).
+
+	var IdempotentToolNames = map[string]bool{
+	    "file_write":    true,
+	    "reply_to_user": true,
+	}
 
 <a name="QuickPlanCuePattern"></a>QuickPlanCuePattern detects orchestration evidence in a user message.
 
@@ -49340,6 +49642,20 @@ ClearPerOperationBackoffOverrideForTest removes the per\-operation backoff overr
 
 ComposeSessionFence is the exported daemon\-side arm point of composeLoopFence \(issue \#137\): the step\-job lane \(AgentJobProcessor\) arms the per\-task worktree jail on its task\-scoped loops here, because the session\-loop seam \(dispatcher/handler\) never runs for queued step jobs. Same semantics as composeLoopFence: the session jail is the resolved step working dir, the group fs\_roots stay additive, a nil factory or empty root leaves the base checker untouched \(byte\- identical legacy posture\). sessionID \(\#137 follow\-on\) arms the per\-session scratch root inside the jail \(empty/invalid = none\).
 
+<a name="ComposeUnboundFence"></a>
+## func ComposeUnboundFence
+
+	func ComposeUnboundFence(base *security.PermissionChecker, factory func() intsecurity.JailedFenceChecker, sessionID string, extraRoots []string) *security.PermissionChecker
+
+ComposeUnboundFence is the exported daemon arm point for the \[C3\] unbound writes\-only jail \(20261221\-worktree\-hygiene ruling 4\): for a session with NO working directory \(WorktreePath, ProjectPath, and DetectionContext.CWD all empty\), the checker carries a stage that jails WRITES against the resolved scratch roots while reads and exec stay on the ordinary fence path. The factory supplies the underlying checker minted at the same root the lane would have used — the unbound stage narrows only the write surface. A nil factory, a nil checker, \-\-nofence, or an empty root set returns base unchanged \(byte\-identical legacy posture\).
+
+<a name="ContextWithConfirmBypass"></a>
+## func ContextWithConfirmBypass
+
+	func ContextWithConfirmBypass(ctx context.Context) context.Context
+
+ContextWithConfirmBypass stamps ctx as an operator\-approved dispatch.
+
 <a name="ContextWithDelegateBudget"></a>
 ## func ContextWithDelegateBudget
 
@@ -49522,6 +49838,20 @@ GetRetryAfter extracts a retry\-after hint from an error if available. Returns 0
 
 HashToolCall returns a normalized hash of tool name \+ arguments JSON. JSON args are canonicalized \(keys sorted, whitespace collapsed\) so that reordered or differently\-spaced but semantically identical calls hash equal. Non\-JSON args fall back to whitespace\-collapsed raw comparison.
 
+<a name="IdempotencyKey"></a>
+## func IdempotencyKey
+
+	func IdempotencyKey(tool, scope string, args map[string]any) string
+
+IdempotencyKey mintes the deterministic dedupe key \(issue \#298\): sha256 hex over tool \\x1f scope \\x1f canonical\-args\-hash. The \\x1f \(unit separator\) join makes \("ab","c"\) \!= \("a","bc"\) — same convention as effects.EffectKey. Order matters: \(tool, scope, argsHash\). The function is pure: no randomness, no clock, so the same inputs produce the same key across processes and restarts.
+
+<a name="IdempotencyKeyFromHash"></a>
+## func IdempotencyKeyFromHash
+
+	func IdempotencyKeyFromHash(tool, scope, argsHash string) string
+
+IdempotencyKeyFromHash assembles the key from a precomputed canonical args hash \(the executor already hashes args for the breaker\).
+
 <a name="InjectGroupFence"></a>
 ## func InjectGroupFence
 
@@ -49620,16 +49950,18 @@ MarshalChildDescriptor serializes a descriptor to its durable JSON form. It is s
 
 MarshalTurnResult serializes the step result envelope the journal stores. Falls back to an empty JSON object when the envelope is not marshalable \(journaling is best\-effort and never fails the turn\).
 
-<a name="NewSessionFenceStage"></a>
-## func NewSessionFenceStage
+<a name="NewSessionFenceExtraStage"></a>
+## func NewSessionFenceExtraStage
 
-	func NewSessionFenceStage(rootPath string, allowRead []string, noFence bool, sessionID string, logger *slog.Logger) security.FenceStage
+	func NewSessionFenceExtraStage(rootPath string, allowRead []string, noFence bool, sessionID string, extraRoots []string, logger *slog.Logger) security.FenceStage
 
 NewSessionFenceStage mints the production per\-session fence stage: a FRESH FenceChecker rooted at the session's working directory, wrapped so the stage itself enforces the \#138 jail narrowing \(issue \#157\). Every session lane \(daemon components.go factory closures, this package's sessionFenceFactory\) must mint through this one function so the jail posture cannot drift between call sites.
 
 sessionID \(\#137 follow\-on\) arms the per\-session scratch allowance: when the stage is minted AND the id sanitizes \(see sessionScratchRoot\), the session's scratch dir under the MEEPT\_HOME data root joins the jail as a second WRITABLE root. An empty or invalid session id arms nothing — the jail stays worktree\-only, byte\-identical to the pre\-follow\-on posture. The scratch dir itself is NOT created here: minting stays pure path arithmetic, and creation is lazy — the file tools MkdirAll parents at 0o755 when a write actually lands \(internal/tools/builtin/ filesystem.go executeWrite\), and the spill precedent creates its dir at 0o700 on first spill.
 
-A nil stage \(no fence\) is returned for an empty rootPath or a \-\-nofence session, matching the legacy posture byte\-for\-byte: unbound sessions and explicit no\-fence overrides outrank the jail, exactly as FenceConfig.NoFence outranks it inside CheckPathJailed.
+A nil stage \(no fence\) is returned for an empty rootPath or a \-\-nofence session, matching the legacy posture byte\-for\-byte: unbound sessions and explicit no\-fence overrides outrank the jail, exactly as FenceConfig.NoFence outranks it inside CheckPathJailed. NewSessionFenceExtraStage is NewSessionFenceStage with the \[C2\] extra root chain resolved: extraRoots \(from sessionExtraRoots\) ride the stage alongside the single session scratch root, so the jail admits the full ruled root set. The posture \(which op gets jailed\) is decided by the stage itself \(jailedFenceStage.CheckPath/CheckCommand — C3\). Every daemon lane that carries hygiene config must mint through THIS shape; NewSessionFenceStage stays as the thin zero\-extras form the existing call sites and tests use.
+
+The stage is returned as a \*jailedFenceStage POINTER wrapped in the adapter: a struct value would make two minted stages compare EQUAL under interface == when their fields match \(fence\_stage\_test.go compares two factory mints for distinctness\), and a slice field makes the value form uncomparable — a runtime panic. Pointers are always distinct.
 
 <a name="NewSkillRankingEmbedder"></a>
 ## func NewSkillRankingEmbedder
@@ -49644,6 +49976,13 @@ NewSkillRankingEmbedder returns a skills.Embedder backed by an OpenAI\-compatibl
 	func PairTopic(sessionID string) string
 
 PairTopic returns the turn topic for a specific pair session.
+
+<a name="ParkedArgsJSON"></a>
+## func ParkedArgsJSON
+
+	func ParkedArgsJSON(args map[string]any) string
+
+ParkedArgsJSON renders the staged args for the park result / feed why text. Unmarshalable args degrade to "\{\}" — the summary is advisory, never a failure path.
 
 <a name="ParseVerdict"></a>
 ## func ParseVerdict
@@ -50803,6 +51142,13 @@ ConfigSnapshot returns a slice of LoopOptions that capture this loop's current c
 
 Used by Manager.GetOrCreateWired to spin up per\-session loops that inherit the singleton daemon loop's configuration.
 
+<a name="AgentLoop.ConfirmPending"></a>
+### func \(\*AgentLoop\) ConfirmPending
+
+	func (l *AgentLoop) ConfirmPending() *ConfirmPendingRegistry
+
+ConfirmPending returns the loop executor's confirm\-pending registry \(nil when the executor has no sink wired — the tool\_calls.confirm RPC degrades to "not configured" rather than answering against nothing\).
+
 <a name="AgentLoop.ContextAssemblerWindow"></a>
 ### func \(\*AgentLoop\) ContextAssemblerWindow
 
@@ -50826,12 +51172,26 @@ ContextInjector returns the wired context injector, or nil if not set.
 
 CurrentReasoningEffort returns the effective reasoning effort tier for the next turn, walking the precedence chain: per\-turn override → dispatcher\-suggested next\-turn effort → agent\-configured default. Returns ReasoningMedium when no agent config is set.
 
+<a name="AgentLoop.ExecuteApproved"></a>
+### func \(\*AgentLoop\) ExecuteApproved
+
+	func (l *AgentLoop) ExecuteApproved(ctx context.Context, row PendingToolCall) *ExecutionResult
+
+ExecuteApproved dispatches an operator\-approved parked call through the loop executor's normal path \(the tool\_calls.confirm approve half; \#304\). Nil loop/executor answers a failure envelope, never a panic.
+
 <a name="AgentLoop.ExecuteSkillToolCalls"></a>
 ### func \(\*AgentLoop\) ExecuteSkillToolCalls
 
 	func (l *AgentLoop) ExecuteSkillToolCalls(ctx context.Context, toolCalls []llm.ToolCall) []*ExecutionResult
 
 ExecuteSkillToolCalls is the exported tool\-execution seam for the skill state runtime: leaf 05 wires it via SkillStateRuntime.WithToolRunner so state\-mode tool calls share the loop's executor pipeline \(memory gating, conversation\-ID propagation, working\-directory injection\) instead of building a second Executor. Pure pass\-through to the unexported executeToolCalls.
+
+<a name="AgentLoop.ExecutorSetWorkingDirResolver"></a>
+### func \(\*AgentLoop\) ExecutorSetWorkingDirResolver
+
+	func (l *AgentLoop) ExecutorSetWorkingDirResolver(fn func(sessionID string) string)
+
+ExecutorSetWorkingDirResolver arms the session\-\>working\-dir resolver on the loop's executor \(loop\-level seam for the daemon wiring; the approved\-call path reads it through workingDirHint\). Nil\-safe.
 
 <a name="AgentLoop.FireHTTPHooks"></a>
 ### func \(\*AgentLoop\) FireHTTPHooks
@@ -50965,6 +51325,13 @@ HandleMessage processes a single message without conversation context.
 	func (l *AgentLoop) HookRegistry() *HookRegistry
 
 HookRegistry returns the agent loop's hook registry. Returns nil if the hook registry was not wired via WithHookRegistry.
+
+<a name="AgentLoop.IdempotencyScopeID"></a>
+### func \(\*AgentLoop\) IdempotencyScopeID
+
+	func (l *AgentLoop) IdempotencyScopeID() string
+
+IdempotencyScopeID returns the scope identity tool\-call idempotency keys are minted over \(issue \#298 first slice\): the current task id, falling back to the per\-turn accounting session id \(the same pair scopeOptions reads\). A retried turn \(park\-resume, requeue, client re\-submit\) re\-mints the SAME scope, so the retried identical call hits the recorded key and replays instead of re\-executing. Empty when both are unknown \(interactive ad\-hoc loop before any task\) — the key then forms over tool\+args alone, which still dedupes exact re\-submissions within the store's lifetime.
 
 <a name="AgentLoop.IsActive"></a>
 ### func \(\*AgentLoop\) IsActive
@@ -51241,6 +51608,13 @@ SetCompressionPipeline sets the compression pipeline after agent loop creation. 
 	func (l *AgentLoop) SetConfig(config AgentConfig)
 
 SetConfig updates the agent configuration.
+
+<a name="AgentLoop.SetConfirmSink"></a>
+### func \(\*AgentLoop\) SetConfirmSink
+
+	func (l *AgentLoop) SetConfirmSink(reg *ConfirmPendingRegistry)
+
+SetConfirmSink arms the confirm sink on the loop's executor \(the \#304 daemon wiring seam — the loop\-level twin of SetSecurityChecker, which re\-points its executor the same way\). Nil\-safe: a nil loop or a nil registry is a no\-op; a loop without an executor yet is a no\-op.
 
 <a name="AgentLoop.SetContextAssemblerConfig"></a>
 ### func \(\*AgentLoop\) SetContextAssemblerConfig
@@ -52997,7 +53371,7 @@ Reset resets the backoff to initial state \(zero attempts\).
 
 	func (b *Backoff) Sleep(ctx context.Context) bool
 
-Sleep waits for the backoff delay or until context is cancelled. Returns true if the wait completed and another retry should proceed, false if context was cancelled or max attempts reached.
+Sleep waits for the backoff delay or until context is cancelled. Returns true if the retry loop may continue, false if context was cancelled, the deadline expired, or max attempts were reached.
 
 <a name="Backoff.WithLogger"></a>
 ### func \(\*Backoff\) WithLogger
@@ -54047,6 +54421,13 @@ Honest\-terminal lane \(01\-safety/05 posture\): the parker's attempt\-cap give\
 
 SetTurnRegistry wires the async\-turn registry \(async\-turn\-migration leaf 03\). Nil\-guarded INCLUDING typed\-nil per the project invariant \(\`if tr \!= nil\` does NOT survive a typed\-nil \*TurnRegistry in an any\-typed check — the explicit nil test here handles both because the parameter type is the concrete pointer\). A nil registry disables turn tracking: the legacy \`chat\` path \(empty ChatRequest.TurnID\) is untracked regardless.
 
+<a name="ChatHandler.SetUnboundFenceArm"></a>
+### func \(\*ChatHandler\) SetUnboundFenceArm
+
+	func (h *ChatHandler) SetUnboundFenceArm(arm func(sessionID string) *security.PermissionChecker)
+
+SetUnboundFenceArm wires the \[C3\] unbound writes\-only fence arm \(20261221\-worktree\-hygiene ruling 4\). The daemon supplies a closure that, given the session id, returns a checker clone carrying the unbound stage \(writes jailed to the scratch roots; reads/exec on the ordinary fence path\) — or nil when nothing is armed \(no hygiene roots, fencing disabled\). The chat lane arms it exactly where a turn resolves NO working directory: that turn previously returned the singleton loop completely unfenced; now its writes land only in the sanctioned scratch roots. nil seam = the legacy posture \(unbound turns are unfenced\) — the seam is opt\-in at the daemon so tests and non\-daemon callers stay byte\-identical.
+
 <a name="ChatHandler.Start"></a>
 ### func \(\*ChatHandler\) Start
 
@@ -54733,6 +55114,50 @@ CompressionReport contains statistics about a compression operation.
 	    MessagesBefore int
 	    MessagesAfter  int
 	}
+
+<a name="ConfirmPendingRegistry"></a>
+## type ConfirmPendingRegistry
+
+ConfirmPendingRegistry holds parked tool calls awaiting operator confirmation. In\-memory, session\-scoped, bounded by operator action \(approve/reject\) — deliberately NOT durable: a daemon restart drops parked calls, and the parked turn dies with the process that would have executed them \(same posture as PendingChangesRegistry\).
+
+	type ConfirmPendingRegistry struct {
+	    // contains filtered or unexported fields
+	}
+
+<a name="NewConfirmPendingRegistry"></a>
+### func NewConfirmPendingRegistry
+
+	func NewConfirmPendingRegistry() *ConfirmPendingRegistry
+
+NewConfirmPendingRegistry creates an empty registry.
+
+<a name="ConfirmPendingRegistry.Get"></a>
+### func \(\*ConfirmPendingRegistry\) Get
+
+	func (r *ConfirmPendingRegistry) Get(id string) (*PendingToolCall, bool)
+
+Get returns the parked row for id \(ok=false when unknown or already resolved\).
+
+<a name="ConfirmPendingRegistry.GetBySessions"></a>
+### func \(\*ConfirmPendingRegistry\) GetBySessions
+
+	func (r *ConfirmPendingRegistry) GetBySessions(sessionIDs []string) []*PendingToolCall
+
+GetBySessions is the aggregate read the attention feed uses: every parked row whose SessionID is in the set. Empty/nil ids = every parked row \(the all\-scope feed\). Oldest first — the feed keeps a stable order.
+
+<a name="ConfirmPendingRegistry.Park"></a>
+### func \(\*ConfirmPendingRegistry\) Park
+
+	func (r *ConfirmPendingRegistry) Park(sessionID, agentID, toolName string, args map[string]any, toolCall llm.ToolCall, action, risk string) *PendingToolCall
+
+Park stages a tool call for operator confirmation and returns the row carrying its confirmation id. The toolCall may carry a zero Function; the registry serializes what it needs into Args either way.
+
+<a name="ConfirmPendingRegistry.Remove"></a>
+### func \(\*ConfirmPendingRegistry\) Remove
+
+	func (r *ConfirmPendingRegistry) Remove(id string)
+
+Remove drops a parked row \(resolve path: approve dispatches the call with the row removed first so a concurrent confirm cannot double\-run; reject just drops\).
 
 <a name="ContextInjector"></a>
 ## type ContextInjector
@@ -57006,6 +57431,13 @@ Executor handles tool execution with security checks.
 
 NewExecutor creates a new tool executor.
 
+<a name="Executor.ConfirmPending"></a>
+### func \(\*Executor\) ConfirmPending
+
+	func (e *Executor) ConfirmPending() *ConfirmPendingRegistry
+
+ConfirmPending exposes the wired registry \(nil when standalone\).
+
 <a name="Executor.Execute"></a>
 ### func \(\*Executor\) Execute
 
@@ -57022,6 +57454,13 @@ ExecuteAll runs multiple tool calls with dependency\-aware scheduling.
 
 Independent tool calls are executed in parallel within each wave \(group\); dependent calls are ordered across waves. The result slice preserves the original input order regardless of execution grouping, so callers that correlate results by index \(e.g., executeToolCalls\) continue to work correctly.
 
+<a name="Executor.ExecuteApproved"></a>
+### func \(\*Executor\) ExecuteApproved
+
+	func (e *Executor) ExecuteApproved(ctx context.Context, row PendingToolCall) *ExecutionResult
+
+ExecuteApproved dispatches an operator\-approved parked call through the executor's NORMAL tool path: registry lookup \+ the same retry/ gate/streaming dispatch a live call takes. This is the tool\_calls.confirm approve path \(\#304\): the security NeedsConfirm verdict is NOT re\-run — the operator's approval is that gate's resolution — but every other downstream gate \(registry ExecGate, exposure plan, timeout, group network class\) stays armed because the call re\-enters Execute with a bypass\-confirm context stamp. The context carries the parked row's session binding so session\-scoped tool seams \(working dir, session id\) resolve as they would have in the original turn.
+
 <a name="Executor.ExecuteSequential"></a>
 ### func \(\*Executor\) ExecuteSequential
 
@@ -57036,12 +57475,26 @@ ExecuteSequential runs tool calls sequentially \(no parallelism\).
 
 GroupResolution returns the executor's group policy record snapshot \(nil = unmanaged\). Test/diagnosis seam.
 
+<a name="Executor.ParkToolCall"></a>
+### func \(\*Executor\) ParkToolCall
+
+	func (e *Executor) ParkToolCall(ctx context.Context, toolCall llm.ToolCall, toolName string, args map[string]any, action, risk string) string
+
+ParkToolCall is the executor\-side park helper: it stages the call when a sink is wired and returns the confirmation id. Nil registry returns "" — the caller must treat "" as "no sink, fail closed".
+
 <a name="Executor.SetAgentID"></a>
 ### func \(\*Executor\) SetAgentID
 
 	func (e *Executor) SetAgentID(id string)
 
 SetAgentID updates the agent/employee identifier used by this executor. The agentID is injected into the permission check details map so the PermissionChecker can route to the registered PreExecChecker \(employee constitution gate\). This is safe to call per\-invocation from the agent loop; the value is snapshotted under a read lock in checkPermission.
+
+<a name="Executor.SetConfirmSink"></a>
+### func \(\*Executor\) SetConfirmSink
+
+	func (e *Executor) SetConfirmSink(reg *ConfirmPendingRegistry)
+
+SetConfirmSink arms \(or, with nil, disarms\) the confirm sink after construction — the daemon wiring seam, mirroring SetSecurityChecker. Nil\-safe: nil keeps the current sink \(never disarms a live one accidentally from a partial wiring site\).
 
 <a name="Executor.SetConversationID"></a>
 ### func \(\*Executor\) SetConversationID
@@ -57099,6 +57552,13 @@ SetSecurityChecker swaps the permission checker used by checkPermission \(agent\
 
 SetTurnTokensProvider arms the details\["turn\_tokens"\] injection used by the employee constitution's MaxTokensPerTurn cap guard: the provider reports the current turn's token count at each checkPermission call. A provider returning 0 \(or no provider at all\) leaves the key absent, so the enforcement guard stays inert exactly as before \(zero = no cap check\). Nil\-safe per setter convention \(nil is a no\-op, mirroring SetSecurityChecker\).
 
+<a name="Executor.SetWorkingDirResolver"></a>
+### func \(\*Executor\) SetWorkingDirResolver
+
+	func (e *Executor) SetWorkingDirResolver(fn func(sessionID string) string)
+
+SetWorkingDirResolver arms the session\-\>working\-dir seam the confirm approve path uses to re\-bind the original turn's directory on the approved call's context. Nil\-safe per setter convention.
+
 <a name="ExecutorOption"></a>
 ## type ExecutorOption
 
@@ -57126,6 +57586,13 @@ WithExecutorBus sets the message bus for streaming progress events.
 	func WithExecutorCache(cache *ResultCache) ExecutorOption
 
 WithExecutorCache sets the result cache for the executor.
+
+<a name="WithExecutorIdempotency"></a>
+### func WithExecutorIdempotency
+
+	func WithExecutorIdempotency(idem *ToolIdempotency) ExecutorOption
+
+WithExecutorIdempotency wires the tool\-call dedupe layer \(issue \#298 first slice\). Nil\-safe per setter convention.
 
 <a name="WithExecutorInferrer"></a>
 ### func WithExecutorInferrer
@@ -59538,6 +60005,13 @@ WithTaskStore sets the task store for inherited memory fetching.
 
 WithToolDigestConfig wires the \[agent.tool\_digest\] config block into the loop's AgentConfig \(leaf 03\-03\), mirroring WithAppendOnlyPromptConfig.
 
+<a name="WithToolIdempotency"></a>
+### func WithToolIdempotency
+
+	func WithToolIdempotency(idem *ToolIdempotency) LoopOption
+
+WithToolIdempotency wires the tool\-call idempotency layer \(issue \#298 first slice, tools.idempotency.enabled\). Nil layer is a no\-op: the loop constructs its executor WITHOUT the dedupe seam — byte\-identical legacy. The layer's scope provider is bound to the loop after executor construction \(loop\_constructor.go\), so per\-task scopes are read live at dispatch time.
+
 <a name="WithToolRegistry"></a>
 ### func WithToolRegistry
 
@@ -59639,6 +60113,13 @@ workingDir is the project directory for the new loop; it overrides any value on 
 
 Bughunt H4/S\-3: a newly created loop arms the per\-session fence through composeLoopFence when a factory is wired \(SetSessionFenceFactory\) — the same compose the chat/dispatch lanes run, so the session jail AND the additive group fs\_roots fence engage on voice/employee lanes too. The per\-session \-\-nofence override is honored from the session row when the session store is wired; an unwired store or an unknown session id falls back to the fence\-on posture \(fail closed, never open\). Cached loops are returned untouched: they were armed at creation under the same rule.
 
+<a name="Manager.GetSessionLoop"></a>
+### func \(\*Manager\) GetSessionLoop
+
+	func (m *Manager) GetSessionLoop(sessionID string) (*AgentLoop, bool)
+
+GetSessionLoop returns the cached loop for a session id \(ok=false when none is cached\). The \#304 confirm lane reads loops through this — the parked row's executor lives on the loop the session's turn ran on, never on a freshly created one.
+
 <a name="Manager.List"></a>
 ### func \(\*Manager\) List
 
@@ -59666,6 +60147,13 @@ Remove deletes a loop from the manager.
 	func (m *Manager) ResolveProjectPath(ctx context.Context, projectID string) string
 
 ResolveProjectPath looks up a project's LocalPath by its ID using the project manager wired into the Manager. Returns empty string if the project manager is nil, the project ID is empty, or the lookup fails. This is used to recover the working directory for legacy sessions that have a ProjectID but no ProjectPath \(pre\-fix sessions\).
+
+<a name="Manager.SetConfirmSink"></a>
+### func \(\*Manager\) SetConfirmSink
+
+	func (m *Manager) SetConfirmSink(reg *ConfirmPendingRegistry)
+
+SetConfirmSink arms the \#304 confirm sink on the template loop AND on every cached loop, and — critically — on every loop this manager BUILDS from now on \(GetOrCreateWired mirrors it from the template at creation, but clones built before this call would otherwise keep the legacy hard\-deny\). Nil\-safe per setter convention.
 
 <a name="Manager.SetSessionFenceFactory"></a>
 ### func \(\*Manager\) SetSessionFenceFactory
@@ -61169,6 +61657,35 @@ ParseResult is the result of parsing a model reassignment instruction.
 	
 	    // Ambiguities - list of ambiguities detected
 	    Ambiguities []string
+	}
+
+<a name="PendingToolCall"></a>
+## type PendingToolCall
+
+PendingToolCall is one parked tool call awaiting operator confirmation. Every field is exported so the daemon's RPC/feed layer can project it without reaching into this package's internals.
+
+	type PendingToolCall struct {
+	    // ID is the confirmation id ("conf-..." hex). It is the key every
+	    // surface shares: the park result names it, the attention feed item
+	    // references it, and tool_calls.confirm params carry it.
+	    ID  string `json:"id"`
+	    // SessionID attributes the parked call to the session whose turn
+	    // produced it (empty when the executor had no session binding).
+	    SessionID string `json:"session_id"`
+	    // AgentID is the executor's agent id (attribution in feed items).
+	    AgentID string `json:"agent_id"`
+	    // ToolName + Args are the staged call. Args is the PARSED argument
+	    // map (what Execute would receive), never raw JSON.
+	    ToolName string         `json:"tool_name"`
+	    Args     map[string]any `json:"args,omitempty"`
+	    Call     llm.ToolCall   `json:"-"`
+	    // Action is the permission action the call mapped to (send_message
+	    // and friends) — surfaced for the operator's why text.
+	    Action string `json:"action,omitempty"`
+	    // Risk is the effective risk level string from the CheckResult.
+	    Risk string `json:"risk,omitempty"`
+	    // CreatedAt is the park time; the feed renders age from it.
+	    CreatedAt time.Time `json:"created_at"`
 	}
 
 <a name="PerDepthSemaphore"></a>
@@ -62885,6 +63402,13 @@ RegistryConfig holds configuration for creating an AgentRegistry.
 	    // per-agent spec sets its own RefusalModel.
 	    GlobalRefusalModel string
 	
+	    // ToolIdempotency is the tool-call dedupe layer (issue #298 first
+	    // slice, tools.idempotency.enabled). When set, every registry-built
+	    // agent loop (GetForTask/createLoop — the dispatched step turns)
+	    // carries it, so a retried identical step-tool call replays instead
+	    // of re-executing. Nil = flag off = legacy un-deduped path.
+	    ToolIdempotency *ToolIdempotency
+	
 	    // GlobalSupervisorModel is the global models.json5 supervisor_model
 	    // slot (refusal-supervisor plan branch 03 leaf 01, A1/D2). When set,
 	    // every registry-built agent loop inherits it as the judge-model
@@ -63834,6 +64358,64 @@ RoutingValidation checks if a task was routed correctly.
 	    Feedback       string `json:"feedback,omitempty"`
 	}
 
+<a name="SQLiteIdempotencyStore"></a>
+## type SQLiteIdempotencyStore
+
+SQLiteIdempotencyStore is the durable tool\-call idempotency store over \<data\_dir\>/tool\_idempotency.db. Safe for concurrent use via database/sql.
+
+	type SQLiteIdempotencyStore struct {
+	    // contains filtered or unexported fields
+	}
+
+<a name="NewSQLiteIdempotencyStore"></a>
+### func NewSQLiteIdempotencyStore
+
+	func NewSQLiteIdempotencyStore(dbPath string, logger *slog.Logger) (*SQLiteIdempotencyStore, error)
+
+NewSQLiteIdempotencyStore opens \(and migrates\) the idempotency\_keys table on the database at dbPath. DSN matches the park/turnjournal/effect stores \(modernc.org/sqlite honors only \`\_pragma=\`\-style parameters\) and the pool is capped at one connection so concurrent claims of one key serialize instead of failing with SQLITE\_BUSY \(same posture as effects.NewSQLiteLedger\).
+
+<a name="SQLiteIdempotencyStore.Claim"></a>
+### func \(\*SQLiteIdempotencyStore\) Claim
+
+	func (s *SQLiteIdempotencyStore) Claim(ctx context.Context, key, tool, scope string, nowNanos int64) (bool, error)
+
+Claim atomically records intent to execute key. granted=true means this caller owns the execution and must run it \(the row did not exist\). granted=false means the key already exists \(completed or in\-flight\) — never re\-execute on a bare claim; consult LookupResult \+ the lease. Atomicity comes from the PRIMARY KEY: a plain INSERT, never a check\-then\-insert \(same posture as effects.SQLiteLedger.Claim\). nowNanos is the claim timestamp \(Unix nanos\) supplied by the caller so the lease clock and the row clock agree \(injectable in tests\).
+
+<a name="SQLiteIdempotencyStore.Close"></a>
+### func \(\*SQLiteIdempotencyStore\) Close
+
+	func (s *SQLiteIdempotencyStore) Close() error
+
+Close releases the database handle.
+
+<a name="SQLiteIdempotencyStore.CompleteResult"></a>
+### func \(\*SQLiteIdempotencyStore\) CompleteResult
+
+	func (s *SQLiteIdempotencyStore) CompleteResult(ctx context.Context, key string, digest string, result []byte) error
+
+CompleteResult records the outcome JSON for a previously claimed key. Idempotent: re\-completing is a no\-op UPDATE over the same values.
+
+<a name="SQLiteIdempotencyStore.CreatedAtNanos"></a>
+### func \(\*SQLiteIdempotencyStore\) CreatedAtNanos
+
+	func (s *SQLiteIdempotencyStore) CreatedAtNanos(ctx context.Context, key string) (int64, bool, error)
+
+CreatedAtNanos returns the claim timestamp of an existing row \(Unix nanos\). found=false when no row exists.
+
+<a name="SQLiteIdempotencyStore.DeleteUncompleted"></a>
+### func \(\*SQLiteIdempotencyStore\) DeleteUncompleted
+
+	func (s *SQLiteIdempotencyStore) DeleteUncompleted(ctx context.Context, key string) (int64, error)
+
+DeleteUncompleted removes the claim row for key ONLY when it carries no completed result \(a failed execution's abandon\). Returns the number of rows deleted \(0 when the key was already completed or is absent\).
+
+<a name="SQLiteIdempotencyStore.LookupResult"></a>
+### func \(\*SQLiteIdempotencyStore\) LookupResult
+
+	func (s *SQLiteIdempotencyStore) LookupResult(ctx context.Context, key string) (result []byte, found bool, err error)
+
+LookupResult returns the recorded result JSON for a completed key. found=false when no row exists. found=true with nil result means the row exists but carries no completed result yet \(in\-flight/crashed\) — the caller applies the lease window.
+
 <a name="SQLiteParkStore"></a>
 ## type SQLiteParkStore
 
@@ -63871,9 +64453,7 @@ Delete implements ParkStore. Idempotent: deleting an absent row affects 0 rows a
 
 	func (s *SQLiteParkStore) Load(ctx context.Context, kind ParkKind, now time.Time) ([]ParkedTurnRecord, []string, error)
 
-Load implements ParkStore: one transaction reads the kind's rows, deletes expired ones, and returns the survivors oldest\-resume\-first with their park keys \(so the caller can delete them by identity on resume\). A transaction is required so a concurrent Load \(second parker sharing the file\) can never see a row both prune and re\-arm.
-
-Owner filtering \(C\-K1\): a sticky SetOwnerFilter \(test/observability seam\) narrows the visible rows; parkers wanting their OWN rows should use LoadOwned \(the OwnerScopedPersistence capability\), which never touches the sticky filter. An unfiltered Load keeps the pre\-owner kind\-only contract byte\-identical for unwired callers.
+Load implements ParkStore: one transaction reads the kind's rows, deletes expired ones, and returns the survivors oldest\-resume\-first with their park keys \(so the caller can delete them by identity on resume\). A transaction is required so a concurrent Load \(second parker sharing the file\) can never see a row both prune and re\-arm. \#261: like LoadOwned, a mutating load refuses a zero now.
 
 <a name="SQLiteParkStore.LoadOwned"></a>
 ### func \(\*SQLiteParkStore\) LoadOwned
@@ -63881,6 +64461,15 @@ Owner filtering \(C\-K1\): a sticky SetOwnerFilter \(test/observability seam\) n
 	func (s *SQLiteParkStore) LoadOwned(ctx context.Context, kind ParkKind, owner string, now time.Time) ([]ParkedTurnRecord, []string, error)
 
 LoadOwned is the C\-K1 owner\-scoped Load: same semantics as Load but restricted to rows whose owner column equals owner. Rows stamped by a different parker are invisible — the partition that closes the C1 double\-execution window \(quota watcher and throttle parker sharing ParkKindChat can no longer re\-arm each other's rows\).
+
+\#261: a load that mutates must never receive a zero now — a zero now classifies every live row "expired" and silently destroys park state during what looks like a read. Pure reads use ReadOwned.
+
+<a name="SQLiteParkStore.ReadOwned"></a>
+### func \(\*SQLiteParkStore\) ReadOwned
+
+	func (s *SQLiteParkStore) ReadOwned(ctx context.Context, kind ParkKind, owner string) ([]ParkedTurnRecord, []string, error)
+
+ReadOwned is the PURE read behind LoadOwned \(\#261\): identical owner scoping and ordering, but expired and unknown\-class rows are FILTERED from the result, never deleted — safe for any now, including zero \(a zero now filters everything, it destroys nothing\). Reads that also reap \(the parkers' re\-arm sweeps\) keep using LoadOwned so their at\-most\-once expired\-row deletion stays on the real clock.
 
 <a name="SQLiteParkStore.Save"></a>
 ### func \(\*SQLiteParkStore\) Save
@@ -63942,6 +64531,30 @@ SavePointData is emitted when a save point is created.
 	    Reason string         `json:"reason"`
 	    State  map[string]any `json:"state"`
 	}
+
+<a name="ScratchRootResolver"></a>
+## type ScratchRootResolver
+
+ScratchRootResolver is the daemon\-side seam the fence factories use to resolve the full \[C2\] extra\-root chain for a session. hygiene may be nil \(session scratch only\); overrideLookup may be nil \(no override lane — the derived repo scratch still lands via projectPath\).
+
+	type ScratchRootResolver struct {
+	    Hygiene        *config.HygieneConfig
+	    OverrideLookup func(projectPath string) string
+	}
+
+<a name="NewScratchRootResolver"></a>
+### func NewScratchRootResolver
+
+	func NewScratchRootResolver(hygiene *config.HygieneConfig, pm *project.ProjectManager) *ScratchRootResolver
+
+NewScratchRootResolver builds the resolver from the boot config and the project manager. A nil manager yields a resolver WITHOUT the override lane \(the derived repo\-scratch path still lands via projectPath\). hygiene may be nil \(the zero HygieneConfig equivalent: no config roots\).
+
+<a name="ScratchRootResolver.ExtraRoots"></a>
+### func \(\*ScratchRootResolver\) ExtraRoots
+
+	func (r *ScratchRootResolver) ExtraRoots(sessionID, projectPath string) []string
+
+ExtraRoots resolves the chain for a session working directory.
 
 <a name="SearchRollback"></a>
 ## type SearchRollback
@@ -65293,6 +65906,13 @@ SetCritiqueMaxRounds threads plans.complex\_max\_critique\_rounds into the plann
 
 SetCritiqueToolRegistry wires the production tool registry the tool\-coverage pre\-check reads \(internal/daemon/components.go beside the SetValidToolNames site — the same \*tools.Registry instance\). Nil\-guarded.
 
+<a name="StrategicPlanner.SetDepCascadeFunc"></a>
+### func \(\*StrategicPlanner\) SetDepCascadeFunc
+
+	func (sp *StrategicPlanner) SetDepCascadeFunc(fn func(blockerTaskID, reason string))
+
+SetDepCascadeFunc arms the dependency\-cascade producer seam \(issue \#272\): the daemon wires the tactical scheduler's blockPendingDependents here once both components exist, so RejectPlan parks a rejected blocker's still\- PENDING dependent tasks at StateBlocked. Nil \(never armed\) = legacy behavior — rejection proceeds without a dependents listing. Nil\-guarded per the repo's setter convention.
+
 <a name="StrategicPlanner.SetFreshCriticEnabled"></a>
 ### func \(\*StrategicPlanner\) SetFreshCriticEnabled
 
@@ -65700,6 +66320,13 @@ TacticalScheduler schedules ready steps as queue jobs and handles completion cal
 
 NewTacticalScheduler creates a new tactical scheduler.
 
+<a name="TacticalScheduler.BlockPendingDependentsFunc"></a>
+### func \(\*TacticalScheduler\) BlockPendingDependentsFunc
+
+	func (ts *TacticalScheduler) BlockPendingDependentsFunc() func(blockerTaskID, reason string)
+
+BlockPendingDependentsFunc exposes the dependency\-cascade producer to cross\-component wiring \(issue \#272 reject path\): the daemon arms the strategic planner's dep\-cascade seam with this func so RejectPlan parks a rejected blocker's still\-PENDING dependents through the SAME producer the tactical failure finalization sites use. Always non\-nil \(the method itself nil\-guards the task store\).
+
 <a name="TacticalScheduler.GetJobByID"></a>
 ### func \(\*TacticalScheduler\) GetJobByID
 
@@ -65811,6 +66438,13 @@ SetSessionStore installs the session lookup used for the interactive stamp. nil 
 	func (ts *TacticalScheduler) SetStepRetryInterval(interval time.Duration)
 
 SetStepRetryInterval arms \(or re\-arms\) the bounded retry ticker for semaphore\-blocked steps \(usability 02\-routing/04 T2, W12/F\-ORCH\-28\). interval \> 0 starts a sweep every interval; interval \<= 0 stops the ticker and disables retry. Idempotent: re\-arming with a running ticker is a no\-op. Default production interval comes from orchestrator.step\_retry\_interval \(15s\); the constructor does NOT auto\-start, so schedulers that never opt in behave byte\-identically to the pre\-ticker event\-driven\-only reschedule shape.
+
+<a name="TacticalScheduler.SetTurnRunCloser"></a>
+### func \(\*TacticalScheduler\) SetTurnRunCloser
+
+	func (ts *TacticalScheduler) SetTurnRunCloser(closer turnRunCloser)
+
+SetTurnRunCloser wires the turn\-journal run closer \(issue \#257\). The daemon passes the CONCRETE \*turnjournal.SQLiteJournal, which boxes into this interface parameter — the typed\-nil trap \(internal/daemon/ AGENTS.md\): a nil concrete pointer boxes as non\-nil and the first close derefs it. The assignment is therefore accepted only after a reflection nil check on the CONCRETE value; a nil is ignored and the scheduler keeps the pre\-\#257 shape.
 
 <a name="TacticalScheduler.StopStepRetryTicker"></a>
 ### func \(\*TacticalScheduler\) StopStepRetryTicker
@@ -66688,6 +67322,45 @@ ToolHighlight summarizes a notable tool invocation from the step.
 	type ToolHighlight struct {
 	    Tool    string `json:"tool"`
 	    Summary string `json:"summary"`
+	}
+
+<a name="ToolIdempotency"></a>
+## type ToolIdempotency
+
+ToolIdempotency couples the durable store with the resolved config.
+
+	type ToolIdempotency struct {
+	    // contains filtered or unexported fields
+	}
+
+<a name="NewToolIdempotency"></a>
+### func NewToolIdempotency
+
+	func NewToolIdempotency(store *SQLiteIdempotencyStore, cfg ToolIdempotencyConfig, logger *slog.Logger) *ToolIdempotency
+
+NewToolIdempotency builds the executor\-side layer over a live store. scopeNow returns the current task/turn scope id \("" when none is known — the key still forms over tool\+args\). A nil logger defaults to slog.Default\(\); a nil clockNow reads the real clock.
+
+<a name="ToolIdempotency.CloseStore"></a>
+### func \(\*ToolIdempotency\) CloseStore
+
+	func (t *ToolIdempotency) CloseStore() error
+
+CloseStore releases the underlying sqlite handle. Nil\-safe.
+
+<a name="ToolIdempotency.SetScopeProvider"></a>
+### func \(\*ToolIdempotency\) SetScopeProvider
+
+	func (t *ToolIdempotency) SetScopeProvider(fn func() string)
+
+SetScopeProvider wires the scope idempotency keys scope over \(the task/turn identity\). Called at executor construction from the loop.
+
+<a name="ToolIdempotencyConfig"></a>
+## type ToolIdempotencyConfig
+
+ToolIdempotencyConfig is the resolved \[tools.idempotency\] block.
+
+	type ToolIdempotencyConfig struct {
+	    LeaseSeconds int
 	}
 
 <a name="ToolParameter"></a>
@@ -69305,6 +69978,9 @@ Package config provides configuration loading and validation for meept.
   - [func \(c HaruCardConfig\) MarshalJSON\(\) \(\[\]byte, error\)](<#HaruCardConfig.MarshalJSON>)
 - [type HermesConfig](<#HermesConfig>)
 - [type HooksConfig](<#HooksConfig>)
+- [type HygieneConfig](<#HygieneConfig>)
+  - [func DefaultHygieneConfig\(\) HygieneConfig](<#DefaultHygieneConfig>)
+  - [func \(c HygieneConfig\) Validate\(\) error](<#HygieneConfig.Validate>)
 - [type InstructionConfig](<#InstructionConfig>)
 - [type IntakeConfig](<#IntakeConfig>)
   - [func \(c IntakeConfig\) ValidateEnabled\(\) error](<#IntakeConfig.ValidateEnabled>)
@@ -69494,12 +70170,14 @@ Package config provides configuration loading and validation for meept.
 - [type TestHarnessConfig](<#TestHarnessConfig>)
 - [type TierPolicyConfig](<#TierPolicyConfig>)
 - [type ToolDigestConfig](<#ToolDigestConfig>)
+- [type ToolIdempotencyConfig](<#ToolIdempotencyConfig>)
 - [type ToolProviderEntry](<#ToolProviderEntry>)
 - [type ToolProvidersConfig](<#ToolProvidersConfig>)
   - [func \(c ToolProvidersConfig\) EnabledNames\(all \[\]string\) \[\]string](<#ToolProvidersConfig.EnabledNames>)
 - [type ToolingConfig](<#ToolingConfig>)
 - [type ToolsConfig](<#ToolsConfig>)
   - [func \(c ToolsConfig\) DefaultToolTimeout\(\) time.Duration](<#ToolsConfig.DefaultToolTimeout>)
+  - [func \(c ToolsConfig\) IdempotencyLease\(\) time.Duration](<#ToolsConfig.IdempotencyLease>)
   - [func \(c ToolsConfig\) ToolTimeout\(name string\) \(time.Duration, bool\)](<#ToolsConfig.ToolTimeout>)
   - [func \(c ToolsConfig\) Validate\(\) error](<#ToolsConfig.Validate>)
 - [type TraceAnalysisConfig](<#TraceAnalysisConfig>)
@@ -71107,8 +71785,25 @@ ClassifierPrefilterConfig configures the Stage\-0 embedding prefilter in Classif
 	    Dimension int `json:"dimension" toml:"dimension"`
 	    // Threshold is the minimum cosine similarity for a direct route.
 	    // 0 uses the built-in default (0.70). In kNN mode this gates which
-	    // neighbors may vote; the vote itself requires full unanimity.
+	    // neighbors may vote; the vote itself requires full unanimity. The
+	    // centroid head ignores it (see centroid_floor/centroid_margin).
 	    Threshold float64 `json:"threshold" toml:"threshold"`
+	    // Head selects the Stage-0 decision algorithm (issue #34, campaign
+	    // iter-16 champion): "" or "knn" keeps the shipped k=5 unanimity
+	    // kNN gate (byte-identical legacy behavior); "centroid" runs the
+	    // centroid cosine-similarity gate — per-intent centroids built from
+	    // the loaded example vectors (normalized, mean, re-normalized with
+	    // the 1e-12 guard, exactly iter16_cascade3.py:103-106), accept iff
+	    // top centroid score >= CentroidFloor AND top1-top2 margin >=
+	    // CentroidMargin. Unknown values normalize to "knn" (fail safe).
+	    Head string `json:"head" toml:"head"`
+	    // CentroidFloor is the minimum centroid cosine score to route in
+	    // centroid mode. 0 uses the campaign champion default (0.60).
+	    CentroidFloor float64 `json:"centroid_floor" toml:"centroid_floor"`
+	    // CentroidMargin is the minimum top1-top2 centroid-score gap to
+	    // route in centroid mode. 0 uses the campaign champion default
+	    // (0.030).
+	    CentroidMargin float64 `json:"centroid_margin" toml:"centroid_margin"`
 	    // AssertOnly turns the prefilter into a silent observer: Match still
 	    // runs and logs its verdict (method/classification agreement data in
 	    // the daemon log), but the dispatcher ALWAYS falls through to the LLM
@@ -71384,6 +72079,7 @@ Config is the root configuration structure loaded from meept.toml.
 	    Metrics             MetricsConfig             `json:"metrics"              toml:"metrics"`
 	    GitHub              GitHubConfig              `json:"github"               toml:"github"`
 	    Intake              IntakeConfig              `json:"intake"               toml:"intake"`
+	    Hygiene             HygieneConfig             `json:"hygiene"              toml:"hygiene"`
 	    // Tools is the ROOT [tools] section (registry tool-execution
 	    // defaults, HI-3) — NOT the nested [agent.tools] (AgentToolsConfig)
 	    // above. The daemon arms tools.Registry from it at construction.
@@ -71713,26 +72409,46 @@ DaemonConfig holds daemon\-specific settings.
 	    // writing relative paths somewhere unintended.
 	    DefaultWorkingDir string `json:"default_working_dir"   toml:"default_working_dir"`
 	    // TurnJournalEnabled opts in to the turn-level durable journal
+	    // over <data_dir>/turnjournal.db: an append-only step ledger so a
+	    // daemon killed mid-turn resumes at the NEXT step instead of
+	    // re-running the job from step 1. Default TRUE since 2026-12-21
+	    // (owner ruling, issue #259 seed 3b): the checkpoint spike
+	    // (plans/20261218-review-hardening/14-checkpoint-spike-results.md,
+	    // verdict ADOPT-EXISTING) rejected the flag-off posture - with the
+	    // journal off, boot does a legacy full re-run from step 0
+	    // (TestFlagOffLegacyRerun), the exact experience the journal exists
+	    // to prevent. Known residual: multi-round turns carry a checkpoint
+	    // gap after their first close row (issue #257, open). An explicit
+	    // turn_journal_enabled=false in user config still disables it
+	    // (JSON5 unmarshal overwrites the seeded default; the
+	    // load-completes-over-defaults precedent).
 	    // (internal/agent/turnjournal, docs/plans/20261031-turn-journal):
 	    // an append-only step ledger over <DataDir>/turnjournal.db so a
 	    // daemon killed mid-turn resumes at the NEXT STEP instead of
-	    // re-running the job from step 1. Default FALSE (zero value):
-	    // opt-in per docs/agents/opt-in-defaults.md - flipping the default
-	    // is a product decision. When false the store is never opened and
-	    // legacy behaviour is byte-identical. Wiring lands in leaves
-	    // 02/03 of that tree; this field is respected nowhere else yet.
+	    // re-running the job from step 1. Wiring landed in leaves 02/03 of
+	    // that tree. When the store fails to open the daemon refuses boot
+	    // unless daemon.allow_in_memory opts in (#268); the opt-in keeps the
+	    // legacy step pipeline but LOUD (ERROR + DegradedPersistence).
 	    TurnJournalEnabled bool `json:"turn_journal_enabled"   toml:"turn_journal_enabled"`
-	    // AllowInMemory is the operator opt-in for the in-memory session
-	    // store fallback (HI-2, review-hardening finding B). When the
-	    // SQLite session store fails to open at boot, the daemon REFUSES
-	    // to start by default (false): serving chat on a store that forgets
-	    // every session at exit is worse than not starting, and the old
-	    // Warn-and-continue path made the data loss invisible. With
-	    // allow_in_memory=true the daemon boots degraded instead — it logs
-	    // ERROR, sets Components.DegradedPersistence, and every status
-	    // surface (RPC "status"/"daemon.status", GET /api/v1/status)
-	    // carries "persistence":"degraded" so clients can see the loss of
-	    // durability. Shipped default FALSE is deliberate (opt-in rule,
+	    // AllowInMemory is the operator opt-in for the in-memory/durable-store
+	    // fallbacks (HI-2, review-hardening finding B; extended to all four
+	    // silent-fallback sites by #268). When the SQLite session store
+	    // (sessions.db), the park store (parks.db), or the turn journal
+	    // (turnjournal.db, ships enabled via daemon.turn_journal_enabled)
+	    // fails to open at boot, the daemon REFUSES to start by default
+	    // (false): serving chat on stores that silently forget parked turns,
+	    // gate checkpoints, or journaled steps is worse than not starting,
+	    // and the old Warn-and-continue paths made the data loss invisible.
+	    // With allow_in_memory=true the daemon boots degraded instead — it
+	    // logs ERROR naming the failed path, sets
+	    // Components.DegradedPersistence, and every status surface (RPC
+	    // "status"/"daemon.status", GET /api/v1/status) carries
+	    // "persistence":"degraded" so clients can see the loss of
+	    // durability. Two best-effort sites degrade loudly WITHOUT this
+	    // flag: the cluster dual store (gossip/ local.db+gossip.db) and the
+	    // agent-state persister (metrics.db/agent_states) log ERROR and set
+	    // the same DegradedPersistence status instead of a silent Warn.
+	    // Shipped default FALSE is deliberate (opt-in rule,
 	    // docs/agents/opt-in-defaults.md): the fallback is a footgun, not a
 	    // feature.
 	    AllowInMemory    bool                 `json:"allow_in_memory"        toml:"allow_in_memory"`
@@ -71976,6 +72692,11 @@ EmployeeLegConfig is one per\-agent voice routing default \(voice tree CL4, OQ4 
 	    // BackchannelSoften: per-row override of voice.backchannel_soften
 	    // (#130 leaf 02 consumes the resolved value via voice.BackchannelSoftenFor).
 	    BackchannelSoften *bool `json:"backchannel_soften" toml:"backchannel_soften"`
+	    // HardSerialize: per-row override of voice.hard_serialize (#129: the
+	    // voice link hard-serializes turn-taking for this side — backchannel-
+	    // class finals drop at the guard while the peer holds the floor, and a
+	    // parked prompt flushes only on the holder's drained release).
+	    HardSerialize *bool `json:"hard_serialize" toml:"hard_serialize"`
 	    // ---- Per-employee omni controls (plan 20261128-voice-omni-leg,
 	    // C-O2/A3; tri-state pointers, the TurnConfirmMs *int precedent) ----
 	    // OmniInjectMode: this employee's C-O1 inject mode (row non-empty
@@ -72640,6 +73361,43 @@ HooksConfig holds configuration for all agent hooks.
 	    // wired as a session-start/session-end hook at daemon startup.
 	    HTTP []HTTPHookConfig `json:"http,omitempty" toml:"http,omitempty"`
 	}
+
+<a name="HygieneConfig"></a>
+## type HygieneConfig
+
+HygieneConfig is the \[hygiene\] block \(plan 20261221\-worktree\-hygiene, contract C1\): the daemon\-level worktree/scratch\-root posture that the closeout gate and the scratch resolution chain \(internal/agent sessionExtraRoots\) consume. Lives in its own file rather than schema.go so it cannot collide with concurrent sibling WIP hunks in that shared file \(otlp\_traces.go precedent\); same package, same tag conventions.
+
+Defaults \(DefaultHygieneConfig, seeded in DefaultConfig\):
+
+- WorktreeRoot "" = per\-project \<project\>/.git\-worktrees \(the existing CreateWorktree behavior — kept\)
+- ScratchRoots empty = the session scratch root only. The session scratch dir is always admitted and is NOT listed here; this list is the EXTRA daemon\-level roots. Tilde\-prefixed entries are \~\-expanded at load \(expandConfigPaths, the fs\_roots tilde posture\).
+- BigScratchRoot "" = no big\-scratch root admitted
+- CloseoutGate "warn" = the gate observes, never blocks
+- PruneMergedWorktrees false
+- ScratchMaxAgeDays 14
+
+	type HygieneConfig struct {
+	    WorktreeRoot         string   `json:"worktree_root"          json5:"worktree_root"          toml:"worktree_root"`
+	    ScratchRoots         []string `json:"scratch_roots"          json5:"scratch_roots"          toml:"scratch_roots"`
+	    BigScratchRoot       string   `json:"big_scratch_root"       json5:"big_scratch_root"       toml:"big_scratch_root"`
+	    CloseoutGate         string   `json:"closeout_gate"          json5:"closeout_gate"          toml:"closeout_gate"`
+	    PruneMergedWorktrees bool     `json:"prune_merged_worktrees" json5:"prune_merged_worktrees" toml:"prune_merged_worktrees"`
+	    ScratchMaxAgeDays    int      `json:"scratch_max_age_days"   json5:"scratch_max_age_days"   toml:"scratch_max_age_days"`
+	}
+
+<a name="DefaultHygieneConfig"></a>
+### func DefaultHygieneConfig
+
+	func DefaultHygieneConfig() HygieneConfig
+
+DefaultHygieneConfig returns the shipped \[hygiene\] defaults \(contract C1\): the default block is inert — "warn" closeout gate observes without blocking, no extra scratch roots, 14\-day scratch age — so an older installed home without the block behaves identically.
+
+<a name="HygieneConfig.Validate"></a>
+### func \(HygieneConfig\) Validate
+
+	func (c HygieneConfig) Validate() error
+
+Validate rejects impossible \[hygiene\] values with NAMED errors \(contract C1\): closeout\_gate must be one of off|warn|push — anything else fails config load naming the key and the offending value — and scratch\_max\_age\_days must be \>= 0. Called at the load boundary \(finalizeLoadedConfig \+ LoadJSON5Config\) and from ValidateAll at daemon boot, so a typo is a load/boot error, never a silently\-ignored knob. The default block \("warn", 14\) always passes, keeping valid configs byte\-identical. Tilde\-prefixed roots are \~\-expanded by expandConfigPaths before consumers see them; per the fs\_roots tilde posture this Validate does not reject non\-tilde relative spellings \(the resolution chain owns the fallback semantics\).
 
 <a name="InstructionConfig"></a>
 ## type InstructionConfig
@@ -74562,14 +75320,30 @@ ProjectRecentConfig controls the retention policy for recent project paths. Rece
 ProjectsConfig holds configuration for the project system.
 
 	type ProjectsConfig struct {
-	    Enabled                    bool   `json:"enabled"                        toml:"enabled"`
-	    BaseDir                    string `json:"base_dir"                       toml:"base_dir"`
-	    DefaultBranch              string `json:"default_branch"                 toml:"default_branch"`
-	    WorktreePerPlan            string `json:"worktree_per_plan"              toml:"worktree_per_plan"`
-	    WorktreeIsolationThreshold int    `json:"worktree_isolation_threshold"   toml:"worktree_isolation_threshold"`
-	    AutoDetect                 bool   `json:"auto_detect"                    toml:"auto_detect"`
-	    MaxWorktreesPerProject     int    `json:"max_worktrees_per_project"      toml:"max_worktrees_per_project"`
-	    CleanupOrphanedWorktrees   bool   `json:"cleanup_orphaned_worktrees"     toml:"cleanup_orphaned_worktrees"`
+	    Enabled       bool   `json:"enabled"                        toml:"enabled"`
+	    BaseDir       string `json:"base_dir"                       toml:"base_dir"`
+	    DefaultBranch string `json:"default_branch"                 toml:"default_branch"`
+	    // WorktreePerPlan is DEPRECATED (worktree-hygiene plan, contract C7):
+	    // it stays parseable but has no effect; config load emits one Warn
+	    // naming the [hygiene] block as the successor posture (see
+	    // warnDeprecatedConfig in config.go).
+	    WorktreePerPlan string `json:"worktree_per_plan"            toml:"worktree_per_plan"`
+	    // WorktreeIsolationThreshold is DEPRECATED (worktree-hygiene plan,
+	    // contract C7): it stays parseable but has no effect; config load
+	    // emits one Warn naming the [hygiene] block as the successor posture.
+	    WorktreeIsolationThreshold int  `json:"worktree_isolation_threshold"   toml:"worktree_isolation_threshold"`
+	    AutoDetect                 bool `json:"auto_detect"                    toml:"auto_detect"`
+	    // MaxWorktreesPerProject is WIRED (worktree-hygiene plan, contract
+	    // C7): CreateWorktree (internal/project/worktree.go) refuses creation
+	    // past the limit with a named error. 0 = unlimited (documented new
+	    // semantics; the shipped template default is 10).
+	    MaxWorktreesPerProject int `json:"max_worktrees_per_project"      toml:"max_worktrees_per_project"`
+	    // CleanupOrphanedWorktrees is WIRED as consumed-by-prune
+	    // (worktree-hygiene plan, contract C7): `meept worktree prune`
+	    // (sibling leaf 06) reads it as the auto-posture alias OR'd with
+	    // hygiene.PruneMergedWorktrees; the legacy startup orphan sweep in
+	    // internal/daemon (components_boot_session.go) also consumes it.
+	    CleanupOrphanedWorktrees bool `json:"cleanup_orphaned_worktrees"     toml:"cleanup_orphaned_worktrees"`
 	    // FenceEnabled was removed (issue #195): it had zero readers — the
 	    // live switch is security.fence_enabled (default-on since #137).
 	    // A stale [projects] fence_enabled key in an installed config is
@@ -75218,6 +75992,15 @@ SecurityConfig holds security settings.
 	    // Declarative shell command permission table ([security.shell_permissions]).
 	    // Prefix-keyed allow/ask/deny policy evaluated before tirith scanning.
 	    ShellPermissions ShellPermissionsConfig `json:"shell_permissions" toml:"shell_permissions"`
+	
+	    // RequireConfirmSendActions arms the #304 base-rule confirmation
+	    // gate ([security] require_confirm_send_actions): a BuiltinRules row
+	    // with RequiresConfirmation=true (send_message and friends) returns
+	    // NeedsConfirm=true on the base path even at Medium risk. The
+	    // daemon arms it with the HITL confirm sink (tool_calls.confirm +
+	    // the attention feed), so a parked call is operator-resolvable —
+	    // never a silent hard-deny.
+	    RequireConfirmSendActions bool `json:"require_confirm_send_actions" toml:"require_confirm_send_actions"`
 	
 	    // Groups holds agent-group permission settings ([security.groups]).
 	    // Leaf 02 of agent-groups branch-01 adds ONLY the decision-log knob;
@@ -76046,6 +76829,23 @@ ToolDigestConfig configures deterministic digest of oversized tool outputs at re
 	    VerbatimMaxChars int `json:"verbatim_max_chars" toml:"verbatim_max_chars"`
 	}
 
+<a name="ToolIdempotencyConfig"></a>
+## type ToolIdempotencyConfig
+
+ToolIdempotencyConfig configures the tool\-call idempotency layer \(\[tools.idempotency\], issue \#298 first slice\).
+
+	type ToolIdempotencyConfig struct {
+	    // Enabled arms the layer. Default false: zero behavior change
+	    // until enabled (opt-in-defaults rule).
+	    Enabled bool `json:"enabled" toml:"enabled"`
+	    // LeaseSeconds is the in-flight lease window: a claimed-but-
+	    // uncompleted key is re-executable only after this many seconds
+	    // (a crashed mid-execution call must not block retries forever).
+	    // Default 300 when enabled and unset; <= 0 on an explicit config
+	    // is a config error only when negative — 0 resolves to the default.
+	    LeaseSeconds int `json:"lease_seconds" toml:"lease_seconds"`
+	}
+
 <a name="ToolProviderEntry"></a>
 ## type ToolProviderEntry
 
@@ -76119,6 +76919,14 @@ ToolsConfig configures the registry\-level tool\-execution defaults \(20261218\-
 	    // that name and still yields to the tool's own declared
 	    // TimeoutMs (declare-and-respect). <= 0 values are config errors.
 	    Timeouts map[string]int `json:"timeouts" toml:"timeouts"`
+	    // Idempotency gates the tool-call idempotency layer (issue #298
+	    // first slice): a deterministic key over (tool, scope, normalized
+	    // args) recorded in <data_dir>/tool_idempotency.db; a retried
+	    // identical call to a protected tool (file_write, reply_to_user)
+	    // returns the RECORDED outcome instead of re-executing. Opt-in,
+	    // default false (docs/agents/opt-in-defaults.md) — flag-off never
+	    // opens the store and the executor path is byte-identical legacy.
+	    Idempotency ToolIdempotencyConfig `json:"idempotency" toml:"idempotency"`
 	}
 
 <a name="ToolsConfig.DefaultToolTimeout"></a>
@@ -76127,6 +76935,13 @@ ToolsConfig configures the registry\-level tool\-execution defaults \(20261218\-
 	func (c ToolsConfig) DefaultToolTimeout() time.Duration
 
 DefaultToolTimeout returns the resolved registry budget as a duration. \<= 0 means "no registry wrapper" \(the daemon skips arming\).
+
+<a name="ToolsConfig.IdempotencyLease"></a>
+### func \(ToolsConfig\) IdempotencyLease
+
+	func (c ToolsConfig) IdempotencyLease() time.Duration
+
+IdempotencyLease returns the resolved lease window as a duration. Zero/negative resolves to the 300s default \(only honored when the layer is enabled\).
 
 <a name="ToolsConfig.ToolTimeout"></a>
 ### func \(ToolsConfig\) ToolTimeout
@@ -76483,7 +77298,18 @@ RefText \(json ref\_text\) is the transcript spoken in the reference wav. The qw
 	    // replies ("mm-hm" reactions) against the peer's audio tail. The
 	    // link coordinator consumes the per-call resolved value.
 	    // Per-employee override: employee_leg[].backchannel_soften.
-	    BackchannelSoften   *bool  `json:"backchannel_soften" toml:"backchannel_soften"`
+	    BackchannelSoften *bool `json:"backchannel_soften" toml:"backchannel_soften"`
+	    // HardSerialize is the #129 hard turn-serialization toggle (default
+	    // FALSE = today's coordinator, byte-identical): when true the voice
+	    // link (a) DROPS backchannel-class final prompts (<= 2 real words)
+	    // at the child guard while the PEER holds the floor — the reacting
+	    // model never hears them — and (b) flushes a parked peer prompt ONLY
+	    // on a played-drain release of an idle holder with a fully drained
+	    // audio tail (margin/watchdog releases keep the park). Deterministic
+	    // on the overlap metric; costs conversational naturalism (interjections
+	    // lost, inter-turn gaps) — decision owner: operator ear-check.
+	    // Per-employee override: employee_leg[].hard_serialize.
+	    HardSerialize       *bool  `json:"hard_serialize" toml:"hard_serialize"`
 	    SupervisorEmployee  string `json:"supervisor_employee"    toml:"supervisor_employee"`
 	    SupervisorEnabled   bool   `json:"supervisor_enabled"     toml:"supervisor_enabled"`
 	    SupervisorModel     string `json:"supervisor_model"       toml:"supervisor_model"`
@@ -77137,6 +77963,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
 - Variables
 - [func AliasFixHint\(reason string\) string](<#AliasFixHint>)
 - [func AmbientCandidateGrammar\(\) string](<#AmbientCandidateGrammar>)
+- [func AttachGoalResolver\(chatter Chatter, fn func\(taskID string\) string\)](<#AttachGoalResolver>)
 - [func AttachGrammar\(reqPayload map\[string\]any, mode string, g string\)](<#AttachGrammar>)
 - [func AttachUsageStore\(chatter Chatter, store \*appmetrics.Store\)](<#AttachUsageStore>)
 - [func AttachUsageToRefusal\(refusal \*RefusalError, usage TokenUsage\)](<#AttachUsageToRefusal>)
@@ -77270,6 +78097,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(c \*AnthropicClient\) Config\(\) \*ModelConfig](<#AnthropicClient.Config>)
   - [func \(c \*AnthropicClient\) DrainUsageStores\(ctx context.Context\)](<#AnthropicClient.DrainUsageStores>)
   - [func \(c \*AnthropicClient\) SetFailurePolicyConfig\(cfg \*FailurePolicyConfig\)](<#AnthropicClient.SetFailurePolicyConfig>)
+  - [func \(c \*AnthropicClient\) SetGoalResolver\(fn func\(taskID string\) string\)](<#AnthropicClient.SetGoalResolver>)
   - [func \(c \*AnthropicClient\) SetLLMCallObserver\(fn func\(appmetrics.LLMCallRecord\)\)](<#AnthropicClient.SetLLMCallObserver>)
   - [func \(c \*AnthropicClient\) SetQuotaMaxWait\(d time.Duration\)](<#AnthropicClient.SetQuotaMaxWait>)
   - [func \(c \*AnthropicClient\) SetSessionAffinityConfig\(cfg \*AffinityConfig\)](<#AnthropicClient.SetSessionAffinityConfig>)
@@ -77310,6 +78138,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(b \*Budget\) RemoveTask\(\_ context.Context, taskID string\)](<#Budget.RemoveTask>)
   - [func \(b \*Budget\) RemoveTaskCost\(\_ context.Context, taskID string\)](<#Budget.RemoveTaskCost>)
   - [func \(b \*Budget\) SetAdvisoryPublisher\(p AdvisoryPublisher\)](<#Budget.SetAdvisoryPublisher>)
+  - [func \(b \*Budget\) SetTaskCostCap\(\_ context.Context, cap float64\) \(previous float64\)](<#Budget.SetTaskCostCap>)
   - [func \(b \*Budget\) StartPeriodicCleanup\(ttl time.Duration, freq time.Duration\) chan struct\{\}](<#Budget.StartPeriodicCleanup>)
   - [func \(b \*Budget\) TaskCostSnapshot\(\_ context.Context\) \(costs map\[string\]float64, perTaskCostCap float64\)](<#Budget.TaskCostSnapshot>)
   - [func \(b \*Budget\) WaitForRateLimit\(ctx context.Context\) error](<#Budget.WaitForRateLimit>)
@@ -77433,6 +78262,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(c \*CodexClient\) ChatWithProgress\(ctx context.Context, messages \[\]ChatMessage, progress ProgressCallback, opts ...ChatOption\) \(\*Response, error\)](<#CodexClient.ChatWithProgress>)
   - [func \(c \*CodexClient\) Config\(\) \*ModelConfig](<#CodexClient.Config>)
   - [func \(c \*CodexClient\) DrainUsageStores\(ctx context.Context\)](<#CodexClient.DrainUsageStores>)
+  - [func \(c \*CodexClient\) SetGoalResolver\(fn func\(taskID string\) string\)](<#CodexClient.SetGoalResolver>)
   - [func \(c \*CodexClient\) SetLLMCallObserver\(fn func\(appmetrics.LLMCallRecord\)\)](<#CodexClient.SetLLMCallObserver>)
   - [func \(c \*CodexClient\) SetUsageStore\(store \*appmetrics.Store\)](<#CodexClient.SetUsageStore>)
   - [func \(c \*CodexClient\) Warm\(\_ context.Context, \_ \[\]ChatMessage, \_ ...ChatOption\) error](<#CodexClient.Warm>)
@@ -77556,6 +78386,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
 - [type FirewallStats](<#FirewallStats>)
 - [type FunctionDef](<#FunctionDef>)
 - [type FunctionParameters](<#FunctionParameters>)
+- [type GoalResolverSetter](<#GoalResolverSetter>)
 - [type HealthChangeCallback](<#HealthChangeCallback>)
 - [type HealthCheckConfig](<#HealthCheckConfig>)
 - [type HealthChecker](<#HealthChecker>)
@@ -77597,10 +78428,13 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func NewL2Cache\(config L2CacheConfig\) \(\*L2Cache, error\)](<#NewL2Cache>)
   - [func \(c \*L2Cache\) Clear\(\)](<#L2Cache.Clear>)
   - [func \(c \*L2Cache\) ClearByModelPrefix\(prefix string\) int](<#L2Cache.ClearByModelPrefix>)
+  - [func \(c \*L2Cache\) ClearWithContext\(ctx context.Context\)](<#L2Cache.ClearWithContext>)
   - [func \(c \*L2Cache\) Close\(\) error](<#L2Cache.Close>)
   - [func \(c \*L2Cache\) Count\(\) int](<#L2Cache.Count>)
+  - [func \(c \*L2Cache\) CountContext\(ctx context.Context\) int](<#L2Cache.CountContext>)
   - [func \(c \*L2Cache\) Get\(ctx context.Context, key CacheKey\) \(\*CacheEntry, bool\)](<#L2Cache.Get>)
   - [func \(c \*L2Cache\) Inspect\(promptHash string\) \[\]L2InspectEntry](<#L2Cache.Inspect>)
+  - [func \(c \*L2Cache\) InspectContext\(ctx context.Context, promptHash string\) \[\]L2InspectEntry](<#L2Cache.InspectContext>)
   - [func \(c \*L2Cache\) Invalidate\(ctx context.Context, key CacheKey\)](<#L2Cache.Invalidate>)
   - [func \(c \*L2Cache\) InvalidateByFile\(ctx context.Context, filePath string\)](<#L2Cache.InvalidateByFile>)
   - [func \(c \*L2Cache\) Put\(ctx context.Context, key CacheKey, entry \*CacheEntry\)](<#L2Cache.Put>)
@@ -78020,14 +78854,17 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func NewTokenCacheCoordinatorWithMetrics\(config CacheConfig, metricsStore \*metrics.Store\) \(\*TokenCacheCoordinator, error\)](<#NewTokenCacheCoordinatorWithMetrics>)
   - [func \(c \*TokenCacheCoordinator\) Clear\(\)](<#TokenCacheCoordinator.Clear>)
   - [func \(c \*TokenCacheCoordinator\) ClearByModelPrefix\(prefix string\) int](<#TokenCacheCoordinator.ClearByModelPrefix>)
+  - [func \(c \*TokenCacheCoordinator\) ClearWithContext\(ctx context.Context\)](<#TokenCacheCoordinator.ClearWithContext>)
   - [func \(c \*TokenCacheCoordinator\) Close\(\) error](<#TokenCacheCoordinator.Close>)
   - [func \(c \*TokenCacheCoordinator\) Get\(ctx context.Context, key CacheKey\) \(\*CacheEntry, bool\)](<#TokenCacheCoordinator.Get>)
   - [func \(c \*TokenCacheCoordinator\) Inspect\(promptHash string\) \[\]InspectResult](<#TokenCacheCoordinator.Inspect>)
+  - [func \(c \*TokenCacheCoordinator\) InspectContext\(ctx context.Context, promptHash string\) \[\]InspectResult](<#TokenCacheCoordinator.InspectContext>)
   - [func \(c \*TokenCacheCoordinator\) Invalidate\(ctx context.Context, key CacheKey\)](<#TokenCacheCoordinator.Invalidate>)
   - [func \(c \*TokenCacheCoordinator\) InvalidateByFile\(ctx context.Context, filePath string\)](<#TokenCacheCoordinator.InvalidateByFile>)
   - [func \(c \*TokenCacheCoordinator\) Put\(ctx context.Context, key CacheKey, response \*Response\)](<#TokenCacheCoordinator.Put>)
   - [func \(c \*TokenCacheCoordinator\) SetMetricsStore\(store \*metrics.Store\)](<#TokenCacheCoordinator.SetMetricsStore>)
   - [func \(c \*TokenCacheCoordinator\) Stats\(\) CacheStats](<#TokenCacheCoordinator.Stats>)
+  - [func \(c \*TokenCacheCoordinator\) StatsContext\(ctx context.Context\) CacheStats](<#TokenCacheCoordinator.StatsContext>)
 - [type TokenResolver](<#TokenResolver>)
 - [type TokenUsage](<#TokenUsage>)
 - [type Tokenizer](<#Tokenizer>)
@@ -78801,6 +79638,13 @@ AmbientCandidateGrammar returns the GBNF grammar forcing a bare JSON array of am
 	
 
 Pair with WithRawGrammar to attach it as payload\["grammar"\] \(llama.cpp wire format\). Never returns an empty string.
+
+<a name="AttachGoalResolver"></a>
+## func AttachGoalResolver
+
+	func AttachGoalResolver(chatter Chatter, fn func(taskID string) string)
+
+AttachGoalResolver attaches the taskID \-\> goalID resolver to a Chatter when the underlying client implements GoalResolverSetter. No\-op otherwise \(unknown Chatter implementations keep their current behavior\). Nil\-safe, mirroring AttachUsageStore.
 
 <a name="AttachGrammar"></a>
 ## func AttachGrammar
@@ -80008,6 +80852,13 @@ DrainUsageStores waits for in\-flight recordUsageStore goroutines to finish thei
 
 SetFailurePolicyConfig injects the tree\-02 failure\-policy config \(leaf 03 Task 5\). Mirrors Client.SetFailurePolicyConfig: nil\-safe, and a non\- positive ShortRetries falls back to the default 3.
 
+<a name="AnthropicClient.SetGoalResolver"></a>
+### func \(\*AnthropicClient\) SetGoalResolver
+
+	func (c *AnthropicClient) SetGoalResolver(fn func(taskID string) string)
+
+SetGoalResolver attaches the taskID \-\> goalID resolver used to stamp GoalID on llm\_calls records \(mission\-control\-foundation leaf 02\) \-\- same contract as Client.SetGoalResolver: nil\-guarded, called from the record goroutine OFF the request path, results cached per client.
+
 <a name="AnthropicClient.SetLLMCallObserver"></a>
 ### func \(\*AnthropicClient\) SetLLMCallObserver
 
@@ -80319,6 +81170,13 @@ RemoveTaskCost removes a completed task's cost tracking entry.
 	func (b *Budget) SetAdvisoryPublisher(p AdvisoryPublisher)
 
 SetAdvisoryPublisher installs the advisory emission seam. Nil\-guarded at the call site per repo setter convention: a nil publisher is refused.
+
+<a name="Budget.SetTaskCostCap"></a>
+### func \(\*Budget\) SetTaskCostCap
+
+	func (b *Budget) SetTaskCostCap(_ context.Context, cap float64) (previous float64)
+
+SetTaskCostCap raises \(or lowers\) the per\-task USD cost cap at runtime \(issue \#292 budget\-continue seam\). Returns the previous cap so the caller can report "cap raised 10.00 \-\> 50.00" in the audit record and the RPC answer. Zero clears the cap \(the config's own 0 = no\-cap semantics\); a negative value is a no\-op returning the current cap — callers clamp before calling, and the budget gate never sees a nonsense bound mid\-call \(b.mu is held for the whole swap\).
 
 <a name="Budget.StartPeriodicCleanup"></a>
 ### func \(\*Budget\) StartPeriodicCleanup
@@ -81445,6 +82303,13 @@ Config returns the current model configuration.
 	func (c *CodexClient) DrainUsageStores(ctx context.Context)
 
 DrainUsageStores waits for in\-flight recordUsageStore goroutines to finish their llm\_calls ledger writes, bounded by ctx \(issue \#226\). Nil\-safe and cheap when nothing is in flight. recordUsageStore arms the client's usageGate through trackUsageRecord \(usage\_gate.go\); the drain only waits it down. The gate has no Add/Wait ordering constraint — a record created DURING the wait increments the same counter, so the wait extends and the record is captured — never orphaned. The second wait below is a belt\-and\-braces re\-check after a ctx\-canceled first pass, not a two\-phase barrier.
+
+<a name="CodexClient.SetGoalResolver"></a>
+### func \(\*CodexClient\) SetGoalResolver
+
+	func (c *CodexClient) SetGoalResolver(fn func(taskID string) string)
+
+SetGoalResolver attaches the taskID \-\> goalID resolver used to stamp GoalID on llm\_calls records \(mission\-control\-foundation leaf 02\) \-\- same contract as Client.SetGoalResolver: nil\-guarded, called from the record goroutine OFF the request path, results cached per client.
 
 <a name="CodexClient.SetLLMCallObserver"></a>
 ### func \(\*CodexClient\) SetLLMCallObserver
@@ -82640,6 +83505,15 @@ FunctionParameters defines the parameters for a function.
 	    Required   []string                     `json:"required,omitempty"`
 	}
 
+<a name="GoalResolverSetter"></a>
+## type GoalResolverSetter
+
+GoalResolverSetter is implemented by LLM clients that accept the taskID \-\> goalID resolver seam \(mission\-control foundation leaf 02\). Every client class records goal attribution through the same embedded goalResolverSeam \(\*Client, \*AnthropicClient, \*CodexClient\).
+
+	type GoalResolverSetter interface {
+	    SetGoalResolver(fn func(taskID string) string)
+	}
+
 <a name="HealthChangeCallback"></a>
 ## type HealthChangeCallback
 
@@ -82985,6 +83859,13 @@ Clear removes all entries from the cache.
 
 ClearByModelPrefix removes all cache entries whose model\_id starts with the given prefix. Returns the number of entries removed.
 
+<a name="L2Cache.ClearWithContext"></a>
+### func \(\*L2Cache\) ClearWithContext
+
+	func (c *L2Cache) ClearWithContext(ctx context.Context)
+
+ClearWithContext removes all entries from the cache under the caller's ctx \(\#270\). Contract: this is the ctx\-threaded form used by RPC\-facing callers; the ctx\-less Clear keeps its internal Background\+5s ceiling for callers with no live ctx.
+
 <a name="L2Cache.Close"></a>
 ### func \(\*L2Cache\) Close
 
@@ -82999,6 +83880,13 @@ Close stops the background cleanup and releases the connection pool.
 
 Count returns the number of entries in the cache.
 
+<a name="L2Cache.CountContext"></a>
+### func \(\*L2Cache\) CountContext
+
+	func (c *L2Cache) CountContext(ctx context.Context) int
+
+CountContext returns the number of entries in the cache under the caller's ctx \(\#270\); zero on error \(mirrors Count\).
+
 <a name="L2Cache.Get"></a>
 ### func \(\*L2Cache\) Get
 
@@ -83012,6 +83900,13 @@ Get looks up a cache entry by prompt\_hash \+ model\_id. It checks file hashes f
 	func (c *L2Cache) Inspect(promptHash string) []L2InspectEntry
 
 Inspect searches for entries matching the given prompt hash in the L2 cache.
+
+<a name="L2Cache.InspectContext"></a>
+### func \(\*L2Cache\) InspectContext
+
+	func (c *L2Cache) InspectContext(ctx context.Context, promptHash string) []L2InspectEntry
+
+InspectContext searches for entries matching the given prompt hash in the L2 cache under the caller's ctx \(\#270\). Contract: this is the ctx\-threaded form used by RPC\-facing callers; the ctx\-less Inspect keeps its internal Background\+5s ceiling for callers with no live ctx.
 
 <a name="L2Cache.Invalidate"></a>
 ### func \(\*L2Cache\) Invalidate
@@ -87320,6 +88215,13 @@ Clear removes all entries from both caches.
 
 ClearByModelPrefix removes all cache entries whose model ID starts with the given prefix. For example, prefix "gpt\-4" removes entries for "gpt\-4", "gpt\-4\-turbo", etc. Returns the number of entries removed.
 
+<a name="TokenCacheCoordinator.ClearWithContext"></a>
+### func \(\*TokenCacheCoordinator\) ClearWithContext
+
+	func (c *TokenCacheCoordinator) ClearWithContext(ctx context.Context)
+
+ClearWithContext removes all entries from both caches under the caller's ctx \(\#270\): the L2 DELETE honors cancellation/deadlines instead of its internal Background\+5s ceiling \(the caller can pass a longer or shorter budget explicitly\).
+
 <a name="TokenCacheCoordinator.Close"></a>
 ### func \(\*TokenCacheCoordinator\) Close
 
@@ -87340,6 +88242,13 @@ Get retrieves a cached response, checking L1 first, then L2.
 	func (c *TokenCacheCoordinator) Inspect(promptHash string) []InspectResult
 
 Inspect searches both L1 and L2 caches for entries matching the given prompt hash. It returns all matching entries across models and file hash combinations.
+
+<a name="TokenCacheCoordinator.InspectContext"></a>
+### func \(\*TokenCacheCoordinator\) InspectContext
+
+	func (c *TokenCacheCoordinator) InspectContext(ctx context.Context, promptHash string) []InspectResult
+
+InspectContext searches both L1 and L2 caches for entries matching the given prompt hash under the caller's ctx \(\#270\). Deprecated: Inspect \(no ctx\) keeps its internal ceiling for callers with no live ctx.
 
 <a name="TokenCacheCoordinator.Invalidate"></a>
 ### func \(\*TokenCacheCoordinator\) Invalidate
@@ -87375,6 +88284,13 @@ SetMetricsStore sets the metrics store for recording cache metrics. This allows 
 	func (c *TokenCacheCoordinator) Stats() CacheStats
 
 Stats returns current cache statistics.
+
+<a name="TokenCacheCoordinator.StatsContext"></a>
+### func \(\*TokenCacheCoordinator\) StatsContext
+
+	func (c *TokenCacheCoordinator) StatsContext(ctx context.Context) CacheStats
+
+StatsContext returns current cache statistics under the caller's ctx \(\#270\): the L2 COUNT query honors cancellation instead of its internal Background\+3s ceiling. Deprecated: Stats \(no ctx\) keeps its internal ceiling for callers with no live ctx.
 
 <a name="TokenResolver"></a>
 ## type TokenResolver
@@ -98449,10 +99365,12 @@ Tools are the primary mechanism by which the LLM agent interacts with the system
   - [func \(r \*Registry\) List\(\) \[\]Tool](<#Registry.List>)
   - [func \(r \*Registry\) Names\(\) \[\]string](<#Registry.Names>)
   - [func \(r \*Registry\) Register\(tool Tool\)](<#Registry.Register>)
+  - [func \(r \*Registry\) ReplaceToolTimeouts\(m map\[string\]time.Duration\)](<#Registry.ReplaceToolTimeouts>)
   - [func \(r \*Registry\) SetDefaultToolTimeout\(d time.Duration\)](<#Registry.SetDefaultToolTimeout>)
   - [func \(r \*Registry\) SetGate\(g ExecGate\)](<#Registry.SetGate>)
   - [func \(r \*Registry\) SetSchemaMode\(mode SchemaMode, alwaysFull \[\]string\)](<#Registry.SetSchemaMode>)
   - [func \(r \*Registry\) SetToolTimeout\(name string, d time.Duration\)](<#Registry.SetToolTimeout>)
+  - [func \(r \*Registry\) TimeoutBudgetFor\(name string, tool Tool\) time.Duration](<#Registry.TimeoutBudgetFor>)
   - [func \(r \*Registry\) ToLLMDefinitions\(\) \[\]llm.ToolDefinition](<#Registry.ToLLMDefinitions>)
   - [func \(r \*Registry\) ToolsByCategory\(\) map\[string\]\[\]string](<#Registry.ToolsByCategory>)
   - [func \(r \*Registry\) Unregister\(name string\) error](<#Registry.Unregister>)
@@ -99004,6 +99922,13 @@ Names returns a sorted list of all registered tool names.
 
 Register adds a tool to the registry. If a tool with the same name already exists, it will be replaced.
 
+<a name="Registry.ReplaceToolTimeouts"></a>
+### func \(\*Registry\) ReplaceToolTimeouts
+
+	func (r *Registry) ReplaceToolTimeouts(m map[string]time.Duration)
+
+ReplaceToolTimeouts atomically swaps the whole per\-tool override map: overrides that were configured before but are ABSENT from the new map are removed \(falling back to the default\), absent\-name additions are set, and the swap happens under one lock so a concurrent Execute resolves either the old map or the new map whole — never a mixture. This is the config\-reload seam \(issue \#263\): a reload that drops a tools.timeouts entry must not leave the stale override live. The boot path may still use SetToolTimeout \(a fresh registry has no stale entries\).
+
 <a name="Registry.SetDefaultToolTimeout"></a>
 ### func \(\*Registry\) SetDefaultToolTimeout
 
@@ -99037,6 +99962,13 @@ It is safe to call at runtime while other goroutines read definitions; mode swit
 	func (r *Registry) SetToolTimeout(name string, d time.Duration)
 
 SetToolTimeout sets the per\-tool override budget for one exact tool name \(the registry seam for the tools.timeouts map\). The daemon wires it from config at registry construction. d \<= 0 removes an override and falls back to the default.
+
+<a name="Registry.TimeoutBudgetFor"></a>
+### func \(\*Registry\) TimeoutBudgetFor
+
+	func (r *Registry) TimeoutBudgetFor(name string, tool Tool) time.Duration
+
+TimeoutBudgetFor exposes the resolved registry budget for one call \(the same precedence Execute applies: self\-timeout declaration or MCP dotted\-name exempt → per\-name override → default; 0 = do not wrap\). It is the observability seam for the reload paths \(issue \#263\): a config reload re\-arms the budgets in place, and callers/tests can verify the live budget without executing a tool against the clock.
 
 <a name="Registry.ToLLMDefinitions"></a>
 ### func \(\*Registry\) ToLLMDefinitions
@@ -103950,6 +104882,27 @@ Human reconciliation of a crash-left record. Params: `{"key": "<effect key>", "a
 See [Effects](../workflows/effects.md) for the ledger state machine.
 
 ### Routing Methods
+
+#### `tool_calls.confirm` - Resolve a Parked Tool Call (#304)
+
+Operator answer surface for the mid-turn HITL confirm sink: when the
+security gate marks a tool call confirm-class (NeedsConfirm), the daemon
+parks it as a pending call, surfaces it on the attention feed
+(`tool_confirm` kind), and the agent's turn ends with an actionable
+"awaiting operator confirmation" message. This method approves or
+rejects the parked call. Params: `{"id": "<confirmation id>", "approve":
+true|false}`. Approve removes the parked row and executes the staged
+call through the executor's normal dispatch (the tool's usual downstream
+gates stay armed; the security verdict itself is resolved BY the
+approval), returning `{"id", "tool", "status": "executed", "result":
+<the execution envelope>}`. Reject removes the row with `{"status":
+"rejected", "message": "rejected by operator"}` — nothing executes.
+Errors: `id is required`, `unknown confirmation id` (already resolved or
+never parked), `executor not available`. The surface is absent (method
+not found) on executors without a confirm sink.
+
+See [Change review](../workflows/change-review.md) for the staged-file
+twin of this surface and the attention feed's verb set.
 
 #### `routing.recent` - Recent Routing Decisions
 
