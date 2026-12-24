@@ -29,10 +29,13 @@ import (
 // and the acp group pins the default-off contract: an unbound factory
 // must fail closed through RegisterAll with zero tools registered.
 
-// schedulerToolsViaProvider is the exact tool list the former direct
-// registration block built, in order.
+// schedulerToolsViaProvider is the exact tool list the provider's
+// Discover() builds, in order. schedule_update was appended with the C3
+// edit surface (leaf 02-manage-surface/01); job_start/job_status/job_stop
+// joined the provider with the job-tools group.
 var schedulerToolsViaProvider = []string{
 	"schedule_create",
+	"schedule_update",
 	"schedule_list",
 	"schedule_get",
 	"schedule_delete",
@@ -40,6 +43,9 @@ var schedulerToolsViaProvider = []string{
 	"schedule_resume",
 	"schedule_run_now",
 	"cron_create",
+	"job_start",
+	"job_status",
+	"job_stop",
 }
 
 // TestMigratedGroupsViaProviders pins F7: migrated groups (github,

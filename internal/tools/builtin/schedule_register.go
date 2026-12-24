@@ -21,12 +21,12 @@ import (
 // with a descriptive error instead of registering tools that cannot
 // reach a scheduler.
 //
-// The provider contributes the SAME eight tools at the SAME registry
-// names the former direct Register calls at the daemon wiring site
-// built (schedule_create/list/get/delete/pause/resume/run_now +
-// cron_create), all constructors called with the same argument
-// (c.Scheduler), so names, categories, and behaviors are identical to
-// the pre-seam registration path.
+// The provider contributes the SAME tools at the SAME registry names the
+// former direct Register calls at the daemon wiring site built
+// (schedule_create/update/list/get/delete/pause/resume/run_now +
+// cron_create + job_start/status/stop), all constructors called with the
+// same argument (c.Scheduler), so names, categories, and behaviors are
+// identical to the pre-seam registration path.
 func init() {
 	if err := toolprov.Register("scheduler", schedulerProviderFactory); err != nil {
 		panic("builtin: scheduler provider registration: " + err.Error())
@@ -75,6 +75,7 @@ func (p *scheduleProvider) Name() string { return "scheduler" }
 func (p *scheduleProvider) Discover() []tools.Tool {
 	return []tools.Tool{
 		NewScheduleCreateTool(p.sched),
+		NewScheduleUpdateTool(p.sched),
 		NewScheduleListTool(p.sched),
 		NewScheduleGetTool(p.sched),
 		NewScheduleDeleteTool(p.sched),
