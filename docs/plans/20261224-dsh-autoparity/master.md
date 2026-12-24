@@ -332,11 +332,11 @@ name where the work goes. Silent omission is a defect.
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 01-delivery-targets | COMPLETE | 0 | 01/01 c1dba4fb4, 01/02 6df4591dc, 01/03 7ad778e64-region (floor + e2e suite; gh#322 recovery asymmetry filed) |
-| 02-manage-surface | IN_PROGRESS | 0 | 02/01 ->7934a47a8 (updated_at RFC3339Nano echo accepted; job-tools provider pin-list drift fixed same commit); 02/02 + 02/03 queue behind 03/01 (schedule_register.go serialization) |
-| 03-unattended-perms | IN_PROGRESS | 0 | 03/01 dispatched (posture plumbing); 03/02 after (executor policy gate) |
-| 04-automation-gui | IN_PROGRESS | 0 | 04/01 ->7c4ab1977, 04/02 ->82ad6f52a (rail-key 'a' shadows palette 'a' — flagged, accepted R7 consequence; ctrl+8 chord gap flagged, follow-up); 04/03 dispatched |
-| 05-timing-storage | COMPLETE | 0 | 05/01 9fa824816, 05/02 4511794af (+R17 UpdateBookkeeping fix by orchestrator in-review), 05/03 ->21055020e (e2e suites re-verified green post-commit: scheduler 105s, autoparity 44s) |
+| 01-delivery-targets | COMPLETE | 0 | c1dba4fb4 + 6df4591dc + floor/suite commit (gh#322 recovery asymmetry filed) |
+| 02-manage-surface | COMPLETE | 0 | 7934a47a8 (UpdateJob+tool+R6) + 8d7f8ab8b (history tool, C7 guard; provider pin lists + ToolActionMap updated) |
+| 03-unattended-perms | COMPLETE | 0 | 8d7f8ab8b (plumbing+gate: read-only name-set deny, workspace-write fence jail, confirm-park deny) + 64909b70e (dispatcher sync+async lane fix, e2e multiagent.enabled=true both lanes; gh#324 approval-resume residual filed) |
+| 04-automation-gui | COMPLETE | 0 | 7c4ab1977 (HTTP C5) + 82ad6f52a (list/filters/provider) + af6bfccd6 (detail rules/records + linkage; 174 dart green) |
+| 05-timing-storage | COMPLETE | 0 | 9fa824816 (after kind) + 4511794af (UpdatedAt + R17 UpdateBookkeeping) + 21055020e (scheduler_jobs.db backbone, e2e ports) |
 
 Status values: PENDING | TESTS_IN_PROGRESS | TESTS_VALIDATED | IN_PROGRESS |
 IMPLEMENTED | REVIEWED | COMPLETE | BLOCKED
