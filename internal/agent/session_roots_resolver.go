@@ -22,6 +22,7 @@ package agent
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 
 	"github.com/caimlas/meept/internal/config"
@@ -74,6 +75,13 @@ func NewScratchRootResolver(hygiene *config.HygieneConfig, pm *project.ProjectMa
 // always the id), via List scanning — bounded, boot-warm, and only on the
 // mint path. Unknown path or a store error -> "" (soft, never fails the
 // mint).
+//
+// #319 item 4: both sides are normalized before comparison — Clean plus
+// best-effort EvalSymlinks on the caller path and on each row's LocalPath —
+// so a symlinked project root (macOS /var vs /private/var) still matches a
+// row stored under the other spelling. The pm.List scan is memoized
+// (sync.OnceValue-style, first call wins): boot-warm only, so a stale
+// snapshot after a later registration is acceptable by contract.
 func projectScratchOverrideFor(pm *project.ProjectManager, projectPath string) string {
 	if pm == nil || strings.TrimSpace(projectPath) == "" {
 		return ""
@@ -82,11 +90,12 @@ func projectScratchOverrideFor(pm *project.ProjectManager, projectPath string) s
 	if err != nil || len(projects) == 0 {
 		return ""
 	}
+	want := normalizeLookupPath(projectPath)
 	for _, p := range projects {
 		if p == nil || p.LocalPath == "" {
 			continue
 		}
-		if p.LocalPath == projectPath {
+		if normalizeLookupPath(p.LocalPath) == want {
 			override, err := pm.GetScratchPath(context.Background(), p.ID)
 			if err != nil {
 				return ""
@@ -95,4 +104,19 @@ func projectScratchOverrideFor(pm *project.ProjectManager, projectPath string) s
 		}
 	}
 	return ""
+}
+
+// normalizeLookupPath canonicalizes a path for override matching: trim,
+// Clean, best-effort EvalSymlinks. Failures fall back to the Clean-ed
+// value — a missing directory must not break the match attempt.
+func normalizeLookupPath(path string) string {
+	p := strings.TrimSpace(path)
+	if p == "" {
+		return ""
+	}
+	p = filepath.Clean(p)
+	if real, err := filepath.EvalSymlinks(p); err == nil {
+		return real
+	}
+	return p
 }

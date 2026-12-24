@@ -17,6 +17,23 @@ import (
 
 var ErrNotFound = errors.New("project not found")
 
+// projectMigrations is the store's central-registry history
+// (docs/workflows/migrations.md). The CREATE TABLE IF NOT EXISTS script in
+// initSchema already creates the current-shape projects table on fresh
+// databases, so the registry covers the historical column additions only:
+// migrate.ColumnSteps builds one ColumnExists-guarded step per column, so
+// fresh databases (column already present) and pre-registry databases
+// (added by the old hand-rolled ALTER, user_version 0) both record the
+// version without re-running the ALTER.
+var projectMigrations = func() *migrate.Registry {
+	r, err := migrate.NewRegistry("project", migrate.ColumnSteps(1, "projects",
+		[][2]string{{"scratch_path", "TEXT DEFAULT ''"}}))
+	if err != nil {
+		panic(fmt.Sprintf("project store migration registry invalid: %v", err))
+	}
+	return r
+}()
+
 // Store provides SQLite-backed persistence for projects and worktrees.
 type Store struct {
 	pool   *sqlite.Pool
@@ -76,10 +93,9 @@ func (s *Store) initSchema(ctx context.Context) error {
 		// older binaries whose projects table predates the scratch_path
 		// column. Column-side only — the override is per-install state
 		// (ruling 3a) and never joins a sync payload. Fresh CREATE TABLE
-		// already carries the column, so a duplicate ADD COLUMN here is
-		// the failure signal, mirroring metrics/store.go's posture.
-		if _, err := db.ExecContext(ctx, `ALTER TABLE projects ADD COLUMN scratch_path TEXT DEFAULT ''`); err != nil {
-			s.logger.Debug("project: scratch_path column already present", "error", err)
+		// already carries the column.
+		if err := projectMigrations.Apply(db, s.logger); err != nil {
+			return fmt.Errorf("apply project migrations: %w", err)
 		}
 		if _, err := db.ExecContext(ctx, `
 			CREATE TABLE IF NOT EXISTS project_worktrees (
