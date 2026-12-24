@@ -32,16 +32,23 @@ func (pm *ProjectManager) CreateWorktree(ctx context.Context, projectID, session
 	}
 
 	// Enforce projects.max_worktrees_per_project (contract C7). Counted
-	// from the store, not the filesystem, so the cap reflects tracked
-	// worktrees (cleaned ones have left the cap by ReleaseWorktree's
-	// store update... they keep their rows, so the cap counts every
-	// recorded row — the same population the legacy daemon sweep sees).
+	// from the store, not the filesystem, and counting ACTIVE rows only:
+	// ReleaseWorktree sets status='cleaned' and keeps the row, so counting
+	// every row would make the knob a LIFETIME cap — create after release
+	// would be refused forever (#319 item 1). This matches the documented
+	// semantics and CountActiveWorktrees below.
 	if limit := pm.cfg.MaxWorktreesPerProject; limit > 0 {
 		existing, err := pm.store.ListWorktreesByProject(ctx, projectID)
 		if err != nil {
 			return nil, fmt.Errorf("list worktrees: %w", err)
 		}
-		if len(existing) >= limit {
+		active := 0
+		for _, w := range existing {
+			if w != nil && w.Status == "active" {
+				active++
+			}
+		}
+		if active >= limit {
 			return nil, fmt.Errorf("%w (limit %d, project %q)", ErrWorktreeLimitReached, limit, projectID)
 		}
 	}
