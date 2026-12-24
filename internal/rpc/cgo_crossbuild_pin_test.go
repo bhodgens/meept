@@ -83,6 +83,10 @@ func TestPin_SQLiteVecCGOExcludedFromCrossBuilds(t *testing.T) {
 func TestPin_VecCGOImportsCarryCGOConstraint(t *testing.T) {
 	root := repoRoot(t)
 	constraintRe := regexp.MustCompile(`(?m)^//go:build.*\bcgo\b`)
+	// An import LINE (plain, aliased, or blank) of the cgo bindings
+	// package — not a bare substring, so prose comments naming the path
+	// neither trip the pin nor hide a real import (#264 review).
+	importLineRe := regexp.MustCompile(`(?m)^\s*(?:[A-Za-z_.][\w.]*\s+)?"github\.com/asg017/sqlite-vec-go-bindings/cgo"$`)
 	var violations []string
 	err := filepath.WalkDir(filepath.Join(root, "internal"), func(path string, d os.DirEntry, err error) error {
 		if err != nil {
@@ -95,7 +99,10 @@ func TestPin_VecCGOImportsCarryCGOConstraint(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if !strings.Contains(string(b), vecCGOPkg) {
+		// Match the IMPORT line, not a substring of the whole file:
+		// a comment naming the full package path must not trip the
+		// pin, and an aliased/blank import still must (#264 review).
+		if !importLineRe.Match(b) {
 			return nil
 		}
 		if !constraintRe.Match(b) {
