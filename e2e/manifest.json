@@ -6810,6 +6810,20 @@
       ]
     },
     {
+      "id": "naive-user-chat-11",
+      "suite": "naive-user-chat",
+      "diff": "M",
+      "title": "issue #57 close-out: LFM-shaped stack drives the real T1 flow - config-tier temp 0.1 reaches the executor wire and the artifact lands; residual pin records that the loop-side executor gates (tool_choice mark / exemplar / iteration-1 prefill) stay dead because registry loops carry no agent spec (follow-up wiring fix flips this scenario's FIX-AFTER-WIRING assertions)",
+      "paths": [
+        "internal/agent/loop_reasoning_cycle.go",
+        "internal/agent/tool_exemplar.go",
+        "internal/llm/prefill.go",
+        "internal/llm/client.go",
+        "config/models.json5",
+        "e2e/suites/naive-user-chat"
+      ]
+    },
+    {
       "id": "dispatcher-08",
       "suite": "dispatcher",
       "diff": "M",
