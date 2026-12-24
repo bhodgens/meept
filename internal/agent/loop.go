@@ -514,6 +514,13 @@ type AgentLoop struct {
 	// Working directory for artifact scanning
 	workingDir string // Explicitly set in NewAgentLoop, no fallback
 
+	// unattendedPosture is the C6 per-turn unattended posture stamp
+	// (leaf 03/01): set by the chat handler right before the turn runs
+	// when the delivery came from the scheduler, zero value for every
+	// interactive turn. executeToolCallsUngated threads it onto the tool
+	// context. Guarded by mu.
+	unattendedPosture tools.UnattendedPosture
+
 	// Session worker pool fields (plan 2026-07-07 Task 3.1)
 	// detectionContext holds client-side context captured at session creation
 	// (CWD, detected project, CLI args). Optional; nil when not provided.

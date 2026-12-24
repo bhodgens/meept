@@ -85,6 +85,14 @@ func (t *ScheduleUpdateTool) Parameters() llm.FunctionParameters {
 				Type:        schemaTypeNumber,
 				Description: "Per-job delivery floor in seconds (0 = default). Deliveries inside the floor window are refused.",
 			},
+			// C6 posture patch (leaf 03/02 sanctioned deviation): mirrors
+			// schedule_create's enum; UpdateJob re-runs ValidateJobConfig, so
+			// an invalid value refuses in-result and never persists.
+			"permission": {
+				Type:        schemaTypeString,
+				Description: "New unattended permission posture: 'full' (no restriction), 'workspace-write' (writes jailed to the creator's session root), or 'read-only'. Enforced for agent jobs; persisted for all types.",
+				Enum:        []string{"full", "workspace-write", "read-only"},
+			},
 			"expected_updated_at": {
 				Type:        schemaTypeString,
 				Description: "RFC3339 revision from a prior schedule_get/list read. If the job was edited since, the update fails with error 'schedule_conflict'. Empty/absent skips the precondition.",
@@ -183,6 +191,12 @@ func (t *ScheduleUpdateTool) Execute(ctx context.Context, args map[string]any) (
 	if v, ok := args["floor_seconds"].(float64); ok {
 		secs := int(v)
 		patch.FloorSeconds = &secs
+	}
+	// C6 posture patch (leaf 03/02): an explicit non-empty value only.
+	// UpdateJob's ValidateJobConfig pass rejects out-of-enum values before
+	// the write, mirroring schedule_create's enum refusal shape.
+	if v, ok := args["permission"].(string); ok && v != "" {
+		patch.Permission = &v
 	}
 
 	res, err := t.sched.UpdateJob(jobID, patch, expected)

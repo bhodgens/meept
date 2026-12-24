@@ -248,3 +248,34 @@ max_dead_letter_retention_days = 7
 - Use `RecoverFromDeadLetter(jobID)` API
 - Job reset to pending state with retry_count = 0
 - Audit log records recovery event
+
+## Unattended permission postures (dsh-autoparity tree)
+
+Every job type persists an optional `permission` posture (`schedule_create`
+/ `schedule_update` params, `""|full|workspace-write|read-only`; `""`/
+`full` = today's unrestricted behavior). The posture rides the fired
+scheduler delivery onto the turn context and is enforced at the single
+executor tool-dispatch gate:
+
+- **read-only**: mutating tools — `shell`, `file_write`, `file_edit`,
+  `file_delete`, `remember`, `schedule_create`, `cron_create`, `job_start`,
+  `job_stop` — refuse in-result with the error
+  `tool_not_permitted_unattended_read_only`. The tool never runs; the
+  refusal text reaches the model's transcript.
+- **workspace-write**: filesystem/shell mutation is jailed to the job's
+  persisted creator SessionRoot through the existing session-fence seam;
+  an outside-root call refuses with the fence-shaped
+  `permission denied: …` error. A legacy row with no persisted root fails
+  closed (`no session root recorded for this job`).
+- **No interactive approvals**: a scheduler turn never parks on a
+  confirmation prompt — a NeedsConfirm verdict denies in-result with
+  `action denied: unattended turn cannot await confirmation`
+  (reply_to_user-class auto-pass tools still auto-pass).
+
+Postures are enforced for agent jobs (master A1 R14); shell/reminder rows
+persist the field for the follow-up enforcement issue. A delegated
+subagent (delegate depth > 0) cannot use any scheduling-category tool at
+all: the executor refuses with `not_available_for_delegated_agents` —
+scheduled tasks are a parent-session capability. The read side of the
+manage surface is `schedule_history` (newest-first delivery paging,
+Store-only, `task_read`).

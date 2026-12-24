@@ -33,6 +33,28 @@ type SchedulerConfig struct {
 	// always clamped to at least 1s. A per-job JobConfig.FloorSeconds > 0
 	// overrides this knob.
 	DeliveryFloorSeconds int `json:"delivery_floor_seconds" toml:"delivery_floor_seconds"`
+
+	// DefaultPermission is the C6 [scheduler] default_permission knob
+	// (master A1 R13): applied by the AGENT HANDLER at delivery time when
+	// a scheduler chat.request carries no posture. Never retro-applied —
+	// persisted JobConfig rows stay untouched, and deliver()'s unset path
+	// stays byte-identical (D2). Valid values are ""/full/
+	// workspace-write/read-only; any other value is ignored (no-knob).
+	// Plain string, no parsing hazards (A3-11 lesson). Interactive turns
+	// are never affected: the knob only reads out for scheduler-stamped
+	// deliveries.
+	DefaultPermission string `json:"default_permission" toml:"default_permission"`
+}
+
+// EffectiveDefaultPermission resolves the default_permission knob to a
+// valid posture string, following EffectiveOneShotWindow's zero-value
+// pattern: unset/empty/unrecognised = "" (no knob = today's behavior).
+func (c SchedulerConfig) EffectiveDefaultPermission() string {
+	switch c.DefaultPermission {
+	case "full", "workspace-write", "read-only":
+		return c.DefaultPermission
+	}
+	return ""
 }
 
 // EffectiveOneShotWindow resolves the one-shot horizon, falling back to

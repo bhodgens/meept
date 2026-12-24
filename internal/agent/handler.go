@@ -21,6 +21,7 @@ import (
 	"github.com/caimlas/meept/internal/metrics"
 	"github.com/caimlas/meept/internal/session"
 	"github.com/caimlas/meept/internal/task"
+	"github.com/caimlas/meept/internal/tools"
 	"github.com/caimlas/meept/pkg/id"
 	"github.com/caimlas/meept/pkg/models"
 	"github.com/caimlas/meept/pkg/security"
@@ -143,6 +144,14 @@ type ChatHandler struct {
 	// never with the daemon's own process CWD (AGENTS.md: Daemon CWD is
 	// NOT the user's project).
 	defaultWorkingDir string
+
+	// schedulerDefaultPermission is the resolved [scheduler]
+	// default_permission knob (C6, leaf 03/01; master A1 R13): applied by
+	// unattendedPostureFor ONLY to scheduler-stamped deliveries whose
+	// payload carries no posture. Wired by the daemon from
+	// config.SchedulerConfig.EffectiveDefaultPermission(); "" (default) =
+	// no knob = today's behavior. Interactive turns never read it.
+	schedulerDefaultPermission string
 
 	// fenceFactory mints a FRESH, session-owned fence stage per session
 	// loop (agent-groups leaf 01 T2/T4). It replaces the retired shared-
@@ -337,6 +346,18 @@ type ChatRequest struct {
 	// parent conversation's continuity lane. Additive + omitempty: legacy
 	// publishers and non-thread submits leave it empty (unchanged shape).
 	ThreadSessionID string `json:"thread_session_id,omitempty"`
+
+	// C6 unattended posture keys (leaf 03-unattended-perms/01): the
+	// scheduler's deliver() stamps "source":"scheduler" + "job_id" on
+	// every chat.request (and "permission"/"session_root" only when the
+	// posture is non-default); the handler previously unmarshalled source
+	// into nothing — these fields close that gap. Every other publisher
+	// (chat.submit RPC, ChatService, MCP HTTP) leaves them empty, so no
+	// interactive turn is ever treated as unattended (D2).
+	Source      string `json:"source,omitempty"`
+	JobID       string `json:"job_id,omitempty"`
+	Permission  string `json:"permission,omitempty"`
+	SessionRoot string `json:"session_root,omitempty"`
 }
 
 // ChatResponse is the payload for chat.response messages.
@@ -1573,6 +1594,17 @@ func (h *ChatHandler) handleRequest(ctx context.Context, msg *models.BusMessage)
 		// the session is unknown, or GetOrCreateWired fails.
 		loop := h.sessionLoop(conversationID)
 		h.applyRequestModel(loop, req.Model, conversationID)
+		// C6 (leaf 03/01): a scheduler-stamped delivery arms the loop's
+		// unattended posture for THIS turn only — executeToolCallsUngated
+		// threads it onto the tool context, and the deferred clear stops
+		// it latching onto the shared session loop (same posture the
+		// autonomous-marker pin enforces). An interactive req has
+		// Source=="" -> ok=false -> SetUnattendedPosture(zero) is today's
+		// loop state, byte-identical (D2).
+		if posture, unattended := h.unattendedPostureFor(req); unattended {
+			loop.SetUnattendedPosture(posture)
+			defer loop.SetUnattendedPosture(tools.UnattendedPosture{})
+		}
 		// C-K2 (tree 04 leaf 02): stamp the chat.submit turn identity on the
 		// turn ctx so a mid-turn throttle park encodes it into the resume
 		// payload — the throttle resume then emits the final turn.terminal
@@ -4689,6 +4721,54 @@ func (h *ChatHandler) SetDefaultWorkingDir(dir string) {
 		return
 	}
 	h.defaultWorkingDir = dir
+}
+
+// SetSchedulerDefaultPermission wires the resolved [scheduler]
+// default_permission knob (C6, leaf 03/01). Values outside the posture
+// enum are normalized to "" (no knob), so a config typo never smuggles an
+// unknown posture onto a turn. Nil-safe.
+func (h *ChatHandler) SetSchedulerDefaultPermission(p string) {
+	if h == nil {
+		return
+	}
+	switch p {
+	case "full", "workspace-write", "read-only":
+		h.schedulerDefaultPermission = p
+	default:
+		h.schedulerDefaultPermission = ""
+	}
+}
+
+// unattendedPostureFor resolves the C6 posture of a parsed chat.request
+// (leaf 03/01). ok=false for every non-scheduler turn — the entire
+// interactive surface keeps today's behavior exactly (D2). For a scheduler
+// delivery: an explicit wire posture wins when valid ("full" normalizes to
+// "" = today's posture); a junk wire value degrades to the knob rather
+// than trusting the payload; the knob (R13, delivery-time only) fills an
+// absent posture.
+func (h *ChatHandler) unattendedPostureFor(req ChatRequest) (tools.UnattendedPosture, bool) {
+	if req.Source != "scheduler" {
+		return tools.UnattendedPosture{}, false
+	}
+	perm := ""
+	switch req.Permission {
+	case "", "full":
+	case "workspace-write", "read-only":
+		perm = req.Permission
+	default:
+		// Unknown posture on the wire: fall to the knob — never forward a
+		// value outside the enum to enforcement.
+		perm = h.schedulerDefaultPermission
+	}
+	if perm == "" {
+		perm = h.schedulerDefaultPermission
+	}
+	return tools.UnattendedPosture{
+		Source:      req.Source,
+		JobID:       req.JobID,
+		Permission:  perm,
+		SessionRoot: req.SessionRoot,
+	}, true
 }
 
 // LookupLoop returns the AgentLoop responsible for a given conversation/session

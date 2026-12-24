@@ -11,6 +11,7 @@ import (
 	"github.com/caimlas/meept/internal/session"
 	"github.com/caimlas/meept/internal/skills"
 	"github.com/caimlas/meept/internal/task"
+	"github.com/caimlas/meept/internal/tools"
 )
 
 // SetMemvidClient sets the memvid client after construction.
@@ -382,6 +383,31 @@ func (l *AgentLoop) GetWorkingDir() string {
 	l.mu.RLock()
 	defer l.mu.RUnlock()
 	return l.workingDir
+}
+
+// SetUnattendedPosture updates the loop's C6 unattended-posture identity
+// (leaf 03/01). The chat handler stamps it before a scheduler-delivered
+// turn and clears it (zero value) after, so an interactive turn on the
+// same session loop never inherits a stale posture. Safe to call
+// concurrently. Nil-safe: a nil receiver is a no-op.
+func (l *AgentLoop) SetUnattendedPosture(p tools.UnattendedPosture) {
+	if l == nil {
+		return
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.unattendedPosture = p
+}
+
+// GetUnattendedPosture returns the loop's current unattended posture.
+// Safe to call concurrently. Returns the zero value for a nil receiver.
+func (l *AgentLoop) GetUnattendedPosture() tools.UnattendedPosture {
+	if l == nil {
+		return tools.UnattendedPosture{}
+	}
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	return l.unattendedPosture
 }
 
 // GetSessionID returns the session identifier this loop belongs to.

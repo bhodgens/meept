@@ -31,6 +31,11 @@ type JobPatch struct {
 	WorkingDir   *string
 	Target       *ScheduleTarget // C1 (branch 01/01); agent-case only
 	FloorSeconds *int            // C4 per-job floor (master A1 R3); 0 = default
+	// Permission patches the C6 unattended posture (leaf 03/02 sanctioned
+	// deviation: 02/01 landed without it; master C6 says the patch field
+	// rides schedule_update here). Validated by ValidateJobConfig on the
+	// patched row — an out-of-enum value refuses, never persists.
+	Permission *string // C6 posture: ""|full|workspace-write|read-only
 }
 
 // UpdateJob applies a field-level patch to a persisted job under optimistic
@@ -138,6 +143,12 @@ func (s *Scheduler) UpdateJob(id string, patch JobPatch, expectedUpdatedAt *time
 		} else {
 			cfg.FloorSeconds = *patch.FloorSeconds
 		}
+	}
+	if patch.Permission != nil {
+		// C6 posture patch (leaf 03/02): stored verbatim; the
+		// ValidateJobConfig below rejects out-of-enum values before the
+		// write, so a bad posture never persists.
+		cfg.Permission = *patch.Permission
 	}
 	if patch.Enabled != nil {
 		cfg.Enabled = *patch.Enabled

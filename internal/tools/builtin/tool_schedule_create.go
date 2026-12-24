@@ -105,6 +105,15 @@ func (t *ScheduleCreateTool) Parameters() llm.FunctionParameters {
 				Type:        schemaTypeString,
 				Description: "For target_kind new_once/new: working directory hint for the minted session.",
 			},
+			// C6 unattended posture (leaf 03-unattended-perms/01): the enum
+			// is validated through ValidateJobConfig below — an invalid
+			// value refuses in-result, never writes a row. Empty (absent)
+			// keeps the job's legacy posture (D2).
+			"permission": {
+				Type:        schemaTypeString,
+				Description: "Permission posture for the unattended run: 'full' (no restriction, default), 'workspace-write' (writes jailed to the creator's session root), or 'read-only'. Enforced for agent jobs; persisted for all types.",
+				Enum:        []string{"full", "workspace-write", "read-only"},
+			},
 		},
 		Required: []string{"name", "job_type"},
 	}
@@ -174,6 +183,14 @@ func (t *ScheduleCreateTool) Execute(ctx context.Context, args map[string]any) (
 		cfg.Enabled = enabled
 	}
 
+	// C6 posture (leaf 03/01): persisted for every job type (master A1
+	// R14); an invalid value fails through ValidateJobConfig below with
+	// the enum error, in-result. Absent/empty keeps the legacy posture
+	// (D2 — no payload key ever rides for such a job).
+	if p, _ := args["permission"].(string); p != "" {
+		cfg.Permission = p
+	}
+
 	// C1 target assembly (master A1 R6): built whenever target_kind is
 	// present; ValidateJobConfig below enforces the agent-only rule, so a
 	// shell/reminder job with a target fails visibly rather than silently
@@ -215,6 +232,12 @@ func (t *ScheduleCreateTool) Execute(ctx context.Context, args map[string]any) (
 		cfg.AgentConfig = &scheduler.AgentJobConfig{
 			Prompt: prompt,
 		}
+		// C6 (leaf 03/01): mirror the shell-case creator-root stamp (owner
+		// ruling 3b) for agent jobs — deliver() carries it to the handler
+		// when the posture is workspace-write and leaf 02 jails the turn
+		// to it. Empty (no session binding) keeps the legacy posture
+		// byte-identical (D2).
+		cfg.AgentConfig.SessionRoot = tools.WorkingDirFromContext(ctx)
 
 	case scheduler.JobTypeShell:
 		command, _ := args["command"].(string)

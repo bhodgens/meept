@@ -2,7 +2,10 @@ package builtin
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"testing"
+	"time"
 
 	"github.com/caimlas/meept/internal/config"
 	"github.com/caimlas/meept/internal/scheduler"
@@ -97,7 +100,7 @@ func TestScheduleUpdateTool(t *testing.T) {
 	tool := NewScheduleUpdateTool(sched)
 
 	params := tool.Parameters()
-	for _, p := range []string{"job_id", "name", "schedule", "timing", "enabled", "prompt", "command", "working_dir", "target_kind", "target_session_id", "floor_seconds", "expected_updated_at"} {
+	for _, p := range []string{"job_id", "name", "schedule", "timing", "enabled", "prompt", "command", "working_dir", "target_kind", "target_session_id", "floor_seconds", "permission", "expected_updated_at"} {
 		if _, ok := params.Properties[p]; !ok {
 			t.Errorf("expected a %q property in schedule_update Parameters()", p)
 		}
@@ -293,4 +296,246 @@ func mustStoreName(t *testing.T, sched *scheduler.Scheduler, id string) string {
 		t.Fatalf("job %s missing", id)
 	}
 	return cfg.Name
+}
+
+// mustStoreListJobID returns the single job row the store holds (every
+// schedule_history pin seeds exactly one).
+func mustStoreListJobID(t *testing.T, sched *scheduler.Scheduler) string {
+	t.Helper()
+	rows := sched.Store().List()
+	if len(rows) != 1 {
+		t.Fatalf("store holds %d rows, want 1", len(rows))
+	}
+	return rows[0].ID
+}
+
+// ---------------------------------------------------------------------------
+// schedule_history (leaf 02-manage-surface/02): newest-first paging over a
+// job's persisted delivery receipts, read-only, Store-only.
+// ---------------------------------------------------------------------------
+
+// seedHistoryJob adds an agent job to the scheduler and writes N delivery
+// receipts (message ids m1..mN, chronologically ascending — the store
+// order Appendix pins) straight onto the persisted row via the store.
+func seedHistoryJob(t *testing.T, sched *scheduler.Scheduler, jobID string, n int, pruned bool) {
+	t.Helper()
+	res, err := NewScheduleCreateTool(sched).Execute(context.Background(), map[string]any{
+		"name": "history host", "job_type": "reminder", "message": "hi",
+		"timing": "daily 08:00:00 UTC",
+	})
+	if err != nil {
+		t.Fatalf("seed create: %v", err)
+	}
+	created := res.(ScheduleCreateResult)
+	if !created.Success {
+		t.Fatalf("seed create failed: %s", created.Error)
+	}
+	if jobID != "" && jobID != created.JobID {
+		t.Fatalf("seeded job id %s, want %s", created.JobID, jobID)
+	}
+	hist := scheduler.NewDeliveryHistory()
+	// Recent timestamps: Append enforces the 30-day retention prune, so
+	// epoch-shaped times would be evicted on seeding (the age lane belongs
+	// to scheduler's own tests; these pins page a live-shaped history).
+	base := time.Now().UTC().Add(-time.Hour)
+	for i := 1; i <= n; i++ {
+		hist.Append(scheduler.ScheduleDeliveryReceipt{
+			ScheduleID:      created.JobID,
+			ScheduledAt:     base.Add(time.Duration(i) * time.Minute),
+			MessageID:       fmt.Sprintf("m%d", i),
+			TargetSessionID: fmt.Sprintf("sess-%d", i),
+			Status:          scheduler.DeliveryDelivered,
+			DeliveredAt:     base.Add(time.Duration(i)*time.Minute + 5*time.Second),
+		})
+	}
+	if pruned {
+		hist.EarlierRecordsPruned = true
+	}
+	cfg, ok := sched.Store().Get(created.JobID)
+	if !ok {
+		t.Fatalf("seeded row missing from store")
+	}
+	cfg.DeliveryHistory = hist
+	if err := sched.Store().UpdateBookkeeping(cfg); err != nil {
+		t.Fatalf("seed history write: %v", err)
+	}
+}
+
+func historyPage(t *testing.T, tool *ScheduleHistoryTool, args map[string]any) ScheduleHistoryResult {
+	t.Helper()
+	res, err := tool.Execute(context.Background(), args)
+	if err != nil {
+		t.Fatalf("schedule_history execute: %v", err)
+	}
+	out, ok := res.(ScheduleHistoryResult)
+	if !ok {
+		t.Fatalf("result type %T, want ScheduleHistoryResult", res)
+	}
+	return out
+}
+
+// TestScheduleHistory_NewestFirstTailPaging is the anti-brief pin (doc T1):
+// Records are stored chronologically ASCENDING (receipts.go Append), so
+// page 1 must be the slice TAIL walked backwards: 30 records + default
+// limit returns r30..r11, then the before cursor continues oldest-side.
+func TestScheduleHistory_NewestFirstTailPaging(t *testing.T) {
+	sched, err := scheduler.NewScheduler(config.SchedulerConfig{}, nil, scheduler.WithDataDir(t.TempDir()))
+	if err != nil {
+		t.Fatalf("NewScheduler failed: %v", err)
+	}
+	seedHistoryJob(t, sched, "", 30, false)
+	jobID := mustStoreListJobID(t, sched)
+	tool := NewScheduleHistoryTool(sched)
+
+	page := historyPage(t, tool, map[string]any{"job_id": jobID})
+	if !page.Success {
+		t.Fatalf("page 1: %s", page.Error)
+	}
+	if len(page.Deliveries) != 20 {
+		t.Fatalf("page 1 len = %d, want 20 (default limit)", len(page.Deliveries))
+	}
+	if page.Deliveries[0].MessageID != "m30" || page.Deliveries[19].MessageID != "m11" {
+		t.Errorf("page 1 window = %s..%s, want m30..m11 (tail-walk newest-first)",
+			page.Deliveries[0].MessageID, page.Deliveries[19].MessageID)
+	}
+	if page.NextBefore != "m11" {
+		t.Errorf("next_before = %q, want m11 (oldest id on the page)", page.NextBefore)
+	}
+	if page.EarlierRecordsUnavailable {
+		t.Error("earlier_records_unavailable = true, want false (nothing pruned)")
+	}
+	// Wire tags: the first delivery carries every contract key with an
+	// RFC3339 time.
+	raw, err := json.Marshal(page.Deliveries[0])
+	if err != nil {
+		t.Fatalf("marshal delivery: %v", err)
+	}
+	var dto map[string]any
+	json.Unmarshal(raw, &dto)
+	for _, key := range []string{"scheduled_at", "occurrence_at", "delivered_at", "message_id", "target_session_id", "status", "recovery_note", "prompt"} {
+		if _, ok := dto[key]; !ok {
+			t.Errorf("delivery JSON missing contract key %q: %s", key, raw)
+		}
+	}
+	if s := fmt.Sprint(dto["scheduled_at"]); s == "" {
+		t.Errorf("scheduled_at = %v, want a non-empty RFC3339 stamp", dto["scheduled_at"])
+	} else if _, err := time.Parse(time.RFC3339, s); err != nil {
+		t.Errorf("scheduled_at %q is not RFC3339: %v", s, err)
+	}
+	// Zero receipt time -> empty string (OccurrenceAt is never seeded).
+	if dto["occurrence_at"] != "" {
+		t.Errorf("occurrence_at = %v, want \"\" for a zero receipt time", dto["occurrence_at"])
+	}
+
+	// Second page via the exclusive before cursor: m10..m1.
+	page2 := historyPage(t, tool, map[string]any{"job_id": jobID, "before": "m11"})
+	if !page2.Success {
+		t.Fatalf("page 2: %s", page2.Error)
+	}
+	if len(page2.Deliveries) != 10 || page2.Deliveries[0].MessageID != "m10" || page2.Deliveries[9].MessageID != "m1" {
+		ids := make([]string, len(page2.Deliveries))
+		for i, d := range page2.Deliveries {
+			ids[i] = d.MessageID
+		}
+		t.Fatalf("page 2 = %v, want m10..m1", ids)
+	}
+	if page2.NextBefore != "" {
+		t.Errorf("final page next_before = %q, want empty", page2.NextBefore)
+	}
+}
+
+// TestScheduleHistory_LimitClamp pins silent clamping to [1,100] and the
+// unknown-cursor choice (start at tail, no error — documented deviation).
+func TestScheduleHistory_LimitClamp(t *testing.T) {
+	sched, err := scheduler.NewScheduler(config.SchedulerConfig{}, nil, scheduler.WithDataDir(t.TempDir()))
+	if err != nil {
+		t.Fatalf("NewScheduler failed: %v", err)
+	}
+	seedHistoryJob(t, sched, "", 5, false)
+	jobID := mustStoreListJobID(t, sched)
+	tool := NewScheduleHistoryTool(sched)
+
+	page := historyPage(t, tool, map[string]any{"job_id": jobID, "limit": float64(101)})
+	if len(page.Deliveries) != 5 {
+		t.Errorf("limit 101 over 5 records = %d rows, want 5 (clamped, all delivered)", len(page.Deliveries))
+	}
+	page = historyPage(t, tool, map[string]any{"job_id": jobID, "limit": float64(-3)})
+	// Non-positive limit = the default page (the HTTP route's posture,
+	// mirrored so GUI/CLI/tool agree).
+	if len(page.Deliveries) != 5 {
+		t.Errorf("limit -3 = %d rows, want 5 (default page)", len(page.Deliveries))
+	}
+	page = historyPage(t, tool, map[string]any{"job_id": jobID, "limit": float64(0)})
+	// 0 = default page size (20); the job only has 5 records.
+	if len(page.Deliveries) != 5 {
+		t.Errorf("limit 0 = %d rows, want 5 (default page covers all)", len(page.Deliveries))
+	}
+	// Unknown cursor: documented choice = page from the tail, no error.
+	page = historyPage(t, tool, map[string]any{"job_id": jobID, "before": "nope"})
+	if !page.Success {
+		t.Errorf("unknown cursor errored: %s", page.Error)
+	}
+	if len(page.Deliveries) != 5 || page.Deliveries[0].MessageID != "m5" {
+		t.Errorf("unknown cursor window = %d rows head %v, want 5 rows from m5", len(page.Deliveries), page.Deliveries[0].MessageID)
+	}
+}
+
+// TestScheduleHistory_EmptyAndMissing pins the boundary shapes: nil
+// history = success with empty (non-nil) deliveries; unknown job =
+// visible not_found, no activation attempt.
+func TestScheduleHistory_EmptyAndMissing(t *testing.T) {
+	sched, err := scheduler.NewScheduler(config.SchedulerConfig{}, nil, scheduler.WithDataDir(t.TempDir()))
+	if err != nil {
+		t.Fatalf("NewScheduler failed: %v", err)
+	}
+	seedHistoryJob(t, sched, "", 0, false)
+	jobID := mustStoreListJobID(t, sched)
+	tool := NewScheduleHistoryTool(sched)
+
+	page := historyPage(t, tool, map[string]any{"job_id": jobID})
+	if !page.Success {
+		t.Fatalf("empty history errored: %s", page.Error)
+	}
+	if page.Deliveries == nil || len(page.Deliveries) != 0 {
+		t.Errorf("deliveries = %v, want empty non-nil slice", page.Deliveries)
+	}
+	if page.EarlierRecordsUnavailable {
+		t.Error("pruned flag set on an unpaged empty history")
+	}
+
+	missing := historyPage(t, tool, map[string]any{"job_id": "does-not-exist"})
+	if missing.Success || !contains(missing.Error, "job not found: does-not-exist") {
+		t.Errorf("missing job = %+v, want visible job not found", missing)
+	}
+
+	// Pruned flag forwards the store's retention bit.
+	sched2, err := scheduler.NewScheduler(config.SchedulerConfig{}, nil, scheduler.WithDataDir(t.TempDir()))
+	if err != nil {
+		t.Fatalf("NewScheduler failed: %v", err)
+	}
+	seedHistoryJob(t, sched2, "", 3, true)
+	page = historyPage(t, NewScheduleHistoryTool(sched2), map[string]any{"job_id": mustStoreListJobID(t, sched2)})
+	if !page.EarlierRecordsUnavailable {
+		t.Error("earlier_records_unavailable = false, want true (pruned history)")
+	}
+}
+
+// TestScheduleHistory_ReadOnlyContract pins the read posture and the nil
+// scheduler guard.
+func TestScheduleHistory_ReadOnlyContract(t *testing.T) {
+	tool := NewScheduleHistoryTool(nil)
+	if !tool.IsReadOnly(nil) || !tool.IsConcurrencySafe(nil) {
+		t.Error("schedule_history must be read-only + concurrency-safe")
+	}
+	if tool.Category() != "scheduling" || tool.Name() != "schedule_history" {
+		t.Errorf("identity = %s/%s", tool.Name(), tool.Category())
+	}
+	res := historyPage(t, tool, map[string]any{"job_id": "x"})
+	if res.Success || res.Error != errSchedulerNotAvailable {
+		t.Errorf("nil scheduler = %+v, want %q", res, errSchedulerNotAvailable)
+	}
+	res = historyPage(t, NewScheduleHistoryTool(&scheduler.Scheduler{}), map[string]any{})
+	if res.Success || res.Error != errJobIDRequired {
+		t.Errorf("missing job_id = %+v, want %q", res, errJobIDRequired)
+	}
 }

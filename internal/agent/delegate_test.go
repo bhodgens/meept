@@ -15,8 +15,14 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/caimlas/meept/internal/llm"
+	"github.com/caimlas/meept/internal/tools"
+	pkgsecurity "github.com/caimlas/meept/pkg/security"
 )
 
 func TestChildRecord_StateTransitions(t *testing.T) {
@@ -280,5 +286,178 @@ func TestDelegate_ResultCarriesStalledReason(t *testing.T) {
 	}
 	if out.Success {
 		t.Error("a stalled child is not a success")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// C7 delegated-agent guard (leaf 02-manage-surface/03): a delegated child
+// turn's tool dispatch refuses every "scheduling"-category tool at the
+// executor boundary with the frozen token; top-level and non-scheduling
+// turns are byte-identical.
+// ---------------------------------------------------------------------------
+
+// stubCategorizedTool is a counting executor test double with an explicit
+// category (the agent package cannot import builtin's real scheduler tools
+// — import cycle, delegate.go cache.go:37-38 note; the census stubs the
+// category per the leaf doc).
+type stubCategorizedTool struct {
+	name     string
+	category string
+	runs     *int
+}
+
+func (t *stubCategorizedTool) Name() string        { return t.name }
+func (t *stubCategorizedTool) Description() string { return "c7 census stub" }
+func (t *stubCategorizedTool) Parameters() llm.FunctionParameters {
+	return llm.FunctionParameters{Type: "object", Properties: map[string]llm.ParameterProperty{}}
+}
+func (t *stubCategorizedTool) Category() string                      { return t.category }
+func (t *stubCategorizedTool) IsReadOnly(map[string]any) bool        { return false }
+func (t *stubCategorizedTool) IsConcurrencySafe(map[string]any) bool { return true }
+func (t *stubCategorizedTool) TimeoutMs() time.Duration              { return 0 }
+func (t *stubCategorizedTool) Execute(_ context.Context, _ map[string]any) (any, error) {
+	*t.runs++
+	return map[string]any{"ran": t.name}, nil
+}
+
+func newC7Executor(t *testing.T, names []string, category string, runs *int) *Executor {
+	t.Helper()
+	registry := NewPlaceholderToolRegistry()
+	for _, n := range names {
+		registry.Register(&stubCategorizedTool{name: n, category: category, runs: runs})
+	}
+	return NewExecutor(registry, pkgsecurity.NewPermissionChecker(pkgsecurity.Config{}))
+}
+
+func c7Call(name string) llm.ToolCall {
+	args, _ := json.Marshal(map[string]any{"name": "x"})
+	return llm.ToolCall{
+		ID:   "call_c7",
+		Type: "function",
+		Function: llm.ToolCallFunction{
+			Name:      name,
+			Arguments: string(args),
+		},
+	}
+}
+
+// TestDelegatedSession_RefusesSchedulingCategory: depth-stamped ctx +
+// scheduling category => refusal BEFORE the tool body (runs stays 0) with
+// the verbatim token.
+func TestDelegatedSession_RefusesSchedulingCategory(t *testing.T) {
+	runs := 0
+	e := newC7Executor(t, []string{"sched_stub"}, "scheduling", &runs)
+	ctx := contextWithDelegateDepth(context.Background(), 1)
+
+	res := e.Execute(ctx, c7Call("sched_stub"))
+	if res.Success {
+		t.Fatal("delegated child executed a scheduling tool")
+	}
+	if !strings.Contains(res.Error, "not_available_for_delegated_agents") {
+		t.Errorf("refusal lacks the frozen token: %q", res.Error)
+	}
+	if !strings.Contains(res.Error, "sched_stub") {
+		t.Errorf("refusal does not name the tool: %q", res.Error)
+	}
+	if runs != 0 {
+		t.Errorf("tool body ran %d times, want 0 (refusal is PRE-execution)", runs)
+	}
+}
+
+// TestDelegatedSession_TopLevelUnaffected: depth 0 (no stamp) => today's
+// behavior, byte-identical (the block is unreachable). The stub carries a
+// census name so the base checker resolves its action (unknown stub names
+// deny on the pre-existing "Unknown action" path, not this gate).
+func TestDelegatedSession_TopLevelUnaffected(t *testing.T) {
+	runs := 0
+	e := newC7Executor(t, []string{"schedule_create"}, "scheduling", &runs)
+	res := e.Execute(context.Background(), c7Call("schedule_create"))
+	if !res.Success {
+		t.Errorf("top-level scheduling call refused: %s", res.Error)
+	}
+	if runs != 1 {
+		t.Errorf("tool ran %d times, want 1", runs)
+	}
+}
+
+// TestDelegatedSession_NonSchedulingCategoryUnaffected: a "general"-
+// category tool executes even at depth 2 (the category match is exact;
+// tools.GetCategory's fallback can never trip it).
+func TestDelegatedSession_NonSchedulingCategoryUnaffected(t *testing.T) {
+	runs := 0
+	e := newC7Executor(t, []string{"file_read"}, "general", &runs)
+	ctx := contextWithDelegateDepth(context.Background(), 2)
+	res := e.Execute(ctx, c7Call("file_read"))
+	if !res.Success {
+		t.Errorf("non-scheduling tool refused under depth: %s", res.Error)
+	}
+	if runs != 1 {
+		t.Errorf("tool ran %d times, want 1", runs)
+	}
+}
+
+// TestDelegatedSession_SchedulingCategoryCensus is master F6's executor-
+// guard row: EVERY registered scheduling-family name (the 13 after
+// leaves 01+02: create/list/get/delete/pause/resume/run_now, cron_create,
+// schedule_update, schedule_history, job_start/status/stop — all verified
+// Category()=="scheduling" in internal/tools/builtin) refuses under a
+// child ctx and runs under depth 0. Category-keyed, so the census lists
+// intent; a future category member is covered by the gate itself.
+func TestDelegatedSession_SchedulingCategoryCensus(t *testing.T) {
+	census := []string{
+		"schedule_create", "schedule_update", "schedule_list", "schedule_get",
+		"schedule_delete", "schedule_pause", "schedule_resume",
+		"schedule_run_now", "cron_create", "schedule_history",
+		"job_start", "job_status", "job_stop",
+	}
+	if len(census) != 13 {
+		t.Fatalf("census = %d names, want 13", len(census))
+	}
+	runs := 0
+	e := newC7Executor(t, census, "scheduling", &runs)
+
+	for _, name := range census {
+		res := e.Execute(contextWithDelegateDepth(context.Background(), 1), c7Call(name))
+		if res.Success || !strings.Contains(res.Error, "not_available_for_delegated_agents") {
+			t.Errorf("census %s under child ctx: %+v", name, res)
+		}
+	}
+	if runs != 0 {
+		t.Errorf("census tools ran %d times under child ctx, want 0", runs)
+	}
+
+	// Depth 0: every name reaches its normal path (stub ran).
+	runs = 0
+	e2 := newC7Executor(t, census, "scheduling", &runs)
+	for _, name := range census {
+		res := e2.Execute(context.Background(), c7Call(name))
+		if !res.Success {
+			t.Errorf("top-level census %s refused: %s", name, res.Error)
+		}
+	}
+	if runs != len(census) {
+		t.Errorf("top-level census ran %d times, want %d", runs, len(census))
+	}
+}
+
+// TestDelegatedSession_ComposesWithUnattendedPosture: with BOTH a depth
+// stamp and a read-only posture, the identity (C7) refusal wins — the
+// parent-capability message is the actionable one (leaf 03/02's Notes
+// composition adjudication).
+func TestDelegatedSession_ComposesWithUnattendedPosture(t *testing.T) {
+	runs := 0
+	e := newC7Executor(t, []string{"schedule_create"}, "scheduling", &runs)
+	ctx := tools.ContextWithUnattendedPosture(
+		contextWithDelegateDepth(context.Background(), 1),
+		tools.UnattendedPosture{Source: "scheduler", Permission: "read-only"})
+	res := e.Execute(ctx, c7Call("schedule_create"))
+	if res.Success {
+		t.Fatal("call executed")
+	}
+	if !strings.Contains(res.Error, "not_available_for_delegated_agents") {
+		t.Errorf("C7 token lost under a stacked posture: %q", res.Error)
+	}
+	if strings.Contains(res.Error, "tool_not_permitted_unattended_read_only") {
+		t.Errorf("posture refusal shadowed the identity refusal: %q", res.Error)
 	}
 }

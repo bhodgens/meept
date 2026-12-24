@@ -43,6 +43,9 @@ var schedulerToolsViaProvider = []string{
 	"schedule_resume",
 	"schedule_run_now",
 	"cron_create",
+	// schedule_history (leaf 02-manage-surface/02): newest-first delivery
+	// paging, discovered between cron_create and the job tools.
+	"schedule_history",
 	"job_start",
 	"job_status",
 	"job_stop",
