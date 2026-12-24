@@ -70,6 +70,11 @@ scope; issue-level follow-ups live on GitHub (#248-275).
   chains and long commands; briefs now carry the tool-first rule.
 - Heavy builds/tests concurrent with a child's own sweeps manufacture
   flakes (bitempest) — serialize at merge verify.
+- Post-merge verify class (#294): this campaign's post-merge verification
+  ran a hand-picked suite subset; the pre-push gate's full affected-suite
+  sweep on the same head found 8 red suites. Rule now enforced in tooling:
+  run `scripts/post-merge-verify.sh` (the gate's own selector) after every
+  tree merge — see docs/workflows/e2e-testing.md "Post-merge verification".
 
 ## Remaining owner actions
 
