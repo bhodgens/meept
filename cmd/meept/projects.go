@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"text/tabwriter"
 
@@ -51,7 +52,13 @@ Examples:
 			id := args[0]
 			path := ""
 			if len(args) == 2 {
-				path = args[1]
+				// #319 item 4: normalize before sending so the CLI never
+				// ships verbatim noise (~/, ./, trailing slash) to the
+				// daemon — the daemon-side manager seam normalizes too,
+				// this keeps the two surfaces honest and lets the printed
+				// read-back show the canonical value even on older
+				// daemons.
+				path = normalizeCLIPath(args[1])
 			}
 
 			client, err := connectDaemon()
@@ -99,6 +106,27 @@ Examples:
 	}
 
 	return cmd
+}
+
+// normalizeCLIPath canonicalizes a scratch override path before the CLI
+// sends it to the daemon (#319 item 4): trim whitespace, expand a leading
+// ~ to the user's home, Clean. Best-effort EvalSymlinks is left to the
+// daemon-side manager seam (the daemon's filesystem view is authoritative).
+func normalizeCLIPath(path string) string {
+	p := strings.TrimSpace(path)
+	if p == "" {
+		return ""
+	}
+	if p == "~" || strings.HasPrefix(p, "~/") {
+		if home, err := os.UserHomeDir(); err == nil {
+			if p == "~" {
+				p = home
+			} else {
+				p = filepath.Join(home, p[2:])
+			}
+		}
+	}
+	return filepath.Clean(p)
 }
 
 func newProjectsListCmd() *cobra.Command {
