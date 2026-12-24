@@ -624,6 +624,28 @@ cases `telemetry_off_no_output_no_file`, `telemetry_on_jsonl_pass1_rows`,
 `retry_isolation_optout_ambient_tmpdir`, `pass1_per_suite_fresh_tmpdir`, and
 `pass1_tmpdir_optout_ambient`).
 
+**Consumer report (issue #235 follow-up):** to turn consecutive runs'
+telemetry into a verdict without eyeballing E2EVICTIM diffs, run
+`scripts/e2e-telemetry-report.sh [file.jsonl ...]` (no args = the most
+recent 5 JSONLs in the producer's default dir, `${TMPDIR:-/tmp}`; paths
+override). It prints per-run victim sets and a verdict:
+
+- **ROTATING** — victim sets differ across >= 3 runs = rolling host load
+  (the issue #235 signature). Action: re-push at quiet load; do not file
+  a regression.
+- **STABLE** — the same suite red in >= 2 runs = real regression suspect;
+  the report names the suite and its per-run rows (a retry-dead row =
+  failed twice = real red, NOT load-victim, the E2EATTRIBUTION
+  equivalent). Action: dispatch a fixer with that attribution line and
+  mention #235 yourself — the script is a REPORTER, it never files.
+- **CLEAN** / **INCONCLUSIVE** — nothing to act on yet; collect another
+  telemetry run and re-run the report.
+
+Exit code is 0 on every report (report-only); 2 on usage errors.
+Pinned by `scripts/gates-speedup-selftest.sh` cases
+`report_rotating_verdict`, `report_stable_verdict`, and
+`report_clean_verdict`.
+
 **Skip (emergencies only — prints a loud warning):**
 ```bash
 MEEPT_SKIP_E2E=1 git commit -m "..."
