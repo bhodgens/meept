@@ -184,7 +184,7 @@ func (s *Scheduler) recordDelivery(jobID string, r ScheduleDeliveryReceipt) erro
 	}
 	last := r
 	cfg.LastDelivery = &last
-	return s.store.Update(cfg)
+	return s.store.UpdateBookkeeping(cfg)
 }
 
 // hasDeliveredReceiptForMessageID reports whether any DELIVERED receipt in
@@ -252,7 +252,7 @@ func (s *Scheduler) reconcileStuckReceipt(jobID string, stuck ScheduleDeliveryRe
 	if !reconciled {
 		return nil // nothing stuck to reconcile; caller still appends its row
 	}
-	return s.store.Update(cfg)
+	return s.store.UpdateBookkeeping(cfg)
 }
 
 // Shutdown is a cleanup alias for Stop: the delivery-inbox gate test uses it

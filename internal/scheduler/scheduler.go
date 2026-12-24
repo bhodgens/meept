@@ -59,6 +59,11 @@ type Scheduler struct {
 	// Notification emitter for HTTP clients (e.g., menubar app).
 	notifEmitter NotificationEmitter
 
+	// deliveryFloor is the C4 floor injection seam (WithDeliveryFloor):
+	// >0 overrides the [scheduler] delivery_floor_seconds knob for tests.
+	// Zero = knob/const resolution via effectiveFloor.
+	deliveryFloor time.Duration
+
 	// sessionMinter is the C2 SessionMinter (daemon-injected). Nil = no
 	// minter: agent jobs with creating targets (kind new / unreserved
 	// new_once) fail visibly at fire time instead of silently broadcasting.
@@ -113,6 +118,18 @@ func WithJobDependencies(deps *JobDependencies) Option {
 func WithNotificationEmitter(emitter NotificationEmitter) Option {
 	return func(s *Scheduler) error {
 		s.notifEmitter = emitter
+		return nil
+	}
+}
+
+// WithDeliveryFloor overrides the C4 delivery floor for this scheduler
+// instance (test-injection seam). d <= 0 leaves the [scheduler]
+// delivery_floor_seconds knob / DefaultDeliveryFloorSeconds resolution in
+// charge. Shape mirrors WithNotificationEmitter (nil-guard semantics:
+// zero-value means default).
+func WithDeliveryFloor(d time.Duration) Option {
+	return func(s *Scheduler) error {
+		s.deliveryFloor = d
 		return nil
 	}
 }
@@ -439,7 +456,7 @@ func (s *Scheduler) ScheduleConfig(cfg JobConfig) (string, error) {
 			tgtCopy := *persisted.Target
 			tgtCopy.SessionID = sid
 			persisted.Target = &tgtCopy
-			if uerr := s.store.Update(persisted); uerr != nil {
+			if uerr := s.store.UpdateBookkeeping(persisted); uerr != nil {
 				s.logger.Warn("scheduler: failed to persist new_once create-time reservation",
 					"job_id", jobID, "session_id", sid, "error", uerr)
 			}
@@ -508,6 +525,90 @@ func (s *Scheduler) Unschedule(jobID string) error {
 	return nil
 }
 
+// effectiveFloor resolves the C4 delivery floor for one job config:
+// per-job FloorSeconds (master A1 R3) > the WithDeliveryFloor injection
+// seam (tests) > the [scheduler] delivery_floor_seconds knob (R15) >
+// DefaultDeliveryFloorSeconds. The result is clamped to at least 1s — a
+// sub-second floor would let fast re-runs through the stamp race. Mirrors
+// the EffectiveOneShotWindow posture in internal/config.
+func (s *Scheduler) effectiveFloor(cfg JobConfig) time.Duration {
+	if cfg.FloorSeconds > 0 {
+		return time.Duration(cfg.FloorSeconds) * time.Second
+	}
+	var d time.Duration
+	switch {
+	case s.deliveryFloor > 0:
+		d = s.deliveryFloor
+	case s.cfg.DeliveryFloorSeconds > 0:
+		d = time.Duration(s.cfg.DeliveryFloorSeconds) * time.Second
+	default:
+		d = DefaultDeliveryFloorSeconds * time.Second
+	}
+	if d < time.Second {
+		d = time.Second
+	}
+	return d
+}
+
+// floorActive reports whether cfg carries an unexpired C4 floor deadline.
+func floorActive(cfg JobConfig, now time.Time) bool {
+	return cfg.FloorEndsAt != nil && now.Before(*cfg.FloorEndsAt)
+}
+
+// floorBlocked is the single predicate for the C4 floor: TRUE only for
+// target-kind agent jobs (kind set) whose FloorEndsAt is still in the
+// future. Nil-Target jobs, non-agent types, and shell/reminder jobs are
+// never blocked (D2 byte-identity). Returns the deadline when blocked.
+func (s *Scheduler) floorBlocked(cfg JobConfig) (time.Time, bool) {
+	if cfg.Type != JobTypeAgent || cfg.Target == nil || cfg.Target.Kind == "" {
+		return time.Time{}, false
+	}
+	if floorActive(cfg, time.Now().UTC()) {
+		return *cfg.FloorEndsAt, true
+	}
+	return time.Time{}, false
+}
+
+// publishFloorBlocked surfaces a floor refusal/skip on the notification
+// seam (Type floor_blocked; the struct shape is frozen — detail rides
+// Message). The emitter is optional: nil-guard before every Publish, per
+// the leaf contract. Store I/O never happens here (mutexio rule).
+func (s *Scheduler) publishFloorBlocked(jobID string, endsAt time.Time, floor time.Duration) {
+	if s.notifEmitter == nil {
+		return
+	}
+	s.notifEmitter.Publish(&NotificationEvent{
+		ID:        generateUUID(),
+		Timestamp: time.Now().Format(time.RFC3339),
+		Type:      floorBlockedNotificationType,
+		Title:     "Job delivery blocked",
+		Message: fmt.Sprintf("Job %s is inside its %ds delivery floor until %s",
+			jobID, int(floor.Seconds()), endsAt.Format(time.RFC3339)),
+	})
+}
+
+// stampDeliveryFloor writes the C4 floor deadline for one freshly-accepted
+// delivery: FloorEndsAt = now + effectiveFloor on the FRESH store row (so
+// an Execute-time new_once reservation is not clobbered). Only target-kind
+// agent jobs are stamped; anything else is a no-op. The store is the
+// authoritative floor state (durable, cross-restart, and the same row
+// UpdateJob edits), which both refusal readers consult. Best-effort
+// persistence: a store error logs a Warn and never fails the
+// already-delivered turn. Runs unlocked (executeJob bookkeeping).
+func (s *Scheduler) stampDeliveryFloor(jobID string) {
+	cfg, ok := s.store.Get(jobID)
+	if !ok || cfg.Type != JobTypeAgent || cfg.Target == nil || cfg.Target.Kind == "" {
+		return
+	}
+	floor := s.effectiveFloor(cfg)
+	ends := time.Now().UTC().Add(floor)
+	cfg.FloorEndsAt = &ends
+	if err := s.store.UpdateBookkeeping(cfg); err != nil {
+		s.logger.Warn("scheduler: failed to persist delivery floor",
+			"job_id", jobID, "floor_ends_at", ends, "error", err)
+	}
+}
+
 // RunNow triggers immediate execution of a job.
 func (s *Scheduler) RunNow(jobID string) error {
 	// Quick check without lock to avoid contention in the common case.
@@ -540,12 +641,30 @@ func (s *Scheduler) RunNow(jobID string) error {
 	// Store I/O happens OUTSIDE s.mu (mutexio rule: never hold the lock
 	// across file I/O — mirrors the markOneShotFailed pattern).
 	cfg, ok := s.store.Get(jobID)
+	// C4 delivery floor: refuse a manual re-run while the job is inside its
+	// floor (durable cross-restart backstop to the overlap guard above).
+	// The FRESH store row is authoritative — stampDeliveryFloor writes it
+	// after every accepted delivery and UpdateJob can rewrite it. Error
+	// text is pinned: contains "delivery floor active" (the HTTP run route
+	// maps that substring to 409) + the earliest-retry instant. The
+	// refusal precedes any dispatch, so a blocked run-now mints nothing.
+	fenceCfg := jobCfg
+	if ok {
+		fenceCfg = cfg
+	}
+	if endsAt, blocked := s.floorBlocked(fenceCfg); blocked {
+		s.publishFloorBlocked(jobID, endsAt, s.effectiveFloor(fenceCfg))
+		s.logger.Warn("scheduler: run-now refused, delivery floor active",
+			"job_id", jobID, "floor_ends_at", endsAt)
+		return fmt.Errorf("delivery floor active for job %s until %s",
+			jobID, endsAt.Format(time.RFC3339))
+	}
 	if ok && cfg.OneShotFailed {
 		// A failed (never-ran) one-shot is re-runnable here: clear the failed
 		// posture before dispatch so the row no longer reads as "never ran".
 		// LastRunAt/LastError are refreshed by executeJob's UpdateLastRun.
 		cfg.OneShotFailed = false
-		if err := s.store.Update(cfg); err != nil {
+		if err := s.store.UpdateBookkeeping(cfg); err != nil {
 			s.logger.Warn("scheduler: failed to clear one-shot failed state",
 				"job_id", jobID, "error", err)
 		}
@@ -560,7 +679,7 @@ func (s *Scheduler) RunNow(jobID string) error {
 		cfg.OneShotFailed = false
 		now := time.Now().UTC()
 		cfg.OneShotFiredAt = &now
-		if err := s.store.Update(cfg); err != nil {
+		if err := s.store.UpdateBookkeeping(cfg); err != nil {
 			s.logger.Warn("scheduler: failed to stamp one-shot fired-at for run-now",
 				"job_id", jobID, "error", err)
 		}
@@ -807,6 +926,36 @@ func (s *Scheduler) wrapJob(job Job) func() {
 func (s *Scheduler) executeJob(ctx context.Context, job Job, opts ExecutionOptions) {
 	jobID := job.ID()
 
+	// C4 timed-path fence: a due fire of a target-kind agent job inside its
+	// delivery floor is skipped — no Execute, so no mint, no receipt, no
+	// chat.request. The skip sits BEFORE the claim so the tick stays
+	// unclaimed and catch-up can re-offer it once the floor lapses (the
+	// existing missed-tick posture). Only target-kind agent configs are
+	// ever considered and nothing else about this lane changes, keeping
+	// the legacy path byte-identical (D2). RunNow refuses at its own
+	// entry; re-checking here also fences the timing/missed dispatch
+	// lanes. The in-memory config is read under s.mu (mutexio-clean), and
+	// for target-kind jobs the FRESH store row takes precedence — it is
+	// authoritative (stampDeliveryFloor / UpdateJob write it).
+	s.mu.RLock()
+	fenceCfg := job.Config()
+	s.mu.RUnlock()
+	if fenceCfg.Type == JobTypeAgent && fenceCfg.Target != nil && fenceCfg.Target.Kind != "" {
+		if stored, ok := s.store.Get(jobID); ok {
+			fenceCfg = stored
+		}
+	}
+	if endsAt, blocked := s.floorBlocked(fenceCfg); blocked {
+		floor := s.effectiveFloor(fenceCfg)
+		s.publishFloorBlocked(jobID, endsAt, floor)
+		s.logger.Warn("scheduler: due fire skipped, delivery floor active",
+			"job_id", jobID,
+			"tick", opts.Tick,
+			"floor_ends_at", endsAt,
+		)
+		return
+	}
+
 	// Determine the tick to claim. Callers on the scheduled path supply the
 	// fire tick; manual RunNow leaves it zero and falls back to the start
 	// time (nanosecond-unique, so claims never collide).
@@ -907,6 +1056,20 @@ func (s *Scheduler) executeJob(ctx context.Context, job Job, opts ExecutionOptio
 			"job_id", jobID,
 			"error", storeErr,
 		)
+	}
+
+	// C4 stamp-on-accept: every ACCEPTED-SUCCESSFUL delivery of a
+	// target-kind agent job starts the next floor window. Read the FRESH
+	// store row (Execute's new_once reservation may have written
+	// Target.SessionID mid-run), stamp FloorEndsAt = now + effective floor,
+	// and mirror it onto the live in-memory job config so same-process
+	// RunNow refusals read it without a store round-trip. A FAILED Execute
+	// never stamps (master A1): retries stay unblocked. Best-effort: a
+	// store hiccup must not fail a delivered turn; the overlap guard still
+	// covers same-process fast re-runs. Legacy nil-Target jobs are never
+	// stamped (D2).
+	if err == nil {
+		s.stampDeliveryFloor(jobID)
 	}
 
 	// Publish completion event

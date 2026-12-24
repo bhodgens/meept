@@ -24,6 +24,15 @@ type SchedulerConfig struct {
 	// ("2h", "30m"); zero-value/empty/unparseable = DefaultOneShotWindow
 	// (2h) — see EffectiveOneShotWindow.
 	OneShotWindow string `json:"one_shot_window" toml:"one_shot_window"`
+
+	// DeliveryFloorSeconds is the C4 delivery floor in seconds ([scheduler]
+	// delivery_floor_seconds, master A1 R15): after an accepted target-kind
+	// delivery the job refuses further deliveries until now+floor passes
+	// (cross-restart backstop to the in-memory overlap guard). Zero/absent =
+	// scheduler.DefaultDeliveryFloorSeconds (60); the effective floor is
+	// always clamped to at least 1s. A per-job JobConfig.FloorSeconds > 0
+	// overrides this knob.
+	DeliveryFloorSeconds int `json:"delivery_floor_seconds" toml:"delivery_floor_seconds"`
 }
 
 // EffectiveOneShotWindow resolves the one-shot horizon, falling back to

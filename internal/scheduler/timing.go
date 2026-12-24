@@ -1017,7 +1017,7 @@ func (s *Scheduler) fireOneShotOnce(cfg JobConfig, job Job, due, now time.Time) 
 	firedCfg := cfg
 	firedAt := now
 	firedCfg.OneShotFiredAt = &firedAt
-	if err := s.store.Update(firedCfg); err != nil {
+	if err := s.store.UpdateBookkeeping(firedCfg); err != nil {
 		s.logger.Warn("scheduler: failed to record one-shot firing; row stays re-sweepable",
 			"job_id", cfg.ID, "error", err)
 	}
@@ -1114,7 +1114,7 @@ func (s *Scheduler) markOneShotFailed(cfg JobConfig, due, now time.Time, window 
 	cfg.OneShotFailed = true
 	cfg.LastError = fmt.Sprintf("one-shot never ran: due %s is more than %s before boot; re-run manually",
 		due.Format(time.RFC3339), window)
-	if err := s.store.Update(cfg); err != nil {
+	if err := s.store.UpdateBookkeeping(cfg); err != nil {
 		return err
 	}
 	s.logger.Warn("scheduler: overdue one-shot beyond window marked failed (re-runnable via run-now)",
