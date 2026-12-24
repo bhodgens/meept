@@ -255,20 +255,24 @@ func stageS21ReflectionFences(c *Components, cfg *config.Config, logger *slog.Lo
 		// 4): a chat turn resolving NO working directory gets its writes
 		// jailed against the scratch roots (session scratch + hygiene
 		// roots; no repo scratch — there is no project path). The
-		// underlying checker is minted at the daemon default working dir
-		// so the ordinary read surface still applies; the unbound stage
-		// narrows only the write surface. Nothing to jail against (no
-		// roots armed) = nil = legacy unfenced posture.
+		// underlying checker is minted at the MeeptHome scratch DATA root
+		// (<home>/scratch — always resolvable: MeeptHome is $MEEPT_HOME,
+		// else $HOME/.meept, else CWD-relative .meept), NOT at
+		// cfg.Daemon.DefaultWorkingDir: that field is empty by default,
+		// NewFenceChecker with an empty root sets valid=false, and every
+		// check then returned "fence: misconfigured" — the unbound jail
+		// refused EVERYTHING, including sanctioned scratch writes (review
+		// deleg_dab1e423 task-2 finding 1). <home>/scratch is the tree the
+		// jail admits, so the ordinary read surface anchors there too; the
+		// unbound stage narrows only the write surface. A misconfigured
+		// mint (unresolvable home) = nil = legacy unfenced posture.
+		// Nothing to jail against (no roots armed) = nil likewise.
 		c.ChatHandler.SetUnboundFenceArm(func(sessionID string) *security.PermissionChecker {
 			extraRoots := scratchResolver.ExtraRoots(sessionID, "")
 			if len(extraRoots) == 0 {
 				return nil
 			}
-			base := intsecurity.NewFenceChecker(intsecurity.FenceConfig{
-				Enabled:   true,
-				RootPath:  cfg.Daemon.DefaultWorkingDir,
-				AllowRead: fenceAllowRead,
-			}, logger)
+			base := unboundFenceBaseChecker(filepath.Join(config.MeeptHome(), "scratch"), fenceAllowRead, logger)
 			if base == nil {
 				return nil
 			}
@@ -326,6 +330,31 @@ func hygieneCfgForFence(cfg *config.Config) *config.HygieneConfig {
 	}
 	h := cfg.Hygiene
 	return &h
+}
+
+// unboundFenceBaseChecker mints the [C3] unbound jail's underlying fence
+// checker at the given root (production: the MeeptHome scratch data root,
+// <home>/scratch — always resolvable, see the SetUnboundFenceArm comment).
+// Returns nil when the mint is MISCONFIGURED (root does not validate —
+// NewFenceChecker sets valid=false and every check would return
+// "fence: misconfigured", refusing even sanctioned scratch writes), so the
+// caller falls back to the legacy unfenced posture. NewFenceChecker never
+// returns a nil checker, so the old `if base == nil` guard was dead code
+// (review deleg_dab1e423 task-2 finding 1) — Valid() is the real predicate.
+func unboundFenceBaseChecker(root string, allowRead []string, logger *slog.Logger) *intsecurity.FenceChecker {
+	base := intsecurity.NewFenceChecker(intsecurity.FenceConfig{
+		Enabled:   true,
+		RootPath:  root,
+		AllowRead: allowRead,
+	}, logger)
+	if !base.Valid() {
+		if logger != nil {
+			logger.Warn("unbound fence base checker misconfigured; falling back to the unfenced posture",
+				"root", root)
+		}
+		return nil
+	}
+	return base
 }
 
 // stageS22JobProcessor builds the job processor that drives the agent loop for
