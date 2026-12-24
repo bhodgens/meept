@@ -43,10 +43,11 @@ func str(m map[string]any, key string) string {
 	return v
 }
 
-// jobsDBPath resolves the scheduler's persisted-jobs file (jobs.json in the
-// data dir, per scheduler.Store / WithDataDir(cfg.Daemon.DataDir)).
+// jobsDBPath resolves the scheduler's persisted-jobs SQLite database
+// (scheduler_jobs.db in the data dir, per scheduler.Store /
+// WithDataDir(cfg.Daemon.DataDir); leaf 05/03 moved jobs.json onto it).
 func jobsDBPath(s *harness.Stack) string {
-	return filepath.Join(s.StateDir, "jobs.json")
+	return filepath.Join(s.StateDir, "scheduler_jobs.db")
 }
 
 // claimsDBPath resolves the scheduler's claimed-ticks SQLite store.
@@ -87,24 +88,52 @@ type persistedJob struct {
 	LastError string     `json:"last_error"`
 }
 
-// readPersistedJobs decodes the daemon's jobs.json.
+// readPersistedJobs decodes the daemon's scheduler_jobs.db jobs table
+// (whole-unit JSON rows, leaf 05/03 port of the jobs.json reader — the
+// decoded JobConfig shape and the assertions on it are unchanged).
 func readPersistedJobs(t *testing.T, s *harness.Stack) map[string]persistedJob {
 	t.Helper()
-	data, err := os.ReadFile(jobsDBPath(s))
+	db := openJobsDB(t, s)
+	defer db.Close()
+	rows, err := db.Query(`SELECT value FROM jobs`)
 	if err != nil {
-		t.Fatalf("read jobs.json: %v", err)
+		t.Fatalf("query scheduler_jobs.db jobs: %v", err)
 	}
-	var doc struct {
-		Jobs []persistedJob `json:"jobs"`
+	defer rows.Close()
+	out := make(map[string]persistedJob)
+	for rows.Next() {
+		var value string
+		if err := rows.Scan(&value); err != nil {
+			t.Fatalf("scan job row: %v", err)
+		}
+		var job persistedJob
+		if err := json.Unmarshal([]byte(value), &job); err != nil {
+			t.Fatalf("decode job row: %v", err)
+		}
+		out[job.ID] = job
 	}
-	if err := json.Unmarshal(data, &doc); err != nil {
-		t.Fatalf("decode jobs.json: %v", err)
-	}
-	out := make(map[string]persistedJob, len(doc.Jobs))
-	for _, j := range doc.Jobs {
-		out[j.ID] = j
+	if err := rows.Err(); err != nil {
+		t.Fatalf("iterate job rows: %v", err)
 	}
 	return out
+}
+
+// openJobsDB opens scheduler_jobs.db from a test connection. Read-write on
+// purpose: the daemon's store runs in WAL mode, and a mode=ro open against a
+// WAL database whose -shm file the daemon has not (yet) created fails —
+// matching how this suite opens the claims db read-write above. The test
+// never mutates job rows except through the delivery_test rewind helper.
+func openJobsDB(t *testing.T, s *harness.Stack) *sql.DB {
+	t.Helper()
+	if _, err := os.Stat(jobsDBPath(s)); err != nil {
+		t.Fatalf("scheduler_jobs.db missing: %v", err)
+	}
+	db, err := sql.Open("sqlite", jobsDBPath(s)+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		t.Fatalf("open scheduler_jobs.db: %v", err)
+	}
+	db.SetMaxOpenConns(1)
+	return db
 }
 
 // claimCountForJob opens scheduler_claims.db read-only and counts the claimed

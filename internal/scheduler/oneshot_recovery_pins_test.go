@@ -79,8 +79,8 @@ func newStartedScheduler(t *testing.T, cfg config.SchedulerConfig, opts ...Optio
 
 // Pin 1: a one-shot due 10 minutes ago whose daemon was down at the due
 // instant fires on the next boot ("run at T" = run as soon as possible
-// after T): the row is claimed at the due tick and pruned from jobs.json
-// after the successful run.
+// after T): the row is claimed at the due tick and pruned from the job store
+// (scheduler_jobs.db) after the successful run.
 func TestOneShotOverdueWithinWindowFiresOnBoot(t *testing.T) {
 	dataDir := t.TempDir()
 
@@ -383,8 +383,9 @@ func TestOneShotFutureDueNotFiredAtBoot(t *testing.T) {
 	}
 
 	// fireOneShotOnce's goroutine keeps writing into dataDir AFTER the
-	// shell `touch` creates the marker: executeJob persists jobs.json +
-	// last_wake.json, then the goroutine stamps and PRUNES the row. The
+	// shell `touch` creates the marker: executeJob persists the job row
+	// (scheduler_jobs.db) + last_wake.json, then the goroutine stamps and
+	// PRUNES the row. The
 	// prune (s.store.Remove) is its final write, so waiting for the row to
 	// disappear is a bounded condition that proves every async file write
 	// has settled before t.TempDir()'s RemoveAll runs.

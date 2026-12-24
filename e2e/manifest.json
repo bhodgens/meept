@@ -1495,7 +1495,7 @@
       "status": "implemented",
       "scenarios": [
         "scheduler-04 a timing-kind (one-shot at) agent job pinned to a target session fires at its scheduled instant and lands a delivered receipt (F13a)",
-        "scheduler-05 a target-session delivery records a durable receipt (pending->in_flight->delivered, message_id == turn_id) in jobs.json (F13b)",
+        "scheduler-05 a target-session delivery records a durable receipt (pending->in_flight->delivered, message_id == turn_id) in scheduler_jobs.db (F13b)",
         "scheduler-06 restart redelivery: a stuck in-flight receipt is re-delivered with the SAME MessageID after a daemon restart (at-least-once, idempotent) (F13b)"
       ],
       "note": "05-schedule branch e2e gate rows (F13a/F13b) live beside scheduler-01..03; timing kind fires exercise the robfigAtSchedule one-shot registration path."
@@ -1506,7 +1506,8 @@
       "status": "implemented",
       "scenarios": [
         "autoparity-01 a new_once target job mints a daemon-origin session on first fire, persists target.session_id, and the second fire reuses the same session id (1s floor via the delivery_floor_seconds knob)",
-        "autoparity-02 back-to-back run-now on a freshly delivered target job refuses inside the default 60s delivery floor: scheduler.run_job error carries 'delivery floor active' + the RFC3339 earliest-retry instant, jobs.json holds floor_ends_at, and the daemon log shows the refusal"
+        "autoparity-02 back-to-back run-now on a freshly delivered target job refuses inside the default 60s delivery floor: scheduler.run_job error carries 'delivery floor active' + the RFC3339 earliest-retry instant, scheduler_jobs.db holds floor_ends_at, and the daemon log shows the refusal",
+        "autoparity-03 a legacy jobs.json planted pre-boot migrates into scheduler_jobs.db (renamed jobs.json.migrated-<ts>, claims db co-located), a restart does not re-migrate, and the migrated job fires post-restart with run accounting landing in the db row (D5 sqlite backbone)"
       ],
       "note": "01-delivery-targets branch e2e gate row (C1/C2/C4 parity): jobs seeded via a pre-boot jobs.json overlay because the RPC/HTTP add surfaces gain target params in leaf 02/01 (R6); mint/reuse/floor all run through the live daemon."
     },
@@ -4195,7 +4196,7 @@
       "id": "scheduler-01",
       "suite": "scheduler",
       "diff": "M",
-      "title": "a shell job added via scheduler.add_job fires within its cron window, executes its command, and lands run accounting in jobs.json plus its tick in scheduler_claims.db",
+      "title": "a shell job added via scheduler.add_job fires within its cron window, executes its command, and lands run accounting in scheduler_jobs.db plus its tick in scheduler_claims.db",
       "paths": [
         "internal/scheduler/scheduler.go",
         "internal/scheduler/jobs.go",
@@ -4218,7 +4219,7 @@
       "id": "scheduler-03",
       "suite": "scheduler",
       "diff": "S",
-      "title": "lifecycle: pause stops fires, resume restores, remove deletes the job from the live scheduler and jobs.json",
+      "title": "lifecycle: pause stops fires, resume restores, remove deletes the job from the live scheduler and scheduler_jobs.db",
       "paths": [
         "internal/scheduler/scheduler.go",
         "internal/scheduler/persistence.go",
@@ -4241,7 +4242,7 @@
       "id": "scheduler-05",
       "suite": "scheduler",
       "diff": "S",
-      "title": "a target-session agent job records a durable delivery receipt (status delivered, target_session_id set, message_id == the delivered chat.request turn_id, bounded history) in jobs.json (F13b)",
+      "title": "a target-session agent job records a durable delivery receipt (status delivered, target_session_id set, message_id == the delivered chat.request turn_id, bounded history) in scheduler_jobs.db (F13b)",
       "paths": [
         "internal/scheduler/receipts.go",
         "internal/scheduler/jobs.go",
