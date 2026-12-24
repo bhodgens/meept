@@ -556,6 +556,12 @@ func stageS14SessionHandler(c *Components, cfg *config.Config, logger *slog.Logg
 
 		if projStore != nil {
 			pm := project.NewProjectManager(projStore, recents, cfg.Projects, logger.With("component", "project-manager"))
+			// Issue #318: thread hygiene.worktree_root through the
+			// ProjectsConfig carrier so CreateWorktree resolves its
+			// worktrees dir from config when set (the knob's only reader).
+			if cfg.Hygiene.WorktreeRoot != "" {
+				pm.SetWorktreeRoot(cfg.Hygiene.WorktreeRoot)
+			}
 			c.ProjectManager = pm
 			// Wire the RPC session handler to the project manager so
 			// session.create binds like the services path: explicit

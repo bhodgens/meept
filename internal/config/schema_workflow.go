@@ -353,6 +353,13 @@ type ProjectsConfig struct {
 	// readers — the live knob is security.fence_allow_read. A stale
 	// projects.allow_read_system_paths key loads cleanly and is ignored.
 	AutoSyncOnAttach bool `json:"auto_sync_on_attach"            toml:"auto_sync_on_attach"`
+	// WorktreeRoot is WIRED (issue #318): populated from
+	// hygiene.worktree_root at the daemon boot site
+	// (components_boot_session.go) and consumed by CreateWorktree
+	// (internal/project/worktree.go). Non-empty means worktrees are created
+	// under <root>/<projectID>/<id>; empty keeps the per-project
+	// <project>/.git-worktrees default byte-identical.
+	WorktreeRoot string `json:"worktree_root"                   toml:"worktree_root"`
 }
 
 // ProjectRecentConfig controls the retention policy for recent project paths.

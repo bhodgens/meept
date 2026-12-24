@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/caimlas/meept/internal/config"
 	"github.com/spf13/cobra"
 )
 
@@ -26,8 +27,14 @@ import (
 //   - live-merged: merged, clean, but a live process cwd is inside
 //     (REPORT ONLY — never pruned)
 //
-// Exit postures come from --mode ONLY; this command reads no config so the
-// closeout hook can shell out with a dumb, explicit argument:
+// Exit posture resolution [C4, issue #318]: an explicit --mode always wins.
+// When --mode is ABSENT, the posture is config-driven: the user config is
+// loaded through the CLI's normal MEEPT_HOME-aware posture
+// (config.LoadDefault, with the same top-level-bare-key sanitized retry
+// `worktree prune` uses for machine-emitted configs) and
+// hygiene.closeout_gate supplies the default. This is what keeps the hook
+// dumb — it shells out to bare `meept worktree audit` and the posture comes
+// from the user's config, never from bash:
 //
 //	off  -> always 0 (hook disabled posture)
 //	warn -> always 0, violations printed
@@ -50,15 +57,21 @@ func runWorktreeAudit(args []string, stdout io.Writer, live worktreeLiveFunc) in
 	fs.SetOutput(io.Discard)
 	jsonOut := fs.Bool("json", false, "emit one JSON object per violation on stdout")
 	repoFlag := fs.String("repo", "", "repository to audit (default: current directory)")
-	mode := fs.String("mode", "warn", "exit posture: off, warn, or push")
+	// Issue #318: "" means "flag absent" -> resolve the default posture from
+	// hygiene.closeout_gate in the user config (configWorktreeAuditMode).
+	mode := fs.String("mode", "", "exit posture: off, warn, or push (default: hygiene.closeout_gate from config, else warn)")
 	if err := fs.Parse(args[1:]); err != nil {
 		fmt.Fprintf(stdout, "worktree audit: %v\n", err)
 		return 2
 	}
-	switch *mode {
+	resolvedMode := *mode
+	if resolvedMode == "" {
+		resolvedMode = configWorktreeAuditMode(stdout)
+	}
+	switch resolvedMode {
 	case "off", "warn", "push":
 	default:
-		fmt.Fprintf(stdout, "worktree audit: invalid --mode %q (want off, warn, or push)\n", *mode)
+		fmt.Fprintf(stdout, "worktree audit: invalid mode %q (want off, warn, or push)\n", resolvedMode)
 		return 2
 	}
 
@@ -94,7 +107,7 @@ func runWorktreeAudit(args []string, stdout io.Writer, live worktreeLiveFunc) in
 		}
 	}
 
-	switch *mode {
+	switch resolvedMode {
 	case "off", "warn":
 		return 0
 	default: // push
@@ -105,6 +118,35 @@ func runWorktreeAudit(args []string, stdout io.Writer, live worktreeLiveFunc) in
 		}
 		return 0
 	}
+}
+
+// configWorktreeAuditMode resolves the default exit posture from the user
+// config's hygiene.closeout_gate through the CLI's normal MEEPT_HOME-aware
+// load (config.LoadDefault), with the same sanitized retry for
+// machine-emitted top-level-bare-key configs that worktree prune uses
+// (loadDefaultSanitized). Any failure or unknown value degrades to "warn"
+// (observe-only): the gate blocking a commit must be an explicit user
+// choice, never a load accident.
+func configWorktreeAuditMode(stdout io.Writer) string {
+	gate := "warn"
+	cfg, err := config.LoadDefault()
+	if err != nil {
+		if cfg2, err2 := loadDefaultSanitized(); err2 == nil {
+			cfg = cfg2
+		}
+	}
+	if cfg != nil {
+		if v := cfg.Hygiene.CloseoutGate; v != "" {
+			gate = v
+		}
+	}
+	switch gate {
+	case "off", "warn", "push":
+	default:
+		fmt.Fprintf(stdout, "worktree audit: ignoring invalid hygiene.closeout_gate %q (want off, warn, or push); using warn\n", gate)
+		gate = "warn"
+	}
+	return gate
 }
 
 // worktreeViolation is one classified linked worktree.
@@ -237,11 +279,13 @@ func newWorktreeCmd() *cobra.Command {
 
 The audit command classifies each linked worktree into exactly one class:
 merged-present, stale, dirty-merged, or live-merged, and applies the
-exit posture given by --mode. It reads no config: the closeout hook
-passes the mode explicitly (its value of hygiene.closeout_gate).
+resolved exit posture. An explicit --mode always wins; when --mode is
+absent the posture comes from hygiene.closeout_gate in the user config
+(default warn). This keeps the closeout hook dumb: it shells out to bare
+'meept worktree audit' and the posture is config-driven.
 
 Examples:
-  meept worktree audit                     # warn posture, human output
+  meept worktree audit                     # posture from hygiene.closeout_gate
   meept worktree audit --mode push         # exit 1 on merged-present/stale
   meept worktree audit --json              # one JSON object per violation`,
 	}
@@ -270,7 +314,9 @@ func newWorktreeAuditCmd() *cobra.Command {
 			if repo != "" {
 				args = append(args, "--repo", repo)
 			}
-			args = append(args, "--mode", mode)
+			if mode != "" {
+				args = append(args, "--mode", mode)
+			}
 			if code := runWorktreeAudit(args, os.Stdout, defaultWorktreeLive); code != 0 {
 				os.Exit(code)
 			}
@@ -280,7 +326,7 @@ func newWorktreeAuditCmd() *cobra.Command {
 
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "emit one JSON object per violation on stdout")
 	cmd.Flags().StringVar(&repo, "repo", "", "repository to audit (default: current directory)")
-	cmd.Flags().StringVar(&mode, "mode", "warn", "exit posture: off, warn, or push")
+	cmd.Flags().StringVar(&mode, "mode", "", "exit posture: off, warn, or push (default: hygiene.closeout_gate from config, else warn)")
 
 	return cmd
 }
