@@ -924,8 +924,13 @@ class _CostTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final rollup = mission.rollup;
-    // Only mission-level rollup fields exist in OW-C1 (no per-task/per-plan
-    // cost rows, no budget cap) — bars render the fields that are present.
+    final cap = rollup.budgetCapUsd;
+    // Issue #290: the cap rides the rollup (spent == cost_usd from ONE
+    // response). Absent (null) = no cap set — the pane stays exactly the
+    // pre-#290 rendering (no line, no note). Present: a 'budget cap' bar
+    // sized spent/cap (over-cap clamps full-width red) plus the header
+    // cap figure, red over-cap, muted otherwise.
+    final overCap = cap != null && cap > 0 && rollup.costUsd > cap;
     final bars = <(String, String, double)>[
       ('cost usd', '\$${rollup.costUsd.toStringAsFixed(2)}', 1.0),
       (
@@ -958,24 +963,43 @@ class _CostTab extends StatelessWidget {
                     '\$${rollup.costUsd.toStringAsFixed(2)}',
                     key: const ValueKey('overwatch-cost-total'),
                     style: CyberpunkTypography.headlineLarge.copyWith(
-                      color: OverwatchColors.textPrimary,
+                      color: overCap
+                          ? OverwatchColors.error
+                          : OverwatchColors.textPrimary,
                     ),
                   ),
                   const Spacer(),
-                  // budget cap is NOT in the OW-C1 payload (contract gap):
-                  // per the leaf doc the cap line is omitted with a note.
-                  Text(
-                    'cap n/a — no budget field in payload',
-                    style: CyberpunkTypography.bodySmall.copyWith(
-                      fontSize: 11,
-                      color: OverwatchColors.textMuted,
+                  if (cap != null && cap > 0)
+                    Text(
+                      'cap \$${cap.toStringAsFixed(2)}'
+                      '${overCap ? ' — spent over cap' : ''}',
+                      key: const ValueKey('overwatch-cost-cap'),
+                      style: CyberpunkTypography.bodySmall.copyWith(
+                        fontSize: 11,
+                        color: overCap
+                            ? OverwatchColors.error
+                            : OverwatchColors.textMuted,
+                      ),
                     ),
-                  ),
                 ],
               ),
               const SizedBox(height: 20),
               for (final bar in bars)
                 _CostBar(label: bar.$1, value: bar.$2, fraction: bar.$3),
+              // Issue #290: the spent/cap bar — rendered only when a cap
+              // is set on the goal (older payloads keep the mission-level
+              // list unchanged).
+              if (cap != null && cap > 0) ...[
+                const SizedBox(height: 16),
+                _BreakdownSection(
+                  title: 'budget cap',
+                  costs: {'cap': cap},
+                  total: cap,
+                  overSpent: rollup.costUsd > cap,
+                  spentLabel:
+                      'spent \$${rollup.costUsd.toStringAsFixed(2)} of cap',
+                ),
+              ],
               // Issue #291 breakdown: per-task / per-plan USD bars under
               // the mission summary, sized against the rollup total.
               // Rendered only when the payload carries attributed rows
@@ -1050,15 +1074,20 @@ class _CostBar extends StatelessWidget {
   final String value;
   final double fraction;
 
+  /// Issue #290: forced error-color fill (the spent-over-cap line);
+  /// null falls back to the existing errors/label rule below.
+  final bool? over;
+
   const _CostBar({
     required this.label,
     required this.value,
     required this.fraction,
+    this.over,
   });
 
   @override
   Widget build(BuildContext context) {
-    final over = label == 'errors' && fraction > 0;
+    final overBar = over ?? (label == 'errors' && fraction > 0);
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Row(
@@ -1087,8 +1116,9 @@ class _CostBar extends StatelessWidget {
               child: FractionallySizedBox(
                 widthFactor: fraction.clamp(0.0, 1.0),
                 child: Container(
-                  color: (over ? OverwatchColors.error : OverwatchColors.info)
-                      .withValues(alpha: 0.85),
+                  color:
+                      (overBar ? OverwatchColors.error : OverwatchColors.info)
+                          .withValues(alpha: 0.85),
                 ),
               ),
             ),
@@ -1113,15 +1143,24 @@ class _CostBar extends StatelessWidget {
 /// Issue #291 breakdown block: a titled list of USD bars, one per key
 /// (task id / plan id), each sized against the mission's total rollup
 /// cost. Palette getters only (no-hex gate).
+///
+/// Issue #290: the 'budget cap' section reuses the same bar anatomy for
+/// the spent-over-cap line — [overSpent] flips the bar to the error
+/// color and [spentLabel] replaces the key label with the human
+/// 'spent $X of cap' figure (the bar's value column keeps the cap USD).
 class _BreakdownSection extends StatelessWidget {
   final String title;
   final Map<String, double> costs;
   final double total;
+  final bool overSpent;
+  final String? spentLabel;
 
   const _BreakdownSection({
     required this.title,
     required this.costs,
     required this.total,
+    this.overSpent = false,
+    this.spentLabel,
   });
 
   @override
@@ -1137,15 +1176,18 @@ class _BreakdownSection extends StatelessWidget {
           style: CyberpunkTypography.label.copyWith(
             fontSize: 10,
             letterSpacing: 1.6,
-            color: OverwatchColors.textMuted,
+            color: overSpent
+                ? OverwatchColors.error
+                : OverwatchColors.textMuted,
           ),
         ),
         const SizedBox(height: 8),
         for (final e in entries)
           _CostBar(
-            label: e.key,
+            label: spentLabel ?? e.key,
             value: '\$${e.value.toStringAsFixed(2)}',
             fraction: total <= 0 ? 0 : (e.value / total).clamp(0.0, 1.0),
+            over: overSpent,
           ),
       ],
     );

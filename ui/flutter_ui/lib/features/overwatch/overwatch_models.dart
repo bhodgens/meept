@@ -16,6 +16,12 @@ library;
 /// project-attributed through the session binding.
 const String attentionKindChanges = 'changes';
 
+/// OW-C2 kind tag for the per-goal budget-cap trip (issue #290): a goal
+/// whose recorded spend crossed its persisted budget_cap_usd. The item
+/// resolves through agents.goals.set_budget_cap (raise/re-arm); option C
+/// (stop the goal) rides the client-seamed goal.pause envelope below.
+const String attentionKindBudgetCap = 'budget_cap';
+
 /// One option in an attention card's A/B choice (`options[]`).
 /// `resolve` is the leaf-07 option-level wiring: when the option names an
 /// action with a real backend rpc (today task_approval's reject ->
@@ -226,6 +232,20 @@ class AttentionItem {
 AttentionResolve? resolveForOption(AttentionItem item, AttentionOption opt) {
   final own = opt.resolve;
   if (own != null && own.rpc.isNotEmpty) return own;
+  // Issue #290: budget_cap option C ("stop the goal") names goal.pause but
+  // the feed deliberately carries no envelope for it (server-side
+  // restraint: pause is an existing global RPC, not a per-item one). The
+  // client seam supplies it from the item's own goal_id — the same
+  // posture as the drawer's change-card seams, never an invented call
+  // for any other kind.
+  if (item.kind == attentionKindBudgetCap &&
+      opt.key == 'C' &&
+      item.goalId.isNotEmpty) {
+    return AttentionResolve(
+      rpc: 'goal.pause',
+      params: {'goal_id': item.goalId},
+    );
+  }
   if (!isLiveOption(item, opt)) return null;
   return item.resolve.rpc.isEmpty ? null : item.resolve;
 }
@@ -295,6 +315,10 @@ class MissionGoal {
   final int maxRounds;
   final int roundsStarted;
 
+  /// Issue #290: the goal's per-goal USD budget cap (additive, omitempty
+  /// on the wire). Null == no cap set / older daemon — never 0.
+  final double? budgetCapUsd;
+
   const MissionGoal({
     required this.id,
     required this.employeeId,
@@ -304,6 +328,7 @@ class MissionGoal {
     required this.health,
     required this.maxRounds,
     required this.roundsStarted,
+    this.budgetCapUsd,
   });
 
   factory MissionGoal.fromJson(Map<String, dynamic> json) {
@@ -316,6 +341,7 @@ class MissionGoal {
       health: json['health'] as String? ?? '',
       maxRounds: (json['max_rounds'] as num?)?.toInt() ?? 0,
       roundsStarted: (json['rounds_started'] as num?)?.toInt() ?? 0,
+      budgetCapUsd: (json['budget_cap_usd'] as num?)?.toDouble(),
     );
   }
 
@@ -328,6 +354,7 @@ class MissionGoal {
     'health': health,
     'max_rounds': maxRounds,
     'rounds_started': roundsStarted,
+    if (budgetCapUsd != null) 'budget_cap_usd': budgetCapUsd,
   };
 }
 
@@ -504,6 +531,12 @@ class MissionRollup {
   final Map<String, double> perTask;
   final Map<String, double> perPlan;
 
+  /// Issue #290: the goal's per-goal USD budget cap. Null-safe additive
+  /// key — omitempty on the wire means ABSENT == no cap set, so null is
+  /// distinct from 0 and the COST pane renders no cap line at all
+  /// (never "cap \$0.00") for older payloads.
+  final double? budgetCapUsd;
+
   const MissionRollup({
     required this.costUsd,
     required this.tokensSent,
@@ -512,6 +545,7 @@ class MissionRollup {
     required this.errors,
     this.perTask = const {},
     this.perPlan = const {},
+    this.budgetCapUsd,
   });
 
   factory MissionRollup.fromJson(Map<String, dynamic> json) {
@@ -531,6 +565,8 @@ class MissionRollup {
       errors: (json['errors'] as num?)?.toInt() ?? 0,
       perTask: costMapOf(json['per_task']),
       perPlan: costMapOf(json['per_plan']),
+      // omitempty: absent key (or a non-num) parses null, never 0.
+      budgetCapUsd: (json['budget_cap_usd'] as num?)?.toDouble(),
     );
   }
 
@@ -542,6 +578,8 @@ class MissionRollup {
     'errors': errors,
     if (perTask.isNotEmpty) 'per_task': perTask,
     if (perPlan.isNotEmpty) 'per_plan': perPlan,
+    // Mirror the wire's omitempty posture: null drops, a set cap carries.
+    if (budgetCapUsd != null) 'budget_cap_usd': budgetCapUsd,
   };
 }
 
