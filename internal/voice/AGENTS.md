@@ -346,6 +346,28 @@ selector mapping (all in `internal/voicechild/keys.go`): `SmartTurnMode`,
   seeds each mic with linkSilenceSeedChunks exact zero chunks at dial:
   with B silent on open, the splice's first-byte JoinTimeout gate must
   not depend on greeting audio (0-byte reads never satisfy it).
+- HARD SERIALIZATION (#129, `voice.hard_serialize`, default FALSE =
+  byte-identical; per-row `employee_leg[].hard_serialize`, same
+  row > global tri-state as backchannel_soften): with the toggle ON the
+  coordinator adds two rules on top of T-HR1..T-HR4 (all four stay
+  intact — the new rules never claim/release/steal floors). T-HR6
+  (guard drop): the talk loop's additive `TalkDeps.BackchannelGuard`
+  seam (link loops only, nil elsewhere, consulted at the SAME pre-
+  dispatch choke point as HoldPrompt) DROPS a fresh final whose
+  bracket/asterisk-stripped real residue is <= 2 words while the PEER
+  holds the floor — telemetry kind=backchannel_dropped, and the prompt
+  NEVER parks (the #130 distinction: soften defers, hard serialize
+  deletes; the reacting model never hears it). T-HR5 (flush rule): a
+  parked PEER prompt flushes ONLY on the holder's (idle AND audio-
+  drained) edge — the drained release always, a margin release ONLY
+  when the same TailActive machinery proved the tail quiet at the fire,
+  and NEVER on the chain watchdog's busy-bypass; the floor itself still
+  releases bounded (T-HR3), the park waits kind=park_flush_deferred, and
+  NoteAudioDrained (no second signal) discharges it on the stream's
+  real drain edge. Hard defer arms NO force-flush timer (a timer flush
+  into unproven audio is what the rule forbids). COST: interjections
+  lost + >=1 s inter-turn gaps — DECISION OWNER: operator ear-check,
+  never an agent self-approval. Pins: TestHardSerialize* in link_test.go.
 
 ## Media splice: reorder, pacing, barge-in
 

@@ -189,3 +189,38 @@ func TestExistingRowHelpersUnaffectedByAcousticRows(t *testing.T) {
 		t.Error("GuidedIntakeFor has no global default: absent row pointer = off")
 	}
 }
+
+// TestHardSerializeFor pins the #129 resolver matrix (row > global >
+// default false, the BackchannelSoftenFor shape exactly).
+func TestHardSerializeFor(t *testing.T) {
+	cfg := config.DefaultConfig().Voice
+	if HardSerializeFor(cfg, "tweaker") {
+		t.Error("absent global + absent row must resolve false (byte-identical default)")
+	}
+	tr := true
+	fl := false
+	cfg.HardSerialize = &tr // global on
+	if !HardSerializeFor(cfg, "plain") {
+		t.Error("global true must bind for a row-less read")
+	}
+	cfg.EmployeeLeg = []config.EmployeeLegConfig{
+		{Employee: "tweaker", Leg: LegLocal, HardSerialize: new(false)},
+	}
+	if HardSerializeFor(cfg, "tweaker") {
+		t.Error("explicit-false row must override a true global")
+	}
+	cfg.EmployeeLeg = []config.EmployeeLegConfig{
+		{Employee: "tweaker", Leg: LegLocal, HardSerialize: new(true)},
+	}
+	if !HardSerializeFor(cfg, "tweaker") {
+		t.Error("row true must win")
+	}
+	// ResolveAcoustics carries the same precedence (row > global).
+	cfg.HardSerialize = &fl
+	if a := ResolveAcoustics(cfg, "tweaker"); !a.HardSerialize {
+		t.Error("ResolveAcoustics row true must beat the false global")
+	}
+	if a := ResolveAcoustics(cfg, "plain"); a.HardSerialize {
+		t.Error("ResolveAcoustics row-less read inherits the false global")
+	}
+}

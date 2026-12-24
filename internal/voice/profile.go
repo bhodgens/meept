@@ -37,6 +37,7 @@ type Acoustics struct {
 	SilencePromptSeconds int
 	SilenceHangupAfterS  int
 	BackchannelSoften    bool
+	HardSerialize        bool
 }
 
 // employeeEntry finds the voice.employee_leg row for employeeID, or nil
@@ -143,6 +144,7 @@ func ResolveAcoustics(cfg config.VoiceConfig, employeeID string) Acoustics {
 		SilencePromptSeconds: cfg.SilencePromptSeconds,
 		SilenceHangupAfterS:  cfg.SilenceHangupAfterSeconds,
 		BackchannelSoften:    cfg.BackchannelSoften != nil && *cfg.BackchannelSoften,
+		HardSerialize:        cfg.HardSerialize != nil && *cfg.HardSerialize,
 	}
 	if entry == nil {
 		return a
@@ -164,6 +166,7 @@ func ResolveAcoustics(cfg config.VoiceConfig, employeeID string) Acoustics {
 	a.SilencePromptSeconds = pickInt(entry.SilencePromptSeconds, a.SilencePromptSeconds)
 	a.SilenceHangupAfterS = pickInt(entry.SilenceHangupAfterSeconds, a.SilenceHangupAfterS)
 	a.BackchannelSoften = pickBool(entry.BackchannelSoften, a.BackchannelSoften)
+	a.HardSerialize = pickBool(entry.HardSerialize, a.HardSerialize)
 	return a
 }
 
@@ -220,4 +223,16 @@ func BackchannelSoftenFor(cfg config.VoiceConfig, employeeID string) bool {
 		return *entry.BackchannelSoften
 	}
 	return cfg.BackchannelSoften != nil && *cfg.BackchannelSoften
+}
+
+// HardSerializeFor resolves one call's #129 hard-serialization flag
+// (voice.hard_serialize global + voice.employee_leg row, same tri-state
+// shape as BackchannelSoftenFor): row > global > default false. OFF is
+// today's coordinator, byte-identical. The link-RPC wiring passes the
+// per-side resolved value into LinkDeps.HardSerializeFor.
+func HardSerializeFor(cfg config.VoiceConfig, employeeID string) bool {
+	if entry := employeeEntry(cfg, employeeID); entry != nil && entry.HardSerialize != nil {
+		return *entry.HardSerialize
+	}
+	return cfg.HardSerialize != nil && *cfg.HardSerialize
 }
