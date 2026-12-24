@@ -637,6 +637,21 @@ func parkedPromptIsShort(loop *TalkLoop) bool {
 	return wordCount(h.text) <= backchannelMaxWords
 }
 
+// parkedPromptPresent reports whether the side's loop currently holds a
+// parked prompt (any length). Gate for the #129 T-HR5 defer branch:
+// deferring a flush with nothing parked only records stale pending state
+// and emits phantom telemetry (#129 regression review). Same heldMu
+// nesting rule as parkedPromptIsShort above.
+func parkedPromptPresent(loop *TalkLoop) bool {
+	if loop == nil {
+		return false
+	}
+	loop.heldMu.Lock()
+	h := loop.held
+	loop.heldMu.Unlock()
+	return h != nil
+}
+
 // armSoftenedFlushLocked (re-)arms the one bounded force-flush for the
 // peer side's softened backchannel and records the pending state. Callers
 // hold c.mu. The timer flushes via FlushHeld, which the loop re-gates: a
@@ -1478,6 +1493,19 @@ func (c *LinkTurnCoordinator) releaseFloor(side, ccid string, seq, gen uint64, r
 			hardDefer = spTail.TailActive(margin)
 		}
 	}
+	// #129 regression review: with NOTHING parked on the peer, a defer
+	// is vacuous — recording a pending ccid would arm a phantom
+	// park_flush_released when that turn's late drain edge arrives
+	// (against whatever the peer parks since), and the telemetry line
+	// fires on an empty slot. Drop the defer (the normal flush path
+	// below no-ops on an empty park) and clear any STALE pending for
+	// this side so an earlier deferral cannot mis-attribute either.
+	if hardDefer && !parkedPromptPresent(peerLoop) {
+		hardDefer = false
+		c.clearSoftenedFlushLocked(peerSide)
+		c.pendingFlushCcid = ""
+		c.pendingFlushSide = ""
+	}
 	if hardDefer {
 		softenDefer = false
 		// The pending drain-edge deferral supersedes any live soften
@@ -1493,7 +1521,13 @@ func (c *LinkTurnCoordinator) releaseFloor(side, ccid string, seq, gen uint64, r
 		c.armSoftenedFlushLocked(peerSide, reason)
 	} else if stillCurrent {
 		c.clearSoftenedFlushLocked(peerSide)
-		if c.pendingFlushSide == peerSide && c.pendingFlushCcid == ccid {
+		// Any REAL flush path for this peer clears the pending
+		// deferral by SIDE, not by ccid: a defer recorded for an
+		// earlier holder turn stays stale once the park flushed here,
+		// and its late drain edge would otherwise emit a phantom
+		// park_flush_released + FlushHeld against whatever the peer
+		// parked since (#129 regression review).
+		if c.pendingFlushSide == peerSide {
 			c.pendingFlushCcid = ""
 			c.pendingFlushSide = ""
 		}

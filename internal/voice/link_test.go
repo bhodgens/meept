@@ -3486,3 +3486,141 @@ func TestHardSerializeManagerSeamReachesOpenCoordinator(t *testing.T) {
 		t.Fatalf("Close: %v", err)
 	}
 }
+
+// RR-129-A (regression review, park-presence gate): a hard defer with
+// NOTHING parked on the peer is vacuous — the old code recorded a
+// pendingFlush ccid and emitted park_flush_deferred telemetry against an
+// empty slot, arming a phantom park_flush_released when that holder
+// turn's late drain edge arrived. Deterministic shape: A holds, chains
+// to a second margin fire with its tail AUDIBLE (feed loop, HS-3/4
+// shape) — B never parks. New code: no defer telemetry, no pending
+// state, no phantom discharge on the late drain edge.
+func TestHardSerializeVacuousDeferNotRecorded(t *testing.T) {
+	var tailBuf syncBuffer
+	c2 := newTestCoordinator(150*time.Millisecond, slog.New(slog.NewTextHandler(&tailBuf, nil)))
+	c2.SetHardSerialize(true)
+	const ccid = "ls-vacuous-defer"
+	startSeamSplice(t, c2, LinkSideA, ccid)
+	bindSideBLoopHard(t, c2, &tailBuf, &holdTurns{reply: "ok."}, "")
+
+	c2.TurnStateFor(LinkSideA)(ccid, 1, TurnKindStart) // A holds the floor
+	c2.TurnStateFor(LinkSideA)(ccid, 1, TurnKindFinal) // margin armed
+
+	feedStop := make(chan struct{})
+	feedDone := make(chan struct{})
+	go func() {
+		defer close(feedDone)
+		ticker := time.NewTicker(20 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-feedStop:
+				return
+			case <-ticker.C:
+				_ = feedChild(ccid)
+			}
+		}
+	}()
+	waitFor(t, 3*time.Second, "margin released the floor with audible tail", func() bool {
+		logs := tailBuf.String()
+		return strings.Contains(logs, "kind=floor_released") &&
+			strings.Contains(logs, "reason=margin")
+	})
+	close(feedStop)
+	<-feedDone
+	c2.mu.Lock()
+	pendingSet := c2.pendingFlushCcid != ""
+	c2.mu.Unlock()
+	if pendingSet {
+		t.Fatal("vacuous defer recorded a pendingFlush for an empty peer park")
+	}
+	if strings.Contains(tailBuf.String(), "kind=park_flush_deferred") {
+		t.Fatalf("park_flush_deferred telemetry fired with nothing parked:\n%s", tailBuf.String())
+	}
+	// The late drain edge of the released turn must now be inert.
+	c2.NoteAudioDrained(ccid)
+	time.Sleep(100 * time.Millisecond)
+	if strings.Contains(tailBuf.String(), "kind=park_flush_released") {
+		t.Fatalf("phantom park_flush_released after vacuous defer:\n%s", tailBuf.String())
+	}
+	assertFloorInvariant(t, c2, "after RR-129-A")
+}
+
+// RR-129-B (regression review, stale pending clear): a defer records
+// holder turn ccid1; the park then flushes through a REAL path (a later
+// drained release, ccid2). The old clear-if-ccid-match left the stale
+// ccid1 pending; its late drain edge fired a phantom park_flush_released
+// + FlushHeld against whatever the peer parked since. New code: any
+// real-flush release clears the pending by SIDE.
+func TestHardSerializeStalePendingClearedBySide(t *testing.T) {
+	var tailBuf syncBuffer
+	c2 := newTestCoordinator(150*time.Millisecond, slog.New(slog.NewTextHandler(&tailBuf, nil)))
+	c2.SetHardSerialize(true)
+	const ccid1 = "ls-stale-a"
+	startSeamSplice(t, c2, LinkSideA, ccid1)
+	turnsB := &holdTurns{reply: "ok."}
+	loopB := bindSideBLoopHard(t, c2, &tailBuf, turnsB, "")
+
+	stateA := c2.TurnStateFor(LinkSideA)
+	stateA(ccid1, 1, TurnKindStart) // A holds
+	loopB.frames <- finalPrompt("cc-b-1", "Can you summarize the quarterly numbers?")
+	waitFor(t, 2*time.Second, "B parks under A", func() bool { return loopHeldPrompt(loopB) })
+
+	// Margin fire #2 with an audible tail -> hard defer, pending=ccid1.
+	stateA(ccid1, 1, TurnKindFinal)
+	feedStop := make(chan struct{})
+	go func() {
+		ticker := time.NewTicker(20 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-feedStop:
+				return
+			case <-ticker.C:
+				_ = feedChild(ccid1)
+			}
+		}
+	}()
+	waitFor(t, 3*time.Second, "defer telemetry", func() bool {
+		return strings.Contains(tailBuf.String(), "kind=park_flush_deferred")
+	})
+	close(feedStop)
+	c2.mu.Lock()
+	pendingAfterDefer := c2.pendingFlushCcid == ccid1 && c2.pendingFlushSide == LinkSideB
+	c2.mu.Unlock()
+	if !pendingAfterDefer {
+		t.Fatal("defer did not record the pending deferral (setup broken)")
+	}
+
+	// A re-claims with a fresh turn (no chain flag: the margin release
+	// cleared lastFinalCcid), finalizes, and its CLEAN drain edge runs
+	// the real flush path (reason=drained -> no hardDefer -> normal
+	// flush + pending clear).
+	const ccid2 = "ls-stale-b"
+	stateA(ccid2, 3, TurnKindStart)
+	stateA(ccid2, 3, TurnKindFinal)
+	c2.NoteAudioDrained(ccid2)
+	waitFor(t, 3*time.Second, "park flushed on drained release", func() bool {
+		return turnsB.count() == 1
+	})
+	c2.mu.Lock()
+	pendingStale := c2.pendingFlushCcid == ccid1
+	c2.mu.Unlock()
+	if pendingStale {
+		t.Fatal("stale pendingFlush for ccid1 survived a real flush of the park")
+	}
+
+	// Re-park is not needed to pin the reviewed flaw: the phantom path
+	// is the late drain edge of ccid1 discharging a pending that a real
+	// flush already consumed. With the clear-by-side fix, that edge is
+	// inert: no park_flush_released, no second dispatch.
+	c2.NoteAudioDrained(ccid1)
+	time.Sleep(150 * time.Millisecond)
+	if strings.Contains(tailBuf.String(), "kind=park_flush_released") {
+		t.Fatalf("phantom park_flush_released from stale pending:\n%s", tailBuf.String())
+	}
+	if turnsB.count() != 1 {
+		t.Fatalf("stale discharge dispatched a second B turn (%d, want 1)", turnsB.count())
+	}
+	assertFloorInvariant(t, c2, "after RR-129-B")
+}
