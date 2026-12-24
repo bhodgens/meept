@@ -1,9 +1,11 @@
 //go:build e2e
 
 // Suite project-binding: per-session project resolution — CreateOrResolve
-// idempotently adopting the same directory via the sidecar id, and the
+// idempotently adopting the same directory via the sidecar id, the
 // no-global-active-project-fallback invariant (an unbound session is
-// unaffected by another session's binding).
+// unaffected by another session's binding), and the C6 per-install
+// project scratch override reaching the live jail
+// (project_scratch_override_test.go).
 package projectbinding
 
 import (

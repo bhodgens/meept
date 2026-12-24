@@ -184,8 +184,8 @@ Disposition (ruling 6a):
 | C1 hygiene block + defaults + validation | TestHygieneConfig_* (internal/config) | config loads via TestConfigLoads-class boot test | PENDING |
 | C1 absorbed knob warnings + wiring | TestWorkflowKnob_Deprecation* (internal/config), TestCreateWorktree_MaxLimit (internal/project) | - | PENDING |
 | C2 sessionExtraRoots resolution + override precedence | TestSessionExtraRoots_* (internal/agent) | - | PENDING |
-| C3 unbound writes-only jail, both directions | TestUnboundJail_* (internal/agent + internal/security) | e2e tools-filesystem suite row | PENDING |
-| C6 project scratch override store+RPC+CLI | TestProjectScratchOverride_* (internal/project, internal/rpc) | e2e project-binding row | PENDING |
+| C3 unbound writes-only jail, both directions | TestUnboundJail_* (internal/agent + internal/security) | TestUnboundSessionScratchJailWritesOnly (e2e/suites/tools-filesystem/unbound_jail_test.go) — LANDED | DONE |
+| C6 project scratch override store+RPC+CLI | TestProjectScratchOverride_* (internal/project, internal/rpc) | TestProjectScratchOverrideReachesJail (e2e/suites/project-binding/project_scratch_override_test.go) — LANDED | DONE |
 | C4 audit classes + exit-code modes | TestWorktreeAudit_* (cmd/meept) | script selftest (temp repo fixture) | PENDING |
 | C5 prune predicate refusals (dirty/live) | TestWorktreePrune_* (cmd/meept) | script selftest | PENDING |
 
@@ -311,8 +311,10 @@ job.
 3. Script selftests: closeout hook selftest + prune selftest against a
    throwaway temp repo fixture (created and removed inside
    /Volumes/tmp or $TMPDIR - never in the repo).
-4. e2e rows: tools-filesystem (unbound jail), project-binding (scratch
-   override) under `-tags e2e`.
+4. e2e rows: tools-filesystem (unbound jail —
+   TestUnboundSessionScratchJailWritesOnly), project-binding (scratch
+   override — TestProjectScratchOverrideReachesJail) under `-tags e2e`;
+   both LANDED and green (fix/hygiene-e2e-rows).
 5. `make agents-check` (docs pointer ratchet) - configuration.md updates
    land with the config leaf, so this must pass at integration.
 6. Post-merge: re-run 1-4 scoped to the merged diff, then closeout
