@@ -56,6 +56,17 @@ func NewSQLiteJournal(dbPath string, logger *slog.Logger) (*SQLiteJournal, error
 		db.Close()
 		return nil, fmt.Errorf("turnjournal: failed to migrate turn_journal: %w", err)
 	}
+	// One-time versioned data migrations (issue #312: pre-#257 stale
+	// per-round run_closed rows). Runs here — at journal open — because
+	// this constructor is the sole production entry point (boot
+	// components wiring opens the store before rehydrate reads OpenRuns
+	// and before PruneClosedRuns sweeps retention, so the migrated rows
+	// feed both). A failed migration closes the handle and refuses the
+	// open, same posture as a failed schema migrate.
+	if err := applyJournalMigrations(db, logger); err != nil {
+		db.Close()
+		return nil, err
+	}
 	logger.Info("turn journal initialized", "path", dbPath)
 	return &SQLiteJournal{db: db, logger: logger}, nil
 }
