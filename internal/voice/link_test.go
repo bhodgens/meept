@@ -3131,3 +3131,358 @@ func TestLinkManagerOpenResolvesBackchannelSoftenPerSide(t *testing.T) {
 	// by the manager-seam pin inside TestBackchannelSoftenPadAndMargin
 	// Values (BS-1) — left unmodified on purpose.
 }
+
+// ---------------------------------------------------------------------------
+// voice.hard_serialize (#129) — hard turn serialization pinning.
+// T-HR5 (parked flush ONLY at holder idle+drained) and T-HR6
+// (backchannel-class DROP at the child guard while the peer holds the
+// floor). Toggle OFF (the default in EVERY test above): the existing
+// coordinator suite runs unmodified and green — byte-identical.
+// ---------------------------------------------------------------------------
+
+// bindSideBLoopHard binds a REAL B loop carrying BOTH production seams
+// (BackchannelGuard + HoldPrompt + TurnState) and parks heldText under
+// holder A (bindSideBLoopText's shape + the #129 guard).
+func bindSideBLoopHard(t *testing.T, c *LinkTurnCoordinator, buf *syncBuffer, turnsB *holdTurns, heldText string) *TalkLoop {
+	t.Helper()
+	logger := slog.New(slog.NewTextHandler(buf, nil))
+	loopB := NewTalkLoop(TalkDeps{
+		Supervisor:       &cannedSupervisor{},
+		Turns:            turnsB,
+		SessionFor:       constSession(SessionHandle{ID: "s", ConversationID: "c"}),
+		Send:             (&recordSink{}).Send,
+		OnEnd:            func(ccid, reason string) {},
+		Logger:           logger,
+		BackchannelGuard: c.BackchannelGuardFor(LinkSideB),
+		HoldPrompt:       c.HoldPromptFor(LinkSideB),
+		TurnState:        c.TurnStateFor(LinkSideB),
+	}, TalkLoopConfig{})
+	c.Bind(LinkSideB, loopB)
+	cancelB, doneB := runLoop(t, loopB, "cc-b-drain")
+	t.Cleanup(func() { cancelB(); <-doneB })
+	if heldText != "" {
+		stateA := c.TurnStateFor(LinkSideA)
+		stateA("cc-a-drain", 1, TurnKindStart)
+		loopB.frames <- finalPrompt("cc-b-drain", heldText)
+		waitFor(t, 2*time.Second, "park "+heldText, func() bool { return loopHeldPrompt(loopB) })
+	}
+	return loopB
+}
+
+// HS-1 (issue pin 1): a 1-word prompt arriving while the PEER holds the
+// floor is DROPPED at the guard through the REAL production seam chain
+// (talk loop EventPrompt branch -> deps.BackchannelGuard ->
+// coordinator closure): NO park row (prompt_held never logged, the loop
+// slot stays empty), and NO later flush — after the holder's drained
+// release frees the floor, the interjection is still never dispatched.
+func TestHardSerializeOneWordPromptDroppedWhilePeerHolds(t *testing.T) {
+	var buf syncBuffer
+	turnsB := &holdTurns{reply: "ok."}
+	c := newTestCoordinator(time.Hour, slog.New(slog.NewTextHandler(&buf, nil)))
+	c.SetHardSerialize(true)
+	loopB := bindSideBLoopHard(t, c, &buf, turnsB, "")
+
+	// A holds the floor mid-turn.
+	stateA := c.TurnStateFor(LinkSideA)
+	stateA("cc-a-drain", 1, TurnKindStart)
+
+	loopB.frames <- finalPrompt("cc-b-drain", "Sure.")
+	waitFor(t, 2*time.Second, "backchannel_dropped telemetry", func() bool {
+		return strings.Contains(buf.String(), "kind=backchannel_dropped") &&
+			strings.Contains(buf.String(), "reason=peer_holds_floor")
+	})
+	if loopHeldPrompt(loopB) {
+		t.Fatal("dropped backchannel took the PARK slot (must never park)")
+	}
+	if turnsB.count() != 0 {
+		t.Fatal("dropped backchannel dispatched")
+	}
+	if strings.Contains(buf.String(), "kind=prompt_held") {
+		t.Fatalf("prompt_held row exists for a dropped backchannel:\n%s", buf.String())
+	}
+
+	// A's drained release must NOT resurrect the drop: no later flush.
+	stateA("cc-a-drain", 1, TurnKindFinal)
+	c.NoteAudioDrained("cc-a-drain")
+	waitFor(t, 3*time.Second, "floor released", func() bool {
+		return strings.Contains(buf.String(), "kind=floor_released")
+	})
+	time.Sleep(200 * time.Millisecond)
+	if turnsB.count() != 0 {
+		t.Fatal("dropped backchannel dispatched AFTER the peer released (park-and-flush shape)")
+	}
+	if strings.Contains(buf.String(), "kind=prompt_released") {
+		t.Fatalf("prompt_released row for a dropped backchannel:\n%s", buf.String())
+	}
+	assertFloorInvariant(t, c, "after HS-1 drop")
+}
+
+// HS-2 (issue pin 2, threshold boundary): a 3-word prompt while the peer
+// holds the floor is NOT backchannel-class — it still PARKS (prompt_held)
+// and flushes normally; 1- and 2-word prompts (and a 2-word residue
+// behind bracket artifacts) drop.
+func TestHardSerializeWordCountThresholdBoundary(t *testing.T) {
+	// Classifier boundary directly (the seam's input).
+	drops := []string{"Sure.", "Got it.", "[laughs] Sure.", "(uh-huh)"}
+	parks := []string{"What about the budget?", "Yes, do that now."}
+	for _, s := range drops {
+		if !backchannelClassPrompt(s) {
+			t.Errorf("%q must be backchannel-class (real residue <= 2 words)", s)
+		}
+	}
+	for _, s := range parks {
+		if backchannelClassPrompt(s) {
+			t.Errorf("%q must NOT be backchannel-class", s)
+		}
+	}
+
+	// End to end: the 3-word prompt parks under the holder, then flushes
+	// at the drained release.
+	var buf syncBuffer
+	turnsB := &holdTurns{reply: "ok."}
+	c := newTestCoordinator(time.Hour, slog.New(slog.NewTextHandler(&buf, nil)))
+	c.SetHardSerialize(true)
+	loopB := bindSideBLoopHard(t, c, &buf, turnsB, "What about the budget?")
+	if strings.Contains(buf.String(), "kind=backchannel_dropped") {
+		t.Fatalf("3-word prompt was dropped:\n%s", buf.String())
+	}
+	if !loopHeldPrompt(loopB) {
+		t.Fatal("3-word prompt did not park")
+	}
+	stateA := c.TurnStateFor(LinkSideA)
+	stateA("cc-a-drain", 1, TurnKindFinal)
+	c.NoteAudioDrained("cc-a-drain")
+	waitFor(t, 3*time.Second, "parked 3-word prompt flushes on drained release", func() bool {
+		return turnsB.count() == 1
+	})
+	if !strings.Contains(buf.String(), "reason=drained") {
+		t.Fatalf("flush must ride the drained release:\n%s", buf.String())
+	}
+	assertFloorInvariant(t, c, "after HS-2 flush")
+}
+
+// HS-3 + HS-4 (issue pins 3 and 4): a parked peer prompt does NOT flush
+// while holder audio is still active even though the holder is idle —
+// the bounded margin fire with the tail AUDIBLE (TailActive true, the
+// existing drain-edge machinery) releases the floor but defers the peer
+// flush (kind=park_flush_deferred, the park survives, NO timer force-
+// flush); the parked prompt then flushes ONLY on the idle+drained edge
+// (the stream's real NoteAudioDrained discharge).
+func TestHardSerializeFlushWaitsForIdleAndDrained(t *testing.T) {
+	var tailBuf syncBuffer
+	c2 := newTestCoordinator(150*time.Millisecond, slog.New(slog.NewTextHandler(&tailBuf, nil)))
+	c2.SetHardSerialize(true)
+	const ccid = "ls-hard-tail"
+	startSeamSplice(t, c2, LinkSideA, ccid)
+	turnsB := &holdTurns{reply: "ok."}
+	loopB := bindSideBLoopHard(t, c2, &tailBuf, turnsB, "")
+	c2.TurnStateFor(LinkSideA)(ccid, 1, TurnKindStart) // A holds the floor
+	// Park B under A's claim with a full question (hard mode drops
+	// shorts; the T-HR5 flush RULE is text-class-independent).
+	loopB.frames <- finalPrompt("cc-b-drain", "Can you summarize the quarterly numbers?")
+	waitFor(t, 2*time.Second, "B parks under A", func() bool { return loopHeldPrompt(loopB) })
+
+	c2.TurnStateFor(LinkSideA)(ccid, 1, TurnKindFinal) // idle: margin armed at 150ms
+	// Keep A's tail AUDIBLE until BOTH margin fires have landed: pump
+	// bytes keep TailActive true (T-HR3's live-tail shape). Feeding runs
+	// in a goroutine so no wall-clock race exists between the (race-load
+	// drifted) fire times and the feed window: the tail is provably
+	// audible at fire 1 (else no re-arm) AND at fire 2 (else no defer).
+	feedStop := make(chan struct{})
+	feedDone := make(chan struct{})
+	go func() {
+		defer close(feedDone)
+		ticker := time.NewTicker(20 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-feedStop:
+				return
+			case <-ticker.C:
+				_ = feedChild(ccid)
+			}
+		}
+	}()
+	// Fire 1 rearms, fire 2 releases the floor (bounded, T-HR3) — but
+	// the tail is STILL audible at fire 2: the flush must DEFER.
+	// (floor_released logs BEFORE park_flush_deferred in the same
+	// goroutine, so the wait requires both lines — #239 flake class.)
+	waitFor(t, 3*time.Second, "margin released the floor and deferred the flush", func() bool {
+		logs := tailBuf.String()
+		return strings.Contains(logs, "kind=floor_released") &&
+			strings.Contains(logs, "reason=margin") &&
+			strings.Contains(logs, "kind=park_flush_deferred")
+	})
+	if !strings.Contains(tailBuf.String(), "kind=park_flush_deferred") {
+		t.Fatalf("audible-tail margin release must defer the parked flush:\n%s", tailBuf.String())
+	}
+	if turnsB.count() != 0 {
+		t.Fatal("parked prompt flushed while holder audio was still active (pin 3 violation)")
+	}
+	if !loopHeldPrompt(loopB) {
+		t.Fatal("deferred park vanished (must survive, no force-flush timer)")
+	}
+	c2.mu.Lock()
+	noForcedFlush := c2.softenTimer == nil
+	c2.mu.Unlock()
+	if !noForcedFlush {
+		t.Fatal("hard defer armed a soften force-flush timer (T-HR5 defers to the drain edge only)")
+	}
+
+	// PIN 4: the idle+drained edge flushes it — the same stream's real
+	// drain signal (NoteAudioDrained, the existing drain-edge seam)
+	// discharges the deferred park.
+	stopFeeding := make(chan struct{})
+	go func() {
+		ticker := time.NewTicker(20 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-stopFeeding:
+				return
+			default:
+				_ = feedChild(ccid)
+				<-ticker.C
+			}
+		}
+	}()
+	// Let the fed backlog play out, then signal the true drain edge.
+	time.Sleep(120 * time.Millisecond)
+	close(stopFeeding)
+	c2.NoteAudioDrained(ccid)
+	waitFor(t, 3*time.Second, "deferred park flushes on the drain edge", func() bool {
+		return turnsB.count() == 1
+	})
+	if !strings.Contains(tailBuf.String(), "kind=park_flush_released") {
+		t.Fatalf("drain-edge discharge telemetry missing:\n%s", tailBuf.String())
+	}
+	assertFloorInvariant(t, c2, "after HS-3/4")
+}
+
+// HS-5 (issue pin 5): the FLOOR HOLDER's own prompts are unaffected by
+// the guard — a same-side 1-word follow-up while it holds the floor is
+// allowed (claim/supersede), never dropped; and with the toggle OFF the
+// guard closure drops NOTHING at all (byte-identical default).
+func TestHardSerializeHolderOwnPromptsUnaffected(t *testing.T) {
+	var buf syncBuffer
+	c := newTestCoordinator(time.Hour, slog.New(slog.NewTextHandler(&buf, nil)))
+	c.SetHardSerialize(true)
+	guardA := c.BackchannelGuardFor(LinkSideA)
+	if !c.HoldPromptFor(LinkSideA)(Instance{CallControlID: "cc-a"}, func() {}) {
+		t.Fatal("A's first claim must be allowed")
+	}
+	c.TurnStateFor(LinkSideA)("cc-a", 1, TurnKindStart)
+	// A is the HOLDER: its own short prompt must NOT drop (the guard
+	// only ever drops while the PEER holds).
+	if guardA(Instance{CallControlID: "cc-a"}, "Sure.") {
+		t.Fatal("holder's own backchannel-class prompt was dropped")
+	}
+	if !c.HoldPromptFor(LinkSideA)(Instance{CallControlID: "cc-a"}, func() {}) {
+		t.Fatal("holder same-side follow-up must still be allowed")
+	}
+	// Toggle OFF: the guard never drops, even with the peer holding.
+	c2 := newTestCoordinator(time.Hour, linkDiscard())
+	guardB := c2.BackchannelGuardFor(LinkSideB)
+	if !c2.HoldPromptFor(LinkSideA)(Instance{CallControlID: "cc-a"}, func() {}) {
+		t.Fatal("A claim on the idle coordinator must be allowed")
+	}
+	if guardB(Instance{CallControlID: "cc-b"}, "Sure.") {
+		t.Fatal("hard serialize OFF must drop nothing (byte-identical default)")
+	}
+	// Guard on a closed coordinator never drops either (teardown shape).
+	c2.Shutdown()
+	if guardB(Instance{CallControlID: "cc-b"}, "Sure.") {
+		t.Fatal("closed coordinator must not act as a drop guard")
+	}
+}
+
+// HS-6: the residue classifier mirrors the CHILD gate's shape rule:
+// bracket/asterisk paralinguistic runs are stripped BEFORE counting,
+// pinned against internal/voicechild/pipeline.go's bracketedTokenRe
+// literal so the two copies cannot drift silently.
+func TestHardSerializeResidueMirrorPinsChildRule(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join("..", "..", "internal", "voicechild", "pipeline.go"))
+	if err != nil {
+		t.Skipf("child pipeline source unavailable: %v", err)
+	}
+	marker := "var bracketedTokenRe = regexp.MustCompile(`"
+	_, rest, ok := strings.Cut(string(src), marker)
+	if !ok {
+		t.Fatal("child bracketedTokenRe marker not found — the daemon-side mirror must be re-checked")
+	}
+	lit, _, ok := strings.Cut(rest, "`")
+	if !ok {
+		t.Fatal("child bracketedTokenRe literal unterminated")
+	}
+	if lit != linkNonSpeechTokenRe.String() {
+		t.Fatalf("mirror drift: daemon %q vs child %q", linkNonSpeechTokenRe.String(), lit)
+	}
+	// Behavior parity for the classifier's unit (residue word count).
+	cases := []struct {
+		text string
+		want int
+	}{
+		{"Sure.", 1},
+		{"Got it.", 2},
+		{"(uh-huh)", 0},
+		{"[laughs] Sure thing.", 2},
+		{"hello [music (fade)", 1}, // the "(fade)" closer ends the run; "hello" stays
+		{"What about the budget?", 4},
+	}
+	for _, tc := range cases {
+		if got := realWordCount(tc.text); got != tc.want {
+			t.Errorf("realWordCount(%q) = %d, want %d", tc.text, got, tc.want)
+		}
+	}
+}
+
+// HS-7: production reachability — LinkDeps.HardSerialize lands on every
+// link coordinator at Open (and the OFF default leaves it byte-identical
+// zero-state), mirroring BS-1's manager-seam pin.
+func TestHardSerializeManagerSeamReachesOpenCoordinator(t *testing.T) {
+	leg := newLinkFakeLeg(t)
+	reg := NewLinkTurnRegistry(linkDiscard())
+	m, err := NewLinkManager(LinkDeps{
+		Leg:               leg,
+		Store:             &linkFakeStore{calls: map[string][]TranscriptLine{}},
+		Turns:             reg,
+		DialTimeout:       3 * time.Second,
+		RetainEnded:       time.Hour,
+		TurnMargin:        25 * time.Millisecond,
+		HardSerialize:     true,
+		BackchannelSoften: true,
+		Logger:            linkDiscard(),
+	})
+	if err != nil {
+		t.Fatalf("NewLinkManager: %v", err)
+	}
+	link, err := m.Open(context.Background(), "alice", "bob")
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	coord, _ := reg.Lookup("local:link-a-" + link.ID[len("link-"):])
+	if coord == nil {
+		t.Fatal("coordinator unresolved")
+	}
+	coord.mu.Lock()
+	on := coord.hardSerialize
+	pad := coord.pad
+	margin := coord.margin
+	coord.mu.Unlock()
+	if !on {
+		t.Fatal("LinkDeps.HardSerialize did not reach the Open coordinator")
+	}
+	// #129 changes NO timing constants: pad/margin are the SOFTEN
+	// layer's business only (pad took the 700ms swap, the explicitly
+	// tuned 25ms margin survived it) — hard serialize left both alone.
+	if pad != softFloorTailPad || margin != 25*time.Millisecond {
+		t.Fatalf("hard serialize must not touch timing constants (pad=%v margin=%v)", pad, margin)
+	}
+	// The side's production seam closure is non-nil once bound.
+	if coord.BackchannelGuardFor(LinkSideA) == nil {
+		t.Fatal("guard seam must be wired")
+	}
+	if err := m.Close(link.ID, "test close"); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+}

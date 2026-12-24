@@ -339,6 +339,17 @@ type TalkDeps struct {
 	// coordinator releases via TalkLoop.FlushHeld. Nil (every non-link
 	// call) keeps dispatch byte-identical.
 	HoldPrompt func(call Instance, dispatch func()) bool
+	// BackchannelGuard is the #129 hard-serialization child-guard seam
+	// (T-HR6): when non-nil, EVERY final prompt consults it BEFORE the
+	// HoldPrompt park/claim. Returning true = DROP the prompt outright
+	// at this single choke point (telemetry kind=backchannel_dropped):
+	// a backchannel-class interjection arriving while the peer holds
+	// the floor never parks, so no later release can flush it. The
+	// coordinator's closure only ever returns true on link sides with
+	// voice.hard_serialize armed for that side. Nil (every non-link
+	// call, and link calls while the toggle is off... the coordinator
+	// itself returns false) keeps dispatch byte-identical.
+	BackchannelGuard func(call Instance, text string) bool
 	// TurnState is the link half-duplex observation seam: when non-nil
 	// the loop publishes (ccid, seq, kind) at turn start / turn final /
 	// idle (barge-in cancel or teardown), so a coordinator can tell when
@@ -2194,6 +2205,16 @@ func (t *TalkLoop) Run(ctx context.Context, call Instance) error {
 						Text:   previewPrompt(f.Text),
 						Reason: "cross-call echo",
 					})
+					continue
+				}
+				// HARD SERIALIZATION (#129, T-HR6): the backchannel-
+				// class drop lives HERE, at the single pre-dispatch
+				// choke point (same point as the dead-air/echo guard),
+				// BEFORE any park: a dropped interjection never takes
+				// the park slot, so no later release can flush it.
+				// Nil seam (every non-link call) = zero effect, byte-
+				// identical. The verdict touches no dispatch state.
+				if t.deps.BackchannelGuard != nil && t.deps.BackchannelGuard(call, f.Text) {
 					continue
 				}
 				// Link half-duplex seam: when a coordinator holds (the

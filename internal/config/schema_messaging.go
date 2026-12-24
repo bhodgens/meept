@@ -165,6 +165,11 @@ type EmployeeLegConfig struct {
 	// BackchannelSoften: per-row override of voice.backchannel_soften
 	// (#130 leaf 02 consumes the resolved value via voice.BackchannelSoftenFor).
 	BackchannelSoften *bool `json:"backchannel_soften" toml:"backchannel_soften"`
+	// HardSerialize: per-row override of voice.hard_serialize (#129: the
+	// voice link hard-serializes turn-taking for this side — backchannel-
+	// class finals drop at the guard while the peer holds the floor, and a
+	// parked prompt flushes only on the holder's drained release).
+	HardSerialize *bool `json:"hard_serialize" toml:"hard_serialize"`
 	// ---- Per-employee omni controls (plan 20261128-voice-omni-leg,
 	// C-O2/A3; tri-state pointers, the TurnConfirmMs *int precedent) ----
 	// OmniInjectMode: this employee's C-O1 inject mode (row non-empty
