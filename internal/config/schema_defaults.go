@@ -798,12 +798,22 @@ func DefaultConfig() *Config {
 			// orchestrator.trivial_fast_lane = false for legacy routing.
 			TrivialFastLane: true,
 			Prefilter: ClassifierPrefilterConfig{
-				Enabled:    false,
-				BaseURL:    "",
-				Model:      "",
-				Dimension:  0,
-				Threshold:  0.70,
-				AssertOnly: false,
+				Enabled:   false,
+				BaseURL:   "",
+				Model:     "",
+				Dimension: 0,
+				Threshold: 0.70,
+				// Stage-0 head (issue #34): "knn" = the shipped
+				// k=5 unanimity gate, byte-identical legacy
+				// behavior. "centroid" opts into the campaign
+				// iter-16 champion gate below.
+				Head: "knn",
+				// Champion centroid gate (iter16_cascade3.py:115):
+				// floor 0.60 + margin >= 0.030. Only consulted
+				// when head == "centroid".
+				CentroidFloor:  0.60,
+				CentroidMargin: 0.030,
+				AssertOnly:     false,
 				// CentroidsPath empty → ~/.meept/classifier_prefilter_centroids.json
 				TimeoutSeconds: 2,
 				// Embed-pipeline health gate (issue #42): default on —
