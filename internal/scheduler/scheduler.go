@@ -59,6 +59,11 @@ type Scheduler struct {
 	// Notification emitter for HTTP clients (e.g., menubar app).
 	notifEmitter NotificationEmitter
 
+	// sessionMinter is the C2 SessionMinter (daemon-injected). Nil = no
+	// minter: agent jobs with creating targets (kind new / unreserved
+	// new_once) fail visibly at fire time instead of silently broadcasting.
+	sessionMinter SessionMinter
+
 	// RunNow tracking
 	runNowCtx    context.Context
 	runNowCancel context.CancelFunc
@@ -406,7 +411,74 @@ func (s *Scheduler) ScheduleConfig(cfg JobConfig) (string, error) {
 		return "", err
 	}
 
-	return s.Schedule(job)
+	jobID, err := s.Schedule(job)
+	if err != nil {
+		return "", err
+	}
+
+	// D9 (leaf 01-delivery-targets/02): a new_once target reserves its
+	// session AT CREATE when a minter is bound, so the GUI can link the
+	// "Pending creation" conversation before the first fire. Store I/O
+	// happens outside s.mu (Schedule already released it; mutexio rule).
+	// Best-effort: a mint failure leaves the job scheduled for the lazy
+	// fire-time mint (resolveTargetSession's new_once branch) — never fails
+	// the create.
+	if persisted, ok := s.store.Get(jobID); ok && persisted.Target != nil &&
+		persisted.Target.Kind == TargetKindNewOnce && persisted.Target.SessionID == "" &&
+		s.sessionMinter != nil {
+		sid, mintErr := s.sessionMinter.MintSession(context.Background(), MintOptions{
+			Cwd:    persisted.Target.WorkspaceCwd,
+			Preset: persisted.Target.AgentPreset,
+			Title:  persisted.Name,
+			Origin: "daemon",
+		})
+		if mintErr != nil {
+			s.logger.Warn("scheduler: new_once create-time reservation failed; deferring mint to first fire",
+				"job_id", jobID, "error", mintErr)
+		} else {
+			tgtCopy := *persisted.Target
+			tgtCopy.SessionID = sid
+			persisted.Target = &tgtCopy
+			if uerr := s.store.Update(persisted); uerr != nil {
+				s.logger.Warn("scheduler: failed to persist new_once create-time reservation",
+					"job_id", jobID, "session_id", sid, "error", uerr)
+			}
+			// Reflect the reservation on the live job's in-memory config so
+			// the first fire reuses it without another mint (clone, never
+			// mutate the pointer shared with the store row).
+			s.mu.RLock()
+			live, lok := s.jobs[jobID]
+			s.mu.RUnlock()
+			if aj, aok := live.(*AgentJob); lok && aok {
+				cfgCopy := aj.config
+				cfgCopy.Target = &tgtCopy
+				aj.config = cfgCopy
+			}
+		}
+	}
+
+	return jobID, nil
+}
+
+// SetSessionMinter wires the C2 SessionMinter (daemon-side adapter over
+// services.SessionService). Nil-guarded per the repo typed-nil rule: a nil
+// minter leaves creating targets failing visibly at fire time rather than
+// degrading to the legacy broadcast path. Jobs created after this call pick
+// the minter up through createJob's back-reference.
+func (s *Scheduler) SetSessionMinter(m SessionMinter) {
+	if m == nil {
+		return
+	}
+	s.mu.Lock()
+	s.sessionMinter = m
+	// Refresh already-registered agent jobs (e.g. persisted jobs loaded at
+	// Start before the daemon wired the minter).
+	for _, job := range s.jobs {
+		if aj, ok := job.(*AgentJob); ok {
+			aj.minter = m
+		}
+	}
+	s.mu.Unlock()
 }
 
 // Unschedule removes a job from the scheduler.
@@ -1021,6 +1093,7 @@ func (s *Scheduler) createJob(cfg JobConfig) (Job, error) {
 	// standalone scheduler must still record results for shell jobs.
 	if aj, ok := job.(*AgentJob); ok {
 		aj.deliveryScheduler = s
+		aj.minter = s.sessionMinter
 	}
 	if sj, ok := job.(*ShellJob); ok {
 		if sj.resultSink == nil {

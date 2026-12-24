@@ -26,6 +26,7 @@ package daemon
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"path/filepath"
 	"strings"
@@ -39,6 +40,7 @@ import (
 	"github.com/caimlas/meept/internal/repomap"
 	"github.com/caimlas/meept/internal/scheduler"
 	intsecurity "github.com/caimlas/meept/internal/security"
+	"github.com/caimlas/meept/internal/services"
 	"github.com/caimlas/meept/internal/session"
 	"github.com/caimlas/meept/internal/task"
 	"github.com/caimlas/meept/internal/toolprov"
@@ -583,4 +585,53 @@ func stageS22JobProcessor(c *Components, cfg *config.Config, logger *slog.Logger
 			logger.Debug("Registered scheduler tools (deferred, via provider)")
 		}
 	}
+
+	// C2 SessionMinter wiring (leaf 01-delivery-targets/02): agent jobs with
+	// delivery targets (session/new_once/new) mint their backing conversation
+	// through this seam. Built locally over Components.SessionStore (the
+	// services registry in Run is not reachable from here); origin stamping
+	// and DetectionContext persistence ride SessionService. The session is
+	// left UNBOUND (no SetProjectManager) — dsh parity mints are unbound too.
+	// Typed-nil guard: only call SetSessionMinter with a non-nil adapter, and
+	// only when the store exists (repo typed-nil rule, AGENTS.md).
+	if c.Scheduler != nil && c.SessionStore != nil {
+		if minter := newSchedulerSessionMinter(c.SessionStore); minter != nil {
+			c.Scheduler.SetSessionMinter(minter)
+			logger.Debug("scheduler: C2 session minter wired")
+		}
+	}
+}
+
+// schedulerSessionMinter adapts scheduler.SessionMinter (C2) onto
+// services.SessionService.CreateSession. Minted sessions always stamp
+// Origin "daemon"; Title -> session Name; WorkspaceCwd -> DetectionContext
+// (persisted by the service). MintOptions.Preset has no SessionService
+// surface today — store-and-pass per master A1 R16, no session-schema change.
+type schedulerSessionMinter struct {
+	svc *services.SessionService
+}
+
+func newSchedulerSessionMinter(store session.Store) *schedulerSessionMinter {
+	if store == nil {
+		return nil
+	}
+	return &schedulerSessionMinter{svc: services.NewSessionService(store)}
+}
+
+func (m *schedulerSessionMinter) MintSession(ctx context.Context, opts scheduler.MintOptions) (string, error) {
+	req := services.CreateSessionRequest{
+		Name:   opts.Title,
+		Origin: session.OriginDaemon,
+	}
+	if opts.Cwd != "" {
+		req.DetectionContext = &session.DetectionContext{CWD: opts.Cwd}
+	}
+	sess, err := m.svc.CreateSession(ctx, req)
+	if err != nil {
+		return "", err
+	}
+	if sess == nil {
+		return "", fmt.Errorf("session minter: CreateSession returned a nil session")
+	}
+	return sess.ID, nil
 }
