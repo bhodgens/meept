@@ -2916,6 +2916,11 @@ EmployeeLegConfig is one per\-agent voice routing default \(voice tree CL4, OQ4 
 	    // BackchannelSoften: per-row override of voice.backchannel_soften
 	    // (#130 leaf 02 consumes the resolved value via voice.BackchannelSoftenFor).
 	    BackchannelSoften *bool `json:"backchannel_soften" toml:"backchannel_soften"`
+	    // HardSerialize: per-row override of voice.hard_serialize (#129: the
+	    // voice link hard-serializes turn-taking for this side — backchannel-
+	    // class finals drop at the guard while the peer holds the floor, and a
+	    // parked prompt flushes only on the holder's drained release).
+	    HardSerialize *bool `json:"hard_serialize" toml:"hard_serialize"`
 	    // ---- Per-employee omni controls (plan 20261128-voice-omni-leg,
 	    // C-O2/A3; tri-state pointers, the TurnConfirmMs *int precedent) ----
 	    // OmniInjectMode: this employee's C-O1 inject mode (row non-empty
@@ -7517,7 +7522,18 @@ RefText \(json ref\_text\) is the transcript spoken in the reference wav. The qw
 	    // replies ("mm-hm" reactions) against the peer's audio tail. The
 	    // link coordinator consumes the per-call resolved value.
 	    // Per-employee override: employee_leg[].backchannel_soften.
-	    BackchannelSoften   *bool  `json:"backchannel_soften" toml:"backchannel_soften"`
+	    BackchannelSoften *bool `json:"backchannel_soften" toml:"backchannel_soften"`
+	    // HardSerialize is the #129 hard turn-serialization toggle (default
+	    // FALSE = today's coordinator, byte-identical): when true the voice
+	    // link (a) DROPS backchannel-class final prompts (<= 2 real words)
+	    // at the child guard while the PEER holds the floor — the reacting
+	    // model never hears them — and (b) flushes a parked peer prompt ONLY
+	    // on a played-drain release of an idle holder with a fully drained
+	    // audio tail (margin/watchdog releases keep the park). Deterministic
+	    // on the overlap metric; costs conversational naturalism (interjections
+	    // lost, inter-turn gaps) — decision owner: operator ear-check.
+	    // Per-employee override: employee_leg[].hard_serialize.
+	    HardSerialize       *bool  `json:"hard_serialize" toml:"hard_serialize"`
 	    SupervisorEmployee  string `json:"supervisor_employee"    toml:"supervisor_employee"`
 	    SupervisorEnabled   bool   `json:"supervisor_enabled"     toml:"supervisor_enabled"`
 	    SupervisorModel     string `json:"supervisor_model"       toml:"supervisor_model"`

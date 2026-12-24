@@ -78,7 +78,9 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -199,8 +201,72 @@ const backchannelMaxWords = 2
 // softenMaxDefer bounds how long a softened (deferred) parked
 // backchannel may wait for the holder's next drained release before the
 // forced flush fires. A var (not a const) so same-package tests drive
-// the never-drop backstop on short timers; production is 10 s.
+// the never-die backstop on short timers; production is 10 s.
 var softenMaxDefer = 10 * time.Second
+
+// ---------------------------------------------------------------------------
+// Hard serialization (#129) — voice.hard_serialize, default OFF; per-side
+// rows mirror the #143 soften shape.
+//
+// Issue #129 option 1: eliminate the residual interjection overlap
+// (measured 9.22 s per 90 s after T-HR1..T-HR4) BY CONSTRUCTION, closing
+// the two demonstrable overlap channels:
+//
+//   T-HR5 (flush rule): a parked PEER prompt flushes ONLY when the floor
+//   holder is idle AND fully audio-drained — the drained-edge release
+//   (linkReasonDrained) or a margin release whose fire proved the holder
+//   tail quiet (TailActive false: the same drain-edge machinery, no
+//   second signal). A margin/watchdog release whose audio truth is
+//   unproven (tail still audible, or a watchdog bypass releasing a
+//   possibly-busy holder) releases the FLOOR but DEFERS the peer flush:
+//   kind=park_flush_deferred, the park rides the holder's next real
+//   drained/idle release (latest-question-wins and the loop-exit drop
+//   bound its life if one never comes).
+//
+//   T-HR6 (drop guard): at the child-guard choke point (HoldPromptFor),
+//   a final prompt whose REAL-text residue is <= backchannelMaxWords
+//   (2) words while the PEER holds the floor is DROPPED outright
+//   (HoldDrop verdict, telemetry kind=backchannel_dropped reason=
+//   peer_holds_floor) — never parked, so nothing can flush it later.
+//   Real-text counting mirrors the child gate's isRealSpeech residue
+//   shape (internal/voicechild/pipeline.go): bracket/asterisk
+//   paralinguistic runs are stripped, THEN whitespace tokens counted
+//   ("[laughs] Sure." = 1 word, "(uh-huh)" = 0). The reacting model
+//   never hears the interjection (issue proposal 3: acceptable under
+//   the clarity-over-naturalism goal contract).
+//
+// COST (the issue's own admission): conversion of overlap into latency
+// (flushes deferred to quiet finals can reintroduce >= 1 s inter-turn
+// gaps) and lost interjections (stiffer turn pace). This is a BEHAVIOR
+// DECISION the operator owns: decision owner: operator ear-check. The
+// toggle ships default OFF (byte-identical coordinator); enabling it is
+// the ear-check's call, never this change's.
+// ---------------------------------------------------------------------------
+
+// linkNonSpeechTokenRe matches one whisper paralinguistic token run —
+// the CHILD gate's shape rule (internal/voicechild/pipeline.go
+// bracketedTokenRe) mirrored daemon-side for the #129 classifier: the
+// child symbols (isRealSpeech/stripNonSpeechTokens) are unexported and
+// the child is a separate binary's package tree, so the regex is
+// duplicated here BYTE-IDENTICAL and pinned against the child copy by
+// TestHardSerializeResidueMirrorPinsChildRule.
+var linkNonSpeechTokenRe = regexp.MustCompile(`(?i)[\[(][^\]\n]{1,60}[\])]|\*[^*\n]{1,60}\*`)
+
+// realWordCount counts the WHITESPACE tokens of a final's real-text
+// residue (bracket/asterisk paralinguistic runs stripped, the isReal-
+// Speech residue shape). 0 for pure-artifact transcripts.
+func realWordCount(text string) int {
+	residue := strings.TrimSpace(linkNonSpeechTokenRe.ReplaceAllString(text, " "))
+	return len(strings.Fields(residue))
+}
+
+// backchannelClassPrompt reports whether a fresh final prompt is back-
+// channel-class for the T-HR6 drop guard: real residue <= backchannel-
+// MaxWords (2) words. Same ceiling constant as the #130 parked-prompt
+// classifier (both encode the issue's "<=2 words").
+func backchannelClassPrompt(text string) bool {
+	return realWordCount(text) <= backchannelMaxWords
+}
 
 // linkSilenceSeedChunks is the mic-join seed length in exact 640 B
 // L16@16k chunks (5 chunks = 100 ms of digital silence per side).
@@ -361,6 +427,33 @@ type LinkTurnCoordinator struct {
 	softenPerSide bool
 	softenA       bool
 	softenB       bool
+
+	// Hard serialization (#129, voice.hard_serialize; OFF = every field
+	// below stays zero and the coordinator is byte-identical to today):
+	// when set for a side, that side's FRESH final prompts are gated by
+	// T-HR6 (backchannel-class drop while the peer holds the floor —
+	// see BackchannelGuardFor) and the PEER's parked prompts flush only
+	// on the holder's idle+drained release edge (T-HR5, releaseFloor).
+	// Same uniform + per-side shape as the #143 soften flags: uniform
+	// mode delegates to SetHardSerialize, divergent rows keep per-side
+	// flags consulted by hardSerializeForSideLocked.
+	hardSerialize  bool
+	hardPerSide    bool
+	hardSerializeA bool
+	hardSerializeB bool
+
+	// pendingFlushCcid/Side: the #129 T-HR5 deferred park. When a hard-
+	// serialize release did NOT prove the holder idle+drained (margin
+	// fire #2 with the tail still audible, or the chain watchdog's
+	// busy-bypass), the floor still releases (T-HR3's bounded-hold rule
+	// stands) but the peer flush waits: keyed by the released turn's
+	// ccid, discharged on that stream's REAL drain edge — NoteAudio-
+	// Drained, the existing drain-edge machinery, gains one additional
+	// consumer (no second signal invented). The loop's releaseHeld re-
+	// gate still protects the dispatch: a drain racing a fresh holder
+	// claim re-parks (prompt_reheld) instead of talking over it.
+	pendingFlushCcid string
+	pendingFlushSide string
 }
 
 func NewLinkTurnCoordinator(linkID string, fallbackMargin time.Duration, logger *slog.Logger) *LinkTurnCoordinator {
@@ -443,6 +536,57 @@ func (c *LinkTurnCoordinator) sideSoftenLocked(side string) bool {
 		return c.softenA
 	}
 	return c.softenB
+}
+
+// SetHardSerialize arms the #129 hard-serialization mode (voice.hard_
+// serialize; LinkManager.Open calls it when LinkDeps.HardSerialize is
+// set). OFF is the zero state = byte-identical today. ON applies both
+// rules described in the T-HR5/T-HR6 block above: the parked PEER flush
+// rides only an audio-truth-proven (drained, or margin-fired-with-quiet-
+// tail) release, and T-HR6 drops backchannel-class fresh finals at the
+// child guard while the peer holds the floor. Unlike soften this has NO
+// timing constants to swap: pad/margin values are untouched.
+func (c *LinkTurnCoordinator) SetHardSerialize(on bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.hardSerialize = on
+	if on {
+		c.hardPerSide = false
+		c.hardSerializeA = false
+		c.hardSerializeB = false
+	}
+}
+
+// SetHardSerializeSides arms the #129 per-employee hard-serialize rows
+// (same shape as SetBackchannelSoftenSides #143). UNIFORM flags (a == b)
+// delegate to SetHardSerialize. DIVERGENT rows keep per-side flags:
+// each side's OWN row gates its fresh-prompt drop guard (T-HR6), and
+// the PARKED side's row gates the flush rule on the holder's release
+// (T-HR5) — the same peer-keyed read the soften defer uses (#143).
+func (c *LinkTurnCoordinator) SetHardSerializeSides(a, b bool) {
+	if a == b {
+		c.SetHardSerialize(a)
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.hardPerSide = true
+	c.hardSerializeA = a
+	c.hardSerializeB = b
+}
+
+// hardSerializeForSideLocked reports whether #129 applies to one side
+// (the parked side for the T-HR5 flush rule; the incoming side for the
+// T-HR6 guard). Uniform/global mode reads c.hardSerialize; divergent
+// per-side mode reads that side's own resolved row. Callers hold c.mu.
+func (c *LinkTurnCoordinator) hardSerializeForSideLocked(side string) bool {
+	if c.hardPerSide {
+		if side == LinkSideA {
+			return c.hardSerializeA
+		}
+		return c.hardSerializeB
+	}
+	return c.hardSerialize
 }
 
 // padForLocked is the tail pad for a release of the HOLDER side: in the
@@ -650,8 +794,14 @@ func (c *LinkTurnCoordinator) Unbind(side string) {
 	if release {
 		// The unbind flush IS the real release for the peer's park (a
 		// dead side can no longer answer): stand the softened force-
-		// flush down so it cannot log a phantom fire later.
+		// flush down so it cannot log a phantom fire later, and drop
+		// any #129 pending deferral for the same park (it just flushed;
+		// a stale drain for the dead side's ccid must not re-signal).
 		c.clearSoftenedFlushLocked(c.peerID(side))
+		if c.pendingFlushSide == c.peerID(side) {
+			c.pendingFlushCcid = ""
+			c.pendingFlushSide = ""
+		}
 	}
 	c.mu.Unlock()
 	if release {
@@ -670,6 +820,49 @@ func (c *LinkTurnCoordinator) SuppressesGreeting(side string) bool {
 	return side == LinkSideB
 }
 
+// BackchannelGuardFor returns the side's TalkDeps.BackchannelGuard
+// closure (nil on a nil coordinator) — the #129 T-HR6 child-guard drop:
+// with hard serialization armed for THIS side, a fresh final prompt
+// whose real-text residue is <= backchannelMaxWords words arriving
+// while the PEER holds the floor (busy or floorHeld) is DROPPED at the
+// guard (true = drop): never parked, so no later release can flush it
+// (the issue's key distinction from park-and-flush-later #130). Full
+// prompts, an idle peer, or the guard off return false (park/dispatch
+// rides HoldPromptFor exactly as before). Telemetry kind=backchannel_
+// dropped reason=peer_holds_floor (ring + log), same C-14 emit seam as
+// the floor lifecycle kinds. The verdict mutates NO coordinator state:
+// the floor/holder/chain invariants (T-HR1..T-HR4) are untouched.
+func (c *LinkTurnCoordinator) BackchannelGuardFor(side string) func(Instance, string) bool {
+	if c == nil {
+		return nil
+	}
+	return func(call Instance, text string) bool {
+		c.mu.Lock()
+		if c.closed || !c.hardSerializeForSideLocked(side) {
+			c.mu.Unlock()
+			return false
+		}
+		peer := c.peerLocked(side)
+		if !peer.busy && !peer.floorHeld {
+			c.mu.Unlock()
+			return false
+		}
+		drop := backchannelClassPrompt(text)
+		if drop {
+			c.emitLocked(side, "backchannel_dropped", "peer_holds_floor")
+		}
+		holder := c.holder
+		c.mu.Unlock()
+		if drop {
+			c.log.Info("voice: link turn: backchannel dropped at guard (peer holds floor)",
+				"side", side, "kind", "backchannel_dropped", "reason", "peer_holds_floor",
+				"ccid", call.CallControlID, "holder", holder,
+				"text_preview", previewPrompt(text), "real_words", realWordCount(text))
+		}
+		return drop
+	}
+}
+
 // HoldPromptFor returns the side's TalkDeps.HoldPrompt closure (nil on a
 // nil coordinator: plain local/phone calls never bind here). Allow is a
 // CLAIM, not just a vote: when the peer holds NEITHER the turn NOR the
@@ -685,6 +878,11 @@ func (c *LinkTurnCoordinator) SuppressesGreeting(side string) bool {
 // every terminal edge (floor release after drain/margin, idle, unbind);
 // a claimed dispatch always runs synchronously in the loop's
 // EventPrompt branch right after this returns true.
+//
+// #129 note: the T-HR6 backchannel-class DROP lives in the sibling
+// seam (BackchannelGuardFor), consulted by the loop BEFORE this gate,
+// so this closure's signature and every existing park/claim pin stay
+// byte-identical.
 func (c *LinkTurnCoordinator) HoldPromptFor(side string) func(Instance, func()) bool {
 	if c == nil {
 		return nil
@@ -919,8 +1117,14 @@ func (c *LinkTurnCoordinator) TurnStateFor(side string) func(ccid string, seq ui
 				// The idle release is a REAL flush for the peer's park (nothing
 				// is playing: the audio truth is proven): stand any softened
 				// force-flush for the peer side down so it cannot fire later
-				// against an empty slot and log a phantom forced flush.
+				// against an empty slot and log a phantom forced flush, and
+				// drop any #129 pending deferral (the idle edge IS the
+				// holder-gone-quiet edge T-HR5 waits for).
 				c.clearSoftenedFlushLocked(c.peerID(side))
+				if c.pendingFlushSide == c.peerID(side) {
+					c.pendingFlushCcid = ""
+					c.pendingFlushSide = ""
+				}
 			}
 			c.mu.Unlock()
 			// Only the HOLDER's idle releases the peer: a non-holder's
@@ -985,6 +1189,28 @@ func (c *LinkTurnCoordinator) NoteAudioDrained(ccid string) {
 		}
 	}
 	if match == nil {
+		// #129 T-HR5 late-drain discharge: a hard-deferred release
+		// (margin fire #2 cut a floor whose tail was STILL audible —
+		// pin 3's shape) recorded its turn's ccid. That stream's real
+		// drain edge is now arriving with the floor already free (the
+		// live-match above cannot fire): this is exactly the moment the
+		// holder became idle AND audio-drained, so flush the parked
+		// peer. A fresh claim since the defer re-parks via the loop's
+		// releaseHeld re-gate, never talks over the new holder.
+		if c.pendingFlushCcid == ccid && !c.closed {
+			peerSide := c.pendingFlushSide
+			peerLoop := c.sideLocked(peerSide).loop
+			c.pendingFlushCcid = ""
+			c.pendingFlushSide = ""
+			c.emitLocked(peerSide, "park_flush_released", linkReasonDrained)
+			c.mu.Unlock()
+			c.log.Info("voice: link turn: deferred park flushed on holder drain edge",
+				"side", peerSide, "kind", "park_flush_released", "ccid", ccid)
+			if peerLoop != nil {
+				peerLoop.FlushHeld()
+			}
+			return
+		}
 		c.mu.Unlock()
 		return
 	}
@@ -1116,6 +1342,11 @@ func (c *LinkTurnCoordinator) marginFireRearmed(side string, gen uint64) {
 // release itself is idempotent (FlushHeld is a buffered non-blocking
 // signal and releaseHeld no-ops with nothing parked).
 func (c *LinkTurnCoordinator) releaseFloor(side, ccid string, seq, gen uint64, reason string) {
+	// #129 T-HR5 audio-truth input, resolved OUTSIDE c.mu (the splice
+	// registry takes localSpliceMu — never under c.mu per the
+	// coordinator's thread contract). TailActive takes no locks itself
+	// (pure atomics); a nil splice (already torn down) reports quiet.
+	spTail := LocalSpliceFor(ccid)
 	c.mu.Lock()
 	st := c.sideLocked(side)
 	stillCurrent := st.releaseGen == gen && !st.busy && st.floorHeld && !c.closed && c.holder == side
@@ -1153,8 +1384,12 @@ func (c *LinkTurnCoordinator) releaseFloor(side, ccid string, seq, gen uint64, r
 		// so the never-die bound counts from the FIRST deferral, not only
 		// from this branch's own watchdog fire. A pending deferral for the
 		// same side keeps its original deadline (no starvation-by-
-		// extension across a long chain).
-		if c.softenForSideLocked(peerSideForChain) && parkedPromptIsShort(c.peerLocked(side).loop) {
+		// extension across a long chain). #129: with hard serialize armed
+		// for the peer, NO force-flush is armed — T-HR5's whole point is
+		// that the park waits for a proven drained release, never a timer
+		// flush into an unproven audio state.
+		if !c.hardSerializeForSideLocked(peerSideForChain) &&
+			c.softenForSideLocked(peerSideForChain) && parkedPromptIsShort(c.peerLocked(side).loop) {
 			c.armSoftenedFlushLocked(peerSideForChain, reason)
 		}
 		// Telemetry ring (bughunt 2026-11-11 C-14): same kind string
@@ -1216,10 +1451,52 @@ func (c *LinkTurnCoordinator) releaseFloor(side, ccid string, seq, gen uint64, r
 	// release exactly as today; soften inactive for the peer is byte-
 	// identical (the branch is skipped entirely).
 	softenDefer := c.softenForSideLocked(peerSide) && stillCurrent && reason != linkReasonDrained && parkedPromptIsShort(peerLoop)
-	if softenDefer {
+	// HARD SERIALIZATION (#129, T-HR5): with hard serialize armed for
+	// the PARKED peer side, a parked prompt flushes ONLY at the
+	// (holder idle AND fully audio-drained) edge. The drained reason IS
+	// that edge (NoteAudioDrained matches only holder && !busy && floor-
+	// held, and the funnel re-checks both). A margin release qualifies
+	// ONLY when the same drain-edge machinery proves the tail quiet at
+	// the fire (TailActive false over the margin window — no second
+	// signal invented). A watchdog fire bypasses the chain guard AND
+	// the busy gate, so its holder audio truth is unproven by
+	// definition: always defer. Hard defer has NO force-flush timer
+	// (the whole point is that a peer prompt never lands on unproven
+	// audio); the park rides the holder's next proven release, the
+	// loop's latest-question-wins replace, or the loop-exit drop. The
+	// soften branch is subsumed (hard defers strictly more), so a
+	// doubled defer cannot arm the soften backstop behind our back.
+	hardDefer := false
+	if c.hardSerializeForSideLocked(peerSide) && stillCurrent {
+		switch reason {
+		case linkReasonDrained:
+			// idle+drained proven: flush allowed.
+		case linkWatchdogReason:
+			hardDefer = true
+		default: // "margin": qualifies only with a provably quiet tail
+			margin := c.marginForLocked(side)
+			hardDefer = spTail.TailActive(margin)
+		}
+	}
+	if hardDefer {
+		softenDefer = false
+		// The pending drain-edge deferral supersedes any live soften
+		// force-flush for this peer (a timer flush into unproven audio
+		// is exactly what T-HR5 forbids), and records the released
+		// turn's ccid: NoteAudioDrained discharges it on the real drain
+		// edge, the ONLY extra state this rule adds (no second signal).
+		c.clearSoftenedFlushLocked(peerSide)
+		c.pendingFlushCcid = ccid
+		c.pendingFlushSide = peerSide
+		c.emitLocked(side, "park_flush_deferred", reason)
+	} else if softenDefer {
 		c.armSoftenedFlushLocked(peerSide, reason)
 	} else if stillCurrent {
 		c.clearSoftenedFlushLocked(peerSide)
+		if c.pendingFlushSide == peerSide && c.pendingFlushCcid == ccid {
+			c.pendingFlushCcid = ""
+			c.pendingFlushSide = ""
+		}
 	}
 	c.emitLocked(side, releaseKind, reason)
 	c.mu.Unlock()
@@ -1232,6 +1509,16 @@ func (c *LinkTurnCoordinator) releaseFloor(side, ccid string, seq, gen uint64, r
 		c.log.Info("voice: link turn: short backchannel flush softened (deferred to drained release or force-flush)",
 			"side", peerSide, "kind", "backchannel_softened", "release_reason", reason,
 			"max_defer_ms", softenMaxDefer.Milliseconds())
+		return
+	}
+	if hardDefer {
+		// #129 T-HR5: the floor released, but this release does NOT
+		// prove the holder idle+drained (audio truth unproven) — the
+		// peer's parked prompt stays parked and waits for the holder's
+		// next drained release (or the idle edge). NO flush, NO timer.
+		c.log.Info("voice: link turn: parked flush deferred (holder not idle+drained)",
+			"side", peerSide, "kind", "park_flush_deferred", "release_reason", reason,
+			"ccid", ccid, "seq", seq)
 		return
 	}
 	if peerLoop != nil {
@@ -1336,6 +1623,8 @@ func (c *LinkTurnCoordinator) Shutdown() {
 		c.softenTimer = nil
 		c.softenSide = ""
 	}
+	c.pendingFlushCcid = ""
+	c.pendingFlushSide = ""
 	for _, side := range []string{LinkSideA, LinkSideB} {
 		st := c.sideLocked(side)
 		c.cancelSideArmsLocked(st)
@@ -1454,7 +1743,25 @@ type LinkDeps struct {
 	// rows) take the exact global path; only DIVERGENT rows engage the
 	// per-side coordinator flags (SetBackchannelSoftenSides).
 	BackchannelSoftenFor func(employeeID string) bool
-	Logger               *slog.Logger
+	// HardSerialize arms the #129 voice.hard_serialize toggle (default
+	// false = byte-identical coordinator). When true the coordinator
+	// hard-serializes turn-taking: fresh backchannel-class finals
+	// (<= 2 real words) DROP at the child guard while the peer holds
+	// the floor (T-HR6, the BackchannelGuard seam), and a parked peer
+	// prompt flushes ONLY when the floor holder is idle AND fully
+	// audio-drained (T-HR5 — no timer force-flush). Costs conversational
+	// naturalism; decision owner: operator ear-check. The daemon adapter
+	// passes the resolved global toggle only when HardSerializeFor
+	// (below) is nil.
+	HardSerialize bool
+	// HardSerializeFor is the per-employee resolver (mirrors
+	// BackchannelSoftenFor exactly): called once per side at Open with
+	// that side's employee id; nil = the global HardSerialize bool for
+	// both sides. Uniform resolutions take the exact global
+	// SetHardSerialize path; only DIVERGENT rows engage the per-side
+	// coordinator flags (SetHardSerializeSides).
+	HardSerializeFor func(employeeID string) bool
+	Logger           *slog.Logger
 }
 
 // LinkSide is one side's live status: routing ids plus turn counts read
@@ -1790,6 +2097,16 @@ func (m *LinkManager) Open(ctx context.Context, employeeA, employeeB string, opt
 		coord.SetBackchannelSoftenSides(softenA, softenB)
 	} else {
 		coord.SetBackchannelSoften(m.deps.BackchannelSoften)
+	}
+	// Hard serialization (#129): same arm-before-register + per-side
+	// resolution shape as soften above. Default false = the coordinator
+	// is byte-identical to today (every #129 branch gates on the flags).
+	if m.deps.HardSerializeFor != nil {
+		hardA := m.deps.HardSerializeFor(employeeA)
+		hardB := m.deps.HardSerializeFor(employeeB)
+		coord.SetHardSerializeSides(hardA, hardB)
+	} else {
+		coord.SetHardSerialize(m.deps.HardSerialize)
 	}
 	m.turns.Register(aTarget, linkID, LinkSideA, coord)
 	m.turns.Register(bTarget, linkID, LinkSideB, coord)

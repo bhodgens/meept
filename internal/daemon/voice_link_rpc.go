@@ -74,6 +74,13 @@ func (s *voiceLinkState) backchannelSoftenFor(empID string) bool {
 	return voice.BackchannelSoftenFor(s.voiceCfg(), empID)
 }
 
+// hardSerializeFor is the per-employee #129 hard-serialization resolver
+// handed to LinkDeps.HardSerializeFor (same live-snapshot method-value
+// shape as backchannelSoftenFor above).
+func (s *voiceLinkState) hardSerializeFor(empID string) bool {
+	return voice.HardSerializeFor(s.voiceCfg(), empID)
+}
+
 // manager returns the link manager, constructing it on first use. A nil
 // leg means the local leg is disabled: no manager, ever (opens refuse
 // via the nil seams below).
@@ -103,6 +110,11 @@ func (s *voiceLinkState) manager() *voice.LinkManager {
 			// is constructed once, so a boot-snapshot read froze
 			// the toggle across daemon.reloaded republishes.
 			BackchannelSoftenFor: s.backchannelSoftenFor,
+			// Hard serialization (#129): the per-employee
+			// voice.hard_serialize resolver, same live-snapshot
+			// shape. Default false (no rows) = today's
+			// coordinator, byte-identical.
+			HardSerializeFor: s.hardSerializeFor,
 		})
 		if err != nil {
 			s.logger.Error("voice link manager construction failed", "err", err)
