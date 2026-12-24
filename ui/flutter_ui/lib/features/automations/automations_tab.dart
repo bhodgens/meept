@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/router.dart' show AppRouterExtension;
 import '../../models/api_models.dart';
 import '../../providers/automation_provider.dart';
 import '../../theme/colors.dart';
@@ -166,10 +167,9 @@ class _AutomationsTabState extends ConsumerState<AutomationsTab> {
             ),
             Divider(height: 1, color: CyberpunkColors.midGray),
             AutomationsList(
-              // 04/03 wires this to automation_detail — the detail page is
-              // owned by leaf 04/03; the hook ships inert here (stub-first
-              // rule, 04/02 leaf doc).
-              onOpenDetail: (_) {},
+              // 04/03 wiring: row tap opens the detail page (rules +
+              // records tabs) as a full-screen route via the job view.
+              onOpenDetail: (job) => context.goAutomationDetail(job),
             ),
           ],
         ),
