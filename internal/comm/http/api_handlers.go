@@ -1424,6 +1424,154 @@ func (s *Server) handleSchedulerResumeJob(w http.ResponseWriter, r *http.Request
 	s.writeJSON(w, http.StatusOK, map[string]string{KeyStatus: "resumed"})
 }
 
+// serviceInnerErrorMessage unwraps a services.ServiceError down to the
+// inner transport-neutral message (e.g. the verbatim Scheduler.RunNow
+// error) so the run/history envelopes carry the lower-layer text the
+// frozen C5 contract promises, without the "scheduler.Op: " prefix.
+func serviceInnerErrorMessage(err error) string {
+	var se *services.ServiceError
+	if errors.As(err, &se) {
+		return se.Err.Error()
+	}
+	return err.Error()
+}
+
+// handleSchedulerRunJob handles POST /api/v1/scheduler/jobs/{id}/run.
+// RunNow owns every guard (overlap, C4 delivery floor); this handler only
+// classifies the error text into the frozen status matrix:
+// 200 success, 404 job not found, 409 state conflict (already running /
+// floor refusal), 500 anything else.
+func (s *Server) handleSchedulerRunJob(w http.ResponseWriter, r *http.Request) {
+	if s.services == nil || s.services.Scheduler == nil {
+		s.writeError(w, http.StatusServiceUnavailable, "scheduler service not available")
+		return
+	}
+
+	id := r.PathValue("id")
+	if id == "" {
+		s.writeError(w, http.StatusBadRequest, "job id is required")
+		return
+	}
+
+	if err := s.services.Scheduler.RunJob(r.Context(), services.RunJobRequest{ID: id}); err != nil {
+		inner := serviceInnerErrorMessage(err)
+		code := http.StatusInternalServerError
+		switch {
+		case errors.Is(err, services.ErrNotFound), strings.Contains(inner, "job not found"):
+			code = http.StatusNotFound
+			inner = "job not found: " + id
+		case strings.Contains(inner, "already running"), strings.Contains(inner, "delivery floor active"):
+			// State conflict the client can retry later (overlap guard or
+			// the C4 floor refusal landing in branch 01).
+			code = http.StatusConflict
+		}
+		if code == http.StatusInternalServerError {
+			s.logger.Error("scheduler run-now failed", "job_id", id, "error", err)
+		}
+		s.writeJSON(w, code, map[string]any{
+			"success": false,
+			"job_id":  id,
+			"error":   inner,
+		})
+		return
+	}
+
+	s.writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"job_id":  id,
+	})
+}
+
+// handleSchedulerGetJob handles GET /api/v1/scheduler/jobs/{id} —
+// the {job, config} envelope mirroring RPC scheduler.get_job (rpc.go).
+func (s *Server) handleSchedulerGetJob(w http.ResponseWriter, r *http.Request) {
+	if s.services == nil || s.services.Scheduler == nil {
+		s.writeError(w, http.StatusServiceUnavailable, "scheduler service not available")
+		return
+	}
+
+	id := r.PathValue("id")
+	if id == "" {
+		s.writeError(w, http.StatusBadRequest, "job id is required")
+		return
+	}
+
+	detail, err := s.services.Scheduler.GetJobDetail(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, services.ErrNotFound) {
+			s.writeJSON(w, http.StatusNotFound, map[string]any{
+				"error": "job not found: " + id,
+			})
+			return
+		}
+		s.handleServiceError(w, err)
+		return
+	}
+
+	s.writeJSON(w, http.StatusOK, detail)
+}
+
+// handleSchedulerJobHistory handles
+// GET /api/v1/scheduler/jobs/{id}/history?limit=&before=. limit defaults
+// to 20, is clamped to 100; before is an exclusive MessageID cursor into
+// the newest-first paging. Receipts pass through verbatim — the Dart
+// detail/records leaves (04/03) parse the ScheduleDeliveryReceipt keys
+// literally, so no renaming here.
+func (s *Server) handleSchedulerJobHistory(w http.ResponseWriter, r *http.Request) {
+	if s.services == nil || s.services.Scheduler == nil {
+		s.writeError(w, http.StatusServiceUnavailable, "scheduler service not available")
+		return
+	}
+
+	id := r.PathValue("id")
+	if id == "" {
+		s.writeError(w, http.StatusBadRequest, "job id is required")
+		return
+	}
+
+	limit := 0
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 0 {
+			s.writeError(w, http.StatusBadRequest, "invalid limit parameter: must be a non-negative integer")
+			return
+		}
+		limit = n
+	}
+	before := r.URL.Query().Get("before")
+
+	hist, err := s.services.Scheduler.JobHistory(r.Context(), id, limit, before)
+	if err != nil {
+		if errors.Is(err, services.ErrNotFound) {
+			s.writeJSON(w, http.StatusNotFound, map[string]any{
+				"success": false,
+				"job_id":  id,
+				"error":   "job not found: " + id,
+			})
+			return
+		}
+		if errors.Is(err, services.ErrInvalidInput) {
+			s.writeJSON(w, http.StatusBadRequest, map[string]any{
+				"success": false,
+				"job_id":  id,
+				"error":   serviceInnerErrorMessage(err),
+			})
+			return
+		}
+		s.handleServiceError(w, err)
+		return
+	}
+
+	s.writeJSON(w, http.StatusOK, map[string]any{
+		"success":                     true,
+		"job_id":                      hist.JobID,
+		"deliveries":                  hist.Deliveries,
+		"next_before":                 hist.NextBefore,
+		"earlier_records_unavailable": hist.EarlierRecordsUnavailable,
+		"error":                       "",
+	})
+}
+
 // ===== Model Endpoints =====
 
 // handleModelsList handles GET /api/v1/models.

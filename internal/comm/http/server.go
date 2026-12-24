@@ -1928,6 +1928,9 @@ func (s *Server) setupRESTRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/scheduler/jobs/{id}/enable", s.handleSchedulerEnableJob)
 	mux.HandleFunc("POST /api/v1/scheduler/jobs/{id}/pause", s.handleSchedulerPauseJob)
 	mux.HandleFunc("POST /api/v1/scheduler/jobs/{id}/resume", s.handleSchedulerResumeJob)
+	mux.HandleFunc("GET /api/v1/scheduler/jobs/{id}", s.handleSchedulerGetJob)
+	mux.HandleFunc("POST /api/v1/scheduler/jobs/{id}/run", s.handleSchedulerRunJob)
+	mux.HandleFunc("GET /api/v1/scheduler/jobs/{id}/history", s.handleSchedulerJobHistory)
 
 	// Calendar endpoints
 	mux.HandleFunc("GET /api/v1/calendar/events", s.handleCalendarList)
