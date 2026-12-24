@@ -30,7 +30,9 @@ func (s *CacheService) Stats(ctx context.Context) (*CacheStatsResponse, error) {
 		return &CacheStatsResponse{}, nil
 	}
 
-	stats := s.cache.Stats()
+	// StatsContext threads the handler ctx into the L2 COUNT query (#270) —
+	// cancellable by the caller instead of pinned to an internal 3s ceiling.
+	stats := s.cache.StatsContext(ctx)
 	return &CacheStatsResponse{
 		Hits:   int64(stats.Hits),
 		Misses: int64(stats.Misses),
@@ -53,7 +55,8 @@ func (s *CacheService) Clear(ctx context.Context, req ClearCacheRequest) error {
 	if req.Prefix != "" {
 		s.cache.ClearByModelPrefix(req.Prefix)
 	} else {
-		s.cache.Clear()
+		// ClearWithContext threads the handler ctx into the L2 DELETE (#270).
+		s.cache.ClearWithContext(ctx)
 	}
 	return nil
 }
@@ -91,7 +94,8 @@ func (s *CacheService) Inspect(ctx context.Context, hash string) ([]CacheInspect
 		return nil, nil
 	}
 
-	results := s.cache.Inspect(hash)
+	// InspectContext threads the handler ctx into the L2 inspect query (#270).
+	results := s.cache.InspectContext(ctx, hash)
 	out := make([]CacheInspectResult, len(results))
 	for i, r := range results {
 		out[i] = CacheInspectResult{
