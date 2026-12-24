@@ -1544,3 +1544,170 @@ class MemoryFact {
     );
   }
 }
+
+// ===== Automations (scheduler) =====
+
+/// One scheduler job as rendered by the automations tab/list.
+///
+/// Parsed from the raw `GET /api/v1/scheduler/jobs` item (the C5
+/// `ListJobsResponse` shape landed by leaf 04/01): the nine original keys
+/// plus additive `type`, `timing`, `one_shot_failed`, `target`,
+/// `last_run_session_id`, `floor_ends_at`, `floor_seconds`, and the whole
+/// stored `JobConfig` under `config`. Fields the item lacks but the stored
+/// config carries (`permission`, `updated_at`, `one_shot_fired_at`) are
+/// read from `config` as a fallback, so older daemons that omit the
+/// additive keys still parse — every read is tolerant
+/// (`as String? ?? ''`, `as bool? ?? false`), mirroring
+/// `QueueJobView.fromJson` in features/queue/queue_tab.dart.
+class AutomationJobView {
+  final String id;
+  final String name;
+  final String schedule;
+  final String jobType;
+
+  /// Wire value of the timing kind: `daily` | `weekly` | `at` | `every` |
+  /// `after` | `rrule`, or `cron`/`''` when the job has no TimingSpec
+  /// (schedule is a raw cron/@every string). Empty never throws.
+  final String timingKind;
+  final String timingTimeZone;
+  final bool enabled;
+  final bool isRunning;
+  final DateTime? nextRun;
+  final DateTime? lastRun;
+  final String lastError;
+  final int runCount;
+  final bool oneShotFailed;
+  final DateTime? oneShotFiredAt;
+  final String targetKind;
+  final String targetSessionId;
+  final String lastRunSessionId;
+  final DateTime? floorEndsAt;
+  final int floorSeconds;
+  final String permission;
+  final DateTime? updatedAt;
+  final List<String> tags;
+
+  /// The prompt text (agent jobs), used by the tab's local search filter.
+  final String prompt;
+
+  /// Raw `timing` sub-object (nil-tolerant) for the friendly label helper.
+  final Map<String, dynamic> timing;
+
+  /// Set client-side by AutomationNotifier when a mutation (typically
+  /// run-now) fails; the list surfaces it inline (floor refusals ride this
+  /// path). Never serialized — not part of the wire payload.
+  String lastActionError;
+
+  AutomationJobView({
+    required this.id,
+    required this.name,
+    required this.schedule,
+    this.jobType = '',
+    this.timingKind = '',
+    this.timingTimeZone = '',
+    this.enabled = false,
+    this.isRunning = false,
+    this.nextRun,
+    this.lastRun,
+    this.lastError = '',
+    this.runCount = 0,
+    this.oneShotFailed = false,
+    this.oneShotFiredAt,
+    this.targetKind = '',
+    this.targetSessionId = '',
+    this.lastRunSessionId = '',
+    this.floorEndsAt,
+    this.floorSeconds = 0,
+    this.permission = '',
+    this.updatedAt,
+    this.tags = const [],
+    this.prompt = '',
+    this.timing = const {},
+    this.lastActionError = '',
+  });
+
+  static Map<String, dynamic> _mapField(Object? raw) =>
+      raw is Map ? Map<String, dynamic>.from(raw) : const {};
+
+  static DateTime? _dateField(Object? raw) =>
+      raw is String ? DateTime.tryParse(raw) : null;
+
+  factory AutomationJobView.fromJson(Map<String, dynamic> json) {
+    final config = _mapField(json['config']);
+    final timing = _mapField(json['timing'] ?? config['timing']);
+    final target = _mapField(json['target'] ?? config['target']);
+    final agentConfig = _mapField(config['agent_config']);
+    final tagsRaw = config['tags'] ?? json['tags'];
+    final tags = tagsRaw is List
+        ? tagsRaw.whereType<String>().toList(growable: false)
+        : const <String>[];
+
+    return AutomationJobView(
+      id: json['id'] as String? ?? '',
+      name: json['name'] as String? ?? '',
+      schedule:
+          json['schedule'] as String? ?? config['schedule'] as String? ?? '',
+      jobType: json['type'] as String? ?? config['type'] as String? ?? '',
+      timingKind: timing['kind'] as String? ?? '',
+      timingTimeZone: timing['time_zone'] as String? ?? '',
+      enabled: json['enabled'] as bool? ?? config['enabled'] as bool? ?? false,
+      isRunning: json['is_running'] as bool? ?? false,
+      nextRun: _dateField(json['next_run']),
+      lastRun: _dateField(json['last_run'] ?? config['last_run_at']),
+      lastError:
+          json['last_error'] as String? ??
+          config['last_error'] as String? ??
+          '',
+      runCount:
+          (json['run_count'] as num? ?? config['run_count'] as num?)?.toInt() ??
+          0,
+      oneShotFailed:
+          json['one_shot_failed'] as bool? ??
+          config['one_shot_failed'] as bool? ??
+          false,
+      oneShotFiredAt: _dateField(config['one_shot_fired_at']),
+      targetKind: target['kind'] as String? ?? '',
+      targetSessionId: target['session_id'] as String? ?? '',
+      lastRunSessionId:
+          json['last_run_session_id'] as String? ??
+          config['last_run_session_id'] as String? ??
+          '',
+      floorEndsAt: _dateField(json['floor_ends_at'] ?? config['floor_ends_at']),
+      floorSeconds:
+          (json['floor_seconds'] as num? ?? config['floor_seconds'] as num?)
+              ?.toInt() ??
+          0,
+      permission: config['permission'] as String? ?? '',
+      updatedAt: _dateField(config['updated_at']),
+      tags: tags,
+      prompt: agentConfig['prompt'] as String? ?? '',
+      timing: timing,
+    );
+  }
+
+  /// Recurring schedules (cron string or a recurring timing kind) vs the
+  /// one-shot `at`/`after` kinds.
+  bool get isRecurring {
+    if (timingKind == 'daily' ||
+        timingKind == 'weekly' ||
+        timingKind == 'every' ||
+        timingKind == 'rrule') {
+      return true;
+    }
+    return timingKind.isEmpty && schedule.isNotEmpty;
+  }
+
+  /// dsh-parity client-side `ended` rule (orchestrator ruling R8):
+  /// one-shot fired, one-shot failed, or a disabled `at` one-shot.
+  bool get isEnded {
+    return oneShotFailed ||
+        oneShotFiredAt != null ||
+        (!enabled && timingKind == 'at');
+  }
+
+  /// The short lowercase status word shown in the row.
+  String get statusLabel {
+    if (isEnded) return 'ended';
+    return enabled ? 'enabled' : 'paused';
+  }
+}

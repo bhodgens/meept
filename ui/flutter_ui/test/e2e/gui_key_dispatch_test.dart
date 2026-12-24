@@ -221,11 +221,26 @@ void main() {
       // The rail's letters are the single source for section rows; queue has
       // no palette row (documented as `palette:queue` in the parity manifest),
       // so it must be the ONLY section whose key is absent from the index.
+      // Automations is the second rail-only section (leaf 04/02, ruling R7):
+      // its 'a' key belongs to the TUI's activity view in the palette, and
+      // the plan tree accepts the rail-only deviation.
       for (final section in GuiSection.values) {
         final key = kSectionKeys[section]!;
         final row = CommandPalette.keyIndex[key];
         if (section == GuiSection.queue) {
           expect(row, isNull, reason: 'queue is rail-only by contract');
+          continue;
+        }
+        if (section == GuiSection.automations) {
+          // 'a' stays the activity view's palette key; the rail dispatches
+          // it to automations first (gui_shell._dispatchSingleKey).
+          expect(
+            row?.label,
+            'activity view',
+            reason:
+                'automations is rail-only; its key stays the activity '
+                'palette row (R7 deviation)',
+          );
           continue;
         }
         expect(

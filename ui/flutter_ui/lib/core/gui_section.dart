@@ -8,7 +8,16 @@ library;
 /// One rail slot / one centre-pane body.
 ///
 /// Order is the rail order and the cmd/ctrl+1..7 order.
-enum GuiSection { chat, sessions, plans, tasks, agents, overwatch, queue }
+enum GuiSection {
+  chat,
+  sessions,
+  plans,
+  tasks,
+  agents,
+  overwatch,
+  queue,
+  automations,
+}
 
 /// Frozen route paths per section (GUI-C1).
 ///
@@ -22,6 +31,7 @@ const Map<GuiSection, String> kSectionRoutes = {
   GuiSection.agents: '/agents',
   GuiSection.overwatch: '/overwatch',
   GuiSection.queue: '/queue',
+  GuiSection.automations: '/automations',
 };
 
 /// Lowercase display labels, one per section.
@@ -36,6 +46,7 @@ const Map<GuiSection, String> kSectionLabels = {
   GuiSection.agents: 'agents',
   GuiSection.overwatch: 'overwatch',
   GuiSection.queue: 'queue',
+  GuiSection.automations: 'automations',
 };
 
 /// Rail key letters (TUI-C2 owner remap, 2026-12-19).
@@ -51,6 +62,10 @@ const Map<GuiSection, String> kSectionKeys = {
   GuiSection.agents: 'e',
   GuiSection.overwatch: 'o',
   GuiSection.queue: 'q',
+  // Deviation (plan 04-Q1, ruling R7): the TUI has no automation view
+  // binding today (internal/tui/rpc.go references scheduler RPC only), so
+  // 'a' is rail-only — a GUI-first key, mirroring how queue took 'q'.
+  GuiSection.automations: 'a',
 };
 
 /// Per-section keybind hint shown in the footer hint zone.
@@ -65,6 +80,7 @@ const Map<GuiSection, String> kSectionHints = {
   GuiSection.agents: 'j/k navigate · enter select',
   GuiSection.overwatch: 'j/k navigate · enter select',
   GuiSection.queue: 'j/k navigate · enter select',
+  GuiSection.automations: 'j/k navigate · enter open · a actions',
 };
 
 /// Resolve a route path back to its section.

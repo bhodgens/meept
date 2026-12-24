@@ -164,6 +164,15 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
         );
       },
     ),
+    GoRoute(
+      path: '/automations',
+      name: 'automations',
+      pageBuilder: (context, state) {
+        return const NoTransitionPage(
+          child: _LayoutShell(section: GuiSection.automations),
+        );
+      },
+    ),
 
     // --- Full-screen routes ---
     // Every panel route vetoes a system pop (the browser Back button, the OS
@@ -371,6 +380,9 @@ extension AppRouterExtension on BuildContext {
 
   /// Navigate to the queue tab (replace current entry).
   void goQueue() => go('/queue');
+
+  /// Navigate to the automations tab (replace current entry).
+  void goAutomations() => go('/automations');
 
   /// Navigate to the settings screen (replace current entry).
   void goSettings() => go('/settings');
