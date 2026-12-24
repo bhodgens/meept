@@ -874,12 +874,74 @@ printf '%s\n' "$out" | grep -qF "pingDB" || ok=0
 check errors_test_to_prod_move_still_blocks "$ok" "rc=$rc out=$(printf '%s' "$out" | head -c 400)"
 
 # ==========================================================================
+# issue #235 follow-up: telemetry consumer (scripts/e2e-telemetry-report.sh).
+# Fixtures mirror the producer's byte-exact row shape (telemetry_record).
+# ==========================================================================
+
+REPORT="$REPO_ROOT/scripts/e2e-telemetry-report.sh"
+RFIX="$WORK/report-fixtures"
+mkdir -p "$RFIX"
+report_row() { # report_row FILE SUITE TIER VERDICT RC [RUN_START]
+    f="$1"; s="$2"; t="$3"; v="$4"; rc="$5"; start="${6:-1}"
+    if [ "$start" = "1" ]; then
+        printf '{"ts_epoch":1,"event":"run_start"}\n' >> "$f"
+    fi
+    printf '{"ts_epoch":1700000000,"ts":"2026-12-23T00:00:00-0700","suite":"%s","tier":"%s","verdict":"%s","wall_secs":60,"rc":%s}\n' \
+        "$s" "$t" "$v" "$rc" >> "$f"
+}
+
+: > "$RFIX/rot.1.jsonl"; : > "$RFIX/rot.2.jsonl"; : > "$RFIX/rot.3.jsonl"
+report_row "$RFIX/rot.1.jsonl" voice pass1 red 1
+report_row "$RFIX/rot.1.jsonl" voice retry recovered 0 0
+report_row "$RFIX/rot.1.jsonl" kanban pass1 green 0 0
+report_row "$RFIX/rot.2.jsonl" kanban pass1 red 1
+report_row "$RFIX/rot.2.jsonl" kanban retry recovered 0 0
+report_row "$RFIX/rot.2.jsonl" voice pass1 green 0 0
+report_row "$RFIX/rot.3.jsonl" comm pass1 red 1
+report_row "$RFIX/rot.3.jsonl" comm retry recovered 0 0
+report_row "$RFIX/rot.3.jsonl" voice pass1 green 0 0
+
+: > "$RFIX/stable.1.jsonl"; : > "$RFIX/stable.2.jsonl"
+report_row "$RFIX/stable.1.jsonl" voice pass1 red 1
+report_row "$RFIX/stable.1.jsonl" voice retry red 1 0
+report_row "$RFIX/stable.2.jsonl" voice pass1 red 1
+report_row "$RFIX/stable.2.jsonl" voice retry dead 2 0
+
+: > "$RFIX/clean.1.jsonl"
+report_row "$RFIX/clean.1.jsonl" voice pass1 green 0
+report_row "$RFIX/clean.1.jsonl" kanban pass1 green 0 0
+
+out="$(bash "$REPORT" "$RFIX/rot.1.jsonl" "$RFIX/rot.2.jsonl" "$RFIX/rot.3.jsonl")"; rc=$?
+ok=1
+[ "$rc" = "0" ] || ok=0
+printf '%s\n' "$out" | grep -qF "VERDICT: ROTATING" || ok=0
+printf '%s\n' "$out" | grep -qF "voice: 1 run(s)" || ok=0
+printf '%s\n' "$out" | grep -qF "kanban: 1 run(s)" || ok=0
+printf '%s\n' "$out" | grep -qF "comm: 1 run(s)" || ok=0
+check report_rotating_verdict "$ok" "rc=$rc out=$(printf '%s' "$out" | head -c 300)"
+
+out="$(bash "$REPORT" "$RFIX/stable.1.jsonl" "$RFIX/stable.2.jsonl")"; rc=$?
+ok=1
+[ "$rc" = "0" ] || ok=0
+printf '%s\n' "$out" | grep -qF "VERDICT: STABLE" || ok=0
+printf '%s\n' "$out" | grep -qF "voice: victim in 2 run(s)" || ok=0
+printf '%s\n' "$out" | grep -qF "real red, NOT load-victim" || ok=0
+check report_stable_verdict "$ok" "rc=$rc out=$(printf '%s' "$out" | head -c 300)"
+
+out="$(bash "$REPORT" "$RFIX/clean.1.jsonl")"; rc=$?
+ok=1
+[ "$rc" = "0" ] || ok=0
+printf '%s\n' "$out" | grep -qF "VERDICT: CLEAN" || ok=0
+printf '%s\n' "$out" | grep -qF "victims: none" || ok=0
+check report_clean_verdict "$ok" "rc=$rc out=$(printf '%s' "$out" | head -c 300)"
+
+# ==========================================================================
 # bash -n on every touched shell file.
 # ==========================================================================
 syntax_fail=0
 for f in "$PRE_COMMIT" "$HOOK_DISPATCH_LIB" "$HOOK_E2E" "$HOOK_DEADCODE" "$HOOK_ERRORS" \
          "$REPO_ROOT/.githooks/pre-push-e2e" "$AFFECTED" \
-         "$GROWTH_CHECK" \
+         "$GROWTH_CHECK" "$REPORT" \
          "$SCRIPT_DIR/gates-speedup-selftest.sh"; do
     if ! bash -n "$f" 2>/dev/null; then
         echo "  bash -n FAILED: $f"
