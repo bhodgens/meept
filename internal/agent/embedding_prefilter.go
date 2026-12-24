@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"os"
 	"sort"
@@ -42,6 +43,18 @@ type EmbeddingPrefilter struct {
 	dimension  int
 	logger     *slog.Logger
 
+	// head selects the Stage-0 decision algorithm (issue #34):
+	// prefilterHeadKNN (shipped default, k=5 unanimity) or
+	// prefilterHeadCentroid (campaign iter-16 champion: centroid
+	// cosine gate, floor + top1-top2 margin). Normalized once at
+	// construction; unknown values fall back to knn (fail safe).
+	head string
+	// centroidFloor / centroidMargin are the champion gate numbers
+	// (iter16_cascade3.py:115: top >= 0.60 AND margin >= 0.030),
+	// overridable via config. Only consulted in centroid head mode.
+	centroidFloor  float64
+	centroidMargin float64
+
 	// verdictObserver, when non-nil, receives every Match verdict (routed,
 	// abstain, suppressed, empty index) for Door-1 margin capture
 	// (classifier-outcome-loop leaf 02). Register once via
@@ -73,9 +86,21 @@ type EmbeddingPrefilter struct {
 
 	mu       sync.RWMutex
 	examples []prefilterExample
-	storeDim int
-	staleErr string // last load error, logged once until it changes
-	loaded   bool
+	// centroidIntents/centroidVecs are the parallel per-intent centroid
+	// arrays rebuilt on every successful loadIndex (issue #34, centroid
+	// head). Intent order is sorted ascending, mirroring the champion's
+	// `labs = sorted(...)` (iter16_cascade3.py:98) so deterministic tie
+	// behavior matches: numpy argsort(-sims) with the sorted-label order
+	// resolves equal scores to the lower label index (Go tie-break:
+	// first index wins, same direction).
+	centroidIntents []string
+	centroidVecs    [][]float64
+	// centroidAgents maps intent -> first non-empty example agent,
+	// mirroring the kNN head's agent pick (winner's own examples only).
+	centroidAgents map[string]string
+	storeDim       int
+	staleErr       string // last load error, logged once until it changes
+	loaded         bool
 }
 
 // PrefilterEmbedder produces one embedding vector per text. Satisfied by
@@ -122,6 +147,27 @@ const (
 	defaultPrefilterK       = 5
 	defaultPrefilterTimeout = 2 * time.Second
 	prefilterMethod         = "embedding_prefilter"
+
+	// Stage-0 head selectors (issue #34).
+	// prefilterHeadKNN is the shipped unanimity gate (legacy behavior,
+	// and the config default). prefilterHeadCentroid is the campaign
+	// iter-16 champion: per-intent centroid cosine similarity gated by
+	// floor + top1-top2 margin — measured P 97.8–100% at C 34–36% vs
+	// the unanimity head's measured P 90.9–91.7% / C ~5%
+	// (docs/plans/classifier-iteration/master.md, ITERATION-LOG iter-16).
+	prefilterHeadKNN      = "knn"
+	prefilterHeadCentroid = "centroid"
+	// centroidNormEpsilon mirrors the champion gate's normalisation
+	// guard exactly: C /= (norm(C, axis=1) + 1e-12)
+	// (tools/classifier-eval/iter16_cascade3.py:105). The epsilon keeps
+	// a zero/cancelling centroid from dividing by zero (it maps to a
+	// near-zero vector, scoring ~0 against everything — abstain).
+	centroidNormEpsilon = 1e-12
+	// DefaultCentroidFloor / DefaultCentroidMargin are the champion
+	// gate numbers (iter16_cascade3.py:115):
+	//   sims[order[0]] >= 0.60 and margin >= 0.030
+	DefaultCentroidFloor  = 0.60
+	DefaultCentroidMargin = 0.030
 )
 
 // NewEmbeddingPrefilter builds the Stage-0 gate. Index load is lazy
@@ -135,6 +181,23 @@ func NewEmbeddingPrefilter(emb PrefilterEmbedder, cfg config.ClassifierPrefilter
 	threshold := cfg.Threshold
 	if threshold <= 0 {
 		threshold = DefaultPrefilterThreshold
+	}
+	// Head selector normalization (issue #34): empty or unknown values
+	// select the shipped kNN unanimity head, so the default config stays
+	// byte-identical to pre-centroid behavior (fail safe: an operator
+	// typo must never silently change routing semantics to the newer,
+	// less battle-tested gate).
+	head := strings.ToLower(strings.TrimSpace(cfg.Head))
+	if head != prefilterHeadCentroid {
+		head = prefilterHeadKNN
+	}
+	centroidFloor := cfg.CentroidFloor
+	if centroidFloor <= 0 {
+		centroidFloor = DefaultCentroidFloor
+	}
+	centroidMargin := cfg.CentroidMargin
+	if centroidMargin <= 0 {
+		centroidMargin = DefaultCentroidMargin
 	}
 	timeout := defaultPrefilterTimeout
 	if cfg.TimeoutSeconds > 0 {
@@ -195,16 +258,19 @@ func NewEmbeddingPrefilter(emb PrefilterEmbedder, cfg config.ClassifierPrefilter
 		}
 	}
 	return &EmbeddingPrefilter{
-		embedder:    emb,
-		embedHealth: health,
-		threshold:   threshold,
-		k:           defaultPrefilterK,
-		assertOnly:  cfg.AssertOnly,
-		timeout:     timeout,
-		path:        path,
-		dimension:   cfg.Dimension,
-		logger:      logger.With("component", "classifier_prefilter"),
-		veto:        veto,
+		embedder:       emb,
+		embedHealth:    health,
+		threshold:      threshold,
+		k:              defaultPrefilterK,
+		head:           head,
+		centroidFloor:  centroidFloor,
+		centroidMargin: centroidMargin,
+		assertOnly:     cfg.AssertOnly,
+		timeout:        timeout,
+		path:           path,
+		dimension:      cfg.Dimension,
+		logger:         logger.With("component", "classifier_prefilter"),
+		veto:           veto,
 	}
 }
 
@@ -253,6 +319,13 @@ func (p *EmbeddingPrefilter) loadIndex(force bool) bool {
 	p.storeDim = store.Dimension
 	p.staleErr = ""
 	p.loaded = true
+	// Centroid head (issue #34): rebuild the per-intent centroid table
+	// on every successful load so Reload picks up store rewrites. Built
+	// only in centroid mode — the default kNN path stays byte-identical
+	// (zero extra work, zero new state touched).
+	if p.head == prefilterHeadCentroid {
+		p.rebuildCentroidsLocked()
+	}
 	p.logger.Info("classifier prefilter loaded",
 		"path", p.path,
 		"examples", len(p.examples),
@@ -273,6 +346,181 @@ func (p *EmbeddingPrefilter) countIntentsLocked() int {
 		seen[e.Intent] = struct{}{}
 	}
 	return len(seen)
+}
+
+// rebuildCentroidsLocked builds the per-intent centroid table for the
+// centroid head (issue #34). Caller holds p.mu (write). Ports
+// iter16_cascade3.py:103-106 exactly:
+//
+//	C = np.stack([QV[idx(l)].mean(axis=0) for l in labs])
+//	C /= (np.linalg.norm(C, axis=1, keepdims=True) + 1e-12)
+//
+// labs = sorted intents (iter16_cascade3.py:98); mean over the RAW
+// example vectors (no per-example pre-normalization — the champion's QV
+// rows arrive unit-norm from the embedding pipeline; the store is built
+// by the same pipeline, and the query re-normalisation below makes the
+// gate invariant to residual scaling either way); the +1e-12 guard
+// matches numpy's division, so a zero/cancelling centroid maps to a
+// near-zero vector and scores ~0 against everything (abstain, fail-safe).
+func (p *EmbeddingPrefilter) rebuildCentroidsLocked() {
+	type acc struct {
+		sum   []float64
+		n     int
+		agent string
+	}
+	groups := make(map[string]*acc, len(p.examples))
+	var labels []string
+	for _, e := range p.examples {
+		a := groups[e.Intent]
+		if a == nil {
+			a = &acc{sum: make([]float64, len(e.Vector))}
+			groups[e.Intent] = a
+			labels = append(labels, e.Intent)
+		}
+		if len(e.Vector) != len(a.sum) {
+			continue // ragged store row: cannot join the mean; skip
+		}
+		// L2-normalise each example row before the mean, mirroring the
+		// champion's unit-norm QV cache rows (eval_harness.py:670-672
+		// stores v/n when n>0, keeps a zero row raw). Production stores
+		// are already unit (scripts/build_prefilter_centroids.py
+		// L2-normalizes), so this is exact parity; hand-built or
+		// legacy-magnitude stores no longer skew the centroid direction.
+		var n float64
+		for _, v := range e.Vector {
+			n += v * v
+		}
+		n = sqrtOr0(n)
+		if n == 0 {
+			continue // harness keeps raw zero row: mean contribution 0
+		}
+		for i, v := range e.Vector {
+			a.sum[i] += v / n
+		}
+		a.n++
+		if a.agent == "" && e.Agent != "" {
+			a.agent = e.Agent // first non-empty agent, cf. kNN agent pick
+		}
+	}
+	sort.Strings(labels)
+	intents := labels
+	vecs := make([][]float64, 0, len(intents))
+	centroidAgents := make(map[string]string, len(intents))
+	for _, lab := range intents {
+		a := groups[lab]
+		c := make([]float64, len(a.sum))
+		if a.n > 0 { // all-zero-row intents keep the zero centroid (scores ~0)
+			for i, s := range a.sum {
+				c[i] = s / float64(a.n) // mean(axis=0)
+			}
+		}
+		var norm float64
+		for _, v := range c {
+			norm += v * v
+		}
+		norm = sqrtOr0(norm)
+		denom := norm + centroidNormEpsilon // C /= (norm + 1e-12)
+		for i := range c {
+			c[i] /= denom
+		}
+		vecs = append(vecs, c)
+		centroidAgents[lab] = a.agent
+	}
+	p.centroidIntents = intents
+	p.centroidVecs = vecs
+	p.centroidAgents = centroidAgents
+}
+
+// sqrtOr0 guards NaN from a negative sum-of-squares (impossible for real
+// vectors, cheap belt for corrupt JSON).
+func sqrtOr0(x float64) float64 {
+	if x <= 0 {
+		return 0
+	}
+	return math.Sqrt(x)
+}
+
+// centroidVote is the Stage-0 centroid head (issue #34, campaign iter-16
+// champion Stage A, iter16_cascade3.py:111-118):
+//
+//	sims   = C @ QV[qi]
+//	order  = argsort(-sims)
+//	margin = sims[order[0]] - sims[order[1]]
+//	route iff sims[order[0]] >= 0.60 and margin >= 0.030
+//
+// C rows and the query are unit-normalised (centroid at build time; the
+// query here with the same 1e-12 guard), so the dot product equals the
+// cosine similarity the champion computed over its pre-normalised QV
+// matrix. Intent order is the sorted label order, so equal top scores
+// break toward the lower label index, matching numpy's behavior for the
+// champion's sorted labs. Returns ok=false on any gate miss (abstain ->
+// LLM chain). Caller holds p.mu (read).
+func (p *EmbeddingPrefilter) centroidVote(vec []float64, input string) (kNNVote, bool) {
+	if len(p.centroidVecs) == 0 {
+		return kNNVote{}, false
+	}
+	// Normalise the query exactly like the champion centroids were
+	// normalised (unit + 1e-12 guard); zero query -> all sims ~0 -> abstain.
+	q := make([]float64, len(vec))
+	copy(q, vec)
+	var qnorm float64
+	for _, v := range q {
+		qnorm += v * v
+	}
+	qnorm = sqrtOr0(qnorm)
+	denom := qnorm + centroidNormEpsilon
+	for i := range q {
+		q[i] /= denom
+	}
+	// sims over sorted-label centroids; find top1/top2 with first-index
+	// (lower-label) tie-break, mirroring argsort(-sims) on the champion's
+	// sorted labs.
+	best, second := -2.0, -2.0
+	bestIdx := -1
+	for i, c := range p.centroidVecs {
+		if len(c) != len(q) {
+			// ragged store: a short centroid can't score; treat as -1 floor
+			continue
+		}
+		var dot float64
+		for j := range q {
+			dot += q[j] * c[j]
+		}
+		if dot > best {
+			second = best
+			best = dot
+			bestIdx = i
+		} else if dot > second {
+			second = dot
+		}
+	}
+	if bestIdx < 0 {
+		return kNNVote{}, false
+	}
+	margin := best
+	if second > -2 {
+		margin = best - second
+	} else {
+		// Single-intent index: no rival centroid exists, so the margin
+		// gate is vacuously satisfied (there is nothing to displace).
+		margin = 1.0
+	}
+	intent := p.centroidIntents[bestIdx]
+	// QuickPlan cue guard (parity with the kNN head): quickplan is not
+	// decidable from message text, so a centroid win on quickplan without
+	// orchestration cues is suppressed, not routed.
+	if intent == string(IntentQuickPlan) && !QuickPlanCuePattern.MatchString(input) {
+		return kNNVote{Intent: intent, Margin: margin, Suppressed: true}, false
+	}
+	if best < p.centroidFloor || margin < p.centroidMargin {
+		return kNNVote{Intent: intent, Margin: margin}, false
+	}
+	return kNNVote{
+		Intent:     intent,
+		Agent:      p.centroidAgents[intent],
+		Confidence: best,
+		Margin:     margin,
+	}, true
 }
 
 // failLoad records a load failure without holding the lock (log-once per
@@ -531,13 +779,31 @@ func (p *EmbeddingPrefilter) MatchForSession(ctx context.Context, input, session
 		return nil
 	}
 
-	v, ok := p.vote(vec, input)
+	// Stage-0 head dispatch (issue #34): default knn = shipped unanimity
+	// vote (byte-identical legacy path); centroid = iter-16 champion
+	// floor+margin gate. The verdict/veto/route tail below is shared.
+	var v kNNVote
+	var ok bool
+	if p.head == prefilterHeadCentroid {
+		v, ok = p.centroidVote(vec, input)
+	} else {
+		v, ok = p.vote(vec, input)
+	}
 	if !ok {
-		p.logger.Debug("prefilter no unanimous vote",
-			"k", p.k,
-			"threshold", p.threshold,
-			"margin", v.Margin,
-		)
+		if p.head == prefilterHeadCentroid {
+			p.logger.Debug("prefilter centroid gate miss",
+				"head", p.head,
+				"floor", p.centroidFloor,
+				"margin_gate", p.centroidMargin,
+				"margin", v.Margin,
+			)
+		} else {
+			p.logger.Debug("prefilter no unanimous vote",
+				"k", p.k,
+				"threshold", p.threshold,
+				"margin", v.Margin,
+			)
+		}
 		// Abstain (or cue-guard suppression): the margin is exactly what
 		// this path used to discard -- forward it either way (leaf 02).
 		// kNNVote is zero-valued here whenever no vote was even attempted

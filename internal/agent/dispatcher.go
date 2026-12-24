@@ -794,6 +794,7 @@ func NewDispatcher(cfg DispatcherConfig) *Dispatcher {
 			"base_url", cfg.PrefilterConfig.BaseURL,
 			"model", cfg.PrefilterConfig.Model,
 			"threshold", cfg.PrefilterConfig.Threshold,
+			"head", cfg.PrefilterConfig.Head,
 			"timeout", embTimeout,
 		)
 	} else if cfg.PrefilterConfig.Enabled {
