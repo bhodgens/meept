@@ -91,6 +91,40 @@ type JobConfig struct {
 	// optional and only populated for jobs that deliver to a session inbox.
 	LastDelivery    *ScheduleDeliveryReceipt `json:"last_delivery,omitempty"`
 	DeliveryHistory *DeliveryHistory         `json:"delivery_history,omitempty"`
+
+	// Target is the C1 delivery target (leaf 01-delivery-targets/01-target-kind):
+	// where a schedule's output goes — an existing session inbox, one session
+	// minted once and reused, or a fresh session per run. Nil/empty Kind is
+	// today's legacy fire-and-forget path, byte-identical (D2). Mint dispatch
+	// semantics are leaf 02; nothing here changes any Execute/deliver path.
+	Target *ScheduleTarget `json:"target,omitempty"`
+	// LastRunSessionID records the session the last run delivered to, for the
+	// GUI (bookkeeping only; written by leaf 02).
+	LastRunSessionID string `json:"last_run_session_id,omitempty"`
+	// FloorEndsAt is the C4 delivery-floor deadline (written/read by leaf 03;
+	// declared here because jobs.go is group-A serialized).
+	FloorEndsAt *time.Time `json:"floor_ends_at,omitempty"`
+	// FloorSeconds is the per-job delivery-floor override (master A1 R3).
+	// 0 means the default floor (DefaultDeliveryFloorSeconds / config knob);
+	// the stamp logic itself lives in leaf 03.
+	FloorSeconds int `json:"floor_seconds,omitempty"`
+}
+
+// Target kind values (C1). Empty Kind == legacy fire-and-forget (D2).
+// Untyped string consts keep JSON interop trivial with the tool layer's
+// raw string args (leaf 02/04 compare cfg.Target.Kind == TargetKindNew).
+const (
+	TargetKindSession = "session"  // deliver to an existing/reserved session inbox
+	TargetKindNewOnce = "new_once" // mint one session, reuse it for every run
+	TargetKindNew     = "new"      // mint a fresh session per run
+)
+
+// ScheduleTarget names where an agent job's output goes (C1).
+type ScheduleTarget struct {
+	Kind         string `json:"kind,omitempty"`          // ""|session|new_once|new
+	SessionID    string `json:"session_id,omitempty"`    // reserved/pinned id
+	WorkspaceCwd string `json:"workspace_cwd,omitempty"` // mint hint for new*
+	AgentPreset  string `json:"agent_preset,omitempty"`  // mint hint for new*
 }
 
 // AgentJobConfig holds configuration for agent jobs.
@@ -1305,6 +1339,33 @@ func ValidateJobConfig(cfg JobConfig) error {
 		}
 	default:
 		return fmt.Errorf("unknown job type: %s", cfg.Type)
+	}
+
+	// C1 target validation (leaf 01-delivery-targets/01-target-kind).
+	// Runs after the type switch so cfg is otherwise well-formed. Nil/empty
+	// Kind is legacy fire-and-forget and imposes no constraints (D2).
+	if cfg.Target != nil {
+		switch cfg.Target.Kind {
+		case "":
+			// Legacy: no target constraints.
+		case TargetKindSession:
+			if cfg.Type != JobTypeAgent {
+				return fmt.Errorf("schedule target is only valid for agent jobs")
+			}
+			if cfg.Target.SessionID == "" &&
+				(cfg.AgentConfig == nil || cfg.AgentConfig.TargetSessionID == "") {
+				return fmt.Errorf("agent job with session target requires a session id")
+			}
+		case TargetKindNewOnce, TargetKindNew:
+			// Valid with or without SessionID: reservation happens later
+			// (at Create when a minter exists, else at first fire — D9,
+			// leaf 02).
+			if cfg.Type != JobTypeAgent {
+				return fmt.Errorf("schedule target is only valid for agent jobs")
+			}
+		default:
+			return fmt.Errorf("unknown schedule target kind: %s", cfg.Target.Kind)
+		}
 	}
 
 	return nil
