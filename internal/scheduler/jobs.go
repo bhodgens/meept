@@ -336,6 +336,18 @@ type AgentJob struct {
 	// Execute can persist delivery receipts around the publish. Agents
 	// created standalone (tests, tooling) leave it nil and skip receipts.
 	deliveryScheduler *Scheduler
+
+	// minter is the C2 SessionMinter back-reference set by createJob when a
+	// minter is wired (daemon boot). Nil means no minter: a creating
+	// target (kind new / new_once without a reserved id) fails visibly at
+	// fire time — never a silent broadcast fallback.
+	minter SessionMinter
+
+	// pinnedSessionID is the session id resolveTargetSession picked for the
+	// current fire; deliver() reads it to pin the payload. Reset per
+	// Execute. Empty on the legacy/recovery lanes means "fall back to
+	// AgentConfig.TargetSessionID" — today's exact behavior (D2).
+	pinnedSessionID string
 }
 
 // NewAgentJob creates a new agent job.
@@ -362,9 +374,22 @@ func NewAgentJob(cfg JobConfig, msgBus *bus.MessageBus) (*AgentJob, error) {
 
 // Execute sends a chat request to the agent via the message bus.
 func (j *AgentJob) Execute(ctx context.Context) error {
+	// C2 mint dispatch: resolve the session this fire pins to BEFORE any
+	// receipt or publish work. A nil/empty Target returns today's
+	// AgentConfig.TargetSessionID unchanged (D2 byte-identity); a creating
+	// target with no minter returns an error here, so the delivery fails
+	// visibly with no chat.request and no receipt.
+	targetSessionID, err := j.resolveTargetSession(ctx)
+	if err != nil {
+		return err
+	}
+	// deliver() reads this for the payload pin; recovery lanes never set it
+	// and keep today's AgentConfig.TargetSessionID fallback.
+	j.pinnedSessionID = targetSessionID
+
 	// No target session: legacy fire-and-forget dispatch with a fresh,
 	// unpredictable turn id.
-	if j.config.AgentConfig.TargetSessionID == "" {
+	if targetSessionID == "" {
 		return j.deliver(ctx, id.Generate("turn-"))
 	}
 
@@ -387,7 +412,7 @@ func (j *AgentJob) Execute(ctx context.Context) error {
 			ScheduledAt:     occ,
 			OccurrenceAt:    occ,
 			MessageID:       messageID,
-			TargetSessionID: j.config.AgentConfig.TargetSessionID,
+			TargetSessionID: targetSessionID,
 			Prompt:          j.prompt,
 			Status:          DeliveryPending,
 		}
@@ -412,12 +437,25 @@ func (j *AgentJob) Execute(ctx context.Context) error {
 			OccurrenceAt:    occ,
 			DeliveredAt:     time.Now().UTC(),
 			MessageID:       messageID,
-			TargetSessionID: j.config.AgentConfig.TargetSessionID,
+			TargetSessionID: targetSessionID,
 			Prompt:          j.prompt,
 			Status:          DeliveryDelivered,
 		}
 		if err := s.recordDelivery(j.id, receipt); err != nil {
 			return fmt.Errorf("failed to record delivered receipt: %w", err)
+		}
+		// Kind "new": the minted conversation is this run's outcome — record
+		// it as the job's LastRunSessionID for the GUI (bookkeeping only,
+		// never persisted into AgentConfig.TargetSessionID). Best-effort: a
+		// store hiccup must not fail an already-successful delivery.
+		if tgt := j.config.Target; tgt != nil && tgt.Kind == TargetKindNew {
+			if row, ok := s.store.Get(j.id); ok {
+				row.LastRunSessionID = targetSessionID
+				if uerr := s.store.Update(row); uerr != nil {
+					s.logger.Warn("scheduler: failed to persist LastRunSessionID",
+						"job_id", j.id, "session_id", targetSessionID, "error", uerr)
+				}
+			}
 		}
 	}
 	return nil
@@ -452,7 +490,7 @@ func (j *AgentJob) deliver(ctx context.Context, turnID string) error {
 	if j.config.AgentConfig.Temperature > 0 {
 		payload["temperature"] = j.config.AgentConfig.Temperature
 	}
-	if target := j.config.AgentConfig.TargetSessionID; target != "" {
+	if target := j.effectivePin(); target != "" {
 		payload["session_id"] = target
 	}
 
@@ -471,6 +509,89 @@ func (j *AgentJob) deliver(ctx context.Context, turnID string) error {
 	}
 
 	return nil
+}
+
+// effectivePin is the session id the current publish pins to: the id
+// resolveTargetSession picked for this fire (Execute path), falling back to
+// AgentConfig.TargetSessionID when unset — which is exactly the behavior the
+// recovery lane (receipts.go deliver with no Execute) and every legacy job
+// see today (D2 byte-identity).
+func (j *AgentJob) effectivePin() string {
+	if j.pinnedSessionID != "" {
+		return j.pinnedSessionID
+	}
+	// Recovery lane (deliver without Execute, e.g. after a restart): a
+	// session/new_once target's reserved id lives on Target, and must not
+	// fall through to the broadcast path. Nil/empty Target keeps today's
+	// AgentConfig-only behavior byte-identical (D2).
+	if t := j.config.Target; t != nil && t.Kind != "" && t.SessionID != "" {
+		return t.SessionID
+	}
+	return j.config.AgentConfig.TargetSessionID
+}
+
+// resolveTargetSession returns the session id this fire must pin to, or ""
+// for the legacy broadcast path. It persists reservation/last-run ids via
+// the deliveryScheduler store back-reference (best-effort: the MINT itself
+// still succeeds when persistence is unavailable — reservation persistence
+// at fire time is the D9 lazy branch, the authoritative reservation is
+// create-time in ScheduleConfig).
+func (j *AgentJob) resolveTargetSession(ctx context.Context) (string, error) {
+	tgt := j.config.Target
+	if tgt == nil || tgt.Kind == "" {
+		// Legacy: honor AgentConfig.TargetSessionID exactly as today.
+		return j.config.AgentConfig.TargetSessionID, nil
+	}
+	switch tgt.Kind {
+	case TargetKindSession:
+		if tgt.SessionID != "" {
+			return tgt.SessionID, nil
+		}
+		// Validation (ValidateJobConfig) ensured one of the two is non-empty.
+		return j.config.AgentConfig.TargetSessionID, nil
+	case TargetKindNewOnce:
+		if tgt.SessionID != "" {
+			return tgt.SessionID, nil
+		}
+		if j.minter == nil {
+			return "", fmt.Errorf("scheduler job %s: new_once target has no reserved session and no session minter is wired", j.id)
+		}
+		sid, err := j.minter.MintSession(ctx, MintOptions{Cwd: tgt.WorkspaceCwd, Preset: tgt.AgentPreset, Title: j.name, Origin: "daemon"})
+		if err != nil {
+			return "", fmt.Errorf("scheduler job %s: mint new_once session: %w", j.id, err)
+		}
+		// D9 lazy branch: persist the reservation so every later fire (and
+		// every restart) reuses this session. Best-effort; a failed Update
+		// costs at most one extra mint next fire, never a lost delivery.
+		// Clone (never mutate in place): the store row and j.config share
+		// this *ScheduleTarget pointer and store reads happen under its own
+		// lock.
+		if s := j.deliveryScheduler; s != nil {
+			if cfg, ok := s.store.Get(j.id); ok && cfg.Target != nil {
+				tgtCopy := *cfg.Target
+				tgtCopy.SessionID = sid
+				cfg.Target = &tgtCopy
+				if uerr := s.store.Update(cfg); uerr != nil {
+					s.logger.Warn("scheduler: failed to persist new_once session reservation",
+						"job_id", j.id, "session_id", sid, "error", uerr)
+				}
+			}
+		}
+		tgtCopy := *tgt
+		tgtCopy.SessionID = sid
+		j.config.Target = &tgtCopy
+		return sid, nil
+	case TargetKindNew:
+		if j.minter == nil {
+			return "", fmt.Errorf("scheduler job %s: new target requires a session minter (no session minter is wired)", j.id)
+		}
+		sid, err := j.minter.MintSession(ctx, MintOptions{Cwd: tgt.WorkspaceCwd, Preset: tgt.AgentPreset, Title: j.name, Origin: "daemon"})
+		if err != nil {
+			return "", fmt.Errorf("scheduler job %s: mint new session: %w", j.id, err)
+		}
+		return sid, nil
+	}
+	return "", fmt.Errorf("scheduler job %s: unknown target kind %q", j.id, tgt.Kind)
 }
 
 // ShellJob runs a shell command.
