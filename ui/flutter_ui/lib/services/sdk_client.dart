@@ -1077,6 +1077,100 @@ class SdkApiClient {
     return raw;
   }
 
+  // ===== Automations (scheduler) =====
+
+  /// Returns the raw scheduler job array from
+  /// `GET /api/v1/scheduler/jobs` (envelope `{jobs: [...], count: n}`,
+  /// 04/01). Callers deserialize via `AutomationJobView.fromJson`.
+  Future<List<Map<String, dynamic>>> listSchedulerJobs() async {
+    try {
+      final raw = await _get('/api/v1/scheduler/jobs');
+      final jobsRaw = raw['jobs'] as List?;
+      if (jobsRaw == null) return [];
+      return jobsRaw
+          .whereType<Map>()
+          .map((j) => Map<String, dynamic>.from(j))
+          .toList();
+    } on DioException catch (e) {
+      throw _handleError(e);
+    }
+  }
+
+  /// `GET /api/v1/scheduler/jobs/{id}` -> `{job, config}` (C5 single GET).
+  Future<Map<String, dynamic>> getSchedulerJob(String id) async {
+    try {
+      return await _get('/api/v1/scheduler/jobs/$id');
+    } on DioException catch (e) {
+      throw _handleError(e);
+    }
+  }
+
+  /// `POST /api/v1/scheduler/jobs/{id}/run` -> `{success, job_id, error}`.
+  /// A 409 floor refusal (200-shaped envelope via `_handleError`'s
+  /// badResponse path carries the body) is surfaced to callers as an
+  /// exception whose message embeds the server's verbatim error text.
+  Future<Map<String, dynamic>> runSchedulerJob(String id) async {
+    try {
+      final response = await _dio.post(
+        '/api/v1/scheduler/jobs/$id/run',
+        data: const <String, dynamic>{},
+      );
+      final data = response.data;
+      if (data is Map<String, dynamic>) return data;
+      return {};
+    } on DioException catch (e) {
+      throw _handleError(e);
+    }
+  }
+
+  /// History page for one job (C5; the 04/03 records tab consumes it —
+  /// declared here because 03 may not edit this file).
+  /// `GET /api/v1/scheduler/jobs/{id}/history?limit=&before=` ->
+  /// `{success, job_id, deliveries: [...], error, next_before,
+  /// earlier_records_unavailable}`.
+  Future<List<Map<String, dynamic>>> getSchedulerJobHistory(
+    String id, {
+    int limit = 50,
+    String? before,
+  }) async {
+    try {
+      final query = <String, dynamic>{'limit': limit};
+      if (before != null && before.isNotEmpty) query['before'] = before;
+      final raw = await _get(
+        '/api/v1/scheduler/jobs/$id/history',
+        query: query,
+      );
+      final deliveriesRaw = raw['deliveries'] as List?;
+      if (deliveriesRaw == null) return [];
+      return deliveriesRaw
+          .whereType<Map>()
+          .map((d) => Map<String, dynamic>.from(d))
+          .toList();
+    } on DioException catch (e) {
+      throw _handleError(e);
+    }
+  }
+
+  Future<void> pauseSchedulerJob(String id) async {
+    try {
+      await _post('/api/v1/scheduler/jobs/$id/pause', body: {});
+    } on DioException catch (e) {
+      throw _handleError(e);
+    }
+  }
+
+  Future<void> resumeSchedulerJob(String id) async {
+    try {
+      await _post('/api/v1/scheduler/jobs/$id/resume', body: {});
+    } on DioException catch (e) {
+      throw _handleError(e);
+    }
+  }
+
+  Future<void> deleteSchedulerJob(String id) async {
+    await _delete('/api/v1/scheduler/jobs/$id');
+  }
+
   // ===== Metrics =====
 
   Future<Map<String, dynamic>> getLiveMetrics() async {

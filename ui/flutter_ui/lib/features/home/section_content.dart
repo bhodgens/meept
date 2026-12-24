@@ -7,6 +7,7 @@ import '../../providers/status_message_provider.dart';
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
 import '../agents/agents_tab.dart';
+import '../automations/automations_tab.dart' as automations;
 import '../chat/chat_tab.dart';
 import '../overwatch/overwatch_tab.dart';
 import '../plans/plans_tab.dart';
@@ -53,6 +54,8 @@ class SectionContent extends ConsumerWidget {
         return const OverwatchTab();
       case GuiSection.queue:
         return const queue.QueueTab();
+      case GuiSection.automations:
+        return const automations.AutomationsTab();
     }
   }
 }

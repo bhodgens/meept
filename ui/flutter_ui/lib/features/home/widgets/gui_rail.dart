@@ -24,6 +24,7 @@ const Map<GuiSection, IconData> _sectionIcons = {
   GuiSection.agents: Icons.smart_toy_outlined,
   GuiSection.overwatch: Icons.visibility_outlined,
   GuiSection.queue: Icons.queue_outlined,
+  GuiSection.automations: Icons.schedule_outlined,
 };
 
 /// Rail container handle.

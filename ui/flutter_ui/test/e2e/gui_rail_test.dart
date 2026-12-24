@@ -89,7 +89,7 @@ void main() {
           reason: 'GUI-C1/C2: the rail must carry a ${section.name} entry',
         );
       }
-      // Exactly nine keyed rail entries: the seven sections + tools +
+      // Exactly ten keyed rail entries: the eight sections + tools +
       // settings. An extra rail entry means a section the model does not own.
       final keyedEntries = find.descendant(
         of: find.byType(GuiRail),
@@ -101,8 +101,10 @@ void main() {
       );
       expect(
         keyedEntries,
-        findsNWidgets(9),
-        reason: '7 sections (GUI-C1) + tools + settings (R5), no extras',
+        findsNWidgets(10),
+        reason:
+            '8 sections (GUI-C1 + automations, leaf 04/02) + tools + '
+            'settings (R5), no extras',
       );
     });
 

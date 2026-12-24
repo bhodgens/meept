@@ -25,7 +25,7 @@ void main() {
   // file therefore never imports HomeTab, so the gate cannot mask the
   // analyzer signal with its own use of the deleted symbol.
 
-  test('TestGuiSectionOrder: GuiSection has 7 values in rail order', () {
+  test('TestGuiSectionOrder: GuiSection has 8 values in rail order', () {
     expect(
       GuiSection.values,
       const [
@@ -36,12 +36,14 @@ void main() {
         GuiSection.agents,
         GuiSection.overwatch,
         GuiSection.queue,
+        GuiSection.automations,
       ],
       reason:
           'GUI-C1: order is the rail order AND the cmd/ctrl+1..7 order '
-          '(R8: overwatch after agents, before queue)',
+          '(R8: overwatch after agents, before queue; leaf 04/02 appends '
+          'automations last per the add-at-the-end rule)',
     );
-    expect(GuiSection.values.length, 7);
+    expect(GuiSection.values.length, 8);
   });
 
   test('TestGuiSectionRoutes: kSectionRoutes maps each section to its '
@@ -56,6 +58,7 @@ void main() {
         GuiSection.agents: '/agents',
         GuiSection.overwatch: '/overwatch',
         GuiSection.queue: '/queue',
+        GuiSection.automations: '/automations',
       },
       reason:
           'GUI-C1: paths are frozen — deep links and route_restore '
@@ -71,7 +74,7 @@ void main() {
           'GUI-C1: the map is total and ordered like the enum — no '
           'section may be routeless and no map key may be a non-section',
     );
-    expect(kSectionRoutes.values.toSet(), hasLength(7));
+    expect(kSectionRoutes.values.toSet(), hasLength(8));
   });
 
   test('TestRouterRoutesIntact: every kSectionRoutes path resolves', () {
