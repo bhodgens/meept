@@ -835,7 +835,8 @@ func (t *TimingSpec) NextOccurrence(from time.Time) (time.Time, bool) {
 //
 // A TimingAt job persists its due time in the Timing spec itself (the
 // `at` field — an absolute RFC3339 instant carried in the JSON `timing`
-// column of jobs.json, so older rows without it behave as today), NOT in
+// column of the persisted job row (jobs table in scheduler_jobs.db), so
+// older rows without it behave as today), NOT in
 // the cron Schedule string (which stays empty for one-shots — the reason
 // ProcessMissedTicks could never catch them up).
 //
@@ -1193,7 +1194,7 @@ func (s *Scheduler) registerTiming(cfg JobConfig, job Job, oneShotWindow time.Du
 // oneShotWindow is the configured scheduling horizon for the at-kind
 // rejection; callers without a scheduler pass DefaultOneShotCatchUpWindow.
 //
-// This standalone form has no claim store or jobs.json writer available, so
+// This standalone form has no claim store or job-store writer available, so
 // its one-shot closure executes directly; the scheduler-backed registerTiming
 // (RegisterTimingVia) is the production path and delivers through
 // fireOneShotOnce.

@@ -180,91 +180,107 @@ type fullJob struct {
 	TargetSession   string         `json:"-"`
 }
 
-// readPersistedJobsFull decodes jobs.json including the delivery fields.
+// readPersistedJobsFull decodes scheduler_jobs.db job rows including the
+// delivery fields (leaf 05/03 SQL port of the jobs.json reader — the decoded
+// shape and every assertion on it are unchanged).
 func readPersistedJobsFull(t *testing.T, s *harness.Stack) map[string]fullJob {
 	t.Helper()
-	data, err := os.ReadFile(jobsDBPath(s))
+	db := openJobsDB(t, s)
+	defer db.Close()
+	rows, err := db.Query(`SELECT value FROM jobs`)
 	if err != nil {
-		t.Fatalf("read jobs.json: %v", err)
+		t.Fatalf("query scheduler_jobs.db jobs: %v", err)
 	}
-	var doc struct {
-		Jobs []fullJob `json:"jobs"`
+	defer rows.Close()
+	out := make(map[string]fullJob)
+	for rows.Next() {
+		var value string
+		if err := rows.Scan(&value); err != nil {
+			t.Fatalf("scan job row: %v", err)
+		}
+		var job fullJob
+		if err := json.Unmarshal([]byte(value), &job); err != nil {
+			t.Fatalf("decode job row: %v", err)
+		}
+		out[job.ID] = job
 	}
-	if err := json.Unmarshal(data, &doc); err != nil {
-		t.Fatalf("decode jobs.json: %v", err)
-	}
-	out := make(map[string]fullJob, len(doc.Jobs))
-	for _, j := range doc.Jobs {
-		out[j.ID] = j
+	if err := rows.Err(); err != nil {
+		t.Fatalf("iterate job rows: %v", err)
 	}
 	return out
 }
 
 // rewindReceiptToInFlight rewires the job's last_delivery back to in_flight
-// in jobs.json — exactly the state a daemon dies in between claim and
-// session ack (the crash simulation for restart recovery).
+// in scheduler_jobs.db — exactly the state a daemon dies in between claim and
+// session ack (the crash simulation for restart recovery). Leaf 05/03 port:
+// the old primitive rewrote the jobs.json bytes under a dead-ish daemon; the
+// SQL port UPDATEs the single whole-unit job row with the SAME mutations
+// (last_delivery + the matching delivery_history record flipped to in_flight
+// with delivered_at removed) and keeps every other field byte-equivalent via
+// json.Number decoding (no int64→float64 drift on run_count). The daemon is
+// restarted right after, so its in-memory cache never sees the row — same as
+// the file rewrite's semantics.
 func rewindReceiptToInFlight(t *testing.T, s *harness.Stack, jobID, messageID string) {
 	t.Helper()
-	data, err := os.ReadFile(jobsDBPath(s))
-	if err != nil {
-		t.Fatalf("read jobs.json for rewind: %v", err)
+	db := openJobsDB(t, s)
+	defer db.Close()
+
+	var value string
+	if err := db.QueryRow(`SELECT value FROM jobs WHERE key = ?`, jobID).Scan(&value); err != nil {
+		t.Fatalf("read job row %s from scheduler_jobs.db for rewind: %v", jobID, err)
 	}
-	var doc map[string]any
-	if err := json.Unmarshal(data, &doc); err != nil {
-		t.Fatalf("decode jobs.json for rewind: %v", err)
+	dec := json.NewDecoder(strings.NewReader(value))
+	dec.UseNumber()
+	var job map[string]any
+	if err := dec.Decode(&job); err != nil {
+		t.Fatalf("decode job row %s for rewind: %v", jobID, err)
 	}
-	jobs, _ := doc["jobs"].([]any)
-	found := false
-	for _, raw := range jobs {
-		job, ok := raw.(map[string]any)
-		if !ok || job["id"] != jobID {
-			continue
-		}
-		ld, ok := job["last_delivery"].(map[string]any)
+
+	ld, ok := job["last_delivery"].(map[string]any)
+	if !ok {
+		t.Fatalf("job %s has no last_delivery to rewind", jobID)
+	}
+	if ld["message_id"] != messageID {
+		t.Fatalf("receipt message_id %v != expected %q", ld["message_id"], messageID)
+	}
+	ld["status"] = "in_flight"
+	delete(ld, "delivered_at")
+	// A real crash rewinds the HISTORY row too: recordDelivery persists
+	// the history append and the LastDelivery mirror in one store.Update
+	// per transition, so killing the daemon before the delivered-write
+	// leaves BOTH in_flight. Without this rewind the F2 already-delivered
+	// guard (receipts.go hasDeliveredReceiptForMessageID) sees the still-
+	// delivered history row and correctly refuses to re-deliver.
+	if hist, ok := job["delivery_history"].(map[string]any); ok {
+		recs, ok := hist["records"].([]any)
 		if !ok {
-			t.Fatalf("job %s has no last_delivery to rewind", jobID)
+			t.Fatalf("job %s delivery_history.records has wrong shape", jobID)
 		}
-		if ld["message_id"] != messageID {
-			t.Fatalf("receipt message_id %v != expected %q", ld["message_id"], messageID)
+		histHit := false
+		for _, rr := range recs {
+			rec, ok := rr.(map[string]any)
+			if !ok || rec["message_id"] != messageID {
+				continue
+			}
+			rec["status"] = "in_flight"
+			delete(rec, "delivered_at")
+			histHit = true
 		}
-		ld["status"] = "in_flight"
-		delete(ld, "delivered_at")
-		// A real crash rewinds the HISTORY row too: recordDelivery persists
-		// the history append and the LastDelivery mirror in one store.Update
-		// per transition, so killing the daemon before the delivered-write
-		// leaves BOTH in_flight. Without this rewind the F2 already-delivered
-		// guard (receipts.go hasDeliveredReceiptForMessageID) sees the still-
-		// delivered history row and correctly refuses to re-deliver.
-		if hist, ok := job["delivery_history"].(map[string]any); ok {
-			recs, ok := hist["records"].([]any)
-			if !ok {
-				t.Fatalf("job %s delivery_history.records has wrong shape", jobID)
-			}
-			histHit := false
-			for _, rr := range recs {
-				rec, ok := rr.(map[string]any)
-				if !ok || rec["message_id"] != messageID {
-					continue
-				}
-				rec["status"] = "in_flight"
-				delete(rec, "delivered_at")
-				histHit = true
-			}
-			if !histHit {
-				t.Fatalf("job %s history has no record for %s", jobID, messageID)
-			}
+		if !histHit {
+			t.Fatalf("job %s history has no record for %s", jobID, messageID)
 		}
-		found = true
 	}
-	if !found {
-		t.Fatalf("job %s not found in jobs.json for rewind", jobID)
-	}
-	out, err := json.MarshalIndent(doc, "", "  ")
+
+	out, err := json.Marshal(job)
 	if err != nil {
-		t.Fatalf("encode jobs.json for rewind: %v", err)
+		t.Fatalf("encode rewound job row: %v", err)
 	}
-	if err := os.WriteFile(jobsDBPath(s), out, 0o600); err != nil {
-		t.Fatalf("write rewound jobs.json: %v", err)
+	res, err := db.Exec(`UPDATE jobs SET value = ? WHERE key = ?`, string(out), jobID)
+	if err != nil {
+		t.Fatalf("rewind job %s in scheduler_jobs.db: %v", jobID, err)
+	}
+	if n, err := res.RowsAffected(); err != nil || n != 1 {
+		t.Fatalf("job %s not found in scheduler_jobs.db for rewind (rows affected %d, err %v)", jobID, n, err)
 	}
 }
 

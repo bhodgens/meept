@@ -75,8 +75,9 @@ func newClaimStore(dbPath string) (*claimStore, error) {
 }
 
 // migrateClaimStore creates the claimed-ticks table. Runs on every open so it
-// is the migration path for this store (the scheduler has no separate
-// migration framework).
+// is the migration path for this store (the claims db intentionally predates
+// the central registry; the jobs store migrated onto it in leaf 05/03 —
+// persistence_migrations.go).
 func migrateClaimStore(db *sql.DB) error {
 	const schema = `
 CREATE TABLE IF NOT EXISTS scheduler_claimed_ticks (
@@ -204,7 +205,8 @@ func isUniqueViolation(err error) bool {
 }
 
 // lastWakeFileName stores the last wake timestamp in the scheduler's data
-// directory. File-based to match the existing jobs.json persistence pattern;
+// directory. File-based (predates the jobs store's move to
+// scheduler_jobs.db, leaf 05/03; the mechanism stays deliberately);
 // it is rewritten atomically via temp-file rename.
 const lastWakeFileName = "last_wake.json"
 

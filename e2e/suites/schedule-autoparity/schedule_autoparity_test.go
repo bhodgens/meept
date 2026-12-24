@@ -24,6 +24,7 @@ package scheduleautoparity
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -58,9 +59,16 @@ func rpcError(t *testing.T, s *harness.Stack, method string, params any) string 
 }
 
 // jobsDBPath resolves the scheduler's persisted-jobs file (same shape the
-// scheduler suite asserts on).
+// scheduler suite asserts on). Leaf 05/03: the daemon migrates the pre-boot
+// jobs.json seed into scheduler_jobs.db at first open and renames the legacy
+// file aside, so the live read surface is the SQLite jobs table.
 func jobsDBPath(s *harness.Stack) string {
 	return filepath.Join(s.StateDir, "jobs.json")
+}
+
+// jobsDBPathResolved is the live jobs store path after a daemon boot.
+func jobsDBPathResolved(s *harness.Stack) string {
+	return filepath.Join(s.StateDir, "scheduler_jobs.db")
 }
 
 // seedTargetJob pre-writes a jobs.json carrying one enabled agent job with
@@ -139,22 +147,27 @@ func (j seededJob) deliveredReceipts() []string {
 
 func readSeededJob(t *testing.T, s *harness.Stack, jobID string) (seededJob, bool) {
 	t.Helper()
-	data, err := os.ReadFile(jobsDBPath(s))
-	if err != nil {
+	dbPath := jobsDBPathResolved(s)
+	if _, err := os.Stat(dbPath); err != nil {
 		return seededJob{}, false
 	}
-	var doc struct {
-		Jobs []seededJob `json:"jobs"`
+	db, err := sql.Open("sqlite", dbPath+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		t.Fatalf("open scheduler_jobs.db: %v", err)
 	}
-	if err := json.Unmarshal(data, &doc); err != nil {
-		t.Fatalf("decode jobs.json: %v", err)
-	}
-	for _, j := range doc.Jobs {
-		if j.ID == jobID {
-			return j, true
+	defer db.Close()
+	var value string
+	if err := db.QueryRow(`SELECT value FROM jobs WHERE key = ?`, jobID).Scan(&value); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return seededJob{}, false
 		}
+		t.Fatalf("read job row %s: %v", jobID, err)
 	}
-	return seededJob{}, false
+	var job seededJob
+	if err := json.Unmarshal([]byte(value), &job); err != nil {
+		t.Fatalf("decode job row: %v", err)
+	}
+	return job, true
 }
 
 // runNow triggers one manual delivery through the scheduler RPC surface.

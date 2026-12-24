@@ -18,6 +18,7 @@ package scheduler
 
 import (
 	"context"
+	"database/sql"
 	"os"
 	"path/filepath"
 	"strings"
@@ -88,8 +89,11 @@ func TestShellJobFenceFactoryArmsFromPersistedSessionRoot(t *testing.T) {
 	}
 }
 
-// persistRow writes the config through the real Store and returns the jobs
-// file path, proving the field survives the on-disk round trip.
+// persistRow writes the config through the real Store and returns a path
+// holding the persisted row bytes, proving the field survives the on-disk
+// round trip. Leaf 05/03 port: the store is SQLite now, so the row bytes are
+// read from scheduler_jobs.db's jobs.value and staged to a temp file for the
+// caller's substring assertion (semantics: same whole-unit JSON row).
 func persistRow(t *testing.T, cfg JobConfig) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -111,7 +115,21 @@ func persistRow(t *testing.T, cfg JobConfig) string {
 	if got.ShellConfig == nil || got.ShellConfig.SessionRoot != cfg.ShellConfig.SessionRoot {
 		t.Fatalf("SessionRoot not round-tripped through the store: got %+v", got.ShellConfig)
 	}
-	return filepath.Join(dir, defaultFileName)
+
+	db, err := sql.Open("sqlite", filepath.Join(dir, jobDBFileName)+"?_pragma=busy_timeout(5000)&mode=ro")
+	if err != nil {
+		t.Fatalf("open jobs db: %v", err)
+	}
+	defer db.Close()
+	var value string
+	if err := db.QueryRow(`SELECT value FROM jobs WHERE key = ?`, cfg.ID).Scan(&value); err != nil {
+		t.Fatalf("read persisted job row: %v", err)
+	}
+	rowPath := filepath.Join(t.TempDir(), "persisted-row.json")
+	if err := os.WriteFile(rowPath, []byte(value), 0o600); err != nil {
+		t.Fatalf("stage persisted row: %v", err)
+	}
+	return rowPath
 }
 
 // TestShellJobEmptySessionRootLegacyByteIdentical pins the legacy posture:

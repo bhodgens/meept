@@ -19,7 +19,7 @@ func TestNewStore(t *testing.T) {
 		t.Fatal("store is nil")
 	}
 
-	expectedPath := filepath.Join(tmpDir, "jobs.json")
+	expectedPath := filepath.Join(tmpDir, "scheduler_jobs.db")
 	if store.FilePath() != expectedPath {
 		t.Errorf("expected path %q, got %q", expectedPath, store.FilePath())
 	}

@@ -200,7 +200,8 @@ func NewScheduler(cfg config.SchedulerConfig, msgBus *bus.MessageBus, opts ...Op
 	}
 	s.store = store
 
-	// Open the claimed-ticks store next to jobs.json.
+	// Open the claimed-ticks store next to the jobs database (both live in
+	// the scheduler data dir; store.FilePath() is scheduler_jobs.db).
 	claimDBPath := filepath.Join(filepath.Dir(store.FilePath()), claimDBFileName)
 	claims, err := newClaimStore(claimDBPath)
 	if err != nil {
