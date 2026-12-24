@@ -133,6 +133,21 @@ the first NON-TERMINAL `project_task` job of the turn. A pre-#257 journal
 any turn with a close row, and duplicate `run_started` rows still group by
 newest payload.
 
+Issue #312 closed the durability half of that residual: journals written by
+a PRE-#257 daemon are migrated ONCE at journal open (`migrations.go`,
+gated on `PRAGMA user_version`). The migration deletes `run_closed` rows
+that are provably per-round closes — a step row follows them within the
+same turn and the turn carries >= 2 distinct step_ids — so a crashed
+multi-round turn becomes `OpenRuns`-visible and the boot rehydrate
+checkpoint applies again. Terminalized turns' close rows survive (a
+turn-terminal close is the turn's last row, so no later activity ever
+follows it), the migration is idempotent (second open = zero changes),
+and post-#257 databases are untouched (the DELETE matches nothing on the
+turn-terminal shape; already-versioned databases run no write statement
+at all). The boot-time retention prune (`PruneClosedRuns`) then re-runs
+over the migrated rows on the same boot, per the issue's fix shape.
+Pinned by `migration_312_test.go`.
+
 ## See also
 
 - `docs/plans/20261031-turn-journal/master.md` — contracts C1-C6 and the
