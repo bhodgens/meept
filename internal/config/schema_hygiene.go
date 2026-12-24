@@ -23,12 +23,12 @@ import (
 //   - PruneMergedWorktrees false
 //   - ScratchMaxAgeDays 14
 type HygieneConfig struct {
-	WorktreeRoot         string   `json:"worktree_root"          json5:"worktree_root"`
-	ScratchRoots         []string `json:"scratch_roots"          json5:"scratch_roots"`
-	BigScratchRoot       string   `json:"big_scratch_root"       json5:"big_scratch_root"`
-	CloseoutGate         string   `json:"closeout_gate"          json5:"closeout_gate"`
-	PruneMergedWorktrees bool     `json:"prune_merged_worktrees" json5:"prune_merged_worktrees"`
-	ScratchMaxAgeDays    int      `json:"scratch_max_age_days"   json5:"scratch_max_age_days"`
+	WorktreeRoot         string   `json:"worktree_root"          json5:"worktree_root"          toml:"worktree_root"`
+	ScratchRoots         []string `json:"scratch_roots"          json5:"scratch_roots"          toml:"scratch_roots"`
+	BigScratchRoot       string   `json:"big_scratch_root"       json5:"big_scratch_root"       toml:"big_scratch_root"`
+	CloseoutGate         string   `json:"closeout_gate"          json5:"closeout_gate"          toml:"closeout_gate"`
+	PruneMergedWorktrees bool     `json:"prune_merged_worktrees" json5:"prune_merged_worktrees" toml:"prune_merged_worktrees"`
+	ScratchMaxAgeDays    int      `json:"scratch_max_age_days"   json5:"scratch_max_age_days"   toml:"scratch_max_age_days"`
 }
 
 // DefaultHygieneConfig returns the shipped [hygiene] defaults (contract
