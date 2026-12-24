@@ -1089,6 +1089,16 @@
       "model": "qwen3-embedding",
       "dimension": 1024,
       "threshold": 0.70,
+      // Stage-0 head (issue #34): "knn" = the shipped k=5 unanimity
+      // gate (default, byte-identical legacy behavior). "centroid" =
+      // the classifier-campaign iter-16 champion gate: per-intent
+      // centroid cosine similarity, accept iff top >= centroid_floor
+      // AND top1-top2 margin >= centroid_margin (measured P 97.8–100%
+      // at coverage 34–36% vs the unanimity head's P ~91% / C ~5%).
+      // Unknown values normalize to "knn" (fail safe).
+      "head": "knn",
+      "centroid_floor": 0.60,   // 0 → built-in champion default 0.60
+      "centroid_margin": 0.030, // 0 → built-in champion default 0.030
       "assert_only": false,
       "centroids_path": "",
       "timeout_seconds": 2,
