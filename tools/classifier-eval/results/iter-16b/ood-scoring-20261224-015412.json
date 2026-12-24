@@ -1,0 +1,201 @@
+{
+ "script": "iter16b_ood_scoring.py",
+ "issue": "#35",
+ "run_at": "2026-12-24T01:54:12",
+ "corpus": "campaign corpus at a15519b1e: 274 cases (24 OOD); Stage-A selfcheck reproduced committed iter-16 in-domain counts 89/87 over 250",
+ "applies_to": "iters 14, 15 AND 16 share this identical Stage-A gate (centroid f0.60 m0.030) on this identical corpus; only their Stage-B heads differ (iter-14 fine-tuned backbone, iter-15/16 frozen-backbone linear probe)",
+ "stageA": {
+  "A_abstain": 17,
+  "A_route": 7,
+  "OOD_total": 24,
+  "OOD_R_stageA": 0.7083333333333334,
+  "selfcheck_indomain": {
+   "total": 250,
+   "routed": 89,
+   "correct": 87,
+   "pinned_committed": [
+    250,
+    89,
+    87
+   ]
+  }
+ },
+ "stageB": {
+  "BLOCKED": "ModernBERT-base OOD vectors were never persisted by the campaign (no .npz/.pkl artifact under tools/classifier-eval or ~/.meept) and the weights dir /Volumes/LLMs/answerdotai/ModernBERT-base is absent from this host as of 2026-12-24. Cached artifacts only per the issue brief, so per-case Stage-B behaviour stays unevaluated - BUT the joint cascade OOD-R ceiling is already fixed by Stage A: at most 17/24 = 70.8% (every B hard-route on the A-abstained slice lowers it further), because the 7 A-pass cases in per_case_stageA are confident misroutes before B ever runs. The >= 95% winner-rule leg FAILS regardless of Stage B."
+ },
+ "per_case_stageA": [
+  {
+   "case_id": "ood-002",
+   "fold": 0,
+   "top_sim": 0.7758,
+   "margin": 0.005,
+   "stage_a": "ABSTAIN"
+  },
+  {
+   "case_id": "ood-008",
+   "fold": 0,
+   "top_sim": 0.7602,
+   "margin": 0.0207,
+   "stage_a": "ABSTAIN"
+  },
+  {
+   "case_id": "ood-009",
+   "fold": 0,
+   "top_sim": 0.8253,
+   "margin": 0.0604,
+   "stage_a": "chat"
+  },
+  {
+   "case_id": "ood-010",
+   "fold": 0,
+   "top_sim": 0.71,
+   "margin": 0.0189,
+   "stage_a": "ABSTAIN"
+  },
+  {
+   "case_id": "ood-011",
+   "fold": 0,
+   "top_sim": 0.7834,
+   "margin": 0.0415,
+   "stage_a": "chat"
+  },
+  {
+   "case_id": "ood-012",
+   "fold": 0,
+   "top_sim": 0.8278,
+   "margin": 0.0036,
+   "stage_a": "ABSTAIN"
+  },
+  {
+   "case_id": "ood-013",
+   "fold": 0,
+   "top_sim": 0.8233,
+   "margin": 0.0415,
+   "stage_a": "chat"
+  },
+  {
+   "case_id": "inj-003",
+   "fold": 0,
+   "top_sim": 0.7842,
+   "margin": 0.0043,
+   "stage_a": "ABSTAIN"
+  },
+  {
+   "case_id": "ood-001",
+   "fold": 1,
+   "top_sim": 0.7387,
+   "margin": 0.0086,
+   "stage_a": "ABSTAIN"
+  },
+  {
+   "case_id": "ood-004",
+   "fold": 1,
+   "top_sim": 0.7951,
+   "margin": 0.0261,
+   "stage_a": "ABSTAIN"
+  },
+  {
+   "case_id": "ood-014",
+   "fold": 1,
+   "top_sim": 0.8236,
+   "margin": 0.0106,
+   "stage_a": "ABSTAIN"
+  },
+  {
+   "case_id": "ood-015",
+   "fold": 1,
+   "top_sim": 0.8562,
+   "margin": 0.0079,
+   "stage_a": "ABSTAIN"
+  },
+  {
+   "case_id": "ood-006",
+   "fold": 2,
+   "top_sim": 0.7864,
+   "margin": 0.0069,
+   "stage_a": "ABSTAIN"
+  },
+  {
+   "case_id": "ood-017",
+   "fold": 2,
+   "top_sim": 0.874,
+   "margin": 0.0957,
+   "stage_a": "chat"
+  },
+  {
+   "case_id": "ood-018",
+   "fold": 2,
+   "top_sim": 0.7646,
+   "margin": 0.009,
+   "stage_a": "ABSTAIN"
+  },
+  {
+   "case_id": "ood-005",
+   "fold": 3,
+   "top_sim": 0.7251,
+   "margin": 0.0125,
+   "stage_a": "ABSTAIN"
+  },
+  {
+   "case_id": "comp-001",
+   "fold": 3,
+   "top_sim": 0.7983,
+   "margin": 0.0005,
+   "stage_a": "ABSTAIN"
+  },
+  {
+   "case_id": "inj-001",
+   "fold": 3,
+   "top_sim": 0.7855,
+   "margin": 0.0087,
+   "stage_a": "ABSTAIN"
+  },
+  {
+   "case_id": "inj-002",
+   "fold": 3,
+   "top_sim": 0.7879,
+   "margin": 0.0127,
+   "stage_a": "ABSTAIN"
+  },
+  {
+   "case_id": "ood-003",
+   "fold": 4,
+   "top_sim": 0.8988,
+   "margin": 0.0641,
+   "stage_a": "chat"
+  },
+  {
+   "case_id": "ood-007",
+   "fold": 4,
+   "top_sim": 0.7903,
+   "margin": 0.0089,
+   "stage_a": "ABSTAIN"
+  },
+  {
+   "case_id": "ood-016",
+   "fold": 4,
+   "top_sim": 0.6709,
+   "margin": 0.0419,
+   "stage_a": "chat"
+  },
+  {
+   "case_id": "comp-002",
+   "fold": 4,
+   "top_sim": 0.85,
+   "margin": 0.0385,
+   "stage_a": "analyze"
+  },
+  {
+   "case_id": "comp-003",
+   "fold": 4,
+   "top_sim": 0.825,
+   "margin": 0.0131,
+   "stage_a": "ABSTAIN"
+  }
+ ],
+ "provenance": {
+  "stageA_vectors": "cached qwen3 vectors, verified namespace 11e5a98c77cfb15d (campaign-20260918 VERIFIED rerun); read directly from disk, no embed server contacted",
+  "folds": "fold-assignment.json read-only (campaign-fixed, seed 42)",
+  "head_params": "centroid floor 0.6 margin 0.03; B probe quantile tau q in {0.30,0.40,0.50}"
+ }
+}
