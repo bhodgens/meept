@@ -222,6 +222,9 @@ func (s *Store) Add(job JobConfig) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	// Creation leaves the per-job revision nil (C-05b): a caller-supplied
+	// UpdatedAt is discarded — the stamp is server-owned, born at first edit.
+	job.UpdatedAt = nil
 	s.jobs[job.ID] = job
 	return s.persistUnlocked()
 }
@@ -239,17 +242,56 @@ func (s *Store) Remove(id string) error {
 	return s.persistUnlocked()
 }
 
-// Update updates a job configuration and persists it.
+// Update updates a job configuration and persists it. It is the ONLY
+// UpdatedAt advance site (master A1 R1): every edit write stamps the row with
+// a fresh UTC revision, overwriting whatever the caller passed (dsh "an edit
+// of a row without a revision creates one" — first bump on a nil row).
 func (s *Store) Update(job JobConfig) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if _, ok := s.jobs[job.ID]; !ok {
+	stored, ok := s.jobs[job.ID]
+	if !ok {
 		return fmt.Errorf("job not found: %s", job.ID)
 	}
+	now := time.Now().UTC()
+	job.UpdatedAt = nextRevision(stored.UpdatedAt, now)
 
 	s.jobs[job.ID] = job
 	return s.persistUnlocked()
+}
+
+// UpdateBookkeeping persists a fire-path / bookkeeping write WITHOUT
+// advancing the per-job edit revision (master A1 R1 amendment 2026-12-24:
+// runtime callers — delivery receipts, one-shot fired/failed stamps, the
+// new_once reservation, floor stamps, RunNow state clears — must not look
+// like user edits to C3's expectedUpdatedAt check). The row's stored
+// UpdatedAt is preserved verbatim regardless of what the caller passed.
+// Scheduler.UpdateJob (branch 02) is the ONLY bumping edit path; every
+// internal bookkeeping caller uses this method.
+func (s *Store) UpdateBookkeeping(job JobConfig) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	stored, ok := s.jobs[job.ID]
+	if !ok {
+		return fmt.Errorf("job not found: %s", job.ID)
+	}
+	job.UpdatedAt = stored.UpdatedAt
+
+	s.jobs[job.ID] = job
+	return s.persistUnlocked()
+}
+
+// nextRevision advances a per-job edit revision monotonically: the new stamp
+// is now, except when the wall clock rolled back below the stored revision —
+// then the stored value is kept, so a revision can never decrease (pin in
+// updated_at_test.go).
+func nextRevision(stored *time.Time, now time.Time) *time.Time {
+	if stored != nil && stored.After(now) {
+		return stored
+	}
+	return &now
 }
 
 // List returns all job configurations.
@@ -280,7 +322,9 @@ func (s *Store) persistUnlocked() error {
 	return s.saveUnlocked(jobs)
 }
 
-// UpdateLastRun updates the last run time for a job.
+// UpdateLastRun updates the last run time for a job. Run accounting is NOT
+// an edit (master A1 R11): it deliberately never touches UpdatedAt, so the
+// row's revision stays stable across fires.
 func (s *Store) UpdateLastRun(id string, runTime time.Time, runErr error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -302,7 +346,9 @@ func (s *Store) UpdateLastRun(id string, runTime time.Time, runErr error) error 
 	return s.persistUnlocked()
 }
 
-// SetEnabled enables or disables a job.
+// SetEnabled enables or disables a job. Pause/resume is NOT an edit
+// (master A1 R1 ruling): this does NOT advance the row's UpdatedAt —
+// branch 02's UpdateJob routes enabled-patches through Store.Update instead.
 func (s *Store) SetEnabled(id string, enabled bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

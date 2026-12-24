@@ -108,7 +108,8 @@
     "internal/scheduler/": [
       "goal-loop",
       "scheduler",
-      "tools-jobs"
+      "tools-jobs",
+      "schedule-autoparity"
     ],
     "internal/skills/": [
       "continuity-regressions",
@@ -1498,6 +1499,16 @@
         "scheduler-06 restart redelivery: a stuck in-flight receipt is re-delivered with the SAME MessageID after a daemon restart (at-least-once, idempotent) (F13b)"
       ],
       "note": "05-schedule branch e2e gate rows (F13a/F13b) live beside scheduler-01..03; timing kind fires exercise the robfigAtSchedule one-shot registration path."
+    },
+    {
+      "name": "schedule-autoparity",
+      "dir": "e2e/suites/schedule-autoparity",
+      "status": "implemented",
+      "scenarios": [
+        "autoparity-01 a new_once target job mints a daemon-origin session on first fire, persists target.session_id, and the second fire reuses the same session id (1s floor via the delivery_floor_seconds knob)",
+        "autoparity-02 back-to-back run-now on a freshly delivered target job refuses inside the default 60s delivery floor: scheduler.run_job error carries 'delivery floor active' + the RFC3339 earliest-retry instant, jobs.json holds floor_ends_at, and the daemon log shows the refusal"
+      ],
+      "note": "01-delivery-targets branch e2e gate row (C1/C2/C4 parity): jobs seeded via a pre-boot jobs.json overlay because the RPC/HTTP add surfaces gain target params in leaf 02/01 (R6); mint/reuse/floor all run through the live daemon."
     },
     {
       "name": "tools-jobs",

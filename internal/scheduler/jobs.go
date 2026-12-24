@@ -108,6 +108,13 @@ type JobConfig struct {
 	// 0 means the default floor (DefaultDeliveryFloorSeconds / config knob);
 	// the stamp logic itself lives in leaf 03.
 	FloorSeconds int `json:"floor_seconds,omitempty"`
+
+	// UpdatedAt is the per-job edit revision (C-05b, leaf 05/02): UTC,
+	// advanced ONLY by Store.Update (branch 02's Scheduler.UpdateJob / C3
+	// compares a caller-supplied expectation against it; nil matches absent).
+	// SetEnabled and UpdateLastRun never bump it (master A1 R1/R11).
+	// nil = never edited; omitempty keeps legacy rows byte-identical.
+	UpdatedAt *time.Time `json:"updated_at,omitempty"`
 }
 
 // Target kind values (C1). Empty Kind == legacy fire-and-forget (D2).
@@ -451,7 +458,7 @@ func (j *AgentJob) Execute(ctx context.Context) error {
 		if tgt := j.config.Target; tgt != nil && tgt.Kind == TargetKindNew {
 			if row, ok := s.store.Get(j.id); ok {
 				row.LastRunSessionID = targetSessionID
-				if uerr := s.store.Update(row); uerr != nil {
+				if uerr := s.store.UpdateBookkeeping(row); uerr != nil {
 					s.logger.Warn("scheduler: failed to persist LastRunSessionID",
 						"job_id", j.id, "session_id", targetSessionID, "error", uerr)
 				}
@@ -571,7 +578,7 @@ func (j *AgentJob) resolveTargetSession(ctx context.Context) (string, error) {
 				tgtCopy := *cfg.Target
 				tgtCopy.SessionID = sid
 				cfg.Target = &tgtCopy
-				if uerr := s.store.Update(cfg); uerr != nil {
+				if uerr := s.store.UpdateBookkeeping(cfg); uerr != nil {
 					s.logger.Warn("scheduler: failed to persist new_once session reservation",
 						"job_id", j.id, "session_id", sid, "error", uerr)
 				}
