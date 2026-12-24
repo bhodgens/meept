@@ -462,7 +462,7 @@ func (s *Scheduler) RunNow(jobID string) error {
 		return fmt.Errorf("job already running: %s", jobID)
 	}
 	jobCfg := job.Config()
-	isTimingAtOneShot := jobCfg.Timing != nil && jobCfg.Timing.Kind == TimingAt
+	isOneShotJob := jobCfg.Timing != nil && IsOneShotKind(jobCfg.Timing.Kind)
 	s.mu.Unlock()
 
 	// Store I/O happens OUTSIDE s.mu (mutexio rule: never hold the lock
@@ -478,7 +478,7 @@ func (s *Scheduler) RunNow(jobID string) error {
 				"job_id", jobID, "error", err)
 		}
 	}
-	if isTimingAtOneShot && ok {
+	if isOneShotJob && ok {
 		// S5: a manual RunNow on a TimingAt one-shot delivers the occurrence
 		// the row describes, so stamp OneShotFiredAt=now BEFORE dispatch —
 		// otherwise the boot sweep would see a fresh unclaimed overdue row
@@ -941,7 +941,7 @@ func (s *Scheduler) loadPersistedJobs() error {
 		// re-run via RunNow but is NOT registered on cron: the row must
 		// stop looking schedulable. It is still added to the jobs map so
 		// RunNow can execute it and clear the failed state.
-		if cfg.Timing != nil && cfg.Timing.Kind == TimingAt && cfg.OneShotFailed {
+		if cfg.Timing != nil && IsOneShotKind(cfg.Timing.Kind) && cfg.OneShotFailed {
 			job, err := s.createJob(cfg)
 			if err != nil {
 				s.logger.Warn("scheduler: failed to build failed one-shot job",
