@@ -871,8 +871,10 @@
     "enabled": true,
     "base_dir": "~/.meept/projects",         // Root for git clones
     "auto_detect": true,                      // Auto-register from CWD git root
-    "worktree_per_plan": "auto",              // "auto" | "always" | "never"
-    "worktree_isolation_threshold": 5,        // Files touched before auto-isolating a plan
+    // (worktree-hygiene plan: the former "worktree_per_plan" /
+    //  "worktree_isolation_threshold" keys here are DEPRECATED and have no
+    //  effect — config load Warns if set. The [hygiene] block below is
+    //  their successor posture for worktree placement.)
     "max_worktrees_per_project": 10,          // Max concurrent worktrees per project
     "cleanup_orphaned_worktrees": true,       // Remove orphaned worktrees on startup
     // (issue #195: the former "fence_enabled" key here had zero readers;

@@ -521,6 +521,8 @@ func stageS14SessionHandler(c *Components, cfg *config.Config, logger *slog.Logg
 	if cfg.Projects.Enabled {
 		projDBPath := filepath.Join(cfg.Daemon.DataDir, "projects.db")
 		projStore, projErr := project.NewStore(projDBPath, logger.With("component", "project-store"))
+		var recents *project.RecentsStore
+		degraded := false
 		if projErr != nil {
 			logger.Warn("Failed to create project store", "error", projErr)
 			// Degraded persistence (mirrors the session-store posture
@@ -529,16 +531,20 @@ func stageS14SessionHandler(c *Components, cfg *config.Config, logger *slog.Logg
 			// entirely. Projects and their scratch overrides do NOT
 			// survive the restart (per-install state, ruling 3a — a
 			// restart re-reads the same local DB once it is healthy).
+			// The manager is still constructed and wired below so the
+			// project.* RPC handlers register and scratch overrides work
+			// for this boot.
 			memStore, memErr := project.NewMemoryStore(logger)
 			if memErr != nil {
 				logger.Error("In-memory project store fallback failed; project binding + scratch overrides disabled this boot", "error", memErr)
 				projStore = nil
 			} else {
 				projStore = memStore
+				degraded = true
+				logger.Warn("project store degraded: in-memory; projects + scratch overrides will NOT survive restart")
 			}
 		} else {
 			// Create a direct connection for recents queries
-			var recents *project.RecentsStore
 			{
 				recentsDB, rerr := sql.Open("sqlite", projDBPath+"?cache=shared&_pragma=foreign_keys(1)") // modernc _pragma form (bughunt 2026-11-07)
 				if rerr == nil {
@@ -546,7 +552,9 @@ func stageS14SessionHandler(c *Components, cfg *config.Config, logger *slog.Logg
 					recents = project.NewRecentsStore(recentsDB)
 				}
 			}
+		}
 
+		if projStore != nil {
 			pm := project.NewProjectManager(projStore, recents, cfg.Projects, logger.With("component", "project-manager"))
 			c.ProjectManager = pm
 			// Wire the RPC session handler to the project manager so
@@ -566,8 +574,9 @@ func stageS14SessionHandler(c *Components, cfg *config.Config, logger *slog.Logg
 				"auto_detect", cfg.Projects.AutoDetect,
 			)
 
-			// Clean up orphaned worktrees from previous runs
-			if cfg.Projects.CleanupOrphanedWorktrees {
+			// Clean up orphaned worktrees from previous runs. Only on the
+			// healthy path: the in-memory store has no disk DB to reconcile.
+			if !degraded && cfg.Projects.CleanupOrphanedWorktrees {
 				if cleaned, cleanErr := projStore.CleanupOrphanedWorktrees(context.Background()); cleanErr != nil {
 					logger.Warn("Failed to cleanup orphaned worktrees", "error", cleanErr)
 				} else if cleaned > 0 {
