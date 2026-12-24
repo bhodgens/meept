@@ -25,8 +25,18 @@ package turnjournal
 //
 //  1. a step_started/step_completed row exists with a LATER created_at
 //     than the close (activity continued after the close — a terminal
-//     close is always the turn's final row, so the turn-terminal close
-//     of a terminalized turn is NEVER matched), AND
+//     close is normally the turn's final row, so the turn-terminal close
+//     of a terminalized turn is NEVER matched). Known accepted race: a
+//     detached zombie-attempt OnStepComplete (writer.go record() runs on
+//     context.Background(), best-effort — the completionFreshChecker
+//     guard applies to events, not journal appends) can land a step row
+//     AFTER a legitimate close; the migration then deletes that close.
+//     The consequence is bounded and self-healing: the turn re-enters
+//     OpenRuns, boot rehydrate hits the queue-completed branch and
+//     re-writes the close with a Warn (daemon.go re-close path), and a
+//     terminal task row is outside RecoverStaleTasks' sweep filter.
+//     Documented per the 2026-12-24 regression review (finding #312-5),
+//     AND
 //  2. the turn carries >= 2 distinct step_ids among its step rows —
 //     the issue's "only rows for turns with >= 2 distinct job rounds"
 //     guard, proxied on the only round signal the journal stores: a
