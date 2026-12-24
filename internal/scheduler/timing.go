@@ -18,17 +18,27 @@ import (
 // TimingKind is the semantic kind of a model-authored timing spec.
 type TimingKind string
 
-// The five semantic timing kinds (L1 contract). The constants keep the
+// The six semantic timing kinds (L1 contract). The constants keep the
 // Go-side names used across the scheduler (switch statements, tests); the
 // JSON WIRE shape is the contracted snake_case form (TimingSpec.MarshalJSON):
-// "rrule", "daily", "weekly", "at", "every".
+// "rrule", "daily", "weekly", "at", "every", "after".
 const (
 	TimingRRule  TimingKind = "TimingRRule"
 	TimingDaily  TimingKind = "TimingDaily"
 	TimingWeekly TimingKind = "TimingWeekly"
 	TimingAt     TimingKind = "TimingOneShot"
 	TimingEvery  TimingKind = "TimingEvery"
+	TimingAfter  TimingKind = "TimingAfter"
 )
+
+// IsOneShotKind reports whether a TimingKind describes a one-shot trigger:
+// the absolute TimingAt or the relative TimingAfter (whose At is committed
+// at parse time). Every one-shot lifecycle site — horizon validation, boot
+// sweep, cron registration, RunNow fired-at stamping, failed-row re-register
+// skip — keys off this predicate so both one-shot kinds behave identically.
+func IsOneShotKind(k TimingKind) bool {
+	return k == TimingAt || k == TimingAfter
+}
 
 // timingJSONKind maps a TimingKind constant onto the contracted snake_case
 // JSON wire value (05-schedule/01-timing-kinds contract). Unknown kinds pass
@@ -46,6 +56,8 @@ func timingJSONKind(k TimingKind) string {
 		return "at"
 	case TimingEvery:
 		return "every"
+	case TimingAfter:
+		return "after"
 	}
 	return string(k)
 }
@@ -66,6 +78,8 @@ func timingKindFromJSON(s string) (TimingKind, error) {
 		return TimingAt, nil
 	case "every", "TimingEvery":
 		return TimingEvery, nil
+	case "after", "TimingAfter":
+		return TimingAfter, nil
 	}
 	return "", fmt.Errorf("%w: unknown timing kind %q", ErrTimingUnsupported, s)
 }
@@ -87,13 +101,14 @@ var (
 // A persisted JobConfig keeps its normalized cron `Schedule` string for the
 // engine and carries this spec for semantic re-registration on restart.
 type TimingSpec struct {
-	Kind     TimingKind    `json:"kind"`
-	Time     string        `json:"time,omitempty"`      // HH:mm:ss (daily/weekly)
-	TimeZone string        `json:"time_zone,omitempty"` // IANA (daily/weekly/rrule DTSTART TZID)
-	Weekdays []int         `json:"weekdays,omitempty"`  // ISO 1=Mon..7=Sun, ascending unique (weekly)
-	At       *time.Time    `json:"at,omitempty"`        // absolute instant (at)
-	Every    time.Duration `json:"every,omitempty"`     // >= MinTimingEverySeconds (every)
-	RRule    string        `json:"rrule,omitempty"`     // "DTSTART;TZID=<IANA>:<ts>\nRRULE:<rule>" (rrule)
+	Kind         TimingKind    `json:"kind"`
+	Time         string        `json:"time,omitempty"`          // HH:mm:ss (daily/weekly)
+	TimeZone     string        `json:"time_zone,omitempty"`     // IANA (daily/weekly/rrule DTSTART TZID)
+	Weekdays     []int         `json:"weekdays,omitempty"`      // ISO 1=Mon..7=Sun, ascending unique (weekly)
+	At           *time.Time    `json:"at,omitempty"`            // absolute instant (at); committed target for after
+	Every        time.Duration `json:"every,omitempty"`         // >= MinTimingEverySeconds (every)
+	AfterSeconds int           `json:"after_seconds,omitempty"` // >= 1 (after)
+	RRule        string        `json:"rrule,omitempty"`         // "DTSTART;TZID=<IANA>:<ts>\nRRULE:<rule>" (rrule)
 }
 
 // MarshalJSON serializes the spec with the kind in the contracted snake_case
@@ -137,6 +152,7 @@ func (t *TimingSpec) UnmarshalJSON(data []byte) error {
 //	daily <HH:mm[:ss]> [<IANA tz>]
 //	weekly <DOW-list> <HH:mm[:ss]> [<IANA tz>]   (DOW names or ISO numbers)
 //	at <RFC3339>
+//	after <Go duration>
 //	every <Go duration>
 //	rrule:\nDTSTART;TZID=<IANA>:<yyyymmddThhmmss>\nRRULE:<rule>
 func ParseTiming(spec string) (*TimingSpec, error) {
@@ -159,6 +175,8 @@ func ParseTiming(spec string) (*TimingSpec, error) {
 		return parseTimingWeekly(fields[1:])
 	case "at":
 		return parseTimingAt(fields[1:])
+	case "after":
+		return parseTimingAfter(fields[1:])
 	case "every":
 		return parseTimingEvery(fields[1:])
 	default:
@@ -227,6 +245,30 @@ func parseTimingAt(fields []string) (*TimingSpec, error) {
 		return nil, fmt.Errorf("invalid RFC3339 timestamp %q: %w", fields[0], errors.Join(ErrInvalidRule, err))
 	}
 	spec := &TimingSpec{Kind: TimingAt, At: &at}
+	if err := spec.Validate(); err != nil {
+		return nil, err
+	}
+	return spec, nil
+}
+
+// parseTimingAfter parses "after <duration>" into a committed-target one-shot:
+// the UTC instant now+d is written into At at parse (acceptance) time, exactly
+// like an `at` spec's timestamp. Re-registration and restarts never recompute
+// the offset — the stored At stays authoritative (dsh parity: "committed
+// one-shot UTC target"). AfterSeconds records the original relative offset
+// (>= 1s) for round-trip fidelity. The duration grammar is the same
+// time.ParseDuration form `every` consumes; unlike `every`, the
+// MinTimingEverySeconds recurrence floor does NOT apply (one-shot).
+func parseTimingAfter(fields []string) (*TimingSpec, error) {
+	if len(fields) != 1 {
+		return nil, fmt.Errorf("%w: after expects \"after <duration>\"", ErrInvalidRule)
+	}
+	d, err := time.ParseDuration(fields[0])
+	if err != nil || d < time.Second {
+		return nil, fmt.Errorf("%w: invalid duration %q", ErrInvalidRule, fields[0])
+	}
+	at := time.Now().UTC().Add(d)
+	spec := &TimingSpec{Kind: TimingAfter, At: &at, AfterSeconds: int(d / time.Second)}
 	if err := spec.Validate(); err != nil {
 		return nil, err
 	}
@@ -458,6 +500,13 @@ func (t *TimingSpec) Validate() error {
 		if t.At == nil {
 			return fmt.Errorf("%w: at requires a timestamp", ErrInvalidRule)
 		}
+	case TimingAfter:
+		if t.At == nil {
+			return fmt.Errorf("%w: after requires a committed target", ErrInvalidRule)
+		}
+		if t.AfterSeconds < 1 {
+			return fmt.Errorf("%w: after requires at least 1 second", ErrInvalidRule)
+		}
 	case TimingEvery:
 		if t.Every <= 0 {
 			return fmt.Errorf("%w: every requires a positive duration", ErrInvalidRule)
@@ -663,7 +712,7 @@ func (t *TimingSpec) CronExpr() (string, error) {
 			return "", err
 		}
 		return fmt.Sprintf("%s %s * * %s", mm, hh, dows), nil
-	case TimingAt:
+	case TimingAt, TimingAfter:
 		return "", fmt.Errorf("%w: at has no cron expression (one-shot)", ErrInvalidRule)
 	case TimingEvery:
 		return fmt.Sprintf("@every %s", t.Every), nil
@@ -750,7 +799,7 @@ func (t *TimingSpec) NextOccurrence(from time.Time) (time.Time, bool) {
 			}
 		}
 		return time.Time{}, false
-	case TimingAt:
+	case TimingAt, TimingAfter:
 		if t.At == nil || !t.At.After(from) {
 			return time.Time{}, false
 		}
@@ -823,11 +872,12 @@ func (s *Scheduler) effectiveOneShotWindow() time.Duration {
 	return DefaultOneShotCatchUpWindow
 }
 
-// validateOneShotHorizon rejects a TimingAt due time further in the future
-// than window. Called at schedule time (RegisterTiming); overdue due times
-// are NOT rejected here — boot recovery decides fire-vs-failed.
+// validateOneShotHorizon rejects a one-shot (TimingAt/TimingAfter) due time
+// further in the future than window. Called at schedule time
+// (RegisterTiming); overdue due times are NOT rejected here — boot recovery
+// decides fire-vs-failed.
 func validateOneShotHorizon(spec *TimingSpec, at time.Time, window time.Duration) error {
-	if spec == nil || spec.Kind != TimingAt {
+	if spec == nil || !IsOneShotKind(spec.Kind) {
 		return nil
 	}
 	if horizon := time.Now().UTC().Add(window); at.After(horizon) {
@@ -858,7 +908,7 @@ func (s *Scheduler) sweepOneShotsAtBoot() {
 	cutoff := now.Add(-window)
 
 	for _, cfg := range s.store.List() {
-		if cfg.Timing == nil || cfg.Timing.Kind != TimingAt || cfg.Timing.At == nil {
+		if cfg.Timing == nil || !IsOneShotKind(cfg.Timing.Kind) || cfg.Timing.At == nil {
 			continue
 		}
 		if !cfg.Enabled {
@@ -1097,7 +1147,7 @@ func (s *Scheduler) registerTiming(cfg JobConfig, job Job, oneShotWindow time.Du
 		return 0, err
 	}
 
-	if cfg.Timing.Kind == TimingAt {
+	if IsOneShotKind(cfg.Timing.Kind) {
 		// Scheduling horizon (owner-decided): a one-shot is a near-term
 		// trigger, not a calendar event. Due times further ahead than the
 		// configured window are rejected at schedule time (overdue times
@@ -1155,7 +1205,7 @@ func RegisterTiming(c *cron.Cron, cfg JobConfig, job Job, oneShotWindow time.Dur
 		return 0, err
 	}
 
-	if cfg.Timing.Kind == TimingAt {
+	if IsOneShotKind(cfg.Timing.Kind) {
 		// Scheduling horizon (owner-decided): a one-shot is a near-term
 		// trigger, not a calendar event. Due times further ahead than the
 		// configured window are rejected at schedule time (overdue times
