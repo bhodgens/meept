@@ -60,6 +60,12 @@
     "line": 37
   },
   {
+    "topic": "agents.findings.count",
+    "handler": "func(ctx context.Context, params json.RawMessage",
+    "file": "internal/daemon/roster_rpc.go",
+    "line": 294
+  },
+  {
     "topic": "agents.review",
     "handler": "register(func literal)",
     "file": "internal/daemon/activity_rpc.go",
@@ -69,7 +75,7 @@
     "topic": "agents.roster",
     "handler": "func(ctx context.Context, params json.RawMessage",
     "file": "internal/daemon/roster_rpc.go",
-    "line": 236
+    "line": 221
   },
   {
     "topic": "agents.roster",
@@ -81,7 +87,7 @@
     "topic": "attention.list",
     "handler": "h.handleAttentionList",
     "file": "internal/rpc/attention.go",
-    "line": 252
+    "line": 309
   },
   {
     "topic": "backup.list",
@@ -213,7 +219,7 @@
     "topic": "chat.submit",
     "handler": "chatSubmitHandler.Submit",
     "file": "internal/daemon/daemon.go",
-    "line": 403
+    "line": 404
   },
   {
     "topic": "chat.submit",
@@ -414,22 +420,28 @@
     "line": 826
   },
   {
+    "topic": "goal.budget_continue",
+    "handler": "h.handleBudgetContinue",
+    "file": "internal/rpc/goal_control.go",
+    "line": 197
+  },
+  {
     "topic": "goal.cancel",
     "handler": "h.handleCancel",
     "file": "internal/rpc/goal_control.go",
-    "line": 154
+    "line": 196
   },
   {
     "topic": "goal.graph",
     "handler": "h.handleGoalGraph",
     "file": "internal/rpc/goal_graph.go",
-    "line": 168
+    "line": 191
   },
   {
     "topic": "goal.pause",
     "handler": "h.handlePause",
     "file": "internal/rpc/goal_control.go",
-    "line": 152
+    "line": 194
   },
   {
     "topic": "goal.reopen",
@@ -441,7 +453,7 @@
     "topic": "goal.resume",
     "handler": "h.handleResume",
     "file": "internal/rpc/goal_control.go",
-    "line": 153
+    "line": 195
   },
   {
     "topic": "groups.assign",
@@ -934,6 +946,12 @@
     "handler": "h.handleRename",
     "file": "internal/rpc/projects.go",
     "line": 85
+  },
+  {
+    "topic": "project.scratch.set",
+    "handler": "h.handleScratchSet",
+    "file": "internal/rpc/projects.go",
+    "line": 88
   },
   {
     "topic": "project.set",
@@ -1666,6 +1684,12 @@
     "handler": "func(ctx context.Context, params json.RawMessage",
     "file": "internal/rpc/templates.go",
     "line": 16
+  },
+  {
+    "topic": "tool_calls.confirm",
+    "handler": "func(_ context.Context, params json.RawMessage",
+    "file": "internal/daemon/confirm_rpc.go",
+    "line": 59
   },
   {
     "topic": "upload.get",
