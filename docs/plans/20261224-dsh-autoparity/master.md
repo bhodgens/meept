@@ -332,11 +332,11 @@ name where the work goes. Silent omission is a defect.
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 01-delivery-targets | IN_PROGRESS | 0 | 01/01 ->c1dba4fb4, 01/02 ->6df4591dc (pinnedSessionID/effectivePin lane accepted; recovery asymmetry filed gh#322); 01/03 dispatched (floor + e2e suite, 'delivery floor active' substring frozen for HTTP 409) |
-| 02-manage-surface | PENDING | 0 | waits 05/02 (UpdatedAt, now dispatched) |
-| 03-unattended-perms | PENDING | 0 | waits 01 chain |
-| 04-automation-gui | IN_PROGRESS | 0 | 04/01 REVIEWED ->7c4ab1977 (config pass-through forward-compat rule landed; 409 substring pre-wired); 04/02 next |
-| 05-timing-storage | IN_PROGRESS | 0 | 05/01 ->9fa824816; 05/02 dispatched (Update-only bump, UpdateLastRun/SetEnabled never bump per R1/R11); 05/03 after |
+| 01-delivery-targets | COMPLETE | 0 | 01/01 c1dba4fb4, 01/02 6df4591dc, 01/03 7ad778e64-region (floor + e2e suite; gh#322 recovery asymmetry filed) |
+| 02-manage-surface | IN_PROGRESS | 0 | 02/01 ->7934a47a8 (updated_at RFC3339Nano echo accepted; job-tools provider pin-list drift fixed same commit); 02/02 + 02/03 queue behind 03/01 (schedule_register.go serialization) |
+| 03-unattended-perms | IN_PROGRESS | 0 | 03/01 dispatched (posture plumbing); 03/02 after (executor policy gate) |
+| 04-automation-gui | IN_PROGRESS | 0 | 04/01 ->7c4ab1977, 04/02 ->82ad6f52a (rail-key 'a' shadows palette 'a' — flagged, accepted R7 consequence; ctrl+8 chord gap flagged, follow-up); 04/03 dispatched |
+| 05-timing-storage | COMPLETE | 0 | 05/01 9fa824816, 05/02 4511794af (+R17 UpdateBookkeeping fix by orchestrator in-review), 05/03 ->21055020e (e2e suites re-verified green post-commit: scheduler 105s, autoparity 44s) |
 
 Status values: PENDING | TESTS_IN_PROGRESS | TESTS_VALIDATED | IN_PROGRESS |
 IMPLEMENTED | REVIEWED | COMPLETE | BLOCKED
