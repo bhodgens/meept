@@ -111,6 +111,12 @@ func TestHygieneConfigValidation(t *testing.T) {
 	})
 
 	t.Run("scratch roots tilde-expanded at load", func(t *testing.T) {
+		// Pin the environment the assertion depends on: expandPath
+		// redirects ~/<DefaultHomeRel> paths to $MEEPT_HOME when set, so
+		// an inherited MEEPT_HOME would send the fixture elsewhere and
+		// the os.UserHomeDir() prefix assert below would flake. Empty
+		// string = unset for expandPath (config.go).
+		t.Setenv("MEEPT_HOME", "")
 		cfg := gateHygieneLoad(t, `{ hygiene: { scratch_roots: ["~/.meept/scratch2"] } }`)
 		if len(cfg.Hygiene.ScratchRoots) != 1 {
 			t.Fatalf("ScratchRoots = %v, want 1 entry", cfg.Hygiene.ScratchRoots)
@@ -125,6 +131,71 @@ func TestHygieneConfigValidation(t *testing.T) {
 		}
 		if !strings.HasPrefix(got, home) {
 			t.Errorf("ScratchRoots[0] = %q, want expansion under home %q", got, home)
+		}
+	})
+}
+
+// TestHygieneConfig_LoadTOMLWired pins the legacy TOML load path binding
+// for the [hygiene] block (TestEvolverPlanDir_LoadTOMLWired pattern):
+// go-toml binds by toml tags, not json tags, so every HygieneConfig field
+// must carry one. Before the tags landed, a TOML [hygiene] section bound
+// NOTHING — defaults won, Validate passed, and a typo never errored,
+// breaking contract C1 ("a typo is a load/boot error").
+func TestHygieneConfig_LoadTOMLWired(t *testing.T) {
+	t.Run("bogus closeout_gate fails TOML load, named", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "meept.toml")
+		body := `[hygiene]
+closeout_gate = "bogus"
+`
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatalf("write config: %v", err)
+		}
+		_, err := Load(path)
+		if err == nil {
+			t.Fatalf("TOML Load with hygiene.closeout_gate=\"bogus\": want named error, got nil (toml tag missing? binding dropped?)")
+		}
+		msg := err.Error()
+		if !strings.Contains(msg, "closeout_gate") || !strings.Contains(msg, "bogus") {
+			t.Errorf("error %q does not name hygiene.closeout_gate and the offending value", msg)
+		}
+	})
+
+	t.Run("valid TOML hygiene block binds", func(t *testing.T) {
+		t.Setenv("MEEPT_HOME", "") // expandPath tilde posture; see subtest above
+		path := filepath.Join(t.TempDir(), "meept.toml")
+		body := `[hygiene]
+worktree_root = "~/.meept/wt"
+scratch_roots = ["/tmp/scratch-a", "/tmp/scratch-b"]
+big_scratch_root = "/tmp/big"
+closeout_gate = "push"
+prune_merged_worktrees = true
+scratch_max_age_days = 7
+`
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatalf("write config: %v", err)
+		}
+		cfg, err := Load(path)
+		if err != nil {
+			t.Fatalf("TOML Load: %v", err)
+		}
+		h := cfg.Hygiene
+		if h.CloseoutGate != "push" {
+			t.Errorf("CloseoutGate = %q, want \"push\"", h.CloseoutGate)
+		}
+		if h.WorktreeRoot == "" || !filepath.IsAbs(h.WorktreeRoot) {
+			t.Errorf("WorktreeRoot = %q, want ~-expanded absolute path", h.WorktreeRoot)
+		}
+		if h.BigScratchRoot != "/tmp/big" {
+			t.Errorf("BigScratchRoot = %q, want \"/tmp/big\"", h.BigScratchRoot)
+		}
+		if len(h.ScratchRoots) != 2 || h.ScratchRoots[0] != "/tmp/scratch-a" {
+			t.Errorf("ScratchRoots = %v, want 2 bound entries", h.ScratchRoots)
+		}
+		if !h.PruneMergedWorktrees {
+			t.Errorf("PruneMergedWorktrees = false, want true bound from TOML bool")
+		}
+		if h.ScratchMaxAgeDays != 7 {
+			t.Errorf("ScratchMaxAgeDays = %d, want 7", h.ScratchMaxAgeDays)
 		}
 	})
 }

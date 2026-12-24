@@ -202,6 +202,29 @@ but since the gates-speedup change the retry is parallel across suites
 per failure, and a suite whose output shows a BUILD/setup failure is NOT
 retried at all (`SKIPRETRY(build)`) — a compile error never flakes.
 
+## Post-merge verification (`scripts/post-merge-verify.sh`)
+
+Issue #294: the 20261218 campaign's post-merge verify claimed green off a
+HAND-PICKED suite subset (the suites the campaign touched), while the
+pre-push gate on the same head ran the FULL affected-suite set and found 8
+red suites. Verification is only as strong as the suite SELECTION — so
+after merging a tree to main, run the gate's own selector, never a subset:
+
+```bash
+scripts/post-merge-verify.sh --dry-run BASE HEAD   # print the gate-selected suite set; run nothing
+scripts/post-merge-verify.sh BASE HEAD             # sweep exactly that set
+scripts/post-merge-verify.sh                       # BASE auto: HEAD^1 on a merge commit, else @{upstream}
+```
+
+It is deliberately thin: it computes the merged range's changed paths
+exactly as `pre-push-e2e` does (`git diff --name-only base..head`) and pipes
+them into the same `MEEPT_E2E_SCOPE=full scripts/e2e-affected.sh` call the
+gate makes — same mapping, same runner, same forced scope (an ambient
+`direct` cannot thin it), same smoke fallback. The `--dry-run` set is the
+`--list` output of the selector itself, and
+`scripts/gates-speedup-selftest.sh` case [9] pins that the two agree
+line-for-line on a fixture diff (the revert-probe pin for this rule).
+
 ## The push-boundary sweep gate (`pre-push-e2e`)
 
 `pre-commit-e2e` no longer runs the suite sweep at commit time (the census

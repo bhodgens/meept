@@ -871,8 +871,10 @@
     "enabled": true,
     "base_dir": "~/.meept/projects",         // Root for git clones
     "auto_detect": true,                      // Auto-register from CWD git root
-    "worktree_per_plan": "auto",              // "auto" | "always" | "never"
-    "worktree_isolation_threshold": 5,        // Files touched before auto-isolating a plan
+    // (worktree-hygiene plan: the former "worktree_per_plan" /
+    //  "worktree_isolation_threshold" keys here are DEPRECATED and have no
+    //  effect — config load Warns if set. The [hygiene] block below is
+    //  their successor posture for worktree placement.)
     "max_worktrees_per_project": 10,          // Max concurrent worktrees per project
     "cleanup_orphaned_worktrees": true,       // Remove orphaned worktrees on startup
     // (issue #195: the former "fence_enabled" key here had zero readers;
@@ -1089,6 +1091,16 @@
       "model": "qwen3-embedding",
       "dimension": 1024,
       "threshold": 0.70,
+      // Stage-0 head (issue #34): "knn" = the shipped k=5 unanimity
+      // gate (default, byte-identical legacy behavior). "centroid" =
+      // the classifier-campaign iter-16 champion gate: per-intent
+      // centroid cosine similarity, accept iff top >= centroid_floor
+      // AND top1-top2 margin >= centroid_margin (measured P 97.8–100%
+      // at coverage 34–36% vs the unanimity head's P ~91% / C ~5%).
+      // Unknown values normalize to "knn" (fail safe).
+      "head": "knn",
+      "centroid_floor": 0.60,   // 0 → built-in champion default 0.60
+      "centroid_margin": 0.030, // 0 → built-in champion default 0.030
       "assert_only": false,
       "centroids_path": "",
       "timeout_seconds": 2,
@@ -1496,6 +1508,7 @@
     "fragment_decay_s": 0,                  // short-final gate escalation: after K consecutive drops within this many seconds the effective N rises by min(K,3), resetting on any dispatch - sustained chatter gets stricter for a moment; 0 = off (default); set 30-60 for rooms with bursty TV speech; per-employee override: employee_leg[].fragment_decay_s
     "reply_exempt_s": 15,                   // short-final gate reply window: a short final within this many seconds of the agent's OWN last spoken audio is a reply, not background - the gate skips it; 0 disables; lower (5-8) if the caller's immediate reactions still flood turns, raise if genuine replies arrive late after long answers; per-employee override: employee_leg[].reply_exempt_s
     "backchannel_soften": false,            // opt-in (plan #130 A/B): the voice link softens short backchannel flush timing against the peer's audio tail. COST (measured 2026-11-12, operator A/B): turn pace drops noticeably - each handoff gains ~0.5s tail pad + waits the drained edge (margin 12s->15s); measured talk-over fell 4.96s->2.54s per 90s link but at the latency price; the operator chose RESPONSIVENESS: keep false. Set true only if double-talk texture bothers you more than slower turn-taking. false = today's coordinator, byte-identical; per-employee override: employee_leg[].backchannel_soften
+    "hard_serialize": false,                // opt-in (#129 hard turn serialization): the voice link (a) DROPS backchannel-class finals (<=2 real words) at the child guard while the peer holds the floor (kind=backchannel_dropped) and (b) flushes a parked peer prompt ONLY on the holder's idle+audio-drained edge (kind=park_flush_deferred otherwise). Deterministic on the overlap metric (residual 9.22s/90s closes BY CONSTRUCTION); COST: interjections are LOST and handoffs can gain >=1s dead-air gaps - DECISION OWNER: operator ear-check (afplay the --record pair + scripts/voice-gap-analyze.py). false = today's coordinator, byte-identical; per-employee override: employee_leg[].hard_serialize
     "supervisor_employee": "",              // employee id supervising calls
     "supervisor_enabled": true,             // run the call supervisor
     "supervisor_model": "",                 // empty = use small_model; set to a decision_type "systemone" model to switch the gate to the probability decide path

@@ -1,18 +1,25 @@
-// Package employee — api_sanitize.go contains regex patterns used by
-// api_handlers.go to sanitize error messages before sending them to HTTP
-// clients. The patterns mirror internal/comm/http/server.go's sanitization
-// regexes but are duplicated here to avoid an import cycle (internal/comm/http
-// imports internal/employee when wiring the handler).
+// Package employee -- api_sanitize.go wires the employee HTTP API's error
+// sanitizer to the shared internal/sanitize package (issue #20).
+//
+// These patterns used to be byte-identical copies of internal/comm/http/
+// server.go's regexes, duplicated here only because internal/comm/http
+// imports internal/employee when wiring the handler, so employee could not
+// import comm/http back. internal/sanitize depends on nothing outside the
+// standard library, so both sides import it and the copies are gone: a change
+// to a pattern now applies to every HTTP surface automatically.
+//
+// The aliases below keep api_handlers.go's sanitizeAgentErr call sites intact;
+// they are the same compiled *regexp.Regexp values as the shared package's.
 package employee
 
-import "regexp"
+import "github.com/caimlas/meept/internal/sanitize"
 
 var (
 	// absPathReAgent matches Unix absolute paths and Windows drive-letter paths.
-	absPathReAgent = regexp.MustCompile(`(?:/[A-Za-z0-9._-]+)+(?:\.[A-Za-z0-9]+)?|[A-Za-z]:\\[A-Za-z0-9._\\-]+`)
+	absPathReAgent = sanitize.AbsPathRe
 	// goImportPathReAgent matches domain/pkg import paths like
 	// "github.com/caimlas/meept/...".
-	goImportPathReAgent = regexp.MustCompile(`[a-z0-9.-]+\.[a-z]{2,}/[A-Za-z0-9._/-]+`)
+	goImportPathReAgent = sanitize.GoImportPathRe
 	// fileLineReAgent matches "file.go:42:" or "file.go:42:43:" prefixes.
-	fileLineReAgent = regexp.MustCompile(`[A-Za-z0-9_-]+\.go:\d+(?::\d+)?:\s*`)
+	fileLineReAgent = sanitize.FileLineRe
 )

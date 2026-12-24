@@ -12,13 +12,9 @@ import (
 	"strings"
 	"sync"
 
-	vec "github.com/asg017/sqlite-vec-go-bindings/cgo"
+	//nolint:revive // blank import registers the sqlite3 driver (cgo build) or its graceful !cgo stub twin (issue #264)
 	_ "github.com/mattn/go-sqlite3"
 )
-
-func init() {
-	vec.Auto()
-}
 
 // ShardStats holds statistics about a vector shard.
 type ShardStats struct {

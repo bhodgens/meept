@@ -1880,6 +1880,7 @@ Package agent provides the agent loop and related components.
   - [func \(sp \*StrategicPlanner\) SetCritiqueChatter\(ch llm.Chatter\)](<#StrategicPlanner.SetCritiqueChatter>)
   - [func \(sp \*StrategicPlanner\) SetCritiqueMaxRounds\(n int\)](<#StrategicPlanner.SetCritiqueMaxRounds>)
   - [func \(sp \*StrategicPlanner\) SetCritiqueToolRegistry\(reg \*tools.Registry\)](<#StrategicPlanner.SetCritiqueToolRegistry>)
+  - [func \(sp \*StrategicPlanner\) SetDepCascadeFunc\(fn func\(blockerTaskID, reason string\)\)](<#StrategicPlanner.SetDepCascadeFunc>)
   - [func \(sp \*StrategicPlanner\) SetFreshCriticEnabled\(enabled bool\)](<#StrategicPlanner.SetFreshCriticEnabled>)
   - [func \(sp \*StrategicPlanner\) SetHostileCriticChatter\(ch llm.Chatter\)](<#StrategicPlanner.SetHostileCriticChatter>)
   - [func \(sp \*StrategicPlanner\) SetHostileCriticEnabled\(enabled bool\)](<#StrategicPlanner.SetHostileCriticEnabled>)
@@ -1922,6 +1923,7 @@ Package agent provides the agent loop and related components.
 - [type TTSRRule](<#TTSRRule>)
 - [type TacticalScheduler](<#TacticalScheduler>)
   - [func NewTacticalScheduler\(cfg TacticalSchedulerConfig\) \*TacticalScheduler](<#NewTacticalScheduler>)
+  - [func \(ts \*TacticalScheduler\) BlockPendingDependentsFunc\(\) func\(blockerTaskID, reason string\)](<#TacticalScheduler.BlockPendingDependentsFunc>)
   - [func \(ts \*TacticalScheduler\) GetJobByID\(ctx context.Context, jobID string\) \(\*queue.Job, error\)](<#TacticalScheduler.GetJobByID>)
   - [func \(ts \*TacticalScheduler\) HandleHandoff\(ctx context.Context, msg \*models.BusMessage\) error](<#TacticalScheduler.HandleHandoff>)
   - [func \(ts \*TacticalScheduler\) LeaseLedgerSnapshot\(\) LeaseLedger](<#TacticalScheduler.LeaseLedgerSnapshot>)
@@ -2330,6 +2332,22 @@ Package agent provides the agent loop and related components.
 	    DefaultConversationStoreSize = 1000
 	)
 
+<a name="DefaultPrefilterThreshold"></a>Default prefilter tuning. Threshold is overridable via config; k and margin are package constants to keep the config surface at the one knob the A/B sweep tunes.
+
+	const (
+	    // DefaultPrefilterThreshold is the minimum cosine for a neighbor to
+	    // count toward the vote. Cosine-neighborhood floors are sharper than
+	    // centroid scores (HANDOFF-STAGE0.md §9: flat margin distribution),
+	    // so this gates membership, not the final decision.
+	    DefaultPrefilterThreshold = 0.70
+	
+	    // DefaultCentroidFloor / DefaultCentroidMargin are the champion
+	    // gate numbers (iter16_cascade3.py:115):
+	    //   sims[order[0]] >= 0.60 and margin >= 0.030
+	    DefaultCentroidFloor  = 0.60
+	    DefaultCentroidMargin = 0.030
+	)
+
 <a name="ErrSentenceContextTooSmall"></a>Sentences for the user\-language error funnel \(master C\-4, 20261121\-interactive\-usability leaf 06\). Exported so leaves 03/05 can reuse the exact wording on card texts; the funnel is the only caller on the live path.
 
 	const (
@@ -2546,16 +2564,6 @@ DELIVERY CONTRACT: the bus \(internal/bus\) has no latched or buffered topics �
 	const (
 	    // DefaultPairMaxRounds is the default maximum number of actor->reviewer rounds.
 	    DefaultPairMaxRounds = 3
-	)
-
-<a name="DefaultPrefilterThreshold"></a>Default prefilter tuning. Threshold is overridable via config; k and margin are package constants to keep the config surface at the one knob the A/B sweep tunes.
-
-	const (
-	    // DefaultPrefilterThreshold is the minimum cosine for a neighbor to
-	    // count toward the vote. Cosine-neighborhood floors are sharper than
-	    // centroid scores (HANDOFF-STAGE0.md §9: flat margin distribution),
-	    // so this gates membership, not the final decision.
-	    DefaultPrefilterThreshold = 0.70
 	)
 
 <a name="DefaultQuotaMaxAttempts"></a>DefaultQuotaMaxAttempts bounds the quota re\-park generations \(M\-4\-park\). The encode side stamps it onto every quota record; the drain\-side give\-up lands with tree 04 leaf 04.
@@ -19504,6 +19512,13 @@ SetCritiqueMaxRounds threads plans.complex\_max\_critique\_rounds into the plann
 
 SetCritiqueToolRegistry wires the production tool registry the tool\-coverage pre\-check reads \(internal/daemon/components.go beside the SetValidToolNames site — the same \*tools.Registry instance\). Nil\-guarded.
 
+<a name="StrategicPlanner.SetDepCascadeFunc"></a>
+### func \(\*StrategicPlanner\) SetDepCascadeFunc
+
+	func (sp *StrategicPlanner) SetDepCascadeFunc(fn func(blockerTaskID, reason string))
+
+SetDepCascadeFunc arms the dependency\-cascade producer seam \(issue \#272\): the daemon wires the tactical scheduler's blockPendingDependents here once both components exist, so RejectPlan parks a rejected blocker's still\- PENDING dependent tasks at StateBlocked. Nil \(never armed\) = legacy behavior — rejection proceeds without a dependents listing. Nil\-guarded per the repo's setter convention.
+
 <a name="StrategicPlanner.SetFreshCriticEnabled"></a>
 ### func \(\*StrategicPlanner\) SetFreshCriticEnabled
 
@@ -19910,6 +19925,13 @@ TacticalScheduler schedules ready steps as queue jobs and handles completion cal
 	func NewTacticalScheduler(cfg TacticalSchedulerConfig) *TacticalScheduler
 
 NewTacticalScheduler creates a new tactical scheduler.
+
+<a name="TacticalScheduler.BlockPendingDependentsFunc"></a>
+### func \(\*TacticalScheduler\) BlockPendingDependentsFunc
+
+	func (ts *TacticalScheduler) BlockPendingDependentsFunc() func(blockerTaskID, reason string)
+
+BlockPendingDependentsFunc exposes the dependency\-cascade producer to cross\-component wiring \(issue \#272 reject path\): the daemon arms the strategic planner's dep\-cascade seam with this func so RejectPlan parks a rejected blocker's still\-PENDING dependents through the SAME producer the tactical failure finalization sites use. Always non\-nil \(the method itself nil\-guards the task store\).
 
 <a name="TacticalScheduler.GetJobByID"></a>
 ### func \(\*TacticalScheduler\) GetJobByID

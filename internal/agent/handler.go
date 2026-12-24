@@ -4478,16 +4478,35 @@ func (h *ChatHandler) sessionLoop(conversationID string) *AgentLoop {
 		// cascade that looks like a model problem.
 		//
 		// [C3] unbound writes-only jail (20261221-worktree-hygiene ruling
-		// 4): when the daemon armed the unbound fence, the singleton loop's
-		// checker carries a stage jailing WRITES against the scratch roots
-		// for this turn (reads/exec stay on the ordinary fence path). The
+		// 4): when the daemon armed the unbound fence, the turn's checker
+		// carries a stage jailing WRITES against the scratch roots for
+		// this turn (reads/exec stay on the ordinary fence path). The
 		// turn still runs — the sanctioned scratch lane keeps working —
 		// but it can no longer write outside the ruled root set. nil seam
 		// = legacy posture (unfenced unbound turn).
-		if h.unboundFenceArm != nil && h.loop.security != nil {
-			if armed := h.unboundFenceArm(sessionIDForFence(sess)); armed != nil {
-				h.loop.SetSecurityChecker(armed)
+		//
+		// Review deleg_dab1e423 task-2 finding 4: the arm must NEVER
+		// mutate the SHARED singleton (the old h.loop.SetSecurityChecker
+		// leaked the write-jail onto every later bound turn — a bound
+		// NoFence turn composed from the stale armed base and kept the
+		// jail — and two concurrent unbound turns cross-applied each
+		// other's roots). Build a PER-TURN scoped loop carrying the armed
+		// checker instead, mirroring the manager-fallback scopedChatLoop
+		// pattern below; the singleton is left byte-identical, so there
+		// is nothing to restore and no lock-free field read.
+		if armed := h.unboundArmedChecker(sessionIDForFence(sess)); armed != nil {
+			if scoped := h.scopedUnboundLoop(conversationID, armed, sess); scoped != nil {
+				h.logger.Warn("chat turn has no working directory bound; writes are jailed to the scratch roots",
+					"conversation_id", conversationID,
+					"has_session", sess != nil,
+					"hint", "bind a project to this session (project.set) or start the client from the project directory (--cwd)")
+				return scoped
 			}
+			h.logger.Warn("chat turn has no working directory bound; unbound write-jail unavailable (legacy unfenced posture)",
+				"conversation_id", conversationID,
+				"has_session", sess != nil,
+				"hint", "bind a project to this session (project.set) or start the client from the project directory (--cwd)")
+			return h.loop
 		}
 		h.logger.Warn("chat turn has no working directory bound; filesystem tools will require an explicit path",
 			"conversation_id", conversationID,
@@ -4599,6 +4618,43 @@ func fenceSet(loop *AgentLoop, fence *security.PermissionChecker) error {
 // loop with a live turn on it. A parked turn clears the marker on park (its
 // resume re-enters RunOnceWithParts and re-sets it), so parked loops close
 // promptly.
+
+// unboundArmedChecker asks the unbound fence arm for this turn's armed
+// checker (nil-safe: a nil arm, a nil-armed closure, or a legacy unfenced
+// posture returns nil). Reads the singleton's checker through the Security()
+// accessor — never the raw field, which skips the loop mutex.
+func (h *ChatHandler) unboundArmedChecker(sessionID string) *security.PermissionChecker {
+	if h == nil || h.unboundFenceArm == nil || h.loop.Security() == nil {
+		return nil
+	}
+	return h.unboundFenceArm(sessionID)
+}
+
+// scopedUnboundLoop builds a PER-TURN loop carrying the armed unbound
+// write-jail checker WITHOUT touching the singleton (review deleg_dab1e423
+// task-2 finding 4: the old h.loop.SetSecurityChecker(armed) leaked the
+// write-jail onto every later bound turn — a bound NoFence turn composed
+// from the stale armed base and kept the jail — and concurrent unbound turns
+// cross-applied each other's roots; the singleton's checker field was also
+// read without the loop mutex). The shape mirrors the scoped fallback below:
+// NewAgentLoop over the template's ConfigSnapshot with the per-session
+// fields re-wired, then the armed checker installed. nil = the template
+// could not be cloned (the caller falls back to the legacy unfenced
+// singleton posture). The loop is NOT cached in scopedLoops: it belongs to
+// exactly this turn.
+func (h *ChatHandler) scopedUnboundLoop(conversationID string, armed *security.PermissionChecker, sess *session.Session) *AgentLoop {
+	if h.loop == nil || armed == nil || conversationID == "" {
+		return nil
+	}
+	loop := NewAgentLoop(conversationID, h.loop.GetWorkingDir(), h.loop.ConfigSnapshot()...)
+	if loop == nil {
+		return nil
+	}
+	loop.SetSecurityChecker(armed)
+	h.wireSessionIdentity(loop, sess)
+	return loop
+}
+
 func (h *ChatHandler) scopedChatLoop(conversationID, workingDir string, sess *session.Session) *AgentLoop {
 	if conversationID == "" || workingDir == "" || h.loop == nil {
 		return nil

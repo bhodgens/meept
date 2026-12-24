@@ -1604,10 +1604,14 @@ func (w *VoiceWiring) routeFrame(f voice.Frame) {
 		w.recordGateSnapshot(f.CallID, gateSnap)
 		var holdPrompt func(voice.Instance, func()) bool
 		var turnState func(ccid string, seq uint64, kind string)
+		var backchannelGuard func(voice.Instance, string) bool
 		suppressGreeting := false
 		if coord != nil {
 			holdPrompt = coord.HoldPromptFor(turnSide)
 			turnState = coord.TurnStateFor(turnSide)
+			// #129 T-HR6 child guard (link loops only; nil verdict-state
+			// unless voice.hard_serialize is armed for this side).
+			backchannelGuard = coord.BackchannelGuardFor(turnSide)
 			suppressGreeting = coord.SuppressesGreeting(turnSide)
 		}
 		// Omni router wiring (plan 20261128-voice-omni-leg, leaf 04/03,
@@ -1768,6 +1772,9 @@ func (w *VoiceWiring) routeFrame(f voice.Frame) {
 			Logger:     w.logger.With("sub", "talk", "ccid", f.CallID),
 			HoldPrompt: holdPrompt,
 			TurnState:  turnState,
+			// #129 T-HR6: link loops only (nil for plain local/phone —
+			// coord is nil there), same seam discipline as HoldPrompt.
+			BackchannelGuard: backchannelGuard,
 			// Silence-clock audio awareness (self-talk fix, defect S1/S2,
 			// call local-53b347f028f0a43f): LOCAL legs only - the
 			// silence fire defers while this call's own reply/greeting
