@@ -59,8 +59,15 @@ func (pm *ProjectManager) CreateWorktree(ctx context.Context, projectID, session
 		branch = "worktree/" + wtID
 	}
 
-	// Worktree directory: <project>/.git-worktrees/<id>
+	// Worktree directory: <project>/.git-worktrees/<id> by default; when
+	// projects.worktree_root is set (populated from hygiene.worktree_root at
+	// the daemon boot site), worktrees are created under
+	// <root>/<projectID>/<id> — the configured absolute root wins over the
+	// per-project default. Empty keeps the existing behavior byte-identical.
 	worktreesDir := filepath.Join(p.LocalPath, ".git-worktrees")
+	if root := pm.cfg.WorktreeRoot; root != "" {
+		worktreesDir = filepath.Join(root, projectID)
+	}
 	if err := os.MkdirAll(worktreesDir, 0o755); err != nil {
 		return nil, fmt.Errorf("create worktrees dir: %w", err)
 	}

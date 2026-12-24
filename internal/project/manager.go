@@ -51,6 +51,16 @@ func (pm *ProjectManager) SetSessionStore(s SessionPathUpdater) {
 	}
 }
 
+// SetWorktreeRoot overrides the per-project worktrees dir with a daemon-level
+// root (issue #318): when non-empty, CreateWorktree places worktrees under
+// <root>/<projectID>/<id> instead of <project>/.git-worktrees. Empty is a
+// no-op — the boot site only calls this when hygiene.worktree_root is set.
+func (pm *ProjectManager) SetWorktreeRoot(root string) {
+	if root != "" {
+		pm.cfg.WorktreeRoot = root
+	}
+}
+
 // validateShortName rejects shorthand project names that contain path
 // separators or '..' to prevent directory traversal outside base_dir.
 // This mirrors the guard in RegisterGit.

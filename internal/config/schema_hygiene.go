@@ -19,9 +19,17 @@ import (
 //     is the EXTRA daemon-level roots. Tilde-prefixed entries are
 //     ~-expanded at load (expandConfigPaths, the fs_roots tilde posture).
 //   - BigScratchRoot ""     = no big-scratch root admitted
-//   - CloseoutGate "warn"   = the gate observes, never blocks
+//   - CloseoutGate "warn"   = the gate observes, never blocks. WIRED
+//     (issue #318): `meept worktree audit` reads it as the DEFAULT posture
+//     when --mode is absent (cmd/meept/worktree.go), so the dumb
+//     bare-`meept worktree audit` hook is config-driven; --mode is the
+//     explicit override.
 //   - PruneMergedWorktrees false
-//   - ScratchMaxAgeDays 14
+//   - ScratchMaxAgeDays 14  = ADVISORY / future-consumer (issue #318
+//     disposition): validated and defaulted here, but its production
+//     reader is the upcoming option-C hygiene worker
+//     (plans/20261221-worktree-hygiene-worker-design.md). Until that
+//     worker lands, changing this value has no runtime effect.
 type HygieneConfig struct {
 	WorktreeRoot         string   `json:"worktree_root"          json5:"worktree_root"          toml:"worktree_root"`
 	ScratchRoots         []string `json:"scratch_roots"          json5:"scratch_roots"          toml:"scratch_roots"`

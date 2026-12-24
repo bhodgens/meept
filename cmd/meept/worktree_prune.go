@@ -275,12 +275,28 @@ func quoteTopLevelBareKeys(content string) string {
 				b.WriteByte(ch)
 				switch ch {
 				case '"':
+					// Quoted string inside the block: copy it verbatim,
+					// honoring escapes (issue #318: machine-emitted
+					// `closeout_gate: "push"` must survive sanitization;
+					// the old code scanned past the string without writing
+					// it, silently dropping the value). The opening quote
+					// is already written by the WriteByte(ch) above.
 					i++
-					for i < n && content[i] != '"' {
+					for i < n {
+						b.WriteByte(content[i])
 						if content[i] == '\\' {
 							i++
+							if i < n {
+								b.WriteByte(content[i])
+								i++
+							}
+						} else {
+							if content[i] == '"' {
+								i++
+								break
+							}
+							i++
 						}
-						i++
 					}
 				case '{':
 					depth++
