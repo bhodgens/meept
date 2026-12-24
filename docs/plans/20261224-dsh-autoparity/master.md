@@ -483,6 +483,15 @@ R15. Leaf 01/03 config knob ownership: schema_scheduler.go added to
     01/03's file set (amends C4 block above).
 R16. AgentPreset unconsumed (01-Q1 / C2): ACCEPTED — store-and-pass, no
     session-schema change (D1).
+R17. (2026-12-24, orchestrator fix during 05/02 review) C3 revision
+    semantics SPLIT: Store.Update bumps UpdatedAt (user-edit lane); NEW
+    Store.UpdateBookkeeping preserves it verbatim and carries ALL runtime
+    fire-path writes (recordDelivery, reconcileStuckReceipt, one-shot
+    fired/failed stamps, new_once reservations at create/fire,
+    stampDeliveryFloor, RunNow one-shot clears — 10 call sites swapped).
+    R1's literal 'every Store.Update write' therefore cannot leak
+    revisions through run bookkeeping; Scheduler.UpdateJob (02/01) is the
+    only bumping caller. Landed in 4511794af.
 
 ## Notes
 
