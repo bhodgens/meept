@@ -252,6 +252,43 @@ Branch switches through the projects panel invalidate the project-status
 provider, so the chip and the status bar's project part pick up the new
 branch instead of a cached one.
 
+### Automations tab (dsh-autoparity 04, 2026-12)
+
+- automations section (rail key a, rail-only): /automations, chips enabled|paused|ended|all (ended client-side per plan R8), rows show name, friendly schedule label, next run; row menu run now / pause / resume / delete (confirm-first); run-now refusals pin the verbatim error on the row; detail page = rules + records tabs with conversation links.
+
+Detail page (`features/automations/automation_detail.dart`, route
+`/automations/detail`, full-screen over the shell with the job view riding
+`extra`; opened by row tap from the list). Rules tab rows (each omitted
+when its field is missing, so pre-C5 daemon payloads still render): name,
+friendly schedule label + raw cron, timing kind, type, enabled/paused/ended
+pill, `next run` / `last run`, run count + last error, permission posture
+(`full | workspace-write | read-only`, unset renders `inherit`), and — while
+`floor_ends_at` is in the future — `delivery floor: locked until <time>`:
+the C4 floor makes run-now refuse until that timestamp, and RunNow's
+refusal text is pinned verbatim on the page. The target row shows the kind
+and, for `session`/minted `new_once`/post-first-run `new`, a
+`session <short id>` link; a `new_once` job whose session has not been
+reserved yet renders a non-link `pending creation` pill (C2).
+
+Records tab (`GET /api/v1/scheduler/jobs/{id}/history`, 04/01): delivery
+receipts newest-first, each row a status pill (`pending` / `in_flight` /
+`delivered`), local scheduled/delivered times, the prompt's first line
+muted, `recovery_note` when set, and a `view conversation` button. `load
+more` pages with `before=<oldest rendered message_id>` (the server cursor
+is exclusive); repeat pages dedupe by message_id and collapse the button,
+so paging never loops. Empty state: `no deliveries yet`.
+
+Conversation linkage: there is no per-session deep-link route — the
+sessions detail pane is state-driven, so a link tap fetches the session by
+id (`getSession`), sets `activeSessionProvider`, and `go('/sessions')`; an
+unknown/unfetchable id shows `session <id> not available` as a snack bar
+and never throws (a minted-but-archived session legitimately has no
+conversation to open). This pins dsh R4 "every run is a chat entry".
+
+Parity deviation (documented per the repo rule, plan 04-Q1 / ruling R7):
+the rail key `a` has no TUI counterpart yet — the TUI has no automation
+view, so the GUI section is key-only until a TUI surface lands.
+
 ### Shell (rail, context column, drawer, footer)
 
 There is exactly ONE shell: `GuiShell` in

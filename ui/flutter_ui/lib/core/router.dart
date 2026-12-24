@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../features/activity/activity_tab.dart';
+import '../features/automations/automation_detail.dart';
 import '../features/intake/intake_tab.dart';
 import '../features/kanban/kanban_tab.dart';
 import '../features/home/gui_shell.dart' show GuiShell, GuiSection;
@@ -184,6 +185,25 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       name: 'settings',
       builder: (context, state) {
         return const SettingsPanel();
+      },
+      onExit: guardRouteExit,
+    ),
+
+    // Automation detail (leaf 04/03): full-screen over the shell, like
+    // settings. `extra` carries the AutomationJobView from the tapped row
+    // (same seam as /tools/search passing a scope via extra).
+    GoRoute(
+      path: '/automations/detail',
+      name: 'automationDetail',
+      builder: (context, state) {
+        final job = state.extra;
+        // extra missing (deep-link/refresh) -> an empty view; the page's
+        // own detail fetch fills it against the id.
+        return AutomationDetailPage(
+          job: job is AutomationJobView
+              ? job
+              : AutomationJobView(id: '', name: '', schedule: ''),
+        );
       },
       onExit: guardRouteExit,
     ),
@@ -383,6 +403,11 @@ extension AppRouterExtension on BuildContext {
 
   /// Navigate to the automations tab (replace current entry).
   void goAutomations() => go('/automations');
+
+  /// Open one automation's detail page (leaf 04/03): full-screen route,
+  /// the job view rides along as `extra` (same seam as goToolSearchScoped).
+  void goAutomationDetail(AutomationJobView job) =>
+      go('/automations/detail', extra: job);
 
   /// Navigate to the settings screen (replace current entry).
   void goSettings() => go('/settings');
