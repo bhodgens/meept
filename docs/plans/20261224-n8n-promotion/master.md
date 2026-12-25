@@ -375,20 +375,20 @@ weakened; suspected-wrong gate test -> report to orchestrator.
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 01/00T-gate-tests | PENDING | 0 | |
-| 01/01-client | PENDING | 0 | |
-| 01/02-fake | PENDING | 0 | |
-| 01/03-breaker | PENDING | 0 | |
-| 01/04-scanner | PENDING | 0 | |
-| 01/05-registry | PENDING | 0 | |
-| 01/06-preview | PENDING | 0 | |
-| 01/07-publish | PENDING | 0 | |
-| 01/08-proposal-type | PENDING | 0 | |
-| 01/09-bridge-cli | PENDING | 0 | |
-| 02/01-catalog-entry | PENDING | 0 | |
-| 02/02-skills-and-feature-doc | PENDING | 0 | |
-| 02/03-callback-conformance | PENDING | 0 | |
-| 03-live-acceptance | PENDING | 0 | PARKED until ~/plans/n8n-lxc integration test green |
+| 01/00T-gate-tests | IN_PROGRESS | 0 | wave 1 dispatch 2026-12-24, worktree .hermes/worktrees/n8n-promotion |
+| 01/01-client | IN_PROGRESS | 0 | wave 1 (parallel, standalone) |
+| 01/02-fake | IN_PROGRESS | 0 | wave 1 (parallel, standalone) |
+| 01/03-breaker | PENDING | 0 | wave 3 |
+| 01/04-scanner | IN_PROGRESS | 0 | wave 1 (parallel, standalone) |
+| 01/05-registry | IN_PROGRESS | 0 | wave 1 (parallel, standalone) |
+| 01/06-preview | PENDING | 0 | wave 4 |
+| 01/07-publish | PENDING | 0 | wave 4 |
+| 01/08-proposal-type | IN_PROGRESS | 0 | wave 1 |
+| 01/09-bridge-cli | PENDING | 0 | wave 5 |
+| 02/01-catalog-entry | IN_PROGRESS | 0 | wave 1; live URL = http://n8n:5678 (owner: instance at host alias n8n) |
+| 02/02-skills-and-feature-doc | PENDING | 0 | wave 6 |
+| 02/03-callback-conformance | IN_PROGRESS | 0 | wave 1 |
+| 03-live-acceptance | PENDING | 0 | PARKED until all REVIEWED; owner says instance at host `n8n` |
 
 ## Integration Test Plan
 
