@@ -25,10 +25,23 @@ func TestResume_ConcurrentColdResumeSingleExecution(t *testing.T) {
 	reg.mu.Unlock()
 
 	store := session.NewMemoryStore(nil)
-	// The SPAWN manager runs with the default run seam (its own child
-	// execution is irrelevant to this pin); the RESUME manager counts runs —
-	// so the count isolates exactly the resume executions.
+	// The SPAWN manager runs with a BLOCKING run seam (F5 flake fix,
+	// 2026-12-25): with the default seam the spawned child's runChild
+	// goroutine settled it as failed almost immediately (registry RunAgent
+	// errors with no model client), racing the test's SettleForTest —
+	// first-wins settle. When the goroutine won, the child ended in state
+	// failed and BOTH resumes were refused (admitted=0 refused=2, the CI
+	// signature); when SettleForTest won, the pin passed. Blocking the
+	// seam keeps the child goroutine parked until test teardown, so
+	// SettleForTest is the only settler and the C11 claim — exactly one
+	// resume admitted — is tested deterministically.
+	block := make(chan struct{})
+	t.Cleanup(func() { close(block) })
 	mgr := NewDelegateManager(reg, func(string, any) {}, func(string) error { return nil })
+	mgr.SetRunFunc(func(ctx context.Context, agentID, message, conversationID, modelRef string) (string, error) {
+		<-block
+		return "", nil
+	})
 	mgr.SetStore(store)
 	var runs atomic.Int64
 	count := func(ctx context.Context, agentID, message, conversationID, modelRef string) (string, error) {

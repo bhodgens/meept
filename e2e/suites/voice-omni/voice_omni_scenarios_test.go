@@ -719,6 +719,15 @@ func TestOmniDualParity(t *testing.T) {
 		ring := newOmniEventRing(t, d.s, d.ccid)
 		ring.await("heard", 30*time.Second)
 		ring.await("prompt_dispatch", 30*time.Second)
+		// The reply row lands ASYNCHRONOUSLY after dispatch (the inject
+		// writer runs on the leg's own lane). Every other scenario awaits
+		// it via omniAwaitTranscriptRow; this leg read the transcript
+		// immediately, so a slow vendor's reply row was simply absent at
+		// compare time — the CI failure signature (gemini [user:] vs
+		// qwen [user: assistant:omni-injected]) was an await race, not a
+		// protocol divergence. Await before reading, same 30s budget as
+		// the siblings.
+		omniAwaitTranscriptRow(t, d.s, d.ccid, "assistant", "PARITY_REPLY_MARKER", "omni-injected", 30*time.Second)
 		rows := omniTranscript(t, d.s, d.ccid)
 		omniEndCall(t, d.s, d.ccid)
 		// Compare the C-O1-SEMANTIC transcript outcome: the hosted user
