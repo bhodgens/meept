@@ -619,6 +619,13 @@ class MissionVerdict {
 
 /// One mission: goal + its plans + its tasks + rollup + open asks count
 /// + (leaf 07) its model-review verdicts.
+///
+/// `projectId`/`projectName` are the per-mission attribution keys the
+/// all-scope batched payload (`GET /api/v1/missions`, project_id "")
+/// carries on EVERY mission (additive keys; the scoped
+/// /api/v1/projects/{id}/missions form predates them and simply parses
+/// ''). The batched poll groups on projectId — empty means the frozen
+/// "Unassigned" bucket (projectName reads "Unassigned" there).
 class ProjectMission {
   final MissionGoal goal;
   final List<MissionPlan> plans;
@@ -626,6 +633,8 @@ class ProjectMission {
   final MissionRollup rollup;
   final int asks;
   final List<MissionVerdict> verdicts;
+  final String projectId;
+  final String projectName;
 
   const ProjectMission({
     required this.goal,
@@ -634,6 +643,8 @@ class ProjectMission {
     required this.rollup,
     required this.asks,
     this.verdicts = const [],
+    this.projectId = '',
+    this.projectName = '',
   });
 
   factory ProjectMission.fromJson(Map<String, dynamic> json) {
@@ -682,6 +693,11 @@ class ProjectMission {
                 .map((e) => MissionVerdict.fromJson(e as Map<String, dynamic>))
                 .toList(growable: false)
           : const [],
+      // Batched (all-scope) payloads attribute each mission; the scoped
+      // per-project form omits both keys -> '' (the caller knows the
+      // project there).
+      projectId: json['project_id'] as String? ?? '',
+      projectName: json['project_name'] as String? ?? '',
     );
   }
 
@@ -692,6 +708,8 @@ class ProjectMission {
     'rollup': rollup.toJson(),
     'asks': asks,
     'verdicts': verdicts.map((e) => e.toJson()).toList(),
+    'project_id': projectId,
+    'project_name': projectName,
   };
 }
 

@@ -477,6 +477,13 @@ class _BudgetContinueRowState extends ConsumerState<_BudgetContinueRow> {
       _error = null;
     });
     final mission = widget.mission;
+    if (mission.tasks.isEmpty) {
+      setState(() {
+        _inFlight = false;
+        _error = 'continue refused: no tasks on this mission';
+      });
+      return;
+    }
     final newCap = (mission.rollup.costUsd * 2).clamp(0.01, double.infinity);
     final ok = await ref
         .read(overwatchProvider.notifier)

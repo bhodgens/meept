@@ -192,6 +192,9 @@ class SdkApiClient {
             message =
                 serverMessage ?? 'missing API token -- configure in settings';
             break;
+          case 429:
+            message = serverMessage ?? 'Rate limited (HTTP 429) -- slow down';
+            break;
           case 418:
             message = serverMessage ?? 'invalid API token (HTTP 418)';
             break;

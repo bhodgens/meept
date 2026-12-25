@@ -7,8 +7,24 @@
 /// providers/execution_runs_provider.dart — the tab widget arms/releases
 /// it, so a hidden tab never burns battery).
 ///
-/// Resilience contract (leaf 03 brief): leaves 01/02 own the endpoints;
-/// until they merge these GETs may 404. Every poll leg is best-effort: a
+/// Rate-limit contract (2026-12-25 overwatch 429 storm fix, ROOT CAUSE
+/// edition): the daemon caps each IP at 120 req/min (burst 30). The old
+/// poll issued ONE missions GET PER PROJECT per cycle — 30-57 projects
+/// blew the budget in one or two ticks and the daemon answered 429 for
+/// every leg. The fix is one BATCHED request per cycle:
+///  * the mission leg is a single `GET /api/v1/missions` (all-scope
+///    project.missions); every mission in the payload carries
+///    project_id/project_name, and the notifier groups client-side into
+///    the same projectId -> ProjectMissionsResult map the board reads.
+///    A full cycle is TWO requests (missions + attention), forever
+///    independent of roster size;
+///  * consecutive failing ticks still double the tick delay (15s -> 30s
+///    -> 60s -> 120s -> 300s cap) and one fully-successful tick resets
+///    it, so a briefly-limited daemon is given room to recover.
+/// The per-project endpoint (`GET /api/v1/projects/{id}/missions`) stays
+/// for drill-down surfaces, not for the poll.
+///
+/// Resilience contract (leaf 03 brief): every poll leg is best-effort: a
 /// failure sets `error` + `stale` and KEEPS the last good data — the UI
 /// shows an empty/stale state, it never crashes.
 library;
@@ -23,8 +39,13 @@ import '../../providers/providers.dart' show sdkClientProvider;
 import '../../services/sdk_client.dart';
 import 'overwatch_models.dart';
 
-/// Poll cadence pinned by OW-C3 (leaf doc task 3).
+/// Poll cadence pinned by OW-C3 (leaf doc task 3) — the FLOOR tick delay.
+/// Consecutive failing ticks double the delay up to [overwatchPollCeiling]
+/// (429 backoff; see the library doc contract).
 const overwatchPollInterval = Duration(seconds: 15);
+
+/// Ceiling for the failure-backoff tick delay (5 min).
+const overwatchPollCeiling = Duration(seconds: 300);
 
 /// Immutable board snapshot.
 class OverwatchState {
@@ -75,25 +96,37 @@ class OverwatchNotifier extends StateNotifier<OverwatchState> {
   OverwatchNotifier(this._client) : super(const OverwatchState());
 
   final SdkApiClient _client;
-  Timer? _pollTimer;
+  Timer? _tickTimer;
   Timer? _initialTimer;
   bool _disposed = false;
   bool _refreshInFlight = false;
   bool _pollingActive = false;
 
-  /// True while the 15s cadence is armed (activation-gate test pin).
+  /// Current tick delay (doubles on consecutive failing ticks, resets on a
+  /// fully-successful tick). Rate-limit backoff — see the library doc.
+  Duration _tickDelay = overwatchPollInterval;
+
+  /// True while the 15s-floor cadence is armed (activation-gate test pin).
   @visibleForTesting
   bool get isPollingActive => _pollingActive;
 
-  /// Tab-driven pause/resume seam. Activation arms the 15s cadence with a
-  /// short first tick (1s); deactivation cancels both timers but keeps the
-  /// last data so re-entry is instant. Idempotent.
+  /// Current failure-backoff tick delay (test pin for the 429 storm fix).
+  @visibleForTesting
+  Duration get tickDelay => _tickDelay;
+
+  /// Tab-driven pause/resume seam. Activation arms the cadence with a short
+  /// first tick (1s); deactivation cancels both timers but keeps the last
+  /// data so re-entry is instant. Idempotent.
   ///
   /// The first tick is a timer, not a synchronous refresh: the shell gate
   /// test pumps one frame with the real (unstubbed) sdk client, so a
   /// mount-time HTTP call would leave a Dio timeout timer pending at
   /// teardown. A pending fake-async timer that dispose() cancels is clean;
   /// an in-flight request is not.
+  ///
+  /// The cadence is a SELF-RESCHEDULING one-shot timer, not
+  /// `Timer.periodic`: the delay is recomputed after every tick (failure
+  /// backoff), which a periodic timer cannot express.
   void setPollingActive(bool active) {
     if (_disposed || _pollingActive == active) return;
     _pollingActive = active;
@@ -101,56 +134,102 @@ class OverwatchNotifier extends StateNotifier<OverwatchState> {
       _initialTimer?.cancel();
       _initialTimer = Timer(const Duration(seconds: 1), () {
         _initialTimer = null;
-        unawaited(refresh());
+        unawaited(_tick());
       });
-      _pollTimer?.cancel();
-      _pollTimer = Timer.periodic(overwatchPollInterval, (_) {
-        unawaited(refresh());
-      });
+      _scheduleTick();
     } else {
       _initialTimer?.cancel();
       _initialTimer = null;
-      _pollTimer?.cancel();
-      _pollTimer = null;
+      _tickTimer?.cancel();
+      _tickTimer = null;
     }
   }
 
-  /// One manual/board poll cycle: project roster -> per-project missions +
-  /// the attention feed. Each leg is independent and best-effort; failures
-  /// keep the previous data and raise the stale flag (never crash — the
-  /// OW-C1/OW-C2 endpoints may 404 until backend leaves 01/02 merge).
-  Future<void> refresh() async {
-    if (_disposed || _refreshInFlight) return;
+  void _scheduleTick() {
+    _tickTimer?.cancel();
+    if (!_pollingActive || _disposed) return;
+    _tickTimer = Timer(_tickDelay, () async {
+      // Await the tick BEFORE rescheduling: the tick recomputes _tickDelay
+      // (failure backoff), so the next timer must read the NEW delay, and a
+      // slow sweep never stacks overlapping ticks.
+      await _tick();
+      _scheduleTick();
+    });
+  }
+
+  /// One timer tick: batched poll + failure backoff. Manual callers use
+  /// [refresh] (immediate).
+  Future<void> _tick() async {
+    final ok = await refresh();
+    if (_disposed) return;
+    if (ok) {
+      _tickDelay = overwatchPollInterval;
+    } else {
+      final doubled = _tickDelay * 2;
+      _tickDelay = doubled > overwatchPollCeiling
+          ? overwatchPollCeiling
+          : doubled;
+    }
+  }
+
+  /// One board poll cycle: ONE batched missions GET + the attention feed —
+  /// two requests total, independent of roster size (the 429-storm root
+  /// fix; see the library doc). Each leg is independent and best-effort;
+  /// failures keep the previous data and raise the stale flag (never
+  /// crash). Returns true when every leg succeeded.
+  Future<bool> refresh() async {
+    if (_disposed || _refreshInFlight) return false;
     _refreshInFlight = true;
     state = state.copyWith(isLoading: true);
     var legFailed = false;
     String? lastError;
 
-    List<String> projectIds;
+    final results = <String, ProjectMissionsResult>{};
     try {
-      final projects = await _client.listProjects();
-      projectIds = projects
-          .map((p) => (p['id'] as String? ?? ''))
-          .where((id) => id.isNotEmpty)
-          .toList(growable: false);
+      final raw = await _getJson('/api/v1/missions');
+      final missionsRaw = raw['missions'];
+      if (missionsRaw is List) {
+        // Client-side grouping of the one batched payload: mission
+        // project_id -> board bucket. The per-project loop's result shape
+        // (projectId -> ProjectMissionsResult) is preserved so board/tab
+        // consumers are untouched. An empty project_id is the frozen
+        // "Unassigned" bucket (the server names it in project_name).
+        final buckets = <String, List<ProjectMission>>{};
+        final names = <String, String>{};
+        for (final m in missionsRaw) {
+          if (m is! Map<String, dynamic>) continue;
+          final mission = ProjectMission.fromJson(m);
+          buckets.putIfAbsent(mission.projectId, () => []).add(mission);
+          if (mission.projectName.isNotEmpty) {
+            names.putIfAbsent(mission.projectId, () => mission.projectName);
+          }
+        }
+        for (final entry in buckets.entries) {
+          final pid = entry.key;
+          results[pid] = ProjectMissionsResult(
+            project: OverwatchProject(
+              id: pid,
+              name: names[pid] ?? pid,
+              mode: '',
+              status: '',
+            ),
+            missions: entry.value,
+            attention: const [],
+          );
+        }
+      }
+      // The batched payload folds in a task-store attention half, but the
+      // FEED (attention.list) is the frozen single count path (master Notes
+      // pin) — the batch copy is deliberately NOT parsed here: using it as
+      // a fallback would swap count sources and blank the pane when only
+      // the feed leg fails.
     } catch (e) {
       legFailed = true;
       lastError = _describe(e);
-      projectIds = state.resultsByProject.keys.toList(growable: false);
-    }
-
-    final results = <String, ProjectMissionsResult>{};
-    for (final id in projectIds) {
-      try {
-        final raw = await _getJson('/api/v1/projects/$id/missions');
-        results[id] = ProjectMissionsResult.fromJson(raw);
-      } catch (e) {
-        // 404 (endpoints not merged yet) or transient error: keep the last
-        // good payload for this project rather than dropping the card.
-        final previous = state.resultsByProject[id];
-        if (previous != null) results[id] = previous;
-        legFailed = true;
-        lastError = _describe(e);
+      // Batch leg failed (404 on an older daemon, transient 429, ...):
+      // keep every previous project payload rather than dropping cards.
+      for (final entry in state.resultsByProject.entries) {
+        results[entry.key] = entry.value;
       }
     }
 
@@ -168,7 +247,7 @@ class OverwatchNotifier extends StateNotifier<OverwatchState> {
       lastError = _describe(e);
     }
 
-    if (_disposed) return;
+    if (_disposed) return false;
     state = state.copyWith(
       resultsByProject: results,
       attention: attention,
@@ -177,6 +256,7 @@ class OverwatchNotifier extends StateNotifier<OverwatchState> {
       stale: legFailed,
     );
     _refreshInFlight = false;
+    return !legFailed;
   }
 
   /// Resolve action (OW-C3 provider surface): dispatch the item's
@@ -237,7 +317,7 @@ class OverwatchNotifier extends StateNotifier<OverwatchState> {
     } on DioException catch (e) {
       if (!_disposed) {
         state = state.copyWith(
-          error: 'resolve ${resolve.rpc} failed: ${e.message ?? e.type}',
+          error: 'resolve ${resolve.rpc} failed: ${_describe(e)}',
           stale: true,
         );
       }
@@ -262,8 +342,32 @@ class OverwatchNotifier extends StateNotifier<OverwatchState> {
   }
 
   static String _describe(Object e) {
+    if (e is SdkApiException) {
+      return '${e.message} (HTTP ${e.statusCode})';
+    }
     if (e is DioException) {
-      return e.message ?? 'http ${e.response?.statusCode ?? e.type.name}';
+      // Dio's built-in message is a multi-sentence essay ("This exception
+      // was thrown because the response has a status code of 429 and
+      // RequestOptions.validateStatus..."). Overwatch calls dio directly
+      // (bypassing SdkApiClient._handleError), so compress here: server
+      // user-language message first, then "http <code>", then the type.
+      final data = e.response?.data;
+      if (data is Map) {
+        // Two server shapes: {"message": "..."} (flat) and
+        // {"error": {code, message}} (the RPC error envelope — error is a
+        // MAP, never cast it to String) and {"error": "..."} (legacy).
+        final flat = data['message'];
+        if (flat is String && flat.isNotEmpty) return flat;
+        final err = data['error'];
+        if (err is String && err.isNotEmpty) return err;
+        if (err is Map) {
+          final nested = err['message'];
+          if (nested is String && nested.isNotEmpty) return nested;
+        }
+      }
+      final code = e.response?.statusCode;
+      if (code != null) return 'http $code';
+      return e.type.name;
     }
     return '$e';
   }
@@ -273,8 +377,8 @@ class OverwatchNotifier extends StateNotifier<OverwatchState> {
     _disposed = true;
     _initialTimer?.cancel();
     _initialTimer = null;
-    _pollTimer?.cancel();
-    _pollTimer = null;
+    _tickTimer?.cancel();
+    _tickTimer = null;
     super.dispose();
   }
 }

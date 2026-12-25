@@ -22,9 +22,12 @@ import 'package:meept_ui/services/sdk_client.dart';
 /// Route-table fake adapter: path -> JSON body (200), or throws a Dio 500
 /// when the path is in [failPaths].
 class _BoardAdapter implements HttpClientAdapter {
-  _BoardAdapter({this.failPaths = const {}});
+  _BoardAdapter({this.failPaths = const {}, this.routes});
 
   final Set<String> failPaths;
+
+  /// Per-test route table override (defaults to the shared [_routes]).
+  final Map<String, dynamic>? routes;
 
   /// Set while a fetch is parked (loading-state test).
   Completer<void>? park;
@@ -43,7 +46,7 @@ class _BoardAdapter implements HttpClientAdapter {
         response: Response(requestOptions: options, statusCode: 500),
       );
     }
-    final body = _routes[path];
+    final body = (routes ?? _routes)[path];
     if (body == null) {
       return ResponseBody.fromString('{}', 404, headers: _jsonHeaders);
     }
@@ -59,21 +62,14 @@ class _BoardAdapter implements HttpClientAdapter {
   };
 
   static final Map<String, dynamic> _routes = {
-    '/api/v1/projects': {
-      'projects': [
-        {'id': 'alpha', 'name': 'alpha', 'mode': 'git', 'status': 'active'},
-        {'id': 'bravo', 'name': 'bravo', 'mode': 'local', 'status': 'idle'},
-      ],
-    },
-    '/api/v1/projects/alpha/missions': {
-      'project': {
-        'id': 'alpha',
-        'name': 'alpha',
-        'mode': 'git',
-        'status': 'active',
-      },
+    // Batched (all-scope) missions payload — one GET per poll cycle, the
+    // 429-storm root fix. Every mission carries project_id/project_name.
+    '/api/v1/missions': {
+      'project': null,
       'missions': [
         {
+          'project_id': 'alpha',
+          'project_name': 'alpha',
           'goal': {
             'id': 'g-a1',
             'employee_id': 'forge',
@@ -115,6 +111,8 @@ class _BoardAdapter implements HttpClientAdapter {
           'asks': 2,
         },
         {
+          'project_id': '',
+          'project_name': 'Unassigned',
           'goal': {
             'id': 'g-a2',
             'employee_id': '',
@@ -136,18 +134,9 @@ class _BoardAdapter implements HttpClientAdapter {
           },
           'asks': 0,
         },
-      ],
-      'attention': [],
-    },
-    '/api/v1/projects/bravo/missions': {
-      'project': {
-        'id': 'bravo',
-        'name': 'bravo',
-        'mode': 'local',
-        'status': 'idle',
-      },
-      'missions': [
         {
+          'project_id': 'bravo',
+          'project_name': 'bravo',
           'goal': {
             'id': 'g-b1',
             'employee_id': 'quartz',
@@ -268,9 +257,20 @@ void main() {
         find.byKey(const ValueKey('overwatch-all-bucket-all')),
         findsOneWidget,
       );
-      // alpha: 2 missions, 2 asks (attention list scoped), $4.71 total.
+      // alpha: 1 mission, 2 asks (attention list scoped), $4.21 total.
+      // (g-a2 is the '' Unassigned bucket in the batched payload — the
+      // scoped endpoint never served it; the all-scope truth is used.)
       expect(
-        find.textContaining('2 missions · 2 asks · \$4.71'),
+        find.textContaining('1 missions · 2 asks · \$4.21'),
+        findsOneWidget,
+      );
+      // Unassigned bucket card: 1 mission, 0 asks, $0.50.
+      expect(
+        find.byKey(const ValueKey('overwatch-project-card-Unassigned')),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('1 missions · 0 asks · \$0.50'),
         findsOneWidget,
       );
       // bravo: 1 mission, 1 ask, $1.29.
@@ -501,9 +501,20 @@ void main() {
     });
 
     testWidgets('zero projects -> minimalist empty card', (tester) async {
-      final adapter = _BoardAdapter(failPaths: {'/api/v1/projects'});
+      // The batched missions leg returning an empty missions list is the
+      // zero-projects case (there is no roster GET anymore).
+      final adapter = _BoardAdapter(
+        routes: {
+          '/api/v1/missions': {
+            'project': null,
+            'missions': <Map<String, dynamic>>[],
+            'attention': <Map<String, dynamic>>[],
+          },
+          '/api/v1/attention': {'items': <Map<String, dynamic>>[]},
+        },
+      );
       final container = await _pumpBoard(tester, adapter);
-      // A failing roster leg yields an empty board (projectIds stays empty).
+      // An empty batch yields an empty board (no missions -> no buckets).
       await tester.runAsync(
         () => container.read(overwatchProvider.notifier).refresh(),
       );

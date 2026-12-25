@@ -75,15 +75,12 @@ class _OwAdapter implements HttpClientAdapter {
         {'id': 'alpha', 'name': 'alpha', 'mode': 'git', 'status': 'active'},
       ],
     },
-    '/api/v1/projects/alpha/missions': {
-      'project': {
-        'id': 'alpha',
-        'name': 'alpha',
-        'mode': 'git',
-        'status': 'active',
-      },
+    '/api/v1/missions': {
+      'project': null,
       'missions': [
         {
+          'project_id': 'alpha',
+          'project_name': 'alpha',
           'goal': {
             'id': 'g-a1',
             'employee_id': 'forge',

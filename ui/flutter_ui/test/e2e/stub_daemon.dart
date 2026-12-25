@@ -510,6 +510,19 @@ class StubDaemon {
           'count': _projects.length,
         });
       }
+      if (req.method == 'GET' && path == '/api/v1/missions') {
+        // handleMissionsAll (internal/comm/http/api_handlers.go): the
+        // all-scope project.missions form the batched overwatch poll
+        // reads. Wire shape = ProjectMissionsResponse with project null
+        // and per-mission project_id/project_name attribution
+        // (internal/rpc/project_missions.go). The stub serves an empty
+        // mission set — the attention feed is scripted separately.
+        return _writeJson(req, 200, {
+          'project': null,
+          'missions': const <Map<String, dynamic>>[],
+          'attention': const <Map<String, dynamic>>[],
+        });
+      }
       final projectMissionsMatch = RegExp(
         r'^/api/v1/projects/([^/]+)/missions$',
       ).firstMatch(path);
