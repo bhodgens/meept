@@ -33274,6 +33274,11 @@ See the commented template block in `config/meept.json5`.
 | Publish (post-approval) | plan stays **approved + tested** with the `publish:transient` promo-error marker — never `failed`; auto-retry exactly ONCE per breaker episode (`OnRecovery` → `RetryTransientApproved`, episode id = outage-start RFC3339, survives restarts), then terminal handoff to the operator (R2) |
 | Drift loop | skip cycle entirely, single episode log |
 
+**Agent-path behavior (mirrored verbatim in the `n8n-workflows` skill):**
+treat connection errors and `breaker_open` results as "the automation
+layer is unavailable": do the task inline with existing tools, tell the
+user n8n is down, do not retry-spam, and do not stall the turn.
+
 ## R2 operator states (`meept plans show` / CLI verbs)
 
 The C4 stage lives in the plan file's Meta (`promo-stage`); the CLI
@@ -33296,6 +33301,61 @@ renders `plan id + stage + reason` for every verb.
 succeeded, `promo-error` keeps its old transient value — `WritePromoMeta`
 overwrites but never deletes lines. `promo-stage` (+`promo-applied`) is
 the authority; every listing keys on STAGE first.
+
+## Round trip (data in -> work -> result back)
+
+A promoted workflow talks to the daemon in both directions.
+
+1. **Data in.** Either on demand — `n8n.execute_workflow` with `inputs`
+   (the `webhook` variant carries `body`/`query`/`headers`; see
+   `docs/plans/n8n-spec-refs/mcp-tools-reference.md` §execute_workflow) —
+   or from whatever the workflow's own trigger fires on (schedule, its own
+   webhook, data tables the promoter project exposes).
+2. **Work.** The workflow runs on the instance under the `meept-promoter`
+   member; the C6 scanner confines its egress at publish time.
+3. **Result back.** The workflow ends with an HTTP Request node
+   `POST /api/v1/webhooks/<bot-id>` carrying the C10 envelope:
+   `{"n8n_workflow_id": "...", "n8n_version_id": "...",
+   "n8n_execution_id": "...", "purpose": "promotion-round-trip",
+   "data": { ... }}`.
+
+Route semantics (pinned by `e2e/suites/goal-loop/n8n_callback_test.go`):
+
+- **202, then detached.** The route answers `202 Accepted` immediately and
+  runs the bot's goal round in the background; the callback never waits
+  on the agent turn.
+- **The route is bearer-REQUIRED by default config.** The n8n HTTP node
+  must send `Authorization: Bearer <daemon api key>` (the dev/API key the
+  daemon's HTTP auth chain accepts); a POST without it gets 401. This is
+  the credential live-acceptance must seed into the workflow.
+- **Caps:** body <= 1MiB (larger -> 413); at most 8 concurrent detached
+  rounds (9th -> 503 + `Retry-After: 5`); each round is hard-capped at
+  10 minutes (`internal/employee/webhook_trigger.go`).
+- **Raw body = prompt (C10 conduit).** The whole POST body lands verbatim
+  as the bot's trigger prompt; mitigation is the restricted bot persona,
+  and workflow output is untrusted data from the agent's side (see the
+  `n8n-workflows` skill's hard rules).
+- **Assess-prompt truncation.** Payloads arrive whole in the trigger
+  record, but the goal-loop assess prompt renders the payload truncated to
+  4000 characters (`internal/employee/goal_loop.go`,
+  `truncate(trigger.Payload, 4000)`): big `data` fields are STORED but
+  invisible to the routing decision. Keep round-trip payloads small and
+  put the headline result near the front of the envelope.
+
+## n8n skills vs meept skills (namespace)
+
+Two distinct things share the word "skill":
+
+- **meept skills** — the `config/skills/` markdown procedures this repo's
+  evolver creates/updates, and the only "skills" anywhere in this doc
+  otherwise.
+- **n8n instance skills** — n8n's own skill subsystem (skills attached to
+  n8n agents, exposed through n8n's instance MCP; see
+  `docs/plans/n8n-spec-refs/mcp-tools-reference.md` §agents). meept never
+  imports, edits, or deletes those; the promotion path only records skill
+  NAMES into `skillsUsed` metadata on created workflows.
+
+When disambiguating, say "n8n instance skills" vs "meept skills".
 
 ## Follow-ups (not in this tree)
 
