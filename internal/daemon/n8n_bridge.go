@@ -37,9 +37,10 @@ func (c *Components) handleApprovedPromotion(planID, planPath string, logger *sl
 		c.N8nPlanSource, c.N8nScan, planPath)
 	if err != nil {
 		// PublishApproved already recorded the outcome on the plan file
-		// (failed + reason section for terminal; tested + transient
-		// marker for an outage — R2) and emitted the audit line. The
-		// error rides here for the log only; the approval stands.
+		// (failed + reason section for terminal; approved-unapplied +
+		// transient marker for an outage — R2/F2) and emitted the audit
+		// line. The error rides here for the log only; the approval
+		// stands.
 		logger.Error("evolver approval bridge: n8n promotion publish failed (plan state carries the reason)",
 			"plan_id", planID, "plan", planPath, "error", err)
 	}

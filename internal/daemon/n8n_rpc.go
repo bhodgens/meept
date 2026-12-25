@@ -28,7 +28,11 @@ type n8nOps struct {
 }
 
 func (o *n8nOps) Configured() bool {
-	return o.c != nil && o.c.N8nClient != nil && o.c.N8nRegistry != nil && o.c.N8nPlanSource != nil
+	// F6c: the stop path keeps the handle fields non-nil (nil-ing them
+	// raced with unsynchronised RPC reads), so the post-stop refusal
+	// posture rides on the explicit stopped flag.
+	return o.c != nil && !o.c.n8nStopped.Load() &&
+		o.c.N8nClient != nil && o.c.N8nRegistry != nil && o.c.N8nPlanSource != nil
 }
 
 func (o *n8nOps) Status(ctx context.Context) (rpc.N8nStatusView, error) {

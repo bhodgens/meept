@@ -203,16 +203,13 @@ func openRegistry(t *testing.T) *Registry {
 func TestPublishHappyPinnedAndIdempotent(t *testing.T) {
 	// PublishActivationPolls=2 exercises the async-activation await: the
 	// publish returns in_progress and only get_workflow_details polls
-	// flip it to published (trap 3).
+	// flip it to published (trap 3). The draft is NOT mutated here —
+	// under F1 a moved draft is a TERMINAL refusal, proven by
+	// TestPublishDraftMovedSinceApprovalRefuses below.
 	srv := fake.New(t, fake.Options{PublishActivationPolls: 2})
 	dir := t.TempDir()
 	path, wfid, vid := testedFixture(t, srv, dir,
 		"evo-promote_workflow-daily-digest-000004", "daily-digest")
-
-	// T2 setup: mutate the DRAFT between tested and publish. The pinned
-	// version in the plan Meta must still be what gets published.
-	ws := srv.Workflows()
-	ws[wfid].VersionID = "ver_draft_mutated"
 
 	client := &pubStub{Client: newFakeClient(t, srv)}
 	reg := openRegistry(t)
@@ -223,9 +220,9 @@ func TestPublishHappyPinnedAndIdempotent(t *testing.T) {
 		t.Fatalf("PublishApproved: %v", err)
 	}
 
-	// pinned-version guard: the call carried the Meta version, not the mutated draft.
+	// pinned-version guard: the call carried the Meta version.
 	if got := client.pinned(); got != vid {
-		t.Errorf("publish used versionId %q, want pinned %q (draft was mutated to ver_draft_mutated)", got, vid)
+		t.Errorf("publish used versionId %q, want pinned %q", got, vid)
 	}
 	if client.calls() != 1 {
 		t.Errorf("publish calls = %d, want 1", client.calls())
@@ -441,10 +438,11 @@ func TestPublishTransientStaysRetryableAndAutoRetriesOnce(t *testing.T) {
 	if err := PublishApproved(context.Background(), pub, reg, pr, ScanConfig{}, path); err == nil {
 		t.Fatal("transient publish must return an error")
 	}
-	// R2 core: NOT failed. Stage stays tested, plan stays approved,
-	// transient class marker in promo-error, no registry row, no audit.
-	if got := stageOf(t, path); got != PromoStageTested {
-		t.Errorf("stage = %q, want tested (transient must not fail the plan)", got)
+	// R2 core (F2): NOT failed. Stage lands the frozen C4
+	// approved-unapplied value, plan stays approved, transient class
+	// marker in promo-error, no registry row, no audit.
+	if got := stageOf(t, path); got != PromoStageApprovedUnapplied {
+		t.Errorf("stage = %q, want approved-unapplied (transient must not fail the plan)", got)
 	}
 	if got := metaOf(t, path, MetaKeyPromoError); got != "publish:transient" {
 		t.Errorf("promo-error = %q, want publish:transient", got)
@@ -621,8 +619,8 @@ func TestPublishActivationPending(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "in_progress") {
 		t.Fatalf("err = %v, want activation pending", err)
 	}
-	if got := stageOf(t, path); got != PromoStageTested {
-		t.Errorf("stage = %q, want tested (pending activation stays re-drivable)", got)
+	if got := stageOf(t, path); got != PromoStageApprovedUnapplied {
+		t.Errorf("stage = %q, want approved-unapplied (pending activation stays re-drivable)", got)
 	}
 	if !PromoErrorIsTransientPublish(metaOf(t, path, MetaKeyPromoError)) {
 		t.Errorf("promo-error = %q, want transient marker", metaOf(t, path, MetaKeyPromoError))
@@ -701,6 +699,376 @@ func TestPublishFullTransitionChain(t *testing.T) {
 	if w == nil || w.ActiveVersionID == nil || *w.ActiveVersionID != rec.ApprovedVersionID {
 		t.Errorf("fake instance live version does not match registry approved version: %+v", w)
 	}
+}
+
+// ---------------------------------------------------------------------------
+// F1: draft moved since approval -> terminal refusal, zero publish calls
+// ---------------------------------------------------------------------------
+
+func TestPublishDraftMovedSinceApprovalRefuses(t *testing.T) {
+	srv := fake.New(t, fake.Options{})
+	dir := t.TempDir()
+	path, wfid, vid := testedFixture(t, srv, dir, "evo-promote_workflow-f1-000010", "f1")
+
+	// Someone edits the DRAFT after the human approved the pinned trace:
+	// the fetch at publish time sees a different versionId than the pin.
+	srv.Workflows()[wfid].VersionID = "ver_draft_moved"
+
+	pub := &pubStub{Client: newFakeClient(t, srv)}
+	reg := openRegistry(t)
+	audit := captureSlog(t)
+	err := PublishApproved(context.Background(), pub, reg,
+		publishTestSource{Dir: dir}, ScanConfig{}, path)
+	if err == nil || !strings.Contains(err.Error(), "draft moved since approval") {
+		t.Fatalf("err = %v, want the F1 draft-moved refusal", err)
+	}
+	if !strings.Contains(err.Error(), "ver_draft_moved") || !strings.Contains(err.Error(), vid) {
+		t.Errorf("refusal must name both versions (draft=%s approved=%s): %v", "ver_draft_moved", vid, err)
+	}
+	if pub.calls() != 0 {
+		t.Errorf("draft-moved refusal must make ZERO publish calls, got %d", pub.calls())
+	}
+	if got := stageOf(t, path); got != PromoStageFailed {
+		t.Errorf("stage = %q, want failed (terminal — re-preview/re-approve is the remedy)", got)
+	}
+	if got := metaOf(t, path, MetaKeyPromoError); got != PromoErrorPublish {
+		t.Errorf("promo-error = %q, want publish (plain terminal value)", got)
+	}
+	if n := audit.countContaining("result=err"); n != 1 {
+		t.Errorf("result=err audit lines = %d, want exactly 1", n)
+	}
+	if _, ok, _ := reg.Get("evo-promote_workflow-f1-000010"); ok {
+		t.Error("refused publish must not write a registry row")
+	}
+	// Terminal: further sweeps/recoveries make zero client calls for it.
+	if n, rerr := RecoverApprovedPromotions(context.Background(), pub, reg,
+		publishTestSource{Dir: dir}, ScanConfig{}); n != 0 || rerr != nil {
+		t.Errorf("RecoverApprovedPromotions over failed plan = (%d, %v), want (0, nil)", n, rerr)
+	}
+	if pub.calls() != 0 {
+		t.Errorf("failed plan must not be re-driven, publish calls=%d", pub.calls())
+	}
+}
+
+// ---------------------------------------------------------------------------
+// F3: crash-stranded approvals recovered by RecoverApprovedPromotions
+// ---------------------------------------------------------------------------
+
+func TestRecoverApprovedPromotionsPublishesStrandedPlan(t *testing.T) {
+	srv := fake.New(t, fake.Options{})
+	dir := t.TempDir()
+	// The crash window: approval is durable, stage tested, pins present,
+	// NO transient marker ever written (daemon died mid-approve before
+	// any publish call). A fresh in-memory pubStub models the new boot.
+	path, wfid, vid := testedFixture(t, srv, dir, "evo-promote_workflow-f3-000011", "f3")
+	if got := stageOf(t, path); got != PromoStageTested {
+		t.Fatalf("fixture stage = %q, want tested", got)
+	}
+
+	pub := &pubStub{Client: newFakeClient(t, srv)}
+	reg := openRegistry(t)
+	audit := captureSlog(t)
+	pr := publishTestSource{Dir: dir}
+
+	n, err := RecoverApprovedPromotions(context.Background(), pub, reg, pr, ScanConfig{})
+	if err != nil || n != 1 {
+		t.Fatalf("RecoverApprovedPromotions = (%d, %v), want (1, nil)", n, err)
+	}
+	if pub.calls() != 1 || pub.pinned() != vid || pub.lastWfID != wfid {
+		t.Errorf("recovery published wf=%q version=%q calls=%d, want %s/%s/1",
+			pub.lastWfID, pub.pinned(), pub.calls(), wfid, vid)
+	}
+	if got := stageOf(t, path); got != PromoStagePublished {
+		t.Fatalf("stage = %q after recovery, want published", got)
+	}
+	if metaOf(t, path, MetaKeyPromoApplied) == "" {
+		t.Error("recovered publish must stamp promo-applied")
+	}
+	if rec, ok, _ := reg.Get("evo-promote_workflow-f3-000011"); !ok || rec.Status != StatusPublished {
+		t.Errorf("recovery registry row = (%+v, %v), want published", rec, ok)
+	}
+	if n := audit.countContaining("result=ok"); n != 1 {
+		t.Errorf("result=ok audit lines = %d, want 1", n)
+	}
+
+	// Idempotent second call: published is a no-op — ZERO network traffic.
+	before := srv.RequestCount()
+	n, err = RecoverApprovedPromotions(context.Background(), pub, reg, pr, ScanConfig{})
+	if err != nil || n != 0 {
+		t.Fatalf("second recovery pass = (%d, %v), want (0, nil) (no-op, not counted)", n, err)
+	}
+	if got := srv.RequestCount(); got != before {
+		t.Errorf("second pass hit the network: requests %d -> %d", before, got)
+	}
+	if n := audit.countContaining("applied n8n promotion plan"); n != 1 {
+		t.Errorf("total audit lines = %d, want exactly 1 across both passes", n)
+	}
+}
+
+func TestRecoverApprovedPromotionsSkipsNonCandidates(t *testing.T) {
+	srv := fake.New(t, fake.Options{})
+	dir := t.TempDir()
+	pr := publishTestSource{Dir: dir}
+
+	// (a) approved plan whose transient marker already CONSUMED an
+	// episode: R2 says the next reattempt belongs to the human.
+	stranded, _, _ := testedFixture(t, srv, dir, "evo-promote_workflow-f3a-000012", "f3a")
+	if err := WritePromoMeta(stranded, map[string]string{
+		MetaKeyPromoStage: PromoStageApprovedUnapplied,
+		MetaKeyPromoError: PromoErrorTransientTag("2026-12-25T03:00:00Z"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// (b) plan lacking provenance: untouched even if it looks approvable.
+	plain := filepath.Join(dir, "unrelated-plan.md")
+	content := "# Plan: plain\n\n## Meta\n\n- status: approved\n\n## Summary\n\nnothing to do\n"
+	if err := os.WriteFile(plain, []byte(content), 0o644); err != nil { //nolint:gosec // test fixture
+		t.Fatal(err)
+	}
+	// (c) failed-terminal plan (F1 assertion above covers re-drive
+	// refusal; here: not even listed as a candidate).
+	failedPlan, _, _ := testedFixture(t, srv, dir, "evo-promote_workflow-f3c-000013", "f3c")
+	if err := WritePromoMeta(failedPlan, map[string]string{
+		MetaKeyPromoStage: PromoStageFailed,
+		MetaKeyPromoError: PromoErrorPublish,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	pub := &pubStub{Client: newFakeClient(t, srv)}
+	reg := openRegistry(t)
+	before := srv.RequestCount()
+	n, err := RecoverApprovedPromotions(context.Background(), pub, reg, pr, ScanConfig{})
+	if err != nil || n != 0 {
+		t.Fatalf("recovery over non-candidates = (%d, %v), want (0, nil)", n, err)
+	}
+	if pub.calls() != 0 {
+		t.Errorf("non-candidates must receive zero publish calls, got %d", pub.calls())
+	}
+	if got := srv.RequestCount(); got != before {
+		t.Errorf("non-candidates must make zero client calls, requests %d -> %d", before, got)
+	}
+	if got := stageOf(t, stranded); got != PromoStageApprovedUnapplied {
+		t.Errorf("episode-consumed plan stage mutated: %q", got)
+	}
+}
+
+func TestRecoverApprovedPromotionsNilDeps(t *testing.T) {
+	if n, err := RecoverApprovedPromotions(context.Background(), nil, nil, nil, ScanConfig{}); err == nil || n != 0 {
+		t.Errorf("nil deps = (%d, %v), must error, not panic", n, err)
+	}
+	if n, err := ScanOrphanLivePromotions(context.Background(), nil, nil); err == nil || n != 0 {
+		t.Errorf("orphan scan nil deps = (%d, %v), must error, not panic", n, err)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// F4: registry-Upsert crash window recovered; orphan live detection
+// ---------------------------------------------------------------------------
+
+// Registry is a concrete type, so F4 models the Upsert-crash window
+// with the real failure mode: a CLOSED registry handle makes reg.Upsert
+// error right after the publish call succeeded — the exact crash window
+// between "live" and "ledgered".
+func TestRecoverFixesRegistryUpsertCrashWindow(t *testing.T) {
+	srv := fake.New(t, fake.Options{})
+	dir := t.TempDir()
+	path, wfid, vid := testedFixture(t, srv, dir, "evo-promote_workflow-f4-000014", "f4")
+	pub := &pubStub{Client: newFakeClient(t, srv)}
+	pr := publishTestSource{Dir: dir}
+
+	// Phase 1: a registry whose handle is closed -> Upsert fails after
+	// the publish succeeded. The plan must land approved-unapplied +
+	// plain transient marker (F2 writer), NOT failed.
+	deadPath := t.TempDir() + "/n8n-registry.db"
+	dead, err := OpenRegistry(deadPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := dead.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := PublishApproved(context.Background(), pub, dead, pr, ScanConfig{}, path); err == nil {
+		t.Fatal("Upsert-failure path must surface an error")
+	}
+	if got := stageOf(t, path); got != PromoStageApprovedUnapplied {
+		t.Fatalf("stage = %q after Upsert failure, want approved-unapplied (F2)", got)
+	}
+	if got := metaOf(t, path, MetaKeyPromoError); got != "publish:transient" {
+		t.Errorf("promo-error = %q, want plain publish:transient (recoverable, no episode)", got)
+	}
+	// The workflow went live while the ledger stayed empty — exactly the
+	// orphan window the F4 boot scan names (detection test below).
+
+	// Phase 2: reopen a healthy registry (fresh boot) — the recovery
+	// sweep re-drives: publish the same pin idempotently (harmless),
+	// Upsert lands this time, stage -> published.
+	reg := openRegistry(t)
+	n, err := RecoverApprovedPromotions(context.Background(), pub, reg, pr, ScanConfig{})
+	if err != nil || n != 1 {
+		t.Fatalf("recovery of the Upsert-crash plan = (%d, %v), want (1, nil)", n, err)
+	}
+	if got := stageOf(t, path); got != PromoStagePublished {
+		t.Fatalf("stage = %q after recovery, want published", got)
+	}
+	rec, ok, err := reg.Get("evo-promote_workflow-f4-000014")
+	if err != nil || !ok || rec.Status != StatusPublished ||
+		rec.WorkflowID != wfid || rec.ApprovedVersionID != vid {
+		t.Errorf("recovered registry row = (%+v, %v, %v), want published/%s/%s", rec, ok, err, wfid, vid)
+	}
+}
+
+func TestScanOrphanLivePromotionsDetectsOnlyUnledged(t *testing.T) {
+	srv := fake.New(t, fake.Options{})
+	// Two live promo-named workflows, one ledgered, one orphan; plus an
+	// inactive promo workflow and a live NON-promo workflow: neither may
+	// be flagged.
+	orphanID := srv.AddWorkflow(&fake.StoredWorkflow{
+		Name:   "meept-promotion/evo-promote_workflow-orphan-000090",
+		Active: true,
+		Nodes:  []map[string]any{{"name": "Schedule", "type": "n8n-nodes-base.scheduleTrigger"}},
+	})
+	ledgered := srv.AddWorkflow(&fake.StoredWorkflow{
+		Name:   "meept-promotion/evo-promote_workflow-ledged-000091",
+		Active: true,
+		Nodes:  []map[string]any{{"name": "Schedule", "type": "n8n-nodes-base.scheduleTrigger"}},
+	})
+	srv.AddWorkflow(&fake.StoredWorkflow{
+		Name:   "meept-promotion/evo-promote_workflow-dormant-000092",
+		Active: false,
+	})
+	srv.AddWorkflow(&fake.StoredWorkflow{Name: "user-personal-flow", Active: true})
+
+	audit := captureSlog(t)
+	client := newFakeClient(t, srv)
+	reg := openRegistry(t)
+	if err := reg.Upsert(Promotion{
+		ProposalID: "evo-promote_workflow-ledged-000091", WorkflowID: ledgered,
+		ApprovedVersionID: "ver-ledged", Status: StatusPublished,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	n, err := ScanOrphanLivePromotions(context.Background(), client, reg)
+	if err != nil {
+		t.Fatalf("ScanOrphanLivePromotions: %v", err)
+	}
+	if n != 1 {
+		t.Errorf("orphans = %d, want exactly 1 (%s)", n, orphanID)
+	}
+	warns := 0
+	for _, m := range audit.lines() {
+		if strings.Contains(m, "orphan live promotion workflow") {
+			warns++
+			if !strings.Contains(m, orphanID) {
+				t.Errorf("orphan warn must name the workflow id: %q", m)
+			}
+			if !strings.Contains(m, "revoke manually or re-run plan") {
+				t.Errorf("orphan warn must name the remedy: %q", m)
+			}
+		}
+	}
+	if warns != 1 {
+		t.Errorf("orphan Warn lines = %d, want exactly 1 (detection only, one per orphan)", warns)
+	}
+	// No auto action: the orphan is still active in the fake, the
+	// registry gained no row for it.
+	if w := srv.Workflows()[orphanID]; w == nil || !w.Active {
+		t.Error("orphan scan must not deactivate anything")
+	}
+	if _, ok, _ := reg.Get("evo-promote_workflow-orphan-000090"); ok {
+		t.Error("orphan scan must not write registry rows")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// F5: publicationStatus=published with a foreign liveVersionId is NOT ok
+// ---------------------------------------------------------------------------
+
+// F5 uses the stub seam (no fake edits): liveMismatchClient below wraps
+// a PublishClient and answers publish with status=published but a live
+// version DIFFERENT from the pinned one.
+func TestJudgePublicationLiveVersionMismatch(t *testing.T) {
+	pinned := "ver_pinned"
+	other := "ver_other"
+	if err := judgePublication(&n8n.PublicationStatus{Status: "published", LiveVersionID: other, VersionID: pinned}, pinned); err == nil {
+		t.Fatal("F5: published with liveVersionId != pinned must NOT be a clean verdict")
+	} else if !isActivationPending(err) {
+		t.Errorf("mismatch verdict = %v, want activation-pending (transient re-drive, never terminal)", err)
+	}
+	if err := judgePublication(&n8n.PublicationStatus{Status: "published", LiveVersionID: pinned, VersionID: pinned}, pinned); err != nil {
+		t.Errorf("published with liveVersionId == pinned must be ok, got %v", err)
+	}
+	// Empty live (wire null decoded as "") on a pinned publish: mismatch.
+	if err := judgePublication(&n8n.PublicationStatus{Status: "published", LiveVersionID: "", VersionID: pinned}, pinned); !isActivationPending(err) {
+		t.Errorf("published with empty liveVersionId must be pending, got %v", err)
+	}
+}
+
+func TestPublishLiveVersionMismatchStaysTransient(t *testing.T) {
+	srv := fake.New(t, fake.Options{})
+	dir := t.TempDir()
+	path, _, _ := testedFixture(t, srv, dir, "evo-promote_workflow-f5-000015", "f5")
+	stub := &pubStub{Client: newFakeClient(t, srv)}
+	// Wrap: publish answers published-but-wrong-live. Polling get_details
+	// keeps answering the (never-advanced) fake state, so the pending
+	// handoff must terminate at the shrunk cap.
+	wrapped := &liveMismatchClient{PublishClient: stub, live: "ver_other"}
+	reg := openRegistry(t)
+	audit := captureSlog(t)
+
+	prevCap, prevInt := activationPollCap, activationPollInterval
+	activationPollCap, activationPollInterval = 40*time.Millisecond, 10*time.Millisecond
+	t.Cleanup(func() { activationPollCap, activationPollInterval = prevCap, prevInt })
+
+	err := PublishApproved(context.Background(), wrapped, reg,
+		publishTestSource{Dir: dir}, ScanConfig{}, path)
+	if err == nil {
+		t.Fatal("live-version mismatch publish must not report success")
+	}
+	if got := stageOf(t, path); got != PromoStageApprovedUnapplied {
+		t.Errorf("stage = %q, want approved-unapplied (pending, re-drivable)", got)
+	}
+	if !PromoErrorIsTransientPublish(metaOf(t, path, MetaKeyPromoError)) {
+		t.Errorf("promo-error = %q, want transient marker", metaOf(t, path, MetaKeyPromoError))
+	}
+	if _, ok, _ := reg.Get("evo-promote_workflow-f5-000015"); ok {
+		t.Error("an unlanded activation must not write the registry")
+	}
+	if n := audit.countContaining("applied n8n promotion plan"); n != 0 {
+		t.Errorf("transient handoff must log no audit line, got %d", n)
+	}
+}
+
+// liveMismatchClient delegates everything to the wrapped client but
+// pins the publication VERDICT to status=published with a live version
+// DIFFERENT from the pinned one — for both the publish response and the
+// activation polls (F5 unit seam, no fake edits). Draft versionId stays
+// the real fake value so the F1 guard upstream is unaffected.
+type liveMismatchClient struct {
+	PublishClient
+	live string
+}
+
+func (m *liveMismatchClient) PublishWorkflow(ctx context.Context, id, versionID string) (*n8n.PublishResult, error) {
+	return &n8n.PublishResult{
+		Success:           true,
+		WorkflowID:        id,
+		ActiveVersionID:   m.live,
+		VersionID:         versionID,
+		PublicationStatus: &n8n.PublicationStatus{Status: "published", LiveVersionID: m.live, VersionID: versionID},
+	}, nil
+}
+
+func (m *liveMismatchClient) GetWorkflowDetails(ctx context.Context, id string, detail string) (*n8n.Workflow, error) {
+	wf, err := m.PublishClient.GetWorkflowDetails(ctx, id, detail)
+	if err != nil {
+		return nil, err
+	}
+	live := m.live
+	wf.ActiveVersionID = m.live
+	wf.PublicationStatus = &n8n.PublicationStatus{Status: "published", LiveVersionID: m.live, VersionID: live}
+	return wf, nil
 }
 
 func TestPromoErrorMarkerHelpers(t *testing.T) {

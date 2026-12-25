@@ -38,6 +38,13 @@ import (
 // n8nClientTimeout is the per-request client timeout (leaf brief job 2).
 const n8nClientTimeout = 15 * time.Second
 
+// n8nBootRecoverySettle is how long the boot recovery pass (F3) waits
+// before its first sweep: the breaker probe + sweeper goroutines are
+// still starting, and the plan files a just-completed shutdown may have
+// mid-flight written need their locks to be released. One pass per boot,
+// delayed — never on the critical boot path.
+const n8nBootRecoverySettle = 5 * time.Second
+
 // initializeN8nPromotion constructs the promotion subsystem when
 // [n8n].enabled && base_url != "". Called from daemon.go beside
 // initializeSkillEvolver (same ordering: the plan managers must exist —
@@ -45,7 +52,16 @@ const n8nClientTimeout = 15 * time.Second
 // opt-in degrade: log and leave everything nil, never fail the boot —
 // a misconfigured n8n block must not take the daemon down (R1 intent).
 func (c *Components) initializeN8nPromotion(cfg *config.Config, logger *slog.Logger) {
-	if c == nil || cfg == nil || !cfg.N8n.Enabled || strings.TrimSpace(cfg.N8n.BaseURL) == "" {
+	if c == nil || cfg == nil || !cfg.N8n.Enabled {
+		return
+	}
+	if strings.TrimSpace(cfg.N8n.BaseURL) == "" {
+		// F6a: enabled=true without base_url is a misconfiguration, not
+		// a disabled feature — say so once at boot instead of silently
+		// building nothing (the shipped default enabled=false stays
+		// silent above).
+		logger.With("component", "n8n-promotion").
+			Warn("n8n promotion enabled but base_url empty; feature inactive")
 		return
 	}
 	log := logger.With("component", "n8n-promotion")
@@ -112,11 +128,69 @@ func (c *Components) initializeN8nPromotion(cfg *config.Config, logger *slog.Log
 	})
 
 	c.startN8nDriftLoop(cfg.N8n.DriftInterval, log)
+	c.startN8nRecoverySweep(cfg.N8n.PreviewInterval, log)
 
 	log.Info("n8n promotion sweepers started",
 		"interval", cfg.N8n.PreviewInterval,
 		"drift_interval", cfg.N8n.DriftInterval,
 		"base_url", cfg.N8n.BaseURL)
+}
+
+// startN8nRecoverySweep runs the F3 crash-recovery machinery: one boot
+// pass after a short settle delay (re-drive stranded approvals + F4
+// orphan-live detection), then a periodic pass on the preview_interval
+// cadence. Kept separate from the preview sweeper (its own goroutine)
+// per the leaf-09 separation ruling — the preview tick must stay
+// single-flight for its own stage machine, and a recovery failure must
+// never starve previewing. C3 fail-open: while the breaker is not
+// closed, passes are skipped silently (the breaker owns episode
+// logging); an open breaker means every client call would short-circuit
+// anyway. Goroutine exits with c.ctx and is joined by stopN8nPromotion
+// through n8nLoops BEFORE the registry Close (F6b).
+func (c *Components) startN8nRecoverySweep(interval time.Duration, logger *slog.Logger) {
+	if interval <= 0 {
+		interval = config.DefaultN8nPreviewInterval
+	}
+	recoverOnce := func() {
+		if c.N8nClient.BreakerState() != "closed" {
+			return // fail-open: no traffic against an open breaker
+		}
+		n, err := promotion.RecoverApprovedPromotions(
+			c.ctx, c.N8nClient, c.N8nRegistry, c.N8nPlanSource, c.N8nScan)
+		if err != nil {
+			logger.Warn("n8n promotion recovery sweep failed to list plans", "error", err)
+			return
+		}
+		if n > 0 {
+			logger.Info("n8n promotion recovery sweep re-drove stranded approvals", "plans", n)
+		}
+	}
+	c.n8nLoops.Add(1)
+	go func() {
+		defer c.n8nLoops.Done()
+		select {
+		case <-c.ctx.Done():
+			return
+		case <-time.After(n8nBootRecoverySettle):
+		}
+		recoverOnce()
+		// F4 boot detection pass (log-only, owner rule: never act).
+		if c.N8nClient.BreakerState() == "closed" {
+			if _, err := promotion.ScanOrphanLivePromotions(c.ctx, c.N8nClient, c.N8nRegistry); err != nil {
+				logger.Debug("n8n promotion orphan scan skipped", "error", err)
+			}
+		}
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-c.ctx.Done():
+				return
+			case <-ticker.C:
+				recoverOnce()
+			}
+		}
+	}()
 }
 
 // resolveN8nPromoterToken resolves the promoter_token selector to token
@@ -247,14 +321,17 @@ func (a n8nDriftAdapter) GetWorkflowDetails(ctx context.Context, id, detail stri
 // startN8nDriftLoop runs CheckDrift every drift_interval on the
 // components lifecycle context. The tick is SKIPPED while the breaker is
 // not closed (C3 fail-open: outage -> no traffic, single episode log,
-// next tick re-checks). Exits with c.ctx; nothing to join — CheckDrift
-// honors ctx cancellation per row.
+// next tick re-checks). Exits with c.ctx and is joined through n8nLoops
+// by stopN8nPromotion BEFORE the registry Close, so a tick can never
+// query a closed SQLite handle mid-race (F6b).
 func (c *Components) startN8nDriftLoop(interval time.Duration, logger *slog.Logger) {
 	if interval <= 0 {
 		interval = config.DefaultN8nDriftInterval
 	}
 	adapter := n8nDriftAdapter{client: c.N8nClient}
+	c.n8nLoops.Add(1)
 	go func() {
+		defer c.n8nLoops.Done()
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for {
@@ -350,26 +427,35 @@ func (s *n8nPlanSource) ReplaceSection(ctx context.Context, path, heading, body 
 }
 
 // stopN8nPromotion releases the promotion handles during stopComponents.
-// Sweeper + probe + drift goroutines exit with the cancelled lifecycle
-// ctx (cancelled at the top of stopComponents); this closes the SQLite
-// registry handle and the client's idle pool. Nil-safe on every
-// disabled boot.
+// Order (F6b/F6c): mark stopped (Configured() flips false immediately, so
+// no NEW RPC work starts), join the sweeper loop, then join the
+// daemon-owned ticker goroutines (drift + boot recovery) BEFORE closing
+// the registry SQLite handle or the client pool — a tick mid-CheckDrift
+// then finishes against live handles instead of racing the Close. The
+// fields are deliberately NOT nil-ed afterwards (F6c): live n8n.* RPC
+// handlers read them without synchronisation, and a concurrent nil write
+// is a data race; post-stop refusal rides on the n8nStopped flag instead
+// (see the Components field comment). Double-stop safe: every step is
+// idempotent (Close on a closed registry errors — reported, not fatal).
 func (c *Components) stopN8nPromotion() {
+	if c == nil {
+		return
+	}
+	c.n8nStopped.Store(true)
 	if c.N8nPromotionSweeper != nil && c.N8nPromotionSweeper.Started() {
 		<-c.N8nPromotionSweeper.Done()
-		c.N8nPromotionSweeper = nil
 	}
+	c.n8nLoops.Wait()
 	if c.N8nRegistry != nil {
 		if err := c.N8nRegistry.Close(); err != nil {
-			c.Logger.Warn("failed to close n8n promotion registry", "error", err)
+			if c.Logger != nil {
+				c.Logger.Warn("failed to close n8n promotion registry", "error", err)
+			}
 		}
-		c.N8nRegistry = nil
 	}
 	if c.N8nClient != nil {
 		c.N8nClient.Close()
-		c.N8nClient = nil
 	}
-	c.N8nPlanSource = nil
 }
 
 // compile-time proofs of the frozen seams bound here.

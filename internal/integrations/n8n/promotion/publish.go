@@ -10,11 +10,16 @@ package promotion
 //
 // R2 failure split AFTER approval (the core rule):
 //   - TRANSIENT (C7 IsTransient: breaker_open, HTTP_429/5xx, transport):
-//     stage STAYS tested, plan status stays approved, and promo-error
-//     carries the transient class: "publish:transient" (optionally
-//     "publish:transient:<episode-id>" once the auto-retry has consumed
-//     an episode). Never failed, never silently consumed — the user's
-//     reattempt decision rides out through 09's retry listing.
+//     stage moves to approved-unapplied (the frozen C4 post-approval
+//     transient value — review fix-wave A F2), plan status stays
+//     approved, and promo-error carries the transient class:
+//     "publish:transient" (optionally "publish:transient:<episode-id>"
+//     once the auto-retry has consumed an episode). Never failed, never
+//     silently consumed — the user's reattempt decision rides out
+//     through 09's retry listing. Re-drive candidates (manual
+//     PublishApproved, RetryTransientApproved, RecoverApprovedPromotions)
+//     accept BOTH tested and approved-unapplied: a plan parked by an
+//     older build at tested+marker stays recoverable.
 //   - TERMINAL (validation 4xx, review_required, policy refusal, scan
 //     block, activation failed): stage=failed + promo-error=publish (the
 //     plain C4-frozen value; failed already implies terminal) + a
@@ -80,6 +85,15 @@ const (
 	// open-transition timestamp).
 	transientSep = ":"
 )
+
+// draftMovedReason builds the F1 terminal refusal: the fetched DRAFT
+// version no longer equals the pinned approved version, so the graph the
+// scan sees is not the graph that would go live. Re-preview/re-approve is
+// the only remedy — publishing the stale pin could ship an unaffirmed
+// snapshot, skipping the pin would publish an unapproved draft.
+func draftMovedReason(draftVID, pinnedVID string) string {
+	return fmt.Sprintf("draft moved since approval (versionId %s != approved %s) — re-preview/re-approve required", draftVID, pinnedVID)
+}
 
 // Activation await cadence (leaf doc: 250ms polls, 10s cap). Package vars
 // so tests can shorten the budget without sleeping a real 10s.
@@ -187,12 +201,15 @@ func publishApproved(ctx context.Context, c PublishClient, reg *Registry, pr Pla
 	}
 
 	// Preconditions (hard, R3): the human affirmed a SPECIFIC trace.
-	// Never publish a draft nobody saw: stage must be tested, the plan
-	// must actually carry the approved status, and the pinned version id
-	// must exist. Refusals emit zero client calls and no audit line.
-	if st := readStage(meta); st != PromoStageTested {
-		return fmt.Errorf("promotion publish: refusing %s: promo-stage=%q, want %q (the dry-run trace is missing or already terminal)",
-			filepath.Base(planPath), st, PromoStageTested)
+	// Never publish a draft nobody saw: the plan must actually carry the
+	// approved status, and the pinned version id must exist. Refusals
+	// emit zero client calls and no audit line. Stage: tested is the
+	// normal post-preview state; approved-unapplied re-drives too (F2 —
+	// the transient parking stage), and tested+marker plans parked by
+	// pre-F2 builds remain re-drivable.
+	if st := readStage(meta); st != PromoStageTested && st != PromoStageApprovedUnapplied {
+		return fmt.Errorf("promotion publish: refusing %s: promo-stage=%q, want %q or %q (the dry-run trace is missing or already terminal)",
+			filepath.Base(planPath), st, PromoStageTested, PromoStageApprovedUnapplied)
 	}
 	if parsed.Status != string(plan.StateApproved) {
 		return fmt.Errorf("promotion publish: refusing %s: plan status=%q, want %q (publish requires the human affirmation)",
@@ -223,6 +240,22 @@ func publishApproved(ctx context.Context, c PublishClient, reg *Registry, pr Pla
 			return markPublishTransient(ctx, pr, planPath, episode, err)
 		}
 		reason := describeAPIError(err)
+		if mErr := markPublishFailed(ctx, pr, planPath, reason); mErr != nil {
+			return fmt.Errorf("%s (and recording it failed: %v)", reason, mErr)
+		}
+		audit("err", reason)
+		return fmt.Errorf("promotion publish: %s", reason)
+	}
+	// F1 (BLOCKER): the scan below runs on the CURRENT DRAFT the fetch
+	// returned, but the publish ships the PINNED promo-versionid. If the
+	// draft moved between approval and publish, the scanned graph is not
+	// the graph the human affirmed — scanning the draft while publishing
+	// the pin is the exact mismatch this guard kills. Terminal: neither
+	// the stale pin (unaffirmed snapshot risk) nor the new draft
+	// (unapproved) may go live; the remedy is re-preview + re-approve.
+	// Zero publish calls, one result=err audit line.
+	if wf.VersionID != versionID {
+		reason := draftMovedReason(wf.VersionID, versionID)
 		if mErr := markPublishFailed(ctx, pr, planPath, reason); mErr != nil {
 			return fmt.Errorf("%s (and recording it failed: %v)", reason, mErr)
 		}
@@ -342,8 +375,8 @@ func publishApproved(ctx context.Context, c PublishClient, reg *Registry, pr Pla
 	// keeps its stale promo-error transient value — the frozen
 	// WritePromoMeta cannot delete lines, only overwrite. promo-stage
 	// (+promo-applied) is the authority; never key a retry listing on
-	// promo-error without checking stage==tested first (exactly what
-	// publishTransientCandidate does).
+	// promo-error without checking stage in {tested, approved-unapplied}
+	// first (exactly what publishTransientCandidate does).
 	if err := pr.WriteMeta(ctx, planPath, map[string]string{
 		MetaKeyPromoStage:   PromoStagePublished,
 		MetaKeyPromoApplied: applied,
@@ -430,9 +463,21 @@ func awaitActivation(ctx context.Context, c PublishClient, wfid, versionID strin
 }
 
 // judgePublication maps a publicationStatus to ok / pending / terminal.
+// F5: a "published" verdict alone is not enough — the publication must
+// name the PINNED version as live (mirror of the pre-2.50 fallback's
+// ActiveVersionID == versionID rule). An instance reporting published for
+// some other live version is treated as activation-pending (re-drivable,
+// never terminal), exactly like the in_progress handoff.
 func judgePublication(ps *n8n.PublicationStatus, versionID string) error {
 	switch ps.Status {
 	case "published":
+		if ps.LiveVersionID != versionID {
+			return &errActivationPendingT{&n8n.APIError{
+				Tool:    "publish_workflow",
+				Code:    "activation_pending",
+				Message: fmt.Sprintf("publication reports status published but liveVersionId=%q != pinned version %q; the pinned version is not the live one — re-check before treating the promotion as landed", ps.LiveVersionID, versionID),
+			}}
+		}
 		return nil
 	case "in_progress":
 		return &errActivationPendingT{&n8n.APIError{
@@ -460,9 +505,11 @@ func judgePublication(ps *n8n.PublicationStatus, versionID string) error {
 // Auto-retry-once after breaker recovery (R1 + R2 boundary)
 // ---------------------------------------------------------------------------
 
-// RetryTransientApproved re-drives every listed tested+approved plan
-// sitting in the publish-transient state, EXACTLY ONCE per breaker
-// episode. episodeID is the caller's opaque episode token (09 passes the
+// RetryTransientApproved re-drives every listed plan sitting in the
+// post-approval publish-transient state (stage tested or
+// approved-unapplied, status approved, F2 candidate set), EXACTLY ONCE
+// per breaker episode. episodeID is the caller's opaque episode token
+// (09 passes the
 // breaker open-at timestamp); the token is persisted in the plan's
 // promo-error value BEFORE the re-drive call, so a daemon restart cannot
 // auto-retry the same episode twice (leaf review checklist). After the
@@ -546,8 +593,12 @@ func publishTransientCandidate(path, episodeID string) bool {
 		metaValue(meta, metaKeyAction) != actionPromoteWorkflow {
 		return false
 	}
-	if readStage(meta) != PromoStageTested {
-		return false // published/failed/created/none: never auto-retried here
+	// F2 candidate set: approved-unapplied is the reattempt parking
+	// stage; tested+transient-marker is the pre-F2 shape (older builds),
+	// kept re-drivable for upgrade grace. published/failed/created/none
+	// are never auto-retried here.
+	if st := readStage(meta); st != PromoStageTested && st != PromoStageApprovedUnapplied {
+		return false
 	}
 	if parsed.Status != string(plan.StateApproved) {
 		return false
@@ -563,20 +614,154 @@ func publishTransientCandidate(path, episodeID string) bool {
 }
 
 // ---------------------------------------------------------------------------
+// Crash-recovery sweep (master C3 ruling fix-wave A / R2 gap, F3 + F4)
+// ---------------------------------------------------------------------------
+
+// RecoverApprovedPromotions re-drives every listed promote plan whose
+// human approval is durable but whose publish never completed — the
+// crash-between-approve-and-publish window (daemon died mid-approve) and
+// the F4 ledger-write window (publish landed, registry Upsert failed ->
+// approved-unapplied + plain transient marker). The returned count is
+// re-drive ATTEMPTS, not guaranteed successes: per-plan outcomes are
+// recorded on the plan file exactly like the manual path, and the error
+// is non-nil only when the LISTING failed (R1 sweeper rule).
+// Candidates (re-verified
+// FROM DISK, so an over-inclusive lister is safe):
+//   - promote provenance, status approved
+//   - stage tested or approved-unapplied
+//   - promo-wfid + promo-versionid pinned
+//   - promo-error has NOT consumed a retry episode: a plain transient
+//     marker or none at all re-drives; "publish:transient:<episode>" is
+//     the one-shot-already-fired state whose next reattempt belongs to
+//     the human (R2) or the breaker episode hook.
+//
+// Idempotency is inherited from publishApproved: a published plan is a
+// nil-error no-op with zero client traffic; re-publishing the same
+// pinned version id is harmless (the human affirmed that exact trace).
+// Unlike RetryTransientApproved there is NO episode pre-tag — a transient
+// failure during recovery re-writes the plain (episode-free) marker so
+// the next tick or the episode hook still owns the retry bookkeeping.
+func RecoverApprovedPromotions(ctx context.Context, c PublishClient, reg *Registry, pr PlanSource, scan ScanConfig) (int, error) {
+	if c == nil || reg == nil || pr == nil {
+		return 0, fmt.Errorf("promotion recover: missing client, registry, or plan source")
+	}
+	plans, err := pr.ListPendingPromotions(ctx)
+	if err != nil {
+		return 0, err
+	}
+	reDriven := 0
+	for _, pp := range plans {
+		if ctx.Err() != nil {
+			break
+		}
+		if !recoverApprovedCandidate(pp.Path) {
+			continue
+		}
+		// Episode token "" = recovery re-drive, not an auto-retry
+		// episode: it must not consume anyone's one-shot.
+		if pErr := publishApproved(ctx, c, reg, pr, scan, pp.Path, ""); pErr != nil {
+			slog.Debug("n8n promotion recovery attempt resolved on the plan file",
+				"plan", pp.Path, "error", pErr)
+		}
+		reDriven++
+	}
+	return reDriven, nil
+}
+
+// recoverApprovedCandidate reads the plan file from disk and reports the
+// F3 stranded-approval state (see RecoverApprovedPromotions for the
+// rules). Every precondition is disk truth, never the lister's snapshot.
+func recoverApprovedCandidate(path string) bool {
+	data, err := os.ReadFile(path) //nolint:gosec // PlanSource-supplied path
+	if err != nil {
+		return false
+	}
+	parsed, err := plan.ParsePlanContent(string(data))
+	if err != nil {
+		return false
+	}
+	meta := parsed.ExtraMeta
+	if metaValue(meta, metaKeyOrigin) != originSkillEvolver ||
+		metaValue(meta, metaKeyAction) != actionPromoteWorkflow {
+		return false
+	}
+	if st := readStage(meta); st != PromoStageTested && st != PromoStageApprovedUnapplied {
+		return false // published/failed/created/none: nothing to recover here
+	}
+	if parsed.Status != string(plan.StateApproved) {
+		return false
+	}
+	if stageValue(meta, MetaKeyPromoWfID) == "" || stageValue(meta, MetaKeyPromoVersionID) == "" {
+		return false
+	}
+	pe := stageValue(meta, MetaKeyPromoError)
+	if PromoErrorIsTransientPublish(pe) && PromoErrorTransientEpisode(pe) != "" {
+		return false // episode one-shot already fired: R2 handoff to the user
+	}
+	return true
+}
+
+// ScanOrphanLivePromotions is the F4 detection-only boot pass: a live
+// (active) workflow named "meept-promotion/<proposal-id>" with NO
+// registry row means the crash window between publish success and
+// Upsert left a kill-switch-invisible promotion. Per the owner rule the
+// subsystem never auto-remediates an orphan: exactly one Warn naming the
+// workflow id, telling the operator to revoke manually or re-run the
+// plan (a re-run re-Upserts and re-joins the ledger). Returns the number
+// of orphans detected. The listing rides SearchWorkflows on the promo
+// name prefix (substring search); rows are matched by name.
+func ScanOrphanLivePromotions(ctx context.Context, c PublishClient, reg *Registry) (int, error) {
+	if c == nil || reg == nil {
+		return 0, fmt.Errorf("promotion recover: orphan scan missing client or registry")
+	}
+	previews, err := c.SearchWorkflows(ctx, n8n.SearchQuery{Query: promoNamePrefix, Limit: 200})
+	if err != nil {
+		return 0, err
+	}
+	orphans := 0
+	for _, pv := range previews {
+		if ctx.Err() != nil {
+			break
+		}
+		if !pv.Active || !strings.HasPrefix(pv.Name, promoNamePrefix) {
+			continue
+		}
+		proposalID := strings.TrimPrefix(pv.Name, promoNamePrefix)
+		if proposalID == "" {
+			continue
+		}
+		_, found, err := reg.Get(proposalID)
+		if err != nil {
+			return orphans, fmt.Errorf("promotion recover: orphan scan registry lookup: %w", err)
+		}
+		if found {
+			continue
+		}
+		orphans++
+		slog.Warn("orphan live promotion workflow "+pv.ID+" not in registry — revoke manually or re-run plan",
+			"workflow_id", pv.ID, "proposal_id", proposalID)
+	}
+	return orphans, nil
+}
+
+// ---------------------------------------------------------------------------
 // State writers
 // ---------------------------------------------------------------------------
 
-// markPublishTransient records the R2 reattempt state: stage untouched
-// (tested), promo-error transient class with the episode tag. The plan
-// stays approved + user-retryable; no audit line (transient outages must
-// not spam the log per R1 — the breaker owns episode logging).
+// markPublishTransient records the R2 reattempt state (F2): stage moves
+// to the frozen C4 post-approval transient value approved-unapplied +
+// promo-error transient class with the episode tag, in ONE atomic
+// surgical Meta write. The plan stays approved and user-retryable; no
+// audit line (transient outages must not spam the log per R1 — the
+// breaker owns episode logging).
 func markPublishTransient(ctx context.Context, pr PlanSource, path, episode string, cause error) error {
 	if err := pr.WriteMeta(ctx, path, map[string]string{
+		MetaKeyPromoStage: PromoStageApprovedUnapplied,
 		MetaKeyPromoError: PromoErrorTransientTag(episode),
 	}); err != nil {
 		return fmt.Errorf("promotion publish: transient outage (%v) and the marker write failed: %w", cause, err)
 	}
-	return fmt.Errorf("promotion publish: transient outage, plan stays approved+tested for reattempt: %w", cause)
+	return fmt.Errorf("promotion publish: transient outage, plan stays approved+approved-unapplied for reattempt: %w", cause)
 }
 
 // markPublishFailed records the terminal failure: C4 failed + plain

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 
 	"github.com/bhodgens/meept/internal/acp"
 	"github.com/bhodgens/meept/internal/activity"
@@ -168,6 +169,20 @@ type Components struct {
 	// N8nScan snapshots the resolved C6 scan policy the components were
 	// wired with (n8n.* RPC verbs reuse it — never re-read config).
 	N8nScan promotion.ScanConfig
+	// n8nStopped (F6c) flips true at the TOP of stopN8nPromotion. The
+	// stop path is close-only afterwards — it never nils the handle
+	// fields — because live n8n.* RPC handlers read those fields without
+	// synchronisation: a concurrent nil-write is a data race (caught by
+	// -race), and a nil-after-close read would panic instead of error.
+	// n8nOps.Configured() consults this flag, so post-stop verbs keep the
+	// not-configured refusal posture while in-flight handlers see closed,
+	// non-nil handles whose DB/socket errors surface per-step.
+	n8nStopped atomic.Bool
+	// n8nLoops joins the daemon-owned n8n goroutines (drift ticker,
+	// boot recovery pass) during stopN8nPromotion BEFORE the registry
+	// Close, so a tick never queries a closed handle (F6b). The sweeper
+	// loop joins through its own Done channel.
+	n8nLoops sync.WaitGroup
 
 	SecurityOrchestrator *intsecurity.Orchestrator
 	FenceChecker         *intsecurity.FenceChecker
