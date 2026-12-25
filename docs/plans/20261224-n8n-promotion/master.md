@@ -383,12 +383,12 @@ weakened; suspected-wrong gate test -> report to orchestrator.
 | 01/05-registry | COMPLETE | 1 | WAL+two-handle proven; DriftClient=WorkflowView projection (adapter lands at 09) |
 | 01/06-preview | COMPLETE | 1 | stage gate un-parked green; parser hyphen-fix (promo-* keys were SILENTLY STRIPPED — latent trap for any hyphenated Meta key); double-create prevented; N8nClient/PlanSource seams frozen for 09 |
 | 01/07-publish | COMPLETE | 1 | pinned-version guard + fetched-graph enforcement scan + activation await; R2 split: promo-error VALUE-encoded (six-key wire contract kept); registry-before-Meta ordering ruling; stale-marker NOTE for 09 |
-| 01/09-bridge-cli | IN_PROGRESS | 0 | dispatched 2026-12-25; includes OnRecovery breaker hook (allowed edit) + deadcode hit list for baseline commit |
+| 01/09-bridge-cli | COMPLETE | 1 | 0131bb4d9; deadcode ruling: writeStage redirected to real writer in gate test, PromoWorkflowName deleted — both lanes ZERO hits, no baseline entries; #331 filed (plan re-render drops sections) |
 | 01/08-proposal-type | COMPLETE | 1 | prompts+guard+id-roundtrip green; full lifecycle suite green |
 | 02/01-catalog-entry | COMPLETE | 1 | 261b4ba61; counts 23/8/15 measured; Q1: headers expressible, env-expand at load (token materializes in RAM; ${secret:} resolver is stdio-only) |
-| 02/02-skills-and-feature-doc | PENDING | 0 | wave 5 |
+| 02/02-skills-and-feature-doc | COMPLETE | 1 | two skills parse-verified (risk=medium, 6/5 examples); round-trip + namespace doc sections; requires-tools omitted deliberately (disabled catalog would refuse load in the outage scenario taught) |
 | 02/03-callback-conformance | COMPLETE | 1 | 3ac559aa6; FINDING: webhook route bearer-REQUIRED by default config |
-| 03-live-acceptance | PENDING | 0 | PARKED; instance at host `n8n`; blocker: MCP http transport SSRF-blocks private ranges (issue to file at merge) |
+| 03-live-acceptance | PENDING | 0 | PARKED; instance at host `n8n`; blocker filed as #328 (MCP http transport SSRF-blocks private ranges — needs knob ruling) |
 
 ## Integration Test Plan
 
