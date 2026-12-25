@@ -28,7 +28,8 @@ import 'package:meept_ui/core/router.dart';
 import 'package:meept_ui/features/home/gui_shell.dart'
     show GuiSection, kSectionRoutes;
 import 'package:meept_ui/features/home/widgets/gui_rail.dart' show GuiRail;
-import 'package:meept_ui/features/home/widgets/gui_topbar.dart' show GuiTopBar;
+import 'package:meept_ui/features/home/widgets/gui_topbar.dart'
+    show GuiBrandCell, GuiTopBar;
 import 'package:meept_ui/features/settings/settings_panel.dart'
     show SettingsPanel;
 
@@ -201,22 +202,37 @@ void main() {
       }
     });
 
-    testWidgets('TestRailBrandText: the top bar reads meept and never mp', (
-      tester,
-    ) async {
+    testWidgets('TestRailBrandText: the brand reads meept and never mp — '
+        'and it lives in the rail-column head, not the top bar '
+        '(contract delta 2026-12-25, audit F-04: mockup grid-area `brand` '
+        'is a cell INSIDE the rail column; GuiTopBar starts at the '
+        'breadcrumb)', (tester) async {
       await pumpShell(tester, daemon);
 
-      final topBar = find.byType(GuiTopBar);
-      expect(topBar, findsOneWidget);
+      // CONTRACT DELTA (2026-12-25, audit F-04/F-13): the shell gained the
+      // mockup's grid row 1 — the brand moved out of GuiTopBar into
+      // GuiBrandCell, rendered in the rail column's 48px head. The top bar
+      // now starts at the breadcrumb.
+      final brandCell = find.byType(GuiBrandCell);
+      expect(brandCell, findsOneWidget);
       expect(
-        find.descendant(of: topBar, matching: find.text('meept')),
+        find.descendant(of: brandCell, matching: find.text('meept')),
         findsOneWidget,
         reason: 'R6: brand is spelled out, lowercase',
       );
       expect(
-        find.descendant(of: topBar, matching: find.text('mp')),
+        find.descendant(of: brandCell, matching: find.text('mp')),
         findsNothing,
         reason: 'R6: no `mp` monogram',
+      );
+      // The brand must sit in the brand cell, NOT inside the top bar.
+      expect(
+        find.descendant(
+          of: find.byType(GuiTopBar),
+          matching: find.text('meept'),
+        ),
+        findsNothing,
+        reason: 'F-04: the top bar holds no brand text any more',
       );
     });
   });

@@ -103,6 +103,27 @@ const Map<GuiSection, String> kSectionRoutes = {
 The 7 route paths MUST NOT change — persisted routes and deep links depend on
 them (`route_restore.dart`, `deep_link_listener.dart`).
 
+> **Amendment 2026-12-25** (audit finding F-01,
+> `.scratch/ui-rail-audit-2026-12-25.md`): the section model is amended from
+> seven to EIGHT sections. The landed commits `82ad6f52a` and `af6bfccd6`
+> (leaf `04-automation-gui`) added an `automations` member, appended LAST per
+> the add-at-the-end rule, with its own frozen route:
+>
+> ```dart
+> enum GuiSection { chat, sessions, plans, tasks, agents, overwatch, queue, automations }
+> // kSectionRoutes gains:  GuiSection.automations: '/automations',
+> ```
+>
+> The seven original route paths above stay frozen and unchanged, and
+> `automations` remains the final member so the original order pins keep
+> passing. The router additionally serves `/activity`, `/intake` and
+> `/kanban`; these are intentionally OUTSIDE the rail section model — they
+> are reachable via the command palette and other surfaces and must not gain
+> rail entries. The "cmd/ctrl+1..7" wording in the contract above reads
+> 1..8 after this amendment; the TUI keeps its seven bindings (TUI-C2) and
+> gains none, so cross-client parity in Integration Plan step 11 remains a
+> seven-section check.
+
 ### GUI-C2: Geometry (frozen numbers, from the mockup)
 
 | element | value |
@@ -110,12 +131,19 @@ them (`route_restore.dart`, `deep_link_listener.dart`).
 | rail width | 68 |
 | rail item | 60 x 52, icon 15px, label 9.5px, 2px gap |
 | top bar height | 48 |
-| context column | 288 default, min 240, max 380 |
+| context column | 288 fixed (amended 2026-12-25 — was "288 default, min 240, max 380") |
 | drawer width | 340, collapsible to 0 |
 | footer height | 32 |
 | send button | 44 x 44 |
 | composer | spans 100% of the centre pane (R1) |
 | conversation column | 84% of centre pane width, no fixed cap, 24px min gutter (R2) |
+
+> **Amendment (2026-12-25):** the context column's `min 240 / max 380`
+> resize band is WITHDRAWN. No drag-resize affordance ships with the rail
+> shell; the column is a fixed 288 (`kContextColumnWidth` in
+> `ui/flutter_ui/lib/features/home/gui_shell.dart`). The frozen numbers
+> above otherwise stand. Audit ref: F-05 in
+> `.scratch/ui-rail-audit-2026-12-25.md`.
 
 R2 rationale: 84% sits inside the owner's 3/4 to 5/6 band. The mockup's
 `max-width: 760px` cap is what produced dead space at wide window sizes; the cap
@@ -563,8 +591,11 @@ Do not edit inside this tree:
 
 All 17 leaves are REVIEWED. Tree state at closeout:
 
-- GUI: one shell, seven sections, rail / session column / context drawer / footer,
-  change cards in the drawer, `meept` as the default theme.
+- Closeout Record (as of the 2026-12-25 F-01 amendment): one shell, EIGHT
+  sections (the amendment in GUI-C1 names the landed commits), rail / session
+  column / context drawer / footer, change cards in the drawer, `meept` as the
+  default theme. The paragraph below records the tree state at original
+  closeout and predates the eighth section.
 - TUI: rail shell with the session column moved to the left, context panel,
   three-zone status line, overwatch view, change cards, and the pending-changes
   modal deleted rather than wrapped.
