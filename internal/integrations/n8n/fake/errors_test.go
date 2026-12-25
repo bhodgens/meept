@@ -2,7 +2,6 @@ package fake
 
 import (
 	"encoding/json"
-	"os"
 	"strings"
 	"testing"
 )
@@ -12,14 +11,14 @@ import (
 // protected-mode block message (spec ref line 7 — byte-equal check).
 func TestErrorsTrap5(t *testing.T) {
 	// The protected message must be byte-equal to the string on line 7 of
-	// the spec reference file, not a paraphrase.
+	// the spec reference file, not a paraphrase. The pinned dump is a tree
+	// invariant: its absence fails the test rather than silently skipping.
 	specLine, err := specRefLine7(t)
-	if err == nil { // if the doc is present, assert equality against it
-		if !strings.Contains(specLine, ProtectedBlockMessage) {
-			t.Errorf("ProtectedBlockMessage not found verbatim in mcp-tools-reference.md line 7:\n line: %q\n  got: %q", specLine, ProtectedBlockMessage)
-		}
-	} else if !os.IsNotExist(err) && !strings.Contains(err.Error(), "no such file") {
-		t.Logf("spec line check skipped: %v", err)
+	if err != nil {
+		t.Fatalf("pinned spec dump missing or unreadable — tree invariant: %v", err)
+	}
+	if !strings.Contains(specLine, ProtectedBlockMessage) {
+		t.Errorf("ProtectedBlockMessage not found verbatim in mcp-tools-reference.md line 7:\n line: %q\n  got: %q", specLine, ProtectedBlockMessage)
 	}
 
 	t.Run("unknown_workflow_id", func(t *testing.T) {
@@ -63,6 +62,16 @@ func TestErrorsTrap5(t *testing.T) {
 		if env["error"] != "Missing required parameter: workflowId" {
 			t.Errorf("empty workflowId: error = %v, want Missing required parameter", env["error"])
 		}
+		// executionId is Required=Yes in the spec (mcp-tools-reference.md:546);
+		// missing/empty mirrors the workflowId pattern.
+		env = c.toolError("get_workflow_execution", map[string]any{"workflowId": "wf-any"})
+		if env["error"] != "Missing required parameter: executionId" {
+			t.Errorf("missing executionId: error = %v, want Missing required parameter", env["error"])
+		}
+		env = c.toolError("get_workflow_execution", map[string]any{"workflowId": "wf-any", "executionId": ""})
+		if env["error"] != "Missing required parameter: executionId" {
+			t.Errorf("empty executionId: error = %v, want Missing required parameter", env["error"])
+		}
 		// right execution under the WRONG workflowId -> 404 not found
 		other := s.AddWorkflow(&StoredWorkflow{Name: "Other", AvailableInMCP: true})
 		running := c.payload("execute_workflow", map[string]any{"workflowId": wfid, "executionMode": "manual"})
@@ -76,6 +85,22 @@ func TestErrorsTrap5(t *testing.T) {
 		if ok["execution"].(map[string]any)["id"] != execID {
 			t.Errorf("correct pair: %v", ok)
 		}
+	})
+
+	t.Run("test_workflow_requires_pin_data", func(t *testing.T) {
+		// pinData is Required=Yes (mcp-tools-reference.md:181). The C1
+		// client always sends it (client.go TestWorkflow: empty object
+		// allowed); the fake rejects its absence like n8n's param
+		// validation does.
+		s := New(t, Options{})
+		c := newClient(t, s)
+		wfid := s.AddWorkflow(&StoredWorkflow{Name: "NoPin", AvailableInMCP: true})
+		env := c.toolError("test_workflow", map[string]any{"workflowId": wfid})
+		if env["error"] != "Missing required parameter: pinData" {
+			t.Errorf("missing pinData: error = %v, want Missing required parameter", env["error"])
+		}
+		// present-but-empty is accepted (spec: empty object allowed)
+		c.payload("test_workflow", map[string]any{"workflowId": wfid, "pinData": map[string]any{}})
 	})
 
 	t.Run("production_execute_requires_active", func(t *testing.T) {

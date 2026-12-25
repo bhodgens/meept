@@ -48,6 +48,15 @@ type StoredWorkflow struct {
 	UpdatedAt       string
 	TriggerCount    int
 
+	// ProjectID is the fake project owning the workflow; seeded
+	// workflows land in the personal project (defaultProjectID) so
+	// search_workflows projectId filtering has something real to match.
+	ProjectID string
+	// Tags are workflow tags ({id, name} maps), filtered by
+	// search_workflows tags with AND semantics
+	// (mcp-tools-reference.md:21).
+	Tags []map[string]any
+
 	// activationPollsLeft drives trap 3: while a publication is
 	// in_progress, every get_workflow_details call decrements this;
 	// hitting 0 flips the status to published.
@@ -118,6 +127,9 @@ func (s *Server) AddWorkflow(w *StoredWorkflow) string {
 	}
 	if w.Publication == nil {
 		w.Publication = &PublicationStatus{Status: "not_published"}
+	}
+	if w.ProjectID == "" {
+		w.ProjectID = defaultProjectID
 	}
 	s.workflows[w.ID] = w
 	return w.ID
@@ -237,6 +249,12 @@ func ToolNames() []string {
 
 // --------------------------------------------------------- tool handlers
 
+// defaultProjectID is the fake's personal project — create_workflow_from_code
+// reports it in targetProject (mcp-tools-reference.md:1174-1177) and
+// search_workflows filters against it via the projectId param
+// (mcp-tools-reference.md:20).
+const defaultProjectID = "proj_personal_fake"
+
 func (s *Server) toolSearchWorkflows(args map[string]any) (any, *Failure) {
 	query, _ := args["query"].(string)
 	limit := 200
@@ -254,6 +272,19 @@ func (s *Server) toolSearchWorkflows(args map[string]any) (any, *Failure) {
 	if v, ok := args["availableInMCP"].(bool); ok {
 		availFilter = &v
 	}
+	// Enforced filters (mcp-tools-reference.md:19-26): query, projectId,
+	// tags (AND semantics), availableInMCP. folderId/includeSubfolders are
+	// NOT modeled — the fake has no folder tree, so a folderId filter
+	// returns everything (documented in doc.go).
+	projFilter, _ := args["projectId"].(string)
+	var tagFilter []string
+	if raw, ok := args["tags"].([]any); ok {
+		for _, t := range raw {
+			if s, _ := t.(string); s != "" {
+				tagFilter = append(tagFilter, s)
+			}
+		}
+	}
 	sortBy, _ := args["sortBy"].(string)
 
 	type preview struct {
@@ -268,12 +299,18 @@ func (s *Server) toolSearchWorkflows(args map[string]any) (any, *Failure) {
 		Tags           []map[string]any `json:"tags"`
 	}
 
-	var items []preview
+	items := []preview{} // spec types data as array; never null (mcp-tools-reference.md:32)
 	for _, w := range s.workflows {
 		if w.IsArchived {
 			continue
 		}
 		if availFilter != nil && w.AvailableInMCP != *availFilter {
+			continue
+		}
+		if projFilter != "" && w.ProjectID != projFilter {
+			continue
+		}
+		if !hasAllTags(w.Tags, tagFilter) {
 			continue
 		}
 		if query != "" &&
@@ -285,11 +322,15 @@ func (s *Server) toolSearchWorkflows(args map[string]any) (any, *Failure) {
 		desc := w.Description
 		active := w.Active
 		trig := w.TriggerCount
+		tags := w.Tags
+		if tags == nil {
+			tags = []map[string]any{}
+		}
 		items = append(items, preview{
 			ID: w.ID, Name: &name, Description: &desc, Active: &active,
 			CreatedAt: &w.CreatedAt, UpdatedAt: &w.UpdatedAt,
 			TriggerCount: &trig, AvailableInMCP: w.AvailableInMCP,
-			Tags: []map[string]any{},
+			Tags: tags,
 		})
 	}
 	// Default sort updatedAt:desc (mcp-tools-reference.md:23).
@@ -313,6 +354,25 @@ func sortByPreview[T any](items []T, less func(a, b T) bool) {
 	}
 }
 
+// hasAllTags implements the tags filter's AND semantics
+// (mcp-tools-reference.md:21): a workflow matches only if it carries every
+// listed tag name. Empty filter matches everything.
+func hasAllTags(workflowTags []map[string]any, wanted []string) bool {
+	for _, want := range wanted {
+		found := false
+		for _, t := range workflowTags {
+			if name, _ := t["name"].(string); name == want {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *Server) toolGetWorkflowDetails(args map[string]any) (any, *Failure) {
 	id, _ := args["workflowId"].(string)
 	w, ok := s.workflows[id]
@@ -328,6 +388,10 @@ func (s *Server) toolGetWorkflowDetails(args map[string]any) (any, *Failure) {
 	detailLevel, _ := args["detailLevel"].(string)
 	nodeCount := len(w.Nodes)
 	activeVersion := buildActiveVersion(w)
+	tags := w.Tags
+	if tags == nil {
+		tags = []map[string]any{}
+	}
 
 	out := map[string]any{
 		"workflow": map[string]any{
@@ -342,7 +406,7 @@ func (s *Server) toolGetWorkflowDetails(args map[string]any) (any, *Failure) {
 			"createdAt":         w.CreatedAt,
 			"updatedAt":         w.UpdatedAt,
 			"settings":          w.Settings,
-			"tags":              []map[string]any{},
+			"tags":              tags,
 			"meta":              w.Meta,
 			"description":       w.Description,
 			"availableInMCP":    w.AvailableInMCP,
@@ -365,10 +429,12 @@ func buildActiveVersion(w *StoredWorkflow) map[string]any {
 	}
 	same := *w.ActiveVersionID == w.VersionID
 	return map[string]any{
-		"sameAsDraft":   same,
-		"nodes":         sanitizeNodes(w.Nodes),
-		"connections":   w.Connections,
-		"nodeGroupData": []any{},
+		"sameAsDraft": same,
+		"nodes":       sanitizeNodes(w.Nodes),
+		"connections": w.Connections,
+		// Spec name is nodeGroups (mcp-tools-reference.md:100), not
+		// nodeGroupData — pinned by TestActiveVersionKeysSpecSubset.
+		"nodeGroups": []any{},
 	}
 }
 
@@ -419,6 +485,88 @@ func triggerInfoText(w *StoredWorkflow) string {
 		strings.Join(names, ", "))
 }
 
+// triggerRequiresInput: Webhook, Chat Trigger, and Form Trigger nodes need
+// input data, so execute_workflow never auto-picks them — it errors listing
+// the available trigger names instead (mcp-tools-reference.md:162-163).
+// Schedule Trigger (and Manual Trigger in manual mode) need no input.
+func triggerRequiresInput(n map[string]any) bool {
+	tl := strings.ToLower(nodeType(n))
+	return strings.Contains(tl, "webhook") || strings.Contains(tl, "chat") ||
+		strings.Contains(tl, "form")
+}
+
+func nodeType(n map[string]any) string {
+	t, _ := n["type"].(string)
+	return t
+}
+
+// selectTrigger enforces the execute_workflow trigger rules
+// (mcp-tools-reference.md:128, 162-163), minimally:
+//   - triggerNodeName given: it must name a trigger node of the workflow,
+//     otherwise a validation error listing the available names.
+//   - triggerNodeName omitted: auto-pick only when exactly one eligible
+//     trigger needs no input (Schedule, or Manual in manual mode per
+//     line 160); more than one eligible trigger, or an only trigger that
+//     requires input, returns the spec'd error listing trigger names.
+//
+// Fake simplification: inputs themselves are not modeled, so a named
+// webhook trigger is accepted without payload validation.
+func selectTrigger(w *StoredWorkflow, args map[string]any) *Failure {
+	mode, _ := args["executionMode"].(string)
+	name, _ := args["triggerNodeName"].(string)
+
+	var triggerNames []string // all trigger node names (for error listings)
+	var eligible []string     // triggers auto-pickable without input
+	autoCount := 0
+	for _, n := range w.Nodes {
+		if !isTriggerNode(n) {
+			continue
+		}
+		tn, _ := n["name"].(string)
+		triggerNames = append(triggerNames, tn)
+		if mode == "production" && strings.EqualFold(nodeType(n), "n8n-nodes-base.manualTrigger") {
+			continue // Manual Trigger is manual-mode only (spec line 160)
+		}
+		eligible = append(eligible, tn)
+		if !triggerRequiresInput(n) {
+			autoCount++
+		}
+	}
+
+	if name != "" {
+		for _, tn := range triggerNames {
+			if tn == name {
+				return nil
+			}
+		}
+		return &Failure{
+			Message: fmt.Sprintf("Trigger node %q not found. Available trigger names: %s",
+				name, joinOrNone(triggerNames)),
+			ErrorCode: "VALIDATION_FAILED",
+		}
+	}
+	if len(triggerNames) == 0 {
+		return nil // nothing to select; fake tolerates trigger-less workflows
+	}
+	// No name given: auto-pick requires exactly one no-input eligible
+	// trigger (spec line 163).
+	if autoCount == 1 {
+		return nil
+	}
+	return &Failure{
+		Message: fmt.Sprintf("Multiple eligible triggers or the only trigger requires input; pass triggerNodeName. Available trigger names: %s",
+			joinOrNone(eligible)),
+		ErrorCode: "VALIDATION_FAILED",
+	}
+}
+
+func joinOrNone(names []string) string {
+	if len(names) == 0 {
+		return "(none)"
+	}
+	return strings.Join(names, ", ")
+}
+
 func (s *Server) toolExecuteWorkflow(args map[string]any) (any, *Failure) {
 	id, _ := args["workflowId"].(string)
 	mode, _ := args["executionMode"].(string)
@@ -430,9 +578,14 @@ func (s *Server) toolExecuteWorkflow(args map[string]any) (any, *Failure) {
 		return nil, &Failure{Message: "Workflow is archived and cannot be executed", ErrorCode: "HTTP_400"}
 	}
 	if mode == "production" && !w.Active {
-		// Trap 5 exact string (mcp-tools-reference.md:1139-1146, 161;
-		// leaf doc anchor).
+		// Trap 5 exact string (see NotActiveExecuteMessage in server.go).
 		return nil, &Failure{Message: NotActiveExecuteMessage, ErrorCode: "HTTP_400"}
+	}
+	// triggerNodeName selection (mcp-tools-reference.md:128, 162-163):
+	// named trigger must exist; auto-pick happens only when the workflow
+	// has exactly one eligible trigger that needs no input data.
+	if fail := selectTrigger(w, args); fail != nil {
+		return nil, fail
 	}
 	execID := s.nextID("exec")
 	s.executions[execID] = &storedExecution{
@@ -458,6 +611,12 @@ func (s *Server) toolTestWorkflow(args map[string]any) (any, *Failure) {
 	w, ok := s.workflows[id]
 	if !ok {
 		return nil, &Failure{Message: fmt.Sprintf("Workflow not found: %s", id), ErrorCode: "HTTP_404"}
+	}
+	// pinData is REQUIRED (mcp-tools-reference.md:181) — mirroring the
+	// workflowId-missing pattern; the C1 client always sends it (empty
+	// object allowed), so only hand-rolled fake callers hit this.
+	if _, has := args["pinData"]; !has {
+		return nil, &Failure{Message: "Missing required parameter: pinData", ErrorCode: "HTTP_400"}
 	}
 	if f := s.opts.FailTest; f != nil {
 		if fail := f(id); fail != nil {
@@ -725,7 +884,12 @@ func (s *Server) toolGetWorkflowExecution(args map[string]any) (any, *Failure) {
 	if wfID == "" {
 		return nil, &Failure{Message: "Missing required parameter: workflowId", ErrorCode: "HTTP_400"}
 	}
+	// executionId is REQUIRED too (mcp-tools-reference.md §get_workflow_execution
+	// parameters) — same missing-param pattern as workflowId above.
 	execID, _ := args["executionId"].(string)
+	if execID == "" {
+		return nil, &Failure{Message: "Missing required parameter: executionId", ErrorCode: "HTTP_400"}
+	}
 	e, ok := s.executions[execID]
 	if !ok || e.workflowID != wfID {
 		return nil, &Failure{Message: fmt.Sprintf("Execution not found: %s", execID), ErrorCode: "HTTP_404"}

@@ -22,8 +22,15 @@ const ProtocolVersion = "2025-03-26"
 const ProtectedBlockMessage = "This instance is protected. Use read-only operations or production workflow executions."
 
 // NotActiveExecuteMessage is the exact production-execute-of-unpublished
-// error string pinned by the leaf doc trap 5 (mcp-tools-reference.md:161
-// "the workflow must have a published (active) version").
+// error string pinned by the leaf doc trap 5. The string is NOT present in
+// the three pinned dumps under docs/plans/n8n-spec-refs/; it IS quoted
+// verbatim on n8n's official Call n8n Workflow Tool doc page
+// (https://docs.n8n.io/integrations/builtin/cluster-nodes/sub-nodes/n8n-nodes-langchain.toolworkflow
+// — "the tool call fails with the error Workflow is not active and cannot
+// be executed"), verified via n8n docs 2026-12-25 (orchestrator ruling).
+// mcp-tools-reference.md:161 is the local anchor for the behavior ("the
+// workflow must have a published (active) version"). Tests pin the string
+// byte-for-byte — do not paraphrase.
 const NotActiveExecuteMessage = "Workflow is not active and cannot be executed"
 
 // MCPPath is the endpoint path clients dial (master.md C2).
@@ -107,8 +114,9 @@ func (s *Server) URL() string { return s.ts.URL }
 
 // SetDown simulates an unreachable-but-still-listening instance: healthz
 // and every /mcp-server/http POST answer 503 while the listener stays
-// open, so the client sees HTTP_503 (transient per C7/C8) rather than a
-// connection error. SetDown(false) restores service.
+// open, so the client sees HTTP_503 (transient per master.md C7 — the
+// error-classification contract; C8 is the proposal type, unrelated)
+// rather than a connection error. SetDown(false) restores service.
 func (s *Server) SetDown(d bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

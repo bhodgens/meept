@@ -40,9 +40,10 @@
 //     TestTrap4.
 //  5. Tool-level error results use the exact documented strings: unknown
 //     workflow id, "Workflow is not active and cannot be executed"
-//     (mcp-tools-reference.md:1139-1146, 161), and the verbatim
-//     protected-mode message (mcp-tools-reference.md:7) for every tool
-//     lacking readOnlyHint, with the documented execute_workflow
+//     (quoted on the official n8n Call n8n Workflow Tool doc page; see
+//     NotActiveExecuteMessage in server.go for the full citation), and the
+//     verbatim protected-mode message (mcp-tools-reference.md:7) for every
+//     tool lacking readOnlyHint, with the documented execute_workflow
 //     production-mode exception.
 //     TestErrorsTrap5 (subtests unknown_workflow_id,
 //     production_execute_requires_active, protected_mode_blocks_non_read_only_tools).
@@ -69,4 +70,28 @@
 // search_workflows, get_workflow_details, get_workflow_execution and
 // prepare_workflow_pin_data are read-only; test_workflow and every
 // mutating tool are not.
+//
+// # search_workflows filter fidelity
+//
+// Enforced filters (mcp-tools-reference.md:19-26): query, projectId,
+// tags (AND semantics), availableInMCP, plus the limit cap. folderId and
+// includeSubfolders are UNSUPPORTED BY THE FAKE — folders are not modeled
+// anywhere (StoredWorkflow has no folder field), so a folderId filter is
+// accepted but ignored and search returns everything. Likewise the create
+// result omits targetFolder (mcp-tools-reference.md:1178) rather than
+// faking one; skippedGroups is emitted as an always-empty array because
+// the fake's SDK parser never drops a group.
+//
+// # Required-parameter rejections
+//
+// The fake mirrors n8n param validation for the required fields the spec
+// tables pin: workflowId on get_workflow_details/execute/test/publish/
+// unpublish/archive/update/get_workflow_execution, executionId on
+// get_workflow_execution (mcp-tools-reference.md:546), and pinData on
+// test_workflow (mcp-tools-reference.md:181) — each missing param yields
+// "Missing required parameter: <name>". execute_workflow additionally
+// applies the triggerNodeName selection rules minimally
+// (mcp-tools-reference.md:128, 162-163): an unknown name or an ambiguous
+// / input-requiring trigger set errors listing the available trigger
+// names; trigger payloads themselves are not modeled.
 package fake

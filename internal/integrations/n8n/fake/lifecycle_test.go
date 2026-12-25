@@ -1,6 +1,7 @@
 package fake
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -339,6 +340,126 @@ func TestTrap3(t *testing.T) {
 		}
 		if d2["workflow"].(map[string]any)["active"] != true {
 			t.Errorf("active should be true after activation")
+		}
+	})
+}
+
+// TestSearchFilterFidelity pins the search_workflows filters the fake
+// enforces: projectId (mcp-tools-reference.md:20) and tags with AND
+// semantics (line 21), alongside the pre-existing availableInMCP filter
+// (line 26). folderId is deliberately NOT enforced (no folder model —
+// see doc.go §search_workflows filter fidelity).
+func TestSearchFilterFidelity(t *testing.T) {
+	s := New(t, Options{})
+	c := newClient(t, s)
+	tagged := map[string]any{"id": "tag_a", "name": "nightly"}
+	tagged2 := map[string]any{"id": "tag_b", "name": "reporting"}
+	w1 := s.AddWorkflow(&StoredWorkflow{Name: "Alpha", AvailableInMCP: true,
+		ProjectID: "proj_personal_fake", Tags: []map[string]any{tagged, tagged2}})
+	w2 := s.AddWorkflow(&StoredWorkflow{Name: "Beta", AvailableInMCP: true,
+		ProjectID: "proj_team_x", Tags: []map[string]any{tagged}})
+	w3 := s.AddWorkflow(&StoredWorkflow{Name: "Gamma", AvailableInMCP: false,
+		ProjectID: "proj_personal_fake"})
+	_ = w3
+
+	counts := func(args map[string]any) (int, []string) {
+		res := c.payload("search_workflows", args)
+		ids := []string{}
+		for _, it := range res["data"].([]any) {
+			ids = append(ids, it.(map[string]any)["id"].(string))
+		}
+		return int(res["count"].(float64)), ids
+	}
+	if n, _ := counts(map[string]any{"projectId": "proj_personal_fake"}); n != 2 {
+		t.Errorf("projectId=personal: count = %d, want 2", n)
+	}
+	if n, _ := counts(map[string]any{"projectId": "proj_team_x"}); n != 1 {
+		t.Errorf("projectId=team: count = %d, want 1", n)
+	}
+	if n, _ := counts(map[string]any{"tags": []any{"nightly"}}); n != 2 {
+		t.Errorf("tags=[nightly]: count = %d, want 2", n)
+	}
+	// AND semantics: only w1 has both tags.
+	n, ids := counts(map[string]any{"tags": []any{"nightly", "reporting"}})
+	if n != 1 || len(ids) != 1 || ids[0] != w1 {
+		t.Errorf("tags AND: count = %d ids = %v, want 1 ([%s])", n, ids, w1)
+	}
+	n, _ = counts(map[string]any{"tags": []any{"nightly", "nonexistent"}})
+	if n != 0 {
+		t.Errorf("tags AND with unknown tag: count = %d, want 0", n)
+	}
+	if n, _ := counts(map[string]any{"availableInMCP": true}); n != 2 {
+		t.Errorf("availableInMCP=true: count = %d, want 2", n)
+	}
+	// folderId is documented-unsupported: ignored, everything still matches.
+	if n, _ := counts(map[string]any{"folderId": "folder-anything"}); n != 3 {
+		t.Errorf("folderId (unsupported filter): count = %d, want 3 (all)", n)
+	}
+	// sanity: w2 is the team-project one
+	_ = w2
+}
+
+// TestTriggerSelection pins the minimal execute_workflow triggerNodeName
+// rules (mcp-tools-reference.md:128, 162-163): unknown name errors
+// listing triggers; >1 eligible or input-only triggers require the name;
+// a single no-input trigger auto-picks.
+func TestTriggerSelection(t *testing.T) {
+	node := func(name, typ string) map[string]any {
+		return map[string]any{"id": "n_" + name, "name": name, "type": typ}
+	}
+	t.Run("unknown_name_errors_with_names", func(t *testing.T) {
+		s := New(t, Options{})
+		c := newClient(t, s)
+		id := s.AddWorkflow(&StoredWorkflow{Name: "T", AvailableInMCP: true,
+			Nodes: []map[string]any{node("Schedule A", "n8n-nodes-base.scheduleTrigger")}})
+		env := c.toolError("execute_workflow", map[string]any{
+			"workflowId": id, "executionMode": "manual", "triggerNodeName": "Nope"})
+		msg, _ := env["error"].(string)
+		if !strings.Contains(msg, "Nope") || !strings.Contains(msg, "Schedule A") {
+			t.Errorf("unknown-name error should name both the bad and the available trigger: %q", msg)
+		}
+	})
+	t.Run("two_triggers_require_name", func(t *testing.T) {
+		s := New(t, Options{})
+		c := newClient(t, s)
+		id := s.AddWorkflow(&StoredWorkflow{Name: "T2", AvailableInMCP: true,
+			Nodes: []map[string]any{
+				node("Schedule A", "n8n-nodes-base.scheduleTrigger"),
+				node("Schedule B", "n8n-nodes-base.scheduleTrigger"),
+			}})
+		env := c.toolError("execute_workflow", map[string]any{
+			"workflowId": id, "executionMode": "manual"})
+		msg, _ := env["error"].(string)
+		if !strings.Contains(msg, "Schedule A") || !strings.Contains(msg, "Schedule B") {
+			t.Errorf("multi-trigger error must list available names: %q", msg)
+		}
+		// naming one succeeds
+		c.payload("execute_workflow", map[string]any{
+			"workflowId": id, "executionMode": "manual", "triggerNodeName": "Schedule B"})
+	})
+	t.Run("webhook_only_requires_name", func(t *testing.T) {
+		s := New(t, Options{})
+		c := newClient(t, s)
+		id := s.AddWorkflow(&StoredWorkflow{Name: "W", AvailableInMCP: true,
+			Nodes: []map[string]any{node("My Hook", "n8n-nodes-base.webhook")}})
+		env := c.toolError("execute_workflow", map[string]any{
+			"workflowId": id, "executionMode": "manual"})
+		msg, _ := env["error"].(string)
+		if !strings.Contains(msg, "My Hook") {
+			t.Errorf("input-requiring-only trigger error must list the name: %q", msg)
+		}
+		c.payload("execute_workflow", map[string]any{
+			"workflowId": id, "executionMode": "manual", "triggerNodeName": "My Hook"})
+	})
+	t.Run("single_schedule_autopicks", func(t *testing.T) {
+		s := New(t, Options{})
+		c := newClient(t, s)
+		id := s.AddWorkflow(&StoredWorkflow{Name: "S", AvailableInMCP: true,
+			Nodes: []map[string]any{node("Schedule A", "n8n-nodes-base.scheduleTrigger")}})
+		res := c.payload("execute_workflow", map[string]any{
+			"workflowId": id, "executionMode": "manual"})
+		if res["status"] != "started" {
+			t.Errorf("single no-input trigger should auto-pick: %v", res)
 		}
 	})
 }

@@ -7,6 +7,12 @@ tags:
   - operations
 requires:
   - reasoning
+# Deliberate asymmetry with n8n-workflows: NO requires-tools here. This
+# skill guides the OPERATOR through CLI verbs (meept n8n ...), not MCP
+# tools — it must stay loadable even when the n8n MCP catalog entry is
+# disabled (that is exactly the outage state the skill teaches you to
+# diagnose). n8n-workflows gates on n8n.search_workflows because running
+# workflows is pointless without the tool.
 risk_level: medium
 examples:
   - "what does this promotion plan want me to approve?"
@@ -69,7 +75,7 @@ from, never the current draft head. Two consequences:
 |-----------|----|
 | stage `none`/`created`, plan pending | `n8n retry <id>` runs one sweep pass now instead of waiting for the 5-minute tick |
 | stage `tested`, pending approval | read `## Preview`, then `plans approve <id>`, the single affirmation |
-| approved, `promo-error: publish:transient...` | n8n was down at publish time. The system already retried exactly ONCE per breaker episode automatically. Either wait for that, or `n8n retry <id>` / `retry-all` once the instance is back |
+| approved, stage `approved-unapplied`, `promo-error: publish:transient...` | n8n was down at publish time. The system already retried exactly ONCE per breaker episode automatically, and a boot/periodic recovery sweep re-drives strayed approvals even after a daemon crash — usually no action needed. If it stays parked once the instance is back: `n8n retry <id>` / `retry-all` |
 | stage `failed` (terminal) | read the `## Promotion failed` section. `n8n retry <id>` REFUSES with the reason; validation, review-gate, or policy failures will fail identically every time. Fix the cause or `n8n abandon <id>` to retire |
 | live workflow no longer wanted | `n8n abandon <id>` (unpublish + archive one, cancel plan) or `n8n revoke-all` (kill switch: unpublish every active registry row, per-item results, never aborts) |
 

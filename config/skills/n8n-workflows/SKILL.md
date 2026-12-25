@@ -7,6 +7,8 @@ tags:
   - workflows
 requires:
   - reasoning
+requires-tools:
+  - n8n.search_workflows
 risk_level: medium
 examples:
   - "run the nightly report workflow and give me the result"

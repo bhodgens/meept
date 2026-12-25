@@ -145,6 +145,7 @@ func (s *Server) toolCreateFromCode(args map[string]any) (any, *Failure) {
 		AvailableInMCP:  true, // trap 1 (mcp-tools-reference.md:1188)
 		Active:          false,
 		ActiveVersionID: nil, // trap 1: does NOT publish
+		ProjectID:       defaultProjectID,
 	}
 	w.ID = s.nextID("wf")
 	w.CreatedAt = nowISO()
@@ -216,10 +217,17 @@ func (s *Server) toolCreateFromCode(args map[string]any) (any, *Failure) {
 		"nodeCount":  len(w.Nodes),
 		"url":        s.ts.URL + "/workflow/" + w.ID,
 		"targetProject": map[string]any{
-			"id":   "proj_personal_fake",
+			"id":   defaultProjectID,
 			"name": "Promoter",
 			"type": "personal",
 		},
+		// Node groups are never dropped by the fake (SDK parsing is
+		// name/credential level only), but the spec's create output
+		// carries skippedGroups when groups break the rules
+		// (mcp-tools-reference.md:1166); an empty array keeps fixtures
+		// honest about the field's existence. targetFolder stays omitted:
+		// the fake doesn't model folders at all (see doc.go).
+		"skippedGroups": []any{},
 	}
 	if auto != nil {
 		out["autoAssignedCredentials"] = auto

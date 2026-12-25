@@ -83,6 +83,10 @@ type mCreateResult struct {
 		Name string `json:"name"`
 		Type string `json:"type"`
 	} `json:"targetProject"`
+	// SkippedGroups pins the spec create-output field's presence
+	// (mcp-tools-reference.md:1166); pointer so nil distinguishes
+	// "absent" from the fake's always-empty array.
+	SkippedGroups *[]any `json:"skippedGroups"`
 }
 
 type mTestResult struct {
@@ -156,6 +160,11 @@ func TestConformanceDocExamples(t *testing.T) {
 	}
 	if created.TargetProject == nil || created.TargetProject.Type != "personal" {
 		t.Errorf("targetProject missing: %+v", created.TargetProject)
+	}
+	if created.SkippedGroups == nil {
+		t.Errorf("skippedGroups absent from create result (spec field, mcp-tools-reference.md:1166)")
+	} else if len(*created.SkippedGroups) != 0 {
+		t.Errorf("skippedGroups should be empty on the fake: %v", *created.SkippedGroups)
 	}
 	wfid := created.WorkflowID
 
@@ -245,5 +254,45 @@ func TestConformanceDocExamples(t *testing.T) {
 	}
 	if fromText.Count != fromStructured.Count {
 		t.Errorf("content[0].text and structuredContent disagree: %+v vs %+v", fromText, fromStructured)
+	}
+}
+
+// TestActiveVersionKeysSpecSubset pins the fabricated-name class: every
+// key the fake emits inside activeVersion must appear in the spec dump's
+// documented field list for that object. The literal below is copied from
+// docs/plans/n8n-spec-refs/mcp-tools-reference.md lines 97-100
+// (workflow.activeVersion.sameAsDraft / .nodes / .connections /
+// .nodeGroups) — the historical "nodeGroupData" emission violated this
+// and is exactly what this assertion keeps from recurring.
+func TestActiveVersionKeysSpecSubset(t *testing.T) {
+	// specActiveVersionKeys: documented names, cited from the pinned dump
+	// (mcp-tools-reference.md:97-100).
+	specActiveVersionKeys := map[string]bool{
+		"sameAsDraft": true, // line 97
+		"nodes":       true, // line 98
+		"connections": true, // line 99
+		"nodeGroups":  true, // line 100
+	}
+
+	s := New(t, Options{})
+	c := newClient(t, s)
+	created := c.payload("create_workflow_from_code", map[string]any{"code": sampleSDKCode})
+	wfid := created["workflowId"].(string)
+	c.payload("publish_workflow", map[string]any{"workflowId": wfid})
+
+	details := c.payload("get_workflow_details", map[string]any{"workflowId": wfid})
+	wf, _ := details["workflow"].(map[string]any)
+	av, ok := wf["activeVersion"].(map[string]any)
+	if !ok || av == nil {
+		t.Fatalf("published workflow has no activeVersion object: %v", wf["activeVersion"])
+	}
+	for k := range av {
+		if !specActiveVersionKeys[k] {
+			t.Errorf("activeVersion key %q is not in the spec-documented field list (mcp-tools-reference.md:97-100) — fabricated name", k)
+		}
+	}
+	// The spec name is nodeGroups; guard the exact regression.
+	if _, has := av["nodeGroupData"]; has {
+		t.Errorf("activeVersion emits nodeGroupData; spec names the field nodeGroups (mcp-tools-reference.md:100)")
 	}
 }
