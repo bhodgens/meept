@@ -378,11 +378,11 @@ weakened; suspected-wrong gate test -> report to orchestrator.
 | 01/00T-gate-tests | COMPLETE | 1 | co-committed per u1000 precedent; scanner gate passes with ZERO edits after C6 ruling; breaker+stage gates parked .scratch/ until their leaves |
 | 01/01-client | COMPLETE | 1 | GetExecution widened per spec ruling (C1 amended); private codec (transport reuse rejected: SSRF blocks LAN) |
 | 01/02-fake | COMPLETE | 1 | six traps modeled; +workflowId enforcement; errors-gate fixes at commit prep |
-| 01/03-breaker | IN_PROGRESS | 0 | wave 2 dispatch 2026-12-25 |
+| 01/03-breaker | COMPLETE | 1 | gate green unedited; testhelper fixed toward its own doc pin (gate-vs-code contradiction, protocol lesser->greater); HTTP_5xx transient but non-tripping per C3 wording |
 | 01/04-scanner | COMPLETE | 1 | aligned to *n8n.Workflow by ruling; edge battery rebuilt (23-case cron matrix) |
 | 01/05-registry | COMPLETE | 1 | WAL+two-handle proven; DriftClient=WorkflowView projection (adapter lands at 09) |
-| 01/06-preview | PENDING | 0 | wave 3 (after breaker) |
-| 01/07-publish | PENDING | 0 | wave 3, file-disjoint pair with 06 |
+| 01/06-preview | COMPLETE | 1 | stage gate un-parked green; parser hyphen-fix (promo-* keys were SILENTLY STRIPPED — latent trap for any hyphenated Meta key); double-create prevented; N8nClient/PlanSource seams frozen for 09 |
+| 01/07-publish | IN_PROGRESS | 0 | dispatched 2026-12-25; transient-marker shape decided by stage_test census |
 | 01/08-proposal-type | COMPLETE | 1 | prompts+guard+id-roundtrip green; full lifecycle suite green |
 | 01/09-bridge-cli | PENDING | 0 | wave 4 |
 | 02/01-catalog-entry | COMPLETE | 1 | 261b4ba61; counts 23/8/15 measured; Q1: headers expressible, env-expand at load (token materializes in RAM; ${secret:} resolver is stdio-only) |
