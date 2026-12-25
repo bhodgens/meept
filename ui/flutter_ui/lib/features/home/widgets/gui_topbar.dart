@@ -10,6 +10,45 @@ import '../../../theme/typography.dart';
 /// GUI-C2: frozen top bar height.
 const double kTopBarHeight = 48;
 
+/// F-04 (2026-12-25): brand cell for the rail column's head, mockup
+/// grid-area `brand` (02-variant-a-rail-split.html: centred in the 68px
+/// rail track, same 48px row as the top bar). The brand moved OUT of the
+/// top bar — the mockup's topbar holds only crumbs/search/find/drawer/
+/// connection.
+class GuiBrandCell extends StatelessWidget {
+  const GuiBrandCell({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = CyberpunkColors.active;
+    return Container(
+      key: const ValueKey('gui-brand-cell'),
+      height: kTopBarHeight,
+      decoration: BoxDecoration(
+        // Whole-app gui-bg.png ruling 2026-12-25: transparent over the
+        // shell-level BackgroundImage; the border separates it from the
+        // top bar track exactly like the rail's own right border.
+        border: Border(
+          right: BorderSide(color: palette.border),
+          bottom: BorderSide(color: palette.border),
+        ),
+      ),
+      alignment: Alignment.center,
+      // R6: brand spelled out, lowercase. Never the `mp` monogram.
+      child: Text(
+        'meept',
+        key: const ValueKey('topbar-brand'),
+        style: CyberpunkTypography.bodyMedium.copyWith(
+          color: palette.primary,
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+          letterSpacing: 0.5,
+        ),
+      ),
+    );
+  }
+}
+
 /// GUI-C2: the session part of the breadcrumb ellipsises at this many
 /// characters so a long session title can never push the right-hand controls
 /// off the bar.
@@ -67,18 +106,10 @@ class GuiTopBar extends ConsumerWidget {
       padding: const EdgeInsets.symmetric(horizontal: 10),
       child: Row(
         children: [
-          // R6: brand spelled out, lowercase. Never the `mp` monogram.
-          Text(
-            'meept',
-            key: const ValueKey('topbar-brand'),
-            style: CyberpunkTypography.bodyMedium.copyWith(
-              color: palette.primary,
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              letterSpacing: 0.5,
-            ),
-          ),
-          const SizedBox(width: 12),
+          // F-04 (2026-12-25): the brand moved to the rail column's head
+          // (mockup grid-area `brand`, `GuiBrandCell` in gui_shell's row 1).
+          // The top bar starts at the breadcrumb, exactly like the mockup's
+          // `.topbar`.
           Expanded(
             child: Align(
               alignment: Alignment.centerLeft,
