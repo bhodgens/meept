@@ -100,7 +100,7 @@ func (e *APIError) IsTransient() bool   // see C8
 func (c *Client) SearchWorkflows(ctx context.Context, q SearchQuery) ([]WorkflowPreview, error)
 func (c *Client) GetWorkflowDetails(ctx context.Context, id string, detail string) (*Workflow, error) // detail: "full"|"execution"
 func (c *Client) ExecuteWorkflow(ctx context.Context, id, mode, triggerNode string, inputs map[string]any) (*RunResult, error)
-func (c *Client) GetExecution(ctx context.Context, executionID string) (*Execution, error)
+func (c *Client) GetExecution(ctx context.Context, workflowID, executionID string) (*Execution, error)
 func (c *Client) CreateFromCode(ctx context.Context, code, name, description string, skills []string) (*CreateResult, error)
 func (c *Client) TestWorkflow(ctx context.Context, id string, pinData map[string]json.RawMessage, timeoutS int) (*TestResult, error)
 func (c *Client) PreparePinData(ctx context.Context, id string) (*PinSchemas, error)
@@ -375,20 +375,20 @@ weakened; suspected-wrong gate test -> report to orchestrator.
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 01/00T-gate-tests | PENDING | 0 | |
-| 01/01-client | PENDING | 0 | |
-| 01/02-fake | PENDING | 0 | |
-| 01/03-breaker | PENDING | 0 | |
-| 01/04-scanner | PENDING | 0 | |
-| 01/05-registry | PENDING | 0 | |
-| 01/06-preview | PENDING | 0 | |
-| 01/07-publish | PENDING | 0 | |
-| 01/08-proposal-type | PENDING | 0 | |
-| 01/09-bridge-cli | PENDING | 0 | |
-| 02/01-catalog-entry | PENDING | 0 | |
-| 02/02-skills-and-feature-doc | PENDING | 0 | |
-| 02/03-callback-conformance | PENDING | 0 | |
-| 03-live-acceptance | PENDING | 0 | PARKED until ~/plans/n8n-lxc integration test green |
+| 01/00T-gate-tests | COMPLETE | 1 | co-committed per u1000 precedent; scanner gate passes with ZERO edits after C6 ruling; breaker+stage gates parked .scratch/ until their leaves |
+| 01/01-client | COMPLETE | 1 | GetExecution widened per spec ruling (C1 amended); private codec (transport reuse rejected: SSRF blocks LAN) |
+| 01/02-fake | COMPLETE | 1 | six traps modeled; +workflowId enforcement; errors-gate fixes at commit prep |
+| 01/03-breaker | IN_PROGRESS | 0 | wave 2 dispatch 2026-12-25 |
+| 01/04-scanner | COMPLETE | 1 | aligned to *n8n.Workflow by ruling; edge battery rebuilt (23-case cron matrix) |
+| 01/05-registry | COMPLETE | 1 | WAL+two-handle proven; DriftClient=WorkflowView projection (adapter lands at 09) |
+| 01/06-preview | PENDING | 0 | wave 3 (after breaker) |
+| 01/07-publish | PENDING | 0 | wave 3, file-disjoint pair with 06 |
+| 01/08-proposal-type | COMPLETE | 1 | prompts+guard+id-roundtrip green; full lifecycle suite green |
+| 01/09-bridge-cli | PENDING | 0 | wave 4 |
+| 02/01-catalog-entry | COMPLETE | 1 | 261b4ba61; counts 23/8/15 measured; Q1: headers expressible, env-expand at load (token materializes in RAM; ${secret:} resolver is stdio-only) |
+| 02/02-skills-and-feature-doc | PENDING | 0 | wave 5 |
+| 02/03-callback-conformance | COMPLETE | 1 | 3ac559aa6; FINDING: webhook route bearer-REQUIRED by default config |
+| 03-live-acceptance | PENDING | 0 | PARKED; instance at host `n8n`; blocker: MCP http transport SSRF-blocks private ranges (issue to file at merge) |
 
 ## Integration Test Plan
 
