@@ -4,7 +4,7 @@
     { "key": "c", "label": "chat", "description": "switch to chat view", "gui": true },
     { "key": "s", "label": "sessions", "description": "switch to sessions view", "gui": true },
     { "key": "t", "label": "tasks", "description": "switch to tasks view", "gui": true },
-    { "key": "q", "label": "queue", "description": "switch to queue view", "gui": false },
+    { "key": "q", "label": "queue", "description": "switch to queue view", "gui": true },
     { "key": "m", "label": "memory", "description": "switch to memory view", "gui": true },
     { "key": "v", "label": "memory review", "description": "review pending auto-claims (promote/reject)", "gui": true },
     { "key": "l", "label": "plans", "description": "switch to plans view", "gui": true },
@@ -39,7 +39,10 @@
     "verbosity:"
   ],
   "deviations": {
-    "palette:queue": "no flutter queue route yet (documented deviation, command_palette.dart header comment)",
+    "palette:queue": "PARITY (2026-12-25): the GUI gained a queue route (/queue, router.dart:160) and a rail key 'q' (gui_section.dart:70); flipped gui:true. The prior 'no flutter queue route yet' deviation is obsolete.",
+    "sections:automations": "8-GUI-sections / 7-TUI-bindings split (F-01/F-03 amendment, plans/20261219-gui-rail-shell/master.md:106-124): the GUI rail enum has an automations section (gui_section.dart) with a rail-only 'a' key (TUI binds activity to 'a'; TUI-C2 stays c s l t e o q), so the rail renders no letter hint for it. Function is NOT missing on the TUI: the same scheduler plane is reachable via the tasks view's JOBS mode (tab cycles tasks->jobs->lineage, models/tasks.go:515-530) over scheduler.list_jobs (ListJobs, models/tasks.go:439) — the same data the GUI automations section lists via GET /api/v1/scheduler/jobs (automation_provider.dart). Only the affordance differs (dedicated rail section vs tasks-view mode); no palette row is tracked because the TUI exposes no 'automations' palette command.",
+    "status:tts at rest": "ACCEPTED deviation (2026-12-25 parity review, Check 2): the GUI carries a persistent tts on/off chip (chat_input.dart); the TUI shows a speaker indicator only WHILE SPEAKING ('🔊 speaking...', models/chat.go renderTTSIndicator) plus a transient 'TTS: <state>' status message on ctrl+t (app.go:1200). The at-rest enabled state is deliberately not rendered TUI-side: the ctrl+t toggle already echoes state and the status bar right zone is kept minimal. Revisit only if the owner asks for a persistent 'tts: on/off' chip.",
+    "status:verbosity label": "ACCEPTED cosmetic delta (2026-12-25 parity review, Check 2): the TUI status chip reads 'verbosity: <level>' (app.go statusChips) while the GUI chip reads 'verbose:<level>' (owner-mandated token in the GUI). Same data, different token; recorded rather than aligned because the TUI form is pinned by TestTUIStatusZones (layout_shell_test.go) AND by this manifest's own status_elements row \"verbosity:\" (TestParityStatusBarElements), so aligning would be a two-surface contract change for zero information gain.",
     "palette:plans": "TUI-C2 owner remap: plans is 'l' on both surfaces (projects took 'p', overwatch took 'o'). The GUI row is DERIVED from kSectionKeys (command_palette.dart), so the rail's 'l' and the palette's 'l' are one value and cannot drift; flipped gui:true in leaf 01-04.",
     "palette:projects": "TUI-C2 owner remap: projects is 'p' in the GUI palette too (was 'o' before leaf 01-04, which collided with the new overwatch key). Flipped gui:true in leaf 01-04.",
     "palette:overwatch": "TUI-C2 section key 'o', rail row 6. The GUI palette row is generated from GuiSection.overwatch + kSectionKeys, the same maps the rail renders, so the label and key agree by construction; flipped gui:true in leaf 01-04.",
