@@ -391,8 +391,12 @@ class SessionColumn extends ConsumerWidget {
     return Container(
       key: const ValueKey('session-column'),
       width: kSessionColumnWidth,
+      // Owner ruling 2026-12-25: whole-app gui-bg.png background — the
+      // column is transparent over the shell-level BackgroundImage (the
+      // pre-remake sidebar drew the image behind itself via
+      // TintedBackgroundImage; the shell mount replaces that per-surface
+      // layer), so no opaque surface fill here.
       decoration: BoxDecoration(
-        color: palette.surface,
         border: Border(right: BorderSide(color: palette.border, width: 1)),
       ),
       child: Column(

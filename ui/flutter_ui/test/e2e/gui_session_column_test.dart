@@ -74,14 +74,17 @@ void main() {
     child: MaterialApp.router(routerConfig: router),
   );
 
-  /// Pump the shell on the sessions route and settle its real daemon calls.
+  /// Pump the shell on the chat route and settle its real daemon calls.
   ///
-  /// The session list arrives over HTTP from the StubDaemon, triggered by
-  /// the sessions view's post-frame load. Only `runAsync` gives dio a real
-  /// event loop, so the pump and the wait happen inside it (the discipline
-  /// gui_flows_test.dart uses). Each row's `N msgs` count rides the SAME list
-  /// payload (`message_count`, issue #283), so there is no per-row work to
-  /// seed here: a row that mounted a message-count request would be the bug.
+  /// Owner ruling 2026-12-25: the sessions sidebar is a CHAT-PANE panel —
+  /// it never mounts on the sessions section — so these column tests pump
+  /// `/chat`. The session list arrives over HTTP from the StubDaemon,
+  /// triggered by the sessions view's post-frame load. Only `runAsync`
+  /// gives dio a real event loop, so the pump and the wait happen inside it
+  /// (the discipline gui_flows_test.dart uses). Each row's `N msgs` count
+  /// rides the SAME list payload (`message_count`, issue #283), so there is
+  /// no per-row work to seed here: a row that mounted a message-count
+  /// request would be the bug.
   Future<void> pumpSessions(WidgetTester tester, StubDaemon daemon) async {
     tester.view.physicalSize = const Size(1440, 900);
     tester.view.devicePixelRatio = 1.0;
@@ -89,10 +92,16 @@ void main() {
 
     container = ProviderContainer(overrides: stubOverrides(daemon));
     addTearDown(container.dispose);
-    router = buildRouter(initialLocation: '/sessions');
+    router = buildRouter(initialLocation: '/');
     addTearDown(router.dispose);
 
+    // Owner ruling 2026-12-25: the sidebar only mounts on the chat pane,
+    // and nothing on the chat route loads the session list (the sessions
+    // section's view used to do it). Kick the same load explicitly inside
+    // the real event loop (dio needs runAsync), so the column under test
+    // has data.
     await tester.runAsync(() async {
+      await container.read(sessionProvider.notifier).loadSessions();
       await tester.pumpWidget(app());
       final deadline = DateTime.now().add(const Duration(seconds: 10));
       while (DateTime.now().isBefore(deadline)) {

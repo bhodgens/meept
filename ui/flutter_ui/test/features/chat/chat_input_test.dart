@@ -446,6 +446,93 @@ void main() {
       final textField = tester.widget<TextField>(find.byType(TextField));
       expect(textField.controller!.text, 'hello\n');
     });
+
+    testWidgets(
+      'owner ruling 2026-12-25: enter-send hint is ghost text in the box',
+      (tester) async {
+        await tester.pumpWidget(
+          _buildTestApp(
+            child: const ChatInput(sessionId: 'test-session'),
+            agents: testAgents,
+          ),
+        );
+        await pumpBounded(tester);
+
+        final decoration = tester
+            .widget<TextField>(find.byType(TextField))
+            .decoration!;
+        expect(decoration.hintText, 'enter send...');
+
+        // Typing clears the hint (TextField behaviour) and the old keybind
+        // hint LINE under the chat is gone entirely.
+        expect(find.textContaining('shift+enter newline'), findsNothing);
+        expect(find.textContaining('esc stop turn'), findsNothing);
+      },
+    );
+
+    testWidgets('owner ruling 2026-12-25: composer auto-expands as you type', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _buildTestApp(
+          child: const ChatInput(sessionId: 'test-session'),
+          agents: testAgents,
+        ),
+      );
+      await pumpBounded(tester);
+
+      double fieldHeight() => tester.getSize(find.byType(TextField)).height;
+
+      await tester.enterText(find.byType(TextField), 'line one');
+      await pumpBounded(tester);
+      final atRest = fieldHeight();
+
+      // Grow line by line (the way typing/shift+enter does — a single
+      // >2-line replacement is the paste path, which deliberately stores a
+      // `{paste:N}` chip instead). Six short lines: past the 3-line
+      // minimum, within the 8-line cap.
+      var text = 'line one';
+      for (var i = 2; i <= 6; i++) {
+        text = '$text\nline $i';
+        await tester.enterText(find.byType(TextField), text);
+        await pumpBounded(tester);
+      }
+
+      expect(
+        tester
+            .widget<TextField>(find.byType(TextField))
+            .controller!
+            .text
+            .split('\n')
+            .length,
+        6,
+      );
+      expect(
+        fieldHeight(),
+        greaterThan(atRest),
+        reason:
+            'the entry box must grow past its 3-line minimum '
+            'as multiline text is typed (pre-remake behaviour)',
+      );
+    });
+
+    testWidgets(
+      'owner ruling 2026-12-25: mode buttons read steer / verbose:<level>',
+      (tester) async {
+        await tester.pumpWidget(
+          _buildTestApp(
+            child: const ChatInput(sessionId: 'test-session'),
+            agents: testAgents,
+          ),
+        );
+        await pumpBounded(tester);
+
+        expect(find.text('steer'), findsOneWidget);
+        expect(find.text('verbose:normal'), findsOneWidget);
+        expect(find.text('steer mode'), findsNothing);
+        expect(find.text('verbose normal'), findsNothing);
+      },
+    );
   });
 
   group('ChatInput - send button', () {
@@ -867,7 +954,9 @@ void main() {
 
   // ===== esc stop turn (issue #282) =====
   //
-  // The composer's hint line advertises 'esc stop turn'. These tests pin that
+  // Owner ruling 2026-12-25 retired the keybind hint LINE (the 'enter send'
+  // ghost text moved INSIDE the entry box), so nothing in the composer
+  // advertises the esc binding as text anymore. These tests still pin that
   // the binding actually stops through the SHARED stop path, that the cancel
   // lands in the transcript as a persistent notice, and that Escape keeps its
   // dismiss/blur meaning whenever the composer does not own the press.
@@ -960,8 +1049,11 @@ void main() {
           ),
         );
 
-        // The hint advertises the binding that is actually armed.
-        expect(find.textContaining('esc stop turn'), findsOneWidget);
+        // Owner ruling 2026-12-25: the keybind hint LINE is gone ('enter
+        // send...' is ghost text inside the entry box now), so nothing
+        // advertises the esc binding — the assertion that mattered is the
+        // stop path below.
+        expect(find.textContaining('esc stop turn'), findsNothing);
         expect(composerFocus(tester).hasFocus, isTrue);
 
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
@@ -1023,7 +1115,7 @@ void main() {
       expect(composerFocus(tester).hasFocus, isFalse);
     });
 
-    testWidgets('idle composer: the hint says dismiss and escape blurs', (
+    testWidgets('idle composer: escape blurs (hint line retired)', (
       tester,
     ) async {
       final (container, sdk, _) = await pumpComposer(
@@ -1031,9 +1123,10 @@ void main() {
         state: ChatState(messages: [seed('do the thing')]),
       );
 
-      // Hint and behaviour agree: no turn, no stop advertised.
+      // Owner ruling 2026-12-25: the hint line under the chat is gone, so
+      // neither esc binding is advertised as text anywhere.
       expect(find.textContaining('esc stop turn'), findsNothing);
-      expect(find.textContaining('esc dismiss'), findsOneWidget);
+      expect(find.textContaining('esc dismiss'), findsNothing);
 
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await pumpBounded(tester);

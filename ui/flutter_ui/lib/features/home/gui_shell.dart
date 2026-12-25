@@ -12,6 +12,7 @@ import '../../providers/status_message_provider.dart';
 import '../../providers/tool_exit_guard.dart';
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
+import '../../widgets/background_image.dart';
 import '../../widgets/command_palette.dart' show CommandPalette;
 
 import 'section_content.dart';
@@ -175,76 +176,142 @@ class _GuiShellState extends ConsumerState<GuiShell> {
       controller: _leaderController,
       child: Material(
         color: palette.background,
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            GuiRail(
-              key: kRailContainerKey,
-              section: widget.section,
-              compact: compact,
-              onSection: _selectSection,
-              onTools: _openToolsMenu,
-              onSettings: _openSettings,
-            ),
-            if (_columnOpen)
-              SizedBox(
-                width: kContextColumnWidth,
-                child: widget.column ?? const SessionColumn(),
-              ),
-            Expanded(
-              child: KeyedSubtree(
-                key: const ValueKey('gui-centre-pane'),
-                child: Column(
-                  children: [
-                    GuiTopBar(
-                      section: widget.section,
-                      session: session,
-                      drawerOpen: _drawerOpen,
-                      onToggleDrawer: _toggleDrawer,
-                      onSearch: widget.onSearch ?? _openCommandPalette,
-                      onFind:
-                          widget.onFind ??
-                          () => unawaited(_goGuarded(context.goToolSearch)),
-                      onConnectionTap:
-                          widget.onConnectionTap ??
-                          () => showConnectionStatus(context),
+        // Owner ruling 2026-12-25 (supersedes the plan's per-surface
+        // gui-bg.png mount contract): the background image is a WHOLE-APP
+        // surface. One BackgroundImage mounts at the shell root, behind the
+        // rail, the sessions column, the centre pane AND the context
+        // drawer; the side chrome below draws transparent so the image
+        // shows through subdued everywhere (single mount per shell tree —
+        // never a nested second mount inside a child pane).
+        child: BackgroundImage(
+          child: Stack(
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  GuiRail(
+                    key: kRailContainerKey,
+                    section: widget.section,
+                    compact: compact,
+                    onSection: _selectSection,
+                    onTools: _openToolsMenu,
+                    onSettings: _openSettings,
+                  ),
+                  // Owner ruling 2026-12-25: the sessions sidebar is a
+                  // CHAT-PANE panel, like the pre-remake sidebar
+                  // (sidebar_home_screen.dart) was. It never mounts on the
+                  // other sections.
+                  if (widget.section == GuiSection.chat && _columnOpen)
+                    SizedBox(
+                      width: kContextColumnWidth,
+                      child: widget.column ?? const SessionColumn(),
                     ),
-                    Expanded(
-                      child:
-                          widget.body ??
-                          SectionContent(
+                  Expanded(
+                    child: KeyedSubtree(
+                      key: const ValueKey('gui-centre-pane'),
+                      child: Column(
+                        children: [
+                          GuiTopBar(
                             section: widget.section,
-                            activeSession: session,
+                            session: session,
+                            drawerOpen: _drawerOpen,
+                            onToggleDrawer: _toggleDrawer,
+                            onSearch: widget.onSearch ?? _openCommandPalette,
+                            onFind:
+                                widget.onFind ??
+                                () =>
+                                    unawaited(_goGuarded(context.goToolSearch)),
+                            onConnectionTap:
+                                widget.onConnectionTap ??
+                                () => showConnectionStatus(context),
                           ),
+                          Expanded(
+                            child:
+                                widget.body ??
+                                SectionContent(
+                                  section: widget.section,
+                                  activeSession: session,
+                                ),
+                          ),
+                          GuiFooter(section: widget.section, session: session),
+                        ],
+                      ),
                     ),
-                    GuiFooter(section: widget.section, session: session),
-                  ],
-                ),
+                  ),
+                  // GUI-C2's "collapsed means exactly 0 width" stands: the
+                  // slot never consumes layout while collapsed. Owner ruling
+                  // 2026-12-25 (supersedes the 0-affordance reading): the
+                  // collapse control must leave a VISIBLE affordance behind,
+                  // so the reopen chevrons are painted as edge OVERLAYS on
+                  // the Stack (the pre-remake sidebar's `_SidebarToggle`
+                  // idiom), not as extra Row width that would squeeze the
+                  // centre pane.
+                  SizedBox(
+                    key: kContextDrawerSlotKey,
+                    width: _drawerOpen ? kContextDrawerWidth : 0,
+                    child: _drawerOpen
+                        ? Focus(
+                            key: kContextDrawerFocusKey,
+                            focusNode: _drawerFocusNode,
+                            child:
+                                widget.drawer ??
+                                ContextDrawer(
+                                  tab: _drawerTab,
+                                  onTab: _selectDrawerTab,
+                                  onClose: _closeDrawer,
+                                ),
+                          )
+                        : null,
+                  ),
+                ],
               ),
-            ),
-            // GUI-C2: collapsed means exactly 0 width, not hidden-but-
-            // allocated. The slot stays in the Row so a test (and a reader of
-            // the tree) can see the width go to zero, and the body is
-            // unmounted (the tab choice lives in the shell, so nothing is
-            // lost by it).
-            SizedBox(
-              key: kContextDrawerSlotKey,
-              width: _drawerOpen ? kContextDrawerWidth : 0,
-              child: _drawerOpen
-                  ? Focus(
-                      key: kContextDrawerFocusKey,
-                      focusNode: _drawerFocusNode,
-                      child:
-                          widget.drawer ??
-                          ContextDrawer(
-                            tab: _drawerTab,
-                            onTab: _selectDrawerTab,
-                            onClose: _closeDrawer,
-                          ),
-                    )
-                  : null,
-            ),
-          ],
+              // Collapsed-drawer reopen affordance: a chevron strip
+              // overlaid at the window's right edge (owner ruling
+              // 2026-12-25: a single click must expand the drawer again).
+              if (!_drawerOpen)
+                Positioned(
+                  right: 0,
+                  top: 0,
+                  bottom: 0,
+                  child: _ReopenStrip(
+                    key: const ValueKey('context-drawer-reopen'),
+                    onOpen: _openDrawer,
+                    icon: Icons.chevron_left,
+                    semanticLabel: 'open context panel',
+                    edge: BorderSide(color: palette.border),
+                  ),
+                ),
+              // Sessions sidebar collapse/reopen chevrons, chat pane only
+              // (owner ruling 2026-12-25; overlay idiom ported from the
+              // pre-remake `_SidebarToggle`).
+              if (widget.section == GuiSection.chat && _columnOpen)
+                Positioned(
+                  left: kRailWidthExpanded + kContextColumnWidth,
+                  top: 0,
+                  bottom: 0,
+                  child: _ReopenStrip(
+                    key: const ValueKey('session-column-collapse'),
+                    onOpen: _closeColumn,
+                    icon: Icons.chevron_left,
+                    semanticLabel: 'collapse sessions sidebar',
+                    edge: BorderSide(color: palette.border),
+                  ),
+                ),
+              if (widget.section == GuiSection.chat && !_columnOpen)
+                Positioned(
+                  left: kRailWidthExpanded,
+                  top: 0,
+                  bottom: 0,
+                  child: _ReopenStrip(
+                    key: const ValueKey('session-column-reopen'),
+                    onOpen: _openColumn,
+                    icon: Icons.chevron_right,
+                    semanticLabel: 'open sessions sidebar',
+                    edge: BorderSide(color: palette.border),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -476,6 +543,24 @@ class _GuiShellState extends ConsumerState<GuiShell> {
 
   void _toggleDrawer() => _setDrawerOpen(!_drawerOpen);
 
+  /// Owner ruling 2026-12-25: the collapsed drawer strip must re-open the
+  /// drawer on a single click.
+  void _openDrawer() => _setDrawerOpen(true);
+
+  /// Re-open the collapsed sessions sidebar (same click-to-expand contract
+  /// as the drawer strip; ported from the pre-remake sidebar's chevron
+  /// toggle in sidebar_home_screen.dart `_SidebarToggle`).
+  void _openColumn() {
+    setState(() => _columnOpen = true);
+  }
+
+  /// Collapse the sessions sidebar (chat pane only, owner ruling
+  /// 2026-12-25). The reopen chevron overlay stays visible at the left
+  /// edge, so this is never a dead end.
+  void _closeColumn() {
+    setState(() => _columnOpen = false);
+  }
+
   /// Single place that moves the drawer, so the narrow-window yield rule
   /// (opening one side panel closes the other) can never be skipped by a
   /// caller.
@@ -583,5 +668,46 @@ class _GuiShellState extends ConsumerState<GuiShell> {
     ref.read(taskProvider.notifier).loadTasks();
     ref.read(agentProvider.notifier).loadAgents();
     ref.read(currentProjectProvider.notifier).refresh();
+  }
+}
+
+/// Slim vertical chevron affordance overlaid on a panel edge (owner ruling
+/// 2026-12-25). Ported from the pre-remake sidebar's `_SidebarToggle`
+/// (sidebar_home_screen.dart, deleted in 178da2442): a narrow clickable
+/// strip with a chevron, overlaid so it never consumes layout width.
+/// Used for the context drawer's collapse/reopen pair and the sessions
+/// sidebar's collapse/reopen pair.
+class _ReopenStrip extends StatelessWidget {
+  const _ReopenStrip({
+    super.key,
+    required this.onOpen,
+    required this.icon,
+    required this.semanticLabel,
+    required this.edge,
+  });
+
+  final VoidCallback onOpen;
+  final IconData icon;
+  final String semanticLabel;
+  final BorderSide edge;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = CyberpunkColors.active;
+    return Semantics(
+      button: true,
+      label: semanticLabel,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: onOpen,
+          child: Container(
+            width: 18,
+            decoration: BoxDecoration(border: Border(left: edge)),
+            child: Icon(icon, size: 14, color: palette.textMuted),
+          ),
+        ),
+      ),
+    );
   }
 }

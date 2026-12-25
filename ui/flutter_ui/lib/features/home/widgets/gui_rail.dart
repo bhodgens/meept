@@ -86,8 +86,10 @@ class GuiRail extends StatelessWidget {
     return SizedBox(
       width: compact ? kRailWidthCompact : kRailWidthExpanded,
       child: DecoratedBox(
+        // Owner ruling 2026-12-25: whole-app gui-bg.png background — the
+        // rail is transparent chrome over the shell-level BackgroundImage,
+        // never an opaque surface.
         decoration: BoxDecoration(
-          color: CyberpunkColors.black,
           border: Border(
             right: BorderSide(color: CyberpunkColors.lightGray, width: 1),
           ),

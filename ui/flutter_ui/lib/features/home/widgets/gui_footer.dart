@@ -53,7 +53,8 @@ class GuiFooter extends ConsumerWidget {
       key: const ValueKey('gui-footer'),
       height: kFooterHeight,
       decoration: BoxDecoration(
-        color: palette.background,
+        // Owner ruling 2026-12-25: whole-app gui-bg.png background — the
+        // footer is transparent over the shell-level BackgroundImage.
         border: Border(top: BorderSide(color: palette.border)),
       ),
       padding: const EdgeInsets.symmetric(horizontal: 10),
