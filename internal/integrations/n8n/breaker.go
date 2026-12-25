@@ -70,6 +70,12 @@ type breaker struct {
 
 	wake chan struct{} // open-transition signal for the probe loop
 
+	// onRecovery is the leaf-09 episode hook: invoked exactly once per
+	// open(via halfOpen)->closed transition, OUTSIDE the mutex, with the
+	// outage start stamped RFC3339 as the episode id (disk-stable across
+	// daemon restarts — the promotion auto-retry bookkeeping keys on it).
+	onRecovery func(episodeID string)
+
 	now   func() time.Time
 	sleep func(time.Duration)
 }
@@ -105,6 +111,22 @@ func (c *Client) BreakerState() string {
 	c.brk.mu.Lock()
 	defer c.brk.mu.Unlock()
 	return c.brk.state
+}
+
+// OnRecovery registers a callback fired once per breaker recovery: the
+// open(via halfOpen)->closed transition (leaf 09's retry-after-episode
+// hook). episodeID is the outage start as RFC3339 — deterministic across
+// daemon restarts, so consumers can persist "already retried this episode"
+// state on disk. Pass nil to clear. The callback runs on the goroutine
+// that closed the breaker, OUTSIDE the breaker mutex; it must not block.
+// Set before any concurrent use of the client.
+func (c *Client) OnRecovery(fn func(episodeID string)) {
+	if c.brk == nil {
+		return
+	}
+	c.brk.mu.Lock()
+	defer c.brk.mu.Unlock()
+	c.brk.onRecovery = fn
 }
 
 // callWithBreaker is the single seam every C1 method rides (hooked at
@@ -156,6 +178,7 @@ func (c *Client) breakerRecord(tool string, err error) {
 
 	c.brk.mu.Lock()
 	warn, info, outage := false, false, time.Duration(0)
+	var recoveryFn func(string)
 	switch c.brk.state {
 	case breakerClosed:
 		if transport {
@@ -196,6 +219,7 @@ func (c *Client) breakerRecord(tool string, err error) {
 			c.brk.stepIdx = 0
 			c.brk.trial = false
 			c.brk.episodeLog = false
+			recoveryFn = c.brk.onRecovery
 		}
 	case breakerOpen:
 		// Unreachable: breakerGate rejects calls while open; a halfOpen
@@ -211,6 +235,12 @@ func (c *Client) breakerRecord(tool string, err error) {
 	}
 	if info {
 		slog.Info("n8n breaker closed", "outage_duration", outage)
+	}
+	// Recovery episode hook (leaf 09): outside the mutex, once per closed
+	// transition; the episode id is the outage start as RFC3339 so it is
+	// stable across daemon restarts (disk-state retry bookkeeping).
+	if recoveryFn != nil {
+		recoveryFn(outageStart.UTC().Format(time.RFC3339))
 	}
 }
 

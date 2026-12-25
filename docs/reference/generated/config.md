@@ -49,6 +49,7 @@ Package config provides configuration loading and validation for meept.
 - [func NormalizeLedgerDefaults\(c \*LedgerConfig\)](<#NormalizeLedgerDefaults>)
 - [func NormalizeMCPDefaults\(c \*MCPConfig\)](<#NormalizeMCPDefaults>)
 - [func NormalizeMemoryTiersDefaults\(mt \*MemoryTiersConfig\)](<#NormalizeMemoryTiersDefaults>)
+- [func NormalizeN8nDefaults\(n \*N8nConfig\)](<#NormalizeN8nDefaults>)
 - [func NormalizeOTLPMetricsDefaults\(c \*OTLPMetricsConfig\)](<#NormalizeOTLPMetricsDefaults>)
 - [func NormalizeOTLPTracesDefaults\(c \*OTLPTracesConfig\)](<#NormalizeOTLPTracesDefaults>)
 - [func NormalizePlansDefaults\(c \*PlansConfig\)](<#NormalizePlansDefaults>)
@@ -291,6 +292,8 @@ Package config provides configuration loading and validation for meept.
   - [func LoadModelsConfigDefault\(\) \(\*ModelsConfig, error\)](<#LoadModelsConfigDefault>)
 - [type MultiAgentConfig](<#MultiAgentConfig>)
 - [type MultiUserConfig](<#MultiUserConfig>)
+- [type N8nConfig](<#N8nConfig>)
+- [type N8nPromotionConfig](<#N8nPromotionConfig>)
 - [type NativeConfig](<#NativeConfig>)
 - [type NotificationsConfig](<#NotificationsConfig>)
 - [type OAuthConfig](<#OAuthConfig>)
@@ -363,6 +366,7 @@ Package config provides configuration loading and validation for meept.
 - [type SafetyConfig](<#SafetyConfig>)
 - [type SandboxConfig](<#SandboxConfig>)
 - [type SchedulerConfig](<#SchedulerConfig>)
+  - [func \(c SchedulerConfig\) EffectiveDefaultPermission\(\) string](<#SchedulerConfig.EffectiveDefaultPermission>)
   - [func \(c SchedulerConfig\) EffectiveOneShotWindow\(\) time.Duration](<#SchedulerConfig.EffectiveOneShotWindow>)
 - [type SeatbeltRuntimeConfig](<#SeatbeltRuntimeConfig>)
 - [type SecretSources](<#SecretSources>)
@@ -578,6 +582,13 @@ Package config provides configuration loading and validation for meept.
 	const (
 	    DefaultOTLPEndpoint       = "http://localhost:4317"
 	    DefaultOTLPExportInterval = 30 * time.Second
+	)
+
+<a name="DefaultN8nPreviewInterval"></a>C9 interval defaults.
+
+	const (
+	    DefaultN8nPreviewInterval = 5 * time.Minute
+	    DefaultN8nDriftInterval   = 24 * time.Hour
 	)
 
 <a name="RumbleGPUMemoryUtilizationDefault"></a>Rumble GPU\-fraction safety bounds \(the documented coexistence range in the VoiceRumbleRuntimeConfig comment\): the sidecar shares one RTX 3060 with qwen3\-tts, so vLLM's 0.92 default is unsafe. Shared by the config load\-boundary normalizer and the daemon spawn renderer so the clamp has ONE source of truth \(bughunt 2026\-11\-19 M18/H1\).
@@ -931,6 +942,13 @@ NormalizeMCPDefaults restores the default\-on version check for configs that omi
 	func NormalizeMemoryTiersDefaults(mt *MemoryTiersConfig)
 
 NormalizeMemoryTiersDefaults clamps invalid memory.tiers values to their defaults \(wiring\-gap leaf 03\-tierpolicy\-daemon T1; mirrors tierpolicy.ResolveTiersConfig and NormalizeTierPolicyDefaults so all three tier knob sets behave identically at the load boundary\). A disabled config is left untouched \(inert engine; nothing consumes the knob values while off, so the template's documented defaults survive verbatim\). An enabled config gets every unset/negative field resolved \(0.9 / 0.8 / 300s / 30d retention / 30d staleness / 0.1 usefulness floor\). Idempotent: feeding resolved values through again is a no\-op.
+
+<a name="NormalizeN8nDefaults"></a>
+## func NormalizeN8nDefaults
+
+	func NormalizeN8nDefaults(n *N8nConfig)
+
+NormalizeN8nDefaults clamps non\-positive n8n interval knobs at the load boundary \(C9 defaults; the NormalizePlansDefaults clamp posture\). The Enabled flag is never forced. Behavior when disabled is unchanged by the clamps: no wiring path reads the intervals unless Enabled.
 
 <a name="NormalizeOTLPMetricsDefaults"></a>
 ## func NormalizeOTLPMetricsDefaults
@@ -2321,6 +2339,12 @@ Config is the root configuration structure loaded from meept.toml.
 	    GitHub              GitHubConfig              `json:"github"               toml:"github"`
 	    Intake              IntakeConfig              `json:"intake"               toml:"intake"`
 	    Hygiene             HygieneConfig             `json:"hygiene"              toml:"hygiene"`
+	    // N8n configures the opt-in skill-to-workflow promotion subsystem
+	    // (plan 20261224-n8n-promotion C9): client + breaker probe, preview
+	    // sweeper, drift loop, scanner policy, secrets-broker token selector.
+	    // Absent/zero block = feature dark (no client, no sweepers; the
+	    // bridge's promote branch fails the plan with a visible reason).
+	    N8n N8nConfig `json:"n8n" toml:"n8n"`
 	    // Tools is the ROOT [tools] section (registry tool-execution
 	    // defaults, HI-3) — NOT the nested [agent.tools] (AgentToolsConfig)
 	    // above. The daemon arms tools.Registry from it at construction.
@@ -3613,9 +3637,9 @@ Defaults \(DefaultHygieneConfig, seeded in DefaultConfig\):
 - WorktreeRoot "" = per\-project \<project\>/.git\-worktrees \(the existing CreateWorktree behavior — kept\)
 - ScratchRoots empty = the session scratch root only. The session scratch dir is always admitted and is NOT listed here; this list is the EXTRA daemon\-level roots. Tilde\-prefixed entries are \~\-expanded at load \(expandConfigPaths, the fs\_roots tilde posture\).
 - BigScratchRoot "" = no big\-scratch root admitted
-- CloseoutGate "warn" = the gate observes, never blocks
+- CloseoutGate "warn" = the gate observes, never blocks. WIRED \(issue \#318\): \`meept worktree audit\` reads it as the DEFAULT posture when \-\-mode is absent \(cmd/meept/worktree.go\), so the dumb bare\-\`meept worktree audit\` hook is config\-driven; \-\-mode is the explicit override.
 - PruneMergedWorktrees false
-- ScratchMaxAgeDays 14
+- ScratchMaxAgeDays 14 = ADVISORY / future\-consumer \(issue \#318 disposition\): validated and defaulted here, but its production reader is the upcoming option\-C hygiene worker \(plans/20261221\-worktree\-hygiene\-worker\-design.md\). Until that worker lands, changing this value has no runtime effect.
 
 	type HygieneConfig struct {
 	    WorktreeRoot         string   `json:"worktree_root"          json5:"worktree_root"          toml:"worktree_root"`
@@ -4894,6 +4918,66 @@ Disabled by default: when Enabled is false, the daemon never constructs an auth.
 	    UsersFile string `json:"users_file" toml:"users_file"`
 	}
 
+<a name="N8nConfig"></a>
+## type N8nConfig
+
+N8nConfig configures the n8n skill\-to\-workflow promotion subsystem \(plan 20261224\-n8n\-promotion, contract C9\). The subsystem is OPT\-IN — Enabled defaults FALSE and ships dark \(docs/agents/opt\-in\-defaults.md\): a disabled or absent block means no client, no sweepers, no drift loop, and the evolver promote\_workflow approval bridge fails the plan with a visible "n8n not configured" reason instead of applying anything.
+
+PromoterToken is NEVER secret material: it names a secrets source, resolved at wiring time exactly like \[github\].token\_secret — an existing file path \(after \~ / MEEPT\_HOME expansion, read as a whitespace\-trimmed token file, owner\-only perms required\) or otherwise a named secret in the \[secrets\] broker. The token value never lives in this config and is never logged.
+
+The daemon\-side client rides n8n's built\-in instance MCP server \(master.md §Architecture\); BaseURL is the instance root, the client appends /mcp\-server/http itself.
+
+	type N8nConfig struct {
+	    // Enabled turns on the promotion subsystem: client + probe loop,
+	    // preview sweeper, drift loop, bridge publish branch, n8n.* RPC/CLI
+	    // verbs (default false, opt-in).
+	    Enabled bool `json:"enabled" toml:"enabled"`
+	
+	    // BaseURL is the n8n instance root (e.g. "http://10.9.8.47:5678").
+	    // Required when Enabled — an enabled block without a base_url wires
+	    // nothing (the daemon logs the refusal once at boot).
+	    BaseURL string `json:"base_url" toml:"base_url"`
+	
+	    // PromoterToken is the token SELECTOR (file path or [secrets]
+	    // broker name), not the token. See the type comment.
+	    PromoterToken string `json:"promoter_token" toml:"promoter_token"`
+	
+	    // PreviewInterval is the pending-promotion preview sweep cadence
+	    // (C9 default 5m; <=0 resolves to the default at the load boundary).
+	    PreviewInterval time.Duration `json:"preview_interval" toml:"preview_interval"`
+	
+	    // DriftInterval is the promoted-workflow drift check cadence
+	    // (C9 default 24h; <=0 resolves to the default).
+	    DriftInterval time.Duration `json:"drift_interval" toml:"drift_interval"`
+	
+	    // Promotion holds the C6 scanner policy for the [n8n.promotion]
+	    // subblock.
+	    Promotion N8nPromotionConfig `json:"promotion" toml:"promotion"`
+	}
+
+<a name="N8nPromotionConfig"></a>
+## type N8nPromotionConfig
+
+N8nPromotionConfig mirrors promotion.ScanConfig \(master.md C6\) field for field; zero values select the scanner's own defaults \(DefaultBlockedNodes, DefaultMinInterval 300s, DefaultMaxNodes 40\).
+
+	type N8nPromotionConfig struct {
+	    // AllowedHosts is the case-insensitive host allowlist every
+	    // httpRequest node URL must satisfy (host_not_allowed / dynamic_url
+	    // block rules). The special token "meept-daemon" is expanded to the
+	    // daemon callback host by the wiring before Scan runs.
+	    AllowedHosts []string `json:"allowed_hosts" toml:"allowed_hosts"`
+	
+	    // BlockedNodes overrides the C6 deny-list; empty = scanner defaults.
+	    BlockedNodes []string `json:"blocked_nodes" toml:"blocked_nodes"`
+	
+	    // MinInterval is the minimum schedule trigger spacing
+	    // (schedule_too_frequent block rule). <=0 -> 300s default.
+	    MinInterval time.Duration `json:"min_interval" toml:"min_interval"`
+	
+	    // MaxNodes bounds the too_many_nodes warn rule. <=0 -> 40 default.
+	    MaxNodes int `json:"max_nodes" toml:"max_nodes"`
+	}
+
 <a name="NativeConfig"></a>
 ## type NativeConfig
 
@@ -5594,6 +5678,13 @@ ProjectsConfig holds configuration for the project system.
 	    // readers — the live knob is security.fence_allow_read. A stale
 	    // projects.allow_read_system_paths key loads cleanly and is ignored.
 	    AutoSyncOnAttach bool `json:"auto_sync_on_attach"            toml:"auto_sync_on_attach"`
+	    // WorktreeRoot is WIRED (issue #318): populated from
+	    // hygiene.worktree_root at the daemon boot site
+	    // (components_boot_session.go) and consumed by CreateWorktree
+	    // (internal/project/worktree.go). Non-empty means worktrees are created
+	    // under <root>/<projectID>/<id>; empty keeps the per-project
+	    // <project>/.git-worktrees default byte-identical.
+	    WorktreeRoot string `json:"worktree_root"                   toml:"worktree_root"`
 	}
 
 <a name="PromptMaskingConfig"></a>
@@ -6095,7 +6186,34 @@ SchedulerConfig holds scheduler settings.
 	    // ("2h", "30m"); zero-value/empty/unparseable = DefaultOneShotWindow
 	    // (2h) — see EffectiveOneShotWindow.
 	    OneShotWindow string `json:"one_shot_window" toml:"one_shot_window"`
+	
+	    // DeliveryFloorSeconds is the C4 delivery floor in seconds ([scheduler]
+	    // delivery_floor_seconds, master A1 R15): after an accepted target-kind
+	    // delivery the job refuses further deliveries until now+floor passes
+	    // (cross-restart backstop to the in-memory overlap guard). Zero/absent =
+	    // scheduler.DefaultDeliveryFloorSeconds (60); the effective floor is
+	    // always clamped to at least 1s. A per-job JobConfig.FloorSeconds > 0
+	    // overrides this knob.
+	    DeliveryFloorSeconds int `json:"delivery_floor_seconds" toml:"delivery_floor_seconds"`
+	
+	    // DefaultPermission is the C6 [scheduler] default_permission knob
+	    // (master A1 R13): applied by the AGENT HANDLER at delivery time when
+	    // a scheduler chat.request carries no posture. Never retro-applied —
+	    // persisted JobConfig rows stay untouched, and deliver()'s unset path
+	    // stays byte-identical (D2). Valid values are ""/full/
+	    // workspace-write/read-only; any other value is ignored (no-knob).
+	    // Plain string, no parsing hazards (A3-11 lesson). Interactive turns
+	    // are never affected: the knob only reads out for scheduler-stamped
+	    // deliveries.
+	    DefaultPermission string `json:"default_permission" toml:"default_permission"`
 	}
+
+<a name="SchedulerConfig.EffectiveDefaultPermission"></a>
+### func \(SchedulerConfig\) EffectiveDefaultPermission
+
+	func (c SchedulerConfig) EffectiveDefaultPermission() string
+
+EffectiveDefaultPermission resolves the default\_permission knob to a valid posture string, following EffectiveOneShotWindow's zero\-value pattern: unset/empty/unrecognised = "" \(no knob = today's behavior\).
 
 <a name="SchedulerConfig.EffectiveOneShotWindow"></a>
 ### func \(SchedulerConfig\) EffectiveOneShotWindow

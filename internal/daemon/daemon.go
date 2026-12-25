@@ -1224,6 +1224,13 @@ func New(cfg *Config) (daemon *Daemon, err error) {
 		if _, err := components.wireEvolverApprovalBridge(); err != nil {
 			logger.Warn("Failed to wire evolver approval bridge", "error", err)
 		}
+
+		// n8n promotion subsystem (leaf 09): client + probe, preview
+		// sweeper, drift loop, breaker-recovery auto-retry. Opt-in:
+		// [n8n].enabled=false (default) constructs nothing. Same ordering
+		// note as initializeSkillEvolver — the sweeper lists plans
+		// through the plan managers, which exist by now.
+		components.initializeN8nPromotion(fullCfg, logger)
 	}
 
 	// Register skills handlers (direct RPC closures — there is no bus path
@@ -1680,6 +1687,13 @@ func New(cfg *Config) (daemon *Daemon, err error) {
 	// snapshot source. Pure wiring of the existing nil-safe handler —
 	// a daemon without [intake] answers the disabled envelope.
 	registerIntakeStatusRPC(components, rpcServer, logger)
+
+	// n8n.status / n8n.retry / n8n.retry_all / n8n.abandon / n8n.revoke
+	// RPC (leaf 09): registers over the promotion component handles, all
+	// nil-safe — a daemon without [n8n] answers n8n.status with the
+	// not-configured envelope (intake.status posture), never "method not
+	// found".
+	registerN8nPromotionRPC(components, rpcServer, logger)
 
 	// goal.graph RPC (mission-control-foundation leaf 05, contract C3
 	// join): registered over the live plan/task/metrics handles + a

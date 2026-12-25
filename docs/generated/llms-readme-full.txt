@@ -143,6 +143,7 @@ Source: https://github.com/bhodgens/meept
   - Model Rating (Work-Quality Verdicts)
   - Models CLI
   - Multi-Participant Agent Communication
+  - n8n Skill-to-Workflow Promotion
   - Office Skills (docx, pptx, xlsx)
   - Output Filters
   - Pkg (Shared Security Package)
@@ -33192,6 +33193,117 @@ Add to `~/.claude/settings.json`:
 
 ---
 
+## n8n Skill-to-Workflow Promotion
+
+> Source: `workflows/n8n-promotion.md`
+
+Feature doc for plan `docs/plans/20261224-n8n-promotion` (contracts
+C1–C10 live in its `master.md`). The subsystem turns repeated procedural
+work the skill evolver would otherwise promote into markdown into **n8n
+workflows**, with ONE human affirmation — matching the step count of a
+skill create/update (R3). Everything here ships **opt-in dark**:
+`[n8n].enabled=false` is the default and the behavior is byte-identical
+to a config without the block.
+
+Related surfaces: the agent-facing MCP catalog entry and instance setup
+live in `docs/workflows/external-integrations.md` (§n8n Instance MCP
+Integration); this doc covers the daemon-side promotion actuator.
+
+## Subsystem map
+
+| Piece | Package / file | Role |
+|-------|----------------|------|
+| Typed client | `internal/integrations/n8n` (`client.go`, `rpc.go`, `types.go`) | C1: one Go method per instance-MCP tool over JSON-RPC streamable HTTP (`{base_url}/mcp-server/http`), bearer PAT |
+| Breaker | `internal/integrations/n8n/breaker.go` | C3: fail-open state machine (closed/open/halfOpen), probe via `/healthz`, backoff 30s→900s, episode logs; `OnRecovery` emits one episode id per recovery |
+| Scanner | `internal/integrations/n8n/promotion/scanner.go` | C6: structural policy (blocked nodes, host allowlist, dynamic URLs, schedule floor, node budget) |
+| Registry | `internal/integrations/n8n/promotion/registry.go` | C5: SQLite ledger (`$MEEPT_HOME/n8n-registry.db`) of promoted workflows + drift checks |
+| Preview sweeper | `internal/integrations/n8n/promotion/preview.go` | C4: pending promote plans `none → created → tested` (create-inactive, dry-run, trace + credential + egress disclosure rendered into the plan) |
+| Publish actuator | `internal/integrations/n8n/promotion/publish.go` | C4: post-affirmation `tested → published` on the PINNED version id, enforcement scan, registry row, audit line |
+| Daemon wiring | `internal/daemon/n8n_wiring.go` | leaf 09: client + probe + sweeper + drift loop + breaker-recovery auto-retry + `PlanSource` adapter + `WorkflowView` adapter |
+| Approval bridge | `internal/daemon/evolver_approval_bridge.go`, `n8n_bridge.go` | dispatch on plan action: `promote_workflow` → PublishApproved, else the skill actuator (untouched) |
+| RPC | `internal/rpc/n8n.go`, `internal/daemon/n8n_rpc.go` | `n8n.status` / `n8n.retry` / `n8n.retry_all` / `n8n.abandon` / `n8n.revoke` |
+| CLI | `cmd/meept/n8n.go` | `meept n8n status|retry <plan-id>|retry-all|abandon <plan-id>|revoke-all` |
+| Proposal type | `internal/skills/lifecycle` (C8) | `promote_workflow` action; reflection type `n8n_promote` maps to it |
+
+## Config reference (`[n8n]`, contract C9)
+
+See the commented template block in `config/meept.json5`.
+
+- `enabled` (default **false**) — the whole subsystem's master switch.
+- `base_url` — instance root; required when enabled (the client appends
+  `/mcp-server/http` itself).
+- `promoter_token` — a **selector, never secret material**: an existing
+  file path (owner-only 0600, else refused) or a `[secrets]` broker name.
+  Resolution mirrors `[github].token_secret` exactly
+  (`internal/daemon/github_wiring.go`); the value is never logged.
+- `preview_interval` (default 5m) / `drift_interval` (default 24h) —
+  `time.Duration` fields; the json5 loader converts duration strings.
+- `[n8n.promotion]` — the C6 scan policy: `allowed_hosts`,
+  `blocked_nodes` (empty = scanner defaults), `min_interval` (300s),
+  `max_nodes` (40). `allowed_hosts` may carry the token `meept-daemon`,
+  which the wiring expands to the daemon's HTTP callback hosts (C10).
+
+## Security model
+
+- **Dedicated member user.** The actuator connection authenticates as
+  `meept-promoter`, a member-role n8n user whose personal project holds
+  only deliberately seeded "promotable" credentials. Member tokens cannot
+  enumerate credentials beyond accessible ones; `create_workflow_from_code`
+  auto-assigns credentials only inside that project (master.md Notes).
+- **Agent vs actuator split.** Agents reach n8n only through the separate,
+  narrow MCP catalog connection (`config/mcp_servers.json5`, execute
+  family: search/read/execute). Builder tools (`create_workflow_from_code`,
+  `test_workflow`, `publish_workflow`, `update_workflow`, …) stay
+  actuator-only: no per-agent allowlist may expose them (R4). Nothing
+  enforces this in code — the convention lives here and in
+  `docs/workflows/external-integrations.md`; reviewers enforce it in PRs.
+- **Pinned versionId.** The human affirms a specific dry-run trace;
+  publish sends `versionId` (C1) — the current draft head is never
+  published, and drift detection (C5) catches any later re-publish.
+- **Publish refuses on ANY block finding** from the C6 scan re-run against
+  the fetched instance state — no per-plan override (R3 posture).
+- **Kill switch.** `meept n8n revoke-all` unpublishes every active row in
+  the registry; `abandon` unpublishes + archives one.
+
+## Fail-open matrix (R1)
+
+| Path | n8n down / breaker open |
+|------|-------------------------|
+| Agent MCP path | not breaker-gated (separate MCP manager); errors surface as ordinary MCP results |
+| Preview sweep | skip tick, one Warn per outage episode, no plan state change, re-drive on close |
+| Publish (post-approval) | plan stays **approved + tested** with the `publish:transient` promo-error marker — never `failed`; auto-retry exactly ONCE per breaker episode (`OnRecovery` → `RetryTransientApproved`, episode id = outage-start RFC3339, survives restarts), then terminal handoff to the operator (R2) |
+| Drift loop | skip cycle entirely, single episode log |
+
+## R2 operator states (`meept plans show` / CLI verbs)
+
+The C4 stage lives in the plan file's Meta (`promo-stage`); the CLI
+renders `plan id + stage + reason` for every verb.
+
+| What the user sees | Meaning | Verb |
+|--------------------|---------|------|
+| stage `none`/`created`, plan pending_approval | preview not finished | `n8n retry <id>` (runs one sweep pass now) |
+| stage `tested`, pending_approval | trace + disclosure ready | `plans approve <id>` — the single affirmation |
+| stage `tested`, approved, `promo-error: publish:transient…` | approved, publish hit an outage | `n8n retry <id>` / `retry-all` (auto-retry already consumed its once-per-episode attempt) |
+| stage `published` + `promo-applied` | live on the instance, registry row written | `n8n abandon <id>` to retire |
+| stage `failed`, reason in `## Promotion failed` | TERMINAL (validation, review gate, policy block, unconfigured) | read the section; `n8n retry <id>` **refuses with the reason**; `n8n abandon <id>` to retire |
+| registry status `drift` | live version ≠ approved version | investigate in n8n; auto-remediation never (C5) |
+
+`n8n status` reports configured/breaker/workflow-count/registry tallies.
+`n8n revoke-all` unpublishes + marks every `published|drift` row `revoked`
+(per-item results, never aborts).
+
+**Stale-marker rule (leaf-07 note):** after a transient failure that later
+succeeded, `promo-error` keeps its old transient value — `WritePromoMeta`
+overwrites but never deletes lines. `promo-stage` (+`promo-applied`) is
+the authority; every listing keys on STAGE first.
+
+## Follow-ups (not in this tree)
+
+- TUI/GUI surfaces for the five verbs (leaf doc: follow-up GitHub issue).
+- Live-acceptance cells (plan leaf 03) — parked on `~/plans/n8n-lxc`.
+
+---
+
 ## Office Skills (docx, pptx, xlsx)
 
 > Source: `workflows/office-skills.md`
@@ -46640,6 +46752,7 @@ Package agent provides the agent loop and related components.
 - [func ContextWithConfirmBypass\(ctx context.Context\) context.Context](<#ContextWithConfirmBypass>)
 - [func ContextWithDelegateBudget\(ctx context.Context, b \*DelegateBudget\) context.Context](<#ContextWithDelegateBudget>)
 - [func ContextWithToolRegistry\(ctx context.Context, reg ToolRegistry\) context.Context](<#ContextWithToolRegistry>)
+- [func ContextWithUnattendedPostureForDispatch\(ctx context.Context, p tools.UnattendedPosture\) context.Context](<#ContextWithUnattendedPostureForDispatch>)
 - [func ContinuationDescription\(desc string, k, n int\) string](<#ContinuationDescription>)
 - [func CosineSimilarity\(a, b \[\]float64\) float64](<#CosineSimilarity>)
 - [func CurrentLaneAgentIndex\(\) map\[string\]string](<#CurrentLaneAgentIndex>)
@@ -46728,6 +46841,8 @@ Package agent provides the agent loop and related components.
 - [func ToolsWithoutProperties\(reg ToolRegistry\) \[\]string](<#ToolsWithoutProperties>)
 - [func TraceIDFromContext\(ctx context.Context\) string](<#TraceIDFromContext>)
 - [func TurnStateFunc\(store \*task.Store\) func\(taskID string\) task.TaskState](<#TurnStateFunc>)
+- [func UnattendedPostureFromDispatchContext\(ctx context.Context\) \(tools.UnattendedPosture, bool\)](<#UnattendedPostureFromDispatchContext>)
+- [func UnattendedPostureFromTaskMetadata\(metadata json.RawMessage\) \(tools.UnattendedPosture, bool\)](<#UnattendedPostureFromTaskMetadata>)
 - [func UnionFence\(a, b security.FenceStage\) security.FenceStage](<#UnionFence>)
 - [func UnwrapThreadConversationID\(key string\) string](<#UnwrapThreadConversationID>)
 - [func UserFacingError\(err error\) string](<#UserFacingError>)
@@ -46819,6 +46934,7 @@ Package agent provides the agent loop and related components.
   - [func \(l \*AgentLoop\) GetState\(\) AgentState](<#AgentLoop.GetState>)
   - [func \(l \*AgentLoop\) GetStateHistory\(\) \[\]StateTransition](<#AgentLoop.GetStateHistory>)
   - [func \(l \*AgentLoop\) GetStateSnapshot\(\) AgentStateSnapshot](<#AgentLoop.GetStateSnapshot>)
+  - [func \(l \*AgentLoop\) GetUnattendedPosture\(\) tools.UnattendedPosture](<#AgentLoop.GetUnattendedPosture>)
   - [func \(l \*AgentLoop\) GetWorkerID\(\) int](<#AgentLoop.GetWorkerID>)
   - [func \(l \*AgentLoop\) GetWorkingDir\(\) string](<#AgentLoop.GetWorkingDir>)
   - [func \(l \*AgentLoop\) GroupResolution\(\) \*groups.Resolved](<#AgentLoop.GroupResolution>)
@@ -46918,6 +47034,7 @@ Package agent provides the agent loop and related components.
   - [func \(l \*AgentLoop\) SetToolRegistry\(registry ToolRegistry\)](<#AgentLoop.SetToolRegistry>)
   - [func \(l \*AgentLoop\) SetTurnParker\(parker \*TurnParker\)](<#AgentLoop.SetTurnParker>)
   - [func \(l \*AgentLoop\) SetTurnSystemPrefix\(prefix string\)](<#AgentLoop.SetTurnSystemPrefix>)
+  - [func \(l \*AgentLoop\) SetUnattendedPosture\(p tools.UnattendedPosture\)](<#AgentLoop.SetUnattendedPosture>)
   - [func \(l \*AgentLoop\) SetUploadStore\(store llm.UploadStore\)](<#AgentLoop.SetUploadStore>)
   - [func \(l \*AgentLoop\) SetVoiceDeltaSink\(fn func\(delta string\)\)](<#AgentLoop.SetVoiceDeltaSink>)
   - [func \(l \*AgentLoop\) SetWorkerID\(wid int\)](<#AgentLoop.SetWorkerID>)
@@ -47178,6 +47295,7 @@ Package agent provides the agent loop and related components.
   - [func \(h \*ChatHandler\) SetNotificationPublisher\(p NotificationPublisher\)](<#ChatHandler.SetNotificationPublisher>)
   - [func \(h \*ChatHandler\) SetPlannerInterview\(sp \*StrategicPlanner\)](<#ChatHandler.SetPlannerInterview>)
   - [func \(h \*ChatHandler\) SetQuotaResumeConfig\(maxWait time.Duration\)](<#ChatHandler.SetQuotaResumeConfig>)
+  - [func \(h \*ChatHandler\) SetSchedulerDefaultPermission\(p string\)](<#ChatHandler.SetSchedulerDefaultPermission>)
   - [func \(h \*ChatHandler\) SetSessionFenceFactory\(factory sessionFenceFactory\)](<#ChatHandler.SetSessionFenceFactory>)
   - [func \(h \*ChatHandler\) SetSessionStore\(s SessionStoreReader\)](<#ChatHandler.SetSessionStore>)
   - [func \(h \*ChatHandler\) SetStepStore\(store \*task.StepStore\)](<#ChatHandler.SetStepStore>)
@@ -49497,6 +49615,8 @@ Consumers: prefilter vote\(\) cue guard, LLM\-chain post\-check \(leaf 02, optio
 	    "schedule_get":    "task_read",
 	    "schedule_delete": "task_write",
 	
+	    "schedule_history": "task_read",
+	
 	    "delegate_task":   "agent_delegate",
 	    ToolRequestReview: "agent_delegate",
 	
@@ -49590,6 +49710,7 @@ Consumers: prefilter vote\(\) cue guard, LLM\-chain post\-check \(leaf 02, optio
 	    "resolve_ast_edit": ToolFileWrite,
 	
 	    "cron_create":      "task_write",
+	    "schedule_update":  "task_write",
 	    "schedule_pause":   "task_write",
 	    "schedule_resume":  "task_write",
 	    "schedule_run_now": "task_write",
@@ -49780,6 +49901,13 @@ ContextWithDelegateBudget stamps the child run ctx with its budget.
 	func ContextWithToolRegistry(ctx context.Context, reg ToolRegistry) context.Context
 
 ContextWithToolRegistry stores the agent's filtered tool registry under the typed key, replacing any prior value \(the executor is the single injection point, so there is at most one value on a tool's execution context\).
+
+<a name="ContextWithUnattendedPostureForDispatch"></a>
+## func ContextWithUnattendedPostureForDispatch
+
+	func ContextWithUnattendedPostureForDispatch(ctx context.Context, p tools.UnattendedPosture) context.Context
+
+ContextWithUnattendedPostureForDispatch stamps the C6 posture onto the dispatch ctx before ClassifyAndRoute. A posture without a Source is not unattended: ctx comes back unchanged \(interactive lane, byte\-identical\).
 
 <a name="ContinuationDescription"></a>
 ## func ContinuationDescription
@@ -50442,6 +50570,20 @@ TraceIDFromContext reports the request's trace ID \("" when the context carries 
 	func TurnStateFunc(store *task.Store) func(taskID string) task.TaskState
 
 TurnStateFunc adapts a task store into the watchdog's C7 exemption accessor, extended for the interview pause: planning AND any task carrying a fresh waiting\-interview block are exempt \(a human wait is not a stalled turn\). A nil store keeps the handler\-less nil behavior. Pure store read per call — the watchdog calls it only for turns that are already stale, so the per\-tick cost is bounded by the stale set.
+
+<a name="UnattendedPostureFromDispatchContext"></a>
+## func UnattendedPostureFromDispatchContext
+
+	func UnattendedPostureFromDispatchContext(ctx context.Context) (tools.UnattendedPosture, bool)
+
+UnattendedPostureFromDispatchContext reads the posture stamped by ContextWithUnattendedPostureForDispatch. ok=false for every interactive dispatch ctx.
+
+<a name="UnattendedPostureFromTaskMetadata"></a>
+## func UnattendedPostureFromTaskMetadata
+
+	func UnattendedPostureFromTaskMetadata(metadata json.RawMessage) (tools.UnattendedPosture, bool)
+
+UnattendedPostureFromTaskMetadata extracts the C6 posture block the StrategicPlanner merged onto the task's metadata \(the same channel the step\-job processor already reads for turn\_difficulty/model\_override\). Fail\-closed on every malformed shape — a non\-map block, a missing or non\-"scheduler" source, or a non\-string field — returns ok=false so the step loop arms nothing rather than trusting a corrupt row \(the read side never widens the enum; enforcement normalization ran handler\-side at posture resolve\).
 
 <a name="UnionFence"></a>
 ## func UnionFence
@@ -51402,6 +51544,13 @@ GetStateHistory returns recent state transitions.
 
 GetStateSnapshot returns a full snapshot of agent state.
 
+<a name="AgentLoop.GetUnattendedPosture"></a>
+### func \(\*AgentLoop\) GetUnattendedPosture
+
+	func (l *AgentLoop) GetUnattendedPosture() tools.UnattendedPosture
+
+GetUnattendedPosture returns the loop's current unattended posture. Safe to call concurrently. Returns the zero value for a nil receiver.
+
 <a name="AgentLoop.GetWorkerID"></a>
 ### func \(\*AgentLoop\) GetWorkerID
 
@@ -52104,6 +52253,13 @@ SetTurnParker wires the class\-agnostic parker onto the loop \(daemon wiring \+ 
 	func (l *AgentLoop) SetTurnSystemPrefix(prefix string)
 
 SetTurnSystemPrefix arms a one\-shot system\-prompt prefix for the next RunOnce on this receiver. Empty prefix is a no\-op. The prefix is prepended to that turn's system prompt and then cleared. It is never written onto the loop's permanent system prompt.
+
+<a name="AgentLoop.SetUnattendedPosture"></a>
+### func \(\*AgentLoop\) SetUnattendedPosture
+
+	func (l *AgentLoop) SetUnattendedPosture(p tools.UnattendedPosture)
+
+SetUnattendedPosture updates the loop's C6 unattended\-posture identity \(leaf 03/01\). The chat handler stamps it before a scheduler\-delivered turn and clears it \(zero value\) after, so an interactive turn on the same session loop never inherits a stale posture. Safe to call concurrently. Nil\-safe: a nil receiver is a no\-op.
 
 <a name="AgentLoop.SetUploadStore"></a>
 ### func \(\*AgentLoop\) SetUploadStore
@@ -54472,6 +54628,13 @@ SetPlannerInterview wires the strategic planner's answer seam \(interactive\-usa
 
 SetQuotaResumeConfig wires the quota deferral watcher \(quota\-reset\-resilience leaf 06\) from llm.quota\_retry settings. The watcher's resume callback is bound internally \(mirrors SetBudget\). maxWait \<= 0 falls back to the llm package default. Nil\-safe.
 
+<a name="ChatHandler.SetSchedulerDefaultPermission"></a>
+### func \(\*ChatHandler\) SetSchedulerDefaultPermission
+
+	func (h *ChatHandler) SetSchedulerDefaultPermission(p string)
+
+SetSchedulerDefaultPermission wires the resolved \[scheduler\] default\_permission knob \(C6, leaf 03/01\). Values outside the posture enum are normalized to "" \(no knob\), so a config typo never smuggles an unknown posture onto a turn. Nil\-safe.
+
 <a name="ChatHandler.SetSessionFenceFactory"></a>
 ### func \(\*ChatHandler\) SetSessionFenceFactory
 
@@ -54597,6 +54760,18 @@ ChatRequest is the expected payload for chat.request messages.
 	    // parent conversation's continuity lane. Additive + omitempty: legacy
 	    // publishers and non-thread submits leave it empty (unchanged shape).
 	    ThreadSessionID string `json:"thread_session_id,omitempty"`
+	
+	    // C6 unattended posture keys (leaf 03-unattended-perms/01): the
+	    // scheduler's deliver() stamps "source":"scheduler" + "job_id" on
+	    // every chat.request (and "permission"/"session_root" only when the
+	    // posture is non-default); the handler previously unmarshalled source
+	    // into nothing — these fields close that gap. Every other publisher
+	    // (chat.submit RPC, ChatService, MCP HTTP) leaves them empty, so no
+	    // interactive turn is ever treated as unattended (D2).
+	    Source      string `json:"source,omitempty"`
+	    JobID       string `json:"job_id,omitempty"`
+	    Permission  string `json:"permission,omitempty"`
+	    SessionRoot string `json:"session_root,omitempty"`
 	}
 
 <a name="ChatResponse"></a>
@@ -56548,6 +56723,18 @@ DispatchResult is the result of dispatching a request.
 	    // model; the agent's alias/default chain runs unchanged. Tagged json:"-"
 	    // (operational metadata, not user-facing serialization).
 	    RequestModel string `json:"-"`
+	
+	    // Unattended carries the C6 unattended posture of a scheduler-stamped
+	    // delivery (leaf 03-unattended-perms multi-lane follow-up), resolved
+	    // handler-side (unattendedPostureFor) and threaded through the dispatch
+	    // ctx onto every lane's result. RouteToAgent arms it on the executing
+	    // loop through the SAME one-shot idiom as the handler's direct path
+	    // (set + deferred zero-clear); publishPlanRequest rides it to the
+	    // async step lane via task metadata. nil = an interactive turn — the
+	    // entire multi-agent surface keeps today's behavior exactly (D2).
+	    // Tagged json:"-" like RequestModel (operational metadata, in-process
+	    // transport only; the async wire form is the PlanRequest flat fields).
+	    Unattended *tools.UnattendedPosture `json:"-"`
 	
 	    // ReasoningOverride carries the parsed user reasoning directive (if any)
 	    // so downstream code can forward it to the agent loop. When non-nil, it
@@ -62136,6 +62323,16 @@ PlanRequest is the input to the strategic planner.
 	    // produced no level (DeriveDifficulty never returns 0 for real
 	    // signals; 0 here means unclassified) = R7 inert on the async lane.
 	    Difficulty int `json:"difficulty,omitempty"`
+	
+	    // Unattended carries the C6 unattended posture of a scheduler-stamped
+	    // dispatch (leaf 03-unattended-perms multi-lane follow-up): the same
+	    // lane as RequestModel/Difficulty. StrategicPlanner.Plan merges it
+	    // into the task's unattended_posture metadata — the channel the
+	    // step-job processor reads to arm the task-scoped loop one-shot, the
+	    // async twin of RouteToAgent's sync arm. nil = an interactive plan
+	    // request: no metadata block is written, the step loop stays
+	    // privileged exactly as before (D2).
+	    Unattended *tools.UnattendedPosture `json:"unattended_posture,omitempty"`
 	}
 
 <a name="PrefilterEmbedder"></a>
@@ -69919,6 +70116,7 @@ Package config provides configuration loading and validation for meept.
 - [func NormalizeLedgerDefaults\(c \*LedgerConfig\)](<#NormalizeLedgerDefaults>)
 - [func NormalizeMCPDefaults\(c \*MCPConfig\)](<#NormalizeMCPDefaults>)
 - [func NormalizeMemoryTiersDefaults\(mt \*MemoryTiersConfig\)](<#NormalizeMemoryTiersDefaults>)
+- [func NormalizeN8nDefaults\(n \*N8nConfig\)](<#NormalizeN8nDefaults>)
 - [func NormalizeOTLPMetricsDefaults\(c \*OTLPMetricsConfig\)](<#NormalizeOTLPMetricsDefaults>)
 - [func NormalizeOTLPTracesDefaults\(c \*OTLPTracesConfig\)](<#NormalizeOTLPTracesDefaults>)
 - [func NormalizePlansDefaults\(c \*PlansConfig\)](<#NormalizePlansDefaults>)
@@ -70161,6 +70359,8 @@ Package config provides configuration loading and validation for meept.
   - [func LoadModelsConfigDefault\(\) \(\*ModelsConfig, error\)](<#LoadModelsConfigDefault>)
 - [type MultiAgentConfig](<#MultiAgentConfig>)
 - [type MultiUserConfig](<#MultiUserConfig>)
+- [type N8nConfig](<#N8nConfig>)
+- [type N8nPromotionConfig](<#N8nPromotionConfig>)
 - [type NativeConfig](<#NativeConfig>)
 - [type NotificationsConfig](<#NotificationsConfig>)
 - [type OAuthConfig](<#OAuthConfig>)
@@ -70233,6 +70433,7 @@ Package config provides configuration loading and validation for meept.
 - [type SafetyConfig](<#SafetyConfig>)
 - [type SandboxConfig](<#SandboxConfig>)
 - [type SchedulerConfig](<#SchedulerConfig>)
+  - [func \(c SchedulerConfig\) EffectiveDefaultPermission\(\) string](<#SchedulerConfig.EffectiveDefaultPermission>)
   - [func \(c SchedulerConfig\) EffectiveOneShotWindow\(\) time.Duration](<#SchedulerConfig.EffectiveOneShotWindow>)
 - [type SeatbeltRuntimeConfig](<#SeatbeltRuntimeConfig>)
 - [type SecretSources](<#SecretSources>)
@@ -70448,6 +70649,13 @@ Package config provides configuration loading and validation for meept.
 	const (
 	    DefaultOTLPEndpoint       = "http://localhost:4317"
 	    DefaultOTLPExportInterval = 30 * time.Second
+	)
+
+<a name="DefaultN8nPreviewInterval"></a>C9 interval defaults.
+
+	const (
+	    DefaultN8nPreviewInterval = 5 * time.Minute
+	    DefaultN8nDriftInterval   = 24 * time.Hour
 	)
 
 <a name="RumbleGPUMemoryUtilizationDefault"></a>Rumble GPU\-fraction safety bounds \(the documented coexistence range in the VoiceRumbleRuntimeConfig comment\): the sidecar shares one RTX 3060 with qwen3\-tts, so vLLM's 0.92 default is unsafe. Shared by the config load\-boundary normalizer and the daemon spawn renderer so the clamp has ONE source of truth \(bughunt 2026\-11\-19 M18/H1\).
@@ -70801,6 +71009,13 @@ NormalizeMCPDefaults restores the default\-on version check for configs that omi
 	func NormalizeMemoryTiersDefaults(mt *MemoryTiersConfig)
 
 NormalizeMemoryTiersDefaults clamps invalid memory.tiers values to their defaults \(wiring\-gap leaf 03\-tierpolicy\-daemon T1; mirrors tierpolicy.ResolveTiersConfig and NormalizeTierPolicyDefaults so all three tier knob sets behave identically at the load boundary\). A disabled config is left untouched \(inert engine; nothing consumes the knob values while off, so the template's documented defaults survive verbatim\). An enabled config gets every unset/negative field resolved \(0.9 / 0.8 / 300s / 30d retention / 30d staleness / 0.1 usefulness floor\). Idempotent: feeding resolved values through again is a no\-op.
+
+<a name="NormalizeN8nDefaults"></a>
+## func NormalizeN8nDefaults
+
+	func NormalizeN8nDefaults(n *N8nConfig)
+
+NormalizeN8nDefaults clamps non\-positive n8n interval knobs at the load boundary \(C9 defaults; the NormalizePlansDefaults clamp posture\). The Enabled flag is never forced. Behavior when disabled is unchanged by the clamps: no wiring path reads the intervals unless Enabled.
 
 <a name="NormalizeOTLPMetricsDefaults"></a>
 ## func NormalizeOTLPMetricsDefaults
@@ -72191,6 +72406,12 @@ Config is the root configuration structure loaded from meept.toml.
 	    GitHub              GitHubConfig              `json:"github"               toml:"github"`
 	    Intake              IntakeConfig              `json:"intake"               toml:"intake"`
 	    Hygiene             HygieneConfig             `json:"hygiene"              toml:"hygiene"`
+	    // N8n configures the opt-in skill-to-workflow promotion subsystem
+	    // (plan 20261224-n8n-promotion C9): client + breaker probe, preview
+	    // sweeper, drift loop, scanner policy, secrets-broker token selector.
+	    // Absent/zero block = feature dark (no client, no sweepers; the
+	    // bridge's promote branch fails the plan with a visible reason).
+	    N8n N8nConfig `json:"n8n" toml:"n8n"`
 	    // Tools is the ROOT [tools] section (registry tool-execution
 	    // defaults, HI-3) — NOT the nested [agent.tools] (AgentToolsConfig)
 	    // above. The daemon arms tools.Registry from it at construction.
@@ -73483,9 +73704,9 @@ Defaults \(DefaultHygieneConfig, seeded in DefaultConfig\):
 - WorktreeRoot "" = per\-project \<project\>/.git\-worktrees \(the existing CreateWorktree behavior — kept\)
 - ScratchRoots empty = the session scratch root only. The session scratch dir is always admitted and is NOT listed here; this list is the EXTRA daemon\-level roots. Tilde\-prefixed entries are \~\-expanded at load \(expandConfigPaths, the fs\_roots tilde posture\).
 - BigScratchRoot "" = no big\-scratch root admitted
-- CloseoutGate "warn" = the gate observes, never blocks
+- CloseoutGate "warn" = the gate observes, never blocks. WIRED \(issue \#318\): \`meept worktree audit\` reads it as the DEFAULT posture when \-\-mode is absent \(cmd/meept/worktree.go\), so the dumb bare\-\`meept worktree audit\` hook is config\-driven; \-\-mode is the explicit override.
 - PruneMergedWorktrees false
-- ScratchMaxAgeDays 14
+- ScratchMaxAgeDays 14 = ADVISORY / future\-consumer \(issue \#318 disposition\): validated and defaulted here, but its production reader is the upcoming option\-C hygiene worker \(plans/20261221\-worktree\-hygiene\-worker\-design.md\). Until that worker lands, changing this value has no runtime effect.
 
 	type HygieneConfig struct {
 	    WorktreeRoot         string   `json:"worktree_root"          json5:"worktree_root"          toml:"worktree_root"`
@@ -74764,6 +74985,66 @@ Disabled by default: when Enabled is false, the daemon never constructs an auth.
 	    UsersFile string `json:"users_file" toml:"users_file"`
 	}
 
+<a name="N8nConfig"></a>
+## type N8nConfig
+
+N8nConfig configures the n8n skill\-to\-workflow promotion subsystem \(plan 20261224\-n8n\-promotion, contract C9\). The subsystem is OPT\-IN — Enabled defaults FALSE and ships dark \(docs/agents/opt\-in\-defaults.md\): a disabled or absent block means no client, no sweepers, no drift loop, and the evolver promote\_workflow approval bridge fails the plan with a visible "n8n not configured" reason instead of applying anything.
+
+PromoterToken is NEVER secret material: it names a secrets source, resolved at wiring time exactly like \[github\].token\_secret — an existing file path \(after \~ / MEEPT\_HOME expansion, read as a whitespace\-trimmed token file, owner\-only perms required\) or otherwise a named secret in the \[secrets\] broker. The token value never lives in this config and is never logged.
+
+The daemon\-side client rides n8n's built\-in instance MCP server \(master.md §Architecture\); BaseURL is the instance root, the client appends /mcp\-server/http itself.
+
+	type N8nConfig struct {
+	    // Enabled turns on the promotion subsystem: client + probe loop,
+	    // preview sweeper, drift loop, bridge publish branch, n8n.* RPC/CLI
+	    // verbs (default false, opt-in).
+	    Enabled bool `json:"enabled" toml:"enabled"`
+	
+	    // BaseURL is the n8n instance root (e.g. "http://10.9.8.47:5678").
+	    // Required when Enabled — an enabled block without a base_url wires
+	    // nothing (the daemon logs the refusal once at boot).
+	    BaseURL string `json:"base_url" toml:"base_url"`
+	
+	    // PromoterToken is the token SELECTOR (file path or [secrets]
+	    // broker name), not the token. See the type comment.
+	    PromoterToken string `json:"promoter_token" toml:"promoter_token"`
+	
+	    // PreviewInterval is the pending-promotion preview sweep cadence
+	    // (C9 default 5m; <=0 resolves to the default at the load boundary).
+	    PreviewInterval time.Duration `json:"preview_interval" toml:"preview_interval"`
+	
+	    // DriftInterval is the promoted-workflow drift check cadence
+	    // (C9 default 24h; <=0 resolves to the default).
+	    DriftInterval time.Duration `json:"drift_interval" toml:"drift_interval"`
+	
+	    // Promotion holds the C6 scanner policy for the [n8n.promotion]
+	    // subblock.
+	    Promotion N8nPromotionConfig `json:"promotion" toml:"promotion"`
+	}
+
+<a name="N8nPromotionConfig"></a>
+## type N8nPromotionConfig
+
+N8nPromotionConfig mirrors promotion.ScanConfig \(master.md C6\) field for field; zero values select the scanner's own defaults \(DefaultBlockedNodes, DefaultMinInterval 300s, DefaultMaxNodes 40\).
+
+	type N8nPromotionConfig struct {
+	    // AllowedHosts is the case-insensitive host allowlist every
+	    // httpRequest node URL must satisfy (host_not_allowed / dynamic_url
+	    // block rules). The special token "meept-daemon" is expanded to the
+	    // daemon callback host by the wiring before Scan runs.
+	    AllowedHosts []string `json:"allowed_hosts" toml:"allowed_hosts"`
+	
+	    // BlockedNodes overrides the C6 deny-list; empty = scanner defaults.
+	    BlockedNodes []string `json:"blocked_nodes" toml:"blocked_nodes"`
+	
+	    // MinInterval is the minimum schedule trigger spacing
+	    // (schedule_too_frequent block rule). <=0 -> 300s default.
+	    MinInterval time.Duration `json:"min_interval" toml:"min_interval"`
+	
+	    // MaxNodes bounds the too_many_nodes warn rule. <=0 -> 40 default.
+	    MaxNodes int `json:"max_nodes" toml:"max_nodes"`
+	}
+
 <a name="NativeConfig"></a>
 ## type NativeConfig
 
@@ -75464,6 +75745,13 @@ ProjectsConfig holds configuration for the project system.
 	    // readers — the live knob is security.fence_allow_read. A stale
 	    // projects.allow_read_system_paths key loads cleanly and is ignored.
 	    AutoSyncOnAttach bool `json:"auto_sync_on_attach"            toml:"auto_sync_on_attach"`
+	    // WorktreeRoot is WIRED (issue #318): populated from
+	    // hygiene.worktree_root at the daemon boot site
+	    // (components_boot_session.go) and consumed by CreateWorktree
+	    // (internal/project/worktree.go). Non-empty means worktrees are created
+	    // under <root>/<projectID>/<id>; empty keeps the per-project
+	    // <project>/.git-worktrees default byte-identical.
+	    WorktreeRoot string `json:"worktree_root"                   toml:"worktree_root"`
 	}
 
 <a name="PromptMaskingConfig"></a>
@@ -75965,7 +76253,34 @@ SchedulerConfig holds scheduler settings.
 	    // ("2h", "30m"); zero-value/empty/unparseable = DefaultOneShotWindow
 	    // (2h) — see EffectiveOneShotWindow.
 	    OneShotWindow string `json:"one_shot_window" toml:"one_shot_window"`
+	
+	    // DeliveryFloorSeconds is the C4 delivery floor in seconds ([scheduler]
+	    // delivery_floor_seconds, master A1 R15): after an accepted target-kind
+	    // delivery the job refuses further deliveries until now+floor passes
+	    // (cross-restart backstop to the in-memory overlap guard). Zero/absent =
+	    // scheduler.DefaultDeliveryFloorSeconds (60); the effective floor is
+	    // always clamped to at least 1s. A per-job JobConfig.FloorSeconds > 0
+	    // overrides this knob.
+	    DeliveryFloorSeconds int `json:"delivery_floor_seconds" toml:"delivery_floor_seconds"`
+	
+	    // DefaultPermission is the C6 [scheduler] default_permission knob
+	    // (master A1 R13): applied by the AGENT HANDLER at delivery time when
+	    // a scheduler chat.request carries no posture. Never retro-applied —
+	    // persisted JobConfig rows stay untouched, and deliver()'s unset path
+	    // stays byte-identical (D2). Valid values are ""/full/
+	    // workspace-write/read-only; any other value is ignored (no-knob).
+	    // Plain string, no parsing hazards (A3-11 lesson). Interactive turns
+	    // are never affected: the knob only reads out for scheduler-stamped
+	    // deliveries.
+	    DefaultPermission string `json:"default_permission" toml:"default_permission"`
 	}
+
+<a name="SchedulerConfig.EffectiveDefaultPermission"></a>
+### func \(SchedulerConfig\) EffectiveDefaultPermission
+
+	func (c SchedulerConfig) EffectiveDefaultPermission() string
+
+EffectiveDefaultPermission resolves the default\_permission knob to a valid posture string, following EffectiveOneShotWindow's zero\-value pattern: unset/empty/unrecognised = "" \(no knob = today's behavior\).
 
 <a name="SchedulerConfig.EffectiveOneShotWindow"></a>
 ### func \(SchedulerConfig\) EffectiveOneShotWindow
@@ -93623,10 +93938,12 @@ Session mapping: scheduler jobs carry no conversation/session identity \(a timer
 
 - Constants
 - Variables
+- [func IsOneShotKind\(k TimingKind\) bool](<#IsOneShotKind>)
 - [func NotifyJobComplete\(publish func\(topic string, msg \*models.BusMessage\) int, msg \*models.BusMessage\) int](<#NotifyJobComplete>)
 - [func RegisterRPCHandlers\(server \*rpc.Server, scheduler \*Scheduler\)](<#RegisterRPCHandlers>)
 - [func RegisterTiming\(c \*cron.Cron, cfg JobConfig, job Job, oneShotWindow time.Duration\) \(cron.EntryID, error\)](<#RegisterTiming>)
 - [func SweepAgedJobSpills\(now time.Time, horizon time.Duration\) \(int, error\)](<#SweepAgedJobSpills>)
+- [func ValidPermission\(p string\) bool](<#ValidPermission>)
 - [func ValidateJobConfig\(cfg JobConfig\) error](<#ValidateJobConfig>)
 - [type AddJobParams](<#AddJobParams>)
 - [type AddJobResult](<#AddJobResult>)
@@ -93653,10 +93970,12 @@ Session mapping: scheduler jobs carry no conversation/session identity \(a timer
   - [func CreateJobWithDeps\(cfg JobConfig, deps \*JobDependencies\) \(Job, error\)](<#CreateJobWithDeps>)
 - [type JobConfig](<#JobConfig>)
   - [func \(c JobConfig\) MarshalJSON\(\) \(\[\]byte, error\)](<#JobConfig.MarshalJSON>)
+  - [func \(c JobConfig\) ResolvedPermission\(\) string](<#JobConfig.ResolvedPermission>)
 - [type JobDependencies](<#JobDependencies>)
 - [type JobExecutionResult](<#JobExecutionResult>)
 - [type JobFence](<#JobFence>)
 - [type JobInfo](<#JobInfo>)
+- [type JobPatch](<#JobPatch>)
 - [type JobResult](<#JobResult>)
 - [type JobType](<#JobType>)
 - [type LearningConsolidator](<#LearningConsolidator>)
@@ -93671,6 +93990,7 @@ Session mapping: scheduler jobs carry no conversation/session identity \(a timer
 - [type MemoryOptimizerAdapter](<#MemoryOptimizerAdapter>)
   - [func \(a \*MemoryOptimizerAdapter\) ConsolidateMemory\(ctx context.Context\) error](<#MemoryOptimizerAdapter.ConsolidateMemory>)
   - [func \(a \*MemoryOptimizerAdapter\) UpdateGraphMetrics\(ctx context.Context\) error](<#MemoryOptimizerAdapter.UpdateGraphMetrics>)
+- [type MintOptions](<#MintOptions>)
 - [type MissedTickRun](<#MissedTickRun>)
 - [type NotificationEmitter](<#NotificationEmitter>)
 - [type NotificationEvent](<#NotificationEvent>)
@@ -93682,6 +94002,7 @@ Session mapping: scheduler jobs carry no conversation/session identity \(a timer
   - [func WithClaimRetentionDays\(days int\) Option](<#WithClaimRetentionDays>)
   - [func WithCoalesceMissed\(enabled bool\) Option](<#WithCoalesceMissed>)
   - [func WithDataDir\(dir string\) Option](<#WithDataDir>)
+  - [func WithDeliveryFloor\(d time.Duration\) Option](<#WithDeliveryFloor>)
   - [func WithJobDependencies\(deps \*JobDependencies\) Option](<#WithJobDependencies>)
   - [func WithLogger\(logger \*slog.Logger\) Option](<#WithLogger>)
   - [func WithNotificationEmitter\(emitter NotificationEmitter\) Option](<#WithNotificationEmitter>)
@@ -93706,6 +94027,7 @@ Session mapping: scheduler jobs carry no conversation/session identity \(a timer
 - [type ResumeJobParams](<#ResumeJobParams>)
 - [type RunJobParams](<#RunJobParams>)
 - [type ScheduleDeliveryReceipt](<#ScheduleDeliveryReceipt>)
+- [type ScheduleTarget](<#ScheduleTarget>)
 - [type Scheduler](<#Scheduler>)
   - [func NewScheduler\(cfg config.SchedulerConfig, msgBus \*bus.MessageBus, opts ...Option\) \(\*Scheduler, error\)](<#NewScheduler>)
   - [func \(s \*Scheduler\) Bus\(\) \*bus.MessageBus](<#Scheduler.Bus>)
@@ -93731,11 +94053,13 @@ Session mapping: scheduler jobs carry no conversation/session identity \(a timer
   - [func \(s \*Scheduler\) Schedule\(job Job\) \(string, error\)](<#Scheduler.Schedule>)
   - [func \(s \*Scheduler\) ScheduleConfig\(cfg JobConfig\) \(string, error\)](<#Scheduler.ScheduleConfig>)
   - [func \(s \*Scheduler\) SetLastWake\(wake time.Time\) error](<#Scheduler.SetLastWake>)
+  - [func \(s \*Scheduler\) SetSessionMinter\(m SessionMinter\)](<#Scheduler.SetSessionMinter>)
   - [func \(s \*Scheduler\) Shutdown\(ctx context.Context\) error](<#Scheduler.Shutdown>)
   - [func \(s \*Scheduler\) Start\(ctx context.Context\) error](<#Scheduler.Start>)
   - [func \(s \*Scheduler\) Stop\(ctx context.Context\) error](<#Scheduler.Stop>)
   - [func \(s \*Scheduler\) Store\(\) \*Store](<#Scheduler.Store>)
   - [func \(s \*Scheduler\) Unschedule\(jobID string\) error](<#Scheduler.Unschedule>)
+  - [func \(s \*Scheduler\) UpdateJob\(id string, patch JobPatch, expectedUpdatedAt \*time.Time\) \(JobConfig, error\)](<#Scheduler.UpdateJob>)
   - [func \(s \*Scheduler\) ValidateSchedule\(spec string\) error](<#Scheduler.ValidateSchedule>)
 - [type SecurityIssue](<#SecurityIssue>)
 - [type SecurityJob](<#SecurityJob>)
@@ -93743,6 +94067,7 @@ Session mapping: scheduler jobs carry no conversation/session identity \(a timer
   - [func \(j \*SecurityJob\) Execute\(ctx context.Context\) error](<#SecurityJob.Execute>)
 - [type SecurityJobConfig](<#SecurityJobConfig>)
 - [type SecurityScanner](<#SecurityScanner>)
+- [type SessionMinter](<#SessionMinter>)
 - [type ShellCommandGuard](<#ShellCommandGuard>)
 - [type ShellJob](<#ShellJob>)
   - [func NewShellJob\(cfg JobConfig, msgBus \*bus.MessageBus\) \(\*ShellJob, error\)](<#NewShellJob>)
@@ -93766,6 +94091,7 @@ Session mapping: scheduler jobs carry no conversation/session identity \(a timer
   - [func \(s \*Store\) Save\(jobs \[\]JobConfig\) error](<#Store.Save>)
   - [func \(s \*Store\) SetEnabled\(id string, enabled bool\) error](<#Store.SetEnabled>)
   - [func \(s \*Store\) Update\(job JobConfig\) error](<#Store.Update>)
+  - [func \(s \*Store\) UpdateBookkeeping\(job JobConfig\) error](<#Store.UpdateBookkeeping>)
   - [func \(s \*Store\) UpdateLastRun\(id string, runTime time.Time, runErr error\) error](<#Store.UpdateLastRun>)
 - [type StoreData](<#StoreData>)
 - [type TimingKind](<#TimingKind>)
@@ -93788,6 +94114,27 @@ Session mapping: scheduler jobs carry no conversation/session identity \(a timer
 	    SchedulerKeySuccess     = "success"
 	    SchedulerKeyEvent       = "event"
 	    SchedulerKeyMissedCount = "missed_count"
+	    // SchedulerKeyPermission is the chat.request payload key carrying a
+	    // job's declared permission posture (C6, leaf 03/01). Stamped ONLY
+	    // when the resolved posture is non-empty and != PermissionFull — an
+	    // unset posture keeps the payload byte-identical to today (D2).
+	    SchedulerKeyPermission = "permission"
+	)
+
+<a name="PermissionFull"></a>Permission posture values \(C6, master 03\-unattended\-perms\). The wire vocabulary is exactly ""|full|workspace\-write|read\-only: "" means the posture was never declared \(legacy = today's behavior, D2\); PermissionFull is the declared default \(explicitly no restriction, also byte\-identical on the payload\). Enforcement of the posture lives in leaf 03/02 — this branch only persists, validates, delivers, and carries the declaration.
+
+	const (
+	    PermissionFull           = "full"
+	    PermissionWorkspaceWrite = "workspace-write"
+	    PermissionReadOnly       = "read-only"
+	)
+
+<a name="TargetKindSession"></a>Target kind values \(C1\). Empty Kind == legacy fire\-and\-forget \(D2\). Untyped string consts keep JSON interop trivial with the tool layer's raw string args \(leaf 02/04 compare cfg.Target.Kind == TargetKindNew\).
+
+	const (
+	    TargetKindSession = "session"  // deliver to an existing/reserved session inbox
+	    TargetKindNewOnce = "new_once" // mint one session, reuse it for every run
+	    TargetKindNew     = "new"      // mint a fresh session per run
 	)
 
 <a name="JobStatusSucceeded"></a>Settled result statuses written to the lane.
@@ -93811,6 +94158,10 @@ Session mapping: scheduler jobs carry no conversation/session identity \(a timer
 <a name="DefaultClaimRetentionDays"></a>DefaultClaimRetentionDays is the default retention for claimed ticks.
 
 	const DefaultClaimRetentionDays = 7
+
+<a name="DefaultDeliveryFloorSeconds"></a>DefaultDeliveryFloorSeconds is the C4 delivery floor \(master 01\-delivery\-targets/03\): once a target\-kind delivery is accepted, the job cannot accept another delivery for this many seconds. The floor is the durable, cross\-restart backstop to the in\-memory runningJobs overlap guard. Overridden per job by JobConfig.FloorSeconds \(master A1 R3\) and globally by scheduler delivery\_floor\_seconds \(R15\); the effective floor always clamps to at least 1s.
+
+	const DefaultDeliveryFloorSeconds = 60
 
 <a name="DefaultJobResultOutputBytes"></a>DefaultJobResultOutputBytes is the bounded window job\_status reads back from a spill file on demand.
 
@@ -93856,6 +94207,17 @@ Session mapping: scheduler jobs carry no conversation/session identity \(a timer
 
 	var ErrOneShotBeyondHorizon = fmt.Errorf("one_shot_beyond_horizon")
 
+<a name="ErrScheduleConflict"></a>ErrScheduleConflict is the optimistic\-concurrency sentinel: the caller's expected\_updated\_at does not match the stored row revision. The tool layer surfaces its Error\(\) token verbatim \("schedule\_conflict"\) so the model can react \(re\-get \+ retry\).
+
+	var ErrScheduleConflict = errors.New("schedule_conflict")
+
+<a name="IsOneShotKind"></a>
+## func IsOneShotKind
+
+	func IsOneShotKind(k TimingKind) bool
+
+IsOneShotKind reports whether a TimingKind describes a one\-shot trigger: the absolute TimingAt or the relative TimingAfter \(whose At is committed at parse time\). Every one\-shot lifecycle site — horizon validation, boot sweep, cron registration, RunNow fired\-at stamping, failed\-row re\-register skip — keys off this predicate so both one\-shot kinds behave identically.
+
 <a name="NotifyJobComplete"></a>
 ## func NotifyJobComplete
 
@@ -93879,7 +94241,7 @@ RegisterRPCHandlers registers all scheduler RPC handlers with the server.
 
 RegisterTiming registers cfg's Timing spec on the given cron engine in the engine's location so cron.WithLocation DST handling applies. \`at\` specs register as a one\-shot entry that removes itself after firing exactly once. oneShotWindow is the configured scheduling horizon for the at\-kind rejection; callers without a scheduler pass DefaultOneShotCatchUpWindow.
 
-This standalone form has no claim store or jobs.json writer available, so its one\-shot closure executes directly; the scheduler\-backed registerTiming \(RegisterTimingVia\) is the production path and delivers through fireOneShotOnce.
+This standalone form has no claim store or job\-store writer available, so its one\-shot closure executes directly; the scheduler\-backed registerTiming \(RegisterTimingVia\) is the production path and delivers through fireOneShotOnce.
 
 <a name="SweepAgedJobSpills"></a>
 ## func SweepAgedJobSpills
@@ -93889,6 +94251,13 @@ This standalone form has no claim store or jobs.json writer available, so its on
 SweepAgedJobSpills deletes spill files under $MEEPT\_HOME/spill/jobs older than the result\-lane horizon. The lane keeps at most resultLaneCap entries and prunes claims at DefaultClaimRetentionDays, so a spill older than that horizon can no longer have a lane entry reading it: crash\-orphaned files \(a result never settled, a lane entry evicted while the daemon was down, or a PutResult that crashed before its best\-effort delete\) are unreferenced garbage. Called at scheduler Start, not per\-run — cheap at boot, and it needs no synchronization with in\-flight writes.
 
 The horizon follows the claim retention so one knob stays consistent across the scheduler's boot\-time sweeps.
+
+<a name="ValidPermission"></a>
+## func ValidPermission
+
+	func ValidPermission(p string) bool
+
+ValidPermission reports whether p is inside the C6 posture enum.
 
 <a name="ValidateJobConfig"></a>
 ## func ValidateJobConfig
@@ -93968,6 +94337,16 @@ AgentJobConfig holds configuration for agent jobs.
 	    // from the delivery MessageID) and the scheduler tracks a durable
 	    // delivery receipt. Empty preserves the legacy fire-and-forget behavior.
 	    TargetSessionID string `json:"target_session_id,omitempty"`
+	
+	    // SessionRoot is the creating session's resolved working directory for
+	    // an AGENT job (owner ruling 3b precedent: the shell case stamps the
+	    // same value on ShellJobConfig.SessionRoot at tool_schedule_create.go;
+	    // leaf 03/01 mirrors it). Leaf 03/02 consumes it to jail a
+	    // workspace-write unattended turn to the creator's root; deliver()
+	    // stamps it into the payload alongside "permission" only when the
+	    // posture is workspace-write and the root is non-empty. Empty keeps
+	    // legacy rows byte-identical (D2).
+	    SessionRoot string `json:"session_root,omitempty"`
 	}
 
 <a name="ClaimedTick"></a>
@@ -94167,6 +94546,14 @@ JobConfig is the serializable configuration for a job.
 	    Tags      []string          `json:"tags,omitempty"`
 	    Metadata  map[string]string `json:"metadata,omitempty"`
 	
+	    // Permission is the C6 unattended posture (leaf 03-unattended-perms/01):
+	    // "" (never declared — today's behavior, D2) | "full" | "workspace-write"
+	    // | "read-only". Validated by ValidateJobConfig on Create; persisted for
+	    // every job type (master A1 R14), enforced agent-only in this tree
+	    // (leaf 02). deliver() stamps it onto the chat.request payload only when
+	    // non-default.
+	    Permission string `json:"permission,omitempty"`
+	
 	    // Type-specific configuration
 	    AgentConfig        *AgentJobConfig        `json:"agent_config,omitempty"`
 	    ShellConfig        *ShellJobConfig        `json:"shell_config,omitempty"`
@@ -94196,6 +94583,30 @@ JobConfig is the serializable configuration for a job.
 	    // optional and only populated for jobs that deliver to a session inbox.
 	    LastDelivery    *ScheduleDeliveryReceipt `json:"last_delivery,omitempty"`
 	    DeliveryHistory *DeliveryHistory         `json:"delivery_history,omitempty"`
+	
+	    // Target is the C1 delivery target (leaf 01-delivery-targets/01-target-kind):
+	    // where a schedule's output goes — an existing session inbox, one session
+	    // minted once and reused, or a fresh session per run. Nil/empty Kind is
+	    // today's legacy fire-and-forget path, byte-identical (D2). Mint dispatch
+	    // semantics are leaf 02; nothing here changes any Execute/deliver path.
+	    Target *ScheduleTarget `json:"target,omitempty"`
+	    // LastRunSessionID records the session the last run delivered to, for the
+	    // GUI (bookkeeping only; written by leaf 02).
+	    LastRunSessionID string `json:"last_run_session_id,omitempty"`
+	    // FloorEndsAt is the C4 delivery-floor deadline (written/read by leaf 03;
+	    // declared here because jobs.go is group-A serialized).
+	    FloorEndsAt *time.Time `json:"floor_ends_at,omitempty"`
+	    // FloorSeconds is the per-job delivery-floor override (master A1 R3).
+	    // 0 means the default floor (DefaultDeliveryFloorSeconds / config knob);
+	    // the stamp logic itself lives in leaf 03.
+	    FloorSeconds int `json:"floor_seconds,omitempty"`
+	
+	    // UpdatedAt is the per-job edit revision (C-05b, leaf 05/02): UTC,
+	    // advanced ONLY by Store.Update (branch 02's Scheduler.UpdateJob / C3
+	    // compares a caller-supplied expectation against it; nil matches absent).
+	    // SetEnabled and UpdateLastRun never bump it (master A1 R1/R11).
+	    // nil = never edited; omitempty keeps legacy rows byte-identical.
+	    UpdatedAt *time.Time `json:"updated_at,omitempty"`
 	}
 
 <a name="JobConfig.MarshalJSON"></a>
@@ -94204,6 +94615,13 @@ JobConfig is the serializable configuration for a job.
 	func (c JobConfig) MarshalJSON() ([]byte, error)
 
 MarshalJSON implements json.Marshaler for JobConfig.
+
+<a name="JobConfig.ResolvedPermission"></a>
+### func \(JobConfig\) ResolvedPermission
+
+	func (c JobConfig) ResolvedPermission() string
+
+ResolvedPermission is the job's declared C6 posture \(leaf 03/01\). It is the cfg value VERBATIM: no config\-knob resolution happens here — the scheduler default\_permission knob materializes in the handler, so an unset posture keeps deliver\(\)'s payload byte\-identical to today \(D2, master A1 R13 no retro\-apply\).
 
 <a name="JobDependencies"></a>
 ## type JobDependencies
@@ -94299,6 +94717,28 @@ JobInfo contains information about a scheduled job.
 	    LastError string     `json:"last_error,omitempty"`
 	    RunCount  int64      `json:"run_count"`
 	    IsRunning bool       `json:"is_running"`
+	}
+
+<a name="JobPatch"></a>
+## type JobPatch
+
+JobPatch is the C3 field\-level patch for UpdateJob. Nil fields keep the stored value; only non\-nil fields are applied.
+
+	type JobPatch struct {
+	    Name         *string
+	    Schedule     *string
+	    Timing       *TimingSpec
+	    Enabled      *bool
+	    Prompt       *string
+	    Command      *string
+	    WorkingDir   *string
+	    Target       *ScheduleTarget // C1 (branch 01/01); agent-case only
+	    FloorSeconds *int            // C4 per-job floor (master A1 R3); 0 = default
+	    // Permission patches the C6 unattended posture (leaf 03/02 sanctioned
+	    // deviation: 02/01 landed without it; master C6 says the patch field
+	    // rides schedule_update here). Validated by ValidateJobConfig on the
+	    // patched row — an out-of-enum value refuses, never persists.
+	    Permission *string // C6 posture: ""|full|workspace-write|read-only
 	}
 
 <a name="JobResult"></a>
@@ -94437,6 +94877,18 @@ MemoryOptimizerAdapter wraps separate functions to satisfy MemoryOptimizer.
 
 
 
+<a name="MintOptions"></a>
+## type MintOptions
+
+MintOptions carries the C2 mint hints \(values come from ScheduleTarget\). Title is set by the scheduler to the job name; Origin to "daemon".
+
+	type MintOptions struct {
+	    Cwd    string
+	    Preset string
+	    Title  string
+	    Origin string
+	}
+
 <a name="MissedTickRun"></a>
 ## type MissedTickRun
 
@@ -94529,6 +94981,13 @@ WithCoalesceMissed controls missed\-tick coalescing \(scheduler coalesce\_missed
 	func WithDataDir(dir string) Option
 
 WithDataDir sets the data directory for job persistence.
+
+<a name="WithDeliveryFloor"></a>
+### func WithDeliveryFloor
+
+	func WithDeliveryFloor(d time.Duration) Option
+
+WithDeliveryFloor overrides the C4 delivery floor for this scheduler instance \(test\-injection seam\). d \<= 0 leaves the scheduler delivery\_floor\_seconds knob / DefaultDeliveryFloorSeconds resolution in charge. Shape mirrors WithNotificationEmitter \(nil\-guard semantics: zero\-value means default\).
 
 <a name="WithJobDependencies"></a>
 ### func WithJobDependencies
@@ -94733,6 +95192,18 @@ ScheduleDeliveryReceipt records one delivery attempt of a scheduled message to a
 	    RecoveryNote string `json:"recovery_note,omitempty"`
 	}
 
+<a name="ScheduleTarget"></a>
+## type ScheduleTarget
+
+ScheduleTarget names where an agent job's output goes \(C1\).
+
+	type ScheduleTarget struct {
+	    Kind         string `json:"kind,omitempty"`          // ""|session|new_once|new
+	    SessionID    string `json:"session_id,omitempty"`    // reserved/pinned id
+	    WorkspaceCwd string `json:"workspace_cwd,omitempty"` // mint hint for new*
+	    AgentPreset  string `json:"agent_preset,omitempty"`  // mint hint for new*
+	}
+
 <a name="Scheduler"></a>
 ## type Scheduler
 
@@ -94914,6 +95385,13 @@ ScheduleConfig creates and schedules a job from a JobConfig.
 
 SetLastWake persists the last wake time.
 
+<a name="Scheduler.SetSessionMinter"></a>
+### func \(\*Scheduler\) SetSessionMinter
+
+	func (s *Scheduler) SetSessionMinter(m SessionMinter)
+
+SetSessionMinter wires the C2 SessionMinter \(daemon\-side adapter over services.SessionService\). Nil\-guarded per the repo typed\-nil rule: a nil minter leaves creating targets failing visibly at fire time rather than degrading to the legacy broadcast path. Jobs created after this call pick the minter up through createJob's back\-reference.
+
 <a name="Scheduler.Shutdown"></a>
 ### func \(\*Scheduler\) Shutdown
 
@@ -94948,6 +95426,23 @@ Store returns the underlying persistence store.
 	func (s *Scheduler) Unschedule(jobID string) error
 
 Unschedule removes a job from the scheduler.
+
+<a name="Scheduler.UpdateJob"></a>
+### func \(\*Scheduler\) UpdateJob
+
+	func (s *Scheduler) UpdateJob(id string, patch JobPatch, expectedUpdatedAt *time.Time) (JobConfig, error)
+
+UpdateJob applies a field\-level patch to a persisted job under optimistic concurrency \(C3\). expectedUpdatedAt == nil opts out of the precondition \("nil matches absent" per the 05/02 contract\); a non\-nil expectation must equal the stored revision, and a revision\-less \(pre\-edit\) row with a non\-nil expectation is a conflict — the row has no revision to match.
+
+The patch is applied onto the FRESH store row and persisted with ONE Store.Update call, so exactly one revision bump lands per edit \(master A1 R1 amendment 2026\-12\-24\): Store.Update is the only UpdatedAt advance site and UpdateJob is its only bumping caller.
+
+Entry semantics \(Q1 ruling, pinned by update\_job\_test.go\):
+
+- equivalent edits \(name/prompt/command/target/floor only\) neither re\-register the cron entry nor move the committed occurrence — the live job object is mutated in place, mirroring the new\_once reservation mutation in ScheduleConfig;
+- a timing/schedule change re\-registers via the ResumeJob\-style path \(RegisterTimingVia through registerJobEntry\) when the job has a live entry; a paused job \(no entry\) just persists the new timing;
+- Enabled=false removes the entry \(pause semantics, row kept\); Enabled=true re\-registers when idle \(resume semantics\).
+
+Lock discipline mirrors PauseJob/ResumeJob: s.mu is held for the whole mutation, store I/O happens under it \(the Schedule/ScheduleConfig precedent\), and no network/LLM call is ever made here.
 
 <a name="Scheduler.ValidateSchedule"></a>
 ### func \(\*Scheduler\) ValidateSchedule
@@ -95007,6 +95502,15 @@ SecurityScanner is the interface for security scanning operations.
 
 	type SecurityScanner interface {
 	    ScanAll(ctx context.Context) ([]SecurityIssue, error)
+	}
+
+<a name="SessionMinter"></a>
+## type SessionMinter
+
+SessionMinter creates a backing conversation/session and returns its id. Implemented daemon\-side over the services.SessionStore surface; the scheduler package never imports internal/session.
+
+	type SessionMinter interface {
+	    MintSession(ctx context.Context, opts MintOptions) (sessionID string, err error)
 	}
 
 <a name="ShellCommandGuard"></a>
@@ -95092,6 +95596,8 @@ ShellJobConfig holds configuration for shell jobs.
 
 Store provides persistent storage for job configurations.
 
+Storage backend \(leaf 05/03, user decision D5\): a SQLite database at \<dataDir\>/scheduler\_jobs.db on the internal/migrate backbone \(schema history in persistence\_migrations.go\). The in\-memory \`jobs\` map is a read\-side cache — Get/List/Count never touch the db; every mutation goes through a Store method then persistUnlocked, which syncs the whole map \+ result lane to rows in one transaction \(mirroring the old full\-snapshot file rewrite\). The legacy jobs.json file is only the one\-time backlog source, migrated and renamed aside on first open.
+
 	type Store struct {
 	    // contains filtered or unexported fields
 	}
@@ -95136,7 +95642,7 @@ Export exports all jobs to JSON.
 
 	func (s *Store) FilePath() string
 
-FilePath returns the path to the jobs file.
+FilePath returns the path to the jobs database \(\<dataDir\>/scheduler\_jobs.db\). Consumers \(RPC status storage\_path, the claims\-db co\-location derivation in NewScheduler\) treat it as the store's canonical path; it lives in the same directory the legacy jobs.json did.
 
 <a name="Store.Get"></a>
 ### func \(\*Store\) Get
@@ -95171,7 +95677,7 @@ List returns all job configurations.
 
 	func (s *Store) Load() ([]JobConfig, error)
 
-Load reads job configurations from the persistent store.
+Load reads job configurations from the persistent store, refilling the in\-memory cache \(jobs map \+ result lane\) from the database rows. It is idempotent: repeated calls \(NewStore seed \+ Start's loadPersistedJobs\) simply re\-read the same rows — the one\-time backlog transfer already ran behind the meta.migrated\_at gate at open, so a second Load can never double\-migrate. A fresh dir \(schema\-only db\) returns an empty list with no error, mirroring the old "no jobs file yet" contract.
 
 <a name="Store.PutResult"></a>
 ### func \(\*Store\) PutResult
@@ -95199,21 +95705,28 @@ Save persists job configurations to the store.
 
 	func (s *Store) SetEnabled(id string, enabled bool) error
 
-SetEnabled enables or disables a job.
+SetEnabled enables or disables a job. Pause/resume is NOT an edit \(master A1 R1 ruling\): this does NOT advance the row's UpdatedAt — branch 02's UpdateJob routes enabled\-patches through Store.Update instead.
 
 <a name="Store.Update"></a>
 ### func \(\*Store\) Update
 
 	func (s *Store) Update(job JobConfig) error
 
-Update updates a job configuration and persists it.
+Update updates a job configuration and persists it. It is the ONLY UpdatedAt advance site \(master A1 R1\): every edit write stamps the row with a fresh UTC revision, overwriting whatever the caller passed \(dsh "an edit of a row without a revision creates one" — first bump on a nil row\).
+
+<a name="Store.UpdateBookkeeping"></a>
+### func \(\*Store\) UpdateBookkeeping
+
+	func (s *Store) UpdateBookkeeping(job JobConfig) error
+
+UpdateBookkeeping persists a fire\-path / bookkeeping write WITHOUT advancing the per\-job edit revision \(master A1 R1 amendment 2026\-12\-24: runtime callers — delivery receipts, one\-shot fired/failed stamps, the new\_once reservation, floor stamps, RunNow state clears — must not look like user edits to C3's expectedUpdatedAt check\). The row's stored UpdatedAt is preserved verbatim regardless of what the caller passed. Scheduler.UpdateJob \(branch 02\) is the ONLY bumping edit path; every internal bookkeeping caller uses this method.
 
 <a name="Store.UpdateLastRun"></a>
 ### func \(\*Store\) UpdateLastRun
 
 	func (s *Store) UpdateLastRun(id string, runTime time.Time, runErr error) error
 
-UpdateLastRun updates the last run time for a job.
+UpdateLastRun updates the last run time for a job. Run accounting is NOT an edit \(master A1 R11\): it deliberately never touches UpdatedAt, so the row's revision stays stable across fires.
 
 <a name="StoreData"></a>
 ## type StoreData
@@ -95234,7 +95747,7 @@ TimingKind is the semantic kind of a model\-authored timing spec.
 
 	type TimingKind string
 
-<a name="TimingRRule"></a>The five semantic timing kinds \(L1 contract\). The constants keep the Go\-side names used across the scheduler \(switch statements, tests\); the JSON WIRE shape is the contracted snake\_case form \(TimingSpec.MarshalJSON\): "rrule", "daily", "weekly", "at", "every".
+<a name="TimingRRule"></a>The six semantic timing kinds \(L1 contract\). The constants keep the Go\-side names used across the scheduler \(switch statements, tests\); the JSON WIRE shape is the contracted snake\_case form \(TimingSpec.MarshalJSON\): "rrule", "daily", "weekly", "at", "every", "after".
 
 	const (
 	    TimingRRule  TimingKind = "TimingRRule"
@@ -95242,6 +95755,7 @@ TimingKind is the semantic kind of a model\-authored timing spec.
 	    TimingWeekly TimingKind = "TimingWeekly"
 	    TimingAt     TimingKind = "TimingOneShot"
 	    TimingEvery  TimingKind = "TimingEvery"
+	    TimingAfter  TimingKind = "TimingAfter"
 	)
 
 <a name="TimingSpec"></a>
@@ -95250,13 +95764,14 @@ TimingKind is the semantic kind of a model\-authored timing spec.
 TimingSpec is the semantic timing layer over the robfig/cron engine. A persisted JobConfig keeps its normalized cron \`Schedule\` string for the engine and carries this spec for semantic re\-registration on restart.
 
 	type TimingSpec struct {
-	    Kind     TimingKind    `json:"kind"`
-	    Time     string        `json:"time,omitempty"`      // HH:mm:ss (daily/weekly)
-	    TimeZone string        `json:"time_zone,omitempty"` // IANA (daily/weekly/rrule DTSTART TZID)
-	    Weekdays []int         `json:"weekdays,omitempty"`  // ISO 1=Mon..7=Sun, ascending unique (weekly)
-	    At       *time.Time    `json:"at,omitempty"`        // absolute instant (at)
-	    Every    time.Duration `json:"every,omitempty"`     // >= MinTimingEverySeconds (every)
-	    RRule    string        `json:"rrule,omitempty"`     // "DTSTART;TZID=<IANA>:<ts>\nRRULE:<rule>" (rrule)
+	    Kind         TimingKind    `json:"kind"`
+	    Time         string        `json:"time,omitempty"`          // HH:mm:ss (daily/weekly)
+	    TimeZone     string        `json:"time_zone,omitempty"`     // IANA (daily/weekly/rrule DTSTART TZID)
+	    Weekdays     []int         `json:"weekdays,omitempty"`      // ISO 1=Mon..7=Sun, ascending unique (weekly)
+	    At           *time.Time    `json:"at,omitempty"`            // absolute instant (at); committed target for after
+	    Every        time.Duration `json:"every,omitempty"`         // >= MinTimingEverySeconds (every)
+	    AfterSeconds int           `json:"after_seconds,omitempty"` // >= 1 (after)
+	    RRule        string        `json:"rrule,omitempty"`         // "DTSTART;TZID=<IANA>:<ts>\nRRULE:<rule>" (rrule)
 	}
 
 <a name="ParseTiming"></a>
@@ -95271,6 +95786,7 @@ Supported forms:
 	daily <HH:mm[:ss]> [<IANA tz>]
 	weekly <DOW-list> <HH:mm[:ss]> [<IANA tz>]   (DOW names or ISO numbers)
 	at <RFC3339>
+	after <Go duration>
 	every <Go duration>
 	rrule:\nDTSTART;TZID=<IANA>:<yyyymmddThhmmss>\nRRULE:<rule>
 	
@@ -95421,6 +95937,7 @@ Package security provides the security engine with SQLite\-backed decision makin
   - [func \(fc \*FenceChecker\) SetNoFence\(enabled bool\)](<#FenceChecker.SetNoFence>)
   - [func \(fc \*FenceChecker\) SetRootPath\(root string\) error](<#FenceChecker.SetRootPath>)
   - [func \(fc \*FenceChecker\) Valid\(\) bool](<#FenceChecker.Valid>)
+  - [func \(fc \*FenceChecker\) WriteTargetsOutside\(cmd string, workDir string, roots \[\]string\) \[\]string](<#FenceChecker.WriteTargetsOutside>)
 - [type FenceConfig](<#FenceConfig>)
 - [type FinancialPattern](<#FinancialPattern>)
 - [type GateAskCapture](<#GateAskCapture>)
@@ -96157,6 +96674,15 @@ SetRootPath updates the sandbox root for this session. It validates the candidat
 	func (fc *FenceChecker) Valid() bool
 
 Valid returns false if the FenceChecker is misconfigured \(invalid RootPath\). When invalid, CheckPath will return an error for all operations.
+
+<a name="FenceChecker.WriteTargetsOutside"></a>
+### func \(\*FenceChecker\) WriteTargetsOutside
+
+	func (fc *FenceChecker) WriteTargetsOutside(cmd string, workDir string, roots []string) []string
+
+WriteTargetsOutside runs the SHIPPED command tokenizer \+ redirect parse over cmd and returns every WRITE\-shaped target that resolves OUTSIDE the supplied root set \(the \[C3\] unbound jail's extra roots\). workDir is the directory the shell will run in \(cmd.Dir\): relative targets anchor there, not against the daemon cwd. The caller \(internal/agent's jailedFenceStage\) refuses exactly the returned targets via CheckPathJailed op=="write" — ONE authoritative question instead of a duplicated scan.
+
+A target that resolves inside ANY root \(or is a redirect into a character device — devNullTargets, redirect\-target\-scoped per RG\-11\) is omitted. Roots that are empty/whitespace are ignored. When NO root is usable every target would resolve outside, and the caller in that case never mints the stage at all \(newUnboundFenceStage refuses an empty root set\); the function still answers honestly \(everything outside "/"\).
 
 <a name="FenceConfig"></a>
 ## type FenceConfig
@@ -99437,6 +99963,7 @@ Tools are the primary mechanism by which the LLM agent interacts with the system
 - [func ContextWithScopeIdentity\(ctx context.Context, id ScopeIdentity\) context.Context](<#ContextWithScopeIdentity>)
 - [func ContextWithSessionID\(ctx context.Context, sessionID string\) context.Context](<#ContextWithSessionID>)
 - [func ContextWithTurnResponder\(ctx context.Context, fn TurnResponder\) context.Context](<#ContextWithTurnResponder>)
+- [func ContextWithUnattendedPosture\(ctx context.Context, p UnattendedPosture\) context.Context](<#ContextWithUnattendedPosture>)
 - [func ContextWithWorkingDir\(ctx context.Context, dir string\) context.Context](<#ContextWithWorkingDir>)
 - [func ConversationFromContext\(ctx context.Context\) any](<#ConversationFromContext>)
 - [func GetCategory\(t Tool\) string](<#GetCategory>)
@@ -99506,6 +100033,8 @@ Tools are the primary mechanism by which the LLM agent interacts with the system
 - [type ToolRetryPolicy](<#ToolRetryPolicy>)
 - [type TurnResponder](<#TurnResponder>)
   - [func TurnResponderFromContext\(ctx context.Context\) TurnResponder](<#TurnResponderFromContext>)
+- [type UnattendedPosture](<#UnattendedPosture>)
+  - [func UnattendedPostureFromContext\(ctx context.Context\) \(UnattendedPosture, bool\)](<#UnattendedPostureFromContext>)
 
 
 ## Constants
@@ -99662,6 +100191,13 @@ ContextWithSessionID returns a new context carrying the caller's session id. An 
 	func ContextWithTurnResponder(ctx context.Context, fn TurnResponder) context.Context
 
 ContextWithTurnResponder returns a new context carrying the loop's per\-turn responder. A nil func stores nothing \(no responder = the tool's legacy fallback field, unchanged behavior for direct callers\).
+
+<a name="ContextWithUnattendedPosture"></a>
+## func ContextWithUnattendedPosture
+
+	func ContextWithUnattendedPosture(ctx context.Context, p UnattendedPosture) context.Context
+
+ContextWithUnattendedPosture returns a new context carrying the posture. A posture without a Source is not unattended: it stores nothing and the original context comes back unchanged \(empty = legacy behavior\).
 
 <a name="ContextWithWorkingDir"></a>
 ## func ContextWithWorkingDir
@@ -100362,6 +100898,25 @@ TurnResponder is the per\-turn user\-response callback shape \(matches builtin.R
 	func TurnResponderFromContext(ctx context.Context) TurnResponder
 
 TurnResponderFromContext extracts the per\-turn responder from ctx, if set. Returns nil when not present \(legacy/non\-loop caller\).
+
+<a name="UnattendedPosture"></a>
+## type UnattendedPosture
+
+UnattendedPosture describes the permission posture of an UNATTENDED \(scheduler\-delivered\) turn. Source is the discriminator: "" means the turn is not unattended, so ContextWithUnattendedPosture stores nothing and every consumer keeps today's interactive behavior byte\-identically. Permission uses the scheduler's wire vocabulary \("full"|"workspace\-write"|"read\-only"; "" = full default\). SessionRoot is the creator's jailed root for workspace\-write \(may be ""\). Enforcement is leaf 03/02's job — this carrier only moves the declaration.
+
+	type UnattendedPosture struct {
+	    Source      string // "scheduler" | "" ("" = not unattended)
+	    JobID       string
+	    Permission  string // full|workspace-write|read-only ("" = full)
+	    SessionRoot string // jail root for workspace-write (may be "")
+	}
+
+<a name="UnattendedPostureFromContext"></a>
+### func UnattendedPostureFromContext
+
+	func UnattendedPostureFromContext(ctx context.Context) (UnattendedPosture, bool)
+
+UnattendedPostureFromContext extracts the unattended posture from ctx, if one was stamped. ok=false \(zero value\) for any non\-scheduler turn — the same no\-stamp posture every legacy caller sees.
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)
 

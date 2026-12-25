@@ -2185,6 +2185,11 @@ func (c *Components) stopComponents(ctx context.Context) error {
 		}
 	}
 
+	// Release the n8n promotion handles (leaf 09): join the sweeper loop,
+	// close the registry SQLite handle, drop the client's idle pool.
+	// Nil-safe on every [n8n]-disabled boot (all fields nil).
+	c.stopN8nPromotion()
+
 	// Stop self-improve scheduler and controller
 	if c.SelfImproveSched != nil {
 		c.SelfImproveSched.Stop()

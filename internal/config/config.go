@@ -188,6 +188,11 @@ func finalizeLoadedConfig(cfg *Config) (*Config, error) {
 		return nil, err
 	}
 
+	// Clamp the [n8n] sweep intervals to the C9 defaults (zero/negative
+	// -> 5m / 24h). Load-boundary normalization so the promotion wiring
+	// sees final values; Enabled is never forced.
+	NormalizeN8nDefaults(&cfg.N8n)
+
 	// Normalize the evolver plan sink (empty -> user-scoped default,
 	// ~ expansion, relative rejection) at the load boundary so every
 	// consumer sees an absolute path (evolver plan-sink leaf 01).
@@ -369,6 +374,11 @@ func LoadJSON5Config(path string) (*Config, error) {
 	if err := ValidateVoiceOmni(&cfg.Voice); err != nil {
 		return nil, err
 	}
+
+	// Clamp the [n8n] sweep intervals to the C9 defaults (plan
+	// 20261224-n8n-promotion leaf 09). Same load-boundary rationale as
+	// finalizeLoadedConfig above.
+	NormalizeN8nDefaults(&cfg.N8n)
 
 	// Normalize the evolver plan sink (empty -> user-scoped default,
 	// ~ expansion, relative rejection) at the load boundary so every

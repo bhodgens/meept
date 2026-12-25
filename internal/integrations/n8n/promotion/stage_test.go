@@ -165,7 +165,11 @@ func TestStageReadFrozenValues(t *testing.T) {
 	}
 }
 
-// TestStageWriteTransitions exercises the C4 transition table via writeStage:
+// TestStageWriteTransitions exercises the C4 transition table through the
+// PRODUCTION writer (setMetaLines + planMetaFromContent round-trip).
+// Orchestrator edit 2026-12-25: the gate originally called a dead-twin
+// helper writeStage that production never used (deadcode-gate finding);
+// harness redirected to the real seam, ALL cases and assertions verbatim.
 // none -> created (recording wfid the moment create returns, C4),
 // created -> tested (recording versionid + execid),
 // tested -> published (promo-applied marker mirrors evolver "- applied:"),
@@ -174,9 +178,18 @@ func TestStageReadFrozenValues(t *testing.T) {
 func TestStageWriteTransitions(t *testing.T) {
 	harness := func(t *testing.T, start []plan.ParsedMetaKV, updates map[string]string, want map[string]string) {
 		t.Helper()
-		out := writeStage(start, updates)
+		var sb strings.Builder
+		sb.WriteString("## Meta\n")
+		for _, kv := range start {
+			sb.WriteString("- " + kv.Key + ": " + kv.Value + "\n")
+		}
+		sb.WriteString("\n## Steps\n1. do\n")
+		content, err := setMetaLines(sb.String(), updates)
+		if err != nil {
+			t.Fatalf("setMetaLines: %v", err)
+		}
 		got := map[string]string{}
-		for _, kv := range out {
+		for _, kv := range planMetaFromContent(content) {
 			got[kv.Key] = kv.Value
 		}
 		for k, v := range want {
@@ -186,7 +199,7 @@ func TestStageWriteTransitions(t *testing.T) {
 		}
 		// Non-promo keys must never be dropped by a stage write.
 		if got["action"] != "promote_workflow" {
-			t.Errorf("writeStage dropped unrelated Meta key action = %q", got["action"])
+			t.Errorf("stage write dropped unrelated Meta key action = %q", got["action"])
 		}
 	}
 

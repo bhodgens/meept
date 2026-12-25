@@ -1747,6 +1747,32 @@
   //   ],
   // },
 
+  // n8n skill-to-workflow promotion (opt-in, disabled by default — ships
+  // dark per docs/agents/opt-in-defaults.md; feature doc:
+  // docs/workflows/n8n-promotion.md). When enabled the daemon runs the
+  // preview sweeper (pending promote_workflow plans -> dry-run trace),
+  // the drift loop, and the breaker probe against the instance at
+  // base_url. promoter_token is a SELECTOR, never secret material: a
+  // token file path (owner-only 0600) or a [secrets] broker name.
+  // preview_interval/drift_interval are Go duration strings (the loader
+  // converts them for time.Duration fields). promotion.allowed_hosts is
+  // the C6 http_request host allowlist; the token "meept-daemon" expands
+  // to the daemon callback host; blocked_nodes empty = scanner defaults
+  // (executeCommand/file nodes). Builder tools stay actuator-only.
+  // "n8n": {
+  //   "enabled": false,
+  //   "base_url": "http://n8n:5678",
+  //   "promoter_token": "n8n-promoter-pat",
+  //   "preview_interval": "5m",
+  //   "drift_interval": "24h",
+  //   "promotion": {
+  //     "allowed_hosts": ["meept-daemon"],
+  //     "blocked_nodes": [],
+  //     "min_interval": "300s",
+  //     "max_nodes": 40,
+  //   },
+  // },
+
   // HITL Slack approval channel (opt-in, disabled by default). Publishes
   // pending ACP permission requests as interactive Slack cards in
   // channel_id; approvers in allowed_user_ids resolve them with Approve/

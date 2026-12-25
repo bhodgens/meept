@@ -113,6 +113,12 @@ type Config struct {
 	GitHub              GitHubConfig              `json:"github"               toml:"github"`
 	Intake              IntakeConfig              `json:"intake"               toml:"intake"`
 	Hygiene             HygieneConfig             `json:"hygiene"              toml:"hygiene"`
+	// N8n configures the opt-in skill-to-workflow promotion subsystem
+	// (plan 20261224-n8n-promotion C9): client + breaker probe, preview
+	// sweeper, drift loop, scanner policy, secrets-broker token selector.
+	// Absent/zero block = feature dark (no client, no sweepers; the
+	// bridge's promote branch fails the plan with a visible reason).
+	N8n N8nConfig `json:"n8n" toml:"n8n"`
 	// Tools is the ROOT [tools] section (registry tool-execution
 	// defaults, HI-3) — NOT the nested [agent.tools] (AgentToolsConfig)
 	// above. The daemon arms tools.Registry from it at construction.

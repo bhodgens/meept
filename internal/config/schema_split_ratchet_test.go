@@ -20,7 +20,9 @@ import (
 const (
 	ratchetSchemaFileMaxLines = 200
 	ratchetSchemaPartMaxLines = 1500
-	ratchetConfigFieldCount   = 75
+	// 76: +N8n block (plan 20261224-n8n-promotion leaf 09, C9) — same
+	// bump convention as the hygiene block (ed72af501).
+	ratchetConfigFieldCount = 76
 )
 
 // configPackageDir resolves internal/config from this test file's own path so

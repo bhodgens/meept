@@ -14,10 +14,12 @@ Session mapping: scheduler jobs carry no conversation/session identity \(a timer
 
 - Constants
 - Variables
+- [func IsOneShotKind\(k TimingKind\) bool](<#IsOneShotKind>)
 - [func NotifyJobComplete\(publish func\(topic string, msg \*models.BusMessage\) int, msg \*models.BusMessage\) int](<#NotifyJobComplete>)
 - [func RegisterRPCHandlers\(server \*rpc.Server, scheduler \*Scheduler\)](<#RegisterRPCHandlers>)
 - [func RegisterTiming\(c \*cron.Cron, cfg JobConfig, job Job, oneShotWindow time.Duration\) \(cron.EntryID, error\)](<#RegisterTiming>)
 - [func SweepAgedJobSpills\(now time.Time, horizon time.Duration\) \(int, error\)](<#SweepAgedJobSpills>)
+- [func ValidPermission\(p string\) bool](<#ValidPermission>)
 - [func ValidateJobConfig\(cfg JobConfig\) error](<#ValidateJobConfig>)
 - [type AddJobParams](<#AddJobParams>)
 - [type AddJobResult](<#AddJobResult>)
@@ -44,10 +46,12 @@ Session mapping: scheduler jobs carry no conversation/session identity \(a timer
   - [func CreateJobWithDeps\(cfg JobConfig, deps \*JobDependencies\) \(Job, error\)](<#CreateJobWithDeps>)
 - [type JobConfig](<#JobConfig>)
   - [func \(c JobConfig\) MarshalJSON\(\) \(\[\]byte, error\)](<#JobConfig.MarshalJSON>)
+  - [func \(c JobConfig\) ResolvedPermission\(\) string](<#JobConfig.ResolvedPermission>)
 - [type JobDependencies](<#JobDependencies>)
 - [type JobExecutionResult](<#JobExecutionResult>)
 - [type JobFence](<#JobFence>)
 - [type JobInfo](<#JobInfo>)
+- [type JobPatch](<#JobPatch>)
 - [type JobResult](<#JobResult>)
 - [type JobType](<#JobType>)
 - [type LearningConsolidator](<#LearningConsolidator>)
@@ -62,6 +66,7 @@ Session mapping: scheduler jobs carry no conversation/session identity \(a timer
 - [type MemoryOptimizerAdapter](<#MemoryOptimizerAdapter>)
   - [func \(a \*MemoryOptimizerAdapter\) ConsolidateMemory\(ctx context.Context\) error](<#MemoryOptimizerAdapter.ConsolidateMemory>)
   - [func \(a \*MemoryOptimizerAdapter\) UpdateGraphMetrics\(ctx context.Context\) error](<#MemoryOptimizerAdapter.UpdateGraphMetrics>)
+- [type MintOptions](<#MintOptions>)
 - [type MissedTickRun](<#MissedTickRun>)
 - [type NotificationEmitter](<#NotificationEmitter>)
 - [type NotificationEvent](<#NotificationEvent>)
@@ -73,6 +78,7 @@ Session mapping: scheduler jobs carry no conversation/session identity \(a timer
   - [func WithClaimRetentionDays\(days int\) Option](<#WithClaimRetentionDays>)
   - [func WithCoalesceMissed\(enabled bool\) Option](<#WithCoalesceMissed>)
   - [func WithDataDir\(dir string\) Option](<#WithDataDir>)
+  - [func WithDeliveryFloor\(d time.Duration\) Option](<#WithDeliveryFloor>)
   - [func WithJobDependencies\(deps \*JobDependencies\) Option](<#WithJobDependencies>)
   - [func WithLogger\(logger \*slog.Logger\) Option](<#WithLogger>)
   - [func WithNotificationEmitter\(emitter NotificationEmitter\) Option](<#WithNotificationEmitter>)
@@ -97,6 +103,7 @@ Session mapping: scheduler jobs carry no conversation/session identity \(a timer
 - [type ResumeJobParams](<#ResumeJobParams>)
 - [type RunJobParams](<#RunJobParams>)
 - [type ScheduleDeliveryReceipt](<#ScheduleDeliveryReceipt>)
+- [type ScheduleTarget](<#ScheduleTarget>)
 - [type Scheduler](<#Scheduler>)
   - [func NewScheduler\(cfg config.SchedulerConfig, msgBus \*bus.MessageBus, opts ...Option\) \(\*Scheduler, error\)](<#NewScheduler>)
   - [func \(s \*Scheduler\) Bus\(\) \*bus.MessageBus](<#Scheduler.Bus>)
@@ -122,11 +129,13 @@ Session mapping: scheduler jobs carry no conversation/session identity \(a timer
   - [func \(s \*Scheduler\) Schedule\(job Job\) \(string, error\)](<#Scheduler.Schedule>)
   - [func \(s \*Scheduler\) ScheduleConfig\(cfg JobConfig\) \(string, error\)](<#Scheduler.ScheduleConfig>)
   - [func \(s \*Scheduler\) SetLastWake\(wake time.Time\) error](<#Scheduler.SetLastWake>)
+  - [func \(s \*Scheduler\) SetSessionMinter\(m SessionMinter\)](<#Scheduler.SetSessionMinter>)
   - [func \(s \*Scheduler\) Shutdown\(ctx context.Context\) error](<#Scheduler.Shutdown>)
   - [func \(s \*Scheduler\) Start\(ctx context.Context\) error](<#Scheduler.Start>)
   - [func \(s \*Scheduler\) Stop\(ctx context.Context\) error](<#Scheduler.Stop>)
   - [func \(s \*Scheduler\) Store\(\) \*Store](<#Scheduler.Store>)
   - [func \(s \*Scheduler\) Unschedule\(jobID string\) error](<#Scheduler.Unschedule>)
+  - [func \(s \*Scheduler\) UpdateJob\(id string, patch JobPatch, expectedUpdatedAt \*time.Time\) \(JobConfig, error\)](<#Scheduler.UpdateJob>)
   - [func \(s \*Scheduler\) ValidateSchedule\(spec string\) error](<#Scheduler.ValidateSchedule>)
 - [type SecurityIssue](<#SecurityIssue>)
 - [type SecurityJob](<#SecurityJob>)
@@ -134,6 +143,7 @@ Session mapping: scheduler jobs carry no conversation/session identity \(a timer
   - [func \(j \*SecurityJob\) Execute\(ctx context.Context\) error](<#SecurityJob.Execute>)
 - [type SecurityJobConfig](<#SecurityJobConfig>)
 - [type SecurityScanner](<#SecurityScanner>)
+- [type SessionMinter](<#SessionMinter>)
 - [type ShellCommandGuard](<#ShellCommandGuard>)
 - [type ShellJob](<#ShellJob>)
   - [func NewShellJob\(cfg JobConfig, msgBus \*bus.MessageBus\) \(\*ShellJob, error\)](<#NewShellJob>)
@@ -157,6 +167,7 @@ Session mapping: scheduler jobs carry no conversation/session identity \(a timer
   - [func \(s \*Store\) Save\(jobs \[\]JobConfig\) error](<#Store.Save>)
   - [func \(s \*Store\) SetEnabled\(id string, enabled bool\) error](<#Store.SetEnabled>)
   - [func \(s \*Store\) Update\(job JobConfig\) error](<#Store.Update>)
+  - [func \(s \*Store\) UpdateBookkeeping\(job JobConfig\) error](<#Store.UpdateBookkeeping>)
   - [func \(s \*Store\) UpdateLastRun\(id string, runTime time.Time, runErr error\) error](<#Store.UpdateLastRun>)
 - [type StoreData](<#StoreData>)
 - [type TimingKind](<#TimingKind>)
@@ -179,6 +190,27 @@ Session mapping: scheduler jobs carry no conversation/session identity \(a timer
 	    SchedulerKeySuccess     = "success"
 	    SchedulerKeyEvent       = "event"
 	    SchedulerKeyMissedCount = "missed_count"
+	    // SchedulerKeyPermission is the chat.request payload key carrying a
+	    // job's declared permission posture (C6, leaf 03/01). Stamped ONLY
+	    // when the resolved posture is non-empty and != PermissionFull — an
+	    // unset posture keeps the payload byte-identical to today (D2).
+	    SchedulerKeyPermission = "permission"
+	)
+
+<a name="PermissionFull"></a>Permission posture values \(C6, master 03\-unattended\-perms\). The wire vocabulary is exactly ""|full|workspace\-write|read\-only: "" means the posture was never declared \(legacy = today's behavior, D2\); PermissionFull is the declared default \(explicitly no restriction, also byte\-identical on the payload\). Enforcement of the posture lives in leaf 03/02 — this branch only persists, validates, delivers, and carries the declaration.
+
+	const (
+	    PermissionFull           = "full"
+	    PermissionWorkspaceWrite = "workspace-write"
+	    PermissionReadOnly       = "read-only"
+	)
+
+<a name="TargetKindSession"></a>Target kind values \(C1\). Empty Kind == legacy fire\-and\-forget \(D2\). Untyped string consts keep JSON interop trivial with the tool layer's raw string args \(leaf 02/04 compare cfg.Target.Kind == TargetKindNew\).
+
+	const (
+	    TargetKindSession = "session"  // deliver to an existing/reserved session inbox
+	    TargetKindNewOnce = "new_once" // mint one session, reuse it for every run
+	    TargetKindNew     = "new"      // mint a fresh session per run
 	)
 
 <a name="JobStatusSucceeded"></a>Settled result statuses written to the lane.
@@ -202,6 +234,10 @@ Session mapping: scheduler jobs carry no conversation/session identity \(a timer
 <a name="DefaultClaimRetentionDays"></a>DefaultClaimRetentionDays is the default retention for claimed ticks.
 
 	const DefaultClaimRetentionDays = 7
+
+<a name="DefaultDeliveryFloorSeconds"></a>DefaultDeliveryFloorSeconds is the C4 delivery floor \(master 01\-delivery\-targets/03\): once a target\-kind delivery is accepted, the job cannot accept another delivery for this many seconds. The floor is the durable, cross\-restart backstop to the in\-memory runningJobs overlap guard. Overridden per job by JobConfig.FloorSeconds \(master A1 R3\) and globally by scheduler delivery\_floor\_seconds \(R15\); the effective floor always clamps to at least 1s.
+
+	const DefaultDeliveryFloorSeconds = 60
 
 <a name="DefaultJobResultOutputBytes"></a>DefaultJobResultOutputBytes is the bounded window job\_status reads back from a spill file on demand.
 
@@ -247,6 +283,17 @@ Session mapping: scheduler jobs carry no conversation/session identity \(a timer
 
 	var ErrOneShotBeyondHorizon = fmt.Errorf("one_shot_beyond_horizon")
 
+<a name="ErrScheduleConflict"></a>ErrScheduleConflict is the optimistic\-concurrency sentinel: the caller's expected\_updated\_at does not match the stored row revision. The tool layer surfaces its Error\(\) token verbatim \("schedule\_conflict"\) so the model can react \(re\-get \+ retry\).
+
+	var ErrScheduleConflict = errors.New("schedule_conflict")
+
+<a name="IsOneShotKind"></a>
+## func IsOneShotKind
+
+	func IsOneShotKind(k TimingKind) bool
+
+IsOneShotKind reports whether a TimingKind describes a one\-shot trigger: the absolute TimingAt or the relative TimingAfter \(whose At is committed at parse time\). Every one\-shot lifecycle site — horizon validation, boot sweep, cron registration, RunNow fired\-at stamping, failed\-row re\-register skip — keys off this predicate so both one\-shot kinds behave identically.
+
 <a name="NotifyJobComplete"></a>
 ## func NotifyJobComplete
 
@@ -270,7 +317,7 @@ RegisterRPCHandlers registers all scheduler RPC handlers with the server.
 
 RegisterTiming registers cfg's Timing spec on the given cron engine in the engine's location so cron.WithLocation DST handling applies. \`at\` specs register as a one\-shot entry that removes itself after firing exactly once. oneShotWindow is the configured scheduling horizon for the at\-kind rejection; callers without a scheduler pass DefaultOneShotCatchUpWindow.
 
-This standalone form has no claim store or jobs.json writer available, so its one\-shot closure executes directly; the scheduler\-backed registerTiming \(RegisterTimingVia\) is the production path and delivers through fireOneShotOnce.
+This standalone form has no claim store or job\-store writer available, so its one\-shot closure executes directly; the scheduler\-backed registerTiming \(RegisterTimingVia\) is the production path and delivers through fireOneShotOnce.
 
 <a name="SweepAgedJobSpills"></a>
 ## func SweepAgedJobSpills
@@ -280,6 +327,13 @@ This standalone form has no claim store or jobs.json writer available, so its on
 SweepAgedJobSpills deletes spill files under $MEEPT\_HOME/spill/jobs older than the result\-lane horizon. The lane keeps at most resultLaneCap entries and prunes claims at DefaultClaimRetentionDays, so a spill older than that horizon can no longer have a lane entry reading it: crash\-orphaned files \(a result never settled, a lane entry evicted while the daemon was down, or a PutResult that crashed before its best\-effort delete\) are unreferenced garbage. Called at scheduler Start, not per\-run — cheap at boot, and it needs no synchronization with in\-flight writes.
 
 The horizon follows the claim retention so one knob stays consistent across the scheduler's boot\-time sweeps.
+
+<a name="ValidPermission"></a>
+## func ValidPermission
+
+	func ValidPermission(p string) bool
+
+ValidPermission reports whether p is inside the C6 posture enum.
 
 <a name="ValidateJobConfig"></a>
 ## func ValidateJobConfig
@@ -359,6 +413,16 @@ AgentJobConfig holds configuration for agent jobs.
 	    // from the delivery MessageID) and the scheduler tracks a durable
 	    // delivery receipt. Empty preserves the legacy fire-and-forget behavior.
 	    TargetSessionID string `json:"target_session_id,omitempty"`
+	
+	    // SessionRoot is the creating session's resolved working directory for
+	    // an AGENT job (owner ruling 3b precedent: the shell case stamps the
+	    // same value on ShellJobConfig.SessionRoot at tool_schedule_create.go;
+	    // leaf 03/01 mirrors it). Leaf 03/02 consumes it to jail a
+	    // workspace-write unattended turn to the creator's root; deliver()
+	    // stamps it into the payload alongside "permission" only when the
+	    // posture is workspace-write and the root is non-empty. Empty keeps
+	    // legacy rows byte-identical (D2).
+	    SessionRoot string `json:"session_root,omitempty"`
 	}
 
 <a name="ClaimedTick"></a>
@@ -558,6 +622,14 @@ JobConfig is the serializable configuration for a job.
 	    Tags      []string          `json:"tags,omitempty"`
 	    Metadata  map[string]string `json:"metadata,omitempty"`
 	
+	    // Permission is the C6 unattended posture (leaf 03-unattended-perms/01):
+	    // "" (never declared — today's behavior, D2) | "full" | "workspace-write"
+	    // | "read-only". Validated by ValidateJobConfig on Create; persisted for
+	    // every job type (master A1 R14), enforced agent-only in this tree
+	    // (leaf 02). deliver() stamps it onto the chat.request payload only when
+	    // non-default.
+	    Permission string `json:"permission,omitempty"`
+	
 	    // Type-specific configuration
 	    AgentConfig        *AgentJobConfig        `json:"agent_config,omitempty"`
 	    ShellConfig        *ShellJobConfig        `json:"shell_config,omitempty"`
@@ -587,6 +659,30 @@ JobConfig is the serializable configuration for a job.
 	    // optional and only populated for jobs that deliver to a session inbox.
 	    LastDelivery    *ScheduleDeliveryReceipt `json:"last_delivery,omitempty"`
 	    DeliveryHistory *DeliveryHistory         `json:"delivery_history,omitempty"`
+	
+	    // Target is the C1 delivery target (leaf 01-delivery-targets/01-target-kind):
+	    // where a schedule's output goes — an existing session inbox, one session
+	    // minted once and reused, or a fresh session per run. Nil/empty Kind is
+	    // today's legacy fire-and-forget path, byte-identical (D2). Mint dispatch
+	    // semantics are leaf 02; nothing here changes any Execute/deliver path.
+	    Target *ScheduleTarget `json:"target,omitempty"`
+	    // LastRunSessionID records the session the last run delivered to, for the
+	    // GUI (bookkeeping only; written by leaf 02).
+	    LastRunSessionID string `json:"last_run_session_id,omitempty"`
+	    // FloorEndsAt is the C4 delivery-floor deadline (written/read by leaf 03;
+	    // declared here because jobs.go is group-A serialized).
+	    FloorEndsAt *time.Time `json:"floor_ends_at,omitempty"`
+	    // FloorSeconds is the per-job delivery-floor override (master A1 R3).
+	    // 0 means the default floor (DefaultDeliveryFloorSeconds / config knob);
+	    // the stamp logic itself lives in leaf 03.
+	    FloorSeconds int `json:"floor_seconds,omitempty"`
+	
+	    // UpdatedAt is the per-job edit revision (C-05b, leaf 05/02): UTC,
+	    // advanced ONLY by Store.Update (branch 02's Scheduler.UpdateJob / C3
+	    // compares a caller-supplied expectation against it; nil matches absent).
+	    // SetEnabled and UpdateLastRun never bump it (master A1 R1/R11).
+	    // nil = never edited; omitempty keeps legacy rows byte-identical.
+	    UpdatedAt *time.Time `json:"updated_at,omitempty"`
 	}
 
 <a name="JobConfig.MarshalJSON"></a>
@@ -595,6 +691,13 @@ JobConfig is the serializable configuration for a job.
 	func (c JobConfig) MarshalJSON() ([]byte, error)
 
 MarshalJSON implements json.Marshaler for JobConfig.
+
+<a name="JobConfig.ResolvedPermission"></a>
+### func \(JobConfig\) ResolvedPermission
+
+	func (c JobConfig) ResolvedPermission() string
+
+ResolvedPermission is the job's declared C6 posture \(leaf 03/01\). It is the cfg value VERBATIM: no config\-knob resolution happens here — the scheduler default\_permission knob materializes in the handler, so an unset posture keeps deliver\(\)'s payload byte\-identical to today \(D2, master A1 R13 no retro\-apply\).
 
 <a name="JobDependencies"></a>
 ## type JobDependencies
@@ -690,6 +793,28 @@ JobInfo contains information about a scheduled job.
 	    LastError string     `json:"last_error,omitempty"`
 	    RunCount  int64      `json:"run_count"`
 	    IsRunning bool       `json:"is_running"`
+	}
+
+<a name="JobPatch"></a>
+## type JobPatch
+
+JobPatch is the C3 field\-level patch for UpdateJob. Nil fields keep the stored value; only non\-nil fields are applied.
+
+	type JobPatch struct {
+	    Name         *string
+	    Schedule     *string
+	    Timing       *TimingSpec
+	    Enabled      *bool
+	    Prompt       *string
+	    Command      *string
+	    WorkingDir   *string
+	    Target       *ScheduleTarget // C1 (branch 01/01); agent-case only
+	    FloorSeconds *int            // C4 per-job floor (master A1 R3); 0 = default
+	    // Permission patches the C6 unattended posture (leaf 03/02 sanctioned
+	    // deviation: 02/01 landed without it; master C6 says the patch field
+	    // rides schedule_update here). Validated by ValidateJobConfig on the
+	    // patched row — an out-of-enum value refuses, never persists.
+	    Permission *string // C6 posture: ""|full|workspace-write|read-only
 	}
 
 <a name="JobResult"></a>
@@ -828,6 +953,18 @@ MemoryOptimizerAdapter wraps separate functions to satisfy MemoryOptimizer.
 
 
 
+<a name="MintOptions"></a>
+## type MintOptions
+
+MintOptions carries the C2 mint hints \(values come from ScheduleTarget\). Title is set by the scheduler to the job name; Origin to "daemon".
+
+	type MintOptions struct {
+	    Cwd    string
+	    Preset string
+	    Title  string
+	    Origin string
+	}
+
 <a name="MissedTickRun"></a>
 ## type MissedTickRun
 
@@ -920,6 +1057,13 @@ WithCoalesceMissed controls missed\-tick coalescing \(scheduler coalesce\_missed
 	func WithDataDir(dir string) Option
 
 WithDataDir sets the data directory for job persistence.
+
+<a name="WithDeliveryFloor"></a>
+### func WithDeliveryFloor
+
+	func WithDeliveryFloor(d time.Duration) Option
+
+WithDeliveryFloor overrides the C4 delivery floor for this scheduler instance \(test\-injection seam\). d \<= 0 leaves the scheduler delivery\_floor\_seconds knob / DefaultDeliveryFloorSeconds resolution in charge. Shape mirrors WithNotificationEmitter \(nil\-guard semantics: zero\-value means default\).
 
 <a name="WithJobDependencies"></a>
 ### func WithJobDependencies
@@ -1124,6 +1268,18 @@ ScheduleDeliveryReceipt records one delivery attempt of a scheduled message to a
 	    RecoveryNote string `json:"recovery_note,omitempty"`
 	}
 
+<a name="ScheduleTarget"></a>
+## type ScheduleTarget
+
+ScheduleTarget names where an agent job's output goes \(C1\).
+
+	type ScheduleTarget struct {
+	    Kind         string `json:"kind,omitempty"`          // ""|session|new_once|new
+	    SessionID    string `json:"session_id,omitempty"`    // reserved/pinned id
+	    WorkspaceCwd string `json:"workspace_cwd,omitempty"` // mint hint for new*
+	    AgentPreset  string `json:"agent_preset,omitempty"`  // mint hint for new*
+	}
+
 <a name="Scheduler"></a>
 ## type Scheduler
 
@@ -1305,6 +1461,13 @@ ScheduleConfig creates and schedules a job from a JobConfig.
 
 SetLastWake persists the last wake time.
 
+<a name="Scheduler.SetSessionMinter"></a>
+### func \(\*Scheduler\) SetSessionMinter
+
+	func (s *Scheduler) SetSessionMinter(m SessionMinter)
+
+SetSessionMinter wires the C2 SessionMinter \(daemon\-side adapter over services.SessionService\). Nil\-guarded per the repo typed\-nil rule: a nil minter leaves creating targets failing visibly at fire time rather than degrading to the legacy broadcast path. Jobs created after this call pick the minter up through createJob's back\-reference.
+
 <a name="Scheduler.Shutdown"></a>
 ### func \(\*Scheduler\) Shutdown
 
@@ -1339,6 +1502,23 @@ Store returns the underlying persistence store.
 	func (s *Scheduler) Unschedule(jobID string) error
 
 Unschedule removes a job from the scheduler.
+
+<a name="Scheduler.UpdateJob"></a>
+### func \(\*Scheduler\) UpdateJob
+
+	func (s *Scheduler) UpdateJob(id string, patch JobPatch, expectedUpdatedAt *time.Time) (JobConfig, error)
+
+UpdateJob applies a field\-level patch to a persisted job under optimistic concurrency \(C3\). expectedUpdatedAt == nil opts out of the precondition \("nil matches absent" per the 05/02 contract\); a non\-nil expectation must equal the stored revision, and a revision\-less \(pre\-edit\) row with a non\-nil expectation is a conflict — the row has no revision to match.
+
+The patch is applied onto the FRESH store row and persisted with ONE Store.Update call, so exactly one revision bump lands per edit \(master A1 R1 amendment 2026\-12\-24\): Store.Update is the only UpdatedAt advance site and UpdateJob is its only bumping caller.
+
+Entry semantics \(Q1 ruling, pinned by update\_job\_test.go\):
+
+- equivalent edits \(name/prompt/command/target/floor only\) neither re\-register the cron entry nor move the committed occurrence — the live job object is mutated in place, mirroring the new\_once reservation mutation in ScheduleConfig;
+- a timing/schedule change re\-registers via the ResumeJob\-style path \(RegisterTimingVia through registerJobEntry\) when the job has a live entry; a paused job \(no entry\) just persists the new timing;
+- Enabled=false removes the entry \(pause semantics, row kept\); Enabled=true re\-registers when idle \(resume semantics\).
+
+Lock discipline mirrors PauseJob/ResumeJob: s.mu is held for the whole mutation, store I/O happens under it \(the Schedule/ScheduleConfig precedent\), and no network/LLM call is ever made here.
 
 <a name="Scheduler.ValidateSchedule"></a>
 ### func \(\*Scheduler\) ValidateSchedule
@@ -1398,6 +1578,15 @@ SecurityScanner is the interface for security scanning operations.
 
 	type SecurityScanner interface {
 	    ScanAll(ctx context.Context) ([]SecurityIssue, error)
+	}
+
+<a name="SessionMinter"></a>
+## type SessionMinter
+
+SessionMinter creates a backing conversation/session and returns its id. Implemented daemon\-side over the services.SessionStore surface; the scheduler package never imports internal/session.
+
+	type SessionMinter interface {
+	    MintSession(ctx context.Context, opts MintOptions) (sessionID string, err error)
 	}
 
 <a name="ShellCommandGuard"></a>
@@ -1483,6 +1672,8 @@ ShellJobConfig holds configuration for shell jobs.
 
 Store provides persistent storage for job configurations.
 
+Storage backend \(leaf 05/03, user decision D5\): a SQLite database at \<dataDir\>/scheduler\_jobs.db on the internal/migrate backbone \(schema history in persistence\_migrations.go\). The in\-memory \`jobs\` map is a read\-side cache — Get/List/Count never touch the db; every mutation goes through a Store method then persistUnlocked, which syncs the whole map \+ result lane to rows in one transaction \(mirroring the old full\-snapshot file rewrite\). The legacy jobs.json file is only the one\-time backlog source, migrated and renamed aside on first open.
+
 	type Store struct {
 	    // contains filtered or unexported fields
 	}
@@ -1527,7 +1718,7 @@ Export exports all jobs to JSON.
 
 	func (s *Store) FilePath() string
 
-FilePath returns the path to the jobs file.
+FilePath returns the path to the jobs database \(\<dataDir\>/scheduler\_jobs.db\). Consumers \(RPC status storage\_path, the claims\-db co\-location derivation in NewScheduler\) treat it as the store's canonical path; it lives in the same directory the legacy jobs.json did.
 
 <a name="Store.Get"></a>
 ### func \(\*Store\) Get
@@ -1562,7 +1753,7 @@ List returns all job configurations.
 
 	func (s *Store) Load() ([]JobConfig, error)
 
-Load reads job configurations from the persistent store.
+Load reads job configurations from the persistent store, refilling the in\-memory cache \(jobs map \+ result lane\) from the database rows. It is idempotent: repeated calls \(NewStore seed \+ Start's loadPersistedJobs\) simply re\-read the same rows — the one\-time backlog transfer already ran behind the meta.migrated\_at gate at open, so a second Load can never double\-migrate. A fresh dir \(schema\-only db\) returns an empty list with no error, mirroring the old "no jobs file yet" contract.
 
 <a name="Store.PutResult"></a>
 ### func \(\*Store\) PutResult
@@ -1590,21 +1781,28 @@ Save persists job configurations to the store.
 
 	func (s *Store) SetEnabled(id string, enabled bool) error
 
-SetEnabled enables or disables a job.
+SetEnabled enables or disables a job. Pause/resume is NOT an edit \(master A1 R1 ruling\): this does NOT advance the row's UpdatedAt — branch 02's UpdateJob routes enabled\-patches through Store.Update instead.
 
 <a name="Store.Update"></a>
 ### func \(\*Store\) Update
 
 	func (s *Store) Update(job JobConfig) error
 
-Update updates a job configuration and persists it.
+Update updates a job configuration and persists it. It is the ONLY UpdatedAt advance site \(master A1 R1\): every edit write stamps the row with a fresh UTC revision, overwriting whatever the caller passed \(dsh "an edit of a row without a revision creates one" — first bump on a nil row\).
+
+<a name="Store.UpdateBookkeeping"></a>
+### func \(\*Store\) UpdateBookkeeping
+
+	func (s *Store) UpdateBookkeeping(job JobConfig) error
+
+UpdateBookkeeping persists a fire\-path / bookkeeping write WITHOUT advancing the per\-job edit revision \(master A1 R1 amendment 2026\-12\-24: runtime callers — delivery receipts, one\-shot fired/failed stamps, the new\_once reservation, floor stamps, RunNow state clears — must not look like user edits to C3's expectedUpdatedAt check\). The row's stored UpdatedAt is preserved verbatim regardless of what the caller passed. Scheduler.UpdateJob \(branch 02\) is the ONLY bumping edit path; every internal bookkeeping caller uses this method.
 
 <a name="Store.UpdateLastRun"></a>
 ### func \(\*Store\) UpdateLastRun
 
 	func (s *Store) UpdateLastRun(id string, runTime time.Time, runErr error) error
 
-UpdateLastRun updates the last run time for a job.
+UpdateLastRun updates the last run time for a job. Run accounting is NOT an edit \(master A1 R11\): it deliberately never touches UpdatedAt, so the row's revision stays stable across fires.
 
 <a name="StoreData"></a>
 ## type StoreData
@@ -1625,7 +1823,7 @@ TimingKind is the semantic kind of a model\-authored timing spec.
 
 	type TimingKind string
 
-<a name="TimingRRule"></a>The five semantic timing kinds \(L1 contract\). The constants keep the Go\-side names used across the scheduler \(switch statements, tests\); the JSON WIRE shape is the contracted snake\_case form \(TimingSpec.MarshalJSON\): "rrule", "daily", "weekly", "at", "every".
+<a name="TimingRRule"></a>The six semantic timing kinds \(L1 contract\). The constants keep the Go\-side names used across the scheduler \(switch statements, tests\); the JSON WIRE shape is the contracted snake\_case form \(TimingSpec.MarshalJSON\): "rrule", "daily", "weekly", "at", "every", "after".
 
 	const (
 	    TimingRRule  TimingKind = "TimingRRule"
@@ -1633,6 +1831,7 @@ TimingKind is the semantic kind of a model\-authored timing spec.
 	    TimingWeekly TimingKind = "TimingWeekly"
 	    TimingAt     TimingKind = "TimingOneShot"
 	    TimingEvery  TimingKind = "TimingEvery"
+	    TimingAfter  TimingKind = "TimingAfter"
 	)
 
 <a name="TimingSpec"></a>
@@ -1641,13 +1840,14 @@ TimingKind is the semantic kind of a model\-authored timing spec.
 TimingSpec is the semantic timing layer over the robfig/cron engine. A persisted JobConfig keeps its normalized cron \`Schedule\` string for the engine and carries this spec for semantic re\-registration on restart.
 
 	type TimingSpec struct {
-	    Kind     TimingKind    `json:"kind"`
-	    Time     string        `json:"time,omitempty"`      // HH:mm:ss (daily/weekly)
-	    TimeZone string        `json:"time_zone,omitempty"` // IANA (daily/weekly/rrule DTSTART TZID)
-	    Weekdays []int         `json:"weekdays,omitempty"`  // ISO 1=Mon..7=Sun, ascending unique (weekly)
-	    At       *time.Time    `json:"at,omitempty"`        // absolute instant (at)
-	    Every    time.Duration `json:"every,omitempty"`     // >= MinTimingEverySeconds (every)
-	    RRule    string        `json:"rrule,omitempty"`     // "DTSTART;TZID=<IANA>:<ts>\nRRULE:<rule>" (rrule)
+	    Kind         TimingKind    `json:"kind"`
+	    Time         string        `json:"time,omitempty"`          // HH:mm:ss (daily/weekly)
+	    TimeZone     string        `json:"time_zone,omitempty"`     // IANA (daily/weekly/rrule DTSTART TZID)
+	    Weekdays     []int         `json:"weekdays,omitempty"`      // ISO 1=Mon..7=Sun, ascending unique (weekly)
+	    At           *time.Time    `json:"at,omitempty"`            // absolute instant (at); committed target for after
+	    Every        time.Duration `json:"every,omitempty"`         // >= MinTimingEverySeconds (every)
+	    AfterSeconds int           `json:"after_seconds,omitempty"` // >= 1 (after)
+	    RRule        string        `json:"rrule,omitempty"`         // "DTSTART;TZID=<IANA>:<ts>\nRRULE:<rule>" (rrule)
 	}
 
 <a name="ParseTiming"></a>
@@ -1662,6 +1862,7 @@ Supported forms:
 	daily <HH:mm[:ss]> [<IANA tz>]
 	weekly <DOW-list> <HH:mm[:ss]> [<IANA tz>]   (DOW names or ISO numbers)
 	at <RFC3339>
+	after <Go duration>
 	every <Go duration>
 	rrule:\nDTSTART;TZID=<IANA>:<yyyymmddThhmmss>\nRRULE:<rule>
 	

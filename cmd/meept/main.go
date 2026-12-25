@@ -183,6 +183,7 @@ Analytics:
 	rootCmd.AddCommand(newAgentsCmd())
 	rootCmd.AddCommand(newGithubCmd())
 	rootCmd.AddCommand(newIntakeCmd())
+	rootCmd.AddCommand(newN8nCmd())
 	rootCmd.AddCommand(newLanesCmd())
 	rootCmd.AddCommand(newGroupsCmd())
 	rootCmd.AddCommand(newInitCmd())

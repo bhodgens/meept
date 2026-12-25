@@ -1,0 +1,380 @@
+package daemon
+
+// n8n_wiring.go — leaf 09-bridge-cli daemon wiring for the n8n promotion
+// subsystem (plan 20261224-n8n-promotion, master.md §Architecture + C9).
+// Everything here is opt-in dark: [n8n].enabled=false (the shipped default)
+// leaves N8nClient/N8nRegistry/N8nPromotionSweeper nil, starts no
+// goroutine, and the approval bridge's promote branch answers
+// "n8n not configured" (job 2). When enabled, the daemon runs:
+//
+//   - the C1 client + C3 probe loop (StartProbeLoop)
+//   - the C4/C6 preview sweeper (pending promote plans -> dry-run trace)
+//   - the C5 drift loop (published rows re-checked against the instance)
+//   - the breaker-recovery auto-retry hook (RetryTransientApproved,
+//     exactly one attempt per outage episode, episode id = outage-start
+//     RFC3339 so the bookkeeping survives daemon restarts, R2)
+//
+// Secret resolution mirrors the [github] token source exactly
+// (github_wiring.go:99-158): promoter_token is a SELECTOR — an existing
+// file path (owner-only perms) or a [secrets] broker name — never inline
+// secret material, and the value is never logged.
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/bhodgens/meept/internal/config"
+	"github.com/bhodgens/meept/internal/integrations/n8n"
+	"github.com/bhodgens/meept/internal/integrations/n8n/promotion"
+	"github.com/bhodgens/meept/internal/plan"
+	"github.com/bhodgens/meept/internal/skills/lifecycle"
+)
+
+// n8nClientTimeout is the per-request client timeout (leaf brief job 2).
+const n8nClientTimeout = 15 * time.Second
+
+// initializeN8nPromotion constructs the promotion subsystem when
+// [n8n].enabled && base_url != "". Called from daemon.go beside
+// initializeSkillEvolver (same ordering: the plan managers must exist —
+// the sweeper lists plans through them). Failure posture is the repo's
+// opt-in degrade: log and leave everything nil, never fail the boot —
+// a misconfigured n8n block must not take the daemon down (R1 intent).
+func (c *Components) initializeN8nPromotion(cfg *config.Config, logger *slog.Logger) {
+	if c == nil || cfg == nil || !cfg.N8n.Enabled || strings.TrimSpace(cfg.N8n.BaseURL) == "" {
+		return
+	}
+	log := logger.With("component", "n8n-promotion")
+
+	token, err := c.resolveN8nPromoterToken(cfg.N8n.PromoterToken, log)
+	if err != nil {
+		log.Error("n8n promotion disabled: promoter token unresolved", "error", err)
+		return
+	}
+
+	registry, err := promotion.OpenRegistry(config.MeeptPath("n8n-registry.db"))
+	if err != nil {
+		log.Error("n8n promotion disabled: registry open failed", "error", err)
+		return
+	}
+
+	client := n8n.NewClient(n8n.Config{
+		BaseURL:  cfg.N8n.BaseURL,
+		APIToken: token,
+		Timeout:  n8nClientTimeout,
+	})
+	client.StartProbeLoop(c.ctx)
+	c.N8nClient = client
+	c.N8nRegistry = registry
+	c.N8nScan = n8nScanConfig(cfg, log)
+
+	// Plan source: the sink directory's file scan (pending, C4 stage
+	// listing) extended with approved-plan enumeration from the plan
+	// managers, so RetryTransientApproved sees approved candidates
+	// (candidates are re-verified from disk; over-inclusive is safe —
+	// publishTransientCandidate, leaf 07 note to 09).
+	source := &n8nPlanSource{
+		dir: cfg.Skills.Evolver.PlanDir,
+		managers: func() []*plan.PlanManager {
+			return []*plan.PlanManager{c.EvolverPlanManager, c.PlanManager}
+		},
+	}
+	c.N8nPlanSource = source
+
+	sweeper := promotion.NewPreviewSweeper(client, source, promotion.PreviewConfig{
+		Interval: cfg.N8n.PreviewInterval,
+		Scan:     c.N8nScan,
+		Logger:   log,
+	})
+	sweeper.Start(c.ctx)
+	c.N8nPromotionSweeper = sweeper
+
+	// Breaker-recovery hook: one auto-retry pass per outage episode.
+	// The hook fires on the goroutine that closed the breaker and must
+	// not block, so the re-drive runs detached on the components ctx.
+	client.OnRecovery(func(episodeID string) {
+		go func() {
+			attempts, err := promotion.RetryTransientApproved(
+				c.ctx, c.N8nClient, c.N8nRegistry, c.N8nPlanSource, c.N8nScan, episodeID)
+			if err != nil {
+				log.Warn("n8n promotion auto-retry pass failed", "episode", episodeID, "error", err)
+				return
+			}
+			if attempts > 0 {
+				log.Info("n8n promotion auto-retry pass ran after breaker recovery",
+					"episode", episodeID, "attempts", attempts)
+			}
+		}()
+	})
+
+	c.startN8nDriftLoop(cfg.N8n.DriftInterval, log)
+
+	log.Info("n8n promotion sweepers started",
+		"interval", cfg.N8n.PreviewInterval,
+		"drift_interval", cfg.N8n.DriftInterval,
+		"base_url", cfg.N8n.BaseURL)
+}
+
+// resolveN8nPromoterToken resolves the promoter_token selector to token
+// material, mirroring resolveGitHubTokenSource's precedence
+// (github_wiring.go:126): 1) an existing regular file path (~ and
+// MEEPT_HOME expanded) with owner-only perms read as a token file;
+// 2) a named secret in the [secrets] broker (built on demand through
+// ensureSecretBroker). The token value is NEVER logged.
+func (c *Components) resolveN8nPromoterToken(selector string, logger *slog.Logger) (string, error) {
+	if strings.TrimSpace(selector) == "" {
+		return "", errors.New("n8n.promoter_token is required when n8n.enabled (a token file path or a [secrets] broker name)")
+	}
+	path := config.ExpandMeeptPath(selector)
+	if fi, err := os.Stat(path); err == nil && fi.Mode().IsRegular() {
+		if fi.Mode().Perm()&0o077 != 0 {
+			return "", fmt.Errorf("n8n token file %s has group/other access bits; chmod it to 0600 or use a [secrets] broker name", path)
+		}
+		data, err := os.ReadFile(path) //nolint:gosec // owner-only token file, same posture as the github token source
+		if err != nil {
+			return "", fmt.Errorf("read n8n token file: %w", err)
+		}
+		token := strings.TrimSpace(string(data))
+		if token == "" {
+			return "", fmt.Errorf("n8n token file %s is empty", path)
+		}
+		logger.Info("n8n promoter token resolved", "source", "file")
+		return token, nil
+	}
+	if c.SecretBroker == nil {
+		c.SecretBroker = c.ensureSecretBroker(logger)
+	}
+	if c.SecretBroker != nil {
+		token, err := c.SecretBroker.Value(selector)
+		if err != nil {
+			return "", fmt.Errorf("secrets broker: resolve n8n promoter token %q: %w", selector, err)
+		}
+		if strings.TrimSpace(token) == "" {
+			return "", fmt.Errorf("secrets broker: n8n promoter token %q resolved empty", selector)
+		}
+		logger.Info("n8n promoter token resolved", "source", "secrets-broker")
+		return token, nil
+	}
+	return "", fmt.Errorf("n8n promoter token %q is not a file path and no [secrets] broker is configured", selector)
+}
+
+// n8nScanConfig maps the C9 [n8n.promotion] block onto the C6 ScanConfig.
+// The scanner's "meept-daemon" special token is expanded HERE (leaf 04
+// ruling: the scanner stays host-name dumb) to the daemon's HTTP listener
+// hosts, the callback targets of the promotion round trip (C10).
+func n8nScanConfig(cfg *config.Config, logger *slog.Logger) promotion.ScanConfig {
+	hosts := make([]string, 0, len(cfg.N8n.Promotion.AllowedHosts)+3)
+	for _, h := range cfg.N8n.Promotion.AllowedHosts {
+		if h == "meept-daemon" {
+			hosts = append(hosts, daemonCallbackHosts(cfg)...)
+			continue
+		}
+		hosts = append(hosts, h)
+	}
+	scan := promotion.ScanConfig{
+		AllowedHosts: hosts,
+		BlockedNodes: cfg.N8n.Promotion.BlockedNodes,
+		MinInterval:  cfg.N8n.Promotion.MinInterval,
+		MaxNodes:     cfg.N8n.Promotion.MaxNodes,
+	}
+	if logger != nil && len(scan.AllowedHosts) == 0 {
+		logger.Warn("n8n promotion: empty allowed_hosts — every http_request workflow will fail the policy scan; set n8n.promotion.allowed_hosts")
+	}
+	return scan
+}
+
+// daemonCallbackHosts are the hosts a promoted workflow may POST back to
+// on the unified HTTP/WS listener (C10 envelope target). The listener
+// binds loopback by default, so "localhost" and "127.0.0.1" are always
+// accepted for the callback pattern; an explicit non-loopback operator
+// bind adds its host too.
+func daemonCallbackHosts(cfg *config.Config) []string {
+	hosts := []string{"localhost", "127.0.0.1", "::1"}
+	addr := cfg.Transport.HTTP.ListenAddr()
+	if h, _, err := splitHostPort(addr); err == nil && h != "" {
+		hosts = append(hosts, h)
+	}
+	return hosts
+}
+
+// splitHostPort parses a listen address into host/port, tolerating a
+// bare ":port" (empty host).
+func splitHostPort(addr string) (string, string, error) {
+	if addr == "" {
+		return "", "", nil
+	}
+	i := strings.LastIndex(addr, ":")
+	if i < 0 {
+		return addr, "", nil
+	}
+	return addr[:i], addr[i+1:], nil
+}
+
+// ---------------------------------------------------------------------------
+// Drift loop (master C3/C5)
+// ---------------------------------------------------------------------------
+
+// n8nDriftAdapter projects the concrete *n8n.Workflow (C1) onto the
+// registry's promotion.WorkflowView and translates the leaf-05 404
+// contract: APIError{Code:"HTTP_404"} -> promotion.ErrWorkflowNotFound
+// so CheckDrift marks not_found instead of skipping (registry.go:38).
+type n8nDriftAdapter struct {
+	client *n8n.Client
+}
+
+func (a n8nDriftAdapter) GetWorkflowDetails(ctx context.Context, id, detail string) (*promotion.WorkflowView, error) {
+	wf, err := a.client.GetWorkflowDetails(ctx, id, detail)
+	if err != nil {
+		var api *n8n.APIError
+		if errors.As(err, &api) && api.Code == "HTTP_404" {
+			return nil, fmt.Errorf("%w: %v", promotion.ErrWorkflowNotFound, err)
+		}
+		return nil, err
+	}
+	if wf == nil {
+		return nil, fmt.Errorf("%w: empty details for %s", promotion.ErrWorkflowNotFound, id)
+	}
+	return &promotion.WorkflowView{
+		ActiveVersionID: wf.ActiveVersionID,
+		IsArchived:      wf.IsArchived,
+	}, nil
+}
+
+// startN8nDriftLoop runs CheckDrift every drift_interval on the
+// components lifecycle context. The tick is SKIPPED while the breaker is
+// not closed (C3 fail-open: outage -> no traffic, single episode log,
+// next tick re-checks). Exits with c.ctx; nothing to join — CheckDrift
+// honors ctx cancellation per row.
+func (c *Components) startN8nDriftLoop(interval time.Duration, logger *slog.Logger) {
+	if interval <= 0 {
+		interval = config.DefaultN8nDriftInterval
+	}
+	adapter := n8nDriftAdapter{client: c.N8nClient}
+	go func() {
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-c.ctx.Done():
+				return
+			case <-ticker.C:
+				if c.N8nClient.BreakerState() != "closed" {
+					logger.Debug("n8n drift check skipped (breaker not closed)")
+					continue
+				}
+				drifted, err := c.N8nRegistry.CheckDrift(c.ctx, adapter)
+				if err != nil {
+					logger.Warn("n8n drift check failed", "error", err)
+					continue
+				}
+				if drifted > 0 {
+					logger.Warn("n8n promotion drift marked", "newly_drifted", drifted)
+				}
+			}
+		}
+	}()
+}
+
+// ---------------------------------------------------------------------------
+// PlanSource adapter (preview.go FROZEN seam: "leaf 09 implements
+// PlanSource against the sink store")
+// ---------------------------------------------------------------------------
+
+// n8nPlanSource lists promote_workflow candidates for the sweeper and the
+// retry paths. Pending plans come from the sink directory scan through
+// promotion.DefaultPlanSource (the reference implementation: provenance +
+// candidate extraction); approved plans are enumerated from the plan
+// managers' stores (RetryTransientApproved needs them — leaf 07 note) and
+// carry path-only records: every consumer re-verifies stage/provenance
+// from disk before acting, so over-inclusion is safe by construction.
+// Write methods delegate verbatim to DefaultPlanSource (the surgical
+// stage.go helpers).
+type n8nPlanSource struct {
+	dir string
+	// managers snapshots the (possibly nil) plan managers fresh per call
+	// so a late-configured evolver sink is still visible.
+	managers func() []*plan.PlanManager
+}
+
+func (s *n8nPlanSource) ListPendingPromotions(ctx context.Context) ([]promotion.PromotionPlan, error) {
+	base := promotion.DefaultPlanSource{Dir: s.dir}
+	out, err := base.ListPendingPromotions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	seen := make(map[string]bool, len(out))
+	for _, pp := range out {
+		seen[pp.Path] = true
+	}
+	for _, mgr := range s.managers() {
+		if mgr == nil {
+			continue
+		}
+		approved, aerr := mgr.ListApprovedPlans(ctx)
+		if aerr != nil {
+			// Shared manager may not exist in degraded wiring; the sink
+			// manager covers the real path. Log-level visibility belongs
+			// to the caller's next tick.
+			continue
+		}
+		for _, p := range approved {
+			if p == nil || p.FilePath == "" || seen[p.FilePath] {
+				continue
+			}
+			// Census filter on disk truth: only promote provenance plans
+			// join the listing (lifecycle's exported reader — promotion
+			// package stays untouched per leaf ownership).
+			if lifecycle.EvolverPlanActionFile(p.FilePath) != string(lifecycle.ProposalPromote) {
+				continue
+			}
+			seen[p.FilePath] = true
+			out = append(out, promotion.PromotionPlan{
+				Path:       p.FilePath,
+				ProposalID: lifecycle.EvolverPlanProposalIDFile(p.FilePath),
+			})
+		}
+	}
+	return out, nil
+}
+
+func (s *n8nPlanSource) WriteMeta(ctx context.Context, path string, updates map[string]string) error {
+	return promotion.DefaultPlanSource{Dir: s.dir}.WriteMeta(ctx, path, updates)
+}
+
+func (s *n8nPlanSource) ReplaceSection(ctx context.Context, path, heading, body string) error {
+	return promotion.DefaultPlanSource{Dir: s.dir}.ReplaceSection(ctx, path, heading, body)
+}
+
+// stopN8nPromotion releases the promotion handles during stopComponents.
+// Sweeper + probe + drift goroutines exit with the cancelled lifecycle
+// ctx (cancelled at the top of stopComponents); this closes the SQLite
+// registry handle and the client's idle pool. Nil-safe on every
+// disabled boot.
+func (c *Components) stopN8nPromotion() {
+	if c.N8nPromotionSweeper != nil && c.N8nPromotionSweeper.Started() {
+		<-c.N8nPromotionSweeper.Done()
+		c.N8nPromotionSweeper = nil
+	}
+	if c.N8nRegistry != nil {
+		if err := c.N8nRegistry.Close(); err != nil {
+			c.Logger.Warn("failed to close n8n promotion registry", "error", err)
+		}
+		c.N8nRegistry = nil
+	}
+	if c.N8nClient != nil {
+		c.N8nClient.Close()
+		c.N8nClient = nil
+	}
+	c.N8nPlanSource = nil
+}
+
+// compile-time proofs of the frozen seams bound here.
+var (
+	_ promotion.N8nClient   = (*n8n.Client)(nil)
+	_ promotion.DriftClient = n8nDriftAdapter{}
+	_ promotion.PlanSource  = (*n8nPlanSource)(nil)
+)

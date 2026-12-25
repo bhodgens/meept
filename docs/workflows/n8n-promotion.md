@@ -1,0 +1,106 @@
+# n8n Skill-to-Workflow Promotion
+
+Feature doc for plan `docs/plans/20261224-n8n-promotion` (contracts
+C1–C10 live in its `master.md`). The subsystem turns repeated procedural
+work the skill evolver would otherwise promote into markdown into **n8n
+workflows**, with ONE human affirmation — matching the step count of a
+skill create/update (R3). Everything here ships **opt-in dark**:
+`[n8n].enabled=false` is the default and the behavior is byte-identical
+to a config without the block.
+
+Related surfaces: the agent-facing MCP catalog entry and instance setup
+live in `docs/workflows/external-integrations.md` (§n8n Instance MCP
+Integration); this doc covers the daemon-side promotion actuator.
+
+## Subsystem map
+
+| Piece | Package / file | Role |
+|-------|----------------|------|
+| Typed client | `internal/integrations/n8n` (`client.go`, `rpc.go`, `types.go`) | C1: one Go method per instance-MCP tool over JSON-RPC streamable HTTP (`{base_url}/mcp-server/http`), bearer PAT |
+| Breaker | `internal/integrations/n8n/breaker.go` | C3: fail-open state machine (closed/open/halfOpen), probe via `/healthz`, backoff 30s→900s, episode logs; `OnRecovery` emits one episode id per recovery |
+| Scanner | `internal/integrations/n8n/promotion/scanner.go` | C6: structural policy (blocked nodes, host allowlist, dynamic URLs, schedule floor, node budget) |
+| Registry | `internal/integrations/n8n/promotion/registry.go` | C5: SQLite ledger (`$MEEPT_HOME/n8n-registry.db`) of promoted workflows + drift checks |
+| Preview sweeper | `internal/integrations/n8n/promotion/preview.go` | C4: pending promote plans `none → created → tested` (create-inactive, dry-run, trace + credential + egress disclosure rendered into the plan) |
+| Publish actuator | `internal/integrations/n8n/promotion/publish.go` | C4: post-affirmation `tested → published` on the PINNED version id, enforcement scan, registry row, audit line |
+| Daemon wiring | `internal/daemon/n8n_wiring.go` | leaf 09: client + probe + sweeper + drift loop + breaker-recovery auto-retry + `PlanSource` adapter + `WorkflowView` adapter |
+| Approval bridge | `internal/daemon/evolver_approval_bridge.go`, `n8n_bridge.go` | dispatch on plan action: `promote_workflow` → PublishApproved, else the skill actuator (untouched) |
+| RPC | `internal/rpc/n8n.go`, `internal/daemon/n8n_rpc.go` | `n8n.status` / `n8n.retry` / `n8n.retry_all` / `n8n.abandon` / `n8n.revoke` |
+| CLI | `cmd/meept/n8n.go` | `meept n8n status|retry <plan-id>|retry-all|abandon <plan-id>|revoke-all` |
+| Proposal type | `internal/skills/lifecycle` (C8) | `promote_workflow` action; reflection type `n8n_promote` maps to it |
+
+## Config reference (`[n8n]`, contract C9)
+
+See the commented template block in `config/meept.json5`.
+
+- `enabled` (default **false**) — the whole subsystem's master switch.
+- `base_url` — instance root; required when enabled (the client appends
+  `/mcp-server/http` itself).
+- `promoter_token` — a **selector, never secret material**: an existing
+  file path (owner-only 0600, else refused) or a `[secrets]` broker name.
+  Resolution mirrors `[github].token_secret` exactly
+  (`internal/daemon/github_wiring.go`); the value is never logged.
+- `preview_interval` (default 5m) / `drift_interval` (default 24h) —
+  `time.Duration` fields; the json5 loader converts duration strings.
+- `[n8n.promotion]` — the C6 scan policy: `allowed_hosts`,
+  `blocked_nodes` (empty = scanner defaults), `min_interval` (300s),
+  `max_nodes` (40). `allowed_hosts` may carry the token `meept-daemon`,
+  which the wiring expands to the daemon's HTTP callback hosts (C10).
+
+## Security model
+
+- **Dedicated member user.** The actuator connection authenticates as
+  `meept-promoter`, a member-role n8n user whose personal project holds
+  only deliberately seeded "promotable" credentials. Member tokens cannot
+  enumerate credentials beyond accessible ones; `create_workflow_from_code`
+  auto-assigns credentials only inside that project (master.md Notes).
+- **Agent vs actuator split.** Agents reach n8n only through the separate,
+  narrow MCP catalog connection (`config/mcp_servers.json5`, execute
+  family: search/read/execute). Builder tools (`create_workflow_from_code`,
+  `test_workflow`, `publish_workflow`, `update_workflow`, …) stay
+  actuator-only: no per-agent allowlist may expose them (R4). Nothing
+  enforces this in code — the convention lives here and in
+  `docs/workflows/external-integrations.md`; reviewers enforce it in PRs.
+- **Pinned versionId.** The human affirms a specific dry-run trace;
+  publish sends `versionId` (C1) — the current draft head is never
+  published, and drift detection (C5) catches any later re-publish.
+- **Publish refuses on ANY block finding** from the C6 scan re-run against
+  the fetched instance state — no per-plan override (R3 posture).
+- **Kill switch.** `meept n8n revoke-all` unpublishes every active row in
+  the registry; `abandon` unpublishes + archives one.
+
+## Fail-open matrix (R1)
+
+| Path | n8n down / breaker open |
+|------|-------------------------|
+| Agent MCP path | not breaker-gated (separate MCP manager); errors surface as ordinary MCP results |
+| Preview sweep | skip tick, one Warn per outage episode, no plan state change, re-drive on close |
+| Publish (post-approval) | plan stays **approved + tested** with the `publish:transient` promo-error marker — never `failed`; auto-retry exactly ONCE per breaker episode (`OnRecovery` → `RetryTransientApproved`, episode id = outage-start RFC3339, survives restarts), then terminal handoff to the operator (R2) |
+| Drift loop | skip cycle entirely, single episode log |
+
+## R2 operator states (`meept plans show` / CLI verbs)
+
+The C4 stage lives in the plan file's Meta (`promo-stage`); the CLI
+renders `plan id + stage + reason` for every verb.
+
+| What the user sees | Meaning | Verb |
+|--------------------|---------|------|
+| stage `none`/`created`, plan pending_approval | preview not finished | `n8n retry <id>` (runs one sweep pass now) |
+| stage `tested`, pending_approval | trace + disclosure ready | `plans approve <id>` — the single affirmation |
+| stage `tested`, approved, `promo-error: publish:transient…` | approved, publish hit an outage | `n8n retry <id>` / `retry-all` (auto-retry already consumed its once-per-episode attempt) |
+| stage `published` + `promo-applied` | live on the instance, registry row written | `n8n abandon <id>` to retire |
+| stage `failed`, reason in `## Promotion failed` | TERMINAL (validation, review gate, policy block, unconfigured) | read the section; `n8n retry <id>` **refuses with the reason**; `n8n abandon <id>` to retire |
+| registry status `drift` | live version ≠ approved version | investigate in n8n; auto-remediation never (C5) |
+
+`n8n status` reports configured/breaker/workflow-count/registry tallies.
+`n8n revoke-all` unpublishes + marks every `published|drift` row `revoked`
+(per-item results, never aborts).
+
+**Stale-marker rule (leaf-07 note):** after a transient failure that later
+succeeded, `promo-error` keeps its old transient value — `WritePromoMeta`
+overwrites but never deletes lines. `promo-stage` (+`promo-applied`) is
+the authority; every listing keys on STAGE first.
+
+## Follow-ups (not in this tree)
+
+- TUI/GUI surfaces for the five verbs (leaf doc: follow-up GitHub issue).
+- Live-acceptance cells (plan leaf 03) — parked on `~/plans/n8n-lxc`.

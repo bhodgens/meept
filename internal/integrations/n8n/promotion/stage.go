@@ -83,13 +83,6 @@ func promoWorkflowName(proposalID string) string {
 	return promoNamePrefix + proposalID
 }
 
-// PromoWorkflowName is the exported form for leaf 07/09 consumers and for
-// matching search results against a proposal (gate pins the unexported
-// name; this simply forwards so production code has an exported handle).
-func PromoWorkflowName(proposalID string) string {
-	return promoWorkflowName(proposalID)
-}
-
 // readStage returns the C4 stage recorded in a plan's Meta lines,
 // defaulting to "none" when the promo-stage key is absent (C4: all keys
 // optional; a fresh promote plan starts at none). Signature pinned by the
@@ -111,40 +104,6 @@ func stageValue(meta []plan.ParsedMetaKV, key string) string {
 		}
 	}
 	return ""
-}
-
-// writeStage applies updates to a Meta slice: existing keys are
-// overwritten in place, missing keys are appended in sorted key order
-// (deterministic file diffs across ticks), everything unrelated is
-// preserved verbatim. Signature pinned by the stage gate (part B).
-func writeStage(meta []plan.ParsedMetaKV, updates map[string]string) []plan.ParsedMetaKV {
-	out := make([]plan.ParsedMetaKV, len(meta))
-	copy(out, meta)
-	seen := make(map[string]bool, len(out))
-	for _, kv := range out {
-		seen[kv.Key] = true
-	}
-	var added []string
-	for k, v := range updates {
-		if v == "" {
-			continue // an empty update never writes an empty Meta line
-		}
-		if seen[k] {
-			for i := range out {
-				if out[i].Key == k {
-					out[i].Value = v
-					break
-				}
-			}
-			continue
-		}
-		added = append(added, k)
-	}
-	sort.Strings(added)
-	for _, k := range added {
-		out = append(out, plan.ParsedMetaKV{Key: k, Value: updates[k]})
-	}
-	return out
 }
 
 // planMetaFromContent parses the `## Meta` key/value lines of a plan file
