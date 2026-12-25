@@ -401,6 +401,8 @@ void main() {
       await pumpBounded(tester);
 
       final textField = tester.widget<TextField>(find.byType(TextField));
+      // Owner ruling 2026-12-25 (second ruling): normal typing keeps the
+      // min/max auto-expand band (3..8); only expand mode lifts the cap.
       expect(textField.minLines, 3);
       expect(textField.maxLines, 8);
       // Cursor is transparent (custom terminal cursor used instead)
@@ -531,6 +533,200 @@ void main() {
         expect(find.text('verbose:normal'), findsOneWidget);
         expect(find.text('steer mode'), findsNothing);
         expect(find.text('verbose normal'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      // Owner ruling 2026-12-25 (second ruling): the steer / verbose:<level> /
+      // tts chips stack VERTICALLY in a narrow, hug-content, left-aligned
+      // column immediately LEFT of the text entry box — the chips' x-coords
+      // agree (a column) and each sits strictly left of the entry field.
+      'chips stack vertically left of the entry box',
+      (tester) async {
+        await tester.pumpWidget(
+          _buildTestApp(
+            child: const ChatInput(sessionId: 'test-session'),
+            agents: testAgents,
+          ),
+        );
+        await pumpBounded(tester);
+
+        final fieldLeft = tester.getTopLeft(find.byType(TextField)).dx;
+        double chipX(String label) => tester.getTopLeft(find.text(label)).dx;
+        final steerX = chipX('steer');
+        final verboseX = chipX('verbose:normal');
+        final ttsX = chipX('tts');
+
+        // Same x = vertical stack; every chip is left of the entry field.
+        expect(steerX, closeTo(verboseX, 1.0));
+        expect(verboseX, closeTo(ttsX, 1.0));
+        expect(steerX, lessThan(fieldLeft));
+      },
+    );
+
+    testWidgets('entry box takes the full remaining composer width', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _buildTestApp(
+          child: const ChatInput(sessionId: 'test-session'),
+          agents: testAgents,
+        ),
+      );
+      await pumpBounded(tester);
+
+      final fieldRight = tester.getTopRight(find.byType(TextField)).dx;
+      // The send button is the 44x44 'composer-send' box; its arrow icon is
+      // centred inside it, so the BOX edge is the composer boundary.
+      final sendBoxLeft = tester
+          .getTopLeft(find.byKey(const ValueKey('composer-send')))
+          .dx;
+
+      // The entry must span everything between the chip column and the send
+      // button: the only non-entry space is the 8px gutter before send.
+      expect(sendBoxLeft - fieldRight, closeTo(8, 2.0));
+
+      final fieldLeft = tester.getTopLeft(find.byType(TextField)).dx;
+      final verboseRight = tester.getTopRight(find.text('verbose:normal')).dx;
+      expect(fieldLeft - verboseRight, closeTo(18, 4.0));
+    });
+
+    testWidgets(
+      // Owner ruling 2026-12-25 (second ruling): the expand caret appears
+      // ONLY when the text exceeds the visible area (beyond the 8-line
+      // maxLines cap) — a 4-line draft is inside the cap and shows none.
+      'expand caret appears only when the content overflows',
+      (tester) async {
+        await tester.pumpWidget(
+          _buildTestApp(
+            child: const ChatInput(sessionId: 'test-session'),
+            agents: testAgents,
+          ),
+        );
+        await pumpBounded(tester);
+
+        // Within the cap: caret hidden.
+        await tester.enterText(find.byType(TextField), 'line1\nline2');
+        await pumpBounded(tester, frames: 8);
+        expect(
+          find.byKey(const ValueKey('composer-expand-caret')),
+          findsNothing,
+          reason: 'short drafts must not show the caret',
+        );
+
+        // Beyond the 8-line cap: caret appears.
+        final long = List.generate(12, (i) => 'line $i').join('\n');
+        await tester.enterText(find.byType(TextField), long);
+        await pumpBounded(tester, frames: 8);
+        expect(
+          find.byKey(const ValueKey('composer-expand-caret')),
+          findsOneWidget,
+          reason: 'overflowing drafts must show the caret',
+        );
+      },
+    );
+
+    testWidgets(
+      // Owner ruling 2026-12-25 (second ruling): clicking the caret expands
+      // the entry to the whole prompt (maxLines cap lifted), the caret flips
+      // to point down, and clicking again restores the normal cap.
+      //
+      // Text grows LINE BY LINE (the way typing does) because a single
+      // >=3-line replacement is the {paste:N} chip path, which deliberately
+      // collapses the content into a one-line chip.
+      'expand shows all lines; collapse restores the maxLines cap',
+      (tester) async {
+        await tester.pumpWidget(
+          _buildTestApp(
+            child: const ChatInput(sessionId: 'test-session'),
+            agents: testAgents,
+          ),
+        );
+        await pumpBounded(tester);
+
+        tester.view.physicalSize = const Size(900, 900);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        // Grow past the 8-line cap one newline at a time (addedLines == 2
+        // per step stays below the paste threshold).
+        var text = 'line 0';
+        await tester.enterText(find.byType(TextField), text);
+        await pumpBounded(tester);
+        for (var i = 1; i <= 11; i++) {
+          text = '$text\nline $i';
+          await tester.enterText(find.byType(TextField), text);
+          await pumpBounded(tester, frames: 2);
+        }
+        await pumpBounded(tester, frames: 8);
+
+        final caret = find.byKey(const ValueKey('composer-expand-caret'));
+        expect(caret, findsOneWidget);
+        final collapsedHeight = tester.getSize(find.byType(TextField)).height;
+
+        // Expand: cap lifted, the box grows to fit the whole prompt.
+        await tester.tap(caret);
+        await pumpBounded(tester, frames: 8);
+        expect(
+          tester.widget<TextField>(find.byType(TextField)).maxLines,
+          greaterThan(8),
+          reason: 'expand mode must lift the 8-line cap',
+        );
+        expect(
+          tester.getSize(find.byType(TextField)).height,
+          greaterThan(collapsedHeight),
+          reason: 'expanded entry must be taller than the capped one',
+        );
+
+        // Collapse: normal cap restored, box returns to its capped height.
+        await tester.tap(caret);
+        await pumpBounded(tester, frames: 8);
+        expect(
+          tester.widget<TextField>(find.byType(TextField)).maxLines,
+          8,
+          reason: 'collapse must restore the 8-line cap',
+        );
+        expect(
+          tester.getSize(find.byType(TextField)).height,
+          closeTo(collapsedHeight, 1.0),
+          reason: 'collapse must restore the capped height',
+        );
+      },
+    );
+
+    testWidgets(
+      // Owner ruling 2026-12-25 (second ruling): a scrollbar shows on the
+      // RIGHT side of the entry box only while the content is scrollable.
+      'scrollbar present when scrollable, absent when not',
+      (tester) async {
+        await tester.pumpWidget(
+          _buildTestApp(
+            child: const ChatInput(sessionId: 'test-session'),
+            agents: testAgents,
+          ),
+        );
+        await pumpBounded(tester);
+
+        // Short draft: no Scrollbar at all.
+        await tester.enterText(find.byType(TextField), 'hello');
+        await pumpBounded(tester, frames: 8);
+        expect(find.byType(Scrollbar), findsNothing);
+
+        // Overflowing draft: a Scrollbar wraps the entry field.
+        final long = List.generate(16, (i) => 'line $i').join('\n');
+        await tester.enterText(find.byType(TextField), long);
+        await pumpBounded(tester, frames: 8);
+        expect(find.byType(Scrollbar), findsOneWidget);
+
+        // And it sits on the RIGHT edge of the entry field: the caret/
+        // scrollbar band ends where the field's right edge does.
+        final field = tester.getRect(find.byType(TextField));
+        final scrollbar = tester.getRect(find.byType(Scrollbar));
+        expect(
+          (scrollbar.right - field.right).abs(),
+          lessThan(2.0),
+          reason: 'the scrollbar hugs the entry box right edge',
+        );
       },
     );
   });

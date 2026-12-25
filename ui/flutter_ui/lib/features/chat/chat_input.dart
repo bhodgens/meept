@@ -174,6 +174,17 @@ class _ChatInputState extends ConsumerState<ChatInput>
   static const int _minLines = 3;
   static const int _maxLines = 8;
 
+  // Owner ruling 2026-12-25: expand mode lifts the maxLines cap so the entry
+  // grows to the full prompt. The cap is a sane guard for enormous pastes
+  // (the {paste:N} chip flow already collapses >2-line pastes, so this only
+  // bites on genuinely huge multi-chip drafts).
+  static const int _kExpandedMaxLines = 40;
+
+  // Scroll/overflow state for the entry box (expand caret + scrollbar).
+  final ScrollController _entryScroll = ScrollController();
+  bool _entryOverflowing = false;
+  bool _entryExpanded = false;
+
   // Slash autocomplete state
   bool _showSlashAutocomplete = false;
   String _slashQuery = '';
@@ -358,7 +369,18 @@ class _ChatInputState extends ConsumerState<ChatInput>
     _controller.removeListener(_onTextChanged);
     _controller.dispose();
     _focusNode.dispose();
+    _entryScroll.dispose();
     super.dispose();
+  }
+
+  /// Expand the entry box to the whole prompt (lifts the maxLines cap).
+  void _expandEntry() {
+    setState(() => _entryExpanded = true);
+  }
+
+  /// Collapse back to the normal min/max auto-expand behaviour.
+  void _collapseEntry() {
+    setState(() => _entryExpanded = false);
   }
 
   void _onTextChanged() {
@@ -672,6 +694,9 @@ class _ChatInputState extends ConsumerState<ChatInput>
     _ghostText = null;
     _showSlashAutocomplete = false;
     _slashQuery = '';
+    // Owner ruling 2026-12-25: a fresh draft starts collapsed — the expand
+    // mode is a per-draft view state, not a sticky preference.
+    if (_entryExpanded) _entryExpanded = false;
     _readdirPaths = const [];
     _readdirDebounceTimer?.cancel();
     // Abandon any in-progress history navigation so the next Up starts fresh.
@@ -2280,103 +2305,87 @@ class _ChatInputState extends ConsumerState<ChatInput>
                 ),
               ),
             // ---- Mode chips + composer row ------------------------------
-            // Owner ruling 2026-12-25: the mode buttons read `steer` and
-            // `verbose:<level>`, hug their text, and sit to the LEFT of the
-            // text entry box (not on a band above it).
+            // Owner ruling 2026-12-25 (second ruling): the steer /
+            // verbose:<level> / tts chips stack VERTICALLY as a narrow,
+            // hug-content, left-aligned column immediately LEFT of the text
+            // entry box; the entry box takes ALL remaining width, with the
+            // send button at the far right.
             Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                Flexible(
-                  fit: FlexFit.loose,
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    reverse: true,
-                    child: Wrap(
-                      spacing: 6,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: <Widget>[
-                        _ComposerChip(
-                          label: 'steer',
-                          on: steerArmed,
-                          accent: roles.primary,
-                          onTap: () {
-                            final armed = chatNotifier.toggleSteerMode();
-                            showStatusMessage(
-                              ref,
-                              'steer mode: ${armed ? 'on' : 'off'}',
-                            );
-                            setState(() {});
-                          },
-                        ),
-                        _ComposerChip(
-                          label: 'verbose:${VerbosityLevel.name(verbosity)}',
-                          on: verbosity == VerbosityLevel.verbose,
-                          accent: roles.primary,
-                          onTap: () {
-                            ref.read(verbosityProvider.notifier).cycle();
-                            showStatusMessage(
-                              ref,
-                              'verbosity: '
-                              '${VerbosityLevel.name(ref.read(verbosityProvider))}',
-                            );
-                          },
-                        ),
-                        _ComposerChip(
-                          // R3: a positive ON state marks green (secondary),
-                          // never the primary action accent.
-                          label: 'tts',
-                          on: ttsNotifier.enabled,
-                          accent: roles.secondary,
-                          onTap: () async {
-                            await ttsNotifier.toggleTts();
-                            if (!mounted) return;
-                            showStatusMessage(
-                              ref,
-                              'tts: ${ttsNotifier.enabled ? 'on' : 'off'}',
-                            );
-                            setState(() {});
-                          },
-                        ),
-                      ],
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    _ComposerChip(
+                      label: 'steer',
+                      on: steerArmed,
+                      accent: roles.primary,
+                      onTap: () {
+                        final armed = chatNotifier.toggleSteerMode();
+                        showStatusMessage(
+                          ref,
+                          'steer mode: ${armed ? 'on' : 'off'}',
+                        );
+                        setState(() {});
+                      },
                     ),
-                  ),
+                    const SizedBox(height: 4),
+                    _ComposerChip(
+                      label: 'verbose:${VerbosityLevel.name(verbosity)}',
+                      on: verbosity == VerbosityLevel.verbose,
+                      accent: roles.primary,
+                      onTap: () {
+                        ref.read(verbosityProvider.notifier).cycle();
+                        showStatusMessage(
+                          ref,
+                          'verbosity: '
+                          '${VerbosityLevel.name(ref.read(verbosityProvider))}',
+                        );
+                      },
+                    ),
+                    const SizedBox(height: 4),
+                    _ComposerChip(
+                      // R3: a positive ON state marks green (secondary),
+                      // never the primary action accent.
+                      label: 'tts',
+                      on: ttsNotifier.enabled,
+                      accent: roles.secondary,
+                      onTap: () async {
+                        await ttsNotifier.toggleTts();
+                        if (!mounted) return;
+                        showStatusMessage(
+                          ref,
+                          'tts: ${ttsNotifier.enabled ? 'on' : 'off'}',
+                        );
+                        setState(() {});
+                      },
+                    ),
+                  ],
                 ),
                 const SizedBox(width: 8),
+                // Full-width entry (all remaining horizontal space) with:
+                //  * an expand caret pinned at the TOP when the text exceeds
+                //    the visible area — clicking grows the box to the whole
+                //    prompt; the same icon (pointing down) collapses back;
+                //  * a scrollbar on the RIGHT edge, shown only when the
+                //    content is actually scrollable.
                 Expanded(
-                  child: TextField(
+                  child: _EntryField(
                     controller: _controller,
                     focusNode: _focusNode,
-                    style: CyberpunkTypography.bodyMedium.copyWith(
-                      color: CyberpunkColors.greenSuccess,
-                      fontFamily: 'SourceCodePro',
-                    ),
-                    cursorColor: Colors.transparent,
-                    cursorWidth: 0,
-                    decoration: InputDecoration(
-                      // Owner ruling 2026-12-25: the keybind hint line under
-                      // the chat is gone; 'enter send...' is ghost text
-                      // inside the entry box, vanishing on first keystroke
-                      // (Flutter clears the hint the moment text is typed).
-                      hintText: 'enter send...',
-                      hintStyle: CyberpunkTypography.bodySmall.copyWith(
-                        color: roles.textMuted,
-                        fontFamily: 'SourceCodePro',
-                        fontSize: 12,
-                      ),
-                      border: InputBorder.none,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 10,
-                      ),
-                      isDense: true,
-                      filled: true,
-                      fillColor: CyberpunkColors.black,
-                    ),
+                    scrollController: _entryScroll,
+                    expanded: _entryExpanded,
                     minLines: _minLines,
-                    maxLines: _maxLines,
-                    keyboardType: TextInputType.multiline,
-                    textCapitalization: TextCapitalization.none,
-                    onSubmitted: (_) {},
+                    maxLines: _entryExpanded ? _kExpandedMaxLines : _maxLines,
+                    hintColor: roles.textMuted,
+                    onToggleExpand: _entryExpanded
+                        ? _collapseEntry
+                        : _expandEntry,
+                    onOverflowChanged: (overflowing) {
+                      if (overflowing == _entryOverflowing) return;
+                      setState(() => _entryOverflowing = overflowing);
+                    },
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -2455,6 +2464,251 @@ class _ComposerChip extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// The chat composer's text entry area (owner ruling 2026-12-25).
+///
+/// Layout: an expand caret pinned at the TOP of the field, the entry box
+/// itself, and a right-edge scrollbar that appears only when the content is
+/// actually scrollable. The caret shows the same overflow signal as the
+/// scrollbar: a chevron-up expands the field to fit the whole prompt
+/// (lifting the maxLines cap, bounded by a sane cap for enormous pastes);
+/// while expanded the same affordance points down and collapses back.
+///
+/// Keyboard accessible: the caret is a real focusable button (enter/space
+/// activate it) and carries semantics labels for assistive tech.
+class _EntryField extends StatefulWidget {
+  const _EntryField({
+    required this.controller,
+    required this.focusNode,
+    required this.scrollController,
+    required this.expanded,
+    required this.minLines,
+    required this.maxLines,
+    required this.hintColor,
+    required this.onToggleExpand,
+    required this.onOverflowChanged,
+  });
+
+  final TextEditingController controller;
+  final FocusNode focusNode;
+  final ScrollController scrollController;
+
+  /// Whether expand mode is active (maxLines cap lifted).
+  final bool expanded;
+
+  final int minLines;
+  final int maxLines;
+  final Color hintColor;
+  final VoidCallback onToggleExpand;
+
+  /// Reports the live overflow signal (content taller than the viewport) up
+  /// to [ChatInput], which keeps it as the caret + scrollbar gate.
+  final ValueChanged<bool> onOverflowChanged;
+
+  @override
+  State<_EntryField> createState() => _EntryFieldState();
+}
+
+class _EntryFieldState extends State<_EntryField> {
+  final _caretFocus = FocusNode(debugLabel: 'composer-expand-caret');
+  bool _caretFocused = false;
+  bool _overflowing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _caretFocus.addListener(_onCaretFocusChange);
+  }
+
+  @override
+  void dispose() {
+    _caretFocus.removeListener(_onCaretFocusChange);
+    _caretFocus.dispose();
+    super.dispose();
+  }
+
+  void _onCaretFocusChange() {
+    if (_caretFocused == _caretFocus.hasFocus) return;
+    setState(() => _caretFocused = _caretFocus.hasFocus);
+  }
+
+  /// Overflow recomputation, driven by [ScrollMetricsNotification].
+  ///
+  /// Metrics notifications bubble out of the TextField's inner viewport on
+  /// every layout pass (text edits, maxLines flips, window resizes), so this
+  /// sees overflow changes that never produce a scroll tick — including the
+  /// very first frame that makes the field scrollable.
+  bool _onScrollMetrics(ScrollMetricsNotification notification) {
+    final m = notification.metrics;
+    // maxScrollExtent is the overflow amount (content minus viewport), so
+    // "scrollable" is simply a non-zero extent (0.5px tolerance).
+    final overflowing = m.maxScrollExtent > 0.5;
+    if (overflowing != _overflowing) {
+      _overflowing = overflowing;
+      widget.onOverflowChanged(overflowing);
+      setState(() {});
+    }
+    return false;
+  }
+
+  bool get _showCaret => _overflowing || widget.expanded;
+
+  @override
+  Widget build(BuildContext context) {
+    final roles = CyberpunkColors.active;
+    return NotificationListener<ScrollMetricsNotification>(
+      onNotification: _onScrollMetrics,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Expand caret — TOP of the entry area. Only rendered while the
+          // text exceeds the visible area (or the field is expanded, so the
+          // collapse affordance stays reachable).
+          if (_showCaret)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Semantics(
+                button: true,
+                enabled: true,
+                label: widget.expanded
+                    ? 'collapse message entry'
+                    : 'expand message entry',
+                child: Focus(
+                  focusNode: _caretFocus,
+                  onKeyEvent: (node, event) {
+                    if (event is! KeyDownEvent) {
+                      return KeyEventResult.ignored;
+                    }
+                    final key = event.logicalKey;
+                    if (key == LogicalKeyboardKey.enter ||
+                        key == LogicalKeyboardKey.space) {
+                      widget.onToggleExpand();
+                      return KeyEventResult.handled;
+                    }
+                    return KeyEventResult.ignored;
+                  },
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: widget.onToggleExpand,
+                    child: Container(
+                      key: const ValueKey('composer-expand-caret'),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 1,
+                      ),
+                      decoration: BoxDecoration(
+                        color: widget.expanded
+                            ? roles.primary.withValues(alpha: 0.10)
+                            : Colors.transparent,
+                        border: Border.all(
+                          color: _caretFocused
+                              ? roles.primaryBright
+                              : roles.border,
+                          width: 1,
+                        ),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: Icon(
+                        widget.expanded
+                            ? Icons.keyboard_arrow_down
+                            : Icons.keyboard_arrow_up,
+                        size: 16,
+                        color: widget.expanded
+                            ? roles.primary
+                            : roles.textMuted,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          // Entry box itself, with a scrollbar on the RIGHT edge. The
+          // scrollbar widget is present exactly while the content is
+          // scrollable and gone when the draft fits (literal "only when
+          // scrollable"); the thumb is pinned visible while present.
+          // The Material 3 default adds a 12px end gutter which would break
+          // the full-width ruling — zeroed so the field spans every pixel.
+          if (_overflowing || widget.expanded)
+            Scrollbar(
+              controller: widget.scrollController,
+              thumbVisibility: true,
+              interactive: true,
+              child: TextField(
+                controller: widget.controller,
+                focusNode: widget.focusNode,
+                scrollController: widget.scrollController,
+                style: CyberpunkTypography.bodyMedium.copyWith(
+                  color: CyberpunkColors.greenSuccess,
+                  fontFamily: 'SourceCodePro',
+                ),
+                cursorColor: Colors.transparent,
+                cursorWidth: 0,
+                decoration: InputDecoration(
+                  // Owner ruling 2026-12-25: the keybind hint line under the
+                  // chat is gone; 'enter send...' is ghost text inside the
+                  // entry box, vanishing on first keystroke (Flutter clears
+                  // the hint the moment text is typed).
+                  hintText: 'enter send...',
+                  hintStyle: CyberpunkTypography.bodySmall.copyWith(
+                    color: widget.hintColor,
+                    fontFamily: 'SourceCodePro',
+                    fontSize: 12,
+                  ),
+                  border: InputBorder.none,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 10,
+                  ),
+                  isDense: true,
+                  filled: true,
+                  fillColor: CyberpunkColors.black,
+                ),
+                minLines: widget.minLines,
+                maxLines: widget.maxLines,
+                keyboardType: TextInputType.multiline,
+                textCapitalization: TextCapitalization.none,
+                onSubmitted: (_) {},
+              ),
+            )
+          else
+            TextField(
+              controller: widget.controller,
+              focusNode: widget.focusNode,
+              scrollController: widget.scrollController,
+              style: CyberpunkTypography.bodyMedium.copyWith(
+                color: CyberpunkColors.greenSuccess,
+                fontFamily: 'SourceCodePro',
+              ),
+              cursorColor: Colors.transparent,
+              cursorWidth: 0,
+              decoration: InputDecoration(
+                hintText: 'enter send...',
+                hintStyle: CyberpunkTypography.bodySmall.copyWith(
+                  color: widget.hintColor,
+                  fontFamily: 'SourceCodePro',
+                  fontSize: 12,
+                ),
+                border: InputBorder.none,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 10,
+                ),
+                isDense: true,
+                filled: true,
+                fillColor: CyberpunkColors.black,
+              ),
+              minLines: widget.minLines,
+              maxLines: widget.maxLines,
+              keyboardType: TextInputType.multiline,
+              textCapitalization: TextCapitalization.none,
+              onSubmitted: (_) {},
+            ),
+        ],
       ),
     );
   }
