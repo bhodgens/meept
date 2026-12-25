@@ -166,7 +166,11 @@ func (e *echoMCP) handle(w http.ResponseWriter, r *http.Request) {
 	e.mu.Lock()
 	bust := e.bust
 	e.mu.Unlock()
-	if bust {
+	// Per this file's bustTransport doc ("kill MCP POSTs ... /healthz
+	// keeps answering") and the breaker gate's "healthz stays healthy"
+	// pin: the TCP-level bust applies ONLY to the MCP endpoint. /healthz
+	// failure is controlled independently by failHealthz.
+	if bust && r.URL.Path == mcpEndpointPath {
 		// Simulate a transport failure: hijack and close without a response.
 		if hj, ok := w.(http.Hijacker); ok {
 			conn, _, err := hj.Hijack()

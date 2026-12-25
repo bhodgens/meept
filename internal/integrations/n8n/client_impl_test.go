@@ -357,6 +357,9 @@ func TestImplTokenNeverLeaks(t *testing.T) {
 	if strings.Contains(aerr.Error(), "sekret") || strings.Contains(aerr.Error(), "Bearer") {
 		t.Fatalf("token leaked into error: %v", aerr)
 	}
+	// bustTransport is MCP-only (see testhelper_test.go handle); bring
+	// /healthz down explicitly to exercise the Health() error surface.
+	e.failHealthz(true)
 	if err := c.Health(implCtx(t)); err == nil {
 		t.Fatal("expected health error")
 	} else if strings.Contains(err.Error(), "sekret") {

@@ -61,6 +61,8 @@ type Client struct {
 	sessionID   string // echoed Mcp-Session-Id, when the server supplies one
 
 	nextID atomic.Int64
+
+	brk *breaker // C3 fail-open breaker (breaker.go)
 }
 
 // NewClient builds a Client from cfg. BaseURL is trimmed of any trailing
@@ -78,6 +80,7 @@ func NewClient(cfg Config) *Client {
 		httpClient: &http.Client{
 			Timeout: cfg.Timeout,
 		},
+		brk: newBreaker(),
 	}
 }
 
@@ -132,8 +135,11 @@ func (e *APIError) Unwrap() error {
 
 // callToolDispatch is the rpc.go entry (initialize + tools/call), kept as a
 // method-level indirection so the breaker leaf has a single wrap point.
+// Leaf 03-breaker routes it through the C3 state machine (breaker.go):
+// every C1 method's tools/call is gated, counted, and (when open)
+// short-circuited with APIError{Code:"breaker_open"} — zero network.
 func (c *Client) callToolDispatch(ctx context.Context, tool string, args map[string]any) (json.RawMessage, error) {
-	return c.callTool(ctx, tool, args)
+	return c.callWithBreaker(ctx, tool, args)
 }
 
 // ---------------------------------------------------------------------------
