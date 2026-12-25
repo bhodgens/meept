@@ -375,9 +375,12 @@
     // agent surface only: per-agent allowlists expose the execute family
     // (n8n.search_workflows, n8n.get_workflow_details, n8n.execute_workflow,
     // n8n.get_workflow_execution). builder tools (create_workflow_from_code,
-    // test_workflow, publish_workflow, ...) MUST stay off every agent
-    // allowlist — the promotion actuator drives them over a separate,
-    // dedicated connection. see docs/workflows/external-integrations.md.
+    // test_workflow, publish_workflow, ...) are now HARD-denied at the MCP
+    // subsystem via denied_tools below (F2 enforcement, plan
+    // 20261224-n8n-promotion): they are invisible in listings and CallTool
+    // refuses them with "filtered by server policy". the promotion actuator
+    // drives them over a separate, dedicated connection. see
+    // docs/workflows/external-integrations.md.
     {
       "name": "n8n",
       "enabled": false,
@@ -388,6 +391,19 @@
       "headers": {
         "Authorization": "Bearer ${N8N_MCP_AGENT_TOKEN}",
       },
+      // F2: workflow-authoring (builder) tools stay off the agent surface
+      // at the engine level, not just by allowlist convention. execute +
+      // read (search_workflows, get_workflow_details, execute_workflow,
+      // get_workflow_execution) remain visible.
+      "denied_tools": [
+        "create_workflow_from_code",
+        "update_workflow",
+        "publish_workflow",
+        "unpublish_workflow",
+        "archive_workflow",
+        "prepare_workflow_pin_data",
+        "test_workflow",
+      ],
     },
   ],
 }

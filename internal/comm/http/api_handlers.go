@@ -1712,6 +1712,51 @@ func maskCredential(cred string) string {
 	return strings.Repeat("*", len(cred)-4) + cred[len(cred)-4:]
 }
 
+// maskMCPHeadersInResponse re-encodes an mcp.* RPC result through a generic
+// JSON view and replaces every server config's headers VALUES with "***".
+// MCP header values are credential-shaped by nature (Authorization bearer
+// tokens, API keys) — the read-side surfaces must never serve them
+// (F4-mask, plan 20261224-n8n-promotion). Header KEY names stay visible so
+// operators can still see what auth a server uses; nil/absent headers pass
+// through. Any shape the walker doesn't understand is returned unchanged:
+// masking is best-effort and never turns a listing into a request failure.
+func maskMCPHeadersInResponse(result any) any {
+	data, err := json.Marshal(result)
+	if err != nil {
+		return result
+	}
+	var generic any
+	if err := json.Unmarshal(data, &generic); err != nil {
+		return result
+	}
+	maskMCPConfigHeaders(generic)
+	return generic
+}
+
+// maskMCPConfigHeaders walks a decoded JSON tree and blanks the values of
+// any object's "config"->"headers" map. Recurses into nested objects and
+// arrays so it covers both the {"servers": [...]} list envelope and a bare
+// ServerStatusEntry (mcp.set_enabled reply).
+func maskMCPConfigHeaders(v any) {
+	switch node := v.(type) {
+	case map[string]any:
+		if cfg, ok := node["config"].(map[string]any); ok {
+			if hdrs, ok := cfg["headers"].(map[string]any); ok {
+				for k := range hdrs {
+					hdrs[k] = "***"
+				}
+			}
+		}
+		for _, child := range node {
+			maskMCPConfigHeaders(child)
+		}
+	case []any:
+		for _, child := range node {
+			maskMCPConfigHeaders(child)
+		}
+	}
+}
+
 // handleModelsSetCredential handles POST /api/v1/models/credentials/{provider}.
 func (s *Server) handleModelsSetCredential(w http.ResponseWriter, r *http.Request) {
 	if s.services == nil || s.services.Model == nil {
@@ -4015,7 +4060,7 @@ func (s *Server) handleMCPServersList(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	s.writeJSON(w, http.StatusOK, result)
+	s.writeJSON(w, http.StatusOK, maskMCPHeadersInResponse(result))
 }
 
 // handleMCPServerSetEnabled handles PUT /api/v1/mcp/servers/{name}/enabled.
@@ -4047,7 +4092,7 @@ func (s *Server) handleMCPServerSetEnabled(w http.ResponseWriter, r *http.Reques
 		s.writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	s.writeJSON(w, http.StatusOK, result)
+	s.writeJSON(w, http.StatusOK, maskMCPHeadersInResponse(result))
 }
 
 // handleCompressionStats handles GET /api/v1/compression/stats.

@@ -218,6 +218,47 @@ func TestCatalogN8nEntry(t *testing.T) {
 	if found.InstallHint != "" {
 		t.Errorf("http entry must not set install_hint, got %q", found.InstallHint)
 	}
+
+	// F2 regression contract (plan 20261224-n8n-promotion): the n8n catalog
+	// entry hard-denies the builder family at the MCP subsystem. Exact
+	// membership — bare list, no name drift — and no allowlist (the read/
+	// execute family stays visible by default).
+	wantDenied := []string{
+		"create_workflow_from_code",
+		"update_workflow",
+		"publish_workflow",
+		"unpublish_workflow",
+		"archive_workflow",
+		"prepare_workflow_pin_data",
+		"test_workflow",
+	}
+	if len(found.DeniedTools) != len(wantDenied) {
+		t.Errorf("denied_tools = %v, want exactly %d entries %v", found.DeniedTools, len(wantDenied), wantDenied)
+	} else {
+		for _, w := range wantDenied {
+			hit := false
+			for _, d := range found.DeniedTools {
+				if d == w {
+					hit = true
+					break
+				}
+			}
+			if !hit {
+				t.Errorf("denied_tools missing %q (got %v)", w, found.DeniedTools)
+			}
+		}
+	}
+	if len(found.AllowedTools) != 0 {
+		t.Errorf("allowed_tools should be empty (deny-list posture), got %v", found.AllowedTools)
+	}
+	// The execute/read family must NOT be denied — they are the agent surface.
+	for _, keep := range []string{"search_workflows", "get_workflow_details", "execute_workflow", "get_workflow_execution"} {
+		for _, d := range found.DeniedTools {
+			if d == keep {
+				t.Errorf("denied_tools must not deny the agent-surface tool %q", keep)
+			}
+		}
+	}
 }
 
 // TestCatalogInstallHints is the regression fence for catalog additions:
