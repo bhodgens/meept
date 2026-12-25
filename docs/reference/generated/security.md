@@ -93,6 +93,7 @@ Package security provides the security engine with SQLite\-backed decision makin
   - [func \(fc \*FenceChecker\) SetNoFence\(enabled bool\)](<#FenceChecker.SetNoFence>)
   - [func \(fc \*FenceChecker\) SetRootPath\(root string\) error](<#FenceChecker.SetRootPath>)
   - [func \(fc \*FenceChecker\) Valid\(\) bool](<#FenceChecker.Valid>)
+  - [func \(fc \*FenceChecker\) WriteTargetsOutside\(cmd string, workDir string, roots \[\]string\) \[\]string](<#FenceChecker.WriteTargetsOutside>)
 - [type FenceConfig](<#FenceConfig>)
 - [type FinancialPattern](<#FinancialPattern>)
 - [type GateAskCapture](<#GateAskCapture>)
@@ -829,6 +830,15 @@ SetRootPath updates the sandbox root for this session. It validates the candidat
 	func (fc *FenceChecker) Valid() bool
 
 Valid returns false if the FenceChecker is misconfigured \(invalid RootPath\). When invalid, CheckPath will return an error for all operations.
+
+<a name="FenceChecker.WriteTargetsOutside"></a>
+### func \(\*FenceChecker\) WriteTargetsOutside
+
+	func (fc *FenceChecker) WriteTargetsOutside(cmd string, workDir string, roots []string) []string
+
+WriteTargetsOutside runs the SHIPPED command tokenizer \+ redirect parse over cmd and returns every WRITE\-shaped target that resolves OUTSIDE the supplied root set \(the \[C3\] unbound jail's extra roots\). workDir is the directory the shell will run in \(cmd.Dir\): relative targets anchor there, not against the daemon cwd. The caller \(internal/agent's jailedFenceStage\) refuses exactly the returned targets via CheckPathJailed op=="write" — ONE authoritative question instead of a duplicated scan.
+
+A target that resolves inside ANY root \(or is a redirect into a character device — devNullTargets, redirect\-target\-scoped per RG\-11\) is omitted. Roots that are empty/whitespace are ignored. When NO root is usable every target would resolve outside, and the caller in that case never mints the stage at all \(newUnboundFenceStage refuses an empty root set\); the function still answers honestly \(everything outside "/"\).
 
 <a name="FenceConfig"></a>
 ## type FenceConfig

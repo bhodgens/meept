@@ -363,6 +363,7 @@ Package config provides configuration loading and validation for meept.
 - [type SafetyConfig](<#SafetyConfig>)
 - [type SandboxConfig](<#SandboxConfig>)
 - [type SchedulerConfig](<#SchedulerConfig>)
+  - [func \(c SchedulerConfig\) EffectiveDefaultPermission\(\) string](<#SchedulerConfig.EffectiveDefaultPermission>)
   - [func \(c SchedulerConfig\) EffectiveOneShotWindow\(\) time.Duration](<#SchedulerConfig.EffectiveOneShotWindow>)
 - [type SeatbeltRuntimeConfig](<#SeatbeltRuntimeConfig>)
 - [type SecretSources](<#SecretSources>)
@@ -3613,9 +3614,9 @@ Defaults \(DefaultHygieneConfig, seeded in DefaultConfig\):
 - WorktreeRoot "" = per\-project \<project\>/.git\-worktrees \(the existing CreateWorktree behavior — kept\)
 - ScratchRoots empty = the session scratch root only. The session scratch dir is always admitted and is NOT listed here; this list is the EXTRA daemon\-level roots. Tilde\-prefixed entries are \~\-expanded at load \(expandConfigPaths, the fs\_roots tilde posture\).
 - BigScratchRoot "" = no big\-scratch root admitted
-- CloseoutGate "warn" = the gate observes, never blocks
+- CloseoutGate "warn" = the gate observes, never blocks. WIRED \(issue \#318\): \`meept worktree audit\` reads it as the DEFAULT posture when \-\-mode is absent \(cmd/meept/worktree.go\), so the dumb bare\-\`meept worktree audit\` hook is config\-driven; \-\-mode is the explicit override.
 - PruneMergedWorktrees false
-- ScratchMaxAgeDays 14
+- ScratchMaxAgeDays 14 = ADVISORY / future\-consumer \(issue \#318 disposition\): validated and defaulted here, but its production reader is the upcoming option\-C hygiene worker \(plans/20261221\-worktree\-hygiene\-worker\-design.md\). Until that worker lands, changing this value has no runtime effect.
 
 	type HygieneConfig struct {
 	    WorktreeRoot         string   `json:"worktree_root"          json5:"worktree_root"          toml:"worktree_root"`
@@ -5594,6 +5595,13 @@ ProjectsConfig holds configuration for the project system.
 	    // readers — the live knob is security.fence_allow_read. A stale
 	    // projects.allow_read_system_paths key loads cleanly and is ignored.
 	    AutoSyncOnAttach bool `json:"auto_sync_on_attach"            toml:"auto_sync_on_attach"`
+	    // WorktreeRoot is WIRED (issue #318): populated from
+	    // hygiene.worktree_root at the daemon boot site
+	    // (components_boot_session.go) and consumed by CreateWorktree
+	    // (internal/project/worktree.go). Non-empty means worktrees are created
+	    // under <root>/<projectID>/<id>; empty keeps the per-project
+	    // <project>/.git-worktrees default byte-identical.
+	    WorktreeRoot string `json:"worktree_root"                   toml:"worktree_root"`
 	}
 
 <a name="PromptMaskingConfig"></a>
@@ -6095,7 +6103,34 @@ SchedulerConfig holds scheduler settings.
 	    // ("2h", "30m"); zero-value/empty/unparseable = DefaultOneShotWindow
 	    // (2h) — see EffectiveOneShotWindow.
 	    OneShotWindow string `json:"one_shot_window" toml:"one_shot_window"`
+	
+	    // DeliveryFloorSeconds is the C4 delivery floor in seconds ([scheduler]
+	    // delivery_floor_seconds, master A1 R15): after an accepted target-kind
+	    // delivery the job refuses further deliveries until now+floor passes
+	    // (cross-restart backstop to the in-memory overlap guard). Zero/absent =
+	    // scheduler.DefaultDeliveryFloorSeconds (60); the effective floor is
+	    // always clamped to at least 1s. A per-job JobConfig.FloorSeconds > 0
+	    // overrides this knob.
+	    DeliveryFloorSeconds int `json:"delivery_floor_seconds" toml:"delivery_floor_seconds"`
+	
+	    // DefaultPermission is the C6 [scheduler] default_permission knob
+	    // (master A1 R13): applied by the AGENT HANDLER at delivery time when
+	    // a scheduler chat.request carries no posture. Never retro-applied —
+	    // persisted JobConfig rows stay untouched, and deliver()'s unset path
+	    // stays byte-identical (D2). Valid values are ""/full/
+	    // workspace-write/read-only; any other value is ignored (no-knob).
+	    // Plain string, no parsing hazards (A3-11 lesson). Interactive turns
+	    // are never affected: the knob only reads out for scheduler-stamped
+	    // deliveries.
+	    DefaultPermission string `json:"default_permission" toml:"default_permission"`
 	}
+
+<a name="SchedulerConfig.EffectiveDefaultPermission"></a>
+### func \(SchedulerConfig\) EffectiveDefaultPermission
+
+	func (c SchedulerConfig) EffectiveDefaultPermission() string
+
+EffectiveDefaultPermission resolves the default\_permission knob to a valid posture string, following EffectiveOneShotWindow's zero\-value pattern: unset/empty/unrecognised = "" \(no knob = today's behavior\).
 
 <a name="SchedulerConfig.EffectiveOneShotWindow"></a>
 ### func \(SchedulerConfig\) EffectiveOneShotWindow

@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "generated": "2026-12-24",
-  "comment": "Maps repo path prefixes to e2e suites and lists the e2e scenario inventory. Consumed by scripts/e2e-affected.sh (path->suite mapping) and the pre-commit-e2e hook (coverage requirement). status: todo|implemented|deferred. diff: S|M|L. Coverage policy: every internal/ package maps to at least one suite. Thin smoke-only mappings (registry, resources, templates, preferences, pathutil, util, version, errcls, context, compress, sharedclient, shadow, gate, lint, debug, configui, integration, repomap, learning, selfimprove, agents, benchmark, bot, calendar, cluster, code, runtime, tui, placement) are deliberately thin coverage — behavioral suites welcome. stt/tts/browser/pty map to smoke only because no behavioral suite exists yet. Flutter surface (ui/flutter_ui/**) is covered Dart-side by the gui-flows suite (gui-terminal-01, gui-session-01, gui-quota-01, gui-stream-01, gui-stream-02) against a wire-shape stub: `cd ui/flutter_ui && flutter test test/e2e`. The ui/** path_map keys below make a Flutter change select that suite; scripts/e2e-affected.sh dispatches on suites[].runner to run the Dart command instead of go test (the pre-commit-e2e Go hook does not scan Dart files, so `make e2e-affected-area AREA=gui-flows` / CI's e2e-gui job is the gate). New-package census (pre-commit-e2e): every NEW internal/|pkg/|cmd/ package dir in a commit's staged ADDITIONS must match a path_map key (bidirectional slash-boundary prefix, trailing slashes stripped) or an 'exempt' entry mapping dir -> non-empty reason string; exempt entries are printed as residual risk on every hook run.",
+  "generated": "2026-12-25",
+  "comment": "Maps repo path prefixes to e2e suites and lists the e2e scenario inventory. Consumed by scripts/e2e-affected.sh (path->suite mapping) and the pre-commit-e2e hook (coverage requirement). status: todo|implemented|deferred. diff: S|M|L. Coverage policy: every internal/ package maps to at least one suite. Thin smoke-only mappings (registry, resources, templates, preferences, pathutil, util, version, errcls, context, compress, sharedclient, shadow, gate, lint, debug, configui, integration, repomap, learning, selfimprove, agents, benchmark, bot, calendar, cluster, code, runtime, tui, placement) are deliberately thin coverage \u2014 behavioral suites welcome. stt/tts/browser/pty map to smoke only because no behavioral suite exists yet. Flutter surface (ui/flutter_ui/**) is covered Dart-side by the gui-flows suite (gui-terminal-01, gui-session-01, gui-quota-01, gui-stream-01, gui-stream-02) against a wire-shape stub: `cd ui/flutter_ui && flutter test test/e2e`. The ui/** path_map keys below make a Flutter change select that suite; scripts/e2e-affected.sh dispatches on suites[].runner to run the Dart command instead of go test (the pre-commit-e2e Go hook does not scan Dart files, so `make e2e-affected-area AREA=gui-flows` / CI's e2e-gui job is the gate). New-package census (pre-commit-e2e): every NEW internal/|pkg/|cmd/ package dir in a commit's staged ADDITIONS must match a path_map key (bidirectional slash-boundary prefix, trailing slashes stripped) or an 'exempt' entry mapping dir -> non-empty reason string; exempt entries are printed as residual risk on every hook run.",
   "path_map": {
     "e2e/suites/smoke": [
       "smoke"
@@ -203,8 +203,7 @@
       "harden-intake"
     ],
     "internal/daemon/": [
-      "daemon-lifecycle",
-      "harden-durability"
+      "daemon-lifecycle"
     ],
     "internal/llm/": [
       "daemon-lifecycle",
@@ -707,6 +706,8 @@
       "config-models",
       "execution-observability",
       "github-intake",
+      "goal-cost-rollup",
+      "harden-completion",
       "llama-swap",
       "memory-knowledge-assets",
       "notification-bot",
@@ -728,6 +729,7 @@
       "config-reload",
       "daemon-lifecycle",
       "gui-pairing",
+      "harden-durability",
       "naive-user-chat",
       "plan-critic",
       "security-tls",
@@ -1118,6 +1120,7 @@
       "tool-idempotency"
     ],
     "internal/daemon/components_boot_session.go": [
+      "harden-durability",
       "tool-idempotency"
     ],
     "config/models.json5": [
@@ -2112,7 +2115,7 @@
         "refusal-supervisor-08 [S8] sanitize_retry end-to-end (A1/D3): partial_boundary + sanitize config => SanitizeModel call + re-dispatch to the target model (fallback and same variants), supervisor budget -1; sanitizer-declines variant => disclose suffix + Warn (C-RS1 sanitize fields, C-RS3)",
         "refusal-supervisor-09 [S9] live-daemon wiring (branch 05, gh #231): the daemon wiring shape (bus + resolver + SetRefusalSupervisorConfig with the loaded block) runs the judge lane end-to-end with the disclose suffix; the refusalEventPublisher seam serves the LIVE bus on agent.model_escalated (payload keys verbatim); flag-off twin keeps the slot unarmed with byte-identical reply (real NewComponents boot + registry feed + nil-bus safety pinned unit-side in internal/daemon/supervisor_wiring_test.go)"
       ],
-      "note": "ROOT e2e RED gate of the refusal-supervisor tree (leaf 04/00T): scenario table S1-S8 frozen in docs/plans/20261202-refusal-supervisor/04-e2e-suites/00T-gate-tests.md; 04/01 implements the suite (fake judge double on a loopback HTTP server, scratch daemon rig per e2e/suites/refusal/helpers_test.go, corpus fixtures verbatim from docs/research/refusal-judge-contract.md section 6). Selector for the bounded sweep: MEEPT_E2E_SUITES=refusal-supervisor go test -tags e2e -p 2 ./e2e/suites/refusal-supervisor/ (~10m declared gate exception). Status flips to implemented by 04/01 when the suite goes GREEN. S6 asserts the exact judge-call COUNT (==0), not merely absence of errors. S9 (branch 05 daemon wiring, gh #231) added 2026-12-03: the suite stays in-process by design (no daemon rig) — S9 proves the daemon wiring SHAPE (armed lane + live-bus publisher + flag-off inertness); the REAL NewComponents boot (template + registry feed + nil-bus safety) is pinned in internal/daemon/supervisor_wiring_test.go."
+      "note": "ROOT e2e RED gate of the refusal-supervisor tree (leaf 04/00T): scenario table S1-S8 frozen in docs/plans/20261202-refusal-supervisor/04-e2e-suites/00T-gate-tests.md; 04/01 implements the suite (fake judge double on a loopback HTTP server, scratch daemon rig per e2e/suites/refusal/helpers_test.go, corpus fixtures verbatim from docs/research/refusal-judge-contract.md section 6). Selector for the bounded sweep: MEEPT_E2E_SUITES=refusal-supervisor go test -tags e2e -p 2 ./e2e/suites/refusal-supervisor/ (~10m declared gate exception). Status flips to implemented by 04/01 when the suite goes GREEN. S6 asserts the exact judge-call COUNT (==0), not merely absence of errors. S9 (branch 05 daemon wiring, gh #231) added 2026-12-03: the suite stays in-process by design (no daemon rig) \u2014 S9 proves the daemon wiring SHAPE (armed lane + live-bus publisher + flag-off inertness); the REAL NewComponents boot (template + registry feed + nil-bus safety) is pinned in internal/daemon/supervisor_wiring_test.go."
     },
     {
       "name": "context-engineering",
@@ -7185,7 +7188,7 @@
       "id": "sec-notify-01",
       "suite": "notification-bot",
       "diff": "S",
-      "title": "security_channel=\"\" (default) emits nothing: no bot event, no bus publish — byte-identical boot",
+      "title": "security_channel=\"\" (default) emits nothing: no bot event, no bus publish \u2014 byte-identical boot",
       "paths": [
         "internal/services/security_notify.go",
         "config/meept.json5"
@@ -7410,7 +7413,7 @@
       "id": "mcp-update-check-02",
       "suite": "notification-bot",
       "diff": "S",
-      "title": "[issue #167] check_mcp_updates=false disables the version checker entirely — zero registry requests, no notification",
+      "title": "[issue #167] check_mcp_updates=false disables the version checker entirely \u2014 zero registry requests, no notification",
       "paths": [
         "internal/tools/mcp/version_check.go",
         "config/meept.json5",
@@ -7875,7 +7878,7 @@
       "suite": "session-origin",
       "diff": "M",
       "status": "implemented",
-      "title": "session.list rows carry the C3 origin key (string, C1 value set) on every creation path — origin column present",
+      "title": "session.list rows carry the C3 origin key (string, C1 value set) on every creation path \u2014 origin column present",
       "paths": [
         "internal/session/",
         "internal/rpc/",
@@ -7887,7 +7890,7 @@
       "suite": "session-origin",
       "diff": "M",
       "status": "implemented",
-      "title": "creation stamps on harness-reachable paths: CLI session create rows origin=cli, POST /api/v1/sessions rows origin=gui (voice/employee/mcp/telegram unreachable hermetically — unit-covered by leaf 02)",
+      "title": "creation stamps on harness-reachable paths: CLI session create rows origin=cli, POST /api/v1/sessions rows origin=gui (voice/employee/mcp/telegram unreachable hermetically \u2014 unit-covered by leaf 02)",
       "paths": [
         "internal/session/",
         "cmd/meept/",
@@ -7962,11 +7965,11 @@
       "diff": "M",
       "title": "unbound-session scratch jail: hygiene scratch_roots overlay arms the C3 writes-only jail; file_write outside the roots denied with the outside-the-session-root error shape, inside the session scratch dir lands",
       "paths": [
-          "internal/agent/fence_stage.go",
-          "internal/agent/session_roots_resolver.go",
-          "internal/security/fence.go"
+        "internal/agent/fence_stage.go",
+        "internal/agent/session_roots_resolver.go",
+        "internal/security/fence.go"
       ]
-      },
+    },
     {
       "id": "project-binding-03",
       "suite": "project-binding",
@@ -7976,6 +7979,777 @@
         "internal/project/scratch.go",
         "internal/rpc/project_scratch.go",
         "internal/agent/session_roots_resolver.go"
+      ]
+    },
+    {
+      "id": "autoparity-01",
+      "suite": "schedule-autoparity",
+      "diff": "M",
+      "title": "new_once target job fired twice via scheduler.run_job mints one daemon-origin session (origin='daemon' row in sessions.db), persists it into target.session_id, and the second fire after the delivery_floor_seconds knob lapses reuses the same session id across both delivered receipts",
+      "status": "implemented",
+      "paths": [
+        "internal/scheduler/rpc.go",
+        "internal/scheduler/scheduler.go",
+        "internal/scheduler/jobs.go",
+        "internal/scheduler/session_mint.go",
+        "internal/config/schema_scheduler.go"
+      ]
+    },
+    {
+      "id": "autoparity-02",
+      "suite": "schedule-autoparity",
+      "diff": "S",
+      "title": "back-to-back run-nows inside the default 60s C4 delivery floor hit the refusal: scheduler.run_job error carries 'delivery floor active', the scheduler_jobs.db row persists floor_ends_at ~now+60s, and no second delivered receipt is minted",
+      "status": "implemented",
+      "paths": [
+        "internal/scheduler/rpc.go",
+        "internal/scheduler/scheduler.go",
+        "internal/scheduler/jobs.go",
+        "internal/scheduler/persistence.go",
+        "internal/scheduler/constants.go"
+      ]
+    },
+    {
+      "id": "autoparity-03",
+      "suite": "schedule-autoparity",
+      "diff": "M",
+      "title": "legacy jobs.json planted pre-boot migrates into scheduler_jobs.db at daemon boot (renamed jobs.json.migrated-<ts>, never deleted; scheduler_claims.db co-located) and after SIGTERM + restart over the same MEEPT_HOME there is no re-migration, the row loads, and the cron entry fires post-restart",
+      "status": "implemented",
+      "paths": [
+        "internal/scheduler/persistence_migrations.go",
+        "internal/scheduler/persistence.go",
+        "internal/scheduler/claims.go",
+        "internal/scheduler/scheduler.go",
+        "internal/scheduler/jobs.go"
+      ]
+    },
+    {
+      "id": "autoparity-04",
+      "suite": "schedule-autoparity",
+      "diff": "M",
+      "title": "C6 unattended-posture payload plumbing: a fired read-only job's chat.request on the live bus carries source='scheduler' and permission='read-only', the workspace-write job's payload additionally carries session_root, and both postures survive the fire's UpdateBookkeeping writes into scheduler_jobs.db",
+      "status": "implemented",
+      "paths": [
+        "internal/scheduler/jobs.go",
+        "internal/scheduler/persistence.go",
+        "internal/scheduler/rpc.go",
+        "internal/rpc/proxy.go",
+        "internal/agent/handler.go",
+        "internal/config/schema_scheduler.go"
+      ]
+    },
+    {
+      "id": "autoparity-05",
+      "suite": "schedule-autoparity",
+      "diff": "M",
+      "title": "C6 executor posture gate on a fired job (direct mode): a read-only job's scripted file_write is refused with tool_not_permitted_unattended_read_only, the refusal token rides the next fake-LLM request (model saw it), the target file is never created, and the daemon log carries the posture deny line",
+      "status": "implemented",
+      "paths": [
+        "internal/agent/executor.go",
+        "internal/agent/handler.go",
+        "internal/scheduler/jobs.go",
+        "internal/scheduler/rpc.go"
+      ]
+    },
+    {
+      "id": "autoparity-06",
+      "suite": "schedule-autoparity",
+      "diff": "M",
+      "title": "C6 workspace-write jail on a fired job: a write inside the persisted agent_config.session_root lands on disk while a write outside that root \u2014 though inside the base security allowlist \u2014 is refused by the posture fence alone and the outside file stays absent",
+      "status": "implemented",
+      "paths": [
+        "internal/agent/executor.go",
+        "internal/agent/handler.go",
+        "internal/scheduler/jobs.go",
+        "internal/scheduler/rpc.go"
+      ]
+    },
+    {
+      "id": "autoparity-07",
+      "suite": "schedule-autoparity",
+      "diff": "M",
+      "title": "C6 multi-lane sync lane (daemon default multiagent.enabled=true): the scheduler delivery dispatches through the dispatcher and RouteToAgent's scripted file_write is refused with tool_not_permitted_unattended_read_only, token seen by the model, artifact absent, deny line in the full daemon log",
+      "status": "implemented",
+      "paths": [
+        "internal/agent/dispatcher.go",
+        "internal/agent/handler.go",
+        "internal/agent/executor.go",
+        "internal/scheduler/jobs.go",
+        "internal/scheduler/rpc.go"
+      ]
+    },
+    {
+      "id": "autoparity-08",
+      "suite": "schedule-autoparity",
+      "diff": "M",
+      "title": "C6 multi-lane async lane: the delivery classifies to code, StrategicPlanner merges unattended_posture onto the task metadata, the step-job processor arms the task-scoped loop, and the step's scripted file_write is refused with tool_not_permitted_unattended_read_only (token seen, artifact absent)",
+      "status": "implemented",
+      "paths": [
+        "internal/agent/dispatcher.go",
+        "internal/agent/strategic.go",
+        "internal/agent/unattended_lane.go",
+        "internal/agent/executor.go",
+        "internal/agent/handler.go",
+        "internal/scheduler/jobs.go",
+        "internal/scheduler/rpc.go"
+      ]
+    },
+    {
+      "id": "mission-cost-01",
+      "suite": "mission-cost",
+      "diff": "S",
+      "title": "C1 schema pin: a fresh metrics.Store's llm_calls table carries cost_usd REAL NOT NULL DEFAULT 0 plus task_id/goal_id TEXT NOT NULL DEFAULT '' columns (pragma_table_info) and the idx_llm_calls_goal / idx_llm_calls_task rollup indexes (sqlite_master)",
+      "status": "implemented",
+      "paths": [
+        "internal/metrics/store.go"
+      ]
+    },
+    {
+      "id": "mission-cost-02",
+      "suite": "mission-cost",
+      "diff": "S",
+      "title": "C1 write-path round-trip: LLMCallRecord fields set through Store.RecordLLMCall land in the llm_calls row's cost_usd/task_id/goal_id columns and unset fields persist as the 0/empty-string defaults",
+      "status": "implemented",
+      "paths": [
+        "internal/metrics/store.go"
+      ]
+    },
+    {
+      "id": "mission-cost-03",
+      "suite": "mission-cost",
+      "diff": "S",
+      "title": "C2 CostByGoal rollup: per-task entries within a goal plus a separate task-less (goal-only) entry, other goals excluded, and the since window drops older rows; cost/token/call/error totals checked across table-driven cases",
+      "status": "implemented",
+      "paths": [
+        "internal/metrics/usage_cost.go",
+        "internal/metrics/store.go"
+      ]
+    },
+    {
+      "id": "mission-cost-04",
+      "suite": "mission-cost",
+      "diff": "S",
+      "title": "C2 CostByTask rollup: one rollup for a task across its calls (cost, tokens, calls, error count), same-goal task-less rows and other tasks excluded, since-window honored",
+      "status": "implemented",
+      "paths": [
+        "internal/metrics/usage_cost.go",
+        "internal/metrics/store.go"
+      ]
+    },
+    {
+      "id": "mission-reopen-01",
+      "suite": "mission-reopen",
+      "diff": "M",
+      "title": "C4 T1: Task.Reopen('evidence missing') on a completed task against the real internal/task Store/Registry flips in-memory and reloaded state to executing, writes a task_state_transitions audit row carrying the reason, and pins the completed->executing edge through Registry.UpdateState",
+      "status": "implemented",
+      "paths": [
+        "internal/task/registry.go",
+        "internal/task/store.go",
+        "internal/task/task.go",
+        "internal/task/reopen.go",
+        "internal/task/transitions.go"
+      ]
+    },
+    {
+      "id": "mission-reopen-02",
+      "suite": "mission-reopen",
+      "diff": "S",
+      "title": "C4 T2: Task.Reopen errors without mutating state from all eight non-completed task states, completed's out-edge set is pinned via SetStateChecked rejections plus the single legal completed->executing edge, and AllowedTransitionsText advertises the reopen edge",
+      "status": "implemented",
+      "paths": [
+        "internal/task/registry.go",
+        "internal/task/store.go",
+        "internal/task/task.go",
+        "internal/task/reopen.go",
+        "internal/task/transitions.go"
+      ]
+    },
+    {
+      "id": "mission-reopen-03",
+      "suite": "mission-reopen",
+      "diff": "S",
+      "title": "C4 T3: verifier model resolution order explicit Model -> supervisor tier -> agentModel pinned against agent.EffectiveModelWithTier and VerificationConfig.EffectiveModel \u2014 an empty Model with a configured supervisor tier never resolves to the worker model",
+      "status": "implemented",
+      "paths": [
+        "internal/agent/verification_config.go"
+      ]
+    },
+    {
+      "id": "mission-reopen-04",
+      "suite": "mission-reopen",
+      "diff": "M",
+      "title": "C4 T4: goal.reopen RPC on a scratch daemon against a seeded completed task flips it to executing, spawns exactly one '-rev-' revision step whose DependsOn names the original step and description carries the reason, writes the reopen transition audit row, and refuses reopen of an executing task without creating steps",
+      "status": "implemented",
+      "paths": [
+        "internal/rpc/goal_reopen.go",
+        "internal/task/registry.go",
+        "internal/task/store.go",
+        "internal/task/task.go",
+        "internal/task/reopen.go",
+        "internal/task/step.go"
+      ]
+    },
+    {
+      "id": "mission-wiring-01",
+      "suite": "mission-wiring",
+      "diff": "S",
+      "title": "C5 leaf-11: static scan finds a non-listener production publisher of bus topic 'compress.saved', and an in-process round-trip of the frozen {tokens_saved,session_id} payload through bus + metrics Collector writes a compression.tokens_saved row whose value equals the payload (not the legacy tokens_before/after shape)",
+      "status": "implemented",
+      "paths": [
+        "internal/metrics/collector.go",
+        "internal/metrics/store.go",
+        "internal/agent/loop_events.go",
+        "internal/agent/topics.go",
+        "internal/bus/bus.go"
+      ]
+    },
+    {
+      "id": "mission-wiring-02",
+      "suite": "mission-wiring",
+      "diff": "S",
+      "title": "C5 leaf-10: a real llm.Client against a scripted httptest server (429, 429, 200) with an injected metrics.Store writes exactly one error_records row per retried transient failure (2, not 3) via Store.RecordError \u2014 none on the successful request",
+      "status": "implemented",
+      "paths": [
+        "internal/llm/client.go",
+        "internal/llm/retry_error_records.go",
+        "internal/metrics/store.go"
+      ]
+    },
+    {
+      "id": "mission-wiring-03",
+      "suite": "mission-wiring",
+      "diff": "M",
+      "title": "C5 leaf-09: the exported mcp.Manager restart knob driven six times against a crashing python3 stdio fake MCP server spawns at most 3 restarts, then sticky give-up (final call spawns nothing), keeps state pinned to StateError, and logs a WARN restart/give-up line (spawn-log deltas auditable on disk)",
+      "status": "implemented",
+      "paths": [
+        "internal/tools/mcp/manager.go",
+        "internal/tools/mcp/mcp_respawn.go"
+      ]
+    },
+    {
+      "id": "mission-wiring-04",
+      "suite": "mission-wiring",
+      "diff": "S",
+      "title": "C5 leaf-08: static scan of internal/ (excluding _test.go files, the registry.go definition site, and comments) finds the agent loop's tool dispatch calling Registry.ExecuteWithRetry instead of Registry.Execute",
+      "status": "implemented",
+      "paths": [
+        "internal/tools/registry.go",
+        "internal/agent/executor.go"
+      ]
+    },
+    {
+      "id": "mission-goals-01",
+      "suite": "mission-goals",
+      "diff": "M",
+      "title": "C3 T1/T2: goal.pause / goal.resume / goal.cancel over the JSON-RPC socket return the frozen {ok,goal} shape while the durable goals.db row flips active->paused->active->retired (read directly, never through the endpoint under test) and the cancel reason lands in the row or daemon log",
+      "status": "implemented",
+      "paths": [
+        "internal/rpc/goal_control.go",
+        "internal/employee/goal.go",
+        "internal/rpc/server.go",
+        "internal/employee/handler.go"
+      ]
+    },
+    {
+      "id": "mission-goals-02",
+      "suite": "mission-goals",
+      "diff": "S",
+      "title": "C3 control-legality: goal.pause/goal.resume on goals force-set to retired/blocked in goals.db answer a JSON-RPC error envelope with a non-empty message, the durable row state is unchanged, and the daemon survives (ping answers pong)",
+      "status": "implemented",
+      "paths": [
+        "internal/rpc/goal_control.go",
+        "internal/employee/goal.go",
+        "internal/rpc/server.go"
+      ]
+    },
+    {
+      "id": "mission-goals-03",
+      "suite": "mission-goals",
+      "diff": "L",
+      "title": "C3 join endpoint: goal.graph over the scratch socket returns the exact frozen shape \u2014 goal block, plans[].phases with depends_on order, tasks[].steps with progress/depends_on/revision_of, a rollup matching seeded llm_calls cost/token/call/error sums, and the seeded model_review_verdicts keyed by subject_id",
+      "status": "implemented",
+      "paths": [
+        "internal/rpc/goal_graph.go",
+        "internal/metrics/usage_cost.go",
+        "internal/metrics/review_verdicts.go",
+        "internal/employee/goal.go",
+        "internal/plan/store_sqlite.go",
+        "internal/task/store.go",
+        "internal/rpc/server.go"
+      ]
+    },
+    {
+      "id": "mission-goals-04",
+      "suite": "mission-goals",
+      "diff": "S",
+      "title": "goal.graph unknown-goal posture: a nonexistent goal_id answers a typed not-found (error envelope or in-body rejection naming the goal id), never an empty or all-empty success object",
+      "status": "implemented",
+      "paths": [
+        "internal/rpc/goal_graph.go",
+        "internal/rpc/server.go"
+      ]
+    },
+    {
+      "id": "goal-cost-rollup-01",
+      "suite": "goal-cost-rollup",
+      "diff": "L",
+      "title": "R1 durability integration: after goal.pause, a SIGTERM, and a FRESH daemon booted against the SAME state dir, goal.graph's rollup matches the seeded llm_calls ground-truth sums (readable only from metrics.db \u2014 daemon memory died with the first process), plans/tasks/verdicts sections still render, and the paused goal state survived the restart",
+      "status": "implemented",
+      "paths": [
+        "internal/rpc/goal_graph.go",
+        "internal/rpc/goal_control.go",
+        "internal/metrics/usage_cost.go",
+        "internal/metrics/store.go",
+        "internal/metrics/review_verdicts.go",
+        "internal/employee/goal.go",
+        "internal/plan/store_sqlite.go",
+        "internal/task/store.go",
+        "internal/daemon/components.go",
+        "internal/rpc/server.go"
+      ]
+    },
+    {
+      "id": "overwatch-01",
+      "suite": "overwatch-apis",
+      "diff": "M",
+      "title": "OW-C2 attention.list: tasks seeded awaiting_approval, steps rejected without a successful revision, and pending tasks with unmet deps synthesize one item per source with kind task_approval/reopen/blocked, deterministic att:<kind>:<subject_id> ids, correct project/goal/task/step linkage, and the frozen OW-C2 key set on every item",
+      "status": "implemented",
+      "paths": [
+        "internal/rpc/attention.go",
+        "internal/task/store.go",
+        "internal/task/task.go",
+        "internal/plan/store_sqlite.go",
+        "internal/rpc/server.go",
+        "internal/rpc/projects.go"
+      ]
+    },
+    {
+      "id": "overwatch-02",
+      "suite": "overwatch-apis",
+      "diff": "S",
+      "title": "attention.list resolve envelope: the att:task_approval item's resolve names rpc task.approve with params carrying the task_id that decodes into the registered handler's request shape, and task.approve is proven live (no -32601)",
+      "status": "implemented",
+      "paths": [
+        "internal/rpc/attention.go",
+        "internal/rpc/task_approval.go",
+        "internal/task/store.go",
+        "internal/rpc/server.go"
+      ]
+    },
+    {
+      "id": "overwatch-03",
+      "suite": "overwatch-apis",
+      "diff": "S",
+      "title": "leaf-07 option-level resolve fold-in: the task_approval item's option B carries resolve{rpc:'task.reject', params.task_id} naming a registered method (verified by a live task.reject call) while the item-level resolve stays task.approve and reopen options remain envelope-free",
+      "status": "implemented",
+      "paths": [
+        "internal/rpc/attention.go",
+        "internal/rpc/task_approval.go",
+        "internal/task/store.go",
+        "internal/rpc/server.go"
+      ]
+    },
+    {
+      "id": "overwatch-04",
+      "suite": "overwatch-apis",
+      "diff": "M",
+      "title": "issue #287 changes source: the shipped attention handler over the REAL MemoryStore + PendingChangesRegistry answers N staged sessions with exactly ONE aggregate GetBySessions call and ONE ListProjectScopes call (counting seams \u2014 an N+1 feed breaks this), producing kind=changes items attributed via the session->project/goal rule",
+      "status": "implemented",
+      "paths": [
+        "internal/rpc/attention.go",
+        "internal/session/project_scopes.go",
+        "internal/session/store_sqlite.go",
+        "internal/tools/builtin/pending_changes.go",
+        "internal/rpc/server.go"
+      ]
+    },
+    {
+      "id": "overwatch-05",
+      "suite": "overwatch-apis",
+      "diff": "S",
+      "title": "unwired-seam degradation: registering attention.list on a bare rpc.Server with empty AttentionDeps answers the call with a clear error (no panic) rather than a feed silently missing its task-store seam",
+      "status": "implemented",
+      "paths": [
+        "internal/rpc/attention.go",
+        "internal/rpc/server.go"
+      ]
+    },
+    {
+      "id": "overwatch-06",
+      "suite": "overwatch-apis",
+      "diff": "M",
+      "title": "changes attribution + shape: the scoped call returns only the project-bound session's change with id att:changes:<session_id>:<change_id>, plan_id joined from the plans DB, item resolve changes.accept / option resolve changes.reject, evidence carrying the change id; the all-scope call includes every bound project and excludes sessions with no project binding",
+      "status": "implemented",
+      "paths": [
+        "internal/rpc/attention.go",
+        "internal/session/project_scopes.go",
+        "internal/tools/builtin/pending_changes.go",
+        "internal/rpc/server.go",
+        "internal/plan/store_sqlite.go"
+      ]
+    },
+    {
+      "id": "overwatch-07",
+      "suite": "overwatch-apis",
+      "diff": "S",
+      "title": "changes identity is idempotent: two attention.list reads of one 90-minute-old staged change yield identical item ids, a populated created_at, age_secs >= 3600, and why/question texts naming the diff size and file path",
+      "status": "implemented",
+      "paths": [
+        "internal/rpc/attention.go",
+        "internal/session/project_scopes.go",
+        "internal/tools/builtin/pending_changes.go",
+        "internal/rpc/server.go"
+      ]
+    },
+    {
+      "id": "overwatch-08",
+      "suite": "overwatch-apis",
+      "diff": "L",
+      "title": "OW-C1 project.missions: two registered projects with per-project goal/plan/task/llm_calls fixtures answer the scoped call with the exact project/missions/attention keys, alpha-only missions, rollup sums matching the seeded rows (beta excluded), asks == that goal's attention items, and the HTTP mirror GET /api/v1/projects/{id}/missions returns the same JSON",
+      "status": "implemented",
+      "paths": [
+        "internal/rpc/project_missions.go",
+        "internal/rpc/projects.go",
+        "internal/project/manager.go",
+        "internal/rpc/attention.go",
+        "internal/metrics/usage_cost.go",
+        "internal/plan/store_sqlite.go",
+        "internal/task/store.go",
+        "internal/comm/http/server.go",
+        "internal/rpc/server.go"
+      ]
+    },
+    {
+      "id": "overwatch-09",
+      "suite": "overwatch-apis",
+      "diff": "S",
+      "title": "project.missions all-scope bucket: with one goal on a project plan and one reachable only via an empty-project_id plan, the all-projects call surfaces both goals and the literal 'Unassigned' attribution, while the project-scoped call excludes the unlinked goal",
+      "status": "implemented",
+      "paths": [
+        "internal/rpc/project_missions.go",
+        "internal/rpc/projects.go",
+        "internal/plan/store_sqlite.go",
+        "internal/rpc/server.go"
+      ]
+    },
+    {
+      "id": "overwatch-10",
+      "suite": "overwatch-apis",
+      "diff": "M",
+      "title": "leaf-07 contract-gap fold-in: the OW-C1 missions[] entry gains an additive verdicts key carrying the C3 GoalGraphVerdict rows (subject_id, verdict, judge_model_id, created_at) for the mission's steps built by goal.graph's reader, and an unknown-project call carries no verdict rows",
+      "status": "implemented",
+      "paths": [
+        "internal/rpc/project_missions.go",
+        "internal/rpc/goal_graph.go",
+        "internal/metrics/review_verdicts.go",
+        "internal/plan/store_sqlite.go",
+        "internal/task/store.go",
+        "internal/rpc/server.go"
+      ]
+    },
+    {
+      "id": "harden-completion-01",
+      "suite": "harden-completion",
+      "diff": "S",
+      "title": "HI-1 contract surface: config.DefaultConfig() exposes agent.completion_strict defaulting true (and settable false) and *task.Task carries the AllStepsHaveTerminalEvidence() method",
+      "status": "implemented",
+      "paths": [
+        "internal/config/schema_agent.go",
+        "internal/config/schema_defaults.go",
+        "internal/task/task.go"
+      ]
+    },
+    {
+      "id": "harden-completion-02",
+      "suite": "harden-completion",
+      "diff": "S",
+      "title": "HI-1 D2: task.StepNeedsInfo is a terminal step state with wire string 'needs_info' and the executing->awaiting_approval edge is legal through SetStateChecked/taskTransitions",
+      "status": "implemented",
+      "paths": [
+        "internal/task/step.go",
+        "internal/task/task.go",
+        "internal/task/transitions.go"
+      ]
+    },
+    {
+      "id": "harden-completion-03",
+      "suite": "harden-completion",
+      "diff": "M",
+      "title": "HI-1 D1: the real agent.TacticalScheduler.OnJobCompleted with review disabled stamps the step Unreviewed=true with zero evidence rows against the real task store, and the strict gate blocks the task from StateCompleted",
+      "status": "implemented",
+      "paths": [
+        "internal/agent/tactical.go",
+        "internal/task/store.go",
+        "internal/task/step.go",
+        "internal/task/task.go"
+      ]
+    },
+    {
+      "id": "harden-completion-04",
+      "suite": "harden-completion",
+      "diff": "S",
+      "title": "HI-1 D3: a Registry task with one terminal evidence-less step has AllStepsHaveTerminalEvidence() grade false and CompleteJob gates the count-only auto-complete (state not completed) under strict",
+      "status": "implemented",
+      "paths": [
+        "internal/task/registry.go",
+        "internal/task/task.go",
+        "internal/task/step.go"
+      ]
+    },
+    {
+      "id": "harden-completion-05",
+      "suite": "harden-completion",
+      "diff": "S",
+      "title": "HI-1 rollback flag: with completion_strict=false the same evidence-less terminal fixture auto-completes to StateCompleted byte-identically to pre-HI-1 count-only behavior",
+      "status": "implemented",
+      "paths": [
+        "internal/task/registry.go",
+        "internal/task/task.go",
+        "internal/task/step.go"
+      ]
+    },
+    {
+      "id": "harden-completion-06",
+      "suite": "harden-completion",
+      "diff": "L",
+      "title": "issue #293(b): a review-disabled daemon turn with agent.completion_strict=true parks the task at awaiting_approval (not completed/failed) \u2014 exactly one task.pending_approval publication, an att:task_approval attention.list item, no 'could not verify' turn.terminal and no task.failed, one stand-down and zero replans (task keeps its single planned step), and the Ralph-loop stand-down log line",
+      "status": "implemented",
+      "paths": [
+        "internal/agent/ralph_loop.go",
+        "internal/agent/tactical.go",
+        "internal/rpc/attention.go",
+        "internal/task/registry.go",
+        "internal/task/task.go",
+        "internal/config/schema_agent.go",
+        "internal/rpc/server.go",
+        "internal/daemon/components.go"
+      ]
+    },
+    {
+      "id": "harden-completion-07",
+      "suite": "harden-completion",
+      "diff": "S",
+      "title": "HI-3 config contract: tools.default_timeout_secs defaults to 120 on config.DefaultConfig() and the per-tool tools.timeouts override map ships empty",
+      "status": "implemented",
+      "paths": [
+        "internal/config/tools_timeout.go",
+        "internal/config/schema_defaults.go"
+      ]
+    },
+    {
+      "id": "harden-completion-08",
+      "suite": "harden-completion",
+      "diff": "S",
+      "title": "HI-3 registry wrapper: a hanging self-untimed tool on a Registry armed via SetDefaultToolTimeout(50ms) returns the normalized tools.ErrToolTimeout / TOOL_TIMEOUT class within budget+slack instead of unblocking through the caller ctx",
+      "status": "implemented",
+      "paths": [
+        "internal/tools/registry.go",
+        "internal/tools/registry_timeout.go"
+      ]
+    },
+    {
+      "id": "harden-completion-09",
+      "suite": "harden-completion",
+      "diff": "S",
+      "title": "HI-3 per-tool override: with a 2s registry default and a 100ms SetToolTimeout override, the override-budgeted hanging tool times out at the override and returns the typed TOOL_TIMEOUT class",
+      "status": "implemented",
+      "paths": [
+        "internal/tools/registry.go",
+        "internal/tools/registry_timeout.go",
+        "internal/config/tools_timeout.go"
+      ]
+    },
+    {
+      "id": "harden-completion-10",
+      "suite": "harden-completion",
+      "diff": "S",
+      "title": "HI-3 MCP exemption: a dotted MCP-shaped tool holding 300ms under a 50ms registry budget returns its own success untouched \u2014 the timeout wrapper skips dotted MCP names",
+      "status": "implemented",
+      "paths": [
+        "internal/tools/registry.go",
+        "internal/tools/registry_timeout.go"
+      ]
+    },
+    {
+      "id": "harden-durability-01",
+      "suite": "harden-durability",
+      "diff": "M",
+      "title": "HI-2 T1 (finding B): a scratch daemon booted with a planted directory blocking <data_dir>/sessions.db and daemon.allow_in_memory at the shipped false default refuses boot \u2014 non-zero exit, /health never served, log naming sessions.db \u2014 instead of the old silent in-memory fallback",
+      "status": "implemented",
+      "paths": [
+        "internal/config/schema_daemon.go",
+        "internal/daemon/components_boot_session.go",
+        "internal/daemon/daemon.go",
+        "internal/session/store_sqlite.go"
+      ]
+    },
+    {
+      "id": "harden-durability-02",
+      "suite": "harden-durability",
+      "diff": "M",
+      "title": "HI-2 T2: an explicit daemon.allow_in_memory=true degraded boot over the blocked sessions.db answers the RPC status payload with 'persistence':'degraded' so the fallback is visible to clients",
+      "status": "implemented",
+      "paths": [
+        "internal/config/schema_daemon.go",
+        "internal/daemon/components_boot_session.go",
+        "internal/rpc/server.go",
+        "internal/daemon/daemon.go"
+      ]
+    },
+    {
+      "id": "harden-durability-03",
+      "suite": "harden-durability",
+      "diff": "L",
+      "title": "finding H retention: auditlog Store.Prune(RetentionPolicy{MaxAge,KeepLast:10}) over a 100-record chain keeps exactly the 10 newest, appends one chain_checkpoint anchor preserving the pre-prune seq/hash before deletion, VerifyChain survives the prune yet still detects a survivor tamper, keep-all prunes zero, re-prune is idempotent, and ExportDigest anchors the live head",
+      "status": "implemented",
+      "paths": [
+        "internal/auditlog/store.go",
+        "internal/auditlog/prune.go",
+        "internal/auditlog/retention.go",
+        "internal/auditlog/chain.go",
+        "internal/auditlog/anchor.go"
+      ]
+    },
+    {
+      "id": "harden-security-01",
+      "suite": "harden-security",
+      "diff": "M",
+      "title": "G-SEC F6 (finding F): with rpc.Config.EnforceAllowedUIDs on and a non-empty allow-list naming a foreign UID, a real Unix-socket peer is rejected at the accept stage before any handler dispatch (frames answered by the exported frame reader/writer), while a listed UID, an empty list, or enforce=false are served",
+      "status": "implemented",
+      "paths": [
+        "internal/rpc/server.go",
+        "internal/rpc/protocol.go"
+      ]
+    },
+    {
+      "id": "harden-security-02",
+      "suite": "harden-security",
+      "diff": "S",
+      "title": "G-SEC F7 (finding G): a security Orchestrator in InjectionModeQuarantine over a multi-class injection payload withholds the raw content from the sanitized text (sanitizer notice), writes exactly one injection_quarantined audit row, and still reports warnings",
+      "status": "implemented",
+      "paths": [
+        "internal/security/orchestrator.go",
+        "internal/security/sanitizer.go",
+        "internal/security/injection.go",
+        "internal/security/prompt_guard.go",
+        "internal/security/audit.go",
+        "internal/config/schema_security.go"
+      ]
+    },
+    {
+      "id": "harden-security-03",
+      "suite": "harden-security",
+      "diff": "S",
+      "title": "quarantine two-tier policy: under InjectionModeWarn the same high-confidence payload passes through unchanged and unblocked with warnings attached and zero injection_quarantined audit rows",
+      "status": "implemented",
+      "paths": [
+        "internal/security/orchestrator.go",
+        "internal/security/sanitizer.go",
+        "internal/security/audit.go"
+      ]
+    },
+    {
+      "id": "harden-security-04",
+      "suite": "harden-security",
+      "diff": "S",
+      "title": "benign negative control: across both injection modes a benign prompt returns byte-identical text, not blocked, with zero warnings and zero quarantine audit rows",
+      "status": "implemented",
+      "paths": [
+        "internal/security/orchestrator.go",
+        "internal/security/sanitizer.go"
+      ]
+    },
+    {
+      "id": "harden-security-05",
+      "suite": "harden-security",
+      "diff": "M",
+      "title": "G-SEC F5 (finding E): security.SeedRules() ships send_message with RequiresConfirmation=true and Engine.Check gates the action (Allowed=false, RequiresConfirmation=true); a DB whose row was raw-SQL-rewound to the legacy confirm=0 shape is re-upgraded on reopen, while an operator-customised row is preserved",
+      "status": "implemented",
+      "paths": [
+        "internal/security/seed_rules.go",
+        "internal/security/engine.go",
+        "internal/config/schema_security.go"
+      ]
+    },
+    {
+      "id": "harden-routing-01",
+      "suite": "harden-routing",
+      "diff": "M",
+      "title": "HI-4 F10: task.StateBlocked is a first-class NON-terminal state \u2014 pending/planning->blocked and blocked->executing/cancelled/failed pass SetStateChecked, IsTerminal stays false, ValidTaskState accepts the 'blocked' wire string, and Registry.UpdateState persists it through the store's validation",
+      "status": "implemented",
+      "paths": [
+        "internal/task/task.go",
+        "internal/task/transitions.go",
+        "internal/task/registry.go",
+        "internal/task/store.go"
+      ]
+    },
+    {
+      "id": "harden-routing-02",
+      "suite": "harden-routing",
+      "diff": "S",
+      "title": "HI-4 illegal edge: completed->blocked is rejected wrapping task.ErrInvalidTransition and the task's state is left unchanged at completed",
+      "status": "implemented",
+      "paths": [
+        "internal/task/task.go",
+        "internal/task/transitions.go"
+      ]
+    },
+    {
+      "id": "harden-routing-03",
+      "suite": "harden-routing",
+      "diff": "M",
+      "title": "HI-5 F11: queue.hard_claims=true partitions claim visibility at queue.Store \u2014 an empty-agentID pool worker claims only wildcard jobs (ErrNoJobAvailable on agent-pinned), a named claimant keeps own-pinned + wildcard, and hard_claims=false pins today's soft any-worker-claims-anything behavior exactly",
+      "status": "implemented",
+      "paths": [
+        "internal/config/schema_scheduler.go",
+        "internal/queue/store.go",
+        "internal/queue/queue.go",
+        "internal/queue/job.go"
+      ]
+    },
+    {
+      "id": "harden-routing-04",
+      "suite": "harden-routing",
+      "diff": "S",
+      "title": "finding J F8: llm.CanonicalProviders lists vllm and llama-server as first-class local providers mirroring the ollama shape \u2014 TransportOpenAIChat, AuthEnvVar with no API-key env var, loopback default base URLs (localhost:8000/v1, localhost:8080/v1), and the tool-constraint capability",
+      "status": "implemented",
+      "paths": [
+        "internal/llm/provider_registry.go"
+      ]
+    },
+    {
+      "id": "harden-routing-05",
+      "suite": "harden-routing",
+      "diff": "M",
+      "title": "finding K F9: config llm.unrated_policy round-trips the three documented values and the llm policy table pins an unrated model's fate on a floored lane \u2014 warn serves (today's outcome), floor and exclude block, while a rated model passes",
+      "status": "implemented",
+      "paths": [
+        "internal/config/schema_llm.go",
+        "internal/llm/quality.go",
+        "internal/llm/selection.go"
+      ]
+    },
+    {
+      "id": "harden-intake-01",
+      "suite": "harden-intake",
+      "diff": "M",
+      "title": "HI-6 F12: intake.NewWebhookSource satisfies the exported intake.Poller interface and Ingest maps a webhook event to one Title/Body-verbatim, event_id-keyed intake.Ticket feeding the shared EnsureProjectionWithSteps path \u2014 an event_id re-post returns duplicate=true with zero tickets and a distinct event_id is accepted (source-seam dedupe)",
+      "status": "implemented",
+      "paths": [
+        "internal/intake/webhook.go",
+        "internal/intake/poller.go",
+        "internal/intake/project.go"
+      ]
+    },
+    {
+      "id": "harden-intake-02",
+      "suite": "harden-intake",
+      "diff": "S",
+      "title": "intake.sources config shape: config.IntakeConfig.Sources registry of IntakeSource kind-bearing entries (github with repo+RequiredLabels, webhook with SourceID) round-trips, ValidateEnabled accepts the github+webhook pair, and an unknown kind (jira) is rejected",
+      "status": "implemented",
+      "paths": [
+        "internal/config/schema_integrations.go"
       ]
     }
   ]
