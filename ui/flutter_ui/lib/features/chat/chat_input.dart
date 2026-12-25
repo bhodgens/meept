@@ -78,26 +78,6 @@ const double _kChipPadH = 10;
 /// Send control is frozen at 44 x 44 (GUI-C2).
 const double _kSendSize = 44;
 
-/// Keybind-hint font size.
-const double _kHintFontSize = 11;
-
-/// Keybind hints, in priority order: the LAST one is dropped first when the
-/// pane is too narrow for the full line (never wrap).
-///
-/// The esc hint states what Escape will actually do (issue #282): the esc-stop
-/// binding is only live while an agent turn is in flight, so the hint says
-/// 'esc stop turn' then and 'esc dismiss' otherwise. Hint and behaviour must
-/// agree — a hint that promises a stop on an idle composer is a lie.
-List<String> composerKeybindHints({required bool turnActive}) => <String>[
-  'enter send',
-  'shift+enter newline',
-  r'cmd+\ context panel',
-  turnActive ? 'esc stop turn' : 'esc dismiss',
-];
-
-/// Separator between keybind hints.
-const String _kHintSeparator = '   ';
-
 /// Whether an Escape press belongs to the composer's esc-stop binding.
 ///
 /// All three must hold (issue #282):
@@ -2299,66 +2279,69 @@ class _ChatInputState extends ConsumerState<ChatInput>
                   ),
                 ),
               ),
-            // ---- Mode chips (real provider state, toggling it) -----------
-            // steer / verbose / tts are real toggles. A "share context" chip
-            // is deliberately absent: no share-context provider exists in the
-            // client, so rendering it would be a dead control (leaf 02-02
-            // contract: omit and report).
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: <Widget>[
-                  _ComposerChip(
-                    label: 'steer mode',
-                    on: steerArmed,
-                    accent: roles.primary,
-                    onTap: () {
-                      final armed = chatNotifier.toggleSteerMode();
-                      showStatusMessage(
-                        ref,
-                        'steer mode: ${armed ? 'on' : 'off'}',
-                      );
-                      setState(() {});
-                    },
-                  ),
-                  _ComposerChip(
-                    label: 'verbose ${VerbosityLevel.name(verbosity)}',
-                    on: verbosity == VerbosityLevel.verbose,
-                    accent: roles.primary,
-                    onTap: () {
-                      ref.read(verbosityProvider.notifier).cycle();
-                      showStatusMessage(
-                        ref,
-                        'verbosity: '
-                        '${VerbosityLevel.name(ref.read(verbosityProvider))}',
-                      );
-                    },
-                  ),
-                  _ComposerChip(
-                    // R3: a positive ON state marks green (secondary), never
-                    // the primary action accent.
-                    label: 'tts',
-                    on: ttsNotifier.enabled,
-                    accent: roles.secondary,
-                    onTap: () async {
-                      await ttsNotifier.toggleTts();
-                      if (!mounted) return;
-                      showStatusMessage(
-                        ref,
-                        'tts: ${ttsNotifier.enabled ? 'on' : 'off'}',
-                      );
-                      setState(() {});
-                    },
-                  ),
-                ],
-              ),
-            ),
+            // ---- Mode chips + composer row ------------------------------
+            // Owner ruling 2026-12-25: the mode buttons read `steer` and
+            // `verbose:<level>`, hug their text, and sit to the LEFT of the
+            // text entry box (not on a band above it).
             Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
+                Flexible(
+                  fit: FlexFit.loose,
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    reverse: true,
+                    child: Wrap(
+                      spacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: <Widget>[
+                        _ComposerChip(
+                          label: 'steer',
+                          on: steerArmed,
+                          accent: roles.primary,
+                          onTap: () {
+                            final armed = chatNotifier.toggleSteerMode();
+                            showStatusMessage(
+                              ref,
+                              'steer mode: ${armed ? 'on' : 'off'}',
+                            );
+                            setState(() {});
+                          },
+                        ),
+                        _ComposerChip(
+                          label: 'verbose:${VerbosityLevel.name(verbosity)}',
+                          on: verbosity == VerbosityLevel.verbose,
+                          accent: roles.primary,
+                          onTap: () {
+                            ref.read(verbosityProvider.notifier).cycle();
+                            showStatusMessage(
+                              ref,
+                              'verbosity: '
+                              '${VerbosityLevel.name(ref.read(verbosityProvider))}',
+                            );
+                          },
+                        ),
+                        _ComposerChip(
+                          // R3: a positive ON state marks green (secondary),
+                          // never the primary action accent.
+                          label: 'tts',
+                          on: ttsNotifier.enabled,
+                          accent: roles.secondary,
+                          onTap: () async {
+                            await ttsNotifier.toggleTts();
+                            if (!mounted) return;
+                            showStatusMessage(
+                              ref,
+                              'tts: ${ttsNotifier.enabled ? 'on' : 'off'}',
+                            );
+                            setState(() {});
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
                 Expanded(
                   child: TextField(
                     controller: _controller,
@@ -2370,8 +2353,16 @@ class _ChatInputState extends ConsumerState<ChatInput>
                     cursorColor: Colors.transparent,
                     cursorWidth: 0,
                     decoration: InputDecoration(
-                      hintText: '',
-                      hintStyle: CyberpunkTypography.bodySmall,
+                      // Owner ruling 2026-12-25: the keybind hint line under
+                      // the chat is gone; 'enter send...' is ghost text
+                      // inside the entry box, vanishing on first keystroke
+                      // (Flutter clears the hint the moment text is typed).
+                      hintText: 'enter send...',
+                      hintStyle: CyberpunkTypography.bodySmall.copyWith(
+                        color: roles.textMuted,
+                        fontFamily: 'SourceCodePro',
+                        fontSize: 12,
+                      ),
                       border: InputBorder.none,
                       contentPadding: const EdgeInsets.symmetric(
                         horizontal: 8,
@@ -2392,63 +2383,10 @@ class _ChatInputState extends ConsumerState<ChatInput>
                 _buildSendButton(chatState.isLoading),
               ],
             ),
-            // ---- Keybind hints ------------------------------------------
-            // One 11px monospace line. Never wraps: the hint line drops
-            // trailing hints until it fits the pane.
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: _buildKeybindHints(
-                roles.textMuted,
-                turnActive: chatState.isAgentProcessing || chatState.isLoading,
-              ),
-            ),
           ],
         ),
       ),
     );
-  }
-
-  /// Render the keybind hints as a single unwrapped line, dropping hints from
-  /// the END until they fit [LayoutBuilder]'s width.
-  ///
-  /// [turnActive] selects the esc hint (stop vs dismiss) so the line never
-  /// advertises a binding that is not armed.
-  Widget _buildKeybindHints(Color color, {required bool turnActive}) {
-    final style = TextStyle(
-      fontFamily: 'SourceCodePro',
-      fontSize: _kHintFontSize,
-      color: color,
-    );
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final visible = <String>[
-          ...composerKeybindHints(turnActive: turnActive),
-        ];
-        while (visible.length > 1 &&
-            _measureHintWidth(visible, style) > constraints.maxWidth) {
-          visible.removeLast();
-        }
-        return Text(
-          visible.join(_kHintSeparator),
-          style: style,
-          maxLines: 1,
-          softWrap: false,
-          overflow: TextOverflow.clip,
-        );
-      },
-    );
-  }
-
-  /// Width of [hints] joined by [_kHintSeparator] at [style].
-  double _measureHintWidth(List<String> hints, TextStyle style) {
-    final painter = TextPainter(
-      text: TextSpan(text: hints.join(_kHintSeparator), style: style),
-      textDirection: TextDirection.ltr,
-      maxLines: 1,
-    )..layout();
-    final width = painter.width;
-    painter.dispose();
-    return width;
   }
 
   Widget _buildSendButton(bool loading) {

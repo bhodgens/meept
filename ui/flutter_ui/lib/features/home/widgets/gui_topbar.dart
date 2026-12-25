@@ -60,7 +60,8 @@ class GuiTopBar extends ConsumerWidget {
       key: const ValueKey('gui-topbar'),
       height: kTopBarHeight,
       decoration: BoxDecoration(
-        color: palette.surface,
+        // Owner ruling 2026-12-25: whole-app gui-bg.png background — the
+        // top bar is transparent over the shell-level BackgroundImage.
         border: Border(bottom: BorderSide(color: palette.border)),
       ),
       padding: const EdgeInsets.symmetric(horizontal: 10),

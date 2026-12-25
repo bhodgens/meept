@@ -57,7 +57,9 @@ class ContextDrawer extends ConsumerWidget {
     return Container(
       key: kContextDrawerKey,
       decoration: BoxDecoration(
-        color: palette.surface,
+        // Owner ruling 2026-12-25: whole-app gui-bg.png background — the
+        // drawer is transparent over the shell-level BackgroundImage, not
+        // an opaque surface.
         // Right edge of the grid: the drawer sits against the window.
         border: Border(left: BorderSide(color: palette.border)),
       ),
@@ -123,16 +125,20 @@ class _DrawerHeader extends StatelessWidget {
               ],
             ),
           ),
+          // Owner ruling 2026-12-25: the close control is a '>' COLLAPSE
+          // chevron, not an 'x'. Collapsing leaves the shell's reopen strip
+          // (a '<' chevron) in place, so the drawer can always be expanded
+          // again with a single click.
           Semantics(
-            label: 'close context panel',
+            label: 'collapse context panel',
             button: true,
             child: IconButton(
-              tooltip: 'close context panel',
+              tooltip: 'collapse context panel',
               iconSize: 14,
               visualDensity: VisualDensity.compact,
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints.tightFor(width: 24, height: 24),
-              icon: Icon(Icons.close, color: palette.textMuted),
+              icon: Icon(Icons.chevron_right, color: palette.textMuted),
               onPressed: onClose,
             ),
           ),
