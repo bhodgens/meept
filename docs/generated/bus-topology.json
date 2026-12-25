@@ -447,7 +447,7 @@
     "collab-result-": [
       {
         "file": "internal/agent/handler.go",
-        "line": 4892,
+        "line": 4948,
         "payload_keys": [],
         "via_helper": true
       }
@@ -934,7 +934,7 @@
     "pair-result-": [
       {
         "file": "internal/agent/handler.go",
-        "line": 4938,
+        "line": 4994,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2651,7 +2651,7 @@
     "voice.call.ended": [
       {
         "file": "internal/daemon/voice_wiring.go",
-        "line": 2597,
+        "line": 2604,
         "payload_keys": [],
         "typed": true
       }
@@ -2802,7 +2802,7 @@
     "*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 3651,
+        "line": 3634,
         "subscriber_id": "session.sessionID"
       }
     ],
