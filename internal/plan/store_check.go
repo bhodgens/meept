@@ -162,6 +162,8 @@ func rebuildTableWithCheck(ctx context.Context, conn *sql.Conn, logger *slog.Log
 	// Pre-flight: refuse rather than destroy.
 	var badCount int
 	var badStates sql.NullString
+	// #nosec G201 -- table is a literal from the caller's swap list ("plans",
+	// "plan_phases"); enumSQL is a const enum tuple, never user input.
 	if err := tx.QueryRowContext(ctx, fmt.Sprintf(`SELECT
 		(SELECT COUNT(*) FROM %[1]s WHERE state IS NOT NULL AND state NOT IN %[2]s),
 		(SELECT group_concat(s, ', ') FROM
@@ -246,6 +248,8 @@ func rebuildTableWithCheck(ctx context.Context, conn *sql.Conn, logger *slog.Log
 		quoted[i] = quoteSQLIdent(c)
 	}
 	colsJoined := strings.Join(quoted, ", ")
+	// #nosec G201 -- colsJoined is quoteSQLIdent-escaped columns from PRAGMA
+	// table_info; newName/table are literals or derived from them.
 	if _, err := tx.ExecContext(ctx,
 		fmt.Sprintf("INSERT INTO %s (%s) SELECT %s FROM %s", newName, colsJoined, colsJoined, table)); err != nil {
 		return fmt.Errorf("state CHECK migration copy rows %s: %w", table, err)

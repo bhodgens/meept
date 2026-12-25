@@ -2185,6 +2185,8 @@ func (s *AuditStore) List(ctx context.Context, f AuditListFilter) ([]AuditFindin
 func (s *AuditStore) Count(ctx context.Context, f AuditListFilter) (int, error) {
 	where, args := auditFilterWhere(f)
 	var n int
+	// #nosec G202 -- where comes from auditFilterWhere: fixed literal clauses
+	// with ? placeholders (employee_id/severity/detected_at bind via args).
 	if err := s.db.QueryRowContext(ctx,
 		"SELECT COUNT(*) FROM employee_audit_findings"+where, args...).Scan(&n); err != nil {
 		return 0, fmt.Errorf("count audit findings: %w", err)

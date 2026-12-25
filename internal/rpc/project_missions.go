@@ -408,6 +408,8 @@ func (h *ProjectMissionsHandler) collectGoals(ctx context.Context, plansDB *sql.
 			placeholders[i] = "?"
 			args[i] = l.taskID
 		}
+		// #nosec G202 -- joinComma(placeholders) is a "?,?,..." list built one
+		// literal "?" per link; task ids bind via args, never inlined.
 		trows, err := tasksDB.QueryContext(ctx,
 			`SELECT id, goal_id FROM tasks WHERE id IN (`+joinComma(placeholders)+`)`, args...)
 		if err != nil {

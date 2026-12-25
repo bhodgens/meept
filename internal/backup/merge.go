@@ -148,6 +148,8 @@ func runMergeOp(ctx context.Context, tx *sql.Tx, sourceCount int, query string, 
 // countRows returns the number of rows in the given table.
 func countRows(ctx context.Context, db *sql.DB, tableName string) (int, error) {
 	var count int
+	// #nosec G201 -- tableName is a call-site literal ("sessions", "turns",
+	// "memories"); no user input can reach this call.
 	err := db.QueryRowContext(ctx,
 		fmt.Sprintf("SELECT COUNT(*) FROM %s", tableName)).Scan(&count)
 	if err != nil {

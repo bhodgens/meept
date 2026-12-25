@@ -386,6 +386,9 @@ func (s *SQLiteFTSStore) migrationRegistry() (*migrate.Registry, error) {
 				return false, nil
 			}
 			var pending int
+			// #nosec G201 -- TableName is a whitelisted config value (const table
+			// names like "episodic_memories"), not user input — same pin as the
+			// G202 suppressions on the queries below.
 			if err := db.QueryRow(fmt.Sprintf(
 				`SELECT COUNT(*) FROM %s WHERE scope IS NULL OR scope = ''`,
 				s.config.TableName)).Scan(&pending); err != nil {

@@ -440,6 +440,8 @@ func (h *GoalGraphHandler) readVerdicts(stepIDs []string) ([]GoalGraphVerdict, e
 		placeholders[i] = "?"
 		args[i] = id
 	}
+	// #nosec G202 -- joinComma(placeholders) is a "?,?,..." list built one
+	// literal "?" per step id; ids bind via args, never inlined into the SQL.
 	query := `SELECT step_id, category, judge_model_id, timestamp
 		FROM model_review_verdicts
 		WHERE step_id IN (` + joinComma(placeholders) + `)

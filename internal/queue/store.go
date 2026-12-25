@@ -507,6 +507,8 @@ func (s *Store) migrateJobsStateCheck() error {
 	if _, err := tx.Exec(create.String()); err != nil {
 		return fmt.Errorf("jobs CHECK migration create jobs_new: %w", err)
 	}
+	// #nosec G201 -- colsJoined is quoteSQLIdent-escaped column names from
+	// SQLite's own PRAGMA table_info output; both table names are literals.
 	if _, err := tx.Exec(fmt.Sprintf("INSERT INTO jobs_new (%s) SELECT %s FROM jobs", colsJoined, colsJoined)); err != nil {
 		return fmt.Errorf("jobs CHECK migration copy rows: %w", err)
 	}
@@ -1298,6 +1300,9 @@ func (s *Store) FailAttempt(jobID, errMsg, claimToken string) (CompletionDisposi
 	}
 	args = append(args, sourceArgs(filtered)...)
 
+	// #nosec G201 -- predicate is sourcePredicate(filtered) appended to fixed
+	// literal clauses: " AND state IN (?,?,...)" built from legalSources — a
+	// fixed-count ?-placeholder list, never inlined values, zero user input.
 	res, err := tx.Exec(fmt.Sprintf(`
 		UPDATE jobs SET state = ?, error = ?, updated_at = ?
 		WHERE %s`, predicate), args...)

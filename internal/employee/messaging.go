@@ -240,6 +240,8 @@ func (s *MessageStore) migrateMessageStateCheck() error {
 		quoted[i] = `"` + strings.ReplaceAll(c, `"`, `""`) + `"`
 	}
 	colsJoined := strings.Join(quoted, ", ")
+	// #nosec G201 -- colsJoined is double-quote-escaped column names from
+	// SQLite's own PRAGMA table_info output; both table names are literals.
 	if _, err := tx.Exec(fmt.Sprintf("INSERT INTO agent_messages_new (%s) SELECT %s FROM agent_messages", colsJoined, colsJoined)); err != nil {
 		return fmt.Errorf("message CHECK migration copy rows: %w", err)
 	}

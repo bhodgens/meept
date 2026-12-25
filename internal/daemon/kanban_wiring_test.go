@@ -242,7 +242,7 @@ func TestKanbanFromState_ReportsLastMappedFromState(t *testing.T) {
 		{kanban.EventKindTask, "completed", "testing", true},
 		{kanban.EventKindTask, "pending", "pending", true},
 		{kanban.EventKindTask, "blocked", "blocked", true}, // HI-4: classifies, seeded -> todo
-		{kanban.EventKindPlan, "confirmed", "", false}, // parked posture
+		{kanban.EventKindPlan, "confirmed", "", false},     // parked posture
 		{kanban.EventKindPlan, "executing", "synthesizing", true},
 		{kanban.EventKindStep, "completed", "approved", true},
 		{kanban.EventKindGoal, "active", "active", true},
