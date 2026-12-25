@@ -345,6 +345,9 @@
     "internal/integration/": [
       "smoke"
     ],
+    "internal/integrations/n8n/": [
+      "smoke"
+    ],
     "internal/learning/": [
       "smoke"
     ],
