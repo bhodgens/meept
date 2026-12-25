@@ -20,7 +20,7 @@ Output ONLY valid JSON:
 {
   "proposals": [
     {
-      "type": "skill_create|skill_update|agent_prompt|project_instruction|prompt_component",
+      "type": "skill_create|skill_update|n8n_promote|agent_prompt|project_instruction|prompt_component",
       "target": "<file path or skill name>",
       "change": "<proposed modification>",
       "justification": "<one sentence why>",
@@ -34,3 +34,4 @@ Rules:
 - Confidence < 0.7 → drop the proposal
 - Prefer cross-turn patterns over single-turn observations
 - type=skill_create proposals should describe the trigger condition in the skill description
+- type=n8n_promote: propose ONLY when the procedure is deterministic, schedule- or webhook-triggerable, needs retry semantics or persistent cursors, and does NOT need per-run judgment; target is the skill name it promotes from, change is n8n Workflow SDK code

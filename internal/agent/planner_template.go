@@ -372,9 +372,9 @@ Output ONLY valid JSON. If no clear lesson, output {"proposal": null}.
 Otherwise:
 {
   "proposal": {
-    "type": "skill_create|skill_update|agent_prompt|project_instruction|prompt_component",
+    "type": "skill_create|skill_update|n8n_promote|agent_prompt|project_instruction|prompt_component",
     "target": "<file path or skill name>",
-    "change": "<proposed modification — full markdown for skills, rule text for instructions>",
+    "change": "<proposed modification — full markdown for skills, rule text for instructions, Workflow SDK code for n8n_promote>",
     "justification": "<one sentence why>",
     "confidence": 0.0
   }
@@ -382,6 +382,7 @@ Otherwise:
 
 Rules:
 - type=skill_create: target is a path like .meept/skills/<name>/SKILL.md, change is full markdown
+- type=n8n_promote: propose ONLY when the procedure is deterministic, schedule- or webhook-triggerable, needs retry semantics or persistent cursors, and does NOT need per-run judgment; target is the skill name it promotes from, change is n8n Workflow SDK code
 - type=agent_prompt: target is config/agents/<id>/AGENT.md, change is the new restriction text
 - type=project_instruction: target is CLAUDE.md, change is the rule to add
 - confidence < 0.6 → output null instead (don't waste review queue)
@@ -411,7 +412,7 @@ Output ONLY valid JSON:
 {
   "proposals": [
     {
-      "type": "skill_create|skill_update|agent_prompt|project_instruction|prompt_component",
+      "type": "skill_create|skill_update|n8n_promote|agent_prompt|project_instruction|prompt_component",
       "target": "<file path or skill name>",
       "change": "<proposed modification>",
       "justification": "<one sentence why>",
@@ -425,4 +426,5 @@ Rules:
 - Confidence < 0.7 → drop the proposal
 - Prefer cross-turn patterns over single-turn observations
 - type=skill_create proposals should describe the trigger condition in the skill description
+- type=n8n_promote: propose ONLY when the procedure is deterministic, schedule- or webhook-triggerable, needs retry semantics or persistent cursors, and does NOT need per-run judgment; target is the skill name it promotes from, change is n8n Workflow SDK code
 `

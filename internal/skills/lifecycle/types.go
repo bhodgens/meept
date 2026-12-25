@@ -170,6 +170,13 @@ const (
 	// ProposalFillGap means create a new skill to cover a recurring query
 	// that no existing skill matched. Surfaced by Pass D gap analysis.
 	ProposalFillGap EvolutionProposalAction = "fill_gap"
+	// ProposalPromote means promote a repeated procedural skill into an n8n
+	// workflow instead of markdown. Surfaced by reflection proposals of
+	// type n8n_promote (contract C8); the candidate content is n8n Workflow
+	// SDK code. Application is owned by the promotion actuator
+	// (internal/integrations/n8n/promotion), never the skill Writer — the
+	// action word contains an underscore by design, mirroring fill_gap.
+	ProposalPromote EvolutionProposalAction = "promote_workflow"
 )
 
 // EvolutionProposal represents a single proposed skill change produced by one
