@@ -90,7 +90,12 @@ class _OverwatchTabState extends ConsumerState<OverwatchTab> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _buildHeader(context),
-            const _StaleBanner(),
+            // No tab-level stale banner here: BoardView (board mode) and
+            // AttentionPane (drill mode) each render their OWN stale banner
+            // with the "showing data from HH:MM" line. A second banner at this
+            // level double-painted one error (the 2026-12-25 screenshot shows
+            // the same 429 twice: mixed-case tab banner + lower-cased pane
+            // banner) with strictly less information.
             Expanded(
               child: selectedProject == null || selectedProject.isEmpty
                   ? _buildBoard(context)
@@ -150,29 +155,6 @@ class _OverwatchTabState extends ConsumerState<OverwatchTab> {
   /// + loading/empty/stale states) in the shell's board slot.
   Widget _buildBoard(BuildContext context) {
     return const BoardView();
-  }
-}
-
-/// Stale/error banner: the poll keeps the last good data on error (OW-C3),
-/// this surfaces that the view may lag the daemon.
-class _StaleBanner extends ConsumerWidget {
-  const _StaleBanner();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(overwatchProvider);
-    if (!state.stale || state.error == null) return const SizedBox.shrink();
-    return Container(
-      key: const ValueKey('overwatch-stale-banner'),
-      color: OverwatchColors.staleBanner,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      child: Text(
-        'stale: ${state.error}',
-        style: CyberpunkTypography.bodySmall.copyWith(
-          color: OverwatchColors.background,
-        ),
-      ),
-    );
   }
 }
 

@@ -53,16 +53,13 @@ class _EvidenceAdapter implements HttpClientAdapter {
             {'id': 'alpha', 'name': 'alpha', 'mode': 'git', 'status': 'active'},
           ],
         };
-      case '/api/v1/projects/alpha/missions':
+      case '/api/v1/missions':
         return {
-          'project': {
-            'id': 'alpha',
-            'name': 'alpha',
-            'mode': 'git',
-            'status': 'active',
-          },
+          'project': null,
           'missions': [
             {
+              'project_id': 'alpha',
+              'project_name': 'alpha',
               'goal': {
                 'id': 'g-ev',
                 'employee_id': 'forge',

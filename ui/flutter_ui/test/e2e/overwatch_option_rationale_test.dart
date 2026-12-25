@@ -66,14 +66,9 @@ class _RationaleAdapter implements HttpClientAdapter {
             {'id': 'alpha', 'name': 'alpha', 'mode': 'git', 'status': 'active'},
           ],
         };
-      case '/api/v1/projects/alpha/missions':
+      case '/api/v1/missions':
         return {
-          'project': {
-            'id': 'alpha',
-            'name': 'alpha',
-            'mode': 'git',
-            'status': 'active',
-          },
+          'project': null,
           'missions': const <Map<String, dynamic>>[],
           'attention': const <Map<String, dynamic>>[],
         };
