@@ -65,7 +65,7 @@ func newSyncPullCmd() *cobra.Command {
 			defer puller.Stop()
 
 			fmt.Println("starting sync pull...")
-			if err := puller.PullNow(); err != nil {
+			if err := puller.PullNowContext(cmd.Context()); err != nil {
 				return fmt.Errorf("sync failed: %w", err)
 			}
 			fmt.Println("sync pull completed successfully.")
