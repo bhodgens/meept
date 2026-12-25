@@ -135,6 +135,7 @@ Package agent provides the agent loop and related components.
 - [func ContextWithConfirmBypass\(ctx context.Context\) context.Context](<#ContextWithConfirmBypass>)
 - [func ContextWithDelegateBudget\(ctx context.Context, b \*DelegateBudget\) context.Context](<#ContextWithDelegateBudget>)
 - [func ContextWithToolRegistry\(ctx context.Context, reg ToolRegistry\) context.Context](<#ContextWithToolRegistry>)
+- [func ContextWithUnattendedPostureForDispatch\(ctx context.Context, p tools.UnattendedPosture\) context.Context](<#ContextWithUnattendedPostureForDispatch>)
 - [func ContinuationDescription\(desc string, k, n int\) string](<#ContinuationDescription>)
 - [func CosineSimilarity\(a, b \[\]float64\) float64](<#CosineSimilarity>)
 - [func CurrentLaneAgentIndex\(\) map\[string\]string](<#CurrentLaneAgentIndex>)
@@ -223,6 +224,8 @@ Package agent provides the agent loop and related components.
 - [func ToolsWithoutProperties\(reg ToolRegistry\) \[\]string](<#ToolsWithoutProperties>)
 - [func TraceIDFromContext\(ctx context.Context\) string](<#TraceIDFromContext>)
 - [func TurnStateFunc\(store \*task.Store\) func\(taskID string\) task.TaskState](<#TurnStateFunc>)
+- [func UnattendedPostureFromDispatchContext\(ctx context.Context\) \(tools.UnattendedPosture, bool\)](<#UnattendedPostureFromDispatchContext>)
+- [func UnattendedPostureFromTaskMetadata\(metadata json.RawMessage\) \(tools.UnattendedPosture, bool\)](<#UnattendedPostureFromTaskMetadata>)
 - [func UnionFence\(a, b security.FenceStage\) security.FenceStage](<#UnionFence>)
 - [func UnwrapThreadConversationID\(key string\) string](<#UnwrapThreadConversationID>)
 - [func UserFacingError\(err error\) string](<#UserFacingError>)
@@ -314,6 +317,7 @@ Package agent provides the agent loop and related components.
   - [func \(l \*AgentLoop\) GetState\(\) AgentState](<#AgentLoop.GetState>)
   - [func \(l \*AgentLoop\) GetStateHistory\(\) \[\]StateTransition](<#AgentLoop.GetStateHistory>)
   - [func \(l \*AgentLoop\) GetStateSnapshot\(\) AgentStateSnapshot](<#AgentLoop.GetStateSnapshot>)
+  - [func \(l \*AgentLoop\) GetUnattendedPosture\(\) tools.UnattendedPosture](<#AgentLoop.GetUnattendedPosture>)
   - [func \(l \*AgentLoop\) GetWorkerID\(\) int](<#AgentLoop.GetWorkerID>)
   - [func \(l \*AgentLoop\) GetWorkingDir\(\) string](<#AgentLoop.GetWorkingDir>)
   - [func \(l \*AgentLoop\) GroupResolution\(\) \*groups.Resolved](<#AgentLoop.GroupResolution>)
@@ -413,6 +417,7 @@ Package agent provides the agent loop and related components.
   - [func \(l \*AgentLoop\) SetToolRegistry\(registry ToolRegistry\)](<#AgentLoop.SetToolRegistry>)
   - [func \(l \*AgentLoop\) SetTurnParker\(parker \*TurnParker\)](<#AgentLoop.SetTurnParker>)
   - [func \(l \*AgentLoop\) SetTurnSystemPrefix\(prefix string\)](<#AgentLoop.SetTurnSystemPrefix>)
+  - [func \(l \*AgentLoop\) SetUnattendedPosture\(p tools.UnattendedPosture\)](<#AgentLoop.SetUnattendedPosture>)
   - [func \(l \*AgentLoop\) SetUploadStore\(store llm.UploadStore\)](<#AgentLoop.SetUploadStore>)
   - [func \(l \*AgentLoop\) SetVoiceDeltaSink\(fn func\(delta string\)\)](<#AgentLoop.SetVoiceDeltaSink>)
   - [func \(l \*AgentLoop\) SetWorkerID\(wid int\)](<#AgentLoop.SetWorkerID>)
@@ -673,6 +678,7 @@ Package agent provides the agent loop and related components.
   - [func \(h \*ChatHandler\) SetNotificationPublisher\(p NotificationPublisher\)](<#ChatHandler.SetNotificationPublisher>)
   - [func \(h \*ChatHandler\) SetPlannerInterview\(sp \*StrategicPlanner\)](<#ChatHandler.SetPlannerInterview>)
   - [func \(h \*ChatHandler\) SetQuotaResumeConfig\(maxWait time.Duration\)](<#ChatHandler.SetQuotaResumeConfig>)
+  - [func \(h \*ChatHandler\) SetSchedulerDefaultPermission\(p string\)](<#ChatHandler.SetSchedulerDefaultPermission>)
   - [func \(h \*ChatHandler\) SetSessionFenceFactory\(factory sessionFenceFactory\)](<#ChatHandler.SetSessionFenceFactory>)
   - [func \(h \*ChatHandler\) SetSessionStore\(s SessionStoreReader\)](<#ChatHandler.SetSessionStore>)
   - [func \(h \*ChatHandler\) SetStepStore\(store \*task.StepStore\)](<#ChatHandler.SetStepStore>)
@@ -2992,6 +2998,8 @@ Consumers: prefilter vote\(\) cue guard, LLM\-chain post\-check \(leaf 02, optio
 	    "schedule_get":    "task_read",
 	    "schedule_delete": "task_write",
 	
+	    "schedule_history": "task_read",
+	
 	    "delegate_task":   "agent_delegate",
 	    ToolRequestReview: "agent_delegate",
 	
@@ -3085,6 +3093,7 @@ Consumers: prefilter vote\(\) cue guard, LLM\-chain post\-check \(leaf 02, optio
 	    "resolve_ast_edit": ToolFileWrite,
 	
 	    "cron_create":      "task_write",
+	    "schedule_update":  "task_write",
 	    "schedule_pause":   "task_write",
 	    "schedule_resume":  "task_write",
 	    "schedule_run_now": "task_write",
@@ -3275,6 +3284,13 @@ ContextWithDelegateBudget stamps the child run ctx with its budget.
 	func ContextWithToolRegistry(ctx context.Context, reg ToolRegistry) context.Context
 
 ContextWithToolRegistry stores the agent's filtered tool registry under the typed key, replacing any prior value \(the executor is the single injection point, so there is at most one value on a tool's execution context\).
+
+<a name="ContextWithUnattendedPostureForDispatch"></a>
+## func ContextWithUnattendedPostureForDispatch
+
+	func ContextWithUnattendedPostureForDispatch(ctx context.Context, p tools.UnattendedPosture) context.Context
+
+ContextWithUnattendedPostureForDispatch stamps the C6 posture onto the dispatch ctx before ClassifyAndRoute. A posture without a Source is not unattended: ctx comes back unchanged \(interactive lane, byte\-identical\).
 
 <a name="ContinuationDescription"></a>
 ## func ContinuationDescription
@@ -3937,6 +3953,20 @@ TraceIDFromContext reports the request's trace ID \("" when the context carries 
 	func TurnStateFunc(store *task.Store) func(taskID string) task.TaskState
 
 TurnStateFunc adapts a task store into the watchdog's C7 exemption accessor, extended for the interview pause: planning AND any task carrying a fresh waiting\-interview block are exempt \(a human wait is not a stalled turn\). A nil store keeps the handler\-less nil behavior. Pure store read per call — the watchdog calls it only for turns that are already stale, so the per\-tick cost is bounded by the stale set.
+
+<a name="UnattendedPostureFromDispatchContext"></a>
+## func UnattendedPostureFromDispatchContext
+
+	func UnattendedPostureFromDispatchContext(ctx context.Context) (tools.UnattendedPosture, bool)
+
+UnattendedPostureFromDispatchContext reads the posture stamped by ContextWithUnattendedPostureForDispatch. ok=false for every interactive dispatch ctx.
+
+<a name="UnattendedPostureFromTaskMetadata"></a>
+## func UnattendedPostureFromTaskMetadata
+
+	func UnattendedPostureFromTaskMetadata(metadata json.RawMessage) (tools.UnattendedPosture, bool)
+
+UnattendedPostureFromTaskMetadata extracts the C6 posture block the StrategicPlanner merged onto the task's metadata \(the same channel the step\-job processor already reads for turn\_difficulty/model\_override\). Fail\-closed on every malformed shape — a non\-map block, a missing or non\-"scheduler" source, or a non\-string field — returns ok=false so the step loop arms nothing rather than trusting a corrupt row \(the read side never widens the enum; enforcement normalization ran handler\-side at posture resolve\).
 
 <a name="UnionFence"></a>
 ## func UnionFence
@@ -4897,6 +4927,13 @@ GetStateHistory returns recent state transitions.
 
 GetStateSnapshot returns a full snapshot of agent state.
 
+<a name="AgentLoop.GetUnattendedPosture"></a>
+### func \(\*AgentLoop\) GetUnattendedPosture
+
+	func (l *AgentLoop) GetUnattendedPosture() tools.UnattendedPosture
+
+GetUnattendedPosture returns the loop's current unattended posture. Safe to call concurrently. Returns the zero value for a nil receiver.
+
 <a name="AgentLoop.GetWorkerID"></a>
 ### func \(\*AgentLoop\) GetWorkerID
 
@@ -5599,6 +5636,13 @@ SetTurnParker wires the class\-agnostic parker onto the loop \(daemon wiring \+ 
 	func (l *AgentLoop) SetTurnSystemPrefix(prefix string)
 
 SetTurnSystemPrefix arms a one\-shot system\-prompt prefix for the next RunOnce on this receiver. Empty prefix is a no\-op. The prefix is prepended to that turn's system prompt and then cleared. It is never written onto the loop's permanent system prompt.
+
+<a name="AgentLoop.SetUnattendedPosture"></a>
+### func \(\*AgentLoop\) SetUnattendedPosture
+
+	func (l *AgentLoop) SetUnattendedPosture(p tools.UnattendedPosture)
+
+SetUnattendedPosture updates the loop's C6 unattended\-posture identity \(leaf 03/01\). The chat handler stamps it before a scheduler\-delivered turn and clears it \(zero value\) after, so an interactive turn on the same session loop never inherits a stale posture. Safe to call concurrently. Nil\-safe: a nil receiver is a no\-op.
 
 <a name="AgentLoop.SetUploadStore"></a>
 ### func \(\*AgentLoop\) SetUploadStore
@@ -7967,6 +8011,13 @@ SetPlannerInterview wires the strategic planner's answer seam \(interactive\-usa
 
 SetQuotaResumeConfig wires the quota deferral watcher \(quota\-reset\-resilience leaf 06\) from llm.quota\_retry settings. The watcher's resume callback is bound internally \(mirrors SetBudget\). maxWait \<= 0 falls back to the llm package default. Nil\-safe.
 
+<a name="ChatHandler.SetSchedulerDefaultPermission"></a>
+### func \(\*ChatHandler\) SetSchedulerDefaultPermission
+
+	func (h *ChatHandler) SetSchedulerDefaultPermission(p string)
+
+SetSchedulerDefaultPermission wires the resolved \[scheduler\] default\_permission knob \(C6, leaf 03/01\). Values outside the posture enum are normalized to "" \(no knob\), so a config typo never smuggles an unknown posture onto a turn. Nil\-safe.
+
 <a name="ChatHandler.SetSessionFenceFactory"></a>
 ### func \(\*ChatHandler\) SetSessionFenceFactory
 
@@ -8092,6 +8143,18 @@ ChatRequest is the expected payload for chat.request messages.
 	    // parent conversation's continuity lane. Additive + omitempty: legacy
 	    // publishers and non-thread submits leave it empty (unchanged shape).
 	    ThreadSessionID string `json:"thread_session_id,omitempty"`
+	
+	    // C6 unattended posture keys (leaf 03-unattended-perms/01): the
+	    // scheduler's deliver() stamps "source":"scheduler" + "job_id" on
+	    // every chat.request (and "permission"/"session_root" only when the
+	    // posture is non-default); the handler previously unmarshalled source
+	    // into nothing — these fields close that gap. Every other publisher
+	    // (chat.submit RPC, ChatService, MCP HTTP) leaves them empty, so no
+	    // interactive turn is ever treated as unattended (D2).
+	    Source      string `json:"source,omitempty"`
+	    JobID       string `json:"job_id,omitempty"`
+	    Permission  string `json:"permission,omitempty"`
+	    SessionRoot string `json:"session_root,omitempty"`
 	}
 
 <a name="ChatResponse"></a>
@@ -10043,6 +10106,18 @@ DispatchResult is the result of dispatching a request.
 	    // model; the agent's alias/default chain runs unchanged. Tagged json:"-"
 	    // (operational metadata, not user-facing serialization).
 	    RequestModel string `json:"-"`
+	
+	    // Unattended carries the C6 unattended posture of a scheduler-stamped
+	    // delivery (leaf 03-unattended-perms multi-lane follow-up), resolved
+	    // handler-side (unattendedPostureFor) and threaded through the dispatch
+	    // ctx onto every lane's result. RouteToAgent arms it on the executing
+	    // loop through the SAME one-shot idiom as the handler's direct path
+	    // (set + deferred zero-clear); publishPlanRequest rides it to the
+	    // async step lane via task metadata. nil = an interactive turn — the
+	    // entire multi-agent surface keeps today's behavior exactly (D2).
+	    // Tagged json:"-" like RequestModel (operational metadata, in-process
+	    // transport only; the async wire form is the PlanRequest flat fields).
+	    Unattended *tools.UnattendedPosture `json:"-"`
 	
 	    // ReasoningOverride carries the parsed user reasoning directive (if any)
 	    // so downstream code can forward it to the agent loop. When non-nil, it
@@ -15631,6 +15706,16 @@ PlanRequest is the input to the strategic planner.
 	    // produced no level (DeriveDifficulty never returns 0 for real
 	    // signals; 0 here means unclassified) = R7 inert on the async lane.
 	    Difficulty int `json:"difficulty,omitempty"`
+	
+	    // Unattended carries the C6 unattended posture of a scheduler-stamped
+	    // dispatch (leaf 03-unattended-perms multi-lane follow-up): the same
+	    // lane as RequestModel/Difficulty. StrategicPlanner.Plan merges it
+	    // into the task's unattended_posture metadata — the channel the
+	    // step-job processor reads to arm the task-scoped loop one-shot, the
+	    // async twin of RouteToAgent's sync arm. nil = an interactive plan
+	    // request: no metadata block is written, the step loop stays
+	    // privileged exactly as before (D2).
+	    Unattended *tools.UnattendedPosture `json:"unattended_posture,omitempty"`
 	}
 
 <a name="PrefilterEmbedder"></a>
