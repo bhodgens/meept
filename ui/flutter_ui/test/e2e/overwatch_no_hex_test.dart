@@ -66,21 +66,21 @@ void main() {
   });
 
   // GUI rail shell (plans/20261219-gui-rail-shell GUI-C3, R3): the same guard
-  // is extended to the seven new shell files so ONE scan covers the whole
-  // shell. A file that does not exist yet is skipped here rather than failed
-  // — the shell's own tests are red until it appears. The assertions above
-  // are untouched.
-  const shellFiles = <String>[
-    'lib/features/home/gui_shell.dart',
-    'lib/features/home/widgets/gui_rail.dart',
-    'lib/features/home/widgets/gui_topbar.dart',
-    'lib/features/home/widgets/gui_footer.dart',
-    'lib/features/home/widgets/session_column.dart',
-    'lib/features/home/widgets/context_drawer.dart',
-    'lib/features/home/widgets/change_card.dart',
+  // is extended to the shell so ONE scan covers it. Extended further on
+  // 2026-12-25 (audit finding F-10): instead of a hard-coded file list —
+  // which silently skipped new/renamed shell files — the scan now walks
+  // ALL *.dart files under lib/features/home/ plus the chat composer/view
+  // files. A minimum-count assertion keeps a shrinking scan (empty dir,
+  // wrong CWD) failing loudly rather than passing vacuously. The assertions
+  // above are untouched.
+  const chatComposerFiles = <String>[
+    'lib/features/chat/chat_input.dart',
+    'lib/features/chat/chat_view.dart',
+    'lib/features/chat/chat_message_bubble.dart',
+    'lib/features/chat/chat_message_list.dart',
   ];
 
-  test('no literal Color(0x hex values in the new gui shell files', () {
+  test('no literal Color(0x hex values in the gui shell', () {
     // Same walk-up discovery as featureDir() above.
     var pkg = Directory.current;
     for (var i = 0; i < 6; i++) {
@@ -90,16 +90,54 @@ void main() {
       pkg = pkg.parent;
     }
 
+    final homeDir = Directory(
+      '${pkg.path}${Platform.pathSeparator}lib'
+      '${Platform.pathSeparator}features'
+      '${Platform.pathSeparator}home',
+    );
+    expect(
+      homeDir.existsSync(),
+      isTrue,
+      reason:
+          'GUI-C3: lib/features/home/ must exist for the shell scan; '
+          'the walk found nothing, so the guard would pass vacuously',
+    );
+
+    final files = <File>{
+      // Directory walk: every *.dart file under home/, recursively, so a new
+      // shell file cannot escape the guard by not being on a list.
+      ...homeDir
+          .listSync(recursive: true, followLinks: false)
+          .whereType<File>(),
+      // Plus the chat composer/view files (architecture table, master.md).
+      ...chatComposerFiles.map(
+        (relative) => File(
+          '${pkg.path}${Platform.pathSeparator}'
+          '${relative.replaceAll('/', Platform.pathSeparator)}',
+        ),
+      ),
+    };
+
+    // Shrinking-scan pin (F-10): if the walk drops below the files the shell
+    // is known to span, the guard is broken, not green.
+    expect(
+      files.length,
+      greaterThanOrEqualTo(15),
+      reason:
+          'GUI-C3 scan must cover the shell: ${files.length} files found '
+          '(walked lib/features/home/ recursively + ${chatComposerFiles.length} '
+          'chat composer files) — far fewer means the walk failed',
+    );
+
     final offenders = <String>[];
     var scanned = 0;
-    for (final relative in shellFiles) {
-      final file = File('${pkg.path}${Platform.pathSeparator}$relative');
-      if (!file.existsSync()) continue; // created by the shell leaves
+    for (final file in files) {
+      if (!file.existsSync()) continue;
       scanned++;
       final lines = file.readAsLinesSync();
       for (var i = 0; i < lines.length; i++) {
         if (lines[i].contains('Color(0x')) {
-          offenders.add('$relative:${i + 1}: ${lines[i].trim()}');
+          offenders.add('${file.path}:${i + 1}: ${lines[i].trim()}');
         }
       }
     }
@@ -108,7 +146,7 @@ void main() {
       isEmpty,
       reason:
           'GUI-C3/R3: theme getters only in the rail shell — scanned '
-          '$scanned of ${shellFiles.length} shell files',
+          '$scanned of ${files.length} shell files',
     );
   });
 }

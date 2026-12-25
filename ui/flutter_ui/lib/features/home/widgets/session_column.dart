@@ -45,9 +45,8 @@ import '../../../widgets/error_banner.dart' show ErrorText;
 // `providers/session_pending_changes.dart` (re-exported by providers.dart).
 import '../../../widgets/status_bar.dart' show memoryReviewPendingProvider;
 
-/// Width of the column (GUI-C2: 288 default, min 240, max 380). The rail
-/// shell owns the resize affordance; the column only reports its intrinsic
-/// width when unconstrained.
+/// Width of the column (GUI-C2 as amended 2026-12-25: fixed 288, no min/max
+/// resize range).
 const double kSessionColumnWidth = 288;
 
 /// Height of one session row (GUI-C2: 46).

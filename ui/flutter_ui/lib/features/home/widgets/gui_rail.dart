@@ -101,7 +101,11 @@ class GuiRail extends StatelessWidget {
                 key: ValueKey('rail-${value.name}'),
                 icon: _sectionIcons[value]!,
                 label: kSectionLabels[value]!,
-                keyHint: kSectionKeys[value]!,
+                // F-03 (2026-12-25): automations is the only section whose
+                // kSectionKeys entry ('a') has no TUI binding (TUI-C2 is
+                // c s l t e o q), so the rail must not advertise it. The key
+                // still dispatches GUI-side; the hint is simply omitted.
+                keyHint: kSectionKeys[value],
                 active: value == section,
                 compact: compact,
                 onTap: () => onSection(value),
@@ -151,7 +155,11 @@ class _RailEntry extends StatefulWidget {
 
   final IconData icon;
   final String label;
-  final String keyHint;
+
+  /// Keyboard hint shown in the tooltip. Null renders no hint at all — used
+  /// for sections whose [kSectionKeys] letter is GUI-only (no TUI binding),
+  /// so the rail never advertises a key the other client lacks (TUI-C2).
+  final String? keyHint;
   final bool active;
   final bool compact;
   final VoidCallback? onTap;
@@ -168,8 +176,11 @@ class _RailEntryState extends State<_RailEntry> {
     final palette = CyberpunkColors.active;
     final foreground = widget.active ? palette.primary : palette.textMuted;
     // The key letter rides in the tooltip, never as a digit: the TUI binds
-    // c/s/l/t/e/o/q and the rail must not contradict it.
-    final tooltip = '${widget.label} · ${widget.keyHint}';
+    // c/s/l/t/e/o/q and the rail must not contradict it. A GUI-only key
+    // (automations 'a', no TUI binding — F-03) shows no letter at all.
+    final tooltip = widget.keyHint == null
+        ? widget.label
+        : '${widget.label} · ${widget.keyHint}';
 
     final content = Column(
       mainAxisAlignment: MainAxisAlignment.center,
