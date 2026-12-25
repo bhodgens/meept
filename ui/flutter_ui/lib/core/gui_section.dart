@@ -54,6 +54,12 @@ const Map<GuiSection, String> kSectionLabels = {
 /// The letters are the TUI's real bindings, never digits: the rail derives its
 /// key hint from this map instead of hard-coding `1..7`. `p` belongs to
 /// projects in the TUI, which is why plans took `l`.
+///
+/// F-03 (2026-12-25): `automations`'s entry 'a' remains GUI-only — the TUI
+/// binds activity to 'a' and has no automation view (TUI-C2 stays
+/// c s l t e o q). The RAIL renders no letter hint for automations anymore
+/// (`gui_rail.dart` omits it); the letter still dispatches GUI-side via
+/// `gui_shell._dispatchSingleKey`, and gui_key_dispatch_test still pins it.
 const Map<GuiSection, String> kSectionKeys = {
   GuiSection.chat: 'c',
   GuiSection.sessions: 's',
