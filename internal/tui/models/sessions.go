@@ -334,8 +334,14 @@ func (m *SessionsModel) setSessionsColumns() {
 	}
 }
 
-// Init initializes the sessions model.
+// Init initializes the sessions model. The initial fetch sets the loading
+// flag so the FIRST entry renders the existing 'loading sessions...' pane
+// instead of a silently blank table (parity with the GUI's LoadingOrContent
+// "never blank" contract, and with the 'r' refresh path which always set
+// it). Contract delta 2026-12-25: previously Init returned fetchSessions
+// with loading=false, so the first paint was an empty table mid-RPC.
 func (m *SessionsModel) Init() tea.Cmd {
+	m.loading = true
 	return m.fetchSessions
 }
 

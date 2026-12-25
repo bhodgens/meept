@@ -47,6 +47,12 @@ type overwatchMissionsMsg struct {
 // RPC connection.
 var errOverwatchDisconnected = errors.New("daemon not connected")
 
+// overwatchLoadingMissions is the in-flight marker shown while the first
+// project.missions fetch is outstanding (lowercase per the repo UI rule).
+// Without it the board renders the empty state during the fetch, which reads
+// as "genuinely no missions" (2026-12-25 parity review, Check 1).
+const overwatchLoadingMissions = "fetching missions..."
+
 // overwatchEmptyMissions is the literal empty state (lowercase per the repo
 // UI rule).
 const overwatchEmptyMissions = "no missions for this project"
@@ -156,6 +162,10 @@ func (a *App) fetchOverwatchCmd() tea.Cmd {
 	if a.rpc == nil {
 		return nil
 	}
+	// Mark the fetch in flight BEFORE returning the command: overwatchView
+	// renders the loading marker while this is set and no rows are cached,
+	// so first entry is distinguishable from genuinely empty.
+	a.overwatchLoading = true
 	rpcClient := a.rpc
 	projectID := a.currentProjectID
 	projectName := a.currentProjectName
@@ -186,10 +196,17 @@ func (a *App) fetchOverwatchCmd() tea.Cmd {
 
 // overwatchView renders the app's current overwatch state. A fetch error is
 // shown as itself — an unreachable daemon must not read as "no missions".
+// While the first fetch is in flight (no rows cached yet, no error), the
+// board shows an explicit loading marker instead of the empty state, so
+// in-flight is distinguishable from genuinely empty.
 func (a *App) overwatchView(width, height int) string {
 	if a.overwatchErr != nil {
 		msg := lipgloss.NewStyle().Foreground(ColorError).Render("overwatch: " + a.overwatchErr.Error())
 		return fitRegion(msg, width, height)
+	}
+	if a.overwatchLoading && len(a.overwatchMissions) == 0 {
+		loading := lipgloss.NewStyle().Foreground(ColorMuted).Render("  " + overwatchLoadingMissions)
+		return fitRegion(loading, width, height)
 	}
 	return renderOverwatchView(a.overwatchProject, a.overwatchMissions, width, height)
 }

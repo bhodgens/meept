@@ -127,6 +127,10 @@ type App struct {
 	overwatchMissions []overwatchMission
 	overwatchProject  string
 	overwatchErr      error
+	// overwatchLoading marks an outstanding project.missions fetch so the
+	// view can show an in-flight marker instead of the empty state before
+	// the first rows land (2026-12-25 parity review, Check 1).
+	overwatchLoading bool
 
 	// viewPersistMu serializes client-config view-persist writes. setView
 	// starts one write per view switch; without serialization two
@@ -230,6 +234,14 @@ type App struct {
 	// Status message (for clipboard feedback)
 	statusMessage     string
 	statusMessageTime time.Time
+
+	// createInFlight latches the session-create path (GUI parity with
+	// sessions_list.dart `_creating`): while a create is outstanding,
+	// further 'n' / '/new' triggers no-op with 'creating...' feedback
+	// instead of firing a second CreateSession RPC. Released when the
+	// SessionLoadedMsg / SessionSwitchMsg result lands (2026-12-25 parity
+	// review, Check 4).
+	createInFlight bool
 
 	// lastDroppedNotice is the daemon-side drop counter value at the
 	// moment the last "events dropped" system notice was rendered
@@ -1418,6 +1430,9 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			slog.Debug("dropping stale startup session load", "stale", msg.Session.ID, "bound", a.currentSession.ID)
 			return a, nil
 		}
+		// Release the create-in-flight latch (a SessionLoadedMsg with
+		// Session:nil is a failed create; either way this create is done).
+		a.createInFlight = false
 		if msg.Err != nil {
 			a.statusMessage = fmt.Sprintf("session error: %v", msg.Err)
 			a.statusMessageTime = time.Now()
@@ -1523,6 +1538,9 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case SessionSwitchMsg:
 		// Switch to selected session
+		// Release the create-in-flight latch: a successful create returns
+		// SessionSwitchMsg, so the latch must not survive past it.
+		a.createInFlight = false
 		if msg.Err != nil {
 			a.statusMessage = fmt.Sprintf("session switch failed: %v", msg.Err)
 			a.statusMessageTime = time.Now()
@@ -1676,7 +1694,12 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, clearCmd
 
 	case models.OpenCreateSessionModalMsg:
-		// Open rename modal for creating a new session (uses default name)
+		// Open rename modal for creating a new session (uses default name).
+		// While a create is in flight, the modal does not open — the latch
+		// in createSession already surfaced 'creating...' feedback.
+		if a.createInFlight {
+			return a, nil
+		}
 		a.activeModal = ModalSessionRename
 		a.sessionRename.Show("", a.clientConfig.Session.DefaultName)
 		return a, nil
@@ -2887,10 +2910,12 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Overwatch board fetch (TUI-C2): stash the decoded rows for the
 		// pure renderer. An error replaces the board with the error pane
 		// (overwatchView checks it first) so an unreachable daemon can
-		// never read as "no missions".
+		// never read as "no missions". The in-flight marker is released
+		// once any result (rows or error) lands.
 		a.overwatchProject = msg.Project
 		a.overwatchMissions = msg.Missions
 		a.overwatchErr = msg.Err
+		a.overwatchLoading = false
 		return a, nil
 
 	case ProjectListMsg:
@@ -3323,8 +3348,18 @@ func (a *App) handleModalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return a, nil
 }
 
-// createSession creates a new session via SessionManager.
+// createSession creates a new session via SessionManager. Guarded by the
+// createInFlight latch: while a create is outstanding, a second trigger
+// (double keypress, palette re-fire) returns nil instead of firing a second
+// CreateSession RPC — the TUI-side analog of the GUI's sessions_list.dart
+// `_creating` latch.
 func (a *App) createSession(name string) tea.Cmd {
+	if a.createInFlight {
+		a.statusMessage = "creating..."
+		a.statusMessageTime = time.Now()
+		return nil
+	}
+	a.createInFlight = true
 	return func() tea.Msg {
 		err := a.sessionMgr.CreateSession(context.TODO(), name, a.projectDir)
 		if err != nil {

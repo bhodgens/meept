@@ -501,6 +501,12 @@ func TestSessionsModel_OriginFilter_DefaultIsHumanOnFirstFetch(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("Init did not return a fetch command")
 	}
+	// Contract delta 2026-12-25 (tui-gui parity review, fix 2): Init now
+	// sets the loading flag so the FIRST entry renders 'loading
+	// sessions...' instead of a silently blank table mid-RPC.
+	if !m.loading {
+		t.Error("Init did not set loading; the first entry renders a blank table while the RPC is in flight")
+	}
 	msg := cmd()
 	if _, ok := msg.(SessionsUpdateMsg); !ok {
 		t.Fatalf("Init cmd msg = %T, want SessionsUpdateMsg", msg)

@@ -79,3 +79,34 @@ func TestViewOverwatchEmpty(t *testing.T) {
 		t.Errorf("empty state leaked mission rows: %q", out)
 	}
 }
+
+// Contract delta 2026-12-25 (tui-gui parity review, fix 3): while the first
+// project.missions fetch is in flight the board must show the explicit
+// 'fetching missions...' marker instead of the empty state, so in-flight is
+// distinguishable from genuinely empty (mirrors kanban's 'loading board…').
+func TestViewOverwatchInFlightMarker(t *testing.T) {
+	app := &App{overwatchLoading: true, overwatchMissions: nil}
+	out := app.overwatchView(96, 30)
+
+	if strings.TrimSpace(out) == "" {
+		t.Fatal("in-flight board rendered blank; a loading marker is required")
+	}
+	if strings.Contains(out, overwatchEmptyText) {
+		t.Errorf("in-flight board rendered the empty state %q; in-flight must be distinguishable from empty: %q", overwatchEmptyText, out)
+	}
+	if !strings.Contains(out, overwatchLoadingMissions) {
+		t.Errorf("in-flight board missing the %q marker: %q", overwatchLoadingMissions, out)
+	}
+
+	// Once rows land (loading released), the marker must not leak into the
+	// populated board — or the empty board.
+	app.overwatchLoading = false
+	app.overwatchMissions = []overwatchMission{{GoalID: "g", Name: "mission x", State: "active"}}
+	if out := app.overwatchView(96, 30); strings.Contains(out, overwatchLoadingMissions) {
+		t.Errorf("marker leaked into the populated board: %q", out)
+	}
+	empty := &App{}
+	if out := empty.overwatchView(96, 30); strings.Contains(out, overwatchLoadingMissions) {
+		t.Errorf("marker leaked into the settled empty board: %q", out)
+	}
+}
