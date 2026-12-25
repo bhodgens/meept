@@ -57,7 +57,7 @@
 | Feature | Meept | FrontierAgent | duckagent | atomic-agent | prime-agent | Hermes | OpenCode | oh-my-pi | Claude Code |
 |---------|:-----:|:-------------:|:---------:|:------------:|:-----------:|:------:|:--------:|:--------:|:-----------:|
 | Tool count | 40+ | ~15 | 18 | ~30 | ~15 | 86 | ~20 | ~10 | ~20 |
-| MCP client | X (22 preconfigured stdio entries, each with an `install_hint`; **enabled count corrected 2026-10-05 — the catalog is 22 entries, and `obscura` is the one enabled by default besides the zero-config set**) | - | X | X | X | X | Limited | - | X |
+| MCP client | X (23 preconfigured entries — 22 stdio, each with an `install_hint`, plus 1 http — as of 2026-12-25; **enabled count corrected 2026-10-05 — `obscura` is the one enabled by default besides the zero-config set**) | - | X | X | X | X | Limited | - | X |
 | MCP server mode | X | - | - | - | - | - | - | - | - |
 | ACP client (drive external agents) | X (opt-in, default off) | - | - | - | - | ~ (ACP server for editors) | ~ (`opencode acp`) | - | - |
 | Native Hermes interop (drive a Hermes gateway over HTTP) | X (opt-in `[hermes]`; `hermes` tool: 12 verbs — status/chat/run/runs/steer/stop/sessions/messages/approve/jobs/create_session/set_model, SSE streaming, confirmation-gated approval relay) | - | - | - | - | - (is the remote agent) | - | - | - |

@@ -13207,7 +13207,7 @@ Runtime lifecycle events are recorded to the metrics subsystem:
 
 ## MCP Server Configuration
 
-MCP (Model Context Protocol) servers are configured separately from LLM runtimes, in `~/.meept/mcp_servers.json5`. Meept ships a default catalog of 22 preconfigured servers (8 enabled by default); see [tool routing: mcp default catalog](../workflows/tool-routing.md#mcp-default-catalog) for the full list and per-server enable/disable instructions.
+MCP (Model Context Protocol) servers are configured separately from LLM runtimes, in `~/.meept/mcp_servers.json5`. Meept ships a default catalog of 23 preconfigured servers (8 enabled by default); see [tool routing: mcp default catalog](../workflows/tool-routing.md#mcp-default-catalog) for the full list and per-server enable/disable instructions.
 
 The same `${VAR}` expansion used by `spawn_command` here in `llm-lifecycle.md` also applies to MCP server `env` maps, with one difference: MCP `${VAR}` placeholders are passed through to the subprocess environment at transport-creation time inside `Manager.StartServer`, not expanded by meept itself. Use `${VAR:-default}` to provide a fallback for unset vars.
 
@@ -25220,6 +25220,38 @@ Tools register under the server-name prefix — `obscura.browser_navigate`, `obs
 - The catalog entry runs without stealth; append `--stealth` to the `command` array for a consistent browser fingerprint plus the bundled tracker blocklist, and `--obey-robots` for robots.txt compliance.
 - Same SSRF posture applies as any web tool: meept's `[security.ssrf]` guard covers built-in fetch/browser tools; MCP tool calls bypass it, so keep the Obscura-level private-network block enabled when scraping untrusted URLs.
 
+### n8n Instance MCP Integration
+
+`n8n` ([n8n-io/n8n](https://github.com/n8n-io/n8n), Fair-code/Sustainable Use License) is a workflow-automation engine. A self-hosted n8n instance ships a built-in **instance-level MCP server** at `{N8N_URL}/mcp-server/http` — JSON-RPC over streamable HTTP, authenticated with `Authorization: Bearer <personal access token>`. The catalog registers this as the first `type: "http"` entry, **enabled: false by default**: the instance must exist and be reachable from the daemon before enabling, and the agent token must be present in the daemon's environment.
+
+The entry (see `config/mcp_servers.json5`):
+
+```json5
+{
+  "name": "n8n",
+  "enabled": false,
+  "category": "automation",
+  "description": "n8n instance mcp server (streamable http): search/read/execute workflows on a self-hosted n8n; requires a running instance and N8N_MCP_AGENT_TOKEN exported for the daemon",
+  "type": "http",
+  "url": "http://n8n:5678/mcp-server/http",
+  "headers": {
+    "Authorization": "Bearer ${N8N_MCP_AGENT_TOKEN}",
+  },
+}
+```
+
+**Enable** (all three conditions, then any of the three catalog surfaces):
+
+1. Stand up (or point at) a self-hosted n8n 2.x instance and create a personal access token for a **dedicated scoped member user** — not an owner/admin. The meept agent connection must stay narrow (search/read/execute scopes); the promotion actuator (plan `20261224-n8n-promotion`) uses a **separate** connection owned by the `meept-promoter` sandbox user.
+2. Export the token where the daemon sees it: `export N8N_MCP_AGENT_TOKEN="<PAT>"` before starting `meept-daemon` (the `${VAR}` in `headers` is expanded by the config loader when the file is read — an unset var yields an empty Bearer header and 401s, not a crash).
+3. Set the `url` host to your instance (the repo ships the LAN placeholder `http://n8n:5678`; live configs should name a real host or IP). Then enable: edit `~/.meept/mcp_servers.json5` (`enabled: true`), or TUI `ctl-x o` → select `n8n` → `e`, or the menubar settings → tools tab toggle.
+
+**Tool namespacing:** tools register under the server-name prefix — `n8n.search_workflows`, `n8n.get_workflow_details`, `n8n.execute_workflow`, `n8n.get_workflow_execution`, etc. (see [MCP default catalog](tool-routing.md#mcp-default-catalog) for how namespacing works).
+
+**SECURITY NOTE — builder tools stay off agent allowlists.** The n8n instance MCP server also exposes workflow-*authoring* tools (`create_workflow_from_code`, `test_workflow`, `prepare_workflow_pin_data`, `publish_workflow`, `unpublish_workflow`, `update_workflow`, `archive_workflow`, node/SDK exploration). Per-agent `additional_tools` allowlists must expose ONLY the execute family — `n8n.search_workflows`, `n8n.get_workflow_details`, `n8n.execute_workflow`, `n8n.get_workflow_execution` — to agents. Nothing in the engine enforces this per-agent split; it is the documented convention (feature-doc states it; reviewer precedent enforces it in PRs). Builder traffic belongs exclusively to the promotion actuator on its separate, sandbox-scoped connection, behind the human affirmation gate. Publishing an agent-writable workflow without that gate is how a prompt-injected turn becomes durable automation.
+
+**Network posture:** meept's MCP http transport applies its own SSRF dial-time filter (loopback/RFC1918/link-local IPs are blocked at the transport unless the test-only allow-private flag is set; DNS rebinding is re-checked at dial). A hostname like `n8n` that resolves to a private LAN address will therefore fail to connect through the default transport guard — this is a known operator constraint for LAN-hosted instances; see the leaf report / plan notes for the mitigation paths (public DNS name, reverse proxy, or daemon-tier transport config), and keep the instance's token scope narrow regardless.
+
 ### Transcript Fetch Integration
 
 `transcript_fetch` is a builtin tool (not MCP) that fetches YouTube video
@@ -25697,6 +25729,43 @@ it would label an unbound session after whichever project sorted first.
 Branch switches through the projects panel invalidate the project-status
 provider, so the chip and the status bar's project part pick up the new
 branch instead of a cached one.
+
+### Automations tab (dsh-autoparity 04, 2026-12)
+
+- automations section (rail key a, rail-only): /automations, chips enabled|paused|ended|all (ended client-side per plan R8), rows show name, friendly schedule label, next run; row menu run now / pause / resume / delete (confirm-first); run-now refusals pin the verbatim error on the row; detail page = rules + records tabs with conversation links.
+
+Detail page (`features/automations/automation_detail.dart`, route
+`/automations/detail`, full-screen over the shell with the job view riding
+`extra`; opened by row tap from the list). Rules tab rows (each omitted
+when its field is missing, so pre-C5 daemon payloads still render): name,
+friendly schedule label + raw cron, timing kind, type, enabled/paused/ended
+pill, `next run` / `last run`, run count + last error, permission posture
+(`full | workspace-write | read-only`, unset renders `inherit`), and — while
+`floor_ends_at` is in the future — `delivery floor: locked until <time>`:
+the C4 floor makes run-now refuse until that timestamp, and RunNow's
+refusal text is pinned verbatim on the page. The target row shows the kind
+and, for `session`/minted `new_once`/post-first-run `new`, a
+`session <short id>` link; a `new_once` job whose session has not been
+reserved yet renders a non-link `pending creation` pill (C2).
+
+Records tab (`GET /api/v1/scheduler/jobs/{id}/history`, 04/01): delivery
+receipts newest-first, each row a status pill (`pending` / `in_flight` /
+`delivered`), local scheduled/delivered times, the prompt's first line
+muted, `recovery_note` when set, and a `view conversation` button. `load
+more` pages with `before=<oldest rendered message_id>` (the server cursor
+is exclusive); repeat pages dedupe by message_id and collapse the button,
+so paging never loops. Empty state: `no deliveries yet`.
+
+Conversation linkage: there is no per-session deep-link route — the
+sessions detail pane is state-driven, so a link tap fetches the session by
+id (`getSession`), sets `activeSessionProvider`, and `go('/sessions')`; an
+unknown/unfetchable id shows `session <id> not available` as a snack bar
+and never throws (a minted-but-archived session legitimately has no
+conversation to open). This pins dsh R4 "every run is a chat entry".
+
+Parity deviation (documented per the repo rule, plan 04-Q1 / ruling R7):
+the rail key `a` has no TUI counterpart yet — the TUI has no automation
+view, so the GUI section is key-only until a TUI surface lands.
 
 ### Shell (rail, context column, drawer, footer)
 
@@ -28368,6 +28437,46 @@ max_dead_letter_retention_days = 7
 - Use `RecoverFromDeadLetter(jobID)` API
 - Job reset to pending state with retry_count = 0
 - Audit log records recovery event
+
+## Unattended permission postures (dsh-autoparity tree)
+
+Every job type persists an optional `permission` posture (`schedule_create`
+/ `schedule_update` params, `""|full|workspace-write|read-only`; `""`/
+`full` = today's unrestricted behavior). The posture rides the fired
+scheduler delivery onto the turn context and is enforced at the single
+executor tool-dispatch gate. The stamp covers ALL THREE execution lanes
+(the RequestModel dual-lane pattern, multi-lane follow-up): the handler's
+direct loop arm (multiagent off / direct mode), the dispatcher's SYNC
+`RouteToAgent` lane (posture rides the dispatch ctx onto the
+DispatchResult, armed on the executing loop one-shot, surviving
+report-router handoff hops), and the ASYNC task lane (posture rides the
+plan request onto the task's `unattended_posture` metadata beside
+`model_override`/`turn_difficulty`, and the step-job processor arms each
+task-scoped loop one-shot before the step's tools run). An interactive
+turn never stamps: every lane behaves exactly as before.
+
+- **read-only**: mutating tools — `shell`, `file_write`, `file_edit`,
+  `file_delete`, `remember`, `schedule_create`, `cron_create`, `job_start`,
+  `job_stop` — refuse in-result with the error
+  `tool_not_permitted_unattended_read_only`. The tool never runs; the
+  refusal text reaches the model's transcript.
+- **workspace-write**: filesystem/shell mutation is jailed to the job's
+  persisted creator SessionRoot through the existing session-fence seam;
+  an outside-root call refuses with the fence-shaped
+  `permission denied: …` error. A legacy row with no persisted root fails
+  closed (`no session root recorded for this job`).
+- **No interactive approvals**: a scheduler turn never parks on a
+  confirmation prompt — a NeedsConfirm verdict denies in-result with
+  `action denied: unattended turn cannot await confirmation`
+  (reply_to_user-class auto-pass tools still auto-pass).
+
+Postures are enforced for agent jobs (master A1 R14); shell/reminder rows
+persist the field for the follow-up enforcement issue. A delegated
+subagent (delegate depth > 0) cannot use any scheduling-category tool at
+all: the executor refuses with `not_available_for_delegated_agents` —
+scheduled tasks are a parent-session capability. The read side of the
+manage surface is `schedule_history` (newest-first delivery paging,
+Store-only, `task_read`).
 
 ---
 
@@ -40245,7 +40354,7 @@ Agent Request → Tool Registry → Security Check → Tool Execution → Result
 
 ## MCP Default Catalog
 
-Meept ships a default catalog of 22 preconfigured MCP (Model Context Protocol) servers in `config/mcp_servers.json5`. The template is copied to `~/.meept/mcp_servers.json5` on `make install` if no file exists there yet. Each entry is fully configured with the correct command (`npx` or `uvx` as appropriate), environment variables, category, and description.
+Meept ships a default catalog of 23 preconfigured MCP (Model Context Protocol) servers in `config/mcp_servers.json5`. The template is copied to `~/.meept/mcp_servers.json5` on `make install` if no file exists there yet. Each entry is fully configured with the correct command (`npx` or `uvx` as appropriate), environment variables, category, and description.
 
 Shipped skills, agent rosters, and prompt components (`config/skills/`, `config/agents/`, `config/prompts/`) are merged into the meept home (`$MEEPT_HOME`, default `~/.meept`) by `make install` or standalone via `make sync-config`. The merge never clobbers: files you modified keep your version and the new default lands beside it as `<file>.new` for review; collisions prompt interactively when run from a terminal. `make sync-config` also runs the self-verifying drift test (`scripts/install-sync.py --drift-test`, 9-case merge matrix).
 
@@ -40276,7 +40385,7 @@ command you would rather run yourself.
 
 ### Default Enabled Set
 
-The catalog holds 22 entries; **8 ship enabled by default**. Six are the
+The catalog holds 23 entries; **8 ship enabled by default**. Six are the
 zero-config servers (no API keys or external services required):
 
 | server | runtime | category | purpose |
@@ -40295,7 +40404,7 @@ Two more default to enabled because they run locally with no credential:
 | `searxng` | uvx | search | SearXNG metasearch over stdio MCP |
 | `obscura` | native binary | browser | Obscura headless browser engine (see below) |
 
-The remaining 14 servers ship `enabled: false` because they need API keys,
+The remaining 15 servers ship `enabled: false` because they need API keys,
 OAuth credentials, external platform instances, or a natively-installed binary.
 Enable only the ones you want.
 
@@ -40304,6 +40413,8 @@ The `cua-driver` entry (category `automation`) adds background desktop computer-
 The `obscura` entry (category `browser`) adds the Obscura headless browser engine — a Rust, V8-based, CDP-compatible browser purpose-built for agents, exposing the full `browser_*` tool family over stdio MCP. Install commands and enable steps are documented under [Obscura Browser Integration](external-integrations.md#obscura-browser-integration).
 
 The `excel` entry (category `data`, **disabled by default**) is a higher-capability xlsx fallback (`uvx excel-mcp-server`: pivot tables, charts, conditional formatting) for when the built-in `spreadsheet_write` tool is not enough. It ships disabled because an MCP subprocess write bypasses the built-in tools' session fence and `pending_changes` review gate — enable it only for reports that genuinely need pivot-table-class output.
+
+The `n8n` entry (category `automation`, **disabled by default**) is the catalog's first `type: "http"` server: the built-in instance-level MCP server of a self-hosted n8n workflow-automation instance (streamable HTTP at `{N8N_URL}/mcp-server/http`, Bearer PAT auth via `N8N_MCP_AGENT_TOKEN`). It ships disabled because the instance must exist and be reachable first. Agent allowlists expose only the execute family; builder tools stay actuator-only — see [n8n Instance MCP Integration](external-integrations.md#n8n-instance-mcp-integration).
 
 ## Built-in Web & Output Tools
 
