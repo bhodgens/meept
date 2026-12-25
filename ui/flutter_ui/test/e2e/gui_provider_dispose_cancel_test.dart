@@ -28,7 +28,6 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:meept_ui/models/session.dart';
 import 'package:meept_ui/providers/providers.dart';
-import 'package:meept_ui/providers/session_pending_changes.dart';
 import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/widgets/status_bar.dart'
     show memoryReviewPendingProvider, sessionBranchProvider;

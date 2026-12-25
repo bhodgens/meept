@@ -25,6 +25,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart' as intl;
 
 import '../../theme/typography.dart';
+import '../../widgets/loading.dart' show LoadBar;
 import 'overwatch_models.dart';
 import 'overwatch_provider.dart';
 import 'overwatch_theme.dart';
@@ -79,6 +80,10 @@ class _BoardViewState extends ConsumerState<BoardView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // Refresh-in-place marker: a poll over existing data paints the
+          // thin bar instead of blanking or freezing the board (owner ask:
+          // explicit in-flight states on every fetch-driven surface).
+          if (state.isLoading && projectIds.isNotEmpty) const LoadBar(),
           if (state.stale && state.error != null) _staleBanner(state),
           Expanded(
             child: projectIds.isEmpty

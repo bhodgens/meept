@@ -10,6 +10,7 @@ import '../../../providers/providers.dart';
 import '../../overwatch/overwatch_provider.dart';
 import '../../../theme/colors.dart';
 import '../../../theme/typography.dart';
+import '../../../widgets/loading.dart' show LoadingNote;
 import '../tools_dropdown.dart' show openToolFromMenu;
 import 'change_card.dart';
 
@@ -353,10 +354,14 @@ class _PlanBody extends ConsumerWidget {
     final tasks = ref.watch(taskProvider).tasks;
 
     if (planState.isLoading) {
-      return Text('loading plans', style: _note(palette.textMuted));
+      return const LoadingNote('loading plans');
     }
     if (planState.error != null) {
-      return Text(planState.error!.toLowerCase(), style: _note(palette.error));
+      return Text(
+        'plans unavailable: ${_oneLine(planState.error!)}',
+        key: const ValueKey('drawer-plan-error'),
+        style: _note(palette.error),
+      );
     }
 
     final plan = _activePlan(planState.plans, session?.id);
@@ -412,6 +417,15 @@ class _PlanBody extends ConsumerWidget {
 
   static TextStyle _note(Color color) =>
       CyberpunkTypography.bodySmall.copyWith(color: color, fontSize: 11);
+
+  /// One-line error: Dio's 429/timeout essays wrap the useful first line.
+  static String _oneLine(String raw) {
+    var s = raw.trim();
+    final newline = s.indexOf('\n');
+    if (newline > 0) s = s.substring(0, newline).trim();
+    if (s.length > 160) s = '${s.substring(0, 157)}…';
+    return s;
+  }
 }
 
 /// The plan the drawer describes: a live plan wins, then the newest
@@ -639,6 +653,15 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
   /// the changes tool panel uses).
   static const String _acceptRpc = 'changes.accept';
 
+  /// One-line error for the degraded state (Dio essays wrap the useful part).
+  static String _errorLine(String raw) {
+    var s = raw.trim();
+    final newline = s.indexOf('\n');
+    if (newline > 0) s = s.substring(0, newline).trim();
+    if (s.length > 140) s = '${s.substring(0, 137)}…';
+    return s;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -662,11 +685,12 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
     final cards = ref.watch(changeCardsProvider);
     final feed = ref.watch(overwatchProvider);
     if (cards.isEmpty && feed.isLoading) {
-      return Text('loading changes', style: note);
+      return const LoadingNote('loading changes');
     }
     if (cards.isEmpty && feed.error != null) {
       return Text(
-        'changes unavailable',
+        'changes unavailable: ${_errorLine(feed.error!)}',
+        key: const ValueKey('drawer-changes-error'),
         style: note.copyWith(color: palette.error),
       );
     }

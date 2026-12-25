@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -19,6 +21,21 @@ export '../features/home/widgets/change_card.dart'
         changeCardSessionId,
         changeCardsFromAttention,
         formatChangeAge;
+
+/// STAGGER (the 429 class): when the session column's `needs review` pill
+/// lights, the column reads a pending-changes count for EVERY listed session
+/// in the same frame. Unstaggered that is N simultaneous registry GETs, and
+/// the daemon's per-IP limiter (120 req/min sustained, burst 30) 429s the
+/// tail on a real roster. The STAGGERED provider below spreads the pill's
+/// reads at ~2/s; the immediate [sessionPendingChangesProvider] stays for the
+/// single-session surfaces (footer chip, status bar) that watch exactly one
+/// id.
+const int pendingChangesStaggerStepMs = 150;
+
+/// Deterministic stagger slot for [sessionId]: 0 ..< 30 steps. Visible for
+/// tests — the spread bound is the rate-limit contract.
+int pendingChangesStaggerMs(String sessionId) =>
+    (sessionId.hashCode.abs() % 30) * pendingChangesStaggerStepMs;
 
 /// Raw pending-change entries for a session — the registry read behind every
 /// pending-changes COUNT surface (footer chip, status bar, session column's
@@ -73,6 +90,32 @@ final sessionPendingChangesProvider = FutureProvider.autoDispose
         sessionPendingChangeEntriesProvider(sessionId).future,
       );
       return entries.length;
+    });
+
+/// The session column's `needs review` pill reads THIS provider (never the
+/// immediate one): it applies the deterministic per-id stagger before pulling
+/// the same count, so a whole-roster pill filter cannot fire N simultaneous
+/// registry GETs against the daemon limiter.
+///
+/// The delay is a cancellable Timer completed through a Completer, cancelled
+/// by `ref.onDispose` — a bare `Future.delayed` would leave its timer pending
+/// after dispose (flutter_test's pending-timer invariant), and a quick pill
+/// toggle must resolve empty with no request at all. The id-derived slot is
+/// deterministic so a rebuild never reshuffles the spread.
+final needsReviewPendingChangesProvider = FutureProvider.autoDispose
+    .family<int, String>((ref, sessionId) async {
+      if (sessionId.isEmpty) return 0;
+      final staggerDone = Completer<void>();
+      final staggerTimer = Timer(
+        Duration(milliseconds: pendingChangesStaggerMs(sessionId)),
+        staggerDone.complete,
+      );
+      ref.onDispose(() {
+        staggerTimer.cancel();
+        if (!staggerDone.isCompleted) staggerDone.complete();
+      });
+      await staggerDone.future;
+      return ref.watch(sessionPendingChangesProvider(sessionId).future);
     });
 
 /// The drawer's change cards: the attention feed is the ONLY data source

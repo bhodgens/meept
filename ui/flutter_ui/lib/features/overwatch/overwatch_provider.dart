@@ -114,6 +114,11 @@ class OverwatchNotifier extends StateNotifier<OverwatchState> {
   @visibleForTesting
   Duration get tickDelay => _tickDelay;
 
+  /// One timer tick, exposed for tests: runs [refresh] and applies the
+  /// backoff decision (dedupe-aware — a null result leaves the delay).
+  @visibleForTesting
+  Future<void> debugTick() => _tick();
+
   /// Tab-driven pause/resume seam. Activation arms the cadence with a short
   /// first tick (1s); deactivation cancels both timers but keeps the last
   /// data so re-entry is instant. Idempotent.
@@ -158,10 +163,13 @@ class OverwatchNotifier extends StateNotifier<OverwatchState> {
   }
 
   /// One timer tick: batched poll + failure backoff. Manual callers use
-  /// [refresh] (immediate).
+  /// [refresh] (immediate). A DEDUPED tick (another caller's poll already
+  /// in flight, null result) leaves the cadence alone — only a real leg
+  /// failure doubles the delay.
   Future<void> _tick() async {
     final ok = await refresh();
     if (_disposed) return;
+    if (ok == null) return; // deduped: another poll covered this cycle
     if (ok) {
       _tickDelay = overwatchPollInterval;
     } else {
@@ -176,10 +184,27 @@ class OverwatchNotifier extends StateNotifier<OverwatchState> {
   /// two requests total, independent of roster size (the 429-storm root
   /// fix; see the library doc). Each leg is independent and best-effort;
   /// failures keep the previous data and raise the stale flag (never
-  /// crash). Returns true when every leg succeeded.
-  Future<bool> refresh() async {
-    if (_disposed || _refreshInFlight) return false;
+  /// crash). Returns true when every leg succeeded, false on FAILURE.
+  ///
+  /// Concurrent calls are SINGLE-FLIGHT: a caller arriving while one poll
+  /// is in flight is DEDUPED — it returns null (distinct from a failure)
+  /// so the timer's backoff logic can tell "a leg failed" (double the
+  /// delay) from "another caller's poll already covered this tick" (leave
+  /// the cadence alone). Before the null signal, a deduped tick counted as
+  /// a failure and backed the cadence off even while the daemon was
+  /// healthy.
+  Future<bool?> refresh() async {
+    if (_disposed) return false;
+    if (_refreshInFlight) return null;
     _refreshInFlight = true;
+    try {
+      return await _refreshOnce();
+    } finally {
+      _refreshInFlight = false;
+    }
+  }
+
+  Future<bool> _refreshOnce() async {
     state = state.copyWith(isLoading: true);
     var legFailed = false;
     String? lastError;
@@ -255,7 +280,6 @@ class OverwatchNotifier extends StateNotifier<OverwatchState> {
       error: legFailed ? lastError : null,
       stale: legFailed,
     );
-    _refreshInFlight = false;
     return !legFailed;
   }
 

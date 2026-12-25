@@ -16,6 +16,7 @@ import '../../providers/status_message_provider.dart';
 import '../../providers/tool_exit_guard.dart';
 import '../../services/session_notifier.dart'
     show SessionState, originFilterModes;
+import '../../widgets/loading.dart' show TransientStatusLine;
 import 'session_tree.dart';
 
 /// Sessions list widget - displays all sessions with selection
@@ -32,6 +33,11 @@ class _SessionsListState extends ConsumerState<SessionsList> {
   /// show-more tiles).
   int _selectedIndex = 0;
   final FocusNode _focusNode = FocusNode();
+
+  /// Latch so a double-tap / palette-arm / button press racing the async
+  /// create cannot fire two POSTs (each create also triggers a background
+  /// list reconciliation — two creates are two GETs against the limiter).
+  bool _creating = false;
 
   /// Buckets the user collapsed. ExpansionTile keeps its own expansion
   /// state; onExpansionChanged mirrors it here so keyboard navigation
@@ -208,26 +214,58 @@ class _SessionsListState extends ConsumerState<SessionsList> {
   /// The session is created with a placeholder title "new session" and
   /// the LLM summariser rewrites it after the first exchange.
   ///
+  /// FEEDBACK CONTRACT (the 'new'-button fix): every branch renders WHY
+  /// through the status line — a guard refusal names the open panel, a
+  /// create failure (including an HTTP 429 from the daemon limiter) shows
+  /// the error, and success navigates to chat. Before this, a refusal was
+  /// a silent return that read as "the button does not work".
+  ///
   /// Parity: mirrors the TUI's "always have a session" behaviour.
   Future<void> _createQuickSession() async {
-    // Leaving the sessions tab for chat replaces any tool panel embedded in
-    // the chat tab, so the switch asks the open panel's exit guard first -
-    // the same question the tab bar and the hamburger menu ask. A refusal
-    // changes nothing: no session is created and the route stays put.
-    if (!await _maySwitchToChat()) return;
-    final notifier = ref.read(sessionProvider.notifier);
-    final session = await notifier.createSession('new session');
-    if (session == null) {
-      // Notifier sets state.error on failure; surface it as a status.
-      final error =
-          ref.read(sessionProvider).error ?? 'failed to create session';
-      if (mounted) {
-        showStatusMessage(ref, 'create failed: $error');
+    if (_creating) return;
+    _creating = true;
+    try {
+      // Leaving the sessions tab for chat replaces any tool panel embedded
+      // in the chat tab, so the switch asks the open panel's exit guard
+      // first - the same question the tab bar and the hamburger menu ask.
+      // A refusal keeps the route; the STATUS LINE names the panel whose
+      // guard refused, so the press is never a silent no-op.
+      if (!await _maySwitchToChat()) {
+        if (mounted) {
+          showStatusMessage(
+            ref,
+            'new session blocked: the open tool panel refused the exit '
+            '(confirm or cancel its dialog first)',
+          );
+        }
+        return;
       }
-      return;
+      final notifier = ref.read(sessionProvider.notifier);
+      final session = await notifier.createSession('new session');
+      if (!mounted) return;
+      if (session == null) {
+        // Notifier sets state.error on failure — including an HTTP 429
+        // from the daemon limiter. Surface it; never a bare no-op.
+        final error =
+            ref.read(sessionProvider).error ?? 'failed to create session';
+        showStatusMessage(ref, 'create failed: ${_shortCreateError(error)}');
+        return;
+      }
+      ref.read(activeSessionProvider.notifier).state = session;
+      if (mounted) context.go('/');
+    } finally {
+      _creating = false;
     }
-    ref.read(activeSessionProvider.notifier).state = session;
-    if (mounted) context.go('/');
+  }
+
+  /// Trim a create failure to one status-line-sized sentence (a Dio 429
+  /// carries a multi-line validateStatus essay under the useful part).
+  static String _shortCreateError(String raw) {
+    var s = raw.replaceFirst('Exception: ', '').trim();
+    final newline = s.indexOf('\n');
+    if (newline > 0) s = s.substring(0, newline).trim();
+    if (s.length > 120) s = '${s.substring(0, 117)}…';
+    return s;
   }
 
   /// Whether the chat tab may be entered.
@@ -473,6 +511,10 @@ class _SessionsListState extends ConsumerState<SessionsList> {
       ),
       child: Column(
         children: [
+          // Visible feedback channel: the rail shell no longer mounts the
+          // legacy StatusBar, so the 'new'-button contract ("on refusal show
+          // WHY, on error show the error") renders here.
+          const TransientStatusLine(),
           Padding(
             padding: const EdgeInsets.all(16),
             child: Row(

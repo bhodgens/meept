@@ -40,6 +40,7 @@ import '../../../services/websocket_service.dart';
 import '../../../theme/app_palette.dart';
 import '../../../theme/palette_provider.dart';
 import '../../../widgets/error_banner.dart' show ErrorText;
+import '../../../widgets/loading.dart' show LoadBar, InlineSpinner;
 // The review-count provider comes from the settings bar it shares with the
 // status spans; the pending-changes count comes from
 // `providers/session_pending_changes.dart` (re-exported by providers.dart).
@@ -387,6 +388,13 @@ class SessionColumn extends ConsumerWidget {
         )
         .toList();
 
+    // In-flight marker (owner ask: explicit loading states). The column's
+    // only fetch-driven branch is the `needs review` filter's per-session
+    // pending counts — rendered with a thin top bar; `all`/`active` are
+    // pure client-side filters and never light it.
+    final loading =
+        filter == SessionFilter.needsReview && sessionState.isLoading;
+
     return Container(
       key: const ValueKey('session-column'),
       width: kSessionColumnWidth,
@@ -403,13 +411,14 @@ class SessionColumn extends ConsumerWidget {
         children: [
           _header(ref, palette, sessionState.sessions.length),
           _filterRow(ref, palette, filter),
+          if (loading) const LoadBar(),
           Expanded(
             child: sessionState.error != null
                 ? SingleChildScrollView(
                     child: ErrorText(message: sessionState.error!),
                   )
                 : visible.isEmpty
-                ? _empty(ref, palette)
+                ? _empty(ref, palette, sessionState.isLoading)
                 : _list(ref, palette, visible, activeProject, activeId),
           ),
         ],
@@ -442,8 +451,15 @@ class SessionColumn extends ConsumerWidget {
         return session.id == activeId ||
             runStates[session.id] == SessionRunStatus.running;
       case SessionFilter.needsReview:
+        // STAGGERED read (see needsReviewPendingChangesProvider): this pill
+        // is the one surface that fans a registry GET out across EVERY
+        // listed session in one frame — the spread keeps the burst inside
+        // the daemon limiter's budget. Rows still resolving count as 0
+        // until their slot lands.
         final changes =
-            ref.watch(sessionPendingChangesProvider(session.id)).valueOrNull ??
+            ref
+                .watch(needsReviewPendingChangesProvider(session.id))
+                .valueOrNull ??
             0;
         return sessionNeedsReview(
           pendingChanges: changes,
@@ -515,14 +531,20 @@ class SessionColumn extends ConsumerWidget {
     );
   }
 
-  Widget _empty(WidgetRef ref, AppPalette palette) {
+  Widget _empty(WidgetRef ref, AppPalette palette, bool loading) {
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        Text(
-          'no sessions',
-          style: TextStyle(fontSize: 11, color: palette.textMuted),
-        ),
+        // First-load vs genuinely-empty distinction (owner ask): a session
+        // list still fetching renders the in-flight marker, never a bare
+        // 'no sessions' that reads as data loss.
+        if (loading)
+          const InlineSpinner(size: 16)
+        else
+          Text(
+            'no sessions',
+            style: TextStyle(fontSize: 11, color: palette.textMuted),
+          ),
         const SizedBox(height: 6),
         _NewSessionButton(
           palette: palette,

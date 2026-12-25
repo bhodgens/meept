@@ -150,15 +150,36 @@ class SessionNotifier extends StateNotifier<SessionState> {
 
   /// Fetch sessions from the server for the CURRENT origin filter mode.
   ///
-  /// Server-side modes (human/voice/employee/agent) pass the origin
-  /// allow-list to `?origin=`; 'all' and 'other' fetch everything and
-  /// 'other' then client-drops the known origins (C4 complement rule).
-  Future<void> loadSessions() async {
+  /// SINGLE-FLIGHT (429 fix, same medicine as the overwatch poll): a call
+  /// that arrives while one load is in flight shares that load's future
+  /// instead of issuing a second GET. Create/delete/archive paths all fire
+  /// a reconciliation load; without the dedupe a create + a tab mount could
+  /// stack several GETs in the same second and trip the daemon's per-IP
+  /// limiter (120 req/min, burst 30).
+  Future<void> loadSessions() {
+    final existing = _loadInFlight;
+    if (existing != null) return existing;
+    final completer = Completer<void>();
+    _loadInFlight = completer.future;
+    unawaited(
+      _loadSessionsOnce().whenComplete(() {
+        _loadInFlight = null;
+        completer.complete();
+      }),
+    );
+    return completer.future;
+  }
+
+  Future<void>? _loadInFlight;
+
+  Future<void> _loadSessionsOnce() async {
     state = state.copyWith(isLoading: true, error: null);
     try {
       final sessions = await _fetchFiltered(state.originFilter);
+      if (!mounted) return;
       state = state.copyWith(sessions: sessions, isLoading: false);
     } catch (e) {
+      if (!mounted) return;
       state = state.copyWith(isLoading: false, error: e.toString());
     }
   }
@@ -265,12 +286,19 @@ class SessionNotifier extends StateNotifier<SessionState> {
   /// Inserts the newly created session into local state immediately so
   /// the caller gets it back without waiting for a list refresh. A
   /// background [loadSessions] is fired-and-forgotten via [unawaited]
-  /// to reconcile with the server's persisted ordering; if that call
-  /// hangs, the UI is unaffected because the Future is detached.
+  /// to reconcile with the server's persisted ordering; that call is
+  /// single-flight-deduped inside [loadSessions], so a create storm can
+  /// never stack reconciliation GETs against the daemon limiter.
   ///
   /// When [cwd] is provided, the daemon resolves or registers a project
   /// at that path, binding the session to the user's actual repo instead
   /// of a synthetic default.
+  ///
+  /// Failure contract (the 'new'-button fix): returns null on failure and
+  /// carries the failure message in state.error — INCLUDING an HTTP 429
+  /// from the daemon limiter — so every caller can render WHY the create
+  /// failed instead of reading a silent no-op. Null on failure, never a
+  /// throw: some callers (the chat input's /new) fire-and-forget this.
   Future<Session?> createSession(
     String title, {
     String? projectId,
@@ -289,13 +317,23 @@ class SessionNotifier extends StateNotifier<SessionState> {
       // Refresh in the background to pick up server-side sort order or
       // server-defaulted fields. Deliberately unawaited: the caller has
       // already received the session and the UI must not hang if the
-      // daemon's GET /api/v1/sessions stalls.
+      // daemon's GET /api/v1/sessions stalls. Single-flight inside
+      // loadSessions, so a create storm never stacks reconciliation GETs.
       unawaited(loadSessions());
       return session;
     } catch (e) {
-      state = state.copyWith(isLoading: false, error: e.toString());
+      state = state.copyWith(isLoading: false, error: _createFailure(e));
       return null;
     }
+  }
+
+  /// One-line failure message for a create rejection. Dio wraps the
+  /// multi-sentence validateStatus essay; the server's user-language line
+  /// (or at least the status code) is what the user can act on.
+  static String _createFailure(Object e) {
+    final s = e.toString();
+    if (s.length <= 200) return s;
+    return s.substring(0, 200);
   }
 
   /// Delete a session by its ID

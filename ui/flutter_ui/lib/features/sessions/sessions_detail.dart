@@ -7,6 +7,7 @@ import '../../theme/typography.dart';
 import '../../models/api_models.dart';
 import '../../providers/providers.dart';
 import '../../providers/session_detail.dart';
+import '../../widgets/loading.dart' show LoadingNote;
 
 /// Session detail pane - displays in-depth session information with tasks and plans
 class SessionsDetailPane extends ConsumerStatefulWidget {
@@ -208,7 +209,7 @@ class _SessionsDetailPaneState extends ConsumerState<SessionsDetailPane> {
           ),
           const SizedBox(height: 8),
           if (_loading)
-            const CircularProgressIndicator()
+            const LoadingNote('loading tasks')
           else if (sessionTasks.isEmpty)
             Text(
               'no tasks',
@@ -232,7 +233,7 @@ class _SessionsDetailPaneState extends ConsumerState<SessionsDetailPane> {
           ),
           const SizedBox(height: 8),
           if (_loading)
-            const CircularProgressIndicator()
+            const LoadingNote('loading plans')
           else if (sessionPlans.isEmpty)
             Text(
               'no plans',
@@ -272,7 +273,8 @@ class _SessionsDetailPaneState extends ConsumerState<SessionsDetailPane> {
           if (_error != null) ...[
             const SizedBox(height: 16),
             Text(
-              'error: $_error',
+              'error: ${_shortError(_error!)}',
+              key: const ValueKey('session-detail-error'),
               style: CyberpunkTypography.bodySmall.copyWith(
                 color: CyberpunkColors.redAlert,
               ),
@@ -486,5 +488,15 @@ class _SessionsDetailPaneState extends ConsumerState<SessionsDetailPane> {
 
   String _formatDateTime(DateTime date) {
     return '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+  }
+
+  /// One-line error: a 429 from the limiter arrives wrapped in Dio's
+  /// multi-sentence validateStatus essay; the first line is the useful one.
+  static String _shortError(String raw) {
+    var s = raw.trim();
+    final newline = s.indexOf('\n');
+    if (newline > 0) s = s.substring(0, newline).trim();
+    if (s.length > 160) s = '${s.substring(0, 157)}…';
+    return s;
   }
 }
