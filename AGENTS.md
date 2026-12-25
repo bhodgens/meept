@@ -69,6 +69,7 @@ Full component map and request flow: `docs/concepts/architecture.md`,
 | TUI / GUI | `internal/tui`, `ui/flutter_ui` | `docs/workflows/tui.md`, `docs/workflows/flutter_gui.md` |
 | Scheduling | `internal/scheduler`, `internal/queue`, `internal/worker` | — |
 | Skills | `internal/skills`, `internal/selfimprove` | — |
+| n8n promotion | `internal/integrations/n8n`, `internal/integrations/n8n/promotion` | `docs/plans/20261224-n8n-promotion/master.md`, `docs/workflows/external-integrations.md` |
 | Infra | `internal/config`, `internal/metrics`, `internal/transport`, `internal/pty`, `internal/process`, `internal/eval`, `internal/gate`, `internal/langcode` | `docs/workflows/langcode.md` |
 | Sysutil | `internal/sysutil` | — (process-liveness helpers; used by daemon boot + e2e harness) |
 | Model rating | `internal/modelrating`, `internal/metrics/review_verdicts.go` | `docs/workflows/model-rating.md` |
