@@ -57,9 +57,12 @@ See the commented template block in `config/meept.json5`.
   narrow MCP catalog connection (`config/mcp_servers.json5`, execute
   family: search/read/execute). Builder tools (`create_workflow_from_code`,
   `test_workflow`, `publish_workflow`, `update_workflow`, …) stay
-  actuator-only: no per-agent allowlist may expose them (R4). Nothing
-  enforces this in code — the convention lives here and in
-  `docs/workflows/external-integrations.md`; reviewers enforce it in PRs.
+  actuator-only: the catalog entry ships `denied_tools` for the builder
+  family, enforced in the MCP engine at BOTH visibility
+  (`Client.ListTools`/`ToLLMDefinitions` — denied tools never register)
+  and execution (`Manager.CallTool` refuses with `filtered by server
+  policy` before dispatch). Per-agent allowlists stay as defense in
+  depth.
 - **Pinned versionId.** The human affirms a specific dry-run trace;
   publish sends `versionId` (C1) — the current draft head is never
   published, and drift detection (C5) catches any later re-publish.
@@ -74,7 +77,7 @@ See the commented template block in `config/meept.json5`.
 |------|-------------------------|
 | Agent MCP path | not breaker-gated (separate MCP manager); errors surface as ordinary MCP results |
 | Preview sweep | skip tick, one Warn per outage episode, no plan state change, re-drive on close |
-| Publish (post-approval) | plan stays **approved + tested** with the `publish:transient` promo-error marker — never `failed`; auto-retry exactly ONCE per breaker episode (`OnRecovery` → `RetryTransientApproved`, episode id = outage-start RFC3339, survives restarts), then terminal handoff to the operator (R2) |
+| Publish (post-approval) | plan lands **approved-unapplied** with the `publish:transient[:episode]` promo-error marker — never `failed`; auto-retry exactly ONCE per breaker episode (`OnRecovery` → `RetryTransientApproved`, episode id = outage-start RFC3339, survives restarts), then terminal handoff to the operator (R2). A crash between approval and publish completion is also recovered: a boot + periodic `RecoverApprovedPromotions` sweep re-drives approved plans parked at `tested`/`approved-unapplied` with no consumed episode, and a boot pass warns on any live `meept-promotion/*` workflow missing from the registry (detection only) |
 | Drift loop | skip cycle entirely, single episode log |
 
 **Agent-path behavior (mirrored verbatim in the `n8n-workflows` skill):**
@@ -91,7 +94,7 @@ renders `plan id + stage + reason` for every verb.
 |--------------------|---------|------|
 | stage `none`/`created`, plan pending_approval | preview not finished | `n8n retry <id>` (runs one sweep pass now) |
 | stage `tested`, pending_approval | trace + disclosure ready | `plans approve <id>` — the single affirmation |
-| stage `tested`, approved, `promo-error: publish:transient…` | approved, publish hit an outage | `n8n retry <id>` / `retry-all` (auto-retry already consumed its once-per-episode attempt) |
+| stage `approved-unapplied`, approved, `promo-error: publish:transient…` | approved, publish hit an outage | `n8n retry <id>` / `retry-all` (auto-retry already consumed its once-per-episode attempt; boot/periodic recovery sweep also re-drives it) |
 | stage `published` + `promo-applied` | live on the instance, registry row written | `n8n abandon <id>` to retire |
 | stage `failed`, reason in `## Promotion failed` | TERMINAL (validation, review gate, policy block, unconfigured) | read the section; `n8n retry <id>` **refuses with the reason**; `n8n abandon <id>` to retire |
 | registry status `drift` | live version ≠ approved version | investigate in n8n; auto-remediation never (C5) |

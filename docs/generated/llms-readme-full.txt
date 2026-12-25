@@ -25249,7 +25249,9 @@ The entry (see `config/mcp_servers.json5`):
 
 **Tool namespacing:** tools register under the server-name prefix — `n8n.search_workflows`, `n8n.get_workflow_details`, `n8n.execute_workflow`, `n8n.get_workflow_execution`, etc. (see [MCP default catalog](tool-routing.md#mcp-default-catalog) for how namespacing works).
 
-**SECURITY NOTE — builder tools stay off agent allowlists.** The n8n instance MCP server also exposes workflow-*authoring* tools (`create_workflow_from_code`, `test_workflow`, `prepare_workflow_pin_data`, `publish_workflow`, `unpublish_workflow`, `update_workflow`, `archive_workflow`, node/SDK exploration). Per-agent `additional_tools` allowlists must expose ONLY the execute family — `n8n.search_workflows`, `n8n.get_workflow_details`, `n8n.execute_workflow`, `n8n.get_workflow_execution` — to agents. Nothing in the engine enforces this per-agent split; it is the documented convention (feature-doc states it; reviewer precedent enforces it in PRs). Builder traffic belongs exclusively to the promotion actuator on its separate, sandbox-scoped connection, behind the human affirmation gate. Publishing an agent-writable workflow without that gate is how a prompt-injected turn becomes durable automation.
+**SECURITY NOTE — builder tools are denied at the engine level.** The n8n instance MCP server also exposes workflow-*authoring* tools (`create_workflow_from_code`, `test_workflow`, `prepare_workflow_pin_data`, `publish_workflow`, `unpublish_workflow`, `update_workflow`, `archive_workflow`, node/SDK exploration). The catalog entry ships a per-server `denied_tools` list covering the builder family, and the MCP subsystem now ENFORCES it: denied tools are invisible in listings (`AllTools`/`AllLLMDefinitions`, so they never reach the registry via the tool sync) and `CallTool` refuses them before dispatch with `tool "<name>" on server "<server>" filtered by server policy` (surfaced as an ordinary MCP error result — the turn keeps going). Entries list SHORT tool names (as the server reports them, no `n8n.` prefix); `allowed_tools` (when set) restricts to that set and `denied_tools` always subtracts, deny winning over allow. Per-agent `additional_tools` allowlists should STILL expose only the execute family — `n8n.search_workflows`, `n8n.get_workflow_details`, `n8n.execute_workflow`, `n8n.get_workflow_execution` — as defense in depth. Builder traffic belongs exclusively to the promotion actuator on its separate, sandbox-scoped connection (its own config entry, no deny list), behind the human affirmation gate. Publishing an agent-writable workflow without that gate is how a prompt-injected turn becomes durable automation.
+
+**TOKEN-IN-VIEW — read-side masking and the save-path caveat (issue #332).** **The `${N8N_MCP_AGENT_TOKEN}` placeholder in an http entry's `headers` is expanded by the config loader at file-read time, and config save paths (the `mcp.set_enabled` RPC and the settings UI) persist whatever the loader handed them — so an enabled-and-saved entry can end up with the expanded token material written back into `~/.meept/mcp_servers.json5`.** Read surfaces no longer *display* it: `GET /api/v1/mcp/servers` and the `mcp.set_enabled` reply mask all header values to `***` (key names stay visible), and the menubar/TUI mcp-servers section renders header values as `***`. Until #332 lands the save-path round-trip remains, so the operational guidance is: keep the n8n entry's `headers` in env-placeholder form (never a literal token), export the token in the daemon environment (`export N8N_MCP_AGENT_TOKEN=...` before starting `meept-daemon`), and prefer editing `enabled` directly in the file over the settings-UI toggle — toggling from the UI after opening the headers drilldown can persist masked/expanded values (save-toggle caveat, #332).
 
 **Network posture:** meept's MCP http transport applies its own SSRF dial-time filter (loopback/RFC1918/link-local IPs are blocked at the transport unless the test-only allow-private flag is set; DNS rebinding is re-checked at dial). A hostname like `n8n` that resolves to a private LAN address will therefore fail to connect through the default transport guard — this is a known operator constraint for LAN-hosted instances; see the leaf report / plan notes for the mitigation paths (public DNS name, reverse proxy, or daemon-tier transport config), and keep the instance's token scope narrow regardless.
 
@@ -33254,9 +33256,12 @@ See the commented template block in `config/meept.json5`.
   narrow MCP catalog connection (`config/mcp_servers.json5`, execute
   family: search/read/execute). Builder tools (`create_workflow_from_code`,
   `test_workflow`, `publish_workflow`, `update_workflow`, …) stay
-  actuator-only: no per-agent allowlist may expose them (R4). Nothing
-  enforces this in code — the convention lives here and in
-  `docs/workflows/external-integrations.md`; reviewers enforce it in PRs.
+  actuator-only: the catalog entry ships `denied_tools` for the builder
+  family, enforced in the MCP engine at BOTH visibility
+  (`Client.ListTools`/`ToLLMDefinitions` — denied tools never register)
+  and execution (`Manager.CallTool` refuses with `filtered by server
+  policy` before dispatch). Per-agent allowlists stay as defense in
+  depth.
 - **Pinned versionId.** The human affirms a specific dry-run trace;
   publish sends `versionId` (C1) — the current draft head is never
   published, and drift detection (C5) catches any later re-publish.
@@ -33271,7 +33276,7 @@ See the commented template block in `config/meept.json5`.
 |------|-------------------------|
 | Agent MCP path | not breaker-gated (separate MCP manager); errors surface as ordinary MCP results |
 | Preview sweep | skip tick, one Warn per outage episode, no plan state change, re-drive on close |
-| Publish (post-approval) | plan stays **approved + tested** with the `publish:transient` promo-error marker — never `failed`; auto-retry exactly ONCE per breaker episode (`OnRecovery` → `RetryTransientApproved`, episode id = outage-start RFC3339, survives restarts), then terminal handoff to the operator (R2) |
+| Publish (post-approval) | plan lands **approved-unapplied** with the `publish:transient[:episode]` promo-error marker — never `failed`; auto-retry exactly ONCE per breaker episode (`OnRecovery` → `RetryTransientApproved`, episode id = outage-start RFC3339, survives restarts), then terminal handoff to the operator (R2). A crash between approval and publish completion is also recovered: a boot + periodic `RecoverApprovedPromotions` sweep re-drives approved plans parked at `tested`/`approved-unapplied` with no consumed episode, and a boot pass warns on any live `meept-promotion/*` workflow missing from the registry (detection only) |
 | Drift loop | skip cycle entirely, single episode log |
 
 **Agent-path behavior (mirrored verbatim in the `n8n-workflows` skill):**
@@ -33288,7 +33293,7 @@ renders `plan id + stage + reason` for every verb.
 |--------------------|---------|------|
 | stage `none`/`created`, plan pending_approval | preview not finished | `n8n retry <id>` (runs one sweep pass now) |
 | stage `tested`, pending_approval | trace + disclosure ready | `plans approve <id>` — the single affirmation |
-| stage `tested`, approved, `promo-error: publish:transient…` | approved, publish hit an outage | `n8n retry <id>` / `retry-all` (auto-retry already consumed its once-per-episode attempt) |
+| stage `approved-unapplied`, approved, `promo-error: publish:transient…` | approved, publish hit an outage | `n8n retry <id>` / `retry-all` (auto-retry already consumed its once-per-episode attempt; boot/periodic recovery sweep also re-drives it) |
 | stage `published` + `promo-applied` | live on the instance, registry row written | `n8n abandon <id>` to retire |
 | stage `failed`, reason in `## Promotion failed` | TERMINAL (validation, review gate, policy block, unconfigured) | read the section; `n8n retry <id>` **refuses with the reason**; `n8n abandon <id>` to retire |
 | registry status `drift` | live version ≠ approved version | investigate in n8n; auto-remediation never (C5) |
