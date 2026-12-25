@@ -231,6 +231,14 @@ class ChangeCardModel {
 
 ### GUI-C5: Change card projection (frontend only)
 
+RETIRED 2026-12-22 (issue #295): the frontend-only projection seam below is
+gone. The drawer's changes tab reads the attention feed through
+`changeCardsFromAttention` (issue #286), so `projectPendingChanges`,
+`pathSetHash` and `deepestCommonDir` had no production caller — a gate that
+pins unused code is a false floor, not coverage. The feed-driven card
+projection is pinned in `gui_change_cards_feed_test.dart`; what remains of
+this contract is the pane-level rule below.
+
 `sessionPendingChangesProvider` returns a count today. This tree adds a
 projection that reads the pending set and builds `ChangeCardModel`s. No RPC
 change.
@@ -239,6 +247,7 @@ Seam pinned by the gate (must exist with this exact signature, so the projection
 is testable without a provider graph):
 
 ```dart
+// RETIRED — see the note above; kept in the doc as history only.
 List<ChangeCardModel> projectPendingChanges({
   required String sessionId,
   required List<String> paths,
