@@ -95,7 +95,7 @@ type APIError struct {
     Message string
 }
 func (e *APIError) Error() string
-func (e *APIError) IsTransient() bool   // see C8
+func (e *APIError) IsTransient() bool   // see C7
 // Methods (one per MCP tool; ctx first, error last):
 func (c *Client) SearchWorkflows(ctx context.Context, q SearchQuery) ([]WorkflowPreview, error)
 func (c *Client) GetWorkflowDetails(ctx context.Context, id string, detail string) (*Workflow, error) // detail: "full"|"execution"
@@ -149,10 +149,14 @@ R1):
   respawn caps already exist (internal/tools/mcp/mcp_respawn.go).
 - Preview sweep: breaker open -> skip tick, log ONCE per outage episode
   (Warn at open-transition only), no plan state change, re-drive on close.
-- Publish stage (post-approval): breaker open -> plan lands
-  approved-unapplied (C4 stage `approved-unapplied`), NOT failed; sweep
+- Publish stage (post-approval): breaker open or any transient -> plan lands
+  approved-unapplied (C4 stage) + promo-error marker; NOT failed; sweep
   re-drives when the breaker closes, then stops auto-retrying after one
-  attempt (terminal handoff to user per R2).
+  attempt (terminal handoff to user per R2). (Ruling 2026-12-25, review
+  fix-wave A: approved-unapplied gains its production writer; a crash
+  between durable approval and publish completion also lands recoverable —
+  boot + periodic RecoverApprovedPromotions sweep re-drives
+  approved-tested/approved-unapplied plans.)
 - Drift loop: open -> skip cycle entirely, single episode log.
 // Owner: 01-promotion-engine/03-breaker.md
 // Consumers: 06-preview, 07-publish, 05-registry
@@ -165,6 +169,9 @@ one per line, `- key: value`):
 ```
 promo-stage:     none | created | tested | approved-unapplied | published | failed
 promo-error:     <stage where failure happened: create|test|publish>
+                 (Ruling 2026-12-25: value may carry a transient-episode
+                 suffix 'publish:transient[:<episodeID>]' — the six-key
+                 census survives; grammar documented in publish.go.)
 promo-wfid:      n8n workflow id (recorded the moment create returns)
 promo-versionid: n8n draft version id the trace was produced from
 promo-execid:    dry-run execution id
@@ -172,8 +179,13 @@ promo-applied:   RFC3339 (set only after published; mirrors evolver
                  "- applied:" idempotency marker)
 ```
 Transitions: none -> created -> tested -> (human approves) -> published;
-any stage failure -> failed + promo-error + (after approval) ->
-approved-unapplied. Workflow NAME is the natural idempotency key:
+any stage failure -> failed + promo-error + (post-approval TRANSIENT
+failure) -> approved-unapplied + promo-error: publish:transient[:<episode>]
+(written atomically by markPublishTransient, ruling 2026-12-25: the frozen
+stage gains its production writer; re-drive candidates accept stage in
+{tested, approved-unapplied}; RecoverApprovedPromotions re-drives approved
+plans parked at either without a consumed episode marker).
+Workflow NAME is the natural idempotency key:
 `meept-promotion/<proposal-id>` (deterministic; `<proposal-id>` is the
 evolver proposal id `evo-<action>-<skill>-<seq>`). Re-preview on a
 crashed-created stage first calls SearchWorkflows for the name and adopts
@@ -389,6 +401,23 @@ weakened; suspected-wrong gate test -> report to orchestrator.
 | 02/02-skills-and-feature-doc | COMPLETE | 1 | two skills parse-verified (risk=medium, 6/5 examples); round-trip + namespace doc sections; requires-tools omitted deliberately (disabled catalog would refuse load in the outage scenario taught) |
 | 02/03-callback-conformance | COMPLETE | 1 | 3ac559aa6; FINDING: webhook route bearer-REQUIRED by default config |
 | 03-live-acceptance | PENDING | 0 | PARKED; instance at host `n8n`; blocker filed as #328 (MCP http transport SSRF-blocks private ranges — needs knob ruling) |
+
+## Review + fix waves (2026-12-25, post-build)
+
+5-axis read-only review (contracts / spec / security / gate-integrity /
+wiring) + 3-agent parallel fix wave. Outcome: contracts C1/C2/C4-C9 clean,
+gate tests non-vacuous, runtime green under race+repeats. Fixed:
+BLOCKER scan-vs-pinned-version mismatch at publish (draft-moved refusal);
+R2 crash-gap (approved-unapplied now written on post-approval transient +
+boot/periodic RecoverApprovedPromotions + orphan-live boot warn); builder
+tools engine-enforced (mcp allowed_tools/denied_tools, catalog n8n deny
+list); token read-side masked (save round-trip = #332); fake spec fixes
+(nodeGroups rename + key-subset pin, filters enforced, param validation,
+citation corrections); skills requires-tools asymmetry; daemon
+boot/shutdown hygiene + wiring tests. Commits: b7a942d40, 4ee2573f1,
+9faab05d0 (+ doc amendments in-tree). Issues filed during waves: #328,
+#331, #332. Deadcode lanes: zero hits for integrations + tool_filter
+(isEmpty given a real fast-path caller).
 
 ## Integration Test Plan
 
