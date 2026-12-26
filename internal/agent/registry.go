@@ -878,6 +878,19 @@ func (r *AgentRegistry) createLoop(spec *AgentSpec) *AgentLoop {
 
 	opts := []LoopOption{
 		WithAgentConfig(agentCfg),
+		// Issue #316: the loop carries its agent spec. Before this wiring
+		// no production caller passed WithAgentSpec, so l.spec was nil on
+		// every dispatched step loop and the spec-driven lanes (executor
+		// tool_choice mark + iteration-1 prefill, LFM exemplar section,
+		// nudge-time prefill-retry gate, constraints sampling overrides,
+		// spec.RefusalModel / SupervisorModel / ToolExposure /
+		// MemoryMaxScope) were all dead on registry loops. The readers
+		// are nil-safe, so a spec-registered agent now gets exactly the
+		// behavior its AGENT.md declares. Placed BEFORE the WithModelRef
+		// block: WithAgentSpec seeds modelRef from spec.Model, but the
+		// precedence chain in modelRefForAgent (including the planner
+		// slot blanking) must remain the final word on modelRef.
+		WithAgentSpec(spec),
 		WithAgentID(spec.ID),
 		WithLoopLogger(r.logger.With("agent", spec.ID)),
 		// Progress is default-on platform-wide (AgentConfig

@@ -69,6 +69,21 @@ func (l *AgentLoop) buildSystemPromptWithSkills(ctx context.Context, discovered 
 		Personality:  l.effectivePersonality(),
 	})
 
+	// Worked tool-call exemplar (2026-09-24 8B prose-answer investigation):
+	// LFM-family executor turns get a worked example — proof by
+	// demonstration that the tools can act. Gated executor+LFM-only; no-op
+	// for every other role/model. Placed FIRST among custom sections and
+	// classified stable on purpose (issue #316): the daemon's
+	// context-firewall bounds any single system message to
+	// llm.maxSystemMessageBytes (12 KiB), and volatile sections render
+	// AFTER the stable ones — an exemplar appended late was silently cut
+	// from the wire on real (constitution + rules + memory) prompts.
+	// Within a step/conversation the gated identity does not change, so
+	// the stable classification holds turn-to-turn.
+	if section := l.buildToolExemplarSectionForCurrentModel(); section != "" {
+		builder.AddSectionWithStability("How to act with tools", section, true)
+	}
+
 	// Add baseline capabilities and platform introspection guidelines
 	builder.AddSectionWithStability("Platform Capabilities", prompts.BaselineCapabilities, true)
 	builder.AddSectionWithStability("Platform Guidelines", prompts.BaselineGuidelines, true)
@@ -102,14 +117,6 @@ func (l *AgentLoop) buildSystemPromptWithSkills(ctx context.Context, discovered 
 
 	// Evidence requirements apply to all prompt variants
 	builder.AddSectionWithStability("Evidence Requirements", evidenceSection, true)
-
-	// Worked tool-call exemplar (2026-09-24 8B prose-answer investigation):
-	// LFM-family executor turns get a worked example — proof by
-	// demonstration that the tools can act. Gated executor+LFM-only; no-op
-	// for every other role/model.
-	if section := l.buildToolExemplarSectionForCurrentModel(); section != "" {
-		builder.AddSection("How to act with tools", section)
-	}
 
 	// Inject compression instructions when compression is active
 	if l.compressionPipeline != nil {

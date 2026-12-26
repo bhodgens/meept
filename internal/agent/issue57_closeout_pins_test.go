@@ -217,23 +217,19 @@ func TestIssue57_ConvergenceStreakBreaksOnFirstDifference(t *testing.T) {
 	}
 }
 
-// Pin 4 (RESIDUAL — the wiring gap found at close-out 2026-12-24, filed
-// as a follow-up on issue #57): the loop-side executor gates all key on
-// l.spec (Role == RoleExecutor) and currentModelInfo reads the CONCRETE
-// client. Production registry createLoop (internal/agent/registry.go)
-// builds task-scoped loops WITHOUT WithAgentSpec(spec) — no production
-// caller of WithAgentSpec exists at all — so l.spec is nil on every
-// dispatched step job: the tool_choice=required executor mark, the LFM
-// exemplar section, and the iteration-1 prefill are unreachable in the
-// daemon. Second-order: under the multi-provider wiring the chatter is
-// the ProviderManager (not a *llm.Client), so l.llmClient stays nil,
-// currentModelInfo reports "unknown", and even the nudge-time prefill
-// RETRY gate (isLFMFamilyModel) never fires. Only the config-tier fix
-// (temperature 0.1 on the resolved ModelConfig) reaches the wire.
-// This test pins the CURRENT behavior so the follow-up fix must
-// consciously flip it rather than silently change shape.
+// Pin 4 (FLIPPED by the #316 wiring fix — this test formerly pinned the
+// RESIDUAL gap): the loop-side executor gates key on l.spec
+// (Role == RoleExecutor) and currentModelInfo. Registry createLoop now
+// passes WithAgentSpec(spec), so dispatched step loops carry the spec and
+// the three gates (tool_choice=required mark, LFM exemplar section,
+// iteration-1 prefill) are reachable in production. Second order fixed
+// too: with llmClient nil (multi-provider chatter), currentModelInfo
+// falls back to the turn's request-scoped resolved model, then the
+// chatter's own Config() — the pin below asserts the fallback identity.
+// (issue #57's live naive-user T1 N-run >=4/5 measurement stays open —
+// see docs/workflows; this pin covers the wiring, not the pass rate.)
 func TestIssue57_LFMGatingGapUnderProductionWiring(t *testing.T) {
-	// (a) registry-created loops carry NO spec today.
+	// (a) registry-created loops carry the spec (issue #316 wiring).
 	reg := NewAgentRegistry(RegistryConfig{Logger: slog.New(slog.DiscardHandler)})
 	if err := reg.RegisterSpec(&AgentSpec{ID: "issue57-coder", Name: "c", Role: RoleExecutor, Enabled: true}); err != nil {
 		t.Fatalf("RegisterSpec: %v", err)
@@ -242,31 +238,60 @@ func TestIssue57_LFMGatingGapUnderProductionWiring(t *testing.T) {
 	if err != nil {
 		t.Fatalf("registry Get: %v", err)
 	}
-	if loop.spec != nil {
-		t.Fatalf("FIX-AFTER-WIRING: registry loops now carry the spec (role %v) — the #57 executor gates can fire; update this pin and the follow-up issue", loop.spec.Role)
+	if loop.spec == nil {
+		t.Fatal("REGRESSION (#316): registry loops no longer carry the spec — the executor gates are dead again")
 	}
-	// The exemplar gate is dead for exactly this reason even with a
-	// concrete LFM client configured:
+	if loop.spec.Role != RoleExecutor {
+		t.Fatalf("registry loop spec role = %v, want executor", loop.spec.Role)
+	}
+	// The exemplar gate now FIRES with an LFM identity on the chatter:
 	loop.llmClient = llm.NewClient(lfmClientConfig())
 	loop.registry = func() *PlaceholderToolRegistry {
 		r := NewPlaceholderToolRegistry()
 		r.Register(NewMockTool("file_write", "w", func(context.Context, map[string]any) (any, error) { return "", nil }))
 		return r
 	}()
-	if loop.buildToolExemplarSectionForCurrentModel() != "" {
-		t.Fatal("FIX-AFTER-WIRING: exemplar fired with nil spec — gate semantics changed; update this pin")
+	if section := loop.buildToolExemplarSectionForCurrentModel(); section == "" {
+		t.Fatal("REGRESSION: executor + LFM registry loop emits no exemplar section — the #316 gates must fire")
 	}
 
 	// (b) multi-provider chatter shape: a Chatter whose Config() reports
-	// LFM but is not a *llm.Client (the ProviderManager shape) leaves
-	// currentModelInfo at the unknown identity.
+	// LFM but is not a *llm.Client (the ProviderManager shape) now yields
+	// the fallback identity via chatter.Config() instead of "unknown".
 	var chatter llm.Chatter = &recordingClaimChatter{}
 	if _, isConcrete := chatter.(*llm.Client); isConcrete {
 		t.Fatal("test double unexpectedly IS a *llm.Client")
 	}
 	pmLoop := NewAgentLoop("issue57-pm", "/tmp", WithLLMChatter(chatter))
 	modelID, providerID := pmLoop.currentModelInfo()
-	if modelID != "unknown" || providerID != "unknown" {
-		t.Fatalf("expected the pinned unknown-identity shape under chatter-only wiring, got %q/%q — if FIXED, update this pin and the follow-up", modelID, providerID)
+	if !isLFMFamilyModel(modelID, providerID) {
+		t.Fatalf("expected the chatter-Config identity fallback under chatter-only wiring, got %q/%q — the #316 fallback regressed", modelID, providerID)
 	}
+
+	// (c) the request-scoped resolved model outranks the chatter default:
+	// the ProviderManager's PRIMARY config is not LFM, but this turn's
+	// alias resolution picked the local LFM member — the gate must use
+	// the resolved identity.
+	pmLoop2 := NewAgentLoop("issue57-pm-resolved", "/tmp", WithLLMChatter(&plainConfigChatter{}))
+	if m, _ := pmLoop2.currentModelInfo(); isLFMFamilyModel(m, "") {
+		t.Fatal("plain primary must not report LFM before any resolution")
+	}
+	pmLoop2.setLastResolvedModel(lfmClientConfig())
+	if m, p := pmLoop2.currentModelInfo(); !isLFMFamilyModel(m, p) {
+		t.Fatalf("resolved-model fallback missing: got %q/%q", m, p)
+	}
+}
+
+// plainConfigChatter reports a NON-LFM primary config (the ProviderManager
+// shape in a cloud-first deployment).
+type plainConfigChatter struct{}
+
+func (c *plainConfigChatter) Chat(_ context.Context, _ []llm.ChatMessage, _ ...llm.ChatOption) (*llm.Response, error) {
+	return &llm.Response{Content: "ok"}, nil
+}
+func (c *plainConfigChatter) ChatWithProgress(ctx context.Context, messages []llm.ChatMessage, _ llm.ProgressCallback, opts ...llm.ChatOption) (*llm.Response, error) {
+	return c.Chat(ctx, messages, opts...)
+}
+func (c *plainConfigChatter) Config() *llm.ModelConfig {
+	return &llm.ModelConfig{ModelID: "agnes-3.0-flash", ProviderID: "agnes"}
 }

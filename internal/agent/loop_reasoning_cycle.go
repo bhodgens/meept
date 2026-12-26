@@ -594,8 +594,13 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 			}
 		}
 
-		// Build chat options with resolved inference parameters from agent spec
-		chatOpts := l.resolveInferenceParams()
+		// Build chat options with resolved inference parameters from agent
+		// spec. The constraint options are appended AFTER this iteration's
+		// alias resolution below (issue #316): the model-tier sampling gate
+		// needs to see the config actually being served, and under
+		// multi-provider wiring that config only exists after the resolver
+		// picks a member.
+		var chatOpts []llm.ChatOption
 		// Append-only frozen dispatch (C3): iterations 2..N under the
 		// frozen lane stamp the request so the context firewall skips
 		// every reducer — the snapshot is already the size-checked,
@@ -651,6 +656,12 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 
 		if l.modelRef != "" && l.resolver != nil && l.resolver.HasAlias(l.modelRef) {
 			modelConfig, err := l.resolver.ResolveForAliasDifficulty(l.modelRef, l.sessionID, l.consumeTurnDifficulty())
+			if err == nil {
+				// Issue #316: record the turn's resolved model so the
+				// identity fallback (currentModelInfo) works when the
+				// concrete client is nil under multi-provider wiring.
+				l.setLastResolvedModel(modelConfig)
+			}
 			if err != nil {
 				l.logger.Warn("Alias resolution failed, using default",
 					"alias", l.modelRef,
@@ -756,6 +767,13 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 				l.ClearModelOverride()
 			}
 		}
+
+		// Agent-spec constraint overrides (temperature/top_p/penalties/
+		// stops), built AFTER this iteration's alias resolution + override
+		// application so the model-tier gate sees the config actually
+		// being served (issue #316 revival precedence: declared model
+		// value > agent constraint > model config default).
+		chatOpts = append(chatOpts, l.resolveInferenceParams(l.currentModelConfig())...)
 
 		// Resolve effective reasoning config and pass to LLM.
 		// Precedence: override > per-turn self-modulated > agent default.

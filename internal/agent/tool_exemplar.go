@@ -55,6 +55,19 @@ func (l *AgentLoop) buildToolExemplarSectionForCurrentModel() string {
 	}
 	modelID, providerID := l.currentModelInfo()
 	if !isLFMFamilyModel(modelID, providerID) {
+		// Issue #316: the step-lane prompt builder runs BEFORE this
+		// turn's alias resolution (RunWithTask/RunOnceWithParts build the
+		// system prompt once, then reasoningCycle resolves/switches), so
+		// the live config can still carry the PREVIOUS model's identity —
+		// e.g. the shared client's default while the coder alias points
+		// at an LFM runtime. Peek the alias read-only (never perturbing
+		// rotation/pins/blocks) and let the model that WILL serve this
+		// turn decide the gate.
+		if mc := l.peekTurnModelConfig(); mc != nil && isLFMFamilyModel(mc.ModelID, mc.ProviderID) {
+			modelID, providerID = mc.ModelID, mc.ProviderID
+		}
+	}
+	if !isLFMFamilyModel(modelID, providerID) {
 		return ""
 	}
 	tools := l.registry.GetDefinitions()
@@ -62,6 +75,26 @@ func (l *AgentLoop) buildToolExemplarSectionForCurrentModel() string {
 		return ""
 	}
 	return buildToolExemplarSection(l.spec, modelID, providerID, tools)
+}
+
+// peekTurnModelConfig returns the model config the loop's alias WOULD
+// resolve to for this turn, via the warm lane's read-only peek (no
+// rotation, pins, block, or ledger writes). Nil when the loop has no
+// resolver/alias (direct ref or default-client loop) or the peek misses.
+func (l *AgentLoop) peekTurnModelConfig() *llm.ModelConfig {
+	l.mu.RLock()
+	modelRef := l.modelRef
+	resolver := l.resolver
+	sessionID := l.sessionID
+	l.mu.RUnlock()
+	if resolver == nil || modelRef == "" || !resolver.HasAlias(modelRef) {
+		return nil
+	}
+	mc, ok := resolver.PeekAliasForWarm(modelRef, sessionID, "")
+	if !ok {
+		return nil
+	}
+	return mc
 }
 
 // prefillToolCallHint builds the partial tool call the retried request will

@@ -203,6 +203,10 @@ func (l *AgentLoop) chatWithFailoverRaw(ctx context.Context, messages []llm.Chat
 				return nil, err
 			}
 			servedModel = modelConfig
+			// Issue #316: keep the loop's resolved-identity record fresh
+			// across failover rotations so currentModelInfo reports the
+			// model actually being served, not a stale alias member.
+			l.setLastResolvedModel(modelConfig)
 			// An armed one-shot user override wins over the alias here too.
 			// reasoningCycle applies the override via SwitchModel BEFORE this
 			// rotation loop runs; the unconditional SwitchModel below used to
