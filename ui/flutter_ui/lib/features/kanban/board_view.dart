@@ -30,7 +30,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../theme/colors.dart';
 import 'card_detail_sheet.dart';
 import 'card_tile.dart';
-import 'kanban_errors.dart';
 import 'kanban_models.dart';
 import 'kanban_provider.dart';
 import 'kanban_service.dart';

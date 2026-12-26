@@ -46,6 +46,16 @@ class _UsersPanelState extends ConsumerState<UsersPanel> {
   // multiuser.enabled from the live daemon config.
   bool? _multiUserEnabled;
 
+  // ERR-18 (qa-theme-ux-findings.md LOW group): the failed load must say WHY.
+  // SdkApiException already carries the daemon's error message for 409/400
+  // responses; strip that prefix like changes_panel's _friendlyError so the
+  // note reads "could not load …: <reason>" instead of a bare class name.
+  String? _loadFailureReason;
+
+  /// Strip the SdkApiException prefix, mirroring changes_panel.dart.
+  static String _friendlyError(Object e) =>
+      e.toString().replaceFirst('SdkApiException: ', '');
+
   @override
   void initState() {
     super.initState();
@@ -76,11 +86,12 @@ class _UsersPanelState extends ConsumerState<UsersPanel> {
         _isLoading = false;
         _multiUserEnabled = mu is Map && mu['enabled'] == true;
       });
-    } catch (_) {
+    } catch (e) {
       if (!mounted) return;
       setState(() {
         _isLoading = false;
         _multiUserEnabled = null;
+        _loadFailureReason = _friendlyError(e);
       });
     }
   }
@@ -176,10 +187,14 @@ class _UsersPanelState extends ConsumerState<UsersPanel> {
   }
 
   Widget _buildBody() {
-    // Config fetch failed — say so rather than implying anything about mode.
+    // Config fetch failed — say so rather than implying anything about mode,
+    // and name the failure reason (ERR-18).
     if (!_isLoading && _multiUserEnabled == null) {
+      final reason = _loadFailureReason;
       return Text(
-        'could not load daemon config to check multi-user state',
+        reason == null || reason.isEmpty
+            ? 'could not load daemon config to check multi-user state'
+            : 'could not load daemon config to check multi-user state: $reason',
         style: CyberpunkTypography.bodySmall.copyWith(
           color: CyberpunkColors.redAlert,
         ),

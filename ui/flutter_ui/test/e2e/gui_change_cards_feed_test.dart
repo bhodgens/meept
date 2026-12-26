@@ -395,7 +395,11 @@ void main() {
         changesItem(id: 'chg-other', sessionId: 'sess-2'),
       ]);
 
-      await pumpChangesTab(tester, daemon);
+      // POL-05 (2026-12-25): the tab's feed read is deferred onto a one-shot
+      // 1s timer (mount-time HTTP is forbidden by the overwatch activation
+      // contract), so the test drives the read explicitly like its siblings.
+      final container = await pumpChangesTab(tester, daemon);
+      await refreshFeed(tester, container);
 
       expect(
         find.byKey(const ValueKey('change-card-att:changes:sess-1:chg-1')),

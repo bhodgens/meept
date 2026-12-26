@@ -134,8 +134,9 @@ String formatChangeAge(int secs) {
 /// can decide what to do rather than being handed a wrong session.
 String? changeCardSessionId(String id) {
   final parts = id.split(':');
-  if (parts.length < 4 || parts[0] != 'att' || parts[1] != 'changes')
+  if (parts.length < 4 || parts[0] != 'att' || parts[1] != 'changes') {
     return null;
+  }
   final session = parts[2];
   return session.isEmpty ? null : session;
 }

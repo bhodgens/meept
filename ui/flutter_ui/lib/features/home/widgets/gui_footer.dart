@@ -5,7 +5,6 @@ import '../../../core/gui_section.dart';
 import '../../../models/api_models.dart' show Session;
 import '../../../providers/acp_status_provider.dart';
 import '../../../providers/providers.dart';
-import '../../../providers/verbosity_provider.dart';
 import '../../../theme/app_palette.dart';
 import '../../../theme/colors.dart';
 import '../../../theme/typography.dart';

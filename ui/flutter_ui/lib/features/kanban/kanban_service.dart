@@ -681,8 +681,9 @@ class KanbanService {
       if (inner is Map) return Map<String, dynamic>.from(inner);
     }
     for (final inner in data.values) {
-      if (inner is Map && data.length == 1)
+      if (inner is Map && data.length == 1) {
         return Map<String, dynamic>.from(inner);
+      }
     }
     return data;
   }

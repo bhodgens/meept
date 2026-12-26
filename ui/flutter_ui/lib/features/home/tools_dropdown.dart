@@ -120,16 +120,28 @@ class _HamburgerMenuState extends State<HamburgerMenu> {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: _toggleMenu,
-      child: Container(
-        padding: const EdgeInsets.all(8),
-        decoration: BoxDecoration(
-          color: CyberpunkColors.blackTransparent(0.3),
-          border: Border.all(color: CyberpunkColors.midGray, width: 1),
-          borderRadius: BorderRadius.circular(4),
+    // AX-2 (qa-theme-ux-findings.md): the trigger must be a real button —
+    // Semantics for the screen reader ('tools menu'), InkWell for the focus
+    // ring and Enter/Space activation. Visuals are unchanged: same padding,
+    // border, and icon inside the ink response.
+    return Semantics(
+      button: true,
+      label: 'tools menu',
+      child: InkWell(
+        onTap: _toggleMenu,
+        child: Container(
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
+            color: CyberpunkColors.blackTransparent(0.3),
+            border: Border.all(color: CyberpunkColors.midGray, width: 1),
+            borderRadius: BorderRadius.circular(4),
+          ),
+          child: Icon(
+            Icons.menu,
+            size: 20,
+            color: CyberpunkColors.orangePrimary,
+          ),
         ),
-        child: Icon(Icons.menu, size: 20, color: CyberpunkColors.orangePrimary),
       ),
     );
   }

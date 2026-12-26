@@ -406,6 +406,38 @@ class _ChatMessageBubbleState extends ConsumerState<ChatMessageBubble> {
       ),
       syntaxHighlighter: CyberpunkSyntaxHighlighter(),
       softLineBreak: softLineBreak,
+      // UAC finding C1 (qa-uac-findings.md, confirmed 2026-12-24): without an
+      // imageBuilder, flutter_markdown's DEFAULT fetches http(s) images and
+      // opens file:// images straight out of message.content — LLM/tool output
+      // an attacker can inject — turning every rendered reply into a beacon
+      // fetch and a local-file existence oracle. This builder is inert: it
+      // renders a muted placeholder chip and NEVER fetches, opens, or decodes
+      // the referenced resource (no Image.network / Image.file / data: decode).
+      imageBuilder: (Uri uri, String? title, String? alt) {
+        final label = (alt != null && alt.isNotEmpty)
+            ? alt
+            : (uri.hasScheme && uri.host.isNotEmpty
+                  ? uri.host
+                  : uri.toString());
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              color: CyberpunkColors.midGray.withValues(alpha: 0.2),
+              border: Border.all(color: CyberpunkColors.midGray, width: 1),
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: Text(
+              '[image: $label]',
+              style: CyberpunkTypography.bodySmall.copyWith(
+                color: CyberpunkColors.lightGray,
+                fontSize: 10,
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 

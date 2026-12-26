@@ -28,11 +28,11 @@ import 'package:meept_ui/features/home/widgets/change_card.dart';
 
 Key k(String name) => ValueKey(name);
 
-ChangeCardModel twoOptionCard() => ChangeCardModel(
+ChangeCardModel twoOptionCard() => const ChangeCardModel(
   id: 'chg:session-1:3f9a',
   question: 'approve 3 changes in ui/flutter_ui/lib/theme/?',
   why: '3 files · +41/-0 · oldest 4m',
-  options: const [
+  options: [
     ChangeOption(key: 'A', label: 'approve all'),
     ChangeOption(key: 'B', label: 'review one by one'),
   ],

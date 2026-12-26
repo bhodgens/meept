@@ -202,6 +202,20 @@ class _SessionsListState extends ConsumerState<SessionsList> {
         }
         return KeyEventResult.handled;
       }
+      // AX-1 (qa-theme-ux-findings.md): keyboard path to the session context
+      // menu — the context-menu key or Ctrl+M on the cursor row opens the
+      // same rename/archive/delete menu the long-press and right-click use.
+      final isContextMenuKey =
+          event.logicalKey == LogicalKeyboardKey.contextMenu ||
+          (event.logicalKey == LogicalKeyboardKey.keyM &&
+              HardwareKeyboard.instance.isControlPressed);
+      if (isContextMenuKey) {
+        final session = rows[index].session;
+        if (session != null) {
+          _showContextMenu(context, session);
+          return KeyEventResult.handled;
+        }
+      }
     }
     return KeyEventResult.ignored;
   }
@@ -395,10 +409,26 @@ class _SessionsListState extends ConsumerState<SessionsList> {
     }
   }
 
-  void _showContextMenu(BuildContext context, Session session) {
+  /// Open the session context menu.
+  ///
+  /// [position] pins the popup near the invoking pointer (AX-1: right-click /
+  /// long-press open it there); when null (keyboard invocation on the cursor
+  /// row) the menu opens at the list origin, as before.
+  void _showContextMenu(
+    BuildContext context,
+    Session session, {
+    Offset? position,
+  }) {
     showMenu<String>(
       context: context,
-      position: const RelativeRect.fromLTRB(0, 0, 0, 0),
+      position: position != null
+          ? RelativeRect.fromLTRB(
+              position.dx,
+              position.dy,
+              position.dx,
+              position.dy,
+            )
+          : const RelativeRect.fromLTRB(0, 0, 0, 0),
       items: [
         const PopupMenuItem(value: 'rename', child: Text('rename')),
         PopupMenuItem(
@@ -423,6 +453,16 @@ class _SessionsListState extends ConsumerState<SessionsList> {
           break;
       }
     });
+  }
+
+  /// AX-1 convenience: open the context menu anchored at a pointer position
+  /// (secondary-tap / right-click on desktop).
+  void _showContextMenuAt(
+    BuildContext context,
+    Session session,
+    Offset globalPosition,
+  ) {
+    _showContextMenu(context, session, position: globalPosition);
   }
 
   Future<void> _showDeleteConfirmation(String sessionId, String title) async {
@@ -829,7 +869,13 @@ class _SessionsListState extends ConsumerState<SessionsList> {
           // would otherwise navigate to chat with no active session).
           _activateSession(context, session);
         },
+        // AX-1 (qa-theme-ux-findings.md): the context menu (rename / archive /
+        // delete permanently) must not be long-press-only. Desktop users get
+        // right-click; keyboard users get the context-menu key / Ctrl+M on the
+        // cursor row (see _handleKey). Long-press stays for touch.
         onLongPress: () => _showContextMenu(context, session),
+        onSecondaryTapUp: (details) =>
+            _showContextMenuAt(context, session, details.globalPosition),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           decoration: BoxDecoration(

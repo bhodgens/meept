@@ -323,5 +323,41 @@ void main() {
       expect(find.byIcon(Icons.error_outline), findsNothing);
       expect(find.text('system'), findsNothing);
     });
+
+    // UAC finding C1 (qa-uac-findings.md, 2026-12-24): markdown images from
+    // injected LLM/tool output must never be fetched or opened — the default
+    // flutter_markdown image builder does Image.network (beacon fetch) and
+    // Image.file (local-file oracle). The inert imageBuilder renders a muted
+    // '[image: …]' placeholder chip instead. The repo-wide hermetic test
+    // guard (flutter_test_config.dart) refuses non-loopback HTTP, so any
+    // attempted beacon fetch to evil/ would fail the run; asserting the
+    // placeholder widgets pins the inert behaviour directly.
+    testWidgets('markdown http(s) images render as inert placeholders, '
+        'never fetched', (tester) async {
+      final message = _assistantMessage(
+        content: 'see this: ![alt text](http://evil/beacon.png)',
+      );
+      await tester.pumpWidget(_buildApp(ChatMessageBubble(message: message)));
+      await tester.pump();
+
+      // No network image widget ever materialises.
+      expect(find.byType(Image), findsNothing);
+      // The placeholder chip names the alt text.
+      expect(find.text('[image: alt text]'), findsOneWidget);
+    });
+
+    testWidgets('markdown file:// images render as placeholders, '
+        'never opened', (tester) async {
+      final message = _assistantMessage(
+        content: 'proof: ![](file:///etc/passwd.png)',
+      );
+      await tester.pumpWidget(_buildApp(ChatMessageBubble(message: message)));
+      await tester.pump();
+
+      // No image widget ever materialises (no file read, no oracle).
+      expect(find.byType(Image), findsNothing);
+      // No alt text — the placeholder falls back to the URI itself.
+      expect(find.text('[image: file:///etc/passwd.png]'), findsOneWidget);
+    });
   });
 }

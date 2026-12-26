@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -598,6 +599,68 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(container.read(activeSessionProvider)?.id, 's-b1');
+    });
+
+    // AX-1 (qa-theme-ux-findings.md): the rename/archive/delete context menu
+    // was long-press-only. Keyboard users now reach it with the context-menu
+    // key (or Ctrl+M) on the cursor row; desktop users with right-click.
+    testWidgets('context-menu key opens the rename/archive/delete menu on the '
+        'cursor row', (tester) async {
+      final container = await pumpList(tester);
+
+      // Row 0 is the proj-a header; one down lands on session s-a1.
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.contextMenu);
+      await tester.pumpAndSettle();
+
+      // The SAME menu long-press opens — not an activation.
+      expect(container.read(activeSessionProvider), isNull);
+      expect(find.text('rename'), findsOneWidget);
+      expect(find.text('archive'), findsOneWidget);
+      expect(find.text('delete permanently'), findsOneWidget);
+    });
+
+    testWidgets('ctrl+M opens the context menu on the cursor row', (
+      tester,
+    ) async {
+      await pumpList(tester);
+
+      // Row 0 is the proj-a header (no session there); one down lands on
+      // session s-a1. Then hold ctrl and press m: the handler reads
+      // HardwareKeyboard.instance.isControlPressed, which reflects
+      // currently-held modifier keys.
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyM);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+
+      expect(find.text('rename'), findsOneWidget);
+      expect(find.text('archive'), findsOneWidget);
+      expect(find.text('delete permanently'), findsOneWidget);
+    });
+
+    testWidgets('right-click (secondary tap) opens the context menu', (
+      tester,
+    ) async {
+      await pumpList(tester);
+
+      final tile = find.text('alpha one');
+      expect(tile, findsOneWidget);
+      final center = tester.getCenter(tile);
+      final gesture = await tester.startGesture(
+        center,
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(find.text('rename'), findsOneWidget);
+      expect(find.text('archive'), findsOneWidget);
+      expect(find.text('delete permanently'), findsOneWidget);
     });
   });
 
