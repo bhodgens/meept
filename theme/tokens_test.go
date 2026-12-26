@@ -90,7 +90,7 @@ func TestCyberpunkMatchesTodayGUI(t *testing.T) {
 		"secondary":   "#00FFAA", // greenSuccess
 		"success":     "#00FFAA",
 		"textPrimary": "#E0E0E0", // veryLightGray
-		"textMuted":   "#6B7280", // TUI ColorMuted
+		"textMuted":   "#8A93A3", // TX-1/AX-3 contrast wave 2026-12-26 (adb992c89): #6B7280 raised to 5.62:1 on surface; TUI ColorMuted derives from this registry, Flutter tokens_data.dart carries the same value
 	}
 	for role, hex := range want {
 		got := tokens.Hex("cyberpunk", role)
