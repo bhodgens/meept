@@ -377,9 +377,12 @@ class _SessionsDetailPaneState extends ConsumerState<SessionsDetailPane> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (_traceLoading)
-            const Text(
+            Text(
               'loading dispatch trace...',
-              style: TextStyle(color: Colors.white70, fontSize: 11),
+              style: TextStyle(
+                color: CyberpunkColors.veryLightGray.withValues(alpha: 0.7),
+                fontSize: 11,
+              ),
             )
           else if (_traceError != null)
             Text(

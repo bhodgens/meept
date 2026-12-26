@@ -66,21 +66,18 @@ void main() {
   });
 
   // GUI rail shell (plans/20261219-gui-rail-shell GUI-C3, R3): the same guard
-  // is extended to the shell so ONE scan covers it. Extended further on
-  // 2026-12-25 (audit finding F-10): instead of a hard-coded file list —
-  // which silently skipped new/renamed shell files — the scan now walks
-  // ALL *.dart files under lib/features/home/ plus the chat composer/view
-  // files. A minimum-count assertion keeps a shrinking scan (empty dir,
-  // wrong CWD) failing loudly rather than passing vacuously. The assertions
-  // above are untouched.
-  const chatComposerFiles = <String>[
-    'lib/features/chat/chat_input.dart',
-    'lib/features/chat/chat_view.dart',
-    'lib/features/chat/chat_message_bubble.dart',
-    'lib/features/chat/chat_message_list.dart',
-  ];
-
-  test('no literal Color(0x hex values in the gui shell', () {
+  // was extended to the shell on 2026-12-25 (audit finding F-10) with a
+  // directory walk instead of a hard-coded file list.
+  //
+  // Extended again on 2026-12-26 (TX-1): the raw-Material-colors audit found
+  // 108 `Colors.*` bypasses across lib/ OUTSIDE the previously-walked
+  // surfaces (the 776 grep figure includes sanctioned CyberpunkColors/
+  // OverwatchColors call sites). The scan now walks ALL *.dart files under
+  // lib/ EXCEPT lib/theme/ (where the palette tokens themselves live), so
+  // no future surface can escape the guard by not being on a list. The
+  // minimum-count assertion keeps a shrinking scan (empty dir, wrong CWD)
+  // failing loudly rather than passing vacuously.
+  test('no literal Color(0x hex values anywhere in lib/ except lib/theme/', () {
     // Same walk-up discovery as featureDir() above.
     var pkg = Directory.current;
     for (var i = 0; i < 6; i++) {
@@ -90,43 +87,38 @@ void main() {
       pkg = pkg.parent;
     }
 
-    final homeDir = Directory(
-      '${pkg.path}${Platform.pathSeparator}lib'
-      '${Platform.pathSeparator}features'
-      '${Platform.pathSeparator}home',
-    );
+    final libDir = Directory('${pkg.path}${Platform.pathSeparator}lib');
     expect(
-      homeDir.existsSync(),
+      libDir.existsSync(),
       isTrue,
       reason:
-          'GUI-C3: lib/features/home/ must exist for the shell scan; '
-          'the walk found nothing, so the guard would pass vacuously',
+          'TX-1: lib/ must exist for the whole-tree scan; the walk found '
+          'nothing, so the guard would pass vacuously',
     );
 
-    final files = <File>{
-      // Directory walk: every *.dart file under home/, recursively, so a new
-      // shell file cannot escape the guard by not being on a list.
-      ...homeDir
-          .listSync(recursive: true, followLinks: false)
-          .whereType<File>(),
-      // Plus the chat composer/view files (architecture table, master.md).
-      ...chatComposerFiles.map(
-        (relative) => File(
-          '${pkg.path}${Platform.pathSeparator}'
-          '${relative.replaceAll('/', Platform.pathSeparator)}',
-        ),
-      ),
-    };
+    final files = libDir
+        .listSync(recursive: true, followLinks: false)
+        .whereType<File>()
+        .where(
+          (f) =>
+              f.path.endsWith('.dart') &&
+              !f.path.contains(
+                '${Platform.pathSeparator}lib'
+                '${Platform.pathSeparator}theme'
+                '${Platform.pathSeparator}',
+              ),
+        )
+        .toList();
 
-    // Shrinking-scan pin (F-10): if the walk drops below the files the shell
-    // is known to span, the guard is broken, not green.
+    // Shrinking-scan pin (F-10, carried over): the GUI spans well over 100
+    // dart files today; if the walk drops below this floor, the guard is
+    // broken (empty dir / wrong CWD), not green.
     expect(
       files.length,
-      greaterThanOrEqualTo(15),
+      greaterThanOrEqualTo(100),
       reason:
-          'GUI-C3 scan must cover the shell: ${files.length} files found '
-          '(walked lib/features/home/ recursively + ${chatComposerFiles.length} '
-          'chat composer files) — far fewer means the walk failed',
+          'TX-1 scan must cover all of lib/ minus lib/theme/: '
+          '${files.length} files found — far fewer means the walk failed',
     );
 
     final offenders = <String>[];
@@ -145,8 +137,8 @@ void main() {
       offenders,
       isEmpty,
       reason:
-          'GUI-C3/R3: theme getters only in the rail shell — scanned '
-          '$scanned of ${files.length} shell files',
+          'GUI-C3/R4 theme getter rule for ALL of lib/ minus lib/theme/ — '
+          'scanned $scanned of ${files.length} files',
     );
   });
 }

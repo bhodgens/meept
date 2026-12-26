@@ -294,7 +294,7 @@ class _MemoryPanelState extends ConsumerState<MemoryPanel> {
         break;
       case 'personality':
         icon = Icons.person_outline;
-        color = Colors.purple;
+        color = CyberpunkColors.orangeAccent; // TX-1: purple -> accent role
         break;
       default:
         icon = Icons.storage_outlined;
@@ -323,7 +323,8 @@ class _MemoryPanelState extends ConsumerState<MemoryPanel> {
   Color _getRelevanceColor(double score) {
     if (score >= 0.8) return CyberpunkColors.greenSuccess;
     if (score >= 0.6) return CyberpunkColors.orangePrimary;
-    if (score >= 0.4) return Colors.amber;
+    // TX-1: amber -> warning role
+    if (score >= 0.4) return CyberpunkColors.yellowWarning;
     return CyberpunkColors.redAlert;
   }
 }

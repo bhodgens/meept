@@ -88,7 +88,7 @@ class _AutomationsTabState extends ConsumerState<AutomationsTab> {
 
     return BackgroundImage(
       child: Container(
-        color: Colors.transparent,
+        color: CyberpunkColors.blackTransparent(0.0),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

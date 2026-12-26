@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 
 import 'kanban_models.dart';
 import 'kanban_service.dart';
+import '../../theme/colors.dart';
 
 class CardDetailSheet extends StatefulWidget {
   const CardDetailSheet({
@@ -126,8 +127,8 @@ class _CardDetailSheetState extends State<CardDetailSheet> {
         children: [
           Text(
             widget.card.title,
-            style: const TextStyle(
-              color: Colors.white,
+            style: TextStyle(
+              color: CyberpunkColors.veryLightGray,
               fontSize: 15,
               fontWeight: FontWeight.bold,
             ),
@@ -135,13 +136,16 @@ class _CardDetailSheetState extends State<CardDetailSheet> {
           const SizedBox(height: 4),
           Text(
             _subtitle(),
-            style: const TextStyle(color: Colors.white54, fontSize: 11),
+            style: TextStyle(
+              color: CyberpunkColors.veryLightGray.withValues(alpha: 0.54),
+              fontSize: 11,
+            ),
           ),
           const SizedBox(height: 8),
-          const Text(
+          Text(
             'timeline',
             style: TextStyle(
-              color: Colors.orange,
+              color: CyberpunkColors.orangePrimary,
               fontSize: 12,
               fontWeight: FontWeight.bold,
             ),
@@ -168,7 +172,7 @@ class _CardDetailSheetState extends State<CardDetailSheet> {
               padding: const EdgeInsets.symmetric(vertical: 4),
               child: Text(
                 'timeline error: $_error',
-                style: const TextStyle(color: Colors.red, fontSize: 11),
+                style: TextStyle(color: CyberpunkColors.redAlert, fontSize: 11),
               ),
             ),
           const SizedBox(height: 8),
@@ -179,12 +183,18 @@ class _CardDetailSheetState extends State<CardDetailSheet> {
                   key: const ValueKey('kanban-comment-input'),
                   controller: _commentController,
                   enabled: !_posting,
-                  style: const TextStyle(color: Colors.white, fontSize: 12),
-                  decoration: const InputDecoration(
+                  style: TextStyle(
+                    color: CyberpunkColors.veryLightGray,
+                    fontSize: 12,
+                  ),
+                  decoration: InputDecoration(
                     isDense: true,
                     hintText: 'add a comment…',
-                    hintStyle: TextStyle(color: Colors.white38, fontSize: 12),
-                    border: OutlineInputBorder(),
+                    hintStyle: TextStyle(
+                      color: CyberpunkColors.lightGray,
+                      fontSize: 12,
+                    ), // TX-1: white38 hint -> border-muted
+                    border: const OutlineInputBorder(),
                   ),
                   onSubmitted: (_) => _postComment(),
                 ),
@@ -194,7 +204,8 @@ class _CardDetailSheetState extends State<CardDetailSheet> {
                 key: const ValueKey('kanban-comment-send'),
                 onPressed: _posting ? null : _postComment,
                 style: FilledButton.styleFrom(
-                  backgroundColor: Colors.orange.shade700,
+                  backgroundColor: CyberpunkColors
+                      .orangeDark, // TX-1: shade700 -> primaryDark
                 ),
                 child: const Text('comment', style: TextStyle(fontSize: 12)),
               ),
@@ -234,7 +245,10 @@ class _TimelineRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 3),
       child: Text(
         '$time $kind by ${actor.toLowerCase()}$body',
-        style: const TextStyle(color: Colors.white70, fontSize: 11),
+        style: TextStyle(
+          color: CyberpunkColors.veryLightGray.withValues(alpha: 0.7),
+          fontSize: 11,
+        ),
       ),
     );
   }

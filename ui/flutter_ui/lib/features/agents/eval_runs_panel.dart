@@ -86,8 +86,11 @@ class _EvalRunsPanelState extends ConsumerState<EvalRunsPanel> {
           else if (_loading && _runs.isEmpty)
             const Center(child: CircularProgressIndicator())
           else if (_runs.isEmpty)
-            const Center(
-              child: Text('no eval runs', style: TextStyle(color: Colors.grey)),
+            Center(
+              child: Text(
+                'no eval runs',
+                style: TextStyle(color: CyberpunkColors.lightGray),
+              ), // TX-1: grey -> textMuted
             )
           else
             // Bounded + shrink-wrapped for the scrolling sidebar (no
@@ -113,12 +116,12 @@ class _EvalRunsPanelState extends ConsumerState<EvalRunsPanel> {
       color: CyberpunkColors.redAlert.withValues(alpha: 0.2),
       child: Row(
         children: [
-          const Icon(Icons.error_outline, size: 16, color: Colors.red),
+          Icon(Icons.error_outline, size: 16, color: CyberpunkColors.redAlert),
           const SizedBox(width: 6),
           Expanded(
             child: Text(
               _error!,
-              style: const TextStyle(color: Colors.red, fontSize: 10),
+              style: TextStyle(color: CyberpunkColors.redAlert, fontSize: 10),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
             ),

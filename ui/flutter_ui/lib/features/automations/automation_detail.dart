@@ -70,7 +70,7 @@ class _AutomationDetailPageState extends ConsumerState<AutomationDetailPage> {
 
     return BackgroundImage(
       child: Scaffold(
-        backgroundColor: Colors.transparent,
+        backgroundColor: CyberpunkColors.blackTransparent(0.0),
         appBar: AppBar(
           backgroundColor: CyberpunkColors.darkGray,
           leading: IconButton(

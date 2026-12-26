@@ -577,19 +577,28 @@ class _ChatMessageBubbleState extends ConsumerState<ChatMessageBubble> {
           ),
           const SizedBox(height: 4),
           if (_traceLoading)
-            const Text(
+            Text(
               'loading trace...',
-              style: TextStyle(color: Colors.white70, fontSize: 11),
+              style: TextStyle(
+                color: CyberpunkColors.veryLightGray.withValues(alpha: 0.7),
+                fontSize: 11,
+              ),
             )
           else if (rows == null)
-            const Text(
+            Text(
               'trace unavailable',
-              style: TextStyle(color: Colors.white70, fontSize: 11),
+              style: TextStyle(
+                color: CyberpunkColors.veryLightGray.withValues(alpha: 0.7),
+                fontSize: 11,
+              ),
             )
           else if (rows.isEmpty)
-            const Text(
+            Text(
               'no persisted tool calls',
-              style: TextStyle(color: Colors.white70, fontSize: 11),
+              style: TextStyle(
+                color: CyberpunkColors.veryLightGray.withValues(alpha: 0.7),
+                fontSize: 11,
+              ),
             )
           else
             for (final call in rows)
@@ -631,19 +640,28 @@ class _ChatMessageBubbleState extends ConsumerState<ChatMessageBubble> {
           ),
           const SizedBox(height: 4),
           if (_routeLoading)
-            const Text(
+            Text(
               'loading dispatch trace...',
-              style: TextStyle(color: Colors.white70, fontSize: 11),
+              style: TextStyle(
+                color: CyberpunkColors.veryLightGray.withValues(alpha: 0.7),
+                fontSize: 11,
+              ),
             )
           else if (rows == null)
-            const Text(
+            Text(
               'dispatch trace unavailable',
-              style: TextStyle(color: Colors.white70, fontSize: 11),
+              style: TextStyle(
+                color: CyberpunkColors.veryLightGray.withValues(alpha: 0.7),
+                fontSize: 11,
+              ),
             )
           else if (rows.isEmpty)
-            const Text(
+            Text(
               'no dispatch evidence recorded',
-              style: TextStyle(color: Colors.white70, fontSize: 11),
+              style: TextStyle(
+                color: CyberpunkColors.veryLightGray.withValues(alpha: 0.7),
+                fontSize: 11,
+              ),
             )
           else
             for (final row in rows)
@@ -655,8 +673,10 @@ class _ChatMessageBubbleState extends ConsumerState<ChatMessageBubble> {
                     if ((row['input_summary'] as String? ?? '').isNotEmpty)
                       Text(
                         row['input_summary'] as String,
-                        style: const TextStyle(
-                          color: Colors.white70,
+                        style: TextStyle(
+                          color: CyberpunkColors.veryLightGray.withValues(
+                            alpha: 0.7,
+                          ),
                           fontSize: 11,
                         ),
                       ),

@@ -48,8 +48,8 @@ class KanbanCardTile extends StatelessWidget {
             children: [
               Text(
                 card.title,
-                style: const TextStyle(
-                  color: Colors.white,
+                style: TextStyle(
+                  color: CyberpunkColors.veryLightGray,
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
                 ),
@@ -63,8 +63,10 @@ class KanbanCardTile extends StatelessWidget {
                   for (final m in meta)
                     Text(
                       m,
-                      style: const TextStyle(
-                        color: Colors.white54,
+                      style: TextStyle(
+                        color: CyberpunkColors.veryLightGray.withValues(
+                          alpha: 0.54,
+                        ),
                         fontSize: 11,
                       ),
                     ),
@@ -75,13 +77,16 @@ class KanbanCardTile extends StatelessWidget {
                         vertical: 1,
                       ),
                       decoration: BoxDecoration(
-                        color: Colors.white12,
+                        color: CyberpunkColors
+                            .midGray, // TX-1: label pill fill -> surfaceAlt
                         borderRadius: BorderRadius.circular(6),
                       ),
                       child: Text(
                         label.toLowerCase(),
-                        style: const TextStyle(
-                          color: Colors.white70,
+                        style: TextStyle(
+                          color: CyberpunkColors.veryLightGray.withValues(
+                            alpha: 0.7,
+                          ),
                           fontSize: 10,
                         ),
                       ),
@@ -95,10 +100,11 @@ class KanbanCardTile extends StatelessWidget {
                     key: ValueKey('kanban-move-${card.id}'),
                     tooltip: 'move',
                     enabled: true,
-                    icon: const Icon(
+                    icon: Icon(
                       Icons.open_with,
                       size: 16,
-                      color: Colors.white38,
+                      color: CyberpunkColors
+                          .lightGray, // TX-1: white38 icon -> border-muted (AX-3 contrast)
                     ),
                     itemBuilder: (context) => [
                       for (final target in moveTargets)
@@ -106,8 +112,10 @@ class KanbanCardTile extends StatelessWidget {
                           value: target.id,
                           child: Text(
                             target.name.toLowerCase(),
-                            style: const TextStyle(
-                              color: Colors.white70,
+                            style: TextStyle(
+                              color: CyberpunkColors.veryLightGray.withValues(
+                                alpha: 0.7,
+                              ),
                               fontSize: 12,
                             ),
                           ),

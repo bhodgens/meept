@@ -78,7 +78,8 @@ class _FindBarState extends ConsumerState<FindBar> {
               controller: _controller,
               focusNode: _focusNode,
               style: CyberpunkTypography.bodyMedium.copyWith(
-                color: Colors.white,
+                color: CyberpunkColors
+                    .veryLightGray, // TX-1: input text -> textPrimary
               ),
               cursorColor: CyberpunkColors.orangePrimary,
               decoration: InputDecoration(
@@ -174,7 +175,9 @@ class _FindBarState extends ConsumerState<FindBar> {
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           margin: const EdgeInsets.symmetric(horizontal: 2),
           decoration: BoxDecoration(
-            color: active ? CyberpunkColors.orangePrimary : Colors.transparent,
+            color: active
+                ? CyberpunkColors.orangePrimary
+                : CyberpunkColors.blackTransparent(0.0),
             border: Border.all(
               color: active
                   ? CyberpunkColors.orangePrimary

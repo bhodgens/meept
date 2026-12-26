@@ -88,7 +88,7 @@ class ExecutionRunsPanel extends ConsumerWidget {
               padding: const EdgeInsets.only(top: 4),
               child: Text(
                 state.error!,
-                style: const TextStyle(color: Colors.red, fontSize: 10),
+                style: TextStyle(color: CyberpunkColors.redAlert, fontSize: 10),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -106,12 +106,15 @@ class ExecutionRunsPanel extends ConsumerWidget {
               ),
             )
           else if (runs.isEmpty)
-            const Center(
+            Center(
               child: Padding(
-                padding: EdgeInsets.symmetric(vertical: 12),
+                padding: const EdgeInsets.symmetric(vertical: 12),
                 child: Text(
                   'no executions yet',
-                  style: TextStyle(color: Colors.grey, fontSize: 11),
+                  style: TextStyle(
+                    color: CyberpunkColors.lightGray,
+                    fontSize: 11,
+                  ),
                 ),
               ),
             )

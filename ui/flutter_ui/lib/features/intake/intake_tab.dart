@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'intake_status_view.dart';
+import '../../theme/colors.dart';
 
 /// Intake tab - GUI twin of the TUI's /intake report (issue #109 parity
 /// for the github-intake [intake] surface; structure mirrors
@@ -12,8 +13,13 @@ class IntakeTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      decoration: const BoxDecoration(
-        border: Border(left: BorderSide(color: Colors.black26, width: 1)),
+      decoration: BoxDecoration(
+        border: Border(
+          left: BorderSide(
+            color: CyberpunkColors.lightGray.withValues(alpha: 0.26),
+            width: 1,
+          ),
+        ),
       ),
       child: const IntakeStatusView(),
     );

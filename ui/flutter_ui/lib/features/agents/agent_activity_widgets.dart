@@ -80,7 +80,10 @@ class _HistogramPainter extends CustomPainter {
 
       // Dither: knock out alternating 2px checker cells inside the fill so
       // the bar reads as a pixel pattern, not a solid rectangle.
-      final knockout = Paint()..color = Colors.black.withValues(alpha: 0.55);
+      final knockout = Paint()
+        ..color = CyberpunkColors.black.withValues(
+          alpha: 0.55,
+        ); // TX-1: knockout follows active palette
       const cell = 2.0;
       var row = 0;
       for (var y = barRect.top; y < barRect.bottom; y += cell) {

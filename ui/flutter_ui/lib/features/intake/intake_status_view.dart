@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../providers/providers.dart';
 import '../../services/sdk_client.dart';
 import 'intake_models.dart';
+import '../../theme/colors.dart';
 
 /// Provider for the intake status snapshot (issue #109 GUI parity for the
 /// TUI's /intake view). Fetches through [sdkClientProvider] — the one
@@ -84,10 +85,10 @@ class _IntakeStatusViewState extends ConsumerState<IntakeStatusView> {
         children: [
           Row(
             children: [
-              const Text(
+              Text(
                 'intake status',
                 style: TextStyle(
-                  color: Colors.orange,
+                  color: CyberpunkColors.orangePrimary,
                   fontSize: 16,
                   fontWeight: FontWeight.bold,
                 ),
@@ -97,9 +98,12 @@ class _IntakeStatusViewState extends ConsumerState<IntakeStatusView> {
                 onPressed: st.isLoading
                     ? null
                     : () => ref.read(intakeStatusProvider.notifier).load(),
-                child: const Text(
+                child: Text(
                   'refresh',
-                  style: TextStyle(color: Colors.white70, fontSize: 12),
+                  style: TextStyle(
+                    color: CyberpunkColors.veryLightGray.withValues(alpha: 0.7),
+                    fontSize: 12,
+                  ),
                 ),
               ),
             ],
@@ -118,7 +122,10 @@ class _IntakeStatusViewState extends ConsumerState<IntakeStatusView> {
               children: [
                 Text(
                   'intake error: ${st.error}',
-                  style: const TextStyle(color: Colors.red, fontSize: 12),
+                  style: TextStyle(
+                    color: CyberpunkColors.redAlert,
+                    fontSize: 12,
+                  ),
                 ),
                 const SizedBox(height: 8),
                 FilledButton.tonal(
@@ -212,8 +219,8 @@ class _Row extends StatelessWidget {
             width: 110,
             child: Text(
               label,
-              style: const TextStyle(
-                color: Colors.grey,
+              style: TextStyle(
+                color: CyberpunkColors.lightGray,
                 fontSize: 12,
                 fontFamily: 'SourceCodePro',
               ),
@@ -222,8 +229,8 @@ class _Row extends StatelessWidget {
           Expanded(
             child: Text(
               value,
-              style: const TextStyle(
-                color: Colors.white70,
+              style: TextStyle(
+                color: CyberpunkColors.veryLightGray.withValues(alpha: 0.7),
                 fontSize: 12,
                 fontFamily: 'SourceCodePro',
               ),

@@ -298,7 +298,7 @@ class _SlashAutocompleteState extends State<SlashAutocomplete> {
           borderRadius: BorderRadius.circular(4),
         ),
         child: Material(
-          color: Colors.transparent,
+          color: CyberpunkColors.blackTransparent(0.0),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [

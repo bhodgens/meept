@@ -20,6 +20,7 @@ import '../../theme/typography.dart';
 import 'overwatch_models.dart';
 import 'overwatch_provider.dart';
 import 'overwatch_theme.dart';
+import '../../theme/colors.dart';
 
 /// Drill detail pane for the selected mission (or an explicit mission).
 ///
@@ -583,7 +584,7 @@ class _PhaseChip extends StatelessWidget {
           borderRadius: BorderRadius.circular(2),
           color: role.live
               ? role.color.withValues(alpha: 0.12)
-              : Colors.transparent,
+              : CyberpunkColors.blackTransparent(0.0),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -675,7 +676,9 @@ class _TabBar extends StatelessWidget {
         decoration: BoxDecoration(
           border: Border(
             bottom: BorderSide(
-              color: sel ? OverwatchColors.info : Colors.transparent,
+              color: sel
+                  ? OverwatchColors.info
+                  : CyberpunkColors.blackTransparent(0.0),
               width: 2,
             ),
           ),
@@ -864,7 +867,7 @@ class _StepRow extends StatelessWidget {
                 strokeAlign: BorderSide.strokeAlignCenter,
               ),
               color: mark == _StepMark.queue
-                  ? Colors.transparent
+                  ? CyberpunkColors.blackTransparent(0.0)
                   : color.withValues(alpha: mark == _StepMark.run ? 0.5 : 1.0),
             ),
           ),

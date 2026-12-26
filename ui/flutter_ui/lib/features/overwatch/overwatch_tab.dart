@@ -24,6 +24,7 @@ import 'board_view.dart';
 import 'mission_panes.dart';
 import 'overwatch_provider.dart';
 import 'overwatch_theme.dart';
+import '../../theme/colors.dart';
 
 /// The Overwatch tab (routed from `GuiSection.overwatch` in the section body
 /// router).
@@ -85,7 +86,7 @@ class _OverwatchTabState extends ConsumerState<OverwatchTab> {
     return BackgroundImage(
       child: Container(
         key: const ValueKey('overwatch-tab'),
-        color: Colors.transparent,
+        color: CyberpunkColors.blackTransparent(0.0),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

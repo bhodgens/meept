@@ -21,7 +21,12 @@ const Map<String, Map<String, String>> kTokensData = {
     'surfaceAlt': '#2A2A2A',
     'border': '#333333',
     'textPrimary': '#E0E0E0',
-    'textMuted': '#6B7280',
+    // 2026-12-26 (TX-1/AX-3 contrast wave): textMuted #6B7280 -> #8A93A3.
+    // Old: 3.60:1 on surface (AA FAIL for body text). New: 5.62:1 on
+    // surface, 4.64:1 on surfaceAlt — AA PASS. Mirrors tokens.json5
+    // byte-for-byte; equals the meept house value (GUI-C6), so
+    // house_variant_test.dart's two-role-diff pin still holds.
+    'textMuted': '#8A93A3',
     'terminalGreen': '#33FF33',
     'terminalAmber': '#FFB000',
     'backgroundTint': '#33200A',

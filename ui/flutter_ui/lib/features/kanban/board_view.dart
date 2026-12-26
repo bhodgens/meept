@@ -321,14 +321,20 @@ class _KanbanBoardViewState extends ConsumerState<KanbanBoardView> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const Text(
+            Text(
               'sidecar not running',
-              style: TextStyle(color: Colors.orange, fontSize: 13),
+              style: TextStyle(
+                color: CyberpunkColors.orangePrimary,
+                fontSize: 13,
+              ),
             ),
             const SizedBox(height: 4),
-            const Text(
+            Text(
               'set [kanban].enabled=true and [kanban].sidecar_enabled=true, then restart the daemon',
-              style: TextStyle(color: Colors.white70, fontSize: 12),
+              style: TextStyle(
+                color: CyberpunkColors.veryLightGray.withValues(alpha: 0.7),
+                fontSize: 12,
+              ),
             ),
             const SizedBox(height: 4),
             Padding(
@@ -336,7 +342,10 @@ class _KanbanBoardViewState extends ConsumerState<KanbanBoardView> {
               child: Text(
                 _connectionMessage!,
                 textAlign: TextAlign.center,
-                style: const TextStyle(color: Colors.white38, fontSize: 11),
+                style: TextStyle(
+                  color: CyberpunkColors.lightGray,
+                  fontSize: 11,
+                ), // TX-1: white38 -> border-muted (AX-3 contrast)
               ),
             ),
             const SizedBox(height: 8),
@@ -356,7 +365,7 @@ class _KanbanBoardViewState extends ConsumerState<KanbanBoardView> {
           children: [
             Text(
               'kanban error: $_error',
-              style: const TextStyle(color: Colors.red, fontSize: 12),
+              style: TextStyle(color: CyberpunkColors.redAlert, fontSize: 12),
             ),
             const SizedBox(height: 8),
             FilledButton.tonal(
@@ -368,10 +377,13 @@ class _KanbanBoardViewState extends ConsumerState<KanbanBoardView> {
       );
     }
     if (_columns.isEmpty) {
-      return const Center(
+      return Center(
         child: Text(
           'no columns yet',
-          style: TextStyle(color: Colors.white54, fontSize: 12),
+          style: TextStyle(
+            color: CyberpunkColors.veryLightGray.withValues(alpha: 0.54),
+            fontSize: 12,
+          ),
         ),
       );
     }
@@ -395,8 +407,8 @@ class _KanbanBoardViewState extends ConsumerState<KanbanBoardView> {
           children: [
             Text(
               _legend(column),
-              style: const TextStyle(
-                color: Colors.orange,
+              style: TextStyle(
+                color: CyberpunkColors.orangePrimary,
                 fontSize: 13,
                 fontWeight: FontWeight.bold,
               ),
@@ -404,10 +416,13 @@ class _KanbanBoardViewState extends ConsumerState<KanbanBoardView> {
             const SizedBox(height: 6),
             Expanded(
               child: cards.isEmpty
-                  ? const Center(
+                  ? Center(
                       child: Text(
                         'no cards',
-                        style: TextStyle(color: Colors.white38, fontSize: 12),
+                        style: TextStyle(
+                          color: CyberpunkColors.lightGray,
+                          fontSize: 12,
+                        ), // TX-1: white38 -> border-muted (AX-3 contrast)
                       ),
                     )
                   : ListView.builder(
@@ -455,10 +470,10 @@ class _Header extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 12, 12, 4),
       child: Row(
         children: [
-          const Text(
+          Text(
             'kanban board',
             style: TextStyle(
-              color: Colors.orange,
+              color: CyberpunkColors.orangePrimary,
               fontSize: 16,
               fontWeight: FontWeight.bold,
             ),
@@ -469,7 +484,10 @@ class _Header extends StatelessWidget {
               key: const ValueKey('kanban-board-selector'),
               value: selectedBoardId,
               dropdownColor: CyberpunkColors.darkGray,
-              style: const TextStyle(color: Colors.white70, fontSize: 12),
+              style: TextStyle(
+                color: CyberpunkColors.veryLightGray.withValues(alpha: 0.7),
+                fontSize: 12,
+              ),
               items: [
                 for (final b in boards)
                   DropdownMenuItem(
@@ -492,7 +510,10 @@ class _Header extends StatelessWidget {
               child: Text(
                 linkNote!.toLowerCase(),
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: Colors.amber, fontSize: 11),
+                style: TextStyle(
+                  color: CyberpunkColors.yellowWarning,
+                  fontSize: 11,
+                ), // TX-1: amber -> warning
               ),
             ),
           ] else
@@ -501,7 +522,7 @@ class _Header extends StatelessWidget {
             key: const ValueKey('kanban-refresh'),
             tooltip: 'refresh',
             iconSize: 16,
-            color: Colors.white70,
+            color: CyberpunkColors.veryLightGray.withValues(alpha: 0.7),
             onPressed: loading ? null : onRefresh,
             icon: loading
                 ? const SizedBox(

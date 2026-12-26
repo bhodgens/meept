@@ -64,7 +64,7 @@ class _SessionInfoOverlayState extends State<SessionInfoOverlay>
   @override
   Widget build(BuildContext context) {
     return Dialog(
-      backgroundColor: Colors.transparent,
+      backgroundColor: CyberpunkColors.blackTransparent(0.0),
       insetPadding: EdgeInsets.zero,
       child: SizedBox.expand(
         child: Container(
@@ -99,7 +99,7 @@ class _SessionInfoOverlayState extends State<SessionInfoOverlay>
                 // below it — otherwise Flutter asserts that ListTile ink /
                 // selectedTileColor is hidden by that DecoratedBox.
                 child: Material(
-                  color: Colors.transparent,
+                  color: CyberpunkColors.blackTransparent(0.0),
                   child: IndexedStack(
                     index: _selectedTabIndex,
                     children: const [
@@ -242,12 +242,12 @@ class _TabBar extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: isSelected
                       ? CyberpunkColors.orangePrimary.withValues(alpha: 0.1)
-                      : Colors.transparent,
+                      : CyberpunkColors.blackTransparent(0.0),
                   border: Border(
                     bottom: BorderSide(
                       color: isSelected
                           ? CyberpunkColors.orangePrimary
-                          : Colors.transparent,
+                          : CyberpunkColors.blackTransparent(0.0),
                       width: 2,
                     ),
                   ),

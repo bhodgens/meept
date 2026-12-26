@@ -45,6 +45,7 @@ import '../../../widgets/loading.dart' show LoadBar, InlineSpinner;
 // status spans; the pending-changes count comes from
 // `providers/session_pending_changes.dart` (re-exported by providers.dart).
 import '../../../widgets/status_bar.dart' show memoryReviewPendingProvider;
+import '../../../theme/colors.dart';
 
 /// Width of the column (GUI-C2 as amended 2026-12-25: fixed 288, no min/max
 /// resize range).
@@ -730,7 +731,9 @@ class _SessionRow extends ConsumerWidget {
             color: selected ? palette.surfaceAlt : null,
             border: Border(
               left: BorderSide(
-                color: selected ? palette.primary : Colors.transparent,
+                color: selected
+                    ? palette.primary
+                    : CyberpunkColors.blackTransparent(0.0),
                 width: kSessionRowRuleWidth,
               ),
             ),

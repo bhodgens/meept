@@ -17,7 +17,7 @@ class AgentProgressIndicator extends StatelessWidget {
   }
 
   Color _getColorForTier(int tier, bool isError) {
-    if (isError) return Colors.red[300]!;
+    if (isError) return CyberpunkColors.redAlert; // TX-1: red300 -> error role
     switch (tier) {
       case 0:
         return CyberpunkColors.lightGray;
@@ -44,7 +44,11 @@ class AgentProgressIndicator extends StatelessWidget {
 
   Widget _buildIndicator(bool isError) {
     if (isError) {
-      return const Icon(Icons.error_outline, color: Colors.red, size: 16);
+      return Icon(
+        Icons.error_outline,
+        color: CyberpunkColors.redAlert,
+        size: 16,
+      ); // TX-1
     }
     return SizedBox(
       width: 12,
@@ -63,7 +67,9 @@ class AgentProgressIndicator extends StatelessWidget {
     final error = isError;
     final messageColor = _getColorForTier(progress.tier, error);
     final fontStyle = _getFontStyleForTier(progress.tier, error);
-    final agentColor = error ? Colors.red[300]! : CyberpunkColors.orangePrimary;
+    final agentColor = error
+        ? CyberpunkColors.redAlert
+        : CyberpunkColors.orangePrimary; // TX-1
 
     // Wrap instead of hard-cutting (leaf 08): the old substring(0, 57)
     // destroyed long tool summaries mid-word. SoftWrap handles overflow.
