@@ -18,15 +18,13 @@
 //	G1  the config-tier fix DOES reach the executor request (temp 0.1 on
 //	    the wire through the resolver -> SwitchModel lane);
 //	G2  the artifact lands (T1/A4 shape holds on the hermetic twin);
-//	G3  RESIDUAL PIN (documented wiring gap, follow-up filed): the
-//	    loop-side executor gates never fire on registry-created step
-//	    loops — createLoop (internal/agent/registry.go) builds the loop
-//	    WITHOUT WithAgentSpec(spec), so l.spec is nil for every
+//	G3  the loop-side executor gates DO fire on registry-created step
+//	    loops (issue #316 wiring fix): createLoop passes
+//	    WithAgentSpec(spec), so l.spec carries the role on every
 //	    dispatched step job and the three spec.Role == RoleExecutor gates
 //	    (tool_choice=required mark, LFM exemplar section, iteration-1
-//	    assistant prefill) are dead in production. If the wiring is
-//	    fixed, THIS test fails at the residual assertions — update it to
-//	    the desired shape then (they are marked with FIX-AFTER-WIRING).
+//	    assistant prefill) reach the wire. These assertions were the
+//	    FIX-AFTER-WIRING residual pins; they are now positive assertions.
 package naiveuserchat
 
 import (
@@ -51,10 +49,13 @@ func lfmShapedModelsHook(models string) string {
 	return out
 }
 
-// execReqFor finds the coder step's streaming request: tools include
-// file_write AND the last user message carries the step description.
-// (The planner loop also ships tool definitions; the step-text filter
-// disambiguates.) Returns nil when no request matches.
+// execReqFor finds the coder step's FIRST streaming request: tools include
+// file_write AND some message carries the step description. (The planner
+// loop also ships tool definitions; the step-text filter disambiguates.)
+// The text may ride the last user message OR be pushed back by the
+// iteration-1 assistant prefill (issue #316: the prefill is appended AFTER
+// the conversation, so the step text is no longer the final entry). Returns
+// nil when no request matches.
 func execReqFor(s *harness.Stack) map[string]any {
 	for _, req := range s.Fake.Requests() {
 		stream, _ := req["stream"].(bool)
@@ -77,10 +78,16 @@ func execReqFor(s *harness.Stack) map[string]any {
 		if len(msgs) == 0 {
 			continue
 		}
-		last, _ := msgs[len(msgs)-1].(map[string]any)
-		text, _ := last["content"].(string)
-		if strings.Contains(text, "hello.txt") {
-			return req
+		for _, m := range msgs {
+			mm, _ := m.(map[string]any)
+			role, _ := mm["role"].(string)
+			if role != "user" {
+				continue
+			}
+			text, _ := mm["content"].(string)
+			if strings.Contains(text, "hello.txt") {
+				return req
+			}
 		}
 	}
 	return nil
@@ -128,19 +135,19 @@ func TestIssue57_LFMWireShapeOnExecutorTurn(t *testing.T) {
 		t.Errorf("G1: step request temperature = %v, want 0.1 (ce6dfbdda through resolver -> SwitchModel)", execReq["temperature"])
 	}
 
-	// G3: RESIDUAL — the loop-side executor gates. These assert the
-	// CURRENT (broken) shape: registry createLoop never passes
-	// WithAgentSpec(spec), so l.spec == nil on every dispatched step job
-	// and the executor branches (internal/agent/loop_reasoning_cycle.go
-	// line ~621, tool_exemplar.go line ~53) are unreachable in production.
-	// FIX-AFTER-WIRING: when the follow-up wires the spec onto registry
-	// loops, flip all three to the positive assertions and keep them.
-	if tc, _ := execReq["tool_choice"].(string); tc == "required" {
-		t.Error("FIX-AFTER-WIRING: tool_choice now reaches the step request — the spec wiring was fixed; flip this to a positive assertion (and the exemplar/prefill checks below)")
-	} else {
-		t.Logf("residual (documented, follow-up issue): tool_choice=%q despite cfg tool_choice=required — executor gate dead (l.spec nil on registry loops)", tc)
+	// G3 (FLIPPED by the #316 wiring fix — formerly the FIX-AFTER-WIRING
+	// residual pins): the loop-side executor gates now fire on the
+	// registry-created step loop. createLoop passes WithAgentSpec(spec),
+	// so l.spec carries RoleExecutor on every dispatched step job and the
+	// tool_choice mark, exemplar section, and iteration-1 prefill reach
+	// the wire.
+	if tc, _ := execReq["tool_choice"].(string); tc != "required" {
+		t.Errorf("REGRESSION (#316): step request tool_choice = %q, want \"required\" — the executor action-turn mark must reach the wire on registry loops", tc)
 	}
 	msgs, _ := execReq["messages"].([]any)
+	if len(msgs) == 0 {
+		t.Fatal("step request carried no messages")
+	}
 	sawExemplar := false
 	for _, m := range msgs {
 		mm, _ := m.(map[string]any)
@@ -150,19 +157,18 @@ func TestIssue57_LFMWireShapeOnExecutorTurn(t *testing.T) {
 			sawExemplar = true
 		}
 	}
-	if sawExemplar {
-		t.Error("FIX-AFTER-WIRING: exemplar section now reaches the step prompt — flip this to a positive assertion")
-	} else {
-		t.Log("residual (documented, follow-up issue): exemplar section absent from the step system prompt — same dead executor gate")
+	if !sawExemplar {
+		t.Error("REGRESSION (#316): exemplar section absent from the step system prompt — the executor+LFM gate must fire on registry loops")
 	}
-	if len(msgs) > 0 {
-		last, _ := msgs[len(msgs)-1].(map[string]any)
-		role, _ := last["role"].(string)
-		content, _ := last["content"].(string)
-		if role == "assistant" && strings.HasPrefix(content, `{"name": "file_write"`) {
-			t.Error("FIX-AFTER-WIRING: iteration-1 assistant prefill now rides the step request — flip this to a positive assertion")
-		} else {
-			t.Logf("residual (documented, follow-up issue): no assistant prefill on the first step request (last role=%q) — executor gate dead", role)
-		}
+	// The iteration-1 assistant prefill rides the request as the FINAL
+	// message (llm.WithAssistantPrefill appends the partial tool call
+	// after the conversation; the client continues it). The first
+	// executor request of the step ends with it — execReqFor returns the
+	// first matching request by capture order.
+	last, _ := msgs[len(msgs)-1].(map[string]any)
+	role, _ := last["role"].(string)
+	content, _ := last["content"].(string)
+	if role != "assistant" || !strings.HasPrefix(content, `{"name": "file_`) {
+		t.Errorf("REGRESSION (#316): no iteration-1 assistant prefill on the first step request (last role=%q content=%.80q) — the executor prefill gate must fire", role, content)
 	}
 }

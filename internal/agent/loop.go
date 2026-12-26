@@ -124,9 +124,15 @@ type AgentLoop struct {
 	wg      sync.WaitGroup // tracks best-effort background goroutines (learning, shadow)
 
 	// Core components
-	llm             llm.Chatter          // Interface for LLM operations (Client or ProviderManager)
-	llmClient       *llm.Client          // Concrete client for config access (may be nil if using ProviderManager)
-	contextFirewall *llm.ContextFirewall // Reference to the context firewall wrapper (nil if not enabled)
+	llm       llm.Chatter // Interface for LLM operations (Client or ProviderManager)
+	llmClient *llm.Client // Concrete client for config access (may be nil if using ProviderManager)
+	// lastResolvedModel is the *ModelConfig the CURRENT turn's alias
+	// resolution picked (request-scoped resolved model), recorded so the
+	// model-identity readers (currentModelInfo) work under the
+	// multi-provider wiring where llmClient is nil (issue #316). Guarded
+	// by l.mu. Nil until a turn resolves an alias.
+	lastResolvedModel *llm.ModelConfig
+	contextFirewall   *llm.ContextFirewall // Reference to the context firewall wrapper (nil if not enabled)
 	// progressiveCompactor is the C6 background summarizer lane handle
 	// (context-engineering 04-03): constructed in NewAgentLoop when
 	// [compaction.progressive].enabled and a chatter is available; also

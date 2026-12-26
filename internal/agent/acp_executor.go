@@ -366,11 +366,12 @@ func (l *AgentLoop) ACPExecutor() *ACPExecutor {
 }
 
 // acpTurnDecision resolves the executor branch (dim 3A) for one turn. The
-// loop's own spec wins; registry-built loops are constructed without a
-// spec option, so the shared AgentRegistry resolves it by agent id.
-// isACPTurn reports whether the turn must route through the external
-// harness (spec.Executor == "acp"); acpExec is the injected executor (nil
-// = not wired).
+// loop's own spec wins (registry-built loops carry it since the #316
+// wiring); the shared AgentRegistry lookup by agent id remains the
+// fallback for loops constructed without a spec option. isACPTurn reports
+// whether the turn must route through the external harness
+// (spec.Executor == "acp"); acpExec is the injected executor (nil = not
+// wired).
 func (l *AgentLoop) acpTurnDecision() (spec *AgentSpec, acpExec *ACPExecutor, isACPTurn bool) {
 	l.mu.RLock()
 	spec = l.spec

@@ -25,8 +25,20 @@ type AgentResponse struct {
 }
 
 // resolveInferenceParams builds chat options that merge model defaults with agent overrides.
-// Agent spec values take precedence when set, otherwise model defaults apply.
-func (l *AgentLoop) resolveInferenceParams() []llm.ChatOption {
+//
+// Issue #316 revived this lane (registry loops now carry a spec — it had NO
+// production caller before, so agent-tier constraints never reached the
+// wire). Precedence ruling at revival: a resolved model config that DECLARES
+// a sampling value (Temperature/TopP > 0, non-zero penalties, non-empty
+// stops) keeps its value — the model tier is where measured per-model
+// sampling pins live (issue #57: LFM2.5 tool-call format is fragile above
+// temp 0.1, pinned in models.json5 for exactly that reason). An agent-tier
+// constraint then fills in only where the model is SILENT, and model
+// config defaults fill the rest. This mirrors the tool_choice contract: the
+// model opts in, the caller marks the turn — the wire value needs both.
+// modelCfg may be nil (no resolution yet / unwired client): every agent
+// constraint then applies.
+func (l *AgentLoop) resolveInferenceParams(modelCfg *llm.ModelConfig) []llm.ChatOption {
 	var opts []llm.ChatOption
 
 	// If no spec, return empty options (model defaults will be used)
@@ -36,24 +48,50 @@ func (l *AgentLoop) resolveInferenceParams() []llm.ChatOption {
 
 	constraints := &l.spec.Constraints
 
-	// Apply inference parameter overrides from agent constraints
-	if constraints.Temperature != nil {
+	// Apply inference parameter overrides from agent constraints (gated on
+	// the resolved model's own declarations, see precedence note above).
+	if constraints.Temperature != nil && !(modelCfg != nil && modelCfg.Temperature > 0) {
 		opts = append(opts, llm.WithTemperature(*constraints.Temperature))
 	}
-	if constraints.TopP != nil {
+	if constraints.TopP != nil && !(modelCfg != nil && modelCfg.TopP > 0) {
 		opts = append(opts, llm.WithTopP(*constraints.TopP))
 	}
-	if constraints.FrequencyPenalty != nil {
+	if constraints.FrequencyPenalty != nil && !(modelCfg != nil && modelCfg.FrequencyPenalty != 0) {
 		opts = append(opts, llm.WithFrequencyPenalty(*constraints.FrequencyPenalty))
 	}
-	if constraints.PresencePenalty != nil {
+	if constraints.PresencePenalty != nil && !(modelCfg != nil && modelCfg.PresencePenalty != 0) {
 		opts = append(opts, llm.WithPresencePenalty(*constraints.PresencePenalty))
 	}
-	if len(constraints.StopSequences) > 0 {
+	if len(constraints.StopSequences) > 0 && !(modelCfg != nil && len(modelCfg.StopSequences) > 0) {
 		opts = append(opts, llm.WithStopSequences(constraints.StopSequences))
 	}
 
 	return opts
+}
+
+// currentModelConfig returns the effective model config for sampling
+// precedence (issue #316): the concrete client's config first (it carries
+// the SwitchModel state under single-client wiring), else this turn's
+// request-scoped resolved model (multi-provider wiring), else the chatter's
+// own Config (ProviderManager primary), else nil. Same fallback tiers as
+// currentModelInfo.
+func (l *AgentLoop) currentModelConfig() *llm.ModelConfig {
+	l.modelMu.Lock()
+	llmClientSnap := l.llmClient
+	l.modelMu.Unlock()
+	if llmClientSnap != nil {
+		if cfg := llmClientSnap.Config(); cfg != nil {
+			return cfg
+		}
+	}
+	l.mu.RLock()
+	resolved := l.lastResolvedModel
+	chatter := l.llm
+	l.mu.RUnlock()
+	if resolved != nil {
+		return resolved
+	}
+	return chatterIdentityConfig(chatter)
 }
 
 // SetGuardFallback arms the reply-guard fallback for the next response
@@ -71,14 +109,70 @@ func (l *AgentLoop) SetGuardFallback(digestBlock string) {
 }
 
 // currentModelInfo returns the current model ID and provider ID for logging.
+//
+// Issue #316 identity fallback: under the multi-provider daemon wiring the
+// chatter is the ProviderManager (l.llmClient stays nil), so the concrete-
+// client read alone reported ("unknown","unknown") and the LFM-family gates
+// (exemplar section, nudge-time prefill retry) could never fire. Precedence:
+//  1. the concrete client's config (exact for single-client wiring),
+//  2. the model THIS turn's alias resolution picked (request-scoped
+//     resolved model, stamped below at both resolve sites),
+//  3. the chatter's own Config() — the ProviderManager returns its primary
+//     provider's config, a best-effort identity when no resolution ran.
 func (l *AgentLoop) currentModelInfo() (modelID, providerID string) {
-	if l.llmClient != nil {
-		cfg := l.llmClient.Config()
-		if cfg != nil {
+	l.modelMu.Lock()
+	llmClientSnap := l.llmClient
+	l.modelMu.Unlock()
+	if llmClientSnap != nil {
+		if cfg := llmClientSnap.Config(); cfg != nil {
 			return cfg.ModelID, cfg.ProviderID
 		}
 	}
+	l.mu.RLock()
+	resolved := l.lastResolvedModel
+	chatter := l.llm
+	l.mu.RUnlock()
+	if resolved != nil && (resolved.ModelID != "" || resolved.ProviderID != "") {
+		return resolved.ModelID, resolved.ProviderID
+	}
+	if cfg := chatterIdentityConfig(chatter); cfg != nil {
+		return cfg.ModelID, cfg.ProviderID
+	}
 	return "unknown", "unknown"
+}
+
+// chatterIdentityConfig returns the model identity a chatter reports,
+// unwrapping the ContextFirewall wrapper (its own .model slot can hold a
+// zero config while the inner client/manager carries the real identity) and
+// rejecting configs with no usable identity so the caller can fall through.
+// Nil-safe on every tier.
+func chatterIdentityConfig(chatter llm.Chatter) *llm.ModelConfig {
+	for chatter != nil {
+		if fw, ok := chatter.(interface{ Inner() llm.Chatter }); ok {
+			if inner := fw.Inner(); inner != nil && inner != chatter {
+				chatter = inner
+				continue
+			}
+		}
+		cfg := chatter.Config()
+		if cfg != nil && (cfg.ModelID != "" || cfg.ProviderID != "") {
+			return cfg
+		}
+		return nil
+	}
+	return nil
+}
+
+// setLastResolvedModel records the model config this turn's alias resolution
+// picked, for the currentModelInfo identity fallback (issue #316). Guarded by
+// l.mu like the other loop fields; nil-safe (unset stays unset).
+func (l *AgentLoop) setLastResolvedModel(mc *llm.ModelConfig) {
+	if mc == nil {
+		return
+	}
+	l.mu.Lock()
+	l.lastResolvedModel = mc
+	l.mu.Unlock()
 }
 
 // applyTerminateReplyGuard runs the reply guard's classification over the
