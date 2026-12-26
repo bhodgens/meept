@@ -157,6 +157,13 @@ func stageS12SessionStore(c *Components, cfg *config.Config, logger *slog.Logger
 		// both teardownStoreHook instances carry it.
 		activityTracker := session.NewActivityTracker()
 		storeHook := teardownStoreHook{coordinator: coordinator, tracker: activityTracker}
+		// AUTO-PROJECT cleanup tie-in (project-model proposal §2.4):
+		// archive/delete events sweep orphaned auto-minted projects.
+		// Wired only when the auto root is armed (opt-in feature).
+		if c.ProjectManager != nil && c.ProjectManager.AutoProjectRootWired() {
+			storeHook.autoProjectSweeper = c.ProjectManager
+			storeHook.autoProjectReferencer = c.autoProjectReferencer
+		}
 		c.SessionStore.SetLifecycleHook(storeHook)
 		// The tracker is SHARED with the LLM call path: the
 		// ProviderManager feed (SetSessionActivityCallback below) records
@@ -574,6 +581,24 @@ func stageS14SessionHandler(c *Components, cfg *config.Config, logger *slog.Logg
 			// Wire session store into project manager for bulk path updates on rename.
 			if c.SessionStore != nil {
 				pm.SetSessionStore(c.SessionStore)
+			}
+			// AUTO-PROJECT MINT (project-model proposal §2): opt-in
+			// auto-binding of UNBOUND sessions. Root default is the
+			// DAEMON-HOME auto-projects dir (cfg.Daemon.DataDir — the
+			// ~/.meept/MEEPT_HOME-rooted data dir), never repo-relative:
+			// an UNBOUND session has no repo context by definition
+			// (proposal §2.1). sessions.auto_project_root overrides.
+			if cfg.Session.AutoProject == "on" {
+				autoRoot := cfg.Session.AutoProjectRoot
+				if autoRoot == "" {
+					autoRoot = filepath.Join(cfg.Daemon.DataDir, "auto-projects")
+				}
+				resolver := sessionProjectResolver{pm: pm}
+				c.SessionHandler.SetAutoProject(cfg.Session.AutoProject, autoRoot, resolver.listAutoProjectCandidates)
+				pm.SetAutoProjectRoot(autoRoot)
+				logger.Info("Auto-project minting enabled for unbound sessions",
+					"root", autoRoot,
+				)
 			}
 			logger.Info("Project manager initialized",
 				"base_dir", cfg.Projects.BaseDir,

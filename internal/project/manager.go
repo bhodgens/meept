@@ -24,6 +24,9 @@ type ProjectManager struct {
 	cfg          config.ProjectsConfig
 	logger       *slog.Logger
 	sessionStore SessionPathUpdater
+	// autoProjectRoot is the auto-project mint/cleanup root (absolute;
+	// empty = feature unwired). Set via SetAutoProjectRoot at boot.
+	autoProjectRoot string
 }
 
 // SessionPathUpdater is the narrow interface needed for bulk session path updates.
@@ -608,6 +611,27 @@ func (pm *ProjectManager) CreateOrResolve(ctx context.Context, arg string) (*Pro
 		return existing, nil
 	}
 
+	return pm.MintGitProject(ctx, localPath, arg)
+}
+
+// MintGitProject provisions a project directory and registers it: mkdir,
+// git init (when no .git), sidecar write, store register. This is the
+// SHORTHAND lane's tail of CreateOrResolve, extracted so the auto-project
+// mint (absolute root/<slug> dirs, whose lane skips the shorthand branch)
+// provisions identically — one mint implementation, never a fork.
+// Idempotent-ish: an already-registered path is caught by the caller's
+// GetProjectByPath probe; an existing sidecar reuses its project id.
+func (pm *ProjectManager) MintGitProject(ctx context.Context, localPath, name string) (*Project, error) {
+	// Already registered (or adopted via sidecar): return as-is.
+	if existing, err := pm.store.GetProjectByPath(ctx, localPath); err == nil && existing != nil {
+		return existing, nil
+	}
+	if sidecarID, _ := pm.ReadSidecarID(localPath); sidecarID != "" {
+		if existing, err := pm.store.GetProject(ctx, sidecarID); err == nil && existing != nil {
+			return existing, nil
+		}
+	}
+
 	// Create directory, git init, write sidecar, register.
 	if err := os.MkdirAll(localPath, 0o755); err != nil {
 		return nil, fmt.Errorf("create project dir: %w", err)
@@ -638,7 +662,7 @@ func (pm *ProjectManager) CreateOrResolve(ctx context.Context, arg string) (*Pro
 	}
 
 	// Use the sidecar ID if it exists, otherwise generate a new one.
-	id := sidecarID
+	id, _ := pm.ReadSidecarID(localPath)
 	if id == "" {
 		id = pm.generateShortID()
 	}
@@ -650,7 +674,7 @@ func (pm *ProjectManager) CreateOrResolve(ctx context.Context, arg string) (*Pro
 
 	p := &Project{
 		ID:        id,
-		Name:      arg,
+		Name:      name,
 		Mode:      ModeGit,
 		LocalPath: localPath,
 		Branch:    branch,
@@ -661,9 +685,9 @@ func (pm *ProjectManager) CreateOrResolve(ctx context.Context, arg string) (*Pro
 		return nil, fmt.Errorf("create project: %w", err)
 	}
 
-	pm.logger.Info("created project from shorthand",
+	pm.logger.Info("minted git project",
 		"id", id,
-		"name", arg,
+		"name", name,
 		"path", localPath,
 	)
 

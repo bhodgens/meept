@@ -1389,6 +1389,12 @@
     "legacy_truncation": false,         // Revert to old message deletion behavior
     "branches_enabled": false,          // Branch feature disabled by default (deprecated; use threads)
     "threads_enabled": true,            // Thread-based context partitioning (recommended)
+    "auto_project": "off",              // Auto-bind UNBOUND sessions: "off" | "on"
+                                        // On: relevant existing project (name/path match)
+                                        // else mint <root>/<topic-slug>-<id> (git-inited).
+                                        // Off (default): session stays unbound.
+    "auto_project_root": "",            // Mint root override; empty = ~/.meept/auto-projects
+                                        // (daemon-home-relative, NOT repo-relative).
   },
 
   // Calendar integration

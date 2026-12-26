@@ -49,7 +49,14 @@ import '../../../widgets/loading.dart'
 // `providers/session_pending_changes.dart` (re-exported by providers.dart).
 import '../../../widgets/status_bar.dart' show memoryReviewPendingProvider;
 import '../../../theme/colors.dart';
-import 'new_session_menu.dart';
+// Hierarchy-era rework (2026-12-26, owner picks): `+ new` opens the MODAL
+// browser (new_session_modal.dart), not the dropdown menu — that menu
+// (new_session_menu.dart) is deleted as superseded.
+import 'new_session_modal.dart';
+import 'project_info_dialog.dart';
+// guiColumnOpenProvider for the `<<` collapse control (Part 3) — the shell's
+// own column state, so the column collapses into the shell's chevron strip.
+import '../gui_shell.dart' show guiColumnOpenProvider;
 
 /// Width of the column (GUI-C2 as amended 2026-12-25: fixed 288, no min/max
 /// resize range).
@@ -194,6 +201,38 @@ final sessionRunStatusProvider =
     StateNotifierProvider<SessionRunTracker, Map<String, SessionRunStatus>>(
       (ref) => SessionRunTracker(websocket: ref.watch(websocketProvider)),
     );
+
+// -----------------------------------------------------------------------------
+// Group collapse (hierarchy rework, owner pick 2026-12-26)
+// -----------------------------------------------------------------------------
+
+/// Per-project collapsed state for the session column's group headers.
+/// A plain StateProvider holding a key -> bool map (NOT autoDispose): the
+/// collapse choices persist for the app session — collapsing `alpha`, leaving
+/// chat and coming back keeps it collapsed.
+final sessionGroupCollapseProvider = StateProvider<Map<String, bool>>(
+  (ref) => const {},
+);
+
+/// Aggregate badge row for a COLLAPSED project group: the same badge language
+/// the session rows carry, aggregated. Counts come from the run-state map
+/// (`running`/`error` — the row dot's states) and the review flag; a review
+/// count renders `review xN` (x1 omits the multiplier), running/error counts
+/// render only when non-zero.
+List<String> groupAggregateBadges({
+  required List<SessionRunStatus> runStates,
+  required int reviewCount,
+}) {
+  final badges = <String>[];
+  final running = runStates.where((s) => s == SessionRunStatus.running).length;
+  final error = runStates.where((s) => s == SessionRunStatus.error).length;
+  if (reviewCount > 0) {
+    badges.add(reviewCount == 1 ? 'review' : 'review x$reviewCount');
+  }
+  if (running > 0) badges.add(running == 1 ? 'running' : 'running x$running');
+  if (error > 0) badges.add(error == 1 ? 'error' : 'error x$error');
+  return badges;
+}
 
 // -----------------------------------------------------------------------------
 // Project grouping (re-implemented from the old sidebar, lines 688-1045)
@@ -428,18 +467,26 @@ class SessionColumn extends ConsumerWidget {
                   )
                 : visible.isEmpty
                 ? _empty(context, ref, palette, sessionState.isLoading)
-                : _list(ref, palette, visible, activeProject, activeId),
+                : _list(
+                    context,
+                    ref,
+                    palette,
+                    visible,
+                    activeProject,
+                    activeId,
+                  ),
           ),
         ],
       ),
     );
   }
 
-  /// `+ new` — drop the new-session project menu (see new_session_menu.dart).
+  /// `+ new` — opens the new-session MODAL browser (owner pick 2026-12-26,
+  /// mockup 203; supersedes the deleted new_session_menu.dart dropdown).
   /// Creates + activates the picked session directly; never navigates (the
   /// chat pane follows [activeSessionProvider] on its own).
   void _requestNewSession(BuildContext context, WidgetRef ref) {
-    unawaited(showNewSessionMenu(context, ref));
+    unawaited(showNewSessionModal(context, ref));
   }
 
   /// Filter application. `all` and `active` read already-cached state;
@@ -517,6 +564,30 @@ class SessionColumn extends ConsumerWidget {
             onPressed: () => _requestNewSession(context, ref),
             keyName: 'session-new',
           ),
+          // `<<` collapse affordance (owner pick 2026-12-26, mockup 203 puts
+          // it in the sidebar header): wired to the shell's
+          // [guiColumnOpenProvider], collapsing to the same chevron-strip
+          // reopen state the shell renders (gui_shell.dart).
+          Semantics(
+            button: true,
+            label: 'collapse sessions sidebar',
+            child: InkWell(
+              key: const ValueKey('session-column-collapse'),
+              onTap: () =>
+                  ref.read(guiColumnOpenProvider.notifier).state = false,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                child: Text(
+                  '<<',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: palette.textMuted,
+                  ),
+                ),
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -575,6 +646,7 @@ class SessionColumn extends ConsumerWidget {
   }
 
   Widget _list(
+    BuildContext context,
     WidgetRef ref,
     AppPalette palette,
     List<Session> visible,
@@ -589,6 +661,18 @@ class SessionColumn extends ConsumerWidget {
     // projects can share a basename, so later collisions get a numeric
     // suffix instead of duplicating a global key.
     final usedLabels = <String, int>{};
+    // Hierarchy rework (2026-12-26): per-project collapse. Read once per
+    // build; header taps write through the same provider.
+    final collapsed = ref.watch(sessionGroupCollapseProvider);
+    final runStates = ref.watch(sessionRunStatusProvider);
+    // Project identity for the info dialog: the group key is a project id
+    // when one exists, so match it against a per-group cached fetch
+    // ([projectStatusProvider] family — list + status, degraded to empty on
+    // error). Kept off the widget's own build loop: each header watches its
+    // own family slot, and a miss just degrades the dialog to path-only
+    // identity (synthetic path buckets never match).
+    //
+    // `Project?` lookup happens inside _groupHeader via [ref], see below.
 
     final children = <Widget>[];
     for (final group in groups) {
@@ -597,7 +681,19 @@ class SessionColumn extends ConsumerWidget {
       final keyName = seen == 1
           ? 'session-group-${group.label}'
           : 'session-group-${group.label}-$seen';
-      children.add(_groupHeader(palette, group.label, keyName));
+      final isCollapsed = collapsed[group.projectKey] ?? false;
+      children.add(
+        _groupHeader(
+          context,
+          ref,
+          palette,
+          group: group,
+          keyName: keyName,
+          collapsed: isCollapsed,
+          runStates: runStates,
+        ),
+      );
+      if (isCollapsed) continue;
       for (final session in group.sessions) {
         children.add(
           _SessionRow(
@@ -617,19 +713,155 @@ class SessionColumn extends ConsumerWidget {
     );
   }
 
-  Widget _groupHeader(AppPalette palette, String label, String keyName) {
+  /// Group header, hierarchy rework (2026-12-26): `+/-` collapse toggle,
+  /// project name, aggregate badge row when collapsed (review/running/error,
+  /// the rows' own badge language), session count, and an `i` info button
+  /// opening the project dialog.
+  Widget _groupHeader(
+    BuildContext context,
+    WidgetRef ref,
+    AppPalette palette, {
+    required SessionProjectGroup group,
+    required String keyName,
+    required bool collapsed,
+    required Map<String, SessionRunStatus> runStates,
+  }) {
+    // Project identity for the info dialog: resolve lazily from the group's
+    // own sessions (a project-id group's first session carries projectId +
+    // projectPath) plus the active project; no extra GET is fired from the
+    // header build. The dialog renders the group's real path/id from session
+    // data; a Project row is matched when one is already in state.
+    final activeProject = ref.watch(activeProjectProvider);
+    Project? project;
+    if (group.projectKey.isNotEmpty &&
+        !group.projectKey.startsWith('path:') &&
+        activeProject?.id == group.projectKey) {
+      project = activeProject;
+    }
+    final badges = collapsed
+        ? groupAggregateBadges(
+            runStates: [
+              for (final s in group.sessions)
+                runStates[s.id] ?? SessionRunStatus.ok,
+            ],
+            // The review queue carries no session attribution (see the
+            // filter's comment): an aggregate `review xN` can only come from
+            // per-session knowledge, which the column caches in the
+            // staggered provider family. A session still resolving counts 0.
+            reviewCount: group.sessions
+                .where(
+                  (s) =>
+                      (ref
+                              .watch(needsReviewPendingChangesProvider(s.id))
+                              .valueOrNull ??
+                          0) >
+                      0,
+                )
+                .length,
+          )
+        : const <String>[];
+
     return Container(
       key: ValueKey(keyName),
-      padding: const EdgeInsets.fromLTRB(12, 10, 8, 4),
-      child: Text(
-        label,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(
-          fontSize: 10,
-          letterSpacing: 0.6,
-          color: palette.textMuted,
-        ),
+      padding: const EdgeInsets.fromLTRB(8, 8, 4, 4),
+      child: Row(
+        children: [
+          // `+/-` collapse toggle. `Semantics(label:)` carries the state
+          // ("expand project x" / "collapse project x").
+          Semantics(
+            button: true,
+            label:
+                '${collapsed ? 'expand' : 'collapse'} project ${group.label}',
+            child: InkWell(
+              key: ValueKey('$keyName-collapse'),
+              onTap: () {
+                final map = {...ref.read(sessionGroupCollapseProvider)};
+                // Toggle; absent == expanded (the default).
+                map[group.projectKey] = !collapsed;
+                ref.read(sessionGroupCollapseProvider.notifier).state = map;
+              },
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 1),
+                child: Text(
+                  collapsed ? '+' : '–',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: palette.textMuted,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 4),
+          Expanded(
+            child: Text(
+              group.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 10,
+                letterSpacing: 0.6,
+                color: palette.textMuted,
+              ),
+            ),
+          ),
+          if (badges.isNotEmpty) ...[
+            const SizedBox(width: 4),
+            for (final badge in badges)
+              Container(
+                key: ValueKey('$keyName-badge-$badge'),
+                margin: const EdgeInsets.only(right: 3),
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                decoration: BoxDecoration(
+                  border: Border.all(color: palette.border),
+                  borderRadius: BorderRadius.circular(3),
+                ),
+                child: Text(
+                  badge,
+                  style: TextStyle(
+                    fontSize: 8.5,
+                    fontWeight: FontWeight.w700,
+                    color: palette.textMuted,
+                  ),
+                ),
+              ),
+          ],
+          const SizedBox(width: 2),
+          Text(
+            '${group.sessions.length}',
+            style: TextStyle(fontSize: 9, color: palette.textMuted),
+          ),
+          const SizedBox(width: 2),
+          // `i` — project info dialog (path/id/count/last activity).
+          Semantics(
+            button: true,
+            label: 'project info for ${group.label}',
+            child: InkWell(
+              key: ValueKey('$keyName-info'),
+              onTap: () => unawaited(
+                showProjectInfoDialog(
+                  context,
+                  groupName: group.label,
+                  projectKey: group.projectKey,
+                  project: project,
+                  sessions: group.sessions,
+                ),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 1),
+                child: Text(
+                  'i',
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontStyle: FontStyle.italic,
+                    color: palette.textMuted,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

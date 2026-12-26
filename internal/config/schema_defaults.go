@@ -1103,6 +1103,14 @@ func DefaultConfig() *Config {
 			ThreadsEnabled:               true,
 			SQLiteBusyTimeoutMs:          5000,
 			SummaryPromptTruncationLimit: 8000,
+			// Auto-project minting is OPT-IN until proven (project-model
+			// proposal §2): off keeps the legacy UNBOUND session posture.
+			AutoProject: "off",
+			// AutoProjectRoot intentionally empty: empty means "the
+			// daemon-home auto-projects default", resolved at boot wiring
+			// so a MEEPT_HOME redirect applies at runtime, not at
+			// DefaultConfig time.
+			AutoProjectRoot: "",
 		},
 		Cluster: DefaultClusterConfig(),
 		Bots: BotsConfig{

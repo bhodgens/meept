@@ -552,10 +552,59 @@ type SessionConfig struct {
 	// session store's _busy_timeout PRAGMA. Default 5000.
 	SQLiteBusyTimeoutMs int `json:"sqlite_busy_timeout_ms" toml:"sqlite_busy_timeout_ms"`
 
-	// SummaryPromptTruncationLimit is the maximum character length of the user
-	// prompt sent to the LLM during session summarization. Prompts exceeding
+	// SummaryPromptTruncationLimit is the maximum character length of the
+	// user prompt sent to the LLM during session summarization. Prompts exceeding
 	// this limit are truncated. Default 8000.
 	SummaryPromptTruncationLimit int `json:"summary_prompt_truncation_limit" toml:"summary_prompt_truncation_limit"`
+
+	// AutoProject controls auto-minting a project for UNBOUND sessions
+	// (project-model proposal §2, .scratch/project-model-proposal.md).
+	// When a session is created with no explicit project and no client
+	// CWD, mode "on" binds it to a relevant existing project (conservative
+	// name/path match) or mints a fresh git-inited project under
+	// auto_project_root, so the session gets a working dir, a fenced tool
+	// posture, project-scoped memory, and a project.list entry. Mode
+	// "off" (the default) keeps the legacy UNBOUND posture exactly.
+	// Values: "off", "on".
+	AutoProject string `json:"auto_project" toml:"auto_project"`
+	// AutoProjectRoot is where auto-minted projects live. Daemon-home
+	// relative by default (~/.meept/auto-projects, riding the MEEPT_HOME
+	// redirect) — NOT repo-relative: an UNBOUND session by definition has
+	// no repo context, so a $ROOT-anchored default would be undefined for
+	// the exact population this feature serves (proposal §2.1). Empty
+	// falls back to the same daemon-home default at boot wiring.
+	AutoProjectRoot string `json:"auto_project_root" toml:"auto_project_root"`
+}
+
+// ValidateSessionsAutoProject checks the [sessions] auto-project knobs at
+// the load boundary (same posture as ValidateVoiceOmni: an unknown enum is
+// a named load error, never a silently ignored knob). The off-default block
+// always passes. An empty mode normalizes to "off" so configs that set the
+// key to "" explicitly stay loadable.
+func ValidateSessionsAutoProject(s *SessionConfig) error {
+	switch s.AutoProject {
+	case "", "off", "on":
+	default:
+		return fmt.Errorf("sessions.auto_project: %w", invalidAutoProjectModeError(s.AutoProject))
+	}
+	return nil
+}
+
+// invalidAutoProjectModeError is a wrap target so callers can errors.As the
+// rejected mode out of the load error without parsing the message.
+type invalidAutoProjectModeError string
+
+func (e invalidAutoProjectModeError) Error() string {
+	return string(e) + " is invalid: must be \"off\" or \"on\""
+}
+
+// NormalizeSessionsAutoProject applies the load-boundary defaults: an empty
+// mode becomes "off". The root keeps an empty value here (it means "the
+// daemon-home default"), expanded and defaulted at boot wiring.
+func NormalizeSessionsAutoProject(s *SessionConfig) {
+	if s.AutoProject == "" {
+		s.AutoProject = "off"
+	}
 }
 
 // ASTConfig holds AST parsing settings.

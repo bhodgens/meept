@@ -533,7 +533,9 @@ class _SessionsListState extends ConsumerState<SessionsList> {
     // Listen for command-palette "new session" requests. The palette arms
     // this AFTER switching to the sessions section (gui_shell._openNewSession).
     // The session column's `+ new` no longer routes through this provider —
-    // it opens its own project menu and creates directly (new_session_menu.dart).
+    // it opens the new-session MODAL and creates directly
+    // (new_session_modal.dart; reworked 2026-12-26, mockup 203 — the
+    // superseded dropdown was new_session_menu.dart).
     ref.listen<bool>(createSessionRequestProvider, (previous, next) {
       if (next) {
         _createQuickSession();

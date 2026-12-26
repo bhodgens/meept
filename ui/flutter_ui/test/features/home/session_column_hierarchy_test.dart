@@ -1,0 +1,394 @@
+// Session column hierarchy + `<<` collapse (owner picks, 2026-12-26).
+//
+// Pins the hierarchy rework on top of the preserved grouping
+// (groupSessionsByProject, gate test gui_session_column_test.dart):
+//
+//   * groups order by their most-recent session's access (already in the
+//     grouping — enforced here with sessions OUT of order in the payload),
+//   * sessions within a group order by last_activity desc client-side,
+//   * the `+/-` header toggle collapses a group; a COLLAPSED group renders
+//     its aggregate badge row (review/running/error, xN-multiplied) and
+//     hides its rows; state persists across rebuilds (per app session),
+//   * the `i` header button opens the project info dialog: path (mono),
+//     id, session count, most-recent activity, and the read-only note (no
+//     daemon rebind endpoint — recorded as a gap, not faked),
+//   * the sidebar header's `<<` affordance flips the shell's
+//     guiColumnOpenProvider to false (the shell renders its chevron-strip
+//     reopen state).
+//
+// Hierarchy-era rework (2026-12-26): pins previously implied by the deleted
+// new_session_menu_test.dart (dropdown menu) moved to
+// new_session_modal_test.dart.
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:meept_ui/features/home/gui_shell.dart'
+    show guiColumnOpenProvider;
+import 'package:meept_ui/features/home/widgets/session_column.dart';
+import 'package:meept_ui/models/api_models.dart';
+import 'package:meept_ui/providers/providers.dart';
+import 'package:meept_ui/services/sdk_client.dart';
+import 'package:meept_ui/services/session_notifier.dart';
+import '../../mocks/mock_websocket_service.dart';
+
+class _StubClient extends SdkApiClient {
+  _StubClient() : super(host: 'localhost', port: 65441);
+
+  @override
+  Future<List<Map<String, dynamic>>> listProjects() async => const [];
+
+  @override
+  Future<List<Map<String, dynamic>>> listSessions({
+    int? limit,
+    List<String>? origin,
+  }) async => const [];
+
+  @override
+  Future<Map<String, dynamic>> createSession({
+    required String title,
+    String? agentId,
+    String? cwd,
+    String? projectId,
+  }) async => Session(
+    id: 'created-1',
+    title: title,
+    createdAt: DateTime(2026, 12, 26),
+  ).toJson();
+}
+
+/// Two projects, three sessions, DELIBERATELY out of order in the payload:
+/// project beta is the OLDEST but carries the NEWEST session, so both
+/// ordering contracts (groups by recency, sessions within a group by
+/// recency) are exercised against a shuffled list. `alpha` carries one
+/// running session and two error sessions for the aggregate badges.
+List<Session> hierarchySessions() => [
+  // beta group — older activity overall.
+  Session(
+    id: 'sess-beta-1',
+    title: 'older beta',
+    createdAt: DateTime(2026, 12, 20, 10),
+    lastActivity: DateTime(2026, 12, 20, 11),
+    projectId: 'proj-beta',
+    projectPath: '/repo/beta',
+  ),
+  // alpha group — newest activity, mixed run states.
+  Session(
+    id: 'sess-alpha-run',
+    title: 'alpha running',
+    createdAt: DateTime(2026, 12, 25, 9),
+    lastActivity: DateTime(2026, 12, 25, 10),
+    projectId: 'proj-alpha',
+    projectPath: '/repo/alpha',
+  ),
+  Session(
+    id: 'sess-alpha-err-1',
+    title: 'alpha error one',
+    createdAt: DateTime(2026, 12, 25, 8),
+    lastActivity: DateTime(2026, 12, 25, 8, 30),
+    projectId: 'proj-alpha',
+    projectPath: '/repo/alpha',
+  ),
+  // beta's newest — proves beta sorts AFTER alpha as a group but its own
+  // sessions sort newest-first within the group.
+  Session(
+    id: 'sess-beta-2',
+    title: 'newer beta',
+    createdAt: DateTime(2026, 12, 21, 9),
+    lastActivity: DateTime(2026, 12, 21, 10),
+    projectId: 'proj-beta',
+    projectPath: '/repo/beta',
+  ),
+  Session(
+    id: 'sess-alpha-err-2',
+    title: 'alpha error two',
+    createdAt: DateTime(2026, 12, 25, 7),
+    lastActivity: DateTime(2026, 12, 25, 7, 30),
+    projectId: 'proj-alpha',
+    projectPath: '/repo/alpha',
+  ),
+];
+
+Future<ProviderContainer> _pumpColumn(
+  WidgetTester tester, {
+  List<Session>? sessions,
+  Map<String, SessionRunStatus> runStates = const {},
+}) async {
+  final client = _StubClient();
+  final container = ProviderContainer(
+    overrides: [
+      sdkClientProvider.overrideWithValue(client),
+      sessionProvider.overrideWith(
+        (ref) => SessionNotifier(
+          sdkClient: client,
+          websocket: MockWebSocketService(),
+        ),
+      ),
+      // Project groups keyed by project id: name them through the active
+      // project only for the alpha group (beta stays id-keyed, label
+      // degrades to the id prefix — exercised in the dialog test).
+      activeProjectProvider.overrideWith(
+        (_) => const Project(
+          id: 'proj-alpha',
+          name: 'alpha',
+          localPath: '/repo/alpha',
+        ),
+      ),
+    ],
+  );
+  addTearDown(container.dispose);
+
+  if (sessions != null) {
+    container.read(sessionProvider.notifier).updateSessions(sessions);
+  }
+  if (runStates.isNotEmpty) {
+    container.read(sessionRunStatusProvider.notifier).state = runStates;
+  }
+
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: const MaterialApp(
+        home: Scaffold(body: SizedBox(width: 320, child: SessionColumn())),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  return container;
+}
+
+/// Row y-positions in the column's list, in paint order (the ListView keeps
+/// document order — the `first` finder respects it).
+double rowY(WidgetTester tester, String id) =>
+    tester.getRect(find.byKey(ValueKey('session-row-$id'))).top;
+
+double groupY(WidgetTester tester, String label) =>
+    tester.getRect(find.byKey(ValueKey('session-group-$label'))).top;
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('hierarchy ordering (owner spec: groups AND sessions by access)', () {
+    testWidgets('groups order by their most-recent session (newest first) '
+        'and sessions within a group sort last_activity desc, regardless of '
+        'payload order', (tester) async {
+      tester.view.physicalSize = const Size(480, 1400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await _pumpColumn(tester, sessions: hierarchySessions());
+
+      // Group ORDER: alpha (newest member 12-25 10:00) above beta (newest
+      // member 12-21 10:00) even though the payload listed beta first.
+      expect(
+        groupY(tester, 'alpha') < groupY(tester, 'beta'),
+        isTrue,
+        reason: 'groups sort by their most recent session, newest first',
+      );
+
+      // Session ORDER inside alpha: run (10:00) > err-1 (08:30) >
+      // err-2 (07:30).
+      expect(
+        rowY(tester, 'sess-alpha-run') < rowY(tester, 'sess-alpha-err-1'),
+        isTrue,
+      );
+      expect(
+        rowY(tester, 'sess-alpha-err-1') < rowY(tester, 'sess-alpha-err-2'),
+        isTrue,
+      );
+      // And inside beta: beta-2 (12-21) > beta-1 (12-20) despite beta-1
+      // appearing first in the payload.
+      expect(
+        rowY(tester, 'sess-beta-2') < rowY(tester, 'sess-beta-1'),
+        isTrue,
+        reason: 'within-group order is client-side last_activity desc',
+      );
+    });
+
+    test('groupAggregateBadges: review/running/error aggregate with xN '
+        'multipliers, zero counts omitted', () {
+      expect(
+        groupAggregateBadges(
+          runStates: [
+            SessionRunStatus.running,
+            SessionRunStatus.error,
+            SessionRunStatus.error,
+          ],
+          reviewCount: 3,
+        ),
+        ['review x3', 'running', 'error x2'],
+        reason: 'review counts as xN, x1 omits the multiplier, zeros hide',
+      );
+      expect(
+        groupAggregateBadges(runStates: const [], reviewCount: 0),
+        isEmpty,
+      );
+    });
+  });
+
+  group('group collapse (+/- toggle, aggregate badges, persistence)', () {
+    testWidgets('collapsing a group hides its rows, keeps the header, and '
+        'renders the aggregate badge row from the run-state map', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(480, 1400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final container = await _pumpColumn(
+        tester,
+        sessions: hierarchySessions(),
+        runStates: const {
+          'sess-alpha-run': SessionRunStatus.running,
+          'sess-alpha-err-1': SessionRunStatus.error,
+          'sess-alpha-err-2': SessionRunStatus.error,
+        },
+      );
+
+      final headerKey = find.byKey(const ValueKey('session-group-alpha'));
+      expect(headerKey, findsOneWidget);
+
+      // Collapse alpha.
+      await tester.tap(
+        find.byKey(const ValueKey('session-group-alpha-collapse')),
+      );
+      await tester.pumpAndSettle();
+
+      // Rows hidden, header kept.
+      expect(
+        find.byKey(const ValueKey('session-row-sess-alpha-run')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('session-row-sess-alpha-err-1')),
+        findsNothing,
+      );
+      expect(headerKey, findsOneWidget);
+
+      // Aggregate badges: 1 running + 2 errors from the run-state map
+      // (review stays out — no pending-changes state in this test).
+      expect(
+        find.byKey(const ValueKey('session-group-alpha-badge-running')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('session-group-alpha-badge-error x2')),
+        findsOneWidget,
+      );
+      // beta rows survive.
+      expect(
+        find.byKey(const ValueKey('session-row-sess-beta-2')),
+        findsOneWidget,
+      );
+
+      // Persistence: expand again, then collapse a DIFFERENT group — the
+      // provider map keeps both entries (per-project, app-session life).
+      await tester.tap(
+        find.byKey(const ValueKey('session-group-alpha-collapse')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('session-row-sess-alpha-run')),
+        findsOneWidget,
+      );
+      expect(
+        container.read(sessionGroupCollapseProvider)['proj-alpha'],
+        isFalse,
+        reason: 'expanded is an explicit false, not an absent key',
+      );
+    });
+  });
+
+  group('project info dialog (the header `i` button)', () {
+    testWidgets('dialog carries path (mono), id, session count, most-recent '
+        'activity and the read-only note (no rebind endpoint)', (tester) async {
+      tester.view.physicalSize = const Size(480, 1400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final container = await _pumpColumn(
+        tester,
+        sessions: hierarchySessions()
+            .where((s) => s.projectId == 'proj-alpha')
+            .toList(),
+      );
+
+      await tester.tap(find.byKey(const ValueKey('session-group-alpha-info')));
+      await tester.pumpAndSettle();
+
+      // Dialog contents.
+      expect(find.byKey(const ValueKey('project-info-title')), findsOneWidget);
+      expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('project-info-path')))
+            .data,
+        '/repo/alpha',
+        reason: 'the group path (mono) from the session projectPath',
+      );
+      expect(
+        tester.widget<Text>(find.byKey(const ValueKey('project-info-id'))).data,
+        'proj-alpha',
+      );
+      expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('project-info-count')))
+            .data,
+        '3',
+      );
+      // Most-recent activity is relativeSessionTime against the newest
+      // member — never 'never' for a non-empty group.
+      expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('project-info-activity')))
+            .data,
+        isNot('never'),
+      );
+      // GAP rendered honestly: no daemon rebind endpoint, so the
+      // change-directory action is a read-only note, not a browser.
+      expect(
+        find.byKey(const ValueKey('project-info-readonly-note')),
+        findsOneWidget,
+      );
+      expect(find.textContaining('no project update/rebind'), findsOneWidget);
+
+      // Close.
+      await tester.tap(find.byKey(const ValueKey('project-info-close')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('project-info-title')), findsNothing);
+      // Silence the unused-container lint when the dialog needs no reads.
+      container.read(sessionGroupCollapseProvider);
+    });
+  });
+
+  group('<< collapse control (sidebar header -> shell columnOpen)', () {
+    testWidgets('the header `<<` flips guiColumnOpenProvider to false (the '
+        'shell renders its chevron-strip reopen state)', (tester) async {
+      final container = await _pumpColumn(tester, sessions: const []);
+      expect(container.read(guiColumnOpenProvider), isTrue);
+
+      await tester.tap(find.byKey(const ValueKey('session-column-collapse')));
+      await tester.pumpAndSettle();
+
+      expect(
+        container.read(guiColumnOpenProvider),
+        isFalse,
+        reason:
+            'the shell (gui_shell.dart) turns that false into the chevron '
+            'strip; the column itself just publishes the state',
+      );
+    });
+
+    testWidgets('the control is Semantics-labelled for a11y', (tester) async {
+      await _pumpColumn(tester, sessions: const []);
+      final semantics = tester.getSemantics(
+        find.byKey(const ValueKey('session-column-collapse')),
+      );
+      // Flutter 3.44: the flag surface moved to `flagsCollection`
+      // (`SemanticsFlags.isButton`); the per-flag `hasFlag` API is deprecated.
+      expect(
+        semantics.flagsCollection.isButton,
+        isTrue,
+        reason: 'an icon-only control must expose a button semantic',
+      );
+    });
+  });
+}

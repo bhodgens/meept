@@ -70213,6 +70213,7 @@ Package config provides configuration loading and validation for meept.
 - [func NormalizeRefusalSupervisorDefaults\(r \*RefusalSupervisorConfig\)](<#NormalizeRefusalSupervisorDefaults>)
 - [func NormalizeRuntimeDefaults\(rc \*RuntimeConfig\)](<#NormalizeRuntimeDefaults>)
 - [func NormalizeSemanticCacheDefaults\(sc \*SemanticCacheConfig\)](<#NormalizeSemanticCacheDefaults>)
+- [func NormalizeSessionsAutoProject\(s \*SessionConfig\)](<#NormalizeSessionsAutoProject>)
 - [func NormalizeTierPolicyDefaults\(tp \*TierPolicyConfig\)](<#NormalizeTierPolicyDefaults>)
 - [func NormalizeUnapprovedCallerAllowedTools\(v \*VoiceConfig\)](<#NormalizeUnapprovedCallerAllowedTools>)
 - [func NormalizeVoiceAcousticDefaults\(v \*VoiceConfig\)](<#NormalizeVoiceAcousticDefaults>)
@@ -70230,6 +70231,7 @@ Package config provides configuration loading and validation for meept.
 - [func UnmarshalJSON5\(data \[\]byte, v any\) error](<#UnmarshalJSON5>)
 - [func ValidateMainConfigJSON5\(content string\) error](<#ValidateMainConfigJSON5>)
 - [func ValidateRefusalSupervisor\(r \*RefusalSupervisorConfig\) error](<#ValidateRefusalSupervisor>)
+- [func ValidateSessionsAutoProject\(s \*SessionConfig\) error](<#ValidateSessionsAutoProject>)
 - [func ValidateVoiceOmni\(v \*VoiceConfig\) error](<#ValidateVoiceOmni>)
 - [func WriteMainConfigAtomic\(content string\) \(string, error\)](<#WriteMainConfigAtomic>)
 - [type ACPAgentEntry](<#ACPAgentEntry>)
@@ -71161,6 +71163,13 @@ NormalizeRuntimeDefaults fills safe defaults for [runtime](<https://pkg.go.dev/r
 
 NormalizeSemanticCacheDefaults clamps invalid semantic\-cache values to defaults at the load boundary \(llm\-serving\-tiers leaf 02\): non\-positive or \>= 1 threshold \-\> 0.95, non\-positive max\_entries \-\> 1024, negative ttl\_min \-\> 0 \(the wiring\-site mirror of llm.cache.default\_ttl\_min\). Leaf 03 \(wiring\-followups\-final\) adds the verify\-band clamp: verify\_floor at/above the \(post\-clamp\) threshold, or negative, is no band at all \-\> 0 \(disabled\). Idempotent on valid values; the tier stays disabled unless Enabled is true.
 
+<a name="NormalizeSessionsAutoProject"></a>
+## func NormalizeSessionsAutoProject
+
+	func NormalizeSessionsAutoProject(s *SessionConfig)
+
+NormalizeSessionsAutoProject applies the load\-boundary defaults: an empty mode becomes "off". The root keeps an empty value here \(it means "the daemon\-home default"\), expanded and defaulted at boot wiring.
+
 <a name="NormalizeTierPolicyDefaults"></a>
 ## func NormalizeTierPolicyDefaults
 
@@ -71283,6 +71292,13 @@ ValidateMainConfigJSON5 parses content as JSON5 and returns an error when it is 
 	func ValidateRefusalSupervisor(r *RefusalSupervisorConfig) error
 
 ValidateRefusalSupervisor rejects invalid refusal\_supervisor values at the load boundary \(C\-RS1/A1: an unknown value errors the load rather than silently mis\-routing a live judge call — the ValidateVoiceOmni enum posture\). Every error names the offending field so the operator can fix the exact key.
+
+<a name="ValidateSessionsAutoProject"></a>
+## func ValidateSessionsAutoProject
+
+	func ValidateSessionsAutoProject(s *SessionConfig) error
+
+ValidateSessionsAutoProject checks the \[sessions\] auto\-project knobs at the load boundary \(same posture as ValidateVoiceOmni: an unknown enum is a named load error, never a silently ignored knob\). The off\-default block always passes. An empty mode normalizes to "off" so configs that set the key to "" explicitly stay loadable.
 
 <a name="ValidateVoiceOmni"></a>
 ## func ValidateVoiceOmni
@@ -76762,10 +76778,28 @@ SessionConfig holds session persistence and branching settings.
 	    // session store's _busy_timeout PRAGMA. Default 5000.
 	    SQLiteBusyTimeoutMs int `json:"sqlite_busy_timeout_ms" toml:"sqlite_busy_timeout_ms"`
 	
-	    // SummaryPromptTruncationLimit is the maximum character length of the user
-	    // prompt sent to the LLM during session summarization. Prompts exceeding
+	    // SummaryPromptTruncationLimit is the maximum character length of the
+	    // user prompt sent to the LLM during session summarization. Prompts exceeding
 	    // this limit are truncated. Default 8000.
 	    SummaryPromptTruncationLimit int `json:"summary_prompt_truncation_limit" toml:"summary_prompt_truncation_limit"`
+	
+	    // AutoProject controls auto-minting a project for UNBOUND sessions
+	    // (project-model proposal §2, .scratch/project-model-proposal.md).
+	    // When a session is created with no explicit project and no client
+	    // CWD, mode "on" binds it to a relevant existing project (conservative
+	    // name/path match) or mints a fresh git-inited project under
+	    // auto_project_root, so the session gets a working dir, a fenced tool
+	    // posture, project-scoped memory, and a project.list entry. Mode
+	    // "off" (the default) keeps the legacy UNBOUND posture exactly.
+	    // Values: "off", "on".
+	    AutoProject string `json:"auto_project" toml:"auto_project"`
+	    // AutoProjectRoot is where auto-minted projects live. Daemon-home
+	    // relative by default (~/.meept/auto-projects, riding the MEEPT_HOME
+	    // redirect) — NOT repo-relative: an UNBOUND session by definition has
+	    // no repo context, so a $ROOT-anchored default would be undefined for
+	    // the exact population this feature serves (proposal §2.1). Empty
+	    // falls back to the same daemon-home default at boot wiring.
+	    AutoProjectRoot string `json:"auto_project_root" toml:"auto_project_root"`
 	}
 
 <a name="SessionDriftConfig"></a>

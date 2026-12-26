@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -122,6 +123,18 @@ type ProjectResolver interface {
 	// CreateOrResolveProject resolves a filesystem path into a project,
 	// registering it when unknown.
 	CreateOrResolveProject(ctx context.Context, path string) (*ProjectBinding, error)
+}
+
+// AutoProjectMinter is the OPTIONAL capability the auto-project mint needs
+// on top of ProjectResolver (sessions.auto_project "on"): provision a NEW
+// project directory at path — mkdir, git init, register — and return its
+// binding. The plain CreateOrResolveProject lane does not suffice: its
+// absolute-path lane registers EXISTING directories without provisioning
+// new ones. Resolvers without this capability leave minting disabled (the
+// session stays UNBOUND with a warning), so the interface can evolve
+// without breaking other ProjectResolver implementations.
+type AutoProjectMinter interface {
+	MintProject(ctx context.Context, path string) (*ProjectBinding, error)
 }
 
 // Session represents an active conversation session that can be shared
@@ -1815,6 +1828,17 @@ type Handler struct {
 	refresher     *SessionRefresher
 	branchManager *BranchManager
 	projects      ProjectResolver
+
+	// Auto-project minting (project-model proposal §2). autoProjectMode
+	// is the sessions.auto_project enum ("off" default; wired via
+	// SetAutoProject). autoProjectRoot is the mint root (absolute;
+	// daemon-home-relative default resolved at daemon wiring).
+	// autoProjectList feeds the relevance match from the project store's
+	// List; nil = no matching (mint-only). All three are wired ONCE at
+	// boot; the create path only reads them.
+	autoProjectMode string
+	autoProjectRoot string
+	autoProjectList func(ctx context.Context) ([]*AutoProjectCandidate, error)
 }
 
 // HandlerOption configures the session handler.
@@ -1830,6 +1854,35 @@ func (h *Handler) SetProjectResolver(pm ProjectResolver) {
 		return
 	}
 	h.projects = pm
+}
+
+// SetAutoProject wires the auto-project minting feature (project-model
+// proposal §2) onto the handler. mode is the sessions.auto_project enum
+// ("off"|"on"); root is the mint root (already tilde-expanded and
+// defaulted to the daemon-home auto-projects dir by the daemon wiring);
+// listCandidates feeds the relevance match (nil = match disabled, mint
+// only). Everything is nil/empty-safe: unwired or "off" keeps the legacy
+// UNBOUND create path byte-identical.
+func (h *Handler) SetAutoProject(mode, root string, listCandidates func(ctx context.Context) ([]*AutoProjectCandidate, error)) {
+	if h == nil {
+		return
+	}
+	if mode != autoProjectModeOn {
+		mode = autoProjectModeOff
+	}
+	if root != "" {
+		if abs, err := filepath.Abs(root); err == nil {
+			root = abs
+		}
+	}
+	h.autoProjectMode = mode
+	h.autoProjectRoot = root
+	h.autoProjectList = listCandidates
+}
+
+// autoProjectEnabled reports whether the on-mode mint path is armed.
+func (h *Handler) autoProjectEnabled() bool {
+	return h != nil && h.autoProjectMode == autoProjectModeOn && h.autoProjectRoot != "" && h.projects != nil
 }
 
 // WithSummarizer sets the summarizer for LLM-based description generation.
@@ -2171,8 +2224,9 @@ func (h *Handler) handleCreate(msg *models.BusMessage) (any, error) {
 
 	// F-04 FIX: Apply project binding if provided at creation time.
 	// Per-session binding: explicit project_id/project_path, else the
-	// detection-context CWD resolved into a project, else UNBOUND.
-	binding := h.resolveCreateProjectBinding(params.ProjectID, params.ProjectPath, params.DetectionContext)
+	// detection-context CWD resolved into a project, else UNBOUND
+	// (with sessions.auto_project "on": relevant-match or auto-mint).
+	binding := h.resolveCreateProjectBinding(params.ProjectID, params.ProjectPath, params.DetectionContext, sessionAutoProjectTopic(session, params.Name))
 	if binding != nil {
 		if err := h.store.SetProject(session.ID, binding.ID, binding.Path); err != nil {
 			return nil, fmt.Errorf("failed to set project: %w", err)
@@ -2209,8 +2263,10 @@ func (h *Handler) handleCreate(msg *models.BusMessage) (any, error) {
 
 // resolveCreateProjectBinding decides what project (if any) a newly created
 // session should be bound to. It returns nil for the UNBOUND case; it never
-// consults the global active project and never synthesizes one.
-func (h *Handler) resolveCreateProjectBinding(projectID, projectPath string, dc *DetectionContext) *ProjectBinding {
+// consults the global active project and never synthesizes one — except
+// when sessions.auto_project is "on" and the session is otherwise UNBOUND,
+// where it matches a relevant existing project or mints one (proposal §2).
+func (h *Handler) resolveCreateProjectBinding(projectID, projectPath string, dc *DetectionContext, autoTopic string) *ProjectBinding {
 	if projectID != "" || projectPath != "" {
 		if projectID != "" && h.projects != nil {
 			if b, err := h.projects.GetProject(context.Background(), projectID); err != nil {
@@ -2236,7 +2292,30 @@ func (h *Handler) resolveCreateProjectBinding(projectID, projectPath string, dc 
 		}
 		return b
 	}
+	// AUTO-PROJECT MINT (project-model proposal §2): the session is
+	// otherwise UNBOUND (no explicit project, no detection CWD). With
+	// sessions.auto_project "on", bind to a relevant existing project or
+	// mint one under the auto root — the session then has a working dir,
+	// fenced tools, project-scoped memory, and a project.list entry. The
+	// topic is the create description, else the session name (the first
+	// user message is not available at the create site); the timestamp
+	// slug fallback covers an empty both. Off (the default) returns nil
+	// here unchanged.
+	if h.autoProjectEnabled() {
+		return h.ResolveAutoProjectBinding(context.Background(), autoTopic)
+	}
 	return nil
+}
+
+// sessionAutoProjectTopic picks the slug topic for the auto-project mint:
+// the create description (closest thing to an initial user message the
+// create site has — the CLI's --description), else the session name, else
+// empty (DeriveAutoProjectSlug's timestamp fallback covers it).
+func sessionAutoProjectTopic(sess *Session, name string) string {
+	if sess != nil && sess.Description != "" {
+		return sess.Description
+	}
+	return name
 }
 
 // F-04 FIX: handleSetNoFence updates the no_fence flag on an existing session.

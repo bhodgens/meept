@@ -933,6 +933,30 @@ type teardownStoreHook struct {
 	// activity/idle-episode maps stay bounded (one entry per session ever
 	// served otherwise).
 	tracker *session.ActivityTracker
+	// autoProjectSweeper, when non-nil, runs the auto-project cleanup
+	// sweep on every archive/delete event (project-model proposal §2.4):
+	// archive keeps the session (resumable) but the sweep reaps projects
+	// no other session references and whose tree is clean; delete is the
+	// decisive moment for the deleted session's own project. The
+	// referencer is the Components predicate (any session, live or
+	// archived, bound to the project). Best-effort: a sweep failure is
+	// logged, never propagated to the archive/delete caller.
+	autoProjectSweeper    *project.ProjectManager
+	autoProjectReferencer func(projectID string) bool
+}
+
+// sweepAutoProjects runs the lifecycle cleanup tie-in when wired and the
+// auto root is armed (SweepAutoProjects no-ops on an unwired root). Never
+// fails the caller (hook best-effort contract).
+func (h teardownStoreHook) sweepAutoProjects(ctx context.Context) {
+	if h.autoProjectSweeper == nil {
+		return
+	}
+	// Top-level list failure: log-and-continue — best-effort contract.
+	// Per-candidate failures are logged inside SweepAutoProjects.
+	if _, err := h.autoProjectSweeper.SweepAutoProjects(ctx, h.autoProjectReferencer); err != nil {
+		slog.Warn("auto-project sweep failed", "error", err)
+	}
 }
 
 // OnSessionEvent implements session.SessionLifecycleHook.
@@ -954,6 +978,12 @@ func (h teardownStoreHook) dispatch(ctx context.Context, sessionID, alternateID 
 			h.tracker.Evict(alternateID)
 		}
 	}
+	// AUTO-PROJECT cleanup tie-in (project-model proposal §2.4): every
+	// archive/delete sweeps auto-minted projects with no remaining
+	// session references and clean trees. Archive is included — an
+	// archived session still references its project (the referencer
+	// scans all sessions), so only true orphans reap here.
+	h.sweepAutoProjects(ctx)
 	h.coordinator.OnSessionEvent(ctx, sessionID, string(event))
 	if alternateID != "" && alternateID != sessionID {
 		// Dispatch under the accounting identity too: the sticky/teardown
@@ -961,6 +991,37 @@ func (h teardownStoreHook) dispatch(ctx context.Context, sessionID, alternateID 
 		// coordinator's identity resolver.
 		h.coordinator.OnSessionEvent(ctx, alternateID, string(event))
 	}
+}
+
+// autoProjectReferencer reports whether any session (live or archived) is
+// bound to projectID — the sweep's keep predicate. Scans the session store
+// via ListFiltered(nil) (all origins, archived included). KNOWN LIMIT: the
+// in-memory store's ListFiltered hides message-less sessions (its listing
+// contract); a healthy boot's SQLite store lists every row, so a session
+// minted but never conversed still pins its project in production. On a
+// degraded in-memory boot the sweep could reap such a never-used mint —
+// acceptable there because the degraded boot already loses project state
+// on restart (per-install posture). Nil store = nothing referenced.
+// Best-effort by contract: a list failure logs and reports "referenced"
+// (fail-safe keeps the project).
+func (c *Components) autoProjectReferencer(projectID string) bool {
+	if c.SessionStore == nil {
+		return false
+	}
+	sessions, err := c.SessionStore.ListFiltered(nil)
+	if err != nil {
+		slog.Warn("auto-project sweep: session list failed; treating project as referenced",
+			"project_id", projectID,
+			"error", err,
+		)
+		return true
+	}
+	for _, s := range sessions {
+		if s != nil && s.ProjectID == projectID {
+			return true
+		}
+	}
+	return false
 }
 
 // compile-time proof the bridge satisfies the store's hook interface

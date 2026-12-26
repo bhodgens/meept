@@ -1717,6 +1717,50 @@ func (r sessionProjectResolver) CreateOrResolveProject(ctx context.Context, path
 	return &session.ProjectBinding{ID: p.ID, Path: p.LocalPath}, nil
 }
 
+// listAutoProjectCandidates adapts the project store's List onto the
+// session package's relevance-match candidate slice (auto-project mint,
+// project-model proposal §3). A nil manager or a failed list degrades to
+// no candidates (mint-only); never an error the create path must handle.
+func (r sessionProjectResolver) listAutoProjectCandidates(ctx context.Context) ([]*session.AutoProjectCandidate, error) {
+	if r.pm == nil {
+		return nil, nil
+	}
+	projects, err := r.pm.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	candidates := make([]*session.AutoProjectCandidate, 0, len(projects))
+	for _, p := range projects {
+		if p == nil {
+			continue
+		}
+		candidates = append(candidates, &session.AutoProjectCandidate{ID: p.ID, Name: p.Name, LocalPath: p.LocalPath})
+	}
+	return candidates, nil
+}
+
+// MintProject implements session.AutoProjectMinter: provision a NEW project
+// at path (mkdir + git init + sidecar + register via MintGitProject — the
+// shared mint implementation, not a fork) and return its binding. The auto-
+// project mint needs provisioning, which CreateOrResolve's absolute lane
+// deliberately does not do for unknown directories. A nil manager errors
+// (the mint path treats it as a failed mint → session stays UNBOUND).
+func (r sessionProjectResolver) MintProject(ctx context.Context, path string) (*session.ProjectBinding, error) {
+	if r.pm == nil {
+		return nil, fmt.Errorf("project mint: project manager unavailable (cannot mint %s)", path)
+	}
+	p, err := r.pm.MintGitProject(ctx, path, filepath.Base(path))
+	if err != nil {
+		return nil, err
+	}
+	return &session.ProjectBinding{ID: p.ID, Path: p.LocalPath}, nil
+}
+
+// compile-time proof the adapter carries both the resolver surface and the
+// optional auto-project mint capability.
+var _ session.ProjectResolver = sessionProjectResolver{}
+var _ session.AutoProjectMinter = sessionProjectResolver{}
+
 // jobShellGuardClassifier adapts the registered builtin shell tool's exported
 // risk accessor to the shared guard's classifier seam. Both the agent-dispatched
 // shell tool and scheduler-fired shell jobs therefore classify a command with

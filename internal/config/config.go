@@ -200,6 +200,15 @@ func finalizeLoadedConfig(cfg *Config) (*Config, error) {
 		return nil, err
 	}
 
+	// Normalize + validate the [sessions] auto-project knobs
+	// (project-model proposal §2). Load-boundary so the daemon wiring
+	// sees a final enum; an unknown value errors the load (ValidateVoiceOmni
+	// posture). The default block ("off", empty root) always passes.
+	NormalizeSessionsAutoProject(&cfg.Session)
+	if err := ValidateSessionsAutoProject(&cfg.Session); err != nil {
+		return nil, err
+	}
+
 	// Normalize the decision-log knob (agent-groups branch-01 leaf 02:
 	// empty or invalid security.groups.decision_log_level -> "deny-warn").
 	// Load-boundary normalization so every consumer sees a valid level.
