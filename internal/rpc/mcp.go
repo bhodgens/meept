@@ -111,8 +111,11 @@ func (h *MCPHandler) handleSetEnabled(ctx context.Context, params json.RawMessag
 		return nil, fmt.Errorf("name is required")
 	}
 
-	// Step 1: read the on-disk config fresh to avoid lost-update.
-	cfg, err := config.LoadMCPConfig(h.configPath)
+	// Step 1: read the on-disk config fresh to avoid lost-update. Issue
+	// #332: load through the placeholder-preserving lane so ${VAR} env
+	// references survive the save below as literal placeholders instead of
+	// being re-persisted as their expanded secret values.
+	cfg, err := config.LoadMCPConfigPlaceholderPreserving(h.configPath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load mcp config: %w", err)
 	}
@@ -135,15 +138,23 @@ func (h *MCPHandler) handleSetEnabled(ctx context.Context, params json.RawMessag
 	enabled := req.Enabled
 	cfg.Servers[idx].Enabled = &enabled
 
-	// Step 4: persist atomically.
-	if err := config.SaveMCPConfig(h.configPath, cfg); err != nil {
+	// Step 4: persist atomically through the placeholder-preserving lane
+	// (#332): ${VAR} env references ride the round-trip as literal
+	// placeholders, never as their expanded secret values.
+	if err := config.SaveMCPConfigPlaceholderPreserving(h.configPath, cfg); err != nil {
 		return nil, fmt.Errorf("failed to save mcp config: %w", err)
 	}
 
 	// Step 5: reload the manager so runtime state matches on-disk config.
-	// Reload also calls SetConfigs, which refreshes the configs map used by
-	// AllServerStatuses.
-	if err := mgr.Reload(ctx, cfg.Servers); err != nil {
+	// Re-read through the NORMAL expanding loader: the manager needs
+	// materialized env values in headers/env, not the save-lane
+	// placeholders. Reload also calls SetConfigs, which refreshes the
+	// configs map used by AllServerStatuses.
+	runtimeCfg, err := config.LoadMCPConfig(h.configPath)
+	if err != nil {
+		return nil, fmt.Errorf("mcp reload failed: %w", err)
+	}
+	if err := mgr.Reload(ctx, runtimeCfg.Servers); err != nil {
 		return nil, fmt.Errorf("mcp reload failed: %w", err)
 	}
 

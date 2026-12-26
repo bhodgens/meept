@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/bhodgens/meept/internal/tools/mcp"
 )
 
 // TestMCPServersList_MasksHeaderValues (F4-mask read-side): an mcp.list
@@ -126,5 +128,52 @@ func TestMCPServerSetEnabled_MasksHeaderValues(t *testing.T) {
 	}
 	if strings.Contains(w.Body.String(), "toggle-secret-xyz") {
 		t.Errorf("set_enabled reply leaked header value: %s", w.Body.String())
+	}
+}
+
+// TestMCPServersList_MasksTypedServerStatusEntry_Pin (#332 read-side):
+// the production mcp.list handler returns TYPED mcp.ServerStatusEntry
+// values (not generic maps) — the masker must blank header values on the
+// real struct serialization too, on both GET /api/v1/mcp/servers and the
+// toggle reply.
+func TestMCPServersList_MasksTypedServerStatusEntry_Pin(t *testing.T) {
+	const secret = "Bearer typed-entry-secret-55d"
+	entries := []mcp.ServerStatusEntry{
+		{
+			Config: mcp.ServerConfig{
+				Name:    "n8n",
+				Type:    "http",
+				URL:     "http://n8n:5678/mcp-server/http",
+				Headers: map[string]string{"Authorization": secret, "X-Api-Key": "typed-key-999"},
+			},
+		},
+	}
+	s := &Server{
+		rpcCall: func(_ context.Context, method string, _ json.RawMessage) (any, error) {
+			if method == "mcp.list" {
+				return map[string]any{"servers": entries}, nil
+			}
+			return entries[0], nil
+		},
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/mcp/servers", http.NoBody)
+	w := httptest.NewRecorder()
+	s.handleMCPServersList(w, req)
+	body := w.Body.String()
+	if strings.Contains(body, "typed-entry-secret-55d") || strings.Contains(body, "typed-key-999") {
+		t.Errorf("typed ServerStatusEntry list leaked header values: %s", body)
+	}
+	if !strings.Contains(body, `"Authorization"`) || !strings.Contains(body, `"***"`) {
+		t.Errorf("typed entry not masked to *** with visible keys: %s", body)
+	}
+
+	req = httptest.NewRequest(http.MethodPut, "/api/v1/mcp/servers/n8n/enabled",
+		strings.NewReader(`{"enabled":true}`))
+	req.SetPathValue("name", "n8n")
+	w = httptest.NewRecorder()
+	s.handleMCPServerSetEnabled(w, req)
+	if strings.Contains(w.Body.String(), "typed-entry-secret-55d") {
+		t.Errorf("typed ServerStatusEntry toggle reply leaked header value: %s", w.Body.String())
 	}
 }

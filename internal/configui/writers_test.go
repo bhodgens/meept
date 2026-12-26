@@ -249,19 +249,25 @@ func TestSaveMCPServersConfigDrilldown(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "mcp_servers.json5")
 
-	origLoader := loadMCPConfig
+	origLoader := loadMCPConfigPreserving
 	origPath := ConfigFilePath
 	t.Cleanup(func() {
-		loadMCPConfig = origLoader
+		loadMCPConfigPreserving = origLoader
 		ConfigFilePath = origPath
 	})
 
-	loadMCPConfig = func() (*config.MCPServersConfig, error) {
-		return &config.MCPServersConfig{
-			Servers: []mcp.ServerConfig{
-				{Name: "myserver", Type: "stdio", Command: []string{"node", "server.js"}},
-			},
-		}, nil
+	// Seed the on-disk file through the real writer so the save path's
+	// placeholder-preserving load reads a genuine production-shaped file.
+	seed := &config.MCPServersConfig{
+		Servers: []mcp.ServerConfig{
+			{Name: "myserver", Type: "stdio", Command: []string{"node", "server.js"}},
+		},
+	}
+	if err := config.SaveMCPConfig(path, seed); err != nil {
+		t.Fatalf("seed SaveMCPConfig: %v", err)
+	}
+	loadMCPConfigPreserving = func(p string) (*config.MCPServersConfig, error) {
+		return config.LoadMCPConfigPlaceholderPreserving(path)
 	}
 	ConfigFilePath = func(name string) string { return path }
 

@@ -36,7 +36,13 @@ func LoadMCPConfigDefault() (*MCPServersConfig, error) {
 
 // SaveMCPConfig writes the MCP server configuration atomically.
 // Writes to path+".tmp" then renames into place (POSIX atomic).
-// ${VAR} placeholders in env values are preserved as-is.
+//
+// WARNING (#332): this writes exactly what the struct holds. A struct that
+// came from LoadMCPConfig carries EXPANDED ${VAR} values (LoadJSON5 runs
+// ExpandEnvVars), so saving one through this function persists plaintext
+// secrets. Save paths for existing files must use
+// SaveMCPConfigPlaceholderPreserving with a config loaded by
+// LoadMCPConfigPlaceholderPreserving instead.
 func SaveMCPConfig(path string, cfg *MCPServersConfig) error {
 	path = expandPath(path)
 	tmpPath := path + ".tmp"

@@ -20,8 +20,12 @@ var (
 	loadMainConfig      = config.LoadDefault
 	loadClientConfig    = tui.LoadClientConfig
 	loadProvidersConfig = llm.LoadProvidersConfigDefault
-	loadMCPConfig       = config.LoadMCPConfigDefault
-	loadPresetsConfig   = config.LoadPresetsConfigDefault
+	// loadMCPConfigPreserving is the #332 SAVE-lane loader: ${VAR} env
+	// references arrive as inert sentinel strings so a save round-trip
+	// re-persists the placeholder text, never the expanded secret value.
+	// Overridable in tests like the other loaders.
+	loadMCPConfigPreserving = config.LoadMCPConfigPlaceholderPreserving
+	loadPresetsConfig       = config.LoadPresetsConfigDefault
 )
 
 // SaveSection writes modified fields back to the correct config file.
@@ -501,7 +505,13 @@ func saveModelsLlamaSwap(sm *SectionModel) error {
 // --- mcp_servers.json5 ---
 
 func saveMCPServersConfig(sm *SectionModel) error {
-	cfg, err := loadMCPConfig()
+	// #332 save lane: load with ${VAR} env references preserved as inert
+	// sentinels and write back through SaveMCPConfigPlaceholderPreserving,
+	// so toggling/editing any server from the GUI/TUI re-persists the
+	// operator's placeholders instead of the expanded secret values that
+	// the display load (config.LoadMCPConfigDefault) materializes.
+	mcpPath := ConfigFilePath("mcp_servers.json5")
+	cfg, err := loadMCPConfigPreserving(mcpPath)
 	if err != nil {
 		return fmt.Errorf("load mcp servers config: %w", err)
 	}
@@ -563,12 +573,45 @@ func saveMCPServersConfig(sm *SectionModel) error {
 			if idx == -1 {
 				return fmt.Errorf("server %q not found for map drilldown %q", serverName, mapKey)
 			}
-			// Rebuild the map from all drilldown items
+			// #332: MERGE into the on-disk map instead of blindly rebuilding
+			// it from displayed items. Header values render masked ("***")
+			// and env values render EXPANDED in the UI; the old rebuild
+			// wrote that display text back verbatim, clobbering placeholders
+			// (and even the mask) for every untouched key. Only user-dirtied
+			// entries are taken from the display; untouched keys keep their
+			// raw, placeholder-preserving on-disk values. Keys removed from
+			// the list (delete action) disappear from the map; brand-new
+			// keys land only when they carry a value.
+			var existing map[string]string
+			switch fieldName {
+			case "env":
+				existing = cfg.Servers[idx].Env
+			case "headers":
+				existing = cfg.Servers[idx].Headers
+			}
 			allItems := sm.MapStringStringItems()
-			m := make(map[string]string, len(allItems))
+			m := make(map[string]string, len(existing)+len(allItems))
+			for k, v := range existing {
+				m[k] = v
+			}
+			kept := make(map[string]bool, len(allItems))
 			for _, item := range allItems {
-				if len(item.Fields) > 0 {
-					m[item.Name] = item.Fields[0].Get()
+				kept[item.Name] = true
+				if len(item.Fields) == 0 {
+					continue
+				}
+				f := item.Fields[0]
+				if f.IsDirty() {
+					m[item.Name] = f.Get()
+				} else if _, onDisk := existing[item.Name]; !onDisk && f.Get() != "" {
+					// New entry never persisted and untouched: store what
+					// is shown (nothing secret was displayed for it).
+					m[item.Name] = f.Get()
+				}
+			}
+			for k := range m {
+				if !kept[k] {
+					delete(m, k)
 				}
 			}
 			switch fieldName {
@@ -587,7 +630,7 @@ func saveMCPServersConfig(sm *SectionModel) error {
 			}
 		}
 	}
-	return WriteConfigFile(ConfigFilePath("mcp_servers.json5"), cfg)
+	return config.SaveMCPConfigPlaceholderPreserving(mcpPath, cfg)
 }
 
 // --- presets.json5 ---

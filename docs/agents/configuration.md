@@ -22,7 +22,14 @@ All config uses **JSON5** format. Templates in `config/`, copied on
   `docs/configuration/llm.md` ("Refusal supervisor").
 - **MCP servers**: `~/.meept/mcp_servers.json5` (23 preconfigured, 8 enabled
   by default — incl. `obscura` browser MCP, enabled; `excel` xlsx fallback,
-  disabled). Every stdio entry carries `install_hint`; `meept doctor`
+  disabled). Save paths (TUI/RPC toggle, config-UI section save) round-trip
+  through the placeholder-preserving lane (`config.LoadMCPConfigPlaceholderPreserving`
+  / `config.SaveMCPConfigPlaceholderPreserving`), so `${VAR}` and
+  `${secret:...}` references in headers/env survive every save as literal
+  placeholders — never re-persisted as their expanded secret values (#332).
+  Header values are masked (`***`) on every read surface: the config-UI
+  headers drilldown and the HTTP `/api/v1/mcp/servers` responses.
+  Every stdio entry carries `install_hint`; `meept doctor`
   surfaces it and `meept doctor --fix --install-missing` runs hints
   opt-in (consent per command). Daemon/launchd/menubar launches augment
   PATH via `internal/daemon/daemonpath.go` `DaemonPath()` (menubar keeps
