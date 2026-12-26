@@ -89,6 +89,6 @@ Status counts: shipped 22, partial 10, candidate 9, skip 1
 | GBNF / JSON-schema constrained tool calling | shipped | [atomic-agent GBNF array tool calls](2026-08-24-agent-parity-audit.md) | `plans/loop-economics/12-gbnf-constrained-calling.md` | Per-endpoint constraint modes. Tool-call repair on malformed JSON is still missing. |
 | AST knowledge graph (graphify) | candidate | [safishamsi/graphify](https://github.com/safishamsi/graphify) | — | Apache-2.0. Subprocess `uv tool install graphifyy`. Do not vendor Python. |
 | Hash-anchored file edits | shipped | [oh-my-pi Hashline](https://github.com/can1357/oh-my-pi) | `internal/tools/builtin/hashline.go`, `internal/tools/builtin/file_edit.go` | Stale-line edits rejected. Do not reimplement from OmO (SUL-1.0). |
-| LSP code-intelligence tools | shipped | — | `internal/daemon/components.go` | definition, references, hover, symbols, diagnostics, rename. |
+| LSP code-intelligence tools | shipped | — | `internal/daemon/components_learning.go` | definition, references, hover, symbols, diagnostics, rename. |
 | Lazy / filtered tool schemas (tool_view) | shipped | [atomic-agent tool.view LRU](2026-08-24-agent-parity-audit.md) | `internal/agent/executor.go` | Schema modes full/filtered; meta-tool self-exclusion. |
 | Tool-call JSON repair retry | candidate | [Hermes tool-call repair](https://github.com/NousResearch/hermes-agent) | — | No repairer in internal/. GBNF is prevention only. |
