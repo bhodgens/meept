@@ -40,12 +40,16 @@ import '../../../services/websocket_service.dart';
 import '../../../theme/app_palette.dart';
 import '../../../theme/palette_provider.dart';
 import '../../../widgets/error_banner.dart' show ErrorText;
-import '../../../widgets/loading.dart' show LoadBar, InlineSpinner;
+// TransientStatusLine renders the create-failure feedback the `+ new` menu
+// raises through [statusMessageProvider] (the chat pane mounts no StatusBar).
+import '../../../widgets/loading.dart'
+    show LoadBar, InlineSpinner, TransientStatusLine;
 // The review-count provider comes from the settings bar it shares with the
 // status spans; the pending-changes count comes from
 // `providers/session_pending_changes.dart` (re-exported by providers.dart).
 import '../../../widgets/status_bar.dart' show memoryReviewPendingProvider;
 import '../../../theme/colors.dart';
+import 'new_session_menu.dart';
 
 /// Width of the column (GUI-C2 as amended 2026-12-25: fixed 288, no min/max
 /// resize range).
@@ -410,7 +414,11 @@ class SessionColumn extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _header(ref, palette, sessionState.sessions.length),
+          // Create-failure feedback channel (repo convention): the chat pane
+          // mounts no StatusBar, so the `+ new` menu's `create failed: …`
+          // messages render here or nowhere.
+          const TransientStatusLine(),
+          _header(context, ref, palette, sessionState.sessions.length),
           _filterRow(ref, palette, filter),
           if (loading) const LoadBar(),
           Expanded(
@@ -419,7 +427,7 @@ class SessionColumn extends ConsumerWidget {
                     child: ErrorText(message: sessionState.error!),
                   )
                 : visible.isEmpty
-                ? _empty(ref, palette, sessionState.isLoading)
+                ? _empty(context, ref, palette, sessionState.isLoading)
                 : _list(ref, palette, visible, activeProject, activeId),
           ),
         ],
@@ -427,11 +435,11 @@ class SessionColumn extends ConsumerWidget {
     );
   }
 
-  /// `+ new` — the shared create path: arm [createSessionRequestProvider],
-  /// which the sessions surface listens to and answers with its create dialog.
-  /// Never navigates and never mints a session behind the dialog's back.
-  void _requestNewSession(WidgetRef ref) {
-    ref.read(createSessionRequestProvider.notifier).state = true;
+  /// `+ new` — drop the new-session project menu (see new_session_menu.dart).
+  /// Creates + activates the picked session directly; never navigates (the
+  /// chat pane follows [activeSessionProvider] on its own).
+  void _requestNewSession(BuildContext context, WidgetRef ref) {
+    unawaited(showNewSessionMenu(context, ref));
   }
 
   /// Filter application. `all` and `active` read already-cached state;
@@ -469,7 +477,12 @@ class SessionColumn extends ConsumerWidget {
     }
   }
 
-  Widget _header(WidgetRef ref, AppPalette palette, int count) {
+  Widget _header(
+    BuildContext context,
+    WidgetRef ref,
+    AppPalette palette,
+    int count,
+  ) {
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 10, 8, 8),
       decoration: BoxDecoration(
@@ -501,7 +514,7 @@ class SessionColumn extends ConsumerWidget {
           const Spacer(),
           _NewSessionButton(
             palette: palette,
-            onPressed: () => _requestNewSession(ref),
+            onPressed: () => _requestNewSession(context, ref),
             keyName: 'session-new',
           ),
         ],
@@ -532,7 +545,12 @@ class SessionColumn extends ConsumerWidget {
     );
   }
 
-  Widget _empty(WidgetRef ref, AppPalette palette, bool loading) {
+  Widget _empty(
+    BuildContext context,
+    WidgetRef ref,
+    AppPalette palette,
+    bool loading,
+  ) {
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
@@ -549,7 +567,7 @@ class SessionColumn extends ConsumerWidget {
         const SizedBox(height: 6),
         _NewSessionButton(
           palette: palette,
-          onPressed: () => _requestNewSession(ref),
+          onPressed: () => _requestNewSession(context, ref),
           keyName: 'session-new-empty',
         ),
       ],
@@ -663,8 +681,8 @@ class _FilterPill extends StatelessWidget {
   }
 }
 
-/// `+ new` action — the shared create-session path (see
-/// `SessionColumn._requestNewSession`).
+/// `+ new` action — drops the new-session project menu (see
+/// `SessionColumn._requestNewSession` / new_session_menu.dart).
 class _NewSessionButton extends StatelessWidget {
   const _NewSessionButton({
     required this.palette,
@@ -678,14 +696,17 @@ class _NewSessionButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      key: ValueKey(keyName),
-      onTap: onPressed,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-        child: Text(
-          '+ new',
-          style: TextStyle(fontSize: 10, color: palette.primary),
+    return Semantics(
+      button: true,
+      child: InkWell(
+        key: ValueKey(keyName),
+        onTap: onPressed,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+          child: Text(
+            '+ new',
+            style: TextStyle(fontSize: 10, color: palette.primary),
+          ),
         ),
       ),
     );

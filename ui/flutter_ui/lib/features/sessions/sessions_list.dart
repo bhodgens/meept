@@ -530,8 +530,10 @@ class _SessionsListState extends ConsumerState<SessionsList> {
       _selectedIndex = visibleRows.isEmpty ? 0 : visibleRows.length - 1;
     }
 
-    // Listen for command-palette "new session" requests. Mirrors the
-    // focusInputRequestProvider pattern used by the chat input.
+    // Listen for command-palette "new session" requests. The palette arms
+    // this AFTER switching to the sessions section (gui_shell._openNewSession).
+    // The session column's `+ new` no longer routes through this provider —
+    // it opens its own project menu and creates directly (new_session_menu.dart).
     ref.listen<bool>(createSessionRequestProvider, (previous, next) {
       if (next) {
         _createQuickSession();
