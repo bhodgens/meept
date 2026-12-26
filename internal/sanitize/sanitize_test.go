@@ -102,9 +102,13 @@ func TestErrMessageIdempotent(t *testing.T) {
 // asserts the copies are gone -- neither consumer file may contain any of the
 // three pattern literals, and both must import this package. Reverting the
 // extraction (restoring local MustCompile copies) fails this test.
+//
+// Issue #321: internal/comm/web/server.go had grown a third byte-identical
+// copy; it is covered here the same way so a re-duplication fails the pin.
 func TestConsumersUseSharedPackage(t *testing.T) {
 	consumers := []string{
 		"../comm/http/server.go",
+		"../comm/web/server.go",
 		"../employee/api_sanitize.go",
 	}
 	patterns := []string{
