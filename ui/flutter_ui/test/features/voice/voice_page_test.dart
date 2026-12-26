@@ -131,8 +131,20 @@ VoiceSessionRow _row(
   );
 }
 
-/// Pump past the initial employee/status fetches.
+/// Pump past the initial employee/status/config fetches. POL-03: those
+/// ride the visibility gate's 1s first-tick timer, not mount time.
 Future<void> _settle(WidgetTester tester) async {
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 20));
+  await tester.pump(const Duration(seconds: 1));
+  await tester.pump(const Duration(milliseconds: 50));
+}
+
+/// Pump past an action's futures WITHOUT crossing the 1s first-tick /
+/// 2s poll boundary: a poll tick that lands here would clear a transient
+/// error envelope the test is asserting on (the status surface shows an
+/// error only until the next good snapshot).
+Future<void> _settleAction(WidgetTester tester) async {
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 20));
 }
@@ -278,7 +290,7 @@ void main() {
 
     await tester.enterText(find.byType(TextField).first, 'eve');
     await tester.tap(find.text('start'));
-    await _settle(tester);
+    await _settleAction(tester);
 
     expect(find.text('voice: local leg is disabled'), findsOneWidget);
 
@@ -564,6 +576,178 @@ void main() {
 
         await tester.pumpWidget(const SizedBox());
         await tester.pump(const Duration(seconds: 3));
+      },
+    );
+  });
+  // POL-03 (qa-functional-findings.md): the voice status poll is
+  // visibility-gated. The constructor starts NO requests and arms NO
+  // timers; setPollingActive drives the cadence. Pins: no polling until
+  // active, activation fires the 1s first tick then the 2s cadence,
+  // deactivation stops the timer, re-activation resumes.
+  group('voice status polling visibility gate (POL-03)', () {
+    testWidgets(
+      'notifier constructed without activation performs no requests',
+      (tester) async {
+        final service = _FakeVoiceService();
+        final notifier = VoicePageNotifier(
+          voiceService: service,
+          employeeLister: () async => [],
+        );
+        addTearDown(notifier.dispose);
+
+        await tester.pumpWidget(const SizedBox());
+        expect(notifier.isPollingActive, isFalse);
+        // 30s of clock with no activation = zero requests of any kind: the
+        // never-opened page never pays the status/config/roster cadence.
+        await tester.pump(const Duration(seconds: 30));
+        expect(service.statusCalls, 0);
+        expect(service.mainConfigCalls, 0);
+
+        // Leave no pending timer for teardown.
+        notifier.setPollingActive(false);
+      },
+    );
+
+    testWidgets('activation fires the first tick + cadence, deactivate stops, '
+        're-activate resumes', (tester) async {
+      final service = _FakeVoiceService();
+      var employeeListCalls = 0;
+      final notifier = VoicePageNotifier(
+        voiceService: service,
+        employeeLister: () async {
+          employeeListCalls++;
+          return const [];
+        },
+      );
+      addTearDown(notifier.dispose);
+      await tester.pumpWidget(const SizedBox());
+
+      // Activation does NOT fetch synchronously: the first tick is a 1s
+      // timer (a mount-time HTTP call would leave a Dio timeout timer
+      // pending at teardown — overwatch_provider's documented contract).
+      notifier.setPollingActive(true);
+      expect(notifier.isPollingActive, isTrue);
+      expect(service.statusCalls, 0);
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(service.statusCalls, 0);
+
+      // First tick at 1s: one status fetch + the one-time bootstrap
+      // (employees + opening status), then the 2s cadence resumes.
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(service.statusCalls, 1);
+      expect(service.mainConfigCalls, 1);
+      expect(employeeListCalls, 1);
+      await tester.pump(voiceStatusPollInterval);
+      expect(service.statusCalls, 2);
+      await tester.pump(voiceStatusPollInterval);
+      expect(service.statusCalls, 3);
+
+      // Deactivation: idempotent no-op aside, the timer is cancelled and
+      // the clock no longer produces fetches.
+      notifier.setPollingActive(true);
+      notifier.setPollingActive(false);
+      expect(notifier.isPollingActive, isFalse);
+      final frozen = service.statusCalls;
+      await tester.pump(const Duration(seconds: 30));
+      expect(service.statusCalls, frozen);
+
+      // Re-entry: first tick fires again, but the one-time bootstrap
+      // (employees/config) does NOT re-run.
+      notifier.setPollingActive(true);
+      await tester.pump(const Duration(seconds: 1));
+      expect(service.statusCalls, frozen + 1);
+      expect(employeeListCalls, 1);
+      expect(service.mainConfigCalls, 1);
+      await tester.pump(voiceStatusPollInterval);
+      expect(service.statusCalls, frozen + 2);
+
+      // Leave the gate closed for teardown (dispose also cancels, but
+      // be explicit: no pending timer when the widget tree goes away).
+      notifier.setPollingActive(false);
+    });
+
+    testWidgets(
+      'page visibility drives activation, hiding, and unmount pause',
+      (tester) async {
+        final service = _FakeVoiceService();
+        final container = ProviderContainer(
+          overrides: [
+            voiceProvider.overrideWith(
+              (ref) => VoicePageNotifier(
+                voiceService: service,
+                employeeLister: () async => [],
+              ),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+        // Hold the provider past the page's unmount so the dispose-time
+        // pause stays observable (the notifier is non-autoDispose: it
+        // outlives the widget by design; keepAlive makes that explicit).
+        final keepAlive = container.listen(voiceProvider, (_, __) {});
+        addTearDown(keepAlive.close);
+        bool pollingActive() =>
+            container.read(voiceProvider.notifier).isPollingActive;
+
+        Future<void> host({
+          required int index,
+          required bool includePage,
+        }) async {
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: MaterialApp(
+                home: Scaffold(
+                  body: IndexedStack(
+                    index: index,
+                    children: [
+                      const SizedBox(key: Key('host-first')),
+                      if (includePage) const VoicePage() else const SizedBox(),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+          // Flush the initState post-frame sync + the deferred activation.
+          await tester.pump();
+          await tester.pump();
+        }
+
+        // 1. Mounted but hidden (IndexedStack keeps it alive): the gate
+        // stays shut - zero fetches.
+        await host(index: 0, includePage: true);
+        expect(pollingActive(), isFalse);
+        expect(service.statusCalls, 0);
+        await tester.pump(const Duration(seconds: 30));
+        expect(service.statusCalls, 0);
+
+        // 2. Switched to the voice page: activation arms the cadence and
+        // the 1s first tick fires.
+        await host(index: 1, includePage: true);
+        expect(pollingActive(), isTrue);
+        await tester.pump(const Duration(seconds: 1));
+        expect(service.statusCalls, greaterThanOrEqualTo(1));
+        final afterShow = service.statusCalls;
+
+        // 3. Hidden again: the timer stops, the fetch count freezes.
+        await host(index: 0, includePage: true);
+        expect(pollingActive(), isFalse);
+        final frozen = service.statusCalls;
+        expect(frozen, greaterThanOrEqualTo(afterShow));
+        await tester.pump(const Duration(seconds: 30));
+        expect(service.statusCalls, frozen);
+
+        // 4. Visible, then unmounted while active: dispose pauses the
+        // surviving notifier so no orphan cadence keeps polling.
+        await host(index: 1, includePage: true);
+        expect(pollingActive(), isTrue);
+        await tester.pump();
+        await host(index: 0, includePage: false);
+        expect(pollingActive(), isFalse);
+        final afterUnmount = service.statusCalls;
+        await tester.pump(const Duration(seconds: 30));
+        expect(service.statusCalls, afterUnmount);
       },
     );
   });

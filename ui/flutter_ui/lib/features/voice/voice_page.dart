@@ -113,11 +113,15 @@ const _unset = Object();
 
 /// StateNotifier driving the voice page: employee list, start, 2s status
 /// poll, per-session end.
+///
+/// The status poll is visibility-gated (POL-03): the constructor starts
+/// NO requests and arms NO timers — [setPollingActive] is driven by the
+/// page's mount/visibility (same contract as overwatch_provider /
+/// execution_runs_provider), so the 2s cadence runs only while the page
+/// is actually visible and costs zero when the app is elsewhere.
 class VoicePageNotifier extends StateNotifier<VoicePageState> {
   VoicePageNotifier({required this.voiceService, this.employeeLister})
-    : super(const VoicePageState(isLoading: true)) {
-    _init();
-  }
+    : super(const VoicePageState(isLoading: true));
 
   final VoiceServiceContract voiceService;
 
@@ -127,8 +131,19 @@ class VoicePageNotifier extends StateNotifier<VoicePageState> {
   final Future<List<Map<String, dynamic>>> Function()? employeeLister;
 
   Timer? _pollTimer;
+  Timer? _firstTickTimer;
   bool _disposed = false;
+  bool _pollingActive = false;
+
+  /// One-time bootstrap flag: employees + opening status load on the
+  /// first activation, never again (re-entry refreshes status only).
+  bool _bootstrapped = false;
+
   final Map<String, VoiceEventsSubscription> _eventSubs = {};
+
+  /// True while the visibility-gated 2s poll cadence is armed (test pin).
+  @visibleForTesting
+  bool get isPollingActive => _pollingActive;
 
   void _checkMounted() {
     assert(() {
@@ -139,19 +154,48 @@ class VoicePageNotifier extends StateNotifier<VoicePageState> {
     }());
   }
 
-  void _init() {
-    unawaited(_loadEmployees());
-    unawaited(_refreshStatus());
-    unawaited(_refreshOpeningStatus());
-    _pollTimer = Timer.periodic(voiceStatusPollInterval, (_) {
-      unawaited(_refreshStatus());
-    });
+  /// Page-driven pause/resume seam (POL-03). Activation arms the 2s
+  /// cadence with a short first tick (1s); deactivation cancels both
+  /// timers but keeps the cached state so re-entry is instant.
+  /// Idempotent: repeated calls with the same value are no-ops.
+  ///
+  /// The first tick is a timer, not a synchronous refresh: a mount-time
+  /// HTTP call would leave a Dio timeout timer pending at teardown (the
+  /// documented overwatch_provider.dart rationale). A pending fake-async
+  /// timer that dispose() cancels is clean; an in-flight request is not.
+  void setPollingActive(bool active) {
+    if (_disposed || _pollingActive == active) return;
+    _pollingActive = active;
+    if (active) {
+      _firstTickTimer?.cancel();
+      _firstTickTimer = Timer(const Duration(seconds: 1), () {
+        _firstTickTimer = null;
+        if (!_pollingActive || _disposed) return;
+        if (!_bootstrapped) {
+          _bootstrapped = true;
+          unawaited(_loadEmployees());
+          unawaited(_refreshOpeningStatus());
+        }
+        unawaited(_refreshStatus());
+      });
+      _pollTimer?.cancel();
+      _pollTimer = Timer.periodic(voiceStatusPollInterval, (_) {
+        if (!_pollingActive || _disposed) return;
+        unawaited(_refreshStatus());
+      });
+    } else {
+      _firstTickTimer?.cancel();
+      _firstTickTimer = null;
+      _pollTimer?.cancel();
+      _pollTimer = null;
+    }
   }
 
   @override
   void dispose() {
     _disposed = true;
     _pollTimer?.cancel();
+    _firstTickTimer?.cancel();
     for (final sub in _eventSubs.values) {
       sub.stop();
     }
@@ -378,11 +422,60 @@ final voiceAudioProvider = Provider<VoiceAudio>((ref) {
 });
 
 /// The voice feature page (leaf 13b). Reachable at /tools/voice.
-class VoicePage extends ConsumerWidget {
+class VoicePage extends ConsumerStatefulWidget {
   const VoicePage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<VoicePage> createState() => _VoicePageState();
+}
+
+class _VoicePageState extends ConsumerState<VoicePage> {
+  /// Held instance (not `ref` in dispose — flutter_riverpod 2.x asserts
+  /// not-disposed inside every ref member during teardown; same lesson
+  /// as overwatch_tab.dart / agents_tab.dart).
+  VoicePageNotifier? _notifier;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _syncPolling());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncPolling();
+  }
+
+  /// Drives the 2s status poll cadence from this page's real visibility
+  /// (POL-03). With NO Visibility ancestor (plain widget tests pump the
+  /// page directly) Visibility.of returns true by contract, so a
+  /// bare-mounted page polls like before.
+  void _syncPolling() {
+    if (!mounted) return;
+    final visible = Visibility.of(context);
+    // Deferred past the frame: arming the poll touches provider state
+    // during didChangeDependencies/build would trip riverpod's "modify a
+    // provider while building" assert (overwatch_tab's documented shape).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final notifier = ref.read(voiceProvider.notifier);
+      _notifier = notifier;
+      notifier.setPollingActive(visible);
+    });
+  }
+
+  @override
+  void dispose() {
+    // Pause, don't kill: the notifier may outlive this widget (other
+    // hosts), and re-entry should show cached data instantly.
+    _notifier?.setPollingActive(false);
+    _notifier = null;
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final state = ref.watch(voiceProvider);
 
     return ToolPanelShell(
