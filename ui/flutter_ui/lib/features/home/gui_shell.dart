@@ -16,7 +16,8 @@ import '../../widgets/background_image.dart';
 import '../../widgets/command_palette.dart' show CommandPalette;
 
 import 'section_content.dart';
-import 'tools_dropdown.dart' show HamburgerMenu, openToolFromMenu;
+import 'tools_dropdown.dart'
+    show knownToolNames, openToolFromMenu, routeOnlyToolNames;
 import 'widgets/connection_status.dart' show showConnectionStatus;
 import 'widgets/context_drawer.dart'
     show ContextDrawer, ContextTab, kContextDrawerWidth;
@@ -677,10 +678,7 @@ class _GuiShellState extends ConsumerState<GuiShell> {
       if (!mounted) return;
     }
     final palette = CyberpunkColors.active;
-    final names = [
-      ...HamburgerMenu.knownToolNames,
-      ...HamburgerMenu.routeOnlyToolNames,
-    ];
+    final names = [...knownToolNames, ...routeOnlyToolNames];
     final picked = await showMenu<String>(
       context: context,
       color: palette.surface,

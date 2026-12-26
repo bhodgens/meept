@@ -2,6 +2,9 @@
 // router path (so the shared back control always returns to chat), every
 // entry's panel renders that shared back control, and the terminal tool
 // is no longer part of the GUI surface.
+//
+// REG-02 (2026-12-26): the menu now lists `skills` and `reflection`, so
+// /tools/skills and /tools/reflection are reachable like every other tool.
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -9,7 +12,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:meept_ui/core/router.dart';
+import 'package:meept_ui/core/router.dart' show router;
 import 'package:meept_ui/features/calendar/calendar_panel.dart';
 import 'package:meept_ui/features/changes/changes_panel.dart';
 import 'package:meept_ui/features/home/tools_dropdown.dart';
@@ -122,9 +125,9 @@ Widget _hostedPanel(Widget panel) => ProviderScope(
   child: MaterialApp(home: Scaffold(body: panel)),
 );
 
-/// Router with the panel on its own route and a marker on `/`, matching
-/// how a menu pick opens a panel in either home layout.
-GoRouter _routedPanel(Widget panel) => GoRouter(
+/// Router with the memory panel on its own route and a marker on `/`,
+/// matching how a menu pick opens a panel in either home layout.
+GoRouter _routedMemoryPanel() => GoRouter(
   initialLocation: '/tools/memory',
   routes: [
     GoRoute(
@@ -133,7 +136,7 @@ GoRouter _routedPanel(Widget panel) => GoRouter(
     ),
     GoRoute(
       path: '/tools/memory',
-      builder: (_, __) => Scaffold(body: panel),
+      builder: (_, __) => const Scaffold(body: MemoryPanel()),
     ),
   ],
 );
@@ -177,33 +180,18 @@ void main() {
 
   group('tool menu', () {
     testWidgets('lists exactly the tools that have panels', (tester) async {
-      final picked = <String>[];
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(body: HamburgerMenu(onToolSelected: picked.add)),
-        ),
-      );
-      await tester.pump();
-
-      await tester.tap(find.byIcon(Icons.menu));
-      await tester.pump();
-
-      for (final tool in HamburgerMenu.knownToolNames) {
-        expect(find.text(tool), findsOneWidget, reason: 'menu entry $tool');
-      }
-      for (final tool in HamburgerMenu.routeOnlyToolNames) {
-        expect(find.text(tool), findsOneWidget, reason: 'menu entry $tool');
-      }
       // Exact menu contents: this pins the whole GUI tool surface, so a
       // removed tool (the terminal panel, the files panel) cannot creep
       // back in without failing here. Route-only destinations (kanban) are
       // pinned separately below so they stay reachable without being
       // mistaken for /tools/* panels.
       expect(
-        HamburgerMenu.knownToolNames,
+        knownToolNames,
         orderedEquals([
           'memory',
           'changes',
+          'skills',
+          'reflection',
           'calendar',
           'metrics',
           'prompts',
@@ -211,22 +199,17 @@ void main() {
           'settings',
         ]),
       );
-      expect(HamburgerMenu.routeOnlyToolNames, orderedEquals(['kanban']));
+      expect(routeOnlyToolNames, orderedEquals(['kanban']));
       // Kanban is a distinct /kanban route, offered through the same menu
       // row and resolver as the tool panels.
-      expect(find.text('kanban'), findsOneWidget);
       expect(toolRouteFor('kanban'), '/kanban');
-
-      await tester.tap(find.text('memory'));
-      await tester.pump();
-      expect(picked, ['memory']);
     });
 
     testWidgets('every menu entry has a panel with the shared back control', (
       tester,
     ) async {
       useRoomyViewport(tester);
-      for (final tool in HamburgerMenu.knownToolNames) {
+      for (final tool in knownToolNames) {
         final builder = _panelBuilders[tool];
         expect(builder, isNotNull, reason: '$tool has no panel in this test');
         await tester.pumpWidget(_hostedPanel(builder!()));
@@ -331,7 +314,7 @@ void main() {
           .map((route) => route.path)
           .toSet();
 
-      for (final tool in HamburgerMenu.knownToolNames) {
+      for (final tool in knownToolNames) {
         final path = toolRouteFor(tool);
         expect(path, isNotNull, reason: '$tool has no route');
         expect(
@@ -342,7 +325,7 @@ void main() {
       }
       // Route-only entries are menu picks too: they must resolve to a real
       // router destination even though they are not /tools/* panels.
-      for (final tool in HamburgerMenu.routeOnlyToolNames) {
+      for (final tool in routeOnlyToolNames) {
         final path = toolRouteFor(tool);
         expect(path, isNotNull, reason: '$tool has no route');
         expect(
@@ -360,9 +343,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: _stubs,
-          child: MaterialApp.router(
-            routerConfig: _routedPanel(const MemoryPanel()),
-          ),
+          child: MaterialApp.router(routerConfig: _routedMemoryPanel()),
         ),
       );
       await tester.pumpAndSettle();

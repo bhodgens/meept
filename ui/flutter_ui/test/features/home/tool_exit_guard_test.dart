@@ -63,8 +63,9 @@ List<Override> get _stubs => [
 /// Key of the text field that stands in for a panel's unsaved edits.
 const Key menuTextKey = ValueKey('tool-exit-guard-menu-text');
 
-/// Home-screen wiring for the menu path: the real hamburger menu and the real
-/// [openToolFromMenu] helper, plus a text field that holds edits a switch
+/// Home-screen wiring for the menu path: the same menu wiring the shell's
+/// tools entry uses — the top-level menu names plus the real
+/// [openToolFromMenu] helper — plus a text field that holds edits a switch
 /// would drop.
 class _MenuHost extends ConsumerStatefulWidget {
   const _MenuHost();
@@ -76,19 +77,22 @@ class _MenuHost extends ConsumerStatefulWidget {
 class _MenuHostState extends ConsumerState<_MenuHost> {
   @override
   Widget build(BuildContext context) {
+    final names = [...knownToolNames, ...routeOnlyToolNames];
     return Scaffold(
       body: Column(
         children: [
           const Text('chat panel marker'),
-          HamburgerMenu(
-            // Mirrors the shell's menu wiring: the helper asks the open
-            // panel's exit guard first, and only a route-less tool falls back
-            // to the embedded chat-tab slot.
-            onToolSelected: (tool) async {
-              final outcome = await openToolFromMenu(context, ref, tool);
-              if (outcome != ToolMenuOutcome.noRoute) return;
-              ref.read(activeToolProvider.notifier).state = tool;
-            },
+          // Mirrors the shell's menu wiring (gui_shell.dart _openToolsMenu):
+          // the helper asks the open panel's exit guard first, then routes
+          // the pick.
+          PopupMenuButton<String>(
+            tooltip: 'tools menu',
+            icon: const Icon(Icons.menu),
+            onSelected: (tool) => openToolFromMenu(context, ref, tool),
+            itemBuilder: (_) => [
+              for (final name in names)
+                PopupMenuItem<String>(value: name, child: Text(name)),
+            ],
           ),
           const TextField(key: menuTextKey),
         ],
@@ -161,10 +165,13 @@ GoRouter _homeRouter() => GoRouter(
   ],
 );
 
-/// Opens the real hamburger menu and picks [tool].
+/// Opens the menu (a PopupMenuButton, matching the shell's showMenu pattern)
+/// and picks [tool].
 Future<void> _pickTool(WidgetTester tester, String tool) async {
   await tester.tap(find.byIcon(Icons.menu));
-  await tester.pump();
+  // The menu route's entrance animation must finish before the pick: while
+  // it runs, the modal barrier absorbs pointer events.
+  await tester.pumpAndSettle();
   await tester.tap(find.text(tool));
   await tester.pumpAndSettle();
 }

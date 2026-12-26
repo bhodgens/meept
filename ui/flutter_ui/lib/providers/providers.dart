@@ -120,9 +120,6 @@ final connectionColorProvider = StateProvider<String>((ref) {
 // Whether the app is currently attempting to connect to the daemon
 final isConnectingProvider = StateProvider<bool>((ref) => false);
 
-// Active tool panel route
-final activeToolProvider = StateProvider<String>((ref) => '');
-
 // Keyboard shortcut help dialog visibility
 final shortcutHelpProvider = StateProvider<bool>((ref) => false);
 

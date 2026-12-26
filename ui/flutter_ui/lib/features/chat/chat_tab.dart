@@ -1,18 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../widgets/background_image.dart';
-import '../../providers/providers.dart';
 import 'chat_view.dart';
-import '../memory/memory_panel.dart';
-import '../settings/settings_panel.dart';
-import '../calendar/calendar_panel.dart';
-import '../metrics/metrics_panel.dart';
-import '../skills/skill_panel.dart';
-import '../projects/branches_panel.dart';
-import '../search/search_panel.dart';
 
 /// Chat tab - full-width layout with main chat area only.
-/// Tools open in the main content area (replaces chat view).
+/// Tools open as full-screen routes (see tools_dropdown.dart).
 ///
 /// [sessionId] MUST be a real server-side session ID — never a fabricated
 /// fallback like `'default'`.  Callers without an active session should
@@ -45,37 +37,8 @@ class _ChatTabState extends ConsumerState<ChatTab> {
 
   @override
   Widget build(BuildContext context) {
-    final activeTool = ref.watch(activeToolProvider);
-    debugPrint(
-      '[session-debug] ChatTab.build sessionId=${widget.sessionId} activeTool="$activeTool"',
-    );
+    debugPrint('[session-debug] ChatTab.build sessionId=${widget.sessionId}');
 
-    return BackgroundImage(
-      child: activeTool.isNotEmpty
-          ? _buildToolView(activeTool)
-          : ChatView(sessionId: widget.sessionId),
-    );
-  }
-
-  Widget _buildToolView(String activeTool) {
-    switch (activeTool) {
-      case 'memory':
-        return const MemoryPanel();
-      case 'settings':
-        return const SettingsPanel();
-      case 'calendar':
-        return const CalendarPanel();
-      case 'metrics':
-        return const MetricsPanel();
-      case 'skills':
-        return const SkillPanel();
-      case 'branches':
-        return const BranchesPanel();
-      case 'search':
-        return const SearchPanel();
-    }
-
-    // Unknown tool: if it looks like a skill slug, route to skill panel
-    return SkillPanel(initialSlug: activeTool);
+    return BackgroundImage(child: ChatView(sessionId: widget.sessionId));
   }
 }

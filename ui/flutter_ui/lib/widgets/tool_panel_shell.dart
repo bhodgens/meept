@@ -3,22 +3,16 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../providers/providers.dart';
 import '../providers/tool_exit_guard.dart';
 import '../theme/colors.dart';
 import '../theme/typography.dart';
 
 /// Leave the currently open tool panel and return to the chat view.
 ///
-/// A tool panel opens through one of two paths:
-///   1. a full-screen route (`/tools/<name>`), or
-///   2. the embedded chat-tab tool slot (`activeToolProvider`).
-///
-/// Both paths are cleared here, so one helper is correct for either
-/// path. A pushed detail page (for example a prompt detail) pops
-/// first, because `context.canPop()` is true in that case.
+/// Every tool panel is a full-screen route (`/tools/<name>`), so this is
+/// always a route change. A pushed detail page (for example a prompt detail)
+/// pops first, because `context.canPop()` is true in that case.
 void exitToolPanel(BuildContext context, WidgetRef ref) {
-  ref.read(activeToolProvider.notifier).state = '';
   if (context.canPop()) {
     context.pop();
   } else {
@@ -73,12 +67,10 @@ class ToolPanelShell extends ConsumerStatefulWidget {
   /// change.
   ///
   /// This veto carries every exit the shell drives, because it cannot rely on
-  /// a route-level `PopScope`: the embedded path (a tool rendered inside the
-  /// chat tab) lives on the same route, so no route veto can see it, and the
-  /// menu and tab paths ask the registry instead of the route. The panel
-  /// routes do carry `GoRoute.onExit` (see `guardRouteExit`) for the exits no
-  /// control drives - the browser Back button and the OS back gesture - but
-  /// that covers only the full-screen path.
+  /// a route-level `PopScope`: a menu pick and a tab switch ask the registry
+  /// instead of the route. The panel routes do carry `GoRoute.onExit` (see
+  /// `guardRouteExit`) for the exits no control drives - the browser Back
+  /// button and the OS back gesture.
   final Future<bool> Function()? exitGuard;
 
   /// Panel body.
