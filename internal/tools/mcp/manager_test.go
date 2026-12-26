@@ -4,7 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -283,5 +286,110 @@ func TestServerConfigInstallHintRoundTrip(t *testing.T) {
 	}
 	if strings.Contains(string(emptyOut), "install_hint") {
 		t.Errorf("empty InstallHint should be omitted (omitempty), got: %s", emptyOut)
+	}
+}
+
+// --- allow_private wiring (issue #328) ---
+
+// fakeMCPServer is a minimal streamable-HTTP MCP endpoint good enough for
+// Client.Connect: initialize handshake, initialized notification, and an
+// empty tools/list.
+func fakeMCPServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			ID     json.RawMessage `json:"id"`
+			Method string          `json:"method"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		w.Header().Set("Content-Type", "application/json")
+		switch req.Method {
+		case "initialize":
+			_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"2024-11-05","capabilities":{"tools":{"listChanged":false}},"serverInfo":{"name":"fake","version":"0"}}}`, req.ID)
+		case "tools/list":
+			_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"tools":[]}}`, req.ID)
+		default:
+			// notifications/* have no id; any id-bearing method gets an empty result.
+			if len(req.ID) > 0 {
+				_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{}}`, req.ID)
+			} else {
+				w.WriteHeader(http.StatusAccepted)
+			}
+		}
+	}))
+}
+
+// TestServerConfigAllowPrivateRoundTrip pins the JSON face of the new
+// knob: absent = false, explicit true decodes, and false never appears in
+// serialized output (existing config files stay byte-identical).
+func TestServerConfigAllowPrivateRoundTrip(t *testing.T) {
+	var sc ServerConfig
+	if err := json.Unmarshal([]byte(`{"name":"lan","type":"http","url":"http://n8n:5678/mcp-server/http","allow_private":true}`), &sc); err != nil {
+		t.Fatalf("unmarshal failed: %v", err)
+	}
+	if !sc.AllowPrivate {
+		t.Error("allow_private: true must decode to AllowPrivate=true")
+	}
+	out, err := json.Marshal(sc)
+	if err != nil {
+		t.Fatalf("marshal failed: %v", err)
+	}
+	if !strings.Contains(string(out), `"allow_private":true`) {
+		t.Errorf("marshaled JSON missing allow_private key: %s", out)
+	}
+	var bare ServerConfig
+	bareOut, err := json.Marshal(bare)
+	if err != nil {
+		t.Fatalf("marshal empty failed: %v", err)
+	}
+	if strings.Contains(string(bareOut), "allow_private") {
+		t.Errorf("zero AllowPrivate must be omitted (omitempty keeps files byte-identical), got: %s", bareOut)
+	}
+}
+
+// TestStartServerAllowPrivateConnectsLoopback drives the real
+// config->transport wiring: StartServer with AllowPrivate=true connects
+// to an httptest (127.0.0.1) MCP server through the production dial path.
+func TestStartServerAllowPrivateConnectsLoopback(t *testing.T) {
+	srv := fakeMCPServer(t)
+	defer srv.Close()
+
+	m := NewManager(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError})))
+	defer m.StopAll()
+
+	err := m.StartServer(context.Background(), ServerConfig{
+		Name:         "lanmcp",
+		Type:         "http",
+		URL:          srv.URL,
+		AllowPrivate: true,
+	})
+	if err != nil {
+		t.Fatalf("StartServer with allow_private must connect to loopback, got: %v", err)
+	}
+	if m.GetClient("lanmcp") == nil {
+		t.Fatal("expected a registered client after successful connect")
+	}
+}
+
+// TestStartServerDefaultRefusesLoopback is the fail-closed default pin at
+// the wiring level: an entry WITHOUT the knob cannot connect to the same
+// loopback server. Flip the default to true and this goes red.
+func TestStartServerDefaultRefusesLoopback(t *testing.T) {
+	srv := fakeMCPServer(t)
+	defer srv.Close()
+
+	m := NewManager(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError})))
+	defer m.StopAll()
+
+	err := m.StartServer(context.Background(), ServerConfig{
+		Name: "lanmcp",
+		Type: "http",
+		URL:  srv.URL,
+	})
+	if err == nil {
+		t.Fatal("default entry must refuse a loopback http target")
+	}
+	if !strings.Contains(err.Error(), "blocked") {
+		t.Errorf("expected SSRF block error, got: %v", err)
 	}
 }

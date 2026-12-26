@@ -53,6 +53,15 @@ type ServerConfig struct {
 	// (e.g. n8n builder tools) off the agent surface while the rest stays
 	// available.
 	DeniedTools []string `json:"denied_tools,omitempty"`
+	// AllowPrivate (issue #328) relaxes the http transport's SSRF IP
+	// filter for this entry only: with allow_private: true, an http-type
+	// server may live on loopback or a private/LAN address (e.g. a
+	// self-hosted n8n at http://n8n:5678). Default false keeps the
+	// fail-closed blocklist. Link-local/metadata (169.254.0.0/16),
+	// multicast, and unspecified addresses stay blocked even when true,
+	// and the dial-time DNS-rebinding re-check still runs. Ignored by
+	// stdio entries.
+	AllowPrivate bool `json:"allow_private,omitempty"`
 }
 
 // toolFilter returns the per-server allow/deny policy for this config.
@@ -422,6 +431,9 @@ func (m *Manager) StartServer(ctx context.Context, cfg ServerConfig) error {
 	if cfg.Env != nil {
 		transportCfg.Environment = cfg.Env
 	}
+	// Per-entry SSRF relaxation (issue #328): only http transports consult
+	// it; zero-value default keeps the fail-closed blocklist.
+	transportCfg.AllowPrivate = cfg.AllowPrivate
 
 	switch transportType {
 	case "stdio":

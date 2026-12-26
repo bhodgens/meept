@@ -3,6 +3,7 @@ package transport
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -245,5 +246,146 @@ func TestHTTPTransport_SetSessionID(t *testing.T) {
 
 	if transport.GetSessionID() != "manual-session" {
 		t.Error("SetSessionID did not work")
+	}
+}
+
+// --- allow_private knob (issue #328) ---
+
+func TestHTTPTransport_IsBlockedAddress_AllowPrivate(t *testing.T) {
+	cases := []struct {
+		addr         string
+		allowPrivate bool
+		blocked      bool
+		why          string
+	}{
+		{"127.0.0.1", false, true, "loopback blocked by default"},
+		{"127.0.0.1", true, false, "loopback allowed with knob"},
+		{"10.0.5.9", false, true, "rfc1918 blocked by default"},
+		{"192.168.1.50", true, false, "rfc1918 allowed with knob"},
+		{"::1", true, false, "ipv6 loopback allowed with knob"},
+		{"fd00::5", true, false, "ipv6 ula allowed with knob"},
+		{"169.254.169.254", false, true, "metadata blocked by default"},
+		{"169.254.169.254", true, true, "metadata blocked even with knob"},
+		{"fe80::1", true, true, "ipv6 link-local blocked even with knob"},
+		{"224.0.0.1", true, true, "multicast blocked even with knob"},
+		{"ff02::1", true, true, "ipv6 multicast blocked even with knob"},
+		{"0.0.0.0", true, true, "unspecified blocked even with knob"},
+		{"93.184.216.34", false, false, "public never blocked"},
+		{"example.com", true, false, "non-IP host not blocked at this layer"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.addr+"/"+fmt.Sprint(tc.allowPrivate), func(t *testing.T) {
+			if got := isBlockedAddress(tc.addr, tc.allowPrivate); got != tc.blocked {
+				t.Errorf("isBlockedAddress(%q, allow=%v) = %v, want %v (%s)",
+					tc.addr, tc.allowPrivate, got, tc.blocked, tc.why)
+			}
+		})
+	}
+}
+
+// TestHTTPTransport_AllowPrivateDialsLoopback drives the production dial
+// path: NewHTTPTransport with Config.AllowPrivate=true (no test-only
+// setter) must reach an httptest 127.0.0.1 server.
+func TestHTTPTransport_AllowPrivateDialsLoopback(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{"status":"ok"}}`))
+	}))
+	defer server.Close()
+
+	cfg := DefaultConfig()
+	cfg.AllowPrivate = true
+	tr := NewHTTPTransport(server.URL, nil, cfg)
+	ctx := context.Background()
+	if err := tr.Start(ctx); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer tr.Close()
+
+	resp, err := tr.Send(ctx, []byte(`{"jsonrpc":"2.0","id":1,"method":"test"}`))
+	if err != nil {
+		t.Fatalf("allow_private transport must dial 127.0.0.1, got: %v", err)
+	}
+	if !strings.Contains(string(resp), `"status":"ok"`) {
+		t.Errorf("unexpected response: %s", resp)
+	}
+}
+
+// TestHTTPTransport_DefaultRefusesLoopback pins fail-closed default: a
+// transport built without the knob still refuses the 127.0.0.1 httptest
+// target (this is what a regression to allow-by-default would flip red).
+func TestHTTPTransport_DefaultRefusesLoopback(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer server.Close()
+
+	tr := NewHTTPTransport(server.URL, nil, DefaultConfig())
+	ctx := context.Background()
+	_ = tr.Start(ctx)
+	defer tr.Close()
+
+	_, err := tr.Send(ctx, []byte(`{"jsonrpc":"2.0","id":1,"method":"test"}`))
+	if err == nil {
+		t.Fatal("default transport must refuse loopback target")
+	}
+	if !strings.Contains(err.Error(), "blocked") {
+		t.Errorf("expected SSRF block error, got: %v", err)
+	}
+}
+
+// TestHTTPTransport_AllowPrivateStillBlocksMetadata pins that the knob is
+// a range relaxation, not a guard bypass: link-local/metadata, multicast,
+// and unspecified targets stay refused with allow_private on.
+func TestHTTPTransport_AllowPrivateStillBlocksMetadata(t *testing.T) {
+	ctx := context.Background()
+	targets := []string{
+		"http://169.254.169.254/latest/meta-data/",
+		"http://0.0.0.0:9/",
+		"http://[fe80::1]:9/",
+	}
+	for _, target := range targets {
+		t.Run(target, func(t *testing.T) {
+			cfg := DefaultConfig()
+			cfg.AllowPrivate = true
+			tr := NewHTTPTransport(target, nil, cfg)
+			_ = tr.Start(ctx)
+			defer tr.Close()
+			_, err := tr.Send(ctx, []byte(`{"jsonrpc":"2.0","id":1,"method":"test"}`))
+			if err == nil {
+				t.Fatalf("%s must stay blocked even with allow_private", target)
+			}
+			if !strings.Contains(err.Error(), "blocked") {
+				t.Errorf("expected SSRF block error for %s, got: %v", target, err)
+			}
+		})
+	}
+}
+
+// TestSSRPDialContext_AllowPrivateRecheckKeepsRunning verifies the
+// dial-time DNS-rebinding re-check is NOT skipped when allowPrivate is
+// true — it still rejects always-blocked literals while permitting
+// loopback.
+func TestSSRPDialContext_AllowPrivateRecheckKeepsRunning(t *testing.T) {
+	dial := ssrfDialContext(true)
+	ctx := context.Background()
+
+	// Loopback passes the re-check (this is what makes httptest dialable).
+	conn, err := dial(ctx, "tcp", "127.0.0.1:9")
+	if err == nil {
+		conn.Close()
+	} else if strings.Contains(err.Error(), "blocked") {
+		t.Errorf("dial re-check must permit loopback with knob, got: %v", err)
+	}
+
+	// Always-blocked literals are rejected by the re-check itself, not
+	// by a connection failure.
+	if _, err := dial(ctx, "tcp", "169.254.169.254:80"); err == nil ||
+		!strings.Contains(err.Error(), "blocked") {
+		t.Errorf("dial re-check must block 169.254.169.254 even with knob, got: %v", err)
+	}
+	if _, err := dial(ctx, "tcp", "0.0.0.0:80"); err == nil ||
+		!strings.Contains(err.Error(), "blocked") {
+		t.Errorf("dial re-check must block unspecified even with knob, got: %v", err)
 	}
 }
