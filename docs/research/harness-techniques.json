@@ -247,7 +247,7 @@
       "sources": [],
       "evidence": [
         {
-          "path": "internal/daemon/components.go",
+          "path": "internal/daemon/components_learning.go",
           "must_contain": "initializeCodeIntel"
         }
       ],
