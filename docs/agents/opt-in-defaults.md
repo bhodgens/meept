@@ -374,3 +374,17 @@ claimed-but-uncompleted key blocks re-execution after a mid-execution
 crash. Pinned by `TestToolsIdempotencyDefaults` (internal/config),
 `TestExecuteIdempotencyFlagOffKeepsLegacy` (internal/agent), and the
 flagoff-02 scenario of `e2e/suites/tool-idempotency/`.
+
+## n8n workflow promotion is opt-in (plan 20261224-n8n-promotion)
+
+`[n8n].enabled` ships FALSE (owner decision 2026-12-24, contract C9): the
+promotion subsystem — client + breaker probe, preview sweeper, drift loop,
+bridge publish branch, `n8n.*` RPC — constructs nothing when disabled, and
+the boot path stays byte-identical. A `promote_workflow` plan approved
+while dark fails visibly (`promo-stage: failed` + the reason on the plan,
+never silently consumed — R2). `promoter_token` is a secrets SELECTOR
+(file path or `[secrets]` broker name); token material never lives in this
+config and is never logged. Pinned by `TestN8nDefaults` /
+`TestNormalizeN8nDefaults` / `TestN8nAbsentBlockLoadsDefaults`
+(internal/config) and `TestBridgeDispatch_PromotePlanUnconfiguredRefusal`
+(internal/daemon). Feature doc: `docs/workflows/n8n-promotion.md`.

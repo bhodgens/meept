@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 
 	"github.com/bhodgens/meept/internal/acp"
 	"github.com/bhodgens/meept/internal/activity"
@@ -29,6 +30,8 @@ import (
 	"github.com/bhodgens/meept/internal/employee"
 	"github.com/bhodgens/meept/internal/githubsvc"
 	"github.com/bhodgens/meept/internal/intake"
+	"github.com/bhodgens/meept/internal/integrations/n8n"
+	"github.com/bhodgens/meept/internal/integrations/n8n/promotion"
 	"github.com/bhodgens/meept/internal/jevgate"
 	"github.com/bhodgens/meept/internal/learning"
 	"github.com/bhodgens/meept/internal/ledger"
@@ -148,9 +151,42 @@ type Components struct {
 	// ApplyApprovedPlan. Nil when the evolver/plan system is absent; wired
 	// by wireEvolverApprovalBridge after initializeSkillEvolver.
 	EvolverPlanApprovalBridge *EvolverApprovalBridge
-	SecurityOrchestrator      *intsecurity.Orchestrator
-	FenceChecker              *intsecurity.FenceChecker
-	AgentLoop                 *agent.AgentLoop
+
+	// n8n promotion subsystem (plan 20261224-n8n-promotion leaf 09).
+	// ALL nil when [n8n].enabled=false (the shipped default): no client,
+	// no sweepers, and the bridge's promote_workflow branch fails the
+	// plan with a visible "n8n not configured" reason. Constructed by
+	// initializeN8nPromotion (n8n_wiring.go), released by
+	// stopN8nPromotion.
+	N8nClient   *n8n.Client
+	N8nRegistry *promotion.Registry
+	// N8nPromotionSweeper drives pending promote plans none->tested
+	// (C4 preview stage); nil-safe everywhere.
+	N8nPromotionSweeper *promotion.PreviewSweeper
+	// N8nPlanSource is the sink-store PlanSource seam shared by the
+	// sweeper, the bridge publish branch, and the n8n.* RPC verbs.
+	N8nPlanSource *n8nPlanSource
+	// N8nScan snapshots the resolved C6 scan policy the components were
+	// wired with (n8n.* RPC verbs reuse it — never re-read config).
+	N8nScan promotion.ScanConfig
+	// n8nStopped (F6c) flips true at the TOP of stopN8nPromotion. The
+	// stop path is close-only afterwards — it never nils the handle
+	// fields — because live n8n.* RPC handlers read those fields without
+	// synchronisation: a concurrent nil-write is a data race (caught by
+	// -race), and a nil-after-close read would panic instead of error.
+	// n8nOps.Configured() consults this flag, so post-stop verbs keep the
+	// not-configured refusal posture while in-flight handlers see closed,
+	// non-nil handles whose DB/socket errors surface per-step.
+	n8nStopped atomic.Bool
+	// n8nLoops joins the daemon-owned n8n goroutines (drift ticker,
+	// boot recovery pass) during stopN8nPromotion BEFORE the registry
+	// Close, so a tick never queries a closed handle (F6b). The sweeper
+	// loop joins through its own Done channel.
+	n8nLoops sync.WaitGroup
+
+	SecurityOrchestrator *intsecurity.Orchestrator
+	FenceChecker         *intsecurity.FenceChecker
+	AgentLoop            *agent.AgentLoop
 	// TaintTracker backs the inter-agent taint lane ([security.taint],
 	// agent-boundary-hardening leaf 02). Non-nil only when enabled; the
 	// collaboration drivers' handoff seam and the inter-agent-taint hook

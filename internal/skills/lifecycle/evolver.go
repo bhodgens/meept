@@ -48,9 +48,9 @@ type llmChatter interface {
 // constructs a tiny adapter (reflectionProposerAdapter) that converts
 // agent.ReflectionProposal values to this type at the boundary.
 type ReflectionProposal struct {
-	Type          string  // skill_create | skill_update (others are ignored)
+	Type          string  // skill_create | skill_update | n8n_promote (others are ignored)
 	Target        string  // skill name (for skill_update) or new skill name (for skill_create)
-	Change        string  // full SKILL.md content for the new/updated skill
+	Change        string  // full SKILL.md content for the new/updated skill; n8n Workflow SDK code for n8n_promote
 	Justification string  // human-readable rationale surfacing in EvolutionProposal.Rationale
 	Confidence    float64 // [0,1]; proposals below MinProposalConfidence are filtered
 }
@@ -335,7 +335,9 @@ func (e *Evolver) buildRefinePrompt(name, currentContent string, stats *UsageSta
 // handleReflectionProposal converts a drained ReflectionProposal into an
 // EvolutionProposal and routes it through processProposal. skill_create
 // becomes ProposalCreate (a new skill is written); skill_update becomes
-// ProposalRefine (an existing skill is overwritten). Other types
+// ProposalRefine (an existing skill is overwritten); n8n_promote becomes
+// ProposalPromote (carried to the approval gate; applied by the promotion
+// actuator, never by the skill writer — see applyProposal). Other types
 // (agent_prompt, project_instruction, prompt_component) are logged and
 // skipped — they do not map to skill changes.
 //
@@ -376,6 +378,13 @@ func mapReflectionType(reflType string) (action EvolutionProposalAction, verifyA
 		return ProposalCreate, "create_skill", true
 	case "skill_update":
 		return ProposalRefine, "improve_skill", true
+	case "n8n_promote":
+		// Contract C8: promote proposals carry n8n Workflow SDK code in the
+		// Change field. The verifier action string "promote_workflow"
+		// passes the verifier gate unaltered — no skill-existence
+		// verification applies to a workflow promotion (the content rubric
+		// judges the code fence as candidate content).
+		return ProposalPromote, "promote_workflow", true
 	default:
 		return "", "", false
 	}
@@ -871,6 +880,16 @@ func (e *Evolver) applyProposal(ctx context.Context, proposal EvolutionProposal)
 			return fmt.Errorf("evolver: archive skill %s: %w", proposal.SkillName, err)
 		}
 		return nil
+
+	case ProposalPromote:
+		// Defense (contract C8 / leaf 08): a promote_workflow plan is
+		// executed by the n8n promotion actuator
+		// (internal/integrations/n8n/promotion, wired in the approval
+		// bridge), never by the skill Writer. Reaching this path means
+		// the bridge dispatch is missing its promote branch — fail
+		// loudly instead of silently writing Workflow SDK code as a
+		// SKILL.md file.
+		return fmt.Errorf("evolver: action %q is handled by the n8n promotion actuator, not the skill writer; refusing to write a skill file", proposal.Action)
 
 	default:
 		return fmt.Errorf("evolver: unknown proposal action %q", proposal.Action)

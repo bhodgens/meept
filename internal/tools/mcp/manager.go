@@ -41,6 +41,23 @@ type ServerConfig struct {
 	InstallHint    string  `json:"install_hint,omitempty"`
 	RateLimitRPS   float64 `json:"rate_limit_rps,omitempty"`   // Requests per second (default: 10)
 	RateLimitBurst int     `json:"rate_limit_burst,omitempty"` // Burst size (default: 20)
+	// AllowedTools is an allowlist of SHORT tool names (exactly as the
+	// server reports them in tools/list, without the "<server>." prefix).
+	// Empty/absent = every tool is allowed (default, backward compatible).
+	// When non-empty, only these tools are visible in listings and callable
+	// via CallTool.
+	AllowedTools []string `json:"allowed_tools,omitempty"`
+	// DeniedTools is a denylist of SHORT tool names, always subtracted from
+	// visibility and callability. Deny wins over allow: a name present in
+	// both lists is filtered. Use this to keep a server's dangerous subset
+	// (e.g. n8n builder tools) off the agent surface while the rest stays
+	// available.
+	DeniedTools []string `json:"denied_tools,omitempty"`
+}
+
+// toolFilter returns the per-server allow/deny policy for this config.
+func (sc ServerConfig) toolFilter() toolFilter {
+	return toolFilter{allowed: sc.AllowedTools, denied: sc.DeniedTools}
 }
 
 // IsEnabled reports whether the server should be started. A nil Enabled
@@ -433,6 +450,10 @@ func (m *Manager) StartServer(ctx context.Context, cfg ServerConfig) error {
 
 	// Create client
 	client := NewClient(cfg.Name, trans, m.logger)
+	// Per-server allow/deny tool policy (F2): the client applies it to
+	// ListTools/ToLLMDefinitions (visibility) and Manager.CallTool checks
+	// it before dispatch (execution). Zero filter = allow-all.
+	client.SetToolFilter(cfg.toolFilter())
 
 	// Connect — no lock held during subprocess I/O
 	if err := client.Connect(ctx); err != nil {
@@ -641,6 +662,14 @@ func (m *Manager) CallTool(ctx context.Context, fullName string, args map[string
 
 	if !client.IsConnected() {
 		return nil, fmt.Errorf("MCP server %q is not connected", serverName)
+	}
+
+	// Execution gate (F2): reject tools filtered by this server's
+	// allow/deny policy BEFORE dispatch. Returns an ordinary MCP error
+	// result (not a Go error) so the turn fails open with a clear tool
+	// error rather than aborting.
+	if !client.toolAllowed(toolName) {
+		return tools.NewErrorResult(fmt.Sprintf("tool %q on server %q filtered by server policy", toolName, serverName)), nil
 	}
 
 	// Increment request counter under lock before dispatching. Re-check that

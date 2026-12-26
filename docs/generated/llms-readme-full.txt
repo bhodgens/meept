@@ -143,6 +143,7 @@ Source: https://github.com/bhodgens/meept
   - Model Rating (Work-Quality Verdicts)
   - Models CLI
   - Multi-Participant Agent Communication
+  - n8n Skill-to-Workflow Promotion
   - Office Skills (docx, pptx, xlsx)
   - Output Filters
   - Pkg (Shared Security Package)
@@ -13207,7 +13208,7 @@ Runtime lifecycle events are recorded to the metrics subsystem:
 
 ## MCP Server Configuration
 
-MCP (Model Context Protocol) servers are configured separately from LLM runtimes, in `~/.meept/mcp_servers.json5`. Meept ships a default catalog of 22 preconfigured servers (8 enabled by default); see [tool routing: mcp default catalog](../workflows/tool-routing.md#mcp-default-catalog) for the full list and per-server enable/disable instructions.
+MCP (Model Context Protocol) servers are configured separately from LLM runtimes, in `~/.meept/mcp_servers.json5`. Meept ships a default catalog of 23 preconfigured servers (8 enabled by default); see [tool routing: mcp default catalog](../workflows/tool-routing.md#mcp-default-catalog) for the full list and per-server enable/disable instructions.
 
 The same `${VAR}` expansion used by `spawn_command` here in `llm-lifecycle.md` also applies to MCP server `env` maps, with one difference: MCP `${VAR}` placeholders are passed through to the subprocess environment at transport-creation time inside `Manager.StartServer`, not expanded by meept itself. Use `${VAR:-default}` to provide a fallback for unset vars.
 
@@ -25220,6 +25221,40 @@ Tools register under the server-name prefix — `obscura.browser_navigate`, `obs
 - The catalog entry runs without stealth; append `--stealth` to the `command` array for a consistent browser fingerprint plus the bundled tracker blocklist, and `--obey-robots` for robots.txt compliance.
 - Same SSRF posture applies as any web tool: meept's `[security.ssrf]` guard covers built-in fetch/browser tools; MCP tool calls bypass it, so keep the Obscura-level private-network block enabled when scraping untrusted URLs.
 
+### n8n Instance MCP Integration
+
+`n8n` ([n8n-io/n8n](https://github.com/n8n-io/n8n), Fair-code/Sustainable Use License) is a workflow-automation engine. A self-hosted n8n instance ships a built-in **instance-level MCP server** at `{N8N_URL}/mcp-server/http` — JSON-RPC over streamable HTTP, authenticated with `Authorization: Bearer <personal access token>`. The catalog registers this as the first `type: "http"` entry, **enabled: false by default**: the instance must exist and be reachable from the daemon before enabling, and the agent token must be present in the daemon's environment.
+
+The entry (see `config/mcp_servers.json5`):
+
+```json5
+{
+  "name": "n8n",
+  "enabled": false,
+  "category": "automation",
+  "description": "n8n instance mcp server (streamable http): search/read/execute workflows on a self-hosted n8n; requires a running instance and N8N_MCP_AGENT_TOKEN exported for the daemon",
+  "type": "http",
+  "url": "http://n8n:5678/mcp-server/http",
+  "headers": {
+    "Authorization": "Bearer ${N8N_MCP_AGENT_TOKEN}",
+  },
+}
+```
+
+**Enable** (all three conditions, then any of the three catalog surfaces):
+
+1. Stand up (or point at) a self-hosted n8n 2.x instance and create a personal access token for a **dedicated scoped member user** — not an owner/admin. The meept agent connection must stay narrow (search/read/execute scopes); the promotion actuator (plan `20261224-n8n-promotion`) uses a **separate** connection owned by the `meept-promoter` sandbox user.
+2. Export the token where the daemon sees it: `export N8N_MCP_AGENT_TOKEN="<PAT>"` before starting `meept-daemon` (the `${VAR}` in `headers` is expanded by the config loader when the file is read — an unset var yields an empty Bearer header and 401s, not a crash).
+3. Set the `url` host to your instance (the repo ships the LAN placeholder `http://n8n:5678`; live configs should name a real host or IP). Then enable: edit `~/.meept/mcp_servers.json5` (`enabled: true`), or TUI `ctl-x o` → select `n8n` → `e`, or the menubar settings → tools tab toggle.
+
+**Tool namespacing:** tools register under the server-name prefix — `n8n.search_workflows`, `n8n.get_workflow_details`, `n8n.execute_workflow`, `n8n.get_workflow_execution`, etc. (see [MCP default catalog](tool-routing.md#mcp-default-catalog) for how namespacing works).
+
+**SECURITY NOTE — builder tools are denied at the engine level.** The n8n instance MCP server also exposes workflow-*authoring* tools (`create_workflow_from_code`, `test_workflow`, `prepare_workflow_pin_data`, `publish_workflow`, `unpublish_workflow`, `update_workflow`, `archive_workflow`, node/SDK exploration). The catalog entry ships a per-server `denied_tools` list covering the builder family, and the MCP subsystem now ENFORCES it: denied tools are invisible in listings (`AllTools`/`AllLLMDefinitions`, so they never reach the registry via the tool sync) and `CallTool` refuses them before dispatch with `tool "<name>" on server "<server>" filtered by server policy` (surfaced as an ordinary MCP error result — the turn keeps going). Entries list SHORT tool names (as the server reports them, no `n8n.` prefix); `allowed_tools` (when set) restricts to that set and `denied_tools` always subtracts, deny winning over allow. Per-agent `additional_tools` allowlists should STILL expose only the execute family — `n8n.search_workflows`, `n8n.get_workflow_details`, `n8n.execute_workflow`, `n8n.get_workflow_execution` — as defense in depth. Builder traffic belongs exclusively to the promotion actuator on its separate, sandbox-scoped connection (its own config entry, no deny list), behind the human affirmation gate. Publishing an agent-writable workflow without that gate is how a prompt-injected turn becomes durable automation.
+
+**TOKEN-IN-VIEW — read-side masking and the save-path caveat (issue #332).** **The `${N8N_MCP_AGENT_TOKEN}` placeholder in an http entry's `headers` is expanded by the config loader at file-read time, and config save paths (the `mcp.set_enabled` RPC and the settings UI) persist whatever the loader handed them — so an enabled-and-saved entry can end up with the expanded token material written back into `~/.meept/mcp_servers.json5`.** Read surfaces no longer *display* it: `GET /api/v1/mcp/servers` and the `mcp.set_enabled` reply mask all header values to `***` (key names stay visible), and the menubar/TUI mcp-servers section renders header values as `***`. Until #332 lands the save-path round-trip remains, so the operational guidance is: keep the n8n entry's `headers` in env-placeholder form (never a literal token), export the token in the daemon environment (`export N8N_MCP_AGENT_TOKEN=...` before starting `meept-daemon`), and prefer editing `enabled` directly in the file over the settings-UI toggle — toggling from the UI after opening the headers drilldown can persist masked/expanded values (save-toggle caveat, #332).
+
+**Network posture:** meept's MCP http transport applies its own SSRF dial-time filter (loopback/RFC1918/link-local IPs are blocked at the transport unless the test-only allow-private flag is set; DNS rebinding is re-checked at dial). A hostname like `n8n` that resolves to a private LAN address will therefore fail to connect through the default transport guard — this is a known operator constraint for LAN-hosted instances; see the leaf report / plan notes for the mitigation paths (public DNS name, reverse proxy, or daemon-tier transport config), and keep the instance's token scope narrow regardless.
+
 ### Transcript Fetch Integration
 
 `transcript_fetch` is a builtin tool (not MCP) that fetches YouTube video
@@ -33160,6 +33195,180 @@ Add to `~/.claude/settings.json`:
 
 ---
 
+## n8n Skill-to-Workflow Promotion
+
+> Source: `workflows/n8n-promotion.md`
+
+Feature doc for plan `docs/plans/20261224-n8n-promotion` (contracts
+C1–C10 live in its `master.md`). The subsystem turns repeated procedural
+work the skill evolver would otherwise promote into markdown into **n8n
+workflows**, with ONE human affirmation — matching the step count of a
+skill create/update (R3). Everything here ships **opt-in dark**:
+`[n8n].enabled=false` is the default and the behavior is byte-identical
+to a config without the block.
+
+Related surfaces: the agent-facing MCP catalog entry and instance setup
+live in `docs/workflows/external-integrations.md` (§n8n Instance MCP
+Integration); this doc covers the daemon-side promotion actuator.
+
+## Subsystem map
+
+| Piece | Package / file | Role |
+|-------|----------------|------|
+| Typed client | `internal/integrations/n8n` (`client.go`, `rpc.go`, `types.go`) | C1: one Go method per instance-MCP tool over JSON-RPC streamable HTTP (`{base_url}/mcp-server/http`), bearer PAT |
+| Breaker | `internal/integrations/n8n/breaker.go` | C3: fail-open state machine (closed/open/halfOpen), probe via `/healthz`, backoff 30s→900s, episode logs; `OnRecovery` emits one episode id per recovery |
+| Scanner | `internal/integrations/n8n/promotion/scanner.go` | C6: structural policy (blocked nodes, host allowlist, dynamic URLs, schedule floor, node budget) |
+| Registry | `internal/integrations/n8n/promotion/registry.go` | C5: SQLite ledger (`$MEEPT_HOME/n8n-registry.db`) of promoted workflows + drift checks |
+| Preview sweeper | `internal/integrations/n8n/promotion/preview.go` | C4: pending promote plans `none → created → tested` (create-inactive, dry-run, trace + credential + egress disclosure rendered into the plan) |
+| Publish actuator | `internal/integrations/n8n/promotion/publish.go` | C4: post-affirmation `tested → published` on the PINNED version id, enforcement scan, registry row, audit line |
+| Daemon wiring | `internal/daemon/n8n_wiring.go` | leaf 09: client + probe + sweeper + drift loop + breaker-recovery auto-retry + `PlanSource` adapter + `WorkflowView` adapter |
+| Approval bridge | `internal/daemon/evolver_approval_bridge.go`, `n8n_bridge.go` | dispatch on plan action: `promote_workflow` → PublishApproved, else the skill actuator (untouched) |
+| RPC | `internal/rpc/n8n.go`, `internal/daemon/n8n_rpc.go` | `n8n.status` / `n8n.retry` / `n8n.retry_all` / `n8n.abandon` / `n8n.revoke` |
+| CLI | `cmd/meept/n8n.go` | `meept n8n status|retry <plan-id>|retry-all|abandon <plan-id>|revoke-all` |
+| Proposal type | `internal/skills/lifecycle` (C8) | `promote_workflow` action; reflection type `n8n_promote` maps to it |
+
+## Config reference (`[n8n]`, contract C9)
+
+See the commented template block in `config/meept.json5`.
+
+- `enabled` (default **false**) — the whole subsystem's master switch.
+- `base_url` — instance root; required when enabled (the client appends
+  `/mcp-server/http` itself).
+- `promoter_token` — a **selector, never secret material**: an existing
+  file path (owner-only 0600, else refused) or a `[secrets]` broker name.
+  Resolution mirrors `[github].token_secret` exactly
+  (`internal/daemon/github_wiring.go`); the value is never logged.
+- `preview_interval` (default 5m) / `drift_interval` (default 24h) —
+  `time.Duration` fields; the json5 loader converts duration strings.
+- `[n8n.promotion]` — the C6 scan policy: `allowed_hosts`,
+  `blocked_nodes` (empty = scanner defaults), `min_interval` (300s),
+  `max_nodes` (40). `allowed_hosts` may carry the token `meept-daemon`,
+  which the wiring expands to the daemon's HTTP callback hosts (C10).
+
+## Security model
+
+- **Dedicated member user.** The actuator connection authenticates as
+  `meept-promoter`, a member-role n8n user whose personal project holds
+  only deliberately seeded "promotable" credentials. Member tokens cannot
+  enumerate credentials beyond accessible ones; `create_workflow_from_code`
+  auto-assigns credentials only inside that project (master.md Notes).
+- **Agent vs actuator split.** Agents reach n8n only through the separate,
+  narrow MCP catalog connection (`config/mcp_servers.json5`, execute
+  family: search/read/execute). Builder tools (`create_workflow_from_code`,
+  `test_workflow`, `publish_workflow`, `update_workflow`, …) stay
+  actuator-only: the catalog entry ships `denied_tools` for the builder
+  family, enforced in the MCP engine at BOTH visibility
+  (`Client.ListTools`/`ToLLMDefinitions` — denied tools never register)
+  and execution (`Manager.CallTool` refuses with `filtered by server
+  policy` before dispatch). Per-agent allowlists stay as defense in
+  depth.
+- **Pinned versionId.** The human affirms a specific dry-run trace;
+  publish sends `versionId` (C1) — the current draft head is never
+  published, and drift detection (C5) catches any later re-publish.
+- **Publish refuses on ANY block finding** from the C6 scan re-run against
+  the fetched instance state — no per-plan override (R3 posture).
+- **Kill switch.** `meept n8n revoke-all` unpublishes every active row in
+  the registry; `abandon` unpublishes + archives one.
+
+## Fail-open matrix (R1)
+
+| Path | n8n down / breaker open |
+|------|-------------------------|
+| Agent MCP path | not breaker-gated (separate MCP manager); errors surface as ordinary MCP results |
+| Preview sweep | skip tick, one Warn per outage episode, no plan state change, re-drive on close |
+| Publish (post-approval) | plan lands **approved-unapplied** with the `publish:transient[:episode]` promo-error marker — never `failed`; auto-retry exactly ONCE per breaker episode (`OnRecovery` → `RetryTransientApproved`, episode id = outage-start RFC3339, survives restarts), then terminal handoff to the operator (R2). A crash between approval and publish completion is also recovered: a boot + periodic `RecoverApprovedPromotions` sweep re-drives approved plans parked at `tested`/`approved-unapplied` with no consumed episode, and a boot pass warns on any live `meept-promotion/*` workflow missing from the registry (detection only) |
+| Drift loop | skip cycle entirely, single episode log |
+
+**Agent-path behavior (mirrored verbatim in the `n8n-workflows` skill):**
+treat connection errors and `breaker_open` results as "the automation
+layer is unavailable": do the task inline with existing tools, tell the
+user n8n is down, do not retry-spam, and do not stall the turn.
+
+## R2 operator states (`meept plans show` / CLI verbs)
+
+The C4 stage lives in the plan file's Meta (`promo-stage`); the CLI
+renders `plan id + stage + reason` for every verb.
+
+| What the user sees | Meaning | Verb |
+|--------------------|---------|------|
+| stage `none`/`created`, plan pending_approval | preview not finished | `n8n retry <id>` (runs one sweep pass now) |
+| stage `tested`, pending_approval | trace + disclosure ready | `plans approve <id>` — the single affirmation |
+| stage `approved-unapplied`, approved, `promo-error: publish:transient…` | approved, publish hit an outage | `n8n retry <id>` / `retry-all` (auto-retry already consumed its once-per-episode attempt; boot/periodic recovery sweep also re-drives it) |
+| stage `published` + `promo-applied` | live on the instance, registry row written | `n8n abandon <id>` to retire |
+| stage `failed`, reason in `## Promotion failed` | TERMINAL (validation, review gate, policy block, unconfigured) | read the section; `n8n retry <id>` **refuses with the reason**; `n8n abandon <id>` to retire |
+| registry status `drift` | live version ≠ approved version | investigate in n8n; auto-remediation never (C5) |
+
+`n8n status` reports configured/breaker/workflow-count/registry tallies.
+`n8n revoke-all` unpublishes + marks every `published|drift` row `revoked`
+(per-item results, never aborts).
+
+**Stale-marker rule (leaf-07 note):** after a transient failure that later
+succeeded, `promo-error` keeps its old transient value — `WritePromoMeta`
+overwrites but never deletes lines. `promo-stage` (+`promo-applied`) is
+the authority; every listing keys on STAGE first.
+
+## Round trip (data in -> work -> result back)
+
+A promoted workflow talks to the daemon in both directions.
+
+1. **Data in.** Either on demand — `n8n.execute_workflow` with `inputs`
+   (the `webhook` variant carries `body`/`query`/`headers`; see
+   `docs/plans/n8n-spec-refs/mcp-tools-reference.md` §execute_workflow) —
+   or from whatever the workflow's own trigger fires on (schedule, its own
+   webhook, data tables the promoter project exposes).
+2. **Work.** The workflow runs on the instance under the `meept-promoter`
+   member; the C6 scanner confines its egress at publish time.
+3. **Result back.** The workflow ends with an HTTP Request node
+   `POST /api/v1/webhooks/<bot-id>` carrying the C10 envelope:
+   `{"n8n_workflow_id": "...", "n8n_version_id": "...",
+   "n8n_execution_id": "...", "purpose": "promotion-round-trip",
+   "data": { ... }}`.
+
+Route semantics (pinned by `e2e/suites/goal-loop/n8n_callback_test.go`):
+
+- **202, then detached.** The route answers `202 Accepted` immediately and
+  runs the bot's goal round in the background; the callback never waits
+  on the agent turn.
+- **The route is bearer-REQUIRED by default config.** The n8n HTTP node
+  must send `Authorization: Bearer <daemon api key>` (the dev/API key the
+  daemon's HTTP auth chain accepts); a POST without it gets 401. This is
+  the credential live-acceptance must seed into the workflow.
+- **Caps:** body <= 1MiB (larger -> 413); at most 8 concurrent detached
+  rounds (9th -> 503 + `Retry-After: 5`); each round is hard-capped at
+  10 minutes (`internal/employee/webhook_trigger.go`).
+- **Raw body = prompt (C10 conduit).** The whole POST body lands verbatim
+  as the bot's trigger prompt; mitigation is the restricted bot persona,
+  and workflow output is untrusted data from the agent's side (see the
+  `n8n-workflows` skill's hard rules).
+- **Assess-prompt truncation.** Payloads arrive whole in the trigger
+  record, but the goal-loop assess prompt renders the payload truncated to
+  4000 characters (`internal/employee/goal_loop.go`,
+  `truncate(trigger.Payload, 4000)`): big `data` fields are STORED but
+  invisible to the routing decision. Keep round-trip payloads small and
+  put the headline result near the front of the envelope.
+
+## n8n skills vs meept skills (namespace)
+
+Two distinct things share the word "skill":
+
+- **meept skills** — the `config/skills/` markdown procedures this repo's
+  evolver creates/updates, and the only "skills" anywhere in this doc
+  otherwise.
+- **n8n instance skills** — n8n's own skill subsystem (skills attached to
+  n8n agents, exposed through n8n's instance MCP; see
+  `docs/plans/n8n-spec-refs/mcp-tools-reference.md` §agents). meept never
+  imports, edits, or deletes those; the promotion path only records skill
+  NAMES into `skillsUsed` metadata on created workflows.
+
+When disambiguating, say "n8n instance skills" vs "meept skills".
+
+## Follow-ups (not in this tree)
+
+- TUI/GUI surfaces for the five verbs (leaf doc: follow-up GitHub issue).
+- Live-acceptance cells (plan leaf 03) — parked on `~/plans/n8n-lxc`.
+
+---
+
 ## Office Skills (docx, pptx, xlsx)
 
 > Source: `workflows/office-skills.md`
@@ -40322,7 +40531,7 @@ Agent Request → Tool Registry → Security Check → Tool Execution → Result
 
 ## MCP Default Catalog
 
-Meept ships a default catalog of 22 preconfigured MCP (Model Context Protocol) servers in `config/mcp_servers.json5`. The template is copied to `~/.meept/mcp_servers.json5` on `make install` if no file exists there yet. Each entry is fully configured with the correct command (`npx` or `uvx` as appropriate), environment variables, category, and description.
+Meept ships a default catalog of 23 preconfigured MCP (Model Context Protocol) servers in `config/mcp_servers.json5`. The template is copied to `~/.meept/mcp_servers.json5` on `make install` if no file exists there yet. Each entry is fully configured with the correct command (`npx` or `uvx` as appropriate), environment variables, category, and description.
 
 Shipped skills, agent rosters, and prompt components (`config/skills/`, `config/agents/`, `config/prompts/`) are merged into the meept home (`$MEEPT_HOME`, default `~/.meept`) by `make install` or standalone via `make sync-config`. The merge never clobbers: files you modified keep your version and the new default lands beside it as `<file>.new` for review; collisions prompt interactively when run from a terminal. `make sync-config` also runs the self-verifying drift test (`scripts/install-sync.py --drift-test`, 9-case merge matrix).
 
@@ -40353,7 +40562,7 @@ command you would rather run yourself.
 
 ### Default Enabled Set
 
-The catalog holds 22 entries; **8 ship enabled by default**. Six are the
+The catalog holds 23 entries; **8 ship enabled by default**. Six are the
 zero-config servers (no API keys or external services required):
 
 | server | runtime | category | purpose |
@@ -40372,7 +40581,7 @@ Two more default to enabled because they run locally with no credential:
 | `searxng` | uvx | search | SearXNG metasearch over stdio MCP |
 | `obscura` | native binary | browser | Obscura headless browser engine (see below) |
 
-The remaining 14 servers ship `enabled: false` because they need API keys,
+The remaining 15 servers ship `enabled: false` because they need API keys,
 OAuth credentials, external platform instances, or a natively-installed binary.
 Enable only the ones you want.
 
@@ -40381,6 +40590,8 @@ The `cua-driver` entry (category `automation`) adds background desktop computer-
 The `obscura` entry (category `browser`) adds the Obscura headless browser engine — a Rust, V8-based, CDP-compatible browser purpose-built for agents, exposing the full `browser_*` tool family over stdio MCP. Install commands and enable steps are documented under [Obscura Browser Integration](external-integrations.md#obscura-browser-integration).
 
 The `excel` entry (category `data`, **disabled by default**) is a higher-capability xlsx fallback (`uvx excel-mcp-server`: pivot tables, charts, conditional formatting) for when the built-in `spreadsheet_write` tool is not enough. It ships disabled because an MCP subprocess write bypasses the built-in tools' session fence and `pending_changes` review gate — enable it only for reports that genuinely need pivot-table-class output.
+
+The `n8n` entry (category `automation`, **disabled by default**) is the catalog's first `type: "http"` server: the built-in instance-level MCP server of a self-hosted n8n workflow-automation instance (streamable HTTP at `{N8N_URL}/mcp-server/http`, Bearer PAT auth via `N8N_MCP_AGENT_TOKEN`). It ships disabled because the instance must exist and be reachable first. Agent allowlists expose only the execute family; builder tools stay actuator-only — see [n8n Instance MCP Integration](external-integrations.md#n8n-instance-mcp-integration).
 
 ## Built-in Web & Output Tools
 
@@ -69970,6 +70181,7 @@ Package config provides configuration loading and validation for meept.
 - [func NormalizeLedgerDefaults\(c \*LedgerConfig\)](<#NormalizeLedgerDefaults>)
 - [func NormalizeMCPDefaults\(c \*MCPConfig\)](<#NormalizeMCPDefaults>)
 - [func NormalizeMemoryTiersDefaults\(mt \*MemoryTiersConfig\)](<#NormalizeMemoryTiersDefaults>)
+- [func NormalizeN8nDefaults\(n \*N8nConfig\)](<#NormalizeN8nDefaults>)
 - [func NormalizeOTLPMetricsDefaults\(c \*OTLPMetricsConfig\)](<#NormalizeOTLPMetricsDefaults>)
 - [func NormalizeOTLPTracesDefaults\(c \*OTLPTracesConfig\)](<#NormalizeOTLPTracesDefaults>)
 - [func NormalizePlansDefaults\(c \*PlansConfig\)](<#NormalizePlansDefaults>)
@@ -70212,6 +70424,8 @@ Package config provides configuration loading and validation for meept.
   - [func LoadModelsConfigDefault\(\) \(\*ModelsConfig, error\)](<#LoadModelsConfigDefault>)
 - [type MultiAgentConfig](<#MultiAgentConfig>)
 - [type MultiUserConfig](<#MultiUserConfig>)
+- [type N8nConfig](<#N8nConfig>)
+- [type N8nPromotionConfig](<#N8nPromotionConfig>)
 - [type NativeConfig](<#NativeConfig>)
 - [type NotificationsConfig](<#NotificationsConfig>)
 - [type OAuthConfig](<#OAuthConfig>)
@@ -70500,6 +70714,13 @@ Package config provides configuration loading and validation for meept.
 	const (
 	    DefaultOTLPEndpoint       = "http://localhost:4317"
 	    DefaultOTLPExportInterval = 30 * time.Second
+	)
+
+<a name="DefaultN8nPreviewInterval"></a>C9 interval defaults.
+
+	const (
+	    DefaultN8nPreviewInterval = 5 * time.Minute
+	    DefaultN8nDriftInterval   = 24 * time.Hour
 	)
 
 <a name="RumbleGPUMemoryUtilizationDefault"></a>Rumble GPU\-fraction safety bounds \(the documented coexistence range in the VoiceRumbleRuntimeConfig comment\): the sidecar shares one RTX 3060 with qwen3\-tts, so vLLM's 0.92 default is unsafe. Shared by the config load\-boundary normalizer and the daemon spawn renderer so the clamp has ONE source of truth \(bughunt 2026\-11\-19 M18/H1\).
@@ -70853,6 +71074,13 @@ NormalizeMCPDefaults restores the default\-on version check for configs that omi
 	func NormalizeMemoryTiersDefaults(mt *MemoryTiersConfig)
 
 NormalizeMemoryTiersDefaults clamps invalid memory.tiers values to their defaults \(wiring\-gap leaf 03\-tierpolicy\-daemon T1; mirrors tierpolicy.ResolveTiersConfig and NormalizeTierPolicyDefaults so all three tier knob sets behave identically at the load boundary\). A disabled config is left untouched \(inert engine; nothing consumes the knob values while off, so the template's documented defaults survive verbatim\). An enabled config gets every unset/negative field resolved \(0.9 / 0.8 / 300s / 30d retention / 30d staleness / 0.1 usefulness floor\). Idempotent: feeding resolved values through again is a no\-op.
+
+<a name="NormalizeN8nDefaults"></a>
+## func NormalizeN8nDefaults
+
+	func NormalizeN8nDefaults(n *N8nConfig)
+
+NormalizeN8nDefaults clamps non\-positive n8n interval knobs at the load boundary \(C9 defaults; the NormalizePlansDefaults clamp posture\). The Enabled flag is never forced. Behavior when disabled is unchanged by the clamps: no wiring path reads the intervals unless Enabled.
 
 <a name="NormalizeOTLPMetricsDefaults"></a>
 ## func NormalizeOTLPMetricsDefaults
@@ -72243,6 +72471,12 @@ Config is the root configuration structure loaded from meept.toml.
 	    GitHub              GitHubConfig              `json:"github"               toml:"github"`
 	    Intake              IntakeConfig              `json:"intake"               toml:"intake"`
 	    Hygiene             HygieneConfig             `json:"hygiene"              toml:"hygiene"`
+	    // N8n configures the opt-in skill-to-workflow promotion subsystem
+	    // (plan 20261224-n8n-promotion C9): client + breaker probe, preview
+	    // sweeper, drift loop, scanner policy, secrets-broker token selector.
+	    // Absent/zero block = feature dark (no client, no sweepers; the
+	    // bridge's promote branch fails the plan with a visible reason).
+	    N8n N8nConfig `json:"n8n" toml:"n8n"`
 	    // Tools is the ROOT [tools] section (registry tool-execution
 	    // defaults, HI-3) — NOT the nested [agent.tools] (AgentToolsConfig)
 	    // above. The daemon arms tools.Registry from it at construction.
@@ -74814,6 +75048,66 @@ Disabled by default: when Enabled is false, the daemon never constructs an auth.
 	    // UsersFile is the path to the JSON5 users store. Tilde (~) paths are
 	    // expanded at load time. Default: ~/.meept/users.json5.
 	    UsersFile string `json:"users_file" toml:"users_file"`
+	}
+
+<a name="N8nConfig"></a>
+## type N8nConfig
+
+N8nConfig configures the n8n skill\-to\-workflow promotion subsystem \(plan 20261224\-n8n\-promotion, contract C9\). The subsystem is OPT\-IN — Enabled defaults FALSE and ships dark \(docs/agents/opt\-in\-defaults.md\): a disabled or absent block means no client, no sweepers, no drift loop, and the evolver promote\_workflow approval bridge fails the plan with a visible "n8n not configured" reason instead of applying anything.
+
+PromoterToken is NEVER secret material: it names a secrets source, resolved at wiring time exactly like \[github\].token\_secret — an existing file path \(after \~ / MEEPT\_HOME expansion, read as a whitespace\-trimmed token file, owner\-only perms required\) or otherwise a named secret in the \[secrets\] broker. The token value never lives in this config and is never logged.
+
+The daemon\-side client rides n8n's built\-in instance MCP server \(master.md §Architecture\); BaseURL is the instance root, the client appends /mcp\-server/http itself.
+
+	type N8nConfig struct {
+	    // Enabled turns on the promotion subsystem: client + probe loop,
+	    // preview sweeper, drift loop, bridge publish branch, n8n.* RPC/CLI
+	    // verbs (default false, opt-in).
+	    Enabled bool `json:"enabled" toml:"enabled"`
+	
+	    // BaseURL is the n8n instance root (e.g. "http://10.9.8.47:5678").
+	    // Required when Enabled — an enabled block without a base_url wires
+	    // nothing (the daemon logs the refusal once at boot).
+	    BaseURL string `json:"base_url" toml:"base_url"`
+	
+	    // PromoterToken is the token SELECTOR (file path or [secrets]
+	    // broker name), not the token. See the type comment.
+	    PromoterToken string `json:"promoter_token" toml:"promoter_token"`
+	
+	    // PreviewInterval is the pending-promotion preview sweep cadence
+	    // (C9 default 5m; <=0 resolves to the default at the load boundary).
+	    PreviewInterval time.Duration `json:"preview_interval" toml:"preview_interval"`
+	
+	    // DriftInterval is the promoted-workflow drift check cadence
+	    // (C9 default 24h; <=0 resolves to the default).
+	    DriftInterval time.Duration `json:"drift_interval" toml:"drift_interval"`
+	
+	    // Promotion holds the C6 scanner policy for the [n8n.promotion]
+	    // subblock.
+	    Promotion N8nPromotionConfig `json:"promotion" toml:"promotion"`
+	}
+
+<a name="N8nPromotionConfig"></a>
+## type N8nPromotionConfig
+
+N8nPromotionConfig mirrors promotion.ScanConfig \(master.md C6\) field for field; zero values select the scanner's own defaults \(DefaultBlockedNodes, DefaultMinInterval 300s, DefaultMaxNodes 40\).
+
+	type N8nPromotionConfig struct {
+	    // AllowedHosts is the case-insensitive host allowlist every
+	    // httpRequest node URL must satisfy (host_not_allowed / dynamic_url
+	    // block rules). The special token "meept-daemon" is expanded to the
+	    // daemon callback host by the wiring before Scan runs.
+	    AllowedHosts []string `json:"allowed_hosts" toml:"allowed_hosts"`
+	
+	    // BlockedNodes overrides the C6 deny-list; empty = scanner defaults.
+	    BlockedNodes []string `json:"blocked_nodes" toml:"blocked_nodes"`
+	
+	    // MinInterval is the minimum schedule trigger spacing
+	    // (schedule_too_frequent block rule). <=0 -> 300s default.
+	    MinInterval time.Duration `json:"min_interval" toml:"min_interval"`
+	
+	    // MaxNodes bounds the too_many_nodes warn rule. <=0 -> 40 default.
+	    MaxNodes int `json:"max_nodes" toml:"max_nodes"`
 	}
 
 <a name="NativeConfig"></a>

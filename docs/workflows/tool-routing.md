@@ -30,7 +30,7 @@ Agent Request → Tool Registry → Security Check → Tool Execution → Result
 
 ## MCP Default Catalog
 
-Meept ships a default catalog of 22 preconfigured MCP (Model Context Protocol) servers in `config/mcp_servers.json5`. The template is copied to `~/.meept/mcp_servers.json5` on `make install` if no file exists there yet. Each entry is fully configured with the correct command (`npx` or `uvx` as appropriate), environment variables, category, and description.
+Meept ships a default catalog of 23 preconfigured MCP (Model Context Protocol) servers in `config/mcp_servers.json5`. The template is copied to `~/.meept/mcp_servers.json5` on `make install` if no file exists there yet. Each entry is fully configured with the correct command (`npx` or `uvx` as appropriate), environment variables, category, and description.
 
 Shipped skills, agent rosters, and prompt components (`config/skills/`, `config/agents/`, `config/prompts/`) are merged into the meept home (`$MEEPT_HOME`, default `~/.meept`) by `make install` or standalone via `make sync-config`. The merge never clobbers: files you modified keep your version and the new default lands beside it as `<file>.new` for review; collisions prompt interactively when run from a terminal. `make sync-config` also runs the self-verifying drift test (`scripts/install-sync.py --drift-test`, 9-case merge matrix).
 
@@ -61,7 +61,7 @@ command you would rather run yourself.
 
 ### Default Enabled Set
 
-The catalog holds 22 entries; **8 ship enabled by default**. Six are the
+The catalog holds 23 entries; **8 ship enabled by default**. Six are the
 zero-config servers (no API keys or external services required):
 
 | server | runtime | category | purpose |
@@ -80,7 +80,7 @@ Two more default to enabled because they run locally with no credential:
 | `searxng` | uvx | search | SearXNG metasearch over stdio MCP |
 | `obscura` | native binary | browser | Obscura headless browser engine (see below) |
 
-The remaining 14 servers ship `enabled: false` because they need API keys,
+The remaining 15 servers ship `enabled: false` because they need API keys,
 OAuth credentials, external platform instances, or a natively-installed binary.
 Enable only the ones you want.
 
@@ -89,6 +89,8 @@ The `cua-driver` entry (category `automation`) adds background desktop computer-
 The `obscura` entry (category `browser`) adds the Obscura headless browser engine — a Rust, V8-based, CDP-compatible browser purpose-built for agents, exposing the full `browser_*` tool family over stdio MCP. Install commands and enable steps are documented under [Obscura Browser Integration](external-integrations.md#obscura-browser-integration).
 
 The `excel` entry (category `data`, **disabled by default**) is a higher-capability xlsx fallback (`uvx excel-mcp-server`: pivot tables, charts, conditional formatting) for when the built-in `spreadsheet_write` tool is not enough. It ships disabled because an MCP subprocess write bypasses the built-in tools' session fence and `pending_changes` review gate — enable it only for reports that genuinely need pivot-table-class output.
+
+The `n8n` entry (category `automation`, **disabled by default**) is the catalog's first `type: "http"` server: the built-in instance-level MCP server of a self-hosted n8n workflow-automation instance (streamable HTTP at `{N8N_URL}/mcp-server/http`, Bearer PAT auth via `N8N_MCP_AGENT_TOKEN`). It ships disabled because the instance must exist and be reachable first. Agent allowlists expose only the execute family; builder tools stay actuator-only — see [n8n Instance MCP Integration](external-integrations.md#n8n-instance-mcp-integration).
 
 ## Built-in Web & Output Tools
 

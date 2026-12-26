@@ -22,6 +22,7 @@ type Client struct {
 
 	mu        sync.RWMutex
 	tools     []ToolInfo
+	filter    toolFilter // per-server allow/deny policy (see tool_filter.go); zero value = allow-all
 	requestID atomic.Int64
 	connected atomic.Bool
 
@@ -152,11 +153,39 @@ func (c *Client) refreshTools(ctx context.Context) error {
 	return nil
 }
 
-// ListTools returns the available tools.
+// SetToolFilter installs the per-server allow/deny tool policy on this
+// client. Called by Manager.StartServer from ServerConfig.AllowedTools /
+// DeniedTools. The zero-value filter (both lists empty) allows everything,
+// so clients constructed without a filter (ad-hoc, tests) keep the
+// previous behavior. Enforced in ListTools, ToLLMDefinitions (visibility)
+// and Manager.CallTool (execution).
+func (c *Client) SetToolFilter(f toolFilter) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.filter = f
+}
+
+// toolAllowed reports whether a SHORT tool name passes this client's
+// server policy. Exported-facing helper for the Manager's CallTool gate.
+func (c *Client) toolAllowed(shortName string) bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.filter.allows(shortName)
+}
+
+// ListTools returns the available tools, minus any filtered by the
+// server's allow/deny policy.
 func (c *Client) ListTools() []ToolInfo {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	return append([]ToolInfo{}, c.tools...)
+	out := make([]ToolInfo, 0, len(c.tools))
+	for _, t := range c.tools {
+		if !c.filter.allows(t.Name) {
+			continue
+		}
+		out = append(out, t)
+	}
+	return out
 }
 
 // ToLLMDefinitions converts the server's tools to LLM tool definitions.
@@ -167,6 +196,9 @@ func (c *Client) ToLLMDefinitions() []llm.ToolDefinition {
 
 	definitions := make([]llm.ToolDefinition, 0, len(c.tools))
 	for _, tool := range c.tools {
+		if !c.filter.allows(tool.Name) {
+			continue
+		}
 		prefixedName := fmt.Sprintf("%s.%s", c.name, tool.Name)
 
 		// Convert input schema to FunctionParameters

@@ -51,7 +51,7 @@ REFERENCE_DIR="docs/reference"
 # Format: space-separated package names (the top-level dir under internal/).
 # employeemd: the EMPLOYEE.md parse/render surface of the employees feature;
 # documented in docs/workflows/employees.md (authoring + sharing sections).
-DOCS_ALLOWLIST="bus comm config daemon errcls metrics preferences queue registry rpc runtime schema session sharedclient task transport util lint version benchmark debug context pathutil validator workers agents mcp shadow githubsvc employeemd"
+DOCS_ALLOWLIST="bus comm config daemon errcls metrics preferences queue registry rpc runtime schema session sharedclient task transport util lint version benchmark debug context pathutil validator workers agents mcp shadow githubsvc employeemd integrations"
 
 # Packages whose changes are significant enough to always warrant a doc
 # check even for modifications. If a package is NOT in this list, only

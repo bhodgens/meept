@@ -20,7 +20,7 @@ All config uses **JSON5** format. Templates in `config/`, copied on
   default off). Field table, validation, and e2e scenarios:
   `docs/workflows/refusal-supervisor.md`; also summarized under
   `docs/configuration/llm.md` ("Refusal supervisor").
-- **MCP servers**: `~/.meept/mcp_servers.json5` (22 preconfigured, 8 enabled
+- **MCP servers**: `~/.meept/mcp_servers.json5` (23 preconfigured, 8 enabled
   by default — incl. `obscura` browser MCP, enabled; `excel` xlsx fallback,
   disabled). Every stdio entry carries `install_hint`; `meept doctor`
   surfaces it and `meept doctor --fix --install-missing` runs hints

@@ -166,6 +166,40 @@ Tools register under the server-name prefix — `obscura.browser_navigate`, `obs
 - The catalog entry runs without stealth; append `--stealth` to the `command` array for a consistent browser fingerprint plus the bundled tracker blocklist, and `--obey-robots` for robots.txt compliance.
 - Same SSRF posture applies as any web tool: meept's `[security.ssrf]` guard covers built-in fetch/browser tools; MCP tool calls bypass it, so keep the Obscura-level private-network block enabled when scraping untrusted URLs.
 
+### n8n Instance MCP Integration
+
+`n8n` ([n8n-io/n8n](https://github.com/n8n-io/n8n), Fair-code/Sustainable Use License) is a workflow-automation engine. A self-hosted n8n instance ships a built-in **instance-level MCP server** at `{N8N_URL}/mcp-server/http` — JSON-RPC over streamable HTTP, authenticated with `Authorization: Bearer <personal access token>`. The catalog registers this as the first `type: "http"` entry, **enabled: false by default**: the instance must exist and be reachable from the daemon before enabling, and the agent token must be present in the daemon's environment.
+
+The entry (see `config/mcp_servers.json5`):
+
+```json5
+{
+  "name": "n8n",
+  "enabled": false,
+  "category": "automation",
+  "description": "n8n instance mcp server (streamable http): search/read/execute workflows on a self-hosted n8n; requires a running instance and N8N_MCP_AGENT_TOKEN exported for the daemon",
+  "type": "http",
+  "url": "http://n8n:5678/mcp-server/http",
+  "headers": {
+    "Authorization": "Bearer ${N8N_MCP_AGENT_TOKEN}",
+  },
+}
+```
+
+**Enable** (all three conditions, then any of the three catalog surfaces):
+
+1. Stand up (or point at) a self-hosted n8n 2.x instance and create a personal access token for a **dedicated scoped member user** — not an owner/admin. The meept agent connection must stay narrow (search/read/execute scopes); the promotion actuator (plan `20261224-n8n-promotion`) uses a **separate** connection owned by the `meept-promoter` sandbox user.
+2. Export the token where the daemon sees it: `export N8N_MCP_AGENT_TOKEN="<PAT>"` before starting `meept-daemon` (the `${VAR}` in `headers` is expanded by the config loader when the file is read — an unset var yields an empty Bearer header and 401s, not a crash).
+3. Set the `url` host to your instance (the repo ships the LAN placeholder `http://n8n:5678`; live configs should name a real host or IP). Then enable: edit `~/.meept/mcp_servers.json5` (`enabled: true`), or TUI `ctl-x o` → select `n8n` → `e`, or the menubar settings → tools tab toggle.
+
+**Tool namespacing:** tools register under the server-name prefix — `n8n.search_workflows`, `n8n.get_workflow_details`, `n8n.execute_workflow`, `n8n.get_workflow_execution`, etc. (see [MCP default catalog](tool-routing.md#mcp-default-catalog) for how namespacing works).
+
+**SECURITY NOTE — builder tools are denied at the engine level.** The n8n instance MCP server also exposes workflow-*authoring* tools (`create_workflow_from_code`, `test_workflow`, `prepare_workflow_pin_data`, `publish_workflow`, `unpublish_workflow`, `update_workflow`, `archive_workflow`, node/SDK exploration). The catalog entry ships a per-server `denied_tools` list covering the builder family, and the MCP subsystem now ENFORCES it: denied tools are invisible in listings (`AllTools`/`AllLLMDefinitions`, so they never reach the registry via the tool sync) and `CallTool` refuses them before dispatch with `tool "<name>" on server "<server>" filtered by server policy` (surfaced as an ordinary MCP error result — the turn keeps going). Entries list SHORT tool names (as the server reports them, no `n8n.` prefix); `allowed_tools` (when set) restricts to that set and `denied_tools` always subtracts, deny winning over allow. Per-agent `additional_tools` allowlists should STILL expose only the execute family — `n8n.search_workflows`, `n8n.get_workflow_details`, `n8n.execute_workflow`, `n8n.get_workflow_execution` — as defense in depth. Builder traffic belongs exclusively to the promotion actuator on its separate, sandbox-scoped connection (its own config entry, no deny list), behind the human affirmation gate. Publishing an agent-writable workflow without that gate is how a prompt-injected turn becomes durable automation.
+
+**TOKEN-IN-VIEW — read-side masking and the save-path caveat (issue #332).** **The `${N8N_MCP_AGENT_TOKEN}` placeholder in an http entry's `headers` is expanded by the config loader at file-read time, and config save paths (the `mcp.set_enabled` RPC and the settings UI) persist whatever the loader handed them — so an enabled-and-saved entry can end up with the expanded token material written back into `~/.meept/mcp_servers.json5`.** Read surfaces no longer *display* it: `GET /api/v1/mcp/servers` and the `mcp.set_enabled` reply mask all header values to `***` (key names stay visible), and the menubar/TUI mcp-servers section renders header values as `***`. Until #332 lands the save-path round-trip remains, so the operational guidance is: keep the n8n entry's `headers` in env-placeholder form (never a literal token), export the token in the daemon environment (`export N8N_MCP_AGENT_TOKEN=...` before starting `meept-daemon`), and prefer editing `enabled` directly in the file over the settings-UI toggle — toggling from the UI after opening the headers drilldown can persist masked/expanded values (save-toggle caveat, #332).
+
+**Network posture:** meept's MCP http transport applies its own SSRF dial-time filter (loopback/RFC1918/link-local IPs are blocked at the transport unless the test-only allow-private flag is set; DNS rebinding is re-checked at dial). A hostname like `n8n` that resolves to a private LAN address will therefore fail to connect through the default transport guard — this is a known operator constraint for LAN-hosted instances; see the leaf report / plan notes for the mitigation paths (public DNS name, reverse proxy, or daemon-tier transport config), and keep the instance's token scope narrow regardless.
+
 ### Transcript Fetch Integration
 
 `transcript_fetch` is a builtin tool (not MCP) that fetches YouTube video

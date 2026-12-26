@@ -816,6 +816,36 @@
     "line": 27
   },
   {
+    "topic": "n8n.abandon",
+    "handler": "h.handleAbandon",
+    "file": "internal/rpc/n8n.go",
+    "line": 127
+  },
+  {
+    "topic": "n8n.retry",
+    "handler": "h.handleRetry",
+    "file": "internal/rpc/n8n.go",
+    "line": 125
+  },
+  {
+    "topic": "n8n.retry_all",
+    "handler": "h.handleRetryAll",
+    "file": "internal/rpc/n8n.go",
+    "line": 126
+  },
+  {
+    "topic": "n8n.revoke",
+    "handler": "h.handleRevoke",
+    "file": "internal/rpc/n8n.go",
+    "line": 128
+  },
+  {
+    "topic": "n8n.status",
+    "handler": "h.handleStatus",
+    "file": "internal/rpc/n8n.go",
+    "line": 124
+  },
+  {
     "topic": "notifications.get_dnd",
     "handler": "h.handleGetDND",
     "file": "internal/rpc/notifications.go",

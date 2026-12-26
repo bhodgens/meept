@@ -1,6 +1,8 @@
 package config
 
 import (
+	"os"
+	"strings"
 	"testing"
 
 	"github.com/bhodgens/meept/internal/tools/mcp"
@@ -136,6 +138,126 @@ func TestCatalogExcelEntry(t *testing.T) {
 	}
 	if len(found.Env) != 0 {
 		t.Errorf("env should be empty, got %v", found.Env)
+	}
+}
+
+// TestCatalogN8nEntry verifies the shipped catalog parses and the n8n
+// instance-MCP entry is present exactly once, ships disabled by default
+// (the self-hosted instance is not provisioned/verified from a fresh
+// daemon's perspective — installed-binary rule analog), is a streamable
+// http entry pointed at the instance's built-in MCP endpoint, carries a
+// Bearer header that references the N8N_MCP_AGENT_TOKEN env placeholder
+// rather than any literal token value, and sets NO install_hint (http
+// entries have no external binary dependency — TestCatalogInstallHints
+// enforces that half). Field names mirror mcp.ServerConfig: name,
+// enabled, category, description, type, url, headers.
+func TestCatalogN8nEntry(t *testing.T) {
+	cfg, err := LoadMCPConfig("../../config/mcp_servers.json5")
+	if err != nil {
+		t.Fatalf("LoadMCPConfig(catalog) failed: %v", err)
+	}
+
+	var found *mcp.ServerConfig
+	hits := 0
+	for i := range cfg.Servers {
+		if cfg.Servers[i].Name == "n8n" {
+			hits++
+			found = &cfg.Servers[i]
+		}
+	}
+	if found == nil {
+		t.Fatalf("n8n entry missing from catalog (%d servers)", len(cfg.Servers))
+	}
+	if hits != 1 {
+		t.Errorf("n8n entry appears %d times; server names must be unique", hits)
+	}
+
+	if found.IsEnabled() {
+		t.Error("n8n must ship enabled: false (instance not provisioned yet; enablement is operator-gated per docs/workflows/external-integrations.md)")
+	}
+	if found.Type != "http" {
+		t.Errorf("type = %q, want http (streamable HTTP JSON-RPC endpoint)", found.Type)
+	}
+	if found.URL != "http://n8n:5678/mcp-server/http" {
+		t.Errorf("url = %q, want http://n8n:5678/mcp-server/http (n8n built-in instance MCP endpoint; live acceptance replaces host in the user tier)", found.URL)
+	}
+	if len(found.Command) != 0 {
+		t.Errorf("command should be empty for an http entry, got %v", found.Command)
+	}
+	auth, ok := found.Headers["Authorization"]
+	if !ok {
+		t.Fatalf("headers missing Authorization (got %v)", found.Headers)
+	}
+	// The catalog ships the placeholder form "Bearer ${N8N_MCP_AGENT_TOKEN}".
+	// LoadJSON5 runs ExpandEnvVars on the raw file at load time: with the
+	// var set in the process env this loads as the expanded value; unset,
+	// it loads as "Bearer " (empty substitution + loader warn). Either way
+	// the pin that matters holds: no token material in the repo file.
+	if !strings.HasPrefix(strings.TrimSpace(auth), "Bearer") {
+		t.Errorf("Authorization header = %q, want Bearer-scheme (env placeholder expanded at load time)", auth)
+	}
+	// Pin the repo file itself: the shipped header must reference the env
+	// placeholder, never token material. Raw-file check, not loaded value —
+	// ExpandEnvVars may have already substituted at load time.
+	raw, readErr := os.ReadFile("../../config/mcp_servers.json5")
+	if readErr != nil {
+		t.Fatalf("read catalog: %v", readErr)
+	}
+	if !strings.Contains(string(raw), `"Bearer ${N8N_MCP_AGENT_TOKEN}"`) {
+		t.Error("catalog file must ship the Authorization header as the env placeholder \"Bearer ${N8N_MCP_AGENT_TOKEN}\" — no token values in the repo")
+	}
+	if found.Category != "automation" {
+		t.Errorf("category = %q, want automation", found.Category)
+	}
+	if found.Description == "" {
+		t.Error("description should be non-empty for TUI display")
+	}
+	if !strings.Contains(found.Description, "n8n") {
+		t.Errorf("description should name the n8n instance requirement, got %q", found.Description)
+	}
+	if found.InstallHint != "" {
+		t.Errorf("http entry must not set install_hint, got %q", found.InstallHint)
+	}
+
+	// F2 regression contract (plan 20261224-n8n-promotion): the n8n catalog
+	// entry hard-denies the builder family at the MCP subsystem. Exact
+	// membership — bare list, no name drift — and no allowlist (the read/
+	// execute family stays visible by default).
+	wantDenied := []string{
+		"create_workflow_from_code",
+		"update_workflow",
+		"publish_workflow",
+		"unpublish_workflow",
+		"archive_workflow",
+		"prepare_workflow_pin_data",
+		"test_workflow",
+	}
+	if len(found.DeniedTools) != len(wantDenied) {
+		t.Errorf("denied_tools = %v, want exactly %d entries %v", found.DeniedTools, len(wantDenied), wantDenied)
+	} else {
+		for _, w := range wantDenied {
+			hit := false
+			for _, d := range found.DeniedTools {
+				if d == w {
+					hit = true
+					break
+				}
+			}
+			if !hit {
+				t.Errorf("denied_tools missing %q (got %v)", w, found.DeniedTools)
+			}
+		}
+	}
+	if len(found.AllowedTools) != 0 {
+		t.Errorf("allowed_tools should be empty (deny-list posture), got %v", found.AllowedTools)
+	}
+	// The execute/read family must NOT be denied — they are the agent surface.
+	for _, keep := range []string{"search_workflows", "get_workflow_details", "execute_workflow", "get_workflow_execution"} {
+		for _, d := range found.DeniedTools {
+			if d == keep {
+				t.Errorf("denied_tools must not deny the agent-surface tool %q", keep)
+			}
+		}
 	}
 }
 

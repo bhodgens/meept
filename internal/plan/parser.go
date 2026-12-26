@@ -82,8 +82,11 @@ var (
 	// Matches: ## Anything (generic heading)
 	reHeading = regexp.MustCompile(`^##\s+`)
 
-	// Matches: - key: value (meta key-value pair)
-	reMetaKV = regexp.MustCompile(`^-\s+(\w[\w\s]*?):\s+(.+)$`)
+	// Matches: - key: value (meta key-value pair). The key class admits
+	// hyphens: the n8n promotion stage machine's C4 Meta keys (promo-stage,
+	// promo-wfid, ...) are hyphenated and must round-trip through
+	// UpdatePlanStatus via ExtraMeta like origin/proposal_id/action.
+	reMetaKV = regexp.MustCompile(`^-\s+(\w[\w\s-]*?):\s+(.+)$`)
 
 	// Matches: N. ~~text~~ [status] (completed step with strikethrough)
 	reStepStrikethrough = regexp.MustCompile(`^(\d+)\.\s+~~(.+?)~~\s*\[(\w+)\]\s*(?:\(depends:\s*([\d,\s]+)\))?\s*$`)

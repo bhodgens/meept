@@ -21,7 +21,7 @@ import (
 //
 //   - origin: skill-evolver
 //   - proposal_id: <evolver proposal id>
-//   - action: archive | refine | create
+//   - action: archive | refine | create | fill_gap | promote_workflow
 //
 // Human-authored plans never carry these keys, so the IsEvolverPlan accessors
 // distinguish the two populations exactly. The encoding lives here — next to
@@ -56,7 +56,8 @@ var (
 )
 
 // StampEvolverPlan marks p as an evolver-originated plan produced from
-// proposalID with the given action ("archive" | "refine" | "create"). It
+// proposalID with the given action ("archive" | "refine" | "create" |
+// "fill_gap" | "promote_workflow"). It
 // registers the in-memory record and, when p.FilePath names an existing plan
 // file, injects the provenance Meta lines into its `## Meta` section so the
 // provenance round-trips through the plan file format. Nil p is a no-op;
@@ -163,7 +164,7 @@ func EvolverPlanProposalID(p *plan.Plan) string {
 }
 
 // EvolverPlanAction returns the proposal action ("archive" | "refine" |
-// "create") a plan was created from, or "" for non-evolver plans. Nil-safe;
+// "create" | "fill_gap" | "promote_workflow") a plan was created from, or "" for non-evolver plans. Nil-safe;
 // an empty-ID plan returns "".
 func EvolverPlanAction(p *plan.Plan) string {
 	if p == nil || p.ID == "" {

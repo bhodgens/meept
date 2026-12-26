@@ -150,6 +150,15 @@ func (c *Components) handleApprovedEvent(msg *models.BusMessage) {
 			"plan_id", payload.PlanID)
 		return
 	}
+	// Leaf 09 dispatch-by-action (master §Architecture): a
+	// promote_workflow plan goes to the promotion publish actuator
+	// (C4 tested->published), everything else keeps the skill-path
+	// actuator. The action comes from the SAME provenance reader the
+	// actuator re-validates (durable file truth, not the in-memory row).
+	if lifecycle.EvolverPlanActionFile(p.FilePath) == string(lifecycle.ProposalPromote) {
+		c.handleApprovedPromotion(payload.PlanID, filepath.Clean(p.FilePath), logger)
+		return
+	}
 	if err := c.SkillEvolver.ApplyApprovedPlan(filepath.Clean(p.FilePath)); err != nil {
 		// The signoff is already recorded; a failed application must not
 		// roll it back. The failure is logged here and audited (result=err)
