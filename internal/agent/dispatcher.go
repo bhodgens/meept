@@ -439,6 +439,16 @@ type Dispatcher struct {
 	// measured on real traffic).
 	sessionDrift *SessionDriftDetector
 
+	// parkedTurnStamps records the per-turn loop stamp block (model /
+	// difficulty / posture) of a dispatch whose quick_plan contract just
+	// parked behind the approval gate, keyed by plan id (issue #324). The
+	// approve resumer mints a FRESH task long after this dispatch, so the
+	// stamps have no row to live on until it does — this bounded map is
+	// the carrier across the park. Consumed once (delete-on-read) by
+	// planApproveResumer; guarded by parkedTurnStampsMu, never I/O.
+	parkedTurnStampsMu sync.Mutex
+	parkedTurnStamps   map[string]parkedTurnStamp
+
 	// classifierGate carries the session-state upgrade knob (docs/plans/
 	// quickplan-session-upgrade/). Zero value = off = the gate is inert
 	// and dispatch behavior is byte-identical to legacy.
@@ -1070,6 +1080,13 @@ func (d *Dispatcher) ClassifyAndRoute(ctx context.Context, input, sessionID stri
 			}
 		}
 	}()
+
+	// Issue #324: the client's per-request model ref joins the dispatch
+	// ctx beside the posture, so the park-time stamp capture in
+	// routeToPlanWithOverride sees it even on lanes that build a
+	// DispatchResult without RequestModel (the parked quick_plan contract
+	// returns a Response-only result). Empty ref = ctx unchanged (D2).
+	ctx = ContextWithRequestModelForDispatch(ctx, requestModel)
 
 	if conversationID != sessionID {
 		d.logger.Debug("Thread routing resolved conversation ID",
@@ -2502,6 +2519,17 @@ func (d *Dispatcher) routeToPlanWithOverride(ctx context.Context, input string, 
 			} else if refreshed, err := d.planManager.GetPlan(ctx, p.ID); err == nil {
 				p = refreshed
 			}
+			// Issue #324: the park drops the async dispatch's per-turn
+			// stamps — no task exists yet, so nothing carries the
+			// posture/model to the deferred execution. Capture the block
+			// the ORIGINAL dispatch would have published (publishPlanRequest
+			// shape: ctx posture + ctx request model + DeriveDifficulty
+			// over this intent) keyed by plan id; the approve resumer
+			// pops it onto its re-published PlanRequest. Interactive
+			// parks record a zero block (D2: the resume keeps today's
+			// derived-only shape — the map entry is harmless).
+			d.recordParkedTurnStamps(p.ID,
+				captureTurnStampsForDispatch(ctx, intent, len(input)))
 			d.logger.Info("Quick_plan plan parked for approval (approval_requested)",
 				"plan_id", p.ID,
 				"state", p.State,

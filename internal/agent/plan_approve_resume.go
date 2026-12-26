@@ -170,6 +170,17 @@ func (d *Dispatcher) planApproveResumer(ctx context.Context, planID string) erro
 	// strategic planner decomposes and the tactical scheduler runs the
 	// task. Mode quick_plan + DeriveDifficulty over the frozen table
 	// (R7) reproduces the dispatch-lane arm exactly.
+	//
+	// Issue #324: the resume mints a FRESH task, so the per-turn loop
+	// stamps of the original dispatch (C6 posture / per-request model /
+	// classified difficulty) have no row to survive the park on. The
+	// park-time capture in routeToPlanWithOverride records them keyed by
+	// plan id; pop them here and carry them onto the re-published
+	// PlanRequest — the SAME fields publishPlanRequest rides to the
+	// StrategicPlanner.Plan merge site (one shared turnLoopStamps shape,
+	// so the two paths cannot drift again). A lost record (daemon
+	// restart between park and approve) degrades to the pre-fix shape:
+	// derived difficulty only, never wrong values.
 	req := PlanRequest{
 		TaskID:         created.ID,
 		SessionID:      sessionID,
@@ -179,6 +190,9 @@ func (d *Dispatcher) planApproveResumer(ctx context.Context, planID string) erro
 		SessionContext: d.BuildPlanSessionContext(context.WithoutCancel(ctx), sessionID, created.ID),
 		AssignedAgent:  created.AssignedAgent,
 		Difficulty:     llm.DeriveDifficulty(IntentQuickPlan.SuggestedMode(), true, len(input)),
+	}
+	if stamps, ok := d.takeParkedTurnStamps(p.ID); ok {
+		stamps.applyTurnStampsToRequest(&req)
 	}
 	payload, err := json.Marshal(req)
 	if err != nil {
