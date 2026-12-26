@@ -24,12 +24,19 @@ class _TasksDetailState extends ConsumerState<TasksDetail> {
   String? _fetchedId;
   bool _fetchInFlight = false;
 
+  // ERR-04 (2026-12-25): hydration errors used to be discarded
+  // (`catch (_) {}`), so a failed getTask looked identical to a task with
+  // no steps. The error is kept and rendered as an inline row with a
+  // re-fetch affordance; a loading state covers the in-flight fetch.
+  String? _hydrateError;
+
   void _hydrateFor(Task active) {
     if (_fetchedId == active.id && (_hydrated != null || _fetchInFlight)) {
       return;
     }
     _fetchedId = active.id;
     _hydrated = null;
+    _hydrateError = null;
     _fetchInFlight = true;
     final client = ref.read(sdkClientProvider);
     client
@@ -40,14 +47,18 @@ class _TasksDetailState extends ConsumerState<TasksDetail> {
             _fetchInFlight = false;
             try {
               _hydrated = Task.fromJson(raw);
-            } catch (_) {
+            } catch (e) {
               _hydrated = null;
+              _hydrateError = e.toString();
             }
           });
         })
-        .catchError((Object _) {
+        .catchError((Object e) {
           if (!mounted) return;
-          setState(() => _fetchInFlight = false);
+          setState(() {
+            _fetchInFlight = false;
+            _hydrateError = e.toString();
+          });
         });
   }
 
@@ -148,6 +159,59 @@ class _TasksDetailState extends ConsumerState<TasksDetail> {
             style: CyberpunkTypography.bodyMedium,
           ),
           const SizedBox(height: 24),
+          // ERR-04 (2026-12-25): hydration is async — show it. A failed
+          // getTask renders an inline error row with re-fetch instead of
+          // silently looking like a task with no steps.
+          if (_fetchInFlight && _fetchedId == active.id)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 12),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                  SizedBox(width: 8),
+                  Text(
+                    'loading steps...',
+                    style: CyberpunkTypography.bodySmall,
+                  ),
+                ],
+              ),
+            ),
+          if (!_fetchInFlight &&
+              _fetchedId == active.id &&
+              _hydrateError != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'step hydration failed: $_hydrateError',
+                      style: CyberpunkTypography.bodySmall.copyWith(
+                        color: CyberpunkColors.redAlert,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                      maxLines: 2,
+                    ),
+                  ),
+                  TextButton.icon(
+                    onPressed: () => setState(() {
+                      // Reset the bounded-fetch latch so the next build
+                      // re-runs _hydrateFor for the same id.
+                      _fetchedId = null;
+                    }),
+                    icon: const Icon(Icons.refresh, size: 16),
+                    label: const Text(
+                      'retry',
+                      style: CyberpunkTypography.bodySmall,
+                    ),
+                  ),
+                ],
+              ),
+            ),
           // 05-navigation T2: hydrated steps render here (title/state/
           // result per gate tasks_detail_test).
           ..._buildSteps(task),

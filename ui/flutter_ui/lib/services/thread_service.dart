@@ -43,6 +43,21 @@ class Thread {
   }
 }
 
+/// Result of a [ThreadService.listThreads] call (ERR-08, 2026-12-25).
+///
+/// A bare `[]` return conflates "session genuinely has no threads" with
+/// "the fetch failed", which led the selector to render its create
+/// affordance for a dead daemon. [failed] separates the two.
+class ThreadLoadResult {
+  final List<Thread> threads;
+
+  /// True when the underlying request failed (transport error, non-2xx,
+  /// or a cancelled request — the doc'd `[]` failure shape).
+  final bool failed;
+
+  const ThreadLoadResult({required this.threads, required this.failed});
+}
+
 /// ThreadService manages conversation threads via the HTTP API.
 ///
 /// Wraps [SdkApiClient] calls to the thread endpoints under
@@ -53,13 +68,22 @@ class Thread {
 /// status-bar branch label) aborts the request instead of leaving dio's
 /// timeout timers armed. A cancelled request surfaces as the method's normal
 /// failure return (`[]` / `null` / `false`) — callers never see a new type.
+///
+/// [listThreads] additionally reports failures through [ThreadLoadResult]
+/// (ERR-08, 2026-12-25): returning a bare `[]` made a dead daemon
+/// indistinguishable from a session with no threads, and the selector then
+/// rendered its create affordance for a failed load.
 class ThreadService {
   final SdkApiClient _client;
 
   ThreadService(this._client);
 
-  /// List all threads for a session.
-  Future<List<Thread>> listThreads(
+  /// List all threads for a session, with an explicit load-failure signal.
+  ///
+  /// Success (even an empty list) sets [ThreadLoadResult.failed] false;
+  /// any transport/parse failure sets it true and still returns whatever
+  /// could be read (always `[]` today) so existing call shapes keep working.
+  Future<ThreadLoadResult> listThreads(
     String sessionId, {
     CancelToken? cancelToken,
   }) async {
@@ -70,14 +94,19 @@ class ThreadService {
       );
       final data = raw.data as Map<String, dynamic>?;
       final threadsRaw = data?['threads'] as List?;
-      if (threadsRaw == null) return [];
-      return threadsRaw
-          .whereType<Map>()
-          .map((t) => Thread.fromJson(Map<String, dynamic>.from(t)))
-          .toList(growable: false);
+      if (threadsRaw == null) {
+        return const ThreadLoadResult(threads: [], failed: false);
+      }
+      return ThreadLoadResult(
+        threads: threadsRaw
+            .whereType<Map>()
+            .map((t) => Thread.fromJson(Map<String, dynamic>.from(t)))
+            .toList(growable: false),
+        failed: false,
+      );
     } catch (e) {
       debugPrint('[thread-service] listThreads failed: $e');
-      return [];
+      return const ThreadLoadResult(threads: [], failed: true);
     }
   }
 

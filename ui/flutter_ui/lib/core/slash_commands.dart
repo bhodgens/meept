@@ -29,9 +29,18 @@ class SlashCommandRegistry {
   /// fetched at chat init (GUI parity with the TUI's MergeCommands flow).
   static final List<SlashCommand> _custom = [];
 
+  /// ERR-07 (2026-12-25): true when the daemon's custom command (prompt
+  /// template) fetch failed — the `/` popup reads this through
+  /// [customCommandsLoadFailed] to note "custom commands unavailable"
+  /// instead of silently showing built-ins only.
+  static bool customCommandsLoadFailed = false;
+
   SlashCommandRegistry() {
     _builtIn.addAll(_defaultCommands);
   }
+
+  /// Whether the last custom-command fetch failed (see [customCommandsLoadFailed]).
+  bool get customCommandsUnavailable => customCommandsLoadFailed;
 
   /// All available commands (built-in + custom).
   List<SlashCommand> get all => [..._builtIn, ..._custom];

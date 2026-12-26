@@ -56,8 +56,14 @@ void main() {
     expect(items['memory'], 'm');
     expect(items['memory review'], 'v');
     expect(items['users'], 'u');
-    // TUI ViewActivity default ('a') — label stays lowercase.
-    expect(items['activity view'], 'a');
+    // REG-03 (owner ruling 2026-12-25, F-03 amendment): the activity view row
+    // no longer carries a keybinding — kSectionKeys gives 'a' to automations
+    // and the shell's single-key dispatch checks kSectionKeys first, so the
+    // old printed 'a' never fired for /activity. The row stays clickable.
+    expect(items['activity view'], '');
+    // The letter the palette no longer advertises must not be in the index:
+    // pressing 'a' goes to automations and nothing else claims it.
+    expect(CommandPalette.keyIndex.containsKey('a'), isFalse);
   });
 
   test('rail parity: section rows derive every key from kSectionKeys', () {

@@ -40,6 +40,17 @@ class SlashAutocomplete extends StatefulWidget {
   /// Filesystem readdir paths for `/project ` typeahead fallback.
   final List<String> readdirPaths;
 
+  /// ERR-06 (2026-12-25): true when the skills/projects/readdir load failed —
+  /// the popup renders a one-line "unavailable" hint in the matching mode so a
+  /// dead daemon does not masquerade as an empty registry.
+  final bool skillsUnavailable;
+  final bool projectsUnavailable;
+  final bool readdirUnavailable;
+
+  /// ERR-07 (2026-12-25): true when the daemon's custom slash command fetch
+  /// failed — the `/` popup notes "custom commands unavailable".
+  final bool customCommandsUnavailable;
+
   /// Called when the user accepts a project path suggestion.
   final void Function(String path)? onProjectSelected;
 
@@ -54,6 +65,10 @@ class SlashAutocomplete extends StatefulWidget {
     this.projectPaths = const [],
     this.readdirPaths = const [],
     this.onProjectSelected,
+    this.skillsUnavailable = false,
+    this.projectsUnavailable = false,
+    this.readdirUnavailable = false,
+    this.customCommandsUnavailable = false,
   });
 
   @override
@@ -196,8 +211,21 @@ class _SlashAutocompleteState extends State<SlashAutocomplete> {
 
   @override
   Widget build(BuildContext context) {
+    // ERR-06/07 (2026-12-25): one-line availability hints. The skill/project
+    // hints fire in their own modes (that is the data the mode browses); the
+    // custom-commands hint shows in plain command mode since that is where
+    // the daemon-provided entries would appear.
     if (_skillMode) {
-      if (_skillMatches.isEmpty) return const SizedBox.shrink();
+      if (_skillMatches.isEmpty) {
+        if (widget.skillsUnavailable) {
+          return _buildPopup(
+            itemCount: 0,
+            itemBuilder: (context, index) => const SizedBox.shrink(),
+            hint: 'skills unavailable',
+          );
+        }
+        return const SizedBox.shrink();
+      }
       final visible = _skillMatches.take(8).toList();
       return _buildPopup(
         itemCount: visible.length,
@@ -206,11 +234,21 @@ class _SlashAutocompleteState extends State<SlashAutocomplete> {
           final isSelected = index == widget.selectedIndex;
           return _buildSkillItem(name, isSelected);
         },
+        hint: widget.skillsUnavailable ? 'skills unavailable' : null,
       );
     }
 
     if (_projectMode) {
-      if (_projectMatches.isEmpty) return const SizedBox.shrink();
+      if (_projectMatches.isEmpty) {
+        if (widget.projectsUnavailable || widget.readdirUnavailable) {
+          return _buildPopup(
+            itemCount: 0,
+            itemBuilder: (context, index) => const SizedBox.shrink(),
+            hint: 'projects unavailable',
+          );
+        }
+        return const SizedBox.shrink();
+      }
       final visible = _projectMatches.take(8).toList();
       return _buildPopup(
         itemCount: visible.length,
@@ -219,6 +257,9 @@ class _SlashAutocompleteState extends State<SlashAutocomplete> {
           final isSelected = index == widget.selectedIndex;
           return _buildProjectItem(path, isSelected);
         },
+        hint: (widget.projectsUnavailable || widget.readdirUnavailable)
+            ? 'projects unavailable'
+            : null,
       );
     }
 
@@ -231,13 +272,20 @@ class _SlashAutocompleteState extends State<SlashAutocomplete> {
         final isSelected = index == widget.selectedIndex;
         return _buildItem(cmd, widget.query, isSelected, index);
       },
+      hint: widget.customCommandsUnavailable
+          ? 'custom commands unavailable'
+          : null,
     );
   }
 
   /// Shared popup container for command, skill-name, and project-path modes.
+  /// [hint] (ERR-06/07, 2026-12-25) renders a one-line unavailability notice
+  /// above the suggestion list — an empty suggestion set from a failed load
+  /// must not read as "no such data exists".
   Widget _buildPopup({
     required int itemCount,
     required IndexedWidgetBuilder itemBuilder,
+    String? hint,
   }) {
     return Focus(
       onKeyEvent: _handleKeyEvent,
@@ -251,10 +299,31 @@ class _SlashAutocompleteState extends State<SlashAutocomplete> {
         ),
         child: Material(
           color: Colors.transparent,
-          child: ListView.builder(
-            shrinkWrap: true,
-            itemCount: itemCount,
-            itemBuilder: itemBuilder,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (hint != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      hint,
+                      style: CyberpunkTypography.bodySmall.copyWith(
+                        color: CyberpunkColors.yellowWarning,
+                        fontSize: 10,
+                      ),
+                    ),
+                  ),
+                ),
+              Flexible(
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  itemCount: itemCount,
+                  itemBuilder: itemBuilder,
+                ),
+              ),
+            ],
           ),
         ),
       ),

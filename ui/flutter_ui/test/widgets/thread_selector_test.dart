@@ -10,10 +10,10 @@ class _FakeThreadService implements ThreadService {
   _FakeThreadService(this.threadsToReturn);
 
   @override
-  Future<List<Thread>> listThreads(
+  Future<ThreadLoadResult> listThreads(
     String sessionId, {
     CancelToken? cancelToken,
-  }) async => threadsToReturn;
+  }) async => ThreadLoadResult(threads: threadsToReturn, failed: false);
 
   @override
   Future<Thread?> createThread(
@@ -197,5 +197,43 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('lunch'), findsOneWidget);
     });
+
+    testWidgets('failed load renders "threads unavailable" + retry, '
+        'not the create affordance (ERR-08 2026-12-25)', (tester) async {
+      final container = ProviderContainer(
+        overrides: [
+          threadServiceProvider.overrideWithValue(_FailingThreadService()),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(
+            home: Scaffold(body: ThreadSelector(sessionId: 's1')),
+          ),
+        ),
+      );
+      container.read(threadSelectorProvider('s1').notifier).load();
+      await tester.pumpAndSettle();
+
+      expect(find.text('threads unavailable'), findsOneWidget);
+      expect(find.byTooltip('retry'), findsOneWidget);
+      // The create affordance must NOT render for a failed load.
+      expect(find.text('new thread'), findsNothing);
+    });
   });
+}
+
+/// Service whose listThreads always fails (ERR-08 pin).
+class _FailingThreadService implements ThreadService {
+  @override
+  Future<ThreadLoadResult> listThreads(
+    String sessionId, {
+    CancelToken? cancelToken,
+  }) async => const ThreadLoadResult(threads: [], failed: true);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

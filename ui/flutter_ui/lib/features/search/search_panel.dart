@@ -9,6 +9,7 @@ import '../../models/api_models.dart';
 import '../../services/sdk_client.dart';
 import '../../providers/providers.dart';
 import '../../providers/session_project_provider.dart';
+import '../../providers/status_message_provider.dart';
 import '../../widgets/tool_panel_shell.dart';
 
 /// SearchPanel provides full-text search across sessions, tasks, memories, and plans.
@@ -540,9 +541,12 @@ class _SearchPanelState extends ConsumerState<SearchPanel> {
       ref.read(chatProvider(session.id).notifier);
       context.go('/');
     } catch (e) {
-      // If the session fetch fails, fall back to the sessions list
-      // rather than stranding the user on the search panel.
+      // If the session fetch fails, fall back to the sessions list rather
+      // than stranding the user on the search panel. ERR-09 (2026-12-25):
+      // say WHY before bouncing — the silent redirect looked like search
+      // had simply decided to navigate.
       if (!mounted) return;
+      showStatusMessage(ref, 'failed to open session: $e');
       context.go('/sessions');
     }
   }

@@ -90,9 +90,16 @@ class CommandPalette extends StatefulWidget {
       ),
     // Activity view (gui_inventory.json: "activity view" entry).
     // Routed at core/router.dart (/activity), same shape as intake
-    // (issue #114). 'a' matches the TUI ViewActivity key.
+    // (issue #114).
+    // REG-03 (owner ruling 2026-12-25, F-03 amendment): the old keybinding
+    // 'a' here was a lie — kSectionKeys binds 'a' to the automations section
+    // and gui_shell._dispatchSingleKey checks kSectionKeys FIRST, so pressing
+    // 'a' always went to /automations while this row printed 'a'. The
+    // misleading keybinding is removed; the row stays clickable (applyPalette
+    // navigates by route) and /activity keeps its '/'-palette + slash-command
+    // paths. Automations owns the letter.
     const CommandPaletteItem(
-      keybinding: 'a',
+      keybinding: '',
       label: 'activity view',
       description: 'agent activity, findings + drift',
       route: '/activity',

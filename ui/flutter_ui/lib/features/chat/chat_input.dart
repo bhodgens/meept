@@ -206,12 +206,24 @@ class _ChatInputState extends ConsumerState<ChatInput>
   List<String> _readdirPaths = const [];
   Timer? _readdirDebounceTimer;
 
+  // ERR-06 (qa-functional-findings 2026-12-25): the slash-autocomplete data
+  // loads below used to swallow failures to debugPrint, so a dead daemon made
+  // `/skill `/`/project ` look like it simply had no matches. The popup reads
+  // these flags to render a one-line "unavailable" hint instead.
+  bool _skillNamesLoadFailed = false;
+  bool _projectPathsLoadFailed = false;
+  bool _readdirLoadFailed = false;
+
   // File path attachments — typed [Attachment] entries once uploaded,
   // plus raw path strings pending async upload.
   final List<Attachment> _attachments = [];
   final List<String> _pendingFilePaths = [];
   // Paths already dispatched to an in-flight upload, to avoid double-send.
   final Set<String> _inFlightUploads = {};
+  // ERR-05 (2026-12-25): basenames of uploads that failed, so the composer
+  // can still show the user *something* happened to their image (rendered
+  // as a failed chip) even after the pending path is dropped.
+  final Set<String> _failedUploadNames = {};
   bool _hasFocused = false;
 
   /// Per-session input history (Up/Down arrow recall). Singleton so history
@@ -242,7 +254,8 @@ class _ChatInputState extends ConsumerState<ChatInput>
       _hasFocused = true;
     });
     // Fire-and-forget skill fetch for /skill autocomplete.  Does not block
-    // input rendering; if it fails, we silently fall back to no suggestions.
+    // input rendering; on failure the flags above let the popup say the
+    // data source is unavailable (ERR-06, 2026-12-25).
     unawaited(_loadSkillNames());
     unawaited(_loadProjectPaths());
     // Fire-and-forget fetch of the daemon's custom slash commands (prompt
@@ -270,9 +283,14 @@ class _ChatInputState extends ConsumerState<ChatInput>
       if (!mounted) return;
       setState(() {
         _skillNames = names;
+        _skillNamesLoadFailed = false;
       });
     } catch (e) {
       debugPrint('[chat_input] skill fetch failed: $e');
+      if (!mounted) return;
+      // ERR-06 (2026-12-25): keep the failure visible in the popup instead
+      // of leaving `/skill ` looking like an empty registry.
+      setState(() => _skillNamesLoadFailed = true);
     }
   }
 
@@ -293,6 +311,9 @@ class _ChatInputState extends ConsumerState<ChatInput>
       });
     } catch (e) {
       debugPrint('[chat_input] project paths fetch failed: $e');
+      if (!mounted) return;
+      // ERR-06 (2026-12-25): same availability hint contract as skills.
+      setState(() => _projectPathsLoadFailed = true);
     }
   }
 
@@ -307,7 +328,10 @@ class _ChatInputState extends ConsumerState<ChatInput>
     _readdirDebounceTimer = Timer(const Duration(milliseconds: 150), () async {
       if (prefix.isEmpty) {
         if (!mounted) return;
-        setState(() => _readdirPaths = const []);
+        setState(() {
+          _readdirPaths = const [];
+          _readdirLoadFailed = false;
+        });
         return;
       }
       try {
@@ -320,6 +344,10 @@ class _ChatInputState extends ConsumerState<ChatInput>
         setState(() => _readdirPaths = matches);
       } catch (e) {
         debugPrint('[chat_input] readdir failed: $e');
+        if (!mounted) return;
+        // ERR-06 (2026-12-25): the /project typeahead fallback failed too —
+        // let the popup say so rather than silently offering nothing.
+        setState(() => _readdirLoadFailed = true);
       }
     });
   }
@@ -457,8 +485,10 @@ class _ChatInputState extends ConsumerState<ChatInput>
 
   /// Upload a detected image path to the daemon.  Reads the file bytes
   /// via [File].  On success the path is removed from [_pendingFilePaths]
-  /// and a typed [Attachment] is added.  On failure the path remains in
-  /// [_pendingFilePaths] so it can be sent as a plain-text reference.
+  /// and a typed [Attachment] is added.  On failure the chip is dropped
+  /// and a SnackBar tells the user the upload failed (ERR-05, 2026-12-25):
+  /// previously the failure was only debugPrint-ed, so the message went
+  /// out without the image and no one was the wiser.
   Future<void> _uploadDetectedImage(String path) async {
     // Skip on web - web uses file pickers, not direct filesystem paths
     if (kIsWeb) return;
@@ -497,6 +527,19 @@ class _ChatInputState extends ConsumerState<ChatInput>
       });
     } catch (e) {
       debugPrint('[chat_input] image upload failed for $path: $e');
+      if (!mounted) return;
+      // ERR-05 (2026-12-25): drop the pending chip — a failed upload must
+      // not linger looking like it will attach — and say why loudly.
+      setState(() {
+        _pendingFilePaths.remove(path);
+        _failedUploadNames.add(_basename(path));
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('upload of ${_basename(path)} failed'),
+          backgroundColor: CyberpunkColors.redAlert,
+        ),
+      );
     } finally {
       _inFlightUploads.remove(path);
     }
@@ -691,6 +734,7 @@ class _ChatInputState extends ConsumerState<ChatInput>
     _attachments.clear();
     _pendingFilePaths.clear();
     _inFlightUploads.clear();
+    _failedUploadNames.clear();
     _ghostText = null;
     _showSlashAutocomplete = false;
     _slashQuery = '';
@@ -1613,8 +1657,14 @@ class _ChatInputState extends ConsumerState<ChatInput>
           .where((c) => c.name.isNotEmpty)
           .toList();
       _slashRegistry.setCustomCommands(commands);
+      // ERR-07 (2026-12-25): success clears the unavailability flag so a
+      // later retry (session switch / re-init) can recover the hint.
+      SlashCommandRegistry.customCommandsLoadFailed = false;
     } catch (e) {
       debugPrint('[chat_input] custom command fetch failed: $e');
+      // ERR-07 (2026-12-25): leave a flag instead of the old total silence —
+      // the `/` popup notes "custom commands unavailable" while it is set.
+      SlashCommandRegistry.customCommandsLoadFailed = true;
     }
   }
 
@@ -2258,6 +2308,13 @@ class _ChatInputState extends ConsumerState<ChatInput>
                   readdirPaths: _readdirPaths,
                   onProjectSelected: _onProjectSelected,
                   onSelected: _onSlashSelected,
+                  // ERR-06/07 (2026-12-25): availability hints for failed
+                  // data loads — see SlashAutocomplete's docs.
+                  skillsUnavailable: _skillNamesLoadFailed,
+                  projectsUnavailable: _projectPathsLoadFailed,
+                  readdirUnavailable: _readdirLoadFailed,
+                  customCommandsUnavailable:
+                      _slashRegistry.customCommandsUnavailable,
                   onDismiss: () {
                     setState(() {
                       _showSlashAutocomplete = false;
@@ -2296,6 +2353,20 @@ class _ChatInputState extends ConsumerState<ChatInput>
                             '[${_basename(p)}...]',
                             style: CyberpunkTypography.bodySmall.copyWith(
                               color: CyberpunkColors.orangeGlow,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ),
+                      // ERR-05 (2026-12-25): failed uploads stay visible as a
+                      // red chip until the next send/reset, so a dropped
+                      // image is never a silent no-op.
+                      for (final name in _failedUploadNames)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 4),
+                          child: Text(
+                            '[$name upload failed]',
+                            style: CyberpunkTypography.bodySmall.copyWith(
+                              color: CyberpunkColors.redAlert,
                               fontSize: 11,
                             ),
                           ),

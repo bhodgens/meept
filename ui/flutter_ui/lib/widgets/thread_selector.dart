@@ -18,21 +18,29 @@ class ThreadSelectorState {
   final String? activeThreadId;
   final bool isLoading;
 
+  /// ERR-08 (2026-12-25): true when the last listThreads call failed. The
+  /// selector renders "threads unavailable" + retry instead of the create
+  /// affordance, so a failed load can't masquerade as "no threads exist".
+  final bool loadFailed;
+
   const ThreadSelectorState({
     this.threads = const [],
     this.activeThreadId,
     this.isLoading = false,
+    this.loadFailed = false,
   });
 
   ThreadSelectorState copyWith({
     List<Thread>? threads,
     String? activeThreadId,
     bool? isLoading,
+    bool? loadFailed,
   }) {
     return ThreadSelectorState(
       threads: threads ?? this.threads,
       activeThreadId: activeThreadId ?? this.activeThreadId,
       isLoading: isLoading ?? this.isLoading,
+      loadFailed: loadFailed ?? this.loadFailed,
     );
   }
 }
@@ -65,16 +73,14 @@ class ThreadSelectorNotifier extends StateNotifier<ThreadSelectorState> {
   /// Load threads from the server.
   Future<void> load() async {
     state = state.copyWith(isLoading: true);
-    final threads = await _service.listThreads(
-      _sessionId,
-      cancelToken: _cancel,
-    );
+    final result = await _service.listThreads(_sessionId, cancelToken: _cancel);
     if (!mounted) return;
-    final active = threads.where((t) => t.isActive).firstOrNull;
+    final active = result.threads.where((t) => t.isActive).firstOrNull;
     state = ThreadSelectorState(
-      threads: threads,
+      threads: result.threads,
       activeThreadId: active?.id,
       isLoading: false,
+      loadFailed: result.failed,
     );
   }
 
@@ -157,6 +163,32 @@ class _ThreadSelectorState extends ConsumerState<ThreadSelector> {
         width: 16,
         height: 16,
         child: CircularProgressIndicator(strokeWidth: 2),
+      );
+    }
+
+    if (state.loadFailed) {
+      // ERR-08 (2026-12-25): a failed load must not render the create
+      // affordance — the user would read it as "no threads exist".
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            'threads unavailable',
+            style: Theme.of(
+              context,
+            ).textTheme.labelSmall?.copyWith(color: Colors.redAccent),
+          ),
+          const SizedBox(width: 4),
+          IconButton(
+            onPressed: () => ref
+                .read(threadSelectorProvider(widget.sessionId).notifier)
+                .load(),
+            icon: const Icon(Icons.refresh, size: 16),
+            tooltip: 'retry',
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+          ),
+        ],
       );
     }
 

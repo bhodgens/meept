@@ -15,8 +15,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
-import 'package:meept_ui/core/gui_section.dart';
-import 'package:meept_ui/features/home/gui_shell.dart';
+import 'package:meept_ui/features/home/gui_shell.dart'; // provides gui_section
 import 'package:meept_ui/providers/providers.dart'
     show sdkClientProvider, websocketProvider;
 import 'package:meept_ui/services/sdk_client.dart';
@@ -221,9 +220,11 @@ void main() {
       // The rail's letters are the single source for section rows; queue has
       // no palette row (documented as `palette:queue` in the parity manifest),
       // so it must be the ONLY section whose key is absent from the index.
-      // Automations is the second rail-only section (leaf 04/02, ruling R7):
-      // its 'a' key belongs to the TUI's activity view in the palette, and
-      // the plan tree accepts the rail-only deviation.
+      // Automations is the second rail-only section (leaf 04/02, ruling R7).
+      // REG-03 (owner ruling 2026-12-25, F-03 amendment): automations OWNS
+      // the 'a' letter outright — the palette's activity row dropped its
+      // misleading 'a' keybinding (kSectionKeys wins the dispatch), so 'a'
+      // must be absent from the palette key index entirely.
       for (final section in GuiSection.values) {
         final key = kSectionKeys[section]!;
         final row = CommandPalette.keyIndex[key];
@@ -232,14 +233,12 @@ void main() {
           continue;
         }
         if (section == GuiSection.automations) {
-          // 'a' stays the activity view's palette key; the rail dispatches
-          // it to automations first (gui_shell._dispatchSingleKey).
           expect(
-            row?.label,
-            'activity view',
+            row,
+            isNull,
             reason:
-                'automations is rail-only; its key stays the activity '
-                'palette row (R7 deviation)',
+                'automations owns the a key (F-03 amendment, REG-03); the '
+                'palette must not shadow it with an activity binding',
           );
           continue;
         }

@@ -34,7 +34,7 @@ const Map<GuiSection, IconData> _sectionIcons = {
 /// `rail-rail`. Entries answer to `rail-<section name>`, `rail-tools` and
 /// `rail-settings`; the container handle has to be the *mount point*, not a
 /// descendant of [GuiRail], so the entry sweep (`startsWith('rail-')`
-/// beneath [GuiRail]) counts exactly the nine entries. The shell therefore
+/// beneath [GuiRail]) counts exactly the ten entries. The shell therefore
 /// passes this key when it mounts the rail:
 ///
 /// ```dart

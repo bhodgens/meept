@@ -291,7 +291,13 @@ class _QueueStatsHeader extends ConsumerWidget {
           Expanded(
             child: stats == null
                 ? Text(
-                    'loading statistics...',
+                    // ERR-12 (2026-12-25): a completed-and-failed load used
+                    // to spin "loading statistics..." forever (stats stays
+                    // null after the provider's catch). Once loading is done
+                    // with nothing to show, say so instead of lying about it.
+                    view.isLoading
+                        ? 'loading statistics...'
+                        : 'stats unavailable',
                     style: CyberpunkTypography.bodySmall.copyWith(
                       color: CyberpunkColors.midGray,
                     ),
