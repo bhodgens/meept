@@ -24,6 +24,22 @@ type ParsedPlan struct {
 	// keys such as the skill-evolver provenance stamp or the approval
 	// actuator's applied marker.
 	ExtraMeta []ParsedMetaKV
+	// ExtraSections holds third-party `##` sections (anything that is not
+	// Meta/Summary/Phase N/Notes — e.g. the n8n promotion engine's
+	// `## Preview` / `## Promotion failed` blocks) captured verbatim in
+	// document order. Preserved so the parse → write round-trip
+	// (UpdatePlanStatus) never strips sections written concurrently with
+	// a status change. Issue #331.
+	ExtraSections []ParsedSection
+}
+
+// ParsedSection is one verbatim third-party `##` section: Name is the
+// heading text after `## `, Body is every following line up to the next
+// top-level `##` heading, raw and newline-joined (nested `###` headings
+// and code fences are part of the Body).
+type ParsedSection struct {
+	Name string
+	Body string
 }
 
 // ParsedMetaKV is one `- key: value` Meta line.
@@ -82,6 +98,11 @@ var (
 	// Matches: ## Anything (generic heading)
 	reHeading = regexp.MustCompile(`^##\s+`)
 
+	// Matches: ## Anything (heading name capture). The \s+ after the two
+	// hashes excludes nested ### lines (third char is '#', not space), so
+	// they stay body content inside a third-party section.
+	reHeadingCapture = regexp.MustCompile(`^##\s+(.+)$`)
+
 	// Matches: - key: value (meta key-value pair). The key class admits
 	// hyphens: the n8n promotion stage machine's C4 Meta keys (promo-stage,
 	// promo-wfid, ...) are hyphenated and must round-trip through
@@ -122,13 +143,35 @@ func ParsePlanContent(content string) (*ParsedPlan, error) {
 		sSummary
 		sPhase
 		sNotes
+		sExtra
 	)
 
 	var (
 		currentSection section
 		currentPhase   *ParsedPhase
 		summaryLines   []string
+		extraName      string
+		extraLines     []string
+		inFence        bool
 	)
+
+	// finalizeExtra closes the open third-party section, preserving its
+	// body lines verbatim (raw, newline-joined). Leading and trailing
+	// blank lines are trimmed — the writer always re-emits exactly one
+	// blank separator after the heading and after the body, so repeated
+	// round-trips stay byte-stable.
+	finalizeExtra := func() {
+		if currentSection == sExtra {
+			body := strings.Join(extraLines, "\n")
+			body = strings.Trim(body, "\n")
+			p.ExtraSections = append(p.ExtraSections, ParsedSection{
+				Name: extraName,
+				Body: body,
+			})
+		}
+		extraName = ""
+		extraLines = nil
+	}
 
 	scanner := bufio.NewScanner(strings.NewReader(content))
 	// Raise the per-line limit from 64KB to 1MB so long plan lines don't
@@ -137,6 +180,28 @@ func ParsePlanContent(content string) (*ParsedPlan, error) {
 	for scanner.Scan() {
 		line := scanner.Text()
 		trimmed := strings.TrimSpace(line)
+
+		// Track fenced code blocks so a `##`-looking line inside a fence
+		// never splits a third-party section (issue #331 — the n8n
+		// preview block embeds fenced workflow code).
+		isFenceLine := strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~")
+
+		// Inside a verbatim third-party section, only a top-level `##`
+		// heading outside a code fence ends it: every other line (nested
+		// `###`, fences, even an accidental `# Plan:` line) is body.
+		if currentSection == sExtra {
+			if isFenceLine {
+				inFence = !inFence
+				extraLines = append(extraLines, line)
+				continue
+			}
+			if !(reHeading.MatchString(trimmed) && !inFence) {
+				extraLines = append(extraLines, line)
+				continue
+			}
+			// Real terminating `##` heading: fall through to the heading
+			// dispatch below, which finalizes this section.
+		}
 
 		// --- Top-level plan title ---
 		if m := rePlanTitle.FindStringSubmatch(trimmed); m != nil {
@@ -156,6 +221,9 @@ func ParsePlanContent(content string) (*ParsedPlan, error) {
 				p.Phases = append(p.Phases, *currentPhase)
 				currentPhase = nil
 			}
+			if !inFence {
+				finalizeExtra()
+			}
 
 			switch {
 			case reMetaHeading.MatchString(trimmed):
@@ -173,8 +241,14 @@ func ParsePlanContent(content string) (*ParsedPlan, error) {
 						State:    PhaseState(m[3]),
 					}
 					currentSection = sPhase
-				} else {
-					currentSection = sNone
+				} else if !inFence {
+					// Unknown `##` section (issue #331): capture the
+					// heading name and keep its body verbatim so
+					// UpdatePlanStatus rewrites never strip it.
+					currentSection = sExtra
+					if hm := reHeadingCapture.FindStringSubmatch(trimmed); hm != nil {
+						extraName = strings.TrimSpace(hm[1])
+					}
 				}
 			}
 			continue
@@ -211,6 +285,7 @@ func ParsePlanContent(content string) (*ParsedPlan, error) {
 	if currentSection == sPhase && currentPhase != nil {
 		p.Phases = append(p.Phases, *currentPhase)
 	}
+	finalizeExtra()
 
 	if err := scanner.Err(); err != nil {
 		return nil, fmt.Errorf("scanning plan content: %w", err)
