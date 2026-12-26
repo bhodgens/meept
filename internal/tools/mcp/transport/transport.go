@@ -37,6 +37,14 @@ type Config struct {
 
 	// Environment variables to set (for stdio transport).
 	Environment map[string]string
+
+	// AllowPrivate relaxes the http transport's SSRF IP filter for this
+	// connection only: loopback and RFC1918 private targets become
+	// dialable (issue #328 — self-hosted MCP servers on the operator's
+	// LAN, e.g. n8n). Default false keeps today's fail-closed blocklist.
+	// Cloud-metadata/link-local, multicast, and unspecified addresses
+	// stay blocked even when true. Ignored by the stdio transport.
+	AllowPrivate bool
 }
 
 // DefaultConfig returns a Config with sensible defaults.

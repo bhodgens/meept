@@ -181,6 +181,12 @@ func TestCatalogN8nEntry(t *testing.T) {
 	if found.URL != "http://n8n:5678/mcp-server/http" {
 		t.Errorf("url = %q, want http://n8n:5678/mcp-server/http (n8n built-in instance MCP endpoint; live acceptance replaces host in the user tier)", found.URL)
 	}
+	// Issue #328: the shipped url is a LAN host, so the entry must carry
+	// the per-entry SSRF knob — without allow_private the http transport
+	// refuses the target even when the operator enables the entry.
+	if !found.AllowPrivate {
+		t.Error("n8n entry must set allow_private: true (LAN-hosted self-hosted instance; see issue #328)")
+	}
 	if len(found.Command) != 0 {
 		t.Errorf("command should be empty for an http entry, got %v", found.Command)
 	}

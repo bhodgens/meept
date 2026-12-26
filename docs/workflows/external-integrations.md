@@ -164,7 +164,7 @@ Tools register under the server-name prefix — `obscura.browser_navigate`, `obs
 
 - Obscura blocks loopback/RFC1918/link-local targets by default (`--allow-private-network` relaxes this; keep it off).
 - The catalog entry runs without stealth; append `--stealth` to the `command` array for a consistent browser fingerprint plus the bundled tracker blocklist, and `--obey-robots` for robots.txt compliance.
-- Same SSRF posture applies as any web tool: meept's `[security.ssrf]` guard covers built-in fetch/browser tools; MCP tool calls bypass it, so keep the Obscura-level private-network block enabled when scraping untrusted URLs.
+- Same SSRF posture applies as any web tool: meept's `[security.ssrf]` guard covers built-in fetch/browser tools; MCP tool calls bypass it, so keep the Obscura-level private-network block enabled when scraping untrusted URLs. The http MCP transport has its own dial-time SSRF guard: `type: "http"` entries refuse loopback/private URLs unless the entry sets `allow_private: true` (issue #328) — use that per-entry knob for LAN-hosted servers like a self-hosted n8n instead of disabling the guard. With the knob on, link-local/cloud-metadata (169.254.0.0/16), multicast, and unspecified addresses stay blocked and the DNS-rebinding dial re-check still runs.
 
 ### n8n Instance MCP Integration
 
@@ -180,6 +180,7 @@ The entry (see `config/mcp_servers.json5`):
   "description": "n8n instance mcp server (streamable http): search/read/execute workflows on a self-hosted n8n; requires a running instance and N8N_MCP_AGENT_TOKEN exported for the daemon",
   "type": "http",
   "url": "http://n8n:5678/mcp-server/http",
+  "allow_private": true,
   "headers": {
     "Authorization": "Bearer ${N8N_MCP_AGENT_TOKEN}",
   },
@@ -198,7 +199,7 @@ The entry (see `config/mcp_servers.json5`):
 
 **TOKEN-IN-VIEW — read-side masking and the save-path caveat (issue #332).** **The `${N8N_MCP_AGENT_TOKEN}` placeholder in an http entry's `headers` is expanded by the config loader at file-read time, and config save paths (the `mcp.set_enabled` RPC and the settings UI) persist whatever the loader handed them — so an enabled-and-saved entry can end up with the expanded token material written back into `~/.meept/mcp_servers.json5`.** Read surfaces no longer *display* it: `GET /api/v1/mcp/servers` and the `mcp.set_enabled` reply mask all header values to `***` (key names stay visible), and the menubar/TUI mcp-servers section renders header values as `***`. Until #332 lands the save-path round-trip remains, so the operational guidance is: keep the n8n entry's `headers` in env-placeholder form (never a literal token), export the token in the daemon environment (`export N8N_MCP_AGENT_TOKEN=...` before starting `meept-daemon`), and prefer editing `enabled` directly in the file over the settings-UI toggle — toggling from the UI after opening the headers drilldown can persist masked/expanded values (save-toggle caveat, #332).
 
-**Network posture:** meept's MCP http transport applies its own SSRF dial-time filter (loopback/RFC1918/link-local IPs are blocked at the transport unless the test-only allow-private flag is set; DNS rebinding is re-checked at dial). A hostname like `n8n` that resolves to a private LAN address will therefore fail to connect through the default transport guard — this is a known operator constraint for LAN-hosted instances; see the leaf report / plan notes for the mitigation paths (public DNS name, reverse proxy, or daemon-tier transport config), and keep the instance's token scope narrow regardless.
+**Network posture:** meept's MCP http transport applies its own SSRF dial-time filter: loopback/RFC1918 addresses are blocked by default and link-local/metadata (169.254.0.0/16), multicast, and unspecified addresses are blocked unconditionally; DNS rebinding is re-checked at dial time. A `type: "http"` entry on a LAN host (e.g. `n8n` resolving to a private address) needs the per-entry `allow_private: true` knob (issue #328) — set in the shipped n8n catalog entry — which opens only the loopback/RFC1918 ranges for that connection while the metadata block and the dial-time rebinding re-check stay enforced. Keep the instance's token scope narrow regardless.
 
 ### Transcript Fetch Integration
 

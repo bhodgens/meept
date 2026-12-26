@@ -37,6 +37,15 @@
 //   - rate_limit_rps: requests per second (default: 10)
 //   - rate_limit_burst: max burst size (default: 20)
 //
+// private/lan http servers (issue #328): an http entry pointing at a
+// loopback or RFC1918 host (e.g. a self-hosted n8n on your LAN) is
+// refused by the SSRF dial guard unless the entry sets
+//   "allow_private": true
+// default false keeps public-only fail-closed behavior. with the knob on,
+// link-local/cloud-metadata (169.254.0.0/16), multicast, and unspecified
+// addresses stay blocked, and the dial-time DNS-rebinding re-check still
+// runs. stdio entries ignore the field.
+//
 // runtimes:
 //   - npx (node):    requires node.js + npm installed.
 //   - uvx (python):  requires uv installed (https://docs.astral.sh/uv/).
@@ -371,7 +380,9 @@
     // load time, so an unset var yields an empty bearer token. the url is
     // the LAN hostname of the instance being provisioned (plan
     // 20261224-n8n-promotion); live acceptance replaces it in the user
-    // tier copy.
+    // tier copy. allow_private: true is required (issue #328): the url is
+    // a LAN host, and without the knob the http transport's SSRF guard
+    // refuses private/loopback targets even with enabled: true.
     // agent surface only: per-agent allowlists expose the execute family
     // (n8n.search_workflows, n8n.get_workflow_details, n8n.execute_workflow,
     // n8n.get_workflow_execution). builder tools (create_workflow_from_code,
@@ -388,6 +399,7 @@
       "description": "n8n instance mcp server (streamable http): search/read/execute workflows on a self-hosted n8n; requires a running instance and N8N_MCP_AGENT_TOKEN exported for the daemon",
       "type": "http",
       "url": "http://n8n:5678/mcp-server/http",
+      "allow_private": true,
       "headers": {
         "Authorization": "Bearer ${N8N_MCP_AGENT_TOKEN}",
       },

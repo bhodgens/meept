@@ -23,10 +23,22 @@ const (
 	MaxResponseSize = 10 * 1024 * 1024
 )
 
+// isPrivateRangeAddress reports whether ip is loopback or an RFC1918
+// private address — the ranges an allow_private entry permits.
+func isPrivateRangeAddress(ip net.IP) bool {
+	return ip.IsLoopback() || ip.IsPrivate()
+}
+
+// isAlwaysBlockedAddress reports whether ip is blocked regardless of the
+// allow_private knob: link-local (including the 169.254.169.254 cloud
+// metadata endpoint), multicast, and unspecified addresses. These are
+// never legitimate MCP server targets on a LAN.
+func isAlwaysBlockedAddress(ip net.IP) bool {
+	return ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
+		ip.IsMulticast() || ip.IsUnspecified()
+}
+
 func isBlockedAddress(addr string, allowPrivate bool) bool {
-	if allowPrivate {
-		return false
-	}
 	host, _, err := net.SplitHostPort(addr)
 	if err != nil {
 		host = addr
@@ -38,8 +50,13 @@ func isBlockedAddress(addr string, allowPrivate bool) bool {
 	if ip == nil {
 		return false
 	}
-	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() ||
-		ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified()
+	if isAlwaysBlockedAddress(ip) {
+		return true
+	}
+	if isPrivateRangeAddress(ip) {
+		return !allowPrivate
+	}
+	return false
 }
 
 func checkRedirectURL(ctx context.Context, rawURL string, allowPrivate bool) error {
@@ -78,14 +95,15 @@ func checkRedirectURL(ctx context.Context, rawURL string, allowPrivate bool) err
 }
 
 // redirectChecker returns a CheckRedirect policy that threads the request
-// context through to checkRedirectURL's DNS lookup. Installed on t.client in
-// NewHTTPTransport and SetAllowPrivateRanges.
-func redirectChecker() func(*http.Request, []*http.Request) error {
+// context through to checkRedirectURL's DNS lookup and honors the
+// allow_private knob. Installed on t.client in NewHTTPTransport and
+// SetAllowPrivateRanges.
+func redirectChecker(allowPrivate bool) func(*http.Request, []*http.Request) error {
 	return func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 5 {
 			return fmt.Errorf("too many redirects")
 		}
-		return checkRedirectURL(req.Context(), req.URL.String(), false)
+		return checkRedirectURL(req.Context(), req.URL.String(), allowPrivate)
 	}
 }
 
@@ -105,7 +123,9 @@ type HTTPTransport struct {
 	mu           sync.RWMutex
 }
 
-// NewHTTPTransport creates a new HTTP transport.
+// NewHTTPTransport creates a new HTTP transport. config.AllowPrivate
+// relaxes the SSRF loopback/private filter for this connection (the
+// allow_private catalog knob); all other SSRF protections always apply.
 func NewHTTPTransport(url string, headers map[string]string, config Config) *HTTPTransport {
 	timeout := time.Duration(config.TimeoutMS) * time.Millisecond
 	if timeout == 0 {
@@ -116,20 +136,21 @@ func NewHTTPTransport(url string, headers map[string]string, config Config) *HTT
 		url:          url,
 		headers:      headers,
 		config:       config,
-		allowPrivate: false,
+		allowPrivate: config.AllowPrivate,
 		client: &http.Client{
 			Timeout: timeout,
 			Transport: &http.Transport{
-				DialContext: ssrfDialContext(false),
+				DialContext: ssrfDialContext(config.AllowPrivate),
 			},
-			CheckRedirect: redirectChecker(),
+			CheckRedirect: redirectChecker(config.AllowPrivate),
 		},
 	}
 }
 
-// SetAllowPrivateRanges disables SSRF IP filtering for private/loopback
-// addresses. This is intended only for tests that use httptest.NewServer
-// (which binds 127.0.0.1). Production callers must not use it.
+// SetAllowPrivateRanges toggles the loopback/private part of the SSRF IP
+// filter for this connection. Production callers wire it from the
+// per-server allow_private catalog knob (see mcp.ServerConfig);
+// tests use it for httptest.NewServer (which binds 127.0.0.1).
 func (t *HTTPTransport) SetAllowPrivateRanges(allow bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -140,7 +161,7 @@ func (t *HTTPTransport) SetAllowPrivateRanges(allow bool) {
 		Transport: &http.Transport{
 			DialContext: ssrfDialContext(allow),
 		},
-		CheckRedirect: redirectChecker(),
+		CheckRedirect: redirectChecker(allow),
 	}
 }
 
