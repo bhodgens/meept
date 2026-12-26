@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../providers/providers.dart';
+import '../../widgets/error_banner.dart' show ErrorText;
 import 'activity_models.dart';
 
 /// Drift panel - shows per-employee drift scores
@@ -14,6 +15,7 @@ class ActivityDriftPanel extends ConsumerStatefulWidget {
 
 class _ActivityDriftPanelState extends ConsumerState<ActivityDriftPanel> {
   List<AgentOverview> _agents = [];
+  String? _error;
 
   @override
   void initState() {
@@ -22,15 +24,22 @@ class _ActivityDriftPanelState extends ConsumerState<ActivityDriftPanel> {
   }
 
   Future<void> _fetchOverview() async {
+    if (!mounted) return;
     try {
       final client = ref.read(sdkClientProvider);
       final raw = await client.getActivityOverview();
       final result = ActivityOverviewResult.fromJson(raw);
+      if (!mounted) return;
       setState(() {
         _agents = result.byAgent;
+        _error = null;
       });
     } catch (e) {
       debugPrint('activity overview fetch failed: $e');
+      if (!mounted) return;
+      setState(() {
+        _error = e.toString();
+      });
     }
   }
 
@@ -50,7 +59,9 @@ class _ActivityDriftPanelState extends ConsumerState<ActivityDriftPanel> {
             ),
           ),
           const SizedBox(height: 8),
-          if (_agents.isEmpty)
+          if (_error != null)
+            ErrorText(message: _error!)
+          else if (_agents.isEmpty)
             const Text(
               'no agent data',
               style: TextStyle(color: Colors.grey, fontSize: 12),
@@ -82,11 +93,11 @@ class _ActivityDriftPanelState extends ConsumerState<ActivityDriftPanel> {
                         vertical: 2,
                       ),
                       decoration: BoxDecoration(
-                        color: driftColor.withOpacity(0.2),
+                        color: driftColor.withValues(alpha: 0.2),
                         borderRadius: BorderRadius.circular(3),
                       ),
                       child: Text(
-                        '${drift.toStringAsFixed(2)}',
+                        drift.toStringAsFixed(2),
                         style: TextStyle(
                           color: driftColor,
                           fontSize: 10,

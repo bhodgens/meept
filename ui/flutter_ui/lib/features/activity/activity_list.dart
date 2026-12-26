@@ -13,6 +13,9 @@ final activityProvider = StateNotifierProvider<ActivityNotifier, ActivityState>(
   (ref) => ActivityNotifier(ref.read(sdkClientProvider)),
 );
 
+/// copyWith "parameter omitted" marker (see [ActivityState.copyWith]).
+const _unset = Object();
+
 class ActivityState {
   final List<ActivityRecord> records;
   final String sortMode; // "chrono" | "task" | "plan"
@@ -26,17 +29,24 @@ class ActivityState {
     this.error,
   });
 
+  /// Sentinel-aware copyWith (WDG-02): the plain `String? error` parameter
+  /// could not express "clear" (`error: null` was identical to omitted), so
+  /// a failed load left a stale error banner through every later success.
+  ///
+  ///   omitted            → field preserved
+  ///   explicitly `null`  → field CLEARED
+  ///   a value            → field set
   ActivityState copyWith({
     List<ActivityRecord>? records,
     String? sortMode,
     bool? isLoading,
-    String? error,
+    Object? error = _unset,
   }) {
     return ActivityState(
       records: records ?? this.records,
       sortMode: sortMode ?? this.sortMode,
       isLoading: isLoading ?? this.isLoading,
-      error: error ?? this.error,
+      error: identical(error, _unset) ? this.error : error as String?,
     );
   }
 }
@@ -94,7 +104,10 @@ class _ActivityListState extends ConsumerState<ActivityList> {
       constraints: const BoxConstraints(minWidth: 200),
       decoration: BoxDecoration(
         border: Border(
-          right: BorderSide(color: Colors.orange.withOpacity(0.3), width: 1),
+          right: BorderSide(
+            color: Colors.orange.withValues(alpha: 0.3),
+            width: 1,
+          ),
         ),
       ),
       child: Column(
@@ -229,7 +242,7 @@ class _SortButton extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         decoration: BoxDecoration(
-          color: isActive ? Colors.orange.withOpacity(0.3) : null,
+          color: isActive ? Colors.orange.withValues(alpha: 0.3) : null,
           border: Border(
             left: BorderSide(
               color: isActive ? Colors.orange : Colors.transparent,
@@ -295,7 +308,7 @@ class _ActivityTile extends StatelessWidget {
                     vertical: 2,
                   ),
                   decoration: BoxDecoration(
-                    color: Colors.orange.withOpacity(0.2),
+                    color: Colors.orange.withValues(alpha: 0.2),
                     borderRadius: BorderRadius.circular(3),
                   ),
                   child: Text(

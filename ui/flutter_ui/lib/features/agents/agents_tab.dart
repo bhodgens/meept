@@ -56,6 +56,12 @@ class _AgentsTabState extends ConsumerState<AgentsTab> {
   String? _goalsForId;
   Timer? _quotaTimer;
 
+  /// Live WS subscriptions from [_initQuotaListener]. Both must be canceled
+  /// in dispose(): a discarded subscription keeps firing after the tab
+  /// unmounts and its callback touches `ref` on the dead element (riverpod
+  /// 2.x asserts not-disposed -> debug crash; release-side leak).
+  final List<StreamSubscription<Map<String, dynamic>>> _wsSubs = [];
+
   /// Agent ids paused (or resumed) from THIS client this session. The
   /// agents.list payload carries no status field (it returns employee
   /// definitions without runtime state), so a pause/resume is recorded
@@ -145,6 +151,10 @@ class _AgentsTabState extends ConsumerState<AgentsTab> {
     // rather than dispose; the next visible mount re-activates + refreshes.
     _runsNotifier?.setPollingActive(false);
     _runsNotifier = null;
+    for (final sub in _wsSubs) {
+      sub.cancel();
+    }
+    _wsSubs.clear();
     _gridFocusNode.dispose();
     _quotaTimer?.cancel();
     _quotaTimer = null;
@@ -170,56 +180,60 @@ class _AgentsTabState extends ConsumerState<AgentsTab> {
     // the additive supervisor_category key (C-RS5). A frame on that
     // topic WITHOUT the key is a plain escalation and clears the
     // element — the same semantics as the TUI's supervisorStateMsg.
-    ws.messageStream
-        .where((m) {
-          final type = m['type'] as String?;
-          final topic = m['source_topic'] as String?;
-          return type == 'agent_progress' && topic == 'agent.model_escalated';
-        })
-        .listen((msg) {
-          try {
-            final agentId = (msg['agent_id'] as String?) ?? '';
-            final category = msg['supervisor_category'] as String?;
-            ref
-                .read(agentProvider.notifier)
-                .handleSupervisorEvent(
-                  agentId: agentId,
-                  supervisorCategory: category,
-                );
-          } catch (_) {
-            // malformed escalation payload — ignore without crash
-          }
-        });
-    ws.messageStream
-        .where((m) {
-          final type = m['type'] as String?;
-          return type == 'agent_progress' && m['to'] != null;
-        })
-        .listen((msg) {
-          // AgentProgress.fromJson is null-safe by design; a malformed payload
-          // must never crash the listener. Guard with try/catch anyway.
-          try {
-            final progress = AgentProgress.fromJson(msg);
-            final quota = progress.quota;
-            if (quota == null) return;
-            ref
-                .read(agentProvider.notifier)
-                .handleQuotaEvent(
-                  agentId: quota.agentId,
-                  to: quota.to,
-                  unblockAt: quota.unblockAt,
-                  fallbackModel: quota.fallbackModel,
-                  escalation: quota.escalation,
-                  // Parked-turn class (leaf 04); null-safe for legacy events.
-                  waitClass: quota.waitClass,
-                  // Park lifecycle reason (I-M8: throttle_give_up etc.); null-safe
-                  // for legacy events.
-                  reason: quota.reason,
-                );
-          } catch (_) {
-            // malformed quota payload — ignore without crash
-          }
-        });
+    _wsSubs.add(
+      ws.messageStream
+          .where((m) {
+            final type = m['type'] as String?;
+            final topic = m['source_topic'] as String?;
+            return type == 'agent_progress' && topic == 'agent.model_escalated';
+          })
+          .listen((msg) {
+            try {
+              final agentId = (msg['agent_id'] as String?) ?? '';
+              final category = msg['supervisor_category'] as String?;
+              ref
+                  .read(agentProvider.notifier)
+                  .handleSupervisorEvent(
+                    agentId: agentId,
+                    supervisorCategory: category,
+                  );
+            } catch (_) {
+              // malformed escalation payload — ignore without crash
+            }
+          }),
+    );
+    _wsSubs.add(
+      ws.messageStream
+          .where((m) {
+            final type = m['type'] as String?;
+            return type == 'agent_progress' && m['to'] != null;
+          })
+          .listen((msg) {
+            // AgentProgress.fromJson is null-safe by design; a malformed payload
+            // must never crash the listener. Guard with try/catch anyway.
+            try {
+              final progress = AgentProgress.fromJson(msg);
+              final quota = progress.quota;
+              if (quota == null) return;
+              ref
+                  .read(agentProvider.notifier)
+                  .handleQuotaEvent(
+                    agentId: quota.agentId,
+                    to: quota.to,
+                    unblockAt: quota.unblockAt,
+                    fallbackModel: quota.fallbackModel,
+                    escalation: quota.escalation,
+                    // Parked-turn class (leaf 04); null-safe for legacy events.
+                    waitClass: quota.waitClass,
+                    // Park lifecycle reason (I-M8: throttle_give_up etc.); null-safe
+                    // for legacy events.
+                    reason: quota.reason,
+                  );
+            } catch (_) {
+              // malformed quota payload — ignore without crash
+            }
+          }),
+    );
   }
 
   /// Handle keyboard navigation for the agents grid.
@@ -292,6 +306,28 @@ class _AgentsTabState extends ConsumerState<AgentsTab> {
         _goalsError = e.toString();
       });
     }
+  }
+
+  /// Goal approve/reject (ERR-10): a failed RPC must not become an
+  /// unhandled zone error with a silent no-op UI — SnackBar the failure
+  /// and skip the goal reload.
+  Future<void> _resolveGoal(
+    String agentId,
+    String verb,
+    Future<void> Function() rpc,
+  ) async {
+    try {
+      await rpc();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('$verb failed: $e')));
+      }
+      return;
+    }
+    if (!mounted) return;
+    await _loadGoals(agentId);
   }
 
   /// Pause or resume [agent] via POST /api/v1/agents/{id}/pause|resume
@@ -882,23 +918,21 @@ class _AgentsTabState extends ConsumerState<AgentsTab> {
                   goal: g,
                   onApprove: g.activePlanId.isEmpty
                       ? null
-                      : () async {
+                      : () => _resolveGoal(agent.id, 'approve', () async {
                           await ref
                               .read(sdkClientProvider)
                               .approvePlan(g.activePlanId);
-                          await _loadGoals(agent.id);
-                        },
+                        }),
                   onReject: g.activePlanId.isEmpty
                       ? null
-                      : () async {
+                      : () => _resolveGoal(agent.id, 'reject', () async {
                           await ref
                               .read(sdkClientProvider)
                               .rejectPlan(
                                 g.activePlanId,
                                 reason: 'rejected via gui',
                               );
-                          await _loadGoals(agent.id);
-                        },
+                        }),
                 );
               },
             ),

@@ -662,16 +662,31 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
     return s;
   }
 
+  /// Timer armed on mount that performs the one feed read (POL-05). The
+  /// refresh must NOT fire at mount time: overwatch_provider's activation
+  /// contract (its `setPollingActive` doc) forbids a mount-time HTTP call —
+  /// it would leave a Dio timeout timer pending at teardown. A one-shot
+  /// 1s timer is the documented activation shape; dispose() cancels it.
+  Timer? _feedReadTimer;
+
   @override
   void initState() {
     super.initState();
-    // One feed read when the tab opens. Post-frame so the provider read never
-    // happens during build; a failure leaves the stale/error treatment to the
-    // provider's own state.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    // One feed read when the tab opens, deferred onto a one-shot timer per
+    // the overwatch activation contract (see [_feedReadTimer]). A failure
+    // leaves the stale/error treatment to the provider's own state.
+    _feedReadTimer = Timer(const Duration(seconds: 1), () {
+      _feedReadTimer = null;
       if (!mounted) return;
       unawaited(ref.read(overwatchProvider.notifier).refresh());
     });
+  }
+
+  @override
+  void dispose() {
+    _feedReadTimer?.cancel();
+    _feedReadTimer = null;
+    super.dispose();
   }
 
   @override

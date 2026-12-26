@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../providers/providers.dart';
+import '../../widgets/error_banner.dart' show ErrorText;
 import 'activity_models.dart';
 
 /// Findings panel - lists audit findings with severity/resolved status
@@ -15,6 +16,7 @@ class ActivityFindingsPanel extends ConsumerStatefulWidget {
 
 class _ActivityFindingsPanelState extends ConsumerState<ActivityFindingsPanel> {
   List<AuditFinding> _findings = [];
+  String? _error;
 
   @override
   void initState() {
@@ -23,15 +25,22 @@ class _ActivityFindingsPanelState extends ConsumerState<ActivityFindingsPanel> {
   }
 
   Future<void> _fetchFindings() async {
+    if (!mounted) return;
     try {
       final client = ref.read(sdkClientProvider);
       final raw = await client.getActivityFindings(limit: 10);
       final result = ActivityFindingsResult.fromJson(raw);
+      if (!mounted) return;
       setState(() {
         _findings = result.findings;
+        _error = null;
       });
     } catch (e) {
       debugPrint('activity findings fetch failed: $e');
+      if (!mounted) return;
+      setState(() {
+        _error = e.toString();
+      });
     }
   }
 
@@ -51,7 +60,9 @@ class _ActivityFindingsPanelState extends ConsumerState<ActivityFindingsPanel> {
             ),
           ),
           const SizedBox(height: 8),
-          if (_findings.isEmpty)
+          if (_error != null)
+            ErrorText(message: _error!)
+          else if (_findings.isEmpty)
             const Text(
               'no findings',
               style: TextStyle(color: Colors.grey, fontSize: 12),
@@ -73,7 +84,7 @@ class _ActivityFindingsPanelState extends ConsumerState<ActivityFindingsPanel> {
                         vertical: 2,
                       ),
                       decoration: BoxDecoration(
-                        color: severityColor.withOpacity(0.2),
+                        color: severityColor.withValues(alpha: 0.2),
                         borderRadius: BorderRadius.circular(3),
                       ),
                       child: Text(

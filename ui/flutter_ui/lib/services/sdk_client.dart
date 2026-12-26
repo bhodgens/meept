@@ -161,13 +161,32 @@ class SdkApiClient {
   // Error handling
   // ------------------------------------------------------------------
 
+  /// Extracts the human message from the `error` field of a server error
+  /// envelope: a plain String passes through (legacy shape), the RPC map
+  /// envelope `{code, message}` yields its `message`, anything else is null.
+  static String? _errorEnvelopeMessage(Object? error) {
+    if (error is String && error.isNotEmpty) return error;
+    if (error is Map) {
+      final nested = error['message'];
+      if (nested is String && nested.isNotEmpty) return nested;
+    }
+    return null;
+  }
+
   SdkApiException _handleError(DioException e) {
     final statusCode = e.response?.statusCode;
     final rawResponse = e.response?.data;
     String? serverMessage;
     if (rawResponse is Map) {
+      // Two server error shapes: {"message": "..."} (flat), and
+      // {"error": "..." } (legacy) / {"error": {code, message}} (the RPC
+      // error envelope — error is a MAP, never cast it to String; that
+      // cast threw inside the error path itself and replaced the server
+      // message with a _TypeError). Type-test instead, mirroring
+      // overwatch_provider._describe.
       serverMessage =
-          rawResponse['message'] as String? ?? rawResponse['error'] as String?;
+          rawResponse['message'] as String? ??
+          _errorEnvelopeMessage(rawResponse['error']);
     }
 
     String message;
