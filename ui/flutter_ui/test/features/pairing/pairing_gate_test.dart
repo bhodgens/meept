@@ -1,0 +1,459 @@
+// Widget tests for the first-run pairing gate (lib/features/pairing/).
+//
+// The pairing gate is an AUTH surface with zero prior coverage: it is the
+// first thing a distribution build renders when it has no API key, it takes
+// the daemon's one-time pairing code, and it stores the returned dev key.
+// These tests pin the safe postures:
+//
+//   boots-leg     the un-paired default render (headline, explainer, code
+//                 field, pair button) and the empty-code client-side gate;
+//   happy path    enter code -> POST /api/v1/pair/exchange recorded on the
+//                 REAL dart:io HTTP surface against a loopback stub ->
+//                 onPaired fires (paired state);
+//   failure path  the stub rejects -> the explicit inline error renders,
+//                 no onPaired, and no key written to storage;
+//   auth hygiene  in the error state no rendered Text anywhere in the tree
+//                 leaks the submitted code or any key-like string.
+//
+// Stub pattern: a loopback HTTP stub daemon (pairing_harness.dart) speaks
+// the pairing endpoint's wire shapes; the process-global HttpClient is a
+// recording spy that forwards (the repo-wide hermetic guard in
+// test/flutter_test_config.dart is swapped out for this file's isolate
+// only). Storage runs on SharedPreferences.setMockInitialValues; the
+// keychain MethodChannel is stubbed in-memory. The dev-key file read is
+// redirected to a nonexistent probe path via an IOOverrides zone around
+// every test body, so the desktop auto-pair cannot pick up the developer
+// machine's real $HOME/.meept/dev_key.
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:meept_ui/features/pairing/pairing_gate.dart';
+import 'package:meept_ui/services/storage_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'pairing_harness.dart';
+
+const MethodChannel _secureStorageChannel = MethodChannel(
+  'plugins.it_nomads.com/flutter_secure_storage',
+);
+
+const String _secretCode = 'ABCD-1234-EF78';
+const String _secretKey = 'devkey-9f8e7d6c5b4a';
+
+/// In-memory keychain backing the stubbed secure-storage channel so the
+/// happy path can prove the exchanged key was persisted.
+final Map<String, String> _keychain = <String, String>{};
+
+void _installSecureStorageStub() {
+  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      .setMockMethodCallHandler(_secureStorageChannel, (call) async {
+        switch (call.method) {
+          case 'read':
+            return _keychain[call.arguments['key'] as String];
+          case 'write':
+            _keychain[call.arguments['key'] as String] =
+                call.arguments['value'] as String;
+            return null;
+          case 'delete':
+          case 'deleteAll':
+            _keychain.clear();
+            return null;
+          case 'readAll':
+            return Map<String, String>.of(_keychain);
+          case 'containsKey':
+            return _keychain.containsKey(call.arguments['key'] as String);
+          default:
+            return null;
+        }
+      });
+}
+
+/// Every finder for plain Text widgets in the pumped tree, flattened to
+/// their strings (RichText spans are out of scope: the gate renders plain
+/// Text/labels/hints/errorText, and the hygiene claim is about what the
+/// user SEES — a span finder would be an extension, not a contradiction).
+List<String> _allRenderedTexts(WidgetTester tester) {
+  return tester
+      .widgetList<Text>(find.byType(Text))
+      .map((t) => t.data ?? '')
+      .toList();
+}
+
+/// IOOverrides that makes the dev-key file read (`File('$home/.meept/dev_key')
+/// .readAsString()` inside platform_helpers.dart's readFileNative) return
+/// "file not found" IN THIS TEST ZONE, without touching the machine's real
+/// `$HOME/.meept/dev_key`. dart:io's Platform.environment is immutable, so
+/// IOOverrides.createFile is the available lever: every File the code under
+/// test creates for the dev-key path resolves to a nonexistent temp path.
+final class _NoDevKeyHomeOverrides extends IOOverrides {
+  String? _devKeyPath;
+
+  /// The path readFileNative would probe on THIS machine (resolved lazily
+  /// from the real HOME once).
+  bool isDevKeyPath(String path) {
+    _devKeyPath ??=
+        '${Platform.environment['HOME'] ?? Platform.environment['USERPROFILE'] ?? ''}/.meept/dev_key';
+    return path == _devKeyPath;
+  }
+
+  @override
+  File createFile(String path) {
+    if (isDevKeyPath(path)) {
+      // Redirect the read to an empty temp dir: exists() -> false, the
+      // exact "no dev key on this machine" posture the gate must handle.
+      return File(
+        Directory.systemTemp.createTempSync('pairing_no_devkey_').path,
+      );
+    }
+    return super.createFile(path);
+  }
+}
+
+final _noDevKeyOverrides = _NoDevKeyHomeOverrides();
+
+/// The IOOverrides.createFile lever used by every zone in this file: the
+/// dev-key path resolves to a nonexistent probe file (exists() -> false →
+/// readFileNative returns null → auto-pair declines), everything else is
+/// untouched.
+File _devKeyAwareCreateFile(String path) =>
+    _noDevKeyOverrides.isDevKeyPath(path)
+    ? _devKeyProbeFile()
+    : _noDevKeyOverrides.createFile(path);
+
+/// A nonexistent probe path the dev-key read resolves to (exists() -> false
+/// → readFileNative returns null → auto-pair declines). The probe path is a
+/// FIXED nonexistent location under the system temp dir — no timer-based
+/// cleanup (a created Timer fails widget tests at teardown with "A Timer is
+/// still pending" under fake_async), and nothing is ever written there.
+File _devKeyProbeFile() {
+  return File('${Directory.systemTemp.path}/pairing_test_no_such_dev_key');
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  installPairingHttpSpy();
+  _installSecureStorageStub();
+
+  setUpAll(() async {
+    // Storage must be initialized BEFORE the gate mounts: _tryAutoPair
+    // bails out on an uninitialized singleton (web/failed-storage
+    // posture) and never reaches the dev-key file read.
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await IOOverrides.runZoned(
+      () => StorageService.instance.init(),
+      createFile: _devKeyAwareCreateFile,
+    );
+  });
+
+  tearDown(() async {
+    _keychain.clear();
+    PairingHttpClientSpy.clearRequests();
+  });
+
+  /// Run [body] inside the no-dev-key zone so the gate's desktop auto-pair
+  /// branch sees an empty home: the gate must reach the CODE form even when
+  /// the developer machine running the tests has a real
+  /// `$HOME/.meept/dev_key`. The WHOLE body is wrapped (not just setUp)
+  /// because the gate's post-frame callback fires while the tester pumps
+  /// frames DURING the body — the zone must be active then. Platform
+  /// channels (keychain stub) and loopback sockets stay fully functional
+  /// inside IOOverrides zones (probed: exists() -> false through the
+  /// override, timers/async gaps keep the zone active).
+  Future<void> runWithoutDevKey(Future<void> Function() body) {
+    return IOOverrides.runZoned(body, createFile: _devKeyAwareCreateFile);
+  }
+
+  Future<void> pumpGate(
+    WidgetTester tester, {
+    required VoidCallback onPaired,
+  }) async {
+    // The whole pump window runs inside tester.runAsync (e2e-tier
+    // discipline, gui_chat_branch_chip_test.dart): the gate's post-frame
+    // auto-pair read + any real loopback I/O must land in REAL time — under
+    // the widget-test fake clock dio responses never arrive and their
+    // timeout Timers stay pending and fail teardown.
+    await tester.runAsync(() async {
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(home: PairingGate(onPaired: onPaired)),
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    });
+    // Flush the widget-side continuations (post-frame callback rendering).
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+
+  /// Enter [code] into the pairing field and tap `pair`, holding the whole
+  /// interaction inside one real-time runAsync window (see pumpGate). The
+  /// caller then pumps and asserts.
+  Future<void> submitCode(
+    WidgetTester tester,
+    String code, {
+    required bool Function() waitUntil,
+  }) async {
+    await tester.runAsync(() async {
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'pairing code'),
+        code,
+      );
+      // enterText schedules a frame; pump once so the controller state and
+      // the button's enabled state are current before the tap.
+      await tester.pump();
+      await tester.tap(find.text('pair'));
+      await waitForReal(waitUntil);
+    });
+  }
+
+  group('PairingGate boots-leg', () {
+    testWidgets(
+      'un-paired user sees the safe default posture: headline, explainer, '
+      'code field, and pair button; no paired state',
+      (tester) => runWithoutDevKey(() async {
+        var pairedCalled = false;
+        await pumpGate(tester, onPaired: () => pairedCalled = true);
+
+        // The four fixed elements of the gate's idle posture.
+        expect(find.text('pair with daemon'), findsOneWidget);
+        expect(
+          find.textContaining('no api key yet'),
+          findsOneWidget,
+          reason: 'the explainer tells the user why they are here',
+        );
+        expect(find.text('pairing code'), findsOneWidget);
+        expect(find.text('pair'), findsOneWidget);
+
+        // Still gated: success was never signalled.
+        expect(
+          pairedCalled,
+          isFalse,
+          reason: 'an un-paired gate must not fire onPaired',
+        );
+        // The posture is the INPUT form, not a paired/spun state.
+        expect(find.byType(CircularProgressIndicator), findsNothing);
+      }),
+    );
+
+    testWidgets(
+      'submitting an empty code is refused client-side: no client call, '
+      'inline validator error, still gated',
+      (tester) => runWithoutDevKey(() async {
+        var pairedCalled = false;
+        await pumpGate(tester, onPaired: () => pairedCalled = true);
+
+        await tester.tap(find.text('pair'));
+        await tester.pump(const Duration(milliseconds: 50));
+
+        expect(
+          find.text('enter the pairing code'),
+          findsOneWidget,
+          reason: 'the form validator names the problem inline',
+        );
+        expect(
+          PairingHttpClientSpy.requestCount,
+          0,
+          reason: 'an empty code must not reach the daemon',
+        );
+        expect(pairedCalled, isFalse);
+      }),
+    );
+  });
+
+  group('PairingGate happy path', () {
+    testWidgets(
+      'enter code -> pair -> POST /api/v1/pair/exchange with the code -> '
+      'key persisted -> onPaired fires (paired state)',
+      (tester) => runWithoutDevKey(() async {
+        final daemon =
+            await tester.runAsync(PairingStubDaemon.start) ??
+            (await PairingStubDaemon.start());
+        addTearDown(daemon.dispose);
+        daemon
+          ..exchangeStatus = 200
+          ..exchangeBody = <String, dynamic>{'api_key': _secretKey};
+
+        // Point PairingService at the stub: exchange() reads host/port from
+        // storage first (setApiHost/setApiPort) and appends /api/v1/...
+        await tester.runAsync(() async {
+          await StorageService.instance.setApiHost('127.0.0.1');
+          await StorageService.instance.setApiPort(daemon.port);
+        });
+        addTearDown(() async {
+          await StorageService.instance.setApiHost('localhost');
+          await StorageService.instance.setApiPort(8081);
+        });
+
+        var pairedCalled = false;
+        await pumpGate(tester, onPaired: () => pairedCalled = true);
+
+        // The exchange is a real loopback round-trip held inside one
+        // real-time window; then pump so the widget-side continuations
+        // (setState -> onPaired) flush.
+        await submitCode(
+          tester,
+          '  $_secretCode  ',
+          waitUntil: () => pairedCalled,
+        );
+        await tester.pumpAndSettle();
+
+        // 1. The expected client call was recorded — on the REAL dart:io
+        //    HTTP surface (the spy) AND at the wire (the stub's own log).
+        final spyCalls = PairingHttpClientSpy.requests;
+        expect(spyCalls, isNotEmpty, reason: 'the exchange must hit HTTP');
+        expect(spyCalls.where((c) => c['method'] == 'POST'), isNotEmpty);
+        final wireCalls = daemon.requests;
+        expect(wireCalls.length, 1);
+        expect(wireCalls.single['method'], 'POST');
+        expect(wireCalls.single['path'], '/api/v1/pair/exchange');
+        expect(
+          (wireCalls.single['body'] as Map)['code'],
+          _secretCode,
+          reason: 'the code is sent TRIMMED exactly as entered plus whitespace',
+        );
+
+        // 2. Paired state: the gate handed off to the app shell.
+        expect(
+          pairedCalled,
+          isTrue,
+          reason: 'successful exchange must fire onPaired',
+        );
+
+        // 3. The returned key was persisted to storage (keychain stub).
+        expect(
+          _keychain['api_key'],
+          _secretKey,
+          reason: 'the exchanged dev key must be stored, not dropped',
+        );
+        expect(StorageService.instance.getApiKey(), _secretKey);
+      }),
+    );
+  });
+
+  group('PairingGate failure path', () {
+    testWidgets(
+      'daemon rejects the code -> explicit inline error renders (not a '
+      'silent blank), still gated, no key written',
+      (tester) => runWithoutDevKey(() async {
+        final daemon =
+            await tester.runAsync(PairingStubDaemon.start) ??
+            (await PairingStubDaemon.start());
+        addTearDown(daemon.dispose);
+        daemon
+          ..exchangeStatus = 403
+          ..exchangeBody = <String, dynamic>{
+            'error': 'invalid_code',
+            'message': 'invalid or expired pairing code',
+          };
+
+        await tester.runAsync(() async {
+          await StorageService.instance.setApiHost('127.0.0.1');
+          await StorageService.instance.setApiPort(daemon.port);
+        });
+        addTearDown(() async {
+          await StorageService.instance.setApiHost('localhost');
+          await StorageService.instance.setApiPort(8081);
+        });
+
+        var pairedCalled = false;
+        await pumpGate(tester, onPaired: () => pairedCalled = true);
+
+        await submitCode(
+          tester,
+          _secretCode,
+          waitUntil: () => daemon.requestCount > 0,
+        );
+        await tester.pumpAndSettle();
+
+        // Explicit error surface: the daemon's lowercase message lands in
+        // the field's errorText (rendered Text), not a silent blank.
+        expect(
+          find.text('invalid or expired pairing code'),
+          findsOneWidget,
+          reason: 'a rejection must render an explicit error message',
+        );
+        expect(
+          find.text('pair with daemon'),
+          findsOneWidget,
+          reason: 'the gate stays up',
+        );
+
+        // Still gated, key NOT written.
+        expect(pairedCalled, isFalse);
+        expect(_keychain['api_key'], isNull);
+
+        // And the button is usable again (busy spinner cleared).
+        expect(find.byType(CircularProgressIndicator), findsNothing);
+        expect(
+          tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+          isNotNull,
+        );
+      }),
+    );
+  });
+
+  group('PairingGate auth hygiene', () {
+    testWidgets(
+      'in the error state no rendered Text leaks the pairing code or any '
+      'key-like string',
+      (tester) => runWithoutDevKey(() async {
+        final daemon =
+            await tester.runAsync(PairingStubDaemon.start) ??
+            (await PairingStubDaemon.start());
+        addTearDown(daemon.dispose);
+        daemon
+          ..exchangeStatus = 403
+          ..exchangeBody = <String, dynamic>{
+            'error': 'invalid_code',
+            'message': 'invalid or expired pairing code',
+          };
+
+        await tester.runAsync(() async {
+          await StorageService.instance.setApiHost('127.0.0.1');
+          await StorageService.instance.setApiPort(daemon.port);
+        });
+        addTearDown(() async {
+          await StorageService.instance.setApiHost('localhost');
+          await StorageService.instance.setApiPort(8081);
+        });
+
+        var pairedCalled = false;
+        await pumpGate(tester, onPaired: () => pairedCalled = true);
+
+        await submitCode(
+          tester,
+          _secretCode,
+          waitUntil: () => daemon.requestCount > 0,
+        );
+        await tester.pumpAndSettle();
+
+        // Sanity: the error state is actually rendered.
+        expect(find.text('invalid or expired pairing code'), findsOneWidget);
+
+        // The secret code must appear in NO rendered Text widget. It
+        // legitimately lives INSIDE the editable field's controller (the
+        // user typed it); the hygiene claim is that no TEXT renders it.
+        for (final text in _allRenderedTexts(tester)) {
+          expect(
+            text.contains(_secretCode),
+            isFalse,
+            reason: 'rendered Text leaks the pairing code: "$text"',
+          );
+        }
+        // No key-like string either (the exchange failed, so no key was
+        // issued — assert nothing resembling one is rendered).
+        for (final text in _allRenderedTexts(tester)) {
+          expect(
+            text.contains(_secretKey),
+            isFalse,
+            reason: 'rendered Text leaks a key-like string: "$text"',
+          );
+        }
+        expect(pairedCalled, isFalse);
+      }),
+    );
+  });
+}
