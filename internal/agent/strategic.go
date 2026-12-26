@@ -847,6 +847,200 @@ func (sp *StrategicPlanner) parseInterviewOutput(output string) interviewParseRe
 	return result
 }
 
+// turnLoopStamps is the per-turn loop stamp block (issue #324): the
+// request-model override, the classified turn difficulty, and the C6
+// unattended posture — the three fields that arm the executing loop via
+// the task's metadata channel (model_override / turn_difficulty /
+// unattended_posture). ONE type, ONE toMetadata implementation: every
+// producer (StrategicPlanner.Plan's merge, the approval-resume re-publish,
+// the park-time capture) rides this shape, so the lanes cannot drift the
+// block's field names, key spellings, or validity guards again — the
+// drift WAS the bug class (a parked quick_plan contract resumed via
+// planApproveResumer previously re-published with no posture/model at
+// all).
+type turnLoopStamps struct {
+	// RequestModel is the client's per-request model ref (F18 channel).
+	RequestModel string
+	// Difficulty is the frozen C11 DeriveDifficulty level (R7 channel);
+	// <= 0 = unclassified = inert.
+	Difficulty int
+	// Unattended is the scheduler-stamped C6 posture (nil = interactive).
+	Unattended *tools.UnattendedPosture
+}
+
+// isZero reports whether the block would write nothing: the interactive
+// posture (D2) — callers skip the metadata round-trip entirely so the
+// task row stays byte-identical.
+func (s turnLoopStamps) isZero() bool {
+	return s.RequestModel == "" && s.Difficulty <= 0 &&
+		(s.Unattended == nil || s.Unattended.Source == "")
+}
+
+// toMetadata merges the stamps into meta (in place; meta may be nil) and
+// returns it. The guards are the single source of truth for every writer
+// of this block:
+//   - model_override: written only when no parsed user-directive override
+//     is already present (the directive is the more specific instruction);
+//   - turn_difficulty: written only when a level was classified (> 0);
+//   - unattended_posture: written only for a stamped posture with a
+//     Source; nested block shape is the reader contract in
+//     UnattendedPostureFromTaskMetadata.
+func (s turnLoopStamps) toMetadata(meta map[string]any) map[string]any {
+	if meta == nil {
+		meta = map[string]any{}
+	}
+	if s.RequestModel != "" {
+		if _, hasDirective := meta["model_override"]; !hasDirective {
+			meta["model_override"] = s.RequestModel
+		}
+	}
+	if s.Difficulty > 0 {
+		meta["turn_difficulty"] = s.Difficulty
+	}
+	if s.Unattended != nil && s.Unattended.Source != "" {
+		meta["unattended_posture"] = map[string]any{
+			"source":       s.Unattended.Source,
+			"job_id":       s.Unattended.JobID,
+			"permission":   s.Unattended.Permission,
+			"session_root": s.Unattended.SessionRoot,
+		}
+	}
+	return meta
+}
+
+// stampsFromPlanRequest projects a PlanRequest's stamp fields onto the
+// shared block shape (the same three channels RequestModel/Difficulty/
+// Unattended ride to reach Plan's merge site).
+func stampsFromPlanRequest(req PlanRequest) turnLoopStamps {
+	return turnLoopStamps{
+		RequestModel: req.RequestModel,
+		Difficulty:   req.Difficulty,
+		Unattended:   req.Unattended,
+	}
+}
+
+// requestModelDispatchCtxKey holds the client's per-request model ref on
+// the dispatch ctx — the twin of unattendedDispatchCtxKey (the lanes that
+// never build a DispatchResult carrying RequestModel, e.g. the parked
+// quick_plan contract, capture it from the ctx at park time, issue #324).
+type requestModelDispatchCtxKey struct{}
+
+// ContextWithRequestModelForDispatch stamps the per-request model ref
+// onto the dispatch ctx. An empty ref is not a stamp: ctx comes back
+// unchanged (interactive/default-model lane, byte-identical).
+func ContextWithRequestModelForDispatch(ctx context.Context, modelRef string) context.Context {
+	if ctx == nil || modelRef == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, requestModelDispatchCtxKey{}, modelRef)
+}
+
+// RequestModelFromDispatchContext reads the model ref stamped by
+// ContextWithRequestModelForDispatch. ok=false for every unstamped ctx.
+func RequestModelFromDispatchContext(ctx context.Context) (string, bool) {
+	if ctx == nil {
+		return "", false
+	}
+	m, ok := ctx.Value(requestModelDispatchCtxKey{}).(string)
+	if !ok || m == "" {
+		return "", false
+	}
+	return m, true
+}
+
+// captureTurnStampsForDispatch builds the stamp block from a live
+// dispatch: the posture and request-model ride the dispatch ctx (both
+// threaded by the handler / ClassifyAndRoute), and the difficulty is the
+// same frozen DeriveDifficulty projection publishPlanRequest uses — so a
+// park-time capture and an original async dispatch record identical
+// values.
+func captureTurnStampsForDispatch(ctx context.Context, intent *Intent, inputLen int) turnLoopStamps {
+	s := turnLoopStamps{
+		Difficulty: llm.DeriveDifficulty(intent.SuggestedMode, intent.RequiresPlanning, inputLen),
+	}
+	if m, ok := RequestModelFromDispatchContext(ctx); ok {
+		s.RequestModel = m
+	}
+	if p, ok := UnattendedPostureFromDispatchContext(ctx); ok {
+		s.Unattended = &p
+	}
+	return s
+}
+
+// parkedTurnStamp is a captured stamp block plus its park time (the
+// eviction order for the bounded dispatcher-side park record).
+type parkedTurnStamp struct {
+	stamps   turnLoopStamps
+	parkedAt time.Time
+}
+
+// maxParkedTurnStamps bounds the never-approved-park leak: an approval
+// that never arrives leaves at most this many records behind, oldest
+// first evicted. Parked quick_plan contracts are operator-paced; 256
+// concurrent parks is far past any real deployment.
+const maxParkedTurnStamps = 256
+
+// recordParkedTurnStamps stores the dispatch's stamp block for a plan
+// row that just parked behind the approval gate (issue #324). Consumed
+// once by takeParkedTurnStamps on the approve resume. In-memory by
+// design (the plan package owns the row and carries no stamps column): a
+// daemon restart before the operator approves loses the record and the
+// resume degrades to today's derived-difficulty-only shape, never to
+// wrong values.
+func (d *Dispatcher) recordParkedTurnStamps(planID string, s turnLoopStamps) {
+	if planID == "" {
+		return
+	}
+	d.parkedTurnStampsMu.Lock()
+	defer d.parkedTurnStampsMu.Unlock()
+	if d.parkedTurnStamps == nil {
+		d.parkedTurnStamps = make(map[string]parkedTurnStamp)
+	}
+	if len(d.parkedTurnStamps) >= maxParkedTurnStamps {
+		oldestID := ""
+		var oldest time.Time
+		for id, rec := range d.parkedTurnStamps {
+			if oldestID == "" || rec.parkedAt.Before(oldest) {
+				oldestID, oldest = id, rec.parkedAt
+			}
+		}
+		if oldestID != "" {
+			delete(d.parkedTurnStamps, oldestID)
+		}
+	}
+	d.parkedTurnStamps[planID] = parkedTurnStamp{stamps: s, parkedAt: time.Now()}
+}
+
+// takeParkedTurnStamps pops the stamp block recorded for a parked plan
+// row (delete-on-read: a re-drive after the resume must not re-apply a
+// stale block, and rows never taken are bounded by maxParkedTurnStamps).
+func (d *Dispatcher) takeParkedTurnStamps(planID string) (turnLoopStamps, bool) {
+	d.parkedTurnStampsMu.Lock()
+	defer d.parkedTurnStampsMu.Unlock()
+	rec, ok := d.parkedTurnStamps[planID]
+	if !ok {
+		return turnLoopStamps{}, false
+	}
+	delete(d.parkedTurnStamps, planID)
+	return rec.stamps, true
+}
+
+// applyTurnStampsToRequest carries the recorded block onto a resumed
+// PlanRequest without clobbering values the resume already derived (the
+// R7 difficulty re-derivation stays the fallback when no record exists,
+// e.g. a post-restart re-drive).
+func (s turnLoopStamps) applyTurnStampsToRequest(req *PlanRequest) {
+	if s.RequestModel != "" && req.RequestModel == "" {
+		req.RequestModel = s.RequestModel
+	}
+	if s.Difficulty > 0 && req.Difficulty == 0 {
+		req.Difficulty = s.Difficulty
+	}
+	if s.Unattended != nil && req.Unattended == nil {
+		req.Unattended = s.Unattended
+	}
+}
+
 // Plan decomposes a task into executable steps.
 func (sp *StrategicPlanner) Plan(ctx context.Context, req PlanRequest) error {
 	sp.logger.Info("Starting strategic planning",
@@ -862,87 +1056,39 @@ func (sp *StrategicPlanner) Plan(ctx context.Context, req PlanRequest) error {
 		return fmt.Errorf("task not found: %s", req.TaskID)
 	}
 
-	// Per-request model propagation (F18): merge the client's model ref
-	// into the task's model_override metadata — the SAME channel the
-	// dispatcher's parsed user directives use, which AgentLoop extracts
-	// one-shot at task-run start (extractModelOverrideFromMetadata). A
-	// directive already present in the metadata (parsed from the user's
-	// message) wins: it is the more specific instruction.
-	if req.RequestModel != "" {
+	// Per-turn loop stamps (issue #324 consolidation): the request-model
+	// override (F18), the classified turn difficulty (R7), and the C6
+	// unattended posture all merge onto the task's metadata in ONE block
+	// write via turnLoopStamps.toMetadata — the single source of truth for
+	// the block's keys and guards, shared with the approval-resume
+	// re-publish so the two paths cannot drift again. Channels:
+	//   - model_override: the SAME channel the dispatcher's parsed user
+	//     directives use, which AgentLoop extracts one-shot at task-run
+	//     start (extractModelOverrideFromMetadata). A directive already
+	//     present in the metadata wins: it is the more specific instruction.
+	//   - turn_difficulty: read by the step-job processor to arm the
+	//     executing loop one-shot (ArmTurnDifficulty); level <= 0 never
+	//     writes (unclassified = R7 inert).
+	//   - unattended_posture: read by the step-job processor to arm the
+	//     task-scoped loop before the step's tools run (the async twin of
+	//     RouteToAgent's sync arm). A nil/source-less posture (every
+	//     interactive plan) writes NO block: the metadata stays
+	//     byte-identical (D2).
+	stamps := stampsFromPlanRequest(req)
+	if !stamps.isZero() {
 		meta := map[string]any{}
 		if len(t.Metadata) > 0 {
 			if err := json.Unmarshal(t.Metadata, &meta); err != nil {
-				sp.logger.Warn("Failed to parse task metadata for request model merge",
+				sp.logger.Warn("Failed to parse task metadata for turn stamp merge",
 					"task_id", req.TaskID, "error", err)
 				meta = map[string]any{}
 			}
 		}
-		if _, hasDirective := meta["model_override"]; !hasDirective {
-			meta["model_override"] = req.RequestModel
-			if metaJSON, mErr := json.Marshal(meta); mErr == nil {
-				t.Metadata = json.RawMessage(metaJSON)
-				if err := sp.taskStore.Update(t); err != nil {
-					sp.logger.Warn("Failed to persist request model on task",
-						"task_id", req.TaskID, "error", err)
-				}
-			}
-		}
-	}
-
-	// Per-turn routing difficulty (sovereign-router-parity leaf 07, R7):
-	// merge the dispatch's classified level into the task's
-	// turn_difficulty metadata — the SAME channel RequestModel uses. The
-	// step-job processor reads it and arms the executing loop one-shot
-	// (ArmTurnDifficulty); a level <= 0 never writes (unclassified = R7
-	// inert). Written even when a model directive exists: the two keys
-	// are independent.
-	if req.Difficulty > 0 {
-		meta := map[string]any{}
-		if len(t.Metadata) > 0 {
-			if err := json.Unmarshal(t.Metadata, &meta); err != nil {
-				sp.logger.Warn("Failed to parse task metadata for difficulty merge",
-					"task_id", req.TaskID, "error", err)
-				meta = map[string]any{}
-			}
-		}
-		meta["turn_difficulty"] = req.Difficulty
+		meta = stamps.toMetadata(meta)
 		if metaJSON, mErr := json.Marshal(meta); mErr == nil {
 			t.Metadata = json.RawMessage(metaJSON)
 			if err := sp.taskStore.Update(t); err != nil {
-				sp.logger.Warn("Failed to persist turn difficulty on task",
-					"task_id", req.TaskID, "error", err)
-			}
-		}
-	}
-
-	// C6 multi-lane posture (leaf 03-unattended-perms follow-up): merge
-	// the scheduler dispatch's posture into the task's unattended_posture
-	// metadata — the SAME channel RequestModel/turn_difficulty use. The
-	// step-job processor reads it and arms the task-scoped loop one-shot
-	// before the step's tools run, so C6 enforcement reaches the async
-	// lane (pre-fix: a scheduler job classified into task dispatch ran
-	// every step fully privileged). A nil posture (every interactive
-	// plan) writes NO block: the metadata stays byte-identical (D2).
-	// Independent of the two keys above — written even when they exist.
-	if req.Unattended != nil && req.Unattended.Source != "" {
-		meta := map[string]any{}
-		if len(t.Metadata) > 0 {
-			if err := json.Unmarshal(t.Metadata, &meta); err != nil {
-				sp.logger.Warn("Failed to parse task metadata for posture merge",
-					"task_id", req.TaskID, "error", err)
-				meta = map[string]any{}
-			}
-		}
-		meta["unattended_posture"] = map[string]any{
-			"source":       req.Unattended.Source,
-			"job_id":       req.Unattended.JobID,
-			"permission":   req.Unattended.Permission,
-			"session_root": req.Unattended.SessionRoot,
-		}
-		if metaJSON, mErr := json.Marshal(meta); mErr == nil {
-			t.Metadata = json.RawMessage(metaJSON)
-			if err := sp.taskStore.Update(t); err != nil {
-				sp.logger.Warn("Failed to persist unattended posture on task",
+				sp.logger.Warn("Failed to persist turn stamps on task",
 					"task_id", req.TaskID, "error", err)
 			}
 		}

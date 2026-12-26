@@ -263,7 +263,14 @@ DispatchResult, armed on the executing loop one-shot, surviving
 report-router handoff hops), and the ASYNC task lane (posture rides the
 plan request onto the task's `unattended_posture` metadata beside
 `model_override`/`turn_difficulty`, and the step-job processor arms each
-task-scoped loop one-shot before the step's tools run). An interactive
+task-scoped loop one-shot before the step's tools run), and the
+APPROVAL-RESUME lane (issue #324: a quick_plan contract parked at the
+approval gate records its stamp block — posture, per-request model,
+derived difficulty — keyed by plan id at park time, and the approve
+resumer pops it onto the re-published plan request, so a job parked
+behind an approval keeps enforcement through the deferred run; a daemon
+restart between park and approve degrades to the derived-difficulty
+shape, never to wrong values). An interactive
 turn never stamps: every lane behaves exactly as before.
 
 - **read-only**: mutating tools — `shell`, `file_write`, `file_edit`,
