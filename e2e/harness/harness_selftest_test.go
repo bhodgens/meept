@@ -499,3 +499,83 @@ func TestHelperOrphanDaemonChild(t *testing.T) {
 		time.Sleep(250 * time.Millisecond)
 	}
 }
+
+// TestHarnessSeedRosterGateStrip pins stripSeededRosterGates (issue #316
+// follow-through): seedRoster strips the shipped `gate:` frontmatter block
+// so the hermetic project dir (not a Go module) never arms a failing
+// roster gate, while every other frontmatter key, the body, and files
+// without a gate stay byte-identical. Non-vacuity: removing the strip call
+// from seedRoster makes a real naive-user-chat mutating turn ship the
+// "ROSTER GATE FAILED" banner (suite 09 was that pin before the harness
+// fix); this unit pin flips red when stripGateBlock drops any non-gate line.
+func TestHarnessSeedRosterGateStrip(t *testing.T) {
+	dir := t.TempDir()
+	agentDir := filepath.Join(dir, "coder")
+	if err := os.MkdirAll(agentDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	coder := "---\nid: coder\ncan_delegate: false\nverification:\n  enabled: true\ngate:\n  command: \"go test ./...\"\n  timeout_seconds: 300\n  skip_when_unchanged: true\n---\n\n# Code Specialist\n\ntool `go test ./...` and a fence:\n---\nnot frontmatter\n"
+	nogate := "---\nid: chat\nname: Chat\n---\nbody\n"
+	plain := "no frontmatter at all\ngate:\n  command: keepme\n"
+	files := map[string]string{
+		"coder/AGENT.md": coder,
+		"chat/AGENT.md":  nogate,
+		"plain/AGENT.md": plain,
+	}
+	for rel, content := range files {
+		p := filepath.Join(dir, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := stripSeededRosterGates(dir); err != nil {
+		t.Fatalf("stripSeededRosterGates: %v", err)
+	}
+	got, err := os.ReadFile(filepath.Join(dir, "coder/AGENT.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(got)
+	for _, want := range []string{
+		"id: coder", "can_delegate: false",
+		"verification:\n  enabled: true",       // sibling block survives
+		"# Code Specialist", "not frontmatter", // body verbatim
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("stripped coder AGENT.md lost %q:\n%s", want, s)
+		}
+	}
+	// Absence is judged on the FRONTMATTER only — the body deliberately
+	// mentions `go test ./...` and a bare '---' fence to prove the strip
+	// never reaches past the first frontmatter block.
+	fm := s[strings.Index(s, "---\n")+4:]
+	fm = fm[:strings.Index(fm, "\n---")+1]
+	// "\ngate:" is line-anchored: the bare "gate:" substring lives inside
+	// "can_delegate:" and would false-positive.
+	for _, gone := range []string{"\ngate:", "go test ./...", "timeout_seconds", "skip_when_unchanged"} {
+		if strings.Contains(fm, gone) {
+			t.Errorf("frontmatter still carries %q:\n%s", gone, fm)
+		}
+	}
+	// The gate block must leave no orphan: the next top-level fence follows
+	// verification's last surviving child directly.
+	if !strings.Contains(fm, "enabled: true\n---") && !strings.HasSuffix(strings.TrimRight(fm, "\n"), "enabled: true") {
+		t.Errorf("gate block left an orphan before the closing fence:\n%s", fm)
+	}
+	for rel, want := range map[string]string{"chat/AGENT.md": nogate, "plain/AGENT.md": plain} {
+		got, err := os.ReadFile(filepath.Join(dir, rel))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != want {
+			t.Errorf("%s changed:\n got %q\nwant %q", rel, got, want)
+		}
+	}
+	// Missing dir is inert (repo without a roster seeds nothing).
+	if err := stripSeededRosterGates(filepath.Join(dir, "nope")); err != nil {
+		t.Errorf("missing dir must be a no-op, got %v", err)
+	}
+}

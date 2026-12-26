@@ -1267,6 +1267,17 @@ func PortString(port int) string { return net.JoinHostPort("127.0.0.1", strconv.
 // same seeding scripts/e2e-naive-user-chat.sh does. Without the roster
 // the dispatcher's specialists never register ("agent spec not found:
 // coder") and every step job falls back to a tool-less main loop.
+//
+// Roster quality gates are stripped from the seeded copies (issue #316
+// follow-through): shipped AGENT.md files declare `gate: {command: "go
+// test ./..."}`, which is meaningful against a real Go workspace but the
+// hermetic project dir is NOT a module, so every mutating turn after the
+// spec wiring landed failed the gate and pushed its banner into the reply
+// (naive-user-chat-09). The gate MACHINERY is pinned separately
+// (internal/agent/roster_gate_e2e_test.go runs the real backend); a suite
+// that needs a gate firing on the wire writes its own roster via
+// WithPreBootHook. A suite wanting production-shaped gates live must run
+// the live e2e script, not the fake-LLM harness.
 func (s *Stack) seedRoster() {
 	t := s.t
 	pairs := []struct{ src, dst string }{
@@ -1284,6 +1295,65 @@ func (s *Stack) seedRoster() {
 			t.Fatalf("harness: seed %s: %v", pair.dst, err)
 		}
 	}
+	if err := stripSeededRosterGates(filepath.Join(s.MeeptHome, "agents")); err != nil {
+		t.Fatalf("harness: strip seeded roster gates: %v", err)
+	}
+}
+
+// stripSeededRosterGates removes the `gate:` frontmatter block (the line
+// plus its indented children) from every AGENT.md under dir. Only the
+// first frontmatter fence is touched; body text is never edited.
+func stripSeededRosterGates(dir string) error {
+	if _, err := os.Stat(dir); err != nil {
+		return nil // no seeded roster: nothing to strip
+	}
+	return filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() || filepath.Base(path) != "AGENT.md" {
+			return err
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		lines := strings.Split(string(raw), "\n")
+		// Frontmatter = between the first '---' and the next '---'.
+		start := -1
+		for i, ln := range lines {
+			if strings.TrimRight(ln, "\r") == "---" {
+				if start < 0 {
+					start = i
+					continue
+				}
+				out := stripGateBlock(lines[:start+1], lines[start+1:i])
+				out = append(out, lines[i:]...)
+				return os.WriteFile(path, []byte(strings.Join(out, "\n")), 0o644)
+			}
+		}
+		return nil // no frontmatter fence: leave the file alone
+	})
+}
+
+// stripGateBlock drops the top-level `gate:` key and its indented block
+// from a frontmatter body slice, returning header+body.
+func stripGateBlock(header, body []string) []string {
+	out := make([]string, 0, len(header)+len(body))
+	out = append(out, header...)
+	skipping := false
+	for _, ln := range body {
+		trimmed := strings.TrimRight(ln, "\r")
+		if skipping {
+			if strings.HasPrefix(trimmed, " ") || strings.HasPrefix(trimmed, "	") || trimmed == "" {
+				continue // gate child line (or a blank run inside it)
+			}
+			skipping = false
+		}
+		if trimmed == "gate:" {
+			skipping = true
+			continue
+		}
+		out = append(out, ln)
+	}
+	return out
 }
 
 // copyDir recursively copies src into dst (merge, files only).
