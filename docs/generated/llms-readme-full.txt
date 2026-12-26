@@ -28456,7 +28456,14 @@ DispatchResult, armed on the executing loop one-shot, surviving
 report-router handoff hops), and the ASYNC task lane (posture rides the
 plan request onto the task's `unattended_posture` metadata beside
 `model_override`/`turn_difficulty`, and the step-job processor arms each
-task-scoped loop one-shot before the step's tools run). An interactive
+task-scoped loop one-shot before the step's tools run), and the
+APPROVAL-RESUME lane (issue #324: a quick_plan contract parked at the
+approval gate records its stamp block — posture, per-request model,
+derived difficulty — keyed by plan id at park time, and the approve
+resumer pops it onto the re-published plan request, so a job parked
+behind an approval keeps enforcement through the deferred run; a daemon
+restart between park and approve degrades to the derived-difficulty
+shape, never to wrong values). An interactive
 turn never stamps: every lane behaves exactly as before.
 
 - **read-only**: mutating tools — `shell`, `file_write`, `file_edit`,
@@ -46817,6 +46824,7 @@ Package agent provides the agent loop and related components.
 - [func ComposeUnboundFence\(base \*security.PermissionChecker, factory func\(\) intsecurity.JailedFenceChecker, sessionID string, extraRoots \[\]string\) \*security.PermissionChecker](<#ComposeUnboundFence>)
 - [func ContextWithConfirmBypass\(ctx context.Context\) context.Context](<#ContextWithConfirmBypass>)
 - [func ContextWithDelegateBudget\(ctx context.Context, b \*DelegateBudget\) context.Context](<#ContextWithDelegateBudget>)
+- [func ContextWithRequestModelForDispatch\(ctx context.Context, modelRef string\) context.Context](<#ContextWithRequestModelForDispatch>)
 - [func ContextWithToolRegistry\(ctx context.Context, reg ToolRegistry\) context.Context](<#ContextWithToolRegistry>)
 - [func ContextWithUnattendedPostureForDispatch\(ctx context.Context, p tools.UnattendedPosture\) context.Context](<#ContextWithUnattendedPostureForDispatch>)
 - [func ContinuationDescription\(desc string, k, n int\) string](<#ContinuationDescription>)
@@ -46872,6 +46880,7 @@ Package agent provides the agent loop and related components.
 - [func RegisterSelectionToolCall\(callID, toolName string\)](<#RegisterSelectionToolCall>)
 - [func RenderDigestWithPointer\(digest, pointerLine string\) string](<#RenderDigestWithPointer>)
 - [func RenderSpawnContext\(sc SpawnContext\) string](<#RenderSpawnContext>)
+- [func RequestModelFromDispatchContext\(ctx context.Context\) \(string, bool\)](<#RequestModelFromDispatchContext>)
 - [func ResultsToChatMessages\(results \[\]\*ExecutionResult\) \[\]llm.ChatMessage](<#ResultsToChatMessages>)
 - [func ResumedTurnFromContext\(ctx context.Context\) bool](<#ResumedTurnFromContext>)
 - [func Retryable\(err error, retryable bool, retryAfter time.Duration, reason string\) error](<#Retryable>)
@@ -49961,6 +49970,13 @@ ContextWithConfirmBypass stamps ctx as an operator\-approved dispatch.
 
 ContextWithDelegateBudget stamps the child run ctx with its budget.
 
+<a name="ContextWithRequestModelForDispatch"></a>
+## func ContextWithRequestModelForDispatch
+
+	func ContextWithRequestModelForDispatch(ctx context.Context, modelRef string) context.Context
+
+ContextWithRequestModelForDispatch stamps the per\-request model ref onto the dispatch ctx. An empty ref is not a stamp: ctx comes back unchanged \(interactive/default\-model lane, byte\-identical\).
+
 <a name="ContextWithToolRegistry"></a>
 ## func ContextWithToolRegistry
 
@@ -50372,6 +50388,13 @@ RenderDigestWithPointer renders the digest \+ recall pointer as the fence conten
 	func RenderSpawnContext(sc SpawnContext) string
 
 RenderSpawnContext renders a SpawnContext as the brief block prepended to a child's input message. Transcript content is never rendered; the brief is a structured summary, not a conversation dump.
+
+<a name="RequestModelFromDispatchContext"></a>
+## func RequestModelFromDispatchContext
+
+	func RequestModelFromDispatchContext(ctx context.Context) (string, bool)
+
+RequestModelFromDispatchContext reads the model ref stamped by ContextWithRequestModelForDispatch. ok=false for every unstamped ctx.
 
 <a name="ResultsToChatMessages"></a>
 ## func ResultsToChatMessages
@@ -70200,6 +70223,7 @@ Package config provides configuration loading and validation for meept.
 - [func ReadMainConfig\(\) \(string, bool, error\)](<#ReadMainConfig>)
 - [func SaveACPAgents\(path string, cfg \*ACPAgentsConfig\) error](<#SaveACPAgents>)
 - [func SaveMCPConfig\(path string, cfg \*MCPServersConfig\) error](<#SaveMCPConfig>)
+- [func SaveMCPConfigPlaceholderPreserving\(path string, cfg \*MCPServersConfig\) error](<#SaveMCPConfigPlaceholderPreserving>)
 - [func SetEnvVarResolver\(r EnvVarResolver\)](<#SetEnvVarResolver>)
 - [func StripJSON5Comments\(s string\) string](<#StripJSON5Comments>)
 - [func ToolHintAgent\(hint string\) \(string, bool\)](<#ToolHintAgent>)
@@ -70392,6 +70416,7 @@ Package config provides configuration loading and validation for meept.
 - [type MCPServersConfig](<#MCPServersConfig>)
   - [func LoadMCPConfig\(path string\) \(\*MCPServersConfig, error\)](<#LoadMCPConfig>)
   - [func LoadMCPConfigDefault\(\) \(\*MCPServersConfig, error\)](<#LoadMCPConfigDefault>)
+  - [func LoadMCPConfigPlaceholderPreserving\(path string\) \(\*MCPServersConfig, error\)](<#LoadMCPConfigPlaceholderPreserving>)
 - [type MediaConfig](<#MediaConfig>)
   - [func DefaultMediaConfig\(\) MediaConfig](<#DefaultMediaConfig>)
   - [func EffectiveMediaConfig\(cfg MediaConfig\) MediaConfig](<#EffectiveMediaConfig>)
@@ -71206,7 +71231,16 @@ SaveACPAgents writes the ACP agent catalog atomically. Writes to path\+".tmp" th
 
 	func SaveMCPConfig(path string, cfg *MCPServersConfig) error
 
-SaveMCPConfig writes the MCP server configuration atomically. Writes to path\+".tmp" then renames into place \(POSIX atomic\). $\{VAR\} placeholders in env values are preserved as\-is.
+SaveMCPConfig writes the MCP server configuration atomically. Writes to path\+".tmp" then renames into place \(POSIX atomic\).
+
+WARNING \(\#332\): this writes exactly what the struct holds. A struct that came from LoadMCPConfig carries EXPANDED $\{VAR\} values \(LoadJSON5 runs ExpandEnvVars\), so saving one through this function persists plaintext secrets. Save paths for existing files must use SaveMCPConfigPlaceholderPreserving with a config loaded by LoadMCPConfigPlaceholderPreserving instead.
+
+<a name="SaveMCPConfigPlaceholderPreserving"></a>
+## func SaveMCPConfigPlaceholderPreserving
+
+	func SaveMCPConfigPlaceholderPreserving(path string, cfg *MCPServersConfig) error
+
+SaveMCPConfigPlaceholderPreserving marshals cfg, restores every placeholder sentinel in the output back to its literal env\-reference token text, validates the result, and writes atomically like SaveMCPConfig. A cfg that never went through the preserving loader carries no sentinels and delegates to SaveMCPConfig unchanged.
 
 <a name="SetEnvVarResolver"></a>
 ## func SetEnvVarResolver
@@ -74399,6 +74433,13 @@ LoadMCPConfig loads MCP server configuration from a JSON5 file. If the file does
 	func LoadMCPConfigDefault() (*MCPServersConfig, error)
 
 LoadMCPConfigDefault loads MCP config from the default location \($MEEPT\_HOME/mcp\_servers.json5, default \~/.meept/mcp\_servers.json5\).
+
+<a name="LoadMCPConfigPlaceholderPreserving"></a>
+### func LoadMCPConfigPlaceholderPreserving
+
+	func LoadMCPConfigPlaceholderPreserving(path string) (*MCPServersConfig, error)
+
+LoadMCPConfigPlaceholderPreserving is the save\-lane loader: same contract as LoadMCPConfig \(missing file \-\> empty config, no error\) except env references \($\{VAR\}, $\{VAR:\-default\}, $VAR, and $\{secret:...\}\) survive as sentinel strings instead of materializing secret values.
 
 <a name="MediaConfig"></a>
 ## type MediaConfig

@@ -134,6 +134,7 @@ Package agent provides the agent loop and related components.
 - [func ComposeUnboundFence\(base \*security.PermissionChecker, factory func\(\) intsecurity.JailedFenceChecker, sessionID string, extraRoots \[\]string\) \*security.PermissionChecker](<#ComposeUnboundFence>)
 - [func ContextWithConfirmBypass\(ctx context.Context\) context.Context](<#ContextWithConfirmBypass>)
 - [func ContextWithDelegateBudget\(ctx context.Context, b \*DelegateBudget\) context.Context](<#ContextWithDelegateBudget>)
+- [func ContextWithRequestModelForDispatch\(ctx context.Context, modelRef string\) context.Context](<#ContextWithRequestModelForDispatch>)
 - [func ContextWithToolRegistry\(ctx context.Context, reg ToolRegistry\) context.Context](<#ContextWithToolRegistry>)
 - [func ContextWithUnattendedPostureForDispatch\(ctx context.Context, p tools.UnattendedPosture\) context.Context](<#ContextWithUnattendedPostureForDispatch>)
 - [func ContinuationDescription\(desc string, k, n int\) string](<#ContinuationDescription>)
@@ -189,6 +190,7 @@ Package agent provides the agent loop and related components.
 - [func RegisterSelectionToolCall\(callID, toolName string\)](<#RegisterSelectionToolCall>)
 - [func RenderDigestWithPointer\(digest, pointerLine string\) string](<#RenderDigestWithPointer>)
 - [func RenderSpawnContext\(sc SpawnContext\) string](<#RenderSpawnContext>)
+- [func RequestModelFromDispatchContext\(ctx context.Context\) \(string, bool\)](<#RequestModelFromDispatchContext>)
 - [func ResultsToChatMessages\(results \[\]\*ExecutionResult\) \[\]llm.ChatMessage](<#ResultsToChatMessages>)
 - [func ResumedTurnFromContext\(ctx context.Context\) bool](<#ResumedTurnFromContext>)
 - [func Retryable\(err error, retryable bool, retryAfter time.Duration, reason string\) error](<#Retryable>)
@@ -3278,6 +3280,13 @@ ContextWithConfirmBypass stamps ctx as an operator\-approved dispatch.
 
 ContextWithDelegateBudget stamps the child run ctx with its budget.
 
+<a name="ContextWithRequestModelForDispatch"></a>
+## func ContextWithRequestModelForDispatch
+
+	func ContextWithRequestModelForDispatch(ctx context.Context, modelRef string) context.Context
+
+ContextWithRequestModelForDispatch stamps the per\-request model ref onto the dispatch ctx. An empty ref is not a stamp: ctx comes back unchanged \(interactive/default\-model lane, byte\-identical\).
+
 <a name="ContextWithToolRegistry"></a>
 ## func ContextWithToolRegistry
 
@@ -3689,6 +3698,13 @@ RenderDigestWithPointer renders the digest \+ recall pointer as the fence conten
 	func RenderSpawnContext(sc SpawnContext) string
 
 RenderSpawnContext renders a SpawnContext as the brief block prepended to a child's input message. Transcript content is never rendered; the brief is a structured summary, not a conversation dump.
+
+<a name="RequestModelFromDispatchContext"></a>
+## func RequestModelFromDispatchContext
+
+	func RequestModelFromDispatchContext(ctx context.Context) (string, bool)
+
+RequestModelFromDispatchContext reads the model ref stamped by ContextWithRequestModelForDispatch. ok=false for every unstamped ctx.
 
 <a name="ResultsToChatMessages"></a>
 ## func ResultsToChatMessages

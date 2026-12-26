@@ -67,6 +67,7 @@ Package config provides configuration loading and validation for meept.
 - [func ReadMainConfig\(\) \(string, bool, error\)](<#ReadMainConfig>)
 - [func SaveACPAgents\(path string, cfg \*ACPAgentsConfig\) error](<#SaveACPAgents>)
 - [func SaveMCPConfig\(path string, cfg \*MCPServersConfig\) error](<#SaveMCPConfig>)
+- [func SaveMCPConfigPlaceholderPreserving\(path string, cfg \*MCPServersConfig\) error](<#SaveMCPConfigPlaceholderPreserving>)
 - [func SetEnvVarResolver\(r EnvVarResolver\)](<#SetEnvVarResolver>)
 - [func StripJSON5Comments\(s string\) string](<#StripJSON5Comments>)
 - [func ToolHintAgent\(hint string\) \(string, bool\)](<#ToolHintAgent>)
@@ -259,6 +260,7 @@ Package config provides configuration loading and validation for meept.
 - [type MCPServersConfig](<#MCPServersConfig>)
   - [func LoadMCPConfig\(path string\) \(\*MCPServersConfig, error\)](<#LoadMCPConfig>)
   - [func LoadMCPConfigDefault\(\) \(\*MCPServersConfig, error\)](<#LoadMCPConfigDefault>)
+  - [func LoadMCPConfigPlaceholderPreserving\(path string\) \(\*MCPServersConfig, error\)](<#LoadMCPConfigPlaceholderPreserving>)
 - [type MediaConfig](<#MediaConfig>)
   - [func DefaultMediaConfig\(\) MediaConfig](<#DefaultMediaConfig>)
   - [func EffectiveMediaConfig\(cfg MediaConfig\) MediaConfig](<#EffectiveMediaConfig>)
@@ -1073,7 +1075,16 @@ SaveACPAgents writes the ACP agent catalog atomically. Writes to path\+".tmp" th
 
 	func SaveMCPConfig(path string, cfg *MCPServersConfig) error
 
-SaveMCPConfig writes the MCP server configuration atomically. Writes to path\+".tmp" then renames into place \(POSIX atomic\). $\{VAR\} placeholders in env values are preserved as\-is.
+SaveMCPConfig writes the MCP server configuration atomically. Writes to path\+".tmp" then renames into place \(POSIX atomic\).
+
+WARNING \(\#332\): this writes exactly what the struct holds. A struct that came from LoadMCPConfig carries EXPANDED $\{VAR\} values \(LoadJSON5 runs ExpandEnvVars\), so saving one through this function persists plaintext secrets. Save paths for existing files must use SaveMCPConfigPlaceholderPreserving with a config loaded by LoadMCPConfigPlaceholderPreserving instead.
+
+<a name="SaveMCPConfigPlaceholderPreserving"></a>
+## func SaveMCPConfigPlaceholderPreserving
+
+	func SaveMCPConfigPlaceholderPreserving(path string, cfg *MCPServersConfig) error
+
+SaveMCPConfigPlaceholderPreserving marshals cfg, restores every placeholder sentinel in the output back to its literal env\-reference token text, validates the result, and writes atomically like SaveMCPConfig. A cfg that never went through the preserving loader carries no sentinels and delegates to SaveMCPConfig unchanged.
 
 <a name="SetEnvVarResolver"></a>
 ## func SetEnvVarResolver
@@ -4266,6 +4277,13 @@ LoadMCPConfig loads MCP server configuration from a JSON5 file. If the file does
 	func LoadMCPConfigDefault() (*MCPServersConfig, error)
 
 LoadMCPConfigDefault loads MCP config from the default location \($MEEPT\_HOME/mcp\_servers.json5, default \~/.meept/mcp\_servers.json5\).
+
+<a name="LoadMCPConfigPlaceholderPreserving"></a>
+### func LoadMCPConfigPlaceholderPreserving
+
+	func LoadMCPConfigPlaceholderPreserving(path string) (*MCPServersConfig, error)
+
+LoadMCPConfigPlaceholderPreserving is the save\-lane loader: same contract as LoadMCPConfig \(missing file \-\> empty config, no error\) except env references \($\{VAR\}, $\{VAR:\-default\}, $VAR, and $\{secret:...\}\) survive as sentinel strings instead of materializing secret values.
 
 <a name="MediaConfig"></a>
 ## type MediaConfig
