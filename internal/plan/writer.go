@@ -241,6 +241,25 @@ func WritePlanFromParsed(filePath string, parsed *ParsedPlan) error {
 		b.WriteString("\n")
 	}
 
+	// Third-party `##` sections (issue #331): re-emitted verbatim after
+	// the known sections, in original document order. Ordering rule: the
+	// writer's known-section layout is fixed (Meta → Summary → Phases →
+	// Notes), so unknown sections cannot keep their exact original slot
+	// cheaply; appending preserves CONTENT, which is what the n8n
+	// promotion engine's `## Preview` / `## Promotion failed` blocks need
+	// to survive an UpdatePlanStatus re-render. Bodies are emitted exactly
+	// as parsed (nested `###` headings and code fences untouched).
+	for _, sec := range parsed.ExtraSections {
+		fmt.Fprintf(&b, "## %s\n\n", sec.Name)
+		if sec.Body != "" {
+			b.WriteString(sec.Body)
+			if !strings.HasSuffix(sec.Body, "\n") {
+				b.WriteString("\n")
+			}
+		}
+		b.WriteString("\n")
+	}
+
 	if err := mkdirAndWrite(filePath, b.String()); err != nil {
 		return fmt.Errorf("write parsed plan: %w", err)
 	}
