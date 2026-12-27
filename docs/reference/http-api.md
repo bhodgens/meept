@@ -833,6 +833,7 @@ Response: `{"events": [...], "count": N}`. Defaults to the last hour when `since
 | POST | `/api/v1/plans/{id}/confirm` | Confirm plan sign-off |
 | POST | `/api/v1/plans/{id}/revise` | Revise plan |
 | GET | `/api/v1/sessions/{id}/plans` | List plans for a session |
+| GET | `/api/v1/usage/rollup` | Per-plan token/cost rollup over `llm_calls` (2026-12-26 plans→projects overview redesign, leaf 01; query params: `project_id` (required, filters via the plan service), `days` (default 30, max 365)). Returns `{plans: [{plan_id, tokens, cost_usd, days: [{date, tokens, cost_usd}]}], totals: {tokens, cost_usd}, window: {from, to}, unattributed: {tokens, cost_usd, days[]}, warning?}` — `days` arrays are sparse (only days with activity) and always emitted; `unattributed` carries calls whose `task_id` matched no project plan; `warning` is set only when metrics.db is unavailable and every bucket degrades to zero (HTTP 200 either way). Cost is the stored `cost_usd` sum, honestly 0.00 for uncosted providers |
 
 **Example:**
 ```bash

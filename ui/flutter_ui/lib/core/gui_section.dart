@@ -81,7 +81,12 @@ const Map<GuiSection, String> kSectionKeys = {
 const Map<GuiSection, String> kSectionHints = {
   GuiSection.chat: '^k focus · / cmd · ^f find · ^v verbosity',
   GuiSection.sessions: 'dbl-click open · tap archive icon',
-  GuiSection.plans: 'j/k navigate · enter select',
+  // plans->projects overview redesign (2026-12-26): the surface is now
+  // pointer/touch-first (project dropdown, mode toggles, state filter,
+  // row tap -> detail pane) — no list keyboard nav remains, so the old
+  // j/k hint would advertise bindings the section dropped. Mirrors the
+  // 003 mockup interactions.
+  GuiSection.plans: 'project · mode · filter · select plan for detail',
   GuiSection.tasks: 'j/k navigate · enter select',
   GuiSection.agents: 'j/k navigate · enter select',
   GuiSection.overwatch: 'j/k navigate · enter select',
