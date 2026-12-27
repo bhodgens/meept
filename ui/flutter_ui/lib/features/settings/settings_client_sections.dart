@@ -1,6 +1,22 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../providers/background_prefs_provider.dart';
+import '../../providers/client_config_provider.dart';
+import '../../theme/colors.dart';
+import '../../theme/typography.dart';
+import 'background_picker.dart';
 import 'settings_model.dart';
+import 'settings_row.dart';
+
+/// Whether the custom `image path` row is revealed under the palette topic
+/// (true after choosing `choose image file...`, or while a custom file is
+/// stored).
+final backgroundPathVisibleProvider = StateProvider<bool>((ref) => false);
+
+const String _kBuiltInBackgroundOption = 'gui-bg (built in)';
+const String _kChooseBackgroundOption = 'choose image file...';
 
 /// Client-side settings sections (C1/C2): connection, appearance, chat,
 /// speech, notifications and keybindings.
@@ -92,6 +108,44 @@ List<SettingsSection> clientSettingsSections() {
               kind: SettingKind.choice,
               options: <String>['meept', 'cyberpunk', 'midnight', 'paper'],
               initial: 'meept',
+            ),
+            SettingRowSpec(
+              key: 'rendering.background_image',
+              label: 'show background image',
+              help:
+                  'paints the background picture behind the app panels. turn '
+                  'off to hide it and keep a plain canvas colour instead',
+              hint: 'show the background picture across the whole app',
+              kind: SettingKind.toggle,
+              initial: 'true',
+              rowBuilder: _backgroundShowRow,
+            ),
+            SettingRowSpec(
+              key: 'rendering.background_image_file',
+              label: 'background image',
+              help:
+                  'picks the picture painted behind the app. choose image '
+                  'file lets you point at your own png, jpg or webp picture '
+                  'on this computer',
+              hint: 'built in picture or one of your own image files',
+              kind: SettingKind.choice,
+              options: <String>[
+                _kBuiltInBackgroundOption,
+                _kChooseBackgroundOption,
+              ],
+              initial: _kBuiltInBackgroundOption,
+              rowBuilder: _backgroundSelectRow,
+            ),
+            SettingRowSpec(
+              key: 'background-image-path',
+              label: 'image path',
+              help:
+                  'full path to your own background picture. it is copied '
+                  'into the meept backgrounds folder when you confirm it',
+              hint: 'path to a png, jpg or webp picture on this computer',
+              kind: SettingKind.text,
+              initial: '',
+              rowBuilder: _backgroundPathRow,
             ),
           ],
         ),
@@ -477,4 +531,255 @@ List<SettingsSection> clientSettingsSections() {
       ],
     ),
   ];
+}
+
+/// Row builder for the palette topic's `show background image` switch.
+Widget _backgroundShowRow(BuildContext context) => const _BackgroundShowRow();
+
+class _BackgroundShowRow extends ConsumerWidget {
+  const _BackgroundShowRow();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final palette = CyberpunkColors.active;
+    final prefs = ref.watch(backgroundPrefsProvider);
+    return SettingsRow(
+      label: 'show background image',
+      help:
+          'paints the background picture behind the app panels. turn off to '
+          'hide it and keep a plain canvas colour instead',
+      hint: 'show the background picture across the whole app',
+      trailing: Switch(
+        value: prefs.show,
+        onChanged: (value) => ref
+            .read(clientConfigProvider.notifier)
+            .setValue('rendering.background_image', value),
+        activeTrackColor: palette.primary.withValues(alpha: 0.35),
+        activeThumbColor: palette.primary,
+        inactiveThumbColor: palette.textMuted,
+        inactiveTrackColor: palette.surfaceAlt,
+      ),
+    );
+  }
+}
+
+/// Row builder for the palette topic's `background image` select.
+Widget _backgroundSelectRow(BuildContext context) =>
+    const _BackgroundSelectRow();
+
+class _BackgroundSelectRow extends ConsumerWidget {
+  const _BackgroundSelectRow();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final palette = CyberpunkColors.active;
+    final prefs = ref.watch(backgroundPrefsProvider);
+    final customVisible = ref.watch(backgroundPathVisibleProvider);
+    final stored = prefs.file;
+    final selected = stored.isNotEmpty
+        ? stored
+        : (customVisible
+              ? _kChooseBackgroundOption
+              : _kBuiltInBackgroundOption);
+    final options = <String>[
+      _kBuiltInBackgroundOption,
+      _kChooseBackgroundOption,
+      if (stored.isNotEmpty) stored,
+    ];
+    final optionStyle = CyberpunkTypography.bodySmall.copyWith(
+      color: palette.textPrimary,
+      fontSize: 11,
+    );
+    return SettingsRow(
+      label: 'background image',
+      help:
+          'picks the picture painted behind the app. choose image file lets '
+          'you point at your own png, jpg or webp picture on this computer',
+      hint: 'built in picture or one of your own image files',
+      trailing: DropdownButton<String>(
+        value: options.contains(selected)
+            ? selected
+            : _kBuiltInBackgroundOption,
+        dropdownColor: palette.surfaceAlt,
+        style: optionStyle,
+        // Selected item renders as RichText so the closed dropdown does not
+        // put the option labels into the plain Text finder tree.
+        selectedItemBuilder: (context) => [
+          for (final option in options)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: RichText(
+                text: TextSpan(text: option, style: optionStyle),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+        ],
+        underline: Container(height: 1, color: palette.border),
+        iconEnabledColor: palette.textMuted,
+        items: [
+          for (final option in options)
+            DropdownMenuItem<String>(value: option, child: Text(option)),
+        ],
+        onChanged: prefs.show
+            ? (value) async {
+                if (value == null) return;
+                if (value == _kBuiltInBackgroundOption) {
+                  ref.read(backgroundPathVisibleProvider.notifier).state =
+                      false;
+                  if (prefs.file.isNotEmpty) {
+                    await ref
+                        .read(clientConfigProvider.notifier)
+                        .setValue('rendering.background_image_file', '');
+                  }
+                } else if (value == _kChooseBackgroundOption) {
+                  ref.read(backgroundPathVisibleProvider.notifier).state = true;
+                }
+              }
+            : null,
+      ),
+    );
+  }
+}
+
+/// Row builder for the conditional `image path` row revealed when the user
+/// selects `choose image file...`.
+Widget _backgroundPathRow(BuildContext context) => const _BackgroundPathRow();
+
+class _BackgroundPathRow extends ConsumerStatefulWidget {
+  const _BackgroundPathRow();
+
+  @override
+  ConsumerState<_BackgroundPathRow> createState() => _BackgroundPathRowState();
+}
+
+class _BackgroundPathRowState extends ConsumerState<_BackgroundPathRow> {
+  final TextEditingController _controller = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _applyPath(String path) async {
+    final stored = await storeBackgroundImagePath(path);
+    if (!mounted) return;
+    if (stored == null || stored.isEmpty) {
+      setState(
+        () => _error = 'that path is not a readable png, jpg or webp picture',
+      );
+      return;
+    }
+    setState(() => _error = null);
+    await ref
+        .read(clientConfigProvider.notifier)
+        .setValue('rendering.background_image_file', stored);
+  }
+
+  Future<void> _browse() async {
+    final current = ref.read(backgroundPrefsProvider).file;
+    final stored = await pickBackgroundImage(context, current: current);
+    if (!mounted || stored == null) return;
+    await ref
+        .read(clientConfigProvider.notifier)
+        .setValue('rendering.background_image_file', stored);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = CyberpunkColors.active;
+    final visible =
+        ref.watch(backgroundPathVisibleProvider) ||
+        ref.watch(backgroundPrefsProvider).file.isNotEmpty;
+    if (!visible) return const SizedBox.shrink();
+    const help =
+        'full path to your own background picture. it is copied into the '
+        'meept backgrounds folder when you confirm it';
+    if (kIsWeb) {
+      return SettingsRow(
+        label: 'image path',
+        help: help,
+        hint:
+            'custom image files are native only. the web app keeps the built '
+            'in picture',
+        trailing: Text(
+          'native only',
+          style: CyberpunkTypography.bodySmall.copyWith(
+            color: palette.textMuted,
+            fontSize: 11,
+          ),
+        ),
+      );
+    }
+    return SettingsRow(
+      label: 'image path',
+      help: help,
+      hint: _error ?? 'path to a png, jpg or webp picture on this computer',
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            width: 160,
+            child: Tooltip(
+              message:
+                  'type the full path to a png, jpg or webp picture and press '
+                  'enter to copy it into meept',
+              child: TextField(
+                controller: _controller,
+                style: CyberpunkTypography.bodySmall.copyWith(
+                  color: palette.textPrimary,
+                  fontSize: 11,
+                ),
+                decoration: InputDecoration(
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 8,
+                  ),
+                  hintText: 'picture path',
+                  filled: true,
+                  fillColor: palette.background,
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(6),
+                    borderSide: BorderSide(color: palette.border),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(6),
+                    borderSide: BorderSide(color: palette.primary),
+                  ),
+                ),
+                onSubmitted: _applyPath,
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Tooltip(
+            message: 'open the picker dialog to choose a background picture',
+            child: OutlinedButton(
+              onPressed: _browse,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: palette.textPrimary,
+                side: BorderSide(color: palette.border),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(6),
+                ),
+              ),
+              child: Text(
+                'choose file',
+                style: CyberpunkTypography.bodySmall.copyWith(
+                  color: palette.textPrimary,
+                  fontSize: 11,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
