@@ -4,11 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/constants.dart';
 import '../../providers/background_prefs_provider.dart';
-import '../../providers/client_config_provider.dart';
 import '../../services/storage_service.dart';
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
 import 'background_picker.dart';
+import 'settings_hub.dart';
 import 'settings_model.dart';
 import 'settings_row.dart';
 import 'settings_surface_state.dart';
@@ -160,6 +160,7 @@ List<SettingsSection> clientSettingsSections() {
               kind: SettingKind.text,
               initial: '',
               rowBuilder: _backgroundPathRow,
+              bindingKey: 'rendering.background_image_file',
             ),
           ],
         ),
@@ -212,6 +213,7 @@ List<SettingsSection> clientSettingsSections() {
               hint: 'session header above the conversation',
               kind: SettingKind.toggle,
               initial: 'true',
+              tuiOnly: true,
             ),
             SettingRowSpec(
               key: 'rendering.sidebar_animation',
@@ -222,6 +224,7 @@ List<SettingsSection> clientSettingsSections() {
               hint: 'animated dispatch visualisation',
               kind: SettingKind.toggle,
               initial: 'true',
+              tuiOnly: true,
             ),
             SettingRowSpec(
               key: 'rendering.sidebar.show_metrics',
@@ -232,6 +235,7 @@ List<SettingsSection> clientSettingsSections() {
               hint: 'token and cost sparklines in the sidebar',
               kind: SettingKind.toggle,
               initial: 'true',
+              tuiOnly: true,
             ),
             SettingRowSpec(
               key: 'rendering.sidebar.show_activity_feed',
@@ -242,6 +246,7 @@ List<SettingsSection> clientSettingsSections() {
               hint: 'recent events in the sidebar',
               kind: SettingKind.toggle,
               initial: 'true',
+              tuiOnly: true,
             ),
           ],
         ),
@@ -301,6 +306,7 @@ List<SettingsSection> clientSettingsSections() {
               hint: 'lines moved per mouse wheel step',
               kind: SettingKind.number,
               initial: '3',
+              tuiOnly: true,
             ),
             SettingRowSpec(
               key: 'chat.auto_copy_on_release',
@@ -311,6 +317,7 @@ List<SettingsSection> clientSettingsSections() {
               hint: 'copy selected text as soon as you release the mouse',
               kind: SettingKind.toggle,
               initial: 'false',
+              tuiOnly: true,
             ),
           ],
         ),
@@ -493,6 +500,7 @@ List<SettingsSection> clientSettingsSections() {
               hint: 'suppress local toast notifications',
               kind: SettingKind.toggle,
               initial: 'false',
+              tuiOnly: true,
             ),
           ],
         ),
@@ -519,6 +527,7 @@ List<SettingsSection> clientSettingsSections() {
               kind: SettingKind.choice,
               options: <String>['once', 'twice', 'off'],
               initial: 'once',
+              tuiOnly: true,
             ),
             SettingRowSpec(
               key: 'vim.enabled',
@@ -529,6 +538,7 @@ List<SettingsSection> clientSettingsSections() {
               hint: 'use vim motions and modes in the composer',
               kind: SettingKind.toggle,
               initial: 'false',
+              tuiOnly: true,
             ),
             SettingRowSpec(
               key: 'keybindings.command_mode',
@@ -539,6 +549,7 @@ List<SettingsSection> clientSettingsSections() {
               hint: 'key that opens command mode',
               kind: SettingKind.text,
               initial: 'ctrl+x',
+              tuiOnly: true,
             ),
           ],
         ),
@@ -557,28 +568,26 @@ class _BackgroundShowRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final palette = CyberpunkColors.active;
     final prefs = ref.watch(backgroundPrefsProvider);
+    final binding = SettingsRowScope.maybeOf(context);
+    // While a background write is pending (or failed and awaiting retry or
+    // discard) show the pending value like the generic hub rows do, so a
+    // failed write does not snap back under the retry/discard save bar.
+    final hasPending = binding?.hasPending ?? false;
+    final show = hasPending ? binding!.pendingValue == true : prefs.show;
     return SettingsRow(
       label: 'show background image',
       help:
           'paints the background picture behind the app panels. turn off to '
           'hide it and keep a plain canvas colour instead',
       hint: 'show the background picture across the whole app',
+      dirty: hasPending,
       trailing: Switch(
-        value: prefs.show,
-        onChanged: (value) async {
-          try {
-            await ref
-                .read(clientConfigProvider.notifier)
-                .setValue('rendering.background_image', value);
-            if (ref.read(settingsRowWriteErrorProvider) != null) {
-              ref.read(settingsRowWriteErrorProvider.notifier).state = null;
-            }
-          } catch (e) {
-            ref.read(settingsRowWriteErrorProvider.notifier).state =
-                'could not save show background image: '
-                '${friendlySettingsError(e)}';
-          }
-        },
+        value: show,
+        onChanged: binding == null
+            ? null
+            : (value) async {
+                await binding.apply(value);
+              },
         activeTrackColor: palette.primary.withValues(alpha: 0.35),
         activeThumbColor: palette.primary,
         inactiveThumbColor: palette.textMuted,
@@ -600,7 +609,12 @@ class _BackgroundSelectRow extends ConsumerWidget {
     final palette = CyberpunkColors.active;
     final prefs = ref.watch(backgroundPrefsProvider);
     final customVisible = ref.watch(backgroundPathVisibleProvider);
-    final stored = prefs.file;
+    final binding = SettingsRowScope.maybeOf(context);
+    final hasPending = binding?.hasPending ?? false;
+    // A pending edit (optimistic or failed) drives the shown selection so a
+    // failed write stays visible until retried or discarded.
+    final pendingValue = hasPending ? binding!.pendingValue : null;
+    final stored = pendingValue is String ? pendingValue : prefs.file;
     final selected = stored.isNotEmpty
         ? stored
         : (customVisible
@@ -621,6 +635,7 @@ class _BackgroundSelectRow extends ConsumerWidget {
           'picks the picture painted behind the app. choose image file lets '
           'you point at your own png, jpg or webp picture on this computer',
       hint: 'built in picture or one of your own image files',
+      dirty: hasPending,
       trailing: DropdownButton<String>(
         value: options.contains(selected)
             ? selected
@@ -645,26 +660,14 @@ class _BackgroundSelectRow extends ConsumerWidget {
           for (final option in options)
             DropdownMenuItem<String>(value: option, child: Text(option)),
         ],
-        onChanged: prefs.show
+        onChanged: (prefs.show && binding != null)
             ? (value) async {
                 if (value == null) return;
                 if (value == _kBuiltInBackgroundOption) {
                   ref.read(backgroundPathVisibleProvider.notifier).state =
                       false;
-                  if (prefs.file.isNotEmpty) {
-                    try {
-                      await ref
-                          .read(clientConfigProvider.notifier)
-                          .setValue('rendering.background_image_file', '');
-                      if (ref.read(settingsRowWriteErrorProvider) != null) {
-                        ref.read(settingsRowWriteErrorProvider.notifier).state =
-                            null;
-                      }
-                    } catch (e) {
-                      ref.read(settingsRowWriteErrorProvider.notifier).state =
-                          'could not save background image: '
-                          '${friendlySettingsError(e)}';
-                    }
+                  if (stored.isNotEmpty) {
+                    await binding.apply('');
                   }
                 } else if (value == _kChooseBackgroundOption) {
                   ref.read(backgroundPathVisibleProvider.notifier).state = true;
@@ -711,21 +714,18 @@ class _BackgroundPathRowState extends ConsumerState<_BackgroundPathRow> {
       );
       return;
     }
-    setState(() => _error = null);
-    try {
-      await ref
-          .read(clientConfigProvider.notifier)
-          .setValue('rendering.background_image_file', stored);
-      if (mounted) {
-        ref.read(settingsRowWriteErrorProvider.notifier).state = null;
-      }
-    } catch (e) {
-      if (!mounted) return;
+    final binding = SettingsRowScope.maybeOf(context);
+    if (binding == null) {
       setState(
-        () => _error =
-            'could not save background image: ${friendlySettingsError(e)}',
+        () => _error = 'could not save background image: no settings hub',
       );
+      return;
     }
+    setState(() => _error = null);
+    // The write travels through the hub's dirty model so a failure leaves a
+    // retry/discard save-bar entry naming the error instead of failing
+    // silently.
+    await binding.apply(stored);
   }
 
   Future<void> _browse() async {
@@ -743,29 +743,25 @@ class _BackgroundPathRowState extends ConsumerState<_BackgroundPathRow> {
       return;
     }
     if (!mounted || stored == null) return;
-    try {
-      await ref
-          .read(clientConfigProvider.notifier)
-          .setValue('rendering.background_image_file', stored);
-      if (mounted) {
-        setState(() => _error = null);
-        ref.read(settingsRowWriteErrorProvider.notifier).state = null;
-      }
-    } catch (e) {
-      if (!mounted) return;
+    final binding = SettingsRowScope.maybeOf(context);
+    if (binding == null) {
       setState(
-        () => _error =
-            'could not save background image: ${friendlySettingsError(e)}',
+        () => _error = 'could not save background image: no settings hub',
       );
+      return;
     }
+    setState(() => _error = null);
+    await binding.apply(stored);
   }
 
   @override
   Widget build(BuildContext context) {
     final palette = CyberpunkColors.active;
+    final binding = SettingsRowScope.maybeOf(context);
     final visible =
         ref.watch(backgroundPathVisibleProvider) ||
-        ref.watch(backgroundPrefsProvider).file.isNotEmpty;
+        ref.watch(backgroundPrefsProvider).file.isNotEmpty ||
+        (binding?.hasPending ?? false);
     if (!visible) return const SizedBox.shrink();
     const help =
         'full path to your own background picture. it is copied into the '
@@ -862,27 +858,52 @@ class _BackgroundPathRowState extends ConsumerState<_BackgroundPathRow> {
 // Connection rows: persisted to local storage (host, port, keychain token).
 // Saved on Enter so the settings page never lists an unpersistable row in its
 // save bar (the old single panel had a separate 'save connection' button).
+// While a draft differs from the stored value the row shows a dirty dot and a
+// hint, and registers itself with [settingsNestedDirtyProvider] so the hub's
+// exit guard and section-switch guard warn before a draft is dropped.
 // ---------------------------------------------------------------------------
 
 Widget _connectionHostRow(BuildContext context) => const _ConnectionHostRow();
 
-class _ConnectionHostRow extends StatefulWidget {
+class _ConnectionHostRow extends ConsumerStatefulWidget {
   const _ConnectionHostRow();
 
   @override
-  State<_ConnectionHostRow> createState() => _ConnectionHostRowState();
+  ConsumerState<_ConnectionHostRow> createState() => _ConnectionHostRowState();
 }
 
-class _ConnectionHostRowState extends State<_ConnectionHostRow> {
-  late final TextEditingController _controller = TextEditingController(
-    text: StorageService.instance.getApiHost() ?? 'localhost',
-  );
+class _ConnectionHostRowState extends ConsumerState<_ConnectionHostRow> {
+  static const String _dirtySource = 'connection-host';
+
+  late final SettingsNestedDirtyTracker _dirtyTracker;
+  late final TextEditingController _controller;
+  late String _savedValue;
   String? _note;
+
+  bool get _dirty => _controller.text.trim() != _savedValue;
+
+  @override
+  void initState() {
+    super.initState();
+    _dirtyTracker = ref.read(settingsNestedDirtyProvider);
+    _controller = TextEditingController(
+      text: StorageService.instance.getApiHost() ?? 'localhost',
+    );
+    _savedValue = _controller.text.trim();
+  }
 
   @override
   void dispose() {
+    _dirtyTracker.setDirty(_dirtySource, false);
     _controller.dispose();
     super.dispose();
+  }
+
+  void _onChanged(String _) {
+    _dirtyTracker.setDirty(_dirtySource, _dirty);
+    setState(() {
+      if (_note != null) _note = null;
+    });
   }
 
   Future<void> _save(String raw) async {
@@ -901,18 +922,26 @@ class _ConnectionHostRowState extends State<_ConnectionHostRow> {
       return;
     }
     if (!mounted) return;
+    _savedValue = host;
+    _dirtyTracker.setDirty(_dirtySource, false);
     setState(() => _note = 'saved $host - restart or reconnect to apply');
   }
 
   @override
   Widget build(BuildContext context) {
     final palette = CyberpunkColors.active;
+    final dirty = _dirty;
     return SettingsRow(
       label: 'daemon host',
       help:
           'the address of the daemon. use localhost when the daemon runs on '
           'this computer',
-      hint: _note ?? 'hostname or ip of the machine running meept',
+      hint:
+          _note ??
+          (dirty
+              ? 'unsaved change - press enter to save'
+              : 'hostname or ip of the machine running meept'),
+      dirty: dirty,
       trailing: SizedBox(
         width: 180,
         child: TextField(
@@ -939,6 +968,7 @@ class _ConnectionHostRowState extends State<_ConnectionHostRow> {
               borderSide: BorderSide(color: palette.primary),
             ),
           ),
+          onChanged: _onChanged,
           onSubmitted: _save,
         ),
       ),
@@ -948,23 +978,45 @@ class _ConnectionHostRowState extends State<_ConnectionHostRow> {
 
 Widget _connectionPortRow(BuildContext context) => const _ConnectionPortRow();
 
-class _ConnectionPortRow extends StatefulWidget {
+class _ConnectionPortRow extends ConsumerStatefulWidget {
   const _ConnectionPortRow();
 
   @override
-  State<_ConnectionPortRow> createState() => _ConnectionPortRowState();
+  ConsumerState<_ConnectionPortRow> createState() => _ConnectionPortRowState();
 }
 
-class _ConnectionPortRowState extends State<_ConnectionPortRow> {
-  late final TextEditingController _controller = TextEditingController(
-    text: '${StorageService.instance.getApiPort() ?? 8081}',
-  );
+class _ConnectionPortRowState extends ConsumerState<_ConnectionPortRow> {
+  static const String _dirtySource = 'connection-port';
+
+  late final SettingsNestedDirtyTracker _dirtyTracker;
+  late final TextEditingController _controller;
+  late String _savedValue;
   String? _note;
+
+  bool get _dirty => _controller.text.trim() != _savedValue;
+
+  @override
+  void initState() {
+    super.initState();
+    _dirtyTracker = ref.read(settingsNestedDirtyProvider);
+    _controller = TextEditingController(
+      text: '${StorageService.instance.getApiPort() ?? 8081}',
+    );
+    _savedValue = _controller.text.trim();
+  }
 
   @override
   void dispose() {
+    _dirtyTracker.setDirty(_dirtySource, false);
     _controller.dispose();
     super.dispose();
+  }
+
+  void _onChanged(String _) {
+    _dirtyTracker.setDirty(_dirtySource, _dirty);
+    setState(() {
+      if (_note != null) _note = null;
+    });
   }
 
   Future<void> _save(String raw) async {
@@ -983,18 +1035,26 @@ class _ConnectionPortRowState extends State<_ConnectionPortRow> {
       return;
     }
     if (!mounted) return;
+    _savedValue = '$port';
+    _dirtyTracker.setDirty(_dirtySource, false);
     setState(() => _note = 'saved port $port - restart or reconnect to apply');
   }
 
   @override
   Widget build(BuildContext context) {
     final palette = CyberpunkColors.active;
+    final dirty = _dirty;
     return SettingsRow(
       label: 'daemon port',
       help:
           'the http port the daemon listens on. change it only if the daemon '
           'config uses a different port',
-      hint: _note ?? 'api port, default 8081',
+      hint:
+          _note ??
+          (dirty
+              ? 'unsaved change - press enter to save'
+              : 'api port, default 8081'),
+      dirty: dirty,
       trailing: SizedBox(
         width: 90,
         child: TextField(
@@ -1022,6 +1082,7 @@ class _ConnectionPortRowState extends State<_ConnectionPortRow> {
               borderSide: BorderSide(color: palette.primary),
             ),
           ),
+          onChanged: _onChanged,
           onSubmitted: _save,
         ),
       ),
@@ -1040,13 +1101,33 @@ class _ConnectionTokenRow extends ConsumerStatefulWidget {
 }
 
 class _ConnectionTokenRowState extends ConsumerState<_ConnectionTokenRow> {
+  static const String _dirtySource = 'connection-token';
+
+  late final SettingsNestedDirtyTracker _dirtyTracker;
   final TextEditingController _controller = TextEditingController();
+  String _savedValue = '';
   String? _note;
+
+  bool get _dirty => _controller.text.trim() != _savedValue;
+
+  @override
+  void initState() {
+    super.initState();
+    _dirtyTracker = ref.read(settingsNestedDirtyProvider);
+  }
 
   @override
   void dispose() {
+    _dirtyTracker.setDirty(_dirtySource, false);
     _controller.dispose();
     super.dispose();
+  }
+
+  void _onChanged(String _) {
+    _dirtyTracker.setDirty(_dirtySource, _dirty);
+    setState(() {
+      if (_note != null) _note = null;
+    });
   }
 
   Future<void> _save(String raw) async {
@@ -1065,6 +1146,8 @@ class _ConnectionTokenRowState extends ConsumerState<_ConnectionTokenRow> {
       return;
     }
     if (!mounted) return;
+    _savedValue = token;
+    _dirtyTracker.setDirty(_dirtySource, false);
     ref.read(apiKeyRevisionProvider.notifier).state++;
     final savedNote = token.isEmpty
         ? 'token cleared - no token configured'
@@ -1077,12 +1160,18 @@ class _ConnectionTokenRowState extends ConsumerState<_ConnectionTokenRow> {
   @override
   Widget build(BuildContext context) {
     final palette = CyberpunkColors.active;
+    final dirty = _dirty;
     return SettingsRow(
       label: 'api token',
       help:
           'the shared secret for this client. generate one with meept token '
           'generate --save on the daemon host',
-      hint: _note ?? 'required when the daemon has auth enabled',
+      hint:
+          _note ??
+          (dirty
+              ? 'unsaved change - press enter to save'
+              : 'required when the daemon has auth enabled'),
+      dirty: dirty,
       trailing: SizedBox(
         width: 180,
         child: TextField(
@@ -1110,6 +1199,7 @@ class _ConnectionTokenRowState extends ConsumerState<_ConnectionTokenRow> {
               borderSide: BorderSide(color: palette.primary),
             ),
           ),
+          onChanged: _onChanged,
           onSubmitted: _save,
         ),
       ),

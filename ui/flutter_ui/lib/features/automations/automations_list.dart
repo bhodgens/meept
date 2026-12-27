@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../models/api_models.dart';
@@ -108,7 +109,7 @@ enum AutomationAction { pause, resume, run, delete }
 /// resume / delete). dsh's sidebar "Automation tasks" list is the parity
 /// target; filter + search state live in [AutomationsTab] (same split as
 /// queue_tab.dart / queue_list.dart).
-class AutomationsList extends ConsumerWidget {
+class AutomationsList extends ConsumerStatefulWidget {
   const AutomationsList({super.key, required this.onOpenDetail});
 
   /// Row-tap hook. Leaf 04/03 wires this to automation_detail; 04/02
@@ -117,57 +118,162 @@ class AutomationsList extends ConsumerWidget {
   final void Function(AutomationJobView job) onOpenDetail;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<AutomationsList> createState() => _AutomationsListState();
+}
+
+class _AutomationsListState extends ConsumerState<AutomationsList> {
+  final FocusNode _focusNode = FocusNode(debugLabel: 'automations-list');
+  int _cursor = -1;
+
+  /// GlobalKey per row's PopupMenuButton so the `a` key can open the same
+  /// actions menu the pointer opens (footer hint: `a actions`).
+  final Map<String, GlobalKey<PopupMenuButtonState<AutomationAction>>>
+  _menuKeys = {};
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _focusNode.requestFocus();
+    });
+  }
+
+  @override
+  void dispose() {
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  GlobalKey<PopupMenuButtonState<AutomationAction>> _menuKeyFor(String id) {
+    return _menuKeys.putIfAbsent(
+      id,
+      () => GlobalKey<PopupMenuButtonState<AutomationAction>>(
+        debugLabel: 'automations-menu-$id',
+      ),
+    );
+  }
+
+  List<AutomationJobView> _visibleJobs() {
+    final state = ref.read(automationProvider);
+    final filter = ref.read(automationFilterProvider);
+    final query = ref.read(automationSearchProvider);
+    return applyAutomationFilters(state.jobs, filter, query);
+  }
+
+  /// Footer hint parity (`j/k navigate · enter open · a actions`): j/k and
+  /// the arrow keys move the row cursor, enter opens the detail, and `a`
+  /// opens the selected row's actions menu.
+  KeyEventResult _handleKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent || !node.hasFocus) {
+      return KeyEventResult.ignored;
+    }
+    final visible = _visibleJobs();
+    if (visible.isEmpty) return KeyEventResult.ignored;
+    final key = event.logicalKey;
+    final down =
+        key == LogicalKeyboardKey.arrowDown || key == LogicalKeyboardKey.keyJ;
+    final up =
+        key == LogicalKeyboardKey.arrowUp || key == LogicalKeyboardKey.keyK;
+    final enter =
+        key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter;
+    final actions = key == LogicalKeyboardKey.keyA;
+    if (!down && !up && !enter && !actions) {
+      return KeyEventResult.ignored;
+    }
+
+    final clamped = _cursor.clamp(0, visible.length - 1);
+    final current = _cursor < 0 ? -1 : clamped;
+
+    if (down) {
+      final next = current < 0 ? 0 : (current + 1).clamp(0, visible.length - 1);
+      setState(() => _cursor = next);
+      return KeyEventResult.handled;
+    }
+    if (up) {
+      final next = current < 0 ? 0 : (current - 1).clamp(0, visible.length - 1);
+      setState(() => _cursor = next);
+      return KeyEventResult.handled;
+    }
+
+    // enter / a act on the selected row; with no cursor yet, select the first.
+    final target = current < 0 ? 0 : current;
+    if (_cursor != target) setState(() => _cursor = target);
+    final job = visible[target];
+    if (enter) {
+      if (!job.isEnded) widget.onOpenDetail(job);
+      return KeyEventResult.handled;
+    }
+    if (!job.isRunning) {
+      _menuKeyFor(job.id).currentState?.showButtonMenu();
+    }
+    return KeyEventResult.handled;
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final state = ref.watch(automationProvider);
     final filter = ref.watch(automationFilterProvider);
     final query = ref.watch(automationSearchProvider);
     final visible = applyAutomationFilters(state.jobs, filter, query);
 
+    Widget body;
     if (state.isLoading && visible.isEmpty) {
-      return const Expanded(child: Center(child: CircularProgressIndicator()));
-    }
-    if (state.error != null && visible.isEmpty) {
-      return Expanded(
-        child: Center(
-          child: Text(
-            'error: ${state.error}',
-            style: CyberpunkTypography.bodySmall.copyWith(
-              color: CyberpunkColors.redAlert,
-            ),
-            textAlign: TextAlign.center,
+      body = const Center(child: CircularProgressIndicator());
+    } else if (state.error != null && visible.isEmpty) {
+      body = Center(
+        child: Text(
+          'error: ${state.error}',
+          style: CyberpunkTypography.bodySmall.copyWith(
+            color: CyberpunkColors.redAlert,
+          ),
+          textAlign: TextAlign.center,
+        ),
+      );
+    } else if (visible.isEmpty) {
+      body = Center(
+        child: Text(
+          state.jobs.isEmpty
+              ? 'no automations yet — create one via the scheduler'
+              : 'nothing matches this filter',
+          style: CyberpunkTypography.bodySmall.copyWith(
+            color: CyberpunkColors.midGray,
           ),
         ),
       );
-    }
-    if (visible.isEmpty) {
-      return Expanded(
-        child: Center(
-          child: Text(
-            state.jobs.isEmpty
-                ? 'no automations yet — create one via the scheduler'
-                : 'nothing matches this filter',
-            style: CyberpunkTypography.bodySmall.copyWith(
-              color: CyberpunkColors.midGray,
-            ),
-          ),
-        ),
+    } else {
+      final selected = _cursor >= visible.length ? -1 : _cursor;
+      body = ListView.builder(
+        itemCount: visible.length,
+        itemBuilder: (context, index) {
+          final job = visible[index];
+          return _AutomationRow(
+            job: job,
+            selected: index == selected,
+            menuKey: _menuKeyFor(job.id),
+            onOpenDetail: widget.onOpenDetail,
+          );
+        },
       );
     }
 
     return Expanded(
-      child: ListView.builder(
-        itemCount: visible.length,
-        itemBuilder: (context, index) =>
-            _AutomationRow(job: visible[index], onOpenDetail: onOpenDetail),
-      ),
+      child: Focus(focusNode: _focusNode, onKeyEvent: _handleKey, child: body),
     );
   }
 }
 
 class _AutomationRow extends ConsumerWidget {
-  const _AutomationRow({required this.job, required this.onOpenDetail});
+  const _AutomationRow({
+    required this.job,
+    required this.selected,
+    required this.menuKey,
+    required this.onOpenDetail,
+  });
 
   final AutomationJobView job;
+  final bool selected;
+  final GlobalKey<PopupMenuButtonState<AutomationAction>> menuKey;
   final void Function(AutomationJobView job) onOpenDetail;
 
   @override
@@ -183,67 +289,76 @@ class _AutomationRow extends ConsumerWidget {
       'config': const <String, dynamic>{},
     };
 
-    return InkWell(
-      key: ValueKey('automation-${job.id}'),
-      onTap: ended ? null : () => onOpenDetail(job),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        decoration: BoxDecoration(
-          border: Border(
-            left: BorderSide(color: statusColor, width: 2),
-            bottom: BorderSide(
-              color: CyberpunkColors.midGray.withValues(alpha: 0.15),
-              width: 1,
+    return Semantics(
+      selected: selected,
+      child: InkWell(
+        key: ValueKey('automation-${job.id}'),
+        onTap: ended ? null : () => onOpenDetail(job),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          decoration: BoxDecoration(
+            color: selected
+                ? CyberpunkColors.orangeDark.withValues(alpha: 0.25)
+                : null,
+            border: Border(
+              left: BorderSide(
+                color: selected ? CyberpunkColors.orangeDark : statusColor,
+                width: selected ? 3 : 2,
+              ),
+              bottom: BorderSide(
+                color: CyberpunkColors.midGray.withValues(alpha: 0.15),
+                width: 1,
+              ),
             ),
           ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    job.name.isEmpty ? job.id : job.name,
-                    style: CyberpunkTypography.bodyMedium.copyWith(
-                      color: CyberpunkColors.greenSuccess,
-                      fontFamily: 'SourceCodePro',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      job.name.isEmpty ? job.id : job.name,
+                      style: CyberpunkTypography.bodyMedium.copyWith(
+                        color: CyberpunkColors.greenSuccess,
+                        fontFamily: 'SourceCodePro',
+                      ),
+                      overflow: TextOverflow.ellipsis,
                     ),
-                    overflow: TextOverflow.ellipsis,
                   ),
-                ),
-                if (ended)
-                  _pill('ended', CyberpunkColors.midGray)
-                else
-                  _pill(job.statusLabel, statusColor),
-                const SizedBox(width: 4),
-                _ActionsMenu(job: job),
-              ],
-            ),
-            const SizedBox(height: 4),
-            Text(
-              friendlyScheduleLabel(rawItem),
-              style: CyberpunkTypography.bodySmall.copyWith(
-                color: CyberpunkColors.midGray,
-                fontFamily: 'SourceCodePro',
+                  if (ended)
+                    _pill('ended', CyberpunkColors.midGray)
+                  else
+                    _pill(job.statusLabel, statusColor),
+                  const SizedBox(width: 4),
+                  _ActionsMenu(job: job, menuKey: menuKey),
+                ],
               ),
-              overflow: TextOverflow.ellipsis,
-            ),
-            if (job.nextRun != null && !ended)
+              const SizedBox(height: 4),
               Text(
-                'next run: ${_localTimestamp(job.nextRun!)}',
+                friendlyScheduleLabel(rawItem),
                 style: CyberpunkTypography.bodySmall.copyWith(
+                  color: CyberpunkColors.midGray,
                   fontFamily: 'SourceCodePro',
                 ),
+                overflow: TextOverflow.ellipsis,
               ),
-            if (job.lastActionError.isNotEmpty)
-              Text(
-                job.lastActionError.toLowerCase(),
-                style: CyberpunkTypography.bodySmall.copyWith(
-                  color: CyberpunkColors.redAlert,
+              if (job.nextRun != null && !ended)
+                Text(
+                  'next run: ${_localTimestamp(job.nextRun!)}',
+                  style: CyberpunkTypography.bodySmall.copyWith(
+                    fontFamily: 'SourceCodePro',
+                  ),
                 ),
-              ),
-          ],
+              if (job.lastActionError.isNotEmpty)
+                Text(
+                  job.lastActionError.toLowerCase(),
+                  style: CyberpunkTypography.bodySmall.copyWith(
+                    color: CyberpunkColors.redAlert,
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -278,66 +393,73 @@ class _AutomationRow extends ConsumerWidget {
 /// Row menu: the ONLY mutation surface for a job (leaf 04/02 review rule).
 /// delete confirms first with focus on cancel (repo norm + dsh parity).
 class _ActionsMenu extends ConsumerWidget {
-  const _ActionsMenu({required this.job});
+  const _ActionsMenu({required this.job, required this.menuKey});
 
   final AutomationJobView job;
+  final GlobalKey<PopupMenuButtonState<AutomationAction>> menuKey;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final notifier = ref.read(automationProvider.notifier);
     final ended = job.isEnded;
 
-    return PopupMenuButton<AutomationAction>(
+    return KeyedSubtree(
       key: ValueKey('automation-${job.id}-actions'),
-      tooltip: 'actions',
-      enabled: !job.isRunning,
-      color: CyberpunkColors.darkGray,
-      padding: EdgeInsets.zero,
-      itemBuilder: (context) => [
-        if (!ended)
+      child: PopupMenuButton<AutomationAction>(
+        key: menuKey,
+        tooltip: 'actions',
+        enabled: !job.isRunning,
+        color: CyberpunkColors.darkGray,
+        padding: EdgeInsets.zero,
+        itemBuilder: (context) => [
+          if (!ended)
+            PopupMenuItem(
+              key: ValueKey('automation-${job.id}-run'),
+              value: AutomationAction.run,
+              child: const Text(
+                'run now',
+                style: CyberpunkTypography.bodySmall,
+              ),
+            ),
+          if (job.enabled && !ended)
+            PopupMenuItem(
+              key: ValueKey('automation-${job.id}-pause'),
+              value: AutomationAction.pause,
+              child: const Text('pause', style: CyberpunkTypography.bodySmall),
+            ),
+          if (!job.enabled && !ended)
+            PopupMenuItem(
+              key: ValueKey('automation-${job.id}-resume'),
+              value: AutomationAction.resume,
+              child: const Text('resume', style: CyberpunkTypography.bodySmall),
+            ),
           PopupMenuItem(
-            key: ValueKey('automation-${job.id}-run'),
-            value: AutomationAction.run,
-            child: const Text('run now', style: CyberpunkTypography.bodySmall),
-          ),
-        if (job.enabled && !ended)
-          PopupMenuItem(
-            key: ValueKey('automation-${job.id}-pause'),
-            value: AutomationAction.pause,
-            child: const Text('pause', style: CyberpunkTypography.bodySmall),
-          ),
-        if (!job.enabled && !ended)
-          PopupMenuItem(
-            key: ValueKey('automation-${job.id}-resume'),
-            value: AutomationAction.resume,
-            child: const Text('resume', style: CyberpunkTypography.bodySmall),
-          ),
-        PopupMenuItem(
-          key: ValueKey('automation-${job.id}-delete'),
-          value: AutomationAction.delete,
-          child: Text(
-            'delete',
-            style: CyberpunkTypography.bodySmall.copyWith(
-              color: CyberpunkColors.redAlert,
+            key: ValueKey('automation-${job.id}-delete'),
+            value: AutomationAction.delete,
+            child: Text(
+              'delete',
+              style: CyberpunkTypography.bodySmall.copyWith(
+                color: CyberpunkColors.redAlert,
+              ),
             ),
           ),
+        ],
+        onSelected: (action) {
+          switch (action) {
+            case AutomationAction.run:
+              notifier.runNow(job.id);
+            case AutomationAction.pause:
+              notifier.pause(job.id);
+            case AutomationAction.resume:
+              notifier.resume(job.id);
+            case AutomationAction.delete:
+              _confirmDelete(context, ref);
+          }
+        },
+        child: const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 4),
+          child: Icon(Icons.more_horiz, size: 18),
         ),
-      ],
-      onSelected: (action) {
-        switch (action) {
-          case AutomationAction.run:
-            notifier.runNow(job.id);
-          case AutomationAction.pause:
-            notifier.pause(job.id);
-          case AutomationAction.resume:
-            notifier.resume(job.id);
-          case AutomationAction.delete:
-            _confirmDelete(context, ref);
-        }
-      },
-      child: const Padding(
-        padding: EdgeInsets.symmetric(horizontal: 4),
-        child: Icon(Icons.more_horiz, size: 18),
       ),
     );
   }

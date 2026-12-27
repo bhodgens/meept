@@ -58,7 +58,11 @@ const _orchestratorFields = <_OrchestratorField>[
 /// block via PUT /api/v1/config/orchestrator (daemon merges it back
 /// atomically, preserving all other top-level keys).
 class OrchestratorConfigEditor extends ConsumerStatefulWidget {
-  const OrchestratorConfigEditor({super.key, this.onDirtyChanged});
+  const OrchestratorConfigEditor({
+    super.key,
+    this.onDirtyChanged,
+    this.reloadToken = 0,
+  });
 
   /// Reports this editor's unsaved-changes state to its parent.
   ///
@@ -67,6 +71,11 @@ class OrchestratorConfigEditor extends ConsumerStatefulWidget {
   /// exit guard has to see it or the shared back control and esc drop the
   /// edits without asking.
   final ValueChanged<bool>? onDirtyChanged;
+
+  /// Bumped by the legacy panel after a raw meept.json5 save so this editor
+  /// re-reads the block the save may have changed (issue #342). Unsaved edits
+  /// here are kept: the reload is skipped while [_hasChanges] is true.
+  final int reloadToken;
 
   @override
   ConsumerState<OrchestratorConfigEditor> createState() =>
@@ -94,6 +103,17 @@ class _OrchestratorConfigEditorState
     super.initState();
     _client = ref.read(sdkClientProvider);
     _load();
+  }
+
+  @override
+  void didUpdateWidget(covariant OrchestratorConfigEditor oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // A raw save of the same meept.json5 may have changed the orchestrator
+    // block; reload the clean editor. Unsaved local edits are never dropped
+    // by a sibling save (issue #342).
+    if (widget.reloadToken != oldWidget.reloadToken && !_hasChanges) {
+      _load();
+    }
   }
 
   Future<void> _load() async {

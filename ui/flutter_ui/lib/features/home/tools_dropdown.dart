@@ -14,6 +14,7 @@ const Map<String, String> toolRoutePaths = {
   'branches': '/tools/branches',
   'skills': '/tools/skills',
   'memory': '/tools/memory',
+  'memory-review': '/tools/memory-review',
   'reflection': '/tools/reflection',
   'changes': '/tools/changes',
   'prompts': '/tools/prompts',
@@ -102,6 +103,16 @@ const List<ToolEntry> kToolEntries = [
     group: 'recall',
     icon: Icons.memory,
     route: '/tools/memory',
+  ),
+  // Issue #355 (QA-33): memory review is a directory tool as well as a
+  // palette row and registered route.
+  ToolEntry(
+    id: 'memory-review',
+    label: 'memory review',
+    description: 'review queued memory claims with apply or reject',
+    group: 'recall',
+    icon: Icons.fact_check_outlined,
+    route: '/tools/memory-review',
   ),
   ToolEntry(
     id: 'search',
@@ -201,6 +212,10 @@ ToolEntry? toolEntryFor(String toolId) {
 /// stays unchanged.
 const Map<String, IconData> knownTools = {
   'memory': Icons.memory,
+  // Issue #355 (QA-33): memory review is a tool panel again - it has a
+  // registered route (/tools/memory-review), shared ToolPanelShell chrome,
+  // and the palette's `v` row navigates to it instead of a raw page push.
+  'memory-review': Icons.fact_check_outlined,
   'changes': Icons.compare_arrows,
   'skills': Icons.auto_awesome,
   'reflection': Icons.self_improvement,

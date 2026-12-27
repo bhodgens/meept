@@ -259,6 +259,8 @@ class _PromptPanelState extends ConsumerState<PromptPanel> {
     return Semantics(
       button: true,
       label: 'open prompt ${summary.name.toLowerCase()}',
+      excludeSemantics: true,
+      onTap: () => _openDetail(summary),
       child: InkWell(
         onTap: () => _openDetail(summary),
         child: Container(
@@ -710,6 +712,8 @@ class _PromptDetailRouteState extends ConsumerState<_PromptDetailRoute> {
       button: true,
       enabled: !disabled,
       label: label,
+      excludeSemantics: true,
+      onTap: onTap,
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(2),

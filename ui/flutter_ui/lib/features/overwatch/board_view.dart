@@ -21,6 +21,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart' as intl;
 
@@ -48,12 +49,93 @@ class _BoardViewState extends ConsumerState<BoardView> {
   /// selectedProjectProvider means "drill mode", not "board filtered".
   String _projectId = '';
 
+  /// Keyboard cursor over the visible mission grid (footer hint:
+  /// `j/k navigate · enter select`). -1 = nothing selected yet.
+  final FocusNode _focusNode = FocusNode(debugLabel: 'overwatch-board');
+  int _cursor = -1;
+
   /// Wall clock of the last fully-successful poll, updated via ref.listen —
   /// drives the stale banner's "showing data from HH:MM" line (T3) without
   /// touching the frozen provider state shape.
   DateTime? _lastGoodAt;
 
   static final intl.DateFormat _clock = intl.DateFormat('HH:mm');
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _focusNode.requestFocus();
+    });
+  }
+
+  @override
+  void dispose() {
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  void _enterDrill(_MissionEntry entry) {
+    ref.read(selectedProjectProvider.notifier).state = entry.projectId;
+    ref.read(selectedMissionProvider.notifier).state = entry.mission;
+  }
+
+  /// Footer hint parity: j/k and the arrow keys move the mission card cursor,
+  /// enter opens the selected mission (board -> drill handoff).
+  KeyEventResult _handleKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent || !node.hasFocus) {
+      return KeyEventResult.ignored;
+    }
+    final state = ref.read(overwatchProvider);
+    final projectIds = state.resultsByProject.keys.toList()..sort();
+    final scoped = _scopedMissions(projectIds, state);
+    if (scoped.isEmpty) return KeyEventResult.ignored;
+    final key = event.logicalKey;
+    final down =
+        key == LogicalKeyboardKey.arrowDown || key == LogicalKeyboardKey.keyJ;
+    final up =
+        key == LogicalKeyboardKey.arrowUp || key == LogicalKeyboardKey.keyK;
+    final select =
+        key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter;
+    if (!down && !up && !select) return KeyEventResult.ignored;
+
+    final clamped = _cursor.clamp(0, scoped.length - 1);
+    final current = _cursor < 0 ? -1 : clamped;
+    final int next;
+    if (down) {
+      next = current < 0 ? 0 : (current + 1).clamp(0, scoped.length - 1);
+    } else if (up) {
+      next = current < 0 ? 0 : (current - 1).clamp(0, scoped.length - 1);
+    } else {
+      next = current < 0 ? 0 : current;
+    }
+    setState(() => _cursor = next);
+    if (select) _enterDrill(scoped[next]);
+    return KeyEventResult.handled;
+  }
+
+  /// Visible mission grid rows: scoped by the rail filter, unassigned last.
+  List<_MissionEntry> _scopedMissions(
+    List<String> projectIds,
+    OverwatchState state,
+  ) {
+    final scoped = <_MissionEntry>[];
+    for (final id in projectIds) {
+      if (_projectId.isNotEmpty && id != _projectId) continue;
+      for (final mission in state.resultsByProject[id]!.missions) {
+        scoped.add(_MissionEntry(id, mission));
+      }
+    }
+    // Unassigned missions (no employee bound) sort to the end of any view.
+    scoped.sort((a, b) {
+      final au = a.mission.goal.employeeId.isEmpty ? 1 : 0;
+      final bu = b.mission.goal.employeeId.isEmpty ? 1 : 0;
+      if (au != bu) return au.compareTo(bu);
+      return a.goalId.compareTo(b.goalId);
+    });
+    return scoped;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -74,29 +156,33 @@ class _BoardViewState extends ConsumerState<BoardView> {
 
     final projectIds = state.resultsByProject.keys.toList()..sort();
 
-    return Container(
-      key: const ValueKey('overwatch-board-view'),
-      color: OverwatchColors.background,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // Refresh-in-place marker: a poll over existing data paints the
-          // thin bar instead of blanking or freezing the board (owner ask:
-          // explicit in-flight states on every fetch-driven surface).
-          if (state.isLoading && projectIds.isNotEmpty) const LoadBar(),
-          if (state.stale && state.error != null) _staleBanner(state),
-          Expanded(
-            child: projectIds.isEmpty
-                ? _emptyOrLoading(state)
-                : Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _rail(projectIds, state, attention),
-                      Expanded(child: _grid(projectIds, state, attention)),
-                    ],
-                  ),
-          ),
-        ],
+    return Focus(
+      focusNode: _focusNode,
+      onKeyEvent: _handleKey,
+      child: Container(
+        key: const ValueKey('overwatch-board-view'),
+        color: OverwatchColors.background,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Refresh-in-place marker: a poll over existing data paints the
+            // thin bar instead of blanking or freezing the board (owner ask:
+            // explicit in-flight states on every fetch-driven surface).
+            if (state.isLoading && projectIds.isNotEmpty) const LoadBar(),
+            if (state.stale && state.error != null) _staleBanner(state),
+            Expanded(
+              child: projectIds.isEmpty
+                  ? _emptyOrLoading(state)
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _rail(projectIds, state, attention),
+                        Expanded(child: _grid(projectIds, state, attention)),
+                      ],
+                    ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -196,7 +282,10 @@ class _BoardViewState extends ConsumerState<BoardView> {
             ),
             asks: attention.length,
             costUsd: _totalCost(state, projectIds, null),
-            onTap: () => setState(() => _projectId = ''),
+            onTap: () => setState(() {
+              _projectId = '';
+              _cursor = -1;
+            }),
           ),
           for (final id in projectIds)
             _projectCard(
@@ -209,7 +298,10 @@ class _BoardViewState extends ConsumerState<BoardView> {
               // Same-source asks: count the attentionProvider list.
               asks: attention.where((a) => a.projectId == id).length,
               costUsd: _totalCost(state, projectIds, id),
-              onTap: () => setState(() => _projectId = id),
+              onTap: () => setState(() {
+                _projectId = id;
+                _cursor = -1;
+              }),
             ),
         ],
       ),
@@ -308,20 +400,8 @@ class _BoardViewState extends ConsumerState<BoardView> {
     OverwatchState state,
     List<AttentionItem> attention,
   ) {
-    final scoped = <_MissionEntry>[];
-    for (final id in projectIds) {
-      if (_projectId.isNotEmpty && id != _projectId) continue;
-      for (final mission in state.resultsByProject[id]!.missions) {
-        scoped.add(_MissionEntry(id, mission));
-      }
-    }
-    // Unassigned missions (no employee bound) sort to the end of any view.
-    scoped.sort((a, b) {
-      final au = a.mission.goal.employeeId.isEmpty ? 1 : 0;
-      final bu = b.mission.goal.employeeId.isEmpty ? 1 : 0;
-      if (au != bu) return au.compareTo(bu);
-      return a.goalId.compareTo(b.goalId);
-    });
+    final scoped = _scopedMissions(projectIds, state);
+    final selected = _cursor >= scoped.length ? -1 : _cursor;
 
     if (scoped.isEmpty) {
       return Center(
@@ -343,111 +423,125 @@ class _BoardViewState extends ConsumerState<BoardView> {
         spacing: 14,
         runSpacing: 14,
         children: [
-          for (final entry in scoped)
+          for (var i = 0; i < scoped.length; i++)
             _missionCard(
-              entry,
+              scoped[i],
+              i,
               // Asks badge = count of the SAME attentionProvider list for
               // this goal (T2 same-source pin — never a second query).
-              attention.where((a) => a.goalId == entry.mission.goal.id).length,
+              attention
+                  .where((a) => a.goalId == scoped[i].mission.goal.id)
+                  .length,
+              selected: i == selected,
             ),
         ],
       ),
     );
   }
 
-  Widget _missionCard(_MissionEntry entry, int asks) {
+  Widget _missionCard(
+    _MissionEntry entry,
+    int index,
+    int asks, {
+    required bool selected,
+  }) {
     final goal = entry.mission.goal;
     final objective = goal.objective.isEmpty ? goal.id : goal.objective;
-    return InkWell(
-      key: ValueKey('overwatch-mission-card-${goal.id}'),
-      onTap: () {
-        // Drill handoff: mission tap is what enters drill mode — project
-        // first (shell swaps board->drill), then the mission detail focus
-        // for leaf 05's panes.
-        ref.read(selectedProjectProvider.notifier).state = entry.projectId;
-        ref.read(selectedMissionProvider.notifier).state = entry.mission;
-      },
-      child: Container(
-        width: _missionCardWidth,
-        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
-        decoration: BoxDecoration(
-          color: OverwatchColors.surface,
-          border: Border.all(color: OverwatchColors.border),
-          borderRadius: BorderRadius.circular(4),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              children: [
-                _dot(_statusColor(goal.state)),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    objective,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: CyberpunkTypography.bodyMedium.copyWith(
+    return Semantics(
+      selected: selected,
+      child: InkWell(
+        key: ValueKey('overwatch-mission-card-${goal.id}'),
+        onTap: () {
+          // Drill handoff: mission tap is what enters drill mode — project
+          // first (shell swaps board->drill), then the mission detail focus
+          // for leaf 05's panes.
+          setState(() => _cursor = index);
+          _enterDrill(entry);
+        },
+        child: Container(
+          width: _missionCardWidth,
+          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
+          decoration: BoxDecoration(
+            color: OverwatchColors.surface,
+            border: Border.all(
+              color: selected ? OverwatchColors.accent : OverwatchColors.border,
+            ),
+            borderRadius: BorderRadius.circular(4),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  _dot(_statusColor(goal.state)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      objective,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: CyberpunkTypography.bodyMedium.copyWith(
+                        color: OverwatchColors.textPrimary,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  _asksBadge(asks),
+                ],
+              ),
+              const SizedBox(height: 7),
+              Row(
+                children: [
+                  Expanded(
+                    flex: 2,
+                    child: Text(
+                      goal.employeeId.isEmpty ? 'unassigned' : goal.employeeId,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: CyberpunkTypography.bodySmall.copyWith(
+                        color: OverwatchColors.textMuted,
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: Text(
+                      '${goal.roundsStarted}/${goal.maxRounds} rounds',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.right,
+                      style: CyberpunkTypography.bodySmall.copyWith(
+                        color: OverwatchColors.textMuted,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 7),
+              Row(
+                children: [
+                  Text(
+                    '\$${entry.mission.rollup.costUsd.toStringAsFixed(2)}',
+                    style: CyberpunkTypography.bodySmall.copyWith(
                       color: OverwatchColors.textPrimary,
                     ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                _asksBadge(asks),
-              ],
-            ),
-            const SizedBox(height: 7),
-            Row(
-              children: [
-                Expanded(
-                  flex: 2,
-                  child: Text(
-                    goal.employeeId.isEmpty ? 'unassigned' : goal.employeeId,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: CyberpunkTypography.bodySmall.copyWith(
-                      color: OverwatchColors.textMuted,
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '${entry.mission.plans.length} plans · ${entry.mission.tasks.length} tasks',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.right,
+                      style: CyberpunkTypography.bodySmall.copyWith(
+                        color: OverwatchColors.textMuted,
+                      ),
                     ),
                   ),
-                ),
-                Expanded(
-                  child: Text(
-                    '${goal.roundsStarted}/${goal.maxRounds} rounds',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.right,
-                    style: CyberpunkTypography.bodySmall.copyWith(
-                      color: OverwatchColors.textMuted,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 7),
-            Row(
-              children: [
-                Text(
-                  '\$${entry.mission.rollup.costUsd.toStringAsFixed(2)}',
-                  style: CyberpunkTypography.bodySmall.copyWith(
-                    color: OverwatchColors.textPrimary,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    '${entry.mission.plans.length} plans · ${entry.mission.tasks.length} tasks',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.right,
-                    style: CyberpunkTypography.bodySmall.copyWith(
-                      color: OverwatchColors.textMuted,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );

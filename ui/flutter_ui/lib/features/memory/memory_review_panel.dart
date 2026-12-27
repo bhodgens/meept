@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../providers/providers.dart';
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
+import '../../widgets/tool_panel_shell.dart';
 
 /// Human-review panel over the auto-claim review queue.
 ///
@@ -20,8 +21,10 @@ import '../../theme/typography.dart';
 class MemoryReviewPanel extends ConsumerStatefulWidget {
   const MemoryReviewPanel({super.key});
 
-  /// Static builder so the command palette can push this panel directly
-  /// (no dedicated go_router route yet — see report).
+  /// Static builder kept for the command palette's page seam. Since issue
+  /// #352/#355 the palette's `memory review` row routes to
+  /// `/tools/memory-review` instead; this getter remains for callers that
+  /// still mount the panel directly.
   static WidgetBuilder get builder =>
       (_) => const MemoryReviewPanel();
 
@@ -132,51 +135,60 @@ class _MemoryReviewPanelState extends ConsumerState<MemoryReviewPanel> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: CyberpunkColors.black,
-      appBar: AppBar(
-        backgroundColor: CyberpunkColors.darkGray,
-        title: Text(
-          'memory review',
-          style: CyberpunkTypography.headlineSmall.copyWith(
-            color: CyberpunkColors.orangePrimary,
-          ),
-        ),
-      ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : _error != null && _claims.isEmpty
-          ? Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    _error!,
-                    style: CyberpunkTypography.bodySmall.copyWith(
-                      color: CyberpunkColors.redAlert,
-                    ),
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 12),
-                  FilledButton.tonal(
-                    onPressed: _fetchPage,
-                    child: const Text('retry'),
-                  ),
-                ],
+    final palette = CyberpunkColors.active;
+    final shell = ToolPanelShell(
+      title: 'memory review',
+      icon: Icons.fact_check_outlined,
+      child: _buildBody(),
+    );
+    // Embedded in the tools hub, the hub owns the single back control, title
+    // row and card chrome, so the panel contributes only its body. Standalone
+    // (the registered /tools/memory-review route, or a direct mount), the
+    // panel carries the shared ToolPanelShell and a Scaffold host so verdict
+    // snackbars have somewhere to show.
+    if (ToolPanelEmbedded.of(context)) return shell;
+    return Scaffold(backgroundColor: palette.background, body: shell);
+  }
+
+  Widget _buildBody() {
+    final palette = CyberpunkColors.active;
+    if (_loading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_error != null && _claims.isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              _error!,
+              style: CyberpunkTypography.bodySmall.copyWith(
+                color: palette.error,
               ),
-            )
-          : _claims.isEmpty
-          ? const Center(child: Text('no pending claims'))
-          : Column(
-              children: [
-                Expanded(child: _buildClaimList()),
-                _buildPaginationBar(),
-              ],
+              textAlign: TextAlign.center,
             ),
+            const SizedBox(height: 12),
+            FilledButton.tonal(
+              onPressed: _fetchPage,
+              child: const Text('retry'),
+            ),
+          ],
+        ),
+      );
+    }
+    if (_claims.isEmpty) {
+      return const Center(child: Text('no pending claims'));
+    }
+    return Column(
+      children: [
+        Expanded(child: _buildClaimList()),
+        _buildPaginationBar(),
+      ],
     );
   }
 
   Widget _buildClaimList() {
+    final palette = CyberpunkColors.active;
     return ListView.separated(
       itemCount: _claims.length,
       separatorBuilder: (_, __) => const SizedBox(height: 8),
@@ -194,9 +206,9 @@ class _MemoryReviewPanelState extends ConsumerState<MemoryReviewPanel> {
           key: ValueKey('review-claim-$id'),
           padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
-            color: CyberpunkColors.darkGray,
+            color: palette.surface,
             border: Border.all(
-              color: CyberpunkColors.orangeDark.withValues(alpha: 0.3),
+              color: palette.primaryDark.withValues(alpha: 0.3),
             ),
             borderRadius: BorderRadius.circular(8),
           ),
@@ -206,7 +218,7 @@ class _MemoryReviewPanelState extends ConsumerState<MemoryReviewPanel> {
               Text(
                 content.toLowerCase(),
                 style: CyberpunkTypography.bodyMedium.copyWith(
-                  color: CyberpunkColors.greenSuccess,
+                  color: palette.success,
                 ),
               ),
               const SizedBox(height: 4),
@@ -216,7 +228,7 @@ class _MemoryReviewPanelState extends ConsumerState<MemoryReviewPanel> {
                     Text(
                       category.toLowerCase(),
                       style: CyberpunkTypography.bodySmall.copyWith(
-                        color: CyberpunkColors.midGray,
+                        color: palette.textMuted,
                       ),
                     ),
                     const SizedBox(width: 12),
@@ -225,7 +237,7 @@ class _MemoryReviewPanelState extends ConsumerState<MemoryReviewPanel> {
                     Text(
                       'confidence: ${confidence.toStringAsFixed(2)}',
                       style: CyberpunkTypography.bodySmall.copyWith(
-                        color: CyberpunkColors.midGray,
+                        color: palette.textMuted,
                       ),
                     ),
                 ],
@@ -248,7 +260,7 @@ class _MemoryReviewPanelState extends ConsumerState<MemoryReviewPanel> {
                     child: Text(
                       'reject',
                       style: CyberpunkTypography.bodySmall.copyWith(
-                        color: CyberpunkColors.redAlert,
+                        color: palette.error,
                       ),
                     ),
                   ),
@@ -263,6 +275,7 @@ class _MemoryReviewPanelState extends ConsumerState<MemoryReviewPanel> {
 
   Widget _buildPaginationBar() {
     if (_total <= _pageSize && _offset == 0) return const SizedBox.shrink();
+    final palette = CyberpunkColors.active;
     final page = (_offset / _pageSize).floor() + 1;
     final pages = ((_total + _pageSize - 1) / _pageSize).ceil();
     return Padding(
@@ -284,7 +297,7 @@ class _MemoryReviewPanelState extends ConsumerState<MemoryReviewPanel> {
           Text(
             'page $page / $pages ($_total claims)',
             style: CyberpunkTypography.bodySmall.copyWith(
-              color: CyberpunkColors.midGray,
+              color: palette.textMuted,
             ),
           ),
           TextButton(

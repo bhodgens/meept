@@ -167,6 +167,10 @@ class _GuiShellState extends ConsumerState<GuiShell> {
   /// like the legacy shell's `_initialLoadDone`.
   bool _initialResumeDone = false;
 
+  /// #348: guards the post-frame probe for a chat notifier that mounts in a
+  /// descendant (ChatTab) after the shell's own build pass.
+  bool _footerChatProbeScheduled = false;
+
   @override
   void initState() {
     super.initState();
@@ -217,6 +221,12 @@ class _GuiShellState extends ConsumerState<GuiShell> {
     // Read once: the top bar, the body and the column all describe the same
     // session, and one watch keeps them from disagreeing mid-rebuild.
     final session = ref.watch(activeSessionProvider);
+    // #348: footer state/turn comes from the active session's chat state
+    // (same notifier the chat surface owns; only ever one session watched).
+    final footerSessionId = session?.id ?? '';
+    final footerTurns = footerSessionId.isEmpty
+        ? (state: 'idle', turn: 0)
+        : _footerTurnsFor(footerSessionId);
     // R10: short windows collapse the rail rather than scrolling it.
     final compact = MediaQuery.sizeOf(context).height < kGuiCompactHeight;
     // F-07: WATCH (not read) the panel state so a drawer/column toggle
@@ -373,6 +383,7 @@ class _GuiShellState extends ConsumerState<GuiShell> {
                           icon: Icons.chevron_left,
                           semanticLabel: 'open context panel',
                           edge: BorderSide(color: palette.border),
+                          alignEnd: true,
                         ),
                       ),
                     // Sessions sidebar collapse/reopen chevrons, chat pane
@@ -412,7 +423,12 @@ class _GuiShellState extends ConsumerState<GuiShell> {
                 ),
               ),
               // --- grid row 3: full-width footer band (F-13) --------------
-              GuiFooter(section: widget.section, session: session),
+              GuiFooter(
+                section: widget.section,
+                session: session,
+                state: footerTurns.state,
+                turn: footerTurns.turn,
+              ),
             ],
           ),
         ),
@@ -426,6 +442,36 @@ class _GuiShellState extends ConsumerState<GuiShell> {
   void _showShortcutHelp() {
     if (_isTextInputFocused()) return;
     showShortcutHelp(context);
+  }
+
+  /// #348: footer state/turn from the active session's chat state.
+  ///
+  /// The chat notifier is watched only when it already exists in the
+  /// container: constructing it from the footer would fire its history-load
+  /// HTTP on every section (and arm dio timers in hermetic shell tests). The
+  /// chat surface (ChatTab) creates the same family provider when it mounts;
+  /// a one-shot post-frame probe picks that up on the next build.
+  ({String state, int turn}) _footerTurnsFor(String sessionId) {
+    final provider = chatProvider(sessionId);
+    final container = ProviderScope.containerOf(context, listen: false);
+    if (!container.exists(provider)) {
+      _scheduleFooterChatProbe(sessionId);
+      return (state: 'idle', turn: 0);
+    }
+    return footerTurnSummary(ref.watch(provider));
+  }
+
+  void _scheduleFooterChatProbe(String sessionId) {
+    if (_footerChatProbeScheduled) return;
+    _footerChatProbeScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _footerChatProbeScheduled = false;
+      if (!mounted) return;
+      final provider = chatProvider(sessionId);
+      if (ProviderScope.containerOf(context, listen: false).exists(provider)) {
+        setState(() {});
+      }
+    });
   }
 
   static bool _isTextInputFocused() {
@@ -786,6 +832,7 @@ class _ReopenStrip extends StatelessWidget {
     required this.icon,
     required this.semanticLabel,
     required this.edge,
+    this.alignEnd = false,
   });
 
   final VoidCallback onOpen;
@@ -793,9 +840,27 @@ class _ReopenStrip extends StatelessWidget {
   final String semanticLabel;
   final BorderSide edge;
 
+  /// Whether the 18px visual strip hugs the END (right) edge of the 44px hit
+  /// area instead of the start (left) edge. Used by the drawer reopen strip
+  /// which is pinned to the window's right edge.
+  final bool alignEnd;
+
+  /// Visual strip width (pinned shell geometry).
+  static const double visualWidth = 18;
+
+  /// Minimum pointer/touch hit target (#349: >= 44px).
+  static const double hitWidth = 44;
+
   @override
   Widget build(BuildContext context) {
     final palette = CyberpunkColors.active;
+    final visual = Container(
+      width: visualWidth,
+      decoration: BoxDecoration(border: Border(left: edge)),
+      alignment: Alignment.center,
+      child: Icon(icon, size: 14, color: palette.textMuted),
+    );
+    const slack = SizedBox(width: hitWidth - visualWidth);
     return Semantics(
       button: true,
       label: semanticLabel,
@@ -803,10 +868,12 @@ class _ReopenStrip extends StatelessWidget {
         type: MaterialType.transparency,
         child: InkWell(
           onTap: onOpen,
-          child: Container(
-            width: 18,
-            decoration: BoxDecoration(border: Border(left: edge)),
-            child: Icon(icon, size: 14, color: palette.textMuted),
+          child: SizedBox(
+            width: hitWidth,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [if (alignEnd) slack, visual, if (!alignEnd) slack],
+            ),
           ),
         ),
       ),

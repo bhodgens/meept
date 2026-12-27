@@ -2497,7 +2497,7 @@ class _ChatInputState extends ConsumerState<ChatInput>
                   ),
                   const SizedBox(width: 8),
                 ],
-                _buildSendButton(chatState.isLoading),
+                _buildSendButton(chatState),
               ],
             ),
           ],
@@ -2506,10 +2506,18 @@ class _ChatInputState extends ConsumerState<ChatInput>
     );
   }
 
-  Widget _buildSendButton(bool loading) {
+  Widget _buildSendButton(ChatState chatState) {
     return _SendButton(
-      loading: loading,
+      loading: chatState.isLoading,
+      // #337: once the submit ack lands (isLoading false, isAgentProcessing
+      // true) the pinned 44x44 control becomes a visible stop affordance. It
+      // reuses the send slot so the composer geometry pins stay intact and
+      // routes through the same stopTurn path as Escape.
+      processing: chatState.isAgentProcessing,
       onSend: () => _sendNormal(_controller.text),
+      onStop: () {
+        unawaited(ref.read(chatProvider(widget.sessionId).notifier).stopTurn());
+      },
     );
   }
 
@@ -2940,12 +2948,22 @@ class _EntryFieldState extends State<_EntryField> {
   }
 }
 
-/// 44 x 44 primary send control with a keyboard focus ring (GUI-C2).
+/// 44 x 44 primary send/stop control with a keyboard focus ring (GUI-C2).
+///
+/// Three states share the frozen box: loading (spinner, disabled), an
+/// in-flight agent turn (stop affordance, #337) and idle (send arrow).
 class _SendButton extends StatefulWidget {
-  const _SendButton({required this.loading, required this.onSend});
+  const _SendButton({
+    required this.loading,
+    required this.processing,
+    required this.onSend,
+    required this.onStop,
+  });
 
   final bool loading;
+  final bool processing;
   final VoidCallback onSend;
+  final VoidCallback onStop;
 
   @override
   State<_SendButton> createState() => _SendButtonState();
@@ -2975,16 +2993,21 @@ class _SendButtonState extends State<_SendButton> {
 
   void _activate() {
     if (widget.loading) return;
+    if (widget.processing) {
+      widget.onStop();
+      return;
+    }
     widget.onSend();
   }
 
   @override
   Widget build(BuildContext context) {
     final roles = CyberpunkColors.active;
+    final stopping = widget.processing && !widget.loading;
     return Semantics(
       button: true,
       enabled: !widget.loading,
-      label: 'send',
+      label: stopping ? 'stop turn' : 'send',
       child: Focus(
         focusNode: _focusNode,
         onKeyEvent: (node, event) {
@@ -3006,7 +3029,11 @@ class _SendButtonState extends State<_SendButton> {
             height: _kSendSize,
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: widget.loading ? roles.primaryDark : roles.primary,
+              color: widget.loading
+                  ? roles.primaryDark
+                  : stopping
+                  ? roles.error
+                  : roles.primary,
               borderRadius: BorderRadius.circular(4),
               // Focus ring: drawn inside the 44x44 box so the pinned size
               // never changes.
@@ -3025,6 +3052,8 @@ class _SendButtonState extends State<_SendButton> {
                       ),
                     ),
                   )
+                : stopping
+                ? Icon(Icons.stop, color: roles.background, size: 20)
                 : Icon(Icons.arrow_upward, color: roles.background, size: 20),
           ),
         ),

@@ -1357,10 +1357,15 @@ void main() {
         expect(find.textContaining('420 msgs'), findsOneWidget);
         expect(find.textContaining('6 msgs'), findsOneWidget);
         expect(find.textContaining(RegExp(r'^0 msgs')), findsOneWidget);
-        // Default view (human) hides the voice-origin fixture.
+        // Default origin view is `all` (#340 contract delta): the archived
+        // voice fixture is discoverable without changing the dropdown.
         expect(
           find.byKey(const ValueKey('session-row-qa-chat-voice')),
-          findsNothing,
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('session-row-archived-qa-chat-voice')),
+          findsOneWidget,
         );
       },
     );
@@ -1438,21 +1443,12 @@ void main() {
     );
 
     testWidgets(
-      'origin filter can reveal the archived voice session, which carries an '
-      'archived badge',
+      'default origin view shows the archived voice session; human hides it '
+      'and all brings it back with its archived badge',
       (tester) async {
         final env = await _pumpColumn(tester, height: 1100);
-        expect(
-          find.byKey(const ValueKey('session-row-qa-chat-voice')),
-          findsNothing,
-        );
-
-        await tester.tap(find.byKey(const ValueKey('session-origin-filter')));
-        await pumpQaFrames(tester);
-        await tester.tap(find.text('origin: all').last);
-        await pumpQaFrames(tester, frames: 8);
-
-        expect(env.client.originCalls, contains(''));
+        // #340 default is 'all': the archived voice fixture is visible.
+        expect(env.container.read(sessionProvider).originFilter, 'all');
         expect(
           find.byKey(const ValueKey('session-row-qa-chat-voice')),
           findsOneWidget,
@@ -1464,6 +1460,31 @@ void main() {
         expect(
           find.byKey(const ValueKey('session-row-archived-qa-chat-long')),
           findsNothing,
+        );
+
+        // Narrow to human: the voice session disappears.
+        await tester.tap(find.byKey(const ValueKey('session-origin-filter')));
+        await pumpQaFrames(tester);
+        await tester.tap(find.text('origin: human').last);
+        await pumpQaFrames(tester, frames: 8);
+        expect(env.client.originCalls, contains('tui,cli,gui'));
+        expect(
+          find.byKey(const ValueKey('session-row-qa-chat-voice')),
+          findsNothing,
+        );
+
+        // Back to all: voice returns with its archived badge.
+        await tester.tap(find.byKey(const ValueKey('session-origin-filter')));
+        await pumpQaFrames(tester);
+        await tester.tap(find.text('origin: all').last);
+        await pumpQaFrames(tester, frames: 8);
+        expect(
+          find.byKey(const ValueKey('session-row-qa-chat-voice')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('session-row-archived-qa-chat-voice')),
+          findsOneWidget,
         );
       },
     );

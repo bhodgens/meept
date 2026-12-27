@@ -160,7 +160,8 @@ class QaSdkClient extends SdkApiClient {
   }) async {
     originCalls.add(origin?.join(',') ?? '');
     // Mirror the daemon: an explicit origin allow-list narrows the list
-    // server-side (the GUI's default 'human' view relies on this).
+    // server-side (the GUI's default 'all' view fetches everything; explicit
+    // modes like 'human' rely on this narrowing).
     final rows = origin == null || origin.isEmpty
         ? sessionRows
         : sessionRows

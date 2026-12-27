@@ -413,50 +413,57 @@ class _OptionRowState extends State<_OptionRow> {
             focusColor: palette.primary.withValues(alpha: 0.12),
             hoverColor: palette.surfaceAlt.withValues(alpha: 0.6),
             borderRadius: BorderRadius.circular(4),
+            // #349: the InkWell owns a 44px-tall hit target; the tinted row
+            // stays its compact visual height (min 30) centred inside it.
             child: Container(
-              constraints: const BoxConstraints(minHeight: 30),
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-              decoration: BoxDecoration(
-                color: live ? palette.surfaceAlt : palette.surface,
-                border: Border.all(
-                  // Focus ring: the row's own border lights up, which reads on
-                  // keyboard navigation without a second widget layer.
-                  color: _focused && live ? palette.primary : palette.border,
+              constraints: const BoxConstraints(minHeight: 44),
+              alignment: Alignment.center,
+              child: Container(
+                width: double.infinity,
+                constraints: const BoxConstraints(minHeight: 30),
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                decoration: BoxDecoration(
+                  color: live ? palette.surfaceAlt : palette.surface,
+                  border: Border.all(
+                    // Focus ring: the row's own border lights up, which reads
+                    // on keyboard navigation without a second widget layer.
+                    color: _focused && live ? palette.primary : palette.border,
+                  ),
+                  borderRadius: BorderRadius.circular(4),
                 ),
-                borderRadius: BorderRadius.circular(4),
-              ),
-              child: Row(
-                children: [
-                  _KeyChip(
-                    label: widget.option.key,
-                    color: widget.recommended
-                        ? palette.primary
-                        : palette.textMuted,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      widget.option.label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: CyberpunkTypography.bodySmall.copyWith(
-                        color: live ? palette.textPrimary : palette.textMuted,
-                        fontSize: 11.5,
+                child: Row(
+                  children: [
+                    _KeyChip(
+                      label: widget.option.key,
+                      color: widget.recommended
+                          ? palette.primary
+                          : palette.textMuted,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        widget.option.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: CyberpunkTypography.bodySmall.copyWith(
+                          color: live ? palette.textPrimary : palette.textMuted,
+                          fontSize: 11.5,
+                        ),
                       ),
                     ),
-                  ),
-                  if (widget.recommended) ...[
-                    const SizedBox(width: 6),
-                    Text(
-                      'apply',
-                      key: const ValueKey('card-option-apply'),
-                      style: CyberpunkTypography.bodySmall.copyWith(
-                        color: palette.secondary,
-                        fontSize: 9.5,
+                    if (widget.recommended) ...[
+                      const SizedBox(width: 6),
+                      Text(
+                        'apply',
+                        key: const ValueKey('card-option-apply'),
+                        style: CyberpunkTypography.bodySmall.copyWith(
+                          color: palette.secondary,
+                          fontSize: 9.5,
+                        ),
                       ),
-                    ),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
           ),

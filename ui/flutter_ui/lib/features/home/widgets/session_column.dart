@@ -746,16 +746,36 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
     Session session, {
     Offset? position,
   }) {
+    // #339: RelativeRect is a set of INSETS from the overlay's four edges,
+    // not a rect whose left/top/right/bottom all mirror the pointer. Passing
+    // `(dx, dy, dx, dy)` made the right/bottom insets grow with the pointer
+    // position, squeezing the menu (or mis-anchoring it) near the edges of a
+    // narrow column. Derive left/top from the pointer and right/bottom from
+    // the overlay size minus the pointer.
+    RelativeRect menuPosition = const RelativeRect.fromLTRB(0, 0, 0, 0);
+    if (position != null) {
+      final overlay = Overlay.maybeOf(context)?.context.findRenderObject();
+      if (overlay is RenderBox && overlay.hasSize) {
+        final local = overlay.globalToLocal(position);
+        final size = overlay.size;
+        menuPosition = RelativeRect.fromLTRB(
+          local.dx,
+          local.dy,
+          (size.width - local.dx).clamp(0.0, size.width),
+          (size.height - local.dy).clamp(0.0, size.height),
+        );
+      } else {
+        menuPosition = RelativeRect.fromLTRB(
+          position.dx,
+          position.dy,
+          position.dx,
+          position.dy,
+        );
+      }
+    }
     showMenu<String>(
       context: context,
-      position: position != null
-          ? RelativeRect.fromLTRB(
-              position.dx,
-              position.dy,
-              position.dx,
-              position.dy,
-            )
-          : const RelativeRect.fromLTRB(0, 0, 0, 0),
+      position: menuPosition,
       color: palette.surfaceAlt,
       items: [
         const PopupMenuItem(value: 'rename', height: 32, child: Text('rename')),

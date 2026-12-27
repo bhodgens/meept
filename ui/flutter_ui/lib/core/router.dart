@@ -13,21 +13,32 @@ import '../features/home/gui_shell.dart'
     show GuiShell, GuiSection, guiColumnOpenProvider;
 import '../features/voice/voice_page.dart';
 import '../features/settings/settings_page.dart';
+import '../features/settings/users_panel.dart';
 import '../features/tools/tools_hub.dart';
 import '../features/search/search_panel.dart';
 import '../features/projects/branches_panel.dart';
 import '../features/skills/skill_panel.dart';
 import '../features/memory/memory_panel.dart';
+import '../features/memory/memory_review_panel.dart';
 import '../features/reflection/reflection_panel.dart';
 import '../features/changes/changes_panel.dart';
 import '../features/prompts/prompt_panel.dart';
 import '../features/calendar/calendar_panel.dart';
 import '../features/metrics/metrics_panel.dart';
 import '../models/api_models.dart';
+import '../providers/providers.dart'
+    show
+        activeSessionProvider,
+        connectionStateProvider,
+        isConnectingProvider,
+        sdkClientProvider,
+        websocketProvider;
+import '../services/sdk_client.dart';
+import '../services/websocket_service.dart';
 import '../theme/colors.dart';
 import '../theme/typography.dart';
 import '../providers/tool_exit_guard.dart';
-import '../widgets/tool_panel_shell.dart' show exitToolPanel;
+import '../widgets/tool_panel_shell.dart' show ToolPanelShell, exitToolPanel;
 // gRestoredRoute: module-level restore seam (circular import is fine in
 // Dart; route_restore.dart re-exports buildRouter from this file).
 import '../services/route_restore.dart' show gRestoredRoute;
@@ -43,6 +54,8 @@ import '../services/route_restore.dart' show gRestoredRoute;
 ///   /tools/branches -> BranchesPanel
 ///   /tools/skills   -> SkillPanel
 ///   /tools/memory   -> MemoryPanel
+///   /tools/memory-review -> MemoryReviewPanel
+///   /tools/users      -> UsersPanel
 ///   /tools/reflection -> ReflectionPanel
 ///   /tools/changes    -> ChangesPanel
 ///   /tools/prompts    -> PromptPanel
@@ -150,12 +163,14 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       name: 'activity',
       pageBuilder: (context, state) {
         return const NoTransitionPage(
-          child: GuiShell(
-            section: GuiSection.chat,
-            body: ActivityTab(),
-            highlightRailSection: false,
-            showColumn: false,
-            breadcrumbLabel: 'activity',
+          child: _SettingsSemanticsShield(
+            child: GuiShell(
+              section: GuiSection.chat,
+              body: ActivityTab(),
+              highlightRailSection: false,
+              showColumn: false,
+              breadcrumbLabel: 'activity',
+            ),
           ),
         );
       },
@@ -166,12 +181,14 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       name: 'intake',
       pageBuilder: (context, state) {
         return const NoTransitionPage(
-          child: GuiShell(
-            section: GuiSection.chat,
-            body: IntakeTab(),
-            highlightRailSection: false,
-            showColumn: false,
-            breadcrumbLabel: 'intake',
+          child: _SettingsSemanticsShield(
+            child: GuiShell(
+              section: GuiSection.chat,
+              body: IntakeTab(),
+              highlightRailSection: false,
+              showColumn: false,
+              breadcrumbLabel: 'intake',
+            ),
           ),
         );
       },
@@ -183,12 +200,14 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       name: 'kanban',
       pageBuilder: (context, state) {
         return const NoTransitionPage(
-          child: GuiShell(
-            section: GuiSection.chat,
-            body: KanbanTab(),
-            highlightRailSection: false,
-            showColumn: false,
-            breadcrumbLabel: 'kanban',
+          child: _SettingsSemanticsShield(
+            child: GuiShell(
+              section: GuiSection.chat,
+              body: KanbanTab(),
+              highlightRailSection: false,
+              showColumn: false,
+              breadcrumbLabel: 'kanban',
+            ),
           ),
         );
       },
@@ -250,10 +269,12 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
         final job = state.extra;
         // extra missing (deep-link/refresh) -> an empty view; the page's
         // own detail fetch fills it against the id.
-        return AutomationDetailPage(
-          job: job is AutomationJobView
-              ? job
-              : AutomationJobView(id: '', name: '', schedule: ''),
+        return _SettingsSemanticsShield(
+          child: AutomationDetailPage(
+            job: job is AutomationJobView
+                ? job
+                : AutomationJobView(id: '', name: '', schedule: ''),
+          ),
         );
       },
       onExit: guardRouteExit,
@@ -269,13 +290,15 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       name: 'toolsHub',
       pageBuilder: (context, state) {
         return const NoTransitionPage(
-          child: GuiShell(
-            section: GuiSection.chat,
-            body: ToolsHub(),
-            highlightRailSection: false,
-            toolsActive: true,
-            showColumn: false,
-            breadcrumbLabel: 'tools',
+          child: _SettingsSemanticsShield(
+            child: GuiShell(
+              section: GuiSection.chat,
+              body: ToolsHub(),
+              highlightRailSection: false,
+              toolsActive: true,
+              showColumn: false,
+              breadcrumbLabel: 'tools',
+            ),
           ),
         );
       },
@@ -288,8 +311,10 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
         // Optional scope passed via `extra` (e.g. SearchScope.sessions from
         // the sessions tree) pre-filters the existing SearchPanel.
         final scope = state.extra;
-        return SearchPanel(
-          initialScope: scope is SearchScope ? scope : SearchScope.all,
+        return _SettingsSemanticsShield(
+          child: SearchPanel(
+            initialScope: scope is SearchScope ? scope : SearchScope.all,
+          ),
         );
       },
       onExit: guardRouteExit,
@@ -298,7 +323,7 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       path: '/tools/branches',
       name: 'toolsBranches',
       builder: (context, state) {
-        return const BranchesPanel();
+        return const _SettingsSemanticsShield(child: BranchesPanel());
       },
       onExit: guardRouteExit,
     ),
@@ -306,7 +331,7 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       path: '/tools/skills',
       name: 'toolsSkills',
       builder: (context, state) {
-        return const SkillPanel();
+        return const _SettingsSemanticsShield(child: SkillPanel());
       },
       onExit: guardRouteExit,
     ),
@@ -314,7 +339,28 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       path: '/tools/memory',
       name: 'toolsMemory',
       builder: (context, state) {
-        return const MemoryPanel();
+        return const _SettingsSemanticsShield(child: MemoryPanel());
+      },
+      onExit: guardRouteExit,
+    ),
+    // Memory review (issue #355 / QA-33): the promote/reject queue panel now
+    // has a registered route and shared tool-panel chrome instead of only a
+    // raw MaterialPageRoute pushed by the command palette.
+    GoRoute(
+      path: '/tools/memory-review',
+      name: 'toolsMemoryReview',
+      builder: (context, state) {
+        return const _SettingsSemanticsShield(child: MemoryReviewPanel());
+      },
+      onExit: guardRouteExit,
+    ),
+    // Users awareness panel (issue #352 / QA-26): the palette's `users` page
+    // entry now routes here, wrapped in the shared panel shell with back/esc.
+    GoRoute(
+      path: '/tools/users',
+      name: 'toolsUsers',
+      builder: (context, state) {
+        return const _SettingsSemanticsShield(child: _UsersToolPanel());
       },
       onExit: guardRouteExit,
     ),
@@ -322,7 +368,7 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       path: '/tools/reflection',
       name: 'toolsReflection',
       builder: (context, state) {
-        return const ReflectionPanel();
+        return const _SettingsSemanticsShield(child: ReflectionPanel());
       },
       onExit: guardRouteExit,
     ),
@@ -330,7 +376,7 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       path: '/tools/changes',
       name: 'toolsChanges',
       builder: (context, state) {
-        return const ChangesPanel();
+        return const _SettingsSemanticsShield(child: ChangesPanel());
       },
       onExit: guardRouteExit,
     ),
@@ -338,7 +384,7 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       path: '/tools/prompts',
       name: 'toolsPrompts',
       builder: (context, state) {
-        return const PromptPanel();
+        return const _SettingsSemanticsShield(child: PromptPanel());
       },
       onExit: guardRouteExit,
     ),
@@ -346,7 +392,7 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       path: '/tools/calendar',
       name: 'toolsCalendar',
       builder: (context, state) {
-        return const CalendarPanel();
+        return const _SettingsSemanticsShield(child: CalendarPanel());
       },
       onExit: guardRouteExit,
     ),
@@ -354,7 +400,7 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       path: '/tools/metrics',
       name: 'toolsMetrics',
       builder: (context, state) {
-        return const MetricsPanel();
+        return const _SettingsSemanticsShield(child: MetricsPanel());
       },
       onExit: guardRouteExit,
     ),
@@ -366,7 +412,7 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       path: '/tools/voice',
       name: 'toolsVoice',
       builder: (context, state) {
-        return const VoicePage();
+        return const _SettingsSemanticsShield(child: VoicePage());
       },
       onExit: guardRouteExit,
     ),
@@ -422,6 +468,39 @@ final routerProvider = Provider<GoRouter>((ref) => router);
 // Internal helpers
 // ---------------------------------------------------------------------------
 
+/// Whether any `/settings` modal route is currently mounted over the app.
+///
+/// Issue #351 (QA-24): the settings route is non-opaque (the previous route
+/// stays visible under the greyed scrim), and Flutter's `BlockSemantics` only
+/// blocks earlier semantics inside the same semantic boundary — each route is
+/// its own `Semantics(scopesRoute: true)` boundary, so a barrier inside the
+/// modal cannot hide the route beneath it. Every non-settings route therefore
+/// wraps its page in [_SettingsSemanticsShield]; while this notifier is true
+/// the previous route's semantics are excluded, so a screen reader sees only
+/// the settings surface.
+final ValueNotifier<bool> _settingsModalCovering = ValueNotifier<bool>(false);
+
+/// Number of mounted settings modals (normally 0 or 1). Tracked separately so
+/// the notifier only flips off when the last modal is gone.
+int _settingsModalCoveringCount = 0;
+
+/// Drops its child's semantics while the settings modal covers it.
+class _SettingsSemanticsShield extends StatelessWidget {
+  const _SettingsSemanticsShield({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<bool>(
+      valueListenable: _settingsModalCovering,
+      builder: (context, covered, child) =>
+          ExcludeSemantics(excluding: covered, child: child!),
+      child: child,
+    );
+  }
+}
+
 /// Route → shell adapter (GUI-C1).
 ///
 /// Every section route renders the same [GuiShell]; the shell's [GuiSection]
@@ -443,7 +522,8 @@ class _LayoutShell extends ConsumerStatefulWidget {
 
 class _LayoutShellState extends ConsumerState<_LayoutShell> {
   @override
-  Widget build(BuildContext context) => GuiShell(section: widget.section);
+  Widget build(BuildContext context) =>
+      _SettingsSemanticsShield(child: GuiShell(section: widget.section));
 }
 
 /// Modal presentation for `/settings`.
@@ -467,6 +547,32 @@ class _SettingsModal extends ConsumerStatefulWidget {
 
 class _SettingsModalState extends ConsumerState<_SettingsModal> {
   bool _exiting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // Flip the semantics shield on after the first frame (modifying a
+    // listener during build would mark routes dirty while the tree builds).
+    // The flag stays true for the modal's whole lifetime, including while an
+    // unsaved-edits discard dialog is pending.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _settingsModalCoveringCount++;
+      _settingsModalCovering.value = true;
+    });
+  }
+
+  @override
+  void dispose() {
+    // Release the shield on the next frame so the previous route's semantics
+    // come back without mutating listeners during the unmount phase.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _settingsModalCoveringCount = _settingsModalCoveringCount > 0
+          ? _settingsModalCoveringCount - 1
+          : 0;
+      _settingsModalCovering.value = _settingsModalCoveringCount > 0;
+    });
+    super.dispose();
+  }
 
   Future<void> _exitSettings() async {
     if (_exiting) return;
@@ -503,9 +609,7 @@ class _SettingsModalState extends ConsumerState<_SettingsModal> {
           if (!canPop)
             const IgnorePointer(
               child: ExcludeSemantics(
-                child: ExcludeFocus(
-                  child: _LayoutShell(section: GuiSection.chat),
-                ),
+                child: ExcludeFocus(child: _SettingsBackdrop()),
               ),
             ),
           Positioned.fill(
@@ -517,6 +621,156 @@ class _SettingsModalState extends ConsumerState<_SettingsModal> {
           ),
           const SettingsPage(),
         ],
+      ),
+    );
+  }
+}
+
+/// Static-liveness backdrop for a deep-linked `/settings` route.
+///
+/// Issue #351 (QA-25): the fallback paints the chat shell behind the modal so
+/// a deep link still opens over a greyed app. Mounting a live [GuiShell]
+/// straight into the app scope left its Riverpod listeners (connection,
+/// refresh, auto-resume) alive behind the modal. This widget keeps the same
+/// shell visual (existing tests and layout depend on it) but mounts it under
+/// its own independent [ProviderContainer] whose daemon seams are inert and
+/// whose connection state is frozen disconnected:
+///   - a dead [WebSocketService] (never connects, never emits),
+///   - an offline-backed [SdkApiClient] (every list/read returns empty),
+///   - `connectionStateProvider` / `isConnectingProvider` frozen false, so the
+///     shell's `_onConnected` refresh + auto-resume listener never fires,
+///   - `activeSessionProvider` frozen null, so no session-scoped fetch runs.
+///
+/// The container has NO parent, so nothing in the backdrop can read or write
+/// the app's providers; it is disposed with the modal.
+///
+/// Tradeoff (documented per the issue): the listener registrations still
+/// exist inside the inert scope, but they can never observe a live connection
+/// or reach the daemon. Replacing GuiShell with a hand-rolled static mock would
+/// duplicate all shell chrome and break the deep-link fallback UI, so this
+/// inert-scope option was chosen. Input, semantics and focus remain disabled by
+/// the IgnorePointer/ExcludeSemantics/ExcludeFocus wrappers above.
+class _SettingsBackdrop extends StatefulWidget {
+  const _SettingsBackdrop();
+
+  @override
+  State<_SettingsBackdrop> createState() => _SettingsBackdropState();
+}
+
+class _SettingsBackdropState extends State<_SettingsBackdrop> {
+  late final ProviderContainer _container;
+
+  @override
+  void initState() {
+    super.initState();
+    _container = ProviderContainer(
+      overrides: [
+        websocketProvider.overrideWith((ref) {
+          final ws = _InertBackdropWebSocket();
+          ref.onDispose(ws.disconnect);
+          return ws;
+        }),
+        sdkClientProvider.overrideWith((ref) {
+          final client = _InertBackdropSdkClient();
+          ref.onDispose(client.dispose);
+          return client;
+        }),
+        connectionStateProvider.overrideWith((ref) => false),
+        isConnectingProvider.overrideWith((ref) => false),
+        activeSessionProvider.overrideWith((ref) => null),
+      ],
+    );
+  }
+
+  @override
+  void dispose() {
+    _container.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return UncontrolledProviderScope(
+      container: _container,
+      child: const _LayoutShell(section: GuiSection.chat),
+    );
+  }
+}
+
+/// WebSocket stand-in for the inert settings backdrop: no socket, no retry
+/// loop, no stream events.
+class _InertBackdropWebSocket extends WebSocketService {
+  _InertBackdropWebSocket() : super(host: 'localhost', port: 65530);
+
+  @override
+  Future<void> connect({String? path}) async {}
+
+  @override
+  void disconnect() {}
+
+  @override
+  void send(Map<String, dynamic> message) {}
+
+  @override
+  bool get isConnected => false;
+}
+
+/// Offline SDK stand-in for the inert settings backdrop. The few reads the
+/// chat shell chrome can issue resolve empty locally; anything else falls
+/// through to the base client pointed at a closed port (no daemon contact).
+class _InertBackdropSdkClient extends SdkApiClient {
+  _InertBackdropSdkClient() : super(host: 'localhost', port: 65530);
+
+  @override
+  Future<Map<String, dynamic>> getDefaultModel() async => {'model': ''};
+
+  @override
+  Future<Map<String, dynamic>> getAcpAgents() async => {};
+
+  @override
+  Future<List<Map<String, dynamic>>> listSessions({
+    int? limit,
+    List<String>? origin,
+  }) async => const [];
+
+  @override
+  Future<List<Map<String, dynamic>>> listTasks({String? sessionId}) async =>
+      const [];
+
+  @override
+  Future<List<Map<String, dynamic>>> listPlans({
+    String? projectId,
+    int limit = 50,
+  }) async => const [];
+
+  @override
+  Future<List<Map<String, dynamic>>> listProjects() async => const [];
+
+  @override
+  Future<String> getClientConfig() async => '';
+
+  @override
+  Future<Map<String, dynamic>> listMemoryReviewQueue({
+    int limit = 50,
+    int offset = 0,
+  }) async => {'auto_claims': const [], 'total': 0};
+}
+
+/// Users awareness panel mounted behind the shared tool-panel chrome
+/// (issue #352): a registered `/tools/users` destination so the palette's
+/// `users` entry has a back control and a route the browser/OS back can pop.
+class _UsersToolPanel extends StatelessWidget {
+  const _UsersToolPanel();
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = CyberpunkColors.active;
+    return Scaffold(
+      backgroundColor: palette.background,
+      body: const ToolPanelShell(
+        title: 'users',
+        icon: Icons.people_alt_outlined,
+        child: SingleChildScrollView(child: UsersPanel()),
       ),
     );
   }

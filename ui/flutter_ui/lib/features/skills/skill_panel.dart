@@ -395,6 +395,8 @@ class _SkillPanelState extends ConsumerState<SkillPanel> {
     return Semantics(
       button: true,
       label: 'open skill ${skill.name.toLowerCase()}',
+      excludeSemantics: true,
+      onTap: () => _selectSkill(skill.slug),
       child: InkWell(
         onTap: () => _selectSkill(skill.slug),
         child: Container(

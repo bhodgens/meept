@@ -24,19 +24,48 @@ import '../../../widgets/command_palette.dart';
 /// session, edit description, projects). Both entry points — the dialog below
 /// and the shell's bare-keystroke handler — call this, so a pressed letter and
 /// a clicked row cannot diverge.
+///
+/// Issue #352 (QA-26): the two former "page" items (`memory review`, `users`)
+/// now resolve to registered go_router routes instead of pushing a raw
+/// [MaterialPageRoute] with no shared `ToolPanelShell` chrome and no
+/// back/Esc control. [palettePageRoutes] is the bridge between the palette's
+/// item table (owned by widgets/command_palette.dart) and those routes.
 void applyPaletteItem(
   CommandPaletteItem item, {
   required GoRouter router,
   required NavigatorState navigator,
   required ValueChanged<String> onDispatch,
 }) {
-  if (item.route != null) {
-    router.push(item.route!);
+  final route = paletteRouteFor(item);
+  if (route != null) {
+    router.push(route);
   } else if (item.page != null) {
+    // Fallback for any future page-only item that has no registered route
+    // yet. Existing defaultItems page entries are all mapped above.
     navigator.push(MaterialPageRoute<void>(builder: item.page!));
   } else {
     onDispatch(item.label);
   }
+}
+
+/// Registered route for the palette items that used to be raw pages.
+///
+/// Keys are the lowercase palette labels pinned by the palette parity tests
+/// (unique across `CommandPalette.defaultItems`). Both targets mount the
+/// shared [ToolPanelShell] chrome so back/esc and route pop behave like every
+/// other tool panel.
+const Map<String, String> palettePageRoutes = {
+  'memory review': '/tools/memory-review',
+  'users': '/tools/users',
+};
+
+/// Resolve the route a palette item should navigate to, or null when the item
+/// is host-dispatched or has no registered route.
+String? paletteRouteFor(CommandPaletteItem item) {
+  final direct = item.route;
+  if (direct != null) return direct;
+  if (item.page == null) return null;
+  return palettePageRoutes[item.label.toLowerCase()];
 }
 
 /// Open the command palette modal.
@@ -52,11 +81,11 @@ void showCommandPalette(
   showDialog<void>(
     context: context,
     builder: (dialogContext) => AlertDialog(
-      backgroundColor: CyberpunkColors.darkGray,
+      backgroundColor: CyberpunkColors.active.surface,
       title: Text(
         'command palette',
         style: CyberpunkTypography.bodyMedium.copyWith(
-          color: CyberpunkColors.orangePrimary,
+          color: CyberpunkColors.active.primary,
         ),
       ),
       contentPadding: const EdgeInsets.symmetric(vertical: 8),
@@ -70,12 +99,18 @@ void showCommandPalette(
             final router = GoRouter.of(dialogContext);
             final navigator = Navigator.of(dialogContext);
             navigator.pop();
-            applyPaletteItem(
-              item,
-              router: router,
-              navigator: navigator,
-              onDispatch: onPick,
-            );
+            // Navigate once the dialog's closing frame has been applied: a
+            // synchronous push right after pop trips the navigator lock
+            // assertion (the palette item now pushes a go_router route, issue
+            // #352).
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              applyPaletteItem(
+                item,
+                router: router,
+                navigator: navigator,
+                onDispatch: onPick,
+              );
+            });
           },
         ),
       ),

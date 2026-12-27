@@ -621,7 +621,7 @@ void main() {
     });
 
     testWidgets('a failed background write reports the error in the hub '
-        'banner instead of throwing', (tester) async {
+        'banner and keeps the edit under the save bar', (tester) async {
       final client = _QaConfigClient()..failPatch = true;
       final container = await _pumpHub(tester, client);
       await container.read(clientConfigProvider.notifier).load();
@@ -640,19 +640,27 @@ void main() {
         ),
         findsOneWidget,
       );
-      // The optimistic value rolled back to the stored one.
+      // 2026-12-27 (issue #344): background rows now travel through the hub
+      // dirty model. A failed write keeps the optimistic value visible with a
+      // save-bar entry (retry/discard) instead of snapping back silently.
       expect(
         tester.widget<Switch>(_switchIn('rendering.background_image')).value,
-        isTrue,
+        isFalse,
       );
+      expect(find.text('1 unsaved change'), findsOneWidget);
 
-      // A later successful toggle clears the banner and PATCHes the bool.
+      // Save retries the pending bool and clears the banner and save bar.
       client.failPatch = false;
-      await _tapVisible(tester, _switchIn('rendering.background_image'));
+      await _tapVisible(tester, find.widgetWithText(FilledButton, 'save'));
       expect(find.byKey(const ValueKey('settings-error-banner')), findsNothing);
+      expect(find.text('1 unsaved change'), findsNothing);
       expect(client.patches.last, {
         'rendering': {'background_image': false},
       });
+      expect(
+        tester.widget<Switch>(_switchIn('rendering.background_image')).value,
+        isFalse,
+      );
     });
 
     test('overlapping edits for one key keep the newest value', () async {
@@ -755,10 +763,22 @@ void main() {
       });
 
       // Chrome and markdown toggles PATCH bools.
-      await _tapVisible(tester, _switchIn('rendering.show_header'));
-      expect(client.patches.last, {
-        'rendering': {'show_header': false},
-      });
+      // 2026-12-27 (issue #341): rendering.show_header has no GUI consumer and
+      // is now marked tui-only (disabled control + hint), so it no longer
+      // PATCHes a no-op. The GUI-consumed toggles still PATCH bools.
+      expect(client.patches, hasLength(2));
+      expect(
+        tester.widget<Switch>(_switchIn('rendering.show_header')).onChanged,
+        isNull,
+      );
+      expect(
+        find.descendant(
+          of: _row('rendering.show_header'),
+          matching: find.textContaining('tui only'),
+        ),
+        findsOneWidget,
+      );
+      expect(client.patches, hasLength(2));
       await _tapVisible(tester, _switchIn('rendering.syntax_highlighting'));
       expect(client.patches.last, {
         'rendering': {'syntax_highlighting': false},
@@ -802,9 +822,32 @@ void main() {
       await tester.pumpAndSettle();
       await _selectSection(tester, 'chat');
 
-      await _enterVisible(tester, _fieldIn(tester, 'chat.scroll_speed'), '5');
+      // 2026-12-27 (issue #341): chat.scroll_speed and
+      // chat.auto_copy_on_release are terminal-client keys with no GUI
+      // consumer; they are tui-only now (disabled + hint) and never PATCH.
+      expect(
+        tester.widget<TextField>(_fieldIn(tester, 'chat.scroll_speed')).enabled,
+        isFalse,
+      );
+      expect(
+        tester.widget<Switch>(_switchIn('chat.auto_copy_on_release')).onChanged,
+        isNull,
+      );
+      expect(
+        find.descendant(
+          of: _row('chat.scroll_speed'),
+          matching: find.textContaining('tui only'),
+        ),
+        findsOneWidget,
+      );
+
+      await _enterVisible(
+        tester,
+        _fieldIn(tester, 'chat.liveness_timeout_seconds'),
+        '90',
+      );
       expect(client.patches.last, {
-        'chat': {'scroll_speed': 5},
+        'chat': {'liveness_timeout_seconds': 90},
       });
 
       await _enterVisible(
@@ -816,9 +859,9 @@ void main() {
         'session': {'default_name': 'qa session'},
       });
 
-      await _tapVisible(tester, _switchIn('chat.auto_copy_on_release'));
+      await _tapVisible(tester, _switchIn('session.auto_resume'));
       expect(client.patches.last, {
-        'chat': {'auto_copy_on_release': true},
+        'session': {'auto_resume': false},
       });
     });
 
@@ -870,36 +913,53 @@ void main() {
       expect(tts.calls, contains('behavior:false:false'));
     });
 
-    testWidgets('notifications and keybindings rows PATCH their keys', (
-      tester,
-    ) async {
+    testWidgets('notifications and keybindings rows are marked tui-only and '
+        'never PATCH', (tester) async {
       final client = _QaConfigClient();
       final container = await _pumpHub(tester, client);
       await container.read(clientConfigProvider.notifier).load();
       await tester.pumpAndSettle();
 
+      // 2026-12-27 (issue #341): notifications.do_not_disturb and all three
+      // keybindings rows are terminal-client keys with no GUI consumer. They
+      // stay in the catalogue (config keys intact) but render disabled with a
+      // tui-only hint, so this surface never PATCHes a no-op.
       await _selectSection(tester, 'notifications');
-      await _tapVisible(tester, _switchIn('notifications.do_not_disturb'));
-      expect(client.patches.last, {
-        'notifications': {'do_not_disturb': true},
-      });
+      expect(
+        tester
+            .widget<Switch>(_switchIn('notifications.do_not_disturb'))
+            .onChanged,
+        isNull,
+      );
+      expect(
+        find.descendant(
+          of: _row('notifications.do_not_disturb'),
+          matching: find.textContaining('tui only'),
+        ),
+        findsOneWidget,
+      );
+      expect(client.patches, isEmpty);
 
       await _selectSection(tester, 'keybindings');
-      final escape = find.descendant(
-        of: _row('keybindings.escape_behavior'),
-        matching: find.byType(DropdownButton<String>),
+      expect(
+        tester
+            .widget<DropdownButton<String>>(
+              find.descendant(
+                of: _row('keybindings.escape_behavior'),
+                matching: find.byType(DropdownButton<String>),
+              ),
+            )
+            .onChanged,
+        isNull,
       );
-      await _tapVisible(tester, escape);
-      await tester.tap(find.text('twice').last);
-      await tester.pumpAndSettle();
-      expect(client.patches.last, {
-        'keybindings': {'escape_behavior': 'twice'},
-      });
-
-      await _tapVisible(tester, _switchIn('vim.enabled'));
-      expect(client.patches.last, {
-        'vim': {'enabled': true},
-      });
+      expect(tester.widget<Switch>(_switchIn('vim.enabled')).onChanged, isNull);
+      expect(
+        tester
+            .widget<TextField>(_fieldIn(tester, 'keybindings.command_mode'))
+            .enabled,
+        isFalse,
+      );
+      expect(client.patches, isEmpty);
     });
 
     testWidgets('connection rows validate host, port and token', (

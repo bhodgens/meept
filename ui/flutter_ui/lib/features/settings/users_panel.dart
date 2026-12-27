@@ -26,7 +26,11 @@ import 'json5_ish.dart';
 /// never leak here: nothing key-shaped is ever displayed, and the store
 /// persists sha256 hashes only anyway.
 class UsersPanel extends ConsumerStatefulWidget {
-  const UsersPanel({super.key});
+  const UsersPanel({super.key, this.reloadToken = 0});
+
+  /// Bumped by the legacy panel after a raw meept.json5 save so the
+  /// multi-user status reflects the saved file without a remount (issue #342).
+  final int reloadToken;
 
   /// Static builder so the command palette can push this panel directly
   /// (no dedicated go_router route yet).
@@ -70,6 +74,14 @@ class _UsersPanelState extends ConsumerState<UsersPanel> {
   void dispose() {
     _refreshTimer?.cancel();
     super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(covariant UsersPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.reloadToken != oldWidget.reloadToken) {
+      _load();
+    }
   }
 
   Future<void> _load() async {

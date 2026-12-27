@@ -24,7 +24,12 @@ const List<String> originFilterModes = [
   'other',
 ];
 
-/// Origins considered "human" — the default view (C4).
+/// Origins considered "human" (C4) — selectable through the origin dropdown.
+///
+/// Contract delta 2026-12-27 (#340): the DEFAULT view is now `all` (was
+/// `human`), so voice/employee/agent/archived sessions are discoverable in
+/// the session column without first changing the origin dropdown. `human`
+/// remains one of the [originFilterModes].
 const List<String> humanOrigins = ['tui', 'cli', 'gui'];
 
 /// All known origins; the client-side 'other' filter drops anything here.
@@ -64,7 +69,10 @@ class SessionState {
   final bool isLoading;
   final String? error;
 
-  /// Current origin filter mode (see [originFilterModes]); default 'human'.
+  /// Current origin filter mode (see [originFilterModes]); default 'all'.
+  ///
+  /// Contract delta 2026-12-27 (#340): default `all` (was `human` per C4) so
+  /// archived and non-human-origin sessions are discoverable by default.
   final String originFilter;
 
   /// Current group-mode axis: 'project' | 'employee' | 'agent'.
@@ -74,7 +82,7 @@ class SessionState {
     this.sessions = const [],
     this.isLoading = false,
     this.error,
-    this.originFilter = 'human',
+    this.originFilter = 'all',
     this.groupMode = 'project',
   });
 
@@ -213,8 +221,8 @@ class SessionNotifier extends StateNotifier<SessionState> {
   }
 
   /// Unfiltered session list for the restore/reuse paths (C4 safety):
-  /// the VIEW default filter ('human') must never hide the most recent
-  /// voice/employee session from startup restore, so restore scans an
+  /// a narrowed view filter ('human', 'voice', ...) must never hide the most
+  /// recent voice/employee session from startup restore, so restore scans an
   /// ALL-origins fetch exactly like pre-leaf behaviour, never the
   /// possibly-narrowed filtered cache. On fetch failure it degrades to
   /// the cached list (restore then behaves like the filtered view).
@@ -229,8 +237,8 @@ class SessionNotifier extends StateNotifier<SessionState> {
   }
 
   /// Restore-path variant of [findMostRecentSessionWithHistory]: always
-  /// evaluates against an UNFILTERED fetch so the default human-origin
-  /// view filter cannot change which session auto-resume restores.
+  /// evaluates against an UNFILTERED fetch so a narrowed origin view filter
+  /// (for example 'human') cannot change which session auto-resume restores.
   Future<Session?> findMostRecentSessionForRestore() async {
     return _mostRecentWithHistory(await _sessionsForRestore());
   }

@@ -115,7 +115,9 @@ class _DrawerHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = CyberpunkColors.active;
     return Container(
-      padding: const EdgeInsets.fromLTRB(10, 8, 6, 8),
+      // #349: zero vertical padding + 44px control keeps the header compact
+      // while the collapse control meets the 44px touch-target minimum.
+      padding: const EdgeInsets.fromLTRB(10, 0, 0, 0),
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: palette.border)),
       ),
@@ -151,11 +153,13 @@ class _DrawerHeader extends StatelessWidget {
             label: 'collapse context panel',
             button: true,
             child: IconButton(
+              key: const ValueKey('drawer-close'),
               tooltip: 'collapse context panel',
               iconSize: 14,
-              visualDensity: VisualDensity.compact,
+              visualDensity: VisualDensity.standard,
               padding: EdgeInsets.zero,
-              constraints: const BoxConstraints.tightFor(width: 24, height: 24),
+              // #349: 44x44 hit target (visual glyph stays 14).
+              constraints: const BoxConstraints.tightFor(width: 44, height: 44),
               icon: Icon(Icons.chevron_right, color: palette.textMuted),
               onPressed: onClose,
             ),

@@ -165,6 +165,7 @@ class _OrchField {
     required this.hint,
     required this.kind,
     this.isDouble = false,
+    required this.defaultValue,
   });
 
   final String rowKey;
@@ -174,6 +175,12 @@ class _OrchField {
   final String hint;
   final SettingKind kind;
   final bool isDouble;
+
+  /// Daemon default mirrored from `internal/config/schema_defaults.go`
+  /// (`Orchestrator: OrchestratorConfig{...}`). Hydrated when a partial GET
+  /// response omits the key so the field renders the value the daemon would
+  /// use, clean and valid, instead of an empty dirty error field (issue #346).
+  final dynamic defaultValue;
 }
 
 class _OrchTopicSpec {
@@ -202,6 +209,7 @@ const List<_OrchTopicSpec> _orchTopics = <_OrchTopicSpec>[
             'maximum steps the planner may take for one plan. higher values '
             'allow deeper plans and cost more tokens',
         kind: SettingKind.number,
+        defaultValue: 10,
       ),
       _OrchField(
         rowKey: 'orch-max_research_steps',
@@ -212,6 +220,7 @@ const List<_OrchTopicSpec> _orchTopics = <_OrchTopicSpec>[
             'how many research or lookup steps the planner may run before it '
             'must write the plan',
         kind: SettingKind.number,
+        defaultValue: 3,
       ),
       _OrchField(
         rowKey: 'orch-planner_timeout',
@@ -222,6 +231,7 @@ const List<_OrchTopicSpec> _orchTopics = <_OrchTopicSpec>[
             'wall-clock limit for one planning run. when it expires the run '
             'stops and keeps what it has',
         kind: SettingKind.number,
+        defaultValue: 120,
       ),
       _OrchField(
         rowKey: 'orch-max_steps_per_phase',
@@ -232,6 +242,7 @@ const List<_OrchTopicSpec> _orchTopics = <_OrchTopicSpec>[
             'caps the work inside a single phase so one phase cannot grow '
             'unbounded',
         kind: SettingKind.number,
+        defaultValue: 8,
       ),
       _OrchField(
         rowKey: 'orch-max_phases',
@@ -240,6 +251,7 @@ const List<_OrchTopicSpec> _orchTopics = <_OrchTopicSpec>[
         hint: 'phases allowed in one plan',
         help: 'upper limit on the number of phases a plan may contain',
         kind: SettingKind.number,
+        defaultValue: 12,
       ),
     ],
   ),
@@ -256,6 +268,7 @@ const List<_OrchTopicSpec> _orchTopics = <_OrchTopicSpec>[
             'how many steps the receiving side may take before the handoff is '
             'considered stalled',
         kind: SettingKind.number,
+        defaultValue: 0,
       ),
       _OrchField(
         rowKey: 'orch-handoff_use_amendment',
@@ -266,6 +279,7 @@ const List<_OrchTopicSpec> _orchTopics = <_OrchTopicSpec>[
             'when on, the amendment text is included in the handoff context. '
             'turn off to send only the original task',
         kind: SettingKind.toggle,
+        defaultValue: false,
       ),
     ],
   ),
@@ -285,6 +299,7 @@ const List<_OrchTopicSpec> _orchTopics = <_OrchTopicSpec>[
             'confidence is below this number. lower values mean fewer questions',
         kind: SettingKind.number,
         isDouble: true,
+        defaultValue: 0.6,
       ),
       _OrchField(
         rowKey: 'orch-interview_ambiguity_threshold',
@@ -296,6 +311,7 @@ const List<_OrchTopicSpec> _orchTopics = <_OrchTopicSpec>[
             'writing the plan',
         kind: SettingKind.number,
         isDouble: true,
+        defaultValue: 0.6,
       ),
       _OrchField(
         rowKey: 'orch-token_budget_alert',
@@ -306,6 +322,7 @@ const List<_OrchTopicSpec> _orchTopics = <_OrchTopicSpec>[
             'a soft warning line. when a run uses more tokens than this, the '
             'run is flagged for attention. it does not stop the run',
         kind: SettingKind.number,
+        defaultValue: 5000,
       ),
     ],
   ),
@@ -387,9 +404,18 @@ class _OrchestratorBodyState extends ConsumerState<_OrchestratorBody> {
   }
 
   void _applyBlock(Map<String, dynamic> block) {
-    _original = Map<String, dynamic>.from(block);
+    // A partial payload (a key omitted or null) hydrates the field's daemon
+    // default instead of rendering an empty field that is both invalid and
+    // immediately dirty (issue #346).
+    final hydrated = Map<String, dynamic>.from(block);
     for (final field in _allOrchFields) {
-      final value = block[field.configKey];
+      if (hydrated[field.configKey] == null) {
+        hydrated[field.configKey] = field.defaultValue;
+      }
+    }
+    _original = hydrated;
+    for (final field in _allOrchFields) {
+      final value = hydrated[field.configKey];
       if (field.kind == SettingKind.toggle) {
         _bools[field.configKey] = value == true;
       } else {

@@ -31,10 +31,6 @@ class SettingsFields {
   static const String daemonPort = 'daemon_port';
   static const String theme = 'theme';
   static const String apiKey = 'api_key';
-  static const String sttEnabled = 'stt_enabled';
-  static const String sttEngine = 'stt_engine';
-  static const String sttLanguage = 'stt_language';
-  static const String sttAutoSend = 'stt_auto_send';
   static const String modifierKey = 'modifier_key';
 }
 
@@ -76,6 +72,10 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
   /// meept.json5 this panel guards, so a dirty orchestrator editor is a config
   /// edit like any other and the exit guard must ask about it too.
   bool _orchestratorDirty = false;
+
+  /// Bumped after a raw meept.json5 save so the sibling orchestrator editor
+  /// and users status reload the file that save just replaced (issue #342).
+  int _mainConfigRevision = 0;
 
   /// The connection form's field values as of the last load/save.
   ///
@@ -149,7 +149,18 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
   // ---------------------------------------------------------------------------
 
   Future<void> _loadApiKey() async {
-    final apiKey = await StorageService.instance.getApiKeyAsync();
+    String? apiKey;
+    var readFailed = false;
+    try {
+      apiKey = await StorageService.instance.getApiKeyAsync();
+    } catch (_) {
+      // Secure storage may be unavailable (web without a secure context, a
+      // missing plugin, a locked keychain). Fall back to the cached local
+      // copy so the legacy panel still renders instead of throwing (issue
+      // #343).
+      readFailed = true;
+      apiKey = StorageService.instance.getApiKey();
+    }
     if (mounted) {
       setState(() {
         _apiKeyStatus = apiKey != null && apiKey.isNotEmpty
@@ -159,6 +170,7 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
         // default -- operators should generate their own via
         // `meept token generate --save` to avoid silent auth with a known key.
         _isUsingDefaultKey =
+            !readFailed &&
             apiKey != null &&
             apiKey.isNotEmpty &&
             AppConstants.defaultApiKey.isNotEmpty &&
@@ -288,7 +300,26 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
     final apiKey =
         (_formKey.currentState?.value[SettingsFields.apiKey] as String?) ?? '';
     final trimmed = apiKey.trim();
-    await StorageService.instance.setApiKey(trimmed);
+    try {
+      await StorageService.instance.setApiKey(trimmed);
+    } catch (e) {
+      // Guarded like the live connection token row: a keychain/web storage
+      // failure reports in place instead of throwing out of the button
+      // handler (issue #343).
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'could not save token: '
+              '${e.toString().replaceFirst('SdkApiException: ', '')}',
+            ),
+            backgroundColor: CyberpunkColors.redAlert,
+            duration: const Duration(seconds: 3),
+          ),
+        );
+      }
+      return;
+    }
     if (mounted) {
       setState(() {
         _apiKeyStatus = trimmed.isNotEmpty
@@ -389,8 +420,9 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
             const ClientPrefsEditor(),
             OrchestratorConfigEditor(
               onDirtyChanged: _onOrchestratorDirtyChanged,
+              reloadToken: _mainConfigRevision,
             ),
-            const UsersPanel(),
+            UsersPanel(reloadToken: _mainConfigRevision),
             if (_error != null)
               ErrorBanner(message: _error!, onDismiss: _loadConfig),
             _buildEditor(),
@@ -465,10 +497,6 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
                 ? storage.getTheme()!
                 : kDefaultPaletteName),
         SettingsFields.apiKey: '',
-        SettingsFields.sttEnabled: false,
-        SettingsFields.sttEngine: 'native',
-        SettingsFields.sttLanguage: 'en',
-        SettingsFields.sttAutoSend: false,
         SettingsFields.modifierKey: storage.getModifierKey(),
       },
       child: _FormSections(
@@ -497,6 +525,13 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
   void _onOrchestratorDirtyChanged(bool dirty) {
     if (!mounted || dirty == _orchestratorDirty) return;
     setState(() => _orchestratorDirty = dirty);
+  }
+
+  /// A raw meept.json5 save replaces the whole file: bump the revision so the
+  /// sibling orchestrator editor and users status re-read it (issue #342).
+  void _onMainConfigSaved() {
+    if (!mounted) return;
+    setState(() => _mainConfigRevision++);
   }
 
   /// The connection fields the 'save connection' button persists.
@@ -618,7 +653,10 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
       // GET/POST /api/v1/config/main, with dirty tracking, revert and a
       // reload that warns before discarding unsaved edits. It reports its
       // dirty state up so the chip guard can see it.
-      return MainConfigEditor(onDirtyChanged: _onMainConfigDirtyChanged);
+      return MainConfigEditor(
+        onDirtyChanged: _onMainConfigDirtyChanged,
+        onSaved: _onMainConfigSaved,
+      );
     }
     if (_isLoading) {
       return Center(
@@ -725,7 +763,6 @@ class _FormSections extends StatelessWidget {
       children: [
         _buildConnectionSection(context),
         _buildApiKeySection(context),
-        _buildSttSection(context),
       ],
     );
   }
@@ -1138,199 +1175,6 @@ class _FormSections extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-
-  // ---------------------------------------------------------------------------
-  // Section: speech-to-text
-  // ---------------------------------------------------------------------------
-
-  Widget _buildSttSection(BuildContext context) {
-    // NOTE: this outer FormBuilderField and the inner FormBuilderSwitch both
-    // register the name 'stt_enabled'. flutter_form_builder 9.x tolerates
-    // registration (with a warning) but asserts on dispose. The switch is
-    // renamed to a private key so only the outer field owns 'stt_enabled';
-    // the switch writes through FormBuilder.of(context).fields[...]
-    // instead of registering its own name.
-    return FormBuilderField<bool>(
-      name: SettingsFields.sttEnabled,
-      builder: (FormFieldState<bool?> field) {
-        final enabled = field.value ?? false;
-        return InputDecorator(
-          decoration: const InputDecoration(
-            border: InputBorder.none,
-            isDense: true,
-            contentPadding: EdgeInsets.zero,
-          ),
-          child: Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              border: Border(
-                bottom: BorderSide(color: CyberpunkColors.midGray),
-              ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Section header with switch
-                Row(
-                  children: [
-                    Icon(
-                      Icons.mic,
-                      color: CyberpunkColors.orangePrimary,
-                      size: 16,
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      'speech-to-text',
-                      style: CyberpunkTypography.label.copyWith(
-                        color: CyberpunkColors.orangePrimary,
-                      ),
-                    ),
-                    const Spacer(),
-                    // Wrapped in SizedBox: FormBuilderSwitch's InputDecorator
-                    // is unbounded-width and throws inside a bare Row in the
-                    // widget-test layout pass.
-                    SizedBox(
-                      width: 80,
-                      child: FormBuilderSwitch(
-                        name: '__stt_enabled_switch',
-                        initialValue: enabled,
-                        title: const SizedBox.shrink(),
-                        activeColor: CyberpunkColors.orangePrimary,
-                        inactiveTrackColor: CyberpunkColors.midGray,
-                        controlAffinity: ListTileControlAffinity.leading,
-                        decoration: const InputDecoration(
-                          border: InputBorder.none,
-                        ),
-                        onChanged: (value) {
-                          // Rebuild to show/hide sub-fields.
-                          // FormBuilder handles state internally.
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-                if (enabled) ...[
-                  const SizedBox(height: 8),
-                  // Engine selector
-                  FormBuilderDropdown<String>(
-                    name: SettingsFields.sttEngine,
-                    decoration: InputDecoration(
-                      labelText: 'engine',
-                      labelStyle: CyberpunkTypography.bodySmall.copyWith(
-                        color: CyberpunkColors.lightGray,
-                      ),
-                      isDense: true,
-                      filled: true,
-                      fillColor: CyberpunkColors.black,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(6),
-                        borderSide: BorderSide(color: CyberpunkColors.midGray),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(6),
-                        borderSide: BorderSide(color: CyberpunkColors.midGray),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(6),
-                        borderSide: BorderSide(
-                          color: CyberpunkColors.orangePrimary,
-                          width: 1.5,
-                        ),
-                      ),
-                    ),
-                    style: CyberpunkTypography.bodySmall.copyWith(
-                      fontFamily: 'SourceCodePro',
-                      color: CyberpunkColors.lightGray,
-                    ),
-                    dropdownColor: CyberpunkColors.darkGray,
-                    items: ['native', 'whisper', 'parakeet']
-                        .map(
-                          (engine) => DropdownMenuItem(
-                            value: engine,
-                            child: Text(
-                              engine.toLowerCase(),
-                              style: CyberpunkTypography.bodySmall.copyWith(
-                                fontFamily: 'SourceCodePro',
-                              ),
-                            ),
-                          ),
-                        )
-                        .toList(),
-                  ),
-                  const SizedBox(height: 10),
-                  // Language + auto-send row
-                  Row(
-                    children: [
-                      Expanded(
-                        child: FormBuilderTextField(
-                          name: SettingsFields.sttLanguage,
-                          decoration: InputDecoration(
-                            labelText: 'language',
-                            labelStyle: CyberpunkTypography.bodySmall.copyWith(
-                              color: CyberpunkColors.lightGray,
-                            ),
-                            hintText: 'en',
-                            isDense: true,
-                            filled: true,
-                            fillColor: CyberpunkColors.black,
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(6),
-                              borderSide: BorderSide(
-                                color: CyberpunkColors.midGray,
-                              ),
-                            ),
-                            enabledBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(6),
-                              borderSide: BorderSide(
-                                color: CyberpunkColors.midGray,
-                              ),
-                            ),
-                            focusedBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(6),
-                              borderSide: BorderSide(
-                                color: CyberpunkColors.orangePrimary,
-                                width: 1.5,
-                              ),
-                            ),
-                            errorStyle: TextStyle(
-                              color: CyberpunkColors.redAlert,
-                              fontSize: 10,
-                            ),
-                          ),
-                          style: CyberpunkTypography.bodySmall.copyWith(
-                            fontFamily: 'SourceCodePro',
-                          ),
-                          validator: (value) =>
-                              SttLanguageInput.dirty(value ?? 'en').error,
-                        ),
-                      ),
-                      const SizedBox(width: 16),
-                      // Auto-send toggle
-                      FormBuilderSwitch(
-                        name: SettingsFields.sttAutoSend,
-                        title: Text(
-                          'auto-send',
-                          style: CyberpunkTypography.bodySmall.copyWith(
-                            color: CyberpunkColors.lightGray,
-                          ),
-                        ),
-                        activeColor: CyberpunkColors.orangePrimary,
-                        inactiveTrackColor: CyberpunkColors.midGray,
-                        controlAffinity: ListTileControlAffinity.leading,
-                        decoration: const InputDecoration(
-                          border: InputBorder.none,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ],
-            ),
-          ),
-        );
-      },
     );
   }
 }

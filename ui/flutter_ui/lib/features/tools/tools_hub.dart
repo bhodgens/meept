@@ -13,6 +13,7 @@ import '../changes/changes_panel.dart';
 import '../home/tools_dropdown.dart';
 import '../kanban/kanban_tab.dart';
 import '../memory/memory_panel.dart';
+import '../memory/memory_review_panel.dart';
 import '../metrics/metrics_panel.dart';
 import '../projects/branches_panel.dart';
 import '../prompts/prompt_panel.dart';
@@ -29,6 +30,8 @@ Widget toolPanelFor(String toolId) {
   switch (toolId) {
     case 'memory':
       return const MemoryPanel();
+    case 'memory-review':
+      return const MemoryReviewPanel();
     case 'search':
       return const SearchPanel(initialScope: SearchScope.all);
     case 'reflection':
@@ -50,7 +53,47 @@ Widget toolPanelFor(String toolId) {
     case 'kanban':
       return const KanbanTab();
   }
-  return const MemoryPanel();
+  // #353: an unknown tool id must be visible as unavailable instead of
+  // silently rendering a different tool's panel (the old MemoryPanel
+  // fallback hid directory/route drift).
+  return ToolUnavailablePanel(toolId: toolId);
+}
+
+/// Explicit placeholder for a tool id with no registered panel (#353).
+///
+/// Defensive state for directory/route drift: says which id is unavailable
+/// instead of mounting the wrong panel.
+class ToolUnavailablePanel extends StatelessWidget {
+  const ToolUnavailablePanel({super.key, required this.toolId});
+
+  final String toolId;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = CyberpunkColors.active;
+    return Center(
+      key: const ValueKey('tool-unavailable'),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.error_outline, size: 28, color: palette.warning),
+            const SizedBox(height: 8),
+            Text(
+              'tool unavailable: ${toolId.toLowerCase()}',
+              key: const ValueKey('tool-unavailable-message'),
+              textAlign: TextAlign.center,
+              style: CyberpunkTypography.bodySmall.copyWith(
+                color: palette.textMuted,
+                fontSize: 12,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 /// Left grouped tool list (filter field) + right pane header and tool body.
@@ -100,8 +143,7 @@ class _ToolsHubState extends ConsumerState<ToolsHub> {
     super.dispose();
   }
 
-  ToolEntry get _selectedEntry =>
-      toolEntryFor(_selectedId) ?? kToolEntries.first;
+  ToolEntry? get _selectedEntry => toolEntryFor(_selectedId);
 
   bool _matchesFilter(ToolEntry entry) {
     final q = _filter.trim().toLowerCase();
@@ -310,6 +352,9 @@ class _ToolsHubState extends ConsumerState<ToolsHub> {
   Widget _buildPane(BuildContext context) {
     final palette = CyberpunkColors.active;
     final entry = _selectedEntry;
+    final title = entry?.label ?? _selectedId.toLowerCase();
+    final description = entry?.description ?? 'not in the tools directory';
+    final icon = entry?.icon ?? Icons.help_outline;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -329,14 +374,14 @@ class _ToolsHubState extends ConsumerState<ToolsHub> {
                 onPressed: _leaveHub,
               ),
               const SizedBox(width: 4),
-              Icon(entry.icon, size: 18, color: palette.primary),
+              Icon(icon, size: 18, color: palette.primary),
               const SizedBox(width: 8),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      entry.label,
+                      title,
                       key: const ValueKey('tools-hub-title'),
                       style: CyberpunkTypography.headlineSmall.copyWith(
                         color: palette.textPrimary,
@@ -344,7 +389,7 @@ class _ToolsHubState extends ConsumerState<ToolsHub> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      entry.description,
+                      description,
                       key: const ValueKey('tools-hub-description'),
                       style: CyberpunkTypography.bodySmall.copyWith(
                         color: palette.textMuted,
@@ -383,8 +428,10 @@ class _ToolsHubState extends ConsumerState<ToolsHub> {
               child: ToolPanelEmbedded(
                 embedded: true,
                 child: KeyedSubtree(
-                  key: ValueKey('tool-panel-${entry.id}-$_refreshTick'),
-                  child: toolPanelFor(entry.id),
+                  key: ValueKey(
+                    'tool-panel-${entry?.id ?? _selectedId}-$_refreshTick',
+                  ),
+                  child: toolPanelFor(entry?.id ?? _selectedId),
                 ),
               ),
             ),

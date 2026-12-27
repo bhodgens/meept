@@ -296,9 +296,11 @@ class _BarIcon extends StatelessWidget {
             size: 17,
             color: palette.textPrimary,
           ),
-          visualDensity: VisualDensity.compact,
+          visualDensity: VisualDensity.standard,
           padding: EdgeInsets.zero,
-          constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+          // #349: 44x44 hit target (visual icon stays 17). Standard density
+          // keeps the box from collapsing the compact density adjustment.
+          constraints: const BoxConstraints.tightFor(width: 44, height: 44),
         ),
       ),
     );

@@ -231,6 +231,13 @@ class _ClientPrefsEditorState extends ConsumerState<ClientPrefsEditor> {
         setState(() {
           _isSaving = false;
           _error = e.toString();
+          // Roll the optimistic choice display back to the stored value: a
+          // refused write must not leave a dropdown showing a value the
+          // daemon did not accept (issue #343). [_config] is untouched on
+          // failure, so it still holds the last loaded value.
+          if (_choiceValues.containsKey(key)) {
+            _choiceValues[key] = _readValue(key)?.toString();
+          }
         });
       }
     }

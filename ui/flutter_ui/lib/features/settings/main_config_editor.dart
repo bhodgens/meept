@@ -34,7 +34,7 @@ const Key mainConfigReadOnlyNoteKey = ValueKey('main-config-readonly-note');
 /// first and asks before it replaces a change made since load time (the
 /// orchestrator block in the same panel, or a CLI save).
 class MainConfigEditor extends ConsumerStatefulWidget {
-  const MainConfigEditor({super.key, this.onDirtyChanged});
+  const MainConfigEditor({super.key, this.onDirtyChanged, this.onSaved});
 
   /// Reports this editor's unsaved-changes state to its parent.
   ///
@@ -45,6 +45,11 @@ class MainConfigEditor extends ConsumerStatefulWidget {
   /// `_hasChanges` flag only tracks the generic (client/models/menubar)
   /// editor and cannot see meept.json5 edits.
   final ValueChanged<bool>? onDirtyChanged;
+
+  /// Called after a successful whole-file save so the legacy panel can tell
+  /// its sibling editors (orchestrator block, users status) that meept.json5
+  /// changed and they should reload (issue #342).
+  final VoidCallback? onSaved;
 
   @override
   ConsumerState<MainConfigEditor> createState() => _MainConfigEditorState();
@@ -160,6 +165,7 @@ class _MainConfigEditorState extends ConsumerState<MainConfigEditor> {
             'restart the daemon to load the change.';
       });
       _syncDirty();
+      widget.onSaved?.call();
     } on SdkApiException catch (e) {
       // Keep the editor text untouched on every failure path: the user's
       // edits are the only copy of their work.

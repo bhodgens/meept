@@ -14,6 +14,32 @@ import '../../../widgets/status_bar.dart' show sessionBranchProvider;
 /// GUI-C2: frozen footer height.
 const double kFooterHeight = 32;
 
+/// Footer state/turn summary derived from the active session's chat state
+/// (#348).
+///
+/// State: `waiting` while a confirmation is pending, `working` while a turn
+/// is loaded/processing/pending, otherwise `idle`.
+///
+/// Turn: distinct turn identities the chat state knows about - the distinct
+/// non-empty `turn_id`s across loaded messages (plus any in-flight
+/// [ChatState.pendingTurns] keys). History rows predating turn ids carry an
+/// empty `turnId` and contribute nothing, so a legacy session reads `turn 0`
+/// rather than a fabricated count.
+({String state, int turn}) footerTurnSummary(ChatState chat) {
+  final turnIds = <String>{
+    for (final message in chat.messages)
+      if (message.turnId.isNotEmpty) message.turnId,
+    for (final id in chat.pendingTurns.keys)
+      if (id.isNotEmpty) id,
+  };
+  final working =
+      chat.isLoading || chat.isAgentProcessing || chat.pendingTurns.isNotEmpty;
+  final state = chat.pendingConfirmation != null
+      ? 'waiting'
+      : (working ? 'working' : 'idle');
+  return (state: state, turn: turnIds.length);
+}
+
 /// Three-zone status footer: state | hint | chips.
 ///
 /// Width discipline (the reason for this widget's shape): the hint zone is the

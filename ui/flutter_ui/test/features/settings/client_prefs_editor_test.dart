@@ -29,6 +29,7 @@ class _StubConfigClient extends SdkApiClient {
 }
 ''';
   final List<Map<String, dynamic>> patches = [];
+  bool failPatch = false;
 
   _StubConfigClient() : super(host: 'localhost', port: 8081);
 
@@ -38,6 +39,12 @@ class _StubConfigClient extends SdkApiClient {
   @override
   Future<void> setClientConfig(Map<String, dynamic> patch) async {
     patches.add(patch);
+    if (failPatch) {
+      throw SdkApiException(
+        message: 'daemon refused the patch',
+        statusCode: 500,
+      );
+    }
     // Apply the merge-patch to the stored text (JSON round-trip is fine
     // for the stub; the daemon's hujson handles JSON5).
     final cfg = parseClientConfig(configText);
@@ -141,6 +148,26 @@ void main() {
     // Re-fetch applied the merge: switch a second toggle and confirm the
     // earlier value survived in the stub text.
     expect(client.configText, contains('"verbosity": "verbose"'));
+  });
+
+  testWidgets('a failed choice save rolls the dropdown back to the stored '
+      'value', (tester) async {
+    // 2026-12-27 (issue #343): a refused choice PATCH used to leave the
+    // selection displaying the value the daemon rejected.
+    final client = _StubConfigClient()..failPatch = true;
+    await _pump(tester, client);
+
+    await tester.tap(find.byType(DropdownButton<String>).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('verbose').last);
+    await tester.pumpAndSettle();
+
+    expect(client.patches, hasLength(1));
+    expect(find.textContaining('error:'), findsOneWidget);
+    final dropdown = tester.widget<DropdownButton<String>>(
+      find.byType(DropdownButton<String>),
+    );
+    expect(dropdown.value, 'normal');
   });
 
   testWidgets('filter narrows rows by label and dotted key', (tester) async {

@@ -17,6 +17,7 @@ import 'package:meept_ui/features/calendar/calendar_panel.dart';
 import 'package:meept_ui/features/changes/changes_panel.dart';
 import 'package:meept_ui/features/home/tools_dropdown.dart';
 import 'package:meept_ui/features/memory/memory_panel.dart';
+import 'package:meept_ui/features/memory/memory_review_panel.dart';
 import 'package:meept_ui/features/metrics/metrics_panel.dart';
 import 'package:meept_ui/features/projects/branches_panel.dart';
 import 'package:meept_ui/features/prompts/prompt_panel.dart';
@@ -93,6 +94,14 @@ class _StubSdkClient extends SdkApiClient {
 
   @override
   Future<List<Map<String, dynamic>>> listEmployees() async => [];
+
+  // 2026-12-27 (fixwave 22 / issue #355): the memory review panel now renders
+  // in the shared-chrome sweep and fetches its review queue on mount.
+  @override
+  Future<Map<String, dynamic>> listMemoryReviewQueue({
+    int limit = 50,
+    int offset = 0,
+  }) async => {'auto_claims': const [], 'total': 0};
 }
 
 /// Reports a live connection so the metrics notifier subscribes to WS
@@ -149,6 +158,9 @@ GoRouter _routedMemoryPanel() => GoRouter(
 /// shell as the rest.
 final Map<String, Widget Function()> _panelBuilders = {
   'memory': () => const MemoryPanel(),
+  // 2026-12-27 (fixwave 22 / issue #355): memory review is a registered tool
+  // panel again and renders the shared back control.
+  'memory-review': () => const MemoryReviewPanel(),
   'changes': () => const ChangesPanel(),
   'calendar': () => const CalendarPanel(),
   'metrics': () => const MetricsPanel(),
@@ -189,6 +201,9 @@ void main() {
         knownToolNames,
         orderedEquals([
           'memory',
+          // 2026-12-27 (fixwave 22 / issue #355): memory review has a
+          // registered route (/tools/memory-review) and shared panel chrome.
+          'memory-review',
           'changes',
           'skills',
           'reflection',
@@ -371,6 +386,11 @@ void main() {
           '/tools/branches',
           '/tools/skills',
           '/tools/memory',
+          // 2026-12-27 (fixwave 22 / issues #352, #355): memory review and
+          // users page entries are now registered routes behind the shared
+          // ToolPanelShell chrome instead of raw MaterialPageRoute pushes.
+          '/tools/memory-review',
+          '/tools/users',
           '/tools/reflection',
           '/tools/changes',
           '/tools/prompts',

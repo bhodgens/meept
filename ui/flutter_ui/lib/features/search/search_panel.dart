@@ -8,8 +8,10 @@ import '../../theme/typography.dart';
 import '../../models/api_models.dart';
 import '../../services/sdk_client.dart';
 import '../../providers/providers.dart';
+import '../../providers/plans_surface_providers.dart';
 import '../../providers/session_project_provider.dart';
 import '../../providers/status_message_provider.dart';
+import '../tasks/tasks_tab.dart' show activeTaskProvider;
 import '../../widgets/tool_panel_shell.dart';
 
 /// SearchPanel provides full-text search across sessions, tasks, memories, and plans.
@@ -450,14 +452,15 @@ class _SearchPanelState extends ConsumerState<SearchPanel> {
 
   /// Navigate to the appropriate view based on result type.
   ///
-  /// MVP wiring:
   /// - session: fetch raw session JSON, construct a [Session], set as
   ///   active, load messages, navigate to chat.
   /// - message: parse `sessionID:msgID` from [result.id], navigate to
   ///   the parent session and scroll to the specific message.
-  /// - task: navigate to the tasks tab.
+  /// - task: select the matching task (activeTaskProvider), then navigate
+  ///   to the tasks tab so the detail pane opens on it.
   /// - memory: navigate to the memory tool panel.
-  /// - plan: navigate to the plans tab.
+  /// - plan: select the matching plan (selectedPlanIdProvider), then
+  ///   navigate to the plans tab so its row/detail show as selected.
   Future<void> _navigateToResult(SearchResultItem result) async {
     switch (result.type) {
       case SearchResultType.session:
@@ -485,14 +488,43 @@ class _SearchPanelState extends ConsumerState<SearchPanel> {
         await _navigateToSession(sessionId, messageId: messageId);
         break;
       case SearchResultType.task:
+        await _selectTask(result.id);
+        if (!mounted) return;
         context.go('/tasks');
         break;
       case SearchResultType.memory:
         context.go('/tools/memory');
         break;
       case SearchResultType.plan:
+        // The plans surface reads selection from the app-scope provider; set
+        // it before navigating so the target row/detail are selected on
+        // arrival (#356).
+        ref.read(selectedPlanIdProvider.notifier).state = result.id;
         context.go('/plans');
         break;
+    }
+  }
+
+  /// Select a task result's target in [activeTaskProvider].
+  ///
+  /// Prefers an already-loaded task row; otherwise fetches the task document
+  /// so the detail pane receives the authoritative shape. A failed fetch
+  /// leaves the tasks surface unselected but still navigates.
+  Future<void> _selectTask(String id) async {
+    for (final task in ref.read(taskProvider).tasks) {
+      if (task.id == id) {
+        ref.read(activeTaskProvider.notifier).state = task;
+        return;
+      }
+    }
+    try {
+      final raw = await _sdkClient.getTask(id);
+      if (!mounted) return;
+      ref.read(activeTaskProvider.notifier).state = Task.fromJson(raw);
+    } catch (e) {
+      debugPrint('[search_panel] task selection failed for $id: $e');
+      if (!mounted) return;
+      showStatusMessage(ref, 'failed to select task: $e');
     }
   }
 

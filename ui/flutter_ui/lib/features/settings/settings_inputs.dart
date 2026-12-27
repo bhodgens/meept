@@ -43,17 +43,3 @@ class ApiTokenInput extends FormzInput<String, String> {
     return null;
   }
 }
-
-/// Validates an STT language code (2-5 letter code).
-class SttLanguageInput extends FormzInput<String, String> {
-  const SttLanguageInput.pure([super.value = 'en']) : super.pure();
-  const SttLanguageInput.dirty([super.value = 'en']) : super.dirty();
-
-  @override
-  String? validator(String value) {
-    final trimmed = value.trim();
-    if (trimmed.isEmpty) return 'language code is required';
-    if (trimmed.length > 10) return 'language code too long';
-    return null;
-  }
-}

@@ -20,6 +20,58 @@ typedef SettingsValueReader = dynamic Function(String key);
 /// store; until then the hub accepts null and edits stay local.
 typedef SettingsValueWriter = Future<void> Function(String key, dynamic value);
 
+/// Binding handed to a custom `rowBuilder` row so it applies values through
+/// the hub's write/dirty model instead of writing to the client config store
+/// directly. A custom row that applies through this binding gets the same
+/// optimistic edit, save bar retry/discard and named error banner as the
+/// generic bound rows.
+class SettingsRowBinding {
+  const SettingsRowBinding({
+    required this.key,
+    required this.boundKey,
+    required this.hasPending,
+    required this.pendingValue,
+    required this.apply,
+  });
+
+  /// Row key the hub tracks edits under.
+  final String key;
+
+  /// Dotted client config key the edit is written to (may differ from [key]
+  /// when the row spec carries a [SettingRowSpec.bindingKey]).
+  final String? boundKey;
+
+  /// Whether this row holds an unsaved edit (optimistic or failed write).
+  final bool hasPending;
+
+  /// The pending value while [hasPending] is true.
+  final dynamic pendingValue;
+
+  /// Applies [value] through the hub (optimistic state + PATCH + save bar).
+  final Future<void> Function(dynamic value) apply;
+}
+
+/// Exposes the current row's [SettingsRowBinding] to its `rowBuilder` subtree.
+class SettingsRowScope extends InheritedWidget {
+  const SettingsRowScope({
+    super.key,
+    required this.binding,
+    required super.child,
+  });
+
+  final SettingsRowBinding binding;
+
+  static SettingsRowBinding? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<SettingsRowScope>()?.binding;
+
+  @override
+  bool updateShouldNotify(SettingsRowScope oldWidget) =>
+      oldWidget.binding.key != binding.key ||
+      oldWidget.binding.boundKey != binding.boundKey ||
+      oldWidget.binding.hasPending != binding.hasPending ||
+      oldWidget.binding.pendingValue != binding.pendingValue;
+}
+
 /// Settings command hub: left list of high-level sections, right pane with
 /// the selected section's topic cards (C1/C3, mockup variation C2).
 ///
@@ -58,6 +110,11 @@ class _SettingsHubState extends ConsumerState<SettingsHub> {
 
   /// Edited values, keyed by row key, not yet saved.
   final Map<String, dynamic> _edited = <String, dynamic>{};
+
+  /// Dotted client config target per edited row key, so a row whose key is a
+  /// plain id (for example the background image path row) still writes its
+  /// bound key on save/retry.
+  final Map<String, String> _editedTargets = <String, String>{};
 
   /// Last write failure, shown in the pane so a refused change is never
   /// silently reverted.
@@ -109,6 +166,13 @@ class _SettingsHubState extends ConsumerState<SettingsHub> {
 
   /// A row binds to the shared config store only when its key has a dot.
   bool _isBound(SettingRowSpec row) => row.key.contains('.');
+
+  /// Dotted client key a row writes: the row's own key when dotted, else a
+  /// spec-supplied [SettingRowSpec.bindingKey].
+  String? _targetKeyFor(SettingRowSpec row) {
+    if (_isBound(row)) return row.key;
+    return row.bindingKey;
+  }
 
   /// Reads a dotted key through the host reader when supplied, else the
   /// shared client config store.
@@ -239,6 +303,7 @@ class _SettingsHubState extends ConsumerState<SettingsHub> {
       controller?.dispose();
       _focusNodes.remove(key)?.dispose();
       _writeSeq.remove(key);
+      _editedTargets.remove(key);
     }
   }
 
@@ -258,6 +323,10 @@ class _SettingsHubState extends ConsumerState<SettingsHub> {
   /// PATCHes it) and then rely on the provider state for the displayed value;
   /// unbound rows stay in the dirty set for the save bar.
   Future<void> _setValue(SettingRowSpec row, dynamic value) async {
+    // Tui-only rows are disabled; ignore any stray call so a no-op key can
+    // never be patched from this surface.
+    if (row.tuiOnly) return;
+    final target = _targetKeyFor(row);
     final seq = (_writeSeq[row.key] ?? 0) + 1;
     _writeSeq[row.key] = seq;
     if (ref.read(settingsRowWriteErrorProvider) != null) {
@@ -265,15 +334,17 @@ class _SettingsHubState extends ConsumerState<SettingsHub> {
     }
     setState(() {
       _edited[row.key] = value;
+      if (target != null) _editedTargets[row.key] = target;
       _error = null;
     });
     widget.onDirtyChanged?.call(_edited.length);
-    if (!_isBound(row)) return;
+    if (target == null) return;
     try {
-      await _boundWrite(row.key, value);
+      await _boundWrite(target, value);
       if (!mounted || _writeSeq[row.key] != seq) return;
       setState(() {
         _edited.remove(row.key);
+        _editedTargets.remove(row.key);
         _writeSeq.remove(row.key);
       });
       widget.onDirtyChanged?.call(_edited.length);
@@ -296,12 +367,13 @@ class _SettingsHubState extends ConsumerState<SettingsHub> {
     };
     final failed = <String>[];
     for (final entry in pending.entries) {
-      if (!entry.key.contains('.')) {
+      final target = _editedTargets[entry.key] ?? entry.key;
+      if (!target.contains('.')) {
         failed.add(entry.key);
         continue;
       }
       try {
-        await _boundWrite(entry.key, entry.value);
+        await _boundWrite(target, entry.value);
       } catch (_) {
         failed.add(entry.key);
       }
@@ -769,18 +841,30 @@ class _SettingsHubState extends ConsumerState<SettingsHub> {
 
   Widget _buildRow(BuildContext context, SettingRowSpec row) {
     if (row.rowBuilder != null) {
+      final target = _targetKeyFor(row);
+      final binding = SettingsRowBinding(
+        key: row.key,
+        boundKey: target,
+        hasPending: _edited.containsKey(row.key),
+        pendingValue: _edited[row.key],
+        apply: (value) => _setValue(row, value),
+      );
       return KeyedSubtree(
         key: ValueKey('settings-row-${row.key}'),
-        child: row.rowBuilder!(context),
+        child: SettingsRowScope(
+          binding: binding,
+          child: row.rowBuilder!(context),
+        ),
       );
     }
     final dirty = _edited.containsKey(row.key);
+    final hint = _rowHint(row);
     if (row.trailingBuilder != null) {
       return SettingsRow(
         key: ValueKey('settings-row-${row.key}'),
         label: row.label,
         help: row.help,
-        hint: row.hint,
+        hint: hint,
         dirty: dirty,
         trailing: row.trailingBuilder!(context),
       );
@@ -789,20 +873,43 @@ class _SettingsHubState extends ConsumerState<SettingsHub> {
       key: ValueKey('settings-row-${row.key}'),
       label: row.label,
       help: row.help,
-      hint: row.hint,
+      hint: hint,
       dirty: dirty,
       trailing: _buildControl(row),
     );
   }
 
+  /// Row hint shown under the label. A tui-only row (no consumer in this app)
+  /// and a choice row whose stored value is outside the offered options both
+  /// get an explicit marker instead of the plain hint so the user is told
+  /// what the row means rather than left with a silent no-op or a value that
+  /// looks normally supported.
+  String? _rowHint(SettingRowSpec row) {
+    final parts = <String>[];
+    if (row.tuiOnly) {
+      parts.add('tui only - affects the terminal client, not this app');
+    }
+    if (row.kind == SettingKind.choice) {
+      final current = _textValue(row);
+      if (current.isNotEmpty && !row.options.contains(current)) {
+        parts.add(
+          "stored value '$current' is not a supported option; pick a "
+          'supported option to replace it',
+        );
+      }
+    }
+    return parts.isEmpty ? row.hint : parts.join('. ');
+  }
+
   Widget _buildControl(SettingRowSpec row) {
     final palette = CyberpunkColors.active;
     final bound = _isBound(row);
+    final editable = bound && !row.tuiOnly;
     switch (row.kind) {
       case SettingKind.toggle:
         return Switch(
           value: _boolValue(row),
-          onChanged: bound ? (value) => _setValue(row, value) : null,
+          onChanged: editable ? (value) => _setValue(row, value) : null,
           activeTrackColor: palette.primary.withValues(alpha: 0.35),
           activeThumbColor: palette.primary,
           inactiveThumbColor: palette.textMuted,
@@ -847,7 +954,7 @@ class _SettingsHubState extends ConsumerState<SettingsHub> {
             for (final option in options)
               DropdownMenuItem<String>(value: option, child: Text(option)),
           ],
-          onChanged: bound
+          onChanged: editable
               ? (selected) {
                   if (selected != null) _setValue(row, selected);
                 }
@@ -859,7 +966,7 @@ class _SettingsHubState extends ConsumerState<SettingsHub> {
           child: TextField(
             controller: _controllerFor(row, '${_numberValue(row)}'),
             focusNode: _focusNodeFor(row),
-            enabled: bound,
+            enabled: editable,
             textAlign: TextAlign.right,
             keyboardType: TextInputType.number,
             style: CyberpunkTypography.bodySmall.copyWith(
@@ -897,7 +1004,7 @@ class _SettingsHubState extends ConsumerState<SettingsHub> {
           child: TextField(
             controller: _controllerFor(row, _textValue(row)),
             focusNode: _focusNodeFor(row),
-            enabled: bound,
+            enabled: editable,
             obscureText: row.kind == SettingKind.secret,
             style: CyberpunkTypography.bodySmall.copyWith(
               color: palette.textPrimary,

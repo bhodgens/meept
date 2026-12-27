@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../models/api_models.dart' show Plan, Task;
+import '../../../models/api_models.dart' show Plan, Session, Task;
 import '../../../models/task_step_detail.dart';
 import '../../../providers/providers.dart';
 import '../../../theme/colors.dart';
@@ -75,7 +75,20 @@ class _DrawerTasksTabBodyState extends ConsumerState<DrawerTasksTabBody> {
     }
 
     final plans = planState.plans;
-    final tasks = _scopedTasks(taskState.tasks, plans, sessionId: sessionId);
+    // #350: project-first scoping needs the session list to map each task's
+    // session to its project. Only watched when the active session actually
+    // carries a project id, so legacy project-less sessions stay a pure
+    // session-scope read (and never construct the session notifier).
+    final hasProject = (session?.projectId ?? '').isNotEmpty;
+    final knownSessions = hasProject
+        ? ref.watch(sessionProvider).sessions
+        : const <Session>[];
+    final tasks = _scopedTasks(
+      taskState.tasks,
+      plans,
+      session: session,
+      sessions: knownSessions,
+    );
 
     // Drill-down levels replace the pane content (breadcrumb back, not a
     // modal), matching the drawer idiom.
@@ -212,6 +225,8 @@ class _DrawerTasksTabBodyState extends ConsumerState<DrawerTasksTabBody> {
 
   /// Project-first scoping (owner ruling: tasks are per-session context).
   ///  1. tasks whose session's project == the active session's project
+  ///     (task.session_id joined through the session list to project_id;
+  ///     the active session itself is always part of the mapping)
   ///  2. else tasks bound to the active session (provider sessionId)
   ///  3. else tasks joinable to a plan via goal_id (legacy rows carry no
   ///     session marker but still own a goal)
@@ -220,12 +235,35 @@ class _DrawerTasksTabBodyState extends ConsumerState<DrawerTasksTabBody> {
   static List<Task> _scopedTasks(
     List<Task> all,
     List<Plan> plans, {
-    required String? sessionId,
+    required Session? session,
+    required List<Session> sessions,
   }) {
+    final sessionId = session?.id;
     if (sessionId == null || sessionId.isEmpty) return const [];
+
+    // 1. Project scope: any task whose session belongs to the active
+    // session's project (the doc'd project-first join; #350).
+    final projectId = session?.projectId ?? '';
+    if (projectId.isNotEmpty) {
+      final projectSessionIds = <String>{
+        sessionId,
+        for (final s in sessions)
+          if ((s.projectId ?? '') == projectId) s.id,
+      };
+      final projectTasks = all
+          .where(
+            (t) =>
+                t.sessionId != null && projectSessionIds.contains(t.sessionId),
+          )
+          .toList();
+      if (projectTasks.isNotEmpty) return projectTasks;
+    }
+
+    // 2. Session scope.
     final sessionTasks = all.where((t) => t.sessionId == sessionId).toList();
     if (sessionTasks.isNotEmpty) return sessionTasks;
 
+    // 3. Goal-joined tasks (plans whose source session is the active session).
     final sessionGoals = plans
         .where((p) => p.sourceSession == sessionId)
         .map((p) => p.goalId)

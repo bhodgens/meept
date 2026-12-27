@@ -25,6 +25,8 @@ class SettingRowSpec {
     this.initial,
     this.trailingBuilder,
     this.rowBuilder,
+    this.tuiOnly = false,
+    this.bindingKey,
   });
 
   /// Stable id; never rendered. Dotted client keys auto-bind in the hub.
@@ -53,6 +55,17 @@ class SettingRowSpec {
 
   /// Optional whole-row override (for example a config file card).
   final WidgetBuilder? rowBuilder;
+
+  /// True for a shared client key this app has no consumer for: a terminal
+  /// client preference. The hub renders the control disabled with a tui-only
+  /// hint so a user cannot toggle a no-op, while the config key stays in the
+  /// catalogue unchanged.
+  final bool tuiOnly;
+
+  /// Dotted client config key written by a row whose own [key] is a plain id
+  /// (for example the background image path row writes
+  /// `rendering.background_image_file`). Null for ordinary dotted rows.
+  final String? bindingKey;
 }
 
 /// One topic card inside a [SettingsSection] (C1).

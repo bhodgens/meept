@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/api_models.dart';
 import '../services/sdk_client.dart';
@@ -109,6 +110,38 @@ class MetricsNotifier extends StateNotifier<MetricsState> {
   Timer? _pollTimer;
   bool _disposed = false;
 
+  /// Whether a host surface is currently visible. Starts true so direct
+  /// readers (and the existing notifier lifecycle tests) keep the original
+  /// eager behaviour; [MetricsPanel] calls [setActive] from its
+  /// Visibility/lifecycle hooks so leaving the panel stops the poll timer.
+  bool _active = true;
+
+  /// True while the 10s HTTP fallback poll timer is armed (test pin).
+  @visibleForTesting
+  bool get isPollingActive => _pollTimer != null;
+
+  /// Pause/resume the poll timer and WS subscription. Deactivation keeps the
+  /// last payload cached so re-entry paints immediately (issue #357: the
+  /// provider is not autoDispose, so an unmounted panel must not keep polling
+  /// for the app lifetime). Idempotent.
+  void setActive(bool active) {
+    if (_disposed || _active == active) return;
+    _active = active;
+    if (!active) {
+      _pollTimer?.cancel();
+      _pollTimer = null;
+      _metricsSubscription?.cancel();
+      _metricsSubscription = null;
+      return;
+    }
+    _fetchMetrics();
+    if (websocket.isConnected) {
+      _subscribeToMetrics();
+    } else {
+      _startPolling();
+    }
+  }
+
   void _checkMounted() {
     // Guard against using StateNotifier after dispose
     assert(() {
@@ -136,6 +169,7 @@ class MetricsNotifier extends StateNotifier<MetricsState> {
 
     // Listen for WS connection state changes
     _connectionSubscription = websocket.connectionStream.listen((connected) {
+      if (_disposed || !_active) return;
       if (connected) {
         _pollTimer?.cancel();
         _pollTimer = null;
@@ -188,7 +222,7 @@ class MetricsNotifier extends StateNotifier<MetricsState> {
   }
 
   void _subscribeToMetrics() {
-    if (_metricsSubscription != null) return;
+    if (_disposed || !_active || _metricsSubscription != null) return;
 
     _metricsSubscription = websocket.subscribeToMetrics().listen((msg) {
       if (_disposed) return;
@@ -206,7 +240,10 @@ class MetricsNotifier extends StateNotifier<MetricsState> {
 
   void _startPolling() {
     _pollTimer?.cancel();
+    _pollTimer = null;
+    if (_disposed || !_active) return;
     _pollTimer = Timer.periodic(const Duration(seconds: 10), (_) {
+      if (_disposed || !_active) return;
       _fetchMetrics();
     });
   }

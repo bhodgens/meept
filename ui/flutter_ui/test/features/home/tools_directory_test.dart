@@ -2,11 +2,15 @@
 //
 // Gate tests for plan 20261226-settings-tools-command-hub, master Test Gate
 // F7 and contract C4 (lib/features/home/tools_dropdown.dart):
-//   - kToolEntries has the 11 mockup tools in display order,
+//   - kToolEntries has the mockup tools plus memory review in display order,
 //   - groups are recall / work / observe / board with the mockup membership,
 //   - settings is NOT a tool entry,
 //   - search, branches and skills are present,
 //   - every entry keeps a resolvable route through toolRouteFor.
+//
+// AMENDED 2026-12-27 (issue #355): memory-review added to the recall group and
+// the directory total grows from 11 to 12. This is a recorded contract delta
+// after QA-33 found the panel had no route or directory/menu entry.
 //
 // RED until leaf 06 adds ToolEntry and kToolEntries.
 
@@ -16,6 +20,7 @@ import 'package:meept_ui/features/home/tools_dropdown.dart';
 
 const List<String> _expectedIds = [
   'memory',
+  'memory-review',
   'search',
   'reflection',
   'prompts',
@@ -29,15 +34,15 @@ const List<String> _expectedIds = [
 ];
 
 const Map<String, List<String>> _expectedGroups = {
-  'recall': ['memory', 'search', 'reflection'],
+  'recall': ['memory', 'memory-review', 'search', 'reflection'],
   'work': ['prompts', 'calendar', 'changes', 'branches', 'skills'],
   'observe': ['metrics', 'voice'],
   'board': ['kanban'],
 };
 
 void main() {
-  test('kToolEntries has the 11 tools in mockup display order', () {
-    expect(kToolEntries, hasLength(11));
+  test('kToolEntries has the 12 tools in mockup display order', () {
+    expect(kToolEntries, hasLength(12));
     expect(kToolEntries.map((e) => e.id).toList(), orderedEquals(_expectedIds));
   });
 

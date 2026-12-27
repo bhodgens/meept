@@ -14,17 +14,65 @@ import '../../widgets/tool_panel_shell.dart';
 /// action. All optional usage sections (`models`, `agents`, `totals`)
 /// degrade to a lowercase note when the daemon does not report them, so the
 /// existing tiles always render.
-class MetricsPanel extends ConsumerWidget {
+class MetricsPanel extends ConsumerStatefulWidget {
   final bool compact;
 
   const MetricsPanel({super.key, this.compact = false});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<MetricsPanel> createState() => _MetricsPanelState();
+}
+
+class _MetricsPanelState extends ConsumerState<MetricsPanel> {
+  /// Held notifier instance (not `ref` in dispose — flutter_riverpod 2.x
+  /// asserts not-disposed inside every ref member during teardown).
+  MetricsNotifier? _notifier;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _syncActive());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncActive();
+  }
+
+  /// Issue #357: the metrics provider is not autoDispose, so the panel gates
+  /// its poll timer / WS subscription on visibility + mount lifetime (same
+  /// pattern as overwatch_tab.dart / agents_tab.dart).
+  void _syncActive() {
+    if (!mounted) return;
+    final visible = Visibility.of(context);
+    // Deferred past the frame: setActive writes provider state, and that
+    // during didChangeDependencies/build would trip riverpod's
+    // "modify a provider while building" assert.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final notifier = ref.read(metricsProvider.notifier);
+      _notifier = notifier;
+      notifier.setActive(visible);
+    });
+  }
+
+  @override
+  void dispose() {
+    // Pause, don't kill: the notifier may outlive this widget (other hosts),
+    // and re-entry should show cached data instantly.
+    _notifier?.setActive(false);
+    _notifier = null;
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final state = ref.watch(metricsProvider);
+    _notifier = ref.read(metricsProvider.notifier);
 
     // The compact row variant is an inline summary (no header chrome).
-    if (compact) {
+    if (widget.compact) {
       return Container(
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
