@@ -547,27 +547,86 @@ class _VoiceBody extends ConsumerWidget {
               ),
             ),
           ),
-        const _VoiceAudioRow(),
-        const _VoiceStartRow(),
-        const Divider(height: 24),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
+        const SizedBox(height: 8),
+        const _VoiceZoneCard(
+          title: 'capture',
+          help:
+              'record microphone audio in the browser for this call; unavailable on desktop builds',
+          child: _VoiceAudioRow(),
+        ),
+        const _VoiceZoneCard(
+          title: 'start a local call',
+          help:
+              'pick the employee that answers this call, then start a local voice leg on the sidecar',
+          child: _VoiceStartRow(),
+        ),
+        const SizedBox(height: 8),
+        Expanded(
+          child: _VoiceZoneCard(
+            title: 'live calls (both legs, 2s poll)',
+            help:
+                'every active call across local and phone legs, refreshed from the daemon every two seconds',
+            expand: true,
+            child: _VoiceSessionList(
+              sessions: state.sessions,
+              events: state.events,
+              haruAttached: state.haruAttached,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Card-styled body zone with a lowercase heading and plain-words tooltip.
+class _VoiceZoneCard extends StatelessWidget {
+  final String title;
+  final String help;
+  final Widget child;
+  final bool expand;
+
+  const _VoiceZoneCard({
+    required this.title,
+    required this.help,
+    required this.child,
+    this.expand = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final heading = Padding(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+      child: Tooltip(
+        message: help,
+        child: Semantics(
+          label: '$title: $help',
           child: Text(
-            'live calls (both legs, 2s poll)',
+            title,
             style: CyberpunkTypography.bodySmall.copyWith(
               color: CyberpunkColors.orangePrimary,
             ),
           ),
         ),
-        const SizedBox(height: 4),
-        Expanded(
-          child: _VoiceSessionList(
-            sessions: state.sessions,
-            events: state.events,
-            haruAttached: state.haruAttached,
-          ),
+      ),
+    );
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      decoration: BoxDecoration(
+        color: CyberpunkColors.darkGray,
+        border: Border.all(
+          color: CyberpunkColors.midGray.withValues(alpha: 0.5),
         ),
-      ],
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Column(
+        mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          heading,
+          if (expand) Expanded(child: child) else child,
+        ],
+      ),
     );
   }
 }
@@ -685,13 +744,18 @@ class _VoiceStartRow extends ConsumerStatefulWidget {
 }
 
 class _VoiceStartRowState extends ConsumerState<_VoiceStartRow> {
+  static const _manualIdOption = '__manual_id__';
+
   final _labelController = TextEditingController();
+  final _manualIdController = TextEditingController();
   String? _pickedEmployeeId;
+  bool _manualSelected = false;
   final _manualIdFocus = FocusNode();
 
   @override
   void dispose() {
     _labelController.dispose();
+    _manualIdController.dispose();
     _manualIdFocus.dispose();
     super.dispose();
   }
@@ -700,107 +764,162 @@ class _VoiceStartRowState extends ConsumerState<_VoiceStartRow> {
   Widget build(BuildContext context) {
     final state = ref.watch(voiceProvider);
     final notifier = ref.read(voiceProvider.notifier);
+    final employees = state.employees;
+    final rosterIds = employees
+        .map((e) => (e['id'] ?? '').toString())
+        .where((id) => id.isNotEmpty)
+        .toSet();
+    final showManual = _manualSelected || rosterIds.isEmpty;
+    final dropdownValue = _manualSelected
+        ? _manualIdOption
+        : (_pickedEmployeeId != null && rosterIds.contains(_pickedEmployeeId)
+              ? _pickedEmployeeId
+              : null);
 
     return Padding(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'start a local call',
-            style: CyberpunkTypography.bodyMedium.copyWith(
-              color: CyberpunkColors.orangePrimary,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Row(
+          Wrap(
+            spacing: 12,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              // Employee picker (roster-backed when available).
-              DropdownButton<String>(
-                hint: Text(
-                  _pickedEmployeeId ?? 'employee...',
-                  style: CyberpunkTypography.bodySmall.copyWith(
-                    color: CyberpunkColors.lightGray,
+              // One employee picker: roster entries plus the manual escape.
+              Semantics(
+                label: 'employee, choose who answers the call',
+                child: Tooltip(
+                  message:
+                      'pick the employee that answers this call, or choose manual id... to type one',
+                  child: DropdownButtonHideUnderline(
+                    child: DropdownButton<String>(
+                      hint: Text(
+                        'employee...',
+                        style: CyberpunkTypography.bodySmall.copyWith(
+                          color: CyberpunkColors.lightGray,
+                        ),
+                      ),
+                      value: dropdownValue,
+                      dropdownColor: CyberpunkColors.darkGray,
+                      items: [
+                        for (final e in employees)
+                          if (((e['id'] ?? '').toString()).isNotEmpty)
+                            DropdownMenuItem<String>(
+                              value: (e['id'] ?? '').toString(),
+                              child: Text(
+                                (e['name'] ?? e['id']).toString() ==
+                                        (e['id'] ?? '').toString()
+                                    ? (e['id'] ?? '').toString()
+                                    : '${e['name']} (${e['id']})',
+                                style: CyberpunkTypography.bodySmall.copyWith(
+                                  color: CyberpunkColors.lightGray,
+                                ),
+                              ),
+                            ),
+                        DropdownMenuItem<String>(
+                          value: _manualIdOption,
+                          child: Text(
+                            'manual id...',
+                            style: CyberpunkTypography.bodySmall.copyWith(
+                              color: CyberpunkColors.lightGray,
+                            ),
+                          ),
+                        ),
+                      ],
+                      onChanged: (id) {
+                        if (id == null) return;
+                        setState(() {
+                          if (id == _manualIdOption) {
+                            _manualSelected = true;
+                          } else {
+                            _manualSelected = false;
+                            _pickedEmployeeId = id;
+                          }
+                        });
+                      },
+                    ),
                   ),
                 ),
-                value: _pickedEmployeeId,
-                dropdownColor: CyberpunkColors.darkGray,
-                items: [
-                  for (final e in state.employees)
-                    DropdownMenuItem<String>(
-                      value: e['id'],
-                      child: Text(
-                        e['name']! == e['id']!
-                            ? e['id']!
-                            : '${e['name']} (${e['id']})',
-                        style: CyberpunkTypography.bodySmall,
+              ),
+              // Manual id entry: only shown once manual id... is chosen
+              // (or when the roster is empty and there is nothing to pick).
+              if (showManual)
+                SizedBox(
+                  width: 140,
+                  child: Tooltip(
+                    message:
+                        'type the employee id to call when the roster has no match',
+                    child: TextField(
+                      focusNode: _manualIdFocus,
+                      controller: _manualIdController,
+                      style: CyberpunkTypography.bodySmall.copyWith(
+                        color: CyberpunkColors.lightGray,
+                      ),
+                      decoration: InputDecoration(
+                        hintText: 'employee id',
+                        hintStyle: CyberpunkTypography.bodySmall.copyWith(
+                          color: CyberpunkColors.midGray,
+                        ),
+                        isDense: true,
                       ),
                     ),
-                ],
-                onChanged: (id) => setState(() => _pickedEmployeeId = id),
-              ),
-              const SizedBox(width: 12),
-              // Manual id entry (roster empty / arbitrary target label).
-              SizedBox(
-                width: 140,
-                child: TextField(
-                  focusNode: _manualIdFocus,
-                  style: CyberpunkTypography.bodySmall.copyWith(
-                    color: CyberpunkColors.lightGray,
                   ),
-                  decoration: InputDecoration(
-                    hintText: 'employee id',
-                    hintStyle: CyberpunkTypography.bodySmall.copyWith(
-                      color: CyberpunkColors.midGray,
-                    ),
-                    isDense: true,
-                  ),
-                  onChanged: (v) => setState(() => _pickedEmployeeId = v),
                 ),
-              ),
-              const SizedBox(width: 12),
               SizedBox(
                 width: 140,
-                child: TextField(
-                  controller: _labelController,
-                  style: CyberpunkTypography.bodySmall.copyWith(
-                    color: CyberpunkColors.lightGray,
-                  ),
-                  decoration: InputDecoration(
-                    hintText: 'label (optional)',
-                    hintStyle: CyberpunkTypography.bodySmall.copyWith(
-                      color: CyberpunkColors.midGray,
+                child: Tooltip(
+                  message:
+                      'optional short label shown on the call row; leave empty for none',
+                  child: TextField(
+                    controller: _labelController,
+                    style: CyberpunkTypography.bodySmall.copyWith(
+                      color: CyberpunkColors.lightGray,
                     ),
-                    isDense: true,
+                    decoration: InputDecoration(
+                      hintText: 'label (optional)',
+                      hintStyle: CyberpunkTypography.bodySmall.copyWith(
+                        color: CyberpunkColors.midGray,
+                      ),
+                      isDense: true,
+                    ),
                   ),
                 ),
               ),
-              const SizedBox(width: 12),
               state.opening
                   ? const SizedBox(
                       width: 20,
                       height: 20,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                  : ElevatedButton.icon(
-                      icon: const Icon(Icons.call, size: 16),
-                      label: const Text(
-                        'start',
-                        style: CyberpunkTypography.bodySmall,
+                  : Tooltip(
+                      message: 'open a local voice leg for the chosen employee',
+                      child: ElevatedButton.icon(
+                        icon: const Icon(Icons.call, size: 16),
+                        label: const Text(
+                          'start',
+                          style: CyberpunkTypography.bodySmall,
+                        ),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: CyberpunkColors.darkGray,
+                          foregroundColor: CyberpunkColors.orangePrimary,
+                        ),
+                        onPressed: () {
+                          final id = showManual
+                              ? _manualIdController.text.trim()
+                              : _pickedEmployeeId ??
+                                    (employees.isNotEmpty
+                                        ? (employees.first['id'] ?? '')
+                                              .toString()
+                                        : '');
+                          unawaited(
+                            notifier.startCall(
+                              id,
+                              _labelController.text.trim(),
+                            ),
+                          );
+                        },
                       ),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: CyberpunkColors.darkGray,
-                        foregroundColor: CyberpunkColors.orangePrimary,
-                      ),
-                      onPressed: () {
-                        final id =
-                            _pickedEmployeeId ??
-                            state.employees.firstOrNull?['id'] ??
-                            '';
-                        unawaited(
-                          notifier.startCall(id, _labelController.text.trim()),
-                        );
-                      },
                     ),
             ],
           ),

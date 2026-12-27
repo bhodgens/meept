@@ -253,7 +253,9 @@ void main() {
       expect(find.text('delete override'), findsOneWidget);
 
       // Back to list.
-      await tester.tap(find.byTooltip('back'));
+      // contract delta 2026-12-27: leaf 07 moved the detail into
+      // ToolPanelShell, so the one shared back control is tooltip back (esc).
+      await tester.tap(find.byTooltip('back (esc)'));
       await tester.pumpAndSettle(const Duration(milliseconds: 200));
 
       // Open bundled-tier prompt — delete should NOT be visible.

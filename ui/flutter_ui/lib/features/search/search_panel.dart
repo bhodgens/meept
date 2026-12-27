@@ -190,7 +190,7 @@ class _SearchPanelState extends ConsumerState<SearchPanel> {
               ),
             ),
             const SizedBox(height: 8),
-            // Scope selector
+            // Scope selector: one dropdown with all six SearchScope values.
             Row(
               children: [
                 Text(
@@ -200,40 +200,45 @@ class _SearchPanelState extends ConsumerState<SearchPanel> {
                   ),
                 ),
                 const SizedBox(width: 8),
-                ...SearchScope.values.map((scope) {
-                  final isSelected = _scope == scope;
-                  return Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: FilterChip(
-                      label: Text(
-                        scope.displayName,
+                Semantics(
+                  label: 'search scope, currently ${_scope.displayName}',
+                  child: Tooltip(
+                    message:
+                        'limit results to one area, or keep all to search every area at once',
+                    child: DropdownButtonHideUnderline(
+                      child: DropdownButton<SearchScope>(
+                        value: _scope,
+                        isDense: true,
+                        dropdownColor: CyberpunkColors.darkGray,
                         style: CyberpunkTypography.bodySmall.copyWith(
-                          color: isSelected
-                              ? CyberpunkColors.darkGray
-                              : CyberpunkColors.orangePrimary,
+                          color: CyberpunkColors.orangePrimary,
                         ),
+                        items: SearchScope.values.map((scope) {
+                          return DropdownMenuItem<SearchScope>(
+                            value: scope,
+                            child: Text(
+                              scope.displayName,
+                              style: CyberpunkTypography.bodySmall.copyWith(
+                                color: CyberpunkColors.orangePrimary,
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                        onChanged: (scope) {
+                          if (scope == null) return;
+                          setState(() => _scope = scope);
+                          if (_lastQuery.isNotEmpty) {
+                            _search(_lastQuery);
+                          }
+                        },
                       ),
-                      selected: isSelected,
-                      selectedColor: CyberpunkColors.orangePrimary,
-                      checkmarkColor: CyberpunkColors.darkGray,
-                      backgroundColor: CyberpunkColors.darkGray,
-                      side: BorderSide(
-                        color: CyberpunkColors.orangePrimary,
-                        width: 1,
-                      ),
-                      onSelected: (selected) {
-                        setState(() => _scope = scope);
-                        if (_lastQuery.isNotEmpty) {
-                          _search(_lastQuery);
-                        }
-                      },
                     ),
-                  );
-                }),
+                  ),
+                ),
               ],
             ),
             const SizedBox(height: 8),
-            // Semantic toggle + mode indicator
+            // Semantic toggle: switch between vector search and keyword match.
             Row(
               children: [
                 Text(
@@ -244,37 +249,32 @@ class _SearchPanelState extends ConsumerState<SearchPanel> {
                 ),
                 const SizedBox(width: 8),
                 Tooltip(
-                  message: _semanticEnabled
-                      ? 'semantic search uses vector embeddings; keyword uses exact match'
-                      : 'keyword search uses exact match; semantic uses vector embeddings',
-                  child: FilterChip(
-                    label: Text(
-                      _semanticEnabled ? 'semantic' : 'keyword',
-                      style: CyberpunkTypography.bodySmall.copyWith(
-                        color: _semanticEnabled
-                            ? CyberpunkColors.darkGray
-                            : CyberpunkColors.orangePrimary,
-                      ),
+                  message:
+                      'turn on to search by meaning with embeddings; turn off to match exact words only',
+                  child: Semantics(
+                    label: 'semantic search',
+                    toggled: _semanticEnabled,
+                    child: Switch(
+                      value: _semanticEnabled,
+                      onChanged: (selected) {
+                        setState(() {
+                          _semanticEnabled = selected;
+                          _mode = selected ? 'semantic' : 'keyword';
+                        });
+                        if (_lastQuery.isNotEmpty) {
+                          _search(_lastQuery);
+                        }
+                      },
                     ),
-                    selected: _semanticEnabled,
-                    selectedColor: CyberpunkColors.cyanAccent,
-                    checkmarkColor: CyberpunkColors.darkGray,
-                    backgroundColor: CyberpunkColors.darkGray,
-                    side: BorderSide(
-                      color: _semanticEnabled
-                          ? CyberpunkColors.cyanAccent
-                          : CyberpunkColors.orangePrimary,
-                      width: 1,
-                    ),
-                    onSelected: (selected) {
-                      setState(() {
-                        _semanticEnabled = selected;
-                        _mode = selected ? 'semantic' : 'keyword';
-                      });
-                      if (_lastQuery.isNotEmpty) {
-                        _search(_lastQuery);
-                      }
-                    },
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  _semanticEnabled ? 'semantic' : 'keyword',
+                  style: CyberpunkTypography.bodySmall.copyWith(
+                    color: _semanticEnabled
+                        ? CyberpunkColors.cyanAccent
+                        : CyberpunkColors.orangePrimary,
                   ),
                 ),
                 const SizedBox(width: 12),
