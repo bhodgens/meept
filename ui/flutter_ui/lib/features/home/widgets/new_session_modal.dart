@@ -26,8 +26,11 @@
 // (prefix matches, no parent navigation, recents-biased);
 // filesystem/browse is the daemon's purpose-built browser endpoint
 // (path -> {path, parent, entries}) and was already in the client, so it is
-// the one used. It is READ-ONLY (GET only, no mkdir route): the browser is
-// select-only, no create-subfolder input.
+// the one used. The browser body is the shared DirectoryBrowserPane
+// (directory_browser_pane.dart) — the SAME widget the project info
+// dialog's `change directory...` action opens — now carrying the optional
+// create-folder input (POST /api/v1/projects/mkdir, daemon-side
+// containment under projects.base_dir, idempotent).
 //
 // Start directory = the daemon's `projects.base_dir`, best-effort parsed out
 // of GET /api/v1/config/main (the only config GET that exposes it; the
@@ -46,6 +49,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../models/api_models.dart';
+import 'directory_browser_pane.dart';
 import '../../../providers/providers.dart';
 import '../../../providers/status_message_provider.dart'
     show StatusMessageReader, showStatusMessage;
@@ -91,18 +95,8 @@ class _NewSessionModalState extends ConsumerState<NewSessionModal> {
   /// normalised path. Empty on any failure — the section just hides.
   List<Map<String, dynamic>> _recent = const [];
 
-  // --- browse mode (`+ new project…`) ---
+  // --- browse mode (`+ new project…`) — the shared pane owns the listing ---
   bool _browsing = false;
-  bool _browseLoading = false;
-  String? _browsePath;
-  String? _browseParent;
-  List<Map<String, dynamic>> _browseEntries = const [];
-  String? _browseError;
-
-  /// Why the browser did not start at projects.base_dir (config fetch or
-  /// parse failure) — rendered as a note above the listing.
-  String? _baseDirNote;
-  int _browseHighlight = 0;
 
   @override
   void initState() {
@@ -293,102 +287,11 @@ class _NewSessionModalState extends ConsumerState<NewSessionModal> {
   }
 
   // -------------------------------------------------------------------------
-  // Directory browser
+  // Directory browser (the shared DirectoryBrowserPane does the work)
   // -------------------------------------------------------------------------
 
-  Future<void> _enterBrowse() async {
-    setState(() {
-      _browsing = true;
-      _browseLoading = true;
-      _browseError = null;
-      _baseDirNote = null;
-      _browseHighlight = 0;
-    });
-    String? start;
-    try {
-      final cfg = await ref.read(sdkClientProvider).getMainConfig();
-      final base = _parseBaseDir(cfg.content);
-      if (base != null) {
-        start = await _expandTilde(base);
-        if (!mounted) return;
-      } else {
-        if (!mounted) return;
-        setState(() {
-          _baseDirNote =
-              "projects.base_dir not found in the daemon's main config — "
-              'starting at the daemon home';
-        });
-      }
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _baseDirNote =
-            'projects.base_dir unavailable (${_shortError(e.toString())}) — '
-            'starting at the daemon home';
-      });
-    }
-    await _loadBrowse(start);
-  }
-
-  /// Best-effort `projects.base_dir` extraction from the JSON5 main config:
-  /// a tolerant regex over the text (never a strict jsonDecode — JSON5
-  /// allows comments, unquoted keys and trailing commas). Prefers the match
-  /// inside the projects block, falls back to the first `base_dir` anywhere.
-  static String? _parseBaseDir(String content) {
-    final projectsAt = content.indexOf('projects');
-    final window = projectsAt >= 0 ? content.substring(projectsAt) : content;
-    for (final re in [
-      RegExp(r'base_dir"\s*:\s*"([^"]+)"'),
-      RegExp(r'base_dir\s*:\s*"([^"]+)"'),
-    ]) {
-      final m = re.firstMatch(window) ?? re.firstMatch(content);
-      if (m != null && m.group(1) != null && m.group(1)!.isNotEmpty) {
-        return m.group(1);
-      }
-    }
-    return null;
-  }
-
-  /// `~` in a daemon config is the DAEMON's home, not the client's: resolve
-  /// it via filesystem/browse's implicit default (empty path = daemon home,
-  /// answered with the absolute path).
-  Future<String?> _expandTilde(String base) async {
-    if (!base.startsWith('~')) return base;
-    final home = await ref.read(sdkClientProvider).browseDirectories();
-    if (!mounted) return null;
-    final homePath = home['path'];
-    if (homePath is! String || homePath.isEmpty) return null;
-    final rest = base.length > 1 ? base.substring(1) : '';
-    return '$homePath$rest';
-  }
-
-  Future<void> _loadBrowse(String? path) async {
-    setState(() {
-      _browseLoading = true;
-      _browseError = null;
-      _browseHighlight = 0;
-    });
-    try {
-      final result = await ref
-          .read(sdkClientProvider)
-          .browseDirectories(path: path);
-      if (!mounted) return;
-      setState(() {
-        _browsePath = result['path'] as String?;
-        _browseParent = result['parent'] as String?;
-        _browseEntries = ((result['entries'] as List?) ?? const [])
-            .whereType<Map>()
-            .map((e) => Map<String, dynamic>.from(e))
-            .toList();
-        _browseLoading = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _browseError = _shortError(e.toString());
-        _browseLoading = false;
-      });
-    }
+  void _enterBrowse() {
+    setState(() => _browsing = true);
   }
 
   // -------------------------------------------------------------------------
@@ -397,26 +300,12 @@ class _NewSessionModalState extends ConsumerState<NewSessionModal> {
 
   void _moveHighlight(int delta) {
     setState(() {
-      if (_browsing) {
-        final max = _browseEntries.length - 1;
-        _browseHighlight = (_browseHighlight + delta).clamp(
-          0,
-          max < 0 ? 0 : max,
-        );
-      } else {
-        final max = _pickables.length - 1;
-        _highlight = (_highlight + delta).clamp(0, max < 0 ? 0 : max);
-      }
+      final max = _pickables.length - 1;
+      _highlight = (_highlight + delta).clamp(0, max < 0 ? 0 : max);
     });
   }
 
   void _activateHighlighted() {
-    if (_browsing) {
-      if (_browseHighlight < _browseEntries.length) {
-        _loadBrowse(_browseEntries[_browseHighlight]['path'] as String?);
-      }
-      return;
-    }
     final picks = _pickables;
     if (_highlight < picks.length) {
       unawaited(_create(pick: picks[_highlight]));
@@ -482,7 +371,17 @@ class _NewSessionModalState extends ConsumerState<NewSessionModal> {
                 if (!_browsing) _searchField(palette),
                 Flexible(
                   child: _browsing
-                      ? _browseBody(palette)
+                      ? DirectoryBrowserPane(
+                          allowCreateFolder: true,
+                          // Embedded mode: the pane hands the selection
+                          // back; the modal consumes it (projectPath cwd)
+                          // and flips back out of browse mode — no
+                          // Navigator.pop of the modal route itself.
+                          onSelect: (path) {
+                            setState(() => _browsing = false);
+                            unawaited(_create(projectPath: path));
+                          },
+                        )
                       : _pickerBody(palette),
                 ),
                 _foot(palette),
@@ -985,195 +884,6 @@ class _NewSessionModalState extends ConsumerState<NewSessionModal> {
     );
   }
 
-  // -------------------------------------------------------------------------
-  // Browse body
-  // -------------------------------------------------------------------------
-
-  Widget _browseBody(AppPalette palette) {
-    final children = <Widget>[];
-    if (_baseDirNote != null) {
-      children.add(
-        Padding(
-          padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
-          child: Text(
-            _baseDirNote!,
-            key: const ValueKey('new-session-basedir-note'),
-            style: TextStyle(fontSize: 10.5, color: palette.warning),
-          ),
-        ),
-      );
-    }
-    // Path bar: parent link + current path (mono).
-    children.add(
-      Padding(
-        padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
-        child: Row(
-          children: [
-            if (_browseParent != null && _browseParent!.isNotEmpty)
-              Semantics(
-                button: true,
-                label: 'parent directory',
-                child: InkWell(
-                  key: const ValueKey('browse-parent'),
-                  onTap: () => _loadBrowse(_browseParent),
-                  child: Padding(
-                    padding: const EdgeInsets.all(4),
-                    child: Icon(
-                      Icons.arrow_upward,
-                      size: 16,
-                      color: palette.textMuted,
-                    ),
-                  ),
-                ),
-              ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  border: Border.all(color: palette.border),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(
-                  _browsePath ?? '…',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontFamily: 'SourceCodePro',
-                    color: palette.textMuted,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-
-    if (_browseLoading) {
-      children.add(
-        const Padding(
-          padding: EdgeInsets.all(18),
-          child: Center(
-            child: SizedBox(
-              width: 16,
-              height: 16,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            ),
-          ),
-        ),
-      );
-    } else if (_browseError != null) {
-      children.add(
-        Padding(
-          padding: const EdgeInsets.all(14),
-          child: Text(
-            'directory unavailable: $_browseError',
-            style: TextStyle(fontSize: 11, color: palette.error),
-          ),
-        ),
-      );
-    } else if (_browseEntries.isEmpty) {
-      children.add(
-        Padding(
-          padding: const EdgeInsets.all(14),
-          child: Text(
-            'no subdirectories',
-            style: TextStyle(fontSize: 11, color: palette.textMuted),
-          ),
-        ),
-      );
-    } else {
-      for (var i = 0; i < _browseEntries.length; i++) {
-        final e = _browseEntries[i];
-        final name = e['name'] as String? ?? '';
-        children.add(
-          Semantics(
-            button: true,
-            label: 'open directory $name',
-            child: InkWell(
-              key: ValueKey('browse-entry-$name'),
-              onTap: () => _loadBrowse(e['path'] as String?),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-                margin: const EdgeInsets.symmetric(horizontal: 8),
-                decoration: BoxDecoration(
-                  color: i == _browseHighlight ? palette.surfaceAlt : null,
-                  border: Border.all(
-                    color: i == _browseHighlight
-                        ? palette.primary
-                        : palette.border.withValues(alpha: 0),
-                  ),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Row(
-                  children: [
-                    Icon(Icons.folder, size: 13, color: palette.textMuted),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: palette.textPrimary,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        );
-      }
-    }
-
-    // `use this directory` select. The filesystem/browse RPC is READ-ONLY
-    // (GET, no mkdir route) — select-only, no create-subfolder input.
-    children.add(
-      Padding(
-        padding: const EdgeInsets.fromLTRB(10, 10, 10, 8),
-        child: Semantics(
-          button: true,
-          label: 'use this directory as the new project',
-          child: InkWell(
-            key: const ValueKey('browse-use-directory'),
-            onTap: (_browsePath != null && !_browseLoading)
-                ? () => _create(projectPath: _browsePath)
-                : null,
-            child: Container(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              decoration: BoxDecoration(
-                color: palette.primary.withValues(alpha: 0.14),
-                border: Border.all(color: palette.primary),
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: Center(
-                child: Text(
-                  'use this directory',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: palette.primary,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-
-    return ListView(
-      padding: const EdgeInsets.only(bottom: 4),
-      shrinkWrap: true,
-      children: children,
-    );
-  }
-
   Widget _foot(AppPalette palette) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
@@ -1183,7 +893,7 @@ class _NewSessionModalState extends ConsumerState<NewSessionModal> {
       ),
       child: Text(
         _browsing
-            ? '↑↓ navigate · ↵ open · esc cancel · read-only select'
+            ? '↑↓ navigate · ↵ open · esc cancel'
             : '↑↓ navigate · ↵ create · esc cancel',
         style: TextStyle(fontSize: 10, color: palette.textMuted),
       ),

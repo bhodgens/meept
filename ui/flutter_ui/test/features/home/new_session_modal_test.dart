@@ -342,7 +342,8 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('new-session-new-project')));
       await tester.pumpAndSettle();
 
-      // base_dir `~/.meept/projects` expanded to the daemon home:
+      // base_dir `~/.meept/projects` expanded to the daemon home (the
+      // shared pane's note key is `browser-basedir-note`).
       expect(
         find.byKey(const ValueKey('browse-entry-newrepo')),
         findsOneWidget,
@@ -384,7 +385,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-        find.byKey(const ValueKey('new-session-basedir-note')),
+        find.byKey(const ValueKey('browser-basedir-note')),
         findsOneWidget,
       );
       expect(

@@ -3311,6 +3311,90 @@ func (s *Server) handleProjectRename(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, result)
 }
 
+// handleProjectRebind handles POST /api/v1/projects/{id}/rebind — the HTTP
+// mirror of the project.rebind RPC: repoints a project's directory binding
+// at a different local path (metadata-only store-row update; the daemon
+// refuses while any session with live work is bound, and idle bound
+// sessions follow the project to the new path).
+func (s *Server) handleProjectRebind(w http.ResponseWriter, r *http.Request) {
+	if s.rpcCall == nil {
+		s.writeError(w, http.StatusServiceUnavailable, "project service not available")
+		return
+	}
+
+	id := r.PathValue("id")
+	if id == "" {
+		s.writeError(w, http.StatusBadRequest, "project id is required")
+		return
+	}
+
+	var body struct {
+		Path string `json:"path"`
+	}
+	if !s.readJSON(w, r, &body) {
+		return
+	}
+	if body.Path == "" {
+		s.writeError(w, http.StatusBadRequest, "path is required")
+		return
+	}
+
+	params, err := json.Marshal(map[string]string{
+		"id":   id,
+		"path": body.Path,
+	})
+	if err != nil {
+		s.writeError(w, http.StatusInternalServerError, "failed to encode request")
+		return
+	}
+
+	result, err := s.rpcCall(r.Context(), "project.rebind", params)
+	if err != nil {
+		s.handleServiceError(w, err)
+		return
+	}
+
+	s.writeJSON(w, http.StatusOK, result)
+}
+
+// handleProjectMkdir handles POST /api/v1/projects/mkdir — the HTTP mirror
+// of the project.mkdir RPC: creates a directory under the daemon's
+// projects.base_dir root for the GUI directory browser (traversal outside
+// the root is rejected daemon-side; an existing directory is success).
+func (s *Server) handleProjectMkdir(w http.ResponseWriter, r *http.Request) {
+	if s.rpcCall == nil {
+		s.writeError(w, http.StatusServiceUnavailable, "project service not available")
+		return
+	}
+
+	var body struct {
+		Path string `json:"path"`
+	}
+	if !s.readJSON(w, r, &body) {
+		return
+	}
+	if body.Path == "" {
+		s.writeError(w, http.StatusBadRequest, "path is required")
+		return
+	}
+
+	params, err := json.Marshal(map[string]string{
+		"path": body.Path,
+	})
+	if err != nil {
+		s.writeError(w, http.StatusInternalServerError, "failed to encode request")
+		return
+	}
+
+	result, err := s.rpcCall(r.Context(), "project.mkdir", params)
+	if err != nil {
+		s.handleServiceError(w, err)
+		return
+	}
+
+	s.writeJSON(w, http.StatusOK, result)
+}
+
 // handleProjectMissions handles GET /api/v1/projects/{id}/missions — the
 // OW-C1 HTTP mirror of the project.missions RPC (overwatch-tab leaf 01;
 // pattern: handleIntakeStatus — dispatch via rpcCall, echo the result

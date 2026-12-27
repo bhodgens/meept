@@ -1983,6 +1983,28 @@ class SdkApiClient {
     return envelope;
   }
 
+  /// Repoints a project's directory binding via `project.rebind` RPC
+  /// (POST /api/v1/projects/{id}/rebind). Metadata-only: the daemon
+  /// updates the project's store row; sessions with live work bound to
+  /// the project make the daemon REFUSE (error), idle bound sessions
+  /// follow to the new path.
+  Future<Map<String, dynamic>> rebindProject({
+    required String projectId,
+    required String path,
+  }) async {
+    return _post('/api/v1/projects/$projectId/rebind', body: {'path': path});
+  }
+
+  /// Creates a directory under the daemon's projects.base_dir via
+  /// POST /api/v1/projects/mkdir (`project.mkdir` RPC). Traversal outside
+  /// the base dir is rejected daemon-side; an existing directory is
+  /// success (idempotent).
+  Future<Map<String, dynamic>> createDirectoryUnderProjects({
+    required String path,
+  }) async {
+    return _post('/api/v1/projects/mkdir', body: {'path': path});
+  }
+
   // ===== Plans =====
 
   /// Returns the raw `plans` array.  Callers deserialize via `Plan.fromJson`.

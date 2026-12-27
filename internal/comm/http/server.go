@@ -1991,6 +1991,8 @@ func (s *Server) setupRESTRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/projects/{id}/branches", s.handleProjectBranches)
 	mux.HandleFunc("POST /api/v1/projects/{id}/checkout", s.handleProjectCheckout)
 	mux.HandleFunc("POST /api/v1/projects/{id}/rename", s.handleProjectRename)
+	mux.HandleFunc("POST /api/v1/projects/{id}/rebind", s.handleProjectRebind)
+	mux.HandleFunc("POST /api/v1/projects/mkdir", s.handleProjectMkdir)
 	mux.HandleFunc("GET /api/v1/projects/{id}/missions", s.handleProjectMissions)
 	mux.HandleFunc("GET /api/v1/missions", s.handleMissionsAll)
 	mux.HandleFunc("GET /api/v1/attention", s.handleAttentionList)

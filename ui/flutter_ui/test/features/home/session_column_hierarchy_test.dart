@@ -10,8 +10,8 @@
 //     its aggregate badge row (review/running/error, xN-multiplied) and
 //     hides its rows; state persists across rebuilds (per app session),
 //   * the `i` header button opens the project info dialog: path (mono),
-//     id, session count, most-recent activity, and the read-only note (no
-//     daemon rebind endpoint — recorded as a gap, not faked),
+//     id, session count, most-recent activity, and the change-directory
+//     action (the daemon's project.rebind endpoint powers it),
 //   * the sidebar header's `<<` affordance flips the shell's
 //     guiColumnOpenProvider to false (the shell renders its chevron-strip
 //     reopen state).
@@ -300,7 +300,7 @@ void main() {
 
   group('project info dialog (the header `i` button)', () {
     testWidgets('dialog carries path (mono), id, session count, most-recent '
-        'activity and the read-only note (no rebind endpoint)', (tester) async {
+        'activity and the change-directory action', (tester) async {
       tester.view.physicalSize = const Size(480, 1400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
@@ -342,13 +342,18 @@ void main() {
             .data,
         isNot('never'),
       );
-      // GAP rendered honestly: no daemon rebind endpoint, so the
-      // change-directory action is a read-only note, not a browser.
+      // The rebind endpoint exists now: the change-directory action is a
+      // live button, and the path-only group (no Project row) states WHY
+      // it cannot rebind instead of offering the action.
       expect(
-        find.byKey(const ValueKey('project-info-readonly-note')),
+        find.byKey(const ValueKey('project-info-change-directory')),
         findsOneWidget,
       );
-      expect(find.textContaining('no project update/rebind'), findsOneWidget);
+      expect(find.text('change directory...'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('project-info-norebind-note')),
+        findsNothing,
+      );
 
       // Close.
       await tester.tap(find.byKey(const ValueKey('project-info-close')));

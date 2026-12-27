@@ -83,6 +83,8 @@ func (h *ProjectHandler) RegisterProjectMethods(server *Server) {
 	server.RegisterHandler("project.detect", h.handleDetect)
 	server.RegisterHandler("project.readdir", h.handleReadDir)
 	server.RegisterHandler("project.rename", h.handleRename)
+	server.RegisterHandler("project.rebind", h.handleProjectRebind)
+	server.RegisterHandler("project.mkdir", h.handleProjectMkdir)
 	server.RegisterHandler("project.worktree.create", h.handleWorktreeCreate)
 	server.RegisterHandler("project.worktree.remove", h.handleWorktreeRemove)
 	server.RegisterHandler("project.scratch.set", h.handleScratchSet)

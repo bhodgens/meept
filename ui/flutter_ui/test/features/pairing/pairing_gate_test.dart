@@ -30,6 +30,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:meept_ui/core/constants.dart';
 import 'package:meept_ui/features/pairing/pairing_gate.dart';
 import 'package:meept_ui/services/storage_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -45,6 +46,18 @@ const String _secretKey = 'devkey-9f8e7d6c5b4a';
 
 /// In-memory keychain backing the stubbed secure-storage channel so the
 /// happy path can prove the exchanged key was persisted.
+///
+/// WHY A STUB HERE (and why that is still a real-storage assertion): the
+/// app's real keychain seam is the flutter_secure_storage METHOD CHANNEL —
+/// a native iOS/macOS plugin that has no implementation inside the widget
+/// test process, so a handler for `plugins.it_nomads.com/
+/// flutter_secure_storage` is the only way those writes can be observed.
+/// That stub IS the channel boundary. The OTHER half of the real seam —
+/// the SharedPreferences write that StorageService.setApiKey performs on
+/// every successful store — needs no stubbing at all: the mock-backed
+/// SharedPreferences instance is the genuine plugin code path
+/// (SharedPreferencesPlugin data store, mocked values), and the storage
+/// tests below assert through it in addition to this map.
 final Map<String, String> _keychain = <String, String>{};
 
 void _installSecureStorageStub() {
@@ -151,6 +164,21 @@ void main() {
   tearDown(() async {
     _keychain.clear();
     PairingHttpClientSpy.clearRequests();
+  });
+
+  setUp(() async {
+    // Isolate the SHARED singleton storage between tests: the happy path
+    // writes the key through the real seam (prefs + keychain + cache), and
+    // StorageService is a process-global singleton whose SharedPreferences
+    // instance is cached by the plugin across tests in this isolate. Clear
+    // all three layers so a failure-path test can never observe a key left
+    // by an earlier test (and the storage-level hygiene pins below mean
+    // what they say).
+    _keychain.clear();
+    await IOOverrides.runZoned(
+      () => StorageService.instance.clearApiKey(),
+      createFile: _devKeyAwareCreateFile,
+    );
   });
 
   /// Run [body] inside the no-dev-key zone so the gate's desktop auto-pair
@@ -322,13 +350,27 @@ void main() {
           reason: 'successful exchange must fire onPaired',
         );
 
-        // 3. The returned key was persisted to storage (keychain stub).
+        // 3. The returned key was persisted through the REAL StorageService
+        //    seam — BOTH backends the app writes (the keychain method-
+        //    channel stub AND the mock-backed SharedPreferences instance,
+        //    the genuine plugin path) plus the synchronous cache the app
+        //    reads.
         expect(
-          _keychain['api_key'],
+          _keychain[AppConstants.apiKeyPref],
           _secretKey,
-          reason: 'the exchanged dev key must be stored, not dropped',
+          reason:
+              'the exchanged dev key must reach the keychain '
+              '(${AppConstants.apiKeyPref}), not be dropped',
         );
         expect(StorageService.instance.getApiKey(), _secretKey);
+        // The prefs half of the seam, read straight from the plugin data
+        // store (not via StorageService's in-memory cache).
+        final prefs = await SharedPreferences.getInstance();
+        expect(
+          prefs.getString(AppConstants.apiKeyPref),
+          _secretKey,
+          reason: 'setApiKey dual-writes prefs; that half must land too',
+        );
       }),
     );
   });
@@ -381,9 +423,20 @@ void main() {
           reason: 'the gate stays up',
         );
 
-        // Still gated, key NOT written.
+        // Still gated, key NOT written — pinned at the STORAGE LAYER:
+        // neither the keychain nor the SharedPreferences plugin store may
+        // hold the key after a failed exchange (extends the render-level
+        // hygiene pin in the auth-hygiene group below).
         expect(pairedCalled, isFalse);
-        expect(_keychain['api_key'], isNull);
+        expect(_keychain[AppConstants.apiKeyPref], isNull);
+        expect(_keychain, isEmpty, reason: 'nothing at all in the keychain');
+        final prefsAfterFailure = await SharedPreferences.getInstance();
+        expect(
+          prefsAfterFailure.getString(AppConstants.apiKeyPref),
+          isNull,
+          reason: 'the prefs half of the seam must stay empty on failure',
+        );
+        expect(StorageService.instance.getApiKey(), isNull);
 
         // And the button is usable again (busy spinner cleared).
         expect(find.byType(CircularProgressIndicator), findsNothing);
@@ -453,6 +506,126 @@ void main() {
           );
         }
         expect(pairedCalled, isFalse);
+      }),
+    );
+  });
+
+  group('PairingGate invalid/expired code rejection', () {
+    /// Shared helper: script the stub to reject an expired code and submit
+    /// the (well-shaped but stale) code once.
+    Future<({PairingStubDaemon daemon, bool pairedCalled})> rejectExpiredCode(
+      WidgetTester tester,
+    ) async {
+      final daemon =
+          await tester.runAsync(PairingStubDaemon.start) ??
+          (await PairingStubDaemon.start());
+      addTearDown(daemon.dispose);
+      daemon
+        ..exchangeStatus = 410
+        ..exchangeBody = <String, dynamic>{
+          'error': 'code_expired',
+          'message': 'pairing code expired — run the daemon for a fresh one',
+        };
+
+      await tester.runAsync(() async {
+        await StorageService.instance.setApiHost('127.0.0.1');
+        await StorageService.instance.setApiPort(daemon.port);
+      });
+      addTearDown(() async {
+        await StorageService.instance.setApiHost('localhost');
+        await StorageService.instance.setApiPort(8081);
+      });
+
+      var pairedCalled = false;
+      await pumpGate(tester, onPaired: () => pairedCalled = true);
+      await submitCode(
+        tester,
+        _secretCode,
+        waitUntil: () => daemon.requestCount > 0,
+      );
+      await tester.pumpAndSettle();
+      return (daemon: daemon, pairedCalled: pairedCalled);
+    }
+
+    testWidgets(
+      'an expired code (410 code_expired) is rejected client-side: the '
+      'daemon message renders inline, the gate stays up, onPaired never '
+      'fires, and the code is not auto-retried',
+      (tester) => runWithoutDevKey(() async {
+        final (:daemon, :pairedCalled) = await rejectExpiredCode(tester);
+
+        // Sanity: the exchange actually hit the wire once.
+        expect(daemon.requestCount, 1);
+        expect(daemon.requests.single['path'], '/api/v1/pair/exchange');
+
+        // The daemon's message (lowercased by PairingService) renders
+        // explicitly — not a silent blank, not a generic error.
+        expect(
+          find.text('pairing code expired — run the daemon for a fresh one'),
+          findsOneWidget,
+          reason: 'an expired code must name the expiry, not fail silently',
+        );
+        expect(find.text('pair with daemon'), findsOneWidget);
+        expect(pairedCalled, isFalse);
+
+        // The single-shot code was NOT resent behind the user's back.
+        expect(
+          daemon.requestCount,
+          1,
+          reason: 'a consumed code must never be auto-retried',
+        );
+        // The field still holds the typed code so the user can replace it.
+        expect(
+          tester.widget<TextFormField>(
+            find.widgetWithText(TextFormField, 'pairing code'),
+          ),
+          isNotNull,
+        );
+      }),
+    );
+
+    testWidgets(
+      'a malformed success shape (200 without api_key) is refused: no key '
+      'lands in storage and the explicit no-key error renders',
+      (tester) => runWithoutDevKey(() async {
+        final daemon =
+            await tester.runAsync(PairingStubDaemon.start) ??
+            (await PairingStubDaemon.start());
+        addTearDown(daemon.dispose);
+        daemon
+          ..exchangeStatus = 200
+          ..exchangeBody = <String, dynamic>{'unexpected': 'shape'};
+
+        await tester.runAsync(() async {
+          await StorageService.instance.setApiHost('127.0.0.1');
+          await StorageService.instance.setApiPort(daemon.port);
+        });
+        addTearDown(() async {
+          await StorageService.instance.setApiHost('localhost');
+          await StorageService.instance.setApiPort(8081);
+        });
+
+        var pairedCalled = false;
+        await pumpGate(tester, onPaired: () => pairedCalled = true);
+        await submitCode(
+          tester,
+          _secretCode,
+          waitUntil: () => daemon.requestCount > 0,
+        );
+        await tester.pumpAndSettle();
+
+        // PairingService's shape check names the problem explicitly.
+        expect(
+          find.textContaining('daemon returned no key'),
+          findsOneWidget,
+          reason: 'a 200 without a key must be refused, not stored',
+        );
+        expect(pairedCalled, isFalse);
+        // Nothing touched the storage layer.
+        expect(_keychain[AppConstants.apiKeyPref], isNull);
+        final prefs = await SharedPreferences.getInstance();
+        expect(prefs.getString(AppConstants.apiKeyPref), isNull);
+        expect(StorageService.instance.getApiKey(), isNull);
       }),
     );
   });
