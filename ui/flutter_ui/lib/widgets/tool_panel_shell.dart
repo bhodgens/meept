@@ -46,6 +46,30 @@ void exitToolPanel(BuildContext context, WidgetRef ref) {
 /// stack its own confirmation on itself (see the `_exitPending` scope note:
 /// a menu pick or tab switch bypasses it, and only the dialog's modality
 /// blocks a double ask there).
+/// Marks a [ToolPanelShell] as hosted inside another navigation surface (the
+/// tools hub). In embedded mode the shell renders only its trailing `header`
+/// widget and body, so the host owns the single back control and title row
+/// instead of showing a second one.
+class ToolPanelEmbedded extends InheritedWidget {
+  const ToolPanelEmbedded({
+    super.key,
+    required this.embedded,
+    required super.child,
+  });
+
+  final bool embedded;
+
+  static bool of(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<ToolPanelEmbedded>()
+          ?.embedded ??
+      false;
+
+  @override
+  bool updateShouldNotify(covariant ToolPanelEmbedded oldWidget) =>
+      oldWidget.embedded != embedded;
+}
+
 class ToolPanelShell extends ConsumerStatefulWidget {
   /// Panel name shown in the header, lowercase.
   final String title;
@@ -115,6 +139,19 @@ class _ToolPanelShellState extends ConsumerState<ToolPanelShell> {
 
   @override
   Widget build(BuildContext context) {
+    if (ToolPanelEmbedded.of(context)) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (widget.header != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+              child: widget.header!,
+            ),
+          Expanded(child: widget.child),
+        ],
+      );
+    }
     return Focus(
       // Autofocus so ESC reaches this node without a click first.
       autofocus: true,

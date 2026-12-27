@@ -57,6 +57,10 @@ class _SettingsHubState extends ConsumerState<SettingsHub> {
   /// Edited values, keyed by row key, not yet saved.
   final Map<String, dynamic> _edited = <String, dynamic>{};
 
+  /// Last write failure, shown in the pane so a refused change is never
+  /// silently reverted.
+  String? _error;
+
   /// Text controllers per row key, created lazily and disposed on discard.
   final Map<String, TextEditingController> _controllers =
       <String, TextEditingController>{};
@@ -154,11 +158,14 @@ class _SettingsHubState extends ConsumerState<SettingsHub> {
   }
 
   /// Records a row edit. Bound rows write immediately through the value
-  /// binder (the client config store PATCHes each change) and then rely on
-  /// the provider state for the displayed value; unbound rows stay in the
-  /// dirty set for the save bar.
+  /// binder (the client config store applies the value optimistically, then
+  /// PATCHes it) and then rely on the provider state for the displayed value;
+  /// unbound rows stay in the dirty set for the save bar.
   Future<void> _setValue(SettingRowSpec row, dynamic value) async {
-    setState(() => _edited[row.key] = value);
+    setState(() {
+      _edited[row.key] = value;
+      _error = null;
+    });
     widget.onDirtyChanged?.call(_edited.length);
     if (!_isBound(row)) return;
     try {
@@ -168,9 +175,13 @@ class _SettingsHubState extends ConsumerState<SettingsHub> {
         _edited.remove(row.key);
       });
       widget.onDirtyChanged?.call(_edited.length);
-    } catch (_) {
+    } catch (e) {
       // Keep the optimistic edit visible so the save bar offers retry or
-      // discard when the write failed.
+      // discard when the write failed, and name the failure.
+      if (!mounted) return;
+      setState(() {
+        _error = 'could not save ${row.label}: ${_friendlyError(e)}';
+      });
     }
   }
 
@@ -180,19 +191,34 @@ class _SettingsHubState extends ConsumerState<SettingsHub> {
       for (final entry in _edited.entries)
         if (keys.contains(entry.key)) entry.key: entry.value,
     };
-    final writer = widget.writeValue;
-    if (writer != null) {
-      for (final entry in pending.entries) {
-        await writer(entry.key, entry.value);
+    final failed = <String>[];
+    for (final entry in pending.entries) {
+      if (!entry.key.contains('.')) {
+        failed.add(entry.key);
+        continue;
+      }
+      try {
+        await _boundWrite(entry.key, entry.value);
+      } catch (_) {
+        failed.add(entry.key);
       }
     }
     if (!mounted) return;
+    final saved = pending.keys.where((k) => !failed.contains(k)).toList();
     setState(() {
-      _edited.removeWhere((key, _) => keys.contains(key));
-      _dropControllers(pending.keys);
+      _edited.removeWhere((key, _) => saved.contains(key));
+      _dropControllers(saved);
+      _error = failed.isEmpty
+          ? null
+          : 'could not save ${failed.length} change'
+                '${failed.length == 1 ? '' : 's'}; they are still unsaved';
     });
     widget.onDirtyChanged?.call(_edited.length);
   }
+
+  /// Strips the exception wrapper so the banner shows the daemon message.
+  static String _friendlyError(Object e) =>
+      e.toString().replaceFirst('SdkApiException: ', '');
 
   void _discard(SettingsSection section) {
     final keys = _sectionRowKeys(section);
@@ -404,6 +430,40 @@ class _SettingsHubState extends ConsumerState<SettingsHub> {
             ],
           ),
         ),
+        if (_error != null)
+          Container(
+            key: const ValueKey('settings-error-banner'),
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+            decoration: BoxDecoration(
+              color: palette.error.withValues(alpha: 0.12),
+              border: Border(
+                bottom: BorderSide(color: palette.error.withValues(alpha: 0.5)),
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.error_outline, size: 14, color: palette.error),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    _error!,
+                    style: CyberpunkTypography.bodySmall.copyWith(
+                      color: palette.error,
+                      fontSize: 11,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  iconSize: 14,
+                  tooltip: 'dismiss',
+                  icon: Icon(Icons.close, size: 14, color: palette.error),
+                  onPressed: () => setState(() => _error = null),
+                ),
+              ],
+            ),
+          ),
         Expanded(
           child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),

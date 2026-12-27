@@ -7,6 +7,7 @@ import '../../models/api_models.dart' show SearchScope;
 import '../../providers/tool_exit_guard.dart';
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
+import '../../widgets/tool_panel_shell.dart';
 import '../calendar/calendar_panel.dart';
 import '../changes/changes_panel.dart';
 import '../home/tools_dropdown.dart';
@@ -54,12 +55,11 @@ Widget toolPanelFor(String toolId) {
 
 /// Left grouped tool list (filter field) + right pane header and tool body.
 ///
-/// Matches mockup C2: the rail stays visible around it (this renders inside
-/// `GuiShell`'s body slot), the left list groups the 11 tools under
-/// recall / work / observe / board, and the right pane shows the selected
-/// tool's title, description, refresh control and existing panel widget.
-/// Back and esc return to the section the user came from (the route
-/// remembered in [toolReturnPathProvider]).
+/// Matches the settings command hub: the same 272px section-list column on the
+/// left (palette roles, primary-tinted active entry with a left rule) and an
+/// opaque `palette.surface` card on the right that holds the panel body. The
+/// panel's own [ToolPanelShell] is told it is embedded via
+/// [ToolPanelEmbedded] so only one back control and title row exist.
 class ToolsHub extends ConsumerStatefulWidget {
   /// Tool shown when the hub opens; defaults to the first directory entry.
   final String? initialToolId;
@@ -125,96 +125,94 @@ class _ToolsHubState extends ConsumerState<ToolsHub> {
         }
         return KeyEventResult.ignored;
       },
-      child: Material(
-        color: Colors.transparent,
-        child: Row(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _buildList(),
+          Expanded(child: _buildPane(context)),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildList() {
+    final palette = CyberpunkColors.active;
+    return SizedBox(
+      width: 272,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(right: BorderSide(color: palette.border)),
+        ),
+        child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _buildList(),
-            Expanded(child: _buildPane()),
+            Container(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+              decoration: BoxDecoration(
+                border: Border(bottom: BorderSide(color: palette.border)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'tools',
+                    style: CyberpunkTypography.bodySmall.copyWith(
+                      color: palette.textMuted,
+                      letterSpacing: 0.8,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    key: const ValueKey('tools-filter'),
+                    controller: _filterController,
+                    onChanged: (value) => setState(() => _filter = value),
+                    style: CyberpunkTypography.bodySmall.copyWith(
+                      color: palette.textPrimary,
+                      fontSize: 11,
+                    ),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      hintText: 'filter tools',
+                      hintStyle: CyberpunkTypography.bodySmall.copyWith(
+                        color: palette.textMuted,
+                        fontSize: 11,
+                      ),
+                      filled: true,
+                      fillColor: palette.surface,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 8,
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(6),
+                        borderSide: BorderSide(color: palette.border),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(6),
+                        borderSide: BorderSide(color: palette.primary),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                children: [
+                  for (final group in kToolGroupOrder) ..._groupChildren(group),
+                ],
+              ),
+            ),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildList() {
-    return Container(
-      width: 272,
-      decoration: BoxDecoration(
-        border: Border(
-          right: BorderSide(color: CyberpunkColors.lightGray, width: 1),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Container(
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-            decoration: BoxDecoration(
-              border: Border(
-                bottom: BorderSide(color: CyberpunkColors.lightGray, width: 1),
-              ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  'tools',
-                  style: CyberpunkTypography.label.copyWith(
-                    color: CyberpunkColors.midGray,
-                    letterSpacing: 0.8,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  key: const ValueKey('tools-filter'),
-                  controller: _filterController,
-                  onChanged: (value) => setState(() => _filter = value),
-                  style: CyberpunkTypography.bodySmall.copyWith(
-                    color: CyberpunkColors.veryLightGray,
-                  ),
-                  decoration: InputDecoration(
-                    isDense: true,
-                    hintText: 'filter tools',
-                    hintStyle: CyberpunkTypography.bodySmall.copyWith(
-                      color: CyberpunkColors.midGray,
-                    ),
-                    filled: true,
-                    fillColor: CyberpunkColors.darkGray,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 8,
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(6),
-                      borderSide: BorderSide(color: CyberpunkColors.lightGray),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(6),
-                      borderSide: BorderSide(
-                        color: CyberpunkColors.orangePrimary,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.symmetric(vertical: 6),
-              children: [
-                for (final group in kToolGroupOrder) ..._groupChildren(group),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   List<Widget> _groupChildren(String group) {
+    final palette = CyberpunkColors.active;
     final entries = kToolEntries
         .where((e) => e.group == group)
         .where(_matchesFilter)
@@ -226,9 +224,11 @@ class _ToolsHubState extends ConsumerState<ToolsHub> {
         child: Text(
           group,
           key: ValueKey('tools-group-$group'),
-          style: CyberpunkTypography.label.copyWith(
-            color: CyberpunkColors.midGray,
+          style: CyberpunkTypography.bodySmall.copyWith(
+            color: palette.textMuted,
+            fontSize: 10,
             letterSpacing: 0.6,
+            fontWeight: FontWeight.w600,
           ),
         ),
       ),
@@ -237,57 +237,68 @@ class _ToolsHubState extends ConsumerState<ToolsHub> {
   }
 
   Widget _buildRow(ToolEntry entry) {
+    final palette = CyberpunkColors.active;
     final selected = entry.id == _selectedId;
-    final color = selected
-        ? CyberpunkColors.orangePrimary
-        : CyberpunkColors.veryLightGray;
-    return Tooltip(
-      message: entry.description,
-      child: InkWell(
-        key: ValueKey('tool-row-${entry.id}'),
-        onTap: () => _selectTool(entry.id),
-        child: Container(
-          decoration: selected
-              ? BoxDecoration(
-                  color: CyberpunkColors.orangeTransparent(0.12),
-                  border: Border(
-                    left: BorderSide(
-                      color: CyberpunkColors.orangePrimary,
-                      width: 3,
-                    ),
-                  ),
-                )
-              : null,
-          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
-          child: Row(
-            children: [
-              Icon(entry.icon, size: 16, color: color),
-              const SizedBox(width: 9),
-              Expanded(
-                child: Text(
-                  entry.label,
-                  overflow: TextOverflow.ellipsis,
-                  style: CyberpunkTypography.bodySmall.copyWith(color: color),
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: entry.label,
+      child: Tooltip(
+        message: entry.description,
+        child: InkWell(
+          key: ValueKey('tool-row-${entry.id}'),
+          onTap: () => _selectTool(entry.id),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+            decoration: BoxDecoration(
+              color: selected
+                  ? palette.primary.withValues(alpha: 0.12)
+                  : palette.background.withValues(alpha: 0.0),
+              border: Border(
+                left: BorderSide(
+                  color: selected
+                      ? palette.primary
+                      : palette.border.withValues(alpha: 0.0),
+                  width: 3,
                 ),
               ),
-            ],
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  entry.icon,
+                  size: 16,
+                  color: selected ? palette.primary : palette.textMuted,
+                ),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Text(
+                    entry.label,
+                    overflow: TextOverflow.ellipsis,
+                    style: CyberpunkTypography.bodyMedium.copyWith(
+                      color: selected ? palette.primary : palette.textPrimary,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
 
-  Widget _buildPane() {
+  Widget _buildPane(BuildContext context) {
+    final palette = CyberpunkColors.active;
     final entry = _selectedEntry;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Container(
-          padding: const EdgeInsets.fromLTRB(12, 10, 20, 10),
+          padding: const EdgeInsets.fromLTRB(8, 10, 20, 10),
           decoration: BoxDecoration(
-            border: Border(
-              bottom: BorderSide(color: CyberpunkColors.lightGray, width: 1),
-            ),
+            border: Border(bottom: BorderSide(color: palette.border)),
           ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.center,
@@ -295,12 +306,12 @@ class _ToolsHubState extends ConsumerState<ToolsHub> {
               IconButton(
                 key: const ValueKey('tools-hub-back'),
                 icon: const Icon(Icons.arrow_back, size: 18),
-                color: CyberpunkColors.orangePrimary,
+                color: palette.primary,
                 tooltip: 'back (esc)',
                 onPressed: _leaveHub,
               ),
               const SizedBox(width: 4),
-              Icon(entry.icon, size: 18, color: CyberpunkColors.orangePrimary),
+              Icon(entry.icon, size: 18, color: palette.primary),
               const SizedBox(width: 8),
               Expanded(
                 child: Column(
@@ -310,7 +321,7 @@ class _ToolsHubState extends ConsumerState<ToolsHub> {
                       entry.label,
                       key: const ValueKey('tools-hub-title'),
                       style: CyberpunkTypography.headlineSmall.copyWith(
-                        color: CyberpunkColors.veryLightGray,
+                        color: palette.textPrimary,
                       ),
                     ),
                     const SizedBox(height: 2),
@@ -318,7 +329,8 @@ class _ToolsHubState extends ConsumerState<ToolsHub> {
                       entry.description,
                       key: const ValueKey('tools-hub-description'),
                       style: CyberpunkTypography.bodySmall.copyWith(
-                        color: CyberpunkColors.midGray,
+                        color: palette.textMuted,
+                        fontSize: 11.5,
                       ),
                     ),
                   ],
@@ -329,6 +341,9 @@ class _ToolsHubState extends ConsumerState<ToolsHub> {
                 child: TextButton.icon(
                   key: const ValueKey('tools-hub-refresh'),
                   onPressed: _refresh,
+                  style: TextButton.styleFrom(
+                    foregroundColor: palette.textMuted,
+                  ),
                   icon: const Icon(Icons.refresh, size: 16),
                   label: const Text('refresh'),
                 ),
@@ -337,9 +352,24 @@ class _ToolsHubState extends ConsumerState<ToolsHub> {
           ),
         ),
         Expanded(
-          child: KeyedSubtree(
-            key: ValueKey('tool-panel-${entry.id}-$_refreshTick'),
-            child: toolPanelFor(entry.id),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+            child: Container(
+              key: const ValueKey('tools-hub-card'),
+              decoration: BoxDecoration(
+                color: palette.surface,
+                border: Border.all(color: palette.border),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: ToolPanelEmbedded(
+                embedded: true,
+                child: KeyedSubtree(
+                  key: ValueKey('tool-panel-${entry.id}-$_refreshTick'),
+                  child: toolPanelFor(entry.id),
+                ),
+              ),
+            ),
           ),
         ),
       ],

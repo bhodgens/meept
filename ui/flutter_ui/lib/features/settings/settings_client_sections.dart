@@ -2,8 +2,10 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/constants.dart';
 import '../../providers/background_prefs_provider.dart';
 import '../../providers/client_config_provider.dart';
+import '../../services/storage_service.dart';
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
 import 'background_picker.dart';
@@ -46,6 +48,7 @@ List<SettingsSection> clientSettingsSections() {
               hint: 'hostname or ip of the machine running meept',
               kind: SettingKind.text,
               initial: 'localhost',
+              rowBuilder: _connectionHostRow,
             ),
             SettingRowSpec(
               key: 'connection-port',
@@ -56,6 +59,7 @@ List<SettingsSection> clientSettingsSections() {
               hint: 'api port, default 8081',
               kind: SettingKind.number,
               initial: '8081',
+              rowBuilder: _connectionPortRow,
             ),
           ],
         ),
@@ -72,6 +76,7 @@ List<SettingsSection> clientSettingsSections() {
               hint: 'required when the daemon has auth enabled',
               kind: SettingKind.secret,
               initial: '',
+              rowBuilder: _connectionTokenRow,
             ),
             SettingRowSpec(
               key: 'connection-token-status',
@@ -83,6 +88,7 @@ List<SettingsSection> clientSettingsSections() {
               hint: 'no token configured',
               kind: SettingKind.status,
               initial: 'off',
+              rowBuilder: _connectionTokenStatusRow,
             ),
           ],
         ),
@@ -777,6 +783,310 @@ class _BackgroundPathRowState extends ConsumerState<_BackgroundPathRow> {
                 ),
               ),
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Connection rows: persisted to local storage (host, port, keychain token).
+// Saved on Enter so the settings page never lists an unpersistable row in its
+// save bar (the old single panel had a separate 'save connection' button).
+// ---------------------------------------------------------------------------
+
+Widget _connectionHostRow(BuildContext context) => const _ConnectionHostRow();
+
+class _ConnectionHostRow extends StatefulWidget {
+  const _ConnectionHostRow();
+
+  @override
+  State<_ConnectionHostRow> createState() => _ConnectionHostRowState();
+}
+
+class _ConnectionHostRowState extends State<_ConnectionHostRow> {
+  late final TextEditingController _controller = TextEditingController(
+    text: StorageService.instance.getApiHost() ?? 'localhost',
+  );
+  String? _note;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save(String raw) async {
+    final host = raw.trim();
+    if (host.isEmpty) {
+      setState(() => _note = 'host is required');
+      return;
+    }
+    await StorageService.instance.setApiHost(host);
+    if (!mounted) return;
+    setState(() => _note = 'saved $host - restart or reconnect to apply');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = CyberpunkColors.active;
+    return SettingsRow(
+      label: 'daemon host',
+      help:
+          'the address of the daemon. use localhost when the daemon runs on '
+          'this computer',
+      hint: _note ?? 'hostname or ip of the machine running meept',
+      trailing: SizedBox(
+        width: 180,
+        child: TextField(
+          controller: _controller,
+          style: CyberpunkTypography.bodySmall.copyWith(
+            color: palette.textPrimary,
+            fontSize: 11,
+          ),
+          decoration: InputDecoration(
+            isDense: true,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 9,
+              vertical: 8,
+            ),
+            hintText: 'localhost',
+            filled: true,
+            fillColor: palette.background,
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(6),
+              borderSide: BorderSide(color: palette.border),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(6),
+              borderSide: BorderSide(color: palette.primary),
+            ),
+          ),
+          onSubmitted: _save,
+        ),
+      ),
+    );
+  }
+}
+
+Widget _connectionPortRow(BuildContext context) => const _ConnectionPortRow();
+
+class _ConnectionPortRow extends StatefulWidget {
+  const _ConnectionPortRow();
+
+  @override
+  State<_ConnectionPortRow> createState() => _ConnectionPortRowState();
+}
+
+class _ConnectionPortRowState extends State<_ConnectionPortRow> {
+  late final TextEditingController _controller = TextEditingController(
+    text: '${StorageService.instance.getApiPort() ?? 8081}',
+  );
+  String? _note;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save(String raw) async {
+    final port = int.tryParse(raw.trim());
+    if (port == null || port < 1 || port > 65535) {
+      setState(() => _note = 'port must be a number between 1 and 65535');
+      return;
+    }
+    await StorageService.instance.setApiPort(port);
+    if (!mounted) return;
+    setState(() => _note = 'saved port $port - restart or reconnect to apply');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = CyberpunkColors.active;
+    return SettingsRow(
+      label: 'daemon port',
+      help:
+          'the http port the daemon listens on. change it only if the daemon '
+          'config uses a different port',
+      hint: _note ?? 'api port, default 8081',
+      trailing: SizedBox(
+        width: 90,
+        child: TextField(
+          controller: _controller,
+          keyboardType: TextInputType.number,
+          textAlign: TextAlign.right,
+          style: CyberpunkTypography.bodySmall.copyWith(
+            color: palette.textPrimary,
+            fontSize: 11,
+          ),
+          decoration: InputDecoration(
+            isDense: true,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 9,
+              vertical: 8,
+            ),
+            filled: true,
+            fillColor: palette.background,
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(6),
+              borderSide: BorderSide(color: palette.border),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(6),
+              borderSide: BorderSide(color: palette.primary),
+            ),
+          ),
+          onSubmitted: _save,
+        ),
+      ),
+    );
+  }
+}
+
+Widget _connectionTokenRow(BuildContext context) => const _ConnectionTokenRow();
+
+class _ConnectionTokenRow extends StatefulWidget {
+  const _ConnectionTokenRow();
+
+  @override
+  State<_ConnectionTokenRow> createState() => _ConnectionTokenRowState();
+}
+
+class _ConnectionTokenRowState extends State<_ConnectionTokenRow> {
+  final TextEditingController _controller = TextEditingController();
+  String? _note;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save(String raw) async {
+    final token = raw.trim();
+    if (token.isNotEmpty && token.length < 8) {
+      setState(() => _note = 'token must be at least 8 characters');
+      return;
+    }
+    await StorageService.instance.setApiKey(token);
+    if (!mounted) return;
+    setState(
+      () => _note = token.isEmpty
+          ? 'token cleared - no token configured'
+          : 'saved token to the keychain',
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = CyberpunkColors.active;
+    return SettingsRow(
+      label: 'api token',
+      help:
+          'the shared secret for this client. generate one with meept token '
+          'generate --save on the daemon host',
+      hint: _note ?? 'required when the daemon has auth enabled',
+      trailing: SizedBox(
+        width: 180,
+        child: TextField(
+          controller: _controller,
+          obscureText: true,
+          style: CyberpunkTypography.bodySmall.copyWith(
+            color: palette.textPrimary,
+            fontSize: 11,
+          ),
+          decoration: InputDecoration(
+            isDense: true,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 9,
+              vertical: 8,
+            ),
+            hintText: 'enter API token',
+            filled: true,
+            fillColor: palette.background,
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(6),
+              borderSide: BorderSide(color: palette.border),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(6),
+              borderSide: BorderSide(color: palette.primary),
+            ),
+          ),
+          onSubmitted: _save,
+        ),
+      ),
+    );
+  }
+}
+
+Widget _connectionTokenStatusRow(BuildContext context) =>
+    const _ConnectionTokenStatusRow();
+
+class _ConnectionTokenStatusRow extends ConsumerStatefulWidget {
+  const _ConnectionTokenStatusRow();
+
+  @override
+  ConsumerState<_ConnectionTokenStatusRow> createState() =>
+      _ConnectionTokenStatusRowState();
+}
+
+class _ConnectionTokenStatusRowState
+    extends ConsumerState<_ConnectionTokenStatusRow> {
+  String? _status;
+  bool _isDefaultKey = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final key = await StorageService.instance.getApiKeyAsync();
+    if (!mounted) return;
+    setState(() {
+      _status = key != null && key.isNotEmpty
+          ? 'token configured'
+          : 'no token configured';
+      _isDefaultKey =
+          key != null &&
+          key.isNotEmpty &&
+          AppConstants.defaultApiKey.isNotEmpty &&
+          key == AppConstants.defaultApiKey;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = CyberpunkColors.active;
+    return SettingsRow(
+      label: 'token status',
+      help:
+          'shows whether a token is saved in the keychain. a default dev key '
+          'warning appears here when the well-known key is in use',
+      hint: _isDefaultKey
+          ? 'using the default dev api key - run meept token generate --save'
+          : 'the token is stored in the macOS keychain, never in config',
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            _status ?? 'checking',
+            style: CyberpunkTypography.bodySmall.copyWith(
+              color: _isDefaultKey ? palette.warning : palette.textMuted,
+              fontSize: 11,
+            ),
+          ),
+          const SizedBox(width: 4),
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            iconSize: 14,
+            tooltip: 'refresh token status',
+            icon: Icon(Icons.refresh, size: 14, color: palette.textMuted),
+            onPressed: _load,
           ),
         ],
       ),
