@@ -187,7 +187,7 @@ meept/
 │       ├── meept.plugin.json    # Plugin manifest
 │       └── __init__.py          # register(registry) entry point
 ├── service/
-│   ├── com.meept.daemon.plist   # macOS launchd
+│   ├── com.meept-daemon.plist   # macOS launchd
 │   └── meept.service            # Linux systemd
 └── tests/
     ├── conftest.py
@@ -436,9 +436,9 @@ Tauri menubar app (system tray with popover UI showing status/metrics/chat), ful
 ### Phase 10: Service + Tests + Polish -- 65%
 launchd/systemd service files, full test suite, README, .env.example.
 
-**Status**: Service file templates exist (meept.service at 12 lines, com.meept.daemon.plist at 21 lines) but require variable substitution and installation scripting. Test suite has 50 files covering all major subsystems (core, llm, memory, scheduler, security, tools, comm, agent, skills, clawskills). README exists. Overall test pass rate and coverage depth have not been independently verified.
+**Status**: Service file templates exist (meept.service at 12 lines, com.meept-daemon.plist at 21 lines) but require variable substitution and installation scripting. Test suite has 50 files covering all major subsystems (core, llm, memory, scheduler, security, tools, comm, agent, skills, clawskills). README exists. Overall test pass rate and coverage depth have not been independently verified.
 
-**Files**: service/{com.meept.daemon.plist,meept.service}, .env.example, tests/**, README.md
+**Files**: service/{com.meept-daemon.plist,meept.service}, .env.example, tests/**, README.md
 
 **Verify**: `make install-service` -> meept runs at login. `make test` passes. `make uninstall` cleans up.
 

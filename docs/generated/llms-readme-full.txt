@@ -2378,7 +2378,7 @@ Meept is a Go-based platform that runs AI agents as background processes. It sup
 ```bash
 git clone https://github.com/bhodgens/meept.git
 cd meept
-make build
+make build-daemon build-cli                   # headless binaries (no Flutter needed)
 make setup
 cp config/models.json5 ~/.meept/models.json5  # Add your API keys
 ./bin/meept-daemon -f  # Terminal 1
@@ -2477,13 +2477,12 @@ meept daemon status
 
   Status:     running
   PID:        12345
-  Uptime:     2m15s
+  Uptime:     02m 15s
   LLM Model:  <configured model>
 
 token budget
 ------------
   Used:       0 (no limit)
-  Cost:       $0.0000 / $0.0000 (100.0%)
 
 rpc server
 ----------
@@ -2497,13 +2496,15 @@ health
   version:    0.2.0-go
 ```
 
+The `Cost:` line appears only when a token budget is configured.
+
 ## First Chat Session
 
 When you start `./bin/meept chat`, the TUI opens with:
 
 - **Main area** — Chat messages with markdown rendering
-- **Input bar** — Type messages (vim keybindings available)
-- **Sidebar** — Agent activity panel (toggle from the command palette: `Ctrl+P`, then `y`)
+- **Input bar** — Type messages and press `Enter` to send
+- **Sidebar** — Agent activity panel (toggle from the command palette: `Ctrl+X`, then `y`)
 
 ### First Message Flow
 
@@ -2561,13 +2562,14 @@ The planner agent creates a task with steps. Check with `./bin/meept jobs`.
 
 | Key | Action |
 |-----|--------|
-| `Enter` | Send message (in insert mode) |
-| `Esc` | Switch to normal mode |
-| `i` | Enter insert mode |
-| `:w` | Send message (vim-style) |
-| `Ctrl+P` | Open the command palette (views, sidebar, new session, rename) |
+| `Enter` | Send message |
+| `Ctrl+X` | Open the command palette (views, sidebar, new session, rename) |
+| `Ctrl+P` | Open the fuzzy finder |
 | `Ctrl+S` | Toggle steer mode while an agent is active; otherwise open the sessions view |
-| `Ctrl+C` | Quit |
+| `Ctrl+T` | Toggle text-to-speech |
+| `Ctrl+M` | Toggle markdown rendering |
+| `Ctrl+V` | Cycle verbosity level |
+| `Ctrl+C` | Quit (press twice; the first press copies a text selection when one exists) |
 
 ## Log Files
 
@@ -2618,13 +2620,15 @@ There are four install paths. Pick one:
 
 | Path | Command | Installs | Needs Flutter |
 |------|---------|----------|---------------|
-| Headless (recommended first) | `make install-cli` | binaries + config | no |
+| Headless (recommended first) | `make build-daemon build-cli && make install-cli` | binaries + config | no |
 | Full desktop | `make install` | binaries + config + GUI + menubar | yes |
-| Desktop apps only | `make install-desktop` | GUI + menubar apps | yes |
+| Desktop apps only | `make install-desktop` (after a GUI build) | GUI + menubar apps | yes |
 | Packaging payload | `make install-package` | binaries + web bundle, staged | yes |
 
-Every install path builds first, then copies. Nothing is installed to
-surprise locations, and every destination can be overridden.
+`make install` and `make install-package` build first, then copy.
+`make install-cli` and `make install-desktop` copy binaries already built in
+`bin/`; run the matching build target first. Nothing is installed to surprise
+locations, and every destination can be overridden.
 
 ## Prerequisites
 
@@ -2637,15 +2641,17 @@ surprise locations, and every destination can be overridden.
   - [Ollama](https://ollama.ai) (local, free, no API key needed)
   - OpenAI, Anthropic, or any OpenAI-compatible API (requires API key)
 
-Flutter is needed only for the desktop GUI paths.
+Flutter is needed for the desktop GUI paths and for `make build` (which
+includes the GUI). Headless builds use `make build-daemon build-cli`.
 
 ## Headless Install (CLI + daemon)
 
 ```bash
 git clone https://github.com/bhodgens/meept.git
 cd meept
-make deps            # go modules + llama.cpp build-floor check
-make install-cli     # build, then install binaries + config
+make deps                        # go modules + llama.cpp build-floor check
+make build-daemon build-cli      # headless binaries (no Flutter needed)
+make install-cli                 # install the built binaries + config
 ```
 
 Binaries land in `~/go/bin` (the Go bin directory — add it to `PATH` if it
@@ -2735,7 +2741,7 @@ make deps-models-status     # or: meept doctor
 ### Model storage path wiring
 
 `config/models.json5` references weights as
-`${MEEPT_MODELS_DIR:-~/.meept/models}/...`. The daemon expands the variable
+`${MEEPT_MODELS_DIR:-$HOME/.meept/models}/...`. The daemon expands the variable
 from the process environment, then from the executable resolver script
 `~/.meept/env`. To keep weights on a mounted drive instead:
 
@@ -2754,7 +2760,8 @@ failure).
 ## Build Without Installing
 
 ```bash
-make build              # everything: daemon + CLI + gendoc + GUI + lite
+make build                    # everything: daemon + CLI + voice + gendoc + GUI + lite + graphs (needs Flutter)
+make build-daemon build-cli   # headless binaries only
 go build -o bin/meept-daemon ./cmd/meept-daemon   # or individually
 ```
 
@@ -2766,12 +2773,15 @@ Binaries are placed in `bin/`:
 | `bin/meept` | The CLI client |
 | `bin/meept-lite` | Minimalistic TUI client |
 
-`bin/` builds never touch `BINDIR`, `APPSDIR`, or `MEEPT_HOME`.
+`bin/` builds never write `BINDIR` or `APPSDIR`. `make build` includes
+`build-gui`, which provisions `~/.meept/dev_key`.
 
 ## Initial Setup and Provider Configuration
 
-`make install-cli` and `make install` bootstrap `~/.meept/` with the
-shipped config templates (copy-if-absent; user edits are never clobbered).
+`make install-cli` and `make install` bootstrap `~/.meept/` from the shipped
+config templates. Flat config files and `env` are copy-if-absent; agent
+definitions and prompt templates are copied over `~/.meept/agents/` and
+`~/.meept/prompts/` on each install.
 For a from-scratch `bin/`-only workflow:
 
 ```bash
@@ -2904,15 +2914,17 @@ Get Meept running and chatting in under 5 minutes.
 ./bin/meept-daemon -f
 ```
 
-Expected output (abridged — the daemon logs one line per component):
+Expected output (abridged):
 
 ```
-2026/12/27 13:14:03 INFO daemon starting version="0.2.0"
+2026/12/27 13:14:03 INFO daemon starting version="e1ac6b4b9 (commit: e1ac6b4b9, built: 2026-12-27T08:58:19Z)"
 ...
-2026/12/27 13:14:03 INFO daemon: running socket=/Users/you/.meept/meept.sock pid=12345
+time=2026-12-27T13:14:05.123-07:00 level=INFO msg="daemon: running" socket=/Users/you/.meept/meept.sock pid=12345
 ```
 
-The platform is ready when the `daemon: running` line appears.
+The first line uses plain `log` format. Component lines use structured `time=`,
+`level=`, and `msg=` fields. The platform is ready when the
+`msg="daemon: running"` line appears.
 
 ## Step 2: Open a New Terminal and Chat
 
@@ -2945,7 +2957,7 @@ This gets routed to the `analyst` agent with web search capabilities.
 
 ## Step 4: Check Agent Activity
 
-In the TUI, open the command palette (`Ctrl+P`) and press `y` to toggle the sidebar (in vim mode: `<leader>s`). You'll see:
+In the TUI, open the command palette (`Ctrl+X`) and press `y` to toggle the sidebar. You'll see:
 - Active agents and their status
 - Worker pool activity
 - Recent task completions

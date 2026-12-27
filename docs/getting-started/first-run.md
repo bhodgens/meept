@@ -31,13 +31,12 @@ meept daemon status
 
   Status:     running
   PID:        12345
-  Uptime:     2m15s
+  Uptime:     02m 15s
   LLM Model:  <configured model>
 
 token budget
 ------------
   Used:       0 (no limit)
-  Cost:       $0.0000 / $0.0000 (100.0%)
 
 rpc server
 ----------
@@ -51,13 +50,15 @@ health
   version:    0.2.0-go
 ```
 
+The `Cost:` line appears only when a token budget is configured.
+
 ## First Chat Session
 
 When you start `./bin/meept chat`, the TUI opens with:
 
 - **Main area** — Chat messages with markdown rendering
-- **Input bar** — Type messages (vim keybindings available)
-- **Sidebar** — Agent activity panel (toggle from the command palette: `Ctrl+P`, then `y`)
+- **Input bar** — Type messages and press `Enter` to send
+- **Sidebar** — Agent activity panel (toggle from the command palette: `Ctrl+X`, then `y`)
 
 ### First Message Flow
 
@@ -115,13 +116,14 @@ The planner agent creates a task with steps. Check with `./bin/meept jobs`.
 
 | Key | Action |
 |-----|--------|
-| `Enter` | Send message (in insert mode) |
-| `Esc` | Switch to normal mode |
-| `i` | Enter insert mode |
-| `:w` | Send message (vim-style) |
-| `Ctrl+P` | Open the command palette (views, sidebar, new session, rename) |
+| `Enter` | Send message |
+| `Ctrl+X` | Open the command palette (views, sidebar, new session, rename) |
+| `Ctrl+P` | Open the fuzzy finder |
 | `Ctrl+S` | Toggle steer mode while an agent is active; otherwise open the sessions view |
-| `Ctrl+C` | Quit |
+| `Ctrl+T` | Toggle text-to-speech |
+| `Ctrl+M` | Toggle markdown rendering |
+| `Ctrl+V` | Cycle verbosity level |
+| `Ctrl+C` | Quit (press twice; the first press copies a text selection when one exists) |
 
 ## Log Files
 

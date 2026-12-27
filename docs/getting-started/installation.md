@@ -6,13 +6,15 @@ There are four install paths. Pick one:
 
 | Path | Command | Installs | Needs Flutter |
 |------|---------|----------|---------------|
-| Headless (recommended first) | `make install-cli` | binaries + config | no |
+| Headless (recommended first) | `make build-daemon build-cli && make install-cli` | binaries + config | no |
 | Full desktop | `make install` | binaries + config + GUI + menubar | yes |
-| Desktop apps only | `make install-desktop` | GUI + menubar apps | yes |
+| Desktop apps only | `make install-desktop` (after a GUI build) | GUI + menubar apps | yes |
 | Packaging payload | `make install-package` | binaries + web bundle, staged | yes |
 
-Every install path builds first, then copies. Nothing is installed to
-surprise locations, and every destination can be overridden.
+`make install` and `make install-package` build first, then copy.
+`make install-cli` and `make install-desktop` copy binaries already built in
+`bin/`; run the matching build target first. Nothing is installed to surprise
+locations, and every destination can be overridden.
 
 ## Prerequisites
 
@@ -25,15 +27,17 @@ surprise locations, and every destination can be overridden.
   - [Ollama](https://ollama.ai) (local, free, no API key needed)
   - OpenAI, Anthropic, or any OpenAI-compatible API (requires API key)
 
-Flutter is needed only for the desktop GUI paths.
+Flutter is needed for the desktop GUI paths and for `make build` (which
+includes the GUI). Headless builds use `make build-daemon build-cli`.
 
 ## Headless Install (CLI + daemon)
 
 ```bash
 git clone https://github.com/bhodgens/meept.git
 cd meept
-make deps            # go modules + llama.cpp build-floor check
-make install-cli     # build, then install binaries + config
+make deps                        # go modules + llama.cpp build-floor check
+make build-daemon build-cli      # headless binaries (no Flutter needed)
+make install-cli                 # install the built binaries + config
 ```
 
 Binaries land in `~/go/bin` (the Go bin directory — add it to `PATH` if it
@@ -123,7 +127,7 @@ make deps-models-status     # or: meept doctor
 ### Model storage path wiring
 
 `config/models.json5` references weights as
-`${MEEPT_MODELS_DIR:-~/.meept/models}/...`. The daemon expands the variable
+`${MEEPT_MODELS_DIR:-$HOME/.meept/models}/...`. The daemon expands the variable
 from the process environment, then from the executable resolver script
 `~/.meept/env`. To keep weights on a mounted drive instead:
 
@@ -142,7 +146,8 @@ failure).
 ## Build Without Installing
 
 ```bash
-make build              # everything: daemon + CLI + gendoc + GUI + lite
+make build                    # everything: daemon + CLI + voice + gendoc + GUI + lite + graphs (needs Flutter)
+make build-daemon build-cli   # headless binaries only
 go build -o bin/meept-daemon ./cmd/meept-daemon   # or individually
 ```
 
@@ -154,12 +159,15 @@ Binaries are placed in `bin/`:
 | `bin/meept` | The CLI client |
 | `bin/meept-lite` | Minimalistic TUI client |
 
-`bin/` builds never touch `BINDIR`, `APPSDIR`, or `MEEPT_HOME`.
+`bin/` builds never write `BINDIR` or `APPSDIR`. `make build` includes
+`build-gui`, which provisions `~/.meept/dev_key`.
 
 ## Initial Setup and Provider Configuration
 
-`make install-cli` and `make install` bootstrap `~/.meept/` with the
-shipped config templates (copy-if-absent; user edits are never clobbered).
+`make install-cli` and `make install` bootstrap `~/.meept/` from the shipped
+config templates. Flat config files and `env` are copy-if-absent; agent
+definitions and prompt templates are copied over `~/.meept/agents/` and
+`~/.meept/prompts/` on each install.
 For a from-scratch `bin/`-only workflow:
 
 ```bash

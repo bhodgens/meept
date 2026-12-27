@@ -250,7 +250,7 @@ Learn more: [AI Employees](docs/workflows/employees.md)
 # 1. Clone and build
 git clone https://github.com/bhodgens/meept.git
 cd meept
-make build
+make build-daemon build-cli                    # headless binaries (no Flutter needed)
 make setup                                     # creates ~/.meept with shipped config templates
 
 # 2. Configure (add your API keys, or use the interactive config editor)

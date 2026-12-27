@@ -9,15 +9,17 @@ Get Meept running and chatting in under 5 minutes.
 ./bin/meept-daemon -f
 ```
 
-Expected output (abridged — the daemon logs one line per component):
+Expected output (abridged):
 
 ```
-2026/12/27 13:14:03 INFO daemon starting version="0.2.0"
+2026/12/27 13:14:03 INFO daemon starting version="e1ac6b4b9 (commit: e1ac6b4b9, built: 2026-12-27T08:58:19Z)"
 ...
-2026/12/27 13:14:03 INFO daemon: running socket=/Users/you/.meept/meept.sock pid=12345
+time=2026-12-27T13:14:05.123-07:00 level=INFO msg="daemon: running" socket=/Users/you/.meept/meept.sock pid=12345
 ```
 
-The platform is ready when the `daemon: running` line appears.
+The first line uses plain `log` format. Component lines use structured `time=`,
+`level=`, and `msg=` fields. The platform is ready when the
+`msg="daemon: running"` line appears.
 
 ## Step 2: Open a New Terminal and Chat
 
@@ -50,7 +52,7 @@ This gets routed to the `analyst` agent with web search capabilities.
 
 ## Step 4: Check Agent Activity
 
-In the TUI, open the command palette (`Ctrl+P`) and press `y` to toggle the sidebar (in vim mode: `<leader>s`). You'll see:
+In the TUI, open the command palette (`Ctrl+X`) and press `y` to toggle the sidebar. You'll see:
 - Active agents and their status
 - Worker pool activity
 - Recent task completions

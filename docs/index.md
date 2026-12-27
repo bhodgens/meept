@@ -21,7 +21,7 @@ Meept is a Go-based platform that runs AI agents as background processes. It sup
 ```bash
 git clone https://github.com/bhodgens/meept.git
 cd meept
-make build
+make build-daemon build-cli                   # headless binaries (no Flutter needed)
 make setup
 cp config/models.json5 ~/.meept/models.json5  # Add your API keys
 ./bin/meept-daemon -f  # Terminal 1
