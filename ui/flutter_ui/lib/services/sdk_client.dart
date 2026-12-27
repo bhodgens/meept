@@ -2036,6 +2036,30 @@ class SdkApiClient {
     }
   }
 
+  /// GET /api/v1/usage/rollup?project_id=&days= — the PINNED leaf-01
+  /// contract (plans/20261226-plans-projects-overview):
+  /// `{"plans":[{plan_id,tokens,cost_usd,days:[{date,tokens,cost_usd}]}],
+  /// "totals":{tokens,cost_usd},"window":{from,to},
+  /// "unattributed":{tokens,cost_usd,days:[...]}}`.
+  ///
+  /// Returns NULL when the daemon does not serve the endpoint yet (404)
+  /// so callers render the honest zeros + 'usage data unavailable'
+  /// fallback — never a fabricated shape. Other failures throw.
+  Future<Map<String, dynamic>?> getUsageRollup({
+    required String projectId,
+    int days = 30,
+  }) async {
+    try {
+      return await _get(
+        '/api/v1/usage/rollup',
+        query: {'project_id': projectId, 'days': days},
+      );
+    } on SdkApiException catch (e) {
+      if (e.statusCode == 404) return null;
+      rethrow;
+    }
+  }
+
   Future<Map<String, dynamic>> approvePlan(
     String id, {
     String? sessionID,

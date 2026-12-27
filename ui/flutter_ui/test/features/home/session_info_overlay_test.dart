@@ -230,6 +230,19 @@ class _StubSdkClient extends SdkApiClient {
     List<String>? origin,
   }) async => const [];
 
+  // The rebuilt plans surface fetches by project: serve the seeded plans
+  // on the project filter and name one project in the dropdown feed (the
+  // seeded plan's projectID; 'proj-a' when unset).
+  @override
+  Future<List<Map<String, dynamic>>> listProjects() async => [
+    {
+      'id': _plans.isNotEmpty ? (_plans.first.projectID ?? 'proj-a') : 'proj-a',
+      'name': 'meept',
+      'status': 'active',
+      'mode': 'local',
+    },
+  ];
+
   @override
   Future<List<Map<String, dynamic>>> listPlansBySession(
     String sessionId,
@@ -240,6 +253,16 @@ class _StubSdkClient extends SdkApiClient {
     String? projectId,
     int limit = 50,
   }) async => _plans.map((p) => p.toJson()).toList();
+
+  @override
+  Future<Map<String, dynamic>?> getUsageRollup({
+    required String projectId,
+    int days = 30,
+  }) async => {
+    'plans': const [],
+    'totals': {'tokens': 0, 'cost_usd': 0.0},
+    'window': const {'from': '', 'to': ''},
+  };
 
   @override
   Future<List<Map<String, dynamic>>> listTasks({String? sessionId}) async =>

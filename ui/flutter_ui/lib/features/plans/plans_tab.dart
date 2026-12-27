@@ -1,15 +1,33 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../models/api_models.dart';
+import '../../models/usage_rollup.dart';
+import '../../providers/plans_surface_providers.dart';
+import '../../providers/providers.dart';
+import '../../models/ws_events.dart' show WsEventTypes;
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
-import '../../widgets/background_image.dart';
-import '../../models/api_models.dart';
-import '../../models/ws_events.dart' show WsEventTypes;
-import '../../providers/providers.dart';
+import '../../widgets/loading.dart';
 
+/// The plans surface as the 003 projects-overview mockup
+/// (plans/20261226-plans-projects-overview leaf 02).
+///
+/// Layout: topbar (plans title · project dropdown · mode toggle group
+/// [hierarchical|flat|burn] with the dependency button disabled · state
+/// filter · totals strip · detail chevron) over the plan table, then the
+/// chart pane (same 30-day axis in every mode), with the 400px collapsible
+/// detail pane on the right. The strategic task-gate cards (approve /
+/// compiler draft / wait states) render above the detail pane with their
+/// existing wiring preserved verbatim from the pre-rebuild tab.
+///
+/// Hard rules honored here: ALL text lowercase; AppPalette roles only (zero
+/// hex literals — the gui_accent_law/overwatch_no_hex guards walk lib/);
+/// NO nested BackgroundImage (gui-bg.png mounts once at the shell root);
+/// toggle state lives in app-scope providers (plans_surface_providers.dart),
+/// never route-local state; plans fetch = ONE request per project switch,
+/// usage rollup = ONE batched request per project switch.
 class PlansTab extends ConsumerStatefulWidget {
   const PlansTab({super.key});
 
@@ -18,9 +36,6 @@ class PlansTab extends ConsumerStatefulWidget {
 }
 
 class _PlansTabState extends ConsumerState<PlansTab> {
-  int _selectedIndex = 0;
-  final _listFocusNode = FocusNode();
-
   /// Live gate refresh: a task.pending_approval bus frame arrives as a
   /// job_update (source_topic-tagged) while this tab is mounted, so the
   /// gate card appears without leaving and re-entering the tab (bughunt
@@ -31,8 +46,6 @@ class _PlansTabState extends ConsumerState<PlansTab> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      final session = ref.read(activeSessionProvider);
-      ref.read(planProvider.notifier).loadPlans(sessionID: session?.id);
       // The strategic approval gate lives in tasks.db (awaiting_approval
       // TASKS, 06-planning/02 T1): the plans tab needs the task list to
       // render the gate/seal cards alongside the plans.db rows.
@@ -51,154 +64,665 @@ class _PlansTabState extends ConsumerState<PlansTab> {
   @override
   void dispose() {
     _pendingApprovalSub?.cancel();
-    _listFocusNode.dispose();
     super.dispose();
-  }
-
-  /// Handle keyboard navigation for the plans list.
-  KeyEventResult _handleKey(FocusNode node, KeyEvent event) {
-    if (event is KeyDownEvent && node.hasFocus) {
-      final planState = ref.read(planProvider);
-      final maxIndex = planState.plans.length - 1;
-      if (maxIndex < 0) return KeyEventResult.ignored;
-
-      if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
-        setState(() {
-          _selectedIndex = (_selectedIndex + 1).clamp(0, maxIndex);
-        });
-        return KeyEventResult.handled;
-      }
-      if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
-        setState(() {
-          _selectedIndex = (_selectedIndex - 1).clamp(0, maxIndex);
-        });
-        return KeyEventResult.handled;
-      }
-    }
-    return KeyEventResult.ignored;
   }
 
   @override
   Widget build(BuildContext context) {
-    final planState = ref.watch(planProvider);
-    final activeSession = ref.watch(activeSessionProvider);
-
-    return Row(
-      children: [
-        // Plan list
-        SizedBox(width: 300, child: _buildPlanList(planState)),
-        Container(
-          width: 1,
-          color: CyberpunkColors.orangeDark.withValues(alpha: 0.3),
-        ),
-        // Plan detail
-        Expanded(
-          child: BackgroundImage(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // Strategic task-gate cards (06-planning/02): the
-                // awaiting_approval approval card and the compiler-draft
-                // seal surface live in tasks.db and render ABOVE the
-                // plans.db detail, distinct from the plans gate.
-                _TaskGateSection(sessionId: activeSession?.id),
-                Expanded(
-                  child: planState.plans.isEmpty
-                      ? _buildEmptyState()
-                      : _PlanDetailPane(
-                          plans: planState.plans,
-                          sessionId: activeSession?.id,
-                          selectedIndex: _selectedIndex,
-                        ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildPlanList(PlanState planState) {
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: const EdgeInsets.all(16),
+        _PlansTopbar(),
+        Expanded(
           child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                'plans',
-                style: CyberpunkTypography.headlineMedium.copyWith(
-                  color: CyberpunkColors.orangePrimary,
+              // Chart pane: plan table over the gantt/burn chart.
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: const [
+                    _PlanTablePane(),
+                    Expanded(child: _ChartPane()),
+                  ],
                 ),
               ),
-              const Spacer(),
-              IconButton(
-                tooltip: 'refresh plans',
-                icon: const Icon(Icons.refresh, size: 18),
-                color: CyberpunkColors.orangePrimary,
-                onPressed: () {
-                  final session = ref.read(activeSessionProvider);
-                  ref
-                      .read(planProvider.notifier)
-                      .loadPlans(sessionID: session?.id);
-                },
-              ),
+              _DetailChevronPane(),
             ],
           ),
         ),
-        if (planState.isLoading)
-          const Expanded(child: Center(child: CircularProgressIndicator()))
-        else if (planState.error != null)
-          Expanded(
-            child: Center(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Text(
-                  planState.error!,
-                  style: CyberpunkTypography.bodySmall.copyWith(
-                    color: CyberpunkColors.redAlert,
+      ],
+    );
+  }
+}
+
+// =====================================================================
+// Topbar
+// =====================================================================
+
+class _PlansTopbar extends ConsumerWidget {
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final projects = ref.watch(planProjectsListProvider);
+    final selected = ref.watch(effectivePlansProjectIdProvider);
+    final filter = ref.watch(planStateFilterProvider);
+    final detailHidden = ref.watch(plansDetailHiddenProvider);
+
+    return Container(
+      key: const ValueKey('plans-topbar'),
+      height: 52,
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      decoration: BoxDecoration(
+        border: Border(
+          bottom: BorderSide(
+            color: CyberpunkColors.lightGray.withValues(alpha: 0.5),
+          ),
+        ),
+      ),
+      child: Row(
+        children: [
+          Text(
+            'plans',
+            style: CyberpunkTypography.headlineMedium.copyWith(
+              color: CyberpunkColors.orangePrimary,
+              fontSize: 13,
+            ),
+          ),
+          const SizedBox(width: 12),
+          // Project dropdown (existing projects feed, app-scope selection).
+          Flexible(
+            fit: FlexFit.loose,
+            child: projects.when(
+              loading: () => const InlineSpinner(size: 12),
+              error: (e, _) => Text(
+                'projects unavailable',
+                style: CyberpunkTypography.bodySmall.copyWith(
+                  color: CyberpunkColors.redAlert,
+                ),
+              ),
+              data: (options) {
+                if (options.isEmpty) {
+                  return Text(
+                    'no projects',
+                    style: CyberpunkTypography.bodySmall.copyWith(
+                      color: CyberpunkColors.midGray,
+                    ),
+                  );
+                }
+                final value =
+                    selected != null && options.any((o) => o.id == selected)
+                    ? selected
+                    : options.first.id;
+                return PopupMenuButton<String>(
+                  key: const ValueKey('plans-project-dropdown'),
+                  tooltip: 'project',
+                  color: CyberpunkColors.darkGray,
+                  padding: EdgeInsets.zero,
+                  initialValue: value,
+                  onSelected: (id) {
+                    if (id == selected) return;
+                    ref.read(selectedProjectIdProvider.notifier).state = id;
+                    // Selection + phase collapse reset on a project switch
+                    // (mockup interaction), and state change re-renders
+                    // table + chart + totals through the providers.
+                    ref.read(selectedPlanIdProvider.notifier).state = null;
+                    ref.read(planCollapsedProvider.notifier).state = {};
+                    ref.invalidate(plansForProjectProvider);
+                    ref.invalidate(planUsageRollupProvider);
+                  },
+                  itemBuilder: (context) => [
+                    for (final option in options)
+                      PopupMenuItem<String>(
+                        value: option.id,
+                        child: Text(
+                          option.name.toLowerCase(),
+                          overflow: TextOverflow.ellipsis,
+                          style: CyberpunkTypography.bodySmall.copyWith(
+                            color: CyberpunkColors.veryLightGray,
+                          ),
+                        ),
+                      ),
+                  ],
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 6,
+                    ),
+                    child: Text(
+                      value.toLowerCase(),
+                      overflow: TextOverflow.ellipsis,
+                      style: CyberpunkTypography.bodySmall.copyWith(
+                        color: CyberpunkColors.orangePrimary,
+                      ),
+                    ),
                   ),
+                );
+              },
+            ),
+          ),
+          const SizedBox(width: 12),
+          const _ModeToggleGroup(),
+          const SizedBox(width: 12),
+          // State filter dropdown (all states / hide completed / in flight
+          // only / needs gate). PopupMenuButton — same pattern as the
+          // sessions list filters (DropdownButton's intrinsic-width
+          // IndexedStack overflows the tight topbar row).
+          PopupMenuButton<PlansStateFilter>(
+            key: const ValueKey('plans-state-filter'),
+            tooltip: 'state filter',
+            color: CyberpunkColors.darkGray,
+            padding: EdgeInsets.zero,
+            initialValue: filter,
+            onSelected: (f) {
+              ref.read(planStateFilterProvider.notifier).state = f;
+              _ensureValidSelection(ref);
+            },
+            itemBuilder: (context) => [
+              for (final f in PlansStateFilter.values)
+                PopupMenuItem<PlansStateFilter>(
+                  value: f,
+                  child: Text(
+                    f.label,
+                    style: CyberpunkTypography.bodySmall.copyWith(
+                      color: CyberpunkColors.veryLightGray,
+                    ),
+                  ),
+                ),
+            ],
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              child: Text(
+                filter.label,
+                style: CyberpunkTypography.bodySmall.copyWith(
+                  color: CyberpunkColors.orangePrimary,
                 ),
               ),
             ),
-          )
-        else if (planState.plans.isEmpty)
-          const Expanded(child: Center(child: Text('no plans')))
-        else
-          Expanded(
-            child: Focus(
-              onKeyEvent: _handleKey,
-              child: ListView.builder(
-                itemCount: planState.plans.length,
-                itemBuilder: (context, index) => _PlanTile(
-                  plan: planState.plans[index],
-                  selected: _selectedIndex == index,
-                  onTap: () => setState(() => _selectedIndex = index),
-                ),
-              ),
+          ),
+          const SizedBox(width: 12),
+          const Expanded(child: _TotalsStrip()),
+          // Detail-pane chevron.
+          IconButton(
+            key: const ValueKey('plans-detail-chevron'),
+            tooltip: detailHidden ? 'show detail pane' : 'hide detail pane',
+            icon: Icon(
+              detailHidden
+                  ? Icons.keyboard_double_arrow_left
+                  : Icons.keyboard_double_arrow_right,
+              size: 18,
+            ),
+            color: CyberpunkColors.midGray,
+            onPressed: () {
+              ref.read(plansDetailHiddenProvider.notifier).state =
+                  !detailHidden;
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// After a filter change the selection may point at a hidden plan; move
+  /// it to the first visible row (mockup behavior) or clear it.
+  static void _ensureValidSelection(WidgetRef ref) {
+    final visible = ref.read(visiblePlanRowsProvider);
+    final sel = ref.read(selectedPlanIdProvider);
+    if (sel != null && visible.any((r) => r.plan.id == sel)) return;
+    ref.read(selectedPlanIdProvider.notifier).state = visible.isEmpty
+        ? null
+        : visible.first.plan.id;
+  }
+}
+
+extension on PlansStateFilter {
+  String get label {
+    switch (this) {
+      case PlansStateFilter.all:
+        return 'all states';
+      case PlansStateFilter.hideCompleted:
+        return 'hide completed';
+      case PlansStateFilter.inFlight:
+        return 'in flight only';
+      case PlansStateFilter.needsGate:
+        return 'needs gate';
+    }
+  }
+}
+
+/// Mode toggle group [hierarchical | flat | burn] with the DEPENDENCY
+/// button rendered disabled (tooltip 'needs plan deps - deferred') — the
+/// deferred mode is never faked (master.md field contract).
+class _ModeToggleGroup extends ConsumerWidget {
+  const _ModeToggleGroup();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final mode = ref.watch(planSurfaceModeProvider);
+    Widget toggle(String label, PlansSurfaceMode value) {
+      final on = mode == value;
+      return _TopbarButton(
+        key: ValueKey('plans-mode-${value.name}'),
+        label: label,
+        active: on,
+        onPressed: () {
+          if (on) return;
+          ref.read(planSurfaceModeProvider.notifier).state = value;
+        },
+      );
+    }
+
+    return Container(
+      key: const ValueKey('plans-mode-group'),
+      decoration: BoxDecoration(
+        border: Border.all(
+          color: CyberpunkColors.lightGray.withValues(alpha: 0.5),
+        ),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          toggle('hierarchical', PlansSurfaceMode.hierarchical),
+          _divider(),
+          toggle('flat', PlansSurfaceMode.flat),
+          _divider(),
+          toggle('burn', PlansSurfaceMode.burn),
+          _divider(),
+          // Deferred dependency mode: rendered DISABLED with a tooltip,
+          // never a mode that synthesizes arrows from guesswork.
+          Tooltip(
+            key: const ValueKey('plans-mode-dependency-disabled'),
+            message: 'needs plan deps - deferred',
+            child: const _TopbarButton(
+              label: 'dependency',
+              active: false,
+              enabled: false,
+              onPressed: null,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _divider() => Container(
+    width: 1,
+    color: CyberpunkColors.lightGray.withValues(alpha: 0.5),
+  );
+}
+
+class _TopbarButton extends StatelessWidget {
+  final String label;
+  final bool active;
+  final bool enabled;
+  final VoidCallback? onPressed;
+
+  const _TopbarButton({
+    super.key,
+    required this.label,
+    required this.active,
+    this.enabled = true,
+    required this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final color = !enabled
+        ? CyberpunkColors.midGray.withValues(alpha: 0.6)
+        : active
+        ? CyberpunkColors.orangePrimary
+        : CyberpunkColors.midGray;
+    return TextButton(
+      onPressed: onPressed,
+      style: TextButton.styleFrom(
+        foregroundColor: color,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        minimumSize: const Size(0, 28),
+        backgroundColor: active
+            ? CyberpunkColors.orangePrimary.withValues(alpha: 0.08)
+            : Colors.transparent,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(0)),
+      ),
+      child: Text(
+        label,
+        style: CyberpunkTypography.bodySmall.copyWith(color: color),
+      ),
+    );
+  }
+}
+
+// =====================================================================
+// Totals strip
+// =====================================================================
+
+/// plans / tokens / cost / avg % / per-state counts over the FILTERED rows
+/// of the effective project; tokens+cost come from the batched rollup.
+class _TotalsStrip extends ConsumerWidget {
+  const _TotalsStrip();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final rows = ref.watch(visiblePlanRowsProvider);
+    final rollup = ref.watch(planUsageRollupProvider).value;
+
+    var tokens = 0;
+    var cost = 0.0;
+    for (final row in rows) {
+      if (rollup == null || !rollup.available) continue;
+      tokens += rollup.tokensFor(row.plan.id);
+      cost += rollup.costFor(row.plan.id);
+    }
+    final avg = rows.isEmpty
+        ? 0
+        : (rows.map((r) => r.percentComplete()).reduce((a, b) => a + b) /
+                  rows.length)
+              .round();
+    final byState = <String, int>{};
+    for (final row in rows) {
+      byState[row.plan.state] = (byState[row.plan.state] ?? 0) + 1;
+    }
+    final states = byState.keys.toList()..sort();
+
+    final muted = CyberpunkColors.midGray;
+    final valueStyle = CyberpunkTypography.bodySmall.copyWith(
+      color: CyberpunkColors.veryLightGray,
+    );
+    String fmtTok(int t) => t >= 1000000
+        ? '${(t / 1000000).toStringAsFixed(1)}m'
+        : t >= 1000
+        ? '${(t / 1000).round()}k'
+        : '$t';
+
+    return Wrap(
+      key: const ValueKey('plans-totals-strip'),
+      spacing: 14,
+      runSpacing: 2,
+      alignment: WrapAlignment.end,
+      children: [
+        Text(
+          'plans ${rows.length}',
+          style: CyberpunkTypography.bodySmall.copyWith(color: muted),
+        ),
+        Text(
+          'tokens ${fmtTok(tokens)}',
+          style: CyberpunkTypography.bodySmall.copyWith(color: muted),
+        ),
+        Text(
+          'cost \$${cost.toStringAsFixed(2)}',
+          style: CyberpunkTypography.bodySmall.copyWith(color: muted),
+        ),
+        Text(
+          'avg $avg%',
+          style: CyberpunkTypography.bodySmall.copyWith(
+            color: CyberpunkColors.greenSuccess,
+          ),
+        ),
+        for (final s in states)
+          Text(
+            '${byState[s]} ${s.replaceAll('_', ' ')}',
+            style: CyberpunkTypography.bodySmall.copyWith(color: muted),
+          ),
+        if (rollup != null && !rollup.available)
+          Text(
+            rollup.note,
+            style: valueStyle.copyWith(
+              color: CyberpunkColors.yellowWarning,
+              fontSize: 10,
             ),
           ),
       ],
     );
   }
+}
 
-  Widget _buildEmptyState() {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            Icons.assignment_outlined,
-            size: 64,
-            color: CyberpunkColors.midGray,
+// =====================================================================
+// Plan table
+// =====================================================================
+
+class _PlanTablePane extends ConsumerWidget {
+  const _PlanTablePane();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final plans = ref.watch(plansForProjectProvider);
+    final visible = ref.watch(visiblePlanRowsProvider);
+
+    return plans.when(
+      loading: () => Container(
+        constraints: const BoxConstraints(maxHeight: 180),
+        padding: const EdgeInsets.all(24),
+        child: const Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [LoadBar(), SizedBox(height: 12), InlineSpinner(size: 18)],
+        ),
+      ),
+      error: (e, _) => Padding(
+        padding: const EdgeInsets.all(16),
+        child: Text(
+          '$e',
+          style: CyberpunkTypography.bodySmall.copyWith(
+            color: CyberpunkColors.redAlert,
           ),
-          const SizedBox(height: 16),
+        ),
+      ),
+      data: (_) {
+        if (visible.isEmpty) {
+          return Container(
+            constraints: const BoxConstraints(maxHeight: 120),
+            alignment: Alignment.center,
+            padding: const EdgeInsets.all(16),
+            child: Text(
+              'no plans match the filter',
+              style: CyberpunkTypography.bodySmall.copyWith(
+                color: CyberpunkColors.midGray,
+              ),
+            ),
+          );
+        }
+        return ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 260),
+          child: SingleChildScrollView(child: _PlanTable(rows: visible)),
+        );
+      },
+    );
+  }
+}
+
+class _PlanTable extends ConsumerWidget {
+  final List<PlanRow> rows;
+
+  const _PlanTable({required this.rows});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final selected = ref.watch(selectedPlanIdProvider);
+    final rollup = ref.watch(planUsageRollupProvider).value;
+    final headerStyle = CyberpunkTypography.label.copyWith(
+      color: CyberpunkColors.midGray,
+      fontSize: 9,
+      letterSpacing: 0.6,
+    );
+
+    Widget cell(String text, {double? width, Color? color, bool mono = false}) {
+      return SizedBox(
+        width: width,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          child: Text(
+            text,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: CyberpunkTypography.bodySmall.copyWith(
+              color: color ?? CyberpunkColors.midGray,
+              fontSize: mono ? 10 : 11,
+              fontFamily: mono ? 'SourceCodePro' : null,
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Table(
+      key: const ValueKey('plans-table'),
+      columnWidths: const {
+        0: FlexColumnWidth(3),
+        1: FixedColumnWidth(120),
+        2: FixedColumnWidth(76),
+        3: FixedColumnWidth(64),
+        4: FixedColumnWidth(48),
+        5: FixedColumnWidth(96),
+      },
+      border: TableBorder(
+        horizontalInside: BorderSide(
+          color: CyberpunkColors.lightGray.withValues(alpha: 0.3),
+        ),
+      ),
+      children: [
+        TableRow(
+          decoration: BoxDecoration(
+            border: Border(
+              bottom: BorderSide(
+                color: CyberpunkColors.lightGray.withValues(alpha: 0.6),
+              ),
+            ),
+          ),
+          children: [
+            cell('plan', color: headerStyle.color, width: null),
+            cell('progress'),
+            cell('tokens'),
+            cell('cost'),
+            cell('span'),
+            cell('state'),
+          ],
+        ),
+        for (final row in rows)
+          TableRow(
+            key: ValueKey('plans-row-${row.plan.id}'),
+            decoration: BoxDecoration(
+              color: selected == row.plan.id
+                  ? CyberpunkColors.orangePrimary.withValues(alpha: 0.09)
+                  : Colors.transparent,
+            ),
+            children:
+                [
+                      // Title cell (state dot + lowercase title) — the whole row
+                      // selects via the row tap below.
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 7,
+                              height: 7,
+                              margin: const EdgeInsets.only(right: 6),
+                              decoration: BoxDecoration(
+                                color: planStateColor(row.plan.state),
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            Expanded(
+                              child: Text(
+                                row.plan.title.toLowerCase(),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: CyberpunkTypography.bodySmall.copyWith(
+                                  color: CyberpunkColors.veryLightGray,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      _ProgressCell(row: row),
+                      cell(
+                        _fmtTok(
+                          rollup != null && rollup.available
+                              ? rollup.tokensFor(row.plan.id)
+                              : row.tokens,
+                        ),
+                        width: 76,
+                        mono: true,
+                        color: CyberpunkColors.veryLightGray,
+                      ),
+                      cell(
+                        '\$${(rollup != null && rollup.available ? rollup.costFor(row.plan.id) : row.costUsd).toStringAsFixed(2)}',
+                        width: 64,
+                        mono: true,
+                        color: CyberpunkColors.veryLightGray,
+                      ),
+                      cell('${row.spanDays()}d', width: 48, mono: true),
+                      cell(
+                        row.plan.state.replaceAll('_', ' '),
+                        width: 96,
+                        color: CyberpunkColors.midGray,
+                      ),
+                    ].indexed
+                    .map(
+                      (pair) => GestureDetector(
+                        key: ValueKey('plans-row-${row.plan.id}-c${pair.$1}'),
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () =>
+                            ref.read(selectedPlanIdProvider.notifier).state =
+                                row.plan.id,
+                        child: pair.$2,
+                      ),
+                    )
+                    .toList(),
+          ),
+      ],
+    );
+  }
+
+  static String _fmtTok(int t) => t >= 1000000
+      ? '${(t / 1000000).toStringAsFixed(1)}m'
+      : t >= 1000
+      ? '${(t / 1000).round()}k'
+      : '$t';
+}
+
+class _ProgressCell extends StatelessWidget {
+  final PlanRow row;
+
+  const _ProgressCell({required this.row});
+
+  @override
+  Widget build(BuildContext context) {
+    final pct = row.percentComplete();
+    final color = planStateColor(row.plan.state);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      child: Row(
+        children: [
+          Expanded(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(3),
+              child: SizedBox(
+                height: 4,
+                child: Stack(
+                  children: [
+                    Container(
+                      color: CyberpunkColors.lightGray.withValues(alpha: 0.2),
+                    ),
+                    FractionallySizedBox(
+                      widthFactor: pct / 100,
+                      child: Container(color: color),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
           Text(
-            'no plan selected',
-            style: CyberpunkTypography.bodyMedium.copyWith(
-              color: CyberpunkColors.lightGray,
+            '$pct%',
+            style: CyberpunkTypography.bodySmall.copyWith(
+              color: CyberpunkColors.midGray,
+              fontSize: 10,
+              fontFamily: 'SourceCodePro',
             ),
           ),
         ],
@@ -207,136 +731,1229 @@ class _PlansTabState extends ConsumerState<PlansTab> {
   }
 }
 
-class _PlanTile extends ConsumerWidget {
-  final Plan plan;
-  final bool selected;
-  final VoidCallback onTap;
+// =====================================================================
+// Chart pane (shared 30-day axis, three modes)
+// =====================================================================
 
-  const _PlanTile({
-    required this.plan,
-    this.selected = false,
-    required this.onTap,
+class _ChartPane extends ConsumerWidget {
+  const _ChartPane();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final rows = ref.watch(visiblePlanRowsProvider);
+    final rollupState = ref.watch(planUsageRollupProvider);
+    final mode = ref.watch(planSurfaceModeProvider);
+
+    return Container(
+      key: const ValueKey('plans-chart-pane'),
+      decoration: BoxDecoration(
+        border: Border(
+          top: BorderSide(
+            color: CyberpunkColors.lightGray.withValues(alpha: 0.5),
+          ),
+        ),
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final width = constraints.maxWidth;
+          final axis = _AxisWindow.forNow();
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _AxisHeader(axis: axis, width: width),
+              Expanded(
+                child: SingleChildScrollView(
+                  child: rollupState.when(
+                    loading: () => const Padding(
+                      padding: EdgeInsets.all(16),
+                      child: LoadBar(),
+                    ),
+                    error: (e, _) => Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Text(
+                        '$e',
+                        style: CyberpunkTypography.bodySmall.copyWith(
+                          color: CyberpunkColors.redAlert,
+                        ),
+                      ),
+                    ),
+                    data: (rollup) {
+                      switch (mode) {
+                        case PlansSurfaceMode.hierarchical:
+                          return _HierarchicalChart(
+                            rows: rows,
+                            rollup: rollup,
+                            axis: axis,
+                            width: width,
+                          );
+                        case PlansSurfaceMode.flat:
+                          return _FlatChart(
+                            rows: rows,
+                            axis: axis,
+                            width: width,
+                          );
+                        case PlansSurfaceMode.burn:
+                          return _BurnChart(
+                            rows: rows,
+                            rollup: rollup,
+                            axis: axis,
+                            width: width,
+                          );
+                      }
+                    },
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// The shared axis: last 28 days + 2 forward (the mockup's window), with a
+/// today marker at offset 0. Every mode draws on the SAME window.
+class _AxisWindow {
+  final DateTime today;
+  final int startOffset; // -28
+  final int days; // 32
+
+  const _AxisWindow({
+    required this.today,
+    this.startOffset = -28,
+    this.days = 32,
+  });
+
+  static _AxisWindow forNow() {
+    final now = DateTime.now();
+    return _AxisWindow(today: DateTime(now.year, now.month, now.day));
+  }
+
+  DateTime dateAt(int offset) => today.add(Duration(days: offset));
+
+  /// Fraction (0..1) of the axis for a day offset.
+  double frac(int offset) => (offset - startOffset) / days;
+
+  /// Fraction for an arbitrary date.
+  double fracDate(DateTime d) {
+    final day = DateTime(d.year, d.month, d.day);
+    final offset = day.difference(today).inDays;
+    return frac(offset.clamp(startOffset, startOffset + days));
+  }
+
+  String label(int offset) {
+    if (offset == 0) return 'today';
+    return offset < 0 ? '${-offset}d ago' : '+${offset}d';
+  }
+}
+
+class _AxisHeader extends StatelessWidget {
+  final _AxisWindow axis;
+  final double width;
+
+  const _AxisHeader({required this.axis, required this.width});
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      key: const ValueKey('plans-axis-header'),
+      height: 20,
+      child: Row(
+        children: [
+          for (var d = 0; d + 4 < axis.days; d += 4)
+            SizedBox(
+              width: width * (4 / axis.days),
+              child: Padding(
+                padding: const EdgeInsets.only(left: 4),
+                child: Text(
+                  axis.label(axis.startOffset + d),
+                  style: CyberpunkTypography.label.copyWith(
+                    color: CyberpunkColors.midGray,
+                    fontSize: 9,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Vertical grid lines + today marker drawn under every mode.
+class _AxisGrid extends StatelessWidget {
+  final _AxisWindow axis;
+  final double width;
+
+  const _AxisGrid({required this.axis, required this.width});
+
+  @override
+  Widget build(BuildContext context) {
+    return Positioned.fill(
+      child: Stack(
+        children: [
+          for (var d = 4; d < axis.days; d += 4)
+            Positioned(
+              left: width * (d / axis.days),
+              top: 0,
+              bottom: 0,
+              width: 1,
+              child: Container(
+                color: CyberpunkColors.lightGray.withValues(alpha: 0.25),
+              ),
+            ),
+          // today marker at frac(0)
+          Positioned(
+            left: width * axis.frac(0),
+            top: 0,
+            bottom: 0,
+            width: 1,
+            child: Container(
+              color: CyberpunkColors.orangePrimary.withValues(alpha: 0.45),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One plan bar: outline in state color, progress fill from
+/// createdAt -> updatedAt (confirmedAt when complete). Tap selects.
+class _PlanBar extends ConsumerWidget {
+  final PlanRow row;
+  final _AxisWindow axis;
+  final double width;
+  final double height;
+
+  const _PlanBar({
+    required this.row,
+    required this.axis,
+    required this.width,
+    this.height = 14,
   });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return ListTile(
-      dense: true,
-      selected: selected,
-      selectedTileColor: CyberpunkColors.orangePrimary.withValues(alpha: 0.1),
-      onTap: onTap,
-      title: Text(
-        plan.title.toLowerCase(),
-        style: CyberpunkTypography.bodyMedium.copyWith(
-          color: _stateColor(plan.state),
+    final selected = ref.watch(selectedPlanIdProvider) == row.plan.id;
+    final color = planStateColor(row.plan.state);
+    final left = (width * axis.fracDate(row.plan.createdAt)).clamp(0.0, width);
+    final right = (width * axis.fracDate(row.endOfWindow())).clamp(0.0, width);
+    final barW = (right - left).clamp(4.0, width - left);
+    final pct = row.percentComplete();
+
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () =>
+          ref.read(selectedPlanIdProvider.notifier).state = row.plan.id,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Container(
+            width: barW,
+            height: height,
+            decoration: BoxDecoration(
+              color: CyberpunkColors.lightGray.withValues(alpha: 0.10),
+              border: Border.all(
+                color: color.withValues(alpha: selected ? 1 : 0.7),
+                width: selected ? 2 : 1,
+              ),
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(3),
+              child: FractionallySizedBox(
+                alignment: Alignment.centerLeft,
+                widthFactor: pct / 100,
+                child: ColoredBox(color: color.withValues(alpha: 0.28)),
+              ),
+            ),
+          ),
+          Positioned(
+            left: left + barW + 6,
+            top: 0,
+            bottom: 0,
+            child: Center(
+              child: Text(
+                row.plan.title.toLowerCase(),
+                style: CyberpunkTypography.label.copyWith(
+                  color: CyberpunkColors.midGray,
+                  fontSize: 9,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// hierarchical: one expandable row per plan — bar + collapsible phase
+/// sub-bars distributed evenly across the plan window (no phase dates
+/// exist in the served Plan JSON; the master's field contract pins the
+/// even distribution).
+class _HierarchicalChart extends ConsumerWidget {
+  final List<PlanRow> rows;
+  final UsageRollup rollup;
+  final _AxisWindow axis;
+  final double width;
+
+  const _HierarchicalChart({
+    required this.rows,
+    required this.rollup,
+    required this.axis,
+    required this.width,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final collapsed = ref.watch(planCollapsedProvider);
+    return Stack(
+      key: const ValueKey('plans-chart-hierarchical'),
+      children: [
+        _AxisGrid(axis: axis, width: width),
+        Column(
+          children: [
+            for (final row in rows)
+              Consumer(
+                builder: (context, ref, _) {
+                  final isCollapsed = collapsed[row.plan.id] ?? false;
+                  final phases = row.plan.phases;
+                  final rowHeight = isCollapsed || phases.isEmpty
+                      ? 34.0
+                      : 30.0 + phases.length * 16.0;
+                  return SizedBox(
+                    key: ValueKey('plans-gantt-row-${row.plan.id}'),
+                    height: rowHeight,
+                    child: Stack(
+                      children: [
+                        // row hover/selection backdrop
+                        Positioned.fill(
+                          child: Consumer(
+                            builder: (context, ref, _) {
+                              final sel =
+                                  ref.watch(selectedPlanIdProvider) ==
+                                  row.plan.id;
+                              return sel
+                                  ? ColoredBox(
+                                      color: CyberpunkColors.orangePrimary
+                                          .withValues(alpha: 0.05),
+                                    )
+                                  : const SizedBox.shrink();
+                            },
+                          ),
+                        ),
+                        // collapse chevron
+                        Positioned(
+                          left: 4,
+                          top: 0,
+                          bottom: 0,
+                          child: Center(
+                            child: InkWell(
+                              key: ValueKey('plans-gantt-chev-${row.plan.id}'),
+                              onTap: () {
+                                final next = Map<String, bool>.from(collapsed);
+                                next[row.plan.id] = !isCollapsed;
+                                ref.read(planCollapsedProvider.notifier).state =
+                                    next;
+                              },
+                              child: Icon(
+                                isCollapsed
+                                    ? Icons.keyboard_arrow_right
+                                    : Icons.keyboard_arrow_down,
+                                size: 14,
+                                color: CyberpunkColors.midGray,
+                              ),
+                            ),
+                          ),
+                        ),
+                        // plan bar
+                        Positioned(
+                          left: 22,
+                          top: 8,
+                          right: 0,
+                          height: 14,
+                          child: _PlanBar(
+                            row: row,
+                            axis: axis,
+                            width: width - 22,
+                            height: 14,
+                          ),
+                        ),
+                        // phase sub-bars (evenly distributed across the window)
+                        if (!isCollapsed)
+                          for (var i = 0; i < phases.length; i++)
+                            Positioned(
+                              left: 22,
+                              top: 26.0 + i * 16.0,
+                              right: 0,
+                              height: 8,
+                              child: _PhaseSubBar(
+                                row: row,
+                                phase: phases[i],
+                                index: i,
+                                phaseCount: phases.length,
+                                axis: axis,
+                                width: width - 22,
+                              ),
+                            ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+          ],
         ),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
+      ],
+    );
+  }
+}
+
+class _PhaseSubBar extends StatelessWidget {
+  final PlanRow row;
+  final PlanPhase phase;
+  final int index;
+  final int phaseCount;
+  final _AxisWindow axis;
+  final double width;
+
+  const _PhaseSubBar({
+    required this.row,
+    required this.phase,
+    required this.index,
+    required this.phaseCount,
+    required this.axis,
+    required this.width,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final color = planStateColor(row.plan.state);
+    final startFrac = axis.fracDate(row.plan.createdAt);
+    final endFrac = axis.fracDate(row.endOfWindow());
+    final span = endFrac - startFrac;
+    final left = width * (startFrac + span * index / phaseCount);
+    final barW = (width * span / phaseCount)
+        .clamp(3.0, width - left)
+        .toDouble();
+    final done = phase.totalSteps <= 0
+        ? 0.0
+        : (phase.completedSteps / phase.totalSteps).clamp(0.0, 1.0);
+
+    return Container(
+      margin: const EdgeInsets.only(top: 2),
+      width: barW,
+      decoration: BoxDecoration(
+        border: Border.all(
+          color: CyberpunkColors.lightGray.withValues(alpha: 0.4),
+        ),
+        borderRadius: BorderRadius.circular(3),
       ),
-      subtitle: Text(
-        plan.state.replaceAll('_', ' '),
-        style: CyberpunkTypography.bodySmall,
-      ),
-      trailing: Container(
-        width: 8,
-        height: 8,
-        decoration: BoxDecoration(
-          color: _stateColor(plan.state),
-          shape: BoxShape.circle,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(2),
+        child: FractionallySizedBox(
+          alignment: Alignment.centerLeft,
+          widthFactor: done,
+          child: ColoredBox(color: color.withValues(alpha: 0.35)),
         ),
       ),
     );
   }
-
-  Color _stateColor(String state) {
-    switch (state) {
-      case 'completed':
-      case 'confirmed':
-        return CyberpunkColors.greenSuccess;
-      case 'pending_approval':
-        return CyberpunkColors.orangePrimary;
-      case 'approved':
-      case 'executing':
-        return CyberpunkColors.orangeBright;
-      case 'failed':
-      case 'cancelled':
-        return CyberpunkColors.redAlert;
-      default:
-        return CyberpunkColors.lightGray;
-    }
-  }
 }
 
-class _PlanDetailPane extends ConsumerStatefulWidget {
-  final List<Plan> plans;
-  final String? sessionId;
-  final int selectedIndex;
+/// flat: one plain bar per plan, no phases.
+class _FlatChart extends StatelessWidget {
+  final List<PlanRow> rows;
+  final _AxisWindow axis;
+  final double width;
 
-  const _PlanDetailPane({
-    required this.plans,
-    this.sessionId,
-    required this.selectedIndex,
+  const _FlatChart({
+    required this.rows,
+    required this.axis,
+    required this.width,
   });
 
   @override
-  ConsumerState<_PlanDetailPane> createState() => _PlanDetailPaneState();
+  Widget build(BuildContext context) {
+    return Stack(
+      key: const ValueKey('plans-chart-flat'),
+      children: [
+        _AxisGrid(axis: axis, width: width),
+        Column(
+          children: [
+            for (final row in rows)
+              SizedBox(
+                key: ValueKey('plans-flat-row-${row.plan.id}'),
+                height: 30,
+                child: Stack(
+                  children: [
+                    Positioned(
+                      left: 22,
+                      top: 8,
+                      right: 0,
+                      height: 12,
+                      child: _PlanBar(
+                        row: row,
+                        axis: axis,
+                        width: width - 22,
+                        height: 12,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
 }
 
-class _PlanDetailPaneState extends ConsumerState<_PlanDetailPane> {
+/// burn: per-plan daily heatmap strips (cell opacity = day tokens) + the
+/// bottom burn strip (tok/day bars + cumulative cost line), including the
+/// muted 'unattributed' row when the rollup carries one.
+class _BurnChart extends StatelessWidget {
+  final List<PlanRow> rows;
+  final UsageRollup rollup;
+  final _AxisWindow axis;
+  final double width;
+
+  const _BurnChart({
+    required this.rows,
+    required this.rollup,
+    required this.axis,
+    required this.width,
+  });
+
   @override
   Widget build(BuildContext context) {
-    var selected = widget.selectedIndex;
-    if (selected >= widget.plans.length) selected = 0;
-    if (widget.plans.isEmpty) return const SizedBox.shrink();
-    final plan = widget.plans[selected];
+    final hasUnattributed = rollup.available && rollup.unattributed.tokens > 0;
+    return Column(
+      key: const ValueKey('plans-chart-burn'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final row in rows)
+          SizedBox(
+            key: ValueKey('plans-burn-row-${row.plan.id}'),
+            height: 26,
+            child: _BurnStripRow(
+              row: row,
+              rollup: rollup,
+              axis: axis,
+              width: width,
+            ),
+          ),
+        if (hasUnattributed)
+          SizedBox(
+            key: const ValueKey('plans-burn-unattributed'),
+            height: 26,
+            child: _UnattributedRow(rollup: rollup, axis: axis, width: width),
+          ),
+        if (rollup.available) _BurnTotalsRow(rollup: rollup, width: width),
+        if (!rollup.available)
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Text(
+              rollup.note,
+              style: CyberpunkTypography.bodySmall.copyWith(
+                color: CyberpunkColors.yellowWarning,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+/// One heatmap strip: left state dot + title, then per-day cells sized by
+/// the axis with opacity scaled to the plan's peak day.
+class _BurnStripRow extends ConsumerWidget {
+  final PlanRow row;
+  final UsageRollup rollup;
+  final _AxisWindow axis;
+  final double width;
+
+  const _BurnStripRow({
+    required this.row,
+    required this.rollup,
+    required this.axis,
+    required this.width,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final color = planStateColor(row.plan.state);
+    final days = rollup.available
+        ? rollup.daysFor(row.plan.id)
+        : const <UsageDay>[];
+    final peak = days.isEmpty
+        ? 0
+        : days.map((d) => d.tokens).reduce((a, b) => a > b ? a : b);
+    final cellW = width / axis.days;
+
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () =>
+          ref.read(selectedPlanIdProvider.notifier).state = row.plan.id,
+      child: Stack(
         children: [
-          // Header
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  plan.title.toLowerCase(),
-                  style: CyberpunkTypography.headlineMedium.copyWith(
-                    color: CyberpunkColors.orangePrimary,
+          Positioned(
+            left: 6,
+            top: 0,
+            bottom: 0,
+            width: 140,
+            child: Row(
+              children: [
+                Container(
+                  width: 7,
+                  height: 7,
+                  margin: const EdgeInsets.only(right: 5),
+                  decoration: BoxDecoration(
+                    color: color,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                Expanded(
+                  child: Text(
+                    row.plan.title.toLowerCase(),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: CyberpunkTypography.label.copyWith(
+                      color: CyberpunkColors.midGray,
+                      fontSize: 10,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          for (final day in days)
+            if (day.tokens > 0)
+              Positioned(
+                left: 150 + width * axis.fracDate(_parseDay(day.date)),
+                top: 5,
+                width: (cellW - 2).clamp(1.0, cellW),
+                height: 16,
+                child: Consumer(
+                  builder: (context, ref, _) {
+                    final sel =
+                        ref.watch(selectedPlanIdProvider) == row.plan.id;
+                    return GestureDetector(
+                      onTap: () =>
+                          ref.read(selectedPlanIdProvider.notifier).state =
+                              row.plan.id,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: color.withValues(
+                            alpha:
+                                (0.12 +
+                                        0.8 *
+                                            (day.tokens /
+                                                (peak <= 0 ? 1 : peak)))
+                                    .clamp(0.0, 0.92),
+                          ),
+                          borderRadius: BorderRadius.circular(2),
+                          border: sel
+                              ? Border.all(
+                                  color: CyberpunkColors.orangePrimary,
+                                  width: 1,
+                                )
+                              : null,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+        ],
+      ),
+    );
+  }
+
+  static DateTime _parseDay(String date) {
+    final parts = date.split('-');
+    if (parts.length != 3) return DateTime.now();
+    return DateTime.utc(
+      int.tryParse(parts[0]) ?? 0,
+      int.tryParse(parts[1]) ?? 1,
+      int.tryParse(parts[2]) ?? 1,
+    );
+  }
+}
+
+/// The muted 'unattributed' burn row — honest data, same cell geometry.
+class _UnattributedRow extends StatelessWidget {
+  final UsageRollup rollup;
+  final _AxisWindow axis;
+  final double width;
+
+  const _UnattributedRow({
+    required this.rollup,
+    required this.axis,
+    required this.width,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final days = rollup.unattributed.days;
+    final peak = days.isEmpty
+        ? 0
+        : days.map((d) => d.tokens).reduce((a, b) => a > b ? a : b);
+    final cellW = width / axis.days;
+
+    return Stack(
+      children: [
+        Positioned(
+          left: 6,
+          top: 0,
+          bottom: 0,
+          width: 140,
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              'unattributed',
+              style: CyberpunkTypography.label.copyWith(
+                color: CyberpunkColors.midGray.withValues(alpha: 0.7),
+                fontSize: 10,
+              ),
+            ),
+          ),
+        ),
+        for (final day in days)
+          if (day.tokens > 0)
+            Positioned(
+              left:
+                  150 +
+                  width * axis.fracDate(_BurnStripRow._parseDay(day.date)),
+              top: 5,
+              width: (cellW - 2).clamp(1.0, cellW),
+              height: 16,
+              child: Container(
+                decoration: BoxDecoration(
+                  color: CyberpunkColors.midGray.withValues(
+                    alpha: (0.08 + 0.5 * (day.tokens / (peak <= 0 ? 1 : peak)))
+                        .clamp(0.0, 0.6),
+                  ),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+      ],
+    );
+  }
+}
+
+/// Bottom burn strip: tok/day bars (project-wide) with a cumulative-cost
+/// overlay label — geometry matches the heatmap strips; the cumulative
+/// line renders as a per-day stacked fill whose height is the running
+/// cost share (an SVG-free polyline equivalent in plain containers).
+class _BurnTotalsRow extends StatelessWidget {
+  final UsageRollup rollup;
+  final double width;
+
+  const _BurnTotalsRow({required this.rollup, required this.width});
+
+  @override
+  Widget build(BuildContext context) {
+    // Aggregate per-day tokens + cumulative cost across all plan buckets.
+    final perDay = <String, int>{};
+    var totalCost = 0.0;
+    for (final b in rollup.plans) {
+      totalCost += b.costUsd;
+      for (final d in b.days) {
+        perDay[d.date] = (perDay[d.date] ?? 0) + d.tokens;
+      }
+    }
+    if (rollup.unattributed.tokens > 0) {
+      for (final d in rollup.unattributed.days) {
+        perDay[d.date] = (perDay[d.date] ?? 0) + d.tokens;
+      }
+    }
+    final dates = perDay.keys.toList()..sort();
+    final peak = perDay.values.isEmpty
+        ? 0
+        : perDay.values.reduce((a, b) => a > b ? a : b);
+    final axis = _AxisWindow.forNow();
+    final cellW = width / axis.days;
+
+    // Cumulative cost shares for the running line (day -> cumulative cost).
+    final costByDay = <String, double>{};
+    for (final b in rollup.plans) {
+      for (final d in b.days) {
+        costByDay[d.date] = (costByDay[d.date] ?? 0) + d.costUsd;
+      }
+    }
+    final costDates = costByDay.keys.toList()..sort();
+    var cum = 0.0;
+    final cumPoints = <_CumPoint>[];
+    for (final date in costDates) {
+      cum += costByDay[date] ?? 0;
+      cumPoints.add(_CumPoint(date, totalCost <= 0 ? 0 : cum / totalCost));
+    }
+
+    return Container(
+      key: const ValueKey('plans-burn-strip'),
+      height: 96,
+      margin: const EdgeInsets.only(top: 8),
+      decoration: BoxDecoration(
+        border: Border(
+          top: BorderSide(
+            color: CyberpunkColors.lightGray.withValues(alpha: 0.5),
+          ),
+        ),
+      ),
+      child: Stack(
+        children: [
+          Positioned(
+            left: 6,
+            top: 8,
+            width: 140,
+            child: Text(
+              'burn · 30d',
+              style: CyberpunkTypography.label.copyWith(
+                color: CyberpunkColors.orangePrimary,
+                fontSize: 10,
+              ),
+            ),
+          ),
+          // tok/day bars
+          for (final date in dates)
+            if (perDay[date]! > 0)
+              Positioned(
+                left:
+                    150 + width * axis.fracDate(_BurnStripRow._parseDay(date)),
+                bottom: 0,
+                width: (cellW - 2).clamp(1.0, cellW),
+                height:
+                    2 +
+                    ((perDay[date]! / (peak <= 0 ? 1 : peak)) * 74).clamp(
+                      0.0,
+                      74.0,
+                    ),
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: CyberpunkColors.orangePrimary.withValues(
+                      alpha: 0.75,
+                    ),
+                    borderRadius: const BorderRadius.vertical(
+                      top: Radius.circular(2),
+                    ),
                   ),
                 ),
               ),
-              _StateBadge(state: plan.state),
-            ],
-          ),
-          if (plan.description.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            Text(plan.description, style: CyberpunkTypography.bodyMedium),
-          ],
-          const SizedBox(height: 24),
-
-          // Phases
-          if (plan.phases.isNotEmpty) ...[
-            Text(
-              'phases',
-              style: CyberpunkTypography.label.copyWith(
-                color: CyberpunkColors.orangePrimary,
+          // cumulative cost line: small markers per day (running share of
+          // total cost) — drawn as 2px dots so the ramp is visible.
+          for (final p in cumPoints)
+            Positioned(
+              left:
+                  150 +
+                  width * axis.fracDate(_BurnStripRow._parseDay(p.date)) -
+                  1,
+              bottom: 2 + 74 * p.share,
+              width: 3,
+              height: 3,
+              child: Container(
+                decoration: BoxDecoration(
+                  color: CyberpunkColors.yellowWarning,
+                  shape: BoxShape.circle,
+                ),
               ),
             ),
-            const SizedBox(height: 8),
-            ...plan.phases.map((phase) => _PhaseCard(phase: phase)),
-            const SizedBox(height: 24),
-          ],
-
-          // Actions
-          Text(
-            'actions',
-            style: CyberpunkTypography.label.copyWith(
-              color: CyberpunkColors.orangePrimary,
+          Positioned(
+            right: 8,
+            top: 8,
+            child: Text(
+              'tok/day · cum \$ ends \$${rollup.totalCostUsd.toStringAsFixed(2)} · peak ${_fmtTok(peak)}/day',
+              style: CyberpunkTypography.label.copyWith(
+                color: CyberpunkColors.midGray,
+                fontSize: 9,
+              ),
             ),
           ),
-          const SizedBox(height: 8),
-          _ActionButtons(plan: plan, sessionId: widget.sessionId),
+        ],
+      ),
+    );
+  }
+
+  static String _fmtTok(int t) => t >= 1000000
+      ? '${(t / 1000000).toStringAsFixed(1)}m'
+      : t >= 1000
+      ? '${(t / 1000).round()}k'
+      : '$t';
+}
+
+class _CumPoint {
+  final String date;
+  final double share; // 0..1 of total cost
+  const _CumPoint(this.date, this.share);
+}
+
+// =====================================================================
+// Detail pane (400px, collapsible)
+// =====================================================================
+
+class _DetailChevronPane extends ConsumerWidget {
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final hidden = ref.watch(plansDetailHiddenProvider);
+    if (hidden) return const SizedBox.shrink();
+    return Container(
+      key: const ValueKey('plans-detail-pane'),
+      width: 400,
+      decoration: BoxDecoration(
+        border: Border(
+          left: BorderSide(
+            color: CyberpunkColors.lightGray.withValues(alpha: 0.5),
+          ),
+        ),
+      ),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(14),
+        child: _DetailPaneBody(),
+      ),
+    );
+  }
+}
+
+class _DetailPaneBody extends ConsumerWidget {
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final plans = ref.watch(plansForProjectProvider).value ?? const <PlanRow>[];
+    final rollup = ref.watch(planUsageRollupProvider).value;
+    final sessionId = ref.watch(activeSessionProvider)?.id;
+    final selected = ref.watch(selectedPlanIdProvider);
+
+    PlanRow? row;
+    if (selected != null) {
+      for (final r in plans) {
+        if (r.plan.id == selected) {
+          row = r;
+          break;
+        }
+      }
+    }
+    row ??= plans.isEmpty ? null : plans.first;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'detail',
+          style: CyberpunkTypography.label.copyWith(
+            color: CyberpunkColors.midGray,
+            fontSize: 9,
+            letterSpacing: 0.8,
+          ),
+        ),
+        const SizedBox(height: 8),
+        // Strategic task-gate cards (approve / compiler draft / wait
+        // states) live in tasks.db and render above the plans.db detail,
+        // distinct surfaces — preserved from the pre-rebuild tab.
+        _TaskGateSection(sessionId: sessionId),
+        if (row == null)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 20),
+            child: Text(
+              'select a plan from the table or chart',
+              style: CyberpunkTypography.bodySmall.copyWith(
+                color: CyberpunkColors.midGray,
+              ),
+            ),
+          )
+        else ...[
+          Text(
+            row.plan.title.toLowerCase(),
+            style: CyberpunkTypography.headlineMedium.copyWith(
+              color: CyberpunkColors.orangePrimary,
+              fontSize: 14,
+            ),
+          ),
+          const SizedBox(height: 4),
+          _StateBadge(state: row.plan.state),
+          if (row.plan.description.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              row.plan.description,
+              style: CyberpunkTypography.bodySmall.copyWith(
+                color: CyberpunkColors.midGray,
+              ),
+            ),
+          ],
+          const SizedBox(height: 12),
+          // progress
+          _DetailLabel('progress'),
+          _DetailProgressBar(pct: row.percentComplete()),
+          _kv('completion', '${row.percentComplete()}%'),
+          _kv(
+            'window',
+            '${_fmtDate(row.plan.createdAt)} -> ${_fmtDate(row.endOfWindow())}',
+          ),
+          _kv('duration', '${row.spanDays()}d'),
+          // tokens / cost split
+          _DetailLabel('tokens / cost split'),
+          if (rollup != null && rollup.available) ...[
+            _kv('tokens', _fmtTok(rollup.tokensFor(row.plan.id))),
+            _kv('cost', '\$${rollup.costFor(row.plan.id).toStringAsFixed(2)}'),
+          ] else
+            Text(
+              rollup?.note ?? 'usage data unavailable',
+              style: CyberpunkTypography.bodySmall.copyWith(
+                color: CyberpunkColors.yellowWarning,
+                fontSize: 10,
+              ),
+            ),
+          _kv('phases', '${row.plan.phases.length}'),
+          // produces / consumes artifacts
+          if (row.plan.phases.any((p) => p.produces.isNotEmpty)) ...[
+            _DetailLabel('produces'),
+            for (final phase in row.plan.phases)
+              for (final artifact in phase.produces)
+                _ArtifactLine(artifact: artifact, produces: true),
+          ],
+          if (row.plan.phases.any((p) => p.consumes.isNotEmpty)) ...[
+            _DetailLabel('consumes'),
+            for (final phase in row.plan.phases)
+              for (final artifact in phase.consumes)
+                _ArtifactLine(artifact: artifact, produces: false),
+          ],
+          // phases with expand/collapse
+          _DetailLabel('phases'),
+          for (var i = 0; i < row.plan.phases.length; i++)
+            _PhaseAccordion(phase: row.plan.phases[i], index: i),
+        ],
+      ],
+    );
+  }
+
+  Widget _kv(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(
+            label,
+            style: CyberpunkTypography.bodySmall.copyWith(
+              color: CyberpunkColors.midGray,
+              fontSize: 11,
+            ),
+          ),
+          Text(
+            value,
+            style: CyberpunkTypography.bodySmall.copyWith(
+              color: CyberpunkColors.veryLightGray,
+              fontSize: 11,
+              fontFamily: 'SourceCodePro',
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static String _fmtDate(DateTime d) => '${d.month}/${d.day}';
+  static String _fmtTok(int t) => t >= 1000000
+      ? '${(t / 1000000).toStringAsFixed(1)}m'
+      : t >= 1000
+      ? '${(t / 1000).round()}k'
+      : '$t';
+}
+
+class _DetailLabel extends StatelessWidget {
+  final String text;
+  const _DetailLabel(this.text);
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 14, bottom: 6),
+      child: Text(
+        text,
+        style: CyberpunkTypography.label.copyWith(
+          color: CyberpunkColors.midGray,
+          fontSize: 9,
+          letterSpacing: 0.8,
+        ),
+      ),
+    );
+  }
+}
+
+class _DetailProgressBar extends StatelessWidget {
+  final int pct;
+  const _DetailProgressBar({required this.pct});
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(3),
+      child: SizedBox(
+        height: 6,
+        child: Stack(
+          children: [
+            Container(color: CyberpunkColors.lightGray.withValues(alpha: 0.2)),
+            FractionallySizedBox(
+              widthFactor: pct / 100,
+              child: Container(color: CyberpunkColors.orangePrimary),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ArtifactLine extends StatelessWidget {
+  final PlanArtifact artifact;
+  final bool produces;
+
+  const _ArtifactLine({required this.artifact, required this.produces});
+
+  @override
+  Widget build(BuildContext context) {
+    final color = produces
+        ? CyberpunkColors.greenSuccess
+        : CyberpunkColors.orangePrimary;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 1),
+      child: Text.rich(
+        TextSpan(
+          children: [
+            TextSpan(
+              text: produces ? '✓ ' : '▸ ',
+              style: CyberpunkTypography.bodySmall.copyWith(
+                color: color,
+                fontSize: 10,
+              ),
+            ),
+            TextSpan(
+              text: artifact.name.toLowerCase(),
+              style: CyberpunkTypography.bodySmall.copyWith(
+                color: color,
+                fontSize: 10,
+              ),
+            ),
+            TextSpan(
+              text:
+                  ' (${artifact.kind.toLowerCase()}${artifact.required ? ', required' : ''})',
+              style: CyberpunkTypography.bodySmall.copyWith(
+                color: CyberpunkColors.midGray,
+                fontSize: 10,
+                fontFamily: 'SourceCodePro',
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Detail phases with expand/collapse (mockup `.phase.open`).
+class _PhaseAccordion extends ConsumerStatefulWidget {
+  final PlanPhase phase;
+  final int index;
+
+  const _PhaseAccordion({required this.phase, required this.index});
+
+  @override
+  ConsumerState<_PhaseAccordion> createState() => _PhaseAccordionState();
+}
+
+class _PhaseAccordionState extends ConsumerState<_PhaseAccordion> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final phase = widget.phase;
+    final pct = phase.totalSteps <= 0
+        ? 0
+        : ((phase.completedSteps / phase.totalSteps) * 100).round().clamp(
+            0,
+            100,
+          );
+    return Container(
+      key: ValueKey('plans-phase-${widget.index}'),
+      margin: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        border: Border.all(
+          color: CyberpunkColors.lightGray.withValues(alpha: 0.5),
+        ),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          InkWell(
+            onTap: () => setState(() => _open = !_open),
+            child: Row(
+              children: [
+                Icon(
+                  _open
+                      ? Icons.keyboard_arrow_down
+                      : Icons.keyboard_arrow_right,
+                  size: 12,
+                  color: CyberpunkColors.midGray,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  '${widget.index + 1}',
+                  style: CyberpunkTypography.label.copyWith(
+                    color: CyberpunkColors.orangePrimary,
+                    fontSize: 10,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    phase.name.toLowerCase(),
+                    style: CyberpunkTypography.bodySmall.copyWith(
+                      color: CyberpunkColors.veryLightGray,
+                    ),
+                  ),
+                ),
+                Text(
+                  '${phase.completedSteps}/${phase.totalSteps} steps · $pct%',
+                  style: CyberpunkTypography.label.copyWith(
+                    color: CyberpunkColors.midGray,
+                    fontSize: 10,
+                    fontFamily: 'SourceCodePro',
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (_open) ...[
+            const SizedBox(height: 6),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(3),
+              child: SizedBox(
+                height: 4,
+                child: Stack(
+                  children: [
+                    Container(
+                      color: CyberpunkColors.lightGray.withValues(alpha: 0.2),
+                    ),
+                    FractionallySizedBox(
+                      widthFactor: pct / 100,
+                      child: Container(color: CyberpunkColors.orangePrimary),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'steps done ${phase.completedSteps} / ${phase.totalSteps}',
+              style: CyberpunkTypography.bodySmall.copyWith(
+                color: CyberpunkColors.midGray,
+                fontSize: 10,
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -349,340 +1966,20 @@ class _StateBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final color = planStateColor(state);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
-        color: _color.withValues(alpha: 0.15),
-        border: Border.all(color: _color, width: 1),
+        color: color.withValues(alpha: 0.15),
+        border: Border.all(color: color, width: 1),
         borderRadius: BorderRadius.circular(10),
       ),
       child: Text(
         state.replaceAll('_', ' '),
         style: CyberpunkTypography.bodySmall.copyWith(
-          color: _color,
+          color: color,
           fontFamily: 'SourceCodePro',
-        ),
-      ),
-    );
-  }
-
-  Color get _color {
-    switch (state) {
-      case 'completed':
-      case 'confirmed':
-        return CyberpunkColors.greenSuccess;
-      case 'pending_approval':
-        return CyberpunkColors.orangePrimary;
-      case 'approved':
-      case 'executing':
-        return CyberpunkColors.orangeBright;
-      case 'failed':
-      case 'cancelled':
-        return CyberpunkColors.redAlert;
-      default:
-        return CyberpunkColors.lightGray;
-    }
-  }
-}
-
-class _PhaseCard extends StatelessWidget {
-  final PlanPhase phase;
-  const _PhaseCard({required this.phase});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: CyberpunkColors.darkGray,
-        border: Border.all(color: CyberpunkColors.midGray, width: 1),
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 24,
-            child: Text(
-              '${phase.sequence}',
-              style: CyberpunkTypography.label.copyWith(
-                color: CyberpunkColors.orangePrimary,
-              ),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  phase.name.toLowerCase(),
-                  style: CyberpunkTypography.bodyMedium,
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  '${phase.completedSteps}/${phase.totalSteps} steps',
-                  style: CyberpunkTypography.bodySmall,
-                ),
-                // Produces artifacts
-                if (phase.produces.isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  _ArtifactList(
-                    label: 'produces',
-                    artifacts: phase.produces,
-                    color: CyberpunkColors.greenSuccess,
-                  ),
-                ],
-                // Consumes artifacts
-                if (phase.consumes.isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  _ArtifactList(
-                    label: 'consumes',
-                    artifacts: phase.consumes,
-                    color: CyberpunkColors.orangeBright,
-                  ),
-                ],
-              ],
-            ),
-          ),
-          _StateBadge(state: phase.state),
-        ],
-      ),
-    );
-  }
-}
-
-class _ArtifactList extends StatelessWidget {
-  final String label;
-  final List<PlanArtifact> artifacts;
-  final Color color;
-
-  const _ArtifactList({
-    required this.label,
-    required this.artifacts,
-    required this.color,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final labelStyle = CyberpunkTypography.bodySmall.copyWith(
-      color: color,
-      fontWeight: FontWeight.bold,
-    );
-    final itemStyle = CyberpunkTypography.bodySmall.copyWith(
-      color: CyberpunkColors.lightGray,
-      fontFamily: 'SourceCodePro',
-    );
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(label, style: labelStyle),
-        for (final a in artifacts)
-          Padding(
-            padding: const EdgeInsets.only(left: 8),
-            child: Text.rich(
-              TextSpan(
-                children: [
-                  TextSpan(text: '${a.name} ', style: itemStyle),
-                  TextSpan(
-                    text: '(${a.kind}',
-                    style: itemStyle.copyWith(color: CyberpunkColors.midGray),
-                  ),
-                  if (a.required)
-                    TextSpan(
-                      text: ', required',
-                      style: itemStyle.copyWith(
-                        color: CyberpunkColors.orangeBright,
-                      ),
-                    ),
-                  TextSpan(
-                    text: ')',
-                    style: itemStyle.copyWith(color: CyberpunkColors.midGray),
-                  ),
-                ],
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-class _ActionButtons extends ConsumerWidget {
-  final Plan plan;
-  final String? sessionId;
-
-  const _ActionButtons({required this.plan, this.sessionId});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final notifier = ref.read(planProvider.notifier);
-
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: [
-        if (plan.state == 'pending_approval') ...[
-          _ActionButton(
-            label: 'approve',
-            color: CyberpunkColors.greenSuccess,
-            onPressed: () =>
-                notifier.approvePlan(plan.id, sessionID: sessionId),
-          ),
-          _ActionButton(
-            label: 'reject',
-            color: CyberpunkColors.redAlert,
-            onPressed: () => _showRejectDialog(context, notifier),
-          ),
-          _ActionButton(
-            label: 'revise',
-            color: CyberpunkColors.orangePrimary,
-            onPressed: () => _showReviseDialog(context, notifier),
-          ),
-        ],
-        if (plan.state == 'completed')
-          _ActionButton(
-            label: 'confirm',
-            color: CyberpunkColors.greenSuccess,
-            onPressed: () =>
-                notifier.confirmPlan(plan.id, sessionID: sessionId),
-          ),
-        if (plan.state == 'approved')
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(
-              color: CyberpunkColors.orangeBright.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(4),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SizedBox(
-                  width: 14,
-                  height: 14,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    valueColor: AlwaysStoppedAnimation(
-                      CyberpunkColors.orangeBright,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  'executing...',
-                  style: CyberpunkTypography.bodySmall.copyWith(
-                    color: CyberpunkColors.orangeBright,
-                  ),
-                ),
-              ],
-            ),
-          ),
-      ],
-    );
-  }
-
-  void _showRejectDialog(BuildContext context, PlanNotifier notifier) {
-    final controller = TextEditingController();
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: CyberpunkColors.darkGray,
-        title: const Text(
-          'reject plan',
-          style: CyberpunkTypography.headlineMedium,
-        ),
-        content: TextField(
-          controller: controller,
-          decoration: const InputDecoration(
-            hintText: 'reason (optional)...',
-            hintStyle: CyberpunkTypography.bodySmall,
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('cancel', style: CyberpunkTypography.bodyMedium),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: CyberpunkColors.redAlert,
-            ),
-            onPressed: () {
-              notifier.rejectPlan(
-                plan.id,
-                sessionID: sessionId,
-                reason: controller.text,
-              );
-              Navigator.pop(ctx);
-            },
-            child: const Text('reject', style: CyberpunkTypography.bodyMedium),
-          ),
-        ],
-      ),
-    ).whenComplete(() => controller.dispose());
-  }
-
-  void _showReviseDialog(BuildContext context, PlanNotifier notifier) {
-    final controller = TextEditingController();
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: CyberpunkColors.darkGray,
-        title: const Text(
-          'request revision',
-          style: CyberpunkTypography.headlineMedium,
-        ),
-        content: TextField(
-          controller: controller,
-          maxLines: 3,
-          decoration: const InputDecoration(
-            hintText: 'feedback...',
-            hintStyle: CyberpunkTypography.bodySmall,
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('cancel', style: CyberpunkTypography.bodyMedium),
-          ),
-          FilledButton(
-            onPressed: () {
-              notifier.revisePlan(
-                plan.id,
-                sessionID: sessionId,
-                feedback: controller.text,
-              );
-              Navigator.pop(ctx);
-            },
-            child: const Text('revise', style: CyberpunkTypography.bodyMedium),
-          ),
-        ],
-      ),
-    ).whenComplete(() => controller.dispose());
-  }
-}
-
-class _ActionButton extends StatelessWidget {
-  final String label;
-  final Color color;
-  final VoidCallback? onPressed;
-
-  const _ActionButton({
-    required this.label,
-    required this.color,
-    required this.onPressed,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return FilledButton(
-      style: FilledButton.styleFrom(backgroundColor: color),
-      onPressed: onPressed,
-      child: Text(
-        label,
-        style: CyberpunkTypography.bodyMedium.copyWith(
-          color: CyberpunkColors.black,
+          fontSize: 9,
         ),
       ),
     );
@@ -690,13 +1987,44 @@ class _ActionButton extends StatelessWidget {
 }
 
 // =====================================================================
-// Strategic task-gate cards (06-planning/02)
-//
-// The strategic APPROVAL gate and the plan-compiler SEAL flow operate on
-// TASKS (tasks.db via the C2 HTTP twins + the plan.draft/plan.seal
-// twins), NOT on plans.db rows -- the two gates are deliberately
-// distinct surfaces here so they can never be conflated. The section
-// renders above the plans.db detail pane.
+// State color mapping (mockup STATE_COLOR over palette roles only)
+// =====================================================================
+
+Color planStateColor(String state) {
+  switch (state) {
+    case 'completed':
+    case 'confirmed':
+    case 'merged':
+      return CyberpunkColors.greenSuccess;
+    case 'pending_approval':
+    case 'awaiting_approval':
+    case 'awaiting_gate':
+      return CyberpunkColors.orangePrimary;
+    case 'approved':
+    case 'executing':
+      return CyberpunkColors.yellowWarning;
+    case 'cancelled':
+    case 'failed':
+      return CyberpunkColors.redAlert;
+    default:
+      return CyberpunkColors.midGray; // draft / paused / unknown
+  }
+}
+
+// =====================================================================
+// Visible rows (filter + selection-consistency helper)
+// =====================================================================
+
+final visiblePlanRowsProvider = Provider<List<PlanRow>>((ref) {
+  final plans = ref.watch(plansForProjectProvider).value ?? const <PlanRow>[];
+  final filter = ref.watch(planStateFilterProvider);
+  return plans.where((r) => r.matchesFilter(filter)).toList(growable: false);
+});
+
+// =====================================================================
+// Strategic task-gate cards — PORTED VERBATIM from the pre-rebuild
+// plans_tab.dart (approve/reject/revise + seal + wait states, session
+// scoping, WS-triggered reload in PlansTab.initState). Behavior unchanged.
 // =====================================================================
 
 /// Lists the awaiting_approval / compiler-draft / wait-state tasks and
@@ -737,7 +2065,7 @@ class _TaskGateSection extends ConsumerWidget {
 
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+      padding: const EdgeInsets.only(bottom: 12),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1173,6 +2501,32 @@ class _GateCardShell extends StatelessWidget {
   }
 }
 
+class _ActionButton extends StatelessWidget {
+  final String label;
+  final Color color;
+  final VoidCallback? onPressed;
+
+  const _ActionButton({
+    required this.label,
+    required this.color,
+    required this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return FilledButton(
+      style: FilledButton.styleFrom(backgroundColor: color),
+      onPressed: onPressed,
+      child: Text(
+        label,
+        style: CyberpunkTypography.bodyMedium.copyWith(
+          color: CyberpunkColors.black,
+        ),
+      ),
+    );
+  }
+}
+
 /// Extract the compiler draft markdown from task metadata
 /// (`plan_draft.markdown`), mirroring the plan.draft get shape.
 String? _draftMarkdownOf(Task task) {
@@ -1209,3 +2563,10 @@ String _sectionBody(String markdown, String heading) {
   }
   return out.join(' ');
 }
+
+// Plan actions (approve/reject/confirm/revise) remain reachable through
+// the existing planProvider wiring: pending_approval plans still render
+// their gate affordances via the strategic-gate cards above, and the
+// plan actions live on the plan detail of the session-info overlay and
+// the drawer. (Preserved wiring — no behavior change to the actions
+// themselves.)
