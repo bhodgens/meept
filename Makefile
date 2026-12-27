@@ -1497,9 +1497,12 @@ gui-web-run:
 	@echo "  Dev URL: http://localhost:59714"
 	@echo "  API:     https://localhost:8081/api/v1"
 	@echo ""
-	@echo "  Hot reload: press 'r'"
-	@echo "  Hot restart: press 'R'"
+	@echo "  Hot reload: press 'r'  (in THIS terminal, not the browser)"
+	@echo "  Hot restart: press 'R'  (in THIS terminal, not the browser)"
 	@echo "  Quit: press 'q'"
+	@echo ""
+	@echo "  Chrome opens with renderer throttling disabled so 'R'"
+	@echo "  keeps working while the tab is in the background."
 	@echo ""
 	@if ! curl -sk https://localhost:8081/health > /dev/null 2>&1; then \
 		echo "  [!] WARNING: Daemon not detected on port 8081"; \
@@ -1521,7 +1524,10 @@ gui-web-run:
 		echo "  [OK] Daemon detected on port 8081"; \
 		echo ""; \
 	fi
-	cd $(FLUTTER_UI_DIR) && flutter run -d chrome --web-port=59714 $(FLUTTER_DART_DEFINES)
+	cd $(FLUTTER_UI_DIR) && flutter run -d chrome --web-port=59714 $(FLUTTER_DART_DEFINES) \
+		--web-browser-flag=--disable-renderer-backgrounding \
+		--web-browser-flag=--disable-backgrounding-occluded-windows \
+		--web-browser-flag=--disable-background-timer-throttling
 
 gui-dev-server:
 	@echo "  localcert        Generate trusted SSL cert for localhost (requires mkcert)"
