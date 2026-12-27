@@ -1,0 +1,638 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>meept gui - settings + tools - variation c2 - section list + topic cards</title>
+<style>
+:root{
+  --bg:#000; --sur:#1A1A1A; --sur2:#2A2A2A; --bd:#333;
+  --tx:#E0E0E0; --muted:#8A93A3;
+  --p:#FF6600; --pb:#FF8800; --pd:#CC5500; --pg:#FFAA33;
+  --ok:#00FFAA; --warn:#FFCC00; --err:#FF3366;
+  --mono:ui-monospace,"SF Mono",Menlo,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  --rail:68px; --list:272px; --r:6px;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--tx);font:400 12px/1.5 var(--sans);
+  overflow:hidden;-webkit-font-smoothing:antialiased}
+button,input,select{font:inherit;color:inherit}
+button{background:none;border:0;padding:0;cursor:pointer}
+:focus-visible{outline:2px solid var(--p);outline-offset:2px;border-radius:3px}
+.app{display:grid;height:100vh;grid-template-columns:var(--rail) var(--list) 1fr;
+  grid-template-rows:48px 1fr 32px;
+  grid-template-areas:"brand topbar topbar" "rail list main" "foot foot foot"}
+.brand{grid-area:brand;display:flex;align-items:center;justify-content:center;
+  border-right:1px solid var(--bd);border-bottom:1px solid var(--bd);
+  font:700 13px/1 var(--mono);color:var(--p);letter-spacing:-.03em}
+.topbar{grid-area:topbar;display:flex;align-items:center;gap:10px;padding:0 12px;
+  border-bottom:1px solid var(--bd);min-width:0}
+.crumbs{display:flex;align-items:center;gap:6px;font:11px/1 var(--mono);color:var(--muted);white-space:nowrap}
+.crumbs b{color:var(--tx);font-weight:600}
+.crumbs .sep{color:var(--bd)}
+.searchbox{flex:1;max-width:420px;margin-left:auto;display:flex;align-items:center;gap:8px;
+  height:30px;padding:0 10px;background:var(--sur);border:1px solid var(--bd);
+  border-radius:var(--r);color:var(--muted);font-size:12px;min-width:0}
+.searchbox input{flex:1;background:none;border:0;outline:0;color:var(--tx);min-width:0}
+.connchip{display:flex;align-items:center;gap:7px;height:30px;padding:0 10px;
+  border:1px solid var(--bd);border-radius:99px;font:11px/1 var(--mono);flex:0 0 auto}
+.connchip .led{width:7px;height:7px;border-radius:50%;background:var(--ok)}
+.rail{grid-area:rail;border-right:1px solid var(--bd);display:flex;flex-direction:column;
+  align-items:center;padding:8px 0;gap:2px}
+.rail button{position:relative;width:60px;height:52px;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:4px;border-radius:4px;color:var(--muted)}
+.rail button:hover{background:var(--sur);color:var(--tx)}
+.rail button[aria-current="page"]{color:var(--p);background:rgba(255,102,0,.12)}
+.rail button[aria-current="page"]::before{content:"";position:absolute;left:-4px;
+  top:12px;bottom:12px;width:3px;border-radius:0 2px 2px 0;background:var(--p)}
+.rail .glyph{font:15px/1 var(--mono)}
+.rail .lbl{font:9.5px/1 var(--mono);letter-spacing:.02em}
+.rail .spacer{flex:1}
+
+/* left list: high level sections only */
+.list{grid-area:list;border-right:1px solid var(--bd);display:flex;flex-direction:column;min-width:0}
+.listhead{padding:10px 12px;border-bottom:1px solid var(--bd)}
+.listhead .t{font:600 10px/1 var(--mono);letter-spacing:.08em;color:var(--muted);
+  text-transform:uppercase;margin-bottom:8px}
+.lfilter{display:flex;align-items:center;gap:6px;height:28px;padding:0 8px;
+  background:var(--sur);border:1px solid var(--bd);border-radius:var(--r)}
+.lfilter input{flex:1;background:none;border:0;outline:0;color:var(--tx);font-size:11px}
+.listbody{flex:1;overflow:auto;padding:6px}
+.lgroup{font:10px/1 var(--mono);color:var(--muted);text-transform:uppercase;
+  letter-spacing:.06em;padding:10px 8px 4px}
+.litem{display:flex;align-items:center;gap:9px;width:100%;padding:8px 8px;border-radius:4px;
+  text-align:left;color:var(--tx);position:relative}
+.litem:hover{background:var(--sur)}
+.litem.sel{background:rgba(255,102,0,.12);color:var(--p)}
+.litem.sel::before{content:"";position:absolute;left:0;top:8px;bottom:8px;width:3px;
+  border-radius:0 2px 2px 0;background:var(--p)}
+.litem .g{width:18px;text-align:center;font:13px/1 var(--mono);color:var(--muted)}
+.litem.sel .g{color:var(--p)}
+.litem .n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
+.litem .c{font:10px/1 var(--mono);color:var(--muted)}
+
+/* main pane */
+.main{grid-area:main;display:flex;flex-direction:column;min-width:0;overflow:hidden;position:relative}
+.panebar{display:flex;align-items:flex-start;gap:12px;padding:16px 20px 12px;border-bottom:1px solid var(--bd)}
+.panebar .h{flex:1;min-width:0}
+.panebar h1{margin:0;font:600 16px/1.2 var(--sans);letter-spacing:-.01em}
+.panebar .sub{margin-top:4px;color:var(--muted);font-size:11.5px;max-width:70ch}
+.panebar .acts{display:flex;gap:6px;flex:0 0 auto;align-items:center}
+.content{flex:1;overflow:auto;padding:16px 20px 90px}
+.topics{display:flex;flex-direction:column;gap:12px;max-width:820px}
+.topic{background:var(--sur);border:1px solid var(--bd);border-radius:var(--r);overflow:hidden}
+.topic>.thead{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--bd)}
+.thead .tt{font:600 11px/1 var(--mono);letter-spacing:.02em}
+.thead .td{color:var(--muted);font-size:11px}
+.thead .sp{flex:1}
+.row{display:flex;align-items:center;gap:14px;padding:11px 14px;border-bottom:1px solid rgba(51,51,51,.55)}
+.row:last-child{border-bottom:0}
+.row .meta{flex:1;min-width:0}
+.row .lbl{display:flex;align-items:center;gap:6px;font-size:12.5px}
+.row .hint{font-size:10.5px;color:var(--muted);margin-top:2px;line-height:1.4}
+.row .ctl{flex:0 0 auto;display:flex;align-items:center;gap:8px}
+.tg{position:relative;width:34px;height:18px;border-radius:99px;background:var(--sur2);
+  border:1px solid var(--bd)}
+.tg::after{content:"";position:absolute;top:1px;left:1px;width:14px;height:14px;
+  border-radius:50%;background:var(--muted);transition:transform .12s,background .12s}
+.tg[aria-checked="true"]{background:rgba(255,102,0,.25);border-color:var(--p)}
+.tg[aria-checked="true"]::after{transform:translateX(16px);background:var(--p)}
+.tgwrap{display:inline-flex;align-items:center;gap:8px}
+.tgstate{font:10px/1 var(--mono);color:var(--muted);width:22px}
+.tgstate.on{color:var(--p)}
+select.ctl-select{appearance:none;height:28px;min-width:160px;padding:0 26px 0 9px;
+  background:var(--bg) url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6'><path d='M0 0l5 6 5-6z' fill='%238A93A3'/></svg>") no-repeat right 9px center;
+  border:1px solid var(--bd);border-radius:var(--r);color:var(--tx);font-size:11px}
+input.ctl-text{height:28px;width:180px;padding:0 9px;background:var(--bg);border:1px solid var(--bd);
+  border-radius:var(--r);color:var(--tx);font-size:11px}
+input.ctl-text.sm{width:90px;text-align:right}
+.btn{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;
+  border:1px solid var(--bd);border-radius:var(--r);font-size:11px}
+.btn:hover{border-color:var(--sur2);background:var(--sur)}
+.btn.pri{background:var(--p);border-color:var(--p);color:#000;font-weight:600}
+.btn.ghost{color:var(--muted)}
+.info{width:16px;height:16px;border-radius:50%;border:1px solid var(--bd);color:var(--muted);
+  font:10px/1 var(--mono);display:inline-flex;align-items:center;justify-content:center;
+  flex:0 0 auto;cursor:help}
+.info:hover,.info:focus-visible{border-color:var(--p);color:var(--p)}
+.tip{position:fixed;z-index:50;max-width:280px;padding:7px 9px;background:#111;
+  border:1px solid var(--sur2);border-radius:5px;color:var(--tx);font-size:11px;line-height:1.45;
+  pointer-events:none;display:none;box-shadow:0 6px 18px rgba(0,0,0,.5)}
+.tip b{color:var(--pg);font-weight:600}
+.savebar{position:absolute;left:var(--rail);right:0;bottom:32px;display:flex;align-items:center;
+  gap:10px;padding:9px 20px;background:rgba(26,26,26,.96);border-top:1px solid var(--p);
+  transform:translateY(120%);transition:transform .15s}
+.savebar.show{transform:none}
+.savebar .msg{font:11px/1 var(--mono);color:var(--p)}
+.savebar .sp{flex:1}
+.tabs{display:flex;gap:2px;padding:0 20px;border-bottom:1px solid var(--bd)}
+.tabs button{height:34px;padding:0 12px;color:var(--muted);font:11px/1 var(--mono);
+  border-bottom:2px solid transparent}
+.tabs button.active{color:var(--p);border-bottom-color:var(--p)}
+.listrow{display:flex;gap:10px;padding:9px 14px;border-bottom:1px solid rgba(51,51,51,.5)}
+.listrow:last-child{border-bottom:0}
+.listrow .lt{flex:1;min-width:0}
+.listrow .lt b{font-weight:600;font-size:12px;display:block}
+.listrow .lt span{font-size:10.5px;color:var(--muted)}
+.tag{font:10px/1 var(--mono);padding:3px 6px;border-radius:3px;border:1px solid var(--bd);color:var(--muted)}
+.fieldrow{display:flex;gap:8px;padding:12px 14px;border-bottom:1px solid rgba(51,51,51,.55)}
+.fieldrow input{flex:1;height:30px;padding:0 10px;background:var(--bg);border:1px solid var(--bd);
+  border-radius:var(--r);color:var(--tx);font-size:12px}
+.disclosure{display:flex;align-items:center;gap:8px;width:100%;padding:10px 14px;text-align:left;
+  color:var(--muted);font-size:11px;border-top:1px solid rgba(51,51,51,.55)}
+.disclosure:hover{color:var(--tx);background:#1e1e1e}
+.disclosure .caret{transition:transform .12s;font:10px/1 var(--mono)}
+.disclosure.open .caret{transform:rotate(90deg)}
+textarea.raw{width:100%;height:220px;margin:0;padding:10px 12px;background:#000;border:0;
+  border-top:1px solid var(--bd);color:var(--tx);font:11px/1.5 var(--mono);resize:vertical;display:block}
+.foot{grid-area:foot;display:flex;align-items:center;gap:10px;padding:0 12px;
+  border-top:1px solid var(--bd);font:10px/1 var(--mono);color:var(--muted)}
+.foot .sp{flex:1}
+.note{max-width:820px;margin-top:14px;padding:10px 12px;border:1px dashed var(--bd);
+  border-radius:var(--r);color:var(--muted);font-size:11px;line-height:1.55}
+.note b{color:var(--tx)}
+.kbd{font:10px/1 var(--mono);padding:2px 5px;border:1px solid var(--bd);border-radius:3px;color:var(--muted)}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="brand">meept</div>
+  <div class="topbar">
+    <div class="crumbs"><b id="cr1">settings</b><span class="sep">/</span><b id="cr2">appearance</b></div>
+    <label class="searchbox"><span>&#8981;</span>
+      <input id="q" placeholder="filter settings sections or tools" aria-label="filter"></label>
+    <div class="connchip"><span class="led"></span>localhost:8081</div>
+  </div>
+
+  <nav class="rail" aria-label="sections">
+    <button data-tip="Chat with the active session."><span class="glyph">&#128172;</span><span class="lbl">chat</span></button>
+    <button data-tip="Browse and manage sessions."><span class="glyph">&#9776;</span><span class="lbl">sessions</span></button>
+    <button data-tip="Plans and projects."><span class="glyph">&#9096;</span><span class="lbl">plans</span></button>
+    <button data-tip="Tasks and jobs."><span class="glyph">&#10003;</span><span class="lbl">tasks</span></button>
+    <button data-tip="Agents and employees."><span class="glyph">&#9881;</span><span class="lbl">agents</span></button>
+    <button data-tip="Mission control board."><span class="glyph">&#9673;</span><span class="lbl">overwatch</span></button>
+    <button data-tip="Queued work."><span class="glyph">&#9776;</span><span class="lbl">queue</span></button>
+    <button data-tip="Scheduled automations."><span class="glyph">&#9200;</span><span class="lbl">automations</span></button>
+    <span class="spacer"></span>
+    <button id="railTools" data-tip="Tool panels: memory, search, prompts, calendar, changes, branches, skills, metrics, voice, kanban."><span class="glyph">&#9874;</span><span class="lbl">tools</span></button>
+    <button id="railSettings" aria-current="page" data-tip="All settings, grouped by section."><span class="glyph">&#9881;</span><span class="lbl">settings</span></button>
+  </nav>
+
+  <aside class="list">
+    <div class="listhead">
+      <div class="t" id="listtitle">settings</div>
+      <label class="lfilter"><span style="color:var(--muted)">&#8981;</span>
+        <input id="lf" placeholder="filter sections" aria-label="filter sections"></label>
+    </div>
+    <div class="listbody" id="listbody"></div>
+  </aside>
+
+  <main class="main" id="main"></main>
+
+  <footer class="foot">
+    <span>meept</span><span>&middot;</span><span id="footctx">settings</span>
+    <span class="sp"></span><span class="kbd">esc</span><span>back</span>
+    <span>&middot;</span><span class="kbd">^k</span><span>tools</span>
+    <span>&middot;</span><span>hover ? for a plain-words tip</span>
+  </footer>
+</div>
+<div class="tip" id="tip" role="tooltip"></div>
+<script>
+const S = { view:'settings', section:'appearance', tool:'memory', toolTab:0, filter:'', rawOpen:false, dirty:new Set() };
+
+  // High level settings sections. Each section owns topic cards; each topic
+  // card owns the setting rows. No dotted keys, no JSON, no patch preview.
+const SECTIONS = [
+  {id:'connection', icon:'&#8644;', label:'connection', desc:'daemon address and api token on this machine', topics:[
+    {t:'daemon', d:'where the gui reaches the daemon', rows:[
+      {l:'daemon host', h:'hostname or ip of the machine running meept', t:'text', v:'localhost', tip:'The address of the daemon. Use localhost when the daemon runs on this computer.'},
+      {l:'daemon port', h:'api port, default 8081', t:'number', v:'8081', tip:'The HTTP port the daemon listens on. Change it only if the daemon config uses a different port.'},
+    ]},
+    {t:'api token', d:'stored in the macOS keychain', rows:[
+      {l:'api token', h:'required when the daemon has auth enabled', t:'text', v:'', tip:'The shared secret for this client. Generate one with "meept token generate --save" on the daemon host.'},
+      {l:'token status', h:'no token configured', t:'status', v:'off', tip:'Shows whether a token is saved in the keychain. A default dev key warning appears here when the well-known key is in use.'},
+    ]},
+  ]},
+  {id:'appearance', icon:'&#9680;', label:'appearance', desc:'theme palette, markdown rendering, chrome and timestamps', topics:[
+    {t:'palette', d:'colour variant and background image for the whole app', rows:[
+      {l:'palette', h:'applies immediately and is saved for this client', t:'select', v:'meept', o:['meept','cyberpunk','midnight','paper'], tip:'The colour variant. meept is the house palette. The change previews live and is saved when you press save.'},
+      {l:'show background image', h:'paint the background image behind the whole app', t:'switch', v:true, tip:'Paints the background image behind the whole app. Turn off for a flat palette background. Each palette has its own matte tint over the image.'},
+      {l:'background image', h:'built-in image, or choose a local file on this machine', t:'select', v:'gui-bg (built in)', o:['gui-bg (built in)','choose image file...'], dep:'show background image', tip:'Which image is painted when the background is shown. Built-in ships with the app. "choose image file..." is native only and copies the file into the meept backgrounds folder.'},
+      {l:'image path', h:'png, jpg or webp - copied into ~/.meept/backgrounds', t:'text', v:'', when:'choose image file...', dep:'show background image', tip:'The path to a local image file. It is copied into the meept backgrounds folder so the app does not depend on the original location.'},
+    ]},
+    {t:'markdown rendering', d:'how assistant replies render in chat', rows:[
+      {l:'markdown rendering', h:'headings, lists, code blocks and tables', t:'switch', v:true, tip:'Render replies as markdown. Turn off to read the raw text exactly as the model sent it.'},
+      {l:'syntax highlighting', h:'colour code blocks by language', t:'switch', v:true, tip:'Highlights fenced code blocks using the language tag. Turn off for plain monochrome code.'},
+      {l:'word wrap', h:'wrap long lines instead of scrolling sideways', t:'switch', v:true, tip:'Wraps long lines to the column width. Turn off to keep one line per source line with a horizontal scroll.'},
+    ]},
+    {t:'chrome', d:'header and sidebar panels', rows:[
+      {l:'show header', h:'session header above the conversation', t:'switch', v:true, tip:'Shows the session title bar above the conversation. Hide it to give the messages more vertical space.'},
+      {l:'sidebar animation', h:'animated dispatch visualisation', t:'switch', v:true, tip:'Plays the dispatch animation in the sidebar while a turn runs. Turn off for a static view (also respects reduced motion).'},
+      {l:'show metrics sparklines', h:'token and cost sparklines in the sidebar', t:'switch', v:true, tip:'Shows small sparkline charts in the sidebar. Turn off if you do not use the sidebar metrics.'},
+      {l:'show activity feed', h:'recent events in the sidebar', t:'switch', v:true, tip:'Shows the recent event feed in the sidebar. Turn off to keep only the status panels.'},
+    ]},
+    {t:'timestamps', d:'time zone used for agent quota times', rows:[
+      {l:'quota timestamps', h:'daemon time is the default; local uses this device zone', t:'select', v:'daemon', o:['daemon','local'], tip:'Chooses which clock the HH:MM quota reset times use. "daemon" is the daemon machine local time; "local" converts to this device.'},
+    ]},
+  ]},
+  {id:'chat', icon:'&#128172;', label:'chat', desc:'verbosity, scrolling, stalled-turn window and session start', topics:[
+    {t:'progress output', d:'how much detail the chat shows while a turn runs', rows:[
+      {l:'verbosity', h:'quiet, normal or verbose progress output', t:'select', v:'normal', o:['quiet','normal','verbose'], tip:'Quiet hides progress notes, normal shows the summary, verbose shows every step. Also bound to the composer verbosity chip.'},
+    ]},
+    {t:'scrolling', d:'mouse wheel and text selection behaviour', rows:[
+      {l:'scroll speed', h:'lines moved per mouse wheel step', t:'number', v:'3', tip:'How many lines one mouse wheel notch scrolls. Default is 3.'},
+      {l:'auto-copy on release', h:'copy selected text as soon as you release the mouse', t:'switch', v:false, tip:'Copies any text you drag-select to the clipboard on mouse release. Off by default to avoid overwriting the clipboard.'},
+    ]},
+    {t:'stalled turns', d:'when the chat flags a turn that produced no output', rows:[
+      {l:'liveness timeout', h:'seconds before a quiet turn is flagged; 0 disables', t:'number', v:'120', tip:'If a submitted turn sends no progress or result for this many seconds, the chat shows a stalled badge. Set 0 to turn the check off.'},
+    ]},
+    {t:'session', d:'startup behaviour', rows:[
+      {l:'auto-resume last session', h:'reopen the most recent session on launch', t:'switch', v:true, tip:'On launch, resumes the most recent session in the current project. Turn off to always start on a new session.'},
+      {l:'default session name', h:'name given to new sessions', t:'text', v:'default', tip:'The name used when you open a new session without typing one.'},
+    ]},
+  ]},
+  {id:'speech', icon:'&#127908;', label:'speech', desc:'speech-to-text and text-to-speech engines', topics:[
+    {t:'speech-to-text', d:'dictate into the composer', rows:[
+      {l:'enable speech-to-text', h:'show the mic control in the composer', t:'switch', v:false, tip:'Turns on dictation. The chosen engine and language are used when you start a recording.'},
+      {l:'engine', h:'whisper, parakeet or the platform recogniser', t:'select', v:'whisper', o:['whisper','parakeet','native'], tip:'Which speech recogniser runs. whisper and parakeet run on the daemon host; native uses the operating system recogniser.'},
+      {l:'language', h:'spoken language code', t:'select', v:'en', o:['en','es','fr','de','en-gb'], tip:'Expected spoken language. Pick the closest match for better accuracy.'},
+      {l:'auto-send transcription', h:'send the text as soon as recording stops', t:'switch', v:false, tip:'When on, the transcript is sent as a message immediately. When off, it lands in the composer so you can edit it.'},
+    ]},
+    {t:'text-to-speech', d:'read replies aloud', rows:[
+      {l:'enable text-to-speech', h:'speak assistant replies', t:'switch', v:false, tip:'Turns on spoken replies. Each reply is queued or interrupted per the behaviour below.'},
+      {l:'engine', h:'piper or the platform voice', t:'select', v:'piper', o:['piper','platform'], tip:'Which voice engine speaks. piper uses the daemon voice models; platform uses the operating system voice.'},
+      {l:'voice', h:'voice model name', t:'select', v:'danny-medium', o:['danny-medium','amy','lessac'], tip:'The voice identity. Voices are registered on the daemon host.'},
+      {l:'interrupt on new message', h:'stop the current speech when a new reply arrives', t:'switch', v:false, tip:'When on, a new reply cuts off the one being spoken. When off, the new reply waits its turn.'},
+      {l:'queue messages', h:'hold replies and speak them in order', t:'switch', v:false, tip:'Queues replies instead of dropping them while the engine is speaking.'},
+    ]},
+  ]},
+  {id:'orchestrator', icon:'&#9096;', label:'orchestrator', desc:'planner limits, handoff and thresholds (daemon config)', topics:[
+    {t:'planner limits', d:'step caps for one planning run', rows:[
+      {l:'max plan steps', h:'planner step cap', t:'number', v:'20', tip:'Maximum steps the planner may take for one plan. Higher values allow deeper plans and cost more tokens.'},
+      {l:'max research steps', h:'research steps allowed per plan', t:'number', v:'10', tip:'How many research or lookup steps the planner may run before it must write the plan.'},
+      {l:'planner timeout', h:'seconds before the planner is stopped', t:'number', v:'300', tip:'Wall-clock limit for one planning run. When it expires the run stops and keeps what it has.'},
+      {l:'max steps per phase', h:'steps allowed inside one phase', t:'number', v:'10', tip:'Caps the work inside a single phase so one phase cannot grow unbounded.'},
+      {l:'max phases', h:'phases allowed in one plan', t:'number', v:'5', tip:'Upper limit on the number of phases a plan may contain.'},
+    ]},
+    {t:'handoff', d:'how work passes to the next step or agent', rows:[
+      {l:'max handoff steps', h:'steps allowed after a handoff', t:'number', v:'15', tip:'How many steps the receiving side may take before the handoff is considered stalled.'},
+      {l:'handoff uses amendment', h:'pass the amendment note with the handoff', t:'switch', v:true, tip:'When on, the amendment text is included in the handoff context. Turn off to send only the original task.'},
+    ]},
+    {t:'thresholds', d:'confidence and budget limits (0.0 to 1.0 for the two ambiguity values)', rows:[
+      {l:'ambiguity threshold', h:'ask a question when confidence is below this value', t:'number', v:'0.35', tip:'Between 0 and 1. The planner asks you a question when its confidence is below this number. Lower values mean fewer questions.'},
+      {l:'interview ambiguity threshold', h:'same test for the interview step', t:'number', v:'0.5', tip:'Between 0 and 1. Used while the planner interviews you before writing the plan.'},
+      {l:'token budget alert', h:'warn when a run passes this token count', t:'number', v:'100000', tip:'A soft warning line. When a run uses more tokens than this, the run is flagged for attention. It does not stop the run.'},
+    ]},
+  ]},
+  {id:'notifications', icon:'&#128276;', label:'notifications', desc:'local toast behaviour on this client', topics:[
+    {t:'toasts', d:'pop-up notifications from the app', rows:[
+      {l:'do not disturb', h:'suppress local toast notifications', t:'switch', v:false, tip:'Suppresses local toast pop-ups on this client. It does not change the daemon side event emission.'},
+    ]},
+  ]},
+  {id:'keybindings', icon:'&#8997;', label:'keybindings', desc:'escape behaviour and vim keys (shared client config)', topics:[
+    {t:'mode', d:'keyboard behaviour in the composer', rows:[
+      {l:'escape behavior', h:'once clears input, twice stops the turn', t:'select', v:'once', o:['once','twice','off'], tip:'What the Escape key does in the composer. "once" clears the input; "twice" also stops a running turn on the second press; "off" does nothing.'},
+      {l:'vim keys', h:'use vim motions and modes in the composer', t:'switch', v:false, tip:'Turns on vim style editing in the composer. Normal, insert and visual modes become available.'},
+      {l:'command mode key', h:'key that opens command mode', t:'text', v:'ctrl+x', tip:'The key chord that enters command mode. Leave the default unless it clashes with another app.'},
+    ]},
+  ]},
+  {id:'files', icon:'&#128196;', label:'config files', desc:'raw file editing for advanced use', topics:[
+    {t:'raw editors', d:'raw JSON5 files. hidden by default so syntax does not clutter the settings surface', rows:[
+      {l:'client.json5', h:'this client: rendering, chat, speech, keybindings', t:'file', v:'client.json5'},
+      {l:'models.json5', h:'model aliases and defaults', t:'file', v:'models.json5'},
+      {l:'menubar.json5', h:'menu bar items', t:'file', v:'menubar.json5'},
+      {l:'meept.json5', h:'daemon main config; loopback writes only', t:'file', v:'meept.json5'},
+    ]},
+  ]},
+  {id:'users', icon:'&#128101;', label:'users', desc:'multi-user status (awareness only)', topics:[
+    {t:'multi-user', d:'per-user keys and auth', rows:[
+      {l:'multi-user', h:'off. set multiuser.enabled = true in the daemon config and restart the daemon', t:'status', v:'off', tip:'Shows whether multi-user auth is on. User management still runs from the command line on the daemon host.'},
+    ]},
+  ]},
+];
+
+const TOOL_GROUPS = [
+  {g:'recall', items:[
+    {id:'memory', icon:'&#9881;', label:'memory', desc:'search and review episodic and task memories', tabs:['search','review'], tip:'Search stored memories or review auto claims with promote and reject.'},
+    {id:'search', icon:'&#8981;', label:'search', desc:'global search across sessions, messages, tasks, memories and plans', tabs:['results'], tip:'One query across every collection. Pick a scope or search all.'},
+    {id:'reflection', icon:'&#9998;', label:'reflection', desc:'proposal queue with apply and skip', tabs:['proposals'], tip:'Proposals generated from past sessions. Apply one to change a prompt or skill.'},
+  ]},
+  {g:'work', items:[
+    {id:'prompts', icon:'&#9998;', label:'prompts', desc:'prompt library and detail', tabs:['library'], tip:'Browse prompt templates. Detail opens inside the tool panel.'},
+    {id:'calendar', icon:'&#128197;', label:'calendar', desc:'agenda and create event', tabs:['agenda'], tip:'Upcoming events and a create event form.'},
+    {id:'changes', icon:'&#8644;', label:'changes', desc:'pending changes and change journal', tabs:['pending','journal'], tip:'Review file edits from the agent. Accept, reject or revert each change.'},
+    {id:'branches', icon:'&#9096;', label:'branches', desc:'project branches and checkout', tabs:['branches'], tip:'Switch the current project branch or inspect recent branches.'},
+    {id:'skills', icon:'&#9881;', label:'skills', desc:'skill list and dynamic form', tabs:['list','detail'], tip:'Run a skill. Its form fields come from the skill descriptor.'},
+  ]},
+  {g:'observe', items:[
+    {id:'metrics', icon:'&#128202;', label:'metrics', desc:'token usage, models, agents and grades', tabs:['overview'], tip:'Usage dashboard: tokens, cost, top models and review grades.'},
+    {id:'voice', icon:'&#128266;', label:'voice', desc:'local calls, mic capture and live sessions', tabs:['calls'], tip:'Start a local voice call to an employee and watch live call telemetry.'},
+  ]},
+  {g:'board', items:[
+    {id:'kanban', icon:'&#9638;', label:'kanban', desc:'work-item board', tabs:['board'], tip:'Work-item board with columns and cards.'},
+  ]},
+];
+
+const VALUES = {}; // sectionId + '.' + label -> live value
+function valOf(sec, row) {
+  const k = sec.id + '.' + row.l;
+  if (k in VALUES) return VALUES[k];
+  VALUES[k] = row.v;
+  return row.v;
+}
+function setVal(sec, row, v) {
+  VALUES[sec.id + '.' + row.l] = v;
+  S.dirty.add(sec.id + '.' + row.l);
+}
+function toolsFlat(){ return TOOL_GROUPS.flatMap(g => g.items); }
+function toolById(id){ return toolsFlat().find(t => t.id === id); }
+
+function render() {
+  document.getElementById('railSettings').setAttribute('aria-current', S.view === 'settings' ? 'page' : 'false');
+  document.getElementById('railTools').setAttribute('aria-current', S.view === 'tools' ? 'page' : 'false');
+  document.getElementById('footctx').textContent = S.view;
+  document.getElementById('listtitle').textContent = S.view === 'settings' ? 'settings' : 'tools';
+  document.getElementById('lf').placeholder = S.view === 'settings' ? 'filter sections' : 'filter tools';
+  renderList();
+  renderMain();
+}
+
+function renderList() {
+  const body = document.getElementById('listbody');
+  body.innerHTML = '';
+  const f = S.filter.toLowerCase();
+  if (S.view === 'settings') {
+    for (const s of SECTIONS) {
+      if (f && !(s.label.includes(f) || s.desc.includes(f))) continue;
+      const count = s.topics.reduce((n, t) => n + t.rows.length, 0);
+      const b = document.createElement('button');
+      b.className = 'litem' + (s.id === S.section ? ' sel' : '');
+      b.innerHTML = '<span class="g">' + s.icon + '</span><span class="n">' + s.label +
+        '</span><span class="c">' + count + '</span>';
+      b.dataset.tip = s.desc;
+      b.onclick = () => { S.section = s.id; render(); document.getElementById('main').querySelector('.content').scrollTop = 0; };
+      body.appendChild(b);
+    }
+    return;
+  }
+  for (const g of TOOL_GROUPS) {
+    const items = g.items.filter(t => !f || t.label.includes(f) || t.desc.includes(f));
+    if (!items.length) continue;
+    const h = document.createElement('div'); h.className = 'lgroup'; h.textContent = g.g; body.appendChild(h);
+    for (const t of items) {
+      const b = document.createElement('button');
+      b.className = 'litem' + (t.id === S.tool ? ' sel' : '');
+      b.innerHTML = '<span class="g">' + t.icon + '</span><span class="n">' + t.label + '</span>';
+      b.dataset.tip = t.tip;
+      b.onclick = () => { S.tool = t.id; S.toolTab = 0; render(); };
+      body.appendChild(b);
+    }
+  }
+}
+
+function renderMain() {
+  const main = document.getElementById('main');
+  if (S.view === 'settings') {
+    const sec = SECTIONS.find(s => s.id === S.section) || SECTIONS[1];
+    document.getElementById('cr2').textContent = sec.label;
+    main.innerHTML = `
+      <div class="panebar">
+        <div class="h"><h1>${sec.label}</h1><div class="sub">${sec.desc}</div></div>
+        <div class="acts">
+          <button class="btn ghost" id="resetsec" data-tip="Discard unsaved edits in this section and reload it from the daemon.">reset</button>
+        </div>
+      </div>
+      <div class="content">
+        <div class="topics">
+          ${sec.topics.map(tp => topicHtml(sec, tp)).join('')}
+        </div>
+        <div class="note"><b>variation c2 - section list + topic cards.</b>
+          The left list shows only high level sections. The right side shows the section children grouped under topic headers
+          (palette, markdown rendering, chrome, timestamps). Every control has a plain-words tooltip on the ? badge and on hover.
+          Configuration syntax is hidden: no dotted keys, no JSON, no patch preview. Raw JSON5 appears only under config files,
+          behind a collapsed disclosure.</div>
+      </div>
+      <div class="savebar ${S.dirty.size ? 'show' : ''}">
+        <span class="msg">${S.dirty.size} unsaved change${S.dirty.size === 1 ? '' : 's'}</span>
+        <span class="sp"></span>
+        <button class="btn" id="discard">discard</button>
+        <button class="btn pri" id="save">save changes</button>
+      </div>`;
+    main.querySelector('#resetsec').onclick = () => { clearSection(sec.id); render(); };
+    main.querySelector('#discard').onclick = () => { S.dirty.clear(); render(); };
+    main.querySelector('#save').onclick = () => { S.dirty.clear(); render(); };
+    bindControls(main, key => {
+      const [sid, label] = [key.slice(0, key.indexOf('.')), key.slice(key.indexOf('.') + 1)];
+      const s = SECTIONS.find(x => x.id === sid);
+      const tp = s.topics.find(t => t.rows.some(r => r.l === label));
+      const row = tp && tp.rows.find(r => r.l === label);
+      return {sec:s, row};
+    });
+    main.querySelectorAll('[data-tip]').forEach(el => el.dataset.tip = el.dataset.tip);
+  } else {
+    const t = toolById(S.tool);
+    document.getElementById('cr2').textContent = t.label;
+    main.innerHTML = `
+      <div class="panebar">
+        <div class="h"><h1>${t.label}</h1><div class="sub">${t.desc}</div></div>
+        <div class="acts"><button class="btn ghost" id="refresh" data-tip="Reload this tool from the daemon.">refresh</button></div>
+      </div>
+      <div class="tabs">
+        ${t.tabs.map((n, i) => `<button class="${i === S.toolTab ? 'active' : ''}" data-tab="${i}" data-tip="Open the ${n} view of ${t.label}.">${n}</button>`).join('')}
+      </div>
+      <div class="content">
+        <div class="topics">${toolBody(t)}</div>
+        <div class="note"><b>tools in variation c2.</b> The left list is the tool directory, grouped by purpose.
+          The right side keeps the shared tool panel chrome: back, title, actions and this tool's own section tabs.
+          Search, branches and skills are in the list; settings stays on the rail only. No configuration syntax appears here.</div>
+      </div>`;
+    main.querySelector('#refresh').onclick = () => {};
+    main.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { S.toolTab = +b.dataset.tab; render(); });
+  }
+  armTips(main);
+}
+
+function topicHtml(sec, tp) {
+  const isFiles = sec.id === 'files';
+  return `
+    <div class="topic">
+      <div class="thead"><span class="tt">${tp.t}</span><span class="td">${tp.d}</span><span class="sp"></span>
+        <span class="info" tabindex="0" data-tip="${escapeAttr(tp.d)}" aria-label="about ${escapeAttr(tp.t)}">i</span></div>
+      ${tp.rows.filter(r => rowVisible(sec, tp, r)).map(r => rowHtml(sec, r, tp)).join('')}
+      ${isFiles ? filesHtml(sec, tp) : ''}
+    </div>`;
+}
+
+function rowVisible(sec, tp, r) {
+  if (!r.when) return true;
+  const sel = tp.rows.find(x => x.t === 'select' && x.o && x.o.includes(r.when));
+  return sel ? valOf(sec, sel) === r.when : true;
+}
+
+function depOff(sec, tp, r) {
+  if (!r.dep) return false;
+  const d = tp.rows.find(x => x.l === r.dep);
+  return d ? !valOf(sec, d) : false;
+}
+
+function rowHtml(sec, r, tp) {
+  const v = valOf(sec, r);
+  const key = sec.id + '.' + r.l;
+  const dirty = S.dirty.has(key);
+  const disabled = depOff(sec, tp, r);
+  if (r.t === 'file') return '';
+  if (r.t === 'status') {
+    return `<div class="row">
+      <div class="meta"><div class="lbl">${r.l}<span class="info" tabindex="0" data-tip="${escapeAttr(r.tip || r.h)}" aria-label="about ${escapeAttr(r.l)}">i</span></div>
+        <div class="hint">${r.h}</div></div>
+      <div class="ctl"><span class="tgstate" style="color:${v === 'on' ? 'var(--ok)' : 'var(--muted)'}">${v}</span></div>
+    </div>`;
+  }
+  let ctl = '';
+  const tip = escapeAttr(r.tip || r.h || r.label || r.l);
+  const dis = disabled ? 'disabled aria-disabled="true"' : '';
+  if (r.t === 'switch') {
+    ctl = `<span class="tgwrap"><span class="tgstate ${v ? 'on' : ''}">${v ? 'on' : 'off'}</span>
+      <button class="tg" role="switch" aria-checked="${v}" aria-label="${escapeAttr(r.l)}" data-tip="${tip}" data-key="${key}" data-kind="switch" ${dis}></button></span>`;
+  } else if (r.t === 'select') {
+    ctl = `<select class="ctl-select" aria-label="${escapeAttr(r.l)}" data-tip="${tip}" data-key="${key}" data-kind="select" ${dis}>
+      ${r.o.map(o => `<option ${o === v ? 'selected' : ''}>${o}</option>`).join('')}</select>`;
+  } else {
+    ctl = `<input class="ctl-text ${r.t === 'number' ? 'sm' : ''}" type="${r.t === 'number' ? 'number' : 'text'}"
+      value="${escapeAttr(String(v))}" aria-label="${escapeAttr(r.l)}" data-tip="${tip}" data-key="${key}" data-kind="${r.t}" ${dis}>`;
+  }
+  return `<div class="row">
+    <div class="meta">
+      <div class="lbl">${r.l}<span class="info" tabindex="0" data-tip="${tip}" aria-label="about ${escapeAttr(r.l)}">i</span></div>
+      <div class="hint">${r.h}</div>
+    </div>
+    <div class="ctl" style="${disabled ? 'opacity:.45;' : ''}${dirty ? 'outline:1px solid rgba(255,204,0,.35);outline-offset:2px;border-radius:5px' : ''}">${ctl}</div>
+  </div>`;
+}
+
+function filesHtml(sec, tp) {
+  const files = tp.rows.filter(r => r.t === 'file');
+  return files.map(f => `
+    <div class="topic" style="margin:10px 10px 10px;border-radius:4px;background:#151515">
+      <div class="thead"><span class="tt">${f.l}</span><span class="td">${f.h}</span><span class="sp"></span>
+        <button class="btn ghost" data-tip="Advanced: edit this file as raw JSON5 text. Structured settings elsewhere cover the common keys." data-raw="${f.l}">edit raw</button></div>
+      <div data-rawbox="${f.l}" style="display:none">
+        <textarea class="raw" spellcheck="false">${rawFor(f.l)}</textarea>
+      </div>
+    </div>`).join('');
+}
+
+function rawFor(name) {
+  if (name === 'client.json5') return '// client.json5\n{\n  rendering: { ui_theme: "meept" },\n  chat: { verbosity: "normal" }\n}';
+  if (name === 'models.json5') return '// models.json5\n{\n  "default": "deepseek-v4.1-flash"\n}';
+  if (name === 'menubar.json5') return '// menubar.json5\n{\n  "items": []\n}';
+  return '// meept.json5\n{\n  orchestrator: { max_plan_steps: 20 },\n  multiuser: { enabled: false }\n}';
+}
+
+function clearSection(sid) {
+  for (const k of [...S.dirty]) if (k.startsWith(sid + '.')) S.dirty.delete(k);
+}
+
+function bindControls(root, lookup) {
+  root.querySelectorAll('.ctl .tg').forEach(b => b.onclick = () => {
+    const key = b.dataset.key;
+    const {sec, row} = lookup(key);
+    setVal(sec, row, !valOf(sec, row));
+    render();
+  });
+  root.querySelectorAll('.ctl select, .ctl input').forEach(el => el.onchange = () => {
+    const key = el.dataset.key;
+    const {sec, row} = lookup(key);
+    setVal(sec, row, el.value);
+    render();
+  });
+  root.querySelectorAll('[data-raw]').forEach(b => b.onclick = () => {
+    const box = root.querySelector('[data-rawbox="' + b.dataset.raw + '"]');
+    const open = box.style.display !== 'none';
+    box.style.display = open ? 'none' : 'block';
+    b.textContent = open ? 'edit raw' : 'hide raw';
+  });
+}
+
+function toolBody(t) {
+  const tab = S.toolTab;
+  if (t.id === 'memory') return `<div class="topic"><div class="thead"><span class="tt">${t.tabs[tab]}</span><span class="td">${tab === 0 ? 'search episodic and task memories' : 'review auto claims with promote or reject'}</span></div>
+    ${tab === 0 ? `<div class="fieldrow"><input placeholder="search memories..." aria-label="search memories" data-tip="Type a few words. Results come from both episodic and task memories."><button class="btn pri" data-tip="Run the search. Results appear below.">search</button></div>
+      <div class="listrow"><div class="lt"><b>project uses rail shell</b><span>episodic - 2h ago</span></div><span class="tag">high</span></div>
+      <div class="listrow"><div class="lt"><b>prefers hyphens over em-dashes</b><span>episodic - 1d ago</span></div><span class="tag">normal</span></div>`
+      : `<div class="listrow"><div class="lt"><b>claim: rail width is 68px</b><span>source: session 4f2a</span></div><button class="btn" data-tip="Reject this claim and keep it out of memory.">reject</button><button class="btn pri" data-tip="Promote this claim into durable memory.">promote</button></div>`}</div>`;
+  if (t.id === 'search') return `<div class="topic"><div class="thead"><span class="tt">search</span><span class="td">scope is a dropdown (6 options); semantic mode is a switch</span></div>
+    <div class="fieldrow"><input placeholder="search query..." aria-label="search query" data-tip="Search text. Press Enter to run it.">
+      <select class="ctl-select" aria-label="scope" data-tip="Which collection to search: sessions, messages, tasks, memories or plans. all searches everything."><option>all</option><option>sessions</option><option>messages</option><option>tasks</option><option>memories</option><option>plans</option></select>
+      <span class="tgwrap"><span class="tgstate on">sem</span><button class="tg" role="switch" aria-checked="true" aria-label="semantic search" data-tip="Semantic mode matches meaning with vector embeddings. Turn off for exact keyword matching."></button></span></div>
+    <div class="listrow"><div class="lt"><b>settings panel review</b><span>session - 2026-12-26</span></div></div></div>`;
+  if (t.id === 'skills') return `<div class="topic"><div class="thead"><span class="tt">${t.tabs[tab]}</span><span class="td">form fields from the skill descriptor</span></div>
+    <div class="row"><div class="meta"><div class="lbl">target</div><div class="hint">where the skill writes</div></div><div class="ctl"><select class="ctl-select" data-tip="Target environment. Staging is safe to re-run."><option>staging</option><option>production</option></select></div></div>
+    <div class="row"><div class="meta"><div class="lbl">dry run<span class="info" tabindex="0" data-tip="Boolean skill options render as a switch, never as a checkbox box.">i</span></div><div class="hint">print the plan without changing anything</div></div><div class="ctl"><span class="tgwrap"><span class="tgstate">off</span><button class="tg" role="switch" aria-checked="false" aria-label="dry run" data-tip="When on, the skill reports what it would do and changes nothing."></button></span></div></div></div>`;
+  if (t.id === 'voice') return `<div class="topic"><div class="thead"><span class="tt">start a local call</span><span class="td">one control per value; pick manual id to type one</span></div>
+    <div class="row"><div class="meta"><div class="lbl">employee</div><div class="hint">chosen from the roster</div></div><div class="ctl"><select class="ctl-select" data-tip="Pick the employee to call. Choose manual id... to type an id that is not in the roster."><option>agnes (agnes)</option><option>haru (haru)</option><option>manual id...</option></select></div></div>
+    <div class="row"><div class="meta"><div class="lbl">label</div><div class="hint">optional call label shown in the list</div></div><div class="ctl"><input class="ctl-text" value="" data-tip="A short name for this call. Leave empty for none."></div></div>
+    <div class="row"><div class="meta"><div class="lbl">status</div><div class="hint">mic idle - no live calls</div></div><div class="ctl"><button class="btn pri" data-tip="Open a call to the chosen employee. Live calls appear below.">start call</button></div></div></div>`;
+  if (t.id === 'changes') return `<div class="topic"><div class="thead"><span class="tt">${t.tabs[tab]}</span><span class="td">${tab === 0 ? 'pending changes with accept, reject and revert' : 'applied change journal'}</span></div>
+    <div class="listrow"><div class="lt"><b>settings_panel.dart</b><span>+40 -18</span></div><button class="btn" data-tip="Reject this change and leave the file as it was.">reject</button><button class="btn pri" data-tip="Accept this change into the working tree.">accept</button></div></div>`;
+  if (t.id === 'kanban') return `<div class="topic"><div class="thead"><span class="tt">board</span><span class="td">work-item board</span></div>
+    <div class="listrow"><div class="lt"><b>settings review</b><span>column: review</span></div></div></div>`;
+  if (t.id === 'metrics') return `<div class="topic"><div class="thead"><span class="tt">overview</span><span class="td">tokens, models, agents and grades</span></div>
+    <div class="listrow"><div class="lt"><b>tokens today</b><span>184k in - 22k out</span></div></div></div>`;
+  return `<div class="topic"><div class="thead"><span class="tt">${t.tabs[tab] || t.tabs[0]}</span><span class="td">${t.desc}</span></div>
+    <div class="listrow"><div class="lt"><b>${t.label}</b><span>panel body keeps its existing content</span></div></div></div>`;
+}
+
+// ---- tooltip wiring: hover and keyboard focus, plain words only ----
+const tipEl = document.getElementById('tip');
+function armTips(root) {
+  root.querySelectorAll('[data-tip]').forEach(el => {
+    if (el.dataset.tipArmed) return;
+    el.dataset.tipArmed = '1';
+    const show = () => {
+      const text = el.dataset.tip;
+      if (!text) return;
+      tipEl.innerHTML = text;
+      tipEl.style.display = 'block';
+      const r = el.getBoundingClientRect();
+      const tw = Math.min(280, tipEl.offsetWidth || 260);
+      let left = r.left;
+      if (left + tw > window.innerWidth - 8) left = Math.max(8, window.innerWidth - tw - 8);
+      let top = r.bottom + 6;
+      if (top + tipEl.offsetHeight > window.innerHeight - 8) top = Math.max(8, r.top - tipEl.offsetHeight - 6);
+      tipEl.style.left = left + 'px';
+      tipEl.style.top = top + 'px';
+      if (el.matches(':focus-visible')) {
+        const ro = document.createRange();
+        ro.selectNodeContents(el);
+        const rr = ro.getBoundingClientRect();
+        if (rr.width) { tipEl.style.left = Math.max(8, rr.left) + 'px'; }
+      }
+    };
+    const hide = () => { tipEl.style.display = 'none'; };
+    el.addEventListener('mouseenter', show);
+    el.addEventListener('mouseleave', hide);
+    el.addEventListener('focus', show);
+    el.addEventListener('blur', hide);
+  });
+}
+
+function escapeAttr(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+document.getElementById('railSettings').onclick = () => { S.view = 'settings'; S.filter = ''; document.getElementById('lf').value = ''; render(); };
+document.getElementById('railTools').onclick = () => { S.view = 'tools'; S.filter = ''; document.getElementById('lf').value = ''; render(); };
+document.getElementById('q').oninput = e => { S.filter = e.target.value.trim(); document.getElementById('lf').value = e.target.value; renderList(); };
+document.getElementById('lf').oninput = e => { S.filter = e.target.value.trim(); document.getElementById('q').value = e.target.value; renderList(); };
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { tipEl.style.display = 'none'; }
+});
+render();
+// tips on the static rail are armed once
+armTips(document);
+</script>
+</body>
+</html>

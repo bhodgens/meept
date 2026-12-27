@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>meept gui - settings + tools - variation c - list and inspector</title>
+<style>
+:root{
+  --bg:#000; --sur:#1A1A1A; --sur2:#2A2A2A; --bd:#333;
+  --tx:#E0E0E0; --muted:#8A93A3;
+  --p:#FF6600; --pb:#FF8800; --pd:#CC5500; --pg:#FFAA33;
+  --ok:#00FFAA; --warn:#FFCC00; --err:#FF3366;
+  --mono:ui-monospace,"SF Mono",Menlo,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  --rail:68px; --list:360px; --r:6px;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--tx);font:400 12px/1.5 var(--sans);
+  overflow:hidden;-webkit-font-smoothing:antialiased}
+button,input,select{font:inherit;color:inherit}
+button{background:none;border:0;padding:0;cursor:pointer}
+:focus-visible{outline:2px solid var(--p);outline-offset:2px;border-radius:3px}
+.app{display:grid;height:100vh;grid-template-columns:var(--rail) var(--list) 1fr;
+  grid-template-rows:48px 1fr 32px;
+  grid-template-areas:"brand topbar topbar" "rail list main" "foot foot foot"}
+.brand{grid-area:brand;display:flex;align-items:center;justify-content:center;
+  border-right:1px solid var(--bd);border-bottom:1px solid var(--bd);
+  font:700 13px/1 var(--mono);color:var(--p);letter-spacing:-.03em}
+.topbar{grid-area:topbar;display:flex;align-items:center;gap:10px;padding:0 12px;
+  border-bottom:1px solid var(--bd);min-width:0}
+.crumbs{display:flex;align-items:center;gap:6px;font:11px/1 var(--mono);color:var(--muted);white-space:nowrap}
+.crumbs b{color:var(--tx);font-weight:600}
+.crumbs .sep{color:var(--bd)}
+.searchbox{flex:1;max-width:420px;margin-left:auto;display:flex;align-items:center;gap:8px;
+  height:30px;padding:0 10px;background:var(--sur);border:1px solid var(--bd);
+  border-radius:var(--r);color:var(--muted);font-size:12px;min-width:0}
+.searchbox input{flex:1;background:none;border:0;outline:0;color:var(--tx);min-width:0}
+.connchip{display:flex;align-items:center;gap:7px;height:30px;padding:0 10px;
+  border:1px solid var(--bd);border-radius:99px;font:11px/1 var(--mono);flex:0 0 auto}
+.connchip .led{width:7px;height:7px;border-radius:50%;background:var(--ok)}
+.rail{grid-area:rail;border-right:1px solid var(--bd);display:flex;flex-direction:column;
+  align-items:center;padding:8px 0;gap:2px}
+.rail button{position:relative;width:60px;height:52px;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:4px;border-radius:4px;color:var(--muted)}
+.rail button:hover{background:var(--sur);color:var(--tx)}
+.rail button[aria-current="page"]{color:var(--p);background:rgba(255,102,0,.12)}
+.rail button[aria-current="page"]::before{content:"";position:absolute;left:-4px;
+  top:12px;bottom:12px;width:3px;border-radius:0 2px 2px 0;background:var(--p)}
+.rail .glyph{font:15px/1 var(--mono)}
+.rail .lbl{font:9.5px/1 var(--mono);letter-spacing:.02em}
+.rail .spacer{flex:1}
+
+/* left list */
+.list{grid-area:list;border-right:1px solid var(--bd);display:flex;flex-direction:column;min-width:0}
+.listhead{padding:10px 12px;border-bottom:1px solid var(--bd)}
+.seg{display:flex;border:1px solid var(--bd);border-radius:var(--r);overflow:hidden;margin-bottom:8px}
+.seg button{flex:1;height:26px;font:11px/1 var(--mono);color:var(--muted)}
+.seg button:hover{background:var(--sur)}
+.seg button.on{background:rgba(255,102,0,.15);color:var(--p)}
+.lfilter{display:flex;align-items:center;gap:6px;height:28px;padding:0 8px;
+  background:var(--sur);border:1px solid var(--bd);border-radius:var(--r)}
+.lfilter input{flex:1;background:none;border:0;outline:0;color:var(--tx);font-size:11px}
+.listbody{flex:1;overflow:auto;padding:6px}
+.lgroup{font:10px/1 var(--mono);color:var(--muted);text-transform:uppercase;
+  letter-spacing:.06em;padding:10px 8px 4px}
+.lrow{display:flex;align-items:center;gap:8px;width:100%;padding:6px 8px;border-radius:4px;
+  text-align:left;color:var(--tx)}
+.lrow:hover{background:var(--sur)}
+.lrow.sel{background:rgba(255,102,0,.12);color:var(--p)}
+.lrow .ln{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px}
+.lrow .lv{font:10px/1 var(--mono);color:var(--muted);max-width:110px;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.lrow .lw{width:6px;height:6px;border-radius:50%;background:var(--bd);flex:0 0 auto}
+.lrow .lw.on{background:var(--ok)}
+.lrow .lw.chg{background:var(--warn)}
+
+/* main inspector */
+.main{grid-area:main;display:flex;flex-direction:column;min-width:0;overflow:hidden}
+.panebar{display:flex;align-items:flex-start;gap:12px;padding:14px 18px 10px;
+  border-bottom:1px solid var(--bd)}
+.panebar .h{flex:1;min-width:0}
+.panebar h1{margin:0;font:600 15px/1.2 var(--sans)}
+.panebar .sub{margin-top:3px;color:var(--muted);font-size:11px}
+.panebar .acts{display:flex;gap:6px;flex:0 0 auto}
+.content{flex:1;overflow:auto;padding:16px 18px}
+.insp{max-width:680px;display:flex;flex-direction:column;gap:12px}
+.card{background:var(--sur);border:1px solid var(--bd);border-radius:var(--r);overflow:hidden}
+.cardhead{padding:11px 14px;border-bottom:1px solid var(--bd)}
+.cardhead .ct{font:600 11px/1 var(--mono)}
+.cardhead .cd{color:var(--muted);font-size:11px;margin-top:3px}
+.row{display:flex;align-items:center;gap:14px;padding:12px 14px}
+.row .meta{flex:1;min-width:0}
+.row .lbl{font-size:12.5px}
+.row .hint{font-size:10.5px;color:var(--muted);margin-top:2px}
+.row .ctl{flex:0 0 auto;display:flex;align-items:center;gap:8px}
+.kv{display:grid;grid-template-columns:130px 1fr;gap:6px 10px;padding:10px 14px;
+  border-top:1px solid rgba(51,51,51,.55);font-size:11px}
+.kv .k{color:var(--muted);font-family:var(--mono);font-size:10px}
+.kv .v{font-family:var(--mono);font-size:10.5px;color:var(--tx);word-break:break-all}
+.kv .v.val{color:var(--pg)}
+.tg{position:relative;width:34px;height:18px;border-radius:99px;background:var(--sur2);
+  border:1px solid var(--bd)}
+.tg::after{content:"";position:absolute;top:1px;left:1px;width:14px;height:14px;
+  border-radius:50%;background:var(--muted);transition:transform .12s,background .12s}
+.tg[aria-checked="true"]{background:rgba(255,102,0,.25);border-color:var(--p)}
+.tg[aria-checked="true"]::after{transform:translateX(16px);background:var(--p)}
+.tgwrap{display:inline-flex;align-items:center;gap:8px}
+.tgstate{font:10px/1 var(--mono);color:var(--muted);width:22px}
+.tgstate.on{color:var(--p)}
+select.ctl-select{appearance:none;height:28px;min-width:160px;padding:0 26px 0 9px;
+  background:var(--bg) url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6'><path d='M0 0l5 6 5-6z' fill='%238A93A3'/></svg>") no-repeat right 9px center;
+  border:1px solid var(--bd);border-radius:var(--r);color:var(--tx);font-size:11px}
+input.ctl-text{height:28px;width:180px;padding:0 9px;background:var(--bg);border:1px solid var(--bd);
+  border-radius:var(--r);color:var(--tx);font-family:var(--mono);font-size:11px}
+input.ctl-text.sm{width:90px;text-align:right}
+.btn{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;
+  border:1px solid var(--bd);border-radius:var(--r);font-size:11px}
+.btn:hover{border-color:var(--sur2);background:var(--sur)}
+.btn.pri{background:var(--p);border-color:var(--p);color:#000;font-weight:600}
+.btn.ghost{color:var(--muted)}
+.tabs{display:flex;gap:0;padding:0;border-bottom:1px solid var(--bd);overflow-x:auto}
+.tab{display:flex;align-items:center;gap:7px;height:34px;padding:0 10px 0 12px;
+  color:var(--muted);font:11px/1 var(--mono);border-bottom:2px solid transparent;white-space:nowrap}
+.tab:hover{color:var(--tx)}
+.tab.on{color:var(--p);border-bottom-color:var(--p)}
+.tab .x{width:16px;height:16px;display:flex;align-items:center;justify-content:center;
+  border-radius:3px;color:var(--muted);font-size:11px}
+.tab .x:hover{background:var(--sur2);color:var(--err)}
+.tab.add{padding:0 12px;color:var(--p);border-bottom:0}
+.launcher{border-bottom:1px solid var(--bd);padding:8px 12px;background:var(--sur)}
+.launcher input{width:100%;height:28px;padding:0 9px;background:var(--bg);
+  border:1px solid var(--bd);border-radius:var(--r);color:var(--tx);font-size:11px;outline:0}
+.launcher .opts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.launcher .opt{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 9px;
+  border:1px solid var(--bd);border-radius:99px;font-size:11px;color:var(--tx)}
+.launcher .opt:hover{border-color:var(--p);color:var(--p)}
+.listrow{display:flex;gap:10px;padding:9px 14px;border-bottom:1px solid rgba(51,51,51,.5)}
+.listrow .lt{flex:1;min-width:0}
+.listrow .lt b{font-weight:600;font-size:12px;display:block}
+.listrow .lt span{font-size:10.5px;color:var(--muted)}
+.tag{font:10px/1 var(--mono);padding:3px 6px;border-radius:3px;border:1px solid var(--bd);color:var(--muted)}
+.fieldrow{display:flex;gap:8px;padding:12px 14px}
+.fieldrow input{flex:1;height:30px;padding:0 10px;background:var(--bg);border:1px solid var(--bd);
+  border-radius:var(--r);color:var(--tx);font-size:12px}
+textarea.raw{width:100%;height:240px;margin:0;padding:10px 12px;background:#000;border:0;
+  border-top:1px solid var(--bd);color:var(--tx);font:11px/1.5 var(--mono);resize:vertical;display:block}
+.savebar{position:absolute;left:var(--list);right:0;bottom:0;display:flex;align-items:center;
+  gap:10px;padding:9px 18px;background:rgba(26,26,26,.96);border-top:1px solid var(--p);
+  transform:translateY(120%);transition:transform .15s}
+.savebar.show{transform:none}
+.savebar .msg{font:11px/1 var(--mono);color:var(--p)}
+.savebar .sp{flex:1}
+.foot{grid-area:foot;display:flex;align-items:center;gap:10px;padding:0 12px;
+  border-top:1px solid var(--bd);font:10px/1 var(--mono);color:var(--muted)}
+.foot .sp{flex:1}
+.note{max-width:680px;margin-top:14px;padding:10px 12px;border:1px dashed var(--bd);
+  border-radius:var(--r);color:var(--muted);font-size:11px;line-height:1.5}
+.note b{color:var(--tx)}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="brand">meept</div>
+  <div class="topbar">
+    <div class="crumbs"><b id="cr1">settings</b><span class="sep">/</span><b id="cr2">appearance</b></div>
+    <label class="searchbox"><span>&#8981;</span>
+      <input id="q" placeholder="search every setting" aria-label="search settings"></label>
+    <div class="connchip"><span class="led"></span>localhost:8081</div>
+  </div>
+
+  <nav class="rail" aria-label="sections">
+    <button><span class="glyph">&#128172;</span><span class="lbl">chat</span></button>
+    <button><span class="glyph">&#9776;</span><span class="lbl">sessions</span></button>
+    <button><span class="glyph">&#9096;</span><span class="lbl">plans</span></button>
+    <button><span class="glyph">&#10003;</span><span class="lbl">tasks</span></button>
+    <button><span class="glyph">&#9881;</span><span class="lbl">agents</span></button>
+    <button><span class="glyph">&#9673;</span><span class="lbl">overwatch</span></button>
+    <button><span class="glyph">&#9776;</span><span class="lbl">queue</span></button>
+    <button><span class="glyph">&#9200;</span><span class="lbl">automations</span></button>
+    <span class="spacer"></span>
+    <button id="railTools"><span class="glyph">&#9874;</span><span class="lbl">tools</span></button>
+    <button id="railSettings" aria-current="page"><span class="glyph">&#9881;</span><span class="lbl">settings</span></button>
+  </nav>
+
+  <aside class="list">
+    <div class="listhead">
+      <div class="seg" id="seg" role="tablist" aria-label="mode">
+        <button data-mode="basic" class="on">basic</button>
+        <button data-mode="advanced">advanced</button>
+        <button data-mode="files">files</button>
+      </div>
+      <label class="lfilter"><span style="color:var(--muted)">&#8981;</span>
+        <input id="lf" placeholder="filter settings" aria-label="filter settings"></label>
+    </div>
+    <div class="listbody" id="listbody"></div>
+  </aside>
+
+  <main class="main" style="position:relative" id="main"></main>
+
+  <footer class="foot">
+    <span>meept</span><span>&middot;</span><span id="footctx">settings</span>
+    <span class="sp"></span><span>esc back</span><span>&middot;</span><span>^k tools</span>
+  </footer>
+</div>
+<script>
+const S = {
+  view:'settings', mode:'basic', selected:'rendering.ui_theme',
+  tool:'memory', openTools:['memory','changes'], toolTab:{}, launcher:false,
+  filter:'', dirty:new Set(),
+};
+
+const GROUPS = [
+  {g:'appearance', rows:[
+    {k:'rendering.ui_theme', l:'palette', t:'select', v:'meept', o:['meept','cyberpunk','midnight','paper'], h:'applies live'},
+    {k:'rendering.markdown', l:'markdown rendering', t:'switch', v:true},
+    {k:'rendering.syntax_highlighting', l:'syntax highlighting', t:'switch', v:true},
+    {k:'rendering.word_wrap', l:'word wrap', t:'switch', v:true},
+    {k:'rendering.show_header', l:'show header', t:'switch', v:true, adv:true},
+    {k:'rendering.sidebar_animation', l:'sidebar animation', t:'switch', v:true},
+    {k:'rendering.time_display', l:'quota timestamps', t:'select', v:'daemon', o:['daemon','local'], h:'string, not bool'},
+    {k:'rendering.sidebar.show_metrics', l:'show metrics sparklines', t:'switch', v:true, adv:true},
+    {k:'rendering.sidebar.show_activity_feed', l:'show activity feed', t:'switch', v:true, adv:true},
+    {k:'rendering.sidebar.metrics_history', l:'metrics history', t:'number', v:'30', adv:true},
+    {k:'rendering.sidebar.activity_feed_size', l:'activity feed size', t:'number', v:'50', adv:true},
+  ]},
+  {g:'chat', rows:[
+    {k:'chat.verbosity', l:'verbosity', t:'select', v:'normal', o:['quiet','normal','verbose']},
+    {k:'chat.scroll_speed', l:'scroll speed', t:'number', v:'3'},
+    {k:'chat.auto_copy_on_release', l:'auto-copy on release', t:'switch', v:false},
+    {k:'chat.liveness_timeout_seconds', l:'liveness timeout', t:'number', v:'120', adv:true},
+    {k:'session.auto_resume', l:'auto-resume last session', t:'switch', v:true},
+    {k:'session.default_name', l:'default session name', t:'text', v:'default', adv:true},
+  ]},
+  {g:'speech', rows:[
+    {k:'stt.enabled', l:'enable speech-to-text', t:'switch', v:false},
+    {k:'stt.engine', l:'stt engine', t:'select', v:'whisper', o:['whisper','parakeet','native']},
+    {k:'stt.language', l:'stt language', t:'select', v:'en', o:['en','es','fr','de','en-gb']},
+    {k:'stt.auto_send', l:'auto-send transcription', t:'switch', v:false},
+    {k:'tts.enabled', l:'enable text-to-speech', t:'switch', v:false, adv:true},
+    {k:'tts.engine', l:'tts engine', t:'select', v:'piper', o:['piper','platform'], adv:true},
+    {k:'tts.voice', l:'tts voice', t:'select', v:'danny-medium', o:['danny-medium','amy','lessac'], adv:true},
+    {k:'tts.behavior.interrupt_on_new_msg', l:'interrupt on new message', t:'switch', v:false, adv:true},
+    {k:'notifications.do_not_disturb', l:'do not disturb', t:'switch', v:false, adv:true},
+  ]},
+  {g:'orchestrator', rows:[
+    {k:'orchestrator.max_plan_steps', l:'max plan steps', t:'number', v:'20'},
+    {k:'orchestrator.max_research_steps', l:'max research steps', t:'number', v:'10'},
+    {k:'orchestrator.planner_timeout', l:'planner timeout', t:'number', v:'300', h:'seconds'},
+    {k:'orchestrator.max_handoff_steps', l:'max handoff steps', t:'number', v:'15'},
+    {k:'orchestrator.handoff_use_amendment', l:'handoff uses amendment', t:'switch', v:true},
+    {k:'orchestrator.ambiguity_threshold', l:'ambiguity threshold', t:'number', v:'0.35', h:'0..1'},
+    {k:'orchestrator.interview_ambiguity_threshold', l:'interview ambiguity threshold', t:'number', v:'0.5', h:'0..1'},
+    {k:'orchestrator.max_steps_per_phase', l:'max steps per phase', t:'number', v:'10'},
+    {k:'orchestrator.max_phases', l:'max phases', t:'number', v:'5'},
+    {k:'orchestrator.token_budget_alert', l:'token budget alert', t:'number', v:'100000'},
+  ]},
+  {g:'keybindings', rows:[
+    {k:'keybindings.escape_behavior', l:'escape behavior', t:'select', v:'once', o:['once','twice','off'], adv:true},
+    {k:'vim.enabled', l:'vim keys', t:'switch', v:false, adv:true},
+    {k:'keybindings.command_mode', l:'command mode key', t:'text', v:'ctrl+x', adv:true},
+  ]},
+];
+
+const FILES = [
+  {k:'file.client', l:'client.json5', t:'file', f:'client.json5', text:'// client.json5\n{\n  rendering: { ui_theme: "meept" },\n  chat: { verbosity: "normal" }\n}'},
+  {k:'file.models', l:'models.json5', t:'file', f:'models.json5', text:'// models.json5\n{\n  "default": "deepseek-v4.1-flash"\n}'},
+  {k:'file.menubar', l:'menubar.json5', t:'file', f:'menubar.json5', text:'// menubar.json5\n{\n  "items": []\n}'},
+  {k:'file.main', l:'meept.json5', t:'file', f:'meept.json5', text:'// meept.json5\n{\n  orchestrator: { max_plan_steps: 20 },\n  multiuser: { enabled: false }\n}'},
+];
+
+const TOOLS = [
+  {id:'memory', g:'recall', icon:'&#9881;', label:'memory', desc:'search and review memories', tabs:['search','review']},
+  {id:'search', g:'recall', icon:'&#8981;', label:'search', desc:'global search', tabs:['results']},
+  {id:'reflection', g:'recall', icon:'&#9998;', label:'reflection', desc:'proposal queue', tabs:['proposals']},
+  {id:'prompts', g:'work', icon:'&#9998;', label:'prompts', desc:'prompt library', tabs:['library']},
+  {id:'calendar', g:'work', icon:'&#128197;', label:'calendar', desc:'agenda and create event', tabs:['agenda']},
+  {id:'changes', g:'work', icon:'&#8644;', label:'changes', desc:'pending and journal', tabs:['pending','journal']},
+  {id:'branches', g:'work', icon:'&#9096;', label:'branches', desc:'project branches', tabs:['branches']},
+  {id:'skills', g:'work', icon:'&#9881;', label:'skills', desc:'skill list and form', tabs:['list','detail']},
+  {id:'metrics', g:'observe', icon:'&#128202;', label:'metrics', desc:'usage and grades', tabs:['overview']},
+  {id:'voice', g:'observe', icon:'&#128266;', label:'voice', desc:'local calls', tabs:['calls']},
+  {id:'kanban', g:'board', icon:'&#9638;', label:'kanban', desc:'work-item board', tabs:['board']},
+];
+
+function allRows(){ return GROUPS.flatMap(g => g.rows.map(r => { if (!r.g) r.g = g.g; return r; })); }
+function rowByKey(k){ return allRows().find(r => r.k === k) || FILES.find(f => f.k === k); }
+
+function render() {
+  document.getElementById('railSettings').setAttribute('aria-current', S.view==='settings'?'page':'false');
+  document.getElementById('railTools').setAttribute('aria-current', S.view==='tools'?'page':'false');
+  document.getElementById('footctx').textContent = S.view;
+  document.getElementById('cr1').textContent = S.view;
+  const seg = document.getElementById('seg');
+  seg.style.display = S.view === 'settings' ? '' : 'none';
+  seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.mode === S.mode));
+  document.getElementById('lf').placeholder = S.view === 'settings' ? 'filter settings' : 'filter tools';
+  renderList();
+  renderMain();
+}
+
+function renderList() {
+  const body = document.getElementById('listbody');
+  body.innerHTML = '';
+  const f = S.filter.toLowerCase();
+
+  if (S.view === 'settings') {
+    let rows;
+    if (S.mode === 'files') rows = FILES;
+    else rows = allRows().filter(r => (S.mode === 'advanced' ? true : !r.adv));
+    if (S.mode === 'files') {
+      const h = document.createElement('div'); h.className = 'lgroup'; h.textContent = 'config files'; body.appendChild(h);
+      for (const r of rows) body.appendChild(listRow(r, 'file'));
+      return;
+    }
+    let last = null;
+    for (const r of rows) {
+      if (f && !(r.l.includes(f) || r.k.includes(f))) continue;
+      if (r.g !== last) { const h = document.createElement('div'); h.className = 'lgroup'; h.textContent = r.g; body.appendChild(h); last = r.g; }
+      body.appendChild(listRow(r, 'row'));
+    }
+    return;
+  }
+  let last = null;
+  for (const t of TOOLS) {
+    if (f && !(t.label.includes(f) || t.desc.includes(f))) continue;
+    if (t.g !== last) { const h = document.createElement('div'); h.className = 'lgroup'; h.textContent = t.g; body.appendChild(h); last = t.g; }
+    const b = document.createElement('button');
+    b.className = 'lrow' + (t.id === S.tool && S.openTools.includes(t.id) ? ' sel' : '');
+    b.innerHTML = '<span class="ln">' + t.label + '</span><span class="lv">' + t.desc + '</span>' +
+      '<span class="lw' + (S.openTools.includes(t.id) ? ' on' : '') + '"></span>';
+    b.onclick = () => { S.tool = t.id; if (!S.openTools.includes(t.id)) S.openTools.push(t.id); render(); };
+    body.appendChild(b);
+  }
+}
+
+function listRow(r, kind) {
+  const b = document.createElement('button');
+  const sel = kind === 'file' ? S.selected === r.k : S.selected === r.k;
+  b.className = 'lrow' + (sel ? ' sel' : '');
+  let val = '';
+  if (kind === 'row') {
+    if (r.t === 'switch') val = r.v ? 'on' : 'off';
+    else if (r.t === 'select') val = r.v;
+    else val = r.v;
+  } else val = 'file';
+  const dot = kind === 'row'
+    ? '<span class="lw ' + (r.t === 'switch' ? (r.v ? 'on' : '') : '') + '"></span>'
+    : '<span class="lw"></span>';
+  b.innerHTML = '<span class="ln">' + r.l + '</span><span class="lv">' + val + '</span>' + dot;
+  b.onclick = () => { S.selected = r.k; render(); };
+  return b;
+}
+
+function renderMain() {
+  const main = document.getElementById('main');
+  if (S.view === 'settings') {
+    if (S.mode === 'files') {
+      const f = FILES.find(x => x.k === S.selected) || FILES[3];
+      S.selected = f.k;
+      document.getElementById('cr2').textContent = f.f;
+      main.innerHTML = `
+        <div class="panebar"><div class="h"><h1>${f.l}</h1>
+          <div class="sub">raw editor - saved through POST /api/v1/config/${f.f === 'meept.json5' ? 'main' : f.f.replace('.json5','')}; meept.json5 is loopback only</div></div>
+          <div class="acts"><button class="btn ghost">reload</button><button class="btn">revert</button><button class="btn pri">save</button></div></div>
+        <div class="content"><div class="insp"><div class="card">
+          <textarea class="raw" spellcheck="false">${f.text}</textarea>
+        </div>
+        <div class="note"><b>variation c - files mode.</b> The raw editors are a first-class list, not the last block of a long scroll. One editor is visible at a time.</div></div></div>`;
+      return;
+    }
+    const r = rowByKey(S.selected) || allRows().find(x => x.k === S.selected) || allRows()[0];
+    if (r) S.selected = r.k;
+    document.getElementById('cr2').textContent = r.g + ' / ' + r.l;
+    const dirty = S.dirty.has(r.k);
+    const ctl = controlHtml(r, true);
+    const jsonVal = r.t === 'switch' ? (r.v ? 'true' : 'false')
+      : r.t === 'select' ? JSON.stringify(r.v)
+      : (r.t === 'number' ? r.v : JSON.stringify(r.v));
+    const env = r.g === 'orchestrator' ? 'meept.json5 (daemon)' : 'client.json5 (client)';
+    main.innerHTML = `
+      <div class="panebar"><div class="h"><h1>${r.l}</h1>
+        <div class="sub">${r.g} section ${r.h ? '- ' + r.h : ''}</div></div>
+        <div class="acts"><button class="btn ghost" id="gotosec">open section</button></div></div>
+      <div class="content"><div class="insp">
+        <div class="card">
+          <div class="cardhead"><div class="ct">value</div><div class="cd">${env}</div></div>
+          <div class="row"><div class="meta"><div class="lbl">${r.l}</div>
+            <div class="hint">${r.t === 'switch' ? 'boolean - renders as a switch' : r.t === 'select' ? 'choice of ' + r.o.length + (r.o.length <= 5 ? ' - renders as a dropdown' : '') : 'free value with a unit hint'}</div></div>
+            <div class="ctl" data-dk="${r.k}">${ctl}</div></div>
+          <div class="kv">
+            <div class="k">key</div><div class="v">${r.k}</div>
+            <div class="k">stored value</div><div class="v val">${jsonVal}</div>
+            <div class="k">file</div><div class="v">${env}</div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="cardhead"><div class="ct">preview</div><div class="cd">the merge-patch this change sends</div></div>
+          <button class="btn" style="margin:10px 14px" id="peek">show patch</button>
+          <pre id="patch" style="display:none;margin:0;padding:10px 14px;border-top:1px solid var(--bd);font:11px/1.5 var(--mono);color:var(--pg);overflow:auto">${patchText(r)}</pre>
+        </div>
+        <div class="note"><b>variation c - list and inspector.</b> The left list is every setting in the current mode, grouped and filterable; the right pane inspects one row: control, dotted key, stored value, and the exact patch. Switch to <b>advanced</b> for TTS, sidebar, liveness and keybindings, or <b>files</b> for the four raw editors.</div>
+      </div></div>
+      <div class="savebar ${S.dirty.size ? 'show' : ''}">
+        <span class="msg">${S.dirty.size} unsaved change${S.dirty.size===1?'':'s'}</span><span class="sp"></span>
+        <button class="btn" id="discard">discard</button>
+        <button class="btn pri" id="save">save changes</button>
+      </div>`;
+    main.querySelector('#peek').onclick = () => {
+      const p = main.querySelector('#patch'); p.style.display = p.style.display === 'none' ? 'block' : 'none';
+    };
+    main.querySelector('#gotosec').onclick = () => { const g = GROUPS.find(x => x.g === r.g); if (g) { S.filter = ''; document.getElementById('lf').value = ''; } };
+    main.querySelector('#discard').onclick = () => { S.dirty.clear(); render(); };
+    main.querySelector('#save').onclick = () => { S.dirty.clear(); render(); };
+    bindCtl(main);
+  } else {
+    const t = TOOLS.find(x => x.id === S.tool) || TOOLS[0];
+    const tab = S.toolTab[S.tool] ?? 0;
+    document.getElementById('cr2').textContent = t.label;
+    main.innerHTML = `
+      <div class="tabs">
+        ${S.openTools.map(id => {
+          const o = TOOLS.find(x => x.id === id);
+          return `<button class="tab ${id === S.tool ? 'on' : ''}" data-tabtool="${id}">${o.label}
+            <span class="x" data-close="${id}" title="close">&#10005;</span></button>`;
+        }).join('')}
+        <button class="tab add" id="addtool">+ open tool</button>
+      </div>
+      ${S.launcher ? `<div class="launcher"><input id="lq" placeholder="filter tools - recall, work, observe, board" aria-label="filter tools">
+        <div class="opts">${TOOLS.filter(x => !S.openTools.includes(x.id)).map(x => `<button class="opt" data-open="${x.id}"><span>${x.icon}</span>${x.label}</button>`).join('') || '<span style="color:var(--muted);font-size:11px">all tools are open</span>'}</div></div>` : ''}
+      <div class="panebar"><div class="h"><h1>${t.label}</h1><div class="sub">${t.desc}</div></div>
+        <div class="acts"><button class="btn ghost">refresh</button></div></div>
+      <div class="tabs" style="padding:0 18px">
+        ${t.tabs.map((n,i) => `<button class="tab ${i === tab ? 'on' : ''}" data-tooltab="${i}">${n}</button>`).join('')}
+      </div>
+      <div class="content"><div class="insp"><div class="card">${toolBody(t, tab)}</div>
+        <div class="note"><b>tools in variation c.</b> Several tools stay open as tabs; the launcher adds another one. The left list is the full tool directory (including search, branches and skills); settings stays on the rail only. Each tool keeps its own section tabs.</div>
+      </div></div>`;
+    main.querySelectorAll('[data-tabtool]').forEach(b => b.onclick = e => {
+      if (e.target.dataset.close) {
+        const id = e.target.dataset.close;
+        S.openTools = S.openTools.filter(x => x !== id);
+        if (S.tool === id) S.tool = S.openTools[0] || 'memory';
+        render(); return;
+      }
+      S.tool = b.dataset.tabtool; S.launcher = false; render();
+    });
+    main.querySelector('#addtool').onclick = () => { S.launcher = !S.launcher; render(); };
+    const lq = main.querySelector('#lq');
+    if (lq) {
+      lq.oninput = () => { S.filter = lq.value.trim(); renderList(); };
+      main.querySelectorAll('[data-open]').forEach(b => b.onclick = () => {
+        const id = b.dataset.open;
+        if (!S.openTools.includes(id)) S.openTools.push(id);
+        S.tool = id; S.launcher = false; S.filter = ''; document.getElementById('lf').value = ''; render();
+      });
+    }
+    main.querySelectorAll('[data-tooltab]').forEach(b => b.onclick = () => { S.toolTab[S.tool] = +b.dataset.tooltab; render(); });
+  }
+}
+
+function controlHtml(r, withDk) {
+  if (r.t === 'switch') {
+    return `<span class="tgwrap"><span class="tgstate ${r.v?'on':''}">${r.v?'on':'off'}</span>
+      <button class="tg" role="switch" aria-checked="${r.v}" aria-label="${r.l}"></button></span>`;
+  }
+  if (r.t === 'select') {
+    return `<select class="ctl-select" aria-label="${r.l}">${r.o.map(o => `<option ${o===r.v?'selected':''}>${o}</option>`).join('')}</select>`;
+  }
+  return `<input class="ctl-text ${r.t==='number'?'sm':''}" type="${r.t==='number'?'number':'text'}" value="${r.v}" aria-label="${r.l}">`;
+}
+
+function bindCtl(root) {
+  const rowFor = el => rowByKey(el.closest('[data-dk]').dataset.dk);
+  root.querySelectorAll('.ctl .tg').forEach(b => b.onclick = () => {
+    const r = rowFor(b); S.dirty.add(r.k); r.v = !r.v; render();
+  });
+  root.querySelectorAll('.ctl select, .ctl input').forEach(el => el.onchange = () => {
+    const r = rowFor(el); S.dirty.add(r.k); r.v = el.value; render();
+  });
+}
+
+function patchText(r) {
+  const parts = r.k.split('.');
+  let v = r.t === 'switch' ? (r.v ? 'true' : 'false') : (r.t === 'number' ? r.v : JSON.stringify(r.v));
+  let s = v;
+  for (let i = parts.length - 1; i >= 0; i--) s = '{ "' + parts[i] + '": ' + s + ' }';
+  return 'PATCH /api/v1/config/' + (r.g === 'orchestrator' ? 'orchestrator (PUT)' : 'client') + '\n' + s;
+}
+
+function toolBody(t, tab) {
+  if (t.id === 'memory') return `<div class="cardhead"><div class="ct">${t.tabs[tab]}</div><div class="cd">${tab===0?'search':'review auto claims'}</div></div>
+    ${tab===0 ? `<div class="fieldrow"><input placeholder="search memories..." aria-label="search memories"><button class="btn pri">search</button></div>
+      <div class="listrow"><div class="lt"><b>project uses rail shell</b><span>episodic - 2h ago</span></div><span class="tag">high</span></div>`
+      : `<div class="listrow"><div class="lt"><b>claim: rail width is 68px</b><span>source: session 4f2a</span></div><button class="btn">reject</button><button class="btn pri">promote</button></div>`}`;
+  if (t.id === 'search') return `<div class="cardhead"><div class="ct">results</div><div class="cd">scope dropdown (6 options), mode switch</div></div>
+    <div class="fieldrow"><input placeholder="search query..." aria-label="search query"><select class="ctl-select" aria-label="scope"><option>all</option><option>sessions</option><option>messages</option><option>tasks</option><option>memories</option><option>plans</option></select><span class="tgwrap"><span class="tgstate on">sem</span><button class="tg" role="switch" aria-checked="true" aria-label="semantic"></button></span></div>
+    <div class="listrow"><div class="lt"><b>settings panel review</b><span>session - 2026-12-26</span></div></div>`;
+  if (t.id === 'skills') return `<div class="cardhead"><div class="ct">${t.tabs[tab]}</div><div class="cd">dynamic skill form</div></div>
+    <div class="row"><div class="meta"><div class="lbl">target</div><div class="hint">select</div></div><div class="ctl"><select class="ctl-select"><option>staging</option><option>production</option></select></div></div>
+    <div class="row"><div class="meta"><div class="lbl">dry run</div><div class="hint">boolean option is a switch</div></div><div class="ctl"><span class="tgwrap"><span class="tgstate">off</span><button class="tg" role="switch" aria-checked="false" aria-label="dry run"></button></span></div></div>`;
+  if (t.id === 'voice') return `<div class="cardhead"><div class="ct">start a local call</div><div class="cd">one control per value</div></div>
+    <div class="row"><div class="meta"><div class="lbl">employee</div><div class="hint">roster; last option reveals manual id</div></div><div class="ctl"><select class="ctl-select"><option>agnes (agnes)</option><option>haru (haru)</option><option>manual id...</option></select></div></div>
+    <div class="row"><div class="meta"><div class="lbl">label</div><div class="hint">optional</div></div><div class="ctl"><input class="ctl-text" value=""></div></div>
+    <div class="row"><div class="meta"><div class="lbl">status</div><div class="hint">mic idle - no live calls</div></div><div class="ctl"><button class="btn pri">start call</button></div></div>`;
+  if (t.id === 'changes') return `<div class="cardhead"><div class="ct">${t.tabs[tab]}</div><div class="cd">${tab===0?'pending':'journal'}</div></div>
+    <div class="listrow"><div class="lt"><b>settings_panel.dart</b><span>+40 -18</span></div><button class="btn">reject</button><button class="btn pri">accept</button></div>`;
+  if (t.id === 'kanban') return `<div class="cardhead"><div class="ct">board</div><div class="cd">work-item board</div></div>
+    <div class="listrow"><div class="lt"><b>settings review</b><span>column: review</span></div></div>`;
+  if (t.id === 'metrics') return `<div class="cardhead"><div class="ct">overview</div><div class="cd">cards with anchors: tokens, models, agents, grades</div></div>
+    <div class="listrow"><div class="lt"><b>tokens today</b><span>184k in - 22k out</span></div></div>`;
+  return `<div class="cardhead"><div class="ct">${t.tabs[tab] || t.tabs[0]}</div><div class="cd">${t.desc}</div></div>
+    <div class="listrow"><div class="lt"><b>${t.label}</b><span>panel body keeps its existing content</span></div></div>`;
+}
+
+document.getElementById('seg').querySelectorAll('button').forEach(b => b.onclick = () => {
+  S.mode = b.dataset.mode;
+  if (S.mode === 'files') S.selected = 'file.client';
+  else if (S.selected.startsWith('file.')) S.selected = 'rendering.ui_theme';
+  render();
+});
+document.getElementById('lf').oninput = e => { S.filter = e.target.value.trim(); renderList(); };
+document.getElementById('q').oninput = e => { S.filter = e.target.value.trim(); document.getElementById('lf').value = e.target.value; renderList(); };
+document.getElementById('railSettings').onclick = () => { S.view='settings'; S.filter=''; document.getElementById('lf').value=''; document.getElementById('q').value=''; render(); };
+document.getElementById('railTools').onclick = () => { S.view='tools'; S.filter=''; document.getElementById('lf').value=''; document.getElementById('q').value=''; render(); };
+render();
+</script>
+</body>
+</html>

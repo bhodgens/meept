@@ -1,0 +1,613 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>meept gui - settings + tools - variation a - section rail</title>
+<style>
+:root{
+  --bg:#000000; --sur:#1A1A1A; --sur2:#2A2A2A; --bd:#333333;
+  --tx:#E0E0E0; --muted:#8A93A3;
+  --p:#FF6600; --pb:#FF8800; --pd:#CC5500; --pg:#FFAA33; --acc:#FF9933;
+  --ok:#00FFAA; --warn:#FFCC00; --err:#FF3366;
+  --mono:ui-monospace,"SF Mono",Menlo,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  --rail:68px; --nav:288px; --navw:288px;
+  --r:6px;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--tx);
+  font:400 12px/1.5 var(--sans);overflow:hidden;-webkit-font-smoothing:antialiased}
+button,input,select{font:inherit;color:inherit}
+button{background:none;border:0;padding:0;cursor:pointer}
+:focus-visible{outline:2px solid var(--p);outline-offset:2px;border-radius:3px}
+
+.app{display:grid;height:100vh;
+  grid-template-columns:var(--rail) var(--nav) 1fr;
+  grid-template-rows:48px 1fr 32px;
+  grid-template-areas:"brand topbar topbar" "rail nav main" "foot foot foot"}
+
+/* brand + topbar */
+.brand{grid-area:brand;display:flex;align-items:center;justify-content:center;
+  border-right:1px solid var(--bd);border-bottom:1px solid var(--bd);
+  font:700 13px/1 var(--mono);color:var(--p);letter-spacing:-.03em}
+.topbar{grid-area:topbar;display:flex;align-items:center;gap:10px;padding:0 12px;
+  border-bottom:1px solid var(--bd);min-width:0}
+.crumbs{display:flex;align-items:center;gap:6px;font:11px/1 var(--mono);
+  color:var(--muted);white-space:nowrap;overflow:hidden}
+.crumbs b{color:var(--tx);font-weight:600}
+.crumbs .sep{color:var(--bd)}
+.searchbox{flex:1;max-width:420px;margin-left:auto;display:flex;align-items:center;
+  gap:8px;height:30px;padding:0 10px;background:var(--sur);border:1px solid var(--bd);
+  border-radius:var(--r);color:var(--muted);font-size:12px;min-width:0}
+.searchbox input{flex:1;background:none;border:0;outline:0;color:var(--tx);min-width:0}
+.connchip{display:flex;align-items:center;gap:7px;height:30px;padding:0 10px;
+  border:1px solid var(--bd);border-radius:99px;font:11px/1 var(--mono);flex:0 0 auto}
+.connchip .led{width:7px;height:7px;border-radius:50%;background:var(--ok)}
+
+/* rail */
+.rail{grid-area:rail;border-right:1px solid var(--bd);display:flex;
+  flex-direction:column;align-items:center;padding:8px 0;gap:2px}
+.rail button{position:relative;width:60px;height:52px;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:4px;border-radius:4px;color:var(--muted)}
+.rail button:hover{background:var(--sur);color:var(--tx)}
+.rail button[aria-current="page"]{color:var(--p);background:rgba(255,102,0,.12)}
+.rail button[aria-current="page"]::before{content:"";position:absolute;left:-4px;
+  top:12px;bottom:12px;width:3px;border-radius:0 2px 2px 0;background:var(--p)}
+.rail .glyph{font:15px/1 var(--mono)}
+.rail .lbl{font:9.5px/1 var(--mono);letter-spacing:.02em}
+.rail .spacer{flex:1}
+
+/* section nav column */
+.nav{grid-area:nav;border-right:1px solid var(--bd);display:flex;flex-direction:column;min-width:0}
+.navhead{padding:10px 12px 8px;border-bottom:1px solid var(--bd)}
+.navhead .t{font:600 10px/1 var(--mono);letter-spacing:.08em;color:var(--muted);
+  text-transform:uppercase}
+.navfilter{margin-top:8px;display:flex;align-items:center;gap:6px;height:28px;
+  padding:0 8px;background:var(--sur);border:1px solid var(--bd);border-radius:var(--r)}
+.navfilter input{flex:1;background:none;border:0;outline:0;color:var(--tx);font-size:11px}
+.navlist{flex:1;overflow:auto;padding:6px}
+.navgroup{font:10px/1 var(--mono);color:var(--muted);text-transform:uppercase;
+  letter-spacing:.06em;padding:10px 8px 4px}
+.navitem{display:flex;align-items:center;gap:9px;width:100%;padding:7px 8px;
+  border-radius:4px;color:var(--tx);text-align:left}
+.navitem:hover{background:var(--sur)}
+.navitem.active{background:rgba(255,102,0,.12);color:var(--p)}
+.navitem .g{width:16px;text-align:center;font:13px/1 var(--mono);color:var(--muted)}
+.navitem.active .g{color:var(--p)}
+.navitem .n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
+.navitem .c{font:10px/1 var(--mono);color:var(--muted)}
+.navitem .c.warn{color:var(--warn)}
+.navitem .c.err{color:var(--err)}
+
+/* main pane */
+.main{grid-area:main;display:flex;flex-direction:column;min-width:0;overflow:hidden}
+.panebar{display:flex;align-items:flex-start;gap:12px;padding:14px 18px 10px;
+  border-bottom:1px solid var(--bd)}
+.panebar .h{flex:1;min-width:0}
+.panebar h1{margin:0;font:600 15px/1.2 var(--sans);letter-spacing:-.01em}
+.panebar .sub{margin-top:3px;color:var(--muted);font-size:11px}
+.panebar .acts{display:flex;gap:6px;align-items:center;flex:0 0 auto}
+.btn{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;
+  border:1px solid var(--bd);border-radius:var(--r);color:var(--tx);font-size:11px}
+.btn:hover{border-color:var(--sur2);background:var(--sur)}
+.btn.pri{background:var(--p);border-color:var(--p);color:#000;font-weight:600}
+.btn.ghost{color:var(--muted)}
+.content{flex:1;overflow:auto;padding:16px 18px 80px}
+.cards{display:flex;flex-direction:column;gap:12px;max-width:820px}
+.card{background:var(--sur);border:1px solid var(--bd);border-radius:var(--r);overflow:hidden}
+.card>.cardhead{display:flex;align-items:center;gap:10px;padding:11px 14px;
+  border-bottom:1px solid var(--bd)}
+.cardhead .ct{font:600 11px/1 var(--mono);letter-spacing:.02em}
+.cardhead .cd{color:var(--muted);font-size:11px;margin-top:2px}
+.cardhead .cg{margin-left:auto;color:var(--muted);font:10px/1 var(--mono)}
+.row{display:flex;align-items:center;gap:14px;padding:10px 14px;border-bottom:1px solid rgba(51,51,51,.55)}
+.row:last-child{border-bottom:0}
+.row .meta{flex:1;min-width:0}
+.row .lbl{font-size:12px;color:var(--tx)}
+.row .hint{font-size:10.5px;color:var(--muted);margin-top:2px;line-height:1.35}
+.row .ctl{flex:0 0 auto;display:flex;align-items:center;gap:8px}
+.row.off .lbl{color:var(--muted)}
+
+/* controls */
+.tg{position:relative;width:34px;height:18px;border-radius:99px;background:var(--sur2);
+  border:1px solid var(--bd);transition:background .12s}
+.tg::after{content:"";position:absolute;top:1px;left:1px;width:14px;height:14px;
+  border-radius:50%;background:var(--muted);transition:transform .12s,background .12s}
+.tg[aria-checked="true"]{background:rgba(255,102,0,.25);border-color:var(--p)}
+.tg[aria-checked="true"]::after{transform:translateX(16px);background:var(--p)}
+.tgwrap{display:inline-flex;align-items:center;gap:8px}
+.tgstate{font:10px/1 var(--mono);color:var(--muted);width:22px}
+.tgstate.on{color:var(--p)}
+select.ctl-select{appearance:none;height:28px;min-width:150px;padding:0 26px 0 9px;
+  background:var(--bg) url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6'><path d='M0 0l5 6 5-6z' fill='%238A93A3'/></svg>") no-repeat right 9px center;
+  border:1px solid var(--bd);border-radius:var(--r);color:var(--tx);font-size:11px}
+input.ctl-text{height:28px;width:170px;padding:0 9px;background:var(--bg);
+  border:1px solid var(--bd);border-radius:var(--r);color:var(--tx);
+  font-family:var(--mono);font-size:11px}
+input.ctl-text.sm{width:84px;text-align:right}
+input.ctl-text.is-dirty,select.ctl-select.is-dirty,.tg.is-dirty{border-color:var(--warn)}
+.status{font:10px/1 var(--mono)}
+.status.ok{color:var(--ok)} .status.off{color:var(--muted)} .status.bad{color:var(--err)}
+
+/* sticky save bar */
+.savebar{position:absolute;left:var(--rail);right:0;bottom:32px;display:flex;
+  align-items:center;gap:10px;padding:9px 18px;background:rgba(26,26,26,.96);
+  border-top:1px solid var(--p);transform:translateY(120%);transition:transform .15s;z-index:5}
+.savebar.show{transform:none}
+.savebar .msg{font:11px/1 var(--mono);color:var(--p)}
+.savebar .sp{flex:1}
+
+/* tool panel sample */
+.tabs{display:flex;gap:2px;padding:0 18px;border-bottom:1px solid var(--bd)}
+.tabs button{height:34px;padding:0 12px;color:var(--muted);font:11px/1 var(--mono);
+  border-bottom:2px solid transparent}
+.tabs button.active{color:var(--p);border-bottom-color:var(--p)}
+.fieldrow{display:flex;gap:8px;padding:12px 14px;border-bottom:1px solid rgba(51,51,51,.55)}
+.fieldrow input{flex:1;height:30px;padding:0 10px;background:var(--bg);
+  border:1px solid var(--bd);border-radius:var(--r);color:var(--tx);font-size:12px}
+.listrow{display:flex;gap:10px;padding:9px 14px;border-bottom:1px solid rgba(51,51,51,.5)}
+.listrow .lt{flex:1;min-width:0}
+.listrow .lt b{font-weight:600;font-size:12px;display:block}
+.listrow .lt span{font-size:10.5px;color:var(--muted)}
+.tag{font:10px/1 var(--mono);padding:3px 6px;border-radius:3px;border:1px solid var(--bd);color:var(--muted)}
+.tag.ok{color:var(--ok);border-color:rgba(0,255,170,.35)}
+.foot{grid-area:foot;display:flex;align-items:center;gap:10px;padding:0 12px;
+  border-top:1px solid var(--bd);font:10px/1 var(--mono);color:var(--muted)}
+.foot .sp{flex:1}
+.note{max-width:820px;margin-top:14px;padding:10px 12px;border:1px dashed var(--bd);
+  border-radius:var(--r);color:var(--muted);font-size:11px;line-height:1.5}
+.note b{color:var(--tx)}
+textarea.raw{width:100%;height:220px;margin:0;padding:10px 12px;background:#000;
+  border:0;border-top:1px solid var(--bd);color:var(--tx);font:11px/1.5 var(--mono);
+  resize:vertical;outline:0;display:block}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="brand">meept</div>
+  <div class="topbar">
+    <div class="crumbs"><b id="cr1">settings</b><span class="sep">/</span><b id="cr2">appearance</b></div>
+    <label class="searchbox">
+      <span>&#8981;</span>
+      <input id="q" placeholder="filter sections and settings" aria-label="filter settings">
+      <span style="font:10px/1 var(--mono);color:var(--bd)">^k</span>
+    </label>
+    <div class="connchip"><span class="led"></span>localhost:8081</div>
+  </div>
+
+  <nav class="rail" aria-label="sections">
+    <button data-rail="chat"><span class="glyph">&#128172;</span><span class="lbl">chat</span></button>
+    <button data-rail="sessions"><span class="glyph">&#9776;</span><span class="lbl">sessions</span></button>
+    <button data-rail="plans"><span class="glyph">&#9096;</span><span class="lbl">plans</span></button>
+    <button data-rail="tasks"><span class="glyph">&#10003;</span><span class="lbl">tasks</span></button>
+    <button data-rail="agents"><span class="glyph">&#9881;</span><span class="lbl">agents</span></button>
+    <button data-rail="overwatch"><span class="glyph">&#9673;</span><span class="lbl">overwatch</span></button>
+    <button data-rail="queue"><span class="glyph">&#9776;</span><span class="lbl">queue</span></button>
+    <button data-rail="automations"><span class="glyph">&#9200;</span><span class="lbl">automations</span></button>
+    <span class="spacer"></span>
+    <button data-rail="tools" id="railTools"><span class="glyph">&#9874;</span><span class="lbl">tools</span></button>
+    <button data-rail="settings" id="railSettings" aria-current="page"><span class="glyph">&#9881;</span><span class="lbl">settings</span></button>
+  </nav>
+
+  <aside class="nav" aria-label="section list">
+    <div class="navhead">
+      <div class="t" id="navtitle">settings</div>
+      <label class="navfilter"><span style="color:var(--muted)">&#8981;</span>
+        <input id="navq" placeholder="filter" aria-label="filter sections"></label>
+    </div>
+    <div class="navlist" id="navlist"></div>
+  </aside>
+
+  <main class="main" style="position:relative">
+    <div class="panebar">
+      <div class="h"><h1 id="ptitle">appearance</h1><div class="sub" id="psub"></div></div>
+      <div class="acts" id="pacts"></div>
+    </div>
+    <div class="content" id="content"></div>
+    <div class="savebar" id="savebar">
+      <span class="msg" id="savemsg">0 unsaved changes</span>
+      <span class="sp"></span>
+      <button class="btn ghost" id="discard">discard</button>
+      <button class="btn pri" id="save">save changes</button>
+    </div>
+  </main>
+
+  <footer class="foot">
+    <span>meept</span><span>&middot;</span><span id="footctx">settings</span>
+    <span class="sp"></span>
+    <span>esc back</span><span>&middot;</span><span>^k tools</span>
+  </footer>
+</div>
+
+<script>
+const S = {
+  view: 'settings',
+  section: 'appearance',
+  tool: 'memory',
+  toolTab: 0,
+  filter: '',
+  dirty: new Set(),
+};
+
+const SETTINGS = [
+  {id:'connection', icon:'&#8644;', label:'connection', desc:'daemon address, theme, api token'},
+  {id:'appearance', icon:'&#9680;', label:'appearance', desc:'theme, rendering, sidebar'},
+  {id:'chat', icon:'&#128172;', label:'chat', desc:'verbosity, scroll, liveness'},
+  {id:'speech', icon:'&#127908;', label:'speech', desc:'speech-to-text and text-to-speech'},
+  {id:'orchestrator', icon:'&#9096;', label:'orchestrator', desc:'planner limits and thresholds'},
+  {id:'models', icon:'&#9673;', label:'models', desc:'model config file'},
+  {id:'users', icon:'&#128101;', label:'users', desc:'multi-user status'},
+  {id:'files', icon:'&#128196;', label:'config files', desc:'client, models, menubar, meept'},
+];
+
+const TOOL_GROUPS = [
+  {g:'recall', items:[
+    {id:'memory', icon:'&#9881;', label:'memory', desc:'search and recent memories', tabs:['search','review']},
+    {id:'search', icon:'&#8981;', label:'search', desc:'global search across sessions, tasks, plans', tabs:['results']},
+    {id:'reflection', icon:'&#9998;', label:'reflection', desc:'proposal queue', tabs:['proposals']},
+  ]},
+  {g:'work', items:[
+    {id:'prompts', icon:'&#9998;', label:'prompts', desc:'prompt library and detail', tabs:['library']},
+    {id:'calendar', icon:'&#128197;', label:'calendar', desc:'events and create event', tabs:['agenda']},
+    {id:'changes', icon:'&#8644;', label:'changes', desc:'pending changes and journal', tabs:['pending','journal']},
+    {id:'branches', icon:'&#9096;', label:'branches', desc:'project branches and checkout', tabs:['branches']},
+  ]},
+  {g:'observe', items:[
+    {id:'metrics', icon:'&#128202;', label:'metrics', desc:'usage and grades', tabs:['overview']},
+    {id:'voice', icon:'&#128266;', label:'voice', desc:'local calls and capture', tabs:['calls']},
+  ]},
+  {g:'board', items:[
+    {id:'kanban', icon:'&#9638;', label:'kanban', desc:'work-item board', tabs:['board']},
+  ]},
+];
+
+const ROWCACHE = {};
+function rowsFor(id) {
+  if (ROWCACHE[id]) return ROWCACHE[id];
+  const out = buildRows(id);
+  ROWCACHE[id] = out;
+  return out;
+}
+function buildRows(id) {
+  const R = (label, hint, ctl) => ({label, hint, ctl});
+  const sw = (k, v, h) => R(k, h || '', {t:'switch', v});
+  const sel = (k, v, opts, h) => R(k, h || '', {t:'select', v, opts});
+  const txt = (k, v, h, key) => R(k, h || '', {t:'text', v, key, dirtyKey:key || k});
+  const num = (k, v, h, key) => R(k, h || '', {t:'number', v, key, dirtyKey:key || k});
+  switch (id) {
+    case 'connection': return [
+      {card:'daemon', desc:'device storage - saved on this machine', rows:[
+        txt('daemon host', 'localhost', 'hostname or ip of the daemon', 'conn.host'),
+        num('daemon port', '8081', 'api port', 'conn.port'),
+        sel('theme', 'meept', ['meept','cyberpunk','midnight','paper'], 'applies live; same as rendering.ui_theme'),
+      ]},
+      {card:'api token', desc:'stored in the macos keychain', rows:[
+        txt('api token', '', 'run "meept token generate --save" to create one', 'conn.token'),
+        R('token status', 'no token configured', {t:'status', v:'off'}),
+      ]},
+    ];
+    case 'appearance': return [
+      {card:'theme', desc:'palette variant and rendering switches', rows:[
+        sel('palette', 'meept', ['meept','cyberpunk','midnight','paper'], 'rendering.ui_theme'),
+        sw('markdown rendering', true, 'render assistant replies as markdown'),
+        sw('syntax highlighting', true, 'highlight code blocks'),
+        sw('word wrap', true, 'wrap long lines in chat'),
+        sel('quota timestamps', 'daemon', ['daemon','local'], 'rendering.time_display - fixes the bool/string bug'),
+      ]},
+      {card:'chrome', desc:'header and sidebar rendering', rows:[
+        sw('show header', true, 'session header above the conversation'),
+        sw('sidebar animation', true, 'animated dispatch visualisation'),
+        sw('show metrics sparklines', true, 'sidebar.show_metrics'),
+        sw('show activity feed', true, 'sidebar.show_activity_feed'),
+        num('metrics history', '30', 'points per sparkline', 'sidebar.metrics_history'),
+        num('activity feed size', '50', 'max events', 'sidebar.activity_feed_size'),
+      ]},
+    ];
+    case 'chat': return [
+      {card:'chat', desc:'message flow and progress output', rows:[
+        sel('verbosity', 'normal', ['quiet','normal','verbose'], 'chat.verbosity'),
+        num('scroll speed', '3', 'lines per wheel step', 'chat.scroll_speed'),
+        sw('auto-copy on release', false, 'copy selected text on mouse release'),
+        num('liveness timeout', '120', 'seconds before a stalled turn is flagged; 0 disables', 'chat.liveness_timeout_seconds'),
+      ]},
+      {card:'session', desc:'startup behaviour', rows:[
+        sw('auto-resume last session', true, 'session.auto_resume'),
+        txt('default session name', 'default', 'session.default_name'),
+      ]},
+    ];
+    case 'speech': return [
+      {card:'speech-to-text', desc:'client.json5 stt.* - persisted and read by sttProvider (fixes S-1)', rows:[
+        sw('enable speech-to-text', false, 'stt.enabled'),
+        sel('engine', 'whisper', ['whisper','parakeet','native'], 'stt.engine'),
+        sel('language', 'en', ['en','es','fr','de','en-gb'], 'stt.language'),
+        sw('auto-send transcription', false, 'stt.auto_send'),
+      ]},
+      {card:'text-to-speech', desc:'client.json5 tts.*', rows:[
+        sw('enable text-to-speech', false, 'tts.enabled'),
+        sel('engine', 'piper', ['piper','platform'], 'tts.engine'),
+        sel('voice', 'danny-medium', ['danny-medium','amy','lessac'], 'tts.voice'),
+        sw('interrupt on new message', false, 'tts.behavior.interrupt_on_new_msg'),
+        sw('queue messages', false, 'tts.behavior.queue_messages'),
+      ]},
+      {card:'notifications', desc:'local toast behaviour', rows:[
+        sw('do not disturb', false, 'notifications.do_not_disturb'),
+      ]},
+    ];
+    case 'orchestrator': return [
+      {card:'limits', desc:'meept.json5 orchestrator block', rows:[
+        num('max plan steps', '20', 'planner step cap', 'orch.max_plan_steps'),
+        num('max research steps', '10', '', 'orch.max_research_steps'),
+        num('planner timeout', '300', 'seconds', 'orch.planner_timeout'),
+        num('max handoff steps', '15', '', 'orch.max_handoff_steps'),
+        num('max steps per phase', '10', '', 'orch.max_steps_per_phase'),
+        num('max phases', '5', '', 'orch.max_phases'),
+      ]},
+      {card:'thresholds', desc:'0.0 to 1.0', rows:[
+        num('ambiguity threshold', '0.35', '0..1 - ask when confidence is below', 'orch.ambiguity_threshold'),
+        num('interview ambiguity threshold', '0.5', '0..1', 'orch.interview_ambiguity_threshold'),
+        num('token budget alert', '100000', 'tokens', 'orch.token_budget_alert'),
+        sw('handoff uses amendment', true, 'orch.handoff_use_amendment'),
+      ]},
+    ];
+    case 'models': return [
+      {card:'models.json5', desc:'raw editor, saved through POST /api/v1/config/models', rows:[
+        {raw:'models.json5', text:'// models.json5\n{\n  "default": "deepseek-v4.1-flash",\n  "aliases": {\n    "fast": "deepseek-v4.1-flash",\n  },\n}'},
+      ]},
+    ];
+    case 'users': return [
+      {card:'multi-user', desc:'awareness only - daemon exposes no user management routes', rows:[
+        {t:'statusrow', label:'multi-user', value:'off', hint:'set multiuser.enabled = true in meept.json5 and restart the daemon'},
+      ]},
+    ];
+    case 'files': return [
+      {card:'config files', desc:'raw editors - the editor lives in its own section, not below the fold', rows:[
+        {filechips:['client.json5','models.json5','menubar.json5','meept.json5'], active:3},
+        {raw:'meept.json5', text:'// meept.json5 - daemon main config\n{\n  orchestrator: { max_plan_steps: 20 },\n  multiuser: { enabled: false },\n}'},
+      ]},
+    ];
+  }
+  return [];
+}
+
+function toolsFlat(){ return TOOL_GROUPS.flatMap(g => g.items); }
+function toolById(id){ return toolsFlat().find(t => t.id === id); }
+
+function render() {
+  document.getElementById('railSettings').setAttribute('aria-current', S.view === 'settings' ? 'page' : 'false');
+  document.getElementById('railTools').setAttribute('aria-current', S.view === 'tools' ? 'page' : 'false');
+  document.getElementById('cr1').textContent = S.view;
+  document.getElementById('footctx').textContent = S.view;
+  document.getElementById('navtitle').textContent = S.view === 'settings' ? 'settings' : 'tools';
+  const nav = document.getElementById('navlist');
+  nav.innerHTML = '';
+  const f = S.filter.toLowerCase();
+
+  if (S.view === 'settings') {
+    for (const s of SETTINGS) {
+      if (f && !(s.label.includes(f) || s.desc.includes(f))) continue;
+      const b = document.createElement('button');
+      b.className = 'navitem' + (s.id === S.section ? ' active' : '');
+      b.innerHTML = '<span class="g">' + s.icon + '</span><span class="n">' + s.label + '</span>';
+      b.onclick = () => { S.section = s.id; render(); scrollTop(); };
+      nav.appendChild(b);
+    }
+    const cur = SETTINGS.find(s => s.id === S.section);
+    document.getElementById('ptitle').textContent = cur.label;
+    document.getElementById('psub').textContent = cur.desc;
+    document.getElementById('cr2').textContent = cur.label;
+    const acts = document.getElementById('pacts');
+    acts.innerHTML = '<button class="btn ghost">reload</button>';
+    acts.firstChild.onclick = () => { S.dirty.clear(); toast('reloaded from daemon'); render(); };
+    renderCards(rowsFor(S.section));
+  } else {
+    for (const g of TOOL_GROUPS) {
+      const items = g.items.filter(t => !f || t.label.includes(f) || t.desc.includes(f));
+      if (!items.length) continue;
+      const h = document.createElement('div'); h.className = 'navgroup'; h.textContent = g.g; nav.appendChild(h);
+      for (const t of items) {
+        const b = document.createElement('button');
+        b.className = 'navitem' + (t.id === S.tool ? ' active' : '');
+        b.innerHTML = '<span class="g">' + t.icon + '</span><span class="n">' + t.label + '</span>';
+        b.onclick = () => { S.tool = t.id; S.toolTab = 0; render(); scrollTop(); };
+        nav.appendChild(b);
+      }
+    }
+    const t = toolById(S.tool);
+    document.getElementById('ptitle').textContent = t.label;
+    document.getElementById('psub').textContent = t.desc;
+    document.getElementById('cr2').textContent = t.label;
+    const acts = document.getElementById('pacts');
+    acts.innerHTML = '<button class="btn ghost">refresh</button>';
+    acts.firstChild.onclick = () => toast('refreshed ' + t.label);
+    renderTool(t);
+  }
+  document.getElementById('savebar').classList.toggle('show', S.view === 'settings' && S.dirty.size > 0);
+  document.getElementById('savemsg').textContent = S.dirty.size + ' unsaved change' + (S.dirty.size === 1 ? '' : 's');
+}
+
+function renderCards(cards) {
+  const c = document.getElementById('content');
+  c.innerHTML = '';
+  const wrap = document.createElement('div'); wrap.className = 'cards';
+  for (const card of cards) {
+    const d = document.createElement('div'); d.className = 'card';
+    if (card.card) {
+      d.innerHTML = '<div class="cardhead"><div><div class="ct">' + card.card + '</div><div class="cd">' + (card.desc || '') + '</div></div></div>';
+    }
+    for (const row of card.rows) {
+      if (row.raw) {
+        const ta = document.createElement('textarea'); ta.className = 'raw'; ta.value = row.text; ta.spellcheck = false;
+        ta.oninput = () => { S.dirty.add('raw.' + row.raw); render(); };
+        d.appendChild(ta); continue;
+      }
+      if (row.filechips) {
+        const fr = document.createElement('div'); fr.className = 'row';
+        fr.innerHTML = '<div class="meta"><div class="lbl">file</div><div class="hint">pick the file to edit; only one editor is shown</div></div><div class="ctl"></div>';
+        const ctl = fr.querySelector('.ctl');
+        row.filechips.forEach((name, i) => {
+          const b = document.createElement('button');
+          b.className = 'btn' + (i === row.active ? ' pri' : '');
+          b.textContent = name;
+          b.onclick = () => mark('file.' + name);
+          ctl.appendChild(b);
+        });
+        d.appendChild(fr); continue;
+      }
+      if (row.t === 'statusrow') {
+        const fr = document.createElement('div'); fr.className = 'row';
+        fr.innerHTML = '<div class="meta"><div class="lbl">' + row.label + '</div><div class="hint">' + row.hint + '</div></div><div class="ctl"><span class="status off">' + row.value + '</span></div>';
+        d.appendChild(fr); continue;
+      }
+      d.appendChild(buildRow(row));
+    }
+    wrap.appendChild(d);
+  }
+  c.appendChild(wrap);
+  const note = document.createElement('div'); note.className = 'note';
+  note.innerHTML = '<b>variation a - section rail.</b> The shipped rail stays. The 288px context column becomes the section list for settings and tools. One section renders at a time as cards. Every boolean is a switch and every choice of five or fewer is a dropdown. One sticky save bar covers the whole page.';
+  c.appendChild(note);
+}
+
+function buildRow(r) {
+  const row = document.createElement('div'); row.className = 'row';
+  const meta = document.createElement('div'); meta.className = 'meta';
+  meta.innerHTML = '<div class="lbl">' + r.label + '</div>' + (r.hint ? '<div class="hint">' + r.hint + '</div>' : '');
+  row.appendChild(meta);
+  const ctl = document.createElement('div'); ctl.className = 'ctl';
+  const key = r.ctl.dirtyKey || r.label;
+  const dirty = S.dirty.has(key);
+  if (r.ctl.t === 'switch') {
+    const w = document.createElement('span'); w.className = 'tgwrap';
+    const st = document.createElement('span'); st.className = 'tgstate' + (r.ctl.v ? ' on' : ''); st.textContent = r.ctl.v ? 'on' : 'off';
+    const b = document.createElement('button'); b.className = 'tg' + (dirty ? ' is-dirty' : '');
+    b.setAttribute('role','switch'); b.setAttribute('aria-checked', String(r.ctl.v));
+    b.setAttribute('aria-label', r.label);
+    b.onclick = () => { r.ctl.v = !r.ctl.v; S.dirty.add(key); render(); };
+    w.appendChild(st); w.appendChild(b); ctl.appendChild(w);
+  } else if (r.ctl.t === 'select') {
+    const s = document.createElement('select'); s.className = 'ctl-select' + (dirty ? ' is-dirty' : '');
+    s.setAttribute('aria-label', r.label);
+    for (const o of r.ctl.opts) {
+      const op = document.createElement('option'); op.value = o; op.textContent = o;
+      if (o === r.ctl.v) op.selected = true;
+      s.appendChild(op);
+    }
+    s.onchange = () => { r.ctl.v = s.value; S.dirty.add(key); render(); };
+    ctl.appendChild(s);
+  } else if (r.ctl.t === 'text' || r.ctl.t === 'number') {
+    const i = document.createElement('input');
+    i.className = 'ctl-text' + (r.ctl.t === 'number' ? ' sm' : '') + (dirty ? ' is-dirty' : '');
+    i.value = r.ctl.v; i.type = r.ctl.t === 'number' ? 'number' : 'text';
+    i.setAttribute('aria-label', r.label);
+    i.oninput = () => { r.ctl.v = i.value; S.dirty.add(key); };
+    i.onblur = () => render();
+    ctl.appendChild(i);
+  }
+  row.appendChild(ctl);
+  return row;
+}
+
+function renderTool(t) {
+  const c = document.getElementById('content');
+  c.innerHTML = '';
+  const tabs = document.createElement('div'); tabs.className = 'tabs';
+  t.tabs.forEach((name, i) => {
+    const b = document.createElement('button');
+    b.className = i === S.toolTab ? 'active' : '';
+    b.textContent = name;
+    b.onclick = () => { S.toolTab = i; render(); };
+    tabs.appendChild(b);
+  });
+  c.appendChild(tabs);
+  const cards = document.createElement('div'); cards.className = 'cards'; cards.style.marginTop = '14px';
+  const d = document.createElement('div'); d.className = 'card';
+  if (t.id === 'memory') {
+    d.innerHTML = `
+      <div class="cardhead"><div><div class="ct">${t.tabs[S.toolTab]}</div>
+      <div class="cd">${S.toolTab === 0 ? 'search episodic and task memories' : 'review auto claims with promote or reject'}</div></div>
+      <span class="cg">${S.toolTab === 0 ? 'search' : 'queue: 3'}</span></div>
+      ${S.toolTab === 0 ? `
+      <div class="fieldrow"><input placeholder="search memories..." aria-label="search memories"><button class="btn pri">search</button></div>
+      <div class="listrow"><div class="lt"><b>project uses rail shell</b><span>episodic - 2h ago</span></div><span class="tag ok">high</span></div>
+      <div class="listrow"><div class="lt"><b>prefers hyphens over em-dashes</b><span>episodic - 1d ago</span></div><span class="tag">normal</span></div>`
+      : `<div class="listrow"><div class="lt"><b>claim: rail width is 68px</b><span>source: session 4f2a</span></div><button class="btn">reject</button><button class="btn pri">promote</button></div>
+      <div class="listrow"><div class="lt"><b>claim: gui uses meept palette by default</b><span>source: session 9b1c</span></div><button class="btn">reject</button><button class="btn pri">promote</button></div>`}`;
+  } else if (t.id === 'search') {
+    d.innerHTML = `<div class="cardhead"><div><div class="ct">search</div>
+      <div class="cd">scope is one dropdown (6 options) and mode is a switch</div></div></div>
+      <div class="fieldrow"><input placeholder="search query..." aria-label="search query">
+        <select class="ctl-select" style="min-width:120px" aria-label="scope"><option>all</option><option>sessions</option><option>messages</option><option>tasks</option><option>memories</option><option>plans</option></select>
+        <span class="tgwrap"><span class="tgstate on">sem</span><button class="tg" role="switch" aria-checked="true" aria-label="semantic search"></button></span>
+      </div>
+      <div class="listrow"><div class="lt"><b>settings panel review</b><span>session - 2026-12-26</span></div></div>`;
+  } else if (t.id === 'skills') {
+    d.innerHTML = `<div class="cardhead"><div><div class="ct">skill detail</div><div class="cd">form fields from the skill descriptor</div></div></div>
+      <div class="row"><div class="meta"><div class="lbl">target</div><div class="hint">select option</div></div><div class="ctl"><select class="ctl-select"><option>staging</option><option>production</option></select></div></div>
+      <div class="row"><div class="meta"><div class="lbl">dry run</div><div class="hint">boolean option is a switch, not a checkbox box</div></div><div class="ctl"><span class="tgwrap"><span class="tgstate">off</span><button class="tg" role="switch" aria-checked="false" aria-label="dry run"></button></span></div></div>
+      <div class="row"><div class="meta"><div class="lbl">query</div><div class="hint">free text</div></div><div class="ctl"><input class="ctl-text" value=""></div></div>`;
+  } else if (t.id === 'voice') {
+    d.innerHTML = `<div class="cardhead"><div><div class="ct">start a local call</div><div class="cd">one control per value: pick an employee, or choose manual id to reveal the field</div></div></div>
+      <div class="row"><div class="meta"><div class="lbl">employee</div><div class="hint">from the roster</div></div><div class="ctl"><select class="ctl-select"><option>agnes (agnes)</option><option>haru (haru)</option><option>manual id...</option></select></div></div>
+      <div class="row"><div class="meta"><div class="lbl">label</div><div class="hint">optional call label</div></div><div class="ctl"><input class="ctl-text" value=""></div></div>
+      <div class="row"><div class="meta"><div class="lbl">status</div><div class="hint">mic idle - no live calls</div></div><div class="ctl"><button class="btn pri">start call</button></div></div>`;
+  } else if (t.id === 'changes') {
+    d.innerHTML = `<div class="cardhead"><div><div class="ct">${t.tabs[S.toolTab]}</div><div class="cd">${S.toolTab === 0 ? 'pending changes with accept, reject, revert' : 'applied change journal'}</div></div></div>
+      <div class="listrow"><div class="lt"><b>internal/comm/http/server.go</b><span>+12 -4</span></div><button class="btn">reject</button><button class="btn pri">accept</button></div>
+      <div class="listrow"><div class="lt"><b>ui/flutter_ui/lib/features/settings/settings_panel.dart</b><span>+40 -18</span></div><button class="btn">reject</button><button class="btn pri">accept</button></div>`;
+  } else if (t.id === 'prompts') {
+    d.innerHTML = `<div class="cardhead"><div><div class="ct">library</div><div class="cd">list opens a detail inside the same shell, never a second Scaffold</div></div></div>
+      <div class="listrow"><div class="lt"><b>settings review</b><span>user tier</span></div><span class="tag">open</span></div>
+      <div class="listrow"><div class="lt"><b>plan review</b><span>system tier</span></div><span class="tag">open</span></div>`;
+  } else if (t.id === 'calendar') {
+    d.innerHTML = `<div class="cardhead"><div><div class="ct">agenda</div><div class="cd">create event opens a sectioned dialog</div></div></div>
+      <div class="listrow"><div class="lt"><b>rail shell review</b><span>today 14:00 - 15:00</span></div></div>
+      <div class="listrow"><div class="lt"><b>settings review</b><span>tomorrow 09:00 - 09:30</span></div></div>`;
+  } else if (t.id === 'metrics') {
+    d.innerHTML = `<div class="cardhead"><div><div class="ct">overview</div><div class="cd">sections stack as cards with anchors (tokens, models, agents, grades)</div></div></div>
+      <div class="listrow"><div class="lt"><b>tokens today</b><span>184k in - 22k out</span></div></div>
+      <div class="listrow"><div class="lt"><b>top model</b><span>deepseek-v4.1-flash - 61%</span></div></div>`;
+  } else if (t.id === 'branches') {
+    d.innerHTML = `<div class="cardhead"><div><div class="ct">branches</div><div class="cd">project branches</div></div></div>
+      <div class="listrow"><div class="lt"><b>main</b><span>current - upstream/main</span></div><span class="tag ok">current</span></div>
+      <div class="listrow"><div class="lt"><b>gui-layout-explore</b><span>3 commits ahead</span></div><button class="btn">checkout</button></div>`;
+  } else if (t.id === 'reflection') {
+    d.innerHTML = `<div class="cardhead"><div><div class="ct">proposals</div><div class="cd">apply or skip</div></div></div>
+      <div class="listrow"><div class="lt"><b>tighten settings copy</b><span>target: prompts/settings</span></div><button class="btn">skip</button><button class="btn pri">apply</button></div>`;
+  } else if (t.id === 'kanban') {
+    d.innerHTML = `<div class="cardhead"><div><div class="ct">board</div><div class="cd">work-item board</div></div></div>
+      <div class="listrow"><div class="lt"><b>settings review</b><span>column: review</span></div></div>
+      <div class="listrow"><div class="lt"><b>tools launcher</b><span>column: backlog</span></div></div>`;
+  }
+  cards.appendChild(d); c.appendChild(cards);
+  const note = document.createElement('div'); note.className = 'note';
+  note.innerHTML = '<b>tools in variation a.</b> The section list groups tools (recall, work, observe, board) and the centre pane keeps the shared tool panel chrome: back, title, actions, section tabs. Search and branches now appear in the list; settings appears only on the rail.';
+  c.appendChild(note);
+}
+
+function mark(key) { S.dirty.add(key); render(); }
+function scrollTop() { const c = document.getElementById('content'); if (c) c.scrollTop = 0; }
+function toast(msg) {
+  const bar = document.getElementById('savebar');
+  document.getElementById('savemsg').textContent = msg;
+  bar.classList.add('show');
+  S.dirty.clear();
+}
+
+document.getElementById('railSettings').onclick = () => { S.view = 'settings'; S.filter = ''; document.getElementById('q').value = ''; render(); };
+document.getElementById('railTools').onclick = () => { S.view = 'tools'; S.filter = ''; document.getElementById('q').value = ''; render(); };
+document.getElementById('q').oninput = e => { S.filter = e.target.value.trim(); document.getElementById('navq').value = e.target.value; render(); };
+document.getElementById('navq').oninput = e => { S.filter = e.target.value.trim(); document.getElementById('q').value = e.target.value; render(); };
+document.getElementById('save').onclick = () => {
+  document.getElementById('savemsg').textContent = 'saved ' + S.dirty.size + ' change' + (S.dirty.size === 1 ? '' : 's');
+  S.dirty.clear();
+  const bar = document.getElementById('savebar');
+  bar.classList.remove('show');
+  setTimeout(() => { render(); }, 150);
+};
+document.getElementById('discard').onclick = () => { S.dirty.clear(); render(); };
+render();
+</script>
+</body>
+</html>
