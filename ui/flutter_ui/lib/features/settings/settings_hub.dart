@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../providers/client_config_provider.dart';
 import '../../providers/tool_exit_guard.dart';
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
@@ -20,9 +21,10 @@ typedef SettingsValueWriter = Future<void> Function(String key, dynamic value);
 /// Settings command hub: left list of high-level sections, right pane with
 /// the selected section's topic cards (C1/C3, mockup variation C2).
 ///
-/// The hub does not import the client config store directly: dotted client
-/// keys are bound through [readValue]/[writeValue], which the settings host
-/// supplies once the shared client config provider exists.
+/// Dotted client keys default-bind to the shared [clientConfigProvider]
+/// (read through `read`, written through `setValue` with an immediate PATCH).
+/// [readValue]/[writeValue] override that binding when a host supplies its
+/// own. The hub never calls `load()` itself.
 class SettingsHub extends ConsumerStatefulWidget {
   const SettingsHub({
     super.key,
@@ -83,9 +85,25 @@ class _SettingsHubState extends ConsumerState<SettingsHub> {
   /// A row binds to the shared config store only when its key has a dot.
   bool _isBound(SettingRowSpec row) => row.key.contains('.');
 
+  /// Reads a dotted key through the host reader when supplied, else the
+  /// shared client config store.
+  dynamic _boundValue(String key) {
+    final reader = widget.readValue;
+    if (reader != null) return reader(key);
+    return ref.read(clientConfigProvider).read(key);
+  }
+
+  /// Writes a dotted key through the host writer when supplied, else the
+  /// shared client config store (which PATCHes immediately).
+  Future<void> _boundWrite(String key, dynamic value) {
+    final writer = widget.writeValue;
+    if (writer != null) return writer(key, value);
+    return ref.read(clientConfigProvider.notifier).setValue(key, value);
+  }
+
   dynamic _rawValue(SettingRowSpec row) {
     if (_edited.containsKey(row.key)) return _edited[row.key];
-    final bound = widget.readValue?.call(row.key);
+    final bound = _isBound(row) ? _boundValue(row.key) : null;
     if (bound != null) return bound;
     return row.initial;
   }
@@ -135,9 +153,25 @@ class _SettingsHubState extends ConsumerState<SettingsHub> {
     return keys;
   }
 
-  void _setValue(SettingRowSpec row, dynamic value) {
+  /// Records a row edit. Bound rows write immediately through the value
+  /// binder (the client config store PATCHes each change) and then rely on
+  /// the provider state for the displayed value; unbound rows stay in the
+  /// dirty set for the save bar.
+  Future<void> _setValue(SettingRowSpec row, dynamic value) async {
     setState(() => _edited[row.key] = value);
     widget.onDirtyChanged?.call(_edited.length);
+    if (!_isBound(row)) return;
+    try {
+      await _boundWrite(row.key, value);
+      if (!mounted) return;
+      setState(() {
+        _edited.remove(row.key);
+      });
+      widget.onDirtyChanged?.call(_edited.length);
+    } catch (_) {
+      // Keep the optimistic edit visible so the save bar offers retry or
+      // discard when the write failed.
+    }
   }
 
   Future<void> _save(SettingsSection section) async {
@@ -183,6 +217,9 @@ class _SettingsHubState extends ConsumerState<SettingsHub> {
   @override
   Widget build(BuildContext context) {
     final palette = CyberpunkColors.active;
+    // Rebuild when the shared client config store changes (initial load or a
+    // write's re-read) so bound rows show the stored value.
+    ref.watch(clientConfigProvider);
     final sections = widget.sections;
     if (sections.isEmpty) {
       return Center(

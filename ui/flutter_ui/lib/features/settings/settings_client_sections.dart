@@ -1,0 +1,480 @@
+import 'package:flutter/material.dart';
+
+import 'settings_model.dart';
+
+/// Client-side settings sections (C1/C2): connection, appearance, chat,
+/// speech, notifications and keybindings.
+///
+/// Rows whose key contains a dot map straight onto client.json5 and are
+/// auto-bound by [SettingsHub] to the shared client config store. Rows whose
+/// key has no dot are display-only here (the daemon and connection sections
+/// are wired elsewhere).
+List<SettingsSection> clientSettingsSections() {
+  return const <SettingsSection>[
+    SettingsSection(
+      id: 'connection',
+      icon: Icons.swap_horiz,
+      label: 'connection',
+      help: 'daemon address and api token on this machine',
+      topics: <SettingTopic>[
+        SettingTopic(
+          title: 'daemon',
+          help: 'where the gui reaches the daemon',
+          rows: <SettingRowSpec>[
+            SettingRowSpec(
+              key: 'connection-host',
+              label: 'daemon host',
+              help:
+                  'the address of the daemon. use localhost when the daemon '
+                  'runs on this computer',
+              hint: 'hostname or ip of the machine running meept',
+              kind: SettingKind.text,
+              initial: 'localhost',
+            ),
+            SettingRowSpec(
+              key: 'connection-port',
+              label: 'daemon port',
+              help:
+                  'the http port the daemon listens on. change it only if '
+                  'the daemon config uses a different port',
+              hint: 'api port, default 8081',
+              kind: SettingKind.number,
+              initial: '8081',
+            ),
+          ],
+        ),
+        SettingTopic(
+          title: 'api token',
+          help: 'stored in the macOS keychain',
+          rows: <SettingRowSpec>[
+            SettingRowSpec(
+              key: 'connection-token',
+              label: 'api token',
+              help:
+                  'the shared secret for this client. generate one with '
+                  'meept token generate --save on the daemon host',
+              hint: 'required when the daemon has auth enabled',
+              kind: SettingKind.secret,
+              initial: '',
+            ),
+            SettingRowSpec(
+              key: 'connection-token-status',
+              label: 'token status',
+              help:
+                  'shows whether a token is saved in the keychain. a default '
+                  'dev key warning appears here when the well-known key is '
+                  'in use',
+              hint: 'no token configured',
+              kind: SettingKind.status,
+              initial: 'off',
+            ),
+          ],
+        ),
+      ],
+    ),
+    SettingsSection(
+      id: 'appearance',
+      icon: Icons.palette_outlined,
+      label: 'appearance',
+      help: 'theme palette, markdown rendering, chrome and timestamps',
+      topics: <SettingTopic>[
+        SettingTopic(
+          title: 'palette',
+          help: 'colour variant and background image for the whole app',
+          rows: <SettingRowSpec>[
+            SettingRowSpec(
+              key: 'rendering.ui_theme',
+              label: 'palette',
+              help:
+                  'the colour variant. meept is the house palette. the change '
+                  'previews live and is saved when you press save',
+              hint: 'applies immediately and is saved for this client',
+              kind: SettingKind.choice,
+              options: <String>['meept', 'cyberpunk', 'midnight', 'paper'],
+              initial: 'meept',
+            ),
+          ],
+        ),
+        SettingTopic(
+          title: 'markdown rendering',
+          help: 'how assistant replies render in chat',
+          rows: <SettingRowSpec>[
+            SettingRowSpec(
+              key: 'rendering.markdown',
+              label: 'markdown rendering',
+              help:
+                  'render replies as markdown. turn off to read the raw text '
+                  'exactly as the model sent it',
+              hint: 'headings, lists, code blocks and tables',
+              kind: SettingKind.toggle,
+              initial: 'true',
+            ),
+            SettingRowSpec(
+              key: 'rendering.syntax_highlighting',
+              label: 'syntax highlighting',
+              help:
+                  'highlights fenced code blocks using the language tag. '
+                  'turn off for plain monochrome code',
+              hint: 'colour code blocks by language',
+              kind: SettingKind.toggle,
+              initial: 'true',
+            ),
+            SettingRowSpec(
+              key: 'rendering.word_wrap',
+              label: 'word wrap',
+              help:
+                  'wraps long lines to the column width. turn off to keep '
+                  'one line per source line with a horizontal scroll',
+              hint: 'wrap long lines instead of scrolling sideways',
+              kind: SettingKind.toggle,
+              initial: 'true',
+            ),
+          ],
+        ),
+        SettingTopic(
+          title: 'chrome',
+          help: 'header and sidebar panels',
+          rows: <SettingRowSpec>[
+            SettingRowSpec(
+              key: 'rendering.show_header',
+              label: 'show header',
+              help:
+                  'shows the session title bar above the conversation. hide '
+                  'it to give the messages more vertical space',
+              hint: 'session header above the conversation',
+              kind: SettingKind.toggle,
+              initial: 'true',
+            ),
+            SettingRowSpec(
+              key: 'rendering.sidebar_animation',
+              label: 'sidebar animation',
+              help:
+                  'plays the dispatch animation in the sidebar while a turn '
+                  'runs. turn off for a static view',
+              hint: 'animated dispatch visualisation',
+              kind: SettingKind.toggle,
+              initial: 'true',
+            ),
+            SettingRowSpec(
+              key: 'rendering.sidebar.show_metrics',
+              label: 'show metrics sparklines',
+              help:
+                  'shows small sparkline charts in the sidebar. turn off if '
+                  'you do not use the sidebar metrics',
+              hint: 'token and cost sparklines in the sidebar',
+              kind: SettingKind.toggle,
+              initial: 'true',
+            ),
+            SettingRowSpec(
+              key: 'rendering.sidebar.show_activity_feed',
+              label: 'show activity feed',
+              help:
+                  'shows the recent event feed in the sidebar. turn off to '
+                  'keep only the status panels',
+              hint: 'recent events in the sidebar',
+              kind: SettingKind.toggle,
+              initial: 'true',
+            ),
+          ],
+        ),
+        SettingTopic(
+          title: 'timestamps',
+          help: 'time zone used for agent quota times',
+          rows: <SettingRowSpec>[
+            SettingRowSpec(
+              key: 'rendering.time_display',
+              label: 'quota timestamps',
+              help:
+                  'chooses which clock the hh:mm quota reset times use. daemon '
+                  'is the daemon machine local time and local converts to '
+                  'this device',
+              hint: 'daemon time is the default; local uses this device zone',
+              kind: SettingKind.choice,
+              options: <String>['daemon', 'local'],
+              initial: 'daemon',
+            ),
+          ],
+        ),
+      ],
+    ),
+    SettingsSection(
+      id: 'chat',
+      icon: Icons.chat_bubble_outline,
+      label: 'chat',
+      help: 'verbosity, scrolling, stalled-turn window and session start',
+      topics: <SettingTopic>[
+        SettingTopic(
+          title: 'progress output',
+          help: 'how much detail the chat shows while a turn runs',
+          rows: <SettingRowSpec>[
+            SettingRowSpec(
+              key: 'chat.verbosity',
+              label: 'verbosity',
+              help:
+                  'quiet hides progress notes, normal shows the summary and '
+                  'verbose shows every step',
+              hint: 'quiet, normal or verbose progress output',
+              kind: SettingKind.choice,
+              options: <String>['quiet', 'normal', 'verbose'],
+              initial: 'normal',
+            ),
+          ],
+        ),
+        SettingTopic(
+          title: 'scrolling',
+          help: 'mouse wheel and text selection behaviour',
+          rows: <SettingRowSpec>[
+            SettingRowSpec(
+              key: 'chat.scroll_speed',
+              label: 'scroll speed',
+              help:
+                  'how many lines one mouse wheel notch scrolls. the default '
+                  'is three lines per notch',
+              hint: 'lines moved per mouse wheel step',
+              kind: SettingKind.number,
+              initial: '3',
+            ),
+            SettingRowSpec(
+              key: 'chat.auto_copy_on_release',
+              label: 'auto-copy on release',
+              help:
+                  'copies any text you drag-select to the clipboard on mouse '
+                  'release. off by default to avoid overwriting the clipboard',
+              hint: 'copy selected text as soon as you release the mouse',
+              kind: SettingKind.toggle,
+              initial: 'false',
+            ),
+          ],
+        ),
+        SettingTopic(
+          title: 'stalled turns',
+          help: 'when the chat flags a turn that produced no output',
+          rows: <SettingRowSpec>[
+            SettingRowSpec(
+              key: 'chat.liveness_timeout_seconds',
+              label: 'liveness timeout',
+              help:
+                  'if a submitted turn sends no progress or result for this '
+                  'many seconds the chat shows a stalled badge. set zero to '
+                  'turn the check off',
+              hint: 'seconds before a quiet turn is flagged; 0 disables',
+              kind: SettingKind.number,
+              initial: '120',
+            ),
+          ],
+        ),
+        SettingTopic(
+          title: 'session',
+          help: 'startup behaviour',
+          rows: <SettingRowSpec>[
+            SettingRowSpec(
+              key: 'session.auto_resume',
+              label: 'auto-resume last session',
+              help:
+                  'on launch resumes the most recent session in the current '
+                  'project. turn off to always start on a new session',
+              hint: 'reopen the most recent session on launch',
+              kind: SettingKind.toggle,
+              initial: 'true',
+            ),
+            SettingRowSpec(
+              key: 'session.default_name',
+              label: 'default session name',
+              help:
+                  'the name used when you open a new session without typing '
+                  'one yourself',
+              hint: 'name given to new sessions',
+              kind: SettingKind.text,
+              initial: 'default',
+            ),
+          ],
+        ),
+      ],
+    ),
+    SettingsSection(
+      id: 'speech',
+      icon: Icons.mic_none,
+      label: 'speech',
+      help: 'speech-to-text and text-to-speech engines',
+      topics: <SettingTopic>[
+        SettingTopic(
+          title: 'speech-to-text',
+          help: 'dictate into the composer',
+          rows: <SettingRowSpec>[
+            SettingRowSpec(
+              key: 'stt.enabled',
+              label: 'enable speech-to-text',
+              help:
+                  'turns on dictation. the chosen engine and language are '
+                  'used when you start a recording',
+              hint: 'show the mic control in the composer',
+              kind: SettingKind.toggle,
+              initial: 'false',
+            ),
+            SettingRowSpec(
+              key: 'stt.engine',
+              label: 'engine',
+              help:
+                  'which speech recogniser runs. whisper and parakeet run on '
+                  'the daemon host and native uses the operating system '
+                  'recogniser',
+              hint: 'whisper, parakeet or the platform recogniser',
+              kind: SettingKind.choice,
+              options: <String>['whisper', 'parakeet', 'native'],
+              initial: 'whisper',
+            ),
+            SettingRowSpec(
+              key: 'stt.language',
+              label: 'language',
+              help:
+                  'the expected spoken language. pick the closest match for '
+                  'better recognition accuracy',
+              hint: 'spoken language code',
+              kind: SettingKind.choice,
+              options: <String>['en', 'es', 'fr', 'de', 'en-gb'],
+              initial: 'en',
+            ),
+            SettingRowSpec(
+              key: 'stt.auto_send',
+              label: 'auto-send transcription',
+              help:
+                  'when on the transcript is sent as a message immediately. '
+                  'when off it lands in the composer so you can edit it',
+              hint: 'send the text as soon as recording stops',
+              kind: SettingKind.toggle,
+              initial: 'false',
+            ),
+          ],
+        ),
+        SettingTopic(
+          title: 'text-to-speech',
+          help: 'read replies aloud',
+          rows: <SettingRowSpec>[
+            SettingRowSpec(
+              key: 'tts.enabled',
+              label: 'enable text-to-speech',
+              help:
+                  'turns on spoken replies. each reply is queued or '
+                  'interrupted per the behaviour below',
+              hint: 'speak assistant replies',
+              kind: SettingKind.toggle,
+              initial: 'false',
+            ),
+            SettingRowSpec(
+              key: 'tts.engine',
+              label: 'engine',
+              help:
+                  'which voice engine speaks. piper uses the daemon voice '
+                  'models and platform uses the operating system voice',
+              hint: 'piper or the platform voice',
+              kind: SettingKind.choice,
+              options: <String>['piper', 'platform'],
+              initial: 'piper',
+            ),
+            SettingRowSpec(
+              key: 'tts.voice',
+              label: 'voice',
+              help:
+                  'the voice identity used for speech. voices are registered '
+                  'on the daemon host',
+              hint: 'voice model name',
+              kind: SettingKind.choice,
+              options: <String>['danny-medium', 'amy', 'lessac'],
+              initial: 'danny-medium',
+            ),
+            SettingRowSpec(
+              key: 'tts.behavior.interrupt_on_new_msg',
+              label: 'interrupt on new message',
+              help:
+                  'when on a new reply cuts off the one being spoken. when '
+                  'off the new reply waits its turn',
+              hint: 'stop the current speech when a new reply arrives',
+              kind: SettingKind.toggle,
+              initial: 'false',
+            ),
+            SettingRowSpec(
+              key: 'tts.behavior.queue_messages',
+              label: 'queue messages',
+              help:
+                  'queues replies instead of dropping them while the engine '
+                  'is currently speaking aloud',
+              hint: 'hold replies and speak them in order',
+              kind: SettingKind.toggle,
+              initial: 'false',
+            ),
+          ],
+        ),
+      ],
+    ),
+    SettingsSection(
+      id: 'notifications',
+      icon: Icons.notifications_none,
+      label: 'notifications',
+      help: 'local toast behaviour on this client',
+      topics: <SettingTopic>[
+        SettingTopic(
+          title: 'toasts',
+          help: 'pop-up notifications from the app',
+          rows: <SettingRowSpec>[
+            SettingRowSpec(
+              key: 'notifications.do_not_disturb',
+              label: 'do not disturb',
+              help:
+                  'suppresses local toast pop-ups on this client. it does not '
+                  'change the daemon side event emission',
+              hint: 'suppress local toast notifications',
+              kind: SettingKind.toggle,
+              initial: 'false',
+            ),
+          ],
+        ),
+      ],
+    ),
+    SettingsSection(
+      id: 'keybindings',
+      icon: Icons.keyboard_alt_outlined,
+      label: 'keybindings',
+      help: 'escape behaviour and vim keys (shared client config)',
+      topics: <SettingTopic>[
+        SettingTopic(
+          title: 'mode',
+          help: 'keyboard behaviour in the composer',
+          rows: <SettingRowSpec>[
+            SettingRowSpec(
+              key: 'keybindings.escape_behavior',
+              label: 'escape behavior',
+              help:
+                  'what the escape key does in the composer. once clears the '
+                  'input and twice also stops a running turn on the second '
+                  'press, off does nothing',
+              hint: 'once clears input, twice stops the turn',
+              kind: SettingKind.choice,
+              options: <String>['once', 'twice', 'off'],
+              initial: 'once',
+            ),
+            SettingRowSpec(
+              key: 'vim.enabled',
+              label: 'vim keys',
+              help:
+                  'turns on vim style editing in the composer. normal, insert '
+                  'and visual modes become available',
+              hint: 'use vim motions and modes in the composer',
+              kind: SettingKind.toggle,
+              initial: 'false',
+            ),
+            SettingRowSpec(
+              key: 'keybindings.command_mode',
+              label: 'command mode key',
+              help:
+                  'the key chord that enters command mode. leave the default '
+                  'unless it clashes with another app',
+              hint: 'key that opens command mode',
+              kind: SettingKind.text,
+              initial: 'ctrl+x',
+            ),
+          ],
+        ),
+      ],
+    ),
+  ];
+}
