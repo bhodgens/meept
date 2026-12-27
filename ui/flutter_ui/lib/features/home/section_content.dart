@@ -12,7 +12,6 @@ import '../chat/chat_tab.dart';
 import '../overwatch/overwatch_tab.dart';
 import '../plans/plans_tab.dart';
 import '../queue/queue_tab.dart' as queue;
-import '../sessions/sessions_overview_tab.dart';
 import '../tasks/tasks_tab.dart';
 import '../../widgets/background_image.dart';
 
@@ -42,8 +41,11 @@ class SectionContent extends ConsumerWidget {
           return const _NoSessionPlaceholder();
         }
         return ChatTab(sessionId: session.id);
-      case GuiSection.sessions:
-        return const SessionsOverviewTab();
+      // GuiSection's retired sessions member (stages 6-8, 2026-12-27): the
+      // sessions TAB is
+      // retired — chat IS the sessions home, `/sessions` redirects to the
+      // chat shell with the column open, and the enum no longer carries a
+      // `sessions` member. No case here any more.
       case GuiSection.plans:
         return const PlansTab();
       case GuiSection.tasks:

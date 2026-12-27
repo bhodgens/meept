@@ -23,16 +23,17 @@ void main() {
       ),
     );
     await tester.pump();
-    // 18 = six section rows (sessions[chat section, wave B 2026-12-26
-    // rename], sessions[sessions section], plans, tasks, agents, overwatch)
+    // 17 = five section rows (sessions[chat section — the ONLY 'sessions'
+    // row since consolidation stages 6-8, 2026-12-27 retired the old
+    // sessions section], plans, tasks, agents, overwatch)
     // + twelve actions. Leaf 01-04 of the 20261219-gui-rail-shell tree added
     // overwatch and search and moved voice p -> w, taking it from 16.
-    expect(CommandPalette.defaultItems.length, 18);
-    // Wave B (2026-12-26): the chat section's display label is now
-    // 'sessions', so the palette carries TWO 'sessions' rows (the chat
-    // section on 'c' and the sessions section on 's'); no 'chat' row remains.
+    expect(CommandPalette.defaultItems.length, 17);
+    // Wave B (2026-12-26) renamed the chat section's display label to
+    // 'sessions'; stages 6-8 (2026-12-27) retired the duplicate sessions
+    // section — exactly ONE 'sessions' row remains and no 'chat' row.
     expect(find.text('chat'), findsNothing);
-    expect(find.text('sessions'), findsNWidgets(2));
+    expect(find.text('sessions'), findsOneWidget);
     expect(find.text('agents'), findsOneWidget);
     expect(find.text('new session'), findsOneWidget);
     expect(find.text('find…'), findsOneWidget);
@@ -174,8 +175,10 @@ void main() {
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pump();
-    // Index 1 = sessions.
-    expect(selected?.label, 'sessions');
+    // Index 1 = plans (stages 6-8, 2026-12-27: the list shrank to 17 rows;
+    // index 0 is 'sessions' on 'c', index 1 is 'plans' on 'l').
+    expect(selected?.label, 'plans');
+    expect(selected?.keybinding, 'l');
   });
 
   testWidgets('click activates the tapped item', (tester) async {
@@ -267,9 +270,9 @@ void main() {
       await tester.enterText(find.byType(TextField), 'session');
       await tester.pump();
 
-      // Matches "sessions" (both rows — the chat section's wave B 2026-12-26
-      // display label is 'sessions' too) — but not plans/tasks/agents.
-      expect(find.text('sessions'), findsNWidgets(2));
+      // Matches "sessions" (the chat section's row — the only one since
+      // stages 6-8, 2026-12-27) — but not plans/tasks/agents.
+      expect(find.text('sessions'), findsOneWidget);
       expect(find.text('chat'), findsNothing);
       expect(find.text('plans'), findsNothing);
       expect(find.text('tasks'), findsNothing);
@@ -366,7 +369,8 @@ void main() {
       // Wave B (2026-12-26): the chat section row is labelled 'sessions'
       // now; no 'chat' row exists in the unfiltered list either.
       expect(find.text('chat'), findsNothing);
-      expect(find.text('sessions'), findsNWidgets(2));
+      // Stages 6-8 (2026-12-27): one 'sessions' row (the chat section).
+      expect(find.text('sessions'), findsOneWidget);
       expect(find.text('plans'), findsOneWidget);
       expect(find.text('agents'), findsOneWidget);
     });
@@ -409,7 +413,8 @@ void main() {
       expect(controller.offset, 0);
 
       // Every item but the first in a ~180px list viewport: walk to the last
-      // row (18 rows since leaf 01-04 added overwatch + search).
+      // row (17 rows since leaf 01-04 added overwatch + search; stages
+      // 6-8, 2026-12-27 took it from 18 by retiring the sessions row).
       for (var i = 0; i < CommandPalette.defaultItems.length - 1; i++) {
         await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
         await tester.pumpAndSettle();
@@ -443,9 +448,9 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.pumpAndSettle();
       expect(controller.offset, 0);
-      // Wave B (2026-12-26): index 0 is the chat section, now labelled
-      // 'sessions'.
-      expect(find.text('sessions'), findsWidgets);
+      // Wave B (2026-12-26) + stages 6-8 (2026-12-27): index 0 is the chat
+      // section, labelled 'sessions' — the only such row.
+      expect(find.text('sessions'), findsOneWidget);
     });
 
     testWidgets('filter change keeps the selection visible', (tester) async {

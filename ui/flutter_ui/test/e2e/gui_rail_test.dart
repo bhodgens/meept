@@ -12,8 +12,10 @@
 // Key contract pinned here (the app has no public widget API for a rail
 // entry, so the widget test needs stable handles): the rail container is
 // `rail`, each section entry is `rail-<section name>` using the enum member
-// name verbatim (`rail-chat`, `rail-sessions`, ...), the tools entry is
-// `rail-tools` and the settings entry is `rail-settings`. Keys are the
+// name verbatim (`rail-chat`, `rail-plans`, ...), the tools entry is
+// `rail-tools` and the settings entry is `rail-settings`. AMENDED
+// 2026-12-27 (consolidation stages 6-8): there is no `rail-sessions` —
+// the chat section IS the sessions entry. Keys are the
 // established test seam in this repo (see lib/features/settings/*_key.dart).
 //
 // Shell pumping goes through the REAL router so the test never invents a
@@ -25,14 +27,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:meept_ui/core/gui_section.dart' show kSectionLabels;
-import 'package:meept_ui/core/router.dart';
-import 'package:meept_ui/features/home/gui_shell.dart'
-    show GuiSection, kSectionRoutes;
+import 'package:meept_ui/core/router.dart' show buildRouter;
+import 'package:meept_ui/features/home/gui_shell.dart' show GuiSection;
 import 'package:meept_ui/features/home/widgets/gui_rail.dart' show GuiRail;
 import 'package:meept_ui/features/home/widgets/gui_topbar.dart'
     show GuiBrandCell, GuiTopBar;
-import 'package:meept_ui/features/settings/settings_panel.dart'
-    show SettingsPanel;
 
 import 'pump_app.dart';
 import 'stub_daemon.dart';
@@ -91,7 +90,7 @@ void main() {
           reason: 'GUI-C1/C2: the rail must carry a ${section.name} entry',
         );
       }
-      // Exactly ten keyed rail entries: the eight sections + tools +
+      // Exactly nine keyed rail entries: the seven sections + tools +
       // settings. An extra rail entry means a section the model does not own.
       final keyedEntries = find.descendant(
         of: find.byType(GuiRail),
@@ -103,10 +102,13 @@ void main() {
       );
       expect(
         keyedEntries,
-        findsNWidgets(10),
+        findsNWidgets(9),
         reason:
-            '8 sections (GUI-C1 + automations, leaf 04/02) + tools + '
-            'settings (R5), no extras',
+            // AMENDED 2026-12-27 (consolidation stages 6-8): 7 sections —
+            // the old sessions section merged into chat, so 8 -> 7 —
+            // + tools + settings (R5), no extras.
+            '7 sections (GUI-C1 minus the retired sessions section, '
+            'stages 6-8 2026-12-27) + tools + settings (R5), no extras',
       );
     });
 
@@ -175,7 +177,7 @@ void main() {
       // pending-timer teardown failure). A rail test must not depend on the
       // settings page's network.
       // Route-to-surface coverage now lives in gui_shell_test.dart, which
-      // asserts all seven frozen paths resolve through the router. What this
+      // asserts all frozen paths resolve through the router. What this
       // test still owns is the geometry above: settings sits immediately below
       // tools in the same column. That is the R5 claim that belongs here.
       expect(
@@ -318,6 +320,3 @@ void main() {
     });
   });
 }
-
-// SettingsPanel is the shipped /settings surface; imported here rather than
-// through a route helper because the assertion is on the rendered widget.

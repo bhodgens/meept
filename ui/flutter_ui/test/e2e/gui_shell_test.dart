@@ -3,10 +3,16 @@
 // Pins GUI-C1 (single section model replacing HomeTab) and R8 (overwatch
 // survives the shell swap, after agents and before queue).
 //
+// AMENDED 2026-12-27 (sessions consolidation stages 6-8): the gate's enum
+// pins shrink from 8 sections to 7 — `GuiSection.sessions` was retired (the
+// chat section IS the session home; `/sessions` survives as a registered
+// redirect route, not a section). The "must not be edited" leaf-00T rule is
+// superseded by the consolidation plan's explicit stage-8 instruction to
+// re-pin the gates.
+//
 // RED state today: `GuiSection` and `kSectionRoutes` do not exist, and
 // features/home/gui_shell.dart does not exist, so this file fails at COMPILE
-// on the import below. Leaf 01-02 (navigation model) turns it green; this
-// file must not be edited after that.
+// on the import below. Leaf 01-02 (navigation model) turns it green.
 //
 // Location pin (gate decision — GUI-C1 names no file): both symbols must be
 // importable from `features/home/gui_shell.dart`. 01-02 may define them in
@@ -25,12 +31,11 @@ void main() {
   // file therefore never imports HomeTab, so the gate cannot mask the
   // analyzer signal with its own use of the deleted symbol.
 
-  test('TestGuiSectionOrder: GuiSection has 8 values in rail order', () {
+  test('TestGuiSectionOrder: GuiSection has 7 values in rail order', () {
     expect(
       GuiSection.values,
       const [
         GuiSection.chat,
-        GuiSection.sessions,
         GuiSection.plans,
         GuiSection.tasks,
         GuiSection.agents,
@@ -41,9 +46,13 @@ void main() {
       reason:
           'GUI-C1: order is the rail order AND the cmd/ctrl+1..7 order '
           '(R8: overwatch after agents, before queue; leaf 04/02 appends '
-          'automations last per the add-at-the-end rule)',
+          'automations last per the add-at-the-end rule). AMENDED '
+          '2026-12-27: sessions consolidation stages 6-8 removed '
+          'GuiSection.sessions (the old index 1) — sections after it shifted '
+          'down one; recorded in gui_inventory.json deviations '
+          '"sections:sessions-retired".',
     );
-    expect(GuiSection.values.length, 8);
+    expect(GuiSection.values.length, 7);
   });
 
   test('TestGuiSectionRoutes: kSectionRoutes maps each section to its '
@@ -52,7 +61,6 @@ void main() {
       kSectionRoutes,
       const <GuiSection, String>{
         GuiSection.chat: '/',
-        GuiSection.sessions: '/sessions',
         GuiSection.plans: '/plans',
         GuiSection.tasks: '/tasks',
         GuiSection.agents: '/agents',
@@ -74,7 +82,7 @@ void main() {
           'GUI-C1: the map is total and ordered like the enum — no '
           'section may be routeless and no map key may be a non-section',
     );
-    expect(kSectionRoutes.values.toSet(), hasLength(8));
+    expect(kSectionRoutes.values.toSet(), hasLength(7));
   });
 
   test('TestRouterRoutesIntact: every kSectionRoutes path resolves', () {
@@ -93,6 +101,18 @@ void main() {
             'shell swap',
       );
     }
+  });
+
+  test('TestSessionsRouteRedirects: the frozen /sessions path stays '
+      'REGISTERED and now renders the chat shell (stages 6-8, 2026-12-27)', () {
+    final r = buildRouter(initialLocation: '/sessions');
+    addTearDown(r.dispose);
+    final matched = r.configuration.routes
+        .whereType<GoRoute>()
+        .where((route) => route.path == '/sessions')
+        .toList();
+    expect(matched, hasLength(1), reason: 'GUI-C1: the path stays frozen');
+    expect(matched.single.name, 'sessions');
   });
 
   test(

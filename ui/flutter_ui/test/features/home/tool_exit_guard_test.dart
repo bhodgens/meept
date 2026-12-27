@@ -144,10 +144,17 @@ GoRouter _menuRouter() => GoRouter(
   ],
 );
 
-/// Router for the shell harness. `/sessions` is a marker route so the test
-/// can see the switch happen.
-GoRouter _homeRouter() => GoRouter(
-  initialLocation: '/',
+/// Router for the shell harness. `/plans` is a marker route so the test can
+/// see the switch happen.
+///
+// AMENDED 2026-12-27 (consolidation stages 6-8): the shell's rail now has a
+// single 'sessions' entry (the chat section, route '/'), so a rail tap on
+// 'sessions' is no longer a SWITCH at all — these tests moved to 'plans',
+// a genuinely different section, which exercises the identical
+// guard ask / refuse / allow path. The '/sessions' route itself remains
+// registered in the app router as a redirect to the chat shell.
+GoRouter _homeRouter({String initialLocation = '/'}) => GoRouter(
+  initialLocation: initialLocation,
   routes: [
     GoRoute(
       path: '/',
@@ -159,8 +166,13 @@ GoRouter _homeRouter() => GoRouter(
       ),
     ),
     GoRoute(
-      path: '/sessions',
-      builder: (_, __) => const Scaffold(body: Text('sessions route marker')),
+      path: '/plans',
+      builder: (_, __) => const GuiShell(
+        section: GuiSection.plans,
+        body: Scaffold(body: Text('plans route marker')),
+        column: SizedBox.shrink(),
+        drawer: SizedBox.shrink(),
+      ),
     ),
   ],
 );
@@ -177,14 +189,16 @@ Future<void> _pickTool(WidgetTester tester, String tool) async {
 }
 
 /// Taps the [label] section entry on the shell's navigation rail.
+///
+// Stages 6-8 (2026-12-27): the `.last` disambiguation is reverted to a plain
+// tap — there is exactly ONE 'sessions' rail entry now (the chat section;
+// the old sessions-section rail entry was retired with its enum member).
 Future<void> _tapSection(WidgetTester tester, String label) async {
   await tester.tap(
-    find
-        .descendant(
-          of: find.byKey(kRailContainerKey),
-          matching: find.text(label),
-        )
-        .last,
+    find.descendant(
+      of: find.byKey(kRailContainerKey),
+      matching: find.text(label),
+    ),
   );
   await tester.pumpAndSettle();
 }
@@ -207,7 +221,15 @@ Future<void> _pumpMenuApp(
 /// The caller disposes the container with [_disposeHomeApp] inside the test
 /// body: the home screen watches a provider that holds a periodic timer, and
 /// flutter_test's pending-timer check runs before tear-downs.
-Future<ProviderContainer> _pumpHomeApp(WidgetTester tester) async {
+///
+/// [initialLocation] picks the start route: '/' (chat) or '/plans'. AMENDED
+/// 2026-12-27 (stages 6-8): '/' IS the sessions home now, so the F67
+/// refusal test starts on '/plans' — the only way to make a 'new session'
+/// palette pick an actual guarded switch.
+Future<ProviderContainer> _pumpHomeApp(
+  WidgetTester tester, {
+  String initialLocation = '/',
+}) async {
   // The shell's chrome (rail + column + centre + drawer) needs a desktop
   // window: at flutter_test's 800x600 default the top bar and footer rows
   // overflow before any assertion runs.
@@ -219,7 +241,9 @@ Future<ProviderContainer> _pumpHomeApp(WidgetTester tester) async {
   await tester.pumpWidget(
     UncontrolledProviderScope(
       container: container,
-      child: MaterialApp.router(routerConfig: _homeRouter()),
+      child: MaterialApp.router(
+        routerConfig: _homeRouter(initialLocation: initialLocation),
+      ),
     ),
   );
   await tester.pumpAndSettle();
@@ -681,11 +705,14 @@ void main() {
         );
       });
 
-      await _tapSection(tester, 'sessions');
+      // Stages 6-8 (2026-12-27): 'sessions' is the chat section now, so a
+      // switch FROM chat must go to a different section — 'plans' — to
+      // exercise the guard; the tap is otherwise identical.
+      await _tapSection(tester, 'plans');
 
       expect(asked, 1);
       expect(find.byType(AlertDialog), findsOneWidget);
-      expect(find.text('sessions route marker'), findsNothing);
+      expect(find.text('plans route marker'), findsNothing);
       expect(find.byType(GuiShell), findsOneWidget);
 
       // Cancel: the section, the route and the open panel all stay.
@@ -693,17 +720,21 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(AlertDialog), findsNothing);
-      expect(find.text('sessions route marker'), findsNothing);
+      expect(find.text('plans route marker'), findsNothing);
       expect(find.byType(GuiShell), findsOneWidget);
 
       // Confirm: the same switch goes through.
-      await _tapSection(tester, 'sessions');
+      await _tapSection(tester, 'plans');
       expect(asked, 2);
       await tester.tap(find.text('discard and exit'));
       await tester.pumpAndSettle();
 
-      expect(find.text('sessions route marker'), findsOneWidget);
-      expect(find.byType(GuiShell), findsNothing);
+      expect(find.text('plans route marker'), findsOneWidget);
+      // AMENDED 2026-12-27 (stages 6-8): /plans now also mounts a GuiShell
+      // (every section body lives in the shell), so the old
+      // `findsNothing` on GuiShell asserted the wrong thing — the switch is
+      // proven by the marker text above plus the chat shell being gone.
+      expect(find.text('chat panel marker'), findsNothing);
 
       await _disposeHomeApp(tester, container);
     });
@@ -711,10 +742,10 @@ void main() {
     testWidgets('a switch with nothing unsaved does not warn', (tester) async {
       final container = await _pumpHomeApp(tester);
 
-      await _tapSection(tester, 'sessions');
+      await _tapSection(tester, 'plans');
 
       expect(find.byType(AlertDialog), findsNothing);
-      expect(find.text('sessions route marker'), findsOneWidget);
+      expect(find.text('plans route marker'), findsOneWidget);
 
       await _disposeHomeApp(tester, container);
     });
@@ -977,7 +1008,10 @@ void main() {
       tester,
     ) async {
       var asked = 0;
-      final container = await _pumpHomeApp(tester);
+      // AMENDED 2026-12-27 (stages 6-8): start on '/plans' — 'new session'
+      // routes to chat ('/'), so this is the only way the pick remains an
+      // actual guarded switch (from chat it would arm with no guard ask).
+      final container = await _pumpHomeApp(tester, initialLocation: '/plans');
       // Captured up front: the guard runs from a palette tap, and the element
       // lookup must not happen while a test API is in flight.
       final homeContext = tester.element(find.byType(GuiShell));
@@ -1005,7 +1039,7 @@ void main() {
       // The refusal left the request unarmed and the section where it was.
       expect(container.read(createSessionRequestProvider), isFalse);
       expect(find.byType(GuiShell), findsOneWidget);
-      expect(find.text('sessions route marker'), findsNothing);
+      expect(find.text('plans route marker'), findsOneWidget);
 
       await tester.tap(find.text('cancel'));
       await tester.pumpAndSettle();
@@ -1013,14 +1047,14 @@ void main() {
       expect(container.read(createSessionRequestProvider), isFalse);
       expect(find.byType(GuiShell), findsOneWidget);
 
-      // The same pick, now confirmed, switches and arms the request.
+      // The same pick, now confirmed, switches to chat and arms the request.
       await _pickPalette(tester, 'new session');
       expect(asked, 2);
       await tester.tap(find.text('discard and exit'));
       await tester.pumpAndSettle();
 
       expect(container.read(createSessionRequestProvider), isTrue);
-      expect(find.text('sessions route marker'), findsOneWidget);
+      expect(find.text('plans route marker'), findsNothing);
 
       await _disposeHomeApp(tester, container);
     });

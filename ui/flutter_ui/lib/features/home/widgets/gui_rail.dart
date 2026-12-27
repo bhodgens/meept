@@ -18,7 +18,6 @@ const double kRailItemRadius = 4;
 /// silently missing entry.
 const Map<GuiSection, IconData> _sectionIcons = {
   GuiSection.chat: Icons.forum_outlined,
-  GuiSection.sessions: Icons.article_outlined,
   GuiSection.plans: Icons.account_tree_outlined,
   GuiSection.tasks: Icons.task_alt,
   GuiSection.agents: Icons.smart_toy_outlined,

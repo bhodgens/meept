@@ -492,10 +492,12 @@ class _GuiShellState extends ConsumerState<GuiShell> {
     return true;
   }
 
-  /// Plain-`f` global search only fires from the sessions section, matching
-  /// the TUI binding.
+  /// Plain-`f` global search fires only where the TUI binds it. Stages 6-8
+  /// (2026-12-27): the old sessions section is gone, so the chat section
+  /// (the session home) carries the binding — the `f`-from-sessions rule
+  /// moves to it unchanged.
   void _globalSearchFromSessions() {
-    if (widget.section != GuiSection.sessions) return;
+    if (widget.section != GuiSection.chat) return;
     unawaited(_goGuarded(context.goToolSearch));
   }
 
@@ -528,8 +530,12 @@ class _GuiShellState extends ConsumerState<GuiShell> {
     showStatusMessage(ref, 'verbosity: ${VerbosityLevel.name(level)}');
   }
 
-  /// Ctrl+S (TUI parity): arm/disarm steer while the agent is processing,
-  /// otherwise jump to the sessions section.
+  /// Ctrl+S (TUI parity): arm/disarm steer while the agent is processing.
+  /// The idle fallback used to jump to the sessions section; stages 6-8
+  /// (2026-12-27) retired that section, so an idle press now focuses the
+  /// chat section's session column semantics: go to chat (the session home)
+  /// with the column forced open — the same landing the `/sessions`
+  /// redirect serves.
   void _toggleSteerMode() {
     final session = ref.read(activeSessionProvider);
     final sid = session?.id;
@@ -543,7 +549,8 @@ class _GuiShellState extends ConsumerState<GuiShell> {
       final armed = chat.toggleSteerMode();
       showStatusMessage(ref, 'steer mode: ${armed ? 'on' : 'off'}');
     } else {
-      unawaited(_requestSection(GuiSection.sessions));
+      ref.read(guiColumnOpenProvider.notifier).state = true;
+      unawaited(_requestSection(GuiSection.chat));
     }
   }
 
@@ -602,9 +609,10 @@ class _GuiShellState extends ConsumerState<GuiShell> {
     }
   }
 
-  /// Palette section labels (`sessions` … `queue` — wave B 2026-12-26: the
-  /// chat section's display label is 'sessions') map through the frozen
-  /// routes so a label and its path can never drift apart.
+  /// Palette section labels map through the frozen routes so a label and its
+  /// path can never drift apart. The map is unique now (stages 6-8,
+  /// 2026-12-27): the chat section is the only 'sessions' label, so a
+  /// palette pick of 'sessions' resolves to chat directly.
   GuiSection? _sectionForLabel(String label) {
     for (final entry in kSectionRoutes.entries) {
       if (kSectionLabels[entry.key] == label) return entry.key;
@@ -612,13 +620,15 @@ class _GuiShellState extends ConsumerState<GuiShell> {
     return null;
   }
 
-  /// Palette 'new session': switch to the sessions section, then ask that list
-  /// to create a session. Armed only when the switch was allowed.
+  /// Palette 'new session': the chat section IS the sessions home now
+  /// (stages 6-8, 2026-12-27), so a pick from any other section routes
+  /// there; the column answers `createSessionRequestProvider` by opening
+  /// the new-session modal (session_column.dart wave A wiring).
   Future<void> _openNewSession() async {
-    if (widget.section != GuiSection.sessions) {
+    if (widget.section != GuiSection.chat) {
       final allowed = await ref.read(toolExitGuardProvider).requestExit();
       if (!allowed || !mounted) return;
-      _go(GuiSection.sessions);
+      _go(GuiSection.chat);
     }
     ref.read(createSessionRequestProvider.notifier).state = true;
   }

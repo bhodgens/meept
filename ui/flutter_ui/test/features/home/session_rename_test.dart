@@ -1,18 +1,24 @@
-/// Widget tests for session rename from the session info popup header, plus
-/// the shared rename dialog used by both the popup and the sidebar row.
+/// Widget tests for session rename through the shared rename dialog, plus the
+/// SessionNotifier rename path.
 ///
-/// Both rename entry points must submit through SessionNotifier.renameSession
-/// (PATCH /api/v1/sessions/{id}). The sidebar row shares the exact same dialog
-/// and notifier call, so the popup path plus the dialog tests cover the common
-/// contract.
+/// AMENDED 2026-12-27 (sessions consolidation stages 6-8): the two
+/// SessionInfoOverlay-hosted tests ("popup header edit icon renames" /
+/// "popup header double-click renames") were DELETED with the overlay
+/// itself — the overlay was unreachable dead code after the sessions tab
+/// retired (REG-01) and the LIVE rename surface is the session column's
+/// context menu, which test/features/home/session_column_wave_a_test.dart
+/// already pins end-to-end ('rename goes through the shared dialog +
+/// description notifier', right-click menu coverage). The dialog-level and
+/// notifier-level contracts here are untouched: every surface submits
+/// through SessionNotifier.renameSession (PATCH /api/v1/sessions/{id}) via
+/// the shared showRenameSessionDialog.
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/dialogs/rename_session_dialog.dart';
-import 'package:meept_ui/features/home/session_info_overlay.dart';
-import 'package:meept_ui/models/api_models.dart' show Session;
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/session_notifier.dart';
@@ -52,13 +58,6 @@ class _RenameSdkClient extends SdkApiClient {
     backendRow = {...backendRow, 'description': description};
     return {'id': sessionId, 'description': description};
   }
-}
-
-Widget _wrap(Widget child, SdkApiClient client) {
-  return ProviderScope(
-    overrides: [sdkClientProvider.overrideWithValue(client)],
-    child: MaterialApp(home: Scaffold(body: child)),
-  );
 }
 
 void main() {
@@ -121,73 +120,6 @@ void main() {
     await tester.tap(find.text('cancel'));
     await tester.pumpAndSettle();
     expect(result, isNull);
-  });
-
-  testWidgets('popup header edit icon renames the session', (tester) async {
-    final client = _RenameSdkClient();
-    await tester.pumpWidget(
-      _wrap(
-        SessionInfoOverlay(
-          session: Session(
-            id: 'session-rename-test',
-            title: 'bob-work-1',
-            createdAt: DateTime(2026, 1, 1),
-          ),
-        ),
-        client,
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.byIcon(Icons.edit_outlined), findsOneWidget);
-    await tester.tap(find.byIcon(Icons.edit_outlined));
-    await tester.pumpAndSettle();
-    expect(find.byType(RenameSessionDialog), findsOneWidget);
-
-    await tester.enterText(find.byType(TextField), 'new name');
-    await tester.tap(find.text('rename'));
-    await tester.pumpAndSettle();
-
-    expect(client.renamedIds, ['session-rename-test']);
-    expect(client.renamedTitles, ['new name']);
-    // Drain the transient status-message timer created by showStatusMessage.
-    await tester.pump(const Duration(seconds: 3));
-    await tester.pumpAndSettle();
-  });
-
-  testWidgets('popup header double-click on name renames the session', (
-    tester,
-  ) async {
-    final client = _RenameSdkClient();
-    await tester.pumpWidget(
-      _wrap(
-        SessionInfoOverlay(
-          session: Session(
-            id: 'session-rename-test',
-            title: 'bob-work-1',
-            createdAt: DateTime(2026, 1, 1),
-          ),
-        ),
-        client,
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    final center = tester.getCenter(find.textContaining('session: bob-work-1'));
-    await tester.tapAt(center);
-    await tester.pump(const Duration(milliseconds: 50));
-    await tester.tapAt(center);
-    await tester.pumpAndSettle();
-    expect(find.byType(RenameSessionDialog), findsOneWidget);
-
-    await tester.enterText(find.byType(TextField), 'double click rename');
-    await tester.tap(find.text('rename'));
-    await tester.pumpAndSettle();
-
-    expect(client.renamedTitles, ['double click rename']);
-    // Drain the transient status-message timer created by showStatusMessage.
-    await tester.pump(const Duration(seconds: 3));
-    await tester.pumpAndSettle();
   });
 
   // M12: an empty submit must NOT close the dialog silently — it stays

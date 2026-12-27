@@ -106,7 +106,10 @@ class _AgentsTabState extends ConsumerState<AgentsTab> {
       _initQuotaListener();
       // M3: execution-run polling is visibility-gated. Activate on mount;
       // didChangeDependencies re-checks Visibility.of for hosts that keep
-      // this tab alive while hidden (SessionInfoOverlay's IndexedStack).
+      // this tab alive while hidden (an IndexedStack host — e.g. the
+      // context drawer's tab stack; the old SessionInfoOverlay host was
+      // deleted with the sessions tab, consolidation stages 6-8,
+      // 2026-12-27).
       _syncExecutionPolling();
     });
     _startQuotaTimer();

@@ -114,12 +114,13 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
   }
 
-  testWidgets('TestSectionLettersSwitchSections: c s l t e o q land on their '
-      'frozen routes with no modifier', (tester) async {
+  testWidgets('TestSectionLettersSwitchSections: c l t e o q land on their '
+      'frozen routes with no modifier; s is unbound (stages 6-8)', (
+    tester,
+  ) async {
     final router = await pumpShell(tester);
 
     const keys = {
-      's': LogicalKeyboardKey.keyS,
       'l': LogicalKeyboardKey.keyL,
       't': LogicalKeyboardKey.keyT,
       'e': LogicalKeyboardKey.keyE,
@@ -142,6 +143,19 @@ void main() {
       );
       expect(find.text('marker:${kSectionRoutes[section]}'), findsOneWidget);
     }
+
+    // Stages 6-8 (2026-12-27): the old sessions section (and its 's' key)
+    // is retired; the letter is deliberately unbound — pressing it must NOT
+    // navigate anywhere.
+    router.go('/');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await press(tester, LogicalKeyboardKey.keyS);
+    expect(
+      pathOf(router),
+      '/',
+      reason: "'s' is retired with the sessions section — no dispatch",
+    );
   });
 
   testWidgets('TestPaletteLettersDispatch: l plans, p projects, o overwatch, '

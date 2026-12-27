@@ -6,7 +6,8 @@ import '../features/activity/activity_tab.dart';
 import '../features/automations/automation_detail.dart';
 import '../features/intake/intake_tab.dart';
 import '../features/kanban/kanban_tab.dart';
-import '../features/home/gui_shell.dart' show GuiShell, GuiSection;
+import '../features/home/gui_shell.dart'
+    show GuiShell, GuiSection, guiColumnOpenProvider;
 import '../features/voice/voice_page.dart';
 import '../features/settings/settings_page.dart';
 import '../features/tools/tools_hub.dart';
@@ -89,10 +90,17 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
     GoRoute(
       path: '/sessions',
       name: 'sessions',
+      // Sessions consolidation stage 6 (2026-12-27): this route stays
+      // REGISTERED — the path is frozen per GUI-C1 (route_restore.dart and
+      // deep links persist it) — but it no longer renders a sessions tab
+      // body. It renders the CHAT shell with the session column forced open
+      // (proposal Option A semantics: `/sessions` is now an alias of the
+      // session home). Landing here via a deep link or a restored
+      // last_view payload resolves to the chat section; the rail keeps ONE
+      // 'sessions' entry (chat, key 'c'). `GuiSection` no longer carries a
+      // `sessions` member.
       pageBuilder: (context, state) {
-        return const NoTransitionPage(
-          child: _LayoutShell(section: GuiSection.sessions),
-        );
+        return const NoTransitionPage(child: _SessionsRedirectShell());
       },
     ),
     GoRoute(
@@ -184,14 +192,16 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
     // Settings hub (plan 20261226-settings-tools-command-hub leaf 01):
     // mounted INSIDE the rail shell so the rail, top bar and footer stay
     // visible. No GuiSection is active while settings is open; the settings
-    // rail entry carries the highlight instead.
+    // rail entry carries the highlight instead. The shell mounts on the chat
+    // section (stage 6, 2026-12-27: the old sessions-section enum anchor is
+    // retired) with the section highlight suppressed.
     GoRoute(
       path: '/settings',
       name: 'settings',
       pageBuilder: (context, state) {
         return const NoTransitionPage(
           child: _LayoutShell(
-            section: GuiSection.sessions,
+            section: GuiSection.chat,
             body: SettingsPage(),
             highlightRailSection: false,
             settingsActive: true,
@@ -408,6 +418,42 @@ class _LayoutShellState extends ConsumerState<_LayoutShell> {
     highlightRailSection: widget.highlightRailSection,
     settingsActive: widget.settingsActive,
   );
+}
+
+/// The `/sessions` redirect body (stage 6, 2026-12-27).
+///
+/// Exactly the chat shell shape with the session column forced open: the
+/// column-open provider is flipped to true on mount (a restored
+/// `/sessions` payload means the user asked for the session list, so a
+/// collapsed column would defeat the redirect), then the plain chat shell
+/// renders. The mount-flip (rather than a permanent override) keeps the
+/// user's later collapse/reopen choices live — the same provider the chat
+/// shell normally watches.
+class _SessionsRedirectShell extends ConsumerStatefulWidget {
+  const _SessionsRedirectShell();
+
+  @override
+  ConsumerState<_SessionsRedirectShell> createState() =>
+      _SessionsRedirectShellState();
+}
+
+class _SessionsRedirectShellState
+    extends ConsumerState<_SessionsRedirectShell> {
+  @override
+  void initState() {
+    super.initState();
+    // Proposal Option A: landing on /sessions forces the column open. Set
+    // post-frame so a mid-build provider write never marks this widget
+    // dirty during its own first build.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ref.read(guiColumnOpenProvider.notifier).state = true;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      const _LayoutShell(section: GuiSection.chat);
 }
 
 // ---------------------------------------------------------------------------

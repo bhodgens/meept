@@ -3,21 +3,25 @@
 /// Replaces the retired per-shell tab enum. The declaration order IS the rail
 /// order and the `cmd`/`ctrl`+1..7 order, so a reordering here reorders both
 /// surfaces at once — add a section at the end or not at all.
+///
+/// Sessions consolidation stages 6-8 (2026-12-27): the `sessions` member was
+/// REMOVED — the chat section IS the sessions home now (wave B rename), and
+/// the old sessions tab body was a duplicate rail entry. The removal shifts
+/// every section after index 1 down one: the ctrl/cmd+digit chords renumber
+/// (plans is ctrl+2 now; automations GAINS ctrl+7). The add-at-end rule
+/// governs appends; a removal is allowed but MUST be recorded in the parity
+/// manifest (internal/tui/testdata/gui_inventory.json, deviations
+/// "sections:sessions-retired"). The frozen `/sessions` PATH survives as a
+/// redirect route (core/router.dart) serving the chat shell, so persisted
+/// route-restore payloads and deep links still resolve (to chat via the
+/// redirect; `sectionFromPath('/sessions')` falls back to chat directly).
 library;
 
 /// One rail slot / one centre-pane body.
 ///
-/// Order is the rail order and the cmd/ctrl+1..7 order.
-enum GuiSection {
-  chat,
-  sessions,
-  plans,
-  tasks,
-  agents,
-  overwatch,
-  queue,
-  automations,
-}
+/// Order is the rail order and the cmd/ctrl+1..7 order. SEVEN sections since
+/// the 2026-12-27 sessions retirement (see the library doc above).
+enum GuiSection { chat, plans, tasks, agents, overwatch, queue, automations }
 
 /// Frozen route paths per section (GUI-C1).
 ///
@@ -25,7 +29,6 @@ enum GuiSection {
 /// MUST NOT change even when the shell around them is replaced.
 const Map<GuiSection, String> kSectionRoutes = {
   GuiSection.chat: '/',
-  GuiSection.sessions: '/sessions',
   GuiSection.plans: '/plans',
   GuiSection.tasks: '/tasks',
   GuiSection.agents: '/agents',
@@ -43,9 +46,11 @@ const Map<GuiSection, String> kSectionRoutes = {
 /// label changed. Side effect to keep in mind: the command palette derives
 /// its rows from this map, so the row label is 'sessions' too; the two
 /// sections are told apart by their keybinding letters (c vs s).
+///
+/// Stages 6-8 (2026-12-27): the duplicate sessions SECTION is gone entirely —
+/// one 'sessions' rail entry (the chat section) remains.
 const Map<GuiSection, String> kSectionLabels = {
   GuiSection.chat: 'sessions',
-  GuiSection.sessions: 'sessions',
   GuiSection.plans: 'plans',
   GuiSection.tasks: 'tasks',
   GuiSection.agents: 'agents',
@@ -64,10 +69,15 @@ const Map<GuiSection, String> kSectionLabels = {
 /// binds activity to 'a' and has no automation view (TUI-C2 stays
 /// c s l t e o q). The RAIL renders no letter hint for automations anymore
 /// (`gui_rail.dart` omits it); the letter still dispatches GUI-side via
-/// `gui_shell._dispatchSingleKey`, and gui_key_dispatch_test still pins it.
+/// still dispatches GUI-side via `gui_shell._dispatchSingleKey`, and
+/// gui_key_dispatch_test still pins it.
+///
+/// Stages 6-8 (2026-12-27): the old sessions-section key 's' was retired with
+/// the section. The letter is deliberately UNBOUND now (not re-bound to chat —
+/// chat keeps its frozen 'c'); the palette's 's' row is gone and the shell's
+/// single-key dispatch no longer matches 's' anywhere.
 const Map<GuiSection, String> kSectionKeys = {
   GuiSection.chat: 'c',
-  GuiSection.sessions: 's',
   GuiSection.plans: 'l',
   GuiSection.tasks: 't',
   GuiSection.agents: 'e',
@@ -88,7 +98,6 @@ const Map<GuiSection, String> kSectionHints = {
   // label is now 'sessions' (kSectionLabels); the keybind 'c' and route '/'
   // are frozen. Hint text unchanged otherwise.
   GuiSection.chat: '^k focus · / cmd · ^f find · ^v verbosity',
-  GuiSection.sessions: 'dbl-click open · tap archive icon',
   // plans->projects overview redesign (2026-12-26): the surface is now
   // pointer/touch-first (project dropdown, mode toggles, state filter,
   // row tap -> detail pane) — no list keyboard nav remains, so the old
