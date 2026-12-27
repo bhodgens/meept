@@ -2,8 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
-import '../../models/api_models.dart';
 import '../../providers/providers.dart';
+import '../../models/api_models.dart';
+import '../../services/sdk_client.dart';
 import 'tasks_tab.dart' show activeTaskProvider;
 
 /// Task detail pane - displays task info with status controls.
@@ -39,27 +40,37 @@ class _TasksDetailState extends ConsumerState<TasksDetail> {
     _hydrateError = null;
     _fetchInFlight = true;
     final client = ref.read(sdkClientProvider);
-    client
-        .getTask(active.id)
-        .then((raw) {
-          if (!mounted) return;
-          setState(() {
-            _fetchInFlight = false;
-            try {
-              _hydrated = Task.fromJson(raw);
-            } catch (e) {
-              _hydrated = null;
-              _hydrateError = e.toString();
-            }
-          });
-        })
-        .catchError((Object e) {
-          if (!mounted) return;
-          setState(() {
-            _fetchInFlight = false;
-            _hydrateError = e.toString();
-          });
-        });
+    _hydrate(active, client);
+  }
+
+  /// Fetches the authoritative task document and its steps.
+  ///
+  /// GET /tasks/{id} carries no steps on the daemon wire (the Task struct has
+  /// no Steps field); steps live on GET /tasks/{id}/steps. Older stubs and
+  /// some daemons inline `steps` on the document, so prefer embedded steps
+  /// when present and otherwise hydrate from the steps endpoint.
+  Future<void> _hydrate(Task active, SdkApiClient client) async {
+    try {
+      final raw = await client.getTask(active.id);
+      var parsed = Task.fromJson(raw);
+      final embedded = parsed.steps;
+      if (embedded == null || embedded.isEmpty) {
+        final rawSteps = await client.getTaskSteps(active.id);
+        final steps = rawSteps.map(TaskStep.fromJson).toList(growable: false);
+        parsed = parsed.copyWith(steps: steps);
+      }
+      if (!mounted) return;
+      setState(() {
+        _fetchInFlight = false;
+        _hydrated = parsed;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _fetchInFlight = false;
+        _hydrateError = e.toString();
+      });
+    }
   }
 
   @override
@@ -284,7 +295,8 @@ class _TasksDetailState extends ConsumerState<TasksDetail> {
   Widget _buildStatusDropdown(BuildContext context, WidgetRef ref, Task task) {
     final colors = _allStatusColors();
     final transitions = _validTransitions(task.status);
-    final statusColor = colors[task.status.toLowerCase()] ?? Colors.grey;
+    final statusColor =
+        colors[task.status.toLowerCase()] ?? CyberpunkColors.midGray;
 
     if (transitions.isEmpty) {
       // Terminal state — show static text instead of a dropdown
@@ -314,10 +326,11 @@ class _TasksDetailState extends ConsumerState<TasksDetail> {
       ),
       dropdownColor: CyberpunkColors.darkGray,
       underline: const SizedBox(),
-      iconEnabledColor: colors[task.status.toLowerCase()] ?? Colors.grey,
+      iconEnabledColor:
+          colors[task.status.toLowerCase()] ?? CyberpunkColors.midGray,
       items: [task.status.toLowerCase(), ..._validTransitions(task.status)].map(
         (status) {
-          final color = colors[status.toLowerCase()] ?? Colors.grey;
+          final color = colors[status.toLowerCase()] ?? CyberpunkColors.midGray;
           return DropdownMenuItem<String>(
             value: status.toLowerCase(),
             child: Container(
@@ -430,7 +443,7 @@ class _TasksDetailState extends ConsumerState<TasksDetail> {
       case 'failed':
         return CyberpunkColors.redAlert;
       default:
-        return Colors.grey;
+        return CyberpunkColors.midGray;
     }
   }
 

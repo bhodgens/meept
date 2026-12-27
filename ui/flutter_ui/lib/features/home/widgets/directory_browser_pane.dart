@@ -109,7 +109,7 @@ class _DirectoryBrowserPaneState extends ConsumerState<DirectoryBrowserPane> {
         if (!mounted) return;
         setState(() {
           _baseDirNote =
-              "projects.base_dir not found in the daemon's main config — "
+              "projects.base_dir not found in the daemon's main config - "
               'starting at the daemon home';
         });
       }
@@ -117,7 +117,7 @@ class _DirectoryBrowserPaneState extends ConsumerState<DirectoryBrowserPane> {
       if (!mounted) return;
       setState(() {
         _baseDirNote =
-            'projects.base_dir unavailable (${_shortError(e.toString())}) — '
+            'projects.base_dir unavailable (${_shortError(e.toString())}) - '
             'starting at the daemon home';
       });
     }

@@ -5,7 +5,6 @@ import 'dart:async';
 import '../../core/constants.dart';
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
-import '../../widgets/background_image.dart';
 import '../../providers/providers.dart';
 import '../../models/api_models.dart';
 // agent_provider symbols come via providers.dart (exports agent_provider).
@@ -104,6 +103,9 @@ class _AgentsTabState extends ConsumerState<AgentsTab> {
       if (!mounted) return;
       ref.read(agentProvider.notifier).loadAgents();
       _initQuotaListener();
+      // The footer advertises j/k/arrow navigation for the agents grid;
+      // the grid must own focus for those keys to reach _handleKey.
+      _gridFocusNode.requestFocus();
       // M3: execution-run polling is visibility-gated. Activate on mount;
       // didChangeDependencies re-checks Visibility.of for hosts that keep
       // this tab alive while hidden (an IndexedStack host — e.g. the
@@ -261,13 +263,18 @@ class _AgentsTabState extends ConsumerState<AgentsTab> {
       final cols = (screenWidth / 290).floor().clamp(1, 4);
 
       int? next;
-      if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+      final key = event.logicalKey;
+      final down =
+          key == LogicalKeyboardKey.arrowDown || key == LogicalKeyboardKey.keyJ;
+      final up =
+          key == LogicalKeyboardKey.arrowUp || key == LogicalKeyboardKey.keyK;
+      if (down) {
         next = (_selectedIndex + cols).clamp(0, count - 1);
-      } else if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
+      } else if (up) {
         next = (_selectedIndex - cols).clamp(0, count - 1);
-      } else if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
+      } else if (key == LogicalKeyboardKey.arrowRight) {
         next = (_selectedIndex + 1).clamp(0, count - 1);
-      } else if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
+      } else if (key == LogicalKeyboardKey.arrowLeft) {
         next = (_selectedIndex - 1).clamp(0, count - 1);
       }
       if (next != null) {
@@ -375,44 +382,42 @@ class _AgentsTabState extends ConsumerState<AgentsTab> {
     final agentState = ref.watch(agentProvider);
     final activeAgent = ref.watch(activeAgentProvider);
 
-    return BackgroundImage(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(child: _buildAgentColumn(agentState)),
-            if (activeAgent != null) ...[
-              const SizedBox(width: 12),
-              SizedBox(
-                width: 300,
-                // The WHOLE sidebar scrolls as one column (issue #160
-                // follow-up): goals, eval runs, executions and memory facts
-                // are all reachable at any viewport height. This replaces
-                // the nested Expanded/SingleChildScrollView split that
-                // overflowed by 13px at 900x600. Panels render their lists
-                // with shrinkWrap inside the scroll view; the goals list
-                // keeps a bounded height so one long goal list cannot
-                // push the other panels off-screen.
-                child: SingleChildScrollView(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _buildGoalsPane(activeAgent),
-                      const SizedBox(height: 12),
-                      const EvalRunsPanel(),
-                      const SizedBox(height: 12),
-                      const ExecutionRunsPanel(),
-                      const SizedBox(height: 12),
-                      const FactsPanel(),
-                      const SizedBox(height: 12),
-                    ],
-                  ),
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(child: _buildAgentColumn(agentState)),
+          if (activeAgent != null) ...[
+            const SizedBox(width: 12),
+            SizedBox(
+              width: 300,
+              // The WHOLE sidebar scrolls as one column (issue #160
+              // follow-up): goals, eval runs, executions and memory facts
+              // are all reachable at any viewport height. This replaces
+              // the nested Expanded/SingleChildScrollView split that
+              // overflowed by 13px at 900x600. Panels render their lists
+              // with shrinkWrap inside the scroll view; the goals list
+              // keeps a bounded height so one long goal list cannot
+              // push the other panels off-screen.
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _buildGoalsPane(activeAgent),
+                    const SizedBox(height: 12),
+                    const EvalRunsPanel(),
+                    const SizedBox(height: 12),
+                    const ExecutionRunsPanel(),
+                    const SizedBox(height: 12),
+                    const FactsPanel(),
+                    const SizedBox(height: 12),
+                  ],
                 ),
               ),
-            ],
+            ),
           ],
-        ),
+        ],
       ),
     );
   }
@@ -470,6 +475,7 @@ class _AgentsTabState extends ConsumerState<AgentsTab> {
         else
           Expanded(
             child: Focus(
+              focusNode: _gridFocusNode,
               onKeyEvent: _handleKey,
               child: GridView.builder(
                 // Issue #160 follow-up: ~30% wider tiles (225 -> 290) at

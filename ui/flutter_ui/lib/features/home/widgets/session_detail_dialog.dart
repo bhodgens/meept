@@ -576,8 +576,9 @@ class _SessionDetailDialogState extends ConsumerState<_SessionDetailDialog>
   }
 
   String _formatDateTime(DateTime date) {
-    return '${date.year}-${date.month.toString().padLeft(2, '0')}-'
-        '${date.day.toString().padLeft(2, '0')}';
+    final local = date.toLocal();
+    return '${local.year}-${local.month.toString().padLeft(2, '0')}-'
+        '${local.day.toString().padLeft(2, '0')}';
   }
 
   /// One-line error: a 429 from the limiter arrives wrapped in Dio's

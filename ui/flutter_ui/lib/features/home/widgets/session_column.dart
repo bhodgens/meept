@@ -452,6 +452,8 @@ class SessionColumn extends ConsumerStatefulWidget {
 
 class _SessionColumnState extends ConsumerState<SessionColumn> {
   final FocusNode _focusNode = FocusNode();
+  final ScrollController _listScroll = ScrollController();
+  final Map<String, GlobalKey> _rowKeys = {};
 
   /// Cursor into the visible-row list ([_visibleRows]) — M14.
   int _selectedIndex = 0;
@@ -459,7 +461,73 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
   @override
   void dispose() {
     _focusNode.dispose();
+    _listScroll.dispose();
     super.dispose();
+  }
+
+  String _rowIdentity(({SessionProjectGroup? group, Session? session}) row) =>
+      row.session != null
+      ? 'session:${row.session!.id}'
+      : 'header:${row.group!.projectKey}';
+
+  /// Keep the keyboard cursor row on screen: rows deeper than the viewport
+  /// are not mounted by the ListView, so estimate the offset from the row
+  /// metrics first, then snap to the real row once it is built.
+  void _scrollToRow(
+    List<({SessionProjectGroup? group, Session? session})> rows,
+    int index,
+  ) {
+    if (index < 0 || index >= rows.length) return;
+    final id = _rowIdentity(rows[index]);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final ctx = _rowKeys[id]?.currentContext;
+      if (ctx != null) {
+        unawaited(
+          Scrollable.ensureVisible(
+            ctx,
+            alignment: 0.5,
+            duration: const Duration(milliseconds: 120),
+            curve: Curves.easeOut,
+          ),
+        );
+        return;
+      }
+      if (!_listScroll.hasClients) return;
+      var offset = 0.0;
+      for (var i = 0; i < index; i++) {
+        offset += rows[i].session != null ? kSessionRowHeight : 32.0;
+      }
+      final target = (offset - 32).clamp(
+        0.0,
+        _listScroll.position.maxScrollExtent,
+      );
+      unawaited(
+        _listScroll
+            .animateTo(
+              target,
+              duration: const Duration(milliseconds: 120),
+              curve: Curves.easeOut,
+            )
+            .whenComplete(() {
+              if (!mounted) return;
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (!mounted) return;
+                final newCtx = _rowKeys[id]?.currentContext;
+                if (newCtx != null) {
+                  unawaited(
+                    Scrollable.ensureVisible(
+                      newCtx,
+                      alignment: 0.5,
+                      duration: const Duration(milliseconds: 80),
+                      curve: Curves.easeOut,
+                    ),
+                  );
+                }
+              });
+            }),
+      );
+    });
   }
 
   /// One visible row of the column, built from the SAME grouping + collapse
@@ -518,11 +586,15 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
     final index = _selectedIndex.clamp(0, maxIndex);
 
     if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
-      setState(() => _selectedIndex = (index + 1).clamp(0, maxIndex));
+      final next = (index + 1).clamp(0, maxIndex);
+      setState(() => _selectedIndex = next);
+      _scrollToRow(rows, next);
       return KeyEventResult.handled;
     }
     if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
-      setState(() => _selectedIndex = (index - 1).clamp(0, maxIndex));
+      final next = (index - 1).clamp(0, maxIndex);
+      setState(() => _selectedIndex = next);
+      _scrollToRow(rows, next);
       return KeyEventResult.handled;
     }
     if (event.logicalKey == LogicalKeyboardKey.enter ||
@@ -1192,41 +1264,56 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
           : 'session-group-${group.label}-$seen';
       final isCollapsed = collapsed[group.projectKey] ?? false;
       children.add(
-        _groupHeader(
-          context,
-          ref,
-          palette,
-          group: group,
-          keyName: keyName,
-          collapsed: isCollapsed,
-          runStates: runStates,
+        KeyedSubtree(
+          key: _rowKeys.putIfAbsent(
+            'header:${group.projectKey}',
+            () => GlobalKey(),
+          ),
+          child: _groupHeader(
+            context,
+            ref,
+            palette,
+            group: group,
+            keyName: keyName,
+            collapsed: isCollapsed,
+            runStates: runStates,
+          ),
         ),
       );
       if (isCollapsed) continue;
       for (final session in group.sessions) {
         children.add(
-          _SessionRow(
-            key: ValueKey('session-row-${session.id}'),
-            session: session,
-            selected: session.id == activeId,
-            keyboardSelected: session.id == keyboardRowId,
-            onTap: () =>
-                ref.read(activeSessionProvider.notifier).state = session,
-            onLongPress: () => _showContextMenu(context, ref, palette, session),
-            onSecondaryTapUp: (details) => _showContextMenu(
-              context,
-              ref,
-              palette,
-              session,
-              position: details.globalPosition,
+          KeyedSubtree(
+            key: _rowKeys.putIfAbsent(
+              'session:${session.id}',
+              () => GlobalKey(),
             ),
-            onInfo: () => unawaited(showSessionDetailDialog(context, session)),
+            child: _SessionRow(
+              key: ValueKey('session-row-${session.id}'),
+              session: session,
+              selected: session.id == activeId,
+              keyboardSelected: session.id == keyboardRowId,
+              onTap: () =>
+                  ref.read(activeSessionProvider.notifier).state = session,
+              onLongPress: () =>
+                  _showContextMenu(context, ref, palette, session),
+              onSecondaryTapUp: (details) => _showContextMenu(
+                context,
+                ref,
+                palette,
+                session,
+                position: details.globalPosition,
+              ),
+              onInfo: () =>
+                  unawaited(showSessionDetailDialog(context, session)),
+            ),
           ),
         );
       }
     }
 
     return ListView(
+      controller: _listScroll,
       padding: const EdgeInsets.only(bottom: 8),
       children: children,
     );
@@ -1476,7 +1563,7 @@ class _NewSessionButton extends StatelessWidget {
 /// the keyboard context-menu key (handled in the column's Focus) all open the
 /// row context menu; the hover `i` opens the per-session detail dialog
 /// (session_detail_dialog.dart).
-class _SessionRow extends ConsumerWidget {
+class _SessionRow extends ConsumerStatefulWidget {
   const _SessionRow({
     super.key,
     required this.session,
@@ -1500,7 +1587,21 @@ class _SessionRow extends ConsumerWidget {
   final VoidCallback onInfo;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_SessionRow> createState() => _SessionRowState();
+}
+
+class _SessionRowState extends ConsumerState<_SessionRow> {
+  bool _hovering = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final session = widget.session;
+    final selected = widget.selected;
+    final keyboardSelected = widget.keyboardSelected;
+    final onTap = widget.onTap;
+    final onLongPress = widget.onLongPress;
+    final onSecondaryTapUp = widget.onSecondaryTapUp;
+    final onInfo = widget.onInfo;
     final palette = ref.watch(paletteProvider);
     final runStatus =
         ref.watch(sessionRunStatusProvider)[session.id] ?? SessionRunStatus.ok;
@@ -1525,6 +1626,12 @@ class _SessionRow extends ConsumerWidget {
         onSecondaryTapUp: onSecondaryTapUp,
         child: MouseRegion(
           cursor: SystemMouseCursors.basic,
+          onEnter: (_) {
+            if (!_hovering) setState(() => _hovering = true);
+          },
+          onExit: (_) {
+            if (_hovering) setState(() => _hovering = false);
+          },
           child: Container(
             height: kSessionRowHeight,
             decoration: BoxDecoration(
@@ -1554,16 +1661,38 @@ class _SessionRow extends ConsumerWidget {
                     mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          color: selected
-                              ? palette.textPrimary
-                              : palette.textPrimary.withValues(alpha: 0.88),
-                        ),
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: selected
+                                    ? palette.textPrimary
+                                    : palette.textPrimary.withValues(
+                                        alpha: 0.88,
+                                      ),
+                              ),
+                            ),
+                          ),
+                          if (session.archived) ...[
+                            const SizedBox(width: 5),
+                            Text(
+                              'archived',
+                              key: ValueKey(
+                                'session-row-archived-${session.id}',
+                              ),
+                              style: TextStyle(
+                                fontSize: 9,
+                                fontStyle: FontStyle.italic,
+                                color: palette.textMuted,
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
                       const SizedBox(height: 2),
                       Text(
@@ -1579,8 +1708,14 @@ class _SessionRow extends ConsumerWidget {
                   ),
                 ),
                 // Hover `i` (mockup 101 #7): per-session detail dialog over
-                // the chat pane. Visible while the pointer hovers the row.
-                _RowInfoButton(palette: palette, onInfo: onInfo),
+                // the chat pane. Visible while the pointer hovers ANYWHERE on
+                // the row (tracked by the row's MouseRegion), not just the
+                // tiny glyph itself.
+                _RowInfoButton(
+                  palette: palette,
+                  rowHovering: _hovering,
+                  onInfo: onInfo,
+                ),
               ],
             ),
           ),
@@ -1612,9 +1747,17 @@ class _SessionRow extends ConsumerWidget {
 /// MouseRegion on the `i` itself would never fire: the button is
 /// zero-sized while hidden). Opens the per-session detail dialog.
 class _RowInfoButton extends StatefulWidget {
-  const _RowInfoButton({required this.palette, required this.onInfo});
+  const _RowInfoButton({
+    required this.palette,
+    required this.rowHovering,
+    required this.onInfo,
+  });
 
   final AppPalette palette;
+
+  /// Whether the enclosing row currently has pointer hover. The row's
+  /// MouseRegion owns this so the `i` reveals from anywhere on the row.
+  final bool rowHovering;
   final VoidCallback onInfo;
 
   @override
@@ -1627,18 +1770,19 @@ class _RowInfoButtonState extends State<_RowInfoButton> {
   @override
   Widget build(BuildContext context) {
     final palette = widget.palette;
+    final visible = widget.rowHovering || _hovering;
     return MouseRegion(
       onEnter: (_) => setState(() => _hovering = true),
       onExit: (_) => setState(() => _hovering = false),
       child: AnimatedOpacity(
-        opacity: _hovering ? 1.0 : 0.0,
+        opacity: visible ? 1.0 : 0.0,
         duration: const Duration(milliseconds: 120),
         child: Semantics(
           button: true,
           label: 'session details',
           child: InkWell(
             key: const ValueKey('session-row-info'),
-            onTap: _hovering ? widget.onInfo : null,
+            onTap: visible ? widget.onInfo : null,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
               child: Text(

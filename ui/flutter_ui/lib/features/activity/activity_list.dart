@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../services/sdk_client.dart';
 import '../../providers/providers.dart';
 import '../../models/api_models.dart' show Task;
+import '../../theme/colors.dart';
 import '../tasks/tasks_tab.dart' show activeTaskProvider;
 import 'activity_models.dart';
 
@@ -100,89 +101,96 @@ class _ActivityListState extends ConsumerState<ActivityList> {
   Widget build(BuildContext context) {
     final activityState = ref.watch(activityProvider);
 
-    return Container(
-      constraints: const BoxConstraints(minWidth: 200),
-      decoration: BoxDecoration(
-        border: Border(
-          right: BorderSide(
-            color: Colors.orange.withValues(alpha: 0.3),
-            width: 1,
-          ),
-        ),
-      ),
-      child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Row(
-              children: [
-                const Text(
-                  'activity',
-                  style: TextStyle(
-                    color: Colors.orange,
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const Spacer(),
-                // Sort mode segmented control
-                _SortSegmentedControl(
-                  currentSort: activityState.sortMode,
-                  onSortChanged: (sort) {
-                    ref
-                        .read(activityProvider.notifier)
-                        .loadActivity(sort: sort);
-                  },
-                ),
-              ],
+    return Material(
+      type: MaterialType.transparency,
+      child: Container(
+        constraints: const BoxConstraints(minWidth: 200),
+        decoration: BoxDecoration(
+          border: Border(
+            right: BorderSide(
+              color: CyberpunkColors.orangePrimary.withValues(alpha: 0.3),
+              width: 1,
             ),
           ),
-          if (activityState.isLoading)
-            const Expanded(child: Center(child: CircularProgressIndicator()))
-          else if (activityState.error != null)
-            Expanded(
+        ),
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(16),
               child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'error: ${activityState.error}',
-                    style: const TextStyle(color: Colors.red),
+                    'activity',
+                    style: TextStyle(
+                      color: CyberpunkColors.orangePrimary,
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                   const SizedBox(height: 8),
-                  FilledButton.tonal(
-                    onPressed: () =>
-                        ref.read(activityProvider.notifier).loadActivity(),
-                    child: const Text('retry', style: TextStyle(fontSize: 12)),
+                  // Sort mode segmented control
+                  _SortSegmentedControl(
+                    currentSort: activityState.sortMode,
+                    onSortChanged: (sort) {
+                      ref
+                          .read(activityProvider.notifier)
+                          .loadActivity(sort: sort);
+                    },
                   ),
                 ],
               ),
-            )
-          else if (activityState.records.isEmpty)
-            const Expanded(child: Center(child: Text('no activity records')))
-          else
-            Expanded(
-              child: Builder(
-                builder: (context) {
-                  final filter = widget.sessionFilter;
-                  final visible = filter == null
-                      ? activityState.records
-                      : activityState.records
-                            .where((r) => r.sessionId == filter)
-                            .toList(growable: false);
-                  if (visible.isEmpty) {
-                    return const Center(child: Text('no activity records'));
-                  }
-                  return ListView.builder(
-                    itemCount: visible.length,
-                    itemBuilder: (context, index) {
-                      final record = visible[index];
-                      return _ActivityTile(record: record);
-                    },
-                  );
-                },
-              ),
             ),
-        ],
+            if (activityState.isLoading)
+              const Expanded(child: Center(child: CircularProgressIndicator()))
+            else if (activityState.error != null)
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      'error: ${activityState.error}',
+                      style: TextStyle(color: CyberpunkColors.redAlert),
+                    ),
+                    const SizedBox(height: 8),
+                    FilledButton.tonal(
+                      onPressed: () =>
+                          ref.read(activityProvider.notifier).loadActivity(),
+                      child: const Text(
+                        'retry',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else if (activityState.records.isEmpty)
+              const Expanded(child: Center(child: Text('no activity records')))
+            else
+              Expanded(
+                child: Builder(
+                  builder: (context) {
+                    final filter = widget.sessionFilter;
+                    final visible = filter == null
+                        ? activityState.records
+                        : activityState.records
+                              .where((r) => r.sessionId == filter)
+                              .toList(growable: false);
+                    if (visible.isEmpty) {
+                      return const Center(child: Text('no activity records'));
+                    }
+                    return ListView.builder(
+                      itemCount: visible.length,
+                      itemBuilder: (context, index) {
+                        final record = visible[index];
+                        return _ActivityTile(record: record);
+                      },
+                    );
+                  },
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -237,25 +245,34 @@ class _SortButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        decoration: BoxDecoration(
-          color: isActive ? Colors.orange.withValues(alpha: 0.3) : null,
-          border: Border(
-            left: BorderSide(
-              color: isActive ? Colors.orange : Colors.transparent,
-              width: 2,
+    return Semantics(
+      button: true,
+      selected: isActive,
+      label: 'sort $label',
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          decoration: BoxDecoration(
+            color: isActive
+                ? CyberpunkColors.orangePrimary.withValues(alpha: 0.3)
+                : null,
+            border: Border(
+              left: BorderSide(
+                color: isActive
+                    ? CyberpunkColors.orangePrimary
+                    : CyberpunkColors.blackTransparent(0.0),
+                width: 2,
+              ),
             ),
           ),
-        ),
-        child: Text(
-          label,
-          style: const TextStyle(
-            color: Colors.white70,
-            fontSize: 10,
-            fontFamily: 'SourceCodePro',
+          child: Text(
+            label,
+            style: TextStyle(
+              color: CyberpunkColors.veryLightGray.withValues(alpha: 0.7),
+              fontSize: 10,
+              fontFamily: 'SourceCodePro',
+            ),
           ),
         ),
       ),
@@ -275,59 +292,71 @@ class _ActivityTile extends StatelessWidget {
     // task detail (activeTaskProvider, the same seam the tasks list and
     // the reply chip use) and navigates to /tasks.
     final taskId = record.taskId;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: taskId == null || taskId.isEmpty
-          ? null
-          : () {
-              final ref = ProviderScope.containerOf(context);
-              ref.read(activeTaskProvider.notifier).state = Task(
-                id: taskId,
-                title: taskId,
-                description: '',
-                status: 'pending',
-                createdAt: record.at,
-              );
-              GoRouter.maybeOf(context)?.goNamed('tasks');
-            },
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              record.summary.toLowerCase(),
-              style: const TextStyle(color: Colors.green, fontSize: 14),
-            ),
-            const SizedBox(height: 4),
-            Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.orange.withValues(alpha: 0.2),
-                    borderRadius: BorderRadius.circular(3),
-                  ),
-                  child: Text(
-                    record.kind.toLowerCase(),
-                    style: const TextStyle(
-                      color: Colors.orange,
-                      fontSize: 10,
-                      fontFamily: 'SourceCodePro',
+    final selectable = taskId != null && taskId.isNotEmpty;
+    return Semantics(
+      button: selectable,
+      label: record.summary.toLowerCase(),
+      child: InkWell(
+        onTap: selectable
+            ? () {
+                final ref = ProviderScope.containerOf(context);
+                ref.read(activeTaskProvider.notifier).state = Task(
+                  id: taskId,
+                  title: taskId,
+                  description: '',
+                  status: 'pending',
+                  createdAt: record.at,
+                );
+                GoRouter.maybeOf(context)?.goNamed('tasks');
+              }
+            : null,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                record.summary.toLowerCase(),
+                style: TextStyle(
+                  color: CyberpunkColors.greenSuccess,
+                  fontSize: 14,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: CyberpunkColors.orangePrimary.withValues(
+                        alpha: 0.2,
+                      ),
+                      borderRadius: BorderRadius.circular(3),
+                    ),
+                    child: Text(
+                      record.kind.toLowerCase(),
+                      style: TextStyle(
+                        color: CyberpunkColors.orangePrimary,
+                        fontSize: 10,
+                        fontFamily: 'SourceCodePro',
+                      ),
                     ),
                   ),
-                ),
-                const Spacer(),
-                Text(
-                  record.at.toLocal().toString().substring(11, 16),
-                  style: const TextStyle(color: Colors.grey, fontSize: 10),
-                ),
-              ],
-            ),
-          ],
+                  const Spacer(),
+                  Text(
+                    record.at.toLocal().toString().substring(11, 16),
+                    style: TextStyle(
+                      color: CyberpunkColors.midGray,
+                      fontSize: 10,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );

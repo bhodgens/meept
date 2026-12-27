@@ -138,7 +138,7 @@ class _SearchPanelState extends ConsumerState<SearchPanel> {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return Material(
       color: CyberpunkColors.darkGray,
       child: ToolPanelShell(
         title: 'search',

@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../theme/colors.dart';
-import '../../widgets/background_image.dart';
 import 'tasks_list.dart';
 import 'tasks_detail.dart';
 import '../../models/api_models.dart';
@@ -32,16 +31,14 @@ class TasksTab extends ConsumerWidget {
         ),
         const VerticalDivider(width: 1),
         Expanded(
-          child: BackgroundImage(
-            child: selectedTask != null
-                ? const TasksDetail()
-                : Center(
-                    child: Text(
-                      'select a task',
-                      style: TextStyle(color: CyberpunkColors.orangePrimary),
-                    ),
+          child: selectedTask != null
+              ? const TasksDetail()
+              : Center(
+                  child: Text(
+                    'select a task',
+                    style: TextStyle(color: CyberpunkColors.orangePrimary),
                   ),
-          ),
+                ),
         ),
       ],
     );

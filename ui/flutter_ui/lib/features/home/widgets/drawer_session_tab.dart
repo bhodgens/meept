@@ -123,7 +123,7 @@ class _DrawerSessionTabBodyState extends ConsumerState<DrawerSessionTabBody> {
         // surface. This tab only mirrors the metadata.
         Text(
           'full detail: pick the row in the sessions column · the row\'s '
-          "'i' opens project info",
+          "'i' opens session details",
           style: _note(palette.textMuted),
         ),
       ],
@@ -141,9 +141,11 @@ class _DrawerSessionTabBodyState extends ConsumerState<DrawerSessionTabBody> {
     return '-';
   }
 
-  static String _dateOf(DateTime when) =>
-      '${when.year}-${when.month.toString().padLeft(2, '0')}-'
-      '${when.day.toString().padLeft(2, '0')}';
+  static String _dateOf(DateTime when) {
+    final local = when.toLocal();
+    return '${local.year}-${local.month.toString().padLeft(2, '0')}-'
+        '${local.day.toString().padLeft(2, '0')}';
+  }
 
   static TextStyle _note(Color color) =>
       CyberpunkTypography.bodySmall.copyWith(color: color, fontSize: 11);

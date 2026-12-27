@@ -65,6 +65,7 @@ class GuiTopBar extends ConsumerWidget {
     super.key,
     required this.section,
     this.session,
+    this.breadcrumbLabel,
     this.drawerOpen = true,
     this.onToggleDrawer,
     this.onSearch,
@@ -77,6 +78,11 @@ class GuiTopBar extends ConsumerWidget {
 
   /// Active session, or null for a bare section breadcrumb.
   final Session? session;
+
+  /// Overrides the section label (and drops the session suffix) for
+  /// shell-embedded routes that belong to no [GuiSection], such as the tools
+  /// hub, activity, intake and kanban surfaces.
+  final String? breadcrumbLabel;
 
   /// Drawer toggle state, drawn with `selected:`.
   final bool drawerOpen;
@@ -160,6 +166,8 @@ class GuiTopBar extends ConsumerWidget {
   /// [kBreadcrumbSessionMaxChars] with a real ellipsis so the truncation is
   /// visible and the bar layout never depends on the title length.
   String _breadcrumb() {
+    final override = breadcrumbLabel;
+    if (override != null && override.isNotEmpty) return override;
     final label = kSectionLabels[section]!;
     final title = session?.title.trim() ?? '';
     if (title.isEmpty) return label;
@@ -314,7 +322,9 @@ class _ConnectionChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = CyberpunkColors.active;
-    final label = connected ? 'connected' : 'disconnected';
+    final label = connected
+        ? 'connected'
+        : (connecting ? 'connecting' : 'disconnected');
     // Positive state is `secondary`; in-flight is `warning`; a broken link is
     // `error`. No `info` role anywhere in the new shell (GUI-C3).
     final ledColor = connecting

@@ -7,7 +7,6 @@ import '../../providers/providers.dart' show sdkClientProvider;
 import '../../services/sdk_client.dart';
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
-import '../../widgets/background_image.dart';
 import 'queue_detail.dart';
 import 'queue_list.dart';
 
@@ -186,7 +185,7 @@ class QueueViewController extends StateNotifier<QueueViewState> {
       if (!mounted || gen != _generation) return;
       state = state.copyWith(
         isLoading: false,
-        error: 'Failed to load queue: ${e.toString()}',
+        error: 'failed to load queue: ${e.toString()}',
       );
     }
   }
@@ -241,28 +240,24 @@ class _QueueTabState extends ConsumerState<QueueTab> {
 
   @override
   Widget build(BuildContext context) {
-    // Background image retained across every section (owner ask): queue
-    // paints the shared gui-bg.png with the palette matte like the other
-    // section bodies; the base container stays transparent so the image
-    // shows through.
-    return BackgroundImage(
-      child: Container(
-        color: Colors.transparent,
-        child: Column(
-          children: [
-            const _QueueStatsHeader(),
-            Divider(height: 1, color: CyberpunkColors.midGray),
-            const Expanded(
-              child: Row(
-                children: [
-                  SizedBox(width: 340, child: QueueList()),
-                  VerticalDivider(width: 1),
-                  Expanded(child: QueueDetail()),
-                ],
-              ),
+    // The shell root paints the background image once; this body stays
+    // transparent over it (owner ruling 2026-12-25: one whole-app mount).
+    return Container(
+      color: CyberpunkColors.blackTransparent(0.0),
+      child: Column(
+        children: [
+          const _QueueStatsHeader(),
+          Divider(height: 1, color: CyberpunkColors.midGray),
+          const Expanded(
+            child: Row(
+              children: [
+                SizedBox(width: 340, child: QueueList()),
+                VerticalDivider(width: 1),
+                Expanded(child: QueueDetail()),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

@@ -18,7 +18,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../theme/typography.dart';
-import '../../widgets/background_image.dart';
 import 'attention_pane.dart';
 import 'board_view.dart';
 import 'mission_panes.dart';
@@ -80,30 +79,27 @@ class _OverwatchTabState extends ConsumerState<OverwatchTab> {
   @override
   Widget build(BuildContext context) {
     final selectedProject = ref.watch(selectedProjectProvider);
-    // Background image retained across every section (owner ask): the
-    // tab paints the shared gui-bg.png behind the board/drill content
-    // with the palette matte, exactly like chat/tasks/plans/agents.
-    return BackgroundImage(
-      child: Container(
-        key: const ValueKey('overwatch-tab'),
-        color: CyberpunkColors.blackTransparent(0.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _buildHeader(context),
-            // No tab-level stale banner here: BoardView (board mode) and
-            // AttentionPane (drill mode) each render their OWN stale banner
-            // with the "showing data from HH:MM" line. A second banner at this
-            // level double-painted one error (the 2026-12-25 screenshot shows
-            // the same 429 twice: mixed-case tab banner + lower-cased pane
-            // banner) with strictly less information.
-            Expanded(
-              child: selectedProject == null || selectedProject.isEmpty
-                  ? _buildBoard(context)
-                  : _DrillScaffold(projectId: selectedProject),
-            ),
-          ],
-        ),
+    // The shell root paints the background image once; the tab stays
+    // transparent over it (owner ruling 2026-12-25).
+    return Container(
+      key: const ValueKey('overwatch-tab'),
+      color: CyberpunkColors.blackTransparent(0.0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _buildHeader(context),
+          // No tab-level stale banner here: BoardView (board mode) and
+          // AttentionPane (drill mode) each render their OWN stale banner
+          // with the "showing data from HH:MM" line. A second banner at this
+          // level double-painted one error (the 2026-12-25 screenshot shows
+          // the same 429 twice: mixed-case tab banner + lower-cased pane
+          // banner) with strictly less information.
+          Expanded(
+            child: selectedProject == null || selectedProject.isEmpty
+                ? _buildBoard(context)
+                : _DrillScaffold(projectId: selectedProject),
+          ),
+        ],
       ),
     );
   }

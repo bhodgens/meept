@@ -89,6 +89,7 @@ class _DrawerTasksTabBodyState extends ConsumerState<DrawerTasksTabBody> {
         if (step != null) {
           return _StepDetailPane(
             key: ValueKey('drawer-tasks-step-$seq'),
+            taskId: parts[1],
             step: step,
             onBack: () => setState(() {
               if (_nav.isNotEmpty) _nav.removeLast();
@@ -986,8 +987,17 @@ class _VerdictChip extends StatelessWidget {
 // ===========================================================================
 
 class _StepDetailPane extends ConsumerStatefulWidget {
-  const _StepDetailPane({super.key, required this.step, required this.onBack});
+  const _StepDetailPane({
+    super.key,
+    required this.taskId,
+    required this.step,
+    required this.onBack,
+  });
 
+  /// The task the step belongs to; its linked_sessions feed the tool-call
+  /// timeline. Never the first task in the provider list — that read picked
+  /// an unrelated task's transcript.
+  final String taskId;
   final TaskStepDetail step;
   final VoidCallback onBack;
 
@@ -1022,7 +1032,8 @@ class _StepDetailPaneState extends ConsumerState<_StepDetailPane> {
   }
 
   Future<void> _loadToolCalls() async {
-    final task = ref.read(taskProvider).tasks.firstOrNull;
+    final tasks = ref.read(taskProvider).tasks;
+    final task = tasks.where((t) => t.id == widget.taskId).firstOrNull;
     final linked = task?.linkedSessions;
     if (linked == null || linked.isEmpty) {
       setState(() {
@@ -1109,7 +1120,7 @@ class _StepDetailPaneState extends ConsumerState<_StepDetailPane> {
             const SizedBox(width: 6),
             Expanded(
               child: Text(
-                'step ${step.sequence} — ${step.description.toLowerCase()}',
+                'step ${step.sequence} - ${step.description.toLowerCase()}',
                 style: CyberpunkTypography.bodySmall.copyWith(
                   color: palette.textPrimary,
                   fontSize: 12,

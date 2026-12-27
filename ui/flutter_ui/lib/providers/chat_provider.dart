@@ -346,6 +346,13 @@ class ChatNotifier extends StateNotifier<ChatState> {
     _verbosityLiveSet = true;
   }
 
+  /// Live update for `chat.liveness_timeout_seconds` pushed by the shared
+  /// client config store after a settings PATCH, so a new window takes effect
+  /// without recreating the session notifier.
+  void setLivenessTimeoutSeconds(int seconds) {
+    if (seconds >= 0) _livenessTimeoutSeconds = seconds;
+  }
+
   /// Fetch `chat.liveness_timeout_seconds` from GET /api/v1/config/client.
   /// Best-effort: any failure (offline, daemon older than the route,
   /// malformed JSON5) silently keeps [kTurnLivenessTimeout].
@@ -2004,6 +2011,17 @@ final chatProvider =
       // changes should override it.
       ref.listen<int>(verbosityProvider, (_, next) {
         notifier.setVerbosityLevel(next);
+      });
+      // Keep the stalled-turn window live when settings PATCH
+      // chat.liveness_timeout_seconds through the shared client config store.
+      ref.listen<ClientConfigState>(clientConfigProvider, (_, next) {
+        final chat = next.config['chat'];
+        if (chat is Map) {
+          final value = chat['liveness_timeout_seconds'];
+          if (value is int && value >= 0) {
+            notifier.setLivenessTimeoutSeconds(value);
+          }
+        }
       });
       return notifier;
     });

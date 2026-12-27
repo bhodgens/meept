@@ -78,10 +78,10 @@ class _PlansTabState extends ConsumerState<PlansTab> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               // Chart pane: plan table over the gantt/burn chart.
-              Expanded(
+              const Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: const [
+                  children: [
                     _PlanTablePane(),
                     Expanded(child: _ChartPane()),
                   ],
@@ -331,10 +331,10 @@ class _ModeToggleGroup extends ConsumerWidget {
           _divider(),
           // Deferred dependency mode: rendered DISABLED with a tooltip,
           // never a mode that synthesizes arrows from guesswork.
-          Tooltip(
-            key: const ValueKey('plans-mode-dependency-disabled'),
+          const Tooltip(
+            key: ValueKey('plans-mode-dependency-disabled'),
             message: 'needs plan deps - deferred',
-            child: const _TopbarButton(
+            child: _TopbarButton(
               label: 'dependency',
               active: false,
               enabled: false,
@@ -381,7 +381,7 @@ class _TopbarButton extends StatelessWidget {
         minimumSize: const Size(0, 28),
         backgroundColor: active
             ? CyberpunkColors.orangePrimary.withValues(alpha: 0.08)
-            : Colors.transparent,
+            : CyberpunkColors.blackTransparent(0.0),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(0)),
       ),
       child: Text(
@@ -602,7 +602,7 @@ class _PlanTable extends ConsumerWidget {
             decoration: BoxDecoration(
               color: selected == row.plan.id
                   ? CyberpunkColors.orangePrimary.withValues(alpha: 0.09)
-                  : Colors.transparent,
+                  : CyberpunkColors.blackTransparent(0.0),
             ),
             children:
                 [
@@ -819,11 +819,7 @@ class _AxisWindow {
   final int startOffset; // -28
   final int days; // 32
 
-  const _AxisWindow({
-    required this.today,
-    this.startOffset = -28,
-    this.days = 32,
-  });
+  const _AxisWindow({required this.today}) : startOffset = -28, days = 32;
 
   static _AxisWindow forNow() {
     final now = DateTime.now();
@@ -1683,7 +1679,7 @@ class _DetailPaneBody extends ConsumerWidget {
           ],
           const SizedBox(height: 12),
           // progress
-          _DetailLabel('progress'),
+          const _DetailLabel('progress'),
           _DetailProgressBar(pct: row.percentComplete()),
           _kv('completion', '${row.percentComplete()}%'),
           _kv(
@@ -1692,7 +1688,7 @@ class _DetailPaneBody extends ConsumerWidget {
           ),
           _kv('duration', '${row.spanDays()}d'),
           // tokens / cost split
-          _DetailLabel('tokens / cost split'),
+          const _DetailLabel('tokens / cost split'),
           if (rollup != null && rollup.available) ...[
             _kv('tokens', _fmtTok(rollup.tokensFor(row.plan.id))),
             _kv('cost', '\$${rollup.costFor(row.plan.id).toStringAsFixed(2)}'),
@@ -1723,19 +1719,19 @@ class _DetailPaneBody extends ConsumerWidget {
           _kv('phases', '${row.plan.phases.length}'),
           // produces / consumes artifacts
           if (row.plan.phases.any((p) => p.produces.isNotEmpty)) ...[
-            _DetailLabel('produces'),
+            const _DetailLabel('produces'),
             for (final phase in row.plan.phases)
               for (final artifact in phase.produces)
                 _ArtifactLine(artifact: artifact, produces: true),
           ],
           if (row.plan.phases.any((p) => p.consumes.isNotEmpty)) ...[
-            _DetailLabel('consumes'),
+            const _DetailLabel('consumes'),
             for (final phase in row.plan.phases)
               for (final artifact in phase.consumes)
                 _ArtifactLine(artifact: artifact, produces: false),
           ],
           // phases with expand/collapse
-          _DetailLabel('phases'),
+          const _DetailLabel('phases'),
           for (var i = 0; i < row.plan.phases.length; i++)
             _PhaseAccordion(phase: row.plan.phases[i], index: i),
         ],

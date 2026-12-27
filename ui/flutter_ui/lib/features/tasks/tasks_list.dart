@@ -19,7 +19,9 @@ class TasksList extends ConsumerStatefulWidget {
 
 class _TasksListState extends ConsumerState<TasksList> {
   final _textController = TextEditingController();
-  int _selectedIndex = 0;
+  // -1 until the user moves the cursor or selects a task: the first row must
+  // not look selected while the detail pane still says 'select a task'.
+  int _selectedIndex = -1;
   final _listFocusNode = FocusNode();
 
   @override
@@ -53,24 +55,46 @@ class _TasksListState extends ConsumerState<TasksList> {
   }
 
   /// Handle keyboard navigation for the tasks list.
+  ///
+  /// j/k (and the arrow keys) move the cursor; every move also selects the
+  /// task so the detail pane follows, matching the footer hint
+  /// ("j/k navigate · enter select"). Enter selects the current row.
   KeyEventResult _handleKey(FocusNode node, KeyEvent event) {
-    if (event is KeyDownEvent && node.hasFocus) {
-      final taskState = ref.read(taskProvider);
-      final maxIndex = taskState.tasks.length - 1;
-      if (maxIndex < 0) return KeyEventResult.ignored;
+    if (event is! KeyDownEvent || !node.hasFocus) {
+      return KeyEventResult.ignored;
+    }
+    final taskState = ref.read(taskProvider);
+    final tasks = taskState.tasks;
+    final maxIndex = tasks.length - 1;
+    if (maxIndex < 0) return KeyEventResult.ignored;
 
-      if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
-        setState(() {
-          _selectedIndex = (_selectedIndex + 1).clamp(0, maxIndex);
-        });
-        return KeyEventResult.handled;
-      }
-      if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
-        setState(() {
-          _selectedIndex = (_selectedIndex - 1).clamp(0, maxIndex);
-        });
-        return KeyEventResult.handled;
-      }
+    final key = event.logicalKey;
+    final down =
+        key == LogicalKeyboardKey.arrowDown || key == LogicalKeyboardKey.keyJ;
+    final up =
+        key == LogicalKeyboardKey.arrowUp || key == LogicalKeyboardKey.keyK;
+    final select =
+        key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter;
+
+    if (down || up) {
+      final current = _selectedIndex < 0
+          ? (down ? -1 : tasks.length)
+          : _selectedIndex.clamp(0, maxIndex);
+      final next = (current + (down ? 1 : -1)).clamp(0, maxIndex);
+      setState(() {
+        _selectedIndex = next;
+      });
+      widget.onTaskSelected?.call(tasks[next]);
+      return KeyEventResult.handled;
+    }
+    if (select) {
+      final idx = _selectedIndex.clamp(0, maxIndex);
+      setState(() {
+        _selectedIndex = idx;
+      });
+      widget.onTaskSelected?.call(tasks[idx]);
+      return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
   }

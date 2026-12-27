@@ -117,16 +117,18 @@ class StorageService {
     return null;
   }
 
-  /// Read API key from keychain (async) for full security.
+  /// Read API key from keychain (async) for full security. Throws when the
+  /// secure store is unavailable; callers fall back to [getApiKey] (the local
+  /// prefs copy) and surface that degraded read.
   Future<String?> getApiKeyAsync() async {
     final keychainKey = await _secureStorage?.read(
       key: AppConstants.apiKeyPref,
     );
-    if (keychainKey != null) {
+    if (keychainKey != null && keychainKey.isNotEmpty) {
       return keychainKey;
     }
     final prefsKey = _prefs?.getString(AppConstants.apiKeyPref);
-    if (prefsKey != null) {
+    if (prefsKey != null && prefsKey.isNotEmpty) {
       return prefsKey;
     }
     if (AppConstants.defaultApiKey.isNotEmpty) {
@@ -135,17 +137,31 @@ class StorageService {
     return null;
   }
 
-  /// Write API key to both keychain and SharedPreferences.
+  /// Write API key to both keychain and SharedPreferences. A secure-storage
+  /// failure still persists the prefs fallback before the error is rethrown,
+  /// so platforms/browsers without a keychain keep the token and the caller
+  /// still reports the degraded write.
   Future<void> setApiKey(String key) async {
     _cachedApiKey = key;
-    await _secureStorage?.write(key: AppConstants.apiKeyPref, value: key);
+    Object? secureError;
+    try {
+      await _secureStorage?.write(key: AppConstants.apiKeyPref, value: key);
+    } catch (e) {
+      debugPrint('[warn] secure storage write failed: $e');
+      secureError = e;
+    }
     await _prefs?.setString(AppConstants.apiKeyPref, key);
+    if (secureError != null) throw secureError;
   }
 
   /// Remove API key from both storage backends.
   Future<void> clearApiKey() async {
     _cachedApiKey = null;
-    await _secureStorage?.delete(key: AppConstants.apiKeyPref);
+    try {
+      await _secureStorage?.delete(key: AppConstants.apiKeyPref);
+    } catch (e) {
+      debugPrint('[warn] secure storage delete failed: $e');
+    }
     await _prefs?.remove(AppConstants.apiKeyPref);
   }
 
@@ -224,6 +240,19 @@ class StorageService {
 
   Future<void> setApiPort(int port) async {
     await _prefs?.setInt(_portPref, port);
+  }
+
+  // ------ Chat scroll position ------
+
+  static const String _chatScrollPrefPrefix = 'chat_scroll_offset_';
+
+  /// Remembered distance-from-bottom scroll offset for [sessionId] (0 means
+  /// the transcript was left pinned to the newest message).
+  double? getChatScrollOffset(String sessionId) =>
+      _prefs?.getDouble('$_chatScrollPrefPrefix$sessionId');
+
+  Future<void> setChatScrollOffset(String sessionId, double offset) async {
+    await _prefs?.setDouble('$_chatScrollPrefPrefix$sessionId', offset);
   }
 
   // ------ Keybindings ------

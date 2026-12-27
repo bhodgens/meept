@@ -1,4 +1,4 @@
-import 'dart:async' show Timer;
+import 'dart:async' show Timer, unawaited;
 import 'dart:math' show max, min;
 
 import 'package:flutter/material.dart';
@@ -7,6 +7,7 @@ import '../../theme/colors.dart';
 import '../../theme/typography.dart';
 import '../../widgets/error_banner.dart';
 import '../../providers/chat_provider.dart';
+import '../../services/storage_service.dart';
 import 'agent_progress_indicator.dart';
 import 'chat_message_bubble.dart';
 import 'plan_notification_bubble.dart';
@@ -38,7 +39,16 @@ double chatColumnWidth(double paneWidth) {
   return max(0, min(proportional, gutters));
 }
 
-/// Chat message list - displays chat messages with auto-scroll
+/// Chat message list - displays chat messages as a reversed, bottom-anchored
+/// transcript with a visible scrollbar, a scroll-to-latest arrow, and a
+/// persistent per-session scroll position.
+///
+/// The list is rendered with `reverse: true`: offset 0 is the newest message
+/// at the bottom, and older messages sit at higher offsets toward the top.
+/// That makes the initial paint start at the latest message with no scroll
+/// animation, keeps the viewport pinned when new messages/streaming text grow
+/// the bottom slot, and leaves scroll-back pagination anchored when older
+/// pages are prepended.
 class ChatMessageList extends ConsumerStatefulWidget {
   final String sessionId;
 
@@ -49,8 +59,11 @@ class ChatMessageList extends ConsumerStatefulWidget {
 }
 
 class _ChatMessageListState extends ConsumerState<ChatMessageList> {
-  final ScrollController _scrollController = ScrollController();
+  final ScrollController _scrollController = ScrollController(
+    keepScrollOffset: false,
+  );
   final Map<String, GlobalKey> _messageKeys = {};
+  final Map<String, int> _messageIndexById = {};
   bool _isAtBottom = true;
 
   /// Guards against re-entrant scroll-back fetches from _onScroll.
@@ -62,12 +75,30 @@ class _ChatMessageListState extends ConsumerState<ChatMessageList> {
   bool _showScrollToBottom = false;
   int _previousMessageCount = 0;
 
+  /// Whether the remembered scroll offset for the current session has been
+  /// applied. The list stays hidden for the single layout frame it takes to
+  /// jump to that offset, so the first frame never flashes the wrong part of
+  /// the transcript.
+  bool _scrollRestored = false;
+  bool _restoreScheduled = false;
+  int _restoreRetryCount = 0;
+  String _restoredSessionId = '';
+  bool _persistScheduled = false;
+  bool _pendingScrollScheduled = false;
+  bool _findScrollScheduled = false;
+  String? _lastFindScrollTarget;
+
+  /// Distance from the newest message within which the view counts as
+  /// "at the bottom" (keeps follow mode across small content growth).
+  static const double _atBottomThreshold = 48.0;
+
+  /// Distance from the oldest loaded message (top of the reversed list) that
+  /// triggers loading the next older page.
+  static const double _loadOlderThreshold = 240.0;
+
   @override
   void initState() {
     super.initState();
-    debugPrint(
-      '[session-debug] ChatMessageList.initState sessionId=${widget.sessionId}',
-    );
     _scrollController.addListener(_onScroll);
     WidgetsBinding.instance.addPostFrameCallback((_) => _loadMessages());
   }
@@ -75,11 +106,26 @@ class _ChatMessageListState extends ConsumerState<ChatMessageList> {
   @override
   void didUpdateWidget(ChatMessageList oldWidget) {
     super.didUpdateWidget(oldWidget);
-    debugPrint(
-      '[session-debug] ChatMessageList.didUpdateWidget old=${oldWidget.sessionId} new=${widget.sessionId} changed=${widget.sessionId != oldWidget.sessionId}',
-    );
     if (widget.sessionId != oldWidget.sessionId) {
-      _previousMessageCount = 0;
+      // didUpdateWidget runs inside the build lifecycle: a provider write here
+      // throws "Tried to modify a provider while the widget tree was
+      // building". Remember the departed session's offset in storage now and
+      // publish it to its provider slot after the frame.
+      final oldSessionId = oldWidget.sessionId;
+      final oldOffset = _scrollController.hasClients
+          ? _scrollController.position.pixels.clamp(0.0, double.infinity)
+          : null;
+      if (oldOffset != null) {
+        unawaited(
+          StorageService.instance.setChatScrollOffset(oldSessionId, oldOffset),
+        );
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          ref.read(chatScrollOffsetProvider(oldSessionId).notifier).state =
+              oldOffset;
+        });
+      }
+      _resetForSession();
       // Defer to next frame so we don't modify providers during the build
       // phase (didUpdateWidget runs inside the build lifecycle).
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -89,32 +135,73 @@ class _ChatMessageListState extends ConsumerState<ChatMessageList> {
   }
 
   Future<void> _loadMessages() async {
-    debugPrint(
-      '[session-debug] ChatMessageList._loadMessages sessionId=${widget.sessionId}',
-    );
+    // Watching the provider in build creates the notifier, which auto-loads
+    // the history. Reading here keeps the mount-time trigger explicit.
     ref.read(chatProvider(widget.sessionId).notifier);
-    final st = ref.read(chatProvider(widget.sessionId));
-    debugPrint(
-      '[session-debug] ChatMessageList._loadMessages done: messages=${st.messages.length} isLoading=${st.isLoading} error=${st.error}',
-    );
+  }
+
+  void _resetForSession() {
+    _restoredSessionId = '';
+    _scrollRestored = false;
+    _restoreScheduled = false;
+    _restoreRetryCount = 0;
+    _pendingScrollScheduled = false;
+    _findScrollScheduled = false;
+    _lastFindScrollTarget = null;
+    _isAtBottom = true;
+    _loadingOlder = false;
+    _previousMessageCount = 0;
+    _showScrollToBottom = false;
+    _messageKeys.clear();
+    _messageIndexById.clear();
   }
 
   @override
   void dispose() {
+    if (_scrollController.hasClients) {
+      final offset = _scrollController.offset.clamp(0.0, double.infinity);
+      unawaited(
+        StorageService.instance.setChatScrollOffset(widget.sessionId, offset),
+      );
+    }
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
     super.dispose();
   }
 
+  double _savedOffsetFor(String sessionId) {
+    final inMemory = ref.read(chatScrollOffsetProvider(sessionId));
+    if (inMemory != null) return inMemory;
+    return StorageService.instance.getChatScrollOffset(sessionId) ?? 0;
+  }
+
+  void _schedulePersist() {
+    if (_persistScheduled) return;
+    _persistScheduled = true;
+    final sessionId = widget.sessionId;
+    Future<void>.microtask(() {
+      _persistScheduled = false;
+      if (!mounted) return;
+      final offset = ref.read(chatScrollOffsetProvider(sessionId)) ?? 0;
+      unawaited(StorageService.instance.setChatScrollOffset(sessionId, offset));
+    });
+  }
+
   void _onScroll() {
-    final maxScroll = _scrollController.position.maxScrollExtent;
-    final currentScroll = _scrollController.offset;
-    _isAtBottom = currentScroll >= (maxScroll - 100);
+    if (!_scrollController.hasClients) return;
+    final position = _scrollController.position;
+    final offset = position.pixels.clamp(0.0, double.infinity);
+    final atBottom = offset <= _atBottomThreshold;
+    ref.read(chatScrollOffsetProvider(widget.sessionId).notifier).state =
+        offset;
+    _isAtBottom = atBottom;
     _updateScrollButton();
-    // Scroll-back pagination: near the top, fetch the next older page.
-    // Keep the viewport anchored by preserving the offset distance from
-    // the top across the prepend (handled in _loadOlder).
-    if (currentScroll <= 200) {
+    // Scroll-back pagination: near the top of history (maxScrollExtent in the
+    // reversed list), fetch the next older page. Prepending older messages
+    // extends the far end of the reversed list, so the current viewport stays
+    // anchored without an offset correction.
+    if (position.maxScrollExtent > 0 &&
+        offset >= position.maxScrollExtent - _loadOlderThreshold) {
       _loadOlder();
     }
   }
@@ -124,22 +211,8 @@ class _ChatMessageListState extends ConsumerState<ChatMessageList> {
     final notifier = ref.read(chatProvider(widget.sessionId).notifier);
     if (!notifier.hasMoreHistory || notifier.isLoadingOlder) return;
     _loadingOlder = true;
-    // Preserve the user's position: remember the oldest visible message id
-    // so we can re-anchor after the prepend shifts everything down.
-    final previousOffset = _scrollController.offset;
-    final previousMax = _scrollController.position.maxScrollExtent;
     try {
       await notifier.loadOlderMessages();
-      if (!mounted) return;
-      // After the frame with the prepended items, restore the scroll
-      // offset relative to the new content height.
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || !_scrollController.hasClients) return;
-        final delta = _scrollController.position.maxScrollExtent - previousMax;
-        if (delta > 0) {
-          _scrollController.jumpTo(previousOffset + delta);
-        }
-      });
     } finally {
       _loadingOlder = false;
     }
@@ -152,23 +225,105 @@ class _ChatMessageListState extends ConsumerState<ChatMessageList> {
     }
   }
 
-  void _scrollToBottom() {
-    if (_scrollController.hasClients) {
-      _scrollController.animateTo(
-        _scrollController.position.maxScrollExtent,
-        duration: const Duration(milliseconds: 200),
-        curve: Curves.easeOut,
-      );
+  Future<void> _scrollToBottom() async {
+    if (!_scrollController.hasClients) return;
+    if (_scrollController.position.pixels <= 0.5) {
+      _markAtBottom();
+      return;
     }
+    try {
+      await _scrollController.animateTo(
+        0,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+      );
+    } catch (_) {
+      // The animation can be interrupted by a user drag; fall through to the
+      // settled-position check below rather than assuming we reached 0.
+    }
+    if (!mounted || !_scrollController.hasClients) return;
+    final atBottom = _scrollController.position.pixels <= _atBottomThreshold;
+    if (atBottom) {
+      _markAtBottom();
+      return;
+    }
+    // The animation was interrupted short of the bottom: keep the arrow up
+    // and remember the real settled offset instead of claiming bottom.
+    _isAtBottom = false;
+    final offset = _scrollController.position.pixels.clamp(
+      0.0,
+      double.infinity,
+    );
+    ref.read(chatScrollOffsetProvider(widget.sessionId).notifier).state =
+        offset;
+    if (mounted && !_showScrollToBottom) {
+      setState(() => _showScrollToBottom = true);
+    }
+  }
+
+  void _markAtBottom() {
+    final changed = !_isAtBottom || _showScrollToBottom;
+    _isAtBottom = true;
+    ref.read(chatScrollOffsetProvider(widget.sessionId).notifier).state = 0;
+    if (changed && mounted) {
+      setState(() {
+        _showScrollToBottom = false;
+      });
+    }
+    _schedulePersist();
+  }
+
+  void _scheduleRestoreIfNeeded() {
+    final sessionId = widget.sessionId;
+    if (_scrollRestored &&
+        _restoredSessionId == sessionId &&
+        _previousMessageCount > 0) {
+      return;
+    }
+    if (_restoreScheduled) return;
+    _restoreScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _restoreScheduled = false;
+      if (!mounted || widget.sessionId != sessionId) return;
+      if (!_scrollController.hasClients) {
+        // The list was flagged visible but has not attached its scroll
+        // position yet. Retry the next frame (bounded) while the list still
+        // has content, so a hard-to-display first frame can never stay stuck
+        // hidden at opacity 0.
+        final st = ref.read(chatProvider(sessionId));
+        final hasContent =
+            st.messages.isNotEmpty ||
+            st.isAgentProcessing ||
+            st.pendingTurns.isNotEmpty;
+        if (hasContent && _restoreRetryCount < 5) {
+          _restoreRetryCount++;
+          _scheduleRestoreIfNeeded();
+        }
+        return;
+      }
+      final position = _scrollController.position;
+      final target = _savedOffsetFor(
+        sessionId,
+      ).clamp(0.0, position.maxScrollExtent);
+      if ((position.pixels - target).abs() > 0.5) {
+        _scrollController.jumpTo(target);
+      }
+      final atBottom = target <= _atBottomThreshold;
+      _restoreRetryCount = 0;
+      setState(() {
+        _isAtBottom = atBottom;
+        _showScrollToBottom = !atBottom;
+        _scrollRestored = true;
+        _restoredSessionId = sessionId;
+      });
+      ref.read(chatScrollOffsetProvider(sessionId).notifier).state = target;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final chatState = ref.watch(chatProvider(widget.sessionId));
     final sessionId = widget.sessionId;
-    debugPrint(
-      '[session-debug] ChatMessageList.build sessionId=$sessionId messages=${chatState.messages.length} isLoading=${chatState.isLoading} error=${chatState.error}',
-    );
     final findVisible = ref.watch(findBarVisibleProvider(sessionId));
     final findQuery = ref.watch(findQueryProvider(sessionId));
     final findCase = ref.watch(findCaseSensitiveProvider(sessionId));
@@ -183,51 +338,123 @@ class _ChatMessageListState extends ConsumerState<ChatMessageList> {
       regex: findRegex,
     );
 
-    // Auto-scroll when new messages arrive and user is at bottom
-    if (chatState.messages.isNotEmpty &&
-        _isAtBottom &&
-        chatState.messages.length != _previousMessageCount) {
-      _previousMessageCount = chatState.messages.length;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _scrollToBottom();
-      });
+    final trailing = chatState.isLoading || chatState.isAgentProcessing ? 1 : 0;
+    final showList =
+        !(chatState.messages.isEmpty &&
+            !chatState.isAgentProcessing &&
+            chatState.pendingTurns.isEmpty);
+
+    // Initial/restored positioning. When the remembered position is the
+    // default bottom (offset 0) the reversed list ALREADY paints at the
+    // newest message on its first frame, so show it immediately — never a
+    // hidden/blank placeholder frame. Only a non-bottom remembered offset
+    // needs the one hidden layout frame to jump before paint.
+    if (showList && (!_scrollRestored || _restoredSessionId != sessionId)) {
+      final remembered = _savedOffsetFor(sessionId);
+      if (remembered <= 0.5) {
+        _scrollRestored = true;
+        _restoredSessionId = sessionId;
+        _isAtBottom = true;
+        _showScrollToBottom = false;
+        _previousMessageCount = chatState.messages.length;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || widget.sessionId != sessionId) return;
+          if (_scrollController.hasClients &&
+              _scrollController.position.pixels > 0.5) {
+            _scrollController.jumpTo(0);
+          }
+        });
+      } else if (!_restoreScheduled) {
+        _scheduleRestoreIfNeeded();
+      }
     }
 
-    // Pending scroll from search-result navigation.  Consume once the
-    // target message is present in the list.
-    final pendingScrollId = ref.read(pendingScrollMessageProvider(sessionId));
-    if (pendingScrollId.isNotEmpty) {
-      final targetIdx = chatState.messages.indexWhere(
-        (m) => m.id == pendingScrollId,
-      );
-      if (targetIdx >= 0) {
-        // Clear the pending request before scheduling the scroll so a
-        // subsequent rebuild doesn't re-trigger it.
-        ref.read(pendingScrollMessageProvider(sessionId).notifier).state = '';
+    // Follow mode: when new messages land while the user is at the bottom,
+    // keep the reversed list pinned to offset 0.
+    if (chatState.messages.isNotEmpty &&
+        chatState.messages.length != _previousMessageCount) {
+      final grew = chatState.messages.length > _previousMessageCount;
+      _previousMessageCount = chatState.messages.length;
+      if (grew && _isAtBottom && _scrollRestored) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) _scrollToMessage(pendingScrollId);
+          if (!mounted || !_scrollController.hasClients) return;
+          if (_isAtBottom && _scrollController.position.pixels > 0.5) {
+            _scrollController.jumpTo(0);
+          }
         });
       }
     }
 
-    // Auto-scroll to current find match when cursor changes.
-    if (findVisible && findResult.matches.isNotEmpty) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        _scrollToFindMatch(
-          findResult.matches,
-          findCursor,
-          chatState.messages.length,
-        );
-      });
+    // Pending scroll from search-result navigation. Consume once the target
+    // message is present in the list. The provider write is deferred to the
+    // post-frame callback — mutating a provider inside build throws.
+    final pendingScrollId = ref.read(pendingScrollMessageProvider(sessionId));
+    if (pendingScrollId.isNotEmpty && !_pendingScrollScheduled) {
+      final targetIdx = chatState.messages.indexWhere(
+        (m) => m.id == pendingScrollId,
+      );
+      if (targetIdx >= 0) {
+        _pendingScrollScheduled = true;
+        final messageCount = chatState.messages.length;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _pendingScrollScheduled = false;
+          if (!mounted || widget.sessionId != sessionId) return;
+          if (ref.read(pendingScrollMessageProvider(sessionId)) !=
+              pendingScrollId) {
+            return;
+          }
+          ref.read(pendingScrollMessageProvider(sessionId).notifier).state = '';
+          _scrollToMessage(pendingScrollId, targetIdx, messageCount);
+        });
+      }
     }
+
+    // Auto-scroll to the current find match, once per distinct target (a
+    // manual scroll away must not be snapped back by unrelated rebuilds).
+    final effectiveFindCursor = findResult.matches.isEmpty
+        ? 0
+        : findCursor % findResult.matches.length;
+    if (findVisible && findResult.matches.isNotEmpty && _scrollRestored) {
+      final target = findResult.matches[effectiveFindCursor];
+      if (target.messageIndex >= 0 &&
+          target.messageIndex < chatState.messages.length) {
+        final targetMessage = chatState.messages[target.messageIndex];
+        final scrollKey =
+            '${widget.sessionId}|${targetMessage.id}|${target.start}|'
+            '${target.end}|$effectiveFindCursor|${findResult.matches.length}';
+        if (scrollKey != _lastFindScrollTarget && !_findScrollScheduled) {
+          _lastFindScrollTarget = scrollKey;
+          _findScrollScheduled = true;
+          final messageCount = chatState.messages.length;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            _findScrollScheduled = false;
+            if (!mounted) return;
+            _scrollToFindMatch(
+              findResult.matches,
+              effectiveFindCursor,
+              messageCount,
+              targetMessage.id,
+            );
+          });
+        }
+      }
+    } else {
+      _lastFindScrollTarget = null;
+    }
+
+    final listVisible =
+        _scrollRestored && _restoredSessionId == widget.sessionId;
 
     return SelectionArea(
       child: NotificationListener<ScrollNotification>(
         onNotification: (notification) {
           if (notification is ScrollEndNotification) {
-            final metrics = notification.metrics;
-            _isAtBottom = metrics.pixels >= metrics.maxScrollExtent - 100;
+            if (_scrollController.hasClients) {
+              _isAtBottom =
+                  _scrollController.position.pixels <= _atBottomThreshold;
+              _updateScrollButton();
+              _schedulePersist();
+            }
           }
           return false;
         },
@@ -249,156 +476,135 @@ class _ChatMessageListState extends ConsumerState<ChatMessageList> {
                     height: double.infinity,
                     child: KeyedSubtree(
                       key: const ValueKey('conversation-column'),
-                      child:
-                          chatState.messages.isEmpty &&
-                              !chatState.isAgentProcessing &&
-                              chatState.pendingTurns.isEmpty
-                          ? (chatState.isLoading
-                                ? const _SessionLoadingPlaceholder()
-                                : const MessagePlaceholder())
-                          : ListView.builder(
-                              controller: _scrollController,
-                              padding: EdgeInsets.fromLTRB(
-                                16,
-                                findVisible ? 56 : 16,
-                                16,
-                                chatState.error != null ? 100 : 16,
-                              ),
-                              reverse: false,
-                              physics: const ClampingScrollPhysics(),
-                              itemCount:
-                                  chatState.messages.length +
-                                  (chatState.isLoading ||
-                                          chatState.isAgentProcessing
-                                      ? 1
-                                      : 0),
-                              itemBuilder: (context, index) {
-                                if (index < chatState.messages.length) {
-                                  final message = chatState.messages[index];
-                                  // Find matches belonging to this message, with their absolute index
-                                  // so we can mark the current one.
-                                  final localMatches = <int>[];
-                                  for (
-                                    var i = 0;
-                                    i < findResult.matches.length;
-                                    i++
-                                  ) {
-                                    if (findResult.matches[i].messageIndex ==
-                                        index) {
-                                      localMatches.add(i);
-                                    }
-                                  }
-                                  // Assign a GlobalKey so scroll-to-message can measure
-                                  // this bubble's actual rendered position.
-                                  final key = _messageKeys.putIfAbsent(
-                                    message.id,
-                                    () => GlobalKey(),
-                                  );
-                                  // Leaf 03: plan lifecycle notifications render as
-                                  // structured bubbles, not plain text (TUI parity
-                                  // with the plan cards). The parsed data lives in
-                                  // chatState.planNotifications keyed by message id.
-                                  final planData =
-                                      chatState.planNotifications[message.id];
-                                  if (planData != null) {
-                                    return KeyedSubtree(
-                                      key: key,
-                                      child: PlanNotificationBubble(
-                                        data: planData,
-                                      ),
-                                    );
-                                  }
-                                  return KeyedSubtree(
-                                    key: key,
-                                    child: ChatMessageBubble(
-                                      message: message,
-                                      highlightQuery:
-                                          findVisible && findQuery.isNotEmpty
-                                          ? findQuery
-                                          : null,
-                                      caseSensitive: findCase,
-                                      isRegex: findRegex,
-                                      highlightRanges: localMatches
-                                          .map(
-                                            (absIdx) =>
-                                                findResult.matches[absIdx],
-                                          )
-                                          .toList(),
-                                      currentRangeAbsIndex: findCursor,
-                                      rangeAbsIndices: localMatches,
-                                      regexError: findResult.regexError,
+                      child: showList
+                          ? Opacity(
+                              opacity: listVisible ? 1 : 0,
+                              child: IgnorePointer(
+                                ignoring: !listVisible,
+                                child: ScrollbarTheme(
+                                  data: ScrollbarThemeData(
+                                    thumbColor: WidgetStatePropertyAll(
+                                      CyberpunkColors.active.primary,
                                     ),
-                                  );
-                                } else {
-                                  // Dynamic progress indicator or fallback thinking.
-                                  // Streaming stage: render the growing assistant
-                                  // text as a live preview bubble instead of a bare
-                                  // progress line.
-                                  final progress = chatState.currentProgress;
-                                  // Async pending-turn states (leaf 05): one row per
-                                  // tracked turn — running / stalled / parked.
-                                  if (chatState.pendingTurns.isNotEmpty) {
-                                    return AnimatedSwitcher(
-                                      duration: const Duration(
-                                        milliseconds: 150,
+                                    trackColor: WidgetStatePropertyAll(
+                                      CyberpunkColors.active.border.withValues(
+                                        alpha: 0.55,
                                       ),
-                                      switchInCurve: Curves.easeIn,
-                                      switchOutCurve: Curves.easeOut,
-                                      child: Column(
-                                        key: const ValueKey('pending-turns'),
-                                        children: [
-                                          for (final turn
-                                              in chatState.pendingTurns.values)
-                                            PendingTurnIndicator(
-                                              key: ValueKey(
-                                                'pending-${turn.turnId}',
-                                              ),
-                                              turn: turn,
+                                    ),
+                                    trackBorderColor: WidgetStatePropertyAll(
+                                      CyberpunkColors.active.border,
+                                    ),
+                                    thickness: const WidgetStatePropertyAll(
+                                      8.0,
+                                    ),
+                                    radius: const Radius.circular(4),
+                                    interactive: true,
+                                  ),
+                                  child: Scrollbar(
+                                    controller: _scrollController,
+                                    thumbVisibility: true,
+                                    trackVisibility: true,
+                                    interactive: true,
+                                    thickness: 8,
+                                    radius: const Radius.circular(4),
+                                    child: ListView.builder(
+                                      key: ValueKey('chat-list-$sessionId'),
+                                      controller: _scrollController,
+                                      padding: EdgeInsets.fromLTRB(
+                                        16,
+                                        findVisible ? 56 : 16,
+                                        16,
+                                        chatState.error != null ? 100 : 16,
+                                      ),
+                                      reverse: true,
+                                      physics: const ClampingScrollPhysics(),
+                                      itemCount:
+                                          chatState.messages.length + trailing,
+                                      itemBuilder: (context, index) {
+                                        if (trailing == 1 && index == 0) {
+                                          return _buildTrailingSlot(chatState);
+                                        }
+                                        final messageIndex =
+                                            chatState.messages.length -
+                                            1 -
+                                            (index - trailing);
+                                        final message =
+                                            chatState.messages[messageIndex];
+                                        _messageIndexById[message.id] =
+                                            messageIndex;
+                                        // Find matches belonging to this
+                                        // message, with their absolute index so
+                                        // we can mark the current one.
+                                        final localMatches = <int>[];
+                                        for (
+                                          var i = 0;
+                                          i < findResult.matches.length;
+                                          i++
+                                        ) {
+                                          if (findResult
+                                                  .matches[i]
+                                                  .messageIndex ==
+                                              messageIndex) {
+                                            localMatches.add(i);
+                                          }
+                                        }
+                                        // Assign a GlobalKey so scroll-to-
+                                        // message can measure this bubble's
+                                        // actual rendered position.
+                                        final key = _messageKeys.putIfAbsent(
+                                          message.id,
+                                          () => GlobalKey(),
+                                        );
+                                        // Leaf 03: plan lifecycle
+                                        // notifications render as structured
+                                        // bubbles, not plain text (TUI parity
+                                        // with the plan cards). The parsed data
+                                        // lives in chatState.planNotifications
+                                        // keyed by message id.
+                                        final planData = chatState
+                                            .planNotifications[message.id];
+                                        if (planData != null) {
+                                          return KeyedSubtree(
+                                            key: key,
+                                            child: PlanNotificationBubble(
+                                              data: planData,
                                             ),
-                                        ],
-                                      ),
-                                    );
-                                  }
-                                  if (progress != null &&
-                                      progress.stage == 'streaming' &&
-                                      (progress.textSoFar?.isNotEmpty ??
-                                          false)) {
-                                    return AnimatedSwitcher(
-                                      duration: const Duration(
-                                        milliseconds: 150,
-                                      ),
-                                      switchInCurve: Curves.easeIn,
-                                      switchOutCurve: Curves.easeOut,
-                                      child: _StreamingPreview(
-                                        key: const ValueKey(
-                                          'streaming-preview',
-                                        ),
-                                        text: progress.textSoFar!,
-                                      ),
-                                    );
-                                  }
-                                  if (progress != null) {
-                                    return AnimatedSwitcher(
-                                      duration: const Duration(
-                                        milliseconds: 150,
-                                      ),
-                                      switchInCurve: Curves.easeIn,
-                                      switchOutCurve: Curves.easeOut,
-                                      child: AgentProgressIndicator(
-                                        key: ValueKey(
-                                          '${progress.message}-${progress.timestamp.millisecondsSinceEpoch}',
-                                        ),
-                                        progress: progress,
-                                      ),
-                                    );
-                                  } else {
-                                    return _ThinkingIndicator(
-                                      startedAt: chatState.thinkingStartedAt,
-                                    );
-                                  }
-                                }
-                              },
-                            ),
+                                          );
+                                        }
+                                        return KeyedSubtree(
+                                          key: key,
+                                          child: ChatMessageBubble(
+                                            message: message,
+                                            highlightQuery:
+                                                findVisible &&
+                                                    findQuery.isNotEmpty
+                                                ? findQuery
+                                                : null,
+                                            caseSensitive: findCase,
+                                            isRegex: findRegex,
+                                            highlightRanges: localMatches
+                                                .map(
+                                                  (absIdx) => findResult
+                                                      .matches[absIdx],
+                                                )
+                                                .toList(),
+                                            currentRangeAbsIndex:
+                                                effectiveFindCursor,
+                                            rangeAbsIndices: localMatches,
+                                            regexError: findResult.regexError,
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            )
+                          : (chatState.isLoading
+                                ? const _SessionLoadingPlaceholder()
+                                : chatState.error != null
+                                ? const _TranscriptUnavailablePlaceholder()
+                                : const MessagePlaceholder()),
                     ),
                   ),
                 ),
@@ -431,13 +637,16 @@ class _ChatMessageListState extends ConsumerState<ChatMessageList> {
                   shape: const CircleBorder(),
                   elevation: 4,
                   child: IconButton(
+                    key: const ValueKey('scroll-to-latest'),
                     tooltip: 'scroll to latest',
                     icon: Icon(
                       Icons.arrow_downward,
                       size: 20,
                       color: CyberpunkColors.orangePrimary,
                     ),
-                    onPressed: _scrollToBottom,
+                    onPressed: () {
+                      unawaited(_scrollToBottom());
+                    },
                   ),
                 ),
               ),
@@ -458,72 +667,238 @@ class _ChatMessageListState extends ConsumerState<ChatMessageList> {
     ); // SelectionArea
   }
 
+  Widget _buildTrailingSlot(ChatState chatState) {
+    // Streaming stage: render the growing assistant text as a live preview
+    // bubble instead of a bare progress line.
+    final progress = chatState.currentProgress;
+    // Async pending-turn states (leaf 05): one row per tracked turn —
+    // running / stalled / parked.
+    if (chatState.pendingTurns.isNotEmpty) {
+      final progress = chatState.currentProgress;
+      final streamingText =
+          progress != null &&
+              progress.stage == 'streaming' &&
+              (progress.textSoFar?.isNotEmpty ?? false)
+          ? progress.textSoFar!
+          : null;
+      return AnimatedSwitcher(
+        duration: const Duration(milliseconds: 150),
+        switchInCurve: Curves.easeIn,
+        switchOutCurve: Curves.easeOut,
+        child: Column(
+          key: const ValueKey('pending-turns'),
+          children: [
+            for (final turn in chatState.pendingTurns.values)
+              PendingTurnIndicator(
+                key: ValueKey('pending-${turn.turnId}'),
+                turn: turn,
+              ),
+            // A live streaming preview must stay visible alongside the
+            // pending-turn row — async turns always hold a pending turn
+            // while text streams, so checking pendingTurns first alone
+            // hid the growing reply behind the row.
+            if (streamingText != null)
+              _StreamingPreview(
+                key: const ValueKey('streaming-preview'),
+                text: streamingText,
+              ),
+          ],
+        ),
+      );
+    }
+    if (progress != null &&
+        progress.stage == 'streaming' &&
+        (progress.textSoFar?.isNotEmpty ?? false)) {
+      return AnimatedSwitcher(
+        duration: const Duration(milliseconds: 150),
+        switchInCurve: Curves.easeIn,
+        switchOutCurve: Curves.easeOut,
+        child: _StreamingPreview(
+          key: const ValueKey('streaming-preview'),
+          text: progress.textSoFar!,
+        ),
+      );
+    }
+    if (progress != null) {
+      return AnimatedSwitcher(
+        duration: const Duration(milliseconds: 150),
+        switchInCurve: Curves.easeIn,
+        switchOutCurve: Curves.easeOut,
+        child: AgentProgressIndicator(
+          key: ValueKey(
+            '${progress.message}-${progress.timestamp.millisecondsSinceEpoch}',
+          ),
+          progress: progress,
+        ),
+      );
+    }
+    return _ThinkingIndicator(startedAt: chatState.thinkingStartedAt);
+  }
+
   /// Scrolls so the current find match is visible.
   void _scrollToFindMatch(
     List<FindMatch> matches,
     int cursor,
     int messageCount,
+    String messageId,
   ) {
     if (!_scrollController.hasClients) return;
     if (matches.isEmpty || cursor < 0 || cursor >= matches.length) return;
     final target = matches[cursor];
     if (target.messageIndex < 0 || target.messageIndex >= messageCount) return;
-    // Approximate: assume each message is ~64 logical pixels tall.
-    const estHeight = 64.0;
-    final viewport = _scrollController.position.viewportDimension;
-    final offset = (target.messageIndex * estHeight) - viewport / 2;
-    final clamped = offset.clamp(
-      0.0,
-      _scrollController.position.maxScrollExtent,
-    );
-    _scrollController.animateTo(
-      clamped,
+    _scrollToMessage(
+      messageId,
+      target.messageIndex,
+      messageCount,
       duration: const Duration(milliseconds: 150),
-      curve: Curves.easeOut,
     );
   }
 
   /// Scrolls so the message with [messageId] is visible and centered.
   ///
   /// Uses the GlobalKey assigned to each message bubble to measure its
-  /// actual rendered position relative to the scroll viewport.  Falls back
-  /// to the approximate (64px-per-message) computation if the key has not
-  /// been registered yet or the render box is unavailable.
-  void _scrollToMessage(String messageId) {
+  /// actual rendered position relative to the scroll viewport (which works
+  /// in a reversed list). When the bubble is far offscreen and not built
+  /// yet, estimates an offset from the average item height, then refines
+  /// against the nearest built message's real on-screen position until the
+  /// target materialises (variable-height histories make a single estimate
+  /// unreliable).
+  void _scrollToMessage(
+    String messageId,
+    int messageIndex,
+    int messageCount, {
+    Duration duration = const Duration(milliseconds: 250),
+  }) {
     if (!_scrollController.hasClients) return;
     final key = _messageKeys[messageId];
-    if (key == null) return;
-    final ctx = key.currentContext;
-    if (ctx == null) return;
-    final box = ctx.findRenderObject() as RenderBox?;
-    if (box == null || !box.attached) return;
-
-    final scrollable = Scrollable.of(ctx);
-    final scrollRenderBox = scrollable.context.findRenderObject() as RenderBox?;
-    if (scrollRenderBox == null) return;
-
-    // Position of the target message relative to the scrollable's origin.
-    final targetOffset = box.localToGlobal(
-      Offset.zero,
-      ancestor: scrollRenderBox,
+    final ctx = key?.currentContext;
+    if (ctx != null) {
+      unawaited(
+        Scrollable.ensureVisible(
+          ctx,
+          alignment: 0.5,
+          duration: duration,
+          curve: Curves.easeOut,
+        ),
+      );
+      return;
+    }
+    final position = _scrollController.position;
+    final count = max(1, messageCount);
+    final avgHeight = position.maxScrollExtent > 0
+        ? (position.maxScrollExtent + position.viewportDimension) / count
+        : 64.0;
+    final viewport = position.viewportDimension;
+    final distanceFromNewest = (messageCount - 1 - messageIndex) * avgHeight;
+    final centered =
+        distanceFromNewest - (viewport - min(avgHeight, viewport * 0.7)) / 2;
+    final clamped = centered.clamp(0.0, position.maxScrollExtent);
+    unawaited(
+      _scrollController
+          .animateTo(clamped, duration: duration, curve: Curves.easeOut)
+          .whenComplete(() {
+            if (!mounted) return;
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              _refineMessageScroll(
+                messageId,
+                messageIndex,
+                messageCount,
+                avgHeight,
+                0,
+              );
+            });
+          }),
     );
-    final messageHeight = box.size.height;
-    final viewport = _scrollController.position.viewportDimension;
+  }
 
-    // Center the target in the viewport.
-    final desiredOffset =
-        _scrollController.offset +
-        targetOffset.dy -
-        (viewport - messageHeight) / 2;
-    final clamped = desiredOffset.clamp(
+  /// After an estimated scroll, snap to the real bubble if it is built;
+  /// otherwise nudge the offset using a nearby built bubble's measured
+  /// position (up to a few frames) so deep targets still land on screen.
+  void _refineMessageScroll(
+    String messageId,
+    int messageIndex,
+    int messageCount,
+    double fallbackAvg,
+    int attempt,
+  ) {
+    if (!mounted || !_scrollController.hasClients) return;
+    final targetCtx = _messageKeys[messageId]?.currentContext;
+    if (targetCtx != null) {
+      unawaited(
+        Scrollable.ensureVisible(
+          targetCtx,
+          alignment: 0.5,
+          duration: const Duration(milliseconds: 120),
+          curve: Curves.easeOut,
+        ),
+      );
+      return;
+    }
+    if (attempt >= 4) return;
+    final position = _scrollController.position;
+    final count = max(1, messageCount);
+    final avgHeight = position.maxScrollExtent > 0
+        ? (position.maxScrollExtent + position.viewportDimension) / count
+        : fallbackAvg;
+
+    // Find the built message closest in index to the target to measure how
+    // far the current offset is from the target position.
+    String? nearestId;
+    var nearestDelta = 1 << 30;
+    RenderBox? viewportBox;
+    for (final entry in _messageKeys.entries) {
+      final idx = _messageIndexById[entry.key];
+      if (idx == null) continue;
+      final ctx = entry.value.currentContext;
+      if (ctx == null) continue;
+      final delta = (idx - messageIndex).abs();
+      if (delta < nearestDelta) {
+        nearestDelta = delta;
+        nearestId = entry.key;
+        final scrollable = Scrollable.maybeOf(ctx);
+        viewportBox = scrollable?.context.findRenderObject() as RenderBox?;
+      }
+    }
+    final nearestCtx = nearestId == null
+        ? null
+        : _messageKeys[nearestId]?.currentContext;
+    final nearestBox = nearestCtx?.findRenderObject() as RenderBox?;
+    if (nearestCtx == null ||
+        nearestBox == null ||
+        viewportBox == null ||
+        !nearestBox.hasSize ||
+        !viewportBox.hasSize) {
+      return;
+    }
+    final nearestIndex = _messageIndexById[nearestId]!;
+    final viewportCenterY = viewportBox
+        .localToGlobal(Offset(0, viewportBox.size.height / 2))
+        .dy;
+    final nearestCenterY = nearestBox
+        .localToGlobal(Offset(0, nearestBox.size.height / 2))
+        .dy;
+    // In the reversed list a larger array index is older and sits higher
+    // (smaller y) at a fixed offset; increasing offset moves content down.
+    final reversedIndexDelta =
+        (messageCount - 1 - messageIndex) - (messageCount - 1 - nearestIndex);
+    final adjust =
+        (viewportCenterY - nearestCenterY) + reversedIndexDelta * avgHeight;
+    final next = (position.pixels + adjust).clamp(
       0.0,
-      _scrollController.position.maxScrollExtent,
+      position.maxScrollExtent,
     );
-    _scrollController.animateTo(
-      clamped,
-      duration: const Duration(milliseconds: 250),
-      curve: Curves.easeOut,
-    );
+    if ((next - position.pixels).abs() > 0.5) {
+      _scrollController.jumpTo(next);
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _refineMessageScroll(
+        messageId,
+        messageIndex,
+        messageCount,
+        avgHeight,
+        attempt + 1,
+      );
+    });
   }
 }
 
@@ -549,6 +924,26 @@ class _SessionLoadingPlaceholder extends StatelessWidget {
           valueColor: AlwaysStoppedAnimation<Color>(
             CyberpunkColors.orangePrimary,
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Placeholder shown when the history fetch failed for a session whose
+/// transcript is empty. Keeps the error banner as the actionable surface and
+/// avoids the misleading "no messages yet / start the conversation" copy:
+/// the conversation is not empty, it just failed to load.
+class _TranscriptUnavailablePlaceholder extends StatelessWidget {
+  const _TranscriptUnavailablePlaceholder();
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Text(
+        'transcript unavailable',
+        style: CyberpunkTypography.bodyMedium.copyWith(
+          color: CyberpunkColors.lightGray,
         ),
       ),
     );

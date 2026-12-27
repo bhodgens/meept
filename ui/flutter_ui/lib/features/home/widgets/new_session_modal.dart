@@ -580,7 +580,7 @@ class _NewSessionModalState extends ConsumerState<NewSessionModal> {
               child: Icon(Icons.star, size: 10, color: palette.warning),
             ),
           Text(
-            label.toUpperCase(),
+            label,
             style: TextStyle(
               fontSize: 10,
               letterSpacing: 0.7,
@@ -833,7 +833,7 @@ class _NewSessionModalState extends ConsumerState<NewSessionModal> {
               ),
               const SizedBox(height: 1),
               Text(
-                'unbound scratch session — nothing to tie it to',
+                'unbound scratch session - nothing to tie it to',
                 style: TextStyle(fontSize: 10.5, color: palette.textMuted),
               ),
             ],

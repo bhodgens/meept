@@ -1099,7 +1099,7 @@ class _FormSections extends StatelessWidget {
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
-                        'using the default dev API key — '
+                        'using the default dev API key - '
                         'run `meept token generate --save` to set a unique key',
                         style: CyberpunkTypography.bodySmall.copyWith(
                           color: CyberpunkColors.redAlert,

@@ -174,6 +174,8 @@ class _ProjectInfoDialogState extends ConsumerState<_ProjectInfoDialog> {
             'last activity',
             mostRecent == null
                 ? 'never'
+                : relativeSessionTime(mostRecent!) == 'just now'
+                ? 'just now'
                 : '${relativeSessionTime(mostRecent!)} ago',
             keyName: 'project-info-activity',
           ),

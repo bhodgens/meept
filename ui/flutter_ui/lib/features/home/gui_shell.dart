@@ -98,7 +98,10 @@ class GuiShell extends ConsumerStatefulWidget {
     this.onFind,
     this.onConnectionTap,
     this.highlightRailSection = true,
+    this.toolsActive = false,
     this.settingsActive = false,
+    this.showColumn = true,
+    this.breadcrumbLabel,
   });
 
   /// Section this shell instance is showing.
@@ -118,12 +121,25 @@ class GuiShell extends ConsumerStatefulWidget {
   final VoidCallback? onConnectionTap;
 
   /// Whether the rail highlights [section]. False on shell-embedded routes
-  /// that belong to no [GuiSection] (for example `/settings`).
+  /// that belong to no [GuiSection] (for example `/settings` and `/tools`).
   final bool highlightRailSection;
+
+  /// Whether the rail highlights its tools entry (shell-embedded `/tools`
+  /// hub).
+  final bool toolsActive;
 
   /// Whether the rail highlights its settings entry (shell-embedded
   /// `/settings`).
   final bool settingsActive;
+
+  /// Whether the session column participates in the layout. True for the chat
+  /// section's normal layout; false on the `/tools` hub route, which is not a
+  /// chat pane and should give its width to the hub.
+  final bool showColumn;
+
+  /// Optional top-bar breadcrumb label for shell-embedded routes that do not
+  /// map to a [GuiSection] (tools hub, activity, intake, kanban).
+  final String? breadcrumbLabel;
 
   @override
   ConsumerState<GuiShell> createState() => _GuiShellState();
@@ -209,6 +225,9 @@ class _GuiShellState extends ConsumerState<GuiShell> {
     final drawerOpen = ref.watch(guiDrawerOpenProvider);
     final columnOpen = ref.watch(guiColumnOpenProvider);
     final drawerTab = ref.watch(guiDrawerTabProvider);
+    final railWidth = compact ? kRailWidthCompact : kRailWidthExpanded;
+    final columnVisible =
+        widget.showColumn && widget.section == GuiSection.chat && columnOpen;
 
     return AppShortcuts(
       controller: _leaderController,
@@ -242,10 +261,7 @@ class _GuiShellState extends ConsumerState<GuiShell> {
                     // Brand cell: the rail column's head (mockup
                     // grid-area `brand`) — brand text lives here, not in
                     // the top bar (F-04, 2026-12-25).
-                    SizedBox(
-                      width: compact ? kRailWidthCompact : kRailWidthExpanded,
-                      child: const GuiBrandCell(),
-                    ),
+                    SizedBox(width: railWidth, child: const GuiBrandCell()),
                     Expanded(
                       // The 48px top bar spans ctx + main + drawer
                       // (mockup grid-area `topbar`). Brand text moved OUT
@@ -253,6 +269,7 @@ class _GuiShellState extends ConsumerState<GuiShell> {
                       child: GuiTopBar(
                         section: widget.section,
                         session: session,
+                        breadcrumbLabel: widget.breadcrumbLabel,
                         drawerOpen: drawerOpen,
                         onToggleDrawer: _toggleDrawer,
                         onSearch: widget.onSearch ?? _openCommandPalette,
@@ -282,13 +299,14 @@ class _GuiShellState extends ConsumerState<GuiShell> {
                           onTools: _openToolsMenu,
                           onSettings: _openSettings,
                           sectionActive: widget.highlightRailSection,
+                          toolsActive: widget.toolsActive,
                           settingsActive: widget.settingsActive,
                         ),
                         // Owner ruling 2026-12-25: the sessions sidebar is a
                         // CHAT-PANE panel, like the pre-remake sidebar
                         // (sidebar_home_screen.dart) was. It never mounts on
                         // the other sections.
-                        if (widget.section == GuiSection.chat && columnOpen)
+                        if (columnVisible)
                           SizedBox(
                             width: kContextColumnWidth,
                             child: widget.column ?? const SessionColumn(),
@@ -360,9 +378,11 @@ class _GuiShellState extends ConsumerState<GuiShell> {
                     // Sessions sidebar collapse/reopen chevrons, chat pane
                     // only (owner ruling 2026-12-25; overlay idiom ported
                     // from the pre-remake `_SidebarToggle`).
-                    if (widget.section == GuiSection.chat && columnOpen)
+                    if (widget.showColumn &&
+                        widget.section == GuiSection.chat &&
+                        columnOpen)
                       Positioned(
-                        left: kRailWidthExpanded + kContextColumnWidth,
+                        left: railWidth + kContextColumnWidth,
                         top: 0,
                         bottom: 0,
                         child: _ReopenStrip(
@@ -373,9 +393,11 @@ class _GuiShellState extends ConsumerState<GuiShell> {
                           edge: BorderSide(color: palette.border),
                         ),
                       ),
-                    if (widget.section == GuiSection.chat && !columnOpen)
+                    if (widget.showColumn &&
+                        widget.section == GuiSection.chat &&
+                        !columnOpen)
                       Positioned(
-                        left: kRailWidthExpanded,
+                        left: railWidth,
                         top: 0,
                         bottom: 0,
                         child: _ReopenStrip(
@@ -421,23 +443,37 @@ class _GuiShellState extends ConsumerState<GuiShell> {
     unawaited(_requestSection(section));
   }
 
+  /// Whether the router is currently on [section]'s own route. The `/tools`
+  /// hub is hosted by a `GuiShell(section: chat)` whose route is `/tools`, so
+  /// `widget.section == chat` alone does not mean the chat pane is showing.
+  bool _onSectionRoute(GuiSection section) {
+    final path = GoRouter.maybeOf(context)?.state.uri.path;
+    return path == kSectionRoutes[section];
+  }
+
   /// Switch sections through the open panel's exit guard.
   ///
   /// A section switch replaces the centre pane, and with it any embedded tool
   /// panel, so it drops unsaved edits exactly like leaving the panel does. A
-  /// refused switch changes nothing.
-  Future<void> _requestSection(GuiSection section) async {
-    if (section != widget.section) {
-      final allowed = await ref.read(toolExitGuardProvider).requestExit();
-      if (!allowed || !mounted) return;
-    }
+  /// refused switch changes nothing. Returns true when the switch was allowed
+  /// and applied (or the shell was already there), false when refused.
+  Future<bool> _requestSection(GuiSection section) async {
+    if (section == widget.section && _onSectionRoute(section)) return true;
+    final allowed = await ref.read(toolExitGuardProvider).requestExit();
+    if (!allowed || !mounted) return false;
     _go(section);
+    return true;
   }
 
   /// Route change that would replace the open tool panel, guarded the same way.
+  /// Remembers the current location as the tool origin so the panel's shared
+  /// back control returns to the section the user came from (not a stale
+  /// earlier origin or `/`).
   Future<void> _goGuarded(VoidCallback navigate) async {
     final allowed = await ref.read(toolExitGuardProvider).requestExit();
     if (!allowed || !mounted) return;
+    final here = GoRouter.maybeOf(context)?.state.uri.toString();
+    if (here != null) rememberToolOrigin(ref, here);
     navigate();
   }
 
@@ -502,18 +538,16 @@ class _GuiShellState extends ConsumerState<GuiShell> {
   }
 
   /// Ctrl+K: the chat section owns the input, so ask for it first.
-  void _focusChatInput() {
-    if (widget.section != GuiSection.chat) {
-      unawaited(_requestSection(GuiSection.chat));
-    }
+  Future<void> _focusChatInput() async {
+    if (!await _requestSection(GuiSection.chat)) return;
+    if (!mounted) return;
     ref.read(focusInputRequestProvider.notifier).state = true;
   }
 
   /// Ctrl+F: open the in-session find bar for the active session.
-  void _openFindBar() {
-    if (widget.section != GuiSection.chat) {
-      unawaited(_requestSection(GuiSection.chat));
-    }
+  Future<void> _openFindBar() async {
+    if (!await _requestSection(GuiSection.chat)) return;
+    if (!mounted) return;
     final session = ref.read(activeSessionProvider);
     if (session == null || session.id.isEmpty) {
       showStatusMessage(ref, 'no active session');
@@ -549,9 +583,16 @@ class _GuiShellState extends ConsumerState<GuiShell> {
       final armed = chat.toggleSteerMode();
       showStatusMessage(ref, 'steer mode: ${armed ? 'on' : 'off'}');
     } else {
-      ref.read(guiColumnOpenProvider.notifier).state = true;
-      unawaited(_requestSection(GuiSection.chat));
+      unawaited(_showChatColumn());
     }
+  }
+
+  /// Idle Ctrl+S landing: chat section with the session column forced open.
+  /// Waits for the exit guard so a refused switch never opens the column.
+  Future<void> _showChatColumn() async {
+    if (!await _requestSection(GuiSection.chat)) return;
+    if (!mounted) return;
+    ref.read(guiColumnOpenProvider.notifier).state = true;
   }
 
   Future<void> _toggleTts() async {
@@ -625,11 +666,8 @@ class _GuiShellState extends ConsumerState<GuiShell> {
   /// there; the column answers `createSessionRequestProvider` by opening
   /// the new-session modal (session_column.dart wave A wiring).
   Future<void> _openNewSession() async {
-    if (widget.section != GuiSection.chat) {
-      final allowed = await ref.read(toolExitGuardProvider).requestExit();
-      if (!allowed || !mounted) return;
-      _go(GuiSection.chat);
-    }
+    if (!await _requestSection(GuiSection.chat)) return;
+    if (!mounted) return;
     ref.read(createSessionRequestProvider.notifier).state = true;
   }
 

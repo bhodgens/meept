@@ -415,6 +415,227 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byIcon(Icons.arrow_downward), findsNothing);
     });
+
+    testWidgets(
+      'reverse list starts at bottom with a visible scrollbar and remembers '
+      'the scrolled offset across a rebuild',
+      (tester) async {
+        final many = List.generate(
+          40,
+          (i) => ChatMessage(
+            id: 'm$i',
+            role: i.isEven ? 'user' : 'assistant',
+            content: 'message body line $i\n' * 6,
+            timestamp: DateTime.utc(2024, 1, 1).add(Duration(minutes: i)),
+          ),
+        );
+        final container = ProviderContainer(
+          overrides: [
+            chatProvider('test-session').overrideWith(
+              (ref) => _TestChatNotifier(
+                sdkClient: _StubSdkClient(),
+                websocket: _StubWebSocket(),
+                ttsNotifier: _StubTtsNotifier(),
+                sessionId: 'test-session',
+              ),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        Widget tree() => UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: ThemeData.dark(),
+            home: Scaffold(
+              body: _InitialChatState(
+                initialState: ChatState(messages: many),
+                child: const SizedBox(
+                  width: 600,
+                  height: 500,
+                  child: ChatMessageList(sessionId: 'test-session'),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.pumpWidget(tree());
+        await tester.pumpAndSettle();
+
+        final list = tester.widget<ListView>(find.byType(ListView));
+        expect(list.reverse, isTrue);
+        expect(list.controller!.offset, 0.0, reason: 'bottom is offset 0');
+        final scrollbar = tester.widget<Scrollbar>(find.byType(Scrollbar));
+        expect(scrollbar.thumbVisibility, isTrue);
+        expect(scrollbar.interactive, isTrue);
+
+        await tester.drag(find.byType(ListView), const Offset(0, 800));
+        await tester.pumpAndSettle();
+        final offsetBefore = list.controller!.offset;
+        expect(offsetBefore, greaterThan(100));
+        expect(
+          container.read(chatScrollOffsetProvider('test-session')),
+          closeTo(offsetBefore, 1.0),
+        );
+
+        // Dispose the tree and mount a fresh list on the same container:
+        // the remembered distance-from-bottom offset is restored.
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpWidget(tree());
+        await tester.pumpAndSettle();
+        final listAgain = tester.widget<ListView>(find.byType(ListView));
+        expect(listAgain.controller!.offset, closeTo(offsetBefore, 1.0));
+      },
+    );
+
+    testWidgets(
+      'late history arrival shows the list at the bottom without a blank frame',
+      (tester) async {
+        final many = List.generate(
+          20,
+          (i) => ChatMessage(
+            id: 'late$i',
+            role: i.isEven ? 'user' : 'assistant',
+            content: 'late message line $i\n' * 6,
+            timestamp: DateTime.utc(2024, 1, 1).add(Duration(minutes: i)),
+          ),
+        );
+        final container = ProviderContainer(
+          overrides: [
+            chatProvider('test-session').overrideWith(
+              (ref) => _TestChatNotifier(
+                sdkClient: _StubSdkClient(),
+                websocket: _StubWebSocket(),
+                ttsNotifier: _StubTtsNotifier(),
+                sessionId: 'test-session',
+              ),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(
+              home: Scaffold(
+                body: SizedBox(
+                  width: 600,
+                  height: 500,
+                  child: ChatMessageList(sessionId: 'test-session'),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        // History lands after the first (placeholder) frame, as the async
+        // load does in the app.
+        container.read(chatProvider('test-session').notifier).state = ChatState(
+          messages: many,
+        );
+        await tester.pumpAndSettle();
+
+        final list = tester.widget<ListView>(find.byType(ListView));
+        expect(list.reverse, isTrue);
+        expect(list.controller!.offset, 0.0);
+        final opacity = tester.widget<Opacity>(
+          find.ancestor(
+            of: find.byType(ListView),
+            matching: find.byType(Opacity),
+          ),
+        );
+        expect(opacity.opacity, 1.0);
+        expect(
+          find.textContaining('late message line 19', skipOffstage: false),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets('switching sessions resets the scroll position per session', (
+      tester,
+    ) async {
+      final first = List.generate(
+        40,
+        (i) => ChatMessage(
+          id: 'a$i',
+          role: i.isEven ? 'user' : 'assistant',
+          content: 'session a line $i\n' * 6,
+          timestamp: DateTime.utc(2024, 1, 1).add(Duration(minutes: i)),
+        ),
+      );
+      final second = List.generate(
+        40,
+        (i) => ChatMessage(
+          id: 'b$i',
+          role: i.isEven ? 'user' : 'assistant',
+          content: 'session b line $i\n' * 6,
+          timestamp: DateTime.utc(2024, 1, 2).add(Duration(minutes: i)),
+        ),
+      );
+      final container = ProviderContainer(
+        overrides: [
+          chatProvider('session-a').overrideWith(
+            (ref) => _TestChatNotifier(
+              sdkClient: _StubSdkClient(),
+              websocket: _StubWebSocket(),
+              ttsNotifier: _StubTtsNotifier(),
+              sessionId: 'session-a',
+            ),
+          ),
+          chatProvider('session-b').overrideWith(
+            (ref) => _TestChatNotifier(
+              sdkClient: _StubSdkClient(),
+              websocket: _StubWebSocket(),
+              ttsNotifier: _StubTtsNotifier(),
+              sessionId: 'session-b',
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.read(chatProvider('session-a').notifier).state = ChatState(
+        messages: first,
+      );
+      container.read(chatProvider('session-b').notifier).state = ChatState(
+        messages: second,
+      );
+
+      Widget tree(String sessionId) => UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: ThemeData.dark(),
+          home: Scaffold(
+            body: SizedBox(
+              width: 600,
+              height: 500,
+              child: ChatMessageList(sessionId: sessionId),
+            ),
+          ),
+        ),
+      );
+
+      await tester.pumpWidget(tree('session-a'));
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(ListView), const Offset(0, 700));
+      await tester.pumpAndSettle();
+      final offsetA = container.read(chatScrollOffsetProvider('session-a'));
+      expect(offsetA, isNotNull);
+      expect(offsetA!, greaterThan(100));
+
+      await tester.pumpWidget(tree('session-b'));
+      await tester.pumpAndSettle();
+      final listB = tester.widget<ListView>(find.byType(ListView));
+      expect(listB.key, const ValueKey('chat-list-session-b'));
+      expect(listB.controller!.offset, 0.0);
+      expect(
+        find.textContaining('session b line 39', skipOffstage: false),
+        findsOneWidget,
+      );
+    });
   });
 
   group('MessagePlaceholder', () {

@@ -1,39 +1,23 @@
 /// Tolerant JSON5-ish decoder for daemon config file bodies.
 ///
-/// Extracted from the client prefs editor so non-UI consumers (e.g. the
-/// chat provider's liveness-timeout fetch) can parse the same
-/// GET /api/v1/config/client payload without a widget-library import.
-/// The daemon stores JSON5; most real files are strict JSON so plain
-/// [jsonDecode] succeeds. When it does not (comments, trailing commas,
-/// unquoted keys), fall back to a conservative cleanup pass before
-/// retrying. Returns {} when nothing parses.
+/// Shared by the client config loader, chat liveness fetch, and the settings
+/// editors. The daemon stores JSON5 (comments, trailing commas, unquoted
+/// keys, single-quoted strings); <see decodeJson5Object> normalises those
+/// shapes before decoding. Leading junk before the first `{` is tolerated
+/// for legacy configs. Throws [FormatException] when nothing parses, which
+/// callers surface as an explicit config-load error.
 library;
 
-import 'dart:convert';
+import 'json5_ish.dart';
 
 Map<String, dynamic> parseClientConfig(String raw) {
-  Map<String, dynamic> tryDecode(String s) {
-    final v = jsonDecode(s);
-    if (v is Map<String, dynamic>) return v;
-    if (v is Map) return v.map((k, val) => MapEntry('$k', val));
-    throw const FormatException('not an object');
-  }
-
   try {
-    return tryDecode(raw);
-  } catch (_) {}
-
-  var cleaned = raw
-      .replaceAll(RegExp(r'/\*.*?\*/', dotAll: true), '')
-      .replaceAll(RegExp(r'//[^\n]*'), '');
-  cleaned = cleaned.replaceFirst(RegExp(r'^[^\{]*'), '');
-  cleaned = cleaned.replaceAllMapped(
-    RegExp(r',\s*([}\]])'),
-    (m) => m.group(1)!,
-  );
-  cleaned = cleaned.replaceAllMapped(
-    RegExp(r'([{,]\s*)([A-Za-z_][A-Za-z0-9_]*)\s*:'),
-    (m) => '${m.group(1)}"${m.group(2)}":',
-  );
-  return tryDecode(cleaned);
+    return decodeJson5Object(raw);
+  } on FormatException {
+    final brace = raw.indexOf('{');
+    if (brace > 0) {
+      return decodeJson5Object(raw.substring(brace));
+    }
+    rethrow;
+  }
 }

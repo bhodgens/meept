@@ -44,6 +44,12 @@ class _DrawerTraceTabBodyState extends ConsumerState<DrawerTraceTabBody> {
   /// bumps it and captures its own value; a stale continuation discards.
   int _generation = 0;
 
+  /// The session id the current (or most recent) fetch targets. Null before
+  /// the first fetch. Comparing this against the watched session is what
+  /// detects a session switch — comparing against [_activeSessionId] could
+  /// never differ because both read the same provider.
+  String? _targetSessionId;
+
   @override
   void initState() {
     super.initState();
@@ -78,6 +84,7 @@ class _DrawerTraceTabBodyState extends ConsumerState<DrawerTraceTabBody> {
     final sessionId = _activeSessionId;
     if (sessionId == null || sessionId.isEmpty) return;
     final gen = ++_generation;
+    _targetSessionId = sessionId;
     setState(() {
       _loading = true;
       _error = null;
@@ -120,7 +127,7 @@ class _DrawerTraceTabBodyState extends ConsumerState<DrawerTraceTabBody> {
         ),
       );
     }
-    if (_activeSessionId != session.id) {
+    if (_targetSessionId != null && _targetSessionId != session.id) {
       // Session switched while this tab stayed mounted under a new id:
       // schedule one reset so stale rows clear before the next paint's
       // user-visible frame (microtask, not a timer — no HTTP here).
@@ -193,9 +200,11 @@ class _DrawerTraceTabBodyState extends ConsumerState<DrawerTraceTabBody> {
 
   bool _resetScheduled = false;
 
-  /// Clear per-session state exactly once per session switch. Runs in a
-  /// post-frame callback: setState during build is illegal, and by the next
-  /// frame the (already-rebuilt) body shows the empty loading shape.
+  /// Clear per-session state exactly once per session switch and fetch the
+  /// new session's trace. Runs in a post-frame callback: setState during build
+  /// is illegal, and by the next frame the (already-rebuilt) body shows the
+  /// loading shape. Without the fetch the tab stayed on "no dispatch evidence
+  /// recorded" for the newly selected session until it was remounted.
   void _scheduleResetFor(String sessionId) {
     if (_resetScheduled) return;
     _resetScheduled = true;
@@ -207,7 +216,9 @@ class _DrawerTraceTabBodyState extends ConsumerState<DrawerTraceTabBody> {
         _loading = false;
         _error = null;
         _rows = null;
+        _targetSessionId = null;
       });
+      unawaited(_loadTrace());
     });
   }
 

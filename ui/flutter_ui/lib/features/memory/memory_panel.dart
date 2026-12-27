@@ -52,6 +52,7 @@ class _MemoryPanelState extends ConsumerState<MemoryPanel> {
         setState(() {
           _memories = data.map((m) => MemoryResultModel.fromJson(m)).toList();
           _isLoading = false;
+          _hasSearched = false;
           _error = null;
         });
       }
@@ -98,6 +99,13 @@ class _MemoryPanelState extends ConsumerState<MemoryPanel> {
 
   void _onQueryChanged(String query) {
     _debounceTimer?.cancel();
+    if (query.trim().isEmpty) {
+      // Clearing the search returns to the recent-memories browser instead
+      // of leaving the last query's results (or 'no memories found') stuck.
+      setState(() => _hasSearched = false);
+      _loadRecentMemories();
+      return;
+    }
     _debounceTimer = Timer(const Duration(milliseconds: 500), () {
       if (query.trim().isNotEmpty) {
         _searchMemories();

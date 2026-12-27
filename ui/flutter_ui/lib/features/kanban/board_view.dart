@@ -231,7 +231,7 @@ class _KanbanBoardViewState extends ConsumerState<KanbanBoardView> {
       ..removeCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
-          content: Text('lease held by $holder ($age) — takeover overrides'),
+          content: Text('lease held by $holder ($age) - takeover overrides'),
           action: card == null || target == null
               ? null
               : SnackBarAction(

@@ -78,11 +78,20 @@ class ClientConfigState {
   const ClientConfigState({
     this.loading = false,
     this.error,
+    this.loadError,
     this.config = const <String, dynamic>{},
   });
 
   final bool loading;
+
+  /// Last error from either a load or a write.
   final String? error;
+
+  /// Error from the most recent [ClientConfigNotifier.load] attempt, or null
+  /// when the last load succeeded. Kept separate from [error] so the settings
+  /// surface can tell "could not load saved settings" (retry) apart from a
+  /// refused write (row error, retry via the save bar).
+  final String? loadError;
   final Map<String, dynamic> config;
 
   /// Reads a nested value by dotted key; returns null when any segment is
@@ -109,45 +118,113 @@ class ClientConfigNotifier extends StateNotifier<ClientConfigState> {
 
   final Ref _ref;
 
+  /// Latest desired value per dotted key for writes still in flight.
+  ///
+  /// A re-read that lands after a newer edit must not paint the older server
+  /// value over the newer optimistic one, and a failed older write must not
+  /// roll back a newer edit for the same key. Pending values are re-applied
+  /// over every re-read until their own write completes.
+  final Map<String, dynamic> _pending = <String, dynamic>{};
+
+  /// Tail of the per-key outbound write queue so two PATCHes for the same key
+  /// reach the daemon in the order they were made (an older, slower PATCH
+  /// must never overwrite a newer value on disk).
+  final Map<String, Future<void>> _writeTail = <String, Future<void>>{};
+
   SdkApiClient get _client => _ref.read(sdkClientProvider);
 
   Future<void> load() async {
-    state = ClientConfigState(loading: true, error: null, config: state.config);
+    state = ClientConfigState(
+      loading: true,
+      error: null,
+      loadError: null,
+      config: state.config,
+    );
     try {
       final raw = await _client.getClientConfig();
       if (!mounted) return;
       state = ClientConfigState(config: parseClientConfig(raw));
     } catch (e) {
       if (!mounted) return;
-      state = ClientConfigState(error: e.toString(), config: state.config);
+      state = ClientConfigState(
+        error: e.toString(),
+        loadError: e.toString(),
+        config: state.config,
+      );
     }
   }
 
   Future<void> setValue(String dottedKey, dynamic value) async {
     final client = _client;
-    final previousConfig = state.config;
-    final previousValue = readDottedClientValue(previousConfig, dottedKey);
+    final previousValue = readDottedClientValue(state.config, dottedKey);
+    _pending[dottedKey] = value;
     // Optimistic apply: the GUI shows the new value at once (switches flip,
     // background image hides, palette changes) before the round-trip ends.
     state = ClientConfigState(
-      config: applyDottedClientValue(previousConfig, dottedKey, value),
+      config: applyDottedClientValue(state.config, dottedKey, value),
     );
     _syncLiveProviders(dottedKey, value);
+
+    final previousTail = _writeTail[dottedKey];
+    final done = Completer<void>();
+    final mine = done.future;
+    _writeTail[dottedKey] = mine;
+    if (previousTail != null) {
+      await previousTail;
+    }
+    // A newer edit for the same key superseded this one while it waited (or
+    // the notifier was disposed); the newer write owns the round-trip.
+    final superseded =
+        !mounted ||
+        !_pending.containsKey(dottedKey) ||
+        _pending[dottedKey] != value;
+    if (superseded) {
+      if (!done.isCompleted) done.complete();
+      if (identical(_writeTail[dottedKey], mine)) {
+        _writeTail.remove(dottedKey);
+      }
+      return;
+    }
     try {
       await client.setClientConfig(buildClientConfigPatch(dottedKey, value));
       final raw = await client.getClientConfig();
       final parsed = parseClientConfig(raw);
       if (!mounted) return;
-      state = ClientConfigState(config: parsed);
-      _syncLiveProviders(dottedKey, value);
+      final isLatest =
+          _pending.containsKey(dottedKey) && _pending[dottedKey] == value;
+      if (isLatest) _pending.remove(dottedKey);
+      // Re-apply edits still in flight so this re-read cannot visibly revert
+      // a newer change that has not round-tripped yet.
+      var merged = parsed;
+      for (final entry in _pending.entries) {
+        merged = applyDottedClientValue(merged, entry.key, entry.value);
+      }
+      state = ClientConfigState(config: merged);
+      _syncLiveProviders(dottedKey, readDottedClientValue(merged, dottedKey));
     } catch (e) {
-      // Roll back the optimistic value so the GUI never shows a change the
-      // daemon refused.
+      // Roll back only this key's optimistic value (and only when nothing
+      // newer is pending for it) so the GUI never shows a change the daemon
+      // refused while leaving other in-flight edits intact.
       if (mounted) {
-        state = ClientConfigState(error: e.toString(), config: previousConfig);
-        _syncLiveProviders(dottedKey, previousValue);
+        final isLatest =
+            _pending.containsKey(dottedKey) && _pending[dottedKey] == value;
+        if (isLatest) {
+          _pending.remove(dottedKey);
+          final restored = applyDottedClientValue(
+            state.config,
+            dottedKey,
+            previousValue,
+          );
+          state = ClientConfigState(error: e.toString(), config: restored);
+          _syncLiveProviders(dottedKey, previousValue);
+        }
       }
       rethrow;
+    } finally {
+      if (!done.isCompleted) done.complete();
+      if (identical(_writeTail[dottedKey], mine)) {
+        _writeTail.remove(dottedKey);
+      }
     }
   }
 
@@ -186,7 +263,38 @@ class ClientConfigNotifier extends StateNotifier<ClientConfigState> {
         };
         // The client config PATCH above already persisted the new level.
         _ref.read(verbosityProvider.notifier).setLevel(level, persist: false);
+      case 'tts.enabled':
+        _ignoreLiveErrors(
+          _ref.read(ttsProvider.notifier).setEnabled(value is bool && value),
+        );
+      case 'tts.voice':
+        if (value is String && value.isNotEmpty) {
+          _ignoreLiveErrors(_ref.read(ttsProvider.notifier).setVoice(value));
+        }
+      case 'tts.behavior.interrupt_on_new_msg':
+      case 'tts.behavior.queue_messages':
+        final config = state.config;
+        final interrupt =
+            readDottedClientValue(
+              config,
+              'tts.behavior.interrupt_on_new_msg',
+            ) ==
+            true;
+        final queue =
+            readDottedClientValue(config, 'tts.behavior.queue_messages') ==
+            true;
+        _ignoreLiveErrors(
+          _ref
+              .read(ttsProvider.notifier)
+              .setBehaviorSettings(interrupt: interrupt, queue: queue),
+        );
     }
+  }
+
+  /// Fire-and-forget a live-provider sync; a platform plugin failing must not
+  /// surface as an unhandled error or block the config write.
+  static void _ignoreLiveErrors(Future<void> future) {
+    unawaited(future.then((_) {}, onError: (Object _) {}));
   }
 }
 

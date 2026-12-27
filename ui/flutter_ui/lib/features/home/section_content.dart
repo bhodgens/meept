@@ -13,7 +13,6 @@ import '../overwatch/overwatch_tab.dart';
 import '../plans/plans_tab.dart';
 import '../queue/queue_tab.dart' as queue;
 import '../tasks/tasks_tab.dart';
-import '../../widgets/background_image.dart';
 
 /// Section body router — the single place a [GuiSection] turns into a body.
 ///
@@ -104,22 +103,25 @@ class _NoSessionPlaceholderState extends ConsumerState<_NoSessionPlaceholder> {
 
   @override
   Widget build(BuildContext context) {
-    // Background image retained on the landing state too (owner ask):
-    // the no-session placeholder sits on the same gui-bg.png + matte as
-    // every populated section body.
-    return BackgroundImage(
-      child: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              'no session',
-              style: CyberpunkTypography.bodyMedium.copyWith(
-                color: CyberpunkColors.midGray,
-              ),
+    final palette = CyberpunkColors.active;
+    // Owner ruling 2026-12-25: the background image is a WHOLE-APP surface
+    // mounted once at the shell root. Section bodies (including this landing
+    // state) render transparent on top of it — never a nested second mount.
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            'no session',
+            style: CyberpunkTypography.bodyMedium.copyWith(
+              color: palette.textMuted,
             ),
-            const SizedBox(height: 8),
-            GestureDetector(
+          ),
+          const SizedBox(height: 8),
+          Semantics(
+            button: true,
+            label: _creating ? 'creating a session' : 'tap to create one',
+            child: GestureDetector(
               onTap: _creating ? null : _createSession,
               child: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -133,7 +135,7 @@ class _NoSessionPlaceholderState extends ConsumerState<_NoSessionPlaceholder> {
                         child: CircularProgressIndicator(
                           strokeWidth: 2,
                           valueColor: AlwaysStoppedAnimation<Color>(
-                            CyberpunkColors.orangePrimary,
+                            palette.primary,
                           ),
                         ),
                       ),
@@ -141,16 +143,16 @@ class _NoSessionPlaceholderState extends ConsumerState<_NoSessionPlaceholder> {
                   Text(
                     _creating ? 'creating...' : 'tap to create one',
                     style: CyberpunkTypography.bodyMedium.copyWith(
-                      color: CyberpunkColors.orangePrimary,
+                      color: palette.primary,
                       decoration: TextDecoration.underline,
-                      decorationColor: CyberpunkColors.orangePrimary,
+                      decorationColor: palette.primary,
                     ),
                   ),
                 ],
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

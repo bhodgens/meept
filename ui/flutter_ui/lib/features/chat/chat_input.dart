@@ -231,6 +231,10 @@ class _ChatInputState extends ConsumerState<ChatInput>
   /// survives widget rebuilds and session switches.
   final SessionHistoryStore _history = SessionHistoryStore.instance;
 
+  /// Per-session text drafts. Switching sessions swaps the composer text so a
+  /// draft composed for session A never leaks into session B.
+  final Map<String, String> _drafts = {};
+
   @override
   void initState() {
     super.initState();
@@ -268,9 +272,30 @@ class _ChatInputState extends ConsumerState<ChatInput>
   void didUpdateWidget(ChatInput oldWidget) {
     super.didUpdateWidget(oldWidget);
     // When the user switches sessions, abandon any in-progress history
-    // navigation so Up starts fresh from the new session's most recent entry.
+    // navigation so Up starts fresh from the new session's most recent entry,
+    // and swap the draft text: each session keeps its own draft so text typed
+    // in one session is never sent to another.
     if (oldWidget.sessionId != widget.sessionId) {
+      _drafts[oldWidget.sessionId] = _controller.text;
       _history.resetCursor(oldWidget.sessionId);
+      _history.resetCursor(widget.sessionId);
+      final restored = _drafts.remove(widget.sessionId) ?? '';
+      _setInputPreservingListener(restored);
+      _showSlashAutocomplete = false;
+      _slashQuery = '';
+      _slashSelectedIndex = 0;
+      _ghostText = null;
+      _attachments.clear();
+      _pendingFilePaths.clear();
+      _inFlightUploads.clear();
+      _failedUploadNames.clear();
+      _entryExpanded = false;
+      _entryOverflowing = false;
+      _readdirPaths = const [];
+      _readdirDebounceTimer?.cancel();
+      _enterDebounceTimer?.cancel();
+      _lastEnterTime = null;
+      _focusNode.requestFocus();
     }
   }
 

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:timeago/timeago.dart' as timeago;
 import '../../theme/colors.dart';
@@ -16,96 +17,159 @@ class QueueList extends ConsumerStatefulWidget {
 }
 
 class _QueueListState extends ConsumerState<QueueList> {
+  final FocusNode _focusNode = FocusNode(debugLabel: 'queue-list');
+  int _cursor = -1;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _focusNode.requestFocus();
+    });
+  }
+
+  @override
+  void dispose() {
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  /// Footer hint parity ("j/k navigate · enter select"): j/k and the arrow
+  /// keys move the cursor and select the job (detail follows); enter selects
+  /// the current row.
+  KeyEventResult _handleKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent || !node.hasFocus) {
+      return KeyEventResult.ignored;
+    }
+    final view = ref.read(queueViewProvider);
+    final filter = ref.read(queueFilterProvider);
+    final jobs = _applyFilter(view.jobs, filter);
+    if (jobs.isEmpty) return KeyEventResult.ignored;
+    final key = event.logicalKey;
+    final down =
+        key == LogicalKeyboardKey.arrowDown || key == LogicalKeyboardKey.keyJ;
+    final up =
+        key == LogicalKeyboardKey.arrowUp || key == LogicalKeyboardKey.keyK;
+    final select =
+        key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter;
+    if (!down && !up && !select) return KeyEventResult.ignored;
+
+    var current = _cursor;
+    if (current < 0 || current >= jobs.length) {
+      final active = ref.read(activeQueueJobProvider);
+      current = active == null ? -1 : jobs.indexWhere((j) => j.id == active.id);
+    }
+    final int next;
+    if (select) {
+      next = current < 0 ? 0 : current;
+    } else if (down) {
+      next = (current + 1).clamp(0, jobs.length - 1);
+    } else {
+      next = (current < 0 ? jobs.length : current - 1).clamp(
+        0,
+        jobs.length - 1,
+      );
+    }
+    setState(() => _cursor = next);
+    ref.read(activeQueueJobProvider.notifier).state = jobs[next];
+    return KeyEventResult.handled;
+  }
+
   @override
   Widget build(BuildContext context) {
     final view = ref.watch(queueViewProvider);
     final filter = ref.watch(queueFilterProvider);
     final jobs = _applyFilter(view.jobs, filter);
 
-    return Container(
-      decoration: BoxDecoration(
-        border: Border(
-          right: BorderSide(
-            color: CyberpunkColors.orangeDark.withValues(alpha: 0.3),
-            width: 1,
+    return Focus(
+      focusNode: _focusNode,
+      onKeyEvent: _handleKey,
+      child: Container(
+        decoration: BoxDecoration(
+          border: Border(
+            right: BorderSide(
+              color: CyberpunkColors.orangeDark.withValues(alpha: 0.3),
+              width: 1,
+            ),
           ),
         ),
-      ),
-      child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Row(
-              children: [
-                Text(
-                  'jobs',
-                  style: CyberpunkTypography.headlineMedium.copyWith(
-                    color: CyberpunkColors.orangePrimary,
-                  ),
-                ),
-                const Spacer(),
-                IconButton(
-                  tooltip: 'refresh',
-                  icon: const Icon(Icons.refresh, size: 18),
-                  color: CyberpunkColors.orangePrimary,
-                  onPressed: view.isLoading
-                      ? null
-                      : () => ref.read(queueViewProvider.notifier).refresh(),
-                ),
-              ],
-            ),
-          ),
-          // Filter chips (TUI p/f/c/a keys).
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Wrap(
-              spacing: 6,
-              children: QueueFilter.values
-                  .map(
-                    (f) => ChoiceChip(
-                      label: Text(
-                        f.name,
-                        style: CyberpunkTypography.bodySmall.copyWith(
-                          fontFamily: 'SourceCodePro',
-                        ),
-                      ),
-                      selected: filter == f,
-                      selectedColor: CyberpunkColors.orangePrimary.withValues(
-                        alpha: 0.3,
-                      ),
-                      onSelected: (_) =>
-                          ref.read(queueFilterProvider.notifier).state = f,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                children: [
+                  Text(
+                    'jobs',
+                    style: CyberpunkTypography.headlineMedium.copyWith(
+                      color: CyberpunkColors.orangePrimary,
                     ),
-                  )
-                  .toList(),
-            ),
-          ),
-          const SizedBox(height: 8),
-          if (view.isLoading && view.jobs.isEmpty)
-            const Expanded(child: Center(child: CircularProgressIndicator()))
-          else if (view.error != null && view.jobs.isEmpty)
-            Expanded(
-              child: Center(
-                child: Text(
-                  'error: ${view.error}',
-                  style: CyberpunkTypography.bodySmall.copyWith(
-                    color: CyberpunkColors.redAlert,
                   ),
-                  textAlign: TextAlign.center,
+                  const Spacer(),
+                  IconButton(
+                    tooltip: 'refresh',
+                    icon: const Icon(Icons.refresh, size: 18),
+                    color: CyberpunkColors.orangePrimary,
+                    onPressed: view.isLoading
+                        ? null
+                        : () => ref.read(queueViewProvider.notifier).refresh(),
+                  ),
+                ],
+              ),
+            ),
+            // Filter chips (TUI p/f/c/a keys).
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Wrap(
+                spacing: 6,
+                children: QueueFilter.values
+                    .map(
+                      (f) => ChoiceChip(
+                        label: Text(
+                          f.name,
+                          style: CyberpunkTypography.bodySmall.copyWith(
+                            fontFamily: 'SourceCodePro',
+                          ),
+                        ),
+                        selected: filter == f,
+                        selectedColor: CyberpunkColors.orangePrimary.withValues(
+                          alpha: 0.3,
+                        ),
+                        onSelected: (_) =>
+                            ref.read(queueFilterProvider.notifier).state = f,
+                      ),
+                    )
+                    .toList(),
+              ),
+            ),
+            const SizedBox(height: 8),
+            if (view.isLoading && view.jobs.isEmpty)
+              const Expanded(child: Center(child: CircularProgressIndicator()))
+            else if (view.error != null && view.jobs.isEmpty)
+              Expanded(
+                child: Center(
+                  child: Text(
+                    'error: ${view.error}',
+                    style: CyberpunkTypography.bodySmall.copyWith(
+                      color: CyberpunkColors.redAlert,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              )
+            else if (jobs.isEmpty)
+              const Expanded(child: Center(child: Text('no jobs')))
+            else
+              Expanded(
+                child: ListView.builder(
+                  itemCount: jobs.length,
+                  itemBuilder: (context, index) =>
+                      _buildJobTile(context, jobs[index]),
                 ),
               ),
-            )
-          else if (jobs.isEmpty)
-            const Expanded(child: Center(child: Text('no jobs')))
-          else
-            Expanded(
-              child: ListView.builder(
-                itemCount: jobs.length,
-                itemBuilder: (context, index) =>
-                    _buildJobTile(context, jobs[index]),
-              ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }

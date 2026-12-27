@@ -83,7 +83,7 @@ class _ReflectionPanelState extends ConsumerState<ReflectionPanel> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'propose-only: write manually — ${proposal.target}',
+              'propose-only: write manually - ${proposal.target}',
               style: CyberpunkTypography.bodySmall.copyWith(
                 color: CyberpunkColors.orangeBright,
                 fontFamily: 'SourceCodePro',
@@ -395,28 +395,33 @@ class _ReflectionPanelState extends ConsumerState<ReflectionPanel> {
     required Color color,
     required VoidCallback onTap,
   }) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-        decoration: BoxDecoration(
-          color: CyberpunkColors.midGray.withValues(alpha: 0.3),
-          border: Border.all(color: color.withValues(alpha: 0.4), width: 1),
-          borderRadius: BorderRadius.circular(2),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 12, color: color),
-            const SizedBox(width: 4),
-            Text(
-              label,
-              style: CyberpunkTypography.bodySmall.copyWith(
-                color: color,
-                fontWeight: FontWeight.w600,
+    return Semantics(
+      button: true,
+      label: label,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(2),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          decoration: BoxDecoration(
+            color: CyberpunkColors.midGray.withValues(alpha: 0.3),
+            border: Border.all(color: color.withValues(alpha: 0.4), width: 1),
+            borderRadius: BorderRadius.circular(2),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 12, color: color),
+              const SizedBox(width: 4),
+              Text(
+                label,
+                style: CyberpunkTypography.bodySmall.copyWith(
+                  color: color,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

@@ -1,4 +1,7 @@
+import 'dart:async' show unawaited;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
 import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -24,6 +27,7 @@ import '../models/api_models.dart';
 import '../theme/colors.dart';
 import '../theme/typography.dart';
 import '../providers/tool_exit_guard.dart';
+import '../widgets/tool_panel_shell.dart' show exitToolPanel;
 // gRestoredRoute: module-level restore seam (circular import is fine in
 // Dart; route_restore.dart re-exports buildRouter from this file).
 import '../services/route_restore.dart' show gRestoredRoute;
@@ -145,7 +149,15 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       path: '/activity',
       name: 'activity',
       pageBuilder: (context, state) {
-        return const NoTransitionPage(child: ActivityTab());
+        return const NoTransitionPage(
+          child: GuiShell(
+            section: GuiSection.chat,
+            body: ActivityTab(),
+            highlightRailSection: false,
+            showColumn: false,
+            breadcrumbLabel: 'activity',
+          ),
+        );
       },
     ),
     // Intake status (issue #109 GUI parity; TUI slash: /intake).
@@ -153,7 +165,15 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       path: '/intake',
       name: 'intake',
       pageBuilder: (context, state) {
-        return const NoTransitionPage(child: IntakeTab());
+        return const NoTransitionPage(
+          child: GuiShell(
+            section: GuiSection.chat,
+            body: IntakeTab(),
+            highlightRailSection: false,
+            showColumn: false,
+            breadcrumbLabel: 'intake',
+          ),
+        );
       },
     ),
     // Kanban board (plan tree kanban-board 05/05; TUI parity: ViewKanban
@@ -162,7 +182,15 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       path: '/kanban',
       name: 'kanban',
       pageBuilder: (context, state) {
-        return const NoTransitionPage(child: KanbanTab());
+        return const NoTransitionPage(
+          child: GuiShell(
+            section: GuiSection.chat,
+            body: KanbanTab(),
+            highlightRailSection: false,
+            showColumn: false,
+            breadcrumbLabel: 'kanban',
+          ),
+        );
       },
     ),
     GoRoute(
@@ -189,23 +217,24 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
     // back gesture) through the same guard its own controls ask: those exits
     // never reach the panel, so the route is the only place they can be
     // stopped. See guardRouteExit.
-    // Settings hub (plan 20261226-settings-tools-command-hub leaf 01):
-    // mounted INSIDE the rail shell so the rail, top bar and footer stay
-    // visible. No GuiSection is active while settings is open; the settings
-    // rail entry carries the highlight instead. The shell mounts on the chat
-    // section (stage 6, 2026-12-27: the old sessions-section enum anchor is
-    // retired) with the section highlight suppressed.
+    // Settings hub (plan 20261226-settings-tools-command-hub leaf 01): opened
+    // as a modal surface OVER the current screen, so the app behind stays
+    // visible but greyed out. The route is non-opaque; when it is pushed on
+    // top of a section the previous route remains visible under the dimmed
+    // barrier. A restored/deep-linked `/settings` has no route beneath it, so
+    // the modal wrapper paints the chat shell as its backdrop.
     GoRoute(
       path: '/settings',
       name: 'settings',
       pageBuilder: (context, state) {
-        return const NoTransitionPage(
-          child: _LayoutShell(
-            section: GuiSection.chat,
-            body: SettingsPage(),
-            highlightRailSection: false,
-            settingsActive: true,
-          ),
+        return CustomTransitionPage<void>(
+          key: state.pageKey,
+          opaque: false,
+          transitionDuration: const Duration(milliseconds: 160),
+          reverseTransitionDuration: const Duration(milliseconds: 120),
+          transitionsBuilder: (context, animation, secondaryAnimation, child) =>
+              FadeTransition(opacity: animation, child: child),
+          child: const _SettingsModal(),
         );
       },
       onExit: guardRouteExit,
@@ -240,7 +269,14 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       name: 'toolsHub',
       pageBuilder: (context, state) {
         return const NoTransitionPage(
-          child: GuiShell(section: GuiSection.chat, body: ToolsHub()),
+          child: GuiShell(
+            section: GuiSection.chat,
+            body: ToolsHub(),
+            highlightRailSection: false,
+            toolsActive: true,
+            showColumn: false,
+            breadcrumbLabel: 'tools',
+          ),
         );
       },
       onExit: guardRouteExit,
@@ -337,39 +373,42 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
   ],
 
   // Gentle error page instead of a redirect.
-  errorBuilder: (context, state) => Scaffold(
-    backgroundColor: CyberpunkColors.black,
-    body: Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            '404',
-            style: CyberpunkTypography.headlineLarge.copyWith(
-              color: CyberpunkColors.redAlert,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'route not found',
-            style: CyberpunkTypography.bodyMedium.copyWith(
-              color: CyberpunkColors.midGray,
-            ),
-          ),
-          const SizedBox(height: 16),
-          TextButton(
-            onPressed: () => context.go('/'),
-            child: Text(
-              'go home',
-              style: CyberpunkTypography.bodySmall.copyWith(
-                color: CyberpunkColors.orangePrimary,
+  errorBuilder: (context, state) {
+    final palette = CyberpunkColors.active;
+    return Scaffold(
+      backgroundColor: palette.background,
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              '404',
+              style: CyberpunkTypography.headlineLarge.copyWith(
+                color: palette.error,
               ),
             ),
-          ),
-        ],
+            const SizedBox(height: 8),
+            Text(
+              'route not found',
+              style: CyberpunkTypography.bodyMedium.copyWith(
+                color: palette.textMuted,
+              ),
+            ),
+            const SizedBox(height: 16),
+            TextButton(
+              onPressed: () => context.go('/'),
+              child: Text(
+                'go home',
+                style: CyberpunkTypography.bodySmall.copyWith(
+                  color: palette.primary,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
-    ),
-  ),
+    );
+  },
 );
 
 /// A Riverpod provider that exposes the [GoRouter] instance.
@@ -395,16 +434,8 @@ final routerProvider = Provider<GoRouter>((ref) => router);
 /// leaf 01-04 removes the last consumer.
 class _LayoutShell extends ConsumerStatefulWidget {
   final GuiSection section;
-  final Widget? body;
-  final bool highlightRailSection;
-  final bool settingsActive;
 
-  const _LayoutShell({
-    required this.section,
-    this.body,
-    this.highlightRailSection = true,
-    this.settingsActive = false,
-  });
+  const _LayoutShell({required this.section});
 
   @override
   ConsumerState<_LayoutShell> createState() => _LayoutShellState();
@@ -412,12 +443,83 @@ class _LayoutShell extends ConsumerStatefulWidget {
 
 class _LayoutShellState extends ConsumerState<_LayoutShell> {
   @override
-  Widget build(BuildContext context) => GuiShell(
-    section: widget.section,
-    body: widget.body,
-    highlightRailSection: widget.highlightRailSection,
-    settingsActive: widget.settingsActive,
-  );
+  Widget build(BuildContext context) => GuiShell(section: widget.section);
+}
+
+/// Modal presentation for `/settings`.
+///
+/// Draws the dimmed barrier over whatever is behind the route (the previous
+/// route when pushed, or the chat shell when `/settings` is the initial
+/// deep-linked route) and mounts [SettingsPage] on top. Taps on the barrier
+/// are swallowed so the greyed-out background is not interactive; exit goes
+/// through the settings panel's back control and esc (and browser back via
+/// the route's onExit guard).
+///
+/// The root [Focus] is the escape backstop: it wraps the whole modal subtree
+/// so an Escape press reaches the exit path even when focus sits on the
+/// backdrop shell or outside the panel's own Focus node.
+class _SettingsModal extends ConsumerStatefulWidget {
+  const _SettingsModal();
+
+  @override
+  ConsumerState<_SettingsModal> createState() => _SettingsModalState();
+}
+
+class _SettingsModalState extends ConsumerState<_SettingsModal> {
+  bool _exiting = false;
+
+  Future<void> _exitSettings() async {
+    if (_exiting) return;
+    _exiting = true;
+    try {
+      // Share the registry's in-flight request instead of calling the guard
+      // directly: a browser pop that is already asking (and showing its
+      // discard dialog) must not get a second dialog stacked on top of it.
+      final allowed = await ref.read(toolExitGuardProvider).requestExit();
+      if (!allowed || !mounted) return;
+      exitToolPanel(context, ref);
+    } finally {
+      _exiting = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final canPop = Navigator.maybeOf(context)?.canPop() ?? false;
+    final palette = CyberpunkColors.active;
+    return Focus(
+      autofocus: true,
+      onKeyEvent: (node, event) {
+        if (event is KeyDownEvent &&
+            event.logicalKey == LogicalKeyboardKey.escape) {
+          unawaited(_exitSettings());
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (!canPop)
+            const IgnorePointer(
+              child: ExcludeSemantics(
+                child: ExcludeFocus(
+                  child: _LayoutShell(section: GuiSection.chat),
+                ),
+              ),
+            ),
+          Positioned.fill(
+            child: ModalBarrier(
+              color: palette.background.withValues(alpha: 0.68),
+              dismissible: false,
+              semanticsLabel: 'settings open',
+            ),
+          ),
+          const SettingsPage(),
+        ],
+      ),
+    );
+  }
 }
 
 /// The `/sessions` redirect body (stage 6, 2026-12-27).

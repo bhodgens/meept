@@ -111,41 +111,46 @@ class _PromptPanelState extends ConsumerState<PromptPanel> {
     // Renders inside the one shared chrome every tool panel uses
     // (ToolPanelShell), so prompts gets the same back control and esc handler
     // as the rest of the menu. The panel keeps no exit affordance of its own.
-    return ToolPanelShell(
-      title: 'prompts',
-      icon: Icons.edit_note,
-      actions: [
-        IconButton(
-          icon: const Icon(Icons.refresh, size: 16),
-          color: CyberpunkColors.orangePrimary,
-          padding: EdgeInsets.zero,
-          constraints: const BoxConstraints(),
-          tooltip: 'reload prompts',
-          onPressed: _loadPrompts,
-        ),
-      ],
-      child: Container(
-        decoration: BoxDecoration(
-          color: CyberpunkColors.darkGray.withValues(alpha: 0.5),
-        ),
-        child: _isLoading
-            ? Center(
-                child: SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    valueColor: AlwaysStoppedAnimation<Color>(
-                      CyberpunkColors.orangePrimary,
+    // The transparency Material ancestor lets the row InkWell paint ink/ripples
+    // even when the route is mounted without a Scaffold (MaterialApp.router).
+    return Material(
+      type: MaterialType.transparency,
+      child: ToolPanelShell(
+        title: 'prompts',
+        icon: Icons.edit_note,
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.refresh, size: 16),
+            color: CyberpunkColors.orangePrimary,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(),
+            tooltip: 'reload prompts',
+            onPressed: _loadPrompts,
+          ),
+        ],
+        child: Container(
+          decoration: BoxDecoration(
+            color: CyberpunkColors.darkGray.withValues(alpha: 0.5),
+          ),
+          child: _isLoading
+              ? Center(
+                  child: SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      valueColor: AlwaysStoppedAnimation<Color>(
+                        CyberpunkColors.orangePrimary,
+                      ),
                     ),
                   ),
-                ),
-              )
-            : _error != null
-            ? _buildErrorState()
-            : _prompts.isEmpty
-            ? _buildEmptyState()
-            : _buildPromptList(),
+                )
+              : _error != null
+              ? _buildErrorState()
+              : _prompts.isEmpty
+              ? _buildEmptyState()
+              : _buildPromptList(),
+        ),
       ),
     );
   }
@@ -251,45 +256,52 @@ class _PromptPanelState extends ConsumerState<PromptPanel> {
 
   Widget _buildPromptCard(PromptSummary summary) {
     final tierColor = _tierColor(summary.tier);
-    return GestureDetector(
-      onTap: () => _openDetail(summary),
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: CyberpunkColors.black.withValues(alpha: 0.3),
-          border: Border.all(color: tierColor.withValues(alpha: 0.4), width: 1),
-          borderRadius: BorderRadius.circular(4),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.edit_note, size: 16, color: tierColor),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    summary.name.toLowerCase(),
-                    style: CyberpunkTypography.bodyMedium.copyWith(
-                      color: CyberpunkColors.orangePrimary,
-                      fontFamily: 'SourceCodePro',
+    return Semantics(
+      button: true,
+      label: 'open prompt ${summary.name.toLowerCase()}',
+      child: InkWell(
+        onTap: () => _openDetail(summary),
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: CyberpunkColors.black.withValues(alpha: 0.3),
+            border: Border.all(
+              color: tierColor.withValues(alpha: 0.4),
+              width: 1,
+            ),
+            borderRadius: BorderRadius.circular(4),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.edit_note, size: 16, color: tierColor),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      summary.name.toLowerCase(),
+                      style: CyberpunkTypography.bodyMedium.copyWith(
+                        color: CyberpunkColors.orangePrimary,
+                        fontFamily: 'SourceCodePro',
+                      ),
+                      overflow: TextOverflow.ellipsis,
                     ),
-                    overflow: TextOverflow.ellipsis,
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Wrap(
-              spacing: 6,
-              runSpacing: 4,
-              children: [
-                _buildTierBadge(summary.tier, tierColor),
-                if (summary.sourcePath.isNotEmpty)
-                  _buildChip(summary.sourcePath.toLowerCase()),
-              ],
-            ),
-          ],
+                ],
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                children: [
+                  _buildTierBadge(summary.tier, tierColor),
+                  if (summary.sourcePath.isNotEmpty)
+                    _buildChip(summary.sourcePath.toLowerCase()),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -525,7 +537,12 @@ class _PromptDetailRouteState extends ConsumerState<_PromptDetailRoute> {
 
   @override
   Widget build(BuildContext context) {
-    final isUserTier = widget.summary.isUserTier;
+    // The freshly loaded detail wins over the list row's summary: after
+    // 'copy to override' the detail's tier flips from project to user, which
+    // is what unlocks the 'delete override' action.
+    final isUserTier =
+        (_detail?.tier ?? widget.summary.tier) == 'user' ||
+        widget.summary.isUserTier;
     // Renders inside the shared ToolPanelShell (title = prompt name), so the
     // detail gets the same back control and esc handler as every tool panel
     // and carries no panel-local AppBar or back button of its own.
@@ -689,31 +706,37 @@ class _PromptDetailRouteState extends ConsumerState<_PromptDetailRoute> {
   }) {
     final disabled = onTap == null;
     final effectiveColor = disabled ? color.withValues(alpha: 0.4) : color;
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-        decoration: BoxDecoration(
-          color: CyberpunkColors.midGray.withValues(alpha: 0.3),
-          border: Border.all(
-            color: effectiveColor.withValues(alpha: 0.4),
-            width: 1,
-          ),
-          borderRadius: BorderRadius.circular(2),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 12, color: effectiveColor),
-            const SizedBox(width: 4),
-            Text(
-              label,
-              style: CyberpunkTypography.bodySmall.copyWith(
-                color: effectiveColor,
-                fontWeight: FontWeight.w600,
-              ),
+    return Semantics(
+      button: true,
+      enabled: !disabled,
+      label: label,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(2),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          decoration: BoxDecoration(
+            color: CyberpunkColors.midGray.withValues(alpha: 0.3),
+            border: Border.all(
+              color: effectiveColor.withValues(alpha: 0.4),
+              width: 1,
             ),
-          ],
+            borderRadius: BorderRadius.circular(2),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 12, color: effectiveColor),
+              const SizedBox(width: 4),
+              Text(
+                label,
+                style: CyberpunkTypography.bodySmall.copyWith(
+                  color: effectiveColor,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

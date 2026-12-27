@@ -11,11 +11,16 @@ import '../../theme/typography.dart';
 import 'background_picker.dart';
 import 'settings_model.dart';
 import 'settings_row.dart';
+import 'settings_surface_state.dart';
 
 /// Whether the custom `image path` row is revealed under the palette topic
 /// (true after choosing `choose image file...`, or while a custom file is
 /// stored).
 final backgroundPathVisibleProvider = StateProvider<bool>((ref) => false);
+
+/// Bumped whenever the connection api token is saved or cleared so the token
+/// status row re-reads storage instead of showing the previous state.
+final apiKeyRevisionProvider = StateProvider<int>((ref) => 0);
 
 const String _kBuiltInBackgroundOption = 'gui-bg (built in)';
 const String _kChooseBackgroundOption = 'choose image file...';
@@ -28,6 +33,9 @@ const String _kChooseBackgroundOption = 'choose image file...';
 /// key has no dot are display-only here (the daemon and connection sections
 /// are wired elsewhere).
 List<SettingsSection> clientSettingsSections() {
+  const tokenStorageHelp = kIsWeb
+      ? 'stored in this browser for this device'
+      : 'stored in the macOS keychain';
   return const <SettingsSection>[
     SettingsSection(
       id: 'connection',
@@ -65,7 +73,7 @@ List<SettingsSection> clientSettingsSections() {
         ),
         SettingTopic(
           title: 'api token',
-          help: 'stored in the macOS keychain',
+          help: tokenStorageHelp,
           rows: <SettingRowSpec>[
             SettingRowSpec(
               key: 'connection-token',
@@ -557,9 +565,20 @@ class _BackgroundShowRow extends ConsumerWidget {
       hint: 'show the background picture across the whole app',
       trailing: Switch(
         value: prefs.show,
-        onChanged: (value) => ref
-            .read(clientConfigProvider.notifier)
-            .setValue('rendering.background_image', value),
+        onChanged: (value) async {
+          try {
+            await ref
+                .read(clientConfigProvider.notifier)
+                .setValue('rendering.background_image', value);
+            if (ref.read(settingsRowWriteErrorProvider) != null) {
+              ref.read(settingsRowWriteErrorProvider.notifier).state = null;
+            }
+          } catch (e) {
+            ref.read(settingsRowWriteErrorProvider.notifier).state =
+                'could not save show background image: '
+                '${friendlySettingsError(e)}';
+          }
+        },
         activeTrackColor: palette.primary.withValues(alpha: 0.35),
         activeThumbColor: palette.primary,
         inactiveThumbColor: palette.textMuted,
@@ -633,9 +652,19 @@ class _BackgroundSelectRow extends ConsumerWidget {
                   ref.read(backgroundPathVisibleProvider.notifier).state =
                       false;
                   if (prefs.file.isNotEmpty) {
-                    await ref
-                        .read(clientConfigProvider.notifier)
-                        .setValue('rendering.background_image_file', '');
+                    try {
+                      await ref
+                          .read(clientConfigProvider.notifier)
+                          .setValue('rendering.background_image_file', '');
+                      if (ref.read(settingsRowWriteErrorProvider) != null) {
+                        ref.read(settingsRowWriteErrorProvider.notifier).state =
+                            null;
+                      }
+                    } catch (e) {
+                      ref.read(settingsRowWriteErrorProvider.notifier).state =
+                          'could not save background image: '
+                          '${friendlySettingsError(e)}';
+                    }
                   }
                 } else if (value == _kChooseBackgroundOption) {
                   ref.read(backgroundPathVisibleProvider.notifier).state = true;
@@ -669,7 +698,12 @@ class _BackgroundPathRowState extends ConsumerState<_BackgroundPathRow> {
   }
 
   Future<void> _applyPath(String path) async {
-    final stored = await storeBackgroundImagePath(path);
+    String? stored;
+    try {
+      stored = await storeBackgroundImagePath(path);
+    } catch (_) {
+      stored = null;
+    }
     if (!mounted) return;
     if (stored == null || stored.isEmpty) {
       setState(
@@ -678,18 +712,52 @@ class _BackgroundPathRowState extends ConsumerState<_BackgroundPathRow> {
       return;
     }
     setState(() => _error = null);
-    await ref
-        .read(clientConfigProvider.notifier)
-        .setValue('rendering.background_image_file', stored);
+    try {
+      await ref
+          .read(clientConfigProvider.notifier)
+          .setValue('rendering.background_image_file', stored);
+      if (mounted) {
+        ref.read(settingsRowWriteErrorProvider.notifier).state = null;
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(
+        () => _error =
+            'could not save background image: ${friendlySettingsError(e)}',
+      );
+    }
   }
 
   Future<void> _browse() async {
     final current = ref.read(backgroundPrefsProvider).file;
-    final stored = await pickBackgroundImage(context, current: current);
+    String? stored;
+    try {
+      stored = await pickBackgroundImage(context, current: current);
+    } catch (e) {
+      if (!mounted) return;
+      setState(
+        () => _error =
+            'could not open the image picker: '
+            '${friendlySettingsError(e)}',
+      );
+      return;
+    }
     if (!mounted || stored == null) return;
-    await ref
-        .read(clientConfigProvider.notifier)
-        .setValue('rendering.background_image_file', stored);
+    try {
+      await ref
+          .read(clientConfigProvider.notifier)
+          .setValue('rendering.background_image_file', stored);
+      if (mounted) {
+        setState(() => _error = null);
+        ref.read(settingsRowWriteErrorProvider.notifier).state = null;
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(
+        () => _error =
+            'could not save background image: ${friendlySettingsError(e)}',
+      );
+    }
   }
 
   @override
@@ -823,7 +891,15 @@ class _ConnectionHostRowState extends State<_ConnectionHostRow> {
       setState(() => _note = 'host is required');
       return;
     }
-    await StorageService.instance.setApiHost(host);
+    try {
+      await StorageService.instance.setApiHost(host);
+    } catch (e) {
+      if (!mounted) return;
+      setState(
+        () => _note = 'could not save host: ${friendlySettingsError(e)}',
+      );
+      return;
+    }
     if (!mounted) return;
     setState(() => _note = 'saved $host - restart or reconnect to apply');
   }
@@ -897,7 +973,15 @@ class _ConnectionPortRowState extends State<_ConnectionPortRow> {
       setState(() => _note = 'port must be a number between 1 and 65535');
       return;
     }
-    await StorageService.instance.setApiPort(port);
+    try {
+      await StorageService.instance.setApiPort(port);
+    } catch (e) {
+      if (!mounted) return;
+      setState(
+        () => _note = 'could not save port: ${friendlySettingsError(e)}',
+      );
+      return;
+    }
     if (!mounted) return;
     setState(() => _note = 'saved port $port - restart or reconnect to apply');
   }
@@ -947,14 +1031,15 @@ class _ConnectionPortRowState extends State<_ConnectionPortRow> {
 
 Widget _connectionTokenRow(BuildContext context) => const _ConnectionTokenRow();
 
-class _ConnectionTokenRow extends StatefulWidget {
+class _ConnectionTokenRow extends ConsumerStatefulWidget {
   const _ConnectionTokenRow();
 
   @override
-  State<_ConnectionTokenRow> createState() => _ConnectionTokenRowState();
+  ConsumerState<_ConnectionTokenRow> createState() =>
+      _ConnectionTokenRowState();
 }
 
-class _ConnectionTokenRowState extends State<_ConnectionTokenRow> {
+class _ConnectionTokenRowState extends ConsumerState<_ConnectionTokenRow> {
   final TextEditingController _controller = TextEditingController();
   String? _note;
 
@@ -970,13 +1055,23 @@ class _ConnectionTokenRowState extends State<_ConnectionTokenRow> {
       setState(() => _note = 'token must be at least 8 characters');
       return;
     }
-    await StorageService.instance.setApiKey(token);
+    try {
+      await StorageService.instance.setApiKey(token);
+    } catch (e) {
+      if (!mounted) return;
+      setState(
+        () => _note = 'could not save token: ${friendlySettingsError(e)}',
+      );
+      return;
+    }
     if (!mounted) return;
-    setState(
-      () => _note = token.isEmpty
-          ? 'token cleared - no token configured'
-          : 'saved token to the keychain',
-    );
+    ref.read(apiKeyRevisionProvider.notifier).state++;
+    final savedNote = token.isEmpty
+        ? 'token cleared - no token configured'
+        : (kIsWeb
+              ? 'saved token in this browser'
+              : 'saved token to the keychain');
+    setState(() => _note = savedNote);
   }
 
   @override
@@ -1037,6 +1132,7 @@ class _ConnectionTokenStatusRowState
     extends ConsumerState<_ConnectionTokenStatusRow> {
   String? _status;
   bool _isDefaultKey = false;
+  bool _keychainReadFailed = false;
 
   @override
   void initState() {
@@ -1045,7 +1141,17 @@ class _ConnectionTokenStatusRowState
   }
 
   Future<void> _load() async {
-    final key = await StorageService.instance.getApiKeyAsync();
+    String? key;
+    var readFailed = false;
+    try {
+      key = await StorageService.instance.getApiKeyAsync();
+    } catch (_) {
+      // Secure storage can be unavailable (web without a secure context, a
+      // missing plugin, a locked keychain). Fall back to the local copy so
+      // the status still reflects a token instead of sitting on 'checking'.
+      readFailed = true;
+      key = StorageService.instance.getApiKey();
+    }
     if (!mounted) return;
     setState(() {
       _status = key != null && key.isNotEmpty
@@ -1056,20 +1162,34 @@ class _ConnectionTokenStatusRowState
           key.isNotEmpty &&
           AppConstants.defaultApiKey.isNotEmpty &&
           key == AppConstants.defaultApiKey;
+      _keychainReadFailed = readFailed;
     });
+  }
+
+  String get _hint {
+    if (_isDefaultKey) {
+      return 'using the default dev api key - run meept token generate --save';
+    }
+    if (_keychainReadFailed) {
+      return 'keychain read unavailable - checked local storage instead';
+    }
+    if (kIsWeb) return 'the token is stored in this browser for this device';
+    return 'the token is stored in the macOS keychain, never in config';
   }
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<int>(apiKeyRevisionProvider, (previous, next) => _load());
     final palette = CyberpunkColors.active;
     return SettingsRow(
       label: 'token status',
-      help:
-          'shows whether a token is saved in the keychain. a default dev key '
-          'warning appears here when the well-known key is in use',
-      hint: _isDefaultKey
-          ? 'using the default dev api key - run meept token generate --save'
-          : 'the token is stored in the macOS keychain, never in config',
+      help: kIsWeb
+          ? 'shows whether a token is saved in this browser for this device. '
+                'a default dev key warning appears here when the well-known '
+                'key is in use'
+          : 'shows whether a token is saved in the keychain. a default dev '
+                'key warning appears here when the well-known key is in use',
+      hint: _hint,
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [

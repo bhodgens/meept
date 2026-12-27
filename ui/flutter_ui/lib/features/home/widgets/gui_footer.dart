@@ -5,6 +5,7 @@ import '../../../core/gui_section.dart';
 import '../../../models/api_models.dart' show Session;
 import '../../../providers/acp_status_provider.dart';
 import '../../../providers/providers.dart';
+import '../../../providers/status_message_provider.dart';
 import '../../../theme/app_palette.dart';
 import '../../../theme/colors.dart';
 import '../../../theme/typography.dart';
@@ -45,6 +46,12 @@ class GuiFooter extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final palette = CyberpunkColors.active;
     final verbosity = ref.watch(verbosityProvider);
+    // Transient status messages (showStatusMessage: verbosity/steer/tts/stop
+    // feedback, create failures) surface in the footer's hint zone — the rail
+    // shell no longer mounts the legacy StatusBar, and the chat composer's
+    // TransientStatusLine is not visible on the other sections.
+    final transient = ref.watch(statusMessageProvider);
+    final hasTransient = transient != null && transient.isNotEmpty;
     final sessionId = session?.id;
     final sessionOpen = sessionId != null && sessionId.isNotEmpty;
 
@@ -68,16 +75,20 @@ class GuiFooter extends ConsumerWidget {
           const SizedBox(width: 10),
           Text('·', style: _base(palette).copyWith(color: palette.textMuted)),
           const SizedBox(width: 10),
-          // Zone 2 — hint. Tight fit: this is the zone that gives way.
+          // Zone 2 — hint (or the transient status message, which takes over
+          // the zone until it auto-clears). Tight fit: this is the zone that
+          // gives way.
           Flexible(
             fit: FlexFit.tight,
             child: Text(
               // Total over GuiSection.values — every section has a hint.
-              kSectionHints[section]!,
+              hasTransient ? transient.toLowerCase() : kSectionHints[section]!,
               key: const ValueKey('footer-hint'),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: _base(palette).copyWith(color: palette.textMuted),
+              style: _base(palette).copyWith(
+                color: hasTransient ? palette.textPrimary : palette.textMuted,
+              ),
             ),
           ),
           const SizedBox(width: 10),

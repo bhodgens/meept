@@ -63,6 +63,7 @@ final planCollapsedProvider = StateProvider<Map<String, bool>>((ref) => {});
 final planProjectsListProvider =
     FutureProvider.autoDispose<List<ProjectOption>>((ref) async {
       final client = ref.watch(sdkClientProvider);
+      Object? listError;
       try {
         final raw = await client.listProjects();
         final options = raw
@@ -72,11 +73,17 @@ final planProjectsListProvider =
         if (options.isNotEmpty) return options;
       } catch (e) {
         debugPrint('[warn] planProjectsListProvider: $e');
+        listError = e;
       }
       final active = await ref.watch(resolveActiveProjectProvider.future);
-      return active == null
-          ? const <ProjectOption>[]
-          : [ProjectOption(id: active.id, name: active.name)];
+      if (active != null) {
+        return [ProjectOption(id: active.id, name: active.name)];
+      }
+      // Both the list call and the active-project fallback came up empty:
+      // surface the original failure so the topbar can render
+      // 'projects unavailable' instead of a misleading 'no projects'.
+      if (listError != null) throw listError;
+      return const <ProjectOption>[];
     });
 
 /// The effective selected project id: the explicit dropdown pick, else the
@@ -85,7 +92,9 @@ final planProjectsListProvider =
 final effectivePlansProjectIdProvider = Provider<String?>((ref) {
   final explicit = ref.watch(selectedProjectIdProvider);
   if (explicit != null) return explicit;
-  final projects = ref.watch(planProjectsListProvider).value;
+  // valueOrNull (not value): an async error in the projects list must render
+  // the topbar's 'projects unavailable' branch, not throw during build.
+  final projects = ref.watch(planProjectsListProvider).valueOrNull;
   return (projects == null || projects.isEmpty) ? null : projects.first.id;
 });
 

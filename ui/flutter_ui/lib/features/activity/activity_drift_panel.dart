@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../providers/providers.dart';
+import '../../theme/colors.dart';
 import '../../widgets/error_banner.dart' show ErrorText;
 import 'activity_models.dart';
 
@@ -50,10 +51,10 @@ class _ActivityDriftPanelState extends ConsumerState<ActivityDriftPanel> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
+          Text(
             'drift scores',
             style: TextStyle(
-              color: Colors.orange,
+              color: CyberpunkColors.orangePrimary,
               fontSize: 14,
               fontWeight: FontWeight.bold,
             ),
@@ -62,18 +63,18 @@ class _ActivityDriftPanelState extends ConsumerState<ActivityDriftPanel> {
           if (_error != null)
             ErrorText(message: _error!)
           else if (_agents.isEmpty)
-            const Text(
+            Text(
               'no agent data',
-              style: TextStyle(color: Colors.grey, fontSize: 12),
+              style: TextStyle(color: CyberpunkColors.midGray, fontSize: 12),
             )
           else
             ..._agents.map((agent) {
               final drift = agent.driftScore ?? 0.0;
               final driftColor = drift > 0.5
-                  ? Colors.red
+                  ? CyberpunkColors.redAlert
                   : drift > 0.2
-                  ? Colors.orange
-                  : Colors.green;
+                  ? CyberpunkColors.orangePrimary
+                  : CyberpunkColors.greenSuccess;
               return Padding(
                 padding: const EdgeInsets.only(bottom: 4),
                 child: Row(
@@ -81,8 +82,10 @@ class _ActivityDriftPanelState extends ConsumerState<ActivityDriftPanel> {
                     Expanded(
                       child: Text(
                         agent.agentId,
-                        style: const TextStyle(
-                          color: Colors.white70,
+                        style: TextStyle(
+                          color: CyberpunkColors.veryLightGray.withValues(
+                            alpha: 0.7,
+                          ),
                           fontSize: 12,
                         ),
                       ),

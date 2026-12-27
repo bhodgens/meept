@@ -392,60 +392,68 @@ class _SkillPanelState extends ConsumerState<SkillPanel> {
   }
 
   Widget _buildSkillCard(Skill skill) {
-    return GestureDetector(
-      onTap: () => _selectSkill(skill.slug),
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: CyberpunkColors.black.withValues(alpha: 0.3),
-          border: Border.all(
-            color: CyberpunkColors.orangeDark.withValues(alpha: 0.3),
-            width: 1,
+    return Semantics(
+      button: true,
+      label: 'open skill ${skill.name.toLowerCase()}',
+      child: InkWell(
+        onTap: () => _selectSkill(skill.slug),
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: CyberpunkColors.black.withValues(alpha: 0.3),
+            border: Border.all(
+              color: CyberpunkColors.orangeDark.withValues(alpha: 0.3),
+              width: 1,
+            ),
+            borderRadius: BorderRadius.circular(4),
           ),
-          borderRadius: BorderRadius.circular(4),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.tune, size: 16, color: CyberpunkColors.orangeBright),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    skill.name.toLowerCase(),
-                    style: CyberpunkTypography.bodyMedium.copyWith(
-                      color: CyberpunkColors.orangePrimary,
-                    ),
-                    overflow: TextOverflow.ellipsis,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    Icons.tune,
+                    size: 16,
+                    color: CyberpunkColors.orangeBright,
                   ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      skill.name.toLowerCase(),
+                      style: CyberpunkTypography.bodyMedium.copyWith(
+                        color: CyberpunkColors.orangePrimary,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+              if (skill.description.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text(
+                  skill.description,
+                  style: CyberpunkTypography.bodySmall.copyWith(
+                    color: CyberpunkColors.lightGray,
+                  ),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ],
-            ),
-            if (skill.description.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              Text(
-                skill.description,
-                style: CyberpunkTypography.bodySmall.copyWith(
-                  color: CyberpunkColors.lightGray,
+              if (skill.tags.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 4,
+                  runSpacing: 4,
+                  children: skill.tags
+                      .where((t) => t.isNotEmpty)
+                      .take(5)
+                      .map((t) => _buildChip(t))
+                      .toList(),
                 ),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
+              ],
             ],
-            if (skill.tags.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              Wrap(
-                spacing: 4,
-                runSpacing: 4,
-                children: skill.tags
-                    .where((t) => t.isNotEmpty)
-                    .take(5)
-                    .map((t) => _buildChip(t))
-                    .toList(),
-              ),
-            ],
-          ],
+          ),
         ),
       ),
     );

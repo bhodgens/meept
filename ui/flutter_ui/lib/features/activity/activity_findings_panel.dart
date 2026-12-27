@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../providers/providers.dart';
+import '../../theme/colors.dart';
 import '../../widgets/error_banner.dart' show ErrorText;
 import 'activity_models.dart';
 
@@ -51,10 +52,10 @@ class _ActivityFindingsPanelState extends ConsumerState<ActivityFindingsPanel> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
+          Text(
             'findings',
             style: TextStyle(
-              color: Colors.orange,
+              color: CyberpunkColors.orangePrimary,
               fontSize: 14,
               fontWeight: FontWeight.bold,
             ),
@@ -63,17 +64,17 @@ class _ActivityFindingsPanelState extends ConsumerState<ActivityFindingsPanel> {
           if (_error != null)
             ErrorText(message: _error!)
           else if (_findings.isEmpty)
-            const Text(
+            Text(
               'no findings',
-              style: TextStyle(color: Colors.grey, fontSize: 12),
+              style: TextStyle(color: CyberpunkColors.midGray, fontSize: 12),
             )
           else
             ..._findings.map((finding) {
               final severityColor = finding.severity == 'critical'
-                  ? Colors.red
+                  ? CyberpunkColors.redAlert
                   : finding.severity == 'warning'
-                  ? Colors.orange
-                  : Colors.green;
+                  ? CyberpunkColors.orangePrimary
+                  : CyberpunkColors.greenSuccess;
               return Padding(
                 padding: const EdgeInsets.only(bottom: 4),
                 child: Row(
@@ -100,15 +101,20 @@ class _ActivityFindingsPanelState extends ConsumerState<ActivityFindingsPanel> {
                     Expanded(
                       child: Text(
                         finding.summary.toLowerCase(),
-                        style: const TextStyle(
-                          color: Colors.white70,
+                        style: TextStyle(
+                          color: CyberpunkColors.veryLightGray.withValues(
+                            alpha: 0.7,
+                          ),
                           fontSize: 12,
                         ),
                       ),
                     ),
                     Text(
                       finding.resolved ? 'resolved' : 'open',
-                      style: const TextStyle(color: Colors.grey, fontSize: 10),
+                      style: TextStyle(
+                        color: CyberpunkColors.midGray,
+                        fontSize: 10,
+                      ),
                     ),
                   ],
                 ),

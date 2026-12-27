@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,6 +8,7 @@ import '../../providers/providers.dart';
 import '../../services/sdk_client.dart';
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
+import 'json5_ish.dart';
 
 /// Multi-user awareness section for the settings panel (client-tooling leaf).
 ///
@@ -80,7 +80,7 @@ class _UsersPanelState extends ConsumerState<UsersPanel> {
       // [MainConfigFile.content].
       final file = await _client.getMainConfig();
       if (!mounted) return;
-      final cfg = _decodeJson5ish(file.content);
+      final cfg = decodeJson5Object(file.content);
       final mu = cfg['multiuser'];
       setState(() {
         _isLoading = false;
@@ -94,26 +94,6 @@ class _UsersPanelState extends ConsumerState<UsersPanel> {
         _loadFailureReason = _friendlyError(e);
       });
     }
-  }
-
-  /// Conservative JSON5 decode mirroring parseClientConfig's fallbacks,
-  /// trimmed to what meept.json5 needs (comments + trailing commas).
-  static Map<String, dynamic> _decodeJson5ish(String raw) {
-    Map<String, dynamic> tryDecode(String s) {
-      final v = jsonDecode(s);
-      if (v is Map<String, dynamic>) return v;
-      if (v is Map) return v.map((k, val) => MapEntry('$k', val));
-      throw const FormatException('not an object');
-    }
-
-    var cleaned = raw
-        .replaceAll(RegExp(r'/\*.*?\*/', dotAll: true), '')
-        .replaceAll(RegExp(r'//[^\n]*'), '');
-    cleaned = cleaned.replaceAllMapped(
-      RegExp(r',\s*([}\]])'),
-      (m) => m.group(1)!,
-    );
-    return tryDecode(cleaned);
   }
 
   @override
@@ -209,7 +189,7 @@ class _UsersPanelState extends ConsumerState<UsersPanel> {
           Padding(
             padding: const EdgeInsets.only(bottom: 6),
             child: Text(
-              'multi-user is disabled — set multiuser.enabled = true in '
+              'multi-user is disabled - set multiuser.enabled = true in '
               'meept.json5 and restart the daemon',
               style: CyberpunkTypography.bodySmall.copyWith(
                 color: CyberpunkColors.midGray,

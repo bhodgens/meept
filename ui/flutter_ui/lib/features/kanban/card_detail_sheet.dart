@@ -61,12 +61,19 @@ class _CardDetailSheetState extends State<CardDetailSheet> {
       setState(() {
         _timeline = events;
         _loading = false;
+        _error = null;
       });
     } on KanbanApiException catch (e) {
       if (!mounted) return;
       setState(() {
         _loading = false;
         _error = e.message.toLowerCase();
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = e.toString();
       });
     }
   }
@@ -97,6 +104,11 @@ class _CardDetailSheetState extends State<CardDetailSheet> {
       if (mounted) {
         setState(() => _posting = false);
         _showError('comment failed: ${e.message.toLowerCase()}');
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _posting = false);
+        _showError('comment failed: ${e.toString().toLowerCase()}');
       }
     }
   }

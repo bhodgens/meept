@@ -20,8 +20,9 @@ class BranchesPanel extends ConsumerStatefulWidget {
 class _BranchesPanelState extends ConsumerState<BranchesPanel> {
   List<BranchInfo> _branches = [];
   String? _currentBranch;
-  bool _isLoading = false;
+  bool _isLoading = true;
   String? _error;
+  String? _projectId;
 
   late final SdkApiClient _sdkClient;
 
@@ -42,18 +43,31 @@ class _BranchesPanelState extends ConsumerState<BranchesPanel> {
       // Resolve the active project from the provider rather than hardcoding
       // 'default'. The daemon assigns UUIDs to auto-registered projects, so
       // the literal 'default' only works for one manually-registered project.
-      final project = ref.read(resolveActiveProjectProvider).valueOrNull;
+      // Await the future: reading `.valueOrNull` synchronously on first mount
+      // sees null while the projects fetch is still in flight, which used to
+      // flash "no active project registered" on every open.
+      var project = await ref.read(resolveActiveProjectProvider.future);
       if (project == null) {
-        if (mounted) {
-          setState(() {
-            _isLoading = false;
-            _error =
-                'no active project registered. add a project with '
-                '`meept projects add <path>` first.';
-          });
+        // Distinguish "daemon unreachable" (explicit error) from "no project
+        // registered" (a clear actionable message).
+        final rawProjects = await _sdkClient.listProjects();
+        final active = rawProjects
+            .where((p) => (p['status'] as String? ?? '') == 'active')
+            .toList(growable: false);
+        if (active.isEmpty) {
+          if (mounted) {
+            setState(() {
+              _isLoading = false;
+              _error =
+                  'no active project registered. add a project with '
+                  '`meept projects add <path>` first.';
+            });
+          }
+          return;
         }
-        return;
+        project = Project.fromJson(active.first);
       }
+      _projectId = project.id;
       final branchesRaw = await _sdkClient.listBranches(project.id);
       final branches = branchesRaw.map(BranchInfo.fromJson).toList();
       final current = branches.where((b) => b.isCurrent).firstOrNull;
@@ -72,6 +86,13 @@ class _BranchesPanelState extends ConsumerState<BranchesPanel> {
           _error = e.message;
         });
       }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _error = e.toString();
+        });
+      }
     }
   }
 
@@ -83,8 +104,10 @@ class _BranchesPanelState extends ConsumerState<BranchesPanel> {
 
     if (confirmed == true && mounted) {
       try {
-        final project = ref.read(resolveActiveProjectProvider).valueOrNull;
-        if (project == null) {
+        final projectId =
+            _projectId ??
+            ref.read(resolveActiveProjectProvider).valueOrNull?.id;
+        if (projectId == null) {
           if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
@@ -95,13 +118,13 @@ class _BranchesPanelState extends ConsumerState<BranchesPanel> {
           }
           return;
         }
-        await _sdkClient.checkoutBranch(project.id, branchName);
+        await _sdkClient.checkoutBranch(projectId, branchName);
         // Refresh branch list so is_current flags are accurate
         await _loadBranches();
         // The branch moved: refresh the project-status surfaces (status bar
         // project segment, chat header branch chip) so they show the new
         // branch instead of a cached one.
-        ref.invalidate(projectStatusProvider(project.id));
+        ref.invalidate(projectStatusProvider(projectId));
         await ref.read(currentProjectProvider.notifier).refresh();
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -161,7 +184,7 @@ class _BranchesPanelState extends ConsumerState<BranchesPanel> {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return Material(
       color: CyberpunkColors.darkGray,
       child: ToolPanelShell(
         title: 'branches',

@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -8,8 +6,11 @@ import '../../services/sdk_client.dart';
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
 import '../../widgets/loading.dart';
+import 'discard_edits_dialog.dart';
+import 'json5_ish.dart';
 import 'settings_model.dart';
 import 'settings_row.dart';
+import 'settings_surface_state.dart';
 
 /// Daemon-side settings sections (C1/C3): orchestrator, config files, users.
 ///
@@ -146,6 +147,12 @@ List<SettingsSection> daemonSettingsSections() {
 }
 
 // ===== orchestrator =====
+
+/// Strips the SDK exception wrapper so error copy shows the daemon message.
+String _friendlyError(Object error) {
+  if (error is SdkApiException) return error.message;
+  return error.toString().replaceFirst('SdkApiException: ', '');
+}
 
 /// One orchestrator field: the row key is a plain id, [configKey] is the
 /// daemon's field name inside the orchestrator block (never rendered).
@@ -344,6 +351,7 @@ class _OrchestratorBody extends ConsumerStatefulWidget {
 
 class _OrchestratorBodyState extends ConsumerState<_OrchestratorBody> {
   late final SdkApiClient _client;
+  late final SettingsNestedDirtyTracker _dirtyTracker;
   final Map<String, TextEditingController> _controllers =
       <String, TextEditingController>{};
   final Map<String, bool> _bools = <String, bool>{};
@@ -355,19 +363,45 @@ class _OrchestratorBodyState extends ConsumerState<_OrchestratorBody> {
   String? _saveError;
   String? _notice;
 
+  static const String _dirtySource = 'orchestrator';
+
   @override
   void initState() {
     super.initState();
     _client = ref.read(sdkClientProvider);
+    _dirtyTracker = ref.read(settingsNestedDirtyProvider);
     _load();
   }
 
   @override
   void dispose() {
+    _dirtyTracker.setDirty(_dirtySource, false);
     for (final controller in _controllers.values) {
       controller.dispose();
     }
     super.dispose();
+  }
+
+  void _notifyDirty() {
+    _dirtyTracker.setDirty(_dirtySource, _isDirty());
+  }
+
+  void _applyBlock(Map<String, dynamic> block) {
+    _original = Map<String, dynamic>.from(block);
+    for (final field in _allOrchFields) {
+      final value = block[field.configKey];
+      if (field.kind == SettingKind.toggle) {
+        _bools[field.configKey] = value == true;
+      } else {
+        final text = value == null ? '' : '$value';
+        final existing = _controllers[field.configKey];
+        if (existing != null) {
+          existing.text = text;
+        } else {
+          _controllers[field.configKey] = TextEditingController(text: text);
+        }
+      }
+    }
   }
 
   Future<void> _load() async {
@@ -376,30 +410,22 @@ class _OrchestratorBodyState extends ConsumerState<_OrchestratorBody> {
       _loadError = null;
       _notice = null;
     });
+    _dirtyTracker.setDirty(_dirtySource, false);
     try {
       final block = await _client.getOrchestratorConfig();
       if (!mounted) return;
       setState(() {
-        _original = Map<String, dynamic>.from(block);
-        for (final field in _allOrchFields) {
-          final value = block[field.configKey];
-          if (field.kind == SettingKind.toggle) {
-            _bools[field.configKey] = value == true;
-          } else {
-            _controllers[field.configKey]?.dispose();
-            _controllers[field.configKey] = TextEditingController(
-              text: value == null ? '' : '$value',
-            );
-          }
-        }
+        _applyBlock(block);
         _loading = false;
       });
+      _dirtyTracker.setDirty(_dirtySource, false);
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _loadError = e.toString();
+        _loadError = _friendlyError(e);
       });
+      _dirtyTracker.setDirty(_dirtySource, false);
     }
   }
 
@@ -443,6 +469,7 @@ class _OrchestratorBodyState extends ConsumerState<_OrchestratorBody> {
       _saveError = null;
       _notice = null;
     });
+    _notifyDirty();
   }
 
   Map<String, dynamic>? _buildPayload() {
@@ -493,14 +520,15 @@ class _OrchestratorBodyState extends ConsumerState<_OrchestratorBody> {
       if (!mounted) return;
       setState(() {
         _saving = false;
-        _original = Map<String, dynamic>.from(saved);
+        _applyBlock(saved);
         _notice = 'orchestrator settings saved';
       });
+      _dirtyTracker.setDirty(_dirtySource, false);
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _saving = false;
-        _saveError = e.toString();
+        _saveError = _friendlyError(e);
       });
     }
   }
@@ -811,6 +839,7 @@ class _ConfigFileCard extends ConsumerStatefulWidget {
 
 class _ConfigFileCardState extends ConsumerState<_ConfigFileCard> {
   late final SdkApiClient _client;
+  late final SettingsNestedDirtyTracker _dirtyTracker;
   final TextEditingController _controller = TextEditingController();
 
   bool _open = false;
@@ -822,21 +851,46 @@ class _ConfigFileCardState extends ConsumerState<_ConfigFileCard> {
   String? _loaded;
   String? _path;
 
+  String get _dirtySource => 'config-file-${widget.kind.name}';
+
+  bool get _dirty => _open && !_loading && _controller.text != (_loaded ?? '');
+
   @override
   void initState() {
     super.initState();
     _client = ref.read(sdkClientProvider);
+    _dirtyTracker = ref.read(settingsNestedDirtyProvider);
   }
 
   @override
   void dispose() {
+    _dirtyTracker.setDirty(_dirtySource, false);
     _controller.dispose();
     super.dispose();
   }
 
+  void _notifyDirty() {
+    _dirtyTracker.setDirty(_dirtySource, _dirty);
+  }
+
   Future<void> _toggle() async {
     if (_open) {
-      setState(() => _open = false);
+      if (_dirty) {
+        final discard = await showDiscardEditsDialog(
+          context,
+          message:
+              'you have unsaved changes in ${widget.name}. hiding the raw '
+              'editor discards them.',
+        );
+        if (!discard || !mounted) return;
+        _controller.text = _loaded ?? '';
+      }
+      setState(() {
+        _open = false;
+        _error = null;
+        _notice = null;
+      });
+      _notifyDirty();
       return;
     }
     setState(() {
@@ -845,6 +899,7 @@ class _ConfigFileCardState extends ConsumerState<_ConfigFileCard> {
       _error = null;
       _notice = null;
     });
+    _notifyDirty();
     await _load();
   }
 
@@ -854,6 +909,7 @@ class _ConfigFileCardState extends ConsumerState<_ConfigFileCard> {
       _error = null;
       _notice = null;
     });
+    _dirtyTracker.setDirty(_dirtySource, false);
     try {
       var content = '';
       var writable = true;
@@ -883,9 +939,24 @@ class _ConfigFileCardState extends ConsumerState<_ConfigFileCard> {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _error = e.toString();
+        _error = _friendlyError(e);
       });
     }
+    _notifyDirty();
+  }
+
+  Future<void> _reloadFromDaemon() async {
+    if (_dirty) {
+      final discard = await showDiscardEditsDialog(
+        context,
+        message:
+            'reloading fetches ${widget.name} from the daemon again and '
+            'discards the edits you have not saved.',
+        confirmLabel: 'discard and reload',
+      );
+      if (!discard || !mounted) return;
+    }
+    await _load();
   }
 
   Future<void> _save() async {
@@ -915,6 +986,12 @@ class _ConfigFileCardState extends ConsumerState<_ConfigFileCard> {
                   'restart the daemon to load the change.'
             : 'saved ${widget.name}';
       });
+      _notifyDirty();
+      if (widget.kind == _ConfigFileKind.client) {
+        // Raw save replaces the whole client file; refresh the shared store so
+        // the structured sections and live providers show the saved values.
+        await ref.read(clientConfigProvider.notifier).load();
+      }
     } on SdkApiException catch (e) {
       if (!mounted) return;
       setState(() {
@@ -925,7 +1002,7 @@ class _ConfigFileCardState extends ConsumerState<_ConfigFileCard> {
       if (!mounted) return;
       setState(() {
         _saving = false;
-        _error = 'save failed: $e';
+        _error = 'save failed: ${_friendlyError(e)}';
       });
     }
   }
@@ -950,7 +1027,7 @@ class _ConfigFileCardState extends ConsumerState<_ConfigFileCard> {
   @override
   Widget build(BuildContext context) {
     final palette = CyberpunkColors.active;
-    final dirty = _open && !_loading && _controller.text != (_loaded ?? '');
+    final dirty = _dirty;
     return Container(
       key: ValueKey('config-file-${widget.kind.name}'),
       padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
@@ -1068,10 +1145,13 @@ class _ConfigFileCardState extends ConsumerState<_ConfigFileCard> {
                   color: palette.textPrimary,
                   fontSize: 11,
                 ),
-                onChanged: (_) => setState(() {
-                  _error = null;
-                  _notice = null;
-                }),
+                onChanged: (_) {
+                  setState(() {
+                    _error = null;
+                    _notice = null;
+                  });
+                  _notifyDirty();
+                },
                 decoration: InputDecoration(
                   isDense: true,
                   contentPadding: const EdgeInsets.all(10),
@@ -1101,7 +1181,7 @@ class _ConfigFileCardState extends ConsumerState<_ConfigFileCard> {
                   const Spacer(),
                   if (_error != null)
                     TextButton(
-                      onPressed: _loading ? null : _load,
+                      onPressed: _loading ? null : _reloadFromDaemon,
                       child: Text(
                         'reload from daemon',
                         style: CyberpunkTypography.bodySmall.copyWith(
@@ -1177,7 +1257,7 @@ class _UsersStatusRowState extends ConsumerState<_UsersStatusRow> {
     try {
       final file = await _client.getMainConfig();
       if (!mounted) return;
-      final cfg = _decodeJson5ish(file.content);
+      final cfg = decodeJson5Object(file.content);
       final mu = cfg['multiuser'];
       setState(() {
         _loading = false;
@@ -1195,7 +1275,7 @@ class _UsersStatusRowState extends ConsumerState<_UsersStatusRow> {
 
   String _friendlyError(Object error) {
     if (error is SdkApiException) return error.message;
-    return error.toString();
+    return error.toString().replaceFirst('SdkApiException: ', '');
   }
 
   String get _statusText {
@@ -1210,7 +1290,7 @@ class _UsersStatusRowState extends ConsumerState<_UsersStatusRow> {
   String get _hint {
     if (_loading) return 'checking the daemon main config file...';
     if (_failure.isNotEmpty) {
-      return 'could not read the daemon main config file';
+      return 'could not read the daemon main config file: $_failure';
     }
     return switch (_multiUserEnabled) {
       true => 'multi-user auth is on. each user signs in with their own key',
@@ -1223,6 +1303,7 @@ class _UsersStatusRowState extends ConsumerState<_UsersStatusRow> {
 
   Color _statusColor() {
     final palette = CyberpunkColors.active;
+    if (_loading) return palette.textMuted;
     return switch (_multiUserEnabled) {
       true => palette.success,
       false => palette.textMuted,
@@ -1275,24 +1356,4 @@ class _UsersStatusRowState extends ConsumerState<_UsersStatusRow> {
       ),
     );
   }
-}
-
-/// Conservative json5 decode mirroring the users panel fallbacks: strips line
-/// and block comments and trailing commas, then decodes the object.
-Map<String, dynamic> _decodeJson5ish(String raw) {
-  Map<String, dynamic> tryDecode(String source) {
-    final value = jsonDecode(source);
-    if (value is Map<String, dynamic>) return value;
-    if (value is Map) return value.map((k, v) => MapEntry('$k', v));
-    throw const FormatException('not an object');
-  }
-
-  var cleaned = raw
-      .replaceAll(RegExp(r'/\*.*?\*/', dotAll: true), '')
-      .replaceAll(RegExp(r'//[^\n]*'), '');
-  cleaned = cleaned.replaceAllMapped(
-    RegExp(r',\s*([}\]])'),
-    (m) => m.group(1)!,
-  );
-  return tryDecode(cleaned);
 }

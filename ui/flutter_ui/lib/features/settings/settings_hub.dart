@@ -5,9 +5,11 @@ import '../../providers/client_config_provider.dart';
 import '../../providers/tool_exit_guard.dart';
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
+import '../../widgets/loading.dart';
 import 'discard_edits_dialog.dart';
 import 'settings_model.dart';
 import 'settings_row.dart';
+import 'settings_surface_state.dart';
 
 /// Reads the live value for a dotted settings key; null falls back to the
 /// row's `initial`.
@@ -65,6 +67,16 @@ class _SettingsHubState extends ConsumerState<SettingsHub> {
   final Map<String, TextEditingController> _controllers =
       <String, TextEditingController>{};
 
+  /// Focus nodes per text/number row so a config arrival never overwrites a
+  /// field the user is actively typing in.
+  final Map<String, FocusNode> _focusNodes = <String, FocusNode>{};
+
+  /// Write generation per row key: only the newest in-flight write for a row
+  /// may clear its pending edit or report an error.
+  final Map<String, int> _writeSeq = <String, int>{};
+
+  ProviderSubscription<ClientConfigState>? _configSubscription;
+
   late final ToolExitGuard _exitGuard = _guardExit;
   late final ToolExitGuardRegistry _guardRegistry = ref.read(
     toolExitGuardProvider,
@@ -74,15 +86,24 @@ class _SettingsHubState extends ConsumerState<SettingsHub> {
   void initState() {
     super.initState();
     _guardRegistry.register(_exitGuard);
+    _configSubscription = ref.listenManual<ClientConfigState>(
+      clientConfigProvider,
+      (previous, next) => _syncControllersFromConfig(next),
+    );
   }
 
   @override
   void dispose() {
+    _configSubscription?.close();
     _guardRegistry.release(_exitGuard);
     for (final controller in _controllers.values) {
       controller.dispose();
     }
     _controllers.clear();
+    for (final node in _focusNodes.values) {
+      node.dispose();
+    }
+    _focusNodes.clear();
     super.dispose();
   }
 
@@ -136,13 +157,88 @@ class _SettingsHubState extends ConsumerState<SettingsHub> {
     if (existing != null) return existing;
     final controller = TextEditingController(text: text);
     _controllers[row.key] = controller;
+    _focusNodeFor(row);
     return controller;
+  }
+
+  FocusNode _focusNodeFor(SettingRowSpec row) {
+    return _focusNodes.putIfAbsent(row.key, () {
+      final node = FocusNode();
+      node.addListener(() {
+        if (!node.hasFocus && mounted) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted || node.hasFocus) return;
+            _syncRowController(row, ref.read(clientConfigProvider));
+          });
+        }
+      });
+      return node;
+    });
+  }
+
+  /// Dotted text/number rows rendered through the default client config
+  /// binding (custom-builder rows own their controls).
+  Iterable<SettingRowSpec> get _boundTextRows sync* {
+    for (final section in widget.sections) {
+      for (final topic in section.topics) {
+        for (final row in topic.rows) {
+          if (row.rowBuilder != null || row.trailingBuilder != null) continue;
+          if (row.kind != SettingKind.text &&
+              row.kind != SettingKind.secret &&
+              row.kind != SettingKind.number) {
+            continue;
+          }
+          if (!row.key.contains('.')) continue;
+          yield row;
+        }
+      }
+    }
+  }
+
+  String _desiredTextFor(SettingRowSpec row, dynamic value) {
+    if (row.kind == SettingKind.number) {
+      if (value is int) return '$value';
+      if (value is num) return '${value.toInt()}';
+      final raw = value ?? row.initial ?? '0';
+      return '${int.tryParse(raw.toString()) ?? 0}';
+    }
+    final resolved = value ?? row.initial ?? '';
+    return resolved.toString();
+  }
+
+  /// Bring [row]'s text controller in line with the stored value, unless the
+  /// row has a pending edit or the user is focused in the field.
+  void _syncRowController(SettingRowSpec row, ClientConfigState state) {
+    final controller = _controllers[row.key];
+    if (controller == null) return;
+    if (_edited.containsKey(row.key)) return;
+    final node = _focusNodes[row.key];
+    if (node != null && node.hasFocus) return;
+    final value = widget.readValue != null
+        ? widget.readValue!(row.key)
+        : state.read(row.key);
+    final desired = _desiredTextFor(row, value);
+    if (controller.text == desired) return;
+    controller.value = TextEditingValue(
+      text: desired,
+      selection: TextSelection.collapsed(offset: desired.length),
+    );
+  }
+
+  void _syncControllersFromConfig(ClientConfigState state) {
+    // A host-supplied reader owns its own values and rebuilds.
+    if (widget.readValue != null) return;
+    for (final row in _boundTextRows) {
+      _syncRowController(row, state);
+    }
   }
 
   void _dropControllers(Iterable<String> keys) {
     for (final key in keys.toList()) {
       final controller = _controllers.remove(key);
       controller?.dispose();
+      _focusNodes.remove(key)?.dispose();
+      _writeSeq.remove(key);
     }
   }
 
@@ -162,6 +258,11 @@ class _SettingsHubState extends ConsumerState<SettingsHub> {
   /// PATCHes it) and then rely on the provider state for the displayed value;
   /// unbound rows stay in the dirty set for the save bar.
   Future<void> _setValue(SettingRowSpec row, dynamic value) async {
+    final seq = (_writeSeq[row.key] ?? 0) + 1;
+    _writeSeq[row.key] = seq;
+    if (ref.read(settingsRowWriteErrorProvider) != null) {
+      ref.read(settingsRowWriteErrorProvider.notifier).state = null;
+    }
     setState(() {
       _edited[row.key] = value;
       _error = null;
@@ -170,15 +271,17 @@ class _SettingsHubState extends ConsumerState<SettingsHub> {
     if (!_isBound(row)) return;
     try {
       await _boundWrite(row.key, value);
-      if (!mounted) return;
+      if (!mounted || _writeSeq[row.key] != seq) return;
       setState(() {
         _edited.remove(row.key);
+        _writeSeq.remove(row.key);
       });
       widget.onDirtyChanged?.call(_edited.length);
     } catch (e) {
       // Keep the optimistic edit visible so the save bar offers retry or
-      // discard when the write failed, and name the failure.
-      if (!mounted) return;
+      // discard when the write failed, and name the failure. A newer edit for
+      // the same row owns the error state once it is in flight.
+      if (!mounted || _writeSeq[row.key] != seq) return;
       setState(() {
         _error = 'could not save ${row.label}: ${_friendlyError(e)}';
       });
@@ -213,6 +316,9 @@ class _SettingsHubState extends ConsumerState<SettingsHub> {
           : 'could not save ${failed.length} change'
                 '${failed.length == 1 ? '' : 's'}; they are still unsaved';
     });
+    if (failed.isEmpty && ref.read(settingsRowWriteErrorProvider) != null) {
+      ref.read(settingsRowWriteErrorProvider.notifier).state = null;
+    }
     widget.onDirtyChanged?.call(_edited.length);
   }
 
@@ -225,12 +331,17 @@ class _SettingsHubState extends ConsumerState<SettingsHub> {
     setState(() {
       _edited.removeWhere((key, _) => keys.contains(key));
       _dropControllers(keys);
+      _error = null;
     });
+    if (ref.read(settingsRowWriteErrorProvider) != null) {
+      ref.read(settingsRowWriteErrorProvider.notifier).state = null;
+    }
     widget.onDirtyChanged?.call(_edited.length);
   }
 
   Future<bool> _guardExit() async {
-    if (_edited.isEmpty) return true;
+    final nestedDirty = ref.read(settingsNestedDirtyProvider).isDirty;
+    if (_edited.isEmpty && !nestedDirty) return true;
     return showDiscardEditsDialog(
       context,
       message:
@@ -245,7 +356,8 @@ class _SettingsHubState extends ConsumerState<SettingsHub> {
     final palette = CyberpunkColors.active;
     // Rebuild when the shared client config store changes (initial load or a
     // write's re-read) so bound rows show the stored value.
-    ref.watch(clientConfigProvider);
+    final configState = ref.watch(clientConfigProvider);
+    final rowWriteError = ref.watch(settingsRowWriteErrorProvider);
     final sections = widget.sections;
     if (sections.isEmpty) {
       return Center(
@@ -263,7 +375,14 @@ class _SettingsHubState extends ConsumerState<SettingsHub> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _buildSectionList(section, selected),
-        Expanded(child: _buildPane(context, section)),
+        Expanded(
+          child: _buildPane(
+            context,
+            section,
+            configState,
+            _error ?? rowWriteError,
+          ),
+        ),
       ],
     );
   }
@@ -321,8 +440,7 @@ class _SettingsHubState extends ConsumerState<SettingsHub> {
       label: section.label,
       child: InkWell(
         key: ValueKey('settings-section-${section.id}'),
-        onTap: () =>
-            setState(() => _selected = widget.sections.indexOf(section)),
+        onTap: () => _selectSection(section),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
           decoration: BoxDecoration(
@@ -371,10 +489,37 @@ class _SettingsHubState extends ConsumerState<SettingsHub> {
     );
   }
 
-  Widget _buildPane(BuildContext context, SettingsSection section) {
+  /// Switch the visible section, warning first when a nested section body
+  /// (the orchestrator block or a raw config file card) holds unsaved edits:
+  /// only the selected section is mounted, so switching would drop them.
+  Future<void> _selectSection(SettingsSection section) async {
+    final index = widget.sections.indexOf(section);
+    if (index < 0 || index == _selected) return;
+    if (ref.read(settingsNestedDirtyProvider).isDirty) {
+      final discard = await showDiscardEditsDialog(
+        context,
+        message:
+            'you have unsaved changes in settings. '
+            'switching sections discards them.',
+      );
+      if (!discard || !mounted) return;
+    }
+    setState(() => _selected = index);
+  }
+
+  Widget _buildPane(
+    BuildContext context,
+    SettingsSection section,
+    ClientConfigState configState,
+    String? shownError,
+  ) {
     final palette = CyberpunkColors.active;
     final sectionKeys = _sectionRowKeys(section);
     final dirtyCount = sectionKeys.where(_edited.containsKey).length;
+    // The hub's default binding talks to the shared client config store;
+    // a host-supplied reader/writer owns its own load state.
+    final usesClientConfig =
+        widget.readValue == null && widget.writeValue == null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -430,7 +575,73 @@ class _SettingsHubState extends ConsumerState<SettingsHub> {
             ],
           ),
         ),
-        if (_error != null)
+        if (usesClientConfig && configState.loading)
+          Container(
+            key: const ValueKey('settings-loading-strip'),
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(20, 6, 20, 6),
+            decoration: BoxDecoration(
+              border: Border(
+                bottom: BorderSide(
+                  color: palette.border.withValues(alpha: 0.6),
+                ),
+              ),
+            ),
+            child: Row(
+              children: [
+                const InlineSpinner(size: 11),
+                const SizedBox(width: 8),
+                Text(
+                  'loading saved settings...',
+                  style: CyberpunkTypography.bodySmall.copyWith(
+                    color: palette.textMuted,
+                    fontSize: 11,
+                  ),
+                ),
+              ],
+            ),
+          )
+        else if (usesClientConfig && configState.loadError != null)
+          Container(
+            key: const ValueKey('settings-load-error-banner'),
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(20, 6, 12, 6),
+            decoration: BoxDecoration(
+              color: palette.error.withValues(alpha: 0.12),
+              border: Border(
+                bottom: BorderSide(color: palette.error.withValues(alpha: 0.5)),
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.cloud_off_outlined, size: 14, color: palette.error),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'could not load saved settings: '
+                    '${_friendlyError(configState.loadError!)}',
+                    style: CyberpunkTypography.bodySmall.copyWith(
+                      color: palette.error,
+                      fontSize: 11,
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: configState.loading
+                      ? null
+                      : () => ref.read(clientConfigProvider.notifier).load(),
+                  child: Text(
+                    'retry',
+                    style: CyberpunkTypography.bodySmall.copyWith(
+                      color: palette.error,
+                      fontSize: 11,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        if (shownError != null)
           Container(
             key: const ValueKey('settings-error-banner'),
             width: double.infinity,
@@ -447,7 +658,7 @@ class _SettingsHubState extends ConsumerState<SettingsHub> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    _error!,
+                    shownError,
                     style: CyberpunkTypography.bodySmall.copyWith(
                       color: palette.error,
                       fontSize: 11,
@@ -459,7 +670,11 @@ class _SettingsHubState extends ConsumerState<SettingsHub> {
                   iconSize: 14,
                   tooltip: 'dismiss',
                   icon: Icon(Icons.close, size: 14, color: palette.error),
-                  onPressed: () => setState(() => _error = null),
+                  onPressed: () {
+                    setState(() => _error = null);
+                    ref.read(settingsRowWriteErrorProvider.notifier).state =
+                        null;
+                  },
                 ),
               ],
             ),
@@ -553,7 +768,12 @@ class _SettingsHubState extends ConsumerState<SettingsHub> {
   }
 
   Widget _buildRow(BuildContext context, SettingRowSpec row) {
-    if (row.rowBuilder != null) return row.rowBuilder!(context);
+    if (row.rowBuilder != null) {
+      return KeyedSubtree(
+        key: ValueKey('settings-row-${row.key}'),
+        child: row.rowBuilder!(context),
+      );
+    }
     final dirty = _edited.containsKey(row.key);
     if (row.trailingBuilder != null) {
       return SettingsRow(
@@ -590,7 +810,14 @@ class _SettingsHubState extends ConsumerState<SettingsHub> {
         );
       case SettingKind.choice:
         final current = _textValue(row);
-        final value = row.options.contains(current) ? current : null;
+        // A stored value outside the offered list (for example an older
+        // config's "cancel" or a custom voice name) still renders as the
+        // current choice instead of an empty dropdown.
+        final options = <String>[
+          if (current.isNotEmpty && !row.options.contains(current)) current,
+          ...row.options,
+        ];
+        final value = options.contains(current) ? current : null;
         final optionStyle = CyberpunkTypography.bodySmall.copyWith(
           color: palette.textPrimary,
           fontSize: 11,
@@ -602,7 +829,7 @@ class _SettingsHubState extends ConsumerState<SettingsHub> {
           // put every option label (or the current one) into the Text finder
           // tree; the open menu items stay plain Text.
           selectedItemBuilder: (context) => [
-            for (final option in row.options)
+            for (final option in options)
               Align(
                 alignment: Alignment.centerLeft,
                 child: RichText(
@@ -617,7 +844,7 @@ class _SettingsHubState extends ConsumerState<SettingsHub> {
           underline: Container(height: 1, color: palette.border),
           iconEnabledColor: palette.textMuted,
           items: [
-            for (final option in row.options)
+            for (final option in options)
               DropdownMenuItem<String>(value: option, child: Text(option)),
           ],
           onChanged: bound
@@ -631,6 +858,7 @@ class _SettingsHubState extends ConsumerState<SettingsHub> {
           width: 90,
           child: TextField(
             controller: _controllerFor(row, '${_numberValue(row)}'),
+            focusNode: _focusNodeFor(row),
             enabled: bound,
             textAlign: TextAlign.right,
             keyboardType: TextInputType.number,
@@ -668,6 +896,7 @@ class _SettingsHubState extends ConsumerState<SettingsHub> {
           width: 180,
           child: TextField(
             controller: _controllerFor(row, _textValue(row)),
+            focusNode: _focusNodeFor(row),
             enabled: bound,
             obscureText: row.kind == SettingKind.secret,
             style: CyberpunkTypography.bodySmall.copyWith(

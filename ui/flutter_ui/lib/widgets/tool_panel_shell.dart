@@ -137,6 +137,29 @@ class _ToolPanelShellState extends ConsumerState<ToolPanelShell> {
   /// affordance - not because of anything this latch does.
   bool _exitPending = false;
 
+  /// Focus anchor for the shell. The app shell's own `AppShortcuts` Focus
+  /// also requests autofocus when a panel route is embedded inside it, and
+  /// autofocus order gives that ancestor the focus — leaving this shell's
+  /// ESC handler outside the focus chain. Requesting focus explicitly after
+  /// the first frame makes ESC work in both standalone and embedded routes.
+  final FocusNode _shellFocusNode = FocusNode(debugLabel: 'tool-panel-shell');
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !ToolPanelEmbedded.of(context)) {
+        _shellFocusNode.requestFocus();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _shellFocusNode.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     if (ToolPanelEmbedded.of(context)) {
@@ -153,6 +176,7 @@ class _ToolPanelShellState extends ConsumerState<ToolPanelShell> {
       );
     }
     return Focus(
+      focusNode: _shellFocusNode,
       // Autofocus so ESC reaches this node without a click first.
       autofocus: true,
       onKeyEvent: (node, event) {
@@ -184,24 +208,30 @@ class _ToolPanelShellState extends ConsumerState<ToolPanelShell> {
     // The panel's own guard wins; a panel that only registered in the shared
     // provider (and passed no guard here) is still honoured, so neither
     // affordance can bypass unsaved state.
-    final guard = widget.exitGuard ?? ref.read(toolExitGuardProvider).guard;
+    final ownGuard = widget.exitGuard;
+    final registry = ref.read(toolExitGuardProvider);
+    final guard = ownGuard ?? registry.guard;
     if (guard == null) {
       exitToolPanel(context, ref);
       return;
     }
     _exitPending = true;
     try {
-      final allowed = await guard();
+      // A shared-provider guard goes through the registry's request latch so
+      // this shell and a browser/system pop asking at the same moment share
+      // one request instead of stacking two discard dialogs.
+      final allowed = ownGuard == null
+          ? await registry.requestExit()
+          : await ownGuard();
       if (!allowed) return;
       // The panel can be closed from elsewhere (a menu pick, another route)
       // while the guard's confirmation is open.
       if (!mounted) return;
-      // The exit was allowed, so drop the shared registration: the route
+      // The exit was allowed, so drop any shared registration: the route
       // change below must not consult the same guard again and ask a second
-      // time. A guard this shell did not take from the registry is not the
-      // registered one, so [ToolExitGuardRegistry.release] leaves that
-      // registration alone.
-      ref.read(toolExitGuardProvider).release(guard);
+      // time. [ToolExitGuardRegistry.release] only clears the registration
+      // owned by this guard, so a panel-local guard is left alone.
+      registry.release(guard);
       exitToolPanel(context, ref);
     } finally {
       // Released on every outcome (refused, allowed and exited, or disposed
@@ -211,11 +241,10 @@ class _ToolPanelShellState extends ConsumerState<ToolPanelShell> {
   }
 
   Widget _buildHeader(BuildContext context) {
+    final palette = CyberpunkColors.active;
     return Container(
       decoration: BoxDecoration(
-        border: Border(
-          bottom: BorderSide(color: CyberpunkColors.midGray, width: 1),
-        ),
+        border: Border(bottom: BorderSide(color: palette.border, width: 1)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -226,23 +255,19 @@ class _ToolPanelShellState extends ConsumerState<ToolPanelShell> {
               children: [
                 IconButton(
                   icon: const Icon(Icons.arrow_back, size: 18),
-                  color: CyberpunkColors.orangePrimary,
+                  color: palette.primary,
                   tooltip: 'back (esc)',
                   onPressed: () => _requestExit(),
                 ),
                 if (widget.icon != null) ...[
                   const SizedBox(width: 4),
-                  Icon(
-                    widget.icon,
-                    color: CyberpunkColors.orangePrimary,
-                    size: 18,
-                  ),
+                  Icon(widget.icon, color: palette.primary, size: 18),
                 ],
                 const SizedBox(width: 8),
                 Text(
                   widget.title.toLowerCase(),
                   style: CyberpunkTypography.label.copyWith(
-                    color: CyberpunkColors.orangePrimary,
+                    color: palette.primary,
                   ),
                 ),
                 const Spacer(),

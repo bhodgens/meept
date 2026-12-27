@@ -24,7 +24,7 @@ class _DestructiveConfirmationDialogState
     final details = widget.response['details'] as Map<String, dynamic>?;
 
     return AlertDialog(
-      title: Text('$action — confirm action'),
+      title: Text('${action.toLowerCase()} - confirm action'),
       content: SizedBox(
         width: 480,
         child: Column(
@@ -36,12 +36,12 @@ class _DestructiveConfirmationDialogState
             if (details != null) ...[
               if (details['old_preview'] != null)
                 _PreviewBlock(
-                  label: 'OLD',
+                  label: 'old',
                   text: details['old_preview'].toString(),
                 ),
               if (details['new_preview'] != null)
                 _PreviewBlock(
-                  label: 'NEW',
+                  label: 'new',
                   text: details['new_preview'].toString(),
                 ),
               if (details['affected_edges'] != null)

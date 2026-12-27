@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../providers/providers.dart';
+import '../../theme/colors.dart';
 import 'activity_models.dart';
 
 /// Live recent events panel - polls activity/recent on a timer
@@ -28,6 +29,9 @@ class _ActivityRecentPanelState extends ConsumerState<ActivityRecentPanel> {
   void initState() {
     super.initState();
     _startPolling();
+    // Fetch immediately so the panel does not show a misleading "no recent
+    // events" for the first 2s poll tick.
+    _fetchRecent();
   }
 
   void _startPolling() {
@@ -74,10 +78,10 @@ class _ActivityRecentPanelState extends ConsumerState<ActivityRecentPanel> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
+          Text(
             'recent activity',
             style: TextStyle(
-              color: Colors.orange,
+              color: CyberpunkColors.orangePrimary,
               fontSize: 14,
               fontWeight: FontWeight.bold,
             ),
@@ -89,18 +93,21 @@ class _ActivityRecentPanelState extends ConsumerState<ActivityRecentPanel> {
             // poll actually succeeded.
             Text(
               'activity unavailable: $_error',
-              style: const TextStyle(color: Colors.red, fontSize: 12),
+              style: TextStyle(color: CyberpunkColors.redAlert, fontSize: 12),
             )
           else if (_records.isEmpty)
-            const Text(
+            Text(
               'no recent events',
-              style: TextStyle(color: Colors.grey, fontSize: 12),
+              style: TextStyle(color: CyberpunkColors.midGray, fontSize: 12),
             )
           else
             ..._records.map((record) {
               return Text(
                 '${record.kind}: ${record.summary.toLowerCase()}',
-                style: const TextStyle(color: Colors.white70, fontSize: 12),
+                style: TextStyle(
+                  color: CyberpunkColors.veryLightGray.withValues(alpha: 0.7),
+                  fontSize: 12,
+                ),
               );
             }),
           if (_dropped > 0)
@@ -108,7 +115,10 @@ class _ActivityRecentPanelState extends ConsumerState<ActivityRecentPanel> {
               padding: const EdgeInsets.only(top: 8),
               child: Text(
                 'dropped: $_dropped',
-                style: const TextStyle(color: Colors.orange, fontSize: 10),
+                style: TextStyle(
+                  color: CyberpunkColors.orangePrimary,
+                  fontSize: 10,
+                ),
               ),
             ),
         ],

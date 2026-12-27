@@ -62,6 +62,7 @@ class GuiRail extends StatelessWidget {
     this.onSettings,
     this.compact = false,
     this.sectionActive = true,
+    this.toolsActive = false,
     this.settingsActive = false,
   });
 
@@ -83,14 +84,19 @@ class GuiRail extends StatelessWidget {
   final bool compact;
 
   /// Whether a [GuiSection] entry is highlighted. False on shell-embedded
-  /// non-section routes (such as `/settings`) so no section row is active.
+  /// non-section routes (such as `/settings` and the tools hub) so no section
+  /// row is active.
   final bool sectionActive;
+
+  /// Whether the tools entry is highlighted (shell-embedded `/tools` hub).
+  final bool toolsActive;
 
   /// Whether the settings entry is highlighted (shell-embedded `/settings`).
   final bool settingsActive;
 
   @override
   Widget build(BuildContext context) {
+    final palette = CyberpunkColors.active;
     return SizedBox(
       width: compact ? kRailWidthCompact : kRailWidthExpanded,
       child: DecoratedBox(
@@ -98,9 +104,7 @@ class GuiRail extends StatelessWidget {
         // rail is transparent chrome over the shell-level BackgroundImage,
         // never an opaque surface.
         decoration: BoxDecoration(
-          border: Border(
-            right: BorderSide(color: CyberpunkColors.lightGray, width: 1),
-          ),
+          border: Border(right: BorderSide(color: palette.border, width: 1)),
         ),
         child: Column(
           children: [
@@ -113,7 +117,9 @@ class GuiRail extends StatelessWidget {
                 // kSectionKeys entry ('a') has no TUI binding (TUI-C2 is
                 // c s l t e o q), so the rail must not advertise it. The key
                 // still dispatches GUI-side; the hint is simply omitted.
-                keyHint: kSectionKeys[value],
+                keyHint: value == GuiSection.automations
+                    ? null
+                    : kSectionKeys[value],
                 active: sectionActive && value == section,
                 compact: compact,
                 onTap: () => onSection(value),
@@ -124,7 +130,7 @@ class GuiRail extends StatelessWidget {
               icon: Icons.handyman_outlined,
               label: 'tools',
               keyHint: '^k',
-              active: false,
+              active: toolsActive,
               compact: compact,
               onTap: onTools,
             ),

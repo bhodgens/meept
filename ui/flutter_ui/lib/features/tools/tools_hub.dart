@@ -77,8 +77,25 @@ class _ToolsHubState extends ConsumerState<ToolsHub> {
   String _filter = '';
   int _refreshTick = 0;
 
+  /// Focus anchor for the hub's esc handler.
+  ///
+  /// The app shell's `AppShortcuts` Focus also requests autofocus when the hub
+  /// route is embedded inside it, and autofocus order gives that ancestor the
+  /// focus — leaving this node outside the focus chain so esc did nothing.
+  /// Requesting focus explicitly after the first frame makes esc work.
+  final FocusNode _hubFocusNode = FocusNode(debugLabel: 'tools-hub');
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _hubFocusNode.requestFocus();
+    });
+  }
+
   @override
   void dispose() {
+    _hubFocusNode.dispose();
     _filterController.dispose();
     super.dispose();
   }
@@ -116,6 +133,7 @@ class _ToolsHubState extends ConsumerState<ToolsHub> {
   @override
   Widget build(BuildContext context) {
     return Focus(
+      focusNode: _hubFocusNode,
       autofocus: true,
       onKeyEvent: (node, event) {
         if (event is KeyDownEvent &&

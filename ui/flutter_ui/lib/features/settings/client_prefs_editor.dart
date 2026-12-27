@@ -223,7 +223,7 @@ class _ClientPrefsEditorState extends ConsumerState<ClientPrefsEditor> {
         } else if (key == 'session.auto_resume') {
           rp.setAutoResume(value as bool);
         } else if (key == 'rendering.time_display') {
-          rp.setUseDeviceTimeForQuota(value as bool);
+          rp.setUseDeviceTimeForQuota(value == 'local');
         }
       }
     } catch (e) {
@@ -272,12 +272,22 @@ class _ClientPrefsEditorState extends ConsumerState<ClientPrefsEditor> {
     switch (p.kind) {
       case _PrefKind.boolToggle:
         final v = _readValue(p.key);
+        final isTimeDisplay = p.key == 'rendering.time_display';
+        final value = isTimeDisplay ? v == 'local' : (v is bool ? v : false);
         return Switch(
-          value: v is bool ? v : false,
+          value: value,
           activeThumbColor: CyberpunkColors.orangePrimary,
           onChanged: _isSaving || _isLoading
               ? null
-              : (v) => _saveField(p.key, v),
+              : (bool next) {
+                  // rendering.time_display is a string ("daemon" | "local")
+                  // in client.json5, so the switch maps boolean -> string
+                  // instead of PATCHing a bool the daemon would reject.
+                  final saved = isTimeDisplay
+                      ? (next ? 'local' : 'daemon')
+                      : next;
+                  _saveField(p.key, saved);
+                },
         );
       case _PrefKind.intField:
         return TextField(
@@ -354,7 +364,7 @@ class _ClientPrefsEditorState extends ConsumerState<ClientPrefsEditor> {
           ),
           const SizedBox(height: 4),
           Text(
-            '// client.json5 — each change saves immediately via merge-patch; other keys preserved',
+            '// client.json5 - each change saves immediately via merge-patch; other keys preserved',
             style: CyberpunkTypography.bodySmall.copyWith(
               color: CyberpunkColors.midGray,
               fontFamily: 'SourceCodePro',

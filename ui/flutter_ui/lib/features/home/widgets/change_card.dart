@@ -466,7 +466,7 @@ class _OptionRowState extends State<_OptionRow> {
     if (live) return row;
     return Tooltip(
       key: ValueKey('card-option-disabled-${widget.option.key}'),
-      message: 'this option has no registered rpc — the feed named none',
+      message: 'this option has no registered rpc - the feed named none',
       child: row,
     );
   }
@@ -580,7 +580,11 @@ class _BulkActions extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = CyberpunkColors.active;
-    return Row(
+    // Wrap, not Row: at the drawer's 340px width (316 after padding) the two
+    // buttons ('approve all' + 'review one by one') overflowed a Row by 44px.
+    return Wrap(
+      spacing: 8,
+      runSpacing: 6,
       children: [
         _BulkButton(
           key: const ValueKey('changes-bulk-approve'),
@@ -588,7 +592,6 @@ class _BulkActions extends StatelessWidget {
           color: palette.secondary,
           onTap: () => onResolve('A'),
         ),
-        const SizedBox(width: 8),
         _BulkButton(
           key: const ValueKey('changes-bulk-review'),
           label: 'review one by one',

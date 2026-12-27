@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../widgets/background_image.dart';
 import 'chat_view.dart';
 
 /// Chat tab - full-width layout with main chat area only.
@@ -39,6 +38,6 @@ class _ChatTabState extends ConsumerState<ChatTab> {
   Widget build(BuildContext context) {
     debugPrint('[session-debug] ChatTab.build sessionId=${widget.sessionId}');
 
-    return BackgroundImage(child: ChatView(sessionId: widget.sessionId));
+    return ChatView(sessionId: widget.sessionId);
   }
 }

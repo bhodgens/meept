@@ -1,0 +1,677 @@
+{
+  "meta": {
+    "name": "meept UI QA mock dataset",
+    "version": 1,
+    "note": "Reusable fixtures for the Flutter GUI QA/UAT runs. Serve with tool/mock_daemon/server.mjs. Sessions with generate_messages synthesise deterministic history from message_templates."
+  },
+  "config": {
+    "client_json5": "{\n  // meept QA client config\n  session: { auto_resume: true, default_name: 'new session' },\n  rendering: {\n    ui_theme: 'meept',\n    background_image: true,\n    background_image_file: '',\n    markdown: true,\n    word_wrap: true,\n    show_header: true,\n    sidebar_animation: true,\n    syntax_highlighting: true,\n    time_display: 'local',\n    sidebar: { show_activity_feed: true, show_metrics: true },\n  },\n  chat: { verbosity: 'normal', liveness_timeout_seconds: 120, scroll_speed: 3, auto_copy_on_release: false },\n  keybindings: { command_mode: 'ctrl', escape_behavior: 'cancel' },\n  notifications: { do_not_disturb: false },\n  stt: { enabled: false, engine: 'whisper', language: 'en', auto_send: false },\n  tts: { enabled: false, engine: 'piper', voice: 'default', behavior: { interrupt_on_new_msg: true, queue_messages: false } },\n  vim: { enabled: false },\n}",
+    "models_json5": "{\n  default: 'qa-local',\n  aliases: {\n    'qa-local': { provider: 'openai-compatible', model: 'qa-model-1', base_url: 'http://127.0.0.1:9999/v1' },\n  },\n}",
+    "menubar_json5": "{\n  items: [\n    { label: 'new session', action: 'new_session' },\n    { label: 'settings', action: 'open_settings' },\n  ],\n}",
+    "main_json5": "{\n  // meept QA daemon config\n  transport: { http: { enabled: true, addr: '127.0.0.1:18081' } },\n  multiuser: { enabled: false },\n  orchestrator: {\n    max_plan_steps: 12,\n    max_research_steps: 6,\n    planner_timeout: 180,\n    max_steps_per_phase: 8,\n    max_phases: 4,\n    max_handoff_steps: 10,\n    handoff_use_amendment: true,\n    ambiguity_threshold: 0.25,\n    interview_ambiguity_threshold: 0.35,\n    token_budget_alert: 50000,\n  },\n}",
+    "ui_state_json5": "{\"last_view\": \"/\", \"sessions\": {\"active\": \"qa-chat-long\"}}",
+    "orchestrator": {
+      "max_plan_steps": 12,
+      "max_research_steps": 6,
+      "planner_timeout": 180,
+      "max_steps_per_phase": 8,
+      "max_phases": 4,
+      "max_handoff_steps": 10,
+      "handoff_use_amendment": true,
+      "ambiguity_threshold": 0.25,
+      "interview_ambiguity_threshold": 0.35,
+      "token_budget_alert": 50000
+    }
+  },
+  "sessions": [
+    {
+      "id": "qa-chat-long",
+      "name": "long transcript",
+      "description": "long transcript - scroll and pagination fixture",
+      "conversation_id": "conv-qa-chat-long",
+      "created_at": "2026-12-01T09:00:00Z",
+      "last_activity": "2026-12-27T10:15:00Z",
+      "attached_clients": ["gui"],
+      "archived": false,
+      "project_id": "qa-project-1",
+      "project_path": "/Volumes/tmp/qa-project-1",
+      "origin": "gui",
+      "employee_id": "",
+      "agents": ["qa-agent"],
+      "leaf_message_id": 420,
+      "message_count": 420,
+      "generate_messages": 420
+    },
+    {
+      "id": "qa-chat-short",
+      "name": "short transcript",
+      "description": "short transcript - markdown and tool-call bubbles",
+      "conversation_id": "conv-qa-chat-short",
+      "created_at": "2026-12-20T09:00:00Z",
+      "last_activity": "2026-12-26T16:45:00Z",
+      "attached_clients": ["gui"],
+      "archived": false,
+      "project_id": "qa-project-1",
+      "project_path": "/Volumes/tmp/qa-project-1",
+      "origin": "tui",
+      "employee_id": "",
+      "agents": ["qa-agent", "qa-researcher"],
+      "leaf_message_id": 6,
+      "message_count": 6,
+      "messages": [
+        {
+          "id": 1,
+          "session_id": "qa-chat-short",
+          "role": "user",
+          "content": "summarize the mock dataset layout",
+          "timestamp": "2026-12-20T09:00:10Z"
+        },
+        {
+          "id": 2,
+          "session_id": "qa-chat-short",
+          "role": "assistant",
+          "content": "the fixture covers sessions, tasks, agents, projects, plans and settings.\n\n- sessions: long, short, empty, voice\n- tasks: four states\n- agents: dispatcher, coder, qa-agent\n",
+          "timestamp": "2026-12-20T09:00:20Z"
+        },
+        {
+          "id": 3,
+          "session_id": "qa-chat-short",
+          "role": "user",
+          "content": "show a code block",
+          "timestamp": "2026-12-20T09:01:00Z"
+        },
+        {
+          "id": 4,
+          "session_id": "qa-chat-short",
+          "role": "assistant",
+          "content": "```dart\nfinal answer = 42;\nprint('qa mock');\n```",
+          "timestamp": "2026-12-20T09:01:05Z"
+        },
+        {
+          "id": 5,
+          "session_id": "qa-chat-short",
+          "role": "user",
+          "content": "run the smoke test",
+          "timestamp": "2026-12-20T09:02:00Z"
+        },
+        {
+          "id": 6,
+          "session_id": "qa-chat-short",
+          "role": "assistant",
+          "content": "smoke test passed: 12 checks green.",
+          "timestamp": "2026-12-20T09:02:08Z",
+          "tool_calls": [
+            {
+              "id": "call-1",
+              "name": "run_smoke",
+              "args_summary": "{suite: 'ui'}",
+              "result_summary": "12 passed",
+              "at": "2026-12-20T09:02:07Z"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "qa-chat-empty",
+      "name": "empty session",
+      "description": "empty session - placeholder state",
+      "conversation_id": "conv-qa-chat-empty",
+      "created_at": "2026-12-26T12:00:00Z",
+      "last_activity": "2026-12-26T12:00:00Z",
+      "attached_clients": [],
+      "archived": false,
+      "project_id": "",
+      "project_path": "",
+      "origin": "gui",
+      "employee_id": "",
+      "agents": [],
+      "leaf_message_id": null,
+      "message_count": 0,
+      "messages": []
+    },
+    {
+      "id": "qa-chat-voice",
+      "name": "voice session",
+      "description": "voice session - archived fixture",
+      "conversation_id": "conv-qa-chat-voice",
+      "created_at": "2026-12-10T08:00:00Z",
+      "last_activity": "2026-12-10T08:10:00Z",
+      "attached_clients": ["voice"],
+      "archived": true,
+      "project_id": "qa-project-2",
+      "project_path": "/Volumes/tmp/qa-project-2",
+      "origin": "voice",
+      "employee_id": "emp-companion",
+      "agents": ["qa-agent"],
+      "leaf_message_id": 2,
+      "message_count": 2,
+      "messages": [
+        {
+          "id": 1,
+          "session_id": "qa-chat-voice",
+          "role": "user",
+          "content": "hello from voice",
+          "timestamp": "2026-12-10T08:00:01Z"
+        },
+        {
+          "id": 2,
+          "session_id": "qa-chat-voice",
+          "role": "assistant",
+          "content": "hello, the voice leg is connected.",
+          "timestamp": "2026-12-10T08:00:03Z"
+        }
+      ]
+    }
+  ],
+  "message_templates": [
+    {
+      "role": "user",
+      "content": "check the plan tree status for the qa wave"
+    },
+    {
+      "role": "assistant",
+      "content": "the qa wave has 3 open leaves and 5 closed leaves.\n\nnext: verify the settings modal and the chat scroll persistence."
+    },
+    {
+      "role": "user",
+      "content": "what changed in the last commit?"
+    },
+    {
+      "role": "assistant",
+      "content": "last commit touched the chat transcript list:\n\n```diff\n- reverse: false\n+ reverse: true\n```\n\nthis keeps the newest message anchored at the bottom."
+    },
+    {
+      "role": "user",
+      "content": "walk through a long explanation with several paragraphs so the transcript fills more than one viewport"
+    },
+    {
+      "role": "assistant",
+      "content": "here is a longer answer for scroll testing.\n\nparagraph one: the transcript is a reversed list, so offset zero is the newest message at the bottom.\n\nparagraph two: older messages live toward the top, and reaching the top triggers the next older-page fetch.\n\nparagraph three: when the user scrolls up away from the bottom, the scroll-to-latest arrow appears and stays visible until the viewport returns within the at-bottom threshold.\n\nparagraph four: the per-session offset is stored in memory and in shared preferences, so reloading a session restores the reading position."
+    },
+    {
+      "role": "user",
+      "content": "list the fixture sessions"
+    },
+    {
+      "role": "assistant",
+      "content": "fixture sessions:\n\n- qa-chat-long (420 generated messages)\n- qa-chat-short (6 explicit messages)\n- qa-chat-empty (0 messages)\n- qa-chat-voice (archived, 2 messages)\n"
+    }
+  ],
+  "projects": [
+    {
+      "id": "qa-project-1",
+      "name": "qa-project-1",
+      "mode": "git",
+      "branch": "main",
+      "local_path": "/Volumes/tmp/qa-project-1",
+      "status": "active"
+    },
+    {
+      "id": "qa-project-2",
+      "name": "qa-project-2",
+      "mode": "local",
+      "branch": "",
+      "local_path": "/Volumes/tmp/qa-project-2",
+      "status": "idle"
+    }
+  ],
+  "project_status": {
+    "qa-project-1": {
+      "id": "qa-project-1",
+      "name": "qa-project-1",
+      "mode": "git",
+      "branch": "main",
+      "dirty": true,
+      "ahead": 2,
+      "behind": 0,
+      "active": true,
+      "modified_files": ["ui/flutter_ui/lib/features/chat/chat_message_list.dart", "ui/flutter_ui/lib/features/settings/settings_page.dart"]
+    },
+    "qa-project-2": {
+      "id": "qa-project-2",
+      "name": "qa-project-2",
+      "mode": "local",
+      "branch": "",
+      "dirty": false,
+      "ahead": 0,
+      "behind": 0,
+      "active": false,
+      "modified_files": []
+    }
+  },
+  "tasks": [
+    {
+      "id": "task-qa-1",
+      "name": "verify chat scroll restoration",
+      "description": "scroll up, reload session, confirm the remembered offset is restored",
+      "state": "in_progress",
+      "agent_id": "qa-agent",
+      "session_id": "qa-chat-long",
+      "created_at": "2026-12-26T09:00:00Z",
+      "updated_at": "2026-12-27T09:30:00Z",
+      "goal_id": "goal-qa-1",
+      "project_dir": "/Volumes/tmp/qa-project-1",
+      "token_usage": 4200,
+      "linked_sessions": ["qa-chat-long"],
+      "total_jobs": 4,
+      "completed_jobs": 2,
+      "failed_jobs": 0
+    },
+    {
+      "id": "task-qa-2",
+      "name": "verify settings modal exit paths",
+      "description": "check the scrim, the back arrow, and escape",
+      "state": "completed",
+      "agent_id": "qa-agent",
+      "session_id": "qa-chat-short",
+      "created_at": "2026-12-25T09:00:00Z",
+      "updated_at": "2026-12-26T09:30:00Z",
+      "completed_at": "2026-12-26T09:30:00Z",
+      "goal_id": "goal-qa-2",
+      "project_dir": "/Volumes/tmp/qa-project-1",
+      "token_usage": 1800,
+      "linked_sessions": ["qa-chat-short"],
+      "total_jobs": 2,
+      "completed_jobs": 2,
+      "failed_jobs": 0
+    },
+    {
+      "id": "task-qa-3",
+      "name": "verify tasks drawer tree",
+      "description": "steps render with evidence states",
+      "state": "pending",
+      "agent_id": "qa-coder",
+      "session_id": "qa-chat-long",
+      "created_at": "2026-12-27T08:00:00Z",
+      "updated_at": "2026-12-27T08:00:00Z",
+      "goal_id": "goal-qa-3",
+      "project_dir": "/Volumes/tmp/qa-project-1",
+      "token_usage": 0,
+      "linked_sessions": [],
+      "total_jobs": 3,
+      "completed_jobs": 0,
+      "failed_jobs": 0
+    },
+    {
+      "id": "task-qa-4",
+      "name": "failed task fixture",
+      "description": "a failed task for error-state coverage",
+      "state": "failed",
+      "agent_id": "qa-coder",
+      "session_id": "qa-chat-voice",
+      "created_at": "2026-12-24T08:00:00Z",
+      "updated_at": "2026-12-24T08:05:00Z",
+      "goal_id": "goal-qa-4",
+      "project_dir": "/Volumes/tmp/qa-project-2",
+      "token_usage": 900,
+      "linked_sessions": ["qa-chat-voice"],
+      "total_jobs": 1,
+      "completed_jobs": 0,
+      "failed_jobs": 1
+    }
+  ],
+  "task_steps": {
+    "task-qa-1": [
+      {
+        "id": "step-qa-1-1",
+        "task_id": "task-qa-1",
+        "name": "build mock daemon",
+        "state": "completed",
+        "created_at": "2026-12-26T09:00:00Z",
+        "completed_at": "2026-12-26T09:15:00Z",
+        "output": "mock daemon listening"
+      },
+      {
+        "id": "step-qa-1-2",
+        "task_id": "task-qa-1",
+        "name": "scroll the transcript",
+        "state": "in_progress",
+        "created_at": "2026-12-26T09:16:00Z",
+        "completed_at": null,
+        "output": ""
+      }
+    ],
+    "task-qa-2": [
+      {
+        "id": "step-qa-2-1",
+        "task_id": "task-qa-2",
+        "name": "open settings",
+        "state": "completed",
+        "created_at": "2026-12-25T09:00:00Z",
+        "completed_at": "2026-12-25T09:05:00Z",
+        "output": "settings modal visible"
+      }
+    ],
+    "task-qa-3": [],
+    "task-qa-4": []
+  },
+  "plans": [
+    {
+      "id": "plan-qa-1",
+      "title": "qa ui sweep",
+      "task_id": "task-qa-1",
+      "goal_id": "goal-qa-1",
+      "session_id": "qa-chat-long",
+      "project_id": "qa-project-1",
+      "state": "in_progress",
+      "phase": "verify",
+      "created_at": "2026-12-26T09:00:00Z",
+      "updated_at": "2026-12-27T09:00:00Z"
+    },
+    {
+      "id": "plan-qa-2",
+      "title": "settings modal polish",
+      "task_id": "task-qa-2",
+      "goal_id": "goal-qa-2",
+      "session_id": "qa-chat-short",
+      "project_id": "qa-project-1",
+      "state": "completed",
+      "phase": "close",
+      "created_at": "2026-12-25T09:00:00Z",
+      "updated_at": "2026-12-26T09:30:00Z"
+    }
+  ],
+  "agents": [
+    {
+      "id": "dispatcher",
+      "name": "dispatcher",
+      "description": "routes requests to specialists",
+      "enabled": true,
+      "type": "registry",
+      "status": "idle",
+      "role": "router",
+      "active_count": 0,
+      "daily_cost_cents": 12
+    },
+    {
+      "id": "qa-agent",
+      "name": "qa-agent",
+      "description": "quality assurance fixture agent",
+      "enabled": true,
+      "type": "employee",
+      "status": "working",
+      "role": "qa",
+      "active_count": 1,
+      "daily_cost_cents": 34
+    },
+    {
+      "id": "qa-coder",
+      "name": "qa-coder",
+      "description": "coding fixture agent",
+      "enabled": true,
+      "type": "registry",
+      "status": "idle",
+      "role": "coder",
+      "active_count": 0,
+      "daily_cost_cents": 0
+    },
+    {
+      "id": "qa-researcher",
+      "name": "qa-researcher",
+      "description": "research fixture agent",
+      "enabled": false,
+      "type": "bot",
+      "status": "offline",
+      "role": "research",
+      "active_count": 0,
+      "daily_cost_cents": 0
+    }
+  ],
+  "agents_roster": {
+    "agents": [
+      {
+        "id": "dispatcher",
+        "name": "dispatcher",
+        "type": "registry",
+        "status": "idle",
+        "role": "router",
+        "active_count": 0,
+        "daily_cost_cents": 12
+      },
+      {
+        "id": "qa-agent",
+        "name": "qa-agent",
+        "type": "employee",
+        "status": "working",
+        "role": "qa",
+        "active_count": 1,
+        "daily_cost_cents": 34
+      },
+      {
+        "id": "qa-coder",
+        "name": "qa-coder",
+        "type": "registry",
+        "status": "idle",
+        "role": "coder",
+        "active_count": 0,
+        "daily_cost_cents": 0
+      },
+      {
+        "id": "qa-researcher",
+        "name": "qa-researcher",
+        "type": "bot",
+        "status": "offline",
+        "role": "research",
+        "active_count": 0,
+        "daily_cost_cents": 0
+      }
+    ]
+  },
+  "employees": [
+    {
+      "id": "emp-companion",
+      "name": "nicodemus",
+      "description": "companion employee fixture",
+      "enabled": true,
+      "type": "employee",
+      "status": "idle",
+      "role": "companion",
+      "active_count": 0,
+      "daily_cost_cents": 0,
+      "drift_score": 0.1,
+      "findings_count": 2
+    }
+  ],
+  "employee_goals": {
+    "emp-companion": [
+      {
+        "id": "goal-emp-1",
+        "employee_id": "emp-companion",
+        "title": "keep the desk organized",
+        "state": "active",
+        "gate_command": "",
+        "timeout_seconds": 300
+      }
+    ]
+  },
+  "skills": [
+    {
+      "slug": "qa-skill-one",
+      "name": "qa skill one",
+      "description": "first mock skill",
+      "category": "qa",
+      "enabled": true,
+      "path": "/Volumes/tmp/skills/qa-skill-one"
+    },
+    {
+      "slug": "qa-skill-two",
+      "name": "qa skill two",
+      "description": "second mock skill",
+      "category": "qa",
+      "enabled": false,
+      "path": "/Volumes/tmp/skills/qa-skill-two"
+    }
+  ],
+  "templates": [
+    {
+      "id": "tpl-qa-1",
+      "name": "qa template",
+      "description": "prompt template fixture",
+      "content": "run the qa sweep on {{repo}}"
+    }
+  ],
+  "attention": [
+    {
+      "id": "att-qa-1",
+      "project_id": "qa-project-1",
+      "session_id": "qa-chat-long",
+      "kind": "mission_blocked",
+      "severity": "high",
+      "title": "qa mission blocked on review",
+      "summary": "agent qa-agent is waiting for review",
+      "created_at": "2026-12-27T09:00:00Z",
+      "evidence": [
+        {"label": "plan", "value": "plan-qa-1"}
+      ]
+    }
+  ],
+  "missions": [
+    {
+      "id": "mission-qa-1",
+      "project_id": "qa-project-1",
+      "project_name": "qa-project-1",
+      "title": "finish qa sweep",
+      "state": "active",
+      "created_at": "2026-12-26T09:00:00Z"
+    }
+  ],
+  "pending_changes": {
+    "qa-chat-long": [
+      {
+        "id": "chg-qa-1",
+        "file_path": "/Volumes/tmp/qa-project-1/README.md",
+        "diff": "--- a/README.md\n+++ b/README.md\n@@ -1 +1 @@\n-old\n+new\n",
+        "created_at": "2026-12-27T08:30:00Z",
+        "expires_at": "2026-12-28T08:30:00Z"
+      }
+    ]
+  },
+  "threads": {
+    "qa-chat-long": [
+      {
+        "id": "thread-qa-1",
+        "session_id": "qa-chat-long",
+        "title": "main thread",
+        "active": true,
+        "created_at": "2026-12-01T09:00:00Z"
+      }
+    ]
+  },
+  "metrics_live": {
+    "timestamp": "2026-12-27T10:00:00Z",
+    "tokens_per_minute": 1200,
+    "requests_per_minute": 4,
+    "active_sessions": 2
+  },
+  "queue_jobs": [
+    {
+      "id": "job-qa-1",
+      "type": "qa_batch",
+      "state": "running",
+      "agent_id": "qa-agent",
+      "created_at": "2026-12-27T09:00:00Z",
+      "payload": {"note": "fixture"}
+    },
+    {
+      "id": "job-qa-2",
+      "type": "qa_batch",
+      "state": "queued",
+      "agent_id": "qa-coder",
+      "created_at": "2026-12-27T09:05:00Z",
+      "payload": {}
+    }
+  ],
+  "queue_stats": {
+    "pending": 1,
+    "running": 1,
+    "completed": 10,
+    "failed": 0
+  },
+  "scheduler_jobs": [
+    {
+      "id": "sched-qa-1",
+      "name": "nightly qa",
+      "schedule": "0 3 * * *",
+      "enabled": true,
+      "paused": false,
+      "next_run": "2026-12-28T03:00:00Z"
+    }
+  ],
+  "memory": [
+    {
+      "id": "mem-qa-1",
+      "content": "qa fixture memory entry",
+      "kind": "fact",
+      "created_at": "2026-12-20T09:00:00Z",
+      "score": 0.9
+    }
+  ],
+  "proposals": [
+    {
+      "id": "prop-qa-1",
+      "title": "remember the qa dataset",
+      "summary": "suggested memory note",
+      "state": "open",
+      "created_at": "2026-12-26T09:00:00Z"
+    }
+  ],
+  "changes_journal": [
+    {
+      "id": "journal-qa-1",
+      "file_path": "/Volumes/tmp/qa-project-1/README.md",
+      "action": "edit",
+      "created_at": "2026-12-26T09:00:00Z"
+    }
+  ],
+  "calendar_events": [
+    {
+      "id": "cal-qa-1",
+      "title": "qa review",
+      "start": "2026-12-27T14:00:00Z",
+      "end": "2026-12-27T15:00:00Z"
+    }
+  ],
+  "activity": {
+    "overview": {
+      "total_sessions": 4,
+      "total_tasks": 4,
+      "active_agents": 2
+    },
+    "recent": [
+      {
+        "id": "act-qa-1",
+        "kind": "session",
+        "message": "qa-chat-long updated",
+        "timestamp": "2026-12-27T09:30:00Z"
+      }
+    ],
+    "findings": []
+  },
+  "prompts": [
+    {
+      "name": "qa-prompt",
+      "title": "qa prompt",
+      "description": "prompt fixture",
+      "content": "you are the qa fixture prompt"
+    }
+  ],
+  "model_default": {
+    "alias": "qa-local",
+    "model": "qa-model-1",
+    "provider": "openai-compatible"
+  },
+  "intake_status": {
+    "enabled": false,
+    "watch_repo": "",
+    "poll_interval": "5m",
+    "required_labels": [],
+    "done_label": "",
+    "default_employee": "",
+    "gate_command": "",
+    "project_number": 0,
+    "poller_scheduled": false,
+    "note": "intake disabled in mock dataset"
+  },
+  "dnd": {"enabled": false}
+}

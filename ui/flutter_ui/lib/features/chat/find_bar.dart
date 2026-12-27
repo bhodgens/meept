@@ -67,96 +67,110 @@ class _FindBarState extends ConsumerState<FindBar> {
         ? '0/0'
         : '${(cursor % widget.matchCount) + 1}/${widget.matchCount}';
 
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      color: CyberpunkColors.surfaceAlt,
-      child: Row(
-        children: [
-          Expanded(
-            child: TextField(
-              controller: _controller,
-              focusNode: _focusNode,
-              style: CyberpunkTypography.bodyMedium.copyWith(
-                color: CyberpunkColors
-                    .veryLightGray, // TX-1: input text -> textPrimary
-              ),
-              cursorColor: CyberpunkColors.orangePrimary,
-              decoration: InputDecoration(
-                isDense: true,
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 8,
-                  vertical: 6,
+    return CallbackShortcuts(
+      bindings: <ShortcutActivator, VoidCallback>{
+        const SingleActivator(LogicalKeyboardKey.keyC, alt: true): () {
+          final cur = ref.read(findCaseSensitiveProvider(sessionId));
+          ref.read(findCaseSensitiveProvider(sessionId).notifier).state = !cur;
+        },
+        const SingleActivator(LogicalKeyboardKey.keyR, alt: true): () {
+          final cur = ref.read(findRegexProvider(sessionId));
+          ref.read(findRegexProvider(sessionId).notifier).state = !cur;
+        },
+      },
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        color: CyberpunkColors.surfaceAlt,
+        child: Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _controller,
+                focusNode: _focusNode,
+                style: CyberpunkTypography.bodyMedium.copyWith(
+                  color: CyberpunkColors
+                      .veryLightGray, // TX-1: input text -> textPrimary
                 ),
-                hintText: 'find...',
-                hintStyle: CyberpunkTypography.bodySmall.copyWith(
-                  color: CyberpunkColors.lightGray,
-                ),
-                filled: true,
-                fillColor: CyberpunkColors.black,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(4),
-                  borderSide: BorderSide(
-                    color: regex
-                        ? CyberpunkColors.orangePrimary
-                        : CyberpunkColors.midGray,
+                cursorColor: CyberpunkColors.orangePrimary,
+                decoration: InputDecoration(
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 6,
+                  ),
+                  hintText: 'find...',
+                  hintStyle: CyberpunkTypography.bodySmall.copyWith(
+                    color: CyberpunkColors.lightGray,
+                  ),
+                  filled: true,
+                  fillColor: CyberpunkColors.black,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(4),
+                    borderSide: BorderSide(
+                      color: regex
+                          ? CyberpunkColors.orangePrimary
+                          : CyberpunkColors.midGray,
+                    ),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(4),
+                    borderSide: BorderSide(
+                      color: CyberpunkColors.orangePrimary,
+                    ),
                   ),
                 ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(4),
-                  borderSide: BorderSide(color: CyberpunkColors.orangePrimary),
-                ),
-              ),
-              onSubmitted: (_) => _next(widget.matchCount, sessionId),
-            ),
-          ),
-          const SizedBox(width: 8),
-          SizedBox(
-            width: 56,
-            child: Text(
-              countText,
-              textAlign: TextAlign.center,
-              style: CyberpunkTypography.bodySmall.copyWith(
-                color: CyberpunkColors.lightGray,
+                onSubmitted: (_) => _next(widget.matchCount, sessionId),
               ),
             ),
-          ),
-          _toggleButton(
-            label: 'Aa',
-            active: caseSensitive,
-            tooltip: 'case sensitive (alt+c)',
-            onTap: () {
-              ref.read(findCaseSensitiveProvider(sessionId).notifier).state =
-                  !caseSensitive;
-            },
-          ),
-          _toggleButton(
-            label: '.*',
-            active: regex,
-            tooltip: 'regex mode (alt+r)',
-            onTap: () {
-              ref.read(findRegexProvider(sessionId).notifier).state = !regex;
-            },
-          ),
-          IconButton(
-            icon: const Icon(Icons.close, size: 16),
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-            color: CyberpunkColors.lightGray,
-            tooltip: 'close (esc)',
-            onPressed: () => _close(sessionId),
-          ),
-          if (widget.regexError != null)
-            Padding(
-              padding: const EdgeInsets.only(left: 8),
+            const SizedBox(width: 8),
+            SizedBox(
+              width: 56,
               child: Text(
-                'regex error',
+                countText,
+                textAlign: TextAlign.center,
                 style: CyberpunkTypography.bodySmall.copyWith(
-                  color: CyberpunkColors.redAlert,
+                  color: CyberpunkColors.lightGray,
                 ),
               ),
             ),
-        ],
+            _toggleButton(
+              label: 'Aa',
+              active: caseSensitive,
+              tooltip: 'case sensitive (alt+c)',
+              onTap: () {
+                ref.read(findCaseSensitiveProvider(sessionId).notifier).state =
+                    !caseSensitive;
+              },
+            ),
+            _toggleButton(
+              label: '.*',
+              active: regex,
+              tooltip: 'regex mode (alt+r)',
+              onTap: () {
+                ref.read(findRegexProvider(sessionId).notifier).state = !regex;
+              },
+            ),
+            IconButton(
+              icon: const Icon(Icons.close, size: 16),
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+              color: CyberpunkColors.lightGray,
+              tooltip: 'close (esc)',
+              onPressed: () => _close(sessionId),
+            ),
+            if (widget.regexError != null)
+              Padding(
+                padding: const EdgeInsets.only(left: 8),
+                child: Text(
+                  'regex error',
+                  style: CyberpunkTypography.bodySmall.copyWith(
+                    color: CyberpunkColors.redAlert,
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }

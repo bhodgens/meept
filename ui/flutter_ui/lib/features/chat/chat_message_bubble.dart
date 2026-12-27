@@ -278,19 +278,6 @@ class _ChatMessageBubbleState extends ConsumerState<ChatMessageBubble> {
                 // highlighting inside MarkdownBody requires a custom builder
                 // delegate which is out of scope for the MVP.
                 //
-                // 05-navigation T1/T3 (mode-chip TODO closed): a correlated
-                // reply surfaces its C1 dispatch evidence as chips -- task id
-                // (tap -> task detail), the mapped mode from handler_case,
-                // plus the trace-expand (C4) and why-this-route (C5)
-                // affordances -- instead of relying on the markdown
-                // `**mode:**` line.
-                if (!isUser &&
-                    (message.taskId.isNotEmpty ||
-                        message.handlerCase.isNotEmpty ||
-                        message.suggestedMode.isNotEmpty)) ...[
-                  const SizedBox(height: 6),
-                  _correlationChips(context),
-                ],
                 if (prefs.markdown)
                   // GUI-C2 task 3: an unbroken 300-character URL must wrap or
                   // scroll inside the column, never paint past it. word_wrap on
@@ -333,6 +320,16 @@ class _ChatMessageBubbleState extends ConsumerState<ChatMessageBubble> {
                     ),
                     maxLines: 3,
                   ),
+                ],
+                // Inline persisted tool-call evidence carried directly on
+                // the message (history payloads like the mock dataset's
+                // smoke-test reply). Rendered compactly here so a
+                // tool-call bubble actually shows its calls without
+                // requiring the correlated trace-expand affordance.
+                if (message.role == 'assistant' &&
+                    (message.toolCalls?.isNotEmpty ?? false)) ...[
+                  const SizedBox(height: 6),
+                  _inlineToolCalls(message.toolCalls!),
                 ],
                 // Multimodal image attachment chips.  The backend sends the
                 // user's message content as plain text plus structured `parts`
@@ -508,6 +505,47 @@ class _ChatMessageBubbleState extends ConsumerState<ChatMessageBubble> {
       result = Tooltip(message: tooltip, child: result);
     }
     return result;
+  }
+
+  /// Compact inline list of persisted tool calls carried on this message.
+  Widget _inlineToolCalls(List<ToolCallRecord> calls) {
+    return Container(
+      key: const ValueKey('bubble-tool-calls'),
+      width: double.infinity,
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: CyberpunkColors.darkGray.withValues(alpha: 0.5),
+        border: Border.all(color: CyberpunkColors.lightGray, width: 1),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'tool calls',
+            style: CyberpunkTypography.bodySmall.copyWith(
+              color: CyberpunkColors.orangePrimary,
+            ),
+          ),
+          const SizedBox(height: 4),
+          for (var i = 0; i < calls.length; i++)
+            Padding(
+              key: ValueKey('bubble-tool-call-$i'),
+              padding: const EdgeInsets.only(bottom: 2),
+              child: Text(
+                '${calls[i].name}'
+                '${calls[i].argsSummary.isEmpty ? '' : '  ${calls[i].argsSummary}'}'
+                '${calls[i].resultSummary.isEmpty ? '' : ' -> ${calls[i].resultSummary}'}',
+                style: TextStyle(
+                  color: CyberpunkColors.greenSuccess,
+                  fontSize: 11,
+                  fontFamily: 'SourceCodePro',
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
   }
 
   Widget _correlationChips(BuildContext context) {
@@ -762,8 +800,9 @@ class _ChatMessageBubbleState extends ConsumerState<ChatMessageBubble> {
   }
 
   String _formatTime(DateTime time) {
-    final hour = time.hour.toString().padLeft(2, '0');
-    final minute = time.minute.toString().padLeft(2, '0');
+    final local = time.toLocal();
+    final hour = local.hour.toString().padLeft(2, '0');
+    final minute = local.minute.toString().padLeft(2, '0');
     return '$hour:$minute';
   }
 

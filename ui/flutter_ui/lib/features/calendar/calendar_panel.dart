@@ -258,6 +258,7 @@ class _CreateEventDialog extends StatefulWidget {
 class _CreateEventDialogState extends State<_CreateEventDialog> {
   final _summaryController = TextEditingController();
   final _descriptionController = TextEditingController();
+  String? _summaryError;
   DateTime _startDate = DateTime.now();
   DateTime _endDate = DateTime.now().add(const Duration(hours: 1));
 
@@ -281,9 +282,15 @@ class _CreateEventDialogState extends State<_CreateEventDialog> {
           children: [
             TextField(
               controller: _summaryController,
-              decoration: const InputDecoration(
+              onChanged: (_) {
+                if (_summaryError != null) {
+                  setState(() => _summaryError = null);
+                }
+              },
+              decoration: InputDecoration(
                 labelText: 'summary',
-                border: OutlineInputBorder(),
+                errorText: _summaryError,
+                border: const OutlineInputBorder(),
               ),
               style: CyberpunkTypography.bodySmall,
             ),
@@ -454,16 +461,20 @@ class _CreateEventDialogState extends State<_CreateEventDialog> {
         ),
         ElevatedButton(
           onPressed: () {
-            if (_summaryController.text.trim().isNotEmpty) {
-              widget.onCreate(
-                _summaryController.text.trim(),
-                _startDate,
-                _endDate,
-                _descriptionController.text.trim().isEmpty
-                    ? null
-                    : _descriptionController.text.trim(),
-              );
+            final summary = _summaryController.text.trim();
+            if (summary.isEmpty) {
+              setState(() => _summaryError = 'enter a summary');
+              return;
             }
+            setState(() => _summaryError = null);
+            widget.onCreate(
+              summary,
+              _startDate,
+              _endDate,
+              _descriptionController.text.trim().isEmpty
+                  ? null
+                  : _descriptionController.text.trim(),
+            );
           },
           child: const Text('create'),
         ),

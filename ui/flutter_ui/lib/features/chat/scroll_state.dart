@@ -11,3 +11,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 final pendingScrollMessageProvider = StateProvider.family<String, String>(
   (ref, sessionId) => '',
 );
+
+/// Per-session remembered scroll offset, measured from the bottom of the
+/// transcript (0 = pinned to the newest message, because the list is
+/// rendered in reverse). Null means the session has not been scrolled in
+/// this process yet, so [StorageService.getChatScrollOffset] can seed it.
+final chatScrollOffsetProvider = StateProvider.family<double?, String>(
+  (ref, sessionId) => null,
+);

@@ -335,7 +335,7 @@ class _OrchestratorConfigEditorState
           ),
           const SizedBox(height: 4),
           Text(
-            '// orchestrator block in ~/.meept/meept.json5 — saved atomically, other keys preserved',
+            '// orchestrator block in ~/.meept/meept.json5 - saved atomically, other keys preserved',
             style: CyberpunkTypography.bodySmall.copyWith(
               color: CyberpunkColors.midGray,
               fontFamily: 'SourceCodePro',
