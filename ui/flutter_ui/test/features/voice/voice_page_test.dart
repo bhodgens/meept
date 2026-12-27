@@ -751,6 +751,64 @@ void main() {
       },
     );
   });
+
+  // F8 (00T) / leaf 07 T3: the start row carries ONE employee dropdown
+  // (roster entries + "manual id...") and the manual id text field only
+  // appears once "manual id..." is chosen.
+  group('single employee picker (F8)', () {
+    testWidgets('picker is one dropdown; manual id reveals the id field', (
+      tester,
+    ) async {
+      final service = _FakeVoiceService();
+      await tester.pumpWidget(
+        _host(
+          service: service,
+          employeeLister: () async => [
+            {'id': 'agnes', 'name': 'agnes'},
+            {'id': 'haru', 'name': 'haru'},
+          ],
+        ),
+      );
+      await _settle(tester);
+
+      // One dropdown for the employee; no always-visible employee id field.
+      expect(find.byType(DropdownButton<String>), findsOneWidget);
+      expect(
+        find.widgetWithText(TextField, 'employee id'),
+        findsNothing,
+        reason:
+            'the manual id field must stay hidden until manual id... is '
+            'chosen',
+      );
+
+      await tester.tap(find.byType(DropdownButton<String>));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+
+      // The roster entries and the manual id escape hatch are offered.
+      expect(find.text('manual id...'), findsWidgets);
+      await tester.tap(find.text('manual id...').last);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+
+      final idField = find.widgetWithText(TextField, 'employee id');
+      expect(
+        idField,
+        findsOneWidget,
+        reason: 'choosing manual id... reveals the employee id text field',
+      );
+      await tester.enterText(idField, 'zoe');
+      await tester.pump();
+
+      await tester.tap(find.text('start'));
+      await _settle(tester);
+      expect(service.lastOpenedEmployee, 'zoe');
+
+      // Dispose the poll timer.
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 3));
+    });
+  });
 }
 
 /// Fake [VoiceAudio] for widget tests: no getUserMedia anywhere.

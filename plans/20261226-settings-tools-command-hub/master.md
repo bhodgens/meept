@@ -55,18 +55,27 @@ and section catalogue below override the mockup where the code differs.
 // lib/features/settings/settings_model.dart
 enum SettingKind { toggle, choice, number, text, secret, status, action, file }
 class SettingRowSpec {
-  final String key;        // stable id, also the dirty key; NEVER rendered
+  final String key;        // stable id; for client-config rows the dotted client key (hub auto-binds), NEVER rendered
   final String label;      // lowercase UI text
   final String help;       // tooltip text, plain words
   final String? hint;      // one-line hint under the label
   final SettingKind kind;
   final List<String> options; // choice only; <= 5 uses a dropdown (all choices use a dropdown)
   final String? initial;   // default display value
+  final WidgetBuilder? trailingBuilder; // optional: replaces the default control (e.g. background picker dialog)
+  final WidgetBuilder? rowBuilder;      // optional: replaces the whole row (e.g. config file card)
 }
 class SettingTopic { final String title; final String help; final List<SettingRowSpec> rows; }
-class SettingsSection { final String id; final IconData icon; final String label; final String help; final List<SettingTopic> topics; final bool advanced; }
+class SettingsSection { final String id; final IconData icon; final String label; final String help; final List<SettingTopic> topics; final bool advanced; final WidgetBuilder? bodyBuilder; }
 ```
-Owner: `01-settings-hub-scaffold.md`. Consumers: 02, 04.
+Hub binding rule (frozen): a row whose `key` contains a dot is read from
+`clientConfigProvider.read(key)` when non-null (else `initial`) and any change
+is written through `clientConfigProvider.notifier.setValue(key, typedValue)`
+(bool for switch, String for choice/text, int for number). Rows whose key has
+no dot are display-only unless they carry `trailingBuilder`/`rowBuilder`, which
+own their own behaviour. A section with `bodyBuilder` renders that instead of
+the topic cards (escape hatch for the orchestrator save bar and the config
+file cards). Owner: `01-settings-hub-scaffold.md`. Consumers: 02, 03, 05.
 
 ### C2: Client config store
 
@@ -84,8 +93,11 @@ final clientConfigProvider = StateNotifierProvider<ClientConfigNotifier, ClientC
 ```
 `setValue` builds a nested merge patch from the dotted key and calls
 `SdkApiClient.setClientConfig`, then re-reads. `rendering.time_display` is
-always a String `"daemon" | "local"`, never a bool.
-Owner: `02-client-config-sections.md`. Consumers: 03.
+always a String `"daemon" | "local"`, never a bool. After a successful
+re-read, `setValue` syncs the live providers for keys they mirror:
+`rendering.markdown` / `rendering.word_wrap` / `rendering.time_display` /
+`session.auto_resume` -> `renderingPrefsProvider`; `chat.verbosity` ->
+`verbosityProvider`. Owner: `02-client-config-sections.md`. Consumers: 03, 04.
 
 ### C3: Shared settings widgets
 
@@ -259,15 +271,15 @@ in-session.
 
 | # | Feature | Source | Unit tests | E2E tests | Status |
 |---|---------|--------|-----------|-----------|--------|
-| F1 | left section list, topic cards | 01 | settings_hub_test.dart: renders 9 sections, each section topic headers, selection swaps pane | n/a (widget tests) | PENDING |
-| F2 | shared row + tooltip | 01 | settings_row_test.dart: switch/select/text render, InfoTip text non-empty, tooltip message shown on hover | n/a | PENDING |
-| F3 | client sections + persistence | 02 | settings_client_sections_test.dart: time_display writes "local"/"daemon" string, toggle PATCHes dotted key, stt engine dropdown | n/a | PENDING |
-| F4 | background image setting | 03 | background_image_test.dart: prefs defaults/parse, show=false renders child only, palette rows, select disabled when off, choose reveals path row, custom file copy validation | n/a | PENDING |
-| F5 | STT wiring | 04 | stt_provider_test.dart: prefs from config, mic visibility, auto-send | n/a | PENDING |
-| F6 | daemon sections + files disclosure | 05 | settings_daemon_sections_test.dart: orchestrator topics, edit raw hidden until tapped, users status | n/a | PENDING |
-| F7 | tools directory | 06 | tools_directory_test.dart: 11 entries, groups, no settings, search+branches+skills present, rail entry opens tools view | n/a | PENDING |
-| F8 | tool panel controls | 07 | search_panel_test.dart scope dropdown, mode switch; skill_panel_test.dart boolean switch; voice_page_test.dart single picker; prompt_panel_test.dart detail uses ToolPanelShell | n/a | PENDING |
-| F9 | parity + pins | 08 | existing pins updated | n/a | PENDING |
+| F1 | left section list, topic cards | 01 | settings_hub_test.dart: renders 9 sections, each section topic headers, selection swaps pane | n/a (widget tests) | VALIDATED |
+| F2 | shared row + tooltip | 01 | settings_row_test.dart: switch/select/text render, InfoTip text non-empty, tooltip message shown on hover | n/a | VALIDATED |
+| F3 | client sections + persistence | 02 | settings_client_sections_test.dart: time_display writes "local"/"daemon" string, toggle PATCHes dotted key, stt engine dropdown | n/a | VALIDATED |
+| F4 | background image setting | 03 | background_image_test.dart: prefs defaults/parse, show=false renders child only, palette rows, select disabled when off, choose reveals path row, custom file copy validation | n/a | VALIDATED |
+| F5 | STT wiring | 04 | stt_provider_test.dart: prefs from config, mic visibility, auto-send | n/a | VALIDATED |
+| F6 | daemon sections + files disclosure | 05 | settings_daemon_sections_test.dart: orchestrator topics, edit raw hidden until tapped, users status | n/a | VALIDATED |
+| F7 | tools directory | 06 | tools_directory_test.dart: 11 entries, groups, no settings, search+branches+skills present, rail entry opens tools view | n/a | VALIDATED |
+| F8 | tool panel controls | 07 | search_panel_test.dart scope dropdown, mode switch; skill_panel_test.dart boolean switch; voice_page_test.dart single picker; prompt_panel_test.dart detail uses ToolPanelShell | n/a | VALIDATED |
+| F9 | parity + pins | 08 | existing pins updated | n/a | VALIDATED |
 
 ## Execution Budgets
 
@@ -292,7 +304,7 @@ dispatch context.
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 00T-settings-tools-tests | PENDING | 0 | |
+| 00T-settings-tools-tests | TESTS_VALIDATED | 1 | gate tests reviewed + committed (RED verified) |
 | 01-settings-hub-scaffold | PENDING | 0 | |
 | 02-client-config-sections | PENDING | 0 | |
 | 03-background-image | PENDING | 0 | |
